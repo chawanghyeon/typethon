@@ -1,0 +1,212 @@
+import ast
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import error_at
+from typethon.lowering.key_arguments import NOT_A_KEY
+from typethon.middle.conversions import FOLDS, REDUCIBLE
+from typethon.middle.program import Gather, Intrinsic, Keyed
+from typethon.middle.types import (
+    BOOL,
+    FLOAT,
+    INT,
+    NONE,
+    ORDER_KINDS,
+    Kind,
+    ListT,
+    Mode,
+    Type,
+    copied_items,
+    lendable_type,
+    listed_item,
+    opaque_number,
+    ordered,
+    shared_items,
+    show,
+)
+from typethon.syntax.astutil import loaded, placed, source_text
+from typethon.typeck.iteration import listed_over, loopable, looped_argument
+from typethon.typeck.lineage import orders_by_user
+from typethon.typeck.places import gathers_lent, is_variable_place
+from typethon.typeck.state import FnCtxt
+
+REDUCED = {"any": Intrinsic.ANY_OF, "all": Intrinsic.ALL_OF, "min": Intrinsic.MIN_OF, "max": Intrinsic.MAX_OF}
+DEFAULTED = {"min": Intrinsic.MIN_OR, "max": Intrinsic.MAX_OR}
+KEYED_TARGETS = {
+    "sorted": Intrinsic.SORTED_BY,
+    "min": Intrinsic.MIN_BY,
+    "max": Intrinsic.MAX_BY,
+}
+KEYED_INDEXES = {"min": Intrinsic.MIN_AT, "max": Intrinsic.MAX_AT}
+
+
+def reduce_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
+    if not e.args or len(e.args) > (2 if name == "sum" else 1):
+        raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes one list or generator")
+    mode = Gather.LIST if name == "sorted" else Gather(name)
+    if isinstance(e.args[0], ast.GeneratorExp):
+        cx.generators[e.args[0]] = mode
+    given = cx.enter.expr(cx, e.args[0], None, Mode.READ)
+    if not isinstance(given, ListT) and not isinstance(e.args[0], ast.GeneratorExp):
+        given = cx.enter.expr(cx, looped_argument(cx, e, given, mode), None, Mode.READ)
+    if name == "sorted":
+        assert isinstance(given, ListT)
+        sort_order(cx, e, given, "sorted", [e.args[0]])
+        return copied_items(ListT(given.elem), e, "`sorted`")
+    listed = not isinstance(e.args[0], ast.GeneratorExp)
+    item = listed_item(given, listed)
+    if name == "sum":
+        return sum_start(cx, e, item)
+    reduced_item(e, name, item)
+    if listed:
+        cx.calls[e] = REDUCED[name]
+    return BOOL if name in ("any", "all") else item
+
+
+def extreme(cx: FnCtxt, e: ast.Call, name: str) -> Type:
+    for kw in e.keywords:
+        if kw.arg != "default":
+            raise error_at(kw.value, Code.INVALID_ARGUMENTS, f"`{name}` takes only the `key` or the `default` keyword")
+    elem = reduce_call(cx, e, name)
+    for kw in e.keywords:
+        if cx.enter.expr(cx, kw.value, elem, Mode.OWN) != elem:
+            raise error_at(
+                kw.value,
+                Code.INVALID_ARGUMENT_TYPE,
+                f"the default of `{name}` must be {show(elem)}, the type of its items",
+            )
+        cx.calls[e] = DEFAULTED[name]
+        cx.arguments[e] = [e.args[0], kw.value]
+    return elem
+
+
+def sum_start(cx: FnCtxt, e: ast.Call, elem: Type) -> Type:
+    reduced_item(e, "sum", elem)
+    if len(e.args) == 2 and cx.enter.expr(cx, e.args[1], elem, Mode.READ) != elem:
+        raise error_at(e.args[1], Code.INVALID_ARGUMENT_TYPE, f"the start of this sum must be {show(elem)}")
+    if len(e.args) == 1 and elem != INT:
+        start = "0.0" if elem == FLOAT else f"{show(elem)}(0)"
+        raise error_at(
+            e,
+            Code.INVALID_ARGUMENT_TYPE,
+            f"a {show(elem)} sum needs a start, like `sum(xs, {start})`; CPython gives the int 0 for no items",
+        )
+    return elem
+
+
+def reduced_item(node: ast.AST, name: str, t: Type) -> None:
+    allowed = REDUCIBLE[name]
+    if t not in allowed and not (opaque_number(t) and name in FOLDS):
+        raise error_at(
+            node,
+            Code.INVALID_ARGUMENT_TYPE,
+            f"`{name}` takes {' or '.join(map(show, allowed))} items, got {show(t)}",
+        )
+
+
+def sort_order(cx: FnCtxt, e: ast.Call, items: Type, what: str, operands: list[ast.expr]) -> None:
+    by_user = isinstance(items, ListT) and orders_by_user(cx, items.elem)
+    if not isinstance(items, ListT) or not (ordered(items.elem) or by_user):
+        raise error_at(
+            e,
+            Code.INVALID_ARGUMENT_TYPE,
+            f"`{what}` orders items that are {ORDER_KINDS}, and objects of a class with `__lt__`; got {show(items)}",
+        )
+    cx.arguments[e] = [*operands, sort_keywords(cx, e, what)]
+
+
+def sort_keywords(cx: FnCtxt, e: ast.Call, what: str) -> ast.expr:
+    allowed = ("key", "reverse") if what in ("sort", "sorted") else ("key",)
+    reverse: ast.expr = placed(ast.Constant(False), e)
+    for kw in e.keywords:
+        if kw.arg not in allowed:
+            names = " and ".join(f"`{a}`" for a in allowed)
+            raise error_at(
+                kw.value,
+                Code.INVALID_ARGUMENTS,
+                f"`{what}` takes only the {names} keyword{'s' * (len(allowed) > 1)}",
+            )
+        if kw.arg == "reverse":
+            reverse = kw.value
+        elif e not in cx.keyed:
+            raise error_at(kw.value, Code.INVALID_ARGUMENT_TYPE, NOT_A_KEY)
+    t = cx.enter.expr(cx, reverse, BOOL, Mode.READ)
+    if t != BOOL:
+        raise error_at(reverse, Code.INVALID_ARGUMENT_TYPE, f"`reverse` must be a bool, got {show(t)}")
+    return reverse
+
+
+def keyed_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
+    keyed = cx.keyed[e]
+    reverse = sort_keywords(cx, e, name)
+    hidden = hidden_list(cx, e, name, keyed.hidden)
+    keys = cx.enter.expr(cx, keyed.keys, None, Mode.READ)
+    assert isinstance(keys, ListT)
+    if not ordered(keys.elem):
+        raise error_at(
+            keyed.keys,
+            Code.INVALID_ARGUMENT_TYPE,
+            f"a key must give {ORDER_KINDS}; got {show(keys.elem)}",
+        )
+    if isinstance(e.func, ast.Attribute):
+        return sort_by(cx, e, e.func.value, [keyed.keys, e.func.value, reverse])
+    if hidden is None:
+        return keyed_index(cx, e, name, keyed.keys)
+    items = cx.types[hidden]
+    assert isinstance(items, ListT)
+    cx.calls[e] = KEYED_TARGETS[name]
+    cx.arguments[e] = [keyed.keys, hidden, reverse][: 3 if name == "sorted" else 2]
+    return items if name == "sorted" else items.elem
+
+
+def hidden_list(cx: FnCtxt, e: ast.Call, name: str, hidden: tuple[str, ast.expr] | None) -> ast.Name | None:
+    if hidden is None:
+        return None
+    local, source = hidden
+    copying = name == "sorted" and is_variable_place(cx, source)
+    lending = name == "sorted" and e in cx.viewable
+    if lending and isinstance(source, ast.ListComp):
+        cx.viewable.add(source)
+    t = cx.enter.expr(cx, source, None, Mode.READ if copying else Mode.OWN)
+    if not isinstance(t, ListT):
+        source = placed(listed_over(cx, source, t, name), source)
+        cx.keyed[e] = Keyed(cx.keyed[e].keys, (local, source))
+        t, copying = cx.enter.expr(cx, source, None, Mode.OWN), False
+    assert isinstance(t, ListT)
+    kind = sorted_view(cx, e, source, t) if lending else Kind.LOCAL
+    if copying and kind is Kind.LOCAL:
+        copied_items(t, e, "`sorted`")
+    cx.define_local(local, t, source_text(source), kind)
+    listed = loaded(local, source)
+    cx.enter.expr(cx, listed, None, Mode.OWN)
+    return listed
+
+
+def sorted_view(cx: FnCtxt, e: ast.Call, source: ast.expr, t: ListT) -> Kind:
+    gathered = gathers_lent(cx, source)
+    placed_items = is_variable_place(cx, source) and type(t) is ListT and lendable_type(t.elem)
+    if not (gathered or (placed_items and shared_items(t))):
+        return Kind.LOCAL
+    cx.lent_items.add(e)
+    return Kind.GATHER
+
+
+def sort_by(cx: FnCtxt, e: ast.Call, receiver: ast.expr, arguments: list[ast.expr]) -> Type:
+    require_list(receiver, "sort", cx.enter.expr(cx, receiver, None, Mode.INOUT))
+    cx.calls[e] = Intrinsic.SORT_BY
+    cx.arguments[e] = arguments
+    return NONE
+
+
+def keyed_index(cx: FnCtxt, e: ast.Call, name: str, keys: ast.ListComp) -> Type:
+    source = keys.generators[0].iter
+    if not loopable(cx, cx.types[source]):
+        require_list(source, name, cx.types[source])
+    cx.calls[e] = KEYED_INDEXES[name]
+    cx.arguments[e] = [keys]
+    return INT
+
+
+def require_list(source: ast.expr, name: str, t: Type) -> ListT:
+    if not isinstance(t, ListT):
+        raise error_at(source, Code.INVALID_ARGUMENT_TYPE, f"`{name}` with a key takes a list, got {show(t)}")
+    return t

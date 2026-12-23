@@ -1,0 +1,228 @@
+import ast
+
+from typethon.diagnostics.errors import span_of
+from typethon.middle.natives import PREFIX
+from typethon.middle.types import (
+    BOOL,
+    FLOAT,
+    INT,
+    JSONV,
+    NONE,
+    STR,
+    DictT,
+    ListT,
+    OptT,
+    Type,
+    UnionT,
+    runtime_class,
+)
+from typethon.syntax.astutil import access_path, assigned_value, compares_identity, is_store, leaves, nodes_in
+from typethon.syntax.walk import Visitor, walk
+from typethon.typeck.choices import Again
+from typethon.typeck.never_returns import doubt
+from typethon.typeck.state import FnCtxt, Narrowed
+
+HELD = ".*"
+EXCLUDED = ".!"
+KIND_TYPES: dict[str, Type] = {
+    "dict": DictT(STR, JSONV),
+    "list": ListT(JSONV),
+    "str": STR,
+    "int": INT,
+    "float": FLOAT,
+    "bool": BOOL,
+}
+TABLES = ("dict", "list")
+SHOWN = (*TABLES, "int")
+WHOLE = tuple(KIND_TYPES)
+READS = {"isinstance": WHOLE, "type": WHOLE, "len": TABLES, "print": SHOWN, "str": SHOWN, "repr": SHOWN}
+CHANGES = (
+    "update",
+    "append",
+    "pop",
+    "extend",
+    "insert",
+    "remove",
+    "sort",
+    "reverse",
+    "clear",
+    "setdefault",
+    "popitem",
+)
+
+
+def held_members(cx: FnCtxt, value: ast.expr, t: Type) -> list[Type]:
+    assert isinstance(t, OptT | UnionT)
+    return possible(cx.narrowed, path_key(cx, value) or "", t)
+
+
+def whole_path(key: str) -> str:
+    return key.split(HELD)[0].split(EXCLUDED)[0]
+
+
+def read_by(f: ast.expr) -> tuple[str, ...]:
+    if isinstance(f, ast.Attribute):
+        return WHOLE if f.attr == "deepcopy" else ()
+    if not isinstance(f, ast.Name):
+        return ()
+    return WHOLE if f.id.startswith(PREFIX) else READS.get(f.id, ())
+
+
+class KeptReads(Visitor):
+    def __init__(self, kept: dict[ast.expr, tuple[str, ...]]) -> None:
+        self.kept = kept
+
+    def keep(self, e: ast.expr | None, kinds: tuple[str, ...]) -> None:
+        for leaf in [] if e is None else leaves(e):
+            if len(kinds) > len(self.kept.get(leaf, ())):
+                self.kept[leaf] = kinds
+
+    def keep_path(self, e: ast.expr) -> None:
+        for part in access_path(e):
+            self.keep(part, WHOLE)
+
+    def visit_Call(self, node: ast.Call) -> None:
+        f = node.func
+        if isinstance(f, ast.Attribute) and f.attr in CHANGES:
+            self.keep_path(f.value)
+        elif isinstance(f, ast.Attribute) and f.attr == "get":
+            self.keep(f.value, TABLES)
+        for a in node.args:
+            self.keep(a, read_by(f))
+        self.generic_visit(node)
+
+    def visit_Subscript(self, node: ast.Subscript) -> None:
+        if not isinstance(node.ctx, ast.Load):
+            self.keep_path(node.value)
+        elif not isinstance(node.slice, ast.Slice):
+            self.keep(node.value, TABLES)
+        self.generic_visit(node)
+
+    def visit_Compare(self, node: ast.Compare) -> None:
+        self.keep(node.left, WHOLE if compares_identity(node) else TABLES)
+        for side in node.comparators:
+            self.keep(side, TABLES)
+        self.generic_visit(node)
+
+    def visit_FormattedValue(self, node: ast.FormattedValue) -> None:
+        if node.format_spec is None:
+            self.keep(node.value, SHOWN)
+        self.generic_visit(node)
+
+    def visit_Assign(self, node: ast.Assign | ast.AnnAssign | ast.NamedExpr | ast.Return) -> None:
+        self.keep(node.value, TABLES)
+        self.generic_visit(node)
+
+    visit_AnnAssign = visit_NamedExpr = visit_Return = visit_Assign
+
+
+def any_held(cx: FnCtxt, e: ast.expr) -> Type | None:
+    key = path_key(cx, e) if cx.narrowed and isinstance(e, ast.Name | ast.Attribute) else None
+    if key is None:
+        return None
+    scalar = all(f"{key}{EXCLUDED}{name}" in cx.narrowed for name in TABLES)
+    return cx.narrowed.get(f"{key}{HELD}", JSONV if scalar else None)
+
+
+def same_value(cx: FnCtxt, key: str, value: ast.expr) -> Narrowed:
+    source = path_key(cx, value)
+    if source is None:
+        return {}
+    known = {k: t for k, t in cx.narrowed.items() if k.startswith((f"{source}{HELD}", f"{source}{EXCLUDED}"))}
+    return {f"{key}{k.removeprefix(source)}": t for k, t in known.items()}
+
+
+def stays_any(cx: FnCtxt, e: ast.expr, t: Type) -> bool:
+    node = cx.current().node
+    if node not in cx.scanned:
+        cx.scanned.add(node)
+        KeptReads(cx.kept).visit(node)
+    return runtime_class(t) in cx.kept.get(e, ())
+
+
+def is_opened(cx: FnCtxt, e: ast.expr) -> bool:
+    t = any_held(cx, e)
+    return t is not None and e not in cx.whole and not stays_any(cx, e, t)
+
+
+def possible(narrowed: Narrowed, key: str, t: OptT | UnionT) -> list[Type]:
+    found = narrowed.get(f"{key}.|")
+    if isinstance(found, UnionT):
+        return list(found.members)
+    inner = t.inner if isinstance(t, OptT) else t
+    return [*(inner.members if isinstance(inner, UnionT) else [inner]), *([NONE] if isinstance(t, OptT) else [])]
+
+
+def within(key: str, roots: set[str | None], strict: bool) -> bool:
+    path = whole_path(key)
+    return any(root is not None and (path.startswith(root + ".") or (path == root and not strict)) for root in roots)
+
+
+def path_key(cx: FnCtxt, e: ast.expr) -> str | None:
+    if isinstance(e, ast.NamedExpr):
+        return path_key(cx, e.target)
+    if isinstance(e, ast.Name):
+        key = cx.bindings.key(e)
+        return key if key in cx.current().vars else None
+    if isinstance(e, ast.Attribute):
+        base = path_key(cx, e.value)
+        return None if base is None else f"{base}.{e.attr}"
+    return None
+
+
+def narrowed_type(cx: FnCtxt, e: ast.Name | ast.Attribute, t: Type) -> Type:
+    key = path_key(cx, e)
+    if key is None:
+        return t
+    if key not in cx.narrowed:
+        doubt(cx, e, key)
+        return t
+    cx.unwrapped[e] = t
+    return cx.narrowed[key]
+
+
+def narrow(cx: FnCtxt, names: Narrowed) -> None:
+    cx.narrowed.update(names)
+
+
+def kill_paths(cx: FnCtxt, changed: set[str | None], lent: set[str | None]) -> None:
+    keys = {k for k in cx.narrowed if within(k, changed, False) or within(k, lent, True)}
+    for key in keys:
+        del cx.narrowed[key]
+    cx.unended = {at: name for at, name in cx.unended.items() if not within(at[1], changed, False)}
+    if cx.killed:
+        cx.killed[-1] |= keys
+
+
+def stable_keys(cx: FnCtxt, body: list[ast.stmt]) -> Narrowed:
+    if span_of(body[0]) in cx.choices.unstable:
+        return {}
+    stored = {stored_key(cx, n) for s in body for n in walk(s) if is_store(n)}
+    return {k: t for k, t in cx.narrowed.items() if k in stored and k in cx.current().vars}
+
+
+def verify_stable(cx: FnCtxt, body: list[ast.stmt], stable: Narrowed, ends: list[Narrowed | None]) -> None:
+    held = [end for end in ends if end is not None]
+    if any(end.get(key) != t for key, t in stable.items() for end in held):
+        cx.choices.unstable.add(span_of(body[0]))
+        raise Again()
+
+
+def kill_assigned(cx: FnCtxt, body: list[ast.stmt], lent: bool = False) -> None:
+    stable = stable_keys(cx, body) if lent else {}
+    nodes = nodes_in(body)
+    updated = {n.target for n in nodes if isinstance(n, ast.AugAssign)}
+    stored = [n for n in nodes if isinstance(n, ast.Name | ast.Attribute) and isinstance(n.ctx, ast.Store)]
+    changed = {stored_key(cx, n) for n in stored if n not in updated}
+    calls = [n for n in nodes if isinstance(n, ast.Call)]
+    receivers = [n.func.value for n in calls if isinstance(n.func, ast.Attribute)]
+    values = [value for value in map(assigned_value, nodes) if value is not None]
+    given = [*(a for n in calls for a in n.args), *receivers, *values] if lent else []
+    kill_paths(cx, changed, {path_key(cx, a) for a in given})
+    narrow(cx, stable)
+
+
+def stored_key(cx: FnCtxt, e: ast.Name | ast.Attribute) -> str | None:
+    if isinstance(e, ast.Name):
+        return cx.bindings.key(e)
+    return path_key(cx, e)

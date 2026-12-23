@@ -6,7 +6,7 @@ from typethon.libraries.decimal.type import DECIMAL
 from typethon.middle.library import CallCheck, Library, Site, one_argument
 from typethon.middle.types import BOOL, FLOAT, INT, STR, Mode, Type
 from typethon.syntax.astutil import placed
-from typethon.typeck.methods import no_keywords
+from typethon.typeck.arguments import no_keywords
 
 ROUNDING = {
     "ROUND_HALF_EVEN": 0,

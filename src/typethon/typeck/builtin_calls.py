@@ -1,0 +1,154 @@
+import ast
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import error_at
+from typethon.lowering.file_lowering import PRINT_KEYWORDS, PRINT_SHAPE
+from typethon.middle.conversions import PAIRED, conversion, shown
+from typethon.middle.program import DerivedFn, Intrinsic, Rewrite
+from typethon.middle.special import CONVERTING
+from typethon.middle.types import (
+    BOOL,
+    EXCEPTION,
+    FLOAT,
+    INT,
+    NONE,
+    NUMBER,
+    STR,
+    ClassT,
+    DynT,
+    Mode,
+    Type,
+    UnionT,
+    member_help,
+    plain,
+    printable,
+    show,
+    sized,
+    zero_is_false,
+)
+from typethon.syntax.arguments import with_defaults
+from typethon.typeck.arguments import no_keywords, typed_arguments
+from typethon.typeck.enum_calls import enum_text
+from typethon.typeck.lineage import method_named
+from typethon.typeck.method_calls import operator_call
+from typethon.typeck.narrowing import held_members
+from typethon.typeck.shown import require_shown
+from typethon.typeck.state import FnCtxt
+
+SIZED_BUILTINS = {"len": (Intrinsic.LEN, INT), "bool": (Intrinsic.NONEMPTY, BOOL)}
+PRINT_DEFAULTS = {"sep": " ", "end": "\n"}
+
+
+def number_held(cx: FnCtxt, e: ast.Call, name: str, t: Type) -> Type | None:
+    result = {"float": FLOAT, "int": INT}.get(name)
+    if result is None or not isinstance(t, UnionT):
+        return None
+    if not {plain(m) for m in held_members(cx, e.args[0], t)} <= {INT, FLOAT, BOOL}:
+        return None
+    cx.calls[e] = DerivedFn(NUMBER)
+    return result
+
+
+def pow_mod(cx: FnCtxt, e: ast.Call) -> Type:
+    no_keywords(e)
+    if len(e.args) != 3:
+        raise error_at(e, Code.INVALID_ARGUMENTS, "`pow` takes two arguments, or three ints with a modulus")
+    typed_arguments(cx, e, [(INT, Mode.READ)] * 3, "`pow`")
+    cx.calls[e] = Intrinsic.POW_MOD
+    return INT
+
+
+def object_builtin(cx: FnCtxt, e: ast.Call, name: str, t: ClassT | DynT) -> Type | None:
+    if name in SIZED_BUILTINS:
+        return sized_object(cx, e, name, t)
+    return converted_object(cx, e, name, t) if name in CONVERTING else None
+
+
+def converted_object(cx: FnCtxt, e: ast.Call, name: str, t: ClassT | DynT) -> Type | None:
+    if method_named(cx, t, CONVERTING[name]) is None:
+        return None
+    call, ret = operator_call(cx, e, CONVERTING[name], [e.args[0]], t)
+    cx.rewrites[e] = Rewrite(call)
+    return ret
+
+
+def sized_object(cx: FnCtxt, e: ast.Call, name: str, t: ClassT | DynT) -> Type | None:
+    wanted = [("__bool__", False), ("__len__", True)] if name == "bool" else [("__len__", True)]
+    for method, counted in wanted:
+        if method_named(cx, t, method) is None:
+            continue
+        call, ret = operator_call(cx, e, method, [e.args[0]], t)
+        cx.rewrites[e] = Rewrite(call, nonzero=counted and name == "bool", length=counted)
+        return BOOL if name == "bool" else ret
+    return None
+
+
+def typed_builtin(cx: FnCtxt, e: ast.Call, name: str) -> Type:
+    if name == "print":
+        return print_arguments(cx, e)
+    intrinsic = Intrinsic(name)
+    if len(e.args) == 2 and name in PAIRED:
+        left, right = typed_arguments(cx, e, [(None, Mode.READ), (None, Mode.READ)], f"`{name}`")
+        found = conversion(intrinsic, left, right)
+        if found is None:
+            raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`{name}` does not take {show(left)} and {show(right)}")
+        return found.result
+    t = only_argument(cx, e, name)
+    spoken = enum_text(cx, e.args[0], t) if intrinsic is Intrinsic.STR else None
+    if spoken is not None:
+        e.args[0] = spoken
+        return typed_builtin(cx, e, name)
+    return builtin_result(cx, e, name, t)
+
+
+def only_argument(cx: FnCtxt, e: ast.Call, name: str) -> Type:
+    [given] = typed_arguments(cx, e, [(None, Mode.READ)], f"`{name}`")
+    return given
+
+
+def builtin_result(cx: FnCtxt, e: ast.Call, name: str, t: Type) -> Type:
+    intrinsic = Intrinsic(name)
+    found = object_builtin(cx, e, name, t) if isinstance(t, ClassT | DynT) else number_held(cx, e, name, t)
+    if found is not None:
+        return found
+    if (name in SIZED_BUILTINS and sized(t)) or (name == "bool" and zero_is_false(t)):
+        intrinsic, result = SIZED_BUILTINS[name]
+        cx.calls[e] = intrinsic
+        return result
+    converted = conversion(intrinsic, t)
+    if converted is not None:
+        return converted.result
+    if shown(intrinsic, t):
+        require_shown(cx, t, e.args[0], Code.INVALID_ARGUMENT_TYPE, "repr" if intrinsic is Intrinsic.REPR else "str")
+        return STR
+    raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`{name}` does not take {show(t)}", member_help(t))
+
+
+def print_arguments(cx: FnCtxt, e: ast.Call) -> Type:
+    for k, arg in enumerate(e.args):
+        t = cx.enter.expr(cx, arg, None, Mode.READ)
+        spoken = enum_text(cx, arg, t)
+        a = arg
+        if spoken is not None:
+            a = e.args[k] = spoken
+            t = cx.enter.expr(cx, a, None, Mode.READ)
+        if not printable(t) and t != EXCEPTION:
+            raise error_at(a, Code.INVALID_ARGUMENT_TYPE, f"cannot print {show(t)}")
+        require_shown(cx, t, a, Code.INVALID_ARGUMENT_TYPE)
+    print_keywords(cx, e)
+    return NONE
+
+
+def print_keywords(cx: FnCtxt, e: ast.Call) -> None:
+    names = [kw.arg for kw in e.keywords]
+    if len(set(names)) != len(names) or not set(names) <= set(PRINT_KEYWORDS):
+        raise error_at(e, Code.INVALID_ARGUMENTS, PRINT_SHAPE)
+    if alone := {"file", "flush"} & set(names):
+        raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"`print(..., {min(alone)}=...)` is a statement of its own")
+    given = {kw.arg: kw.value for kw in e.keywords}
+    separators: list[ast.expr] = []
+    for name, value in with_defaults(given, PRINT_DEFAULTS, e).items():
+        if cx.enter.expr(cx, value, STR, Mode.READ) != STR:
+            raise error_at(value, Code.INVALID_ARGUMENT_TYPE, f"`{name}` must be a str")
+        separators.append(value)
+    cx.arguments[e] = [*e.args, *separators]

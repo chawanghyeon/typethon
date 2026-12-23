@@ -1,0 +1,178 @@
+import ast
+from collections.abc import Callable
+from types import UnionType
+from typing import TypeGuard, TypeVar
+
+from typethon.middle.program import Rewrite
+from typethon.middle.types import (
+    BOOL,
+    NONE,
+    ClassT,
+    DynT,
+    LitT,
+    Mode,
+    OptT,
+    Type,
+    UnionT,
+    immutable,
+    is_false,
+    joined_literal,
+)
+from typethon.syntax.astutil import called, compared_pair, is_none, is_not, loaded
+from typethon.typeck.lineage import no_truth_method
+from typethon.typeck.narrowing import narrow, path_key, possible
+from typethon.typeck.state import FnCtxt, Narrowed
+from typethon.typeck.typed_dict_calls import typed_narrowing
+
+ASSIGNED = ".="
+R = TypeVar("R")
+
+
+def merged(parts: list[Narrowed]) -> Narrowed:
+    return {name: t for part in parts for name, t in part.items()}
+
+
+def either(a: Type | None, b: Type | None) -> Type | None:
+    if a is None or b is None:
+        return None
+    if isinstance(a, LitT) and isinstance(b, LitT):
+        return joined_literal(a, b)
+    return a if a == b else None
+
+
+def common(parts: list[Narrowed]) -> Narrowed:
+    found: Narrowed = {}
+    for name, first in parts[0].items():
+        held: Type | None = first
+        for part in parts[1:]:
+            held = either(held, part.get(name))
+        if held is not None:
+            found[name] = held
+    return found
+
+
+def compares_once(test: ast.expr, kinds: UnionType) -> TypeGuard[ast.Compare]:
+    return isinstance(test, ast.Compare) and len(test.ops) == 1 and isinstance(test.ops[0], kinds)
+
+
+def narrowed_to(key: str, left: list[Type]) -> Narrowed:
+    if len(left) == 1 and left != [NONE]:
+        return {key: left[0]}
+    return {f"{key}.|": UnionT(tuple(left))}
+
+
+def assigned(cx: FnCtxt, e: ast.expr) -> bool:
+    return f"{path_key(cx, e)}{ASSIGNED}" in cx.narrowed
+
+
+def narrowing(cx: FnCtxt, test: ast.expr) -> tuple[Narrowed, Narrowed]:
+    if is_not(test):
+        when_true, when_false = narrowing(cx, test.operand)
+        return when_false, when_true
+    if isinstance(test, ast.BoolOp):
+        parts = [narrowing(cx, v) for v in test.values]
+        trues = [p[0] for p in parts]
+        falses = [p[1] for p in parts]
+        if isinstance(test.op, ast.And):
+            return merged(trues), common(falses)
+        return common(trues), merged(falses)
+    if test in cx.instance_tests:
+        return cx.instance_tests[test]
+    if isinstance(test, ast.Name | ast.Attribute | ast.NamedExpr):
+        return truth_narrowing(cx, test)
+    none = none_narrowing(cx, test)
+    return none if any(none) else equal_narrowing(cx, test)
+
+
+def truth_narrowing(cx: FnCtxt, test: ast.Name | ast.Attribute | ast.NamedExpr) -> tuple[Narrowed, Narrowed]:
+    found = optional_path(cx, test)
+    if found is not None:
+        return {found[0]: found[1].inner}, {}
+    rewrite = cx.truths.get(test)
+    if rewrite is not None and rewrite.negate and rewrite.call in cx.instance_tests:
+        is_false_member, otherwise = cx.instance_tests[rewrite.call]
+        return otherwise, is_false_member
+    return {}, {}
+
+
+def always_true(cx: FnCtxt, t: Type) -> bool:
+    return isinstance(t, ClassT | DynT) and no_truth_method(cx, t)
+
+
+def union_truth(cx: FnCtxt, test: ast.expr, t: Type) -> bool:
+    if not isinstance(test, ast.Name | ast.Attribute) or not isinstance(t, UnionT):
+        return False
+    falsy = [m for m in t.members if is_false(m)]
+    if len(falsy) != 1 or not all(always_true(cx, m) for m in t.members if not is_false(m)):
+        return False
+    call = called("isinstance", [test, loaded("bool", test)], test)
+    cx.enter.expr(cx, call, BOOL, Mode.READ)
+    cx.truths[test] = Rewrite(call, negate=True)
+    return True
+
+
+def optional_path(cx: FnCtxt, e: ast.expr) -> tuple[str, OptT] | None:
+    key, t = path_key(cx, e), cx.types.get(e)
+    return None if key is None or key in cx.narrowed or not isinstance(t, OptT) else (key, t)
+
+
+def equal_narrowing(cx: FnCtxt, test: ast.expr) -> tuple[Narrowed, Narrowed]:
+    if not compares_once(test, ast.Eq | ast.NotEq):
+        return {}, {}
+    left, right = compared_pair(test)
+    same, other = present_when_equal(cx, left, right) or literal_narrowing(cx, left, right)
+    return (same, other) if isinstance(test.ops[0], ast.Eq) else (other, same)
+
+
+def present_when_equal(cx: FnCtxt, left: ast.expr, right: ast.expr) -> tuple[Narrowed, Narrowed] | None:
+    path = optional_path(cx, left)
+    if path is None or cx.types.get(right) != path[1].inner or not immutable(path[1].inner):
+        return None
+    return {path[0]: path[1].inner}, {}
+
+
+def literal_narrowing(cx: FnCtxt, left: ast.expr, right: ast.expr) -> tuple[Narrowed, Narrowed]:
+    t = cx.types.get(left)
+    value = right.value if isinstance(right, ast.Constant) else None
+    key = path_key(cx, left) if isinstance(t, LitT) and value in t.values else None
+    if key is None or not isinstance(t, LitT):
+        return {}, {}
+    held, rest = [tuple(v for v in t.values if (v == value) is same) for same in (True, False)]
+    return {key: LitT(t.name, held)}, {key: LitT(t.name, rest)} if rest else {}
+
+
+def none_narrowing(cx: FnCtxt, test: ast.expr) -> tuple[Narrowed, Narrowed]:
+    typed = typed_narrowing(cx, test)
+    if typed is not None:
+        return typed
+    if not compares_once(test, ast.Is | ast.IsNot) or not is_none(test.comparators[0]):
+        return {}, {}
+    found = present_path(cx, test.left)
+    return (found, {}) if isinstance(test.ops[0], ast.IsNot) else ({}, found)
+
+
+def present_path(cx: FnCtxt, e: ast.expr) -> Narrowed:
+    key, t = optional_path(cx, e) or ("", None)
+    left = [] if t is None else [m for m in possible(cx.narrowed, key, t) if m != NONE]
+    return {} if t is None else {key: t.inner, **(narrowed_to(key, left) if left else {})}
+
+
+def unnarrowed(cx: FnCtxt, e: ast.expr) -> Type:
+    saved = dict(cx.narrowed)
+    key = path_key(cx, e)
+    if key is not None:
+        cx.narrowed.pop(key, None)
+    t = cx.enter.expr(cx, e, None, Mode.READ)
+    cx.narrowed = saved
+    return t
+
+
+def each_branch(cx: FnCtxt, e: ast.IfExp, visit: Callable[[ast.expr], R]) -> list[R]:
+    cx.enter.condition(cx, e.test)
+    found = []
+    for branch, names in zip((e.body, e.orelse), narrowing(cx, e.test), strict=True):
+        saved = dict(cx.narrowed)
+        narrow(cx, names)
+        found.append(visit(branch))
+        cx.narrowed = saved
+    return found

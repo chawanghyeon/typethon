@@ -1,0 +1,186 @@
+import ast
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import error_at, help_only
+from typethon.middle.program import DictView, FnDef, Gather, Intrinsic, LoopKind, Taken, Taking, taken_from
+from typethon.middle.types import (
+    INT,
+    NONE,
+    TEXTS,
+    AsyncIterT,
+    DictT,
+    EnumT,
+    IterT,
+    Kind,
+    ListT,
+    Mode,
+    OptT,
+    SetT,
+    Type,
+    item_type,
+    show,
+)
+from typethon.syntax.astutil import calls_builtin, loaded, method_call, placed, source_text, store_name
+from typethon.typeck.annotations import given_none
+from typethon.typeck.library_objects import held_by_library, held_items
+from typethon.typeck.lineage import method_named
+from typethon.typeck.method_calls import base_type, operator_call
+from typethon.typeck.state import FnCtxt
+
+DICT_VIEWS = {"keys": DictView.KEYS, "values": DictView.VALS}
+
+
+def looped_argument(cx: FnCtxt, e: ast.Call, t: Type, mode: Gather) -> ast.GeneratorExp:
+    name, loop = comprehension_over(
+        cx, e.args[0], t, f"`{source_text(e.func)}`", taken_from(e, e.args[0], Taking.READS)
+    )
+    generator = placed(ast.GeneratorExp(name, [loop]), e.args[0])
+    e.args[0] = generator
+    cx.generators[generator] = mode
+    return generator
+
+
+def loopable(cx: FnCtxt, t: Type) -> bool:
+    return item_type(t) is not None or method_named(cx, t, "__iter__") is not None
+
+
+def comprehension_over(
+    cx: FnCtxt, source: ast.expr, t: Type, what: str, by: Taken
+) -> tuple[ast.Name, ast.comprehension]:
+    if not loopable(cx, t):
+        raise error_at(
+            source,
+            Code.INVALID_ARGUMENT_TYPE,
+            f"{what} takes a list, a set, a dict, a str, a `tuple[T, ...]` or a generator, got {show(t)}",
+        )
+    cx.prechecked.add(source)
+    cx.uses[source] = Mode.READ
+    name = f"$i{cx.fresh()}"
+    cx.taken[name] = by
+    return loaded(name, source), ast.comprehension(store_name(name, source), source, [], 0)
+
+
+def listed_over(cx: FnCtxt, source: ast.expr, t: Type, name: str) -> ast.ListComp:
+    how = Taking.LISTS if name == "sorted" else Taking.HANDS_OUT
+    item, loop = comprehension_over(cx, source, t, f"`{name}`", Taken(source, name, source_text(source), how))
+    return placed(ast.ListComp(item, [loop]), source)
+
+
+def counted_over(cx: FnCtxt, it: ast.expr) -> tuple[Kind, Type, LoopKind, DictView | None] | None:
+    if isinstance(it, ast.Name) and it.id in cx.enums:
+        return Kind.LOCAL, EnumT(it.id), LoopKind.MEMBERS, None
+    if not calls_builtin(it, "range"):
+        return None
+    if not 1 <= len(it.args) <= 3 or it.keywords:
+        raise error_at(it, Code.INVALID_ARGUMENTS, "range takes one to three int arguments")
+    for a in it.args:
+        if cx.enter.expr(cx, a, INT, Mode.READ) != INT:
+            raise error_at(a, Code.INVALID_ARGUMENT_TYPE, "range arguments must be int")
+    return Kind.LOCAL, INT, LoopKind.RANGE, None
+
+
+def iterated_object(cx: FnCtxt, it: ast.expr) -> Type:
+    vars(it).pop("iterated_by", None)
+    held = held_items(cx, it)
+    if held is not it:
+        vars(it)["iterated_by"] = held
+        return iterated(cx, held)
+    t = iterated(cx, it)
+    if method_named(cx, t, "__iter__") is None:
+        return t
+    call, made = operator_call(cx, it, "__iter__", [it], t)
+    target = cx.calls[call]
+    assert isinstance(target, FnDef)
+    cx.enter.check_aside(cx, cx.funcs[target.name])
+    if not isinstance(made, IterT):
+        raise error_at(
+            it,
+            Code.INVALID_LOOP,
+            f"`__iter__` of {show(t)} gives {show(made)}, and a loop needs an `Iterator[...]` from it",
+        )
+    vars(it)["iterated_by"] = call
+    return made
+
+
+def element_loop(it: ast.expr, t: Type, rest: Taken | None = None) -> tuple[Kind, Type, LoopKind, DictView | None]:
+    if isinstance(t, AsyncIterT):
+        raise error_at(
+            it,
+            Code.INVALID_LOOP,
+            "an async generator is looped over with `async for`",
+            help_only("write `async for` in an `async def`"),
+        )
+    if isinstance(t, IterT):
+        return Kind.LOCAL, t.item, LoopKind.ITERATOR, None
+    if isinstance(t, DictT):
+        return Kind.LOOP, t.key, LoopKind.VIEW, DictView.KEYS
+    if t in TEXTS:
+        return Kind.LOCAL, item_type(t) or t, LoopKind.STR, None
+    if isinstance(t, ListT | SetT):
+        return Kind.LOOP, t.elem, LoopKind.ELEMENTS, None
+    if rest is not None:
+        raise error_at(
+            rest.at,
+            Code.INVALID_ASSIGNMENT,
+            f"`{rest.text}` takes the rest of a list, a `tuple[T, ...]` or a str, "
+            f"and a {show(t)} has a type for each of its items",
+            help_only(f"index the items, like `{rest.source}[0]`, or hold them in a list"),
+        )
+    raise error_at(
+        it,
+        Code.INVALID_LOOP,
+        f"can only loop over a list, a set, a str, a bytes, range(...) or an iterator, got {show(t)}",
+    )
+
+
+def iterated(cx: FnCtxt, it: ast.expr) -> Type:
+    if it in cx.prechecked:
+        return cx.types[it]
+    cx.pinned.add(it)
+    t = cx.enter.expr(cx, it, None, Mode.READ)
+    if isinstance(t, IterT):
+        cx.uses[it] = Mode.INOUT if isinstance(it, ast.Name) else Mode.OWN
+    return t
+
+
+def next_item(cx: FnCtxt, e: ast.Call) -> Type:
+    if e.keywords or not 1 <= len(e.args) <= 2:
+        raise error_at(e, Code.INVALID_ARGUMENTS, "`next` takes an iterator and an optional default")
+    source = e.args[0]
+    t = iterated(cx, source)
+    if not isinstance(t, IterT) or isinstance(t, AsyncIterT):
+        raise error_at(source, Code.INVALID_ARGUMENT_TYPE, f"`next` takes an iterator, got {show(t)}")
+    cx.calls[e] = Intrinsic.NEXT
+    if len(e.args) == 1:
+        return t.item
+    default = e.args[1]
+    if given_none(cx, default):
+        return t.item if isinstance(t.item, OptT) else OptT(t.item)
+    if cx.enter.expr(cx, default, t.item, Mode.OWN) != t.item:
+        raise error_at(default, Code.INVALID_ARGUMENT_TYPE, f"the default of `next` must be {show(t.item)} or None")
+    return t.item
+
+
+def throw_item(cx: FnCtxt, e: ast.Call) -> Type:
+    source, caught = e.args
+    if not isinstance(iterated(cx, source), IterT):
+        raise error_at(source, Code.INVALID_ARGUMENT_TYPE, "a `with` resumes the generator it made")
+    cx.enter.expr(cx, caught, None, Mode.READ)
+    cx.calls[e] = Intrinsic.THROW
+    return NONE
+
+
+def dict_view(cx: FnCtxt, it: ast.expr) -> tuple[ast.Call, ast.Attribute] | None:
+    view = method_call(it)
+    if view is None or view[1].attr not in (*DICT_VIEWS, "items"):
+        return None
+    view[1].value = held_by_library(cx, view[1].value)
+    return view if isinstance(base_type(cx, view[1].value), DictT) else None
+
+
+def dict_view_loop(cx: FnCtxt, it: ast.Call, f: ast.Attribute) -> tuple[Kind, Type, LoopKind, DictView]:
+    if it.args or it.keywords:
+        raise error_at(it, Code.INVALID_ARGUMENTS, f"`{f.attr}` takes no arguments")
+    t = cx.enter.expr(cx, f.value, None, Mode.READ)
+    assert isinstance(t, DictT)
+    return Kind.LOOP, t.key if f.attr == "keys" else t.value, LoopKind.VIEW, DICT_VIEWS[f.attr]

@@ -1,0 +1,460 @@
+import ast
+from typing import cast
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import error_at, help_only
+from typethon.middle.library import Twins
+from typethon.middle.program import Destructure, Once, Rewrite, Var
+from typethon.middle.special import BINARY
+from typethon.middle.typed_keys import DEL, PUT, TypedDecl
+from typethon.middle.types import (
+    ClassT,
+    DictT,
+    DynT,
+    Kind,
+    ListT,
+    Mode,
+    OptT,
+    TupleT,
+    Type,
+    UnionT,
+    VarTupleT,
+    immutable,
+    is_copy,
+    parts_of,
+    shared_items,
+    show,
+    wrapped_by,
+)
+from typethon.syntax.astutil import (
+    access_path,
+    all_leaves,
+    impure,
+    is_place,
+    placed,
+    plain_names,
+    read_names,
+    same_expression,
+    source_text,
+)
+from typethon.syntax.walk import walk
+from typethon.typeck.annotations import mismatch
+from typethon.typeck.arguments import read_again
+from typethon.typeck.assignments import (
+    assign_value,
+    bind_local,
+    changed_owner,
+    check_writable,
+    gives_another,
+    is_among,
+    lendable_part,
+    note_change,
+    require_assignable,
+    require_same_target,
+    slice_target,
+    writable_place,
+)
+from typethon.typeck.expressions import expr
+from typethon.typeck.iteration import listed_over, loopable
+from typethon.typeck.lineage import getter_of, library_type, method_named, typed_decl
+from typethon.typeck.method_calls import operator_call
+from typethon.typeck.narrowing import kill_paths, path_key
+from typethon.typeck.open_types import partial_kind
+from typethon.typeck.operators import binop_type, held_value
+from typethon.typeck.places import is_variable_place, key_of, list_item, owner_type, place_type, stored_type
+from typethon.typeck.state import FnCtxt
+from typethon.typeck.typed_dict_calls import literal_key, removable, typed_field, writable
+from typethon.typeck.variables import named_variable, variable
+from typethon.validate.markers import SETTER
+from typethon.validate.syntax import index_names, stored_roots
+
+DELETABLE = (Kind.LOCAL, Kind.READ, Kind.OWN)
+
+
+def typed_augmented(cx: FnCtxt, target: ast.expr) -> None:
+    base = owner_type(cx, target)
+    decl = typed_decl(cx, base)
+    if decl is not None and base is not None and isinstance(target, ast.Subscript):
+        key = literal_key(target.slice, target, decl)
+        writable(target, decl, key)
+        typed_field(target, key)
+        stored_type(cx, target, base)
+
+
+def typed_store(cx: FnCtxt, target: ast.Subscript, base: Type, decl: TypedDecl, value: ast.expr) -> bool:
+    key = literal_key(target.slice, target, decl)
+    writable(target, decl, key)
+    if not key.required:
+        cx.reflected.add(set_through(cx, target, base, f"{PUT}{key.name}", [value]))
+    return not key.required
+
+
+def typed_delete(cx: FnCtxt, target: ast.Subscript, decl: TypedDecl) -> None:
+    key = literal_key(target.slice, target, decl)
+    removable(target, decl, key)
+    set_through(cx, target, ClassT(decl.name), f"{DEL}{key.name}", [])
+
+
+def is_field_path(e: ast.expr) -> bool:
+    return isinstance(e, ast.Attribute) and all(isinstance(p, ast.Attribute | ast.Name) for p in access_path(e))
+
+
+def stmt_Assign(cx: FnCtxt, s: ast.Assign) -> None:
+    if isinstance(s.targets[0], ast.Tuple) and is_swap(cx, s):
+        swap(cx, s)
+        return
+    if isinstance(s.targets[0], ast.Tuple):
+        unpack(cx, s, s.targets[0])
+        return
+    if set_property(cx, s.targets[0], s.value):
+        return
+    assign_value(cx, s.targets[0], s.value, None)
+    chain = cx.chained.get(s.targets[0].id) if isinstance(s.targets[0], ast.Name) else None
+    if chain is not None and not immutable(cx.types[s.value]):
+        text, shared = source_text(chain), show(cx.types[s.value])
+        raise error_at(
+            chain,
+            Code.SHARED_REFERENCE,
+            f"`{text}` makes every target one {shared} in CPython",
+            help_only("assign each its own"),
+        )
+
+
+def set_property(cx: FnCtxt, target: ast.expr, value: ast.expr) -> bool:
+    if isinstance(target, ast.Subscript) and partial_kind(cx, target.value, ast.Dict) is not None:
+        return False
+    base = owner_type(cx, target)
+    decl = typed_decl(cx, base)
+    if decl is not None and base is not None and isinstance(target, ast.Subscript):
+        return typed_store(cx, target, base, decl, value)
+    if base is not None and item_change(cx, target, base, "__setitem__", [value]):
+        return True
+    setter = None if base is None else property_setter(cx, target, base)
+    if base is None or setter is None or not isinstance(target, ast.Attribute):
+        return False
+    call = operator_call(cx, target, setter, [target.value, value], base)[0]
+    cx.reflected.add(call)
+    cx.rewrites[target] = Rewrite(call)
+    return True
+
+
+def property_setter(cx: FnCtxt, target: ast.expr, base: Type) -> str | None:
+    if not isinstance(target, ast.Attribute) or method_named(cx, base, SETTER + target.attr) is None:
+        return None
+    settable = getter_of(cx, target, base) is not None or validated_field(cx, target, base)
+    return SETTER + target.attr if settable else None
+
+
+def validated_field(cx: FnCtxt, target: ast.Attribute, base: Type) -> bool:
+    if not isinstance(base, ClassT | DynT) or target.attr not in cx.classes[base.name].fields:
+        return False
+    return not cx.current().node.name.startswith(("__init__", SETTER, "model_with_", "model_updated"))
+
+
+def item_change(cx: FnCtxt, target: ast.expr, base: Type, name: str, values: list[ast.expr]) -> bool:
+    if not isinstance(target, ast.Subscript) or method_named(cx, base, name) is None:
+        return False
+    if isinstance(target.slice, ast.Slice):
+        raise error_at(target, Code.INVALID_INDEX, f"`{name}` takes one key, not a slice")
+    call = set_through(cx, target, base, name, [target.slice, *values])
+    if values:
+        cx.reflected.add(call)
+    return True
+
+
+def set_through(cx: FnCtxt, target: ast.Subscript, base: Type, name: str, given: list[ast.expr]) -> ast.Call:
+    call, _ = operator_call(cx, target, name, [target.value, *given], base)
+    cx.rewrites[target] = Rewrite(call)
+    return call
+
+
+def is_swap(cx: FnCtxt, s: ast.Assign) -> bool:
+    target, value = s.targets[0], s.value
+    return (
+        isinstance(target, ast.Tuple)
+        and isinstance(value, ast.Tuple)
+        and len(target.elts) == len(value.elts) == 2
+        and all(is_variable_place(cx, e) for e in target.elts)
+        and same_expression(target.elts[0], value.elts[1])
+        and same_expression(target.elts[1], value.elts[0])
+        and not stored_roots(target.elts) & index_names(target.elts)
+    )
+
+
+def splits(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> bool:
+    value = s.value
+    if not isinstance(value, ast.Tuple) or s in cx.unpacked or len(value.elts) != len(target.elts):
+        return False
+    names, read = plain_names(target.elts), read_names(value)
+    if len(names) != len(target.elts) or len(set(names)) != len(names) or read & set(names):
+        return False
+    calm = all(isinstance(e, ast.Constant | ast.Name) or is_field_path(e) for e in value.elts[1:])
+    return calm and any(lendable_part(cx, part) for part in all_leaves(value.elts))
+
+
+def split_parts(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
+    assert isinstance(s.value, ast.Tuple)
+    for part, elem in zip(target.elts, s.value.elts, strict=True):
+        assign_value(cx, part, elem, None)
+    cx.types[s.value] = TupleT(tuple(cx.types[part] for part in target.elts))
+    cx.uses[s.value] = Mode.OWN
+    cx.destructures[s] = Destructure.SPLIT
+
+
+def unpack(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
+    if splits(cx, s, target):
+        split_parts(cx, s, target)
+        return
+    known = [target_type(cx, e) for e in target.elts]
+    expected = TupleT(tuple(t for t in known if t is not None)) if None not in known else None
+    if s in cx.unpacked:
+        cx.base_calls.add(s.value)
+    cx.unpackable.add(s.value)
+    t = expr(cx, s.value, None if s in cx.unpacked else expected, Mode.OWN)
+    elems = unpacked_fields(cx, s, t)
+    if isinstance(t, VarTupleT):
+        raise error_at(
+            s,
+            Code.INVALID_ASSIGNMENT,
+            f"cannot unpack {show(t)} into {len(target.elts)} targets, as its length is known only when it runs",
+            help_only("index the items, like `t[0]`, or annotate a tuple of fixed length"),
+        )
+    if len(elems) != len(target.elts):
+        raise error_at(s, Code.INVALID_ASSIGNMENT, f"cannot unpack {show(t)} into {len(target.elts)} targets")
+    for part, elem in zip(target.elts, elems, strict=True):
+        if not isinstance(part, ast.Name):
+            store_part(cx, part, elem)
+            continue
+        note_change(cx, part)
+        var = variable(cx, part)[1]
+        if var is not None:
+            unpack_over(cx, part, var, elem)
+        bind_local(cx, part, var, elem)
+    cx.destructures[s] = Destructure.UNPACK
+
+
+def unpack_over(cx: FnCtxt, part: ast.Name, var: Var, elem: Type) -> None:
+    if var.kind not in (Kind.LOCAL, Kind.READ, Kind.OWN):
+        raise mismatch(part, elem, part.id, var.type)
+    if var.type == elem:
+        return
+    if not wrapped_by(elem, var.type):
+        raise mismatch(part, elem, part.id, var.type)
+    assert isinstance(var.type, OptT | UnionT)
+    cx.wraps[part] = var.type
+
+
+def unpacked_fields(cx: FnCtxt, s: ast.Assign, t: Type) -> tuple[Type, ...]:
+    if isinstance(t, ClassT) and s in cx.unpacked:
+        return tuple(cx.classes[t.name].fields.values())
+    return parts_of(t)
+
+
+def target_type(cx: FnCtxt, target: ast.expr) -> Type | None:
+    if isinstance(target, ast.Name):
+        var = variable(cx, target)[1]
+        return None if var is None else var.type
+    if (
+        not isinstance(target, ast.Attribute | ast.Subscript)
+        or not is_variable_place(cx, target)
+        or partial_kind(cx, target.value, ast.Dict) is not None
+    ):
+        raise error_at(target, Code.INVALID_ASSIGNMENT, "a tuple assigns variables, fields and list or dict items")
+    return place_type(cx, target)
+
+
+def store_part(cx: FnCtxt, target: ast.expr, t: Type) -> None:
+    require_assignable(target, t, writable_place(cx, target))
+    cx.types[target] = t
+
+
+def swap(cx: FnCtxt, s: ast.Assign) -> None:
+    target = s.targets[0]
+    assert isinstance(target, ast.Tuple)
+    if any(isinstance(n, ast.Call) for n in walk(target)):
+        raise error_at(s, Code.INVALID_ASSIGNMENT, "the places in a swap cannot contain calls")
+    left, right = target.elts
+    note_change(cx, left)
+    note_change(cx, right)
+    lt, rt = place_type(cx, left), place_type(cx, right)
+    check_writable(cx, left)
+    check_writable(cx, right)
+    if lt != rt:
+        raise error_at(s, Code.INVALID_ASSIGNMENT, f"cannot swap {show(lt)} with {show(rt)}")
+    cx.destructures[s] = Destructure.SWAP
+
+
+def set_by_method(cx: FnCtxt, target: ast.expr) -> bool:
+    base = owner_type(cx, target)
+    if base is None:
+        return False
+    if isinstance(target, ast.Subscript):
+        return all(method_named(cx, base, name) is not None for name in ("__getitem__", "__setitem__"))
+    return property_setter(cx, target, base) is not None
+
+
+def augmented_assignment(cx: FnCtxt, s: ast.AugAssign) -> None:
+    target, right = s.target, s.value
+    read = read_again(cx, target)
+    parts = list(zip(access_path(target), access_path(read), strict=True))
+    value = placed(ast.BinOp(read, s.op, right), s)
+    object.__setattr__(s, "__class__", ast.Assign)
+    assign = cast(ast.Assign, s)
+    targets: list[ast.expr] = [target]
+    assign.targets, assign.value, assign.type_comment = targets, value, None
+    del vars(assign)["target"], vars(assign)["op"]
+    stmt_Assign(cx, assign)
+    cx.once[assign] = evaluated_once(cx, parts, right)
+
+
+def evaluated_once(cx: FnCtxt, parts: list[tuple[ast.expr, ast.expr]], value: ast.expr) -> Once:
+    owners = parts[:-1]
+    by_library = any(library_type(cx, cx.types.get(part)) for part, _ in owners)
+    held = [i for i, (part, _) in enumerate(owners) if runs_code(cx, part)]
+    if not by_library and (held or any(isinstance(part, ast.Subscript) for part, _ in owners)):
+        held = [len(owners) - 1]
+    walked = parts[held[-1] + 1 :] if held else parts
+    keys = [
+        (p.slice, r.slice)
+        for p, r in walked
+        if isinstance(p, ast.Subscript) and isinstance(r, ast.Subscript) and p not in cx.tuple_indexes
+    ]
+    return Once([owners[i] for i in held], [pair for pair in keys if key_once(cx, pair[0], value)])
+
+
+def runs_code(cx: FnCtxt, part: ast.expr) -> bool:
+    if not is_place(part) or part in cx.entered:
+        return True
+    return calls_method(cx, part)
+
+
+def calls_method(cx: FnCtxt, part: ast.expr) -> bool:
+    by_library = isinstance(part, ast.Subscript) and library_type(cx, cx.types.get(part.value))
+    return (part in cx.rewrites or part in cx.lookups) and not by_library
+
+
+def makes(cx: FnCtxt, e: ast.expr) -> bool:
+    return any(isinstance(n, ast.expr) and (isinstance(n, ast.Call) or calls_method(cx, n)) for n in walk(e))
+
+
+def twins_once(cx: FnCtxt, twins: Twins) -> dict[ast.stmt | ast.expr, Once]:
+    held = {e: [same for same in groups if makes(cx, same[0])] for e, groups in twins.items()}
+    return {e: Once(same, changed=cx.uses.get(same[0][0]) is Mode.INOUT) for e, same in held.items() if same}
+
+
+def key_once(cx: FnCtxt, key: ast.expr, value: ast.expr) -> bool:
+    if isinstance(key, ast.Constant):
+        return False
+    computed = any(isinstance(n, ast.expr) and n in cx.rewrites for n in walk(key))
+    if computed or not isinstance(key, ast.Name | ast.Attribute):
+        return True
+    var = named_variable(cx, key)
+    if not isinstance(key, ast.Name) or var is None or var.kind is Kind.GLOBAL or is_copy(var.type):
+        return impure(value)
+    return gives_another(cx, key, value) or lends_to_change(cx, key, value)
+
+
+def lends_to_change(cx: FnCtxt, name: ast.Name, value: ast.expr) -> bool:
+    lent = [n for n in walk(value) if isinstance(n, ast.Name) and cx.uses.get(n) is Mode.INOUT]
+    return is_among(cx, name, lent)
+
+
+def operator_augmented(cx: FnCtxt, s: ast.AugAssign) -> bool:
+    method = BINARY.get(type(s.op))
+    t = None if method is None else changed_type(cx, s.target)
+    if method is None or t is None:
+        return False
+    optional = isinstance(t, OptT) and not isinstance(s.target, ast.Subscript)
+    known = optional and not isinstance(cx.narrowed.get(path_key(cx, s.target) or "", t), OptT)
+    return known or (isinstance(t, ClassT | DynT) and method_named(cx, t, method) is not None)
+
+
+def changed_type(cx: FnCtxt, target: ast.expr) -> Type | None:
+    if not isinstance(target, ast.Subscript):
+        return place_type(cx, target)
+    base = owner_type(cx, target)
+    if isinstance(target.slice, ast.Slice) or isinstance(base, VarTupleT):
+        return None
+    return base.elem if isinstance(base, ListT) else base.value if isinstance(base, DictT) else None
+
+
+def keep_root(cx: FnCtxt, s: ast.AugAssign) -> None:
+    root = access_path(s.target)[0]
+    if not isinstance(root, ast.Name) or not gives_another(cx, root, s.value):
+        return
+    if root is not s.target or not is_copy(place_type(cx, root)):
+        raise error_at(
+            s.value,
+            Code.INVALID_ASSIGNMENT,
+            f"this gives `{root.id}` another value before `{source_text(s.target)}` is changed",
+            help_only(f"assign `{root.id}` in a statement of its own"),
+        )
+
+
+def stmt_AugAssign(cx: FnCtxt, s: ast.AugAssign) -> None:
+    keep_root(cx, s)
+    typed_augmented(cx, s.target)
+    if set_by_method(cx, s.target) or operator_augmented(cx, s):
+        augmented_assignment(cx, s)
+        return
+    note_change(cx, s.target)
+    target = place_type(cx, s.target)
+    check_writable(cx, s.target)
+    require_same_target(cx, s.target, s.value)
+    joined = (isinstance(target, ListT) and isinstance(s.op, ast.Add)) or (
+        isinstance(target, DictT) and isinstance(s.op, ast.BitOr)
+    )
+    poured = joined and shared_items(target)
+    taken = poured and not is_variable_place(cx, s.value)
+    value = held_value(cx, s.value, expr(cx, s.value, target, Mode.OWN if taken else Mode.READ))
+    listed = joined and type(target) is ListT and type(value) is not ListT
+    if listed and loopable(cx, value):
+        s.value = listed_over(cx, s.value, value, "+=")
+        value = expr(cx, s.value, target, Mode.READ)
+    result = target if taken and value == target else binop_type(cx, s.op, target, value, s)
+    if result != target:
+        raise error_at(s, Code.INVALID_ASSIGNMENT, f"this would change the type from {show(target)} to {show(result)}")
+
+
+def stmt_Delete(cx: FnCtxt, s: ast.Delete) -> None:
+    for target in s.targets:
+        if isinstance(target, ast.Name):
+            deleted_name(cx, target)
+        elif isinstance(target, ast.Subscript):
+            deleted(cx, target)
+        else:
+            raise error_at(s, Code.INVALID_INDEX, "`del` removes a variable, a dict key, a list item or a slice")
+
+
+def deleted_name(cx: FnCtxt, target: ast.Name) -> None:
+    var = variable(cx, target)[1]
+    if var is None:
+        message = f"`{target.id}` is not a variable of this function, so `del` finds nothing"
+        raise error_at(target, Code.UNRESOLVED_REFERENCE, message)
+    if var.kind not in DELETABLE:
+        what = f"{var.kind.value} `{target.id}`"
+        message = f"`del` removes a local variable or a parameter, not {what}"
+        raise error_at(target, Code.INVALID_ASSIGNMENT, message)
+    kill_paths(cx, set(), {path_key(cx, target)})
+    cx.types[target] = var.type
+
+
+def deleted(cx: FnCtxt, target: ast.Subscript) -> None:
+    base = owner_type(cx, target)
+    decl = typed_decl(cx, base)
+    if decl is not None:
+        typed_delete(cx, target, decl)
+        return
+    if base is not None and item_change(cx, target, base, "__delitem__", []):
+        return
+    if isinstance(target.slice, ast.Slice):
+        slice_target(cx, target)
+        return
+    t = changed_owner(cx, target)
+    if isinstance(t, ListT):
+        cx.types[target] = list_item(cx, t, target.slice)
+        return
+    if not isinstance(t, DictT):
+        raise error_at(target, Code.INVALID_INDEX, f"`del` removes a dict key or a list item, got {show(t)}")
+    key_of(cx, t, target.slice)
+    cx.types[target] = t.value

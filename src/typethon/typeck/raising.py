@@ -1,0 +1,163 @@
+import ast
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
+from typethon.middle.program import Var
+from typethon.middle.types import (
+    CATCH_ALL,
+    EXCEPTION,
+    EXCEPTIONS,
+    INT,
+    KEY_KINDS,
+    STR,
+    ClassT,
+    Kind,
+    Mode,
+    ancestors,
+    hashable,
+    show,
+)
+from typethon.syntax.astutil import source_text
+from typethon.typeck.blocks import block
+from typethon.typeck.exception_values import caught_object, kept_cause
+from typethon.typeck.expressions import expr
+from typethon.typeck.narrowing import kill_assigned
+from typethon.typeck.state import FnCtxt
+from typethon.typeck.variables import check_name, named_variable
+from typethon.validate.syntax import caught, raised
+
+
+def stmt_Try(cx: FnCtxt, s: ast.Try) -> None:
+    kill_assigned(cx, s.body)
+    block(cx, s.body)
+    for handler in s.handlers:
+        cx.catches[handler] = tuple(caught(handler))
+        for name in cx.catches[handler]:
+            known_exception(cx, handler.type or handler, name)
+        if handler.name is not None:
+            check_name(cx, handler.name, handler)
+            cx.current().vars[cx.bindings.handlers[handler]] = caught_variable(cx, handler, handler.name)
+        cx.handling += 1
+        block(cx, handler.body)
+        cx.handling -= 1
+        reject_shared_note(cx, handler)
+    block(cx, s.orelse)
+
+
+def reject_shared_note(cx: FnCtxt, handler: ast.ExceptHandler) -> None:
+    if handler.name is None:
+        return
+    key = cx.bindings.handlers[handler]
+    if key in cx.noted and cx.bindings.rebinds(handler):
+        raise error_at(
+            cx.noted[key],
+            Code.SHARED_REFERENCE,
+            f"`{handler.name}` is assigned or deleted in this handler, so it holds a copy of the exception, and a "
+            "bare `raise` would not show the note, which CPython does",
+            help_only(f"give the new value another name and leave `{handler.name}` as the caught exception"),
+        )
+    if key in cx.noted and key in cx.handed:
+        raise error_at(
+            cx.noted[key],
+            Code.SHARED_REFERENCE,
+            f"`{handler.name}` is stored or passed on in this handler, and CPython would show the note there too, "
+            "where typethon holds a copy that does not change",
+            help_only(f"add the note before `{handler.name}` is stored or passed on, or store a new exception"),
+        )
+
+
+def caught_variable(cx: FnCtxt, handler: ast.ExceptHandler, name: str) -> Var:
+    errors = cx.catches[handler]
+    if len(errors) != 1 or errors[0] not in cx.module.thrown.bases:
+        return Var(Kind.LOCAL, EXCEPTION, name)
+    for sub, changed in cx.module.thrown.overrides.items():
+        if errors[0] in ancestors(cx.exceptions[sub], cx.exceptions):
+            raise error_at(
+                handler,
+                Code.UNSUPPORTED_SYNTAX,
+                f"`{name}` may be a `{sub}`, whose `{changed}` typethon cannot call through `{errors[0]}` yet",
+                help_only(f"catch `{sub}` in a handler of its own"),
+            )
+    return Var(Kind.BORROW, ClassT(errors[0]), name)
+
+
+def known_exception(cx: FnCtxt, node: ast.AST, name: str) -> None:
+    if name not in EXCEPTIONS and name not in cx.exceptions and name != CATCH_ALL:
+        names = ", ".join(EXCEPTIONS)
+        raise error_at(
+            node,
+            Code.INVALID_RAISE,
+            f"`{name}` is not an exception typethon knows",
+            help_only(f"use one of {names} or an exception class"),
+        )
+
+
+def raise_cause(cx: FnCtxt, s: ast.Raise, cause: ast.expr) -> None:
+    if isinstance(cause, ast.Constant) and cause.value is None:
+        cx.causes[s] = None
+        return
+    if expr(cx, cause, EXCEPTION, Mode.READ) != EXCEPTION:
+        raise error_at(cause, Code.INVALID_RAISE, "`from` takes an exception or `None`")
+    kept_cause(cx, cause)
+    cx.causes[s] = cause
+
+
+def throws(cx: FnCtxt, s: ast.Raise, exc: ast.expr) -> bool:
+    plain = exc.func if isinstance(exc, ast.Call) else exc
+    if isinstance(plain, ast.Name) and named_variable(cx, plain) is None and plain.id not in cx.funcs:
+        if plain.id not in cx.module.thrown.bases:
+            return False
+    t = expr(cx, exc, None, Mode.READ if isinstance(exc, ast.Attribute | ast.Subscript) else Mode.OWN)
+    if t == EXCEPTION:
+        cx.uses[exc] = Mode.READ
+        return True
+    if not isinstance(t, ClassT) or t.name not in cx.module.thrown.bases:
+        raise error_at(exc, Code.INVALID_RAISE, f"`raise` takes an exception, got {show(t)}")
+    if isinstance(exc, ast.Attribute | ast.Subscript):
+        text = f"copy.deepcopy({source_text(exc)})"
+        raise error_at(
+            exc,
+            Code.MOVE_OUT_OF_BORROW,
+            f"`raise` takes the exception, and `{source_text(exc)}` stays in its owner; raise a copy",
+            Fix(f"raise `{text}`", Applicability.UNSAFE, (replaced(exc, text),), (("copy", ""),)),
+        )
+    cx.thrown[s] = t.name
+    return True
+
+
+def stmt_Raise(cx: FnCtxt, s: ast.Raise) -> None:
+    if s.exc is None:
+        if not cx.handling:
+            raise error_at(
+                s,
+                Code.INVALID_RAISE,
+                "a bare `raise` re-raises the exception being handled, so it belongs inside `except`",
+            )
+        return
+    if s.cause is not None:
+        raise_cause(cx, s, s.cause)
+    if not (raises_again(cx, s.exc) or throws(cx, s, s.exc)):
+        raises_builtin(cx, s)
+
+
+def raises_again(cx: FnCtxt, exc: ast.expr) -> bool:
+    var = named_variable(cx, exc)
+    if var is None or var.type != EXCEPTION:
+        return caught_object(cx, exc)
+    expr(cx, exc, None, Mode.READ)
+    return True
+
+
+def raises_builtin(cx: FnCtxt, s: ast.Raise) -> None:
+    name, arg = cx.raises[s] = raised(s)
+    known_exception(cx, s.exc or s, name)
+    if arg is None:
+        return
+    if "KeyError" not in ancestors(name, cx.exceptions):
+        allowed = (STR, INT) if name == "SystemExit" else (STR,)
+        if expr(cx, arg, STR, Mode.READ) not in allowed:
+            raise error_at(arg, Code.INVALID_RAISE, "an exception message is a str")
+        return
+    t = expr(cx, arg, None, Mode.READ)
+    if not hashable(t):
+        raise error_at(arg, Code.INVALID_RAISE, f"a KeyError holds the missing key, an {KEY_KINDS}, not {show(t)}")

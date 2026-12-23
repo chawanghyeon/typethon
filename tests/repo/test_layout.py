@@ -155,16 +155,14 @@ def test_files_stay_under_the_line_limit(path: Path) -> None:
     assert len(path.read_text().splitlines()) <= MAX_LINES
 
 
-def test_mixin_stubs_live_only_in_stage_contexts() -> None:
+def test_no_class_declares_a_method_another_class_writes() -> None:
     stubs = [
         f"{path.stem}.{owner.name}.{node.name}"
         for path in MODULES
         for owner in ast.walk(ast.parse(path.read_text()))
         if isinstance(owner, ast.ClassDef)
         for node in owner.body
-        if isinstance(node, ast.FunctionDef)
-        and [ast.unparse(s) for s in node.body] == ["raise NotImplementedError"]
-        and (path.stem, owner.name) != ("context", "CheckContext")
+        if isinstance(node, ast.FunctionDef) and [ast.unparse(s) for s in node.body] == ["raise NotImplementedError"]
     ]
     assert stubs == []
 

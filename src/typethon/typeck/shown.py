@@ -1,0 +1,57 @@
+import ast
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import error_at, help_only
+from typethon.middle.special import family, generated_from_fields, shown_by_class
+from typethon.middle.types import BoxFnT, ClassT, DynT, OptT, Type, UnionT, components, show
+from typethon.typeck.distinct import reject_distinct_repr
+from typethon.typeck.lineage import method_named
+from typethon.typeck.state import FnCtxt
+
+
+def one_equality(cx: FnCtxt, t: Type, node: ast.expr) -> None:
+    if not isinstance(t, DynT):
+        return
+    for name in family(cx.classes, t):
+        own = cx.funcs.get(f"{name}.__eq__")
+        if name != t.name and (own is None or own.node not in cx.copies):
+            raise error_at(
+                node,
+                Code.SUBCLASS_AS_BASE,
+                f"`{name}` compares its objects by another `__eq__` than `{t.name}`, and CPython picks one of "
+                "the two by the classes of both objects",
+                help_only(f"let `{name}` inherit `__eq__`, or compare the fields"),
+            )
+
+
+def plain_class(cx: FnCtxt, t: Type, node: ast.expr, kind: str = "repr") -> str | None:
+    work, seen = [(t, kind)], set()
+    while work:
+        t, kind = work.pop()
+        if isinstance(t, BoxFnT):
+            if kind != "eq":
+                return show(t)
+            continue
+        inner = "eq" if kind == "eq" else "repr"
+        work += [(c, kind if isinstance(t, OptT | UnionT) else inner) for c in components(t)]
+        if isinstance(t, DynT):
+            cx.shown_dyn.setdefault((t.name, kind), node)
+            if kind == "eq" and method_named(cx, t, "__eq__") is not None:
+                one_equality(cx, t, node)
+                cx.virtual.setdefault((t.name, "__eq__"), node)
+        if isinstance(t, ClassT | DynT) and (t.name, kind) not in seen:
+            seen.add((t.name, kind))
+            if not shown_by_class(cx.funcs, cx.classes, t.name, kind):
+                return t.name
+            if generated_from_fields(cx.funcs, t.name, kind):
+                left = cx.classes[t.name].uncompared if kind == "eq" else cx.classes[t.name].unshown
+                work += [(ft, inner) for fn, ft in cx.classes[t.name].fields.items() if fn not in left]
+    return None
+
+
+def require_shown(cx: FnCtxt, t: Type, node: ast.expr, code: Code, kind: str = "str") -> None:
+    reject_distinct_repr(cx, t, node, code, kind)
+    name = plain_class(cx, t, node, kind)
+    if name is not None:
+        fix = None if name.startswith("Callable[") else help_only("add `@dataclass` for a repr")
+        raise error_at(node, code, f"cannot show `{name}`: CPython prints its address", fix)

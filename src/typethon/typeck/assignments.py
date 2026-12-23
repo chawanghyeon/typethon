@@ -3,28 +3,9 @@ from collections.abc import Sequence
 from typing import NoReturn
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import (
-    Applicability,
-    CompileError,
-    Fix,
-    error_at,
-    help_only,
-    readonly_fix,
-    readonly_value,
-    replaced,
-    written_after,
-)
-from typethon.middle.contracts import type_fix
+from typethon.diagnostics.errors import CompileError, error_at, help_only, readonly_fix, readonly_value
 from typethon.middle.natives import COPIED
-from typethon.middle.program import (
-    FIELD_LOCAL,
-    INIT,
-    KEY_LOCAL,
-    FnDef,
-    Func,
-    Var,
-    shown_name,
-)
+from typethon.middle.program import FIELD_LOCAL, INIT, KEY_LOCAL, FnDef, Func, Var
 from typethon.middle.types import (
     NONE,
     ClassT,
@@ -35,13 +16,9 @@ from typethon.middle.types import (
     Mode,
     OptT,
     SetT,
-    TupleT,
     Type,
     VarTupleT,
     copied_items,
-    copy_call,
-    holds_loans,
-    holds_views,
     immutable,
     is_copy,
     lendable_type,
@@ -50,54 +27,45 @@ from typethon.middle.types import (
     present,
     shared_items,
     show,
-    stored,
 )
 from typethon.syntax.astutil import (
     access_path,
-    awaited_call,
     called,
-    empty_set,
     is_none,
     leaves,
     method_call,
     named,
-    only_name,
     own_nodes,
     source_text,
     subscripted_name,
     takes_slice,
 )
 from typethon.syntax.walk import children, walk
+from typethon.typeck.annotations import mismatch, unassignable
 from typethon.typeck.choices import Again
-from typethon.typeck.collect import (
-    mismatch,
+from typethon.typeck.conditions import each_branch
+from typethon.typeck.exception_values import names_owner
+from typethon.typeck.instance_tests import read_as
+from typethon.typeck.narrowing import is_opened, kill_paths, path_key
+from typethon.typeck.open_types import fill_by_assignment, fill_dict, loosen, partial_kind, starts_partial, stored_value
+from typethon.typeck.places import (
+    awaited_lender,
+    called_function,
+    is_variable_place,
+    lends,
+    owner_type,
+    place_type,
+    remember_optional,
+    slice_bounds,
+    unknown,
+    variable_place,
 )
-from typethon.typeck.context import CheckContext, Narrowed
-from typethon.typeck.statements import require_assignable
+from typethon.typeck.returns import is_view, lendable, lent_value
+from typethon.typeck.state import FnCtxt, Narrowed
+from typethon.typeck.variables import declare, module_value, named_variable, variable, visible
 
-VIEWED = (ast.ListComp, ast.DictComp, ast.List, ast.Subscript, ast.Call)
 TABLES = (ListT, DictT, SetT)
-PARTIALS: dict[type[ast.expr], tuple[type, str, str]] = {
-    ast.List: (ListT, "append to it", "list[int] = []"),
-    ast.Dict: (DictT, "set a key", "dict[str, int] = {}"),
-    ast.Call: (SetT, "add to it", "set[int] = set()"),
-}
-
-
-RETURN_COPIES = "return copies of the items"
-
-
-def empty_display(e: ast.expr) -> bool:
-    return (isinstance(e, ast.List) and not e.elts) or (isinstance(e, ast.Dict) and not e.keys)
-
-
-def empty_table(e: ast.expr) -> bool:
-    return empty_display(e) or empty_set(e, ("set",))
-
-
-def partial_hint(target: ast.Name, literal: ast.expr, first: bool) -> str:
-    _, how, example = PARTIALS[type(literal)]
-    return f"{how}{' first' if first else ''} or annotate it like `{target.id}: {example}`"
+STORED = "a field or a list element"
 
 
 def read_from(value: ast.AST) -> list[ast.Name]:
@@ -115,13 +83,6 @@ def binding(n: ast.AST) -> tuple[ast.expr | None, ast.expr | None]:
     return (n.target, n.value) if isinstance(n, ast.AnnAssign) else (None, None)
 
 
-def needs_optional(literal: ast.expr) -> CompileError:
-    return error_at(literal, Code.OPTIONAL_VALUE, "`None` needs a `T | None` type here")
-
-
-STORED = "a field or a list element"
-
-
 def quiet(e: ast.expr) -> bool:
     nodes = list(walk(e))
     calls = [n.func for n in nodes if isinstance(n, ast.Call)]
@@ -134,614 +95,476 @@ def held_among(found: Sequence[Type | None]) -> Type | None:
     return next((present(t) for t in found if t != NONE), None)
 
 
-class Assignments(CheckContext):
-    aliases: list[tuple[str, str]]
-    uses: dict[ast.expr, Mode]
-    partial: dict[str, tuple[ast.Name, ast.expr]]
-    nones: dict[str, ast.expr]
+def assign_value(cx: FnCtxt, target: ast.expr, value: ast.expr, annot: Type | None) -> None:
+    if isinstance(target, ast.Name):
+        assign_name(cx, target, value, annot)
+        return
+    assign_place(cx, target, value)
 
-    def assign(self, target: ast.expr, value: ast.expr, annot: Type | None) -> None:
-        if isinstance(target, ast.Name):
-            self.assign_name(target, value, annot)
-            return
-        self.assign_place(target, value)
 
-    def assign_name(self, target: ast.Name, value: ast.expr, annot: Type | None) -> None:
-        func, var = self.variable(target)
-        var = var or self.module_value(target)
-        annot = annot or self.learned_optional(target, var)
-        if self.starts_none(target, value, var, annot) or self.starts_partial(target, value, var, annot):
-            return
-        if var is None and annot is None and self.bindings.key(target) in self.partial:
-            self.fill_by_assignment(target, value)
-            return
-        if var is not None and annot is not None and annot != var.type:
-            raise error_at(target, Code.INVALID_ASSIGNMENT, f"`{target.id}` was already declared as {show(var.type)}")
-        if var is not None and var.kind is Kind.INOUT and isinstance(var.type, DynT):
-            raise error_at(
-                target,
-                Code.INVALID_ASSIGNMENT,
-                f"inout `{target.id}` may be a subclass object the caller passed as `{var.type.name}`, "
-                "so it changes field by field and is not replaced whole",
-                help_only(f"assign the fields of `{target.id}`"),
-            )
-        if self.borrows_slot(target):
-            self.borrow_slot(target, value, annot or (var.type if var else None))
-            return
-        if not target.id.startswith((FIELD_LOCAL, KEY_LOCAL)) and self.borrows(var, value, annot):
-            self.borrow(target, value, var)
-            return
-        self.learn_borrow(target, value)
-        self.note_change(target)
-        if isinstance(value, ast.Call):
-            self.pinned.add(value)
-        expected = annot or (var.type if var else None)
-        t = self.stored_value(self.lendable(value), expected)
-        if expected is not None and t != expected:
-            raise mismatch(value, t, target.id, expected)
-        self.bind_local(func, target, var, expected or t, self.list_kind(target, var, value))
-        if isinstance(value, ast.Dict) and annot is None:
-            self.displays[self.bindings.key(target)] = value
+def assign_name(cx: FnCtxt, target: ast.Name, value: ast.expr, annot: Type | None) -> None:
+    var = variable(cx, target)[1] or module_value(cx, target)
+    annot = annot or learned_optional(cx, target, var)
+    if starts_none(cx, target, value, var, annot) or starts_partial(cx, target, value, var, annot):
+        return
+    if var is None and annot is None and cx.bindings.key(target) in cx.partial:
+        fill_by_assignment(cx, target, value)
+        return
+    if var is not None and annot is not None and annot != var.type:
+        raise error_at(target, Code.INVALID_ASSIGNMENT, f"`{target.id}` was already declared as {show(var.type)}")
+    if var is not None and var.kind is Kind.INOUT and isinstance(var.type, DynT):
+        raise error_at(
+            target,
+            Code.INVALID_ASSIGNMENT,
+            f"inout `{target.id}` may be a subclass object the caller passed as `{var.type.name}`, "
+            "so it changes field by field and is not replaced whole",
+            help_only(f"assign the fields of `{target.id}`"),
+        )
+    if borrows_slot(cx, target):
+        borrow_slot(cx, target, value, annot or (var.type if var else None))
+        return
+    if not target.id.startswith((FIELD_LOCAL, KEY_LOCAL)) and borrows(cx, var, value, annot):
+        borrow_name(cx, target, value, var)
+        return
+    learn_borrow(cx, target, value)
+    note_change(cx, target)
+    if isinstance(value, ast.Call):
+        cx.pinned.add(value)
+    expected = annot or (var.type if var else None)
+    t = stored_value(cx, lendable(cx, value), expected)
+    if expected is not None and t != expected:
+        raise mismatch(value, t, target.id, expected)
+    bind_local(cx, target, var, expected or t, list_kind(cx, target, var, value))
+    if isinstance(value, ast.Dict) and annot is None:
+        cx.displays[cx.bindings.key(target)] = value
 
-    def borrows_slot(self, target: ast.Name) -> bool:
-        return self.choices.borrows(self.bindings.key(target))
 
-    def starts_none(self, target: ast.Name, value: ast.expr, var: Var | None, annot: Type | None) -> bool:
-        func = self.current()
-        if var is not None and var.type == NONE and annot is None and not is_none(value):
-            self.learn_optional(target, value)
-        if annot is not None or not is_none(value) or func.name == INIT or (var is not None and var.type != NONE):
-            return False
-        self.nones.setdefault(self.bindings.key(target), value)
-        self.bind_local(func, target, var, self.read_as(value, NONE))
-        return True
+def borrows_slot(cx: FnCtxt, target: ast.Name) -> bool:
+    return cx.choices.borrows(cx.bindings.key(target))
 
-    def learned_optional(self, target: ast.Name, var: Var | None) -> Type | None:
-        found = self.choices.optional.get(self.bindings.key(target))
-        return OptT(found) if found is not None and var is None else None
 
-    def learn_optional(self, target: ast.Name, value: ast.expr) -> None:
-        self.remember_optional(target, self.stored_value(value, None))
+def starts_none(cx: FnCtxt, target: ast.Name, value: ast.expr, var: Var | None, annot: Type | None) -> bool:
+    func = cx.current()
+    if var is not None and var.type == NONE and annot is None and not is_none(value):
+        learn_optional(cx, target, value)
+    if annot is not None or not is_none(value) or func.name == INIT or (var is not None and var.type != NONE):
+        return False
+    cx.nones.setdefault(cx.bindings.key(target), value)
+    bind_local(cx, target, var, read_as(cx, value, NONE))
+    return True
 
-    def remember_optional(self, target: ast.Name, t: Type) -> None:
-        name, known = self.bindings.key(target), self.choices.optional
-        if t != NONE and not holds_loans(t) and name not in known:
-            known[name] = present(t) or t
-            raise Again()
 
-    def learn_ahead(self, name: str) -> None:
-        func = self.current()
-        if not isinstance(func.node, ast.FunctionDef) or name in self.looking:
-            return
-        later = [n for n in own_nodes(func.node) if isinstance(n, ast.Assign) and self.gives_value_to(n, name)]
-        self.looking.add(name)
-        try:
-            for n in sorted(later, key=lambda n: (n.lineno, n.col_offset)):
-                self.learn_from(n)
-        finally:
-            self.looking.discard(name)
+def learned_optional(cx: FnCtxt, target: ast.Name, var: Var | None) -> Type | None:
+    found = cx.choices.optional.get(cx.bindings.key(target))
+    return OptT(found) if found is not None and var is None else None
 
-    def learn_from(self, s: ast.Assign) -> None:
-        try:
-            t = stored(self.expr(s.value, None, Mode.READ), s.value)
-        except CompileError:
-            return
-        self.remember_optional(only_name(s), t)
 
-    def gives_value_to(self, s: ast.Assign, name: str) -> bool:
-        target = s.targets[0]
-        known = isinstance(s.value, ast.Name | ast.Attribute | ast.Subscript | ast.Call | ast.Constant)
-        return (
-            len(s.targets) == 1
-            and isinstance(target, ast.Name)
-            and known
-            and self.bindings.key(target) == name
-            and not is_none(s.value)
+def learn_optional(cx: FnCtxt, target: ast.Name, value: ast.expr) -> None:
+    remember_optional(cx, target, stored_value(cx, value, None))
+
+
+def list_kind(cx: FnCtxt, target: ast.Name, var: Var | None, value: ast.expr) -> Kind:
+    lent = lent_value(cx, value)
+    if var is not None and (var.kind is Kind.VIEW) != lent:
+        raise item_ownership(target, lent)
+    return Kind.VIEW if lent else Kind.LOCAL
+
+
+def lendable_part(cx: FnCtxt, value: ast.expr) -> bool:
+    if isinstance(value, ast.Name):
+        var = named_variable(cx, value)
+        return var is not None and var.kind in (Kind.LOOP, Kind.BORROW) and lendable_type(var.type)
+    if isinstance(value, ast.Attribute | ast.Subscript):
+        return is_member(cx, value) and immovable(cx, value) and lendable_type(place_type(cx, value))
+    callee = called_function(cx, value) if isinstance(value, ast.Call) else awaited_lender(cx, value)
+    return callee is not None and callee.lends and lendable_type(callee.returned)
+
+
+def borrowed_part(cx: FnCtxt, value: ast.expr) -> bool:
+    return is_view(cx, value) or lendable_part(cx, value)
+
+
+def copy_borrowed(cx: FnCtxt, e: ast.Call, init: Func | None) -> None:
+    owned = None if init is None else [p.name for p in init.params if p.mode is Mode.OWN]
+    names = [None] * len(e.args) if init is None else [p.name for p in init.params]
+    held = [*zip(names, e.args, strict=False), *((kw.arg, kw.value) for kw in e.keywords)]
+    copied: dict[ast.expr, ast.expr] = {}
+    for i, (name, value) in enumerate(held):
+        stored = owned is None or name in owned
+        if stored and all(quiet(later) for _, later in held[i + 1 :]) and borrowed_part(cx, value):
+            copied[value] = called(COPIED, [value], value)
+    e.args = [copied.get(a, a) for a in e.args]
+    for kw in e.keywords:
+        kw.value = copied.get(kw.value, kw.value)
+
+
+def immovable(cx: FnCtxt, value: ast.expr) -> bool:
+    path = access_path(value)
+    indexed = any(isinstance(p, ast.Subscript) and isinstance(cx.types.get(p.value), TABLES) for p in path)
+    return not names_owner(cx, path[0]) or indexed
+
+
+def item_ownership(target: ast.Name, lent: bool) -> CompileError:
+    held = "borrows its items" if lent else "owns its items"
+    text = f"`{target.id}` holds a list that {'owns' if lent else 'borrows'} its items, and this one {held}"
+    return error_at(target, Code.BORROWED_MUTATION, text, help_only("give the new list another name"))
+
+
+def bind_local(cx: FnCtxt, target: ast.Name, var: Var | None, t: Type, kind: Kind = Kind.LOCAL) -> None:
+    if var is None:
+        declare(cx, cx.current(), target, kind, t)
+    cx.types[target] = t
+
+
+def assign_place(cx: FnCtxt, target: ast.expr, value: ast.expr) -> None:
+    if isinstance(target, ast.Subscript) and (name := partial_kind(cx, target.value, ast.Dict)) is not None:
+        fill_dict(cx, target, name, value)
+        return
+    if takes_slice(target):
+        assign_slice(cx, target, value)
+        return
+    place = writable_place(cx, target)
+    require_same_target(cx, target, value)
+    try:
+        require_assignable(value, cx.enter.expr(cx, value, place, Mode.OWN), place)
+    except CompileError:
+        root = subscripted_name(target)
+        shown = None if root is None else cx.displays.get(cx.bindings.key(root))
+        if shown is not None:
+            loosen(cx, shown)
+        raise
+
+
+def require_same_target(cx: FnCtxt, target: ast.expr, value: ast.expr) -> None:
+    root = access_path(target)[0]
+    if not isinstance(root, ast.Name) or not gives_another(cx, root, value):
+        return
+    if any(isinstance(part, ast.expr) and part in cx.unwrapped for part in walk(target)):
+        raise error_at(
+            value,
+            Code.INVALID_ASSIGNMENT,
+            f"this gives `{root.id}` another value, so `{source_text(target)}` is no longer the one tested",
+            help_only(f"assign `{root.id}` in a statement of its own, and test it again"),
         )
 
-    def lendable(self, value: ast.expr) -> ast.expr:
-        if isinstance(value, VIEWED):
-            self.viewable.add(value)
-        return value
 
-    def gathers_lent(self, value: ast.expr) -> bool:
-        return value in self.comprehensions and self.comprehensions[value][0] in self.lent_gathers
+def gives_another(cx: FnCtxt, name: ast.Name, value: ast.expr) -> bool:
+    return is_among(cx, name, [n.target for n in walk(value) if isinstance(n, ast.NamedExpr)])
 
-    def view_parts(self, value: ast.expr, ret: Type) -> list[ast.expr]:
-        if isinstance(value, ast.IfExp):
-            return [*self.view_parts(value.body, ret), *self.view_parts(value.orelse, ret)]
-        if type(ret) is TupleT:
-            if not isinstance(value, ast.Tuple) or len(value.elts) != len(ret.elems):
-                return [value]
-            pairs = zip(value.elts, ret.elems, strict=True)
-            return [p for part, t in pairs if holds_views(t) for p in self.view_parts(part, t)]
-        return [value] if holds_views(ret) else []
 
-    def lent_value(self, value: ast.expr) -> bool:
-        return value in self.lent_items or self.gathers_lent(value)
+def is_among(cx: FnCtxt, name: ast.Name, others: list[ast.Name]) -> bool:
+    return any(cx.bindings.key(other) == cx.bindings.key(name) for other in others)
 
-    def is_view(self, value: ast.expr) -> bool:
-        var = self.named_variable(value)
-        return var is not None and var.kind is Kind.VIEW
 
-    def lent_form(self, part: ast.expr) -> bool:
-        return self.is_view(part) if isinstance(part, ast.Name) else self.lent_value(part)
+def changed_owner(cx: FnCtxt, target: ast.Subscript) -> Type:
+    t = cx.enter.expr(cx, target.value, None, Mode.INOUT)
+    check_writable(cx, target)
+    return t
 
-    def view_return(self, func: Func, value: ast.expr, ret: Type) -> Type:
-        parts = self.view_parts(value, ret)
-        for part in parts:
-            self.lendable(part)
-        t = self.expr(value, ret, Mode.OWN)
-        lent = [part for part in parts if self.lent_form(part)]
-        if lent:
-            texts = [(part, copy_call(self.types[part], source_text(part))) for part in lent]
-            fix = Fix(RETURN_COPIES, Applicability.UNSAFE, tuple(replaced(p, t) for p, t in texts), (("copy", ""),))
-            made = "dict" if isinstance(self.types[lent[0]], DictT) else "list"
-            message = f"`{shown_name(func.name)}` returns a new {made} whose items it only borrows"
-            raise error_at(lent[0], Code.MOVE_OUT_OF_BORROW, message, fix)
-        return t
 
-    def list_kind(self, target: ast.Name, var: Var | None, value: ast.expr) -> Kind:
-        lent = self.lent_value(value)
-        if var is not None and (var.kind is Kind.VIEW) != lent:
-            raise self.item_ownership(target, lent)
-        return Kind.VIEW if lent else Kind.LOCAL
+def slice_target(cx: FnCtxt, target: ast.Subscript) -> ListT:
+    t = changed_owner(cx, target)
+    if not isinstance(t, ListT):
+        raise error_at(target, Code.INVALID_INDEX, f"only a list changes through a slice, got {show(t)}")
+    slice_bounds(cx, target.slice, "list")
+    cx.types[target] = t
+    return t
 
-    def lendable_part(self, value: ast.expr) -> bool:
-        if isinstance(value, ast.Name):
-            var = self.named_variable(value)
-            return var is not None and var.kind in (Kind.LOOP, Kind.BORROW) and lendable_type(var.type)
-        if isinstance(value, ast.Attribute | ast.Subscript):
-            return self.is_member(value) and self.immovable(value) and lendable_type(self.place_type(value))
-        callee = self.called_function(value) if isinstance(value, ast.Call) else self.awaited_lender(value)
-        return callee is not None and callee.lends and lendable_type(callee.returned)
 
-    def borrowed_part(self, value: ast.expr) -> bool:
-        return self.is_view(value) or self.lendable_part(value)
+def assign_slice(cx: FnCtxt, target: ast.Subscript, value: ast.expr) -> None:
+    t = slice_target(cx, target)
+    lent = not shared_items(t) or is_variable_place(cx, value)
+    got = cx.enter.expr(cx, value, t, Mode.READ if lent else Mode.OWN)
+    require_assignable(value, got, t)
+    if lent:
+        copied_items(t, value, f"`{source_text(target)} = {source_text(value)}`")
 
-    def copy_borrowed(self, e: ast.Call, init: Func | None) -> None:
-        owned = None if init is None else [p.name for p in init.params if p.mode is Mode.OWN]
-        names = [None] * len(e.args) if init is None else [p.name for p in init.params]
-        held = [*zip(names, e.args, strict=False), *((kw.arg, kw.value) for kw in e.keywords)]
-        copied: dict[ast.expr, ast.expr] = {}
-        for i, (name, value) in enumerate(held):
-            stored = owned is None or name in owned
-            if stored and all(quiet(later) for _, later in held[i + 1 :]) and self.borrowed_part(value):
-                copied[value] = called(COPIED, [value], value)
-        e.args = [copied.get(a, a) for a in e.args]
-        for kw in e.keywords:
-            kw.value = copied.get(kw.value, kw.value)
 
-    def immovable(self, value: ast.expr) -> bool:
-        path = access_path(value)
-        indexed = any(isinstance(p, ast.Subscript) and isinstance(self.types.get(p.value), TABLES) for p in path)
-        return not self.names_owner(path[0]) or indexed
-
-    def item_ownership(self, target: ast.Name, lent: bool) -> CompileError:
-        held = "borrows its items" if lent else "owns its items"
-        text = f"`{target.id}` holds a list that {'owns' if lent else 'borrows'} its items, and this one {held}"
-        return error_at(target, Code.BORROWED_MUTATION, text, help_only("give the new list another name"))
-
-    def bind_local(self, func: Func, target: ast.Name, var: Var | None, t: Type, kind: Kind = Kind.LOCAL) -> None:
-        if var is None:
-            self.declare(func, target, kind, t)
-        self.types[target] = t
-
-    def starts_partial(self, target: ast.Name, value: ast.expr, var: Var | None, annot: Type | None) -> bool:
-        if var is not None or annot is not None or not empty_table(value) or self.bindings.key(target) in self.partial:
-            return False
-        if isinstance(value, ast.List | ast.Dict) and self.loosened(value):
-            return False
-        self.check_name(target.id, target)
-        self.partial[self.bindings.key(target)] = (target, value)
-        return True
-
-    def fill_by_assignment(self, target: ast.Name, value: ast.expr) -> None:
-        name = self.bindings.key(target)
-        literal = self.partial[name][1]
-        t = self.stored_value(value, None)
-        if not isinstance(t, PARTIALS[type(literal)][0]):
-            raise error_at(
-                value,
-                Code.INVALID_ASSIGNMENT,
-                f"`{target.id}` started as `{source_text(literal)}`, so it cannot hold {show(t)}",
-            )
-        self.fill(name, t)
-        self.types[target] = t
-
-    def unfilled(self) -> None:
-        for literal in self.nones.values():
-            raise needs_optional(literal)
-        for name, (target, literal) in self.partial.items():
-            if self.current().name != INIT or name not in self.module.values:
-                raise self.uninferred(target, literal)
-            self.current().waiting[name] = (target, literal)
-
-    def uninferred(self, target: ast.Name, literal: ast.expr) -> CompileError:
-        message = f"cannot infer the type of `{target.id}`; {partial_hint(target, literal, False)}"
-        return error_at(target, Code.MISSING_ANNOTATION, message, self.table_fix(target))
-
-    def table_fix(self, target: ast.Name) -> Fix | None:
-        found = self.tables.get(self.bindings.key(target))
-        if found is None:
-            return None
-        text = self.errors.show(show(found))
-        return type_fix(self.errors, written_after(target, f": {text}"), "the type of what it holds")
-
-    def report_unsettled(self) -> None:
-        init = self.funcs.get(INIT)
-        if self.module.modes.size == self.known_modes:
-            for target, literal in [] if init is None else init.waiting.values():
-                with self.errors.within(init.node if init else None):
-                    raise self.uninferred(target, literal)
-            self.report_pending()
-            self.report_results()
-            self.report_fields()
-
-    def assign_place(self, target: ast.expr, value: ast.expr) -> None:
-        if isinstance(target, ast.Subscript) and (name := self.partial_kind(target.value, ast.Dict)) is not None:
-            self.fill_dict(target, name, value)
-            return
-        if takes_slice(target):
-            self.assign_slice(target, value)
-            return
-        place = self.writable_place(target)
-        self.require_same_target(target, value)
-        try:
-            require_assignable(value, self.expr(value, place, Mode.OWN), place)
-        except CompileError:
-            root = subscripted_name(target)
-            shown = None if root is None else self.displays.get(self.bindings.key(root))
-            if shown is not None:
-                self.loosen(shown)
-            raise
-
-    def require_same_target(self, target: ast.expr, value: ast.expr) -> None:
-        root = access_path(target)[0]
-        if not isinstance(root, ast.Name) or not self.gives_another(root, value):
-            return
-        if any(isinstance(part, ast.expr) and part in self.unwrapped for part in walk(target)):
-            raise error_at(
-                value,
-                Code.INVALID_ASSIGNMENT,
-                f"this gives `{root.id}` another value, so `{source_text(target)}` is no longer the one tested",
-                help_only(f"assign `{root.id}` in a statement of its own, and test it again"),
-            )
-
-    def gives_another(self, name: ast.Name, value: ast.expr) -> bool:
-        return self.is_among(name, [n.target for n in walk(value) if isinstance(n, ast.NamedExpr)])
-
-    def is_among(self, name: ast.Name, others: list[ast.Name]) -> bool:
-        return any(self.bindings.key(other) == self.bindings.key(name) for other in others)
-
-    def changed(self, target: ast.Subscript) -> Type:
-        t = self.expr(target.value, None, Mode.INOUT)
-        self.check_writable(target)
-        return t
-
-    def slice_target(self, target: ast.Subscript) -> ListT:
-        t = self.changed(target)
-        if not isinstance(t, ListT):
-            raise error_at(target, Code.INVALID_INDEX, f"only a list changes through a slice, got {show(t)}")
-        self.slice_bounds(target.slice, "list")
-        self.types[target] = t
-        return t
-
-    def assign_slice(self, target: ast.Subscript, value: ast.expr) -> None:
-        t = self.slice_target(target)
-        lent = not shared_items(t) or self.is_variable_place(value)
-        got = self.expr(value, t, Mode.READ if lent else Mode.OWN)
-        require_assignable(value, got, t)
-        if lent:
-            copied_items(t, value, f"`{source_text(target)} = {source_text(value)}`")
-
-    def check_writable(self, target: ast.expr) -> None:
-        base = self.types.get(target.value) if isinstance(target, ast.Subscript) else None
-        if base is not None and (isinstance(base, VarTupleT) or parted(base)):
-            raise error_at(
-                target, Code.INVALID_ASSIGNMENT, "a tuple cannot be changed in place", help_only("build a new tuple")
-            )
-
-    def share_mutability(self, func: Func) -> None:
-        sources = self.sources(func)
-        module = {name for name, var in func.vars.items() if var.kind is Kind.GLOBAL}
-        aliases = [*self.aliases, *((t, s) for t, names in sources.items() for s in names & module)]
-        aliases += self.parts_of_borrows(func)
-        changed = True
-        while changed:
-            grown = {source for target, source in aliases if target in func.mutable_borrows}
-            changed = not grown <= func.mutable_borrows
-            func.mutable_borrows |= grown
-
-    def parts_of_borrows(self, func: Func) -> list[tuple[str, str]]:
-        borrowed = {name for name, var in func.vars.items() if var.kind in (Kind.LOOP, Kind.BORROW)}
-        bound = [(target, value) for target, value in map(binding, own_nodes(func.node)) if target and value]
-        return [
-            (name, source)
-            for target, value in bound
-            for source in {self.bindings.key(n) for n in self.lent_names(value)} & borrowed
-            for name in self.bindings.targets(target)
-        ]
-
-    def share_captures(self, func: Func) -> None:
-        held = {p.name: p for p in func.params if func.vars[p.name].kind is Kind.CAPTURE and not immutable(p.type)}
-        if not held:
-            return
-        reached, sources = self.choices.changes | func.mutable_borrows, self.sources(func)
-        while not (more := {s for name in reached for s in sources.get(name, ())} | reached) <= reached:
-            reached = more
-        for name in held.keys() & reached:
-            held[name].mode, func.vars[name].kind = Mode.INOUT, Kind.INOUT
-        if held.keys() & reached:
-            raise Again()
-
-    def lent_names(self, value: ast.expr) -> list[ast.Name]:
-        if isinstance(value, ast.Name):
-            return [value]
-        if isinstance(value, ast.IfExp):
-            return [*self.lent_names(value.body), *self.lent_names(value.orelse)]
-        if isinstance(value, ast.Attribute | ast.Subscript | ast.Await):
-            return self.lent_names(value.value)
-        if not isinstance(value, ast.Call):
-            return []
-        target = self.calls.get(value)
-        lender = isinstance(target, FnDef) and self.funcs[target.name].lends
-        found = self.lent_names(value.func.value) if isinstance(value.func, ast.Attribute) else []
-        for part in value.args if lender or named(value.func, ("enumerate", "zip", "reversed")) else []:
-            found += self.lent_names(part)
-        return found
-
-    def sources(self, func: Func) -> dict[str, set[str]]:
-        found: dict[str, set[str]] = {}
-        for n in own_nodes(func.node):
-            target, value = binding(n)
-            if target is None or value is None:
-                continue
-            names = {self.bindings.key(v) for v in read_from(value)}
-            for name in self.bindings.targets(target):
-                found.setdefault(name, set()).update(names)
-        return found
-
-    def named_variable(self, value: ast.expr) -> Var | None:
-        return self.variable(value)[1] if isinstance(value, ast.Name) else None
-
-    def is_reference(self, value: ast.expr) -> bool:
-        var = self.named_variable(value)
-        if var is None or is_copy(var.type) or self.opened(value):
-            return False
-        return var.kind in (Kind.LOOP, Kind.BORROW, Kind.INOUT, Kind.READ, Kind.CAPTURE, Kind.GLOBAL)
-
-    def changes_module_value(self, e: ast.expr, root: ast.Name, var: Var | None) -> bool:
-        if var is not None and var.kind is Kind.GLOBAL:
-            return True
-        built = self.current().name == INIT and root.id in self.module.values and self.bindings.key(root) == root.id
-        return built and self.initializing and not self.rebinds(e)
-
-    def rebinds(self, e: ast.expr) -> bool:
-        return isinstance(e, ast.Name) and self.uses.get(e) is not Mode.INOUT
-
-    def awaited_lender(self, value: ast.expr) -> Func | None:
-        call = awaited_call(value)
-        callee = None if call is None else self.callee_named(call.func)
-        lent = callee is not None and callee.coroutine and callee.lends and not callee.patterns
-        return callee if lent else None
-
-    def lends(self, value: ast.expr) -> bool:
-        if isinstance(value, ast.Await):
-            return self.awaited_lender(value) is not None
-        if isinstance(value, ast.Subscript) and value in self.rewrites:
-            value = self.rewrites[value].call
-        callee = self.called_function(value)
-        if callee is not None and callee.lends:
-            return True
-        call = method_call(value)
-        if call is None or call[1].attr != "get" or len(call[0].args) != 1:
-            return False
-        table = self.variable_place(call[1].value)
-        return isinstance(table, DictT) and not immutable(table.value)
-
-    def called_function(self, value: ast.expr) -> Func | None:
-        if not isinstance(value, ast.Call):
-            return self.reader(value) if isinstance(value, ast.Attribute | ast.Subscript) else None
-        callee = self.callee_named(value.func)
-        if callee is None or not callee.patterns or callee.template is not None:
-            return callee
-        if not callee.borrows and not self.module.modes.lends_some(callee):
-            return None
-        self.expr(value, None, Mode.READ)
-        target = self.calls[value]
-        return self.funcs[target.name] if isinstance(target, FnDef) else None
-
-    def unknown(self, e: ast.expr) -> bool:
-        return isinstance(e, ast.Name) and self.named_variable(e) is None
-
-    def reader(self, value: ast.Attribute | ast.Subscript) -> Func | None:
-        root = access_path(value)[0]
-        if self.unknown(root):
-            return None
-        base = self.variable_place(value.value)
-        if base is None:
-            return None
-        return self.getter(value, base) if isinstance(value, ast.Attribute) else self.method_of(base, "__getitem__")
-
-    def callee_named(self, f: ast.expr) -> Func | None:
-        if isinstance(f, ast.Name):
-            return self.funcs.get(f.id) if self.named_variable(f) is None else None
-        if not isinstance(f, ast.Attribute):
-            return None
-        owner, var = self.static_owner(f.value)
-        if owner is not None and var is None:
-            return self.funcs.get(f"{owner}.{f.attr}")
-        root = access_path(f.value)[0]
-        held = self.lends(root) if isinstance(root, ast.Call) else self.named_variable(root) is not None
-        base = self.variable_place(f.value) if held else None
-        return None if base is None else self.method_of(base, f.attr)
-
-    def borrows(self, var: Var | None, value: ast.expr, annot: Type | None) -> bool:
-        if self.current().name == INIT:
-            return False
-        if var is not None:
-            return var.kind is Kind.BORROW and (annot is None or not self.lends(value))
-        if annot is not None:
-            return False
-        named = self.named_variable(value)
-        referenced = self.is_view(value) or (
-            named is not None and not immutable(named.type) and self.is_reference(value)
+def check_writable(cx: FnCtxt, target: ast.expr) -> None:
+    base = cx.types.get(target.value) if isinstance(target, ast.Subscript) else None
+    if base is not None and (isinstance(base, VarTupleT) or parted(base)):
+        raise error_at(
+            target, Code.INVALID_ASSIGNMENT, "a tuple cannot be changed in place", help_only("build a new tuple")
         )
-        return self.borrowable(value, False) or referenced or self.is_stored(value)
 
-    def is_stored(self, value: ast.expr) -> bool:
-        return self.is_member(value) and not immutable(self.place_type(value))
 
-    def is_member(self, value: ast.expr) -> bool:
-        return isinstance(value, ast.Attribute | ast.Subscript) and self.is_variable_place(value)
+def share_mutability(cx: FnCtxt, func: Func) -> None:
+    sources = borrowed_sources(cx, func)
+    module = {name for name, var in func.vars.items() if var.kind is Kind.GLOBAL}
+    aliases = [*cx.aliases, *((t, s) for t, names in sources.items() for s in names & module)]
+    aliases += parts_of_borrows(cx, func)
+    changed = True
+    while changed:
+        grown = {source for target, source in aliases if target in func.mutable_borrows}
+        changed = not grown <= func.mutable_borrows
+        func.mutable_borrows |= grown
 
-    def learn_borrow(self, target: ast.Name, value: ast.expr) -> None:
-        name = self.bindings.key(target)
-        fixed = self.current().name == INIT or name.startswith(FIELD_LOCAL) or name in self.choices.owning
-        if not fixed and self.lent_leaf(value):
-            self.choices.borrowing.add(name)
-            raise Again()
 
-    def lent_leaf(self, value: ast.expr) -> bool:
-        parts = leaves(value)
-        if any(self.borrowable(leaf, False) for leaf in parts):
-            return True
-        return len(parts) > 1 and any(map(self.shared_reference, parts)) and any(map(self.made_here, parts))
+def parts_of_borrows(cx: FnCtxt, func: Func) -> list[tuple[str, str]]:
+    borrowed = {name for name, var in func.vars.items() if var.kind in (Kind.LOOP, Kind.BORROW)}
+    bound = [(target, value) for target, value in map(binding, own_nodes(func.node)) if target and value]
+    return [
+        (name, source)
+        for target, value in bound
+        for source in {cx.bindings.key(n) for n in lent_names(cx, value)} & borrowed
+        for name in cx.bindings.targets(target)
+    ]
 
-    def shared_reference(self, value: ast.expr) -> bool:
-        var = self.named_variable(value)
-        return var is not None and self.is_reference(value) and lendable_type(present(var.type) or var.type)
 
-    def borrow_slot(self, target: ast.Name, value: ast.expr, declared: Type | None) -> None:
-        found = self.borrowed_types(target, value, declared)
-        inner = held_among(found)
-        t = declared if declared is not None or inner is None else inner if set(found) == {inner} else OptT(inner)
-        if t is None or immutable(t) or any(got not in (t, present(t), NONE) for got in found):
-            self.own_slot(target)
-        if isinstance(value, ast.IfExp):
-            self.read_as(value, t)
-        self.bind_borrow(target, value, t)
-
-    def own_slot(self, target: ast.Name) -> NoReturn:
-        self.choices.owning.add(self.bindings.key(target))
+def share_captures(cx: FnCtxt, func: Func) -> None:
+    held = {p.name: p for p in func.params if func.vars[p.name].kind is Kind.CAPTURE and not immutable(p.type)}
+    if not held:
+        return
+    reached, sources = cx.choices.changes | func.mutable_borrows, borrowed_sources(cx, func)
+    while not (more := {s for name in reached for s in sources.get(name, ())} | reached) <= reached:
+        reached = more
+    for name in held.keys() & reached:
+        held[name].mode, func.vars[name].kind = Mode.INOUT, Kind.INOUT
+    if held.keys() & reached:
         raise Again()
 
-    def borrowed_types(self, target: ast.Name, value: ast.expr, declared: Type | None) -> list[Type]:
-        if isinstance(value, ast.IfExp):
-            return self.branch_types(target, value, declared)
-        if is_none(value):
-            return [self.read_as(value, NONE)]
-        if self.unknown(value) or not self.borrowable(value, True):
-            self.own_slot(target)
-        if isinstance(value, ast.Name):
-            self.alias(target, value)
-        return [self.expr(value, None, Mode.READ)]
 
-    def borrowable(self, value: ast.expr, places: bool) -> bool:
-        return self.lends(value) or self.lends_default(value) or (places and self.is_variable_place(value))
+def lent_names(cx: FnCtxt, value: ast.expr) -> list[ast.Name]:
+    if isinstance(value, ast.Name):
+        return [value]
+    if isinstance(value, ast.IfExp):
+        return [*lent_names(cx, value.body), *lent_names(cx, value.orelse)]
+    if isinstance(value, ast.Attribute | ast.Subscript | ast.Await):
+        return lent_names(cx, value.value)
+    if not isinstance(value, ast.Call):
+        return []
+    target = cx.calls.get(value)
+    lender = isinstance(target, FnDef) and cx.funcs[target.name].lends
+    found = lent_names(cx, value.func.value) if isinstance(value.func, ast.Attribute) else []
+    for part in value.args if lender or named(value.func, ("enumerate", "zip", "reversed")) else []:
+        found += lent_names(cx, part)
+    return found
 
-    def lends_default(self, value: ast.expr) -> bool:
-        call = method_call(value)
-        if call is None or call[1].attr != "get" or len(call[0].args) != 2:
-            return False
-        if self.unknown(access_path(call[1].value)[0]):
-            return False
-        table = self.variable_place(call[1].value)
-        return isinstance(table, DictT) and lendable_type(table.value)
 
-    def branch_types(self, target: ast.Name, value: ast.IfExp, declared: Type | None) -> list[Type]:
-        made: list[tuple[ast.expr, Narrowed]] = []
+def borrowed_sources(cx: FnCtxt, func: Func) -> dict[str, set[str]]:
+    found: dict[str, set[str]] = {}
+    for n in own_nodes(func.node):
+        target, value = binding(n)
+        if target is None or value is None:
+            continue
+        names = {cx.bindings.key(v) for v in read_from(value)}
+        for name in cx.bindings.targets(target):
+            found.setdefault(name, set()).update(names)
+    return found
 
-        def visit(branch: ast.expr) -> list[Type]:
-            if self.made_here(branch):
-                made.append((branch, dict(self.narrowed)))
-                return []
-            return self.borrowed_types(target, branch, declared)
 
-        found = [t for part in self.each_branch(value, visit) for t in part]
-        if made and all(t == NONE for t in found):
-            self.own_slot(target)
-        expected = present(declared) or held_among(found)
-        for branch, names in made:
-            saved, self.narrowed = self.narrowed, names
-            found.append(self.stored_value(branch, expected))
-            self.narrowed = saved
-        return found
+def is_reference(cx: FnCtxt, value: ast.expr) -> bool:
+    var = named_variable(cx, value)
+    if var is None or is_copy(var.type) or is_opened(cx, value):
+        return False
+    return var.kind in (Kind.LOOP, Kind.BORROW, Kind.INOUT, Kind.READ, Kind.CAPTURE, Kind.GLOBAL)
 
-    def made_here(self, branch: ast.expr) -> bool:
-        if isinstance(branch, ast.IfExp) or is_none(branch) or self.unknown(branch):
-            return False
-        return not self.borrowable(branch, True)
 
-    def alias(self, target: ast.Name, source: ast.Name) -> None:
-        self.aliases.append((self.bindings.key(target), self.bindings.key(source)))
+def changes_module_value(cx: FnCtxt, e: ast.expr, root: ast.Name, var: Var | None) -> bool:
+    if var is not None and var.kind is Kind.GLOBAL:
+        return True
+    built = cx.current().name == INIT and root.id in cx.module.values and cx.bindings.key(root) == root.id
+    return built and cx.initializing and not rebinds(cx, e)
 
-    def borrow(self, target: ast.Name, value: ast.expr, var: Var | None) -> None:
-        declared = None if var is None else var.type
-        t = self.borrowed_or_made(target, value, declared)
-        if declared is not None and t not in (declared, present(declared)):
-            raise mismatch(value, t, target.id, declared)
-        self.bind_borrow(target, value, declared or t)
 
-    def borrowed_or_made(self, target: ast.Name, value: ast.expr, declared: Type | None) -> Type:
-        if declared is not None and isinstance(value, ast.IfExp):
+def rebinds(cx: FnCtxt, e: ast.expr) -> bool:
+    return isinstance(e, ast.Name) and cx.uses.get(e) is not Mode.INOUT
+
+
+def borrows(cx: FnCtxt, var: Var | None, value: ast.expr, annot: Type | None) -> bool:
+    if cx.current().name == INIT:
+        return False
+    if var is not None:
+        return var.kind is Kind.BORROW and (annot is None or not lends(cx, value))
+    if annot is not None:
+        return False
+    named = named_variable(cx, value)
+    referenced = is_view(cx, value) or (named is not None and not immutable(named.type) and is_reference(cx, value))
+    return borrowable(cx, value, False) or referenced or is_stored(cx, value)
+
+
+def is_stored(cx: FnCtxt, value: ast.expr) -> bool:
+    return is_member(cx, value) and not immutable(place_type(cx, value))
+
+
+def is_member(cx: FnCtxt, value: ast.expr) -> bool:
+    return isinstance(value, ast.Attribute | ast.Subscript) and is_variable_place(cx, value)
+
+
+def learn_borrow(cx: FnCtxt, target: ast.Name, value: ast.expr) -> None:
+    name = cx.bindings.key(target)
+    fixed = cx.current().name == INIT or name.startswith(FIELD_LOCAL) or name in cx.choices.owning
+    if not fixed and lent_leaf(cx, value):
+        cx.choices.borrowing.add(name)
+        raise Again()
+
+
+def lent_leaf(cx: FnCtxt, value: ast.expr) -> bool:
+    parts = leaves(value)
+    if any(borrowable(cx, leaf, False) for leaf in parts):
+        return True
+    return (
+        len(parts) > 1
+        and any(shared_reference(cx, part) for part in parts)
+        and any(made_here(cx, part) for part in parts)
+    )
+
+
+def shared_reference(cx: FnCtxt, value: ast.expr) -> bool:
+    var = named_variable(cx, value)
+    return var is not None and is_reference(cx, value) and lendable_type(present(var.type) or var.type)
+
+
+def borrow_slot(cx: FnCtxt, target: ast.Name, value: ast.expr, declared: Type | None) -> None:
+    found = borrowed_types(cx, target, value, declared)
+    inner = held_among(found)
+    t = declared if declared is not None or inner is None else inner if set(found) == {inner} else OptT(inner)
+    if t is None or immutable(t) or any(got not in (t, present(t), NONE) for got in found):
+        own_slot(cx, target)
+    if isinstance(value, ast.IfExp):
+        read_as(cx, value, t)
+    bind_borrow(cx, target, value, t)
+
+
+def own_slot(cx: FnCtxt, target: ast.Name) -> NoReturn:
+    cx.choices.owning.add(cx.bindings.key(target))
+    raise Again()
+
+
+def borrowed_types(cx: FnCtxt, target: ast.Name, value: ast.expr, declared: Type | None) -> list[Type]:
+    if isinstance(value, ast.IfExp):
+        return branch_types(cx, target, value, declared)
+    if is_none(value):
+        return [read_as(cx, value, NONE)]
+    if unknown(cx, value) or not borrowable(cx, value, True):
+        own_slot(cx, target)
+    if isinstance(value, ast.Name):
+        note_alias(cx, target, value)
+    return [cx.enter.expr(cx, value, None, Mode.READ)]
+
+
+def borrowable(cx: FnCtxt, value: ast.expr, places: bool) -> bool:
+    return lends(cx, value) or lends_default(cx, value) or (places and is_variable_place(cx, value))
+
+
+def lends_default(cx: FnCtxt, value: ast.expr) -> bool:
+    call = method_call(value)
+    if call is None or call[1].attr != "get" or len(call[0].args) != 2:
+        return False
+    if unknown(cx, access_path(call[1].value)[0]):
+        return False
+    table = variable_place(cx, call[1].value)
+    return isinstance(table, DictT) and lendable_type(table.value)
+
+
+def branch_types(cx: FnCtxt, target: ast.Name, value: ast.IfExp, declared: Type | None) -> list[Type]:
+    made: list[tuple[ast.expr, Narrowed]] = []
+
+    def visit(branch: ast.expr) -> list[Type]:
+        if made_here(cx, branch):
+            made.append((branch, dict(cx.narrowed)))
+            return []
+        return borrowed_types(cx, target, branch, declared)
+
+    found = [t for part in each_branch(cx, value, visit) for t in part]
+    if made and all(t == NONE for t in found):
+        own_slot(cx, target)
+    expected = present(declared) or held_among(found)
+    for branch, names in made:
+        saved, cx.narrowed = cx.narrowed, names
+        found.append(stored_value(cx, branch, expected))
+        cx.narrowed = saved
+    return found
+
+
+def made_here(cx: FnCtxt, branch: ast.expr) -> bool:
+    if isinstance(branch, ast.IfExp) or is_none(branch) or unknown(cx, branch):
+        return False
+    return not borrowable(cx, branch, True)
+
+
+def note_alias(cx: FnCtxt, target: ast.Name, source: ast.Name) -> None:
+    cx.aliases.append((cx.bindings.key(target), cx.bindings.key(source)))
+
+
+def borrow_name(cx: FnCtxt, target: ast.Name, value: ast.expr, var: Var | None) -> None:
+    declared = None if var is None else var.type
+    t = borrowed_or_made(cx, target, value, declared)
+    if declared is not None and t not in (declared, present(declared)):
+        raise mismatch(value, t, target.id, declared)
+    bind_borrow(cx, target, value, declared or t)
+
+
+def borrowed_or_made(cx: FnCtxt, target: ast.Name, value: ast.expr, declared: Type | None) -> Type:
+    if declared is not None and isinstance(value, ast.IfExp):
+        raise error_at(
+            target,
+            Code.BORROWED_MUTATION,
+            f"`{target.id}` borrows {STORED}",
+            help_only("give the new value another name"),
+        )
+    if declared is not None and made_here(cx, value):
+        return stored_value(cx, value, present(declared))
+    if isinstance(value, ast.Name) and is_reference(cx, value):
+        note_alias(cx, target, value)
+    return cx.enter.expr(cx, value, declared, Mode.READ)
+
+
+def bind_borrow(cx: FnCtxt, target: ast.Name, value: ast.expr, t: Type) -> None:
+    kill_paths(cx, set(), {path_key(cx, leaf) for leaf in leaves(value)})
+    if variable(cx, target)[1] is None:
+        declare(cx, cx.current(), target, Kind.BORROW, t)
+    if lent_empty(t):
+        cx.current().lent.add(cx.bindings.key(target))
+    cx.types[target] = t
+
+
+def require_unfrozen(cx: FnCtxt, e: ast.expr) -> None:
+    for node in access_path(e):
+        base = owner_type(cx, node)
+        if isinstance(base, ClassT | DynT) and cx.classes[base.name].frozen:
             raise error_at(
-                target,
-                Code.BORROWED_MUTATION,
-                f"`{target.id}` borrows {STORED}",
-                help_only("give the new value another name"),
+                node,
+                Code.INVALID_ASSIGNMENT,
+                f"cannot change `{source_text(node)}`: `{base.name}` is a frozen dataclass",
+                help_only(f"build a new `{base.name}` with the changed value"),
             )
-        if declared is not None and self.made_here(value):
-            return self.stored_value(value, present(declared))
-        if isinstance(value, ast.Name) and self.is_reference(value):
-            self.alias(target, value)
-        return self.expr(value, declared, Mode.READ)
 
-    def bind_borrow(self, target: ast.Name, value: ast.expr, t: Type) -> None:
-        self.kill_paths(set(), {self.path_key(leaf) for leaf in leaves(value)})
-        if self.variable(target)[1] is None:
-            self.declare(self.current(), target, Kind.BORROW, t)
-        if lent_empty(t):
-            self.current().lent.add(self.bindings.key(target))
-        self.types[target] = t
 
-    def require_unfrozen(self, e: ast.expr) -> None:
-        for node in access_path(e):
-            base = self.owner_type(node)
-            if isinstance(base, ClassT | DynT) and self.classes[base.name].frozen:
-                raise error_at(
-                    node,
-                    Code.INVALID_ASSIGNMENT,
-                    f"cannot change `{source_text(node)}`: `{base.name}` is a frozen dataclass",
-                    help_only(f"build a new `{base.name}` with the changed value"),
-                )
+def note_change(cx: FnCtxt, e: ast.expr) -> None:
+    kill_paths(cx, set(), {path_key(cx, e)})
+    root = access_path(e)[0]
+    if not is_variable_place(cx, e) or not isinstance(root, ast.Name):
+        return
+    require_unfrozen(cx, e)
+    name = cx.bindings.key(root)
+    var = visible(cx, root)
+    if var is not None and var.kind is Kind.GLOBAL and cx.module.executable:
+        if not is_copy(var.type):
+            cx.current().mutable_borrows.add(name)
+        return
+    if changes_module_value(cx, e, root, var):
+        raise error_at(e, Code.READONLY_GLOBAL, readonly_value(root.id, "changed"), readonly_fix(root.id))
+    if var is not None and var.kind is Kind.CAPTURE:
+        cx.choices.changes.add(name)
+    if var is None or var.kind not in (Kind.LOOP, Kind.BORROW):
+        return
+    if rebinds(cx, e) and var.kind is Kind.LOOP:
+        raise error_at(
+            e, Code.BORROWED_MUTATION, f"cannot change loop variable `{var.name}`; it borrows a list element"
+        )
+    if rebinds(cx, e):
+        raise error_at(e, Code.BORROWED_MUTATION, f"cannot change `{var.name}`; it borrows a field or a list element")
+    if not immutable(var.type):
+        cx.current().mutable_borrows.add(name)
 
-    def note_change(self, e: ast.expr) -> None:
-        self.kill_paths(set(), {self.path_key(e)})
-        root = access_path(e)[0]
-        if not self.is_variable_place(e) or not isinstance(root, ast.Name):
-            return
-        self.require_unfrozen(e)
-        name = self.bindings.key(root)
-        var = self.visible(root)
-        if var is not None and var.kind is Kind.GLOBAL and self.module.executable:
-            if not is_copy(var.type):
-                self.current().mutable_borrows.add(name)
-            return
-        if self.changes_module_value(e, root, var):
-            raise error_at(e, Code.READONLY_GLOBAL, readonly_value(root.id, "changed"), readonly_fix(root.id))
-        if var is not None and var.kind is Kind.CAPTURE:
-            self.choices.changes.add(name)
-        if var is None or var.kind not in (Kind.LOOP, Kind.BORROW):
-            return
-        if self.rebinds(e) and var.kind is Kind.LOOP:
-            raise error_at(
-                e, Code.BORROWED_MUTATION, f"cannot change loop variable `{var.name}`; it borrows a list element"
-            )
-        if self.rebinds(e):
-            raise error_at(
-                e, Code.BORROWED_MUTATION, f"cannot change `{var.name}`; it borrows a field or a list element"
-            )
-        if not immutable(var.type):
-            self.current().mutable_borrows.add(name)
+
+def require_assignable(node: ast.AST, t: Type, place: Type) -> None:
+    if t != place:
+        raise unassignable(node, t, place, "a place")
+
+
+def writable_place(cx: FnCtxt, target: ast.expr) -> Type:
+    note_change(cx, target)
+    check_writable(cx, target)
+    return place_type(cx, target)

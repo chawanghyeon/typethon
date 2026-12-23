@@ -7,7 +7,7 @@ from typethon.middle.library import Site
 from typethon.middle.types import FLOAT, INT, ListT, Mode, NamedT, TupleT, Type, show
 from typethon.syntax.astutil import placed
 from typethon.syntax.walk import copied
-from typethon.typeck.methods import no_keywords
+from typethon.typeck.arguments import no_keywords
 
 ROUNDING = ("floor", "ceil", "trunc")
 

@@ -7,7 +7,8 @@ from typethon import driver
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import FILE_START, CompileError, InternalError, error_in, written_names_only
 from typethon.middle.types import Kind, Mode, Type
-from typethon.typeck.check import Checker
+from typethon.typeck import expressions
+from typethon.typeck.state import FnCtxt
 
 DEPTH = 12
 
@@ -37,14 +38,14 @@ NESTED = {
 @pytest.mark.parametrize("body", NESTED.values(), ids=NESTED)
 def test_each_expression_is_checked_a_bounded_number_of_times(body: str, monkeypatch: pytest.MonkeyPatch) -> None:
     calls = 0
-    infer = Checker.infer
+    infer = expressions.infer
 
-    def counted(self: Checker, e: ast.expr, expected: Type | None, use: Mode) -> Type:
+    def counted(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         nonlocal calls
         calls += 1
-        return infer(self, e, expected, use)
+        return infer(cx, e, expected, use)
 
-    monkeypatch.setattr(Checker, "infer", counted)
+    monkeypatch.setattr(expressions, "infer", counted)
     source = "def main() -> None:\n" + body + GUARD
     driver.check(source)
     assert calls <= 3 * sum(isinstance(n, ast.expr) for n in ast.walk(ast.parse(source)))

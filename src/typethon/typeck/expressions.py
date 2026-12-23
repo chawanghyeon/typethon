@@ -1,0 +1,397 @@
+import ast
+from collections.abc import Callable
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
+from typethon.middle.program import FunctionValue, Rewrite, defaulted_get
+from typethon.middle.types import (
+    BFILE,
+    BOOL,
+    BYTES,
+    EXCEPTION,
+    FILE,
+    FLOAT,
+    INT,
+    JSONV,
+    NONE,
+    STR,
+    BoxFnT,
+    ClassT,
+    ClosureT,
+    CoroT,
+    DynT,
+    EnumT,
+    FnT,
+    IterT,
+    LitT,
+    Mode,
+    NeverT,
+    OptT,
+    ParamT,
+    Type,
+    UnionT,
+    falsy_when_empty,
+    is_copy,
+    leaves_64_bits,
+    member_for,
+    member_help,
+    refined_slot,
+    show,
+    sized,
+    stored,
+    wrapped_by,
+    zero_is_false,
+)
+from typethon.syntax.astutil import called_name, empty_set, is_none, source_text
+from typethon.typeck.annotations import PINNED
+from typethon.typeck.any_conversions import any_conversion, json_conversion, json_hint, mixed_display
+from typethon.typeck.any_copies import note_shown, note_taken
+from typethon.typeck.any_values import opening, rewrap
+from typethon.typeck.assignments import assign_value, note_change
+from typethon.typeck.attributes import infer_Attribute
+from typethon.typeck.awaits import infer_Await, unconsumed
+from typethon.typeck.callee import infer_Call
+from typethon.typeck.conditions import narrowing, union_truth
+from typethon.typeck.dispatch import member_target, moved_whole, stand_in, widened
+from typethon.typeck.displays import (
+    infer_Dict,
+    infer_DictComp,
+    infer_GeneratorExp,
+    infer_List,
+    infer_ListComp,
+    infer_Set,
+    infer_SetComp,
+    infer_Tuple,
+)
+from typethon.typeck.exception_values import exception_conversion
+from typethon.typeck.files import FILE_ONLY
+from typethon.typeck.fstrings import infer_JoinedStr
+from typethon.typeck.function_values import infer_FunctionValue, lent_function, unlent
+from typethon.typeck.lineage import method_named, no_truth_method
+from typethon.typeck.method_calls import operator_call
+from typethon.typeck.method_values import function_from
+from typethon.typeck.narrowing import kill_paths, narrow, path_key
+from typethon.typeck.never_returns import require_ending
+from typethon.typeck.open_types import needs_optional
+from typethon.typeck.operators import infer_BinOp, infer_Compare, infer_UnaryOp
+from typethon.typeck.places import is_variable_place, name_type
+from typethon.typeck.returns import VIEWED
+from typethon.typeck.state import FnCtxt, Narrowed
+
+DISPLAYS: dict[type, str] = {ast.List: "list", ast.Dict: "dict", ast.Set: "set", ast.Tuple: "tuple"}
+ATOMS = ast.Name | ast.Attribute | ast.Call | ast.Subscript | ast.Constant
+
+
+def infer_Starred(cx: FnCtxt, e: ast.Starred, expected: Type | None, use: Mode) -> Type:
+    raise error_at(e, Code.UNSUPPORTED_SYNTAX, "`*` unpacks a tuple only into the `*args` parameter of a function")
+
+
+def displayed(e: ast.expr, expected: Type | None) -> Type | None:
+    return member_for(DISPLAYS.get(type(e), called_name(e) or "set"), expected)
+
+
+def lent_moved(e: ast.expr, defaulted: bool = False) -> CompileError:
+    text = source_text(e.func if isinstance(e, ast.Call) else e)
+    if defaulted:
+        message = f"`{text}` with a default gives the stored value or a default made here, so it cannot be moved"
+        help_text = "bind it to a name and read it, copy it with `copy.deepcopy(...)`, or use `setdefault`"
+    else:
+        message = f"`{text}` lends a value stored elsewhere, as CPython returns the stored object, "
+        message += "so it cannot be moved"
+        help_text = "bind it to a new name, or copy it with `copy.deepcopy(...)`"
+    return error_at(e, Code.MOVE_OUT_OF_BORROW, message, help_only(help_text))
+
+
+def condition_error(test: ast.expr, t: Type) -> CompileError:
+    text = source_text(test)
+    message = f"a condition must be a value that can be false, and every {show(t)} is true"
+    untested = f"typethon does not test whether {show(t)} is true"
+    if isinstance(t, OptT):
+        operand = text if isinstance(test, ATOMS) else f"({text})"
+        tested = f"{operand} is not None"
+        fix = Fix(f"test for None: `{tested}`", Applicability.UNSAFE, (replaced(test, tested),))
+        return error_at(test, Code.IMPLICIT_TRUTHINESS, untested, fix)
+    if isinstance(t, UnionT):
+        return error_at(test, Code.IMPLICIT_TRUTHINESS, untested, member_help(t))
+    return error_at(test, Code.IMPLICIT_TRUTHINESS, message, help_only("remove the test, or compare the value"))
+
+
+def condition(cx: FnCtxt, test: ast.expr) -> None:
+    if isinstance(test, ast.BoolOp):
+        cx.tests.add(test)
+    cx.hinted.add(test)
+    t = expr(cx, test, BOOL, Mode.READ)
+    if zero_is_false(t) or sized(t) or (isinstance(t, OptT) and tests_presence(cx, t.inner)):
+        cx.truthy.add(test)
+    elif not object_truth(cx, test, t) and not union_truth(cx, test, t) and t != BOOL:
+        raise condition_error(test, t)
+
+
+def tests_presence(cx: FnCtxt, t: Type) -> bool:
+    if isinstance(t, EnumT):
+        enum = cx.enums[t.name]
+        return not enum.mixin or all(enum.values)
+    if isinstance(t, ClassT | DynT):
+        return no_truth_method(cx, t)
+    return falsy_when_empty(t)
+
+
+def object_truth(cx: FnCtxt, test: ast.expr, t: Type) -> bool:
+    for name in ("__bool__", "__len__"):
+        if method_named(cx, t, name) is not None:
+            call, _ = operator_call(cx, test, name, [test], t)
+            sized_object = name == "__len__"
+            cx.truths[test] = Rewrite(call, nonzero=sized_object, length=sized_object)
+            return True
+    return False
+
+
+def expr(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
+    if use is Mode.INOUT and isinstance(expected, OptT | UnionT | LitT):
+        kill_paths(cx, {path_key(cx, e)}, set())
+    if use is Mode.READ and isinstance(e, VIEWED):
+        cx.viewable.add(e)
+    note_shown(cx, e, use)
+    t = infer(cx, e, cx.declared.get(e) if expected is None else expected, use)
+    if isinstance(t, IterT) and e not in cx.pinned:
+        raise error_at(
+            e,
+            Code.PINNED_ITERATOR,
+            "an iterator can only be stored in a variable, looped over with `for` or passed to `next`",
+            help_only(PINNED),
+        )
+    if t in (FILE, BFILE) and e not in cx.pinned:
+        raise error_at(
+            e,
+            Code.INVALID_ARGUMENT_TYPE,
+            FILE_ONLY,
+            help_only("read or write it where it is open, and pass the text to other functions"),
+        )
+    if isinstance(t, CoroT):
+        unconsumed(cx, e)
+    if e in cx.lookups and use is Mode.OWN and e not in cx.discarded:
+        raise lent_moved(e, defaulted_get(e, cx.calls))
+    cx.types[e] = t
+    cx.uses[e] = use
+    if isinstance(t, NeverT):
+        cx.never.add(e)
+    t = stand_in(cx, e, t, member_target(cx, t, expected), use)
+    t = refined_slot(e, t, expected)
+    t = json_conversion(cx, e, t, expected, use) or coerce(cx, e, t, expected, use)
+    note_taken(cx, e, use)
+    return t
+
+
+def converted_type(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type | None:
+    require_ending(e, t, expected)
+    exception = exception_conversion(cx, e, t, expected, use)
+    if exception is not None:
+        return exception
+    if e in cx.opened_reads and expected is not None and wrapped_by(t, expected):
+        return rewrap(cx, e, expected)
+    if isinstance(t, EnumT) and use is not Mode.INOUT and cx.enums[t.name].stands_for(expected):
+        cx.value_reads[e] = cx.enums[t.name].value_type()
+        return cx.value_reads[e]
+    return widened(cx, e, t, expected, use)
+
+
+def coerce(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
+    converted = converted_type(cx, e, t, expected, use)
+    if converted is not None:
+        return converted
+    if isinstance(t, ParamT) and isinstance(expected, ClassT | DynT) and cx.bounds.get(t.name) == expected.name:
+        return expected
+    if isinstance(t, ClosureT | BoxFnT) and isinstance(expected, FnT):
+        return lent_function(cx, e, t, expected)
+    if wrapped_by(t, expected) and use is not Mode.INOUT:
+        assert isinstance(expected, OptT | UnionT)
+        if (use is Mode.READ and not is_copy(t) and is_variable_place(cx, e)) or e in cx.views:
+            cx.views[e] = expected
+        else:
+            cx.wraps[e] = expected
+        return expected
+    if use is Mode.INOUT and defaulted_get(e, cx.calls):
+        raise error_at(
+            e,
+            Code.INVALID_INOUT,
+            "a change through `get` with a default reaches the stored value only when the key exists",
+            help_only("use `setdefault(k, default)`, which stores the default, or bind the result to a name first"),
+        )
+    if use is Mode.INOUT and not is_variable_place(cx, e) and e not in cx.lookups:
+        if e in cx.temporaries:
+            return t
+        raise error_at(e, Code.INVALID_INOUT, "an inout argument must be a variable, a field or a list element")
+    if use is Mode.INOUT:
+        note_change(cx, e)
+    return t
+
+
+def infer(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
+    handler = EXPRESSIONS.get(type(e))
+    if handler is None:
+        raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"unsupported expression `{source_text(e)}`")
+    if isinstance(e, ast.List | ast.Dict | ast.Set | ast.Tuple) or empty_set(e):
+        expected = displayed(e, json_hint(e, expected))
+    if expected is None and isinstance(e, ast.List | ast.Dict):
+        return mixed_display(cx, e, lambda hint: handler(cx, e, hint, use))
+    opened = opening(cx, e, expected, use)
+    if opened is not None:
+        handler(cx, e, None, Mode.READ)
+        return any_conversion(cx, e, *opened)
+    return handler(cx, e, expected, use)
+
+
+def infer_Constant(cx: FnCtxt, e: ast.Constant, expected: Type | None, use: Mode) -> Type:
+    if e.value is None and isinstance(expected, OptT):
+        return expected
+    return NONE if e.value is None and expected == JSONV else type_of_constant(e)
+
+
+def infer_Name(cx: FnCtxt, e: ast.Name, expected: Type | None, use: Mode) -> Type:
+    made = function_from(cx, e, expected, use)
+    if made is not None:
+        return made
+    t = name_type(cx, e)
+    unlent(cx, e, t, expected, use)
+    if t == EXCEPTION and use is Mode.OWN:
+        cx.handed.add(cx.bindings.key(e))
+    return moved_whole(cx, e, t, expected) if use is Mode.OWN else t
+
+
+def infer_NamedExpr(cx: FnCtxt, e: ast.NamedExpr, expected: Type | None, use: Mode) -> Type:
+    assign_value(cx, e.target, e.value, None)
+    kill_paths(cx, {path_key(cx, e.target)}, set())
+    cx.uses[e.target] = use
+    return infer_Name(cx, e.target, expected, use)
+
+
+def infer_BoolOp(cx: FnCtxt, e: ast.BoolOp, expected: Type | None, use: Mode) -> Type:
+    saved = dict(cx.narrowed)
+    for v in e.values:
+        bool_operand(cx, e, v)
+        when_true, when_false = narrowing(cx, v)
+        narrow(cx, when_true if isinstance(e.op, ast.And) else when_false)
+    cx.narrowed = saved
+    return BOOL
+
+
+def bool_operand(cx: FnCtxt, e: ast.BoolOp, v: ast.expr) -> None:
+    if e in cx.tests:
+        condition(cx, v)
+        return
+    cx.hinted.add(v)
+    if expr(cx, v, BOOL, Mode.READ) == BOOL:
+        return
+    first = source_text(e.values[0])
+    if isinstance(e.op, ast.Or):
+        raise error_at(
+            v,
+            Code.IMPLICIT_TRUTHINESS,
+            "`or` gives back one of its operands in CPython",
+            help_only(f"write `{first} if {first} else ...`"),
+        )
+    raise error_at(
+        v,
+        Code.IMPLICIT_TRUTHINESS,
+        "`and` gives back one of its operands in CPython",
+        help_only(f"write `... if {first} else {first}`"),
+    )
+
+
+def infer_IfExp(cx: FnCtxt, e: ast.IfExp, expected: Type | None, use: Mode) -> Type:
+    condition(cx, e.test)
+    narrowed = narrowing(cx, e.test)
+    optional = None if expected is not None else optional_branches(cx, e, use, narrowed)
+    if optional is not None:
+        return optional
+    body = branch_type(cx, e.body, expected, use, narrowed[0])
+    orelse = branch_type(cx, e.orelse, expected or body, use, narrowed[1])
+    if body != orelse and orelse == OptT(body):
+        return coerce(cx, e.body, body, orelse, use)
+    if body != orelse:
+        raise error_at(
+            e, Code.MISMATCHED_TYPES, f"both branches must have one type, got {show(body)} and {show(orelse)}"
+        )
+    return body
+
+
+def optional_branches(cx: FnCtxt, e: ast.IfExp, use: Mode, narrowed: tuple[Narrowed, Narrowed]) -> Type | None:
+    nones = [b for b in (e.body, e.orelse) if is_none(b)]
+    if len(nones) != 1:
+        return None
+    other = e.orelse if nones[0] is e.body else e.body
+    t = stored(branch_type(cx, other, None, use, narrowed[0] if other is e.body else narrowed[1]), other)
+    optional = t if isinstance(t, OptT) else OptT(t)
+    coerce(cx, other, t, optional, use)
+    branch_type(cx, nones[0], optional, use, narrowed[0] if nones[0] is e.body else narrowed[1])
+    return optional
+
+
+def branch_type(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode, names: Narrowed) -> Type:
+    saved = dict(cx.narrowed)
+    narrow(cx, names)
+    t = expr(cx, e, expected, use)
+    cx.narrowed = saved
+    return t
+
+
+def infer_Yield(cx: FnCtxt, e: ast.Yield, expected: Type | None, use: Mode) -> Type:
+    raise error_at(
+        e,
+        Code.INVALID_GENERATOR,
+        "`yield` is a statement of its own; a generator takes no value sent in",
+    )
+
+
+def infer_Lambda(cx: FnCtxt, e: ast.Lambda, expected: Type | None, use: Mode) -> Type:
+    raise error_at(
+        e, Code.UNSUPPORTED_SYNTAX, "a lambda is supported only as the `key` of sorted, list.sort, min and max"
+    )
+
+
+def type_of_constant(e: ast.Constant) -> Type:
+    v = e.value
+    if isinstance(v, bool):
+        return BOOL
+    if isinstance(v, int):
+        if leaves_64_bits(v):
+            raise error_at(e, Code.INTEGER_OVERFLOW, "integer literal does not fit in 64 bits")
+        return INT
+    if isinstance(v, float):
+        return FLOAT
+    if isinstance(v, str):
+        return STR
+    if isinstance(v, bytes):
+        return BYTES
+    if v is None:
+        raise needs_optional(e)
+    raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"unsupported literal `{source_text(e)}`")
+
+
+EXPRESSIONS: dict[type[ast.expr], Callable[..., Type]] = {
+    ast.Attribute: infer_Attribute,
+    ast.Await: infer_Await,
+    ast.BinOp: infer_BinOp,
+    ast.BoolOp: infer_BoolOp,
+    ast.Call: infer_Call,
+    ast.Compare: infer_Compare,
+    ast.Constant: infer_Constant,
+    ast.Dict: infer_Dict,
+    ast.DictComp: infer_DictComp,
+    FunctionValue: infer_FunctionValue,
+    ast.GeneratorExp: infer_GeneratorExp,
+    ast.IfExp: infer_IfExp,
+    ast.JoinedStr: infer_JoinedStr,
+    ast.Lambda: infer_Lambda,
+    ast.List: infer_List,
+    ast.ListComp: infer_ListComp,
+    ast.Name: infer_Name,
+    ast.NamedExpr: infer_NamedExpr,
+    ast.Set: infer_Set,
+    ast.SetComp: infer_SetComp,
+    ast.Starred: infer_Starred,
+    ast.Subscript: infer_Attribute,
+    ast.Tuple: infer_Tuple,
+    ast.UnaryOp: infer_UnaryOp,
+    ast.Yield: infer_Yield,
+}

@@ -124,10 +124,10 @@ The checker's state is one object, `FnCtxt`, and no method of it decides anythin
 `flow` (narrowing, loops), `open_types` (types not known yet), `enter: Entries`, `libraries`, `instances` (a queue) and `errors`.
 
 A rule is a function `infer_BinOp(cx, node)` in the file of its job, and one table maps node kinds to functions. A module imports
-the modules below it; `Entries` holds the calls that lead back up: `expr`, `block`, `condition`, `coerce`, `call`, `invoke`,
-`child`. Five low modules come first (`variables`, `lineage`, `open_types`, `narrowing`, `arguments`), which by name counts lowers
-the pairs of files that call each other from 59 to 8. `displays` and `loops` merge; the other 7 go through `Entries`. A lambda or nested
-function gets a child `FnCtxt`, which replaces `check.py:aside`. The MIR builder has the same shape with `BodyBuilder`.
+the modules below it; `Entries` holds the calls that lead back up: `expr`, `coerce`, `condition`, `stmt`, `call`, `invoke`,
+`class_instance`, `check_aside`. The low modules `lineage`, `annotations`, `narrowing`, `variables`, `arguments` and `open_types` come
+first, so every other call goes down. A lambda or nested function will get a child `FnCtxt`, which replaces `FnCtxt.aside`. The MIR
+builder has the same shape with `BodyBuilder`.
 
 ## 4. The library extension point
 
@@ -327,7 +327,7 @@ C1 to C4 run together. C5 to C8 follow in this order, C6 after B8 and B10, which
 | C3 one argument binder (p) | `syntax/arguments.py`, `typeck/callee.py`, `lowering/keywords.py` | copies in the core | same C, `tests/ui/functions` |done: same C |
 | C4 one contract reader and one annotation reader (p) | `syntax/contracts.py`, `syntax/annotation_parts.py`, `typeck/collect.py` | `moded`, `is_moded` | same C |done: same C |
 | C5 union and number conversions out of `WebSite` | `typeck/dispatch.py`, `codegen/web.py`, `codegen/models.py` | `HELD` | same C | done; `codegen/unions.py` |
-| C6 `FnCtxt`, `Entries`, `Site` and the five low modules, over today's `Checker` | `typeck/context.py`, `callee.py`, `narrow.py`, `places.py` | about 70 declarations | same C, `lint-imports` | todo |
+| C6 `FnCtxt`, `Entries`, `Site` and the five low modules, over today's `Checker` | `typeck/context.py`, `callee.py`, `narrow.py`, `places.py` | about 70 declarations | same C, `lint-imports` | done with F1: `typeck/state.py` holds `FnCtxt` and `Entries`, `typeck/native_calls.py` the `Site` a library's check gets |
 | C7 `Library`, `Hooks`, `registry()`, `expand/run.py`; today's calls become entries in their present order; repository tests read headers and modules from the registry | `middle/library.py`, `libraries/__init__.py`, `driver.py`, `tests/repo/test_layout.py`, `tests/repo/test_duplicates.py` | the order by hand | same C | begun: `middle/library.py` and `libraries/registry.py` hold the natives and typed calls of every library, so `typeck/native_calls.py` imports none; the order of the stages is still by hand in `driver.py` |
 | C8 `@native` and `@opaque`; headers and link flags by declaration; first users `digest`, `passwords`, `signal` | `typeck/native_calls.py`, `codegen/natives.py`, `codegen/headers.py`, `link.py` | text searches for prefixes, `codegen/digest.py`, `password.py` | same C, header order as a set | todo |
 | C9 the MIR builder as state and functions | `mir/build*.py` | seven chained classes, 23 abstract methods | same C | done; `mir/build_state.py` holds the state |
@@ -378,7 +378,7 @@ E11 waits for question 1, since `lending` stays until lenders of module values h
 
 | step | files | deletes | verified by | status |
 |---|---|---|---|---|
-| F1 each remaining mixin to functions, lowest first, about 12 PRs | `typeck/` | `context.py` (820 lines), `Checker`, 212 abstract methods | same C, `ty check`, `lint-imports` | todo |
+| F1 each remaining mixin to functions, lowest first, about 12 PRs | `typeck/` | `context.py` (820 lines), `Checker`, 212 abstract methods | same C, `ty check`, `lint-imports` | done in one step: 56 modules in one order, each importing only those below it |
 | F2 split files that only the line limit divided (p, one agent per file) | `callee.py`, `borrowck.py`, `c_types.py`, `validate/syntax.py`, `lower.py`, `astutil.py` | nothing | same C | todo |
 | F3 language guide from the six rules; `docs/internals/architecture.md` with one row per library; "one method per kind" in `CLAUDE.md` reads "one function" (p) | `docs/`, `CLAUDE.md` | paragraphs about guessing | examples run as tests | done: 695 lines and `skills/typethon/`; the word in `CLAUDE.md` is left to its owner |
 | F4 `inout[list[T]]` for Python callers | `codegen/extension.py`, `exports.py` | its refusal | `tests/output/test_extension.py` | todo |

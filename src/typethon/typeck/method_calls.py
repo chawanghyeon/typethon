@@ -1,0 +1,94 @@
+import ast
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import error_at, help_only
+from typethon.middle.program import FnDef, Func, Rewrite
+from typethon.middle.typed_keys import SET
+from typethon.middle.types import ClassT, DynT, Mode, Type
+from typethon.syntax.astutil import is_place, part_of, placed, write_as
+from typethon.typeck.dispatch import virtual_call
+from typethon.typeck.lineage import method_named
+from typethon.typeck.places import is_variable_place, variable_place
+from typethon.typeck.state import FnCtxt
+
+
+def written_method(name: str) -> str:
+    if name.startswith(SET):
+        return "`update`"
+    updated = name.removeprefix("model_with_")
+    return f"`{name}`" if updated == name else f"the update of `{updated}`"
+
+
+def invoke_static(cx: FnCtxt, e: ast.Call, f: ast.Attribute, callee: Func) -> Type:
+    return cx.enter.invoke(cx, e, callee, callee.params, f"`{f.attr}`")
+
+
+def user_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, callee: Func, recv: Type) -> Type:
+    if not callee.receiver and is_place(f.value):
+        return invoke_static(cx, e, f, callee)
+    if not callee.receiver:
+        raise error_at(
+            f,
+            Code.INVALID_CALL,
+            f"`{callee.name}` is a static method",
+            help_only("call it on the class or on a variable"),
+        )
+    receiver, *params = callee.params
+    if isinstance(recv, DynT) and (callee.generator or callee.coroutine or callee.patterns):
+        code, why = (
+            (Code.INVALID_GENERATOR, "is a generator, and each subclass's override makes its own iterator")
+            if callee.generator
+            else (Code.INVALID_ASYNC, "is a coroutine, and each subclass's override makes its own frame")
+            if callee.coroutine
+            else (Code.INVALID_GENERIC, "is generic, and each subclass compiles its own copy for each type")
+        )
+        raise error_at(
+            f,
+            code,
+            f"`{callee.name}` {why}",
+            help_only("call it on the subclass, or narrow the object with `isinstance` first"),
+        )
+    if isinstance(recv, DynT):
+        virtual_call(cx, e, f, callee, recv)
+    if isinstance(f.value, ast.Call):
+        cx.temporaries.add(f.value)
+    receive(cx, f.value, recv, receiver.mode)
+    ret = cx.enter.invoke(cx, e, callee, params, written_method(f.attr))
+    if isinstance(recv, DynT):
+        cx.calls[e] = FnDef(callee.name, virtual=True)
+    return ret
+
+
+def operator_call(cx: FnCtxt, e: ast.expr, name: str, operands: list[ast.expr], recv: Type) -> tuple[ast.Call, Type]:
+    callee = method_named(cx, recv, name)
+    assert callee is not None and isinstance(recv, ClassT | DynT)
+    base, *args = operands
+    f = part_of(base, name, base)
+    call = placed(ast.Call(f, args, []), e)
+    write_as(call, e)
+    t = user_method(cx, call, f, callee, recv)
+    cx.types[call], cx.uses[call] = t, Mode.OWN
+    cx.receivers.add(call)
+    return call, t
+
+
+def base_type(cx: FnCtxt, base: ast.expr) -> Type:
+    t = variable_place(cx, base)
+    return cx.enter.expr(cx, base, None, Mode.READ) if t is None else t
+
+
+def receive(cx: FnCtxt, base: ast.expr, recv: Type, use: Mode) -> None:
+    if use is Mode.INOUT or is_variable_place(cx, base):
+        cx.enter.expr(cx, base, None, use)
+    elif use is Mode.OWN:
+        cx.uses[base] = use
+
+
+def rewrite_as(cx: FnCtxt, e: ast.expr, rewrite: Rewrite) -> Type:
+    cx.rewrites[e] = rewrite
+    return cx.types[rewrite.call]
+
+
+def changed_in_place(cx: FnCtxt, base: ast.expr, t: Type) -> None:
+    cx.pinned.add(base)
+    receive(cx, base, t, Mode.INOUT)

@@ -5,7 +5,7 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.library import Refusal, Site
 from typethon.middle.types import FLOAT, INT, NONE, CoroT, ListT, Mode, TaskT, Type, show
 from typethon.syntax.astutil import starred
-from typethon.typeck.methods import no_keywords
+from typethon.typeck.arguments import no_keywords
 
 STARTS = "`asyncio.create_task`, `asyncio.gather` or `asyncio.wait_for`"
 THREADS = (

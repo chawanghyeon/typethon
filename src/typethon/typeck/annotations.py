@@ -1,0 +1,488 @@
+import ast
+from collections.abc import Callable
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
+from typethon.middle.program import Func
+from typethon.middle.types import (
+    BOOL,
+    EXCEPTION,
+    EXCEPTIONS,
+    FLOAT,
+    HIDDEN_TYPES,
+    INT,
+    JSON_VALUE,
+    JSONV,
+    NEVER,
+    NONE,
+    PRIMS,
+    STR,
+    BoxFnT,
+    DictT,
+    EnumT,
+    FnT,
+    FrozenSetT,
+    ListT,
+    LitT,
+    Mode,
+    NamedT,
+    NewT,
+    OptT,
+    Prim,
+    TaskT,
+    TupleT,
+    Type,
+    UnionT,
+    VarTupleT,
+    dict_type,
+    diverges,
+    frozenset_type,
+    joined_literal,
+    present,
+    refined_slot,
+    set_type,
+    show,
+    union_of,
+)
+from typethon.resolve.consteval import fold
+from typethon.resolve.resolve import inline_value
+from typethon.syntax.annotation_parts import annotated_parts
+from typethon.syntax.astutil import (
+    display_items,
+    field_name,
+    generic_name,
+    int_literal,
+    is_ellipsis,
+    is_none,
+    named,
+    parsed_at,
+    source_text,
+    subscripts,
+    union_parts,
+    unquoted,
+)
+from typethon.syntax.contracts import BORROW, CONTRACTS
+from typethon.syntax.walk import walk
+from typethon.typeck.lineage import class_type
+from typethon.typeck.state import FnCtxt
+from typethon.validate.class_shape import final_type, is_field
+from typethon.validate.imports import NO_RETURN, UNTYPED, misplaced_no_return, untyped_error
+from typethon.validate.syntax import is_frozen_call, undefined, validate_constant_shape
+
+BARE_CONTAINERS: dict[str, Type] = {"dict": DictT(STR, JSONV), "list": ListT(JSONV)}
+CONTRACT_PLACE = ("the whole type of a parameter", "the whole result of a function")
+PINNED = "an iterator stays in the variable or loop its generator call made, so it never moves once it has started"
+EXACT_WHOLE = 2**53
+
+
+def written_type(cx: FnCtxt, text: str, at: ast.expr) -> Type:
+    return resolve(cx, parsed_at(text, at), allow_none=True)
+
+
+def signed_literal(e: ast.expr) -> int | None:
+    if isinstance(e, ast.UnaryOp) and isinstance(e.op, ast.USub):
+        whole = int_literal(e.operand)
+        return None if whole is None else -whole
+    return int_literal(e)
+
+
+def float_fix(node: ast.AST, got: Type, wanted: Type) -> Fix | None:
+    if not isinstance(node, ast.expr) or got != INT or present(wanted) != FLOAT:
+        return None
+    whole = signed_literal(node)
+    exact = whole is not None and abs(whole) <= EXACT_WHOLE
+    text = f"{whole}.0" if exact else f"float({source_text(node)})"
+    return Fix(f"make it a float: `{text}`", Applicability.UNSAFE, (replaced(node, text),))
+
+
+def unassignable(node: ast.AST, got: Type, wanted: Type, place: str) -> CompileError:
+    message = f"cannot assign {show(got)} to {place} of type {show(wanted)}"
+    return error_at(node, Code.INVALID_ASSIGNMENT, message, float_fix(node, got, wanted))
+
+
+def mismatch(node: ast.AST, got: Type, name: str, declared: Type) -> CompileError:
+    return unassignable(node, got, declared, f"`{name}`")
+
+
+def pair(node: ast.Subscript, message: str) -> list[ast.expr]:
+    if not (isinstance(node.slice, ast.Tuple) and len(node.slice.elts) == 2):
+        raise error_at(node, Code.INVALID_TYPE_FORM, message)
+    return node.slice.elts
+
+
+def literal_type(name: str, values: tuple[str | int, ...]) -> Type:
+    return BOOL if name == "bool" and len(values) > 1 else LitT(name, values)
+
+
+def literal_values(node: ast.Subscript) -> tuple[dict[str, list[str | int]], bool]:
+    held: dict[str, list[str | int]] = {}
+    none = False
+    for part in subscripts(node):
+        value = part.value if isinstance(part, ast.Constant) else part
+        if isinstance(value, str | int):
+            held.setdefault(type(value).__name__, []).append(value)
+        elif value is None:
+            none = True
+        else:
+            raise error_at(
+                part,
+                Code.INVALID_TYPE_FORM,
+                "a `Literal` holds `str`, `int` and `bool` values and `None`",
+                help_only("annotate the enum, which already lists its values"),
+            )
+    return held, none
+
+
+def same_literal(a: Type, b: Type) -> bool:
+    return isinstance(a, LitT) and isinstance(b, LitT) and a.name == b.name
+
+
+def merged_literals(members: list[Type]) -> list[Type]:
+    merged: list[Type] = []
+    for m in members:
+        at = next((k for k, o in enumerate(merged) if same_literal(o, m)), None)
+        held = None if at is None else merged[at]
+        if at is not None and isinstance(held, LitT) and isinstance(m, LitT):
+            merged[at] = joined_literal(held, m)
+        else:
+            merged.append(m)
+    return merged
+
+
+def varying(parts: list[ast.expr]) -> bool:
+    return len(parts) == 2 and is_ellipsis(parts[1])
+
+
+def not_a_type(node: ast.expr) -> CompileError:
+    if isinstance(node, ast.Name) and node.id in NO_RETURN:
+        return misplaced_no_return(node, node.id)
+    if isinstance(node, ast.Name) and node.id in UNTYPED:
+        return untyped_error(node, node.id, Code.INVALID_TYPE_FORM)
+    if generic_name(node) in CONTRACTS:
+        message = f"`{generic_name(node)}[...]` is written around {CONTRACT_PLACE[generic_name(node) == BORROW]}"
+        return error_at(node, Code.INVALID_TYPE_FORM, message)
+    return undefined(node, source_text(node), Code.INVALID_TYPE_FORM, f"unknown type `{source_text(node)}`")
+
+
+def constant_value(cx: FnCtxt, value: ast.expr, expected: Type | None, name: str) -> ast.expr:
+    validate_constant_shape(value, cx.new_types, "a default value", enums=cx.enums)
+    t = constant_type(cx, value, expected)
+    if expected is not None and t != expected:
+        raise mismatch(value, t, name, expected)
+    return fold(value, members_read(cx, value))
+
+
+def members_read(cx: FnCtxt, value: ast.expr) -> dict[ast.expr, object]:
+    found: dict[ast.expr, object] = {}
+    for e in [n for n in walk(value) if isinstance(n, ast.Attribute)]:
+        t = cx.types.get(e)
+        if isinstance(t, EnumT) and cx.enums[t.name].value_type() == cx.value_reads.get(e):
+            found[e] = cx.enums[t.name].values[cx.members[e]]
+    return found
+
+
+def constant_type(cx: FnCtxt, value: ast.expr, expected: Type | None) -> Type:
+    if isinstance(value, ast.Call) and named(value.func, cx.new_types):
+        made = new_type(cx, value.func.id)
+        t = constant_type(cx, value.args[0], PRIMS[made.name])
+        if t != PRIMS[made.name] or isinstance(t, NewT):
+            raise mismatch(value.args[0], t, value.func.id, PRIMS[made.name])
+        cx.types[value] = made
+        return refined_slot(value, made, expected)
+    if not is_frozen_call(value):
+        return cx.enter.expr(cx, value, expected, Mode.READ)
+    hint = expected.elem if isinstance(expected, FrozenSetT) else None
+    if not value.args:
+        if hint is None:
+            raise error_at(
+                value,
+                Code.MISSING_ANNOTATION,
+                "cannot infer the type of `frozenset()`",
+                help_only("annotate it like `NAMES: frozenset[str] = frozenset()`"),
+            )
+        return FrozenSetT(hint)
+    arg = value.args[0]
+    items = display_items(arg) or [arg]
+    types = {constant_type(cx, item, hint) for item in items}
+    if len(types) != 1:
+        raise error_at(
+            arg, Code.MISMATCHED_TYPES, f"set items must share one type, got {', '.join(sorted(map(show, types)))}"
+        )
+    return frozenset_type(types.pop(), value)
+
+
+def resolve(cx: FnCtxt, node: ast.expr, allow_none: bool = False) -> Type:
+    node = unquoted(node)
+    inner, extra = annotated_parts(node)
+    if extra:
+        return resolve(cx, inner, allow_none)
+    reject_bare_name(cx, node)
+    named = named_type(cx, node.id) if isinstance(node, ast.Name) else None
+    if named is not None:
+        return named
+    if allow_none and is_none(node):
+        return NONE
+    parts = union_parts(node)
+    if parts is not None:
+        return resolved_union(cx, node, parts)
+    if generic_name(node) in cx.generic_classes:
+        assert isinstance(node, ast.Subscript)
+        return cx.enter.class_instance(cx, node)
+    rule = GENERICS.get(generic_name(node) or "")
+    if rule is not None:
+        return rule(cx, node)
+    if final_type(node) is not node:
+        raise error_at(
+            node,
+            Code.INVALID_TYPE_FORM,
+            "`Final` marks a module constant; a local or a field cannot be declared final",
+        )
+    raise not_a_type(node)
+
+
+def result_type(cx: FnCtxt, node: ast.expr) -> Type:
+    return NEVER if named(unquoted(node), NO_RETURN) else resolve(cx, node, allow_none=True)
+
+
+def reject_bare_name(cx: FnCtxt, node: ast.expr) -> None:
+    if isinstance(node, ast.Name) and node.id in cx.type_vars and node.id not in cx.type_args:
+        raise error_at(
+            node,
+            Code.INVALID_GENERIC,
+            f"`{node.id}` is a type variable, so it appears only in a function whose parameters use it or a class "
+            "that lists it in `Generic[...]`",
+        )
+    if isinstance(node, ast.Name) and node.id in cx.generic_classes:
+        params = ", ".join(cx.generic_classes[node.id])
+        raise error_at(
+            node,
+            Code.INVALID_GENERIC,
+            f"`{node.id}` is generic, so it names its type arguments, as `{node.id}[{params}]`",
+        )
+
+
+def generic_Literal(cx: FnCtxt, node: ast.Subscript) -> Type:
+    held, none = literal_values(node)
+    members = [literal_type(name, tuple(dict.fromkeys(values))) for name, values in held.items()]
+    if not members:
+        raise error_at(node, Code.INVALID_TYPE_FORM, "a `Literal` of only `None` is `None`", help_only("write `None`"))
+    return union_type(cx, node, members, none)
+
+
+def generic_list(cx: FnCtxt, node: ast.Subscript) -> Type:
+    return ListT(resolve(cx, node.slice))
+
+
+def generic_set(cx: FnCtxt, node: ast.Subscript) -> Type:
+    return set_type(resolve(cx, node.slice), node)
+
+
+def generic_frozenset(cx: FnCtxt, node: ast.Subscript) -> Type:
+    return frozenset_type(resolve(cx, node.slice), node)
+
+
+def generic_tuple(cx: FnCtxt, node: ast.Subscript) -> Type:
+    parts = subscripts(node)
+    if varying(parts):
+        return VarTupleT(resolve(cx, parts[0]))
+    return TupleT(tuple(resolve(cx, e) for e in parts))
+
+
+def named_type(cx: FnCtxt, name: str) -> Type | None:
+    if name == "Self" or name in cx.type_vars:
+        return cx.self_type if name == "Self" else cx.type_args.get(name)
+    if name in cx.classes:
+        return class_type(cx, name)
+    if name in cx.enums:
+        return EnumT(name)
+    if name in cx.record_nodes:
+        return record_type(cx, name)
+    return declared_type(cx, name)
+
+
+def declared_type(cx: FnCtxt, name: str) -> Type | None:
+    if name == "Any" and JSON_VALUE in cx.classes:
+        return JSONV
+    if name in BARE_CONTAINERS and JSON_VALUE in cx.classes:
+        return BARE_CONTAINERS[name]
+    if name in cx.type_aliases:
+        return alias_type(cx, name)
+    if name in cx.new_types:
+        return new_type(cx, name)
+    scoped = cx.libraries.scoped_type(name, cx.module.brought)
+    if scoped is None and (name in EXCEPTIONS or name in cx.exceptions):
+        return EXCEPTION
+    return scoped or held_type(cx, name)
+
+
+def held_type(cx: FnCtxt, name: str) -> Type | None:
+    return PRIMS.get(name) or cx.libraries.types.get(name) or HIDDEN_TYPES.get(name)
+
+
+def alias_type(cx: FnCtxt, name: str) -> Type:
+    value = cx.type_aliases[name]
+    if name in cx.resolving:
+        raise error_at(value, Code.INVALID_TYPE_FORM, f"the type alias `{name}` names itself")
+    cx.resolving.add(name)
+    try:
+        return resolve(cx, value, True)
+    finally:
+        cx.resolving.discard(name)
+
+
+def new_type(cx: FnCtxt, name: str) -> NewT:
+    base = resolve(cx, cx.new_types[name].args[1])
+    if not isinstance(base, Prim) or base.name not in PRIMS:
+        raise error_at(
+            cx.new_types[name].args[1],
+            Code.INVALID_TYPE_FORM,
+            f"`{name}` is made from {show(base)}, and typethon makes a `NewType` only from int, float, bool or str",
+            help_only("make a `@dataclass` class with a field of that type"),
+        )
+    return NewT(base.name, name)
+
+
+def record_type(cx: FnCtxt, name: str) -> NamedT:
+    if name in cx.records:
+        return cx.records[name]
+    node = cx.record_nodes[name]
+    if name in cx.resolving:
+        raise error_at(
+            node,
+            Code.INVALID_CLASS_DEFINITION,
+            f"NamedTuple `{name}` contains itself by value",
+            help_only("hold it in a list, which can be empty"),
+        )
+    cx.resolving.add(name)
+    fields = [item for item in node.body if is_field(item)]
+    elems = tuple(resolve(cx, f.annotation) for f in fields)
+    cx.records[name] = NamedT(elems, name, tuple(field_name(f) for f in fields))
+    cx.resolving.discard(name)
+    return cx.records[name]
+
+
+def defaults_of(cx: FnCtxt, node: ast.ClassDef, scope: dict[str, ast.expr]) -> None:
+    t = record_type(cx, node.name)
+    fields = [item for item in node.body if is_field(item)]
+    cx.record_defaults[node.name] = [
+        None if f.value is None else constant_value(cx, inline_value(f.value, scope), ft, field_name(f))
+        for f, ft in zip(fields, t.elems, strict=True)
+    ]
+
+
+def generic_Optional(cx: FnCtxt, node: ast.Subscript) -> Type:
+    return resolved_union(cx, node, [node.slice, ast.Constant(None)])
+
+
+def generic_Union(cx: FnCtxt, node: ast.Subscript) -> Type:
+    return resolved_union(cx, node, subscripts(node))
+
+
+def resolved_union(cx: FnCtxt, node: ast.expr, parts: list[ast.expr]) -> Type:
+    nones = sum(map(is_none, parts))
+    members: list[Type] = []
+    for part in parts:
+        t = NONE if is_none(part) else resolve(cx, part)
+        nones += isinstance(t, OptT)
+        t = t.inner if isinstance(t, OptT) else t
+        members += t.declared() if isinstance(t, UnionT) else [] if t == NONE else [t]
+    if nones > 1:
+        raise error_at(node, Code.INVALID_TYPE_FORM, "`None` appears twice in this type")
+    return union_type(cx, node, merged_literals(members), nones > 0)
+
+
+def union_type(cx: FnCtxt, node: ast.expr, members: list[Type], none: bool) -> Type:
+    bases = {name: c.base for name, c in cx.classes.items() if c.base is not None}
+    inner = members[0] if len(members) == 1 else union_of(members, node, bases)
+    return OptT(inner) if none else inner
+
+
+def generic_Iterator(cx: FnCtxt, node: ast.Subscript) -> Type:
+    raise error_at(
+        node,
+        Code.PINNED_ITERATOR,
+        "`Iterator[...]` is only the return type of a generator function",
+        help_only(PINNED),
+    )
+
+
+def generic_AsyncIterator(cx: FnCtxt, node: ast.Subscript) -> Type:
+    raise error_at(
+        node,
+        Code.PINNED_ITERATOR,
+        "`AsyncIterator[...]` is only the return type of an async generator function",
+        help_only(PINNED),
+    )
+
+
+def generic_Sequence(cx: FnCtxt, node: ast.Subscript) -> Type:
+    assert isinstance(node.value, ast.Name)
+    raise error_at(
+        node,
+        Code.INVALID_GENERIC,
+        f"`{node.value.id}[...]` is only the type of a parameter of a top-level function or a method",
+        help_only("name the concrete type here, such as `list[int]`"),
+    )
+
+
+def abstract_type(cx: FnCtxt, func: Func, arg: ast.arg, ann: ast.Subscript, kind: str) -> Type:
+    if kind == "Mapping":
+        return generic_dict(cx, ann)
+    if arg.arg not in func.patterns:
+        generic_Sequence(cx, ann)
+    elem = resolve(cx, ann.slice)
+    return cx.given.get(arg.arg) or (VarTupleT(elem) if kind == "Sequence" else ListT(elem))
+
+
+def generic_Callable(cx: FnCtxt, node: ast.Subscript) -> Type:
+    sig = callable_type(cx, node)
+    if diverges(sig):
+        ret = subscripts(node)[-1]
+        raise misplaced_no_return(ret, source_text(ret))
+    return BoxFnT(sig)
+
+
+def given_none(cx: FnCtxt, e: ast.expr) -> bool:
+    if isinstance(e, ast.Constant) and e.value is None:
+        cx.types[e], cx.uses[e] = NONE, Mode.OWN
+        return True
+    return False
+
+
+def callable_type(cx: FnCtxt, node: ast.Subscript) -> FnT:
+    parts = pair(node, "a `Callable` lists its parameter types and its return type, like `Callable[[int], str]`")
+    if not isinstance(parts[0], ast.List):
+        raise error_at(
+            parts[0], Code.INVALID_TYPE_FORM, "a `Callable` lists its parameter types, like `Callable[[int], str]`"
+        )
+    return FnT(tuple(resolve(cx, p) for p in parts[0].elts), result_type(cx, parts[1]))
+
+
+def generic_asyncio_Task(cx: FnCtxt, node: ast.Subscript) -> Type:
+    return TaskT(resolve(cx, node.slice, allow_none=True))
+
+
+def generic_dict(cx: FnCtxt, node: ast.Subscript) -> Type:
+    name = generic_name(node)
+    parts = pair(node, f"a `{name}` type needs a key and a value type, like `{name}[str, int]`")
+    key, value = (resolve(cx, e) for e in parts)
+    return dict_type(key, value, node)
+
+
+GENERICS: dict[str, Callable[..., Type]] = {
+    "list": generic_list,
+    "dict": generic_dict,
+    "set": generic_set,
+    "frozenset": generic_frozenset,
+    "tuple": generic_tuple,
+    "Optional": generic_Optional,
+    "Union": generic_Union,
+    "Iterator": generic_Iterator,
+    "AsyncIterator": generic_AsyncIterator,
+    "Callable": generic_Callable,
+    "Literal": generic_Literal,
+    "Sequence": generic_Sequence,
+    "Iterable": generic_Sequence,
+    "Mapping": generic_Sequence,
+    "asyncio_Task": generic_asyncio_Task,
+}

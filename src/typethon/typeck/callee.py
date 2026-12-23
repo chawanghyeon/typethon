@@ -1,57 +1,23 @@
 import ast
+from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import (
-    Applicability,
-    CompileError,
-    Fix,
-    error_at,
-    help_only,
-    import_fix,
-    replaced,
-)
-from typethon.lowering.file_lowering import PRINT_KEYWORDS, PRINT_SHAPE
-from typethon.lowering.key_arguments import NOT_A_KEY
-from typethon.lowering.keywords import (
-    Hidden,
-    keyword_binding,
-    matched_call,
-    parameters_of,
-    spread_arguments,
-    takes_keywords,
-)
-from typethon.middle.conversions import FOLDS, PAIRED, REDUCIBLE, conversion, shown
-from typethon.middle.program import (
-    FnDef,
-    Func,
-    Gather,
-    Intrinsic,
-    Keyed,
-    Param,
-    ParamKind,
-    Rewrite,
-    Taken,
-    Taking,
-    Var,
-)
-from typethon.middle.special import CONVERTING, method_of, runs_user_code
-from typethon.middle.typed_keys import SET
+from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, import_fix, replaced
+from typethon.middle.library import MAKE, QUALIFIER
+from typethon.middle.natives import PREFIX
+from typethon.middle.program import Func, Intrinsic, Param, Rewrite, field_params
+from typethon.middle.special import runs_user_code
 from typethon.middle.types import (
-    BOOL,
-    EXCEPTION,
-    FLOAT,
-    INT,
     JSONV,
     NONE,
-    ORDER_KINDS,
     PRIMS,
     STR,
     AsyncIterT,
     ClassT,
+    CoroT,
     DictT,
-    DynT,
     EnumT,
-    Kind,
+    FrozenSetT,
     ListT,
     Mode,
     NewT,
@@ -61,80 +27,99 @@ from typethon.middle.types import (
     TaskT,
     Type,
     VarTupleT,
-    copied_items,
     copy_call,
     is_copy,
-    lendable_type,
-    listed_item,
     member_help,
-    opaque_number,
-    ordered,
-    printable,
     set_type,
     shared_items,
     show,
-    sized,
-    zero_is_false,
 )
-from typethon.syntax.arguments import Parameters, with_defaults
-from typethon.syntax.astutil import (
-    fixed_parameters,
-    generic_name,
-    is_place,
-    loaded,
-    part_of,
-    placed,
-    source_text,
-    write_as,
+from typethon.syntax.astutil import calls_hidden, empty_set, generic_name, loaded, placed, source_text
+from typethon.typeck.annotations import named_type, record_type
+from typethon.typeck.arguments import (
+    arity,
+    bind_arguments,
+    bind_call,
+    called_result,
+    no_keywords,
+    passed_mode,
+    typed_arguments,
 )
-from typethon.syntax.walk import copied, walk
-from typethon.typeck.collect import float_fix, is_field_parameter
-from typethon.typeck.exception_values import ExceptionValues
-from typethon.typeck.files import SPECIAL_CALLS
-from typethon.typeck.inferred_params import ParamInference
+from typethon.typeck.assignments import copy_borrowed
+from typethon.typeck.awaits import async_iter_call, task_call
+from typethon.typeck.builtin_calls import pow_mod, typed_builtin
+from typethon.typeck.byte_methods import bytes_method, bytes_static
+from typethon.typeck.distinct import distinct_method, distinct_of
+from typethon.typeck.enum_calls import enum_method
+from typethon.typeck.exception_values import native_method, new_exception
+from typethon.typeck.files import SPECIAL_CALLS, bfile_method, file_method, input_line, open_file, std_stream
+from typethon.typeck.function_values import call_expression, call_field, local_call
+from typethon.typeck.generics import call_generic, given_arguments, lent_argument
+from typethon.typeck.inferred_params import learn_arguments
+from typethon.typeck.instance_tests import callable_call, instance_call
+from typethon.typeck.instances import class_instance, instance_named, instance_of, require_concrete, unify_type
+from typethon.typeck.iteration import iterated, next_item, throw_item
+from typethon.typeck.lineage import generic_in, method_named, stored_function
+from typethon.typeck.method_calls import base_type, invoke_static, operator_call, receive, rewrite_as, user_method
 from typethon.typeck.methods import (
     KEYWORD_METHODS,
     METHOD_OWNERS,
     TUPLE_METHODS,
-    no_keywords,
+    dict_method,
+    first_owned,
+    frozenset_of,
+    list_method,
+    set_method,
+    set_of,
+    tuple_of,
 )
-from typethon.typeck.operators import require_value
-from typethon.validate.syntax import (
-    BUILTINS,
-    undefined,
+from typethon.typeck.narrowing import kill_paths, path_key
+from typethon.typeck.native_calls import (
+    library_call,
+    library_method,
+    library_static,
+    module_call,
+    module_path,
+    native_call,
+    prepare_arguments,
 )
+from typethon.typeck.number_methods import float_method, float_static, int_method, int_static
+from typethon.typeck.open_types import fill, fill_list, partial_kind
+from typethon.typeck.places import require_value, static_owner
+from typethon.typeck.reductions import DEFAULTED, extreme, keyed_call, reduce_call
+from typethon.typeck.state import FnCtxt
+from typethon.typeck.text_methods import str_method, str_static
+from typethon.typeck.typed_dict_calls import typed_method
+from typethon.typeck.variables import (
+    is_field_parameter,
+    is_type_call,
+    names_exception,
+    names_value,
+    not_type_var,
+    require_known,
+)
+from typethon.typeck.variants import variant
+from typethon.validate.syntax import BUILTINS, undefined
 
-SPECIAL_BUILTINS = {
-    "isinstance": "instance_call",
-    "callable": "callable_call",
-    "next": "next_item",
-    "anext": "anext_call",
-    "pow": "pow_mod",
-}
 ASYNC_ITERATOR_METHODS = ("aclose", "asend", "athrow")
-MODULE_CALLS = {
-    "copy": "deepcopy",
-    "bytes": "bytes_static",
-    "int": "int_static",
-    "float": "float_static",
-    "str": "str_static",
-}
 LOOP_BUILTINS = {"range", "enumerate", "zip", "reversed"}
-SIZED_BUILTINS = {"len": (Intrinsic.LEN, INT), "bool": (Intrinsic.NONEMPTY, BOOL)}
-REDUCED = {"any": Intrinsic.ANY_OF, "all": Intrinsic.ALL_OF, "min": Intrinsic.MIN_OF, "max": Intrinsic.MAX_OF}
-DEFAULTED = {"min": Intrinsic.MIN_OR, "max": Intrinsic.MAX_OR}
 REDUCERS = {"sorted", "sum", "any", "all"}
-KEYED_TARGETS = {
-    "sorted": Intrinsic.SORTED_BY,
-    "min": Intrinsic.MIN_BY,
-    "max": Intrinsic.MAX_BY,
+COLLECTING: dict[str, Callable[[FnCtxt, ast.Call], Type]] = {
+    "set": set_of,
+    "frozenset": frozenset_of,
+    "tuple": tuple_of,
 }
-KEYED_INDEXES = {"min": Intrinsic.MIN_AT, "max": Intrinsic.MAX_AT}
-PRINT_DEFAULTS = {"sep": " ", "end": "\n"}
-
-
-def declare_fix(annotation: ast.expr, got: Type) -> Fix:
-    return Fix(f"declare it `{show(got)}`", Applicability.UNSAFE, (replaced(annotation, show(got)),))
+METHODS: dict[str, Callable[..., Type]] = {
+    "list": list_method,
+    "str": str_method,
+    "int": int_method,
+    "float": float_method,
+    "dict": dict_method,
+    "set": set_method,
+    "file": file_method,
+    "bfile": bfile_method,
+    "bytes": bytes_method,
+}
 
 
 def qualified_name(callee: Func) -> str:
@@ -142,794 +127,461 @@ def qualified_name(callee: Func) -> str:
     return f"{callee.owner}.{name}" if callee.owner else name
 
 
-def packed_tuple(e: ast.Call, extra: list[ast.expr]) -> ast.expr:
-    if len(extra) == 1 and isinstance(extra[0], ast.Starred):
-        return extra[0].value
-    packed = ast.Tuple(list(extra), ast.Load())
-    if not extra:
-        return placed(packed, e)
-    placed(packed, extra[0])
-    packed.end_lineno, packed.end_col_offset = extra[-1].end_lineno, extra[-1].end_col_offset
-    return packed
-
-
 def method_owner(t: Type) -> str:
     kinds = {"dict": DictT, "list": ListT, "set": SetT}
     return next((kind for kind, held in kinds.items() if isinstance(t, held)), t.name if isinstance(t, Prim) else "")
 
 
-def written_method(name: str) -> str:
-    if name.startswith(SET):
-        return "`update`"
-    updated = name.removeprefix("model_with_")
-    return f"`{name}`" if updated == name else f"the update of `{updated}`"
+def typed_call(cx: FnCtxt, e: ast.Call) -> Type:
+    if isinstance(e.func, ast.Name):
+        require_known(cx, e.func)
+        t = local_call(cx, e, e.func.id)
+        return call_name(cx, e, e.func.id) if t is None else t
+    if isinstance(e.func, ast.Attribute):
+        return call_attribute(cx, e, e.func)
+    if isinstance(e.func, ast.Subscript) and generic_name(e.func) in cx.generic_classes:
+        return call_named(cx, e, class_instance(cx, e.func).name)
+    if isinstance(e.func, ast.Call | ast.Subscript):
+        return call_expression(cx, e)
+    raise error_at(e, Code.UNSUPPORTED_SYNTAX, "unsupported call")
 
 
-class Callee(ParamInference, ExceptionValues):
-    copy_module: bool
-    generators: dict[ast.GeneratorExp, Gather]
-    receivers: set[ast.Call]
-    types: dict[ast.expr, Type]
+def call_name(cx: FnCtxt, e: ast.Call, name: str) -> Type:
+    assert isinstance(e.func, ast.Name)
+    not_type_var(cx, e.func)
+    hidden = name in BUILTINS and is_field_parameter(name, cx.current(), cx.classes)
+    if name in cx.current().vars and not hidden:
+        return call_object(cx, e, e.func)
+    if name in cx.funcs or name in cx.classes or name in cx.record_nodes:
+        return call_named(cx, e, name)
+    if names_value(cx, name):
+        return named_value(cx, e, name)
+    if e in cx.keyed or name in COLLECTING:
+        return keyed_call(cx, e, name) if e in cx.keyed else COLLECTING[name](cx, e)
+    if name in SPECIAL_CALLS:
+        return special_call(cx, e, name)
+    return builtin_call(cx, e, name) if name in BUILTINS else imported_call(cx, e, e.func)
 
-    def args(self, e: ast.Call, expected: list[tuple[Type | None, Mode]], what: str) -> list[Type]:
-        given = self.arguments.get(e, e.args)
-        self.arity(e, given, len(expected), what)
-        return [
-            self.typed_argument(a, t, mode, i, what)
-            for i, (a, (t, mode)) in enumerate(zip(given, expected, strict=True))
-        ]
 
-    def typed_argument(self, a: ast.expr, t: Type | None, mode: Mode, i: int, what: str) -> Type:
-        got = self.expr(a, t, mode)
-        if t is not None and got != t:
-            raise self.undelivered(what.strip("`"), i, t, got) or error_at(
-                a,
-                Code.INVALID_ARGUMENT_TYPE,
-                f"argument {i + 1} of {what} must be {show(t)}, got {show(got)}",
-                self.value_fix(a, got, t),
-            )
-        return got
-
-    def undelivered(self, name: str, i: int, wanted: Type, got: Type) -> CompileError | None:
-        callee, caller = self.funcs.get(name), self.libraries.caller_of(name)
-        if callee is None or caller is None:
-            return None
-        param = callee.params[i].name
-        arg = next(n for n in fixed_parameters(callee.node.args) if n.arg == param)
-        fix = None if arg.annotation is None else declare_fix(arg.annotation, got)
-        message = f"`{param}` is declared {show(wanted)}, but {caller} gives it {show(got)}"
-        return error_at(arg.annotation or arg, Code.INVALID_ARGUMENT_TYPE, message, fix)
-
-    def value_fix(self, a: ast.expr, got: Type, wanted: Type) -> Fix | None:
-        if not isinstance(got, EnumT) or self.enums[got.name].value_type() != wanted:
-            return float_fix(a, got, wanted) or self.typed_hint(got, wanted)
-        text = f"{source_text(a)}.value"
-        return Fix(f"pass its value: `{text}`", Applicability.UNSAFE, (replaced(a, text),))
-
-    def arity(self, e: ast.Call, given: list[ast.expr], count: int | tuple[int, ...], what: str) -> None:
-        counts = (count,) if isinstance(count, int) else count
-        if len(given) not in counts:
-            takes = " or ".join(map(str, counts))
-            raise error_at(e, Code.INVALID_ARGUMENTS, f"{what} takes {takes} argument(s), got {len(given)}")
-
-    def bind(self, e: ast.Call, params: list[tuple[str, ast.expr | None]], what: str) -> None:
-        names = [name for name, _ in params]
-        if len(e.args) > len(names):
-            return
-        required = [name for name, default in params if default is None]
-        self.bound(e, params, matched_call(e, Parameters(names, required=required), what).given)
-
-    def bound(self, e: ast.Call, params: list[tuple[str, ast.expr | None]], given: dict[str, ast.expr]) -> None:
-        self.arguments[e] = [
-            given[name] if default is None else given.get(name) or self.default_value(default, e)
-            for name, default in params
-        ]
-
-    def default_value(self, default: ast.expr, at: ast.Call) -> ast.expr:
-        made = placed(copied(default), at)
-        self.defaulted |= {n for n in walk(made) if isinstance(n, ast.Name)}
+def imported_call(cx: FnCtxt, e: ast.Call, called: ast.Name) -> Type:
+    made = library_call(cx, e, called.id)
+    if made is not None:
         return made
-
-    def keyword_values(
-        self, e: ast.Call, names: list[str], what: str, positional: int | None = None
-    ) -> dict[str, ast.expr]:
-        return matched_call(e, Parameters(names, positional, takes_extra=True), what).given
-
-    def infer_Starred(self, e: ast.Starred, expected: Type | None, use: Mode) -> Type:
-        raise error_at(e, Code.UNSUPPORTED_SYNTAX, "`*` unpacks a tuple only into the `*args` parameter of a function")
-
-    def bind_packed(self, e: ast.Call, params: list[Param], what: str, name: str | None = None) -> None:
-        if takes_keywords(params):
-            found = keyword_binding(e, params, what, name or what.strip("`"), Hidden(self.fresh, self.taken))
-        else:
-            found = matched_call(e, parameters_of(params), what)
-        packed = next((p.name for p in params if p.kind is ParamKind.PACKED), None)
-        if packed is not None:
-            found.given[packed] = packed_tuple(e, found.extra)
-        self.bound(e, [(p.name, p.default) for p in params], found.given)
-
-    def starred_type(self, name: ast.Name) -> Type | None:
-        var = self.named_variable(name)
-        return None if var is None else var.type
-
-    def call(self, e: ast.Call) -> Type:
-        if isinstance(e.func, ast.Name):
-            self.require_known(e.func)
-            t = self.local_call(e, e.func.id)
-            return self.call_name(e, e.func.id) if t is None else t
-        if isinstance(e.func, ast.Attribute):
-            return self.call_attribute(e, e.func)
-        if isinstance(e.func, ast.Subscript) and generic_name(e.func) in self.generic_classes:
-            return self.call_named(e, self.class_instance(e.func).name)
-        if isinstance(e.func, ast.Call | ast.Subscript):
-            return self.call_expression(e)
-        raise error_at(e, Code.UNSUPPORTED_SYNTAX, "unsupported call")
-
-    def call_name(self, e: ast.Call, name: str) -> Type:
-        assert isinstance(e.func, ast.Name)
-        self.not_type_var(e.func)
-        hidden = name in BUILTINS and is_field_parameter(name, self.current(), self.classes)
-        if name in self.current().vars and not hidden:
-            return self.call_object(e, e.func)
-        if name in self.funcs or name in self.classes or name in self.record_nodes:
-            return self.call_named(e, name)
-        if self.names_value(name):
-            return self.named_value(e, name)
-        if e in self.keyed or name in ("set", "frozenset", "tuple"):
-            return self.keyed_call(e, name) if e in self.keyed else getattr(self, f"{name}_of")(e)
-        if name in SPECIAL_CALLS:
-            return self.special_call(e, name)
-        return self.builtin_call(e, name) if name in BUILTINS else self.imported_call(e, e.func)
-
-    def imported_call(self, e: ast.Call, called: ast.Name) -> Type:
-        made = self.library_call(e, called.id)
-        if made is not None:
-            return made
-        if self.is_type_call(e):
-            raise error_at(
-                e,
-                Code.INVALID_CALL,
-                "`type(x)` is only supported as `type(x).__name__`",
-                help_only("compare `type(x).__name__` with a name, or test a class with `isinstance(x, C)`"),
-            )
-        raise undefined(called, called.id, Code.UNRESOLVED_REFERENCE, f"`{called.id}` is not defined")
-
-    def call_object(self, e: ast.Call, held: ast.Name) -> Type:
-        if self.method_of(self.current().vars[held.id].type, "__call__") is None:
-            raise error_at(held, Code.INVALID_CALL, f"`{held.id}` is not a function")
-        f = placed(ast.Attribute(held, "__call__", ast.Load()), held)
-        e.func = f
-        return self.call_attribute(e, f)
-
-    def names_value(self, name: str) -> bool:
-        return name in self.new_types or name in self.enums or self.names_exception(name)
-
-    def named_value(self, e: ast.Call, name: str) -> Type:
-        if self.names_exception(name):
-            return self.new_exception(e, name)
-        if name in self.new_types and self.libraries.distinct_named(name) is not None:
-            return self.distinct_new(e, name)
-        t = EnumT(name) if name in self.enums else self.named_type(name)
-        assert isinstance(t, EnumT | NewT)
-        if name in self.enums and self.enums[name].data:
-            raise error_at(
-                e,
-                Code.INVALID_CALL,
-                f"`{name}` has tuple, float or `__init__` values, so a member is looked up by name",
-                help_only(f'write `{name}["NAME"]`'),
-            )
-        no_keywords(e)
-        self.args(
-            e, [(self.enums[name].value_type() if isinstance(t, EnumT) else PRIMS[t.name], Mode.READ)], f"`{name}`"
-        )
-        self.calls[e] = t if isinstance(t, EnumT) else Intrinsic(t.name)
-        return t
-
-    def call_named(self, e: ast.Call, name: str) -> Type:
-        callee = self.funcs.get(name) or (None if e in self.assembled else self.funcs.get(f"{name}.__init__"))
-        if e in self.only_read and (callee is None or callee.name == f"{name}.__init__"):
-            self.copy_borrowed(e, callee)
-        if callee is not None:
-            callee = self.variant(e, callee)
-            return self.invoke(e, callee, callee.params, f"`{name}`")
-        return self.construct(e, name)
-
-    def construct(self, e: ast.Call, name: str) -> Type:
-        if name in self.record_nodes:
-            t = self.record_type(name)
-            self.bind(e, list(zip(t.names, self.record_defaults[name], strict=True)), f"`{name}`")
-            self.args(e, [(ft, Mode.OWN) for ft in t.elems], f"`{name}`")
-            self.calls[e] = t
-            return t
-        if e in self.assembled:
-            self.kill_paths({self.path_key(a) for a in e.args}, set())
-            for a in e.args:
-                self.expr(a, None, Mode.OWN)
-        else:
-            cls = self.classes[name]
-            self.bind(e, [(field, cls.defaults.get(field)) for field in cls.fields], f"`{name}`")
-            self.args(e, [(t, Mode.OWN) for t in cls.fields.values()], f"`{name}`")
-        return self.new_object(e, name)
-
-    def new_object(self, e: ast.Call, name: str) -> Type:
-        self.calls[e] = ClassT(name)
-        return ClassT(name)
-
-    def builtin_call(self, e: ast.Call, name: str) -> Type:
-        if name in LOOP_BUILTINS:
-            advice = help_only(f"write `list({source_text(e)})` to hold the items in a list")
-            raise error_at(e, Code.INVALID_CALL, f"{name}(...) can only be used in a for loop", advice)
-        if name in SPECIAL_BUILTINS:
-            return getattr(self, SPECIAL_BUILTINS[name])(e)
-        self.calls[e] = Intrinsic(name)
-        if name in DEFAULTED and len(e.args) == 1:
-            return self.extreme(e, name)
-        if name not in ("sorted", "print"):
-            no_keywords(e)
-        if name in REDUCERS:
-            return self.reduce_call(e, name)
-        return self.builtin(e, name)
-
-    def pow_mod(self, e: ast.Call) -> Type:
-        no_keywords(e)
-        if len(e.args) != 3:
-            raise error_at(e, Code.INVALID_ARGUMENTS, "`pow` takes two arguments, or three ints with a modulus")
-        self.args(e, [(INT, Mode.READ)] * 3, "`pow`")
-        self.calls[e] = Intrinsic.POW_MOD
-        return INT
-
-    def call_attribute(self, e: ast.Call, f: ast.Attribute) -> Type:
-        path = self.module_path(f)
-        if path is not None:
-            return self.module_call(e, f, path)
-        if isinstance(f.value, ast.Name) and f.value.id in MODULE_CALLS and f.value.id not in self.current().vars:
-            return getattr(self, MODULE_CALLS[f.value.id])(e, f)
-        if e in self.keyed:
-            return self.keyed_call(e, "sort")
-        found = self.class_call(e, f)
-        if found is not None:
-            return found
-        t = self.bound_call(e, f)
-        if self.calls.get(e) is not Intrinsic.CALL:
-            self.receivers.add(e)
-        return t
-
-    def class_call(self, e: ast.Call, f: ast.Attribute) -> Type | None:
-        made = self.library_static(e, f)
-        if made is not None:
-            return made
-        static = self.static_method(f)
-        return None if static is None else self.invoke_static(e, f, static)
-
-    def invoke_static(self, e: ast.Call, f: ast.Attribute, callee: Func) -> Type:
-        return self.invoke(e, callee, callee.params, f"`{f.attr}`")
-
-    def special_receiver(self, e: ast.Call, f: ast.Attribute, recv: Type) -> Type | None:
-        if isinstance(recv, TaskT):
-            return self.task_call(e, f, recv)
-        if isinstance(recv, AsyncIterT):
-            return self.async_iter_call(e, f, recv)
-        if self.stored_function(recv, f.attr):
-            return self.call_field(e, f)
-        if isinstance(recv, EnumT):
-            return self.enum_method(e, f, recv)
-        kind = self.distinct_of(recv)
-        return None if kind is None else self.distinct_method(e, f, recv, kind)
-
-    def fill_update(self, e: ast.Call, f: ast.Attribute, name: str) -> Type:
-        given = self.first_owned(e)
-        if not isinstance(given, DictT):
-            raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, f"`update` takes a dict, got {show(given)}")
-        self.fill(name, given)
-        return self.bound_call(e, f)
-
-    def fill_partial(self, e: ast.Call, f: ast.Attribute) -> Type | None:
-        partial = self.partial_kind(f.value, ast.List)
-        if partial is not None and f.attr == "append":
-            no_keywords(e)
-            self.calls[e] = Intrinsic.APPEND
-            return self.fill_list(e, f, partial)
-        filling = self.partial_kind(f.value, ast.Dict)
-        if filling is not None and f.attr == "update" and len(e.args) == 1 and not e.keywords:
-            return self.fill_update(e, f, filling)
-        started = self.partial_kind(f.value, ast.Call)
-        if started is None or f.attr != "add":
-            return None
-        no_keywords(e)
-        self.calls[e] = Intrinsic.SET_ADD
-        (item,) = self.args(e, [(None, Mode.OWN)], "`add`")
-        self.fill(started, set_type(item, e.args[0]))
-        self.expr(f.value, None, Mode.INOUT)
-        return NONE
-
-    def bound_call(self, e: ast.Call, f: ast.Attribute) -> Type:
-        filled = self.fill_partial(e, f)
-        if filled is not None:
-            return filled
-        if f.attr in ASYNC_ITERATOR_METHODS:
-            self.pinned.add(f.value)
-        recv = self.base_type(f.value)
-        made = self.typed_method(e, f, recv) or self.special_receiver(e, f, recv)
-        if made is not None:
-            return made
-        callee = self.method_of(recv, f.attr)
-        typed = self.library_method(e, f.attr, recv, callee)
-        if typed is not None:
-            return typed
-        if callee is not None and callee.decorator == "property":
-            raise error_at(
-                e,
-                Code.INVALID_CALL,
-                f"`{f.attr}` is a property",
-                Fix("read it without `()`", Applicability.UNSAFE, (replaced(e, source_text(f)),)),
-            )
-        if callee is not None:
-            return self.user_method(e, f, self.variant(e, callee), recv)
-        if f.attr not in KEYWORD_METHODS and not (isinstance(recv, DictT) and f.attr == "update"):
-            no_keywords(e)
-        t = self.method(e, f, recv)
-        if e not in self.calls:
-            self.calls[e] = Intrinsic(f.attr)
-        return t
-
-    def deepcopy(self, e: ast.Call, f: ast.Attribute) -> Type:
-        if not self.copy_module:
-            raise error_at(f, Code.MISSING_IMPORT, f"`copy.{f.attr}` is used without `import copy`", import_fix("copy"))
-        if f.attr != "deepcopy":
-            raise error_at(
-                f,
-                Code.UNRESOLVED_IMPORT,
-                f"`copy.{f.attr}` is not supported",
-                Fix("use `copy.deepcopy`", Applicability.UNSAFE, (replaced(f, "copy.deepcopy"),)),
-            )
-        (t,) = self.args(e, [(None, Mode.READ)], "`copy.deepcopy`")
-        self.require_owned_copy(e, e, e.args[0], t)
-        if t == JSONV:
-            return self.rewrite_as(e, Rewrite(self.operator_call(e, "own_copy", e.args[0], [], t)[0]))
-        self.calls[e] = Intrinsic.DEEPCOPY
-        return t
-
-    def static_owner(self, base: ast.expr) -> tuple[str | None, Var | None]:
-        if isinstance(base, ast.Subscript) and generic_name(base) in self.generic_classes:
-            return self.class_instance(base).name, None
-        if not isinstance(base, ast.Name) or self.partial_kind(base, ast.expr) is not None:
-            return None, None
-        var = self.visible(base)
-        if var is not None:
-            return (var.type.name if isinstance(var.type, ClassT) else None), var
-        return (base.id if base.id in self.classes else None), None
-
-    def static_method(self, f: ast.Attribute) -> Func | None:
-        owner, var = self.static_owner(f.value)
-        callee = self.funcs.get(f"{owner}.{f.attr}")
-        if var is None and owner is not None and (callee is None or callee.receiver):
-            raise error_at(
-                f, Code.INVALID_CALL, f"`{owner}.{f.attr}` is not a static method", help_only("call it on an instance")
-            )
-        return callee if callee is not None and not callee.receiver else None
-
-    def getter(self, e: ast.expr, base: Type) -> Func | None:
-        found = self.method_of(base, e.attr) if isinstance(e, ast.Attribute) else None
-        return found if found is not None and found.decorator == "property" else None
-
-    def user_method(self, e: ast.Call, f: ast.Attribute, callee: Func, recv: Type) -> Type:
-        if not callee.receiver and is_place(f.value):
-            return self.invoke_static(e, f, callee)
-        if not callee.receiver:
-            raise error_at(
-                f,
-                Code.INVALID_CALL,
-                f"`{callee.name}` is a static method",
-                help_only("call it on the class or on a variable"),
-            )
-        receiver, *params = callee.params
-        if isinstance(recv, DynT) and (callee.generator or callee.coroutine or callee.patterns):
-            code, why = (
-                (Code.INVALID_GENERATOR, "is a generator, and each subclass's override makes its own iterator")
-                if callee.generator
-                else (Code.INVALID_ASYNC, "is a coroutine, and each subclass's override makes its own frame")
-                if callee.coroutine
-                else (Code.INVALID_GENERIC, "is generic, and each subclass compiles its own copy for each type")
-            )
-            raise error_at(
-                f,
-                code,
-                f"`{callee.name}` {why}",
-                help_only("call it on the subclass, or narrow the object with `isinstance` first"),
-            )
-        if isinstance(recv, DynT):
-            self.virtual_call(e, f, callee, recv)
-        if isinstance(f.value, ast.Call):
-            self.temporaries.add(f.value)
-        self.receive(f.value, recv, receiver.mode)
-        ret = self.invoke(e, callee, params, written_method(f.attr))
-        if isinstance(recv, DynT):
-            self.calls[e] = FnDef(callee.name, virtual=True)
-        return ret
-
-    def method_of(self, t: Type, name: str) -> Func | None:
-        if not isinstance(t, ClassT | DynT):
-            return None
-        return method_of(self.funcs, self.bounds.get(t.name, t.name), name)
-
-    def operator_call(
-        self, e: ast.expr, name: str, base: ast.expr, args: list[ast.expr], recv: Type
-    ) -> tuple[ast.Call, Type]:
-        callee = self.method_of(recv, name)
-        assert callee is not None and isinstance(recv, ClassT | DynT)
-        f = part_of(base, name, base)
-        call = placed(ast.Call(f, args, []), e)
-        write_as(call, e)
-        t = self.user_method(call, f, callee, recv)
-        self.types[call], self.uses[call] = t, Mode.OWN
-        self.receivers.add(call)
-        return call, t
-
-    def object_builtin(self, e: ast.Call, name: str, t: ClassT | DynT) -> Type | None:
-        if name in SIZED_BUILTINS:
-            return self.sized_object(e, name, t)
-        return self.converted_object(e, name, t) if name in CONVERTING else None
-
-    def converted_object(self, e: ast.Call, name: str, t: ClassT | DynT) -> Type | None:
-        if self.method_of(t, CONVERTING[name]) is None:
-            return None
-        call, ret = self.operator_call(e, CONVERTING[name], e.args[0], [], t)
-        self.rewrites[e] = Rewrite(call)
-        return ret
-
-    def sized_object(self, e: ast.Call, name: str, t: ClassT | DynT) -> Type | None:
-        wanted = [("__bool__", False), ("__len__", True)] if name == "bool" else [("__len__", True)]
-        for method, counted in wanted:
-            if self.method_of(t, method) is None:
-                continue
-            call, ret = self.operator_call(e, method, e.args[0], [], t)
-            self.rewrites[e] = Rewrite(call, nonzero=counted and name == "bool", length=counted)
-            return BOOL if name == "bool" else ret
-        return None
-
-    def passed(self, a: ast.expr, p: Param) -> Mode:
-        if p.mode is Mode.INOUT:
-            self.temporaries.add(a)
-        return p.mode
-
-    def bind_call(self, e: ast.Call, params: list[Param], what: str, name: str | None = None) -> list[ast.expr]:
-        spread_arguments(e, self.starred_type)
-        only = set() if takes_keywords(params) else {p.name for p in params if p.only}
-        by_name = next((kw for kw in e.keywords if kw.arg in only), None)
-        if by_name is not None:
-            raise error_at(by_name.value, Code.INVALID_ARGUMENTS, f"{what} takes `{by_name.arg}` by position only")
-        if any(p.kind is not ParamKind.POSITIONAL for p in params):
-            self.bind_packed(e, params, what, name)
-        else:
-            self.bind(e, [(p.name, p.default) for p in params], what)
-        return self.arguments.get(e, e.args)
-
-    def invoke(self, e: ast.Call, callee: Func, params: list[Param], what: str) -> Type:
-        self.prepare_arguments(e, callee)
-        if callee.patterns and callee.template is None:
-            return self.call_generic(e, callee, params)
-        self.bind_call(e, params, what, qualified_name(callee))
-        given = self.arguments.get(e, e.args)
-        self.learn_arguments(callee, params, given)
-        for a, p in zip(given, params, strict=False):
-            self.passed(a, p)
-        self.args(e, [(p.type, p.mode) for p in params], what)
-        return self.called(e, callee)
-
-    def called(self, e: ast.Call, callee: Func) -> Type:
-        self.settled(callee, e)
-        self.calls[e] = FnDef(callee.name)
-        if callee.lends and not callee.coroutine:
-            self.lookups.add(e)
-        return callee.ret
-
-    def builtin(self, e: ast.Call, name: str) -> Type:
-        if name == "print":
-            return self.print_arguments(e)
-        intrinsic = Intrinsic(name)
-        if len(e.args) == 2 and name in PAIRED:
-            left, right = self.args(e, [(None, Mode.READ), (None, Mode.READ)], f"`{name}`")
-            found = conversion(intrinsic, left, right)
-            if found is None:
-                raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`{name}` does not take {show(left)} and {show(right)}")
-            return found.result
-        t = self.only_argument(e, name)
-        spoken = self.enum_text(e.args[0], t) if intrinsic is Intrinsic.STR else None
-        if spoken is not None:
-            e.args[0] = spoken
-            return self.builtin(e, name)
-        return self.builtin_result(e, name, t)
-
-    def only_argument(self, e: ast.Call, name: str) -> Type:
-        [given] = self.args(e, [(None, Mode.READ)], f"`{name}`")
-        return given
-
-    def builtin_result(self, e: ast.Call, name: str, t: Type) -> Type:
-        intrinsic = Intrinsic(name)
-        found = self.object_builtin(e, name, t) if isinstance(t, ClassT | DynT) else self.number_held(e, name, t)
-        if found is not None:
-            return found
-        if (name in SIZED_BUILTINS and sized(t)) or (name == "bool" and zero_is_false(t)):
-            intrinsic, result = SIZED_BUILTINS[name]
-            self.calls[e] = intrinsic
-            return result
-        converted = conversion(intrinsic, t)
-        if converted is not None:
-            return converted.result
-        if shown(intrinsic, t):
-            self.require_shown(
-                t, e.args[0], Code.INVALID_ARGUMENT_TYPE, "repr" if intrinsic is Intrinsic.REPR else "str"
-            )
-            return STR
-        raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`{name}` does not take {show(t)}", member_help(t))
-
-    def print_arguments(self, e: ast.Call) -> Type:
-        for k, arg in enumerate(e.args):
-            t = self.expr(arg, None, Mode.READ)
-            spoken = self.enum_text(arg, t)
-            a = arg
-            if spoken is not None:
-                a = e.args[k] = spoken
-                t = self.expr(a, None, Mode.READ)
-            if not printable(t) and t != EXCEPTION:
-                raise error_at(a, Code.INVALID_ARGUMENT_TYPE, f"cannot print {show(t)}")
-            self.require_shown(t, a, Code.INVALID_ARGUMENT_TYPE)
-        self.print_keywords(e)
-        return NONE
-
-    def print_keywords(self, e: ast.Call) -> None:
-        names = [kw.arg for kw in e.keywords]
-        if len(set(names)) != len(names) or not set(names) <= set(PRINT_KEYWORDS):
-            raise error_at(e, Code.INVALID_ARGUMENTS, PRINT_SHAPE)
-        if alone := {"file", "flush"} & set(names):
-            raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"`print(..., {min(alone)}=...)` is a statement of its own")
-        given = {kw.arg: kw.value for kw in e.keywords}
-        separators: list[ast.expr] = []
-        for name, value in with_defaults(given, PRINT_DEFAULTS, e).items():
-            if self.expr(value, STR, Mode.READ) != STR:
-                raise error_at(value, Code.INVALID_ARGUMENT_TYPE, f"`{name}` must be a str")
-            separators.append(value)
-        self.arguments[e] = [*e.args, *separators]
-
-    def method(self, e: ast.Call, f: ast.Attribute, recv: Type) -> Type:
-        name = f.attr
-        native = self.native_method(e, f, name, recv)
-        if native is not None:
-            return native
-        if isinstance(recv, VarTupleT) and name not in TUPLE_METHODS:
-            raise error_at(
-                f,
-                Code.UNRESOLVED_ATTRIBUTE,
-                f"a tuple has no method `{name}`, as it cannot be changed",
-                help_only(f"annotate list[{show(recv.elem)}] to change it in place, or build a new tuple"),
-            )
-        owner = method_owner(recv)
-        if owner in ("file", "bfile", "bytes") or name in METHOD_OWNERS.get(owner, ()):
-            return getattr(self, f"{owner}_method")(e, f, name, recv)
-        if name == "copy":
-            self.receive(f.value, recv, Mode.READ)
-            self.require_owned_copy(f, e, f.value, recv)
-            self.check_shallow_copy(e, f, recv)
-            self.args(e, [], "`copy`")
-            return recv
-        owners = [kind for kind, names in METHOD_OWNERS.items() if name in names]
-        if name in ("format", "format_map") and recv == STR:
-            raise error_at(
-                f,
-                Code.INVALID_FORMAT,
-                f"`{name}` takes a literal template, which typethon checks when it compiles",
-                help_only(f"write the template where `{name}` is called, or write an f-string"),
-            )
-        if name == "decode" and recv == STR:
-            advice = help_only('open the file with `open(path, "rb")` to read bytes')
-            raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, "a str has no method `decode`, which reads bytes", advice)
-        if not owners:
-            if isinstance(recv, OptT):
-                require_value(recv, f.value)
-            raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"unknown method `{name}`")
+    if is_type_call(cx, e):
         raise error_at(
-            f, Code.UNRESOLVED_ATTRIBUTE, f"`{name}` needs a {' or '.join(owners)}, got {show(recv)}", member_help(recv)
+            e,
+            Code.INVALID_CALL,
+            "`type(x)` is only supported as `type(x).__name__`",
+            help_only("compare `type(x).__name__` with a name, or test a class with `isinstance(x, C)`"),
         )
+    raise undefined(called, called.id, Code.UNRESOLVED_REFERENCE, f"`{called.id}` is not defined")
 
-    def reduce_call(self, e: ast.Call, name: str) -> Type:
-        if not e.args or len(e.args) > (2 if name == "sum" else 1):
-            raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes one list or generator")
-        mode = Gather.LIST if name == "sorted" else Gather(name)
-        if isinstance(e.args[0], ast.GeneratorExp):
-            self.generators[e.args[0]] = mode
-        given = self.expr(e.args[0], None, Mode.READ)
-        if not isinstance(given, ListT) and not isinstance(e.args[0], ast.GeneratorExp):
-            given = self.expr(self.looped(e, given, mode), None, Mode.READ)
-        if name == "sorted":
-            assert isinstance(given, ListT)
-            self.sort_order(e, given, "sorted", [e.args[0]])
-            return copied_items(ListT(given.elem), e, "`sorted`")
-        listed = not isinstance(e.args[0], ast.GeneratorExp)
-        item = listed_item(given, listed)
-        if name == "sum":
-            return self.sum_start(e, item)
-        self.reduced_item(e, name, item)
-        if listed:
-            self.calls[e] = REDUCED[name]
-        return BOOL if name in ("any", "all") else item
 
-    def extreme(self, e: ast.Call, name: str) -> Type:
-        for kw in e.keywords:
-            if kw.arg != "default":
-                raise error_at(
-                    kw.value, Code.INVALID_ARGUMENTS, f"`{name}` takes only the `key` or the `default` keyword"
-                )
-        elem = self.reduce_call(e, name)
-        for kw in e.keywords:
-            if self.expr(kw.value, elem, Mode.OWN) != elem:
-                raise error_at(
-                    kw.value,
-                    Code.INVALID_ARGUMENT_TYPE,
-                    f"the default of `{name}` must be {show(elem)}, the type of its items",
-                )
-            self.calls[e] = DEFAULTED[name]
-            self.arguments[e] = [e.args[0], kw.value]
-        return elem
+def call_object(cx: FnCtxt, e: ast.Call, held: ast.Name) -> Type:
+    if method_named(cx, cx.current().vars[held.id].type, "__call__") is None:
+        raise error_at(held, Code.INVALID_CALL, f"`{held.id}` is not a function")
+    f = placed(ast.Attribute(held, "__call__", ast.Load()), held)
+    e.func = f
+    return call_attribute(cx, e, f)
 
-    def sum_start(self, e: ast.Call, elem: Type) -> Type:
-        self.reduced_item(e, "sum", elem)
-        if len(e.args) == 2 and self.expr(e.args[1], elem, Mode.READ) != elem:
-            raise error_at(e.args[1], Code.INVALID_ARGUMENT_TYPE, f"the start of this sum must be {show(elem)}")
-        if len(e.args) == 1 and elem != INT:
-            start = "0.0" if elem == FLOAT else f"{show(elem)}(0)"
-            raise error_at(
-                e,
-                Code.INVALID_ARGUMENT_TYPE,
-                f"a {show(elem)} sum needs a start, like `sum(xs, {start})`; CPython gives the int 0 for no items",
-            )
-        return elem
 
-    def reduced_item(self, node: ast.AST, name: str, t: Type) -> None:
-        allowed = REDUCIBLE[name]
-        if t not in allowed and not (opaque_number(t) and name in FOLDS):
-            raise error_at(
-                node,
-                Code.INVALID_ARGUMENT_TYPE,
-                f"`{name}` takes {' or '.join(map(show, allowed))} items, got {show(t)}",
-            )
+def named_value(cx: FnCtxt, e: ast.Call, name: str) -> Type:
+    if names_exception(cx, name):
+        return new_exception(cx, e, name)
+    if name in cx.new_types and cx.libraries.distinct_named(name) is not None:
+        return distinct_new(cx, e, name)
+    t = EnumT(name) if name in cx.enums else named_type(cx, name)
+    assert isinstance(t, EnumT | NewT)
+    if name in cx.enums and cx.enums[name].data:
+        raise error_at(
+            e,
+            Code.INVALID_CALL,
+            f"`{name}` has tuple, float or `__init__` values, so a member is looked up by name",
+            help_only(f'write `{name}["NAME"]`'),
+        )
+    no_keywords(e)
+    typed_arguments(
+        cx, e, [(cx.enums[name].value_type() if isinstance(t, EnumT) else PRIMS[t.name], Mode.READ)], f"`{name}`"
+    )
+    cx.calls[e] = t if isinstance(t, EnumT) else Intrinsic(t.name)
+    return t
 
-    def sort_order(self, e: ast.Call, items: Type, what: str, operands: list[ast.expr]) -> None:
-        by_user = isinstance(items, ListT) and self.orders_by_user(items.elem)
-        if not isinstance(items, ListT) or not (ordered(items.elem) or by_user):
-            raise error_at(
-                e,
-                Code.INVALID_ARGUMENT_TYPE,
-                f"`{what}` orders items that are {ORDER_KINDS}, and objects of a class with `__lt__`; "
-                f"got {show(items)}",
-            )
-        self.arguments[e] = [*operands, self.sort_keywords(e, what)]
 
-    def orders_by_user(self, t: Type) -> bool:
-        return isinstance(t, ClassT) and self.method_of(t, "__lt__") is not None
+def call_named(cx: FnCtxt, e: ast.Call, name: str) -> Type:
+    callee = cx.funcs.get(name) or (None if e in cx.assembled else cx.funcs.get(f"{name}.__init__"))
+    if e in cx.only_read and (callee is None or callee.name == f"{name}.__init__"):
+        copy_borrowed(cx, e, callee)
+    if callee is not None:
+        callee = variant(cx, e, callee)
+        return invoke(cx, e, callee, callee.params, f"`{name}`")
+    return construct(cx, e, name)
 
-    def sort_keywords(self, e: ast.Call, what: str) -> ast.expr:
-        allowed = ("key", "reverse") if what in ("sort", "sorted") else ("key",)
-        reverse: ast.expr = placed(ast.Constant(False), e)
-        for kw in e.keywords:
-            if kw.arg not in allowed:
-                names = " and ".join(f"`{a}`" for a in allowed)
-                raise error_at(
-                    kw.value,
-                    Code.INVALID_ARGUMENTS,
-                    f"`{what}` takes only the {names} keyword{'s' * (len(allowed) > 1)}",
-                )
-            if kw.arg == "reverse":
-                reverse = kw.value
-            elif e not in self.keyed:
-                raise error_at(kw.value, Code.INVALID_ARGUMENT_TYPE, NOT_A_KEY)
-        t = self.expr(reverse, BOOL, Mode.READ)
-        if t != BOOL:
-            raise error_at(reverse, Code.INVALID_ARGUMENT_TYPE, f"`reverse` must be a bool, got {show(t)}")
-        return reverse
 
-    def keyed_call(self, e: ast.Call, name: str) -> Type:
-        keyed = self.keyed[e]
-        reverse = self.sort_keywords(e, name)
-        hidden = self.hidden_list(e, name, keyed.hidden)
-        keys = self.expr(keyed.keys, None, Mode.READ)
-        assert isinstance(keys, ListT)
-        if not ordered(keys.elem):
-            raise error_at(
-                keyed.keys,
-                Code.INVALID_ARGUMENT_TYPE,
-                f"a key must give {ORDER_KINDS}; got {show(keys.elem)}",
-            )
-        if isinstance(e.func, ast.Attribute):
-            return self.sort_by(e, e.func.value, [keyed.keys, e.func.value, reverse])
-        if hidden is None:
-            return self.keyed_index(e, name, keyed.keys)
-        items = self.types[hidden]
-        assert isinstance(items, ListT)
-        self.calls[e] = KEYED_TARGETS[name]
-        self.arguments[e] = [keyed.keys, hidden, reverse][: 3 if name == "sorted" else 2]
-        return items if name == "sorted" else items.elem
-
-    def hidden_list(self, e: ast.Call, name: str, hidden: tuple[str, ast.expr] | None) -> ast.Name | None:
-        if hidden is None:
-            return None
-        local, source = hidden
-        copying = name == "sorted" and self.is_variable_place(source)
-        lending = name == "sorted" and e in self.viewable
-        if lending and isinstance(source, ast.ListComp):
-            self.viewable.add(source)
-        t = self.expr(source, None, Mode.READ if copying else Mode.OWN)
-        if not isinstance(t, ListT):
-            source = placed(self.listed_over(source, t, name), source)
-            self.keyed[e] = Keyed(self.keyed[e].keys, (local, source))
-            t, copying = self.expr(source, None, Mode.OWN), False
-        assert isinstance(t, ListT)
-        kind = self.sorted_view(e, source, t) if lending else Kind.LOCAL
-        if copying and kind is Kind.LOCAL:
-            copied_items(t, e, "`sorted`")
-        self.define_local(local, t, source_text(source), kind)
-        listed = loaded(local, source)
-        self.expr(listed, None, Mode.OWN)
-        return listed
-
-    def sorted_view(self, e: ast.Call, source: ast.expr, t: ListT) -> Kind:
-        gathered = self.gathers_lent(source)
-        placed_items = self.is_variable_place(source) and type(t) is ListT and lendable_type(t.elem)
-        if not (gathered or (placed_items and shared_items(t))):
-            return Kind.LOCAL
-        self.lent_items.add(e)
-        return Kind.GATHER
-
-    def listed_over(self, source: ast.expr, t: Type, name: str) -> ast.ListComp:
-        how = Taking.LISTS if name == "sorted" else Taking.HANDS_OUT
-        item, loop = self.over(source, t, f"`{name}`", Taken(source, name, source_text(source), how))
-        return placed(ast.ListComp(item, [loop]), source)
-
-    def sort_by(self, e: ast.Call, receiver: ast.expr, arguments: list[ast.expr]) -> Type:
-        self.listed(receiver, "sort", self.expr(receiver, None, Mode.INOUT))
-        self.calls[e] = Intrinsic.SORT_BY
-        self.arguments[e] = arguments
-        return NONE
-
-    def keyed_index(self, e: ast.Call, name: str, keys: ast.ListComp) -> Type:
-        source = keys.generators[0].iter
-        if not self.loopable(self.types[source]):
-            self.listed(source, name, self.types[source])
-        self.calls[e] = KEYED_INDEXES[name]
-        self.arguments[e] = [keys]
-        return INT
-
-    def listed(self, source: ast.expr, name: str, t: Type) -> ListT:
-        if not isinstance(t, ListT):
-            raise error_at(source, Code.INVALID_ARGUMENT_TYPE, f"`{name}` with a key takes a list, got {show(t)}")
+def construct(cx: FnCtxt, e: ast.Call, name: str) -> Type:
+    if name in cx.record_nodes:
+        t = record_type(cx, name)
+        bind_arguments(cx, e, list(zip(t.names, cx.record_defaults[name], strict=True)), f"`{name}`")
+        typed_arguments(cx, e, [(ft, Mode.OWN) for ft in t.elems], f"`{name}`")
+        cx.calls[e] = t
         return t
+    if e in cx.assembled:
+        kill_paths(cx, {path_key(cx, a) for a in e.args}, set())
+        for a in e.args:
+            cx.enter.expr(cx, a, None, Mode.OWN)
+    else:
+        cls = cx.classes[name]
+        bind_arguments(cx, e, [(field, cls.defaults.get(field)) for field in cls.fields], f"`{name}`")
+        typed_arguments(cx, e, [(t, Mode.OWN) for t in cls.fields.values()], f"`{name}`")
+    return new_object(cx, e, name)
 
-    def require_owned_copy(self, node: ast.AST, call: ast.Call, value: ast.expr, t: Type) -> None:
-        if is_copy(t) and not self.current().type_args:
-            text = source_text(value)
-            fix = Fix(f"use `{text}` itself", Applicability.UNSAFE, (replaced(call, text),))
-            raise error_at(node, Code.INVALID_COPY, f"{show(t)} values are copied automatically", fix)
-        if runs_user_code(self.funcs, self.classes, t, ("__reduce__",)):
-            raise error_at(node, Code.INVALID_COPY, f"copying {show(t)} raises TypeError in CPython")
 
-    def copy_fix(self, call: ast.expr, hint: str) -> Fix:
-        needs = (("copy", ""),) if hint.startswith("copy.") else ()
-        return Fix(f"use `{hint}`", Applicability.UNSAFE, (replaced(call, hint),), needs)
+def new_object(cx: FnCtxt, e: ast.Call, name: str) -> Type:
+    cx.calls[e] = ClassT(name)
+    return ClassT(name)
 
-    def check_shallow_copy(self, call: ast.Call, f: ast.Attribute, t: Type) -> None:
-        fix = self.copy_fix(call, copy_call(t, source_text(f.value)))
-        if t == STR:
-            raise error_at(f, Code.INVALID_COPY, "a str has no `.copy()` in CPython", fix)
-        if not isinstance(t, ListT | DictT | SetT):
-            raise error_at(f, Code.INVALID_COPY, f"{show(t)} has no `.copy()` in CPython", fix)
-        if shared_items(t):
-            raise error_at(f, Code.SHARED_REFERENCE, f"`.copy()` copies only the outer {show(t)} in CPython", fix)
 
-    def base_type(self, base: ast.expr) -> Type:
-        t = self.variable_place(base)
-        return self.expr(base, None, Mode.READ) if t is None else t
+def builtin_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
+    if name in LOOP_BUILTINS:
+        advice = help_only(f"write `list({source_text(e)})` to hold the items in a list")
+        raise error_at(e, Code.INVALID_CALL, f"{name}(...) can only be used in a for loop", advice)
+    if name in SPECIAL_BUILTINS:
+        return SPECIAL_BUILTINS[name](cx, e)
+    cx.calls[e] = Intrinsic(name)
+    if name in DEFAULTED and len(e.args) == 1:
+        return extreme(cx, e, name)
+    if name not in ("sorted", "print"):
+        no_keywords(e)
+    if name in REDUCERS:
+        return reduce_call(cx, e, name)
+    return typed_builtin(cx, e, name)
 
-    def receive(self, base: ast.expr, recv: Type, use: Mode) -> None:
-        if use is Mode.INOUT or self.is_variable_place(base):
-            self.expr(base, None, use)
-        elif use is Mode.OWN:
-            self.uses[base] = use
+
+def call_attribute(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
+    path = module_path(cx, f)
+    if path is not None:
+        return module_call(cx, e, f, path)
+    if isinstance(f.value, ast.Name) and f.value.id in MODULE_CALLS and f.value.id not in cx.current().vars:
+        return MODULE_CALLS[f.value.id](cx, e, f)
+    if e in cx.keyed:
+        return keyed_call(cx, e, "sort")
+    found = class_call(cx, e, f)
+    if found is not None:
+        return found
+    t = bound_call(cx, e, f)
+    if cx.calls.get(e) is not Intrinsic.CALL:
+        cx.receivers.add(e)
+    return t
+
+
+def class_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type | None:
+    made = library_static(cx, e, f)
+    if made is not None:
+        return made
+    static = static_method(cx, f)
+    return None if static is None else invoke_static(cx, e, f, static)
+
+
+def special_receiver(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Type | None:
+    if isinstance(recv, TaskT):
+        return task_call(cx, e, f, recv)
+    if isinstance(recv, AsyncIterT):
+        return async_iter_call(cx, e, f, recv)
+    if stored_function(cx, recv, f.attr):
+        return call_field(cx, e, f)
+    if isinstance(recv, EnumT):
+        return enum_method(cx, e, f, recv)
+    kind = distinct_of(cx, recv)
+    return None if kind is None else distinct_method(cx, e, f, recv, kind)
+
+
+def fill_update(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str) -> Type:
+    given = first_owned(cx, e)
+    if not isinstance(given, DictT):
+        raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, f"`update` takes a dict, got {show(given)}")
+    fill(cx, name, given)
+    return bound_call(cx, e, f)
+
+
+def fill_partial(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type | None:
+    partial = partial_kind(cx, f.value, ast.List)
+    if partial is not None and f.attr == "append":
+        no_keywords(e)
+        cx.calls[e] = Intrinsic.APPEND
+        return fill_list(cx, e, f, partial)
+    filling = partial_kind(cx, f.value, ast.Dict)
+    if filling is not None and f.attr == "update" and len(e.args) == 1 and not e.keywords:
+        return fill_update(cx, e, f, filling)
+    started = partial_kind(cx, f.value, ast.Call)
+    if started is None or f.attr != "add":
+        return None
+    no_keywords(e)
+    cx.calls[e] = Intrinsic.SET_ADD
+    (item,) = typed_arguments(cx, e, [(None, Mode.OWN)], "`add`")
+    fill(cx, started, set_type(item, e.args[0]))
+    cx.enter.expr(cx, f.value, None, Mode.INOUT)
+    return NONE
+
+
+def bound_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
+    filled = fill_partial(cx, e, f)
+    if filled is not None:
+        return filled
+    if f.attr in ASYNC_ITERATOR_METHODS:
+        cx.pinned.add(f.value)
+    recv = base_type(cx, f.value)
+    made = typed_method(cx, e, f, recv) or special_receiver(cx, e, f, recv)
+    if made is not None:
+        return made
+    callee = method_named(cx, recv, f.attr)
+    typed = library_method(cx, e, f.attr, recv, callee)
+    if typed is not None:
+        return typed
+    if callee is not None and callee.decorator == "property":
+        raise error_at(
+            e,
+            Code.INVALID_CALL,
+            f"`{f.attr}` is a property",
+            Fix("read it without `()`", Applicability.UNSAFE, (replaced(e, source_text(f)),)),
+        )
+    if callee is not None:
+        return user_method(cx, e, f, variant(cx, e, callee), recv)
+    if f.attr not in KEYWORD_METHODS and not (isinstance(recv, DictT) and f.attr == "update"):
+        no_keywords(e)
+    t = builtin_method(cx, e, f, recv)
+    if e not in cx.calls:
+        cx.calls[e] = Intrinsic(f.attr)
+    return t
+
+
+def deepcopy(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
+    if not cx.copy_module:
+        raise error_at(f, Code.MISSING_IMPORT, f"`copy.{f.attr}` is used without `import copy`", import_fix("copy"))
+    if f.attr != "deepcopy":
+        raise error_at(
+            f,
+            Code.UNRESOLVED_IMPORT,
+            f"`copy.{f.attr}` is not supported",
+            Fix("use `copy.deepcopy`", Applicability.UNSAFE, (replaced(f, "copy.deepcopy"),)),
+        )
+    (t,) = typed_arguments(cx, e, [(None, Mode.READ)], "`copy.deepcopy`")
+    require_owned_copy(cx, e, e, e.args[0], t)
+    if t == JSONV:
+        return rewrite_as(cx, e, Rewrite(operator_call(cx, e, "own_copy", [e.args[0]], t)[0]))
+    cx.calls[e] = Intrinsic.DEEPCOPY
+    return t
+
+
+def static_method(cx: FnCtxt, f: ast.Attribute) -> Func | None:
+    owner, var = static_owner(cx, f.value)
+    callee = cx.funcs.get(f"{owner}.{f.attr}")
+    if var is None and owner is not None and (callee is None or callee.receiver):
+        raise error_at(
+            f, Code.INVALID_CALL, f"`{owner}.{f.attr}` is not a static method", help_only("call it on an instance")
+        )
+    return callee if callee is not None and not callee.receiver else None
+
+
+def invoke(cx: FnCtxt, e: ast.Call, callee: Func, params: list[Param], what: str) -> Type:
+    prepare_arguments(cx, e, callee)
+    if callee.patterns and callee.template is None:
+        return call_generic(cx, e, callee, params)
+    bind_call(cx, e, params, what, qualified_name(callee))
+    given = cx.arguments.get(e, e.args)
+    learn_arguments(cx, callee, params, given)
+    for a, p in zip(given, params, strict=False):
+        passed_mode(cx, a, p)
+    typed_arguments(cx, e, [(p.type, p.mode) for p in params], what)
+    return called_result(cx, e, callee)
+
+
+def builtin_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Type:
+    name = f.attr
+    native = native_method(cx, e, f, name, recv)
+    if native is not None:
+        return native
+    if isinstance(recv, VarTupleT) and name not in TUPLE_METHODS:
+        raise error_at(
+            f,
+            Code.UNRESOLVED_ATTRIBUTE,
+            f"a tuple has no method `{name}`, as it cannot be changed",
+            help_only(f"annotate list[{show(recv.elem)}] to change it in place, or build a new tuple"),
+        )
+    owner = method_owner(recv)
+    if owner in ("file", "bfile", "bytes") or name in METHOD_OWNERS.get(owner, ()):
+        return METHODS[owner](cx, e, f, name, recv)
+    if name == "copy":
+        receive(cx, f.value, recv, Mode.READ)
+        require_owned_copy(cx, f, e, f.value, recv)
+        check_shallow_copy(e, f, recv)
+        typed_arguments(cx, e, [], "`copy`")
+        return recv
+    owners = [kind for kind, names in METHOD_OWNERS.items() if name in names]
+    if name in ("format", "format_map") and recv == STR:
+        raise error_at(
+            f,
+            Code.INVALID_FORMAT,
+            f"`{name}` takes a literal template, which typethon checks when it compiles",
+            help_only(f"write the template where `{name}` is called, or write an f-string"),
+        )
+    if name == "decode" and recv == STR:
+        advice = help_only('open the file with `open(path, "rb")` to read bytes')
+        raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, "a str has no method `decode`, which reads bytes", advice)
+    if not owners:
+        if isinstance(recv, OptT):
+            require_value(recv, f.value)
+        raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"unknown method `{name}`")
+    raise error_at(
+        f, Code.UNRESOLVED_ATTRIBUTE, f"`{name}` needs a {' or '.join(owners)}, got {show(recv)}", member_help(recv)
+    )
+
+
+def require_owned_copy(cx: FnCtxt, node: ast.AST, call: ast.Call, value: ast.expr, t: Type) -> None:
+    if is_copy(t) and not cx.current().type_args:
+        text = source_text(value)
+        fix = Fix(f"use `{text}` itself", Applicability.UNSAFE, (replaced(call, text),))
+        raise error_at(node, Code.INVALID_COPY, f"{show(t)} values are copied automatically", fix)
+    if runs_user_code(cx.funcs, cx.classes, t, ("__reduce__",)):
+        raise error_at(node, Code.INVALID_COPY, f"copying {show(t)} raises TypeError in CPython")
+
+
+def copy_fix(call: ast.expr, hint: str) -> Fix:
+    needs = (("copy", ""),) if hint.startswith("copy.") else ()
+    return Fix(f"use `{hint}`", Applicability.UNSAFE, (replaced(call, hint),), needs)
+
+
+def check_shallow_copy(call: ast.Call, f: ast.Attribute, t: Type) -> None:
+    fix = copy_fix(call, copy_call(t, source_text(f.value)))
+    if t == STR:
+        raise error_at(f, Code.INVALID_COPY, "a str has no `.copy()` in CPython", fix)
+    if not isinstance(t, ListT | DictT | SetT):
+        raise error_at(f, Code.INVALID_COPY, f"{show(t)} has no `.copy()` in CPython", fix)
+    if shared_items(t):
+        raise error_at(f, Code.SHARED_REFERENCE, f"`.copy()` copies only the outer {show(t)} in CPython", fix)
+
+
+def distinct_new(cx: FnCtxt, e: ast.Call, name: str) -> Type:
+    callee = cx.funcs[f"{name}{QUALIFIER}{MAKE}"]
+    e.func = loaded(callee.name, e.func)
+    return call_named(cx, e, callee.name)
+
+
+def special_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
+    if name == "open":
+        return open_file(cx, e)
+    if name == "input":
+        return input_line(cx, e)
+    if name == "$throw":
+        return throw_item(cx, e)
+    return std_stream(cx, e)
+
+
+def anext_call(cx: FnCtxt, e: ast.Call) -> Type:
+    no_keywords(e)
+    arity(e, e.args, 1, "`anext`")
+    source = e.args[0]
+    if not isinstance(source, ast.Name):
+        raise error_at(
+            source,
+            Code.INVALID_ASYNC,
+            "`anext` takes the variable that holds an async iterator",
+            help_only("assign the async generator call to a variable first"),
+        )
+    t = iterated(cx, source)
+    if isinstance(t, AsyncIterT):
+        cx.calls[e] = Intrinsic.ANEXT
+        return CoroT("$future_anext", t.item, (t,))
+    if method_named(cx, t, "__anext__") is None:
+        raise error_at(source, Code.INVALID_ARGUMENT_TYPE, f"`anext` takes an async iterator, got {show(t)}")
+    f = placed(ast.Attribute(source, "__anext__", ast.Load()), source)
+    e.func, e.args = f, []
+    return call_attribute(cx, e, f)
+
+
+def generic_called(cx: FnCtxt, e: ast.Call) -> str | None:
+    f = e.func
+    if isinstance(f, ast.Name) and f.id in cx.generic_classes and e not in cx.assembled:
+        return f.id
+    return None
+
+
+def constructor_params(cx: FnCtxt, name: str) -> list[Param]:
+    init = cx.funcs.get(f"{name}.__init__")
+    if init is not None:
+        return init.params
+    return field_params(cx.classes[name])
+
+
+def construct_generic(cx: FnCtxt, e: ast.Call, name: str, expected: Type | None) -> Type:
+    wanted = instance_named(cx, name, expected, e)
+    if wanted is not None:
+        return call_named(cx, e, wanted)
+    params = constructor_params(cx, name)
+    given = given_arguments(cx, e, params, name)
+    bound: dict[str, Type] = {}
+    got = [inferred_argument(cx, a, p, bound) for a, p in zip(given, params, strict=True)]
+    missing = [p for p in cx.generic_classes[name] if p not in bound]
+    if missing:
+        raise error_at(
+            e,
+            Code.INVALID_GENERIC,
+            f"no argument says what `{missing[0]}` of `{name}` is",
+            help_only(f"name the types, as `{name}[{', '.join(cx.generic_classes[name])}](...)`"),
+        )
+    inst = instance_of(cx, name, tuple(bound[p] for p in cx.generic_classes[name]), e).name
+    for a, p, typed in zip(given, constructor_params(cx, inst), got, strict=True):
+        t = lent_argument(cx, a, p.type, p) if typed is None else typed
+        if t != p.type and cx.enter.coerce(cx, a, t, p.type, p.mode) != p.type:
+            raise error_at(
+                a, Code.INVALID_ARGUMENT_TYPE, f"`{p.name}` of `{inst}` must be {show(p.type)}, got {show(t)}"
+            )
+    init = cx.funcs.get(f"{inst}.__init__")
+    return called_result(cx, e, init) if init is not None else new_object(cx, e, inst)
+
+
+def inferred_argument(cx: FnCtxt, a: ast.expr, p: Param, bound: dict[str, Type]) -> Type | None:
+    if not generic_in(cx, p.type):
+        return lent_argument(cx, a, p.type, p)
+    if isinstance(a, ast.Constant) and a.value is None:
+        return None
+    got = lent_argument(cx, a, None, p)
+    unify_type(cx, p.type, got, bound, a)
+    return got
+
+
+def infer_Call(cx: FnCtxt, e: ast.Call, expected: Type | None, use: Mode) -> Type:
+    if empty_set(e):
+        assert isinstance(e.func, ast.Name)
+        if not isinstance(expected, SetT):
+            raise error_at(
+                e,
+                Code.MISSING_ANNOTATION,
+                f"cannot infer the type of `{e.func.id}()`",
+                help_only(f"annotate it like `s: {e.func.id}[int] = {e.func.id}()`"),
+            )
+        t = (FrozenSetT if e.func.id == "frozenset" else SetT)(expected.elem)
+        cx.calls[e] = t
+        return t
+    if calls_hidden(e, PREFIX):
+        return native_call(cx, e, expected)
+    cx.hints[e] = expected
+    require_concrete(cx, e)
+    if use is Mode.READ:
+        cx.only_read.add(e)
+    template = generic_called(cx, e)
+    return typed_call(cx, e) if template is None else construct_generic(cx, e, template, expected)
+
+
+SPECIAL_BUILTINS: dict[str, Callable[[FnCtxt, ast.Call], Type]] = {
+    "isinstance": instance_call,
+    "callable": callable_call,
+    "next": next_item,
+    "anext": anext_call,
+    "pow": pow_mod,
+}
+MODULE_CALLS: dict[str, Callable[[FnCtxt, ast.Call, ast.Attribute], Type]] = {
+    "copy": deepcopy,
+    "bytes": bytes_static,
+    "int": int_static,
+    "float": float_static,
+    "str": str_static,
+}

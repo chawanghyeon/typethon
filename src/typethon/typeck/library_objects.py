@@ -1,10 +1,11 @@
 import ast
 
-from typethon.diagnostics.errors import Diagnostics, inside_library
-from typethon.middle.program import DictView, ForLoop, Func, Keyed, public
-from typethon.middle.types import ClassT, Type
+from typethon.middle.program import DictView, Func
+from typethon.middle.types import ClassT
 from typethon.syntax.astutil import is_place, method_call, named, part_of, yielded
-from typethon.typeck.context import CheckContext
+from typethon.typeck.narrowing import path_key
+from typethon.typeck.places import variable_place
+from typethon.typeck.state import FnCtxt
 
 
 def iterated_field(node: ast.FunctionDef) -> str | None:
@@ -20,68 +21,35 @@ def delegates(func: Func) -> bool:
     return func.name.endswith(".__iter__") and iterated_field(func.node) is not None
 
 
-class LibraryObjects(CheckContext):
-    errors: Diagnostics
-    key_loops: list[tuple[str, str]]
-    tried: set[str]
-    trying: bool
-    for_loops: dict[ast.For, ForLoop]
-    keyed: dict[ast.Call, Keyed]
+def held_by_library(cx: FnCtxt, e: ast.expr) -> ast.expr:
+    t = variable_place(cx, e) if is_place(e) else None
+    made = cx.instances.get(t.name) if isinstance(t, ClassT) else None
+    name = None if made is None else cx.libraries.contained.get(cx.errors.shown.get(made.template, ""))
+    return e if name is None else part_of(e, name, e)
 
-    def start_library(self) -> None:
-        self.key_loops, self.tried, self.trying = [], set(), False
 
-    def library_specials(self) -> None:
-        for func in [] if self.trying else self.special_methods():
-            if self.from_library(func) and func.name not in self.tried:
-                self.tried.add(func.name)
-                if not delegates(func):
-                    self.trial(func)
+def held_items(cx: FnCtxt, e: ast.expr) -> ast.expr:
+    held = held_by_library(cx, e)
+    t = cx.types.get(e)
+    func = cx.funcs.get(f"{t.name}.__iter__") if held is e and is_place(e) and isinstance(t, ClassT) else None
+    name = None if func is None else iterated_field(func.node)
+    return held if name is None else part_of(e, name, e)
 
-    def can_lend(self, name: str, node: ast.AST) -> bool:
-        exports = self.module.exports
-        unlisted = exports is not None and "." not in name and name not in exports
-        return self.module.executable or inside_library(node) or not public(name) or unlisted
 
-    def from_library(self, func: Func) -> bool:
-        return self.made_by_library(func.owner or "")
+def looping_keys(cx: FnCtxt, s: ast.For) -> tuple[str, str] | None:
+    loop = cx.for_loops[s]
+    target = s.target.elts[0] if isinstance(s.target, ast.Tuple) else s.target
+    source, viewed = loop.source, method_call(loop.source)
+    keyed = loop.view is DictView.KEYS if viewed is None else viewed[1].attr == "items"
+    source = source if viewed is None else viewed[1].value
+    path = path_key(cx, source) if keyed and is_place(source) else None
+    return None if path is None or not isinstance(target, ast.Name) else (cx.bindings.key(target), path)
 
-    def library_type(self, t: Type | None) -> bool:
-        return isinstance(t, ClassT) and self.made_by_library(t.name)
 
-    def made_by_library(self, name: str) -> bool:
-        made = self.instances.get(name)
-        return made is not None and made.template in self.errors.shown
-
-    def library_template(self, func: Func) -> bool:
-        return bool(func.patterns) and func.template is None and func.name in self.errors.shown
-
-    def held_by_library(self, e: ast.expr) -> ast.expr:
-        t = self.variable_place(e) if is_place(e) else None
-        made = self.instances.get(t.name) if isinstance(t, ClassT) else None
-        name = None if made is None else self.libraries.contained.get(self.errors.shown.get(made.template, ""))
-        return e if name is None else part_of(e, name, e)
-
-    def held_items(self, e: ast.expr) -> ast.expr:
-        held = self.held_by_library(e)
-        t = self.types.get(e)
-        func = self.funcs.get(f"{t.name}.__iter__") if held is e and is_place(e) and isinstance(t, ClassT) else None
-        name = None if func is None else iterated_field(func.node)
-        return held if name is None else part_of(e, name, e)
-
-    def looping_keys(self, s: ast.For) -> tuple[str, str] | None:
-        loop = self.for_loops[s]
-        target = s.target.elts[0] if isinstance(s.target, ast.Tuple) else s.target
-        source, viewed = loop.source, method_call(loop.source)
-        keyed = loop.view is DictView.KEYS if viewed is None else viewed[1].attr == "items"
-        source = source if viewed is None else viewed[1].value
-        path = self.path_key(source) if keyed and is_place(source) else None
-        return None if path is None or not isinstance(target, ast.Name) else (self.bindings.key(target), path)
-
-    def keyed_by_loop(self, e: ast.Subscript) -> ast.expr:
-        if e.slice in self.keyed:
-            return self.held_by_library(e.value)
-        if not self.key_loops or not isinstance(e.slice, ast.Name) or not isinstance(e.ctx, ast.Load):
-            return e.value
-        held = self.held_by_library(e.value)
-        return held if (self.bindings.key(e.slice), self.path_key(held)) in self.key_loops else e.value
+def keyed_by_loop(cx: FnCtxt, e: ast.Subscript) -> ast.expr:
+    if e.slice in cx.keyed:
+        return held_by_library(cx, e.value)
+    if not cx.key_loops or not isinstance(e.slice, ast.Name) or not isinstance(e.ctx, ast.Load):
+        return e.value
+    held = held_by_library(cx, e.value)
+    return held if (cx.bindings.key(e.slice), path_key(cx, held)) in cx.key_loops else e.value

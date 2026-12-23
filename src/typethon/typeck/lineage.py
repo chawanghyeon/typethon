@@ -1,0 +1,150 @@
+import ast
+
+from typethon.diagnostics.errors import inside_library
+from typethon.middle.program import Func, public
+from typethon.middle.special import method_of
+from typethon.middle.typed_keys import TypedDecl
+from typethon.middle.types import (
+    BoxFnT,
+    ClassT,
+    ClosureT,
+    DynT,
+    FnT,
+    ParamT,
+    Prim,
+    Type,
+    components,
+    present,
+    runtime_lineage,
+)
+from typethon.typeck.state import ClassInstance, FnCtxt
+
+PENDING = Prim("the type its calls pass")
+
+
+def typed_decl(cx: FnCtxt, t: Type | None) -> TypedDecl | None:
+    found = present(t)
+    return cx.module.typed_dicts.get(found.name) if isinstance(found, ClassT) else None
+
+
+def record_names(cx: FnCtxt) -> set[str]:
+    return {name for name, c in cx.classes.items() if c.dataclass and not c.typed}
+
+
+def ancestor_classes(cx: FnCtxt, name: str) -> list[str]:
+    base = cx.classes[name].base
+    return [] if base is None else [base, *ancestor_classes(cx, base)]
+
+
+def lineage(cx: FnCtxt, name: str) -> list[str]:
+    return [name, *ancestor_classes(cx, name)]
+
+
+def lineage_of(cx: FnCtxt, t: Type) -> list[str]:
+    return lineage(cx, t.name) if isinstance(t, ClassT | DynT) else runtime_lineage(t)
+
+
+def holds(cx: FnCtxt, base: Type | None, t: ClassT | DynT) -> bool:
+    return isinstance(base, DynT) and base.name in lineage(cx, t.name)
+
+
+def holders(cx: FnCtxt) -> dict[str, set[str]]:
+    held: dict[str, set[str]] = {}
+    for name, target in cx.boxings:
+        held.setdefault(target, set()).add(name)
+    links = [*cx.upcasts, *cx.downcasts]
+    changed = True
+    while changed:
+        changed = False
+        for source, target in links:
+            extra = {y for y in held.get(source, set()) if target in lineage(cx, y)} - held.get(target, set())
+            if extra:
+                held.setdefault(target, set()).update(extra)
+                changed = True
+    return held
+
+
+def conforming(cx: FnCtxt, base: str) -> set[str]:
+    return holders(cx).get(base, set())
+
+
+def can_lend(cx: FnCtxt, name: str, node: ast.AST) -> bool:
+    exports = cx.module.exports
+    unlisted = exports is not None and "." not in name and name not in exports
+    return cx.module.executable or inside_library(node) or not public(name) or unlisted
+
+
+def from_library(cx: FnCtxt, func: Func) -> bool:
+    return made_by_library(cx, func.owner or "")
+
+
+def library_type(cx: FnCtxt, t: Type | None) -> bool:
+    return isinstance(t, ClassT) and made_by_library(cx, t.name)
+
+
+def made_by_library(cx: FnCtxt, name: str) -> bool:
+    made = cx.instances.get(name)
+    return made is not None and made.template in cx.errors.shown
+
+
+def library_template(cx: FnCtxt, func: Func) -> bool:
+    return bool(func.patterns) and func.template is None and func.name in cx.errors.shown
+
+
+def class_type(cx: FnCtxt, name: str) -> ClassT | DynT:
+    return DynT(name) if name in cx.open_names else ClassT(name)
+
+
+def stored_function(cx: FnCtxt, recv: Type, attr: str) -> bool:
+    if not isinstance(recv, ClassT | DynT) or recv.name not in cx.classes:
+        return False
+    return isinstance(present(cx.classes[recv.name].fields.get(attr)), BoxFnT)
+
+
+def made_instance(cx: FnCtxt, t: Type) -> ClassInstance | None:
+    return cx.instances.get(t.name) if isinstance(t, ClassT | DynT) else None
+
+
+def template_of(cx: FnCtxt, t: Type) -> str | None:
+    made = made_instance(cx, t)
+    return made.template if made else None
+
+
+def generic_in(cx: FnCtxt, t: Type) -> bool:
+    if isinstance(t, ParamT):
+        return True
+    made = made_instance(cx, t)
+    if made is not None:
+        return any(generic_in(cx, part) for part in made.args)
+    if isinstance(t, FnT | ClosureT):
+        sig = t.sig if isinstance(t, ClosureT) else t
+        return any(generic_in(cx, part) for part in [*sig.params, sig.ret])
+    return any(generic_in(cx, part) for part in components(t))
+
+
+def unresolved(func: Func) -> bool:
+    return any(p.type == PENDING for p in func.params)
+
+
+def unbuilt(cx: FnCtxt, name: str) -> bool:
+    init = cx.funcs.get(f"{name}.__init__")
+    return init is not None and unresolved(init)
+
+
+def getter_of(cx: FnCtxt, e: ast.expr, base: Type) -> Func | None:
+    found = method_named(cx, base, e.attr) if isinstance(e, ast.Attribute) else None
+    return found if found is not None and found.decorator == "property" else None
+
+
+def method_named(cx: FnCtxt, t: Type, name: str) -> Func | None:
+    if not isinstance(t, ClassT | DynT):
+        return None
+    return method_of(cx.funcs, cx.bounds.get(t.name, t.name), name)
+
+
+def orders_by_user(cx: FnCtxt, t: Type) -> bool:
+    return isinstance(t, ClassT) and method_named(cx, t, "__lt__") is not None
+
+
+def no_truth_method(cx: FnCtxt, t: Type) -> bool:
+    return all(method_named(cx, t, name) is None for name in ("__bool__", "__len__"))

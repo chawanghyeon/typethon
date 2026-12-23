@@ -5,7 +5,10 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.program import Intrinsic
 from typethon.middle.types import BFILE, BOOL, BYTES, FILE, INT, NONE, STR, ListT, Mode, Type
 from typethon.syntax.astutil import constants_at, is_none, placed
-from typethon.typeck.byte_methods import ByteMethods, handler_number
+from typethon.typeck.arguments import bound_keywords, read_args, typed_arguments
+from typethon.typeck.method_calls import changed_in_place
+from typethon.typeck.state import FnCtxt
+from typethon.typeck.text_methods import handler_number
 
 OPENS = {
     "r": Intrinsic.OPEN_READ,
@@ -62,130 +65,131 @@ FILE_ONLY = "a file stays in the variable `open(...)` or `with` stored it in, wh
 OWNED_BY_PYTHON = "an extension module does not own the stdin and stderr of the process, Python does"
 
 
-class Files(ByteMethods):
-    def binary_arguments(self, given: dict[str, ast.expr]) -> None:
-        for name in ("encoding", "errors", "newline"):
-            if name in given:
-                raise error_at(
-                    given[name],
-                    Code.INVALID_ARGUMENTS,
-                    f"a binary file takes no `{name}`, as CPython's `open` raises `ValueError` for it",
-                    help_only(f"leave `{name}` out, or open the file as text"),
-                )
-
-    def special_call(self, e: ast.Call, name: str) -> Type:
-        if name == "open":
-            return self.open_file(e)
-        if name == "input":
-            return self.input_line(e)
-        if name == "$throw":
-            return self.throw_item(e)
-        return self.std_stream(e)
-
-    def open_file(self, e: ast.Call) -> Type:
-        if len(e.args) > len(OPEN_PARAMS):
-            raise error_at(e, Code.INVALID_ARGUMENTS, f"`open` takes at most {len(OPEN_PARAMS)} arguments")
-        given = self.keyword_values(e, OPEN_PARAMS, "`open`")
-        if "file" not in given:
-            raise error_at(e, Code.INVALID_ARGUMENTS, "`open` is missing argument `file`")
-        if "buffering" in given:
-            raise error_at(given["buffering"], Code.INVALID_ARGUMENTS, "`open` does not take `buffering`", FLUSHED)
-        mode, binary = self.open_mode(given.get("mode"), e)
-        if binary:
-            self.binary_arguments(given)
-            self.open_as(e, given["file"], BYTES_OPENS[mode], [])
-            return BFILE
-        self.utf8_encoding(given.get("encoding"))
-        raw, errors = self.raw_newlines(given.get("newline")), self.error_handler(given.get("errors"))
-        if errors and mode == "r":
-            self.open_as(e, given["file"], Intrinsic.OPEN_DECODING, [raw, errors])
-        else:
-            self.open_as(e, given["file"], Intrinsic.OPEN_READ_RAW if raw and mode == "r" else OPENS[mode], [])
-        return FILE
-
-    def open_as(self, e: ast.Call, file: ast.expr, how: Intrinsic, options: list[bool | int]) -> None:
-        self.arguments[e] = [file, *constants_at(options, e)]
-        kinds = [BOOL if isinstance(value, bool) else INT for value in options]
-        self.args(e, [(t, Mode.READ) for t in (STR, *kinds)], "`open`")
-        self.calls[e] = how
-
-    def error_handler(self, errors: ast.expr | None) -> int:
-        return handler_number(None if errors is None or is_none(errors) else errors)
-
-    def raw_newlines(self, newline: ast.expr | None) -> bool:
-        if newline is None or (isinstance(newline, ast.Constant) and newline.value is None):
-            return False
-        text = newline.value if isinstance(newline, ast.Constant) else None
-        if not isinstance(text, str) or text not in RAW_NEWLINES:
+def binary_arguments(given: dict[str, ast.expr]) -> None:
+    for name in ("encoding", "errors", "newline"):
+        if name in given:
             raise error_at(
-                newline,
+                given[name],
                 Code.INVALID_ARGUMENTS,
-                '`open` takes `newline=""` or `newline="\\n"`, which read and write the text as it is',
-                help_only("leave `newline` out to read `\\r\\n` and `\\r` as `\\n`"),
-            )
-        return True
-
-    def utf8_encoding(self, encoding: ast.expr | None) -> None:
-        if encoding is None:
-            return
-        text = encoding.value if isinstance(encoding, ast.Constant) else None
-        if not isinstance(text, str) or text.lower() not in UTF8:
-            raise error_at(
-                encoding,
-                Code.INVALID_ARGUMENT_TYPE,
-                "files are read and written as UTF-8",
-                help_only('write `encoding="utf-8"` or leave it out'),
+                f"a binary file takes no `{name}`, as CPython's `open` raises `ValueError` for it",
+                help_only(f"leave `{name}` out, or open the file as text"),
             )
 
-    def open_mode(self, mode: ast.expr | None, e: ast.Call) -> tuple[str, bool]:
-        if mode is None:
-            return "r", False
-        text = mode.value if isinstance(mode, ast.Constant) else None
-        if not isinstance(text, str):
-            raise error_at(mode, Code.INVALID_ARGUMENT_TYPE, "the mode of `open` is a string literal")
-        binary = text.count("b") == 1
-        plain = text.replace("b", "") if binary else text.removesuffix("t")
-        if plain not in OPENS:
-            reason = "`+` modes read and write one file, which a file here does not" if "+" in text else "unknown mode"
-            if binary and "t" in text:
-                reason = "a file is text or binary, not both"
-            raise error_at(mode, Code.INVALID_ARGUMENT_TYPE, f"`{text}` is not a mode of `open`: {reason}")
-        return plain, binary
 
-    def input_line(self, e: ast.Call) -> Type:
-        if e.keywords or len(e.args) > 1:
-            raise error_at(e, Code.INVALID_ARGUMENTS, "`input` takes an optional prompt")
-        if not self.module.executable:
-            raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"`input` is not available: {OWNED_BY_PYTHON}")
-        prompt = e.args[0] if e.args else placed(ast.Constant(""), e)
-        self.arguments[e] = [prompt]
-        self.args(e, [(STR, Mode.READ)], "`input`")
-        self.calls[e] = Intrinsic.INPUT
-        return STR
+def open_file(cx: FnCtxt, e: ast.Call) -> Type:
+    if len(e.args) > len(OPEN_PARAMS):
+        raise error_at(e, Code.INVALID_ARGUMENTS, f"`open` takes at most {len(OPEN_PARAMS)} arguments")
+    given = bound_keywords(e, OPEN_PARAMS, "`open`")
+    if "file" not in given:
+        raise error_at(e, Code.INVALID_ARGUMENTS, "`open` is missing argument `file`")
+    if "buffering" in given:
+        raise error_at(given["buffering"], Code.INVALID_ARGUMENTS, "`open` does not take `buffering`", FLUSHED)
+    mode, binary = open_mode(given.get("mode"), e)
+    if binary:
+        binary_arguments(given)
+        open_as(cx, e, given["file"], BYTES_OPENS[mode], [])
+        return BFILE
+    utf8_encoding(given.get("encoding"))
+    raw, errors = raw_newlines(given.get("newline")), error_handler(given.get("errors"))
+    if errors and mode == "r":
+        open_as(cx, e, given["file"], Intrinsic.OPEN_DECODING, [raw, errors])
+    else:
+        open_as(cx, e, given["file"], Intrinsic.OPEN_READ_RAW if raw and mode == "r" else OPENS[mode], [])
+    return FILE
 
-    def std_stream(self, e: ast.Call) -> Type:
-        stream = e.args[0].value if isinstance(e.args[0], ast.Constant) else 1
-        if stream != 1 and not self.module.executable:
-            out = "the `buffer` of a stream is out" if stream in BUFFERS else "`sys.stdin` and `sys.stderr` are out"
-            raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"{out}: {OWNED_BY_PYTHON}")
-        self.args(e, [(INT, Mode.READ)], "`sys` stream")
-        self.calls[e] = Intrinsic.STD_STREAM
-        return BFILE if stream in BUFFERS else FILE
 
-    def file_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
-        return self.file_call(e, f, name, TEXT_FILE)
+def open_as(cx: FnCtxt, e: ast.Call, file: ast.expr, how: Intrinsic, options: list[bool | int]) -> None:
+    cx.arguments[e] = [file, *constants_at(options, e)]
+    kinds = [BOOL if isinstance(value, bool) else INT for value in options]
+    typed_arguments(cx, e, [(t, Mode.READ) for t in (STR, *kinds)], "`open`")
+    cx.calls[e] = how
 
-    def bfile_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
-        return self.file_call(e, f, name, BYTES_FILE)
 
-    def file_call(self, e: ast.Call, f: ast.Attribute, name: str, kind: tuple[Type, Methods, Methods]) -> Type:
-        file, methods, with_argument = kind
-        if name not in methods:
-            names = ", ".join(m for m in methods if not m.startswith("$"))
-            raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"a file has no method `{name}`", help_only(f"use {names}"))
-        if e.keywords:
-            raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes no keyword arguments")
-        self.changed_in_place(f.value, file)
-        more = name in with_argument and len(e.args) > len(methods[name][0])
-        params, ret, self.calls[e] = with_argument[name] if more else methods[name]
-        return self.read_args(e, name, (params, ret))
+def error_handler(errors: ast.expr | None) -> int:
+    return handler_number(None if errors is None or is_none(errors) else errors)
+
+
+def raw_newlines(newline: ast.expr | None) -> bool:
+    if newline is None or (isinstance(newline, ast.Constant) and newline.value is None):
+        return False
+    text = newline.value if isinstance(newline, ast.Constant) else None
+    if not isinstance(text, str) or text not in RAW_NEWLINES:
+        raise error_at(
+            newline,
+            Code.INVALID_ARGUMENTS,
+            '`open` takes `newline=""` or `newline="\\n"`, which read and write the text as it is',
+            help_only("leave `newline` out to read `\\r\\n` and `\\r` as `\\n`"),
+        )
+    return True
+
+
+def utf8_encoding(encoding: ast.expr | None) -> None:
+    if encoding is None:
+        return
+    text = encoding.value if isinstance(encoding, ast.Constant) else None
+    if not isinstance(text, str) or text.lower() not in UTF8:
+        raise error_at(
+            encoding,
+            Code.INVALID_ARGUMENT_TYPE,
+            "files are read and written as UTF-8",
+            help_only('write `encoding="utf-8"` or leave it out'),
+        )
+
+
+def open_mode(mode: ast.expr | None, e: ast.Call) -> tuple[str, bool]:
+    if mode is None:
+        return "r", False
+    text = mode.value if isinstance(mode, ast.Constant) else None
+    if not isinstance(text, str):
+        raise error_at(mode, Code.INVALID_ARGUMENT_TYPE, "the mode of `open` is a string literal")
+    binary = text.count("b") == 1
+    plain = text.replace("b", "") if binary else text.removesuffix("t")
+    if plain not in OPENS:
+        reason = "`+` modes read and write one file, which a file here does not" if "+" in text else "unknown mode"
+        if binary and "t" in text:
+            reason = "a file is text or binary, not both"
+        raise error_at(mode, Code.INVALID_ARGUMENT_TYPE, f"`{text}` is not a mode of `open`: {reason}")
+    return plain, binary
+
+
+def input_line(cx: FnCtxt, e: ast.Call) -> Type:
+    if e.keywords or len(e.args) > 1:
+        raise error_at(e, Code.INVALID_ARGUMENTS, "`input` takes an optional prompt")
+    if not cx.module.executable:
+        raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"`input` is not available: {OWNED_BY_PYTHON}")
+    prompt = e.args[0] if e.args else placed(ast.Constant(""), e)
+    cx.arguments[e] = [prompt]
+    typed_arguments(cx, e, [(STR, Mode.READ)], "`input`")
+    cx.calls[e] = Intrinsic.INPUT
+    return STR
+
+
+def std_stream(cx: FnCtxt, e: ast.Call) -> Type:
+    stream = e.args[0].value if isinstance(e.args[0], ast.Constant) else 1
+    if stream != 1 and not cx.module.executable:
+        out = "the `buffer` of a stream is out" if stream in BUFFERS else "`sys.stdin` and `sys.stderr` are out"
+        raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"{out}: {OWNED_BY_PYTHON}")
+    typed_arguments(cx, e, [(INT, Mode.READ)], "`sys` stream")
+    cx.calls[e] = Intrinsic.STD_STREAM
+    return BFILE if stream in BUFFERS else FILE
+
+
+def file_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
+    return file_call(cx, e, f, name, TEXT_FILE)
+
+
+def bfile_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
+    return file_call(cx, e, f, name, BYTES_FILE)
+
+
+def file_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, kind: tuple[Type, Methods, Methods]) -> Type:
+    file, methods, with_argument = kind
+    if name not in methods:
+        names = ", ".join(m for m in methods if not m.startswith("$"))
+        raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"a file has no method `{name}`", help_only(f"use {names}"))
+    if e.keywords:
+        raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes no keyword arguments")
+    changed_in_place(cx, f.value, file)
+    more = name in with_argument and len(e.args) > len(methods[name][0])
+    params, ret, cx.calls[e] = with_argument[name] if more else methods[name]
+    return read_args(cx, e, name, (params, ret))

@@ -34,9 +34,11 @@ from typethon.middle.types import (
     union_member,
 )
 from typethon.syntax.astutil import source_text, tree_text
-from typethon.typeck.any_values import EXCLUDED, HELD, KIND_TYPES, TABLES
-from typethon.typeck.context import CheckContext, Narrowed
-from typethon.typeck.narrow import narrowed_to
+from typethon.typeck.conditions import narrowed_to
+from typethon.typeck.expressions import expr
+from typethon.typeck.instances import instance_named
+from typethon.typeck.narrowing import EXCLUDED, HELD, KIND_TYPES, TABLES, path_key
+from typethon.typeck.state import FnCtxt, Narrowed
 
 Ctor = tuple[str, object]
 ABSENT: Ctor = ("none", None)
@@ -55,6 +57,8 @@ class Pat:
 
 
 WILD = Pat()
+
+
 Row = list[Pat]
 
 
@@ -255,153 +259,175 @@ def mismatched(p: ast.pattern, what: str, t: Type) -> CompileError:
     return error_at(p, Code.INVALID_PATTERN, f"{what} can never match {show(t)}")
 
 
-class Patterns(CheckContext):
-    in_tuple: int
+def check_match(cx: FnCtxt, matched: Matched) -> None:
+    m, space = matched.node, Space(cx.enums, cx.classes)
+    t = NONE if matched.subject is None else expr(cx, matched.subject, None, Mode.READ)
+    rows: list[Row] = []
+    cx.in_tuple = 0
+    key = None if matched.subject is None else path_key(cx, matched.subject)
+    for case in m.cases:
+        if case is m.cases[-1] and matched.otherwise is not None and key is not None:
+            cx.otherwise[matched.otherwise] = reaching(rows, t, key, space)
+        p = pattern_of(cx, case.pattern, t)
+        if not useful(rows, [p], [t], space):
+            raise unreachable(case)
+        if case.guard is None:
+            rows.append([p])
+    witness = missing(rows, [t], space)
+    if witness is not None:
+        raise not_covered(m, space.shown(witness[0], t))
 
-    def check_match(self, matched: Matched) -> None:
-        m, space = matched.node, Space(self.enums, self.classes)
-        t = NONE if matched.subject is None else self.expr(matched.subject, None, Mode.READ)
-        rows: list[Row] = []
-        self.in_tuple = 0
-        key = None if matched.subject is None else self.path_key(matched.subject)
-        for case in m.cases:
-            if case is m.cases[-1] and matched.otherwise is not None and key is not None:
-                self.otherwise[matched.otherwise] = reaching(rows, t, key, space)
-            p = self.pattern(case.pattern, t)
-            if not useful(rows, [p], [t], space):
-                raise unreachable(case)
-            if case.guard is None:
-                rows.append([p])
-        witness = missing(rows, [t], space)
-        if witness is not None:
-            raise not_covered(m, space.shown(witness[0], t))
 
-    def pattern(self, p: ast.pattern, t: Type) -> Pat:
-        return getattr(self, f"pattern_{type(p).__name__}")(p, t)
+def pattern_of(cx: FnCtxt, p: ast.pattern, t: Type) -> Pat:
+    return PATTERNS[type(p)](cx, p, t)
 
-    def pattern_MatchAs(self, p: ast.MatchAs, t: Type) -> Pat:
-        return WILD if p.pattern is None else self.pattern(p.pattern, t)
 
-    def pattern_MatchOr(self, p: ast.MatchOr, t: Type) -> Pat:
-        return Pat(alts=tuple(self.pattern(alt, t) for alt in p.patterns))
+def pattern_MatchAs(cx: FnCtxt, p: ast.MatchAs, t: Type) -> Pat:
+    return WILD if p.pattern is None else pattern_of(cx, p.pattern, t)
 
-    def within(self, p: ast.pattern, t: Type, inner: Callable[[Type], Pat], cls: str, narrows: bool = False) -> Pat:
-        if isinstance(t, OptT):
-            return Pat(PRESENT, (self.within(p, t.inner, inner, cls, narrows),))
-        i = union_member(t, cls) if isinstance(t, UnionT) else None
-        if not isinstance(t, UnionT) or i is None:
-            return inner(t)
-        if narrows and self.in_tuple:
-            raise on_tuple_item(p, f"this pattern tests which of {show(t)} the value holds")
-        fits = [k for k, m in enumerate(t.members) if narrows and cls in runtime_lineage(m)] or [i]
-        pats = [Pat(("variant", k), (inner(t.members[k]),)) for k in fits]
-        return pats[0] if len(pats) == 1 else Pat(alts=tuple(pats))
 
-    def pattern_MatchSingleton(self, p: ast.MatchSingleton, t: Type) -> Pat:
-        if p.value is None and isinstance(t, OptT):
-            return Pat(ABSENT)
-        union = present(t)
-        mixed = p.value is not None and isinstance(union, UnionT) and bool(number_pairs(union))
-        if t == JSONV or mixed:
-            return self.null_pattern(p, "an `Any`" if t == JSONV else show(t))
-        return self.within(p, t, partial(self.singleton, p, t), "bool")
+def pattern_MatchOr(cx: FnCtxt, p: ast.MatchOr, t: Type) -> Pat:
+    return Pat(alts=tuple(pattern_of(cx, alt, t) for alt in p.patterns))
 
-    def singleton(self, p: ast.MatchSingleton, t: Type, inner: Type) -> Pat:
-        if p.value is None or inner != BOOL:
-            raise mismatched(p, f"`{p.value}`", t)
-        return Pat(("bool", p.value))
 
-    def pattern_MatchValue(self, p: ast.MatchValue, t: Type) -> Pat:
-        hint = present(t)
-        found = self.expr(p.value, None if isinstance(hint, UnionT) or hint == JSONV else hint, Mode.READ)
-        return self.within(p, t, partial(self.literal, p, t, found), runtime_class(found))
+def member_pattern(cx: FnCtxt, p: ast.pattern, t: Type, inner: Callable[[Type], Pat], cls: str) -> Pat:
+    if isinstance(t, OptT):
+        return Pat(PRESENT, (member_pattern(cx, p, t.inner, inner, cls),))
+    i = union_member(t, cls) if isinstance(t, UnionT) else None
+    if not isinstance(t, UnionT) or i is None:
+        return inner(t)
+    narrows = isinstance(p, ast.MatchSequence | ast.MatchClass)
+    if narrows and cx.in_tuple:
+        raise on_tuple_item(p, f"this pattern tests which of {show(t)} the value holds")
+    fits = [k for k, m in enumerate(t.members) if narrows and cls in runtime_lineage(m)] or [i]
+    pats = [Pat(("variant", k), (inner(t.members[k]),)) for k in fits]
+    return pats[0] if len(pats) == 1 else Pat(alts=tuple(pats))
 
-    def null_pattern(self, p: ast.MatchSingleton, subject: str) -> Pat:
-        if p.value is None:
-            return Pat(NULL)
+
+def pattern_MatchSingleton(cx: FnCtxt, p: ast.MatchSingleton, t: Type) -> Pat:
+    if p.value is None and isinstance(t, OptT):
+        return Pat(ABSENT)
+    union = present(t)
+    mixed = p.value is not None and isinstance(union, UnionT) and bool(number_pairs(union))
+    if t == JSONV or mixed:
+        return null_pattern(p, "an `Any`" if t == JSONV else show(t))
+    return member_pattern(cx, p, t, partial(singleton_pattern, p, t), "bool")
+
+
+def singleton_pattern(p: ast.MatchSingleton, t: Type, inner: Type) -> Pat:
+    if p.value is None or inner != BOOL:
+        raise mismatched(p, f"`{p.value}`", t)
+    return Pat(("bool", p.value))
+
+
+def pattern_MatchValue(cx: FnCtxt, p: ast.MatchValue, t: Type) -> Pat:
+    hint = present(t)
+    found = expr(cx, p.value, None if isinstance(hint, UnionT) or hint == JSONV else hint, Mode.READ)
+    return member_pattern(cx, p, t, partial(literal_pattern, p, t, found), runtime_class(found))
+
+
+def null_pattern(p: ast.MatchSingleton, subject: str) -> Pat:
+    if p.value is None:
+        return Pat(NULL)
+    raise error_at(
+        p,
+        Code.UNSUPPORTED_SYNTAX,
+        f"`case {p.value}` on {subject} is not supported yet, as `1 == True` would match it too",
+        help_only("match `bool(flag)` and test `flag`"),
+    )
+
+
+def literal_pattern(p: ast.MatchValue, t: Type, found: Type, inner: Type) -> Pat:
+    if inner == JSONV and found in LITERALS:
+        return Pat(("kind", runtime_class(found)), (Pat(("value", source_text(p.value))),))
+    if found != inner or (inner not in LITERALS and not isinstance(inner, EnumT)):
+        raise mismatched(p, f"a pattern of type {show(found)}", t)
+    if isinstance(inner, EnumT) and isinstance(p.value, ast.Attribute):
+        return Pat(("member", p.value.attr))
+    return Pat(("value", source_text(p.value)))
+
+
+def pattern_MatchSequence(cx: FnCtxt, p: ast.MatchSequence, t: Type) -> Pat:
+    if t == JSONV:
         raise error_at(
             p,
             Code.UNSUPPORTED_SYNTAX,
-            f"`case {p.value}` on {subject} is not supported yet, as `1 == True` would match it too",
-            help_only("match `bool(flag)` and test `flag`"),
+            "a sequence pattern on an `Any` is not supported yet",
+            help_only("match `list()` and read the items in the case"),
         )
+    return member_pattern(cx, p, t, partial(sequence_pattern, cx, p, t), "tuple")
 
-    def literal(self, p: ast.MatchValue, t: Type, found: Type, inner: Type) -> Pat:
-        if inner == JSONV and found in LITERALS:
-            return Pat(("kind", runtime_class(found)), (Pat(("value", source_text(p.value))),))
-        if found != inner or (inner not in LITERALS and not isinstance(inner, EnumT)):
-            raise mismatched(p, f"a pattern of type {show(found)}", t)
-        if isinstance(inner, EnumT) and isinstance(p.value, ast.Attribute):
-            return Pat(("member", p.value.attr))
-        return Pat(("value", source_text(p.value)))
 
-    def pattern_MatchSequence(self, p: ast.MatchSequence, t: Type) -> Pat:
-        if t == JSONV:
+def sequence_pattern(cx: FnCtxt, p: ast.MatchSequence, t: Type, inner: Type) -> Pat:
+    if not parted(inner) or len(parts_of(inner)) != len(p.patterns):
+        raise mismatched(p, f"a sequence pattern of {len(p.patterns)} items", t)
+    cx.in_tuple += 1
+    items = tuple(pattern_of(cx, item, e) for item, e in zip(p.patterns, parts_of(inner), strict=True))
+    cx.in_tuple -= 1
+    return Pat(TUPLE, items)
+
+
+def pattern_MatchClass(cx: FnCtxt, p: ast.MatchClass, t: Type) -> Pat:
+    assert isinstance(p.cls, ast.Name)
+    cls, union = instance_named(cx, p.cls.id, t, p) or p.cls.id, present(t)
+    lineage = Space(cx.enums, cx.classes).lineage(cls) if cls in cx.classes else []
+    for m in union.members if isinstance(union, UnionT) else []:
+        if isinstance(m, ClassT | DynT) and m.name in lineage[1:]:
             raise error_at(
                 p,
                 Code.UNSUPPORTED_SYNTAX,
-                "a sequence pattern on an `Any` is not supported yet",
-                help_only("match `list()` and read the items in the case"),
+                f"a `{cls}` pattern on {show(t)} tests the member and then its subclass, which is not supported yet",
+                help_only(f"match `{m.name}()` here and its subclasses in a `match` of its own"),
             )
-        return self.within(p, t, partial(self.sequence, p, t), "tuple", True)
+    return member_pattern(cx, p, t, partial(class_pattern, cx, p, cls, t), cls)
 
-    def sequence(self, p: ast.MatchSequence, t: Type, inner: Type) -> Pat:
-        if not parted(inner) or len(parts_of(inner)) != len(p.patterns):
-            raise mismatched(p, f"a sequence pattern of {len(p.patterns)} items", t)
-        self.in_tuple += 1
-        items = tuple(self.pattern(item, e) for item, e in zip(p.patterns, parts_of(inner), strict=True))
-        self.in_tuple -= 1
-        return Pat(TUPLE, items)
 
-    def pattern_MatchClass(self, p: ast.MatchClass, t: Type) -> Pat:
-        assert isinstance(p.cls, ast.Name)
-        cls, union = self.instance_named(p.cls.id, t, p) or p.cls.id, present(t)
-        lineage = Space(self.enums, self.classes).lineage(cls) if cls in self.classes else []
-        for m in union.members if isinstance(union, UnionT) else []:
-            if isinstance(m, ClassT | DynT) and m.name in lineage[1:]:
-                raise error_at(
-                    p,
-                    Code.UNSUPPORTED_SYNTAX,
-                    f"a `{cls}` pattern on {show(t)} tests the member and then its subclass, "
-                    "which is not supported yet",
-                    help_only(f"match `{m.name}()` here and its subclasses in a `match` of its own"),
-                )
-        return self.within(p, t, partial(self.class_pattern, p, cls, t), cls, True)
+def fields_given(cx: FnCtxt, p: ast.MatchClass, cls: str, declared: dict[str, Type]) -> dict[str, Pat]:
+    given: dict[str, Pat] = {}
+    for name, item in zip(p.kwd_attrs, p.kwd_patterns, strict=True):
+        if name not in declared:
+            raise error_at(p, Code.INVALID_PATTERN, f"`{cls}` has no field `{name}`")
+        given[name] = pattern_of(cx, item, declared[name])
+    return given
 
-    def fields_given(self, p: ast.MatchClass, cls: str, declared: dict[str, Type]) -> dict[str, Pat]:
-        given: dict[str, Pat] = {}
-        for name, item in zip(p.kwd_attrs, p.kwd_patterns, strict=True):
-            if name not in declared:
-                raise error_at(p, Code.INVALID_PATTERN, f"`{cls}` has no field `{name}`")
-            given[name] = self.pattern(item, declared[name])
-        return given
 
-    def kind_pattern(self, p: ast.MatchClass, cls: str) -> Pat:
-        whole = self.pattern(p.patterns[0], KIND_TYPES[cls]) if p.patterns else WILD
-        exact = Pat(("kind", cls), () if cls in TABLES else (whole,))
-        return Pat(alts=(exact, Pat(("kind", "bool"), (WILD,)))) if cls == "int" and whole == WILD else exact
+def kind_pattern(cx: FnCtxt, p: ast.MatchClass, cls: str) -> Pat:
+    whole = pattern_of(cx, p.patterns[0], KIND_TYPES[cls]) if p.patterns else WILD
+    exact = Pat(("kind", cls), () if cls in TABLES else (whole,))
+    return Pat(alts=(exact, Pat(("kind", "bool"), (WILD,)))) if cls == "int" and whole == WILD else exact
 
-    def class_pattern(self, p: ast.MatchClass, cls: str, t: Type, inner: Type) -> Pat:
-        space = Space(self.enums, self.classes)
-        if cls in BUILTIN_CLASSES or cls in self.libraries.types:
-            if inner == JSONV and cls in KIND_TYPES:
-                return self.kind_pattern(p, cls)
-            if cls not in runtime_lineage(inner):
-                raise mismatched(p, f"`{cls}()`", t)
-            return self.pattern(p.patterns[0], inner) if p.patterns else WILD
-        if cls in self.record_nodes:
-            if not (isinstance(inner, NamedT) and inner.name == cls):
-                raise mismatched(p, f"a `{cls}` pattern", t)
-            self.in_tuple += 1
-            given = self.fields_given(p, cls, dict(zip(inner.names, inner.elems, strict=True)))
-            self.in_tuple -= 1
-            return Pat(TUPLE, tuple(given.get(n, WILD) for n in inner.names))
-        every = space.constructors(inner) if isinstance(inner, ClassT | DynT) else None
-        covered = [c for c in every or [] if cls in space.lineage(str(c[1]))]
-        if not covered:
+
+def class_pattern(cx: FnCtxt, p: ast.MatchClass, cls: str, t: Type, inner: Type) -> Pat:
+    space = Space(cx.enums, cx.classes)
+    if cls in BUILTIN_CLASSES or cls in cx.libraries.types:
+        if inner == JSONV and cls in KIND_TYPES:
+            return kind_pattern(cx, p, cls)
+        if cls not in runtime_lineage(inner):
+            raise mismatched(p, f"`{cls}()`", t)
+        return pattern_of(cx, p.patterns[0], inner) if p.patterns else WILD
+    if cls in cx.record_nodes:
+        if not (isinstance(inner, NamedT) and inner.name == cls):
             raise mismatched(p, f"a `{cls}` pattern", t)
-        if self.in_tuple and len(covered) < len(every or []):
-            raise on_tuple_item(p, f"a `{cls}` pattern tests the object's class")
-        given = self.fields_given(p, cls, self.classes[cls].fields)
-        alts = tuple(Pat(c, tuple(given.get(n, WILD) for n in self.classes[str(c[1])].fields)) for c in covered)
-        return alts[0] if len(alts) == 1 else Pat(alts=alts)
+        cx.in_tuple += 1
+        given = fields_given(cx, p, cls, dict(zip(inner.names, inner.elems, strict=True)))
+        cx.in_tuple -= 1
+        return Pat(TUPLE, tuple(given.get(n, WILD) for n in inner.names))
+    every = space.constructors(inner) if isinstance(inner, ClassT | DynT) else None
+    covered = [c for c in every or [] if cls in space.lineage(str(c[1]))]
+    if not covered:
+        raise mismatched(p, f"a `{cls}` pattern", t)
+    if cx.in_tuple and len(covered) < len(every or []):
+        raise on_tuple_item(p, f"a `{cls}` pattern tests the object's class")
+    given = fields_given(cx, p, cls, cx.classes[cls].fields)
+    alts = tuple(Pat(c, tuple(given.get(n, WILD) for n in cx.classes[str(c[1])].fields)) for c in covered)
+    return alts[0] if len(alts) == 1 else Pat(alts=alts)
+
+
+PATTERNS: dict[type[ast.pattern], Callable[..., Pat]] = {
+    ast.MatchAs: pattern_MatchAs,
+    ast.MatchClass: pattern_MatchClass,
+    ast.MatchOr: pattern_MatchOr,
+    ast.MatchSequence: pattern_MatchSequence,
+    ast.MatchSingleton: pattern_MatchSingleton,
+    ast.MatchValue: pattern_MatchValue,
+}

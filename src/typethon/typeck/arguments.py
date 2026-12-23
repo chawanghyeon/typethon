@@ -1,0 +1,207 @@
+import ast
+from collections.abc import Iterable, Sequence
+from functools import partial
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, replaced
+from typethon.lowering.keywords import (
+    Hidden,
+    keyword_binding,
+    matched_call,
+    parameters_of,
+    spread_arguments,
+    takes_keywords,
+)
+from typethon.middle.natives import Native
+from typethon.middle.program import Extern, FnDef, Func, FunctionValue, Keyed, Param, ParamKind, Rewrite
+from typethon.middle.types import EnumT, Mode, Type, show
+from typethon.syntax.arguments import Parameters
+from typethon.syntax.astutil import fixed_parameters, is_place, loaded, placed, side_by_side, source_text, write_as
+from typethon.syntax.walk import copied, walk
+from typethon.typeck.annotations import float_fix
+from typethon.typeck.state import FnCtxt
+from typethon.typeck.typed_dict_calls import typed_hint
+from typethon.typeck.variables import named_variable, require_settled
+
+
+def extern(cx: FnCtxt, e: ast.Call, found: Native) -> Type:
+    cx.calls[e] = Extern(found.c)
+    return found.result
+
+
+def rewritten_call(cx: FnCtxt, e: ast.expr, call: ast.Call) -> Type:
+    write_as(call, e)
+    t = cx.enter.expr(cx, call, None, Mode.OWN)
+    cx.rewrites[e] = Rewrite(call)
+    return t
+
+
+def read_all(cx: FnCtxt, e: ast.Call, params: Iterable[Type], what: str) -> None:
+    typed_arguments(cx, e, [(p, Mode.READ) for p in params], what)
+
+
+def called_instead(cx: FnCtxt, e: ast.Call, callee: Func, args: list[ast.expr], what: str) -> Type:
+    e.func, e.args = loaded(callee.name, e.func), args
+    return cx.enter.invoke(cx, e, callee, callee.params, what)
+
+
+def no_keywords(e: ast.Call) -> None:
+    if e.keywords:
+        raise error_at(e, Code.UNSUPPORTED_SYNTAX, "keyword arguments are not supported")
+
+
+def read_args(cx: FnCtxt, e: ast.Call, name: str, signature: tuple[Sequence[Type | None], Type]) -> Type:
+    params, ret = signature
+    typed_arguments(cx, e, [(p, Mode.READ) for p in params], f"`{name}`")
+    return ret
+
+
+def declare_fix(annotation: ast.expr, got: Type) -> Fix:
+    return Fix(f"declare it `{show(got)}`", Applicability.UNSAFE, (replaced(annotation, show(got)),))
+
+
+def packed_tuple(e: ast.Call, extra: list[ast.expr]) -> ast.expr:
+    if len(extra) == 1 and isinstance(extra[0], ast.Starred):
+        return extra[0].value
+    packed = ast.Tuple(list(extra), ast.Load())
+    if not extra:
+        return placed(packed, e)
+    placed(packed, extra[0])
+    packed.end_lineno, packed.end_col_offset = extra[-1].end_lineno, extra[-1].end_col_offset
+    return packed
+
+
+def typed_arguments(cx: FnCtxt, e: ast.Call, expected: list[tuple[Type | None, Mode]], what: str) -> list[Type]:
+    given = cx.arguments.get(e, e.args)
+    arity(e, given, len(expected), what)
+    return [typed_argument(cx, a, wanted, i, what) for i, (a, wanted) in enumerate(zip(given, expected, strict=True))]
+
+
+def typed_argument(cx: FnCtxt, a: ast.expr, wanted: tuple[Type | None, Mode], i: int, what: str) -> Type:
+    t, mode = wanted
+    got = cx.enter.expr(cx, a, t, mode)
+    if t is not None and got != t:
+        raise undelivered(cx, what.strip("`"), i, t, got) or error_at(
+            a,
+            Code.INVALID_ARGUMENT_TYPE,
+            f"argument {i + 1} of {what} must be {show(t)}, got {show(got)}",
+            value_fix(cx, a, got, t),
+        )
+    return got
+
+
+def undelivered(cx: FnCtxt, name: str, i: int, wanted: Type, got: Type) -> CompileError | None:
+    callee, caller = cx.funcs.get(name), cx.libraries.caller_of(name)
+    if callee is None or caller is None:
+        return None
+    param = callee.params[i].name
+    arg = next(n for n in fixed_parameters(callee.node.args) if n.arg == param)
+    fix = None if arg.annotation is None else declare_fix(arg.annotation, got)
+    message = f"`{param}` is declared {show(wanted)}, but {caller} gives it {show(got)}"
+    return error_at(arg.annotation or arg, Code.INVALID_ARGUMENT_TYPE, message, fix)
+
+
+def value_fix(cx: FnCtxt, a: ast.expr, got: Type, wanted: Type) -> Fix | None:
+    if not isinstance(got, EnumT) or cx.enums[got.name].value_type() != wanted:
+        return float_fix(a, got, wanted) or typed_hint(cx, got, wanted)
+    text = f"{source_text(a)}.value"
+    return Fix(f"pass its value: `{text}`", Applicability.UNSAFE, (replaced(a, text),))
+
+
+def arity(e: ast.Call, given: list[ast.expr], count: int | tuple[int, ...], what: str) -> None:
+    counts = (count,) if isinstance(count, int) else count
+    if len(given) not in counts:
+        takes = " or ".join(map(str, counts))
+        raise error_at(e, Code.INVALID_ARGUMENTS, f"{what} takes {takes} argument(s), got {len(given)}")
+
+
+def bind_arguments(cx: FnCtxt, e: ast.Call, params: list[tuple[str, ast.expr | None]], what: str) -> None:
+    names = [name for name, _ in params]
+    if len(e.args) > len(names):
+        return
+    required = [name for name, default in params if default is None]
+    bind_given(cx, e, params, matched_call(e, Parameters(names, required=required), what).given)
+
+
+def bind_given(cx: FnCtxt, e: ast.Call, params: list[tuple[str, ast.expr | None]], given: dict[str, ast.expr]) -> None:
+    cx.arguments[e] = [
+        given[name] if default is None else given.get(name) or default_value(cx, default, e) for name, default in params
+    ]
+
+
+def default_value(cx: FnCtxt, default: ast.expr, at: ast.Call) -> ast.expr:
+    made = placed(copied(default), at)
+    cx.defaulted |= {n for n in walk(made) if isinstance(n, ast.Name)}
+    return made
+
+
+def bound_keywords(e: ast.Call, names: list[str], what: str, positional: int | None = None) -> dict[str, ast.expr]:
+    return matched_call(e, Parameters(names, positional, takes_extra=True), what).given
+
+
+def bind_packed(cx: FnCtxt, e: ast.Call, params: list[Param], what: str, name: str | None = None) -> None:
+    if takes_keywords(params):
+        found = keyword_binding(e, params, what, name or what.strip("`"), Hidden(cx.fresh, cx.taken))
+    else:
+        found = matched_call(e, parameters_of(params), what)
+    packed = next((p.name for p in params if p.kind is ParamKind.PACKED), None)
+    if packed is not None:
+        found.given[packed] = packed_tuple(e, found.extra)
+    bind_given(cx, e, [(p.name, p.default) for p in params], found.given)
+
+
+def starred_type(cx: FnCtxt, name: ast.Name) -> Type | None:
+    var = named_variable(cx, name)
+    return None if var is None else var.type
+
+
+def passed_mode(cx: FnCtxt, a: ast.expr, p: Param) -> Mode:
+    if p.mode is Mode.INOUT:
+        cx.temporaries.add(a)
+    return p.mode
+
+
+def bind_call(cx: FnCtxt, e: ast.Call, params: list[Param], what: str, name: str | None = None) -> list[ast.expr]:
+    spread_arguments(e, partial(starred_type, cx))
+    only = set() if takes_keywords(params) else {p.name for p in params if p.only}
+    by_name = next((kw for kw in e.keywords if kw.arg in only), None)
+    if by_name is not None:
+        raise error_at(by_name.value, Code.INVALID_ARGUMENTS, f"{what} takes `{by_name.arg}` by position only")
+    if any(p.kind is not ParamKind.POSITIONAL for p in params):
+        bind_packed(cx, e, params, what, name)
+    else:
+        bind_arguments(cx, e, [(p.name, p.default) for p in params], what)
+    return cx.arguments.get(e, e.args)
+
+
+def called_result(cx: FnCtxt, e: ast.Call, callee: Func) -> Type:
+    require_settled(cx, callee, e)
+    cx.calls[e] = FnDef(callee.name)
+    if callee.lends and not callee.coroutine:
+        cx.lookups.add(e)
+    return callee.ret
+
+
+def read_again(cx: FnCtxt, place: ast.expr) -> ast.expr:
+    read = copied(place, {id(n) for n in walk(place) if isinstance(n, FunctionValue)})
+    if is_place(read):
+        read.ctx = ast.Load()
+    twins = dict(side_by_side(place, read))
+    for old, new in twins.items():
+        if isinstance(old, ast.Name) and isinstance(new, ast.Name) and old in cx.bindings.keys:
+            cx.bindings.keys[new] = cx.bindings.keys[old]
+        elif isinstance(old, ast.Call) and isinstance(new, ast.Call) and old in cx.keyed:
+            cx.keyed[new] = keyed_again(cx, cx.keyed[old], twins)
+        elif isinstance(old, ast.Subscript) and isinstance(new, ast.Subscript) and old in cx.entered:
+            cx.entered.add(new)
+    return read
+
+
+def keyed_again(cx: FnCtxt, keyed: Keyed, twins: dict[ast.AST, ast.AST]) -> Keyed:
+    keys = twins[keyed.keys]
+    assert isinstance(keys, ast.ListComp)
+    if keyed.hidden is None:
+        return Keyed(keys, None)
+    name, source = keyed.hidden
+    twin = twins.get(source)
+    return Keyed(keys, (name, twin if isinstance(twin, ast.expr) else read_again(cx, source)))

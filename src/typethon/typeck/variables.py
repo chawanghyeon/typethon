@@ -1,0 +1,154 @@
+import ast
+from collections.abc import Mapping
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import CompileError, already_named, error_at, help_only
+from typethon.middle.program import INIT, Class, Func, Var, shown_name
+from typethon.middle.types import EXCEPTIONS, PRIMS, Kind, Type
+from typethon.syntax.astutil import called_name, every_arg, source_text
+from typethon.syntax.walk import walk
+from typethon.typeck.annotations import GENERICS
+from typethon.typeck.state import FnCtxt
+from typethon.validate.imports import CORE_MODULES, IMPORTED_NAMES
+from typethon.validate.syntax import BUILTINS
+
+RESERVED = BUILTINS | set(PRIMS) | set(GENERICS) | (set(IMPORTED_NAMES) - {"field"}) | set(CORE_MODULES)
+RESERVED |= {"None", "True", "False"}
+UNSHADOWED = {*PRIMS, *GENERICS}
+UNSETTLED = "`{name}` is used before a `return` of its own gives its type, so its return type is not known here"
+UNSETTLED_FIX = "write its return type after the parameters, or give it a `return` that does not use it first"
+UNBUILT = "the return type of `{name}` is needed before the module values are built, so it must be written"
+UNBUILT_FIX = help_only("write its return type after the parameters")
+
+
+def visible(cx: FnCtxt, e: ast.Name) -> Var | None:
+    return cx.current().vars.get(cx.bindings.key(e)) or module_value(cx, e)
+
+
+def module_value(cx: FnCtxt, e: ast.Name) -> Var | None:
+    func, init = cx.current(), cx.funcs.get(INIT)
+    if init is None or func is init or e.id not in cx.module.values or cx.bindings.key(e) != e.id:
+        return None
+    if e not in cx.defaulted and not any(n.id == e.id for n in cx.free[func.node]):
+        return None
+    if cx.bindings.key(e) not in init.vars:
+        cx.enter.check_aside(cx, init)
+    built = init.vars.get(e.id)
+    if built is None and e.id in init.waiting:
+        raise CompileError()
+    if built is None:
+        assert init.node in cx.errors.broken
+        raise CompileError()
+    func.vars[e.id] = Var(Kind.GLOBAL, built.type, e.id)
+    return func.vars[e.id]
+
+
+def is_type_call(cx: FnCtxt, e: ast.expr) -> bool:
+    if not (isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == "type"):
+        return False
+    taken = (*cx.funcs, *cx.classes, *cx.enums, *cx.record_nodes, *cx.current().vars, *cx.lifted)
+    return "type" not in taken
+
+
+def names_function(cx: FnCtxt, value: ast.expr) -> bool:
+    if not isinstance(value, ast.Name) or value.id not in cx.funcs:
+        return False
+    return cx.bindings.key(value) not in cx.current().vars
+
+
+def has_parameter(func: Func, name: str) -> bool:
+    return any(arg.arg == name for arg in every_arg(func.node))
+
+
+def shadowable(name: str, func: Func | None) -> bool:
+    if func is None or func.name == INIT:
+        return False
+    return has_parameter(func, name) or all(called_name(n) != name for n in walk(func.node) if isinstance(n, ast.Call))
+
+
+def is_field_parameter(name: str, func: Func | None, classes: Mapping[str, Class]) -> bool:
+    owner = classes.get(func.owner or "") if func is not None else None
+    if func is None or owner is None or func.node.name != "__init__" or func.node.lineno != owner.node.lineno:
+        return False
+    return has_parameter(func, name)
+
+
+def declare(cx: FnCtxt, func: Func, node: ast.Name | ast.arg, kind: Kind, t: Type) -> None:
+    name = node.id if isinstance(node, ast.Name) else node.arg
+    check_name(cx, name, node, func)
+    shown = source_text(node) if name.startswith("$") else name
+    func.vars[cx.bindings.key(node) if isinstance(node, ast.Name) else name] = Var(kind, t, shown)
+
+
+def names_exception(cx: FnCtxt, name: str) -> bool:
+    taken = name in cx.current().vars or name in cx.funcs
+    return not taken and (name in EXCEPTIONS or name in cx.exceptions)
+
+
+def named_variable(cx: FnCtxt, value: ast.expr) -> Var | None:
+    return variable(cx, value)[1] if isinstance(value, ast.Name) else None
+
+
+def not_type_var(cx: FnCtxt, node: ast.Name) -> None:
+    if node.id in cx.type_vars:
+        raise error_at(
+            node,
+            Code.INVALID_GENERIC,
+            f"`{node.id}` is a type variable; it names a type only in an annotation",
+            help_only("call or test the concrete type that the function takes"),
+        )
+
+
+def names_value(cx: FnCtxt, name: str) -> bool:
+    return name in cx.new_types or name in cx.enums or names_exception(cx, name)
+
+
+def is_lambda_func(cx: FnCtxt, func: Func) -> bool:
+    lifted = cx.lifted.get(func.name)
+    return lifted is not None and lifted.lam
+
+
+def require_settled(cx: FnCtxt, func: Func, at: ast.AST) -> None:
+    if not func.unsettled or is_lambda_func(cx, func):
+        return
+    if reads_unbuilt(cx, func):
+        raise error_at(at, Code.MISSING_ANNOTATION, UNBUILT.format(name=shown_name(func.name)), UNBUILT_FIX)
+    cx.enter.check_aside(cx, func)
+    if not func.unsettled:
+        return
+    if func.node in cx.errors.broken:
+        raise CompileError()
+    message = UNSETTLED.format(name=shown_name(func.name))
+    raise error_at(at, Code.MISSING_ANNOTATION, message, help_only(UNSETTLED_FIX))
+
+
+def reads_unbuilt(cx: FnCtxt, func: Func) -> bool:
+    if INIT not in cx.funcs or INIT in cx.checked:
+        return False
+    return any(n.id in cx.module.values for n in cx.free.get(func.node, []))
+
+
+def check_name(cx: FnCtxt, name: str, node: ast.AST, func: Func | None = None) -> None:
+    func = func or cx.func
+    of_field = name in cx.reserved and is_field_parameter(name, func, cx.classes)
+    named_here = of_field or name in cx.shadowed or (name in cx.funcs and func is not None)
+    free = named_here and shadowable(name, func)
+    if named_here and not free and func is not None and func.name != INIT:
+        message = f"`{name}` is assigned here, so CPython calls the variable where this function calls `{name}(...)`"
+        raise error_at(node, Code.NAME_CONFLICT, message, help_only("choose another variable name"))
+    modules = cx.module.imported & cx.libraries.whole
+    kinds = (cx.classes, cx.enums, cx.record_nodes, cx.type_aliases, cx.new_types, modules)
+    taken = (name in cx.reserved or named_here) and not free
+    if taken or any(name in kind for kind in kinds):
+        raise already_named(node, name, "variable")
+
+
+def variable(cx: FnCtxt, target: ast.Name) -> tuple[Func, Var | None]:
+    require_known(cx, target)
+    func = cx.current()
+    return func, func.vars.get(cx.bindings.key(target))
+
+
+def require_known(cx: FnCtxt, e: ast.Name) -> None:
+    if cx.bindings.key(e) in cx.poisoned:
+        raise CompileError()

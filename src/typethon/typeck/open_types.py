@@ -1,0 +1,147 @@
+import ast
+from typing import NoReturn
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import CompileError, Fix, error_at, span_of, written_after
+from typethon.middle.contracts import type_fix
+from typethon.middle.program import INIT, Var
+from typethon.middle.types import JSON_VALUE, NONE, DictT, ListT, Mode, SetT, Type, dict_type, show, stored
+from typethon.syntax.astutil import empty_set, source_text
+from typethon.typeck.arguments import typed_arguments
+from typethon.typeck.choices import Again
+from typethon.typeck.state import FnCtxt
+from typethon.typeck.variables import check_name
+
+PARTIALS: dict[type[ast.expr], tuple[type, str, str]] = {
+    ast.List: (ListT, "append to it", "list[int] = []"),
+    ast.Dict: (DictT, "set a key", "dict[str, int] = {}"),
+    ast.Call: (SetT, "add to it", "set[int] = set()"),
+}
+
+
+def loosened(cx: FnCtxt, e: ast.expr) -> bool:
+    return span_of(e) in cx.choices.loose - cx.choices.strict
+
+
+def loosen(cx: FnCtxt, e: ast.expr) -> None:
+    made, span = cx.choices, span_of(e)
+    if JSON_VALUE not in cx.classes or span in made.strict:
+        return
+    (made.strict if span in made.loose else made.loose).add(span)
+    raise Again()
+
+
+def empty_display(e: ast.expr) -> bool:
+    return (isinstance(e, ast.List) and not e.elts) or (isinstance(e, ast.Dict) and not e.keys)
+
+
+def empty_table(e: ast.expr) -> bool:
+    return empty_display(e) or empty_set(e, ("set",))
+
+
+def partial_hint(target: ast.Name, literal: ast.expr, first: bool) -> str:
+    _, how, example = PARTIALS[type(literal)]
+    return f"{how}{' first' if first else ''} or annotate it like `{target.id}: {example}`"
+
+
+def needs_optional(literal: ast.expr) -> CompileError:
+    return error_at(literal, Code.OPTIONAL_VALUE, "`None` needs a `T | None` type here")
+
+
+def starts_partial(cx: FnCtxt, target: ast.Name, value: ast.expr, var: Var | None, annot: Type | None) -> bool:
+    if var is not None or annot is not None or not empty_table(value) or cx.bindings.key(target) in cx.partial:
+        return False
+    if isinstance(value, ast.List | ast.Dict) and loosened(cx, value):
+        return False
+    check_name(cx, target.id, target)
+    cx.partial[cx.bindings.key(target)] = (target, value)
+    return True
+
+
+def fill_by_assignment(cx: FnCtxt, target: ast.Name, value: ast.expr) -> None:
+    name = cx.bindings.key(target)
+    literal = cx.partial[name][1]
+    t = stored_value(cx, value, None)
+    if not isinstance(t, PARTIALS[type(literal)][0]):
+        raise error_at(
+            value,
+            Code.INVALID_ASSIGNMENT,
+            f"`{target.id}` started as `{source_text(literal)}`, so it cannot hold {show(t)}",
+        )
+    fill(cx, name, t)
+    cx.types[target] = t
+
+
+def unfilled(cx: FnCtxt) -> None:
+    for literal in cx.nones.values():
+        raise needs_optional(literal)
+    for name, (target, literal) in cx.partial.items():
+        if cx.current().name != INIT or name not in cx.module.values:
+            raise uninferred(cx, target, literal)
+        cx.current().waiting[name] = (target, literal)
+
+
+def uninferred(cx: FnCtxt, target: ast.Name, literal: ast.expr) -> CompileError:
+    message = f"cannot infer the type of `{target.id}`; {partial_hint(target, literal, False)}"
+    return error_at(target, Code.MISSING_ANNOTATION, message, table_fix(cx, target))
+
+
+def table_fix(cx: FnCtxt, target: ast.Name) -> Fix | None:
+    found = cx.tables.get(cx.bindings.key(target))
+    if found is None:
+        return None
+    text = cx.errors.show(show(found))
+    return type_fix(cx.errors, written_after(target, f": {text}"), "the type of what it holds")
+
+
+def learn_table(cx: FnCtxt, name: str, t: Type) -> NoReturn:
+    cx.tables.setdefault(name, t)
+    raise CompileError()
+
+
+def awaiting(cx: FnCtxt, e: ast.Name, name: str) -> tuple[ast.Name, ast.expr] | None:
+    init, func = cx.funcs.get(INIT), cx.current()
+    if init is None or func is init or not any(n.id == name for n in cx.free.get(func.node, [])):
+        return None
+    return init.waiting.get(name)
+
+
+def fill(cx: FnCtxt, name: str, t: Type) -> None:
+    if name not in cx.partial:
+        learn_table(cx, name, t)
+    target, literal = cx.partial.pop(name)
+    cx.define_local(name, t, target.id)
+    cx.types[target] = t
+    cx.types[literal] = t
+    if isinstance(literal, ast.Dict):
+        cx.displays[name] = literal
+    if isinstance(t, SetT) and isinstance(literal, ast.Call):
+        cx.calls[literal] = t
+
+
+def fill_list(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str) -> Type:
+    (item,) = typed_arguments(cx, e, [(None, Mode.OWN)], "`append`")
+    fill(cx, name, ListT(stored(item, e.args[0])))
+    cx.enter.expr(cx, f.value, None, Mode.INOUT)
+    return NONE
+
+
+def stored_value(cx: FnCtxt, value: ast.expr, expected: Type | None) -> Type:
+    return stored(cx.enter.expr(cx, value, expected, Mode.OWN), value)
+
+
+def fill_dict(cx: FnCtxt, target: ast.Subscript, name: str, value: ast.expr) -> None:
+    key = cx.enter.expr(cx, target.slice, None, Mode.READ)
+    item = stored_value(cx, value, None)
+    t = dict_type(key, item, target.slice)
+    fill(cx, name, t)
+    cx.types[target.value] = t
+    cx.types[target] = item
+
+
+def partial_kind(cx: FnCtxt, e: ast.expr, kind: type[ast.expr]) -> str | None:
+    if not isinstance(e, ast.Name):
+        return None
+    name = cx.bindings.key(e)
+    pending = cx.partial.get(name) or awaiting(cx, e, name)
+    return name if pending is not None and isinstance(pending[1], kind) else None

@@ -1,83 +1,13 @@
 import ast
-from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from collections.abc import Callable
+from functools import partial
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import (
-    Applicability,
-    CompileError,
-    Diagnostics,
-    Fix,
-    already_named,
-    error_at,
-    help_only,
-    replaced,
-)
+from typethon.diagnostics.errors import CompileError, Diagnostics, already_named, error_at, help_only
 from typethon.lowering.lower import Lowered
-from typethon.middle.format_spec import FormatField
-from typethon.middle.program import (
-    INIT,
-    CallTarget,
-    Class,
-    Destructure,
-    FnDef,
-    ForLoop,
-    Fresh,
-    Func,
-    Gather,
-    Program,
-    Rewrite,
-    Var,
-    defaulted_get,
-    field_local,
-    public,
-    shown_name,
-)
-from typethon.middle.special import SPECIAL, generated_from_fields, shown_by_class
-from typethon.middle.types import (
-    BFILE,
-    BOOL,
-    BYTES,
-    EXCEPTION,
-    FILE,
-    FLOAT,
-    INT,
-    JSONV,
-    NONE,
-    STR,
-    AsyncIterT,
-    BoxFnT,
-    ClassT,
-    ClosureT,
-    CoroT,
-    DynT,
-    EnumT,
-    FnT,
-    FrozenSetT,
-    IterT,
-    Kind,
-    LitT,
-    Mode,
-    NeverT,
-    OptT,
-    ParamT,
-    SetT,
-    Type,
-    UnionT,
-    VarTupleT,
-    components,
-    falsy_when_empty,
-    is_copy,
-    leaves_64_bits,
-    member_for,
-    member_help,
-    refined_slot,
-    show,
-    sized,
-    stored,
-    wrapped_by,
-    zero_is_false,
-)
+from typethon.middle.program import INIT, Class, FnDef, Fresh, Func, Program, field_local, public
+from typethon.middle.special import SPECIAL
+from typethon.middle.types import AsyncIterT, ClassT, FrozenSetT, Kind, VarTupleT
 from typethon.resolve.resolve import (
     Resolved,
     defined_before,
@@ -86,885 +16,414 @@ from typethon.resolve.resolve import (
     inline_defaults,
     resolve_constants,
 )
-from typethon.syntax.astutil import called_name, empty_set, is_none, placed, source_text
+from typethon.syntax.astutil import placed
 from typethon.syntax.walk import walk
-from typethon.typeck.any_conversions import AnyConversions
-from typethon.typeck.any_copies import AnyCopies
-from typethon.typeck.any_values import AnyValues
-from typethon.typeck.assignments import VIEWED, Assignments, needs_optional
-from typethon.typeck.awaits import Awaits
-from typethon.typeck.callee import Callee
-from typethon.typeck.choices import Choices, check_until_settled, tables_of
-from typethon.typeck.collect import (
-    PINNED,
-    is_field_parameter,
-    shadowable,
+from typethon.typeck.annotations import constant_value, defaults_of, resolve
+from typethon.typeck.any_copies import reject_changed_copies
+from typethon.typeck.assignments import share_captures, share_mutability
+from typethon.typeck.awaits import closes_later
+from typethon.typeck.blocks import block
+from typethon.typeck.callee import invoke, typed_call
+from typethon.typeck.choices import check_until_settled
+from typethon.typeck.collect import check_main, class_fields, class_order, field_conflict, method_signatures, signature
+from typethon.typeck.dispatch import check_dispatch, dispatched
+from typethon.typeck.expressions import coerce, condition, expr
+from typethon.typeck.generics import iterable_uses
+from typethon.typeck.inferred_params import report_fields, report_pending, report_results, settle_result
+from typethon.typeck.instances import (
+    check_implements,
+    class_instance,
+    class_phase,
+    declare_class,
+    emitted,
+    link_base,
+    subclass_copies,
 )
-from typethon.typeck.context import LoopExits, Narrowed
-from typethon.typeck.dispatch import Dispatch
-from typethon.typeck.displays import Displays
-from typethon.typeck.distinct import DistinctTypes
-from typethon.typeck.enum_calls import EnumCalls
-from typethon.typeck.files import FILE_ONLY
-from typethon.typeck.fstrings import FStrings
-from typethon.typeck.generics import Generics
-from typethon.typeck.library_objects import LibraryObjects, delegates
-from typethon.typeck.loops import Loops
-from typethon.typeck.narrow import Narrowing
-from typethon.typeck.native_calls import NativeCalls
-from typethon.typeck.never_returns import NeverReturns
-from typethon.typeck.operators import Operators
-from typethon.typeck.patterns import Patterns
-from typethon.typeck.places import Places
-from typethon.typeck.statements import Statements
-from typethon.typeck.typed_dict_calls import TypedCalls
-from typethon.typeck.variants import Variants
-from typethon.validate.class_shape import base_name
-from typethon.validate.dataclass_shape import class_options
+from typethon.typeck.library_objects import delegates
+from typethon.typeck.lineage import from_library, generic_in, library_template, unresolved
+from typethon.typeck.never_returns import ending_fixes
+from typethon.typeck.open_types import unfilled, uninferred
+from typethon.typeck.returns import close_end, close_return, end_open
+from typethon.typeck.state import Entries, FnCtxt
+from typethon.typeck.statements import stmt
+from typethon.typeck.stores import twins_once
+from typethon.typeck.variables import RESERVED, UNSHADOWED, reads_unbuilt
 from typethon.validate.syntax import Module, frozen_displays, type_var_bound
 
-DISPLAYS: dict[type, str] = {ast.List: "list", ast.Dict: "dict", ast.Set: "set", ast.Tuple: "tuple"}
+
+def checked_program(cx: FnCtxt) -> Program:
+    cx.known_modes = cx.module.modes.size
+    collect_items(cx)
+    cx.tried |= {f.name for f in cx.funcs.values() if delegates(f) or library_template(cx, f)}
+    tried = cx.tried | {f.name for f in special_methods(cx) if from_library(cx, f)}
+    plain = [f for f in cx.funcs.values() if f.node not in cx.copies and f.name not in tried]
+    check_all(cx, [*(f for f in plain if f.name == INIT), *(f for f in plain if f.name != INIT)])
+    report_unsettled(cx)
+    check_implements(cx)
+    publish_values(cx)
+    if not cx.module.executable:
+        for func in [f for f in cx.funcs.values() if f.node in cx.copies and public(f.name)]:
+            trial(cx, func)
+    with cx.errors.within():
+        check_dispatch(cx)
+    mark_recursive_generators(cx)
+    check_exports(cx)
+    cx.funcs = {name: f for name, f in cx.funcs.items() if name in cx.checked and emitted(cx, f)}
+    generic = {name for name, c in cx.instances.items() if any(generic_in(cx, arg) for arg in c.args)}
+    protocols = cx.module.markers.protocols
+    cx.funcs = {name: f for name, f in cx.funcs.items() if f.owner not in protocols}
+    cx.classes = {
+        name: c
+        for name, c in cx.classes.items()
+        if name not in cx.type_vars and name not in generic and name not in protocols
+    }
+    order = [name for name in class_order(cx) if name in cx.classes]
+    return Program(
+        classes=cx.classes,
+        class_order=order,
+        enums=cx.enums,
+        members=cx.members,
+        funcs=cx.funcs,
+        types=cx.types,
+        uses=cx.uses,
+        calls=cx.calls,
+        arguments=cx.arguments,
+        tuple_indexes=cx.tuple_indexes,
+        tuple_slices=cx.tuple_slices,
+        destructures=cx.destructures,
+        fresh_subscripts=cx.fresh_subscripts,
+        wraps=cx.wraps,
+        unwrapped=cx.unwrapped,
+        for_loops=cx.for_loops,
+        truthy=cx.truthy,
+        comprehensions=cx.comprehensions,
+        formats=cx.formats,
+        receivers=cx.receivers,
+        frozen=cx.frozen,
+        bindings=cx.bindings,
+        keyed=cx.keyed,
+        entered=cx.entered,
+        raises=cx.raises,
+        catches=cx.catches,
+        exports=cx.module.exports,
+        executable=cx.module.executable,
+        exceptions=cx.exceptions,
+        thrown=cx.thrown,
+        postponed=cx.module.postponed,
+        boxes=cx.boxes,
+        views=cx.views,
+        lookups=cx.lookups,
+        boxings={(c, t) for c, t in cx.boxings if c in cx.classes and t in cx.classes},
+        records={name: (t, cx.record_defaults[name]) for name, t in cx.records.items()},
+        copies=cx.copies,
+        rewrites=cx.rewrites,
+        truths=cx.truths,
+        reflected=cx.reflected,
+        once=cx.once | twins_once(cx, cx.lowered.twins),
+        value_reads=cx.value_reads,
+        opened=cx.opened_reads,
+        taken_in=cx.taken_in,
+        json_calls=cx.json_calls,
+        scopes=cx.lowered.scopes,
+        lent_items=cx.lent_items,
+        bound_values=cx.bound_values,
+        causes=cx.causes,
+        silent=ending_fixes(cx),
+    )
 
 
-def displayed(e: ast.expr, expected: Type | None) -> Type | None:
-    return member_for(DISPLAYS.get(type(e), called_name(e) or "set"), expected)
+def calls_in(cx: FnCtxt, func: Func) -> list[ast.Call]:
+    nodes = list(walk(func.node))
+    made = [r[n].call for n in nodes if isinstance(n, ast.expr) for r in (cx.rewrites, cx.truths) if n in r]
+    return [*(n for n in nodes if isinstance(n, ast.Call)), *made]
 
 
-def lent_moved(e: ast.expr, defaulted: bool = False) -> CompileError:
-    text = source_text(e.func if isinstance(e, ast.Call) else e)
-    if defaulted:
-        message = f"`{text}` with a default gives the stored value or a default made here, so it cannot be moved"
-        help_text = "bind it to a name and read it, copy it with `copy.deepcopy(...)`, or use `setdefault`"
-    else:
-        message = f"`{text}` lends a value stored elsewhere, as CPython returns the stored object, "
-        message += "so it cannot be moved"
-        help_text = "bind it to a new name, or copy it with `copy.deepcopy(...)`"
-    return error_at(e, Code.MOVE_OUT_OF_BORROW, message, help_only(help_text))
+def publish_values(cx: FnCtxt) -> None:
+    init = cx.funcs.get(INIT)
+    if init is not None:
+        for name in cx.module.values:
+            if name in init.vars:
+                init.vars[name].kind = Kind.GLOBAL
 
 
-def condition_error(test: ast.expr, t: Type) -> CompileError:
-    text = source_text(test)
-    message = f"a condition must be a value that can be false, and every {show(t)} is true"
-    untested = f"typethon does not test whether {show(t)} is true"
-    if isinstance(t, OptT):
-        operand = text if isinstance(test, ATOMS) else f"({text})"
-        tested = f"{operand} is not None"
-        fix = Fix(f"test for None: `{tested}`", Applicability.UNSAFE, (replaced(test, tested),))
-        return error_at(test, Code.IMPLICIT_TRUTHINESS, untested, fix)
-    if isinstance(t, UnionT):
-        return error_at(test, Code.IMPLICIT_TRUTHINESS, untested, member_help(t))
-    return error_at(test, Code.IMPLICIT_TRUTHINESS, message, help_only("remove the test, or compare the value"))
+def made_iterators(cx: FnCtxt, func: Func) -> list[str]:
+    targets = [cx.calls.get(n) for n in calls_in(cx, func)]
+    return [t.name for t in targets if isinstance(t, FnDef) and cx.funcs[t.name].generator]
 
 
-ATOMS = ast.Name | ast.Attribute | ast.Call | ast.Subscript | ast.Constant
-UNSETTLED = "`{name}` is used before a `return` of its own gives its type, so its return type is not known here"
-UNSETTLED_FIX = "write its return type after the parameters, or give it a `return` that does not use it first"
-UNBUILT = "the return type of `{name}` is needed before the module values are built, so it must be written"
-UNBUILT_FIX = help_only("write its return type after the parameters")
+def mark_recursive_generators(cx: FnCtxt) -> None:
+    made = {name: made_iterators(cx, f) for name, f in cx.funcs.items() if f.generator and name in cx.checked}
+    for name, targets in made.items():
+        reached, stack = set(), list(targets)
+        while stack:
+            current = stack.pop()
+            if current not in reached:
+                reached.add(current)
+                stack += made.get(current, [])
+        cx.funcs[name].recursive = name in reached
 
 
-class Checker(
-    Places,
-    Awaits,
-    AnyConversions,
-    AnyValues,
-    AnyCopies,
-    NativeCalls,
-    DistinctTypes,
-    EnumCalls,
-    Assignments,
-    Narrowing,
-    LibraryObjects,
-    Loops,
-    Generics,
-    Variants,
-    Callee,
-    Operators,
-    Displays,
-    FStrings,
-    Patterns,
-    Statements,
-    Dispatch,
-    TypedCalls,
-    NeverReturns,
-):
-    constant_values: dict[str, ast.expr]
-    constant_types: dict[str, Type]
-    declared: dict[ast.expr, Type]
-    func: Func | None
-    self_type: ClassT | None
-    bare_returns: dict[str, ast.Return]
-    reading_values: list[ast.ClassDef]
+def check_once(cx: FnCtxt, func: Func) -> None:
+    if func.node in cx.errors.broken or func.name in cx.checked or unresolved(func):
+        return
+    cx.checked.add(func.name)
+    with cx.errors.within(func.node, cx.copies.get(func.node)):
+        check_until_settled(cx, func, partial(check_body, cx))
 
-    def __init__(self, module: Module, lowered: Lowered, resolved: Resolved, fresh: Fresh, errors: Diagnostics) -> None:
-        self.errors, self.module, self.exceptions, self.thrown = errors, module, module.bases(), {}
-        self.choices, self.lent_tables = Choices(), tables_of(module, lowered, resolved)
-        self.start_displays()
-        self.classes: dict[str, Class] = {}
-        self.funcs: dict[str, Func] = {}
-        self.types: dict[ast.expr, Type] = {}
-        self.uses: dict[ast.expr, Mode] = {}
-        self.calls: dict[ast.Call, CallTarget] = {}
-        self.arguments: dict[ast.Call, list[ast.expr]] = {}
-        self.tuple_indexes, self.tuple_slices = {}, {}
-        self.destructures: dict[ast.Assign, Destructure] = {}
-        self.fresh_subscripts: set[ast.Subscript] = set()
-        self.wraps: dict[ast.expr, OptT | UnionT] = {}
-        self.start_dispatch()
-        self.for_loops: dict[ast.For, ForLoop] = {}
-        self.truthy: set[ast.expr] = set()
-        self.tests: set[ast.BoolOp] = set()
-        self.comprehensions: dict[ast.expr, tuple[str, ast.stmt, Gather]] = {}
-        self.collected: dict[str, Type | None] = {}
-        self.generators, self.pinned, self.fresh = {}, set(), fresh
-        self.bindings, self.free = resolved.bindings, resolved.free
-        self.keyed, self.entered, self.json_calls = lowered.keyed, lowered.entered, {}
-        self.taken, self.lifted, self.hinted, self.bound_values = lowered.taken, lowered.lifted, set(), {}
-        self.chained, self.matches, self.class_tests = lowered.chained, lowered.matches, lowered.class_tests
-        self.otherwise, self.unwrapped, self.lookups, self.prechecked = {}, {}, set(), set()
-        self.constructed, self.assembled, self.unpacked = lowered.fields, lowered.assembled, lowered.unpacked
-        self.copies, self.lone, self.base_calls = lowered.copies, lowered.lone, set()
-        self.lowered, self.type_vars, self.type_args, self.given = lowered, module.type_vars, {}, {}
-        self.type_aliases, self.new_types, self.value_reads = module.aliases, module.new_types, {}
-        self.start_generics(module)
-        self.checked, self.followed, self.tables = set(), set(), {}
-        self.formats: dict[ast.FormattedValue, FormatField] = {}
-        self.receivers, self.frozen = set(), set()
-        self.constant_values, self.constant_types, self.declared, self.defaulted = {}, {}, {}, set()
-        self.record_nodes, self.records, self.record_defaults, self.resolving = module.records, {}, {}, set()
-        self.partial: dict[str, tuple[ast.Name, ast.expr]] = {}
-        self.aliases: list[tuple[str, str]] = []
-        self.narrowed, self.killed, self.exits, self.bare_returns, self.reading_values = {}, [], [], {}, []
-        self.enums, self.members, self.libraries = module.enums, {}, module.libraries
-        self.copy_module, self.passed_types = "copy" in module.imported, {}
-        self.only_read, self.temporaries, self.hints, self.looking, self.poisoned = set(), set(), {}, set(), set()
-        self.start_awaits(module)
-        self.start_never()
-        self.func, self.self_type, self.loops, self.handling, self.strict, self.initializing = (
-            None,
-            None,
-            0,
-            0,
-            0,
-            False,
+
+def check_aside(cx: FnCtxt, func: Func) -> None:
+    with cx.aside():
+        check_once(cx, func)
+
+
+def check_all(cx: FnCtxt, pending: list[Func]) -> None:
+    while pending:
+        for func in pending:
+            check_once(cx, func)
+        library_specials(cx)
+        lifted = [f for name, f in cx.funcs.items() if name in cx.lifted and name not in cx.checked]
+        specials = [f for f in special_methods(cx) if not from_library(cx, f)]
+        found = {f.name: f for f in [*called_copies(cx), *dispatched(cx), *lifted, *specials]}
+        pending = [f for f in found.values() if not unresolved(f)]
+
+
+def special_methods(cx: FnCtxt) -> list[Func]:
+    return [
+        f
+        for f in cx.funcs.values()
+        if f.owner is not None
+        and f.name not in cx.tried
+        and f.name.rpartition(".")[2] in SPECIAL
+        and f.name not in cx.checked
+        and f.node not in cx.errors.broken
+    ]
+
+
+def called_copies(cx: FnCtxt) -> list[Func]:
+    funcs = [f for name, f in cx.funcs.items() if name in cx.checked and name not in cx.followed]
+    cx.followed |= {f.name for f in funcs}
+    targets = [cx.calls.get(n) for f in funcs for n in calls_in(cx, f)]
+    called = dict.fromkeys(t.name for t in targets if isinstance(t, FnDef))
+    return [cx.funcs[name] for name in called if name in cx.funcs and name not in cx.checked]
+
+
+def trial(cx: FnCtxt, func: Func) -> None:
+    errors, before, funcs = cx.errors, (set(cx.checked), set(cx.followed)), dict(cx.funcs)
+    cx.errors = Diagnostics()
+    cx.errors.shown = errors.shown
+    outer, cx.trying = cx.trying, True
+    check_all(cx, [func])
+    cx.trying = outer
+    if cx.errors.found:
+        (cx.checked, cx.followed), cx.funcs = before, funcs
+    cx.errors = errors
+
+
+def stand_in_class(cx: FnCtxt, name: str, node: ast.Assign) -> None:
+    stand_in = placed(ast.ClassDef(name, [], [], [ast.Pass()], []), node)
+    cx.classes[name] = Class(name, {}, stand_in)
+    bound = type_var_bound(node)
+    if bound is None:
+        return
+    if bound not in cx.classes or bound in cx.type_vars:
+        assert isinstance(node.value, ast.Call)
+        raise error_at(
+            node.value.keywords[0].value,
+            Code.INVALID_GENERIC,
+            f"`{bound}` is not a class of this module, so it cannot bound `{name}`",
         )
-        self.start_any_values()
-        self.start_any_copies()
-        self.start_library()
-        self.start_exceptions()
-        self.raises, self.catches, self.rewrites, self.truths = {}, {}, {}, {}
-        self.reflected, self.once = set(), {}
+    cx.bounds[name] = bound
 
-    def run(self) -> Program:
-        self.known_modes = self.module.modes.size
-        self.collect_items()
-        self.tried |= {f.name for f in self.funcs.values() if delegates(f) or self.library_template(f)}
-        tried = self.tried | {f.name for f in self.special_methods() if self.from_library(f)}
-        plain = [f for f in self.funcs.values() if f.node not in self.copies and f.name not in tried]
-        self.check_all([*(f for f in plain if f.name == INIT), *(f for f in plain if f.name != INIT)])
-        self.report_unsettled()
-        self.check_implements()
-        self.publish_values()
-        if not self.module.executable:
-            for func in [f for f in self.funcs.values() if f.node in self.copies and public(f.name)]:
-                self.trial(func)
-        with self.errors.within():
-            self.check_dispatch()
-        self.mark_recursive_generators()
-        self.check_exports()
-        self.funcs = {name: f for name, f in self.funcs.items() if name in self.checked and self.emitted(f)}
-        generic = {name for name, c in self.instances.items() if any(map(self.generic_in, c.args))}
-        protocols = self.module.markers.protocols
-        self.funcs = {name: f for name, f in self.funcs.items() if f.owner not in protocols}
-        self.classes = {
-            name: c
-            for name, c in self.classes.items()
-            if name not in self.type_vars and name not in generic and name not in protocols
-        }
-        order = [name for name in self.class_order() if name in self.classes]
-        return Program(
-            classes=self.classes,
-            class_order=order,
-            enums=self.enums,
-            members=self.members,
-            funcs=self.funcs,
-            types=self.types,
-            uses=self.uses,
-            calls=self.calls,
-            arguments=self.arguments,
-            tuple_indexes=self.tuple_indexes,
-            tuple_slices=self.tuple_slices,
-            destructures=self.destructures,
-            fresh_subscripts=self.fresh_subscripts,
-            wraps=self.wraps,
-            unwrapped=self.unwrapped,
-            for_loops=self.for_loops,
-            truthy=self.truthy,
-            comprehensions=self.comprehensions,
-            formats=self.formats,
-            receivers=self.receivers,
-            frozen=self.frozen,
-            bindings=self.bindings,
-            keyed=self.keyed,
-            entered=self.entered,
-            raises=self.raises,
-            catches=self.catches,
-            exports=self.module.exports,
-            executable=self.module.executable,
-            exceptions=self.exceptions,
-            thrown=self.thrown,
-            postponed=self.module.postponed,
-            boxes=self.boxes,
-            views=self.views,
-            lookups=self.lookups,
-            boxings={(c, t) for c, t in self.boxings if c in self.classes and t in self.classes},
-            records={name: (t, self.record_defaults[name]) for name, t in self.records.items()},
-            copies=self.copies,
-            rewrites=self.rewrites,
-            truths=self.truths,
-            reflected=self.reflected,
-            once=self.once | self.twins_once(self.lowered.twins),
-            value_reads=self.value_reads,
-            opened=self.opened_reads,
-            taken_in=self.taken_in,
-            json_calls=self.json_calls,
-            scopes=self.lowered.scopes,
-            lent_items=self.lent_items,
-            bound_values=self.bound_values,
-            causes=self.causes,
-            silent=self.ending_fixes(),
-        )
 
-    def calls_in(self, func: Func) -> list[ast.Call]:
-        nodes = list(walk(func.node))
-        made = [r[n].call for n in nodes if isinstance(n, ast.expr) for r in (self.rewrites, self.truths) if n in r]
-        return [*(n for n in nodes if isinstance(n, ast.Call)), *made]
+def each_class(cx: FnCtxt, phase: Callable[[FnCtxt, ast.ClassDef], None]) -> None:
+    done: set[str] = set()
+    i = 0
+    while i < len(cx.class_nodes):
+        base_first(cx, phase, cx.class_nodes[i], done)
+        i += 1
+    cx.phases.append(phase)
 
-    def publish_values(self) -> None:
-        init = self.funcs.get(INIT)
-        if init is not None:
-            for name in self.module.values:
-                if name in init.vars:
-                    init.vars[name].kind = Kind.GLOBAL
 
-    def made_iterators(self, func: Func) -> list[str]:
-        targets = [self.calls.get(n) for n in self.calls_in(func)]
-        return [t.name for t in targets if isinstance(t, FnDef) and self.funcs[t.name].generator]
+def base_first(cx: FnCtxt, phase: Callable[[FnCtxt, ast.ClassDef], None], node: ast.ClassDef, done: set[str]) -> None:
+    if node.name in done:
+        return
+    done.add(node.name)
+    base = cx.classes[node.name].base
+    if base is not None:
+        base_first(cx, phase, cx.classes[base].node, done)
+    class_phase(cx, phase, node)
 
-    def mark_recursive_generators(self) -> None:
-        made = {name: self.made_iterators(f) for name, f in self.funcs.items() if f.generator and name in self.checked}
-        for name, targets in made.items():
-            reached, stack = set(), list(targets)
-            while stack:
-                current = stack.pop()
-                if current not in reached:
-                    reached.add(current)
-                    stack += made.get(current, [])
-            self.funcs[name].recursive = name in reached
 
-    def settled(self, func: Func, at: ast.AST) -> None:
-        if not func.unsettled or self.is_lambda_func(func):
-            return
-        if self.reads_unbuilt(func):
-            raise error_at(at, Code.MISSING_ANNOTATION, UNBUILT.format(name=shown_name(func.name)), UNBUILT_FIX)
-        self.check_aside(func)
-        if not func.unsettled:
-            return
-        if func.node in self.errors.broken:
+def constructed_fields(cx: FnCtxt, node: ast.ClassDef) -> None:
+    if node.name not in cx.constructed:
+        return
+    if reads_unbuilt(cx, cx.funcs[f"{node.name}.__init__"]):
+        cx.reading_values.append(node)
+        return
+    constructor_fields(cx, node)
+
+
+def collect_items(cx: FnCtxt) -> list[str]:
+    class_nodes, func_nodes = cx.module.classes, cx.module.funcs
+    for node in class_nodes:
+        with cx.errors.within():
+            declare_class(cx, node)
+    cx.open_names = {c.base for c in cx.classes.values() if c.base is not None}
+    for name, node in cx.type_vars.items():
+        with cx.errors.within():
+            stand_in_class(cx, name, node)
+    with cx.errors.within():
+        constants(cx, func_nodes, class_nodes)
+    cx.errors.abort_if_errors()
+    for node in list(class_nodes):
+        with cx.errors.within():
+            link_base(cx, node)
+    for name in list(cx.instances):
+        with cx.errors.within(None, cx.instances[name].note):
+            subclass_copies(cx, name, cx.classes[name].node)
+    cx.errors.abort_if_errors()
+    each_class(cx, class_fields)
+    cx.errors.abort_if_errors()
+    for node in func_nodes:
+        with cx.errors.within():
+            signature(cx, node)
+    each_class(cx, method_signatures)
+    if cx.module.guard and "main" not in cx.module.gone:
+        with cx.errors.within():
+            check_main(cx)
+    cx.errors.abort_if_errors()
+    each_class(cx, constructed_fields)
+    for node in cx.reading_values:
+        constructor_fields(cx, node)
+    cx.errors.abort_if_errors()
+    for name, bound in cx.bounds.items():
+        cx.classes[name].fields = cx.classes[bound].fields
+    return class_order(cx)
+
+
+def constructor_fields(cx: FnCtxt, node: ast.ClassDef) -> None:
+    func = cx.funcs[f"{node.name}.__init__"]
+    if unresolved(func):
+        return
+    with cx.errors.within(func.node):
+        check_until_settled(cx, func, partial(check_body, cx))
+        if func.node in cx.errors.broken:
             raise CompileError()
-        message = UNSETTLED.format(name=shown_name(func.name))
-        raise error_at(at, Code.MISSING_ANNOTATION, message, help_only(UNSETTLED_FIX))
+        cx.checked.add(func.name)
+        spelled = {var.name: var.type for var in func.vars.values()}
+        fields = {name: spelled[field_local(name)] for name in cx.constructed[node.name]}
+        cx.classes[node.name].fields = fields
+        for item in node.body:
+            if isinstance(item, ast.FunctionDef) and item.name in fields:
+                raise field_conflict(item, node.name)
 
-    def reads_unbuilt(self, func: Func) -> bool:
-        if INIT not in self.funcs or INIT in self.checked:
-            return False
-        return any(n.id in self.module.values for n in self.free.get(func.node, []))
 
-    def check_once(self, func: Func) -> None:
-        if func.node in self.errors.broken or func.name in self.checked or self.unresolved(func):
-            return
-        self.checked.add(func.name)
-        with self.errors.within(func.node, self.copies.get(func.node)):
-            check_until_settled(self, func, self.check_body)
-
-    @contextmanager
-    def aside(self) -> Generator[None]:
-        names = (
-            "func",
-            "self_type",
-            "loops",
-            "handling",
-            "partial",
-            "aliases",
-            "narrowed",
-            "killed",
-            "exits",
-            "declared",
-            "poisoned",
-            "strict",
-            "key_loops",
-        )
-        saved = {name: getattr(self, name) for name in (*names, "type_args")}
-        try:
-            yield
-        finally:
-            for name, value in saved.items():
-                setattr(self, name, value)
-
-    def check_aside(self, func: Func) -> None:
-        with self.aside():
-            self.check_once(func)
-
-    def check_all(self, pending: list[Func]) -> None:
-        while pending:
-            for func in pending:
-                self.check_once(func)
-            self.library_specials()
-            lifted = [f for name, f in self.funcs.items() if name in self.lifted and name not in self.checked]
-            specials = [f for f in self.special_methods() if not self.from_library(f)]
-            found = {f.name: f for f in [*self.called_copies(), *self.dispatched(), *lifted, *specials]}
-            pending = [f for f in found.values() if not self.unresolved(f)]
-
-    def special_methods(self) -> list[Func]:
-        return [
-            f
-            for f in self.funcs.values()
-            if f.owner is not None
-            and f.name not in self.tried
-            and f.name.rpartition(".")[2] in SPECIAL
-            and f.name not in self.checked
-            and f.node not in self.errors.broken
-        ]
-
-    def called_copies(self) -> list[Func]:
-        funcs = [f for name, f in self.funcs.items() if name in self.checked and name not in self.followed]
-        self.followed |= {f.name for f in funcs}
-        targets = [self.calls.get(n) for f in funcs for n in self.calls_in(f)]
-        called = dict.fromkeys(t.name for t in targets if isinstance(t, FnDef))
-        return [self.funcs[name] for name in called if name in self.funcs and name not in self.checked]
-
-    def trial(self, func: Func) -> None:
-        errors, before, funcs = self.errors, (set(self.checked), set(self.followed)), dict(self.funcs)
-        self.errors = Diagnostics()
-        self.errors.shown = errors.shown
-        outer, self.trying = self.trying, True
-        self.check_all([func])
-        self.trying = outer
-        if self.errors.found:
-            (self.checked, self.followed), self.funcs = before, funcs
-        self.errors = errors
-
-    def stand_in_class(self, name: str, node: ast.Assign) -> None:
-        stand_in = placed(ast.ClassDef(name, [], [], [ast.Pass()], []), node)
-        self.classes[name] = Class(name, {}, stand_in)
-        bound = type_var_bound(node)
-        if bound is None:
-            return
-        if bound not in self.classes or bound in self.type_vars:
-            assert isinstance(node.value, ast.Call)
-            raise error_at(
-                node.value.keywords[0].value,
-                Code.INVALID_GENERIC,
-                f"`{bound}` is not a class of this module, so it cannot bound `{name}`",
-            )
-        self.bounds[name] = bound
-
-    def each_class(self, phase: Callable[[ast.ClassDef], None]) -> None:
-        done: set[str] = set()
-        i = 0
-        while i < len(self.class_nodes):
-            self.base_first(phase, self.class_nodes[i], done)
-            i += 1
-        self.phases.append(phase)
-
-    def base_first(self, phase: Callable[[ast.ClassDef], None], node: ast.ClassDef, done: set[str]) -> None:
-        if node.name in done:
-            return
-        done.add(node.name)
-        base = self.classes[node.name].base
-        if base is not None:
-            self.base_first(phase, self.classes[base].node, done)
-        self.class_phase(phase, node)
-
-    def constructed_fields(self, node: ast.ClassDef) -> None:
-        if node.name not in self.constructed:
-            return
-        if self.reads_unbuilt(self.funcs[f"{node.name}.__init__"]):
-            self.reading_values.append(node)
-            return
-        self.constructor_fields(node)
-
-    def collect_items(self) -> list[str]:
-        class_nodes, func_nodes = self.module.classes, self.module.funcs
-        for node in class_nodes:
-            with self.errors.within():
-                self.declare_class(node)
-        self.open_names = {c.base for c in self.classes.values() if c.base is not None}
-        for name, node in self.type_vars.items():
-            with self.errors.within():
-                self.stand_in_class(name, node)
-        with self.errors.within():
-            self.constants(func_nodes, class_nodes)
-        self.errors.abort_if_errors()
-        for node in list(class_nodes):
-            with self.errors.within():
-                self.link_base(node)
-        for name in list(self.instances):
-            with self.errors.within(None, self.instances[name].note):
-                self.subclass_copies(name, self.classes[name].node)
-        self.errors.abort_if_errors()
-        self.each_class(self.class_fields)
-        self.errors.abort_if_errors()
-        for node in func_nodes:
-            with self.errors.within():
-                self.signature(node)
-        self.each_class(self.method_signatures)
-        if self.module.guard and "main" not in self.module.gone:
-            with self.errors.within():
-                self.check_main()
-        self.errors.abort_if_errors()
-        self.each_class(self.constructed_fields)
-        for node in self.reading_values:
-            self.constructor_fields(node)
-        self.errors.abort_if_errors()
-        for name, bound in self.bounds.items():
-            self.classes[name].fields = self.classes[bound].fields
-        return self.class_order()
-
-    def plain_class(self, t: Type, node: ast.expr, kind: str = "repr") -> str | None:
-        work, seen = [(t, kind)], set()
-        while work:
-            t, kind = work.pop()
-            if isinstance(t, BoxFnT):
-                if kind != "eq":
-                    return show(t)
-                continue
-            inner = "eq" if kind == "eq" else "repr"
-            work += [(c, kind if isinstance(t, OptT | UnionT) else inner) for c in components(t)]
-            if isinstance(t, DynT):
-                self.shown_dyn.setdefault((t.name, kind), node)
-                if kind == "eq" and self.method_of(t, "__eq__") is not None:
-                    self.one_equality(t, node)
-                    self.virtual.setdefault((t.name, "__eq__"), node)
-            if isinstance(t, ClassT | DynT) and (t.name, kind) not in seen:
-                seen.add((t.name, kind))
-                if not shown_by_class(self.funcs, self.classes, t.name, kind):
-                    return t.name
-                if generated_from_fields(self.funcs, t.name, kind):
-                    left = self.classes[t.name].uncompared if kind == "eq" else self.classes[t.name].unshown
-                    work += [(ft, inner) for fn, ft in self.classes[t.name].fields.items() if fn not in left]
-        return None
-
-    def require_shown(self, t: Type, node: ast.expr, code: Code, kind: str = "str") -> None:
-        self.reject_distinct_repr(t, node, code, kind)
-        name = self.plain_class(t, node, kind)
-        if name is not None:
-            fix = None if name.startswith("Callable[") else help_only("add `@dataclass` for a repr")
-            raise error_at(node, code, f"cannot show `{name}`: CPython prints its address", fix)
-
-    def constructor_fields(self, node: ast.ClassDef) -> None:
-        func = self.funcs[f"{node.name}.__init__"]
-        if self.unresolved(func):
-            return
-        with self.errors.within(func.node):
-            check_until_settled(self, func, self.check_body)
-            if func.node in self.errors.broken:
-                raise CompileError()
-            self.checked.add(func.name)
-            spelled = {var.name: var.type for var in func.vars.values()}
-            fields = {name: spelled[field_local(name)] for name in self.constructed[node.name]}
-            self.classes[node.name].fields = fields
-            for item in node.body:
-                if isinstance(item, ast.FunctionDef) and item.name in fields:
-                    raise self.field_conflict(item, node.name)
-
-    def declare_class(self, node: ast.ClassDef) -> None:
-        if node.name in self.reserved or node.name in self.classes:
-            raise already_named(node, node.name, "class")
-        base = base_name(node) if node.bases and isinstance(node.bases[0], ast.Name) else None
-        options = class_options(node)
-        frozen = (options is not None and options.frozen) or (base in self.classes and self.classes[base].frozen)
-        left = self.module.markers.abstract.get(node.name, ())
-        self.classes[node.name] = Class(
-            node.name,
-            {},
-            node,
-            dataclass=options is not None,
-            eq=options is None or options.eq,
-            base=base,
-            frozen=frozen,
-            abstract=left,
-            thrown=node.name in self.module.thrown.bases,
-            typed=node.name in self.module.typed_dicts,
-        )
-
-    def check_exports(self) -> None:
-        for name in self.module.exports or []:
-            if name in self.generic_classes:
-                with self.errors.within():
-                    raise error_at(
-                        self.classes[name].node,
-                        Code.INVALID_EXPORT,
-                        f"`{name}` is generic, so typethon compiles a copy only for the types the module uses",
-                        help_only("export a class or function that holds the types Python passes"),
-                    )
-            func = self.funcs.get(name)
-            if func is not None and func.patterns:
-                with self.errors.within():
-                    raise error_at(
-                        func.node,
-                        Code.INVALID_EXPORT,
-                        f"`{name}` is generic, so typethon compiles a copy only for the types the module calls it with",
-                        help_only("export a function that calls it with the types Python passes"),
-                    )
-
-    def check_body(self, func: Func) -> None:
-        self.func = func
-        self.type_args = func.type_args
-        if func.patterns and func.template is None:
-            self.iterable_uses(func)
-        self.self_type = ClassT(func.owner) if func.owner else None
-        self.loops = 0
-        self.handling = 0
-        self.partial, self.displays, self.nones = {}, {}, {}
-        self.strict, self.poisoned = 0, set()
-        self.aliases = []
-        self.narrowed = {}
-        self.killed = []
-        self.exits = []
-        inlined = inline_constants(func.node, self.free[func.node], self.constant_values)
-        self.declared = {e: self.constant_types[name] for e, name in inlined.items() if name in self.constant_types}
-        self.frozen |= frozen_displays(func.node)
-        self.settle_result(func)
-        self.close_end(func)
-        self.block(func.node.body)
-        if func.node not in self.errors.broken:
-            self.end_open(func)
-            self.close_return(func)
-            self.unfilled()
-            self.reject_changed_copies(func)
-        self.share_mutability(func)
-        self.share_captures(func)
-        if isinstance(func.ret, AsyncIterT):
-            self.closes_later(func)
-
-    def constants(self, func_nodes: list[ast.FunctionDef], class_nodes: list[ast.ClassDef]) -> None:
-        declared = self.module.constants
-        for node in [*func_nodes, *class_nodes]:
-            self.frozen |= frozen_displays(node)
-        values = resolve_constants({name: c.value for name, c in declared.items()})
-        for name, value in values.items():
-            if name in self.reserved or name in self.classes or name in [f.name for f in func_nodes]:
-                raise already_named(declared[name].value, name, "constant")
-            annotation = declared[name].annotation
-            expected = None if annotation is None else self.resolve(annotation)
-            values[name] = self.constant_value(value, expected, name)
-            if isinstance(expected, VarTupleT | FrozenSetT):
-                self.constant_types[name] = expected
-        for cls in class_nodes:
-            inline_class_body(cls, defined_before(values, declared, cls))
-        for func in func_nodes:
-            inline_defaults(func, defined_before(values, declared, func))
-        for record in self.record_nodes.values():
-            self.defaults_of(record, defined_before(values, declared, record))
-        self.constant_values = values
-
-    def check_name(self, name: str, node: ast.AST, func: Func | None = None) -> None:
-        func = func or self.func
-        of_field = name in self.reserved and is_field_parameter(name, func, self.classes)
-        named_here = of_field or name in self.shadowed or (name in self.funcs and func is not None)
-        free = named_here and shadowable(name, func)
-        if named_here and not free and func is not None and func.name != INIT:
-            message = (
-                f"`{name}` is assigned here, so CPython calls the variable where this function calls `{name}(...)`"
-            )
-            raise error_at(node, Code.NAME_CONFLICT, message, help_only("choose another variable name"))
-        modules = self.module.imported & self.libraries.whole
-        kinds = (self.classes, self.enums, self.record_nodes, self.type_aliases, self.new_types, modules)
-        taken = (name in self.reserved or named_here) and not free
-        if taken or any(name in kind for kind in kinds):
-            raise already_named(node, name, "variable")
-
-    def current(self) -> Func:
-        assert self.func is not None
-        return self.func
-
-    def loop(self, body: list[ast.stmt], names: Narrowed | None = None) -> LoopExits:
-        stable = self.stable_keys(body)
-        self.kill_assigned(body, lent=True)
-        self.loops += 1
-        self.exits.append(LoopExits())
-        end = self.narrowed_block(body, names or {})
-        exits = self.exits.pop()
-        self.loops -= 1
-        self.verify_stable(body, stable, [end, *exits.continues, *exits.breaks])
-        self.narrow(stable)
-        return exits
-
-    def condition(self, test: ast.expr) -> None:
-        if isinstance(test, ast.BoolOp):
-            self.tests.add(test)
-        self.hinted.add(test)
-        t = self.expr(test, BOOL, Mode.READ)
-        if zero_is_false(t) or sized(t) or (isinstance(t, OptT) and self.tests_presence(t.inner)):
-            self.truthy.add(test)
-        elif not self.object_truth(test, t) and not self.union_truth(test, t) and t != BOOL:
-            raise condition_error(test, t)
-
-    def no_truth_method(self, t: Type) -> bool:
-        return all(self.method_of(t, name) is None for name in ("__bool__", "__len__"))
-
-    def tests_presence(self, t: Type) -> bool:
-        if isinstance(t, EnumT):
-            enum = self.enums[t.name]
-            return not enum.mixin or all(enum.values)
-        if isinstance(t, ClassT | DynT):
-            return self.no_truth_method(t)
-        return falsy_when_empty(t)
-
-    def object_truth(self, test: ast.expr, t: Type) -> bool:
-        for name in ("__bool__", "__len__"):
-            if self.method_of(t, name) is not None:
-                call, _ = self.operator_call(test, name, test, [], t)
-                sized_object = name == "__len__"
-                self.truths[test] = Rewrite(call, nonzero=sized_object, length=sized_object)
-                return True
-        return False
-
-    def variable(self, target: ast.Name) -> tuple[Func, Var | None]:
-        self.require_known(target)
-        func = self.current()
-        return func, func.vars.get(self.bindings.key(target))
-
-    def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
-        if use is Mode.INOUT and isinstance(expected, OptT | UnionT | LitT):
-            self.kill_paths({self.path_key(e)}, set())
-        if use is Mode.READ and isinstance(e, VIEWED):
-            self.viewable.add(e)
-        self.note_shown(e, use)
-        t = self.infer(e, self.declared.get(e) if expected is None else expected, use)
-        if isinstance(t, IterT) and e not in self.pinned:
-            raise error_at(
-                e,
-                Code.PINNED_ITERATOR,
-                "an iterator can only be stored in a variable, looped over with `for` or passed to `next`",
-                help_only(PINNED),
-            )
-        if t in (FILE, BFILE) and e not in self.pinned:
-            raise error_at(
-                e,
-                Code.INVALID_ARGUMENT_TYPE,
-                FILE_ONLY,
-                help_only("read or write it where it is open, and pass the text to other functions"),
-            )
-        if isinstance(t, CoroT):
-            self.unconsumed(e)
-        if e in self.lookups and use is Mode.OWN and e not in self.discarded:
-            raise lent_moved(e, defaulted_get(e, self.calls))
-        self.types[e] = t
-        self.uses[e] = use
-        if isinstance(t, NeverT):
-            self.never.add(e)
-        t = self.stand_in(e, t, self.member_target(t, expected), use)
-        t = refined_slot(e, t, expected)
-        t = self.json_conversion(e, t, expected, use) or self.coerce(e, t, expected, use)
-        self.note_taken(e, use)
-        return t
-
-    def converted(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type | None:
-        self.require_ending(e, t, expected)
-        exception = self.exception_conversion(e, t, expected, use)
-        if exception is not None:
-            return exception
-        if e in self.opened_reads and expected is not None and wrapped_by(t, expected):
-            return self.rewrap(e, expected)
-        if isinstance(t, EnumT) and use is not Mode.INOUT and self.enums[t.name].stands_for(expected):
-            self.value_reads[e] = self.enums[t.name].value_type()
-            return self.value_reads[e]
-        return self.widened(e, t, expected, use)
-
-    def coerce(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
-        converted = self.converted(e, t, expected, use)
-        if converted is not None:
-            return converted
-        if isinstance(t, ParamT) and isinstance(expected, ClassT | DynT) and self.bounds.get(t.name) == expected.name:
-            return expected
-        if isinstance(t, ClosureT | BoxFnT) and isinstance(expected, FnT):
-            return self.lent_function(e, t, expected)
-        if wrapped_by(t, expected) and use is not Mode.INOUT:
-            assert isinstance(expected, OptT | UnionT)
-            if (use is Mode.READ and not is_copy(t) and self.is_variable_place(e)) or e in self.views:
-                self.views[e] = expected
-            else:
-                self.wraps[e] = expected
-            return expected
-        if use is Mode.INOUT and defaulted_get(e, self.calls):
-            raise error_at(
-                e,
-                Code.INVALID_INOUT,
-                "a change through `get` with a default reaches the stored value only when the key exists",
-                help_only("use `setdefault(k, default)`, which stores the default, or bind the result to a name first"),
-            )
-        if use is Mode.INOUT and not self.is_variable_place(e) and e not in self.lookups:
-            if e in self.temporaries:
-                return t
-            raise error_at(e, Code.INVALID_INOUT, "an inout argument must be a variable, a field or a list element")
-        if use is Mode.INOUT:
-            self.note_change(e)
-        return t
-
-    def infer(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
-        handler = getattr(self, f"infer_{type(e).__name__}", None)
-        if handler is None:
-            raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"unsupported expression `{source_text(e)}`")
-        if isinstance(e, ast.List | ast.Dict | ast.Set | ast.Tuple) or empty_set(e):
-            expected = displayed(e, self.json_hint(e, expected))
-        if expected is None and isinstance(e, ast.List | ast.Dict):
-            return self.mixed_display(e, lambda hint: handler(e, hint, use))
-        opened = self.opening(e, expected, use)
-        if opened is not None:
-            handler(e, None, Mode.READ)
-            return self.any_conversion(e, *opened)
-        return handler(e, expected, use)
-
-    def infer_Constant(self, e: ast.Constant, expected: Type | None, use: Mode) -> Type:
-        if e.value is None and isinstance(expected, OptT):
-            return expected
-        return NONE if e.value is None and expected == JSONV else self.constant(e)
-
-    def infer_Name(self, e: ast.Name, expected: Type | None, use: Mode) -> Type:
-        made = self.function_from(e, expected, use)
-        if made is not None:
-            return made
-        t = self.name_type(e)
-        self.unlent(e, t, expected, use)
-        if t == EXCEPTION and use is Mode.OWN:
-            self.handed.add(self.bindings.key(e))
-        return self.moved_whole(e, t, expected) if use is Mode.OWN else t
-
-    def infer_NamedExpr(self, e: ast.NamedExpr, expected: Type | None, use: Mode) -> Type:
-        self.assign(e.target, e.value, None)
-        self.kill_paths({self.path_key(e.target)}, set())
-        self.uses[e.target] = use
-        return self.infer_Name(e.target, expected, use)
-
-    def infer_BoolOp(self, e: ast.BoolOp, expected: Type | None, use: Mode) -> Type:
-        saved = dict(self.narrowed)
-        for v in e.values:
-            self.bool_operand(e, v)
-            when_true, when_false = self.narrowing(v)
-            self.narrow(when_true if isinstance(e.op, ast.And) else when_false)
-        self.narrowed = saved
-        return BOOL
-
-    def bool_operand(self, e: ast.BoolOp, v: ast.expr) -> None:
-        if e in self.tests:
-            self.condition(v)
-            return
-        self.hinted.add(v)
-        if self.expr(v, BOOL, Mode.READ) == BOOL:
-            return
-        first = source_text(e.values[0])
-        if isinstance(e.op, ast.Or):
-            raise error_at(
-                v,
-                Code.IMPLICIT_TRUTHINESS,
-                "`or` gives back one of its operands in CPython",
-                help_only(f"write `{first} if {first} else ...`"),
-            )
-        raise error_at(
-            v,
-            Code.IMPLICIT_TRUTHINESS,
-            "`and` gives back one of its operands in CPython",
-            help_only(f"write `... if {first} else {first}`"),
-        )
-
-    def infer_IfExp(self, e: ast.IfExp, expected: Type | None, use: Mode) -> Type:
-        self.condition(e.test)
-        narrowed = self.narrowing(e.test)
-        optional = None if expected is not None else self.optional_branches(e, use, narrowed)
-        if optional is not None:
-            return optional
-        body = self.branch(e.body, expected, use, narrowed[0])
-        orelse = self.branch(e.orelse, expected or body, use, narrowed[1])
-        if body != orelse and orelse == OptT(body):
-            return self.coerce(e.body, body, orelse, use)
-        if body != orelse:
-            raise error_at(
-                e, Code.MISMATCHED_TYPES, f"both branches must have one type, got {show(body)} and {show(orelse)}"
-            )
-        return body
-
-    def optional_branches(self, e: ast.IfExp, use: Mode, narrowed: tuple[Narrowed, Narrowed]) -> Type | None:
-        nones = [b for b in (e.body, e.orelse) if is_none(b)]
-        if len(nones) != 1:
-            return None
-        other = e.orelse if nones[0] is e.body else e.body
-        t = stored(self.branch(other, None, use, narrowed[0] if other is e.body else narrowed[1]), other)
-        optional = t if isinstance(t, OptT) else OptT(t)
-        self.coerce(other, t, optional, use)
-        self.branch(nones[0], optional, use, narrowed[0] if nones[0] is e.body else narrowed[1])
-        return optional
-
-    def branch(self, e: ast.expr, expected: Type | None, use: Mode, names: Narrowed) -> Type:
-        saved = dict(self.narrowed)
-        self.narrow(names)
-        t = self.expr(e, expected, use)
-        self.narrowed = saved
-        return t
-
-    def infer_Call(self, e: ast.Call, expected: Type | None, use: Mode) -> Type:
-        if empty_set(e):
-            assert isinstance(e.func, ast.Name)
-            if not isinstance(expected, SetT):
+def check_exports(cx: FnCtxt) -> None:
+    for name in cx.module.exports or []:
+        if name in cx.generic_classes:
+            with cx.errors.within():
                 raise error_at(
-                    e,
-                    Code.MISSING_ANNOTATION,
-                    f"cannot infer the type of `{e.func.id}()`",
-                    help_only(f"annotate it like `s: {e.func.id}[int] = {e.func.id}()`"),
+                    cx.classes[name].node,
+                    Code.INVALID_EXPORT,
+                    f"`{name}` is generic, so typethon compiles a copy only for the types the module uses",
+                    help_only("export a class or function that holds the types Python passes"),
                 )
-            t = (FrozenSetT if e.func.id == "frozenset" else SetT)(expected.elem)
-            self.calls[e] = t
-            return t
-        if self.is_native_call(e):
-            return self.native_call(e, expected)
-        self.hints[e] = expected
-        self.require_concrete(e)
-        if use is Mode.READ:
-            self.only_read.add(e)
-        template = self.generic_called(e)
-        return self.call(e) if template is None else self.construct_generic(e, template, expected)
+        func = cx.funcs.get(name)
+        if func is not None and func.patterns:
+            with cx.errors.within():
+                raise error_at(
+                    func.node,
+                    Code.INVALID_EXPORT,
+                    f"`{name}` is generic, so typethon compiles a copy only for the types the module calls it with",
+                    help_only("export a function that calls it with the types Python passes"),
+                )
 
-    def infer_Yield(self, e: ast.Yield, expected: Type | None, use: Mode) -> Type:
-        raise error_at(
-            e,
-            Code.INVALID_GENERATOR,
-            "`yield` is a statement of its own; a generator takes no value sent in",
-        )
 
-    def infer_Lambda(self, e: ast.Lambda, expected: Type | None, use: Mode) -> Type:
-        raise error_at(
-            e, Code.UNSUPPORTED_SYNTAX, "a lambda is supported only as the `key` of sorted, list.sort, min and max"
-        )
+def check_body(cx: FnCtxt, func: Func) -> None:
+    cx.func = func
+    cx.type_args = func.type_args
+    if func.patterns and func.template is None:
+        iterable_uses(func)
+    cx.self_type = ClassT(func.owner) if func.owner else None
+    cx.loops = 0
+    cx.handling = 0
+    cx.partial, cx.displays, cx.nones = {}, {}, {}
+    cx.strict, cx.poisoned = 0, set()
+    cx.aliases = []
+    cx.narrowed = {}
+    cx.killed = []
+    cx.exits = []
+    inlined = inline_constants(func.node, cx.free[func.node], cx.constant_values)
+    cx.declared = {e: cx.constant_types[name] for e, name in inlined.items() if name in cx.constant_types}
+    cx.frozen |= frozen_displays(func.node)
+    settle_result(cx, func)
+    close_end(cx, func)
+    block(cx, func.node.body)
+    if func.node not in cx.errors.broken:
+        end_open(cx, func)
+        close_return(cx, func)
+        unfilled(cx)
+        reject_changed_copies(cx, func)
+    share_mutability(cx, func)
+    share_captures(cx, func)
+    if isinstance(func.ret, AsyncIterT):
+        closes_later(func)
 
-    def constant(self, e: ast.Constant) -> Type:
-        v = e.value
-        if isinstance(v, bool):
-            return BOOL
-        if isinstance(v, int):
-            if leaves_64_bits(v):
-                raise error_at(e, Code.INTEGER_OVERFLOW, "integer literal does not fit in 64 bits")
-            return INT
-        if isinstance(v, float):
-            return FLOAT
-        if isinstance(v, str):
-            return STR
-        if isinstance(v, bytes):
-            return BYTES
-        if v is None:
-            raise needs_optional(e)
-        raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"unsupported literal `{source_text(e)}`")
+
+def constants(cx: FnCtxt, func_nodes: list[ast.FunctionDef], class_nodes: list[ast.ClassDef]) -> None:
+    declared = cx.module.constants
+    for node in [*func_nodes, *class_nodes]:
+        cx.frozen |= frozen_displays(node)
+    values = resolve_constants({name: c.value for name, c in declared.items()})
+    for name, value in values.items():
+        if name in cx.reserved or name in cx.classes or name in [f.name for f in func_nodes]:
+            raise already_named(declared[name].value, name, "constant")
+        annotation = declared[name].annotation
+        expected = None if annotation is None else resolve(cx, annotation)
+        values[name] = constant_value(cx, value, expected, name)
+        if isinstance(expected, VarTupleT | FrozenSetT):
+            cx.constant_types[name] = expected
+    for cls in class_nodes:
+        inline_class_body(cls, defined_before(values, declared, cls))
+    for func in func_nodes:
+        inline_defaults(func, defined_before(values, declared, func))
+    for record in cx.record_nodes.values():
+        defaults_of(cx, record, defined_before(values, declared, record))
+    cx.constant_values = values
+
+
+def library_specials(cx: FnCtxt) -> None:
+    for func in [] if cx.trying else special_methods(cx):
+        if from_library(cx, func) and func.name not in cx.tried:
+            cx.tried.add(func.name)
+            if not delegates(func):
+                trial(cx, func)
+
+
+def report_unsettled(cx: FnCtxt) -> None:
+    init = cx.funcs.get(INIT)
+    if cx.module.modes.size == cx.known_modes:
+        for target, literal in [] if init is None else init.waiting.values():
+            with cx.errors.within(init.node if init else None):
+                raise uninferred(cx, target, literal)
+        report_pending(cx)
+        report_results(cx)
+        report_fields(cx)
+
+
+ENTRIES = Entries(
+    expr=expr,
+    coerce=coerce,
+    condition=condition,
+    stmt=stmt,
+    call=typed_call,
+    invoke=invoke,
+    class_instance=class_instance,
+    check_aside=check_aside,
+)
 
 
 def check_types(module: Module, lowered: Lowered, resolved: Resolved, fresh: Fresh, errors: Diagnostics) -> Program:
-    return Checker(module, lowered, resolved, fresh, errors).run()
+    reserved = RESERVED | module.libraries.reserved
+    shadowed = reserved - UNSHADOWED - set(module.libraries.types)
+    return checked_program(FnCtxt(module, lowered, resolved, fresh, errors, ENTRIES, reserved, shadowed))

@@ -16,7 +16,9 @@ from typethon.syntax.astutil import (
 )
 from typethon.syntax.walk import walk
 from typethon.typeck.assignments import binding
-from typethon.typeck.context import CheckContext
+from typethon.typeck.callee import copy_fix
+from typethon.typeck.state import FnCtxt
+from typethon.typeck.variables import named_variable
 
 Path = list[str | None]
 OWNED = (Kind.LOCAL, Kind.OWN)
@@ -81,81 +83,82 @@ def lent_paths(nodes: list[ast.AST]) -> dict[str, list[Path]]:
     return lent
 
 
-class AnyCopies(CheckContext):
-    shown: set[ast.expr]
-    taken_in: set[ast.expr]
+def note_shown(cx: FnCtxt, e: ast.expr, use: Mode) -> None:
+    parts = shown_parts(e) if use is Mode.READ else []
+    if len(parts) > 1:
+        cx.shown.update(parts)
 
-    def start_any_copies(self) -> None:
-        self.shown, self.taken_in = set(), set()
 
-    def note_shown(self, e: ast.expr, use: Mode) -> None:
-        parts = shown_parts(e) if use is Mode.READ else []
-        if len(parts) > 1:
-            self.shown.update(parts)
+def note_taken(cx: FnCtxt, e: ast.expr, use: Mode) -> None:
+    cx.taken_in.discard(e)
+    if use is Mode.OWN and e not in cx.shown and takes_whole(cx, e):
+        cx.taken_in.add(e)
 
-    def note_taken(self, e: ast.expr, use: Mode) -> None:
-        self.taken_in.discard(e)
-        if use is Mode.OWN and e not in self.shown and self.takes_whole(e):
-            self.taken_in.add(e)
 
-    def takes_whole(self, e: ast.expr) -> bool:
-        target = self.value_reads.get(e)
-        if target is None or not isinstance(self.json_calls.get(e), Extern | DerivedFn) or immutable(self.types[e]):
-            return False
-        if present(target) == JSONV:
-            return self.types[e] != JSONV and any(map(is_place, leaves(e)))
-        return holds_table(target) and all(map(self.owned_name, leaves(e)))
+def takes_whole(cx: FnCtxt, e: ast.expr) -> bool:
+    target = cx.value_reads.get(e)
+    if target is None or not isinstance(cx.json_calls.get(e), Extern | DerivedFn) or immutable(cx.types[e]):
+        return False
+    if present(target) == JSONV:
+        return cx.types[e] != JSONV and any(map(is_place, leaves(e)))
+    return holds_table(target) and all(owned_name(cx, leaf) for leaf in leaves(e))
 
-    def owned_name(self, e: ast.expr) -> bool:
-        var = self.named_variable(e)
-        return var is not None and var.kind in OWNED
 
-    def copied_table(self, e: ast.expr) -> bool:
-        target = self.value_reads.get(e)
-        read = isinstance(self.json_calls.get(e), Extern | DerivedFn) and e not in self.taken_in
-        return read and target is not None and target != JSONV and holds_table(target)
+def owned_name(cx: FnCtxt, e: ast.expr) -> bool:
+    var = named_variable(cx, e)
+    return var is not None and var.kind in OWNED
 
-    def reject_changed_copies(self, func: Func) -> None:
-        nodes = own_nodes(func.node)
-        copied = [n for n in nodes if isinstance(n, ast.expr) and self.copied_table(n)]
-        if not copied:
-            return
-        changed = self.changed_paths(nodes)
-        for n in nodes:
-            target, value = binding(n)
-            if not isinstance(n, ast.Assign | ast.AnnAssign) or not isinstance(target, ast.Name) or value is None:
-                continue
-            for source in [part for part in leaves(value) if part in copied and steps_of(part)]:
-                if any(reaches(path, steps_of(place)) for path in changed for place in (target, source)):
-                    raise self.changed_copy(target, source)
 
-    def changed_copy(self, target: ast.Name, source: ast.expr) -> CompileError:
-        name, text = source_text(target), source_text(source)
-        return error_at(
-            source,
-            Code.SHARED_REFERENCE,
-            f"`{name}` is a copy of `{text}`, which CPython shares, and this function changes one of them",
-            self.copy_fix(source, f"copy.deepcopy({text})"),
-        )
+def copied_table(cx: FnCtxt, e: ast.expr) -> bool:
+    target = cx.value_reads.get(e)
+    read = isinstance(cx.json_calls.get(e), Extern | DerivedFn) and e not in cx.taken_in
+    return read and target is not None and target != JSONV and holds_table(target)
 
-    def changed_paths(self, nodes: list[ast.AST]) -> list[Path]:
-        lent, pending = lent_paths(nodes), [steps_of(place) for place in self.changed_places(nodes)]
-        found: list[Path] = []
-        while pending:
-            path = pending.pop()
-            if not path or path in found or len(path) > LONGEST:
-                continue
-            found.append(path)
-            pending += [[*base, *path[1:]] for base in lent.get(path[0] or "", [])]
-        return found
 
-    def changed_places(self, nodes: list[ast.AST]) -> list[ast.expr]:
-        places: list[ast.expr] = []
-        for n in nodes:
-            if isinstance(n, ast.expr) and self.uses.get(n) is Mode.INOUT:
-                places.append(n)
-            elif changes_part(n):
-                places.append(n.value)
-            elif isinstance(n, ast.AugAssign) and not immutable(self.types.get(n.target, NONE)):
-                places.append(n.target)
-        return places
+def reject_changed_copies(cx: FnCtxt, func: Func) -> None:
+    nodes = own_nodes(func.node)
+    copied = [n for n in nodes if isinstance(n, ast.expr) and copied_table(cx, n)]
+    if not copied:
+        return
+    changed = changed_paths(cx, nodes)
+    for n in nodes:
+        target, value = binding(n)
+        if not isinstance(n, ast.Assign | ast.AnnAssign) or not isinstance(target, ast.Name) or value is None:
+            continue
+        for source in [part for part in leaves(value) if part in copied and steps_of(part)]:
+            if any(reaches(path, steps_of(place)) for path in changed for place in (target, source)):
+                raise changed_copy(target, source)
+
+
+def changed_copy(target: ast.Name, source: ast.expr) -> CompileError:
+    name, text = source_text(target), source_text(source)
+    return error_at(
+        source,
+        Code.SHARED_REFERENCE,
+        f"`{name}` is a copy of `{text}`, which CPython shares, and this function changes one of them",
+        copy_fix(source, f"copy.deepcopy({text})"),
+    )
+
+
+def changed_paths(cx: FnCtxt, nodes: list[ast.AST]) -> list[Path]:
+    lent, pending = lent_paths(nodes), [steps_of(place) for place in changed_places(cx, nodes)]
+    found: list[Path] = []
+    while pending:
+        path = pending.pop()
+        if not path or path in found or len(path) > LONGEST:
+            continue
+        found.append(path)
+        pending += [[*base, *path[1:]] for base in lent.get(path[0] or "", [])]
+    return found
+
+
+def changed_places(cx: FnCtxt, nodes: list[ast.AST]) -> list[ast.expr]:
+    places: list[ast.expr] = []
+    for n in nodes:
+        if isinstance(n, ast.expr) and cx.uses.get(n) is Mode.INOUT:
+            places.append(n)
+        elif changes_part(n):
+            places.append(n.value)
+        elif isinstance(n, ast.AugAssign) and not immutable(cx.types.get(n.target, NONE)):
+            places.append(n.target)
+    return places

@@ -1,0 +1,209 @@
+import ast
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import error_at, help_only
+from typethon.middle.program import Enumeration, Rewrite
+from typethon.middle.types import (
+    EXCEPTION,
+    FLOAT,
+    INT,
+    STR,
+    TEXTS,
+    EnumT,
+    ListT,
+    Mode,
+    OpaqueT,
+    TupleT,
+    Type,
+    copied_items,
+    item_type,
+    lendable_type,
+    parted,
+    parts_of,
+    shared_items,
+    show,
+)
+from typethon.syntax.astutil import called_method, int_literal, takes_slice
+from typethon.typeck.arguments import rewritten_call
+from typethon.typeck.distinct import distinct_attribute, distinct_of
+from typethon.typeck.enum_calls import enum_property
+from typethon.typeck.exception_values import exception_attribute
+from typethon.typeck.instance_tests import type_name
+from typethon.typeck.library_objects import keyed_by_loop
+from typethon.typeck.lineage import getter_of, method_named
+from typethon.typeck.method_calls import base_type, operator_call, rewrite_as
+from typethon.typeck.method_values import function_from
+from typethon.typeck.number_methods import FLOAT_METHODS, INT_METHODS
+from typethon.typeck.places import (
+    enum_named,
+    exception_object,
+    gathers_lent,
+    is_variable_place,
+    member_type,
+    reads_property,
+    slice_bounds,
+)
+from typethon.typeck.state import FnCtxt
+from typethon.typeck.typed_dict_calls import typed_read
+from typethon.typeck.variables import is_type_call
+
+
+def tuple_slice(cx: FnCtxt, e: ast.Subscript, base: Type) -> Type:
+    assert isinstance(e.slice, ast.Slice)
+    values = [literal_bound(b) for b in (e.slice.lower, e.slice.upper, e.slice.step)]
+    if values[2] == 0:
+        raise error_at(e, Code.INVALID_INDEX, "slice step cannot be zero")
+    parts = parts_of(base)
+    kept = tuple(range(len(parts))[slice(*values)])
+    if not kept:
+        raise error_at(
+            e,
+            Code.INVALID_INDEX,
+            f"this slice of {show(base)} has no items, and a tuple of fixed length is never empty",
+            help_only("use a `tuple[T, ...]`, which can be empty"),
+        )
+    picked = TupleT(tuple(parts[i] for i in kept))
+    cx.tuple_slices[e] = kept
+    cx.fresh_subscripts.add(e)
+    return copied_items(picked, e, "`t[a:b]`")
+
+
+def literal_bound(b: ast.expr | None) -> int | None:
+    if b is None:
+        return None
+    value = int_literal(b)
+    if value is None:
+        raise error_at(
+            b,
+            Code.INVALID_INDEX,
+            "a slice of a tuple needs int literals, as its length is its type",
+            help_only("annotate it `tuple[T, ...]` to slice with any int"),
+        )
+    return value
+
+
+def infer_Attribute(cx: FnCtxt, e: ast.Attribute | ast.Subscript, expected: Type | None, use: Mode) -> Type:
+    named = named_attribute(cx, e)
+    if named is None:
+        named = function_from(cx, e, expected, use)
+    if named is not None:
+        return named
+    if isinstance(e, ast.Subscript):
+        e.value = keyed_by_loop(cx, e)
+    base = base_type(cx, e.value)
+    made = made_attribute(cx, e, base)
+    if made is not None:
+        return made
+    if isinstance(e, ast.Subscript) and base in TEXTS and e not in cx.entered:
+        index_bounds(cx, e, "string" if base == STR else "bytes")
+        return base if isinstance(e.slice, ast.Slice) else item_type(base) or base
+    if takes_slice(e) and isinstance(base, ListT):
+        index_bounds(cx, e, "list")
+        apart = e in cx.only_read or e.value in cx.opened_reads
+        return base if apart or lends_slice(cx, e, base) else copied_items(base, e, "`xs[a:b]`")
+    if takes_slice(e) and parted(base):
+        return tuple_slice(cx, e, base)
+    found = member_type(cx, e, base)
+    return typed_read(cx, e, base, found) if isinstance(e, ast.Attribute) else found
+
+
+def lends_slice(cx: FnCtxt, e: ast.Subscript, base: ListT) -> bool:
+    part = e.slice
+    if e not in cx.viewable or not isinstance(part, ast.Slice) or part.step is not None:
+        return False
+    if type(base) is not ListT or not shared_items(base) or not lendable_type(base.elem):
+        return False
+    if not (gathers_lent(cx, e.value) or is_variable_place(cx, e.value)):
+        return False
+    cx.lent_items.add(e)
+    return True
+
+
+def named_attribute(cx: FnCtxt, e: ast.expr) -> Type | None:
+    if not isinstance(e, ast.Attribute):
+        return None
+    if e.attr == "__name__" and is_type_call(cx, e.value):
+        return type_name(cx, e)
+    enum = enum_named(cx, e)
+    return None if enum is None else enum_member(cx, e, enum)
+
+
+def made_attribute(cx: FnCtxt, e: ast.expr, base: Type) -> Type | None:
+    kind = distinct_of(cx, base)
+    if isinstance(e, ast.Attribute) and kind is not None:
+        return distinct_attribute(cx, e, base, kind)
+    getter = getter_of(cx, e, base)
+    if isinstance(e, ast.Subscript) and method_named(cx, base, "__getitem__") is not None:
+        return item_call(cx, e, base)
+    if not isinstance(e, ast.Attribute):
+        return None
+    if getter is not None:
+        return rewrite_lent(cx, e, operator_call(cx, e, e.attr, [e.value], base)[0])
+    return value_attribute(cx, e, base)
+
+
+def value_attribute(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type | None:
+    if isinstance(base, OpaqueT):
+        return opaque_attribute(cx, e, base)
+    if base == EXCEPTION or exception_object(cx, e, base):
+        return exception_attribute(cx, e, base)
+    return enum_attribute(cx, e, base) if isinstance(base, EnumT) else number_attribute(cx, e, base)
+
+
+def opaque_attribute(cx: FnCtxt, e: ast.Attribute, base: OpaqueT) -> Type | None:
+    rules = base.rules
+    if reads_property(e, base):
+        return rewritten_call(cx, e, called_method(e.value, rules.properties[e.attr], [], e))
+    if not rules.attributes or e.attr in rules.fields:
+        return None
+    step = rules.attributes.get(e.attr)
+    if step is None:
+        has = rules.holds or f"a {base.name} has {' and '.join(f'`{name}`' for name in rules.attributes)}"
+        raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"{has}, not `{e.attr}`")
+    cx.enter.expr(cx, e.value, None, Mode.READ)
+    return step[0]
+
+
+def item_call(cx: FnCtxt, e: ast.Subscript, base: Type) -> Type:
+    if isinstance(e.slice, ast.Slice):
+        raise error_at(e, Code.INVALID_INDEX, "`__getitem__` takes one key, not a slice")
+    call, _ = operator_call(cx, e, "__getitem__", [e.value, e.slice], base)
+    cx.fresh_subscripts.add(e)
+    return rewrite_lent(cx, e, call)
+
+
+def rewrite_lent(cx: FnCtxt, e: ast.expr, call: ast.Call) -> Type:
+    cx.lookups |= {e} if call in cx.lookups else set()
+    return rewrite_as(cx, e, Rewrite(call))
+
+
+def enum_member(cx: FnCtxt, e: ast.Attribute, enum: Enumeration) -> Type:
+    if e.attr not in enum.members:
+        raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"`{enum.name}` has no member `{e.attr}`")
+    if not isinstance(e.ctx, ast.Load):
+        raise error_at(e, Code.INVALID_ASSIGNMENT, f"`{enum.name}.{e.attr}` is a member and cannot be changed")
+    cx.members[e] = enum.members.index(e.attr)
+    return EnumT(enum.name)
+
+
+def enum_attribute(cx: FnCtxt, e: ast.Attribute, base: EnumT) -> Type:
+    made = enum_property(cx, e, base)
+    if made is not None:
+        return made
+    if e.attr not in ("name", "value"):
+        raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"an enum member has `name` and `value`, not `{e.attr}`")
+    cx.enter.expr(cx, e.value, None, Mode.READ)
+    return STR if e.attr == "name" else cx.enums[base.name].value_type()
+
+
+def index_bounds(cx: FnCtxt, e: ast.Subscript, kind: str) -> None:
+    slice_bounds(cx, e.slice, kind)
+    cx.fresh_subscripts.add(e)
+
+
+def number_attribute(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type | None:
+    table = INT_METHODS if base == INT else FLOAT_METHODS
+    if base not in (INT, FLOAT) or not isinstance(e.ctx, ast.Load) or f"${e.attr}" not in table:
+        return None
+    call = called_method(e.value, f"${e.attr}", [], e)
+    return rewritten_call(cx, e, call)

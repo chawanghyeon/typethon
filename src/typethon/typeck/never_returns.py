@@ -18,7 +18,8 @@ from typethon.diagnostics.errors import (
 from typethon.middle.program import INIT, FnDef, Func, shown_name
 from typethon.middle.types import NEVER, NONE, BoxFnT, ClosureT, CoroT, FnT, Type, diverges
 from typethon.syntax.astutil import is_none, may_fall_off, own_nodes, source_text
-from typethon.typeck.context import CheckContext, Narrowed
+from typethon.typeck.lineage import lineage
+from typethon.typeck.state import FnCtxt, Narrowed
 
 
 def covers(outer: Span, inner: Span) -> bool:
@@ -42,99 +43,106 @@ def written_name(func: str) -> str:
     return f"{owner.partition('[')[0]}.{name}" if owner else name
 
 
-class NeverReturns(CheckContext):
-    doubted: dict[Span, str]
+def require_ending(e: ast.expr, t: Type, expected: Type | None) -> None:
+    if diverges(expected) and isinstance(t, FnT | ClosureT | BoxFnT) and not diverges(t):
+        raise error_at(
+            e,
+            Code.INVALID_ARGUMENT_TYPE,
+            f"`{source_text(e)}` may return, and this parameter takes a function that never returns",
+            help_only("pass a function annotated `-> NoReturn`"),
+        )
 
-    def start_never(self) -> None:
-        self.never, self.unended, self.doubted = set(), {}, {}
 
-    def require_ending(self, e: ast.expr, t: Type, expected: Type | None) -> None:
-        if diverges(expected) and isinstance(t, FnT | ClosureT | BoxFnT) and not diverges(t):
-            raise error_at(
-                e,
-                Code.INVALID_ARGUMENT_TYPE,
-                f"`{source_text(e)}` may return, and this parameter takes a function that never returns",
-                help_only("pass a function annotated `-> NoReturn`"),
-            )
+def refuse_return(func: Func, s: ast.Return) -> None:
+    if diverges(func.ret):
+        raise error_at(
+            s,
+            Code.INVALID_RETURN_TYPE,
+            f"`{shown_name(func.name)}` must never return, but it returns here",
+            help_only("end this path in a `raise` or an exit, or annotate the function with the type it returns"),
+        )
 
-    def refuse_return(self, func: Func, s: ast.Return) -> None:
-        if diverges(func.ret):
-            raise error_at(
-                s,
-                Code.INVALID_RETURN_TYPE,
-                f"`{shown_name(func.name)}` must never return, but it returns here",
-                help_only("end this path in a `raise` or an exit, or annotate the function with the type it returns"),
-            )
 
-    def result_without_value(self, func: Func) -> Type:
-        ends = not comes_back(func.node) and not may_fall_off(func.node.body, self.never)
-        t = NEVER if ends and func.owner not in self.open_names else NONE
-        return self.returning(func, t)
+def result_without_value(cx: FnCtxt, func: Func) -> Type:
+    ends = not comes_back(func.node) and not may_fall_off(func.node.body, cx.never)
+    t = NEVER if ends and func.owner not in cx.open_names else NONE
+    return returning(func, t)
 
-    def returning(self, func: Func, t: Type) -> Type:
-        return CoroT(func.ret.func, t) if isinstance(func.ret, CoroT) else t
 
-    def target_function(self, e: ast.expr | None) -> str | None:
-        target = self.calls.get(e) if isinstance(e, ast.Call) else None
-        return target.name if isinstance(target, FnDef) else None
+def returning(func: Func, t: Type) -> Type:
+    return CoroT(func.ret.func, t) if isinstance(func.ret, CoroT) else t
 
-    def called_last(self, body: list[ast.stmt]) -> str | None:
-        value = body[-1].value if body and isinstance(body[-1], ast.Expr) else None
-        return self.target_function(value.value if isinstance(value, ast.Await) else value)
 
-    def note_unended(self, body: list[ast.stmt], other: Narrowed | None) -> None:
-        name = self.called_last(body)
-        if name is not None and other is not None:
-            func = self.current().name
-            self.unended.update({(func, key): name for key in other if key not in self.narrowed})
+def target_function(cx: FnCtxt, e: ast.expr | None) -> str | None:
+    target = cx.calls.get(e) if isinstance(e, ast.Call) else None
+    return target.name if isinstance(target, FnDef) else None
 
-    def doubt(self, e: ast.expr, key: str) -> None:
-        name = self.unended.get((self.current().name, key))
-        if name is not None:
-            self.doubted[span_of(e)] = name
 
-    def advised(self, e: CompileError) -> CompileError:
-        return CompileError(*map(self.with_ending_fix, e.diagnostics)) if self.doubted else e
+def called_last(cx: FnCtxt, body: list[ast.stmt]) -> str | None:
+    value = body[-1].value if body and isinstance(body[-1], ast.Expr) else None
+    return target_function(cx, value.value if isinstance(value, ast.Await) else value)
 
-    def with_ending_fix(self, d: Diagnostic) -> Diagnostic:
-        name = next((name for span, name in self.doubted.items() if covers(d.span, span)), None)
-        func = None if name is None or "None" not in d.message else self.funcs.get(name)
-        if func is None:
-            return d
-        self.check_aside(func)
-        return replace(d, fix=self.ending_fixes().get(func.name, d.fix))
 
-    def ending_fixes(self) -> dict[str, Fix]:
-        silent = {name: f for name, f in self.funcs.items() if name in self.checked and says_none(f)}
-        found: dict[str, Fix] = {}
-        while True:
-            never = self.never | self.calls_of(found)
-            more = {
-                name: self.ending_fix(func)
-                for name, func in silent.items()
-                if name not in found and not may_fall_off(func.node.body, never) and not self.redefined(func)
-            }
-            if not more:
-                return found
-            found |= more
+def note_unended(cx: FnCtxt, body: list[ast.stmt], other: Narrowed | None) -> None:
+    name = called_last(cx, body)
+    if name is not None and other is not None:
+        func = cx.current().name
+        cx.unended.update({(func, key): name for key in other if key not in cx.narrowed})
 
-    def calls_of(self, found: dict[str, Fix]) -> set[ast.expr]:
-        if not found:
-            return set()
-        calls: set[ast.expr] = {e for e, t in self.calls.items() if isinstance(t, FnDef) and t.name in found}
-        return calls | {e for e in self.types if isinstance(e, ast.Await) and e.value in calls}
 
-    def redefined(self, func: Func) -> bool:
-        if func.owner is None:
-            return False
-        method = func.name.rpartition(".")[2]
-        related = [c for c in self.classes if c in self.lineage(func.owner) or func.owner in self.lineage(c)]
-        found = [self.funcs[f"{c}.{method}"] for c in related if f"{c}.{method}" in self.funcs]
-        return any(span_of(f.node) != span_of(func.node) for f in found)
+def doubt(cx: FnCtxt, e: ast.expr, key: str) -> None:
+    name = cx.unended.get((cx.current().name, key))
+    if name is not None:
+        cx.doubted[span_of(e)] = name
 
-    def ending_fix(self, func: Func) -> Fix:
-        returns = func.node.returns
-        assert returns is not None
-        name = written_name(shown_name(func.name))
-        message = f"annotate `{name}` `-> NoReturn`, as no path returns from it"
-        return Fix(message, Applicability.SAFE, (replaced(returns, "NoReturn"),), (("typing", "NoReturn"),))
+
+def advised(cx: FnCtxt, e: CompileError) -> CompileError:
+    return CompileError(*(with_ending_fix(cx, d) for d in e.diagnostics)) if cx.doubted else e
+
+
+def with_ending_fix(cx: FnCtxt, d: Diagnostic) -> Diagnostic:
+    name = next((name for span, name in cx.doubted.items() if covers(d.span, span)), None)
+    func = None if name is None or "None" not in d.message else cx.funcs.get(name)
+    if func is None:
+        return d
+    cx.enter.check_aside(cx, func)
+    return replace(d, fix=ending_fixes(cx).get(func.name, d.fix))
+
+
+def ending_fixes(cx: FnCtxt) -> dict[str, Fix]:
+    silent = {name: f for name, f in cx.funcs.items() if name in cx.checked and says_none(f)}
+    found: dict[str, Fix] = {}
+    while True:
+        never = cx.never | calls_of(cx, found)
+        more = {
+            name: ending_fix(func)
+            for name, func in silent.items()
+            if name not in found and not may_fall_off(func.node.body, never) and not redefined(cx, func)
+        }
+        if not more:
+            return found
+        found |= more
+
+
+def calls_of(cx: FnCtxt, found: dict[str, Fix]) -> set[ast.expr]:
+    if not found:
+        return set()
+    calls: set[ast.expr] = {e for e, t in cx.calls.items() if isinstance(t, FnDef) and t.name in found}
+    return calls | {e for e in cx.types if isinstance(e, ast.Await) and e.value in calls}
+
+
+def redefined(cx: FnCtxt, func: Func) -> bool:
+    if func.owner is None:
+        return False
+    method = func.name.rpartition(".")[2]
+    related = [c for c in cx.classes if c in lineage(cx, func.owner) or func.owner in lineage(cx, c)]
+    found = [cx.funcs[f"{c}.{method}"] for c in related if f"{c}.{method}" in cx.funcs]
+    return any(span_of(f.node) != span_of(func.node) for f in found)
+
+
+def ending_fix(func: Func) -> Fix:
+    returns = func.node.returns
+    assert returns is not None
+    name = written_name(shown_name(func.name))
+    message = f"annotate `{name}` `-> NoReturn`, as no path returns from it"
+    return Fix(message, Applicability.SAFE, (replaced(returns, "NoReturn"),), (("typing", "NoReturn"),))

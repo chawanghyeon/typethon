@@ -5,7 +5,7 @@ from typethon.diagnostics.errors import error_at
 from typethon.middle.library import Library, Site, one_argument
 from typethon.middle.types import INT, STR, JsonRules, Mode, OpaqueRules, Step, Type, ValueT
 from typethon.syntax.astutil import placed
-from typethon.typeck.methods import no_keywords
+from typethon.typeck.arguments import no_keywords
 
 NAMESPACES = {"NAMESPACE_DNS": 0, "NAMESPACE_URL": 1, "NAMESPACE_OID": 2, "NAMESPACE_X500": 3}
 SHOWN: dict[str, Step] = {"str": (STR, "tt_uuid_str({0})"), "repr": (STR, "tt_uuid_repr({0})")}

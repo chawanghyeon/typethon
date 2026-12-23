@@ -1,26 +1,21 @@
 import ast
 import sys
-from collections.abc import Iterable
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import error_at
 from typethon.lowering.keywords import matched_call
 from typethon.middle.natives import Native
-from typethon.middle.program import CallTarget, Extern, Intrinsic, Rewrite
+from typethon.middle.program import Extern, Intrinsic
 from typethon.middle.types import BOOL, BYTES, FLOAT, INT, STR, Mode, TupleT, Type, show
 from typethon.syntax.arguments import Parameters
-from typethon.syntax.astutil import called_method, placed, string_literal, write_as
-from typethon.typeck.context import CheckContext
+from typethon.syntax.astutil import placed, string_literal
+from typethon.typeck.arguments import extern, read_all, typed_arguments
+from typethon.typeck.method_calls import receive
+from typethon.typeck.state import FnCtxt
 
 BYTE_ORDERS = {"little": 1, "big": 0}
 BYTES_ARGUMENTS = ["length", "byteorder", "signed"]
 FROM_ARGUMENTS = ["bytes", "byteorder", "signed"]
-MAKETRANS = (
-    "`str.maketrans` is written inside the call of `translate`, as `s.translate(str.maketrans(a, b))`, "
-    "because CPython's table is a dict of numbers that typethon does not build"
-)
-
-
 INT_METHODS: dict[str, Native] = {
     "bit_length": Native((), INT, "tt_int_bit_length"),
     "bit_count": Native((), INT, "tt_int_bit_count"),
@@ -57,96 +52,63 @@ def byte_order(node: ast.expr | None) -> int:
     )
 
 
-class NumberMethods(CheckContext):
-    calls: dict[ast.Call, CallTarget]
-    arguments: dict[ast.Call, list[ast.expr]]
-    receivers: set[ast.Call]
+def int_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
+    return number_method(cx, e, f, recv, INT_METHODS)
 
-    def int_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
-        return self.number_method(e, f, name, recv, INT_METHODS)
 
-    def float_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
-        return self.number_method(e, f, name, recv, FLOAT_METHODS)
+def float_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
+    return number_method(cx, e, f, recv, FLOAT_METHODS)
 
-    def number_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: Type, table: dict[str, Native]) -> Type:
-        self.receive(f.value, recv, Mode.READ)
-        what = f"`{name}`"
-        if name == RATIO:
-            self.args(e, [], what)
-            self.calls[e] = Intrinsic.AS_INTEGER_RATIO
-            return TupleT((INT, INT))
-        if name == "to_bytes":
-            return self.int_to_bytes(e, what)
-        if name not in table:
-            raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"`{show(recv)}` has no method `{name}` in typethon")
-        sig = table[name]
-        self.read_all(e, sig.params, what)
-        return self.extern(e, sig)
 
-    def byte_arguments(self, e: ast.Call, names: list[str], first: Type, what: str) -> None:
-        if len(e.args) > 2:
-            raise error_at(
-                e,
-                Code.INVALID_ARGUMENTS,
-                f"{what} takes two positional arguments, and `signed` by keyword, as CPython's does",
-            )
-        given = matched_call(e, Parameters(names, 2, required=names[:1]), what).given
-        order = placed(ast.Constant(byte_order(given.get("byteorder"))), e)
-        signed = given.get("signed") or placed(ast.Constant(False), e)
-        self.arguments[e] = [given[names[0]], order, signed]
-        self.args(e, [(first, Mode.READ), (INT, Mode.READ), (BOOL, Mode.READ)], what)
+def number_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type, table: dict[str, Native]) -> Type:
+    receive(cx, f.value, recv, Mode.READ)
+    name, what = f.attr, f"`{f.attr}`"
+    if name == RATIO:
+        typed_arguments(cx, e, [], what)
+        cx.calls[e] = Intrinsic.AS_INTEGER_RATIO
+        return TupleT((INT, INT))
+    if name == "to_bytes":
+        return int_to_bytes(cx, e, what)
+    if name not in table:
+        raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"`{show(recv)}` has no method `{name}` in typethon")
+    sig = table[name]
+    read_all(cx, e, sig.params, what)
+    return extern(cx, e, sig)
 
-    def int_to_bytes(self, e: ast.Call, what: str) -> Type:
-        self.byte_arguments(e, BYTES_ARGUMENTS, INT, what)
-        self.calls[e] = Extern("tt_int_to_bytes")
-        return BYTES
 
-    def int_static(self, e: ast.Call, f: ast.Attribute) -> Type:
-        if f.attr != "from_bytes":
-            raise error_at(
-                f, Code.UNRESOLVED_ATTRIBUTE, f"`int.{f.attr}` is not supported; typethon has `int.from_bytes`"
-            )
-        self.byte_arguments(e, FROM_ARGUMENTS, BYTES, "`int.from_bytes`")
-        self.calls[e] = Extern("tt_int_from_bytes")
-        return INT
-
-    def float_static(self, e: ast.Call, f: ast.Attribute) -> Type:
-        if f.attr != "fromhex":
-            raise error_at(
-                f, Code.UNRESOLVED_ATTRIBUTE, f"`float.{f.attr}` is not supported; typethon has `float.fromhex`"
-            )
-        if e.keywords:
-            raise error_at(e, Code.INVALID_ARGUMENTS, "`float.fromhex` takes no keyword arguments")
-        self.args(e, [(STR, Mode.READ)], "`float.fromhex`")
-        self.calls[e] = Extern("tt_float_fromhex")
-        return FLOAT
-
-    def str_static(self, e: ast.Call, f: ast.Attribute) -> Type:
-        if f.attr == "maketrans":
-            raise error_at(f, Code.UNSUPPORTED_SYNTAX, MAKETRANS, help_only("write `s.translate(str.maketrans(a, b))`"))
+def byte_arguments(cx: FnCtxt, e: ast.Call, names: list[str], first: Type, what: str) -> None:
+    if len(e.args) > 2:
         raise error_at(
-            f,
-            Code.UNRESOLVED_ATTRIBUTE,
-            f"`str.{f.attr}` is not supported; call the method on a string",
-            help_only(f"write `text.{f.attr}(...)`"),
+            e,
+            Code.INVALID_ARGUMENTS,
+            f"{what} takes two positional arguments, and `signed` by keyword, as CPython's does",
         )
+    given = matched_call(e, Parameters(names, 2, required=names[:1]), what).given
+    order = placed(ast.Constant(byte_order(given.get("byteorder"))), e)
+    signed = given.get("signed") or placed(ast.Constant(False), e)
+    cx.arguments[e] = [given[names[0]], order, signed]
+    typed_arguments(cx, e, [(first, Mode.READ), (INT, Mode.READ), (BOOL, Mode.READ)], what)
 
-    def number_attribute(self, e: ast.Attribute, base: Type) -> Type | None:
-        table = INT_METHODS if base == INT else FLOAT_METHODS
-        if base not in (INT, FLOAT) or not isinstance(e.ctx, ast.Load) or f"${e.attr}" not in table:
-            return None
-        call = called_method(e.value, f"${e.attr}", [], e)
-        return self.rewritten_call(e, call)
 
-    def extern(self, e: ast.Call, found: Native) -> Type:
-        self.calls[e] = Extern(found.c)
-        return found.result
+def int_to_bytes(cx: FnCtxt, e: ast.Call, what: str) -> Type:
+    byte_arguments(cx, e, BYTES_ARGUMENTS, INT, what)
+    cx.calls[e] = Extern("tt_int_to_bytes")
+    return BYTES
 
-    def rewritten_call(self, e: ast.expr, call: ast.Call) -> Type:
-        write_as(call, e)
-        t = self.expr(call, None, Mode.OWN)
-        self.rewrites[e] = Rewrite(call)
-        return t
 
-    def read_all(self, e: ast.Call, params: Iterable[Type], what: str) -> None:
-        self.args(e, [(p, Mode.READ) for p in params], what)
+def int_static(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
+    if f.attr != "from_bytes":
+        raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"`int.{f.attr}` is not supported; typethon has `int.from_bytes`")
+    byte_arguments(cx, e, FROM_ARGUMENTS, BYTES, "`int.from_bytes`")
+    cx.calls[e] = Extern("tt_int_from_bytes")
+    return INT
+
+
+def float_static(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
+    if f.attr != "fromhex":
+        raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"`float.{f.attr}` is not supported; typethon has `float.fromhex`")
+    if e.keywords:
+        raise error_at(e, Code.INVALID_ARGUMENTS, "`float.fromhex` takes no keyword arguments")
+    typed_arguments(cx, e, [(STR, Mode.READ)], "`float.fromhex`")
+    cx.calls[e] = Extern("tt_float_fromhex")
+    return FLOAT
