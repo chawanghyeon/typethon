@@ -32,7 +32,12 @@ GROUPS = (*CODECS.values(), "plain", "wide")
 ASCII = bytes(range(128))
 SPECIAL = {"aliases", "idna", "mbcs", "oem", "punycode", "raw_unicode_escape", "undefined", "unicode_escape"}
 
-IMPORTS = "from collections.abc import Iterator\nfrom typing import Any, Self\nfrom urllib.parse import quote_plus\n"
+IMPORTS = """
+from collections.abc import Iterator
+from typing import Any, Self
+from urllib.parse import quote_plus
+from typethon import own
+"""
 
 CORE = r"""
 class HttpRaw:

@@ -119,7 +119,8 @@ def add_method(t: Table) -> list[str]:
     names = ", ".join(c.name for c in t.columns)
     marks = ", ".join("?" for _ in t.columns)
     insert = f"INSERT INTO {t.name} ({names}) VALUES ({marks})"
-    lines = [f"def sql_add(self, {SESSION}) -> None:", *insert_lines(t)]
+    receiver = "self: inout[Self]" if t.key.optional else "self"
+    lines = [f"def sql_add({receiver}, {SESSION}) -> None:", *insert_lines(t)]
     lines += [f"    stored: {row_hint(t)} = {lookup(t, f'self.{t.key.name}')}", "    if not stored:"]
     lines += [f"        session.conn.execute({insert!r}, {values_of(t.columns, 'self')})", "        return"]
     return [*lines, "    old = stored[0]", *update_lines(t)]
@@ -127,7 +128,7 @@ def add_method(t: Table) -> list[str]:
 
 def refresh_method(t: Table) -> list[str]:
     lines = [
-        f"def sql_refresh(self, {SESSION}) -> None:",
+        f"def sql_refresh(self: inout[Self], {SESSION}) -> None:",
         f"    found: {row_hint(t)} = {lookup(t, f'self.{t.key.name}')}",
     ]
     lines += ["    if not found:", "        raise InvalidRequestError('Could not refresh instance: the row is gone')"]

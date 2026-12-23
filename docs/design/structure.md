@@ -304,10 +304,10 @@ B1 is first. B2 to B6 run together, where B2 leaves the files of B5 and B6 to th
 
 | step | files | deletes | verified by | status |
 |---|---|---|---|---|
-| B1 a written `inout` takes a temporary; a walked parameter may have a mode | `typeck/callee.py`, `typeck/check.py`, `lowering/walks.py` | `Param.inferred` in `passed` | `tests/ui/ownership`, new run case | todo |
-| B2 contracts by hand in the compiler's own typethon source, `inout` and `own` (p, four agents) | `library/`; preludes in `stdlib/`; those in `web/` and `models/`; generators such as `models/source.py` | nothing | same C; no learned mode for a library name | todo |
-| B3 `shared` settled in the borrow checker (p) | `mir/borrowck.py`, `mir/effects.py` | `shared` | same C, run count | todo |
-| B4 temporaries for repeated reads (p) | `lowering/unpacking.py`, `choices.py`, `lower.py`, `stores.py` | `computed`, `Lowered.doubled` | `tests/run`, `bench/run.py` | todo |
+| B1 a written `inout` takes a temporary; a walked parameter may have a mode | `typeck/callee.py`, `typeck/check.py`, `lowering/walks.py` | `Param.inferred` in `passed` | `tests/ui/ownership`, new run case | done: a written `inout` takes a new value; walking a linked structure while changing it compiles |
+| B2 contracts by hand in the compiler's own typethon source, `inout` and `own` (p, four agents) | `library/`; preludes in `stdlib/`; those in `web/` and `models/`; generators such as `models/source.py` | nothing | same C; no learned mode for a library name | done: C of 1,852 of 1,861 programs unchanged, the rest differ in line numbers, one copy less and the order of temporaries |
+| B3 `shared` settled in the borrow checker (p) | `mir/borrowck.py`, `mir/effects.py` | `shared` | same C, run count | done: same C |
+| B4 temporaries for repeated reads (p) | `lowering/unpacking.py`, `choices.py`, `lower.py`, `stores.py` | `computed`, `Lowered.doubled` | `tests/run`, `bench/run.py` | done without a temporary for every repeated read: only where a class of the program defines the operator, so C is unchanged |
 | B5 a route's writer chosen after types (p) | `web/handlers.py`, `collect.py`, `program.py`, `typeck/web_calls.py` | `reshaped` | `tests/web` | todo |
 | B6 `TypedDict` in the checker, `update` as field stores (p) | `typeck/typed_dict_calls.py`, `models/typed_dicts.py`, `middle/typed_keys.py` | `keyed`, its rewrite before types | 17 files that use it | todo |
 | B7 parse and join once | `driver.py`, `resolve/project.py` | file reads inside the loops | same C, time | todo |

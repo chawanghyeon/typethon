@@ -241,7 +241,9 @@ class BcryptHasher:
 
 
 class PasswordHash:
-    def __init__(self, first: str, second: str, argon: Argon2Hasher, bcrypt_hasher: BcryptHasher) -> None:
+    def __init__(
+        self, first: str, second: str, argon: own[Argon2Hasher], bcrypt_hasher: own[BcryptHasher]
+    ) -> None:
         self.first = first
         self.second = second
         self.argon = argon

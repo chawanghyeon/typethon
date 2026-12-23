@@ -50,6 +50,8 @@ NATIVES: Natives = {
 IMPORTS = {
     "dataclass": "from dataclasses import dataclass",
     "TypeVar": "from typing import TypeVar",
+    "Self": "from typing import Self",
+    "inout": "from typethon import inout",
 }
 COMMON = 'typethon_T = TypeVar("typethon_T")'
 
@@ -61,7 +63,7 @@ class _hashlib_HASH:
     block_size: int
     data: bytes
 
-    def update(self, data: bytes) -> None:
+    def update(self: inout[Self], data: bytes) -> None:
         self.data += data
 
     def digest(self) -> bytes:
@@ -95,7 +97,7 @@ class _hmac_HMAC:
     digest_size: int
     block_size: int
 
-    def update(self, msg: bytes) -> None:
+    def update(self: inout[Self], msg: bytes) -> None:
         self.data += msg
 
     def digest(self) -> bytes:

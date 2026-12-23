@@ -600,7 +600,7 @@ def updated_text(decl: ModelDecl) -> str:
 
 
 def sqlmodel_update_text(decl: ModelDecl) -> str:
-    head = "def sqlmodel_update(self, update: JsonValue) -> None:"
+    head = "def sqlmodel_update(self: inout[Self], update: JsonValue) -> None:"
     return "\n".join([head, *update_lines(decl), "    pass"])
 
 

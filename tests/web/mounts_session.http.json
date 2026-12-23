@@ -1,0 +1,10 @@
+[
+  {"method": "GET", "path": "/"},
+  {"method": "GET", "path": "/shop/basket"},
+  {"method": "GET", "path": "/shop/add/tea", "jar": true},
+  {"method": "GET", "path": "/shop/add/tea", "jar": true},
+  {"method": "GET", "path": "/shop/add/jam", "jar": true},
+  {"method": "GET", "path": "/shop/basket", "jar": true},
+  {"method": "GET", "path": "/", "jar": true},
+  {"method": "GET", "path": "/shop/missing", "jar": true}
+]

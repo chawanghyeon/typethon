@@ -11,7 +11,8 @@ CLASS = "_random_Random"
 NEGATIVE_BITS = "number of bits must be non-negative" if PYTHON < 314 else "Cannot convert negative int"
 MEMBERS = ("Random", "SystemRandom")
 HEADER = """
-from typing import TypeVar
+from typing import Self, TypeVar
+from typethon import inout
 
 _random_T = TypeVar("_random_T")
 """
@@ -24,7 +25,7 @@ class _random_Random:
         self.gauss_next = 0.0
         self.seed(x)
 
-    def seed(self, a: int | None = None) -> None:
+    def seed(self: inout[Self], a: int | None = None) -> None:
         if a is None:
             self.seed_by_key([random.getrandbits(32), random.getrandbits(30)])
         else:
@@ -36,7 +37,7 @@ class _random_Random:
                 self.seed_by_key([n & 4294967295])
         self.has_gauss = False
 
-    def seed_by_key(self, key: list[int]) -> None:
+    def seed_by_key(self: inout[Self], key: list[int]) -> None:
         self.mt[0] = 19650218
         for i in range(1, 624):
             p = self.mt[i - 1]
@@ -72,7 +73,7 @@ class _random_Random:
         y = (self.mt[a] & 2147483648) | (self.mt[b] & 2147483647)
         return (y >> 1) ^ (2567483615 if (y & 1) != 0 else 0)
 
-    def next32(self) -> int:
+    def next32(self: inout[Self]) -> int:
         if self.pos >= 624:
             for kk in range(227):
                 self.mt[kk] = self.mt[kk + 397] ^ self.twist(kk, kk + 1)
@@ -88,19 +89,19 @@ class _random_Random:
         y = y ^ (y >> 18)
         return y
 
-    def random(self) -> float:
+    def random(self: inout[Self]) -> float:
         a = self.next32() >> 5
         b = self.next32() >> 6
         return (float(a) * 67108864.0 + float(b)) * (1.0 / 9007199254740992.0)
 
-    def bits(self, k: int) -> int:
+    def bits(self: inout[Self], k: int) -> int:
         if k <= 32:
             return self.next32() >> (32 - k)
         low = self.next32()
         high = self.next32() >> (64 - k)
         return low | (high << 32)
 
-    def getrandbits(self, k: int) -> int:
+    def getrandbits(self: inout[Self], k: int) -> int:
         if k < 0:
             raise ValueError("@NEGATIVE_BITS@")
         if k > 63:
@@ -110,7 +111,7 @@ class _random_Random:
             return 0
         return self.bits(k)
 
-    def below(self, n: int) -> int:
+    def below(self: inout[Self], n: int) -> int:
         k = 0
         t = n
         while t > 0:
@@ -121,7 +122,7 @@ class _random_Random:
             r = self.bits(k)
         return r
 
-    def randrange(self, start: int, stop: int | None = None, step: int = 1) -> int:
+    def randrange(self: inout[Self], start: int, stop: int | None = None, step: int = 1) -> int:
         if stop is None:
             if step != 1:
                 raise TypeError("Missing a non-None stop argument")
@@ -141,14 +142,14 @@ class _random_Random:
             @STEP_MANY@
         return start + step * self.below(n)
 
-    def randint(self, a: int, b: int) -> int:
+    def randint(self: inout[Self], a: int, b: int) -> int:
         @RANDINT@
         return self.randrange(a, b + 1)
 
-    def uniform(self, a: float, b: float) -> float:
+    def uniform(self: inout[Self], a: float, b: float) -> float:
         return a + (b - a) * self.random()
 
-    def gauss(self, mu: float = 0.0, sigma: float = 1.0) -> float:
+    def gauss(self: inout[Self], mu: float = 0.0, sigma: float = 1.0) -> float:
         z = 0.0
         if self.has_gauss:
             z = self.gauss_next
@@ -161,17 +162,17 @@ class _random_Random:
             self.has_gauss = True
         return mu + z * sigma
 
-    def choice(self, seq: list[_random_T]) -> _random_T:
+    def choice(self: inout[Self], seq: list[_random_T]) -> _random_T:
         if len(seq) == 0:
             raise IndexError("Cannot choose from an empty sequence")
         return seq[self.below(len(seq))]
 
-    def shuffle(self, x: list[_random_T]) -> None:
+    def shuffle(self: inout[Self], x: inout[list[_random_T]]) -> None:
         for i in range(len(x) - 1, 0, -1):
             j = self.below(i + 1)
             x[i], x[j] = x[j], x[i]
 
-    def picks(self, n: int, k: int) -> list[int]:
+    def picks(self: inout[Self], n: int, k: int) -> list[int]:
         setsize = 21
         if k > 5:
             setsize += 1 << (2 * math.ceil(math.log(float(k * 3)) / math.log(4.0)))
@@ -192,7 +193,7 @@ class _random_Random:
             out.append(j)
         return out
 
-    def sample(self, population: list[_random_T], k: int) -> list[_random_T]:
+    def sample(self: inout[Self], population: list[_random_T], k: int) -> list[_random_T]:
         if k < 0 or k > len(population):
             raise ValueError("Sample larger than population or is negative")
         return [population[i] for i in self.picks(len(population), k)]

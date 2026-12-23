@@ -248,7 +248,15 @@ class _SettingsSource:
             return (True, self.dotenv[key], "DotEnvSettingsSource")
         return (False, "", "")
 
-    def add(self, skip: bool, names: list[str], keys: list[str], complex_field: bool, strict: bool, label: str) -> None:
+    def add(
+        self: inout[Self],
+        skip: bool,
+        names: list[str],
+        keys: list[str],
+        complex_field: bool,
+        strict: bool,
+        label: str,
+    ) -> None:
         if skip:
             return
         for i in range(len(names)):
@@ -258,7 +266,7 @@ class _SettingsSource:
                 self.parts.append(json.dumps(keys[i]) + ": " + value)
                 return
 
-    def extras(self, known: list[str]) -> None:
+    def extras(self: inout[Self], known: list[str]) -> None:
         for part in _settings_extras(self.dotenv, known):
             self.parts.append(part)
 

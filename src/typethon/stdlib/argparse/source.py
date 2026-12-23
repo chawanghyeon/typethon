@@ -13,6 +13,7 @@ from typethon.stdlib.argparse.collect import (
     CONV_INT,
     CONV_PATH,
     CONV_STR,
+    MODES,
     PLAIN_SPEC,
     Collected,
     FuncRef,
@@ -153,6 +154,7 @@ class Builder:
         self.chains: list[str] = []
         self.wrappers: dict[tuple[str, int], str] = {}
         self.dispatch: dict[str, list[str]] = {}
+        self.modes: dict[str, set[str | None]] = {}
         self.dispatch_names: dict[str, str] = {}
         self.parents: dict[int, tuple[int, str, list[str]]] = {}
         self.strict: Strict = {}
@@ -523,6 +525,7 @@ class Builder:
                 functions = self.dispatch.setdefault(key, [])
                 if value.name not in functions:
                     functions.append(value.name)
+                self.modes.setdefault(key, set()).add(value.mode)
                 text, ann = str(functions.index(value.name) + 1), "int"
                 default = "0" if self.chains[p] else text
             elif isinstance(value, bool | int | float | str):
@@ -643,7 +646,9 @@ class Builder:
             raise self.refuse(self.found.roots[1], "`set_defaults(func=...)` is supported with one parser in a program")
         for dest, functions in self.dispatch.items():
             names[dest] = f"_argp_call_{dest}"
-            lines += ["", f"def _argp_call_{dest}(args: {namespaces[0]}) -> None:"]
+            mode = next((mode for mode in MODES if mode in self.modes[dest]), None)
+            given = namespaces[0] if mode is None else f"{mode}[{namespaces[0]}]"
+            lines += ["", f"def _argp_call_{dest}(args: {given}) -> None:"]
             for k, function in enumerate(functions):
                 lines += [f"    if args.{dest} == {k + 1}:", f"        {function}(args)", "        return"]
             lines += [f"    raise AttributeError(\"'Namespace' object has no attribute '{dest}'\")", ""]

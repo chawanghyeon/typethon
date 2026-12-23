@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Final, Self
 
-from typethon import inout
+from typethon import inout, own
 
 TABLE: Final = 0
 ARRAY: Final = 1
@@ -118,7 +118,7 @@ class Flags:
         else:
             self.own[node] = self.own[node] | flag
 
-    def add_pending(self: inout[Self], key: list[str], flag: int) -> None:
+    def add_pending(self: inout[Self], key: own[list[str]], flag: int) -> None:
         self.pending_keys.append(key)
         self.pending_flags.append(flag)
 

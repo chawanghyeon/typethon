@@ -43,7 +43,18 @@ from typethon.web.generators import streamed_route
 from typethon.web.gzip import GZIP_PRELUDE
 from typethon.web.handlers import Handling, handler_of, socket_handler_of
 from typethon.web.inline import Expansion, bound_names, expanded, typed, yielded_name
-from typethon.web.middleware import CALL, call_name, installs, layer_name, socket_verdicts, stacked_layers, streams_live
+from typethon.web.middleware import (
+    CALL,
+    call_name,
+    changes_mounted,
+    changes_request,
+    installs,
+    layer_name,
+    request_type,
+    socket_verdicts,
+    stacked_layers,
+    streams_live,
+)
 from typethon.web.names import ENTRY, V, made, w
 from typethon.web.params import ANY, BODY_KINDS, FORM_KINDS, Function, Unit, cache_key, is_mutable, leaf
 from typethon.web.prelude import (
@@ -93,7 +104,7 @@ LAYERED_APP = (
     "async def {call}({request}: WebRequest) -> WebResponse:\n"
     "    await {inner}({request})\n"
     "    return {taken}({request})\n"
-    "async def {app}({request}: WebRequest, {n}: int) -> None:\n"
+    "async def {app}({request}: {kind}, {n}: int) -> None:\n"
     "    try:\n"
     "        {made} = await {layer}({request})\n"
     "        {send}({request}, {made})\n"
@@ -523,8 +534,8 @@ def route_lines(program: WebProgram, app: WebApp, depth: str) -> list[str]:
 
 
 def dispatch_source(program: WebProgram) -> str:
-    n = f"{V}n"
-    lines = [f"async def {V}dispatch({REQUEST}: WebRequest) -> None:", f"    {n}: int = {w('match')}({REQUEST})"]
+    n, kind = f"{V}n", request_type(changes_mounted(program.apps, program.unit))
+    lines = [f"async def {V}dispatch({REQUEST}: {kind}) -> None:", f"    {n}: int = {w('match')}({REQUEST})"]
     for app in program.apps[1:]:
         lines += [
             f"    if {w('scope')}({REQUEST}) == {app.index}:",
@@ -678,6 +689,7 @@ def layered_app_source(program: WebProgram, app: WebApp, first: int) -> str:
         guarded="\n".join(guarded_lines(program, route_lines(program, app, "        "), handlers)),
         outer=outer,
         request=REQUEST,
+        kind=request_type(changes_request(app, program.unit)),
         failure=FAILURE,
         n=f"{V}n",
         made=f"{V}made",
@@ -703,13 +715,15 @@ def called_inner(program: WebProgram) -> list[str]:
 
 def entry_source(program: WebProgram) -> str:
     run = [f"        await {V}dispatch({REQUEST})"]
-    head = f"async def {V}{ENTRY}({REQUEST}: WebRequest) -> None:"
+    inside = changes_mounted(program.apps, program.unit)
+    kind, given = request_type(inside), request_type(inside or changes_request(program.app, program.unit))
+    head = f"async def {V}{ENTRY}({REQUEST}: {given}) -> None:"
     head += f"\n    if {w('ws_is')}({REQUEST}):\n        await {SOCKET_ENTRY}({REQUEST})\n        return"
     if not program.app.middleware:
         return "\n".join([head, *answered_lines(program, program.app, run)]) + "\n"
     handlers, outer = exception_handlers(program, program.app)
-    lines = [f"async def {V}inner({REQUEST}: WebRequest) -> None:", *guarded_lines(program, run, handlers)]
-    lines += [f"async def {CALL}({REQUEST}: WebRequest) -> WebResponse:", *called_inner(program)]
+    lines = [f"async def {V}inner({REQUEST}: {kind}) -> None:", *guarded_lines(program, run, handlers)]
+    lines += [f"async def {CALL}({REQUEST}: {kind}) -> WebResponse:", *called_inner(program)]
     lines += [f"    return {V}taken({REQUEST})", head, "    try:"]
     lines += [f"        {V}made = await {V}layer0({REQUEST})", f"        {w('send')}({REQUEST}, {V}made)"]
     return "\n".join([*lines, *caught_lines(program, [("Exception", outer)], "    ")]) + "\n"

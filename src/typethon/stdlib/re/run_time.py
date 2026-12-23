@@ -194,11 +194,11 @@ class ReTemplate:
     def ahead(self, any_of: str) -> bool:
         return self.at < len(self.chars) and self.chars[self.at] in any_of
 
-    def taken(self) -> str:
+    def taken(self: inout[Self]) -> str:
         self.at += 1
         return str(self.chars[self.at - 1])
 
-    def refer(self, group: int) -> None:
+    def refer(self: inout[Self], group: int) -> None:
         self.lits.append("".join(self.held))
         self.held = []
         self.refs.append(group)
@@ -208,7 +208,7 @@ class ReTemplate:
             raise self.fault(f"invalid group reference {group}", pos)
         return group
 
-    def name(self) -> str:
+    def name(self: inout[Self]) -> str:
         start = self.at
         while self.at < len(self.chars) and self.chars[self.at] != ">":
             self.at += 2 if self.chars[self.at] == "\\" else 1
@@ -224,7 +224,7 @@ class ReTemplate:
             raise self.fault("missing >, unterminated name", start)
         return "".join(self.chars[start:end])
 
-    def group(self, pattern: RePattern) -> int:
+    def group(self: inout[Self], pattern: RePattern) -> int:
         if not self.ahead("<"):
             raise self.fault("missing <", self.at)
         self.at += 1
@@ -244,7 +244,7 @@ class ReTemplate:
             raise IndexError(f"unknown group name {name!r}")
         return found
 
-    def numbered(self, pattern: RePattern, first: str, start: int) -> None:
+    def numbered(self: inout[Self], pattern: RePattern, first: str, start: int) -> None:
         group = int(first)
         if self.ahead("0123456789"):
             second = self.taken()
@@ -260,7 +260,7 @@ class ReTemplate:
         known = self.checked(pattern, group, start + 1)
         self.refer(known)
 
-    def escape(self, pattern: RePattern) -> None:
+    def escape(self: inout[Self], pattern: RePattern) -> None:
         start = self.at
         if self.cut():
             raise self.fault("", start)
@@ -286,7 +286,7 @@ class ReTemplate:
             else:
                 self.held.append("\\" + c)
 
-    def parse(self, pattern: RePattern) -> None:
+    def parse(self: inout[Self], pattern: RePattern) -> None:
         if "\\" not in self.text:
             self.lits.append(self.text)
             return

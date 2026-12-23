@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Self
 
+from typethon import inout
+
 
 class StringIO:
     def __init__(self, initial_value: str = "", newline: str | None = "\n") -> None:
@@ -18,7 +20,7 @@ class StringIO:
         if self.shut:
             raise ValueError("I/O operation on closed file")
 
-    def flat(self) -> None:
+    def flat(self: inout[Self]) -> None:
         if len(self.tail) > 0:
             self.text = self.text + "".join(self.tail)
             self.tail = []
@@ -27,14 +29,14 @@ class StringIO:
     def closed(self) -> bool:
         return self.shut
 
-    def close(self) -> None:
+    def close(self: inout[Self]) -> None:
         self.shut = True
 
     def __enter__(self) -> Self:
         self.check()
         return self
 
-    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
+    def __exit__(self: inout[Self], exc_type: object, exc: object, tb: object) -> None:
         self.close()
 
     def readable(self) -> bool:
@@ -60,7 +62,7 @@ class StringIO:
         self.check()
         return self.pos
 
-    def seek(self, offset: int, whence: int = 0) -> int:
+    def seek(self: inout[Self], offset: int, whence: int = 0) -> int:
         self.check()
         if whence == 0:
             if offset < 0:
@@ -77,7 +79,7 @@ class StringIO:
             raise ValueError(f"Invalid whence ({whence}, should be 0, 1 or 2)")
         return self.pos
 
-    def write(self, s: str) -> int:
+    def write(self: inout[Self], s: str) -> int:
         self.check()
         n = len(s)
         if n == 0:
@@ -95,17 +97,17 @@ class StringIO:
         self.pos += n
         return n
 
-    def writelines(self, lines: list[str]) -> None:
+    def writelines(self: inout[Self], lines: list[str]) -> None:
         self.check()
         for line in lines:
             self.write(line)
 
-    def getvalue(self) -> str:
+    def getvalue(self: inout[Self]) -> str:
         self.check()
         self.flat()
         return self.text
 
-    def read(self, size: int | None = None) -> str:
+    def read(self: inout[Self], size: int | None = None) -> str:
         self.check()
         self.flat()
         if self.pos >= self.size:
@@ -117,7 +119,7 @@ class StringIO:
         self.pos = end
         return out
 
-    def readline(self, size: int | None = None) -> str:
+    def readline(self: inout[Self], size: int | None = None) -> str:
         self.check()
         self.flat()
         if self.pos >= self.size:
@@ -130,7 +132,7 @@ class StringIO:
         self.pos = end
         return out
 
-    def readlines(self) -> list[str]:
+    def readlines(self: inout[Self]) -> list[str]:
         self.check()
         out: list[str] = []
         line = self.readline()
@@ -139,12 +141,12 @@ class StringIO:
             line = self.readline()
         return out
 
-    def __iter__(self) -> Iterator[str]:
+    def __iter__(self: inout[Self]) -> Iterator[str]:
         self.check()
         for line in self.readlines():
             yield line
 
-    def truncate(self, size: int | None = None) -> int:
+    def truncate(self: inout[Self], size: int | None = None) -> int:
         self.check()
         cut = self.pos if size is None else size
         if cut < 0:
@@ -168,7 +170,7 @@ class BytesIO:
         if self.shut:
             raise ValueError("I/O operation on closed file.")
 
-    def flat(self) -> None:
+    def flat(self: inout[Self]) -> None:
         if len(self.tail) > 0:
             self.data = self.data + b"".join(self.tail)
             self.tail = []
@@ -177,14 +179,14 @@ class BytesIO:
     def closed(self) -> bool:
         return self.shut
 
-    def close(self) -> None:
+    def close(self: inout[Self]) -> None:
         self.shut = True
 
     def __enter__(self) -> Self:
         self.check()
         return self
 
-    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
+    def __exit__(self: inout[Self], exc_type: object, exc: object, tb: object) -> None:
         self.close()
 
     def readable(self) -> bool:
@@ -210,7 +212,7 @@ class BytesIO:
         self.check()
         return self.pos
 
-    def seek(self, offset: int, whence: int = 0) -> int:
+    def seek(self: inout[Self], offset: int, whence: int = 0) -> int:
         self.check()
         if whence == 0:
             if offset < 0:
@@ -224,7 +226,7 @@ class BytesIO:
             raise ValueError(f"invalid whence ({whence}, should be 0, 1 or 2)")
         return self.pos
 
-    def write(self, b: bytes) -> int:
+    def write(self: inout[Self], b: bytes) -> int:
         self.check()
         n = len(b)
         if n == 0:
@@ -240,17 +242,17 @@ class BytesIO:
         self.pos += n
         return n
 
-    def writelines(self, lines: list[bytes]) -> None:
+    def writelines(self: inout[Self], lines: list[bytes]) -> None:
         self.check()
         for line in lines:
             self.write(line)
 
-    def getvalue(self) -> bytes:
+    def getvalue(self: inout[Self]) -> bytes:
         self.check()
         self.flat()
         return self.data
 
-    def read(self, size: int | None = None) -> bytes:
+    def read(self: inout[Self], size: int | None = None) -> bytes:
         self.check()
         self.flat()
         if self.pos >= self.size:
@@ -262,7 +264,7 @@ class BytesIO:
         self.pos = end
         return out
 
-    def readline(self, size: int | None = None) -> bytes:
+    def readline(self: inout[Self], size: int | None = None) -> bytes:
         self.check()
         self.flat()
         if self.pos >= self.size:
@@ -276,7 +278,7 @@ class BytesIO:
         self.pos = end
         return out
 
-    def readlines(self) -> list[bytes]:
+    def readlines(self: inout[Self]) -> list[bytes]:
         self.check()
         out: list[bytes] = []
         line = self.readline()
@@ -285,12 +287,12 @@ class BytesIO:
             line = self.readline()
         return out
 
-    def __iter__(self) -> Iterator[bytes]:
+    def __iter__(self: inout[Self]) -> Iterator[bytes]:
         self.check()
         for line in self.readlines():
             yield line
 
-    def truncate(self, size: int | None = None) -> int:
+    def truncate(self: inout[Self], size: int | None = None) -> int:
         self.check()
         cut = self.pos if size is None else size
         if cut < 0:

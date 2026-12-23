@@ -37,6 +37,7 @@ ALGORITHM_POSITION = 2
 OPTIONS_POSITION = 3
 POSITIONAL_LIMIT = 4
 TYPE_IMPORT = "from typing import TypeVar"
+OWN_IMPORT = "from typethon import own"
 ADVICE = "typethon signs and verifies HS256, HS384 and HS512 only"
 HASHER_ADVICE = "`PasswordHash` takes a tuple of `Argon2Hasher()` and `BcryptHasher()`, or `PasswordHash.recommended()`"
 
@@ -267,6 +268,7 @@ def wanted(imports: Imports, rewriter: Rewriter) -> list[str]:
 
 def prelude(tree: ast.Module, keys: list[str], anchor: ast.stmt) -> list[ast.stmt]:
     texts = [TYPE_IMPORT] if "jwt_time" in keys and not imports_by_name(tree, "TypeVar") else []
+    texts += [OWN_IMPORT] if "pwdlib" in keys and not imports_by_name(tree, "own") else []
     return built("\n".join([*texts, *(SOURCES[key] for key in keys)]), anchor)
 
 

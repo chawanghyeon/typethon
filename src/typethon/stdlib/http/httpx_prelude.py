@@ -57,7 +57,7 @@ CLASS_NAMES = (CLIENT, ASYNC_CLIENT, RESPONSE, HEADERS, STATUS_ERROR, *(name for
 
 HEADERS_CLASS = r"""
 class $cls:
-    def __init__(self, pairs: list[tuple[str, str]]) -> None:
+    def __init__(self, pairs: own[list[tuple[str, str]]]) -> None:
         self.pairs = pairs
 
     def keys(self) -> list[str]:

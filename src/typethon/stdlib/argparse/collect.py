@@ -11,6 +11,7 @@ from typethon.middle.system import dotted
 from typethon.syntax.astutil import (
     assigned_name,
     functions_by_name,
+    generic_name,
     is_number,
     named,
     own_statements,
@@ -42,6 +43,7 @@ CONSUMERS = ("parse_args", "parse_known_args", "error", "exit")
 CONSUMERS += ("print_help", "print_usage", "format_help", "format_usage")
 PARSER_METHODS = ("add_argument", "add_argument_group", "add_mutually_exclusive_group", "add_subparsers")
 PARSER_METHODS += ("set_defaults",)
+MODES = ("own", "inout")
 DONE = object()
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 PLAIN: dict[str, object] = {"color": False} if sys.version_info >= (3, 14) else {}
@@ -58,6 +60,7 @@ class TypeSpec:
 @dataclass(frozen=True)
 class FuncRef:
     name: str
+    mode: str | None
 
 
 @dataclass
@@ -78,6 +81,11 @@ class Collected:
 
 
 PLAIN_SPEC = TypeSpec(CONV_STR, "str", "str", "str")
+
+
+def given_mode(function: ast.FunctionDef) -> str | None:
+    written = [None if a.annotation is None else generic_name(a.annotation) for a in function.args.args[:1]]
+    return next((mode for mode in MODES if mode in written), None)
 
 
 def fail(node: ast.AST, message: str, advice: str | None = None) -> CompileError:
@@ -200,7 +208,7 @@ class Collector:
         if key == "action" and is_argparse(node, "BooleanOptionalAction"):
             return argparse.BooleanOptionalAction
         if key in ("default", "const") and isinstance(node, ast.Name) and node.id in self.functions:
-            return FuncRef(node.id)
+            return FuncRef(node.id, given_mode(self.functions[node.id]))
         return self.literal(node)
 
     def keywords(self, call: ast.Call, allowed: tuple[str, ...], label: str) -> dict[str, object]:

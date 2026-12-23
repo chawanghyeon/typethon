@@ -270,7 +270,7 @@ class _os_Walk:
         self.dirs: list[str] = []
         self.files: list[str] = []
 
-    def advance(self, kept: list[str]) -> bool:
+    def advance(self: inout[Self], kept: list[str]) -> bool:
         for path in _os_below(self.base, kept, self.links):
             self.stack.append(path)
         while len(self.stack) > 0:
@@ -292,7 +292,11 @@ class _os_Walk:
         return self.files[:]
 """,
 }
-IMPORTS = {WALK: "from collections.abc import Iterator\n", "realpath": "from typethon import inout\n"}
+IMPORTS = {
+    "from collections.abc import Iterator\n": {WALK},
+    "from typing import Self\n": {PRUNED},
+    "from typethon import inout\n": {"realpath", PRUNED},
+}
 TOPDOWN = "`topdown` is written out as `True` or `False` where the loop reads the list of folders"
 TOPDOWN_ADVICE = "CPython prunes with that list only when `topdown` is true, so write one loop for each"
 REBOUND_ADVICE = "write `{0}[:] = ...` to prune the walk, or give the new list a name of its own"
@@ -469,6 +473,6 @@ def lower_os(tree: ast.Module, errors: Diagnostics) -> None:
     errors.shown |= SHOWN
     used = {need for part in forms.used for need in (part, *NEEDS.get(part, ()))}
     source = "".join(text for part, text in PARTS.items() if part in used)
-    needed = "".join(line for part, line in IMPORTS.items() if part in used)
+    needed = "".join(line for line, parts in IMPORTS.items() if not used.isdisjoint(parts))
     at = after_imports(tree.body)
     tree.body[at:at] = built(needed + source, anchor_of(tree.body))

@@ -572,7 +572,7 @@ def ttw__sse_event(
 
 FILE_PRELUDE = """
 class FileRanges:
-    def __init__(self, starts: list[int], ends: list[int], status: int, text: str) -> None:
+    def __init__(self, starts: own[list[int]], ends: own[list[int]], status: int, text: str) -> None:
         self.starts = starts
         self.ends = ends
         self.status = status

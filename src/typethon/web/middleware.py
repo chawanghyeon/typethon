@@ -5,7 +5,17 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.middle.natives import built, made_name
 from typethon.middle.web_model import WebApp
-from typethon.syntax.astutil import called_name, functions_by_name, order_of, parents_in, placed, read_as, source_text
+from typethon.syntax.astutil import (
+    called_name,
+    functions_by_name,
+    is_moded,
+    order_of,
+    parents_in,
+    placed,
+    read_as,
+    source_text,
+    subscripted,
+)
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.web.gzip import DEFAULT_EXCLUDED, gzip_lines
 from typethon.web.names import V
@@ -16,7 +26,8 @@ from typethon.web.startup_options import ALL_METHODS, MADE, SAFELISTED, VARY, WI
 
 CALL = f"{V}call"
 REQUEST = "request"
-BUILT_IN = ("CORSMiddleware", "TrustedHostMiddleware", "HTTPSRedirectMiddleware", "GZipMiddleware", "SessionMiddleware")
+SESSION = "SessionMiddleware"
+BUILT_IN = ("CORSMiddleware", "TrustedHostMiddleware", "HTTPSRedirectMiddleware", "GZipMiddleware", SESSION)
 SESSION_OPTIONS = (
     "secret_key",
     "session_cookie",
@@ -48,14 +59,19 @@ class Entry:
     options: dict[str, ast.expr]
     at: ast.AST
     relayed: bool = False
+    changes: bool = False
 
 
 def layer_name(index: int) -> str:
     return f"{V}layer{index}"
 
 
-def layer_head(index: int) -> str:
-    return f"async def {layer_name(index)}(request: WebRequest) -> WebResponse:"
+def request_type(changes: bool) -> str:
+    return "inout[WebRequest]" if changes else "WebRequest"
+
+
+def layer_head(entry: Entry, index: int) -> str:
+    return f"async def {layer_name(index)}(request: {request_type(entry.changes)}) -> WebResponse:"
 
 
 def entry_of(call: ast.Call, unit: Unit) -> Entry:
@@ -191,7 +207,7 @@ class Forwarding(Transformer):
         return node
 
 
-def lifted(node: Function, following: str, name: str, receiver: bool) -> Function:
+def lifted(node: Function, following: str, name: str, receiver: bool, changes: bool) -> Function:
     a = node.args
     count = 3 if receiver else 2
     if not isinstance(node, ast.AsyncFunctionDef):
@@ -203,6 +219,9 @@ def lifted(node: Function, following: str, name: str, receiver: bool) -> Functio
     request, call_next = a.args[count - 2].arg, a.args[count - 1].arg
     Forwarding(request, call_next, following).visit(node)
     a.args = a.args[: count - 1]
+    given = a.args[-1]
+    if changes and given.annotation is not None and not is_moded(given.annotation):
+        given.annotation = subscripted("inout", given.annotation)
     node.name = name
     node.decorator_list = []
     node.returns = placed(ast.Name("WebResponse", ast.Load()), node)
@@ -213,7 +232,8 @@ def function_layer(entry: Entry, index: int, following: str, unit: Unit, anchor:
     node = unit.defs.get(entry.target)
     if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
         raise error_at(entry.at, Code.UNRESOLVED_REFERENCE, f"`{entry.target}` is not a function of the program")
-    layer: list[ast.stmt] = [lifted(copied(node), following, made_name(layer_name(index)), False)]
+    name = made_name(layer_name(index))
+    layer: list[ast.stmt] = [lifted(copied(node), following, name, False, entry.changes)]
     return layer
 
 
@@ -256,10 +276,10 @@ def class_layer(entry: Entry, index: int, following: str, unit: Unit, anchor: as
         raise error_at(
             node, Code.INVALID_CLASS_DEFINITION, f"`{node.name}` defines `dispatch(self, request, call_next)`"
         )
-    lifted(dispatch, following, "dispatch", True)
+    lifted(dispatch, following, "dispatch", True, entry.changes)
     arguments = "".join(f", {name}=None" for name in entry.options)
     text = (
-        f"{layer_head(index)}\n"
+        f"{layer_head(entry, index)}\n"
         f"    {V}m: {node.name} = {node.name}(0{arguments})\n"
         f"    return await {V}m.dispatch(request)\n"
     )
@@ -456,7 +476,7 @@ def cors_lines(c: Cors, following: str) -> list[str]:
 
 def cors_layer(entry: Entry, index: int, following: str, unit: Unit, anchor: ast.AST) -> list[ast.stmt]:
     held = held_options(entry)
-    lines = [layer_head(index), "    headers = request.headers", '    origin = headers.get("origin")']
+    lines = [layer_head(entry, index), "    headers = request.headers", '    origin = headers.get("origin")']
     lines += cors_lines(cors_plan(entry, unit), following) if held is None else held_cors_lines(entry, following, held)
     return built("\n".join(lines) + "\n", anchor)
 
@@ -492,10 +512,10 @@ VERDICTS = {"TrustedHostMiddleware": trusted_verdict, "HTTPSRedirectMiddleware":
 
 def host_layer(entry: Entry, index: int, following: str, unit: Unit, anchor: ast.AST) -> list[ast.stmt]:
     verdict = VERDICTS[entry.kind](entry, unit, REQUEST)
-    lines = [layer_head(index), f"    verdict = {verdict}", "    if verdict == 0:"]
+    lines = [layer_head(entry, index), f"    verdict = {verdict}", "    if verdict == 0:"]
     lines += [f"        return await {following}({REQUEST})", f"    return {V}host_answer({REQUEST}, verdict)"]
     if verdict is None:
-        lines = [layer_head(index), f"    return await {following}({REQUEST})"]
+        lines = [layer_head(entry, index), f"    return await {following}({REQUEST})"]
     return built("\n".join(lines) + "\n", anchor)
 
 
@@ -556,7 +576,7 @@ def session_options(entry: Entry, unit: Unit) -> SessionPlan:
 def session_layer(entry: Entry, index: int, following: str, unit: Unit, anchor: ast.AST) -> list[ast.stmt]:
     held = held_options(entry)
     plan = session_options(entry, unit) if held is None else held_session(held)
-    return built("\n".join(session_lines(layer_head(index), following, plan)) + "\n", anchor)
+    return built("\n".join(session_lines(layer_head(entry, index), following, plan)) + "\n", anchor)
 
 
 def gzip_options(entry: Entry, unit: Unit) -> tuple[str, str, str]:
@@ -575,7 +595,7 @@ def gzip_options(entry: Entry, unit: Unit) -> tuple[str, str, str]:
 def gzip_layer(entry: Entry, index: int, following: str, unit: Unit, anchor: ast.AST) -> list[ast.stmt]:
     held = held_options(entry)
     given = gzip_options(entry, unit) if held is None else (f"{held}.minimum", f"{held}.level", f"{held}.excluded")
-    return built("\n".join(gzip_lines(layer_head(index), following, given, entry.relayed)) + "\n", anchor)
+    return built("\n".join(gzip_lines(layer_head(entry, index), following, given, entry.relayed)) + "\n", anchor)
 
 
 LAYERS = {
@@ -593,8 +613,20 @@ def call_name(app: int) -> str:
     return CALL if app == 0 else f"{V}a{app}call"
 
 
-def layer_statements(app: WebApp, unit: Unit, anchor: ast.AST, first: int = 0, call: str = CALL) -> list[ast.stmt]:
-    found = entries(app, unit)
+def changes_request(app: WebApp, unit: Unit) -> bool:
+    return installs(app, unit, SESSION)
+
+
+def changes_mounted(apps: list[WebApp], unit: Unit) -> bool:
+    return any(changes_request(app, unit) for app in apps[1:])
+
+
+def changing(found: list[Entry], inside: bool) -> list[Entry]:
+    kinds = [entry.kind for entry in found]
+    return [replace(entry, changes=inside or SESSION in kinds[i:]) for i, entry in enumerate(found)]
+
+
+def layer_statements(found: list[Entry], unit: Unit, anchor: ast.AST, first: int, call: str) -> list[ast.stmt]:
     out: list[ast.stmt] = []
     for i, entry in enumerate(found):
         following = layer_name(first + i + 1) if i + 1 < len(found) else call
@@ -609,8 +641,9 @@ def stacked_layers(apps: list[WebApp], unit: Unit, anchor: ast.AST) -> tuple[lis
     firsts: dict[int, int] = {}
     classes: dict[str, WebApp] = {}
     first = 0
+    mounted = changes_mounted(apps, unit)
     for app in (a for a in apps if a.middleware):
-        found = entries(app, unit)
+        found = changing(entries(app, unit), mounted and app.index == 0)
         for entry in (e for e in found if e.kind == "class"):
             if classes.setdefault(entry.target, app) is not app:
                 raise error_at(
@@ -619,7 +652,7 @@ def stacked_layers(apps: list[WebApp], unit: Unit, anchor: ast.AST) -> tuple[lis
                     f"`{entry.target}` is a middleware of two apps: its `call_next` leads to one place",
                 )
         firsts[app.index] = first
-        out += layer_statements(app, unit, anchor, first, call_name(app.index))
+        out += layer_statements(found, unit, anchor, first, call_name(app.index))
         replaced |= replaced_by_layers(app, unit)
         first += len(found)
     return out, replaced, firsts

@@ -458,7 +458,7 @@ def _argp_more_flags(run: _argp_Run, scan: inout[_argp_Scan], c: inout[_argp_Clu
     return False
 
 
-def _argp_explicit_step(run: inout[_argp_Run], scan: inout[_argp_Scan], c: inout[_argp_Cluster], start: int) -> bool:
+def _argp_explicit_step(run: _argp_Run, scan: inout[_argp_Scan], c: inout[_argp_Cluster], start: int) -> bool:
     count = _argp_match_argument(run, scan.parser, c.action, "A")
     if count == 0 and c.option[1] != "-" and c.arg != "":
         return _argp_more_flags(run, scan, c, start)

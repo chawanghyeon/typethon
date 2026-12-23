@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Generic, TypeVar
 
+from typethon import own
+
 T = TypeVar("T")
 PIPE = -1
 STDOUT = -2
@@ -40,7 +42,9 @@ class SubprocessError(Exception):
 
 
 class CalledProcessError(SubprocessError):
-    def __init__(self, returncode: int, cmd: list[str], output: str = "", stderr: str = "", shown: str = "") -> None:
+    def __init__(
+        self, returncode: int, cmd: own[list[str]], output: str = "", stderr: str = "", shown: str = ""
+    ) -> None:
         super().__init__(failure_text(returncode, shown_command(cmd, shown)))
         self.returncode = returncode
         self.cmd = cmd
@@ -50,7 +54,9 @@ class CalledProcessError(SubprocessError):
 
 
 class TimeoutExpired(SubprocessError):
-    def __init__(self, cmd: list[str], timeout: float, output: str = "", stderr: str = "", shown: str = "") -> None:
+    def __init__(
+        self, cmd: own[list[str]], timeout: float, output: str = "", stderr: str = "", shown: str = ""
+    ) -> None:
         super().__init__(f"Command '{shown_command(cmd, shown)}' timed out after {timeout} seconds")
         self.cmd = cmd
         self.timeout = timeout
@@ -60,7 +66,7 @@ class TimeoutExpired(SubprocessError):
 
 
 class CompletedProcess(Generic[T]):
-    def __init__(self, args: list[str], returncode: int, stdout: T, stderr: T) -> None:
+    def __init__(self, args: own[list[str]], returncode: int, stdout: own[T], stderr: own[T]) -> None:
         self.args = args
         self.returncode = returncode
         self.stdout = stdout
@@ -80,7 +86,7 @@ class CompletedProcess(Generic[T]):
 
 
 class Raw:
-    def __init__(self, argv: list[str], code: int, out: bytes, err: bytes) -> None:
+    def __init__(self, argv: own[list[str]], code: int, out: bytes, err: bytes) -> None:
         self.argv = argv
         self.code = code
         self.out = out

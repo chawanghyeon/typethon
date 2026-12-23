@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import TypeVar
+from typing import Self, TypeVar
 
-from typethon import own
+from typethon import inout, own
 
 T = TypeVar("T")
 
@@ -52,7 +52,7 @@ def stop(line: str, start: int, d: Dialect) -> int:
 
 
 class Rows:
-    def __init__(self, dialect: Dialect) -> None:
+    def __init__(self, dialect: own[Dialect]) -> None:
         self.dialect = dialect
         self.rows: list[list[str]] = []
         self.ends: list[int] = []
@@ -61,7 +61,7 @@ class Rows:
         self.held: list[str] = []
         self.inside = False
 
-    def quoted(self, line: str, start: int) -> int:
+    def quoted(self: inout[Self], line: str, start: int) -> int:
         n = len(line)
         i = start
         mark = start
@@ -82,12 +82,12 @@ class Rows:
         self.inside = True
         return -1
 
-    def close(self) -> None:
+    def close(self: inout[Self]) -> None:
         self.rows[-1].append("".join(self.held))
         self.held = []
         self.inside = False
 
-    def field(self, line: str, start: int) -> int:
+    def field(self: inout[Self], line: str, start: int) -> int:
         i = start
         while self.dialect.skipinitialspace and i < len(line) and line[i] == " ":
             i += 1
@@ -97,7 +97,7 @@ class Rows:
         self.rows[-1].append(line[i:end])
         return end
 
-    def add(self, line: str) -> None:
+    def add(self: inout[Self], line: str) -> None:
         fresh = not self.inside
         if fresh:
             row: list[str] = []
@@ -133,7 +133,7 @@ class Reader:
     def more(self) -> bool:
         return len(self.found.rows) > 0
 
-    def following(self) -> list[str]:
+    def following(self: inout[Self]) -> list[str]:
         if len(self.found.rows) == 0:
             raise StopIteration
         row = self.found.rows.pop()
@@ -143,12 +143,12 @@ class Reader:
             raise Error("new-line character seen in unquoted field - do you need to open the file with newline=''?")
         return row
 
-    def step(self) -> list[str] | None:
+    def step(self: inout[Self]) -> list[str] | None:
         if len(self.found.rows) == 0:
             return None
         return self.following()
 
-    def __iter__(self) -> Iterator[list[str]]:
+    def __iter__(self: inout[Self]) -> Iterator[list[str]]:
         while self.more():
             yield self.following()
 
@@ -206,7 +206,7 @@ class DictReader:
     def fieldnames(self) -> list[str]:
         return [name for name in self.names]
 
-    def header(self) -> list[str]:
+    def header(self: inout[Self]) -> list[str]:
         self.line_num = self.reader.line_num
         return [name for name in self.names]
 
@@ -225,7 +225,7 @@ class DictReader:
             out[self.names[j]] = fill
         return out
 
-    def more(self) -> bool:
+    def more(self: inout[Self]) -> bool:
         if self.line_num == 0:
             self.line_num = self.reader.line_num
         for row in self.reader.found.rows:
@@ -238,7 +238,7 @@ class DictReader:
             self.reader.following()
         return False
 
-    def following(self) -> dict[str, str]:
+    def following(self: inout[Self]) -> dict[str, str]:
         if not self.more():
             raise StopIteration
         row = self.reader.following()
@@ -248,18 +248,18 @@ class DictReader:
         self.line_num = self.reader.line_num
         return self.entry(row)
 
-    def step(self) -> dict[str, str] | None:
+    def step(self: inout[Self]) -> dict[str, str] | None:
         if not self.more():
             return None
         return self.following()
 
-    def __iter__(self) -> Iterator[dict[str, str]]:
+    def __iter__(self: inout[Self]) -> Iterator[dict[str, str]]:
         while self.more():
             yield self.following()
 
 
 class Writer:
-    def __init__(self, dialect: Dialect, fieldnames: list[str], restval: str, ignore_extras: bool) -> None:
+    def __init__(self, dialect: own[Dialect], fieldnames: list[str], restval: str, ignore_extras: bool) -> None:
         self.dialect = dialect
         self.fieldnames = [name for name in fieldnames]
         self.restval = restval

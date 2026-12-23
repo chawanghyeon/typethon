@@ -13,7 +13,7 @@ NATIVES = {
     "rx_made_info": (Native((BYTES, INT), INT, "tt_rx_made_info"),),
     "rx_made_text": (Native((BYTES, INT), STR, "tt_rx_made_text"),),
 }
-IMPORTS = "from collections.abc import Callable, Iterator\nfrom typethon import own\n"
+IMPORTS = "from collections.abc import Callable, Iterator\nfrom typing import Self\nfrom typethon import inout, own\n"
 LAST = 9223372036854775807
 ROWS = """
 
