@@ -41,7 +41,9 @@ class LibraryObjects(CheckContext):
                     self.trial(func)
 
     def can_lend(self, name: str, node: ast.AST) -> bool:
-        return self.module.executable or inside_library(node) or not public(name)
+        exports = self.module.exports
+        unlisted = exports is not None and "." not in name and name not in exports
+        return self.module.executable or inside_library(node) or not public(name) or unlisted
 
     def from_library(self, func: Func) -> bool:
         return self.made_by_library(func.owner or "")
