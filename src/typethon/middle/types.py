@@ -1,0 +1,750 @@
+import ast
+from collections.abc import Container, Mapping
+from dataclasses import dataclass
+from enum import Enum
+from types import UnionType
+from typing import TypeGuard, TypeVar
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only
+
+
+@dataclass(frozen=True)
+class Prim:
+    name: str
+
+
+@dataclass(frozen=True, eq=False)
+class RefinedT(Prim):
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Prim) and other.name == self.name
+
+    def __hash__(self) -> int:
+        return hash((self.name,))
+
+
+@dataclass(frozen=True, eq=False)
+class LitT(RefinedT):
+    values: tuple[int | str, ...]
+
+
+@dataclass(frozen=True, eq=False)
+class NewT(RefinedT):
+    label: str
+
+
+@dataclass(frozen=True, eq=False)
+class FormatT(RefinedT):
+    label: str
+
+
+@dataclass(frozen=True)
+class ListT:
+    elem: "Type"
+
+
+@dataclass(frozen=True)
+class VarTupleT(ListT):
+    pass
+
+
+@dataclass(frozen=True)
+class DictT:
+    key: "Type"
+    value: "Type"
+
+
+@dataclass(frozen=True)
+class SetT:
+    elem: "Type"
+
+
+@dataclass(frozen=True)
+class FrozenSetT(SetT):
+    pass
+
+
+@dataclass(frozen=True)
+class ClassT:
+    name: str
+
+
+@dataclass(frozen=True)
+class ParamT(ClassT):
+    pass
+
+
+@dataclass(frozen=True)
+class DynT:
+    name: str
+
+
+@dataclass(frozen=True)
+class EnumT:
+    name: str
+
+
+@dataclass(frozen=True)
+class OptT:
+    inner: "Type"
+
+
+@dataclass(frozen=True)
+class TupleT:
+    elems: tuple["Type", ...]
+
+
+@dataclass(frozen=True)
+class NamedT(TupleT):
+    name: str
+    names: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class UnionT:
+    members: tuple["Type", ...]
+
+
+@dataclass(frozen=True)
+class IterT:
+    func: str
+    item: "Type"
+
+
+@dataclass(frozen=True)
+class AsyncIterT(IterT):
+    pass
+
+
+FUTURES = {
+    "asyncio.sleep": "Asleep",
+    "asyncio.join": "Ajoin",
+    "asyncio.gather": "Agather",
+    "asyncio.gather_list": "Agather",
+    "asyncio.ws": "Awebsocket",
+    "asyncio.stream": "Astream",
+    "asyncio.sync": "Asyncwait",
+    "asyncio.net": "Anet",
+    "asyncio.anext": "Aanext",
+    "asyncio.aclose": "Aaclose",
+}
+FRAME_FUTURES = ("asyncio.anext", "asyncio.aclose")
+
+
+@dataclass(frozen=True)
+class CoroT:
+    func: str
+    result: "Type"
+    parts: tuple["Type", ...] = ()
+    boxed: bool = False
+
+    @property
+    def builtin(self) -> bool:
+        return self.func in FUTURES
+
+
+@dataclass(frozen=True)
+class TaskT:
+    result: "Type"
+
+
+@dataclass(frozen=True)
+class FnT:
+    params: tuple["Type", ...]
+    ret: "Type"
+
+
+@dataclass(frozen=True)
+class ClosureT:
+    func: str
+    sig: FnT
+
+
+@dataclass(frozen=True)
+class BoxFnT:
+    sig: FnT
+
+
+Type = (
+    Prim
+    | ListT
+    | DictT
+    | SetT
+    | ClassT
+    | DynT
+    | EnumT
+    | OptT
+    | TupleT
+    | UnionT
+    | IterT
+    | CoroT
+    | TaskT
+    | FnT
+    | ClosureT
+    | BoxFnT
+)
+Leaf = Type | type[EnumT] | type[ClosureT] | type[ParamT] | type[BoxFnT]
+
+INT = Prim("int")
+FLOAT = Prim("float")
+BOOL = Prim("bool")
+STR = Prim("str")
+BYTES = Prim("bytes")
+DECIMAL = Prim("Decimal")
+UUID = Prim("UUID")
+NONE = Prim("None")
+EXCEPTION = Prim("exception")
+FILE = Prim("file")
+BFILE = Prim("bfile")
+SQLITE_HANDLE = Prim("sqlite")
+SYNC_HANDLE = Prim("sync")
+SYNC_NODE = Prim("syncnode")
+SYNC_PREFIX = "Asyncio"
+SYNC_CLASSES = frozenset(
+    f"{SYNC_PREFIX}{name}" for name in ("Lock", "Event", "Condition", "Semaphore", "Queue", "Timeout", "TaskGroup")
+)
+LENDING_CLASSES = ("SqliteCursor",)
+EMAIL = FormatT("str", "EmailStr")
+NAME_EMAIL = ClassT("NameEmail")
+HIDDEN_TYPES = {
+    "$sqlite_handle": SQLITE_HANDLE,
+    "$sync_handle": SYNC_HANDLE,
+    "$sync_node": SYNC_NODE,
+    "EmailStr": EMAIL,
+}
+CATCH_ALL = "$any"
+INFERRED = Prim("the type its body gives")
+DATE = NamedT((INT,) * 3, "date", ("year", "month", "day"))
+TIME = NamedT((INT,) * 7, "time", ("hour", "minute", "second", "microsecond", "fold", "$aware", "$offset"))
+DATETIME = NamedT(
+    (INT,) * 11,
+    "datetime",
+    ("year", "month", "day", "hour", "minute", "second", "microsecond", "fold", "$aware", "$offset", "$zone"),
+)
+TIMEDELTA = NamedT((INT,) * 3, "timedelta", ("days", "seconds", "microseconds"))
+TIMEZONE = NamedT((INT,), "timezone", ("$offset",))
+ISOCALENDAR = NamedT((INT,) * 3, "IsoCalendarDate", ("year", "week", "weekday"))
+ZONEINFO = NamedT((INT,), "ZoneInfo", ("$zone",))
+TEMPORALS: dict[str, NamedT] = {t.name: t for t in (DATE, TIME, DATETIME, TIMEDELTA, TIMEZONE, ISOCALENDAR, ZONEINFO)}
+
+LIBRARY = (DECIMAL, UUID)
+PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR, "bytes": BYTES, "Decimal": DECIMAL, "UUID": UUID}
+JSON_VALUE = "JsonValue"
+JSONV = ClassT(JSON_VALUE)
+FALSE = LitT("bool", (False,))
+SCALARS = (INT, FLOAT, BOOL, STR)
+TEXTS = (STR, BYTES)
+NUMBERS = (INT, FLOAT)
+ZERO_IS_FALSE = (*NUMBERS, DECIMAL, TIMEDELTA)
+KEYS: tuple[Leaf, ...] = (INT, STR, BYTES, BOOL, *LIBRARY, EnumT, ParamT)
+VALUES: tuple[Leaf, ...] = (*SCALARS, BYTES, *LIBRARY, EXCEPTION, EnumT)
+WEBSOCKET = ClassT("WebSocket")
+CLIENT_VALUES = (
+    "HttpxClient",
+    "HttpxAsyncClient",
+    "HttpxResponse",
+    "HttpxHeaders",
+    "RequestsSession",
+    "RequestsResponse",
+    "RequestsHeaders",
+    "UrlopenResponse",
+)
+HANDLES: tuple[Leaf, ...] = (*VALUES, WEBSOCKET, BoxFnT, *(ClassT(name) for name in CLIENT_VALUES))
+ORDERED: tuple[Leaf, ...] = (*SCALARS, BYTES, *LIBRARY)
+KEY_KINDS = "int, str, bool, an enum, or a tuple or union of them"
+
+
+Fields = dict[str, dict[str, Type]]
+INT_MIN = -(2**63)
+INT_MAX = 2**63 - 1
+
+
+def leaves_64_bits(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and not INT_MIN <= value <= INT_MAX
+
+
+class Mode(Enum):
+    READ = "read"
+    INOUT = "inout"
+    OWN = "own"
+
+
+class Kind(Enum):
+    RETURN = "return place"
+    TEMP = "temporary"
+    LOCAL = "local"
+    READ = "read parameter"
+    CAPTURE = "captured variable"
+    INOUT = "inout parameter"
+    OWN = "own parameter"
+    LOOP = "loop variable"
+    ITER = "loop iterator"
+    BORROW = "borrowing variable"
+    VIEW = "list of borrowed items"
+    GATHER = "list gathering borrowed items"
+    UPDATE = "augmented assignment target"
+    INDEXED = "indexed item"
+    GLOBAL = "module value"
+    CAUGHT = "caught exception"
+
+
+def embedded(t: Type) -> list[Type]:
+    if isinstance(t, OptT):
+        return [t.inner]
+    if isinstance(t, TupleT):
+        return list(t.elems)
+    if isinstance(t, UnionT):
+        return list(t.members)
+    return []
+
+
+def dict_fields(t: DictT) -> dict[str, ListT]:
+    return {"keys": ListT(t.key), "vals": ListT(t.value), "gone": ListT(BOOL)}
+
+
+def components(t: Type) -> list[Type]:
+    if isinstance(t, ListT | SetT):
+        return [t.elem]
+    if isinstance(t, DictT):
+        return [t.key, t.value]
+    if isinstance(t, BoxFnT):
+        return [*t.sig.params, t.sig.ret]
+    return embedded(t)
+
+
+def shared_handle(t: Type) -> bool:
+    return isinstance(t, ClassT) and t.name.partition("[")[0] in SYNC_CLASSES
+
+
+def made_of(t: Type, leaves: tuple[Leaf, ...], through: type | UnionType) -> bool:
+    if isinstance(t, through):
+        return all(made_of(c, leaves, through) for c in components(t))
+    if leaves is HANDLES and shared_handle(t):
+        return True
+    return any(isinstance(t, leaf) if isinstance(leaf, type) else t == leaf for leaf in leaves)
+
+
+def undecided(t: Type) -> bool:
+    return isinstance(t, ParamT) or any(undecided(c) for c in components(t))
+
+
+def immutable(t: Type) -> bool:
+    return made_of(t, HANDLES, OptT | TupleT | VarTupleT | UnionT | FrozenSetT)
+
+
+def hashable(t: Type) -> bool:
+    return made_of(t, KEYS, TupleT | VarTupleT | UnionT | FrozenSetT)
+
+
+def searchable(t: Type) -> bool:
+    return made_of(t, KEYS, ListT | TupleT | UnionT | FrozenSetT)
+
+
+def temporal(t: Type) -> TypeGuard[NamedT]:
+    return isinstance(t, NamedT) and TEMPORALS.get(t.name) == t
+
+
+def ordered(t: Type) -> bool:
+    return t not in (TIMEZONE, ZONEINFO) and made_of(t, ORDERED, ListT | TupleT)
+
+
+def shares(item: Type) -> bool:
+    return not immutable(item) and not undecided(item)
+
+
+Held = TypeVar("Held")
+
+
+def without_none(found: Mapping[str, Held | None]) -> dict[str, Held]:
+    return {key: value for key, value in found.items() if value is not None}
+
+
+def lendable_type(item: Type) -> bool:
+    return shares(item) and not isinstance(item, OptT)
+
+
+def holds_views(t: Type) -> bool:
+    if type(t) is ListT:
+        return lendable_type(t.elem)
+    if isinstance(t, DictT):
+        return lendable_type(t.value)
+    return type(t) is TupleT and any(map(holds_views, t.elems))
+
+
+def shared_items(t: Type) -> list[Type]:
+    return [item for item in components(t) if shares(item)]
+
+
+def stored(t: Type, node: ast.AST) -> Type:
+    if t == NONE:
+        raise error_at(node, Code.INVALID_ASSIGNMENT, "this call returns None and has no value to store")
+    return t
+
+
+def item_type(t: Type) -> Type | None:
+    if isinstance(t, ListT | SetT):
+        return t.elem
+    if isinstance(t, DictT):
+        return t.key
+    return STR if t == STR else INT if t == BYTES else None
+
+
+def set_type(elem: Type, node: ast.AST) -> SetT:
+    if not hashable(elem):
+        raise error_at(node, Code.INVALID_KEY_TYPE, f"set items must be {KEY_KINDS}, got {show(elem)}")
+    return SetT(elem)
+
+
+def frozenset_type(elem: Type, node: ast.AST) -> FrozenSetT:
+    set_type(elem, node)
+    return FrozenSetT(elem)
+
+
+def dict_type(key: Type, value: Type, node: ast.AST) -> DictT:
+    if not hashable(key):
+        raise error_at(node, Code.INVALID_KEY_TYPE, f"dict keys must be {KEY_KINDS}, got {show(key)}")
+    return DictT(key, value)
+
+
+COPIED_KINDS: dict[type, tuple[str, str]] = {
+    ListT: ("lists", "append `copy.deepcopy` of each item in a loop"),
+    **dict.fromkeys((TupleT, VarTupleT), ("tuples", "build the tuple from `copy.deepcopy` of each item")),
+    DictT: ("dicts", "store `copy.deepcopy` of each value in a loop"),
+}
+
+
+def copied_items(seq: ListT | TupleT | DictT, node: ast.AST, operation: str = "`+`") -> Type:
+    shared = shared_items(seq)
+    if shared:
+        raise shared_copy(type(seq), shared[0], node, operation)
+    return seq
+
+
+def shared_copy(kind: type, item: Type, node: ast.AST, operation: str) -> CompileError:
+    collection, advice = COPIED_KINDS[kind]
+    return error_at(
+        node,
+        Code.SHARED_REFERENCE,
+        f"{operation} puts the same {show(item)} objects in both {collection} in CPython; {advice}",
+    )
+
+
+def copy_call(t: Type, text: str) -> str:
+    if t == STR:
+        return f"str({text})"
+    if t == BYTES:
+        return f"bytes({text})"
+    if isinstance(t, ListT | DictT | SetT) and not shared_items(t):
+        return f"{text}.copy()"
+    return f"copy.deepcopy({text})"
+
+
+def sized(t: Type) -> bool:
+    return t in TEXTS or (isinstance(t, ListT | DictT | SetT | TupleT) and not temporal(t))
+
+
+def falsy_when_empty(t: Type) -> bool:
+    return t in ZERO_IS_FALSE or t == BOOL or sized(t)
+
+
+def is_copy(t: Type) -> bool:
+    return made_of(t, (INT, FLOAT, BOOL, UUID, EnumT, ClosureT), OptT | TupleT | UnionT)
+
+
+def lent_empty(t: Type) -> bool:
+    return isinstance(t, OptT) and not is_copy(t.inner)
+
+
+def holds_loans(t: Type) -> bool:
+    return isinstance(t, IterT | ClosureT | CoroT) or (isinstance(t, ClassT) and t.name in LENDING_CLASSES)
+
+
+def listed_item(t: Type, listed: bool = True) -> Type:
+    return t.elem if listed and isinstance(t, ListT) else t
+
+
+def present(t: Type | None) -> Type | None:
+    return t.inner if isinstance(t, OptT) else t
+
+
+def required_type(t: Type) -> Type:
+    return t.inner if isinstance(t, OptT) else t
+
+
+Named = Prim | ClassT | DynT | EnumT | NamedT
+
+
+def shown_name(t: Named) -> str:
+    if isinstance(t, LitT):
+        return f"Literal[{', '.join(map(repr, t.values))}]"
+    if t == JSONV:
+        return "Any"
+    return t.label if isinstance(t, NewT) else t.name
+
+
+def joined_literal(a: LitT, b: LitT) -> LitT:
+    return LitT(a.name, tuple(dict.fromkeys((*a.values, *b.values))))
+
+
+def plain(t: Type) -> Type:
+    return PRIMS[t.name] if isinstance(t, RefinedT) else t
+
+
+def refinements(t: Type) -> list[LitT | NewT]:
+    found = [t] if isinstance(t, LitT | NewT) else []
+    return [*found, *(r for part in components(t) for r in refinements(part))]
+
+
+def formats(t: Type) -> list[FormatT]:
+    found = [t] if isinstance(t, FormatT) else []
+    return [*found, *(r for part in components(t) for r in formats(part))]
+
+
+def refused(e: ast.expr, t: Type, want: LitT) -> str:
+    given = repr(e.value) if isinstance(e, ast.Constant) else show(t)
+    return f"{given} is not known to be one of the values of {show(want)}"
+
+
+def admitted(e: ast.expr, t: Type, want: RefinedT) -> Type:
+    if isinstance(want, FormatT):
+        return want
+    if isinstance(want, NewT):
+        if isinstance(t, NewT) and t.label == want.label:
+            return want
+        raise error_at(
+            e,
+            Code.INVALID_ASSIGNMENT,
+            f"{show(t)} is not a `{want.label}`, a type of its own over {want.name}",
+            help_only(f"write `{want.label}(...)` around the value"),
+        )
+    assert isinstance(want, LitT)
+    if isinstance(t, LitT) and set(t.values) <= set(want.values):
+        return want
+    if isinstance(e, ast.Constant) and not isinstance(t, LitT) and e.value in want.values:
+        return want
+    raise error_at(
+        e,
+        Code.INVALID_ASSIGNMENT,
+        refused(e, t, want),
+        help_only(
+            "write one of the values, or compare the value with them in `==` tests or a `match`, which narrow it"
+        ),
+    )
+
+
+def is_false(t: Type) -> bool:
+    return isinstance(t, LitT) and t.name == "bool" and t.values == (False,)
+
+
+def json_native(t: Type) -> bool:
+    if isinstance(t, Prim):
+        return plain(t) in SCALARS
+    if isinstance(t, ClassT):
+        return t == JSONV
+    if isinstance(t, DictT):
+        return plain(t.key) == STR and json_native(t.value)
+    if isinstance(t, OptT):
+        return json_native(t.inner)
+    return type(t) is ListT and json_native(t.elem)
+
+
+def json_shaped(t: Type, records: Container[str]) -> bool:
+    if isinstance(t, EnumT):
+        return True
+    if isinstance(t, Prim):
+        return plain(t) in SCALARS
+    if isinstance(t, ClassT):
+        return not isinstance(t, ParamT) and (t == JSONV or t.name in records)
+    if isinstance(t, ListT | SetT | OptT | TupleT | UnionT | DictT):
+        return all(json_shaped(c, records) for c in components(t)) and (not isinstance(t, DictT) or plain(t.key) == STR)
+    return False
+
+
+def members_of(t: Type) -> list[Type]:
+    return list(t.members) if isinstance(t, UnionT) else [t]
+
+
+def refined_slot(e: ast.expr, t: Type, expected: Type | None) -> Type:
+    slot = present(expected)
+    members = [] if slot is None else members_of(slot)
+    want = next((m for m in members if isinstance(m, RefinedT) and isinstance(t, Prim) and m.name == t.name), None)
+    return t if want is None else admitted(e, t, want)
+
+
+def show(t: Type) -> str:
+    if isinstance(t, ListT):
+        return f"tuple[{show(t.elem)}, ...]" if isinstance(t, VarTupleT) else f"list[{show(t.elem)}]"
+    if isinstance(t, DictT):
+        return f"dict[{show(t.key)}, {show(t.value)}]"
+    if isinstance(t, SetT | IterT | FnT | ClosureT | BoxFnT | CoroT | TaskT):
+        return shown_generic(t)
+    if isinstance(t, OptT | UnionT):
+        return " | ".join([*map(show, embedded(t)), *(["None"] if isinstance(t, OptT) else [])])
+    if isinstance(t, TupleT) and not isinstance(t, NamedT):
+        return f"tuple[{', '.join(show(e) for e in t.elems)}]"
+    return shown_name(t)
+
+
+def shown_generic(t: SetT | IterT | FnT | ClosureT | BoxFnT | CoroT | TaskT) -> str:
+    if isinstance(t, ClosureT | BoxFnT):
+        t = t.sig
+    if isinstance(t, FnT):
+        return f"Callable[[{', '.join(map(show, t.params))}], {show(t.ret)}]"
+    if isinstance(t, SetT):
+        return f"{'frozenset' if isinstance(t, FrozenSetT) else 'set'}[{show(t.elem)}]"
+    if isinstance(t, CoroT | TaskT):
+        head = "Coroutine[None, None, " if isinstance(t, CoroT) else "asyncio.Task["
+        return f"{head}{show(t.result)}]"
+    return f"{'AsyncIterator' if isinstance(t, AsyncIterT) else 'Iterator'}[{show(t.item)}]"
+
+
+COMPOUND = ListT | DictT | SetT | OptT | TupleT | UnionT | ClassT | DynT
+RUNTIME_CLASSES: dict[type, str] = {
+    ListT: "list",
+    DictT: "dict",
+    SetT: "set",
+    FrozenSetT: "frozenset",
+    TupleT: "tuple",
+    VarTupleT: "tuple",
+}
+BUILTIN_CLASSES = (*PRIMS, *RUNTIME_CLASSES.values())
+
+
+def runtime_class(t: Type) -> str:
+    return RUNTIME_CLASSES.get(type(t)) or getattr(t, "name", "")
+
+
+def class_name(t: Type) -> str:
+    if t == NONE:
+        return "NoneType"
+    if isinstance(t, AsyncIterT):
+        return "async_generator"
+    if isinstance(t, IterT):
+        return "generator"
+    if isinstance(t, FnT | ClosureT | BoxFnT):
+        return "function"
+    return runtime_class(t).partition("[")[0]
+
+
+def member_help(t: Type | None) -> Fix | None:
+    if not isinstance(t, UnionT):
+        return None
+    tests = " or ".join(f"`isinstance(..., {runtime_class(m)})`" for m in t.members)
+    return help_only(f"test {tests} first, which narrows the value to that type")
+
+
+def wrapped_by(t: Type, expected: Type | None) -> bool:
+    if isinstance(expected, OptT):
+        return t == expected.inner or wrapped_by(t, expected.inner)
+    return isinstance(expected, UnionT) and t in expected.members
+
+
+def variant_type(t: "OptT | UnionT", name: str) -> Type:
+    if isinstance(t, OptT):
+        return t.inner if name == "val" else BOOL
+    return t.members[int(name[1:])] if name.startswith("m") else INT
+
+
+def variant_fields(t: "UnionT") -> list[str]:
+    return [f"m{i}" for i in range(len(t.members))]
+
+
+def wrapping(wrap: Type | None, t: Type) -> list["UnionT"]:
+    inner = wrap.inner if isinstance(wrap, OptT) else None
+    return [inner] if isinstance(inner, UnionT) and inner != t else []
+
+
+def member_for(cls: str, expected: Type | None) -> Type | None:
+    t = present(expected)
+    if not isinstance(t, UnionT):
+        return t
+    i = union_member(t, cls)
+    return None if i is None else t.members[i]
+
+
+def union_member(t: UnionT, cls: str) -> int | None:
+    found = [i for i, m in enumerate(t.members) if cls in runtime_lineage(m)]
+    return found[0] if found else None
+
+
+def runtime_lineage(t: Type) -> list[str]:
+    return [runtime_class(t), *(["int"] if t == BOOL else ["tuple"] if isinstance(t, NamedT) else [])]
+
+
+def ambiguity(a: Type, b: Type, bases: dict[str, str]) -> tuple[str, str] | None:
+    pair = {runtime_class(a), runtime_class(b)}
+    if a == b:
+        return f"{show(a)} appears twice in this type", "remove one"
+    if len(pair) == 1:
+        return f"an `isinstance` test cannot tell them apart, as both are `{runtime_class(a)}`", "keep one of them"
+    if pair == {"int", "bool"}:
+        return "CPython counts True as the int 1, so `isinstance(True, int)` holds", "annotate `int`"
+    if pair == {"int", "float"}:
+        return "CPython takes 1 == 1.0, with one hash", "annotate `float` and pass `float(n)`"
+    for sub, base in ((a, b), (b, a)):
+        lineage = ancestors(sub.name, bases) if isinstance(sub, ClassT | DynT) else runtime_lineage(sub)
+        if runtime_class(base) in lineage[1:]:
+            return f"every `{runtime_class(sub)}` is a `{runtime_class(base)}`", f"annotate `{runtime_class(base)}`"
+    return None
+
+
+def union_of(members: list[Type], node: ast.AST, bases: dict[str, str]) -> UnionT:
+    for i, a in enumerate(members):
+        for b in members[i + 1 :]:
+            found = ambiguity(a, b, bases)
+            if found is not None:
+                problem, hint = found
+                message = problem if a == b else f"a union cannot hold both {show(a)} and {show(b)}: {problem}"
+                raise error_at(node, Code.INVALID_TYPE_FORM, message, help_only(hint))
+    return UnionT(tuple(sorted(members, key=show)))
+
+
+def printable(t: Type) -> bool:
+    return made_of(t, VALUES, COMPOUND)
+
+
+EXCEPTIONS = {
+    "Exception": "BaseException",
+    "ArithmeticError": "Exception",
+    "ZeroDivisionError": "ArithmeticError",
+    "OverflowError": "ArithmeticError",
+    "LookupError": "Exception",
+    "IndexError": "LookupError",
+    "KeyError": "LookupError",
+    "ValueError": "Exception",
+    "TypeError": "Exception",
+    "AssertionError": "Exception",
+    "RuntimeError": "Exception",
+    "NotImplementedError": "RuntimeError",
+    "RecursionError": "RuntimeError",
+    "MemoryError": "Exception",
+    "StopIteration": "Exception",
+    "StopAsyncIteration": "Exception",
+    "UnicodeError": "ValueError",
+    "UnicodeDecodeError": "UnicodeError",
+    "UnicodeEncodeError": "UnicodeError",
+    "EOFError": "Exception",
+    "OSError": "Exception",
+    "FileNotFoundError": "OSError",
+    "FileExistsError": "OSError",
+    "PermissionError": "OSError",
+    "IsADirectoryError": "OSError",
+    "NotADirectoryError": "OSError",
+    "CancelledError": "BaseException",
+    "SystemExit": "BaseException",
+    "TimeoutError": "Exception",
+    "DecimalException": "ArithmeticError",
+    "InvalidOperation": "DecimalException",
+    "DivisionByZero": "ZeroDivisionError",
+    "Overflow": "DecimalException",
+    "AttributeError": "Exception",
+    "ZoneInfoNotFoundError": "KeyError",
+}
+
+
+def ancestors(name: str, bases: dict[str, str]) -> list[str]:
+    parents = {**EXCEPTIONS, **bases}
+    line = [name]
+    while line[-1] in parents:
+        line.append(parents[line[-1]])
+    return line + (["DecimalException"] if "DivisionByZero" in line else [])

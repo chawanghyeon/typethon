@@ -9,7 +9,7 @@ tuple and optional type are emitted only when the program, the runtime or anothe
 linker's `--gc-sections` keeps only reachable sections; that leaves a fifth less C and the same compile time, since
 clang drops an unused static function cheaply. Uninitialized
 reads: the borrow checker proves every read follows an assignment, clang's own analysis tripled its memory on long
-functions, and `tests/test_emit.py` still runs it on every test program. `mir` prints each function's MIR
+functions, and `tests/compiler/test_emit.py` still runs it on every test program. `mir` prints each function's MIR
 before the borrow check, as rustc's `-Zunpretty=mir` does, so a rejected program can be inspected. `build` refuses an output path that would write over the source file or its C, as gcc refuses an input that is
 also its output. A rejected program reports every error that does not follow from another, as rustc does: the problems in the
 top-level shape, in class fields and in signatures, every type error of each function (a statement that fails

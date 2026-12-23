@@ -1,0 +1,947 @@
+import ast
+from collections.abc import Callable, Container, Iterable, Mapping
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import TypeGuard
+
+from typethon.diagnostics.errors import Note
+from typethon.middle.format_spec import FormatField
+from typethon.middle.regex_compile import Regex
+from typethon.middle.types import (
+    FLOAT,
+    INFERRED,
+    INT,
+    NONE,
+    STR,
+    AsyncIterT,
+    ClassT,
+    CoroT,
+    DynT,
+    EnumT,
+    Fields,
+    FnT,
+    IterT,
+    Kind,
+    Mode,
+    NamedT,
+    OptT,
+    SetT,
+    TupleT,
+    Type,
+    UnionT,
+    embedded,
+)
+from typethon.middle.web_model import DumpSpec, Model, WebServer
+from typethon.syntax.astutil import placed, source_text, write_as
+
+
+class Fresh:
+    def __init__(self) -> None:
+        self.count = 0
+
+    def __call__(self) -> str:
+        self.count += 1
+        return f"${self.count}"
+
+
+class Taking(Enum):
+    LISTS = "lists"
+    DICTS = "dicts"
+    HANDS_OUT = "hands out"
+    READS = "reads"
+    REST = "rest"
+
+
+@dataclass(frozen=True)
+class Taken:
+    at: ast.AST
+    text: str
+    source: str
+    how: Taking
+
+
+def taken_from(at: ast.AST, source: ast.expr, how: Taking) -> Taken:
+    return Taken(at, source_text(at), source_text(source), how)
+
+
+@dataclass
+class Keyed:
+    keys: ast.ListComp
+    hidden: tuple[str, ast.expr] | None
+
+
+class Bindings:
+    def __init__(self) -> None:
+        self.keys: dict[ast.Name, str] = {}
+        self.handlers: dict[ast.ExceptHandler, str] = {}
+
+    def key(self, n: ast.Name) -> str:
+        return self.keys.get(n, n.id)
+
+    def names_in(self, roots: Iterable[ast.AST], wanted: Container[str]) -> list[ast.Name]:
+        return [n for root in roots for n in ast.walk(root) if isinstance(n, ast.Name) and self.key(n) in wanted]
+
+    def targets(self, target: ast.expr) -> set[str]:
+        return {self.key(n) for n in ast.walk(target) if isinstance(n, ast.Name)}
+
+
+class LoopKind(Enum):
+    RANGE = "range"
+    STR = "str"
+    ELEMENTS = "elements"
+    VIEW = "view"
+    ROWS = "rows"
+    ENUMERATE = "enumerate"
+    ZIP = "zip"
+    ITEMS = "items"
+    MEMBERS = "members"
+    ITERATOR = "iterator"
+    CONSUME = "consume"
+    COPIED = "copied"
+
+
+class Destructure(Enum):
+    SWAP = "swap"
+    UNPACK = "unpack"
+    SPLIT = "split"
+
+
+class Gather(Enum):
+    LIST = "list"
+    ANY = "any"
+    ALL = "all"
+    JOIN = "join"
+    SET = "set"
+    DICT = "dict"
+    SUM = "sum"
+    MIN = "min"
+    MAX = "max"
+    POUR = "pour"
+    MERGE = "merge"
+
+
+class DictView(Enum):
+    KEYS = "keys"
+    VALS = "vals"
+
+
+@dataclass(frozen=True)
+class ForLoop:
+    kind: LoopKind
+    source: ast.expr
+    backward: bool
+    view: DictView | None = None
+    parts: tuple["ForLoop", ...] = ()
+    strict: bool = False
+
+
+class Intrinsic(Enum):
+    PRINT = "print"
+    SWAP = "swap"
+    LEN = "len"
+    ENUM_OF = "enum_of"
+    ENUM_NAME = "enum_name"
+    ENUM_VALUE = "enum_value"
+    CLASS_NAME = "class_name"
+    EXCEPTION_NAME = "exception_name"
+    NONEMPTY = "nonempty"
+    BOOL = "bool"
+    STR = "str"
+    INT = "int"
+    FLOAT = "float"
+    ABS = "abs"
+    CHR = "chr"
+    ORD = "ord"
+    ROUND = "round"
+    FLOOR = "floor"
+    CEIL = "ceil"
+    DIVMOD = "divmod"
+    HEX = "hex"
+    BIN = "bin"
+    OCT = "oct"
+    MIN = "min"
+    MAX = "max"
+    SORTED = "sorted"
+    SUM = "sum"
+    ANY = "any"
+    ALL = "all"
+    ANY_OF = "any_of"
+    ALL_OF = "all_of"
+    MIN_OF = "min_of"
+    MAX_OF = "max_of"
+    MIN_OR = "min_or"
+    MAX_OR = "max_or"
+    SORT_BY = "sort_by"
+    SORTED_BY = "sorted_by"
+    MIN_BY = "min_by"
+    MAX_BY = "max_by"
+    MIN_AT = "min_at"
+    MAX_AT = "max_at"
+    SQRT = "sqrt"
+    SIN = "sin"
+    COS = "cos"
+    EXP = "exp"
+    LOG = "log"
+    TAN = "tan"
+    ASIN = "asin"
+    ACOS = "acos"
+    ATAN = "atan"
+    SINH = "sinh"
+    COSH = "cosh"
+    TANH = "tanh"
+    LOG2 = "log2"
+    LOG10 = "log10"
+    LOG1P = "log1p"
+    EXPM1 = "expm1"
+    FABS = "fabs"
+    DEGREES = "degrees"
+    RADIANS = "radians"
+    ATAN2 = "atan2"
+    COPYSIGN = "copysign"
+    FMOD = "fmod"
+    POW = "pow"
+    ISNAN = "isnan"
+    ISINF = "isinf"
+    ISFINITE = "isfinite"
+    ISCLOSE = "isclose"
+    GCD = "gcd"
+    LCM = "lcm"
+    ISQRT = "isqrt"
+    FACTORIAL = "factorial"
+    PERM = "perm"
+    COMB = "comb"
+    HYPOT = "hypot"
+    DIST = "dist"
+    PROD = "prod"
+    FSUM = "fsum"
+    ULP = "ulp"
+    NEXTAFTER = "nextafter"
+    REMAINDER = "remainder"
+    LDEXP = "ldexp"
+    MODF = "modf"
+    FREXP = "frexp"
+    CBRT = "cbrt"
+    EXP2 = "exp2"
+    ERF = "erf"
+    ERFC = "erfc"
+    TRUNC = "trunc"
+    HASH = "hash"
+    AS_INTEGER_RATIO = "as_integer_ratio"
+    POW_MOD = "pow_mod"
+    APPEND = "append"
+    APPEND_LENT = "append_lent"
+    DICT_SET_LENT = "dict_set_lent"
+    POP = "pop"
+    POP_AT = "pop_at"
+    LIST_DEL = "list_del"
+    INSERT = "insert"
+    CLEAR = "clear"
+    EXTEND = "extend"
+    ABSORB = "absorb"
+    SPLICE = "splice"
+    SPLICE_MOVE = "splice_move"
+    LIST_DEL_SLICE = "list_del_slice"
+    REVERSE = "reverse"
+    SORT = "sort"
+    LIST_INDEX = "list_index"
+    LIST_INDEX_IN = "list_index_in"
+    LIST_COUNT = "list_count"
+    LIST_REMOVE = "list_remove"
+    LIST_HAS = "list_has"
+    VALUE_EQ = "value_eq"
+    COPY = "copy"
+    GET = "get"
+    DICT_GET = "dict_get"
+    DICT_POP = "dict_pop"
+    DICT_POP_OR = "dict_pop_or"
+    DICT_POP_OPT = "dict_pop_opt"
+    POPITEM = "popitem"
+    DICT_UNION = "dict_union"
+    DICT_MERGE = "dict_merge"
+    UPDATE_PAIRS = "update_pairs"
+    ABSORB_PAIRS = "absorb_pairs"
+    DICT_SET = "dict_set"
+    DICT_INDEX = "dict_index"
+    SETDEFAULT = "setdefault"
+    SET_ADD = "add"
+    DISCARD = "discard"
+    SET_REMOVE = "set_remove"
+    SET_LIVE = "set_live"
+    DICT_LIVE = "dict_live"
+    FROZEN_SET = "frozen_set"
+    SET_OF = "set_of"
+    TUPLE_OF = "tuple_of"
+    NTH = "nth"
+    SUM_STEP = "sum_step"
+    SUM_END = "sum_end"
+    MIN_STEP = "min_step"
+    MAX_STEP = "max_step"
+    MIN_END = "min_end"
+    MAX_END = "max_end"
+    FOLD_OR = "fold_or"
+    UNION = "union"
+    INTERSECTION = "intersection"
+    DIFFERENCE = "difference"
+    SYMMETRIC_DIFFERENCE = "symmetric_difference"
+    UPDATE = "update"
+    INTERSECTION_UPDATE = "intersection_update"
+    DIFFERENCE_UPDATE = "difference_update"
+    SYMMETRIC_DIFFERENCE_UPDATE = "symmetric_difference_update"
+    ISSUBSET = "issubset"
+    ISSUPERSET = "issuperset"
+    ISDISJOINT = "isdisjoint"
+    CONCAT = "concat"
+    TUPLE_CONCAT = "tuple_concat"
+    REPEAT = "repeat"
+    RANGE_LEN = "range_len"
+    RANGE_AT = "range_at"
+    STR_PUSH = "str_push"
+    STR_BUILD = "str_build"
+    STR_INDEX = "str_index"
+    STR_SLICE = "str_slice"
+    LIST_SLICE = "list_slice"
+    LIST_VIEW = "list_view"
+    LIST_VIEW_TAKE = "list_view_take"
+    STR_STEP = "str_step"
+    LIST_STEP = "list_step"
+    STR_NEXT = "str_next"
+    STR_LAST = "str_last"
+    NEXT = "next"
+    CALL = "call"
+    YIELDED = "yielded"
+    LIST_SWAP = "list_swap"
+    SPLIT = "split"
+    REPR = "repr"
+    RSPLIT = "rsplit"
+    SPLITLINES = "splitlines"
+    TRANSLATE = "translate"
+    PARTITION = "partition"
+    RPARTITION = "rpartition"
+    JOIN = "join"
+    STRIP = "strip"
+    LSTRIP = "lstrip"
+    RSTRIP = "rstrip"
+    STRIP_CHARS = "strip_chars"
+    LSTRIP_CHARS = "lstrip_chars"
+    RSTRIP_CHARS = "rstrip_chars"
+    STARTSWITH = "startswith"
+    ENDSWITH = "endswith"
+    FIND = "find"
+    COUNT = "count"
+    INDEX = "index"
+    ZFILL = "zfill"
+    UPPER = "upper"
+    LOWER = "lower"
+    TITLE = "title"
+    CAPITALIZE = "capitalize"
+    SWAPCASE = "swapcase"
+    CASEFOLD = "casefold"
+    EXPANDTABS = "expandtabs"
+    RFIND = "rfind"
+    RINDEX = "rindex"
+    REMOVEPREFIX = "removeprefix"
+    REMOVESUFFIX = "removesuffix"
+    LJUST = "ljust"
+    LJUST_SPACE = "ljust_space"
+    RJUST = "rjust"
+    RJUST_SPACE = "rjust_space"
+    CENTER = "center"
+    CENTER_SPACE = "center_space"
+    REPLACE = "replace"
+    ISALPHA = "isalpha"
+    ISDIGIT = "isdigit"
+    ISDECIMAL = "isdecimal"
+    ISALNUM = "isalnum"
+    ISNUMERIC = "isnumeric"
+    ISSPACE = "isspace"
+    ISLOWER = "islower"
+    ISUPPER = "isupper"
+    ISTITLE = "istitle"
+    ISASCII = "isascii"
+    ISIDENTIFIER = "isidentifier"
+    ISPRINTABLE = "isprintable"
+    ENCODE = "encode"
+    DECODE = "decode"
+    BYTES = "bytes"
+    BYTES_HEX = "bytes_hex"
+    FROMHEX = "fromhex"
+    THROW = "throw"
+    OPEN_READ = "open_read"
+    OPEN_READ_RAW = "open_read_raw"
+    OPEN_WRITE = "open_write"
+    OPEN_APPEND = "open_append"
+    OPEN_CREATE = "open_create"
+    OPEN_READ_BYTES = "open_read_bytes"
+    OPEN_WRITE_BYTES = "open_write_bytes"
+    OPEN_APPEND_BYTES = "open_append_bytes"
+    OPEN_CREATE_BYTES = "open_create_bytes"
+    INPUT = "input"
+    STD_STREAM = "std_stream"
+    FILE_READ = "file_read"
+    FILE_READLINE = "file_readline"
+    FILE_READLINES = "file_readlines"
+    FILE_READLINES_BYTES = "file_readlines_bytes"
+    FILE_READ_SOME = "file_read_some"
+    FILE_WRITE = "file_write"
+    FILE_CLOSE = "file_close"
+    FILE_FLUSH = "file_flush"
+    SLEEP_OF = "sleep_of"
+    SPAWN = "spawn"
+    GATHER_OF = "gather_of"
+    GATHER_LIST = "gather_list"
+    JOIN_OF = "join_of"
+    TASK_CANCEL = "task_cancel"
+    TASK_DONE = "task_done"
+    TASK_CANCELLED = "task_cancelled"
+    ANEXT = "anext"
+    ACLOSE = "aclose"
+    MODEL_DUMPS = "model_dumps"
+    MODEL_LOADS = "model_loads"
+    DECIMAL = "decimal"
+    UUID = "uuid"
+    UUID4 = "uuid4"
+    UUID5 = "uuid5"
+    UUID5_NAMESPACE = "uuid5_namespace"
+    UUID_HEX = "uuid_hex"
+    DEC_ADD = "dec_add"
+    DEC_SUB = "dec_sub"
+    DEC_MUL = "dec_mul"
+    DEC_DIV = "dec_div"
+    DEC_FLOORDIV = "dec_floordiv"
+    DEC_MOD = "dec_mod"
+    DEC_POW = "dec_pow"
+    DEC_NEG = "dec_neg"
+    DEC_POS = "dec_pos"
+    QUANTIZE = "quantize"
+    NORMALIZE = "normalize"
+    TO_INTEGRAL = "to_integral_value"
+    ADJUSTED = "adjusted"
+    IS_NAN = "is_nan"
+    IS_FINITE = "is_finite"
+    IS_INFINITE = "is_infinite"
+    IS_ZERO = "is_zero"
+    IS_SIGNED = "is_signed"
+    DEC_DIGITS = "dec_digits"
+    DEC_PLACES = "dec_places"
+    EXC_ARGS = "exc_args"
+    EXC_NOTES = "exc_notes"
+    EXC_CAUSE = "exc_cause"
+    EXC_CONTEXT = "exc_context"
+    EXC_SUPPRESSED = "exc_suppressed"
+    ADD_NOTE = "add_note"
+    EXC_OF = "exc_of"
+    EXC_HELD = "exc_held"
+    SQLITE_PACK = "sqlite_pack"
+    SQLITE_PACKS = "sqlite_packs"
+    SQLITE_ONE = "sqlite_one"
+    SQLITE_ALL = "sqlite_all"
+    SQLITE_MANY = "sqlite_many"
+
+
+EXCEPTION_ATTRIBUTES = {
+    "args": Intrinsic.EXC_ARGS,
+    "__notes__": Intrinsic.EXC_NOTES,
+    "__cause__": Intrinsic.EXC_CAUSE,
+    "__context__": Intrinsic.EXC_CONTEXT,
+    "__suppress_context__": Intrinsic.EXC_SUPPRESSED,
+}
+GATHERED = {Gather.LIST: Intrinsic.APPEND, Gather.SET: Intrinsic.SET_ADD, Gather.DICT: Intrinsic.DICT_SET}
+FOLDED = {Gather.SUM: Intrinsic.SUM_STEP, Gather.MIN: Intrinsic.MIN_STEP, Gather.MAX: Intrinsic.MAX_STEP}
+FOLD_ENDS = {Gather.SUM: Intrinsic.SUM_END, Gather.MIN: Intrinsic.MIN_END, Gather.MAX: Intrinsic.MAX_END}
+
+
+def accumulator(mode: Gather, t: Type) -> Type:
+    if mode in (Gather.MIN, Gather.MAX):
+        return OptT(t)
+    return TupleT((FLOAT, FLOAT)) if mode is Gather.SUM and t == FLOAT else t
+
+
+SET_OPERATORS: dict[type[ast.operator], tuple[Intrinsic, Intrinsic]] = {
+    ast.BitOr: (Intrinsic.UNION, Intrinsic.UPDATE),
+    ast.BitAnd: (Intrinsic.INTERSECTION, Intrinsic.INTERSECTION_UPDATE),
+    ast.Sub: (Intrinsic.DIFFERENCE, Intrinsic.DIFFERENCE_UPDATE),
+    ast.BitXor: (Intrinsic.SYMMETRIC_DIFFERENCE, Intrinsic.SYMMETRIC_DIFFERENCE_UPDATE),
+}
+SET_METHODS = {
+    **{i.value: i for pair in SET_OPERATORS.values() for i in pair},
+    **{i.value: i for i in (Intrinsic.ISSUBSET, Intrinsic.ISSUPERSET, Intrinsic.ISDISJOINT)},
+}
+SET_CHAINS = {
+    Intrinsic.UNION: Intrinsic.UPDATE,
+    Intrinsic.INTERSECTION: Intrinsic.INTERSECTION_UPDATE,
+    Intrinsic.DIFFERENCE: Intrinsic.DIFFERENCE_UPDATE,
+}
+SET_MANY = {*SET_CHAINS, *SET_CHAINS.values()}
+SET_RESULTS = {Intrinsic.ISSUBSET, Intrinsic.ISSUPERSET, Intrinsic.ISDISJOINT}
+SET_CHANGES = {pair[1] for pair in SET_OPERATORS.values()}
+IN_PLACE = {
+    Intrinsic.EXTEND,
+    Intrinsic.ABSORB,
+    Intrinsic.UPDATE_PAIRS,
+    Intrinsic.ABSORB_PAIRS,
+    Intrinsic.LIST_REMOVE,
+    *SET_CHANGES,
+}
+
+
+@dataclass(frozen=True)
+class FnDef:
+    name: str
+    virtual: bool = False
+
+
+@dataclass(frozen=True)
+class InstanceOf:
+    cls: str
+    always: bool = False
+    optional: bool = False
+    variant: int | None = None
+    never: bool = False
+
+
+@dataclass(frozen=True)
+class NewException:
+    error: str
+
+
+@dataclass(frozen=True)
+class WebSite:
+    kind: str
+    k: int
+    type: Type
+    model: Type | None = None
+
+
+@dataclass(frozen=True)
+class Extern:
+    name: str
+
+
+@dataclass(frozen=True)
+class SystemFn:
+    name: str
+
+
+CallTarget = Intrinsic | FnDef | Extern | SystemFn | InstanceOf | NewException | ClassT | SetT | EnumT | NamedT
+
+
+def defaulted_get(e: ast.expr, calls: Mapping[ast.Call, CallTarget]) -> TypeGuard[ast.Call]:
+    return isinstance(e, ast.Call) and len(e.args) == 2 and calls.get(e) is Intrinsic.DICT_GET
+
+
+@dataclass(frozen=True)
+class Rewrite:
+    call: ast.Call
+    negate: bool = False
+    nonzero: bool = False
+    length: bool = False
+
+
+class Collect(ast.stmt):
+    _fields = ("value",)
+    value: ast.expr
+
+    def __init__(self, target: str, value: ast.expr, mode: Gather, node: ast.AST) -> None:
+        super().__init__()
+        self.value = value
+        self.target = target
+        self.mode = mode
+        placed(self, node)
+
+    def parts(self) -> list[ast.expr]:
+        if self.mode is Gather.DICT:
+            assert isinstance(self.value, ast.Tuple)
+            return self.value.elts
+        return [self.value]
+
+
+class Steps(ast.stmt):
+    _fields = ("body",)
+    body: list[ast.stmt]
+
+    def __init__(self, body: list[ast.stmt], node: ast.AST) -> None:
+        super().__init__()
+        self.body = body
+        placed(self, node)
+
+
+class FunctionValue(ast.expr):
+    _fields = ("captures",)
+    captures: list[ast.expr]
+
+    def __init__(
+        self,
+        func: str,
+        captures: list[ast.expr],
+        node: ast.AST,
+        text: str,
+        unstable: frozenset[str] = frozenset(),
+    ) -> None:
+        super().__init__()
+        self.func = func
+        self.captures = captures
+        self.text = text
+        self.unstable = unstable
+        self.changed: frozenset[str] = frozenset()
+        self.shared: frozenset[str] = frozenset()
+        write_as(placed(self, node), ast.Name(text))
+
+
+class NestedDef(ast.stmt):
+    _fields = ("value",)
+    value: FunctionValue
+
+    def __init__(self, value: FunctionValue) -> None:
+        super().__init__()
+        self.value = value
+        placed(self, value)
+
+
+ONCE = "$once_"
+ASYNC_SOURCE = "$ai"
+UNFINISHED = "$unfinished"
+INIT = "__module_values__"
+LOCALS = ".<locals>."
+LAMBDA = "<lambda>"
+
+
+def nested(parent: str, name: str) -> str:
+    return parent + LOCALS + name
+
+
+def shown_name(name: str) -> str:
+    return name.rpartition(LOCALS)[2] or name
+
+
+FIELD_LOCAL = "self."
+KEY_LOCAL = "$k"
+
+
+def field_local(name: str) -> str:
+    return FIELD_LOCAL + name
+
+
+SUPER = "$"
+
+
+def inherited(name: str, base: str) -> str:
+    return f"{name}{SUPER}{base}"
+
+
+def public(name: str) -> bool:
+    method = name.rpartition(".")[2]
+    plain = LOCALS not in name and "(" not in name and "[" not in name and not name.startswith("$")
+    return plain and not method.startswith("_") and SUPER not in method
+
+
+class ParamKind(Enum):
+    POSITIONAL = "positional"
+    PACKED = "packed"
+    KEYWORD = "keyword"
+    KWARGS = "kwargs"
+
+
+@dataclass
+class Var:
+    kind: Kind
+    type: Type
+    name: str
+
+
+@dataclass
+class Param:
+    name: str
+    type: Type
+    mode: Mode
+    default: ast.expr | None = None
+    kind: ParamKind = ParamKind.POSITIONAL
+    captured: bool = False
+    only: bool = False
+    inferred: bool = False
+
+
+def positional_params(params: list[Param]) -> list[Param]:
+    return [p for p in params if p.kind is ParamKind.POSITIONAL]
+
+
+def field_params(cls: "Class") -> list[Param]:
+    return [Param(name, ft, Mode.OWN, cls.defaults.get(name)) for name, ft in cls.fields.items()]
+
+
+def shown_params(params: list[Param], shown: Callable[[Param], str]) -> list[str]:
+    stars = {ParamKind.PACKED: "*", ParamKind.KWARGS: "**"}
+    out = [f"{stars.get(p.kind, '')}{shown(p)}" for p in params]
+    kinds = [p.kind for p in params]
+    if ParamKind.KEYWORD in kinds and ParamKind.PACKED not in kinds:
+        out.insert(kinds.index(ParamKind.KEYWORD), "*")
+    return out
+
+
+class RefMode(Enum):
+    NEVER = "never"
+    READ = "read"
+    CHANGE = "change"
+    FIXED = "fixed"
+
+
+@dataclass
+class Func:
+    name: str
+    params: list[Param]
+    ret: Type
+    node: ast.FunctionDef
+    vars: dict[str, Var] = field(default_factory=dict)
+    mutable_borrows: set[str] = field(default_factory=set)
+    lent: set[str] = field(default_factory=set)
+    changed: set[str] = field(default_factory=set)
+    lends: RefMode = RefMode.NEVER
+    viewing: bool = False
+    owner: str | None = None
+    decorator: str | None = None
+    type_args: dict[str, Type] = field(default_factory=dict)
+    patterns: dict[str, ast.expr] = field(default_factory=dict)
+    template: str | None = None
+    recursive: bool = False
+    waiting: dict[str, tuple[ast.Name, ast.expr]] = field(default_factory=dict)
+
+    @property
+    def receiver(self) -> bool:
+        return self.owner is not None and self.decorator != "staticmethod"
+
+    @property
+    def generator(self) -> bool:
+        return isinstance(self.ret, IterT)
+
+    @property
+    def coroutine(self) -> bool:
+        return isinstance(self.ret, CoroT)
+
+    @property
+    def asynchronous(self) -> bool:
+        return isinstance(self.ret, CoroT | AsyncIterT)
+
+    @property
+    def returned(self) -> Type:
+        if isinstance(self.ret, CoroT):
+            return self.ret.result
+        return NONE if self.generator else self.ret
+
+    @property
+    def unsettled(self) -> bool:
+        return self.returned == INFERRED or (isinstance(self.ret, IterT) and self.ret.item == INFERRED)
+
+    @property
+    def signature(self) -> tuple[object, ...]:
+        return (*((p.type, p.mode) for p in self.params[1:]), self.params[0].mode, self.ret)
+
+    @property
+    def positional(self) -> int:
+        return sum(p.kind is ParamKind.POSITIONAL for p in self.params)
+
+    @property
+    def packed(self) -> str | None:
+        return next((p.name for p in self.params if p.kind is ParamKind.PACKED), None)
+
+    @property
+    def dispatchable(self) -> bool:
+        method = self.name.rpartition(".")[2]
+        plain = (
+            SUPER not in method
+            and method != "__init__"
+            and not self.generator
+            and not self.coroutine
+            and self.template is None
+        )
+        return self.receiver and self.params[0].mode is not Mode.OWN and plain
+
+
+@dataclass
+class Class:
+    name: str
+    fields: dict[str, Type]
+    node: ast.ClassDef
+    defaults: dict[str, ast.expr] = field(default_factory=dict)
+    dataclass: bool = True
+    base: str | None = None
+    frozen: bool = False
+    factories: dict[str, ast.expr] = field(default_factory=dict)
+    keyword_only: set[str] = field(default_factory=set)
+    abstract: tuple[str, ...] = ()
+    thrown: bool = False
+    eq: bool = True
+    uncompared: set[str] = field(default_factory=set)
+    unshown: set[str] = field(default_factory=set)
+    typed: bool = False
+
+
+def held_classes(t: Type) -> list[tuple[str, bool]]:
+    if isinstance(t, ClassT):
+        return [(t.name, False)]
+    if isinstance(t, OptT) and isinstance(t.inner, ClassT):
+        return [(t.inner.name, True)]
+    return [edge for part in embedded(t) for edge in held_classes(part)]
+
+
+def boxed_classes(classes: dict[str, Class]) -> set[str]:
+    edges = {name: [e for t in c.fields.values() for e in held_classes(t)] for name, c in classes.items()}
+
+    def reaches(start: str) -> set[str]:
+        seen: set[str] = set()
+        work = [target for target, _ in edges[start]]
+        while work:
+            name = work.pop()
+            if name not in seen:
+                seen.add(name)
+                work += [target for target, _ in edges[name]]
+        return seen
+
+    return {name for name in classes if name in reaches(name)}
+
+
+@dataclass(frozen=True)
+class EnumTool:
+    methods: dict[str, str] = field(default_factory=dict)
+    properties: dict[str, str] = field(default_factory=dict)
+    aliases: dict[str, str] = field(default_factory=dict)
+    text: str = ""
+    value: str = ""
+    shown: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Enumeration:
+    name: str
+    members: tuple[str, ...]
+    values: tuple[int | str, ...]
+    node: ast.ClassDef = field(compare=False, repr=False)
+    mixin: str = ""
+    prints_value: bool = False
+    tools: EnumTool = field(default_factory=EnumTool, compare=False, repr=False)
+
+    def value_type(self) -> Type:
+        return STR if isinstance(self.values[0], str) else INT
+
+    def stands_for(self, expected: Type | None) -> bool:
+        return self.prints_value and expected == self.value_type()
+
+    @property
+    def data(self) -> bool:
+        return bool(self.tools.value)
+
+
+@dataclass
+class Program:
+    classes: dict[str, Class]
+    class_order: list[str]
+    funcs: dict[str, Func]
+    types: dict[ast.expr, Type]
+    uses: dict[ast.expr, Mode]
+    calls: dict[ast.Call, CallTarget]
+    arguments: dict[ast.Call, list[ast.expr]]
+    tuple_indexes: dict[ast.Attribute | ast.Subscript, int]
+    tuple_slices: dict[ast.Subscript, tuple[int, ...]]
+    destructures: dict[ast.Assign, Destructure]
+    fresh_subscripts: set[ast.Subscript]
+    wraps: dict[ast.expr, OptT | UnionT]
+    unwrapped: dict[ast.expr, Type]
+    for_loops: dict[ast.For, ForLoop]
+    truthy: set[ast.expr]
+    comprehensions: dict[ast.expr, tuple[str, ast.stmt, Gather]]
+    formats: dict[ast.FormattedValue, FormatField]
+    receivers: set[ast.Call]
+    frozen: set[ast.Set]
+    bindings: Bindings
+    keyed: dict[ast.Call, Keyed]
+    entered: set[ast.Subscript]
+    raises: dict[ast.Raise, tuple[str, ast.expr | None]]
+    catches: dict[ast.ExceptHandler, tuple[str, ...]]
+    exports: list[str] | None
+    exceptions: dict[str, str] = field(default_factory=dict)
+    thrown: dict[ast.Raise, str] = field(default_factory=dict)
+    postponed: bool = False
+    boxes: dict[ast.expr, DynT] = field(default_factory=dict)
+    views: dict[ast.expr, OptT | DynT | UnionT | FnT] = field(default_factory=dict)
+    lookups: set[ast.expr] = field(default_factory=set)
+    boxings: set[tuple[str, str]] = field(default_factory=set)
+    enums: dict[str, Enumeration] = field(default_factory=dict)
+    members: dict[ast.Attribute, int] = field(default_factory=dict)
+    records: dict[str, tuple[NamedT, list[ast.expr | None]]] = field(default_factory=dict)
+    copies: dict[ast.FunctionDef, Note] = field(default_factory=dict)
+    rewrites: dict[ast.expr, Rewrite] = field(default_factory=dict)
+    truths: dict[ast.expr, Rewrite] = field(default_factory=dict)
+    reflected: set[ast.Call] = field(default_factory=set)
+    value_reads: dict[ast.expr, Type] = field(default_factory=dict)
+    json_calls: dict[ast.expr, Extern | Intrinsic] = field(default_factory=dict)
+    scopes: set[ast.Try] = field(default_factory=set)
+    lent_items: set[ast.expr] = field(default_factory=set)
+    borrowed: set[ast.expr] = field(default_factory=set)
+    bound_values: dict[ast.expr, FunctionValue] = field(default_factory=dict)
+    causes: dict[ast.Raise, ast.expr | None] = field(default_factory=dict)
+
+    def coroutine_cycles(self) -> set[str]:
+        graph = {
+            f.name: {
+                t.name
+                for n in ast.walk(f.node)
+                if isinstance(n, ast.Call) and isinstance(t := self.calls.get(n), FnDef) and t.name in self.funcs
+                if self.funcs[t.name].coroutine
+            }
+            for f in self.funcs.values()
+            if f.coroutine
+        }
+        cyclic: set[str] = set()
+        for name in graph:
+            seen: set[str] = set()
+            todo = list(graph[name])
+            while todo:
+                at = todo.pop()
+                if at not in seen:
+                    seen.add(at)
+                    todo += graph.get(at, ())
+            if name in seen:
+                cyclic.add(name)
+        return cyclic
+
+    models: dict[str, Model] = field(default_factory=dict)
+    web_sites: list[WebSite] = field(default_factory=list)
+    web: WebServer | None = None
+    regexes: list[Regex] | None = None
+    drops_defaults: bool = False
+    dump_specs: list[DumpSpec] = field(default_factory=list)
+    sqlite: bool = False
+    email: bool = False
+    renames: dict[str, str] = field(default_factory=dict)
+    class_names: dict[str, str] = field(default_factory=dict)
+
+    def notes(self) -> dict[str, Note]:
+        return {name: self.copies[f.node] for name, f in self.funcs.items() if f.node in self.copies}
+
+    def fields(self) -> Fields:
+        return {name: c.fields for name, c in self.classes.items()}
+
+    def compared(self) -> Fields:
+        return {name: {f: t for f, t in c.fields.items() if f not in c.uncompared} for name, c in self.classes.items()}
+
+    def open_classes(self) -> list[str]:
+        return [name for name in self.classes if any(c.base == name for c in self.classes.values())]
+
+    def boxed(self) -> set[str]:
+        return boxed_classes(self.classes)
+
+    def chain(self, name: str) -> list[str]:
+        base = self.classes[name].base
+        return [name] if base is None else [name, *self.chain(base)]
+
+    def class_ranges(self) -> dict[str, tuple[int, int]]:
+        order: list[str] = []
+        ranges: dict[str, tuple[int, int]] = {}
+
+        def visit(name: str) -> None:
+            order.append(name)
+            for child in [c for c, k in self.classes.items() if k.base == name]:
+                visit(child)
+            ranges[name] = (order.index(name), len(order))
+
+        for name in [c for c, k in self.classes.items() if k.base is None]:
+            visit(name)
+        return ranges

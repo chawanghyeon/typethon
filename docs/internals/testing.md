@@ -6,18 +6,18 @@
 `classes`, `collections`, `strings`, `numbers`, `functions`, `control`, `exceptions`, `constants`, `modules`, and
 `diagnostics` for error recovery or `programs` for whole programs. A case goes in the area of the rule it tests.
 A program of several files is a folder `tests/run/projects/NAME/` or `tests/ui/projects/NAME/` with its `main.py` and
-the files it imports beside it; `tests/test_project.py` builds each `run` one natively and as an extension module and
+the files it imports beside it; `tests/suites/test_project.py` builds each `run` one natively and as an extension module and
 compares its output with `python main.py`, and compares the errors of each `ui` one with `main.err`, which names the
 file of each error. A web program of several files is a folder `tests/web/NAME/` holding a package `app/` with its
-`main.py` and `main.http.json`; `tests/test_web.py` serves it as `uvicorn app.main:app` does and compares the answers.
+`main.py` and `main.http.json`; `tests/server/test_web.py` serves it as `uvicorn app.main:app` does and compares the answers.
 
 - `tests/ui/AREA/NAME.py` with `NAME.err`: a rejected program and the errors `typethon check` prints for it; a
-  `module_NAME.py` is checked as an extension module, as `typethon check --module` does. `pytest tests/test_ui.py --bless`
+  `module_NAME.py` is checked as an extension module, as `typethon check --module` does. `pytest tests/suites/test_ui.py --bless`
   rewrites each `.err` with the errors the compiler gives, as rustc's compiletest `--bless` does; review the diff.
   `NAME.fixed` holds the source with every fix applied, safe and unsafe; the test applies the fixes, compares, checks
   that no fixed error comes back, and, when nothing is left, runs the fixed program natively and under CPython and
   compares their output, a step past compiletest's `run-rustfix`, which only compiles the `.fixed` file.
-  `tests/test_codes.py` fails on a code no error raises or no `.err` shows.
+  `tests/compiler/test_codes.py` fails on a code no error raises or no `.err` shows.
   `NAME.3.14.err` holds the error from CPython 3.14 on, when CPython changed the message it quotes or, as 3.12 did for
   f-string fields, the position the AST reports, as
   compiletest keeps `NAME.32bit.stderr` beside `NAME.64bit.stderr`.
@@ -27,7 +27,7 @@ file of each error. A web program of several files is a folder `tests/web/NAME/`
   its size variable stays small, `bench/run.py` raises it for timing, and the test
   suite compares its output with CPython's.
 - `tests/web/NAME.py` with `NAME.http.json`: a FastAPI program and the requests sent to it, in order, as a list of
-  `{"method", "path", "headers", "body" | "body_b64" | "json" | "form", "delay"}`. `tests/test_web.py` builds the program
+  `{"method", "path", "headers", "body" | "body_b64" | "json" | "form", "delay"}`. `tests/server/test_web.py` builds the program
   with the sanitizers and the allocation counter, starts the executable on a free port, sends the requests with
   `http.client`, does the same against CPython running the same file under FastAPI and uvicorn, together with the OpenAPI document
   and the documentation pages, and compares each
@@ -36,13 +36,16 @@ file of each error. A web program of several files is a folder `tests/web/NAME/`
   `python-multipart` installed and skips the test with a message naming what is missing.
 - `tests/web/NAME.ws.json`: websocket sessions of the same program, each a path and the frames to send (`text`, `bytes`,
   `ping`, `frag`, `raw_hex`, `close`), where `["read", n]` waits for `n` frames first, because uvicorn sends nothing after
-  the client's close. `tests/test_stream.py` checks on a raw socket when each part of a streamed answer is sent.
-- `tests/test_operators.py`: every operator on every pair of sample values, several per type; whatever the checker
+  the client's close. `tests/server/test_stream.py` checks on a raw socket when each part of a streamed answer is sent.
+- `tests/compiler/test_operators.py`: every operator on every pair of sample values, several per type; whatever the checker
   accepts must compile and print what CPython prints, or stop with a panic where CPython raises or its `int` result
   leaves 64 bits, and whatever CPython rejects with `TypeError` must be rejected.
-- `tests/test_*.py`: test modules. `tests/fuzz.py`, `tests/native.py` (building and running a program natively and under CPython) and
-  `tests/web_client.py` (starting servers and sending them requests) and
-  `tests/conftest.py` are the only helpers.
+- The test modules are grouped by what they test: `tests/compiler/` the stages and their output, `tests/output/` the command
+  line, extension modules, stubs and wheels, `tests/server/` web programs and the network and JSON runtime,
+  `tests/suites/` the folders of programs, the benchmarks and the random programs, and `tests/repo/` the repository's own
+  rules. `tests/support/native.py` (building and running a program natively and under CPython),
+  `tests/support/web_client.py` (starting servers and sending them requests), `tests/fuzz/` and `tests/conftest.py` are
+  the only helpers.
 - A bug fix starts with a failing `tests/ui` or `tests/run` case.
 
 ## Checks
@@ -52,8 +55,8 @@ scripts/check
 scripts/check-linux
 uv run python bench/run.py
 uv run python bench/web.py --seconds 3
-uv run python tests/fuzz.py --count 1000
-uv run python tests/fuzz.py --wild --count 1000
+uv run python tests/fuzz --count 1000
+uv run python tests/fuzz --wild --count 1000
 ```
 
 `bench/web.py` measures one FastAPI file, `bench/web/app.py` by default, as a typethon server and as FastAPI under
@@ -69,7 +72,7 @@ installed, and the tool prints which. The exit code is 1 when a response has a s
 expects.
 
 The program tests build with AddressSanitizer, UBSan and an allocation counter that fails the run if any block is
-still allocated at exit. `tests/fuzz.py` generates random programs over ints, strings, lists, dicts, a class and a class with a subclass,
+still allocated at exit. `tests/fuzz` generates random programs over ints, strings, lists, dicts, a class and a class with a subclass,
  generic functions and a generic class with a generic subclass, optionals, a generator, lambdas and `try`
 blocks that catch an exception raised at a random point: by default they follow the ownership rules
 and must compile, stay memory clean and print what CPython prints; with `--wild` they break the rules at random,

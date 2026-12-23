@@ -1,0 +1,329 @@
+import ast
+from collections.abc import Mapping
+from functools import cache
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import CompileError, error_at
+from typethon.middle.natives import Native, Natives, built
+from typethon.middle.types import BOOL, BYTES, INT, NONE, STR
+from typethon.syntax.astutil import after_imports, imports_by_name, loaded, loads_from, placed, string_literal
+from typethon.validate.imports import HASH_MODULES
+
+ALGORITHMS = {
+    "md5": (16, 64),
+    "sha1": (20, 64),
+    "sha224": (28, 64),
+    "sha256": (32, 64),
+    "sha384": (48, 128),
+    "sha512": (64, 128),
+}
+GENERIC = ("hmac", "secrets", "base64")
+CALL = "ttw__native_"
+
+NATIVES: Natives = {
+    "hash": (Native((STR, BYTES), BYTES, "tt_digest_hash"),),
+    "size": (Native((STR,), INT, "tt_digest_size"),),
+    "block": (Native((STR,), INT, "tt_digest_block"),),
+    "hmac": (Native((STR, BYTES, BYTES), BYTES, "tt_digest_hmac"),),
+    "pbkdf2": (Native((STR, BYTES, BYTES, INT, INT, BOOL), BYTES, "tt_digest_pbkdf2"),),
+    "equal": (
+        Native((STR, STR), BOOL, "tt_digest_equal_text"),
+        Native((BYTES, BYTES), BOOL, "tt_digest_equal_bytes"),
+    ),
+    "random_bytes": (Native((INT,), BYTES, "tt_digest_random_bytes"),),
+    "random_below": (Native((INT,), INT, "tt_digest_random_below"),),
+    "now": (Native((), INT, "tt_digest_now"),),
+    "gzip": (Native((BYTES, INT, BOOL), BYTES, "tt_gzip_compress"),),
+    "gzip_live": (Native((INT, INT, INT, BOOL, BOOL, STR), NONE, "tt_gzip_live"),),
+    "b64_encode": (Native((BYTES, BYTES), BYTES, "tt_digest_b64_encode"),),
+    "b64_decode": (
+        Native((STR, BYTES, BOOL), BYTES, "tt_digest_b64_decode_text"),
+        Native((BYTES, BYTES, BOOL), BYTES, "tt_digest_b64_decode_bytes"),
+    ),
+    "unhex": (
+        Native((STR, BOOL), BYTES, "tt_digest_unhex_text"),
+        Native((BYTES, BOOL), BYTES, "tt_digest_unhex_bytes"),
+    ),
+}
+
+IMPORTS = {
+    "dataclass": "from dataclasses import dataclass",
+    "TypeVar": "from typing import TypeVar",
+}
+COMMON = 'typethon_T = TypeVar("typethon_T")'
+
+HASH_CLASS = """
+@dataclass
+class _hashlib_HASH:
+    name: str
+    digest_size: int
+    block_size: int
+    data: bytes
+
+    def update(self, data: bytes) -> None:
+        self.data += data
+
+    def digest(self) -> bytes:
+        return ttw__native_hash(self.name, self.data)
+
+    def hexdigest(self) -> str:
+        raw: bytes = ttw__native_hash(self.name, self.data)
+        return raw.hex()
+"""
+
+HASH_FUNCTIONS = """
+def _hashlib_new(name: str, data: bytes = b"", usedforsecurity: bool = True) -> _hashlib_HASH:
+    return _hashlib_HASH(name.lower(), ttw__native_size(name), ttw__native_block(name), data)
+
+
+def _hashlib_pbkdf2_hmac(
+    hash_name: str, password: bytes, salt: bytes, iterations: int, dklen: int | None = None
+) -> bytes:
+    if dklen is None:
+        return ttw__native_pbkdf2(hash_name, password, salt, iterations, 0, False)
+    return ttw__native_pbkdf2(hash_name, password, salt, iterations, dklen, True)
+"""
+
+HMAC_SOURCE = """
+@dataclass
+class _hmac_HMAC:
+    name: str
+    digest_name: str
+    key: bytes
+    data: bytes
+    digest_size: int
+    block_size: int
+
+    def update(self, msg: bytes) -> None:
+        self.data += msg
+
+    def digest(self) -> bytes:
+        return ttw__native_hmac(self.digest_name, self.key, self.data)
+
+    def hexdigest(self) -> str:
+        raw: bytes = ttw__native_hmac(self.digest_name, self.key, self.data)
+        return raw.hex()
+
+
+def _hmac_new(key: bytes, msg: bytes = b"", digestmod: str = "") -> _hmac_HMAC:
+    if digestmod == "":
+        raise TypeError("Missing required parameter 'digestmod'.")
+    size = ttw__native_size(digestmod)
+    return _hmac_HMAC("hmac-" + digestmod.lower(), digestmod, key, msg, size, ttw__native_block(digestmod))
+
+
+def _hmac_digest(key: bytes, msg: bytes, digest: str) -> bytes:
+    return ttw__native_hmac(digest, key, msg)
+
+
+def _hmac_compare_digest(a: typethon_T, b: typethon_T) -> bool:
+    return ttw__native_equal(a, b)
+"""
+
+SECRETS_SOURCE = """
+def _secrets_token_bytes(nbytes: int | None = None) -> bytes:
+    if nbytes is None:
+        return ttw__native_random_bytes(32)
+    return ttw__native_random_bytes(nbytes)
+
+
+def _secrets_token_hex(nbytes: int | None = None) -> str:
+    raw: bytes = _secrets_token_bytes(nbytes)
+    return raw.hex()
+
+
+def _secrets_token_urlsafe(nbytes: int | None = None) -> str:
+    raw: bytes = _secrets_token_bytes(nbytes)
+    encoded: bytes = ttw__native_b64_encode(raw, b"-_")
+    return encoded.rstrip(b"=").decode("ascii")
+
+
+def _secrets_randbelow(exclusive_upper_bound: int) -> int:
+    return ttw__native_random_below(exclusive_upper_bound)
+
+
+def _secrets_compare_digest(a: typethon_T, b: typethon_T) -> bool:
+    return ttw__native_equal(a, b)
+"""
+
+BASE64_SOURCE = """
+def _base64_b64encode(s: bytes, altchars: bytes = b"+/") -> bytes:
+    return ttw__native_b64_encode(s, altchars)
+
+
+def _base64_standard_b64encode(s: bytes) -> bytes:
+    return ttw__native_b64_encode(s, b"+/")
+
+
+def _base64_urlsafe_b64encode(s: bytes) -> bytes:
+    return ttw__native_b64_encode(s, b"-_")
+
+
+def _base64_b64decode(s: typethon_T, altchars: bytes = b"+/", validate: bool = False) -> bytes:
+    return ttw__native_b64_decode(s, altchars, validate)
+
+
+def _base64_standard_b64decode(s: typethon_T) -> bytes:
+    return ttw__native_b64_decode(s, b"+/", False)
+
+
+def _base64_urlsafe_b64decode(s: typethon_T) -> bytes:
+    return ttw__native_b64_decode(s, b"-_", False)
+
+
+def _base64_b16encode(s: bytes) -> bytes:
+    return s.hex().upper().encode("ascii")
+
+
+def _base64_b16decode(s: typethon_T, casefold: bool = False) -> bytes:
+    return ttw__native_unhex(s, casefold)
+"""
+
+
+def internal(module: str, name: str) -> str:
+    return f"_{module}_{name}"
+
+
+def constructor(name: str) -> str:
+    size, block = ALGORITHMS[name]
+    head = f'def {internal("hashlib", name)}(data: bytes = b"", usedforsecurity: bool = True) -> _hashlib_HASH:'
+    return f'\n{head}\n    return _hashlib_HASH("{name}", {size}, {block}, data)\n'
+
+
+@cache
+def source(module: str) -> str:
+    if module == "hashlib":
+        return HASH_CLASS + "".join(map(constructor, ALGORITHMS)) + HASH_FUNCTIONS
+    return {"hmac": HMAC_SOURCE, "secrets": SECRETS_SOURCE, "base64": BASE64_SOURCE}[module]
+
+
+@cache
+def exports(module: str) -> frozenset[str]:
+    prefix = internal(module, "")
+    defined = [n.name for n in ast.parse(source(module)).body if isinstance(n, ast.FunctionDef | ast.ClassDef)]
+    return frozenset(name[len(prefix) :] for name in defined if name.startswith(prefix) and name != f"{prefix}HASH")
+
+
+def unsupported(node: ast.AST, module: str, name: str) -> CompileError:
+    return error_at(node, Code.UNRESOLVED_IMPORT, f"`{module}.{name}` is not supported")
+
+
+class Imports:
+    def __init__(self) -> None:
+        self.modules: dict[str, str] = {}
+        self.names: dict[str, str] = {}
+        self.first: ast.stmt | None = None
+        self.removed: list[ast.stmt] = []
+
+    def used(self) -> list[str]:
+        found = {*self.modules.values(), *(n.split("_")[1] for n in self.names.values())}
+        return [m for m in HASH_MODULES if m in found]
+
+    def keep_others(self, stmt: ast.Import) -> bool:
+        ours = [a for a in stmt.names if a.name in HASH_MODULES]
+        for a in ours:
+            self.modules[a.asname or a.name] = a.name
+        stmt.names = [a for a in stmt.names if a.name not in HASH_MODULES]
+        return bool(ours)
+
+    def take_from(self, stmt: ast.ImportFrom) -> None:
+        module = stmt.module or ""
+        for a in stmt.names:
+            if a.name not in exports(module):
+                raise unsupported(stmt, module, a.name)
+            self.names[a.asname or a.name] = internal(module, a.name)
+
+    def collect(self, tree: ast.Module) -> None:
+        for stmt in tree.body:
+            ours = False
+            if isinstance(stmt, ast.Import):
+                ours = self.keep_others(stmt)
+            elif loads_from(stmt, HASH_MODULES):
+                self.take_from(stmt)
+                ours = True
+            if ours:
+                self.first = self.first or stmt
+                self.removed.append(stmt)
+
+
+def digest_constant(arg: ast.expr) -> ast.expr:
+    if string_literal(arg) is not None:
+        return arg
+    named = arg.id.removeprefix(internal("hashlib", "")) if isinstance(arg, ast.Name) else ""
+    if named in ALGORITHMS:
+        return placed(ast.Constant(named), arg)
+    raise error_at(arg, Code.INVALID_ARGUMENTS, "the hash is `hashlib.sha256` or another named function, or its name")
+
+
+DIGEST_ARGUMENTS = {"_hmac_new": "digestmod", "_hmac_digest": "digest"}
+DIGEST_POSITION = 2
+
+
+class ImportedNames(ast.NodeTransformer):
+    def __init__(self, names: Mapping[str, str], modules: Mapping[str, str]) -> None:
+        self.names = names
+        self.modules = modules
+
+    def member(self, node: ast.Attribute, module: str, provided: str | None) -> ast.expr:
+        if provided is None:
+            raise unsupported(node, module, node.attr)
+        if not isinstance(node.ctx, ast.Load):
+            raise error_at(node, Code.UNRESOLVED_ATTRIBUTE, f"`{module}.{node.attr}` cannot be assigned")
+        return loaded(provided, node)
+
+    def visit_Name(self, node: ast.Name) -> ast.AST:
+        if node.id not in self.names:
+            return node
+        if not isinstance(node.ctx, ast.Load):
+            raise error_at(node, Code.NAME_CONFLICT, f"`{node.id}` is imported, so it cannot be assigned")
+        return loaded(self.names[node.id], node)
+
+    def visit_arg(self, node: ast.arg) -> ast.AST:
+        if node.arg in self.names or node.arg in self.modules:
+            raise error_at(node, Code.NAME_CONFLICT, f"`{node.arg}` is an imported name")
+        return self.generic_visit(node)
+
+
+class Rewriter(ImportedNames):
+    def visit_Attribute(self, node: ast.Attribute) -> ast.AST:
+        value = node.value
+        if not (isinstance(value, ast.Name) and value.id in self.modules):
+            return self.generic_visit(node)
+        module = self.modules[value.id]
+        return self.member(node, module, internal(module, node.attr) if node.attr in exports(module) else None)
+
+    def visit_Call(self, node: ast.Call) -> ast.AST:
+        self.generic_visit(node)
+        keyword = DIGEST_ARGUMENTS.get(node.func.id) if isinstance(node.func, ast.Name) else None
+        if keyword is None:
+            return node
+        if len(node.args) > DIGEST_POSITION:
+            node.args[DIGEST_POSITION] = digest_constant(node.args[DIGEST_POSITION])
+        for kw in node.keywords:
+            if kw.arg == keyword:
+                kw.value = digest_constant(kw.value)
+        return node
+
+
+def prelude(tree: ast.Module, modules: list[str], anchor: ast.stmt) -> list[ast.stmt]:
+    texts = [IMPORTS[n] for n in IMPORTS if not imports_by_name(tree, n)]
+    texts += [COMMON] if any(m in GENERIC for m in modules) else []
+    texts += [source(m) for m in modules]
+    return built("\n".join(texts), anchor)
+
+
+def expand_imports(tree: ast.Module) -> None:
+    imports = Imports()
+    imports.collect(tree)
+    anchor = imports.first
+    if anchor is None:
+        return
+    rewriter = Rewriter(imports.names, imports.modules)
+    kept = [
+        rewriter.visit(stmt)
+        for stmt in tree.body
+        if not any(stmt is r for r in imports.removed) or (isinstance(stmt, ast.Import) and stmt.names)
+    ]
+    start = after_imports(kept)
+    kept[start:start] = prelude(tree, imports.used(), anchor)
+    tree.body[:] = kept

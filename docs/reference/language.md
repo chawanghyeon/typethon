@@ -1412,7 +1412,7 @@ Structures that would hold references, such as graphs, hold list indices instead
   rest, as in CPython.
 - Inside `for k in d`, `d[k]` can change, but adding or removing keys is rejected; CPython raises `RuntimeError` when
   a loop adds a key.
-- A set of `int`, `bool` or tuples of them iterates and prints in CPython's order, because `sets.py` builds the same
+- A set of `int`, `bool` or tuples of them iterates and prints in CPython's order, because `codegen/sets.py` builds the same
   table as CPython's `setobject.c`: the same hash (a tuple's is CPython's `tuplehash`), ten linear probes before a perturbed jump, deleted slots reused, growth at
   three fifths full, `pop` from the same search finger, and `copy`, `|`, `&`, `-` and `^` walking the tables in the
   same order. A display of three or more constants is built as the frozenset constant CPython's compiler makes, so
@@ -2279,7 +2279,7 @@ with Session(engine) as session:
 ## Tokens and password hashes
 
 - `import jwt` (PyJWT), `from jwt.exceptions import InvalidTokenError` and python-jose's `from jose import JWTError, jwt`
-  give `encode` and `decode` for HS256, HS384 and HS512, written in typethon over the natives of `digest.h`.
+  give `encode` and `decode` for HS256, HS384 and HS512, written in typethon over the natives of `crypto/digest.h`.
   `jwt.encode(payload, key, algorithm="HS256", headers=None)` writes PyJWT's bytes: the header
   `{"alg":...,"typ":"JWT"}` with sorted keys and the payload with the separators `,` and `:`, both as base64url without
   padding, signed with HMAC. The payload is a `dict[str, Any]`, and `exp`, `iat` and `nbf` written as a dict display key or as

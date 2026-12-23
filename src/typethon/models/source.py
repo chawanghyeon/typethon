@@ -1,0 +1,629 @@
+import ast
+import copy
+import re
+from collections.abc import Container
+from dataclasses import replace
+from typing import TypeVar
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import error_at
+from typethon.middle.decimals import decimal_text
+from typethon.middle.natives import renamed
+from typethon.middle.web_model import HANDLERS, pydantic_version
+from typethon.models.extra import allows, extra_parameter, extra_store
+from typethon.models.fields import (
+    ASSIGN_SETTER,
+    DATACLASS_MODEL,
+    DEFAULT,
+    DIGIT_KEYS,
+    SERIALIZE,
+    SIZED,
+    FieldDecl,
+    ModelDecl,
+    Validator,
+    core_of,
+    kind_of,
+    located,
+    served_by,
+    type_name,
+)
+from typethon.syntax.astutil import (
+    called,
+    called_method,
+    empty_set,
+    generic_name,
+    hide_locals,
+    is_docstring,
+    placed,
+    subscripts,
+    tree_text,
+    union_parts,
+)
+
+HELPER_ERROR = """
+def _model_line(loc: str, message: str, kind: str, shown: str, given: str) -> str:
+    text = shown if len(shown) <= 50 else shown[:25] + "..." + shown[-24:]
+    head = loc + "\\n  " if loc != "" else "  "
+    return head + message + " [type=" + kind + ", input_value=" + text + ", input_type=" + given
+
+
+def _model_error(loc: str, message: str, kind: str, shown: str, given: str) -> str:
+    tail = "]\\n    For further information visit https://errors.pydantic.dev/VERSION/v/" + kind
+    return _model_line(loc, message, kind, shown, given) + tail
+
+
+def _model_custom(loc: str, message: str, kind: str, shown: str, given: str) -> str:
+    return _model_line(loc, message, kind, shown, given) + "]"
+"""
+HELPER_FAILED = """
+def _model_failed(title: str, errors: list[str]) -> None:
+    count = len(errors)
+    plural = "" if count == 1 else "s"
+    raise ValidationError(str(count) + " validation error" + plural + " for " + title + "\\n" + "\\n".join(errors))
+"""
+HELPER_UNEVEN = """
+def _model_uneven(value: float, step: float) -> bool:
+    times = value / step
+    whole = times if abs(times) > 9007199254740992.0 else float(round(times))
+    return not abs(whole * step - value) <= 1e-9
+"""
+NUMBER_ORDER = (
+    ("le", ">", "less_than_equal", "Input should be less than or equal to"),
+    ("lt", ">=", "less_than", "Input should be less than"),
+    ("ge", "<", "greater_than_equal", "Input should be greater than or equal to"),
+    ("gt", "<=", "greater_than", "Input should be greater than"),
+)
+LENGTH_KEYS = ("min_length", "max_length")
+GIVEN = "model_given"
+SET_FIELD = "model_set"
+S = TypeVar("S", bound=ast.stmt)
+
+
+def support(text: str, at: ast.AST) -> list[ast.stmt]:
+    tree = ast.parse(text)
+    hide_locals(tree)
+    return [located(node, at) for node in tree.body]
+
+
+def helper_functions(at: ast.AST) -> list[ast.stmt]:
+    return support((HELPER_ERROR + HELPER_FAILED + HELPER_UNEVEN).replace("VERSION", pydantic_version()), at)
+
+
+def validated(node: ast.Call, name: str, parts: list[ast.expr]) -> ast.expr:
+    merged = parts[0]
+    for part in parts[1:]:
+        merged = called("$json_merge", [merged, part, placed(ast.Constant(name), node)], node)
+    return called_method(node.func, "model_validate", [merged], node)
+
+
+def immutable(annotation: ast.expr) -> bool:
+    if isinstance(annotation, ast.Constant):
+        return annotation.value is None or annotation.value is Ellipsis
+    if isinstance(annotation, ast.Name):
+        return annotation.id in ("int", "float", "bool", "str", "Decimal", "UUID", "EmailStr")
+    parts = union_parts(annotation)
+    if parts is not None:
+        return all(immutable(p) for p in parts)
+    if isinstance(annotation, ast.Subscript) and generic_name(annotation) in ("Optional", "tuple"):
+        return all(immutable(p) for p in subscripts(annotation))
+    return False
+
+
+def parameter_type(annotation: ast.expr) -> str:
+    text = tree_text(annotation)
+    return text if immutable(annotation) else f"own[{text}]"
+
+
+def indented(lines: list[str]) -> list[str]:
+    return [f"    {line}" for line in lines]
+
+
+def given_text(f: FieldDecl) -> str:
+    core, optional = core_of(f.annotation)
+    name = type_name(core)
+    if name is None:
+        message = f"pydantic names the type of `{f.name}` in an error, which typethon cannot do for this type"
+        raise error_at(f.node, Code.UNSUPPORTED_SYNTAX, message)
+    return f"('NoneType' if self.{f.name} is None else {name!r})" if optional else repr(name)
+
+
+def error_call(f: FieldDecl, kind: str, message: str, shown: str) -> str:
+    where = "" if f.root else f.alias or f.name
+    return f"_errors.append(_model_error({where!r}, {message}, {kind!r}, {shown}, {given_text(f)}))"
+
+
+def plural(count: int | float) -> str:
+    return "" if count == 1 else "s"
+
+
+def sized_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
+    value, checks = f"self.{f.name}", []
+    for key, operator, words, error in (
+        ("min_length", "<", "least", "too_short"),
+        ("max_length", ">", "most", "too_long"),
+    ):
+        if key not in f.limits:
+            continue
+        limit = f.limits[key]
+        if kind == "str":
+            message = repr(f"String should have at {words} {limit} character{plural(limit)}")
+            checks.append((f"len({value}) {operator} {limit!r}", f"string_{error}", message))
+        else:
+            head = f"{SIZED[kind]} should have at {words} {limit} item{plural(limit)} after validation, not "
+            checks.append((f"len({value}) {operator} {limit!r}", error, f"{head!r} + str(len({value}))"))
+    return checks
+
+
+def uneven(value: str, step: int | float, kind: str) -> str:
+    if kind == "float":
+        return f"_model_uneven({value}, {float(step)!r})"
+    if kind == "Decimal" and isinstance(step, float):
+        return f"{value} % Decimal({step!r}) != 0"
+    return f"{value} % {step!r} != 0"
+
+
+def limit_text(limit: int | float, kind: str) -> str:
+    return decimal_text(limit) if kind == "Decimal" else str(limit)
+
+
+def number_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
+    value, checks = f"self.{f.name}", []
+    if "multiple_of" in f.limits:
+        step = f.limits["multiple_of"]
+        message = repr(f"Input should be a multiple of {limit_text(step, kind)}")
+        checks.append((uneven(value, step, kind), "multiple_of", message))
+    for key, operator, error, words in NUMBER_ORDER:
+        if key in f.limits:
+            limit = f.limits[key]
+            shown = float(limit) if kind == "float" else limit
+            checks.append((f"{value} {operator} {shown!r}", error, repr(f"{words} {limit_text(limit, kind)}")))
+    return checks
+
+
+def decimal_checks(f: FieldDecl) -> list[tuple[str, str, str]]:
+    value, checks = f"self.{f.name}", []
+    digits, places = f.limits.get("max_digits"), f.limits.get("decimal_places")
+    if digits is not None:
+        message = f"Decimal input should have no more than {digits} digit{plural(digits)} in total"
+        checks.append((f"_model_digits({value}) > {digits}", "decimal_max_digits", repr(message)))
+    if places is not None:
+        message = f"Decimal input should have no more than {places} decimal place{plural(places)}"
+        checks.append((f"_model_places({value}) > {places}", "decimal_max_places", repr(message)))
+    if places is not None and digits is not None:
+        room = max(digits - places, 0)
+        message = f"Decimal input should have no more than {room} digit{plural(room)} before the decimal point"
+        test = f"_model_digits({value}) - _model_places({value}) > {room}"
+        checks.append((test, "decimal_whole_digits", repr(message)))
+    return checks
+
+
+def constraint_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
+    sized = [k for k in f.limits if k in LENGTH_KEYS]
+    numeric = [k for k in f.limits if k not in LENGTH_KEYS]
+    if sized and kind not in ("str", *SIZED):
+        message = f"`{sized[0]}` applies to `str`, `list`, `set`, `dict` and `tuple` fields"
+        raise error_at(f.node, Code.INVALID_ARGUMENTS, message)
+    if numeric and kind not in ("int", "float", "Decimal"):
+        raise error_at(f.node, Code.INVALID_ARGUMENTS, f"`{numeric[0]}` applies to `int`, `float` and `Decimal` fields")
+    digits = [k for k in numeric if k in DIGIT_KEYS]
+    if digits and kind != "Decimal":
+        raise error_at(f.node, Code.INVALID_ARGUMENTS, f"`{digits[0]}` applies to `Decimal` fields")
+    if kind == "Decimal":
+        return [*decimal_checks(f), *number_checks(f, kind)]
+    return [*number_checks(f, kind), *sized_checks(f, kind)] if kind in ("int", "float") else sized_checks(f, kind)
+
+
+def effective(f: FieldDecl) -> FieldDecl:
+    return replace(f, limits={**f.config_limits, **f.limits}) if f.config_limits else f
+
+
+def chain_lines(f: FieldDecl, shown: str) -> list[str]:
+    core, optional = core_of(f.annotation)
+    lines: list[str] = []
+    for i, (condition, kind, message) in enumerate(constraint_checks(effective(f), kind_of(core))):
+        lines += [f"{'if' if i == 0 else 'elif'} {condition}:", f"    {error_call(f, kind, message, shown)}"]
+    return [f"if self.{f.name} is not None:", *indented(lines)] if optional and lines else lines
+
+
+def email_part(value: str, part: int) -> str:
+    return f"ttw__native_email_part({value}, {part})"
+
+
+def email_check(f: FieldDecl, where: str, value: str, failed: list[str], passed: list[str]) -> list[str]:
+    why = f"_why_{f.name}"
+    message = f"'value is not a valid email address: ' + {why}"
+    error = f"_errors.append(_model_custom({where}, {message}, 'value_error', repr({value}), 'str'))"
+    return [
+        f"{why} = {email_part(value, 0)}",
+        f'if {why} != "":',
+        *indented([error, *failed]),
+        "else:",
+        *indented(passed),
+    ]
+
+
+def email_items(f: FieldDecl) -> list[str]:
+    name, index = f.name, f"_i_{f.name}"
+    item, where = f"self.{name}[{index}]", f"{(f.alias or name)!r} + '.' + str({index})"
+    passed = [f"_mail_{name}.append({email_part(item, 1)})"]
+    loop = email_check(f, where, item, [f"_good_{name} = False"], passed)
+    return [
+        f"_mail_{name}: list[str] = []",
+        f"_good_{name} = True",
+        f"for {index} in range(len(self.{name})):",
+        *indented(loop),
+        f"if _good_{name}:",
+        f"    self.{name} = _mail_{name}",
+    ]
+
+
+def email_lines(f: FieldDecl) -> list[str]:
+    if not any(isinstance(n, ast.Name) and n.id == "EmailStr" for n in ast.walk(f.annotation)):
+        return []
+    core, optional = core_of(f.annotation)
+    value = f"self.{f.name}"
+    if isinstance(core, ast.Name):
+        lines = email_check(f, repr(f.alias or f.name), value, [], [f"{value} = {email_part(value, 1)}"])
+    elif isinstance(core, ast.Subscript) and generic_name(core) == "list" and tree_text(core.slice) == "EmailStr":
+        lines = email_items(f)
+    else:
+        message = "an `EmailStr` is a field alone, optional, or the item of a `list`; write other shapes as `str`"
+        raise error_at(f.node, Code.UNSUPPORTED_SYNTAX, message)
+    return [f"if {value} is not None:", *indented(lines)] if optional else lines
+
+
+def strip_lines(f: FieldDecl) -> list[str]:
+    core, optional = core_of(f.annotation)
+    if kind_of(core) != "str":
+        return []
+    line = f"self.{f.name} = self.{f.name}.strip()"
+    return [f"if self.{f.name} is not None:", f"    {line}"] if optional else [line]
+
+
+def validator_call(owner: str, v: Validator, f: FieldDecl) -> str:
+    given = [f"self.{f.name}", *(part for name in v.reads for part in (f"_ok_{name}", f"self.{name}"))]
+    return f"{owner}.{v.name}({', '.join([*given, *([repr(f.name)] if v.named else [])])})"
+
+
+def validator_lines(owner: str, v: Validator, f: FieldDecl, mark: str, shown: str) -> list[str]:
+    lines = [f"if len(_errors) == {mark}:", "    try:", f"        self.{f.name} = {validator_call(owner, v, f)}"]
+    for exception, prefix, kind in HANDLERS:
+        message = f"{prefix!r} + str(_caught)"
+        lines += [f"    except {exception} as _caught:", f"        {error_call(f, kind, message, shown)}"]
+    return lines
+
+
+def wants_strip(decl: ModelDecl, f: FieldDecl) -> bool:
+    return decl.config.str_strip_whitespace or f.strip
+
+
+def changes(decl: ModelDecl, f: FieldDecl) -> bool:
+    stripped = wants_strip(decl, f) and bool(strip_lines(f))
+    return stripped or any(f.name in v.fields for v in decl.validators)
+
+
+def field_lines(decl: ModelDecl, f: FieldDecl, index: int) -> list[str]:
+    mine = [v for v in decl.validators if f.name in v.fields]
+    before = [v for v in mine if v.mode == "before"]
+    after = [v for v in mine if v.mode == "after"]
+    strip = strip_lines(f) if wants_strip(decl, f) else []
+    mark, given, current = f"_mark{index}", f"_given{index}", f"repr(self.{f.name})"
+    kept = bool(before or strip or len(after) > 1 or (after and decl.model_validators))
+    raw = given if kept else current
+    lines = [f"{given} = {current}"] if kept else []
+    checked = [line for v in before for line in validator_lines(decl.name, v, f, mark, raw)]
+    if strip and before:
+        checked.append(f"_inner{index} = {current}")
+    checks = [*email_lines(f), *chain_lines(f, (f"_inner{index}" if before else given) if strip else current)]
+    checked += strip
+    if checks:
+        checked += [f"if len(_errors) == {mark}:", *indented(checks)] if before else checks
+    for v in after:
+        checked += validator_lines(decl.name, v, f, mark, raw)
+    if not checked:
+        return []
+    return [*lines, *([f"{mark} = len(_errors)"] if mine else []), *checked]
+
+
+def noted_lines(decl: ModelDecl, f: FieldDecl, index: int) -> list[str]:
+    lines = field_lines(decl, f, index)
+    if not any(f.name in v.reads for v in decl.validators):
+        return lines
+    if not lines:
+        return [f"_ok_{f.name} = True"]
+    return [f"_was_{f.name} = len(_errors)", *lines, f"_ok_{f.name} = len(_errors) == _was_{f.name}"]
+
+
+def given_lines(decl: ModelDecl) -> list[str]:
+    lines = ["_shown: list[str] = []"]
+    for i, f in enumerate(decl.fields):
+        value = f"_given{i}" if changes(decl, f) else f"repr(self.{f.name})"
+        lines += [f"if {GIVEN} & {1 << i} != 0:", f"    _shown.append({f'{f.alias or f.name!r}: '!r} + {value})"]
+    return lines
+
+
+def title_text(decl: ModelDecl) -> str:
+    if decl.config.title is None and decl.type_vars:
+        return "type(self).__name__"
+    return repr(decl.config.title or decl.name)
+
+
+def model_failure(decl: ModelDecl, method: ast.FunctionDef) -> ast.Try:
+    title = title_text(decl)
+    handlers = []
+    for exception, prefix, kind in HANDLERS:
+        message = f"{prefix!r} + str(_caught)"
+        shown = "'{' + ', '.join(_shown) + '}'"
+        call = f"_model_failed({title}, [_model_error('', {message}, {kind!r}, {shown}, 'dict')])"
+        handlers.append("\n".join([f"except {exception} as _caught:", *indented([*given_lines(decl), call])]))
+    text = "try:\n    pass\n" + "\n".join(handlers)
+    node = parsed(text, method, ast.Try)
+    node.body = inline_body(method)
+    return node
+
+
+def inline_body(method: ast.FunctionDef) -> list[ast.stmt]:
+    body = [s for s in copy.deepcopy(method.body) if not is_docstring(s)]
+    if body and isinstance(body[-1], ast.Return):
+        body.pop()
+    for node in body:
+        if any(isinstance(n, ast.Return) for n in ast.walk(node)):
+            message = "a model validator returns `self` only as its last statement"
+            raise error_at(node, Code.INVALID_CLASS_DEFINITION, message)
+    return body or [ast.Pass()]
+
+
+def statements(lines: list[str], at: ast.AST) -> list[ast.stmt]:
+    tree = ast.parse("\n".join(lines))
+    for node in ast.walk(tree):
+        renamed(node)
+    return [located(s, at) for s in tree.body]
+
+
+def init_function(decl: ModelDecl, raw: bool = False) -> ast.FunctionDef:
+    listed = [f"{f.name}: {parameter_type(f.annotation)}" for f in decl.fields]
+    listed += [extra_parameter()] if allows(decl) else []
+    given = [f"{GIVEN}: int"] if decl.model_validators or decl.tracked else []
+    params = ", ".join([*listed, *given, *(["model_raw: bool = False"] if raw else [])])
+    header = (
+        f"def __init__(self, *, {params}) -> None:\n    pass" if params else "def __init__(self) -> None:\n    pass"
+    )
+    function = parsed(header, decl.node, ast.FunctionDef)
+    stored = [f"self.{f.name} = {f.name}" for f in decl.fields] or ["pass"]
+    stored += [extra_store()] if allows(decl) else []
+    stored += [f"self.{SET_FIELD} = {GIVEN}"] if decl.tracked else []
+    stored += [f"self.{p.name} = {tree_text(p.filled)}" for p in decl.privates if p.filled is not None]
+    body = statements(stored, decl.node)
+    checks = [s for i, f in enumerate(decl.fields) for s in statements(noted_lines(decl, f, i), f.node)]
+    if checks:
+        checks = [*statements(["_errors: list[str] = []"], decl.node), *checks]
+        checks += statements([f"if _errors:\n    _model_failed({title_text(decl)}, _errors)"], decl.node)
+    checks += [model_failure(decl, m) for m in decl.model_validators]
+    function.body = [*body, *unchecked(checks, decl.node)] if raw else [*body, *checks]
+    return function
+
+
+def unchecked(checks: list[ast.stmt], at: ast.AST) -> list[ast.stmt]:
+    if not checks:
+        return []
+    [guard] = statements(["if not model_raw:\n    pass"], at)
+    assert isinstance(guard, ast.If)
+    guard.body = checks
+    return [guard]
+
+
+def shown_functions(decl: ModelDecl) -> list[str]:
+    names = [*(f.name for f in decl.fields if f.shown), *(c.name for c in decl.computed if c.shown)]
+
+    def joined(separator: str) -> str:
+        parts = [f"{f'{separator if i else str()}{name}='!r} + repr(self.{name})" for i, name in enumerate(names)]
+        return " + ".join(parts) or "''"
+
+    title = "type(self).__name__" if decl.type_vars else repr(decl.name)
+    shown = "repr(self)" if vars(decl.node).get(DATACLASS_MODEL) else joined(" ")
+    return [
+        f"def __str__(self) -> str:\n    return {shown}",
+        f"def __repr__(self) -> str:\n    return {title} + '(' + {joined(', ')} + ')'",
+    ]
+
+
+def setter_text(decl: ModelDecl, f: FieldDecl, index: int) -> str:
+    title = decl.config.title or decl.name
+    reads = dict.fromkeys(name for v in decl.validators if f.name in v.fields for name in v.reads)
+    checks = [f"_ok_{name} = True" for name in reads]
+    checks += [re.sub(rf"self\.{f.name}\b", "_new", line) for line in field_lines(decl, f, index)]
+    head = f"def {ASSIGN_SETTER}{f.name}(self: inout[Self], value: {parameter_type(f.annotation)}) -> None:"
+    body = [f"_new: {tree_text(f.annotation)} = value", "_errors: list[str] = []", *checks]
+    body += ["if _errors:", f"    _model_failed({title!r}, _errors)", f"self.{f.name} = _new"]
+    return "\n".join([head, *indented(body)])
+
+
+def setter_functions(decl: ModelDecl) -> list[str]:
+    if not decl.config.validate_assignment:
+        return []
+    if decl.model_validators:
+        message = (
+            "`validate_assignment` runs the `model_validator` again after each assignment, which typethon does not"
+        )
+        raise error_at(decl.model_validators[0], Code.INVALID_CLASS_DEFINITION, message)
+    return [setter_text(decl, f, i) for i, f in enumerate(decl.fields)]
+
+
+def default_functions(decl: ModelDecl) -> list[str]:
+    texts: list[str] = []
+    for f in [*decl.fields, *decl.privates]:
+        if f.filled is not None and not simple_default(f, f.filled):
+            decl.built_defaults.append(f.name)
+            head = f"@staticmethod\ndef {DEFAULT}{f.name}() -> {tree_text(f.annotation)}:"
+            texts.append(f"{head}\n    return {tree_text(f.filled)}")
+    return texts
+
+
+def serializer_functions(decl: ModelDecl) -> list[str]:
+    texts: list[str] = []
+    for s in served_by(decl):
+        assert s.node.returns is not None
+        given = f"self.{s.field}" if s.field else ""
+        head = f"def {SERIALIZE}{s.field}(self) -> {tree_text(s.node.returns)}:"
+        texts.append(f"{head}\n    return self.{s.name}({given})")
+    return texts
+
+
+def fields_set_text(decl: ModelDecl) -> str:
+    lines = ["@property", "def model_fields_set(self) -> set[str]:", "    found: set[str] = set()"]
+    for i, f in enumerate(decl.fields):
+        lines += [f"    if self.{SET_FIELD} & {1 << i} != 0:", f"        found.add({f.name!r})"]
+    return "\n".join([*lines, "    return found"])
+
+
+def update_lines(decl: ModelDecl) -> list[str]:
+    lines: list[str] = []
+    for i, f in enumerate(decl.fields):
+        lines += [f"    if {f.name!r} in update:", f"        _value{i}: {tree_text(f.annotation)} = update[{f.name!r}]"]
+        lines.append(f"        self.{f.name} = _value{i}")
+        if decl.tracked:
+            lines.append(f"        self.{SET_FIELD} |= {1 << i}")
+    return lines
+
+
+def updated_text(decl: ModelDecl) -> str:
+    head = "def model_updated(self: own[Self], update: JsonValue) -> Self:"
+    return "\n".join([head, *update_lines(decl), "    return self"])
+
+
+def sqlmodel_update_text(decl: ModelDecl) -> str:
+    head = "def sqlmodel_update(self, update: JsonValue) -> None:"
+    return "\n".join([head, *update_lines(decl), "    pass"])
+
+
+def dump_mode(json_only: bool) -> str:
+    return 'mode: Literal["json"]' if json_only else 'mode: Literal["json", "python"] = "python"'
+
+
+def json_functions(decl: ModelDecl, used: set[str], diverges: bool) -> list[str]:
+    mode = dump_mode(diverges)
+    texts: list[str] = []
+    if "model_dump" in used:
+        texts.append(DUMP_MODEL.replace("MODE", mode).replace("PYTHON", "" if diverges else PYTHON_FLAG))
+    if "model_validate" in used:
+        texts.append(VALIDATE_MODEL)
+    if "model_updated" in used:
+        texts.append(updated_text(decl))
+    if "sqlmodel_update" in used:
+        texts.append(sqlmodel_update_text(decl))
+    return texts
+
+
+def scalar_container(annotation: ast.expr) -> bool:
+    core, _ = core_of(annotation)
+    return (
+        isinstance(core, ast.Subscript)
+        and generic_name(core) in ("list", "set", "dict")
+        and all(immutable(p) for p in subscripts(core))
+    )
+
+
+def shares(f: FieldDecl, mutated: Container[str]) -> bool:
+    return not immutable(f.annotation) and not (scalar_container(f.annotation) and f.name not in mutated)
+
+
+def method_functions(
+    decl: ModelDecl, used: set[str], updates: set[str], diverges: bool, mutated: Container[str]
+) -> list[ast.FunctionDef]:
+    texts = [
+        *shown_functions(decl),
+        *default_functions(decl),
+        *serializer_functions(decl),
+        *setter_functions(decl),
+        *json_functions(decl, used, diverges),
+    ]
+    if "model_fields_set" in used and decl.tracked:
+        texts.append(fields_set_text(decl))
+    if "model_copy" in used or updates:
+        deep = "deep: bool" if any(shares(f, mutated) for f in decl.fields) else "deep: bool = False"
+        texts.append(f"def model_copy(self, *, {deep}) -> Self:\n    return copy.deepcopy(self)")
+    for i, f in enumerate(decl.fields):
+        if f.name in updates:
+            value = parameter_type(f.annotation)
+            head = f"def model_with_{f.name}(self: own[Self], value: {value}) -> Self:"
+            seen = f"    self.{SET_FIELD} |= {1 << i}\n" if decl.tracked else ""
+            texts.append(f"{head}\n    self.{f.name} = value\n{seen}    return self")
+    if "model_dump_json" in used:
+        texts.append(DUMP_JSON)
+    if "model_validate_json" in used:
+        texts.append(VALIDATE_JSON)
+    return [parsed(text, decl.node, ast.FunctionDef) for text in texts]
+
+
+def parsed(text: str, at: ast.AST, kind: type[S]) -> S:
+    node = located(ast.parse(text).body[0], at)
+    assert isinstance(node, kind)
+    return node
+
+
+def simple_default(f: FieldDecl, e: ast.expr) -> bool:
+    core, optional = core_of(f.annotation)
+    kind = kind_of(core)
+    if isinstance(e, ast.Constant) and e.value is None:
+        return optional
+    if isinstance(e, ast.Constant):
+        return kind == type(e.value).__name__
+    empty = (isinstance(e, ast.List) and not e.elts) or (isinstance(e, ast.Dict) and not e.keys) or empty_set(e)
+    return empty and kind in ("list", "dict", "set")
+
+
+DUMP_FLAGS = """    flags = (0 if by_alias else 1) + (2 if exclude_none else 0)
+    flags += (4 if exclude_defaults else 0) + (8 if exclude_unset else 0)
+"""
+DUMP_EXTRAS = (
+    "    flags += (32 if round_trip or exclude_computed_fields else 0)\n    flags += model_spec * 4294967296\n"
+)
+EXTRA_PARAMS = "    round_trip: bool = False,\n    exclude_computed_fields: bool = False,\n    model_spec: int = 0,\n"
+PYTHON_FLAG = """    if mode == "python":
+        flags += 16
+"""
+DUMP_JSON = (
+    """def model_dump_json(
+    self,
+    *,
+    by_alias: bool = False,
+    exclude_none: bool = False,
+    exclude_defaults: bool = False,
+    exclude_unset: bool = False,
+"""
+    + EXTRA_PARAMS
+    + """    indent: int | None = None,
+) -> str:
+"""
+    + DUMP_FLAGS
+    + DUMP_EXTRAS
+    + """    if indent is None:
+        return pydantic_dumps(self, flags, -1)
+    return pydantic_dumps(self, flags, indent)"""
+)
+VALIDATE_JSON = """@staticmethod
+def model_validate_json(text: str) -> Self:
+    try:
+        return pydantic_loads(text, Self)
+    except ValueError as _caught:
+        raise ValidationError(str(_caught))"""
+DUMP_MODEL = (
+    """def model_dump(
+    self,
+    *,
+    MODE,
+    by_alias: bool = False,
+    exclude_none: bool = False,
+    exclude_defaults: bool = False,
+    exclude_unset: bool = False,
+"""
+    + EXTRA_PARAMS
+    + """) -> JsonValue:
+"""
+    + DUMP_FLAGS
+    + DUMP_EXTRAS
+    + """PYTHON    return JsonValue(pydantic_dumps(self, flags, -1))"""
+)
+VALIDATE_MODEL = VALIDATE_JSON.replace("model_validate_json(text: str)", "model_validate(value: JsonValue)").replace(
+    "pydantic_loads(text,", "pydantic_loads(value.text,"
+)

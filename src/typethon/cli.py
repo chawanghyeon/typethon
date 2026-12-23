@@ -6,8 +6,8 @@ import tempfile
 from pathlib import Path
 
 from typethon import driver, serve
-from typethon.codes import Code, explanation, summary
-from typethon.errors import (
+from typethon.diagnostics.codes import Code, explanation, summary
+from typethon.diagnostics.errors import (
     CompileError,
     InternalError,
     SourceFile,
@@ -16,7 +16,7 @@ from typethon.errors import (
     render_json,
     render_text,
 )
-from typethon.project import script
+from typethon.resolve.project import script
 
 FIX_ROUNDS = 10
 

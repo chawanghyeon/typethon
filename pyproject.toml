@@ -76,57 +76,155 @@ root_package = "typethon"
 [[tool.importlinter.contracts]]
 name = "each compiler stage imports only the stages before it"
 type = "layers"
+exhaustive = true
 containers = ["typethon"]
 layers = [
-    "cli",
-    "serve",
     "backend",
+    "cli",
     "driver",
+    "typeck",
+    "stdlib",
+    "codegen",
+    "lowering",
+    "mir",
+    "resolve",
+    "expand",
     "items",
-    "model_schemas",
+    "web",
+    "models",
+    "validate",
+    "openapi",
+    "middle",
+    "syntax",
+    "diagnostics",
+    "serve",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.codegen has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.codegen"]
+layers = [
     "stub",
     "extension",
-    "exports",
-    "emit_c",
+    "emit_program",
+    "dicts",
     "emit_frames",
-    "emit_func",
     "async_generators",
-    "generators",
+    "emit_func",
     "callables",
-    "model_c",
-    "web_c",
-    "web_readers",
-    "web_files",
-    "openapi",
-    "openapi_schema",
-    "openapi_order",
-    "sync_c",
-    "sqlite_c",
-    "http_c",
-    "json_c",
+    "exports",
+    "generators",
+    "http",
+    "models",
     "dump_specs",
-    "re_c",
+    "email",
+    "password",
+    "digest",
+    "re",
+    "sets",
+    "sync",
+    "sqlite",
+    "vtables",
+    "web",
+    "web_files",
+    "web_readers",
+    "json",
     "enums",
     "intrinsics",
     "coroutines",
-    "vtables",
-    "dicts",
-    "sets",
-    "exception_c",
+    "exceptions",
     "c_types",
-    "regex_c",
-    "email_c",
+    "regex",
     "unicode",
-    "password_c",
-    "digest_c",
     "headers",
-    "drops",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.diagnostics has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.diagnostics"]
+layers = [
+    "errors",
+    "codes",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.expand has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.expand"]
+layers = [
+    "context_forms",
+    "decorators",
+    "enum_lower",
+    "flag_lower",
+    "fs_lower",
+    "module_names",
+    "struct_forms",
+    "total_ordering",
+    "dataclass_funcs",
+    "dataclass_tools",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.lowering has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.lowering"]
+layers = [
+    "keywords",
+    "lower",
+    "async_loops",
+    "builtin_lowering",
+    "choices",
+    "class_attributes",
+    "closures",
+    "contexts",
+    "declared",
+    "file_lowering",
+    "inherit",
+    "dataclass_init",
+    "key_arguments",
+    "stores",
+    "system_rewrite",
+    "templates",
+    "unpacking",
+    "walks",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.middle has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.middle"]
+layers = [
+    "conversions",
+    "datetimes",
+    "decimals",
+    "fs",
+    "modes",
+    "natives",
+    "special",
+    "program",
+    "format_spec",
+    "regex_compile",
+    "system",
+    "typed_keys",
+    "url_types",
+    "web_model",
+    "types",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.mir has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.mir"]
+layers = [
     "borrowck",
-    "effects",
-    "copies",
-    "ranges",
-    "bounds",
-    "dataflow",
     "build",
     "build_places",
     "build_raises",
@@ -134,309 +232,286 @@ layers = [
     "build_displays",
     "build_cursors",
     "build_loops",
-    "mir",
+    "copies",
+    "drops",
+    "effects",
+    "ranges",
+    "bounds",
+    "dataflow",
+    "body",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.models has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.models"]
+layers = [
+    "email_prelude",
+    "schemas",
+    "web",
+    "imports",
+    "typed_dicts",
+    "url_prelude",
+    "rewrite",
+    "aliases",
+    "annotated",
+    "calls",
+    "classes",
+    "computed",
+    "generics",
+    "info",
+    "settings",
+    "specs",
+    "type_adapters",
+    "source",
+    "extra",
+    "fields",
+    "types",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.openapi has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.openapi"]
+layers = [
+    "document",
+    "pages",
+    "order",
+    "schema",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.resolve has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.resolve"]
+layers = [
+    "consteval",
+    "project",
+    "project_rename",
+    "resolve",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.stdlib has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.stdlib"]
+layers = [
+    "asyncio",
+    "argparse",
+    "auth",
+    "http",
+    "random_objects",
+    "re",
+    "sql",
+    "library",
+    "factories",
+    "forms",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.stdlib.argparse has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.stdlib.argparse"]
+layers = [
+    "lower",
+    "source",
+    "collect",
+    "run",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.stdlib.asyncio has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.stdlib.asyncio"]
+layers = [
+    "anyio_forms",
+    "shared_locals",
+    "sync",
+    "prelude",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.stdlib.auth has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.stdlib.auth"]
+layers = [
+    "imports",
+    "hashing",
+    "jwt_prelude",
+    "password_prelude",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.stdlib.http has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.stdlib.http"]
+layers = [
+    "client",
+    "requests_prelude",
+    "httpx_prelude",
+    "prelude",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.stdlib.re has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.stdlib.re"]
+layers = [
+    "module",
+    "prelude",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.stdlib.sql has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.stdlib.sql"]
+layers = [
+    "sqlite",
+    "sqlite_prelude",
+    "sqlmodel",
+    "sites",
+    "query",
+    "source",
+    "tables",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.syntax has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.syntax"]
+layers = [
+    "annotation_parts",
+    "import_forms",
+    "astutil",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.typeck has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.typeck"]
+layers = [
     "check",
-    "places",
-    "assignments",
-    "statements",
+    "awaits",
+    "callee",
+    "dataclass_calls",
     "dispatch",
     "displays",
-    "patterns",
-    "narrow",
-    "library_objects",
-    "loops",
-    "generics",
-    "method_values",
-    "function_values",
-    "collect",
-    "operators",
-    "callee",
-    "inferred_params",
-    "math_calls",
-    "keywords",
-    "awaits",
-    "web_calls",
+    "fstrings",
+    "enum_calls",
     "exception_values",
     "decimal_check",
-    "temporals",
-    "native_calls",
-    "system_calls",
     "fs_calls",
-    "enum_calls",
-    "dataclass_calls",
+    "generics",
+    "library_objects",
+    "loops",
+    "math_calls",
+    "method_values",
+    "function_values",
+    "native_calls",
+    "patterns",
+    "places",
+    "assignments",
+    "operators",
     "sqlite_calls",
-    "typed_dict_calls",
+    "statements",
+    "collect",
+    "inferred_params",
+    "narrow",
+    "system_calls",
+    "temporals",
     "methods",
     "files",
     "byte_methods",
     "number_methods",
+    "typed_dict_calls",
+    "web_calls",
     "context",
-    "lower",
-    "stores",
-    "walks",
-    "choices",
-    "contexts",
-    "async_loops",
-    "file_lowering",
-    "key_arguments",
-    "unpacking",
-    "declared",
-    "builtin_lowering",
-    "templates",
-    "system_rewrite",
-    "closures",
-    "class_attributes",
-    "inherit",
-    "dataclass_init",
-    "resolve",
-    "consteval",
-    "project",
-    "project_rename",
-    "web_dataclasses",
-    "web",
-    "web_frontend",
-    "web_mounts",
-    "web_routes",
-    "web_security",
-    "web_rewrite",
-    "web_docs",
-    "web_options",
-    "web_json",
-    "docs_pages",
-    "web_tests",
-    "web_urls",
-    "web_state",
-    "web_lower",
-    "web_middleware",
-    "web_origin",
-    "web_session",
-    "web_gzip",
-    "web_tasks",
-    "web_handlers",
-    "web_generators",
-    "web_stream",
-    "json_value",
-    "web_inline",
-    "web_lifespan",
-    "web_prelude",
-    "web_socket_prelude",
-    "web_ids",
-    "web_classify",
-    "web_params",
-    "web_names",
-    "argparse_lower",
-    "argparse_source",
-    "argparse_collect",
-    "argparse_run",
-    "random_objects",
-    "sqlmodel",
-    "sql_sites",
-    "sql_query",
-    "sql_source",
-    "sql_tables",
-    "re_module",
-    "shared_locals",
-    "sync",
-    "auth_imports",
-    "sqlite",
-    "http_client",
-    "stdlib",
-    "stdlib_factories",
-    "stdlib_forms",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.validate has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.validate"]
+layers = [
     "function_rules",
-    "decorators",
-    "module_names",
-    "context_forms",
-    "anyio_forms",
-    "struct_forms",
-    "enum_lower",
-    "flag_lower",
-    "total_ordering",
-    "dataclass_funcs",
-    "dataclass_tools",
-    "fs_lower",
-    "import_forms",
-    "fs",
     "syntax",
     "entry_guard",
-    "module_values",
-    "markers",
     "exception_classes",
-    "shared_attributes",
-    "nested_classes",
-    "model_web",
-    "email_prelude",
-    "url_prelude",
-    "typed_dicts",
-    "pydantic_imports",
-    "models",
-    "type_adapters",
-    "model_aliases",
-    "model_annotated",
-    "model_settings",
-    "model_classes",
-    "model_source",
-    "model_calls",
-    "model_computed",
-    "model_generics",
-    "model_specs",
-    "model_extra",
-    "model_info",
-    "model_fields",
-    "model_types",
     "imports",
+    "markers",
+    "module_values",
+    "shared_attributes",
     "class_shape",
     "dataclass_shape",
-    "conversions",
-    "system",
-    "modes",
-    "special",
-    "decimals",
-    "program",
-    "datetimes",
-    "format_spec",
-    "web_model",
-    "hashing",
-    "jwt_prelude",
-    "password_prelude",
-    "re_prelude",
-    "sync_prelude",
-    "sqlite_prelude",
-    "requests_prelude",
-    "httpx_prelude",
-    "http_prelude",
-    "natives",
-    "url_types",
-    "typed_keys",
-    "types",
-    "annotation_parts",
-    "astutil",
-    "regex_compile",
-    "errors",
-    "codes",
+    "nested_classes",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.web has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.web"]
+layers = [
+    "json_value",
+    "dataclasses",
+    "collect",
+    "frontend",
+    "ids",
+    "json",
+    "mounts",
+    "rewrite",
+    "docs",
+    "options",
+    "routes",
+    "security",
+    "state",
+    "lower",
+    "classify",
+    "generators",
+    "handlers",
+    "inline",
+    "lifespan",
+    "middleware",
+    "gzip",
+    "origin",
+    "prelude",
+    "session",
+    "socket_prelude",
+    "stream",
+    "tasks",
+    "names",
+    "params",
+    "testclient",
+    "urls",
 ]
 
 [[tool.importlinter.contracts]]
 name = "the middle and back end read the program, never a front-end module"
 type = "forbidden"
 source_modules = [
-    "typethon.stub",
-    "typethon.extension",
-    "typethon.exports",
-    "typethon.emit_c",
-    "typethon.async_generators",
-    "typethon.generators",
-    "typethon.callables",
-    "typethon.enums",
-    "typethon.model_c",
-    "typethon.json_c",
-    "typethon.dump_specs",
-    "typethon.re_c",
-    "typethon.sqlite_c",
-    "typethon.intrinsics",
-    "typethon.coroutines",
-    "typethon.vtables",
-    "typethon.dicts",
-    "typethon.sets",
-    "typethon.exception_c",
-    "typethon.c_types",
-    "typethon.regex_c",
-    "typethon.email_c",
-    "typethon.unicode",
-    "typethon.password_c",
-    "typethon.digest_c",
-    "typethon.headers",
-    "typethon.drops",
-    "typethon.borrowck",
-    "typethon.copies",
-    "typethon.ranges",
-    "typethon.bounds",
-    "typethon.dataflow",
-    "typethon.build",
-    "typethon.build_places",
-    "typethon.build_raises",
-    "typethon.build_await",
-    "typethon.build_displays",
-    "typethon.build_cursors",
-    "typethon.build_loops",
+    "typethon.codegen",
     "typethon.mir",
 ]
 forbidden_modules = [
-    "typethon.check",
-    "typethon.places",
-    "typethon.assignments",
-    "typethon.statements",
-    "typethon.dispatch",
-    "typethon.displays",
-    "typethon.patterns",
-    "typethon.narrow",
-    "typethon.loops",
-    "typethon.generics",
-    "typethon.method_values",
-    "typethon.function_values",
-    "typethon.collect",
-    "typethon.operators",
-    "typethon.callee",
-    "typethon.inferred_params",
-    "typethon.temporals",
-    "typethon.awaits",
-    "typethon.exception_values",
-    "typethon.decimal_check",
-    "typethon.system_calls",
-    "typethon.methods",
-    "typethon.files",
-    "typethon.byte_methods",
-    "typethon.number_methods",
-    "typethon.context",
-    "typethon.lower",
-    "typethon.contexts",
-    "typethon.async_loops",
-    "typethon.file_lowering",
-    "typethon.unpacking",
-    "typethon.builtin_lowering",
-    "typethon.templates",
-    "typethon.system_rewrite",
-    "typethon.closures",
-    "typethon.class_attributes",
-    "typethon.inherit",
-    "typethon.contexts",
-    "typethon.file_lowering",
-    "typethon.resolve",
-    "typethon.consteval",
+    "typethon.typeck",
     "typethon.stdlib",
-    "typethon.stdlib_factories",
-    "typethon.stdlib_forms",
-    "typethon.argparse_lower",
-    "typethon.argparse_source",
-    "typethon.argparse_collect",
-    "typethon.argparse_run",
-    "typethon.random_objects",
-    "typethon.project",
-    "typethon.project_rename",
-    "typethon.syntax",
-    "typethon.imports",
-    "typethon.hashing",
-    "typethon.auth_imports",
-    "typethon.jwt_prelude",
-    "typethon.password_prelude",
-    "typethon.module_values",
-    "typethon.model_web",
-    "typethon.email_prelude",
-    "typethon.url_prelude",
+    "typethon.lowering",
+    "typethon.resolve",
+    "typethon.expand",
+    "typethon.web",
     "typethon.models",
-    "typethon.type_adapters",
-    "typethon.model_aliases",
-    "typethon.model_annotated",
-    "typethon.model_settings",
-    "typethon.model_source",
-    "typethon.model_calls",
-    "typethon.model_computed",
-    "typethon.model_generics",
-    "typethon.model_specs",
-    "typethon.model_extra",
-    "typethon.model_classes",
-    "typethon.model_fields",
-    "typethon.model_types",
-    "typethon.model_info",
-    "typethon.class_shape",
+    "typethon.validate",
 ]

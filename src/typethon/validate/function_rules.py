@@ -1,0 +1,146 @@
+import ast
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import FILE_START, Diagnostics, error_at, error_in, help_only
+from typethon.syntax.astutil import every_arg, named, names_of, own_nodes, placed, read_as
+from typethon.validate.class_shape import CONTEXT_METHODS, methods_of
+from typethon.validate.syntax import Module, is_generic, nested_functions, yields
+
+GLOBALS = "globals"
+EXTENSION = "an extension module writes every annotation, as Python callers see them in its stub"
+GENERATOR = "a generator is annotated `Iterator[T]`, with the type it yields"
+DECORATED = "its decorator takes the type from the annotation"
+ENTER = "a `with` reads the type of `__enter__` from its annotation"
+SUBCLASSES = "each subclass overrides it with the same signature"
+GENERIC = "its copies for each type need the type written"
+
+
+def keeps_inferring(node: ast.FunctionDef) -> bool:
+    return len(node.decorator_list) == 1 and named(node.decorator_list[0], ("staticmethod", "classmethod", "property"))
+
+
+def leaves_open(node: ast.FunctionDef, module: Module, owner: ast.ClassDef | None) -> bool:
+    markers = module.markers
+    return owner is not None and (owner.name in markers.protocols or node.name in markers.abstract.get(owner.name, ()))
+
+
+def return_reason(node: ast.FunctionDef, module: Module, owner: ast.ClassDef | None) -> str | None:
+    generic_class = owner is not None and owner.name in module.generic_classes
+    checks = [
+        (not module.executable, EXTENSION),
+        (bool(node.decorator_list) and not keeps_inferring(node), DECORATED),
+        (owner is not None and node.name in CONTEXT_METHODS, ENTER),
+        (leaves_open(node, module, owner), SUBCLASSES),
+        (generic_class or is_generic(node, module.type_vars), GENERIC),
+    ]
+    return next((reason for found, reason in checks if found), None)
+
+
+def made_none(node: ast.FunctionDef, owner: ast.ClassDef | None, top: bool) -> bool:
+    entry = (owner is not None and node.name == "__init__") or (owner is None and top and node.name == "main")
+    return entry and not yields(node)
+
+
+def settle_return(node: ast.FunctionDef, module: Module, owner: ast.ClassDef | None, top: bool) -> None:
+    if made_none(node, owner, top):
+        node.returns = placed(ast.Constant(None), node)
+        return
+    reason = return_reason(node, module, owner)
+    for n in own_nodes(node) if reason is None and not yields(node) else []:
+        if isinstance(n, ast.Return) and n.value is None:
+            n.value = placed(ast.Constant(None), n)
+    if reason is not None:
+        raise error_at(
+            node,
+            Code.MISSING_ANNOTATION,
+            f"function `{node.name}` needs a return annotation like `-> None`: {reason}",
+            help_only("write the type it returns after the parameters"),
+        )
+
+
+def functions_of(module: Module) -> list[tuple[ast.FunctionDef, ast.ClassDef | None, bool]]:
+    owners = {id(m): c for c in module.classes for m in methods_of([c])}
+    top = [*module.funcs, *methods_of(module.classes)]
+    nested = [n for f in top for n in nested_functions(f)]
+    return [(f, owners.get(id(f)), f in module.funcs) for f in [*top, *nested]]
+
+
+def declared_names(func: ast.FunctionDef) -> dict[str, ast.Global]:
+    return {name: n for n in own_nodes(func) if isinstance(n, ast.Global) for name in n.names}
+
+
+def plain_change(use: ast.Name, assigned: set[int]) -> bool:
+    return isinstance(use.ctx, ast.Load) or (isinstance(use.ctx, ast.Store) and id(use) in assigned)
+
+
+def assigned_directly(nodes: list[ast.AST]) -> set[int]:
+    assigns = {id(t) for n in nodes if isinstance(n, ast.Assign) for t in n.targets}
+    return assigns | {id(n.target) for n in nodes if isinstance(n, ast.AugAssign)}
+
+
+def read_by_nested(func: ast.FunctionDef, name: str) -> bool:
+    scopes = [*nested_functions(func), *(n for n in ast.walk(func) if isinstance(n, ast.Lambda))]
+    return any(names_of([scope], name) for scope in scopes)
+
+
+def global_problem(func: ast.FunctionDef, name: str, at: ast.Global, module: Module) -> str | None:
+    uses = read_as(own_nodes(func), name)
+    assigned = assigned_directly(own_nodes(func))
+    problems = [
+        (name not in module.values, f"`{name}` is not a module value: assign it at the top level, as `{name} = ...`"),
+        (name in {a.arg for a in every_arg(func)}, f"`{name}` is a parameter and also `global`"),
+        (any(u.lineno < at.lineno for u in uses), f"`{name}` is used before its `global` statement"),
+        (
+            not all(plain_change(u, assigned) for u in uses),
+            f"a `global` name changes only by `{name} = value` or `{name} += value`",
+        ),
+        (read_by_nested(func, name), f"a nested function or lambda cannot use `{name}`, which this function rebinds"),
+    ]
+    return next((text for found, text in problems if found), None)
+
+
+class GlobalsToPass(ast.NodeTransformer):
+    def visit_Global(self, node: ast.Global) -> ast.stmt:
+        return placed(ast.Pass(), node)
+
+
+def validate_globals(module: Module, errors: Diagnostics) -> None:
+    for func, owner, top in functions_of(module):
+        declared = declared_names(func)
+        if declared and not top and owner is None:
+            with errors.within():
+                raise error_at(
+                    next(iter(declared.values())),
+                    Code.UNSUPPORTED_SYNTAX,
+                    "`global` is written in a top-level function or a method",
+                )
+        elif declared:
+            for name, at in declared.items():
+                with errors.within():
+                    problem = global_problem(func, name, at, module)
+                    if problem is not None:
+                        raise error_at(at, Code.UNSUPPORTED_SYNTAX, problem)
+            GlobalsToPass().visit(func)
+            vars(func)[GLOBALS] = frozenset(declared)
+
+
+def does_nothing(module: Module) -> bool:
+    made = any(f.name == "main" or f.name.startswith("$") for f in module.funcs)
+    return module.executable and not module.guard and not module.setup and not made and not module.gone
+
+
+def check_function_rules(module: Module, errors: Diagnostics) -> None:
+    if does_nothing(module):
+        with errors.within():
+            raise error_in(FILE_START, Code.INVALID_ENTRY_POINT, "the program does nothing: it has no `main` to run")
+    for func, owner, top in functions_of(module):
+        if func.returns is None:
+            with errors.within():
+                settle_return(func, module, owner, top)
+    validate_globals(module, errors)
+    errors.abort_if_errors()
+
+
+def declared_global(func: ast.FunctionDef) -> frozenset[str]:
+    found = vars(func).get(GLOBALS)
+    return found if isinstance(found, frozenset) else frozenset()

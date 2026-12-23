@@ -1,0 +1,68 @@
+import sys
+from pathlib import Path
+
+import pytest
+from support.native import PANIC, run_cpython, run_native
+
+from typethon import driver
+from typethon.diagnostics.errors import CompileError, Diagnostic, apply_fixes, render_text
+
+CASES = sorted((Path(__file__).parents[1] / "ui").glob("*/*.py"))
+
+
+def version(path: Path) -> tuple[int, ...]:
+    return tuple(map(int, path.name.split(".")[1:-1]))
+
+
+def expected_file(path: Path) -> Path:
+    older = [p for p in path.parent.glob(f"{path.stem}.*.err") if version(p) <= sys.version_info[:2]]
+    return max(older, key=version, default=path.with_suffix(".err"))
+
+
+def checked(path: Path, source: str) -> None:
+    if path.stem.startswith("module_"):
+        driver.check_module(source)
+    else:
+        driver.check(source)
+
+
+def rejected(path: Path, source: str) -> list[Diagnostic]:
+    with pytest.raises(CompileError) as info:
+        checked(path, source)
+    return info.value.diagnostics
+
+
+def remaining(path: Path, source: str) -> list[Diagnostic]:
+    try:
+        checked(path, source)
+    except CompileError as e:
+        return e.diagnostics
+    return []
+
+
+def compare(got: str, expected: Path, bless: bool) -> None:
+    if bless:
+        expected.write_text(got)
+    assert got == expected.read_text()
+
+
+@pytest.mark.parametrize("path", CASES, ids=lambda p: p.stem)
+def test_rejected_with_expected_error(path: Path, bless: bool) -> None:
+    source = path.read_text()
+    compare(render_text(rejected(path, source), source, path.name), expected_file(path), bless)
+
+
+@pytest.mark.parametrize("path", CASES, ids=lambda p: p.stem)
+def test_each_fix_gives_the_expected_source_and_removes_its_error(path: Path, bless: bool, tmp_path: Path) -> None:
+    source = path.read_text()
+    found = rejected(path, source)
+    fixed, count = apply_fixes(source, found, unsafe=True)
+    if not count:
+        assert not path.with_suffix(".fixed").exists()
+        return
+    compare(fixed, path.with_suffix(".fixed"), bless)
+    left = remaining(path, fixed)
+    assert not {(d.code, d.message) for d in found if d.fix and d.fix.edits} & {(d.code, d.message) for d in left}
+    if not left and not path.stem.startswith("module_") and path.parent.name != "web":
+        got, want = run_native(fixed, tmp_path), run_cpython(fixed)
+        assert (got.returncode, got.stdout) == (PANIC[want.returncode], want.stdout)

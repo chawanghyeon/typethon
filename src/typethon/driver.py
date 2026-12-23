@@ -13,24 +13,11 @@ from importlib.machinery import EXTENSION_SUFFIXES
 from pathlib import Path
 from typing import TypeVar
 
-from typethon.anyio_forms import lower_anyio
-from typethon.argparse_lower import lower_argparse
-from typethon.astutil import CoroutineNodes
-from typethon.auth_imports import lower_auth
-from typethon.borrowck import check_borrows
-from typethon.build import build as build_mir
-from typethon.check import check_types
-from typethon.codes import Code
-from typethon.context_forms import lower_context_forms
-from typethon.copies import implicit_copies
-from typethon.dataclass_funcs import lower_dataclass_functions
-from typethon.dataclass_tools import lower_asdict
-from typethon.decorators import expand_decorators
-from typethon.drops import elaborate_drops
-from typethon.email_prelude import lower_emails
-from typethon.emit_c import generate
-from typethon.enum_lower import lower_enums
-from typethon.errors import (
+from typethon.codegen.emit_program import generate
+from typethon.codegen.extension import extension_source
+from typethon.codegen.stub import stub_source
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import (
     FILE_START,
     CompileError,
     Diagnostics,
@@ -40,49 +27,62 @@ from typethon.errors import (
     restore,
     written_names_only,
 )
-from typethon.extension import extension_source
-from typethon.flag_lower import lower_flags
-from typethon.fs_lower import lower_files
-from typethon.function_rules import check_function_rules
-from typethon.hashing import expand_imports
-from typethon.http_client import collect_http
+from typethon.expand.context_forms import lower_context_forms
+from typethon.expand.dataclass_funcs import lower_dataclass_functions
+from typethon.expand.dataclass_tools import lower_asdict
+from typethon.expand.decorators import expand_decorators
+from typethon.expand.enum_lower import lower_enums
+from typethon.expand.flag_lower import lower_flags
+from typethon.expand.fs_lower import lower_files
+from typethon.expand.module_names import expand_module_names
+from typethon.expand.struct_forms import lower_struct
+from typethon.expand.total_ordering import lower_total_ordering
 from typethon.items import Items
-from typethon.json_value import lower_json
-from typethon.keywords import lower_keywords
-from typethon.lower import functions, lower_module
-from typethon.mir import Body, show_body
-from typethon.model_schemas import fill_schemas
-from typethon.model_web import check_schema_names, finish_models
-from typethon.models import lower_models
-from typethon.modes import Modes
-from typethon.module_names import expand_module_names
-from typethon.program import Fresh, Program
-from typethon.project import Joined, Origin, join, module_origin, parse, restored_c
-from typethon.pydantic_imports import unalias_pydantic
-from typethon.random_objects import lower_random
-from typethon.ranges import remove_proved_checks
-from typethon.re_module import lower_re
-from typethon.resolve import resolve_module
-from typethon.shared_locals import share_locals
-from typethon.sqlite import collect_sqlite
-from typethon.sqlmodel import lower_sqlmodel
-from typethon.stdlib import include_library
-from typethon.stores import Stores
-from typethon.struct_forms import lower_struct
-from typethon.stub import stub_source
-from typethon.sync import collect_sync
-from typethon.syntax import (
+from typethon.lowering.keywords import lower_keywords
+from typethon.lowering.lower import functions, lower_module
+from typethon.lowering.stores import Stores
+from typethon.lowering.walks import walk_parameters
+from typethon.middle.modes import Modes
+from typethon.middle.program import Fresh, Program
+from typethon.mir.body import Body, show_body
+from typethon.mir.borrowck import check_borrows
+from typethon.mir.build import build as build_mir
+from typethon.mir.copies import implicit_copies
+from typethon.mir.drops import elaborate_drops
+from typethon.mir.ranges import remove_proved_checks
+from typethon.models.email_prelude import lower_emails
+from typethon.models.imports import unalias_pydantic
+from typethon.models.rewrite import lower_models
+from typethon.models.schemas import fill_schemas
+from typethon.models.typed_dicts import lower_typed_dicts
+from typethon.models.url_prelude import lower_urls
+from typethon.models.web import check_schema_names, finish_models
+from typethon.resolve.project import Joined, Origin, join, module_origin, parse, restored_c
+from typethon.resolve.resolve import resolve_module
+from typethon.stdlib.argparse.lower import lower_argparse
+from typethon.stdlib.asyncio.anyio_forms import lower_anyio
+from typethon.stdlib.asyncio.shared_locals import share_locals
+from typethon.stdlib.asyncio.sync import collect_sync
+from typethon.stdlib.auth.hashing import expand_imports
+from typethon.stdlib.auth.imports import lower_auth
+from typethon.stdlib.http.client import collect_http
+from typethon.stdlib.library import include_library
+from typethon.stdlib.random_objects import lower_random
+from typethon.stdlib.re.module import lower_re
+from typethon.stdlib.sql.sqlite import collect_sqlite
+from typethon.stdlib.sql.sqlmodel import lower_sqlmodel
+from typethon.syntax.astutil import CoroutineNodes
+from typethon.typeck.check import check_types
+from typethon.validate.function_rules import check_function_rules
+from typethon.validate.syntax import (
     validate,
 )
-from typethon.total_ordering import lower_total_ordering
-from typethon.typed_dicts import lower_typed_dicts
-from typethon.url_prelude import lower_urls
-from typethon.walks import walk_parameters
-from typethon.web import collect_web, finds_app
-from typethon.web_dataclasses import routed_dataclasses
-from typethon.web_origin import lower_origins
-from typethon.web_params import unit_of
-from typethon.web_tests import drop_tests
+from typethon.web.collect import collect_web, finds_app
+from typethon.web.dataclasses import routed_dataclasses
+from typethon.web.json_value import lower_json
+from typethon.web.origin import lower_origins
+from typethon.web.params import unit_of
+from typethon.web.testclient import drop_tests
 
 STACK_BYTES = 1 << 30
 RECURSION_LIMIT = 200_000

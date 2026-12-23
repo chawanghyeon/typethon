@@ -1,0 +1,215 @@
+import ast
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import Diagnostics, error_at, help_only, restore
+from typethon.middle.program import Func, Program
+from typethon.middle.types import ClassT, DynT, OptT, Type, UnionT
+from typethon.middle.web_model import ComputedField, Constraints, Model, ModelField, Serialization
+from typethon.models.fields import (
+    ASSIGN_SETTER,
+    DATACLASS_MODEL,
+    DEFAULT,
+    DIGIT_KEYS,
+    SERIALIZE,
+    ComputedDecl,
+    FieldDecl,
+    ModelDecl,
+    SerializerDecl,
+)
+from typethon.models.rewrite import Models
+from typethon.models.source import effective
+from typethon.syntax.annotation_parts import written_members
+from typethon.syntax.astutil import stored_attributes
+
+CHANGED_COPY = "build a changed copy with `model_copy(update={...})`"
+
+
+def length_limit(f: FieldDecl, key: str) -> int | None:
+    value = f.limits.get(key)
+    if isinstance(value, float):
+        counted = "digits" if key in DIGIT_KEYS else "characters or items"
+        raise error_at(f.node, Code.INVALID_ARGUMENT_TYPE, f"`{key}` counts {counted}, so it is an `int`")
+    return value
+
+
+def constraints_of(f: FieldDecl) -> Constraints:
+    limit = f.limits.get
+    return Constraints(
+        limit("gt"),
+        limit("ge"),
+        limit("lt"),
+        limit("le"),
+        limit("multiple_of"),
+        length_limit(f, "min_length"),
+        length_limit(f, "max_length"),
+        f.pattern,
+        length_limit(f, "max_digits"),
+        length_limit(f, "decimal_places"),
+        f.discriminator,
+        written_members(f.annotation) if f.discriminator else (),
+    )
+
+
+def field_info(f: FieldDecl, t: Type) -> ModelField:
+    return ModelField(
+        f.name,
+        t,
+        f.node,
+        f.alias,
+        f.default,
+        f.default_factory,
+        constraints_of(f),
+        f.title,
+        f.description,
+        f.examples,
+        f.deprecated,
+        f.exclude,
+        f.frozen,
+        f.serialization_alias,
+        strip=f.strip,
+        choices=f.choices,
+        schema_extra=f.schema_extra,
+        enforced=constraints_of(effective(f)) if f.config_limits else None,
+    )
+
+
+def computed_info(prog: Program, owner: str, c: ComputedDecl) -> ComputedField:
+    func = f"{owner}.{c.name}"
+    found = prog.funcs[func]
+    return ComputedField(c.name, func, found.ret, c.alias, c.title, c.description, found.node.returns)
+
+
+def validator_names(decl: ModelDecl, owner: str, mode: str) -> dict[str, list[str]]:
+    names: dict[str, list[str]] = {}
+    for v in decl.validators:
+        for target in (t for t in v.fields if v.mode == mode):
+            names.setdefault(target, []).append(f"{owner}.{v.name}")
+    return names
+
+
+def serialization(prog: Program, func: str, written: SerializerDecl) -> Serialization:
+    found = prog.funcs[func]
+    return Serialization(func, found.ret, found.node.returns, written.json_only)
+
+
+def model_info(prog: Program, name: str, decl: ModelDecl) -> Model:
+    cls = prog.classes[name]
+    fields = [field_info(f, cls.fields[f.name]) for f in decl.fields if f.name in cls.fields]
+    for info in fields:
+        written = decl.serializers.get(info.name)
+        if written is not None:
+            info.serializer = serialization(prog, f"{name}.{SERIALIZE}{info.name}", written)
+    config = decl.config
+    return Model(
+        name,
+        list(fields),
+        cls.node,
+        decl.doc,
+        config.extra,
+        validator_names(decl, name, "after"),
+        [f"{name}.{m.name}" for m in decl.model_validators],
+        validator_names(decl, name, "before"),
+        [computed_info(prog, name, c) for c in decl.computed],
+        {f: f"{name}.{DEFAULT}{f}" for f in decl.built_defaults},
+        config.populate_by_name,
+        config.frozen,
+        config.from_attributes,
+        config.str_strip_whitespace,
+        config.title,
+        dataclass=bool(vars(decl.node).get(DATACLASS_MODEL)),
+        tracked=decl.tracked,
+        json_schema_extra=config.json_schema_extra,
+        privates=[field_info(f, cls.fields[f.name]) for f in decl.privates if f.name in cls.fields],
+        root=decl.root,
+        serializer=None if decl.whole is None else serialization(prog, f"{name}.{SERIALIZE}", decl.whole),
+        validate_default=config.validate_default,
+        val_json_bytes=config.val_json_bytes,
+        ser_json_bytes=config.ser_json_bytes,
+    )
+
+
+def declared_name(t: Type | None, names: set[str]) -> str | None:
+    if isinstance(t, ClassT | DynT):
+        base = t.name.partition("[")[0]
+        return base if base in names else None
+    if isinstance(t, OptT):
+        return declared_name(t.inner, names)
+    if isinstance(t, UnionT):
+        return next((n for m in t.members if (n := declared_name(m, names)) is not None), None)
+    return None
+
+
+def owning_model(prog: Program, node: ast.Attribute, models: Models) -> ModelDecl | None:
+    return models.decls.get(declared_name(prog.types.get(node.value), set(models.decls)) or "")
+
+
+def check_store(prog: Program, node: ast.Attribute, models: Models) -> None:
+    decl = owning_model(prog, node, models)
+    if decl is None:
+        return
+    target = decl.by_name(node.attr)
+    if any(p.name == node.attr for p in decl.privates):
+        return
+    if decl.config.frozen or (target is not None and target.frozen):
+        raise error_at(
+            node,
+            Code.INVALID_ASSIGNMENT,
+            f"`{decl.name}` is frozen, so pydantic raises `ValidationError` where the program assigns `{node.attr}`",
+            help_only(CHANGED_COPY),
+        )
+    if models.fields_set and decl.tracked and target is not None:
+        raise error_at(
+            node,
+            Code.INVALID_ASSIGNMENT,
+            f"assigning `{node.attr}` adds it to `model_fields_set` in pydantic, "
+            "which typethon records only when the object is built",
+            help_only(CHANGED_COPY),
+        )
+
+
+def check_augmented(prog: Program, node: ast.Attribute, models: Models) -> None:
+    decl = owning_model(prog, node, models)
+    if decl is not None and decl.config.validate_assignment and decl.by_name(node.attr) is not None:
+        message = f"`{node.attr}` is changed in place, which skips the checks of `validate_assignment` in `{decl.name}`"
+        raise error_at(node, Code.INVALID_ASSIGNMENT, message, help_only(f"assign `{node.attr}` its new value"))
+
+
+def check_function(prog: Program, func: Func, models: Models) -> None:
+    for node in stored_attributes(func.node):
+        check_store(prog, node, models)
+    for node in ast.walk(func.node):
+        if isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Attribute):
+            check_augmented(prog, node.target, models)
+
+
+def finish_models(prog: Program, models: Models, errors: Diagnostics) -> None:
+    if not models.decls:
+        return
+    for func in prog.funcs.values():
+        if func.name.rpartition(".")[2].startswith(
+            ("model_with_", "model_updated", ASSIGN_SETTER, "sqlmodel_update", "sql_")
+        ):
+            continue
+        with errors.within():
+            check_function(prog, func, models)
+    prog.drops_defaults = models.drops_defaults
+    prog.dump_specs = models.specs
+    for name in prog.classes:
+        decl = models.decls.get(name.partition("[")[0])
+        if decl is not None:
+            prog.models[name] = model_info(prog, name, decl)
+    prog.boxings |= {(name, name) for name in prog.open_classes() if name in prog.models}
+
+
+def check_schema_names(prog: Program, errors: Diagnostics) -> None:
+    seen: dict[str, str] = {}
+    for name, model in prog.models.items():
+        shown = restore(name, prog.renames)
+        if seen.setdefault(shown, name) != name:
+            with errors.within():
+                raise error_at(
+                    model.node,
+                    Code.NAME_CONFLICT,
+                    f"another model is also named `{shown}`, and the OpenAPI document names a schema by its class name",
+                    help_only("rename one of them"),
+                )

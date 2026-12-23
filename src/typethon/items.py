@@ -2,9 +2,17 @@ import ast
 import re
 from dataclasses import dataclass
 
-from typethon.astutil import assigned_value, called_name, defines, method_call, plain_names, read_names, string_literal
-from typethon.errors import FILE_START, Diagnostic
-from typethon.syntax import annotations, declares_exports, is_main_guard
+from typethon.diagnostics.errors import FILE_START, Diagnostic
+from typethon.syntax.astutil import (
+    assigned_value,
+    called_name,
+    defines,
+    method_call,
+    plain_names,
+    read_names,
+    string_literal,
+)
+from typethon.validate.syntax import annotations, declares_exports, is_main_guard
 
 IDENTIFIER = re.compile(r"[A-Za-z_]\w*")
 WEB_OBJECTS = {"FastAPI", "APIRouter"}

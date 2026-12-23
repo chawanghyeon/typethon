@@ -1,0 +1,68 @@
+from typethon.codegen.c_types import ctype, drop, mangle, zero
+from typethon.codegen.coroutines import closed
+from typethon.middle.types import IterT, Type
+from typethon.mir.body import Body, Yield
+
+DONE = -1
+
+
+def suspensions(body: Body) -> list[Yield]:
+    return [b.terminator for b in body.blocks if isinstance(b.terminator, Yield)]
+
+
+def resume_function(t: IterT) -> str:
+    return f"tt_resume_{mangle(t)}"
+
+
+def resume_prototype(t: IterT) -> str:
+    return f"static {ctype(t.item)} {resume_function(t)}({ctype(t)} *g, bool closing)"
+
+
+def yield_case(k: int, y: Yield) -> str:
+    return f"    case {k}: if (closing) goto bb{y.unwind}; goto bb{y.target};"
+
+
+def yield_state(body: Body, term: Yield) -> int:
+    return suspensions(body).index(term) + 1
+
+
+def frame_type(t: IterT) -> str:
+    return f"tt_F{mangle(t)}"
+
+
+def locals_of(boxed: bool) -> str:
+    return "g->frame->_" if boxed else "g->_"
+
+
+def handle_def(t: IterT) -> str:
+    return f"struct {ctype(t)} {{ int32_t state; struct {frame_type(t)} *frame; }};"
+
+
+def frame_def(t: IterT, fields: list[str]) -> str:
+    return f"struct {frame_type(t)} {{ {' '.join(f'{f};' for f in fields)} }};"
+
+
+def boxed_creation(t: IterT, prototype: str, arg_count: int) -> str:
+    frame = frame_type(t)
+    stored = " ".join(f"g.frame->_{i} = _{i};" for i in range(1, arg_count + 1))
+    made = f"{ctype(t)} g = {{.state = 0, .frame = tt_alloc(sizeof(struct {frame}))}};"
+    return f"{prototype} {{ {made} memset(g.frame, 0, sizeof(struct {frame})); {stored} return g; }}"
+
+
+def release(boxed: bool) -> str:
+    return "tt_free(g->frame); g->frame = NULL; " if boxed else ""
+
+
+def dispatch(body: Body, item: Type) -> list[str]:
+    cases = [yield_case(k, y) for k, y in enumerate(suspensions(body), 1)]
+    return ["    switch (g->state) {", "    case 0: goto bb0;", *cases, f"    default: return {zero(item)};", "    }"]
+
+
+def drop_function(t: IterT, owned: list[tuple[int, Type]], boxed: bool) -> str:
+    close = closed(f"{resume_function(t)}(g, true)")
+    unstarted = " ".join(drop(ty, f"&{locals_of(boxed)}{i}") for i, ty in owned)
+    never = f"g->state == 0{' && g->frame' if boxed else ''}"
+    return (
+        f"static void tt_drop_{mangle(t)}({ctype(t)} *g) {{ if (g->state > 0) {{ {close} }} "
+        f"else if ({never}) {{ {unstarted} {release(boxed)}}} g->state = {DONE}; }}"
+    )

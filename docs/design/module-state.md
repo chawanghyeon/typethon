@@ -4,7 +4,7 @@ A module-level list, dict, set or object that nothing changes is a module value:
 lent to every function for reading, as `docs/reference/language.md` describes. This note is about the other half: a
 module-level value that handlers change. FastAPI's tutorial keeps `db: dict[int, Item] = {}` at module level and
 writes to it from each request handler. Option C is implemented for executables, in
-`effects.py` and `borrowck.py`, without a runtime flag: the compiler works out what each function reads and changes and
+`mir/effects.py` and `mir/borrowck.py`, without a runtime flag: the compiler works out what each function reads and changes and
 rejects every case it cannot allow. The rest of this note is the comparison that was made before that.
 
 ## What the programs need
@@ -91,6 +91,6 @@ Keep A until a real program needs more, then add B.
    no change to the handlers beyond `db.write()[item.id] = item`.
 
 What to build first when it is time: the `Shared` type and its two methods in the checker, the one-statement borrow
-rule in `borrowck.py`, and the runtime flag in `runtime/`; nothing in `module_values.py` changes, since a `Shared`
+rule in `mir/borrowck.py`, and the runtime flag in `runtime/`; nothing in `validate/module_values.py` changes, since a `Shared`
 global is built before `main()` like any other module value, and only the read-only rule gains an exception for the
 methods of `Shared`.

@@ -1,0 +1,350 @@
+import functools
+import os
+import resource
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+from support.native import (
+    GNU_GCC,
+    GUARD,
+    PROGRAMS,
+    TIMEOUT,
+    build_extension,
+    expected_output,
+    run_as_module,
+    run_cpython,
+    run_importing,
+    run_native,
+)
+
+from typethon import driver
+
+
+@pytest.mark.parametrize("sanitize", [True, False], ids=["sanitized", "release"])
+@pytest.mark.parametrize("path", PROGRAMS, ids=lambda p: p.stem)
+def test_output(path: Path, sanitize: bool, tmp_path: Path) -> None:
+    got = run_native(path.read_text(), tmp_path, path.stem, sanitize)
+    assert got.returncode == 0, got.stderr
+    assert got.stdout == expected_output(path)
+
+
+@pytest.mark.skipif(not GNU_GCC, reason="gcc is not GNU gcc here; on macOS it is clang")
+@pytest.mark.parametrize("path", PROGRAMS, ids=lambda p: p.stem)
+def test_gcc_builds_each_program_and_module_without_a_warning(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CC", "gcc")
+    for got in [run_native(path.read_text(), tmp_path, path.stem, sanitize=False), run_as_module(path, tmp_path)]:
+        assert (got.returncode, got.stderr, got.stdout) == (0, "", expected_output(path))
+
+
+@pytest.mark.parametrize("path", [p for p in PROGRAMS if p.with_suffix(".out").exists()], ids=lambda p: p.stem)
+def test_an_out_file_records_where_cpython_prints_something_else(path: Path) -> None:
+    cpython = run_cpython(path.read_text())
+    assert (cpython.returncode, cpython.stdout) != (0, path.with_suffix(".out").read_text())
+
+
+EMPTY = "arg is an empty sequence" if sys.version_info < (3, 12) else "iterable argument is empty"
+FLOOR_BY_ZERO = "integer division or modulo by zero" if sys.version_info < (3, 14) else "division by zero"
+EMPTY_MAX = f"max() {EMPTY}"
+EMPTY_MIN = f"min() {EMPTY}"
+STORE_OUT_OF_RANGE = "list assignment index out of range"
+TOO_BIG = "integer result does not fit in 64 bits"
+SURROGATE = "a surrogate cannot be a character of a UTF-8 string"
+NAN_ORDER = "a sort key is nan, which has no order"
+
+
+def not_in_list(shown: str) -> str:
+    return f"{shown} is not in list" if sys.version_info < (3, 14) else "list.index(x): x not in list"
+
+
+PANICS = [
+    ("grid = [[1], [2]]\n    z = 0\n    print(grid[5][1 // z])", "panic at line 5: list index out of range"),
+    ("grid = [[1], [2]]\n    z = 0\n    grid[5][1 // z] = 3", "panic at line 5: list index out of range"),
+    ("xs = [1]\n    print(xs[1])", "panic at line 4: list index out of range"),
+    ("xs = [1]\n    print(xs[-2])", "panic at line 4: list index out of range"),
+    ("n = 0\n    print(1 // n)", f"panic at line 4: {FLOOR_BY_ZERO}"),
+    ("xs: list[int] = []\n    xs.pop()", "panic at line 4: pop from empty list"),
+    ("xs = [1]\n    xs.pop(3)", "panic at line 4: pop index out of range"),
+    ('s = "ab"\n    print(s[2])', "panic at line 4: string index out of range"),
+    ('s = "ab"\n    print(s[-3])', "panic at line 4: string index out of range"),
+    ('print("a".split(""))', "panic at line 3: empty separator"),
+    ('print("abc".index("z"))', "panic at line 3: substring not found"),
+    ("print(chr(1114112))", "panic at line 3: chr() arg not in range(0x110000)"),
+    ("print(chr(55296))", "panic at line 3: a surrogate cannot be a character of a UTF-8 string"),
+    ('n = 57343\n    print(f"{n:c}")', "panic at line 4: a surrogate cannot be a character of a UTF-8 string"),
+    ('print(ord("ab"))', "panic at line 3: ord() expected a character, but string of length 2 found"),
+    ("print(divmod(1, 0))", f"panic at line 3: {FLOOR_BY_ZERO}"),
+    ("n = 0\n    print(1 / n)", "panic at line 4: division by zero"),
+    ('print("a".center(3, "ab"))', "panic at line 3: The fill character must be exactly one character long"),
+    ('d = {"a": 1}\n    print(d["b"])', "panic at line 4: 'b'"),
+    ('d = {"a": [1]}\n    del d["b"]', "panic at line 4: 'b'"),
+    ("d = {1: 2}\n    print(d.pop(3))", "panic at line 4: 3"),
+    ("d = {True: 2}\n    print(d[False])", "panic at line 4: False"),
+    ("xs = [1]\n    xs.remove(5)", "panic at line 4: list.remove(x): x not in list"),
+    ('xs = ["a"]\n    print(xs.index("b"))', "panic at line 4: " + not_in_list("'b'")),
+    ("xs = [1]\n    del xs[1]", "panic at line 4: list assignment index out of range"),
+    ("n = 2\n    assert n > 5", "panic at line 4: assertion failed: n > 5"),
+    ('n = 2\n    assert n > 5, f"n is {n}"', "panic at line 4: n is 2"),
+    ("for i in range(0, 5, 0):\n        pass", "panic at line 3: range() step must not be zero"),
+    ("n = -1\n    print(1 << n)", "panic at line 4: negative shift count"),
+    ("n = -1\n    print(1 >> n)", "panic at line 4: negative shift count"),
+    ('print(int("abc"))', "panic at line 3: invalid literal for int() with base 10: 'abc'"),
+    ('print(int("1__0"))', "panic at line 3: invalid literal for int() with base 10: '1__0'"),
+    ('print(int(" "))', "panic at line 3: invalid literal for int() with base 10: ' '"),
+    ('print(int("9223372036854775808"))', "panic at line 3: integer result does not fit in 64 bits"),
+    ("xs: list[int] = []\n    print(max(xs))", f"panic at line 4: {EMPTY_MAX}"),
+    ("print(min(x for x in range(0)))", f"panic at line 3: {EMPTY_MIN}"),
+    ("xs: list[str] = []\n    print(min(xs, key=len))", f"panic at line 4: {EMPTY_MIN}"),
+    ("print(max([x for x in range(0)], key=abs))", f"panic at line 3: {EMPTY_MAX}"),
+    ("print(sorted([1, 2], key=lambda x: x * 1e308 * 10.0 * 0.0))", f"panic at line 3: {NAN_ORDER}"),
+    ("n = 9223372036854775807\n    print(n + 1)", "panic at line 4: integer result does not fit in 64 bits"),
+    ("n = -9223372036854775807\n    print(n - 2)", "panic at line 4: integer result does not fit in 64 bits"),
+    ("n = 3037000500\n    print(n * n)", "panic at line 4: integer result does not fit in 64 bits"),
+    ("n = 9223372036854775807\n    n += 1", "panic at line 4: integer result does not fit in 64 bits"),
+    ("n = -9223372036854775807 - 1\n    print(-n)", "panic at line 4: integer result does not fit in 64 bits"),
+    ("n = -9223372036854775807 - 1\n    print(abs(n))", "panic at line 4: integer result does not fit in 64 bits"),
+    ("n = -9223372036854775807 - 1\n    print(n // -1)", "panic at line 4: integer result does not fit in 64 bits"),
+    ("print(1 << 63)", "panic at line 3: integer result does not fit in 64 bits"),
+    ("print(3 << 62)", "panic at line 3: integer result does not fit in 64 bits"),
+    ("print(sum([9223372036854775807, 1]))", "panic at line 3: integer result does not fit in 64 bits"),
+    ('print(len("abc" * 6148914691236517206))', "panic at line 3: repeated string is too long"),
+    ("print(len([1, 2, 3] * 6148914691236517206))", "panic at line 3: out of memory"),
+    ('s = "x"\n    print(len(s.ljust(4611686018427387906, "😀")))', "panic at line 4: out of memory"),
+    ('s = "x"\n    print(len(f"{s:😀>4611686018427387906}"))', "panic at line 4: out of memory"),
+    ("print(round(1.7976931348623157e308, -308))", "panic at line 3: rounded value too large to represent"),
+    ('xs = ["a"]\n    xs[3] = "b"', f"panic at line 4: {STORE_OUT_OF_RANGE}"),
+    ("xs = [1]\n    xs[3] += 1", "panic at line 4: list index out of range"),
+    ("a = [1, 2, 3]\n    j = 1\n    a[j], a[a[j]] = a[a[j]], a[j]", f"panic at line 5: {STORE_OUT_OF_RANGE}"),
+    ('raise ValueError("negative")', "panic at line 3: negative"),
+    ('n = 4\n    raise TypeError(f"bad {n}")', "panic at line 4: bad 4"),
+    ("raise RuntimeError", "panic at line 3: RuntimeError"),
+    ("raise NotImplementedError()", "panic at line 3: NotImplementedError"),
+    ('raise KeyError("k")', "panic at line 3: 'k'"),
+    ("raise KeyError(3)", "panic at line 3: 3"),
+    ('raise Exception("plain")', "panic at line 3: plain"),
+    ('raise IndexError("i")', "panic at line 3: i"),
+    ('raise OverflowError("o")', "panic at line 3: o"),
+    ('raise AssertionError("a")', "panic at line 3: a"),
+    ("raise ZeroDivisionError", "panic at line 3: ZeroDivisionError"),
+    ("try:\n        print([1][2])\n    except KeyError:\n        print(0)", "panic at line 4: list index out of range"),
+    ('try:\n        print([1][2])\n    except IndexError:\n        raise LookupError("no")', "panic at line 6: no"),
+    (
+        'try:\n        print({"a": 1}["b"])\n    except KeyError:\n        print([1][3])',
+        "panic at line 6: list index out of range",
+    ),
+    (
+        "try:\n        print(2)\n    except ValueError:\n        print(0)\n    else:\n        print([1][2])",
+        "panic at line 8: list index out of range",
+    ),
+]
+
+
+@pytest.mark.parametrize(("body", "message"), PANICS)
+def test_panics(body: str, message: str, tmp_path: Path) -> None:
+    got = run_native(f"\ndef main() -> None:\n    {body}\n{GUARD}", tmp_path)
+    assert got.returncode == 101
+    assert message in got.stderr
+
+
+RAISED = """import contextlib, io, mod
+
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        mod.main()
+except Exception as e:
+    print(type(e).__name__)
+"""
+DEVIATIONS = {TOO_BIG: "OverflowError\n", SURROGATE: "ValueError\n", NAN_ORDER: "ValueError\n"}
+
+
+@pytest.mark.parametrize(("body", "message"), PANICS)
+def test_a_panic_in_a_module_raises_what_cpython_raises(body: str, message: str, tmp_path: Path) -> None:
+    module = f"def main() -> None:\n    {body}\n"
+    (tmp_path / "source").mkdir()
+    (tmp_path / "source" / "mod.py").write_text(module)
+    want = run_importing(RAISED, tmp_path / "source").stdout or DEVIATIONS[message.split(": ", 1)[1]]
+    build_extension(module, tmp_path)
+    got = run_importing(RAISED, tmp_path)
+    assert (got.returncode, got.stdout) == (0, want)
+
+
+def test_a_key_error_holds_a_key_longer_than_the_output_buffer(tmp_path: Path) -> None:
+    got = run_native(f'\ndef main() -> None:\n    d = {{"a": 1}}\n    print(d["x" * 70000])\n{GUARD}', tmp_path)
+    assert (got.returncode, got.stdout, got.stderr) == (101, "", f"panic at line 4: '{'x' * 70000}'\n")
+
+
+def test_unbounded_recursion_panics(tmp_path: Path) -> None:
+    code = "def down(n: int) -> int:\n    return down(n + 1) + 1\n\n\n"
+    code += "def main() -> None:\n    print(1)\n    print(down(0))\n" + GUARD
+    got = run_native(code, tmp_path, sanitize=False)
+    assert (got.returncode, got.stdout) == (101, "1\n")
+    assert "panic: stack overflow, the recursion is too deep" in got.stderr
+
+
+NESTED = """
+def inner(d: dict[str, list[int]], key: str) -> int:
+    words = ["a", "b"]
+    return {failing} + len(words)
+
+
+def middle(n: int) -> int:
+    d = {{"x": [1, 2]}}
+    label = f"{{n:>5}}"
+    return inner(d, label)
+
+
+def main() -> None:
+    names = ["p", "q"]
+    print(len(names))
+    print(middle(3))
+"""
+
+
+@pytest.mark.parametrize(
+    ("failing", "message"),
+    [
+        ("d[key][0]", "'    3'"),
+        ('int(key + "x")', "invalid literal for int() with base 10: '    3x'"),
+        ('len(f"{len(key) + 1114107:>4c}")', "%c arg not in range(0x110000)"),
+        ('d["x"].index(9)', not_in_list("9")),
+        ("len(key) * 4611686018427387904", "integer result does not fit in 64 bits"),
+        ("len(words) // (len(key) - 5)", FLOOR_BY_ZERO),
+        ("abs(len(key) - 9223372036854775807 - 6)", "integer result does not fit in 64 bits"),
+        ("len(words[len(key)])", "list index out of range"),
+        ("len(key[9])", "string index out of range"),
+        ("len(words.pop(7))", "pop index out of range"),
+    ],
+)
+def test_a_panic_frees_what_every_caller_owns(failing: str, message: str, tmp_path: Path) -> None:
+    got = run_native(NESTED.format(failing=failing) + GUARD, tmp_path)
+    assert (got.returncode, got.stdout, got.stderr) == (101, "2\n", f"panic at line 4: {message}\n")
+
+
+RAISING = """
+def inner(words: list[str], n: int) -> int:
+    label = f"{n}"
+    if n > 2:
+        raise ValueError("too big: " + label)
+    return len(words)
+
+
+def main() -> None:
+    names = ["p", "q"]
+    print(len(names))
+    print(inner(names, 3))
+"""
+
+
+BORROWED_MESSAGE = """
+def check(s: str, k: str) -> None:
+    if s == "":
+        raise KeyError(k)
+    raise ValueError(s)
+
+
+def main() -> None:
+    word = "abc"
+    check(word if len(word) > {n} else "", "kk")
+"""
+
+
+NAN_SORT = """
+def main() -> None:
+    big = 1e308 * 10.0
+    xs = [1.0, big - big, 0.5]
+    print(len(xs))
+    xs.sort()
+    print(xs)
+"""
+
+
+def test_sorting_a_nan_panics_as_its_order_is_undefined(tmp_path: Path) -> None:
+    got = run_native(NAN_SORT + GUARD, tmp_path)
+    assert (got.returncode, got.stdout, got.stderr) == (101, "3\n", f"panic at line 6: {NAN_ORDER}\n")
+
+
+@pytest.mark.parametrize(("n", "message"), [(1, "panic at line 5: abc"), (5, "panic at line 4: 'kk'")])
+def test_a_raise_reads_its_message_without_taking_it(n: int, message: str, tmp_path: Path) -> None:
+    got = run_native(BORROWED_MESSAGE.format(n=n) + GUARD, tmp_path)
+    assert (got.returncode, got.stderr) == (101, message + "\n")
+
+
+def test_a_raise_frees_what_every_caller_owns(tmp_path: Path) -> None:
+    got = run_native(RAISING + GUARD, tmp_path)
+    assert (got.returncode, got.stdout, got.stderr) == (101, "2\n", "panic at line 5: too big: 3\n")
+
+
+def test_an_assert_reads_its_message_without_taking_it(tmp_path: Path) -> None:
+    code = '\ndef check(s: str) -> None:\n    assert s == "", s\n\n\ndef main() -> None:\n    check("abc")\n'
+    got = run_native(code + GUARD, tmp_path)
+    assert (got.returncode, got.stderr) == (101, "panic at line 3: abc\n")
+
+
+def test_a_user_exception_panics_with_its_message(tmp_path: Path) -> None:
+    code = '\nclass ParseError(ValueError):\n    pass\n\n\ndef main() -> None:\n    raise ParseError("bad input")\n'
+    got = run_native(code + GUARD, tmp_path)
+    assert (got.returncode, got.stdout, got.stderr) == (101, "", "panic at line 7: bad input\n")
+
+
+PRINTING = f"\ndef main() -> None:\n    for i in range(200000):\n        print(i)\n{GUARD}"
+
+
+def built(tmp_path: Path, source: str = PRINTING) -> Path:
+    exe = tmp_path / "prog"
+    driver.build(source, exe, sanitize=False, count_allocs=False)
+    return exe
+
+
+NEAR_MISSES = f"""
+def main() -> None:
+    s = "a" * 1000000
+    sub = "a" * 500000 + "b"
+    print(s.find(sub), s.count(sub), sub in s, len(s.replace(sub, "")), len(s.split(sub)), (s + sub).find(sub))
+{GUARD}"""
+
+
+GROWING = f"""
+def main() -> None:
+    xs: list[int] = []
+    for i in range(1000000000000):
+        xs.append(i)
+    print(len(xs))
+{GUARD}"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux enforces RLIMIT_AS")
+def test_running_out_of_memory_panics_without_a_line(tmp_path: Path) -> None:
+    limit = functools.partial(resource.setrlimit, resource.RLIMIT_AS, (1 << 28, 1 << 28))
+    exe = built(tmp_path, GROWING)
+    got = subprocess.run([exe], capture_output=True, text=True, preexec_fn=limit, timeout=TIMEOUT, check=False)
+    assert (got.returncode, got.stderr) == (101, "panic: out of memory\n")
+
+
+def test_a_substring_search_takes_linear_time(tmp_path: Path) -> None:
+    got = subprocess.run([built(tmp_path, NEAR_MISSES)], capture_output=True, text=True, timeout=5, check=False)
+    assert got.stdout == "-1 0 False 1000000 1 1000000\n"
+
+
+def test_a_write_to_a_closed_pipe_panics(tmp_path: Path) -> None:
+    read, write = os.pipe()
+    os.close(read)
+    ignore = functools.partial(signal.signal, signal.SIGPIPE, signal.SIG_IGN)
+    got = subprocess.run([built(tmp_path)], stdout=write, stderr=subprocess.PIPE, preexec_fn=ignore, check=False)
+    os.close(write)
+    assert (got.returncode, got.stderr) == (101, b"panic: failed writing to stdout: Broken pipe\n")
+
+
+def test_a_full_non_blocking_pipe_waits_for_the_reader(tmp_path: Path) -> None:
+    read, write = os.pipe()
+    os.set_blocking(write, False)
+    proc = subprocess.Popen([built(tmp_path)], stdout=write)
+    os.close(write)
+    time.sleep(0.2)
+    with os.fdopen(read, "rb") as out:
+        got = out.read()
+    assert (proc.wait(TIMEOUT), got) == (0, "".join(f"{i}\n" for i in range(200000)).encode())

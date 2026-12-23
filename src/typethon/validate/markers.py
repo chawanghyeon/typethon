@@ -1,0 +1,355 @@
+import ast
+import copy
+import sys
+from dataclasses import dataclass, field
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import error_at, help_only
+from typethon.syntax.astutil import (
+    assigning,
+    field_name,
+    in_order,
+    is_moded,
+    is_none,
+    loaded,
+    named,
+    named_base,
+    placed,
+    tree_text,
+    unquoted,
+)
+from typethon.validate.class_shape import changes_self, is_field, linear_order, members, type_annotations
+
+SETTER = "__set_"
+MARKER_BASES = ("ABC", "Protocol")
+UNIMPLEMENTED = "NotImplementedError"
+SETTER_SELF = "inout[Self]"
+PROTOCOL_BUILT = "Protocols cannot be instantiated"
+
+
+@dataclass
+class Markers:
+    abstract: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    protocols: set[str] = field(default_factory=set)
+    stubs: dict[str, set[str]] = field(default_factory=dict)
+    implements: dict[str, list[ast.expr]] = field(default_factory=dict)
+    erased: list[ast.expr] = field(default_factory=list)
+    mixins: set[str] = field(default_factory=set)
+
+
+@dataclass
+class Own:
+    abstract: set[str] = field(default_factory=set)
+    concrete: set[str] = field(default_factory=set)
+    stubs: set[str] = field(default_factory=set)
+
+
+def abstract_message(cls: str, names: tuple[str, ...]) -> str:
+    plural = "s" if len(names) > 1 else ""
+    if sys.version_info < (3, 12):
+        return f"Can't instantiate abstract class {cls} with abstract method{plural} {', '.join(names)}"
+    quoted = ", ".join(f"'{name}'" for name in names)
+    return f"Can't instantiate abstract class {cls} without an implementation for abstract method{plural} {quoted}"
+
+
+def is_marker(base: ast.expr) -> bool:
+    return named(base, MARKER_BASES)
+
+
+def strip_marker_bases(node: ast.ClassDef, markers: Markers) -> str | None:
+    for base in node.bases:
+        if isinstance(base, ast.Subscript) and named(base.value, ("Protocol",)):
+            raise error_at(
+                base,
+                Code.INVALID_CLASS_DEFINITION,
+                "a generic protocol is not supported yet",
+                help_only("write a protocol that names its types, or a generic function"),
+            )
+    marks = [b.id for b in node.bases if named(b, MARKER_BASES)]
+    if len(marks) > 1:
+        raise error_at(node, Code.INVALID_CLASS_DEFINITION, "a class is an `ABC` or a `Protocol`, not both")
+    markers.erased += [b for b in node.bases if is_marker(b)]
+    node.bases = [b for b in node.bases if not is_marker(b)]
+    return marks[0] if marks else None
+
+
+def strip_protocol_bases(node: ast.ClassDef, markers: Markers) -> None:
+    fits = [b for b in node.bases if named_base(b) in markers.protocols]
+    if fits:
+        node.bases = [b for b in node.bases if b not in fits]
+        markers.implements[node.name] = fits
+
+
+def check_protocol(node: ast.ClassDef, known: dict[str, ast.ClassDef], markers: Markers) -> None:
+    for base in node.bases:
+        name = named_base(base)
+        if name not in markers.protocols or name not in known:
+            raise error_at(base, Code.INVALID_CLASS_DEFINITION, "a protocol extends only other protocols")
+    if node.decorator_list or node.keywords:
+        raise error_at(node, Code.INVALID_CLASS_DEFINITION, "a protocol takes no decorator or keyword")
+
+
+def member_name(item: ast.stmt) -> str | None:
+    if isinstance(item, ast.FunctionDef):
+        return item.name
+    return field_name(item) if is_field(item) else None
+
+
+def flatten_protocol(node: ast.ClassDef, known: dict[str, ast.ClassDef]) -> None:
+    taken = {member_name(item) for item in node.body}
+    for base in reversed(node.bases):
+        name = named_base(base)
+        assert name is not None
+        extra = [copy.deepcopy(item) for item in known[name].body if member_name(item) not in taken]
+        node.body = [*extra, *node.body]
+        taken |= {member_name(item) for item in extra}
+    node.bases = []
+
+
+def inherited_names(mro: list[ast.ClassDef]) -> set[str]:
+    return {name for cls in mro for name in members(cls)}
+
+
+def defining_class(mro: list[ast.ClassDef], name: str) -> str | None:
+    return next((cls.name for cls in mro if name in members(cls)), None)
+
+
+def abstract_left(mro: list[ast.ClassDef], own: Own, markers: Markers) -> set[str]:
+    names = set(own.abstract)
+    for name in set().union(*(markers.abstract.get(cls.name, ()) for cls in mro)) - own.concrete - own.abstract:
+        owner = defining_class(mro, name)
+        if owner is not None and name in markers.abstract.get(owner, ()):
+            names.add(name)
+    return names
+
+
+def filler(s: ast.stmt) -> bool:
+    if isinstance(s, ast.Pass):
+        return True
+    return (
+        isinstance(s, ast.Expr)
+        and isinstance(s.value, ast.Constant)
+        and (s.value.value is Ellipsis or isinstance(s.value.value, str))
+    )
+
+
+def unimplemented(s: ast.stmt) -> bool:
+    if not isinstance(s, ast.Raise) or s.exc is None:
+        return False
+    raised = s.exc.func if isinstance(s.exc, ast.Call) else s.exc
+    return named(raised, (UNIMPLEMENTED,))
+
+
+def placeholder_body(item: ast.FunctionDef) -> bool:
+    return len(item.body) == 1 and (filler(item.body[0]) or unimplemented(item.body[0]))
+
+
+def hollow(item: ast.FunctionDef) -> bool:
+    if len(item.body) != 1 or not filler(item.body[0]):
+        return False
+    at = item.body[0]
+    if item.returns is not None and is_none(item.returns):
+        item.body = [placed(ast.Pass(), at)]
+        return False
+    raised = ast.Raise(exc=placed(ast.Name(UNIMPLEMENTED, ast.Load()), at), cause=None)
+    item.body = [placed(raised, at)]
+    return True
+
+
+def read_decorators(item: ast.FunctionDef, markers: Markers) -> tuple[bool, bool]:
+    abstract = override = False
+    kept: list[ast.expr] = []
+    for i, deco in enumerate(item.decorator_list):
+        if named(deco, ("abstractmethod",)):
+            if i != len(item.decorator_list) - 1:
+                raise error_at(
+                    deco,
+                    Code.INVALID_CLASS_DEFINITION,
+                    "`@abstractmethod` is the decorator closest to `def`, below `@property`",
+                )
+            abstract = True
+            markers.erased.append(deco)
+        elif named(deco, ("override",)):
+            override = True
+            markers.erased.append(deco)
+        else:
+            kept.append(deco)
+    item.decorator_list = kept
+    return abstract, override
+
+
+def is_property(item: ast.FunctionDef) -> bool:
+    return any(named(d, ("property",)) for d in item.decorator_list)
+
+
+def property_getter(node: ast.ClassDef, item: ast.FunctionDef, owner: ast.expr) -> ast.FunctionDef | None:
+    if not named(owner, (item.name,)):
+        return None
+    before = node.body[: node.body.index(item)]
+    return next(
+        (m for m in before if isinstance(m, ast.FunctionDef) and m.name == item.name and is_property(m)),
+        None,
+    )
+
+
+def check_setter(item: ast.FunctionDef, getter: ast.FunctionDef) -> None:
+    args = item.args
+    changes_self(item)
+    receiver = args.args[0].annotation if args.args else None
+    if len(args.args) != 2 or args.vararg or args.kwonlyargs or receiver is None or tree_text(receiver) != SETTER_SELF:
+        raise error_at(
+            item,
+            Code.INVALID_CLASS_DEFINITION,
+            "a setter takes `self` and the new value",
+            help_only("write `def name(self, value: T) -> None`"),
+        )
+    if item.returns is not None and not is_none(item.returns):
+        raise error_at(item.returns, Code.INVALID_RETURN_TYPE, "a setter returns None, as CPython ignores its result")
+    value = args.args[1].annotation
+    if value is not None and getter.returns is not None and tree_text(value) != tree_text(getter.returns):
+        raise error_at(
+            value,
+            Code.INVALID_CLASS_DEFINITION,
+            f"the setter takes `{tree_text(value)}`, but the property gives `{tree_text(getter.returns)}`",
+        )
+
+
+def rename_setter(node: ast.ClassDef, item: ast.FunctionDef) -> None:
+    deco = item.decorator_list[0] if item.decorator_list else None
+    if not (isinstance(deco, ast.Attribute) and deco.attr == "setter"):
+        return
+    getter = property_getter(node, item, deco.value)
+    if len(item.decorator_list) > 1 or getter is None:
+        raise error_at(
+            deco,
+            Code.INVALID_CLASS_DEFINITION,
+            "a setter is `@name.setter` on a method of that name, right after the `@property` it sets",
+        )
+    check_setter(item, getter)
+    item.name = SETTER + item.name
+    item.decorator_list = []
+
+
+def require_abstractable(item: ast.FunctionDef, protocol: bool) -> None:
+    what = "a protocol method" if protocol else "an abstract method"
+    if item.name == "__init__" or not all(named(d, ("property",)) for d in item.decorator_list):
+        raise error_at(
+            item, Code.INVALID_CLASS_DEFINITION, f"{what} is a plain method or a `@property`, and not `__init__`"
+        )
+    if protocol and not placeholder_body(item):
+        raise error_at(
+            item,
+            Code.INVALID_CLASS_DEFINITION,
+            "a protocol method has no body of its own",
+            help_only("write `...` as its body"),
+        )
+
+
+def marked_methods(node: ast.ClassDef, derived: bool, protocol: bool, inherited: set[str], markers: Markers) -> Own:
+    own = Own()
+    for item in [i for i in node.body if isinstance(i, ast.FunctionDef)]:
+        abstract, override = read_decorators(item, markers)
+        rename_setter(node, item)
+        if override and item.name not in inherited:
+            raise error_at(
+                item,
+                Code.INVALID_CLASS_DEFINITION,
+                f"`{item.name}` is marked `@override`, but no base class has a method of that name",
+            )
+        if abstract and not derived:
+            raise error_at(
+                item,
+                Code.INVALID_CLASS_DEFINITION,
+                "`@abstractmethod` is enforced only in a class based on `ABC`",
+                help_only("add `ABC` to the bases of this class"),
+            )
+        if not (abstract or protocol):
+            own.concrete.add(item.name)
+            continue
+        require_abstractable(item, protocol)
+        if hollow(item):
+            own.stubs.add(item.name)
+        own.abstract.add(item.name)
+    return own
+
+
+def hides_setter(node: ast.ClassDef, inherited: set[str]) -> None:
+    own = members(node)
+    for item in own.values():
+        setter = SETTER + item.name
+        if is_property(item) and setter in inherited and setter not in own:
+            raise error_at(
+                item,
+                Code.INVALID_CLASS_DEFINITION,
+                f"`{item.name}` has no setter here, so CPython refuses `obj.{item.name} = value`, "
+                "though a base class has one",
+            )
+
+
+def reject_stub_super(node: ast.ClassDef, mro: list[ast.ClassDef], markers: Markers) -> None:
+    for call in ast.walk(node):
+        if not (
+            isinstance(call, ast.Attribute) and isinstance(call.value, ast.Call) and named(call.value.func, ("super",))
+        ):
+            continue
+        owner = defining_class(mro, call.attr)
+        if owner is not None and call.attr in markers.stubs.get(owner, set()):
+            raise error_at(
+                call,
+                Code.INVALID_CALL,
+                f"`{owner}.{call.attr}` has no body, so CPython's `super().{call.attr}()` gives None",
+                help_only(f"give `{owner}.{call.attr}` a body, or do not call it"),
+            )
+
+
+def erase_markers(node: ast.ClassDef, known: dict[str, ast.ClassDef], markers: Markers) -> bool:
+    mark = strip_marker_bases(node, markers)
+    protocol = mark == "Protocol"
+    if protocol:
+        check_protocol(node, known, markers)
+    else:
+        strip_protocol_bases(node, markers)
+    mro = linear_order(node, known)
+    derived = mark is not None or any(cls.name in markers.abstract for cls in mro)
+    inherited = inherited_names(mro)
+    own = marked_methods(node, derived, protocol, inherited, markers)
+    hides_setter(node, inherited)
+    reject_stub_super(node, mro, markers)
+    left = abstract_left(mro, own, markers)
+    if derived:
+        markers.abstract[node.name] = tuple(sorted(left))
+    markers.stubs[node.name] = own.stubs
+    if protocol:
+        flatten_protocol(node, known)
+        markers.protocols.add(node.name)
+    return protocol
+
+
+def bound_protocol(ann: ast.expr, protocols: set[str], type_vars: dict[str, ast.Assign]) -> ast.expr:
+    inner = unquoted(ann)
+    if is_moded(inner):
+        inner.slice = bound_protocol(inner.slice, protocols, type_vars)
+        return inner
+    if not named(inner, protocols):
+        return ann
+    name = f"{inner.id}${len(type_vars) + 1}"
+    bound = ast.keyword("bound", loaded(inner.id, inner))
+    call = ast.Call(loaded("TypeVar", inner), [placed(ast.Constant(name), inner)], [bound])
+    assign = assigning(name, placed(call, inner), inner)
+    ast.fix_missing_locations(assign)
+    type_vars[name] = assign
+    return loaded(name, inner)
+
+
+def protocol_parameters(func: ast.FunctionDef, protocols: set[str], type_vars: dict[str, ast.Assign]) -> None:
+    for arg in [*func.args.args, *func.args.kwonlyargs]:
+        if arg.annotation is not None:
+            arg.annotation = bound_protocol(arg.annotation, protocols, type_vars)
+
+
+def protocol_misuse(tree: ast.Module, protocols: set[str]) -> list[ast.Name]:
+    skipped = {id(n) for c in ast.walk(tree) if isinstance(c, ast.ClassDef) for b in c.bases for n in ast.walk(b)}
+    skipped |= {id(c.func) for c in ast.walk(tree) if isinstance(c, ast.Call)}
+    quoted = [unquoted(r) for r in type_annotations(tree) if isinstance(r, ast.Constant)]
+    nodes = [*(n for n in ast.walk(tree) if id(n) not in skipped), *(n for q in quoted for n in ast.walk(q))]
+    return in_order(n for n in nodes if named(n, protocols))

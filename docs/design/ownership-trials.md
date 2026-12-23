@@ -145,7 +145,7 @@ strings, as CPython does.
 | loop variable | read-only | changes through fields and `inout` arguments allowed; reassignment rejected |
 | moving out of a list | only `pop()` from the end | also `pop(i)`, and swapping two elements |
 
-All three are in place. `borrowck.py` checks them on MIR with liveness and loan dataflow, and
+All three are in place. `mir/borrowck.py` checks them on MIR with liveness and loan dataflow, and
 `tests/run/ownership/local_borrows.py`, `tests/run/ownership/mutable_loop.py` and `tests/run/ownership/swaps.py` print what CPython prints.
 
 Case 1 needed one more rule from Rust's non-lexical lifetimes: a borrow stays live while any reference taken

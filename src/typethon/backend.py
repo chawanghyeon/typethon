@@ -14,8 +14,8 @@ from pathlib import Path
 from platform import machine
 
 from typethon import driver
-from typethon.errors import CompileError, render_text
-from typethon.project import Origin
+from typethon.diagnostics.errors import CompileError, render_text
+from typethon.resolve.project import Origin
 
 READ = {"name", "version", "description", "readme", "requires-python", "dependencies", "scripts"}
 README_TYPES = {".md": "text/markdown", ".rst": "text/x-rst"}

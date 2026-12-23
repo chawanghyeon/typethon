@@ -15,7 +15,7 @@ if [[ "${1:-}" != "--quick" ]]; then
 fi
 changed=$( (git diff --name-only HEAD; git ls-files --others --exclude-standard) \
     | sed -nE 's#^(tests/run/[a-z]+|bench)/([a-z_0-9]+)\.(py|out)$#\2#p' | sort -u | { grep -vx web || true; } | paste -sd'|' - | sed 's/|/ or /g')
-uv run pytest -q tests/test_duplicates.py tests/test_layout.py tests/test_ui.py
+uv run pytest -q tests/repo/test_duplicates.py tests/repo/test_layout.py tests/suites/test_ui.py
 if [[ -n "$changed" ]]; then
-    uv run pytest -q -n auto tests/test_run.py -k "$changed"
+    uv run pytest -q -n auto tests/suites/test_run.py -k "$changed"
 fi

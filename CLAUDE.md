@@ -26,16 +26,16 @@ The stage table and the test kinds live in the docs, one place for people and ag
 - At most 1000 lines per file.
 - No C call in `runtime/` passes a variable's address to a nested call in one argument and reads the variable in another,
   because C11 6.5.2.2p10 leaves the order of argument evaluation unspecified: x86_64 gcc evaluates right to left.
-  `tests/test_layout.py` checks it.
+  `tests/repo/test_layout.py` checks it.
 - A `str` that a failing call returns points into the literal pool, as Rust's empty `String` holds a dangling non-null
   pointer, because adding even 0 to a null pointer is undefined before C2y and clang 17's UBSan stops the program on it.
-  `tests/test_layout.py` checks the runtime and the generated C.
+  `tests/repo/test_layout.py` checks the runtime and the generated C.
 - A node the compiler writes in place of the program's code is made with `placed`, which keeps that code beside its
   position, and a message or fix prints a node with `source_text`, so it never shows code the program does not hold;
-  `tree_text` prints the tree itself for generated code. `tests/test_layout.py` fails on `ast.copy_location` or
-  `ast.unparse` outside `astutil.py`.
+  `tree_text` prints the tree itself for generated code. `tests/repo/test_layout.py` fails on `ast.copy_location` or
+  `ast.unparse` outside `syntax/astutil.py`.
 - Dispatch on AST node kinds with one method per kind (`stmt_If`, `into_BinOp`), as `ast.NodeVisitor` does.
-- One implementation lives in one place: `tests/test_duplicates.py` fails when a function fragment of 20 or more AST
+- One implementation lives in one place: `tests/repo/test_duplicates.py` fails when a function fragment of 20 or more AST
   nodes, with local names renamed, appears twice in `src`, `tests` or `bench/run.py`, or when a `runtime/` header line of
   40 or more characters appears twice, or when a string of 40 or more characters between `;`, `{` and `}` in `src`
   (generated C or a message) appears twice or repeats a `runtime/` header line.
