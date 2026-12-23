@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
-from typethon.middle.natives import built, made_name
+from typethon.middle.natives import HIDDEN, built, made_name
 from typethon.middle.types import EXCEPTIONS, NONE, ancestors
 from typethon.middle.web_model import (
     FORM_LIMIT_KEYS,
@@ -478,7 +478,7 @@ class RouteWriter:
             value = values[p.name]
             repeated = value in seen and is_mutable(p.info.type)
             seen.add(value)
-            out[p.name] = f"{w('copy')}({value})" if repeated else value
+            out[p.name] = f"{HIDDEN}copy({value})" if repeated else value
         return out
 
     def after_call(self) -> list[str]:
@@ -778,7 +778,7 @@ def prelude_text(program: WebProgram) -> str:
     text = PRELUDE
     root = program.app.root_path
     if root:
-        text = text.replace(BASE_PATH, f'ttw__web_part(self, 3), {root + "/"!r}, "")')
+        text = text.replace(BASE_PATH, f'ttw__native_web_part(self, 3), {root + "/"!r}, "")')
     session = "session" in program.needs
     if program.request_fields or session:
         kept = (REQUEST_STATE if program.request_fields else "") + (REQUEST_SESSION if session else "")

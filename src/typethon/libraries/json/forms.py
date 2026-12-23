@@ -2,6 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
+from typethon.libraries.json.calls import DEFAULT, VALUE
 from typethon.middle.natives import built
 from typethon.syntax.astutil import (
     after_imports,
@@ -16,7 +17,6 @@ from typethon.syntax.astutil import (
     write_as,
 )
 from typethon.syntax.walk import Transformer, copied
-from typethon.web.names import made
 
 PRELUDE_IMPORTS = "from collections.abc import Iterator\nfrom typing import Self\nfrom typethon import inout, own\n"
 JSON_VALUE_SOURCE = """
@@ -30,58 +30,60 @@ class JsonValue:
     def __len__(self) -> int:
         if self.objects:
             ttw__json_objects()
-        return ttw__web_size(self.text)
+        return ttw__native_json_size(self.text)
 
     def __bool__(self) -> bool:
         if self.objects:
             ttw__json_objects()
-        return ttw__web_truthy(self.text)
+        return ttw__native_json_truthy(self.text)
 
     def __contains__(self, key: "JsonValue") -> bool:
         if self.objects:
             ttw__json_objects()
-        return ttw__web_has(self.text, key.text)
+        return ttw__native_json_has(self.text, key.text)
 
     def __getitem__(self, key: "JsonValue") -> "JsonValue":
         if self.objects:
             ttw__json_objects()
-        return ttw__json_child(ttw__web_item(self.text, key.text), ttw__json_mode(self.tuples, key.text == '"loc"'))
+        return ttw__json_child(
+            ttw__native_json_item(self.text, key.text), ttw__json_mode(self.tuples, key.text == '"loc"')
+        )
 
     def __setitem__(self: inout[Self], key: "JsonValue", value: own["JsonValue"]) -> None:
         if self.shared:
             ttw__json_alias()
-        self.text = ttw__web_edit(self.text, key.text, value.text, 0)
+        self.text = ttw__native_json_edit(self.text, key.text, value.text, 0)
         if value.objects:
             self.objects = True
 
     def __delitem__(self: inout[Self], key: "JsonValue") -> None:
         if self.shared:
             ttw__json_alias()
-        self.text = ttw__web_edit(self.text, key.text, "null", 1)
+        self.text = ttw__native_json_edit(self.text, key.text, "null", 1)
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, JsonValue):
             return NotImplemented
         if self.objects or other.objects:
             ttw__json_objects()
-        return ttw__web_alike(self.text, other.text)
+        return ttw__native_json_alike(self.text, other.text)
 
     def __lt__(self, other: "JsonValue") -> bool:
         if self.objects or other.objects:
             ttw__json_objects()
-        return ttw__web_less(self.text, other.text)
+        return ttw__native_json_less(self.text, other.text)
 
     def __str__(self) -> str:
         if self.objects:
             ttw__json_objects()
         if self.tuples and not self.text.startswith('"'):
-            return ttw__web_tupled(self.text, self.tuples)
-        return ttw__web_plain(self.text)
+            return ttw__native_json_tupled(self.text, self.tuples)
+        return ttw__native_json_plain(self.text)
 
     def __repr__(self) -> str:
         if self.objects:
             ttw__json_objects()
-        return ttw__web_tupled(self.text, self.tuples)
+        return ttw__native_json_tupled(self.text, self.tuples)
 
     def is_null(self) -> bool:
         return self.text == "null"
@@ -118,57 +120,61 @@ class JsonValue:
         if self.objects:
             ttw__json_objects()
         if default is None:
-            return ttw__json_child(ttw__web_get(self.text, key, "null"), ttw__json_mode(self.tuples, key == "loc"))
-        return ttw__json_child(ttw__web_get(self.text, key, default.text), ttw__json_mode(self.tuples, key == "loc"))
+            return ttw__json_child(
+                ttw__native_json_get(self.text, key, "null"), ttw__json_mode(self.tuples, key == "loc")
+            )
+        return ttw__json_child(
+            ttw__native_json_get(self.text, key, default.text), ttw__json_mode(self.tuples, key == "loc")
+        )
 
     def __iter__(self) -> "Iterator[JsonValue]":
         if self.objects:
             ttw__json_objects()
         keyed = self.text.startswith("{")
-        for i in range(ttw__web_size(self.text)):
+        for i in range(ttw__native_json_size(self.text)):
             if keyed:
-                yield ttw__web_native(ttw__web_key(self.text, i))
+                yield ttw__native_json_of(ttw__native_json_key(self.text, i))
             else:
-                yield ttw__json_child(ttw__web_item(self.text, str(i)), ttw__json_mode(self.tuples, False))
+                yield ttw__json_child(ttw__native_json_item(self.text, str(i)), ttw__json_mode(self.tuples, False))
 
     def keys(self) -> list[str]:
         if self.objects:
             ttw__json_objects()
-        return [ttw__web_key(self.text, i) for i in range(ttw__web_size(self.text))]
+        return [ttw__native_json_key(self.text, i) for i in range(ttw__native_json_size(self.text))]
 
     def values(self) -> "list[JsonValue]":
         if self.objects:
             ttw__json_objects()
-        return [ttw__json_kid(self, i) for i in range(ttw__web_size(self.text))]
+        return [ttw__json_kid(self, i) for i in range(ttw__native_json_size(self.text))]
 
     def items(self) -> "list[tuple[str, JsonValue]]":
         if self.objects:
             ttw__json_objects()
-        count = ttw__web_size(self.text)
-        return [(ttw__web_key(self.text, i), ttw__json_kid(self, i)) for i in range(count)]
+        count = ttw__native_json_size(self.text)
+        return [(ttw__native_json_key(self.text, i), ttw__json_kid(self, i)) for i in range(count)]
 
     def update(self: inout[Self], other: own["JsonValue"]) -> None:
         if self.shared:
             ttw__json_alias()
-        self.text = ttw__web_edit(self.text, "null", other.text, 2)
+        self.text = ttw__native_json_edit(self.text, "null", other.text, 2)
         if other.objects:
             self.objects = True
 
     def append(self: inout[Self], item: own["JsonValue"]) -> None:
         if self.shared:
             ttw__json_alias()
-        self.text = ttw__web_edit(self.text, "null", item.text, 3)
+        self.text = ttw__native_json_edit(self.text, "null", item.text, 3)
         if item.objects:
             self.objects = True
 
     def pop(self: inout[Self], key: str, default: "JsonValue") -> "JsonValue":
         if self.shared:
             ttw__json_alias()
-        found = ttw__web_get(self.text, key, "?")
+        found = ttw__native_json_get(self.text, key, "?")
         if found == "?":
             return JsonValue(default.text, default.objects)
-        name = ttw__web_native(key)
-        self.text = ttw__web_edit(self.text, name.text, "null", 1)
+        name = ttw__native_json_of(key)
+        self.text = ttw__native_json_edit(self.text, name.text, "null", 1)
         return JsonValue(found, self.objects, False, ttw__json_mode(self.tuples, key == "loc"))
 
 
@@ -197,29 +203,29 @@ def ttw__json_mode(parent: int, loc: bool) -> int:
 
 
 def ttw__json_kid(value: JsonValue, i: int) -> JsonValue:
-    loc = value.text.startswith("{") and ttw__web_key(value.text, i) == "loc"
-    return ttw__json_child(ttw__web_value(value.text, i), ttw__json_mode(value.tuples, loc))
+    loc = value.text.startswith("{") and ttw__native_json_key(value.text, i) == "loc"
+    return ttw__json_child(ttw__native_json_value(value.text, i), ttw__json_mode(value.tuples, loc))
 
 
 def ttw__json_entries(value: JsonValue) -> dict[str, JsonValue]:
     if value.objects:
         ttw__json_objects()
-    count = ttw__web_size(value.text)
-    return {ttw__web_key(value.text, i): ttw__json_kid(value, i) for i in range(count)}
+    count = ttw__native_json_size(value.text)
+    return {ttw__native_json_key(value.text, i): ttw__json_kid(value, i) for i in range(count)}
 
 
 def ttw__json_loads(text: str) -> JsonValue:
-    return JsonValue(ttw__web_loads(text))
+    return JsonValue(ttw__native_json_loads(text))
 
 
 def ttw__json_dumps(value: JsonValue, indent: int, escape: bool, sort: bool) -> str:
     if value.objects:
         ttw__json_objects()
-    return ttw__web_dumps(value.text, indent, escape, sort)
+    return ttw__native_json_dumps(value.text, indent, escape, sort)
 
 
 def ttw__json_merge(first: JsonValue, second: JsonValue, name: str) -> JsonValue:
-    return JsonValue(ttw__web_joined(first.text, second.text, name))
+    return JsonValue(ttw__native_json_joined(first.text, second.text, name))
 """
 JSON_MEMBERS = ("dumps", "loads")
 DUMPS_OPTIONS = {"indent": (int, type(None)), "ensure_ascii": (bool,), "sort_keys": (bool,)}
@@ -302,7 +308,7 @@ def with_default(e: ast.expr, default: ast.expr | None) -> ast.expr:
     elif isinstance(e, ast.DictComp):
         e.value = with_default(e.value, default)
     else:
-        call = called(made("default"), [e, copied(default)], e)
+        call = called(DEFAULT, [e, copied(default)], e)
         write_as(call, e)
         return call
     return e
@@ -314,7 +320,7 @@ def dumps_call(node: ast.Call) -> ast.Call:
     options = dumps_options(node)
     settings: list[int | bool | None] = [dumps_layout(options)]
     settings += [option_value(options, "ensure_ascii"), option_value(options, "sort_keys")]
-    native = called(made("native"), [with_default(node.args[0], options.get("default"))], node)
+    native = called(VALUE, [with_default(node.args[0], options.get("default"))], node)
     return called("$json_dumps", [native, *constants_at(settings, node)], node)
 
 

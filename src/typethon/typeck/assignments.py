@@ -15,6 +15,7 @@ from typethon.diagnostics.errors import (
     written_after,
 )
 from typethon.middle.contracts import type_fix
+from typethon.middle.natives import COPIED
 from typethon.middle.program import (
     FIELD_LOCAL,
     INIT,
@@ -305,7 +306,7 @@ class Assignments(CheckContext):
         for i, (name, value) in enumerate(held):
             stored = owned is None or name in owned
             if stored and all(quiet(later) for _, later in held[i + 1 :]) and self.borrowed_part(value):
-                copied[value] = called("$web_copy", [value], value)
+                copied[value] = called(COPIED, [value], value)
         e.args = [copied.get(a, a) for a in e.args]
         for kw in e.keywords:
             kw.value = copied.get(kw.value, kw.value)

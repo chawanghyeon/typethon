@@ -10,6 +10,7 @@ from typethon.syntax.walk import walk
 MADE = "ttw__"
 PREFIX = "$native_"
 HIDDEN = f"{MADE}native_"
+COPIED = f"{PREFIX}copy"
 RENAMED = ("id", "name", "arg")
 
 

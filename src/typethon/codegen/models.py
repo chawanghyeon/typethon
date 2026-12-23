@@ -3,12 +3,11 @@ from dataclasses import replace
 from typethon.codegen.c_types import c_function, ctype, mangle, raised_test, zero
 from typethon.codegen.dump_specs import definitions
 from typethon.codegen.email import email_definitions
-from typethon.codegen.headers import DETAILS, HTTP, JSON, MODELS, REGEX, SEND, VALIDATE, WEB, WEBURL, header
+from typethon.codegen.headers import DETAILS, JSON, MODELS, REGEX, VALIDATE, WEBURL, header
 from typethon.codegen.intrinsics import c_string
 from typethon.codegen.json import Options, dropped, json_functions, read_into
 from typethon.codegen.json_names import label, writer
-from typethon.codegen.web import crossing
-from typethon.codegen.web_files import mime_function
+from typethon.middle.library import JsonUse
 from typethon.middle.program import Intrinsic, Program
 from typethon.middle.types import JSON_VALUE, ClassT, Type
 from typethon.middle.url_types import is_url
@@ -182,30 +181,26 @@ def titled(t: Type, models: dict[str, Model]) -> str:
     return t.name if model is None else model.title or parametrized(t.name)
 
 
-def model_functions(prog: Program, bodies: list[Body]) -> list[str]:
+def model_functions(prog: Program, bodies: list[Body], uses: list[JsonUse]) -> list[str]:
     written, read = json_calls(prog, bodies)
-    web = crossing(prog)
     urls = any(is_url(ClassT(name)) for name in prog.classes)
-    crossed = bool(prog.web_sites)
-    if not (written or read or prog.web is not None or crossed or JSON_VALUE in prog.classes or urls or prog.email):
-        return web.glue
+    crossed = any(use != JsonUse() for use in uses)
+    if not (written or read or crossed or JSON_VALUE in prog.classes or urls or prog.email):
+        return []
     models = known_models(prog)
     options, defs = hooks(prog, {body.name: body for body in bodies}, prog.models)
     glue = [dumps(t, bool(prog.dump_specs)) for t in written]
-    glue += [loads(t, titled(t, models)) for t in dict.fromkeys([*read, *web.loaded])]
+    glue += [loads(t, titled(t, models)) for t in dict.fromkeys([*read, *(t for use in uses for t in use.loaded)])]
     detailed = keeps_details(prog)
     puny = [*([header(DETAILS)] if detailed else []), *([header(WEBURL)] if urls or prog.email else [])]
     helpers = [header(MODELS), *puny, *(email_definitions() if prog.email else []), rejected(prog), *defs]
     helpers += definitions(prog.dump_specs)
-    if prog.web is not None:
-        helpers += list(map(header, (*HTTP, *WEB, *([SEND] if prog.web.files else []))))
-    types = [*written, *read, *web.written, *web.read]
+    types = [*written, *read, *(t for use in uses for t in (*use.written, *use.read))]
     options = replace(
         options,
-        constrained=tuple(web.constrained),
-        subsets=tuple(web.subsets),
+        constrained=tuple(found for use in uses for found in use.constrained),
+        subsets=tuple(found for use in uses for found in use.subsets),
         drops_defaults=prog.drops_defaults,
         specs=bool(prog.dump_specs),
     )
-    mime = [mime_function()] if prog.web is not None and prog.web.files else []
-    return [*json_prelude(detailed), *helpers, *json_functions(types, models, options), *glue, *web.glue, *mime]
+    return [*json_prelude(detailed), *helpers, *json_functions(types, models, options), *glue]

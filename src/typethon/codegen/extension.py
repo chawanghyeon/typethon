@@ -18,6 +18,7 @@ from typethon.codegen.exports import (
 )
 from typethon.codegen.headers import EXTENSION, header
 from typethon.codegen.intrinsics import c_string, constant, number_constant
+from typethon.middle.library import Libraries
 from typethon.middle.program import (
     INIT,
     Class,
@@ -741,7 +742,7 @@ def python_class(prog: Program, t: ClassT, bodies: dict[str, Body]) -> str:
     )
 
 
-def extension_source(prog: Program, bodies: list[Body], name: str) -> str:
+def extension_source(prog: Program, bodies: list[Body], name: str, libraries: Libraries) -> str:
     funcs = exported(prog)
     by_name = {body.name: body for body in bodies}
     types = crossing(prog, funcs)
@@ -758,4 +759,4 @@ def extension_source(prog: Program, bodies: list[Body], name: str) -> str:
     glue += [wrapper(f, by_name[f.name]) for f in callable_funcs]
     glue += [python_class(prog, t, by_name) for t in classes]
     glue.append(module_init(name, prog, funcs, classes))
-    return PRELUDE + generate(prog, bodies, glue)
+    return PRELUDE + generate(prog, bodies, libraries, glue)

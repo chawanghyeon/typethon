@@ -3,6 +3,7 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
     Applicability,
+    CompileError,
     Fix,
     error_at,
     help_only,
@@ -79,6 +80,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.arguments import Parameters, with_defaults
 from typethon.syntax.astutil import (
+    fixed_parameters,
     generic_name,
     is_place,
     loaded,
@@ -137,6 +139,10 @@ PRINT_DEFAULTS = {"sep": " ", "end": "\n"}
 MODEL_BUILTINS = ("pydantic_dumps", "pydantic_loads")
 
 
+def declare_fix(annotation: ast.expr, got: Type) -> Fix:
+    return Fix(f"declare it `{show(got)}`", Applicability.UNSAFE, (replaced(annotation, show(got)),))
+
+
 def qualified_name(callee: Func) -> str:
     name = callee.node.name
     return f"{callee.owner}.{name}" if callee.owner else name
@@ -182,13 +188,23 @@ class Callee(ParamInference, ExceptionValues, Temporals):
     def typed_argument(self, a: ast.expr, t: Type | None, mode: Mode, i: int, what: str) -> Type:
         got = self.expr(a, t, mode)
         if t is not None and got != t:
-            raise error_at(
+            raise self.undelivered(what.strip("`"), i, t, got) or error_at(
                 a,
                 Code.INVALID_ARGUMENT_TYPE,
                 f"argument {i + 1} of {what} must be {show(t)}, got {show(got)}",
                 self.value_fix(a, got, t),
             )
         return got
+
+    def undelivered(self, name: str, i: int, wanted: Type, got: Type) -> CompileError | None:
+        callee, caller = self.funcs.get(name), self.libraries.caller_of(name)
+        if callee is None or caller is None:
+            return None
+        param = callee.params[i].name
+        arg = next(n for n in fixed_parameters(callee.node.args) if n.arg == param)
+        fix = None if arg.annotation is None else declare_fix(arg.annotation, got)
+        message = f"`{param}` is declared {show(wanted)}, but {caller} gives it {show(got)}"
+        return error_at(arg.annotation or arg, Code.INVALID_ARGUMENT_TYPE, message, fix)
 
     def value_fix(self, a: ast.expr, got: Type, wanted: Type) -> Fix | None:
         if not isinstance(got, EnumT) or self.enums[got.name].value_type() != wanted:

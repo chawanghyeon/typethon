@@ -88,6 +88,7 @@ from typethon.resolve.resolve import (
 )
 from typethon.syntax.astutil import called_name, empty_set, is_none, placed, source_text
 from typethon.syntax.walk import walk
+from typethon.typeck.any_conversions import AnyConversions
 from typethon.typeck.any_copies import AnyCopies
 from typethon.typeck.any_values import AnyValues
 from typethon.typeck.assignments import VIEWED, Assignments, needs_optional
@@ -118,7 +119,6 @@ from typethon.typeck.places import Places
 from typethon.typeck.statements import Statements
 from typethon.typeck.typed_dict_calls import TypedCalls
 from typethon.typeck.variants import Variants
-from typethon.typeck.web_calls import WebCalls
 from typethon.validate.class_shape import base_name
 from typethon.validate.dataclass_shape import class_options
 from typethon.validate.syntax import Module, frozen_displays, type_var_bound
@@ -166,7 +166,7 @@ UNBUILT_FIX = help_only("write its return type after the parameters")
 class Checker(
     Places,
     Awaits,
-    WebCalls,
+    AnyConversions,
     AnyValues,
     AnyCopies,
     NativeCalls,
@@ -236,7 +236,7 @@ class Checker(
         self.aliases: list[tuple[str, str]] = []
         self.narrowed, self.killed, self.exits, self.bare_returns, self.reading_values = {}, [], [], {}, []
         self.enums, self.members, self.temporal, self.libraries = module.enums, {}, module.temporal, module.libraries
-        self.copy_module, self.web_sites, self.passed_types = "copy" in module.imported, [], {}
+        self.copy_module, self.passed_types = "copy" in module.imported, {}
         self.only_read, self.temporaries, self.hints, self.looking, self.poisoned = set(), set(), {}, set(), set()
         self.start_awaits(module)
         self.start_never()
@@ -283,7 +283,6 @@ class Checker(
         }
         order = [name for name in self.class_order() if name in self.classes]
         return Program(
-            libraries=self.libraries,
             classes=self.classes,
             class_order=order,
             enums=self.enums,
@@ -329,7 +328,6 @@ class Checker(
             opened=self.opened_reads,
             taken_in=self.taken_in,
             json_calls=self.json_calls,
-            web_sites=self.web_sites,
             scopes=self.lowered.scopes,
             lent_items=self.lent_items,
             bound_values=self.bound_values,
@@ -823,10 +821,10 @@ class Checker(
             expected = displayed(e, self.json_hint(e, expected))
         if expected is None and isinstance(e, ast.List | ast.Dict):
             return self.mixed_display(e, lambda hint: handler(e, hint, use))
-        site = self.opening(e, expected, use)
-        if site is not None:
+        opened = self.opening(e, expected, use)
+        if opened is not None:
             handler(e, None, Mode.READ)
-            return self.json_site(e, site, site.type)
+            return self.any_conversion(e, *opened)
         return handler(e, expected, use)
 
     def infer_Constant(self, e: ast.Constant, expected: Type | None, use: Mode) -> Type:
@@ -928,8 +926,6 @@ class Checker(
             t = (FrozenSetT if e.func.id == "frozenset" else SetT)(expected.elem)
             self.calls[e] = t
             return t
-        if self.is_web_call(e):
-            return self.web_call(e, expected)
         if self.is_native_call(e):
             return self.native_call(e, expected)
         self.hints[e] = expected

@@ -1,6 +1,6 @@
 REQUEST_INIT = "        self.handle: int = handle\n"
 REQUEST_STATE = "        self.state: WebRequestState = WebRequestState()\n"
-BASE_PATH = 'ttw__web_part(self, 3), "/", "")'
+BASE_PATH = 'ttw__native_web_part(self, 3), "/", "")'
 MAKE_REQUEST = """
 def ttw__make_request(handle: int) -> WebRequest:
     return WebRequest(handle)
@@ -128,29 +128,39 @@ class WebRequest:
 
     @property
     def scope(self) -> WebScope:
-        return WebScope(ttw__web_part(self, 6), ttw__web_part(self, 1), ttw__web_part(self, 0), ttw__web_part(self, 7))
+        return WebScope(
+            ttw__native_web_part(self, 6),
+            ttw__native_web_part(self, 1),
+            ttw__native_web_part(self, 0),
+            ttw__native_web_part(self, 7),
+        )
 
     @property
     def method(self) -> str:
-        return ttw__web_part(self, 0)
+        return ttw__native_web_part(self, 0)
 
     @property
     def url(self) -> WebURL:
-        return WebURL(ttw__web_part(self, 7), ttw__web_part(self, 3), ttw__web_part(self, 1), ttw__web_part(self, 2))
+        return WebURL(
+            ttw__native_web_part(self, 7),
+            ttw__native_web_part(self, 3),
+            ttw__native_web_part(self, 1),
+            ttw__native_web_part(self, 2),
+        )
 
     @property
     def base_url(self) -> WebURL:
-        return WebURL(ttw__web_part(self, 7), ttw__web_part(self, 3), "/", "")
+        return WebURL(ttw__native_web_part(self, 7), ttw__native_web_part(self, 3), "/", "")
 
     @property
     def client(self) -> WebAddress:
-        return WebAddress(ttw__web_part(self, 4), ttw__web_port(self))
+        return WebAddress(ttw__native_web_part(self, 4), ttw__native_web_port(self))
 
     @property
     def headers(self) -> WebHeaders:
         found = WebHeaders()
-        for i in range(ttw__web_pairs(self, 0)):
-            found.append(ttw__web_pair(self, 0, i, False), ttw__web_pair(self, 0, i, True))
+        for i in range(ttw__native_web_pairs(self, 0)):
+            found.append(ttw__native_web_pair(self, 0, i, False), ttw__native_web_pair(self, 0, i, True))
         return found
 
     @property
@@ -166,10 +176,10 @@ class WebRequest:
         return ttw__pairs(self, 3)
 
     async def body(self) -> bytes:
-        return ttw__web_encoded(ttw__web_part(self, 5))
+        return ttw__native_web_encoded(ttw__native_web_part(self, 5))
 
     async def is_disconnected(self) -> bool:
-        return ttw__web_is_gone(self)
+        return ttw__native_web_is_gone(self)
 
 
 class UploadFile:
@@ -198,8 +208,8 @@ class UploadFile:
 
 def ttw__pairs(request: WebRequest, kind: int) -> dict[str, str]:
     found: dict[str, str] = {}
-    for i in range(ttw__web_pairs(request, kind)):
-        found[ttw__web_pair(request, kind, i, False)] = ttw__web_pair(request, kind, i, True)
+    for i in range(ttw__native_web_pairs(request, kind)):
+        found[ttw__native_web_pair(request, kind, i, False)] = ttw__native_web_pair(request, kind, i, True)
     return found
 
 
@@ -207,8 +217,8 @@ class HTTPException(Exception):
     def __init__(
         self, status_code: int, detail_json: str, headers: own[dict[str, str] | None], starlette: bool = False
     ) -> None:
-        shown = ttw__web_phrase(status_code) if detail_json == "null" else detail_json
-        super().__init__(f"{status_code}: {ttw__web_plain(shown)}")
+        shown = ttw__native_web_phrase(status_code) if detail_json == "null" else detail_json
+        super().__init__(f"{status_code}: {ttw__native_json_plain(shown)}")
         self.status_code: int = status_code
         self.detail_json: str = shown
         self.headers: dict[str, str] | None = headers
@@ -216,7 +226,7 @@ class HTTPException(Exception):
 
     @property
     def detail(self) -> str:
-        return ttw__web_plain(self.detail_json)
+        return ttw__native_json_plain(self.detail_json)
 
 
 class RequestValidationError(Exception):
@@ -234,11 +244,11 @@ class RequestValidationError(Exception):
 
 
 def ttw__http_answer(request: WebRequest, exc: HTTPException) -> None:
-    ttw__web_http_response(request, exc.status_code, exc.detail_json, ttw__web_json(exc.headers))
+    ttw__native_web_http_response(request, exc.status_code, exc.detail_json, ttw__native_web_json(exc.headers))
 
 
 def ttw__refused(request: WebRequest, matched: int) -> HTTPException:
-    allowed = ttw__web_allowed(request, matched)
+    allowed = ttw__native_web_allowed(request, matched)
     if allowed == "":
         return HTTPException(404, "null", None, True)
     return HTTPException(405, "null", {"Allow": allowed}, True)
@@ -296,7 +306,7 @@ class WebResponse:
         if domain is not None:
             text += f"; Domain={domain}"
         if expires is not None:
-            text += f"; expires={expires if isinstance(expires, str) else ttw__web_date(expires)}"
+            text += f"; expires={expires if isinstance(expires, str) else ttw__native_web_date(expires)}"
         if httponly:
             text += "; HttpOnly"
         if max_age is not None:
@@ -350,12 +360,12 @@ def ttw__made_response(
 async def ttw__http_exception_handler(request: WebRequest, exc: HTTPException) -> WebResponse:
     if exc.status_code < 200 or exc.status_code == 204 or exc.status_code == 205 or exc.status_code == 304:
         return ttw__made_response(b"", exc.status_code, None, exc.headers)
-    body = ttw__web_encoded('{"detail":' + exc.detail_json + "}")
+    body = ttw__native_web_encoded('{"detail":' + exc.detail_json + "}")
     return ttw__made_response(body, exc.status_code, "application/json", exc.headers)
 
 
 async def ttw__request_validation_exception_handler(request: WebRequest, exc: RequestValidationError) -> WebResponse:
-    body = ttw__web_encoded('{"detail":' + exc.errors_json + "}")
+    body = ttw__native_web_encoded('{"detail":' + exc.errors_json + "}")
     return ttw__made_response(body, 422, "application/json", None)
 
 
@@ -367,17 +377,17 @@ def ttw__redirect_response(url: str, status_code: int, headers: dict[str, str] |
 
 SECURITY = """
 def ttw__sec_header(request: WebRequest, name: str) -> str:
-    for i in range(ttw__web_pairs(request, 0)):
-        if ttw__web_pair(request, 0, i, False).lower() == name:
-            return ttw__web_pair(request, 0, i, True)
+    for i in range(ttw__native_web_pairs(request, 0)):
+        if ttw__native_web_pair(request, 0, i, False).lower() == name:
+            return ttw__native_web_pair(request, 0, i, True)
     return ""
 
 
 def ttw__sec_pair(request: WebRequest, kind: int, name: str) -> str:
     found = ""
-    for i in range(ttw__web_pairs(request, kind)):
-        if ttw__web_pair(request, kind, i, False) == name:
-            found = ttw__web_pair(request, kind, i, True)
+    for i in range(ttw__native_web_pairs(request, kind)):
+        if ttw__native_web_pair(request, kind, i, False) == name:
+            found = ttw__native_web_pair(request, kind, i, True)
     return found
 """
 
@@ -396,11 +406,11 @@ def ttw__vary(response: inout[WebResponse], name: str) -> None:
 
 
 def ttw__taken(request: WebRequest) -> WebResponse:
-    made = WebResponse(ttw__web_reply_body(request), ttw__web_reply_status(request), None)
-    made.live = ttw__web_waiting(request)
-    for i in range(ttw__web_pairs(request, 4)):
-        made.headers.append(ttw__web_pair(request, 4, i, False), ttw__web_pair(request, 4, i, True))
-    ttw__web_reply_clear(request)
+    made = WebResponse(ttw__native_web_reply_body(request), ttw__native_web_reply_status(request), None)
+    made.live = ttw__native_web_waiting(request)
+    for i in range(ttw__native_web_pairs(request, 4)):
+        made.headers.append(ttw__native_web_pair(request, 4, i, False), ttw__native_web_pair(request, 4, i, True))
+    ttw__native_web_reply_clear(request)
     return made
 
 
@@ -455,7 +465,7 @@ def ttw__host_target(request: WebRequest, verdict: int) -> str:
         if colon == ":" and port.isascii() and port.isdigit() and len(port) < 6 and int(port) in (80, 443):
             netloc = name.lower()
         start = f"{url.scheme}s://{netloc}"
-    return ttw__web_quote_text(start + url.path + ("?" + url.query if url.query != "" else ""))
+    return ttw__native_web_quote_text(start + url.path + ("?" + url.query if url.query != "" else ""))
 
 
 def ttw__host_answer(request: WebRequest, verdict: int) -> WebResponse:
@@ -580,7 +590,7 @@ class FileRanges:
 
 
 def ttw__file_stat(path: str) -> int:
-    size = ttw__web_file_size(path)
+    size = ttw__native_web_file_size(path)
     if size == -1:
         raise RuntimeError(f"File at path {path} does not exist.")
     if size < 0:
@@ -604,7 +614,7 @@ def ttw__file_head(
     if filename is not None:
         if filename != "":
             named = filename
-    guessed = ttw__web_mime_of(named)
+    guessed = ttw__native_web_mime_of(named)
     kind = "application/octet-stream"
     if media_type is not None:
         kind = media_type
@@ -616,7 +626,7 @@ def ttw__file_head(
     if "accept-ranges" not in head:
         head.append("accept-ranges", "bytes")
     if filename is not None:
-        quoted = ttw__web_quote_path(filename)
+        quoted = ttw__native_web_quote_path(filename)
         shown = f'{disposition}; filename="{filename}"'
         if quoted != filename:
             shown = f"{disposition}; filename*=utf-8''{quoted}"
@@ -625,9 +635,9 @@ def ttw__file_head(
     if "content-length" not in head:
         head.append("content-length", str(size))
     if "last-modified" not in head:
-        head.append("last-modified", ttw__web_file_date(path))
+        head.append("last-modified", ttw__native_web_file_date(path))
     if "etag" not in head:
-        head.append("etag", ttw__web_file_etag(path))
+        head.append("etag", ttw__native_web_file_etag(path))
     return head
 
 
@@ -722,7 +732,7 @@ def ttw__fresh(if_range: str, head: WebHeaders) -> bool:
 def ttw__body(path: str, start: int, end: int, header_only: bool) -> bytes:
     if header_only:
         return b""
-    return ttw__web_file_range(path, start, end)
+    return ttw__native_web_file_range(path, start, end)
 
 
 def ttw__single(head: WebHeaders, path: str, chosen: FileRanges, size: int, header_only: bool) -> WebResponse:
@@ -735,7 +745,7 @@ def ttw__single(head: WebHeaders, path: str, chosen: FileRanges, size: int, head
 
 
 def ttw__multiple(head: WebHeaders, path: str, chosen: FileRanges, size: int, header_only: bool) -> WebResponse:
-    boundary = ttw__web_random_hex(13)
+    boundary = ttw__native_web_random_hex(13)
     kind = head["content-type"]
     parts: list[bytes] = []
     total = 0
@@ -808,8 +818,8 @@ def ttw__not_modified(head: WebHeaders, given: WebHeaders) -> bool:
     since = given.get("if-modified-since")
     if since is None:
         return False
-    asked = ttw__web_http_seconds(since)
-    changed = ttw__web_http_seconds(head["last-modified"])
+    asked = ttw__native_web_http_seconds(since)
+    changed = ttw__native_web_http_seconds(head["last-modified"])
     return asked >= 0 and changed >= 0 and asked >= changed
 
 
@@ -829,27 +839,27 @@ def ttw__static_file(request: WebRequest, path: str, size: int) -> WebResponse:
 def ttw__static_size(path: str) -> int:
     if path == "":
         return -1
-    return ttw__web_file_size(path)
+    return ttw__native_web_file_size(path)
 
 
 def ttw__redirect_slash(request: WebRequest) -> WebResponse:
     url = request.url
     query = "?" + url.query if url.query != "" else ""
     target = f"{url.scheme}://{url.netloc}{url.path}/{query}"
-    return ttw__redirect_response(ttw__web_quote_text(target), 307, None)
+    return ttw__redirect_response(ttw__native_web_quote_text(target), 307, None)
 
 
 def ttw__static_page(
     request: WebRequest, directory: str, static_path: str, follow: bool, size: int
 ) -> WebResponse:
     if size == -2:
-        index = ttw__web_static_lookup(directory, static_path + "/index.html", follow)
+        index = ttw__native_web_static_lookup(directory, static_path + "/index.html", follow)
         found = ttw__static_size(index)
         if found >= 0:
             if not request.url.path.endswith("/"):
                 return ttw__redirect_slash(request)
             return ttw__static_file(request, index, found)
-    missing = ttw__web_static_lookup(directory, "404.html", follow)
+    missing = ttw__native_web_static_lookup(directory, "404.html", follow)
     length = ttw__static_size(missing)
     if length >= 0:
         head = ttw__file_head(missing, None, None, "attachment", None, length)
@@ -862,7 +872,7 @@ def ttw__static_response(
 ) -> WebResponse:
     if request.method != "GET" and request.method != "HEAD":
         raise HTTPException(405, "null", {"Allow": "GET, HEAD"}, True)
-    found = ttw__web_static_lookup(directory, static_path, follow)
+    found = ttw__native_web_static_lookup(directory, static_path, follow)
     size = ttw__static_size(found)
     if size >= 0:
         return ttw__static_file(request, found, size)
@@ -872,14 +882,14 @@ def ttw__static_response(
 
 
 def ttw__frontend_file(directory: str, name: str) -> str:
-    found = ttw__web_static_lookup(directory, name, False)
+    found = ttw__native_web_static_lookup(directory, name, False)
     if ttw__static_size(found) < 0:
         raise RuntimeError(f"Frontend fallback file '{name}' does not exist in directory '{directory}'.")
     return found
 
 
 def ttw__frontend_check(directory: str, fallback: str) -> None:
-    if ttw__web_file_size(directory) != -2:
+    if ttw__native_web_file_size(directory) != -2:
         raise RuntimeError(f"Frontend directory '{directory}' does not exist.")
     if fallback == "index.html" or fallback == "404.html":
         ttw__frontend_file(directory, fallback)
@@ -912,10 +922,10 @@ def ttw__navigation(request: WebRequest) -> bool:
 
 
 def ttw__frontend_missing(request: WebRequest, directory: str, fallback: str) -> WebResponse:
-    page = ttw__static_size(ttw__web_static_lookup(directory, "404.html", False))
+    page = ttw__static_size(ttw__native_web_static_lookup(directory, "404.html", False))
     if fallback == "404.html" or (fallback == "auto" and page >= 0):
         return ttw__static_status(request, ttw__frontend_file(directory, "404.html"), page, 404)
-    start = ttw__static_size(ttw__web_static_lookup(directory, "index.html", False))
+    start = ttw__static_size(ttw__native_web_static_lookup(directory, "index.html", False))
     wanted = fallback == "index.html" or (fallback == "auto" and start >= 0)
     if wanted and ttw__navigation(request):
         return ttw__static_status(request, ttw__frontend_file(directory, "index.html"), start, 200)
@@ -923,17 +933,17 @@ def ttw__frontend_missing(request: WebRequest, directory: str, fallback: str) ->
 
 
 def ttw__frontend_response(request: WebRequest, directory: str, static_path: str, fallback: str) -> WebResponse:
-    kind = ttw__web_file_size(directory)
+    kind = ttw__native_web_file_size(directory)
     if kind == -1:
         raise RuntimeError(f"StaticFiles directory '{directory}' does not exist.")
     if kind != -2:
         raise RuntimeError(f"StaticFiles path '{directory}' is not a directory.")
-    found = ttw__web_static_lookup(directory, static_path, False)
+    found = ttw__native_web_static_lookup(directory, static_path, False)
     size = ttw__static_size(found)
     index = ""
     shown = -1
     if size == -2:
-        index = ttw__web_static_lookup(directory, static_path + "/index.html", False)
+        index = ttw__native_web_static_lookup(directory, static_path + "/index.html", False)
         shown = ttw__static_size(index)
     present = size >= 0 or shown >= 0
     if request.method != "GET" and request.method != "HEAD":

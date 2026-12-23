@@ -351,7 +351,7 @@ D1 to D4 prove the interface, in order, and it may change only there. D5 to D11 
 | D11 `struct`, `contextlib`, `argparse`, `dataclasses`, `functools`, `collections` (p) | their folders | `dataclass_calls.py`, five modules of `expand/` | same C | done but for `collections`, whose `typeck/library_objects.py` moves with D5 |
 | D12 `pydantic`: move; codec and validators; `finish`, each | its folder | `codegen/models.py`, `dump_specs.py`, `email.py`, `url_types.py`, `Effects.hooks` | `tests/run/models`, `tests/web` | todo |
 | D13 `pydantic_settings`, `sqlmodel` (p) | their folders | two calls in `driver.py` | their tests | todo |
-| D14 `fastapi`: move; readers and writers; `entry`, each | its folder | `web_calls.py`, `codegen/web*.py`, `web_model.py`, `Program.web` | `tests/web`, `bench/web.py` | todo |
+| D14 `fastapi`: move; readers and writers; `entry`, each | its folder | `web_calls.py`, `codegen/web*.py`, `web_model.py`, `Program.web` | `tests/web`, `bench/web.py` | begun: its calls, their C and `main` are in `libraries/fastapi/`; the stages of `web/` and `middle/web_model.py` are left |
 | D15 the empty packages go; the name counter becomes a rule at zero | `pyproject.toml`, documents | `stdlib/`, `library/`, `web/`, `models/`, `openapi/` | section 8 | todo |
 
 ### Part E: contracts, beside part D

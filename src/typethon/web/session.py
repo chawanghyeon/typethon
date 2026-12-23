@@ -19,37 +19,37 @@ class WebSession:
         self.modified: bool = False
 
     def __len__(self) -> int:
-        ttw__web_touch(self)
+        ttw__native_web_touch(self)
         return len(self.data)
 
     def __bool__(self) -> bool:
-        ttw__web_touch(self)
+        ttw__native_web_touch(self)
         return len(self.data) > 0
 
     def __contains__(self, key: str) -> bool:
-        ttw__web_touch(self)
+        ttw__native_web_touch(self)
         return key in self.data
 
     def __repr__(self) -> str:
-        ttw__web_touch(self)
-        return ttw__web_repr(self.dump())
+        ttw__native_web_touch(self)
+        return ttw__native_json_repr(self.dump())
 
     def __getitem__(self, key: str) -> JsonValue:
-        ttw__web_touch(self)
+        ttw__native_web_touch(self)
         return JsonValue(self.data[key].text)
 
     def __setitem__(self: inout[Self], key: str, value: own[JsonValue]) -> None:
-        ttw__web_touch(self)
+        ttw__native_web_touch(self)
         self.modified = True
         self.data[key] = value
 
     def __delitem__(self: inout[Self], key: str) -> None:
-        ttw__web_touch(self)
+        ttw__native_web_touch(self)
         self.modified = True
         del self.data[key]
 
     def get(self, key: str, default: JsonValue | None = None) -> JsonValue:
-        ttw__web_touch(self)
+        ttw__native_web_touch(self)
         if key in self.data:
             return JsonValue(self.data[key].text)
         if default is None:
@@ -57,7 +57,7 @@ class WebSession:
         return JsonValue(default.text)
 
     def pop(self: inout[Self], key: str, default: JsonValue | None = None) -> JsonValue:
-        ttw__web_touch(self)
+        ttw__native_web_touch(self)
         if key not in self.data:
             if default is None:
                 return JsonValue("null")
@@ -66,7 +66,7 @@ class WebSession:
         return self.data.pop(key)
 
     def setdefault(self: inout[Self], key: str, default: JsonValue | None = None) -> JsonValue:
-        ttw__web_touch(self)
+        ttw__native_web_touch(self)
         if key not in self.data:
             self.modified = True
             kept = "null"
@@ -76,34 +76,34 @@ class WebSession:
         return JsonValue(self.data[key].text)
 
     def update(self: inout[Self], other: dict[str, JsonValue]) -> None:
-        ttw__web_touch(self)
+        ttw__native_web_touch(self)
         self.modified = True
         for key in other:
             self.data[key] = JsonValue(other[key].text)
 
     def clear(self: inout[Self]) -> None:
-        ttw__web_touch(self)
+        ttw__native_web_touch(self)
         self.modified = True
         self.data.clear()
 
     def keys(self) -> list[str]:
-        ttw__web_touch(self)
+        ttw__native_web_touch(self)
         return [key for key in self.data]
 
     def values(self) -> list[JsonValue]:
-        ttw__web_touch(self)
+        ttw__native_web_touch(self)
         return [JsonValue(self.data[key].text) for key in self.data]
 
     def items(self) -> list[tuple[str, JsonValue]]:
-        ttw__web_touch(self)
+        ttw__native_web_touch(self)
         return [(key, JsonValue(self.data[key].text)) for key in self.data]
 
     def fill(self: inout[Self], loaded: str) -> None:
-        for i in range(ttw__web_size(loaded)):
-            self.data[ttw__web_key(loaded, i)] = JsonValue(ttw__web_value(loaded, i))
+        for i in range(ttw__native_json_size(loaded)):
+            self.data[ttw__native_json_key(loaded, i)] = JsonValue(ttw__native_json_value(loaded, i))
 
     def dump(self) -> str:
-        return ttw__json_dumps(ttw__web_native(self.data), -1, True, False)
+        return ttw__json_dumps(ttw__native_json_of(self.data), -1, True, False)
 
 
 """
@@ -167,7 +167,7 @@ def ttw__session_open(request: inout[WebRequest], key: bytes, name: str, max_age
     if payload == "":
         return False
     raw: bytes = ttw__native_b64_decode(payload, b"+/", False)
-    loaded = ttw__web_loads(raw.decode("utf-8"))
+    loaded = ttw__native_json_loads(raw.decode("utf-8"))
     if loaded.startswith("{"):
         request.session.fill(loaded)
     return True
@@ -176,7 +176,7 @@ def ttw__session_open(request: inout[WebRequest], key: bytes, name: str, max_age
 def ttw__session_close(
     request: WebRequest, response: inout[WebResponse], key: bytes, opened: bool, prefix: str, suffix: str, cleared: str
 ) -> None:
-    if ttw__web_touched(request):
+    if ttw__native_web_touched(request):
         ttw__vary(response, "Cookie")
     if not request.session.modified:
         return

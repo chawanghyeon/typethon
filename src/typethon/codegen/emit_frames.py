@@ -4,6 +4,7 @@ from typethon.codegen import async_generators, coroutines, generators
 from typethon.codegen.c_types import c_function, ctype, mangle, raised_test, zero
 from typethon.codegen.emit_func import FuncEmitter, Literals
 from typethon.codegen.generators import DONE, drop_function, resume_prototype
+from typethon.middle.library import Libraries
 from typethon.middle.program import Program
 from typethon.middle.types import FRAME_FUTURES, NONE, AsyncIterT, CoroT, IterT, Kind, Type
 from typethon.mir.body import (
@@ -29,8 +30,8 @@ class FrameEmitter(FuncEmitter):
     named = "generator"
     ending: tuple[str, ...] = ("StopIteration",)
 
-    def __init__(self, prog: Program, body: Body, literals: Literals) -> None:
-        super().__init__(prog, body, literals)
+    def __init__(self, prog: Program, body: Body, literals: Literals, libraries: Libraries) -> None:
+        super().__init__(prog, body, literals, libraries)
         func = prog.funcs[body.name]
         assert isinstance(func.ret, IterT | CoroT)
         self.frame = func.ret
@@ -245,14 +246,14 @@ class AsyncGeneratorEmitter(CoroutineEmitter):
             super().terminator(term)
 
 
-def emitter(prog: Program, body: Body, literals: Literals) -> FuncEmitter:
+def emitter(prog: Program, body: Body, literals: Literals, libraries: Libraries) -> FuncEmitter:
     func = prog.funcs.get(body.name)
     if func is not None and isinstance(func.ret, AsyncIterT):
-        return AsyncGeneratorEmitter(prog, body, literals)
+        return AsyncGeneratorEmitter(prog, body, literals, libraries)
     if func is not None and func.coroutine:
-        return CoroutineEmitter(prog, body, literals)
+        return CoroutineEmitter(prog, body, literals, libraries)
     generator = func is not None and func.generator
-    return (GeneratorEmitter if generator else FuncEmitter)(prog, body, literals)
+    return (GeneratorEmitter if generator else FuncEmitter)(prog, body, literals, libraries)
 
 
 def heap_iterators(order: list[FrameEmitter]) -> list[IterT]:

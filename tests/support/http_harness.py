@@ -9,7 +9,8 @@ from typing import Self
 
 from support.native import SANITIZED, harness_c, link_c
 
-from typethon.codegen.headers import ASYNC, HTTP, header
+from typethon.codegen.headers import ASYNC, header
+from typethon.libraries.fastapi.library import HTTP
 
 APP = r"""
 typedef struct {

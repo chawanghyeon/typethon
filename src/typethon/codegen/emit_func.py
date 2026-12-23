@@ -1,4 +1,4 @@
-from typethon.codegen import coroutines
+from typethon.codegen import any_values, coroutines, unions
 from typethon.codegen.c_types import (
     c_function,
     c_name,
@@ -26,10 +26,9 @@ from typethon.codegen.intrinsics import (
     tuple_fields,
     value_test,
 )
-from typethon.codegen.unions import CONVERSIONS
 from typethon.middle.conversions import UNICODE_METHODS
 from typethon.middle.format_spec import FormatField
-from typethon.middle.library import DerivedCall
+from typethon.middle.library import DerivedCall, JsonUse, Libraries
 from typethon.middle.program import DerivedFn, Extern, FnDef, Inline, Intrinsic, Program
 from typethon.middle.special import SHOWN_BY, runs_user_code
 from typethon.middle.types import (
@@ -233,9 +232,13 @@ class Literals:
         return f"static const char tt_literals[] = {pool};"
 
 
+CONVERSIONS = {**unions.CONVERSIONS, **any_values.CONVERSIONS}
+
+
 class FuncEmitter:
-    def __init__(self, prog: Program, body: Body, literals: Literals) -> None:
+    def __init__(self, prog: Program, body: Body, literals: Literals, libraries: Libraries) -> None:
         self.prog = prog
+        self.libraries = libraries
         self.body = body
         self.literals = literals
         self.fields = prog.fields()
@@ -244,6 +247,7 @@ class FuncEmitter:
         self.unicode: set[str] = set()
         self.derived: dict[str, None] = {}
         self.includes: dict[str, None] = {}
+        self.json: list[JsonUse] = []
         self.lines: list[str] = []
 
     def local_type(self, local: int) -> str:
@@ -595,17 +599,18 @@ class FuncEmitter:
 
     def native_call(self, term: Call, types: list[Type], args: list[str]) -> None:
         assert isinstance(term.callee, Extern)
-        self.includes.update(dict.fromkeys(self.prog.libraries.includes.get(term.callee.name, ())))
+        self.includes.update(dict.fromkeys(self.libraries.includes.get(term.callee.name, ())))
         self.finish(term, call_value(term.callee, types, args, term.span.line))
 
     def derived_call(self, term: Call, types: list[Type], args: list[str]) -> None:
         assert isinstance(term.callee, DerivedFn)
         result = NONE if term.destination is None else self.place(term.destination)[1]
-        name = term.callee.name
-        emit = CONVERSIONS[name] if name in CONVERSIONS else self.prog.libraries.derived[name].emit
-        made = emit(DerivedCall(types, result, args, term.span.line))
+        name, given, named = term.callee.name, term.callee.given, term.callee.types
+        emit = CONVERSIONS[name] if name in CONVERSIONS else self.libraries.derived[name].emit
+        made = emit(DerivedCall(types, result, args, term.span.line, self.prog, given, named))
         self.derived.update(dict.fromkeys(made.definitions))
         self.includes.update(dict.fromkeys(made.includes))
+        self.json.append(made.json)
         self.finish(term, made.call)
 
     def finish(self, term: Call, value: str) -> None:

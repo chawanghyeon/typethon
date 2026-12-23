@@ -4,9 +4,9 @@ from collections.abc import Mapping
 from typethon.diagnostics.errors import Code, InternalError, error_at, help_only
 from typethon.lowering.builtin_lowering import NATIVES as CORE
 from typethon.middle.library import Libraries
-from typethon.middle.natives import PREFIX, lookup
+from typethon.middle.natives import COPIED, PREFIX, lookup
 from typethon.middle.program import CallTarget, DerivedFn, Func, Inline, Intrinsic, Once
-from typethon.middle.types import Mode, OpaqueT, ParamT, Type, show
+from typethon.middle.types import JSONV, Mode, OpaqueT, ParamT, Type, show
 from typethon.syntax.astutil import access_path, calls_hidden, dotted_name, loaded
 from typethon.typeck.context import CheckContext
 from typethon.validate.syntax import Module, missing_module
@@ -22,6 +22,8 @@ class NativeCalls(CheckContext):
 
     def native_call(self, e: ast.Call, expected: Type | None) -> Type:
         assert isinstance(e.func, ast.Name)
+        if e.func.id == COPIED:
+            return self.copied_value(e)
         rewritten = self.libraries.functions.get(e.func.id)
         if rewritten is not None:
             return rewritten(self, e, expected)
@@ -44,8 +46,14 @@ class NativeCalls(CheckContext):
             )
         return self.named_here(self.extern(e, found))
 
-    def derive(self, e: ast.Call, name: str) -> None:
-        self.calls[e] = DerivedFn(name)
+    def copied_value(self, e: ast.Call) -> Type:
+        shape = None if self.any_held(e.args[0]) is None else JSONV
+        [t] = self.args(e, [(shape, Mode.READ)], "copy")
+        self.calls[e] = Intrinsic.COPY
+        return t
+
+    def derive(self, e: ast.Call, name: str, *given: int, types: tuple[Type, ...] = ()) -> None:
+        self.calls[e] = DerivedFn(name, given, types)
 
     def lend_receiver(self, e: ast.Call) -> None:
         assert isinstance(e.func, ast.Attribute)

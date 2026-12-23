@@ -2,13 +2,17 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.middle.program import Rewrite, WebSite
+from typethon.middle.natives import PREFIX
+from typethon.middle.program import Rewrite
 from typethon.middle.types import (
     BOOL,
     FLOAT,
+    FROM_ANY,
     INT,
     JSONV,
+    KEEP_ANY,
     NONE,
+    OPEN_ANY,
     STR,
     DictT,
     ListT,
@@ -23,7 +27,6 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import access_path, compares_identity, leaves, placed
 from typethon.syntax.walk import Visitor
 from typethon.typeck.context import CheckContext, Narrowed
-from typethon.typeck.web_calls import HIDDEN
 
 HELD = ".*"
 EXCLUDED = ".!"
@@ -67,7 +70,7 @@ def read_by(f: ast.expr) -> tuple[str, ...]:
         return WHOLE if f.attr == "deepcopy" else ()
     if not isinstance(f, ast.Name):
         return ()
-    return WHOLE if f.id.startswith(HIDDEN) else READS.get(f.id, ())
+    return WHOLE if f.id.startswith(PREFIX) else READS.get(f.id, ())
 
 
 class KeptReads(Visitor):
@@ -152,33 +155,34 @@ class AnyValues(CheckContext):
         t = self.any_held(e)
         return t is not None and e not in self.whole and not self.stays_any(e, t)
 
-    def opening(self, e: ast.expr, expected: Type | None, use: Mode) -> WebSite | None:
+    def opening(self, e: ast.expr, expected: Type | None, use: Mode) -> tuple[str, Type] | None:
         t = self.any_held(e)
         if t is None:
             return None
         self.json_calls.pop(e, None)
         self.value_reads.pop(e, None)
         self.opened_reads.discard(e)
-        site = None if self.stays_any(e, t) else self.any_site(e, t, expected, use)
-        if site is None:
+        conversion = None if self.stays_any(e, t) else self.any_read(e, t, expected, use)
+        if conversion is None:
             self.whole.add(e)
             return None
         self.whole.discard(e)
-        if site.type != JSONV:
+        kept = conversion == KEEP_ANY
+        if not kept:
             self.opened_reads.add(e)
-        return site
+        return conversion, JSONV if kept else t
 
-    def any_site(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> WebSite | None:
+    def any_read(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> str | None:
         if use is Mode.INOUT:
             self.kill_paths({self.path_key(e)}, set())
             return None
         table = isinstance(t, DictT | ListT)
         kept = expected == JSONV or (expected is None and t in (INT, JSONV))
         if use is Mode.OWN and not table and kept:
-            return WebSite("again", 0, JSONV)
+            return KEEP_ANY
         if t == JSONV or self.takes_any(e, t, expected):
             return None
-        return WebSite("opened" if table else "from_json", 0, t)
+        return OPEN_ANY if table else FROM_ANY
 
     def takes_any(self, e: ast.expr, t: Type, expected: Type | None) -> bool:
         wanted = present(expected)
@@ -194,7 +198,7 @@ class AnyValues(CheckContext):
         return fits
 
     def rewrap(self, e: ast.expr, expected: Type) -> Type:
-        return self.json_site(e, WebSite("from_json", 0, expected), expected)
+        return self.any_conversion(e, FROM_ANY, expected)
 
     def kind_test(self, e: ast.expr, value: ast.expr, names: list[str], kinds: str, negate: bool = False) -> Type:
         wanted = placed(ast.Constant(kinds), e)

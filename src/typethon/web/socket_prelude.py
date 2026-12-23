@@ -21,7 +21,7 @@ class WebSocketRequestValidationError(Exception):
 
 
 def ttw__ws_request(handle: int) -> WebRequest:
-    return WebRequest(ttw__web_ws_ctx(handle))
+    return WebRequest(ttw__native_web_ws_ctx(handle))
 
 
 def ttw__ws_sent(code: int) -> None:
@@ -40,12 +40,12 @@ def ttw__ws_closed(code: int) -> None:
 
 
 async def ttw__ws_event(handle: int) -> int:
-    if ttw__web_ws_state(handle) != 1:
+    if ttw__native_web_ws_state(handle) != 1:
         raise RuntimeError('WebSocket is not connected. Need to call "accept" first.')
-    if ttw__web_ws_ended(handle):
+    if ttw__native_web_ws_ended(handle):
         raise RuntimeError('Cannot call "receive" once a disconnect message has been received.')
-    await ttw__web_ws_wait(handle)
-    return ttw__web_ws_take(handle)
+    await ttw__native_web_ws_wait(handle)
+    return ttw__native_web_ws_take(handle)
 
 
 class WebSocket:
@@ -65,7 +65,7 @@ class WebSocket:
     @property
     def client(self) -> WebAddress:
         found = ttw__ws_request(self.handle)
-        return WebAddress(ttw__web_part(found, 4), ttw__web_port(found))
+        return WebAddress(ttw__native_web_part(found, 4), ttw__native_web_port(found))
 
     @property
     def headers(self) -> WebHeaders:
@@ -86,7 +86,7 @@ class WebSocket:
     async def accept(
         self, subprotocol: str | None = None, headers: list[tuple[bytes, bytes]] | None = None
     ) -> None:
-        state = ttw__web_ws_state(self.handle)
+        state = ttw__native_web_ws_state(self.handle)
         if state == 1:
             raise RuntimeError(
                 'Expected ASGI message "websocket.send" or "websocket.close", but got "websocket.accept".'
@@ -95,38 +95,38 @@ class WebSocket:
             ttw__ws_sent(2)
         if headers is not None:
             for name, value in headers:
-                ttw__web_ws_header(self.handle, name, value)
+                ttw__native_web_ws_header(self.handle, name, value)
         chosen = ""
         if subprotocol is not None:
             chosen = subprotocol
-        if ttw__web_ws_accept(self.handle, chosen) == 1:
+        if ttw__native_web_ws_accept(self.handle, chosen) == 1:
             raise WebSocketDisconnect(1006, "")
 
     async def receive_text(self) -> str:
         kind = await ttw__ws_event(self.handle)
         if kind == 3:
-            raise WebSocketDisconnect(ttw__web_ws_code(self.handle), ttw__web_ws_reason(self.handle))
+            raise WebSocketDisconnect(ttw__native_web_ws_code(self.handle), ttw__native_web_ws_reason(self.handle))
         if kind != 1:
             raise KeyError("text")
-        return ttw__web_ws_text(self.handle)
+        return ttw__native_web_ws_text(self.handle)
 
     async def receive_bytes(self) -> bytes:
         kind = await ttw__ws_event(self.handle)
         if kind == 3:
-            raise WebSocketDisconnect(ttw__web_ws_code(self.handle), ttw__web_ws_reason(self.handle))
+            raise WebSocketDisconnect(ttw__native_web_ws_code(self.handle), ttw__native_web_ws_reason(self.handle))
         if kind != 2:
             raise KeyError("bytes")
-        return ttw__web_ws_bytes(self.handle)
+        return ttw__native_web_ws_bytes(self.handle)
 
     async def send_text(self, data: str) -> None:
-        ttw__ws_sent(ttw__web_ws_send_text(self.handle, data))
+        ttw__ws_sent(ttw__native_web_ws_send_text(self.handle, data))
 
     async def send_bytes(self, data: bytes) -> None:
-        ttw__ws_sent(ttw__web_ws_send_bytes(self.handle, data))
+        ttw__ws_sent(ttw__native_web_ws_send_bytes(self.handle, data))
 
     async def close(self, code: int = 1000, reason: str | None = None) -> None:
         shown = ""
         if reason is not None:
             shown = reason
-        ttw__ws_closed(ttw__web_ws_close(self.handle, code, shown))
+        ttw__ws_closed(ttw__native_web_ws_close(self.handle, code, shown))
 """

@@ -47,7 +47,6 @@ from typethon.codegen.regex import pattern_functions
 from typethon.codegen.sets import set_functions, shared_functions
 from typethon.codegen.unicode import definitions
 from typethon.codegen.vtables import vtable_functions, vtable_instances, vtable_types
-from typethon.codegen.web import web_main
 from typethon.middle.datetimes import optional_definitions
 from typethon.middle.library import Emitted, Libraries, Support
 from typethon.middle.program import INIT, Extern, Intrinsic, Program
@@ -103,9 +102,10 @@ def run_main(prog: Program) -> str:
     return f"{c_function(INIT)}(); if (!tt_unwinding) {{ {call} tt_settle_raised(); tt_drop_values(); }}{freed}"
 
 
-def main_function(prog: Program, functions: list[str]) -> list[str]:
-    if prog.web is not None:
-        return web_main(prog)
+def main_function(prog: Program, functions: list[str], libraries: Libraries) -> list[str]:
+    served = libraries.entry(prog)
+    if served is not None:
+        return served
     main = SYSTEM_MAIN if any(ARGUMENTS in text for text in functions) else MAIN
     return [main.replace("RUN", run_main(prog))]
 
@@ -188,9 +188,9 @@ def shows_repr(prog: Program, shown: list[Type]) -> bool:
     return STR in held or EXCEPTION in held
 
 
-def library_support(prog: Program, functions: list[str]) -> Support:
+def library_support(prog: Program, functions: list[str], libraries: Libraries) -> Support:
     waits = any(f.asynchronous for f in prog.funcs.values())
-    return prog.libraries.support(Emitted("\n".join(functions), prog.funcs, waits, prog.web is not None), prog.kept)
+    return libraries.support(Emitted("\n".join(functions), prog.funcs, waits, prog.serves), prog.kept)
 
 
 def included(emitters: list[FuncEmitter]) -> list[str]:
@@ -201,10 +201,10 @@ def derived_functions(emitters: list[FuncEmitter]) -> list[str]:
     return list(dict.fromkeys(text for e in emitters for text in e.derived))
 
 
-def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -> str:
+def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list[str] | None = None) -> str:
     out = [
         *runtime(),
-        *prog.libraries.runtime(prog.kept, partial(exception_code, prog)),
+        *libraries.runtime(prog.kept, partial(exception_code, prog)),
         *map(header, optional_headers(prog, bodies)),
     ]
     out[0] = tracking(bodies) + out[0]
@@ -247,27 +247,27 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     wrapped = class_equality(prog)
     helpers += [equality_functions(t, prog.compared(), wrapped) for t in [*values, *lists, *frozens]]
     literals = Literals()
-    emitters = [emitter(prog, body, literals) for body in bodies]
+    emitters = [emitter(prog, body, literals, libraries) for body in bodies]
     out += frame_structs([e for e in emitters if isinstance(e, FrameEmitter)])
     functions = [e.run() for e in emitters]
     shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples, *found.unions] for item in components(t)]
-    support = library_support(prog, functions)
+    support = library_support(prog, functions, libraries)
     reprs = support.unicode | ({"repr"} if shows_repr(prog, shown) or sets else set())
-    models = [*model_functions(prog, bodies), *derived_functions(emitters)]
-    matching = [*support.parts, *pattern_functions(prog, functions)]
+    models = model_functions(prog, bodies, [use for e in emitters for use in e.json])
+    models += [*support.parts, *pattern_functions(prog, functions), *derived_functions(emitters)]
     unicode = definitions(set().union(reprs, {"repr"} if models else (), *(e.unicode for e in emitters)))
     helpers += [optional_definitions(ctype, mangle)]
     init = named.get(INIT)
-    tail = main_function(prog, models) if glue is None else glue
+    tail = main_function(prog, models, libraries) if glue is None else glue
     statics = module_values(init)
     instances = vtable_instances(prog)
     closures = boxes(prog, bodies)
     defs = used_definitions(
         [d for type_defs in helpers for d in type_defs],
-        [*out, "\n".join(instances), *unicode, *statics, *models, *matching, *functions, *closures, *tail],
+        [*out, "\n".join(instances), *unicode, *statics, *models, *functions, *closures, *tail],
     )
     out += map(prototype, defs)
     out += [line for e in emitters for line in e.declarations()]
     out += [*thunks(prog, bodies, found.fns), *closures]
-    out += [*instances, *defs, *unicode, *statics, *models, *matching]
-    return assembled([literals.definition(), *out], [*functions, *tail], prog.libraries, included(emitters))
+    out += [*instances, *defs, *unicode, *statics, *models]
+    return assembled([literals.definition(), *out], [*functions, *tail], libraries, included(emitters))

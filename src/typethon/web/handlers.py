@@ -4,11 +4,13 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from typethon.middle.natives import COPIED
 from typethon.middle.web_model import ModelFlags, ParamKind, RouteParam, RouteSpec
 from typethon.syntax.astutil import (
     OwnStatements,
     assigned_target,
     blank,
+    called,
     falls_through,
     fixed_parameters,
     functions_by_name,
@@ -122,9 +124,9 @@ class JsonText:
 
 def kept_items(e: ast.expr) -> ast.expr:
     if isinstance(e, ast.ListComp | ast.SetComp) and isinstance(e.elt, ast.Name | ast.Attribute):
-        e.elt = intrinsic_call("copy", [e.elt], e.elt)
+        e.elt = called(COPIED, [e.elt], e.elt)
     if isinstance(e, ast.DictComp) and isinstance(e.value, ast.Name | ast.Attribute):
-        e.value = intrinsic_call("copy", [e.value], e.value)
+        e.value = called(COPIED, [e.value], e.value)
     return e
 
 

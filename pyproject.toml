@@ -121,6 +121,7 @@ layers = [
     "emit_frames",
     "async_generators",
     "emit_func",
+    "any_values",
     "unions",
     "callables",
     "exports",
@@ -130,9 +131,6 @@ layers = [
     "email",
     "sets",
     "vtables",
-    "web",
-    "web_files",
-    "web_readers",
     "json",
     "json_names",
     "enums",
@@ -165,6 +163,32 @@ layers = [
     "enum_lower",
     "flag_lower",
     "module_names",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.fastapi has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.fastapi"]
+layers = [
+    "library",
+    "main",
+    "answers",
+    "readers",
+    "files",
+    "calls",
+    "natives",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.json has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.json"]
+layers = [
+    "library",
+    "forms",
+    "calls",
 ]
 
 [[tool.importlinter.contracts]]
@@ -318,8 +342,8 @@ layers = [
     "modes",
     "contracts",
     "special",
-    "program",
     "library",
+    "program",
     "natives",
     "format_spec",
     "regex_compile",
@@ -444,9 +468,11 @@ layers = [
     "contextlib",
     "csv",
     "decimal",
+    "fastapi",
     "functools",
     "dataclasses",
     "http",
+    "json",
     "logging",
     "math",
     "os",
@@ -666,7 +692,7 @@ layers = [
     "number_methods",
     "typed_dict_calls",
     "any_values",
-    "web_calls",
+    "any_conversions",
     "context",
     "choices",
 ]
@@ -697,7 +723,6 @@ type = "layers"
 exhaustive = true
 containers = ["typethon.web"]
 layers = [
-    "json_value",
     "dataclasses",
     "collect",
     "frontend",

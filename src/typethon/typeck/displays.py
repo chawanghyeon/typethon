@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.lowering.lower import loop_only
+from typethon.middle.natives import COPIED
 from typethon.middle.program import (
     FOLDED,
     GATHERED,
@@ -279,7 +280,7 @@ class Displays(CheckContext):
         return self.lent_type(value)
 
     def copied_out(self, s: Collect, value: ast.expr) -> Type:
-        made = called("$web_copy", [value], value)
+        made = called(COPIED, [value], value)
         if s.mode is Gather.DICT:
             s.parts()[-1] = made
         else:

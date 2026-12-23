@@ -6,7 +6,6 @@ from typing import TypeGuard
 
 from typethon.diagnostics.errors import Fix, Note, Span
 from typethon.middle.format_spec import FormatField
-from typethon.middle.library import Libraries
 from typethon.middle.regex_compile import Regex
 from typethon.middle.types import (
     FLOAT,
@@ -33,7 +32,7 @@ from typethon.middle.types import (
     diverges,
     embedded,
 )
-from typethon.middle.web_model import DumpSpec, Model, WebServer
+from typethon.middle.web_model import DumpSpec, Model
 from typethon.syntax.astutil import Stored, placed, side_by_side, source_text, write_as
 from typethon.syntax.walk import copied, walk
 
@@ -455,14 +454,6 @@ class NewException:
 
 
 @dataclass(frozen=True)
-class WebSite:
-    kind: str
-    k: int
-    type: Type
-    model: Type | None = None
-
-
-@dataclass(frozen=True)
 class Extern:
     name: str
 
@@ -475,6 +466,8 @@ class Inline:
 @dataclass(frozen=True)
 class DerivedFn:
     name: str
+    given: tuple[int, ...] = ()
+    types: tuple[Type, ...] = ()
 
 
 Native = Extern | Inline | DerivedFn
@@ -867,13 +860,11 @@ class Program:
         return cyclic
 
     models: dict[str, Model] = field(default_factory=dict)
-    web_sites: list[WebSite] = field(default_factory=list)
-    web: WebServer | None = None
+    serves: bool = False
     stored: dict[Span, Stored] = field(default_factory=dict)
     patterns: list[Regex] = field(default_factory=list)
     drops_defaults: bool = False
     dump_specs: list[DumpSpec] = field(default_factory=list)
-    libraries: Libraries = field(default_factory=Libraries)
     kept: dict[str, object] = field(default_factory=dict)
     email: bool = False
     written: set[str] = field(default_factory=set)

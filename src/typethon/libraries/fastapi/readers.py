@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typethon.codegen.c_types import ctype, mangle, zero
 from typethon.codegen.intrinsics import c_string
 from typethon.codegen.json import read_into
-from typethon.middle.program import Program, WebSite
+from typethon.middle.program import Program
 from typethon.middle.types import BYTES, STR, ClassT, ListT, OptT, SetT, Type, UnionT, VarTupleT, present
 from typethon.middle.web_model import ModelField, ParamKind, Read
 
@@ -164,16 +164,16 @@ def holds_files(t: Type) -> bool:
     return part == BYTES or part == ClassT("UploadFile")
 
 
-def read_function(name: str, read: Read, site: WebSite) -> str:
-    t, c = site.type, read.param.info.constraints
-    if site.kind == "given" and holds_files(read.param.info.type):
-        many = is_sequence(read.param.info.type)
-        find, test = ("tt_web_files", " > 0") if many else ("tt_web_file", "")
-        found = f"{find}(tt_web_of(request), {quoted(read.param.info.key)}, NULL){test}"
-        return request_function("bool", name, f"return {found};")
-    if site.kind == "given":
-        source = source_of(read, read.param.info.type)
-        return request_function("bool", name, f"return {source.find('NULL')};")
+def value_given(name: str, read: Read) -> str:
+    t = read.param.info.type
+    if not holds_files(t):
+        return request_function("bool", name, f"return {source_of(read, t).find('NULL')};")
+    find, test = ("tt_web_files", " > 0") if is_sequence(t) else ("tt_web_file", "")
+    found = f"{find}(tt_web_of(request), {quoted(read.param.info.key)}, NULL){test}"
+    return request_function("bool", name, f"return {found};")
+
+
+def value_reader(name: str, read: Read, t: Type) -> str:
     source, ct = source_of(read, t), ctype(t)
     freed = "tt_free(n.items); " if source.many else ""
     return request_function(
@@ -182,7 +182,7 @@ def read_function(name: str, read: Read, site: WebSite) -> str:
         f"{ct} r = {zero(t)}; tt_json n = {{0}}; "
         f"tt_errors *e = &tt_web_of(request)->errors; {source.location} "
         f"if (!{source.find('&n')}) {{ tt_fail(e, &at, NULL, TT_ET_MISSING); return r; }} "
-        f"{read_into(t, c, '&n, &r, e, &at')} {freed}return r;",
+        f"{read_into(t, read.param.info.constraints, '&n, &r, e, &at')} {freed}return r;",
     )
 
 

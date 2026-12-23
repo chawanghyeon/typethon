@@ -7,7 +7,9 @@ from typing import Protocol
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.middle.natives import Natives
-from typethon.middle.types import STR, Mode, NewT, OpaqueT, Prim, Type, show
+from typethon.middle.program import Bindings, Program
+from typethon.middle.types import STR, ClassT, Mode, NewT, OpaqueT, Prim, Type, show
+from typethon.middle.web_model import Constraints
 from typethon.syntax.astutil import placed
 from typethon.syntax.walk import Transformer, copied
 
@@ -21,6 +23,7 @@ MAKE = "make"
 
 class Site(Protocol):
     arguments: dict[ast.Call, list[ast.expr]]
+    bindings: Bindings
     types: dict[ast.expr, Type]
 
     @property
@@ -48,7 +51,7 @@ class Site(Protocol):
 
     def template(self, e: ast.Call, c: str) -> None: ...
 
-    def derive(self, e: ast.Call, name: str) -> None: ...
+    def derive(self, e: ast.Call, name: str, *given: int, types: tuple[Type, ...] = ()) -> None: ...
 
     def intrinsic(self, e: ast.Call, name: str) -> None: ...
 
@@ -57,6 +60,20 @@ class Site(Protocol):
     def waited(self, operand: ast.expr) -> Type: ...
 
     def call_instead(self, e: ast.Call, name: str, args: list[ast.expr], keywords: list[ast.keyword]) -> Type: ...
+
+    def rewritten_call(self, e: ast.expr, call: ast.Call) -> Type: ...
+
+    def listed_over(self, source: ast.expr, t: Type, name: str) -> ast.ListComp: ...
+
+    def freeze(self, e: ast.expr) -> None: ...
+
+    def written_type(self, text: str, at: ast.expr) -> Type: ...
+
+    def result_of(self, name: str, at: ast.expr) -> Type: ...
+
+    def json_objects(self, t: Type) -> bool: ...
+
+    def alone(self, t: Type) -> bool: ...
 
     def is_function(self, name: str) -> bool: ...
 
@@ -77,6 +94,18 @@ class DerivedCall:
     result: Type
     args: Sequence[str]
     line: int
+    prog: Program
+    given: tuple[int, ...] = ()
+    named: tuple[Type, ...] = ()
+
+
+@dataclass(frozen=True)
+class JsonUse:
+    written: tuple[Type, ...] = ()
+    read: tuple[Type, ...] = ()
+    loaded: tuple[Type, ...] = ()
+    constrained: tuple[tuple[Type, Constraints], ...] = ()
+    subsets: tuple[tuple[str, ClassT, frozenset[str]], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -84,6 +113,7 @@ class CText:
     call: str
     definitions: tuple[str, ...] = ()
     includes: tuple[str, ...] = ()
+    json: JsonUse = JsonUse()
 
 
 def one_argument(site: Site, e: ast.Call, result: OpaqueT, made: Mapping[Type, str], taken: str) -> Type:
@@ -201,9 +231,11 @@ class Library:
     handles: Mapping[str, Handle] = field(default_factory=dict)
     refused: Mapping[str, Refusal] = field(default_factory=dict)
     task_starts: str = ""
+    calls_into: tuple[str, str] | None = None
     lower: Callable[[Lowering], FunctionRewrite] | None = None
     variants: Mapping[str, Variant] = field(default_factory=dict)
     support: Callable[[Emitted], Support] | None = None
+    entry: Callable[[Program], list[str]] | None = None
     headers: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     runtime: Callable[[ErrorNumber], list[str]] | None = None
 
@@ -286,6 +318,13 @@ class Libraries:
     @cached_property
     def task_starts(self) -> tuple[str, ...]:
         return tuple(library.task_starts for library in self.known if library.task_starts)
+
+    def caller_of(self, function: str) -> str | None:
+        given = (library.calls_into for library in self.known if library.calls_into is not None)
+        return next((name for prefix, name in given if function.startswith(prefix)), None)
+
+    def entry(self, prog: Program) -> list[str] | None:
+        return next((lib.entry(prog) for lib in self.known if lib.entry is not None and lib.name in prog.kept), None)
 
     def rewrites(self, given: Lowering) -> list[FunctionRewrite]:
         return [lib.lower(given) for lib in self.known if lib.lower is not None and lib.name in given.imported]

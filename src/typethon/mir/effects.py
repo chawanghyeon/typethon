@@ -344,7 +344,7 @@ class Effects:
         return found
 
     def meanwhile(self, body: Body) -> Effect:
-        return self.anywhere if self.prog.web is not None or body.name in self.spawned else self.in_tasks
+        return self.anywhere if self.prog.serves or body.name in self.spawned else self.in_tasks
 
     def changed_meanwhile(self, body: Body, place: Place) -> bool:
         decl, others = body.locals[place.local], self.meanwhile(body)

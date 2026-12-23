@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
+from typethon.middle.natives import COPIED
 from typethon.models.fields import (
     Config,
     FieldDecl,
@@ -73,7 +74,7 @@ class KeptReturns(Transformer):
             e.body, e.orelse = self.owned(e.body) or e.body, self.owned(e.orelse) or e.orelse
         elif isinstance(e, ast.BoolOp):
             e.values = [self.owned(value) or value for value in e.values]
-        return called("$web_copy", [e], e) if named(e, (self.param,)) else e
+        return called(COPIED, [e], e) if named(e, (self.param,)) else e
 
     def visit_Return(self, node: ast.Return) -> ast.Return:
         node.value = self.owned(node.value)
@@ -151,8 +152,8 @@ def written_default(f: FieldDecl, target: Target) -> tuple[object, ...] | None:
 def forwarding(f: FieldDecl, head: str, body: ast.expr, hooks: Hooks) -> ast.FunctionDef:
     node = parsed(f"{head}\n    pass", f.node, ast.FunctionDef)
     if isinstance(body, ast.Call) and isinstance(body.func, ast.Name) and not immutable(f.annotation):
-        body.args = [called("$web_copy", [a], a) for a in body.args]
-        body = called("$web_copy", [body], body)
+        body.args = [called(COPIED, [a], a) for a in body.args]
+        body = called(COPIED, [body], body)
     node.body = [located(ast.Return(body), f.node)]
     keep_value(node, f.annotation)
     hooks.methods.append(node)

@@ -44,6 +44,7 @@ from typethon.libraries.dataclasses.asdict import lower_asdict
 from typethon.libraries.dataclasses.functions import lower_dataclass_functions
 from typethon.libraries.functools.ordering import lower_total_ordering
 from typethon.libraries.http.client import collect_http
+from typethon.libraries.json.forms import lower_json
 from typethon.libraries.os.forms import lower_os
 from typethon.libraries.pathlib.forms import lower_paths
 from typethon.libraries.random.objects import lower_random
@@ -87,7 +88,6 @@ from typethon.validate.syntax import (
 )
 from typethon.web.collect import collect_web, finds_app
 from typethon.web.dataclasses import routed_dataclasses
-from typethon.web.json_value import lower_json
 from typethon.web.origin import lower_origins
 from typethon.web.params import unit_of
 from typethon.web.testclient import drop_tests
@@ -197,9 +197,9 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     prog = check_types(module, lowered, resolved, fresh, errors)
     finish_models(prog, models, errors)
     fill_schemas(prog, errors)
-    prog.web = web
+    prog.serves = web is not None
     prog.stored = stores.found
-    prog.kept = {name: found for name, found in (("sqlite3", sqlite), ("re", regexes)) if found}
+    prog.kept = {name: found for name, found in (("fastapi", web), ("sqlite3", sqlite), ("re", regexes)) if found}
     prog.email = emails
     prog.drops_defaults |= web is not None and any(s.flags.exclude_defaults for s in web.specs)
     classes = {*prog.classes, *prog.exceptions}
@@ -283,7 +283,7 @@ def check(source: str, origin: Origin | None = None) -> Program:
 
 def check_module(source: str, origin: Origin | None = None) -> Program:
     prog, bodies = deep(lambda: lower(source, executable=False, origin=module_origin(origin, "module")))
-    deep(lambda: extension_source(prog, bodies, "module"))
+    deep(lambda: extension_source(prog, bodies, "module", LIBRARIES))
     return prog
 
 
@@ -306,7 +306,7 @@ def checked_mir(source: str, origin: Origin | None = None) -> tuple[list[Body], 
 def to_c(source: str, origin: Origin | None = None) -> str:
     def generated() -> str:
         prog, bodies = lower(source, origin=origin)
-        return restored_c(generate(prog, bodies), prog.renames)
+        return restored_c(generate(prog, bodies, LIBRARIES), prog.renames)
 
     return deep(generated)
 
@@ -377,7 +377,7 @@ def module_name(out: Path, name: str | None) -> str:
 
 def extension_code(source: str, name: str, origin: Origin | None = None) -> tuple[str, str]:
     prog, bodies = deep(lambda: lower(source, executable=False, origin=module_origin(origin, name)))
-    code = restored_c(deep(lambda: extension_source(prog, bodies, name)), prog.renames)
+    code = restored_c(deep(lambda: extension_source(prog, bodies, name, LIBRARIES)), prog.renames)
     return code, restore(stub_source(prog), prog.renames)
 
 

@@ -116,6 +116,20 @@ The C functions over files, processes and zlib that `pathlib`, `os`, `shutil`, `
 |---|---|---|
 | `libraries/filesystem/library.py` | the `$native_fs_...` calls: their types, the `tt_fs_` C each becomes and the headers it needs, `system/fs.h`, `system/process.h` and `system/gzip.h` | CPython `Modules/posixmodule.c`, `Modules/_posixsubprocess.c`, `Modules/zlibmodule.c` |
 
+### `libraries/fastapi/`
+
+The calls that read a request and write an answer, and `main` of a server; the stages of `web/` write them.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/fastapi/library.py` | what FastAPI gives the compiler: its calls, the C headers of the server and the entry of its programs | |
+| `libraries/fastapi/natives.py` | the typed C functions of `runtime/server/` that the web stages call | |
+| `libraries/fastapi/calls.py` | the types of the calls whose C depends on a type: a parameter read, an answer written, a value as JSON | FastAPI `routing.py` `serialize_response` |
+| `libraries/fastapi/answers.py` | the C of those calls: one function per route or parameter and type, with the JSON readers and writers it needs | FastAPI `routing.py` `get_request_handler` |
+| `libraries/fastapi/readers.py` | the C that reads a parameter from the path, query, headers, cookies, body or form into its type, or records the error FastAPI gives | FastAPI `dependencies/utils.py` |
+| `libraries/fastapi/files.py` | the C that guesses a file's type from its name with the tables of the running CPython's `mimetypes`, emitted only for a program that sends a file | CPython `Lib/mimetypes.py` |
+| `libraries/fastapi/main.py` | the table of routes, pages and mounts, one per mounted app, the job that runs one request as a coroutine, and `main` | uvicorn `Server`, starlette `routing.py` |
+
 ### `libraries/functools/`
 
 `functools`.
@@ -123,6 +137,16 @@ The C functions over files, processes and zlib that `pathlib`, `os`, `shutil`, `
 | module | stage | modeled on |
 |---|---|---|
 | `libraries/functools/ordering.py` | `@total_ordering` as the `__le__`, `__gt__` and `__ge__` that `functools` builds from `__lt__` and `==` | CPython `Lib/functools.py` |
+
+### `libraries/json/`
+
+`json` and the class behind `Any`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/json/library.py` | the typed C functions that read and change a JSON text | CPython `Modules/_json.c` |
+| `libraries/json/calls.py` | the types `json.dumps` writes, and `default=` called for one that it does not | CPython `Lib/json/encoder.py` |
+| `libraries/json/forms.py` | `typing.Any` and the `json` module: the class `JsonValue` that holds a JSON text, written in typethon and added once to a program that names `Any`, imports `json`, calls `model_dump`, `model_validate` or `Model(**x)`, or serves requests, and each `json.dumps` and `json.loads` call as a call of its functions; the checker converts a typed value to it and it to a typed value with `typeck/any_conversions.py`'s `json_conversion`, `codegen/any_values.py` writes the C of each conversion | pydantic `JsonValue`, CPython `json` |
 
 ### `libraries/logging/`
 
@@ -308,6 +332,7 @@ Types and use modes of every expression, as side tables (`rustc_hir_typeck`, Cla
 |---|---|---|
 | `typeck/check.py` | types and use modes as side tables; a method a subclass inherits is checked only when something calls it | `rustc_hir_typeck` |
 | `typeck/any_copies.py` | which lists, dicts and objects move into an `Any` and which `Any` moves into a typed list or dict, and the error for a typed copy of an item of an `Any` that is changed in place, or whose source is, mixed into the checker | `rustc_hir_typeck::expr_use_visitor` |
+| `typeck/any_conversions.py` | where a typed value becomes an `Any` and an `Any` a typed value, which displays hold `Any`, and what a library's check may ask about a type or a function named in text, mixed into the checker | `rustc_hir_typeck::coercion` |
 | `typeck/any_values.py` | an `Any` once a test tells its kind: `isinstance(x, dict)`, a tuple or union of kinds and `type(x) is int` as a call of `JsonValue.is_kind`, the type a name holds where the test is true, kept in the same `narrowed` table as a union member, the read of that name as the type, and the reads that stay on the JSON text (`x["k"]`, `len(x)`, `x is None`, `print(x)`, a change in place), mixed into the checker | mypy `binder.py` |
 | `typeck/awaits.py` | `await`, `anext` and `aclose` of an async generator, and the methods of a task: a coroutine is only awaited or handed to a task, and a task takes owned or copied parameters only, mixed into the checker | `rustc_hir_typeck` `check_expr_await` |
 | `typeck/callee.py` | calls of functions, constructors, builtins and user methods, mixed into the checker | `rustc_hir_typeck::callee` |
@@ -339,7 +364,6 @@ Types and use modes of every expression, as side tables (`rustc_hir_typeck`, Cla
 | `typeck/byte_methods.py` | the `bytes` type's methods, `bytes.fromhex`, and `str.encode` and `bytes.decode` with the codec and error handler as literals the checker turns into constants, mixed into the checker | `rustc_hir_typeck::method` |
 | `typeck/number_methods.py` | the methods of `int` and `float` (`bit_length`, `to_bytes`, `as_integer_ratio`, `hex` and the rest), `int.from_bytes`, `float.fromhex`, the reads of `real`, `imag`, `numerator` and `denominator`, and the refusal of `str.maketrans` outside `translate`, mixed into the checker | `rustc_hir_typeck::method` |
 | `typeck/typed_dict_calls.py` | each `m["key"]`, `m.get("key")`, `del m["key"]`, dict display and `"key" in m` test of a `TypedDict`, read where the checker sees the type: the key is checked against the class, the site is recorded in `Modes.keyed` and the front end runs again, so `models/typed_dicts.py` rewrites it, mixed into the checker | mypy `typeddict.py` |
-| `typeck/web_calls.py` | the types of the `$web_...` calls the web stages write, mixed into the checker | |
 | `typeck/choices.py` | what the checker learns about the locals of one function while it checks it: which borrow, own or may be `None`, and which displays hold `Any`; when it learns one, what the function's check recorded is undone and that function alone is checked again | `rustc_hir_typeck` fallback, mypy `partial types` |
 | `typeck/context.py` | the checker state and methods each mixin reads, declared once so every mixin type-checks | `rustc_hir_typeck::FnCtxt` |
 
@@ -375,9 +399,7 @@ MIR to C (`rustc_codegen_ssa`, `mypyc/codegen`).
 | `codegen/email.py` | the tables `text/email.h` reads, the character classes and lower-case pairs of the running CPython, emitted before `text/email.h` and `text/email_check.h` and only for a program that names `EmailStr` or `NameEmail` | `email-validator` `syntax.py`, `validate_email.py` |
 | `codegen/sets.py` | each set type's open-addressing table, probed, grown and copied as CPython's `setobject.c` does, so a set prints in CPython's order; a `frozenset[T]` has the C struct of `set[T]` and its own functions, as `tuple[T, ...]` has the struct of `list[T]`, and is copied as an exact clone of the table, as CPython shares the object | CPython `Objects/setobject.c` |
 | `codegen/vtables.py` | one vtable per class whose objects stand in for a base: its number, field offsets and one slot per method, nested so it starts with its base's and is cast up or down as C++ single inheritance does, and the boxes, thunks and helpers each object needs | `rustc_codegen_ssa::meth`, the Itanium C++ ABI vtable |
-| `codegen/web.py` | the C of a web program: each `$web_...` call that depends on a type, as a function that reads one parameter or writes one answer, the table of routes, pages and mounts, one per mounted app, the job that runs one request as a coroutine, and `main` | |
-| `codegen/web_files.py` | the C that guesses a file's type from its name with the tables of the running CPython's `mimetypes`, emitted only for a program that sends a file | CPython `Lib/mimetypes.py` |
-| `codegen/web_readers.py` | the C that reads a parameter from the path, query, headers, cookies, body or form into its type, or records the error FastAPI gives | FastAPI `dependencies/utils.py` |
+| `codegen/any_values.py` | the C of the conversions between a typed value and an `Any`, one function per type | |
 | `codegen/json.py` | for each type that crosses the web boundary, the C that reads it from a parsed JSON tree with pydantic's lax conversions, messages and error locations, reads it from text and writes it as JSON; a registry where `date`, `datetime`, `Decimal` and `UUID` add their own | pydantic-core validators and serializers |
 | `codegen/json_names.py` | the name and the C signature of the functions that read, check and write each type as JSON, and the label pydantic gives a type in the location of an error | pydantic-core `Validator::get_name` |
 | `codegen/enums.py` | each enum's tables of names, texts and values, and the functions that print, look up, compare and hash its members; a `StrEnum` or `IntEnum` prints its value, and `mir/build.py` reads a member of an enum that is also a `str` or `int` through its value where one is expected | CPython `Lib/enum.py` |
@@ -473,7 +495,6 @@ FastAPI apps collected and written as functions (FastAPI).
 
 | module | stage | modeled on |
 |---|---|---|
-| `web/json_value.py` | `typing.Any` and the `json` module: the class `JsonValue` that holds a JSON text, written in typethon and added once to a program that names `Any`, imports `json`, calls `model_dump`, `model_validate` or `Model(**x)`, or serves requests, and each `json.dumps` and `json.loads` call as a call of its functions; the checker converts a typed value to it and it to a typed value with `typeck/web_calls.py`'s `json_conversion`, `codegen/web.py` writes the C of each conversion | pydantic `JsonValue`, CPython `json` |
 | `web/dataclasses.py` | before `expand_decorators`, in a program with a `FastAPI` app: the standard-library `@dataclass` classes that a route function, a `Depends` function or a `response_model` reaches, through field annotations and bases, read as `pydantic.dataclasses.dataclass` classes by `pydantic_imports.as_model`, and the `BaseModel` and `Field` imports they need; options a model cannot take are rejected | FastAPI `_compat`, pydantic `dataclasses.py` |
 | `web/collect.py` | a program with `app = FastAPI(...)`: collects the apps (the served one and those it mounts, as a tree of `web_model.WebApp`s with their `Mount`s), their routers, `include_router` calls, route decorators and exception handlers into a `web_model.WebApp` each, one `RouteSpec` per route with its prefixes, tags, dependencies and responses merged as FastAPI merges them, and removes them from the module | FastAPI `routing.py` |
 | `web/frontend.py` | `app.frontend(...)` and `router.frontend(...)`: two low-priority routes per frontend (the path and what is under it) that call the prelude's `ttw__frontend_response`, a `check_dir` check at start, and the specificity that orders them after every other route | FastAPI `routing.py` `_FrontendRouteGroup` |
@@ -774,7 +795,7 @@ A new module goes into the package of its stage, at its place in that package's 
 8. A module with a FastAPI `app` becomes a server. `web/collect.py` takes the app, its routers and decorators out of the module,
    and the other `web_*` stages write ordinary typethon functions in their place before the module is validated: one
    per route, a copy of its handler, and the classes of `web/prelude.py`. So the checker, the borrow checker and the drops
-   treat a handler as any other `async def`. `codegen/web.py` gives each `$web_...` call its C, `runtime/server/web.h` holds the state of
+   treat a handler as any other `async def`. `libraries/fastapi/answers.py` gives each `$native_web_...` call its C, `runtime/server/web.h` holds the state of
    one request and `runtime/server/form.h` reads forms, and `server/http.h` runs each request's coroutine inside its connection's task. The answer of a route with a dependency that ends after it is sent before that end, and when the coroutine then waits, the socket moves to a new connection, so the client's next request does not wait for it. A `return StreamingResponse(...)` in a route function is not collected: `web/stream.py` writes it into the handler as `await` of the head, of each chunk and of the end, so the connection sends each chunk as the generator makes it, and `server/stream.h` reads the socket meanwhile, so a client that leaves cancels the coroutine at its next `await` as Starlette's task group does. A route that yields is written the same way by `web/generators.py`; for server-sent events `server/stream.h` also sends the keep-alive comment `: ping` after `ping_every` without a chunk, a timer on the connection's task that `runtime/server/sse.h` arms. A `StreamingResponse` anywhere else, or in a program with middleware, is still collected before it is sent.
 9. `backend.py` is a PEP 517 build backend, as maturin is for PyO3: it compiles the files `[tool.typethon] modules`
    lists and packs them with the rest of their package into a wheel, or the sources into an sdist.

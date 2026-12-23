@@ -47,10 +47,7 @@ NATIVE = {
 }
 BYTES_JSON = "json/bytes_json.h"
 TEMPLATES = ("objects/list.h", "objects/set.h")
-HTTP = ("server/url.h", "server/http_request.h", "server/proxy.h", "server/http.h", "server/stream.h")
 SQLITE = "system/sqlite.h"
-WEB = ("server/form.h", "server/web.h", "server/websocket.h", "server/webstream.h", "server/sse.h", "server/web_main.h")
-SEND = "server/send.h"
 DIGEST = "crypto/digest.h"
 GZIP = "system/gzip.h"
 BCRYPT = "crypto/bcrypt.h"

@@ -1,0 +1,311 @@
+from collections.abc import Callable, Iterator
+from functools import partial
+
+from typethon.codegen.any_values import writing
+from typethon.codegen.c_types import ctype, mangle, passed, zero
+from typethon.codegen.json import dropped, read_into
+from typethon.codegen.json_names import writer
+from typethon.diagnostics.errors import UsageError
+from typethon.libraries.fastapi.calls import RESPONSE
+from typethon.libraries.fastapi.readers import (
+    file_reader,
+    holds_files,
+    message_reader,
+    model_given,
+    model_names,
+    model_reader,
+    quoted,
+    request_reader,
+    value_given,
+    value_reader,
+)
+from typethon.middle.library import CText, DerivedCall, JsonUse
+from typethon.middle.program import Program
+from typethon.middle.types import FLOAT, JSONV, NONE, STR, ClassT, DictT, Type, components, show
+from typethon.middle.web_model import NON_STR, ORJSON, RUNTIME, UJSON, ModelFlags, ParamKind, Read, RouteSpec, WebServer
+
+HTML = "text/html; charset=utf-8"
+PYDANTIC, JSONABLE, FIELDED, LINE = "pydantic", "jsonable", "fielded", "line"
+JSON_TYPE = "application/json"
+Subset = tuple[str, ClassT, frozenset[str]]
+TEXT_CLASSES = {"HTMLResponse": HTML, "PlainTextResponse": "text/plain; charset=utf-8", "Response": None}
+
+
+def server_of(prog: Program) -> WebServer:
+    server = prog.kept["fastapi"]
+    assert isinstance(server, WebServer)
+    return server
+
+
+def named(kind: str, call: DerivedCall, *types: Type | None) -> str:
+    return "_".join([kind, *map(str, call.given), *(mangle(t) for t in types if t is not None)])
+
+
+def written_as(name: str, call: DerivedCall, text: str, json: JsonUse | None = None) -> CText:
+    c = f"tt_web_{name}({', '.join([*call.args, str(call.line)])})"
+    return CText(c, (text,), json=json or JsonUse())
+
+
+def replied(status: int, media: str | None) -> str:
+    return f"tt_web_reply(tt_web_of(request), {status}, {quoted(media)}, &out);"
+
+
+def put(name: str, params: str, body: str) -> str:
+    return f"static void tt_web_{name}(void *request, {params}int line) {{ (void)line; tt_text out = {{0}}; {body} }}"
+
+
+def text_answer(name: str, spec: RouteSpec, media: str | None) -> str:
+    reply = replied(spec.route.status_code, media)
+    return put(name, "tt_str *v, ", f"tt_text_put(&out, v->ptr, (size_t)v->len); {reply}")
+
+
+def sent_response(name: str, merged: RouteSpec | None) -> str:
+    header = "tt_web_header_text(c, &v->f_headers.f_names.data[i], &v->f_headers.f_values.data[i]);"
+    params, status = f"void *request, {ctype(RESPONSE)} *v, int line", "v->f_given_status"
+    json = merged is not None and merged.response_class == "JSONResponse"
+    settled = (
+        f"if ({status}.has) tt_web_settle(c, (int){status}.val, {str(json).lower()});"
+        if merged is not None
+        else "if (c->answered) tt_web_reset(c); "
+        f"c->response->status = {status}.has ? (int){status}.val : 200; c->direct = c->answered = true; "
+        "c->live = v->f_live && v->f_body.len == 0; "
+        "tt_drop_str(&c->response->body); c->response->body = tt_str_new(v->f_body.ptr, v->f_body.len);"
+    )
+    skipped = "if (c->direct) return; " if merged is not None else ""
+    return (
+        f"static void tt_web_{name}({params}) {{ (void)line; tt_web_ctx *c = tt_web_of(request); {skipped}{settled} "
+        f"for (int64_t i = 0; i < v->f_headers.f_names.len; i++) {header} }}"
+    )
+
+
+def fields_of(flags: ModelFlags) -> ModelFlags | None:
+    return flags if flags.include is not None or flags.exclude else None
+
+
+def subset_name(name: str) -> str:
+    return f"tt_web_subset_{name}"
+
+
+def subset(prog: Program, name: str, flags: ModelFlags, t: Type) -> tuple[str, ClassT, frozenset[str]]:
+    if not isinstance(t, ClassT) or t.name not in prog.models:
+        raise UsageError(f"`response_model_include` and `response_model_exclude` pick fields of a model, not {show(t)}")
+    model = prog.models[t.name]
+    names = {*(f.name for f in model.fields), *(c.name for c in model.computed)}
+    kept = names if flags.include is None else names & set(flags.include)
+    return subset_name(name), t, frozenset(kept - set(flags.exclude))
+
+
+def reshaped(t: Type, model: Type, value: str, final: str) -> str:
+    fail = "tt_raise_str(TT_VALUE_ERROR, tt_str_view(e.data.ptr, (int64_t)e.data.len), line);"
+    return (
+        f"tt_text raw = {{0}}; tt_json_keep = true; {writer(t)}(&raw, {value}); tt_json_keep = false; "
+        "tt_str text = tt_jv_made(&raw); tt_json_doc doc = {0}; "
+        f'tt_errors e = {{0}}; tt_loc at = {{NULL, "response", 0}}; {ctype(model)} r = {zero(model)}; '
+        "tt_writing answer = tt_writing_begin(); tt_json *node = tt_jv(&text, &doc, line); "
+        f"if (!tt_unwinding) {{ {read_into(model, None, 'node, &r, &e, &at')} if (!ok && !tt_unwinding) {fail} }} "
+        f"tt_writing_set(&answer); if (!tt_unwinding) {{ {final} }} {dropped(model, '&r')} "
+        "tt_errors_drop(&e); tt_json_free(&doc); tt_drop_str(&text);"
+    )
+
+
+def answer_function(name: str, spec: RouteSpec, t: Type, model: Type | None) -> str:
+    status, kind = spec.route.status_code, spec.response_class
+    if kind == "RedirectResponse" and t == STR:
+        return put(name, "tt_str *v, ", f"(void)out; tt_web_moved(tt_web_of(request), {status}, v);")
+    if kind in TEXT_CLASSES and t == STR:
+        return text_answer(name, spec, TEXT_CLASSES[kind])
+    made = f"{written_value(name, spec, t, model)} if (tt_unwinding) {{ tt_free(out.ptr); return; }}"
+    return put(name, f"{passed(t, 'v')[0]}, ", f"{made} {replied(status, JSON_TYPE)}")
+
+
+def moded_write(mode: str, flags: int, write: str) -> str:
+    options = f"tt_dump_flags = {flags};"
+    if mode != PYDANTIC:
+        options += f" tt_json_python_floats = true; tt_json_in_model = {int(mode == FIELDED)};"
+    return f"{options} {write}{' tt_json_unfit(&out, line);' if mode in (JSONABLE, FIELDED) else ''}"
+
+
+def answer_mode(spec: RouteSpec) -> str:
+    return JSONABLE if spec.python else FIELDED if spec.explicit else PYDANTIC
+
+
+def written_value(name: str, spec: RouteSpec, t: Type, model: Type | None) -> str:
+    value = passed(t, "v")[1]
+    final = writer(model or t) if fields_of(spec.flags) is None else subset_name(name)
+    write = styled(spec.style, f"{final}(&out, {value if model is None else '&r'});")
+    write = moded_write(answer_mode(spec), spec.flags.bits, write)
+    return writing(write if model is None else reshaped(t, model, value, write))
+
+
+def styled(style: int, write: str) -> str:
+    if not style:
+        return write
+    return f"tt_json_style = {style & RUNTIME}; {write} tt_json_restyle(&out, line);"
+
+
+def dump_function(name: str, t: Type, model: Type | None, mode: str, flags: int = 0) -> str:
+    param, value = passed(t, "v")
+    write = moded_write(mode, flags, f"{writer(model or t)}(&out, {value if model is None else '&r'});")
+    made = writing(write if model is None else reshaped(t, model, value, write))
+    head = f"static tt_str tt_web_{name}({param}, int line)"
+    spaces = (
+        "tt_str j = tt_text_take(&out); tt_str s = tt_web_dumps(&j, -1, true, false, line); tt_drop_str(&j); return s;"
+    )
+    done = f"if (tt_unwinding) return tt_jv_made(&out); {spaces if mode == LINE else 'return tt_text_take(&out);'}"
+    return f"{head} {{ (void)line; tt_text out = {{0}}; {made} {done} }}"
+
+
+def field_types(prog: Program, name: str) -> list[Type]:
+    if name in prog.models:
+        model = prog.models[name]
+        return [*(f.type for f in model.fields), *(c.type for c in model.computed)]
+    found = prog.classes.get(name)
+    return [] if found is None else list(found.fields.values())
+
+
+def parts(prog: Program, t: Type, seen: set[str]) -> Iterator[Type]:
+    yield t
+    for part in components(t):
+        yield from parts(prog, part, seen)
+    if isinstance(t, ClassT) and t.name not in seen:
+        seen.add(t.name)
+        for part in field_types(prog, t.name):
+            yield from parts(prog, part, seen)
+
+
+def check_style(prog: Program, style: int, t: Type) -> None:
+    if not style:
+        return
+    found = list(parts(prog, t, set()))
+    if style & UJSON and any(p in (FLOAT, JSONV) for p in found):
+        raise UsageError(
+            "`UJSONResponse` writes a float with the rules of the `ujson` package, which typethon does not repeat, "
+            "so an answer that holds a float or `Any` is refused: use `JSONResponse`"
+        )
+    if style & ORJSON and not style & NON_STR and any(isinstance(p, DictT) and p.key != STR for p in found):
+        raise UsageError(
+            "`orjson.dumps` raises for a dict key that is not a `str` unless `option` has `orjson.OPT_NON_STR_KEYS`"
+        )
+
+
+def reshaping(call: DerivedCall, t: Type) -> Type | None:
+    [model] = call.named or (None,)
+    return None if t == RESPONSE or model in (None, t, NONE) else model
+
+
+def crossed(t: Type, model: Type | None = None, subsets: tuple[Subset, ...] = ()) -> JsonUse:
+    if t in (NONE, RESPONSE):
+        return JsonUse()
+    models = () if model is None else (model,)
+    return JsonUse(written=(t, *models), read=models, subsets=subsets)
+
+
+def value_type(call: DerivedCall) -> Type:
+    return call.types[1] if len(call.types) > 1 else NONE
+
+
+def respond(call: DerivedCall) -> CText:
+    spec, t = server_of(call.prog).specs[call.given[0]], value_type(call)
+    model = reshaping(call, t)
+    name = named("respond", call, t, model)
+    if t == RESPONSE:
+        return written_as(name, call, sent_response(name, None))
+    if t == NONE:
+        return empty(call)
+    check_style(call.prog, spec.style, t)
+    picked = () if fields_of(spec.flags) is None else (subset(call.prog, name, spec.flags, model or t),)
+    return written_as(name, call, answer_function(name, spec, t, model), crossed(t, model, picked))
+
+
+def text(call: DerivedCall) -> CText:
+    name, spec = named("text", call), server_of(call.prog).specs[call.given[0]]
+    return written_as(name, call, text_answer(name, spec, JSON_TYPE))
+
+
+def empty(call: DerivedCall) -> CText:
+    name, spec = named("empty", call), server_of(call.prog).specs[call.given[0]]
+    media = TEXT_CLASSES.get(spec.response_class, JSON_TYPE)
+    body = f"(void)out; tt_web_empty(request, {spec.route.status_code}, {quoted(media)});"
+    return written_as(name, call, put(name, "", body))
+
+
+def send(call: DerivedCall) -> CText:
+    return written_as("send", call, sent_response("send", None))
+
+
+def merge(call: DerivedCall) -> CText:
+    name = named("merge", call)
+    return written_as(name, call, sent_response(name, server_of(call.prog).specs[call.given[0]]))
+
+
+def dumped(kind: str, mode: str, call: DerivedCall) -> CText:
+    [t] = call.types or [NONE]
+    model = reshaping(call, t)
+    name, flags = named(kind, call, t, model), call.given[0] if call.given else 0
+    return written_as(name, call, dump_function(name, t, model, mode, flags), crossed(t, model))
+
+
+def line(call: DerivedCall) -> CText:
+    [t] = call.types or [NONE]
+    model = call.given == (1,) and isinstance(t, ClassT) and t.name in call.prog.models
+    name = named("line", call, t)
+    return written_as(name, call, dump_function(name, t, None, PYDANTIC if model else LINE), crossed(t))
+
+
+def encoded(call: DerivedCall) -> CText:
+    [t] = call.types
+    name = named("encoded", call, t)
+    head = f"static tt_bytes tt_web_{name}({ctype(t)} *v, int line)"
+    return written_as(name, call, f"{head} {{ (void)line; return tt_bytes_new(v->ptr, v->len); }}")
+
+
+def unset(call: DerivedCall) -> CText:
+    t = call.result
+    name = named("unset", call, t)
+    return written_as(name, call, f"static {ctype(t)} tt_web_{name}(int line) {{ (void)line; return {zero(t)}; }}")
+
+
+def parsed(kind: str, write: Callable[[str, Type], str], call: DerivedCall) -> CText:
+    name = named(kind, call, call.result)
+    return written_as(name, call, write(name, call.result), JsonUse(read=(call.result,)))
+
+
+def is_grouped(found: Read) -> bool:
+    return found.param.kind is ParamKind.FORM and not found.param.embed
+
+
+def given(call: DerivedCall) -> CText:
+    found, name = server_of(call.prog).reads[call.given[0]], named("given", call)
+    fields = model_names(call.prog, found.param.info.type) if is_grouped(found) else None
+    return written_as(name, call, value_given(name, found) if fields is None else model_given(name, fields))
+
+
+def read(call: DerivedCall) -> CText:
+    found, t = server_of(call.prog).reads[call.given[0]], call.result
+    name = named("read", call, t)
+    if holds_files(t):
+        return written_as(name, call, file_reader(name, found, t))
+    fields = model_names(call.prog, t)
+    whole = found.param.kind is not ParamKind.BODY and (is_grouped(found) or not found.embed)
+    made = value_reader(name, found, t) if fields is None or not whole else model_reader(name, found, t, fields)
+    return written_as(name, call, made, JsonUse(read=(t,), constrained=((t, found.param.info.constraints),)))
+
+
+EMITTERS: dict[str, Callable[[DerivedCall], CText]] = {
+    "given": given,
+    "read": read,
+    "unset": unset,
+    "respond": respond,
+    "text": text,
+    "empty": empty,
+    "send": send,
+    "merge": merge,
+    "json": partial(dumped, "json", JSONABLE),
+    "dump": partial(dumped, "dump", PYDANTIC),
+    "fielded": partial(dumped, "fielded", FIELDED),
+    "line_typed": partial(dumped, "line_typed", PYDANTIC),
+    "line": line,
+    "request_json": partial(parsed, "request", request_reader),
+    "encoded": encoded,
+    "ws_json": partial(parsed, "ws_json", message_reader),
+}

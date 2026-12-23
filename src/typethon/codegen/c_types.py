@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from typethon.codegen.headers import instantiate
-from typethon.middle.program import LAMBDA, LOCALS, SUPER, Func, Program
+from typethon.middle.program import LAMBDA, LOCALS, SUPER, DerivedFn, Func, Program
 from typethon.middle.special import method_of, reaches_itself, runs_user_code
 from typethon.middle.types import (
     BOOL,
@@ -58,6 +58,7 @@ from typethon.middle.types import (
 )
 from typethon.mir.body import (
     Body,
+    Call,
     LocalDecl,
 )
 
@@ -586,8 +587,9 @@ def collect_containers(prog: Program, bodies: list[Body]) -> Containers:
         seen[t] = None
 
     fields = [t for c in prog.classes.values() for t in c.fields.values()]
-    crossing = [t for site in prog.web_sites for t in (site.type, site.model) if t is not None]
-    for t in [*fields, *(decl.ty for body in bodies for decl in body.locals), *crossing]:
+    ends = [block.terminator for body in bodies for block in body.blocks]
+    named = [t for end in ends if isinstance(end, Call) and isinstance(end.callee, DerivedFn) for t in end.callee.types]
+    for t in [*fields, *(decl.ty for body in bodies for decl in body.locals), *named]:
         add(t)
     return Containers(
         [t for t in seen if isinstance(t, ListT)],

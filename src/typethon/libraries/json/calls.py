@@ -1,0 +1,58 @@
+import ast
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import error_at, help_only
+from typethon.middle.library import Site
+from typethon.middle.natives import PREFIX
+from typethon.middle.program import FunctionValue
+from typethon.middle.types import JSONV, TO_ANY, Mode, OptT, SetT, Type, json_native, show
+from typethon.syntax.astutil import called, impure, named, placed
+
+NATIVE_KINDS = "dict, list, str, int, float, bool and None values"
+VALUE, DEFAULT = f"{PREFIX}json_of", f"{PREFIX}json_default"
+
+
+def value_of(site: Site, e: ast.Call, expected: Type | None) -> Type:
+    shape = JSONV if isinstance(e.args[0], ast.Dict | ast.List) else None
+    site.arguments[e] = e.args[:1]
+    [t] = site.args(e, [(shape, Mode.READ)], "json")
+    if not json_native(t):
+        message = f"`json.dumps` writes {NATIVE_KINDS}; CPython raises TypeError for {show(t)}"
+        if len(e.args) > 1:
+            message = f"`json.dumps` writes {NATIVE_KINDS}, and `default` gives {show(t)}"
+        raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, message)
+    site.derive(e, TO_ANY)
+    return JSONV
+
+
+def with_default(site: Site, e: ast.Call, expected: Type | None) -> Type:
+    value, default = e.args
+    again = site.bindings.copied(value)
+    t = site.expr(value, None, Mode.READ)
+    if json_native(t):
+        site.arguments[e] = [value]
+        site.derive(e, TO_ANY)
+        return JSONV
+    optional = isinstance(t, OptT) and not impure(value)
+    if not site.alone(t.inner if optional and isinstance(t, OptT) else t):
+        message = f"`default` of `json.dumps` is called for one object, and this is {show(t)}"
+        advice = "write its items in the call, as `[x for x in items]`, or an enum member as `member.value`"
+        raise error_at(value, Code.INVALID_ARGUMENT_TYPE, message, help_only(advice))
+    given = given_by(site, e, default, again, t)
+    if optional:
+        test = placed(ast.Compare(site.bindings.copied(again), [ast.IsNot()], [nothing(e)]), e)
+        given = placed(ast.IfExp(test, given, nothing(e)), e)
+    return site.rewritten_call(e, called(VALUE, [given, default], e))
+
+
+def given_by(site: Site, e: ast.Call, default: ast.expr, again: ast.expr, t: Type) -> ast.expr:
+    if named(default, ("list",)) and isinstance(t, SetT):
+        site.expr(again, None, Mode.READ)
+        return site.listed_over(again, t, "list")
+    if isinstance(default, FunctionValue):
+        return placed(ast.Call(ast.Name(default.func), [*default.captures, again], []), e)
+    return placed(ast.Call(default, [again], []), e)
+
+
+def nothing(at: ast.expr) -> ast.expr:
+    return placed(ast.Constant(None), at)

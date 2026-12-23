@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
+from typethon.middle.natives import HIDDEN
 from typethon.syntax.astutil import (
     assigned_name,
     fixed_parameters,
@@ -14,7 +15,7 @@ from typethon.syntax.astutil import (
     tree_text,
 )
 from typethon.syntax.walk import Transformer, walk
-from typethon.web.names import V, w
+from typethon.web.names import V
 from typethon.web.params import Function, Unit, field_type, is_mutable, signature
 
 TASKS = "WebTasks"
@@ -96,7 +97,7 @@ class Scheduled:
 
     def step(self, i: int, node: Function) -> str:
         call = f"tasks.calls{i}[at{i} - 1]"
-        given = ", ".join(f"{arg.arg}={w('copy')}({call}.{arg.arg})" for arg, _ in signature(node))
+        given = ", ".join(f"{arg.arg}={HIDDEN}copy({call}.{arg.arg})" for arg, _ in signature(node))
         run = f"{'await ' if isinstance(node, ast.AsyncFunctionDef) else ''}{node.name}({given})"
         return f"        if kind == {i}:\n            at{i} += 1\n            {run}"
 
