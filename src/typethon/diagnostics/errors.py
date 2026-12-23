@@ -502,11 +502,6 @@ def overlaps(a: tuple[int, int], b: tuple[int, int]) -> bool:
     return a[0] < b[1] and b[0] < a[1]
 
 
-def apply_fixes(source: str, diagnostics: list[Diagnostic], unsafe: bool) -> tuple[str, int]:
-    texts, count = apply_fixes_to([source], diagnostics, unsafe)
-    return texts[0], count
-
-
 def edit_range(texts: list[str], starts: list[list[int]], edit: Edit) -> tuple[int, int, int, str]:
     slot, span = file_slot(edit.span), edit.span
     begin = position(texts[slot], starts[slot], span.line, span.col)

@@ -59,6 +59,7 @@ file of each error. A web program of several files is a folder `tests/web/NAME/`
 scripts/check
 scripts/check --quick
 scripts/check-linux
+uv run python tests/support/compare.py origin/main
 uv run python bench/run.py
 uv run python bench/web.py --seconds 3
 uv run python tests/fuzz --count 1000
@@ -76,6 +77,11 @@ costs a few microseconds per request where a Python client would take more time 
 `--only fastapi` measures one server. Both servers log nothing per request; uvicorn uses `uvloop` and `httptools` when
 installed, and the tool prints which. The exit code is 1 when a response has a status other than the one the scenario
 expects.
+
+`tests/support/compare.py COMMIT` compiles every program of `tests/run`, `tests/ui`, `tests/web` and `bench` to C with the
+compiler of that commit and with the one of the work tree, prints the lines that only one of them writes, and the CPU time
+of each: a change of structure leaves no line. The order of lines is not compared, because moving a stage reorders
+definitions. `tests/repo/test_unused.py` fails on a function, class, constant, method or field that nothing names.
 
 The program tests build with AddressSanitizer, UBSan and an allocation counter that fails the run if any block is
 still allocated at exit. `tests/fuzz` generates random programs over ints, strings, lists, dicts, a class and a class with a subclass,

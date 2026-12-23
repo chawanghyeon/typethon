@@ -498,10 +498,6 @@ def calls_hidden(e: ast.Call, prefix: str) -> bool:
     return (called_name(e) or "").startswith(prefix)
 
 
-def hidden_name(e: ast.Call, prefix: str) -> str:
-    return (called_name(e) or "").removeprefix(prefix)
-
-
 def attributes_in(node: ast.AST) -> set[str]:
     return {n.attr for n in walk(node) if isinstance(n, ast.Attribute)}
 

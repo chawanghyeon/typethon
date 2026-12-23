@@ -222,7 +222,6 @@ class Keeping:
     through: dict[Local | None, set[int]]
 
 
-HELD_VALUE = Field("val")
 BORROWED_ITEMS = "its items belong to the lists it borrows from"
 
 
@@ -479,9 +478,6 @@ class BorrowChecker:
                 except CompileError:
                     self.refused = defined(stmt) if isinstance(stmt, Assign) else None
                     raise
-
-    def made_calls(self) -> list[Call]:
-        return [block.terminator for block in self.body.blocks if isinstance(block.terminator, Call)]
 
     def stored_fix(self, reason: Reason, name: str, span: Span) -> Fix | None:
         stored = self.effects.prog.stored.get(reason.notes[0].span) if reason.code is Code.MOVED_VALUE else None

@@ -8,7 +8,7 @@ from support.native import runs_as_cpython
 
 from typethon import driver
 from typethon.cli import FIX_ROUNDS
-from typethon.diagnostics.errors import CompileError, Diagnostic, apply_fixes, render_text
+from typethon.diagnostics.errors import CompileError, Diagnostic, apply_fixes_to, render_text
 
 CASES = sorted((Path(__file__).parents[1] / "ui").glob("*/*.py"))
 
@@ -69,7 +69,7 @@ def test_each_fix_gives_the_expected_source_and_removes_its_error(path: Path, bl
     source, found = path.read_text(), rejected(path, path.read_text())
     fixed, left = source, found
     for _ in range(FIX_ROUNDS):
-        fixed, count = apply_fixes(fixed, left, unsafe=True)
+        (fixed,), count = apply_fixes_to([fixed], left, unsafe=True)
         if not count:
             break
         given, left = left, remaining(path, fixed)

@@ -25,10 +25,6 @@ def module_reads(tree: ast.AST, module: str) -> list[ast.Attribute]:
     return [n for n in walk(tree) if isinstance(n, ast.Attribute) and named(n.value, (module,))]
 
 
-def imported_modules(tree: ast.Module) -> list[str]:
-    return [i.module for i in imports_in(tree) if i.whole]
-
-
 def imports_module(tree: ast.Module, module: str) -> bool:
     return any(i.module == module for i in imports_in(tree))
 

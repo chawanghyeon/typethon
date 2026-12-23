@@ -29,7 +29,7 @@ from typethon.libraries.collections.factories import builtin_factory, specialize
 from typethon.libraries.registry import LIBRARIES
 from typethon.middle.library import DEFINITIONS_FILE, Library
 from typethon.stdlib.library import host_values, include_library, provided, read
-from typethon.syntax.import_forms import imported_modules
+from typethon.syntax.imports import imports_in
 
 ROOT = Path(__file__).parents[2]
 FOLDER = ROOT / "src" / "typethon" / "libraries"
@@ -97,7 +97,7 @@ def test_a_file_holds_imports_and_definitions_only_and_imports_only_what_typetho
     kinds = (ast.Import, ast.ImportFrom, ast.Assign, ast.AnnAssign, ast.FunctionDef, ast.ClassDef)
     assert [type(n).__name__ for n in tree.body if not isinstance(n, kinds)] == []
     imported = [n.module for n in tree.body if isinstance(n, ast.ImportFrom)]
-    imported += imported_modules(tree)
+    imported += [i.module for i in imports_in(tree) if i.whole]
     assert [m for m in imported if m not in (*ALLOWED, "__future__")] == []
 
 

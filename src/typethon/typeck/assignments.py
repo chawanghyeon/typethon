@@ -677,10 +677,6 @@ class Assignments(CheckContext):
     def alias(self, target: ast.Name, source: ast.Name) -> None:
         self.aliases.append((self.bindings.key(target), self.bindings.key(source)))
 
-    def lends_optional(self, value: ast.expr) -> bool:
-        callee = self.awaited_lender(value) or self.called_function(value)
-        return callee is None or not callee.lends or lent_empty(callee.returned)
-
     def borrow(self, target: ast.Name, value: ast.expr, var: Var | None) -> None:
         declared = None if var is None else var.type
         t = self.borrowed_or_made(target, value, declared)

@@ -12,7 +12,7 @@ from fuzz.modern import Modern
 from support.native import GUARD, PANIC, run_cpython, run_native
 
 from typethon import driver
-from typethon.diagnostics.errors import CompileError, InternalError, apply_fixes
+from typethon.diagnostics.errors import CompileError, InternalError, apply_fixes_to
 
 RISKY = 0.1
 RAISED = re.compile(r"^(?:__main__\.)?(IndexError|ZeroDivisionError|KeyError|Oops): ", re.MULTILINE)
@@ -786,7 +786,7 @@ def check(code: str, workdir: Path) -> str | None:
 
 
 def broken_fix(code: str, e: CompileError) -> str | None:
-    fixed, _ = apply_fixes(code, e.diagnostics, unsafe=True)
+    (fixed,), _ = apply_fixes_to([code], e.diagnostics, unsafe=True)
     try:
         ast.parse(fixed)
     except SyntaxError as bad:
