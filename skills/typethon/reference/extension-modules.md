@@ -1,0 +1,120 @@
+# Extension modules
+
+A typethon file can be compiled into a module that Python imports under the same name.
+
+```text
+typethon check --module --format json fast.py
+typethon build --module fast.py        # writes fast.<python tag>.so and fast.pyi next to the source
+python -c "import fast; print(fast.__file__)"
+```
+
+- `typethon` must run under the Python that imports the module.
+- `.py` and `.so` side by side: Python imports the `.so`. Build again after each change of the source.
+- The file name is an ASCII identifier. The file needs no `main`, and a guard that is there does not run on import.
+- Python sees every top-level function and class whose name does not start with `_`, or exactly those in `__all__`.
+
+```python
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Self
+
+from typethon import inout
+
+
+@dataclass
+class Tally:
+    name: str
+    count: int = 0
+
+    def add(self: inout[Self], by: int) -> int:
+        self.count += by
+        return self.count
+
+
+def total(xs: list[int]) -> int:
+    n = 0
+    for x in xs:
+        n += x
+    return n
+
+
+def with_total(xs: list[int]) -> list[int]:
+    ys = xs.copy()
+    ys.append(total(xs))
+    return ys
+
+
+def reset(tally: inout[Tally]) -> None:
+    tally.count = 0
+
+
+def main() -> None:
+    c = Tally("a")
+    print(c.add(2), with_total([1, 2]))
+    reset(c)
+    print(c)
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## What crosses
+
+| crosses | does not cross (`invalid-export`) |
+|---|---|
+| `int` of 64 bits, `float`, `bool`, `str`, `bytes`, `None` | enums: pass `member.value` |
+| `list`, `dict`, `set`, `frozenset`, `tuple`, and `T \| None` and unions of what crosses | `Decimal`, `UUID`, dates: pass text |
+| `@dataclass` classes, classes with `__init__`, `NamedTuple` | classes with subclasses, generic functions and classes, `TypedDict`, `Any` |
+| exceptions, raised | functions, generators, coroutines, an exception as a value |
+| | `**kwargs`, positional-only parameters, a default built at each call such as a `default_factory` |
+| | abstract classes, classes that define `__repr__`, `__eq__`, `__len__` or another special method |
+| | dataclasses with `eq=False`, `compare=False` or `repr=False` |
+
+Give a function that takes something else a name that starts with `_`, or leave it out of `__all__`. Python calls a plain
+function that calls it.
+
+## Copies at the boundary
+
+- A `list`, `dict`, `set` or tuple argument is copied at the call, and a result is a new Python object. So an exported
+  function cannot take `inout[list[int]]`. Return the new list.
+- An object of a class of the module is passed as itself. `inout[Tally]` changes it in place, and Python sees the change.
+  An object inside a list or tuple is copied.
+- Reading a field from Python gives a copy: `shelf.items.append(x)` in Python changes nothing in `shelf`. Give the class a
+  method that changes it.
+- The copy of a large list costs time. Pass it once and do the whole loop inside the module.
+- Python cannot subclass a class of the module or add attributes to it.
+
+```text
+error[invalid-export]: `grow` cannot be called from Python: `xs` is inout list[int]; only a class instance passes as inout, as Python sees it change, for now
+```
+
+## Inside a module
+
+- A module value is read-only (`readonly-global`), and `global` cannot give it a new value. Pass it as a parameter or keep it
+  in an object.
+- Not available: `input`, `sys.stdin`, `sys.stderr`, `sys.argv`, `sqlite3`, `httpx`, `requests`, `urllib.request`, `cache`,
+  `lru_cache`.
+- `random` and `logging` keep their own state: `random.seed` in Python does not seed the module.
+- An exception reaches Python as its own class. An argument of a wrong type raises `TypeError`, and an `int` above 64 bits
+  `OverflowError`. `sys.exit` raises `SystemExit`.
+
+## Packaging
+
+```text
+[build-system]
+requires = ["typethon"]
+build-backend = "typethon.backend"
+
+[tool.typethon]
+modules = ["src/myproj/fast.py"]
+```
+
+- `uv build` writes a wheel with the compiled module and its `.pyi` in place of `fast.py`, and an sdist with the source.
+- `uv sync` or `pip install -e .` compiles each listed module beside its source.
+- `[project]` holds only `name`, `version`, `description`, `readme`, `requires-python`, `dependencies` and `scripts`. Any other key
+  is rejected.
+- A listed module may import other files of its package. They are compiled into it, so two listed modules that import
+  one file each have their own classes from it.
+- Keep the `.so` and `.pyi` files out of version control.

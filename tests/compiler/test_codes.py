@@ -2,10 +2,9 @@ import re
 from pathlib import Path
 
 import pytest
+from support.native import diagnostics
 
-from typethon import driver
 from typethon.diagnostics.codes import Code, explanation
-from typethon.diagnostics.errors import CompileError
 
 ROOT = Path(__file__).parents[2]
 SOURCE = "\n".join(p.read_text() for p in (ROOT / "src" / "typethon").rglob("*.py") if p.name != "codes.py")
@@ -37,14 +36,6 @@ EXAMPLE = re.compile(r"^## (Rejected|Accepted)\n\n```python( module)?\n(.*?)^```
 
 def examples(code: Code) -> list[tuple[str, bool, str]]:
     return [(kind, bool(module), source) for kind, module, source in EXAMPLE.findall(explanation(code))]
-
-
-def diagnostics(source: str, module: bool) -> list[str]:
-    try:
-        driver.check_module(source) if module else driver.check(source)
-    except CompileError as e:
-        return [str(d.code) for d in e.diagnostics]
-    return []
 
 
 @pytest.mark.parametrize("code", list(Code), ids=str)

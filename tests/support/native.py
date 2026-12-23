@@ -13,6 +13,7 @@ from typethon.codegen.emit_func import Literals
 from typethon.codegen.emit_program import runtime
 from typethon.codegen.headers import header
 from typethon.codegen.unicode import definitions
+from typethon.diagnostics.errors import CompileError
 from typethon.resolve.project import Origin
 
 ROOT = Path(__file__).parents[2]
@@ -28,6 +29,14 @@ RELEASED = driver.executable_flags(sanitize=False, count_allocs=False)
 SANITIZED = [*driver.executable_flags(sanitize=True, count_allocs=True), "-O0"]
 UNBUILT: dict[Path, str] = {}
 GUARD = '\n\nif __name__ == "__main__":\n    main()\n'
+
+
+def diagnostics(source: str, module: bool) -> list[str]:
+    try:
+        driver.check_module(source) if module else driver.check(source)
+    except CompileError as e:
+        return [str(d.code) for d in e.diagnostics]
+    return []
 
 
 def macos_minimum(binary: Path, arch: str) -> str:

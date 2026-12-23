@@ -1,0 +1,177 @@
+# FastAPI and pydantic
+
+A file with `app = FastAPI(...)` at module level is a server. It needs no `main` and no guard. `/docs`, `/redoc` and
+`/openapi.json` are served.
+
+```text
+typethon check --format json app/main.py
+typethon serve app/main.py --port 8000 --reload
+typethon build app/main.py -o server && ./server --host 0.0.0.0 --port 8000
+```
+
+`serve` listens on `127.0.0.1:8000`. The exit code is 3 when start-up raises or the port is taken. Compare with
+`uvicorn app.main:app`.
+
+## An app
+
+```python
+from fastapi import FastAPI, HTTPException, status
+from pydantic import BaseModel, Field
+
+app = FastAPI()
+
+
+class ItemIn(BaseModel):
+    name: str = Field(min_length=1, max_length=20)
+    price: float = Field(ge=0)
+    tags: list[str] = []
+
+
+class ItemPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=20)
+    price: float | None = Field(default=None, ge=0)
+
+
+class Item(BaseModel):
+    id: int
+    name: str
+    price: float
+    tags: list[str] = []
+
+
+db: dict[int, Item] = {}
+counter: list[int] = [0]
+
+
+@app.post("/items/", status_code=status.HTTP_201_CREATED)
+async def create_item(item: ItemIn) -> Item:
+    counter[0] += 1
+    created = Item(id=counter[0], name=item.name, price=item.price, tags=item.tags)
+    key = created.id
+    db[key] = created
+    created = db[key]
+    return created
+
+
+@app.get("/items/")
+async def list_items(limit: int = 10, tag: str | None = None) -> list[Item]:
+    found = [item for item in db.values() if tag is None or tag in item.tags]
+    return found[:limit]
+
+
+@app.get("/items/{item_id}")
+async def read_item(item_id: int) -> Item:
+    if item_id not in db:
+        raise HTTPException(status_code=404, detail=f"Item {item_id} not found")
+    return db[item_id]
+
+
+@app.patch("/items/{item_id}")
+async def patch_item(item_id: int, patch: ItemPatch) -> Item:
+    if item_id not in db:
+        raise HTTPException(status_code=404, detail=f"Item {item_id} not found")
+    changes = patch.model_dump(exclude_unset=True)
+    stored = db[item_id].model_copy(update=changes)
+    db[item_id] = stored
+    return db[item_id]
+```
+
+- A route may return a stored object, a list of stored objects, or its own parameter without `borrow` and without a copy.
+- A route that changes an object a dependency gives writes the contract around the alias: `repo: inout[RepoDep]`. Every
+  other function follows [ownership.md](ownership.md).
+- A route may leave out its result type. A route parameter without a type is a `str`, or has the type of its literal
+  default.
+- An item of a module value is not held across an `await`. `await` first, or read what you need into a local.
+- All handlers run in one thread, `def` handlers too. A blocking call holds up every request: use `httpx.AsyncClient` and
+  `asyncio.sleep`.
+
+## Dependencies and SQLite
+
+A dependency that yields is annotated `-> Iterator[T]` and yields once.
+
+```python
+import sqlite3
+from collections.abc import Iterator
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, HTTPException
+
+app = FastAPI()
+
+
+def get_db() -> Iterator[sqlite3.Connection]:
+    conn = sqlite3.connect(":memory:", check_same_thread=False)
+    try:
+        conn.execute("CREATE TABLE items (name TEXT NOT NULL UNIQUE, price REAL)")
+        conn.execute("INSERT INTO items VALUES (?, ?)", ("pen", 1.5))
+        yield conn
+    finally:
+        conn.close()
+
+
+Db = Annotated[sqlite3.Connection, Depends(get_db)]
+
+
+@app.get("/price/{name}")
+def price_of(name: str, db: Db) -> dict[str, float]:
+    row: tuple[float] | None = db.execute("SELECT price FROM items WHERE name = ?", (name,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="no such item")
+    return {"price": row[0]}
+```
+
+## State
+
+`app.state.NAME` and `request.state.NAME` are fields, typed where they are first set.
+
+```python
+from fastapi import FastAPI, Request
+
+app = FastAPI()
+app.state.hits: int = 0
+app.state.tags: list[str] = ["a"]
+
+
+@app.post("/tags/{tag}")
+async def add_tag(tag: str, request: Request) -> list[str]:
+    request.app.state.hits += 1
+    request.app.state.tags.append(tag)
+    return request.app.state.tags
+```
+
+## Limits
+
+- Paths, prefixes and the options of `FastAPI(...)`, routers and `Field(...)` are literals or module constants. The texts
+  and urls of `FastAPI(...)` and the options of a middleware may also come from a `BaseSettings` object.
+- A body without a model is read as `data: Any = await request.json()`, or as the type of the variable.
+- Middleware is `@app.middleware("http")` or a `BaseHTTPMiddleware` class with `dispatch`, and the class keeps nothing in
+  `self`. There is no plain ASGI middleware.
+- A `StreamingResponse` is sent piece by piece when the route itself returns it.
+- `BackgroundTasks` is a route parameter. `background=` is written where the response is returned.
+- `uvicorn.run(app, ...)` in the guard takes `host`, `port`, `log_level` and `access_log` as literals and no other option.
+- Functions that use `TestClient` or `pytest` are left out of the server. Run them with CPython.
+- One process serves HTTP/1.1. Put a proxy in front for TLS.
+- Not supported: `Jinja2Templates`, `run_in_threadpool`, `route_class`, `app.openapi`, `app.routes`, subclasses of `Request`,
+  `OAuth2` (use `OAuth2PasswordBearer`), `anyio` except `sleep`.
+- A subclass of `Response` is only a `response_class` whose `render` returns `orjson.dumps(...)`, or a `StreamingResponse`
+  that sets `media_type`.
+
+## Several files
+
+Use a package: `app/main.py`, `app/models.py`, `app/routers/items.py`. `main.py` writes `from .routers import items` and
+`app.include_router(items.router)`. Give only `main.py` to the compiler. A name is imported from the file that defines it,
+an import cycle that CPython refuses is refused, and two models of one name in two files are rejected.
+
+## pydantic
+
+- Version 2 only. A model takes keyword arguments: `Item(id=1, name="pen")`.
+- `model_dump()` needs `mode="json"` when a field is a set, tuple, `bytes`, date, `Decimal`, `UUID` or enum.
+- `include=` and `exclude=` are literals. `json.dumps` does not take a model: use `model_dump_json()`.
+- A field of a frozen model is not assigned. Build a copy with `model_copy(update={...})`.
+- A URL field takes `HttpUrl("https://example.com")`, a `SecretStr` field `SecretStr("...")`.
+- A `field_validator` runs `before` or `after`, a `model_validator` only `after`. There is no `strict`, no `use_enum_values`
+  and no `validate_assignment` together with a `model_validator`.
+- A `TypeAdapter` is made once at module level: `NUMBERS = TypeAdapter(list[int])`.
+- Settings come from `pydantic_settings`. A nested model is given as JSON in one variable.
+- Not supported: `pydantic.v1`, `Json`, `FilePath`, `Color`, `InstanceOf`, `SkipValidation`, `WrapValidator`. Write the plain
+  type and check it in a `field_validator`.

@@ -1,0 +1,155 @@
+# The standard library
+
+A missing name is an error that lists what the module has, so write ordinary code and read the message. This file holds
+the limits that change how a program is written.
+
+- A name of `contextlib` or `typethon` is imported without `as`. Names of the other standard modules may use `as`.
+- A variable, function or class cannot have the name of a module or name the file imports.
+- `with` takes a call: `open(...)`, a class with `__enter__` and `__exit__`, or a `@contextmanager` function.
+
+## Types and classes
+
+- `typing`: no `cast`, `overload`, `assert_never`. `NoReturn` is written on a helper that always raises or exits.
+- `collections.abc`: no `MutableMapping`, `MutableSequence`, `Hashable`, `Collection`. Write `dict[K, V]` or `list[T]`.
+- `NamedTuple` classes have fields and no methods. A `TypedDict` is a class whose keys are read by literal name.
+- A `Protocol` is only the type of a parameter. For a list of mixed classes, use an `ABC` base class.
+- A subclass calls `super().__init__(...)`, and its methods keep the parameter and result types of the base.
+- `field(...)` takes `default`, `default_factory`, `kw_only`, `compare` and `repr`. No `InitVar`, no `IntFlag`.
+- A generic function uses `T = TypeVar("T")`. Its body may move, store, return, print and compare a `T` with `==`.
+
+## Collections
+
+| module | limit |
+|---|---|
+| `itertools` | every function except `chain` takes a list, tuple or text, not an iterator; `chain` takes two to four inputs, or `chain.from_iterable([...])`; `product` takes two or three, or one with `repeat=2` or `repeat=3`; `accumulate(xs)` adds `int`s only, so pass a function for others; `groupby` gives lists; no `tee` |
+| `functools` | `cache` and `lru_cache` go on a top-level function with `int`, `str` and `bool` parameters without defaults and an `int`, `float`, `str` or `bool` result, or on one without parameters; no `cached_property` |
+| `collections` | annotate `d: defaultdict[str, list[int]] = defaultdict(list)`; `ChainMap(a, b)` takes the dicts away from their names; no `namedtuple` |
+| `heapq`, `bisect` | objects need `__lt__`; tuples such as `(cost, name)` work |
+| `statistics` | takes a `list[float]`, not a `list[int]`; `mode` and `multimode` take any items |
+| `operator` | `itemgetter` and `attrgetter` only in a call, as `key=itemgetter(1)` |
+
+```python
+import heapq
+from collections import defaultdict
+
+
+def main() -> None:
+    groups: defaultdict[str, list[int]] = defaultdict(list)
+    for i, word in enumerate(["ink", "pen", "ink"]):
+        groups[word].append(i)
+    for word, places in groups.items():
+        print(word, places)
+    heap: list[tuple[int, str]] = []
+    heapq.heappush(heap, (3, "c"))
+    heapq.heappush(heap, (1, "a"))
+    print(heapq.heappop(heap))
+
+
+if __name__ == "__main__":
+    main()
+```
+
+## Numbers and text
+
+- `float` arithmetic never raises: `1.0 / 0.0` is `inf` and `math.sqrt(-1.0)` is `nan`. `1 // 0` raises.
+- `math.prod` of floats needs `start=1.0`, and `sum` of `Decimal` needs `Decimal(0)`. `Decimal` does not mix with `float`.
+- `x in floats` is rejected for a `float` x. Compare in a loop, or use `math.isclose`.
+- A `str.format` or `%` template and a `struct` format are literals. Prefer f-strings.
+- `re`: test a match with `is not None`. With a literal pattern, a group that always takes part is a `str`. A group that
+  may be missing, any group of a pattern built at run time, and any group of a `re.Match` parameter is `str | None`.
+- A `set` of `str` prints in an order that changes from run to run, as in CPython. Print `sorted(s)`.
+- `hash(text)` is rejected. Use `hashlib` or `zlib.crc32`.
+- `datetime` has no `utcnow`: write `datetime.now(UTC)` with `from datetime import UTC, datetime`.
+- `random` gives CPython's numbers after `random.seed(int)`. No `SystemRandom`: use `secrets`.
+
+## JSON
+
+Only `json.dumps` and `json.loads`. There is no `json.load`, `json.dump` or `json.JSONDecodeError`: write
+`json.loads(f.read())` and `f.write(json.dumps(x))`, and catch `ValueError`.
+
+```python
+import json
+from typing import Any
+
+
+def main() -> None:
+    data: Any = json.loads('{"name": "pen", "tags": ["a"], "price": 1.5}')
+    name: str = data["name"]
+    tags: list[str] = data["tags"]
+    price: float = data["price"]
+    print(name, tags, price * 2)
+    out: dict[str, Any] = {"name": name, "count": len(tags)}
+    print(json.dumps(out))
+
+
+if __name__ == "__main__":
+    main()
+```
+
+- `data["k"]`, `len`, `in`, `get`, `==`, `print` and `isinstance(data, dict)` work on an `Any`. Arithmetic does not.
+- To change a list or dict read from an `Any`, take `copy.deepcopy(data["tags"])`.
+- A `set`, a date, `bytes`, `Decimal`, `UUID` or `Path` does not go into an `Any`: write `str(x)` or `sorted(s)`.
+- An `Any` that holds an object can be returned from a route, but reading, printing or dumping it raises `TypeError`.
+- The options of `json.dumps` are literals. `default=` is `str` or the name of a function, not a lambda.
+- For a larger shape use a pydantic model and `Model.model_validate_json(text)`.
+
+## Files
+
+- `open` takes a literal mode without `+`. Text is UTF-8. The file stays in the variable of its `with`: it is not passed,
+  returned or stored. Read the text there and pass the text.
+- `Path` is not `str`: pass `Path(text)` where a `Path` is expected, and compare `str(path)` with a text. Print a list of
+  paths as `[str(p) for p in paths]`. `iterdir` and `glob` give lists.
+- `csv` readers and writers are made over a file that `open` made in the same function, with options as keywords.
+- `os.environ` is read-only. `os.walk` and `os.scandir` are called in the `for` that reads them. No `os.system`.
+- `tempfile` has `TemporaryDirectory`, `mkdtemp` and `gettempdir`.
+- `configparser`: write with `cfg.set(section, key, value)`, not `cfg["a"]["x"] = ...`.
+- `tomllib`: `load` takes a file opened with `"rb"`. Dates are texts.
+
+## sqlite3
+
+A row takes the type of the variable that receives it. A column of another type raises `sqlite3.DataError`.
+
+```python
+import sqlite3
+
+
+def main() -> None:
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
+    conn.execute("INSERT INTO people (name) VALUES (?)", ("ann",))
+    conn.commit()
+    rows: list[tuple[int, str]] = conn.execute("SELECT id, name FROM people ORDER BY id").fetchall()
+    first: tuple[str] | None = conn.execute("SELECT name FROM people WHERE id = ?", (1,)).fetchone()
+    print(rows, first)
+    conn.close()
+
+
+if __name__ == "__main__":
+    main()
+```
+
+No `for row in cur`, `row_factory` or `sqlite3.Row`. Parameters with `None` come from a typed variable:
+`row: tuple[str, float | None] = ("ann", None)`.
+
+## Programs
+
+- `argparse`: names, types, defaults and choices are literals. `args = parser.parse_args()` has typed fields; pass it as
+  `args: argparse.Namespace`. An option without a default is `T | None`. No `parse_known_args`, `FileType` or `extend`.
+- `sys.argv` is read-only: `args = list(sys.argv)`.
+- `logging`: write `logger = logging.getLogger(__name__)` at module level. In an extension module the name is a literal. No
+  handlers, filters or `extra`.
+- `subprocess`: no `Popen`. `text=` is a literal. Output that is not captured is empty, not `None`.
+- `signal.signal` takes `SIG_IGN` or `SIG_DFL`. For a handler use `asyncio.get_running_loop().add_signal_handler(...)`.
+- An uncaught exception prints `panic at line N: ...` to stderr without a traceback, with exit code 101.
+
+## asyncio and network
+
+- No `TaskGroup`, `wait`, `shield`, `as_completed`, `to_thread`, `PriorityQueue` or `gather(return_exceptions=True)`. Await each
+  task in a `try`, or let each task put its result in an `asyncio.Queue`.
+- `gather` of different result types is unpacked at once: `a, b = await asyncio.gather(f(), g())`.
+- A queue is annotated with its item type: `q: asyncio.Queue[int] = asyncio.Queue()`.
+- A program uses one of `httpx`, `requests` and `urllib.request`. `timeout` is a number. `httpx` has no `Timeout`, `auth`,
+  `files` or `stream`.
+- `jwt` and `jose` sign with HS256, HS384 and HS512. `passlib` hashes with bcrypt.
+- `sqlmodel` opens SQLite files. A changed object is given to `session.add` again. No `Relationship`, `echo=True`, joins or
+  `group_by`.

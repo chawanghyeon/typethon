@@ -15,7 +15,8 @@ uv run typethon build --module examples/hello.py
 
 ## Documentation
 
-- [The language](docs/reference/language.md): values and ownership, parameters, types and syntax.
+- [The language](docs/reference/language.md): the six rules with the error and the edit of each, types,
+  differences from CPython and libraries.
 - [The command line](docs/reference/cli.md): the C compiler, error output, fixes and `typethon explain`.
 - [Python modules](docs/reference/modules.md): extension modules, their boundary and the build backend.
 - [Architecture](docs/internals/architecture.md): the compiler stages, each modeled on rustc, CPython or another
