@@ -6,7 +6,6 @@ from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, hel
 from typethon.libraries.sqlmodel.sites import Context, Sites, session_aliases
 from typethon.libraries.sqlmodel.source import create_function, method_nodes, prelude_nodes, table_functions
 from typethon.libraries.sqlmodel.tables import SqlField, Table, build_table, ordered
-from typethon.models.fields import located
 from typethon.syntax.astutil import (
     after_imports,
     annotated_fields,
@@ -15,6 +14,7 @@ from typethon.syntax.astutil import (
     imports_from,
     named,
     placed,
+    relocated,
     string_literal,
 )
 from typethon.syntax.walk import walk
@@ -63,7 +63,7 @@ def swap_imports(tree: ast.Module, found: list[ast.ImportFrom]) -> None:
     made: list[ast.stmt] = [ast.ImportFrom("pydantic", [ast.alias("BaseModel"), ast.alias("Field")], 0)]
     if not any(isinstance(n, ast.Import) and any(a.name == "sqlite3" for a in n.names) for n in tree.body):
         made.append(ast.Import([ast.alias("sqlite3")]))
-    tree.body[first : first + 1] = [located(n, found[0]) for n in made]
+    tree.body[first : first + 1] = [relocated(n, found[0]) for n in made]
 
 
 def flag(kw: ast.keyword) -> bool:
@@ -201,7 +201,7 @@ def lower_sqlmodel(tree: ast.Module, errors: Diagnostics) -> None:
     errors.abort_if_errors()
     if sites.iterators:
         at = after_imports(tree.body)
-        tree.body.insert(at, located(ast.ImportFrom("collections.abc", [ast.alias("Iterator")], 0), anchor))
+        tree.body.insert(at, relocated(ast.ImportFrom("collections.abc", [ast.alias("Iterator")], 0), anchor))
     with errors.within():
         generated(tree, tables, anchor)
     errors.abort_if_errors()

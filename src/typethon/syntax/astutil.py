@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Collection, Container, Iterable, Iterator, Mapping
+from collections.abc import Collection, Container, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from types import EllipsisType
 from typing import TypeGuard, TypeVar
@@ -882,3 +882,16 @@ class Stored:
     target: ast.expr
     keys: list[ast.expr]
     appended: bool
+
+
+def insert_at(tree: ast.Module) -> int:
+    index = 0
+    for node in tree.body:
+        if not (is_docstring(node) or (isinstance(node, ast.ImportFrom) and node.module == "__future__")):
+            break
+        index += 1
+    return index
+
+
+def insert_located(tree: ast.Module, start: int, made: Sequence[ast.stmt], at: ast.AST) -> None:
+    tree.body[start:start] = [relocated(n, at) for n in made]

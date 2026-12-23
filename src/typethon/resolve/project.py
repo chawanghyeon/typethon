@@ -42,8 +42,6 @@ from typethon.validate.syntax import (
     validate_annotation_order,
     validate_guards,
 )
-from typethon.web.collect import finds_app
-from typethon.web.params import unit_of as program_unit
 
 WORDS = re.compile(r"\w+")
 C_LITERAL = re.compile(r"'(?:\\.|[^'\\])'|\"(?:\\.|[^\"\\])*\"")
@@ -157,11 +155,18 @@ def restored_c(code: str, renames: dict[str, str]) -> str:
     return C_LITERAL.sub(words, code)
 
 
+@dataclass(frozen=True)
+class Reading:
+    errors: Diagnostics
+    is_app: Callable[[ast.Module], bool]
+    executable: bool = True
+
+
 class Loader:
-    def __init__(self, origin: Origin, errors: Diagnostics, executable: bool) -> None:
+    def __init__(self, origin: Origin, reading: Reading) -> None:
         self.origin = origin
-        self.errors = errors
-        self.executable = executable
+        self.errors = reading.errors
+        self.executable, self.is_app = reading.executable, reading.is_app
         self.serves = False
         self.units: dict[str, Unit] = {}
         self.order: list[Unit] = []
@@ -584,17 +589,17 @@ class Loader:
         self.load(root)
         self.finish_typing()
         self.errors.abort_if_errors()
-        self.serves = any(finds_app(u.tree, program_unit(u.tree)) for u in self.order)
+        self.serves = any(self.is_app(u.tree) for u in self.order)
         self.check_units()
         self.errors.abort_if_errors()
         return self.assemble(root)
 
 
-def join(tree: ast.Module, source: str, origin: Origin | None, errors: Diagnostics, executable: bool = True) -> Joined:
-    errors.tops[-1] = file_top(tree, source)
+def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading) -> Joined:
+    reading.errors.tops[-1] = file_top(tree, source)
     if origin is None:
         return Joined(tree)
-    loader = Loader(origin, errors, executable)
+    loader = Loader(origin, reading)
     if not loader.joins(tree):
         return Joined(tree)
     return loader.run(loader.seed(tree, source))

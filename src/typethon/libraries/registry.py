@@ -19,6 +19,9 @@ from typethon.libraries.math.library import LIBRARY as MATH
 from typethon.libraries.operator.library import LIBRARY as OPERATOR
 from typethon.libraries.os.library import LIBRARY as OS
 from typethon.libraries.pathlib.library import LIBRARY as PATHLIB
+from typethon.libraries.pydantic.email_prelude import NATIVES as MAILBOXES
+from typethon.libraries.pydantic.source import NATIVES as PATTERNS
+from typethon.libraries.pydantic.url_prelude import NATIVES as ADDRESSES
 from typethon.libraries.random.library import LIBRARY as RANDOM
 from typethon.libraries.re.library import LIBRARY as RE
 from typethon.libraries.signal.library import LIBRARY as SIGNAL
@@ -30,9 +33,6 @@ from typethon.libraries.tomllib.library import LIBRARY as TOMLLIB
 from typethon.libraries.urllib_parse.library import LIBRARY as URLLIB_PARSE
 from typethon.libraries.uuid.library import LIBRARY as UUID
 from typethon.middle.library import Libraries, Library, defined_in
-from typethon.models.email_prelude import NATIVES as MAILBOXES
-from typethon.models.source import NATIVES as PATTERNS
-from typethon.models.url_prelude import NATIVES as ADDRESSES
 
 
 def source_only(*modules: str) -> tuple[Library, ...]:

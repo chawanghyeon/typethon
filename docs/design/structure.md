@@ -349,10 +349,10 @@ D1 to D4 prove the interface, in order, and it may change only there. D5 to D11 
 | D9 `re` (p) | its folder | `pattern_calls.py`, `codegen/re.py`, `regex.py`, `regex_compile.py` | `tests/compiler/test_regex.py` | done but for the matcher itself: `libraries/re/` holds its forms, its C and the calls a text argument picks; `middle/regex_compile.py` and `codegen/regex.py` stay until pydantic's `pattern` moves (D12) |
 | D10 `http_client`, `httpx`, `requests`, `urllib_request`, `jwt`, `anyio` (p) | their folders | `codegen/http.py`, `CLIENT_VALUES`, `HEADER_READS` | `tests/server/test_client.py` | done: `libraries/http/`, `libraries/auth/`, `libraries/anyio/`; `CLIENT_VALUES` in `middle/types.py` is left |
 | D11 `struct`, `contextlib`, `argparse`, `dataclasses`, `functools`, `collections` (p) | their folders | `dataclass_calls.py`, five modules of `expand/` | same C | done |
-| D12 `pydantic`: move; codec and validators; `finish`, each | its folder | `codegen/models.py`, `dump_specs.py`, `email.py`, `url_types.py`, `Effects.hooks` | `tests/run/models`, `tests/web` | todo |
-| D13 `pydantic_settings`, `sqlmodel` (p) | their folders | two calls in `driver.py` | their tests | todo |
-| D14 `fastapi`: move; readers and writers; `entry`, each | its folder | `web_calls.py`, `codegen/web*.py`, `web_model.py`, `Program.web` | `tests/web`, `bench/web.py` | begun: its calls, their C and `main` are in `libraries/fastapi/`; the stages of `web/` and `middle/web_model.py` are left |
-| D15 the empty packages go; the name counter becomes a rule at zero | `pyproject.toml`, documents | `stdlib/`, `library/`, `web/`, `models/`, `openapi/` | section 8 | todo |
+| D12 `pydantic`: move; codec and validators; `finish`, each | its folder | `codegen/models.py`, `dump_specs.py`, `email.py`, `url_types.py`, `Effects.hooks` | `tests/run/models`, `tests/web` | begun: the stages of `models/` and `openapi/schema.py` are `libraries/pydantic/`, and `TypedDict` is `expand/typed_dicts.py`; `codegen/models.py`, `dump_specs.py`, `email.py`, the matcher and `middle/url_types.py` are left |
+| D13 `pydantic_settings`, `sqlmodel` (p) | their folders | two calls in `driver.py` | their tests | begun: `sqlmodel` is a folder; `pydantic_settings` is still `libraries/pydantic/settings.py` |
+| D14 `fastapi`: move; readers and writers; `entry`, each | its folder | `web_calls.py`, `codegen/web*.py`, `web_model.py`, `Program.web` | `tests/web`, `bench/web.py` | begun: the stages of `web/` and `openapi/`, its calls, their C and `main` are in `libraries/fastapi/`; `middle/web_model.py` and `Program.web` are left |
+| D15 the empty packages go; the name counter becomes a rule at zero | `pyproject.toml`, documents | `stdlib/`, `library/`, `web/`, `models/`, `openapi/` | section 8 | begun: `library/`, `web/`, `models/` and `openapi/` are gone; `stdlib/` holds one module, and the counter is not yet a rule |
 
 ### Part E: contracts, beside part D
 

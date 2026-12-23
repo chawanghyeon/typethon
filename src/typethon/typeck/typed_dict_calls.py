@@ -2,9 +2,9 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Fix, error_at, help_only
+from typethon.expand.typed_dicts import METHOD_NAMES, PICKED, display_call, key_in, known_key, setter_name
 from typethon.middle.typed_keys import DEL, KEYED, METHODS, PUT, REFUSED_METHODS, TypedDecl, TypedKey
 from typethon.middle.types import ClassT, DictT, Mode, OptT, Type, present, show
-from typethon.models.typed_dicts import METHOD_NAMES, PICKED, display_call, key_in, known_key, setter_name
 from typethon.syntax.astutil import string_literal, tests_membership, write_as
 from typethon.syntax.walk import copied
 from typethon.typeck.context import CheckContext, Narrowed

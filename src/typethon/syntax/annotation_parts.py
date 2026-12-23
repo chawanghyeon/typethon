@@ -3,7 +3,7 @@ from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
-from typethon.syntax.astutil import is_none, named, subscripts, tree_text, union_parts, unquoted
+from typethon.syntax.astutil import generic_name, is_none, named, subscripts, tree_text, union_parts, unquoted
 
 ANNOTATED = "Annotated"
 
@@ -73,3 +73,21 @@ def present_members(ann: ast.expr | None) -> list[ast.expr]:
 
 def written_members(ann: ast.expr | None) -> tuple[str, ...]:
     return tuple(tree_text(m) for m in present_members(ann))
+
+
+def immutable(annotation: ast.expr) -> bool:
+    if isinstance(annotation, ast.Constant):
+        return annotation.value is None or annotation.value is Ellipsis
+    if isinstance(annotation, ast.Name):
+        return annotation.id in ("int", "float", "bool", "str", "Decimal", "UUID", "EmailStr")
+    parts = union_parts(annotation)
+    if parts is not None:
+        return all(immutable(p) for p in parts)
+    if isinstance(annotation, ast.Subscript) and generic_name(annotation) in ("Optional", "tuple"):
+        return all(immutable(p) for p in subscripts(annotation))
+    return False
+
+
+def parameter_type(annotation: ast.expr) -> str:
+    text = tree_text(annotation)
+    return text if immutable(annotation) else f"own[{text}]"

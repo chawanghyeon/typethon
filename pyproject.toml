@@ -98,10 +98,7 @@ layers = [
     "resolve",
     "expand",
     "items",
-    "web",
-    "models",
     "validate",
-    "openapi",
     "middle",
     "syntax",
     "diagnostics",
@@ -159,6 +156,7 @@ type = "layers"
 exhaustive = true
 containers = ["typethon.expand"]
 layers = [
+    "typed_dicts",
     "decorators",
     "enum_lower",
     "flag_lower",
@@ -178,6 +176,85 @@ layers = [
     "files",
     "calls",
     "natives",
+    "constant_arguments",
+    "dataclasses",
+    "collect",
+    "frontend",
+    "ids",
+    "json",
+    "mounts",
+    "rewrite",
+    "docs",
+    "options",
+    "routes",
+    "security",
+    "state",
+    "lower",
+    "startup",
+    "program",
+    "classify",
+    "generators",
+    "handlers",
+    "inline",
+    "lifespan",
+    "middleware",
+    "startup_options",
+    "gzip",
+    "origin",
+    "prelude",
+    "session",
+    "socket_prelude",
+    "stream",
+    "tasks",
+    "names",
+    "params",
+    "testclient",
+    "urls",
+    "openapi",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.fastapi.openapi has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.fastapi.openapi"]
+layers = [
+    "document",
+    "pages",
+    "order",
+    "links",
+    "flat_models",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.pydantic has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.pydantic"]
+layers = [
+    "email_prelude",
+    "schemas",
+    "finish",
+    "imports",
+    "url_prelude",
+    "rewrite",
+    "support",
+    "aliases",
+    "annotated",
+    "calls",
+    "classes",
+    "computed",
+    "generics",
+    "info",
+    "settings",
+    "specs",
+    "type_adapters",
+    "source",
+    "details",
+    "extra",
+    "fields",
+    "types",
+    "json_schema",
 ]
 
 [[tool.importlinter.contracts]]
@@ -409,56 +486,11 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "typethon.models has no import cycle"
-type = "layers"
-exhaustive = true
-containers = ["typethon.models"]
-layers = [
-    "email_prelude",
-    "schemas",
-    "web",
-    "imports",
-    "typed_dicts",
-    "url_prelude",
-    "rewrite",
-    "aliases",
-    "annotated",
-    "calls",
-    "classes",
-    "computed",
-    "generics",
-    "info",
-    "settings",
-    "specs",
-    "type_adapters",
-    "source",
-    "details",
-    "extra",
-    "fields",
-    "types",
-]
-
-[[tool.importlinter.contracts]]
-name = "typethon.openapi has no import cycle"
-type = "layers"
-exhaustive = true
-containers = ["typethon.openapi"]
-layers = [
-    "document",
-    "pages",
-    "order",
-    "links",
-    "flat_models",
-    "schema",
-]
-
-[[tool.importlinter.contracts]]
 name = "typethon.resolve has no import cycle"
 type = "layers"
 exhaustive = true
 containers = ["typethon.resolve"]
 layers = [
-    "constant_arguments",
     "consteval",
     "project",
     "project_rename",
@@ -493,6 +525,7 @@ layers = [
     "datetime",
     "decimal",
     "fastapi",
+    "pydantic",
     "functools",
     "dataclasses",
     "gzip",
@@ -853,47 +886,6 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "typethon.web has no import cycle"
-type = "layers"
-exhaustive = true
-containers = ["typethon.web"]
-layers = [
-    "dataclasses",
-    "collect",
-    "frontend",
-    "ids",
-    "json",
-    "mounts",
-    "rewrite",
-    "docs",
-    "options",
-    "routes",
-    "security",
-    "state",
-    "lower",
-    "startup",
-    "program",
-    "classify",
-    "generators",
-    "handlers",
-    "inline",
-    "lifespan",
-    "middleware",
-    "startup_options",
-    "gzip",
-    "origin",
-    "prelude",
-    "session",
-    "socket_prelude",
-    "stream",
-    "tasks",
-    "names",
-    "params",
-    "testclient",
-    "urls",
-]
-
-[[tool.importlinter.contracts]]
 name = "the middle and back end read the program, never a front-end module"
 type = "forbidden"
 source_modules = [
@@ -906,7 +898,5 @@ forbidden_modules = [
     "typethon.lowering",
     "typethon.resolve",
     "typethon.expand",
-    "typethon.web",
-    "typethon.models",
     "typethon.validate",
 ]

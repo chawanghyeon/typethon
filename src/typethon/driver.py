@@ -31,6 +31,7 @@ from typethon.expand.decorators import expand_decorators
 from typethon.expand.enum_lower import lower_enums
 from typethon.expand.flag_lower import lower_flags
 from typethon.expand.module_names import expand_module_names
+from typethon.expand.typed_dicts import lower_typed_dicts
 from typethon.items import Items
 from typethon.libraries.anyio.forms import lower_anyio
 from typethon.libraries.argparse.lower import lower_argparse
@@ -42,11 +43,23 @@ from typethon.libraries.contextlib.forms import lower_context_forms
 from typethon.libraries.csv.forms import lower_csv
 from typethon.libraries.dataclasses.asdict import lower_asdict
 from typethon.libraries.dataclasses.functions import lower_dataclass_functions
+from typethon.libraries.fastapi.collect import collect_web, finds_app
+from typethon.libraries.fastapi.constant_arguments import fold_constant_arguments
+from typethon.libraries.fastapi.dataclasses import routed_dataclasses
+from typethon.libraries.fastapi.origin import lower_origins
+from typethon.libraries.fastapi.params import unit_of
+from typethon.libraries.fastapi.testclient import drop_tests
 from typethon.libraries.functools.ordering import lower_total_ordering
 from typethon.libraries.http.client import collect_http
 from typethon.libraries.json.forms import lower_json
 from typethon.libraries.os.forms import lower_os
 from typethon.libraries.pathlib.forms import lower_paths
+from typethon.libraries.pydantic.email_prelude import lower_emails
+from typethon.libraries.pydantic.finish import check_schema_names, finish_models
+from typethon.libraries.pydantic.imports import refuse_typed_dicts, unalias_pydantic
+from typethon.libraries.pydantic.rewrite import lower_models
+from typethon.libraries.pydantic.schemas import fill_schemas
+from typethon.libraries.pydantic.url_prelude import lower_urls
 from typethon.libraries.random.objects import lower_random
 from typethon.libraries.re.module import lower_re
 from typethon.libraries.registry import LIBRARIES
@@ -61,21 +74,14 @@ from typethon.lowering.unpacking import reads_among
 from typethon.lowering.walks import walk_parameters
 from typethon.middle.modes import Modes
 from typethon.middle.program import Fresh, Program
+from typethon.middle.typed_keys import TypedDecl
 from typethon.mir.body import Body, show_body
 from typethon.mir.build import build as build_mir
 from typethon.mir.check_bodies import check_borrows
 from typethon.mir.copies import implicit_copies
 from typethon.mir.drops import elaborate_drops
 from typethon.mir.ranges import remove_proved_checks
-from typethon.models.email_prelude import lower_emails
-from typethon.models.imports import unalias_pydantic
-from typethon.models.rewrite import lower_models
-from typethon.models.schemas import fill_schemas
-from typethon.models.typed_dicts import lower_typed_dicts
-from typethon.models.url_prelude import lower_urls
-from typethon.models.web import check_schema_names, finish_models
-from typethon.resolve.constant_arguments import fold_constant_arguments
-from typethon.resolve.project import Joined, Origin, join, module_origin, parse, restored_c
+from typethon.resolve.project import Joined, Origin, Reading, join, module_origin, parse, restored_c
 from typethon.resolve.resolve import resolve_module
 from typethon.stdlib.library import include_library
 from typethon.syntax.astutil import CoroutineNodes, definition_names
@@ -86,11 +92,6 @@ from typethon.validate.function_rules import check_function_rules
 from typethon.validate.syntax import (
     validate,
 )
-from typethon.web.collect import collect_web, finds_app
-from typethon.web.dataclasses import routed_dataclasses
-from typethon.web.origin import lower_origins
-from typethon.web.params import unit_of
-from typethon.web.testclient import drop_tests
 
 STACK_BYTES = 1 << 30
 RECURSION_LIMIT = 200_000
@@ -128,13 +129,16 @@ def deep(stage: Callable[[], T]) -> T:
     return results[0]
 
 
-def serves(source: str, origin: Origin | None = None) -> bool:
-    tree = join(parse(source), source, origin, Diagnostics()).tree
+def is_app(tree: ast.Module) -> bool:
     return finds_app(tree, unit_of(tree))
 
 
+def serves(source: str, origin: Origin | None = None) -> bool:
+    return is_app(join(parse(source), source, origin, Reading(Diagnostics(), is_app)).tree)
+
+
 def library_stages(tree: ast.Module, errors: Diagnostics, executable: bool) -> bool:
-    if finds_app(tree, unit_of(tree)):
+    if is_app(tree):
         drop_tests(tree)
     unalias_pydantic(tree, errors)
     expand_module_names(tree, errors, LIBRARIES)
@@ -157,6 +161,13 @@ def library_stages(tree: ast.Module, errors: Diagnostics, executable: bool) -> b
     return http
 
 
+def typed_dicts(tree: ast.Module, errors: Diagnostics) -> dict[str, TypedDecl]:
+    decls = lower_typed_dicts(tree, errors)
+    refuse_typed_dicts(tree, decls, errors)
+    errors.abort_if_errors()
+    return decls
+
+
 def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool, modes: Modes) -> Program:
     tree = joined.tree
     take_result_contracts(tree)
@@ -169,7 +180,7 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     regexes = lower_re(tree, errors)
     lower_urls(tree, errors)
     collect_sync(tree, errors)
-    decls = lower_typed_dicts(tree, errors)
+    decls = typed_dicts(tree, errors)
     emails = lower_emails(tree)
     share_locals(tree, errors)
     lower_sqlmodel(tree, errors)
@@ -225,7 +236,7 @@ def front_end(
     known, items, dropped = modes.size, None, set[int]()
     while True:
         errors.restart()
-        joined = join(parse(source), source, origin, errors, executable)
+        joined = join(parse(source), source, origin, Reading(errors, is_app, executable))
         items = items or Items(joined.tree)
         joined.tree.body = [node for i, node in enumerate(joined.tree.body) if i not in dropped]
         written = definition_names(walk(joined.tree))

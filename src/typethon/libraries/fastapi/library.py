@@ -2,12 +2,12 @@ from typethon.codegen.headers import header
 from typethon.libraries.fastapi.answers import EMITTERS
 from typethon.libraries.fastapi.calls import check_of, encode
 from typethon.libraries.fastapi.files import mime_function
+from typethon.libraries.fastapi.handlers import HANDLER
 from typethon.libraries.fastapi.main import web_main
 from typethon.libraries.fastapi.natives import NATIVES
 from typethon.middle.library import Derived, Emitted, Library, Support, Variant
 from typethon.middle.natives import PREFIX
 from typethon.middle.web_model import WebServer
-from typethon.web.handlers import HANDLER
 
 HTTP = ("server/url.h", "server/http_request.h", "server/proxy.h", "server/http.h", "server/stream.h")
 WEB = ("server/form.h", "server/web.h", "server/websocket.h", "server/webstream.h", "server/sse.h", "server/web_main.h")

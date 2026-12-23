@@ -2,7 +2,7 @@ import pytest
 from pydantic import AnyUrl, EmailStr, TypeAdapter, ValidationError
 
 from typethon.diagnostics.errors import CompileError
-from typethon.openapi.links import normal_email, normal_url
+from typethon.libraries.fastapi.openapi.links import normal_email, normal_url
 
 URLS = (
     "https://example.com",
