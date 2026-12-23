@@ -26,7 +26,6 @@ from typethon.codegen.c_types import (
 )
 from typethon.codegen.callables import box_functions, box_typedefs, boxes, function_structs, thunks
 from typethon.codegen.dicts import dict_functions
-from typethon.codegen.digest import digest_definitions, gzip_definitions
 from typethon.codegen.emit_frames import FrameEmitter, emitter, frame_structs
 from typethon.codegen.emit_func import FuncEmitter, Literals, value_name
 from typethon.codegen.enums import enum_functions
@@ -45,17 +44,15 @@ from typethon.codegen.headers import (
     header,
     native_headers,
 )
-from typethon.codegen.http import net_definitions
 from typethon.codegen.models import model_functions
-from typethon.codegen.password import password_definitions
-from typethon.codegen.re import pattern_functions, regex_functions, regex_uses
+from typethon.codegen.regex import pattern_functions
 from typethon.codegen.sets import set_functions, shared_functions
 from typethon.codegen.unicode import definitions
 from typethon.codegen.vtables import vtable_functions, vtable_instances, vtable_types
 from typethon.codegen.web import web_main
 from typethon.middle.datetimes import optional_definitions
 from typethon.middle.fs import FS_PREFIX
-from typethon.middle.library import Libraries
+from typethon.middle.library import Emitted, Libraries, Support
 from typethon.middle.program import INIT, Extern, Intrinsic, Program
 from typethon.middle.special import method_of
 from typethon.middle.types import (
@@ -196,13 +193,9 @@ def shows_repr(prog: Program, shown: list[Type]) -> bool:
     return STR in held or EXCEPTION in held
 
 
-def native_definitions(prog: Program, functions: list[str]) -> list[str]:
-    return [
-        *digest_definitions(functions, prog.web is not None),
-        *gzip_definitions(functions),
-        *password_definitions(functions),
-        *net_definitions(functions, any(f.asynchronous for f in prog.funcs.values())),
-    ]
+def library_support(prog: Program, functions: list[str]) -> Support:
+    waits = any(f.asynchronous for f in prog.funcs.values())
+    return prog.libraries.support(Emitted("\n".join(functions), prog.funcs, waits, prog.web is not None), prog.kept)
 
 
 def included(emitters: list[FuncEmitter]) -> list[str]:
@@ -216,7 +209,7 @@ def derived_functions(emitters: list[FuncEmitter]) -> list[str]:
 def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -> str:
     out = [
         *runtime(),
-        *prog.libraries.runtime(prog.used, partial(exception_code, prog)),
+        *prog.libraries.runtime(prog.kept, partial(exception_code, prog)),
         *map(header, optional_headers(prog, bodies)),
     ]
     out[0] = tracking(bodies) + out[0]
@@ -263,10 +256,10 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     out += frame_structs([e for e in emitters if isinstance(e, FrameEmitter)])
     functions = [e.run() for e in emitters]
     shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples, *found.unions] for item in components(t)]
-    reprs = regex_uses(prog) | ({"repr"} if shows_repr(prog, shown) or sets else set())
+    support = library_support(prog, functions)
+    reprs = support.unicode | ({"repr"} if shows_repr(prog, shown) or sets else set())
     models = [*model_functions(prog, bodies), *derived_functions(emitters)]
-    digest = native_definitions(prog, functions)
-    matching = [*regex_functions(prog), *pattern_functions(prog, functions)]
+    matching = [*support.parts, *pattern_functions(prog, functions)]
     unicode = definitions(set().union(reprs, {"repr"} if models else (), *(e.unicode for e in emitters)))
     helpers += [optional_definitions(ctype, mangle)]
     init = named.get(INIT)
@@ -281,5 +274,5 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     out += map(prototype, defs)
     out += [line for e in emitters for line in e.declarations()]
     out += [*thunks(prog, bodies, found.fns), *closures]
-    out += [*instances, *defs, *unicode, *statics, *models, *digest, *matching]
+    out += [*instances, *defs, *unicode, *statics, *models, *matching]
     return assembled([literals.definition(), *out], [*functions, *tail], prog.libraries, included(emitters))

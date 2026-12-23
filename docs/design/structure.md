@@ -346,9 +346,9 @@ D1 to D4 prove the interface, in order, and it may change only there. D5 to D11 
 | D6 `math`; `time`; `random`; `os`; `sys` with `logging`, each (p) | their folders | `math_calls.py`, `system_calls.py`, `middle/system.py`, `system_rewrite.py`, `SystemFn` | `tests/run/modules`, `bench/run.py` | done |
 | D7 `filesystem`, `pathlib`, `csv`, `io` (p) | their folders | `fs_calls.py`, `middle/fs.py`, `fs_lower.py` | `tests/run/modules` | todo |
 | D8 `datetime` (p) | its folder | `temporals.py`, `datetimes.py`, 8 `NamedT` | `tests/run`, `tests/web`, `bench/run.py` | todo |
-| D9 `re` (p) | its folder | `pattern_calls.py`, `codegen/re.py`, `regex.py`, `regex_compile.py` | `tests/compiler/test_regex.py` | todo |
-| D10 `http_client`, `httpx`, `requests`, `urllib_request`, `jwt`, `anyio` (p) | their folders | `codegen/http.py`, `CLIENT_VALUES`, `HEADER_READS` | `tests/server/test_client.py` | todo |
-| D11 `struct`, `contextlib`, `argparse`, `dataclasses`, `functools`, `collections` (p) | their folders | `dataclass_calls.py`, five modules of `expand/` | same C | todo |
+| D9 `re` (p) | its folder | `pattern_calls.py`, `codegen/re.py`, `regex.py`, `regex_compile.py` | `tests/compiler/test_regex.py` | done but for the matcher itself: `libraries/re/` holds its forms, its C and the calls a text argument picks; `middle/regex_compile.py` and `codegen/regex.py` stay until pydantic's `pattern` moves (D12) |
+| D10 `http_client`, `httpx`, `requests`, `urllib_request`, `jwt`, `anyio` (p) | their folders | `codegen/http.py`, `CLIENT_VALUES`, `HEADER_READS` | `tests/server/test_client.py` | done: `libraries/http/`, `libraries/auth/`, `libraries/anyio/`; `CLIENT_VALUES` in `middle/types.py` is left |
+| D11 `struct`, `contextlib`, `argparse`, `dataclasses`, `functools`, `collections` (p) | their folders | `dataclass_calls.py`, five modules of `expand/` | same C | done but for `collections`, whose `typeck/library_objects.py` moves with D5 |
 | D12 `pydantic`: move; codec and validators; `finish`, each | its folder | `codegen/models.py`, `dump_specs.py`, `email.py`, `url_types.py`, `Effects.hooks` | `tests/run/models`, `tests/web` | todo |
 | D13 `pydantic_settings`, `sqlmodel` (p) | their folders | two calls in `driver.py` | their tests | todo |
 | D14 `fastapi`: move; readers and writers; `entry`, each | its folder | `web_calls.py`, `codegen/web*.py`, `web_model.py`, `Program.web` | `tests/web`, `bench/web.py` | todo |

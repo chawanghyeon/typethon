@@ -27,21 +27,31 @@ from typethon.diagnostics.errors import (
     restore,
     written_names_only,
 )
-from typethon.expand.context_forms import lower_context_forms
-from typethon.expand.dataclass_funcs import lower_dataclass_functions
-from typethon.expand.dataclass_tools import lower_asdict
 from typethon.expand.decorators import expand_decorators
 from typethon.expand.enum_lower import lower_enums
 from typethon.expand.flag_lower import lower_flags
 from typethon.expand.fs_lower import lower_files
 from typethon.expand.module_names import expand_module_names
-from typethon.expand.struct_forms import lower_struct
-from typethon.expand.total_ordering import lower_total_ordering
 from typethon.items import Items
+from typethon.libraries.anyio.forms import lower_anyio
+from typethon.libraries.argparse.lower import lower_argparse
+from typethon.libraries.asyncio.shared_locals import share_locals
+from typethon.libraries.asyncio.sync import collect_sync
+from typethon.libraries.auth.hashing import expand_imports
+from typethon.libraries.auth.imports import lower_auth
+from typethon.libraries.contextlib.forms import lower_context_forms
+from typethon.libraries.dataclasses.asdict import lower_asdict
+from typethon.libraries.dataclasses.functions import lower_dataclass_functions
+from typethon.libraries.functools.ordering import lower_total_ordering
+from typethon.libraries.http.client import collect_http
 from typethon.libraries.os.forms import lower_os
 from typethon.libraries.random.objects import lower_random
+from typethon.libraries.re.module import lower_re
 from typethon.libraries.registry import LIBRARIES
+from typethon.libraries.signal.forms import lower_signals
 from typethon.libraries.sqlite3.forms import collect_sqlite
+from typethon.libraries.sqlmodel.lower import lower_sqlmodel
+from typethon.libraries.struct.forms import lower_struct
 from typethon.lowering.keywords import lower_keywords
 from typethon.lowering.lower import functions, lower_module
 from typethon.lowering.stores import Stores
@@ -65,17 +75,7 @@ from typethon.models.web import check_schema_names, finish_models
 from typethon.resolve.constant_arguments import fold_constant_arguments
 from typethon.resolve.project import Joined, Origin, join, module_origin, parse, restored_c
 from typethon.resolve.resolve import resolve_module
-from typethon.stdlib.argparse.lower import lower_argparse
-from typethon.stdlib.asyncio.anyio_forms import lower_anyio
-from typethon.stdlib.asyncio.shared_locals import share_locals
-from typethon.stdlib.asyncio.sync import collect_sync
-from typethon.stdlib.auth.hashing import expand_imports
-from typethon.stdlib.auth.imports import lower_auth
-from typethon.stdlib.http.client import collect_http
 from typethon.stdlib.library import include_library
-from typethon.stdlib.re.module import lower_re
-from typethon.stdlib.signals import lower_signals
-from typethon.stdlib.sql.sqlmodel import lower_sqlmodel
 from typethon.syntax.astutil import CoroutineNodes, definition_names
 from typethon.syntax.contracts import take_result_contracts
 from typethon.syntax.walk import walk
@@ -196,9 +196,8 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     finish_models(prog, models, errors)
     fill_schemas(prog, errors)
     prog.web = web
-    prog.regexes = regexes
     prog.stored = stores.found
-    prog.used = {name for name, uses in (("sqlite3", sqlite),) if uses}
+    prog.kept = {name: found for name, found in (("sqlite3", sqlite), ("re", regexes)) if found}
     prog.email = emails
     prog.drops_defaults |= web is not None and any(s.flags.exclude_defaults for s in web.specs)
     classes = {*prog.classes, *prog.exceptions}

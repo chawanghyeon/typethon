@@ -1,12 +1,13 @@
 import ast
+from collections.abc import Mapping
 
 from typethon.diagnostics.errors import Code, InternalError, error_at
 from typethon.lowering.builtin_lowering import NATIVES as CORE
 from typethon.middle.library import Libraries
 from typethon.middle.natives import PREFIX, lookup
-from typethon.middle.program import CallTarget, DerivedFn, Func, Inline, Intrinsic
+from typethon.middle.program import CallTarget, DerivedFn, Func, Inline, Intrinsic, Once
 from typethon.middle.types import Mode, OpaqueT, ParamT, Type, show
-from typethon.syntax.astutil import calls_hidden, dotted_name
+from typethon.syntax.astutil import access_path, calls_hidden, dotted_name, loaded
 from typethon.typeck.context import CheckContext
 from typethon.validate.syntax import Module, missing_module
 
@@ -21,6 +22,9 @@ class NativeCalls(CheckContext):
 
     def native_call(self, e: ast.Call, expected: Type | None) -> Type:
         assert isinstance(e.func, ast.Name)
+        rewritten = self.libraries.functions.get(e.func.id)
+        if rewritten is not None:
+            return rewritten(self, e, expected)
         name = e.func.id.removeprefix(PREFIX)
         derived = self.libraries.derived.get(name)
         if derived is not None and derived.check is not None:
@@ -52,6 +56,31 @@ class NativeCalls(CheckContext):
 
     def local(self, name: str) -> bool:
         return name in self.current().vars
+
+    def call_instead(self, e: ast.Call, name: str, args: list[ast.expr], keywords: list[ast.keyword]) -> Type:
+        e.func, e.args, e.keywords = loaded(name, e.func), args, keywords
+        return self.call(e)
+
+    def called_instead(self, e: ast.Call, callee: Func, args: list[ast.expr], what: str) -> Type:
+        e.func, e.args = loaded(callee.name, e.func), args
+        return self.invoke(e, callee, callee.params, what)
+
+    def is_function(self, name: str) -> bool:
+        return name in self.funcs
+
+    def named_class(self, e: ast.expr) -> str | None:
+        return e.id if isinstance(e, ast.Name) and e.id in self.classes and not self.local(e.id) else None
+
+    def dataclass_fields(self, name: str) -> Mapping[str, Type] | None:
+        found = self.classes.get(name)
+        return found.fields if found is not None and found.dataclass else None
+
+    def is_model(self, name: str) -> bool:
+        return name in self.module.model_names
+
+    def work_out_once(self, e: ast.Call, place: ast.expr, again: list[ast.expr]) -> None:
+        if any(part in self.rewrites for part in access_path(place)):
+            self.once[e] = Once([(place, *again)])
 
     @property
     def executable(self) -> bool:

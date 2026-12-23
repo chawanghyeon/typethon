@@ -100,7 +100,6 @@ from typethon.typeck.collect import (
     shadowable,
 )
 from typethon.typeck.context import LoopExits, Narrowed
-from typethon.typeck.dataclass_calls import DataclassCalls
 from typethon.typeck.dispatch import Dispatch
 from typethon.typeck.displays import Displays
 from typethon.typeck.enum_calls import EnumCalls
@@ -114,11 +113,11 @@ from typethon.typeck.narrow import Narrowing
 from typethon.typeck.native_calls import NativeCalls
 from typethon.typeck.never_returns import NeverReturns
 from typethon.typeck.operators import Operators
-from typethon.typeck.pattern_calls import PatternCalls
 from typethon.typeck.patterns import Patterns
 from typethon.typeck.places import Places
 from typethon.typeck.statements import Statements
 from typethon.typeck.typed_dict_calls import TypedCalls
+from typethon.typeck.variants import Variants
 from typethon.typeck.web_calls import WebCalls
 from typethon.validate.class_shape import base_name
 from typethon.validate.dataclass_shape import class_options
@@ -173,13 +172,12 @@ class Checker(
     NativeCalls,
     FsCalls,
     EnumCalls,
-    DataclassCalls,
     Assignments,
     Narrowing,
     LibraryObjects,
     Loops,
     Generics,
-    PatternCalls,
+    Variants,
     Callee,
     Operators,
     Displays,
@@ -934,9 +932,8 @@ class Checker(
             return self.web_call(e, expected)
         if self.is_native_call(e):
             return self.native_call(e, expected)
-        for matches, handle in ((self.is_fs_call, self.fs_call), (self.is_dataclass_call, self.dataclass_call)):
-            if matches(e):
-                return handle(e)
+        if self.is_fs_call(e):
+            return self.fs_call(e)
         self.hints[e] = expected
         self.require_concrete(e)
         if use is Mode.READ:

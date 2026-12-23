@@ -1,0 +1,77 @@
+from typethon.codegen.headers import RE_MODULE, RE_RUN_TIME, REGEX_COMPILER, header
+from typethon.codegen.intrinsics import c_string
+from typethon.codegen.regex import matcher, reads_unicode, words_table
+from typethon.codegen.unicode import table
+from typethon.libraries.re.patterns import Compiled
+from typethon.libraries.re.prelude import NATIVES
+from typethon.middle.library import Emitted, Library, Support, Variant
+from typethon.middle.regex_compile import (
+    CASED_LIMIT,
+    MAXGROUPS,
+    RUN_TIME_COMPILER,
+    RUN_TIME_PATTERN,
+    Regex,
+    case_partners,
+    cased_ranges,
+)
+
+TABLES = "tt_rx_unicode_tables"
+VARIANTS = {
+    "$re_compiled": Variant("$re_compiled_text", 0, "pattern", text=True),
+    "$re_subn_f": Variant("$re_subn_s", 1, "repl", text=True),
+    "RePattern.sub": Variant("RePattern.sub_text", 0, "repl", text=True),
+    "RePattern.subn": Variant("RePattern.subn_text", 0, "repl", text=True),
+}
+COMPILER_USES = frozenset(("repr", "isidentifier", "isalpha"))
+
+
+def program_tables(k: int, regex: Regex) -> list[str]:
+    linear = [words_table(f"tt_rx_linear_{k}", regex.linear)] if regex.linear else []
+    return [words_table(f"tt_rx_code_{k}", regex.code), *linear, names_table(k, regex)]
+
+
+def names_table(k: int, regex: Regex) -> str:
+    items = ", ".join(c_string(name)[0] for name in regex.names)
+    return f"static const char *const tt_rx_names_{k}[] = {{{items}}};"
+
+
+def program_entry(k: int, regex: Regex) -> str:
+    pattern, size = c_string(regex.pattern)
+    more = TABLES if regex.unicode else "NULL"
+    linear = f"tt_rx_linear_{k}" if regex.linear else "NULL"
+    counts = f"{size}, {regex.groups}, {regex.flags}"
+    return f"{{tt_rx_code_{k}, {linear}, {more}, {pattern}, {counts}, tt_rx_names_{k}}}"
+
+
+def flat_table(name: str, pairs: list[tuple[int, int]]) -> str:
+    return table(name, [value for pair in pairs for value in pair])
+
+
+def pattern_compiler() -> list[str]:
+    limits = f"#define TT_RP_MAXGROUPS INT64_C({MAXGROUPS})\n#define TT_RX_CASED_LIMIT {CASED_LIMIT}"
+    tables = [flat_table("tt_rx_cased", cased_ranges()), flat_table("tt_rx_partners", case_partners())]
+    return [limits, *tables, *map(header, REGEX_COMPILER)]
+
+
+def run_time_parts(emitted: Emitted, tables: bool) -> list[str]:
+    if RUN_TIME_PATTERN not in emitted.functions:
+        return []
+    more = f"#define TT_RX_MORE {TABLES if tables else 'NULL'}"
+    return [more, header(RE_RUN_TIME), *(pattern_compiler() if RUN_TIME_COMPILER in emitted.functions else [])]
+
+
+def support(emitted: Emitted) -> Support:
+    if not isinstance(emitted.kept, Compiled):
+        return Support()
+    found, compiles = emitted.kept.regexes, RUN_TIME_COMPILER in emitted.functions
+    tables = compiles or reads_unicode(found)
+    out = matcher(TABLES, tables)
+    for k, regex in enumerate(found):
+        out += program_tables(k, regex)
+    entries = [program_entry(k, regex) for k, regex in enumerate(found)] or ["{0}"]
+    out.append(f"static const tt_rx_prog tt_rx_progs[] = {{{', '.join(entries)}}};")
+    parts = [*out, header(RE_MODULE), *run_time_parts(emitted, tables)]
+    return Support(parts, COMPILER_USES if compiles else frozenset())
+
+
+LIBRARY = Library("re", NATIVES, variants=VARIANTS, support=support)

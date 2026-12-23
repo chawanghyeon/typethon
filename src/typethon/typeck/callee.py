@@ -9,7 +9,6 @@ from typethon.diagnostics.errors import (
     import_fix,
     replaced,
 )
-from typethon.expand.dataclass_tools import check_asdict
 from typethon.lowering.file_lowering import PRINT_KEYWORDS, PRINT_SHAPE
 from typethon.lowering.key_arguments import NOT_A_KEY
 from typethon.lowering.keywords import (
@@ -82,7 +81,6 @@ from typethon.middle.types import (
 from typethon.syntax.arguments import Parameters, with_defaults
 from typethon.syntax.astutil import (
     generic_name,
-    is_none,
     is_place,
     loaded,
     part_of,
@@ -134,7 +132,6 @@ KEYED_TARGETS = {
     "max": Intrinsic.MAX_BY,
 }
 KEYED_INDEXES = {"min": Intrinsic.MIN_AT, "max": Intrinsic.MAX_AT}
-HEADER_READS = ("WebHeaders.get", "HttpxHeaders.get", "RequestsHeaders.get")
 PRINT_DEFAULTS = {"sep": " ", "end": "\n"}
 
 
@@ -328,7 +325,7 @@ class Callee(ParamInference, ExceptionValues, Temporals):
         if e in self.only_read and (callee is None or callee.name == f"{name}.__init__"):
             self.copy_borrowed(e, callee)
         if callee is not None:
-            callee = self.for_text(e, callee)
+            callee = self.variant(e, callee)
             return self.invoke(e, callee, callee.params, f"`{name}`")
         return self.construct(e, name)
 
@@ -355,8 +352,7 @@ class Callee(ParamInference, ExceptionValues, Temporals):
 
     def model_call(self, e: ast.Call, name: str) -> Type:
         if name == "pydantic_dumps":
-            t, *_ = self.args(e, [(None, Mode.READ), (INT, Mode.READ), (INT, Mode.READ)], f"`{name}`")
-            check_asdict(e, t, self.classes, self.module.model_names)
+            self.args(e, [(None, Mode.READ), (INT, Mode.READ), (INT, Mode.READ)], f"`{name}`")
             self.calls[e] = Intrinsic.MODEL_DUMPS
             return STR
         text, target = e.args
@@ -480,21 +476,13 @@ class Callee(ParamInference, ExceptionValues, Temporals):
                 Fix("read it without `()`", Applicability.UNSAFE, (replaced(e, source_text(f)),)),
             )
         if callee is not None:
-            return self.user_method(e, f, self.for_text(e, self.with_default(e, callee, recv)), recv)
+            return self.user_method(e, f, self.variant(e, callee), recv)
         if f.attr not in KEYWORD_METHODS and not (isinstance(recv, DictT) and f.attr == "update"):
             no_keywords(e)
         t = self.method(e, f, recv)
         if e not in self.calls:
             self.calls[e] = Intrinsic(f.attr)
         return t
-
-    def with_default(self, e: ast.Call, callee: Func, recv: Type) -> Func:
-        if callee.name not in HEADER_READS:
-            return callee
-        given = [*e.args[1:], *(kw.value for kw in e.keywords if kw.arg == "default")]
-        var = self.named_variable(given[0]) if given else None
-        empty = not given or is_none(given[0]) or (var is not None and isinstance(var.type, OptT))
-        return callee if empty else self.method_of(recv, "get_or") or callee
 
     def deepcopy(self, e: ast.Call, f: ast.Attribute) -> Type:
         if not self.copy_module:

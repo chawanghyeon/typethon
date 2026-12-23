@@ -1,9 +1,9 @@
 from typethon.libraries.asyncio import queue
+from typethon.libraries.asyncio.prelude import NATIVES as WAITING
+from typethon.libraries.asyncio.prelude import POP, PUSH
+from typethon.libraries.asyncio.process_prelude import NATIVES as RUNNING
+from typethon.libraries.asyncio.stream_prelude import NATIVES as STREAMING
 from typethon.middle.library import Derived, Library
-from typethon.stdlib.asyncio.prelude import NATIVES as WAITING
-from typethon.stdlib.asyncio.prelude import POP, PUSH
-from typethon.stdlib.asyncio.process_prelude import NATIVES as RUNNING
-from typethon.stdlib.asyncio.stream_prelude import NATIVES as STREAMING
 
 ASYNCIO = Library(
     name="asyncio",

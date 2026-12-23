@@ -124,13 +124,9 @@ layers = [
     "callables",
     "exports",
     "generators",
-    "http",
     "models",
     "dump_specs",
     "email",
-    "password",
-    "digest",
-    "re",
     "sets",
     "vtables",
     "web",
@@ -164,36 +160,11 @@ type = "layers"
 exhaustive = true
 containers = ["typethon.expand"]
 layers = [
-    "context_forms",
     "decorators",
     "enum_lower",
     "flag_lower",
     "fs_lower",
     "module_names",
-    "struct_forms",
-    "total_ordering",
-    "dataclass_funcs",
-    "dataclass_tools",
-]
-
-[[tool.importlinter.contracts]]
-name = "typethon.libraries has no import cycle"
-type = "layers"
-exhaustive = true
-containers = ["typethon.libraries"]
-layers = [
-    "registry",
-    "asyncio",
-    "decimal",
-    "logging",
-    "math",
-    "os",
-    "random",
-    "sqlite3",
-    "sys",
-    "time",
-    "uuid",
-    "entries",
 ]
 
 [[tool.importlinter.contracts]]
@@ -249,16 +220,6 @@ containers = ["typethon.libraries.sys"]
 layers = [
     "library",
     "rewrite",
-]
-
-[[tool.importlinter.contracts]]
-name = "typethon.libraries.asyncio has no import cycle"
-type = "layers"
-exhaustive = true
-containers = ["typethon.libraries.asyncio"]
-layers = [
-    "library",
-    "queue",
 ]
 
 [[tool.importlinter.contracts]]
@@ -437,23 +398,56 @@ type = "layers"
 exhaustive = true
 containers = ["typethon.stdlib"]
 layers = [
-    "asyncio",
-    "argparse",
-    "auth",
-    "http",
-    "signals",
-    "re",
-    "sql",
     "library",
     "factories",
     "forms",
 ]
 
 [[tool.importlinter.contracts]]
-name = "typethon.stdlib.argparse has no import cycle"
+name = "typethon.libraries has no import cycle"
 type = "layers"
 exhaustive = true
-containers = ["typethon.stdlib.argparse"]
+containers = ["typethon.libraries"]
+layers = [
+    "registry",
+    "anyio",
+    "argparse",
+    "asyncio",
+    "auth",
+    "contextlib",
+    "decimal",
+    "functools",
+    "dataclasses",
+    "http",
+    "logging",
+    "math",
+    "os",
+    "random",
+    "re",
+    "signal",
+    "sqlmodel",
+    "sqlite3",
+    "struct",
+    "sys",
+    "time",
+    "uuid",
+    "entries",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.anyio has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.anyio"]
+layers = [
+    "forms",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.argparse has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.argparse"]
 layers = [
     "lower",
     "source",
@@ -462,12 +456,13 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "typethon.stdlib.asyncio has no import cycle"
+name = "typethon.libraries.asyncio has no import cycle"
 type = "layers"
 exhaustive = true
-containers = ["typethon.stdlib.asyncio"]
+containers = ["typethon.libraries.asyncio"]
 layers = [
-    "anyio_forms",
+    "library",
+    "queue",
     "shared_locals",
     "sync",
     "stream_forms",
@@ -478,23 +473,65 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "typethon.stdlib.auth has no import cycle"
+name = "typethon.libraries.auth has no import cycle"
 type = "layers"
 exhaustive = true
-containers = ["typethon.stdlib.auth"]
+containers = ["typethon.libraries.auth"]
 layers = [
+    "library",
     "imports",
     "hashing",
     "jwt_prelude",
     "password_prelude",
+    "password_tables",
+    "digest_tables",
 ]
 
 [[tool.importlinter.contracts]]
-name = "typethon.stdlib.http has no import cycle"
+name = "typethon.libraries.contextlib has no import cycle"
 type = "layers"
 exhaustive = true
-containers = ["typethon.stdlib.http"]
+containers = ["typethon.libraries.contextlib"]
 layers = [
+    "forms",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.dataclasses has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.dataclasses"]
+layers = [
+    "library",
+    "functions",
+    "asdict",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.functools has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.functools"]
+layers = [
+    "ordering",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.struct has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.struct"]
+layers = [
+    "forms",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.http has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.http"]
+layers = [
+    "library",
     "client",
     "requests_prelude",
     "httpx_prelude",
@@ -502,30 +539,41 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
-name = "typethon.stdlib.re has no import cycle"
+name = "typethon.libraries.re has no import cycle"
 type = "layers"
 exhaustive = true
-containers = ["typethon.stdlib.re"]
+containers = ["typethon.libraries.re"]
 layers = [
+    "library",
     "module",
+    "run_time",
     "matches",
     "flow",
     "patterns",
     "groups",
-    "run_time",
     "prelude",
 ]
 
 [[tool.importlinter.contracts]]
-name = "typethon.stdlib.sql has no import cycle"
+name = "typethon.libraries.signal has no import cycle"
 type = "layers"
 exhaustive = true
-containers = ["typethon.stdlib.sql"]
+containers = ["typethon.libraries.signal"]
 layers = [
-    "sqlmodel",
+    "library",
+    "forms",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.sqlmodel has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.sqlmodel"]
+layers = [
+    "lower",
     "sites",
-    "query",
     "source",
+    "query",
     "tables",
 ]
 
@@ -557,7 +605,6 @@ layers = [
     "check",
     "awaits",
     "callee",
-    "dataclass_calls",
     "dispatch",
     "displays",
     "fstrings",
@@ -567,7 +614,7 @@ layers = [
     "generics",
     "library_objects",
     "loops",
-    "pattern_calls",
+    "variants",
     "method_values",
     "function_values",
     "native_calls",

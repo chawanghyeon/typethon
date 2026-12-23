@@ -1,6 +1,6 @@
 import ast
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Protocol
 
@@ -19,6 +19,7 @@ ConstantValue = int | float | str
 
 class Site(Protocol):
     arguments: dict[ast.Call, list[ast.expr]]
+    types: dict[ast.expr, Type]
 
     @property
     def executable(self) -> bool: ...
@@ -46,6 +47,20 @@ class Site(Protocol):
     def template(self, e: ast.Call, c: str) -> None: ...
 
     def derive(self, e: ast.Call, name: str) -> None: ...
+
+    def call_instead(self, e: ast.Call, name: str, args: list[ast.expr], keywords: list[ast.keyword]) -> Type: ...
+
+    def is_function(self, name: str) -> bool: ...
+
+    def named_class(self, e: ast.expr) -> str | None: ...
+
+    def dataclass_fields(self, name: str) -> Mapping[str, Type] | None: ...
+
+    def is_model(self, name: str) -> bool: ...
+
+    def read_again(self, place: ast.expr) -> ast.expr: ...
+
+    def work_out_once(self, e: ast.Call, place: ast.expr, again: list[ast.expr]) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -79,6 +94,29 @@ CallCheck = Callable[[Site, ast.Call, Type | None], Type]
 class Derived:
     emit: Callable[[DerivedCall], CText]
     check: CallCheck | None = None
+
+
+@dataclass(frozen=True)
+class Emitted:
+    text: str
+    functions: Collection[str]
+    asynchronous: bool
+    served: bool
+    kept: object = None
+
+
+@dataclass(frozen=True)
+class Support:
+    parts: Sequence[str] = ()
+    unicode: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class Variant:
+    name: str
+    position: int
+    parameter: str
+    text: bool = False
 
 
 @dataclass(frozen=True)
@@ -121,6 +159,8 @@ class Library:
     handles: Mapping[str, Handle] = field(default_factory=dict)
     refused: Mapping[str, str] = field(default_factory=dict)
     lower: Callable[[Lowering], FunctionRewrite] | None = None
+    variants: Mapping[str, Variant] = field(default_factory=dict)
+    support: Callable[[Emitted], Support] | None = None
     headers: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     runtime: Callable[[ErrorNumber], list[str]] | None = None
 
@@ -177,6 +217,14 @@ class Libraries:
     def refused(self) -> Mapping[str, str]:
         return {path: found for library in self.known for path, found in library.refused.items()}
 
+    @cached_property
+    def variants(self) -> Mapping[str, Variant]:
+        return {name: found for library in self.known for name, found in library.variants.items()}
+
+    def support(self, emitted: Emitted, kept: Mapping[str, object]) -> Support:
+        made = [lib.support(replace(emitted, kept=kept.get(lib.name))) for lib in self.known if lib.support is not None]
+        return Support([part for s in made for part in s.parts], frozenset().union(*(s.unicode for s in made)))
+
     def rewrites(self, given: Lowering) -> list[FunctionRewrite]:
         return [lib.lower(given) for lib in self.known if lib.lower is not None and lib.name in given.imported]
 
@@ -184,7 +232,7 @@ class Libraries:
         files = [item for library in self.known for item in library.headers.items()]
         return [name for name, marks in files if any(mark in text for mark in marks)]
 
-    def runtime(self, used: set[str], number: ErrorNumber) -> list[str]:
+    def runtime(self, used: Collection[str], number: ErrorNumber) -> list[str]:
         return [
             part
             for library in self.known

@@ -10,7 +10,7 @@ the packages below it in this order:
 | `backend.py`, `cli.py`, `serve.py`, `driver.py`, `items.py` | entry points and the driver that runs the stages | `rustc_driver`, `rustc_interface` |
 | `libraries/` | one folder per library: its typethon source, the calls it types and the C it writes from their types, named in one table | `rustc_builtin_macros`, CPython `Modules/` |
 | `typeck/` | types and use modes of every expression | `rustc_hir_typeck`, Clang `lib/Sema` |
-| `stdlib/` | standard library modules and packages rewritten at compile time, one folder per module | `rustc_builtin_macros` |
+| `stdlib/` | the library written in typethon, added to the program that names it | `rustc_builtin_macros` |
 | `codegen/` | MIR to C | `rustc_codegen_ssa`, `mypyc/codegen` |
 | `lowering/` | desugaring before names are resolved | `rustc_ast_lowering` |
 | `mir/` | MIR, its construction, the borrow checker and the passes over it | `rustc_mir_build`, `rustc_borrowck`, `rustc_mir_transform` |
@@ -58,12 +58,37 @@ One folder per library. A library is a `Library` of `middle/library.py`, listed 
 
 ### `libraries/asyncio/`
 
-The queue of `asyncio`; the rest is still in `stdlib/asyncio/`.
+The locks, queues, streams, processes and shared objects of `asyncio`.
 
 | module | stage | modeled on |
 |---|---|---|
 | `libraries/asyncio/library.py` | what `asyncio` gives the compiler | |
 | `libraries/asyncio/queue.py` | `sync_push` and `sync_pop`: their types, and the C of one pair for each item type of a queue: move the item into the block's ring buffer, with the drop of its type for the items left at the end, and out again | |
+| `libraries/asyncio/shared_locals.py` | after `libraries/asyncio/sync.py`: a local list, dict, set or object that a task created in the function also reads (passed to a coroutine that the function goes on using the object after, or read by a nested `async def` that `create_task` runs) as a slot of a hidden module table `AsyncioCellsN`, with a holder count in `AsyncioCountN`; the owner and each task callee (a copy of it, wrapped in `try`/`finally`) hold the slot and release it at the end, the last release clears and recycles it; a method that runs as a task, or that starts one of `self`, is copied the same way as a function that takes the slot as `self`, with each lock, queue or stream field it awaits read into a local first; so every read and write goes through the module-value rules that already let tasks share a module value | Rust `Rc<RefCell<T>>`, Johnsson's lambda lifting |
+| `libraries/asyncio/sync.py` | `asyncio.Lock`, `Event`, `Condition`, `Semaphore`, `BoundedSemaphore`, `Queue`, `QueueFull`, `QueueEmpty` and `timeout` before the web stages: each name written as the class of the prelude it stands for, with the forms of `stream_forms.py` and `loop_forms.py`, `asyncio.timeout(s)` as `AsyncioTimeout(float(s))`, `gather(*[f(x) for x in xs])` as a `gather` of `create_task(f(x))` in a list, and the classes the program names put after the imports | CPython `Lib/asyncio/locks.py`, `queues.py`, `timeouts.py` |
+| `libraries/asyncio/prelude.py` | the classes that port `locks.py`, `queues.py` and `timeouts.py` line by line over a few native calls on one shared block, `runtime/aio/sync.h`: its waiter list, its two counters and the items of a queue; a waiter is a future of the loop that a wake-up, a cancel or the end of the wait marks | CPython `Lib/asyncio/locks.py`, `queues.py`, `timeouts.py` |
+| `libraries/asyncio/stream_forms.py` | `asyncio.open_connection`, `asyncio.start_server` and `get_extra_info`, part of the rewrite of `libraries/asyncio/sync.py`: a `start_server` call becomes a nested coroutine that listens and one that accepts, which starts the handler as a task for each connection, and `async with await asyncio.start_server(...) as s` an assignment and an `async with s` | CPython `Lib/asyncio/streams.py` |
+| `libraries/asyncio/loop_forms.py` | `asyncio.get_running_loop`, `loop.add_signal_handler`, whose function and arguments become one function value of the signal, `loop.create_task` as `asyncio.create_task`, and `create_subprocess_exec`, `create_subprocess_shell` and the names of `asyncio.subprocess` | CPython `Lib/asyncio/unix_events.py`, `subprocess.py` |
+| `libraries/asyncio/stream_prelude.py` | `StreamReader`, `StreamWriter`, `Server` and their exceptions, written in typethon over the native calls of `runtime/aio/streams.h` (one connection or pipe: its buffers, limits and close) and `runtime/aio/listen.h` (the listening sockets and the connections not yet taken) | CPython `Lib/asyncio/streams.py`, `selector_events.py`, `base_events.py` `Server` |
+| `libraries/asyncio/process_prelude.py` | the event loop object with its signal handlers, over `runtime/aio/signals.h`, and `Process`, over `runtime/aio/children.h`, which starts a child with `system/process.h`, reaps it on SIGCHLD and kills it when the loop closes | CPython `Lib/asyncio/unix_events.py`, `base_subprocess.py`, `subprocess.py` |
+
+### `libraries/contextlib/`
+
+`contextlib`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/contextlib/forms.py` | before everything else: `with contextlib.suppress(...)`, `nullcontext`, `closing` and `redirect_stdout` into the `try` each means, and `io.StringIO`, `io.BytesIO` and `TextIO` read as the classes of the `io` library | CPython `Lib/contextlib.py`, `rustc_ast_lowering` |
+
+### `libraries/dataclasses/`
+
+`dataclasses`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/dataclasses/library.py` | the hidden calls of `replace`, `astuple`, `fields`, `is_dataclass` and `asdict`: `replace` as the constructor call with the old field read for each field not given, the others as calls of the functions `libraries/dataclasses/functions.py` wrote, and the check that the fields `asdict` writes are ones CPython's `asdict` and the JSON writer agree on | CPython `Lib/dataclasses.py` |
+| `libraries/dataclasses/functions.py` | `replace`, `astuple`, `fields` and `is_dataclass` of `dataclasses`: each call becomes a hidden call the checker resolves by the class of its argument, with the functions `C__astuple` and `C__fields` written for each dataclass | CPython `Lib/dataclasses.py` |
+| `libraries/dataclasses/asdict.py` | `asdict(obj)` as the `JsonValue` that `pydantic_dumps` writes | CPython `Lib/dataclasses.py` `asdict` |
 
 ### `libraries/decimal/`
 
@@ -73,6 +98,14 @@ The queue of `asyncio`; the rest is still in `stdlib/asyncio/`.
 |---|---|---|
 | `libraries/decimal/library.py` | `Decimal(...)`, its methods, `quantize` with its rounding name, the names `decimal` provides and its C headers | CPython `Lib/_pydecimal.py` |
 | `libraries/decimal/type.py` | the type `Decimal`: what each operator, comparison and conversion gives and its C, its format spec, and the limits a model field checks | CPython `Lib/_pydecimal.py`, pydantic-core `decimal.rs` |
+
+### `libraries/functools/`
+
+`functools`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/functools/ordering.py` | `@total_ordering` as the `__le__`, `__gt__` and `__ge__` that `functools` builds from `__lt__` and `==` | CPython `Lib/functools.py` |
 
 ### `libraries/logging/`
 
@@ -127,6 +160,14 @@ The queue of `asyncio`; the rest is still in `stdlib/asyncio/`.
 | `libraries/sqlite3/rows.py` | the C of a program that imports `sqlite3`: the `#define`s of its exception codes, the packing of each parameter type and the check and building of each row type | |
 | `libraries/sqlite3/prelude.py` | `Connection`, `Cursor`, the exception hierarchy and `connect`, written in typethon over a few native handle calls | CPython `Modules/_sqlite` |
 
+### `libraries/struct/`
+
+`struct`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/struct/forms.py` | `struct.pack`, `unpack`, `unpack_from`, `iter_unpack`, `calcsize` and `Struct` with a format written out: the layout worked out at compile time with CPython's `struct`, and one typed function per format that reads and writes the bytes | CPython `Modules/_struct.c` |
+
 ### `libraries/sys/`
 
 `sys`.
@@ -152,6 +193,87 @@ The queue of `asyncio`; the rest is still in `stdlib/asyncio/`.
 |---|---|---|
 | `libraries/uuid/library.py` | the type `UUID`, its comparisons, conversions and `hex`, and `UUID(...)`, `uuid4` and `uuid5` | CPython `Lib/uuid.py` |
 
+### `libraries/anyio/`
+
+`anyio`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/anyio/forms.py` | before everything else: `import anyio` and each `anyio.sleep(...)` written as `asyncio.sleep(...)`, and a refusal that names every other `anyio` name | anyio `_core/_synchronization.py` `sleep` |
+
+### `libraries/argparse/`
+
+`argparse`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/argparse/lower.py` | `import argparse` before the library is added: the parsers read at compile time, each `parse_args`, `error`, `print_help` and `format_help` call rewritten to the generated functions, a field that only some commands require read as given where the program tests the command, `argparse.Namespace` and `argparse.ArgumentTypeError` written as the classes that stand for them | CPython `Lib/argparse.py`, `rustc_ast_lowering` |
+| `libraries/argparse/source.py` | the tables of actions and parsers as typethon source, the help, usage and version texts that CPython's `argparse` formats at 80 columns, one class of typed fields per command line and the function that fills it from what the run-time scan found | CPython `Lib/argparse.py` `_get_formatter`, `Namespace` |
+| `libraries/argparse/collect.py` | the builder statements of each parser (`ArgumentParser`, `add_argument`, groups, subparsers, `set_defaults`), read from literals into real `argparse` objects of the running CPython, so it checks them and fills in their defaults and destinations, and removed from the program | CPython `Lib/argparse.py` |
+| `libraries/argparse/run.py` | the run-time scan of a command line as typethon source: prefix abbreviations, `--opt=value`, clusters, `--`, negative numbers, `nargs`, sub-commands, mutually exclusive groups, the messages and exit code 2 of `ArgumentParser.error` | CPython `argparse.py` `_parse_known_args`, `consume_optional`, `_get_values` |
+
+### `libraries/auth/`
+
+`hashlib`, `hmac`, `secrets`, `base64`, JWT and password libraries.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/auth/library.py` | what `hashlib`, `hmac`, `secrets`, `base64`, the gzip layer, JWT and the password libraries give the compiler | |
+| `libraries/auth/imports.py` | after `libraries/auth/hashing.py`: the `jwt`, `jose`, `pwdlib`, `passlib` and `bcrypt` imports of a program, in every spelling (`import jwt`, `from jwt.exceptions import InvalidTokenError`, `from jose import JWTError, jwt`, `import x as y`): each name used is replaced by the function or class of the typethon source that stands for it, that source is added after the imports, a literal `algorithm` that is not HS256, HS384 or HS512 and a `PasswordHash` or `CryptContext` of a kind typethon lacks are rejected, and `exp`, `iat` and `nbf` given as a `datetime` are written as whole seconds; returns whether `JsonValue` is needed | PyJWT `api_jwt.py`, python-jose `jwt.py`, pwdlib `PasswordHash`, passlib `CryptContext`, `rustc_ast_lowering` |
+| `libraries/auth/hashing.py` | the `hashlib`, `hmac`, `secrets` and `base64` imports of a program: each module written as typethon source that calls the typed C functions of `crypto/digest.h`, and each `hashlib.sha256` or `hmac.new` name in the program replaced by the function that stands for it | CPython `Lib/hashlib.py`, `Lib/hmac.py`, `Lib/base64.py` |
+| `libraries/auth/jwt_prelude.py` | the typethon source of PyJWT and python-jose over the natives of `crypto/digest.h`: the compact signed token with PyJWT's separators and key order, `decode` with the order of PyJWT's checks (segments, header, signature, payload, `require`, `iat`, `nbf`, `exp`, `iss`, `aud`, `sub`, `jti`), its messages and its exception classes, and the `jwt_seconds` native that makes a `datetime` whole seconds | PyJWT `api_jws.py`, `api_jwt.py`, `exceptions.py`, python-jose `jwt.py` |
+| `libraries/auth/password_prelude.py` | the typethon source of `bcrypt`, `pwdlib` (`PasswordHash`, `Argon2Hasher`, `BcryptHasher`) and `passlib.context.CryptContext`: the `$2b$` and `$argon2id$` strings, their parsing and the constant-time comparison, over the natives of `crypto/bcrypt.h` and `crypto/argon2.h` | bcrypt, pwdlib `password_hash.py`, passlib `context.py`, argon2-cffi |
+| `libraries/auth/password_tables.py` | the tables `crypto/bcrypt.h` and `crypto/argon2.h` read, computed when a program needs them: the 1042 words of the Blowfish P-array and S-boxes, which are the hexadecimal digits of pi by Machin's formula, and BLAKE2b's initial words from the square roots of the first primes; the headers are emitted only for a program that calls `tt_bcrypt_` or `tt_argon2_`, and `crypto/jwt_time.h` only where a `datetime` becomes seconds | OpenBSD `bcrypt.c`, `blowfish.c`, RFC 9106, RFC 7693 |
+| `libraries/auth/digest_tables.py` | the tables `crypto/digest.h` reads, the SHA and MD5 constants computed from the first primes and from sines, emitted before the header and only for a program that calls it, and `system/gzip.h`, which includes `zlib.h` and makes the driver link `-lz`, emitted only for a program that calls `tt_gzip_compress`, and `system/gzip_stream.h`, which holds the deflater of a live answer behind the function pointers of `tt_deflate` and is emitted only for a program that calls `tt_gzip_live` | CPython `Modules/_hashopenssl.c`, `Modules/zlibmodule.c` |
+
+### `libraries/http/`
+
+`httpx`, `requests` and `urllib.request`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/http/library.py` | the headers of the HTTP client (`client/http_tls.h`, `client/http_decode.h`, `client/http_cookies.h` (the cookie store), `client/http_client.h`, `client/http_calls.h`, and `client/http_async.h` for a program with an `async def`), emitted only where the generated C calls a `tt_net_` function | CPython `Modules/_ssl.c`, `Lib/http/client.py`, `Lib/http/cookiejar.py` |
+| `libraries/http/client.py` | `import httpx`, `import requests` and `import urllib.request`, before the library: removes the imports, writes each `httpx.NAME`, `requests.NAME` and `urlopen` as the class or function the prelude holds, refuses a name it does not have and a program that uses two of the three, and puts the prelude after the imports | PyO3's module registration |
+| `libraries/http/requests_prelude.py` | `requests.get`, `Session`, `Response` and its exceptions, and `urllib.request.urlopen` with `URLError` and `HTTPError`, written in typethon over the same send | `requests/api.py`, `sessions.py`, `models.py`, CPython `Lib/urllib/request.py` |
+| `libraries/http/httpx_prelude.py` | `httpx.Client`, `AsyncClient`, `Response`, `Headers`, `get` and the other verbs, and the exception tree, written in typethon with httpx's messages | `httpx/_client.py`, `_models.py`, `_exceptions.py` |
+| `libraries/http/prelude.py` | the typed calls of the client's C (`natives`), and the typethon source every HTTP module shares: the raw result, the encoding of parameters, forms, JSON and cookies, and the blocking and the `async` send | `httpx/_client.py`, `httpx/_urlparse.py` |
+
+### `libraries/re/`
+
+`re`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/re/library.py` | the C of a program that imports `re`: `text/regex.h`, the table of its patterns and `text/re_module.h`, which runs a scan of a string for the prelude; for a program with patterns built at run time also `text/re_run_time.h`, the case tables of the running CPython, `text/regex_parse.h` and `text/regex_build.h` | CPython `Modules/_sre` |
+| `libraries/re/module.py` | `import re`: each call of `re` or of a pattern rewritten to the prelude function of its group count, the prelude added after the imports; a call whose pattern or flags only the running program knows goes to `libraries/re/run_time.py` | CPython `Lib/re/__init__.py`, `rustc_ast_lowering` |
+| `libraries/re/matches.py` | `m.group(1)`, `m["name"]`, `m.groups()` and `m.groupdict()` of a match whose pattern is known, written as the calls that give a `str` for a group every match has, and `a, b = m.groups()` as a tuple of known length | |
+| `libraries/re/flow.py` | which patterns the match in each variable may come from: a walk in the order of execution that joins the branches of `if`, loops, `try` and `match`, with the parameters of functions that only calls with a known match reach, repeated until nothing changes | `rustc_mir_dataflow` |
+| `libraries/re/patterns.py` | each pattern, given as a literal or a module constant, compiled once with its flags, and the pattern and arguments a call of `re` names | CPython `Lib/re/__init__.py` |
+| `libraries/re/groups.py` | the groups that take part in every match of a pattern: not under a repeat that may run zero times, an alternation, a conditional group or a negative look-around | CPython `Lib/re/_parser.py` |
+| `libraries/re/run_time.py` | calls of `re` whose pattern, flags or template is known only when the program runs, as calls of `$re_compiled(pattern, flags)`; which of the two preludes a program gets; and the larger one, whose `Pattern` holds a pattern number or a `bytes` of the words that `text/regex_build.h` made, whose `re.error` has `msg`, `pattern`, `pos`, `lineno` and `colno`, and which reads templates | CPython `Lib/re/__init__.py`, `_parser.py` `parse_template` |
+| `libraries/re/prelude.py` | `Match`, `Pattern` and the functions that find, split and replace, written in typethon over the four functions of `text/re_module.h`, and the typed C functions of both preludes | CPython `Lib/re/__init__.py`, `Modules/_sre` |
+
+### `libraries/signal/`
+
+`signal`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/signal/library.py` | what `signal` gives the compiler | |
+| `libraries/signal/forms.py` | `import signal`: each signal as its number, `raise_signal` and `signal.signal` with `SIG_IGN` or `SIG_DFL` as calls of `runtime/system/signals.h`, and a function as the handler refused | CPython `Lib/signal.py`, `Modules/signalmodule.c` |
+
+### `libraries/sqlmodel/`
+
+`sqlmodel`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/sqlmodel/lower.py` | `from sqlmodel import ...` before `collect_sqlite`: each `SQLModel` class becomes a `BaseModel` without its `table=True` and SQL-only `Field` keywords, the columns of each table are read from its merged fields, and the generated code is put in the module | SQLModel `main.py` `SQLModelMetaclass` |
+| `libraries/sqlmodel/sites.py` | each call that reaches a session, `session.get`, `session.exec`, `session.add`, `session.delete`, `session.refresh`, `create_engine` and `SQLModel.metadata.create_all`, written as a call of the generated functions, and the error for a changed object that is never added; the values a query kept in a variable reads are worked out where it is built | SQLAlchemy `orm/session.py` |
+| `libraries/sqlmodel/query.py` | a `select(Hero).where(...).order_by(...).offset(...).limit(...)` chain as SQL text with `?` marks and the expressions bound to them, worked out at compile time | SQLAlchemy `sql/elements.py` operators, `sql/compiler.py` |
+| `libraries/sqlmodel/source.py` | the typethon source of `Session` and `create_engine`'s engine, and for each table the methods `sql_add`, `sql_refresh`, `sql_delete` and the functions that run a query and read its rows into the class | SQLAlchemy `orm/session.py`, `orm/loading.py` |
+| `libraries/sqlmodel/tables.py` | a table's columns, their SQL types, primary key, index, unique and foreign key, the order tables are created in, and the `CREATE TABLE` and `CREATE INDEX` text | SQLAlchemy `schema.py`, `sqltypes.py` |
+
 ### `typeck/`
 
 Types and use modes of every expression, as side tables (`rustc_hir_typeck`, Clang `lib/Sema`).
@@ -163,7 +285,6 @@ Types and use modes of every expression, as side tables (`rustc_hir_typeck`, Cla
 | `typeck/any_values.py` | an `Any` once a test tells its kind: `isinstance(x, dict)`, a tuple or union of kinds and `type(x) is int` as a call of `JsonValue.is_kind`, the type a name holds where the test is true, kept in the same `narrowed` table as a union member, the read of that name as the type, and the reads that stay on the JSON text (`x["k"]`, `len(x)`, `x is None`, `print(x)`, a change in place), mixed into the checker | mypy `binder.py` |
 | `typeck/awaits.py` | `await`, `anext` and `aclose` of an async generator, `asyncio.sleep`, `create_task`, `gather`, `wait_for` and the methods of a task: a coroutine is only awaited or handed to a task, and a task takes owned or copied parameters only, mixed into the checker | `rustc_hir_typeck` `check_expr_await` |
 | `typeck/callee.py` | calls of functions, constructors, builtins and user methods, mixed into the checker | `rustc_hir_typeck::callee` |
-| `typeck/dataclass_calls.py` | the hidden calls of `replace`, `astuple`, `fields` and `is_dataclass`: `replace` as the constructor call with the old field read for each field not given, the others as calls of the functions `expand/dataclass_funcs.py` wrote, mixed into the checker | `rustc_hir_typeck::callee` |
 | `typeck/dispatch.py` | which subclass objects stand in for a base: where an object is boxed or lent as its base, the fields each needs, the methods each call on a base reaches, and the subclass or union type each `isinstance` test narrows to, mixed into the checker | `rustc_hir_typeck::coercion` unsizing to `dyn Trait` |
 | `typeck/displays.py` | list, set, dict and tuple displays and comprehensions, a display with `*` or `**` as steps that add each part to the new value, mixed into the checker | `rustc_hir_typeck::expr` `check_expr_array` |
 | `typeck/enum_calls.py` | a method, property or field of an enum member as a call of the function `expand/enum_lower.py` lifted out of the class, and `str(m)`, `print(m)` and an f-string field of a member whose enum defines `__str__` as a call of it, mixed into the checker | `rustc_hir_typeck::method` |
@@ -172,7 +293,7 @@ Types and use modes of every expression, as side tables (`rustc_hir_typeck`, Cla
 | `typeck/generics.py` | generic functions, methods and classes: the type each call's arguments give each type variable, and the copy of the function, method or class lowered, resolved and checked for those types, so later stages see only plain functions and classes | rustc monomorphization, `rustc_infer` unification |
 | `typeck/library_objects.py` | an object of a `collections` class where the program iterates it or looks up a key its loop just gave: the list or dict it holds, read in its place, mixed into the checker | |
 | `typeck/loops.py` | `for` loops and `next`: what each iterable or iterator yields and how the loop variables bind | |
-| `typeck/pattern_calls.py` | a call of `re` that takes a compiled pattern or a text, a function or a template: the prelude function for the one the argument is, picked by its type, mixed into the checker | `rustc_hir_typeck::method` |
+| `typeck/variants.py` | a call of a library function that has another definition for an argument that is a text, or that is not `None`: the definition the argument picks by its type, mixed into the checker | `rustc_hir_typeck::method` |
 | `typeck/method_values.py` | a class, an enum, a builtin, `Class.method`, `str.upper` or `obj.method` where a `Callable[...]` is expected: a function of its own that calls it, made when the expression is checked, with the object a bound method belongs to as its first captured variable, mixed into the checker | `rustc_hir_typeck::closure`, Python bound methods |
 | `typeck/function_values.py` | nested functions, lambdas and `Callable[...]` parameters: the signature of each lifted function, a function passed as a value and a call of a parameter, mixed into the checker | `rustc_hir_typeck::closure` |
 | `typeck/native_calls.py` | the `$native_...` calls, the calls of a module's functions (`math.sqrt`) and the methods a library types: the C function of `Libraries` whose argument types fit, or the library's own check of a call whose C depends on its types, mixed into the checker | `rustc_hir_typeck::callee` |
@@ -198,88 +319,13 @@ Types and use modes of every expression, as side tables (`rustc_hir_typeck`, Cla
 
 ### `stdlib/`
 
-The parts of the standard library and of its replacements that the compiler rewrites, one folder per module (`rustc_builtin_macros`).
+The library written in typethon, added to the program (`rustc_builtin_macros`).
 
 | module | stage | modeled on |
 |---|---|---|
-| `stdlib/signals.py` | `import signal`: each signal as its number, `raise_signal` and `signal.signal` with `SIG_IGN` or `SIG_DFL` as calls of `runtime/system/signals.h`, and a function as the handler refused | CPython `Lib/signal.py`, `Modules/signalmodule.c` |
 | `stdlib/library.py` | the standard library written in typethon: each `from itertools import chain` or `import itertools` is replaced by the definitions of `src/typethon/library/` the program names and those they use, renamed so none meets the program's names, with every position before line one so no message points into them; a call of `islice`, `accumulate`, `zip_longest`, `groupby` or `reduce` picks the definition for its arguments, and the forms below `stdlib/forms.py` make are written in place of the call; a `tomllib.loads` call becomes `json.loads` of the library's JSON text, a `cfg.write(f)` of a `ConfigParser` variable becomes `f.write(cfg.format_ini())`, and `tomllib.load(f)` becomes `loads` of `f.read().decode()`; a name that cannot be given is refused with its reason | rustc's `std` crate, whose items a program reaches by `use` and which compiles with it |
 | `stdlib/factories.py` | the factory of each `defaultdict(...)`: a builtin or library class, a class, a function or a lambda of the module, found before the rewrite so an annotation `defaultdict[K, V]` picks the factory whose value type it names, with a lambda's type read from its literal, class call or nested `defaultdict`, and the value type's free parts bound by matching | Python `defaultdict`, rustc's trait selection by type |
 | `stdlib/forms.py` | the forms the library is not a plain function for: `itemgetter`, `attrgetter` and `partial` of literals as lambdas, a `@cache` or `@lru_cache(maxsize=None)` function as a wrapper over a table of its results and the function itself, and `defaultdict` as a copy of one template class for each kind of value, with the default written in place of `made()` | Rust `macro_rules!` expansion, C++ class templates |
-
-### `stdlib/asyncio/`
-
-The locks, queues and shared objects of `asyncio`, and `anyio`.
-
-| module | stage | modeled on |
-|---|---|---|
-| `stdlib/asyncio/anyio_forms.py` | before everything else: `import anyio` and each `anyio.sleep(...)` written as `asyncio.sleep(...)`, and a refusal that names every other `anyio` name | anyio `_core/_synchronization.py` `sleep` |
-| `stdlib/asyncio/shared_locals.py` | after `stdlib/asyncio/sync.py`: a local list, dict, set or object that a task created in the function also reads (passed to a coroutine that the function goes on using the object after, or read by a nested `async def` that `create_task` runs) as a slot of a hidden module table `AsyncioCellsN`, with a holder count in `AsyncioCountN`; the owner and each task callee (a copy of it, wrapped in `try`/`finally`) hold the slot and release it at the end, the last release clears and recycles it; a method that runs as a task, or that starts one of `self`, is copied the same way as a function that takes the slot as `self`, with each lock, queue or stream field it awaits read into a local first; so every read and write goes through the module-value rules that already let tasks share a module value | Rust `Rc<RefCell<T>>`, Johnsson's lambda lifting |
-| `stdlib/asyncio/sync.py` | `asyncio.Lock`, `Event`, `Condition`, `Semaphore`, `BoundedSemaphore`, `Queue`, `QueueFull`, `QueueEmpty` and `timeout` before the web stages: each name written as the class of the prelude it stands for, with the forms of `stream_forms.py` and `loop_forms.py`, `asyncio.timeout(s)` as `AsyncioTimeout(float(s))`, `gather(*[f(x) for x in xs])` as a `gather` of `create_task(f(x))` in a list, and the classes the program names put after the imports | CPython `Lib/asyncio/locks.py`, `queues.py`, `timeouts.py` |
-| `stdlib/asyncio/prelude.py` | the classes that port `locks.py`, `queues.py` and `timeouts.py` line by line over a few native calls on one shared block, `runtime/aio/sync.h`: its waiter list, its two counters and the items of a queue; a waiter is a future of the loop that a wake-up, a cancel or the end of the wait marks | CPython `Lib/asyncio/locks.py`, `queues.py`, `timeouts.py` |
-| `stdlib/asyncio/stream_forms.py` | `asyncio.open_connection`, `asyncio.start_server` and `get_extra_info`, part of the rewrite of `stdlib/asyncio/sync.py`: a `start_server` call becomes a nested coroutine that listens and one that accepts, which starts the handler as a task for each connection, and `async with await asyncio.start_server(...) as s` an assignment and an `async with s` | CPython `Lib/asyncio/streams.py` |
-| `stdlib/asyncio/loop_forms.py` | `asyncio.get_running_loop`, `loop.add_signal_handler`, whose function and arguments become one function value of the signal, `loop.create_task` as `asyncio.create_task`, and `create_subprocess_exec`, `create_subprocess_shell` and the names of `asyncio.subprocess` | CPython `Lib/asyncio/unix_events.py`, `subprocess.py` |
-| `stdlib/asyncio/stream_prelude.py` | `StreamReader`, `StreamWriter`, `Server` and their exceptions, written in typethon over the native calls of `runtime/aio/streams.h` (one connection or pipe: its buffers, limits and close) and `runtime/aio/listen.h` (the listening sockets and the connections not yet taken) | CPython `Lib/asyncio/streams.py`, `selector_events.py`, `base_events.py` `Server` |
-| `stdlib/asyncio/process_prelude.py` | the event loop object with its signal handlers, over `runtime/aio/signals.h`, and `Process`, over `runtime/aio/children.h`, which starts a child with `system/process.h`, reaps it on SIGCHLD and kills it when the loop closes | CPython `Lib/asyncio/unix_events.py`, `base_subprocess.py`, `subprocess.py` |
-
-### `stdlib/argparse/`
-
-`argparse`.
-
-| module | stage | modeled on |
-|---|---|---|
-| `stdlib/argparse/lower.py` | `import argparse` before the library is added: the parsers read at compile time, each `parse_args`, `error`, `print_help` and `format_help` call rewritten to the generated functions, a field that only some commands require read as given where the program tests the command, `argparse.Namespace` and `argparse.ArgumentTypeError` written as the classes that stand for them | CPython `Lib/argparse.py`, `rustc_ast_lowering` |
-| `stdlib/argparse/source.py` | the tables of actions and parsers as typethon source, the help, usage and version texts that CPython's `argparse` formats at 80 columns, one class of typed fields per command line and the function that fills it from what the run-time scan found | CPython `Lib/argparse.py` `_get_formatter`, `Namespace` |
-| `stdlib/argparse/collect.py` | the builder statements of each parser (`ArgumentParser`, `add_argument`, groups, subparsers, `set_defaults`), read from literals into real `argparse` objects of the running CPython, so it checks them and fills in their defaults and destinations, and removed from the program | CPython `Lib/argparse.py` |
-| `stdlib/argparse/run.py` | the run-time scan of a command line as typethon source: prefix abbreviations, `--opt=value`, clusters, `--`, negative numbers, `nargs`, sub-commands, mutually exclusive groups, the messages and exit code 2 of `ArgumentParser.error` | CPython `argparse.py` `_parse_known_args`, `consume_optional`, `_get_values` |
-
-### `stdlib/auth/`
-
-`hashlib`, `hmac`, `secrets`, `base64`, JWT and password libraries.
-
-| module | stage | modeled on |
-|---|---|---|
-| `stdlib/auth/imports.py` | after `stdlib/auth/hashing.py`: the `jwt`, `jose`, `pwdlib`, `passlib` and `bcrypt` imports of a program, in every spelling (`import jwt`, `from jwt.exceptions import InvalidTokenError`, `from jose import JWTError, jwt`, `import x as y`): each name used is replaced by the function or class of the typethon source that stands for it, that source is added after the imports, a literal `algorithm` that is not HS256, HS384 or HS512 and a `PasswordHash` or `CryptContext` of a kind typethon lacks are rejected, and `exp`, `iat` and `nbf` given as a `datetime` are written as whole seconds; returns whether `JsonValue` is needed | PyJWT `api_jwt.py`, python-jose `jwt.py`, pwdlib `PasswordHash`, passlib `CryptContext`, `rustc_ast_lowering` |
-| `stdlib/auth/hashing.py` | the `hashlib`, `hmac`, `secrets` and `base64` imports of a program: each module written as typethon source that calls the typed C functions of `crypto/digest.h`, and each `hashlib.sha256` or `hmac.new` name in the program replaced by the function that stands for it | CPython `Lib/hashlib.py`, `Lib/hmac.py`, `Lib/base64.py` |
-| `stdlib/auth/jwt_prelude.py` | the typethon source of PyJWT and python-jose over the natives of `crypto/digest.h`: the compact signed token with PyJWT's separators and key order, `decode` with the order of PyJWT's checks (segments, header, signature, payload, `require`, `iat`, `nbf`, `exp`, `iss`, `aud`, `sub`, `jti`), its messages and its exception classes, and the `jwt_seconds` native that makes a `datetime` whole seconds | PyJWT `api_jws.py`, `api_jwt.py`, `exceptions.py`, python-jose `jwt.py` |
-| `stdlib/auth/password_prelude.py` | the typethon source of `bcrypt`, `pwdlib` (`PasswordHash`, `Argon2Hasher`, `BcryptHasher`) and `passlib.context.CryptContext`: the `$2b$` and `$argon2id$` strings, their parsing and the constant-time comparison, over the natives of `crypto/bcrypt.h` and `crypto/argon2.h` | bcrypt, pwdlib `password_hash.py`, passlib `context.py`, argon2-cffi |
-
-### `stdlib/http/`
-
-`httpx`, `requests` and `urllib.request`.
-
-| module | stage | modeled on |
-|---|---|---|
-| `stdlib/http/client.py` | `import httpx`, `import requests` and `import urllib.request`, before the library: removes the imports, writes each `httpx.NAME`, `requests.NAME` and `urlopen` as the class or function the prelude holds, refuses a name it does not have and a program that uses two of the three, and puts the prelude after the imports | PyO3's module registration |
-| `stdlib/http/requests_prelude.py` | `requests.get`, `Session`, `Response` and its exceptions, and `urllib.request.urlopen` with `URLError` and `HTTPError`, written in typethon over the same send | `requests/api.py`, `sessions.py`, `models.py`, CPython `Lib/urllib/request.py` |
-| `stdlib/http/httpx_prelude.py` | `httpx.Client`, `AsyncClient`, `Response`, `Headers`, `get` and the other verbs, and the exception tree, written in typethon with httpx's messages | `httpx/_client.py`, `_models.py`, `_exceptions.py` |
-| `stdlib/http/prelude.py` | the typed calls of the client's C (`natives`), and the typethon source every HTTP module shares: the raw result, the encoding of parameters, forms, JSON and cookies, and the blocking and the `async` send | `httpx/_client.py`, `httpx/_urlparse.py` |
-
-### `stdlib/re/`
-
-`re`.
-
-| module | stage | modeled on |
-|---|---|---|
-| `stdlib/re/module.py` | `import re`: each call of `re` or of a pattern rewritten to the prelude function of its group count, the prelude added after the imports; a call whose pattern or flags only the running program knows goes to `stdlib/re/run_time.py` | CPython `Lib/re/__init__.py`, `rustc_ast_lowering` |
-| `stdlib/re/matches.py` | `m.group(1)`, `m["name"]`, `m.groups()` and `m.groupdict()` of a match whose pattern is known, written as the calls that give a `str` for a group every match has, and `a, b = m.groups()` as a tuple of known length | |
-| `stdlib/re/flow.py` | which patterns the match in each variable may come from: a walk in the order of execution that joins the branches of `if`, loops, `try` and `match`, with the parameters of functions that only calls with a known match reach, repeated until nothing changes | `rustc_mir_dataflow` |
-| `stdlib/re/patterns.py` | each pattern, given as a literal or a module constant, compiled once with its flags, and the pattern and arguments a call of `re` names | CPython `Lib/re/__init__.py` |
-| `stdlib/re/groups.py` | the groups that take part in every match of a pattern: not under a repeat that may run zero times, an alternation, a conditional group or a negative look-around | CPython `Lib/re/_parser.py` |
-| `stdlib/re/run_time.py` | calls of `re` whose pattern, flags or template is known only when the program runs, as calls of `$re_compiled(pattern, flags)`; which of the two preludes a program gets; and the larger one, whose `Pattern` holds a pattern number or a `bytes` of the words that `text/regex_build.h` made, whose `re.error` has `msg`, `pattern`, `pos`, `lineno` and `colno`, and which reads templates | CPython `Lib/re/__init__.py`, `_parser.py` `parse_template` |
-| `stdlib/re/prelude.py` | `Match`, `Pattern` and the functions that find, split and replace, written in typethon over the four functions of `text/re_module.h`, and the typed C functions of both preludes | CPython `Lib/re/__init__.py`, `Modules/_sre` |
-
-### `stdlib/sql/`
-
-`sqlmodel`.
-
-| module | stage | modeled on |
-|---|---|---|
-| `stdlib/sql/sqlmodel.py` | `from sqlmodel import ...` before `collect_sqlite`: each `SQLModel` class becomes a `BaseModel` without its `table=True` and SQL-only `Field` keywords, the columns of each table are read from its merged fields, and the generated code is put in the module | SQLModel `main.py` `SQLModelMetaclass` |
-| `stdlib/sql/sites.py` | each call that reaches a session, `session.get`, `session.exec`, `session.add`, `session.delete`, `session.refresh`, `create_engine` and `SQLModel.metadata.create_all`, written as a call of the generated functions, and the error for a changed object that is never added; the values a query kept in a variable reads are worked out where it is built | SQLAlchemy `orm/session.py` |
-| `stdlib/sql/query.py` | a `select(Hero).where(...).order_by(...).offset(...).limit(...)` chain as SQL text with `?` marks and the expressions bound to them, worked out at compile time | SQLAlchemy `sql/elements.py` operators, `sql/compiler.py` |
-| `stdlib/sql/source.py` | the typethon source of `Session` and `create_engine`'s engine, and for each table the methods `sql_add`, `sql_refresh`, `sql_delete` and the functions that run a query and read its rows into the class | SQLAlchemy `orm/session.py`, `orm/loading.py` |
-| `stdlib/sql/tables.py` | a table's columns, their SQL types, primary key, index, unique and foreign key, the order tables are created in, and the `CREATE TABLE` and `CREATE INDEX` text | SQLAlchemy `schema.py`, `sqltypes.py` |
 
 ### `codegen/`
 
@@ -297,13 +343,9 @@ MIR to C (`rustc_codegen_ssa`, `mypyc/codegen`).
 | `codegen/callables.py` | each function value's C: a struct per `Callable[...]` type that holds the call, a struct per function passed as a value that adds the variables it reads, and a thunk that calls the function with them; for an owned function value (`BoxFnT`) a counted heap block that holds those variables with its release function, the one that makes it, and the drop, copy and equality of its pointer | `rustc_codegen_ssa::meth` closure vtables, C++ lambda closure types |
 | `codegen/exports.py` | which functions and classes Python reaches, and the errors for a signature or a field that cannot cross into Python | PyO3 |
 | `codegen/generators.py` | each generator's state: a struct of its locals, the function that makes it, one that resumes it at the `yield` it stopped at, and one that closes it by unwinding from that `yield`; a generator that makes its own iterator, directly or through another, keeps its locals in a heap block its iterator points to, freed when it ends, unwinds or is closed | `rustc_mir_transform::coroutine`, CPython `gen_close`, `Box<dyn Iterator>` |
-| `codegen/http.py` | the headers of the HTTP client (`client/http_tls.h`, `client/http_decode.h`, `client/http_cookies.h` (the cookie store), `client/http_client.h`, `client/http_calls.h`, and `client/http_async.h` for a program with an `async def`), emitted only where the generated C calls a `tt_net_` function | CPython `Modules/_ssl.c`, `Lib/http/client.py`, `Lib/http/cookiejar.py` |
 | `codegen/models.py` | `model_dump_json` and `model_validate_json` of each model: the validators a field and a model run after they are read, and the text of a `ValidationError` | pydantic-core `SchemaValidator`, `SchemaSerializer` |
 | `codegen/dump_specs.py` | the C tables of each `DumpSpec` and the functions that pick the entry a field's name leads to while a model is written | pydantic-core `filter.rs` |
 | `codegen/email.py` | the tables `text/email.h` reads, the character classes and lower-case pairs of the running CPython, emitted before `text/email.h` and `text/email_check.h` and only for a program that names `EmailStr` or `NameEmail` | `email-validator` `syntax.py`, `validate_email.py` |
-| `codegen/password.py` | the tables `crypto/bcrypt.h` and `crypto/argon2.h` read, computed when a program needs them: the 1042 words of the Blowfish P-array and S-boxes, which are the hexadecimal digits of pi by Machin's formula, and BLAKE2b's initial words from the square roots of the first primes; the headers are emitted only for a program that calls `tt_bcrypt_` or `tt_argon2_`, and `crypto/jwt_time.h` only where a `datetime` becomes seconds | OpenBSD `bcrypt.c`, `blowfish.c`, RFC 9106, RFC 7693 |
-| `codegen/digest.py` | the tables `crypto/digest.h` reads, the SHA and MD5 constants computed from the first primes and from sines, emitted before the header and only for a program that calls it, and `system/gzip.h`, which includes `zlib.h` and makes the driver link `-lz`, emitted only for a program that calls `tt_gzip_compress`, and `system/gzip_stream.h`, which holds the deflater of a live answer behind the function pointers of `tt_deflate` and is emitted only for a program that calls `tt_gzip_live` | CPython `Modules/_hashopenssl.c`, `Modules/zlibmodule.c` |
-| `codegen/re.py` | the C of a program that imports `re`: `text/regex.h`, the table of its patterns and `text/re_module.h`, which runs a scan of a string for the prelude; for a program with patterns built at run time also `text/re_run_time.h`, the case tables of the running CPython, `text/regex_parse.h` and `text/regex_build.h`; and `tt_model_matches`, the check of a model field's `pattern` by the same `tt_regex_search` the JSON reader calls, for a program that builds such a model | CPython `Modules/_sre` |
 | `codegen/sets.py` | each set type's open-addressing table, probed, grown and copied as CPython's `setobject.c` does, so a set prints in CPython's order; a `frozenset[T]` has the C struct of `set[T]` and its own functions, as `tuple[T, ...]` has the struct of `list[T]`, and is copied as an exact clone of the table, as CPython shares the object | CPython `Objects/setobject.c` |
 | `codegen/vtables.py` | one vtable per class whose objects stand in for a base: its number, field offsets and one slot per method, nested so it starts with its base's and is cast up or down as C++ single inheritance does, and the boxes, thunks and helpers each object needs | `rustc_codegen_ssa::meth`, the Itanium C++ ABI vtable |
 | `codegen/web.py` | the C of a web program: each `$web_...` call that depends on a type, as a function that reads one parameter or writes one answer, the table of routes, pages and mounts, one per mounted app, the job that runs one request as a coroutine, and `main` | |
@@ -316,7 +358,7 @@ MIR to C (`rustc_codegen_ssa`, `mypyc/codegen`).
 | `codegen/coroutines.py` | each coroutine's frame: a struct of its locals that embeds the frames it awaits, the function that polls it and resumes at the `await` it stopped at, the one that cancels it by unwinding from that `await`, and the glue that spawns, boxes and runs it, as the C of `asyncio.sleep`, `gather` and `create_task` | `rustc_mir_transform::coroutine`, Rust `Future::poll`, `Box::pin` |
 | `codegen/exceptions.py` | the C of an exception value: its `repr`, `args`, notes, the exceptions a `__cause__` and `__context__` give, the exceptions made without a raise, and the name of each exception class, with `runtime/core/exceptions.h` holding the struct and its chain | CPython `Objects/exceptions.c` |
 | `codegen/c_types.py` | C structs and the helper functions each list, dict, tuple, optional and class type needs | |
-| `codegen/regex.py` | the C text of a compiled pattern: its words as a table and the Unicode category tables its matcher reads | Rust `regex` as pydantic-core uses it |
+| `codegen/regex.py` | the C text of a compiled pattern: its words as a table and the Unicode category tables its matcher reads, and `tt_model_matches`, the check of a model field's `pattern` by the same `tt_regex_search` the JSON reader calls, for a program that builds such a model | Rust `regex` as pydantic-core uses it |
 | `codegen/unicode.py` | Unicode property tables read from the running CPython, emitted before the C of `objects/unicode.h` that reads them | |
 | `codegen/headers.py` | the C headers of `runtime/`, one per concern, read by name in the order they are emitted, those of a library's types only for a program whose C names one, as its `Library` says, and the `objects/list.h` and `objects/set.h` templates whose `//// name` sections are instantiated per element type with `$name` values; `server/url.h` (percent decoding, query strings, cookies, route patterns) and `server/http_request.h`, `server/proxy.h`, `server/http.h` and `server/stream.h` (the parser of a request, the scheme and client a trusted proxy forwards, as uvicorn's `ProxyHeadersMiddleware` reads them, the HTTP/1.1 server on the event loop, and the head, chunks and end of an answer sent while its coroutine runs, with the watch for the client that leaves) are emitted, in that order after the loop, only for a program that serves requests, before `server/form.h`, `server/web.h` and `server/webstream.h` (the futures that send the head, a chunk and the end); `text/regex.h` (the backtracking matcher of a pattern's words for `re`, which moves to the second program of a pattern when it has taken more steps than the text has states, and a matcher that follows every path at once for pydantic's `pattern`), `text/re_module.h` (the scan of a string that the `re` prelude calls), `text/re_run_time.h` (a scan with a pattern compiled at run time), and `text/regex_parse.h` and `text/regex_build.h` (the parser and the compiler of a pattern text at run time, which make the words `middle/regex_compile.py` makes and give CPython's messages and positions, within limits on nesting, length and size); `server/weburl.h` parses pydantic's URL types as the `url` crate and pydantic-core do (normalization, punycode hosts, IPv4 and IPv6, pydantic-core's messages) and is emitted after `json/models.h`, only for a program that names a URL type | CPython `Include/`, `Objects/`; Cython `Utility/` |
 
@@ -393,16 +435,11 @@ Decorators and library forms expanded before validation (`rustc_expand`).
 
 | module | stage | modeled on |
 |---|---|---|
-| `expand/context_forms.py` | before everything else: `with contextlib.suppress(...)`, `nullcontext`, `closing` and `redirect_stdout` into the `try` each means, and `io.StringIO`, `io.BytesIO` and `TextIO` read as the classes of the `io` library | CPython `Lib/contextlib.py`, `rustc_ast_lowering` |
 | `expand/decorators.py` | before everything else: each decorator written in the program applied at compile time, the wrapper copied once per decorated function with `*args: P.args, **kwargs: P.kwargs` written as the function's own parameters and `func(*args, **kwargs)` as a direct call of the original, which is kept under a name of its own; a decorator's arguments, `nonlocal` variables and `func.__name__` become values written in place, `@functools.wraps(func)` and `ParamSpec` leave no trace, and a decorator that is only used this way is removed | C++ template instantiation, Rust `macro_rules!` expansion |
 | `expand/enum_lower.py` | before the web stages: each method, `@property`, `@staticmethod` and `@classmethod` of an enum lifted into a function `Enum__name` after the class, `Enum.NAME = OTHER` aliases, the values of an enum with tuple, float or `__init__` values as one function per field that picks the member's constant, `len(Enum)`, `Enum["NAME"]` and `m in Enum` as constants and calls; a member stays a small integer | CPython `Lib/enum.py`, `rustc_ast_lowering` |
 | `expand/flag_lower.py` | before the web stages: each `class P(Flag)` into a plain class that holds the int `value`, checks it as `Flag`'s default `STRICT` boundary does, has `|`, `&`, `^`, `~`, `in`, truth, `==`, iteration, `name`, `str` and `repr` as methods, each `P.NAME` read as `P(value)` and a loop over `P` as a list | CPython `Lib/enum.py` `Flag` |
 | `expand/fs_lower.py` | before everything else: `p.open(...)` into `open(p, ...)`, and a `csv` reader over a file into a reader over `f.readlines()`, a `csv` writer and its `writerow`, `writerows` and `writeheader` into `f.write(...)` of the formatted text | `rustc_ast_lowering` |
 | `expand/module_names.py` | before everything else: `import uuid`, `import typing as t` and `from datetime import datetime as dt` read as the names later stages know: each `uuid.uuid4` and `dt` in the program becomes the name `uuid4` or `datetime`, imported by `from`, and a name the program also defines is refused | CPython `Python/compile.c` `compiler_from_import` |
-| `expand/struct_forms.py` | `struct.pack`, `unpack`, `unpack_from`, `iter_unpack`, `calcsize` and `Struct` with a format written out: the layout worked out at compile time with CPython's `struct`, and one typed function per format that reads and writes the bytes | CPython `Modules/_struct.c` |
-| `expand/total_ordering.py` | `@total_ordering` as the `__le__`, `__gt__` and `__ge__` that `functools` builds from `__lt__` and `==` | CPython `Lib/functools.py` |
-| `expand/dataclass_funcs.py` | `replace`, `astuple`, `fields` and `is_dataclass` of `dataclasses`: each call becomes a hidden call the checker resolves by the class of its argument, with the functions `C__astuple` and `C__fields` written for each dataclass | CPython `Lib/dataclasses.py` |
-| `expand/dataclass_tools.py` | `asdict(obj)` as the `JsonValue` that `pydantic_dumps` writes, and the check that the object's fields are ones CPython's `asdict` and the JSON writer agree on | CPython `Lib/dataclasses.py` `asdict` |
 
 ### `web/`
 
@@ -434,7 +471,7 @@ FastAPI apps collected and written as functions (FastAPI).
 | `web/middleware.py` | each middleware as a function of its own that takes the request and gives the response of the layer inside it, outermost first: `@app.middleware("http")` and the `dispatch` of a `BaseHTTPMiddleware` class with `call_next` replaced by the layer inside, and `CORSMiddleware`, `TrustedHostMiddleware`, `HTTPSRedirectMiddleware`, `GZipMiddleware` and `SessionMiddleware` written as source from their options; the innermost layer runs the routes (a route that streams runs as a job of its own that `$web_run_inner` starts and polls up to its head, and that `tt_web_poll` keeps polling after the layers have returned) and takes their answer out of the request | starlette `applications.py` `build_middleware_stack`, `middleware/base.py` |
 | `web/startup_options.py` | the options of a middleware that are not known at compile time: one module value `WEB_OPTIONSn` per middleware, made at the line that adds it, that holds what starlette's `__init__` works out from them (`WebCors`, `WebHosts`, `WebSessions`, `WebZipping`), and one per argument of a class of the program that is more than a name or a field; a middleware whose options are all constants keeps the source `web/middleware.py` writes from them | starlette `middleware/cors.py`, `trustedhost.py`, `sessions.py`, `gzip.py` |
 | `web/gzip.py` | the rules that decide whether an answer is compressed, the headers it gets, and the layer of `GZipMiddleware`; the bytes come from `tt_gzip_compress` in `runtime/system/gzip.h`, which calls the system zlib with the settings of CPython's `zlib.compressobj(level, DEFLATED, 31)`; for a live stream `ttw__gzip_open` sets a deflater on the connection (`tt_gzip_live`), which sync-flushes each chunk and finishes at the end | starlette `middleware/gzip.py` |
-| `web/origin.py` | `CORSMiddleware(allow_origin_regex=...)`: before the `re` stage, each pattern written as the `re.fullmatch` function of the origin it means, so `stdlib/re/module.py` compiles it, and the name of that function in the option | starlette `middleware/cors.py` |
+| `web/origin.py` | `CORSMiddleware(allow_origin_regex=...)`: before the `re` stage, each pattern written as the `re.fullmatch` function of the origin it means, so `libraries/re/module.py` compiles it, and the name of that function in the option | starlette `middleware/cors.py` |
 | `web/prelude.py` | `Request`, `Response`, `HTTPException`, `UploadFile` and the rest, written in typethon | Starlette `requests.py`, `responses.py` |
 | `web/session.py` | the `WebSession` class that `request.session` is, the signing and reading of its cookie as itsdangerous's `TimestampSigner` does it, written as typethon source over the natives of `crypto/digest.h`, and the layer of `SessionMiddleware` that reads the cookie before the request and sets or clears it after | starlette `middleware/sessions.py`, itsdangerous `signer.py` |
 | `web/socket_prelude.py` | `WebSocket` and its methods, written in typethon over the frames `server/http.h` reads and sends | Starlette `websockets.py` |

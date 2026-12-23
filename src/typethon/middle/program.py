@@ -869,13 +869,12 @@ class Program:
     models: dict[str, Model] = field(default_factory=dict)
     web_sites: list[WebSite] = field(default_factory=list)
     web: WebServer | None = None
-    regexes: list[Regex] | None = None
     stored: dict[Span, Stored] = field(default_factory=dict)
     patterns: list[Regex] = field(default_factory=list)
     drops_defaults: bool = False
     dump_specs: list[DumpSpec] = field(default_factory=list)
     libraries: Libraries = field(default_factory=Libraries)
-    used: set[str] = field(default_factory=set)
+    kept: dict[str, object] = field(default_factory=dict)
     email: bool = False
     written: set[str] = field(default_factory=set)
     renames: dict[str, str] = field(default_factory=dict)
