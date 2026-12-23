@@ -99,7 +99,7 @@ class Bindings:
         return [n for root in roots for n in walk(root) if isinstance(n, ast.Name) and self.key(n) in wanted]
 
     def targets(self, target: ast.expr) -> set[str]:
-        return {self.key(n) for n in walk(target) if isinstance(n, ast.Name)}
+        return {self.key(n) for n in walk(target) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
 
 
 class LoopKind(Enum):

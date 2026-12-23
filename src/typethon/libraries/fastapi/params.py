@@ -56,10 +56,11 @@ from typethon.syntax.astutil import (
     subscripts,
     union_parts,
     unquoted,
+    without_names,
 )
 from typethon.syntax.contracts import contract_of
 from typethon.syntax.walk import Transformer, copied, walk
-from typethon.validate.class_shape import constant, initializer
+from typethon.validate.class_shape import constant, declared_alias, initializer
 
 WEB_ROOTS = ("fastapi", "starlette")
 SAME_AS = {"ORJSONResponse": "JSONResponse", "starlette.exceptions.HTTPException": "StarletteHTTPException"}
@@ -164,6 +165,7 @@ class Unit:
     imports: Imports
     defs: dict[str, Definition] = field(default_factory=dict)
     constants: dict[str, ast.expr] = field(default_factory=dict)
+    aliases: dict[str, ast.expr] = field(default_factory=dict)
     models: set[str] = field(default_factory=set)
     enums: set[str] = field(default_factory=set)
     schemes: dict[str, SecurityScheme] = field(default_factory=dict)
@@ -289,6 +291,8 @@ def unit_of(tree: ast.Module) -> Unit:
             unit.defs[node.name] = node
             if isinstance(node, ast.ClassDef):
                 unit.note_class(node)
+        elif (alias := declared_alias(node)) is not None:
+            unit.aliases[alias[0]] = alias[1]
         elif (found := constant(node)) is not None:
             unit.constants[found[0]] = found[1].value
         else:
@@ -419,9 +423,11 @@ def named_type(e: ast.Name, unit: Unit) -> Type:
     if e.id in unit.defs or unit.imports.names.get(e.id, "").endswith(".UploadFile"):
         return ClassT(e.id)
     made = unit.constants.get(e.id)
-    if isinstance(made, ast.Call) and called_name(made) == "NewType" and len(made.args) == 2:
-        return field_type(made.args[1], unit)
-    raise error_at(e, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is not a type of this program")
+    new_type = isinstance(made, ast.Call) and called_name(made) == "NewType" and len(made.args) == 2
+    held = made.args[1] if new_type else unit.aliases.get(e.id)
+    if held is None:
+        raise error_at(e, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is not a type of this program")
+    return field_type(held, replace(unit, aliases=without_names(unit.aliases, {e.id})))
 
 
 def generic_instance(e: ast.Subscript, unit: Unit) -> Type | None:

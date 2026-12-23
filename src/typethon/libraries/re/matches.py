@@ -2,7 +2,7 @@ import ast
 from collections.abc import Callable
 
 from typethon.diagnostics.errors import Diagnostics
-from typethon.libraries.re.flow import in_turn, loose_names, match_shapes
+from typethon.libraries.re.flow import MatchFlow, in_turn, loose_names
 from typethon.libraries.re.groups import Groups
 from typethon.libraries.re.patterns import Patterns, Registry
 from typethon.syntax.astutil import (
@@ -59,7 +59,7 @@ def typed_by_use(tree: ast.Module) -> set[ast.AST]:
 class MatchCalls(Patterns, Transformer):
     def __init__(self, tree: ast.Module, errors: Diagnostics, registry: Registry) -> None:
         super().__init__(tree, errors, registry)
-        self.shapes = match_shapes(tree, registry)
+        self.shapes = MatchFlow(tree, registry).run()
         self.turns = items_in_turn(tree)
         self.used = typed_by_use(tree)
         self.loose = loose_names(tree, attributes=True)

@@ -1,0 +1,15 @@
+error[unresolved-attribute]: `title` needs a str, got str | None
+ --> re_match_from_caller.py:7:12
+  |
+7 |     return m.group(2).title() + "=" + m.group(1)
+  |            ^^^^^^^^^^^^^^^^
+  = help: check `is not None` first
+
+error[invalid-argument-type]: `int` does not take str | None
+  --> re_match_from_caller.py:11:12
+   |
+11 |     return int(m[2])
+   |            ^^^^^^^^^
+   = help: check `is not None` first
+
+2 errors

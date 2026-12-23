@@ -3,7 +3,7 @@ from functools import partial
 
 from typethon.codegen.c_types import ctype, mangle, passed, zero
 from typethon.libraries.json.crossing import JsonUse
-from typethon.libraries.json.names import writer
+from typethon.libraries.json.names import checked_name, model_loader, writer
 from typethon.middle.library import CText, DerivedCall
 from typethon.middle.types import (
     FROM_ANY,
@@ -39,7 +39,7 @@ def to_any(objects: bool, call: DerivedCall) -> CText:
 
 
 def loaded(t: Type) -> str:
-    return f"tt_model_loads_{mangle(t)}(&v->f_text, true, line)"
+    return f"{model_loader(t)}(&v->f_text, true, line)"
 
 
 def from_any(name: str, t: Type) -> str:
@@ -61,7 +61,7 @@ def opened(name: str, t: Type) -> str:
 
 def read(kind: str, write: Callable[[str, Type], str], call: DerivedCall) -> CText:
     t = call.result
-    name = f"tt_any_{kind}_{mangle(t)}"
+    name = f"tt_any_{kind}_{checked_name(t)}"
     return CText(f"{name}({call.args[0]}, {call.line})", (write(name, t),), asks=(JsonUse(read=(t,), loaded=(t,)),))
 
 
@@ -79,7 +79,7 @@ def loads(call: DerivedCall) -> CText:
     t = call.result
     [text] = call.args
     given = f"&({text})->f_text, true" if call.types[0] == JSONV else f"{text}, false"
-    return CText(f"tt_model_loads_{mangle(t)}({given}, {call.line})", asks=(JsonUse(read=(t,), loaded=(t,)),))
+    return CText(f"{model_loader(t)}({given}, {call.line})", asks=(JsonUse(read=(t,), loaded=(t,)),))
 
 
 CONVERSIONS = {

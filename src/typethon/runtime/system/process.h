@@ -2,13 +2,6 @@
 #include <signal.h>
 #include <sys/wait.h>
 #include <time.h>
-#ifdef __APPLE__
-#include <crt_externs.h>
-#define TT_PROC_ENVIRON (*_NSGetEnviron())
-#else
-extern char **environ;
-#define TT_PROC_ENVIRON environ
-#endif
 
 enum { TT_PROC_INHERIT, TT_PROC_PIPE, TT_PROC_NULL, TT_PROC_MERGE };
 enum { TT_PROC_ENV = 1, TT_PROC_CWD = 2, TT_PROC_INPUT = 4, TT_PROC_NULL_IN = 128, TT_PROC_SESSION = 256 };

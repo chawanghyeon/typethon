@@ -42,6 +42,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import empty_set, is_none, placed, source_text, stands_for, write_as
 from typethon.typeck.collect import signed_literal
+from typethon.typeck.constant_tests import without_test
 from typethon.typeck.context import CheckContext
 
 ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod)
@@ -121,7 +122,7 @@ def repeated(seq: Type, node: ast.AST) -> Type:
 
 def require_value(t: Type, node: ast.AST) -> None:
     if isinstance(t, OptT):
-        raise error_at(node, Code.OPTIONAL_VALUE, f"this value is {show(t)}", help_only("check `is not None` first"))
+        raise error_at(node, Code.OPTIONAL_VALUE, f"this value is {show(t)}", member_help(t))
     if isinstance(t, UnionT):
         raise error_at(node, Code.UNSUPPORTED_OPERATOR, f"this value may be any of {show(t)}", member_help(t))
 
@@ -441,10 +442,6 @@ class Operators(CheckContext):
             return BOOL
         if not isinstance(t, OptT):
             answer = isinstance(e.ops[0], ast.IsNot)
-            raise error_at(
-                e,
-                Code.OPTIONAL_VALUE,
-                f"this value is {show(t)} and never None",
-                help_only(f"leave out `{source_text(e)}`, which is always {answer}"),
-            )
+            fix = without_test(e, answer, self.current().node)
+            self.recover(error_at(e, Code.OPTIONAL_VALUE, f"this value is {show(t)} and never None", fix))
         return BOOL

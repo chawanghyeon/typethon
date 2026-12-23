@@ -6,20 +6,14 @@ from functools import reduce
 from typethon.diagnostics.errors import CompileError, Diagnostics
 from typethon.libraries.re.patterns import Operation, Patterns, Registry, binds
 from typethon.middle.types import without_none
-from typethon.syntax.annotation_parts import last_name
-from typethon.syntax.arguments import by_position
 from typethon.syntax.astutil import (
-    decorated_by,
     defines,
     every_arg,
     is_none,
     is_not,
-    keyword_defaults,
-    keyword_items,
     may_fall_off,
     named,
     own_nodes,
-    positional_defaults,
     read_names,
     starred,
     tests_membership,
@@ -45,7 +39,6 @@ class Shape:
 NOTHING = Shape(frozenset())
 Env = dict[str, Shape]
 Record = dict[str, Shape | None]
-Given = dict[tuple[str, str], Shape]
 
 
 def joined(a: Shape | None, b: Shape | None) -> Shape | None:
@@ -93,42 +86,22 @@ def loose_names(tree: ast.AST, attributes: bool) -> set[str]:
     return {n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n not in read}
 
 
-def function_owners(tree: ast.Module) -> dict[str, list[tuple[FunctionNode, int]]]:
-    nodes = list(walk(tree))
-    held = {s for c in nodes if isinstance(c, ast.ClassDef) for s in c.body}
-    owners: dict[str, list[tuple[FunctionNode, int]]] = {}
-    for n in nodes:
-        if isinstance(n, FunctionNode) and not n.name.startswith("__"):
-            receiver = n in held and not decorated_by(n, "staticmethod")
-            owners.setdefault(n.name, []).append((n, int(receiver)))
-    return owners
-
-
 class MatchFlow(Patterns, Visitor):
-    def __init__(self, tree: ast.Module, registry: Registry, given: Given) -> None:
+    def __init__(self, tree: ast.Module, registry: Registry) -> None:
         super().__init__(tree, Diagnostics(), registry)
         self.tree = tree
-        self.given = given
         self.shapes: dict[ast.AST, Shape] = {}
         self.env: Env = {}
         self.seen: set[str] = set()
         self.records: list[Record] = []
         self.loose = loose_names(tree, attributes=False)
         self.shared = self.declared | global_names(walk(tree), ast.Nonlocal)
-        self.owners = function_owners(tree)
-        self.sites: dict[tuple[str, str], Shape | None] = {}
-        self.escaped: set[str] = set()
-        self.placed_calls: set[ast.AST] = set()
         self.replacing: dict[ast.AST, Shape] = {}
 
-    def run(self) -> Given:
+    def run(self) -> dict[ast.AST, Shape]:
         self.enter(own_nodes(self.tree), [])
         self.block(self.tree.body, {})
-        return {
-            key: shape
-            for key, shape in self.sites.items()
-            if shape is not None and shape.pids and key[0] not in self.escaped
-        }
+        return self.shapes
 
     def operation(self, e: ast.Call) -> Operation | None:
         try:
@@ -196,19 +169,12 @@ class MatchFlow(Patterns, Visitor):
         else:
             self.visit(target)
 
-    def reference(self, node: ast.AST, name: str) -> None:
-        if name in self.owners and node not in self.placed_calls:
-            self.escaped.add(name)
-
     def visit_Name(self, node: ast.Name) -> None:
-        if isinstance(node.ctx, ast.Load):
-            self.reference(node, node.id)
-        else:
+        if not isinstance(node.ctx, ast.Load):
             self.bind(node.id, None)
 
     def visit_Attribute(self, node: ast.Attribute) -> None:
         self.visit(node.value)
-        self.reference(node, node.attr)
         self.note(node.value)
 
     def visit_Subscript(self, node: ast.Subscript) -> None:
@@ -217,35 +183,9 @@ class MatchFlow(Patterns, Visitor):
 
     def visit_Call(self, node: ast.Call) -> None:
         found = self.operation(node)
-        if found is not None and found.name in ("sub", "subn"):
-            self.replaced_by(found.args["repl"], Shape(frozenset({found.pid})))
-        self.placed_calls.add(node.func)
+        if found is not None and found.name in ("sub", "subn") and isinstance(found.args["repl"], ast.Lambda):
+            self.replacing[found.args["repl"]] = Shape(frozenset({found.pid}))
         self.generic_visit(node)
-        name, keywords = last_name(node.func), keyword_items(node.keywords)
-        if name is None or name not in self.owners:
-            return
-        if keywords is None or starred(node.args):
-            self.escaped.add(name)
-            return
-        shapes = {key: self.shape(value) for key, value in keywords.items()}
-        self.passed(name, [self.shape(a) for a in node.args], shapes)
-
-    def replaced_by(self, repl: ast.expr, shape: Shape) -> None:
-        name = last_name(repl)
-        if isinstance(repl, ast.Lambda):
-            self.replacing[repl] = shape
-        elif name is not None and name in self.owners:
-            self.placed_calls.add(repl)
-            self.passed(name, [shape], {})
-
-    def passed(self, name: str, args: list[Shape | None], keywords: Record) -> None:
-        for function, receivers in self.owners[name]:
-            positional = positional_defaults(function.args)[receivers:]
-            given = by_position(positional, args) | keywords
-            for a, default in [*positional, *keyword_defaults(function.args)]:
-                missing = NOTHING if default is not None and is_none(default) else None
-                shape, key = given.get(a.arg, missing), (name, a.arg)
-                self.sites[key] = joined(self.sites[key], shape) if key in self.sites else shape
 
     def inner(self, node: FunctionNode | ast.Lambda, known: Env, body: Iterable[ast.AST]) -> None:
         outer, saved = self.frames[-1], (self.env, self.seen, self.records)
@@ -268,8 +208,7 @@ class MatchFlow(Patterns, Visitor):
         self.bind(node.name, None)
         for part in [*node.decorator_list, node.args]:
             self.visit(part)
-        known = {param: shape for (name, param), shape in self.given.items() if name == node.name}
-        self.inner(node, known, node.body)
+        self.inner(node, {}, node.body)
 
     visit_AsyncFunctionDef = visit_FunctionDef
 
@@ -457,13 +396,3 @@ class MatchFlow(Patterns, Visitor):
 
 def walrus_names(nodes: Iterable[ast.AST]) -> Collection[str]:
     return {n.target.id for node in nodes for n in walk(node) if isinstance(n, ast.NamedExpr)}
-
-
-def match_shapes(tree: ast.Module, registry: Registry) -> dict[ast.AST, Shape]:
-    given: Given = {}
-    while True:
-        flow = MatchFlow(tree, registry, given)
-        found = flow.run()
-        if found == given:
-            return flow.shapes
-        given = found

@@ -3,5 +3,6 @@ error[unresolved-attribute]: `upper` needs a str, got str | None
   |
 7 |         print(m.group(1).upper())
   |               ^^^^^^^^^^^^^^^^
+  = help: check `is not None` first
 
 1 error

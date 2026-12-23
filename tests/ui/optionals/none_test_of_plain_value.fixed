@@ -1,0 +1,15 @@
+def joined(first: str, second: str | None, third: str) -> str:
+    if second is None:
+        return "part"
+    size = len(first)
+    if second == 'x' or size > 1:
+        return "some"
+    return first + second
+
+
+def main() -> None:
+    print(joined("a", "b", "c"), joined("ab", "b", "c"), joined("a", None, "c"))
+
+
+if __name__ == "__main__":
+    main()

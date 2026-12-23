@@ -567,7 +567,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `logging` | `logging.getLogger(...)` and `basicConfig(level=, format=, stream=sys.stdout)` with a literal format. No handlers, filters or `extra`. `exception` and `exc_info=True` write the message without the traceback, and are refused in a program that logs to stdout |
 | `math` | no `gamma` or `lgamma`. A `float` `prod` needs `start=1.0` |
 | `operator` | `itemgetter(1)` and `attrgetter("a.b")` are written in a call, as `key=itemgetter(1)` |
-| `os`, `sys` | `os.environ` and `sys.argv` are read-only. Write `subprocess.run` for `os.system`. `os.walk` and `os.scandir` are called where they are read, and `onerror=` is refused |
+| `os`, `sys` | `os.environ` and `sys.argv` are read-only. Change a copy, as `env = dict(os.environ)`. Write `subprocess.run` for `os.system`. `os.walk` and `os.scandir` are called where they are read, and `onerror=` is refused |
 | `orjson`, `ujson` | refused, outside the `render` of a FastAPI response class |
 | `pydantic`, `pydantic_settings` | see [below](#pydantic) |
 | `queue`, `threading` | refused, as a program is one thread. Use `asyncio.Queue` and `asyncio.create_task` |

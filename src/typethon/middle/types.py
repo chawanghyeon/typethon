@@ -750,6 +750,8 @@ def class_name(t: Type) -> str:
 
 
 def member_help(t: Type | None) -> Fix | None:
+    if isinstance(t, OptT):
+        return help_only("check `is not None` first")
     if not isinstance(t, UnionT):
         return None
     tests = " or ".join(f"`isinstance(..., {runtime_class(m)})`" for m in t.members)

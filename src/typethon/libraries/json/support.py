@@ -16,7 +16,7 @@ from typethon.libraries.json.crossing import (
     crossing,
     pydantic_version,
 )
-from typethon.libraries.json.names import label, writer
+from typethon.libraries.json.names import label, model_loader, writer
 from typethon.middle.library import Emitted, Support
 from typethon.middle.program import Program
 from typethon.middle.types import JSON_VALUE, ClassT, Type
@@ -131,9 +131,9 @@ def dumps(t: Type, picks: bool) -> str:
 
 
 def loads(t: Type, title: str) -> str:
-    m, ct, shown = mangle(t), ctype(t), c_string(title)[0]
+    ct, shown = ctype(t), c_string(title)[0]
     return (
-        f"static {ct} tt_model_loads_{m}(tt_str *text, bool held, int line) {{ {ct} r = {zero(t)}; "
+        f"static {ct} {model_loader(t)}(tt_str *text, bool held, int line) {{ {ct} r = {zero(t)}; "
         "tt_json_doc doc = {0}; tt_errors e = {0}; e.json_mode = true; e.held = held; "
         "tt_json *node = held ? tt_jv(text, &doc, line) : tt_json_parse(text, &doc) ? doc.root : NULL; "
         "if (!node) tt_errors_json_invalid(&e, &doc, NULL); "
@@ -157,10 +157,10 @@ def titled(t: Type, prog: Program, models: dict[str, Model]) -> str:
 
 def gathered(uses: list[JsonUse]) -> JsonUse:
     return JsonUse(
-        written=tuple(dict.fromkeys(t for use in uses for t in use.written)),
-        read=tuple(dict.fromkeys(t for use in uses for t in use.read)),
+        written=tuple(t for use in uses for t in use.written),
+        read=tuple(t for use in uses for t in use.read),
         dumped=tuple(dict.fromkeys(t for use in uses for t in use.dumped)),
-        loaded=tuple(dict.fromkeys(t for use in uses for t in use.loaded)),
+        loaded=tuple({model_loader(t): t for use in uses for t in use.loaded}.values()),
         constrained=tuple(found for use in uses for found in use.constrained),
         subsets=tuple(found for use in uses for found in use.subsets),
     )

@@ -855,6 +855,7 @@ layers = [
     "byte_methods",
     "number_methods",
     "typed_dict_calls",
+    "constant_tests",
     "any_values",
     "any_conversions",
     "context",

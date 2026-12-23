@@ -10,5 +10,6 @@ error[unresolved-attribute]: `upper` needs a str, got str | None
    |
 10 |         print(m.group(1).upper(), m.group(2).upper(), m["2"])
    |                                   ^^^^^^^^^^^^^^^^
+   = help: check `is not None` first
 
 2 errors

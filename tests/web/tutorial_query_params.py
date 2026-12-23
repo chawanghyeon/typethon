@@ -1,5 +1,8 @@
-from fastapi import FastAPI
+from typing import Annotated, Literal, TypeAlias
 
+from fastapi import FastAPI, Query
+
+Order: TypeAlias = Literal["up", "down"]
 app = FastAPI()
 
 fake_items_db = [{"item_name": "Foo"}, {"item_name": "Bar"}, {"item_name": "Baz"}]
@@ -51,3 +54,13 @@ async def read_mixed(item_id: str, needy: str, skip: int = 0, limit: int | None 
 @app.get("/unions")
 async def read_unions(a: int | None = None, b: float | None = None, c: bool | None = None):
     return {"a": a, "b": b, "c": c}
+
+
+@app.get("/sorted")
+async def read_sorted(q: str | None = None, order: Literal["up", "down"] | None = None):
+    return {"q": q, "order": order}
+
+
+@app.get("/aliased")
+async def read_aliased(orders: Annotated[list[Order], Query()] = [], first: Order = "up") -> dict[str, list[Order]]:
+    return {"orders": orders, "first": [first]}

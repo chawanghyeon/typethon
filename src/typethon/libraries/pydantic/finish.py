@@ -1,7 +1,17 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Diagnostics, error_at, help_only, restore
+from typethon.diagnostics.errors import (
+    Applicability,
+    Diagnostics,
+    Edit,
+    Fix,
+    Span,
+    error_at,
+    help_only,
+    restore,
+    span_of,
+)
 from typethon.libraries.json.crossing import (
     ComputedField,
     Constraints,
@@ -26,10 +36,10 @@ from typethon.libraries.pydantic.fields import (
 from typethon.libraries.pydantic.library import Patterns, crossing_of
 from typethon.libraries.pydantic.rewrite import Models
 from typethon.libraries.pydantic.source import effective
-from typethon.middle.program import Func, Program
+from typethon.middle.program import FnDef, Func, Program
 from typethon.middle.types import ClassT, DynT, OptT, Type, UnionT
 from typethon.syntax.annotation_parts import parametrized, written_members
-from typethon.syntax.astutil import stored_attributes
+from typethon.syntax.astutil import has_keyword, stands_for, stored_attributes
 from typethon.syntax.walk import walk
 
 CHANGED_COPY = "build a changed copy with `model_copy(update={...})`"
@@ -185,12 +195,36 @@ def check_augmented(prog: Program, node: ast.Attribute, models: Models) -> None:
         raise error_at(node, Code.INVALID_ASSIGNMENT, message, help_only(f"assign `{node.attr}` its new value"))
 
 
+def deep_copied(node: ast.Call) -> Fix:
+    spot = span_of(node.func)
+    at = Span(spot.end_line, spot.end_col + 1, spot.end_line, spot.end_col + 1, spot.file)
+    text = "deep=True, " if node.keywords else "deep=True"
+    return Fix("write `deep=True`, which copies them too", Applicability.UNSAFE, (Edit(at, text),))
+
+
+def check_copy(prog: Program, node: ast.Call, models: Models) -> None:
+    called, written = prog.calls.get(node), stands_for(node)
+    if not isinstance(called, FnDef) or not isinstance(written, ast.Call) or has_keyword(written, "deep"):
+        return
+    owner, _, name = called.name.rpartition(".")
+    decl = models.decls.get(owner.partition("[")[0])
+    if decl is not None and decl.shares and name == "model_copy":
+        raise error_at(
+            node,
+            Code.SHARED_REFERENCE,
+            f"`model_copy` of `{decl.name}` shares its lists, dicts and objects with the copy in pydantic",
+            deep_copied(written),
+        )
+
+
 def check_function(prog: Program, func: Func, models: Models) -> None:
     for node in stored_attributes(func.node):
         check_store(prog, node, models)
     for node in walk(func.node):
         if isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Attribute):
             check_augmented(prog, node.target, models)
+        if isinstance(node, ast.Call):
+            check_copy(prog, node, models)
 
 
 def finish_models(prog: Program, found: Models, emails: bool, errors: Diagnostics) -> None:

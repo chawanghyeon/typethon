@@ -626,8 +626,8 @@ def method_functions(
     if "model_fields_set" in used and decl.tracked:
         texts.append(fields_set_text(decl))
     if "model_copy" in used or updates:
-        deep = "deep: bool" if any(shares(f, mutated) for f in decl.fields) else "deep: bool = False"
-        texts.append(f"def model_copy(self, *, {deep}) -> Self:\n    return copy.deepcopy(self)")
+        decl.shares = any(shares(f, mutated) for f in decl.fields)
+        texts.append("def model_copy(self, *, deep: bool = False) -> Self:\n    return copy.deepcopy(self)")
     for i, f in enumerate(decl.fields):
         if f.name in updates:
             value = parameter_type(f.annotation)

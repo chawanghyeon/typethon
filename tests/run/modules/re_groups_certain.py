@@ -53,11 +53,12 @@ def shown(lines: list[str]) -> list[str]:
 
 
 def swapped(m: re.Match[str]) -> str:
-    return m.group(2).title() + "=" + m.group(1)
+    key, value = m.group(1), m.group(2)
+    return m.group() if key is None or value is None else value.title() + "=" + key
 
 
-def total(m: re.Match[str]) -> int:
-    return int(m[1]) + int(m[2]) + int(m[3])
+def total(first: str, second: str, third: str) -> int:
+    return int(first) + int(second) + int(third)
 
 
 def version(text: str) -> Version | None:
@@ -86,7 +87,7 @@ def main() -> None:
     m = VERSION.search("v3.11.4")
     if m is not None:
         major, minor, _ = map(int, m.groups())
-        print(major * 100 + minor, total(m), m.groups(), m.group(1, 3), m.group(0), m[0])
+        print(major * 100 + minor, total(*m.groups()), m.groups(), m.group(1, 3), m.group(0), m[0])
         print(".".join(m.groups()), [int(g) for g in m.groups()], sum(int(g) for g in m.groups()))
         print(*m.groups())
     d = DATE.search("2024-05")

@@ -4,6 +4,13 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <time.h>
+#ifdef __APPLE__
+#include <crt_externs.h>
+#define TT_PROC_ENVIRON (*_NSGetEnviron())
+#else
+extern char **environ;
+#define TT_PROC_ENVIRON environ
+#endif
 
 static const char *const tt_fs_nul = "embedded null byte";
 
@@ -130,6 +137,20 @@ static tt_str tt_fs_getcwd(int line) {
         return tt_no_str();
     }
     return tt_str_new(buf, (int64_t)strlen(buf));
+}
+
+static int64_t tt_fs_env_count(int line) {
+    (void)line;
+    char **held = TT_PROC_ENVIRON;
+    int64_t n = 0;
+    while (held && held[n]) n++;
+    return n;
+}
+
+static tt_str tt_fs_env_entry(int64_t at, int line) {
+    (void)line;
+    const char *held = TT_PROC_ENVIRON[at];
+    return tt_str_new(held, (int64_t)strlen(held));
 }
 
 static tt_str tt_fs_env(tt_str *name, int line) {

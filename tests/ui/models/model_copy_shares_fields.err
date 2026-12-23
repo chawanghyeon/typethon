@@ -1,0 +1,15 @@
+error[shared-reference]: `model_copy` of `Card` shares its lists, dicts and objects with the copy in pydantic
+  --> model_copy_shares_fields.py:14:12
+   |
+14 |     return card.model_copy(update={"title": "new"})
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `deep=True`, which copies them too (unsafe fix)
+
+error[shared-reference]: `model_copy` of `Card` shares its lists, dicts and objects with the copy in pydantic
+  --> model_copy_shares_fields.py:18:13
+   |
+18 |     return [card.model_copy(), card.model_copy(deep=True)]
+   |             ^^^^^^^^^^^^^^^^^
+   = help: write `deep=True`, which copies them too (unsafe fix)
+
+2 errors

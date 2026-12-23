@@ -3,13 +3,13 @@ error[optional-value]: this value is str and never None
   |
 9 |     if client is None or found.group(2) is None:
   |        ^^^^^^^^^^^^^^
-  = help: leave out `client is None`, which is always False
+  = help: leave out `client is None`, which is always False (safe fix)
 
 error[optional-value]: this value is int and never None
   --> is_none_on_match_group.py:15:20
    |
 15 |     return size if size is not None else 0
    |                    ^^^^^^^^^^^^^^^^
-   = help: leave out `size is not None`, which is always True
+   = help: leave out `size is not None`, which is always True (safe fix)
 
 2 errors

@@ -26,7 +26,7 @@ from typethon.resolve.project_rename import Binding, Names, Renamer, Unit
 from typethon.syntax.astutil import assigned_names, keep_written, placed
 from typethon.syntax.import_forms import module_reads
 from typethon.syntax.imports import Imported, imported_by, imports_in
-from typethon.syntax.scopes import bound_in
+from typethon.syntax.scopes import bound_in, names_inside
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import constant, members
 from typethon.validate.generator_types import validate_generator
@@ -536,9 +536,11 @@ class Loader:
         shared = BUILTINS | set(self.locals)
         counts = Counter(name for unit in self.order for name in unit.defs)
         names: dict[tuple[str, str], str] = {}
+        inside = {unit.key: names_inside(unit.tree) for unit in self.order}
         for unit in self.order:
+            hidden = set[str]().union(*(found for key, found in inside.items() if key != unit.key))
             for name in unit.defs:
-                alone = counts[name] == 1 and name not in shared
+                alone = counts[name] == 1 and name not in shared and name not in hidden
                 names[(unit.key, name)] = name if unit.root or alone else self.fresh(unit, name, taken)
         return names
 

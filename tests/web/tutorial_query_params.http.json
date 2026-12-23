@@ -31,5 +31,9 @@
   {"method": "GET", "path": "/unions"},
   {"method": "GET", "path": "/unions?a=1&b=2.5&c=true"},
   {"method": "GET", "path": "/unions?a=x&b=y&c=z"},
-  {"method": "GET", "path": "/unions?a=&b=&c="}
+  {"method": "GET", "path": "/unions?a=&b=&c="},
+  {"method": "GET", "path": "/sorted?q=left&order=up"},
+  {"method": "GET", "path": "/sorted?q=left&order=left"},
+  {"method": "GET", "path": "/aliased?orders=up&orders=down&first=down"},
+  {"method": "GET", "path": "/aliased?orders=left"}
 ]

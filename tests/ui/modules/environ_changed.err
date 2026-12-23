@@ -1,0 +1,15 @@
+error[unsupported-syntax]: `os.environ` is not a value a name can hold in typethon
+ --> environ_changed.py:5:12
+  |
+5 |     held = os.environ
+  |            ^^^^^^^^^^
+  = help: write `dict(os.environ)`, which copies it
+
+error[unsupported-syntax]: `os.environ` is read only in typethon, as a program gives its children no environment to change
+ --> environ_changed.py:6:5
+  |
+6 |     os.environ.update({"A": "b"})
+  |     ^^^^^^^^^^^^^^^^^
+  = help: change a copy, as `env = dict(os.environ)`, and pass it
+
+2 errors

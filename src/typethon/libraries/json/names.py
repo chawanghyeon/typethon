@@ -32,8 +32,16 @@ def refined(t: Type) -> str:
     return f"_l{zlib.crc32(repr(marked).encode()):08x}" if marked else ""
 
 
+def checked_name(t: Type) -> str:
+    return f"{mangle(t)}{refined(t)}"
+
+
+def model_loader(t: Type) -> str:
+    return f"tt_model_loads_{checked_name(t)}"
+
+
 def reader(t: Type, c: Constraints | None = None) -> str:
-    return f"tt_json_read_{mangle(t)}{refined(t)}{suffix(c)}"
+    return f"tt_json_read_{checked_name(t)}{suffix(c)}"
 
 
 def checker(t: Type, c: Constraints) -> str:
@@ -45,11 +53,11 @@ def writer(t: Type) -> str:
 
 
 def text_reader(t: Type) -> str:
-    return f"tt_text_read_{mangle(t)}{refined(t)}"
+    return f"tt_text_read_{checked_name(t)}"
 
 
 def texts_reader(t: Type) -> str:
-    return f"tt_texts_read_{mangle(t)}{refined(t)}"
+    return f"tt_texts_read_{checked_name(t)}"
 
 
 def define(head: str, body: str) -> str:

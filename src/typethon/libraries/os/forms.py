@@ -2,6 +2,7 @@ import ast
 
 from typethon.diagnostics.errors import Diagnostics
 from typethon.libraries.os.library import CONSTANTS, TABLE
+from typethon.libraries.os.rewrite import ENVIRON_READ_ONLY
 from typethon.middle.natives import built
 from typethon.syntax.astutil import (
     after_imports,
@@ -31,11 +32,16 @@ NAMED = {"stat": "stat", "lstat": "stat", "stat_result": "stat", "DirEntry": SCA
 MEMBERS = (*LOOPED, *NAMED)
 IMPORTED = {*MEMBERS, *(key.split(".")[1] for key in (*TABLE, *CONSTANTS) if key.startswith(f"{MODULE}."))}
 PATH = "path"
+ENVIRON = "environ"
+READERS = ("items", "keys", "values")
+COPIED = ("len", "list", "sorted")
+ENVIRON_ADVICE = "write `dict(os.environ)`, which copies it"
 PATH_FUNCTIONS = ("normpath", "abspath", "realpath", "relpath", "commonpath", "expanduser")
 PREFIX = "_os_"
 PRUNED = "Walk"
 NO_NAMES = f"{PREFIX}no_names"
 SHOWN = {
+    f"{PREFIX}{ENVIRON}": "os.environ",
     **{f"{PREFIX}{name}": f"os.{name}" for name in MEMBERS},
     **{f"{PREFIX}{PATH}_{name}": f"os.{PATH}.{name}" for name in PATH_FUNCTIONS},
     f"{PREFIX}{PRUNED}": "os.walk",
@@ -50,6 +56,15 @@ NEEDS = {
 }
 STATS = ("stat", "lstat")
 PARTS = {
+    ENVIRON: """
+def _os_environ() -> dict[str, str]:
+    found: dict[str, str] = {}
+    for at in range(ttw__native_fs_env_count()):
+        name, given, value = ttw__native_fs_env_entry(at).partition("=")
+        if given == "=" and name not in found:
+            found[name] = value
+    return found
+""",
     "normpath": """
 def _os_path_normpath(path: str) -> str:
     if path == "":
@@ -329,6 +344,7 @@ class OsForms(Transformer):
     def __init__(self, errors: Diagnostics) -> None:
         self.errors = errors
         self.used: set[str] = set()
+        self.looked_up: list[ast.expr] = []
         self.walks = 0
 
     def use(self, part: str) -> None:
@@ -361,7 +377,7 @@ class OsForms(Transformer):
         return e if name is None else self.renamed(e, name, name)
 
     def read_items(self, node: ast.For | ast.comprehension) -> None:
-        node.iter = self.read(node.iter)
+        node.iter = self.environment(self.read(node.iter))
         self.generic_visit(node)
 
     def visit_For(self, node: ast.For) -> ast.For | list[ast.stmt]:
@@ -424,7 +440,35 @@ class OsForms(Transformer):
             return node
         return [assigned(name.id, self.read(item.context_expr), node), *replaced_in(node.body, self)]
 
+    def environment(self, e: ast.expr) -> ast.expr:
+        if not reads_member(e, MODULE, ENVIRON):
+            return e
+        self.use(ENVIRON)
+        return called(f"{PREFIX}{ENVIRON}", [], e)
+
+    def visit_Dict(self, node: ast.Dict) -> ast.Dict:
+        node.values = [self.environment(v) if k is None else v for k, v in zip(node.keys, node.values, strict=True)]
+        self.generic_visit(node)
+        return node
+
+    def read_environment(self, node: ast.Call) -> ast.expr | None:
+        func = node.func
+        if isinstance(func, ast.Attribute) and func.attr == "copy" and reads_member(func.value, MODULE, ENVIRON):
+            return self.environment(func.value)
+        if named(func, ("dict",)) and len(node.args) == 1 and reads_member(node.args[0], MODULE, ENVIRON):
+            return self.environment(node.args[0]) if not node.keywords else None
+        if isinstance(func, ast.Attribute) and func.attr in READERS:
+            func.value = self.environment(func.value)
+        if called_name(node) in COPIED and node.args:
+            node.args[0] = self.environment(node.args[0])
+        for kw in node.keywords:
+            kw.value = self.environment(kw.value) if kw.arg == "env" else kw.value
+        return None
+
     def visit_Call(self, node: ast.Call) -> ast.expr:
+        copied = self.read_environment(node)
+        if copied is not None:
+            return copied
         reader = called_name(node)
         kind = iterating(node.args[0]) if reader in CONSUMERS and node.args else None
         if kind is not None:
@@ -435,10 +479,24 @@ class OsForms(Transformer):
     def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
         if isinstance(node.value, ast.Attribute) and node.value.attr == "DirEntry":
             return self.visit(node.value)
+        self.looked_up.append(node.value)
+        self.generic_visit(node)
+        return node
+
+    def visit_Compare(self, node: ast.Compare) -> ast.Compare:
+        self.looked_up += node.comparators
         self.generic_visit(node)
         return node
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+        if reads_member(node, MODULE, ENVIRON) and not any(node is e for e in self.looked_up):
+            self.errors.unsupported(node, "`os.environ` is not a value a name can hold in typethon", ENVIRON_ADVICE)
+            return node
+        if node.attr == "get":
+            self.looked_up.append(node.value)
+        elif reads_member(node.value, MODULE, ENVIRON):
+            self.errors.unsupported(node, ENVIRON_READ_ONLY, "change a copy, as `env = dict(os.environ)`, and pass it")
+            return node
         if node.attr in PATH_FUNCTIONS and reads_member(node.value, MODULE, PATH):
             self.use(node.attr)
             return loaded(f"{PREFIX}{PATH}_{node.attr}", node)

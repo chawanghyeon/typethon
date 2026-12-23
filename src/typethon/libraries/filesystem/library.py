@@ -15,6 +15,8 @@ FILE_CALLS: Signatures = {
     "fs_executable": ((STR,), BOOL),
     "fs_getcwd": ((), STR),
     "fs_env": ((STR,), STR),
+    "fs_env_count": ((), INT),
+    "fs_env_entry": ((INT,), STR),
     "fs_expanduser": ((STR,), STR),
     "fs_readlink": ((STR,), STR),
     "fs_mkdir": ((STR, INT), NONE),

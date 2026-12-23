@@ -69,6 +69,11 @@ def bound_names(node: ast.AST) -> set[str]:
     return found[Bound.STORED] | found[Bound.PARAMETER] | found[Bound.CAUGHT]
 
 
+def names_inside(tree: ast.Module) -> set[str]:
+    blocks = [part for n in walk(tree) if isinstance(n, Function) for part in [n.args, *inner_parts(n)]]
+    return {name for part in blocks for names in bound_within(part).values() for name in names}
+
+
 def parameter_names(args: ast.AST) -> set[str]:
     return bound_in(args)[1]
 
