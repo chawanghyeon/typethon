@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at
 from typethon.libraries.re.groups import Groups, certain_groups, shared_groups
-from typethon.middle.regex_compile import (
+from typethon.libraries.re.regex_compile import (
     ASCII,
     DOTALL,
     IGNORECASE,

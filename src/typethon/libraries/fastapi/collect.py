@@ -52,10 +52,7 @@ from typethon.libraries.fastapi.security import declare_security
 from typethon.libraries.fastapi.startup_options import StartupOptions
 from typethon.libraries.fastapi.state import lower_state
 from typethon.libraries.fastapi.tasks import Scheduled
-from typethon.libraries.pydantic.fields import text_keyed
-from typethon.middle.library import Libraries
-from typethon.middle.types import JSONV, Type
-from typethon.middle.web_model import (
+from typethon.libraries.fastapi.web_model import (
     RUNTIME_KEYS,
     TEXT_SCHEMA,
     URL_KEYS,
@@ -68,6 +65,9 @@ from typethon.middle.web_model import (
     WebApp,
     WebServer,
 )
+from typethon.libraries.pydantic.fields import text_keyed
+from typethon.middle.library import Libraries
+from typethon.middle.types import JSONV, Type
 from typethon.syntax.astutil import (
     assigned_target,
     called_statement,

@@ -2,6 +2,15 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only, restore
+from typethon.libraries.json.crossing import (
+    ComputedField,
+    Constraints,
+    Model,
+    ModelField,
+    Serialization,
+    crossing,
+    hook_names,
+)
 from typethon.libraries.pydantic.fields import (
     ASSIGN_SETTER,
     DATACLASS_MODEL,
@@ -14,12 +23,12 @@ from typethon.libraries.pydantic.fields import (
     SerializerDecl,
     validators_of,
 )
+from typethon.libraries.pydantic.library import Patterns, crossing_of
 from typethon.libraries.pydantic.rewrite import Models
 from typethon.libraries.pydantic.source import effective
 from typethon.middle.program import Func, Program
 from typethon.middle.types import ClassT, DynT, OptT, Type, UnionT
-from typethon.middle.web_model import ComputedField, Constraints, Model, ModelField, Serialization
-from typethon.syntax.annotation_parts import written_members
+from typethon.syntax.annotation_parts import parametrized, written_members
 from typethon.syntax.astutil import stored_attributes
 from typethon.syntax.walk import walk
 
@@ -184,7 +193,20 @@ def check_function(prog: Program, func: Func, models: Models) -> None:
             check_augmented(prog, node.target, models)
 
 
-def finish_models(prog: Program, models: Models, errors: Diagnostics) -> None:
+def finish_models(prog: Program, found: Models, emails: bool, errors: Diagnostics) -> None:
+    check_stores(prog, found, errors)
+    models: dict[str, Model] = {}
+    for name in prog.classes:
+        decl = found.decls.get(name.partition("[")[0])
+        if decl is not None:
+            models[name] = model_info(prog, name, decl)
+    prog.kept |= {"json": crossing_of(prog, found, models, emails), "pydantic": Patterns(found.patterns)}
+    prog.hooks = tuple(name for m in models.values() for name in hook_names(m))
+    prog.shown_as = {name: parametrized(name) for name in models if "[" in name}
+    prog.boxings |= {(name, name) for name in prog.open_classes() if name in models}
+
+
+def check_stores(prog: Program, models: Models, errors: Diagnostics) -> None:
     if not models.decls:
         return
     for func in prog.funcs.values():
@@ -194,19 +216,11 @@ def finish_models(prog: Program, models: Models, errors: Diagnostics) -> None:
             continue
         with errors.within():
             check_function(prog, func, models)
-    prog.drops_defaults = models.drops_defaults
-    prog.dump_specs = models.specs
-    prog.patterns = models.patterns
-    for name in prog.classes:
-        decl = models.decls.get(name.partition("[")[0])
-        if decl is not None:
-            prog.models[name] = model_info(prog, name, decl)
-    prog.boxings |= {(name, name) for name in prog.open_classes() if name in prog.models}
 
 
 def check_schema_names(prog: Program, errors: Diagnostics) -> None:
     seen: dict[str, str] = {}
-    for name, model in prog.models.items():
+    for name, model in crossing(prog).models.items():
         shown = restore(name, prog.renames)
         if seen.setdefault(shown, name) != name:
             with errors.within():

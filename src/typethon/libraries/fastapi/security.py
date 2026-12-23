@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.libraries.fastapi.params import Literals, Unit, keywords
+from typethon.libraries.fastapi.web_model import SecurityScheme
 from typethon.middle.natives import built
-from typethon.middle.web_model import SecurityScheme
 from typethon.syntax.astutil import (
     after_imports,
     assigned_call,

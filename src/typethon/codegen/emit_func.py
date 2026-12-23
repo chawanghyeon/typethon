@@ -1,4 +1,4 @@
-from typethon.codegen import any_values, coroutines, unions
+from typethon.codegen import coroutines, unions
 from typethon.codegen.c_types import (
     c_function,
     c_name,
@@ -28,7 +28,7 @@ from typethon.codegen.intrinsics import (
 )
 from typethon.middle.conversions import UNICODE_METHODS
 from typethon.middle.format_spec import FormatField
-from typethon.middle.library import DerivedCall, JsonUse, Libraries
+from typethon.middle.library import DerivedCall, Libraries
 from typethon.middle.program import DerivedFn, Extern, FnDef, Inline, Intrinsic, Program
 from typethon.middle.special import SHOWN_BY, runs_user_code
 from typethon.middle.types import (
@@ -39,7 +39,6 @@ from typethon.middle.types import (
     EXCEPTION,
     FLOAT,
     INT,
-    JSONV,
     NONE,
     NUMBERS,
     STR,
@@ -233,9 +232,6 @@ class Literals:
         return f"static const char tt_literals[] = {pool};"
 
 
-CONVERSIONS = {**unions.CONVERSIONS, **any_values.CONVERSIONS}
-
-
 class FuncEmitter:
     def __init__(self, prog: Program, body: Body, literals: Literals, libraries: Libraries) -> None:
         self.prog = prog
@@ -249,7 +245,7 @@ class FuncEmitter:
         self.helpers: dict[str, None] = {}
         self.derived: dict[str, None] = {}
         self.includes: dict[str, None] = {}
-        self.json: list[JsonUse] = []
+        self.asked: list[object] = []
         self.lines: list[str] = []
 
     def local_type(self, local: int) -> str:
@@ -577,12 +573,6 @@ class FuncEmitter:
     def exception_name(self, term: Call, types: list[Type], args: list[str]) -> None:
         self.finish(term, f"tt_str_cstr(tt_exception_class_name(({args[0]})->error))")
 
-    def model_loads(self, term: Call, types: list[Type], args: list[str]) -> None:
-        assert term.destination is not None
-        model = self.place(term.destination)[1]
-        text = f"&({args[0]})->f_text, true" if types[0] == JSONV else f"{args[0]}, false"
-        self.finish(term, f"tt_model_loads_{mangle(model)}({text}, {term.span.line})")
-
     def formatted(self, term: Call, types: list[Type], args: list[str]) -> None:
         assert isinstance(term.callee, FormatField)
         self.finish(term, format_value(term.callee, types[0], args[0], term.span.line))
@@ -608,12 +598,12 @@ class FuncEmitter:
         assert isinstance(term.callee, DerivedFn)
         result = NONE if term.destination is None else self.place(term.destination)[1]
         name, given, named = term.callee.name, term.callee.given, term.callee.types
-        emit = CONVERSIONS[name] if name in CONVERSIONS else self.libraries.derived[name].emit
+        emit = unions.CONVERSIONS[name] if name in unions.CONVERSIONS else self.libraries.derived[name].emit
         made = emit(DerivedCall(types, result, args, term.span.line, self.prog, given, named))
         self.helpers.update(dict.fromkeys(made.helpers))
         self.derived.update(dict.fromkeys(made.definitions))
         self.includes.update(dict.fromkeys(made.includes))
-        self.json.append(made.json)
+        self.asked += made.asks
         self.finish(term, made.call)
 
     def finish(self, term: Call, value: str) -> None:
@@ -670,7 +660,6 @@ STATEMENTS = {
     Intrinsic.DEEPCOPY: FuncEmitter.deep_copy,
     Intrinsic.ENUM_OF: FuncEmitter.enum_of,
     Intrinsic.EXCEPTION_NAME: FuncEmitter.exception_name,
-    Intrinsic.MODEL_LOADS: FuncEmitter.model_loads,
 }
 
 

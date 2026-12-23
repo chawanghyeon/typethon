@@ -7,6 +7,17 @@ from dataclasses import dataclass, field, replace
 from typethon.libraries.fastapi.openapi.flat_models import Asked, refer_models
 from typethon.libraries.fastapi.openapi.order import ordered
 from typethon.libraries.fastapi.openapi.pages import RedocPage, SwaggerPage, redoc_html, swagger_page
+from typethon.libraries.fastapi.web_model import (
+    JSON_MARK,
+    Dependency,
+    ParamKind,
+    Route,
+    RouteParam,
+    SecurityScheme,
+    WebApp,
+    path_format,
+)
+from typethon.libraries.json.crossing import Model, ModelField
 from typethon.libraries.pydantic.json_schema import (
     REF_PREFIX,
     SERIALIZATION,
@@ -20,18 +31,6 @@ from typethon.libraries.pydantic.json_schema import (
     mapping,
 )
 from typethon.middle.types import NONE, ClassT, OptT, Type, members_of, required_type
-from typethon.middle.web_model import (
-    JSON_MARK,
-    Dependency,
-    Model,
-    ModelField,
-    ParamKind,
-    Route,
-    RouteParam,
-    SecurityScheme,
-    WebApp,
-    path_format,
-)
 from typethon.syntax.annotation_parts import unannotated
 from typethon.syntax.walk import copied
 

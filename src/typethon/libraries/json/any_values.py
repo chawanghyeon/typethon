@@ -2,8 +2,9 @@ from collections.abc import Callable
 from functools import partial
 
 from typethon.codegen.c_types import ctype, mangle, passed, zero
-from typethon.codegen.json_names import writer
-from typethon.middle.library import CText, DerivedCall, JsonUse
+from typethon.libraries.json.crossing import JsonUse
+from typethon.libraries.json.names import writer
+from typethon.middle.library import CText, DerivedCall
 from typethon.middle.types import (
     FROM_ANY,
     JSONV,
@@ -34,7 +35,7 @@ def to_any(objects: bool, call: DerivedCall) -> CText:
     head = f"static {ctype(target)} {name}({param + ', ' if param else ''}int line)"
     text = f"{head} {{ (void)line; tt_text out = {{0}}; {body} {failed} {made} }}"
     written = () if t == NONE else (t,)
-    return CText(f"{name}({', '.join([*call.args, str(call.line)])})", (text,), json=JsonUse(written=written))
+    return CText(f"{name}({', '.join([*call.args, str(call.line)])})", (text,), asks=(JsonUse(written=written),))
 
 
 def loaded(t: Type) -> str:
@@ -61,11 +62,24 @@ def opened(name: str, t: Type) -> str:
 def read(kind: str, write: Callable[[str, Type], str], call: DerivedCall) -> CText:
     t = call.result
     name = f"tt_any_{kind}_{mangle(t)}"
-    return CText(f"{name}({call.args[0]}, {call.line})", (write(name, t),), json=JsonUse(read=(t,), loaded=(t,)))
+    return CText(f"{name}({call.args[0]}, {call.line})", (write(name, t),), asks=(JsonUse(read=(t,), loaded=(t,)),))
 
 
 def kept(call: DerivedCall) -> CText:
     return CText(f"tt_copy_{mangle(JSONV)}({call.args[0]})")
+
+
+def dumps(call: DerivedCall) -> CText:
+    t = call.types[0]
+    asks = (JsonUse(written=(t,), dumped=(t,)),)
+    return CText(f"tt_model_dumps_{mangle(t)}({', '.join(call.args)})", asks=asks)
+
+
+def loads(call: DerivedCall) -> CText:
+    t = call.result
+    [text] = call.args
+    given = f"&({text})->f_text, true" if call.types[0] == JSONV else f"{text}, false"
+    return CText(f"tt_model_loads_{mangle(t)}({given}, {call.line})", asks=(JsonUse(read=(t,), loaded=(t,)),))
 
 
 CONVERSIONS = {

@@ -199,7 +199,6 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.FILE_SEEK_FROM: "tt_file_seek({0}, {1}, {2}, {line})",
     Intrinsic.FILE_TRUNCATE: "tt_file_truncate({0}, true, 0, {line})",
     Intrinsic.FILE_TRUNCATE_TO: "tt_file_truncate({0}, false, {1}, {line})",
-    Intrinsic.MODEL_DUMPS: "tt_model_dumps_{m}({0}, {1}, {2})",
 }
 TEXT_OR_BYTES = (
     *(Intrinsic(name) for name in ("join", "strip", "lstrip", "rstrip")),

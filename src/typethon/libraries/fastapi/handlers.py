@@ -16,8 +16,8 @@ from typethon.libraries.fastapi.stream import (
     poured_after,
     prepared,
 )
+from typethon.libraries.fastapi.web_model import ModelFlags, ParamKind, RouteParam, RouteSpec
 from typethon.middle.natives import COPIED
-from typethon.middle.web_model import ModelFlags, ParamKind, RouteParam, RouteSpec
 from typethon.syntax.astutil import (
     OwnStatements,
     assigned_target,

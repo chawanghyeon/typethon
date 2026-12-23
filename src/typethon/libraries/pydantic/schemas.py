@@ -3,6 +3,7 @@ import json
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at
+from typethon.libraries.json.crossing import crossing
 from typethon.libraries.pydantic.calls import SCHEMA_MARK
 from typethon.libraries.pydantic.json_schema import (
     REF_PREFIX,
@@ -54,7 +55,7 @@ def fill_schemas(prog: Program, errors: Diagnostics) -> None:
         mark = str(node.value)
         with errors.within():
             name, _, mode = mark.removeprefix(SCHEMA_MARK).partition("\x04")
-            if name not in prog.models:
+            if name not in crossing(prog).models:
                 raise error_at(node, Code.INVALID_ARGUMENTS, f"`{name}` is not a model of this program")
             if mark not in texts:
                 texts[mark] = schema_document(prog, name, mode)

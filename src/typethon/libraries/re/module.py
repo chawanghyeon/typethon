@@ -14,9 +14,9 @@ from typethon.libraries.re.patterns import (
     fail,
 )
 from typethon.libraries.re.prelude import LAST, findall_source
+from typethon.libraries.re.regex_compile import compile_template
 from typethon.libraries.re.run_time import RunTime, owned_iterator, plain_functions
 from typethon.middle.natives import built
-from typethon.middle.regex_compile import compile_template
 from typethon.syntax.astutil import (
     after_imports,
     anchor_of,

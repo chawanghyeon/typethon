@@ -7,14 +7,7 @@ from typethon.diagnostics.errors import error_at
 from typethon.libraries.fastapi.lifespan import reading
 from typethon.libraries.fastapi.params import Function, Unit, cache_key, written_return
 from typethon.libraries.fastapi.tasks import Scheduled
-from typethon.middle.web_model import (
-    Dependency,
-    RouteParam,
-    RouteSpec,
-    UrlRoute,
-    WebApp,
-    WebServer,
-)
+from typethon.libraries.fastapi.web_model import Dependency, RouteParam, RouteSpec, UrlRoute, WebApp, WebServer
 from typethon.syntax.astutil import (
     source_text,
     subscripts,

@@ -1,10 +1,7 @@
 from collections.abc import Callable, Iterator
 from functools import partial
 
-from typethon.codegen.any_values import writing
 from typethon.codegen.c_types import ctype, mangle, passed, zero
-from typethon.codegen.json import dropped, read_into
-from typethon.codegen.json_names import writer
 from typethon.diagnostics.errors import UsageError
 from typethon.libraries.fastapi.calls import RESPONSE
 from typethon.libraries.fastapi.readers import (
@@ -19,10 +16,24 @@ from typethon.libraries.fastapi.readers import (
     value_given,
     value_reader,
 )
-from typethon.middle.library import CText, DerivedCall, JsonUse
+from typethon.libraries.fastapi.web_model import (
+    NON_STR,
+    ORJSON,
+    RUNTIME,
+    UJSON,
+    ModelFlags,
+    ParamKind,
+    Read,
+    RouteSpec,
+    WebServer,
+)
+from typethon.libraries.json.any_values import writing
+from typethon.libraries.json.codec import dropped, read_into
+from typethon.libraries.json.crossing import JsonUse, crossing
+from typethon.libraries.json.names import writer
+from typethon.middle.library import CText, DerivedCall
 from typethon.middle.program import Program
 from typethon.middle.types import FLOAT, JSONV, NONE, STR, ClassT, DictT, Type, components, show
-from typethon.middle.web_model import NON_STR, ORJSON, RUNTIME, UJSON, ModelFlags, ParamKind, Read, RouteSpec, WebServer
 
 HTML = "text/html; charset=utf-8"
 PYDANTIC, JSONABLE, FIELDED, LINE = "pydantic", "jsonable", "fielded", "line"
@@ -43,7 +54,7 @@ def named(kind: str, call: DerivedCall, *types: Type | None) -> str:
 
 def written_as(name: str, call: DerivedCall, text: str, json: JsonUse | None = None) -> CText:
     c = f"tt_web_{name}({', '.join([*call.args, str(call.line)])})"
-    return CText(c, (text,), json=json or JsonUse())
+    return CText(c, (text,), asks=() if json is None else (json,))
 
 
 def replied(status: int, media: str | None) -> str:
@@ -87,9 +98,9 @@ def subset_name(name: str) -> str:
 
 
 def subset(prog: Program, name: str, flags: ModelFlags, t: Type) -> tuple[str, ClassT, frozenset[str]]:
-    if not isinstance(t, ClassT) or t.name not in prog.models:
+    if not isinstance(t, ClassT) or t.name not in crossing(prog).models:
         raise UsageError(f"`response_model_include` and `response_model_exclude` pick fields of a model, not {show(t)}")
-    model = prog.models[t.name]
+    model = crossing(prog).models[t.name]
     names = {*(f.name for f in model.fields), *(c.name for c in model.computed)}
     kept = names if flags.include is None else names & set(flags.include)
     return subset_name(name), t, frozenset(kept - set(flags.exclude))
@@ -156,8 +167,8 @@ def dump_function(name: str, t: Type, model: Type | None, mode: str, flags: int 
 
 
 def field_types(prog: Program, name: str) -> list[Type]:
-    if name in prog.models:
-        model = prog.models[name]
+    if name in crossing(prog).models:
+        model = crossing(prog).models[name]
         return [*(f.type for f in model.fields), *(c.type for c in model.computed)]
     found = prog.classes.get(name)
     return [] if found is None else list(found.fields.values())
@@ -247,7 +258,7 @@ def dumped(kind: str, mode: str, call: DerivedCall) -> CText:
 
 def line(call: DerivedCall) -> CText:
     [t] = call.types or [NONE]
-    model = call.given == (1,) and isinstance(t, ClassT) and t.name in call.prog.models
+    model = call.given == (1,) and isinstance(t, ClassT) and t.name in crossing(call.prog).models
     name = named("line", call, t)
     return written_as(name, call, dump_function(name, t, None, PYDANTIC if model else LINE), crossed(t))
 

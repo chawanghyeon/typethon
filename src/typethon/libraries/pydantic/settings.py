@@ -3,9 +3,9 @@ from collections.abc import Callable, Container
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
+from typethon.libraries.json.crossing import flag_masks, flag_words
 from typethon.libraries.pydantic.fields import SIZED, FieldDecl, ModelDecl, core_of, kind_of
 from typethon.libraries.pydantic.source import GIVEN, parsed, validated, was_marked
-from typethon.middle.web_model import flag_masks, flag_words
 from typethon.syntax.astutil import called_method, generic_name, placed, union_parts
 from typethon.syntax.walk import copied
 

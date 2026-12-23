@@ -133,9 +133,6 @@ KEYED_INDEXES = {"min": Intrinsic.MIN_AT, "max": Intrinsic.MAX_AT}
 PRINT_DEFAULTS = {"sep": " ", "end": "\n"}
 
 
-MODEL_BUILTINS = ("pydantic_dumps", "pydantic_loads")
-
-
 def declare_fix(annotation: ast.expr, got: Type) -> Fix:
     return Fix(f"declare it `{show(got)}`", Applicability.UNSAFE, (replaced(annotation, show(got)),))
 
@@ -280,8 +277,8 @@ class Callee(ParamInference, ExceptionValues):
             return self.named_value(e, name)
         if e in self.keyed or name in ("set", "frozenset", "tuple"):
             return self.keyed_call(e, name) if e in self.keyed else getattr(self, f"{name}_of")(e)
-        if name in MODEL_BUILTINS or name in SPECIAL_CALLS:
-            return self.special_call(e, name) if name in SPECIAL_CALLS else self.model_call(e, name)
+        if name in SPECIAL_CALLS:
+            return self.special_call(e, name)
         return self.builtin_call(e, name) if name in BUILTINS else self.imported_call(e, e.func)
 
     def imported_call(self, e: ast.Call, called: ast.Name) -> Type:
@@ -357,19 +354,6 @@ class Callee(ParamInference, ExceptionValues):
     def new_object(self, e: ast.Call, name: str) -> Type:
         self.calls[e] = ClassT(name)
         return ClassT(name)
-
-    def model_call(self, e: ast.Call, name: str) -> Type:
-        if name == "pydantic_dumps":
-            self.args(e, [(None, Mode.READ), (INT, Mode.READ), (INT, Mode.READ)], f"`{name}`")
-            self.calls[e] = Intrinsic.MODEL_DUMPS
-            return STR
-        text, target = e.args
-        self.arguments[e] = [text]
-        given = self.only_argument(e, name)
-        if given not in (STR, JSONV):
-            raise error_at(text, Code.INVALID_ARGUMENT_TYPE, f"`{name}` reads a `str` or an `Any`, not {show(given)}")
-        self.calls[e] = Intrinsic.MODEL_LOADS
-        return self.resolve(target)
 
     def builtin_call(self, e: ast.Call, name: str) -> Type:
         if name in LOOP_BUILTINS:

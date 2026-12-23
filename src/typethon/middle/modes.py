@@ -3,7 +3,6 @@ from dataclasses import dataclass, field
 from typethon.middle.contracts import relatives
 from typethon.middle.program import INIT, Func, Program
 from typethon.middle.special import SPECIAL
-from typethon.middle.web_model import hook_names
 
 KEPT = SPECIAL.keys() - {"__getitem__", "__call__"}
 
@@ -34,8 +33,7 @@ class Modes:
         before = self.state()
         self.refused |= wanted.refused
         self.lending |= {func for func in wanted.lending if self.may_lend(func, prog)}
-        hooks = {name for m in prog.models.values() for name in hook_names(m)}
-        self.refused |= {name for name in self.lending if name in hooks or not self.may_lend(name, prog)}
+        self.refused |= {name for name in self.lending if name in prog.hooks or not self.may_lend(name, prog)}
         self.lend_on()
         return self.state() != before
 

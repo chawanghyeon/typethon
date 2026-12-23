@@ -4,9 +4,18 @@ from dataclasses import replace
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at
 from typethon.libraries.pydantic.support import VALIDATION_ERROR
+from typethon.libraries.pydantic.url_types import (
+    BASES,
+    CONSTRAINTS,
+    DERIVED,
+    NAMES,
+    UrlRule,
+    base_of,
+    derived_name,
+    rule_of,
+)
 from typethon.middle.natives import Native, built
 from typethon.middle.types import BOOL, INT, STR
-from typethon.middle.url_types import BASES, CONSTRAINTS, DERIVED, NAMES, UrlRule, base_of, derived_name, rule_of
 from typethon.syntax.annotation_parts import is_annotated
 from typethon.syntax.astutil import insert_at, named, named_base, placed, subscripts, taken_names
 from typethon.syntax.walk import Transformer, walk

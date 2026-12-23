@@ -7,6 +7,7 @@ from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
+from typethon.libraries.json.crossing import HANDLERS, flag_of, flag_words, pydantic_version
 from typethon.libraries.pydantic.details import NATIVES as DETAILS
 from typethon.libraries.pydantic.details import caught_context, error_context, item_loc, reason_context
 from typethon.libraries.pydantic.extra import allows, extra_parameter, extra_store
@@ -27,10 +28,9 @@ from typethon.libraries.pydantic.fields import (
     type_name,
     validators_of,
 )
+from typethon.libraries.re.regex_compile import Regex, compile_regex
 from typethon.middle.natives import Native, indented, renamed
-from typethon.middle.regex_compile import Regex, compile_regex
 from typethon.middle.types import BOOL, INT, STR
-from typethon.middle.web_model import HANDLERS, flag_of, flag_words, pydantic_version
 from typethon.syntax.annotation_parts import immutable, parameter_type
 from typethon.syntax.astutil import (
     called,
@@ -684,13 +684,13 @@ DUMP_JSON = (
     + DUMP_FLAGS
     + DUMP_EXTRAS
     + """    if indent is None:
-        return pydantic_dumps(self, flags, -1)
-    return pydantic_dumps(self, flags, indent)"""
+        return ttw__native_model_dumps(self, flags, -1)
+    return ttw__native_model_dumps(self, flags, indent)"""
 )
 VALIDATE_JSON = """@staticmethod
 def model_validate_json(text: str) -> Self:
     try:
-        return pydantic_loads(text, Self)
+        return ttw__native_model_loads(text, Self)
     except ValueError as _caught:
         raise ValidationError(str(_caught))"""
 DUMP_MODEL = (
@@ -708,8 +708,8 @@ DUMP_MODEL = (
 """
     + DUMP_FLAGS
     + DUMP_EXTRAS
-    + """PYTHON    return JsonValue(pydantic_dumps(self, flags, -1))"""
+    + """PYTHON    return JsonValue(ttw__native_model_dumps(self, flags, -1))"""
 )
 VALIDATE_MODEL = VALIDATE_JSON.replace("model_validate_json(text: str)", "model_validate(value: JsonValue)").replace(
-    "pydantic_loads(text,", "pydantic_loads(value,"
+    "ttw__native_model_loads(text,", "ttw__native_model_loads(value,"
 )

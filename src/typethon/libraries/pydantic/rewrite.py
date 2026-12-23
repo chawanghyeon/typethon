@@ -7,12 +7,14 @@ from functools import partial
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
+from typethon.libraries.json.crossing import flag_masks, flag_words
 from typethon.libraries.pydantic.aliases import refuse_elsewhere, substitute_aliases, take_aliases
 from typethon.libraries.pydantic.annotated import annotated_hooks, changed_text_settings, keep_value
 from typethon.libraries.pydantic.calls import RAW, FieldKeys, named_positionals, positional, raw_construct, schema_call
 from typethon.libraries.pydantic.classes import check_types, keyed_field, plain_classes
 from typethon.libraries.pydantic.computed import computed_decl
 from typethon.libraries.pydantic.details import attach_details, mark_detailed
+from typethon.libraries.pydantic.dump_specs import DumpSpec
 from typethon.libraries.pydantic.extra import (
     EXTRA_ATTRIBUTE,
     EXTRA_FIELD,
@@ -66,8 +68,7 @@ from typethon.libraries.pydantic.support import (
 )
 from typethon.libraries.pydantic.type_adapters import replace_adapters, rewrite_calls, take_adapters
 from typethon.libraries.pydantic.types import CONSTRAINED, Unconstrained
-from typethon.middle.regex_compile import Regex
-from typethon.middle.web_model import DumpSpec, flag_masks, flag_words
+from typethon.libraries.re.regex_compile import Regex
 from typethon.syntax.astutil import (
     call_args,
     called_method,

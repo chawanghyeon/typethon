@@ -6,7 +6,7 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.fastapi.names import intrinsic_call
 from typethon.libraries.fastapi.params import Function, Unit, leaf
 from typethon.libraries.fastapi.stream import collected
-from typethon.middle.web_model import RouteSpec, Streaming
+from typethon.libraries.fastapi.web_model import RouteSpec, Streaming
 from typethon.syntax.astutil import (
     called,
     called_name,

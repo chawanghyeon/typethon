@@ -4,8 +4,8 @@ from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at
-from typethon.libraries.pydantic.source import DUMP_FLAGS, PYTHON_FLAG, dump_mode
-from typethon.syntax.astutil import called_name, loaded, named, placed, recalled, relocated, sole_argument, tree_text
+from typethon.libraries.pydantic.source import DUMP_FLAGS, PYTHON_FLAG, dump_mode, statements
+from typethon.syntax.astutil import called_name, loaded, named, placed, recalled, sole_argument, tree_text
 from typethon.syntax.walk import Transformer, walk
 from typethon.validate.class_shape import constant
 
@@ -14,7 +14,7 @@ DUMP_KEYS = ("by_alias", "exclude_none", "exclude_defaults", "exclude_unset")
 OPTIONS = {"dump_json": ("indent", *DUMP_KEYS), "dump_python": ("mode", *DUMP_KEYS)}
 METHODS = ("validate_python", "validate_json", "dump_python", "dump_json")
 READ = (
-    "try:\n        return pydantic_loads(SOURCE, TYPE)\n"
+    "try:\n        return ttw__native_model_loads(SOURCE, TYPE)\n"
     "    except ValueError as _caught:\n        raise ValidationError(str(_caught))"
 )
 FLAG_PARAMS = (
@@ -122,8 +122,8 @@ def dump_json_text(adapter: Adapter) -> str:
     params = f"value: {tree_text(adapter.annotation)}, *, {FLAG_PARAMS}, indent: int | None = None"
     head = f"def {adapter.function('dump_json')}({params}) -> bytes:"
     tail = (
-        '    if indent is None:\n        return pydantic_dumps(value, flags, -1).encode("utf-8")\n'
-        '    return pydantic_dumps(value, flags, indent).encode("utf-8")'
+        '    if indent is None:\n        return ttw__native_model_dumps(value, flags, -1).encode("utf-8")\n'
+        '    return ttw__native_model_dumps(value, flags, indent).encode("utf-8")'
     )
     return f"{head}\n{DUMP_FLAGS}{tail}"
 
@@ -133,7 +133,7 @@ def dump_python_text(adapter: Adapter, json_only: bool) -> str:
     params = f"value: {tree_text(adapter.annotation)}, *, {mode}, {FLAG_PARAMS}"
     head = f"def {adapter.function('dump_python')}({params}) -> JsonValue:"
     python = "" if json_only else PYTHON_FLAG
-    return f"{head}\n{DUMP_FLAGS}{python}    return JsonValue(pydantic_dumps(value, flags, -1))"
+    return f"{head}\n{DUMP_FLAGS}{python}    return JsonValue(ttw__native_model_dumps(value, flags, -1))"
 
 
 def adapter_text(adapter: Adapter, method: str, json_only: bool) -> str:
@@ -149,6 +149,6 @@ def adapter_text(adapter: Adapter, method: str, json_only: bool) -> str:
 def replace_adapters(tree: ast.Module, adapters: dict[str, Adapter], diverges: Callable[[ast.expr], bool]) -> None:
     for adapter in adapters.values():
         texts = [adapter_text(adapter, m, diverges(adapter.annotation)) for m in adapter.used]
-        made = [relocated(n, adapter.node) for text in texts for n in ast.parse(text).body]
+        made = statements(texts, adapter.node)
         index = tree.body.index(adapter.node)
         tree.body[index : index + 1] = made

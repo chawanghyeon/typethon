@@ -2,7 +2,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.fastapi.names import V
 from typethon.libraries.fastapi.params import cache_key
-from typethon.middle.web_model import Dependency, RouteSpec
+from typethon.libraries.fastapi.web_model import Dependency, RouteSpec
 
 STATE = "WEB_STATE"
 MOUNTED = "the lifespan of a mounted app never runs, so its lifespan dependencies are never started"

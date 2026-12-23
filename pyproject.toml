@@ -110,32 +110,24 @@ name = "typethon.codegen has no import cycle"
 type = "layers"
 exhaustive = true
 containers = ["typethon.codegen"]
-layers = [
-    "stub",
+layers = [    "stub",
     "extension",
     "emit_program",
     "dicts",
     "emit_frames",
     "async_generators",
     "emit_func",
-    "any_values",
     "unions",
     "callables",
     "exports",
     "generators",
-    "models",
-    "dump_specs",
-    "email",
     "sets",
     "vtables",
-    "json",
-    "json_names",
     "enums",
     "intrinsics",
     "coroutines",
     "exceptions",
     "c_types",
-    "regex",
     "unicode",
     "headers",
 ]
@@ -168,8 +160,7 @@ name = "typethon.libraries.fastapi has no import cycle"
 type = "layers"
 exhaustive = true
 containers = ["typethon.libraries.fastapi"]
-layers = [
-    "library",
+layers = [    "library",
     "main",
     "answers",
     "readers",
@@ -211,6 +202,7 @@ layers = [
     "testclient",
     "urls",
     "openapi",
+    "web_model",
 ]
 
 [[tool.importlinter.contracts]]
@@ -231,10 +223,10 @@ name = "typethon.libraries.pydantic has no import cycle"
 type = "layers"
 exhaustive = true
 containers = ["typethon.libraries.pydantic"]
-layers = [
-    "email_prelude",
-    "schemas",
+layers = [    "schemas",
     "finish",
+    "library",
+    "email_prelude",
     "imports",
     "url_prelude",
     "rewrite",
@@ -255,6 +247,9 @@ layers = [
     "fields",
     "types",
     "json_schema",
+    "dump_specs",
+    "email_tables",
+    "url_types",
 ]
 
 [[tool.importlinter.contracts]]
@@ -262,8 +257,12 @@ name = "typethon.libraries.json has no import cycle"
 type = "layers"
 exhaustive = true
 containers = ["typethon.libraries.json"]
-layers = [
-    "library",
+layers = [    "library",
+    "support",
+    "any_values",
+    "codec",
+    "names",
+    "crossing",
     "forms",
     "calls",
 ]
@@ -429,8 +428,7 @@ name = "typethon.middle has no import cycle"
 type = "layers"
 exhaustive = true
 containers = ["typethon.middle"]
-layers = [
-    "conversions",
+layers = [    "conversions",
     "modes",
     "contracts",
     "special",
@@ -438,11 +436,8 @@ layers = [
     "program",
     "natives",
     "format_spec",
-    "regex_compile",
     "version",
     "typed_keys",
-    "url_types",
-    "web_model",
     "types",
 ]
 
@@ -769,8 +764,7 @@ name = "typethon.libraries.re has no import cycle"
 type = "layers"
 exhaustive = true
 containers = ["typethon.libraries.re"]
-layers = [
-    "library",
+layers = [    "library",
     "module",
     "run_time",
     "matches",
@@ -778,6 +772,8 @@ layers = [
     "patterns",
     "groups",
     "prelude",
+    "matcher",
+    "regex_compile",
 ]
 
 [[tool.importlinter.contracts]]

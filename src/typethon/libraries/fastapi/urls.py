@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
-from typethon.middle.web_model import UrlRoute
+from typethon.libraries.fastapi.web_model import UrlRoute
 from typethon.syntax.astutil import called, keyword_values, placed, string_literal
 
 URL_CALLS = ("url_for", "url_path_for")

@@ -6,10 +6,10 @@ from typethon.libraries.fastapi.answers import HTML, JSON_TYPE, server_of
 from typethon.libraries.fastapi.openapi.document import ROOT_RAW, docs_page, openapi_bytes, redoc_page
 from typethon.libraries.fastapi.openapi.pages import oauth2_redirect_page
 from typethon.libraries.fastapi.readers import quoted
+from typethon.libraries.fastapi.web_model import Mount, RouteSpec, WebApp, WebServer
 from typethon.libraries.pydantic.json_schema import definitions_of
 from typethon.middle.program import INIT, DerivedFn, Func, Program
 from typethon.middle.types import ClassT
-from typethon.middle.web_model import Mount, RouteSpec, WebApp, WebServer
 
 ANSWERS = ("web_respond", "web_text", "web_empty")
 NO_ROW = "{NULL, NULL, NULL, NULL, 0, 0, NULL, false, 0, -1, false}"

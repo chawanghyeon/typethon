@@ -2,7 +2,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import cast
 
-from typethon.middle.regex_compile import Item, Regex, subpattern
+from typethon.libraries.re.regex_compile import Item, Regex, subpattern
 
 REPEATS = ("MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT")
 NEVER: frozenset[int] = frozenset()

@@ -51,6 +51,7 @@ from typethon.libraries.fastapi.params import unit_of
 from typethon.libraries.fastapi.testclient import drop_tests
 from typethon.libraries.functools.ordering import lower_total_ordering
 from typethon.libraries.http.client import collect_http
+from typethon.libraries.json.crossing import crossing
 from typethon.libraries.json.forms import lower_json
 from typethon.libraries.os.forms import lower_os
 from typethon.libraries.pathlib.forms import lower_paths
@@ -206,13 +207,12 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     lifted = [f.node for f in lowered.lifted.values()]
     resolved = resolve_module([*functions(module), *lifted], fresh, errors)
     prog = check_types(module, lowered, resolved, fresh, errors)
-    finish_models(prog, models, errors)
+    prog.kept = {name: found for name, found in (("fastapi", web), ("sqlite3", sqlite), ("re", regexes)) if found}
+    finish_models(prog, models, emails, errors)
     fill_schemas(prog, errors)
     prog.serves = web is not None
     prog.stored = stores.found
-    prog.kept = {name: found for name, found in (("fastapi", web), ("sqlite3", sqlite), ("re", regexes)) if found}
-    prog.email = emails
-    prog.drops_defaults |= web is not None and any(s.flags.exclude_defaults for s in web.specs)
+    crossing(prog).drops_defaults |= web is not None and any(s.flags.exclude_defaults for s in web.specs)
     classes = {*prog.classes, *prog.exceptions}
     shown = {name: text.rpartition(".")[2] for name, text in errors.shown.items() if name in classes}
     prog.class_names = shown

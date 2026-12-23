@@ -10,7 +10,7 @@ from support.native import GUARD, run_c, run_native
 from typethon import driver
 from typethon.codegen.intrinsics import c_string
 from typethon.diagnostics.errors import CompileError
-from typethon.middle.regex_compile import compile_regex
+from typethon.libraries.re.regex_compile import compile_regex
 
 USES_COMPILER = f"""import re
 

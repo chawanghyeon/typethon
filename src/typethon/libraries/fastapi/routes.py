@@ -4,8 +4,8 @@ from dataclasses import dataclass, field
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.fastapi.params import Function
+from typethon.libraries.fastapi.web_model import ModelFlags, ParamKind, Route, RouteParam, Streaming, WebApp
 from typethon.middle.types import Type
-from typethon.middle.web_model import ModelFlags, ParamKind, Route, RouteParam, Streaming, WebApp
 
 SOCKET_KINDS = (
     ParamKind.PATH,

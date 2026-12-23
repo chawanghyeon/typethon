@@ -8,8 +8,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Fix, error_at
 from typethon.middle.natives import Natives
 from typethon.middle.program import Bindings, Program
-from typethon.middle.types import STR, ClassT, Mode, NewT, OpaqueT, Prim, Type, show
-from typethon.middle.web_model import Constraints
+from typethon.middle.types import STR, Mode, NewT, OpaqueT, Prim, Type, show
 from typethon.syntax.astutil import placed
 from typethon.syntax.walk import Transformer, copied
 
@@ -76,6 +75,8 @@ class Site(Protocol):
 
     def written_type(self, text: str, at: ast.expr) -> Type: ...
 
+    def annotation(self, e: ast.expr) -> Type: ...
+
     def result_of(self, name: str, at: ast.expr) -> Type: ...
 
     def json_objects(self, t: Type) -> bool: ...
@@ -107,20 +108,11 @@ class DerivedCall:
 
 
 @dataclass(frozen=True)
-class JsonUse:
-    written: tuple[Type, ...] = ()
-    read: tuple[Type, ...] = ()
-    loaded: tuple[Type, ...] = ()
-    constrained: tuple[tuple[Type, Constraints], ...] = ()
-    subsets: tuple[tuple[str, ClassT, frozenset[str]], ...] = ()
-
-
-@dataclass(frozen=True)
 class CText:
     call: str
     definitions: tuple[str, ...] = ()
     includes: tuple[str, ...] = ()
-    json: JsonUse = JsonUse()
+    asks: tuple[object, ...] = ()
     helpers: tuple[str, ...] = ()
 
 
@@ -142,14 +134,18 @@ ANY_METHOD = "*"
 class Derived:
     emit: Callable[[DerivedCall], CText]
     check: CallCheck | None = None
+    runs: bool = False
 
 
 @dataclass(frozen=True)
 class Emitted:
+    prog: Program
     text: str
     functions: Collection[str]
     asynchronous: bool
     served: bool
+    asked: Sequence[object] = ()
+    lent: Callable[[str, int], bool] = lambda function, argument: False
     kept: object = None
 
 

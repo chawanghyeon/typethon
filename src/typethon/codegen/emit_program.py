@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from functools import partial
 
 from typethon.codegen.c_types import (
@@ -42,8 +43,6 @@ from typethon.codegen.headers import (
     SYNC,
     header,
 )
-from typethon.codegen.models import model_functions
-from typethon.codegen.regex import pattern_functions
 from typethon.codegen.sets import set_functions, shared_functions
 from typethon.codegen.unicode import definitions
 from typethon.codegen.vtables import vtable_functions, vtable_instances, vtable_types
@@ -186,9 +185,17 @@ def shows_repr(prog: Program, shown: list[Type]) -> bool:
     return STR in held or EXCEPTION in held
 
 
-def library_support(prog: Program, functions: list[str], libraries: Libraries) -> Support:
+def library_support(
+    prog: Program, bodies: Mapping[str, Body], emitters: list[FuncEmitter], text: str, libraries: Libraries
+) -> Support:
     waits = any(f.asynchronous for f in prog.funcs.values())
-    return libraries.support(Emitted("\n".join(functions), prog.funcs, waits, prog.serves), prog.kept)
+    asked = [ask for e in emitters for ask in e.asked]
+
+    def lent(function: str, argument: int) -> bool:
+        return bodies[function].locals[argument].ref is not None
+
+    emitted = Emitted(prog, text, prog.funcs, waits, prog.serves, asked, lent)
+    return libraries.support(emitted, prog.kept)
 
 
 def included(emitters: list[FuncEmitter]) -> list[str]:
@@ -255,10 +262,9 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     out += frame_structs([e for e in emitters if isinstance(e, FrameEmitter)])
     functions = [e.run() for e in emitters]
     shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples, *found.unions] for item in components(t)]
-    support = library_support(prog, functions, libraries)
+    support = library_support(prog, named, emitters, "\n".join(functions), libraries)
     reprs = support.unicode | ({"repr"} if shows_repr(prog, shown) or sets else set())
-    models = model_functions(prog, bodies, [use for e in emitters for use in e.json])
-    models += [*support.parts, *pattern_functions(prog, functions), *derived_functions(emitters)]
+    models = [*support.parts, *derived_functions(emitters)]
     unicode = definitions(set().union(reprs, {"repr"} if models else (), *(e.unicode for e in emitters)))
     helpers += [list(dict.fromkeys(text for e in emitters for text in e.helpers))]
     init = named.get(INIT)

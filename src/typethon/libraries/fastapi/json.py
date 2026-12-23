@@ -4,7 +4,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.fastapi.generators import assigned_media
 from typethon.libraries.fastapi.params import Unit
-from typethon.middle.web_model import INDENT, NEWLINE, NON_STR, ORJSON, SORT, TEXT_SCHEMA, UJSON
+from typethon.libraries.fastapi.web_model import INDENT, NEWLINE, NON_STR, ORJSON, SORT, TEXT_SCHEMA, UJSON
 from typethon.syntax.astutil import is_docstring, keyword_values, sole_arg, source_text, union_parts
 from typethon.syntax.walk import walk
 

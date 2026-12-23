@@ -3,8 +3,8 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.fastapi.params import Literals, flag, length, text_option
+from typethon.libraries.fastapi.web_model import FORM_LIMIT_KEYS, RUNTIME_DIGITS, WebApp, runtime_marker
 from typethon.libraries.pydantic.fields import WRITTEN_TABLE, text_keyed
-from typethon.middle.web_model import FORM_LIMIT_KEYS, RUNTIME_DIGITS, WebApp, runtime_marker
 from typethon.syntax.astutil import is_none, own_nodes, placed
 from typethon.syntax.walk import copied
 

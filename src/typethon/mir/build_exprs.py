@@ -29,7 +29,6 @@ from typethon.middle.types import (
     class_name,
     parts_of,
 )
-from typethon.middle.web_model import parametrized
 from typethon.mir.body import (
     Aggregate,
     Assign,
@@ -149,7 +148,7 @@ def name_of(b: BodyBuilder, place: Place, t: Type, dest: Place, where: Span) -> 
         name = Intrinsic.CLASS_NAME if isinstance(t, DynT) else Intrinsic.EXCEPTION_NAME
         b.emit_call(name, [b.ref_to(place, t, RefKind.SHARED, None, where)], dest, None, where)
     else:
-        shown = parametrized(t.name) if isinstance(t, ClassT) and t.name in b.prog.models else class_name(t)
+        shown = (b.prog.shown_as.get(t.name) if isinstance(t, ClassT) else None) or class_name(t)
         shown = b.prog.class_names.get(shown, shown)
         b.push(Assign(dest, Use(Constant(shown, STR)), where))
 

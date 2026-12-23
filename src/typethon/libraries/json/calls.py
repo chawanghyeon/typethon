@@ -5,7 +5,7 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.library import Site
 from typethon.middle.natives import PREFIX
 from typethon.middle.program import FunctionValue
-from typethon.middle.types import JSONV, TO_ANY, Mode, OptT, SetT, Type, json_native, show
+from typethon.middle.types import INT, JSONV, STR, TO_ANY, Mode, OptT, SetT, Type, json_native, show
 from typethon.syntax.astutil import called, impure, named, placed
 
 NATIVE_KINDS = "dict, list, str, int, float, bool and None values"
@@ -56,3 +56,19 @@ def given_by(site: Site, e: ast.Call, default: ast.expr, again: ast.expr, t: Typ
 
 def nothing(at: ast.expr) -> ast.expr:
     return placed(ast.Constant(None), at)
+
+
+def dumped(site: Site, e: ast.Call, expected: Type | None) -> Type:
+    site.args(e, [(None, Mode.READ), (INT, Mode.READ), (INT, Mode.READ)], "`model_dump_json`")
+    site.derive(e, "model_dumps")
+    return STR
+
+
+def loaded(site: Site, e: ast.Call, expected: Type | None) -> Type:
+    text, target = e.args
+    site.arguments[e] = [text]
+    [given] = site.args(e, [(None, Mode.READ)], "`model_validate_json`")
+    if given not in (STR, JSONV):
+        raise error_at(text, Code.INVALID_ARGUMENT_TYPE, f"a model is read from a `str` or an `Any`, not {show(given)}")
+    site.derive(e, "model_loads")
+    return site.annotation(target)

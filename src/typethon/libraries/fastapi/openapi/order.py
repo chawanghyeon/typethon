@@ -1,7 +1,7 @@
 from collections.abc import Callable, Mapping
 
 from typethon.libraries.fastapi.openapi.links import normal_email, normal_url
-from typethon.middle.web_model import EnumTag
+from typethon.libraries.fastapi.web_model import EnumTag
 
 SCHEMA = (
     ("$schema", None),

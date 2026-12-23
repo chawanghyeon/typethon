@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.fastapi.params import Function
-from typethon.middle.web_model import Route, path_format
+from typethon.libraries.fastapi.web_model import Route, path_format
 from typethon.syntax.astutil import source_text
 from typethon.syntax.compile_time import STRING_METHODS, evaluated, single_return, unknown_part
 

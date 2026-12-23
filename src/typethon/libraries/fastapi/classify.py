@@ -38,9 +38,10 @@ from typethon.libraries.fastapi.params import (
     uses_scopes,
     written_return,
 )
+from typethon.libraries.fastapi.web_model import Dependency, ParamKind, RouteParam, Security
+from typethon.libraries.json.crossing import ModelField
 from typethon.libraries.pydantic.types import expand
 from typethon.middle.types import ClassT, OptT, Type
-from typethon.middle.web_model import Dependency, ModelField, ParamKind, RouteParam, Security
 from typethon.syntax.astutil import is_ellipsis, loaded, source_text
 
 

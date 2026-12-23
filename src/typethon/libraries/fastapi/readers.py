@@ -2,10 +2,11 @@ from dataclasses import dataclass
 
 from typethon.codegen.c_types import ctype, mangle, zero
 from typethon.codegen.intrinsics import c_string
-from typethon.codegen.json import read_into
+from typethon.libraries.fastapi.web_model import ParamKind, Read
+from typethon.libraries.json.codec import read_into
+from typethon.libraries.json.crossing import ModelField, crossing
 from typethon.middle.program import Program
 from typethon.middle.types import BYTES, STR, ClassT, ListT, OptT, SetT, Type, UnionT, VarTupleT, present
-from typethon.middle.web_model import ModelField, ParamKind, Read
 
 PLACES = {
     ParamKind.PATH: ("TT_IN_PATH", "path"),
@@ -57,9 +58,9 @@ def source_of(read: Read, t: Type) -> Source:
 
 
 def model_names(prog: Program, t: Type) -> list[ModelField] | None:
-    inner = present(t)
+    inner, models = present(t), crossing(prog).models
     if isinstance(inner, UnionT):
-        members = [prog.models.get(m.name) if isinstance(m, ClassT) else None for m in inner.members]
+        members = [models.get(m.name) if isinstance(m, ClassT) else None for m in inner.members]
         if any(m is None for m in members):
             return None
         merged: dict[str, ModelField] = {}
@@ -68,7 +69,8 @@ def model_names(prog: Program, t: Type) -> list[ModelField] | None:
             for f in m.fields:
                 merged.setdefault(f.key, f)
         return list(merged.values())
-    return prog.models[inner.name].fields if isinstance(inner, ClassT) and inner.name in prog.models else None
+    found = models.get(inner.name) if isinstance(inner, ClassT) else None
+    return None if found is None else found.fields
 
 
 def supplied_test(fields: list[ModelField]) -> str:

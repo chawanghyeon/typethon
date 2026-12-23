@@ -4,8 +4,8 @@ from collections.abc import Collection
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Edit, Fix, Span, error_at, help_only
 from typethon.libraries.pydantic.fields import FieldDecl, ModelDecl
+from typethon.libraries.pydantic.url_types import base_of
 from typethon.middle.types import NAME_EMAIL
-from typethon.middle.url_types import base_of
 from typethon.syntax.astutil import every_arg, field_name, named, names_within
 from typethon.syntax.walk import walk
 

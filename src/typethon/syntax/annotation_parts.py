@@ -3,7 +3,16 @@ from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
-from typethon.syntax.astutil import generic_name, is_none, named, subscripts, tree_text, union_parts, unquoted
+from typethon.syntax.astutil import (
+    generic_name,
+    is_ellipsis,
+    is_none,
+    named,
+    subscripts,
+    tree_text,
+    union_parts,
+    unquoted,
+)
 
 ANNOTATED = "Annotated"
 
@@ -91,3 +100,28 @@ def immutable(annotation: ast.expr) -> bool:
 def parameter_type(annotation: ast.expr) -> str:
     text = tree_text(annotation)
     return text if immutable(annotation) else f"own[{text}]"
+
+
+def displayed(e: ast.expr) -> str:
+    members = annotation_members(e)
+    if len(members) > 1:
+        return f"Union[{', '.join(map(displayed, members))}]"
+    if is_none(e):
+        return "NoneType"
+    if is_ellipsis(e):
+        return "..."
+    if isinstance(e, ast.Subscript) and not named(e.value, ("Literal",)):
+        return f"{tree_text(e.value)}[{', '.join(map(displayed, subscripts(e)))}]"
+    return tree_text(e)
+
+
+def parametrized(name: str, separator: str = ", ") -> str:
+    if "[" not in name:
+        return name
+    try:
+        e = ast.parse(name, mode="eval").body
+    except SyntaxError:
+        return name
+    if not isinstance(e, ast.Subscript):
+        return name
+    return f"{tree_text(e.value)}[{separator.join(map(displayed, subscripts(e)))}]"

@@ -16,8 +16,8 @@ from typethon.libraries.fastapi.session import (
     session_plan,
 )
 from typethon.libraries.fastapi.startup_options import ALL_METHODS, MADE, SAFELISTED, VARY, WILDCARD
+from typethon.libraries.fastapi.web_model import WebApp
 from typethon.middle.natives import built, indented, made_name
-from typethon.middle.web_model import WebApp
 from typethon.syntax.astutil import (
     called_name,
     functions_by_name,

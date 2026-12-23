@@ -1,9 +1,9 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from typethon.libraries.pydantic.json_schema import SchemaBook
+from typethon.libraries.json.crossing import ModelField
+from typethon.libraries.pydantic.json_schema import Definitions, SchemaBook
 from typethon.middle.types import ClassT, DynT, EnumT, NamedT, Type, components
-from typethon.middle.web_model import Definitions, ModelField
 
 Flat = dict[str, Type]
 

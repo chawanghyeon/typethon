@@ -1,0 +1,216 @@
+import ast
+import importlib.metadata
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
+
+from typethon.middle.program import Program
+from typethon.middle.types import ClassT, LitT, Type, show
+
+DEFAULT_VERSION = "2.10"
+HANDLERS = (("ValueError", "Value error, ", "value_error"), ("AssertionError", "Assertion failed, ", "assertion_error"))
+INFO_FIELD = "model_field_name"
+INFO_HELD = "model_data_"
+INFO_KNOWN = "model_has_"
+FLAG_BITS = 63
+
+
+def pydantic_version() -> str:
+    try:
+        found = importlib.metadata.version("pydantic")
+    except importlib.metadata.PackageNotFoundError:
+        return DEFAULT_VERSION
+    return ".".join(found.split(".")[:2])
+
+
+@dataclass(frozen=True)
+class Constraints:
+    gt: float | int | None = None
+    ge: float | int | None = None
+    lt: float | int | None = None
+    le: float | int | None = None
+    multiple_of: float | int | None = None
+    min_length: int | None = None
+    max_length: int | None = None
+    pattern: str | None = None
+    max_digits: int | None = None
+    decimal_places: int | None = None
+    discriminator: str | None = None
+    order: tuple[str, ...] = ()
+
+    @property
+    def limited(self) -> bool:
+        return replace(self, discriminator=None, order=()) != Constraints()
+
+    def rank(self, member: Type) -> int:
+        text = show(member)
+        return self.order.index(text) if text in self.order else len(self.order)
+
+
+@dataclass(frozen=True)
+class Serialization:
+    func: str
+    type: Type
+    returns: ast.expr | None
+    json_only: bool = False
+    inner: bool = False
+    default: tuple[object, ...] | None = None
+
+
+def flag_words(base: str, count: int) -> list[str]:
+    return [f"{base}{word or ''}" for word in range(max(count - 1, 0) // FLAG_BITS + 1)]
+
+
+def flag_masks(base: str, given: list[bool]) -> dict[str, int]:
+    masks = dict.fromkeys(flag_words(base, len(given)), 0)
+    for word, bit in (flag_of(base, i) for i, marked in enumerate(given) if marked):
+        masks[word] |= bit
+    return masks
+
+
+def flag_of(base: str, index: int) -> tuple[str, int]:
+    return f"{base}{index // FLAG_BITS or ''}", 1 << index % FLAG_BITS
+
+
+@dataclass
+class ModelField:
+    name: str
+    type: Type
+    node: ast.AST
+    alias: str | None = None
+    default: ast.expr | None = None
+    default_factory: ast.expr | None = None
+    constraints: Constraints = field(default_factory=Constraints)
+    title: str | None = None
+    description: str | None = None
+    examples: list[object] = field(default_factory=list)
+    deprecated: bool = False
+    exclude: bool = False
+    frozen: bool = False
+    serialization_alias: str | None = None
+    include_in_schema: bool = True
+    openapi_examples: dict[str, object] | None = None
+    convert_underscores: bool = True
+    strip: bool = False
+    choices: tuple[str, ...] = ()
+    schema_extra: dict[str, object] = field(default_factory=dict)
+    untyped: bool = False
+    serializer: Serialization | None = None
+    enforced: Constraints | None = None
+    file: bool = False
+    written: ast.expr | None = None
+
+    @property
+    def checks(self) -> Constraints:
+        return self.enforced if self.enforced is not None else self.constraints
+
+    @property
+    def required(self) -> bool:
+        return self.default is None and self.default_factory is None
+
+    @property
+    def key(self) -> str:
+        return self.alias or self.name
+
+    @property
+    def shown_key(self) -> str:
+        return self.serialization_alias or self.name
+
+
+@dataclass(frozen=True)
+class ComputedField:
+    name: str
+    func: str
+    type: Type
+    alias: str | None = None
+    title: str | None = None
+    description: str | None = None
+    returns: ast.expr | None = None
+
+    @property
+    def shown_key(self) -> str:
+        return self.alias or self.name
+
+
+@dataclass
+class Model:
+    name: str
+    fields: list[ModelField]
+    node: ast.ClassDef
+    doc: str | None = None
+    extra: str = "ignore"
+    field_validators: dict[str, list[str]] = field(default_factory=dict)
+    model_validators: list[str] = field(default_factory=list)
+    before_validators: dict[str, list[str]] = field(default_factory=dict)
+    computed: list[ComputedField] = field(default_factory=list)
+    default_functions: dict[str, str] = field(default_factory=dict)
+    populate_by_name: bool = False
+    frozen: bool = False
+    from_attributes: bool = False
+    str_strip_whitespace: bool = False
+    title: str | None = None
+    dataclass: bool = False
+    tracked: bool = False
+    json_schema_extra: dict[str, object] = field(default_factory=dict)
+    privates: list[ModelField] = field(default_factory=list)
+    root: bool = False
+    serializer: Serialization | None = None
+    validate_default: bool = False
+    val_json_bytes: str = "utf8"
+    ser_json_bytes: str = "utf8"
+    str_min_length: int | None = None
+    str_max_length: int | None = None
+
+    def accepted_keys(self, info: ModelField) -> list[str]:
+        keys = list(info.choices) or [info.key]
+        return [*keys, info.name] if self.populate_by_name and info.name not in keys else keys
+
+    def tag_values(self, key: str) -> list[str] | None:
+        tag = next((f.type for f in self.fields if f.key == key), None)
+        return [str(v) for v in tag.values] if isinstance(tag, LitT) and tag.name == "str" else None
+
+
+def hook_names(m: Model) -> list[str]:
+    checked = [
+        name for table in (m.field_validators, m.before_validators) for names in table.values() for name in names
+    ]
+    served = [f.serializer for f in m.fields if f.serializer is not None]
+    served += [m.serializer] if m.serializer is not None else []
+    return [
+        *checked,
+        *m.model_validators,
+        *m.default_functions.values(),
+        *(c.func for c in m.computed),
+        *(s.func for s in served),
+    ]
+
+
+@dataclass(frozen=True)
+class JsonUse:
+    written: tuple[Type, ...] = ()
+    read: tuple[Type, ...] = ()
+    dumped: tuple[Type, ...] = ()
+    loaded: tuple[Type, ...] = ()
+    constrained: tuple[tuple[Type, Constraints], ...] = ()
+    subsets: tuple[tuple[str, ClassT, frozenset[str]], ...] = ()
+
+
+@dataclass(frozen=True)
+class Form:
+    read: str
+    write: str = ""
+
+
+@dataclass
+class Crossing:
+    models: dict[str, Model] = field(default_factory=dict)
+    forms: Mapping[str, Form] = field(default_factory=dict)
+    parts: Callable[[], list[str]] = list
+    needed: bool = False
+    drops_defaults: bool = False
+    picks: bool = False
+    detailed: bool = False
+
+
+def crossing(prog: Program) -> Crossing:
+    found = prog.kept.get("json")
+    return found if isinstance(found, Crossing) else Crossing()

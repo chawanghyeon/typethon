@@ -12,8 +12,8 @@ from typethon.libraries.fastapi.program import WebProgram
 from typethon.libraries.fastapi.stream import collected, makes_async
 from typethon.libraries.fastapi.tasks import Scheduled
 from typethon.libraries.fastapi.urls import Urls, lower_url_call
+from typethon.libraries.fastapi.web_model import Dependency, ParamKind, RouteParam
 from typethon.middle.natives import built, made_name
-from typethon.middle.web_model import Dependency, ParamKind, RouteParam
 from typethon.syntax.arguments import given_arguments
 from typethon.syntax.astutil import (
     awaited_call,

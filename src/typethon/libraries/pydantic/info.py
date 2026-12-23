@@ -3,8 +3,8 @@ from collections.abc import Mapping, Sequence
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
+from typethon.libraries.json.crossing import INFO_FIELD, INFO_HELD, INFO_KNOWN
 from typethon.libraries.pydantic.fields import FieldDecl
-from typethon.middle.web_model import INFO_FIELD, INFO_HELD, INFO_KNOWN
 from typethon.syntax.astutil import called, loaded, membership, named, placed, string_literal, tests_membership
 from typethon.syntax.walk import Transformer, copied
 

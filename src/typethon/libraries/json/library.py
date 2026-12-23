@@ -1,5 +1,7 @@
-from typethon.libraries.json.calls import DEFAULT, VALUE, value_of, with_default
-from typethon.middle.library import Library
+from typethon.libraries.json.any_values import CONVERSIONS, dumps, loads
+from typethon.libraries.json.calls import DEFAULT, VALUE, dumped, loaded, value_of, with_default
+from typethon.libraries.json.support import support
+from typethon.middle.library import Derived, Library
 from typethon.middle.natives import Native
 from typethon.middle.types import BOOL, INT, STR, Type
 
@@ -25,5 +27,11 @@ READS: dict[str, tuple[tuple[Type, ...], Type]] = {
 LIBRARY = Library(
     "json",
     natives={f"json_{name}": (Native(params, ret, f"tt_web_{name}"),) for name, (params, ret) in READS.items()},
+    derived={
+        **{name: Derived(emit) for name, emit in CONVERSIONS.items()},
+        "model_dumps": Derived(dumps, dumped, runs=True),
+        "model_loads": Derived(loads, loaded, runs=True),
+    },
+    support=support,
     functions={VALUE: value_of, DEFAULT: with_default},
 )

@@ -6,8 +6,8 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.fastapi.params import Literals, Unit, flag, keywords, text_option
 from typethon.libraries.fastapi.routes import Declared, Router, reject_unknown
+from typethon.libraries.fastapi.web_model import Mount, WebApp
 from typethon.middle.natives import built
-from typethon.middle.web_model import Mount, WebApp
 from typethon.syntax.astutil import placed, source_text
 
 STATIC_OPTIONS = ("directory", "html", "check_dir", "follow_symlink")

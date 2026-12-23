@@ -4,6 +4,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.dataclasses.asdict import HIDDEN
 from typethon.middle.library import Library, Site
+from typethon.middle.natives import PREFIX
 from typethon.middle.types import (
     BOOL,
     FLOAT,
@@ -68,7 +69,7 @@ def asdict_problem(t: Type, site: Site, seen: tuple[str, ...] = ()) -> str | Non
 
 def asdict(site: Site, e: ast.Call, expected: Type | None) -> Type:
     given = e.args[0]
-    text = site.call_instead(e, "pydantic_dumps", e.args, [])
+    text = site.call_instead(e, f"{PREFIX}model_dumps", e.args, [])
     t = site.types[given]
     problem = asdict_problem(t, site) if isinstance(t, ClassT) else "it takes a dataclass object"
     if problem is not None:

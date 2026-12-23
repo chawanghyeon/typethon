@@ -53,7 +53,7 @@ class NativeCalls(CheckContext):
         return t
 
     def derive(self, e: ast.Call, name: str, *given: int, types: tuple[Type, ...] = ()) -> None:
-        self.calls[e] = DerivedFn(name, given, types)
+        self.calls[e] = DerivedFn(name, given, types, self.libraries.derived[name].runs)
 
     def lend_receiver(self, e: ast.Call) -> None:
         assert isinstance(e.func, ast.Attribute)
@@ -70,11 +70,14 @@ class NativeCalls(CheckContext):
 
     def call_instead(self, e: ast.Call, name: str, args: list[ast.expr], keywords: list[ast.keyword]) -> Type:
         e.func, e.args, e.keywords = loaded(name, e.func), args, keywords
-        return self.call(e)
+        return self.native_call(e, None) if self.is_native_call(e) else self.call(e)
 
     def called_instead(self, e: ast.Call, callee: Func, args: list[ast.expr], what: str) -> Type:
         e.func, e.args = loaded(callee.name, e.func), args
         return self.invoke(e, callee, callee.params, what)
+
+    def annotation(self, e: ast.expr) -> Type:
+        return self.resolve(e)
 
     def is_function(self, name: str) -> bool:
         return name in self.funcs

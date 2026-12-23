@@ -7,7 +7,19 @@ from typethon.codegen.c_types import c_function, c_name, ctype, drop, live_entry
 from typethon.codegen.enums import int_table, value_table
 from typethon.codegen.headers import BYTES_JSON, header
 from typethon.codegen.intrinsics import c_string, constant, number_constant
-from typethon.codegen.json_names import (
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import CompileError, error_at
+from typethon.libraries.json.crossing import (
+    ComputedField,
+    Constraints,
+    Form,
+    Model,
+    ModelField,
+    Serialization,
+    flag_of,
+    flag_words,
+)
+from typethon.libraries.json.names import (
     checker,
     codec,
     define,
@@ -21,18 +33,15 @@ from typethon.codegen.json_names import (
     write_def,
     writer,
 )
-from typethon.codegen.regex import UNICODE_TABLES, code_table, unicode_definition
-from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, error_at
+from typethon.libraries.re.matcher import UNICODE_TABLES, code_table, unicode_definition
+from typethon.libraries.re.regex_compile import compile_regex
 from typethon.middle.program import Enumeration
-from typethon.middle.regex_compile import compile_regex
 from typethon.middle.types import (
     BOOL,
     BYTES,
     FLOAT,
     INT,
     JSONV,
-    NAME_EMAIL,
     STR,
     ClassT,
     DictT,
@@ -59,16 +68,6 @@ from typethon.middle.types import (
     present,
     show,
 )
-from typethon.middle.url_types import is_url, rule_of
-from typethon.middle.web_model import (
-    ComputedField,
-    Constraints,
-    Model,
-    ModelField,
-    Serialization,
-    flag_of,
-    flag_words,
-)
 from typethon.syntax.astutil import blank, named
 
 KINDS: dict[type, str] = {
@@ -89,7 +88,6 @@ PRELUDES: dict[Type, str] = {BYTES: BYTES_JSON}
 RAW = JSONV
 EXTRAS = DictT(STR, RAW)
 EXTRA_FIELD = "model_extra"
-SECRET = ClassT("SecretStr")
 SCALAR_TYPES = (INT, FLOAT, BOOL, STR)
 NUMERIC = ("gt", "ge", "lt", "le", "multiple_of")
 DIGITS = ("max_digits", "decimal_places")
@@ -241,7 +239,8 @@ class Options:
     constrained: tuple[tuple[Type, Constraints], ...] = ()
     subsets: tuple[tuple[str, ClassT, frozenset[str]], ...] = ()
     drops_defaults: bool = False
-    specs: bool = False
+    picks: bool = False
+    forms: Mapping[str, Form] = field(default_factory=dict)
     at: ast.AST | None = None
 
 
@@ -256,7 +255,7 @@ class Codec:
         self.computed = options.computed
         self.model_hooks = options.model_hooks
         self.drops_defaults = options.drops_defaults
-        self.specs = options.specs
+        self.picks, self.forms = options.picks, options.forms
         self.at: ast.AST = options.at or ast.Pass(lineno=1, col_offset=0, end_lineno=1, end_col_offset=0)
         self.defs: list[str] = []
         self.seen: set[str] = set()
@@ -275,7 +274,7 @@ class Codec:
         return self.models[t.name]
 
     def parts(self, t: Type) -> list[Type]:
-        if t in (RAW, SECRET, NAME_EMAIL) or is_url(t):
+        if t == RAW or self.form_of(t) is not None:
             return []
         if isinstance(t, ClassT):
             model = self.model(t)
@@ -299,8 +298,6 @@ class Codec:
     def functions(self, t: Type) -> list[str]:
         if isinstance(t, LitT):
             return self.defs_literal(t)
-        if isinstance(t, FormatT):
-            return [define(read_head(t), "return tt_email_read(node, out, e, loc);"), text_def(t)]
         named = self.named_functions(t)
         if named is not None:
             return named
@@ -316,44 +313,28 @@ class Codec:
             return [*codec(t, rules.read, rules.write), text_def(t)]
         if prelude_of(t) is not None:
             return []
-        if isinstance(t, ClassT) and is_url(t):
-            return self.defs_url(t)
-        found = {RAW: self.defs_raw, SECRET: self.defs_secret, NAME_EMAIL: self.defs_name_email}.get(t)
-        return None if found is None else found(t)
+        form = self.form_of(t)
+        if form is not None:
+            return [define(read_head(t), form.read), *([write_def(t, form.write)] if form.write else []), text_def(t)]
+        return self.defs_raw(t) if t == RAW else None
+
+    def form_of(self, t: Type) -> Form | None:
+        if isinstance(t, FormatT):
+            return self.forms[t.label]
+        return self.forms.get(t.name) if isinstance(t, ClassT) else None
 
     def defs_raw(self, t: Type) -> list[str]:
         read = "(void)e; (void)loc; tt_text s = {0}; tt_json_put_node(&s, node, true); out->f_text = tt_text_str(&s);"
         read += " out->f_objects = false; out->f_shared = false; out->f_tuples = 0; return true;"
         write = "tt_json_put_raw(out, v->f_text.ptr, v->f_text.len, tt_json_python_floats);"
-        if self.specs:
+        if self.picks:
             write = f"if (tt_dump_inc || tt_dump_exc) tt_dump_raw(out, &v->f_text); else {write}"
         return [*codec(t, read, f"tt_json_objects = tt_json_objects || v->f_objects; {write}"), text_def(t)]
 
     def each_item(self, items: str) -> str:
-        if not self.specs:
+        if not self.picks:
             return items
         return f"{FILTERS_HELD} if (tt_dump_step({EACH_ITEM})) {{ {items} }} {FILTERS_BACK}"
-
-    def defs_secret(self, t: Type) -> list[str]:
-        read = (
-            f"tt_str s; if (!tt_json_read_str(node, &s, e, loc)) return false; {ctype(t)} r = {{0}}; "
-            "r.f_secret_value = s; *out = r; return true;"
-        )
-        write = 'tt_json_put_str(out, "**********", v->f_secret_value.len > 0 ? 10 : 0);'
-        return [*codec(t, read, write), text_def(t)]
-
-    def defs_name_email(self, t: Type) -> list[str]:
-        read = (
-            f"tt_str n, m; if (!tt_email_read_pair(node, &n, &m, e, loc)) return false; {ctype(t)} r = {{0}}; "
-            "r.f_name = n; r.f_email = m; *out = r; return true;"
-        )
-        return [*codec(t, read, "tt_email_write_pair(out, &v->f_name, &v->f_email);"), text_def(t)]
-
-    def defs_url(self, t: ClassT) -> list[str]:
-        spec, n = c_string(rule_of(t.name).spec())
-        read = f"tt_str spec = tt_ascii_view({spec}, {n}); return tt_url_read(node, &spec, &out->f_href, e, loc);"
-        write = "tt_json_put_str(out, v->f_href.ptr, v->f_href.len);"
-        return [*codec(t, read, write), text_def(t)]
 
     def defs_literal(self, t: LitT) -> list[str]:
         fail = f'return tt_fail_expected(e, "literal_error", loc, node, {c_string(expected_text(t.values))[0]});'
@@ -414,7 +395,7 @@ class Codec:
         read = self.collect(t, "node->len", "&node->items[i]", reader(t.elem))
         each = f"TT_EACH_LIVE(v, j) {{ if (!first) {COMMA} first = false; {writer(t.elem)}(out, &v->keys.data[j]); }}"
         guard = list_guard("TT_ET_FROZEN" if isinstance(t, FrozenSetT) else "TT_ET_SET")
-        if self.specs:
+        if self.picks:
             each = f"{FILTERS_HELD} tt_dump_inc = tt_dump_exc = NULL; {each} {FILTERS_BACK}"
         return [
             define(read_head(t), f"{guard} tt_v_floor(e, TT_LAX); {read}"),
@@ -431,7 +412,7 @@ class Codec:
         raise self.fail(f"a dict with {show(key)} keys cannot be written as JSON")
 
     def each_entry(self, key: Type, entry: str) -> str:
-        if not self.specs:
+        if not self.picks:
             return entry
         table, picked = "", EACH_ITEM
         if key == STR:
@@ -774,21 +755,21 @@ class Codec:
         kept = model.extra == "allow" and names is None
         items: list[ModelField | ComputedField | None] = [*fields, *([None] if kept else []), *model.computed]
         shown = [f for f in items if f is None or names is None or f.name in names]
-        if not self.specs and not kept and not any(self.may_skip(model, f) for f in shown if f is not None):
+        if not self.picks and not kept and not any(self.may_skip(model, f) for f in shown if f is not None):
             parts = [self.field_write(model, f, COMMA if i else "") for i, f in enumerate(f for f in shown if f)]
             return f"tt_json_in_model++; {OPEN} {' '.join(parts)} {CLOSE} tt_json_in_model--;"
         comma = f"if (!first) {COMMA} first = false;"
         parts = [
             self.extra_write(comma) if f is None else self.picked(self.field_write(model, f, comma), f) for f in shown
         ]
-        body = f"{FILTERS_HELD if self.specs else ''} {' '.join(parts)}"
+        body = f"{FILTERS_HELD if self.picks else ''} {' '.join(parts)}"
         return f"tt_json_in_model++; {OPEN} bool first = true; {body} {CLOSE} tt_json_in_model--;"
 
     def may_skip(self, model: Model, f: ModelField | ComputedField) -> bool:
         return none_test(f.type, "") is not None if isinstance(f, ComputedField) else bool(self.left_out(model, f))
 
     def picked(self, part: str, f: ModelField | ComputedField) -> str:
-        if not self.specs:
+        if not self.picks:
             return part
         name, n = c_string(f.name)
         return f"if (tt_dump_step({name}, {n})) {{ {part} }} {FILTERS_BACK}"
@@ -798,7 +779,7 @@ class Codec:
         none = none_test(RAW, f"{held}.vals.data[i]")
         key = f"{held}.keys.data[i]"
         entry = f"{comma} {writer(STR)}(out, &{key}); {COLON} {writer(RAW)}(out, &{held}.vals.data[i]);"
-        if self.specs:
+        if self.picks:
             entry = f"if (tt_dump_step({key}.ptr, {key}.len)) {{ {entry} }} {FILTERS_BACK}"
         return (
             f"for (int64_t i = 0; i < {held}.keys.len; i++) if ({live_entry(f'&{held}.gone', 'i')} && "

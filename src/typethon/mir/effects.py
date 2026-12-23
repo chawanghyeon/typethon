@@ -37,7 +37,6 @@ from typethon.middle.types import (
     members_of,
     required_type,
 )
-from typethon.middle.web_model import hook_names
 from typethon.mir.body import (
     Aggregate,
     Assign,
@@ -283,7 +282,7 @@ class Effects:
         self.shareable = {part for t in self.types.values() for part in reached_types(prog.classes, t)}
         self.fields = prog.fields()
         self.special = [name for name in prog.funcs if name.rpartition(".")[2] in SPECIAL]
-        self.hooks = [name for m in prog.models.values() for name in hook_names(m)]
+        self.hooks = prog.hooks
         self.values = function_values(bodies)
         self.deleting = {name.removesuffix(".__del__") for name in self.special if name.endswith(".__del__")}
         self.finalized: dict[Type, list[str]] = {}
@@ -657,7 +656,7 @@ class Effects:
         )
         if not isinstance(node.callee, Intrinsic | Extern | DerivedFn):
             return shown
-        hooked = isinstance(node.callee, Extern) or node.callee in (Intrinsic.MODEL_LOADS, Intrinsic.MODEL_DUMPS)
+        hooked = isinstance(node.callee, Extern) or (isinstance(node.callee, DerivedFn) and node.callee.runs)
         boxed = [t for t in types if isinstance(t, BoxFnT)] if node.callee is Intrinsic.CALL else []
         stored = [func for t in boxed for func in self.called_through(t)]
         ended = self.implied([t for t in types if t not in boxed])

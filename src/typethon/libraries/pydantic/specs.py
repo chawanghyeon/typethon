@@ -2,7 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
-from typethon.middle.web_model import DumpEntry, DumpNode, DumpSpec
+from typethon.libraries.pydantic.dump_specs import DumpEntry, DumpNode, DumpSpec
 from typethon.syntax.astutil import is_none, placed, string_literal
 
 ALL = "__all__"

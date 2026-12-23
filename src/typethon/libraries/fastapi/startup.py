@@ -8,10 +8,8 @@ from typethon.libraries.fastapi.inline import Expansion, expanded, yield_of, yie
 from typethon.libraries.fastapi.lifespan import reading
 from typethon.libraries.fastapi.names import V, w
 from typethon.libraries.fastapi.program import WebProgram, awaited, dependency_type, keyword_arguments
+from typethon.libraries.fastapi.web_model import Dependency
 from typethon.middle.natives import built
-from typethon.middle.web_model import (
-    Dependency,
-)
 from typethon.syntax.astutil import (
     placed,
 )

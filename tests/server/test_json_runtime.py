@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from support.native import SANITIZED, harness_c, link_c
 
-from typethon.codegen.models import json_prelude
+from typethon.libraries.json.support import json_prelude
 
 HARNESS = """int main(void) {
     char top;

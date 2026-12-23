@@ -1,11 +1,10 @@
 from typethon.codegen.headers import RE_MODULE, RE_RUN_TIME, REGEX_COMPILER, header
 from typethon.codegen.intrinsics import c_string
-from typethon.codegen.regex import matcher, reads_unicode, words_table
 from typethon.codegen.unicode import table
+from typethon.libraries.re.matcher import matcher, reads_unicode, words_table
 from typethon.libraries.re.patterns import Compiled
 from typethon.libraries.re.prelude import NATIVES
-from typethon.middle.library import Emitted, Library, Support, Variant
-from typethon.middle.regex_compile import (
+from typethon.libraries.re.regex_compile import (
     CASED_LIMIT,
     MAXGROUPS,
     RUN_TIME_COMPILER,
@@ -14,6 +13,7 @@ from typethon.middle.regex_compile import (
     case_partners,
     cased_ranges,
 )
+from typethon.middle.library import Emitted, Library, Support, Variant
 
 TABLES = "tt_rx_unicode_tables"
 VARIANTS = {

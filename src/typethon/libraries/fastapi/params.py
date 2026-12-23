@@ -6,7 +6,10 @@ from types import UnionType
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
+from typethon.libraries.fastapi.web_model import Dependency, ParamKind, RouteParam, SecurityScheme, WebApp
+from typethon.libraries.json.crossing import Constraints, ModelField
 from typethon.libraries.pydantic.fields import WRITTEN_TABLE, text_keyed
+from typethon.libraries.pydantic.url_types import is_url
 from typethon.middle.library import Distinct, Libraries
 from typethon.middle.types import (
     BOOL,
@@ -31,8 +34,6 @@ from typethon.middle.types import (
     members_of,
     show,
 )
-from typethon.middle.url_types import is_url
-from typethon.middle.web_model import Constraints, Dependency, ModelField, ParamKind, RouteParam, SecurityScheme, WebApp
 from typethon.syntax.annotation_parts import annotated_layer, written_members
 from typethon.syntax.astutil import (
     annotated_fields,

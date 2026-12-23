@@ -38,12 +38,9 @@ from typethon.libraries.fastapi.session import REQUEST_SESSION, SESSION_CLASS, S
 from typethon.libraries.fastapi.socket_prelude import SOCKET_PRELUDE
 from typethon.libraries.fastapi.startup import dependency_call, lifespan_function
 from typethon.libraries.fastapi.startup_options import HOLDERS
-from typethon.middle.natives import HIDDEN, built, made_name
-from typethon.middle.types import EXCEPTIONS, NONE, ancestors
-from typethon.middle.web_model import (
+from typethon.libraries.fastapi.web_model import (
     FORM_LIMIT_KEYS,
     Dependency,
-    ModelField,
     ParamKind,
     Read,
     RouteParam,
@@ -51,6 +48,9 @@ from typethon.middle.web_model import (
     Streaming,
     WebApp,
 )
+from typethon.libraries.json.crossing import ModelField
+from typethon.middle.natives import HIDDEN, built, made_name
+from typethon.middle.types import EXCEPTIONS, NONE, ancestors
 from typethon.syntax.astutil import (
     after_imports,
     anchor_of,

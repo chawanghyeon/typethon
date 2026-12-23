@@ -12,6 +12,8 @@ from uuid import UUID
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
+from typethon.libraries.json.crossing import ComputedField, Constraints, Model, ModelField, Serialization, crossing
+from typethon.libraries.pydantic.url_types import is_url, rule_of
 from typethon.middle.program import Program
 from typethon.middle.types import (
     BYTES,
@@ -35,20 +37,28 @@ from typethon.middle.types import (
     show,
     without_none,
 )
-from typethon.middle.url_types import is_url, rule_of
-from typethon.middle.web_model import (
-    ComputedField,
-    Constraints,
-    Definitions,
-    EnumShape,
-    Model,
-    ModelField,
-    RecordShape,
-    Serialization,
-    parametrized,
-)
-from typethon.syntax.annotation_parts import name_of, present_members, unannotated
+from typethon.syntax.annotation_parts import name_of, parametrized, present_members, unannotated
 from typethon.syntax.astutil import call_args, subscripts, tree_text
+
+
+@dataclass(frozen=True)
+class EnumShape:
+    values: Mapping[str, object]
+    doc: str | None = None
+
+
+@dataclass(frozen=True)
+class RecordShape:
+    type: NamedT
+    defaults: tuple[ast.expr | None, ...]
+
+
+@dataclass
+class Definitions:
+    models: dict[str, Model] = field(default_factory=dict)
+    enums: dict[str, EnumShape] = field(default_factory=dict)
+    records: dict[str, RecordShape] = field(default_factory=dict)
+
 
 Json = dict[str, object]
 
@@ -350,7 +360,7 @@ def blank_class(name: str) -> ast.ClassDef:
 
 def definitions_of(prog: Program) -> Definitions:
     return Definitions(
-        dict(prog.models),
+        dict(crossing(prog).models),
         {name: EnumShape(dict(zip(e.members, e.values, strict=True)), e.doc) for name, e in prog.enums.items()},
         {name: RecordShape(t, tuple(defaults)) for name, (t, defaults) in prog.records.items()},
     )

@@ -1,7 +1,25 @@
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from typethon.codegen.intrinsics import c_string
-from typethon.middle.web_model import DumpNode, DumpSpec
+
+
+@dataclass(frozen=True)
+class DumpEntry:
+    name: str
+    sub: "DumpNode | None" = None
+
+
+@dataclass(frozen=True)
+class DumpNode:
+    entries: tuple[DumpEntry, ...]
+
+
+@dataclass(frozen=True)
+class DumpSpec:
+    include: DumpNode | None = None
+    exclude: DumpNode | None = None
+
 
 TYPES = """
 typedef struct { const char *name; int64_t len; const tt_dump_node *sub; } tt_dump_entry;
