@@ -53,10 +53,10 @@ def looped() -> None:
 
 
 def counted() -> None:
-    names = ["a", "b"]
-    for i, name in enumerate(names):
-        names[0] += "!"
-        print(i, name)
+    rows = [Holder(V("a")), Holder(V("b"))]
+    for i, row in enumerate(rows):
+        rows[0].v += V("!")
+        print(i, row)
 
 
 def main() -> None:

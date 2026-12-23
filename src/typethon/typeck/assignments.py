@@ -157,8 +157,7 @@ class Assignments(CheckContext):
         if self.borrows_slot(target):
             self.borrow_slot(target, value, annot or (var.type if var else None))
             return
-        taken = self.module.modes.takes(func.name, self.bindings.key(target))
-        if not taken and not target.id.startswith((FIELD_LOCAL, KEY_LOCAL)) and self.borrows(var, value, annot):
+        if not target.id.startswith((FIELD_LOCAL, KEY_LOCAL)) and self.borrows(var, value, annot):
             self.borrow(target, value, var)
             return
         self.learn_borrow(target, value)
@@ -434,7 +433,6 @@ class Assignments(CheckContext):
 
     def share_mutability(self, func: Func) -> None:
         sources = self.sources(func)
-        self.own_copies(func, sources)
         module = {name for name, var in func.vars.items() if var.kind is Kind.GLOBAL}
         aliases = [*self.aliases, *((t, s) for t, names in sources.items() for s in names & module)]
         aliases += self.parts_of_borrows(func)
@@ -480,14 +478,6 @@ class Assignments(CheckContext):
             for name in self.bindings.targets(target):
                 found.setdefault(name, set()).update(names)
         return found
-
-    def own_copies(self, func: Func, sources: dict[str, set[str]]) -> None:
-        for name, names in sources.items():
-            var = func.vars.get(name)
-            if var is None or var.kind is not Kind.BORROW or not immutable(var.type) or name in func.lent:
-                continue
-            if any(func.vars[root].kind is Kind.GLOBAL for root in names if root in func.vars):
-                var.kind = Kind.LOCAL
 
     def named_variable(self, value: ast.expr) -> Var | None:
         return self.variable(value)[1] if isinstance(value, ast.Name) else None
@@ -569,10 +559,14 @@ class Assignments(CheckContext):
             return False
         if var is not None:
             return var.kind is Kind.BORROW and (annot is None or not self.lends(value))
-        return annot is None and (self.borrowable(value, False) or self.is_reference(value) or self.is_stored(value))
+        if annot is not None:
+            return False
+        named = self.named_variable(value)
+        referenced = named is not None and not immutable(named.type) and self.is_reference(value)
+        return self.borrowable(value, False) or referenced or self.is_stored(value)
 
     def is_stored(self, value: ast.expr) -> bool:
-        return self.is_member(value) and not is_copy(self.place_type(value))
+        return self.is_member(value) and not immutable(self.place_type(value))
 
     def is_member(self, value: ast.expr) -> bool:
         return isinstance(value, ast.Attribute | ast.Subscript) and self.is_variable_place(value)
@@ -688,16 +682,7 @@ class Assignments(CheckContext):
         elif not (self.is_member(value) or self.lends_default(value)):
             raise self.rebinds_borrow(target, var, STORED)
 
-    def takes_copy(self, target: ast.Name, var: Var | None) -> bool:
-        slot = (self.current().name, self.bindings.key(target))
-        if var is None or not immutable(var.type) or slot in self.module.modes.taking:
-            return False
-        self.module.modes.taking.add(slot)
-        return True
-
     def rebinds_borrow(self, target: ast.Name, var: Var | None, what: str) -> CompileError:
-        if self.takes_copy(target, var):
-            return CompileError()
         return error_at(
             target,
             Code.BORROWED_MUTATION,
@@ -737,8 +722,6 @@ class Assignments(CheckContext):
                 e, Code.BORROWED_MUTATION, f"cannot change loop variable `{var.name}`; it borrows a list element"
             )
         if self.rebinds(e):
-            if self.takes_copy(root, var):
-                raise CompileError()
             raise error_at(
                 e, Code.BORROWED_MUTATION, f"cannot change `{var.name}`; it borrows a field or a list element"
             )

@@ -69,6 +69,9 @@ def loops() -> None:
         numbers[1] += 10
         print(number)
     print(numbers)
+    for i, name in enumerate(names):
+        names[0] += "!"
+        print(i, name)
 
 
 def main() -> None:

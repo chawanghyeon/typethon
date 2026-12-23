@@ -46,8 +46,8 @@ from typethon.lowering.walks import walk_parameters
 from typethon.middle.modes import Modes
 from typethon.middle.program import Fresh, Program
 from typethon.mir.body import Body, show_body
-from typethon.mir.borrowck import check_borrows
 from typethon.mir.build import build as build_mir
+from typethon.mir.check_bodies import check_borrows
 from typethon.mir.copies import implicit_copies
 from typethon.mir.drops import elaborate_drops
 from typethon.mir.ranges import remove_proved_checks

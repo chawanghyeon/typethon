@@ -3,8 +3,6 @@ from dataclasses import dataclass, field, replace
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
     CompileError,
-    Diagnostic,
-    Diagnostics,
     Fix,
     Note,
     Span,
@@ -14,7 +12,7 @@ from typethon.diagnostics.errors import (
     readonly_value,
 )
 from typethon.middle.modes import Wanted
-from typethon.middle.program import FIELD_LOCAL, FnDef, Intrinsic, Program, RefMode, shown_name
+from typethon.middle.program import FIELD_LOCAL, FnDef, Intrinsic, RefMode, shown_name
 from typethon.middle.types import (
     ClassT,
     CoroT,
@@ -91,14 +89,12 @@ from typethon.mir.effects import (
     Roots,
     Running,
     assigns,
-    handed_params,
     nodes,
     passes_on,
     results,
 )
 from typethon.mir.loans import Loan, contains, inside_item, nested, overlaps, place_text, through_reference
-from typethon.mir.stoppers import open_end, stoppers_named
-from typethon.mir.variants import VariantChecker
+from typethon.mir.stoppers import open_end
 
 
 @dataclass(frozen=True)
@@ -329,7 +325,7 @@ class BorrowChecker:
         self.fields = fields
         self.effects = effects
         self.finished = False
-        self.postponed: list[CompileError] = []
+        self.copied: set[Local] = set()
         self.wanted = Wanted()
         self.returning = results(body)
         self.receiver: Local | None = None
@@ -484,8 +480,6 @@ class BorrowChecker:
                     self.wanted.passed |= self.given_to(stmt)
                     self.want_named(stmt)
                     raise
-        if self.postponed:
-            raise self.postponed[0]
 
     def made_calls(self) -> list[Call]:
         return [block.terminator for block in self.body.blocks if isinstance(block.terminator, Call)]
@@ -601,7 +595,8 @@ class BorrowChecker:
             effect.writes |= self.reached(stmt)
         for loan in loans:
             name = self.shared[loan.place.local]
-            if (waits and not self.outlives(stmt, loan)) or self.reaches(effect, loan, name):
+            blocked = (waits and not self.outlives(stmt, loan)) or self.reaches(effect, loan, name)
+            if blocked and not self.copied_instead([loan]):
                 verb = "changes" if name in effect.writes else "reads"
                 raise error_in(
                     stmt.span, Code.BORROW_CONFLICT, *effect_conflict(name, stmt, f"{self.ending(stmt)} {verb}")
@@ -661,7 +656,7 @@ class BorrowChecker:
             return
         run = self.effects.reached_calls(self.effects.callees(self.body, stmt))
         for loan in held:
-            for func in sorted(captured[loan.place.local] & run):
+            for func in [] if self.copied_instead([loan]) else sorted(captured[loan.place.local] & run):
                 again = run_again(shown_name(func), self.name(loan.place.local))
                 raise error_in(stmt.span, Code.BORROW_CONFLICT, *again)
 
@@ -788,12 +783,11 @@ class BorrowChecker:
             raise error_in(where, Code.MOVE_OUT_OF_BORROW, "cannot move out of a field or a list element", fix=fix)
         decl = self.body.locals[place.local]
         name = self.name(place.local)
+        fix = copy_fix(copy_call(place_type(self.body, place, self.fields), name), op.span, "copy it")
         if decl.kind is Kind.BORROW:
             self.wanted.owning.add((self.body.name, decl.name or ""))
-            raise error_in(
-                where, Code.MOVE_OUT_OF_BORROW, f"cannot move out of `{name}`; it borrows a field or a list element"
-            )
-        fix = copy_fix(copy_call(place_type(self.body, place, self.fields), name), op.span, "copy it")
+            message = f"cannot move out of `{name}`; it borrows a field or a list element"
+            raise error_in(where, Code.MOVE_OUT_OF_BORROW, message, fix=fix)
         raise error_in(where, Code.MOVE_OUT_OF_BORROW, f"cannot move out of {decl.kind.value} `{name}`", fix=fix)
 
     def check_mutable(self, place: Place, span: Span, rebinds: bool = False) -> None:
@@ -941,43 +935,17 @@ class BorrowChecker:
             found = error_in(span, Code.BORROW_CONFLICT, message, (), fix)
             if not self.copied_instead(blocking):
                 raise found
-            self.postponed.append(found)
 
     def key_fix(self, place: Place, loan: Loan, span: Span) -> Fix | None:
         apart = isinstance(place_type(self.body, place, self.fields), ClassT)
         return holder_fix(self.body, self.effects.prog.funcs[self.body.name].node, loan, span, apart)
 
     def copied_instead(self, blocking: list[Loan]) -> bool:
-        held = [(self.body.locals[loan.holder], self.loop_item(loan)) for loan in blocking]
-        copied = [d.name for d, looped in held if (looped or d.kind is Kind.BORROW) and immutable(d.ty)]
-        self.wanted.owning |= {(self.body.name, name) for name in copied if name}
-        return len(copied) == len(blocking)
+        keepers = {keeper for loan in blocking for keeper in loan.keepers}
+        behind = {loan.place.local for loan in self.loans if loan.holder in keepers}
+        held = {i for i in keepers | behind if self.reads_a_value(self.body.locals[i])}
+        self.copied |= held
+        return bool(held)
 
-
-def check_body(checker: BorrowChecker) -> None:
-    checker.run()
-    VariantChecker(checker.body, checker.effects, checker.shared).run()
-    checker.finished = True
-
-
-def problems(body: Body, fields: Fields, effects: Effects) -> list[Diagnostic]:
-    errors = Diagnostics()
-    with errors.within():
-        check_body(BorrowChecker(body, fields, effects))
-    return errors.found
-
-
-def check_borrows(bodies: list[Body], prog: Program, errors: Diagnostics) -> Wanted:
-    fields, notes, effects = prog.fields(), prog.notes(), Effects(prog, bodies)
-    wanted = Wanted(handed=handed_params(bodies, prog))
-    for body in bodies:
-        checker = BorrowChecker(body, fields, effects)
-        ending = stoppers_named(body, prog.silent, lambda cut: problems(cut, fields, effects))
-        with errors.within(None, notes.get(body.name)), ending:
-            check_body(checker)
-        if not checker.finished:
-            wanted.broken.add(body.name)
-        if not checker.finished and prog.funcs[body.name].lends is not RefMode.NEVER:
-            wanted.failed.add(body.name)
-        wanted.add(checker.wanted)
-    return wanted
+    def reads_a_value(self, decl: LocalDecl) -> bool:
+        return decl.kind is Kind.BORROW and decl.name is not None and immutable(decl.ty)

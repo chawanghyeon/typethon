@@ -3,5 +3,6 @@ error[move-out-of-borrow]: cannot move out of `first`; it borrows a field or a l
   |
 5 |     others.append(first)
   |                   ^^^^^
+  = help: copy it: `first.copy()` (unsafe fix)
 
 1 error

@@ -409,6 +409,11 @@ def borrow_of(node: Statement | Terminator) -> Ref | Lookup | None:
     return node.rvalue if isinstance(node, Assign) and isinstance(node.rvalue, Ref | Lookup) else None
 
 
+def lent_to_change(blocks: list[BasicBlock]) -> set[Local]:
+    borrowed = [borrow_of(s) for block in blocks for s in block.statements]
+    return {b.place.local for b in borrowed if b is not None and b.kind is RefKind.MUT}
+
+
 def called_function(node: Statement | Terminator) -> str | None:
     return node.callee.name if isinstance(node, Call) and isinstance(node.callee, FnDef) else None
 

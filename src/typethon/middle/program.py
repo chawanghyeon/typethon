@@ -119,7 +119,6 @@ class LoopKind(Enum):
     MEMBERS = "members"
     ITERATOR = "iterator"
     CONSUME = "consume"
-    COPIED = "copied"
 
 
 class Destructure(Enum):

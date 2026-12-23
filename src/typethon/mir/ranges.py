@@ -37,6 +37,7 @@ from typethon.mir.body import (
     Yield,
     borrow_of,
     defined,
+    lent_to_change,
     node_operands,
     place_type,
     statement_uses,
@@ -93,15 +94,13 @@ def steady(body: Body, origin: dict[Local, Place], writes: Counter[Local]) -> di
 def shape(body: Body) -> Shape:
     writes: Counter[Local] = Counter()
     origin: dict[Local, Place] = {}
-    escaped: set[Local] = set()
+    escaped = lent_to_change(body.blocks)
     for block in body.blocks:
         for node in [*block.statements, block.terminator]:
             target = written(node)
             if target is not None and not target.projection:
                 writes[target.local] += 1
             borrowed = borrow_of(node)
-            if borrowed is not None and borrowed.kind is RefKind.MUT:
-                escaped.add(borrowed.place.local)
             if isinstance(borrowed, Ref) and borrowed.view is None and target is not None and not target.projection:
                 origin[target.local] = borrowed.place
     tracked = {

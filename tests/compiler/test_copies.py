@@ -9,7 +9,9 @@ PROGRAM = """def main() -> None:
     t = s
     print(t)
     u = t
-    print(t, u)
+    t = t + "d"
+    v = u
+    print(t, u, v)
 """
 
 
@@ -21,13 +23,15 @@ def operands(body: Body) -> list[Copy | Move]:
         if isinstance(stmt, Assign)
         and isinstance(stmt.rvalue, Use)
         and isinstance(stmt.rvalue.operand, Copy | Move)
-        and body.locals[stmt.rvalue.operand.place.local].name in ("s", "t")
+        and body.locals[stmt.rvalue.operand.place.local].name in ("s", "t", "u")
     ]
 
 
-def test_a_str_moves_on_its_last_use_and_is_copied_when_used_again() -> None:
+def test_a_str_moves_on_its_last_use_and_is_copied_only_when_the_other_name_changes() -> None:
     _, bodies = driver.lower(PROGRAM + GUARD)
+    kinds = {d.name: d.kind for d in bodies[0].locals if d.name}
     assert [type(op) for op in operands(bodies[0])] == [Move, Copy]
+    assert kinds == {"s": Kind.LOCAL, "t": Kind.LOCAL, "u": Kind.LOCAL, "v": Kind.BORROW}
 
 
 INDEXED = """def main() -> None:

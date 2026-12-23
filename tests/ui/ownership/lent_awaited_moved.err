@@ -1,8 +1,8 @@
-error[move-out-of-borrow]: `await store.get(1)` lends a value stored elsewhere, as CPython returns the stored object, so it cannot be moved
-  --> lent_awaited_moved.py:26:12
+error[move-out-of-borrow]: cannot move out of `item`; it borrows a field or a list element
+  --> lent_awaited_moved.py:28:18
    |
-26 |     item = await store.get(1)
-   |            ^^^^^^^^^^^^^^^^^^
-   = help: bind it to a new name, or copy it with `copy.deepcopy(...)`
+28 |     other.append(item)
+   |                  ^^^^
+   = help: copy it: `copy.deepcopy(item)` (unsafe fix)
 
 1 error

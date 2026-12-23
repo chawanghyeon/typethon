@@ -1,8 +1,8 @@
 def main() -> None:
-    xs = ["a", "b"]
+    xs = [["a"], ["b"]]
     for x in xs:
         pass
-    xs = ["q"]
+    xs = [["q"]]
     print(x)
 
 

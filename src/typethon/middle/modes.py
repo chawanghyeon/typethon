@@ -49,8 +49,6 @@ class Modes:
     loose: set[Span] = field(default_factory=set)
     reshaped: set[str] = field(default_factory=set)
     strict: set[Span] = field(default_factory=set)
-    taking: set[tuple[str, str]] = field(default_factory=set)
-    lent: set[tuple[str, str]] = field(default_factory=set)
     returns: dict[str, Type] = field(default_factory=dict)
     widened: list[str] = field(default_factory=list)
     unstable: set[Span] = field(default_factory=set)
@@ -65,9 +63,6 @@ class Modes:
     def widen(self, func: str, t: Type) -> None:
         self.returns[func] = t
         self.widened.append(func)
-
-    def takes(self, func: str, name: str) -> bool:
-        return (func, name) in self.taking - self.lent
 
     def borrows(self, func: str, name: str) -> bool:
         return (func, name) in self.borrowing - self.owning
@@ -116,9 +111,7 @@ class Modes:
         for func, name in wanted.borrowing:
             self.borrowing |= slots(prog.funcs[func], name)
         for func, name in wanted.owning:
-            found = slots(prog.funcs[func], name)
-            self.owning |= found & self.borrowing
-            self.taking |= found - self.borrowing
+            self.owning |= slots(prog.funcs[func], name) & self.borrowing
         for func, i in wanted.passed:
             self.keep(prog.funcs[func], i, prog)
         self.learn_modes(wanted, prog)
@@ -127,7 +120,6 @@ class Modes:
             self.retry(wanted.broken)
         if self.state() == before:
             broken = [prog.funcs[func].node for func in wanted.broken]
-            self.lent |= {slot for slot in self.taking if slot[0] in wanted.broken}
             self.moved |= {span for span in self.reread if any(holds(node, span) for node in broken)}
             self.fixed |= {
                 written_name(func)

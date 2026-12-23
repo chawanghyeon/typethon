@@ -26,7 +26,6 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import call_args, calls_builtin, is_constant, method_call
-from typethon.syntax.walk import walk
 from typethon.typeck.collect import (
     Collector,
 )
@@ -100,6 +99,7 @@ class Loops(Collector):
         if by is not None and by.how is not Taking.READS and kind is Kind.LOOP and shares(elem) and not lent:
             raise taken_items(by, elem)
         func, var = self.variable(target)
+        kind = Kind.LOCAL if immutable(elem) else kind
         if var is None:
             self.declare(func, target, kind, elem)
         elif var.kind != kind or var.type != elem:
@@ -201,20 +201,8 @@ class Loops(Collector):
         kind, elem, how, view = self.loop_over(it)
         if how is LoopKind.ELEMENTS and view is None and not backward and shares(elem) and self.fresh_list(it):
             kind, how = Kind.LOCAL, LoopKind.CONSUME
-        elif how in (LoopKind.ELEMENTS, LoopKind.VIEW) and immutable(elem) and self.copies_each(s, elem):
-            kind, how = Kind.LOCAL, LoopKind.COPIED
         self.record(s, ForLoop(how, iterator_of(it), backward, view))
         return kind, elem
-
-    def copies_each(self, s: ast.For, elem: Type) -> bool:
-        assert isinstance(s.target, ast.Name)
-        func, var = self.variable(s.target)
-        if var is not None and var.kind is Kind.LOCAL and var.type == elem:
-            return True
-        if self.module.modes.takes(func.name, self.bindings.key(s.target)):
-            return True
-        paused = self.current().coroutine and any(isinstance(n, ast.Await) for b in s.body for n in walk(b))
-        return paused and type(self.types.get(s.iter)) is ListT
 
     def fresh_list(self, it: ast.expr) -> bool:
         if type(self.types.get(it)) is not ListT:

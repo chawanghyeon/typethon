@@ -232,6 +232,7 @@ type = "layers"
 exhaustive = true
 containers = ["typethon.mir"]
 layers = [
+    "check_bodies",
     "borrowck",
     "stoppers",
     "variants",
@@ -243,6 +244,7 @@ layers = [
     "build_cursors",
     "build_loops",
     "copies",
+    "sharing",
     "effects",
     "drops",
     "ranges",

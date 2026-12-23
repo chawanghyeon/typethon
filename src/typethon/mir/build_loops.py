@@ -538,8 +538,10 @@ class LoopBuilder(BuildContext):
 
     def element_ref(self, local: Local, element: Place, where: Span) -> None:
         kind = self.locals[local].ref
-        assert kind is not None
-        self.push(Assign(Place(local), Ref(element, kind), where))
+        if kind is None:
+            self.overwrite(Place(local), Copy(element), self.locals[local].ty, where)
+        else:
+            self.push(Assign(Place(local), Ref(element, kind), where))
 
     def item_at(self, s: ast.For, items: Local, counter: Local) -> Place:
         if isinstance(self.locals[items].ty, SetT):
@@ -582,30 +584,18 @@ class LoopBuilder(BuildContext):
         step = Intrinsic.STR_LAST if backward else Intrinsic.STR_NEXT
         self.emit_call(step, [Copy(Place(text)), cursor], char, None, where)
 
-    def loop_ref(self, s: ast.For) -> tuple[Local, RefKind]:
-        assert isinstance(s.target, ast.Name)
-        elem = self.variable(s.target)
-        kind = self.locals[elem].ref
-        assert kind is not None
-        return elem, kind
-
     def list_loop(self, s: ast.For) -> None:
         loop, where = self.prog.for_loops[s], span_of(s.target)
-        copied = loop.kind is LoopKind.COPIED
         target = s.target
         assert isinstance(target, ast.Name)
-        elem, t = self.variable(target), self.prog.types[target]
+        elem = self.variable(target)
         viewed = method_call(loop.source) if loop.view is not None else None
         iterable = loop.source if viewed is None else viewed[1].value
 
         def enter(items: list[Local], counter: Local) -> None:
-            element = self.item_at(s, items[0], counter)
-            if copied:
-                self.overwrite(self.var_place(target), moved(element, t, where), t, where)
-            else:
-                self.element_ref(elem, element, where)
+            self.element_ref(elem, self.item_at(s, items[0], counter), where)
 
-        kind = RefKind.SHARED if copied else self.locals[elem].ref or RefKind.SHARED
+        kind = self.locals[elem].ref or RefKind.SHARED
         self.sequence_loop(s, [(iterable, loop.view, kind)], enter, True)
 
     def str_loop(self, s: ast.For) -> None:
