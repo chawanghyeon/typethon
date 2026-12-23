@@ -28,7 +28,7 @@ LIBRARY = Library(
     "json",
     natives={f"json_{name}": (Native(params, ret, f"tt_web_{name}"),) for name, (params, ret) in READS.items()},
     derived={
-        **{name: Derived(emit) for name, emit in CONVERSIONS.items()},
+        **{name: Derived(emit, runs=True) for name, emit in CONVERSIONS.items()},
         "model_dumps": Derived(dumps, dumped, runs=True),
         "model_loads": Derived(loads, loaded, runs=True),
     },

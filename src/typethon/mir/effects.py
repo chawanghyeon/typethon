@@ -656,7 +656,7 @@ class Effects:
         )
         if not isinstance(node.callee, Intrinsic | Extern | DerivedFn):
             return shown
-        hooked = isinstance(node.callee, Extern) or (isinstance(node.callee, DerivedFn) and node.callee.runs)
+        hooked = isinstance(node.callee, DerivedFn) and node.callee.runs
         boxed = [t for t in types if isinstance(t, BoxFnT)] if node.callee is Intrinsic.CALL else []
         stored = [func for t in boxed for func in self.called_through(t)]
         ended = self.implied([t for t in types if t not in boxed])

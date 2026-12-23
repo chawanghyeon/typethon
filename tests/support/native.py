@@ -84,6 +84,7 @@ PROGRAM_ONLY = (
     "program_without_main",
     "return_inferred",
     "returned_view",
+    "serializer_beside_hash",
     "sqlite_",
     "sqlmodel_",
 )

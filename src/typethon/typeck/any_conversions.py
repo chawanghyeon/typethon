@@ -109,5 +109,6 @@ class AnyConversions(CheckContext):
         return self.any_conversion(e, TO_ANY_OBJECTS if objects else TO_ANY, expected)
 
     def any_conversion(self, e: ast.expr, conversion: str, target: Type) -> Type:
-        self.json_calls[e], self.value_reads[e] = DerivedFn(conversion), target
+        runs = self.libraries.derived[conversion].runs
+        self.json_calls[e], self.value_reads[e] = DerivedFn(conversion, runs=runs), target
         return target

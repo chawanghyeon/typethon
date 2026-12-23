@@ -25,7 +25,7 @@ def support(emitted: Emitted) -> Support:
 LIBRARY = Library(
     "fastapi",
     natives=NATIVES,
-    derived={f"web_{kind}": Derived(emit, check_of(kind)) for kind, emit in EMITTERS.items()},
+    derived={f"web_{kind}": Derived(emit, check_of(kind), runs=True) for kind, emit in EMITTERS.items()},
     functions={f"{PREFIX}web_encode": encode},
     variants={"WebHeaders.get": Variant("WebHeaders.get_or", 1, "default")},
     calls_into=(HANDLER, "FastAPI"),
