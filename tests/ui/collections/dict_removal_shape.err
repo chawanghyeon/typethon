@@ -53,10 +53,4 @@ error[unsupported-syntax]: keyword arguments are not supported
 42 |     d.clear(all=True)
    |     ^^^^^^^^^^^^^^^^^
 
-error[invalid-inout]: an inout argument must be a variable, a field or a list element
-  --> dict_removal_shape.py:51:27
-   |
-51 |     pop_none_of_optionals({})
-   |                           ^^
-
-10 errors
+9 errors

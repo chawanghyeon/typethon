@@ -1,6 +1,6 @@
 import ast
 
-from typethon.syntax.astutil import is_none, tree_text, union_parts
+from typethon.syntax.astutil import is_moded, is_none, tree_text, union_parts, unquoted
 
 
 def last_name(node: ast.expr | None) -> str | None:
@@ -22,6 +22,11 @@ def unannotated(ann: ast.expr | None) -> ast.expr | None:
     while isinstance(ann, ast.Subscript) and name_of(ann.value) == "Annotated":
         ann = subscript_args(ann)[0]
     return ann
+
+
+def held_type(ann: ast.expr) -> ast.expr:
+    plain = unannotated(unquoted(ann)) or ann
+    return unquoted(plain.slice) if is_moded(plain) else plain
 
 
 def annotation_members(ann: ast.expr | None) -> list[ast.expr]:

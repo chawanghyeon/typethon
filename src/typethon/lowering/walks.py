@@ -21,7 +21,9 @@ ALIAS = "alias"
 
 def borrowed_parameter(arg: ast.arg) -> bool:
     ann = arg.annotation
-    return ann is not None and not is_moded(ann) and arg.arg not in RECEIVERS
+    if ann is None or arg.arg in RECEIVERS:
+        return False
+    return not is_moded(ann) or named(ann.value, ("inout",))
 
 
 def walks_from(value: ast.expr, name: str) -> bool:

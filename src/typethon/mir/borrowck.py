@@ -221,6 +221,7 @@ class Keeping:
     views: set[Local]
     buffers: set[int]
     closing: set[Local]
+    through: dict[Local | None, set[int]]
 
 
 HELD_VALUE = Field("val")
@@ -247,6 +248,7 @@ class ReachingLoans:
         self.activated, self.roots, self.views = keeping.activated, keeping.roots, keeping.views
         self.buffers, self.closing = keeping.buffers, keeping.closing
         self.resting, self.waiting = keeping.resting, keeping.waiting
+        self.through = keeping.through
         self.loans = loans
         self.live_after = live_after
         self.live_in = live_in
@@ -295,6 +297,10 @@ class ReachingLoans:
         return a | b
 
     def transfer(self, state: Kept, node: Statement | Terminator) -> Kept:
+        left = self.through.get(defined(node), set())
+        return frozenset(pair for pair in self.carried(state, node) if pair[0] not in left)
+
+    def carried(self, state: Kept, node: Statement | Terminator) -> Kept:
         loans = self.loans.get(id(node), [])
         inherited: set[tuple[int, Local]] = set()
         for loan in loans:
@@ -314,7 +320,7 @@ class ReachingLoans:
 
     def unwind(self, state: Kept, node: Terminator, cleanup: BlockId) -> Kept:
         live = self.live_in[cleanup]
-        return frozenset(pair for pair in self.transfer(state, node) if pair[1] in live)
+        return frozenset(pair for pair in self.carried(state, node) if pair[1] in live)
 
 
 class BorrowChecker:
@@ -379,9 +385,17 @@ class BorrowChecker:
                 self.views,
                 {loan.id for loan in self.loans if loan.place.local in self.views},
                 self.closing,
+                self.through_references(),
             ),
         )
         self.reach = solve(body, self.loan_analysis)
+
+    def through_references(self) -> dict[Local | None, set[int]]:
+        found: dict[Local | None, set[int]] = {}
+        for loan in self.loans:
+            if loan.place.projection[:1] == (Deref(),):
+                found.setdefault(loan.place.local, set()).add(loan.id)
+        return found
 
     def lender_of(self, node: Statement | Terminator) -> str | None:
         if isinstance(node, Await):

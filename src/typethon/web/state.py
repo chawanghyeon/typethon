@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
+from typethon.syntax.annotation_parts import held_type
 from typethon.syntax.astutil import (
     assigned_target,
     called_name,
@@ -78,7 +79,7 @@ class Scope:
 def names_of(node: Function, unit: Unit, outer: Names) -> Names:
     apps, requests = set(outer.apps), set(outer.requests)
     for arg in fixed_parameters(node.args):
-        kind = None if arg.annotation is None else unit.imports.web_name(unquoted(arg.annotation))
+        kind = None if arg.annotation is None else unit.imports.web_name(held_type(arg.annotation))
         if kind == "FastAPI":
             apps.add(arg.arg)
         elif kind in ("Request", "WebSocket"):

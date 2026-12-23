@@ -795,7 +795,7 @@ class Collector(CheckContext):
         taken = Mode.OWN if keywords else self.module.modes.of(func.name, arg.arg, mode)
         value = None if default is None else self.default_of(func.name, default, t, arg.arg)
         only = bool(vars(arg).get("positional_only"))
-        param = Param(arg.arg, t, taken, value, kind, only=only, inferred=taken is not mode and not keywords)
+        param = Param(arg.arg, t, taken, value, kind, only=only)
         self.add_param(func, arg, param)
 
     def unwritten(self, func: Func, arg: ast.arg) -> Type | None:

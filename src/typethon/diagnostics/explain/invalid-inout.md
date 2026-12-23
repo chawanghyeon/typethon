@@ -1,6 +1,6 @@
 # invalid-inout
 
-The argument of a parameter written `inout[...]` is a place the caller can see change: a variable, a field or a list element, never a temporary value or a default. A parameter whose body changes it without that annotation takes a temporary value too.
+The argument of a parameter written `inout[...]` is what the function changes: a variable, a field, a list element, or a new value that only the call holds. Such a parameter has no default, because CPython would keep the changes of one call for the next, and the result of `get` with a default is refused, because the change is lost when the key is missing.
 
 ## Rejected
 
@@ -8,12 +8,12 @@ The argument of a parameter written `inout[...]` is a place the caller can see c
 from typethon import inout
 
 
-def grow(xs: inout[list[int]]) -> None:
+def grow(xs: inout[list[int]] = []) -> None:
     xs.append(1)
 
 
 def main() -> None:
-    grow([1])
+    grow()
 
 
 if __name__ == "__main__":

@@ -688,7 +688,6 @@ class Param:
     kind: ParamKind = ParamKind.POSITIONAL
     captured: bool = False
     only: bool = False
-    inferred: bool = False
 
 
 def positional_params(params: list[Param]) -> list[Param]:

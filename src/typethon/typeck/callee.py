@@ -637,7 +637,7 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
         return None
 
     def passed(self, a: ast.expr, p: Param) -> Mode:
-        if p.inferred:
+        if p.mode is Mode.INOUT:
             self.temporaries.add(a)
         return p.mode
 

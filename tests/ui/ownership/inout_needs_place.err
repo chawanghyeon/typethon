@@ -1,7 +1,13 @@
-error[invalid-inout]: an inout argument must be a variable, a field or a list element
- --> inout_needs_place.py:7:7
-  |
-7 |     f([1])
-  |       ^^^
+error[borrowed-mutation]: cannot change `xs if first else ys`; it borrows a field or a list element
+  --> inout_needs_place.py:10:10
+   |
+10 |     grow(xs if first else ys)
+   |          ^^^^^^^^^^^^^^^^^^^
 
-1 error
+error[invalid-inout]: an inout argument must be a variable, a field or a list element
+  --> inout_needs_place.py:15:5
+   |
+15 |     [3, 1].sort()
+   |     ^^^^^^
+
+2 errors
