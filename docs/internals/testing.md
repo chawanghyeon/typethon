@@ -83,7 +83,8 @@ and the Rust version too when `rustc` is installed.
 `scripts/check` runs the tests in parallel with pytest-xdist and fails if `uv.lock` is out of date. Outside CI it uses
 four workers at a lower priority, so the machine stays usable; `PYTEST_XDIST_AUTO_NUM_WORKERS=12 scripts/check` uses more. GitHub Actions runs `scripts/check` on macOS
 with CPython 3.11 and `scripts/check-linux` on Ubuntu for every push to `main` and every pull request, as
-`.github/workflows/check.yml` declares, so a pull request shows both ends of `requires-python` before it merges. `scripts/check-linux`
+`.github/workflows/check.yml` declares, so a pull request shows both ends of `requires-python` before it merges. Each
+runs in four jobs, and `TYPETHON_PART=2/4` makes pytest keep every fourth test from the second on. `scripts/check-linux`
 runs it on the working tree inside an Ubuntu 26.04 container with CPython 3.14, where macOS runs 3.11; `scripts/check-linux.Dockerfile` keeps gcc, clang, uv and the locked dependencies in
 cached image layers, so only a change to `uv.lock` reinstalls them. The suite builds with clang there as on macOS, and
 also builds each program and module with gcc without a warning and checks its output; sanitized builds stay on clang,
