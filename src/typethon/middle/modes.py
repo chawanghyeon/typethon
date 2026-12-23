@@ -24,7 +24,6 @@ class Wanted:
     borrowing: set[tuple[str, str]] = field(default_factory=set)
     owning: set[tuple[str, str]] = field(default_factory=set)
     reread: set[Span] = field(default_factory=set)
-    shared: set[tuple[str, str]] = field(default_factory=set)
     broken: set[str] = field(default_factory=set)
     handed: dict[Slot, set[Slot]] = field(default_factory=dict)
 
@@ -46,14 +45,12 @@ class Modes:
     borrowing: set[tuple[str, str]] = field(default_factory=set)
     owning: set[tuple[str, str]] = field(default_factory=set)
     reread: set[Span] = field(default_factory=set)
-    computed: set[Span] = field(default_factory=set)
     moved: set[Span] = field(default_factory=set)
     loose: set[Span] = field(default_factory=set)
     reshaped: set[str] = field(default_factory=set)
     strict: set[Span] = field(default_factory=set)
     taking: set[tuple[str, str]] = field(default_factory=set)
     lent: set[tuple[str, str]] = field(default_factory=set)
-    shared: set[tuple[str, str]] = field(default_factory=set)
     returns: dict[str, Type] = field(default_factory=dict)
     widened: list[str] = field(default_factory=list)
     unstable: set[Span] = field(default_factory=set)
@@ -116,7 +113,6 @@ class Modes:
         for func in [name for name in self.lending if name in hooks or not self.may_lend(name, prog)]:
             self.refuse(func)
         self.reread |= wanted.reread
-        self.shared |= wanted.shared
         for func, name in wanted.borrowing:
             self.borrowing |= slots(prog.funcs[func], name)
         for func, name in wanted.owning:

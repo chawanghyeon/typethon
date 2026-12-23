@@ -606,8 +606,6 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
     ) -> tuple[ast.Call, Type]:
         callee = self.method_of(recv, name)
         assert callee is not None and isinstance(recv, ClassT | DynT)
-        if base is not e and span_of(e) in self.lowered.doubled and not self.from_library(callee):
-            self.module.modes.computed.add(span_of(e))
         f = part_of(base, name, base)
         call = placed(ast.Call(f, args, []), e)
         write_as(call, e)

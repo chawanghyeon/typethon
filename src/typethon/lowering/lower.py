@@ -5,7 +5,7 @@ from functools import partial
 from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Diagnostics, Span, error_at, help_only
+from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.lowering.async_loops import lower_async_loops
 from typethon.lowering.builtin_lowering import BuiltinRewriter
 from typethon.lowering.choices import ChoiceRewriter
@@ -19,7 +19,15 @@ from typethon.lowering.inherit import Copies, declared_fields, duplicate, inheri
 from typethon.lowering.key_arguments import KeyRewriter, key_function
 from typethon.lowering.system_rewrite import SystemRewriter, SystemScope, logs_to_stdout
 from typethon.lowering.templates import TemplateRewriter
-from typethon.lowering.unpacking import ItemRewriter, NestedTargets, Reads, StarRewriter, assigned, compared
+from typethon.lowering.unpacking import (
+    ItemRewriter,
+    NestedTargets,
+    Reads,
+    StarRewriter,
+    assigned,
+    compared,
+    reads_among,
+)
 from typethon.middle.format_spec import wrap_field
 from typethon.middle.program import FIELD_LOCAL, UNFINISHED, Keyed, Taken, Taking, Twins, field_local, taken_from
 from typethon.middle.types import BUILTIN_CLASSES
@@ -667,7 +675,6 @@ class Lowered:
     lone: set[ast.expr] = field(default_factory=set)
     scope: Scope | None = None
     scopes: set[ast.Try] = field(default_factory=set)
-    doubled: set[Span] = field(default_factory=set)
     twins: Twins = field(default_factory=dict)
 
 
@@ -911,8 +918,8 @@ def method_templates(cls: ast.ClassDef, free: set[str]) -> dict[str, ast.Functio
     return {f"{cls.name}.{m.name}": copied(m) for m in methods_of([cls]) if is_generic(m, free)}
 
 
-def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics, doubled: set[Span]) -> Lowered:
-    lowered = Lowered(doubled=doubled)
+def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) -> Lowered:
+    lowered = Lowered()
     for cls in module.classes:
         cls.bases = [b for b in cls.bases if generic_params(b) is None]
     lower_class_attributes(module, errors)
@@ -943,8 +950,7 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics, 
     classes = ClassPatterns({c.name: match_args(c) for c in module.classes} | records, lowered.class_tests)
     defined = {f.name for f in module.funcs}
     methods = {m.name for m in methods_of(module.classes)}
-    getters = {m.name for m in methods_of(module.classes) if method_decorator(m) == "property"}
-    reads = Reads(getters, module.modes.computed, lowered.doubled)
+    reads = reads_among(module.classes)
     streaming = logs_to_stdout(f for _, f in named_functions(module))
     systems = SystemScope(module.systems, module.loggers, module.executable, streaming)
     lowered.scope = Scope(

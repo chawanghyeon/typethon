@@ -1,10 +1,12 @@
 import ast
 from collections.abc import Callable, Container
-from dataclasses import dataclass, field
+from collections.abc import Set as AbstractSet
+from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Span, error_at, help_only, span_of
+from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.program import Taken, Taking, taken_from
+from typethon.middle.special import BINARY, COMPARING, REFLECTED, UNARY
 from typethon.syntax.astutil import (
     Comprehension,
     assigned,
@@ -20,6 +22,7 @@ from typethon.syntax.astutil import (
 from typethon.syntax.comprehensions import stored_pair
 from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import Transformer, copied, walk
+from typethon.validate.class_shape import method_decorator, methods_of
 
 
 def simple_root(e: ast.expr, getters: Container[str]) -> ast.Name | None:
@@ -30,26 +33,36 @@ def simple_root(e: ast.expr, getters: Container[str]) -> ast.Name | None:
     return None
 
 
+def methods_run(e: ast.AST) -> list[str]:
+    if isinstance(e, ast.Subscript):
+        return ["__getitem__"]
+    if isinstance(e, ast.BinOp):
+        return [BINARY[type(e.op)], REFLECTED[type(e.op)]] if type(e.op) in BINARY else []
+    if isinstance(e, ast.UnaryOp):
+        return [UNARY[type(e.op)]] if type(e.op) in UNARY else []
+    return [name for op in e.ops for name in COMPARING.get(type(op), ())] if isinstance(e, ast.Compare) else []
+
+
 @dataclass(frozen=True)
 class Reads:
     getters: Container[str]
-    computed: Container[Span]
-    doubled: set[Span] = field(default_factory=set)
+    operators: AbstractSet[str]
 
-    def runs(self, e: ast.expr) -> bool:
-        if isinstance(e, ast.Name):
-            return False
-        return (isinstance(e, ast.Attribute) and e.attr in self.getters) or span_of(e) in self.computed
+    def runs(self, e: ast.AST) -> bool:
+        if isinstance(e, ast.Attribute):
+            return e.attr in self.getters
+        return not self.operators.isdisjoint(methods_run(e))
 
     def settled(self, e: ast.expr) -> bool:
-        parts = [n for n in walk(e) if isinstance(n, ast.expr)]
-        if impure(e) or any(map(self.runs, parts)):
-            return False
-        self.doubled.update(map(span_of, parts))
-        return True
+        return not impure(e) and not any(map(self.runs, walk(e)))
 
     def repeatable(self, e: ast.expr) -> bool:
         return simple_root(e, self.getters) is not None and self.settled(e)
+
+
+def reads_among(classes: list[ast.ClassDef]) -> Reads:
+    getters = {m.name for m in methods_of(classes) if method_decorator(m) == "property"}
+    return Reads(getters, {m.name for c in classes for m in methods_of([c]) if m.lineno > c.lineno > 0})
 
 
 def compared(left: ast.expr, op: ast.cmpop, right: ast.expr, node: ast.AST) -> ast.expr:

@@ -1,4 +1,3 @@
-from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 
 from typethon.diagnostics.codes import Code
@@ -337,13 +336,7 @@ class BorrowChecker:
         calls = [block.terminator for block in body.blocks if isinstance(block.terminator, Call | Await)]
         self.lent_by = {call.destination.local: call for call in calls if call.destination and self.lending(call)}
         self.own_globals()
-        self.shared = {
-            i: d.text for i, d in enumerate(body.locals) if d.kind is Kind.GLOBAL and d.text in effects.changed
-        }
-        params = effects.prog.funcs[body.name].params
-        self.shared |= {
-            i: body.locals[i].text for i, p in enumerate(params, 1) if (body.name, p.name) in effects.awaited
-        }
+        self.shared = effects.shared_in(body)
         self.loans: list[Loan] = []
         by_stmt: dict[int, list[Loan]] = {}
         for block in body.blocks:
@@ -357,7 +350,6 @@ class BorrowChecker:
                 elif isinstance(stmt, Keep):
                     self.loans.append(Loan(len(self.loans), stmt.place, RefKind.SHARED, stmt.holder, None))
                     by_stmt[id(stmt)] = [self.loans[-1]]
-        self.share_borrows()
         activated: dict[int, int] = {}
         self.resting: dict[int, int] = {}
         for loan in [loan for loan in self.loans if loan.two_phase]:
@@ -390,22 +382,6 @@ class BorrowChecker:
             ),
         )
         self.reach = solve(body, self.loan_analysis)
-
-    def share_borrows(self) -> None:
-        held = 0
-        while held < len(self.shared):
-            held = len(self.shared)
-            for loan in self.loans:
-                if loan.place.local in self.shared and self.body.locals[loan.holder].ref is not None:
-                    self.shared.setdefault(loan.holder, self.shared[loan.place.local])
-        for node in nodes(self.body) if self.shared else []:
-            func = self.effects.made_coroutine(node)
-            for op, p in zip(node_operands(node), [] if func is None else func.params, strict=False):
-                if func is not None and isinstance(op, Copy) and self.lends_shared(op.place):
-                    self.wanted.shared.add((func.name, p.name))
-
-    def lends_shared(self, place: Place) -> bool:
-        return place.local in self.shared and is_reference(self.body, place)
 
     def lender_of(self, node: Statement | Terminator) -> str | None:
         if isinstance(node, Await):
@@ -977,10 +953,8 @@ def problems(body: Body, fields: Fields, effects: Effects) -> list[Diagnostic]:
     return errors.found
 
 
-def check_borrows(
-    bodies: list[Body], prog: Program, errors: Diagnostics, awaited: Collection[tuple[str, str]] = ()
-) -> Wanted:
-    fields, notes, effects = prog.fields(), prog.notes(), Effects(prog, bodies, awaited)
+def check_borrows(bodies: list[Body], prog: Program, errors: Diagnostics) -> Wanted:
+    fields, notes, effects = prog.fields(), prog.notes(), Effects(prog, bodies)
     wanted = Wanted(handed=handed_params(bodies, prog))
     for body in bodies:
         checker = BorrowChecker(body, fields, effects)

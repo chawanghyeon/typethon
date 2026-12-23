@@ -79,6 +79,18 @@ BINARY: dict[type[ast.operator], str] = {
 }
 UNARY: dict[type[ast.unaryop], str] = {ast.USub: "__neg__", ast.UAdd: "__pos__", ast.Invert: "__invert__"}
 REFLECTED = {op: name.replace("__", "__r", 1) for op, name in BINARY.items()}
+EQUAL = ("__eq__",)
+CONTAINED = ("__contains__",)
+COMPARING: dict[type[ast.cmpop], tuple[str, ...]] = {
+    ast.Eq: EQUAL,
+    ast.NotEq: EQUAL,
+    ast.Lt: ("__lt__", "__gt__"),
+    ast.Gt: ("__lt__", "__gt__"),
+    ast.LtE: ("__le__", "__ge__"),
+    ast.GtE: ("__le__", "__ge__"),
+    ast.In: CONTAINED,
+    ast.NotIn: CONTAINED,
+}
 CONVERTING = {"abs": "__abs__", "int": "__int__", "float": "__float__"}
 
 

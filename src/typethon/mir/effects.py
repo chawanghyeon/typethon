@@ -1,4 +1,4 @@
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 from typethon.middle.program import (
@@ -64,7 +64,9 @@ from typethon.mir.body import (
     Terminator,
     Use,
     Yield,
+    borrow_of,
     called_function,
+    is_reference,
     node_operands,
     place_type,
     project_type,
@@ -152,6 +154,13 @@ def lends_or_views(func: Func) -> bool:
 
 def nodes(body: Body) -> list[Node]:
     return [node for block in body.blocks for node in [*block.statements, block.terminator]]
+
+
+def lent_pair(node: Node) -> tuple[int, int] | None:
+    if isinstance(node, Keep):
+        return node.holder, node.place.local
+    rv = borrow_of(node)
+    return (node.place.local, rv.place.local) if rv is not None and isinstance(node, Assign) else None
 
 
 def idle_drops(body: Body) -> set[int]:
@@ -272,9 +281,9 @@ def changed_params(found: dict[str, Effect], how: str) -> dict[str, set[int]]:
 
 
 class Effects:
-    def __init__(self, prog: Program, bodies: list[Body], awaited: Collection[tuple[str, str]] = ()) -> None:
+    def __init__(self, prog: Program, bodies: list[Body]) -> None:
         self.prog = prog
-        self.awaited = awaited
+        self.awaited: set[tuple[str, str]] = set()
         self.types = {d.text: d.ty for b in bodies for d in b.locals if d.kind is Kind.GLOBAL}
         self.shareable = {part for t in self.types.values() for part in reached_types(prog.classes, t)}
         self.fields = prog.fields()
@@ -306,6 +315,7 @@ class Effects:
         self.spawned = self.reached_calls(self.tasks(bodies))
         self.in_tasks = self.union(self.spawned)
         self.captured = self.captured_params(bodies)
+        self.share(bodies)
 
     def union(self, names: Iterable[str]) -> Effect:
         effect = Effect()
@@ -530,6 +540,37 @@ class Effects:
     def made_coroutine(self, node: Node) -> Func | None:
         func = self.prog.funcs[node.callee.name] if isinstance(node, Call) and isinstance(node.callee, FnDef) else None
         return func if func is not None and func.coroutine else None
+
+    def share(self, bodies: list[Body]) -> None:
+        making = [(body, made) for body in bodies if (made := [n for n in nodes(body) if self.made_coroutine(n)])]
+        held = -1
+        while held < len(self.awaited):
+            held = len(self.awaited)
+            for body, made in making:
+                shared = self.shared_in(body)
+                self.awaited |= {slot for node in made for slot in self.shares(body, node, shared)}
+
+    def shares(self, body: Body, node: Node, shared: dict[int, str]) -> set[tuple[str, str]]:
+        func = self.made_coroutine(node)
+        given = zip(node_operands(node), [] if func is None else func.params, strict=False)
+        return {
+            (func.name, p.name)
+            for op, p in given
+            if func is not None and isinstance(op, Copy) and op.place.local in shared and is_reference(body, op.place)
+        }
+
+    def shared_in(self, body: Body) -> dict[int, str]:
+        params = self.prog.funcs[body.name].params
+        shared = {i: d.text for i, d in enumerate(body.locals) if d.kind is Kind.GLOBAL and d.text in self.changed}
+        shared |= {i: body.locals[i].text for i, p in enumerate(params, 1) if (body.name, p.name) in self.awaited}
+        lent = [pair for node in nodes(body) if (pair := lent_pair(node)) is not None] if shared else []
+        held = 0
+        while held < len(shared):
+            held = len(shared)
+            for holder, source in lent:
+                if source in shared and body.locals[holder].ref is not None:
+                    shared.setdefault(holder, shared[source])
+        return shared
 
     def rooted(self, node: Node) -> Roots | None:
         lender = node.callee if isinstance(node, Call) else None

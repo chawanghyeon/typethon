@@ -41,7 +41,7 @@ from typethon.items import Items
 from typethon.lowering.keywords import lower_keywords
 from typethon.lowering.lower import functions, lower_module
 from typethon.lowering.stores import Stores
-from typethon.lowering.unpacking import Reads
+from typethon.lowering.unpacking import reads_among
 from typethon.lowering.walks import walk_parameters
 from typethon.middle.modes import Modes
 from typethon.middle.program import Fresh, Program
@@ -183,11 +183,11 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     check_function_rules(module, errors)
     module.modes = modes
     fresh = Fresh()
-    stores = Stores(fresh, modes.reread - modes.moved, Reads((), modes.computed))
+    stores = Stores(fresh, modes.reread - modes.moved, reads_among(module.classes))
     for func in functions(module):
         stores.settle(func.body)
         walk_parameters(func, fresh)
-    lowered = lower_module(module, fresh, errors, stores.reads.doubled)
+    lowered = lower_module(module, fresh, errors)
     lifted = [f.node for f in lowered.lifted.values()]
     resolved = resolve_module([*functions(module), *lifted], fresh, errors)
     prog = check_types(module, lowered, resolved, fresh, errors)
@@ -251,7 +251,7 @@ def checked_bodies(
         return checked_bodies(source, executable, modes, origin)
     bodies = build_mir(prog, errors.broken)
     implicit_copies(bodies, prog.fields())
-    wanted = check_borrows(bodies, prog, errors, modes.shared)
+    wanted = check_borrows(bodies, prog, errors)
     wanted.failed |= {func.name for func in prog.funcs.values() if func.node in errors.broken}
     if modes.learn(wanted, prog) or modes.size != known:
         return checked_bodies(source, executable, modes, origin)
