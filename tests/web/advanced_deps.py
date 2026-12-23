@@ -1,7 +1,9 @@
 from collections.abc import Iterator
-from typing import Annotated
+from typing import Annotated, Self
 
 from fastapi import APIRouter, Cookie, Depends, FastAPI, Header, HTTPException, Query
+
+from typethon import inout
 
 app = FastAPI()
 events: list[str] = []
@@ -32,7 +34,7 @@ class Counter:
     def __init__(self) -> None:
         self.hits = 0
 
-    def __call__(self, step: Annotated[int, Query(ge=1)] = 1) -> int:
+    def __call__(self: inout[Self], step: Annotated[int, Query(ge=1)] = 1) -> int:
         self.hits += step
         return self.hits
 

@@ -1,9 +1,11 @@
 from collections import Counter, defaultdict, deque
 from collections.abc import Iterator
 
+from typethon import own
+
 
 class Bag:
-    def __init__(self, items: list[str]) -> None:
+    def __init__(self, items: own[list[str]]) -> None:
         self.items = items
 
     def __iter__(self) -> Iterator[str]:

@@ -7,6 +7,8 @@ from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoin
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.types import ASGIApp
 
+from typethon import inout
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file="tests/web/data/edge.env", env_prefix="TT_EDGE_", extra="ignore")
@@ -33,7 +35,7 @@ class Tagged(BaseHTTPMiddleware):
         self.label = label
         self.size = size
 
-    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
+    async def dispatch(self, request: inout[Request], call_next: RequestResponseEndpoint) -> Response:
         response = await call_next(request)
         response.headers["x-tag"] = f"{self.stage} {self.label} {self.size}"
         return response
@@ -79,7 +81,7 @@ async def csv() -> Response:
 
 
 @app.get("/login/{name}")
-async def login(name: str, request: Request) -> dict[str, str]:
+async def login(name: str, request: inout[Request]) -> dict[str, str]:
     request.session["name"] = name
     return {"logged_in": name}
 
@@ -91,6 +93,6 @@ async def whoami(request: Request) -> dict[str, str]:
 
 
 @app.get("/logout")
-async def logout(request: Request) -> dict[str, str]:
+async def logout(request: inout[Request]) -> dict[str, str]:
     request.session.clear()
     return {"logged_out": "yes"}

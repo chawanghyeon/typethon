@@ -1,17 +1,18 @@
 # readonly-parameter
 
-A parameter of a type that can change, such as a list, cannot be given a new value whole: CPython would rebind the name inside the function and leave the caller's list alone, while a parameter that is changed in place is seen by the caller. Assign the new value to another name.
+A parameter is read-only: the first line of a function says what it does to the values it is given, so a caller knows without reading the body. A function that changes a parameter in place writes `inout[...]`, a method that changes its object writes `self: inout[Self]`, and a function that keeps a parameter, in a field, a list or a new object, writes `own[...]`. `typethon check --fix` writes these. Giving a parameter such as a list a whole new value changes nothing for the caller in CPython, so the new value takes a name of its own.
 
 ## Rejected
 
 ```python
-def largest(xs: list[int]) -> int:
-    xs = sorted(xs)
-    return xs[-1]
+def add_total(xs: list[int]) -> None:
+    xs.append(sum(xs))
 
 
 def main() -> None:
-    print(largest([3, 1, 2]))
+    xs = [3, 1, 2]
+    add_total(xs)
+    print(xs)
 
 
 if __name__ == "__main__":
@@ -21,13 +22,17 @@ if __name__ == "__main__":
 ## Accepted
 
 ```python
-def largest(xs: list[int]) -> int:
-    ordered = sorted(xs)
-    return ordered[-1]
+from typethon import inout
+
+
+def add_total(xs: inout[list[int]]) -> None:
+    xs.append(sum(xs))
 
 
 def main() -> None:
-    print(largest([3, 1, 2]))
+    xs = [3, 1, 2]
+    add_total(xs)
+    print(xs)
 
 
 if __name__ == "__main__":

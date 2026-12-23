@@ -1,0 +1,29 @@
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> parameter_contracts.py:10:9
+   |
+10 |         self.items.append(n)
+   |         ^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `row`
+  --> parameter_contracts.py:14:5
+   |
+14 |     row.append(n)
+   |     ^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: this keeps `more`, which the caller only lends
+  --> parameter_contracts.py:18:16
+   |
+18 |     return Box(more)
+   |                ^^^^
+   = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `given`
+  --> parameter_contracts.py:30:24
+   |
+30 |     each(lambda given: given.append(3), xs)
+   |                        ^^^^^
+   = help: a `Callable[...]` lends its arguments read-only; call a function that takes `inout[...]`
+
+4 errors

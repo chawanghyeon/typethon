@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Generic, TypeVar
+from typing import Generic, Self, TypeVar
+
+from typethon import inout, own
 
 T = TypeVar("T")
 
@@ -34,7 +36,7 @@ class Node:
 class Stack(Generic[T]):
     items: list[T] = field(default_factory=list)
 
-    def push(self, item: T) -> None:
+    def push(self: inout[Self], item: own[T]) -> None:
         self.items.append(item)
 
     def peek(self) -> T:
@@ -82,7 +84,7 @@ class Library:
         return self.root
 
 
-def rename(node: Node, label: str) -> None:
+def rename(node: inout[Node], label: str) -> None:
     node.label = label
 
 

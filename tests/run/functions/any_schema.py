@@ -1,6 +1,8 @@
 import json
 from typing import Any
 
+from typethon import inout
+
 
 def fits(value: Any, kind: str) -> bool:  # noqa: PLR0911
     if kind == "object":
@@ -18,7 +20,7 @@ def fits(value: Any, kind: str) -> bool:  # noqa: PLR0911
     return value is None if kind == "null" else True
 
 
-def check(value: Any, schema: Any, path: str, errors: list[str]) -> None:
+def check(value: Any, schema: Any, path: str, errors: inout[list[str]]) -> None:
     kind: str = schema.get("type", "any")
     if not fits(value, kind):
         errors.append(f"{path}: expected {kind}, got {type(value).__name__}")
@@ -34,7 +36,7 @@ def check(value: Any, schema: Any, path: str, errors: list[str]) -> None:
             errors.append(f"{path}: shorter than {least}: {value!r}")
 
 
-def check_object(value: dict[str, Any], schema: Any, path: str, errors: list[str]) -> None:
+def check_object(value: dict[str, Any], schema: Any, path: str, errors: inout[list[str]]) -> None:
     if "required" in schema:
         required: list[str] = schema["required"]
         for name in required:

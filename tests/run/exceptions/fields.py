@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typethon import own
+
 
 class AppError(Exception):
     def __init__(self, code: int, detail: str) -> None:
@@ -25,7 +27,7 @@ class Unicorn(Exception):
 class Tagged(ValueError):
     """Holds the tags that failed."""
 
-    def __init__(self, tags: list[str]) -> None:
+    def __init__(self, tags: own[list[str]]) -> None:
         super().__init__(len(tags))
         self.tags = tags
 

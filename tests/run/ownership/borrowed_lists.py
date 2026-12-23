@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+from typethon import inout
+
 
 @dataclass
 class User:
@@ -35,7 +37,7 @@ def chained(users: list[User]) -> int:
     return len(active) * 10 + len(tagged)
 
 
-def after_use(users: list[User]) -> list[str]:
+def after_use(users: inout[list[User]]) -> list[str]:
     seen = [u for u in users if u.active]
     first = len(seen)
     users.append(User("new", True, []))

@@ -1,14 +1,14 @@
 error[borrow-conflict]: `self` is borrowed by another argument of this call
-  --> key_changes_container.py:15:25
+  --> key_changes_container.py:17:25
    |
-15 |         self.paths[way][self.tick()] = 5
+17 |         self.paths[way][self.tick()] = 5
    |                         ^^^^
    = help: keep the key in a variable first: `key = self.tick()` (unsafe fix)
 
 error[borrow-conflict]: cannot change `self` while its item `self.grid[0]` waits for an index
-  --> key_changes_container.py:18:22
+  --> key_changes_container.py:20:22
    |
-18 |         self.grid[0][self.tick()] = 5
+20 |         self.grid[0][self.tick()] = 5
    |                      ^^^^^^^^^^^
    = help: keep the key in a variable first: `key = self.tick()` (unsafe fix)
 

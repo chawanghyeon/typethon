@@ -1,5 +1,8 @@
 import asyncio
 from dataclasses import dataclass
+from typing import Self
+
+from typethon import inout, own
 
 
 @dataclass
@@ -13,7 +16,7 @@ class Repo:
     def __init__(self) -> None:
         self._items: dict[int, Item] = {}
 
-    async def add(self, item: Item) -> None:
+    async def add(self: inout[Self], item: own[Item]) -> None:
         self._items[item.id] = item
 
     async def list(self, q: str | None, limit: int, offset: int) -> tuple[list[Item], int]:

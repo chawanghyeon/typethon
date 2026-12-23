@@ -1,3 +1,5 @@
+from typethon import inout
+from typing import Self
 import copy
 from dataclasses import dataclass
 
@@ -12,18 +14,18 @@ class Desk:
         self.stack = [1, 2]
         self.items = [Item(["a"])]
 
-    def reset(self) -> int:
+    def reset(self: inout[Self]) -> int:
         self.stack = []
         return 5
 
-    def show(self, item: Item) -> None:
+    def show(self: inout[Self], item: Item) -> None:
         self.items.append(Item(["b"]))
         print(item.tags, len(self.items))
 
-    def replaced(self) -> None:
+    def replaced(self: inout[Self]) -> None:
         self.stack.append(self.reset())
 
-    def changed(self) -> None:
+    def changed(self: inout[Self]) -> None:
         self.show(self.items[0])
 
 

@@ -3,6 +3,9 @@ import io
 import os
 import tempfile
 from contextlib import closing, nullcontext, redirect_stdout, suppress
+from typing import Self
+
+from typethon import inout
 
 
 class Door:
@@ -10,7 +13,7 @@ class Door:
         self.name = name
         self.shut = False
 
-    def close(self) -> None:
+    def close(self: inout[Self]) -> None:
         self.shut = True
         print("closed", self.name)
 

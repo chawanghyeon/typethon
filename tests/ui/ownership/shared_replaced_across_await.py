@@ -1,3 +1,5 @@
+from typethon import inout
+from typing import Self
 import asyncio
 
 
@@ -14,7 +16,7 @@ class Outer:
     def __init__(self) -> None:
         self.inner = Inner(1)
 
-    def renew(self) -> None:
+    def renew(self: inout[Self]) -> None:
         self.inner = Inner(2)
 
 

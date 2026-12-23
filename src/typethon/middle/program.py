@@ -730,6 +730,7 @@ class Func:
     patterns: dict[str, ast.expr] = field(default_factory=dict)
     template: str | None = None
     recursive: bool = False
+    lam: bool = False
     waiting: dict[str, tuple[ast.Name, ast.expr]] = field(default_factory=dict)
 
     @property

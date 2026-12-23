@@ -2,6 +2,8 @@ import asyncio
 from collections.abc import Iterator
 from dataclasses import dataclass
 
+from typethon import inout, own
+
 
 @dataclass
 class Person:
@@ -10,7 +12,7 @@ class Person:
     tags: list[str]
 
 
-def renamed(person: Person) -> list[str]:
+def renamed(person: inout[Person]) -> list[str]:
     old = person.name
     kept: list[str] = []
     for tag in person.tags:
@@ -32,7 +34,7 @@ def renamed(person: Person) -> list[str]:
     return kept
 
 
-def last_kept(words: list[str]) -> str:
+def last_kept(words: inout[list[str]]) -> str:
     last = ""
     for word in words:
         last = word
@@ -61,7 +63,7 @@ def repeated(table: dict[str, int]) -> Iterator[str]:
         yield key * count
 
 
-def grown(rows: list[tuple[str, int]]) -> list[tuple[str, int]]:
+def grown(rows: own[list[tuple[str, int]]]) -> list[tuple[str, int]]:
     for name, size in list(rows):
         rows.append((name + "x", size + 1))
         rows[0] = (name, size)
@@ -71,7 +73,7 @@ def grown(rows: list[tuple[str, int]]) -> list[tuple[str, int]]:
     return rows
 
 
-async def waited(person: Person) -> str:
+async def waited(person: inout[Person]) -> str:
     name = person.name
     await asyncio.sleep(0)
     person.name = "later"

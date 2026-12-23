@@ -1,7 +1,7 @@
 error[borrow-conflict]: `rows` is borrowed across this `await`, where another task can change it
-  --> async_shared_element_awaited.py:19:5
+  --> async_shared_element_awaited.py:20:5
    |
-19 |     await task
+20 |     await task
    |     ^^^^^^^^^^
    = help: copy what it needs of `rows` into a local first
 

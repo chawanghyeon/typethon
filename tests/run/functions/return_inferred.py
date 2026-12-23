@@ -1,5 +1,8 @@
 import asyncio
 from dataclasses import dataclass
+from typing import Self
+
+from typethon import inout
 
 
 @dataclass
@@ -22,7 +25,7 @@ class Cart:
     def total(self):
         return sum([item.price for item in self.items])
 
-    def add(self, name: str, price: int):
+    def add(self: inout[Self], name: str, price: int):
         self.items.append(Item(name, price))
 
     def names(self):

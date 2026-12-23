@@ -235,7 +235,7 @@ class Checker(
         self.lowered, self.type_vars, self.type_args, self.given = lowered, module.type_vars, {}, {}
         self.type_aliases, self.new_types, self.value_reads = module.aliases, module.new_types, {}
         self.start_generics(module)
-        self.checked: set[str] = set()
+        self.checked, self.followed = set(), set()
         self.formats: dict[ast.FormattedValue, FormatField] = {}
         self.receivers, self.frozen = set(), set()
         self.constant_values, self.constant_types, self.declared, self.defaulted = {}, {}, {}, set()
@@ -436,7 +436,7 @@ class Checker(
             self.library_specials()
             lifted = [f for name, f in self.funcs.items() if name in self.lifted and name not in self.checked]
             specials = [f for f in self.special_methods() if not self.from_library(f)]
-            found = {f.name: f for f in [*self.called_copies(pending), *self.dispatched(), *lifted, *specials]}
+            found = {f.name: f for f in [*self.called_copies(), *self.dispatched(), *lifted, *specials]}
             pending = list(found.values())
 
     def special_methods(self) -> list[Func]:
@@ -450,20 +450,22 @@ class Checker(
             and f.node not in self.errors.broken
         ]
 
-    def called_copies(self, funcs: list[Func]) -> list[Func]:
+    def called_copies(self) -> list[Func]:
+        funcs = [f for name, f in self.funcs.items() if name in self.checked and name not in self.followed]
+        self.followed |= {f.name for f in funcs}
         targets = [self.calls.get(n) for f in funcs for n in self.calls_in(f)]
         called = dict.fromkeys(t.name for t in targets if isinstance(t, FnDef))
         return [self.funcs[name] for name in called if name in self.funcs and name not in self.checked]
 
     def trial(self, func: Func) -> None:
-        errors, before, funcs = self.errors, set(self.checked), dict(self.funcs)
+        errors, before, funcs = self.errors, (set(self.checked), set(self.followed)), dict(self.funcs)
         self.errors = Diagnostics()
         self.errors.shown = errors.shown
         outer, self.trying = self.trying, True
         self.check_all([func])
         self.trying = outer
         if self.errors.found:
-            self.checked, self.funcs = before, funcs
+            (self.checked, self.followed), self.funcs = before, funcs
         self.errors = errors
 
     def stand_in_class(self, name: str, node: ast.Assign) -> None:
@@ -653,6 +655,7 @@ class Checker(
             self.unfilled()
             self.reject_changed_copies(func)
         self.share_mutability(func)
+        self.share_captures(func)
         if isinstance(func.ret, AsyncIterT):
             self.closes_later(func)
 

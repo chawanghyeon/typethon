@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Self
 
 from typethon import inout
 
@@ -16,7 +17,7 @@ class Shelf:
         print("get", key)
         return self.held.get(key, 0)
 
-    def __setitem__(self, key: int, value: int) -> None:
+    def __setitem__(self: inout[Self], key: int, value: int) -> None:
         print("set", key, value)
         self.held[key] = value
 
@@ -43,7 +44,7 @@ class Store:
         self.shelf = Shelf()
         self.index = Index()
 
-    def tick(self) -> int:
+    def tick(self: inout[Self]) -> int:
         self.step += 1
         print("tick", self.step)
         return self.step
@@ -52,7 +53,7 @@ class Store:
         print("weight", self.step)
         return self.step + 1
 
-    def on_lists(self) -> None:
+    def on_lists(self: inout[Self]) -> None:
         self.xs[self.tick()] = self.step
         self.xs[self.tick()] += self.step
         self.rows[self.tick()].n += 1
@@ -60,7 +61,7 @@ class Store:
         self.grid[1][self.weight() % 3] += self.weight()
         print(self.xs[self.tick()], self.xs, self.rows, self.grid)
 
-    def on_dicts(self) -> None:
+    def on_dicts(self: inout[Self]) -> None:
         self.table[self.free][self.step] = self.step
         self.table[self.free][self.weight()] = self.step
         self.table[self.free][self.step] += self.weight()
@@ -75,7 +76,7 @@ class Store:
         del self.counts[self.tick() - 5]
         print(self.counts)
 
-    def on_objects(self) -> None:
+    def on_objects(self: inout[Self]) -> None:
         self.shelf[self.tick()] = self.step
         self.shelf[self.tick()] += self.weight()
         self.index[0][self.step] = self.weight()

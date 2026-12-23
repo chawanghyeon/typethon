@@ -1,7 +1,7 @@
 error[borrow-conflict]: `shown` is borrowed across this `await`, where another task can change it
-  --> shared_closure_across_await.py:23:12
+  --> shared_closure_across_await.py:25:12
    |
-23 |     return await later(lambda i: len(row) + i)
+25 |     return await later(lambda i: len(row) + i)
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = help: copy what it needs of `shown` into a local first
 

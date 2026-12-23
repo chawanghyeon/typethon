@@ -451,6 +451,18 @@ class Assignments(CheckContext):
             for name in self.bindings.targets(target)
         ]
 
+    def share_captures(self, func: Func) -> None:
+        held = {p.name: p for p in func.params if func.vars[p.name].kind is Kind.CAPTURE and not immutable(p.type)}
+        if not held:
+            return
+        reached, sources = self.choices.changes | func.mutable_borrows, self.sources(func)
+        while not (more := {s for name in reached for s in sources.get(name, ())} | reached) <= reached:
+            reached = more
+        for name in held.keys() & reached:
+            held[name].mode, func.vars[name].kind = Mode.INOUT, Kind.INOUT
+        if held.keys() & reached:
+            raise Again()
+
     def lent_names(self, value: ast.expr) -> list[ast.Name]:
         if isinstance(value, ast.Name):
             return [value]
@@ -715,6 +727,8 @@ class Assignments(CheckContext):
             return
         if self.changes_module_value(e, root, var):
             raise error_at(e, Code.READONLY_GLOBAL, readonly_value(root.id, "changed"), readonly_fix(root.id))
+        if var is not None and var.kind is Kind.CAPTURE:
+            self.choices.changes.add(name)
         if var is None or var.kind not in (Kind.LOOP, Kind.BORROW):
             return
         if self.rebinds(e) and var.kind is Kind.LOOP:

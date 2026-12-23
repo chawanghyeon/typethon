@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Self
+
+from typethon import inout, own
 
 
 @dataclass
@@ -40,7 +43,7 @@ class Store:
         self.rows: dict[int, Item] = {}
         self.last: Item | None = None
 
-    def add(self, key: int, item: Item) -> None:
+    def add(self: inout[Self], key: int, item: own[Item]) -> None:
         self.rows[key] = item
 
     def get(self, key: int) -> Item:

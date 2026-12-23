@@ -1,3 +1,4 @@
+from typethon import inout
 import asyncio
 from dataclasses import dataclass
 
@@ -7,7 +8,7 @@ class Row:
     name: str
 
 
-async def tick(rows: list[Row], name: str) -> None:
+async def tick(rows: inout[list[Row]], name: str) -> None:
     await asyncio.sleep(0)
     rows.append(Row(name))
 

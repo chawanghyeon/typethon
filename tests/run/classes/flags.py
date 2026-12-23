@@ -1,5 +1,8 @@
 from dataclasses import dataclass
 from enum import Flag, auto
+from typing import Self
+
+from typethon import inout
 
 
 class Perm(Flag):
@@ -31,7 +34,7 @@ class Doc:
     title: str
     perms: Perm
 
-    def grant(self, extra: Perm) -> int:
+    def grant(self: inout[Self], extra: Perm) -> int:
         self.perms |= extra
         return self.perms.value
 

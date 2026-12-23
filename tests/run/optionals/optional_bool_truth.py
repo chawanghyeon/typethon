@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+from typethon import inout
+
 
 @dataclass
 class User:
@@ -14,7 +16,7 @@ def state(u: User) -> str:
     return word
 
 
-def countdown(flags: list[bool | None]) -> int:
+def countdown(flags: inout[list[bool | None]]) -> int:
     n = 0
     while flags and flags[-1]:
         flags.pop()

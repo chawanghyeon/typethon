@@ -1,3 +1,5 @@
+from typethon import inout
+from typing import Self
 import asyncio
 
 
@@ -10,7 +12,7 @@ class Room:
         await asyncio.sleep(0)
         return len(row)
 
-    def drop(self) -> None:
+    def drop(self: inout[Self]) -> None:
         self.rows.pop(0)
 
 

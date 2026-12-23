@@ -1,3 +1,4 @@
+from typethon import inout
 def first() -> int:
     x: int = "a"
     return x
@@ -9,7 +10,7 @@ def second() -> str:
 
 
 def third(xs: inout[list[int]]) -> None:
-    xs = [1]
+    xs.append(1)
     print(xs)
 
 

@@ -1,13 +1,15 @@
+from typethon import inout
+from typing import Self
 class Board:
     def __init__(self) -> None:
         self.grid = [[0, 0, 0], [0, 0, 0]]
         self.step = 0
 
-    def tick(self) -> int:
+    def tick(self: inout[Self]) -> int:
         self.step += 1
         return self.step
 
-    def mark(self) -> None:
+    def mark(self: inout[Self]) -> None:
         self.grid[0][self.tick()] = self.tick()
 
 

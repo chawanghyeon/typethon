@@ -1,3 +1,4 @@
+from typethon import own
 from typing import Any
 
 
@@ -9,7 +10,7 @@ class State:
 STATE = State()
 
 
-def reset(value: Any) -> None:
+def reset(value: own[Any]) -> None:
     STATE.value = value
 
 

@@ -1,3 +1,6 @@
+from typethon import inout
+
+
 def counted(xs: list[int]) -> int:
     total = 0
     for i in range(len(xs)):
@@ -14,7 +17,7 @@ def windows(xs: list[int]) -> int:
     return total
 
 
-def shrinking(xs: list[int]) -> int:
+def shrinking(xs: inout[list[int]]) -> int:
     total = 0
     for i in range(len(xs)):
         xs.pop()
@@ -46,12 +49,12 @@ def jumping(xs: list[int]) -> int:
     return total
 
 
-def twice(xs: list[int], i: int) -> int:
+def twice(xs: inout[list[int]], i: int) -> int:
     xs[i] = xs[i] + 1
     return xs[i] + xs[i - 1]
 
 
-def again_after_pop(xs: list[int], i: int) -> int:
+def again_after_pop(xs: inout[list[int]], i: int) -> int:
     first = xs[i]
     xs.pop()
     return first + xs[i]
@@ -70,7 +73,7 @@ def names(words: list[str]) -> str:
     return out
 
 
-def grid(rows: list[list[int]]) -> int:
+def grid(rows: inout[list[list[int]]]) -> int:
     total = 0
     for i in range(len(rows)):
         for j in range(len(rows[i])):
@@ -87,7 +90,7 @@ def attempt(label: str, xs: list[int], n: int) -> None:
         print(label, "IndexError", e)
 
 
-def attempt_shrinking(xs: list[int]) -> None:
+def attempt_shrinking(xs: inout[list[int]]) -> None:
     try:
         print(shrinking(xs))
     except IndexError as e:
@@ -108,7 +111,7 @@ def attempt_twice(i: int) -> None:
         print("twice", i, e)
 
 
-def attempt_pop(xs: list[int], i: int) -> None:
+def attempt_pop(xs: inout[list[int]], i: int) -> None:
     try:
         print(again_after_pop(xs, i))
     except IndexError as e:

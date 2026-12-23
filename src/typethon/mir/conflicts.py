@@ -1,7 +1,7 @@
 import ast
 from enum import Enum
 
-from typethon.diagnostics.errors import Applicability, Edit, Fix, Note, Span, help_only, inserted, span_of, within
+from typethon.diagnostics.errors import Applicability, Edit, Fix, Note, Span, help_only, span_of, within
 from typethon.middle.types import BoxFnT, ClassT, ClosureT, CoroT, FnT, Kind, copy_call, holds_loans
 from typethon.mir.body import (
     Assign,
@@ -35,19 +35,12 @@ class Access(Enum):
 READS = (Access.READ, Access.SHARED, Access.RESERVE)
 CHANGES = (Access.RESERVE, Access.MUT, Access.WRITE)
 STORES = (Access.MUT, Access.WRITE)
+KEEPS = "this keeps `{name}`, which the caller only lends"
+NEW_NAME = help_only("give the new value a name of its own, as the caller's variable does not change")
 
 
 def copy_fix(hint: str, where: Span | None, verb: str) -> Fix | None:
     return None if where is None else Fix(f"{verb}: `{hint}`", Applicability.UNSAFE, (Edit(where, hint),))
-
-
-def inout_fix(decl: LocalDecl) -> Fix:
-    message = "declare it `inout[...]`, so the caller sees the change"
-    if decl.annotation is None:
-        return Fix(message, Applicability.DISPLAY, ())
-    a = decl.annotation
-    edits = (inserted(a.line, "inout[", a.col), inserted(a.end_line, "]", a.end_col))
-    return Fix(message, Applicability.UNSAFE, edits)
 
 
 def copied_first(name: str) -> Fix:

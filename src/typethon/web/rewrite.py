@@ -26,6 +26,7 @@ from typethon.syntax.astutil import (
     visit_arguments,
     write_as,
 )
+from typethon.syntax.contracts import mode_of
 from typethon.syntax.walk import Transformer, walk
 from typethon.validate.exception_classes import base_initializer
 from typethon.web.classify import rewrite_signature
@@ -537,8 +538,9 @@ def functions_of(node: ast.stmt) -> list[tuple[Function, bool]]:
 
 def rewrite_changed(function: Function, unit: Unit) -> None:
     for arg in fixed_parameters(function.args):
-        if arg.annotation is not None and unit.imports.web_name(arg.annotation) in CHANGED:
-            arg.annotation = subscripted("inout", arg.annotation)
+        ann = arg.annotation
+        if ann is not None and mode_of(ann) is None and unit.imports.web_name(ann) in CHANGED:
+            arg.annotation = subscripted("inout", ann)
 
 
 def raises_starlette(program: WebProgram) -> bool:

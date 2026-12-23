@@ -1,5 +1,7 @@
 import asyncio
 
+from typethon import own
+
 
 async def labels(prefix: str, words: list[str]) -> list[str]:
     async def show(word: str) -> str:
@@ -24,7 +26,7 @@ async def numbered(prefix: str, count: int) -> list[str]:
     return out
 
 
-async def joined(words: list[str]) -> str:
+async def joined(words: own[list[str]]) -> str:
     async def each():  # noqa: ANN202
         for word in words:
             yield word.upper()

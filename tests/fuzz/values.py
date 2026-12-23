@@ -12,7 +12,7 @@ class PFX_Store:
     def __init__(self) -> None:
         self.rows: dict[str, Item] = {}
 
-    def put(self, key: str, item: Item) -> None:
+    def put(self: inout[Self], key: str, item: own[Item]) -> None:
         self.rows[key] = item
 
     def get(self, key: str) -> Item:
@@ -21,7 +21,7 @@ class PFX_Store:
     def top(self) -> Item:
         return self.get("k0")
 
-    def reset(self) -> None:
+    def reset(self: inout[Self]) -> None:
         self.rows.clear()
 
 
@@ -143,10 +143,10 @@ def module_values(c: Ctx) -> Scenario:
 
 
 MODES_TOP = """class PFX_Bag:
-    def __init__(self, items: list[int]) -> None:
+    def __init__(self, items: own[list[int]]) -> None:
         self.items = items
 
-    def add(self, v: int) -> None:
+    def add(self: inout[Self], v: int) -> None:
         self.items.append(v)
 
     def total(self) -> int:
@@ -156,24 +156,24 @@ MODES_TOP = """class PFX_Bag:
         return t
 
 
-def PFX_grow(xs: list[int], v: int) -> None:
+def PFX_grow(xs: inout[list[int]], v: int) -> None:
     xs.append(v)
 
 
-def PFX_rename(it: Item, name: str) -> None:
+def PFX_rename(it: inout[Item], name: str) -> None:
     it.name = name
 
 
-def PFX_bump(it: Item, k: int) -> int:
+def PFX_bump(it: inout[Item], k: int) -> int:
     it.n = (it.n + k) % 1009
     return it.n
 
 
-def PFX_keep(xs: list[int]) -> PFX_Bag:
+def PFX_keep(xs: own[list[int]]) -> PFX_Bag:
     return PFX_Bag(xs)
 
 
-def PFX_swap(a: list[int], b: list[int]) -> None:
+def PFX_swap(a: inout[list[int]], b: inout[list[int]]) -> None:
     a.append(len(b))
     b.append(len(a))
 
@@ -184,12 +184,12 @@ def PFX_shout(text: str) -> str:
     return text.upper()
 
 
-def PFX_pair(a: Item, b: Item) -> None:
+def PFX_pair(a: inout[Item], b: inout[Item]) -> None:
     a.n = b.n
     b.n += 1
 
 
-def PFX_push(rows: list[Item], item: Item) -> None:
+def PFX_push(rows: inout[list[Item]], item: own[Item]) -> None:
     rows.append(item)
 """
 MODES_SAFE = [

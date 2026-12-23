@@ -214,25 +214,6 @@ def reaching_result(body: Body, given: Callable[[Assign], set[int]]) -> set[int]
     return found
 
 
-def handed_params(bodies: list[Body], prog: Program) -> dict[Slot, set[Slot]]:
-    found: dict[Slot, set[Slot]] = {}
-    for body in bodies:
-        lent = {s.place.local: s.rvalue.place.local for s in assigns(body) if isinstance(s.rvalue, Ref)}
-        for node in nodes(body):
-            callee = called_function(node) if isinstance(node, Call) else None
-            if callee not in prog.funcs or not isinstance(node, Call):
-                continue
-            for param, local in zip(prog.funcs[callee].params, map(only_place, node.args), strict=False):
-                giver = body.locals[lent.get(local, local)] if local is not None else None
-                if giver is not None and giver.kind is Kind.READ:
-                    found.setdefault((callee, param.name), set()).add((body.name, giver.text))
-    return found
-
-
-def only_place(op: Operand) -> int | None:
-    return op.place.local if isinstance(op, Copy | Move) else None
-
-
 def passes_on(rv: Rvalue) -> bool:
     return isinstance(rv, Use) or (isinstance(rv, Aggregate) and isinstance(rv.ty, OptT))
 

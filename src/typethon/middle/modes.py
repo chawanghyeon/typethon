@@ -2,9 +2,9 @@ import ast
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.errors import CHANGING_COPY, Span, span_of
-from typethon.middle.program import INIT, Func, Param, Program, RefMode
-from typethon.middle.special import CHANGING, SPECIAL, family
-from typethon.middle.types import DynT, Mode, Type, present
+from typethon.middle.program import INIT, Func, Program, RefMode
+from typethon.middle.special import SPECIAL, family
+from typethon.middle.types import DynT, Mode, Type
 from typethon.middle.web_model import hook_names
 from typethon.syntax.walk import copied
 
@@ -20,12 +20,10 @@ class Wanted:
     changing: dict[Site, str] = field(default_factory=dict)
     refused: set[str] = field(default_factory=set)
     failed: set[str] = field(default_factory=set)
-    passed: set[tuple[str, int]] = field(default_factory=set)
     borrowing: set[tuple[str, str]] = field(default_factory=set)
     owning: set[tuple[str, str]] = field(default_factory=set)
     reread: set[Span] = field(default_factory=set)
     broken: set[str] = field(default_factory=set)
-    handed: dict[Slot, set[Slot]] = field(default_factory=dict)
 
     def add(self, other: "Wanted") -> None:
         for name in vars(self):
@@ -39,7 +37,6 @@ class Modes:
     lending: set[str] = field(default_factory=set)
     viewing: set[str] = field(default_factory=set)
     refused: set[str] = field(default_factory=set)
-    kept: set[tuple[str, str]] = field(default_factory=set)
     changing: dict[Site, str] = field(default_factory=dict)
     fixed: set[str] = field(default_factory=set)
     borrowing: set[tuple[str, str]] = field(default_factory=set)
@@ -53,7 +50,6 @@ class Modes:
     keyed: dict[Span, str] = field(default_factory=dict)
     tables: dict[str, Type] = field(default_factory=dict)
     arguments: dict[tuple[str, str], Type] = field(default_factory=dict)
-    retried: set[Slot] = field(default_factory=set)
     relying: dict[str, str] = field(default_factory=dict)
 
     def widen(self, func: str, t: Type) -> None:
@@ -105,12 +101,8 @@ class Modes:
             self.borrowing |= slots(prog.funcs[func], name)
         for func, name in wanted.owning:
             self.owning |= slots(prog.funcs[func], name) & self.borrowing
-        for func, i in wanted.passed:
-            self.keep(prog.funcs[func], i, prog)
-        self.learn_modes(wanted, prog)
+        self.inferred |= wanted.modes
         self.lend_on()
-        if self.state() == before:
-            self.retry(wanted.broken)
         if self.state() == before:
             broken = [prog.funcs[func].node for func in wanted.broken]
             self.moved |= {span for span in self.reread if any(holds(node, span) for node in broken)}
@@ -132,40 +124,8 @@ class Modes:
             del self.relying[func]
             self.refused.discard(func)
 
-    def retry(self, broken: set[str]) -> None:
-        taken = {slot for slot, mode in self.inferred.items() if mode is Mode.OWN and slot[0] in broken}
-        for slot in taken - self.retried:
-            del self.inferred[slot]
-        self.retried |= taken
-
-    def learn_modes(self, wanted: Wanted, prog: Program) -> None:
-        pending = list(wanted.modes.items())
-        for (func, name), mode in pending:
-            if mode is Mode.OWN and (func, name) in self.kept and func not in self.refused:
-                self.refuse(func)
-                continue
-            keys = {key for _, key in slots(prog.funcs[func], name)}
-            param = next((p for p in prog.funcs[func].params if p.name in keys), None)
-            if param is not None and self.may_take(func, param, mode):
-                for related in relatives(func, prog):
-                    self.infer((related, param.name), mode, wanted, pending)
-
-    def infer(self, slot: Slot, mode: Mode, wanted: Wanted, pending: list[tuple[Slot, Mode]]) -> None:
-        if self.inferred.get(slot) is not mode and mode is Mode.INOUT:
-            pending += [(giver, mode) for giver in sorted(wanted.handed.get(slot, ())) if giver not in wanted.modes]
-        self.inferred[slot] = mode
-
     def state(self) -> list[object]:
         return [type(held)(held) for held in vars(self).values()]
-
-    def keep(self, func: Func, i: int, prog: Program) -> None:
-        param = func.params[i]
-        taken = self.inferred.get((func.name, param.name)) is Mode.OWN
-        returned = param.type == present(func.ret) and func.name not in self.refused
-        if taken and returned and self.may_lend(func.name, prog):
-            self.kept.add((func.name, param.name))
-            self.lending.add(func.name)
-            del self.inferred[func.name, param.name]
 
     def request(self, func: Func) -> bool:
         if func.name in self.refused or func.name in self.lending or func.generator:
@@ -195,14 +155,6 @@ class Modes:
         plain = not (func.generator or (func.receiver and len(relatives(name, prog)) > 1))
         method = name.rpartition(".")[2]
         return plain and name != INIT and method not in KEPT
-
-    def may_take(self, func: str, param: Param, mode: Mode) -> bool:
-        method = func.rpartition(".")[2]
-        if method in SPECIAL and method not in CHANGING:
-            return False
-        if mode is Mode.INOUT:
-            return param.default is None and param.mode is Mode.READ
-        return param.mode is Mode.READ or (func, param.name) in self.inferred
 
 
 def holds(node: ast.AST, span: Span) -> bool:

@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 from itertools import chain, islice
 from typing import Any
 
+from typethon import own
+
 
 @dataclass
 class Entry:
@@ -31,7 +33,7 @@ FACTOR = 2
 WORDS: list[str] = ["a"]
 
 
-def dump(key: str, extra: Any, parts: list[str]) -> str:  # noqa: ANN401
+def dump(key: str, extra: own[Any], parts: list[str]) -> str:
     return json.dumps([key, extra, len(parts), *parts])
 
 

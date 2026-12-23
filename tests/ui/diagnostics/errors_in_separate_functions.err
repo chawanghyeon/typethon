@@ -13,8 +13,8 @@ error[invalid-assignment]: cannot assign int to `y` of type str
 error[readonly-parameter]: cannot change read-only parameter `xs`
   --> errors_in_separate_functions.py:12:5
    |
-12 |     xs = [1]
+12 |     xs.append(1)
    |     ^^
-   = help: declare it `inout[...]`, so the caller sees the change (unsafe fix)
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
 
 3 errors

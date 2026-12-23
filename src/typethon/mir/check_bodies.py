@@ -7,7 +7,7 @@ from typethon.middle.program import Program, RefMode
 from typethon.middle.types import Fields
 from typethon.mir.body import Body
 from typethon.mir.borrowck import BorrowChecker
-from typethon.mir.effects import Effects, handed_params
+from typethon.mir.effects import Effects
 from typethon.mir.sharing import SharedValues
 from typethon.mir.stoppers import stoppers_named
 from typethon.mir.variants import VariantChecker
@@ -52,7 +52,7 @@ def problems(body: Body, fields: Fields, effects: Effects) -> list[Diagnostic]:
 def check_borrows(bodies: list[Body], prog: Program, errors: Diagnostics) -> Wanted:
     shared = [SharedValues(body) for body in bodies]
     fields, notes, effects = prog.fields(), prog.notes(), Effects(prog, bodies)
-    wanted = Wanted(handed=handed_params(bodies, prog))
+    wanted = Wanted()
     for body, values in zip(bodies, shared, strict=True):
         checker = BodyChecker(values, partial(BorrowChecker, body, fields, effects))
         ending = stoppers_named(body, prog.silent, lambda cut: problems(cut, fields, effects))

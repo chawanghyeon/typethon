@@ -1,5 +1,7 @@
 from collections.abc import Callable
 
+from typethon import own
+
 
 def tally(values: list[int]) -> tuple[int, int]:
     count = 0
@@ -71,7 +73,7 @@ def reset() -> int:
 def swap_in(first: str) -> list[str]:
     current: list[str] = [first]
 
-    def replace(more: list[str]) -> None:
+    def replace(more: own[list[str]]) -> None:
         nonlocal current
         current = more
 

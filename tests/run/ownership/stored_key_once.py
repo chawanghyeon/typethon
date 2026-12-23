@@ -1,4 +1,7 @@
 from dataclasses import dataclass
+from typing import Self
+
+from typethon import inout
 
 
 @dataclass
@@ -21,7 +24,7 @@ class Desk:
         print("free", self.taken)
         return self.taken + 1
 
-    def put(self) -> int:
+    def put(self: inout[Self]) -> int:
         item = Item(7)
         self.rows[self.free] = item
         item.n += 1

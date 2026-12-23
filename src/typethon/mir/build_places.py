@@ -141,7 +141,7 @@ class PlaceBuilder(RaiseBuilder):
     def lookup_default(self, e: ast.Call, held: Place, kind: RefKind, where: Span) -> None:
         default, t = e.args[1], self.prog.types[e]
         found = len(self.locals)
-        self.locals.append(LocalDecl(OptT(t), Kind.TEMP, source_text(e), None, kind, None, True))
+        self.locals.append(LocalDecl(OptT(t), Kind.TEMP, source_text(e), None, kind, True))
         early = self.look_up(e, kind, Place(found), where, self.prog.uses[default] is Mode.OWN and impure(default))
         stored = Place(found, (Deref(),))
 
@@ -382,7 +382,7 @@ class PlaceBuilder(RaiseBuilder):
         if e in self.prog.lookups:
             t, held, target = self.ty(e), len(self.locals), self.prog.calls[self.lender(e)]
             kind = self.lent_kind(target.name) if isinstance(target, FnDef) else RefKind.SHARED
-            self.locals.append(LocalDecl(t, Kind.TEMP, source_text(e), None, kind, None, lent_empty(t)))
+            self.locals.append(LocalDecl(t, Kind.TEMP, source_text(e), None, kind, lent_empty(t)))
             self.borrow_stored(e, Place(held), kind, span_of(e))
             return Place(held, (Deref(),))
         if isinstance(e, ast.IfExp) and not is_copy(self.ty(e)):

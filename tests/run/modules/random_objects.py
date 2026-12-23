@@ -1,8 +1,10 @@
 import random
 from random import Random
 
+from typethon import inout
 
-def draws(rng: random.Random, count: int) -> list[int]:
+
+def draws(rng: inout[random.Random], count: int) -> list[int]:
     out: list[int] = []
     for _ in range(count):
         out.append(rng.randint(1, 100))

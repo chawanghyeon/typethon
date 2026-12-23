@@ -1,13 +1,13 @@
 error[borrow-conflict]: cannot use `head` while `node` borrows it
-  --> walk_changing_head.py:13:9
+  --> walk_changing_head.py:14:9
    |
-13 |         head.value += 1
+14 |         head.value += 1
    |         ^^^^^^^^^^
 
 error[borrow-conflict]: cannot use `node` while `first` borrows it
-  --> walk_changing_head.py:21:11
+  --> walk_changing_head.py:22:11
    |
-21 |     while node.after is not None:
+22 |     while node.after is not None:
    |           ^^^^^^^^^^^^^^^^^^^^^^
 
 2 errors

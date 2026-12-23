@@ -1,4 +1,7 @@
 from dataclasses import dataclass
+from typing import Self
+
+from typethon import inout, own
 
 
 @dataclass
@@ -12,7 +15,7 @@ class Repo:
     def __init__(self) -> None:
         self.items: dict[int, Item] = {}
 
-    def add(self, item: Item) -> None:
+    def add(self: inout[Self], item: own[Item]) -> None:
         self.items[item.id] = item
 
     def top(self, n: int) -> list[Item]:

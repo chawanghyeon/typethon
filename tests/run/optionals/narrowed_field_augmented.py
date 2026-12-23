@@ -1,8 +1,13 @@
+from typing import Self
+
+from typethon import inout
+
+
 class C:
     def __init__(self) -> None:
         self.n: int | None = 1
 
-    def up(self) -> None:
+    def up(self: inout[Self]) -> None:
         if self.n is not None:
             self.n += 1
 

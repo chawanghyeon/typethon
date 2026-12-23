@@ -1,6 +1,8 @@
 from fastapi import FastAPI, Request
 from starlette.middleware.sessions import SessionMiddleware
 
+from typethon import inout
+
 SECRET = "another-secret"
 
 app = FastAPI()
@@ -18,7 +20,7 @@ app.add_middleware(
 
 
 @app.get("/app/set/{token}")
-async def set_token(token: str, request: Request) -> dict[str, str]:
+async def set_token(token: str, request: inout[Request]) -> dict[str, str]:
     request.session["token"] = token
     return {"set": token}
 
@@ -30,6 +32,6 @@ async def get_token(request: Request) -> dict[str, str]:
 
 
 @app.get("/app/out")
-async def out(request: Request) -> dict[str, str]:
+async def out(request: inout[Request]) -> dict[str, str]:
     request.session.clear()
     return {"out": "yes"}

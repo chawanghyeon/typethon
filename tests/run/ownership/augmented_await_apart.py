@@ -1,5 +1,8 @@
 import asyncio
 from dataclasses import dataclass
+from typing import Self
+
+from typethon import inout
 
 
 @dataclass
@@ -13,28 +16,28 @@ class Journal:
         self.reads = 0
         self.node = Node(1)
 
-    async def fetch(self) -> str:
+    async def fetch(self: inout[Self]) -> str:
         await asyncio.sleep(0)
         self.reads += 1
         return "b"
 
-    async def counted(self) -> int:
+    async def counted(self: inout[Self]) -> int:
         await asyncio.sleep(0)
         self.reads += 1
         return 5
 
-    def copied(self) -> str:
+    def copied(self: inout[Self]) -> str:
         self.reads += 1
         other = Journal("z")
         other.text = "y"
         return other.text
 
-    async def grow(self) -> None:
+    async def grow(self: inout[Self]) -> None:
         self.text += await self.fetch()
         self.node.n += await self.counted()
         self.node = Node(self.node.n + 1)
 
-    def join(self) -> None:
+    def join(self: inout[Self]) -> None:
         self.text += self.copied()
 
 

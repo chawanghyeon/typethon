@@ -1,7 +1,8 @@
+from typethon import own
 from collections.abc import Callable
 
 
-def counted(words: list[str]) -> Callable[[], int]:
+def counted(words: own[list[str]]) -> Callable[[], int]:
     return lambda: len(words)
 
 

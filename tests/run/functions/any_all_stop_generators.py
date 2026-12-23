@@ -1,8 +1,10 @@
 from collections.abc import Iterator
 
+from typethon import own
+
 
 class Source:
-    def __init__(self, items: list[bool]) -> None:
+    def __init__(self, items: own[list[bool]]) -> None:
         self.items = items
 
     def flags(self) -> Iterator[bool]:

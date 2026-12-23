@@ -1,15 +1,19 @@
+from typing import Self
+
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+
+from typethon import inout
 
 
 class ConnectionManager:
     def __init__(self) -> None:
         self.active: dict[str, WebSocket] = {}
 
-    async def connect(self, name: str, websocket: WebSocket) -> None:
+    async def connect(self: inout[Self], name: str, websocket: WebSocket) -> None:
         await websocket.accept()
         self.active[name] = websocket
 
-    def disconnect(self, name: str) -> None:
+    def disconnect(self: inout[Self], name: str) -> None:
         del self.active[name]
 
     async def send_to(self, name: str, message: str) -> bool:

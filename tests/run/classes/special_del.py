@@ -1,3 +1,6 @@
+from typethon import inout
+
+
 class Guard:
     def __init__(self, name: str) -> None:
         self.name = name
@@ -18,7 +21,7 @@ def replaced() -> None:
     print("replaced", g.name)
 
 
-def moved(items: list[Guard]) -> int:
+def moved(items: inout[list[Guard]]) -> int:
     items.append(Guard("moved"))
     return len(items)
 

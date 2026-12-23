@@ -1,3 +1,8 @@
+from typing import Self
+
+from typethon import inout
+
+
 class Failure(ValueError):
     pass
 
@@ -7,7 +12,7 @@ class Log:
         self.items: list[Exception] = []
         self.last: Exception | None = None
 
-    def add(self, err: Exception) -> None:
+    def add(self: inout[Self], err: Exception) -> None:
         self.items.append(err)
         self.last = err
 

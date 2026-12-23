@@ -1,7 +1,9 @@
-from typing import Annotated, Any
+from typing import Annotated, Any, Self
 
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
+
+from typethon import inout
 
 app = FastAPI()
 
@@ -26,7 +28,7 @@ class Repo:
         self._items: dict[int, Item] = {}
         self._next = 1
 
-    async def add(self, data: ItemBase) -> Item:
+    async def add(self: inout[Self], data: ItemBase) -> Item:
         item = Item(id=self._next, name=data.name, price=data.price, created_at=1000 - self._next * 7 % 5)
         self._next += 1
         self._items[item.id] = item
@@ -52,7 +54,7 @@ RepoDep = Annotated[Repo, Depends(get_repo)]
 
 
 @app.post("/items", status_code=201)
-async def create(data: ItemBase, repo: RepoDep) -> Item:
+async def create(data: ItemBase, repo: inout[RepoDep]) -> Item:
     item = await repo.add(data)
     return item
 

@@ -1,3 +1,5 @@
+from typethon import inout
+from typing import Self
 from dataclasses import dataclass
 
 
@@ -11,18 +13,18 @@ class Holder:
         self.node = Node(1)
         self.text = "a"
 
-    def renew(self) -> int:
+    def renew(self: inout[Self]) -> int:
         self.node = Node(10)
         return 1
 
-    def rewrite(self) -> str:
+    def rewrite(self: inout[Self]) -> str:
         self.text += "b"
         return "c"
 
-    def add(self) -> None:
+    def add(self: inout[Self]) -> None:
         self.node.n += self.renew()
 
-    def write(self) -> None:
+    def write(self: inout[Self]) -> None:
         self.text += self.rewrite()
 
 

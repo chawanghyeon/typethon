@@ -1,3 +1,5 @@
+from typethon import inout
+from typing import Self
 import asyncio
 
 
@@ -6,7 +8,7 @@ class Client:
         self.name = name
         self.lines: list[str] = []
 
-    async def write_lines(self) -> None:
+    async def write_lines(self: inout[Self]) -> None:
         await asyncio.sleep(0)
         self.lines.append(self.name)
 

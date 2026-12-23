@@ -2,12 +2,14 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Self
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from typethon import inout
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +42,7 @@ class Repo:
     def __init__(self) -> None:
         self._items: dict[UUID, Item] = {}
 
-    async def add(self, data: ItemBase) -> Item:
+    async def add(self: inout[Self], data: ItemBase) -> Item:
         item = Item(**data.model_dump())
         self._items[item.id] = item
         return item
@@ -53,7 +55,7 @@ class Repo:
         found.sort(key=lambda i: i.created_at)
         return found[offset : offset + limit], len(found)
 
-    async def delete(self, item_id: UUID) -> bool:
+    async def delete(self: inout[Self], item_id: UUID) -> bool:
         return self._items.pop(item_id, None) is not None
 
 
@@ -83,7 +85,7 @@ def audit(message: str) -> None:
 
 
 @router.post("", response_model=Item, status_code=status.HTTP_201_CREATED)
-async def create(data: ItemBase, repo: RepoDep, tasks: BackgroundTasks):
+async def create(data: ItemBase, repo: inout[RepoDep], tasks: BackgroundTasks):
     item = await repo.add(data)
     tasks.add_task(audit, f"created {item.name}")
     return item
@@ -104,7 +106,7 @@ async def show(item_id: UUID, repo: RepoDep) -> Item:
 
 
 @router.delete("/{item_id}", status_code=204)
-async def remove(item_id: UUID, repo: RepoDep) -> None:
+async def remove(item_id: UUID, repo: inout[RepoDep]) -> None:
     if not await repo.delete(item_id):
         raise HTTPException(404, "nope")
 

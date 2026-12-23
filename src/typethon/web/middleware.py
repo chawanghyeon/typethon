@@ -59,19 +59,14 @@ class Entry:
     options: dict[str, ast.expr]
     at: ast.AST
     relayed: bool = False
-    changes: bool = False
 
 
 def layer_name(index: int) -> str:
     return f"{V}layer{index}"
 
 
-def request_type(changes: bool) -> str:
-    return "inout[WebRequest]" if changes else "WebRequest"
-
-
 def layer_head(entry: Entry, index: int) -> str:
-    return f"async def {layer_name(index)}(request: {request_type(entry.changes)}) -> WebResponse:"
+    return f"async def {layer_name(index)}(request: inout[WebRequest]) -> WebResponse:"
 
 
 def entry_of(call: ast.Call, unit: Unit) -> Entry:
@@ -207,7 +202,7 @@ class Forwarding(Transformer):
         return node
 
 
-def lifted(node: Function, following: str, name: str, receiver: bool, changes: bool) -> Function:
+def lifted(node: Function, following: str, name: str, receiver: bool) -> Function:
     a = node.args
     count = 3 if receiver else 2
     if not isinstance(node, ast.AsyncFunctionDef):
@@ -220,7 +215,7 @@ def lifted(node: Function, following: str, name: str, receiver: bool, changes: b
     Forwarding(request, call_next, following).visit(node)
     a.args = a.args[: count - 1]
     given = a.args[-1]
-    if changes and given.annotation is not None and mode_of(given.annotation) is None:
+    if given.annotation is not None and mode_of(given.annotation) is None:
         given.annotation = subscripted("inout", given.annotation)
     node.name = name
     node.decorator_list = []
@@ -233,7 +228,7 @@ def function_layer(entry: Entry, index: int, following: str, unit: Unit, anchor:
     if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
         raise error_at(entry.at, Code.UNRESOLVED_REFERENCE, f"`{entry.target}` is not a function of the program")
     name = made_name(layer_name(index))
-    layer: list[ast.stmt] = [lifted(copied(node), following, name, False, entry.changes)]
+    layer: list[ast.stmt] = [lifted(copied(node), following, name, False)]
     return layer
 
 
@@ -276,7 +271,7 @@ def class_layer(entry: Entry, index: int, following: str, unit: Unit, anchor: as
         raise error_at(
             node, Code.INVALID_CLASS_DEFINITION, f"`{node.name}` defines `dispatch(self, request, call_next)`"
         )
-    lifted(dispatch, following, "dispatch", True, entry.changes)
+    lifted(dispatch, following, "dispatch", True)
     arguments = "".join(f", {name}=None" for name in entry.options)
     text = (
         f"{layer_head(entry, index)}\n"
@@ -609,19 +604,6 @@ def call_name(app: int) -> str:
     return CALL if app == 0 else f"{V}a{app}call"
 
 
-def changes_request(app: WebApp, unit: Unit) -> bool:
-    return installs(app, unit, SESSION)
-
-
-def changes_mounted(apps: list[WebApp], unit: Unit) -> bool:
-    return any(changes_request(app, unit) for app in apps[1:])
-
-
-def changing(found: list[Entry], inside: bool) -> list[Entry]:
-    kinds = [entry.kind for entry in found]
-    return [replace(entry, changes=inside or SESSION in kinds[i:]) for i, entry in enumerate(found)]
-
-
 def layer_statements(found: list[Entry], unit: Unit, anchor: ast.AST, first: int, call: str) -> list[ast.stmt]:
     out: list[ast.stmt] = []
     for i, entry in enumerate(found):
@@ -637,9 +619,8 @@ def stacked_layers(apps: list[WebApp], unit: Unit, anchor: ast.AST) -> tuple[lis
     firsts: dict[int, int] = {}
     classes: dict[str, WebApp] = {}
     first = 0
-    mounted = changes_mounted(apps, unit)
     for app in (a for a in apps if a.middleware):
-        found = changing(entries(app, unit), mounted and app.index == 0)
+        found = entries(app, unit)
         for entry in (e for e in found if e.kind == "class"):
             if classes.setdefault(entry.target, app) is not app:
                 raise error_at(

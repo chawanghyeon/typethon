@@ -75,6 +75,7 @@ class FunctionValues(Collector):
         if func is None:
             captured = tuple(self.captured_type(n, name) for n in captures)
             func = self.signature(self.lifted[name].node, None, captured)
+            self.check_aside(func)
         return func
 
     def lambda_function(self, e: FunctionValue, expected: Type | None) -> Func:
@@ -94,7 +95,7 @@ class FunctionValues(Collector):
             raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"this lambda must take {len(expected.params)} parameter(s)")
         if expected.ret == NONE and isinstance(node.body[0], ast.Return) and node.body[0].value is not None:
             node.body = [placed(ast.Expr(node.body[0].value), node.body[0])]
-        func = Func(e.func, [], expected.ret, node)
+        func = Func(e.func, [], expected.ret, node, lam=True)
         captured = [self.captured_type(n, e.func) for n in e.captures]
         for i, (arg, t) in enumerate(zip(a.args, [*captured, *expected.params], strict=True)):
             mode = self.captured_mode(func, arg.arg) if i < len(captured) else Mode.READ
@@ -114,6 +115,7 @@ class FunctionValues(Collector):
         lam = lifted is not None and lifted.lam
         if lam:
             func = self.funcs.get(e.func) or self.lambda_function(e, expected)
+            self.check_aside(func)
         else:
             func = self.defined(e.func, e.captures) if lifted is not None else self.funcs[e.func]
         owned = isinstance(present(expected), BoxFnT) or (expected is None and not lam)

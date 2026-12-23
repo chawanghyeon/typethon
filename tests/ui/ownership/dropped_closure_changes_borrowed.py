@@ -1,3 +1,4 @@
+from typethon import own
 from collections.abc import Callable
 
 ITEMS = [[1, 2, 3], [4]]
@@ -12,7 +13,7 @@ class Guard:
 
 
 class Failed(Exception):
-    def __init__(self, guard: Guard) -> None:
+    def __init__(self, guard: own[Guard]) -> None:
         super().__init__("failed")
         self.guard = guard
 

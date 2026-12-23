@@ -5,6 +5,8 @@ from typing import Annotated
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
+from typethon import inout
+
 app = FastAPI()
 log: list[str] = []
 
@@ -134,7 +136,7 @@ async def both_scopes(
 
 @app.get("/one-object")
 async def one_object(
-    a: Annotated[Counter, Depends(counter)], b: Annotated[Counter, Depends(counter)]
+    a: inout[Annotated[Counter, Depends(counter)]], b: Annotated[Counter, Depends(counter)]
 ) -> dict[str, int]:
     a.count += 1
     return {"count": b.count}
@@ -142,7 +144,7 @@ async def one_object(
 
 @app.get("/two-objects")
 async def two_objects(
-    a: Annotated[Counter, Depends(counter)], b: Annotated[Counter, Depends(counter, use_cache=False)]
+    a: inout[Annotated[Counter, Depends(counter)]], b: Annotated[Counter, Depends(counter, use_cache=False)]
 ) -> dict[str, int]:
     a.count += 1
     return {"count": b.count}

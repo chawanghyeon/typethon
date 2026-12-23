@@ -1,4 +1,7 @@
 import asyncio
+from typing import Self
+
+from typethon import inout
 
 
 class Counter:
@@ -6,7 +9,7 @@ class Counter:
         self.label = label
         self.seen = 0
 
-    async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    async def serve(self: inout[Self], reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         line = await reader.readline()
         self.seen += 1
         writer.write(f"{self.label} {self.seen} {line.decode().strip()}\n".encode())

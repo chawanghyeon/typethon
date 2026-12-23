@@ -1,7 +1,9 @@
 from typing import Any
 
+from typethon import own
 
-def keep(x: Any) -> Any:
+
+def keep(x: own[Any]) -> Any:
     return x
 
 

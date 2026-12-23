@@ -46,11 +46,8 @@ from typethon.web.inline import Expansion, bound_names, expanded, typed, yielded
 from typethon.web.middleware import (
     CALL,
     call_name,
-    changes_mounted,
-    changes_request,
     installs,
     layer_name,
-    request_type,
     socket_verdicts,
     stacked_layers,
     streams_live,
@@ -98,13 +95,13 @@ GENERATOR_IMPORTS = "from collections.abc import AsyncIterator, Iterator\n"
 BUILTIN_DEPTH = {"Exception": 0, "HTTPException": 1, "RequestValidationError": 2}
 HTTP_ERRORS = ("HTTPException", "StarletteHTTPException")
 LAYERED_APP = (
-    "async def {inner}({request}: WebRequest) -> None:\n"
+    "async def {inner}({request}: inout[WebRequest]) -> None:\n"
     "    {n}: int = {match}({request})\n"
     "{guarded}\n"
-    "async def {call}({request}: WebRequest) -> WebResponse:\n"
+    "async def {call}({request}: inout[WebRequest]) -> WebResponse:\n"
     "    await {inner}({request})\n"
     "    return {taken}({request})\n"
-    "async def {app}({request}: {kind}, {n}: int) -> None:\n"
+    "async def {app}({request}: inout[WebRequest], {n}: int) -> None:\n"
     "    try:\n"
     "        {made} = await {layer}({request})\n"
     "        {send}({request}, {made})\n"
@@ -200,7 +197,7 @@ class RouteWriter:
         self.ends()
         handler = self.handler()
         self.finish(params, values, isinstance(handler, ast.AsyncFunctionDef))
-        head = f"async def {V}route{self.index}({REQUEST}: WebRequest) -> None: pass"
+        head = f"async def {V}route{self.index}({REQUEST}: inout[WebRequest]) -> None: pass"
         [func] = built(head, self.route.node)
         assert isinstance(func, ast.AsyncFunctionDef)
         func.body = self.body(self.steps, False)
@@ -280,8 +277,7 @@ class RouteWriter:
             return socket_handler_of(node, self.spec, self.index)
         if self.spec.stream is not None:
             node = self.streamed(node, self.spec.stream)
-        state = program.server.request_state
-        handling = Handling(program.unit.models, program.reshaped, state, self.live, program.unit.defs)
+        handling = Handling(program.unit.models, program.reshaped, self.live, program.unit.defs)
         handling.typed = self.untyped_dependencies()
         made = handler_of(node, self.spec, self.index, handling)
         if handling.streams and program.app.middleware:
@@ -492,9 +488,7 @@ class RouteWriter:
         return lines if self.scoped else [*lines, *self.task_lines()]
 
     def finish(self, params: list[RouteParam], values: dict[str, str], streams: bool) -> None:
-        shared = self.program.server.request_state
-        passed = [p for p in self.route.params if p.name not in self.same]
-        passed = [p for p in passed if not (shared and p.kind is ParamKind.REQUEST)]
+        passed = [p for p in self.route.params if p.name not in {*self.same, self.route.request}]
         given = keyword_arguments(passed, self.handler_values(values))
         lead = f"{REQUEST}, {HELD}" if self.holds else "" if self.route.websocket else REQUEST
         lead += ", " if lead and given else ""
@@ -534,8 +528,8 @@ def route_lines(program: WebProgram, app: WebApp, depth: str) -> list[str]:
 
 
 def dispatch_source(program: WebProgram) -> str:
-    n, kind = f"{V}n", request_type(changes_mounted(program.apps, program.unit))
-    lines = [f"async def {V}dispatch({REQUEST}: {kind}) -> None:", f"    {n}: int = {w('match')}({REQUEST})"]
+    n = f"{V}n"
+    lines = [f"async def {V}dispatch({REQUEST}: inout[WebRequest]) -> None:", f"    {n}: int = {w('match')}({REQUEST})"]
     for app in program.apps[1:]:
         lines += [
             f"    if {w('scope')}({REQUEST}) == {app.index}:",
@@ -604,7 +598,7 @@ def status_source(program: WebProgram, app: WebApp) -> str:
                 f"`{name}` is a kind of `HTTPException`, and a handler for a status code runs before its handler",
                 help_only("give one handler for the status codes and the class, or none for the class"),
             )
-    lines = [f"async def {V}status{app.index}({REQUEST}: WebRequest, {FAILURE}: HTTPException) -> None:"]
+    lines = [f"async def {V}status{app.index}({REQUEST}: inout[WebRequest], {FAILURE}: HTTPException) -> None:"]
     found = handler_expressions(program, app)
     chosen = [(f"{FAILURE}.status_code == {code}", handler_call(program, name)) for code, name in app.statuses.items()]
     chosen.append((f"{FAILURE}.starlette", found["StarletteHTTPException"]))
@@ -625,7 +619,7 @@ def verdict_lines(verdicts: list[str], depth: str) -> list[str]:
 
 def socket_entry_source(program: WebProgram, verdicts: dict[int, list[str]]) -> str:
     numbers = [i for i, spec in enumerate(program.specs, 1) if spec.route.websocket]
-    lines = [f"async def {SOCKET_ENTRY}({REQUEST}: WebRequest) -> None:", "    try:"]
+    lines = [f"async def {SOCKET_ENTRY}({REQUEST}: inout[WebRequest]) -> None:", "    try:"]
     lines += verdict_lines(verdicts.get(0, []), "        ")
     lines += [f"        {V}n: int = {w('match')}({REQUEST})"]
     for index in (i for i, found in verdicts.items() if i > 0 and found):
@@ -647,7 +641,7 @@ def socket_failures() -> list[str]:
 
 
 def app_source(program: WebProgram, app: WebApp) -> str:
-    head = f"async def {V}app{app.index}({REQUEST}: WebRequest, {V}n: int) -> None:"
+    head = f"async def {V}app{app.index}({REQUEST}: inout[WebRequest], {V}n: int) -> None:"
     return "\n".join([head, *answered_lines(program, app, route_lines(program, app, "        "))]) + "\n"
 
 
@@ -689,7 +683,6 @@ def layered_app_source(program: WebProgram, app: WebApp, first: int) -> str:
         guarded="\n".join(guarded_lines(program, route_lines(program, app, "        "), handlers)),
         outer=outer,
         request=REQUEST,
-        kind=request_type(changes_request(app, program.unit)),
         failure=FAILURE,
         n=f"{V}n",
         made=f"{V}made",
@@ -715,15 +708,13 @@ def called_inner(program: WebProgram) -> list[str]:
 
 def entry_source(program: WebProgram) -> str:
     run = [f"        await {V}dispatch({REQUEST})"]
-    inside = changes_mounted(program.apps, program.unit)
-    kind, given = request_type(inside), request_type(inside or changes_request(program.app, program.unit))
-    head = f"async def {V}{ENTRY}({REQUEST}: {given}) -> None:"
+    head = f"async def {V}{ENTRY}({REQUEST}: inout[WebRequest]) -> None:"
     head += f"\n    if {w('ws_is')}({REQUEST}):\n        await {SOCKET_ENTRY}({REQUEST})\n        return"
     if not program.app.middleware:
         return "\n".join([head, *answered_lines(program, program.app, run)]) + "\n"
     handlers, outer = exception_handlers(program, program.app)
-    lines = [f"async def {V}inner({REQUEST}: {kind}) -> None:", *guarded_lines(program, run, handlers)]
-    lines += [f"async def {CALL}({REQUEST}: {kind}) -> WebResponse:", *called_inner(program)]
+    lines = [f"async def {V}inner({REQUEST}: inout[WebRequest]) -> None:", *guarded_lines(program, run, handlers)]
+    lines += [f"async def {CALL}({REQUEST}: inout[WebRequest]) -> WebResponse:", *called_inner(program)]
     lines += [f"    return {V}taken({REQUEST})", head, "    try:"]
     lines += [f"        {V}made = await {V}layer0({REQUEST})", f"        {w('send')}({REQUEST}, {V}made)"]
     return "\n".join([*lines, *caught_lines(program, [("Exception", outer)], "    ")]) + "\n"

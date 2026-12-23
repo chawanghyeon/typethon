@@ -1,4 +1,7 @@
 from dataclasses import dataclass
+from typing import Self
+
+from typethon import inout, own
 
 LOG: list[str] = []
 
@@ -19,13 +22,13 @@ class Tree:
     def __init__(self) -> None:
         self.nodes: list[Node] = []
 
-    def add(self, kind: str, text: str, kids: list[int]) -> int:
+    def add(self: inout[Self], kind: str, text: str, kids: own[list[int]]) -> int:
         self.nodes.append(Node(kind, text, kids))
         return len(self.nodes) - 1
 
 
 class Parser:
-    def __init__(self, tokens: list[str]) -> None:
+    def __init__(self, tokens: own[list[str]]) -> None:
         self.tokens = tokens
         self.at = 0
         self.tree = Tree()
@@ -33,41 +36,41 @@ class Parser:
         self.names: dict[str, str] = {}
         self.label = "start"
 
-    def add(self, kind: str, text: str, kids: list[int]) -> int:
+    def add(self: inout[Self], kind: str, text: str, kids: own[list[int]]) -> int:
         self.label = kind
         return self.tree.add(kind, text, kids)
 
-    def take(self) -> str:
+    def take(self: inout[Self]) -> str:
         self.at += 1
         self.label = f"took {self.at}"
         return self.tokens[self.at - 1]
 
-    def leaf(self) -> int:
+    def leaf(self: inout[Self]) -> int:
         return self.add("leaf", self.take(), [])
 
-    def joined(self) -> int:
+    def joined(self: inout[Self]) -> int:
         left = self.leaf()
         while self.at < len(self.tokens):
             left = self.add("and", "", [left, self.leaf()])
         return self.add("not", self.tokens[0], [left])
 
-    def attach(self, place: int) -> int:
+    def attach(self: inout[Self], place: int) -> int:
         self.stack.append(place)
         return len(self.stack)
 
-    def rename(self, old: str | None, new: str) -> str:
+    def rename(self: inout[Self], old: str | None, new: str) -> str:
         self.label = "gone"
         self.tokens[0] = "changed"
         return f"{old} -> {new}"
 
-    def push_all(self) -> None:
+    def push_all(self: inout[Self]) -> None:
         self.attach(self.tree.add("extra", "x", []))
         self.attach(self.attach(self.attach(7)))
         self.stack.append(self.stack.pop() * 10)
         self.stack.append(self.attach(self.stack.pop()) + self.stack.pop())
         self.stack.insert(0, len(self.stack) + self.stack.pop())
 
-    def texts(self) -> None:
+    def texts(self: inout[Self]) -> None:
         self.names["a"] = "alpha"
         print(self.rename(self.label, self.tokens[0]))
         print(self.rename(self.tokens[0] if self.at > 0 else self.label, self.names["a"]))
@@ -76,12 +79,12 @@ class Parser:
         print(self.label, self.take_again(), self.label)
         print(self.label == self.take_again())
 
-    def take_again(self) -> str:
+    def take_again(self: inout[Self]) -> str:
         self.at = 0
         return self.take()
 
 
-def grown(xs: list[int], n: int) -> list[int]:
+def grown(xs: inout[list[int]], n: int) -> list[int]:
     xs.append(n)
     return [*xs, n]
 
@@ -90,12 +93,12 @@ def total(xs: list[int], n: int) -> int:
     return sum(xs) * 100 + n
 
 
-def ending(xs: list[int]) -> int:
+def ending(xs: inout[list[int]]) -> int:
     xs.append(0)
     return xs.pop() + xs.pop()
 
 
-def popped(xs: list[int]) -> list[int]:
+def popped(xs: inout[list[int]]) -> list[int]:
     return [xs.pop()]
 
 

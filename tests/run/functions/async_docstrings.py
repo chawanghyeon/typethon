@@ -1,4 +1,7 @@
 import asyncio
+from typing import Self
+
+from typethon import inout
 
 
 class Room:
@@ -7,7 +10,7 @@ class Room:
     def __init__(self) -> None:
         self.names: list[str] = []
 
-    async def enter(self, name: str) -> int:
+    async def enter(self: inout[Self], name: str) -> int:
         """Add a name after a pause, and give how many there are."""
         await asyncio.sleep(0)
         self.names.append(name)
@@ -17,7 +20,7 @@ class Room:
         """Do nothing."""
 
 
-async def fill(room: Room, name: str) -> None:
+async def fill(room: inout[Room], name: str) -> None:
     """Enter twice."""
     for _ in range(2):
         await room.enter(name)

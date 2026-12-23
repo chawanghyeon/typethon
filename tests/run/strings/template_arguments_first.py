@@ -1,9 +1,11 @@
 from datetime import date
 from enum import Enum
 
+from typethon import own
+
 
 class Named:
-    def __init__(self, name: str, sizes: list[int]) -> None:
+    def __init__(self, name: str, sizes: own[list[int]]) -> None:
         self.name = name
         self.sizes = sizes
 

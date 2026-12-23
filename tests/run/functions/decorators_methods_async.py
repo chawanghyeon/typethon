@@ -2,7 +2,9 @@ import asyncio
 import functools
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import ParamSpec, TypeVar
+from typing import ParamSpec, Self, TypeVar
+
+from typethon import inout
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -36,7 +38,7 @@ class Account:
     balance: int
 
     @traced
-    def deposit(self, amount: int) -> int:
+    def deposit(self: inout[Self], amount: int) -> int:
         self.balance += amount
         return self.balance
 

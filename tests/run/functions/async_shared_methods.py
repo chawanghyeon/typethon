@@ -1,4 +1,7 @@
 import asyncio
+from typing import Self
+
+from typethon import inout
 
 
 class Pool:
@@ -10,7 +13,7 @@ class Pool:
         self.runs: dict[int, asyncio.Task[None]] = {}
         self.closing = False
 
-    async def work(self, number: int) -> None:
+    async def work(self: inout[Self], number: int) -> None:
         while True:
             item = await self.queue.get()
             async with self.lock:
@@ -18,7 +21,7 @@ class Pool:
                 self.done.append(item * number)
             self.queue.task_done()
 
-    async def one(self, key: int) -> None:
+    async def one(self: inout[Self], key: int) -> None:
         await asyncio.sleep(0)
         self.done.append(key)
         self.runs.pop(key, None)
@@ -26,7 +29,7 @@ class Pool:
     def start(self, key: int) -> None:
         self.runs[key] = asyncio.create_task(self.one(key))
 
-    def close(self) -> None:
+    def close(self: inout[Self]) -> None:
         self.closing = True
 
     async def fill(self, count: int) -> int:
@@ -72,7 +75,7 @@ async def through_a_function() -> None:
     print(pool.done)
 
 
-async def add(results: list[int], n: int) -> None:
+async def add(results: inout[list[int]], n: int) -> None:
     await asyncio.sleep(0)
     results.append(n)
 

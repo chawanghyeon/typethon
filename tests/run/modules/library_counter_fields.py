@@ -1,5 +1,8 @@
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from typing import Self
+
+from typethon import inout
 
 
 @dataclass
@@ -18,12 +21,12 @@ class Tallies:
         self.paths: defaultdict[int, defaultdict[int, int]] = defaultdict(lambda: defaultdict(int))
         self.step = 0
 
-    def tick(self) -> int:
+    def tick(self: inout[Self]) -> int:
         self.step += 1
         print("step", self.step)
         return self.step
 
-    def add(self, word: str) -> None:
+    def add(self: inout[Self], word: str) -> None:
         self.counts[word] += 1
         self.counts[word.upper()] += self.tick()
         self.sums[word[0]] += 0.5
@@ -35,7 +38,7 @@ class Tallies:
         print("width", word)
         return len(word) + self.step
 
-    def spread(self, word: str) -> None:
+    def spread(self: inout[Self], word: str) -> None:
         self.paths[self.width(word)][self.width(word)] += self.width(word)
         self.paths[self.tick()][len(word)] += self.tick()
         self.paths[self.tick()][len(word)] = self.step

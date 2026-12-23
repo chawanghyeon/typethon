@@ -1,4 +1,7 @@
 import asyncio
+from typing import Self
+
+from typethon import inout
 
 
 class Counter:
@@ -12,7 +15,7 @@ class Upstream:
         self.port = 0
         self.seen: list[str] = []
 
-    async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    async def serve(self: inout[Self], reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         name = (await reader.readline()).decode().strip()
         size = int(await reader.readline())
         body = await reader.readexactly(size)

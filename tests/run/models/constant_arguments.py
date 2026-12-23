@@ -2,6 +2,8 @@ from typing import Annotated, Final
 
 from pydantic import BaseModel, Field, StringConstraints, ValidationError, conint, conlist
 
+from typethon import own
+
 LOWEST: Final = -50.0
 HIGHEST: Final[float] = 50.0
 MAX_NAME = 2 * 4
@@ -24,7 +26,7 @@ class Reading(BaseModel):
     delta: int = Field(default=0, gt=-1)
 
 
-def read(value: float, name: str, count: int, tags: list[str], at: int) -> str:
+def read(value: float, name: str, count: int, tags: own[list[str]], at: int) -> str:
     try:
         return repr(Reading(value=value, name=name, count=count, tags=tags, readAt=at))
     except ValidationError as e:

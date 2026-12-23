@@ -1,8 +1,13 @@
+from typing import Self
+
+from typethon import inout, own
+
+
 class Shelf:
-    def __init__(self, items: list[str]) -> None:
+    def __init__(self, items: own[list[str]]) -> None:
         self.items = items
 
-    def add(self, item: str) -> None:
+    def add(self: inout[Self], item: str) -> None:
         self.items.append(item)
 
 

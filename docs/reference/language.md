@@ -97,19 +97,19 @@ if __name__ == "__main__":
 
 | annotation | the function gets | the caller |
 |---|---|---|
-| `x: T` | a borrow, read-only unless the body changes or keeps `x` (`int`, `float`, `bool` arrive as a local copy) | keeps the value, unless the body keeps it |
+| `x: T` | a read-only borrow (`int`, `float`, `bool` arrive as a local copy) | keeps the value |
 | `x: inout[T]` | a mutable borrow; changes are seen by the caller | keeps the value |
 | `x: own[T]` | the value itself | loses the value |
 
-Plain `x: T` is enough: the compiler reads the mode from the body. A body that changes `x`, as `x.append(1)`,
-`x.n += 1` or a call that changes it does, takes it as `inout`, so the caller sees the change as in CPython. A body that
-keeps `x`, by storing it in a field, a list or a module value or by returning it, takes it as `own`, so a caller that
-uses its value afterwards gets an error that says to copy it. A body that gives a text or a tuple parameter a new value,
-as `name = name.strip()`, works on its own copy. The mode is worked out for every function together and is the same for a
-method and the methods that override it. Writing `inout[T]` or `own[T]` states the mode in the signature, and the body is
-then checked against it; an argument of a written `inout[T]` must be a variable, while a call may pass `[1, 2]` where the
-mode was worked out. A parameter of a type that can change cannot be assigned a new value whole, because CPython would
-leave the caller's value alone; use another name.
+The signature is the contract, and the compiler never reads it from the body. A body that changes `x`, as `x.append(1)`,
+`x.n += 1` or a call that changes it does, needs `x: inout[T]`, and a method that changes its object `self: inout[Self]`.
+A body that keeps `x`, by storing it in a field, a list or a module value, needs `x: own[T]`. Each is the error
+`readonly-parameter` at the line that changes or keeps it, and `typethon check --fix` writes the contract into the
+signature, into the methods that override it or that it overrides, and into the functions that call it. A special method
+such as `__eq__` cannot change what it is given. A body that gives a text or a tuple parameter a new value, as
+`name = name.strip()`, works on its own copy. A parameter of a type that can change cannot be assigned a new value whole,
+because CPython would leave the caller's value alone; use another name. A nested function that changes a variable of the
+function around it needs no contract, because both are inside one function.
 
 A value passed as `inout` cannot be passed again, or moved, in the same call, but a `str` or another value that cannot
 change is copied out of it, so `self.add(self.tokens[0])` works. A later argument may change it, as in
@@ -820,9 +820,7 @@ Structures that would hold references, such as graphs, hold list indices instead
   printed (CPython prints an address), is compared by identity, and cannot be a dict key or cross to Python in an
   extension module yet.
 - A `Callable[...]` parameter that the function stores, returns or captures, as in `self.handler = handler`,
-  `handlers[name] = handler` or `lambda x: f(g(x))`, becomes an owned function value: typethon learns it from the body
-  as it learns `inout` and `own`, and the callers then pass owned function values. `own[Callable[...]]` says it
-  in the signature. A parameter of a generic function stays lent, and `inout[Callable[...]]` is rejected.
+  `handlers[name] = handler` or `lambda x: f(g(x))`, is written `own[Callable[...]]`, and the callers then pass owned function values. A parameter of a generic function stays lent, and `inout[Callable[...]]` is rejected.
 - A decorator written in the program, a top-level function whose last statement returns the function it defines
   (`return wrapper`), is applied at compile time: typethon copies the wrapper once for each function it decorates,
   with the wrapper's `*args: P.args, **kwargs: P.kwargs` written as the parameters of that function (annotations and

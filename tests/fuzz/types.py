@@ -100,7 +100,7 @@ STACK_TOP = """class PFX_Stack(Generic[T]):
     def __init__(self) -> None:
         self.items: list[T] = []
 
-    def push(self: inout[Self], item: T) -> None:
+    def push(self: inout[Self], item: own[T]) -> None:
         self.items.append(item)
 
     def pop(self: inout[Self]) -> T:

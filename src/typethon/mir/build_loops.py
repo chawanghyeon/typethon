@@ -35,12 +35,14 @@ from typethon.middle.types import (
     IterT,
     Kind,
     ListT,
+    Mode,
     OptT,
     SetT,
     Type,
     UnionT,
     dict_fields,
     holds_views,
+    immutable,
     is_copy,
     lent_empty,
 )
@@ -87,7 +89,7 @@ from typethon.mir.body import (
     node_places,
 )
 from typethon.mir.loans import lenders, reached_from, release_order
-from typethon.syntax.astutil import method_call, source_text
+from typethon.syntax.astutil import method_call, own_nodes, source_text
 
 ZERO_DIVISION = (
     dict.fromkeys(("FloorDiv", "Mod", "Div"), "division by zero")
@@ -216,6 +218,8 @@ class LoopBuilder(BuildContext):
             self.locals.append(self.declare(name, var))
         self.blocks = [BasicBlock()]
         self.current: BlockId = 0
+        for name in self.rebound():
+            self.start_own(name)
         self.scope: list[Local] = []
         self.sources: dict[str, list[Local]] = {}
         self.loops: list[Loop] = []
@@ -236,6 +240,22 @@ class LoopBuilder(BuildContext):
         self.given: dict[ast.expr, Place] = {}
         self.finalizing = any(f"{name}.__del__" in prog.funcs for name in prog.classes)
 
+    def rebound(self) -> list[str]:
+        node = self.func.node
+        stored = {
+            self.prog.bindings.key(n)
+            for n in own_nodes(node)
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)
+        }
+        held = [p.name for p in self.func.params if p.mode is Mode.READ and p.name in stored and not p.captured]
+        return [name for name in held if immutable(self.func.vars[name].type) and self.locals[self.vars[name]].ref]
+
+    def start_own(self, name: str) -> None:
+        var, lent, where = self.func.vars[name], self.vars[name], span_of(self.func.node)
+        self.vars[name] = len(self.locals)
+        self.locals.append(LocalDecl(var.type, Kind.LOCAL, var.name, var.name))
+        self.push(Assign(Place(self.vars[name]), Use(Copy(Place(lent, (Deref(),)))), where))
+
     def variable(self, n: ast.Name) -> Local:
         return self.vars[self.prog.bindings.key(n)]
 
@@ -255,15 +275,10 @@ class LoopBuilder(BuildContext):
             ref = RefKind.MUT
         elif var.kind in (Kind.LOOP, Kind.BORROW) or (self.reads_only(var.kind) and not is_copy(var.type)):
             ref = RefKind.SHARED
-        annotation = self.annotation(name) if kind is Kind.READ else None
-        return LocalDecl(var.type, kind, var.name, var.name, ref, annotation, name in self.func.lent)
+        return LocalDecl(var.type, kind, var.name, var.name, ref, name in self.func.lent)
 
     def reads_only(self, kind: Kind) -> bool:
         return kind in (Kind.READ, Kind.CAPTURE) or (kind is Kind.GLOBAL and self.func.name != INIT)
-
-    def annotation(self, name: str) -> Span | None:
-        args = [a for a in self.func.node.args.args if a.arg == name and a.annotation is not None]
-        return span_of(args[0].annotation) if args and args[0].annotation else None
 
     def push(self, stmt: Statement) -> None:
         self.blocks[self.current].statements.append(stmt)

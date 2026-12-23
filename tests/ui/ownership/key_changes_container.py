@@ -1,3 +1,5 @@
+from typethon import inout
+from typing import Self
 from collections import Counter, defaultdict
 
 
@@ -7,14 +9,14 @@ class Tallies:
         self.grid = [[0, 0, 0], [0, 0, 0]]
         self.step = 0
 
-    def tick(self) -> int:
+    def tick(self: inout[Self]) -> int:
         self.step += 1
         return self.step
 
-    def on_counters(self, way: int) -> None:
+    def on_counters(self: inout[Self], way: int) -> None:
         self.paths[way][self.tick()] = 5
 
-    def on_lists(self) -> None:
+    def on_lists(self: inout[Self]) -> None:
         self.grid[0][self.tick()] = 5
 
 

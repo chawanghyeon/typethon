@@ -1,3 +1,5 @@
+from typethon import inout
+from typing import Self
 import asyncio
 from collections.abc import Iterator
 
@@ -11,7 +13,7 @@ class Room:
     def __init__(self) -> None:
         self.rows = [Row("a"), Row("b")]
 
-    def add(self, name: str) -> None:
+    def add(self: inout[Self], name: str) -> None:
         self.rows.append(Row(name))
 
     def first(self) -> Row:

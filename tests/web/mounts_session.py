@@ -25,7 +25,7 @@ async def root(request: Request) -> dict[str, int]:
 
 
 @shop.get("/add/{item}")
-async def add(item: str, request: Request) -> dict[str, int]:
+async def add(item: str, request: inout[Request]) -> dict[str, int]:
     held: int = request.session.get(item, 0)
     request.session[item] = held + 1
     return {item: held + 1}

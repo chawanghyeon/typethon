@@ -1,8 +1,8 @@
 error[move-out-of-borrow]: cannot move out of inout parameter `xs`
-  --> return_inout_param.py:18:12
+  --> return_inout_param.py:18:11
    |
-18 |     return xs
-   |            ^^
+18 |     ys = [xs]
+   |           ^^
    = help: copy it: `xs.copy()` (unsafe fix)
 
 1 error

@@ -1,4 +1,7 @@
 from enum import Enum
+from typing import Self
+
+from typethon import inout
 
 
 class Order:
@@ -17,7 +20,7 @@ class Order:
     def __init__(self, status: Status) -> None:
         self.status = status
 
-    def pay(self) -> None:
+    def pay(self: inout[Self]) -> None:
         self.status = Order.Status.PAID
 
 

@@ -1,5 +1,8 @@
 import asyncio
 from collections.abc import Iterator
+from typing import Self
+
+from typethon import inout
 
 
 class Table:
@@ -10,7 +13,7 @@ class Table:
     def held(self) -> list[int]:
         return self.rows
 
-    def shrink(self) -> None:
+    def shrink(self: inout[Self]) -> None:
         self.rows.pop()
 
 

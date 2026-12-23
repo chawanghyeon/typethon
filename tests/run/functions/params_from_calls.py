@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+from typethon import inout
+
 
 @dataclass
 class Box:
@@ -23,7 +25,7 @@ def describe(box):
     return box.label + ": " + ", ".join(box.items)
 
 
-def add(box, item):
+def add(box: inout[Box], item):
     box.items.append(item)
 
 

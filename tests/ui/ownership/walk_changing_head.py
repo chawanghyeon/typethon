@@ -1,3 +1,4 @@
+from typethon import inout
 from dataclasses import dataclass
 
 
@@ -7,7 +8,7 @@ class Node:
     after: "Node | None" = None
 
 
-def bad(head: Node) -> int:
+def bad(head: inout[Node]) -> int:
     node = head
     while node.after is not None:
         head.value += 1
@@ -16,7 +17,7 @@ def bad(head: Node) -> int:
     return node.value
 
 
-def bad2(node: Node) -> None:
+def bad2(node: inout[Node]) -> None:
     first = node
     while node.after is not None:
         node = node.after

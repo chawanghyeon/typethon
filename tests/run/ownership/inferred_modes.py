@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Self
+
+from typethon import inout, own
 
 
 @dataclass
@@ -8,45 +11,45 @@ class Counter:
     n: int
     seen: list[str]
 
-    def bump(self) -> int:
+    def bump(self: inout[Self]) -> int:
         self.n += 1
         return self.n
 
-    def note(self, name: str) -> None:
+    def note(self: inout[Self], name: str) -> None:
         self.seen.append(name)
         self.bump()
 
 
 class Bag:
-    def __init__(self, items: list[int]) -> None:
+    def __init__(self, items: own[list[int]]) -> None:
         self.items = items
 
-    def add(self, item: int) -> None:
+    def add(self: inout[Self], item: int) -> None:
         self.items.append(item)
 
 
-def poke(c: Counter) -> None:
+def poke(c: inout[Counter]) -> None:
     c.bump()
     c.note("poked")
 
 
-def grow(rows: list[list[int]]) -> None:
+def grow(rows: inout[list[list[int]]]) -> None:
     row = rows[0]
     row.append(3)
 
 
-def grow_in(d: dict[str, list[int]]) -> None:
+def grow_in(d: inout[dict[str, list[int]]]) -> None:
     x = d.get("a")
     if x is not None:
         x.append(3)
 
 
-def clear(xs: list[int]) -> None:
+def clear(xs: inout[list[int]]) -> None:
     del xs[1:]
     xs[:1] = [0]
 
 
-def keep(v: list[int] | None) -> list[int]:
+def keep(v: own[list[int] | None]) -> list[int]:
     if v is not None:
         return v
     return []
@@ -67,13 +70,13 @@ def show(s: str, n: int) -> None:
     print(s, n)
 
 
-def extend(names: list[str]) -> int:
+def extend(names: inout[list[str]]) -> int:
     names.append("z")
     return len(names)
 
 
 class Shape:
-    def grow(self) -> int:
+    def grow(self: inout[Self]) -> int:
         return 0
 
 
@@ -81,7 +84,7 @@ class Square(Shape):
     def __init__(self, side: int) -> None:
         self.side = side
 
-    def grow(self) -> int:
+    def grow(self: inout[Self]) -> int:
         self.side += 1
         return self.side
 

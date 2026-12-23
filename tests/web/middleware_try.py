@@ -4,8 +4,10 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
+from typethon import inout
 
-async def identify(request: Request, x_user: Annotated[str, Header()] = "guest") -> None:
+
+async def identify(request: inout[Request], x_user: Annotated[str, Header()] = "guest") -> None:
     request.state.user = x_user
 
 
@@ -13,7 +15,7 @@ app = FastAPI(dependencies=[Depends(identify)])
 
 
 @app.middleware("http")
-async def guarded(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+async def guarded(request: inout[Request], call_next: Callable[[Request], Awaitable[Response]]) -> Response:
     try:
         response = await call_next(request)
     except ValueError as error:

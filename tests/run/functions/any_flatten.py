@@ -1,8 +1,10 @@
 import json
 from typing import Any
 
+from typethon import inout
 
-def flatten(value: Any, prefix: str, out: dict[str, Any]) -> None:
+
+def flatten(value: Any, prefix: str, out: inout[dict[str, Any]]) -> None:
     if isinstance(value, dict):
         for key, child in value.items():
             flatten(child, f"{prefix}.{key}" if prefix else key, out)
@@ -13,7 +15,7 @@ def flatten(value: Any, prefix: str, out: dict[str, Any]) -> None:
         out[prefix] = value
 
 
-def texts(value: Any, found: list[str]) -> None:
+def texts(value: Any, found: inout[list[str]]) -> None:
     if isinstance(value, str):
         found.append(value)
     elif isinstance(value, dict):

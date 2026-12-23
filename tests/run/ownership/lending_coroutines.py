@@ -1,5 +1,8 @@
 import asyncio
 from dataclasses import dataclass, field
+from typing import Self
+
+from typethon import inout
 
 
 @dataclass
@@ -13,7 +16,7 @@ class Store:
     def __init__(self) -> None:
         self.rows: dict[int, Item] = {}
 
-    async def add(self, key: int, name: str) -> Item:
+    async def add(self: inout[Self], key: int, name: str) -> Item:
         item = Item(name, 1.0, [name])
         self.rows[key] = item
         return item

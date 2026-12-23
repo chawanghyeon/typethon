@@ -1,4 +1,7 @@
-def counted(name: str, calls: list[str]) -> dict[str, int]:
+from typethon import inout
+
+
+def counted(name: str, calls: inout[list[str]]) -> dict[str, int]:
     calls.append(name)
     print("called", name)
     return {name: len(calls), name + name: len(calls)}

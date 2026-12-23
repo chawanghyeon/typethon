@@ -41,7 +41,6 @@ class LocalDecl:
     source: str
     name: str | None = None
     ref: RefKind | None = None
-    annotation: Span | None = None
     nullable: bool = False
     element: str | None = None
     borrowing: bool = False

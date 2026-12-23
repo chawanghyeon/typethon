@@ -1,3 +1,4 @@
+from typethon import inout
 from dataclasses import dataclass
 
 
@@ -22,7 +23,7 @@ def built() -> State:
     return made
 
 
-def replace(state: State) -> None:
+def replace(state: inout[State]) -> None:
     state.user = built().user
 
 

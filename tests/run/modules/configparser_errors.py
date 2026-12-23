@@ -1,6 +1,8 @@
 import configparser
 from configparser import ConfigParser
 
+from typethon import inout
+
 
 def lookups(cfg: ConfigParser) -> None:
     try:
@@ -40,7 +42,7 @@ def interpolation(cfg: ConfigParser) -> None:
         print(type(e).__name__, e)
 
 
-def changes(cfg: ConfigParser) -> None:
+def changes(cfg: inout[ConfigParser]) -> None:
     try:
         cfg.add_section("a")
     except configparser.DuplicateSectionError as e:

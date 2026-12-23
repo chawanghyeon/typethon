@@ -1,5 +1,7 @@
 from dataclasses import dataclass, field
 
+from typethon import inout
+
 
 @dataclass
 class Upstream:
@@ -19,7 +21,7 @@ class Proxy:
     routes: list[Route]
 
 
-def drain(proxy: Proxy, address: str) -> bool:
+def drain(proxy: inout[Proxy], address: str) -> bool:
     found = False
     for route in proxy.routes:
         for upstream in route.upstreams:
@@ -29,7 +31,7 @@ def drain(proxy: Proxy, address: str) -> bool:
     return found
 
 
-def number(routes: list[Route]) -> None:
+def number(routes: inout[list[Route]]) -> None:
     for i, route in enumerate(routes):
         for j, upstream in enumerate(route.upstreams):
             upstream.weights.append(i * 10 + j)
@@ -42,7 +44,7 @@ def first(route: Route) -> Upstream:
     return route.upstreams[0]
 
 
-def rename_first(proxy: Proxy) -> None:
+def rename_first(proxy: inout[Proxy]) -> None:
     for route in proxy.routes:
         head = route.upstreams[0]
         head.address = head.address.upper()

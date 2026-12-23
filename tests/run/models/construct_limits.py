@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError, conlist, conset, field_validator
 
+from typethon import own
+
 
 class Numbers(BaseModel):
     count: int = Field(gt=0, le=10, multiple_of=2)
@@ -49,7 +51,7 @@ def numbers(count: int, ratio: float, price: Decimal) -> str:
         return str(e)
 
 
-def sizes(names: list[str], ids: set[int], table: dict[str, int]) -> str:
+def sizes(names: own[list[str]], ids: own[set[int]], table: own[dict[str, int]]) -> str:
     try:
         return repr(Sizes(names=names, ids=ids, table=table))
     except ValidationError as e:

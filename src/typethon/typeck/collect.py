@@ -735,8 +735,7 @@ class Collector(CheckContext):
         if isinstance(func.ret, AsyncIterT):
             return Mode.OWN
         lifted = self.lifted.get(func.name)
-        written = lifted is not None and name in lifted.changes
-        return Mode.INOUT if written or self.module.modes.of(func.name, name, Mode.READ) is Mode.INOUT else Mode.READ
+        return Mode.INOUT if lifted is not None and name in lifted.changes else Mode.READ
 
     def parameter(self, func: Func, arg: ast.arg, default: ast.expr | None, kind: ParamKind) -> None:
         written, ann = written_contract(arg.annotation) if arg.annotation is not None else (None, None)

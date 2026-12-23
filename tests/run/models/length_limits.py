@@ -1,5 +1,7 @@
 from pydantic import BaseModel, Field, ValidationError
 
+from typethon import own
+
 
 class Sizes(BaseModel):
     names: list[str] = Field(min_length=1, max_length=2)
@@ -7,7 +9,7 @@ class Sizes(BaseModel):
     table: dict[str, int] = Field(min_length=1, max_length=2)
 
 
-def built(names: list[str], ids: set[int], table: dict[str, int]) -> None:
+def built(names: own[list[str]], ids: own[set[int]], table: own[dict[str, int]]) -> None:
     try:
         print(Sizes(names=names, ids=ids, table=table).table)
     except ValidationError as e:

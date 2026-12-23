@@ -1,6 +1,8 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from typethon import own
+
 
 @dataclass
 class Task:
@@ -25,7 +27,7 @@ def run(task: Task, text: str) -> str:
     return text
 
 
-def counted(words: list[str]) -> Callable[[], int]:
+def counted(words: own[list[str]]) -> Callable[[], int]:
     return lambda: len(words)
 
 

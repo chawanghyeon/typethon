@@ -1,3 +1,5 @@
+from typethon import inout
+from typing import Self
 import asyncio
 
 
@@ -12,7 +14,7 @@ class Room:
             total += len(row)
         return total
 
-    def add(self, row: list[int]) -> None:
+    def add(self: inout[Self], row: list[int]) -> None:
         self.rows.append([len(row)])
 
 

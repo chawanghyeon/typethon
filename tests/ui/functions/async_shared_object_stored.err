@@ -1,7 +1,7 @@
 error[invalid-async]: `asyncio.create_task` runs `Client.write_lines` as a task of its own, which cannot borrow `self`: the caller could change it while the task waits
-  --> async_shared_object_stored.py:16:32
+  --> async_shared_object_stored.py:18:32
    |
-16 |     task = asyncio.create_task(clients["a"].write_lines())
+18 |     task = asyncio.create_task(clients["a"].write_lines())
    |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^
    = help: tasks share an object that one variable holds: make it as `x = Client(...)` in the function that starts them, and store it in no field, list or dict
 

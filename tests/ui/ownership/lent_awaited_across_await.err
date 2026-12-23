@@ -1,7 +1,7 @@
 error[borrow-conflict]: `store` is borrowed across this `await`, where another task can change it
-  --> lent_awaited_across_await.py:32:5
+  --> lent_awaited_across_await.py:34:5
    |
-32 |     await asyncio.sleep(0)
+34 |     await asyncio.sleep(0)
    |     ^^^^^^^^^^^^^^^^^^^^^^
    = help: copy what it needs of `store` into a local first
 

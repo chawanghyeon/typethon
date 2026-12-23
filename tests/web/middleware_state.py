@@ -3,13 +3,15 @@ from collections.abc import Awaitable, Callable
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
+from typethon import inout
+
 app = FastAPI()
 sub = FastAPI()
 app.state.seen = 0
 
 
 @app.middleware("http")
-async def identify(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+async def identify(request: inout[Request], call_next: Callable[[Request], Awaitable[Response]]) -> Response:
     user = request.headers.get("x-user")
     if user is None:
         user = "guest"

@@ -1,6 +1,9 @@
 import asyncio
 from collections import Counter
 from dataclasses import dataclass
+from typing import Self
+
+from typethon import inout
 
 
 @dataclass
@@ -20,7 +23,7 @@ class Totals:
     def __init__(self) -> None:
         self.counts: Counter[str] = Counter()
 
-    async def add(self, word: str) -> None:
+    async def add(self: inout[Self], word: str) -> None:
         self.counts[await key(word)] += await value(2)
 
 

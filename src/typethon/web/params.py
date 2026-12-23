@@ -50,10 +50,12 @@ from typethon.syntax.astutil import (
     positional_defaults,
     source_text,
     starred,
+    subscripted,
     subscripts,
     union_parts,
     unquoted,
 )
+from typethon.syntax.contracts import contract_of
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import constant, initializer
 
@@ -143,7 +145,7 @@ class Imports:
         return None if q is None or q.split(".")[0] not in WEB_ROOTS else q
 
     def web_name(self, e: ast.expr) -> str | None:
-        q = self.web_path(e)
+        q = self.web_path(contract_of(e)[1])
         if q is None:
             return None
         found = q.rsplit(".", 1)[-1]
@@ -362,7 +364,15 @@ STANDARD = (
     "datetime.timedelta",
     "decimal.Decimal",
 )
+
+
+def lent(e: ast.Subscript, unit: Unit) -> Type:
+    return field_type(e.slice, unit)
+
+
 SUBSCRIPTS = {
+    "inout": lent,
+    "own": lent,
     "list": listed,
     "List": listed,
     "Sequence": listed,
@@ -414,7 +424,7 @@ def generic_instance(e: ast.Subscript, unit: Unit) -> Type | None:
     return ClassT(f"{name}[{', '.join(show(field_type(p, unit)) for p in subscripts(e))}]")
 
 
-def subscripted(e: ast.Subscript, unit: Unit) -> Type | None:
+def subscripted_type(e: ast.Subscript, unit: Unit) -> Type | None:
     build = SUBSCRIPTS.get(leaf(e.value) or "")
     return build(e, unit) if build is not None else generic_instance(e, unit)
 
@@ -430,7 +440,7 @@ def field_type(e: ast.expr, unit: Unit) -> Type:
     if isinstance(e, ast.Attribute) and unit.imports.qualified(e) in STANDARD:
         return Prim(e.attr)
     if isinstance(e, ast.Subscript):
-        made = subscripted(e, unit)
+        made = subscripted_type(e, unit)
         if made is not None:
             return made
     parts = union_parts(e)
@@ -634,6 +644,15 @@ def split_annotated(ann: ast.expr, unit: Unit) -> tuple[ast.expr, list[ast.expr]
     return ann, []
 
 
+def contract_inside(ann: ast.expr, unit: Unit) -> ast.expr:
+    mode, held = contract_of(ann)
+    base, metadata = split_annotated(held, unit)
+    if mode is None or not metadata or not isinstance(held, ast.Subscript):
+        return ann
+    parts = placed(ast.Tuple([subscripted(mode, base), *metadata], ast.Load()), held)
+    return placed(ast.Subscript(held.value, parts, ast.Load()), ann)
+
+
 class AliasExpander(Transformer):
     def __init__(self, aliases: dict[str, ast.expr]) -> None:
         self.aliases = aliases
@@ -653,12 +672,10 @@ def expand_aliases(tree: ast.Module, unit: Unit) -> None:
         for name, value in unit.constants.items()
         if isinstance(value, ast.Subscript) and has_markers(value, unit)
     }
-    if not marked:
-        return
     expander = AliasExpander(marked)
     for node in walk(tree):
         if isinstance(node, ast.arg | ast.AnnAssign) and node.annotation is not None:
-            node.annotation = expander.visit(node.annotation)
+            node.annotation = contract_inside(expander.visit(node.annotation), unit)
     tree.body = [n for n in tree.body if not any(value is getattr(n, "value", None) for value in marked.values())]
 
 

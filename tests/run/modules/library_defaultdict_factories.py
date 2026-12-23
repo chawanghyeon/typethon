@@ -1,12 +1,15 @@
 from collections import defaultdict
 from dataclasses import dataclass
+from typing import Self
+
+from typethon import inout
 
 
 class Pile:
     def __init__(self) -> None:
         self.n = 0
 
-    def add(self, k: int) -> None:
+    def add(self: inout[Self], k: int) -> None:
         self.n += k
 
 

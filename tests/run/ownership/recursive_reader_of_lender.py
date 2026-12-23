@@ -1,5 +1,7 @@
 from dataclasses import dataclass, field
 
+from typethon import inout
+
 
 @dataclass
 class Value:
@@ -22,7 +24,7 @@ def lookup(value: Value, path: list[str], start: int) -> Value | None:
     return None
 
 
-def render(nodes: list[Node], root: Value, out: list[str]) -> None:
+def render(nodes: list[Node], root: Value, out: inout[list[str]]) -> None:
     for node in nodes:
         found = lookup(root, node.path, 0)
         if node.kind == "if":
@@ -32,7 +34,7 @@ def render(nodes: list[Node], root: Value, out: list[str]) -> None:
             out.append(found.text)
 
 
-def pages(nodes: list[Node], root: Value) -> list[str]:
+def pages(nodes: list[Node], root: inout[Value]) -> list[str]:
     out: list[str] = []
     for i in range(3):
         render(nodes, root, out)

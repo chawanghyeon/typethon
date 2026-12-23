@@ -1,5 +1,6 @@
+from typethon import own
 class Inner:
-    def __init__(self, names: list[str]) -> None:
+    def __init__(self, names: own[list[str]]) -> None:
         self.names = names
 
 

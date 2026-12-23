@@ -1,5 +1,7 @@
 import asyncio
 
+from typethon import inout
+
 
 async def collect() -> None:
     results: list[int] = []
@@ -27,7 +29,7 @@ async def words() -> None:
     await task
 
 
-async def slow(out: list[str], done: asyncio.Event) -> None:
+async def slow(out: inout[list[str]], done: asyncio.Event) -> None:
     await asyncio.sleep(0.01)
     out.append("late")
     print("slow saw", out)
@@ -49,7 +51,7 @@ async def outlives() -> None:
     print("finished")
 
 
-async def inout_grow(xs: list[int]) -> None:
+async def inout_grow(xs: inout[list[int]]) -> None:
     await asyncio.sleep(0)
     xs.append(len(xs))
 

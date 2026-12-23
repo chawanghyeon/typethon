@@ -1,4 +1,7 @@
-def swapped(xs: list[int], i: int, j: int) -> str:
+from typethon import inout
+
+
+def swapped(xs: inout[list[int]], i: int, j: int) -> str:
     try:
         xs[i], xs[j] = xs[j], xs[i]
     except IndexError as e:

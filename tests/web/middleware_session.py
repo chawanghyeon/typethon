@@ -3,6 +3,8 @@ from typing import Any
 from fastapi import FastAPI, Request
 from starlette.middleware.sessions import SessionMiddleware
 
+from typethon import inout
+
 app = FastAPI()
 app.add_middleware(SessionMiddleware, secret_key="session-test-secret", max_age=3600, same_site="strict")
 
@@ -19,7 +21,7 @@ async def noop(request: Request) -> dict[str, str]:
 
 
 @app.get("/login/{name}")
-async def login(name: str, request: Request) -> dict[str, str]:
+async def login(name: str, request: inout[Request]) -> dict[str, str]:
     request.session["name"] = name
     request.session["roles"] = ["reader", "writer"]
     return {"logged_in": name}
@@ -35,7 +37,7 @@ async def read(request: Request) -> dict[str, Any]:
 
 
 @app.get("/count")
-async def count(request: Request) -> dict[str, int]:
+async def count(request: inout[Request]) -> dict[str, int]:
     seen: int = request.session.get("count", 0)
     request.session["count"] = seen + 1
     return {"count": seen + 1}
@@ -47,19 +49,19 @@ async def has(key: str, request: Request) -> dict[str, bool]:
 
 
 @app.get("/update")
-async def update(request: Request) -> dict[str, int]:
+async def update(request: inout[Request]) -> dict[str, int]:
     request.session.update({"a": 1, "b": "two"})
     return {"size": len(request.session)}
 
 
 @app.get("/pop/{key}")
-async def pop(key: str, request: Request) -> dict[str, Any]:
+async def pop(key: str, request: inout[Request]) -> dict[str, Any]:
     gone: Any = request.session.pop(key, None)
     return {"popped": gone}
 
 
 @app.get("/drop/{key}")
-async def drop(key: str, request: Request) -> dict[str, bool]:
+async def drop(key: str, request: inout[Request]) -> dict[str, bool]:
     present = key in request.session
     if present:
         del request.session[key]
@@ -67,6 +69,6 @@ async def drop(key: str, request: Request) -> dict[str, bool]:
 
 
 @app.get("/clear")
-async def clear(request: Request) -> dict[str, str]:
+async def clear(request: inout[Request]) -> dict[str, str]:
     request.session.clear()
     return {"cleared": "yes"}

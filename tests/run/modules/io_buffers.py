@@ -2,6 +2,8 @@ import csv
 import io
 from io import BytesIO, StringIO
 
+from typethon import inout
+
 
 def writing() -> None:
     buf = StringIO()
@@ -85,7 +87,7 @@ def with_block() -> None:
     print(buf.closed)
 
 
-def fill(out: io.StringIO, n: int) -> None:
+def fill(out: inout[io.StringIO], n: int) -> None:
     for i in range(n):
         out.write(f"{i}:")
         print(i * i, file=out)

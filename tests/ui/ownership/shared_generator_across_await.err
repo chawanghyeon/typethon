@@ -1,7 +1,7 @@
 error[borrow-conflict]: `self` is borrowed across this `await`, where another task can change it
-  --> shared_generator_across_await.py:27:13
+  --> shared_generator_across_await.py:29:13
    |
-27 |             await asyncio.sleep(0)
+29 |             await asyncio.sleep(0)
    |             ^^^^^^^^^^^^^^^^^^^^^^
    = help: copy what it needs of `self` into a local first
 

@@ -18,7 +18,7 @@ from typethon.diagnostics.errors import (
 )
 from typethon.resolve.project import script
 
-FIX_ROUNDS = 10
+FIX_ROUNDS = 50
 
 
 def main(argv: list[str] | None = None) -> int:

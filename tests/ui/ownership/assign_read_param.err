@@ -3,6 +3,6 @@ error[readonly-parameter]: cannot change read-only parameter `xs`
    |
 18 |     xs = [2]
    |     ^^
-   = help: declare it `inout[...]`, so the caller sees the change (unsafe fix)
+   = help: give the new value a name of its own, as the caller's variable does not change
 
 1 error

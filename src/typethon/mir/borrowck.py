@@ -2,6 +2,7 @@ from dataclasses import dataclass, field, replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
+    CHANGING_COPY,
     CompileError,
     Fix,
     Note,
@@ -71,6 +72,8 @@ from typethon.mir.body import (
 )
 from typethon.mir.conflicts import (
     CHANGES,
+    KEEPS,
+    NEW_NAME,
     READS,
     STORES,
     Access,
@@ -78,9 +81,9 @@ from typethon.mir.conflicts import (
     copy_fix,
     effect_conflict,
     holder_fix,
-    inout_fix,
     run_again,
 )
+from typethon.mir.contracts import contract_fix
 from typethon.mir.dataflow import Liveness, join_reached, reverse_postorder, solve, states_after, states_before
 from typethon.mir.effects import (
     Effect,
@@ -477,20 +480,11 @@ class BorrowChecker:
                 try:
                     self.check(stmt, state, self.active(reach[k], live[k]))
                 except CompileError:
-                    self.wanted.passed |= self.given_to(stmt)
                     self.want_named(stmt)
                     raise
 
     def made_calls(self) -> list[Call]:
         return [block.terminator for block in self.body.blocks if isinstance(block.terminator, Call)]
-
-    def given_to(self, node: Statement | Terminator) -> set[tuple[str, int]]:
-        return {
-            (call.callee.name, i)
-            for call in self.made_calls()
-            for i, op in enumerate(call.args)
-            if isinstance(call.callee, FnDef) and isinstance(op, Move) and (call is node or op.place == written(node))
-        }
 
     def hands_on(self, s: Assign, reached: set[Local]) -> bool:
         given = {op.place.local for op in rvalue_operands(s.rvalue) if isinstance(op, Move)}
@@ -776,8 +770,6 @@ class BorrowChecker:
         if movable(self.body, place) or moves_part(self.body, place, self.fields):
             return
         inside = any(isinstance(p, Field | Index | Downcast) for p in place.projection)
-        if root.kind in (Kind.READ, Kind.INOUT) and (not inside or narrowed_whole(self.body, place)):
-            self.want(root, Mode.OWN)
         if inside and not narrowed_whole(self.body, place):
             fix = self.copy_hint(op)
             raise error_in(where, Code.MOVE_OUT_OF_BORROW, "cannot move out of a field or a list element", fix=fix)
@@ -788,6 +780,10 @@ class BorrowChecker:
             self.wanted.owning.add((self.body.name, decl.name or ""))
             message = f"cannot move out of `{name}`; it borrows a field or a list element"
             raise error_in(where, Code.MOVE_OUT_OF_BORROW, message, fix=fix)
+        if decl.kind is Kind.READ:
+            raise error_in(
+                where, Code.READONLY_PARAMETER, KEEPS.format(name=name), fix=self.contract(place.local, Mode.OWN)
+            )
         raise error_in(where, Code.MOVE_OUT_OF_BORROW, f"cannot move out of {decl.kind.value} `{name}`", fix=fix)
 
     def check_mutable(self, place: Place, span: Span, rebinds: bool = False) -> None:
@@ -802,12 +798,9 @@ class BorrowChecker:
         if decl.kind is Kind.GLOBAL:
             raise error_in(span, Code.READONLY_GLOBAL, readonly_value(name, "changed"), fix=readonly_fix(name))
         if decl.kind is Kind.READ:
-            self.want_change(decl, rebinds)
-            raise error_in(
-                span, Code.READONLY_PARAMETER, f"cannot change read-only parameter `{name}`", fix=inout_fix(decl)
-            )
+            fix = NEW_NAME if rebinds else self.contract(place.local, Mode.INOUT)
+            raise error_in(span, Code.READONLY_PARAMETER, f"cannot change read-only parameter `{name}`", fix=fix)
         if decl.kind is Kind.CAPTURE:
-            self.want(decl, Mode.INOUT)
             raise error_in(
                 span,
                 Code.READONLY_PARAMETER,
@@ -832,11 +825,11 @@ class BorrowChecker:
                 fix=help_only("collect `copy.deepcopy` of each item into a list of its own"),
             )
 
-    def want_change(self, decl: LocalDecl, rebinds: bool) -> None:
-        if not rebinds:
-            self.want(decl, Mode.INOUT)
-        elif immutable(decl.ty):
-            self.want(decl, Mode.OWN)
+    def contract(self, local: Local, mode: Mode) -> Fix:
+        param = self.effects.prog.funcs[self.body.name].params[local - 1]
+        if CHANGING_COPY in self.body.name:
+            self.wanted.modes[self.body.name, param.name] = mode
+        return contract_fix(self.effects.prog, self.body.name, param, mode)
 
     def want_changeable(self, call: Call | Await, span: Span) -> None:
         func = self.lender_of(call)
@@ -855,12 +848,8 @@ class BorrowChecker:
     def want_lending(self, place: Place) -> None:
         root = self.body.locals[place.local]
         stored = root.kind in (Kind.GLOBAL, Kind.BORROW, Kind.LOOP)
-        inside = root.kind in (Kind.READ, Kind.INOUT) and len(place.projection) > 1
-        if stored or (inside and not narrowed_whole(self.body, place)):
+        if stored or root.kind in (Kind.READ, Kind.INOUT):
             self.wanted.lending.add(self.body.name)
-
-    def want(self, decl: LocalDecl, mode: Mode) -> None:
-        self.wanted.modes[self.body.name, decl.text] = mode
 
     def only_read(self, loan: Loan) -> bool:
         keepers = [self.body.locals[k] for k in loan.keepers or (loan.holder,)]

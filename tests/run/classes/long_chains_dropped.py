@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+from typethon import own
+
 
 @dataclass
 class Node:
@@ -14,7 +16,7 @@ class Tree:
 
 
 class Link:
-    def __init__(self, n: int, rest: "Link | None") -> None:
+    def __init__(self, n: int, rest: own["Link | None"]) -> None:
         self.n = n
         self.rest = rest
 

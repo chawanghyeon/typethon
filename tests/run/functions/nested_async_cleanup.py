@@ -2,6 +2,8 @@ import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 
+from typethon import own
+
 
 def later():  # noqa: ANN201
     yield from_words(["late", "r"])
@@ -13,7 +15,7 @@ def from_words(words: list[str]) -> str:
 
 
 class Feed:
-    def __init__(self, names: list[str]) -> None:
+    def __init__(self, names: own[list[str]]) -> None:
         self.names = names
 
     async def read(self, limit: int) -> int:

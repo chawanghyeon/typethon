@@ -2,20 +2,22 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, Request
 
+from typethon import inout, own
+
 
 class Visitor:
-    def __init__(self, name: str, visits: list[str]) -> None:
+    def __init__(self, name: str, visits: own[list[str]]) -> None:
         self.name = name
         self.visits = visits
 
 
-async def identify(request: Request, x_user: Annotated[str, Header()]) -> None:
+async def identify(request: inout[Request], x_user: Annotated[str, Header()]) -> None:
     request.state.user = x_user
     request.state.visitor = Visitor(x_user, [x_user, "seen"])
     request.state.count: int = 1
 
 
-async def bump(request: Request) -> int:
+async def bump(request: inout[Request]) -> int:
     request.state.count += 1
     return request.state.count
 

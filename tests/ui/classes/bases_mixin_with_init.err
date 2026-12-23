@@ -1,7 +1,7 @@
 error[invalid-class-definition]: `Counted` has an `__init__`, which `Both` would have to run besides the one of `Base`
-  --> bases_mixin_with_init.py:15:18
+  --> bases_mixin_with_init.py:17:18
    |
-15 | class Both(Base, Counted):
+17 | class Both(Base, Counted):
    |                  ^^^^^^^
    = help: give `Counted` its fields with `@dataclass`, or make it the first base
 

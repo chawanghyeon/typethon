@@ -1,5 +1,8 @@
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Self
+
+from typethon import inout, own
 
 
 def add(a: int, b: int) -> int:
@@ -24,7 +27,7 @@ def greeter(name: str) -> Callable[[], str]:
     return lambda: "hello " + name
 
 
-def joiner(words: list[str]) -> Callable[[str], str]:
+def joiner(words: own[list[str]]) -> Callable[[str], str]:
     return lambda sep: sep.join(words)
 
 
@@ -46,7 +49,7 @@ class Registry:
     def __init__(self) -> None:
         self.handlers: dict[str, Callable[[int], int]] = {}
 
-    def register(self, name: str, handler: Callable[[int], int]) -> None:
+    def register(self: inout[Self], name: str, handler: Callable[[int], int]) -> None:
         self.handlers[name] = handler
 
     def run(self, name: str, value: int) -> int:

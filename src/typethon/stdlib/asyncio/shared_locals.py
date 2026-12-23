@@ -34,6 +34,7 @@ from typethon.syntax.astutil import (
 from typethon.syntax.contracts import INOUT, OWN, contract_of, mode_of
 from typethon.syntax.import_forms import local_name
 from typethon.syntax.scopes import bound_in, global_names, parameter_names
+from typethon.syntax.substitution import renamed
 from typethon.syntax.walk import Transformer, children, copied, walk
 from typethon.validate.class_shape import initializer
 
@@ -338,7 +339,7 @@ def liftable(cls: ast.ClassDef, method: Function) -> bool:
     hidden = [n for n in walk(method) if isinstance(n, ast.Attribute) and n.attr.startswith("__")]
     signature = loaded_names(method.args) | (loaded_names(method.returns) if method.returns is not None else set())
     plain = not method.decorator_list and bool(method.args.args) and not method.args.posonlyargs
-    bound = method.name.startswith("__") or bool(names & {"super", "__class__", "Self"})
+    bound = method.name.startswith("__") or bool(names & {"super", "__class__"})
     return plain and not bound and not hidden and not signature & class_names(cls)
 
 
@@ -442,9 +443,10 @@ class Sharing:
             if cls.name in based or cls.bases or cls.keywords or getattr(cls, "type_params", []) or not self.plain(cls):
                 continue
             for method in [m for m in cls.body if isinstance(m, FUNCTIONS) and liftable(cls, m)]:
-                made = copied(method)
+                made = renamed("Self", cls.name).visit(copied(method))
                 made.name = f"{cls.name}.{method.name}"
-                made.args.args[0].annotation = loaded(cls.name, method)
+                receiver = made.args.args[0]
+                receiver.annotation = receiver.annotation or loaded(cls.name, method)
                 self.functions[made.name] = made
                 self.originals[made.name] = cls, method
 

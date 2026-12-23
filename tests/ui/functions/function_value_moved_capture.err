@@ -1,9 +1,9 @@
 error[moved-value]: `words` is used after it was moved
-  --> function_value_moved_capture.py:11:19
+  --> function_value_moved_capture.py:12:19
    |
-10 |     size = counted(words)
+11 |     size = counted(words)
    |                    ----- moved here
-11 |     print(size(), words)
+12 |     print(size(), words)
    |                   ^^^^^
    = help: keep a copy: `words.copy()` (unsafe fix)
 

@@ -1,8 +1,13 @@
+from typing import Self
+
+from typethon import inout
+
+
 class Bag:
     def __init__(self) -> None:
         self.items: list[int] = []
 
-    def add(self, x: int) -> int:
+    def add(self: inout[Self], x: int) -> int:
         self.items.append(x)
         return len(self.items)
 

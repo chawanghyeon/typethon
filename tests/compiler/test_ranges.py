@@ -10,7 +10,7 @@ STACK = "maximum recursion depth exceeded"
 
 
 def checks(body: str, name: str = "f") -> list[str]:
-    source = body + "\n\ndef main() -> None:\n    pass\n" + GUARD
+    source = "from typethon import inout\n" + body + "\n\ndef main() -> None:\n    pass\n" + GUARD
     _, bodies = driver.lower(source)
     (found,) = [b for b in bodies if b.name == name]
     messages = [blk.terminator.message for blk in found.blocks if isinstance(blk.terminator, Assert)]
@@ -57,12 +57,12 @@ def test_a_condition_on_the_index_proves_it() -> None:
 
 
 def test_a_repeated_index_is_checked_once() -> None:
-    source = "def f(xs: list[int], i: int) -> int:\n    xs[i] = xs[i] + 1\n    return xs[i]\n"
+    source = "def f(xs: inout[list[int]], i: int) -> int:\n    xs[i] = xs[i] + 1\n    return xs[i]\n"
     assert indexes(checks(source)) == 1
 
 
 def test_a_repeated_index_is_checked_again_after_the_list_shrinks() -> None:
-    source = "def f(xs: list[int], i: int) -> int:\n    a = xs[i]\n    xs.pop()\n    return a + xs[i]\n"
+    source = "def f(xs: inout[list[int]], i: int) -> int:\n    a = xs[i]\n    xs.pop()\n    return a + xs[i]\n"
     assert indexes(checks(source)) == 2
 
 
@@ -73,7 +73,7 @@ def test_a_repeated_index_is_checked_again_after_the_index_changes() -> None:
 
 def test_a_list_that_shrinks_in_the_loop_keeps_its_check() -> None:
     source = (
-        "def f(xs: list[int]) -> int:\n"
+        "def f(xs: inout[list[int]]) -> int:\n"
         "    total = 0\n"
         "    for i in range(len(xs)):\n"
         "        xs.pop()\n"
@@ -85,9 +85,9 @@ def test_a_list_that_shrinks_in_the_loop_keeps_its_check() -> None:
 
 def test_a_list_changed_by_a_call_keeps_its_check() -> None:
     source = (
-        "def shrink(xs: list[int]) -> None:\n"
+        "def shrink(xs: inout[list[int]]) -> None:\n"
         "    xs.clear()\n\n\n"
-        "def f(xs: list[int]) -> int:\n"
+        "def f(xs: inout[list[int]]) -> int:\n"
         "    i = 0\n"
         "    total = 0\n"
         "    while i < len(xs):\n"
@@ -103,7 +103,7 @@ def test_a_list_changed_through_a_lent_reference_keeps_its_check() -> None:
     source = (
         "def same(xs: list[int]) -> list[int]:\n"
         "    return xs\n\n\n"
-        "def f(xs: list[int]) -> int:\n"
+        "def f(xs: inout[list[int]]) -> int:\n"
         "    n = len(xs)\n"
         "    r = same(xs)\n"
         "    r.clear()\n"

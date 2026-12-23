@@ -1,4 +1,8 @@
+from typing import Self
+
 from pydantic import BaseModel, PrivateAttr
+
+from typethon import inout
 
 
 class Counter(BaseModel):
@@ -6,7 +10,7 @@ class Counter(BaseModel):
     _hits: int = 0
     _log: list[str] = PrivateAttr(default_factory=list)
 
-    def hit(self, who: str) -> int:
+    def hit(self: inout[Self], who: str) -> int:
         self._hits += 1
         self._log.append(who)
         return self._hits

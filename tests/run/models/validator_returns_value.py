@@ -2,8 +2,10 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, ValidationError, field_serializer, field_validator
 
+from typethon import own
 
-def not_empty(value: list[int]) -> list[int]:
+
+def not_empty(value: own[list[int]]) -> list[int]:
     if len(value) == 0:
         raise ValueError("empty")
     return value

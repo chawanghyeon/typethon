@@ -1,7 +1,7 @@
 error[move-out-of-borrow]: cannot move out of a field or a list element
-  --> lent_awaited_gather.py:16:16
+  --> lent_awaited_gather.py:18:16
    |
-16 |         return self.rows[key]
+18 |         return self.rows[key]
    |                ^^^^^^^^^^^^^^
    = help: copy it: `copy.deepcopy(self.rows[key])` (unsafe fix)
 

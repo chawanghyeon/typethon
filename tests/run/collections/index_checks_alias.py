@@ -1,3 +1,5 @@
+from typethon import inout, own
+
 data = [1, 2, 3]
 
 
@@ -32,7 +34,7 @@ def same(xs: list[int]) -> list[int]:
     return xs
 
 
-def clear_through(xs: list[int], keep: int) -> int:
+def clear_through(xs: own[list[int]], keep: int) -> int:
     n = len(xs)
     r = same(xs)
     r.clear()
@@ -41,7 +43,7 @@ def clear_through(xs: list[int], keep: int) -> int:
     return keep
 
 
-def refill(xs: list[int], n: int) -> int:
+def refill(xs: inout[list[int]], n: int) -> int:
     total = 0
     for i in range(len(xs)):
         total += xs[i]
@@ -63,14 +65,14 @@ def attempt(label: str, ok: bool) -> None:
         print(label, "IndexError", e, ok)
 
 
-def attempt_clear(xs: list[int], keep: int) -> None:
+def attempt_clear(xs: own[list[int]], keep: int) -> None:
     try:
         print("clear", clear_through(xs, keep))
     except IndexError as e:
         print("clear", "IndexError", e)
 
 
-def attempt_refill(xs: list[int], n: int) -> None:
+def attempt_refill(xs: inout[list[int]], n: int) -> None:
     try:
         print("refill", refill(xs, n))
     except IndexError as e:

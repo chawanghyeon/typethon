@@ -1,7 +1,8 @@
 import asyncio
 from collections.abc import Callable
+from typing import Self
 
-from typethon import own
+from typethon import inout, own
 
 
 class Database:
@@ -11,14 +12,14 @@ class Database:
         self.log: list[str] = []
         self.queries = 0
 
-    async def insert(self, key: int, text: str) -> int:
+    async def insert(self: inout[Self], key: int, text: str) -> int:
         self.queries += 1
         await asyncio.sleep(0)
         self.rows[key] = text
         self.log.append(f"{self.name}:insert {key}")
         return len(self.rows)
 
-    async def fetch(self, key: int) -> str | None:
+    async def fetch(self: inout[Self], key: int) -> str | None:
         self.queries += 1
         await asyncio.sleep(0)
         return self.rows.get(key)
@@ -37,7 +38,7 @@ class Service:
         self.db = Database(label + "-db")
         self.names: list[str] = []
 
-    async def add(self, name: str) -> str:
+    async def add(self: inout[Self], name: str) -> str:
         count = await self.db.insert(len(self.names), name)
         self.names.append(name)
         await asyncio.sleep(0)

@@ -1,16 +1,21 @@
+from typing import Self
+
+from typethon import inout, own
+
+
 class Cache:
     def __init__(self) -> None:
         self.text: str | None = None
         self.rows: list[int] | None = None
         self.builds = 0
 
-    def read(self) -> str:
+    def read(self: inout[Self]) -> str:
         if self.text is None:
             self.builds += 1
             self.text = "built" * self.builds
         return self.text.upper()
 
-    def total(self) -> int:
+    def total(self: inout[Self]) -> int:
         if self.rows is None:
             self.rows = [1, 2, 3]
         self.rows.append(4)
@@ -18,7 +23,7 @@ class Cache:
 
 
 class Node:
-    def __init__(self, value: int, after: "Node | None" = None) -> None:
+    def __init__(self, value: int, after: own["Node | None"] = None) -> None:
         self.value = value
         self.after = after
 

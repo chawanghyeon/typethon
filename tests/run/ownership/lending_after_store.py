@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Self
+
+from typethon import inout, own
 
 
 @dataclass
@@ -17,16 +20,16 @@ class Store:
     last: Item | None = None
     grid: dict[str, dict[int, Item]] = field(default_factory=dict)
 
-    def add(self, item: Item) -> Item:
+    def add(self: inout[Self], item: own[Item]) -> Item:
         self.rows[item.name] = item
         return item
 
-    def push(self, item: Item) -> Item:
+    def push(self: inout[Self], item: own[Item]) -> Item:
         self.order.append(item)
         item.n += 1
         return item
 
-    def place(self, item: Item) -> str:
+    def place(self: inout[Self], item: own[Item]) -> str:
         self.grid[item.name][item.n] = item
         item.tags.append("placed")
         return f"{item.name}{item.n}"

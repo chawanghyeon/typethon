@@ -1,3 +1,6 @@
+from typethon import own
+
+
 class Failure(Exception):
     def __init__(self, name: str) -> None:
         super().__init__(name)
@@ -16,7 +19,7 @@ class Guard:
 
 
 class Guarded(Exception):
-    def __init__(self, guard: Guard) -> None:
+    def __init__(self, guard: own[Guard]) -> None:
         super().__init__("guarded")
         self.guard = guard
 

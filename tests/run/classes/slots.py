@@ -1,3 +1,8 @@
+from typing import Self
+
+from typethon import inout
+
+
 class Point:
     __slots__ = ("x", "y")
 
@@ -18,7 +23,7 @@ class Named:
     def __init__(self, name: str) -> None:
         self.name = name
 
-    def rename(self, name: str) -> None:
+    def rename(self: inout[Self], name: str) -> None:
         self.name = name
 
 

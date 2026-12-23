@@ -331,6 +331,10 @@ class Route:
     stream: str | None = None
     stream_item: Type | None = None
 
+    @property
+    def request(self) -> str | None:
+        return next((p.name for p in self.params if p.kind is ParamKind.REQUEST), None)
+
 
 @dataclass(eq=False)
 class WebApp:

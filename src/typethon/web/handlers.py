@@ -28,6 +28,7 @@ from typethon.syntax.astutil import (
     undocumented,
     unquoted,
 )
+from typethon.syntax.contracts import mode_of
 from typethon.syntax.scopes import bound_names, parameter_names
 from typethon.syntax.walk import copied, walk
 from typethon.web.names import intrinsic_call
@@ -193,7 +194,7 @@ class RouteReturns(OwnStatements):
 
 
 def handler_annotation(ann: ast.expr, p: RouteParam) -> ast.expr:
-    if p.depends is not None and not p.depends.yields:
+    if mode_of(ann) is not None or (p.depends is not None and not p.depends.yields):
         return ann
     return subscripted("inout" if p.depends is not None else "own", ann)
 
@@ -202,7 +203,6 @@ def handler_annotation(ann: ast.expr, p: RouteParam) -> ast.expr:
 class Handling:
     models: set[str]
     reshaped: Collection[str]
-    shares_request: bool
     live: bool = False
     defs: Mapping[str, ast.AST] = field(default_factory=dict)
     streams: bool = False
@@ -248,8 +248,7 @@ def returned_at_once(body: list[ast.stmt]) -> list[ast.stmt]:
 def handler_of(node: Function, spec: RouteSpec, index: int, handling: Handling) -> Function:
     made_node, given, body = opened(node, spec, handling.typed)
     request = placed(ast.arg(REQUEST, loaded("WebRequest", node)), node)
-    takers = {p.name for p in spec.route.params if handling.shares_request and p.kind is ParamKind.REQUEST}
-    own = next((a for a in given if a.arg in takers), None)
+    own = next((a for a in given if a.arg == spec.route.request), None)
     if own is not None:
         request = own
         given = [a for a in given if a is not own]

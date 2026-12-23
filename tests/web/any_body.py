@@ -2,10 +2,12 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 
+from typethon import inout
+
 app = FastAPI()
 
 
-def leaves(value: Any, prefix: str, out: dict[str, str]) -> None:  # noqa: ANN401
+def leaves(value: Any, prefix: str, out: inout[dict[str, str]]) -> None:  # noqa: ANN401
     if isinstance(value, dict):
         for key, child in value.items():
             leaves(child, f"{prefix}/{key}", out)

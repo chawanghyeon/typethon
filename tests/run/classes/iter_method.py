@@ -1,5 +1,8 @@
 from collections.abc import Iterator
 from dataclasses import dataclass
+from typing import Self
+
+from typethon import inout, own
 
 
 @dataclass
@@ -9,7 +12,7 @@ class Card:
 
 
 class Bag:
-    def __init__(self, items: list[str]) -> None:
+    def __init__(self, items: own[list[str]]) -> None:
         self.items = items
 
     def __iter__(self) -> Iterator[str]:
@@ -21,7 +24,7 @@ class Deck:
     def __init__(self) -> None:
         self.cards: list[Card] = []
 
-    def add(self, card: Card) -> None:
+    def add(self: inout[Self], card: own[Card]) -> None:
         self.cards.append(card)
 
     def __iter__(self) -> Iterator[Card]:

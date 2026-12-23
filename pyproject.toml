@@ -250,6 +250,7 @@ layers = [
     "ranges",
     "bounds",
     "dataflow",
+    "contracts",
     "conflicts",
     "loans",
     "body",

@@ -1,12 +1,15 @@
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Self
+
+from typethon import inout
 
 
 @dataclass
 class Counter:
     count: int
 
-    def bump(self, step: int) -> int:
+    def bump(self: inout[Self], step: int) -> int:
         self.count += step
         return self.count
 

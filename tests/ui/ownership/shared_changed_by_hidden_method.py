@@ -1,3 +1,4 @@
+from typethon import inout
 ITEMS = [[1, 2], [3]]
 
 
@@ -22,7 +23,7 @@ def ended() -> None:
     print(first, g.name)
 
 
-def release(guards: list[Guard]) -> None:
+def release(guards: inout[list[Guard]]) -> None:
     guards.clear()
 
 

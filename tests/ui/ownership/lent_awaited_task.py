@@ -1,3 +1,5 @@
+from typethon import inout
+from typing import Self
 import asyncio
 from dataclasses import dataclass
 
@@ -15,7 +17,7 @@ class Store:
     async def get(self, key: int) -> Item:
         return self.rows[key]
 
-    async def drop(self, key: int) -> None:
+    async def drop(self: inout[Self], key: int) -> None:
         self.rows.pop(key)
 
 

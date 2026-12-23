@@ -1,4 +1,7 @@
 from dataclasses import dataclass, field
+from typing import Self
+
+from typethon import inout, own
 
 
 def table_of(lengths: list[tuple[int, int]]) -> list[int]:
@@ -9,7 +12,7 @@ def table_of(lengths: list[tuple[int, int]]) -> list[int]:
 
 
 class Decoder:
-    def __init__(self, name: str, lengths: list[tuple[int, int]]) -> None:
+    def __init__(self, name: str, lengths: own[list[tuple[int, int]]]) -> None:
         self.name = name
         self.lengths = lengths
         self.table = table_of(lengths)
@@ -26,7 +29,7 @@ class Config:
 
 
 class Server:
-    def __init__(self, config: Config, extra: list[str]) -> None:
+    def __init__(self, config: own[Config], extra: own[list[str]]) -> None:
         self.config: Config = config
         self.sizes = [len(path) for path in config.paths]
         self.extra: list[str] | None = extra
@@ -37,7 +40,7 @@ class Server:
 
 
 class Link:
-    def __init__(self, before: Config | None, text: str) -> None:
+    def __init__(self, before: own[Config | None], text: str) -> None:
         self.before = before
         self.text = f"{text} after {before}"
         self.known = before is not None
@@ -47,13 +50,13 @@ class Holder:
     def __init__(self) -> None:
         self.last: Config | None = None
 
-    def keep(self, config: Config | None) -> None:
+    def keep(self: inout[Self], config: own[Config | None]) -> None:
         self.last = config
         print("kept", config)
 
 
 class Unread:
-    def __init__(self, items: list[int]) -> None:
+    def __init__(self, items: own[list[int]]) -> None:
         total = sum(items)
         self.items = items
         self.total = total

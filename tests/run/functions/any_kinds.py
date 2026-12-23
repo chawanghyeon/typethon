@@ -2,9 +2,11 @@ import copy
 import json
 from typing import Any
 
+from typethon import own
+
 
 class Box:
-    def __init__(self, value: Any) -> None:
+    def __init__(self, value: own[Any]) -> None:
         self.value = value
 
     def size(self) -> int:

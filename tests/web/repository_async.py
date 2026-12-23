@@ -1,7 +1,9 @@
-from typing import Annotated
+from typing import Annotated, Self
 
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
+
+from typethon import inout
 
 app = FastAPI()
 
@@ -20,7 +22,7 @@ class Repo:
         self._items: dict[int, Item] = {}
         self._next = 1
 
-    async def add(self, data: ItemBase) -> Item:
+    async def add(self: inout[Self], data: ItemBase) -> Item:
         item = Item(id=self._next, name=data.name, price=data.price)
         self._next += 1
         self._items[item.id] = item
@@ -29,7 +31,7 @@ class Repo:
     async def get(self, item_id: int) -> Item | None:
         return self._items.get(item_id)
 
-    async def delete(self, item_id: int) -> bool:
+    async def delete(self: inout[Self], item_id: int) -> bool:
         return self._items.pop(item_id, None) is not None
 
 
@@ -44,7 +46,7 @@ RepoDep = Annotated[Repo, Depends(get_repo)]
 
 
 @app.post("/items", status_code=201)
-async def create(data: ItemBase, repo: RepoDep) -> Item:
+async def create(data: ItemBase, repo: inout[RepoDep]) -> Item:
     item = await repo.add(data)
     return item
 
@@ -58,5 +60,5 @@ async def show(item_id: int, repo: RepoDep) -> Item:
 
 
 @app.delete("/items/{item_id}")
-async def remove(item_id: int, repo: RepoDep) -> dict[str, bool]:
+async def remove(item_id: int, repo: inout[RepoDep]) -> dict[str, bool]:
     return {"deleted": await repo.delete(item_id)}

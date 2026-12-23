@@ -1,5 +1,7 @@
 import asyncio
 
+from typethon import inout
+
 
 class Stats:
     def __init__(self) -> None:
@@ -7,14 +9,14 @@ class Stats:
         self.names: list[str] = []
 
 
-async def worker(q: asyncio.Queue[int], out: list[int]) -> None:
+async def worker(q: asyncio.Queue[int], out: inout[list[int]]) -> None:
     while True:
         n = await q.get()
         out.append(n * 2)
         q.task_done()
 
 
-async def work(name: str, stats: Stats, seen: dict[str, int]) -> None:
+async def work(name: str, stats: inout[Stats], seen: inout[dict[str, int]]) -> None:
     for i in range(3):
         await asyncio.sleep(0)
         stats.done += 1
@@ -48,7 +50,7 @@ async def shared_by_a_loop() -> None:
     print(totals)
 
 
-async def add(totals: list[int], i: int) -> None:
+async def add(totals: inout[list[int]], i: int) -> None:
     for _ in range(4 - i):
         await asyncio.sleep(0)
     totals.append(i)

@@ -78,6 +78,46 @@ def test_unsafe_fixes_apply_the_rest(tmp_path: Path, capsys: pytest.CaptureFixtu
     assert capsys.readouterr().err == "fixed 3 errors\n"
 
 
+CHAINED = """class Stack:
+    def __init__(self) -> None:
+        self.items: list[int] = []
+
+    def add(self, n: int) -> None:
+        self.items.append(n)
+
+    def add_twice(self, n: int) -> None:
+        self.add(n)
+        self.add(n)
+
+
+def fill(stack: Stack) -> None:
+    stack.add_twice(3)
+
+
+def filled(stack: Stack) -> Stack:
+    fill(stack)
+    return stack
+
+
+def main() -> None:
+    print(filled(Stack()).items)
+"""
+
+
+def test_fix_writes_the_contract_of_every_function_on_the_way_to_a_change(tmp_path: Path) -> None:
+    source = tmp_path / "prog.py"
+    source.write_text(CHAINED + GUARD)
+    assert main(["check", "--fix", str(source)]) == 0
+    fixed = source.read_text()
+    assert [line.strip() for line in fixed.splitlines() if "inout[" in line] == [
+        "def add(self: inout[Self], n: int) -> None:",
+        "def add_twice(self: inout[Self], n: int) -> None:",
+        "def fill(stack: inout[Stack]) -> None:",
+        "def filled(stack: inout[Stack]) -> Stack:",
+    ]
+    assert fixed.count("from typethon import inout\n") == fixed.count("from typing import Self\n") == 1
+
+
 def test_explain_prints_the_explanation_of_a_code(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["explain", "moved-value"]) == 0
     assert capsys.readouterr().out == explanation(Code.MOVED_VALUE)

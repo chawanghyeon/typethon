@@ -1,8 +1,10 @@
+from typethon import inout
+from typing import Self
 class Counter:
     def __init__(self) -> None:
         self.n = 0
 
-    def bump(self) -> int:
+    def bump(self: inout[Self]) -> int:
         self.n += 1
         return self.n
 

@@ -1,9 +1,11 @@
+from typethon import inout
+from typing import Self
 class Table:
     def __init__(self, name: str) -> None:
         self.name = name
         self.held: dict[int, int] = {}
 
-    def __setitem__(self, key: int, value: int) -> None:
+    def __setitem__(self: inout[Self], key: int, value: int) -> None:
         self.held[key] = value
 
 
@@ -11,11 +13,11 @@ class Desk:
     def __init__(self) -> None:
         self.table = Table("old")
 
-    def fresh(self) -> int:
+    def fresh(self: inout[Self]) -> int:
         self.table = Table("new")
         return 1
 
-    def put(self) -> None:
+    def put(self: inout[Self]) -> None:
         self.table[self.fresh()] = 5
 
 

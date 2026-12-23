@@ -1,3 +1,5 @@
+from typethon import inout
+from typing import Self
 from dataclasses import dataclass
 
 
@@ -20,11 +22,11 @@ class Shop:
         self.rows = [Holder(V("pen")), Holder(V("ink"))]
         self.table = {"a": Holder(V("x"))}
 
-    def first(self) -> V:
+    def first(self: inout[Self]) -> V:
         self.asked += 1
         return self.rows[0].v
 
-    def add(self) -> None:
+    def add(self: inout[Self]) -> None:
         old = self.table["a"].v
         self.table["a"].v += V("y")
         print(old, self.table)
