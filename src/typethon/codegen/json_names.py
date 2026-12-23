@@ -10,10 +10,11 @@ from typethon.middle.types import (
     LitT,
     OptT,
     SetT,
-    TupleT,
     Type,
     VarTupleT,
     formats,
+    parted,
+    parts_of,
     refinements,
     show,
 )
@@ -89,8 +90,8 @@ def label(t: Type) -> str:
         return f"{'list' if isinstance(t, ListT) else kind}[{label(t.elem)}]"
     if isinstance(t, DictT):
         return f"dict[{label(t.key)},{label(t.value)}]"
-    if isinstance(t, TupleT):
-        return f"tuple[{','.join(map(label, t.elems))}]"
+    if parted(t):
+        return f"tuple[{','.join(map(label, parts_of(t)))}]"
     if isinstance(t, OptT):
         return f"nullable[{label(t.inner)}]"
     shown = f"literal[{','.join(map(repr, t.values))}]" if isinstance(t, LitT) else show(t)

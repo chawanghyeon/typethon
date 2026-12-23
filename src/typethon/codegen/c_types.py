@@ -46,13 +46,13 @@ from typethon.middle.types import (
     embedded,
     hashable,
     is_copy,
+    is_record,
     number_pairs,
     opaque_number,
     ordered,
     plain,
     printable,
     searchable,
-    temporal,
     variant_fields,
     without_none,
 )
@@ -150,7 +150,11 @@ def mangle(t: Type) -> str:
     if isinstance(t, IterT | ClosureT):
         prefix = "Y" if isinstance(t, AsyncIterT) else "G" if isinstance(t, IterT) else "C"
         return prefix + c_function(t.func)[2:]
-    return future_name(t) if isinstance(t, CoroT | TaskT) else t.name
+    return future_name(t) if isinstance(t, CoroT | TaskT) else own_name(t)
+
+
+def own_name(t: Prim) -> str:
+    return (t.rules.c if isinstance(t, OpaqueT) else "") or t.name
 
 
 def future_name(t: CoroT | TaskT) -> str:
@@ -207,9 +211,7 @@ def drop(t: Type, ptr: str) -> str:
 def str_item(t: Type, ptr: str) -> str:
     if t == STR:
         return f"tt_print_str({ptr});"
-    if temporal(t):
-        return f"tt_print_{mangle(t)}({ptr});"
-    if isinstance(t, OptT | UnionT | ClassT | DynT):
+    if isinstance(t, OptT | UnionT | ClassT | DynT) or is_record(t):
         return f"tt_print_{mangle(t)}({ptr});"
     if isinstance(t, EnumT):
         return f"tt_print_{mangle(t)}(*{ptr});"
@@ -435,8 +437,6 @@ def class_equality(prog: Program) -> dict[str, str]:
 
 
 def equality_functions(t: Type, fields: Fields, given: dict[str, str]) -> list[str]:
-    if temporal(t):
-        return []
     m, ct = mangle(t), ctype(t)
     head = f"static bool tt_eq_{m}({ct} *a, {ct} *b)"
     if isinstance(t, ClassT) and t.name in given:
@@ -537,7 +537,7 @@ def order_by_functions(t: ListT, lesser: frozenset[str]) -> list[str]:
 
 
 def order_functions(t: ListT | TupleT) -> list[str]:
-    if not ordered(t) or temporal(t):
+    if not ordered(t):
         return []
     if isinstance(t, ListT):
         pairs = [(t.elem, "a->data[i]", "b->data[i]")]
@@ -572,6 +572,7 @@ class Containers:
     tuples: list[TupleT]
     unions: list[UnionT]
     fns: list[BoxFnT]
+    records: list[OpaqueT]
 
 
 def collect_containers(prog: Program, bodies: list[Body]) -> Containers:
@@ -599,6 +600,7 @@ def collect_containers(prog: Program, bodies: list[Body]) -> Containers:
         [t for t in seen if isinstance(t, TupleT)],
         [t for t in seen if isinstance(t, UnionT)],
         [t for t in seen if isinstance(t, BoxFnT)],
+        [t for t in seen if is_record(t)],
     )
 
 
@@ -615,7 +617,7 @@ def passed(t: Type, name: str) -> tuple[str, str]:
 
 
 def hashed_apart(t: Type) -> bool:
-    return isinstance(t, EnumT | OpaqueT) or temporal(t)
+    return isinstance(t, EnumT | OpaqueT)
 
 
 def scalar_hash(t: Type, value: str, out: str) -> str | None:
@@ -671,8 +673,8 @@ def frozenset_hash(value: str, out: str, depth: int) -> str:
     )
 
 
-def key_error(t: TupleT | VarTupleT | FrozenSetT | UnionT, kptr: str) -> str:
-    if isinstance(t, TupleT | VarTupleT | FrozenSetT):
+def key_error(t: TupleT | VarTupleT | FrozenSetT | UnionT | OpaqueT, kptr: str) -> str:
+    if not isinstance(t, UnionT):
         return raise_shown("TT_KEY_ERROR", repr_item(t, kptr), "tt_raised.key = TT_TUPLE_KEY;")
     k = f"(*{kptr})"
 
@@ -682,7 +684,7 @@ def key_error(t: TupleT | VarTupleT | FrozenSetT | UnionT, kptr: str) -> str:
     return variants(t, raised, f"{k}.tag")
 
 
-def key_functions(t: TupleT | VarTupleT | FrozenSetT | UnionT) -> list[str]:
+def key_functions(t: TupleT | VarTupleT | FrozenSetT | UnionT | OpaqueT) -> list[str]:
     m, ct = mangle(t), ctype(t)
     karg, kptr = passed(t, "k")
     return [
@@ -718,8 +720,6 @@ def tuple_repr(t: TupleT) -> str:
 
 
 def tuple_functions(t: TupleT) -> list[str]:
-    if temporal(t):
-        return key_functions(t)
     m, ct = mangle(t), ctype(t)
     owned = [(i, e) for i, e in enumerate(t.elems) if not is_copy(e)]
     defs: list[str] = []

@@ -19,7 +19,6 @@ from typethon.diagnostics.errors import (
     inside_library,
     replaced,
 )
-from typethon.middle.datetimes import EXPORTS, normalize
 from typethon.middle.library import Handle, Libraries
 from typethon.middle.modes import Modes
 from typethon.middle.program import Enumeration
@@ -52,7 +51,6 @@ from typethon.syntax.astutil import (
     type_names,
     unquoted,
 )
-from typethon.syntax.imports import imports_in
 from typethon.syntax.scopes import Comprehension, global_names
 from typethon.syntax.walk import Transformer, walk
 from typethon.validate.class_shape import (
@@ -179,7 +177,7 @@ class Module:
     rebound: set[str] = field(default_factory=set)
     guard: bool = False
     imported: set[str] = field(default_factory=set)
-    temporal: frozenset[str] = frozenset()
+    brought: frozenset[str] = frozenset()
     exports: list[str] | None = None
     exceptions: list[ast.ClassDef] = field(default_factory=list)
     thrown: Thrown = field(default_factory=Thrown)
@@ -312,7 +310,7 @@ def validate(
         with errors.within():
             raise missing_module(node, path)
     errors.abort_if_errors()
-    settle_datetimes(tree, module, names, errors)
+    settle_names(tree, module, names, errors)
     with errors.within():
         module.guard = validate_guards(tree, executable and not serves and any(f.name == "main" for f in module.funcs))
     with errors.within():
@@ -350,24 +348,13 @@ def validate(
     return module
 
 
-def settle_datetimes(tree: ast.Module, module: Module, names: set[str], errors: Diagnostics) -> None:
-    module.temporal = frozenset(names & EXPORTS)
-    with errors.within():
-        validate_datetime_import(tree, module)
+def settle_names(tree: ast.Module, module: Module, names: set[str], errors: Diagnostics) -> None:
+    module.brought = module.libraries.scoped & names
+    for library in module.libraries.known:
+        if library.settle is not None:
+            with errors.within():
+                library.settle(tree, library.name in module.imported, module.brought)
     errors.abort_if_errors()
-    normalize(tree, ("datetime" in module.imported), module.temporal)
-
-
-def validate_datetime_import(tree: ast.Module, module: Module) -> None:
-    if "datetime" not in module.imported or "datetime" not in module.temporal:
-        return
-    node = next(i.statement for i in imports_in(tree) if not i.whole and i.name == "datetime")
-    raise error_at(
-        node,
-        Code.NAME_CONFLICT,
-        "`datetime` is both the module and the class here, and `datetime.datetime` cannot tell them apart",
-        help_only("import only the module and write `datetime.datetime`, or import only the classes"),
-    )
 
 
 def first_statement(tree: ast.Module, skipped: Callable[[ast.stmt], bool]) -> int:
@@ -389,10 +376,14 @@ def import_line(tree: ast.Module) -> int:
     return first_statement(tree, lambda node: is_docstring(node) or is_future_import(node))
 
 
+def standing_modules(libraries: Libraries) -> tuple[str, ...]:
+    return (*CORE_MODULES, *libraries.standing)
+
+
 def top_level_item(node: ast.stmt, module: Module, tree: ast.Module, position: int) -> set[str]:
     if isinstance(node, ast.ImportFrom) and is_allowed_import(node, module.libraries):
         return {a.name for a in node.names}
-    if isinstance(node, ast.Import | ast.ImportFrom) and imported(node) not in (*CORE_MODULES, *module.libraries.whole):
+    if isinstance(node, ast.Import | ast.ImportFrom) and imported(node) not in standing_modules(module.libraries):
         raise unavailable_import(node, tree, module.libraries)
     if not is_main_guard(node):
         top_level(node, module, position)
@@ -446,7 +437,7 @@ def top_level(node: ast.stmt, module: Module, position: int) -> None:
     elif isinstance(node, ast.FunctionDef):
         validate_plain_function(node)
         module.funcs.append(node)
-    elif imported(node) in (*CORE_MODULES, *module.libraries.whole):
+    elif imported(node) in standing_modules(module.libraries):
         module.imported.add(str(imported(node)))
     else:
         top_level_statement(node, module, position)
@@ -713,9 +704,9 @@ def missing_import(node: ast.AST, module: str, name: str) -> CompileError:
 
 
 def validate_imported_names(tree: ast.Module, names: set[str], module: Module) -> None:
-    used = [n for n in walk(tree) if isinstance(n, ast.Name) and n.id in module.libraries.imports]
+    used = [n for n in walk(tree) if isinstance(n, ast.Name) and n.id in module.libraries.homes]
     spelled = [*annotations(tree), *module.aliases.values(), *module.new_types.values(), *module.markers.erased, *used]
-    check_imported_names(spelled, names, module.libraries.imports)
+    check_imported_names(spelled, names, module.libraries.homes)
 
 
 def check_imported_names(spelled: list[ast.expr], names: set[str], given: Mapping[str, str]) -> None:

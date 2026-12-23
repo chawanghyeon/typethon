@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from typethon.codegen.c_types import c_function, c_name, ctype, drop, live_entry, mangle, prototype, variants, zero
 from typethon.codegen.enums import int_table, value_table
-from typethon.codegen.headers import BYTES_JSON, TEMPORAL_JSON, header
+from typethon.codegen.headers import BYTES_JSON, header
 from typethon.codegen.intrinsics import c_string, constant, number_constant
 from typethon.codegen.json_names import (
     checker,
@@ -24,7 +24,6 @@ from typethon.codegen.json_names import (
 from typethon.codegen.regex import UNICODE_TABLES, code_table, unicode_definition
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at
-from typethon.middle.datetimes import JSON_TEMPORALS, WRITTEN
 from typethon.middle.program import Enumeration
 from typethon.middle.regex_compile import compile_regex
 from typethon.middle.types import (
@@ -35,13 +34,13 @@ from typethon.middle.types import (
     JSONV,
     NAME_EMAIL,
     STR,
-    TIMEDELTA,
     ClassT,
     DictT,
     DynT,
     EnumT,
     FormatT,
     FrozenSetT,
+    JsonRules,
     ListT,
     LitT,
     NamedT,
@@ -55,6 +54,8 @@ from typethon.middle.types import (
     components,
     is_copy,
     opaque_number,
+    parted,
+    parts_of,
     present,
     show,
 )
@@ -84,7 +85,6 @@ KINDS: dict[type, str] = {
     DynT: "open",
     EnumT: "enum",
 }
-EXTERNAL: dict[Type, Callable[[Type], list[str]]] = {}
 PRELUDES: dict[Type, str] = {BYTES: BYTES_JSON}
 RAW = JSONV
 EXTRAS = DictT(STR, RAW)
@@ -111,10 +111,13 @@ EMPTY_CALLS = ("list", "dict", "set", "tuple")
 MISSING = object()
 
 
+def json_rules(t: Type) -> JsonRules | None:
+    return t.rules.json if isinstance(t, OpaqueT) else None
+
+
 def prelude_of(t: Type) -> str | None:
-    if isinstance(t, OpaqueT):
-        return None if t.rules.json is None else t.rules.json.header
-    return PRELUDES.get(t)
+    rules = json_rules(t)
+    return PRELUDES.get(t) if rules is None else rules.header
 
 
 def limits(c: Constraints) -> list[tuple[str, int | float | None]]:
@@ -129,22 +132,6 @@ def moded(t: Type, var: str, encoding: str, call: str) -> str:
     if not holds_bytes(t):
         return call
     return f"{{ int64_t was = {var}; {var} = {int(encoding == 'base64')}; {call} {var} = was; }}"
-
-
-def temporal_functions(t: Type) -> list[str]:
-    assert isinstance(t, NamedT)
-    write = f"char b[96]; int k = {WRITTEN[t.name]}; tt_dt_put_json(out, b, k);"
-    if t == TIMEDELTA:
-        write = f"if (tt_json_jsonable()) tt_dt_put_seconds(out, *v); else {{ {write} }}"
-    return [
-        define(read_head(t), f"return tt_dt_read_{t.name}(node, out, e, loc);"),
-        write_def(t, write),
-        text_def(t),
-    ]
-
-
-EXTERNAL.update(dict.fromkeys(JSON_TEMPORALS, temporal_functions))
-PRELUDES.update(dict.fromkeys(JSON_TEMPORALS, TEMPORAL_JSON))
 
 
 def dropped(t: Type, ptr: str) -> str:
@@ -317,15 +304,18 @@ class Codec:
         named = self.named_functions(t)
         if named is not None:
             return named
-        kind = KINDS.get(type(t))
+        kind = KINDS.get(type(t)) or ("tuple" if parted(t) else None)
         if kind is None:
             raise self.fail(f"{show(t)} cannot be read from or written as JSON")
         make: Callable[[Type], list[str]] = getattr(self, f"defs_{kind}")
         return [*make(t), text_def(t), *self.sequence_texts(t)]
 
     def named_functions(self, t: Type) -> list[str] | None:
-        if prelude_of(t) is not None or t in EXTERNAL:
-            return EXTERNAL[t](t) if t in EXTERNAL else []
+        rules = json_rules(t)
+        if rules is not None and rules.read:
+            return [*codec(t, rules.read, rules.write), text_def(t)]
+        if prelude_of(t) is not None:
+            return []
         if isinstance(t, ClassT) and is_url(t):
             return self.defs_url(t)
         found = {RAW: self.defs_raw, SECRET: self.defs_secret, NAME_EMAIL: self.defs_name_email}.get(t)
@@ -479,17 +469,18 @@ class Codec:
             f"else tt_fail(e, &at, node, TT_ET_MISSING); if (!got[{i}]) ok = false; }}"
         )
 
-    def defs_tuple(self, t: TupleT) -> list[str]:
-        n = len(t.elems)
-        blocks = " ".join(self.element_block(i, element) for i, element in enumerate(t.elems))
-        cleanup = released([(element, f"&r.f{i}") for i, element in enumerate(t.elems)])
+    def defs_tuple(self, t: Type) -> list[str]:
+        parts = parts_of(t)
+        n = len(parts)
+        blocks = " ".join(self.element_block(i, element) for i, element in enumerate(parts))
+        cleanup = released([(element, f"&r.f{i}") for i, element in enumerate(parts)])
         read = (
             f"{list_guard('TT_ET_TUPLE')} tt_v_floor(e, TT_LAX); {ctype(t)} r = {{0}}; bool ok = true, "
             f"got[{max(n, 1)}] = {{false}}; "
             f"{blocks} if (node->len > {n}) {{ tt_fail_tuple_long(e, loc, node, {n}, node->len); ok = false; }} "
             f"if (!ok) {{ {cleanup} return false; }} *out = r; return true;"
         )
-        items = f" {COMMA} ".join(f"{writer(element)}(out, &v->f{i});" for i, element in enumerate(t.elems))
+        items = f" {COMMA} ".join(f"{writer(element)}(out, &v->f{i});" for i, element in enumerate(parts))
         return codec(t, read, f"{LIST_OPEN} {self.each_item(items)} {LIST_CLOSE}")
 
     def member_block(self, t: UnionT, i: int, member: Type) -> str:
@@ -911,7 +902,7 @@ class Codec:
 
     def check_code(self, t: Type, c: Constraints) -> str:
         used = {n for n in (*NUMERIC, *DIGITS, *LENGTHS, "pattern") if getattr(c, n) is not None}
-        rules = t.rules.json if isinstance(t, OpaqueT) else None
+        rules = json_rules(t)
         allowed = rules.limits if rules is not None else ALLOWED.get(t) or (LENGTHS if type(t) in SIZES else ())
         stray = used - set(allowed)
         if stray:

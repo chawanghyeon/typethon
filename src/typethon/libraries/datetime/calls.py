@@ -1,0 +1,207 @@
+import ast
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import error_at, help_only
+from typethon.libraries.datetime.emit import DEFINED, c_name
+from typethon.libraries.datetime.table import (
+    ADVICE,
+    CONSTRUCTORS,
+    FORMAT_DIRECTIVES,
+    KEEP,
+    METHODS,
+    REJECTED,
+    STATICS,
+    STRPTIME_DIRECTIVES,
+    Param,
+    Signature,
+)
+from typethon.libraries.datetime.type import DATE, DATETIME, TIME, TIMEDELTA, TIMEZONE, TZINFO, ZONEINFO
+from typethon.middle.library import ANY_METHOD, CallCheck, Site
+from typethon.middle.types import FLOAT, INT, STR, Mode, OptT, Type, show
+from typethon.syntax.astutil import called_method, impure, is_none, placed, string_literal
+
+KIND_TYPES: dict[str, Type | None] = {
+    "int": INT,
+    "keep": INT,
+    "str": STR,
+    "date": DATE,
+    "time": TIME,
+    "datetime": DATETIME,
+    "timedelta": TIMEDELTA,
+    "number": None,
+}
+TIMEZONE_KINDS = ("tz", "keeptz")
+ZONE_MODES = {"tz": (1, 2), "keeptz": (2, 3)}
+LITERAL_FORMATS = {
+    "date.strftime": (0, FORMAT_DIRECTIVES),
+    "time.strftime": (0, FORMAT_DIRECTIVES),
+    "datetime.strftime": (0, FORMAT_DIRECTIVES),
+    "datetime.strptime": (1, STRPTIME_DIRECTIVES),
+}
+OMITTED = "keep"
+
+
+def unsupported_directive(text: str, allowed: frozenset[str]) -> str | None:
+    i = 0
+    while i < len(text) - 1:
+        if text[i] == "%":
+            if text[i + 1] not in allowed:
+                return text[i + 1]
+            i += 1
+        i += 1
+    return None
+
+
+def default_of(p: Param, at: ast.Call) -> ast.expr | None:
+    if p.kind == "keep":
+        return placed(ast.Constant(KEEP), at)
+    if p.kind == "keeptz":
+        return placed(ast.Constant(OMITTED), at)
+    return None if p.default is None else placed(ast.parse(p.default, mode="eval").body, at)
+
+
+def constant(value: int, at: ast.expr) -> ast.expr:
+    return placed(ast.Constant(value), at)
+
+
+def hidden_field(a: ast.expr, name: str) -> ast.expr:
+    return placed(ast.Attribute(a, name, ast.Load()), a)
+
+
+def width(p: Param) -> int:
+    return 2 if p.kind in TIMEZONE_KINDS else 1
+
+
+def expanded(site: Site, p: Param, a: ast.expr, op: str) -> list[ast.expr]:
+    if p.kind not in TIMEZONE_KINDS:
+        return [a]
+    if isinstance(a, ast.Constant) and a.value == OMITTED:
+        return [constant(0, a), constant(0, a)]
+    if is_none(a):
+        return [constant(0 if p.kind == "tz" else 1, a), constant(0, a)]
+    clock = op == "time" or op.startswith("time.")
+    return zone_read_in_place(site, p, a, clock) or zone_given(site, p, a, clock)
+
+
+def zone_given(site: Site, p: Param, a: ast.expr, clock: bool) -> list[ast.expr]:
+    zone = site.expr(a, None, Mode.READ)
+    fixed, named = ZONE_MODES[p.kind]
+    if zone == ZONEINFO and not clock:
+        return [constant(named, a), hidden_field(a, "$zone")]
+    if zone == TZINFO and not clock:
+        kind = hidden_field(site.read_twice(a), "$kind")
+        shifted = placed(ast.BinOp(kind, ast.Add(), constant(fixed - 1, a)), a)
+        return [shifted, hidden_field(a, "$value")]
+    if zone != TIMEZONE:
+        advice = help_only("test it with `is not None` first") if zone == OptT(TZINFO) and not clock else None
+        raise error_at(a, Code.INVALID_ARGUMENT_TYPE, zone_wanted(p, zone, clock), advice)
+    return [constant(fixed, a), hidden_field(a, "$offset")]
+
+
+def zone_read_in_place(site: Site, p: Param, a: ast.expr, clock: bool) -> list[ast.expr] | None:
+    if not isinstance(a, ast.Attribute) or a.attr != "tzinfo" or impure(a.value):
+        return None
+    owner = site.base_type(a.value)
+    if owner not in (DATETIME, TIME) or not isinstance(a.ctx, ast.Load) or (clock and owner != TIME):
+        return None
+    kind = "$tzkind" if p.kind == "tz" else "$tzkept"
+    again = site.read_twice(a.value)
+    return [called_method(again, kind, [], a), called_method(a.value, "$tzvalue", [], a)]
+
+
+def zone_wanted(p: Param, zone: Type, clock: bool) -> str:
+    names = "a timezone or None" if clock else "a timezone, a ZoneInfo or None"
+    return f"`{p.name}` must be {names}, got {show(zone)}"
+
+
+def require_numbers(kinds: list[Param], types: list[Type], flat: list[ast.expr]) -> None:
+    for p, t, a in zip(kinds, types, flat, strict=True):
+        if p.kind == "number" and t not in (INT, FLOAT):
+            raise error_at(a, Code.INVALID_ARGUMENT_TYPE, f"`{p.name}` must be an int or a float, got {show(t)}")
+
+
+def literal_format(op: str, flat: list[ast.expr]) -> None:
+    if op not in LITERAL_FORMATS:
+        return
+    index, allowed = LITERAL_FORMATS[op]
+    a = flat[index]
+    text = string_literal(a)
+    bad = None if text is None else unsupported_directive(text, allowed)
+    if bad is not None:
+        raise error_at(
+            a,
+            Code.INVALID_FORMAT,
+            f"typethon does not support the directive `%{bad}`, whose text differs between platforms",
+            help_only("use one of " + " ".join(f"%{c}" for c in sorted(allowed))),
+        )
+
+
+def passed(site: Site, e: ast.Call, sig: Signature, op: str, what: str) -> list[Type]:
+    site.bind(e, [(p.name, default_of(p, e)) for p in sig.params], what)
+    given = site.arguments.get(e, e.args)
+    site.arity(e, given, len(sig.params), what)
+    flat = [x for p, a in zip(sig.params, given, strict=True) for x in expanded(site, p, a, op)]
+    site.arguments[e] = flat
+    kinds = [p for p in sig.params for _ in range(width(p))]
+    types = site.args(e, [(KIND_TYPES.get(p.kind, INT), Mode.READ) for p in kinds], what)
+    require_numbers(kinds, types, flat)
+    literal_format(op, flat)
+    return types
+
+
+def written(op: str, count: int) -> str:
+    return f"{c_name(op)}({', '.join([*(f'{{{i}}}' for i in range(count)), '{line}'])})"
+
+
+def called(sig: Signature, op: str, what: str) -> CallCheck:
+    def check(site: Site, e: ast.Call, expected: Type | None) -> Type:
+        types = passed(site, e, sig, op, what)
+        site.template(e, written("timedelta_f" if op == "timedelta" and FLOAT in types else op, len(types)))
+        return sig.result
+
+    return check
+
+
+def method(sig: Signature, op: str, name: str) -> CallCheck:
+    def check(site: Site, e: ast.Call, expected: Type | None) -> Type:
+        site.lend_receiver(e)
+        types = passed(site, e, sig, op, f"`{name}`")
+        if op in DEFINED:
+            site.derive(e, op)
+        else:
+            site.template(e, written(op, len(types) + 1))
+        return sig.result
+
+    return check
+
+
+def rejected(op: str) -> CallCheck:
+    def check(site: Site, e: ast.Call, expected: Type | None) -> Type:
+        raise error_at(e.func, Code.UNRESOLVED_ATTRIBUTE, REJECTED[op], help_only(ADVICE[op]))
+
+    return check
+
+
+def unknown(owner: str) -> CallCheck:
+    def check(site: Site, e: ast.Call, expected: Type | None) -> Type:
+        assert isinstance(e.func, ast.Attribute)
+        message = f"`{owner}` has no method `{e.func.attr}` in typethon"
+        raise error_at(e.func, Code.UNRESOLVED_ATTRIBUTE, message)
+
+    return check
+
+
+def statics(owner: str) -> dict[str, CallCheck]:
+    given = {op: called(sig, op, f"`{op}`") for op, sig in STATICS.items()} | {op: rejected(op) for op in REJECTED}
+    return {op.partition(".")[2]: check for op, check in given.items() if op.partition(".")[0] == owner}
+
+
+def constructor(name: str) -> CallCheck:
+    return called(CONSTRUCTORS[name], name, f"`{name}`")
+
+
+def methods(owners: list[str]) -> dict[str, CallCheck]:
+    return {
+        **{op: method(sig, op, op.partition(".")[2]) for op, sig in METHODS.items()},
+        **{f"{owner}.{ANY_METHOD}": unknown(owner) for owner in owners},
+    }

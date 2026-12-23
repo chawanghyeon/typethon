@@ -38,6 +38,7 @@ from typethon.middle.types import (
     VarTupleT,
     falsy_when_empty,
     is_copy,
+    parts_of,
     zero_is_false,
 )
 
@@ -361,9 +362,8 @@ def set_operation(intrinsic: Intrinsic, types: list[Type], args: list[str], line
 
 
 def tuple_fields(t: Type, arg: str) -> list[tuple[Type, str]]:
-    assert isinstance(t, TupleT)
     access = f"({arg})." if is_copy(t) else f"({arg})->"
-    return [(e, f"{access}f{i}") for i, e in enumerate(t.elems)]
+    return [(e, f"{access}f{i}") for i, e in enumerate(parts_of(t))]
 
 
 def tuple_concat(types: list[Type], args: list[str], line: int) -> str:

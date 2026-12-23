@@ -11,7 +11,6 @@ from typethon.diagnostics.errors import (
     inside_library,
     replaced,
 )
-from typethon.middle.datetimes import TEMPORAL_IMPORTS
 from typethon.middle.library import Libraries
 from typethon.middle.types import KEY_KINDS
 from typethon.syntax.imports import Imported, imported_by
@@ -108,7 +107,7 @@ REJECTED = {
     "orjson": OWN_JSON,
     "ujson": OWN_JSON,
 }
-CORE_MODULES = ("copy", "datetime")
+CORE_MODULES = ("copy",)
 
 
 DEPRECATED_ALIASES = {"Dict": "dict", "List": "list", "Set": "set", "Tuple": "tuple"}
@@ -124,9 +123,7 @@ UNTYPED_ADVICE = (
 
 
 def importable(module: str, name: str, libraries: Libraries) -> bool:
-    return (
-        libraries.imports.get(name) == module or (module, name) in ALLOWED_IMPORTS | TEMPORAL_IMPORTS | LOWERED_IMPORTS
-    )
+    return libraries.imports.get(name) == module or (module, name) in ALLOWED_IMPORTS | LOWERED_IMPORTS
 
 
 def end_line(tree: ast.Module) -> int:
@@ -169,8 +166,9 @@ def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module, libr
         reason = UNSUPPORTED_IMPORTS[module, name]
         return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`: {reason}")
     given = {(m, n) for n, m in libraries.imports.items()} | ALLOWED_IMPORTS
-    names = [f"`{n}`" for m, n in sorted(given | TEMPORAL_IMPORTS | LOWERED_IMPORTS) if m == module]
-    listed = {*CORE_MODULES, *HASH_MODULES, *libraries.whole, *REWRITTEN_MODULES, *(m for m, _ in given)}
+    names = [f"`{n}`" for m, n in sorted(given | LOWERED_IMPORTS) if m == module]
+    plain = {*(m for m, _ in ALLOWED_IMPORTS), *libraries.homes.values()}
+    listed = {*CORE_MODULES, *HASH_MODULES, *libraries.standing, *REWRITTEN_MODULES, *plain}
     modules = [f"`{m}`" for m in sorted(listed)]
     provides = f"`{module}` provides {', '.join(names)}" if names else f"it has the modules {', '.join(modules)}"
     return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`; {provides}")

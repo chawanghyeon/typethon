@@ -56,21 +56,32 @@ class JsonRules:
     header: str
     limits: tuple[str, ...] = ()
     check: Callable[[Mapping[str, int | float | None]], str] | None = None
+    read: str = ""
+    write: str = ""
 
 
 @dataclass(frozen=True)
 class OpaqueRules:
+    c: str = ""
+    fields: Mapping[str, "Type"] = field(default_factory=dict)
     number: bool = False
-    binary: Callable[[ast.operator, "Type", "Type"], Step | None] = lambda op, left, right: None
+    falsy: bool = False
+    binary: Callable[[ast.operator, "Type", "Type"], Step | None] | None = None
     advice: str = ""
     unary: Callable[[ast.unaryop], Step | None] = lambda op: None
+    ordered: bool = True
     meets: tuple["Type", ...] = ()
     order: Callable[[str, "Type", "Type", str, str], str | None] = lambda op, left, right, a, b: None
+    fallible: Mapping[str, str] = field(default_factory=dict)
     conversion: Callable[[str, tuple["Type", ...]], Step | None] = lambda name, others: None
     attributes: Mapping[str, Step] = field(default_factory=dict)
+    properties: Mapping[str, str] = field(default_factory=dict)
+    holds: str = ""
     qualified: str = ""
     shown: str | None = None
+    formatter: str = ""
     json: JsonRules | None = None
+    outside: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -268,21 +279,6 @@ HIDDEN_TYPES = {
 }
 CATCH_ALL = "$any"
 INFERRED = Prim("the type its body gives")
-DATE = NamedT((INT,) * 3, "date", ("year", "month", "day"))
-TIME = NamedT((INT,) * 7, "time", ("hour", "minute", "second", "microsecond", "fold", "$aware", "$offset"))
-DATETIME = NamedT(
-    (INT,) * 11,
-    "datetime",
-    ("year", "month", "day", "hour", "minute", "second", "microsecond", "fold", "$aware", "$offset", "$zone"),
-)
-TIMEDELTA = NamedT((INT,) * 3, "timedelta", ("days", "seconds", "microseconds"))
-TIMEZONE = NamedT((INT,), "timezone", ("$offset",))
-ISOCALENDAR = NamedT((INT,) * 3, "IsoCalendarDate", ("year", "week", "weekday"))
-ZONEINFO = NamedT((INT,), "ZoneInfo", ("$zone",))
-TZINFO = NamedT((INT,) * 2, "tzinfo", ("$kind", "$value"))
-TEMPORALS: dict[str, NamedT] = {
-    t.name: t for t in (DATE, TIME, DATETIME, TIMEDELTA, TIMEZONE, ISOCALENDAR, ZONEINFO, TZINFO)
-}
 
 PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR, "bytes": BYTES}
 JSON_VALUE = "JsonValue"
@@ -416,12 +412,26 @@ def searchable(t: Type) -> bool:
     return made_of(t, KEYS, ListT | TupleT | UnionT | FrozenSetT)
 
 
-def temporal(t: Type) -> TypeGuard[NamedT]:
-    return isinstance(t, NamedT) and TEMPORALS.get(t.name) == t
+def named_fields(t: Type) -> Mapping[str, Type]:
+    if isinstance(t, NamedT):
+        return dict(zip(t.names, t.elems, strict=True))
+    return t.rules.fields if isinstance(t, OpaqueT) else {}
+
+
+def parts_of(t: Type) -> tuple[Type, ...]:
+    return t.elems if isinstance(t, TupleT) else tuple(named_fields(t).values())
+
+
+def parted(t: Type) -> bool:
+    return isinstance(t, TupleT) or is_record(t)
+
+
+def is_record(t: Type) -> TypeGuard[OpaqueT]:
+    return isinstance(t, OpaqueT) and bool(t.rules.fields)
 
 
 def ordered(t: Type) -> bool:
-    return t not in (TIMEZONE, ZONEINFO, TZINFO) and made_of(t, ORDERED, ListT | TupleT)
+    return made_of(t, ORDERED, ListT | TupleT) and not (isinstance(t, OpaqueT) and not t.rules.ordered)
 
 
 def shares(item: Type) -> bool:
@@ -520,11 +530,15 @@ def copy_call(t: Type, text: str) -> str:
 
 
 def sized(t: Type) -> bool:
-    return t in TEXTS or (isinstance(t, ListT | DictT | SetT | TupleT) and not temporal(t))
+    return t in TEXTS or isinstance(t, ListT | DictT | SetT | TupleT)
 
 
 def opaque_rules(left: Type, right: Type) -> OpaqueRules | None:
     return next((t.rules for t in (left, right) if isinstance(t, OpaqueT)), None)
+
+
+def combined_by(rules: OpaqueRules | None, op: ast.operator, left: Type, right: Type) -> Step | None:
+    return None if rules is None or rules.binary is None else rules.binary(op, left, right)
 
 
 def opaque_number(t: Type) -> TypeGuard[OpaqueT]:
@@ -536,7 +550,7 @@ def equal_number(t: Type) -> bool:
 
 
 def zero_is_false(t: Type) -> bool:
-    return t in (*NUMBERS, TIMEDELTA) or opaque_number(t)
+    return t in NUMBERS or (isinstance(t, OpaqueT) and (t.rules.number or t.rules.falsy))
 
 
 def falsy_when_empty(t: Type) -> bool:
@@ -661,7 +675,7 @@ def json_shaped(t: Type, records: Container[str]) -> bool:
     if isinstance(t, EnumT):
         return True
     if isinstance(t, Prim):
-        return plain(t) in SCALARS
+        return plain(t) in SCALARS or (parted(t) and all(json_shaped(part, records) for part in parts_of(t)))
     if isinstance(t, ClassT):
         return not isinstance(t, ParamT) and (t == JSONV or t.name in records)
     if isinstance(t, ListT | SetT | OptT | TupleT | UnionT | DictT):
@@ -778,7 +792,8 @@ def union_member(t: UnionT, cls: str) -> int | None:
 
 
 def runtime_lineage(t: Type) -> list[str]:
-    return [runtime_class(t), *(["int"] if t == BOOL else ["tuple"] if isinstance(t, NamedT) else [])]
+    tuple_kind = isinstance(t, NamedT) or bool(named_fields(t))
+    return [runtime_class(t), *(["int"] if t == BOOL else ["tuple"] if tuple_kind else [])]
 
 
 def ambiguity(a: Type, b: Type, bases: dict[str, str]) -> tuple[str, str] | None:

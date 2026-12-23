@@ -25,7 +25,6 @@ from typethon.middle.types import (
     json_native,
     json_shaped,
     present,
-    temporal,
 )
 from typethon.syntax.astutil import parsed_at
 from typethon.typeck.choices import Again
@@ -63,7 +62,7 @@ class AnyConversions(CheckContext):
             return not (enum.mixin or enum.prints_value)
         if isinstance(t, ClassT):
             return t != JSONV and not self.classes[t.name].typed and not t.name.startswith("_")
-        return temporal(t) or t == BYTES or isinstance(t, SetT | OpaqueT) or self.distinct_of(t) is not None
+        return t == BYTES or isinstance(t, SetT | OpaqueT) or self.distinct_of(t) is not None
 
     def loosened(self, e: ast.expr) -> bool:
         return span_of(e) in self.choices.loose - self.choices.strict

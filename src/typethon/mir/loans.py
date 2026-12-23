@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from typethon.middle.types import ClassT, ClosureT, DynT, Fields, FnT, IterT, TupleT, holds_loans
+from typethon.middle.types import ClassT, ClosureT, DynT, Fields, FnT, IterT, holds_loans, parted
 from typethon.mir.body import (
     BasicBlock,
     Body,
@@ -80,7 +80,7 @@ def place_text(body: Body, place: Place, fields: Fields) -> str:
         if isinstance(proj, Index):
             index = body.locals[proj.local]
             text = index.element or f"{text}[{index.text}]"
-        elif isinstance(ty, TupleT) and isinstance(proj, Field):
+        elif parted(ty) and isinstance(proj, Field):
             text += f"[{proj.name}]"
         elif isinstance(ty, ClassT | DynT) and isinstance(proj, Field):
             text += f".{proj.name}"

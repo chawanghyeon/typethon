@@ -1,8 +1,7 @@
 import ast
 
 from typethon.diagnostics.errors import Span, span_of
-from typethon.middle.datetimes import binary, c_name
-from typethon.middle.program import SET_OPERATORS, Destructure, Extern, Inline, Intrinsic
+from typethon.middle.program import SET_OPERATORS, Destructure, Inline, Intrinsic
 from typethon.middle.types import (
     INT,
     TEXTS,
@@ -12,11 +11,9 @@ from typethon.middle.types import (
     Kind,
     ListT,
     Mode,
-    OpaqueT,
     SetT,
     Type,
     is_copy,
-    temporal,
 )
 from typethon.mir.body import Assign, BinaryOp, Copy, Drop, Field, Index, Keep, Move, Operand, Place, RefKind, Use
 from typethon.mir.build_calls import call_expr
@@ -31,6 +28,7 @@ from typethon.mir.build_places import (
     into,
     is_stored,
     keyed_call,
+    library_binary,
     local_named,
     operand_of,
     owner_of,
@@ -63,9 +61,9 @@ def changed_in_place(op: ast.operator, t: Type) -> bool:
 def rebinding(s: ast.AugAssign, t: Type, given: Type) -> Intrinsic | Inline:
     if isinstance(t, SetT):
         return SET_OPERATORS[type(s.op)][0]
-    step = t.rules.binary(s.op, t, given) if isinstance(t, OpaqueT) else None
-    if step is not None:
-        return Inline(step[1])
+    library = library_binary(s.op, t, given)
+    if library is not None:
+        return library
     return Intrinsic.REPEAT if isinstance(s.op, ast.Mult) else concatenation(t)
 
 
@@ -210,9 +208,9 @@ def stmt_AugAssign(b: BodyBuilder, s: ast.AugAssign) -> None:
         old = b.temp(t, s.target)
         b.push(Assign(Place(old), Use(Copy(dest)), where))
         v = guarded_operand(b, s.value, guard)
-        found = binary(s.op, t, read_type(b, s.value)) if temporal(t) else None
-        if found is not None:
-            b.emit_call(Extern(c_name(found[0])), [Copy(Place(old)), v], dest, None, where)
+        library = library_binary(s.op, t, read_type(b, s.value))
+        if library is not None:
+            b.emit_call(library, [Copy(Place(old)), v], dest, None, where)
         else:
             if (t, read_type(b, s.value)) == (INT, INT):
                 guard_int(b, op_name(s.op), (Copy(Place(old)), v), s, where)

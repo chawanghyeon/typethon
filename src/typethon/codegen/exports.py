@@ -1,7 +1,8 @@
 import ast
+from collections.abc import Iterable
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, error_at, help_only
+from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.program import Func, ParamKind, Program, public
 from typethon.middle.special import SPECIAL
 from typethon.middle.types import (
@@ -24,7 +25,6 @@ from typethon.middle.types import (
     components,
     made_of,
     show,
-    temporal,
 )
 
 MIRRORED = (INT, BOOL)
@@ -103,17 +103,22 @@ def constant_default(e: ast.expr) -> bool:
     return isinstance(e, ast.Constant) or (isinstance(e, ast.Tuple) and all(map(constant_default, e.elts)))
 
 
-def holds_temporal(t: Type) -> bool:
-    return temporal(t) or any(holds_temporal(c) for c in components(t))
+def kept_outside(t: Type) -> tuple[str, str] | None:
+    if isinstance(t, OpaqueT):
+        return t.rules.outside
+    return next(filter(None, map(kept_outside, components(t))), None)
 
 
-def temporal_error(node: ast.AST, what: str) -> CompileError:
-    return error_at(
-        node,
-        Code.INVALID_EXPORT,
-        f"{what} holds a date or time, and Python cannot take or return one in an extension module yet",
-        help_only("pass an ISO 8601 `str` across, and read it with `fromisoformat` inside"),
-    )
+def require_crossing(types: Iterable[Type], node: ast.AST, what: str) -> None:
+    kept = next(filter(None, map(kept_outside, types)), None)
+    if kept is not None:
+        held, advice = kept
+        raise error_at(
+            node,
+            Code.INVALID_EXPORT,
+            f"{what} holds {held}, and Python cannot take or return one in an extension module yet",
+            help_only(advice),
+        )
 
 
 def reject_typed(prog: Program, t: ClassT) -> None:
@@ -126,15 +131,9 @@ def reject_typed(prog: Program, t: ClassT) -> None:
         )
 
 
-def reject_temporal_fields(prog: Program, t: ClassT) -> None:
-    if any(holds_temporal(ft) for ft in prog.classes[t.name].fields.values()):
-        raise temporal_error(prog.classes[t.name].node, f"`{t.name}`")
-
-
 def signature_types(funcs: list[Func]) -> list[Type]:
     for f in funcs:
-        if any(holds_temporal(t) for t in [*(p.type for p in f.params), f.ret]):
-            raise temporal_error(f.node, f"`{f.name}`")
+        require_crossing([*(p.type for p in f.params), f.ret], f.node, f"`{f.name}`")
         lent = next((p.name for p in f.params if isinstance(p.type, FnT | BoxFnT)), None)
         if lent is not None:
             raise error_at(
@@ -262,7 +261,7 @@ def crossing(prog: Program, funcs: list[Func]) -> list[Type]:
             )
         if isinstance(t, ClassT):
             reject_typed(prog, t)
-            reject_temporal_fields(prog, t)
+            require_crossing(prog.classes[t.name].fields.values(), prog.classes[t.name].node, f"`{t.name}`")
             parts = [*prog.classes[t.name].fields.values(), *signature_types(constructed_by(prog, t))]
         for part in parts:
             visit(part, node)

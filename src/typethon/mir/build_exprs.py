@@ -3,8 +3,7 @@ from collections.abc import Callable, Sequence
 from functools import partial
 
 from typethon.diagnostics.errors import Span, span_of
-from typethon.middle.datetimes import binary, c_name, ordering, unary
-from typethon.middle.program import SET_OPERATORS, UNFINISHED, Extern, Inline, Intrinsic
+from typethon.middle.program import SET_OPERATORS, UNFINISHED, Inline, Intrinsic
 from typethon.middle.special import recurses, runs_user_code
 from typethon.middle.types import (
     BOOL,
@@ -15,7 +14,6 @@ from typethon.middle.types import (
     NONE,
     STR,
     TEXTS,
-    ZONEINFO,
     ClassT,
     DictT,
     DynT,
@@ -29,8 +27,7 @@ from typethon.middle.types import (
     Type,
     UnionT,
     class_name,
-    opaque_rules,
-    temporal,
+    parts_of,
 )
 from typethon.middle.web_model import parametrized
 from typethon.mir.body import (
@@ -64,6 +61,7 @@ from typethon.mir.build_places import (
     hold_twins,
     holding_of,
     into,
+    library_binary,
     operand_of,
     outlives_owner,
     place_of,
@@ -84,26 +82,24 @@ IDENTITY = {"Is": "Eq", "IsNot": "NotEq"}
 Side = tuple[Operand, Type]
 
 
-def operator_target(op: ast.operator, left: Type, right: Type) -> Intrinsic | Extern | Inline | None:
+def operator_target(op: ast.operator, left: Type, right: Type) -> Intrinsic | Inline | None:
     if isinstance(left, SetT):
         return SET_OPERATORS[type(op)][0]
-    rules = opaque_rules(left, right)
-    step = None if rules is None else rules.binary(op, left, right)
-    if step is not None:
-        return Inline(step[1])
-    if temporal(left) or temporal(right):
-        found = binary(op, left, right)
-        return None if found is None else Extern(c_name(found[0]))
+    library = library_binary(op, left, right)
+    if library is not None:
+        return library
     joins = isinstance(op, ast.Add) and (left in TEXTS or isinstance(left, ListT | TupleT))
     return concatenation(left) if joins else None
 
 
-def library_unary(op: ast.unaryop, t: Type) -> Extern | Inline | None:
+def library_unary(op: ast.unaryop, t: Type) -> Inline | None:
     step = t.rules.unary(op) if isinstance(t, OpaqueT) else None
-    if step is not None:
-        return Inline(step[1])
-    found = unary(op, t) if temporal(t) else None
-    return None if found is None else Extern(c_name(found[0]))
+    return None if step is None else Inline(step[1])
+
+
+def library_order(name: str, t: Type) -> Inline | None:
+    c = t.rules.fallible.get(name) if isinstance(t, OpaqueT) else None
+    return None if c is None else Inline(c)
 
 
 def into_Constant(b: BodyBuilder, e: ast.Constant, dest: Place) -> None:
@@ -178,12 +174,10 @@ def into_Attribute(b: BodyBuilder, e: ast.Attribute, dest: Place) -> None:
     elif enum_read(b, e):
         read = Intrinsic.ENUM_NAME if e.attr == "name" else Intrinsic.ENUM_VALUE
         b.emit_call(read, [operand_of(b, e.value)], dest, None, span_of(e))
-    elif isinstance(held := type_of(b, e.value), OpaqueT):
+    elif isinstance(held := type_of(b, e.value), OpaqueT) and e.attr not in held.rules.fields:
         b.emit_call(Inline(held.rules.attributes[e.attr][1]), [operand_of(b, e.value)], dest, None, span_of(e))
     elif type_of(b, e.value) == EXCEPTION:
         b.emit_call(EXCEPTION_ATTRIBUTES[e.attr], [operand_of(b, e.value)], dest, None, span_of(e))
-    elif type_of(b, e.value) == ZONEINFO and e.attr == "key":
-        b.emit_call(Extern(c_name("zoneinfo_key")), [operand_of(b, e.value)], dest, None, span_of(e))
     else:
         into_Name(b, e, dest)
 
@@ -230,9 +224,8 @@ def lent_slice_into(b: BodyBuilder, e: ast.Subscript, dest: Place) -> None:
 def tuple_slice_into(b: BodyBuilder, e: ast.Subscript, dest: Place) -> None:
     whole = address(b, e.value)
     t = b.prog.types[e.value]
-    assert isinstance(t, TupleT)
-    kept = b.prog.tuple_slices[e]
-    aggregate(b, e, [moved(whole.project(Field(str(i))), t.elems[i], span_of(e)) for i in kept], dest)
+    parts, kept = parts_of(t), b.prog.tuple_slices[e]
+    aggregate(b, e, [moved(whole.project(Field(str(i))), parts[i], span_of(e)) for i in kept], dest)
 
 
 def into_BinOp(b: BodyBuilder, e: ast.BinOp, dest: Place) -> None:
@@ -308,9 +301,9 @@ def equality_raises(b: BodyBuilder, left: Type, right: Type) -> bool:
 def compare_into(b: BodyBuilder, name: str, sides: tuple[Side, Side], dest: Place, e: ast.Compare) -> None:
     (left, left_type), (right, right_type) = sides
     where = span_of(e)
-    ordered_by = ordering(name, right_type)
-    if ordered_by is not None:
-        b.emit_call(Extern(c_name(ordered_by)), [left, right], dest, None, where)
+    library = library_order(name, right_type)
+    if library is not None:
+        b.emit_call(library, [left, right], dest, None, where)
         return
     if name in ("Eq", "NotEq") and equality_raises(b, left_type, right_type):
         equal = Place(b.temp(BOOL, e))

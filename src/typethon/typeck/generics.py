@@ -26,6 +26,8 @@ from typethon.middle.types import (
     VarTupleT,
     components,
     immutable,
+    parted,
+    parts_of,
     show,
 )
 from typethon.resolve.resolve import defined_before, inline_class_body
@@ -364,8 +366,8 @@ class Generics(Collector):
             if not isinstance(got, VarTupleT):
                 raise self.mismatch(ann, got, at)
             self.unify(parts[0], got.elem, bound, at)
-        elif isinstance(got, TupleT) and len(got.elems) == len(parts):
-            for part, t in zip(parts, got.elems, strict=True):
+        elif parted(got) and len(parts_of(got)) == len(parts):
+            for part, t in zip(parts, parts_of(got), strict=True):
                 self.unify(part, t, bound, at)
         else:
             raise self.mismatch(ann, got, at)

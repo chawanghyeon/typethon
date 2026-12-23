@@ -25,7 +25,6 @@ STREAMS = "aio/streams.h"
 LISTEN = "aio/listen.h"
 LOOP_SIGNALS = "aio/signals.h"
 CHILDREN = "aio/children.h"
-TEMPORAL_JSON = "json/datetime_json.h"
 EXTENSION = "core/extension.h"
 UNICODE = "objects/unicode.h"
 SIGNALS = "system/signals.h"
@@ -39,12 +38,6 @@ MODELS = "json/models.h"
 DETAILS = "json/details.h"
 WEBURL = "server/weburl.h"
 EMAIL = ("text/email.h", "text/email_check.h")
-TEMPORAL = ("tt_N_date", "tt_N_time", "tt_N_IsoCalendarDate", "tt_N_ZoneInfo")
-NATIVE = {
-    "time/zoneinfo.h": TEMPORAL,
-    "time/datetime.h": TEMPORAL,
-    "time/datetime_text.h": TEMPORAL,
-}
 BYTES_JSON = "json/bytes_json.h"
 TEMPLATES = ("objects/list.h", "objects/set.h")
 SQLITE = "system/sqlite.h"
@@ -67,10 +60,6 @@ SECTION = "//// "
 
 def header(name: str) -> str:
     return files("typethon").joinpath("runtime", name).read_text()
-
-
-def native_headers(text: str) -> list[str]:
-    return [header(name) for name, markers in NATIVE.items() if any(marker in text for marker in markers)]
 
 
 @cache

@@ -2,7 +2,6 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.middle.datetimes import binary, unary
 from typethon.middle.program import SET_OPERATORS, Intrinsic, Rewrite
 from typethon.middle.special import BINARY, REFLECTED, UNARY
 from typethon.middle.types import (
@@ -28,15 +27,17 @@ from typethon.middle.types import (
     Type,
     UnionT,
     VarTupleT,
+    combined_by,
     copied_items,
     hashable,
     member_help,
     opaque_rules,
     ordered,
+    parted,
+    parts_of,
     plain,
     shared_items,
     show,
-    temporal,
     wrapped_by,
 )
 from typethon.syntax.astutil import empty_set, is_none, placed, source_text, stands_for, write_as
@@ -98,7 +99,7 @@ def contains(container: Type, item: Type) -> bool:
         return item == container or (container == BYTES and item == INT)
     if isinstance(container, ListT):
         return found_by_equality(container.elem, item)
-    return isinstance(container, TupleT) and all(found_by_equality(e, item) for e in container.elems)
+    return parted(container) and all(found_by_equality(e, item) for e in parts_of(container))
 
 
 def sought(container: Type) -> Type | None:
@@ -151,11 +152,17 @@ def gives_float(op: ast.operator, node: ast.AST) -> bool:
 
 
 def combined_opaque(rules: OpaqueRules, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
-    step = rules.binary(op, left, right)
+    step = combined_by(rules, op, left, right)
     if step is None:
         message = f"unsupported operand types {show(left)} and {show(right)}"
-        raise error_at(node, Code.UNSUPPORTED_OPERATOR, message, help_only(rules.advice))
+        advice = help_only(rules.advice) if rules.advice else None
+        raise error_at(node, Code.UNSUPPORTED_OPERATOR, message, advice)
     return step[0]
+
+
+def unadvised(left: Type, right: Type) -> OpaqueRules | None:
+    held = [t.rules for t in (left, right) if isinstance(t, OpaqueT)]
+    return next((rules for rules in held if rules.binary is not None and not rules.advice), None)
 
 
 class Operators(CheckContext):
@@ -211,8 +218,6 @@ class Operators(CheckContext):
         if called is not None:
             return called
         require_value(t, e)
-        if temporal(t) and unary(e.op, t) is not None:
-            return t
         step = t.rules.unary(e.op) if isinstance(t, OpaqueT) else None
         if step is not None:
             return step[0]
@@ -224,8 +229,9 @@ class Operators(CheckContext):
         return self.compare(e)
 
     def binop_type(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
-        if temporal(left) or temporal(right):
-            return self.temporal_operands(op, left, right, node)
+        rules = unadvised(left, right)
+        if rules is not None:
+            return combined_opaque(rules, op, left, right, node)
         return self.value_binop_type(op, left, right, node)
 
     def value_binop_type(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
@@ -261,12 +267,6 @@ class Operators(CheckContext):
             f"unsupported operator for {show(left)}",
             stands if isinstance(left, ParamT) else None,
         )
-
-    def temporal_operands(self, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
-        found = binary(op, left, right)
-        if found is None:
-            raise error_at(node, Code.UNSUPPORTED_OPERATOR, f"unsupported operand types {show(left)} and {show(right)}")
-        return found[1]
 
     def merged(self, t: DictT, node: ast.AST) -> Type:
         operands: list[ast.expr] = []

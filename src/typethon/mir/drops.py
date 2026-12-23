@@ -1,6 +1,6 @@
 import dataclasses
 
-from typethon.middle.types import BOOL, ClassT, Fields, IterT, Kind, OptT, TupleT, Type, is_copy
+from typethon.middle.types import BOOL, ClassT, Fields, IterT, Kind, OptT, Type, is_copy, parted, parts_of
 from typethon.mir.body import (
     Assign,
     Await,
@@ -154,8 +154,8 @@ class DropElaborator:
 
     def members(self, path: Path) -> list[tuple[str, Type]]:
         ty = place_type(self.body, path_place(path), self.fields)
-        if isinstance(ty, TupleT):
-            return [(str(i), e) for i, e in enumerate(ty.elems)]
+        if parted(ty):
+            return [(str(i), e) for i, e in enumerate(parts_of(ty))]
         if isinstance(ty, OptT):
             return [("val", ty.inner)]
         assert isinstance(ty, ClassT)

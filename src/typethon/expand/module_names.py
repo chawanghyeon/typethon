@@ -10,15 +10,15 @@ from typethon.syntax.imports import Imported, imports_in, is_emptied, table_of, 
 from typethon.syntax.scopes import Shadowing
 from typethon.validate.imports import DEPRECATED_ALIASES, deprecated_alias, importable, unavailable_import
 
-MODULES = ("abc", "collections.abc", "dataclasses", "enum", "typing", "zoneinfo")
+MODULES = ("abc", "collections.abc", "dataclasses", "enum", "typing")
 Member = tuple[str, str]
 
 
 def moves(i: Imported, libraries: Libraries) -> bool:
     known = (*MODULES, *libraries.modules)
     if i.whole:
-        return i.module in known
-    return i.absolute and i.renamed and i.module in (*known, "datetime") and importable(i.module, i.name, libraries)
+        return i.module in known and i.module not in libraries.standing
+    return i.absolute and i.renamed and i.module in known and importable(i.module, i.name, libraries)
 
 
 class Imports:

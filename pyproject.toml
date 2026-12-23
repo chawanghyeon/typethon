@@ -277,6 +277,20 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "typethon.libraries.datetime has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.datetime"]
+layers = [
+    "library",
+    "names",
+    "calls",
+    "emit",
+    "table",
+    "type",
+]
+
+[[tool.importlinter.contracts]]
 name = "typethon.libraries.decimal has no import cycle"
 type = "layers"
 exhaustive = true
@@ -340,7 +354,6 @@ exhaustive = true
 containers = ["typethon.middle"]
 layers = [
     "conversions",
-    "datetimes",
     "modes",
     "contracts",
     "special",
@@ -477,6 +490,7 @@ layers = [
     "configparser",
     "contextlib",
     "csv",
+    "datetime",
     "decimal",
     "fastapi",
     "functools",
@@ -807,7 +821,6 @@ layers = [
     "inferred_params",
     "narrow",
     "never_returns",
-    "temporals",
     "methods",
     "files",
     "byte_methods",

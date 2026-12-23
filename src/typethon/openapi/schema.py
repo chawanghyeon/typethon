@@ -33,7 +33,6 @@ from typethon.middle.types import (
     UnionT,
     components,
     show,
-    temporal,
     without_none,
 )
 from typethon.middle.url_types import is_url, rule_of
@@ -99,7 +98,7 @@ def title_of(name: str) -> str:
 
 
 def leaf_name(t: Type) -> str:
-    return t.name.rsplit(".", 1)[-1] if isinstance(t, Prim | ClassT | DynT | EnumT) or temporal(t) else ""
+    return t.name.rsplit(".", 1)[-1] if isinstance(t, Prim | ClassT | DynT | EnumT) else ""
 
 
 def is_model_ref(t: Type) -> bool:
@@ -109,7 +108,7 @@ def is_model_ref(t: Type) -> bool:
 
 
 def is_record(t: Type) -> TypeGuard[NamedT]:
-    return isinstance(t, NamedT) and not temporal(t)
+    return isinstance(t, NamedT)
 
 
 def needs_title(t: Type) -> bool:

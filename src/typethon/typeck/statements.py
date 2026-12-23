@@ -46,6 +46,7 @@ from typethon.middle.types import (
     immutable,
     is_copy,
     members_of,
+    parts_of,
     present,
     shared_items,
     show,
@@ -257,7 +258,7 @@ class Statements(CheckContext):
     def unpacked_fields(self, s: ast.Assign, t: Type) -> tuple[Type, ...]:
         if isinstance(t, ClassT) and s in self.unpacked:
             return tuple(self.classes[t.name].fields.values())
-        return t.elems if isinstance(t, TupleT) else ()
+        return parts_of(t)
 
     def target_type(self, target: ast.expr) -> Type | None:
         if isinstance(target, ast.Name):

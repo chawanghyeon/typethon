@@ -212,6 +212,7 @@ class Diagnostics:
         self.renames: dict[str, str] = {}
         self.tops: dict[int, FileTop] = {}
         self.homes: dict[str, str] = {}
+        self.origins: dict[str, str] = {}
         self.modules: frozenset[str] = frozenset()
 
     def anchored(self, d: Diagnostic, file: int | None) -> Diagnostic:

@@ -6,15 +6,11 @@ from typethon.middle.program import Intrinsic
 from typethon.middle.types import (
     BOOL,
     BYTES,
-    DATE,
-    DATETIME,
     EXCEPTION,
     FLOAT,
     INT,
     NUMBERS,
     STR,
-    TIME,
-    TIMEDELTA,
     ListT,
     OpaqueT,
     Prim,
@@ -31,7 +27,6 @@ REDUCIBLE: dict[str, tuple[Prim, ...]] = {
     "all": (BOOL,),
 }
 
-ORDERED_TEMPORALS = (DATE, TIME, DATETIME, TIMEDELTA)
 C_INT_CHR = sys.version_info < (3, 13)
 STR_PREDICATES = (
     "isalpha",
@@ -111,12 +106,6 @@ CONVERSIONS: dict[tuple[Intrinsic, *tuple[Type, ...]], Conversion] = {
         (Intrinsic(name), t, t): Conversion(t, f"tt_{name}_{t.name}({{0}}, {{1}})")
         for name in ("min", "max")
         for t in REDUCIBLE[name]
-    },
-    (Intrinsic.ABS, TIMEDELTA): Conversion(TIMEDELTA, "tt_dt_abs_timedelta({0}, {line})"),
-    **{
-        (Intrinsic(name), t, t): Conversion(t, f"tt_dt_{name}_{t.name}({{0}}, {{1}}, {{line}})")
-        for name in ("min", "max")
-        for t in ORDERED_TEMPORALS
     },
     (Intrinsic.DIVMOD, INT, INT): Conversion(
         TupleT((INT, INT)), "(({result}){{tt_floordiv({0}, {1}), tt_mod({0}, {1})}})", "FloorDiv"

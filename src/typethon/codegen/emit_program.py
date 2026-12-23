@@ -11,6 +11,7 @@ from typethon.codegen.c_types import (
     equality_functions,
     exception_code,
     is_boxed,
+    key_functions,
     list_functions,
     mangle,
     opt_functions,
@@ -40,14 +41,12 @@ from typethon.codegen.headers import (
     STREAMS,
     SYNC,
     header,
-    native_headers,
 )
 from typethon.codegen.models import model_functions
 from typethon.codegen.regex import pattern_functions
 from typethon.codegen.sets import set_functions, shared_functions
 from typethon.codegen.unicode import definitions
 from typethon.codegen.vtables import vtable_functions, vtable_instances, vtable_types
-from typethon.middle.datetimes import optional_definitions
 from typethon.middle.library import Emitted, Libraries, Support
 from typethon.middle.program import INIT, Extern, Intrinsic, Program
 from typethon.middle.special import method_of
@@ -65,7 +64,6 @@ from typethon.middle.types import (
     VarTupleT,
     components,
     printable,
-    temporal,
 )
 from typethon.middle.version import PYTHON
 from typethon.mir.body import (
@@ -131,7 +129,7 @@ def pow10_table() -> str:
 
 def assembled(definitions: list[str], functions: list[str], libraries: Libraries, includes: list[str]) -> str:
     text = "\n".join([*definitions, *functions])
-    native = [*map(header, [*libraries.headers(text), *includes]), *native_headers(text)]
+    native = [header(name) for name in [*libraries.headers(text), *includes]]
     at = definitions.index(header(RUNTIME[-1])) + 1
     definitions[at:at] = [part for part in native if part not in definitions]
     return "\n".join([*definitions, *functions]) + "\n"
@@ -224,11 +222,11 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     vt_typedefs, vt_structs = vtable_types(prog, named)
     plain = [t for t in lists if not isinstance(t, VarTupleT)]
     fn_types, fn_structs = function_structs(prog, bodies, found.fns)
-    out += [f"typedef struct {ctype(t)} {ctype(t)};" for t in [*plain, *values, *fn_types] if not temporal(t)]
+    out += [f"typedef struct {ctype(t)} {ctype(t)};" for t in [*plain, *values, *fn_types]]
     out += [line for t in found.fns for line in box_typedefs(t)]
     out += vt_typedefs
     out += [f"struct {ctype(t)} {{ {ctype(t.elem)} *data; int64_t len; int64_t cap; }};" for t in plain]
-    out += vt_structs + [struct_def(prog, t) for t in values if not temporal(t)] + fn_structs
+    out += vt_structs + [struct_def(prog, t) for t in values] + fn_structs
     lesser, equal = user_less(prog), user_equal(prog)
     helpers = [exception_functions(prog), class_functions(prog), *(list_functions(t, equal, lesser) for t in lists)]
     helpers += [
@@ -238,11 +236,17 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
         shared_functions() if sets else [],
     ]
     boxed = prog.boxed()
-    helpers += [opt_functions(t, is_boxed(t, boxed)) for t in opts]
-    helpers += [*map(tuple_functions, tuples), *map(order_functions, [*lists, *tuples]), *map(box_functions, found.fns)]
+    helpers += [
+        *(opt_functions(t, is_boxed(t, boxed)) for t in opts),
+        *map(key_functions, found.records),
+        *map(tuple_functions, tuples),
+        *map(order_functions, [*lists, *tuples]),
+        *map(box_functions, found.fns),
+    ]
     helpers += [*map(union_functions, found.unions), FOLD_DEFS]
     enums = [EnumT(name) for name in prog.enums]
-    helpers += [shown_functions(t) for t in [STR, BYTES, EXCEPTION, *enums, *lists, *values, *frozens] if printable(t)]
+    visible = [STR, BYTES, EXCEPTION, *enums, *found.records, *lists, *values, *frozens]
+    helpers += [shown_functions(t) for t in visible if printable(t)]
     helpers += [enum_functions(e) for e in prog.enums.values()]
     wrapped = class_equality(prog)
     helpers += [equality_functions(t, prog.compared(), wrapped) for t in [*values, *lists, *frozens]]
@@ -256,7 +260,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     models = model_functions(prog, bodies, [use for e in emitters for use in e.json])
     models += [*support.parts, *pattern_functions(prog, functions), *derived_functions(emitters)]
     unicode = definitions(set().union(reprs, {"repr"} if models else (), *(e.unicode for e in emitters)))
-    helpers += [optional_definitions(ctype, mangle)]
+    helpers += [list(dict.fromkeys(text for e in emitters for text in e.helpers))]
     init = named.get(INIT)
     tail = main_function(prog, models, libraries) if glue is None else glue
     statics = module_values(init)

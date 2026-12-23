@@ -10,17 +10,30 @@ from typethon.middle.types import (
     EnumT,
     Mode,
     OpaqueT,
-    TupleT,
     Type,
     UnionT,
     member_help,
+    parted,
     printable,
     show,
-    temporal,
 )
-from typethon.syntax.astutil import source_text
+from typethon.syntax.astutil import called_method, placed, source_text
 from typethon.typeck.context import CheckContext
-from typethon.typeck.temporals import literal_spec
+
+
+def literal_spec(spec: ast.expr | None) -> str:
+    if spec is None:
+        return ""
+    assert isinstance(spec, ast.JoinedStr)
+    if not all(isinstance(p, ast.Constant) for p in spec.values):
+        raise error_at(spec, Code.INVALID_FORMAT, "a format spec cannot contain `{...}`")
+    return "".join(str(p.value) for p in spec.values if isinstance(p, ast.Constant))
+
+
+def format_by_method(v: ast.FormattedValue, method: str) -> None:
+    text = placed(ast.Constant(literal_spec(v.format_spec)), v.format_spec or v)
+    wrap_field(v, called_method(v.value, method, [text], v.value))
+    v.format_spec = None
 
 
 class FStrings(CheckContext):
@@ -34,8 +47,8 @@ class FStrings(CheckContext):
         if v.conversion not in (-1, ord("s")):
             raise error_at(v, Code.INVALID_FORMAT, "an f-string field takes only the `!s` and `!r` conversions")
         t = self.expr(v.value, None, Mode.READ)
-        if temporal(t) and v.format_spec is not None and v.conversion == -1:
-            self.temporal_field(v)
+        if isinstance(t, OpaqueT) and t.rules.formatter and v.format_spec is not None and v.conversion == -1:
+            format_by_method(v, t.rules.formatter)
             return self.formatted(v)
         spoken = self.enum_text(v.value, t) if v.conversion in (-1, ord("s")) else None
         if spoken is not None:
@@ -43,7 +56,7 @@ class FStrings(CheckContext):
             t = self.expr(spoken, None, Mode.READ)
         if v.conversion == -1 and isinstance(t, EnumT) and self.enums[t.name].prints_value:
             t = self.held_value(v.value, t)
-        if v.value in self.lone and isinstance(t, TupleT):
+        if v.value in self.lone and parted(t):
             raise error_at(
                 v.value,
                 Code.INVALID_FORMAT,

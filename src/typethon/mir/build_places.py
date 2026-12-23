@@ -2,7 +2,7 @@ import ast
 from collections.abc import Callable, Iterable
 
 from typethon.diagnostics.errors import Span, span_of
-from typethon.middle.program import DerivedFn, Extern, FnDef, Intrinsic, Once, Rewrite, defaulted_get
+from typethon.middle.program import DerivedFn, Extern, FnDef, Inline, Intrinsic, Once, Rewrite, defaulted_get
 from typethon.middle.types import (
     BOOL,
     EXCEPTION,
@@ -10,7 +10,6 @@ from typethon.middle.types import (
     INT_MAX,
     JSONV,
     NONE,
-    ZONEINFO,
     ClassT,
     DictT,
     DynT,
@@ -24,10 +23,12 @@ from typethon.middle.types import (
     TupleT,
     Type,
     UnionT,
+    combined_by,
     components,
     immutable,
     is_copy,
     lent_empty,
+    opaque_rules,
     wrapping,
 )
 from typethon.mir.body import (
@@ -68,6 +69,15 @@ def owner_of(target: ast.expr) -> ast.expr | None:
 
 def concatenation(t: Type) -> Intrinsic:
     return Intrinsic.TUPLE_CONCAT if isinstance(t, TupleT) else Intrinsic.CONCAT
+
+
+def library_binary(op: ast.operator, left: Type, right: Type) -> Inline | None:
+    step = combined_by(opaque_rules(left, right), op, left, right)
+    return None if step is None else Inline(step[1])
+
+
+def library_made(e: ast.expr, owner: Type | None) -> bool:
+    return isinstance(owner, OpaqueT) and isinstance(e, ast.Attribute) and e.attr not in owner.rules.fields
 
 
 def variable(b: BodyBuilder, n: ast.Name) -> Local:
@@ -121,9 +131,7 @@ def is_stored(b: BodyBuilder, e: ast.expr) -> bool:
     made = e in prog.fresh_subscripts or e in prog.rewrites or e in prog.value_reads or type_named(e)
     made = made or e in prog.bound_values
     read = prog.value_reads.get(e.value) or prog.types.get(e.value) if isinstance(e, ast.Attribute) else None
-    made = (
-        made or read == EXCEPTION or isinstance(read, OpaqueT) or (read == ZONEINFO and getattr(e, "attr", "") == "key")
-    )
+    made = made or read == EXCEPTION or library_made(e, read)
     return isinstance(e, MEMBER) and not made and not enum_read(b, e)
 
 

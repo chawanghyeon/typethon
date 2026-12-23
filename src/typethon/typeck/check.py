@@ -235,7 +235,7 @@ class Checker(
         self.partial: dict[str, tuple[ast.Name, ast.expr]] = {}
         self.aliases: list[tuple[str, str]] = []
         self.narrowed, self.killed, self.exits, self.bare_returns, self.reading_values = {}, [], [], {}, []
-        self.enums, self.members, self.temporal, self.libraries = module.enums, {}, module.temporal, module.libraries
+        self.enums, self.members, self.libraries = module.enums, {}, module.libraries
         self.copy_module, self.passed_types = "copy" in module.imported, {}
         self.only_read, self.temporaries, self.hints, self.looking, self.poisoned = set(), set(), {}, set(), set()
         self.start_awaits(module)

@@ -21,7 +21,6 @@ from typethon.lowering.keywords import (
     takes_keywords,
 )
 from typethon.middle.conversions import FOLDS, PAIRED, REDUCIBLE, conversion, shown
-from typethon.middle.datetimes import class_of
 from typethon.middle.program import (
     FnDef,
     Func,
@@ -75,7 +74,6 @@ from typethon.middle.types import (
     shared_items,
     show,
     sized,
-    temporal,
     zero_is_false,
 )
 from typethon.syntax.arguments import Parameters, with_defaults
@@ -101,7 +99,6 @@ from typethon.typeck.methods import (
     no_keywords,
 )
 from typethon.typeck.operators import require_value
-from typethon.typeck.temporals import Temporals
 from typethon.validate.syntax import (
     BUILTINS,
     undefined,
@@ -171,7 +168,7 @@ def written_method(name: str) -> str:
     return f"`{name}`" if updated == name else f"the update of `{updated}`"
 
 
-class Callee(ParamInference, ExceptionValues, Temporals):
+class Callee(ParamInference, ExceptionValues):
     copy_module: bool
     generators: dict[ast.GeneratorExp, Gather]
     receivers: set[ast.Call]
@@ -308,15 +305,11 @@ class Callee(ParamInference, ExceptionValues, Temporals):
         return self.call_attribute(e, f)
 
     def names_value(self, name: str) -> bool:
-        known = name in self.new_types or name in self.enums or class_of(name, self.temporal) is not None
-        return known or self.names_exception(name)
+        return name in self.new_types or name in self.enums or self.names_exception(name)
 
     def named_value(self, e: ast.Call, name: str) -> Type:
         if self.names_exception(name):
             return self.new_exception(e, name)
-        cls = class_of(name, self.temporal)
-        if cls is not None and name not in self.new_types and name not in self.enums:
-            return self.temporal_new(e, cls)
         if name in self.new_types and self.libraries.distinct_named(name) is not None:
             return self.distinct_new(e, name)
         t = EnumT(name) if name in self.enums else self.named_type(name)
@@ -418,9 +411,9 @@ class Callee(ParamInference, ExceptionValues, Temporals):
         return t
 
     def class_call(self, e: ast.Call, f: ast.Attribute) -> Type | None:
-        owner = self.temporal_owner(f.value)
-        if owner is not None:
-            return self.temporal_static(e, f, owner)
+        made = self.library_static(e, f)
+        if made is not None:
+            return made
         static = self.static_method(f)
         return None if static is None else self.invoke_static(e, f, static)
 
@@ -428,8 +421,6 @@ class Callee(ParamInference, ExceptionValues, Temporals):
         return self.invoke(e, callee, callee.params, f"`{f.attr}`")
 
     def special_receiver(self, e: ast.Call, f: ast.Attribute, recv: Type) -> Type | None:
-        if temporal(recv):
-            return self.temporal_method(e, f, recv)
         if isinstance(recv, TaskT):
             return self.task_call(e, f, recv)
         if isinstance(recv, AsyncIterT):

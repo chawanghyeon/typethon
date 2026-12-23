@@ -14,6 +14,8 @@ from typethon.middle.types import (
     Type,
     UnionT,
     listed_item,
+    parted,
+    parts_of,
     show,
 )
 
@@ -109,9 +111,10 @@ def put_item(t: Type, ptr: str) -> str:
 
 def put_row(t: Type, ptr: str, depth: int) -> str:
     k = f"k{depth}"
-    if isinstance(t, TupleT):
-        items = " ".join(put_item(e, f"&({ptr})->f{i}") for i, e in enumerate(t.elems))
-        return f"tt_sq_put_count(&t, {len(t.elems)}); {items}"
+    if parted(t):
+        parts = parts_of(t)
+        items = " ".join(put_item(e, f"&({ptr})->f{i}") for i, e in enumerate(parts))
+        return f"tt_sq_put_count(&t, {len(parts)}); {items}"
     if isinstance(t, ListT):
         each = put_item(t.elem, f"&({ptr})->data[{k}]")
         return f"tt_sq_put_count(&t, ({ptr})->len); for (int64_t {k} = 0; {k} < ({ptr})->len; {k}++) {{ {each} }}"

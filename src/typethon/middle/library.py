@@ -50,6 +50,10 @@ class Site(Protocol):
 
     def lend_receiver(self, e: ast.Call) -> None: ...
 
+    def base_type(self, base: ast.expr) -> Type: ...
+
+    def read_twice(self, e: ast.expr) -> ast.expr: ...
+
     def local(self, name: str) -> bool: ...
 
     def template(self, e: ast.Call, c: str) -> None: ...
@@ -117,6 +121,7 @@ class CText:
     definitions: tuple[str, ...] = ()
     includes: tuple[str, ...] = ()
     json: JsonUse = JsonUse()
+    helpers: tuple[str, ...] = ()
 
 
 def one_argument(site: Site, e: ast.Call, result: OpaqueT, made: Mapping[Type, str], taken: str) -> Type:
@@ -129,6 +134,8 @@ def one_argument(site: Site, e: ast.Call, result: OpaqueT, made: Mapping[Type, s
 
 
 CallCheck = Callable[[Site, ast.Call, Type | None], Type]
+Settle = Callable[[ast.Module, bool, frozenset[str]], None]
+ANY_METHOD = "*"
 
 
 @dataclass(frozen=True)
@@ -292,8 +299,11 @@ class Library:
     functions: Mapping[str, CallCheck] = field(default_factory=dict)
     types: tuple[OpaqueT, ...] = ()
     distinct: tuple[Distinct, ...] = ()
+    classes: Mapping[str, Mapping[str, CallCheck]] = field(default_factory=dict)
     names: frozenset[str] = frozenset()
     module: bool = False
+    scoped: bool = False
+    settle: Settle | None = None
     constants: Mapping[str, ConstantValue] = field(default_factory=dict)
     handles: Mapping[str, Handle] = field(default_factory=dict)
     refused: Mapping[str, Refusal] = field(default_factory=dict)
@@ -362,7 +372,19 @@ class Libraries:
 
     @cached_property
     def types(self) -> Mapping[str, OpaqueT]:
-        return {t.name: t for library in self.known for t in library.types}
+        return {t.name: t for library in self.known if not library.scoped for t in library.types}
+
+    @cached_property
+    def scoped_types(self) -> Mapping[str, OpaqueT]:
+        return {t.name: t for library in self.known if library.scoped for t in library.types if t.name in library.names}
+
+    @cached_property
+    def origins(self) -> Mapping[str, str]:
+        return {t.name: library.name for library in self.known for t in library.types}
+
+    @cached_property
+    def classes(self) -> Mapping[str, Mapping[str, CallCheck]]:
+        return {name: found for library in self.known for name, found in library.classes.items()}
 
     @cached_property
     def distinct(self) -> Mapping[str, Distinct]:
@@ -384,8 +406,36 @@ class Libraries:
         return {name: library.name for library in self.known for name in library.names}
 
     @cached_property
-    def whole(self) -> frozenset[str]:
+    def homes(self) -> Mapping[str, str]:
+        return {name: library.name for library in self.known if not library.scoped for name in library.names}
+
+    @cached_property
+    def scoped(self) -> frozenset[str]:
+        return frozenset(name for library in self.known if library.scoped for name in library.names)
+
+    @cached_property
+    def qualified(self) -> Mapping[str, str]:
+        given = [library for library in self.known if library.scoped and library.module]
+        return {f"{library.name}.{name}": name for library in given for name in library.names}
+
+    @cached_property
+    def standing(self) -> frozenset[str]:
         return frozenset(library.name for library in self.known if library.module)
+
+    @cached_property
+    def whole(self) -> frozenset[str]:
+        return frozenset(library.name for library in self.known if library.module and not library.scoped)
+
+    @cached_property
+    def reserved(self) -> frozenset[str]:
+        return (self.standing - self.whole) | set(self.homes)
+
+    def named(self, name: str, brought: frozenset[str]) -> str:
+        known = self.qualified.get(name, name)
+        return "" if name in self.scoped - brought else known
+
+    def scoped_type(self, name: str, brought: frozenset[str]) -> OpaqueT | None:
+        return self.scoped_types.get(self.named(name, brought))
 
     @cached_property
     def constants(self) -> Mapping[str, ConstantValue]:

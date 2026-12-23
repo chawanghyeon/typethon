@@ -20,6 +20,8 @@ from typethon.middle.types import (
     Type,
     UnionT,
     VarTupleT,
+    parted,
+    parts_of,
     show,
 )
 from typethon.syntax.astutil import called, called_name, placed
@@ -53,8 +55,8 @@ def bindable(t: Type) -> bool:
 
 
 def parameter_row(t: Type) -> bool:
-    if isinstance(t, TupleT):
-        return all(map(bindable, t.elems))
+    if parted(t):
+        return all(map(bindable, parts_of(t)))
     if isinstance(t, ListT):
         return bindable(t.elem)
     return isinstance(t, DictT) and t.key == STR and bindable(t.value)

@@ -46,6 +46,7 @@ from typethon.middle.types import (
     is_copy,
     lendable_type,
     lent_empty,
+    parted,
     present,
     shared_items,
     show,
@@ -435,7 +436,8 @@ class Assignments(CheckContext):
             copied_items(t, value, f"`{source_text(target)} = {source_text(value)}`")
 
     def check_writable(self, target: ast.expr) -> None:
-        if isinstance(target, ast.Subscript) and isinstance(self.types.get(target.value), TupleT | VarTupleT):
+        base = self.types.get(target.value) if isinstance(target, ast.Subscript) else None
+        if base is not None and (isinstance(base, VarTupleT) or parted(base)):
             raise error_at(
                 target, Code.INVALID_ASSIGNMENT, "a tuple cannot be changed in place", help_only("build a new tuple")
             )

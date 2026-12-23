@@ -219,8 +219,9 @@ def front_end(
     origin: Origin | None = None,
 ) -> Program:
     modes = modes or Modes()
-    errors.homes.update(LIBRARIES.imports)
-    errors.modules = LIBRARIES.whole
+    errors.homes.update(LIBRARIES.homes)
+    errors.origins.update(LIBRARIES.origins)
+    errors.modules = LIBRARIES.standing
     known, items, dropped = modes.size, None, set[int]()
     while True:
         errors.restart()

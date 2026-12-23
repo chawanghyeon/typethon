@@ -144,7 +144,6 @@ class CheckContext(ABC):
     records: dict[str, NamedT]
     record_defaults: dict[str, list[ast.expr | None]]
     tuple_indexes: dict[ast.Attribute | ast.Subscript, int]
-    temporal: frozenset[str]
     tuple_slices: dict[ast.Subscript, tuple[int, ...]]
     calls: dict[ast.Call, CallTarget]
     arguments: dict[ast.Call, list[ast.expr]]
@@ -196,9 +195,6 @@ class CheckContext(ABC):
 
     @abstractmethod
     def advised(self, e: CompileError) -> CompileError: ...
-
-    @abstractmethod
-    def temporal_field(self, v: ast.FormattedValue) -> None: ...
 
     @abstractmethod
     def method_of(self, t: Type, name: str) -> Func | None: ...
@@ -465,9 +461,6 @@ class CheckContext(ABC):
     def listed_over(self, source: ast.expr, t: Type, name: str) -> ast.ListComp: ...
 
     @abstractmethod
-    def zone_attribute(self, e: ast.Attribute) -> Type: ...
-
-    @abstractmethod
     def sort_order(self, e: ast.Call, items: Type, what: str, operands: list[ast.expr]) -> None: ...
 
     @abstractmethod
@@ -483,6 +476,9 @@ class CheckContext(ABC):
 
     @abstractmethod
     def library_call(self, e: ast.Call, name: str) -> Type | None: ...
+
+    @abstractmethod
+    def library_static(self, e: ast.Call, f: ast.Attribute) -> Type | None: ...
 
     @abstractmethod
     def check_match(self, matched: Matched) -> None: ...

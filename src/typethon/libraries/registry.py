@@ -4,6 +4,7 @@ from typethon.libraries.bisect.library import LIBRARY as BISECT
 from typethon.libraries.collections.library import LIBRARY as COLLECTIONS
 from typethon.libraries.configparser.library import LIBRARY as CONFIGPARSER
 from typethon.libraries.dataclasses.library import LIBRARY as DATACLASSES
+from typethon.libraries.datetime.library import DATETIME, ZONES
 from typethon.libraries.decimal.library import LIBRARY as DECIMAL
 from typethon.libraries.fastapi.library import LIBRARY as FASTAPI
 from typethon.libraries.filesystem.library import LIBRARY as FILESYSTEM
@@ -54,6 +55,8 @@ LIBRARIES = Libraries(
         RANDOM,
         SQLITE3,
         UUID,
+        DATETIME,
+        ZONES,
         *AUTH,
         HTTP,
         Library("pydantic", {**ADDRESSES, **MAILBOXES, **PATTERNS}),

@@ -15,11 +15,12 @@ from typethon.middle.types import (
     ListT,
     OptT,
     SetT,
-    TupleT,
     Type,
     UnionT,
     dict_fields,
     is_copy,
+    parted,
+    parts_of,
     show,
     variant_fields,
     variant_type,
@@ -341,8 +342,8 @@ def project_type(ty: Type, proj: Projection, fields: Fields) -> Type:
     if isinstance(proj, Index):
         assert isinstance(ty, ListT)
         return ty.elem
-    if isinstance(ty, TupleT):
-        return ty.elems[int(proj.name)]
+    if parted(ty):
+        return parts_of(ty)[int(proj.name)]
     if isinstance(ty, OptT | UnionT):
         return variant_type(ty, proj.name)
     if isinstance(ty, SetT):
@@ -572,7 +573,8 @@ def moves_part(body: Body, place: Place, fields: Fields) -> bool:
     if decl.ref is not None or decl.kind not in (Kind.LOCAL, Kind.OWN) or not place.projection:
         return False
     holders = [place_type(body, Place(place.local, place.projection[:k]), fields) for k in range(len(place.projection))]
-    return all(isinstance(p, Field) for p in place.projection) and all(isinstance(t, ClassT | TupleT) for t in holders)
+    held = all(isinstance(t, ClassT) or parted(t) for t in holders)
+    return held and all(isinstance(p, Field) for p in place.projection)
 
 
 def whole(place: Place) -> Local | None:

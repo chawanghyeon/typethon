@@ -57,12 +57,13 @@ from typethon.middle.types import (
     OptT,
     Prim,
     SetT,
-    TupleT,
     Type,
     UnionT,
     ancestors,
     is_copy,
+    is_record,
     opaque_rules,
+    parted,
 )
 from typethon.mir.body import (
     Aggregate,
@@ -145,7 +146,7 @@ def comparison(op: str, t: Type, right_type: Type, left: str, right: str) -> str
         return found if op == "In" else f"(!{found})"
     rules = opaque_rules(t, right_type)
     if rules is not None:
-        return rules.order(op, t, right_type, left, right)
+        return rules.order(op, t, right_type, left, right) or value_test(op, t, [left, right])
     if t in TEXTS and op in ("Eq", "NotEq"):
         return f"tt_str_eq({left}, {right})" if op == "Eq" else f"(!tt_str_eq({left}, {right}))"
     if t in TEXTS:
@@ -161,7 +162,7 @@ def membership(t: Type, container: str, item: str, item_type: Type) -> str:
     if isinstance(t, ListT):
         exact = "" if t.elem == item_type else "_mixed"
         return f"tt_in{exact}_{mangle(t)}({container}, {item})"
-    if isinstance(t, TupleT):
+    if parted(t):
         return f"({' || '.join(same_item(e, item, x, item_type) for e, x in tuple_fields(t, container))})"
     if t == BYTES and item_type == INT:
         return f"tt_bytes_has_byte({container}, {item})"
@@ -207,7 +208,7 @@ def print_text(operand: Operand, t: Type, v: str) -> str:
 
 
 def print_call(t: Type, v: str) -> str:
-    if isinstance(t, Prim) and is_copy(t):
+    if isinstance(t, Prim) and is_copy(t) and not is_record(t):
         return f"tt_print_{t.name}({v});"
     return str_item(t, "&" + v if is_copy(t) else v)
 
@@ -245,6 +246,7 @@ class FuncEmitter:
         self.ranges = prog.class_ranges()
         self.boxed = prog.boxed()
         self.unicode: set[str] = set()
+        self.helpers: dict[str, None] = {}
         self.derived: dict[str, None] = {}
         self.includes: dict[str, None] = {}
         self.json: list[JsonUse] = []
@@ -304,7 +306,7 @@ class FuncEmitter:
                 text = text if ty == proj.ty else downcast(text, proj.ty)
             elif isinstance(proj, Index):
                 text = f"(*tt_at_{mangle(ty)}(&{text}, {self.var(proj.local)}))"
-            elif isinstance(ty, TupleT):
+            elif parted(ty):
                 text = f"{text}.f{proj.name}"
             elif isinstance(ty, ClassT):
                 text = f"{text}.f_{proj.name}"
@@ -608,6 +610,7 @@ class FuncEmitter:
         name, given, named = term.callee.name, term.callee.given, term.callee.types
         emit = CONVERSIONS[name] if name in CONVERSIONS else self.libraries.derived[name].emit
         made = emit(DerivedCall(types, result, args, term.span.line, self.prog, given, named))
+        self.helpers.update(dict.fromkeys(made.helpers))
         self.derived.update(dict.fromkeys(made.definitions))
         self.includes.update(dict.fromkeys(made.includes))
         self.json.append(made.json)

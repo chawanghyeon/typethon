@@ -17,10 +17,11 @@ from typethon.middle.types import (
     Mode,
     OptT,
     SetT,
-    TupleT,
     Type,
     immutable,
     item_type,
+    parted,
+    parts_of,
     shared_copy,
     shares,
     show,
@@ -146,15 +147,16 @@ class Loops(Collector):
         if calls_builtin(it, "zip"):
             return self.zip_elements(it)
         t = self.iterated_object(it)
-        if isinstance(t, IterT) and not isinstance(t, AsyncIterT) and isinstance(t.item, TupleT):
-            return Unpacked(LoopKind.ITERATOR, [Kind.LOCAL] * len(t.item.elems), list(t.item.elems))
-        if not (isinstance(t, ListT | SetT) and isinstance(t.elem, TupleT)):
+        if isinstance(t, IterT) and not isinstance(t, AsyncIterT) and parted(t.item):
+            parts = parts_of(t.item)
+            return Unpacked(LoopKind.ITERATOR, [Kind.LOCAL] * len(parts), list(parts))
+        if not (isinstance(t, ListT | SetT) and parted(t.elem)):
             raise error_at(
                 it,
                 Code.INVALID_LOOP,
                 f"can only unpack a list or set of tuples, `items()` or `enumerate(...)`, got {show(t)}",
             )
-        return Unpacked(LoopKind.ROWS, [Kind.LOOP] * len(t.elem.elems), list(t.elem.elems))
+        return Unpacked(LoopKind.ROWS, [Kind.LOOP] * len(parts_of(t.elem)), list(parts_of(t.elem)))
 
     def enumerate_elements(self, it: ast.Call, rest: Taken | None) -> Unpacked:
         args = call_args(it)

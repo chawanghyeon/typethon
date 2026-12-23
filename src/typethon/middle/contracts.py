@@ -33,13 +33,6 @@ MODULE_OF = {
     "Callable": "collections.abc",
     "Iterator": "collections.abc",
     "AsyncIterator": "collections.abc",
-    "date": "datetime",
-    "time": "datetime",
-    "datetime": "datetime",
-    "timedelta": "datetime",
-    "timezone": "datetime",
-    "tzinfo": "datetime",
-    "ZoneInfo": "zoneinfo",
 }
 SAID = {
     Mode.INOUT: "declare it `inout[...]`, so the caller sees the change",
@@ -59,7 +52,7 @@ def nameable(t: Type) -> bool:
 def type_fix(errors: Diagnostics, edit: Edit, what: str) -> Fix:
     message = f"write {what}: `{edit.content.strip(' =')}`"
     plain = re.sub(r"'[^']*'", "", edit.content)
-    homes = {**MODULE_OF, **errors.homes, **{name: module for module, name in DOTTED.findall(plain)}}
+    homes = {**MODULE_OF, **errors.origins, **errors.homes, **{name: module for module, name in DOTTED.findall(plain)}}
     used = dict.fromkeys(PLAIN_WORD.findall(DOTTED.sub(r"\2", plain)))
     needs = tuple((homes[name], name) for name in used if name in homes)
     edit = replace(edit, content=DOTTED.sub(r"\2", edit.content))

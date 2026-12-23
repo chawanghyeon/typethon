@@ -3,7 +3,7 @@ from collections.abc import Mapping
 
 from typethon.diagnostics.errors import Code, InternalError, error_at, help_only
 from typethon.lowering.builtin_lowering import NATIVES as CORE
-from typethon.middle.library import Libraries
+from typethon.middle.library import ANY_METHOD, Libraries
 from typethon.middle.natives import COPIED, PREFIX, lookup
 from typethon.middle.program import CallTarget, DerivedFn, Func, Inline, Intrinsic, Once
 from typethon.middle.types import JSONV, Mode, OpaqueT, ParamT, Type, show
@@ -57,7 +57,10 @@ class NativeCalls(CheckContext):
 
     def lend_receiver(self, e: ast.Call) -> None:
         assert isinstance(e.func, ast.Attribute)
-        self.receive(e.func.value, self.base_type(e.func.value), Mode.READ)
+        self.receive(e.func.value, self.types[e.func.value], Mode.READ)
+
+    def read_twice(self, e: ast.expr) -> ast.expr:
+        return self.bindings.copied(e)
 
     def template(self, e: ast.Call, c: str) -> None:
         self.calls[e] = Inline(c)
@@ -104,7 +107,7 @@ class NativeCalls(CheckContext):
     def module_path(self, f: ast.Attribute) -> str | None:
         path = dotted_name(f)
         root = "" if path is None else path.partition(".")[0]
-        known = (self.current().vars, self.classes, self.funcs, self.enums, self.module.constants, self.module.temporal)
+        known = (self.current().vars, self.classes, self.funcs, self.enums, self.module.constants, self.module.brought)
         return path if root in self.libraries.whole and all(root not in names for names in known) else None
 
     def module_call(self, e: ast.Call, f: ast.Attribute, path: str) -> Type:
@@ -122,12 +125,24 @@ class NativeCalls(CheckContext):
         return found.check(self, e, self.hints.get(e))
 
     def library_call(self, e: ast.Call, name: str) -> Type | None:
-        check = self.libraries.functions.get(name)
+        check = self.libraries.functions.get(self.libraries.named(name, self.module.brought))
         return None if check is None else check(self, e, None)
+
+    def library_static(self, e: ast.Call, f: ast.Attribute) -> Type | None:
+        if not isinstance(f.value, ast.Name) or self.local(f.value.id):
+            return None
+        owner = self.libraries.named(f.value.id, self.module.brought)
+        given = self.libraries.classes.get(owner)
+        if given is None:
+            return None
+        if f.attr not in given:
+            raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"typethon has no `{owner}.{f.attr}`")
+        return given[f.attr](self, e, None)
 
     def library_method(self, e: ast.Call, name: str, recv: Type, callee: Func | None) -> Type | None:
         known = f"{recv.name}.{name}" if isinstance(recv, OpaqueT) else callee.name if callee is not None else ""
-        check = self.libraries.methods.get(known)
+        others = f"{recv.name}.{ANY_METHOD}" if isinstance(recv, OpaqueT) else ""
+        check = self.libraries.methods.get(known) or self.libraries.methods.get(others)
         return None if check is None else check(self, e, self.hints.get(e))
 
     def prepare_arguments(self, e: ast.Call, callee: Func) -> None:

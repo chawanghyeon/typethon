@@ -22,10 +22,11 @@ from typethon.middle.types import (
     Mode,
     NamedT,
     OptT,
-    TupleT,
     Type,
     UnionT,
     number_pairs,
+    parted,
+    parts_of,
     present,
     runtime_class,
     runtime_lineage,
@@ -64,7 +65,7 @@ def single(t: Type) -> list[Ctor] | None:
         return [("class", t.name)]
     if isinstance(t, UnionT):
         return [("variant", i) for i in range(len(t.members))]
-    return [TUPLE] if isinstance(t, TupleT) else None
+    return [TUPLE] if parted(t) else None
 
 
 @dataclass(frozen=True)
@@ -98,7 +99,7 @@ class Space:
             return list(self.classes[str(c[1])].fields.values())
         if c[0] == "variant" and isinstance(t, UnionT):
             return [t.members[int(str(c[1]))]]
-        return list(t.elems) if c == TUPLE and isinstance(t, TupleT) else []
+        return list(parts_of(t)) if c == TUPLE else []
 
     def shown(self, p: Pat, t: Type) -> str:
         if p.ctor is None:
@@ -112,8 +113,8 @@ class Space:
             named = self.classes[str(value)].fields.items()
             given = [f"{n}={self.shown(a, ft)}" for (n, ft), a in zip(named, p.args, strict=True) if a != WILD]
             return f"{value}({', '.join(given)})"
-        if kind == "tuple" and isinstance(t, TupleT):
-            items = [self.shown(a, e) for a, e in zip(p.args, t.elems, strict=True)]
+        if kind == "tuple" and parted(t):
+            items = [self.shown(a, e) for a, e in zip(p.args, parts_of(t), strict=True)]
             return f"({', '.join(items)}{',' if len(items) == 1 else ''})"
         return "None" if kind == "none" else str(value)
 
@@ -345,10 +346,10 @@ class Patterns(CheckContext):
         return self.within(p, t, partial(self.sequence, p, t), "tuple", True)
 
     def sequence(self, p: ast.MatchSequence, t: Type, inner: Type) -> Pat:
-        if not isinstance(inner, TupleT) or len(inner.elems) != len(p.patterns):
+        if not parted(inner) or len(parts_of(inner)) != len(p.patterns):
             raise mismatched(p, f"a sequence pattern of {len(p.patterns)} items", t)
         self.in_tuple += 1
-        items = tuple(self.pattern(item, e) for item, e in zip(p.patterns, inner.elems, strict=True))
+        items = tuple(self.pattern(item, e) for item, e in zip(p.patterns, parts_of(inner), strict=True))
         self.in_tuple -= 1
         return Pat(TUPLE, items)
 

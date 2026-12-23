@@ -16,7 +16,6 @@ from typethon.diagnostics.errors import (
     replaced,
 )
 from typethon.lowering.dataclass_init import ordered_fields
-from typethon.middle.datetimes import class_of
 from typethon.middle.program import (
     INIT,
     Class,
@@ -44,7 +43,6 @@ from typethon.middle.types import (
     NONE,
     PRIMS,
     STR,
-    TEMPORALS,
     AsyncIterT,
     BoxFnT,
     ClassT,
@@ -275,7 +273,7 @@ class Collector(CheckContext):
 
     @cached_property
     def reserved(self) -> set[str]:
-        return RESERVED | set(self.libraries.imports)
+        return RESERVED | self.libraries.reserved
 
     @cached_property
     def shadowed(self) -> set[str]:
@@ -473,10 +471,10 @@ class Collector(CheckContext):
             return self.alias_type(name)
         if name in self.new_types:
             return self.new_type(name)
-        cls = class_of(name, self.temporal)
-        if cls is None and (name in EXCEPTIONS or name in self.exceptions):
+        scoped = self.libraries.scoped_type(name, self.module.brought)
+        if scoped is None and (name in EXCEPTIONS or name in self.exceptions):
             return EXCEPTION
-        return self.held_type(name) if cls is None else TEMPORALS[cls]
+        return scoped or self.held_type(name)
 
     def held_type(self, name: str) -> Type | None:
         return PRIMS.get(name) or self.libraries.types.get(name) or HIDDEN_TYPES.get(name)

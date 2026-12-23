@@ -3,7 +3,6 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.lowering.class_attributes import CONSTANT_ASSIGNED
-from typethon.middle.datetimes import zone_read
 from typethon.middle.program import INIT, Enumeration, Rewrite, Var
 from typethon.middle.types import (
     BYTES,
@@ -13,7 +12,6 @@ from typethon.middle.types import (
     NONE,
     STR,
     TEXTS,
-    ZONEINFO,
     ClassT,
     DictT,
     DynT,
@@ -30,11 +28,13 @@ from typethon.middle.types import (
     copied_items,
     item_type,
     lendable_type,
+    named_fields,
+    parted,
+    parts_of,
     shared_items,
     show,
-    temporal,
 )
-from typethon.syntax.astutil import access_path, int_literal, source_text, takes_slice
+from typethon.syntax.astutil import access_path, called_method, int_literal, source_text, takes_slice
 from typethon.typeck.assignments import partial_hint
 from typethon.typeck.context import CheckContext
 from typethon.typeck.operators import require_value
@@ -77,14 +77,16 @@ class Places(CheckContext):
         return base
 
     def computed(self, e: ast.Attribute | ast.Subscript, base: Type) -> bool:
-        if isinstance(base, EnumT | OpaqueT) or base in (ZONEINFO, INT, FLOAT, EXCEPTION):
+        if isinstance(base, EnumT) or base in (INT, FLOAT, EXCEPTION) or self.distinct_of(base) is not None:
             return True
-        if self.distinct_of(base) is not None:
-            return True
-        if zone_read(e, base):
-            return True
+        if isinstance(base, OpaqueT):
+            rules = base.rules
+            return not rules.fields or bool(rules.attributes) or self.reads_property(e, base)
         thrown = isinstance(e, ast.Attribute) and self.exception_object(e, base)
         return thrown or self.getter(e, base) is not None
+
+    def reads_property(self, e: ast.expr, base: OpaqueT) -> bool:
+        return isinstance(e, ast.Attribute) and isinstance(e.ctx, ast.Load) and e.attr in base.rules.properties
 
     def variable_place(self, e: ast.expr) -> Type | None:
         if self.opened(e):
@@ -165,7 +167,7 @@ class Places(CheckContext):
         return func.vars[e.id]
 
     def field_type(self, e: ast.Attribute, base: Type) -> Type:
-        if isinstance(base, NamedT):
+        if isinstance(base, NamedT) or named_fields(base):
             return self.record_field(e, base)
         if isinstance(base, EnumT):
             raise error_at(e, Code.INVALID_ASSIGNMENT, f"the `{e.attr}` of an enum member cannot be changed")
@@ -195,18 +197,19 @@ class Places(CheckContext):
             )
         return fields[e.attr]
 
-    def record_field(self, e: ast.Attribute, base: NamedT) -> Type:
-        if e.attr not in base.names:
-            raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"`{base.name}` has no field `{e.attr}`")
+    def record_field(self, e: ast.Attribute, base: Type) -> Type:
+        fields, name = named_fields(base), show(base)
+        if e.attr not in fields:
+            raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"`{name}` has no field `{e.attr}`")
         if not isinstance(e.ctx, ast.Load):
             raise error_at(
                 e,
                 Code.INVALID_ASSIGNMENT,
-                f"the fields of NamedTuple `{base.name}` cannot be changed, as in CPython",
-                help_only(f"build a new `{base.name}`, or make it a `@dataclass` class"),
+                f"the fields of NamedTuple `{name}` cannot be changed, as in CPython",
+                help_only(f"build a new `{name}`, or make it a `@dataclass` class"),
             )
-        self.tuple_indexes[e] = base.names.index(e.attr)
-        return base.elems[self.tuple_indexes[e]]
+        self.tuple_indexes[e] = list(fields).index(e.attr)
+        return fields[e.attr]
 
     def member_type(self, e: ast.Attribute | ast.Subscript, base: Type) -> Type:
         require_value(base, e)
@@ -225,7 +228,7 @@ class Places(CheckContext):
         if isinstance(base, Prim) and base in TEXTS:
             message, advice = CHANGED_IN_PLACE[base]
             raise error_at(e, Code.INVALID_ASSIGNMENT, message, help_only(advice))
-        if isinstance(base, TupleT) and not temporal(base):
+        if isinstance(base, TupleT):
             return base.elems[self.tuple_index(e, base)]
         keyed = e.slice if isinstance(e.slice, ast.Call) and e.slice in self.keyed else None
         item = item_type(base)
@@ -262,12 +265,13 @@ class Places(CheckContext):
             raise error_at(index, Code.INVALID_INDEX, "a list index must be int")
         return t.elem
 
-    def tuple_slice(self, e: ast.Subscript, base: TupleT) -> Type:
+    def tuple_slice(self, e: ast.Subscript, base: Type) -> Type:
         assert isinstance(e.slice, ast.Slice)
         values = [self.literal_bound(b) for b in (e.slice.lower, e.slice.upper, e.slice.step)]
         if values[2] == 0:
             raise error_at(e, Code.INVALID_INDEX, "slice step cannot be zero")
-        kept = tuple(range(len(base.elems))[slice(*values)])
+        parts = parts_of(base)
+        kept = tuple(range(len(parts))[slice(*values)])
         if not kept:
             raise error_at(
                 e,
@@ -275,7 +279,7 @@ class Places(CheckContext):
                 f"this slice of {show(base)} has no items, and a tuple of fixed length is never empty",
                 help_only("use a `tuple[T, ...]`, which can be empty"),
             )
-        picked = TupleT(tuple(base.elems[i] for i in kept))
+        picked = TupleT(tuple(parts[i] for i in kept))
         self.tuple_slices[e] = kept
         self.fresh_subscripts.add(e)
         return copied_items(picked, e, "`t[a:b]`")
@@ -321,7 +325,7 @@ class Places(CheckContext):
             self.index_bounds(e, "list")
             apart = e in self.only_read or e.value in self.opened_reads
             return base if apart or self.lends_slice(e, base) else copied_items(base, e, "`xs[a:b]`")
-        if takes_slice(e) and isinstance(base, TupleT):
+        if takes_slice(e) and parted(base):
             return self.tuple_slice(e, base)
         found = self.member_type(e, base)
         return self.typed_read(e, base, found) if isinstance(e, ast.Attribute) else found
@@ -364,21 +368,22 @@ class Places(CheckContext):
         return self.value_attribute(e, base)
 
     def value_attribute(self, e: ast.Attribute, base: Type) -> Type | None:
-        if zone_read(e, base):
-            return self.zone_attribute(e)
-        if isinstance(base, OpaqueT) and base.rules.attributes:
+        if isinstance(base, OpaqueT):
             return self.opaque_attribute(e, base)
-        if base == ZONEINFO and e.attr != "$zone":
-            return self.zone_attribute(e)
         if base == EXCEPTION or self.exception_object(e, base):
             return self.exception_attribute(e, base)
         return self.enum_attribute(e, base) if isinstance(base, EnumT) else self.number_attribute(e, base)
 
-    def opaque_attribute(self, e: ast.Attribute, base: OpaqueT) -> Type:
-        step = base.rules.attributes.get(e.attr)
+    def opaque_attribute(self, e: ast.Attribute, base: OpaqueT) -> Type | None:
+        rules = base.rules
+        if self.reads_property(e, base):
+            return self.rewritten_call(e, called_method(e.value, rules.properties[e.attr], [], e))
+        if not rules.attributes or e.attr in rules.fields:
+            return None
+        step = rules.attributes.get(e.attr)
         if step is None:
-            has = " and ".join(f"`{name}`" for name in base.rules.attributes)
-            raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"a {base.name} has {has}, not `{e.attr}`")
+            has = rules.holds or f"a {base.name} has {' and '.join(f'`{name}`' for name in rules.attributes)}"
+            raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"{has}, not `{e.attr}`")
         self.expr(e.value, None, Mode.READ)
         return step[0]
 

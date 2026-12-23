@@ -1,10 +1,10 @@
 from typethon.middle.natives import Library, Native, Natives
-from typethon.middle.types import DATETIME, INT
+from typethon.middle.types import INT, Prim
 
 NATIVES: Natives = {
     "jwt_seconds": (
         Native((INT,), INT, "tt_jwt_whole"),
-        Native((DATETIME,), INT, "tt_jwt_utc_seconds"),
+        Native((Prim("datetime"),), INT, "tt_jwt_utc_seconds"),
     ),
 }
 

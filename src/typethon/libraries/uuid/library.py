@@ -9,20 +9,9 @@ from typethon.typeck.methods import no_keywords
 
 NAMESPACES = {"NAMESPACE_DNS": 0, "NAMESPACE_URL": 1, "NAMESPACE_OID": 2, "NAMESPACE_X500": 3}
 SHOWN: dict[str, Step] = {"str": (STR, "tt_uuid_str({0})"), "repr": (STR, "tt_uuid_repr({0})")}
-ORDERS = {"Lt": "TT_LT", "LtE": "TT_LE", "Gt": "TT_GT", "GtE": "TT_GE"}
-
-
-def order(op: str, left: Type, right: Type, a: str, b: str) -> str | None:
-    if op in ORDERS:
-        return f"tt_cmp_UUID(&({a}), &({b}), {ORDERS[op]})"
-    equal = f"tt_eq_UUID(&({a}), &({b}))"
-    return equal if op == "Eq" else f"(!{equal})"
-
-
 UUID = ValueT(
     "UUID",
     OpaqueRules(
-        order=order,
         conversion=lambda name, others: SHOWN.get(name),
         attributes={"hex": (STR, "tt_uuid_hex({0})")},
         json=JsonRules("json/uuid_json.h"),
