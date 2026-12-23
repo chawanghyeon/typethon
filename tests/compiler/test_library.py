@@ -26,7 +26,7 @@ import pytest
 from typethon import driver
 from typethon.diagnostics.errors import CompileError, Diagnostics
 from typethon.stdlib.forms import builtin_factory, specialized
-from typethon.stdlib.library import MODULES, include_library, provided, read
+from typethon.stdlib.library import HOST_VALUES, MODULES, include_library, provided, read
 
 ROOT = Path(__file__).parents[2]
 LIBRARY = ROOT / "src" / "typethon" / "library"
@@ -38,6 +38,7 @@ def load(name: str) -> ModuleType:
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    vars(module).update({name: value for name, value in HOST_VALUES.items() if name in vars(module)})
     return module
 
 
@@ -565,7 +566,6 @@ def test_the_special_methods_of_a_counter_give_what_cpython_gives() -> None:
 
 def test_an_ordered_dict_gives_what_cpython_gives() -> None:
     lib = load("collections")
-    vars(lib)["ORDERED_DICT_REPR"] = int(sys.version_info >= (3, 12))
     ours, real = lib.OrderedDict(), collections.OrderedDict()
     for key, value in (("x", 1), ("y", 2), ("z", 3)):
         ours[key] = value

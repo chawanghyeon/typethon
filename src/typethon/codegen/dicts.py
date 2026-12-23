@@ -119,7 +119,8 @@ def entry_functions(t: DictT) -> list[str]:
         f"return tt_some_{mangle(OptT(t.value))}(tt_dpop_{m}(d, k, 0)); }}",
         f"static {pair} tt_popitem_{m}({ct} *d, int line) {{ int64_t e = d->keys.len - 1; "
         f'while (e >= 0 && !{live_last}) e--; if (e < 0) {{ tt_str s = tt_ascii_view("{EMPTY_POPITEM}", '
-        f"{len(EMPTY_POPITEM)}); tt_key_error_str(&s, line); return ({pair}){{{zero(t.key)}, {zero(t.value)}}}; }} "
+        f"{len(EMPTY_POPITEM)}); tt_key_error_str(&s, line); {pair} none; "
+        f"none.f0 = {zero(t.key)}; none.f1 = {zero(t.value)}; return none; }} "
         f"int64_t h = tt_probe_{m}(d, &d->keys.data[e]); {pair} r = {{d->keys.data[e], d->vals.data[e]}}; "
         f"d->slots[h] = {DELETED}; d->used--; d->spent += d->keys.len - e; d->keys.len = d->vals.len = e; "
         "if (d->gone.len) d->gone.len = e; return r; }",

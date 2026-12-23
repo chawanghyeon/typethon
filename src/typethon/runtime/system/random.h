@@ -101,7 +101,7 @@ static uint64_t tt_rng_bits(int64_t *st, int k) {
 }
 
 static bool tt_rng_takes(int64_t bits, int line) {
-    if (bits < 0) tt_raise(TT_VALUE_ERROR, "number of bits must be non-negative", line);
+    if (bits < 0) tt_raise(TT_VALUE_ERROR, TT_PYTHON >= 314 ? "Cannot convert negative int" : "number of bits must be non-negative", line);
     return bits >= 0;
 }
 

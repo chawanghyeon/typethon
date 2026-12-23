@@ -7,7 +7,9 @@ def main() -> None:
     print(leapdays(2000, 2025), leapdays(1900, 1901), leapdays(2024, 2024), leapdays(1, 10000))
     print(weekday(2024, 2, 29), weekday(2000, 1, 1), weekday(1, 1, 1), weekday(9999, 12, 31), weekday(10000, 1, 1))
     print(weekday(0, 3, 1), weekday(-5, 7, 4), calendar.weekday(2025, 1, 6))
-    print(monthrange(2024, 2), monthrange(2023, 2), monthrange(2025, 1), monthrange(2025, 12), monthrange(1900, 2))
+    for year, month in ((2024, 2), (2023, 2), (2025, 1), (2025, 12), (1900, 2)):
+        first, count = monthrange(year, month)
+        print(int(first), count)
     for week in monthcalendar(2024, 2):
         print(week)
     print(monthcalendar(2026, 2), calendar.monthcalendar(2021, 8)[-1])

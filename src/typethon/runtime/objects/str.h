@@ -12,7 +12,7 @@ static bool tt_str_static(tt_str *s) { return (uintptr_t)s->ptr - (uintptr_t)tt_
 static tt_str tt_str_known(const char *s, int64_t n, int64_t chars) {
     if (n == 0 || (n == 1 && (unsigned char)s[0] < 0x80)) return tt_literal(n ? s[0] : 0, n, n);
     tt_str r = tt_str_alloc(n, chars);
-    if (n) memcpy(r.ptr, s, (size_t)n);
+    if (n > 0) memcpy(r.ptr, s, (size_t)n);
     return r;
 }
 

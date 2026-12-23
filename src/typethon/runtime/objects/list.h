@@ -47,18 +47,18 @@ static $e tt_pop_$m($ct *l, int line) {
     }
     return l->data[--l->len];
 }
-static $e tt_pop_at_$m($ct *l, int64_t i, const char *msg, int line) {
-    if (!tt_check_index(&i, l->len, msg, line)) return ($e){0};
+static $e tt_lift_$m($ct *l, int64_t i) {
     $e v = l->data[i];
-    if (i == 0 && tt_can_shift(l->cap, l->len)) {
-        l->cap = tt_shifted(l->cap, 1);
-        l->data++;
-        l->len--;
-        return v;
-    }
     memmove(&l->data[i], &l->data[i + 1], sizeof($e) * (size_t)(l->len - i - 1));
     l->len--;
     return v;
+}
+static $e tt_pop_at_$m($ct *l, int64_t i, const char *msg, int line) {
+    if (!tt_check_index(&i, l->len, msg, line)) return ($e){0};
+    if (i > 0 || !tt_can_shift(l->cap, l->len)) return tt_lift_$m(l, i);
+    l->cap = tt_shifted(l->cap, 1);
+    l->len--;
+    return *l->data++;
 }
 static bool tt_open_front_$m($ct *l) {
     if (l->cap < 0 && tt_front(l->cap) > 0) return true;
@@ -103,7 +103,7 @@ static $ct tt_permuted_$m($ct l, int64_t *p) {
     return l;
 }
 static $e tt_take_$m($ct l, int64_t i, int line) {
-    $e v = i < 0 ? ($e){0} : tt_pop_at_$m(&l, i, "", line);
+    $e v = i < 0 ? ($e){0} : tt_lift_$m(&l, i);
     tt_drop_$m(&l);
     return v;
 }

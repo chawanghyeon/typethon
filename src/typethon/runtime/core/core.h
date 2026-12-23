@@ -1,3 +1,6 @@
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC optimize("no-ipa-bit-cp")
+#endif
 #ifndef _XOPEN_SOURCE
 #define _XOPEN_SOURCE 700
 #endif
@@ -15,6 +18,10 @@
 #include <string.h>
 #include <sys/resource.h>
 #include <unistd.h>
+
+#ifndef TT_PYTHON
+#define TT_PYTHON 311
+#endif
 
 typedef struct tt_str {
     char *ptr;

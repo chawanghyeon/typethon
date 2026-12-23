@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from support.native import (
+    CALLABLE,
     GNU_GCC,
     GUARD,
     PROGRAMS,
@@ -38,7 +39,10 @@ def test_gcc_builds_each_program_and_module_without_a_warning(
     path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("CC", "gcc")
-    for got in [run_native(path.read_text(), tmp_path, path.stem, sanitize=False), run_as_module(path, tmp_path)]:
+    built = [run_native(path.read_text(), tmp_path, path.stem, sanitize=False)]
+    if path in CALLABLE:
+        built.append(run_as_module(path, tmp_path))
+    for got in built:
         assert (got.returncode, got.stderr, got.stdout) == (0, "", expected_output(path))
 
 

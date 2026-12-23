@@ -444,7 +444,8 @@ Structures that would hold references, such as graphs, hold list indices instead
   `break_long_words` for `wrap` and `fill`, `placeholder` for `shorten`; the other options of `TextWrapper` are
   missing), `string.Template` with `substitute` and `safe_substitute` of a `dict[str, str]` and keywords of text,
   `calendar` (`isleap`, `leapdays`, `weekday`, `monthrange`, `monthcalendar`, `day_name`, `day_abbr`, `month_name`,
-  `month_abbr` and `MONDAY` to `SUNDAY`), and `collections`: `deque[T]` (a list inside, which takes
+  `month_abbr` and `MONDAY` to `SUNDAY`; a weekday is an `int`, so a tuple that holds one prints `(3, 29)` where CPython
+  3.12 prints `(calendar.THURSDAY, 29)`), and `collections`: `deque[T]` (a list inside, which takes
   constant time on average at both ends, as every list does for `xs.pop(0)` and `xs.insert(0, x)`), `Counter[T]` made from `Counter("text")`, a list, tuple, set, generator expression, dict, another `Counter` or keywords
   (`Counter(a=1)`), with `update` and `subtract` taking an iterable, a mapping or a `Counter`, `total`, `elements`,
   `most_common` in CPython's order, `+`, `-`, `&`, `|`, unary `+` and `-`, `==`, a missing key read as 0 without adding

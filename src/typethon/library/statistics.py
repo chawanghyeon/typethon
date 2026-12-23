@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from typing import TypeVar
+from typing import Final, TypeVar
 
 T = TypeVar("T")
+PYTHON: Final = 311
 
 
 class StatisticsError(ValueError):
@@ -85,8 +86,10 @@ def quantiles(data: Sequence[float], *, n: int = 4, method: str = "exclusive") -
         raise StatisticsError("n must be at least 1")
     ordered = sorted(data)
     size = len(ordered)
+    if PYTHON >= 313 and size == 1:
+        return ordered * (n - 1)
     if size < 2:
-        raise StatisticsError("must have at least two data points")
+        raise StatisticsError(f"must have at least {'one data point' if PYTHON >= 313 else 'two data points'}")
     result: list[float] = []
     if method == "inclusive":
         for i in range(1, n):

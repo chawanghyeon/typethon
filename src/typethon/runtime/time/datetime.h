@@ -36,10 +36,31 @@ static void tt_dt_fail(tt_error error, const char *head, long long v, const char
     tt_raise(error, msg, line);
 }
 
+static void tt_dt_misfit(const char *rule, int64_t given, int line) {
+    if (TT_PYTHON >= 314) tt_dt_fail(TT_VALUE_ERROR, rule, given, "", line);
+    else tt_raise_str(TT_VALUE_ERROR, tt_str_view(rule, (int64_t)strlen(rule) - (int64_t)strlen(", not ")), line);
+}
+
+static void tt_dt_year_fail(int64_t y, int line) {
+    if (TT_PYTHON >= 314) tt_dt_misfit("year must be in 1..9999, not ", y, line);
+    else tt_dt_fail(TT_VALUE_ERROR, "year ", y, " is out of range", line);
+}
+
+static void tt_dt_iso_year_fail(int64_t y, int line) {
+    if (TT_PYTHON >= 314) tt_dt_year_fail(y, line);
+    else tt_dt_fail(TT_VALUE_ERROR, "Year is out of range: ", y, "", line);
+}
+
+static void tt_dt_day_fail(int64_t y, int64_t m, int64_t d, int64_t last, int line) {
+    char msg[160];
+    snprintf(msg, sizeof msg, "day %lld must be in range 1..%lld for month %lld in year %lld", (long long)d, (long long)last, (long long)m, (long long)y);
+    tt_raise(TT_VALUE_ERROR, TT_PYTHON >= 314 ? msg : "day is out of range for month", line);
+}
+
 static void tt_dt_out_of_range(int line) { tt_raise(TT_OVERFLOW_ERROR, "date value out of range", line); }
 static void tt_dt_too_big(int line) { tt_raise(TT_OVERFLOW_ERROR, "timedelta result is out of range", line); }
 static void tt_dt_zero_div(int line) { tt_raise(TT_ZERO_DIVISION_ERROR, "division by zero", line); }
-static void tt_dt_zero_mod(int line) { tt_raise(TT_ZERO_DIVISION_ERROR, "integer division or modulo by zero", line); }
+static void tt_dt_zero_mod(int line) { tt_raise(TT_ZERO_DIVISION_ERROR, TT_PYTHON >= 314 ? "division by zero" : "integer division or modulo by zero", line); }
 static tt_N_datetime tt_dt_nodatetime(void) { return (tt_N_datetime){1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0}; }
 static tt_N_datetime tt_dt_settled(tt_N_datetime a);
 
@@ -108,22 +129,21 @@ static int64_t tt_dt_week1_monday(int64_t year) {
 }
 
 static bool tt_dt_date_ok(int64_t y, int64_t m, int64_t d, int line) {
-    if (y < 1 || y > 9999) tt_dt_fail(TT_VALUE_ERROR, "year ", y, " is out of range", line);
-    else if (m < 1 || m > 12) tt_raise(TT_VALUE_ERROR, "month must be in 1..12", line);
-    else if (d < 1 || d > tt_dt_days_in(y, m)) tt_raise(TT_VALUE_ERROR, "day is out of range for month", line);
+    if (y < 1 || y > 9999) tt_dt_year_fail(y, line);
+    else if (m < 1 || m > 12) tt_dt_misfit("month must be in 1..12, not ", m, line);
+    else if (d < 1 || d > tt_dt_days_in(y, m)) tt_dt_day_fail(y, m, d, tt_dt_days_in(y, m), line);
     else return true;
     return false;
 }
 
 static bool tt_dt_clock_ok(int64_t h, int64_t mi, int64_t s, int64_t us, int64_t fold, int line) {
-    const char *bad = NULL;
-    if (h < 0 || h > 23) bad = "hour must be in 0..23";
-    else if (mi < 0 || mi > 59) bad = "minute must be in 0..59";
-    else if (s < 0 || s > 59) bad = "second must be in 0..59";
-    else if (us < 0 || us > 999999) bad = "microsecond must be in 0..999999";
-    else if (fold != 0 && fold != 1) bad = "fold must be either 0 or 1";
-    if (bad) tt_raise(TT_VALUE_ERROR, bad, line);
-    return bad == NULL;
+    if (h < 0 || h > 23) tt_dt_misfit("hour must be in 0..23, not ", h, line);
+    else if (mi < 0 || mi > 59) tt_dt_misfit("minute must be in 0..59, not ", mi, line);
+    else if (s < 0 || s > 59) tt_dt_misfit("second must be in 0..59, not ", s, line);
+    else if (us < 0 || us > 999999) tt_dt_misfit("microsecond must be in 0..999999, not ", us, line);
+    else if (fold != 0 && fold != 1) tt_dt_misfit("fold must be either 0 or 1, not ", fold, line);
+    else return true;
+    return false;
 }
 
 static bool tt_dt_ord_ok(int64_t n, int line) {
@@ -361,7 +381,7 @@ static tt_N_date tt_dt_date_of_ord(int64_t n) {
 
 static tt_N_date tt_dt_date_fromordinal(int64_t n, int line) {
     if (n < 1) tt_raise(TT_VALUE_ERROR, "ordinal must be >= 1", line);
-    else if (n > TT_DT_MAXORD) tt_dt_fail(TT_VALUE_ERROR, "year ", tt_dt_date_of_ord(n).f0, " is out of range", line);
+    else if (n > TT_DT_MAXORD) tt_dt_year_fail(tt_dt_date_of_ord(n).f0, line);
     else return tt_dt_date_of_ord(n);
     return (tt_N_date){1, 1, 1};
 }
@@ -401,9 +421,9 @@ static tt_N_IsoCalendarDate tt_dt_date_isocalendar(tt_N_date d, int line) { retu
 static tt_N_IsoCalendarDate tt_dt_datetime_isocalendar(tt_N_datetime d, int line) { return tt_dt_iso_of(d.f0, d.f1, d.f2); }
 
 static tt_N_date tt_dt_date_fromisocalendar(int64_t year, int64_t week, int64_t day, int line) {
-    if (year < 1 || year > 9999) tt_dt_fail(TT_VALUE_ERROR, "Year is out of range: ", year, "", line);
+    if (year < 1 || year > 9999) tt_dt_iso_year_fail(year, line);
     else if (week < 1 || week > 53) tt_dt_fail(TT_VALUE_ERROR, "Invalid week: ", week, "", line);
-    else if (day < 1 || day > 7) tt_dt_fail(TT_VALUE_ERROR, "Invalid day: ", day, " (range is [1, 7])", line);
+    else if (day < 1 || day > 7) tt_dt_fail(TT_VALUE_ERROR, TT_PYTHON >= 314 ? "Invalid weekday: " : "Invalid day: ", day, " (range is [1, 7])", line);
     else if (week == 53 && tt_dt_iso_of(year, 12, 28).f1 != 53) tt_dt_fail(TT_VALUE_ERROR, "Invalid week: ", week, "", line);
     else if (tt_dt_ord_ok(tt_dt_week1_monday(year) + (week - 1) * 7 + (day - 1), line)) return tt_dt_date_of_ord(tt_dt_week1_monday(year) + (week - 1) * 7 + (day - 1));
     return (tt_N_date){1, 1, 1};
@@ -608,7 +628,9 @@ static int64_t tt_dt_mktime(int64_t wall, int64_t fold, int line) {
 
 static int64_t tt_dt_utc_us(const tt_N_datetime *a, int line) {
     if (a->f8) return tt_dt_utc_key(a) - TT_DT_EPOCH_US;
-    int64_t at = tt_dt_mktime(tt_dt_wall_secs(a), a->f7, line);
+    int64_t wall = tt_dt_wall_secs(a), at = tt_dt_mktime(wall, a->f7, line);
+    int64_t other = TT_PYTHON >= 312 ? tt_dt_mktime(wall, !a->f7, line) : at;
+    if (other != at && (other > at) == a->f7) at = other;
     return tt_dt_local_key(a) - TT_DT_EPOCH_US - tt_dt_local_off(at, line) * TT_DT_US_SEC;
 }
 

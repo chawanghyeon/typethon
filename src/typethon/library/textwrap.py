@@ -7,6 +7,7 @@ from typethon import inout
 WHITESPACE: Final = "\t\n\x0b\x0c\r "
 LINE_ENDS: Final = "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
 PUNCTUATION: Final = "!\"'&.,?"
+PYTHON: Final = 311
 
 
 def common_prefix(margin: str, lead: str) -> str:
@@ -127,7 +128,7 @@ def handle_long_word(
     chunks: inout[list[str]], cur_line: inout[list[str]], cur_len: int, width: int, break_long_words: bool
 ) -> None:
     space_left = 1 if width < 1 else width - cur_len
-    if break_long_words:
+    if break_long_words and (space_left > 0 or PYTHON < 313):
         end = space_left
         chunk = chunks[-1]
         if len(chunk) > space_left:

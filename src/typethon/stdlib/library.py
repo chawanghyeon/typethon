@@ -13,6 +13,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import LIBRARY_LINE, CompileError, Diagnostics, Fix, error_at, help_only, span_of
 from typethon.middle.fs import PATH_HIDDEN
 from typethon.middle.natives import MADE
+from typethon.middle.system import PYTHON
 from typethon.stdlib.factories import FactoryRewriter
 from typethon.stdlib.forms import (
     CLONE,
@@ -215,7 +216,7 @@ def is_future(stmt: ast.stmt) -> bool:
 
 
 HOST_VALUES: dict[str, int | str] = {
-    "ORDERED_DICT_REPR": int(sys.version_info >= (3, 12)),
+    "PYTHON": PYTHON,
     "PYTHON_VERSION": platform.python_version(),
     "SYSTEM_BYTE": int(gzip.compress(b"", mtime=0)[9] != 255),
     "STAMPED": int(inspect.signature(gzip.compress).parameters["mtime"].default is None),

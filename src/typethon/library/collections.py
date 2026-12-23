@@ -12,7 +12,7 @@ W = TypeVar("W")
 X = TypeVar("X")
 Y = TypeVar("Y")
 
-ORDERED_DICT_REPR: Final = 1
+PYTHON: Final = 311
 
 
 class deque(Generic[T]):
@@ -87,7 +87,7 @@ class deque(Generic[T]):
         for i in range(len(self.items)):
             if self.items[i] == x:
                 return i
-        raise ValueError(f"{x!r} is not in deque")
+        raise ValueError("deque.index(x): x not in deque" if PYTHON >= 314 else f"{x!r} is not in deque")
 
     def insert(self: inout[Self], index: int, x: own[T]) -> None:
         limit = self.limit
@@ -423,7 +423,7 @@ class OrderedDict(Generic[K, V]):
             return "OrderedDict()"
         pairs = ", ".join(f"({key!r}, {self.data[key]!r})" for key in self.data)
         shown = [f"OrderedDict([{pairs}])", f"OrderedDict({self.data})"]
-        return shown[ORDERED_DICT_REPR]
+        return shown[1 if PYTHON >= 312 else 0]
 
 
 def OrderedDict__of(items: list[tuple[K, V]]) -> OrderedDict[K, V]:

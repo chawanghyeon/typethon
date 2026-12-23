@@ -43,6 +43,7 @@ from typethon.middle.datetimes import optional_definitions
 from typethon.middle.fs import FS_PREFIX
 from typethon.middle.program import INIT, Extern, Intrinsic, Program
 from typethon.middle.special import method_of
+from typethon.middle.system import PYTHON
 from typethon.middle.system import definitions as system_definitions
 from typethon.middle.system import needed as system_headers
 from typethon.middle.types import (
@@ -127,10 +128,10 @@ def assembled(definitions: list[str], functions: list[str]) -> str:
 def runtime() -> list[str]:
     out = [header(name) for name in RUNTIME]
     out.insert(RUNTIME.index("objects/format.h"), pow10_table())
-    return out
+    return [f"#define TT_PYTHON {PYTHON}", *out]
 
 
-RUNTIME_END = len(RUNTIME) + 1
+RUNTIME_END = len(RUNTIME) + 2
 
 
 def system_support(emitters: list[FuncEmitter]) -> tuple[list[str], list[str]]:

@@ -1,7 +1,3 @@
-#ifndef TT_JSON_PY313
-#define TT_JSON_PY313 0
-#endif
-
 typedef enum {
     TT_JSON_NULL, TT_JSON_BOOL, TT_JSON_INT, TT_JSON_FLOAT, TT_JSON_STR, TT_JSON_LIST, TT_JSON_OBJECT, TT_JSON_UUID
 } tt_json_kind;
@@ -430,7 +426,7 @@ static int64_t tt_jp_dedupe(tt_jp *p, int64_t vbase, int64_t kbase) {
 
 static bool tt_jp_trailing(tt_jp *p, int modern, int old, int64_t comma) {
     if (!p->doc->python) return tt_jp_fail(p, TT_JE_TRAILING_COMMA, 0, p->i);
-    return TT_JSON_PY313 ? tt_jp_fail(p, 0, modern, comma) : tt_jp_fail(p, 0, old, p->i);
+    return TT_PYTHON >= 313 ? tt_jp_fail(p, 0, modern, comma) : tt_jp_fail(p, 0, old, p->i);
 }
 
 static bool tt_jp_close(tt_jp *p, char end, int eof, int bad, int64_t *comma) {

@@ -1,0 +1,7 @@
+error[invalid-format]: unsupported format string passed to UUID.__format__
+ --> uuid_format_spec.py:6:13
+  |
+6 |     print(f"{u:>40}")
+  |             ^^^^^^^
+
+1 error

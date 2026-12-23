@@ -9,6 +9,7 @@ THURSDAY: Final = 3
 FRIDAY: Final = 4
 SATURDAY: Final = 5
 SUNDAY: Final = 6
+PYTHON: Final = 311
 
 day_name: list[str] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 day_abbr: list[str] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
@@ -49,9 +50,11 @@ def days_in_month(year: int, month: int) -> int:
 def weekday(year: int, month: int, day: int) -> int:
     y = year if 1 <= year <= 9999 else 2000 + year % 400
     if month < 1 or month > 12:
-        raise ValueError("month must be in 1..12")
-    if day < 1 or day > days_in_month(y, month):
-        raise ValueError("day is out of range for month")
+        raise ValueError(f"month must be in 1..12, not {month}" if PYTHON >= 314 else "month must be in 1..12")
+    last = days_in_month(y, month)
+    if day < 1 or day > last:
+        text = f"day {day} must be in range 1..{last} for month {month} in year {y}"
+        raise ValueError(text if PYTHON >= 314 else "day is out of range for month")
     before = y - 1
     days = before * 365 + before // 4 - before // 100 + before // 400 + day
     for m in range(1, month):

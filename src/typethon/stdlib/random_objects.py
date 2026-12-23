@@ -3,11 +3,12 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.middle.natives import built
-from typethon.middle.system import ERA
+from typethon.middle.system import ERA, PYTHON
 from typethon.syntax.astutil import after_imports, anchor_of, imports_whole, loaded, module_import
 from typethon.syntax.import_forms import imports_module, unfold_imports
 
 CLASS = "_random_Random"
+NEGATIVE_BITS = "number of bits must be non-negative" if PYTHON < 314 else "Cannot convert negative int"
 MEMBERS = ("Random", "SystemRandom")
 HEADER = """
 from typing import TypeVar
@@ -101,7 +102,7 @@ class _random_Random:
 
     def getrandbits(self, k: int) -> int:
         if k < 0:
-            raise ValueError("number of bits must be non-negative")
+            raise ValueError("@NEGATIVE_BITS@")
         if k > 63:
             big = 4611686018427387904
             return big * k
@@ -247,6 +248,7 @@ def lower_random(tree: ast.Module, errors: Diagnostics) -> None:
         return
     anchor = anchor_of(tree.body)
     source = SOURCE.replace("@STEP_ONE@", STEP_ONE).replace("@STEP_MANY@", STEP_MANY).replace("@RANDINT@", RANDINT)
+    source = source.replace("@NEGATIVE_BITS@", NEGATIVE_BITS)
     imports = [module_import("math", anchor)] if not imports_whole(tree, "math") else []
     at = after_imports(tree.body)
     tree.body[at:at] = [*imports, *built(HEADER + source, anchor)]

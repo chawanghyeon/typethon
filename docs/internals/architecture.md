@@ -571,6 +571,8 @@ A new module goes into the package of its stage, at its place in that package's 
    `_run_once` orders them. `objects/list.h` and `objects/set.h` hold the per-type list and set functions as C
    templates, as Cython keeps its utility code in `Cython/Utility/`: each `//// name` section is filled in for one
    element type, so the C reads as C and only the parts that differ by type stay in Python.
+   `core/core.h` turns off gcc's `-fipa-bit-cp`, because gcc 15 computes a wrong value with it: a function called with
+   `max(n, 0)`, once for `n = 3` and once for `n = 0`, receives 0 both times.
 6. `codegen/extension.py` turns the same C into an extension module for `build --module`, as mypyc and PyO3 do: one
    wrapper per top-level function and method binds positional and keyword arguments with CPython's messages, copies
    or lends each argument into a typethon value and the result back into a Python object, each class becomes a type

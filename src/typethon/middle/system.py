@@ -33,6 +33,7 @@ REJECTED = {
     "orjson": OWN_JSON,
     "ujson": OWN_JSON,
 }
+PYTHON = sys.version_info.major * 100 + sys.version_info.minor
 ERA = 0 if sys.version_info < (3, 12) else 1 if sys.version_info < (3, 14) else 2
 LOG_FORMAT = "%(levelname)s:%(name)s:%(message)s"
 LOG_LEVELS = {"debug": 10, "info": 20, "warning": 30, "error": 40, "critical": 50, "exception": 40}

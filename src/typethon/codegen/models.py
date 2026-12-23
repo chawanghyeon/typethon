@@ -1,4 +1,3 @@
-import sys
 from dataclasses import replace
 
 from typethon.codegen.c_types import c_function, ctype, mangle, raised_test, zero
@@ -152,11 +151,7 @@ def loads(t: Type, title: str) -> str:
 
 
 def json_prelude() -> list[str]:
-    defines = [
-        f"#define TT_JSON_PY313 {int(sys.version_info >= (3, 13))}",
-        f'#define TT_PYDANTIC "{pydantic_version()}"',
-    ]
-    return ["\n".join(defines), header(JSON), header(REGEX), header(VALIDATE)]
+    return [f'#define TT_PYDANTIC "{pydantic_version()}"', header(JSON), header(REGEX), header(VALIDATE)]
 
 
 def json_calls(prog: Program, bodies: list[Body]) -> tuple[list[Type], list[Type]]:

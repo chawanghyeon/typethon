@@ -57,7 +57,7 @@ static void tt_runtime_init(char *stack_top) {
 }
 
 static void *tt_realloc(void *old, size_t n) {
-    void *p = realloc(old, n ? n : 1);
+    void *p = n > PTRDIFF_MAX ? NULL : realloc(old, n ? n : 1);
     if (!p) tt_out_of_memory();
     if (!old) TT_COUNT(1);
     return p;
