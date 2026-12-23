@@ -163,8 +163,35 @@ layers = [
     "decorators",
     "enum_lower",
     "flag_lower",
-    "fs_lower",
     "module_names",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.csv has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.csv"]
+layers = [
+    "forms",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.filesystem has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.filesystem"]
+layers = [
+    "library",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.pathlib has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.pathlib"]
+layers = [
+    "library",
+    "forms",
 ]
 
 [[tool.importlinter.contracts]]
@@ -287,7 +314,6 @@ containers = ["typethon.middle"]
 layers = [
     "conversions",
     "datetimes",
-    "fs",
     "modes",
     "contracts",
     "special",
@@ -415,6 +441,7 @@ layers = [
     "asyncio",
     "auth",
     "contextlib",
+    "csv",
     "decimal",
     "functools",
     "dataclasses",
@@ -422,6 +449,8 @@ layers = [
     "logging",
     "math",
     "os",
+    "pathlib",
+    "filesystem",
     "random",
     "re",
     "signal",
@@ -611,7 +640,7 @@ layers = [
     "fstrings",
     "enum_calls",
     "exception_values",
-    "fs_calls",
+    "distinct",
     "generics",
     "library_objects",
     "loops",

@@ -30,7 +30,6 @@ from typethon.diagnostics.errors import (
 from typethon.expand.decorators import expand_decorators
 from typethon.expand.enum_lower import lower_enums
 from typethon.expand.flag_lower import lower_flags
-from typethon.expand.fs_lower import lower_files
 from typethon.expand.module_names import expand_module_names
 from typethon.items import Items
 from typethon.libraries.anyio.forms import lower_anyio
@@ -40,11 +39,13 @@ from typethon.libraries.asyncio.sync import collect_sync
 from typethon.libraries.auth.hashing import expand_imports
 from typethon.libraries.auth.imports import lower_auth
 from typethon.libraries.contextlib.forms import lower_context_forms
+from typethon.libraries.csv.forms import lower_csv
 from typethon.libraries.dataclasses.asdict import lower_asdict
 from typethon.libraries.dataclasses.functions import lower_dataclass_functions
 from typethon.libraries.functools.ordering import lower_total_ordering
 from typethon.libraries.http.client import collect_http
 from typethon.libraries.os.forms import lower_os
+from typethon.libraries.pathlib.forms import lower_paths
 from typethon.libraries.random.objects import lower_random
 from typethon.libraries.re.module import lower_re
 from typethon.libraries.registry import LIBRARIES
@@ -143,14 +144,15 @@ def library_stages(tree: ast.Module, errors: Diagnostics, executable: bool) -> b
     lower_context_forms(tree)
     lower_anyio(tree)
     lower_struct(tree, errors)
-    lower_files(tree, errors)
+    lower_paths(tree)
+    lower_csv(tree, errors)
     lower_total_ordering(tree)
     lower_argparse(tree, errors)
     lower_random(tree, errors)
     lower_os(tree, errors)
     lower_signals(tree, errors)
     http = collect_http(tree, errors, executable)
-    include_library(tree, errors, executable)
+    include_library(tree, errors, LIBRARIES, executable)
     expand_imports(tree)
     return http
 
@@ -172,7 +174,7 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     share_locals(tree, errors)
     lower_sqlmodel(tree, errors)
     sqlite = collect_sqlite(tree, errors, executable)
-    web = collect_web(tree, errors, joined.renames)
+    web = collect_web(tree, errors, LIBRARIES, joined.renames)
     CoroutineNodes().visit(tree)
     models = lower_models(tree, errors, web is not None and any(s.flags.exclude_unset for s in web.specs))
     uses_asdict = lower_asdict(tree, errors)

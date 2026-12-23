@@ -60,7 +60,7 @@ class FStrings(CheckContext):
         compound = t not in (*SCALARS, EXCEPTION) and not isinstance(t, OpaqueT)
         if compound and not printable(t):
             raise error_at(v.value, Code.INVALID_FORMAT, f"an f-string field cannot show {show(t)}")
-        self.reject_path_repr(t, v.value, Code.INVALID_FORMAT, "repr" if v.conversion == ord("r") else "str")
+        self.reject_distinct_repr(t, v.value, Code.INVALID_FORMAT, "repr" if v.conversion == ord("r") else "str")
         self.require_shown(t, v.value, Code.INVALID_FORMAT)
         if compound and spec is not None and v.conversion != ord("s") and not isinstance(t, EnumT):
             raise error_at(

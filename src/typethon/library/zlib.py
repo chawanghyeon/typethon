@@ -27,7 +27,7 @@ def valid_inflate(wbits: int) -> bool:
 def compress(data: bytes, level: int = -1, wbits: int = 15) -> bytes:
     if level < -1 or level > 9 or not valid_deflate(wbits):
         raise error("Bad compression level")
-    return ttfs__zlib_deflate(data, level, wbits)
+    return ttw__native_fs_zlib_deflate(data, level, wbits)
 
 
 def decompress(data: bytes, wbits: int = 15, bufsize: int = 16384) -> bytes:
@@ -35,10 +35,10 @@ def decompress(data: bytes, wbits: int = 15, bufsize: int = 16384) -> bytes:
         raise ValueError("bufsize must be non-negative")
     if not valid_inflate(wbits):
         raise error("Error -2 while preparing to decompress data: inconsistent stream state")
-    out = ttfs__zlib_inflate(data, wbits)
-    status = ttfs__zlib_status()
+    out = ttw__native_fs_zlib_inflate(data, wbits)
+    status = ttw__native_fs_zlib_status()
     if status != 0:
-        message = ttfs__zlib_message()
+        message = ttw__native_fs_zlib_message()
         if message == "":
             raise error(f"Error {status} while decompressing data")
         raise error(f"Error {status} while decompressing data: {message}")
@@ -46,11 +46,11 @@ def decompress(data: bytes, wbits: int = 15, bufsize: int = 16384) -> bytes:
 
 
 def crc32(data: bytes, value: int = 0) -> int:
-    return ttfs__zlib_crc32(data, value)
+    return ttw__native_fs_zlib_crc32(data, value)
 
 
 def adler32(data: bytes, value: int = 1) -> int:
-    return ttfs__zlib_adler32(data, value)
+    return ttw__native_fs_zlib_adler32(data, value)
 
 
 __all__ = [

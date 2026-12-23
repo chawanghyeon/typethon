@@ -3,10 +3,10 @@ from __future__ import annotations
 
 def getuser() -> str:
     for name in ["LOGNAME", "USER", "LNAME", "USERNAME"]:
-        user = ttfs__env(name)
+        user = ttw__native_fs_env(name)
         if user != "":
             return user
-    found = ttfs__username()
+    found = ttw__native_fs_username()
     if found == "":
         raise OSError("No username set in the environment")
     return found

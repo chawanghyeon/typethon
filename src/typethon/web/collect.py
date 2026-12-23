@@ -3,6 +3,7 @@ from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only, restore
+from typethon.middle.library import Libraries
 from typethon.middle.types import JSONV, Type
 from typethon.middle.web_model import (
     RUNTIME_KEYS,
@@ -903,8 +904,11 @@ def finds_app(tree: ast.Module, unit: Unit) -> bool:
     return any(isinstance(n, ast.Call) and unit.imports.web_name(n.func) == "FastAPI" for n in walk(tree))
 
 
-def collect_web(tree: ast.Module, errors: Diagnostics, renames: dict[str, str] | None = None) -> WebServer | None:
+def collect_web(
+    tree: ast.Module, errors: Diagnostics, libraries: Libraries, renames: dict[str, str] | None = None
+) -> WebServer | None:
     unit = unit_of(tree)
+    unit.libraries = libraries
     if not finds_app(tree, unit):
         return None
     declare_security(tree, unit)

@@ -1,14 +1,14 @@
 import ast
 
 from typethon.middle.types import EnumT, Type
-from typethon.syntax.astutil import written_call
+from typethon.syntax.astutil import called, written_call
 from typethon.typeck.context import CheckContext
 
 
 class EnumCalls(CheckContext):
     def enum_property(self, e: ast.Attribute, base: EnumT) -> Type | None:
         made = self.enums[base.name].tools.properties.get(e.attr)
-        return None if made is None else self.path_call(e, self.funcs[made], [e.value])
+        return None if made is None else self.rewritten_call(e, called(made, [e.value], e))
 
     def enum_method(self, e: ast.Call, f: ast.Attribute, recv: EnumT) -> Type | None:
         made = self.enums[recv.name].tools.methods.get(f.attr)

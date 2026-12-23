@@ -3,11 +3,10 @@ from collections.abc import Iterable
 from functools import cache
 
 from typethon.codegen.headers import DIGEST, GZIP, GZIP_STREAM, header
-from typethon.middle.fs import FS_PREFIX
 from typethon.middle.library import Emitted, Support
 
 PREFIX = "tt_digest_"
-GZIP_PREFIXES = ("tt_gzip_", f"{FS_PREFIX}zlib_")
+GZIP_PREFIX = "tt_gzip_"
 GZIP_LIVE = "tt_gzip_live("
 ROUND_PRIMES = 80
 IV_PRIMES = 8
@@ -64,6 +63,6 @@ def digest_support(emitted: Emitted) -> Support:
 
 
 def gzip_support(emitted: Emitted) -> Support:
-    if not any(p in emitted.text for p in GZIP_PREFIXES):
+    if GZIP_PREFIX not in emitted.text:
         return Support()
     return Support([header(GZIP), *([header(GZIP_STREAM)] if GZIP_LIVE in emitted.text else [])])

@@ -33,10 +33,8 @@ from typethon.codegen.exceptions import TRACKED, exception_functions
 from typethon.codegen.headers import (
     ASYNC,
     CHILDREN,
-    FS_HEADER,
     LISTEN,
     LOOP_SIGNALS,
-    PROCESS_HEADER,
     RUNTIME,
     SIGNALS,
     STREAMS,
@@ -51,7 +49,6 @@ from typethon.codegen.unicode import definitions
 from typethon.codegen.vtables import vtable_functions, vtable_instances, vtable_types
 from typethon.codegen.web import web_main
 from typethon.middle.datetimes import optional_definitions
-from typethon.middle.fs import FS_PREFIX
 from typethon.middle.library import Emitted, Libraries, Support
 from typethon.middle.program import INIT, Extern, Intrinsic, Program
 from typethon.middle.special import method_of
@@ -151,8 +148,6 @@ def calls_of(bodies: list[Body]) -> list[Call]:
 
 
 PREFIXED = {
-    FS_HEADER: (FS_PREFIX, "tt_child_"),
-    PROCESS_HEADER: (f"{FS_PREFIX}proc_", "tt_child_"),
     SIGNALS: ("tt_signal_",),
     STREAMS: ("tt_wire_", "tt_server_", "tt_child_"),
     LISTEN: ("tt_server_",),

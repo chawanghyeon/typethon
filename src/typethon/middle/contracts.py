@@ -40,7 +40,6 @@ MODULE_OF = {
     "timezone": "datetime",
     "tzinfo": "datetime",
     "ZoneInfo": "zoneinfo",
-    "Path": "pathlib",
 }
 SAID = {
     Mode.INOUT: "declare it `inout[...]`, so the caller sees the change",

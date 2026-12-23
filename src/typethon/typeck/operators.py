@@ -161,8 +161,9 @@ def combined_opaque(rules: OpaqueRules, op: ast.operator, left: Type, right: Typ
 class Operators(CheckContext):
     def infer_BinOp(self, e: ast.BinOp, expected: Type | None, use: Mode) -> Type:
         left = self.expr(e.left, None, Mode.READ)
-        if isinstance(e.op, ast.Div) and self.is_path(left):
-            return self.path_join(e, left)
+        joined = self.distinct_operator(e, left)
+        if joined is not None:
+            return joined
         method = BINARY.get(type(e.op))
         called = self.by_method(e, method, e.left, [e.right], left)
         if called is not None:
@@ -388,7 +389,7 @@ class Operators(CheckContext):
             if not {left, right} & {*rules.meets}:
                 raise error_at(e, Code.UNSUPPORTED_OPERATOR, f"cannot compare {show(left)} with {show(right)}")
             return BOOL
-        self.path_comparison(left, right, e)
+        self.distinct_comparison(left, right, e)
         left = same_type(left, right, COMPARED, e, f"cannot compare {show(left)} with {show(right)}")
         self.reject_exception_compare(e, left)
         user = self.user_order(op, left, e)

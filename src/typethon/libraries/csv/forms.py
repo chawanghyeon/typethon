@@ -5,7 +5,6 @@ from typethon.diagnostics.errors import Diagnostics
 from typethon.syntax.arguments import defaults_to_none
 from typethon.syntax.astutil import (
     assigned_target,
-    called,
     called_method,
     called_name,
     loaded,
@@ -45,10 +44,6 @@ class CsvFile:
     keyed: bool
 
 
-def defines_open(tree: ast.Module) -> bool:
-    return any(isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) and n.name == "open" for n in walk(tree))
-
-
 def named_method(e: ast.expr) -> tuple[ast.Name, str] | None:
     called_on = method_call(e)
     owner = None if called_on is None else called_on[1].value
@@ -86,10 +81,9 @@ def csv_function(name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
     return called_method(part_of(loaded(CSV, at), "writer", at), name, args, at)
 
 
-class FileLowering(Transformer):
-    def __init__(self, errors: Diagnostics, paths: bool) -> None:
+class CsvForms(Transformer):
+    def __init__(self, errors: Diagnostics) -> None:
         self.errors = errors
-        self.paths = paths
         self.files: set[str] = set()
         self.writers: dict[str, CsvFile] = {}
         self.readers: set[str] = set()
@@ -145,8 +139,6 @@ class FileLowering(Transformer):
 
     def visit_Call(self, node: ast.Call) -> ast.AST:
         self.generic_visit(node)
-        if self.paths and isinstance(node.func, ast.Attribute) and node.func.attr == "open":
-            return self.opened(node, node.func)
         if csv_call(node) in READERS:
             return self.reading(node)
         if called_name(node) == "next" and node.args and named(node.args[0], self.readers):
@@ -161,12 +153,6 @@ class FileLowering(Transformer):
         message = "`next` of a `csv` reader takes `None` as its default"
         self.errors.unsupported(node, message, "write `next(reader, None)`")
         return node
-
-    def opened(self, node: ast.Call, func: ast.Attribute) -> ast.Call:
-        made = called("open", [func.value, *node.args], node)
-        made.keywords = node.keywords
-        write_as(made, node)
-        return made
 
     def options(self, node: ast.Call, name: str) -> None:
         if len(node.args) > POSITIONAL[name]:
@@ -262,8 +248,7 @@ class FileLowering(Transformer):
         return csv_function("cells", [row], row)
 
 
-def lower_files(tree: ast.Module, errors: Diagnostics) -> None:
-    paths = imports_module(tree, "pathlib") and not defines_open(tree)
+def lower_csv(tree: ast.Module, errors: Diagnostics) -> None:
     unfold_imports(tree, CSV, CSV_NAMES)
-    if paths or imports_module(tree, CSV):
-        FileLowering(errors, paths).visit(tree)
+    if imports_module(tree, CSV):
+        CsvForms(errors).visit(tree)

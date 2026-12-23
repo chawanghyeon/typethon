@@ -73,7 +73,7 @@ def _os_path_normpath(path: str) -> str:
 def _os_path_abspath(path: str) -> str:
     if path.startswith("/"):
         return _os_path_normpath(path)
-    return _os_path_normpath(ttfs__getcwd() + "/" + path)
+    return _os_path_normpath(ttw__native_fs_getcwd() + "/" + path)
 """,
     "relpath": """
 def _os_path_named(path: str) -> list[str]:
@@ -120,7 +120,7 @@ def _os_path_entered(base: str, name: str, links: inout[dict[str, str]]) -> str:
         return here
     if here not in links:
         links[here] = here
-        reached = _os_path_walked(base, ttfs__readlink(here), links)
+        reached = _os_path_walked(base, ttw__native_fs_readlink(here), links)
         links[here] = reached
     return links[here]
 
@@ -141,12 +141,12 @@ def _os_path_realpath(filename: str) -> str:
     links: dict[str, str] = {}
     if filename.startswith("/"):
         return _os_path_walked("/", filename, links)
-    return _os_path_walked(ttfs__getcwd(), filename, links)
+    return _os_path_walked(ttw__native_fs_getcwd(), filename, links)
 """,
     "expanduser": """
 def _os_path_expanduser(path: str) -> str:
     if path.startswith("~"):
-        return ttfs__expanduser(path)
+        return ttw__native_fs_expanduser(path)
     return path
 """,
     "stat": """
@@ -156,20 +156,20 @@ def _os_seconds(whole: int, nanos: int) -> float:
 
 class _os_stat_result:
     def __init__(self, path: str, follow: bool) -> None:
-        ttfs__stat(path, follow)
-        self.st_mode: int = ttfs__stat_part(0)
-        self.st_ino: int = ttfs__stat_part(1)
-        self.st_dev: int = ttfs__stat_part(2)
-        self.st_nlink: int = ttfs__stat_part(3)
-        self.st_uid: int = ttfs__stat_part(4)
-        self.st_gid: int = ttfs__stat_part(5)
-        self.st_size: int = ttfs__stat_part(6)
-        self.st_atime: float = _os_seconds(ttfs__stat_part(7), ttfs__stat_part(8))
-        self.st_mtime: float = _os_seconds(ttfs__stat_part(9), ttfs__stat_part(10))
-        self.st_ctime: float = _os_seconds(ttfs__stat_part(11), ttfs__stat_part(12))
-        self.st_atime_ns: int = ttfs__stat_part(7) * 1000000000 + ttfs__stat_part(8)
-        self.st_mtime_ns: int = ttfs__stat_part(9) * 1000000000 + ttfs__stat_part(10)
-        self.st_ctime_ns: int = ttfs__stat_part(11) * 1000000000 + ttfs__stat_part(12)
+        ttw__native_fs_stat(path, follow)
+        self.st_mode: int = ttw__native_fs_stat_part(0)
+        self.st_ino: int = ttw__native_fs_stat_part(1)
+        self.st_dev: int = ttw__native_fs_stat_part(2)
+        self.st_nlink: int = ttw__native_fs_stat_part(3)
+        self.st_uid: int = ttw__native_fs_stat_part(4)
+        self.st_gid: int = ttw__native_fs_stat_part(5)
+        self.st_size: int = ttw__native_fs_stat_part(6)
+        self.st_atime: float = _os_seconds(ttw__native_fs_stat_part(7), ttw__native_fs_stat_part(8))
+        self.st_mtime: float = _os_seconds(ttw__native_fs_stat_part(9), ttw__native_fs_stat_part(10))
+        self.st_ctime: float = _os_seconds(ttw__native_fs_stat_part(11), ttw__native_fs_stat_part(12))
+        self.st_atime_ns: int = ttw__native_fs_stat_part(7) * 1000000000 + ttw__native_fs_stat_part(8)
+        self.st_mtime_ns: int = ttw__native_fs_stat_part(9) * 1000000000 + ttw__native_fs_stat_part(10)
+        self.st_ctime_ns: int = ttw__native_fs_stat_part(11) * 1000000000 + ttw__native_fs_stat_part(12)
 
 
 def _os_stat(path: str, *, follow_symlinks: bool = True) -> _os_stat_result:
@@ -189,13 +189,13 @@ class _os_DirEntry:
         return f"<DirEntry {self.name!r}>"
 
     def is_dir(self, *, follow_symlinks: bool = True) -> bool:
-        return ttfs__kind(self.path, follow_symlinks) == 2
+        return ttw__native_fs_kind(self.path, follow_symlinks) == 2
 
     def is_file(self, *, follow_symlinks: bool = True) -> bool:
-        return ttfs__kind(self.path, follow_symlinks) == 1
+        return ttw__native_fs_kind(self.path, follow_symlinks) == 1
 
     def is_symlink(self) -> bool:
-        return ttfs__kind(self.path, False) == 3
+        return ttw__native_fs_kind(self.path, False) == 3
 
     def stat(self, *, follow_symlinks: bool = True) -> _os_stat_result:
         return _os_stat_result(self.path, follow_symlinks)

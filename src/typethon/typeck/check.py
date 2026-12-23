@@ -102,9 +102,9 @@ from typethon.typeck.collect import (
 from typethon.typeck.context import LoopExits, Narrowed
 from typethon.typeck.dispatch import Dispatch
 from typethon.typeck.displays import Displays
+from typethon.typeck.distinct import DistinctTypes
 from typethon.typeck.enum_calls import EnumCalls
 from typethon.typeck.files import FILE_ONLY
-from typethon.typeck.fs_calls import FsCalls
 from typethon.typeck.fstrings import FStrings
 from typethon.typeck.generics import Generics
 from typethon.typeck.library_objects import LibraryObjects, delegates
@@ -170,7 +170,7 @@ class Checker(
     AnyValues,
     AnyCopies,
     NativeCalls,
-    FsCalls,
+    DistinctTypes,
     EnumCalls,
     Assignments,
     Narrowing,
@@ -558,7 +558,7 @@ class Checker(
         return None
 
     def require_shown(self, t: Type, node: ast.expr, code: Code, kind: str = "str") -> None:
-        self.reject_path_repr(t, node, code, kind)
+        self.reject_distinct_repr(t, node, code, kind)
         name = self.plain_class(t, node, kind)
         if name is not None:
             fix = None if name.startswith("Callable[") else help_only("add `@dataclass` for a repr")
@@ -932,8 +932,6 @@ class Checker(
             return self.web_call(e, expected)
         if self.is_native_call(e):
             return self.native_call(e, expected)
-        if self.is_fs_call(e):
-            return self.fs_call(e)
         self.hints[e] = expected
         self.require_concrete(e)
         if use is Mode.READ:

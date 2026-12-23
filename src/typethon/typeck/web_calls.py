@@ -423,7 +423,7 @@ class WebCalls(CheckContext):
             return not (enum.mixin or enum.prints_value)
         if isinstance(t, ClassT):
             return t != JSONV and not self.classes[t.name].typed and not t.name.startswith("_")
-        return temporal(t) or t == BYTES or isinstance(t, SetT | OpaqueT) or self.is_path(t)
+        return temporal(t) or t == BYTES or isinstance(t, SetT | OpaqueT) or self.distinct_of(t) is not None
 
     def loosened(self, e: ast.expr) -> bool:
         return span_of(e) in self.choices.loose - self.choices.strict

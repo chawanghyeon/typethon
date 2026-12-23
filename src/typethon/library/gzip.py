@@ -15,18 +15,18 @@ STAMPED: int = 0
 
 def compress(data: bytes, compresslevel: int = 9, *, mtime: int | None = None) -> bytes:
     if mtime is None:
-        return stamped(data, compresslevel, ttfs__clock())
+        return stamped(data, compresslevel, ttw__native_fs_clock())
     return stamped(data, compresslevel, mtime)
 
 
 def compress_plain(data: bytes, compresslevel: int = 9) -> bytes:
-    return stamped(data, compresslevel, ttfs__clock() if STAMPED == 1 else 0)
+    return stamped(data, compresslevel, ttw__native_fs_clock() if STAMPED == 1 else 0)
 
 
 def stamped(data: bytes, compresslevel: int, stamp: int) -> bytes:
     if compresslevel < 0 or compresslevel > 9:
         raise ValueError("Bad compression level")
-    raw = ttfs__zlib_deflate(data, compresslevel, 31)
+    raw = ttw__native_fs_zlib_deflate(data, compresslevel, 31)
     when = bytes([stamp & 255, (stamp >> 8) & 255, (stamp >> 16) & 255, (stamp >> 24) & 255])
     system = raw[9:10] if stamp == 0 and SYSTEM_BYTE == 1 else b"\xff"
     return raw[:4] + when + raw[8:9] + system + raw[10:]
@@ -38,11 +38,11 @@ def decompress(data: bytes) -> bytes:
     while len(rest) > 0:
         if rest[:2] != b"\x1f\x8b":
             raise BadGzipFile(f"Not a gzipped file ({rest[:2]!r})")
-        chunk = ttfs__zlib_inflate(rest, 31)
-        status = ttfs__zlib_status()
+        chunk = ttw__native_fs_zlib_inflate(rest, 31)
+        status = ttw__native_fs_zlib_status()
         if status == -5:
             raise EOFError("Compressed file ended before the end-of-stream marker was reached")
-        message = ttfs__zlib_message()
+        message = ttw__native_fs_zlib_message()
         if message == "incorrect data check":
             raise BadGzipFile("CRC check failed")
         if message == "incorrect length check":
@@ -52,7 +52,7 @@ def decompress(data: bytes) -> bytes:
         if status != 0:
             raise error(f"Error {status} while decompressing data: {message}")
         out.append(chunk)
-        rest = rest[ttfs__zlib_used() :].lstrip(b"\x00")
+        rest = rest[ttw__native_fs_zlib_used() :].lstrip(b"\x00")
     return b"".join(out)
 
 

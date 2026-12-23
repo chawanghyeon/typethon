@@ -1,13 +1,15 @@
-from typethon.middle.natives import native_table
-from typethon.middle.types import BOOL, FLOAT, INT, NONE, STR, SYNC_HANDLE, Type
+from typethon.middle.natives import Signatures
+from typethon.middle.types import BOOL, FLOAT, INT, NONE, STR, SYNC_HANDLE
 
 H = SYNC_HANDLE
-SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {
+LISTENING: Signatures = {
     "heard_add": ((H,), NONE),
     "heard_open": ((H,), BOOL),
     "heard_take": ((H,), BOOL),
     "heard_remove": ((INT,), BOOL),
     "heard_clock": ((), FLOAT),
+}
+SPAWNING: Signatures = {
     "child_start": ((H, STR, STR, STR, INT), NONE),
     "child_pipe": ((H, INT, H), BOOL),
     "child_done": ((H,), BOOL),
@@ -15,7 +17,6 @@ SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {
     "child_pid": ((H,), INT),
     "child_signal": ((H, INT), NONE),
 }
-NATIVES = native_table(SIGNATURES)
 LOOP, PROCESS = "AsyncioLoop", "AsyncioProcess"
 MODES = {"PIPE": -1, "STDOUT": -2, "DEVNULL": -3}
 

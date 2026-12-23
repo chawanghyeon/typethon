@@ -4,23 +4,23 @@ PYTHON_VERSION: str = ""
 
 
 def system() -> str:
-    return ttfs__uname(0)
+    return ttw__native_fs_uname(0)
 
 
 def node() -> str:
-    return ttfs__uname(1)
+    return ttw__native_fs_uname(1)
 
 
 def release() -> str:
-    return ttfs__uname(2)
+    return ttw__native_fs_uname(2)
 
 
 def version() -> str:
-    return ttfs__uname(3)
+    return ttw__native_fs_uname(3)
 
 
 def machine() -> str:
-    return ttfs__uname(4)
+    return ttw__native_fs_uname(4)
 
 
 def python_version() -> str:

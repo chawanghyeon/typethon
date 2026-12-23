@@ -77,7 +77,9 @@ class Places(CheckContext):
         return base
 
     def computed(self, e: ast.Attribute | ast.Subscript, base: Type) -> bool:
-        if isinstance(base, EnumT | OpaqueT) or base in (ZONEINFO, INT, FLOAT, EXCEPTION) or self.is_path(base):
+        if isinstance(base, EnumT | OpaqueT) or base in (ZONEINFO, INT, FLOAT, EXCEPTION):
+            return True
+        if self.distinct_of(base) is not None:
             return True
         if zone_read(e, base):
             return True
@@ -349,8 +351,9 @@ class Places(CheckContext):
         return None if enum is None else self.enum_member(e, enum)
 
     def made_attribute(self, e: ast.expr, base: Type) -> Type | None:
-        if isinstance(e, ast.Attribute) and self.is_path(base):
-            return self.path_attribute(e, base)
+        kind = self.distinct_of(base)
+        if isinstance(e, ast.Attribute) and kind is not None:
+            return self.distinct_attribute(e, base, kind)
         getter = self.getter(e, base)
         if isinstance(e, ast.Subscript) and self.method_of(base, "__getitem__") is not None:
             return self.item_call(e, base)

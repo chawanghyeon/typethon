@@ -69,7 +69,7 @@ def ttw__struct_int(value: int, size: int, little: bool, signed: bool, under: st
 """,
     "float": """
 def ttw__struct_float(value: float, size: int, little: bool) -> bytes:
-    return ttw__struct_bytes(ttfs__float_bits(value, size), size, little)
+    return ttw__struct_bytes(ttw__native_fs_float_bits(value, size), size, little)
 """,
     "char": """
 def ttw__struct_char(value: bytes) -> bytes:
@@ -101,7 +101,7 @@ def ttw__struct_read(data: bytes, start: int, size: int, little: bool, signed: b
 """,
     "real": """
 def ttw__struct_real(data: bytes, start: int, size: int, little: bool) -> float:
-    return ttfs__bits_float(ttw__struct_read(data, start, size, little, True), size)
+    return ttw__native_fs_bits_float(ttw__struct_read(data, start, size, little, True), size)
 """,
 }
 

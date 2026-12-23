@@ -45,14 +45,14 @@ def basename_of(p: str) -> str:
 
 def lexists(path: str) -> bool:
     try:
-        return ttfs__kind(path, False) != 0
+        return ttw__native_fs_kind(path, False) != 0
     except OSError:
         return False
 
 
 def isdir(path: str) -> bool:
     try:
-        return ttfs__kind(path, True) == 2
+        return ttw__native_fs_kind(path, True) == 2
     except OSError:
         return False
 
@@ -60,12 +60,12 @@ def isdir(path: str) -> bool:
 def scanned(directory: str) -> list[str]:
     out: list[str] = []
     try:
-        count = ttfs__scan(directory if directory != "" else ".")
+        count = ttw__native_fs_scan(directory if directory != "" else ".")
     except OSError:
         return out
     for i in range(count):
-        out.append(ttfs__scan_name(i))
-    ttfs__scan_free()
+        out.append(ttw__native_fs_scan_name(i))
+    ttw__native_fs_scan_free()
     return out
 
 

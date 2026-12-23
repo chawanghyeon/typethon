@@ -7,7 +7,7 @@ from typing import Protocol
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.middle.natives import Natives
-from typethon.middle.types import Mode, OpaqueT, Type, show
+from typethon.middle.types import STR, Mode, NewT, OpaqueT, Prim, Type, show
 from typethon.syntax.astutil import placed
 from typethon.syntax.walk import Transformer, copied
 
@@ -15,6 +15,8 @@ ErrorNumber = Callable[[str], str]
 FunctionRewrite = Callable[[ast.FunctionDef, set[str]], object]
 Twins = dict[ast.expr, list[tuple[ast.expr, ...]]]
 ConstantValue = int | float | str
+QUALIFIER = "__"
+MAKE = "make"
 
 
 class Site(Protocol):
@@ -147,6 +149,33 @@ class Handle:
     read: Callable[[ast.Call, bool], str]
 
 
+def internal_name(module: str, name: str) -> str:
+    return f"_{module.replace('.', '_')}_{name}"
+
+
+@dataclass(frozen=True)
+class Distinct:
+    qualified: str
+    base: Prim = STR
+    properties: frozenset[str] = frozenset()
+    operators: Mapping[type[ast.operator], str] = field(default_factory=dict)
+    refused: Mapping[str, str] = field(default_factory=dict)
+    unequal: str = ""
+    unshown: tuple[str, str] | None = None
+
+    @property
+    def name(self) -> str:
+        return self.qualified.rpartition(".")[2]
+
+    @property
+    def newtype(self) -> NewT:
+        return NewT(self.base.name, internal_name(self.qualified.rpartition(".")[0], self.name))
+
+    @property
+    def hidden(self) -> frozenset[str]:
+        return frozenset((MAKE, *self.operators.values()))
+
+
 def member_call(target: ast.expr, name: str, args: list[ast.expr], node: ast.AST) -> ast.Call:
     func = placed(ast.Attribute(copied(target), name, ast.Load()), node)
     return placed(ast.Call(func, args, []), node)
@@ -165,6 +194,7 @@ class Library:
     prepare: Mapping[str, Callable[[ast.Call], None]] = field(default_factory=dict)
     functions: Mapping[str, CallCheck] = field(default_factory=dict)
     types: tuple[OpaqueT, ...] = ()
+    distinct: tuple[Distinct, ...] = ()
     names: frozenset[str] = frozenset()
     module: bool = False
     constants: Mapping[str, ConstantValue] = field(default_factory=dict)
@@ -187,6 +217,10 @@ class Libraries:
         return {name: found for library in self.known for name, found in library.natives.items()}
 
     @cached_property
+    def includes(self) -> Mapping[str, tuple[str, ...]]:
+        return {native.c: native.includes for overloads in self.natives.values() for native in overloads}
+
+    @cached_property
     def derived(self) -> Mapping[str, Derived]:
         return {name: found for library in self.known for name, found in library.derived.items()}
 
@@ -205,6 +239,17 @@ class Libraries:
     @cached_property
     def types(self) -> Mapping[str, OpaqueT]:
         return {t.name: t for library in self.known for t in library.types}
+
+    @cached_property
+    def distinct(self) -> Mapping[str, Distinct]:
+        return {kind.newtype.label: kind for library in self.known for kind in library.distinct}
+
+    @cached_property
+    def distinct_parts(self) -> frozenset[str]:
+        return frozenset(part for kind in self.distinct.values() for part in kind.hidden)
+
+    def distinct_named(self, label: str) -> Distinct | None:
+        return self.distinct.get(label.rstrip("_"))
 
     @cached_property
     def modules(self) -> frozenset[str]:

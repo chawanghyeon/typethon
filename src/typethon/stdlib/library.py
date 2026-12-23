@@ -10,8 +10,8 @@ from importlib.resources import files
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import LIBRARY_LINE, CompileError, Diagnostics, Fix, error_at, help_only, span_of
-from typethon.middle.fs import PATH_HIDDEN
-from typethon.middle.natives import MADE
+from typethon.middle.library import QUALIFIER, Libraries, internal_name
+from typethon.middle.natives import MADE, renamed
 from typethon.middle.version import PYTHON
 from typethon.stdlib.factories import FactoryRewriter
 from typethon.stdlib.forms import (
@@ -108,7 +108,6 @@ VIRTUAL = {
     "tomllib": ("load",),
 }
 SINCE = {("itertools", "batched"): (3, 12)}
-QUALIFIER = "__"
 SIBLINGS = ("__mapping", "__same")
 TEMPLATE = {"defaultdict", "made", "FACTORY"}
 GETTER_ITEM = ("operator", "item")
@@ -241,6 +240,8 @@ def versioned(stmt: ast.stmt) -> None:
 @cache
 def read(module: str) -> Source:
     tree = ast.parse(files("typethon").joinpath("library", f"{module}.py").read_text())
+    for node in walk(tree):
+        renamed(node)
     imports: list[ast.stmt] = []
     defs: dict[str, ast.stmt] = {}
     exports: tuple[str, ...] = ()
@@ -350,9 +351,9 @@ def redefined(tree: ast.Module, imports: Imports) -> list[CompileError]:
 
 
 class Names:
-    def __init__(self, tree: ast.Module) -> None:
+    def __init__(self, tree: ast.Module, parts: frozenset[str]) -> None:
         self.taken = identifiers(tree)
-        self.parts = attributes_in(tree) | set(PATH_HIDDEN)
+        self.parts = attributes_in(tree) | parts
         self.internal: dict[Key, str] = {}
         self.written: dict[str, str] = {}
         self.factories: dict[str, Factory] = {}
@@ -364,7 +365,7 @@ class Names:
             self.internal[key] = self((key[0], base)) + suffix
             self.written[self.internal[key]] = shown or display(key[1])
         if key not in self.internal:
-            name = untaken(f"_{key[0].replace('.', '_')}_{key[1]}", self.taken)
+            name = untaken(internal_name(*key), self.taken)
             self.internal[key] = name
             self.written[name] = shown or display(key[1])
         return self.internal[key]
@@ -701,13 +702,13 @@ class Rewriter(FactoryRewriter):
         return node
 
 
-def include_library(tree: ast.Module, errors: Diagnostics, executable: bool = True) -> None:
+def include_library(tree: ast.Module, errors: Diagnostics, libraries: Libraries, executable: bool = True) -> None:
     problems: list[CompileError] = []
     imports = collect_imports(tree, problems)
     if not imports.statements:
         return
     problems += redefined(tree, imports)
-    names = Names(tree)
+    names = Names(tree, libraries.distinct_parts)
     rewriter = Rewriter(imports, names, tree, executable)
     rewriter.collect_factories(tree)
     body = rewriter.module(tree.body)

@@ -2,6 +2,7 @@ from dataclasses import replace
 
 from typethon.codegen.c_types import ctype, mangle
 from typethon.libraries.entries import Entry, arg, entries, entry
+from typethon.libraries.filesystem.library import FILES
 from typethon.libraries.os.rewrite import lower
 from typethon.middle.library import ConstantValue, Library, visiting
 from typethon.middle.types import BOOL, FLOAT, INT, NEVER, NONE, STR, ListT, OptT, TupleT
@@ -11,7 +12,7 @@ PATH = arg("path", STR)
 FILENAME = arg("filename", STR)
 SRC = arg("src", STR)
 DST = arg("dst", STR)
-FILES = "tt_fs_"
+FILE_PREFIX = "tt_fs_"
 RENAME = "tt_fs_rename({0}, {1}, {line})"
 
 
@@ -114,7 +115,7 @@ TABLE = {
 
 
 def with_files(entry: Entry) -> Entry:
-    return replace(entry, includes=("system/fs.h",)) if str(entry.c).startswith(FILES) else entry
+    return replace(entry, includes=(FILES,)) if str(entry.c).startswith(FILE_PREFIX) else entry
 
 
 CONSTANTS: dict[str, ConstantValue] = {

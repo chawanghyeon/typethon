@@ -547,7 +547,7 @@ class FuncEmitter:
         if special is not None:
             special(self, term, types, args)
             return
-        assert isinstance(term.callee, Intrinsic | FnDef | Extern | Inline)
+        assert isinstance(term.callee, Intrinsic | FnDef | Inline)
         if term.callee in STATEMENTS:
             STATEMENTS[term.callee](self, term, types, args)
             return
@@ -591,6 +591,11 @@ class FuncEmitter:
     def caught(self, term: Call, types: list[Type], args: list[str]) -> None:
         assert isinstance(term.callee, Catch) and term.destination is not None
         self.emit(self.catch_call(term.callee.errors, self.place(term.destination)[0]))
+
+    def native_call(self, term: Call, types: list[Type], args: list[str]) -> None:
+        assert isinstance(term.callee, Extern)
+        self.includes.update(dict.fromkeys(self.prog.libraries.includes.get(term.callee.name, ())))
+        self.finish(term, call_value(term.callee, types, args, term.span.line))
 
     def derived_call(self, term: Call, types: list[Type], args: list[str]) -> None:
         assert isinstance(term.callee, DerivedFn)
@@ -647,6 +652,7 @@ CALLS = {
     Make: FuncEmitter.made,
     Catch: FuncEmitter.caught,
     DerivedFn: FuncEmitter.derived_call,
+    Extern: FuncEmitter.native_call,
 }
 STATEMENTS = {
     Intrinsic.PRINT: FuncEmitter.print_values,

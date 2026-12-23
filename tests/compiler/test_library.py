@@ -25,6 +25,7 @@ import pytest
 
 from typethon import driver
 from typethon.diagnostics.errors import CompileError, Diagnostics
+from typethon.libraries.registry import LIBRARIES
 from typethon.stdlib.forms import builtin_factory, specialized
 from typethon.stdlib.library import HOST_VALUES, MODULES, include_library, provided, read
 from typethon.syntax.import_forms import imported_modules
@@ -46,7 +47,7 @@ def load(name: str) -> ModuleType:
 def included(source: str) -> tuple[ast.Module, Diagnostics]:
     tree = ast.parse(source)
     errors = Diagnostics()
-    include_library(tree, errors)
+    include_library(tree, errors, LIBRARIES)
     return tree, errors
 
 

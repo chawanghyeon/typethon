@@ -21,7 +21,6 @@ from typethon.lowering.keywords import (
 )
 from typethon.middle.conversions import FOLDS, PAIRED, REDUCIBLE, conversion, shown
 from typethon.middle.datetimes import class_of
-from typethon.middle.fs import is_path_name
 from typethon.middle.program import (
     FnDef,
     Func,
@@ -302,8 +301,8 @@ class Callee(ParamInference, ExceptionValues, Temporals):
         cls = class_of(name, self.temporal)
         if cls is not None and name not in self.new_types and name not in self.enums:
             return self.temporal_new(e, cls)
-        if name in self.new_types and is_path_name(name):
-            return self.path_new(e, name)
+        if name in self.new_types and self.libraries.distinct_named(name) is not None:
+            return self.distinct_new(e, name)
         t = EnumT(name) if name in self.enums else self.named_type(name)
         assert isinstance(t, EnumT | NewT)
         if name in self.enums and self.enums[name].data:
@@ -423,7 +422,8 @@ class Callee(ParamInference, ExceptionValues, Temporals):
             return self.call_field(e, f)
         if isinstance(recv, EnumT):
             return self.enum_method(e, f, recv)
-        return self.path_method(e, f, recv) if self.is_path(recv) else None
+        kind = self.distinct_of(recv)
+        return None if kind is None else self.distinct_method(e, f, recv, kind)
 
     def fill_update(self, e: ast.Call, f: ast.Attribute, name: str) -> Type:
         given = self.first_owned(e)

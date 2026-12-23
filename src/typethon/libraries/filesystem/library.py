@@ -1,0 +1,66 @@
+from typethon.codegen.headers import GZIP
+from typethon.middle.library import Library
+from typethon.middle.natives import Natives, Signatures, native_table
+from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NONE, STR
+
+FILES = "system/fs.h"
+PROCESS = "system/process.h"
+FILE_CALLS: Signatures = {
+    "fs_kind": ((STR, BOOL), INT),
+    "fs_stat": ((STR, BOOL), NONE),
+    "fs_stat_part": ((INT,), INT),
+    "fs_size": ((STR,), INT),
+    "fs_same": ((STR, STR), BOOL),
+    "fs_samefile": ((STR, STR), BOOL),
+    "fs_executable": ((STR,), BOOL),
+    "fs_getcwd": ((), STR),
+    "fs_env": ((STR,), STR),
+    "fs_expanduser": ((STR,), STR),
+    "fs_readlink": ((STR,), STR),
+    "fs_mkdir": ((STR, INT), NONE),
+    "fs_rmdir": ((STR,), NONE),
+    "fs_unlink": ((STR,), NONE),
+    "fs_chmod": ((STR, INT), NONE),
+    "fs_rename": ((STR, STR), NONE),
+    "fs_symlink": ((STR, STR), NONE),
+    "fs_touch": ((STR, BOOL, INT), NONE),
+    "fs_scan": ((STR,), INT),
+    "fs_scan_name": ((INT,), STR),
+    "fs_scan_free": ((), NONE),
+    "fs_read_bytes": ((STR,), BYTES),
+    "fs_write_bytes": ((STR, BYTES), INT),
+    "fs_copyfile": ((STR, STR), NONE),
+    "fs_copystat": ((STR, STR), NONE),
+    "fs_copymode": ((STR, STR), NONE),
+    "fs_copytree": ((STR, STR, BOOL), NONE),
+    "fs_rmtree": ((STR, BOOL), NONE),
+    "fs_random_name": ((INT,), STR),
+    "fs_float_bits": ((FLOAT, INT), INT),
+    "fs_bits_float": ((INT, INT), FLOAT),
+    "fs_uname": ((INT,), STR),
+    "fs_username": ((), STR),
+    "fs_clock": ((), INT),
+    "fs_redirect_begin": ((), NONE),
+    "fs_redirect_end": ((), STR),
+}
+ZLIB_CALLS: Signatures = {
+    "fs_zlib_deflate": ((BYTES, INT, INT), BYTES),
+    "fs_zlib_inflate": ((BYTES, INT), BYTES),
+    "fs_zlib_status": ((), INT),
+    "fs_zlib_used": ((), INT),
+    "fs_zlib_message": ((), STR),
+    "fs_zlib_crc32": ((BYTES, INT), INT),
+    "fs_zlib_adler32": ((BYTES, INT), INT),
+}
+PROCESS_CALLS: Signatures = {
+    "fs_proc_run": ((STR, STR, STR, BYTES, INT, FLOAT), INT),
+    "fs_proc_state": ((), INT),
+    "fs_proc_out": ((), BYTES),
+    "fs_proc_err": ((), BYTES),
+}
+NATIVES: Natives = {
+    **native_table(FILE_CALLS, (FILES,)),
+    **native_table(ZLIB_CALLS, (FILES, GZIP)),
+    **native_table(PROCESS_CALLS, (FILES, PROCESS)),
+}
+LIBRARY = Library(name="filesystem", natives=NATIVES)

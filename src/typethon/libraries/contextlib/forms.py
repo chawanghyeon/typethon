@@ -2,7 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.middle.fs import HIDDEN
+from typethon.middle.natives import PREFIX
 from typethon.syntax.astutil import (
     assigned,
     called,
@@ -30,8 +30,8 @@ KEPT = ("contextmanager", "asynccontextmanager", "aclosing")
 IO = "io"
 BUFFER_CLASSES = ("StringIO", "BytesIO")
 TYPING_BUFFERS = {"TextIO": "StringIO", "BinaryIO": "BytesIO"}
-REDIRECT_BEGIN = f"{HIDDEN}redirect_begin"
-REDIRECT_END = f"{HIDDEN}redirect_end"
+REDIRECT_BEGIN = f"{PREFIX}fs_redirect_begin"
+REDIRECT_END = f"{PREFIX}fs_redirect_end"
 STDERR_ADVICE = "write the text with `print(..., file=buffer)` where it is produced"
 ONLY_WITH = "works only as the manager of a `with`, where typethon knows when it ends"
 

@@ -6,6 +6,7 @@ from types import UnionType
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
+from typethon.middle.library import Distinct, Libraries
 from typethon.middle.types import (
     BOOL,
     BYTES,
@@ -166,6 +167,11 @@ class Unit:
     enums: set[str] = field(default_factory=set)
     schemes: dict[str, SecurityScheme] = field(default_factory=dict)
     changed: set[str] = field(default_factory=set)
+    libraries: Libraries = field(default_factory=Libraries)
+
+    def distinct_in(self, e: ast.expr) -> Distinct | None:
+        named = (self.libraries.distinct_named(n.id) for n in walk(e) if isinstance(n, ast.Name))
+        return next((kind for kind in named if kind is not None), None)
 
     def function(self, name: str) -> ast.FunctionDef | ast.AsyncFunctionDef:
         found = self.defs[name]

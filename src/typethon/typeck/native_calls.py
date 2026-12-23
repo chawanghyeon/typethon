@@ -42,7 +42,7 @@ class NativeCalls(CheckContext):
             raise error_at(
                 e, Code.INVALID_ARGUMENT_TYPE, f"this function of the standard library does not take ({shown})"
             )
-        return self.extern(e, found)
+        return self.named_here(self.extern(e, found))
 
     def derive(self, e: ast.Call, name: str) -> None:
         self.calls[e] = DerivedFn(name)

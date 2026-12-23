@@ -89,15 +89,15 @@ def pieces(text: str) -> list[str]:
 
 
 def Path__make(*parts: str) -> Path:
-    return ttfs__raw(normal(join_all("", parts)))
+    return ttw__native_fs_raw(normal(join_all("", parts)))
 
 
 def Path__divide(p: Path, other: str) -> Path:
-    return ttfs__raw(normal(join_text(str(p), other)))
+    return ttw__native_fs_raw(normal(join_text(str(p), other)))
 
 
 def Path__joinpath(p: Path, *others: str) -> Path:
-    return ttfs__raw(normal(join_all(str(p), others)))
+    return ttw__native_fs_raw(normal(join_all(str(p), others)))
 
 
 def Path__name(p: Path) -> str:
@@ -128,7 +128,7 @@ def Path__stem(p: Path) -> str:
 
 
 def Path__parent(p: Path) -> Path:
-    return ttfs__raw(parent_text(str(p)))
+    return ttw__native_fs_raw(parent_text(str(p)))
 
 
 def Path__parents(p: Path) -> list[Path]:
@@ -136,7 +136,7 @@ def Path__parents(p: Path) -> list[Path]:
     out: list[Path] = []
     up = parent_text(text)
     while up != text:
-        out.append(ttfs__raw(up))
+        out.append(ttw__native_fs_raw(up))
         text = up
         up = parent_text(text)
     return out
@@ -167,23 +167,23 @@ def Path__is_absolute(p: Path) -> bool:
 
 
 def Path__exists(p: Path) -> bool:
-    return ttfs__kind(str(p), True) != 0
+    return ttw__native_fs_kind(str(p), True) != 0
 
 
 def Path__is_file(p: Path) -> bool:
-    return ttfs__kind(str(p), True) == 1
+    return ttw__native_fs_kind(str(p), True) == 1
 
 
 def Path__is_dir(p: Path) -> bool:
-    return ttfs__kind(str(p), True) == 2
+    return ttw__native_fs_kind(str(p), True) == 2
 
 
 def Path__is_symlink(p: Path) -> bool:
-    return ttfs__kind(str(p), False) == 3
+    return ttw__native_fs_kind(str(p), False) == 3
 
 
 def Path__samefile(p: Path, other: str) -> bool:
-    return ttfs__samefile(str(p), other)
+    return ttw__native_fs_samefile(str(p), other)
 
 
 def Path__stat(p: Path, *, follow_symlinks: bool = True) -> _os_stat_result:
@@ -215,7 +215,7 @@ def decoded(raw: bytes, errors: str | None) -> str:
 def Path__read_text(p: Path, encoding: str | None = None, errors: str | None = None, newline: str | None = None) -> str:
     utf8(encoding)
     line_ending(newline)
-    text = decoded(ttfs__read_bytes(str(p)), errors)
+    text = decoded(ttw__native_fs_read_bytes(str(p)), errors)
     if newline is None and "\r" in text:
         return text.replace("\r\n", "\n").replace("\r", "\n")
     return text
@@ -232,17 +232,17 @@ def Path__write_text(
 
 
 def Path__read_bytes(p: Path) -> bytes:
-    return ttfs__read_bytes(str(p))
+    return ttw__native_fs_read_bytes(str(p))
 
 
 def Path__write_bytes(p: Path, data: bytes) -> int:
-    return ttfs__write_bytes(str(p), data)
+    return ttw__native_fs_write_bytes(str(p), data)
 
 
 def Path__mkdir(p: Path, mode: int = 511, parents: bool = False, exist_ok: bool = False) -> None:
     text = str(p)
     try:
-        ttfs__mkdir(text, mode)
+        ttw__native_fs_mkdir(text, mode)
     except FileNotFoundError:
         if not parents or parent_text(text) == text:
             raise
@@ -254,35 +254,35 @@ def Path__mkdir(p: Path, mode: int = 511, parents: bool = False, exist_ok: bool 
 
 
 def Path__rmdir(p: Path) -> None:
-    ttfs__rmdir(str(p))
+    ttw__native_fs_rmdir(str(p))
 
 
 def Path__unlink(p: Path, missing_ok: bool = False) -> None:
     try:
-        ttfs__unlink(str(p))
+        ttw__native_fs_unlink(str(p))
     except FileNotFoundError:
         if not missing_ok:
             raise
 
 
 def Path__touch(p: Path, mode: int = 438, exist_ok: bool = True) -> None:
-    ttfs__touch(str(p), exist_ok, mode)
+    ttw__native_fs_touch(str(p), exist_ok, mode)
 
 
 def Path__chmod(p: Path, mode: int) -> None:
-    ttfs__chmod(str(p), mode)
+    ttw__native_fs_chmod(str(p), mode)
 
 
 def Path__symlink_to(p: Path, target: str) -> None:
-    ttfs__symlink(target, str(p))
+    ttw__native_fs_symlink(target, str(p))
 
 
 def Path__readlink(p: Path) -> Path:
-    return ttfs__raw(ttfs__readlink(str(p)))
+    return ttw__native_fs_raw(ttw__native_fs_readlink(str(p)))
 
 
 def Path__rename(p: Path, target: str) -> Path:
-    ttfs__rename(str(p), target)
+    ttw__native_fs_rename(str(p), target)
     return Path__make(target)
 
 
@@ -292,10 +292,10 @@ def Path__replace(p: Path, target: str) -> Path:
 
 def listing(base: str) -> list[str]:
     out: list[str] = []
-    count = ttfs__scan(base)
+    count = ttw__native_fs_scan(base)
     for i in range(count):
-        out.append(ttfs__scan_name(i))
-    ttfs__scan_free()
+        out.append(ttw__native_fs_scan_name(i))
+    ttw__native_fs_scan_free()
     return out
 
 
@@ -310,7 +310,7 @@ def Path__iterdir(p: Path) -> list[Path]:
     text = str(p)
     out: list[Path] = []
     for name in listing(text):
-        out.append(ttfs__raw(normal(join_text(text, name))))
+        out.append(ttw__native_fs_raw(normal(join_text(text, name))))
     return out
 
 
@@ -404,7 +404,7 @@ def glob_star(base: str, segs: list[str], idx: int, seen: inout[set[tuple[str, i
     glob_walk(base, segs, idx + 1, seen, out)
     for name in quiet_listing(base):
         sub = child(base, name)
-        if ttfs__kind(sub, False) == 2:
+        if ttw__native_fs_kind(sub, False) == 2:
             glob_walk(sub, segs, idx, seen, out)
 
 
@@ -416,13 +416,13 @@ def glob_wild(base: str, segs: list[str], idx: int, seen: inout[set[tuple[str, i
         sub = child(base, name)
         if last:
             out.append(sub)
-        elif ttfs__kind(sub, True) == 2:
+        elif ttw__native_fs_kind(sub, True) == 2:
             glob_walk(sub, segs, idx + 1, seen, out)
 
 
 def glob_fixed(base: str, segs: list[str], idx: int, seen: inout[set[tuple[str, int]]], out: inout[list[str]]) -> None:
     sub = child(base, segs[idx])
-    found = ttfs__kind(sub, True)
+    found = ttw__native_fs_kind(sub, True)
     if idx + 1 == len(segs) and found != 0:
         out.append(sub)
     elif idx + 1 < len(segs) and found == 2:
@@ -445,13 +445,13 @@ def Path__glob(p: Path, pattern: str) -> list[Path]:
     base = str(p)
     found: list[str] = []
     seen: set[tuple[str, int]] = set()
-    if ttfs__kind(base, True) == 2:
+    if ttw__native_fs_kind(base, True) == 2:
         glob_walk(base, segs, 0, seen, found)
     out: list[Path] = []
     dirs_only = pattern.endswith("/")
     for text in found:
-        if not dirs_only or ttfs__kind(text, True) == 2:
-            out.append(ttfs__raw(text))
+        if not dirs_only or ttw__native_fs_kind(text, True) == 2:
+            out.append(ttw__native_fs_raw(text))
     return out
 
 
@@ -463,7 +463,7 @@ def Path__absolute(p: Path) -> Path:
     text = str(p)
     if text.startswith("/"):
         return p
-    return ttfs__raw(normal(join_text(ttfs__getcwd(), text)))
+    return ttw__native_fs_raw(normal(join_text(ttw__native_fs_getcwd(), text)))
 
 
 class Links:
@@ -475,13 +475,13 @@ class Links:
 def is_link(path: str, strict: bool) -> bool:
     kind = 0
     try:
-        kind = ttfs__kind(path, False)
+        kind = ttw__native_fs_kind(path, False)
     except OSError:
         if strict:
             raise
         return False
     if strict and kind == 0:
-        ttfs__size(path)
+        ttw__native_fs_size(path)
     return kind == 3
 
 
@@ -494,7 +494,7 @@ def entered(base: str, name: str, strict: bool, links: inout[Links]) -> str:
         links.looped = known == ""
         return here if known == "" else known
     links.found[here] = ""
-    reached = walked(base, ttfs__readlink(here), strict, links)
+    reached = walked(base, ttw__native_fs_readlink(here), strict, links)
     if not links.looped:
         links.found[here] = reached
     return reached
@@ -526,7 +526,7 @@ def without_parents(text: str) -> str:
 
 def loops(path: str) -> bool:
     try:
-        ttfs__size(path)
+        ttw__native_fs_size(path)
     except (FileNotFoundError, NotADirectoryError, PermissionError):
         return False
     except OSError:
@@ -539,30 +539,30 @@ def Path__resolve(p: Path, strict: bool = False) -> Path:
     if "\x00" in text:
         raise ValueError("lstat: embedded null character in path")
     links = Links()
-    found = walked("/" if text.startswith("/") else ttfs__getcwd(), text, strict, links)
+    found = walked("/" if text.startswith("/") else ttw__native_fs_getcwd(), text, strict, links)
     if links.looped:
         found = without_parents(found)
         if strict or loops(found):
             raise RuntimeError(f"Symlink loop from {found!r}")
-    return ttfs__raw(found)
+    return ttw__native_fs_raw(found)
 
 
 def Path__expanduser(p: Path) -> Path:
     text = str(p)
     if not text.startswith("~"):
         return p
-    home = ttfs__expanduser(text)
+    home = ttw__native_fs_expanduser(text)
     if home.startswith("~"):
         raise RuntimeError("Could not determine home directory.")
-    return ttfs__raw(normal(home))
+    return ttw__native_fs_raw(normal(home))
 
 
 def Path__cwd() -> Path:
-    return ttfs__raw(ttfs__getcwd())
+    return ttw__native_fs_raw(ttw__native_fs_getcwd())
 
 
 def Path__home() -> Path:
-    return Path__expanduser(ttfs__raw("~"))
+    return Path__expanduser(ttw__native_fs_raw("~"))
 
 
 def Path__with_name(p: Path, name: str) -> Path:
@@ -571,7 +571,7 @@ def Path__with_name(p: Path, name: str) -> Path:
         raise ValueError(f"PosixPath({text!r}) has an empty name")
     if name == "" or "/" in name or name == ".":
         raise ValueError(f"Invalid name {name!r}")
-    return ttfs__raw(normal(join_text(parent_text(text), name)))
+    return ttw__native_fs_raw(normal(join_text(parent_text(text), name)))
 
 
 def Path__with_stem(p: Path, stem: str) -> Path:
@@ -586,7 +586,7 @@ def Path__with_suffix(p: Path, suffix: str) -> Path:
     if name == "":
         raise ValueError(f"PosixPath({text!r}) has an empty name")
     stem = name[: len(name) - len(suffix_of(name))]
-    return ttfs__raw(normal(join_text(parent_text(text), stem + suffix)))
+    return ttw__native_fs_raw(normal(join_text(parent_text(text), stem + suffix)))
 
 
 def relative_text(text: str, other: str) -> str | None:
@@ -607,7 +607,7 @@ def Path__relative_to(p: Path, other: str) -> Path:
     found = relative_text(str(p), normal(other))
     if found is None:
         raise ValueError(f"{str(p)!r} is not in the subpath of {normal(other)!r}")
-    return ttfs__raw(found)
+    return ttw__native_fs_raw(found)
 
 
 def Path__is_relative_to(p: Path, other: str) -> bool:

@@ -91,6 +91,14 @@ The locks, queues, streams, processes and shared objects of `asyncio`.
 | `libraries/dataclasses/functions.py` | `replace`, `astuple`, `fields` and `is_dataclass` of `dataclasses`: each call becomes a hidden call the checker resolves by the class of its argument, with the functions `C__astuple` and `C__fields` written for each dataclass | CPython `Lib/dataclasses.py` |
 | `libraries/dataclasses/asdict.py` | `asdict(obj)` as the `JsonValue` that `pydantic_dumps` writes | CPython `Lib/dataclasses.py` `asdict` |
 
+### `libraries/csv/`
+
+`csv`; its functions are typethon source in `library/csv.py`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/csv/forms.py` | before everything else: a `csv` reader over a file into a reader over `f.readlines()`, a `csv` writer and its `writerow`, `writerows` and `writeheader` into `f.write(...)` of the formatted text | `rustc_ast_lowering` |
+
 ### `libraries/decimal/`
 
 `decimal`.
@@ -99,6 +107,14 @@ The locks, queues, streams, processes and shared objects of `asyncio`.
 |---|---|---|
 | `libraries/decimal/library.py` | `Decimal(...)`, its methods, `quantize` with its rounding name, the names `decimal` provides and its C headers | CPython `Lib/_pydecimal.py` |
 | `libraries/decimal/type.py` | the type `Decimal`: what each operator, comparison and conversion gives and its C, its format spec, and the limits a model field checks | CPython `Lib/_pydecimal.py`, pydantic-core `decimal.rs` |
+
+### `libraries/filesystem/`
+
+The C functions over files, processes and zlib that `pathlib`, `os`, `shutil`, `glob`, `tempfile`, `subprocess`, `gzip`, `zlib`, `platform`, `getpass`, `struct` and `contextlib` share.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/filesystem/library.py` | the `$native_fs_...` calls: their types, the `tt_fs_` C each becomes and the headers it needs, `system/fs.h`, `system/process.h` and `system/gzip.h` | CPython `Modules/posixmodule.c`, `Modules/_posixsubprocess.c`, `Modules/zlibmodule.c` |
 
 ### `libraries/functools/`
 
@@ -137,6 +153,15 @@ The locks, queues, streams, processes and shared objects of `asyncio`.
 | `libraries/os/library.py` | the table of the calls of `os` with their types and C, and its constants | CPython `Modules/posixmodule.c` |
 | `libraries/os/rewrite.py` | `os.environ[k]` and `k in os.environ` as calls, and `os.path.join` of more parts as nested calls | `rustc_ast_lowering` |
 | `libraries/os/forms.py` | `os.walk`, `os.scandir`, `os.stat`, `os.lstat`, `os.DirEntry` and `os.stat_result`: each written as the function or class of the typethon source that stands for it, added after the imports of a program that names it; a `for` over `os.walk` whose body reads the list of folders written as a `while` that hands the list back before the next step, so changing it prunes the walk; `onerror=` and a call whose items are not read on the spot refused | CPython `Lib/os.py` `walk`, `Modules/posixmodule.c` |
+
+### `libraries/pathlib/`
+
+`pathlib`; its functions are typethon source in `library/pathlib.py`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/pathlib/library.py` | `Path` as a distinct type over `str`: its properties, its `/`, what it refuses and why, and the call that makes one of a text already normal | CPython `Lib/pathlib.py` |
+| `libraries/pathlib/forms.py` | before everything else: `p.open(...)` into `open(p, ...)` | `rustc_ast_lowering` |
 
 ### `libraries/random/`
 
@@ -288,9 +313,9 @@ Types and use modes of every expression, as side tables (`rustc_hir_typeck`, Cla
 | `typeck/callee.py` | calls of functions, constructors, builtins and user methods, mixed into the checker | `rustc_hir_typeck::callee` |
 | `typeck/dispatch.py` | which subclass objects stand in for a base: where an object is boxed or lent as its base, the fields each needs, the methods each call on a base reaches, and the subclass or union type each `isinstance` test narrows to, mixed into the checker | `rustc_hir_typeck::coercion` unsizing to `dyn Trait` |
 | `typeck/displays.py` | list, set, dict and tuple displays and comprehensions, a display with `*` or `**` as steps that add each part to the new value, mixed into the checker | `rustc_hir_typeck::expr` `check_expr_array` |
+| `typeck/distinct.py` | a distinct type a library declares over a builtin type, as `pathlib.Path` over `str`: its constructor, attributes, methods and operators as calls of the functions `TYPE__NAME` of the library's own source, and the refusal of what `Distinct` says it lacks, of a comparison with its base type and of a `repr`, mixed into the checker | `rustc_hir_typeck::method` |
 | `typeck/enum_calls.py` | a method, property or field of an enum member as a call of the function `expand/enum_lower.py` lifted out of the class, and `str(m)`, `print(m)` and an f-string field of a member whose enum defines `__str__` as a call of it, mixed into the checker | `rustc_hir_typeck::method` |
 | `typeck/exception_values.py` | an exception as a value: one made without raising it, `isinstance` of one, its `args`, `__cause__`, `__context__`, `__suppress_context__` and `__notes__`, the `code` of a `SystemExit`, `add_note` on the name of a handler, a user exception object kept as an `Exception`, and the refusal to compare two, mixed into the checker | CPython `Objects/exceptions.c` |
-| `typeck/fs_calls.py` | a `Path`: its `/`, constructor, properties and methods as calls of the library functions `Path__NAME` of `library/pathlib.py`, and the types of the `ttfs__...` calls those functions make, mixed into the checker | `rustc_hir_typeck::method` |
 | `typeck/generics.py` | generic functions, methods and classes: the type each call's arguments give each type variable, and the copy of the function, method or class lowered, resolved and checked for those types, so later stages see only plain functions and classes | rustc monomorphization, `rustc_infer` unification |
 | `typeck/library_objects.py` | an object of a `collections` class where the program iterates it or looks up a key its loop just gave: the list or dict it holds, read in its place, mixed into the checker | |
 | `typeck/loops.py` | `for` loops and `next`: what each iterable or iterator yields and how the loop variables bind | |
@@ -439,7 +464,6 @@ Decorators and library forms expanded before validation (`rustc_expand`).
 | `expand/decorators.py` | before everything else: each decorator written in the program applied at compile time, the wrapper copied once per decorated function with `*args: P.args, **kwargs: P.kwargs` written as the function's own parameters and `func(*args, **kwargs)` as a direct call of the original, which is kept under a name of its own; a decorator's arguments, `nonlocal` variables and `func.__name__` become values written in place, `@functools.wraps(func)` and `ParamSpec` leave no trace, and a decorator that is only used this way is removed | C++ template instantiation, Rust `macro_rules!` expansion |
 | `expand/enum_lower.py` | before the web stages: each method, `@property`, `@staticmethod` and `@classmethod` of an enum lifted into a function `Enum__name` after the class, `Enum.NAME = OTHER` aliases, the values of an enum with tuple, float or `__init__` values as one function per field that picks the member's constant, `len(Enum)`, `Enum["NAME"]` and `m in Enum` as constants and calls; a member stays a small integer | CPython `Lib/enum.py`, `rustc_ast_lowering` |
 | `expand/flag_lower.py` | before the web stages: each `class P(Flag)` into a plain class that holds the int `value`, checks it as `Flag`'s default `STRICT` boundary does, has `|`, `&`, `^`, `~`, `in`, truth, `==`, iteration, `name`, `str` and `repr` as methods, each `P.NAME` read as `P(value)` and a loop over `P` as a list | CPython `Lib/enum.py` `Flag` |
-| `expand/fs_lower.py` | before everything else: `p.open(...)` into `open(p, ...)`, and a `csv` reader over a file into a reader over `f.readlines()`, a `csv` writer and its `writerow`, `writerows` and `writeheader` into `f.write(...)` of the formatted text | `rustc_ast_lowering` |
 | `expand/module_names.py` | before everything else: `import uuid`, `import typing as t` and `from datetime import datetime as dt` read as the names later stages know: each `uuid.uuid4` and `dt` in the program becomes the name `uuid4` or `datetime`, imported by `from`, and a name the program also defines is refused | CPython `Python/compile.c` `compiler_from_import` |
 
 ### `web/`
@@ -552,11 +576,10 @@ The typed program and the types and tables every later stage reads (`rustc_middl
 |---|---|---|
 | `middle/conversions.py` | builtin conversions such as `int`, `round` and `divmod`: the types each takes, the type it gives and the C that computes it, and `str` methods by name, read by the checker and the emitter | |
 | `middle/datetimes.py` | the types of `date`, `time`, `datetime`, `timedelta`, `timezone` and `ZoneInfo` as named tuples of ints (a `datetime` holds the zone's number beside its offset, and `ZoneInfo` is that number), the names `from datetime import` and `from zoneinfo import` give, the signature of each constructor, method and operator, the C of `utcoffset`, `dst` and `tzname`, and the rewrite of `datetime.date` and `UTC` into the names later stages see; the C is `runtime/time/zoneinfo.h` (the TZif reader, its cache and lookups, with the POSIX footer), `time/datetime.h` and `time/datetime_text.h`, which `codegen/emit_program.py` adds in that order for a program that holds one of the types, and `json/datetime_json.h`, which `codegen/json.py` adds where one is read or written as JSON | CPython `Lib/datetime.py`, `Lib/zoneinfo/_zoneinfo.py`, `Modules/_datetimemodule.c`, speedate |
-| `middle/fs.py` | the `ttfs__...` calls of the file system library modules, their types and the `tt_fs_` C each becomes | |
 | `middle/contracts.py` | the fix that writes a contract into a signature: `inout[...]` or `own[...]` on a parameter its function changes or keeps, in every class that has the method, `borrow[...]` around a result that is a part of a parameter, and the type of a parameter, a result or a module table written without one | `rustc_borrowck::diagnostics::mutability_errors`, `rustc_hir_analysis` placeholder types |
 | `middle/modes.py` | which functions lend a part of a module value, learned from the errors of the checks; it also finds the functions that lack `-> borrow[T]`, for the error that writes it | Rust lifetime elision |
-| `middle/library.py` | what a library gives the compiler, as data: its typed C functions, the calls whose C it writes from their types, the functions, methods and types it adds, the names a program imports from it, the constants and the module handles such as a logger, the rewrite of a function that uses it, the C headers its types need and the C its programs start with; `Site`, what such a check may ask the checker; and `Libraries`, the table the driver hands to the checker and the emitter | mypy `plugin.py`, mypyc `irbuild/specialize.py` |
-| `middle/natives.py` | typed C functions the compiler's own typethon source calls by name, with the types each takes and gives, the indenting of its lines, and the parsing of that source into nodes placed at the code it stands for | `rustc_codegen_ssa::mir::intrinsic` |
+| `middle/library.py` | what a library gives the compiler, as data: its typed C functions, the calls whose C it writes from their types, the functions, methods and types it adds, the distinct types it declares over a builtin type (`Distinct`), the names a program imports from it, the constants and the module handles such as a logger, the rewrite of a function that uses it, the C headers its types need and the C its programs start with; `Site`, what such a check may ask the checker; and `Libraries`, the table the driver hands to the checker and the emitter | mypy `plugin.py`, mypyc `irbuild/specialize.py` |
+| `middle/natives.py` | typed C functions the compiler's own typethon source calls by name, with the types each takes and gives and the headers it needs, the indenting of its lines, and the parsing of that source into nodes placed at the code it stands for | `rustc_codegen_ssa::mir::intrinsic` |
 | `middle/special.py` | the special methods a class may define, their parameter counts and result types, and which classes show, compare and order by a method of their own, read by the checker, the builder and the emitter | CPython data model |
 | `middle/program.py` | the typed program: functions, classes and side tables, with the bindings `resolve/resolve.py` and the keys `lowering/lower.py` fill | `rustc_middle::ty` |
 | `middle/format_spec.py` | f-string format specs, parsed once for checking and emitting | CPython `Python/formatter_unicode.c` |

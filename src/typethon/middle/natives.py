@@ -18,14 +18,15 @@ class Native:
     params: tuple[Type, ...]
     result: Type
     c: str
+    includes: tuple[str, ...] = ()
 
 
 Natives = Mapping[str, tuple[Native, ...]]
 Signatures = Mapping[str, tuple[tuple[Type, ...], Type]]
 
 
-def native_table(signatures: Signatures) -> Natives:
-    return {name: (Native(params, result, f"tt_{name}"),) for name, (params, result) in signatures.items()}
+def native_table(signatures: Signatures, includes: tuple[str, ...] = ()) -> Natives:
+    return {name: (Native(params, result, f"tt_{name}", includes),) for name, (params, result) in signatures.items()}
 
 
 def lookup(natives: Natives, name: str, types: Sequence[Type]) -> Native | None:

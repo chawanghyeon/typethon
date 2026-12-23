@@ -178,7 +178,7 @@ def execute(
     pairs = settings(env)
     flags = flags_of(out_mode, err_mode, stdin, input_data is not None, env is not None, cwd is not None)
     limit = -1.0 if timeout is None else max(timeout, 0.0)
-    code = ttfs__proc_run(
+    code = ttw__native_fs_proc_run(
         packed(argv),
         packed(pairs),
         "" if cwd is None else cwd,
@@ -186,9 +186,9 @@ def execute(
         flags,
         limit,
     )
-    raw = Raw(argv, code, ttfs__proc_out(), ttfs__proc_err())
+    raw = Raw(argv, code, ttw__native_fs_proc_out(), ttw__native_fs_proc_err())
     shown = args if isinstance(args, str) else ""
-    if ttfs__proc_state() == 1:
+    if ttw__native_fs_proc_state() == 1:
         raise TimeoutExpired(raw.argv.copy(), limit, decoded(raw.out), decoded(raw.err), shown)
     if check and code != 0:
         raise CalledProcessError(code, raw.argv.copy(), decoded(raw.out), decoded(raw.err), shown)
