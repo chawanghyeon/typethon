@@ -13,6 +13,7 @@ from typethon.diagnostics.errors import (
     Applicability,
     CompileError,
     Diagnostics,
+    FileTop,
     Fix,
     SourceFile,
     already_named,
@@ -26,7 +27,7 @@ from typethon.diagnostics.errors import (
 from typethon.resolve.project_rename import Binding, Names, Renamer, Unit
 from typethon.syntax.astutil import assigned_names, keep_written, placed
 from typethon.syntax.import_forms import module_reads
-from typethon.syntax.imports import Imported, imported_by
+from typethon.syntax.imports import Imported, imported_by, imports_in
 from typethon.syntax.scopes import bound_in
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import constant, members
@@ -102,6 +103,11 @@ class Joined:
     tree: ast.Module
     renames: dict[str, str] = field(default_factory=dict)
     top: int | None = None
+
+
+def file_top(tree: ast.Module) -> FileTop:
+    names = {(i.module, i.name) for i in imports_in(tree) if not i.whole and not i.renamed}
+    return FileTop(import_line(tree), frozenset(names))
 
 
 def tagged(tree: ast.Module, file: int) -> None:
@@ -263,7 +269,7 @@ class Loader:
 
     def track(self, unit: Unit) -> None:
         tagged(unit.tree, unit.file)
-        self.errors.import_lines[unit.file] = import_line(unit.tree)
+        self.errors.tops[unit.file] = file_top(unit.tree)
 
     def unit_of(self, key: str, node: ast.AST) -> Unit:
         unit = self.units.get(key)
@@ -588,6 +594,7 @@ class Loader:
 
 
 def join(tree: ast.Module, source: str, origin: Origin | None, errors: Diagnostics, executable: bool = True) -> Joined:
+    errors.tops[-1] = file_top(tree)
     if origin is None:
         return Joined(tree)
     loader = Loader(origin, errors, executable)

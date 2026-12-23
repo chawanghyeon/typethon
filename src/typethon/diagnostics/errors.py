@@ -61,6 +61,13 @@ class Fix:
     message: str
     applicability: Applicability
     edits: tuple[Edit, ...]
+    needs: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True)
+class FileTop:
+    line: int = 1
+    imported: frozenset[tuple[str, str]] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -108,12 +115,29 @@ def placed_in(span: Span, home: int | None) -> Span:
     return span if span.file is not None or home is None else replace(span, file=home)
 
 
-def edit_in(edit: Edit, home: int | None, import_lines: dict[int, int], renames: dict[str, str]) -> Edit:
-    span = placed_in(edit.span, home)
-    if span.line == 0 and import_lines:
-        at = import_lines.get(-1 if span.file is None else span.file, 1)
-        span = replace(span, line=at, end_line=at)
-    return Edit(span, restore(edit.content, renames))
+def in_file(edit: Edit, home: int | None, renames: dict[str, str]) -> Edit:
+    return Edit(placed_in(edit.span, home), restore(edit.content, renames))
+
+
+def top_of(tops: dict[int, FileTop], file: int | None) -> FileTop:
+    return tops.get(-1 if file is None else file, FileTop())
+
+
+def at_top(edit: Edit, tops: dict[int, FileTop]) -> Edit:
+    if edit.span.line != 0:
+        return edit
+    line = top_of(tops, edit.span.file).line
+    return replace(edit, span=replace(edit.span, line=line, end_line=line))
+
+
+def import_edits(edits: Sequence[Edit], needs: Sequence[tuple[str, str]], tops: dict[int, FileTop]) -> list[Edit]:
+    return [
+        Edit(Span(top.line, 0, top.line, 0, file), f"from {module} import {name}\n")
+        for file in dict.fromkeys(e.span.file for e in edits)
+        for top in [top_of(tops, file)]
+        for module, name in needs
+        if (module, name) not in top.imported
+    ]
 
 
 @dataclass(frozen=True)
@@ -134,15 +158,16 @@ class Diagnostics:
         self.library_at = FILE_START
         self.files: list[SourceFile] = []
         self.renames: dict[str, str] = {}
-        self.import_lines: dict[int, int] = {}
+        self.tops: dict[int, FileTop] = {}
 
     def anchored(self, d: Diagnostic, file: int | None) -> Diagnostic:
         home = d.span.file if d.span.file is not None else file
         notes = tuple(Note(placed_in(n.span, home), restore(n.message, self.renames)) for n in d.notes)
         fix = d.fix
         if fix is not None:
-            edits = tuple(edit_in(e, home, self.import_lines, self.renames) for e in fix.edits)
-            fix = Fix(restore(fix.message, self.renames), fix.applicability, edits)
+            edits = [at_top(in_file(e, home, self.renames), self.tops) for e in fix.edits]
+            edits += import_edits(edits, fix.needs, self.tops)
+            fix = Fix(restore(fix.message, self.renames), fix.applicability, tuple(edits))
         return Diagnostic(d.code, restore(d.message, self.renames), placed_in(d.span, home), notes, fix)
 
     def record(

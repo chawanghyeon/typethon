@@ -6,7 +6,6 @@ from typethon.diagnostics.errors import (
     Applicability,
     CompileError,
     Diagnostic,
-    Edit,
     Fix,
     Span,
     error_at,
@@ -19,10 +18,8 @@ from typethon.diagnostics.errors import (
 from typethon.middle.modes import written_name
 from typethon.middle.program import INIT, FnDef, Func, shown_name
 from typethon.middle.types import NEVER, NONE, BoxFnT, ClosureT, CoroT, FnT, Type, diverges
-from typethon.syntax.astutil import is_none, may_fall_off, named, own_nodes, source_text
+from typethon.syntax.astutil import is_none, may_fall_off, own_nodes, source_text
 from typethon.typeck.context import CheckContext, Narrowed
-
-NO_RETURN_IMPORT = "from typing import NoReturn\n"
 
 
 def covers(outer: Span, inner: Span) -> bool:
@@ -134,10 +131,6 @@ class NeverReturns(CheckContext):
     def ending_fix(self, func: Func) -> Fix:
         returns = func.node.returns
         assert returns is not None
-        file, line = span_of(returns).file, self.import_line
-        annotated = [f.node.returns for f in self.funcs.values() if named(f.node.returns, ("NoReturn",))]
-        edits = [replaced(returns, "NoReturn")]
-        if all(span_of(a).file != file or inside_library(a) for a in annotated if a is not None):
-            edits.append(Edit(Span(line, 0, line, 0, file), NO_RETURN_IMPORT))
         name = written_name(shown_name(func.name))
-        return Fix(f"annotate `{name}` `-> NoReturn`, as no path returns from it", Applicability.SAFE, tuple(edits))
+        message = f"annotate `{name}` `-> NoReturn`, as no path returns from it"
+        return Fix(message, Applicability.SAFE, (replaced(returns, "NoReturn"),), (("typing", "NoReturn"),))
