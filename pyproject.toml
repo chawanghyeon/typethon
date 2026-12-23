@@ -89,6 +89,7 @@ layers = [
     "backend",
     "cli",
     "driver",
+    "libraries",
     "typeck",
     "stdlib",
     "codegen",
@@ -131,8 +132,6 @@ layers = [
     "digest",
     "re",
     "sets",
-    "sync",
-    "sqlite",
     "vtables",
     "web",
     "web_files",
@@ -178,6 +177,40 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "typethon.libraries has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries"]
+layers = [
+    "registry",
+    "asyncio",
+    "sqlite3",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.asyncio has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.asyncio"]
+layers = [
+    "library",
+    "queue",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.sqlite3 has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.sqlite3"]
+layers = [
+    "library",
+    "forms",
+    "calls",
+    "rows",
+    "prelude",
+]
+
+[[tool.importlinter.contracts]]
 name = "typethon.lowering has no import cycle"
 type = "layers"
 exhaustive = true
@@ -215,9 +248,10 @@ layers = [
     "fs",
     "modes",
     "contracts",
-    "natives",
     "special",
     "program",
+    "library",
+    "natives",
     "format_spec",
     "regex_compile",
     "system",
@@ -409,8 +443,6 @@ type = "layers"
 exhaustive = true
 containers = ["typethon.stdlib.sql"]
 layers = [
-    "sqlite",
-    "sqlite_prelude",
     "sqlmodel",
     "sites",
     "query",
@@ -467,7 +499,6 @@ layers = [
     "any_copies",
     "assignments",
     "operators",
-    "sqlite_calls",
     "statements",
     "collect",
     "inferred_params",

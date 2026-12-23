@@ -203,8 +203,6 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.FILE_TRUNCATE: "tt_file_truncate({0}, true, 0, {line})",
     Intrinsic.FILE_TRUNCATE_TO: "tt_file_truncate({0}, false, {1}, {line})",
     Intrinsic.MODEL_DUMPS: "tt_model_dumps_{m}({0}, {1}, {2})",
-    Intrinsic.SQLITE_PACK: "tt_sq_pack_{m}({0}, {line})",
-    Intrinsic.SQLITE_PACKS: "tt_sq_packs_{m}({0}, {line})",
 }
 TEXT_OR_BYTES = (
     *(Intrinsic(name) for name in ("join", "strip", "lstrip", "rstrip")),

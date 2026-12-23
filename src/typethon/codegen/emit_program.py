@@ -1,3 +1,5 @@
+from functools import partial
+
 from typethon.codegen.c_types import (
     FOLD_DEFS,
     c_function,
@@ -7,6 +9,7 @@ from typethon.codegen.c_types import (
     ctype,
     drop,
     equality_functions,
+    exception_code,
     is_boxed,
     list_functions,
     mangle,
@@ -47,8 +50,6 @@ from typethon.codegen.models import model_functions
 from typethon.codegen.password import password_definitions
 from typethon.codegen.re import pattern_functions, regex_functions, regex_uses
 from typethon.codegen.sets import set_functions, shared_functions
-from typethon.codegen.sqlite import sqlite_functions, sqlite_runtime
-from typethon.codegen.sync import sync_functions
 from typethon.codegen.unicode import definitions
 from typethon.codegen.vtables import vtable_functions, vtable_instances, vtable_types
 from typethon.codegen.web import web_main
@@ -212,8 +213,16 @@ def native_definitions(prog: Program, functions: list[str]) -> list[str]:
     ]
 
 
+def derived_functions(emitters: list[FuncEmitter]) -> list[str]:
+    return list(dict.fromkeys(text for e in emitters for text in e.derived))
+
+
 def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -> str:
-    out = [*runtime(), *sqlite_runtime(prog), *map(header, optional_headers(prog, bodies))]
+    out = [
+        *runtime(),
+        *prog.libraries.runtime(prog.used, partial(exception_code, prog)),
+        *map(header, optional_headers(prog, bodies)),
+    ]
     out[0] = tracking(bodies) + out[0]
     found = collect_containers(prog, bodies)
     lists, dicts, sets, opts, tuples = found.lists, found.dicts, found.sets, found.opts, found.tuples
@@ -259,7 +268,7 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     functions = [e.run() for e in emitters]
     shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples, *found.unions] for item in components(t)]
     reprs = regex_uses(prog) | ({"repr"} if shows_repr(prog, shown) or sets else set())
-    models = [*model_functions(prog, bodies), *sqlite_functions(prog, bodies), *sync_functions(prog, bodies)]
+    models = [*model_functions(prog, bodies), *derived_functions(emitters)]
     digest = native_definitions(prog, functions)
     matching = [*regex_functions(prog), *pattern_functions(prog, functions)]
     unicode = definitions(set().union(reprs, {"repr"} if models else (), *(e.unicode for e in emitters)))

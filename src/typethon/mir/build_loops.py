@@ -7,19 +7,14 @@ from dataclasses import dataclass, field
 from typing import TypeVar
 
 from typethon.diagnostics.errors import Span, span_of
-from typethon.middle.format_spec import FormatField
 from typethon.middle.program import (
     ASYNC_SOURCE,
     INIT,
     DictView,
-    Extern,
-    FnDef,
     Func,
     Intrinsic,
     LoopKind,
-    NewException,
     Program,
-    SystemFn,
     Var,
 )
 from typethon.middle.special import reached_types
@@ -51,7 +46,7 @@ from typethon.mir.body import (
     BinaryOp,
     BlockId,
     Call,
-    Catch,
+    Callee,
     Constant,
     Copy,
     Delete,
@@ -65,13 +60,11 @@ from typethon.mir.body import (
     Len,
     Local,
     LocalDecl,
-    Make,
     MissingReturn,
     Move,
     Operand,
     Place,
     Projection,
-    Raise,
     Ref,
     RefKind,
     Return,
@@ -850,7 +843,7 @@ class LoopBuilder(BuildContext):
 
     def emit_call(
         self,
-        callee: Intrinsic | FnDef | Extern | SystemFn | NewException | FormatField | Raise | Make | Catch,
+        callee: Callee,
         args: list[Operand],
         dest: Place | None,
         call: int | None,

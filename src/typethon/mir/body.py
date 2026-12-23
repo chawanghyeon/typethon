@@ -3,7 +3,7 @@ from enum import Enum
 
 from typethon.diagnostics.errors import Span
 from typethon.middle.format_spec import FormatField
-from typethon.middle.program import Extern, FnDef, Intrinsic, NewException, SystemFn
+from typethon.middle.program import FnDef, Intrinsic, Native, NewException
 from typethon.middle.types import (
     NONE,
     ClassT,
@@ -245,9 +245,12 @@ class Catch:
     errors: tuple[str, ...]
 
 
+Callee = Intrinsic | FnDef | Native | NewException | FormatField | Raise | Make | Catch
+
+
 @dataclass(frozen=True)
 class Call:
-    callee: Intrinsic | FnDef | Extern | SystemFn | NewException | FormatField | Raise | Make | Catch
+    callee: Callee
     args: tuple[Operand, ...]
     destination: Place | None
     target: BlockId

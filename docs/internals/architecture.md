@@ -8,6 +8,7 @@ the packages below it in this order:
 | package | what it does | modeled on |
 |---|---|---|
 | `backend.py`, `cli.py`, `serve.py`, `driver.py`, `items.py` | entry points and the driver that runs the stages | `rustc_driver`, `rustc_interface` |
+| `libraries/` | one folder per library: its typethon source, the calls it types and the C it writes from their types, named in one table | `rustc_builtin_macros`, CPython `Modules/` |
 | `typeck/` | types and use modes of every expression | `rustc_hir_typeck`, Clang `lib/Sema` |
 | `stdlib/` | standard library modules and packages rewritten at compile time, one folder per module | `rustc_builtin_macros` |
 | `codegen/` | MIR to C | `rustc_codegen_ssa`, `mypyc/codegen` |
@@ -46,6 +47,35 @@ Entry points: the command line, the build backend, and the driver that runs the 
 | `items.py` | which top-level item each error belongs to and which items mention the names a failed item defined, so the driver drops a failed item and the items that use it and runs the stages again on the rest | `rustc_errors` poisoned types (`ty::Error`), `rustc_resolve` error recovery |
 | `serve.py` | `typethon serve`: runs the built server, forwards signals to it, and with `--reload` builds and restarts it when a `.py` file changes | uvicorn `Server`, `StatReload` |
 
+### `libraries/`
+
+One folder per library. A library is a `Library` of `middle/library.py`, listed in `libraries/registry.py`, which only `driver.py` imports; the checker, MIR and the emitter find it by the names it gives.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/registry.py` | the table of the libraries | CPython `Modules/config.c.in` |
+
+### `libraries/asyncio/`
+
+The queue of `asyncio`; the rest is still in `stdlib/asyncio/`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/asyncio/library.py` | what `asyncio` gives the compiler | |
+| `libraries/asyncio/queue.py` | `sync_push` and `sync_pop`: their types, and the C of one pair for each item type of a queue: move the item into the block's ring buffer, with the drop of its type for the items left at the end, and out again | |
+
+### `libraries/sqlite3/`
+
+`sqlite3`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/sqlite3/library.py` | what `sqlite3` gives the compiler | |
+| `libraries/sqlite3/forms.py` | `import sqlite3` before the web stages: removes the import, writes each `sqlite3.NAME` as the class, function or exception the prelude holds, `with conn:` as `with SqliteScope(conn):`, and puts the prelude after the imports | PyO3's module registration |
+| `libraries/sqlite3/calls.py` | the packing of SQL parameters into one `bytes` and a row read as the type it is assigned to: which types each takes and the error for the rest | `rustc_hir_typeck` expectation |
+| `libraries/sqlite3/rows.py` | the C of a program that imports `sqlite3`: the `#define`s of its exception codes, the packing of each parameter type and the check and building of each row type | |
+| `libraries/sqlite3/prelude.py` | `Connection`, `Cursor`, the exception hierarchy and `connect`, written in typethon over a few native handle calls | CPython `Modules/_sqlite` |
+
 ### `typeck/`
 
 Types and use modes of every expression, as side tables (`rustc_hir_typeck`, Clang `lib/Sema`).
@@ -71,13 +101,12 @@ Types and use modes of every expression, as side tables (`rustc_hir_typeck`, Cla
 | `typeck/pattern_calls.py` | a call of `re` that takes a compiled pattern or a text, a function or a template: the prelude function for the one the argument is, picked by its type, mixed into the checker | `rustc_hir_typeck::method` |
 | `typeck/method_values.py` | a class, an enum, a builtin, `Class.method`, `str.upper` or `obj.method` where a `Callable[...]` is expected: a function of its own that calls it, made when the expression is checked, with the object a bound method belongs to as its first captured variable, mixed into the checker | `rustc_hir_typeck::closure`, Python bound methods |
 | `typeck/function_values.py` | nested functions, lambdas and `Callable[...]` parameters: the signature of each lifted function, a function passed as a value and a call of a parameter, mixed into the checker | `rustc_hir_typeck::closure` |
-| `typeck/native_calls.py` | the types of the `$native_...` calls: the C function whose argument types fit, mixed into the checker | `rustc_hir_typeck::callee` |
+| `typeck/native_calls.py` | the `$native_...` calls and the methods a library types: the C function of `Libraries` whose argument types fit, or the library's own check of a call whose C depends on its types, mixed into the checker | `rustc_hir_typeck::callee` |
 | `typeck/fstrings.py` | each field of an f-string: its conversion, its format spec and whether its type can be shown, mixed into the checker | `rustc_builtin_macros::format` |
 | `typeck/patterns.py` | which values each `case` of a `match` covers: a pattern's type, a value no case covers, a case earlier cases cover and the union members that reach the last case, by the usefulness algorithm, mixed into the checker | `rustc_pattern_analysis` |
 | `typeck/places.py` | the type of each variable, field, element, slice and enum member an expression reads or changes, mixed into the checker | `rustc_hir_typeck::expr` `check_expr_field`, `check_expr_index` |
 | `typeck/assignments.py` | what each assignment does to its target: binds, moves, borrows a field, element or `get` result, or fills a list, dict or set whose item type is not yet known, and which changes through `inout` reach the caller, mixed into the checker | `rustc_hir_typeck::expr_use_visitor` |
 | `typeck/operators.py` | operators, comparisons and `in`, mixed into the checker | `rustc_hir_typeck::op` |
-| `typeck/sqlite_calls.py` | the types of the `$sqlite_...` calls, the packing of SQL parameters into one `bytes`, and a row read as the type it is assigned to, mixed into the checker | `rustc_hir_typeck` expectation |
 | `typeck/statements.py` | assignments, `if`, `while`, `try`, `return`, `del` and the other statements, mixed into the checker | `rustc_hir_typeck::fn_ctxt::checks` `check_stmt` |
 | `typeck/collect.py` | class fields and function signatures, before any body is checked | `rustc_hir_analysis::collect` |
 | `typeck/inferred_params.py` | the error for each type a program leaves out and the fix that writes it: a parameter from what its calls pass, its default and the written parameters it is handed on to, a result from the body, a field of `__init__` from what is stored; a function with an untyped parameter is not checked until the type is written, mixed into the checker | TypeScript `--noImplicitAny` and its quick fix "infer from usage" |
@@ -171,12 +200,10 @@ The locks, queues and shared objects of `asyncio`, and `anyio`.
 
 ### `stdlib/sql/`
 
-`sqlite3` and `sqlmodel`.
+`sqlmodel`.
 
 | module | stage | modeled on |
 |---|---|---|
-| `stdlib/sql/sqlite.py` | `import sqlite3` before the web stages: removes the import, writes each `sqlite3.NAME` as the class, function or exception the prelude holds, `with conn:` as `with SqliteScope(conn):`, and puts the prelude after the imports | PyO3's module registration |
-| `stdlib/sql/sqlite_prelude.py` | `Connection`, `Cursor`, the exception hierarchy and `connect`, written in typethon over a few native handle calls | CPython `Modules/_sqlite` |
 | `stdlib/sql/sqlmodel.py` | `from sqlmodel import ...` before `collect_sqlite`: each `SQLModel` class becomes a `BaseModel` without its `table=True` and SQL-only `Field` keywords, the columns of each table are read from its merged fields, and the generated code is put in the module | SQLModel `main.py` `SQLModelMetaclass` |
 | `stdlib/sql/sites.py` | each call that reaches a session, `session.get`, `session.exec`, `session.add`, `session.delete`, `session.refresh`, `create_engine` and `SQLModel.metadata.create_all`, written as a call of the generated functions, and the error for a changed object that is never added; the values a query kept in a variable reads are worked out where it is built | SQLAlchemy `orm/session.py` |
 | `stdlib/sql/query.py` | a `select(Hero).where(...).order_by(...).offset(...).limit(...)` chain as SQL text with `?` marks and the expressions bound to them, worked out at compile time | SQLAlchemy `sql/elements.py` operators, `sql/compiler.py` |
@@ -207,8 +234,6 @@ MIR to C (`rustc_codegen_ssa`, `mypyc/codegen`).
 | `codegen/digest.py` | the tables `crypto/digest.h` reads, the SHA and MD5 constants computed from the first primes and from sines, emitted before the header and only for a program that calls it, and `system/gzip.h`, which includes `zlib.h` and makes the driver link `-lz`, emitted only for a program that calls `tt_gzip_compress`, and `system/gzip_stream.h`, which holds the deflater of a live answer behind the function pointers of `tt_deflate` and is emitted only for a program that calls `tt_gzip_live` | CPython `Modules/_hashopenssl.c`, `Modules/zlibmodule.c` |
 | `codegen/re.py` | the C of a program that imports `re`: `text/regex.h`, the table of its patterns and `text/re_module.h`, which runs a scan of a string for the prelude; for a program with patterns built at run time also `text/re_run_time.h`, the case tables of the running CPython, `text/regex_parse.h` and `text/regex_build.h`; and `tt_model_matches`, the check of a model field's `pattern` by the same `tt_regex_search` the JSON reader calls, for a program that builds such a model | CPython `Modules/_sre` |
 | `codegen/sets.py` | each set type's open-addressing table, probed, grown and copied as CPython's `setobject.c` does, so a set prints in CPython's order; a `frozenset[T]` has the C struct of `set[T]` and its own functions, as `tuple[T, ...]` has the struct of `list[T]`, and is copied as an exact clone of the table, as CPython shares the object | CPython `Objects/setobject.c` |
-| `codegen/sync.py` | the C of `sync_push` and `sync_pop`, one pair for each item type of a queue: move the item into the block's ring buffer, with the drop of its type for the items left at the end, and out again | |
-| `codegen/sqlite.py` | the C of a program that imports `sqlite3`: the `#define`s of its exception codes, the packing of each parameter type and the check and building of each row type | |
 | `codegen/vtables.py` | one vtable per class whose objects stand in for a base: its number, field offsets and one slot per method, nested so it starts with its base's and is cast up or down as C++ single inheritance does, and the boxes, thunks and helpers each object needs | `rustc_codegen_ssa::meth`, the Itanium C++ ABI vtable |
 | `codegen/web.py` | the C of a web program: each `$web_...` call that depends on a type, as a function that reads one parameter or writes one answer, the table of routes, pages and mounts, one per mounted app, the job that runs one request as a coroutine, and `main` | |
 | `codegen/web_files.py` | the C that guesses a file's type from its name with the tables of the running CPython's `mimetypes`, emitted only for a program that sends a file | CPython `Lib/mimetypes.py` |
@@ -423,6 +448,7 @@ The typed program and the types and tables every later stage reads (`rustc_middl
 | `middle/fs.py` | the `ttfs__...` calls of the file system library modules, their types and the `tt_fs_` C each becomes | |
 | `middle/contracts.py` | the fix that writes a contract into a signature: `inout[...]` or `own[...]` on a parameter its function changes or keeps, in every class that has the method, `borrow[...]` around a result that is a part of a parameter, and the type of a parameter, a result or a module table written without one | `rustc_borrowck::diagnostics::mutability_errors`, `rustc_hir_analysis` placeholder types |
 | `middle/modes.py` | which functions lend a part of a module value, learned from the errors of the checks; it also finds the functions that lack `-> borrow[T]`, for the error that writes it | Rust lifetime elision |
+| `middle/library.py` | what a library gives the compiler, as data: its typed C functions, the calls whose C it writes from their types, the methods it types itself, and the C its programs start with; `Site`, what such a check may ask the checker; and `Libraries`, the table the driver hands to the checker and the emitter | mypy `plugin.py`, mypyc `irbuild/specialize.py` |
 | `middle/natives.py` | typed C functions the compiler's own typethon source calls by name, with the types each takes and gives, the indenting of its lines, and the parsing of that source into nodes placed at the code it stands for | `rustc_codegen_ssa::mir::intrinsic` |
 | `middle/special.py` | the special methods a class may define, their parameter counts and result types, and which classes show, compare and order by a method of their own, read by the checker, the builder and the emitter | CPython data model |
 | `middle/program.py` | the typed program: functions, classes and side tables, with the bindings `resolve/resolve.py` and the keys `lowering/lower.py` fill | `rustc_middle::ty` |

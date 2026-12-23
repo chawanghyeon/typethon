@@ -468,9 +468,9 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
         if made is not None:
             return made
         callee = self.method_of(recv, f.attr)
-        rows = None if callee is None else self.sqlite_rows(e, f, callee, recv)
-        if rows is not None:
-            return rows
+        typed = self.library_method(e, callee)
+        if typed is not None:
+            return typed
         if callee is not None and callee.decorator == "property":
             raise error_at(
                 e,
@@ -628,7 +628,7 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
         return self.arguments.get(e, e.args)
 
     def invoke(self, e: ast.Call, callee: Func, params: list[Param], what: str) -> Type:
-        self.sqlite_params(e, callee)
+        self.prepare_arguments(e, callee)
         if callee.patterns and callee.template is None:
             return self.call_generic(e, callee, params)
         self.bind_call(e, params, what, qualified_name(callee))

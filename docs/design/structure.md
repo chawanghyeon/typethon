@@ -328,7 +328,7 @@ C1 to C4 run together. C5 to C8 follow in this order, C6 after B8 and B10, which
 | C4 one contract reader and one annotation reader (p) | `syntax/contracts.py`, `syntax/annotation_parts.py`, `typeck/collect.py` | `moded`, `is_moded` | same C |done: same C |
 | C5 union and number conversions out of `WebSite` | `typeck/dispatch.py`, `codegen/web.py`, `codegen/models.py` | `HELD` | same C | todo |
 | C6 `FnCtxt`, `Entries`, `Site` and the five low modules, over today's `Checker` | `typeck/context.py`, `callee.py`, `narrow.py`, `places.py` | about 70 declarations | same C, `lint-imports` | todo |
-| C7 `Library`, `Hooks`, `registry()`, `expand/run.py`; today's calls become entries in their present order; repository tests read headers and modules from the registry | `middle/library.py`, `libraries/__init__.py`, `driver.py`, `tests/repo/test_layout.py`, `tests/repo/test_duplicates.py` | the order by hand | same C | todo |
+| C7 `Library`, `Hooks`, `registry()`, `expand/run.py`; today's calls become entries in their present order; repository tests read headers and modules from the registry | `middle/library.py`, `libraries/__init__.py`, `driver.py`, `tests/repo/test_layout.py`, `tests/repo/test_duplicates.py` | the order by hand | same C | begun: `middle/library.py` and `libraries/registry.py` hold the natives and typed calls of every library, so `typeck/native_calls.py` imports none; the order of the stages is still by hand in `driver.py` |
 | C8 `@native` and `@opaque`; headers and link flags by declaration; first users `digest`, `passwords`, `signal` | `typeck/native_calls.py`, `codegen/natives.py`, `codegen/headers.py`, `link.py` | text searches for prefixes, `codegen/digest.py`, `password.py` | same C, header order as a set | todo |
 | C9 the MIR builder as state and functions | `mir/build*.py` | seven chained classes, 23 abstract methods | same C | todo |
 
@@ -338,7 +338,7 @@ D1 to D4 prove the interface, in order, and it may change only there. D5 to D11 
 
 | step | files | deletes from the core | verified by | status |
 |---|---|---|---|---|
-| D1 `sqlite3`: derived `row`, `pack` | its folder | `typeck/sqlite_calls.py`, `codegen/sqlite.py`, 5 intrinsics | its tests, leaks | todo |
+| D1 `sqlite3`: derived `row`, `pack` | its folder | `typeck/sqlite_calls.py`, `codegen/sqlite.py`, 5 intrinsics | its tests, leaks | done: the core holds no name of `sqlite3` but its handle type and `LENDING_CLASSES`; the queue of `asyncio` uses the same interface |
 | D2 `edge`: `Any` and the text of builtin types are core; `codec` hook; as a trial, one web parameter reader and one model with a validator | `typeck/any_*.py`, `codegen/json.py`, `web/json_value.py`, `mir/build.py` | `into_json` editing the program, `PRELUDES`, `EXTERNAL` | `tests/web`, `tests/server/test_json_runtime.py` | todo |
 | D3 `uuid`, then `decimal`, as opaque types with a codec | their folders | `decimal_check.py`, `decimals.py`, about 20 intrinsics | `tests/run`, `tests/web`, `tests/compiler/test_operators.py`, `bench/run.py` | todo |
 | D4 `asyncio`: names over spawn and join; queue; one awaitable native of `http_client` | `typeck/awaits.py`, `mir/build_await.py`, `codegen/coroutines.py` | names in the core, `codegen/sync.py`, `FUTURES` | `tests/run/functions`, `tests/server` | todo |

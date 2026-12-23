@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from typethon.middle.program import (
     INIT,
     ONCE,
+    DerivedFn,
     Extern,
     FnDef,
     Func,
@@ -649,8 +650,12 @@ class Effects:
 
     def reached(self, body: Body, node: Call) -> list[str]:
         types = [place_type(body, op.place, self.fields) for op in node.args if isinstance(op, Copy | Move)]
-        shown = self.showing(types) if node.callee in SHOWING or not isinstance(node.callee, Intrinsic | Extern) else []
-        if not isinstance(node.callee, Intrinsic | Extern):
+        shown = (
+            self.showing(types)
+            if node.callee in SHOWING or not isinstance(node.callee, Intrinsic | Extern | DerivedFn)
+            else []
+        )
+        if not isinstance(node.callee, Intrinsic | Extern | DerivedFn):
             return shown
         hooked = isinstance(node.callee, Extern) or node.callee in (Intrinsic.MODEL_LOADS, Intrinsic.MODEL_DUMPS)
         boxed = [t for t in types if isinstance(t, BoxFnT)] if node.callee is Intrinsic.CALL else []

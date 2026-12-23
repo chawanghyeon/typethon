@@ -119,7 +119,6 @@ from typethon.typeck.operators import Operators
 from typethon.typeck.pattern_calls import PatternCalls
 from typethon.typeck.patterns import Patterns
 from typethon.typeck.places import Places
-from typethon.typeck.sqlite_calls import SqliteCalls
 from typethon.typeck.statements import Statements
 from typethon.typeck.system_calls import SystemCalls
 from typethon.typeck.typed_dict_calls import TypedCalls
@@ -179,7 +178,6 @@ class Checker(
     FsCalls,
     EnumCalls,
     DataclassCalls,
-    SqliteCalls,
     Assignments,
     Narrowing,
     LibraryObjects,
@@ -243,9 +241,9 @@ class Checker(
         self.partial: dict[str, tuple[ast.Name, ast.expr]] = {}
         self.aliases: list[tuple[str, str]] = []
         self.narrowed, self.killed, self.exits, self.bare_returns, self.reading_values = {}, [], [], {}, []
-        self.enums, self.members, self.temporal = module.enums, {}, module.temporal
+        self.enums, self.members, self.temporal, self.libraries = module.enums, {}, module.temporal, module.libraries
         self.math, self.copy_module, self.web_sites, self.passed_types = module.math, module.copy, [], {}
-        self.only_read, self.temporaries, self.row_hints, self.looking, self.poisoned = set(), set(), {}, set(), set()
+        self.only_read, self.temporaries, self.hints, self.looking, self.poisoned = set(), set(), {}, set(), set()
         self.start_awaits(module)
         self.start_never()
         self.func, self.self_type, self.loops, self.handling, self.strict, self.initializing = (
@@ -291,6 +289,7 @@ class Checker(
         }
         order = [name for name in self.class_order() if name in self.classes]
         return Program(
+            libraries=self.libraries,
             classes=self.classes,
             class_order=order,
             enums=self.enums,
@@ -937,13 +936,11 @@ class Checker(
         if self.is_web_call(e):
             return self.web_call(e, expected)
         if self.is_native_call(e):
-            return self.native_call(e)
+            return self.native_call(e, expected)
         for matches, handle in ((self.is_fs_call, self.fs_call), (self.is_dataclass_call, self.dataclass_call)):
             if matches(e):
                 return handle(e)
-        if self.is_sqlite_call(e):
-            return self.sqlite_pack(e)
-        self.sqlite_hint(e, expected)
+        self.hints[e] = expected
         self.require_concrete(e)
         if use is Mode.READ:
             self.only_read.add(e)

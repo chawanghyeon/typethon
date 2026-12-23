@@ -6,6 +6,7 @@ from typing import TypeGuard
 
 from typethon.diagnostics.errors import Fix, Note, Span
 from typethon.middle.format_spec import FormatField
+from typethon.middle.library import Libraries
 from typethon.middle.regex_compile import Regex
 from typethon.middle.types import (
     FLOAT,
@@ -467,11 +468,6 @@ class Intrinsic(Enum):
     EXC_CODE = "exc_code"
     EXC_HELD = "exc_held"
     UNHANDLE = "unhandle"
-    SQLITE_PACK = "sqlite_pack"
-    SQLITE_PACKS = "sqlite_packs"
-    SQLITE_ONE = "sqlite_one"
-    SQLITE_ALL = "sqlite_all"
-    SQLITE_MANY = "sqlite_many"
 
 
 GATHERED = {Gather.LIST: Intrinsic.APPEND, Gather.SET: Intrinsic.SET_ADD, Gather.DICT: Intrinsic.DICT_SET}
@@ -548,11 +544,17 @@ class Extern:
 
 
 @dataclass(frozen=True)
+class DerivedFn:
+    name: str
+
+
+@dataclass(frozen=True)
 class SystemFn:
     name: str
 
 
-CallTarget = Intrinsic | FnDef | Extern | SystemFn | InstanceOf | NewException | ClassT | SetT | EnumT | NamedT
+Native = Extern | DerivedFn | SystemFn
+CallTarget = Intrinsic | FnDef | Native | InstanceOf | NewException | ClassT | SetT | EnumT | NamedT
 
 
 def defaulted_get(e: ast.expr, calls: Mapping[ast.Call, CallTarget]) -> TypeGuard[ast.Call]:
@@ -948,7 +950,8 @@ class Program:
     patterns: list[Regex] = field(default_factory=list)
     drops_defaults: bool = False
     dump_specs: list[DumpSpec] = field(default_factory=list)
-    sqlite: bool = False
+    libraries: Libraries = field(default_factory=Libraries)
+    used: set[str] = field(default_factory=set)
     email: bool = False
     written: set[str] = field(default_factory=set)
     renames: dict[str, str] = field(default_factory=dict)

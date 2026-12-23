@@ -1,6 +1,6 @@
-from typethon.codegen.c_types import ctype, exception_code, live_entry, mangle, passed, variants
+from typethon.codegen.c_types import ctype, live_entry, mangle, passed, variants
 from typethon.codegen.headers import SQLITE, header
-from typethon.middle.program import Intrinsic, Program
+from typethon.middle.library import CText, DerivedCall, ErrorNumber
 from typethon.middle.types import (
     BOOL,
     BYTES,
@@ -8,7 +8,6 @@ from typethon.middle.types import (
     INT,
     STR,
     DictT,
-    Fields,
     ListT,
     OptT,
     TupleT,
@@ -17,7 +16,6 @@ from typethon.middle.types import (
     listed_item,
     show,
 )
-from typethon.mir.body import Body, Call, Constant, Operand, place_type
 
 NATIVE_ERRORS = (
     "InterfaceError",
@@ -28,8 +26,6 @@ NATIVE_ERRORS = (
     "InternalError",
     "ProgrammingError",
 )
-PACKING = (Intrinsic.SQLITE_PACK, Intrinsic.SQLITE_PACKS)
-FETCHING = (Intrinsic.SQLITE_ONE, Intrinsic.SQLITE_ALL, Intrinsic.SQLITE_MANY)
 KINDS: dict[Type, int] = {INT: 1 << 1, FLOAT: 1 << 2, STR: 1 << 3, BYTES: 1 << 4}
 NULL_KIND = 1 << 5
 ITEMS: dict[Type, str] = {
@@ -41,10 +37,8 @@ ITEMS: dict[Type, str] = {
 }
 
 
-def sqlite_runtime(prog: Program) -> list[str]:
-    if not prog.sqlite:
-        return []
-    defines = [f"#define TT_SQ_{name.upper()} {exception_code(prog, name)}" for name in NATIVE_ERRORS]
+def runtime(number: ErrorNumber) -> list[str]:
+    defines = [f"#define TT_SQ_{name.upper()} {number(name)}" for name in NATIVE_ERRORS]
     return ["\n".join(defines), header(SQLITE)]
 
 
@@ -141,33 +135,22 @@ def pack_function(t: Type, many: bool) -> str:
     return f"{head} {{ tt_text t = {{0}}; {body} return tt_sq_packed(&t); }}"
 
 
-def operand_type(body: Body, op: Operand, fields: Fields) -> Type:
-    return op.ty if isinstance(op, Constant) else place_type(body, op.place, fields)
+def pack(call: DerivedCall) -> CText:
+    (t,) = call.types
+    return CText(f"tt_sq_pack_{mangle(t)}({call.args[0]}, {call.line})", (pack_function(t, False),))
 
 
-def call_functions(body: Body, term: Call, fields: Fields) -> list[str]:
-    if term.callee in PACKING:
-        return [pack_function(operand_type(body, term.args[0], fields), term.callee is Intrinsic.SQLITE_PACKS)]
-    if term.callee in FETCHING and term.destination is not None:
-        return fetch_functions(place_type(body, term.destination, fields))
-    return []
+def packs(call: DerivedCall) -> CText:
+    (t,) = call.types
+    return CText(f"tt_sq_packs_{mangle(t)}({call.args[0]}, {call.line})", (pack_function(t, True),))
 
 
-def sqlite_functions(prog: Program, bodies: list[Body]) -> list[str]:
-    if not prog.sqlite:
-        return []
-    fields = prog.fields()
-    found: dict[str, None] = {}
-    for body in bodies:
-        for block in body.blocks:
-            if isinstance(block.terminator, Call):
-                found.update(dict.fromkeys(call_functions(body, block.terminator, fields)))
-    return list(found)
+def one(call: DerivedCall) -> CText:
+    text = f"tt_sq_one_{mangle(call.result)}(&({call.args[0]})->f_h, {call.line})"
+    return CText(text, tuple(fetch_functions(call.result)))
 
 
-def rows_call(callee: Intrinsic, result: Type, args: list[str], line: int) -> str:
-    handle = f"&({args[0]})->f_h"
-    if callee is Intrinsic.SQLITE_ONE:
-        return f"tt_sq_one_{mangle(result)}({handle}, {line})"
-    size = args[1] if callee is Intrinsic.SQLITE_MANY else "0"
-    return f"tt_sq_many_{mangle(result)}({handle}, {size}, {line})"
+def many(call: DerivedCall) -> CText:
+    size = call.args[1] if len(call.args) > 1 else "0"
+    text = f"tt_sq_many_{mangle(call.result)}(&({call.args[0]})->f_h, {size}, {call.line})"
+    return CText(text, tuple(fetch_functions(call.result)))

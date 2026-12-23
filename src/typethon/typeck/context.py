@@ -147,6 +147,7 @@ class CheckContext(ABC):
     tuple_slices: dict[ast.Subscript, tuple[int, ...]]
     calls: dict[ast.Call, CallTarget]
     arguments: dict[ast.Call, list[ast.expr]]
+    hints: dict[ast.Call, Type | None]
     receivers: set[ast.Call]
     rewrites: dict[ast.expr, Rewrite]
     truths: dict[ast.expr, Rewrite]
@@ -470,10 +471,10 @@ class CheckContext(ABC):
     def receive(self, base: ast.expr, recv: Type, use: Mode) -> None: ...
 
     @abstractmethod
-    def sqlite_params(self, e: ast.Call, callee: Func) -> None: ...
+    def prepare_arguments(self, e: ast.Call, callee: Func) -> None: ...
 
     @abstractmethod
-    def sqlite_rows(self, e: ast.Call, f: ast.Attribute, callee: Func, recv: Type) -> Type | None: ...
+    def library_method(self, e: ast.Call, callee: Func | None) -> Type | None: ...
 
     @abstractmethod
     def check_match(self, matched: Matched) -> None: ...

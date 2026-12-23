@@ -22,6 +22,7 @@ from typethon.diagnostics.errors import (
 from typethon.middle.conversions import MATH_CONSTANTS
 from typethon.middle.datetimes import EXPORTS, normalize
 from typethon.middle.decimals import DECIMAL_NAMES
+from typethon.middle.library import Libraries
 from typethon.middle.modes import Modes
 from typethon.middle.program import Enumeration
 from typethon.middle.system import SYSTEM_MODULES, logger_name
@@ -203,6 +204,7 @@ class Module:
     systems: set[str] = field(default_factory=set)
     loggers: dict[str, str] = field(default_factory=dict)
     modes: Modes = field(default_factory=Modes)
+    libraries: Libraries = field(default_factory=Libraries)
     gone: set[str] = field(default_factory=set)
     shared: Shared = field(default_factory=dict)
     model_names: set[str] = field(default_factory=set)

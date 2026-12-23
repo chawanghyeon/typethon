@@ -2,8 +2,8 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, Fix, error_at, help_only
+from typethon.libraries.sqlite3.prelude import CONNECT, CONNECTION, CURSOR, ERRORS, IMPORTS, NAMES, PRELUDE, SCOPE
 from typethon.middle.natives import built
-from typethon.stdlib.sql.sqlite_prelude import CONNECT, CONNECTION, CURSOR, ERRORS, IMPORTS, NAMES, PRELUDE, SCOPE
 from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import after_imports, assigned_target, assigning, called, imports_from, loaded, placed
 from typethon.syntax.import_forms import defined_names, defining_statement, imports_module, unfold_imports

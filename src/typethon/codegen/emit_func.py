@@ -26,12 +26,11 @@ from typethon.codegen.intrinsics import (
     tuple_fields,
     value_test,
 )
-from typethon.codegen.sqlite import rows_call
-from typethon.codegen.sync import extern_name
 from typethon.middle.conversions import UNICODE_METHODS
 from typethon.middle.decimals import comparison as native_comparison
 from typethon.middle.format_spec import FormatField
-from typethon.middle.program import Extern, FnDef, Intrinsic, Program, SystemFn
+from typethon.middle.library import DerivedCall
+from typethon.middle.program import DerivedFn, Extern, FnDef, Intrinsic, Program, SystemFn
 from typethon.middle.special import SHOWN_BY, runs_user_code
 from typethon.middle.system import render as system_render
 from typethon.middle.types import (
@@ -244,6 +243,7 @@ class FuncEmitter:
         self.boxed = prog.boxed()
         self.unicode: set[str] = set()
         self.systems: set[str] = set()
+        self.derived: dict[str, None] = {}
         self.lines: list[str] = []
 
     def local_type(self, local: int) -> str:
@@ -544,23 +544,9 @@ class FuncEmitter:
     def call(self, term: Call) -> None:
         types = [self.operand_type(op) for op in term.args]
         args = [self.operand(op) for op in term.args]
-        if isinstance(term.callee, FormatField):
-            self.finish(term, format_value(term.callee, types[0], args[0], term.span.line))
-            return
-        if isinstance(term.callee, Raise):
-            self.emit(self.raise_call(term.callee, types, args, term.span.line))
-            return
-        if isinstance(term.callee, Make):
-            self.finish(term, self.made_exception(term.callee.error, types, args))
-            return
-        if isinstance(term.callee, Catch):
-            assert term.destination is not None
-            self.emit(self.catch_call(term.callee.errors, self.place(term.destination)[0]))
-            return
-        if isinstance(term.callee, SystemFn):
-            self.systems.add(term.callee.name)
-            listed = next((t for t in types if isinstance(t, ListT)), INT)
-            self.finish(term, system_render(term.callee.name, types, args, mangle(listed), term.span.line))
+        special = CALLS.get(type(term.callee))
+        if special is not None:
+            special(self, term, types, args)
             return
         assert isinstance(term.callee, Intrinsic | FnDef | Extern)
         if term.callee in STATEMENTS:
@@ -591,10 +577,35 @@ class FuncEmitter:
         text = f"&({args[0]})->f_text, true" if types[0] == JSONV else f"{args[0]}, false"
         self.finish(term, f"tt_model_loads_{mangle(model)}({text}, {term.span.line})")
 
-    def sqlite_rows(self, term: Call, types: list[Type], args: list[str]) -> None:
-        assert term.destination is not None and isinstance(term.callee, Intrinsic)
-        result = self.place(term.destination)[1]
-        self.finish(term, rows_call(term.callee, result, args, term.span.line))
+    def formatted(self, term: Call, types: list[Type], args: list[str]) -> None:
+        assert isinstance(term.callee, FormatField)
+        self.finish(term, format_value(term.callee, types[0], args[0], term.span.line))
+
+    def raising(self, term: Call, types: list[Type], args: list[str]) -> None:
+        assert isinstance(term.callee, Raise)
+        self.emit(self.raise_call(term.callee, types, args, term.span.line))
+
+    def made(self, term: Call, types: list[Type], args: list[str]) -> None:
+        assert isinstance(term.callee, Make)
+        self.finish(term, self.made_exception(term.callee.error, types, args))
+
+    def caught(self, term: Call, types: list[Type], args: list[str]) -> None:
+        assert isinstance(term.callee, Catch) and term.destination is not None
+        self.emit(self.catch_call(term.callee.errors, self.place(term.destination)[0]))
+
+    def system_call(self, term: Call, types: list[Type], args: list[str]) -> None:
+        assert isinstance(term.callee, SystemFn)
+        self.systems.add(term.callee.name)
+        listed = next((t for t in types if isinstance(t, ListT)), INT)
+        self.finish(term, system_render(term.callee.name, types, args, mangle(listed), term.span.line))
+
+    def derived_call(self, term: Call, types: list[Type], args: list[str]) -> None:
+        assert isinstance(term.callee, DerivedFn)
+        result = NONE if term.destination is None else self.place(term.destination)[1]
+        derived = self.prog.libraries.derived[term.callee.name]
+        made = derived.emit(DerivedCall(types, result, args, term.span.line))
+        self.derived.update(dict.fromkeys(made.definitions))
+        self.finish(term, made.call)
 
     def finish(self, term: Call, value: str) -> None:
         if term.destination is None:
@@ -636,6 +647,14 @@ class FuncEmitter:
         self.emit(f"{{ {ct} tt_s = *{args[0]}; *{args[0]} = *{args[1]}; *{args[1]} = tt_s; }}")
 
 
+CALLS = {
+    FormatField: FuncEmitter.formatted,
+    Raise: FuncEmitter.raising,
+    Make: FuncEmitter.made,
+    Catch: FuncEmitter.caught,
+    SystemFn: FuncEmitter.system_call,
+    DerivedFn: FuncEmitter.derived_call,
+}
 STATEMENTS = {
     Intrinsic.PRINT: FuncEmitter.print_values,
     Intrinsic.SWAP: FuncEmitter.swap,
@@ -643,9 +662,6 @@ STATEMENTS = {
     Intrinsic.ENUM_OF: FuncEmitter.enum_of,
     Intrinsic.EXCEPTION_NAME: FuncEmitter.exception_name,
     Intrinsic.MODEL_LOADS: FuncEmitter.model_loads,
-    Intrinsic.SQLITE_ONE: FuncEmitter.sqlite_rows,
-    Intrinsic.SQLITE_ALL: FuncEmitter.sqlite_rows,
-    Intrinsic.SQLITE_MANY: FuncEmitter.sqlite_rows,
 }
 
 
@@ -684,5 +700,5 @@ def call_value(callee: Intrinsic | FnDef | Extern, types: list[Type], args: list
     if isinstance(callee, FnDef):
         return f"{c_function(callee.name)}({', '.join(args)})"
     if isinstance(callee, Extern):
-        return f"{extern_name(callee.name, types)}({', '.join([*args, str(line)])})"
+        return f"{callee.name}({', '.join([*args, str(line)])})"
     return rendered(INTRINSICS[callee], types, args, line)

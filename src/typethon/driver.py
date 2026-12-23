@@ -38,6 +38,8 @@ from typethon.expand.module_names import expand_module_names
 from typethon.expand.struct_forms import lower_struct
 from typethon.expand.total_ordering import lower_total_ordering
 from typethon.items import Items
+from typethon.libraries.registry import LIBRARIES
+from typethon.libraries.sqlite3.forms import collect_sqlite
 from typethon.lowering.keywords import lower_keywords
 from typethon.lowering.lower import functions, lower_module
 from typethon.lowering.stores import Stores
@@ -73,7 +75,6 @@ from typethon.stdlib.os_forms import lower_os
 from typethon.stdlib.random_objects import lower_random
 from typethon.stdlib.re.module import lower_re
 from typethon.stdlib.signals import lower_signals
-from typethon.stdlib.sql.sqlite import collect_sqlite
 from typethon.stdlib.sql.sqlmodel import lower_sqlmodel
 from typethon.syntax.astutil import CoroutineNodes, definition_names
 from typethon.syntax.contracts import take_result_contracts
@@ -182,7 +183,7 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     module.model_names = set(models.decls)
     module.typed_dicts = decls
     check_function_rules(module, errors)
-    module.modes = modes
+    module.modes, module.libraries = modes, LIBRARIES
     fresh = Fresh()
     stores = Stores(fresh, reads_among(module.classes))
     for func in functions(module):
@@ -197,7 +198,7 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     prog.web = web
     prog.regexes = regexes
     prog.stored = stores.found
-    prog.sqlite = sqlite
+    prog.used = {name for name, uses in (("sqlite3", sqlite),) if uses}
     prog.email = emails
     prog.drops_defaults |= web is not None and any(s.flags.exclude_defaults for s in web.specs)
     classes = {*prog.classes, *prog.exceptions}
