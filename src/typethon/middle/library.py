@@ -2,10 +2,10 @@ import ast
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
-from typing import Protocol
+from typing import Any, Protocol
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at
+from typethon.diagnostics.errors import CompileError, Fix, error_at
 from typethon.middle.natives import Natives
 from typethon.middle.program import Bindings, Program
 from typethon.middle.types import STR, ClassT, Mode, NewT, OpaqueT, Prim, Type, show
@@ -17,8 +17,11 @@ ErrorNumber = Callable[[str], str]
 FunctionRewrite = Callable[[ast.FunctionDef, set[str]], object]
 Twins = dict[ast.expr, list[tuple[ast.expr, ...]]]
 ConstantValue = int | float | str
+Key = tuple[str, str]
+Overloads = tuple[tuple[str, Callable[[ast.Call], bool]], ...]
 QUALIFIER = "__"
 MAKE = "make"
+DEFINITIONS_FILE = "definitions.py"
 
 
 class Site(Protocol):
@@ -170,6 +173,7 @@ class Lowering:
 class Refusal:
     reason: str
     advice: str | None = None
+    fix: Callable[[ast.Module, ast.ImportFrom], Fix | None] | None = None
 
 
 @dataclass(frozen=True)
@@ -206,6 +210,69 @@ class Distinct:
         return frozenset((MAKE, *self.operators.values()))
 
 
+class Rewriting(Protocol):
+    executable: bool
+    functions: dict[str, ast.FunctionDef]
+    problems: list[CompileError]
+
+    def visit(self, node: ast.AST) -> Any: ...  # noqa: ANN401
+
+    def visit_given(self, call: ast.Call) -> None: ...
+
+    def target(self, e: ast.expr) -> Key | None: ...
+
+    def internal(self, key: Key, shown: str | None = None) -> str: ...
+
+    def definition(self, node: ast.expr, key: Key) -> ast.expr: ...
+
+    def copy_of(self, key: Key, copy: str) -> str: ...
+
+    def refused(self, node: ast.expr, text: str) -> ast.expr: ...
+
+    def require(self, module: str, wanted_by: str) -> None: ...
+
+
+@dataclass(frozen=True)
+class Template:
+    name: str
+    needs: tuple[str, ...]
+    replaced: frozenset[str]
+    write: Callable[[ast.stmt, Mapping[str, str], Mapping[str, str]], list[ast.stmt]]
+
+
+class Forms:
+    def __init__(self, program: Rewriting, tree: ast.Module) -> None:
+        self.program = program
+
+    def start(self, tree: ast.Module) -> None:
+        return
+
+    def call(self, node: ast.Call, name: str) -> ast.expr | None:
+        return None
+
+    def method(self, node: ast.Call, func: ast.Attribute) -> ast.expr | None:
+        return None
+
+    def subscript(self, node: ast.Subscript, name: str) -> ast.expr | None:
+        return None
+
+    def function(self, node: ast.FunctionDef) -> list[ast.stmt] | None:
+        return None
+
+    def before_annotation(self, value: ast.expr | None) -> None:
+        return
+
+    def after_annotation(self) -> None:
+        return
+
+    def template(self, copies: Collection[str]) -> Template | None:
+        return None
+
+
+def defined_in(module: str) -> Mapping[str, str]:
+    return {module: f"{module.replace('.', '_')}/{DEFINITIONS_FILE}"}
+
+
 def member_call(target: ast.expr, name: str, args: list[ast.expr], node: ast.AST) -> ast.Call:
     func = placed(ast.Attribute(copied(target), name, ast.Load()), node)
     return placed(ast.Call(func, args, []), node)
@@ -238,11 +305,36 @@ class Library:
     entry: Callable[[Program], list[str]] | None = None
     headers: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     runtime: Callable[[ErrorNumber], list[str]] | None = None
+    sources: Mapping[str, str] = field(default_factory=dict)
+    host: Mapping[str, int | str] = field(default_factory=dict)
+    since: Mapping[str, tuple[int, int]] = field(default_factory=dict)
+    same_as: Mapping[str, Key] = field(default_factory=dict)
+    overloads: Mapping[str, Overloads] = field(default_factory=dict)
+    only_as: Mapping[str, str] = field(default_factory=dict)
+    forms: Callable[[Rewriting, ast.Module], Forms] | None = None
+    contained: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class Libraries:
     known: tuple[Library, ...] = ()
+
+    @cached_property
+    def sources(self) -> Mapping[str, Library]:
+        return {module: library for library in self.known for module in library.sources}
+
+    @cached_property
+    def same_as(self) -> Mapping[Key, Key]:
+        return {(m, name): key for m, library in self.sources.items() for name, key in library.same_as.items()}
+
+    @cached_property
+    def overloaded(self) -> Mapping[str, str]:
+        found = [item for library in self.known for item in library.overloads.items()]
+        return {variant: name for name, variants in found for variant, _ in variants}
+
+    @cached_property
+    def contained(self) -> Mapping[str, str]:
+        return {name: held for library in self.known for name, held in library.contained.items()}
 
     @cached_property
     def natives(self) -> Natives:

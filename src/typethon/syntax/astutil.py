@@ -83,6 +83,21 @@ def placed(made: N, at: ast.AST) -> N:
     return ast.copy_location(made, at)
 
 
+LOCATED = (ast.expr, ast.stmt, ast.arg, ast.keyword, ast.alias, ast.excepthandler, ast.pattern)
+
+
+def relocated(node: N, at: ast.AST) -> N:
+    for part in walk(node):
+        if isinstance(part, LOCATED):
+            placed(part, at)
+    return node
+
+
+def lambda_of(node: ast.AST, params: list[str], body: ast.expr) -> ast.Lambda:
+    arguments = ast.arguments([], [ast.arg(p) for p in params], None, [], [], None, [])
+    return relocated(ast.Lambda(arguments, body), node)
+
+
 def source_at(source: str, at: ast.AST) -> list[ast.stmt]:
     return all_placed(ast.parse(source), at)
 
@@ -124,6 +139,10 @@ def field_name(field: ast.AnnAssign) -> str:
 
 def impure(e: ast.expr) -> bool:
     return any(isinstance(n, IMPURE) for n in walk(e))
+
+
+def has_keyword(call: ast.Call, name: str) -> bool:
+    return any(k.arg == name for k in call.keywords)
 
 
 def call_args(e: ast.Call) -> list[ast.expr]:

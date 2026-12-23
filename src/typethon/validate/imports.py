@@ -76,10 +76,6 @@ UNSUPPORTED_IMPORTS = {
     ("collections.abc", "MutableMapping"): "write `dict[K, V]`, which the function changes through `inout`",
     ("dataclasses", "InitVar"): "an `InitVar` is a parameter of `__init__` that is no field; write a field instead",
     ("enum", "IntFlag"): "an `IntFlag` also acts as an int in `|`, comparisons and `str`; use `Flag`",
-    (
-        "functools",
-        "cached_property",
-    ): "`cached_property` writes into the object when first read, which `self` cannot do",
 }
 
 

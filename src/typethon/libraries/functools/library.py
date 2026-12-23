@@ -1,0 +1,20 @@
+from typethon.libraries.functools.forms import CACHE, LRU_CACHE, MODULE, PARTIAL, FunctoolsForms
+from typethon.middle.library import Library, Refusal, defined_in
+
+CACHED_PROPERTY = (
+    "typethon has no `functools.cached_property`: `cached_property` writes into the object when first read, "
+    "which `self` cannot do"
+)
+
+LIBRARY = Library(
+    MODULE,
+    sources=defined_in(MODULE),
+    overloads={"reduce": (("reduce_with_initial", lambda c: len(c.args) + len(c.keywords) == 3),)},
+    only_as={
+        CACHE: "as the decorator `@cache` of a function at the top of the module",
+        LRU_CACHE: "as the decorator `@lru_cache` of a function at the top of the module",
+        PARTIAL: "as a call such as `partial(f, 1)` of a function of this module, which becomes a lambda",
+    },
+    refused={"functools.cached_property": Refusal(CACHED_PROPERTY)},
+    forms=FunctoolsForms,
+)

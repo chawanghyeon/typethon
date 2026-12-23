@@ -427,8 +427,8 @@ Structures that would hold references, such as graphs, hold list indices instead
   of the bullet that starts with `import os`. An import of a file of the program is read as the section on several
   files says.
 - `from itertools import chain` and `import itertools` give a program parts of the standard library that are written
-  in typethon, in the files of `src/typethon/library/`, which CPython also runs, so a test compares each with the real
-  module. A program gets only the definitions it names and those they use, compiled as any generic function is, for
+  in typethon, in the `definitions.py` files under `src/typethon/libraries/`, which CPython also runs, so a test
+  compares each with the real module. A program gets only the definitions it names and those they use, compiled as any generic function is, for
   the types its calls pass, and a module it does not import costs nothing; an error in how it calls one is reported at
   the call, naming `chain` and `T`, never a line of the library. Each takes `list`, `tuple`, `str` and `set` where
   CPython takes an iterable, and `Sequence[T]` where it indexes, because an iterator cannot be passed to a function

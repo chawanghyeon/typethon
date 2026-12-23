@@ -1,7 +1,7 @@
 import ast
 
 from typethon.libraries.filesystem.library import FILES
-from typethon.middle.library import Distinct, Library
+from typethon.middle.library import Distinct, Library, defined_in
 from typethon.middle.natives import native_table
 from typethon.middle.types import STR
 
@@ -20,4 +20,5 @@ LIBRARY = Library(
     name="pathlib",
     natives=native_table({"fs_raw": ((STR,), PATH.newtype)}, (FILES,)),
     distinct=(PATH,),
+    sources=defined_in("pathlib"),
 )

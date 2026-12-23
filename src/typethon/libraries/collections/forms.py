@@ -1,30 +1,29 @@
 import ast
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import replace
-from typing import Protocol
 
-from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, error_at
-from typethon.stdlib.forms import (
+from typethon.libraries.collections.factories import (
     BUILTIN_HEADS,
     CLONE,
-    DEFAULTDICT,
     EXTRA_VARS,
     HEADS,
     LIBRARY_HEADS,
+    TEMPLATE,
+    VALUE_VARS,
     Factory,
-    Key,
     bind_pattern,
     builtin_factory,
     display_type,
     shifted,
+    specialized,
     value_type,
 )
+from typethon.middle.library import Forms, Key, Rewriting, Template
+from typethon.stdlib.library import expression, own_copy
 from typethon.syntax.astutil import (
     called,
     classes_by_name,
     definition_names,
-    dotted_name,
     loaded,
     named,
     names_within,
@@ -35,6 +34,9 @@ from typethon.syntax.astutil import (
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.syntax import BUILTINS
 
+MODULE = "collections"
+DEFAULTDICT = (MODULE, TEMPLATE)
+REPLACED = frozenset({TEMPLATE, "made", "FACTORY"})
 FACTORIES = (
     "int, float, str, bool, list[T], set[T], dict[K, V], deque[T], Counter[T], OrderedDict[K, V], "
     "a class that takes no arguments, or a function or lambda of this module that makes the value"
@@ -49,17 +51,28 @@ OVERLAP = (
 )
 
 
-class Registry(Protocol):
-    factories: dict[str, Factory]
+def counter_arguments(call: ast.Call) -> str | None:
+    if len(call.args) + (1 if call.keywords else 0) > 1 or any(k.arg is None for k in call.keywords):
+        return "`Counter` takes one iterable or mapping, or keywords, and not both"
+    if call.keywords:
+        given = ast.Dict([], [])
+        for k in call.keywords:
+            given.keys.append(placed(ast.Constant(k.arg), k))
+            given.values.append(k.value)
+        call.args = [placed(given, call)]
+        call.keywords = []
+    elif call.args and isinstance(call.args[0], ast.GeneratorExp):
+        made = call.args[0]
+        call.args = [placed(ast.ListComp(made.elt, made.generators), made)]
+    return None
 
-    def __call__(self, key: Key, shown: str | None = None) -> str: ...
 
-
-class ImportTable(Protocol):
-    modules: dict[str, str]
-    names: dict[str, Key]
-
-    def module_of(self, stmt: ast.stmt) -> str | None: ...
+def chain_arguments(call: ast.Call) -> str | None:
+    if call.keywords:
+        return "`ChainMap` takes mappings, as `ChainMap(first, second)`; it has no keywords"
+    if call.args:
+        call.args = [placed(ast.List(call.args, ast.Load()), call)]
+    return None
 
 
 class Plain(Transformer):
@@ -93,71 +106,76 @@ def outside_names(body: ast.expr, known: Collection[str]) -> list[str]:
     return sorted(read - bound - set(known) - BUILTINS - set(BUILTIN_HEADS))
 
 
-def expression(node: ast.AST) -> ast.expr:
-    assert isinstance(node, ast.expr)
-    return node
-
-
 def takes_nothing(args: ast.arguments) -> bool:
     return not (args.args or args.posonlyargs or args.kwonlyargs or args.vararg or args.kwarg)
 
 
-class FactoryRewriter(Transformer):
-    names: Registry
-    imports: ImportTable
-    problems: list[CompileError]
-    used: dict[str, set[str]]
-    functions: dict[str, ast.FunctionDef]
-    classes: dict[str, ast.ClassDef]
-    top_names: set[str]
-    makers: dict[str, list[Factory]]
-    wanted: Factory | None
-
-    def start_factories(self, tree: ast.Module) -> None:
-        self.classes = classes_by_name(tree.body)
+class CollectionsForms(Forms):
+    def __init__(self, program: Rewriting, tree: ast.Module) -> None:
+        super().__init__(program, tree)
+        self.classes: dict[str, ast.ClassDef] = classes_by_name(tree.body)
         self.top_names = top_level_names(tree)
-        self.makers = {}
-        self.wanted = None
+        self.factories: dict[str, Factory] = {}
+        self.makers: dict[str, list[Factory]] = {}
+        self.wanted: Factory | None = None
+        self.outer: Factory | None = None
 
-    def target(self, e: ast.expr) -> Key | None:
-        if isinstance(e, ast.Name):
-            return self.imports.names.get(e.id)
-        owner = dotted_name(e.value) if isinstance(e, ast.Attribute) else None
-        if isinstance(e, ast.Attribute) and owner is not None and owner in self.imports.modules:
-            return (self.imports.modules[owner], e.attr)
-        return None
+    def call(self, node: ast.Call, name: str) -> ast.expr | None:
+        if name == TEMPLATE:
+            return self.defaulted(node)
+        prepare = {"Counter": counter_arguments, "ChainMap": chain_arguments}.get(name)
+        problem = None if prepare is None else prepare(node)
+        return None if problem is None else self.program.refused(node, problem)
 
-    def refused(self, node: ast.expr, text: str) -> ast.expr:
-        self.problems.append(error_at(node, Code.UNSUPPORTED_SYNTAX, text))
-        return node
+    def subscript(self, node: ast.Subscript, name: str) -> ast.expr | None:
+        return self.defaulted_type(node) if name == TEMPLATE else None
 
-    def collect_factories(self, tree: ast.Module) -> None:
+    def before_annotation(self, value: ast.expr | None) -> None:
+        maker = self.maker_in(value)
+        found = None if maker is None else self.factory_for(maker)
+        self.outer, self.wanted = self.wanted, found if isinstance(found, Factory) else None
+
+    def after_annotation(self) -> None:
+        self.wanted = self.outer
+
+    def template(self, copies: Collection[str]) -> Template | None:
+        made = [self.factories[name] for name in copies]
+        if not made:
+            return None
+        heads = [f.head for f in made if f.builtin and f.head in LIBRARY_HEADS]
+        needs = (*heads, *VALUE_VARS[1 : max(len(f.free) for f in made)])
+        return Template(TEMPLATE, needs, REPLACED, self.default_dicts)
+
+    def default_dicts(
+        self, template: ast.stmt, copies: Mapping[str, str], renames: Mapping[str, str]
+    ) -> list[ast.stmt]:
+        plain = own_copy(template, {name: made for name, made in renames.items() if name != VALUE_VARS[0]})
+        assert isinstance(plain, ast.ClassDef)
+        ordered = sorted(copies, key=lambda name: (not self.factories[name].builtin, name))
+        return [specialized(plain, self.factories[name], copies[name], renames) for name in ordered]
+
+    def start(self, tree: ast.Module) -> None:
         for node in walk(tree):
             maker = self.maker_in(node)
             if maker is not None:
                 self.factory_for(maker)
 
     def maker_in(self, e: ast.AST | None) -> ast.expr | None:
-        return sole_argument(e) if isinstance(e, ast.Call) and self.target(e.func) == DEFAULTDICT else None
+        return sole_argument(e) if isinstance(e, ast.Call) and self.program.target(e.func) == DEFAULTDICT else None
 
     def clone(self, factory: Factory) -> str:
-        self.used.setdefault("collections", set()).add(CLONE + factory.key)
-        self.names.factories[factory.key] = factory
-        return self.names(("collections", CLONE + factory.key))
+        self.factories[CLONE + factory.key] = factory
+        return self.program.copy_of(DEFAULTDICT, CLONE + factory.key)
 
     def head_of(self, e: ast.expr) -> str | None:
-        imported = self.target(e)
+        imported = self.program.target(e)
         if isinstance(e, ast.Name) and e.id in BUILTIN_HEADS and imported is None:
             return e.id
-        return (
-            imported[1]
-            if imported is not None and imported[0] == "collections" and imported[1] in LIBRARY_HEADS
-            else None
-        )
+        return imported[1] if imported is not None and imported[0] == MODULE and imported[1] in LIBRARY_HEADS else None
 
     def annotated_head(self, e: ast.expr) -> str | None:
         inner = e.value if isinstance(e, ast.Subscript) else e
-        key = self.target(inner)
+        key = self.program.target(inner)
         if key is not None:
             return key[1]
         return inner.id if isinstance(inner, ast.Name) else None
@@ -182,8 +200,8 @@ class FactoryRewriter(Transformer):
             return self.lambda_factory(e)
         if isinstance(e, ast.Name) and e.id in self.classes:
             return self.class_factory(e)
-        if named(e, self.functions):
-            return self.function_factory(self.functions[e.id], e)
+        if named(e, self.program.functions):
+            return self.function_factory(self.program.functions[e.id], e)
         return FACTORIES
 
     def class_factory(self, e: ast.Name) -> Factory | str:
@@ -198,8 +216,8 @@ class FactoryRewriter(Transformer):
         head = self.annotated_head(returns) if returns is not None else None
         if returns is None or head is None or f.decorator_list or not takes_nothing(f.args):
             return f"`{f.name}` makes the values, so it takes no arguments and names its return type"
-        view = Plain(self.target).of(returns)
-        value = expression(self.visit(copied(returns)))
+        view = Plain(self.program.target).of(returns)
+        value = expression(self.program.visit(copied(returns)))
         made = placed(ast.Call(loaded(f.name, e), [], []), e)
         return Factory(head, view, value, (), made, None, False)
 
@@ -216,18 +234,18 @@ class FactoryRewriter(Transformer):
         if isinstance(found, str):
             return found
         view, free, head = found
-        plain = Plain(self.target).of(e.body)
+        plain = Plain(self.program.target).of(e.body)
         builtin = builtin_factory(head) if head in HEADS else None
         if builtin is not None and builtin.sign == ast.dump(view) + ast.dump(plain):
             return builtin
-        made = expression(self.visit(copied(e.body)))
+        made = expression(self.program.visit(copied(e.body)))
         value, self.wanted = self.valued(view), None
         return Factory(head, view, value, free, made, None, False)
 
     def valued(self, view: ast.expr) -> ast.expr:
-        if isinstance(view, ast.Subscript) and named(view.value, ("defaultdict",)):
+        if isinstance(view, ast.Subscript) and named(view.value, (TEMPLATE,)):
             return self.defaulted_type(copied(view))
-        return expression(self.visit(copied(view)))
+        return expression(self.program.visit(copied(view)))
 
     def value_pattern(self, body: ast.expr) -> tuple[ast.expr, tuple[str, ...], str] | str:
         shown = display_type(body)
@@ -235,7 +253,7 @@ class FactoryRewriter(Transformer):
             return value_type(shown[0]), shown[1], shown[0].partition("[")[0]
         if not isinstance(body, ast.Call):
             return LAMBDA_ADVICE
-        if self.target(body.func) == DEFAULTDICT and len(body.args) == 1 and not body.keywords:
+        if self.program.target(body.func) == DEFAULTDICT and len(body.args) == 1 and not body.keywords:
             return self.nested_pattern(body.args[0])
         head = self.head_of(body.func)
         if head is not None and not body.args and not body.keywords:
@@ -261,18 +279,8 @@ class FactoryRewriter(Transformer):
         view = ast.Subscript(ast.Name("defaultdict", ast.Load()), parts, ast.Load())
         return view, (EXTRA_VARS[0], *moved[1]), "defaultdict"
 
-    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.AST:
-        value, maker = node.value, self.maker_in(node.value)
-        found = None if maker is None else self.factory_for(maker)
-        outer, self.wanted = self.wanted, found if isinstance(found, Factory) else None
-        node.annotation = expression(self.visit(node.annotation))
-        self.wanted = outer
-        node.value = None if value is None else expression(self.visit(value))
-        node.target = self.visit(node.target)
-        return node
-
     def type_factory(self, value: ast.expr) -> tuple[Factory, dict[str, ast.expr]] | str:
-        plain = Plain(self.target).of(value)
+        plain = Plain(self.program.target).of(value)
         head = self.annotated_head(plain) or ""
         fallback = [builtin_factory(head)] if head in HEADS else []
         fits: list[tuple[Factory, dict[str, ast.expr]]] = []
@@ -288,14 +296,14 @@ class FactoryRewriter(Transformer):
     def defaulted(self, node: ast.Call) -> ast.expr:
         found = self.factory_for(node.args[0]) if len(node.args) == 1 and not node.keywords else FACTORIES
         if isinstance(found, str):
-            return self.refused(node, f"`defaultdict` takes one factory: {found}")
+            return self.program.refused(node, f"`defaultdict` takes one factory: {found}")
         return called(self.clone(found), [], node)
 
     def defaulted_type(self, node: ast.Subscript) -> ast.expr:
         parts = node.slice.elts if isinstance(node.slice, ast.Tuple) else []
         found = self.type_factory(parts[1]) if len(parts) == 2 else "it takes the type of its keys and its values"
         if isinstance(found, str):
-            return self.refused(node, f"`defaultdict[K, V]`: {found}")
+            return self.program.refused(node, f"`defaultdict[K, V]`: {found}")
         factory, bound = found
-        inner = [expression(self.visit(p)) for p in [parts[0], *(bound[v] for v in factory.free)]]
+        inner = [expression(self.program.visit(p)) for p in [parts[0], *(bound[v] for v in factory.free)]]
         return placed(ast.Subscript(loaded(self.clone(factory), node), tuple_of(inner, node), ast.Load()), node)

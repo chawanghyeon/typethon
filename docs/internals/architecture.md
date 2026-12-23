@@ -10,7 +10,7 @@ the packages below it in this order:
 | `backend.py`, `cli.py`, `serve.py`, `driver.py`, `items.py` | entry points and the driver that runs the stages | `rustc_driver`, `rustc_interface` |
 | `libraries/` | one folder per library: its typethon source, the calls it types and the C it writes from their types, named in one table | `rustc_builtin_macros`, CPython `Modules/` |
 | `typeck/` | types and use modes of every expression | `rustc_hir_typeck`, Clang `lib/Sema` |
-| `stdlib/` | the library written in typethon, added to the program that names it | `rustc_builtin_macros` |
+| `stdlib/` | the definitions of a library written in typethon, added to the program that names them | `rustc_builtin_macros` |
 | `codegen/` | MIR to C | `rustc_codegen_ssa`, `mypyc/codegen` |
 | `lowering/` | desugaring before names are resolved | `rustc_ast_lowering` |
 | `mir/` | MIR, its construction, the borrow checker and the passes over it | `rustc_mir_build`, `rustc_borrowck`, `rustc_mir_transform` |
@@ -22,8 +22,8 @@ the packages below it in this order:
 | `syntax/` | helpers over the syntax tree | `rustc_ast` |
 | `diagnostics/` | errors, their codes, and `diagnostics/explain/` with one page per code | `rustc_errors`, `rustc_error_codes` |
 
-Two folders hold no compiler code: `library/` is the standard library written in typethon, as rustc keeps `library/`
-beside `compiler/`, and `runtime/` is the C the output includes, in one folder per concern as CPython splits `Objects/`
+Two places hold no compiler code: each `libraries/NAME/definitions.py` is a Python module written in typethon, as rustc
+keeps `library/` beside `compiler/`, and `runtime/` is the C the output includes, in one folder per concern as CPython splits `Objects/`
 from `Modules/`: `core/`, `objects/`, `numbers/`, `time/`, `text/`, `json/`, `system/`, `aio/` (the event loop), `server/`,
 `client/` and `crypto/`.
 
@@ -51,9 +51,13 @@ Entry points: the command line, the build backend, and the driver that runs the 
 
 One folder per library. A library is a `Library` of `middle/library.py`, listed in `libraries/registry.py`, which only `driver.py` imports; the checker, MIR and the emitter find it by the names it gives.
 
+A Python module written in typethon is the file `definitions.py` of its folder, which the `sources` of the record name.
+`string`, `statistics`, `textwrap`, `csv`, `tempfile`, `shutil`, `calendar`, `io`, `fnmatch`, `glob`, `getpass`, `platform` and `zlib`
+need no more than that file, so their records stand in `libraries/registry.py`; the folders of the others are below.
+
 | module | stage | modeled on |
 |---|---|---|
-| `libraries/registry.py` | the table of the libraries | CPython `Modules/config.c.in` |
+| `libraries/registry.py` | the table of the libraries, with the record of each that is only its definitions | CPython `Modules/config.c.in` |
 | `libraries/entries.py` | a table of module functions as data: the arguments, result, C and headers of each, and the one check and the one emitter that read such a table | CPython Argument Clinic |
 
 ### `libraries/asyncio/`
@@ -72,6 +76,32 @@ The locks, queues, streams, processes and shared objects of `asyncio`.
 | `libraries/asyncio/loop_forms.py` | `asyncio.get_running_loop`, `loop.add_signal_handler`, whose function and arguments become one function value of the signal, `loop.create_task` as `asyncio.create_task`, and `create_subprocess_exec`, `create_subprocess_shell` and the names of `asyncio.subprocess` | CPython `Lib/asyncio/unix_events.py`, `subprocess.py` |
 | `libraries/asyncio/stream_prelude.py` | `StreamReader`, `StreamWriter`, `Server` and their exceptions, written in typethon over the native calls of `runtime/aio/streams.h` (one connection or pipe: its buffers, limits and close) and `runtime/aio/listen.h` (the listening sockets and the connections not yet taken) | CPython `Lib/asyncio/streams.py`, `selector_events.py`, `base_events.py` `Server` |
 | `libraries/asyncio/process_prelude.py` | the event loop object with its signal handlers, over `runtime/aio/signals.h`, and `Process`, over `runtime/aio/children.h`, which starts a child with `system/process.h`, reaps it on SIGCHLD and kills it when the loop closes | CPython `Lib/asyncio/unix_events.py`, `base_subprocess.py`, `subprocess.py` |
+
+### `libraries/bisect/`
+
+`bisect`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/bisect/library.py` | what `bisect` gives the compiler: the definition a search with `key=` calls |  |
+
+### `libraries/collections/`
+
+`collections`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/collections/library.py` | what `collections` gives the compiler: the definition a `deque`, `OrderedDict`, `Counter` or `ChainMap` made from items calls, the field that holds the items of each class, and `namedtuple` refused with the `NamedTuple` class to write | CPython `Lib/collections/__init__.py` |
+| `libraries/collections/forms.py` | the arguments of `Counter` and `ChainMap` as one list or dict, and the factory of each `defaultdict(...)`: a builtin or library class, a class, a function or a lambda of the module, found before the rewrite so an annotation `defaultdict[K, V]` picks the factory whose value type it names, with a lambda's type read from its literal, class call or nested `defaultdict`, and the value type's free parts bound by matching | Python `defaultdict`, rustc's trait selection by type |
+| `libraries/collections/factories.py` | `defaultdict` as a copy of one template class for each kind of value, with the default written in place of `made()` | C++ class templates |
+
+### `libraries/configparser/`
+
+`configparser`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/configparser/library.py` | `interpolation=None` of a parser as `expands=False`, and `cfg.write(f)` of a variable that holds a parser as `f.write(cfg.format_ini())` | CPython `Lib/configparser.py` |
 
 ### `libraries/contextlib/`
 
@@ -93,7 +123,7 @@ The locks, queues, streams, processes and shared objects of `asyncio`.
 
 ### `libraries/csv/`
 
-`csv`; its functions are typethon source in `library/csv.py`.
+`csv`; its functions are typethon source in `libraries/csv/definitions.py`.
 
 | module | stage | modeled on |
 |---|---|---|
@@ -136,7 +166,33 @@ The calls that read a request and write an answer, and `main` of a server; the s
 
 | module | stage | modeled on |
 |---|---|---|
+| `libraries/functools/library.py` | what `functools` gives the compiler: the definition `reduce` with a first value calls, the names that work in one form only, and `cached_property` refused | CPython `Lib/functools.py` |
+| `libraries/functools/forms.py` | `partial` of literals as a lambda, and a `@cache` or `@lru_cache` function as a wrapper over a table of its results and the function itself | Rust `macro_rules!` expansion |
 | `libraries/functools/ordering.py` | `@total_ordering` as the `__le__`, `__gt__` and `__ge__` that `functools` builds from `__lt__` and `==` | CPython `Lib/functools.py` |
+
+### `libraries/gzip/`
+
+`gzip`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/gzip/library.py` | what `gzip` gives the compiler: what the running CPython writes into a header, the error it shares with `zlib`, and the definition `compress` without `mtime` calls | CPython `Lib/gzip.py` |
+
+### `libraries/heapq/`
+
+`heapq`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/heapq/library.py` | what `heapq` gives the compiler: the definition `nsmallest` and `nlargest` with a key call |  |
+
+### `libraries/itertools/`
+
+`itertools`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/itertools/library.py` | what `itertools` gives the compiler: the definition the arguments of `islice`, `accumulate`, `zip_longest`, `chain`, `groupby` and `product` pick, and the refusal of more inputs than those have | CPython `Modules/itertoolsmodule.c` |
 
 ### `libraries/json/`
 
@@ -168,6 +224,14 @@ The calls that read a request and write an answer, and `main` of a server; the s
 | `libraries/math/check.py` | the types a call of `math` takes, with the lists of `prod`, `fsum` and `dist` | `rustc_hir_typeck::callee` |
 | `libraries/math/emit.py` | the C of a call of `math` | CPython `Modules/mathmodule.c` |
 
+### `libraries/operator/`
+
+`operator`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/operator/library.py` | `itemgetter` and `attrgetter` of literals as lambdas | Rust `macro_rules!` expansion |
+
 ### `libraries/os/`
 
 `os` and `os.path`.
@@ -180,7 +244,7 @@ The calls that read a request and write an answer, and `main` of a server; the s
 
 ### `libraries/pathlib/`
 
-`pathlib`; its functions are typethon source in `library/pathlib.py`.
+`pathlib`; its functions are typethon source in `libraries/pathlib/definitions.py`.
 
 | module | stage | modeled on |
 |---|---|---|
@@ -218,6 +282,14 @@ The calls that read a request and write an answer, and `main` of a server; the s
 |---|---|---|
 | `libraries/struct/forms.py` | `struct.pack`, `unpack`, `unpack_from`, `iter_unpack`, `calcsize` and `Struct` with a format written out: the layout worked out at compile time with CPython's `struct`, and one typed function per format that reads and writes the bytes | CPython `Modules/_struct.c` |
 
+### `libraries/subprocess/`
+
+`subprocess`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/subprocess/library.py` | what `subprocess` gives the compiler: the definition `run` and `check_output` with `text=True` call | CPython `Lib/subprocess.py` |
+
 ### `libraries/sys/`
 
 `sys`.
@@ -234,6 +306,22 @@ The calls that read a request and write an answer, and `main` of a server; the s
 | module | stage | modeled on |
 |---|---|---|
 | `libraries/time/library.py` | the calls of `time` with their types and C | CPython `Modules/timemodule.c` |
+
+### `libraries/tomllib/`
+
+`tomllib`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/tomllib/library.py` | `tomllib.loads(text)` as `json.loads` of the JSON text its definitions make, and `tomllib.load(f)` as `loads` of `f.read().decode()` | CPython `Lib/tomllib/` |
+
+### `libraries/urllib_parse/`
+
+`urllib.parse`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/urllib_parse/library.py` | what `urllib.parse` gives the compiler: the definition `urlencode` with `doseq` calls | CPython `Lib/urllib/parse.py` |
 
 ### `libraries/uuid/`
 
@@ -342,7 +430,7 @@ Types and use modes of every expression, as side tables (`rustc_hir_typeck`, Cla
 | `typeck/enum_calls.py` | a method, property or field of an enum member as a call of the function `expand/enum_lower.py` lifted out of the class, and `str(m)`, `print(m)` and an f-string field of a member whose enum defines `__str__` as a call of it, mixed into the checker | `rustc_hir_typeck::method` |
 | `typeck/exception_values.py` | an exception as a value: one made without raising it, `isinstance` of one, its `args`, `__cause__`, `__context__`, `__suppress_context__` and `__notes__`, the `code` of a `SystemExit`, `add_note` on the name of a handler, a user exception object kept as an `Exception`, and the refusal to compare two, mixed into the checker | CPython `Objects/exceptions.c` |
 | `typeck/generics.py` | generic functions, methods and classes: the type each call's arguments give each type variable, and the copy of the function, method or class lowered, resolved and checked for those types, so later stages see only plain functions and classes | rustc monomorphization, `rustc_infer` unification |
-| `typeck/library_objects.py` | an object of a `collections` class where the program iterates it or looks up a key its loop just gave: the list or dict it holds, read in its place, mixed into the checker | |
+| `typeck/library_objects.py` | an object of a library class that names the field holding its items, or whose `__iter__` reads one, where the program iterates it or looks up a key its loop just gave: the list or dict it holds, read in its place, mixed into the checker | |
 | `typeck/loops.py` | `for` loops and `next`: what each iterable or iterator yields and how the loop variables bind | |
 | `typeck/variants.py` | a call of a library function that has another definition for an argument that is a text, or that is not `None`: the definition the argument picks by its type, mixed into the checker | `rustc_hir_typeck::method` |
 | `typeck/method_values.py` | a class, an enum, a builtin, `Class.method`, `str.upper` or `obj.method` where a `Callable[...]` is expected: a function of its own that calls it, made when the expression is checked, with the object a bound method belongs to as its first captured variable, mixed into the checker | `rustc_hir_typeck::closure`, Python bound methods |
@@ -369,13 +457,11 @@ Types and use modes of every expression, as side tables (`rustc_hir_typeck`, Cla
 
 ### `stdlib/`
 
-The library written in typethon, added to the program (`rustc_builtin_macros`).
+The libraries written in typethon, added to the program (`rustc_builtin_macros`).
 
 | module | stage | modeled on |
 |---|---|---|
-| `stdlib/library.py` | the standard library written in typethon: each `from itertools import chain` or `import itertools` is replaced by the definitions of `src/typethon/library/` the program names and those they use, renamed so none meets the program's names, with every position before line one so no message points into them; a call of `islice`, `accumulate`, `zip_longest`, `groupby` or `reduce` picks the definition for its arguments, and the forms below `stdlib/forms.py` make are written in place of the call; a `tomllib.loads` call becomes `json.loads` of the library's JSON text, a `cfg.write(f)` of a `ConfigParser` variable becomes `f.write(cfg.format_ini())`, and `tomllib.load(f)` becomes `loads` of `f.read().decode()`; a name that cannot be given is refused with its reason | rustc's `std` crate, whose items a program reaches by `use` and which compiles with it |
-| `stdlib/factories.py` | the factory of each `defaultdict(...)`: a builtin or library class, a class, a function or a lambda of the module, found before the rewrite so an annotation `defaultdict[K, V]` picks the factory whose value type it names, with a lambda's type read from its literal, class call or nested `defaultdict`, and the value type's free parts bound by matching | Python `defaultdict`, rustc's trait selection by type |
-| `stdlib/forms.py` | the forms the library is not a plain function for: `itemgetter`, `attrgetter` and `partial` of literals as lambdas, a `@cache` or `@lru_cache(maxsize=None)` function as a wrapper over a table of its results and the function itself, and `defaultdict` as a copy of one template class for each kind of value, with the default written in place of `made()` | Rust `macro_rules!` expansion, C++ class templates |
+| `stdlib/library.py` | the libraries written in typethon: each `from itertools import chain` or `import itertools` is replaced by the definitions of the library's `definitions.py` the program names and those they use, renamed so none meets the program's names, with every position before line one so no message points into them; a call picks the definition for its arguments by the `overloads` of the library's record, and what the library's `Forms` make of a call, an annotation or a decorated function is written in its place; a name that cannot be given is refused with its reason | rustc's `std` crate, whose items a program reaches by `use` and which compiles with it |
 
 ### `codegen/`
 
@@ -607,7 +693,7 @@ The typed program and the types and tables every later stage reads (`rustc_middl
 | `middle/datetimes.py` | the types of `date`, `time`, `datetime`, `timedelta`, `timezone` and `ZoneInfo` as named tuples of ints (a `datetime` holds the zone's number beside its offset, and `ZoneInfo` is that number), the names `from datetime import` and `from zoneinfo import` give, the signature of each constructor, method and operator, the C of `utcoffset`, `dst` and `tzname`, and the rewrite of `datetime.date` and `UTC` into the names later stages see; the C is `runtime/time/zoneinfo.h` (the TZif reader, its cache and lookups, with the POSIX footer), `time/datetime.h` and `time/datetime_text.h`, which `codegen/emit_program.py` adds in that order for a program that holds one of the types, and `json/datetime_json.h`, which `codegen/json.py` adds where one is read or written as JSON | CPython `Lib/datetime.py`, `Lib/zoneinfo/_zoneinfo.py`, `Modules/_datetimemodule.c`, speedate |
 | `middle/contracts.py` | the fix that writes a contract into a signature: `inout[...]` or `own[...]` on a parameter its function changes or keeps, in every class that has the method, `borrow[...]` around a result that is a part of a parameter, and the type of a parameter, a result or a module table written without one | `rustc_borrowck::diagnostics::mutability_errors`, `rustc_hir_analysis` placeholder types |
 | `middle/modes.py` | which functions lend a part of a module value, learned from the errors of the checks; it also finds the functions that lack `-> borrow[T]`, for the error that writes it | Rust lifetime elision |
-| `middle/library.py` | what a library gives the compiler, as data: its typed C functions, the calls whose C it writes from their types, the functions, methods and types it adds, the distinct types it declares over a builtin type (`Distinct`), the names a program imports from it, the constants and the module handles such as a logger, the rewrite of a function that uses it, the C headers its types need and the C its programs start with; `Site`, what such a check may ask the checker; and `Libraries`, the table the driver hands to the checker and the emitter | mypy `plugin.py`, mypyc `irbuild/specialize.py` |
+| `middle/library.py` | what a library gives the compiler, as data: its typed C functions, the calls whose C it writes from their types, the functions, methods and types it adds, the distinct types it declares over a builtin type (`Distinct`), the names a program imports from it, the constants and the module handles such as a logger, the rewrite of a function that uses it, the C headers its types need and the C its programs start with; for a module written in typethon, the file that holds its definitions, which definition a call picks for its arguments, the names that work in one form only and its `Forms`, which rewrite the program's calls, annotations and decorated functions through `Rewriting`; `Site`, what such a check may ask the checker; and `Libraries`, the table the driver hands to the checker and the emitter | mypy `plugin.py`, mypyc `irbuild/specialize.py` |
 | `middle/natives.py` | typed C functions the compiler's own typethon source calls by name, with the types each takes and gives and the headers it needs, the indenting of its lines, and the parsing of that source into nodes placed at the code it stands for | `rustc_codegen_ssa::mir::intrinsic` |
 | `middle/special.py` | the special methods a class may define, their parameter counts and result types, and which classes show, compare and order by a method of their own, read by the checker, the builder and the emitter | CPython data model |
 | `middle/program.py` | the typed program: functions, classes and side tables, with the bindings `resolve/resolve.py` and the keys `lowering/lower.py` fill | `rustc_middle::ty` |
@@ -670,8 +756,8 @@ A new module goes into the package of its stage, at its place in that package's 
    Messages, fixes, the text literals of the generated C, the stub and the names a web route shows are written
    with the names the program has, and each diagnostic carries the file it is in (`Span.file`), which the text and
    JSON output and `--fix` use. An entry that imports no project file skips this stage. `stdlib/library.py` then takes
-   each import of a library module out of the program and puts in its place the definitions the typethon files of
-   `src/typethon/library/` hold for the names the program uses, with what they call. Each gets a name that starts
+   each import of a library module out of the program and puts in its place the definitions the `definitions.py` of the
+   library's folder holds for the names the program uses, with what they call. Each gets a name that starts
    with `_` and the module's name, so an extension module exports none and no name of the program meets it. Their
    positions lie before line one, so `Diagnostics` finds an error inside them, drops its notes and fixes there, and
    reports it at the call that made the copy, naming `chain` where the error text names the internal name. A generic

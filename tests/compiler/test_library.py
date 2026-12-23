@@ -25,22 +25,30 @@ import pytest
 
 from typethon import driver
 from typethon.diagnostics.errors import CompileError, Diagnostics
+from typethon.libraries.collections.factories import builtin_factory, specialized
 from typethon.libraries.registry import LIBRARIES
-from typethon.stdlib.forms import builtin_factory, specialized
-from typethon.stdlib.library import HOST_VALUES, MODULES, include_library, provided, read
+from typethon.middle.library import DEFINITIONS_FILE, Library
+from typethon.stdlib.library import host_values, include_library, provided, read
 from typethon.syntax.import_forms import imported_modules
 
 ROOT = Path(__file__).parents[2]
-LIBRARY = ROOT / "src" / "typethon" / "library"
+FOLDER = ROOT / "src" / "typethon" / "libraries"
+SOURCES = LIBRARIES.sources
 ALLOWED = ("collections.abc", "typing", "typethon", "math", "dataclasses", "enum")
 
 
+def definitions(name: str) -> tuple[Library, Path]:
+    library = SOURCES[name]
+    return library, FOLDER / library.sources[name]
+
+
 def load(name: str) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(f"typethon_library_{name}", LIBRARY / f"{name}.py")
+    library, path = definitions(name)
+    spec = importlib.util.spec_from_file_location(f"typethon_library_{name}", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    vars(module).update({name: value for name, value in HOST_VALUES.items() if name in vars(module)})
+    vars(module).update({name: value for name, value in host_values(library).items() if name in vars(module)})
     return module
 
 
@@ -58,7 +66,7 @@ def refused(source: str) -> str:
 
 
 def test_every_library_file_is_a_listed_module_and_every_module_has_a_file() -> None:
-    assert sorted(p.stem for p in LIBRARY.glob("*.py")) == sorted(MODULES)
+    assert sorted(FOLDER.glob(f"*/{DEFINITIONS_FILE}")) == sorted(definitions(name)[1] for name in SOURCES)
 
 
 def functions(tree: ast.Module) -> list[str]:
@@ -76,16 +84,16 @@ def refuses(calls: Iterable[Callable[[Any], object]], given: tuple[object, ...])
                 call(d)
 
 
-@pytest.mark.parametrize("name", MODULES)
+@pytest.mark.parametrize("name", SOURCES)
 def test_each_export_is_defined_once_in_the_file(name: str) -> None:
-    source = read(name)
+    source = read(SOURCES[name], name)
     assert [n for n in source.exports if n not in source.defs] == []
     assert len(set(source.exports)) == len(source.exports)
 
 
-@pytest.mark.parametrize("name", MODULES)
+@pytest.mark.parametrize("name", SOURCES)
 def test_a_file_holds_imports_and_definitions_only_and_imports_only_what_typethon_has(name: str) -> None:
-    tree = ast.parse((LIBRARY / f"{name}.py").read_text())
+    tree = ast.parse(definitions(name)[1].read_text())
     kinds = (ast.Import, ast.ImportFrom, ast.Assign, ast.AnnAssign, ast.FunctionDef, ast.ClassDef)
     assert [type(n).__name__ for n in tree.body if not isinstance(n, kinds)] == []
     imported = [n.module for n in tree.body if isinstance(n, ast.ImportFrom)]
@@ -93,9 +101,9 @@ def test_a_file_holds_imports_and_definitions_only_and_imports_only_what_typetho
     assert [m for m in imported if m not in (*ALLOWED, "__future__")] == []
 
 
-@pytest.mark.parametrize("name", MODULES)
+@pytest.mark.parametrize("name", SOURCES)
 def test_no_local_name_hides_a_definition_of_the_file(name: str) -> None:
-    source = read(name)
+    source = read(SOURCES[name], name)
     hidden = []
     bodies = [s for s in source.defs.values() if isinstance(s, ast.FunctionDef | ast.ClassDef)]
     for stmt in bodies:
@@ -107,10 +115,10 @@ def test_no_local_name_hides_a_definition_of_the_file(name: str) -> None:
     assert hidden == []
 
 
-@pytest.mark.parametrize("name", MODULES)
+@pytest.mark.parametrize("name", SOURCES)
 def test_every_name_a_program_may_import_is_in_the_real_module(name: str) -> None:
     real = importlib.import_module(name)
-    missing = [n for n in provided(name) if n not in dir(real)]
+    missing = [n for n in provided(SOURCES[name], name) if n not in dir(real)]
     assert missing == []
 
 
@@ -188,7 +196,7 @@ def test_functools_reduce_gives_what_cpython_gives() -> None:
 
 def test_operator_functions_give_what_cpython_gives() -> None:
     lib = load("operator")
-    for name in provided("operator"):
+    for name in provided(SOURCES["operator"], "operator"):
         if name in ("itemgetter", "attrgetter"):
             continue
         real = getattr(operator, name)
@@ -352,7 +360,7 @@ def test_statistics_raises_what_cpython_raises(name: str) -> None:
 
 def test_string_constants_are_cpythons() -> None:
     lib = load("string")
-    names = [n for n in provided("string") if isinstance(getattr(lib, n), str)]
+    names = [n for n in provided(SOURCES["string"], "string") if isinstance(getattr(lib, n), str)]
     assert len(names) == 9
     assert {n: getattr(lib, n) for n in names} == {n: getattr(string, n) for n in names}
 
@@ -510,7 +518,7 @@ def test_an_error_in_a_library_call_is_reported_in_the_program_and_with_the_name
     assert all(1 <= d.span.line <= source.count("\n") + 1 for d in info.value.diagnostics)
     assert all(1 <= n.span.line for d in info.value.diagnostics for n in d.notes)
     assert all(d.fix is None or all(e.span.line >= 1 for e in d.fix.edits) for d in info.value.diagnostics)
-    assert not [m for m in MODULES if f"_{m}_" in shown]
+    assert not [m for m in SOURCES if f"_{m}_" in shown]
 
 
 def test_the_special_methods_of_a_deque_give_what_cpython_gives() -> None:
@@ -586,7 +594,7 @@ def test_an_ordered_dict_gives_what_cpython_gives() -> None:
 
 def clone(head: str) -> type:
     namespace = dict(vars(load("collections")))
-    template = read("collections").defs["defaultdict"]
+    template = read(SOURCES["collections"], "collections").defs["defaultdict"]
     assert isinstance(template, ast.ClassDef)
     node = specialized(template, builtin_factory(head), "Clone")
     module = ast.fix_missing_locations(ast.Module([node], []))

@@ -47,8 +47,8 @@ extend-exclude = ["tests/ui"]
 select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR0911", "PLR0912", "PLR0913", "PLR0915"]
 
 [tool.ruff.lint.per-file-ignores]
-"src/typethon/library/*.py" = ["F821", "PLW1641", "UP028"]
-"src/typethon/library/subprocess.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
+"src/typethon/libraries/*/definitions.py" = ["F821", "PLW1641", "UP028"]
+"src/typethon/libraries/subprocess/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
 "tests/run/classes/iter_method.py" = ["UP028"]
 "tests/run/strings/format_templates.py" = ["UP031", "UP032"]
 "tests/run/strings/template_arguments_first.py" = ["UP030", "UP031", "UP032"]
@@ -75,7 +75,7 @@ testpaths = ["tests"]
 addopts = "--dist worksteal"
 
 [tool.ty.src]
-exclude = ["tests/ui", "tests/web", "tests/run/projects", "src/typethon/library"]
+exclude = ["tests/ui", "tests/web", "tests/run/projects", "src/typethon/libraries/*/definitions.py"]
 
 [tool.importlinter]
 root_package = "typethon"
@@ -198,6 +198,7 @@ exhaustive = true
 containers = ["typethon.libraries.csv"]
 layers = [
     "forms",
+    "definitions",
 ]
 
 [[tool.importlinter.contracts]]
@@ -217,6 +218,7 @@ containers = ["typethon.libraries.pathlib"]
 layers = [
     "library",
     "forms",
+    "definitions",
 ]
 
 [[tool.importlinter.contracts]]
@@ -457,8 +459,6 @@ exhaustive = true
 containers = ["typethon.stdlib"]
 layers = [
     "library",
-    "factories",
-    "forms",
 ]
 
 [[tool.importlinter.contracts]]
@@ -472,16 +472,23 @@ layers = [
     "argparse",
     "asyncio",
     "auth",
+    "bisect",
+    "collections",
+    "configparser",
     "contextlib",
     "csv",
     "decimal",
     "fastapi",
     "functools",
     "dataclasses",
+    "gzip",
+    "heapq",
     "http",
+    "itertools",
     "json",
     "logging",
     "math",
+    "operator",
     "os",
     "pathlib",
     "filesystem",
@@ -491,8 +498,11 @@ layers = [
     "sqlmodel",
     "sqlite3",
     "struct",
+    "subprocess",
     "sys",
     "time",
+    "tomllib",
+    "urllib_parse",
     "uuid",
     "entries",
 ]
@@ -552,6 +562,108 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "typethon.libraries.collections has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.collections"]
+layers = [
+    "library",
+    "forms",
+    "factories",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.bisect has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.bisect"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.configparser has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.configparser"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.gzip has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.gzip"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.heapq has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.heapq"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.itertools has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.itertools"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.operator has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.operator"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.subprocess has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.subprocess"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.tomllib has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.tomllib"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.urllib_parse has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.urllib_parse"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
 name = "typethon.libraries.contextlib has no import cycle"
 type = "layers"
 exhaustive = true
@@ -577,7 +689,10 @@ type = "layers"
 exhaustive = true
 containers = ["typethon.libraries.functools"]
 layers = [
+    "library",
+    "forms",
     "ordering",
+    "definitions",
 ]
 
 [[tool.importlinter.contracts]]

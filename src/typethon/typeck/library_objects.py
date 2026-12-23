@@ -6,8 +6,6 @@ from typethon.middle.types import ClassT, Type
 from typethon.syntax.astutil import is_place, method_call, named, part_of, yielded
 from typethon.typeck.context import CheckContext
 
-CONTAINED = {"deque": "items", "Counter": "counts", "OrderedDict": "data", "defaultdict": "data"}
-
 
 def iterated_field(node: ast.FunctionDef) -> str | None:
     loop = node.body[0] if len(node.body) == 1 else None
@@ -61,7 +59,7 @@ class LibraryObjects(CheckContext):
     def held_by_library(self, e: ast.expr) -> ast.expr:
         t = self.variable_place(e) if is_place(e) else None
         made = self.instances.get(t.name) if isinstance(t, ClassT) else None
-        name = None if made is None else CONTAINED.get(self.errors.shown.get(made.template, ""))
+        name = None if made is None else self.libraries.contained.get(self.errors.shown.get(made.template, ""))
         return e if name is None else part_of(e, name, e)
 
     def held_items(self, e: ast.expr) -> ast.expr:

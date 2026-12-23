@@ -3,6 +3,7 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
+from typethon.middle.library import DEFINITIONS_FILE
 from typethon.middle.program import Bindings
 from typethon.resolve.resolve import local_names
 from typethon.syntax.astutil import is_block
@@ -11,7 +12,7 @@ from typethon.syntax.walk import copied, walk
 ROOT = Path(__file__).parents[2]
 PACKAGE = ROOT / "src" / "typethon"
 TESTS = [p for p in (ROOT / "tests").glob("*/*.py") if p.parent.name not in ("run", "ui", "web")]
-MODULES = sorted(p for p in PACKAGE.rglob("*.py") if p.parent != PACKAGE / "library")
+MODULES = sorted(p for p in PACKAGE.rglob("*.py") if p.name != DEFINITIONS_FILE)
 SOURCES = sorted([*MODULES, *TESTS, ROOT / "bench" / "run.py"])
 MIN_NODES = 20
 MIN_C_LINE = 40

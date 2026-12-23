@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from typethon import driver
+from typethon.middle.library import DEFINITIONS_FILE
 
 ROOT = Path(__file__).parents[2]
 PACKAGE = ROOT / "src" / "typethon"
@@ -35,8 +36,7 @@ DOCS = sorted(
 )
 
 
-LIBRARY = PACKAGE / "library"
-MODULES = sorted(p for p in PACKAGE.rglob("*.py") if p.name != "__init__.py" and p.parent != LIBRARY)
+MODULES = sorted(p for p in PACKAGE.rglob("*.py") if p.name not in ("__init__.py", DEFINITIONS_FILE))
 
 
 def suite_sources() -> list[Path]:
@@ -56,8 +56,8 @@ def test_every_folder_of_modules_is_a_package() -> None:
     assert sorted(str(p) for p in {m.parent for m in MODULES} if not (p / "__init__.py").exists()) == []
 
 
-def test_package_holds_only_modules_the_runtime_and_the_library() -> None:
-    held = [("runtime", ".h"), ("library", ".py"), ("diagnostics/explain", ".md")]
+def test_package_holds_only_modules_and_the_runtime() -> None:
+    held = [("runtime", ".h"), ("diagnostics/explain", ".md")]
     assert {name: outsiders(PACKAGE / name, (suffix,)) for name, suffix in held} == {name: [] for name, _ in held}
     known = tuple(PACKAGE / name for name, _ in held)
     files = [p for p in PACKAGE.rglob("*") if p.is_file() and not any(p.is_relative_to(k) for k in known)]
