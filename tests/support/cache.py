@@ -28,7 +28,7 @@ KEPT_BYTES = 4 << 30
 DATA = ROOT / "tests" / "web" / "data"
 HERE = re.compile(r"cwd|abspath|realpath|absolute|resolve|relpath|samefile")
 CASES = ("run", "ui", "web")
-MADE = frozenset({".venv", ".ruff_cache", ".pytest_cache", "__pycache__"})
+MADE = frozenset({".venv", ".ruff_cache", ".pytest_cache", ".import_linter_cache", "__pycache__", "build", "dist"})
 LISTING = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
 PENDING: dict[Path, bytes] = {}
 
