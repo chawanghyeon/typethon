@@ -8,7 +8,6 @@ from typethon.diagnostics.errors import Applicability, Edit, Fix, error_at, repl
 from typethon.middle.natives import built
 from typethon.syntax.astutil import (
     N,
-    NameMap,
     assigned_name,
     bool_literal,
     called_name,
@@ -24,6 +23,7 @@ from typethon.syntax.astutil import (
     tree_text,
     whole,
 )
+from typethon.syntax.scopes import NameMap
 from typethon.syntax.walk import Transformer, copied, walk
 
 LOCATED = (ast.expr, ast.stmt, ast.arg, ast.keyword, ast.alias, ast.excepthandler, ast.pattern)

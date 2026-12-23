@@ -6,8 +6,8 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from typethon.middle.types import LitT, NamedT, Type, show
-from typethon.syntax.annotation_parts import annotation_members, subscript_args
-from typethon.syntax.astutil import is_ellipsis, is_none, named, tree_text
+from typethon.syntax.annotation_parts import annotation_members
+from typethon.syntax.astutil import is_ellipsis, is_none, named, subscripts, tree_text
 
 DEFAULT_VERSION = "2.10"
 HANDLERS = (("ValueError", "Value error, ", "value_error"), ("AssertionError", "Assertion failed, ", "assertion_error"))
@@ -43,7 +43,7 @@ def displayed(e: ast.expr) -> str:
     if is_ellipsis(e):
         return "..."
     if isinstance(e, ast.Subscript) and not named(e.value, ("Literal",)):
-        return f"{tree_text(e.value)}[{', '.join(map(displayed, subscript_args(e)))}]"
+        return f"{tree_text(e.value)}[{', '.join(map(displayed, subscripts(e)))}]"
     return tree_text(e)
 
 
@@ -56,7 +56,7 @@ def parametrized(name: str, separator: str = ", ") -> str:
         return name
     if not isinstance(e, ast.Subscript):
         return name
-    return f"{tree_text(e.value)}[{separator.join(map(displayed, subscript_args(e)))}]"
+    return f"{tree_text(e.value)}[{separator.join(map(displayed, subscripts(e)))}]"
 
 
 def path_format(path: str) -> str:

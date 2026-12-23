@@ -4,11 +4,14 @@ from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
+from typethon.lowering.unpacking import length_of
 from typethon.middle.program import Twins
-from typethon.middle.system import CONSTANTS, LOG_CALLS, LOG_LEVELS, dotted, logger_name
+from typethon.middle.system import CONSTANTS, LOG_CALLS, LOG_LEVELS, logger_name
+from typethon.syntax.arguments import Mismatch, Parameters, bind
 from typethon.syntax.astutil import (
     assigned_target,
     called,
+    dotted_name,
     indexed,
     loaded,
     membership,
@@ -16,6 +19,7 @@ from typethon.syntax.astutil import (
     starred,
     string_literal,
 )
+from typethon.syntax.comprehensions import each_of
 from typethon.syntax.walk import Transformer, copied, walk
 
 MUTATORS = ("append", "extend", "insert", "remove", "pop", "clear", "sort", "reverse")
@@ -41,30 +45,12 @@ def repeatable(e: ast.expr) -> bool:
 
 
 def bound_arguments(node: ast.Call, names: tuple[str, ...], limit: int) -> dict[str, ast.expr] | None:
-    if len(node.args) > limit or starred(node.args):
-        return None
-    found = dict(zip(names, node.args, strict=False))
-    for kw in node.keywords:
-        if kw.arg not in names or kw.arg in found:
-            return None
-        found[kw.arg] = kw.value
-    return found
-
-
-def store_of(name: str, at: ast.AST) -> ast.Name:
-    return placed(ast.Name(name, ast.Store()), at)
+    found = bind(node, Parameters(names, limit))
+    return None if isinstance(found, Mismatch) or starred(node.args) else found.given
 
 
 def random_call(name: str, args: list[ast.expr], node: ast.AST) -> ast.Call:
     return call_of(loaded("random", node), name, args, node)
-
-
-def length_of(seq: ast.expr, node: ast.AST) -> ast.Call:
-    return placed(ast.Call(loaded("len", node), [copied(seq)], []), node)
-
-
-def each_of(source: ast.expr, name: str, node: ast.AST) -> ast.comprehension:
-    return ast.comprehension(store_of(name, node), source, [], 0)
 
 
 def pick_choice(node: ast.Call, twins: Twins) -> ast.expr | None:
@@ -84,9 +70,9 @@ def pick_sample(node: ast.Call, twins: Twins) -> ast.expr | None:
     seq = found["population"]
     counted, item = length_of(seq, node), indexed(seq, loaded("$pick", node), node)
     span = called("range", [counted], node)
-    positions = placed(ast.ListComp(loaded("$position", node), [each_of(span, "$position", node)]), node)
+    positions = placed(ast.ListComp(loaded("$position", node), [each_of("$position", span, node)]), node)
     drawn = random_call("sample", [positions, found["k"]], node)
-    picked = placed(ast.ListComp(item, [each_of(drawn, "$pick", node)]), node)
+    picked = placed(ast.ListComp(item, [each_of("$pick", drawn, node)]), node)
     twins[picked] = [(item.value, *counted.args)]
     return picked
 
@@ -109,7 +95,7 @@ def pick_choices(node: ast.Call, twins: Twins) -> ast.expr | None:
     count = found.get("k", placed(ast.Constant(1), node))
     span = called("range", [count], node)
     item = indexed(seq, index, node)
-    picked = placed(ast.ListComp(item, [each_of(span, "$draw", node)]), node)
+    picked = placed(ast.ListComp(item, [each_of("$draw", span, node)]), node)
     twins[picked] = [(item.value, *counted.args), *([] if weighed is None else [(weighed,)])]
     return picked
 
@@ -126,8 +112,10 @@ class SystemScope:
 
 
 def logs_to_stdout(funcs: Iterable[ast.FunctionDef]) -> bool:
-    calls = [n for f in funcs for n in walk(f) if isinstance(n, ast.Call) and dotted(n.func) == "logging.basicConfig"]
-    return any(kw.arg == "stream" and dotted(kw.value) == "sys.stdout" for c in calls for kw in c.keywords)
+    calls = [
+        n for f in funcs for n in walk(f) if isinstance(n, ast.Call) and dotted_name(n.func) == "logging.basicConfig"
+    ]
+    return any(kw.arg == "stream" and dotted_name(kw.value) == "sys.stdout" for c in calls for kw in c.keywords)
 
 
 def call_of(target: ast.expr, name: str, args: list[ast.expr], node: ast.AST) -> ast.Call:
@@ -142,7 +130,7 @@ class SystemRewriter(Transformer):
         self.held = {name: text for name, text in scope.loggers.items() if name not in shadowed}
 
     def active(self, e: ast.expr, path: str) -> bool:
-        return dotted(e) == path and path.partition(".")[0] in self.scope.imported
+        return dotted_name(e) == path and path.partition(".")[0] in self.scope.imported
 
     def logger_made(self, e: ast.expr) -> str | None:
         made = isinstance(e, ast.Call) and self.active(e.func, "logging.getLogger")
@@ -164,7 +152,7 @@ class SystemRewriter(Transformer):
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         self.generic_visit(node)
-        path = dotted(node)
+        path = dotted_name(node)
         if path is None or path.partition(".")[0] not in self.scope.imported or not isinstance(node.ctx, ast.Load):
             return node
         if path in CONSTANTS:
@@ -191,7 +179,7 @@ class SystemRewriter(Transformer):
             assert isinstance(f, ast.Attribute)
             return self.logger_call(node, f.attr, *found)
         self.generic_visit(node)
-        pick = PICKS.get(dotted(node.func) or "")
+        pick = PICKS.get(dotted_name(node.func) or "")
         picked = pick(node, self.twins) if pick is not None and "random" in self.scope.imported else None
         if picked is not None:
             return picked
@@ -209,7 +197,7 @@ class SystemRewriter(Transformer):
     def basic_config(self, node: ast.Call) -> ast.Call:
         kept: list[ast.keyword] = []
         for kw in node.keywords:
-            target = dotted(kw.value)
+            target = dotted_name(kw.value)
             if kw.arg != "stream":
                 kept.append(kw)
             elif target not in ("sys.stdout", "sys.stderr") or "sys" not in self.scope.imported:

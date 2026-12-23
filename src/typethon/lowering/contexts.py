@@ -6,9 +6,8 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.lowering.unpacking import assigned
 from typethon.middle.types import CATCH_ALL
+from typethon.syntax.arguments import Mismatch, MismatchKind, Parameters, bind
 from typethon.syntax.astutil import (
-    ScopeMap,
-    bound_names,
     called_method,
     called_name,
     compares_identity,
@@ -27,6 +26,8 @@ from typethon.syntax.astutil import (
     unquoted,
     yielding,
 )
+from typethon.syntax.contracts import INOUT, contract_of
+from typethon.syntax.scopes import ScopeMap, bound_names
 from typethon.syntax.walk import Transformer, children, copied, walk
 from typethon.validate.class_shape import CANCELLED_EXIT, is_async_context_manager, is_context_manager
 from typethon.validate.generator_types import yields
@@ -357,35 +358,32 @@ def yielded_value(point: ast.Expr) -> ast.expr | None:
 def unowned(func: ast.FunctionDef, arg: ast.arg) -> ast.expr:
     annotation = arg.annotation
     assert annotation is not None
-    if not (isinstance(annotation, ast.Subscript) and named(annotation.value, ("own", "inout"))):
-        return annotation
-    if named(annotation.value, ("inout",)):
+    mode, held = contract_of(annotation)
+    if mode == INOUT:
         raise error_at(
             arg,
             Code.INVALID_ARGUMENTS,
             f"`{func.name}` runs inside the function that enters it, so a parameter is not `inout`",
         )
-    return annotation.slice
+    return held
+
+
+def entry_mismatch(func: ast.FunctionDef, call: ast.Call, found: Mismatch) -> CompileError:
+    if found.kind is MismatchKind.TOO_MANY:
+        message = f"`{func.name}` takes {len(func.args.args)} arguments"
+        return error_at(found.at, Code.INVALID_ARGUMENTS, message)
+    if found.kind is MismatchKind.MISSING:
+        return error_at(call, Code.INVALID_ARGUMENTS, f"`{func.name}` is missing the argument `{found.name}`")
+    return error_at(call, Code.INVALID_ARGUMENTS, f"`{func.name}` has no parameter to take this keyword")
 
 
 def argument_values(func: ast.FunctionDef, call: ast.Call) -> dict[str, ast.expr]:
-    params = [a.arg for a in func.args.args]
-    if len(call.args) > len(params):
-        raise error_at(call.args[len(params)], Code.INVALID_ARGUMENTS, f"`{func.name}` takes {len(params)} arguments")
-    values: dict[str, ast.expr] = dict(zip(params, call.args, strict=False))
-    for kw in call.keywords:
-        if kw.arg is None or kw.arg not in params or kw.arg in values:
-            raise error_at(call, Code.INVALID_ARGUMENTS, f"`{func.name}` has no parameter to take this keyword")
-        values[kw.arg] = kw.value
-    values |= {
-        k: v
-        for k, v in zip(params[len(params) - len(func.args.defaults) :], func.args.defaults, strict=True)
-        if k not in values
-    }
-    missing = [p for p in params if p not in values]
-    if missing:
-        raise error_at(call, Code.INVALID_ARGUMENTS, f"`{func.name}` is missing the argument `{missing[0]}`")
-    return values
+    params, defaults = [a.arg for a in func.args.args], func.args.defaults
+    needed = len(params) - len(defaults)
+    found = bind(call, Parameters(params, required=params[:needed]))
+    if isinstance(found, Mismatch):
+        raise entry_mismatch(func, call, found)
+    return dict(zip(params[needed:], defaults, strict=True)) | found.given
 
 
 def yields_nothing(target: ast.Name, name: str) -> CompileError:

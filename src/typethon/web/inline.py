@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.natives import built, made_name
-from typethon.syntax.astutil import ScopeMap, bound_names, first_return, own_nodes, placed, replaced_in
+from typethon.syntax.astutil import first_return, own_nodes, placed, replaced_in
+from typethon.syntax.scopes import ScopeMap, bound_names
 from typethon.syntax.walk import copied
 from typethon.web.params import Function, signature
 

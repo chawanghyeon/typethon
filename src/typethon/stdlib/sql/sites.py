@@ -1,6 +1,5 @@
 import ast
 from collections import Counter
-from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
@@ -22,20 +21,20 @@ from typethon.syntax.astutil import (
     listed_items,
     loaded,
     named,
+    own_nodes,
     placed,
     plain_names,
     sole_argument,
     string_literal,
     type_names,
 )
-from typethon.syntax.walk import Transformer, children, copied, walk
+from typethon.syntax.walk import Transformer, copied, walk
 
 STATEMENTS = ("add", "delete", "refresh", "add_all")
 SESSION_METHODS = ("commit", "rollback", "close", "flush", "get", "exec", *STATEMENTS)
 PICKS = ("first", "one", "one_or_none")
 DDL_CALLS = ("create_all", "drop_all")
 TERMINALS = ("all", *PICKS)
-SCOPED = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 ECHO = "`echo=True` prints SQL through `logging` with timestamps, which typethon does not reproduce"
 URL = "typethon opens `sqlite:///FILE` urls: a file path, not `sqlite://` or `sqlite:///:memory:`"
 ADD_FIX = help_only("call `session.add(hero)` for each object you change: typethon writes only what is added")
@@ -59,15 +58,6 @@ class Scope:
 
 def refuse(node: ast.AST, message: str) -> CompileError:
     return error_at(node, Code.UNSUPPORTED_SYNTAX, message)
-
-
-def own_nodes(stmts: list[ast.stmt]) -> Iterator[ast.AST]:
-    stack: list[ast.AST] = list(reversed(stmts))
-    while stack:
-        node = stack.pop()
-        yield node
-        if not isinstance(node, SCOPED):
-            stack.extend(reversed(list(children(node))))
 
 
 def session_aliases(tree: ast.Module) -> set[str]:
@@ -138,7 +128,7 @@ def scope_for(ctx: Context, args: list[ast.arg], body: list[ast.stmt], parent: S
             scope.sessions.add(a.arg)
         if names & ctx.classes:
             scope.models.add(a.arg)
-    nodes = list(own_nodes(body))
+    nodes = own_nodes(ast.Module(body, []))
     bound = Counter(n.id for n in nodes if is_store(n))
     bound.update(a.arg for a in args)
     for n in nodes:
@@ -160,7 +150,7 @@ def fetch_kind(e: ast.expr | None, scope: Scope) -> str | None:
 def fetched_in(body: list[ast.stmt], scope: Scope) -> set[str]:
     names: set[str] = set()
     lists = set(scope.results)
-    for n in own_nodes(body):
+    for n in own_nodes(ast.Module(body, [])):
         name = assigned_name(n)
         if name is not None:
             kind = fetch_kind(assigned_value(n), scope)
@@ -196,7 +186,7 @@ def check_dirty(body: list[ast.stmt], scope: Scope) -> None:
     fetched = fetched_in(body, scope)
     if not fetched:
         return
-    nodes = list(own_nodes(body))
+    nodes = own_nodes(ast.Module(body, []))
     given = {name for n in nodes for name in handed_over(n, scope)}
     for n in nodes:
         name = changed_names(n, fetched)
@@ -254,7 +244,7 @@ class Sites(Transformer):
         return self.function(node)
 
     def finished(self, node: ast.FunctionDef | ast.AsyncFunctionDef, scope: Scope) -> None:
-        nodes = list(own_nodes(node.body))
+        nodes = own_nodes(ast.Module(node.body, []))
         for n in nodes:
             if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id in scope.queries:
                 raise refuse(n, f"the query `{n.id}` is only handed to `session.exec`")

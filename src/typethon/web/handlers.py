@@ -9,7 +9,6 @@ from typethon.syntax.astutil import (
     OwnStatements,
     assigned_target,
     blank,
-    bound_names,
     falls_through,
     fixed_parameters,
     functions_by_name,
@@ -18,7 +17,6 @@ from typethon.syntax.astutil import (
     loaded,
     named,
     names_of,
-    parameter_names,
     parsed_at,
     placed,
     plain_items,
@@ -30,6 +28,7 @@ from typethon.syntax.astutil import (
     undocumented,
     unquoted,
 )
+from typethon.syntax.scopes import bound_names, parameter_names
 from typethon.syntax.walk import copied, walk
 from typethon.web.names import intrinsic_call
 from typethon.web.params import Function, is_mutable

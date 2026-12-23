@@ -33,10 +33,8 @@ from typethon.middle.program import FIELD_LOCAL, UNFINISHED, Keyed, Taken, Takin
 from typethon.middle.types import BUILTIN_CLASSES
 from typethon.resolve.resolve import local_names
 from typethon.syntax.astutil import (
-    Comprehension,
     annotated_assign,
     as_list,
-    bound_in,
     called,
     called_name,
     field_name,
@@ -58,6 +56,7 @@ from typethon.syntax.astutil import (
     write_as,
 )
 from typethon.syntax.comprehensions import each_of
+from typethon.syntax.scopes import Comprehension, bound_in
 from typethon.syntax.substitution import Replaced, renamed
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import (

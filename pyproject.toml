@@ -420,13 +420,16 @@ type = "layers"
 exhaustive = true
 containers = ["typethon.syntax"]
 layers = [
+    "contracts",
     "annotation_parts",
     "import_forms",
+    "imports",
     "substitution",
     "compile_time",
     "arguments",
     "comprehensions",
     "astutil",
+    "scopes",
     "walk",
 ]
 

@@ -2,14 +2,13 @@ import ast
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
+from typethon.syntax.arguments import Bound, Parameters, bind
 from typethon.syntax.astutil import (
     OwnStatements,
     assigned_name,
     assigned_target,
     assigning,
     attributes_in,
-    bound_arguments,
-    bound_names,
     called_name,
     falls_through,
     functions_by_name,
@@ -30,6 +29,7 @@ from typethon.syntax.astutil import (
     store_name,
     undocumented,
 )
+from typethon.syntax.scopes import bound_names
 from typethon.syntax.walk import Transformer, Visitor, copied, walk
 from typethon.web.names import intrinsic_call
 from typethon.web.params import Function, Unit
@@ -322,9 +322,8 @@ def built_value(func: ast.AST | None) -> ast.expr | None:
 
 def given_arguments(call: ast.Call, func: Function) -> dict[str, ast.expr] | None:
     names = [a.arg for a in func.args.args]
-    given = bound_arguments(names, call)
-    whole = len(call.args) + len(call.keywords) == len(names) and set(given) == set(names)
-    return given if whole else None
+    found = bind(call, Parameters(names, required=names))
+    return found.given if isinstance(found, Bound) else None
 
 
 def free_names(value: ast.expr, params: Collection[str]) -> set[str]:

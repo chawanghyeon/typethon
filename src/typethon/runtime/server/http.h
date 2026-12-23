@@ -421,7 +421,7 @@ static int tt_conn_linger(tt_hconn *c, tt_task *self) {
 }
 
 static void tt_conn_release(tt_hconn *c) {
-    if (c->fd >= 0) tt_http_close_fd(c->fd);
+    if (c->fd >= 0) close(c->fd);
     c->fd = -1;
     tt_http_req_drop(c);
     tt_http_resp_drop(c);
@@ -601,7 +601,7 @@ static void tt_srv_nap(void) { tt_srv.nap = (tt_sleep){.due = tt_loop_now() + 10
 static bool tt_srv_run(tt_task *self) {
     if (tt_stop_wait(self)) {
         tt_http_info("Shutting down");
-        tt_http_close_fd(tt_srv.listen_fd);
+        close(tt_srv.listen_fd);
         tt_srv.listen_fd = -1;
         for (tt_hconn *c = tt_srv.active; c; c = c->next) tt_task_wake(&c->task);
         tt_sleep_cancel(&tt_srv.nap);
@@ -685,7 +685,7 @@ static void tt_srv_drop(void *frame) {
     (void)frame;
     while (tt_srv.active) tt_task_cancel_now(&tt_srv.active->task);
     if (tt_srv.hook_live) tt_http_hook_end();
-    if (tt_srv.listen_fd >= 0) tt_http_close_fd(tt_srv.listen_fd);
+    if (tt_srv.listen_fd >= 0) close(tt_srv.listen_fd);
     tt_srv.listen_fd = -1;
 }
 

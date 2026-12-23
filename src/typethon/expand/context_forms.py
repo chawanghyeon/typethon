@@ -14,7 +14,14 @@ from typethon.syntax.astutil import (
     placed,
     starred,
 )
-from typethon.syntax.import_forms import dropped_imports, imports_module, module_reads, unfold_imports
+from typethon.syntax.import_forms import (
+    dropped_imports,
+    imports_module,
+    module_reads,
+    put_module_before,
+    unfold_imports,
+)
+from typethon.syntax.imports import Imported, taken_imports
 from typethon.syntax.walk import Transformer
 
 MODULE = "contextlib"
@@ -157,28 +164,16 @@ class Buffers(Transformer):
         return node
 
 
-def typing_buffers(stmt: ast.stmt) -> list[str]:
-    if isinstance(stmt, ast.ImportFrom) and stmt.module == "typing" and stmt.level == 0:
-        return [a.name for a in stmt.names if a.name in TYPING_BUFFERS]
-    return []
+def is_typing_buffer(i: Imported) -> bool:
+    return i.absolute and i.module == "typing" and i.name in TYPING_BUFFERS
 
 
 def lower_buffers(tree: ast.Module) -> None:
     unfold_imports(tree, IO, BUFFER_CLASSES)
-    found = [s for s in tree.body if typing_buffers(s)]
-    if not found:
-        return
-    body: list[ast.stmt] = []
-    for stmt in tree.body:
-        if stmt in found:
-            assert isinstance(stmt, ast.ImportFrom)
-            stmt.names = [a for a in stmt.names if a.name not in TYPING_BUFFERS]
-            body.append(placed(ast.Import([ast.alias(IO)]), stmt))
-            body += [stmt] if stmt.names else []
-        else:
-            body.append(stmt)
-    tree.body = body
-    Buffers().visit(tree)
+    taken = taken_imports(tree, is_typing_buffer)
+    if taken:
+        put_module_before(tree, taken, IO)
+        Buffers().visit(tree)
 
 
 def lower_context_forms(tree: ast.Module) -> None:

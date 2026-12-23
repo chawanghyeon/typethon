@@ -26,7 +26,6 @@ SIGNATURES: dict[str, tuple[tuple[Type, ...], Type, str]] = {
 NATIVES: Natives = {
     f"net_{name}": (Native(params, result, f"tt_net_{c}"),) for name, (params, result, c) in SIGNATURES.items()
 }
-MARKER = "tt_net_"
 CODECS = {"utf-8": "utf", "iso8859-1": "latin", "ascii": "ascii"}
 GROUPS = (*CODECS.values(), "plain", "wide")
 ASCII = bytes(range(128))

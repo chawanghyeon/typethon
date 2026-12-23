@@ -5,33 +5,23 @@ from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.syntax.astutil import (
+from typethon.syntax.astutil import assigned_target, placed, string_literal
+from typethon.syntax.scopes import (
+    Bound,
     Comprehension,
     ComprehensionScopes,
-    assigned_target,
-    binder_name,
+    Function,
     comprehension_targets,
     global_names,
     parameter_names,
-    placed,
-    string_literal,
+    scope_table,
 )
-from typethon.syntax.walk import children
 from typethon.validate.class_shape import constant
 from typethon.validate.syntax import calls_type_var, declares_exports, future_fix, import_line
 
 DOTTED = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*")
 N = TypeVar("N", bound=ast.AST)
-SCOPES = (
-    ast.FunctionDef,
-    ast.AsyncFunctionDef,
-    ast.Lambda,
-    ast.ClassDef,
-    ast.ListComp,
-    ast.SetComp,
-    ast.DictComp,
-    ast.GeneratorExp,
-)
+HIDING = (Bound.STORED, Bound.DELETED, Bound.CAUGHT, Bound.CAPTURED, Bound.DEFINED)
 
 
 @dataclass(frozen=True)
@@ -74,29 +64,15 @@ class Names:
 
 
 @dataclass
-class Scope:
+class Frame:
     names: set[str]
     of_class: bool = False
 
 
-def declared(node: ast.AST) -> set[str]:
-    if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store | ast.Del):
-        return {node.id}
-    name = binder_name(node)
-    return set() if name is None else {name}
-
-
-def bound_names(body: list[ast.stmt]) -> set[str]:
-    names: set[str] = set()
-    shared: set[str] = set()
-    work: list[ast.AST] = list(body)
-    while work:
-        node = work.pop()
-        names |= declared(node)
-        shared |= global_names([node])
-        if not isinstance(node, SCOPES):
-            work.extend(children(node))
-    return names - shared
+def body_names(node: Function | ast.ClassDef) -> set[str]:
+    scope = scope_table(node)
+    rebound = {n.id for n in scope.rebinds}
+    return (scope.names(*HIDING) | rebound) - global_names(scope.outer.values())
 
 
 def dotted(node: ast.Attribute) -> tuple[ast.Name, list[ast.Attribute]] | None:
@@ -113,7 +89,7 @@ class Renamer(ComprehensionScopes):
         super().__init__()
         self.unit = unit
         self.names = names
-        self.scopes: list[Scope] = []
+        self.scopes: list[Frame] = []
         self.annotating = False
         self.postponed = "annotations" in unit.imported
 
@@ -276,8 +252,8 @@ class Renamer(ComprehensionScopes):
             node.name = self.top_name(node.name)
         node.decorator_list = self.visited(node.decorator_list)
 
-    def inside(self, body: list[ast.stmt], scope: Scope) -> list[ast.stmt]:
-        self.scopes.append(scope)
+    def inside(self, body: list[ast.stmt], frame: Frame) -> list[ast.stmt]:
+        self.scopes.append(frame)
         made = self.visited(body)
         self.scopes.pop()
         return made
@@ -287,7 +263,7 @@ class Renamer(ComprehensionScopes):
         node.args = self.visit(node.args)
         if node.returns is not None:
             node.returns = self.annotation(node.returns)
-        node.body = self.inside(node.body, Scope(bound_names(node.body) | parameter_names(node.args)))
+        node.body = self.inside(node.body, Frame(body_names(node) | parameter_names(node.args)))
         return node
 
     visit_AsyncFunctionDef = visit_FunctionDef
@@ -298,7 +274,7 @@ class Renamer(ComprehensionScopes):
 
     def visit_Lambda(self, node: ast.Lambda) -> ast.Lambda:
         node.args = self.visit(node.args)
-        self.scopes.append(Scope(parameter_names(node.args)))
+        self.scopes.append(Frame(parameter_names(node.args)))
         node.body = self.visit(node.body)
         self.scopes.pop()
         return node
@@ -306,11 +282,11 @@ class Renamer(ComprehensionScopes):
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
         self.heading(node)
         node.bases, node.keywords = self.visited(node.bases), self.visited(node.keywords)
-        node.body = self.inside(node.body, Scope(bound_names(node.body), True))
+        node.body = self.inside(node.body, Frame(body_names(node), True))
         return node
 
     def enter(self, node: Comprehension) -> None:
-        self.scopes.append(Scope(comprehension_targets(node)))
+        self.scopes.append(Frame(comprehension_targets(node)))
 
     def leave(self) -> None:
         self.scopes.pop()

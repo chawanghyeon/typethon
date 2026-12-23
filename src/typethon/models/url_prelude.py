@@ -7,6 +7,7 @@ from typethon.middle.natives import Native, built
 from typethon.middle.types import BOOL, INT, STR
 from typethon.middle.url_types import BASES, CONSTRAINTS, DERIVED, NAMES, UrlRule, base_of, derived_name, rule_of
 from typethon.models.rewrite import VALIDATION_ERROR, insert_at
+from typethon.syntax.annotation_parts import is_annotated
 from typethon.syntax.astutil import named, named_base, placed, subscripts, taken_names
 from typethon.syntax.walk import Transformer, walk
 
@@ -69,7 +70,7 @@ class Constrained(Transformer):
         parts = subscripts(node)
         constraints = [p for p in parts[1:] if isinstance(p, ast.Call) and named(p.func, (CONSTRAINTS,))]
         first = parts[0]
-        if not named(node.value, ("Annotated",)) or not constraints or not isinstance(first, ast.Name):
+        if not is_annotated(node) or not constraints or not isinstance(first, ast.Name):
             return node
         base = base_of(first.id)
         if base is None:

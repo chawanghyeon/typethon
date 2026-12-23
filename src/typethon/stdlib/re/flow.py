@@ -9,13 +9,9 @@ from typethon.stdlib.re.patterns import Operation, Patterns, Registry, binds
 from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.arguments import by_position
 from typethon.syntax.astutil import (
-    Comprehension,
-    binder_name,
-    comprehension_items,
     decorated_by,
     defines,
     every_arg,
-    global_names,
     is_none,
     is_not,
     keyword_defaults,
@@ -29,6 +25,7 @@ from typethon.syntax.astutil import (
     tests_membership,
     without_names,
 )
+from typethon.syntax.scopes import Comprehension, binder_name, comprehension_items, global_names
 from typethon.syntax.walk import Visitor, walk
 
 FIRST = ("match", "search", "fullmatch")

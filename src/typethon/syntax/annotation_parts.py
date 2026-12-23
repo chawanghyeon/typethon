@@ -1,6 +1,11 @@
 import ast
+from typing import TypeGuard
 
-from typethon.syntax.astutil import is_moded, is_none, tree_text, union_parts, unquoted
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import error_at
+from typethon.syntax.astutil import is_none, named, subscripts, tree_text, union_parts, unquoted
+
+ANNOTATED = "Annotated"
 
 
 def last_name(node: ast.expr | None) -> str | None:
@@ -13,20 +18,43 @@ def name_of(node: ast.expr) -> str:
     return last_name(node) or ""
 
 
-def subscript_args(node: ast.Subscript) -> list[ast.expr]:
-    inner = node.slice
-    return list(inner.elts) if isinstance(inner, ast.Tuple) else [inner]
+def is_annotated(ann: ast.expr | None) -> TypeGuard[ast.Subscript]:
+    return isinstance(ann, ast.Subscript) and named(ann.value, (ANNOTATED,))
+
+
+def ends_annotated(ann: ast.expr | None) -> TypeGuard[ast.Subscript]:
+    return isinstance(ann, ast.Subscript) and name_of(ann.value) == ANNOTATED
+
+
+def annotated_layer(ann: ast.Subscript) -> tuple[ast.expr, list[ast.expr]]:
+    parts = subscripts(ann)
+    return parts[0], parts[1:]
+
+
+def annotated_parts(ann: ast.expr) -> tuple[ast.expr, list[ast.expr]]:
+    inner: ast.expr = ann
+    extra: list[ast.expr] = []
+    while is_annotated(inner):
+        if len(subscripts(inner)) < 2:
+            raise error_at(
+                inner,
+                Code.INVALID_TYPE_FORM,
+                "`Annotated` takes a type and at least one more part, as `Annotated[int, Query(gt=0)]`",
+            )
+        held, added = annotated_layer(inner)
+        inner, extra = held, [*added, *extra]
+    return inner, extra
 
 
 def unannotated(ann: ast.expr | None) -> ast.expr | None:
-    while isinstance(ann, ast.Subscript) and name_of(ann.value) == "Annotated":
-        ann = subscript_args(ann)[0]
+    while ends_annotated(ann):
+        ann = annotated_layer(ann)[0]
     return ann
 
 
-def held_type(ann: ast.expr) -> ast.expr:
-    plain = unannotated(unquoted(ann)) or ann
-    return unquoted(plain.slice) if is_moded(plain) else plain
+def plain_type(ann: ast.expr) -> ast.expr:
+    shown = unquoted(ann)
+    return plain_type(annotated_layer(shown)[0]) if ends_annotated(shown) else ann
 
 
 def annotation_members(ann: ast.expr | None) -> list[ast.expr]:
@@ -35,7 +63,7 @@ def annotation_members(ann: ast.expr | None) -> list[ast.expr]:
     if parts is not None:
         return [member for part in parts for member in annotation_members(part)]
     if isinstance(ann, ast.Subscript) and name_of(ann.value) in ("Optional", "Union"):
-        return [member for arg in subscript_args(ann) for member in annotation_members(arg)]
+        return [member for arg in subscripts(ann) for member in annotation_members(arg)]
     return [] if ann is None else [ann]
 
 

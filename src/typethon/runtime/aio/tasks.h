@@ -68,11 +68,6 @@ typedef struct {
 } tt_sleep;
 
 typedef struct {
-    tt_sleep deadline;
-    bool expired;
-} tt_timeout;
-
-typedef struct {
     int64_t due;
     uint64_t seq;
     tt_task *task;
@@ -92,7 +87,6 @@ struct tt_job {
     tt_job *next;
     tt_job *all_next;
     int32_t state;
-    bool owned;
 };
 
 typedef struct tt_gather {
@@ -363,28 +357,7 @@ static void tt_sleep_cancel(tt_sleep *s) {
     s->slot = 0;
 }
 
-static void tt_timeout_start(tt_timeout *t, double seconds) {
-    tt_sleep_start(&t->deadline, seconds);
-    t->expired = false;
-}
-
-static bool tt_timeout_due(tt_timeout *t, tt_task *task) {
-    if (tt_sleep_poll(&t->deadline, task)) t->expired = true;
-    return t->expired;
-}
-
-static void tt_timeout_stop(tt_timeout *t) { tt_sleep_cancel(&t->deadline); }
-
 static bool tt_task_cancel(tt_task *task);
-
-static bool tt_timeout_wait(tt_timeout *t, tt_task *child, tt_task *waiter) {
-    if (tt_task_join(child, waiter)) {
-        tt_timeout_stop(t);
-        return true;
-    }
-    if (tt_timeout_due(t, waiter)) tt_task_cancel(child);
-    return false;
-}
 
 static void tt_watch_reserve(int fd) {
     if (fd < tt_watch_cap) return;
@@ -603,11 +576,7 @@ static void tt_stop_received(int sig) {
 
 static bool tt_stop_hard(void) { return tt_stop_count >= (tt_stop_soft ? 3 : 2); }
 
-static void tt_loop_stop(void) { tt_stop_request(); }
-
 static bool tt_loop_stopping(void) { return tt_stop_count > 0; }
-
-static int tt_loop_signal(void) { return tt_stop_signal; }
 
 static void tt_stops_purge(tt_task *task) {
     int64_t kept = 0;

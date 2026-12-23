@@ -2,7 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at
-from typethon.expand.dataclass_tools import dataclass_import
+from typethon.expand.dataclass_tools import from_dataclasses
 from typethon.syntax.astutil import (
     after_imports,
     anchor_of,
@@ -14,7 +14,7 @@ from typethon.syntax.astutil import (
     union_parts,
     visit_arguments,
 )
-from typethon.syntax.import_forms import local_name, taken_aliases
+from typethon.syntax.imports import drop_imports
 from typethon.syntax.walk import Transformer
 
 HIDDEN = "$dataclass_"
@@ -34,20 +34,6 @@ def dataclass__yes() -> bool:
 def dataclass__no() -> bool:
     return False
 """
-
-
-def imported_names(tree: ast.Module) -> dict[str, str]:
-    found: dict[str, str] = {}
-    body: list[ast.stmt] = []
-    for stmt in tree.body:
-        given = dataclass_import(stmt)
-        if given is not None:
-            found |= {local_name(a): a.name for a in taken_aliases(given, lambda a: a.name in FUNCTIONS)}
-            if not given.names:
-                continue
-        body.append(stmt)
-    tree.body = body
-    return found
 
 
 class Renames(Transformer):
@@ -122,7 +108,7 @@ def class_source(node: ast.ClassDef, items: list[ast.AnnAssign], enums: set[str]
 
 
 def lower_dataclass_functions(tree: ast.Module, errors: Diagnostics) -> None:
-    names = imported_names(tree)
+    names = {i.path: i.name for i in drop_imports(tree, lambda i: from_dataclasses(i, FUNCTIONS))}
     if not names:
         return
     Renames(names, errors).visit(tree)

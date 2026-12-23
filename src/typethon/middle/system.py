@@ -309,14 +309,6 @@ def default_of(a: Arg) -> ast.expr | None:
     return None if a.default is None else ast.parse(a.default, mode="eval").body
 
 
-def dotted(e: ast.expr) -> str | None:
-    if isinstance(e, ast.Name):
-        return e.id
-    if isinstance(e, ast.Attribute) and (head := dotted(e.value)) is not None:
-        return f"{head}.{e.attr}"
-    return None
-
-
 def result(e: Entry, types: list[Type]) -> Type:
     if isinstance(e.ret, str):
         listed = next(t for t in types if isinstance(t, ListT))

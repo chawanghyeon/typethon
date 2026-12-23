@@ -1,10 +1,12 @@
 import ast
+from collections.abc import Container
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.middle.program import Class
 from typethon.middle.types import BOOL, FLOAT, INT, NONE, STR, ClassT, DictT, ListT, OptT, Type, VarTupleT, show
 from typethon.syntax.astutil import called, placed, visit_arguments
+from typethon.syntax.imports import Imported, drop_imports, imports_in
 from typethon.syntax.walk import Transformer
 
 ASDICT_FLAGS = 49
@@ -15,10 +17,8 @@ ASDICT_ADVICE = (
 )
 
 
-def dataclass_import(node: ast.stmt) -> ast.ImportFrom | None:
-    if isinstance(node, ast.ImportFrom) and node.module == "dataclasses" and node.level == 0:
-        return node
-    return None
+def from_dataclasses(i: Imported, names: Container[str]) -> bool:
+    return i.absolute and not i.whole and i.module == "dataclasses" and i.name in names
 
 
 def is_asdict(e: ast.expr) -> bool:
@@ -52,19 +52,11 @@ class AsdictCalls(Transformer):
 
 
 def lower_asdict(tree: ast.Module, errors: Diagnostics) -> bool:
-    wanted = False
-    body: list[ast.stmt] = []
-    for stmt in tree.body:
-        found = dataclass_import(stmt)
-        if found is not None and any(a.name == "asdict" and a.asname is None for a in found.names):
-            wanted = True
-            found.names = [a for a in found.names if a.name != "asdict"]
-            if not found.names:
-                continue
-        body.append(stmt)
-    if not wanted:
+    given = [i for i in imports_in(tree) if from_dataclasses(i, ("asdict",))]
+    plain = [i.statement for i in given if not i.aliased]
+    if not plain:
         return False
-    tree.body = body
+    drop_imports(tree, lambda i: i in given and i.statement in plain)
     calls = AsdictCalls(errors)
     calls.visit(tree)
     return calls.count > 0

@@ -22,7 +22,6 @@ REQUESTS_ERRORS = (
     ("InvalidHeader", "ValueError"),
 )
 BESIDE = {"Timeout": ("ConnectTimeout",), "RequestException": ("InvalidHeader",)}
-URLLIB_ERRORS = (("URLError", "Exception"),)
 REQUESTS_VERBS = {
     "get": "GET",
     "head": "HEAD",
@@ -47,8 +46,6 @@ REQUESTS_NAMES: dict[str, str] = {
     **{verb: FUNCTION + verb for verb in REQUESTS_VERBS},
 }
 URLLIB_RESPONSE = "UrlopenResponse"
-URLLIB_NAMES = {"urlopen": "$urlopen", "URLError": "URLError", "HTTPError": "HTTPError"}
-URLLIB_MODULES = {"urllib.request": ("urlopen",), "urllib.error": ("URLError", "HTTPError")}
 REQUESTS_CLASSES = (RESPONSE, SESSION, HEADERS, *(name for name, _ in REQUESTS_ERRORS))
 URLLIB_CLASSES = (URLLIB_RESPONSE, HEADERS, "URLError", "HTTPError")
 

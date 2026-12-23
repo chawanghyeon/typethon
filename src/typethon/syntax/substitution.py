@@ -1,30 +1,24 @@
 import ast
 from collections.abc import Mapping
 
-from typethon.syntax.astutil import (
+from typethon.syntax.astutil import placed, replaced_in
+from typethon.syntax.scopes import (
+    Bound,
     Comprehension,
     ComprehensionScopes,
+    Function,
     comprehension_targets,
-    is_store,
-    nodes_in,
-    own_nodes,
     parameter_names,
-    placed,
-    replaced_in,
+    scope_table,
 )
 from typethon.syntax.walk import copied
 
-Scope = ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
-NAMING = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler)
+HIDING = (Bound.STORED, Bound.LEAKED, Bound.CAUGHT, Bound.DEFINED)
 
 
-def scope_names(node: Scope) -> set[str]:
-    parts = own_nodes(node)
-    named = {n.name for n in parts if isinstance(n, NAMING) and n.name is not None}
-    loops = [g.target for n in parts if isinstance(n, Comprehension) for g in n.generators]
-    inner = {id(n) for n in nodes_in(loops)}
-    outer = {name for n in parts if isinstance(n, ast.Nonlocal | ast.Global) for name in n.names}
-    return (named | parameter_names(node.args) | {n.id for n in parts if is_store(n) and id(n) not in inner}) - outer
+def scope_names(node: Function) -> set[str]:
+    scope = scope_table(node)
+    return (scope.names(*HIDING) | parameter_names(node.args)) - set(scope.outer)
 
 
 class Replaced(ComprehensionScopes):

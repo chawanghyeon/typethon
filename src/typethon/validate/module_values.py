@@ -4,7 +4,8 @@ from collections.abc import Container
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.middle.program import INIT
-from typethon.syntax.astutil import attributes_in, bound_in, functions_in, named, names_within, placed
+from typethon.syntax.astutil import attributes_in, functions_in, named, names_within, placed
+from typethon.syntax.scopes import bound_in
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import Constant, constant, methods_of, type_annotations
 

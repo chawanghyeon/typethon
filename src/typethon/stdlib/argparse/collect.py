@@ -7,17 +7,17 @@ from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
-from typethon.middle.system import dotted
 from typethon.syntax.astutil import (
     assigned_name,
+    dotted_name,
     functions_by_name,
-    generic_name,
     is_number,
     named,
     own_statements,
     placed,
     string_literal,
 )
+from typethon.syntax.contracts import mode_of
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import constant, members
 
@@ -43,7 +43,6 @@ CONSUMERS = ("parse_args", "parse_known_args", "error", "exit")
 CONSUMERS += ("print_help", "print_usage", "format_help", "format_usage")
 PARSER_METHODS = ("add_argument", "add_argument_group", "add_mutually_exclusive_group", "add_subparsers")
 PARSER_METHODS += ("set_defaults",)
-MODES = ("own", "inout")
 DONE = object()
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 PLAIN: dict[str, object] = {"color": False} if sys.version_info >= (3, 14) else {}
@@ -84,8 +83,8 @@ PLAIN_SPEC = TypeSpec(CONV_STR, "str", "str", "str")
 
 
 def given_mode(function: ast.FunctionDef) -> str | None:
-    written = [None if a.annotation is None else generic_name(a.annotation) for a in function.args.args[:1]]
-    return next((mode for mode in MODES if mode in written), None)
+    first = function.args.args[0].annotation if function.args.args else None
+    return None if first is None else mode_of(first)
 
 
 def fail(node: ast.AST, message: str, advice: str | None = None) -> CompileError:
@@ -175,7 +174,7 @@ class Collector:
     def type_spec(self, node: ast.expr) -> TypeSpec:
         if isinstance(node, ast.Name) and node.id in NAMED_CONVS:
             return TypeSpec(NAMED_CONVS[node.id], node.id, node.id, node.id)
-        path = dotted(node)
+        path = dotted_name(node)
         if path in ("Path", "pathlib.Path"):
             return TypeSpec(CONV_PATH, "Path", path, path)
         if named(node, self.functions):

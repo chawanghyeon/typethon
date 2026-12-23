@@ -5,6 +5,7 @@ from difflib import get_close_matches
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Diagnostics, Fix, Span, error_at, help_only, replaced, span_of
+from typethon.middle.natives import indented
 from typethon.middle.typed_keys import (
     COPY,
     DEL,
@@ -33,7 +34,6 @@ from typethon.syntax.astutil import (
     classes_in,
     drop_empty_imports,
     generic_name,
-    hide_locals,
     is_docstring,
     is_none,
     named,
@@ -45,6 +45,7 @@ from typethon.syntax.astutil import (
     union_parts,
     write_as,
 )
+from typethon.syntax.scopes import hide_locals
 from typethon.syntax.walk import Transformer, copied, walk
 
 TYPING_NAMES = ("TypedDict", "NotRequired", "Required", "ReadOnly")
@@ -224,10 +225,6 @@ def refuse_in_models(tree: ast.Module, names: Container[str], errors: Diagnostic
                 message = f"a model reads and writes its fields as JSON, which the TypedDict `{used}` is not yet"
                 with errors.within():
                     raise error_at(item, Code.UNSUPPORTED_SYNTAX, message, help_only(f"make `{used}` a model"))
-
-
-def indented(lines: list[str]) -> list[str]:
-    return [f"    {line}" for text in lines for line in text.split("\n")]
 
 
 def method(head: str, body: list[str]) -> str:

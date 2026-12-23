@@ -3,12 +3,11 @@ from dataclasses import dataclass, replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
-from typethon.middle.natives import built, made_name
+from typethon.middle.natives import built, indented, made_name
 from typethon.middle.web_model import WebApp
 from typethon.syntax.astutil import (
     called_name,
     functions_by_name,
-    is_moded,
     order_of,
     parents_in,
     placed,
@@ -16,6 +15,7 @@ from typethon.syntax.astutil import (
     source_text,
     subscripted,
 )
+from typethon.syntax.contracts import mode_of
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.web.gzip import DEFAULT_EXCLUDED, gzip_lines
 from typethon.web.names import V
@@ -220,7 +220,7 @@ def lifted(node: Function, following: str, name: str, receiver: bool, changes: b
     Forwarding(request, call_next, following).visit(node)
     a.args = a.args[: count - 1]
     given = a.args[-1]
-    if changes and given.annotation is not None and not is_moded(given.annotation):
+    if changes and given.annotation is not None and mode_of(given.annotation) is None:
         given.annotation = subscripted("inout", given.annotation)
     node.name = name
     node.decorator_list = []
@@ -451,10 +451,6 @@ def simple_lines(c: Cors) -> list[str]:
     ]
 
 
-def indented(lines: list[str], depth: int) -> list[str]:
-    return ["    " * depth + line for line in lines]
-
-
 def held_cors_lines(entry: Entry, following: str, held: str) -> list[str]:
     pattern = origin_pattern(entry)
     matched = "False" if pattern is None else f"{pattern}(origin) if origin is not None else False"
@@ -470,7 +466,7 @@ def held_cors_lines(entry: Entry, following: str, held: str) -> list[str]:
 
 def cors_lines(c: Cors, following: str) -> list[str]:
     lines = [f"    if {ASKED}:", *indented(preflight_lines(c), 2)]
-    lines += [f"    response = await {following}(request)", *indented(simple_lines(c), 1)]
+    lines += [f"    response = await {following}(request)", *indented(simple_lines(c))]
     return [*lines, "    return response"]
 
 

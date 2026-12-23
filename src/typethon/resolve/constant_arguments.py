@@ -5,7 +5,7 @@ from typethon.diagnostics.errors import CompileError
 from typethon.models.types import CONSTRUCTORS
 from typethon.resolve.consteval import fold
 from typethon.syntax.astutil import is_store, named, own_nodes, plain_names, without_names
-from typethon.syntax.import_forms import imported_modules, local_name
+from typethon.syntax.imports import imported_by, imports_in
 from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import copied, walk
 from typethon.validate.class_shape import constant
@@ -26,16 +26,14 @@ def holds_only(e: ast.expr, kinds: Nodes) -> bool:
 
 
 def uses_library(tree: ast.Module) -> bool:
-    modules = [n.module or "" for n in tree.body if isinstance(n, ast.ImportFrom) and not n.level]
-    modules += imported_modules(tree)
-    return any(module.partition(".")[0] in LIBRARIES for module in modules)
+    return any(i.absolute and i.module.partition(".")[0] in LIBRARIES for i in imports_in(tree))
 
 
 def assigned_once(tree: ast.Module) -> set[str]:
     nodes = own_nodes(tree)
     names = [n.id for n in nodes if is_store(n)]
     names += [n.name for n in nodes if isinstance(n, DEFINITIONS)]
-    names += [local_name(a) for n in nodes if isinstance(n, ast.Import | ast.ImportFrom) for a in n.names]
+    names += [i.path for n in nodes for i in imported_by(n)]
     return {name for name, count in Counter(names).items() if count == 1} - declared_globals(tree)
 
 

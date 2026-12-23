@@ -83,8 +83,8 @@ from typethon.middle.types import (
 )
 from typethon.resolve.consteval import fold
 from typethon.resolve.resolve import inline_value
+from typethon.syntax.annotation_parts import annotated_parts
 from typethon.syntax.astutil import (
-    annotated_parts,
     called_name,
     display_items,
     every_arg,
@@ -101,6 +101,7 @@ from typethon.syntax.astutil import (
     union_parts,
     unquoted,
 )
+from typethon.syntax.contracts import written_contract
 from typethon.syntax.walk import walk
 from typethon.typeck.context import CheckContext
 from typethon.typeck.inferred_params import argument_type
@@ -179,13 +180,6 @@ def pair(node: ast.Subscript, message: str) -> list[ast.expr]:
     if not (isinstance(node.slice, ast.Tuple) and len(node.slice.elts) == 2):
         raise error_at(node, Code.INVALID_TYPE_FORM, message)
     return node.slice.elts
-
-
-def moded(ann: ast.expr) -> tuple[Mode, ast.expr]:
-    ann = unquoted(annotated_parts(ann)[0])
-    if isinstance(ann, ast.Subscript) and isinstance(ann.value, ast.Name) and ann.value.id in ("inout", "own"):
-        return Mode(ann.value.id), ann.slice
-    return Mode.READ, ann
 
 
 def literal_values(node: ast.Subscript) -> tuple[list[str], list[int], bool]:
@@ -692,7 +686,7 @@ class Collector(CheckContext):
             func.viewing = self.can_lend(name, node) and self.module.modes.views(name)
             if generic:
                 func.patterns = {
-                    arg.arg: moded(arg.annotation)[1]
+                    arg.arg: written_contract(arg.annotation)[1]
                     for arg in [*node.args.args, *node.args.kwonlyargs]
                     if arg.annotation is not None and type_names(arg.annotation) & free.union(ABSTRACT)
                 }
@@ -745,7 +739,8 @@ class Collector(CheckContext):
         return Mode.INOUT if written or self.module.modes.of(func.name, name, Mode.READ) is Mode.INOUT else Mode.READ
 
     def parameter(self, func: Func, arg: ast.arg, default: ast.expr | None, kind: ParamKind) -> None:
-        mode, ann = moded(arg.annotation) if arg.annotation is not None else (Mode.READ, None)
+        written, ann = written_contract(arg.annotation) if arg.annotation is not None else (None, None)
+        mode = Mode.READ if written is None else Mode(written)
         if mode is not Mode.READ:
             if kind is ParamKind.PACKED:
                 raise error_at(

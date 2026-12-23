@@ -23,20 +23,19 @@ from typethon.middle.datetimes import EXPORTS, normalize
 from typethon.middle.decimals import DECIMAL_NAMES
 from typethon.middle.modes import Modes
 from typethon.middle.program import Enumeration
-from typethon.middle.system import SYSTEM_MODULES, dotted, logger_name
+from typethon.middle.system import SYSTEM_MODULES, logger_name
 from typethon.middle.typed_keys import TypedDecl
 from typethon.middle.types import HIDDEN_TYPES, PRIMS
 from typethon.syntax.astutil import (
-    Comprehension,
     access_path,
     calls_builtin,
     caught_classes,
     display_items,
+    dotted_name,
     every_arg,
     field_name,
     free_name,
     generic_params,
-    global_names,
     is_docstring,
     is_none,
     is_store,
@@ -54,6 +53,8 @@ from typethon.syntax.astutil import (
     type_names,
     unquoted,
 )
+from typethon.syntax.imports import imports_in
+from typethon.syntax.scopes import Comprehension, global_names
 from typethon.syntax.walk import Transformer, walk
 from typethon.validate.class_shape import (
     DOCSTRING,
@@ -359,7 +360,7 @@ def settle_datetimes(tree: ast.Module, module: Module, names: set[str], errors: 
 def validate_datetime_import(tree: ast.Module, module: Module) -> None:
     if not module.datetime or "datetime" not in module.temporal:
         return
-    node = next(n for n in tree.body if isinstance(n, ast.ImportFrom) and any(a.name == "datetime" for a in n.names))
+    node = next(i.statement for i in imports_in(tree) if not i.whole and i.name == "datetime")
     raise error_at(
         node,
         Code.NAME_CONFLICT,
@@ -465,7 +466,7 @@ def import_module(name: str, module: Module) -> None:
 
 
 def is_logger(value: ast.expr) -> bool:
-    return isinstance(value, ast.Call) and dotted(value.func) == "logging.getLogger"
+    return isinstance(value, ast.Call) and dotted_name(value.func) == "logging.getLogger"
 
 
 def declare_logger(node: ast.stmt, name: str, value: Constant, module: Module) -> None:
@@ -476,7 +477,7 @@ def declare_logger(node: ast.stmt, name: str, value: Constant, module: Module) -
         raise error_at(call.func, Code.MISSING_IMPORT, "`logging.getLogger` is used without `import logging`", fix)
     if name in module.constants or name in module.values or name in module.loggers or name in module.definitions():
         raise already_named(node, name, "logger")
-    if value.annotation is not None and dotted(value.annotation) != "logging.Logger":
+    if value.annotation is not None and dotted_name(value.annotation) != "logging.Logger":
         raise error_at(value.annotation, Code.INVALID_CONSTANT, "a logger is annotated `logging.Logger` or not at all")
     module.loggers[name] = logger_name(call, module.executable)
 

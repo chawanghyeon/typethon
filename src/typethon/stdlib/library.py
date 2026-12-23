@@ -38,13 +38,11 @@ from typethon.stdlib.forms import (
     specialized,
 )
 from typethon.syntax.astutil import (
-    NameMap,
     assigned_call,
     assigned_name,
     attributes_in,
     call_args,
     called_method,
-    hide_locals,
     is_false,
     is_literal,
     is_none,
@@ -57,6 +55,7 @@ from typethon.syntax.astutil import (
     visit_arguments,
 )
 from typethon.syntax.import_forms import local_name
+from typethon.syntax.scopes import NameMap, hide_locals
 from typethon.syntax.walk import copied, walk
 from typethon.validate.class_shape import members
 from typethon.validate.imports import UNSUPPORTED_IMPORTS

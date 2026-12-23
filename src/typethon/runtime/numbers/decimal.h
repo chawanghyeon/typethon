@@ -730,20 +730,6 @@ static tt_Decimal tt_dec_pos(const tt_Decimal *a, int line) { return tt_dec_sign
 
 static tt_Decimal tt_dec_abs(const tt_Decimal *a, int line) { return tt_dec_signed(a, 0, line); }
 
-static tt_Decimal tt_dec_resigned(const tt_Decimal *a, int sign) {
-    tt_Decimal r = tt_copy_Decimal((tt_Decimal *)a);
-    r.sign = sign;
-    return r;
-}
-
-static tt_Decimal tt_dec_copy_abs(const tt_Decimal *a) {
-    return tt_dec_resigned(a, 0);
-}
-
-static tt_Decimal tt_dec_copy_negate(const tt_Decimal *a) {
-    return tt_dec_resigned(a, !a->sign);
-}
-
 static tt_Decimal tt_dec_quantize(const tt_Decimal *a, const tt_Decimal *q, int mode, int line) {
     tt_Decimal r = {0};
     if (a->kind || q->kind) {

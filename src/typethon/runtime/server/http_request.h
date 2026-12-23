@@ -324,13 +324,6 @@ static int64_t tt_http_eol(const char *b, int64_t i) {
     return i;
 }
 
-static void tt_http_close_fd(int fd) {
-#ifdef TT_HAS_FD_FORGET
-    tt_fd_forget(fd);
-#endif
-    close(fd);
-}
-
 static bool tt_http_named(const tt_header *h, const char *name) { return tt_http_ieq(h->name.ptr, h->name.len, name); }
 
 static bool tt_request_header(tt_request *r, const char *lower_name, tt_str *value) {

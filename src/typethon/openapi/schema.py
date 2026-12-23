@@ -48,8 +48,8 @@ from typethon.middle.web_model import (
     Serialization,
     parametrized,
 )
-from typethon.syntax.annotation_parts import name_of, present_members, subscript_args, unannotated
-from typethon.syntax.astutil import call_args, tree_text
+from typethon.syntax.annotation_parts import name_of, present_members, unannotated
+from typethon.syntax.astutil import call_args, subscripts, tree_text
 
 Json = dict[str, object]
 
@@ -171,7 +171,7 @@ def jsonable(value: object, encoding: str = "utf8") -> object:
 
 def args_of(ann: ast.expr | None) -> list[ast.expr]:
     ann = unannotated(ann)
-    return subscript_args(ann) if isinstance(ann, ast.Subscript) else []
+    return subscripts(ann) if isinstance(ann, ast.Subscript) else []
 
 
 def arg_at(ann: ast.expr | None, index: int) -> ast.expr | None:
@@ -205,7 +205,7 @@ def literal_values(ann: ast.expr | None) -> list[object] | None:
     if not (isinstance(ann, ast.Subscript) and name_of(ann.value) == "Literal"):
         return None
     try:
-        return [ast.literal_eval(item) for item in subscript_args(ann)]
+        return [ast.literal_eval(item) for item in subscripts(ann)]
     except ValueError:
         return None
 

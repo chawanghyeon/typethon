@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
-from typethon.syntax.annotation_parts import held_type
+from typethon.syntax.annotation_parts import plain_type, unannotated
 from typethon.syntax.astutil import (
     assigned_target,
     called_name,
@@ -13,14 +13,14 @@ from typethon.syntax.astutil import (
     placed,
     replaced_in,
     string_literal,
-    subscripts,
     tree_text,
     unquoted,
 )
+from typethon.syntax.contracts import contract_of
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.web.lifespan import STATE, field_of
 from typethon.web.names import V, w
-from typethon.web.params import Function, Unit, leaf
+from typethon.web.params import Function, Unit
 from typethon.web.program import WebProgram, dependency_type
 
 CLASS = "WebState"
@@ -76,10 +76,15 @@ class Scope:
     lifespan: bool = False
 
 
+def held_name(ann: ast.expr, unit: Unit) -> str | None:
+    mode, held = contract_of(unannotated(unquoted(ann)) or ann)
+    return unit.imports.web_name(held if mode is None else unquoted(held))
+
+
 def names_of(node: Function, unit: Unit, outer: Names) -> Names:
     apps, requests = set(outer.apps), set(outer.requests)
     for arg in fixed_parameters(node.args):
-        kind = None if arg.annotation is None else unit.imports.web_name(held_type(arg.annotation))
+        kind = None if arg.annotation is None else held_name(arg.annotation, unit)
         if kind == "FastAPI":
             apps.add(arg.arg)
         elif kind in ("Request", "WebSocket"):
@@ -101,13 +106,6 @@ def value_annotation(e: ast.expr, env: dict[str, ast.expr], unit: Unit) -> ast.e
     if isinstance(found, ast.ClassDef):
         return loaded(found.name, e)
     return None if found is None else copied(found.returns)
-
-
-def plain_type(annotation: ast.expr) -> ast.expr:
-    quoted = unquoted(annotation)
-    if isinstance(quoted, ast.Subscript) and leaf(quoted.value) == "Annotated":
-        return plain_type(subscripts(quoted)[0])
-    return annotation
 
 
 def local_types(node: Function, unit: Unit) -> dict[str, ast.expr]:

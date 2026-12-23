@@ -35,7 +35,6 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import (
-    Comprehension,
     access_path,
     all_leaves,
     called,
@@ -48,6 +47,7 @@ from typethon.syntax.astutil import (
     store_name,
 )
 from typethon.syntax.comprehensions import each_of, stored_pair
+from typethon.syntax.scopes import Comprehension
 from typethon.typeck.collect import float_fix
 from typethon.typeck.context import CheckContext
 from typethon.validate.syntax import (

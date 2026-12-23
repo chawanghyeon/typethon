@@ -2,9 +2,10 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Diagnostics, Fix, error_at, help_only, replaced
-from typethon.middle.system import dotted
-from typethon.syntax.astutil import Shadowing, loaded, name_import, write_as
-from typethon.syntax.import_forms import defined_names, local_name
+from typethon.syntax.astutil import dotted_name, loaded, name_import, write_as
+from typethon.syntax.import_forms import defined_names
+from typethon.syntax.imports import Imported, imports_in, is_emptied, table_of, taken_imports
+from typethon.syntax.scopes import Shadowing
 from typethon.validate.imports import DEPRECATED_ALIASES, deprecated_alias, importable, unavailable_import
 
 MODULES = ("abc", "collections.abc", "dataclasses", "decimal", "enum", "typing", "uuid", "zoneinfo")
@@ -12,36 +13,25 @@ RENAMED = (*MODULES, "datetime")
 Member = tuple[str, str]
 
 
+def moves(i: Imported) -> bool:
+    if i.whole:
+        return i.module in MODULES
+    return i.absolute and i.renamed and i.module in RENAMED and importable(i.module, i.name)
+
+
 class Imports:
     def __init__(self, tree: ast.Module) -> None:
         self.tree = tree
-        self.modules: dict[str, str] = {}
-        self.aliases: dict[str, Member] = {}
-        self.given: dict[str, Member] = {}
-        self.places: dict[str, ast.stmt] = {}
-        for stmt in tree.body:
-            if isinstance(stmt, ast.Import | ast.ImportFrom):
-                stmt.names = [a for a in stmt.names if not self.takes(stmt, a)]
-        self.taken = defined_names(ast.Module([s for s in tree.body if not self.gone(s)], []))
+        moved = taken_imports(tree, moves)
+        self.modules = table_of(i for i in moved if i.whole)
+        self.aliases = table_of(i for i in moved if not i.whole)
+        self.given = table_of(i for i in imports_in(tree) if not i.whole)
+        self.places = {i.module: i.statement for i in reversed(moved)}
+        self.taken = defined_names(tree)
 
-    def gone(self, stmt: ast.stmt) -> bool:
-        return isinstance(stmt, ast.Import | ast.ImportFrom) and not stmt.names
-
-    def takes(self, stmt: ast.Import | ast.ImportFrom, alias: ast.alias) -> bool:
-        local = local_name(alias)
-        if isinstance(stmt, ast.Import):
-            if alias.name in MODULES:
-                self.modules[local] = alias.name
-                self.places.setdefault(alias.name, stmt)
-            return alias.name in MODULES
-        module = stmt.module if stmt.level == 0 else None
-        renamed = module in RENAMED and local != alias.name and importable(module, alias.name)
-        if module is not None and renamed:
-            self.aliases[local] = (module, alias.name)
-            self.places.setdefault(module, stmt)
-        else:
-            self.given[local] = (module or "", alias.name)
-        return renamed
+    def gives(self, member: Member) -> bool:
+        found = self.given.get(member[1])
+        return found is not None and found.qualified == ".".join(member)
 
 
 class Reads(Shadowing):
@@ -52,19 +42,21 @@ class Reads(Shadowing):
         self.needed: dict[Member, None] = {}
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
-        found = self.visible(node, self.imports.aliases)
-        return node if found is None else self.read(node, self.imports.aliases[found])
+        if self.visible(node, self.imports.aliases) is None:
+            return node
+        found = self.imports.aliases[node.id]
+        return self.read(node, (found.module, found.name))
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
-        path = dotted(node.value)
-        module = self.imports.modules.get(path or "")
+        path = dotted_name(node.value)
+        found = self.imports.modules.get(path or "")
         root = node.value
         while isinstance(root, ast.Attribute):
             root = root.value
-        if module is None or self.visible(root, {(path or "").partition(".")[0]}) is None:
+        if found is None or self.visible(root, {(path or "").partition(".")[0]}) is None:
             self.generic_visit(node)
             return node
-        return self.read(node, (module, node.attr))
+        return self.read(node, (found.module, node.attr))
 
     def read(self, node: ast.Name | ast.Attribute, member: Member) -> ast.expr:
         with self.errors.within():
@@ -85,7 +77,7 @@ class Reads(Shadowing):
         if not importable(module, name):
             stand_in = name_import(module, name, node)
             return unavailable_import(stand_in, self.imports.tree)
-        other = self.imports.given.get(name, member) != member or name in self.imports.taken
+        other = name in self.imports.taken or (name in self.imports.given and not self.imports.gives(member))
         if not other and not any(name in found for found in self.hidden):
             return None
         return error_at(
@@ -103,10 +95,10 @@ def expand_module_names(tree: ast.Module, errors: Diagnostics) -> None:
     reads = Reads(imports, errors)
     reads.visit(tree)
     errors.abort_if_errors()
-    wanted = [m for m in reads.needed if imports.given.get(m[1]) != m]
+    wanted = [m for m in reads.needed if not imports.gives(m)]
     body: list[ast.stmt] = []
     for stmt in tree.body:
         for module, name in [m for m in wanted if imports.places[m[0]] is stmt]:
             body.append(name_import(module, name, stmt))
-        body += [] if imports.gone(stmt) else [stmt]
+        body += [] if is_emptied(stmt) else [stmt]
     tree.body = body

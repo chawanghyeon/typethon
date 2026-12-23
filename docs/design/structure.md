@@ -296,7 +296,7 @@ once before a merge to `main`, which may hold several steps.
 | A1 land `perf/next`: fast tree walk, result caches, commit check of changed parts; link this file from `README.md`, which a repository test demands | `syntax/walk.py`, `scripts/check`, `tests/support/native.py`, 127 files; `README.md` | `ast.walk` and visitor copies | full check, cold and warm | done: C of 1,861 programs unchanged, 436 s to 355 s of CPU; full check 11 min 12 s with an empty cache, 9 s with a full one |
 | A2 comparison tool, and counters that may only fall: runs per program and the table that caused each, library names, abstract methods | `tests/support/`, `tests/repo/` | nothing | two runs on one commit are equal | todo |
 | A3 baselines: tests, `bench/run.py`, `bench/web.py`, 100 tasks, time per stage and of the C compiler | this file | nothing | numbers in section 10 | todo |
-| A4 dead code and small copies; `web/collect.is_main_guard` ignores the operator, so a test comes first (p) | about 12 modules, 6 headers | about 130 lines | same C | todo |
+| A4 dead code and small copies; `web/collect.is_main_guard` ignores the operator, so a test comes first (p) | about 12 modules, 6 headers | about 130 lines | same C |done: same C for all 1,864 programs with the old headers |
 
 ### Part B: fewer runs, no new rule
 
@@ -321,10 +321,10 @@ C1 to C4 run together. C5 to C8 follow in this order, C6 after B8 and B10, which
 
 | step | files | deletes | verified by | status |
 |---|---|---|---|---|
-| C1 one import table (p) | `syntax/imports.py`, `expand/module_names.py`, core readers of `asname` | scans in the core | same C, `tests/run/modules` | todo |
-| C2 one scope table (p) | `syntax/scopes.py`, `lowering/closures.py`, `resolve/resolve.py`, `project_rename.py` | about 10 other answers | same C; a run case for each difference | todo |
-| C3 one argument binder (p) | `syntax/arguments.py`, `typeck/callee.py`, `lowering/keywords.py` | copies in the core | same C, `tests/ui/functions` | todo |
-| C4 one contract reader and one annotation reader (p) | `syntax/contracts.py`, `syntax/annotation_parts.py`, `typeck/collect.py` | `moded`, `is_moded` | same C | todo |
+| C1 one import table (p) | `syntax/imports.py`, `expand/module_names.py`, core readers of `asname` | scans in the core | same C, `tests/run/modules` |done for the core; readers in `stdlib/`, `web/` and `models/` move with their library in part D |
+| C2 one scope table (p) | `syntax/scopes.py`, `lowering/closures.py`, `resolve/resolve.py`, `project_rename.py` | about 10 other answers | same C; a run case for each difference |done for closures, substitution, the project renamer and the helpers of `astutil`; `Resolver` keeps its ribs for loops and branches; copies in `stdlib/`, `web/` and `validate/` move in part D |
+| C3 one argument binder (p) | `syntax/arguments.py`, `typeck/callee.py`, `lowering/keywords.py` | copies in the core | same C, `tests/ui/functions` |done: same C |
+| C4 one contract reader and one annotation reader (p) | `syntax/contracts.py`, `syntax/annotation_parts.py`, `typeck/collect.py` | `moded`, `is_moded` | same C |done: same C |
 | C5 union and number conversions out of `WebSite` | `typeck/dispatch.py`, `codegen/web.py`, `codegen/models.py` | `HELD` | same C | todo |
 | C6 `FnCtxt`, `Entries`, `Site` and the five low modules, over today's `Checker` | `typeck/context.py`, `callee.py`, `narrow.py`, `places.py` | about 70 declarations | same C, `lint-imports` | todo |
 | C7 `Library`, `Hooks`, `registry()`, `expand/run.py`; today's calls become entries in their present order; repository tests read headers and modules from the registry | `middle/library.py`, `libraries/__init__.py`, `driver.py`, `tests/repo/test_layout.py`, `tests/repo/test_duplicates.py` | the order by hand | same C | todo |

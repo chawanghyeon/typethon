@@ -15,7 +15,14 @@ from typethon.diagnostics.errors import (
 from typethon.expand.dataclass_tools import check_asdict
 from typethon.lowering.file_lowering import PRINT_KEYWORDS, PRINT_SHAPE
 from typethon.lowering.key_arguments import NOT_A_KEY
-from typethon.lowering.keywords import Hidden, given_twice, keyword_binding, spread_arguments, takes_keywords
+from typethon.lowering.keywords import (
+    Hidden,
+    keyword_binding,
+    matched_call,
+    parameters_of,
+    spread_arguments,
+    takes_keywords,
+)
 from typethon.middle.conversions import CONVERSIONS, REDUCIBLE, shown
 from typethon.middle.datetimes import class_of
 from typethon.middle.decimals import NATIVE_CALLS
@@ -33,7 +40,6 @@ from typethon.middle.program import (
     Taken,
     Taking,
     Var,
-    positional_params,
 )
 from typethon.middle.special import CONVERTING, method_of
 from typethon.middle.typed_keys import SET
@@ -78,7 +84,7 @@ from typethon.middle.types import (
     sized,
     temporal,
 )
-from typethon.syntax.arguments import with_defaults
+from typethon.syntax.arguments import Parameters, with_defaults
 from typethon.syntax.astutil import (
     generic_name,
     is_none,
@@ -101,7 +107,6 @@ from typethon.typeck.methods import (
     TUPLE_METHODS,
     no_keywords,
 )
-from typethon.typeck.number_methods import demand
 from typethon.typeck.operators import require_value
 from typethon.typeck.temporals import Temporals
 from typethon.validate.syntax import (
@@ -214,12 +219,10 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
         names = [name for name, _ in params]
         if len(e.args) > len(names):
             return
-        self.bound(e, params, self.keyword_values(e, names, what), what)
+        required = [name for name, default in params if default is None]
+        self.bound(e, params, matched_call(e, Parameters(names, required=required), what).given)
 
-    def bound(
-        self, e: ast.Call, params: list[tuple[str, ast.expr | None]], given: dict[str, ast.expr], what: str
-    ) -> None:
-        demand(e, given, (name for name, default in params if default is None), what)
+    def bound(self, e: ast.Call, params: list[tuple[str, ast.expr | None]], given: dict[str, ast.expr]) -> None:
         self.arguments[e] = [
             given[name] if default is None else given.get(name) or self.default_value(default, e)
             for name, default in params
@@ -233,42 +236,20 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
     def keyword_values(
         self, e: ast.Call, names: list[str], what: str, positional: int | None = None
     ) -> dict[str, ast.expr]:
-        given = dict(zip(names[:positional], e.args, strict=False))
-        for kw in e.keywords:
-            if kw.arg is None:
-                raise error_at(
-                    kw.value,
-                    Code.UNSUPPORTED_SYNTAX,
-                    "`**` in a call fills only a `**kwargs` parameter, and this one has none",
-                )
-            if kw.arg not in names:
-                raise error_at(kw.value, Code.INVALID_ARGUMENTS, f"{what} has no parameter `{kw.arg}`")
-            if kw.arg in given:
-                raise given_twice(kw, what)
-            given[kw.arg] = kw.value
-        return given
+        return matched_call(e, Parameters(names, positional, takes_extra=True), what).given
 
     def infer_Starred(self, e: ast.Starred, expected: Type | None, use: Mode) -> Type:
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, "`*` unpacks a tuple only into the `*args` parameter of a function")
 
     def bind_packed(self, e: ast.Call, params: list[Param], what: str, name: str | None = None) -> None:
-        positional = [p.name for p in positional_params(params)]
-        packed = next((p.name for p in params if p.kind is ParamKind.PACKED), None)
-        extra = e.args[len(positional) :]
-        if extra and packed is None:
-            raise error_at(
-                extra[0],
-                Code.INVALID_ARGUMENTS,
-                f"{what} takes {len(positional)} positional argument(s), got {len(e.args)}",
-                help_only("pass the rest by keyword"),
-            )
         if takes_keywords(params):
-            given = keyword_binding(e, params, what, name or what.strip("`"), Hidden(self.fresh, self.taken))
+            found = keyword_binding(e, params, what, name or what.strip("`"), Hidden(self.fresh, self.taken))
         else:
-            given = self.keyword_values(e, [p.name for p in params if p.name != packed], what, len(positional))
+            found = matched_call(e, parameters_of(params), what)
+        packed = next((p.name for p in params if p.kind is ParamKind.PACKED), None)
         if packed is not None:
-            given[packed] = packed_tuple(e, extra)
-        self.bound(e, [(p.name, p.default) for p in params], given, what)
+            found.given[packed] = packed_tuple(e, found.extra)
+        self.bound(e, [(p.name, p.default) for p in params], found.given)
 
     def starred_type(self, name: ast.Name) -> Type | None:
         var = self.named_variable(name)

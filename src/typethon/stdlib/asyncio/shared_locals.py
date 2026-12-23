@@ -11,13 +11,11 @@ from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import (
     after_imports,
     assigning,
-    bound_in,
     called,
     called_name,
     calls_within,
     defines,
     fixed_parameters,
-    global_names,
     has_yield,
     is_block,
     is_docstring,
@@ -28,13 +26,14 @@ from typethon.syntax.astutil import (
     named,
     nodes_in,
     own_nodes,
-    parameter_names,
     parents_in,
     placed,
     plain_names,
     tree_text,
 )
+from typethon.syntax.contracts import INOUT, OWN, contract_of, mode_of
 from typethon.syntax.import_forms import local_name
+from typethon.syntax.scopes import bound_in, global_names, parameter_names
 from typethon.syntax.walk import Transformer, children, copied, walk
 from typethon.validate.class_shape import initializer
 
@@ -139,9 +138,8 @@ def root_name(annotation: ast.expr) -> str | None:
 
 
 def strip_mode(annotation: ast.expr | None) -> ast.expr | None:
-    if isinstance(annotation, ast.Subscript) and root_name(annotation) == "inout":
-        return annotation.slice
-    return annotation
+    mode, held = (None, annotation) if annotation is None else contract_of(annotation)
+    return held if mode == INOUT else annotation
 
 
 def ancestors(node: ast.AST, parents: Parents) -> set[ast.AST]:
@@ -585,7 +583,7 @@ class Sharing:
         if callee is None:
             return called_name(call) in PRINTING
         taken = [p.annotation for p, a in matched_arguments(callee, call) if a is use]
-        return bool(taken) and all(a is not None and root_name(a) != "own" for a in taken)
+        return bool(taken) and all(a is not None and mode_of(a) != OWN for a in taken)
 
     def share_captures(self, scene: Scene, target: ast.Call) -> None:
         holder = nested_async(scene.func).get(called_name(target) or "")
@@ -629,7 +627,7 @@ class Sharing:
 
     def shared_annotation(self, annotation: ast.expr | None) -> ast.expr | None:
         shape = strip_mode(annotation)
-        if shape is None or root_name(shape) == "own" or not self.mutable(shape):
+        if shape is None or mode_of(shape) == OWN or not self.mutable(shape):
             return None
         return shape
 

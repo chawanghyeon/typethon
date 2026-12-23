@@ -17,14 +17,8 @@ from typethon.middle.regex_compile import (
 )
 from typethon.stdlib.re.groups import Groups, certain_groups, shared_groups
 from typethon.syntax.arguments import given_arguments
-from typethon.syntax.astutil import (
-    binder_name,
-    global_names,
-    int_literal,
-    rebound_name,
-    string_literal,
-    union_parts,
-)
+from typethon.syntax.astutil import int_literal, rebound_name, string_literal, union_parts
+from typethon.syntax.scopes import binder_name, global_names
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import constant
 

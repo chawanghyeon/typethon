@@ -12,6 +12,7 @@ from typethon.syntax.astutil import (
     read_names,
     string_literal,
 )
+from typethon.syntax.imports import imported_by
 from typethon.syntax.walk import walk
 from typethon.validate.syntax import annotations, declares_exports, is_main_guard
 
@@ -42,7 +43,7 @@ def defined_by(node: ast.stmt) -> set[str]:
     if defines(node):
         return {node.name}
     if isinstance(node, ast.Import | ast.ImportFrom):
-        return {(a.asname or a.name).split(".")[0] for a in node.names}
+        return {i.local for i in imported_by(node)}
     return set(plain_names(targets_of(node)))
 
 

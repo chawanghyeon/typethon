@@ -23,7 +23,6 @@ DECIMAL_IMPORTS |= {("uuid", name) for name in ("UUID", "uuid4", "uuid5", *NAMES
 DECIMAL_NAMES = {name for _, name in DECIMAL_IMPORTS}
 DIGIT_CALLS = {"_model_digits": Intrinsic.DEC_DIGITS, "_model_places": Intrinsic.DEC_PLACES}
 NATIVE_CALLS = {"Decimal", "UUID", "uuid4", "uuid5", *DIGIT_CALLS}
-NATIVE_VALUES = {"Decimal": DECIMAL, "UUID": UUID}
 
 BINARY: dict[type[ast.operator], Intrinsic] = {
     ast.Add: Intrinsic.DEC_ADD,

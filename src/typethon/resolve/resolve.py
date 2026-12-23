@@ -6,17 +6,15 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at
 from typethon.middle.program import Bindings
 from typethon.syntax.astutil import (
-    Comprehension,
     assigned_targets,
     assigned_value,
-    bound_in,
-    bound_names,
     names_within,
     order_of,
     parents_in,
     placed,
     read_names,
 )
+from typethon.syntax.scopes import Comprehension, bound_in, bound_names, own_parameters
 from typethon.syntax.walk import Transformer, children, copied, walk
 from typethon.validate.class_shape import Constant, constant
 from typethon.validate.function_rules import declared_global
@@ -160,8 +158,7 @@ def separable(loop: ast.For, name: str, every: list[ast.Name], parents: Parents,
 
 
 def parameters(func: ast.FunctionDef) -> set[str]:
-    packed = [a for a in (func.args.vararg, func.args.kwarg) if a is not None]
-    return {a.arg for a in [*func.args.posonlyargs, *func.args.args, *packed, *func.args.kwonlyargs]}
+    return {a.arg for a in own_parameters(func.args)}
 
 
 def resolve_scopes(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bindings) -> list[ast.Name]:

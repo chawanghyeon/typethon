@@ -10,7 +10,6 @@ from typethon.syntax.arguments import with_defaults
 from typethon.syntax.astutil import (
     after_imports,
     anchor_of,
-    bound_in,
     called,
     called_name,
     definition_names,
@@ -19,13 +18,13 @@ from typethon.syntax.astutil import (
     loaded,
     module_import,
     name_import,
-    parameter_names,
     placed,
     read_names,
     string_literal,
     visited,
 )
 from typethon.syntax.import_forms import imports_module, unfold_imports
+from typethon.syntax.scopes import bound_in, parameter_names
 from typethon.syntax.walk import Transformer, walk
 
 MEMBERS = ("ArgumentParser", "ArgumentTypeError", "Namespace", "BooleanOptionalAction", "SUPPRESS", "OPTIONAL")

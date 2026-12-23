@@ -1,5 +1,4 @@
 import ast
-from abc import ABC, abstractmethod
 from collections.abc import Collection, Container, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from types import EllipsisType
@@ -125,13 +124,6 @@ def field_name(field: ast.AnnAssign) -> str:
 
 def impure(e: ast.expr) -> bool:
     return any(isinstance(n, IMPURE) for n in walk(e))
-
-
-Comprehension = ast.ListComp | ast.GeneratorExp | ast.SetComp | ast.DictComp
-
-
-def comprehension_items(e: Comprehension) -> list[ast.expr]:
-    return [e.key, e.value] if isinstance(e, ast.DictComp) else [e.elt]
 
 
 def call_args(e: ast.Call) -> list[ast.expr]:
@@ -361,21 +353,6 @@ def every_arg(node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> list
     return [*a.args, *a.kwonlyargs, *([a.vararg] if a.vararg else []), *([a.kwarg] if a.kwarg else [])]
 
 
-def annotated_parts(node: ast.expr) -> tuple[ast.expr, list[ast.expr]]:
-    inner: ast.expr = node
-    extra: list[ast.expr] = []
-    while isinstance(inner, ast.Subscript) and named(inner.value, ("Annotated",)):
-        parts = subscripts(inner)
-        if len(parts) < 2:
-            raise error_at(
-                inner,
-                Code.INVALID_TYPE_FORM,
-                "`Annotated` takes a type and at least one more part, as `Annotated[int, Query(gt=0)]`",
-            )
-        inner, extra = parts[0], [*parts[1:], *extra]
-    return inner, extra
-
-
 def type_names(annotation: ast.expr | None) -> set[str]:
     if annotation is None:
         return set()
@@ -462,11 +439,6 @@ def blank(e: ast.expr) -> bool:
     return not e.keys if isinstance(e, ast.Dict) else isinstance(e, DISPLAYS) and not e.elts
 
 
-def bound_in(node: ast.AST) -> tuple[set[str], set[str]]:
-    parts = list(walk(node))
-    return {n.id for n in parts if is_store(n)}, {a.arg for a in parts if isinstance(a, ast.arg)}
-
-
 def assigning(name: str, value: ast.expr, at: ast.AST) -> ast.Assign:
     return placed(ast.Assign([placed(ast.Name(name, ast.Store()), at)], value), at)
 
@@ -506,16 +478,6 @@ def assigned_target(node: ast.Assign | ast.AnnAssign) -> ast.expr | None:
     return node.targets[0] if len(node.targets) == 1 else None
 
 
-def hide_locals(tree: ast.AST) -> None:
-    for node in walk(tree):
-        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            continue
-        names, given = bound_in(node)
-        for n in walk(node):
-            if isinstance(n, ast.Name) and n.id in names - given and not n.id.startswith("$"):
-                n.id = f"$_{n.id}"
-
-
 def calls_hidden(e: ast.Call, prefix: str) -> bool:
     return (called_name(e) or "").startswith(prefix)
 
@@ -526,14 +488,6 @@ def hidden_name(e: ast.Call, prefix: str) -> str:
 
 def attributes_in(node: ast.AST) -> set[str]:
     return {n.attr for n in walk(node) if isinstance(n, ast.Attribute)}
-
-
-def global_names(nodes: Iterable[ast.AST], kind: type[ast.Global | ast.Nonlocal] = ast.Global) -> set[str]:
-    return {name for n in nodes if isinstance(n, kind) for name in n.names}
-
-
-def parameter_names(args: ast.AST) -> set[str]:
-    return {a.arg for a in walk(args) if isinstance(a, ast.arg)}
 
 
 def fixed_parameters(a: ast.arguments) -> list[ast.arg]:
@@ -619,16 +573,6 @@ def constant_list(values: Iterable[int | str], at: ast.AST) -> ast.List:
 
 def defines(node: ast.AST) -> TypeGuard[ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef]:
     return isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
-
-
-def binder_name(node: ast.AST) -> str | None:
-    if defines(node) or isinstance(node, ast.ExceptHandler | ast.MatchAs | ast.MatchStar):
-        return node.name
-    return node.rest if isinstance(node, ast.MatchMapping) else None
-
-
-def is_moded(e: ast.AST) -> TypeGuard[ast.Subscript]:
-    return isinstance(e, ast.Subscript) and named(e.value, ("inout", "own"))
 
 
 def functions_in(node: ast.AST) -> list[ast.FunctionDef]:
@@ -742,10 +686,6 @@ def assigned_name(node: ast.AST) -> str | None:
     return target.id if isinstance(target, ast.Name) else None
 
 
-def bound_arguments(names: Iterable[str], call: ast.Call) -> dict[str, ast.expr]:
-    return dict(zip(names, call.args, strict=False)) | keyword_values(call)
-
-
 class OwnStatements(Transformer):
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
         return node
@@ -848,63 +788,6 @@ def is_literal(e: ast.expr) -> bool:
     return isinstance(e.operand if isinstance(e, ast.UnaryOp) else e, ast.Constant)
 
 
-class NameMap(Transformer):
-    def __init__(self, names: Mapping[str, str]) -> None:
-        self.names = names
-
-    def visit_Name(self, node: ast.Name) -> ast.Name:
-        node.id = self.names.get(node.id, node.id)
-        return node
-
-
-def comprehension_targets(e: Comprehension) -> set[str]:
-    return {n.id for g in e.generators for n in walk(g.target) if isinstance(n, ast.Name)}
-
-
-class ComprehensionScopes(Transformer, ABC):
-    @abstractmethod
-    def enter(self, node: Comprehension) -> None: ...
-
-    @abstractmethod
-    def leave(self) -> None: ...
-
-    def comprehension(self, node: Comprehension) -> ast.expr:
-        first = node.generators[0]
-        first.iter = self.visit(first.iter)
-        self.enter(node)
-        for k, g in enumerate(node.generators):
-            g.iter = self.visit(g.iter) if k else g.iter
-            g.ifs = [self.visit(i) for i in g.ifs]
-        if isinstance(node, ast.DictComp):
-            node.key, node.value = self.visit(node.key), self.visit(node.value)
-        else:
-            node.elt = self.visit(node.elt)
-        self.leave()
-        return node
-
-    visit_ListComp = comprehension
-    visit_SetComp = comprehension
-    visit_GeneratorExp = comprehension
-    visit_DictComp = comprehension
-
-
-class ScopeMap(NameMap):
-    def visit_arg(self, node: ast.arg) -> ast.arg:
-        node.arg = self.names.get(node.arg, node.arg)
-        self.generic_visit(node)
-        return node
-
-    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.ExceptHandler:
-        self.generic_visit(node)
-        node.name = self.names.get(node.name or "", node.name)
-        return node
-
-
-def bound_names(func: ast.AST) -> set[str]:
-    caught = {h.name for h in walk(func) if isinstance(h, ast.ExceptHandler) and h.name is not None}
-    return caught.union(*bound_in(func))
-
-
 def without_names(values: Mapping[str, T], names: Collection[str]) -> dict[str, T]:
     return {name: value for name, value in values.items() if name not in names}
 
@@ -944,26 +827,6 @@ def names_within(node: ast.AST) -> list[ast.Name]:
 
 def read_names(e: ast.AST) -> set[str]:
     return {n.id for n in walk(e) if isinstance(n, ast.Name)}
-
-
-class Shadowing(Transformer):
-    def __init__(self) -> None:
-        self.hidden: list[set[str]] = []
-
-    def scope(self, node: ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) -> ast.AST:
-        self.hidden.append(bound_names(node))
-        self.generic_visit(node)
-        self.hidden.pop()
-        return node
-
-    visit_FunctionDef = scope
-    visit_AsyncFunctionDef = scope
-    visit_Lambda = scope
-
-    def visible(self, e: ast.expr, names: Container[str]) -> str | None:
-        if isinstance(e, ast.Name) and e.id in names and not any(e.id in found for found in self.hidden):
-            return e.id
-        return None
 
 
 def name_import(module: str, name: str, at: ast.AST) -> ast.ImportFrom:

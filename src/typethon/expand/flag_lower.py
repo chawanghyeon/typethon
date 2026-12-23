@@ -6,8 +6,6 @@ from dataclasses import dataclass
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.syntax.astutil import (
-    NameMap,
-    Shadowing,
     after_imports,
     anchor_of,
     called_name,
@@ -22,6 +20,7 @@ from typethon.syntax.astutil import (
     written_call,
 )
 from typethon.syntax.import_forms import imports_name
+from typethon.syntax.scopes import NameMap, Shadowing
 from typethon.validate.class_shape import class_parts
 
 CLASHES = (

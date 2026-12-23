@@ -1,12 +1,13 @@
 import ast
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.middle.natives import built
 from typethon.middle.program import Param, ParamKind, Taken, Taking, positional_params, taken_from
 from typethon.middle.types import ListT, TupleT, Type
+from typethon.syntax.arguments import Bound, Mismatch, MismatchKind, Parameters, bind, missing_argument
 from typethon.syntax.astutil import after_imports, anchor_of, called, called_method, constant_list, loaded, placed
 from typethon.syntax.walk import walk
 
@@ -51,8 +52,40 @@ def takes_keywords(params: list[Param]) -> bool:
     return any(p.kind is ParamKind.KWARGS for p in params)
 
 
-def given_twice(kw: ast.keyword, what: str) -> CompileError:
-    return error_at(kw.value, Code.INVALID_ARGUMENTS, f"{what} got two values for `{kw.arg}`")
+def parameters_of(params: list[Param]) -> Parameters:
+    positional = [p.name for p in positional_params(params)]
+    by_keyword = [p.name for p in params if p.kind is ParamKind.KEYWORD]
+    names = [*positional, *by_keyword]
+    return Parameters(
+        names,
+        len(positional),
+        required=[p.name for p in params if p.default is None and p.name in names],
+        only=[p.name for p in params if p.only],
+        takes_extra=any(p.kind is ParamKind.PACKED for p in params),
+        takes_keywords=takes_keywords(params),
+    )
+
+
+def mismatch_error(e: ast.Call, wanted: Parameters, found: Mismatch, what: str) -> CompileError:
+    if found.kind is MismatchKind.TOO_MANY:
+        message = f"{what} takes {len(wanted.by_position)} positional argument(s), got {len(e.args)}"
+        return error_at(found.at, Code.INVALID_ARGUMENTS, message, help_only("pass the rest by keyword"))
+    if found.kind is MismatchKind.SPREAD:
+        message = "`**` in a call fills only a `**kwargs` parameter, and this one has none"
+        return error_at(found.at, Code.UNSUPPORTED_SYNTAX, message)
+    messages = {
+        MismatchKind.UNKNOWN: f"{what} has no parameter `{found.name}`",
+        MismatchKind.TWICE: f"{what} got two values for `{found.name}`",
+        MismatchKind.MISSING: f"{what} is missing argument `{found.name}`",
+    }
+    return error_at(found.at, Code.INVALID_ARGUMENTS, messages[found.kind])
+
+
+def matched_call(e: ast.Call, wanted: Parameters, what: str) -> Bound:
+    found = bind(e, wanted)
+    if isinstance(found, Mismatch):
+        raise mismatch_error(e, wanted, found, what)
+    return found
 
 
 @dataclass
@@ -103,26 +136,22 @@ def checked_spread(value: ast.expr, given: Given, hidden: Hidden) -> ast.expr:
     return placed(ast.DictComp(loaded(key, value), loaded(item, value), [loop]), value)
 
 
-def keyword_binding(e: ast.Call, params: list[Param], what: str, name: str, hidden: Hidden) -> dict[str, ast.expr]:
-    rest = next(p for p in params if p.kind is ParamKind.KWARGS)
-    positional = positional_params(params)
-    keyworded = [p.name for p in params if p.kind in (ParamKind.POSITIONAL, ParamKind.KEYWORD) and not p.only]
-    given: dict[str, ast.expr] = dict(zip((p.name for p in positional), e.args, strict=False))
-    by_position = [p.name for p in positional[: len(e.args)] if not p.only]
-    entries: list[tuple[str | None, ast.expr]] = []
-    by_keyword: list[str] = []
-    for kw in e.keywords:
-        if kw.arg is not None and kw.arg in keyworded:
-            if kw.arg in by_position:
-                raise given_twice(kw, what)
-            given[kw.arg] = kw.value
-        else:
-            entries.append((kw.arg, kw.value))
-        by_keyword += [kw.arg] if kw.arg is not None else []
-    spread = [value for key, value in entries if key is None]
+def last_given(e: ast.Call, names: list[str]) -> ast.Call:
+    last = {kw.arg: kw for kw in e.keywords}
+    kept = [kw for kw in e.keywords if kw.arg not in names or last[kw.arg] is kw]
+    return placed(ast.Call(e.func, e.args, kept), e)
+
+
+def keyword_binding(e: ast.Call, params: list[Param], what: str, name: str, hidden: Hidden) -> Bound:
+    wanted = parameters_of(params)
+    by_position = [n for n in wanted.by_position[: len(e.args)] if n not in wanted.only]
+    by_keyword = [kw.arg for kw in e.keywords if kw.arg is not None]
+    free = [n for n in wanted.names if n not in wanted.only and n not in by_position]
+    found = matched_call(last_given(e, free), replace(wanted, required=()), what)
+    spread = [kw.value for kw in found.keywords if kw.arg is None]
     if len(spread) > 1:
         raise error_at(spread[1], Code.UNSUPPORTED_SYNTAX, "a call takes one `**` argument")
-    loose = [n for n in keyworded if n not in given]
+    loose = [n for n in free if n not in found.given]
     if spread and loose:
         raise error_at(
             spread[0],
@@ -132,10 +161,14 @@ def keyword_binding(e: ast.Call, params: list[Param], what: str, name: str, hidd
         )
     keys: list[ast.expr | None] = []
     values: list[ast.expr] = []
-    for key, value in entries:
-        keys.append(None if key is None else placed(ast.Constant(key), value))
-        values.append(
-            checked_spread(value, Given(by_position, by_keyword, f"{name}()"), hidden) if key is None else value
-        )
-    given[rest.name] = placed(ast.Dict(keys, values), e)
-    return given
+    for kw in found.keywords:
+        spreads = kw.arg is None
+        keys.append(None if spreads else placed(ast.Constant(kw.arg), kw.value))
+        given = Given(by_position, by_keyword, f"{name}()")
+        values.append(checked_spread(kw.value, given, hidden) if spreads else kw.value)
+    rest = next(p for p in params if p.kind is ParamKind.KWARGS)
+    found.given[rest.name] = placed(ast.Dict(keys, values), e)
+    lacking = missing_argument(e, found.given, wanted.required)
+    if lacking is not None:
+        raise mismatch_error(e, wanted, lacking, what)
+    return found

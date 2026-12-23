@@ -1,24 +1,15 @@
 import ast
 from collections.abc import Callable, Container
-from functools import partial
 
 from typethon.diagnostics.errors import Diagnostics
-from typethon.syntax.astutil import (
-    bound_in,
-    defines,
-    imports_from,
-    is_store,
-    loaded,
-    module_import,
-    named,
-    part_of,
-    write_as,
-)
+from typethon.syntax.astutil import defines, is_store, loaded, module_import, named, part_of, write_as
+from typethon.syntax.imports import Imported, imported_by, imports_in, is_emptied, taken_imports
+from typethon.syntax.scopes import bound_in
 from typethon.syntax.walk import Transformer, walk
 
 
 def plain_import(stmt: ast.stmt, module: str) -> bool:
-    return isinstance(stmt, ast.Import) and all(a.name == module and a.asname in (None, module) for a in stmt.names)
+    return isinstance(stmt, ast.Import) and all(i.module == module and not i.renamed for i in imported_by(stmt))
 
 
 def dropped_imports(tree: ast.Module, module: str) -> tuple[int, ast.stmt] | None:
@@ -35,11 +26,11 @@ def module_reads(tree: ast.AST, module: str) -> list[ast.Attribute]:
 
 
 def imported_modules(tree: ast.Module) -> list[str]:
-    return [a.name for s in tree.body if isinstance(s, ast.Import) for a in s.names]
+    return [i.module for i in imports_in(tree) if i.whole]
 
 
 def imports_module(tree: ast.Module, module: str) -> bool:
-    return module in imported_modules(tree) or any(imports_from(s, module) for s in tree.body)
+    return any(i.module == module for i in imports_in(tree))
 
 
 def reads_member(e: ast.expr, module: str, name: str) -> bool:
@@ -81,13 +72,8 @@ def local_name(alias: ast.alias) -> str:
     return alias.asname or alias.name
 
 
-def imported_member(defined: Container[str], names: Container[str] | None, module: str, a: ast.alias) -> bool:
-    return local_name(a) not in defined and (renames(a, module) if names is None else a.name in names)
-
-
 def imports_name(tree: ast.Module, module: str, name: str) -> bool:
-    froms = [s for s in tree.body if imports_from(s, module)]
-    return any(local_name(a) == a.name == name for s in froms for a in s.names)
+    return any(not i.whole and i.module == module and i.path == i.name == name for i in imports_in(tree))
 
 
 def taken_aliases(stmt: ast.Import | ast.ImportFrom, taken: Callable[[ast.alias], bool]) -> list[ast.alias]:
@@ -96,29 +82,27 @@ def taken_aliases(stmt: ast.Import | ast.ImportFrom, taken: Callable[[ast.alias]
     return wanted
 
 
-def unfold_imports(tree: ast.Module, module: str, names: Container[str]) -> None:
-    defined = defined_names(tree)
-    members: dict[str, str | None] = {}
+def put_module_before(tree: ast.Module, taken: list[Imported], module: str) -> None:
+    statements = [i.statement for i in taken]
     body: list[ast.stmt] = []
     for stmt in tree.body:
-        named = isinstance(stmt, ast.ImportFrom) and stmt.module == module and stmt.level == 0
-        if not named and not isinstance(stmt, ast.Import):
-            body.append(stmt)
-            continue
-        assert isinstance(stmt, ast.Import | ast.ImportFrom)
-        fits = partial(imported_member, defined, names if named else None, module)
-        wanted = taken_aliases(stmt, fits)
-        members |= {local_name(a): a.name if named else None for a in wanted}
-        if wanted:
-            body.append(module_import(module, stmt))
-        body += [stmt] if stmt.names else []
+        body += [module_import(module, stmt)] if stmt in statements else []
+        body += [] if is_emptied(stmt) else [stmt]
     tree.body = body
-    if members:
-        Unfolding(module, members).visit(tree)
 
 
-def renames(alias: ast.alias, module: str) -> bool:
-    return alias.name == module and alias.asname not in (None, module)
+def unfold_imports(tree: ast.Module, module: str, names: Container[str]) -> None:
+    defined = defined_names(tree)
+
+    def reached(i: Imported) -> bool:
+        if not i.absolute or i.module != module or i.path in defined:
+            return False
+        return i.renamed if i.whole else i.name in names
+
+    taken = taken_imports(tree, reached)
+    put_module_before(tree, taken, module)
+    if taken:
+        Unfolding(module, {i.path: None if i.whole else i.name for i in taken}).visit(tree)
 
 
 def rewrites_module(

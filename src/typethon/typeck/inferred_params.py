@@ -18,7 +18,8 @@ from typethon.middle.types import (
     holds_loans,
     show,
 )
-from typethon.syntax.astutil import bound_names, called_name, every_arg, free_name
+from typethon.syntax.astutil import called_name, every_arg, free_name
+from typethon.syntax.scopes import bound_names
 from typethon.syntax.walk import walk
 from typethon.typeck.context import CheckContext
 

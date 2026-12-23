@@ -1,12 +1,14 @@
 import ast
 import sys
-from collections.abc import Container, Iterable
+from collections.abc import Iterable
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
+from typethon.lowering.keywords import matched_call
 from typethon.middle.natives import Native
 from typethon.middle.program import CallTarget, Extern, Intrinsic, Rewrite
 from typethon.middle.types import BOOL, BYTES, FLOAT, INT, STR, Mode, TupleT, Type, show
+from typethon.syntax.arguments import Parameters
 from typethon.syntax.astutil import called_method, placed, string_literal, write_as
 from typethon.typeck.context import CheckContext
 
@@ -55,12 +57,6 @@ def byte_order(node: ast.expr | None) -> int:
     )
 
 
-def demand(e: ast.Call, given: Container[str], names: Iterable[str], what: str) -> None:
-    missing = next((name for name in names if name not in given), None)
-    if missing is not None:
-        raise error_at(e, Code.INVALID_ARGUMENTS, f"{what} is missing argument `{missing}`")
-
-
 class NumberMethods(CheckContext):
     calls: dict[ast.Call, CallTarget]
     arguments: dict[ast.Call, list[ast.expr]]
@@ -94,8 +90,7 @@ class NumberMethods(CheckContext):
                 Code.INVALID_ARGUMENTS,
                 f"{what} takes two positional arguments, and `signed` by keyword, as CPython's does",
             )
-        given = self.keyword_values(e, names, what, 2)
-        demand(e, given, names[:1], what)
+        given = matched_call(e, Parameters(names, 2, required=names[:1]), what).given
         order = placed(ast.Constant(byte_order(given.get("byteorder"))), e)
         signed = given.get("signed") or placed(ast.Constant(False), e)
         self.arguments[e] = [given[names[0]], order, signed]

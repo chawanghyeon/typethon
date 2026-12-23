@@ -1,5 +1,7 @@
 import ast
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Container, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from enum import Enum
 from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
@@ -9,17 +11,76 @@ from typethon.syntax.astutil import is_none, placed, starred
 Given = TypeVar("Given")
 
 
+class MismatchKind(Enum):
+    TOO_MANY = "too many"
+    MISSING = "missing"
+    UNKNOWN = "unknown name"
+    TWICE = "given twice"
+    SPREAD = "`**` with nothing to take it"
+
+
+@dataclass(frozen=True)
+class Mismatch:
+    kind: MismatchKind
+    at: ast.expr
+    name: str = ""
+
+
+@dataclass(frozen=True)
+class Parameters:
+    names: Sequence[str]
+    positional: int | None = None
+    required: Sequence[str] = ()
+    only: Sequence[str] = ()
+    takes_extra: bool = False
+    takes_keywords: bool = False
+
+    @property
+    def by_position(self) -> Sequence[str]:
+        return self.names[: self.positional]
+
+
+@dataclass(frozen=True)
+class Bound:
+    given: dict[str, ast.expr]
+    extra: list[ast.expr]
+    keywords: list[ast.keyword]
+
+
+def missing_argument(call: ast.Call, given: Container[str], required: Iterable[str]) -> Mismatch | None:
+    name = next((name for name in required if name not in given), None)
+    return None if name is None else Mismatch(MismatchKind.MISSING, call, name)
+
+
+def bind(call: ast.Call, params: Parameters) -> Bound | Mismatch:
+    extra = call.args[len(params.by_position) :]
+    if extra and not params.takes_extra:
+        return Mismatch(MismatchKind.TOO_MANY, extra[0])
+    given = dict(zip(params.by_position, call.args, strict=False))
+    keywords: list[ast.keyword] = []
+    for kw in call.keywords:
+        if kw.arg is not None and kw.arg in params.names and kw.arg not in params.only:
+            if kw.arg in given:
+                return Mismatch(MismatchKind.TWICE, kw.value, kw.arg)
+            given[kw.arg] = kw.value
+        elif params.takes_keywords:
+            keywords.append(kw)
+        elif kw.arg is None:
+            return Mismatch(MismatchKind.SPREAD, kw.value)
+        else:
+            return Mismatch(MismatchKind.UNKNOWN, kw.value, kw.arg)
+    return missing_argument(call, given, params.required) or Bound(given, extra, keywords)
+
+
 def given_arguments(node: ast.Call, params: Sequence[str], label: str) -> dict[str, ast.expr]:
-    found = dict(zip(params, node.args, strict=False))
-    if len(node.args) > len(params) or starred(node.args):
+    found = bind(node, Parameters(params))
+    if starred(node.args) or (isinstance(found, Mismatch) and found.kind is MismatchKind.TOO_MANY):
         raise error_at(node, Code.INVALID_ARGUMENTS, f"`{label}` takes at most {len(params)} arguments")
-    for kw in node.keywords:
-        if kw.arg is None:
-            raise error_at(kw.value, Code.INVALID_ARGUMENTS, f"`{label}` takes its arguments written out, not `**`")
-        if kw.arg not in params or kw.arg in found:
-            raise error_at(kw.value, Code.INVALID_ARGUMENTS, f"`{label}` has no parameter `{kw.arg}` to give here")
-        found[kw.arg] = kw.value
-    return found
+    if isinstance(found, Bound):
+        return found.given
+    if found.kind is MismatchKind.SPREAD:
+        raise error_at(found.at, Code.INVALID_ARGUMENTS, f"`{label}` takes its arguments written out, not `**`")
+    raise error_at(found.at, Code.INVALID_ARGUMENTS, f"`{label}` has no parameter `{found.name}` to give here")
 
 
 def by_position(params: Iterable[tuple[ast.arg, ast.expr | None]], given: Iterable[Given]) -> dict[str, Given]:

@@ -8,8 +8,8 @@ from typing import TypeVar
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.models.types import expand, joined, nullable_member
+from typethon.syntax.annotation_parts import annotated_parts
 from typethon.syntax.astutil import (
-    annotated_parts,
     field_name,
     generic_name,
     head_name,

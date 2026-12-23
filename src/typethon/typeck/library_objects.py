@@ -7,7 +7,6 @@ from typethon.syntax.astutil import is_place, method_call, named, part_of, yield
 from typethon.typeck.context import CheckContext
 
 CONTAINED = {"deque": "items", "Counter": "counts", "OrderedDict": "data", "defaultdict": "data"}
-VIEWS = ("keys", "values", "items")
 
 
 def iterated_field(node: ast.FunctionDef) -> str | None:

@@ -3,7 +3,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from typethon.middle.types import Type
-from typethon.syntax.astutil import all_placed, hide_locals
+from typethon.syntax.astutil import all_placed
+from typethon.syntax.scopes import hide_locals
 from typethon.syntax.walk import walk
 
 MADE = "ttw__"
@@ -48,6 +49,10 @@ def built(source: str, at: ast.AST) -> list[ast.stmt]:
         renamed(node)
     hide_locals(tree)
     return all_placed(tree, at)
+
+
+def indented(texts: list[str], depth: int = 1) -> list[str]:
+    return ["    " * depth + line if line else line for text in texts for line in text.split("\n")]
 
 
 @dataclass(frozen=True)

@@ -24,8 +24,10 @@ from typethon.diagnostics.errors import (
     syntax_span,
 )
 from typethon.resolve.project_rename import Binding, Names, Renamer, Unit
-from typethon.syntax.astutil import assigned_names, bound_in, keep_written, placed
+from typethon.syntax.astutil import assigned_names, keep_written, placed
 from typethon.syntax.import_forms import module_reads
+from typethon.syntax.imports import Imported, imported_by
+from typethon.syntax.scopes import bound_in
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import constant, members
 from typethon.validate.generator_types import validate_generator
@@ -143,17 +145,6 @@ def restored_c(code: str, renames: dict[str, str]) -> str:
         return reworded(ESCAPED_WORD, literal.group(), renames)
 
     return C_LITERAL.sub(words, code)
-
-
-def bound_name(alias: ast.alias) -> str:
-    return alias.asname or alias.name.partition(".")[0]
-
-
-def imported_local(node: ast.Import | ast.ImportFrom, alias: ast.alias) -> tuple[str, tuple[str, ...]]:
-    if isinstance(node, ast.ImportFrom):
-        return alias.asname or alias.name, (node.module or "", alias.name)
-    local = bound_name(alias)
-    return local, (alias.name,) if alias.asname else (local,)
 
 
 class Loader:
@@ -405,18 +396,17 @@ class Loader:
         outside = [a for a in node.names if not self.is_project(a.name)]
         if outside:
             self.hoist(unit, node if len(outside) == len(node.names) else placed(ast.Import(outside), node))
-        for alias in node.names:
-            if self.is_project(alias.name):
-                module = self.import_module(alias.name, node)
-                local = bound_name(alias)
-                self.bind(unit, local, Binding(module.key if alias.asname else local), node, typing)
+        for i in imported_by(node):
+            if self.is_project(i.module):
+                module = self.import_module(i.module, node)
+                self.bind(unit, i.local, Binding(module.key if i.aliased else i.local), node, typing)
 
     def hoist(self, unit: Unit, node: ast.Import | ast.ImportFrom) -> None:
         unit.imported.update(a.name for a in node.names)
         if isinstance(node, ast.ImportFrom) and node.module == "__future__":
             return
-        for alias in node.names:
-            local, target = imported_local(node, alias)
+        for i in imported_by(node):
+            local, target = i.local, (i.bound,) if i.whole else (i.module, i.name)
             if self.locals.setdefault(local, target) != target:
                 raise error_at(
                     node,
@@ -435,11 +425,11 @@ class Loader:
             self.hoist_from(unit, node)
             return
         module = self.import_module(self.absolute(unit, node), node)
-        for alias in node.names:
-            if alias.name == "*":
+        for i in imported_by(node):
+            if i.name == "*":
                 self.star(unit, module, node, typing)
             else:
-                self.take(unit, module, alias, node, typing)
+                self.take(unit, module, i, typing)
 
     def hoist_from(self, unit: Unit, node: ast.ImportFrom) -> None:
         kept = [a for a in node.names if not (node.module == "typing" and a.name == "TYPE_CHECKING")]
@@ -450,15 +440,15 @@ class Loader:
                 unit, node if len(kept) == len(node.names) else placed(ast.ImportFrom(node.module, kept, 0), node)
             )
 
-    def take(self, unit: Unit, module: Unit, alias: ast.alias, node: ast.ImportFrom, typing: bool) -> None:
-        bound = module.namespace.get(alias.name)
+    def take(self, unit: Unit, module: Unit, i: Imported, typing: bool) -> None:
+        bound = module.namespace.get(i.name)
         if bound is None:
-            bound = self.submodule(module, alias.name, node)
+            bound = self.submodule(module, i.name, i.statement)
         if bound is None and module.broken:
             return
         if bound is None or (bound.typing_only and not typing):
-            raise self.missing(module, alias.name, node)
-        self.bind(unit, alias.asname or alias.name, bound, node, typing)
+            raise self.missing(module, i.name, i.statement)
+        self.bind(unit, i.path, bound, i.statement, typing)
 
     def submodule(self, module: Unit, name: str, node: ast.AST) -> Binding | None:
         key = f"{module.key}.{name}"
@@ -477,7 +467,7 @@ class Loader:
     def star(self, unit: Unit, module: Unit, node: ast.ImportFrom, typing: bool) -> None:
         names = module.exports if module.exports is not None else [n for n in module.namespace if public(n)]
         for name in names:
-            self.take(unit, module, ast.alias(name), node, typing)
+            self.take(unit, module, Imported(node, ast.alias(name)), typing)
 
     def finish_typing(self) -> None:
         while self.typing_imports:

@@ -8,7 +8,7 @@ from typing import TypeVar
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.middle.decimals import decimal_text
-from typethon.middle.natives import Native, renamed
+from typethon.middle.natives import Native, indented, renamed
 from typethon.middle.regex_compile import Regex, compile_regex
 from typethon.middle.types import BOOL, INT, STR
 from typethon.middle.web_model import HANDLERS, flag_of, flag_words, pydantic_version
@@ -37,13 +37,13 @@ from typethon.syntax.astutil import (
     called_method,
     empty_set,
     generic_name,
-    hide_locals,
     is_docstring,
     placed,
     subscripts,
     tree_text,
     union_parts,
 )
+from typethon.syntax.scopes import hide_locals
 from typethon.syntax.walk import copied, walk
 
 HELPER_ERROR = """
@@ -122,10 +122,6 @@ def immutable(annotation: ast.expr) -> bool:
 def parameter_type(annotation: ast.expr) -> str:
     text = tree_text(annotation)
     return text if immutable(annotation) else f"own[{text}]"
-
-
-def indented(lines: list[str]) -> list[str]:
-    return [f"    {line}" for line in lines]
 
 
 def given_text(f: FieldDecl) -> str:

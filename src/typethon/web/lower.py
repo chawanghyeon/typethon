@@ -18,7 +18,6 @@ from typethon.middle.web_model import (
     WebApp,
 )
 from typethon.syntax.astutil import (
-    ScopeMap,
     after_imports,
     anchor_of,
     called_name,
@@ -37,6 +36,7 @@ from typethon.syntax.astutil import (
     tree_text,
     with_return,
 )
+from typethon.syntax.scopes import ScopeMap
 from typethon.syntax.walk import copied, walk
 from typethon.web.classify import embeds_body, flat_body
 from typethon.web.generators import streamed_route

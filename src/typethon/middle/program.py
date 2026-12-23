@@ -770,10 +770,6 @@ class Func:
         return sum(p.kind is ParamKind.POSITIONAL for p in self.params)
 
     @property
-    def packed(self) -> str | None:
-        return next((p.name for p in self.params if p.kind is ParamKind.PACKED), None)
-
-    @property
     def dispatchable(self) -> bool:
         method = self.name.rpartition(".")[2]
         plain = (

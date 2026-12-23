@@ -7,8 +7,6 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.middle.program import EnumTool
 from typethon.syntax.astutil import (
-    NameMap,
-    Shadowing,
     called_name,
     is_class_in,
     is_docstring,
@@ -20,6 +18,7 @@ from typethon.syntax.astutil import (
     source_at,
     written_call,
 )
+from typethon.syntax.scopes import NameMap, Shadowing
 from typethon.validate.class_shape import class_parts, plain_enum_kind
 
 KEPT_DUNDERS = ("__str__", "__init__")

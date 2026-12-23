@@ -1,6 +1,6 @@
 import ast
 
-from typethon.middle.natives import built
+from typethon.middle.natives import built, indented
 from typethon.stdlib.sql.tables import Column, Table, function_name, index_ddl, ordered, table_ddl
 
 IMPORTS = "from typing import Self\nfrom typethon import inout\n"
@@ -54,10 +54,6 @@ SESSION = "session: Session"
 NOT_FOUND = "No row was found when one() was called"
 SEVERAL = "Multiple rows were found when exactly one was required"
 PICKS = ("first", "one", "one_or_none")
-
-
-def indented(lines: list[str], by: int) -> list[str]:
-    return [" " * by + line if line else line for line in lines]
 
 
 def value_of(c: Column, owner: str) -> str:
@@ -145,7 +141,7 @@ def delete_method(t: Table) -> list[str]:
 
 def method_nodes(t: Table) -> list[ast.stmt]:
     lines = [*add_method(t), "", *refresh_method(t), "", *delete_method(t)]
-    shell = "class SqlShell:\n" + "\n".join(indented(lines, 4))
+    shell = "class SqlShell:\n" + "\n".join(indented(lines))
     [made] = built(shell, t.node)
     assert isinstance(made, ast.ClassDef)
     return made.body

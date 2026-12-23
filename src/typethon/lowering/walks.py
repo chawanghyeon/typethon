@@ -8,11 +8,11 @@ from typethon.syntax.astutil import (
     assigning,
     called_method,
     is_docstring,
-    is_moded,
     loaded,
     named,
     names_of,
 )
+from typethon.syntax.contracts import OWN, mode_of
 from typethon.syntax.walk import walk
 
 RECEIVERS = ("self", "cls")
@@ -21,9 +21,7 @@ ALIAS = "alias"
 
 def borrowed_parameter(arg: ast.arg) -> bool:
     ann = arg.annotation
-    if ann is None or arg.arg in RECEIVERS:
-        return False
-    return not is_moded(ann) or named(ann.value, ("inout",))
+    return ann is not None and arg.arg not in RECEIVERS and mode_of(ann) != OWN
 
 
 def walks_from(value: ast.expr, name: str) -> bool:

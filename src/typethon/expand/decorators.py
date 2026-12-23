@@ -3,25 +3,21 @@ from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
+from typethon.syntax.annotation_parts import annotated_parts
 from typethon.syntax.astutil import (
-    Comprehension,
-    annotated_parts,
     assigned_target,
     attributes_in,
     bare_constant,
-    bound_names,
     called_name,
     called_on,
     declaring,
     definition_names,
     fixed_parameters,
     functions_by_name,
-    global_names,
     is_literal,
     keyword_defaults,
     named,
     only_positional,
-    parameter_names,
     placed,
     plain_names,
     positional_defaults,
@@ -32,6 +28,8 @@ from typethon.syntax.astutil import (
     untaken,
     without_names,
 )
+from typethon.syntax.imports import Imported, drop_imports
+from typethon.syntax.scopes import Comprehension, bound_names, global_names, parameter_names
 from typethon.syntax.substitution import Replaced, scope_names
 from typethon.syntax.walk import copied, walk
 
@@ -573,7 +571,7 @@ class Expander:
         gone = {name for s in removed for name in read_names(s)}
         self.tree.body = [s for s in self.tree.body if all(s is not r for r in removed)]
         self.tree.body = [s for s in self.tree.body if not self.unused_type(s, gone)]
-        self.prune_imports()
+        drop_imports(self.tree, self.unused_import)
 
     def referenced(self, name: str, skip: ast.stmt) -> bool:
         for stmt in self.tree.body:
@@ -588,16 +586,9 @@ class Expander:
         specified = isinstance(stmt, ast.Assign) and called_name(stmt.value) == "ParamSpec"
         return name is not None and (specified or name in gone) and not self.referenced(name, stmt)
 
-    def prune_imports(self) -> None:
-        body: list[ast.stmt] = []
-        for stmt in self.tree.body:
-            if isinstance(stmt, ast.ImportFrom) and stmt.module in DROPPED_IMPORTS:
-                dropped = DROPPED_IMPORTS[stmt.module]
-                stmt.names = [a for a in stmt.names if a.name not in dropped or self.referenced(a.name, stmt)]
-                if not stmt.names:
-                    continue
-            body.append(stmt)
-        self.tree.body = body
+    def unused_import(self, i: Imported) -> bool:
+        dropped = () if i.whole else DROPPED_IMPORTS.get(i.module, ())
+        return i.name in dropped and not self.referenced(i.name, i.statement)
 
 
 def type_form(value: ast.expr) -> bool:

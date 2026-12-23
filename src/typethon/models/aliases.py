@@ -3,7 +3,8 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.models.fields import HOOK_NAMES
-from typethon.syntax.astutil import assigned_name, called_name, generic_name, named, subscripts
+from typethon.syntax.annotation_parts import is_annotated
+from typethon.syntax.astutil import assigned_name, called_name, named, subscripts
 from typethon.syntax.walk import copied, walk
 
 Aliases = dict[str, ast.Subscript]
@@ -12,7 +13,7 @@ Aliases = dict[str, ast.Subscript]
 def alias_of(node: ast.stmt) -> tuple[str, ast.Subscript] | None:
     name = assigned_name(node)
     value = node.value if isinstance(node, ast.Assign) else None
-    if name is None or not isinstance(value, ast.Subscript) or generic_name(value) != "Annotated":
+    if name is None or not is_annotated(value):
         return None
     return (name, value) if any(called_name(p) in HOOK_NAMES for p in subscripts(value)[1:]) else None
 
@@ -33,8 +34,7 @@ def take_aliases(tree: ast.Module) -> Aliases:
 def swapped(annotation: ast.expr, aliases: Aliases) -> ast.expr:
     if named(annotation, aliases):
         return copied(aliases[annotation.id])
-    wraps = isinstance(annotation, ast.Subscript) and generic_name(annotation) == "Annotated"
-    parts = annotation.slice if wraps else None
+    parts = annotation.slice if is_annotated(annotation) else None
     if isinstance(parts, ast.Tuple) and parts.elts:
         parts.elts[0] = swapped(parts.elts[0], aliases)
     return annotation

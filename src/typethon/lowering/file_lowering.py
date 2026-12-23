@@ -3,9 +3,9 @@ from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.middle.system import dotted
 from typethon.syntax.astutil import (
     called_method,
+    dotted_name,
     joined_text,
     loaded,
     named,
@@ -31,7 +31,7 @@ def hidden_stream(name: str) -> str:
 
 
 def stream_name(e: ast.Attribute) -> str | None:
-    path = dotted(e)
+    path = dotted_name(e)
     name = "" if path is None else path.removeprefix("sys.")
     return name if name != path and name in STREAMS else None
 

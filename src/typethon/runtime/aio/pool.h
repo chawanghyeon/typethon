@@ -34,7 +34,7 @@ static bool tt_pool_submit(tt_job *job, void (*fn)(void *), void *arg, tt_task *
         tt_loop_oserror(rc);
         return false;
     }
-    *job = (tt_job){.fn = fn, .arg = arg, .task = task, .state = TT_JOB_QUEUED, .owned = job->owned};
+    *job = (tt_job){.fn = fn, .arg = arg, .task = task, .state = TT_JOB_QUEUED};
     job->all_next = tt_jobs_all;
     tt_jobs_all = job;
     pthread_mutex_lock(&tt_pool_lock);
@@ -44,12 +44,6 @@ static bool tt_pool_submit(tt_job *job, void (*fn)(void *), void *arg, tt_task *
     pthread_cond_signal(&tt_pool_work);
     pthread_mutex_unlock(&tt_pool_lock);
     return true;
-}
-
-static void tt_block_on_thread(void (*fn)(void *), void *arg, tt_task *task) {
-    tt_job *job = tt_alloc(sizeof(tt_job));
-    *job = (tt_job){.owned = true};
-    if (!tt_pool_submit(job, fn, arg, task)) tt_free(job);
 }
 
 static bool tt_job_poll(tt_job *job, void (*fn)(void *), void *arg, tt_task *task) {
@@ -88,7 +82,6 @@ static void tt_jobs_forget(tt_task *task) {
             continue;
         }
         *link = job->all_next;
-        if (job->owned) tt_free(job);
     }
 }
 
@@ -112,7 +105,6 @@ static void tt_jobs_reap(void) {
         while (*link != job) link = &(*link)->all_next;
         *link = job->all_next;
         job->state = TT_JOB_REAPED;
-        if (job->owned) tt_free(job);
         if (task) tt_task_notify(task);
     }
 }

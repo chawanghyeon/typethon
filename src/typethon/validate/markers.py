@@ -9,7 +9,6 @@ from typethon.syntax.astutil import (
     decorated_by,
     field_name,
     in_order,
-    is_moded,
     is_none,
     loaded,
     named,
@@ -18,6 +17,7 @@ from typethon.syntax.astutil import (
     tree_text,
     unquoted,
 )
+from typethon.syntax.contracts import mode_of
 from typethon.syntax.walk import copied, walk
 from typethon.validate.class_shape import changes_self, is_field, linear_order, members, type_annotations
 
@@ -321,7 +321,7 @@ def erase_markers(node: ast.ClassDef, known: dict[str, ast.ClassDef], markers: M
 
 def bound_protocol(ann: ast.expr, protocols: set[str], type_vars: dict[str, ast.Assign]) -> ast.expr:
     inner = unquoted(ann)
-    if is_moded(inner):
+    if isinstance(inner, ast.Subscript) and mode_of(inner) is not None:
         inner.slice = bound_protocol(inner.slice, protocols, type_vars)
         return inner
     if not named(inner, protocols):

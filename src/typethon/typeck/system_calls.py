@@ -2,8 +2,9 @@ import ast
 
 from typethon.diagnostics.errors import Code, error_at, help_only
 from typethon.middle.program import SystemFn
-from typethon.middle.system import SYSTEM_MODULES, Arg, Entry, default_of, dotted, label, lookup, result
+from typethon.middle.system import SYSTEM_MODULES, Arg, Entry, default_of, label, lookup, result
 from typethon.middle.types import ListT, Type, shares, show
+from typethon.syntax.astutil import dotted_name
 from typethon.typeck.context import CheckContext
 
 SYSTEM_HELP = {
@@ -14,7 +15,7 @@ SYSTEM_HELP = {
 
 class SystemCalls(CheckContext):
     def system_root(self, f: ast.Attribute) -> str | None:
-        path = dotted(f)
+        path = dotted_name(f)
         root = path.partition(".")[0] if path else ""
         return root if root in SYSTEM_MODULES else None
 
@@ -26,7 +27,7 @@ class SystemCalls(CheckContext):
         return not local and root not in self.module.constants and root not in self.module.temporal
 
     def system_call(self, e: ast.Call, f: ast.Attribute) -> Type:
-        path, root = dotted(f), self.system_root(f)
+        path, root = dotted_name(f), self.system_root(f)
         assert path is not None and root is not None
         if root not in self.module.systems:
             raise error_at(f, Code.MISSING_IMPORT, f"`{path}` is used without `import {root}`", self.import_fix(root))

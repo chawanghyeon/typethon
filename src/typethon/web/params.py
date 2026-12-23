@@ -32,10 +32,9 @@ from typethon.middle.types import (
 from typethon.middle.url_types import is_url
 from typethon.middle.web_model import Constraints, Dependency, ModelField, ParamKind, RouteParam, SecurityScheme, WebApp
 from typethon.models.fields import WRITTEN_TABLE, text_keyed
-from typethon.syntax.annotation_parts import written_members
+from typethon.syntax.annotation_parts import annotated_layer, written_members
 from typethon.syntax.astutil import (
     annotated_fields,
-    bound_arguments,
     called_name,
     defines,
     has_yield,
@@ -43,6 +42,7 @@ from typethon.syntax.astutil import (
     is_none,
     is_number,
     keyword_defaults,
+    keyword_values,
     literal_type_name,
     name_attribute,
     own_nodes,
@@ -325,7 +325,7 @@ def united(e: ast.Subscript, unit: Unit) -> Type:
 
 
 def annotated(e: ast.Subscript, unit: Unit) -> Type:
-    return field_type(subscripts(e)[0], unit)
+    return field_type(annotated_layer(e)[0], unit)
 
 
 def literal_type(e: ast.Subscript, unit: Unit) -> Type:
@@ -574,7 +574,7 @@ class Literals:
         if not isinstance(made, ast.Call) or not isinstance(cls, ast.ClassDef) or any(map(defines, cls.body)):
             return None
         defaults = {arg.arg: value for arg, value in class_signature(cls)}
-        given = bound_arguments(defaults, made)
+        given = dict(zip(defaults, made.args, strict=False)) | keyword_values(made)
         return given.get(e.attr) or defaults.get(e.attr)
 
     def enum_member(self, e: ast.Attribute) -> ast.expr | None:
@@ -630,8 +630,7 @@ def marker(e: ast.expr, unit: Unit) -> Marker | None:
 def split_annotated(ann: ast.expr, unit: Unit) -> tuple[ast.expr, list[ast.expr]]:
     ann = unquoted(ann)
     if isinstance(ann, ast.Subscript) and unit.imports.qualified(ann.value) in ANNOTATED:
-        parts = subscripts(ann)
-        return parts[0], parts[1:]
+        return annotated_layer(ann)
     return ann, []
 
 

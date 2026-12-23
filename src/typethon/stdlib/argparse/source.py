@@ -13,7 +13,6 @@ from typethon.stdlib.argparse.collect import (
     CONV_INT,
     CONV_PATH,
     CONV_STR,
-    MODES,
     PLAIN_SPEC,
     Collected,
     FuncRef,
@@ -21,6 +20,7 @@ from typethon.stdlib.argparse.collect import (
     fail,
 )
 from typethon.stdlib.argparse.run import ERRORS, OPTIONS, SCAN, TOKEN, TYPES, VALUES
+from typethon.syntax.contracts import MODES
 
 KINDS: dict[type, int] = {
     argparse._StoreAction: 0,

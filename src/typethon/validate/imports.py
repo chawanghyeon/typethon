@@ -15,6 +15,7 @@ from typethon.middle.datetimes import TEMPORAL_IMPORTS
 from typethon.middle.decimals import DECIMAL_IMPORTS
 from typethon.middle.system import REJECTED, SYSTEM_MODULES
 from typethon.middle.types import KEY_KINDS
+from typethon.syntax.imports import Imported, imported_by
 from typethon.syntax.walk import walk
 
 HASH_MODULES = ("hashlib", "hmac", "secrets", "base64")
@@ -108,7 +109,7 @@ UNTYPED_ADVICE = (
 )
 
 
-def importable(module: str | None, name: str) -> bool:
+def importable(module: str, name: str) -> bool:
     return (module, name) in ALLOWED_IMPORTS | TEMPORAL_IMPORTS | LOWERED_IMPORTS
 
 
@@ -132,21 +133,24 @@ def deprecated_alias(node: ast.AST, name: str, fix: Fix) -> CompileError:
     return error_at(node, Code.DEPRECATED_ALIAS, f"`typing.{name}` is deprecated since Python 3.9 (PEP 585)", fix)
 
 
+def provided_plainly(i: Imported) -> bool:
+    return not i.whole and not i.aliased and importable(i.module, i.name)
+
+
 def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module) -> CompileError:
-    module_name = node.module if isinstance(node, ast.ImportFrom) else None
-    names = [(module_name, a) for a in node.names]
-    module, alias = next((m, a) for m, a in names if not importable(m, a.name) or a.asname is not None)
-    if alias.asname is not None:
-        return renamed_import(node, alias)
-    if isinstance(node, ast.ImportFrom) and module == "typing" and alias.name in DEPRECATED_ALIASES:
-        fix = without_alias(node, alias, tree, DEPRECATED_ALIASES[alias.name])
-        return deprecated_alias(node, alias.name, fix)
-    found = f"{module}.{alias.name}" if module else alias.name
-    root = (module or alias.name).partition(".")[0]
+    refused = next(i for i in imported_by(node) if not provided_plainly(i))
+    if refused.aliased:
+        return renamed_import(node, refused.alias)
+    module, name = "" if refused.whole else refused.module, refused.name
+    if isinstance(node, ast.ImportFrom) and module == "typing" and name in DEPRECATED_ALIASES:
+        fix = without_alias(node, refused.alias, tree, DEPRECATED_ALIASES[name])
+        return deprecated_alias(node, name, fix)
+    found = f"{module}.{name}" if module else name
+    root = (module or name).partition(".")[0]
     if root in REJECTED:
         return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{root}`: {REJECTED[root]}")
-    if module is not None and (module, alias.name) in UNSUPPORTED_IMPORTS:
-        reason = UNSUPPORTED_IMPORTS[module, alias.name]
+    if (module, name) in UNSUPPORTED_IMPORTS:
+        reason = UNSUPPORTED_IMPORTS[module, name]
         return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`: {reason}")
     names = [f"`{n}`" for m, n in sorted(ALLOWED_IMPORTS | TEMPORAL_IMPORTS | LOWERED_IMPORTS) if m == module]
     modules = [
@@ -174,15 +178,12 @@ def misplaced_no_return(node: ast.AST, name: str) -> CompileError:
 
 
 def imported(node: ast.stmt) -> str | None:
-    if isinstance(node, ast.Import) and len(node.names) == 1 and node.names[0].asname is None:
-        return node.names[0].name
-    return None
+    found = imported_by(node)
+    return found[0].module if len(found) == 1 and found[0].whole and not found[0].aliased else None
 
 
 def is_allowed_import(node: ast.stmt) -> bool:
-    return isinstance(node, ast.ImportFrom) and all(
-        importable(node.module, a.name) and a.asname is None for a in node.names
-    )
+    return isinstance(node, ast.ImportFrom) and all(map(provided_plainly, imported_by(node)))
 
 
 REFUSED_BUILTINS = {
