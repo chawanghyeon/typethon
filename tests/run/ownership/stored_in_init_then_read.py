@@ -15,6 +15,7 @@ class Decoder:
     def __init__(self, name: str, lengths: own[list[tuple[int, int]]]) -> None:
         self.name: str = name
         self.lengths: list[tuple[int, int]] = lengths
+        lengths = self.lengths
         self.table: list[int] = table_of(lengths)
         self.counts: list[int] = [0] * 4
         for size, _ in lengths:
@@ -31,8 +32,10 @@ class Config:
 class Server:
     def __init__(self, config: own[Config], extra: own[list[str]]) -> None:
         self.config: Config = config
+        config = self.config
         self.sizes: list[int] = [len(path) for path in config.paths]
         self.extra: list[str] | None = extra
+        extra = self.extra
         self.limit: int = config.limits.get("open", 0) + len(extra)
 
     def shown(self) -> str:
@@ -42,6 +45,7 @@ class Server:
 class Link:
     def __init__(self, before: own[Config | None], text: str) -> None:
         self.before: Config | None = before
+        before = self.before
         self.text: str = f"{text} after {before}"
         self.known: bool = before is not None
 
@@ -52,6 +56,7 @@ class Holder:
 
     def keep(self: inout[Self], config: own[Config | None]) -> None:
         self.last = config
+        config = self.last
         print("kept", config)
 
 

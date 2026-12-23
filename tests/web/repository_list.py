@@ -31,7 +31,9 @@ class Repo:
     async def add(self: inout[Self], data: ItemBase) -> Item:
         item = Item(id=self._next, name=data.name, price=data.price, created_at=1000 - self._next * 7 % 5)
         self._next += 1
-        self._items[item.id] = item
+        key = item.id
+        self._items[key] = item
+        item = self._items[key]
         return item
 
     async def get(self, item_id: int) -> Item | None:

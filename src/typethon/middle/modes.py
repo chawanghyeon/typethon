@@ -1,7 +1,7 @@
 import ast
 from dataclasses import dataclass, field
 
-from typethon.diagnostics.errors import CHANGING_COPY, Span, span_of
+from typethon.diagnostics.errors import CHANGING_COPY, Span
 from typethon.middle.contracts import relatives
 from typethon.middle.program import INIT, Func, Program, RefMode
 from typethon.middle.special import SPECIAL
@@ -21,10 +21,6 @@ class Wanted:
     changing: dict[Site, str] = field(default_factory=dict)
     refused: set[str] = field(default_factory=set)
     failed: set[str] = field(default_factory=set)
-    borrowing: set[tuple[str, str]] = field(default_factory=set)
-    owning: set[tuple[str, str]] = field(default_factory=set)
-    reread: set[Span] = field(default_factory=set)
-    broken: set[str] = field(default_factory=set)
 
     def add(self, other: "Wanted") -> None:
         for name in vars(self):
@@ -40,10 +36,6 @@ class Modes:
     refused: set[str] = field(default_factory=set)
     changing: dict[Site, str] = field(default_factory=dict)
     fixed: set[str] = field(default_factory=set)
-    borrowing: set[tuple[str, str]] = field(default_factory=set)
-    owning: set[tuple[str, str]] = field(default_factory=set)
-    reread: set[Span] = field(default_factory=set)
-    moved: set[Span] = field(default_factory=set)
     relying: dict[str, str] = field(default_factory=dict)
 
     def lent_by(self, func: str) -> RefMode:
@@ -86,16 +78,9 @@ class Modes:
         hooks = {name for m in prog.models.values() for name in hook_names(m)}
         for func in [name for name in self.lending if name in hooks or not self.may_lend(name, prog)]:
             self.refuse(func)
-        self.reread |= wanted.reread
-        for func, name in wanted.borrowing:
-            self.borrowing |= slots(prog.funcs[func], name)
-        for func, name in wanted.owning:
-            self.owning |= slots(prog.funcs[func], name) & self.borrowing
         self.inferred |= wanted.modes
         self.lend_on()
         if self.state() == before:
-            broken = [prog.funcs[func].node for func in wanted.broken]
-            self.moved |= {span for span in self.reread if any(holds(node, span) for node in broken)}
             self.fixed |= {
                 written_name(func)
                 for func in wanted.failed
@@ -145,15 +130,6 @@ class Modes:
         plain = not (func.generator or (func.receiver and len(relatives(name, prog)) > 1))
         method = name.rpartition(".")[2]
         return plain and name != INIT and method not in KEPT
-
-
-def holds(node: ast.AST, span: Span) -> bool:
-    outer = span_of(node)
-    return outer.line <= span.line and span.end_line <= outer.end_line
-
-
-def slots(func: Func, name: str) -> set[tuple[str, str]]:
-    return {(func.name, key) for key, var in func.vars.items() if var.name == name}
 
 
 def written_name(func: str) -> str:

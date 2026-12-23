@@ -587,7 +587,9 @@ class Assignments(CheckContext):
         if annot is not None:
             return False
         named = self.named_variable(value)
-        referenced = named is not None and not immutable(named.type) and self.is_reference(value)
+        referenced = self.is_view(value) or (
+            named is not None and not immutable(named.type) and self.is_reference(value)
+        )
         return self.borrowable(value, False) or referenced or self.is_stored(value)
 
     def is_stored(self, value: ast.expr) -> bool:
@@ -619,8 +621,6 @@ class Assignments(CheckContext):
         t = declared if declared is not None or inner is None else inner if set(found) == {inner} else OptT(inner)
         if t is None or immutable(t) or any(got not in (t, present(t), NONE) for got in found):
             self.own_slot(target)
-        if lent_empty(t):
-            self.current().lent.add(self.bindings.key(target))
         if isinstance(value, ast.IfExp):
             self.read_as(value, t)
         self.bind_borrow(target, value, t)
@@ -684,37 +684,33 @@ class Assignments(CheckContext):
         return callee is None or callee.lends is RefMode.NEVER or lent_empty(callee.returned)
 
     def borrow(self, target: ast.Name, value: ast.expr, var: Var | None) -> None:
-        self.check_borrowed(target, value, var)
-        t = self.expr(value, var.type if var else None, Mode.READ)
-        if var is not None and t != var.type:
-            raise mismatch(value, t, target.id, var.type)
-        self.bind_borrow(target, value, t)
+        declared = None if var is None else var.type
+        t = self.borrowed_or_made(target, value, declared)
+        if declared is not None and t not in (declared, present(declared)):
+            raise mismatch(value, t, target.id, declared)
+        self.bind_borrow(target, value, declared or t)
+
+    def borrowed_or_made(self, target: ast.Name, value: ast.expr, declared: Type | None) -> Type:
+        if declared is not None and isinstance(value, ast.IfExp):
+            raise error_at(
+                target,
+                Code.BORROWED_MUTATION,
+                f"`{target.id}` borrows {STORED}",
+                help_only("give the new value another name"),
+            )
+        if declared is not None and self.made_here(value):
+            return self.stored_value(value, present(declared))
+        if isinstance(value, ast.Name) and self.is_reference(value):
+            self.alias(target, value)
+        return self.expr(value, declared, Mode.READ)
 
     def bind_borrow(self, target: ast.Name, value: ast.expr, t: Type) -> None:
         self.kill_paths(set(), {self.path_key(leaf) for leaf in leaves(value)})
         if self.variable(target)[1] is None:
             self.declare(self.current(), target, Kind.BORROW, t)
+        if lent_empty(t):
+            self.current().lent.add(self.bindings.key(target))
         self.types[target] = t
-
-    def check_borrowed(self, target: ast.Name, value: ast.expr, var: Var | None) -> None:
-        key, lent = self.bindings.key(target), self.lends(value)
-        lent_names = self.current().lent
-        if var is not None and (key in lent_names) != (lent and self.lends_optional(value)):
-            raise self.rebinds_borrow(target, var, "a value stored in a dict" if key in lent_names else STORED)
-        if lent:
-            lent_names |= {key} if self.lends_optional(value) else set()
-        elif isinstance(value, ast.Name) and self.is_reference(value):
-            self.alias(target, value)
-        elif not (self.is_member(value) or self.lends_default(value)):
-            raise self.rebinds_borrow(target, var, STORED)
-
-    def rebinds_borrow(self, target: ast.Name, var: Var | None, what: str) -> CompileError:
-        return error_at(
-            target,
-            Code.BORROWED_MUTATION,
-            f"`{target.id}` borrows {what}",
-            help_only("give the new value another name"),
-        )
 
     def require_unfrozen(self, e: ast.expr) -> None:
         for node in access_path(e):

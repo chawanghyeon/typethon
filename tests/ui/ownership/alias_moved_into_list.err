@@ -1,0 +1,10 @@
+error[moved-value]: `xs` is used after it was moved
+ --> alias_moved_into_list.py:6:14
+  |
+6 |         ys = xs
+  |              ^^
+7 |         print([ys])
+  |                -- moved here
+  = help: keep a copy: `xs.copy()` (unsafe fix)
+
+1 error

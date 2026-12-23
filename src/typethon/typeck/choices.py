@@ -6,11 +6,9 @@ from typing import Protocol
 
 from typethon.diagnostics.errors import Diagnostics, Mark, Span
 from typethon.lowering.closures import Lifted
-from typethon.middle.modes import Modes
-from typethon.middle.program import FIELD_LOCAL, Func
+from typethon.middle.program import Func
 from typethon.middle.types import Type
 from typethon.syntax.walk import walk
-from typethon.validate.syntax import Module
 
 
 class Again(Exception):
@@ -32,14 +30,8 @@ class Choices:
         return name in self.borrowing - self.owning
 
 
-def first_choices(func: str, modes: Modes) -> Choices:
-    borrowing = {name for owner, name in modes.borrowing if owner == func and not name.startswith(FIELD_LOCAL)}
-    return Choices(borrowing, {name for owner, name in modes.owning if owner == func})
-
-
 class Facts(Protocol):
     choices: Choices
-    module: Module
     checked: set[str]
     funcs: dict[str, Func]
     lifted: dict[str, Lifted]
@@ -56,7 +48,7 @@ class Start:
 
 
 def check_until_settled(facts: Facts, func: Func, check: Callable[[Func], None]) -> None:
-    outer, facts.choices = facts.choices, first_choices(func.name, facts.module.modes)
+    outer, facts.choices = facts.choices, Choices()
     held = {name: copy(value) for name, value in vars(func).items() if name != "node"}
     start = Start(held, set(facts.checked), set(facts.funcs), facts.errors.mark())
     try:

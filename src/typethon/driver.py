@@ -183,7 +183,7 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     check_function_rules(module, errors)
     module.modes = modes
     fresh = Fresh()
-    stores = Stores(fresh, modes.reread - modes.moved, reads_among(module.classes))
+    stores = Stores(fresh, reads_among(module.classes))
     for func in functions(module):
         stores.settle(func.body)
         walk_parameters(func, fresh)
@@ -195,6 +195,7 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     fill_schemas(prog, errors)
     prog.web = web
     prog.regexes = regexes
+    prog.stored = stores.found
     prog.sqlite = sqlite
     prog.email = emails
     prog.drops_defaults |= web is not None and any(s.flags.exclude_defaults for s in web.specs)

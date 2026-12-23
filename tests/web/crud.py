@@ -38,7 +38,9 @@ async def create_item(item: ItemIn) -> Item:
             raise HTTPException(status_code=409, detail="Item exists")
     counter[0] += 1
     created = Item(id=counter[0], name=item.name, price=item.price, tags=item.tags)
-    db[created.id] = created
+    key = created.id
+    db[key] = created
+    created = db[key]
     return created
 
 
@@ -70,6 +72,7 @@ async def patch_item(item_id: int, patch: ItemPatch) -> Item:
     changes = patch.model_dump(exclude_unset=True)
     stored = db[item_id].model_copy(update=changes)
     db[item_id] = stored
+    stored = db[item_id]
     return stored
 
 

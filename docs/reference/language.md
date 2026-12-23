@@ -33,10 +33,11 @@ if __name__ == "__main__":
 
 - One variable owns each value. `b = a` moves the value when `a` is not used again, and otherwise makes `b` borrow it, so
   both names show one object, as in CPython. A value put into a list, a dict, an object or an `own` parameter moves, so
-  `rows = [a]` followed by a use of `a` is rejected. After `d[k] = a`, `self.last = a` or `rows.append(a)` as a statement,
-  later uses of `a` in that block borrow the value from where it was stored, so `db[item.id] = item` followed by
-  `return item` works as in CPython, until the container changes. Copies are spelled as in CPython and are always
-  independent: `str(s)` for a string, `xs.copy()` for a
+  `rows = [a]` followed by a use of `a` is rejected. After `d[k] = a`, `self.last = a` or `rows.append(a)` the
+  container owns the value, so to go on with the same object the program reads it back: `a = d[k]`, `a = self.last` or
+  `a = rows[-1]`. `check --fix` writes that line, and puts a key that reads `a` in a variable first, so
+  `db[item.id] = item` becomes `key = item.id`, `db[key] = item` and `item = db[key]`. Copies are spelled as in CPython
+  and are always independent: `str(s)` for a string, `xs.copy()` for a
   list or dict whose elements are `int`, `float`, `bool`, `str` or tuples of them, and `copy.deepcopy(x)` after
   `import copy` for everything else. The compiler rejects `.copy()` where CPython would share inner objects, and
   every move error names the copy that fits the type.
@@ -56,6 +57,9 @@ if __name__ == "__main__":
   element in place, and then `xs` or `obj` cannot be read either until `x`'s last use, as with Rust's
   `let x = &mut xs[i]`. A name that borrows can borrow another place later, or hold `None`:
   `best: Item | None = None` followed by `best = row` in a loop, and `x = xs[0] if xs else None`, borrow.
+  It can also take a new value: after `item = d.get(k)`, `if item is None: item = Item(k)` keeps the new object in a
+  hidden variable of the function, and `item` names either. A name that holds a new value can be stored or returned,
+  and one that borrows cannot; where the paths differ, the error asks for a copy.
   A conditional that gives a place on one path and a new value on the other, such as
   `found = names[key] if key in names else []`, `row = cache.get(k) or load(k)`,
   `config = given if given is not None else Config()` or `best = items[0] if items else Item("none", 0)`, keeps the

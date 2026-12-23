@@ -1,7 +1,7 @@
 error[moved-value]: `xs` is used after it was moved
   --> use_after_move_by_assign.py:21:10
    |
-19 |     ys = xs
+20 |     take(ys)
    |          -- moved here
 21 |     grow(xs)
    |          ^^

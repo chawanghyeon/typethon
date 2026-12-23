@@ -21,6 +21,7 @@ from typethon.middle.types import (
     joined_literal,
 )
 from typethon.syntax.astutil import (
+    assigned_target,
     assigned_value,
     called,
     compared_pair,
@@ -158,16 +159,15 @@ class Narrowing(CheckContext):
         if self.bindings.key(e) in self.poisoned:
             raise CompileError()
 
-    def narrow_stored(self, s: ast.Assign, read_back: ast.expr | None) -> None:
-        key, declared = self.path_key(s.targets[0]), self.types.get(s.targets[0])
-        if key is None or declared is None:
+    def narrow_stored(self, s: ast.Assign | ast.AnnAssign) -> None:
+        target, value = assigned_target(s), s.value
+        key, declared = (None, None) if target is None else (self.path_key(target), self.types.get(target))
+        if key is None or declared is None or value is None:
             return
         if declared == JSONV:
-            self.narrow(self.same_value(key, s.value))
+            self.narrow(self.same_value(key, value))
             return
-        given = self.types.get(read_back) if read_back is not None else None
-        present = given is not None and given != NONE and not isinstance(given, OptT)
-        got = declared.inner if present and isinstance(declared, OptT) else self.types.get(s.value)
+        got = self.types.get(value)
         if got is not None and got in members(declared):
             self.narrow({key: got, f"{key}{ASSIGNED}": got})
 

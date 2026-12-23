@@ -1,6 +1,5 @@
 from collections.abc import Set as AbstractSet
-from dataclasses import fields, replace
-from typing import TypeVar, cast
+from dataclasses import replace
 
 from typethon.middle.program import FIELD_LOCAL, INIT, KEY_LOCAL
 from typethon.middle.types import Kind, immutable, is_copy
@@ -10,7 +9,6 @@ from typethon.mir.body import (
     Body,
     Copy,
     Delete,
-    Deref,
     Drop,
     Local,
     LocalDecl,
@@ -19,17 +17,13 @@ from typethon.mir.body import (
     Place,
     Ref,
     RefKind,
-    Rvalue,
     Statement,
     Terminator,
     Use,
     lent_to_change,
-    node_places,
     written,
 )
-
-Node = TypeVar("Node", bound=Statement | Terminator)
-Parts = Copy | Move | Rvalue | Statement | Terminator
+from typethon.mir.rewrite import reads_through, through
 
 
 def given(node: Statement | Terminator) -> Operand | None:
@@ -70,25 +64,6 @@ def holds_copies(decl: LocalDecl) -> bool:
     return plain and bool(decl.name) and not (decl.name or "").startswith((FIELD_LOCAL, KEY_LOCAL))
 
 
-def through(part: object, held: AbstractSet[Local]) -> object:
-    if isinstance(part, Place):
-        return Place(part.local, (Deref(), *part.projection)) if part.local in held else part
-    if isinstance(part, tuple):
-        return tuple(through(p, held) for p in part)
-    if not isinstance(part, Parts):
-        return part
-    if isinstance(part, Move) and part.place.local in held:
-        return Copy(cast(Place, through(part.place, held)))
-    return replace(part, **{f.name: through(getattr(part, f.name), held) for f in fields(part) if f.init})
-
-
-def reads_through(node: Node, held: AbstractSet[Local]) -> Node:
-    places, target = node_places(node)
-    if held.isdisjoint(p.local for p in [*places, *([] if target is None else [target])]) or isinstance(node, Delete):
-        return node
-    return cast(Node, through(node, held))
-
-
 def lending(body: Body, owned: list[Statement], held: AbstractSet[Local]) -> list[Statement]:
     out: list[Statement] = []
     for k, node in enumerate(owned):
@@ -100,9 +75,9 @@ def lending(body: Body, owned: list[Statement], held: AbstractSet[Local]) -> lis
             assert source is not None
             if isinstance(given(node), Move):
                 out.pop()
-            out.append(Assign(target, Ref(cast(Place, through(source, held)), RefKind.SHARED), node.span))
+            out.append(Assign(target, Ref(through(source, held), RefKind.SHARED), node.span))
         else:
-            out.append(reads_through(node, held))
+            out.append(reads_through(node, held, shared=True))
     return out
 
 
@@ -120,7 +95,7 @@ class SharedValues:
             self.body.locals[local] = lent if local in self.held else decl
         for block, owned in zip(self.body.blocks, self.owned, strict=True) if self.decls else []:
             block.statements = lending(self.body, owned.statements, self.held)
-            block.terminator = reads_through(owned.terminator, self.held)
+            block.terminator = reads_through(owned.terminator, self.held, shared=True)
 
     def copy(self, locals_of: AbstractSet[Local]) -> None:
         self.held -= locals_of

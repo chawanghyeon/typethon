@@ -5,6 +5,6 @@ error[moved-value]: `err` is used after it was moved
    |                   --- moved here
 17 |     print(err.name, len(errors))
    |           ^^^^^^^^
-   = help: keep a copy: `copy.deepcopy(err)` (unsafe fix)
+   = help: go on with the stored one: `err = errors[-1]` (safe fix)
 
 1 error

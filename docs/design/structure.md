@@ -261,7 +261,7 @@ what a body suggested about a signature. These readings of the six rules are dec
 | today's table | one-pass form |
 |---|---|
 | `taking`, `lent` | an immutable value is copied where a borrow would conflict; the borrow report lists the copies, `mir/copies.py` places them |
-| `borrowing`, `owning` | the checker records `Use.BIND`; `mir/locals.py` picks the form of the local by the table below |
+| `borrowing`, `owning` | the checker records `Use.BIND`; `mir/pointers.py` picks the form of the local by the table below |
 | `optional` | `x = None` opens a type that the next assignments settle before the first use; otherwise the error writes `x: T \| None = None` |
 | `unstable` | a loop head drops the narrowing of each name the loop assigns |
 | `computed` | an expression needed twice always goes through a temporary |
@@ -308,12 +308,12 @@ B1 is first. B2 to B6 run together, where B2 leaves the files of B5 and B6 to th
 | B2 contracts by hand in the compiler's own typethon source, `inout` and `own` (p, four agents) | `library/`; preludes in `stdlib/`; those in `web/` and `models/`; generators such as `models/source.py` | nothing | same C; no learned mode for a library name | done: C of 1,852 of 1,861 programs unchanged, the rest differ in line numbers, one copy less and the order of temporaries |
 | B3 `shared` settled in the borrow checker (p) | `mir/borrowck.py`, `mir/effects.py` | `shared` | same C, run count | done: same C |
 | B4 temporaries for repeated reads (p) | `lowering/unpacking.py`, `choices.py`, `lower.py`, `stores.py` | `computed`, `Lowered.doubled` | `tests/run`, `bench/run.py` | done without a temporary for every repeated read: only where a class of the program defines the operator, so C is unchanged |
-| B5 a route's writer chosen after types (p) | `web/handlers.py`, `collect.py`, `program.py`, `typeck/web_calls.py` | `reshaped` | `tests/web` | todo |
-| B6 `TypedDict` in the checker, `update` as field stores (p) | `typeck/typed_dict_calls.py`, `models/typed_dicts.py`, `middle/typed_keys.py` | `keyed`, its rewrite before types | 17 files that use it | todo |
+| B5 a route's writer chosen after types (p) | `web/handlers.py`, `collect.py`, `program.py`, `typeck/web_calls.py` | `reshaped` | `tests/web` | done |
+| B6 `TypedDict` in the checker, `update` as field stores (p) | `typeck/typed_dict_calls.py`, `models/typed_dicts.py`, `middle/typed_keys.py` | `keyed`, its rewrite before types | 17 files that use it | done |
 | B7 parse and join once | `driver.py`, `resolve/project.py` | file reads inside the loops | same C, time | todo |
 | B8 `optional` and `unstable` in one pass | new `typeck/choices.py`; `typeck/assignments.py`, `typeck/narrow.py` | 4 tables | `tests/run/optionals`, `tests/ui/optionals` | done: `optional`, `unstable`, `loose` and `strict` live in `typeck/choices.py`, and one that grows checks that function again, not the program |
 | B9 an immutable value is a copy to the checker and a reference in MIR where nothing changes it | `typeck/assignments.py`, `loops.py`, new `mir/sharing.py`, `mir/check_bodies.py` | `taking`, `lent`, `LoopKind.COPIED`, `own_copies` | `tests/run/ownership`, sanitizers, `bench/run.py` | done: 272 s of CPU for all programs instead of 295 s, no text copied that was not before; a body whose borrow is in the way of a change is borrow-checked again, without the front end |
-| B10 borrow or own by the table of section 5 | new `mir/locals.py`; `typeck/assignments.py`, `mir/build*.py` | `borrowing`, `owning` | the same, and `tests/fuzz` | todo |
+| B10 borrow or own by the table of section 5, and the edit for a use after a store | new `mir/pointers.py`; `mir/check_bodies.py`, `lowering/stores.py`, `mir/conflicts.py`, `typeck/assignments.py` | `borrowing`, `owning`, `moved`, `reread` | the same, and `tests/fuzz` | done: decided for each function in MIR without another front-end run; `print([ys])` after `ys = xs` with `xs` still used is now an error, as `print([xs])` is |
 
 ### Part C: shared tables and the interface
 

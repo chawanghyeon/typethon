@@ -1,8 +1,0 @@
-error[borrowed-mutation]: `first` borrows a field or a list element
- --> branch_borrow_then_own_used_after.py:6:9
-  |
-6 |         first = ["z"]
-  |         ^^^^^
-  = help: give the new value another name
-
-1 error

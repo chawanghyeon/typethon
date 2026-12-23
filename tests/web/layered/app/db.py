@@ -8,7 +8,9 @@ counter: list[int] = [0]
 def add(item: own[Item]) -> Stored:
     counter[0] += 1
     stored = Stored(id=counter[0], item=item)
-    items[stored.id] = stored
+    key = stored.id
+    items[key] = stored
+    stored = items[key]
     return stored
 
 

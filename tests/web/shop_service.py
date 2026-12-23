@@ -44,7 +44,9 @@ class Repo:
 
     async def add(self: inout[Self], data: ItemBase) -> Item:
         item = Item(**data.model_dump())
-        self._items[item.id] = item
+        key = item.id
+        self._items[key] = item
+        item = self._items[key]
         return item
 
     async def get(self, item_id: UUID) -> Item | None:

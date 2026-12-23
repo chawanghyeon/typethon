@@ -16,8 +16,8 @@ def look(xs: list[int]) -> int:
     return len(xs)
 def main() -> None:
     xs = [1]
-    ys = xs.copy()
-    take(ys)
+    ys = xs
+    take(xs.copy())
     grow(xs)
 
 

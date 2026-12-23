@@ -205,9 +205,6 @@ def dotted_name(e: ast.expr) -> str | None:
     return None if owner is None else f"{owner}.{e.attr}"
 
 
-READ_BACK = "read_back"
-
-
 def read_as(nodes: Iterable[ast.AST], name: str) -> list[ast.Name]:
     return [n for n in nodes if isinstance(n, ast.Name) and n.id == name]
 
@@ -858,3 +855,11 @@ def imports_by_name(tree: ast.Module, name: str) -> bool:
 
 def any_alias(tree: ast.Module, kind: type[ast.Import | ast.ImportFrom], name: str) -> bool:
     return any(isinstance(s, kind) and any(a.name == name for a in s.names) for s in tree.body)
+
+
+@dataclass(frozen=True)
+class Stored:
+    statement: ast.stmt
+    target: ast.expr
+    keys: list[ast.expr]
+    appended: bool

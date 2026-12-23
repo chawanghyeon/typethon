@@ -318,6 +318,7 @@ class Checker(
             raises=self.raises,
             catches=self.catches,
             exports=self.module.exports,
+            executable=self.module.executable,
             exceptions=self.exceptions,
             thrown=self.thrown,
             postponed=self.module.postponed,

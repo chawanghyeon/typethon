@@ -11,6 +11,8 @@ from typethon.diagnostics.errors import (
     help_only,
     readonly_fix,
     readonly_value,
+    span_of,
+    within,
 )
 from typethon.middle.contracts import KEEPS, contract_fix
 from typethon.middle.modes import Wanted
@@ -81,6 +83,7 @@ from typethon.mir.conflicts import (
     copy_fix,
     effect_conflict,
     holder_fix,
+    read_back,
     run_again,
 )
 from typethon.mir.dataflow import Liveness, join_reached, reverse_postorder, solve, states_after, states_before
@@ -90,8 +93,6 @@ from typethon.mir.effects import (
     Node,
     Roots,
     Running,
-    assigns,
-    nodes,
     passes_on,
     results,
 )
@@ -328,6 +329,9 @@ class BorrowChecker:
         self.effects = effects
         self.finished = False
         self.copied: set[Local] = set()
+        self.used_after: set[Local] = set()
+        self.moved_out: set[Local] = set()
+        self.refused: Local | None = None
         self.wanted = Wanted()
         self.returning = results(body)
         self.receiver: Local | None = None
@@ -382,7 +386,7 @@ class BorrowChecker:
                 effects.roots | effects.lending,
                 self.views,
                 {loan.id for loan in self.loans if loan.place.local in self.views},
-                self.closing,
+                self.closing | refs,
                 self.through_references(),
             ),
         )
@@ -479,46 +483,17 @@ class BorrowChecker:
                 try:
                     self.check(stmt, state, self.active(reach[k], live[k]))
                 except CompileError:
-                    self.want_named(stmt)
+                    self.refused = defined(stmt) if isinstance(stmt, Assign) else None
                     raise
 
     def made_calls(self) -> list[Call]:
         return [block.terminator for block in self.body.blocks if isinstance(block.terminator, Call)]
 
-    def hands_on(self, s: Assign, reached: set[Local]) -> bool:
-        given = {op.place.local for op in rvalue_operands(s.rvalue) if isinstance(op, Move)}
-        return passes_on(s.rvalue) and bool(given & reached) and set(s.place.projection) <= {HELD_VALUE}
-
-    def want_borrows(self, local: Local) -> None:
-        for s in assigns(self.body):
-            moves = [op for op in rvalue_operands(s.rvalue) if isinstance(op, Move) and op.place == Place(local)]
-            if moves:
-                self.want_named(s)
-                self.wanted.reread |= {op.span for op in moves if op.span is not None and self.stored_from(s)}
-
-    def stored_from(self, s: Assign) -> bool:
-        reached = self.reached_from(s)
-        if any((self.body.locals[local].name or "").startswith(FIELD_LOCAL) for local in reached):
-            return True
-        for node in nodes(self.body):
-            stores = isinstance(node, Call) and node.callee in (Intrinsic.DICT_SET, Intrinsic.APPEND)
-            stores = stores or (isinstance(node, Assign) and bool(node.place.projection))
-            if stores and any(isinstance(op, Move) and op.place.local in reached for op in node_operands(node)):
-                return True
-        return False
-
-    def reached_from(self, s: Assign) -> set[Local]:
-        if not passes_on(s.rvalue) or not set(s.place.projection) <= {HELD_VALUE}:
-            return set()
-        reached, size = {s.place.local}, 0
-        while size < len(reached):
-            size = len(reached)
-            reached |= {other.place.local for other in assigns(self.body) if self.hands_on(other, reached)}
-        return reached
-
-    def want_named(self, node: Statement | Terminator) -> None:
-        locals_of = [self.body.locals[local] for local in self.reached_from(node)] if isinstance(node, Assign) else []
-        self.wanted.borrowing |= {(self.body.name, d.name) for d in locals_of if d.kind is Kind.LOCAL and d.name}
+    def stored_fix(self, reason: Reason, name: str, span: Span) -> Fix | None:
+        stored = self.effects.prog.stored.get(reason.notes[0].span) if reason.code is Code.MOVED_VALUE else None
+        if stored is None or within(span, span_of(stored.statement)):
+            return None
+        return read_back(self.effects.prog.funcs[self.body.name].node, stored, name)
 
     def name(self, local: Local) -> str:
         return self.body.locals[local].text
@@ -721,7 +696,7 @@ class BorrowChecker:
     def require_init(self, place: Place, uninit: Unset, span: Span, written: bool = False) -> None:
         reason = uninit.reason(place.local)
         if reason is not None:
-            self.want_borrows(place.local)
+            self.used_after.add(place.local)
             notes = tuple(
                 Note(n.span, f"{n.message}, in the previous iteration") if n.span == span else n for n in reason.notes
             )
@@ -729,7 +704,7 @@ class BorrowChecker:
             text = f"`{name}` {reason.text}"
             if reason is UNASSIGNED and name.startswith(FIELD_LOCAL):
                 text = f"field `{name}` is not assigned on every path of `__init__`"
-            raise error_in(span, reason.code, text, notes, reason.fix)
+            raise error_in(span, reason.code, text, notes, self.stored_fix(reason, name, span) or reason.fix)
         for part, why in uninit.parts.items():
             if (nested(part, place) and not (written and part == place)) or (nested(place, part) and not written):
                 text = place_text(self.body, part, self.fields)
@@ -776,7 +751,7 @@ class BorrowChecker:
         name = self.name(place.local)
         fix = copy_fix(copy_call(place_type(self.body, place, self.fields), name), op.span, "copy it")
         if decl.kind is Kind.BORROW:
-            self.wanted.owning.add((self.body.name, decl.name or ""))
+            self.moved_out.add(place.local)
             message = f"cannot move out of `{name}`; it borrows a field or a list element"
             raise error_in(where, Code.MOVE_OUT_OF_BORROW, message, fix=fix)
         if decl.kind is Kind.READ:

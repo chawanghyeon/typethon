@@ -13,7 +13,8 @@ class Failure(Exception):
 def main() -> None:
     errors: list[Exception] = []
     err = Failure("a")
-    errors.append(copy.deepcopy(err))
+    errors.append(err)
+    err = errors[-1]
     print(err.name, len(errors))
 
 

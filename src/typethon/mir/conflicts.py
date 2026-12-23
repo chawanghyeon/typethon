@@ -1,7 +1,8 @@
 import ast
 from enum import Enum
 
-from typethon.diagnostics.errors import Applicability, Edit, Fix, Note, Span, help_only, span_of, within
+from typethon.diagnostics.errors import Applicability, Edit, Fix, Note, Span, help_only, span_of, within, written_after
+from typethon.middle.program import KEY_LOCAL
 from typethon.middle.types import BoxFnT, ClassT, ClosureT, CoroT, FnT, Kind, copy_call, holds_loans
 from typethon.mir.body import (
     Assign,
@@ -18,7 +19,7 @@ from typethon.mir.body import (
     written,
 )
 from typethon.mir.loans import Loan
-from typethon.syntax.astutil import IMPURE, impure, source_text
+from typethon.syntax.astutil import IMPURE, Stored, impure, source_text
 from typethon.syntax.walk import walk
 
 
@@ -86,18 +87,50 @@ def made_at(body: Body, holder: Local) -> list[Span]:
     ]
 
 
-def unused_name(func: ast.AST) -> str:
+def unused_names(func: ast.AST, count: int) -> list[str]:
     used = {vars(n).get("id") or vars(n).get("arg") for n in walk(func)}
-    names = ["key", *(f"key{i}" for i in range(2, len(used) + 3))]
-    return next(name for name in names if name not in used)
+    names = ["key", *(f"key{i}" for i in range(2, len(used) + count + 2))]
+    return [name for name in names if name not in used][:count]
+
+
+def shares_line(func: ast.AST, stmt: ast.stmt) -> bool:
+    beside = [n for n in walk(func) if isinstance(n, ast.stmt) and n.lineno == stmt.lineno and n is not stmt]
+    return any(not (isinstance(n, ast.Assign) and names_key(n.targets[0])) for n in beside)
+
+
+def names_key(target: ast.expr) -> bool:
+    return isinstance(target, ast.Name) and target.id.startswith(KEY_LOCAL)
+
+
+def read_back(func: ast.AST, stored: Stored, name: str) -> Fix | None:
+    stmt, keys = stored.statement, stored.keys
+    if shares_line(func, stmt):
+        return None
+    named = {id(key): ast.Name(text, ast.Load()) for key, text in zip(keys, unused_names(func, len(keys)), strict=True)}
+    indent = " " * stmt.col_offset
+    start = Span(stmt.lineno, stmt.col_offset, stmt.lineno, stmt.col_offset, span_of(stmt).file)
+    first = "".join(f"{named[id(key)].id} = {source_text(key)}\n{indent}" for key in keys)
+    line = f"{name} = {source_text(settled_place(stored.target, named))}{'[-1]' if stored.appended else ''}"
+    edits = [Edit(start, first)] if keys else []
+    edits += [Edit(span_of(key), named[id(key)].id) for key in keys]
+    edits.append(written_after(stmt, f"\n{indent}{line}"))
+    return Fix(f"go on with the stored one: `{line}`", Applicability.SAFE, tuple(edits))
+
+
+def settled_place(target: ast.expr, named: dict[int, ast.Name]) -> ast.expr:
+    if isinstance(target, ast.Attribute):
+        return ast.Attribute(settled_place(target.value, named), target.attr, ast.Load())
+    if isinstance(target, ast.Subscript):
+        key = named.get(id(target.slice), target.slice)
+        return ast.Subscript(settled_place(target.value, named), key, ast.Load())
+    return target
 
 
 def moved_before(func: ast.AST, stmt: ast.stmt, key: ast.expr, name: str) -> tuple[Edit, ...]:
     at = span_of(key)
-    beside = [n for n in walk(func) if isinstance(n, ast.stmt) and n.lineno == stmt.lineno]
     calls = [span_of(n) for n in walk(stmt) if isinstance(n, IMPURE)]
     apart = [call for call in calls if not within(call, at) and not within(at, call)]
-    if len(beside) > 1 or apart or not isinstance(stmt, ONE_LINE):
+    if shares_line(func, stmt) or apart or not isinstance(stmt, ONE_LINE):
         return ()
     start = Span(stmt.lineno, stmt.col_offset, stmt.lineno, stmt.col_offset, at.file)
     return Edit(start, f"{name} = {source_text(key)}\n{' ' * stmt.col_offset}"), Edit(at, name)
@@ -113,7 +146,7 @@ def key_first(body: Body, func: ast.AST, holder: Local, span: Span, movable: boo
     key, stmt = keys[-1], around[-1]
     if any(within(at, span_of(key)) or not within(at, span_of(stmt)) for at in made):
         return None
-    name, skipped = unused_name(func), any(isinstance(n, SKIPPING) for n in parts)
+    name, skipped = unused_names(func, 1)[0], any(isinstance(n, SKIPPING) for n in parts)
     edits = moved_before(func, stmt, key, name) if movable and not skipped else ()
     message = f"keep the key in a variable first: `{name} = {source_text(key)}`"
     return Fix(message, Applicability.UNSAFE if edits else Applicability.DISPLAY, edits)

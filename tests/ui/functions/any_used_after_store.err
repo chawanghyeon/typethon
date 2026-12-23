@@ -14,7 +14,7 @@ error[moved-value]: `tags` is used after it was moved
    |                    ---- moved here
 16 |     print(data, tags)
    |                 ^^^^
-   = help: keep a copy: `copy.deepcopy(tags)` (unsafe fix)
+   = help: go on with the stored one: `tags = data['tags']` (safe fix)
 
 error[moved-value]: `row` is used after it was moved
   --> any_used_after_store.py:23:17
@@ -23,7 +23,7 @@ error[moved-value]: `row` is used after it was moved
    |                 --- moved here
 23 |     print(rows, row)
    |                 ^^^
-   = help: keep a copy: `copy.deepcopy(row)` (unsafe fix)
+   = help: go on with the stored one: `row = rows[-1]` (safe fix)
 
 error[moved-value]: `data` is used after it was moved
   --> any_used_after_store.py:31:22

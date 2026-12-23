@@ -343,6 +343,7 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
             self.calls[e] = t
             return t
         if e in self.assembled:
+            self.kill_paths({self.path_key(a) for a in e.args}, set())
             for a in e.args:
                 self.expr(a, None, Mode.OWN)
         else:

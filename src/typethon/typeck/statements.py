@@ -52,7 +52,6 @@ from typethon.middle.types import (
     wrapped_by,
 )
 from typethon.syntax.astutil import (
-    READ_BACK,
     access_path,
     all_leaves,
     assigned_target,
@@ -112,8 +111,7 @@ class Statements(CheckContext):
         self.initializing = outer
         if isinstance(s, ast.Assign | ast.AnnAssign):
             self.kill_assigned([s])
-        if isinstance(s, ast.Assign):
-            self.narrow_stored(s, vars(s).get(READ_BACK))
+            self.narrow_stored(s)
 
     def builds_value(self, s: ast.stmt) -> bool:
         func = self.current()

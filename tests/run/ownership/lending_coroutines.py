@@ -19,6 +19,7 @@ class Store:
     async def add(self: inout[Self], key: int, name: str) -> Item:
         item = Item(name, 1.0, [name])
         self.rows[key] = item
+        item = self.rows[key]
         return item
 
     async def get(self, key: int) -> Item | None:

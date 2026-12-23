@@ -25,6 +25,7 @@ def keep(n: int) -> int:
     made = chain(n)
     made.next = None
     KEPT.append(made)
+    made = KEPT[-1]
     made.n += 1
     return made.n
 

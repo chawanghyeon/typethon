@@ -1,6 +1,6 @@
 # moved-value
 
-Putting a list, dict, set or object into another container or object, or passing it to an `own` parameter, moves it: the old name no longer holds it. In CPython both places would hold the same object, so typethon asks for a copy where the value is still needed. `ys = xs` alone does not move a value that is used again: both names then show one object.
+Putting a list, dict, set or object into another container or object, or passing it to an `own` parameter, moves it: the old name no longer holds it. In CPython both places would hold the same object, so typethon asks for a copy where the value is still needed. After `d[k] = item`, `self.last = item` or `rows.append(item)`, `check --fix` goes on with the same object instead: it writes `item = d[k]`, `item = self.last` or `item = rows[-1]` on the next line. `ys = xs` alone does not move a value that is used again: both names then show one object.
 
 ## Rejected
 

@@ -355,7 +355,7 @@ class FuncEmitter:
         if isinstance(rv, Ref) and rv.view is not None:
             self.emit(f"{dest} = {self.viewed_ref(rv.view, *self.place(rv.place))};")
         elif isinstance(rv, Ref):
-            self.emit(f"{dest} = &{self.place(rv.place)[0]};")
+            self.emit(f"{dest} = {self.reference(stmt.place, rv.place)};")
         elif isinstance(rv, Lookup):
             table, t = self.place(rv.place)
             self.emit(f"{dest} = tt_lend_{mangle(t)}(&{table}, {self.operand(rv.key)});")
@@ -365,6 +365,14 @@ class FuncEmitter:
             self.literal(dest, rv.ty, rv.operands)
         else:
             self.emit(f"{dest} = {self.rvalue(rv)};")
+
+    def reference(self, dest: Place, lent: Place) -> str:
+        source, t = self.place(lent)
+        if dest.projection or not self.body.locals[dest.local].nullable or not isinstance(t, OptT):
+            return f"&{source}"
+        if self.body.locals[lent.local].nullable and lent.projection == (Deref(),):
+            return self.var(lent.local)
+        return f"{source}.has ? {'' if is_boxed(t, self.boxed) else '&'}{source}.val : NULL"
 
     def freed(self, place: Place, text: str, ty: Type) -> str:
         if self.body.locals[place.local].borrowing:

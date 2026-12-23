@@ -22,4 +22,5 @@ async def upsert_item(
     else:
         item = {"name": name, "size": size}
         items[item_id] = item
+        item = items[item_id]
         return JSONResponse(status_code=status.HTTP_201_CREATED, content=item)

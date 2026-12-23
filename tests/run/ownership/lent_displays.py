@@ -40,7 +40,7 @@ def looped() -> None:
         for i in range(n):
             xs = [i]
         ys = xs
-        print([ys])
+        print([ys.copy()])
     for x in [[1], [2]]:
         row = [x]
         print(row)

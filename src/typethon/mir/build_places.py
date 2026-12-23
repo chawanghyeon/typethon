@@ -110,11 +110,6 @@ class PlaceBuilder(RaiseBuilder):
             self.push(Assign(held, Aggregate(decl.ty, ()), where))
         elif self.prog.uses.get(value) is Mode.OWN:
             self.push(Assign(held, Ref(Place(self.hold_new(value, where)), kind), where))
-        elif decl.nullable and isinstance(self.prog.types[value], OptT) and value not in self.prog.lookups:
-            place = self.place(value)
-            has, inner = Copy(place.project(Field("has"))), Ref(place.project(Field("val")), kind)
-            none = Assign(held, Aggregate(decl.ty, ()), where)
-            self.diamond(has, lambda: self.push(Assign(held, inner, where)), lambda: self.push(none), where)
         else:
             self.borrow_stored(value, held, kind, where)
 

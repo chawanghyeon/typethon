@@ -26,7 +26,9 @@ class Desk:
 
     def put(self: inout[Self]) -> int:
         item = Item(7)
-        self.rows[self.free] = item
+        key = self.free
+        self.rows[key] = item
+        item = self.rows[key]
         item.n += 1
         return item.n
 
@@ -34,12 +36,16 @@ class Desk:
 def main() -> None:
     table: dict[int, Item] = {}
     item = Item(1)
-    table[key(3)] = item
+    key2 = key(3)
+    table[key2] = item
+    item = table[key2]
     item.n += 1
     print(item, table)
     groups: dict[int, list[Item]] = {1: []}
     other = Item(5)
-    groups[key(1)].append(other)
+    key3 = key(1)
+    groups[key3].append(other)
+    other = groups[key3][-1]
     other.n += 1
     print(other, groups)
     desk = Desk()
