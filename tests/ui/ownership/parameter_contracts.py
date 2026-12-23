@@ -10,7 +10,7 @@ class Box:
         self.items.append(n)
 
 
-def push(row, n):
+def push(row: list[int], n: int) -> None:
     row.append(n)
 
 

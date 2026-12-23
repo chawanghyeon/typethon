@@ -3,7 +3,7 @@ from heapq import heappush
 
 class Box:
     def __init__(self, n: int) -> None:
-        self.n = n
+        self.n: int = n
 
 
 def main() -> None:

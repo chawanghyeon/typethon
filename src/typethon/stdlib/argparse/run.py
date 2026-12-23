@@ -66,15 +66,15 @@ class _argp_Run:
             self.seen.append(0)
             self.occ.append(row)
             self.last.append("")
-        self.prog = prog
+        self.prog: str = prog
 
 
 class _argp_Scan:
     def __init__(self, parser: int, argv: list[str], positionals: list[int]) -> None:
-        self.parser = parser
+        self.parser: int = parser
         self.argv: list[str] = [a for a in argv]
         self.positionals: list[int] = [a for a in positionals]
-        self.pattern = ""
+        self.pattern: str = ""
         self.hits: list[_argp_Hit] = []
         self.hit_at: list[int] = []
         self.extras: list[str] = []
@@ -84,15 +84,15 @@ class _argp_Scan:
 
 class _argp_Cluster:
     def __init__(self, hit: _argp_Hit) -> None:
-        self.action = hit.action
-        self.option = hit.option
-        self.sep = hit.sep
-        self.has_arg = hit.has_arg
-        self.arg = hit.arg
+        self.action: int = hit.action
+        self.option: str = hit.option
+        self.sep: str = hit.sep
+        self.has_arg: bool = hit.has_arg
+        self.arg: str = hit.arg
         self.acts: list[int] = []
         self.args: list[list[str]] = []
         self.options: list[str] = []
-        self.stop = 0
+        self.stop: int = 0
 
     def push(self: inout[Self], args: own[list[str]]) -> None:
         self.acts.append(self.action)
@@ -113,7 +113,7 @@ class _argp_Cluster:
 
 class _argp_Matcher:
     def __init__(self, pattern: str) -> None:
-        self.pattern = pattern
+        self.pattern: str = pattern
         self.chars: list[str] = []
         self.lows: list[int] = []
         self.highs: list[int] = []

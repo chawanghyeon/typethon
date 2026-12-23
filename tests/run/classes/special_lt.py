@@ -1,7 +1,7 @@
 class Version:
     def __init__(self, major: int, minor: int) -> None:
-        self.major = major
-        self.minor = minor
+        self.major: int = major
+        self.minor: int = minor
 
     def __lt__(self, other: "Version") -> bool:
         if self.major != other.major:

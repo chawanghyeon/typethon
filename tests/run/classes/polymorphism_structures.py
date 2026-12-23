@@ -37,8 +37,8 @@ class Tagged(Leaf):
 
 class Holder:
     def __init__(self, first: own[Node | None]) -> None:
-        self.first = first
-        self.count = 0
+        self.first: Node | None = first
+        self.count: int = 0
 
     def take(self: inout[Self], node: own[Node]) -> None:
         self.first = node

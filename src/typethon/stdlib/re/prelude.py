@@ -31,7 +31,7 @@ PATTERN = """
 
 class RePattern:
     def __init__(self, pid: int) -> None:
-        self.pid = pid
+        self.pid: int = pid
 
     @property
     def pattern(self) -> str:
@@ -66,10 +66,10 @@ PRELUDE = r"""
 
 class ReMatch:
     def __init__(self, pid: int, spans: own[list[int]], texts: own[list[str]], last: int) -> None:
-        self.pid = pid
-        self.spans = spans
-        self.texts = texts
-        self.last = last
+        self.pid: int = pid
+        self.spans: list[int] = spans
+        self.texts: list[str] = texts
+        self.last: int = last
 
     def slot(self, which: int) -> int:
         if which < 0 or which >= len(self.spans) // 2:

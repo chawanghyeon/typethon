@@ -18,7 +18,7 @@ async def double(n: int) -> int:
 
 class Counter:
     def __init__(self, start: int) -> None:
-        self.total = start
+        self.total: int = start
 
     async def add(self: inout[Self], n: int) -> int:
         await asyncio.sleep(0)

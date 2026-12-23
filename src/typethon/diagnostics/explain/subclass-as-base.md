@@ -7,12 +7,12 @@ An object stands in for its base class only when it has each of the base's field
 ```python
 class Shape:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
 
 class Blank(Shape):
     def __init__(self) -> None:
-        self.size = 0
+        self.size: int = 0
 
 
 def show(s: Shape) -> str:
@@ -32,13 +32,13 @@ if __name__ == "__main__":
 ```python
 class Shape:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
 
 class Blank(Shape):
     def __init__(self) -> None:
         super().__init__("blank")
-        self.size = 0
+        self.size: int = 0
 
 
 def show(s: Shape) -> str:

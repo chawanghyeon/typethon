@@ -7,7 +7,7 @@ from typethon import own
 
 class Box:
     def __init__(self, value: own[Any]) -> None:
-        self.value = value
+        self.value: Any = value
 
     def size(self) -> int:
         if isinstance(self.value, str):

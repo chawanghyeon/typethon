@@ -1,7 +1,7 @@
 class Row:
     def __init__(self, name: str, tag: str | None) -> None:
-        self.name = name
-        self.tag = tag
+        self.name: str = name
+        self.tag: str | None = tag
 
 
 def bare(row: Row) -> str:

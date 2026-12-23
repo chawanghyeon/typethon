@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.syntax.astutil import definition_names, placed, plain_names
 from typethon.syntax.walk import Transformer
 
@@ -43,7 +43,7 @@ class Hoisted(Transformer):
         return node
 
 
-def hoist_nested_classes(tree: ast.Module) -> None:
+def hoist_nested_classes(tree: ast.Module, errors: Diagnostics) -> None:
     while True:
         found: Nested = {}
         taken = top_names(tree)
@@ -62,4 +62,5 @@ def hoist_nested_classes(tree: ast.Module) -> None:
         if not found:
             return
         tree.body = body
+        errors.shown |= {inner: f"{errors.show(outer)}.{inner}" for outer, inner in found}
         Hoisted(found).visit(tree)

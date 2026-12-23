@@ -436,10 +436,10 @@ def class_text(name: str, flagged: list[Field], lifespan: list[Field]) -> str:
         local = f"{V}s{i}"
         lines += [
             f"        {local}: {found.type_text} = {w('unset')}()",
-            f"        self.{prefix}_{found.name} = {local}",
+            f"        self.{prefix}_{found.name}: {found.type_text} = {local}",
         ]
         if prefix == "s":
-            lines.append(f"        self.h_{found.name} = False")
+            lines.append(f"        self.h_{found.name}: bool = False")
     for found in flagged:
         message = f"'State' object has no attribute '{found.name}'"
         guard = [f"        if not self.h_{found.name}:", f"            raise AttributeError({message!r})"]

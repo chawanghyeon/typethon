@@ -1,6 +1,6 @@
 class Item:
     def __init__(self, name: str) -> None:
-        self.stored = name
+        self.stored: str = name
 
     @property
     def name(self) -> str:
@@ -14,8 +14,8 @@ class Item:
 
 class Missing(Exception):
     def __init__(self, what: str, code: int) -> None:
-        self.what = what
-        self.code = code
+        self.what: str = what
+        self.code: int = code
 
 
 def by_property(item: Item) -> None:

@@ -1,7 +1,7 @@
 class Tagged:
     def __init__(self, size: int) -> None:
-        self.tag = f"{type(self).__name__}/{size}"
-        self.size = size
+        self.tag: str = f"{type(self).__name__}/{size}"
+        self.size: int = size
 
 
 def main() -> None:

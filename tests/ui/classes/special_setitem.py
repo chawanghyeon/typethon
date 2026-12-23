@@ -1,6 +1,6 @@
 class Row:
     def __init__(self) -> None:
-        self.n = 1
+        self.n: int = 1
 
     def __getitem__(self, index: int) -> int:
         return index

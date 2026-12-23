@@ -7,8 +7,8 @@ from typethon import inout
 
 class Gauge(ABC):
     def __init__(self, name: str) -> None:
-        self.name = name
-        self.raw = 1
+        self.name: str = name
+        self.raw: int = 1
 
     @property
     @abstractmethod

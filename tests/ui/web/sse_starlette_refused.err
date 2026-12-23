@@ -1,7 +1,7 @@
 error[unresolved-import]: typethon has no `sse_starlette`: write a route that yields, with `response_class=EventSourceResponse` of `fastapi.sse`
- --> sse_starlette_refused.py:2:1
+ --> sse_starlette_refused.py:3:1
   |
-2 | from sse_starlette import EventSourceResponse
+3 | from sse_starlette import EventSourceResponse
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 1 error

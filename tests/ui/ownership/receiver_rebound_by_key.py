@@ -2,7 +2,7 @@ from typethon import inout
 from typing import Self
 class Table:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
         self.held: dict[int, int] = {}
 
     def __setitem__(self: inout[Self], key: int, value: int) -> None:
@@ -11,7 +11,7 @@ class Table:
 
 class Desk:
     def __init__(self) -> None:
-        self.table = Table("old")
+        self.table: Table = Table("old")
 
     def fresh(self: inout[Self]) -> int:
         self.table = Table("new")

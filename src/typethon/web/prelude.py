@@ -1,5 +1,5 @@
-REQUEST_INIT = "        self.handle = handle\n"
-REQUEST_STATE = "        self.state = WebRequestState()\n"
+REQUEST_INIT = "        self.handle: int = handle\n"
+REQUEST_STATE = "        self.state: WebRequestState = WebRequestState()\n"
 BASE_PATH = 'ttw__web_part(self, 3), "/", "")'
 MAKE_REQUEST = """
 def ttw__make_request(handle: int) -> WebRequest:
@@ -79,10 +79,10 @@ class WebHeaders:
 
 class WebURL:
     def __init__(self, scheme: str, netloc: str, path: str, query: str) -> None:
-        self.scheme = scheme
-        self.netloc = netloc
-        self.path = path
-        self.query = query
+        self.scheme: str = scheme
+        self.netloc: str = netloc
+        self.path: str = path
+        self.query: str = query
 
     @property
     def hostname(self) -> str:
@@ -94,16 +94,16 @@ class WebURL:
 
 class WebAddress:
     def __init__(self, host: str, port: int) -> None:
-        self.host = host
-        self.port = port
+        self.host: str = host
+        self.port: int = port
 
 
 class WebScope:
     def __init__(self, root_path: str, path: str, method: str, scheme: str) -> None:
-        self.root_path = root_path
-        self.path = path
-        self.method = method
-        self.scheme = scheme
+        self.root_path: str = root_path
+        self.path: str = path
+        self.method: str = method
+        self.scheme: str = scheme
 
     def __getitem__(self, key: str) -> str:
         if key == "root_path":
@@ -124,7 +124,7 @@ class WebScope:
 
 class WebRequest:
     def __init__(self, handle: int) -> None:
-        self.handle = handle
+        self.handle: int = handle
 
     @property
     def scope(self) -> WebScope:
@@ -174,10 +174,10 @@ class WebRequest:
 
 class UploadFile:
     def __init__(self, filename: str | None, content_type: str | None, data: own[bytes]) -> None:
-        self.filename = filename
-        self.content_type = content_type
-        self.data = data
-        self.at = 0
+        self.filename: str | None = filename
+        self.content_type: str | None = content_type
+        self.data: bytes = data
+        self.at: int = 0
 
     @property
     def size(self) -> int:
@@ -209,10 +209,10 @@ class HTTPException(Exception):
     ) -> None:
         shown = ttw__web_phrase(status_code) if detail_json == "null" else detail_json
         super().__init__(f"{status_code}: {ttw__web_plain(shown)}")
-        self.status_code = status_code
-        self.detail_json = shown
-        self.headers = headers
-        self.starlette = starlette
+        self.status_code: int = status_code
+        self.detail_json: str = shown
+        self.headers: dict[str, str] | None = headers
+        self.starlette: bool = starlette
 
     @property
     def detail(self) -> str:
@@ -222,8 +222,8 @@ class HTTPException(Exception):
 class RequestValidationError(Exception):
     def __init__(self, errors_json: str, body_json: str) -> None:
         super().__init__(errors_json)
-        self.errors_json = errors_json
-        self.body_json = body_json
+        self.errors_json: str = errors_json
+        self.body_json: str = body_json
 
     def errors(self) -> JsonValue:
         return JsonValue(self.errors_json, False, False, 1)
@@ -262,11 +262,11 @@ def ttw__cookie_text(value: str) -> str:
 
 class WebResponse:
     def __init__(self, body: own[bytes], status_code: int | None, media_type: str | None) -> None:
-        self.body = body
-        self.given_status = status_code
-        self.media_type = media_type
-        self.headers = WebHeaders()
-        self.live = False
+        self.body: bytes = body
+        self.given_status: int | None = status_code
+        self.media_type: str | None = media_type
+        self.headers: WebHeaders = WebHeaders()
+        self.live: bool = False
 
     @property
     def status_code(self) -> int:
@@ -384,7 +384,7 @@ def ttw__sec_pair(request: WebRequest, kind: int, name: str) -> str:
 MIDDLEWARE_PRELUDE = """
 class BaseHTTPMiddleware:
     def __init__(self, app: int) -> None:
-        self.app = app
+        self.app: int = app
 
 
 def ttw__vary(response: inout[WebResponse], name: str) -> None:
@@ -573,10 +573,10 @@ def ttw__sse_event(
 FILE_PRELUDE = """
 class FileRanges:
     def __init__(self, starts: own[list[int]], ends: own[list[int]], status: int, text: str) -> None:
-        self.starts = starts
-        self.ends = ends
-        self.status = status
-        self.text = text
+        self.starts: list[int] = starts
+        self.ends: list[int] = ends
+        self.status: int = status
+        self.text: str = text
 
 
 def ttw__file_stat(path: str) -> int:

@@ -7,10 +7,10 @@ from typethon import inout, own
 
 class Database:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
         self.rows: dict[int, str] = {}
         self.log: list[str] = []
-        self.queries = 0
+        self.queries: int = 0
 
     async def insert(self: inout[Self], key: int, text: str) -> int:
         self.queries += 1
@@ -34,8 +34,8 @@ class Database:
 
 class Service:
     def __init__(self, label: str) -> None:
-        self.label = label
-        self.db = Database(label + "-db")
+        self.label: str = label
+        self.db: Database = Database(label + "-db")
         self.names: list[str] = []
 
     async def add(self: inout[Self], name: str) -> str:

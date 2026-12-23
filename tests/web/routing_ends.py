@@ -13,7 +13,7 @@ log: list[str] = []
 
 class Counter:
     def __init__(self) -> None:
-        self.count = 0
+        self.count: int = 0
 
 
 def note(text: str) -> None:

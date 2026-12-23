@@ -2,11 +2,11 @@ from fastapi import FastAPI
 
 app = FastAPI()
 
-items = {}
+items: dict[str, dict[str, str]] = {}
 
 
 @app.on_event("startup")
-async def startup_event():
+async def startup_event() -> None:
     items["foo"] = {"name": "Fighters"}
     items["bar"] = {"name": "Tenders"}
 

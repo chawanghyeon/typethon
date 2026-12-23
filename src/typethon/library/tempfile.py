@@ -56,8 +56,8 @@ class TemporaryDirectory:
         dir: str | None = None,
         ignore_cleanup_errors: bool = False,
     ) -> None:
-        self.name = mkdtemp(suffix, prefix, dir)
-        self.ignore = ignore_cleanup_errors
+        self.name: str = mkdtemp(suffix, prefix, dir)
+        self.ignore: bool = ignore_cleanup_errors
 
     def __enter__(self) -> str:
         return self.name

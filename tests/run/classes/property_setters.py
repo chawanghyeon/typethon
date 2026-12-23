@@ -5,9 +5,9 @@ from typethon import inout
 
 class Account:
     def __init__(self, owner: str) -> None:
-        self.owner = owner
+        self.owner: str = owner
         self.history: list[str] = []
-        self.stored = 0
+        self.stored: int = 0
 
     @property
     def balance(self) -> int:

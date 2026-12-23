@@ -1,7 +1,7 @@
-error[optional-value]: `None` needs a `T | None` type here
- --> param_passed_none.py:6:10
+error[missing-annotation]: parameter `value` needs a type annotation
+ --> param_passed_none.py:1:10
   |
-6 |     show(None)
-  |          ^^^^
+1 | def show(value):
+  |          ^^^^^
 
 1 error

@@ -1,20 +1,20 @@
 SOCKET_PRELUDE = """
 class WebSocketDisconnect(Exception):
     def __init__(self, code: int = 1000, reason: str = "") -> None:
-        self.code = code
-        self.reason = reason
+        self.code: int = code
+        self.reason: str = reason
 
 
 class WebSocketException(Exception):
     def __init__(self, code: int, reason: str = "") -> None:
-        self.code = code
-        self.reason = reason
+        self.code: int = code
+        self.reason: str = reason
 
 
 class WebSocketRequestValidationError(Exception):
     def __init__(self, errors_json: str) -> None:
         super().__init__(errors_json)
-        self.errors_json = errors_json
+        self.errors_json: str = errors_json
 
     def errors(self) -> JsonValue:
         return JsonValue(self.errors_json, False, False, 1)
@@ -50,7 +50,7 @@ async def ttw__ws_event(handle: int) -> int:
 
 class WebSocket:
     def __init__(self, handle: int) -> None:
-        self.handle = handle
+        self.handle: int = handle
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, WebSocket):

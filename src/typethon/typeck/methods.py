@@ -167,7 +167,7 @@ class Methods(Files):
         return loaded(name, source), ast.comprehension(store_name(name, source), source, [], 0)
 
     def learn_table(self, name: str, t: Type) -> NoReturn:
-        self.module.modes.tables.setdefault(name, t)
+        self.tables.setdefault(name, t)
         raise CompileError()
 
     def awaiting(self, e: ast.Name, name: str) -> tuple[ast.Name, ast.expr] | None:

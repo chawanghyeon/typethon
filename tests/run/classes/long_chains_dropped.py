@@ -17,8 +17,8 @@ class Tree:
 
 class Link:
     def __init__(self, n: int, rest: own["Link | None"]) -> None:
-        self.n = n
-        self.rest = rest
+        self.n: int = n
+        self.rest: Link | None = rest
 
     def __del__(self) -> None:
         if self.n % 50 == 0:

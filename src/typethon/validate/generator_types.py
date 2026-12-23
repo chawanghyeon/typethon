@@ -6,7 +6,6 @@ from typethon.diagnostics.errors import (
     Fix,
     error_at,
     help_only,
-    inserted,
     replaced,
 )
 from typethon.syntax.astutil import (
@@ -67,7 +66,7 @@ def yielded_part(returns: ast.expr) -> ast.expr:
     return given.elts[0] if isinstance(given, ast.Tuple) and given.elts else given
 
 
-def validate_generator(node: ast.FunctionDef, names: set[str], line: int) -> None:
+def validate_generator(node: ast.FunctionDef, names: set[str]) -> None:
     returns = node.returns
     if returns is None:
         return
@@ -83,9 +82,8 @@ def validate_generator(node: ast.FunctionDef, names: set[str], line: int) -> Non
         )
     if item is not None or not yields(node):
         return
-    edits = [replaced(returns, f"{iterator}[{source_text(yielded_part(returns))}]")]
-    if iterator not in names:
-        edits.append(inserted(line, f"from collections.abc import {iterator}\n"))
-    fix = Fix(f"annotate it `{iterator}[...]` of the type it yields", Applicability.UNSAFE, tuple(edits))
+    edit = replaced(returns, f"{iterator}[{source_text(yielded_part(returns))}]")
+    needs = () if iterator in names else (("collections.abc", iterator),)
+    fix = Fix(f"annotate it `{iterator}[...]` of the type it yields", Applicability.UNSAFE, (edit,), needs)
     what = "an async iterator" if asynchronous else "an iterator"
     raise error_at(returns, Code.INVALID_GENERATOR, f"`{node.name}` has `yield`, so calling it gives {what}", fix)

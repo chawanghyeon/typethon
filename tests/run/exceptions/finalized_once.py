@@ -4,7 +4,7 @@ from typethon import own
 class Failure(Exception):
     def __init__(self, name: str) -> None:
         super().__init__(name)
-        self.name = name
+        self.name: str = name
 
     def __del__(self) -> None:
         print("gone", self.name)
@@ -12,7 +12,7 @@ class Failure(Exception):
 
 class Guard:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
     def __del__(self) -> None:
         print("released", self.name)
@@ -21,7 +21,7 @@ class Guard:
 class Guarded(Exception):
     def __init__(self, guard: own[Guard]) -> None:
         super().__init__("guarded")
-        self.guard = guard
+        self.guard: Guard = guard
 
 
 class Log:

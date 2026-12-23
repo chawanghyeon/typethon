@@ -1,6 +1,6 @@
 class Bag:
     def __init__(self) -> None:
-        self.n = 3
+        self.n: int = 3
 
     def __iter__(self) -> int:
         return self.n

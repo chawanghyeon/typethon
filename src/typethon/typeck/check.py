@@ -235,7 +235,7 @@ class Checker(
         self.lowered, self.type_vars, self.type_args, self.given = lowered, module.type_vars, {}, {}
         self.type_aliases, self.new_types, self.value_reads = module.aliases, module.new_types, {}
         self.start_generics(module)
-        self.checked, self.followed = set(), set()
+        self.checked, self.followed, self.tables = set(), set(), {}
         self.formats: dict[ast.FormattedValue, FormatField] = {}
         self.receivers, self.frozen = set(), set()
         self.constant_values, self.constant_types, self.declared, self.defaulted = {}, {}, {}, set()
@@ -243,13 +243,8 @@ class Checker(
         self.partial: dict[str, tuple[ast.Name, ast.expr]] = {}
         self.aliases: list[tuple[str, str]] = []
         self.narrowed, self.killed, self.exits, self.bare_returns, self.reading_values = {}, [], [], {}, []
-        self.enums, self.members, self.import_line, self.temporal = (
-            module.enums,
-            {},
-            module.import_line,
-            module.temporal,
-        )
-        self.math, self.copy_module, self.web_sites = module.math, module.copy, []
+        self.enums, self.members, self.temporal = module.enums, {}, module.temporal
+        self.math, self.copy_module, self.web_sites, self.passed_types = module.math, module.copy, [], {}
         self.only_read, self.temporaries, self.row_hints, self.looking, self.poisoned = set(), set(), {}, set(), set()
         self.start_awaits(module)
         self.start_never()
@@ -437,7 +432,7 @@ class Checker(
             lifted = [f for name, f in self.funcs.items() if name in self.lifted and name not in self.checked]
             specials = [f for f in self.special_methods() if not self.from_library(f)]
             found = {f.name: f for f in [*self.called_copies(), *self.dispatched(), *lifted, *specials]}
-            pending = list(found.values())
+            pending = [f for f in found.values() if not self.unresolved(f)]
 
     def special_methods(self) -> list[Func]:
         return [
@@ -578,6 +573,8 @@ class Checker(
 
     def constructor_fields(self, node: ast.ClassDef) -> None:
         func = self.funcs[f"{node.name}.__init__"]
+        if self.unresolved(func):
+            return
         with self.errors.within(func.node):
             check_until_settled(self, func, self.check_body)
             if func.node in self.errors.broken:
@@ -647,6 +644,7 @@ class Checker(
         inlined = inline_constants(func.node, self.free[func.node], self.constant_values)
         self.declared = {e: self.constant_types[name] for e, name in inlined.items() if name in self.constant_types}
         self.frozen |= frozen_displays(func.node)
+        self.settle_result(func)
         self.close_end(func)
         self.block(func.node.body)
         if func.node not in self.errors.broken:

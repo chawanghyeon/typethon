@@ -311,11 +311,11 @@ def netloc_port(netloc: str) -> int | None:
 
 class SplitResult:
     def __init__(self, scheme: str, netloc: str, path: str, query: str, fragment: str) -> None:
-        self.scheme = scheme
-        self.netloc = netloc
-        self.path = path
-        self.query = query
-        self.fragment = fragment
+        self.scheme: str = scheme
+        self.netloc: str = netloc
+        self.path: str = path
+        self.query: str = query
+        self.fragment: str = fragment
 
     @property
     def username(self) -> str | None:
@@ -374,12 +374,12 @@ class ParseResult:
     def __init__(  # noqa: PLR0913
         self, scheme: str, netloc: str, path: str, params: str, query: str, fragment: str
     ) -> None:
-        self.scheme = scheme
-        self.netloc = netloc
-        self.path = path
-        self.params = params
-        self.query = query
-        self.fragment = fragment
+        self.scheme: str = scheme
+        self.netloc: str = netloc
+        self.path: str = path
+        self.params: str = params
+        self.query: str = query
+        self.fragment: str = fragment
 
     @property
     def username(self) -> str | None:
@@ -438,8 +438,8 @@ class ParseResult:
 
 class DefragResult:
     def __init__(self, url: str, fragment: str) -> None:
-        self.url = url
-        self.fragment = fragment
+        self.url: str = url
+        self.fragment: str = fragment
 
     def geturl(self) -> str:
         if self.fragment != "":

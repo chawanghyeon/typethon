@@ -1,0 +1,50 @@
+error[missing-annotation]: field `self.name` needs a type annotation
+ --> return_inferred_optional.py:3:9
+  |
+3 |         self.name = name
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: str` (safe fix)
+
+error[missing-annotation]: field `self.rows` needs a type annotation
+ --> return_inferred_optional.py:8:9
+  |
+8 |         self.rows = [Row("a"), Row("b")]
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: list[Row]` (safe fix)
+
+error[missing-annotation]: function `Table.find` needs a return annotation
+  --> return_inferred_optional.py:10:5
+   |
+10 |     def find(self, name: str):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> Row | None` (safe fix)
+
+error[missing-annotation]: function `index` needs a return annotation
+  --> return_inferred_optional.py:17:1
+   |
+17 | def index(xs: list[int], x: int):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> int | None` (safe fix)
+
+error[missing-annotation]: function `early` needs a return annotation
+  --> return_inferred_optional.py:24:1
+   |
+24 | def early(text: str):
+   | ^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> str | None` (safe fix)
+
+error[missing-annotation]: function `nothing` needs a return annotation
+  --> return_inferred_optional.py:32:1
+   |
+32 | def nothing(flag: bool):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: function `silent` needs a return annotation
+  --> return_inferred_optional.py:44:1
+   |
+44 | def silent(flag: bool):
+   | ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+7 errors

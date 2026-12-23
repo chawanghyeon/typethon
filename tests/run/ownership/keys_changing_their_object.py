@@ -24,7 +24,7 @@ class Shelf:
 
 class Index:
     def __init__(self) -> None:
-        self.shelves = [Shelf(), Shelf()]
+        self.shelves: list[Shelf] = [Shelf(), Shelf()]
 
     def __getitem__(self, key: int) -> Shelf:
         print("shelf", key)
@@ -33,16 +33,16 @@ class Index:
 
 class Store:
     def __init__(self) -> None:
-        self.step = 0
-        self.free = 1
-        self.xs = [0, 0, 0, 0, 0]
-        self.rows = [Row(0), Row(0), Row(0), Row(0)]
-        self.grid = [[0, 0, 0], [0, 0, 0]]
+        self.step: int = 0
+        self.free: int = 1
+        self.xs: list[int] = [0, 0, 0, 0, 0]
+        self.rows: list[Row] = [Row(0), Row(0), Row(0), Row(0)]
+        self.grid: list[list[int]] = [[0, 0, 0], [0, 0, 0]]
         self.table: dict[int, dict[int, int]] = {0: {}, 1: {}}
         self.counts: dict[int, int] = {}
         self.names: dict[int, list[str]] = {}
-        self.shelf = Shelf()
-        self.index = Index()
+        self.shelf: Shelf = Shelf()
+        self.index: Index = Index()
 
     def tick(self: inout[Self]) -> int:
         self.step += 1

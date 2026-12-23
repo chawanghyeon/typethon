@@ -6,7 +6,7 @@ ITEMS = [[1, 2, 3], [4]]
 
 class Guard:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
     def __del__(self) -> None:
         ITEMS.clear()
@@ -15,7 +15,7 @@ class Guard:
 class Failed(Exception):
     def __init__(self, guard: own[Guard]) -> None:
         super().__init__("failed")
-        self.guard = guard
+        self.guard: Guard = guard
 
 
 def make() -> Callable[[], str]:

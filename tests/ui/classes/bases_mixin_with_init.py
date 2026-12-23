@@ -2,12 +2,12 @@ from typethon import inout
 from typing import Self
 class Base:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
 
 class Counted:
     def __init__(self) -> None:
-        self.count = 0
+        self.count: int = 0
 
     def bump(self: inout[Self]) -> int:
         self.count += 1

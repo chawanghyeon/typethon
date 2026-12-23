@@ -1,0 +1,22 @@
+error[missing-annotation]: field `self.name` needs a type annotation
+ --> return_inferred_union_truth.py:3:9
+  |
+3 |         self.name = name
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: str` (safe fix)
+
+error[missing-annotation]: field `self.password` needs a type annotation
+ --> return_inferred_union_truth.py:4:9
+  |
+4 |         self.password = password
+  |         ^^^^^^^^^^^^^
+  = help: write the type it holds: `: str` (safe fix)
+
+error[missing-annotation]: function `authenticate` needs a return annotation
+ --> return_inferred_union_truth.py:7:1
+  |
+7 | def authenticate(accounts: dict[str, Account], name: str, password: str):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> Account | Literal[False]` (safe fix)
+
+3 errors

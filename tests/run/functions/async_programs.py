@@ -17,7 +17,7 @@ class Job:
 
 class Span:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
     def __enter__(self) -> None:
         print("enter", self.name)

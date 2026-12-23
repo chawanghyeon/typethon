@@ -25,7 +25,7 @@ class Holder:
 class Grid:
     def __init__(self) -> None:
         self.cells: dict[int, int] = {}
-        self.held = Holder(V(100), [V(5)])
+        self.held: Holder = Holder(V(100), [V(5)])
 
     def __getitem__(self, key: int) -> int:
         print("get", key)
@@ -43,7 +43,7 @@ class Grid:
 
 class Shelf:
     def __init__(self) -> None:
-        self.holders = [Holder(V(1)), Holder(V(2))]
+        self.holders: list[Holder] = [Holder(V(1)), Holder(V(2))]
 
     def __getitem__(self, at: int) -> Holder:
         print("shelf", at)

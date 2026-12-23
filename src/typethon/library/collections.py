@@ -18,7 +18,7 @@ PYTHON: Final = 311
 class deque(Generic[T]):
     def __init__(self, *, maxlen: int | None = None) -> None:
         self.items: list[T] = []
-        self.limit = maxlen
+        self.limit: int | None = maxlen
         if maxlen is not None and maxlen < 0:
             raise ValueError("maxlen must be non-negative")
 

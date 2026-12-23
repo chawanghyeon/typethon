@@ -7,7 +7,7 @@ class Cache:
     def __init__(self) -> None:
         self.text: str | None = None
         self.rows: list[int] | None = None
-        self.builds = 0
+        self.builds: int = 0
 
     def read(self: inout[Self]) -> str:
         if self.text is None:
@@ -24,8 +24,8 @@ class Cache:
 
 class Node:
     def __init__(self, value: int, after: own["Node | None"] = None) -> None:
-        self.value = value
-        self.after = after
+        self.value: int = value
+        self.after: Node | None = after
 
 
 def titled(name: str | None, count: int | None = None) -> str:

@@ -3,7 +3,7 @@ import asyncio
 
 class Journal:
     def __init__(self) -> None:
-        self.text = ""
+        self.text: str = ""
 
     async def grow(self, more: str) -> None:
         self.text += await fetched(more)

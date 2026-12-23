@@ -3,8 +3,8 @@ import re
 
 class Rule:
     def __init__(self, find: str, replace: str, flags: int = 0) -> None:
-        self.pattern = re.compile(find, flags)
-        self.replace = replace
+        self.pattern: re.Pattern = re.compile(find, flags)
+        self.replace: str = replace
 
     def applied(self, name: str) -> str:
         return self.pattern.sub(self.replace, name)

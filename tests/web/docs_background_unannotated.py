@@ -5,11 +5,11 @@ app = FastAPI()
 log: list[str] = []
 
 
-def write_notification(email: str, message=""):
+def write_notification(email: str, message="") -> None:
     log.append(f"notification for {email}: {message}")
 
 
-def write_count(email: str, times=1, loud=False):
+def write_count(email: str, times=1, loud=False) -> None:
     log.append(f"{email} x{times} {loud}")
 
 

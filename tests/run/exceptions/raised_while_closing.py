@@ -4,7 +4,7 @@ from collections.abc import Iterator
 class Bad(Exception):
     def __init__(self, code: int) -> None:
         super().__init__("bad")
-        self.code = code
+        self.code: int = code
 
 
 def failing() -> Iterator[int]:

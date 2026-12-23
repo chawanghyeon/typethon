@@ -718,6 +718,7 @@ def include_library(tree: ast.Module, errors: Diagnostics, executable: bool = Tr
     if rewriter.reads_toml and not any(isinstance(s, ast.Import) and s.names[0].name == "json" for s in tree.body):
         tree.body.insert(0, placed(ast.Import([ast.alias("json")]), imports.first("tomllib")))
     errors.shown.update(names.shown())
+    errors.homes.update({display(name): module for module, name in names.internal})
     errors.library_at = span_of(imports.statements[0][0])
 
 

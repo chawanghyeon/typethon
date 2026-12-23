@@ -1,7 +1,7 @@
 class Failure(Exception):
     def __init__(self, name: str) -> None:
         super().__init__(name)
-        self.name = name
+        self.name: str = name
 
     def __del__(self) -> None:
         print("gone", self.name)

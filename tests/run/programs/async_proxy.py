@@ -6,13 +6,13 @@ from typethon import inout
 
 class Counter:
     def __init__(self) -> None:
-        self.up = 0
-        self.down = 0
+        self.up: int = 0
+        self.down: int = 0
 
 
 class Upstream:
     def __init__(self) -> None:
-        self.port = 0
+        self.port: int = 0
         self.seen: list[str] = []
 
     async def serve(self: inout[Self], reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:

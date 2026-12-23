@@ -44,7 +44,7 @@ class Node(Generic[T]):
 
 class Box(Generic[T]):
     def __init__(self, value: own[T]) -> None:
-        self.value = value
+        self.value: T = value
 
     def get(self) -> T:
         return self.value

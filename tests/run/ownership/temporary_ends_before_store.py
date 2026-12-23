@@ -3,7 +3,7 @@ total = 1
 
 class Loud:
     def __init__(self, n: int) -> None:
-        self.n = n
+        self.n: int = n
 
     def value(self) -> int:
         return self.n

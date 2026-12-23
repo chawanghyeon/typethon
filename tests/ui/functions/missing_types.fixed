@@ -1,0 +1,78 @@
+from collections.abc import Iterator
+from typing import NoReturn
+import asyncio
+from typing import Any
+
+
+class Shape:
+    label: str
+    seen: int
+    LIMIT = 9
+
+    def __init__(self, n: int, label: str = "square") -> None:
+        self.n: int = n
+        self.label, self.seen = label, 0
+        self.sides: list[int] = []
+        self.sides.append(n)
+
+    def area(self) -> int:
+        return self.n * self.n
+
+    def named(self, prefix: str, note: str | None = None) -> str | None:
+        if note is None:
+            return None
+        return prefix + self.label + note
+
+
+class Failed(Exception):
+    def __init__(self, code: int) -> None:
+        super().__init__(f"failed with {code}")
+        self.code: int = code
+
+
+stock: dict[str, int] = {}
+
+
+def put(name: str, count: int) -> None:
+    stock[name] = count
+
+
+def countdown(n: int) -> Iterator[int]:
+    while n > 0:
+        yield n
+        n -= 1
+
+
+def fail(code: int) -> NoReturn:
+    raise Failed(code)
+
+
+def loaded(value: Any) -> Any:
+    return value
+
+
+async def later(
+    n: int,
+) -> list[int]:
+    await asyncio.sleep(0)
+    return [n]
+
+
+async def main() -> None:
+    shape = Shape(3)
+    print(shape.area(), shape.named("a "), shape.named("a ", "!"), shape.sides, shape.seen)
+    put("pear", 2)
+    print(stock, list(countdown(3)), loaded(1), await later(4))
+
+    def twice(k: int) -> int:
+        return k * 2
+
+    print(twice(5))
+    try:
+        fail(7)
+    except Failed as err:
+        print(err.code, err)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

@@ -1,19 +1,20 @@
 import sys
+from typing import NoReturn
 
 
-def fail(message: str):
+def fail(message: str) -> NoReturn:
     print(message)
     sys.exit(4)
 
 
-def refuse(message: str):
+def refuse(message: str) -> NoReturn:
     fail("refused " + message)
 
 
 def load(name: str | None) -> int:
     if name is None:
         refuse("no name")
-    return len(name)  # type: ignore
+    return len(name)
 
 
 def main() -> None:

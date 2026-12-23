@@ -7,7 +7,7 @@ def apply(f: Callable[[int], int], x: int) -> int:
 
 class Box:
     def __init__(self, n: int) -> None:
-        self.n = n
+        self.n: int = n
 
     @classmethod
     def make(cls, n: int) -> "Box":

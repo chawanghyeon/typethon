@@ -1,6 +1,6 @@
 class Guard:
     def __init__(self) -> None:
-        self.n = 0
+        self.n: int = 0
 
     def __enter__(self) -> None:
         print("in")

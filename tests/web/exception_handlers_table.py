@@ -6,7 +6,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 class Broken(Exception):
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
 
 class Hidden(Exception):

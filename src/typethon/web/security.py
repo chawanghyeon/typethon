@@ -66,20 +66,20 @@ CLASSES = {
     "HTTPBasicCredentials": """
 class HTTPBasicCredentials:
     def __init__(self, username: str, password: str) -> None:
-        self.username = username
-        self.password = password
+        self.username: str = username
+        self.password: str = password
 """,
     "HTTPAuthorizationCredentials": """
 class HTTPAuthorizationCredentials:
     def __init__(self, scheme: str, credentials: str) -> None:
-        self.scheme = scheme
-        self.credentials = credentials
+        self.scheme: str = scheme
+        self.credentials: str = credentials
 """,
     "SecurityScopes": """
 class SecurityScopes:
     def __init__(self, scope_str: str) -> None:
-        self.scope_str = scope_str
-        self.scopes = scope_str.split()
+        self.scope_str: str = scope_str
+        self.scopes: list[str] = scope_str.split()
 """,
     "OAuth2PasswordRequestForm": """
 class OAuth2PasswordRequestForm:
@@ -93,12 +93,12 @@ class OAuth2PasswordRequestForm:
         client_id: ttsec_Annotated[str | None, ttsec_Form()] = None,
         client_secret: ttsec_Annotated[str | None, ttsec_Form(json_schema_extra={"format": "password"})] = None,
     ) -> None:
-        self.grant_type = grant_type
-        self.username = username
-        self.password = password
-        self.scopes = scope.split()
-        self.client_id = client_id
-        self.client_secret = client_secret
+        self.grant_type: str | None = grant_type
+        self.username: str = username
+        self.password: str = password
+        self.scopes: list[str] = scope.split()
+        self.client_id: str | None = client_id
+        self.client_secret: str | None = client_secret
 """,
     "OAuth2PasswordRequestFormStrict": """
 class OAuth2PasswordRequestFormStrict:
@@ -111,12 +111,12 @@ class OAuth2PasswordRequestFormStrict:
         client_id: ttsec_Annotated[str | None, ttsec_Form()] = None,
         client_secret: ttsec_Annotated[str | None, ttsec_Form()] = None,
     ) -> None:
-        self.grant_type = grant_type
-        self.username = username
-        self.password = password
-        self.scopes = scope.split()
-        self.client_id = client_id
-        self.client_secret = client_secret
+        self.grant_type: str = grant_type
+        self.username: str = username
+        self.password: str = password
+        self.scopes: list[str] = scope.split()
+        self.client_id: str | None = client_id
+        self.client_secret: str | None = client_secret
 """,
 }
 RESULTS = {

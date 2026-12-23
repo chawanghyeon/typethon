@@ -7,8 +7,8 @@ class Point:
     __slots__ = ("x", "y")
 
     def __init__(self, x: int, y: int) -> None:
-        self.x = x
-        self.y = y
+        self.x: int = x
+        self.y: int = y
 
     def norm1(self) -> int:
         return abs(self.x) + abs(self.y)
@@ -21,7 +21,7 @@ class Named:
     __slots__ = ["name"]
 
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
     def rename(self: inout[Self], name: str) -> None:
         self.name = name

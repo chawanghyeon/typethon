@@ -6,6 +6,8 @@ from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from io import StringIO
+from tokenize import OP, generate_tokens
 
 from typethon.diagnostics.codes import Code
 
@@ -54,6 +56,7 @@ class Note:
 class Edit:
     span: Span
     content: str
+    after_params: bool = False
 
 
 @dataclass(frozen=True)
@@ -67,7 +70,15 @@ class Fix:
 @dataclass(frozen=True)
 class FileTop:
     line: int = 1
-    imported: frozenset[tuple[str, str]] = frozenset()
+    names: tuple[tuple[str, str], ...] = ()
+    modules: tuple[tuple[str, str], ...] = ()
+    text: str = ""
+
+    def spelling(self, module: str, name: str) -> str | None:
+        held = dict(self.modules).get(module)
+        if not name:
+            return held
+        return dict(self.names).get(name) or (None if held is None else f"{held}.{name}")
 
 
 @dataclass(frozen=True)
@@ -91,6 +102,7 @@ class CompileError(Exception):
 
 FILE_START = Span(1, 0, 1, 0)
 LIBRARY_LINE = 1 << 24
+OPENING, CLOSING = ("(", "[", "{"), (")", "]", "}")
 
 
 def inside_library(node: ast.AST) -> bool:
@@ -98,6 +110,7 @@ def inside_library(node: ast.AST) -> bool:
 
 
 WORD = re.compile(r"\w+")
+PLAIN_WORD = re.compile(r"(?<![\w.])\w+\b(?!:)")
 WALKING = "$w"
 WALKED = re.compile(r"(?<=\w)\$w\$[0-9]+")
 
@@ -116,11 +129,29 @@ def placed_in(span: Span, home: int | None) -> Span:
 
 
 def in_file(edit: Edit, home: int | None, renames: dict[str, str]) -> Edit:
-    return Edit(placed_in(edit.span, home), restore(edit.content, renames))
+    return replace(edit, span=placed_in(edit.span, home), content=restore(edit.content, renames))
 
 
 def top_of(tops: dict[int, FileTop], file: int | None) -> FileTop:
     return tops.get(-1 if file is None else file, FileTop())
+
+
+def after_params(text: str, line: int, col: int) -> tuple[int, int]:
+    rest = text.encode().splitlines(keepends=True)[line - 1 :]
+    rest[0] = b" " * col + rest[0][col:]
+    depth = 0
+    for token in generate_tokens(StringIO(b"".join(rest).decode()).readline):
+        depth += (token.string in OPENING) - (token.string in CLOSING) if token.type == OP else 0
+        if token.type == OP and token.string == ")" and depth == 0:
+            return line + token.end[0] - 1, len(token.line[: token.end[1]].encode())
+    raise InternalError("a function has no parameter list")
+
+
+def settled_place(edit: Edit, tops: dict[int, FileTop]) -> Edit:
+    if not edit.after_params or edit.span.line <= 0:
+        return at_top(edit, tops)
+    line, col = after_params(top_of(tops, edit.span.file).text, edit.span.line, edit.span.col)
+    return Edit(Span(line, col, line, col, edit.span.file), edit.content)
 
 
 def at_top(edit: Edit, tops: dict[int, FileTop]) -> Edit:
@@ -130,14 +161,24 @@ def at_top(edit: Edit, tops: dict[int, FileTop]) -> Edit:
     return replace(edit, span=replace(edit.span, line=line, end_line=line))
 
 
-def import_edits(edits: Sequence[Edit], needs: Sequence[tuple[str, str]], tops: dict[int, FileTop]) -> list[Edit]:
+def import_line(module: str, name: str) -> str:
+    return f"from {module} import {name}" if name else f"import {module}"
+
+
+def import_edits(files: list[int | None], needs: Sequence[tuple[str, str]], tops: dict[int, FileTop]) -> list[Edit]:
     return [
-        Edit(Span(top.line, 0, top.line, 0, file), f"from {module} import {name}\n")
-        for file in dict.fromkeys(e.span.file for e in edits)
+        Edit(Span(top.line, 0, top.line, 0, file), f"{import_line(module, name)}\n")
+        for file in files
         for top in [top_of(tops, file)]
         for module, name in needs
-        if (module, name) not in top.imported
+        if top.spelling(module, name) is None
     ]
+
+
+def spelled(edit: Edit, needs: Sequence[tuple[str, str]], tops: dict[int, FileTop]) -> Edit:
+    top = top_of(tops, edit.span.file)
+    names = {name: top.spelling(module, name) or name for module, name in needs}
+    return replace(edit, content=PLAIN_WORD.sub(lambda m: names.get(m.group(), m.group()), edit.content))
 
 
 @dataclass(frozen=True)
@@ -159,14 +200,16 @@ class Diagnostics:
         self.files: list[SourceFile] = []
         self.renames: dict[str, str] = {}
         self.tops: dict[int, FileTop] = {}
+        self.homes: dict[str, str] = {}
 
     def anchored(self, d: Diagnostic, file: int | None) -> Diagnostic:
         home = d.span.file if d.span.file is not None else file
         notes = tuple(Note(placed_in(n.span, home), restore(n.message, self.renames)) for n in d.notes)
         fix = d.fix
         if fix is not None:
-            edits = [at_top(in_file(e, home, self.renames), self.tops) for e in fix.edits]
-            edits += import_edits(edits, fix.needs, self.tops)
+            edits = [settled_place(in_file(e, home, self.renames), self.tops) for e in fix.edits]
+            edits = [spelled(e, fix.needs, self.tops) for e in edits]
+            edits += import_edits(list(dict.fromkeys(e.span.file for e in edits)) or [home], fix.needs, self.tops)
             fix = Fix(restore(fix.message, self.renames), fix.applicability, tuple(edits))
         return Diagnostic(d.code, restore(d.message, self.renames), placed_in(d.span, home), notes, fix)
 
@@ -250,6 +293,8 @@ class Diagnostics:
         return Diagnostic(d.code, message, self.library_at)
 
     def show(self, text: str) -> str:
+        if not self.shown:
+            return text
         names = sorted(self.shown, key=len, reverse=True)
         pattern = "|".join(map(re.escape, names))
         return re.sub(rf"\b({pattern})\b", lambda m: self.shown[m.group(1)], text)
@@ -296,12 +341,25 @@ def error_at(node: ast.AST, code: Code, message: str, fix: Fix | None = None) ->
     return error_in(span_of(node), code, message, (), fix)
 
 
+def import_fix(module: str, name: str = "") -> Fix:
+    return Fix(f"add `{import_line(module, name)}`", Applicability.SAFE, (), ((module, name),))
+
+
 def help_only(message: str) -> Fix:
     return Fix(message, Applicability.DISPLAY, ())
 
 
 def inserted(line: int, text: str, col: int = 0) -> Edit:
     return Edit(Span(line, col, line, col), text)
+
+
+def written_result(node: ast.AST, text: str) -> Edit:
+    return Edit(span_of(node), f" -> {text}", after_params=True)
+
+
+def written_after(node: ast.AST, text: str) -> Edit:
+    span = span_of(node)
+    return Edit(Span(span.end_line, span.end_col, span.end_line, span.end_col, span.file), text)
 
 
 def replaced(node: ast.AST, text: str) -> Edit:

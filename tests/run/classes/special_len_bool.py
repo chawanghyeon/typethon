@@ -1,6 +1,6 @@
 class Bag:
     def __init__(self, n: int) -> None:
-        self.n = n
+        self.n: int = n
 
     def __len__(self) -> int:
         return self.n
@@ -8,7 +8,7 @@ class Bag:
 
 class Flag:
     def __init__(self, on: bool) -> None:
-        self.on = on
+        self.on: bool = on
 
     def __bool__(self) -> bool:
         return self.on
@@ -19,7 +19,7 @@ class Flag:
 
 class Broken:
     def __init__(self) -> None:
-        self.n = -1
+        self.n: int = -1
 
     def __len__(self) -> int:
         return self.n

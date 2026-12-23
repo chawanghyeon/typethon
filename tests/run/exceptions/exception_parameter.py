@@ -24,7 +24,7 @@ def pick(n: int) -> str:
 
 class Reporter:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
     def report(self, exc: Exception) -> str:
         return self.name + ": " + str(exc)

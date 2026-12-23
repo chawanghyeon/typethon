@@ -7,16 +7,16 @@ class Tagged:
     def __init__(self, name: str) -> None:
         global made  # noqa: PLW0603
         made += 1
-        self.name = name
-        self.known = len(names)
-        self.sizes = {key: size for key, size in sizes.items()}
+        self.name: str = name
+        self.known: int = len(names)
+        self.sizes: dict[str, int] = {key: size for key, size in sizes.items()}
         names.append(name)
 
 
 class Labelled(Tagged):
     def __init__(self, name: str) -> None:
         super().__init__(name + "!")
-        self.first = names[0]
+        self.first: str = names[0]
 
 
 holder = Tagged("held")

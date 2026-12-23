@@ -1,5 +1,5 @@
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import jwt
 from fastapi import Depends, FastAPI, HTTPException, status
@@ -56,21 +56,22 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 app = FastAPI()
 
 
-def verify_password(plain_password, hashed_password):
+def verify_password(plain_password: str, hashed_password: str) -> bool:
     return password_hash.verify(plain_password, hashed_password)
 
 
-def get_password_hash(password):
+def get_password_hash(password: str) -> str:
     return password_hash.hash(password)
 
 
-def get_user(db, username: str | None):
+def get_user(db: dict[str, dict[str, Any]], username: str | None) -> UserInDB | None:
     if username is not None and username in db:
         user_dict = db[username]
         return UserInDB(**user_dict)
+    return None
 
 
-def authenticate_user(fake_db, username: str, password: str):
+def authenticate_user(fake_db: dict[str, dict[str, Any]], username: str, password: str) -> Literal[False] | UserInDB:
     user = get_user(fake_db, username)
     if not user:
         verify_password(password, DUMMY_HASH)
@@ -89,7 +90,7 @@ def create_access_token(username: str, expires_delta: timedelta | None = None) -
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
 
 
-async def get_current_user(token: Annotated[str, Depends(oauth2_scheme)]):
+async def get_current_user(token: Annotated[str, Depends(oauth2_scheme)]) -> UserInDB:
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
@@ -111,7 +112,7 @@ async def get_current_user(token: Annotated[str, Depends(oauth2_scheme)]):
 
 async def get_current_active_user(
     current_user: own[Annotated[User, Depends(get_current_user)]],
-):
+) -> User:
     if current_user.disabled:
         raise HTTPException(status_code=400, detail="Inactive user")
     return current_user

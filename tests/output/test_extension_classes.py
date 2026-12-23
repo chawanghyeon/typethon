@@ -446,8 +446,8 @@ class Account:
     def __init__(self, owner: str, balance: int = 0) -> None:
         if balance < 0:
             raise ValueError("negative balance")
-        self.owner = owner
-        self.balance = balance
+        self.owner: str = owner
+        self.balance: int = balance
         self.history: list[int] = []
 
     def deposit(self: inout[Self], amount: int) -> None:
@@ -494,7 +494,7 @@ SUBCLASSES = """from dataclasses import dataclass
 
 class Shape:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
     def area(self) -> float:
         return 0.0
@@ -506,7 +506,7 @@ class Shape:
 class Square(Shape):
     def __init__(self, side: float) -> None:
         super().__init__("square")
-        self.side = side
+        self.side: float = side
 
     def area(self) -> float:
         return self.side * self.side

@@ -1,7 +1,15 @@
+error[missing-annotation]: parameter `name` needs a type annotation
+ --> param_with_default_needs_annotation.py:1:11
+  |
+1 | def greet(name, times=2) -> None:
+  |           ^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
 error[missing-annotation]: parameter `times` needs a type annotation
  --> param_with_default_needs_annotation.py:1:17
   |
 1 | def greet(name, times=2) -> None:
   |                 ^^^^^
+  = help: write the type its calls pass: `: int` (safe fix)
 
-1 error
+2 errors

@@ -1,6 +1,6 @@
-items = {}
-names = []
-seen = set()
+items: dict[str, dict[str, str]] = {}
+names: list[str] = []
+seen: set[int] = set()
 
 
 def load() -> None:

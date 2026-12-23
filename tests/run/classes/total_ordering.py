@@ -5,8 +5,8 @@ from functools import total_ordering
 @total_ordering
 class Money:  # noqa: PLW1641
     def __init__(self, cents: int, label: str) -> None:
-        self.cents = cents
-        self.label = label
+        self.cents: int = cents
+        self.label: str = label
 
     def __eq__(self, other: "Money") -> bool:  # type: ignore
         return self.cents == other.cents

@@ -6,7 +6,7 @@ from typethon import inout
 
 class Countdown:
     def __init__(self, start: int) -> None:
-        self.n = start
+        self.n: int = start
 
     def __aiter__(self) -> Self:
         return self
@@ -21,8 +21,8 @@ class Countdown:
 
 class Lines:
     def __init__(self, text: str) -> None:
-        self.parts = text.split(",")
-        self.at = 0
+        self.parts: list[str] = text.split(",")
+        self.at: int = 0
 
     def __aiter__(self) -> Self:
         return self

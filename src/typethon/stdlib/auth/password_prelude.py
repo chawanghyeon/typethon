@@ -182,9 +182,9 @@ class HashVerificationError(PwdlibError):
 
 class Argon2Hasher:
     def __init__(self, time_cost: int = 3, memory_cost: int = 65536, parallelism: int = 4) -> None:
-        self.time_cost = time_cost
-        self.memory_cost = memory_cost
-        self.parallelism = parallelism
+        self.time_cost: int = time_cost
+        self.memory_cost: int = memory_cost
+        self.parallelism: int = parallelism
 
     def hash(self, password: str) -> str:
         try:
@@ -212,7 +212,7 @@ class Argon2Hasher:
 
 class BcryptHasher:
     def __init__(self, rounds: int = 12) -> None:
-        self.rounds = rounds
+        self.rounds: int = rounds
 
     def hash(self, password: str) -> str:
         try:
@@ -244,10 +244,10 @@ class PasswordHash:
     def __init__(
         self, first: str, second: str, argon: own[Argon2Hasher], bcrypt_hasher: own[BcryptHasher]
     ) -> None:
-        self.first = first
-        self.second = second
-        self.argon = argon
-        self.bcrypt_hasher = bcrypt_hasher
+        self.first: str = first
+        self.second: str = second
+        self.argon: Argon2Hasher = argon
+        self.bcrypt_hasher: BcryptHasher = bcrypt_hasher
 
     @staticmethod
     def recommended() -> "PasswordHash":
@@ -300,8 +300,8 @@ class CryptContext:
         for scheme in schemes:
             if scheme != "bcrypt":
                 raise ValueError(f"unsupported scheme '{scheme}': typethon hashes with bcrypt only")
-        self.rounds = 12
-        self.fixed = False
+        self.rounds: int = 12
+        self.fixed: bool = False
         if bcrypt__rounds is not None:
             self.rounds = bcrypt__rounds
             self.fixed = True

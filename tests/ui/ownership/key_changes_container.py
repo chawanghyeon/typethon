@@ -6,8 +6,8 @@ from collections import Counter, defaultdict
 class Tallies:
     def __init__(self) -> None:
         self.paths: defaultdict[int, Counter[int]] = defaultdict(Counter)
-        self.grid = [[0, 0, 0], [0, 0, 0]]
-        self.step = 0
+        self.grid: list[list[int]] = [[0, 0, 0], [0, 0, 0]]
+        self.step: int = 0
 
     def tick(self: inout[Self]) -> int:
         self.step += 1

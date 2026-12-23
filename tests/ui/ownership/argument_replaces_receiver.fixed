@@ -11,8 +11,8 @@ class Item:
 
 class Desk:
     def __init__(self) -> None:
-        self.stack = [1, 2]
-        self.items = [Item(["a"])]
+        self.stack: list[int] = [1, 2]
+        self.items: list[Item] = [Item(["a"])]
 
     def reset(self: inout[Self]) -> int:
         self.stack = []

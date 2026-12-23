@@ -11,7 +11,7 @@ def tag(name: str, /, mark: str = "-", *, sep: str = ":") -> str:
 
 class Box:
     def __init__(self, items: own[list[str]]) -> None:
-        self.items = items
+        self.items: list[str] = items
 
     def pick(self, i: int, /, default: str = "?") -> str:
         return self.items[i] if i < len(self.items) else default

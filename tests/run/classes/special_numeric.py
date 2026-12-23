@@ -1,7 +1,7 @@
 class Money:
     def __init__(self, cents: int, label: str) -> None:
-        self.cents = cents
-        self.label = label
+        self.cents: int = cents
+        self.label: str = label
 
     def __truediv__(self, parts: int) -> "Money":
         return Money(self.cents // parts, self.label + "/" + str(parts))

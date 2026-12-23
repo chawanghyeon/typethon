@@ -10,17 +10,15 @@ from pathlib import Path
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
-    Applicability,
     CompileError,
     Diagnostics,
     FileTop,
-    Fix,
     SourceFile,
     already_named,
     error_at,
     error_in,
     help_only,
-    inserted,
+    import_fix,
     reworded,
     syntax_span,
 )
@@ -102,12 +100,13 @@ class Location:
 class Joined:
     tree: ast.Module
     renames: dict[str, str] = field(default_factory=dict)
-    top: int | None = None
 
 
-def file_top(tree: ast.Module) -> FileTop:
-    names = {(i.module, i.name) for i in imports_in(tree) if not i.whole and not i.renamed}
-    return FileTop(import_line(tree), frozenset(names))
+def file_top(tree: ast.Module, text: str) -> FileTop:
+    found = [i for i in imports_in(tree) if i.absolute]
+    names = tuple((i.name, i.local) for i in found if not i.whole)
+    modules = tuple((i.module, i.alias.asname or i.module) for i in found if i.whole)
+    return FileTop(import_line(tree), names, modules, text)
 
 
 def tagged(tree: ast.Module, file: int) -> None:
@@ -269,7 +268,7 @@ class Loader:
 
     def track(self, unit: Unit) -> None:
         tagged(unit.tree, unit.file)
-        self.errors.tops[unit.file] = file_top(unit.tree)
+        self.errors.tops[unit.file] = file_top(unit.tree, unit.text)
 
     def unit_of(self, key: str, node: ast.AST) -> Unit:
         unit = self.units.get(key)
@@ -381,11 +380,7 @@ class Loader:
 
     def type_checking(self, unit: Unit, node: ast.If) -> None:
         if "TYPE_CHECKING" not in unit.imported:
-            fix = Fix(
-                "add `from typing import TYPE_CHECKING`",
-                Applicability.SAFE,
-                (inserted(import_line(unit.tree), "from typing import TYPE_CHECKING\n"),),
-            )
+            fix = import_fix("typing", "TYPE_CHECKING")
             raise error_at(node.test, Code.MISSING_IMPORT, "`TYPE_CHECKING` is used without an import", fix)
         if node.orelse:
             raise error_at(
@@ -484,29 +479,26 @@ class Loader:
                 else:
                     self.stmt_ImportFrom(unit, node, True)
 
-    def module_uses(self, unit: Unit, line: int) -> None:
+    def module_uses(self, unit: Unit) -> None:
         stored = set().union(*bound_in(unit.tree))
         for module in IMPORTED_MODULES:
             use = next(iter(module_reads(unit.tree, module)), None)
             if use is not None and module not in unit.imported and module not in stored:
-                fix = Fix(f"add `import {module}`", Applicability.SAFE, (inserted(line, f"import {module}\n"),))
-                raise error_at(
-                    use, Code.MISSING_IMPORT, f"`{module}.{use.attr}` is used without `import {module}`", fix
-                )
+                message = f"`{module}.{use.attr}` is used without `import {module}`"
+                raise error_at(use, Code.MISSING_IMPORT, message, import_fix(module))
 
-    def generators(self, unit: Unit, line: int) -> None:
+    def generators(self, unit: Unit) -> None:
         for node in walk(unit.tree):
             if isinstance(node, ast.FunctionDef):
-                validate_generator(node, unit.imported, line)
+                validate_generator(node, unit.imported)
 
     def checks(self, unit: Unit) -> list[Callable[[], object]]:
-        line = import_line(unit.tree)
         tops = list(members(unit.tree).values())
         found: list[Callable[[], object]] = [
-            lambda: check_imported_names(annotations(unit.tree), unit.imported, line),
-            lambda: check_context_imports(tops, unit.imported, line),
-            lambda: self.module_uses(unit, line),
-            lambda: self.generators(unit, line),
+            lambda: check_imported_names(annotations(unit.tree), unit.imported),
+            lambda: check_context_imports(tops, unit.imported),
+            lambda: self.module_uses(unit),
+            lambda: self.generators(unit),
         ]
         if unit.root:
             found.append(lambda: validate_guards(unit.tree, self.executable and not self.serves))
@@ -577,7 +569,7 @@ class Loader:
             for part in walk(node):
                 if part._attributes:
                     vars(part)["rank"] = rank
-        return Joined(ast.Module(statements, []), renames, 0)
+        return Joined(ast.Module(statements, []), renames)
 
     def run(self, root: Unit) -> Joined:
         self.track(root)
@@ -594,7 +586,7 @@ class Loader:
 
 
 def join(tree: ast.Module, source: str, origin: Origin | None, errors: Diagnostics, executable: bool = True) -> Joined:
-    errors.tops[-1] = file_top(tree)
+    errors.tops[-1] = file_top(tree, source)
     if origin is None:
         return Joined(tree)
     loader = Loader(origin, errors, executable)

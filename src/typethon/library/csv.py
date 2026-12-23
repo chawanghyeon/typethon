@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import Self, TypeVar
+from typing import NoReturn, Self, TypeVar
 
 from typethon import inout, own
 
@@ -35,12 +35,12 @@ class Dialect:
             raise ValueError("typethon does not support QUOTE_NONNUMERIC")
         if quoting < 0 or quoting > 3:
             raise TypeError('bad "quoting" value')
-        self.delimiter = delimiter
-        self.quotechar = quotechar
-        self.quoting = quoting
-        self.doublequote = doublequote
-        self.skipinitialspace = skipinitialspace
-        self.lineterminator = lineterminator
+        self.delimiter: str = delimiter
+        self.quotechar: str = quotechar
+        self.quoting: int = quoting
+        self.doublequote: bool = doublequote
+        self.skipinitialspace: bool = skipinitialspace
+        self.lineterminator: str = lineterminator
 
 
 def stop(line: str, start: int, d: Dialect) -> int:
@@ -53,13 +53,13 @@ def stop(line: str, start: int, d: Dialect) -> int:
 
 class Rows:
     def __init__(self, dialect: own[Dialect]) -> None:
-        self.dialect = dialect
+        self.dialect: Dialect = dialect
         self.rows: list[list[str]] = []
         self.ends: list[int] = []
         self.bad: list[int] = []
-        self.count = 0
+        self.count: int = 0
         self.held: list[str] = []
-        self.inside = False
+        self.inside: bool = False
 
     def quoted(self: inout[Self], line: str, start: int) -> int:
         n = len(line)
@@ -126,9 +126,9 @@ def rows_of(lines: list[str], dialect: own[Dialect]) -> Rows:
 
 class Reader:
     def __init__(self, lines: list[str], dialect: own[Dialect]) -> None:
-        self.found = rows_of(lines, dialect)
-        self.at = 0
-        self.line_num = 0
+        self.found: Rows = rows_of(lines, dialect)
+        self.at: int = 0
+        self.line_num: int = 0
 
     def more(self) -> bool:
         return len(self.found.rows) > 0
@@ -191,10 +191,10 @@ class DictReader:
         skipinitialspace: bool = False,
     ) -> None:
         d = Dialect(delimiter, quotechar, quoting, doublequote, skipinitialspace, "\r\n")
-        self.reader = Reader(lines, d)
+        self.reader: Reader = Reader(lines, d)
         self.names: list[str] = []
-        self.line_num = 0
-        self.restval = restval
+        self.line_num: int = 0
+        self.restval: str | None = restval
         if fieldnames is not None:
             for name in fieldnames:
                 self.names.append(name)
@@ -260,10 +260,13 @@ class DictReader:
 
 class Writer:
     def __init__(self, dialect: own[Dialect], fieldnames: list[str], restval: str, ignore_extras: bool) -> None:
-        self.dialect = dialect
-        self.fieldnames = [name for name in fieldnames]
-        self.restval = restval
-        self.ignore_extras = ignore_extras
+        self.dialect: Dialect = dialect
+        self.fieldnames: list[str] = [name for name in fieldnames]
+        self.restval: str = restval
+        self.ignore_extras: bool = ignore_extras
+
+    def __reduce__(self) -> NoReturn:
+        raise TypeError("cannot pickle '_csv.writer' object")
 
 
 def writer(

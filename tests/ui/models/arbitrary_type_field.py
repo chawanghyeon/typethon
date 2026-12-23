@@ -3,7 +3,7 @@ from pydantic import BaseModel
 
 class Engine:
     def __init__(self, power: int) -> None:
-        self.power = power
+        self.power: int = power
 
 
 class Car(BaseModel):

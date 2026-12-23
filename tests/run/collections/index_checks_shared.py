@@ -7,8 +7,8 @@ from typethon import inout
 
 class Table:
     def __init__(self) -> None:
-        self.rows = [1, 2, 3]
-        self.nested = [[1, 2], [3, 4]]
+        self.rows: list[int] = [1, 2, 3]
+        self.nested: list[list[int]] = [[1, 2], [3, 4]]
 
     def held(self) -> list[int]:
         return self.rows

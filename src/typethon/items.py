@@ -2,6 +2,7 @@ import ast
 import re
 from dataclasses import dataclass
 
+from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import FILE_START, Diagnostic
 from typethon.syntax.astutil import (
     assigned_value,
@@ -80,6 +81,10 @@ def item_of(node: ast.stmt) -> Item:
     )
 
 
+def writes_type(d: Diagnostic) -> bool:
+    return d.code is Code.MISSING_ANNOTATION and d.fix is not None and bool(d.fix.edits)
+
+
 class Items:
     def __init__(self, tree: ast.Module) -> None:
         self.items = [item_of(node) for node in tree.body]
@@ -99,7 +104,7 @@ class Items:
         owners = {self.owner(d) for d in found}
         failed = {i for i in owners if i is not None and self.items[i].binds}
         users = [self.items[i] for i in self.users_of(self.defined(failed), failed)]
-        return [d for d in found if any(item.holds(d) for item in [*webs, *users])]
+        return [d for d in found if not writes_type(d) and any(item.holds(d) for item in [*webs, *users])]
 
     def users_of(self, names: set[str], beside: set[int]) -> list[int]:
         return [i for i, item in enumerate(self.items) if i not in beside and item.mentions & names]

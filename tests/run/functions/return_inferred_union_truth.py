@@ -1,10 +1,13 @@
+from typing import Literal
+
+
 class Account:
     def __init__(self, name: str, password: str) -> None:
-        self.name = name
-        self.password = password
+        self.name: str = name
+        self.password: str = password
 
 
-def authenticate(accounts: dict[str, Account], name: str, password: str):
+def authenticate(accounts: dict[str, Account], name: str, password: str) -> Account | Literal[False]:
     if name not in accounts:
         return False
     account = accounts[name]

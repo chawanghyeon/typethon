@@ -7,7 +7,7 @@ app = FastAPI()
 
 class Counter:
     def __init__(self) -> None:
-        self.count = 0
+        self.count: int = 0
 
 
 def counter() -> Counter:

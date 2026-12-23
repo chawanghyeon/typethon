@@ -17,7 +17,7 @@ def key(k: int) -> int:
 class Desk:
     def __init__(self) -> None:
         self.rows: dict[int, Item] = {}
-        self.taken = 0
+        self.taken: int = 0
 
     @property
     def free(self) -> int:

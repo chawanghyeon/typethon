@@ -43,20 +43,20 @@ class HttpRaw:
     def __init__(
         self, error: int, text: str, status: int, reason: str, headers: str, content: bytes, url: str
     ) -> None:
-        self.error = error
-        self.text = text
-        self.status = status
-        self.reason = reason
-        self.headers = headers
-        self.content = content
-        self.url = url
+        self.error: int = error
+        self.text: str = text
+        self.status: int = status
+        self.reason: str = reason
+        self.headers: str = headers
+        self.content: bytes = content
+        self.url: str = url
 
 
 class HttpPrepared:
     def __init__(self, url: str, headers: str, body: bytes) -> None:
-        self.url = url
-        self.headers = headers
-        self.body = body
+        self.url: str = url
+        self.headers: str = headers
+        self.body: bytes = body
 
 
 def ttw__http_raw(request: int) -> HttpRaw:

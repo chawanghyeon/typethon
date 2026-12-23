@@ -3,7 +3,7 @@ from collections import Counter
 
 class Shelf:
     def __init__(self) -> None:
-        self.sizes = {"a": 3, "b": 1}
+        self.sizes: dict[str, int] = {"a": 3, "b": 1}
 
     def size(self, name: str) -> int:
         return self.sizes[name]

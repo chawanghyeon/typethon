@@ -7,7 +7,7 @@ order: list[str] = []
 
 class Pager:
     def __init__(self, size: int) -> None:
-        self.size = size
+        self.size: int = size
 
     def __call__(self, page: int = 1) -> str:
         return f"{self.size}x{page}"
@@ -15,7 +15,7 @@ class Pager:
 
 class Scale:
     def __init__(self, factor: int) -> None:
-        self.factor = factor
+        self.factor: int = factor
 
     def scaled(self, value: int = 1) -> int:
         return value * self.factor
@@ -23,7 +23,7 @@ class Scale:
 
 class Label:
     def __init__(self, text: str = "none") -> None:
-        self.text = text
+        self.text: str = text
 
 
 pager = Pager(10)

@@ -20,9 +20,9 @@ SOURCE = """
 class _random_Random:
     def __init__(self, x: int | None = None) -> None:
         self.mt: list[int] = [0 for _ in range(624)]
-        self.pos = 624
-        self.has_gauss = False
-        self.gauss_next = 0.0
+        self.pos: int = 624
+        self.has_gauss: bool = False
+        self.gauss_next: float = 0.0
         self.seed(x)
 
     def seed(self: inout[Self], a: int | None = None) -> None:

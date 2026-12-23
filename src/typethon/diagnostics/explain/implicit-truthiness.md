@@ -7,7 +7,7 @@ A condition tests a value that can be false: a bool, a number, a text or contain
 ```python
 class User:
     def __init__(self, active: bool) -> None:
-        self.active = active
+        self.active: bool = active
 
 
 def main() -> None:
@@ -25,7 +25,7 @@ if __name__ == "__main__":
 ```python
 class User:
     def __init__(self, active: bool) -> None:
-        self.active = active
+        self.active: bool = active
 
 
 def main() -> None:

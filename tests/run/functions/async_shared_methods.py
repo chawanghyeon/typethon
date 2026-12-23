@@ -6,12 +6,12 @@ from typethon import inout
 
 class Pool:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
         self.queue: asyncio.Queue[int] = asyncio.Queue()
-        self.lock = asyncio.Lock()
+        self.lock: asyncio.Lock = asyncio.Lock()
         self.done: list[int] = []
         self.runs: dict[int, asyncio.Task[None]] = {}
-        self.closing = False
+        self.closing: bool = False
 
     async def work(self: inout[Self], number: int) -> None:
         while True:

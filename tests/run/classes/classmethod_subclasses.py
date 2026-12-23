@@ -5,7 +5,7 @@ class Shape:
     SIDES = 0
 
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
     @classmethod
     def create(cls, name: str) -> Self:

@@ -6,7 +6,7 @@ from typethon import inout, own
 
 class Pool:
     def __init__(self, size: int) -> None:
-        self.size = size
+        self.size: int = size
         self.used: list[str] = []
 
     async def __aenter__(self: inout[Self]) -> Self:

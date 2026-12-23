@@ -175,11 +175,11 @@ class Thrown:
 
 def stored_text(receiver: str, value: ast.expr, at: ast.AST) -> ast.stmt:
     target = placed(ast.Attribute(loaded(receiver, at), TEXT, ast.Store()), at)
-    return placed(ast.Assign([target], value), at)
+    return placed(ast.AnnAssign(target, loaded("str", at), value, 0), at)
 
 
 def bare_initializer(node: ast.ClassDef) -> ast.FunctionDef:
-    [made] = ast.parse(f"def __init__(self, {TEXT}: str = '') -> None:\n    self.{TEXT} = {TEXT}").body
+    [made] = ast.parse(f"def __init__(self, {TEXT}: str = '') -> None:\n    self.{TEXT}: str = {TEXT}").body
     assert isinstance(made, ast.FunctionDef)
     for part in walk(made):
         placed(part, node)

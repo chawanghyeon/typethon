@@ -101,7 +101,7 @@ def expand(template: str, values: dict[str, str], strict: bool) -> str:
 
 class Template:
     def __init__(self, template: str) -> None:
-        self.template = template
+        self.template: str = template
 
     def substitute(self, mapping: dict[str, str] | None = None, **kwds: str) -> str:
         return expand(self.template, merge_values(mapping, kwds), True)

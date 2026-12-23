@@ -1,6 +1,6 @@
 class Money:
     def __init__(self, cents: int) -> None:
-        self.cents = cents
+        self.cents: int = cents
 
     def __gt__(self, other: "Money") -> bool:
         return self.cents > other.cents

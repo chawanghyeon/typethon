@@ -18,9 +18,9 @@ class Holder:
 
 class Shop:
     def __init__(self) -> None:
-        self.asked = 0
-        self.rows = [Holder(V("pen")), Holder(V("ink"))]
-        self.table = {"a": Holder(V("x"))}
+        self.asked: int = 0
+        self.rows: list[Holder] = [Holder(V("pen")), Holder(V("ink"))]
+        self.table: dict[str, Holder] = {"a": Holder(V("x"))}
 
     def first(self: inout[Self]) -> V:
         self.asked += 1

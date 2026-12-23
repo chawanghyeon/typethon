@@ -176,7 +176,7 @@ def init_lines(flags: Flags) -> list[str]:
         f'            raise ValueError(f"{invalid_message(flags)}")',
         "        if value < 0:",
         f"            value = {everything + 1} + value",
-        "        self.value = value",
+        "        self.value: int = value",
     ]
 
 

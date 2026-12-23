@@ -37,7 +37,7 @@ class Counter:
     START = STEP * 5
 
     def __init__(self) -> None:
-        self.n = self.START
+        self.n: int = self.START
 
     def bump(self: inout[Self]) -> int:
         self.n += self.STEP

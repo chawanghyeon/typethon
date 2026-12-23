@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at
+from typethon.diagnostics.errors import error_at, import_fix
 from typethon.middle.conversions import MATH_ARITIES, MATH_CALLS, MATH_ROUNDING
 from typethon.middle.program import CallTarget, Intrinsic
 from typethon.middle.types import FLOAT, INT, ListT, Mode, NamedT, TupleT, Type, show
@@ -24,9 +24,7 @@ class MathCalls(CheckContext):
     def math_call(self, e: ast.Call, f: ast.Attribute) -> Type:
         name, what = f.attr, f"`math.{f.attr}`"
         if not self.math:
-            raise error_at(
-                f, Code.MISSING_IMPORT, f"`math.{name}` is used without `import math`", self.import_fix("math")
-            )
+            raise error_at(f, Code.MISSING_IMPORT, f"`math.{name}` is used without `import math`", import_fix("math"))
         if name not in ("isclose", "prod"):
             no_keywords(e)
         if name in MATH_ROUNDING:

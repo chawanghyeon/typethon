@@ -4,8 +4,8 @@ from functools import cache, lru_cache
 class Settings:
     def __init__(self, name: str) -> None:
         print("loading", name)
-        self.name = name
-        self.tags = ["a"]
+        self.name: str = name
+        self.tags: list[str] = ["a"]
 
 
 @lru_cache

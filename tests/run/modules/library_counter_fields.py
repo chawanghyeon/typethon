@@ -19,7 +19,7 @@ class Tallies:
         self.sums: defaultdict[str, float] = defaultdict(float)
         self.groups: defaultdict[int, list[str]] = defaultdict(list)
         self.paths: defaultdict[int, defaultdict[int, int]] = defaultdict(lambda: defaultdict(int))
-        self.step = 0
+        self.step: int = 0
 
     def tick(self: inout[Self]) -> int:
         self.step += 1

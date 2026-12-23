@@ -49,7 +49,7 @@ IMPORTS = "from typing import Self\n"
 WAITING = """
 class AsyncioPort:
     def __init__(self, limit: int) -> None:
-        self.h = ttw__native_sync_new(limit, 0)
+        self.h: ttw__sync_handle = ttw__native_sync_new(limit, 0)
 
     def limit(self) -> int:
         return ttw__native_sync_get(self.h, 0)
@@ -67,19 +67,19 @@ class AsyncioIncompleteReadError(EOFError):
     def __init__(self, partial: bytes, expected: int | None) -> None:
         wanted = "undefined" if expected is None else str(expected)
         super().__init__(f"{len(partial)} bytes read on a total of {wanted} expected bytes")
-        self.partial = partial
-        self.expected = expected
+        self.partial: bytes = partial
+        self.expected: int | None = expected
 
 
 class AsyncioLimitOverrunError(Exception):
     def __init__(self, message: str, consumed: int) -> None:
         super().__init__(message)
-        self.consumed = consumed
+        self.consumed: int = consumed
 
 
 class AsyncioStreamReader:
     def __init__(self, port: AsyncioPort) -> None:
-        self.port = port
+        self.port: AsyncioPort = port
 
     def at_eof(self) -> bool:
         return ttw__native_wire_is(self.port.h, 1) and ttw__native_wire_held(self.port.h) == 0
@@ -165,7 +165,7 @@ class AsyncioStreamReader:
 
 class AsyncioTransport:
     def __init__(self, port: AsyncioPort) -> None:
-        self.port = port
+        self.port: AsyncioPort = port
 
     def write(self, data: bytes) -> None:
         ttw__native_wire_write(self.port.h, data)
@@ -197,7 +197,7 @@ class AsyncioTransport:
 
 class AsyncioStreamWriter:
     def __init__(self, port: AsyncioPort) -> None:
-        self.port = port
+        self.port: AsyncioPort = port
 
     @property
     def transport(self) -> AsyncioTransport:
@@ -247,8 +247,8 @@ class AsyncioStreamWriter:
 SERVERS = """
 class AsyncioSocket:
     def __init__(self, host: str, number: int) -> None:
-        self.host = host
-        self.number = number
+        self.host: str = host
+        self.number: int = number
 
     def getsockname(self) -> tuple[str, int]:
         return self.host, self.number
@@ -256,7 +256,7 @@ class AsyncioSocket:
 
 class AsyncioServer:
     def __init__(self, port: AsyncioPort) -> None:
-        self.port = port
+        self.port: AsyncioPort = port
 
     @property
     def sockets(self) -> tuple[AsyncioSocket, ...]:

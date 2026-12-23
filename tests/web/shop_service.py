@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Self
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -112,7 +112,7 @@ async def remove(item_id: UUID, repo: inout[RepoDep]) -> None:
 
 
 @app.exception_handler(ValueError)
-async def value_error(request: Request, exc: ValueError):
+async def value_error(request: Request, exc: ValueError) -> Response:
     return JSONResponse(status_code=400, content={"error": str(exc), "path": request.url.path})
 
 

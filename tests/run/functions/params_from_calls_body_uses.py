@@ -5,7 +5,7 @@ from typethon import inout, own
 
 class Shelf:
     def __init__(self, items: own[list[str]]) -> None:
-        self.items = items
+        self.items: list[str] = items
 
     def add(self: inout[Self], item: str) -> None:
         self.items.append(item)
@@ -25,23 +25,23 @@ def total(values: list[int]) -> int:
     return result
 
 
-def greet(name):
+def greet(name: str) -> str:
     return shout(name)
 
 
-def forgotten(name, values):
+def forgotten(name: str, values: list[int]) -> str:
     return shout(text=name) + str(total(values))
 
 
-def sum_all(numbers):
+def sum_all(numbers: list[int]) -> int:
     return total(numbers)
 
 
-def remember(label):
+def remember(label: str) -> None:
     SHELF.add(label)
 
 
-def wrapped(name):
+def wrapped(name: str) -> str:
     return greet(name)
 
 

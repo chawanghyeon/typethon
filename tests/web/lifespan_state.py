@@ -6,8 +6,8 @@ from fastapi import FastAPI, Request
 
 class Database:
     def __init__(self, name: str) -> None:
-        self.name = name
-        self.rows = ["alpha", "beta"]
+        self.name: str = name
+        self.rows: list[str] = ["alpha", "beta"]
 
 
 @asynccontextmanager

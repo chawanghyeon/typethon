@@ -1,7 +1,7 @@
 class ParseError(Exception):
     def __init__(self, line: int) -> None:
         super().__init__("parse")
-        self.line = line
+        self.line: int = line
 
 
 def main() -> None:

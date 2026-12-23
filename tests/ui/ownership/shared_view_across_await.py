@@ -6,12 +6,12 @@ from collections.abc import Iterator
 
 class Row:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
 
 class Room:
     def __init__(self) -> None:
-        self.rows = [Row("a"), Row("b")]
+        self.rows: list[Row] = [Row("a"), Row("b")]
 
     def add(self: inout[Self], name: str) -> None:
         self.rows.append(Row(name))

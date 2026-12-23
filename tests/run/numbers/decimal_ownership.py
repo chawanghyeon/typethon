@@ -3,9 +3,9 @@ from decimal import Decimal
 
 class Line:
     def __init__(self, name: str, price: Decimal, quantity: int) -> None:
-        self.name = name
-        self.price = price
-        self.quantity = quantity
+        self.name: str = name
+        self.price: Decimal = price
+        self.quantity: int = quantity
 
     def cost(self) -> Decimal:
         return self.price * self.quantity

@@ -469,7 +469,7 @@ def Path__absolute(p: Path) -> Path:
 class Links:
     def __init__(self) -> None:
         self.found: dict[str, str] = {}
-        self.looped = False
+        self.looped: bool = False
 
 
 def is_link(path: str, strict: bool) -> bool:

@@ -3,8 +3,8 @@ import asyncio
 
 class State:
     def __init__(self) -> None:
-        self.items = [1]
-        self.spare = [2]
+        self.items: list[int] = [1]
+        self.spare: list[int] = [2]
 
 
 STATE = State()

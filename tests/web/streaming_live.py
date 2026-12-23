@@ -28,7 +28,7 @@ def lines(count: int) -> Iterator[bytes]:
 
 class Feed:
     def __init__(self, prefix: str) -> None:
-        self.prefix = prefix
+        self.prefix: str = prefix
 
     async def items(self, count: int) -> AsyncIterator[str]:
         for i in range(count):

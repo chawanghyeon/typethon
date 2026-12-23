@@ -46,11 +46,11 @@ class CalledProcessError(SubprocessError):
         self, returncode: int, cmd: own[list[str]], output: str = "", stderr: str = "", shown: str = ""
     ) -> None:
         super().__init__(failure_text(returncode, shown_command(cmd, shown)))
-        self.returncode = returncode
-        self.cmd = cmd
-        self.output = output
-        self.stdout = output
-        self.stderr = stderr
+        self.returncode: int = returncode
+        self.cmd: list[str] = cmd
+        self.output: str = output
+        self.stdout: str = output
+        self.stderr: str = stderr
 
 
 class TimeoutExpired(SubprocessError):
@@ -58,19 +58,19 @@ class TimeoutExpired(SubprocessError):
         self, cmd: own[list[str]], timeout: float, output: str = "", stderr: str = "", shown: str = ""
     ) -> None:
         super().__init__(f"Command '{shown_command(cmd, shown)}' timed out after {timeout} seconds")
-        self.cmd = cmd
-        self.timeout = timeout
-        self.output = output
-        self.stdout = output
-        self.stderr = stderr
+        self.cmd: list[str] = cmd
+        self.timeout: float = timeout
+        self.output: str = output
+        self.stdout: str = output
+        self.stderr: str = stderr
 
 
 class CompletedProcess(Generic[T]):
     def __init__(self, args: own[list[str]], returncode: int, stdout: own[T], stderr: own[T]) -> None:
-        self.args = args
-        self.returncode = returncode
-        self.stdout = stdout
-        self.stderr = stderr
+        self.args: list[str] = args
+        self.returncode: int = returncode
+        self.stdout: T = stdout
+        self.stderr: T = stderr
 
     def check_returncode(self) -> None:
         if self.returncode != 0:
@@ -87,10 +87,10 @@ class CompletedProcess(Generic[T]):
 
 class Raw:
     def __init__(self, argv: own[list[str]], code: int, out: bytes, err: bytes) -> None:
-        self.argv = argv
-        self.code = code
-        self.out = out
-        self.err = err
+        self.argv: list[str] = argv
+        self.code: int = code
+        self.out: bytes = out
+        self.err: bytes = err
 
 
 def command(args: str | list[str], shell: bool) -> list[str]:

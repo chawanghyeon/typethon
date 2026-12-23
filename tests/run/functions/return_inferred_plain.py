@@ -1,12 +1,12 @@
-def words(text: str):
+def words(text: str) -> list[str]:
     return text.split()
 
 
-def lengths(text: str):
+def lengths(text: str) -> dict[str, int]:
     return {w: len(w) for w in words(text)}
 
 
-def longest(text: str):
+def longest(text: str) -> str:
     best = ""
     for w in words(text):
         if len(w) > len(best):
@@ -14,7 +14,7 @@ def longest(text: str):
     return best
 
 
-def pairs(n: int):
+def pairs(n: int) -> list[tuple[int, str]]:
     return [(i, str(i)) for i in range(n)]
 
 
@@ -24,14 +24,14 @@ def first_or_none(xs: list[int]) -> int | None:
     return None
 
 
-def banner(title: str):
+def banner(title: str) -> None:
     line = "-" * len(title)
     print(line)
     print(title)
     print(line)
 
 
-def collatz(n: int):
+def collatz(n: int) -> int:
     if n == 1:
         return 0
     if n % 2 == 0:
@@ -39,7 +39,7 @@ def collatz(n: int):
     return 1 + collatz(3 * n + 1)
 
 
-def main():
+def main() -> None:
     banner("inferred")
     print(words("a bb ccc"))
     print(lengths("a bb ccc"))

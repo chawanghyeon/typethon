@@ -1,7 +1,8 @@
-error[invalid-argument-type]: argument 1 of `double`, whose parameter types come from its calls, must be int, got str
- --> param_calls_disagree.py:7:18
+error[missing-annotation]: parameter `x` needs a type annotation
+ --> param_calls_disagree.py:1:12
   |
-7 |     print(double("a"))
-  |                  ^^^
+1 | def double(x):
+  |            ^
+  = help: its calls pass `int` and `str`; write the type that takes both
 
 1 error

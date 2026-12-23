@@ -7,7 +7,7 @@ calls: list[str] = []
 
 class Clock:
     def __init__(self, tick: int) -> None:
-        self.tick = tick
+        self.tick: int = tick
 
     def __call__(self) -> int:
         return self.tick
@@ -15,7 +15,7 @@ class Clock:
 
 class FakeClock:
     def __init__(self, tick: int) -> None:
-        self.tick = tick
+        self.tick: int = tick
 
     def __call__(self, offset: int = 0) -> int:
         return self.tick + offset

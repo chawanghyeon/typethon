@@ -5,14 +5,14 @@ from fuzz.core import Ctx, Parts, Scenario, lines, scenario
 FAILS_TOP = """class PFX_Fail(Exception):
     def __init__(self, code: int, detail: str) -> None:
         super().__init__(f"{code}: {detail}")
-        self.code = code
-        self.detail = detail
+        self.code: int = code
+        self.detail: str = detail
 
 
 class PFX_Missing(PFX_Fail):
     def __init__(self, what: str) -> None:
         super().__init__(404, what + " missing")
-        self.what = what
+        self.what: str = what
 
 
 def PFX_step(n: int, log: inout[list[str]]) -> int:
@@ -60,7 +60,7 @@ TAGS_TOP = """
 class PFX_Tags(ValueError):
     def __init__(self, tags: list[str]) -> None:
         super().__init__(len(tags))
-        self.tags = tags
+        self.tags: list[str] = tags
 """
 FAILS_SAFE = [
     lines(
@@ -180,8 +180,8 @@ def truth(c: Ctx) -> Scenario:
 
 WITH_TOP = """class PFX_Guard:
     def __init__(self, name: str) -> None:
-        self.name = name
-        self.depth = 0
+        self.name: str = name
+        self.depth: int = 0
 
     def __enter__(self: inout[Self]) -> Self:
         self.depth += 1

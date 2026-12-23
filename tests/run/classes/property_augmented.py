@@ -14,8 +14,8 @@ class V:
 
 class Account:
     def __init__(self, owner: str) -> None:
-        self.owner = owner
-        self.stored = 0
+        self.owner: str = owner
+        self.stored: int = 0
 
     @property
     def balance(self) -> int:

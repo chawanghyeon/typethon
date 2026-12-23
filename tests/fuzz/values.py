@@ -144,7 +144,7 @@ def module_values(c: Ctx) -> Scenario:
 
 MODES_TOP = """class PFX_Bag:
     def __init__(self, items: own[list[int]]) -> None:
-        self.items = items
+        self.items: list[int] = items
 
     def add(self: inout[Self], v: int) -> None:
         self.items.append(v)

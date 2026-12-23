@@ -12,6 +12,7 @@ from typethon.diagnostics.errors import (
     readonly_fix,
     readonly_value,
 )
+from typethon.middle.contracts import KEEPS, contract_fix
 from typethon.middle.modes import Wanted
 from typethon.middle.program import FIELD_LOCAL, FnDef, Intrinsic, RefMode, shown_name
 from typethon.middle.types import (
@@ -72,7 +73,6 @@ from typethon.mir.body import (
 )
 from typethon.mir.conflicts import (
     CHANGES,
-    KEEPS,
     NEW_NAME,
     READS,
     STORES,
@@ -83,7 +83,6 @@ from typethon.mir.conflicts import (
     holder_fix,
     run_again,
 )
-from typethon.mir.contracts import contract_fix
 from typethon.mir.dataflow import Liveness, join_reached, reverse_postorder, solve, states_after, states_before
 from typethon.mir.effects import (
     Effect,

@@ -1,7 +1,7 @@
 class Bad(Exception):
     def __init__(self, code: int, detail: str) -> None:
-        self.code = code
-        self.detail = detail
+        self.code: int = code
+        self.detail: str = detail
 
 
 class Other(Exception):

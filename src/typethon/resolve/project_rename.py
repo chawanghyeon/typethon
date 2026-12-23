@@ -17,7 +17,7 @@ from typethon.syntax.scopes import (
     scope_table,
 )
 from typethon.validate.class_shape import constant
-from typethon.validate.syntax import calls_type_var, declares_exports, future_fix, import_line
+from typethon.validate.syntax import calls_type_var, declares_exports, future_fix
 
 DOTTED = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*")
 N = TypeVar("N", bound=ast.AST)
@@ -119,8 +119,7 @@ class Renamer(ComprehensionScopes):
         message = f"`{node.id}` is imported only under `if TYPE_CHECKING:`, so CPython has no such name when this runs"
         fix = help_only("import it outside `if TYPE_CHECKING:`")
         if self.annotating:
-            line = import_line(self.unit.tree)
-            fix = future_fix(line)
+            fix = future_fix()
             message += "; a quoted annotation or `from __future__ import annotations` reads it as a type only"
         raise error_at(node, Code.UNRESOLVED_REFERENCE, message, fix)
 

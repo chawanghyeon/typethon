@@ -401,7 +401,7 @@ class Dispatch(CheckContext):
             want = self.funcs[f"{base}.{m}"]
             for name in sorted(self.conforming(base)):
                 got = self.funcs.get(f"{name}.{m}")
-                if got is not None and not got.stands_for(want):
+                if got is not None and not got.stands_for(want) and not (self.unresolved(got) or self.unresolved(want)):
                     note = Note(span_of(got.node), f"`{name}.{m}` is declared here")
                     message = (
                         f"`{name}.{m}` takes or returns other types than `{base}.{m}`, "

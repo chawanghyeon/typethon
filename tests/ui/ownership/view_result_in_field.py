@@ -15,7 +15,7 @@ def split(users: list[User]) -> tuple[list[User], int]:
 class Holder:
     def __init__(self) -> None:
         self.items: list[User] = []
-        self.count = 0
+        self.count: int = 0
 
     def fill(self, users: list[User]) -> None:
         self.items, self.count = split(users)

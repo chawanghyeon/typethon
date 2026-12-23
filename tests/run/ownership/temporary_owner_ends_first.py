@@ -1,8 +1,8 @@
 class Bag:
     def __init__(self, name: str) -> None:
-        self.name = name
-        self.items = [name + str(i) for i in range(3)]
-        self.sizes = {name: len(name)}
+        self.name: str = name
+        self.items: list[str] = [name + str(i) for i in range(3)]
+        self.sizes: dict[str, int] = {name: len(name)}
 
     def __del__(self) -> None:
         print("del", self.name)

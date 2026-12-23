@@ -1,8 +1,8 @@
-error[missing-annotation]: function `twice` needs a return annotation like `-> None`: an extension module writes every annotation, as Python callers see them in its stub
+error[missing-annotation]: function `twice` needs a return annotation
  --> module_return_needs_annotation.py:4:1
   |
 4 | def twice(x: int):
   | ^^^^^^^^^^^^^^^^^^
-  = help: write the type it returns after the parameters
+  = help: write the type it returns: `-> int` (safe fix)
 
 1 error

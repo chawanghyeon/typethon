@@ -25,8 +25,8 @@ DETAILED_ERROR = """
 class ValidationError(ValueError):
     def __init__(self, text: str, model_title: str, details: str) -> None:
         super().__init__(text)
-        self.title = model_title
-        self.model_details = details
+        self.title: str = model_title
+        self.model_details: str = details
 
     def error_count(self) -> int:
         return len(self.errors())

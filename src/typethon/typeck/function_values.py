@@ -2,6 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
+from typethon.middle.contracts import KEEPS, contract_fix
 from typethon.middle.program import (
     CallTarget,
     Func,
@@ -174,8 +175,8 @@ class FunctionValues(Collector):
                 LENT_STORED.format(name=source_text(e)),
                 help_only("take it as `own[Callable[...]]` or call it where it is lent"),
             )
-        self.module.modes.functions.add((func.name, param.name))
-        raise CompileError()
+        message = KEEPS.format(name=param.name)
+        raise error_at(e, Code.READONLY_PARAMETER, message, contract_fix(self, func.name, param, Mode.OWN))
 
     def function_type(self, e: FunctionValue, func: Func, params: list[Param]) -> FnT:
         self.settled(func, e)

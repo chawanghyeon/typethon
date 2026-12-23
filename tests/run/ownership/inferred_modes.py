@@ -22,7 +22,7 @@ class Counter:
 
 class Bag:
     def __init__(self, items: own[list[int]]) -> None:
-        self.items = items
+        self.items: list[int] = items
 
     def add(self: inout[Self], item: int) -> None:
         self.items.append(item)
@@ -82,7 +82,7 @@ class Shape:
 
 class Square(Shape):
     def __init__(self, side: int) -> None:
-        self.side = side
+        self.side: int = side
 
     def grow(self: inout[Self]) -> int:
         self.side += 1

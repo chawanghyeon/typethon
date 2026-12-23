@@ -5,7 +5,7 @@ from fastapi import Depends, FastAPI
 app = FastAPI()
 
 
-def get_query(q: str | None = None):
+def get_query(q: str | None = None) -> str | None:
     return q
 
 

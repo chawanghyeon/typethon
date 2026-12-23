@@ -7,7 +7,7 @@ from typethon import inout
 
 class Pile:
     def __init__(self) -> None:
-        self.n = 0
+        self.n: int = 0
 
     def add(self: inout[Self], k: int) -> None:
         self.n += k

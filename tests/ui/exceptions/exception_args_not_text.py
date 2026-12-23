@@ -1,7 +1,7 @@
 class Refused(Exception):
     def __init__(self, code: int) -> None:
         super().__init__(f"refused {code}")
-        self.code = code
+        self.code: int = code
 
 
 def opened(path: str) -> str:

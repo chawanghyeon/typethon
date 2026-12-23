@@ -232,9 +232,9 @@ def _settings_extras(dotenv: dict[str, str], known: list[str]) -> list[str]:
 
 class _SettingsSource:
     def __init__(self, files: str, exact: bool, ignore: bool) -> None:
-        self.exact = exact
-        self.ignore = ignore
-        self.dotenv = _settings_dotenv(files, not exact, ignore)
+        self.exact: bool = exact
+        self.ignore: bool = ignore
+        self.dotenv: dict[str, str] = _settings_dotenv(files, not exact, ignore)
         self.parts: list[str] = []
 
     def find(self, name: str) -> tuple[bool, str, str]:

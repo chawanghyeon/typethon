@@ -8,7 +8,7 @@ app = FastAPI()
 
 class UnicornException(Exception):
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
 
 class Item(BaseModel):

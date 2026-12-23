@@ -1,6 +1,6 @@
 class Note:
     def __init__(self, text: str) -> None:
-        self.text = text
+        self.text: str = text
 
 
 def release(text: str) -> int:

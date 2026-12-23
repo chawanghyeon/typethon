@@ -6,7 +6,7 @@ from typethon import inout
 
 class Countdown:
     def __init__(self, start: int) -> None:
-        self.n = start
+        self.n: int = start
 
     def __aiter__(self) -> Self:
         return self

@@ -1,0 +1,8 @@
+error[missing-annotation]: parameter `value` needs a type annotation
+ --> missing_type_disagrees.py:1:10
+  |
+1 | def show(value) -> None:
+  |          ^^^^^
+  = help: its calls pass `int` and `str`; write the type that takes both
+
+1 error

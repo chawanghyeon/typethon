@@ -13,7 +13,7 @@ def shouted(title: str) -> str:
 
 class Label:
     def __init__(self) -> None:
-        self.text = "a"
+        self.text: str = "a"
 
     def marked(self) -> str:
         line = self.text

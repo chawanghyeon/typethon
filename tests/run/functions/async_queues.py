@@ -3,8 +3,8 @@ import asyncio
 
 class Job:
     def __init__(self, name: str, size: int) -> None:
-        self.name = name
-        self.size = size
+        self.name: str = name
+        self.size: int = size
 
 
 async def producer(q: asyncio.Queue[str], count: int) -> None:

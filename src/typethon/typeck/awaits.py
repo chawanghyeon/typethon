@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
+from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, import_fix, replaced
 from typethon.middle.program import CallTarget, Func, Intrinsic, Param, RefMode
 from typethon.middle.types import (
     BOOL,
@@ -169,7 +169,7 @@ class Awaits(CheckContext):
                 f,
                 Code.MISSING_IMPORT,
                 f"`asyncio.{f.attr}` is used without `import asyncio`",
-                self.import_fix("asyncio"),
+                import_fix("asyncio"),
             )
         if f.attr not in SUPPORTED:
             reason = UNSUPPORTED.get(f.attr)

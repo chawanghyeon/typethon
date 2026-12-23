@@ -5,7 +5,7 @@ import asyncio
 
 class Inner:
     def __init__(self, n: int) -> None:
-        self.names = ["x" * n]
+        self.names: list[str] = ["x" * n]
 
     async def show(self) -> int:
         await asyncio.sleep(0)
@@ -14,7 +14,7 @@ class Inner:
 
 class Outer:
     def __init__(self) -> None:
-        self.inner = Inner(1)
+        self.inner: Inner = Inner(1)
 
     def renew(self: inout[Self]) -> None:
         self.inner = Inner(2)

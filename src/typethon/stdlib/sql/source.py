@@ -31,12 +31,12 @@ class SqlEngine:
     def __init__(self, url: str) -> None:
         if not url.startswith("sqlite:///") or url == "sqlite:///" or url == "sqlite:///:memory:":
             raise ArgumentError("only sqlite:///FILE urls are supported")
-        self.path = url[10:]
+        self.path: str = url[10:]
 
 
 class Session:
     def __init__(self, engine: SqlEngine) -> None:
-        self.conn = sqlite3.connect(engine.path)
+        self.conn: SqliteConnection = sqlite3.connect(engine.path)
 
     def commit(self) -> None:
         self.conn.commit()

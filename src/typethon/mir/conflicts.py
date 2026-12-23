@@ -35,12 +35,12 @@ class Access(Enum):
 READS = (Access.READ, Access.SHARED, Access.RESERVE)
 CHANGES = (Access.RESERVE, Access.MUT, Access.WRITE)
 STORES = (Access.MUT, Access.WRITE)
-KEEPS = "this keeps `{name}`, which the caller only lends"
 NEW_NAME = help_only("give the new value a name of its own, as the caller's variable does not change")
 
 
 def copy_fix(hint: str, where: Span | None, verb: str) -> Fix | None:
-    return None if where is None else Fix(f"{verb}: `{hint}`", Applicability.UNSAFE, (Edit(where, hint),))
+    needs = (("copy", ""),) if hint.startswith("copy.") else ()
+    return None if where is None else Fix(f"{verb}: `{hint}`", Applicability.UNSAFE, (Edit(where, hint),), needs)
 
 
 def copied_first(name: str) -> Fix:

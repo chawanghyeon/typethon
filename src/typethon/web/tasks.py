@@ -123,9 +123,9 @@ def call_class(i: int, node: Function, unit: Unit) -> str:
         text = tree_text(arg.annotation)
         text = f"own[{text}]" if is_mutable(field_type(arg.annotation, unit)) else text
         params.append(f"{arg.arg}: {text}" + ("" if default is None else f" = {tree_text(default)}"))
-        stores.append(f"        self.{arg.arg} = {arg.arg}")
+        stores.append(f"        self.{arg.arg}: {tree_text(arg.annotation)} = {arg.arg}")
     head = f"    def __init__({', '.join(['self', *params])}) -> None:"
-    return "\n".join([f"class WebCall{i}:", head, *(stores or ["        self.none = 0"])])
+    return "\n".join([f"class WebCall{i}:", head, *(stores or ["        self.none: int = 0"])])
 
 
 class Added(Transformer):

@@ -29,12 +29,12 @@ class Tree:
 
 class Parser:
     def __init__(self, tokens: own[list[str]]) -> None:
-        self.tokens = tokens
-        self.at = 0
-        self.tree = Tree()
+        self.tokens: list[str] = tokens
+        self.at: int = 0
+        self.tree: Tree = Tree()
         self.stack: list[int] = []
         self.names: dict[str, str] = {}
-        self.label = "start"
+        self.label: str = "start"
 
     def add(self: inout[Self], kind: str, text: str, kids: own[list[int]]) -> int:
         self.label = kind

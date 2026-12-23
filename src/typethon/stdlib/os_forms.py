@@ -157,19 +157,19 @@ def _os_seconds(whole: int, nanos: int) -> float:
 class _os_stat_result:
     def __init__(self, path: str, follow: bool) -> None:
         ttfs__stat(path, follow)
-        self.st_mode = ttfs__stat_part(0)
-        self.st_ino = ttfs__stat_part(1)
-        self.st_dev = ttfs__stat_part(2)
-        self.st_nlink = ttfs__stat_part(3)
-        self.st_uid = ttfs__stat_part(4)
-        self.st_gid = ttfs__stat_part(5)
-        self.st_size = ttfs__stat_part(6)
-        self.st_atime = _os_seconds(ttfs__stat_part(7), ttfs__stat_part(8))
-        self.st_mtime = _os_seconds(ttfs__stat_part(9), ttfs__stat_part(10))
-        self.st_ctime = _os_seconds(ttfs__stat_part(11), ttfs__stat_part(12))
-        self.st_atime_ns = ttfs__stat_part(7) * 1000000000 + ttfs__stat_part(8)
-        self.st_mtime_ns = ttfs__stat_part(9) * 1000000000 + ttfs__stat_part(10)
-        self.st_ctime_ns = ttfs__stat_part(11) * 1000000000 + ttfs__stat_part(12)
+        self.st_mode: int = ttfs__stat_part(0)
+        self.st_ino: int = ttfs__stat_part(1)
+        self.st_dev: int = ttfs__stat_part(2)
+        self.st_nlink: int = ttfs__stat_part(3)
+        self.st_uid: int = ttfs__stat_part(4)
+        self.st_gid: int = ttfs__stat_part(5)
+        self.st_size: int = ttfs__stat_part(6)
+        self.st_atime: float = _os_seconds(ttfs__stat_part(7), ttfs__stat_part(8))
+        self.st_mtime: float = _os_seconds(ttfs__stat_part(9), ttfs__stat_part(10))
+        self.st_ctime: float = _os_seconds(ttfs__stat_part(11), ttfs__stat_part(12))
+        self.st_atime_ns: int = ttfs__stat_part(7) * 1000000000 + ttfs__stat_part(8)
+        self.st_mtime_ns: int = ttfs__stat_part(9) * 1000000000 + ttfs__stat_part(10)
+        self.st_ctime_ns: int = ttfs__stat_part(11) * 1000000000 + ttfs__stat_part(12)
 
 
 def _os_stat(path: str, *, follow_symlinks: bool = True) -> _os_stat_result:
@@ -182,8 +182,8 @@ def _os_lstat(path: str) -> _os_stat_result:
     SCANDIR: """
 class _os_DirEntry:
     def __init__(self, name: str, path: str) -> None:
-        self.name = name
-        self.path = path
+        self.name: str = name
+        self.path: str = path
 
     def __repr__(self) -> str:
         return f"<DirEntry {self.name!r}>"
@@ -264,8 +264,8 @@ def _os_no_names() -> list[str]:
 
 class _os_Walk:
     def __init__(self, top: str, topdown: bool = True, followlinks: bool = False) -> None:
-        self.base = ""
-        self.links = followlinks
+        self.base: str = ""
+        self.links: bool = followlinks
         self.stack: list[str] = [top]
         self.dirs: list[str] = []
         self.files: list[str] = []

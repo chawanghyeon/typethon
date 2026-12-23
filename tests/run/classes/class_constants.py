@@ -48,8 +48,8 @@ class Plain:
     TAG = "plain"
 
     def __init__(self, n: int) -> None:
-        self.n = n
-        self.cap = self.MAX * 2
+        self.n: int = n
+        self.cap: int = self.MAX * 2
 
     def room(self) -> int:
         return self.MAX - self.n

@@ -3,19 +3,37 @@ from contextlib import contextmanager
 from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, Diagnostic, Fix, Span, error_in, help_only
+from typethon.diagnostics.errors import (
+    Applicability,
+    CompileError,
+    Diagnostic,
+    Fix,
+    Span,
+    error_in,
+    help_only,
+    written_after,
+)
 from typethon.middle.program import Func, shown_name
-from typethon.middle.types import CoroT, diverges
+from typethon.middle.types import CoroT, OptT, diverges
 from typethon.mir.body import Await, BasicBlock, Body, Call, MissingReturn, Terminator, called_function
 
 Problem = tuple[Code, str, Span]
 ENDING = help_only("end every path in a `raise` or a call that never returns, or annotate the function `-> None`")
 
 
+def none_at_end(func: Func) -> Fix | None:
+    result = func.ret.result if isinstance(func.ret, CoroT) else func.ret
+    node = func.node
+    if not isinstance(result, OptT) or node.end_lineno in (None, node.lineno):
+        return None
+    line = f"\n{' ' * node.body[0].col_offset}return None"
+    return Fix("write `return None` as its last line", Applicability.SAFE, (written_after(node, line),))
+
+
 def open_end(func: Func, end: MissingReturn) -> CompileError:
     if not diverges(func.ret):
         message = f"`{func.name}` can reach its end without returning a value"
-        return error_in(end.span, Code.INVALID_RETURN_TYPE, message)
+        return error_in(end.span, Code.INVALID_RETURN_TYPE, message, (), none_at_end(func))
     message = f"`{shown_name(func.name)}` must never return, but it can reach its end"
     return error_in(end.span, Code.INVALID_RETURN_TYPE, message, (), ENDING)
 

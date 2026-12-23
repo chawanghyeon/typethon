@@ -34,18 +34,18 @@ class WebCors:
         methods = [method for method in allow_methods]
         if "*" in methods:
             methods = {list(ALL_METHODS)!r}
-        self.origins = [origin for origin in allow_origins]
-        self.all_origins = "*" in allow_origins
-        self.explicit = "*" not in allow_origins or allow_credentials
-        self.method_text = ", ".join(methods)
-        self.methods = methods
-        self.all_headers = "*" in allow_headers
-        self.header_text = ", ".join(listed)
-        self.known = [name.lower() for name in listed]
-        self.credentials = allow_credentials
-        self.private = allow_private_network
-        self.exposed = ", ".join(expose_headers)
-        self.age = str(max_age)
+        self.origins: list[str] = [origin for origin in allow_origins]
+        self.all_origins: bool = "*" in allow_origins
+        self.explicit: bool = "*" not in allow_origins or allow_credentials
+        self.method_text: str = ", ".join(methods)
+        self.methods: list[str] = methods
+        self.all_headers: bool = "*" in allow_headers
+        self.header_text: str = ", ".join(listed)
+        self.known: list[str] = [name.lower() for name in listed]
+        self.credentials: bool = allow_credentials
+        self.private: bool = allow_private_network
+        self.exposed: str = ", ".join(expose_headers)
+        self.age: str = str(max_age)
 """
 
 CORS_FUNCTIONS = f"""
@@ -110,9 +110,9 @@ class WebHosts:
         for pattern in allowed_hosts:
             assert "*" not in pattern[1:], {WILDCARD!r}
             assert pattern == "*" or not pattern.startswith("*") or pattern.startswith("*."), {WILDCARD!r}
-        self.anyone = "*" in allowed_hosts
-        self.hosts = [pattern.lower() for pattern in allowed_hosts]
-        self.redirect = www_redirect
+        self.anyone: bool = "*" in allowed_hosts
+        self.hosts: list[str] = [pattern.lower() for pattern in allowed_hosts]
+        self.redirect: bool = www_redirect
 """
 
 SESSIONS_CLASS = f"""
@@ -136,13 +136,13 @@ class WebSessions:
         if partitioned:
             flags += "; partitioned"
         age = "" if max_age is None else f"Max-Age={{max_age}}; "
-        self.key = ttw__session_key(secret_key)
-        self.cookie = session_cookie
-        self.limited = max_age is not None
-        self.age = 0 if max_age is None else max_age
-        self.prefix = f"{{session_cookie}}="
-        self.suffix = f"; path={{path}}; {{age}}{{flags}}"
-        self.cleared = f"{{session_cookie}}=null; path={{path}}; {EXPIRED}; {{flags}}"
+        self.key: bytes = ttw__session_key(secret_key)
+        self.cookie: str = session_cookie
+        self.limited: bool = max_age is not None
+        self.age: int = 0 if max_age is None else max_age
+        self.prefix: str = f"{{session_cookie}}="
+        self.suffix: str = f"; path={{path}}; {{age}}{{flags}}"
+        self.cleared: str = f"{{session_cookie}}=null; path={{path}}; {EXPIRED}; {{flags}}"
 """
 
 ZIPPING_CLASS = """
@@ -152,9 +152,9 @@ class WebZipping:
     ) -> None:
         if compresslevel < -1 or compresslevel > 9:
             raise ValueError("Invalid initialization option")
-        self.minimum = minimum_size
-        self.level = compresslevel
-        self.excluded = [kind.partition(";")[0].strip().lower() for kind in exclude_content_types]
+        self.minimum: int = minimum_size
+        self.level: int = compresslevel
+        self.excluded: list[str] = [kind.partition(";")[0].strip().lower() for kind in exclude_content_types]
 """
 
 

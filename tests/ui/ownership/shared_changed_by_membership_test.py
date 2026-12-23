@@ -3,7 +3,7 @@ LOG = ["first"]
 
 class Box:
     def __init__(self, n: int) -> None:
-        self.n = n
+        self.n: int = n
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Box):

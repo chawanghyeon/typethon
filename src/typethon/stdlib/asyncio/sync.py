@@ -28,7 +28,8 @@ RENAMED = {
 TIMER, BOUNDED = RENAMED["timeout"], RENAMED["BoundedSemaphore"]
 CALLS = (*STREAM_CALLS, *LOOPS, *SPAWNS, CHILDREN)
 WIRED = {*CLASSES, LOOP, PROCESS}
-SHOWN = {**STREAM_NAMES, "AbstractEventLoop": LOOP, "subprocess.Process": PROCESS}
+PLAIN = {name: made for name, made in RENAMED.items() if name != "BoundedSemaphore"}
+SHOWN = {**PLAIN, "subprocess.Process": PROCESS}
 TIMEOUT = "`asyncio.timeout` is used as `async with asyncio.timeout(seconds):`"
 TIMEOUT_FIX = help_only("write `async with asyncio.timeout(seconds):` around the awaits")
 NAME_FIX = help_only("choose another name")
@@ -104,8 +105,7 @@ def collect_sync(tree: ast.Module, errors: Diagnostics) -> bool:
     if not rewriter.used:
         return False
     check_names(tree, errors)
-    if rewriter.used & WIRED:
-        errors.shown |= {made: f"{MODULE}.{name}" for name, made in SHOWN.items()}
+    errors.shown |= {made: f"{MODULE}.{name}" for name, made in SHOWN.items()}
     errors.abort_if_errors()
     at = after_imports(tree.body)
     anchor = tree.body[at] if at < len(tree.body) else tree.body[0]

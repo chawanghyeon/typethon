@@ -10,7 +10,7 @@ def counted(name: str, calls: inout[list[str]]) -> dict[str, int]:
 class Bag:
     def __init__(self, name: str) -> None:
         print("make", name)
-        self.name = name
+        self.name: str = name
         self.sizes: dict[str, int] = {name: len(name)}
 
     def __del__(self) -> None:

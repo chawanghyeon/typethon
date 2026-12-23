@@ -1,0 +1,15 @@
+error[missing-annotation]: function `fail` needs a return annotation
+ --> return_inferred_never.py:4:1
+  |
+4 | def fail(message: str):
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> NoReturn` (safe fix)
+
+error[missing-annotation]: function `refuse` needs a return annotation
+ --> return_inferred_never.py:9:1
+  |
+9 | def refuse(message: str):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> NoReturn` (safe fix)
+
+2 errors

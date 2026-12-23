@@ -925,6 +925,7 @@ def collect_web(
         lower_state(program)
     errors.abort_if_errors()
     errors.shown.update(SHOWN | scanner.startup.names)
+    errors.homes.update(dict.fromkeys(SHOWN.values(), "fastapi"))
     rewrite_program(program, errors)
     tree.body = lower_program(program, errors)
     errors.abort_if_errors()

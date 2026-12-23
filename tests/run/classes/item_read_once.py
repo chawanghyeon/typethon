@@ -1,6 +1,6 @@
 class Rows:
     def __init__(self) -> None:
-        self.rows = [[3, 1, 2], [9, 7]]
+        self.rows: list[list[int]] = [[3, 1, 2], [9, 7]]
 
     def __getitem__(self, at: int) -> list[int]:
         print("row", at)
@@ -9,7 +9,7 @@ class Rows:
 
 class Names:
     def __init__(self) -> None:
-        self.names = ["", "bo"]
+        self.names: list[str] = ["", "bo"]
 
     def __getitem__(self, at: int) -> str:
         print("name", at)
@@ -18,7 +18,7 @@ class Names:
 
 class Order:
     def __init__(self, sign: int) -> None:
-        self.sign = sign
+        self.sign: int = sign
 
     def rank(self, n: int) -> int:
         return n * self.sign
@@ -26,7 +26,7 @@ class Order:
 
 class Orders:
     def __init__(self) -> None:
-        self.up = Order(1)
+        self.up: Order = Order(1)
 
     @property
     def down(self) -> Order:

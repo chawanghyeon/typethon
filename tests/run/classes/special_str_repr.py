@@ -3,8 +3,8 @@ from dataclasses import dataclass
 
 class Point:
     def __init__(self, x: int, y: int) -> None:
-        self.x = x
-        self.y = y
+        self.x: int = x
+        self.y: int = y
 
     def __repr__(self) -> str:
         return f"Point({self.x}, {self.y})"
@@ -12,7 +12,7 @@ class Point:
 
 class Named:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
     def __str__(self) -> str:
         return "named " + self.name

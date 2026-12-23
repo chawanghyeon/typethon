@@ -4,11 +4,10 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
     CHANGING_COPY,
     Applicability,
-    Edit,
     Fix,
     error_at,
     help_only,
-    inserted,
+    import_fix,
     replaced,
     span_of,
 )
@@ -41,7 +40,7 @@ from typethon.middle.program import (
     Taking,
     Var,
 )
-from typethon.middle.special import CONVERTING, method_of
+from typethon.middle.special import CONVERTING, method_of, runs_user_code
 from typethon.middle.typed_keys import SET
 from typethon.middle.types import (
     BOOL,
@@ -179,7 +178,6 @@ def written_method(name: str) -> str:
 class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
     math: bool
     copy_module: bool
-    import_line: int
     generators: dict[ast.GeneratorExp, Gather]
     receivers: set[ast.Call]
     types: dict[ast.expr, Type]
@@ -501,9 +499,7 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
 
     def deepcopy(self, e: ast.Call, f: ast.Attribute) -> Type:
         if not self.copy_module:
-            raise error_at(
-                f, Code.MISSING_IMPORT, f"`copy.{f.attr}` is used without `import copy`", self.import_fix("copy")
-            )
+            raise error_at(f, Code.MISSING_IMPORT, f"`copy.{f.attr}` is used without `import copy`", import_fix("copy"))
         if f.attr != "deepcopy":
             raise error_at(
                 f,
@@ -649,7 +645,7 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
         self.learn_arguments(callee, params, given)
         for a, p in zip(given, params, strict=False):
             self.passed(a, p)
-        self.args(e, [(p.type, p.mode) for p in params], self.from_calls(callee, params, what))
+        self.args(e, [(p.type, p.mode) for p in params], what)
         return self.called(e, callee)
 
     def called(self, e: ast.Call, callee: Func) -> Type:
@@ -939,23 +935,17 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
             raise error_at(source, Code.INVALID_ARGUMENT_TYPE, f"`{name}` with a key takes a list, got {show(t)}")
         return t
 
-    def import_fix(self, module: str) -> Fix:
-        return Fix(f"add `import {module}`", Applicability.SAFE, (inserted(self.import_line, f"import {module}\n"),))
-
     def require_owned_copy(self, node: ast.AST, call: ast.Call, value: ast.expr, t: Type) -> None:
-        if is_copy(t):
+        if is_copy(t) and not self.current().type_args:
             text = source_text(value)
             fix = Fix(f"use `{text}` itself", Applicability.UNSAFE, (replaced(call, text),))
             raise error_at(node, Code.INVALID_COPY, f"{show(t)} values are copied automatically", fix)
+        if runs_user_code(self.funcs, self.classes, t, ("__reduce__",)):
+            raise error_at(node, Code.INVALID_COPY, f"copying {show(t)} raises TypeError in CPython")
 
     def copy_fix(self, call: ast.expr, hint: str) -> Fix:
-        edits = (replaced(call, hint),)
-        return Fix(
-            f"use `{hint}`", Applicability.UNSAFE, self.with_copy_module(edits) if hint.startswith("copy.") else edits
-        )
-
-    def with_copy_module(self, edits: tuple[Edit, ...]) -> tuple[Edit, ...]:
-        return edits if self.copy_module else edits + self.import_fix("copy").edits
+        needs = (("copy", ""),) if hint.startswith("copy.") else ()
+        return Fix(f"use `{hint}`", Applicability.UNSAFE, (replaced(call, hint),), needs)
 
     def check_shallow_copy(self, call: ast.Call, f: ast.Attribute, t: Type) -> None:
         fix = self.copy_fix(call, copy_call(t, source_text(f.value)))

@@ -10,8 +10,8 @@ from typethon import inout
 
 class Door:
     def __init__(self, name: str) -> None:
-        self.name = name
-        self.shut = False
+        self.name: str = name
+        self.shut: bool = False
 
     def close(self: inout[Self]) -> None:
         self.shut = True

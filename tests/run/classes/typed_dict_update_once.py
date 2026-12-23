@@ -19,7 +19,7 @@ class Holder:
 
 class Shelf:
     def __init__(self) -> None:
-        self.holders = [Holder(), Holder()]
+        self.holders: list[Holder] = [Holder(), Holder()]
 
     def at(self, i: int) -> Holder:
         print("at", i)

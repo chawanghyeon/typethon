@@ -5,7 +5,7 @@ from typethon import own
 
 class Source:
     def __init__(self, items: own[list[bool]]) -> None:
-        self.items = items
+        self.items: list[bool] = items
 
     def flags(self) -> Iterator[bool]:
         for k, item in enumerate(self.items):

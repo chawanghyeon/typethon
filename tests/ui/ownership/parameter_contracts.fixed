@@ -13,7 +13,7 @@ class Box:
         self.items.append(n)
 
 
-def push(row: inout[list[int]], n):
+def push(row: inout[list[int]], n: int) -> None:
     row.append(n)
 
 

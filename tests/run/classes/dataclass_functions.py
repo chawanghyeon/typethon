@@ -29,7 +29,7 @@ class Bag:
 
 class Plain:
     def __init__(self, n: int) -> None:
-        self.n = n
+        self.n: int = n
 
 
 @dataclass(order=True)

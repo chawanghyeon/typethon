@@ -176,7 +176,7 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     lower_json(tree, errors, web is not None or models.uses_json or uses_asdict or tokens or http)
     lower_keywords(tree)
     modes.add_copies(tree)
-    module = validate(tree, errors, executable, web is not None, joined.top)
+    module = validate(tree, errors, executable, web is not None)
     module.gone = gone
     module.model_names = set(models.decls)
     module.typed_dicts = decls

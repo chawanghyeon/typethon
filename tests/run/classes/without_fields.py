@@ -21,8 +21,8 @@ class Marker:
 
 class Service:
     def __init__(self, greeter: own[Greeter]) -> None:
-        self.greeter = greeter
-        self.marker = Marker()
+        self.greeter: Greeter = greeter
+        self.marker: Marker = Marker()
 
     def run(self) -> str:
         return self.greeter.greet("bob")

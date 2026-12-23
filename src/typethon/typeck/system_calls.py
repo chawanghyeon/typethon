@@ -1,6 +1,6 @@
 import ast
 
-from typethon.diagnostics.errors import Code, error_at, help_only
+from typethon.diagnostics.errors import Code, error_at, help_only, import_fix
 from typethon.middle.program import SystemFn
 from typethon.middle.system import SYSTEM_MODULES, Arg, Entry, default_of, label, lookup, result
 from typethon.middle.types import ListT, Type, shares, show
@@ -30,7 +30,7 @@ class SystemCalls(CheckContext):
         path, root = dotted_name(f), self.system_root(f)
         assert path is not None and root is not None
         if root not in self.module.systems:
-            raise error_at(f, Code.MISSING_IMPORT, f"`{path}` is used without `import {root}`", self.import_fix(root))
+            raise error_at(f, Code.MISSING_IMPORT, f"`{path}` is used without `import {root}`", import_fix(root))
         found = lookup(path, len(e.args) + len(e.keywords))
         if found is None or found[0] == "logging.getLogger":
             fix = help_only(SYSTEM_HELP[path]) if path in SYSTEM_HELP else None

@@ -20,7 +20,7 @@ class Item(ItemBase):
 class Repo:
     def __init__(self) -> None:
         self._items: dict[int, Item] = {}
-        self._next = 1
+        self._next: int = 1
 
     async def add(self: inout[Self], data: ItemBase) -> Item:
         item = Item(id=self._next, name=data.name, price=data.price)

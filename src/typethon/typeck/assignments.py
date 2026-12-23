@@ -3,7 +3,16 @@ from collections.abc import Sequence
 from typing import NoReturn
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, error_at, help_only, readonly_fix, readonly_value
+from typethon.diagnostics.errors import (
+    CompileError,
+    Fix,
+    error_at,
+    help_only,
+    readonly_fix,
+    readonly_value,
+    written_after,
+)
+from typethon.middle.contracts import type_fix
 from typethon.middle.program import (
     FIELD_LOCAL,
     INIT,
@@ -139,7 +148,7 @@ class Assignments(CheckContext):
     def assign_name(self, target: ast.Name, value: ast.expr, annot: Type | None) -> None:
         func, var = self.variable(target)
         var = var or self.module_value(target)
-        annot = annot or self.learned_optional(target, var) or self.learned_table(func, target, var, value)
+        annot = annot or self.learned_optional(target, var)
         if self.starts_none(target, value, var, annot) or self.starts_partial(target, value, var, annot):
             return
         if var is None and annot is None and self.bindings.key(target) in self.partial:
@@ -353,19 +362,24 @@ class Assignments(CheckContext):
 
     def uninferred(self, target: ast.Name, literal: ast.expr) -> CompileError:
         message = f"cannot infer the type of `{target.id}`; {partial_hint(target, literal, False)}"
-        return error_at(target, Code.MISSING_ANNOTATION, message)
+        return error_at(target, Code.MISSING_ANNOTATION, message, self.table_fix(target))
 
-    def learned_table(self, func: Func, target: ast.Name, var: Var | None, value: ast.expr) -> Type | None:
-        found = self.module.modes.tables.get(self.bindings.key(target))
-        return found if func.name == INIT and var is None and empty_table(value) else None
+    def table_fix(self, target: ast.Name) -> Fix | None:
+        found = self.tables.get(self.bindings.key(target))
+        if found is None:
+            return None
+        text = self.errors.show(show(found))
+        return type_fix(self.errors, written_after(target, f": {text}"), "the type of what it holds")
 
     def report_unsettled(self) -> None:
         init = self.funcs.get(INIT)
-        if self.module.modes.size == self.known_modes and init is not None:
-            for target, literal in init.waiting.values():
-                with self.errors.within(init.node):
+        if self.module.modes.size == self.known_modes:
+            for target, literal in [] if init is None else init.waiting.values():
+                with self.errors.within(init.node if init else None):
                     raise self.uninferred(target, literal)
-        self.report_pending()
+            self.report_pending()
+            self.report_results()
+            self.report_fields()
 
     def assign_place(self, target: ast.expr, value: ast.expr) -> None:
         if isinstance(target, ast.Subscript) and (name := self.partial_kind(target.value, ast.Dict)) is not None:

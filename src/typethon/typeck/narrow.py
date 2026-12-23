@@ -131,6 +131,7 @@ class Narrowing(CheckContext):
                 self.narrow(self.narrowing(s.test)[0])
         except CompileError as e:
             self.recover(e)
+            self.learn_later_calls(s)
             self.narrowed, self.loops, self.handling = before
             for held, depth in depths:
                 del held[depth:]

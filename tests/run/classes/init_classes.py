@@ -8,10 +8,10 @@ class Account:
     def __init__(self, owner: str, balance: int = 0) -> None:
         if balance < 0:
             raise ValueError("negative balance")
-        self.owner = owner
-        self.balance = balance
+        self.owner: str = owner
+        self.balance: int = balance
         self.history: list[int] = []
-        self.label = f"{self.owner}:{self.balance}"
+        self.label: str = f"{self.owner}:{self.balance}"
 
     def deposit(self: inout[Self], amount: int) -> None:
         self.balance += amount
@@ -23,28 +23,28 @@ class Account:
 
 class Grid:
     def __init__(self, width: int, height: int) -> None:
-        self.width = width
-        self.height = height
-        self.cells = []
+        self.width: int = width
+        self.height: int = height
+        self.cells: list[int] = []
         for _ in range(width * height):
             self.cells.append(0)
         if width == 0:
-            self.name = "empty"
+            self.name: str = "empty"
             return
         self.name = "grid"
 
 
 class Bag:
     def __init__(self, items: own[list[int]], limit: float = 0.5) -> None:
-        self.items = items
-        self.size = len(self.items)
-        self.limit = limit
+        self.items: list[int] = items
+        self.size: int = len(self.items)
+        self.limit: float = limit
 
 
 class Ledger:
     def __init__(self) -> None:
         self.accounts: list[Account] = []
-        self.main = Account("bank", 100)
+        self.main: Account = Account("bank", 100)
 
 
 @dataclass

@@ -5,9 +5,9 @@ from typethon import inout
 
 class Options:
     def __init__(self, root: str, recursive: bool, hidden: bool) -> None:
-        self.root = root
-        self.recursive = recursive
-        self.hidden = hidden
+        self.root: str = root
+        self.recursive: bool = recursive
+        self.hidden: bool = hidden
 
 
 def has_magic(s: str) -> bool:

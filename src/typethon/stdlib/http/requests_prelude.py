@@ -57,11 +57,11 @@ class $name($base):
 REQUESTS_RESPONSE = r"""
 class RequestsResponse:
     def __init__(self, status_code: int, reason: str, headers: RequestsHeaders, content: bytes, url: str) -> None:
-        self.status_code = status_code
-        self.reason = reason
-        self.headers = headers
-        self.content = content
-        self.url = url
+        self.status_code: int = status_code
+        self.reason: str = reason
+        self.headers: RequestsHeaders = headers
+        self.content: bytes = content
+        self.url: str = url
 
     @property
     def encoding(self) -> str:
@@ -160,7 +160,7 @@ def ttw__requests_defaults() -> str:
 SESSION_CLASS = r"""
 class RequestsSession:
     def __init__(self, verify: bool = True) -> None:
-        self.handle = ttw__native_net_open_client(verify, 2, "")
+        self.handle: int = ttw__native_net_open_client(verify, 2, "")
 
     def request(
         self,
@@ -291,17 +291,17 @@ URLLIB_SOURCE = r"""
 class URLError(Exception):
     def __init__(self, reason: str) -> None:
         super().__init__(f"<urlopen error {reason}>")
-        self.reason = reason
+        self.reason: str = reason
 
 
 class HTTPError(URLError):
     def __init__(self, url: str, code: int, msg: str, hdrs: RequestsHeaders, body: bytes) -> None:
         super().__init__(msg)
-        self.code = code
-        self.msg = msg
-        self.url = url
-        self.headers = hdrs
-        self.body = body
+        self.code: int = code
+        self.msg: str = msg
+        self.url: str = url
+        self.headers: RequestsHeaders = hdrs
+        self.body: bytes = body
 
     def read(self) -> bytes:
         return self.body
@@ -312,11 +312,11 @@ class HTTPError(URLError):
 
 class UrlopenResponse:
     def __init__(self, status: int, reason: str, headers: RequestsHeaders, content: bytes, url: str) -> None:
-        self.status = status
-        self.reason = reason
-        self.headers = headers
-        self.content = content
-        self.url = url
+        self.status: int = status
+        self.reason: str = reason
+        self.headers: RequestsHeaders = headers
+        self.content: bytes = content
+        self.url: str = url
 
     def read(self) -> bytes:
         return self.content

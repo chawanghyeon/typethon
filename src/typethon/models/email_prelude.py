@@ -11,8 +11,8 @@ NATIVES = {"email_part": (Native((STR, INT), STR, "tt_email_part"),)}
 NAME_EMAIL_SOURCE = """
 class NameEmail:
     def __init__(self, name: str, email: str) -> None:
-        self.name = name
-        self.email = email
+        self.name: str = name
+        self.email: str = email
 
     def __str__(self) -> str:
         if "@" in self.name:

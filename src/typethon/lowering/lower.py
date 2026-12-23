@@ -5,7 +5,7 @@ from functools import partial
 from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Diagnostics, error_at, help_only
+from typethon.diagnostics.errors import Diagnostics, error_at, help_only, span_of
 from typethon.lowering.async_loops import lower_async_loops
 from typethon.lowering.builtin_lowering import BuiltinRewriter
 from typethon.lowering.choices import ChoiceRewriter
@@ -656,9 +656,16 @@ class Scope:
     systems: SystemScope
 
 
+@dataclass(frozen=True)
+class Untyped:
+    at: ast.expr
+    alone: bool
+
+
 @dataclass
 class Lowered:
     fields: dict[str, list[str]] = field(default_factory=dict)
+    untyped: dict[str, dict[str, Untyped]] = field(default_factory=dict)
     assembled: set[ast.Call] = field(default_factory=set)
     chained: dict[str, ast.Assign] = field(default_factory=dict)
     taken: dict[str, Taken] = field(default_factory=dict)
@@ -814,6 +821,16 @@ def finished_tail(tail: list[ast.stmt], receiver: str, known: Container[str], at
     return [*made, end]
 
 
+def untyped_fields(
+    init: ast.FunctionDef, first: dict[str, ast.Attribute], unpacked: set[ast.Assign]
+) -> dict[str, Untyped]:
+    statements = [s for s in walk(init) if isinstance(s, ast.Assign | ast.AnnAssign)]
+    typed = {s.target.id for s in statements if isinstance(s, ast.AnnAssign) and isinstance(s.target, ast.Name)}
+    typed |= {n.id for s in unpacked for t in s.targets for n in walk(t) if isinstance(n, ast.Name)}
+    alone = {span_of(s.targets[0]) for s in statements if isinstance(s, ast.Assign) and len(s.targets) == 1}
+    return {name: Untyped(at, span_of(at) in alone) for name, at in first.items() if field_local(name) not in typed}
+
+
 def lower_constructor(cls: ast.ClassDef, init: ast.FunctionDef, lowered: Lowered) -> None:
     receiver = init.args.args.pop(0).arg
     tail = split_at_whole_use(cls, init, receiver)
@@ -839,6 +856,8 @@ def lower_constructor(cls: ast.ClassDef, init: ast.FunctionDef, lowered: Lowered
         raise error_at(missing[0], Code.UNBOUND_VARIABLE, f"field `self.{name}` is not assigned in `__init__`")
     DeclaredFields({name: item.annotation for name, item in declared.items()}).visit(init)
     lowered.fields[cls.name] = fields
+    first = {name: locals_.assigned[name] for name in undeclared}
+    lowered.untyped[cls.name] = untyped_fields(init, first, lowered.unpacked)
     if not tail and (not init.body or not isinstance(init.body[-1], ast.Return | ast.Raise)):
         end = ast.Return(None, lineno=init.lineno, end_lineno=init.lineno)
         end.col_offset, end.end_col_offset = init.col_offset + 4, init.col_offset + 4 + len(init.name)

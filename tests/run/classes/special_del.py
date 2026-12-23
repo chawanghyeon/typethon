@@ -3,7 +3,7 @@ from typethon import inout
 
 class Guard:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
         print("open", name)
 
     def __del__(self) -> None:

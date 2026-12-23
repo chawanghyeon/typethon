@@ -123,7 +123,7 @@ def class_source(name: str, base: str, rule: UrlRule) -> str:
     unicode_string = "self.href" if rule.multi else f"ttw__native_url_part({spec}, self.href, 9)"
     return (
         f"class {name}:\n    def __init__(self, url: str) -> None:\n"
-        f"        self.href = ttw__url_checked({spec}, url)\n\n"
+        f"        self.href: str = ttw__url_checked({spec}, url)\n\n"
         f"{parts}\n"
         f"    def unicode_string(self) -> str:\n        return {unicode_string}\n\n"
         "    def encoded_string(self) -> str:\n        return self.href\n\n"

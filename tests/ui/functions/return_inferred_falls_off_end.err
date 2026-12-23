@@ -1,0 +1,22 @@
+error[missing-annotation]: field `self.name` needs a type annotation
+ --> return_inferred_falls_off_end.py:3:9
+  |
+3 |         self.name = name
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: str` (safe fix)
+
+error[missing-annotation]: function `find` needs a return annotation
+ --> return_inferred_falls_off_end.py:6:1
+  |
+6 | def find(name: str, known: list[str]):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> Account | None` (safe fix)
+
+error[missing-annotation]: function `first_even` needs a return annotation
+  --> return_inferred_falls_off_end.py:11:1
+   |
+11 | def first_even(xs: list[int]):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> int | None` (safe fix)
+
+3 errors

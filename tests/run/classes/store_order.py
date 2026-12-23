@@ -5,9 +5,9 @@ from typethon import inout
 
 class Table:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
         self.held: dict[int, int] = {}
-        self.top = 0
+        self.top: int = 0
 
     def __setitem__(self: inout[Self], key: int, value: int) -> None:
         print("set", self.name, key, value)

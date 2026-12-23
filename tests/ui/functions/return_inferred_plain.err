@@ -1,0 +1,50 @@
+error[missing-annotation]: function `words` needs a return annotation
+ --> return_inferred_plain.py:1:1
+  |
+1 | def words(text: str):
+  | ^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> list[str]` (safe fix)
+
+error[missing-annotation]: function `lengths` needs a return annotation
+ --> return_inferred_plain.py:5:1
+  |
+5 | def lengths(text: str):
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> dict[str, int]` (safe fix)
+
+error[missing-annotation]: function `longest` needs a return annotation
+ --> return_inferred_plain.py:9:1
+  |
+9 | def longest(text: str):
+  | ^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> str` (safe fix)
+
+error[missing-annotation]: function `pairs` needs a return annotation
+  --> return_inferred_plain.py:17:1
+   |
+17 | def pairs(n: int):
+   | ^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> list[tuple[int, str]]` (safe fix)
+
+error[missing-annotation]: function `banner` needs a return annotation
+  --> return_inferred_plain.py:27:1
+   |
+27 | def banner(title: str):
+   | ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: function `collatz` needs a return annotation
+  --> return_inferred_plain.py:34:1
+   |
+34 | def collatz(n: int):
+   | ^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> int` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> return_inferred_plain.py:42:1
+   |
+42 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+7 errors

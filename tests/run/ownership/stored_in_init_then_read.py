@@ -13,13 +13,13 @@ def table_of(lengths: list[tuple[int, int]]) -> list[int]:
 
 class Decoder:
     def __init__(self, name: str, lengths: own[list[tuple[int, int]]]) -> None:
-        self.name = name
-        self.lengths = lengths
-        self.table = table_of(lengths)
-        self.counts = [0] * 4
+        self.name: str = name
+        self.lengths: list[tuple[int, int]] = lengths
+        self.table: list[int] = table_of(lengths)
+        self.counts: list[int] = [0] * 4
         for size, _ in lengths:
             self.counts[size] += 1
-        self.title = f"{name} {len(lengths)}"
+        self.title: str = f"{name} {len(lengths)}"
 
 
 @dataclass
@@ -31,9 +31,9 @@ class Config:
 class Server:
     def __init__(self, config: own[Config], extra: own[list[str]]) -> None:
         self.config: Config = config
-        self.sizes = [len(path) for path in config.paths]
+        self.sizes: list[int] = [len(path) for path in config.paths]
         self.extra: list[str] | None = extra
-        self.limit = config.limits.get("open", 0) + len(extra)
+        self.limit: int = config.limits.get("open", 0) + len(extra)
 
     def shown(self) -> str:
         return f"{self.config} {self.sizes} {self.extra} {self.limit}"
@@ -41,9 +41,9 @@ class Server:
 
 class Link:
     def __init__(self, before: own[Config | None], text: str) -> None:
-        self.before = before
-        self.text = f"{text} after {before}"
-        self.known = before is not None
+        self.before: Config | None = before
+        self.text: str = f"{text} after {before}"
+        self.known: bool = before is not None
 
 
 class Holder:
@@ -58,8 +58,8 @@ class Holder:
 class Unread:
     def __init__(self, items: own[list[int]]) -> None:
         total = sum(items)
-        self.items = items
-        self.total = total
+        self.items: list[int] = items
+        self.total: int = total
 
 
 def main() -> None:

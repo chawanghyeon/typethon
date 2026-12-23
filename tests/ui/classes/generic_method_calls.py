@@ -5,7 +5,7 @@ T = TypeVar("T")
 
 class Shape:
     def __init__(self, sides: int) -> None:
-        self.sides = sides
+        self.sides: int = sides
 
     def first(self, items: list[T]) -> T:
         return items[0]
@@ -23,7 +23,7 @@ class Shape:
 
 class Square(Shape):
     def __init__(self) -> None:
-        self.sides = 4
+        self.sides: int = 4
 
 
 def corners(s: Shape) -> int:

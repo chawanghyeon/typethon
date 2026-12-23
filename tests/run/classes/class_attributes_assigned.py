@@ -6,7 +6,7 @@ class Counter:
     label = "counter"
 
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
         Counter.count += 1
 
     @classmethod

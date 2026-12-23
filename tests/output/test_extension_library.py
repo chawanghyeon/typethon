@@ -41,7 +41,7 @@ class Color(Enum):
 
 class Shelf:
     def __init__(self, size: int) -> None:
-        self.size = size
+        self.size: int = size
 
 
 def shown(value: int) -> str:

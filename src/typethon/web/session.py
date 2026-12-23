@@ -6,7 +6,7 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.syntax.astutil import method_call
 from typethon.syntax.walk import walk
 
-REQUEST_SESSION = "        self.session = WebSession(handle)\n"
+REQUEST_SESSION = "        self.session: WebSession = WebSession(handle)\n"
 CHECKED_METHODS = ("get", "pop", "setdefault")
 DEFAULT_AGE = 14 * 24 * 60 * 60
 EXPIRED = "expires=Thu, 01 Jan 1970 00:00:00 GMT"
@@ -14,9 +14,9 @@ EXPIRED = "expires=Thu, 01 Jan 1970 00:00:00 GMT"
 SESSION_CLASS = """
 class WebSession:
     def __init__(self, handle: int) -> None:
-        self.handle = handle
+        self.handle: int = handle
         self.data: dict[str, JsonValue] = {}
-        self.modified = False
+        self.modified: bool = False
 
     def __len__(self) -> int:
         ttw__web_touch(self)

@@ -10,7 +10,7 @@ class Point:
 
 class Board:
     def __init__(self) -> None:
-        self.held = Point(1, 2, 3)
+        self.held: Point = Point(1, 2, 3)
 
     @property
     def point(self) -> Point:

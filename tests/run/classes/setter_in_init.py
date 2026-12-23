@@ -5,7 +5,7 @@ from typethon import inout
 
 class Box:
     def __init__(self) -> None:
-        self.v = 0
+        self.v: int = 0
         self.size = 3
 
     @property

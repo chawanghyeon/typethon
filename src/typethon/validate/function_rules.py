@@ -1,7 +1,13 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import FILE_START, Diagnostics, error_at, error_in, help_only
+from typethon.diagnostics.errors import (
+    FILE_START,
+    Diagnostics,
+    error_at,
+    error_in,
+    help_only,
+)
 from typethon.syntax.astutil import every_arg, named, names_of, own_nodes, placed, read_as
 from typethon.syntax.walk import Transformer, walk
 from typethon.validate.class_shape import CONTEXT_METHODS, methods_of
@@ -9,7 +15,7 @@ from typethon.validate.generator_types import yields
 from typethon.validate.syntax import Module, is_generic, nested_functions
 
 GLOBALS = "globals"
-EXTENSION = "an extension module writes every annotation, as Python callers see them in its stub"
+UNWRITTEN = "unwritten"
 GENERATOR = "a generator is annotated `Iterator[T]`, with the type it yields"
 DECORATED = "its decorator takes the type from the annotation"
 ENTER = "a `with` reads the type of `__enter__` from its annotation"
@@ -29,7 +35,6 @@ def leaves_open(node: ast.FunctionDef, module: Module, owner: ast.ClassDef | Non
 def return_reason(node: ast.FunctionDef, module: Module, owner: ast.ClassDef | None) -> str | None:
     generic_class = owner is not None and owner.name in module.generic_classes
     checks = [
-        (not module.executable, EXTENSION),
         (bool(node.decorator_list) and not keeps_inferring(node), DECORATED),
         (owner is not None and node.name in CONTEXT_METHODS, ENTER),
         (leaves_open(node, module, owner), SUBCLASSES),
@@ -46,6 +51,7 @@ def made_none(node: ast.FunctionDef, owner: ast.ClassDef | None, top: bool) -> b
 def settle_return(node: ast.FunctionDef, module: Module, owner: ast.ClassDef | None, top: bool) -> None:
     if made_none(node, owner, top):
         node.returns = placed(ast.Constant(None), node)
+        vars(node)[UNWRITTEN] = True
         return
     reason = return_reason(node, module, owner)
     for n in own_nodes(node) if reason is None and not yields(node) else []:
@@ -65,6 +71,10 @@ def functions_of(module: Module) -> list[tuple[ast.FunctionDef, ast.ClassDef | N
     top = [*module.funcs, *methods_of(module.classes)]
     nested = [n for f in top for n in nested_functions(f)]
     return [(f, owners.get(id(f)), f in module.funcs) for f in [*top, *nested]]
+
+
+def gives_none(node: ast.FunctionDef) -> bool:
+    return UNWRITTEN in vars(node)
 
 
 def declared_names(func: ast.FunctionDef) -> dict[str, ast.Global]:

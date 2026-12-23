@@ -9,7 +9,7 @@ class Pet:
 class Dog(Pet):
     def __init__(self, name: str) -> None:
         super().__init__(name)
-        self.tricks = 0
+        self.tricks: int = 0
 
 
 def main() -> None:

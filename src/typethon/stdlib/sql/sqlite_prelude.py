@@ -84,7 +84,7 @@ class NotSupportedError(DatabaseError):
 
 class SqliteCursor:
     def __init__(self, h: own[ttw__sqlite_handle]) -> None:
-        self.h = h
+        self.h: ttw__sqlite_handle = h
 
     def execute(self, sql: str, parameters: bytes = b"") -> "SqliteCursor":
         ttw__native_sqlite_execute(self.h, sql, parameters, False)
@@ -123,7 +123,7 @@ class SqliteCursor:
 
 class SqliteConnection:
     def __init__(self, h: own[ttw__sqlite_handle]) -> None:
-        self.h = h
+        self.h: ttw__sqlite_handle = h
 
     def cursor(self) -> SqliteCursor:
         return SqliteCursor(ttw__native_sqlite_cursor(self.h))
@@ -163,7 +163,7 @@ class SqliteConnection:
 
 class SqliteScope:
     def __init__(self, conn: SqliteConnection) -> None:
-        self.h = ttw__native_sqlite_share(conn.h)
+        self.h: ttw__sqlite_handle = ttw__native_sqlite_share(conn.h)
 
     def __enter__(self) -> None:
         pass

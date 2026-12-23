@@ -29,7 +29,7 @@ class Table:
 
 class Owner:
     def __init__(self) -> None:
-        self.table = Table()
+        self.table: Table = Table()
 
 
 def main() -> None:

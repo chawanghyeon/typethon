@@ -6,8 +6,8 @@ from fastapi import FastAPI, Request
 
 class Settings:
     def __init__(self, name: str, limit: int) -> None:
-        self.name = name
-        self.limit = limit
+        self.name: str = name
+        self.limit: int = limit
 
 
 @asynccontextmanager

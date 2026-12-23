@@ -3,7 +3,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from typethon.middle.program import Class, Func, Intrinsic
-from typethon.middle.types import BOOL, EXCEPTION, FLOAT, INT, NONE, STR, ClassT, DynT, Type, components
+from typethon.middle.types import BOOL, EXCEPTION, FLOAT, INT, NEVER, NONE, STR, ClassT, DynT, Type, components
 
 
 @dataclass(frozen=True)
@@ -55,6 +55,7 @@ SPECIAL: dict[str, Special] = {
     "__int__": Special(0, INT),
     "__float__": Special(0, FLOAT),
     "__del__": Special(0, NONE),
+    "__reduce__": Special(0, NEVER),
     "__rand__": Special(1, None),
     "__ror__": Special(1, None),
     "__rxor__": Special(1, None),

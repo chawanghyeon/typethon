@@ -26,6 +26,7 @@ class Choices:
     loose: set[Span] = field(default_factory=set)
     strict: set[Span] = field(default_factory=set)
     changes: set[str] = field(default_factory=set)
+    result: Type | None = None
 
     def borrows(self, name: str) -> bool:
         return name in self.borrowing - self.owning

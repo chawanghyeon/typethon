@@ -17,7 +17,7 @@ SEPARATOR: Final = "\x00"
 class Error(Exception):
     def __init__(self, msg: str = "") -> None:
         super().__init__(msg)
-        self.message = msg
+        self.message: str = msg
 
     def __str__(self) -> str:
         return self.message
@@ -29,7 +29,7 @@ class Error(Exception):
 class NoSectionError(Error):
     def __init__(self, section: str) -> None:
         super().__init__(f"No section: {section!r}")
-        self.section = section
+        self.section: str = section
 
 
 class DuplicateSectionError(Error):
@@ -43,9 +43,9 @@ class DuplicateSectionError(Error):
                 where = f" [line {lineno:2d}]"
             text = "While reading from " + repr(source) + where + ": section " + text
         super().__init__(text)
-        self.section = section
-        self.source = source
-        self.lineno = lineno
+        self.section: str = section
+        self.source: str | None = source
+        self.lineno: int | None = lineno
 
 
 class DuplicateOptionError(Error):
@@ -59,24 +59,24 @@ class DuplicateOptionError(Error):
                 where = f" [line {lineno:2d}]"
             text = "While reading from " + repr(source) + where + ": option " + text
         super().__init__(text)
-        self.section = section
-        self.option = option
-        self.source = source
-        self.lineno = lineno
+        self.section: str = section
+        self.option: str = option
+        self.source: str | None = source
+        self.lineno: int | None = lineno
 
 
 class NoOptionError(Error):
     def __init__(self, option: str, section: str) -> None:
         super().__init__(f"No option {option!r} in section: {section!r}")
-        self.option = option
-        self.section = section
+        self.option: str = option
+        self.section: str = section
 
 
 class InterpolationError(Error):
     def __init__(self, option: str, section: str, msg: str) -> None:
         super().__init__(msg)
-        self.option = option
-        self.section = section
+        self.option: str = option
+        self.section: str = section
 
 
 class InterpolationMissingOptionError(InterpolationError):
@@ -87,7 +87,7 @@ class InterpolationMissingOptionError(InterpolationError):
             f"Bad value substitution: option {option!r} in section {section!r} contains an interpolation key "
             f"{reference!r} which is not a valid option name. Raw value: {rawval!r}",
         )
-        self.reference = reference
+        self.reference: str = reference
 
 
 class InterpolationSyntaxError(InterpolationError):
@@ -108,7 +108,7 @@ class InterpolationDepthError(InterpolationError):
 class ParsingError(Error):
     def __init__(self, source: str) -> None:
         super().__init__(f"Source contains parsing errors: {source!r}")
-        self.source = source
+        self.source: str = source
         self.errors: list[tuple[int, str]] = []
 
     def append(self: inout[Self], lineno: int, line: str) -> None:
@@ -120,16 +120,16 @@ class MissingSectionHeaderError(ParsingError):
     def __init__(self, filename: str, lineno: int, line: str) -> None:
         super().__init__(filename)
         self.message = f"File contains no section headers.\nfile: {filename!r}, line: {lineno}\n{line!r}"
-        self.lineno = lineno
-        self.line = line
+        self.lineno: int = lineno
+        self.line: str = line
 
 
 class Expansion:
     def __init__(self, option: str, section: str, rawval: str, values: own[dict[str, str]]) -> None:
-        self.option = option
-        self.section = section
-        self.rawval = rawval
-        self.values = values
+        self.option: str = option
+        self.section: str = section
+        self.rawval: str = rawval
+        self.values: dict[str, str] = values
 
 
 def reference_end(rest: str) -> int:
@@ -273,7 +273,7 @@ def visible(line: str, prefixes: list[str]) -> tuple[str, bool]:
 
 class Reading:
     def __init__(self, source: str) -> None:
-        self.source = source
+        self.source: str = source
         self.pending: dict[str, list[str]] = {}
         self.owners: dict[str, str] = {}
         self.added: set[str] = set()
@@ -282,10 +282,10 @@ class Reading:
 
 class SectionProxy:
     def __init__(self, name: str, names: own[list[str]], raw: own[dict[str, str]], cooked: bool) -> None:
-        self.name = name
-        self.names = names
-        self.raw = raw
-        self.cooked = cooked
+        self.name: str = name
+        self.names: list[str] = names
+        self.raw: dict[str, str] = raw
+        self.cooked: bool = cooked
 
     def __getitem__(self, key: str) -> str:
         found = self.get(key)
@@ -361,12 +361,12 @@ class RawConfigParser:
         inline_comment_prefixes: tuple[str, ...] | None = None,
         expands: bool = True,
     ) -> None:
-        self.expands = expands
+        self.expands: bool = expands
         self.data: dict[str, dict[str, str]] = {}
         self.base: dict[str, str] = {}
-        self.default_section = default_section
-        self.strict = strict
-        self.empty_lines = empty_lines_in_values
+        self.default_section: str = default_section
+        self.strict: bool = strict
+        self.empty_lines: bool = empty_lines_in_values
         self.inline: list[str] = []
         if inline_comment_prefixes is not None:
             self.inline = list(inline_comment_prefixes)

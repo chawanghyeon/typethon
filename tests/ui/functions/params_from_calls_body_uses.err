@@ -1,0 +1,50 @@
+error[missing-annotation]: field `self.items` needs a type annotation
+ --> params_from_calls_body_uses.py:8:9
+  |
+8 |         self.items = items
+  |         ^^^^^^^^^^
+  = help: write the type it holds: `: list[str]` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+  --> params_from_calls_body_uses.py:28:11
+   |
+28 | def greet(name):
+   |           ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+  --> params_from_calls_body_uses.py:32:15
+   |
+32 | def forgotten(name, values):
+   |               ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `values` needs a type annotation
+  --> params_from_calls_body_uses.py:32:21
+   |
+32 | def forgotten(name, values):
+   |                     ^^^^^^
+   = help: write the type its calls pass: `: list[int]` (safe fix)
+
+error[missing-annotation]: parameter `numbers` needs a type annotation
+  --> params_from_calls_body_uses.py:36:13
+   |
+36 | def sum_all(numbers):
+   |             ^^^^^^^
+   = help: write the type its calls pass: `: list[int]` (safe fix)
+
+error[missing-annotation]: parameter `label` needs a type annotation
+  --> params_from_calls_body_uses.py:40:14
+   |
+40 | def remember(label):
+   |              ^^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+  --> params_from_calls_body_uses.py:44:13
+   |
+44 | def wrapped(name):
+   |             ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+7 errors

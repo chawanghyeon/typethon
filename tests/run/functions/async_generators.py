@@ -6,8 +6,8 @@ from typethon import own
 
 class Box:
     def __init__(self, label: str, size: int) -> None:
-        self.label = label
-        self.size = size
+        self.label: str = label
+        self.size: int = size
 
 
 async def count(n: int) -> AsyncIterator[int]:

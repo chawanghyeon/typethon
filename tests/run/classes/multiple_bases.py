@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 class Animal:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
     def speak(self) -> str:
         return self.name + " makes a sound"
@@ -79,7 +79,7 @@ class Named:
 
 class Square(Named, Shape):
     def __init__(self, side: float) -> None:
-        self.side = side
+        self.side: float = side
 
     def area(self) -> float:
         return self.side * self.side

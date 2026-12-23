@@ -6,7 +6,7 @@ from typethon import inout
 
 class Shape:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
     def area(self) -> float:
         return 0.0
@@ -15,7 +15,7 @@ class Shape:
 class Square(Shape):
     def __init__(self, side: float) -> None:
         super().__init__("square")
-        self.side = side
+        self.side: float = side
 
     def area(self) -> float:
         return self.side * self.side
@@ -24,7 +24,7 @@ class Square(Shape):
 class Circle(Shape):
     def __init__(self, r: float) -> None:
         super().__init__("circle")
-        self.r = r
+        self.r: float = r
 
     def area(self) -> float:
         return 3.0 * self.r * self.r

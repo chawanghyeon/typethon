@@ -1,0 +1,108 @@
+error[missing-annotation]: function `Shape.__init__` needs a return annotation
+ --> missing_types.py:8:5
+  |
+8 |     def __init__(self, n, label="square"):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `n` needs a type annotation
+ --> missing_types.py:8:24
+  |
+8 |     def __init__(self, n, label="square"):
+  |                        ^
+  = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `label` needs a type annotation
+ --> missing_types.py:8:27
+  |
+8 |     def __init__(self, n, label="square"):
+  |                           ^^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `prefix` needs a type annotation
+  --> missing_types.py:17:21
+   |
+17 |     def named(self, prefix, note=None):
+   |                     ^^^^^^
+
+error[missing-annotation]: parameter `note` needs a type annotation
+  --> missing_types.py:17:29
+   |
+17 |     def named(self, prefix, note=None):
+   |                             ^^^^
+
+error[missing-annotation]: function `Failed.__init__` needs a return annotation
+  --> missing_types.py:24:5
+   |
+24 |     def __init__(self, code):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `code` needs a type annotation
+  --> missing_types.py:24:24
+   |
+24 |     def __init__(self, code):
+   |                        ^^^^
+
+error[missing-annotation]: cannot infer the type of `stock`; set a key or annotate it like `stock: dict[str, int] = {}`
+  --> missing_types.py:29:1
+   |
+29 | stock = {}
+   | ^^^^^
+
+error[missing-annotation]: parameter `name` needs a type annotation
+  --> missing_types.py:32:9
+   |
+32 | def put(name, count):
+   |         ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `count` needs a type annotation
+  --> missing_types.py:32:15
+   |
+32 | def put(name, count):
+   |               ^^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `n` needs a type annotation
+  --> missing_types.py:36:15
+   |
+36 | def countdown(n):
+   |               ^
+
+error[missing-annotation]: parameter `code` needs a type annotation
+  --> missing_types.py:42:10
+   |
+42 | def fail(code):
+   |          ^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: function `loaded` needs a return annotation
+  --> missing_types.py:46:1
+   |
+46 | def loaded(value: Any):
+   | ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> Any` (safe fix)
+
+error[missing-annotation]: parameter `n` needs a type annotation
+  --> missing_types.py:51:5
+   |
+51 |     n,
+   |     ^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> missing_types.py:57:1
+   |
+57 | async def main():
+   | ^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `k` needs a type annotation
+  --> missing_types.py:63:15
+   |
+63 |     def twice(k):
+   |               ^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+16 errors

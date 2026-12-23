@@ -49,7 +49,7 @@ class Tally:
 
 class Plain:
     def __init__(self, start: int) -> None:
-        self.n = start
+        self.n: int = start
 
     def bump(self: inout[Self], by: int) -> None:
         self.n += by
@@ -61,7 +61,7 @@ class Plain:
 
 class Cat(Speaker):
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
     def speak(self) -> str:
         return "meow " + self.name

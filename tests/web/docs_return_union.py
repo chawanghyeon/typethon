@@ -1,3 +1,5 @@
+from typing import Literal
+
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
@@ -11,7 +13,7 @@ class Account(BaseModel):
     password: str
 
 
-def authenticate(name: str, password: str):
+def authenticate(name: str, password: str) -> Account | Literal[False]:
     if name not in users:
         return False
     account = Account(name=name, password=users[name])
@@ -20,9 +22,10 @@ def authenticate(name: str, password: str):
     return account
 
 
-def find(name: str):
+def find(name: str) -> Account | None:
     if name in users:
         return Account(name=name, password=users[name])
+    return None
 
 
 @app.get("/login/{name}")

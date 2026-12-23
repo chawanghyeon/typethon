@@ -3,7 +3,7 @@ from typing import Self
 
 class Shape:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
     @classmethod
     def named(cls, name: str) -> Self:
@@ -13,7 +13,7 @@ class Shape:
 class Square(Shape):
     def __init__(self, side: float) -> None:
         super().__init__("square")
-        self.side = side
+        self.side: float = side
 
 
 def main() -> None:

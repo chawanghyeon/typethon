@@ -1,7 +1,8 @@
-error[invalid-assignment]: cannot assign str to a place of type int
- --> late_table_stores_disagree.py:9:18
+error[missing-annotation]: cannot infer the type of `items`; set a key or annotate it like `items: dict[str, int] = {}`
+ --> late_table_stores_disagree.py:1:1
   |
-9 |     items["b"] = "two"
-  |                  ^^^^^
+1 | items = {}
+  | ^^^^^
+  = help: write the type of what it holds: `: dict[str, int]` (safe fix)
 
 1 error

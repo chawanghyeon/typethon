@@ -2,9 +2,10 @@ import ast
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.errors import CHANGING_COPY, Span, span_of
+from typethon.middle.contracts import relatives
 from typethon.middle.program import INIT, Func, Program, RefMode
-from typethon.middle.special import SPECIAL, family
-from typethon.middle.types import DynT, Mode, Type
+from typethon.middle.special import SPECIAL
+from typethon.middle.types import Mode
 from typethon.middle.web_model import hook_names
 from typethon.syntax.walk import copied
 
@@ -44,17 +45,8 @@ class Modes:
     reread: set[Span] = field(default_factory=set)
     moved: set[Span] = field(default_factory=set)
     reshaped: set[str] = field(default_factory=set)
-    returns: dict[str, Type] = field(default_factory=dict)
-    widened: list[str] = field(default_factory=list)
-    functions: set[tuple[str, str]] = field(default_factory=set)
     keyed: dict[Span, str] = field(default_factory=dict)
-    tables: dict[str, Type] = field(default_factory=dict)
-    arguments: dict[tuple[str, str], Type] = field(default_factory=dict)
     relying: dict[str, str] = field(default_factory=dict)
-
-    def widen(self, func: str, t: Type) -> None:
-        self.returns[func] = t
-        self.widened.append(func)
 
     def lent_by(self, func: str) -> RefMode:
         if func.replace(CHANGING_COPY, "") in self.refused:
@@ -180,13 +172,3 @@ def with_copies(body: list[ast.stmt], owner: str, wanted: set[str]) -> list[ast.
             changing.name += CHANGING_COPY
             made.append(changing)
     return made
-
-
-def relatives(func: str, prog: Program) -> list[str]:
-    owner, _, method = func.rpartition(".")
-    if owner not in prog.classes:
-        return [func]
-    root = owner
-    while (base := prog.classes[root].base) is not None and f"{base}.{method}" in prog.funcs:
-        root = base
-    return [f"{name}.{method}" for name in family(prog.classes, DynT(root)) if f"{name}.{method}" in prog.funcs]

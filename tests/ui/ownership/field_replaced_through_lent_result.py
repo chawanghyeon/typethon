@@ -1,12 +1,12 @@
 from typethon import own
 class Inner:
     def __init__(self, names: own[list[str]]) -> None:
-        self.names = names
+        self.names: list[str] = names
 
 
 class Outer:
     def __init__(self) -> None:
-        self.inner = Inner(["a", "b"])
+        self.inner: Inner = Inner(["a", "b"])
 
     def get(self) -> Inner:
         return self.inner

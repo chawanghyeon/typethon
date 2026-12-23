@@ -1,23 +1,23 @@
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Header
 
 app = FastAPI()
 
 
-def common(q: str | None = None, skip: int = 0):
+def common(q: str | None = None, skip: int = 0) -> dict[str, Any]:
     return {"q": q, "skip": skip}
 
 
-async def token(x_token: Annotated[str, Header()] = "none"):
+async def token(x_token: Annotated[str, Header()] = "none") -> str:
     return x_token.upper()
 
 
-def counter():
+def counter() -> int:
     return 7
 
 
-def audit():
+def audit() -> None:
     print("audit")
 
 

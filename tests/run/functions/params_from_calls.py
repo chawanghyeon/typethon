@@ -9,27 +9,27 @@ class Box:
     items: list[str]
 
 
-def total(prices, count):
+def total(prices: list[int], count: int) -> int:
     return sum(prices) * count
 
 
-def shout(text):
+def shout(text: str) -> str:
     return text.upper() + "!"
 
 
-def first_word(sentence):
+def first_word(sentence: str) -> str:
     return shout(sentence.split(" ")[0])
 
 
-def describe(box):
+def describe(box: Box) -> str:
     return box.label + ": " + ", ".join(box.items)
 
 
-def add(box: inout[Box], item):
+def add(box: inout[Box], item: str) -> None:
     box.items.append(item)
 
 
-def lookup(table, key):
+def lookup(table: dict[str, str], key: str) -> str:
     if key in table:
         return table[key]
     return "none"

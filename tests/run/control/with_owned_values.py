@@ -3,7 +3,7 @@ from typethon import own
 
 class Source:
     def __init__(self, parts: own[list[str]]) -> None:
-        self.parts = parts
+        self.parts: list[str] = parts
 
     def __enter__(self) -> str:
         return ", ".join(self.parts)
@@ -14,12 +14,12 @@ class Source:
 
 class Item:
     def __init__(self, label: str) -> None:
-        self.label = label
+        self.label: str = label
 
 
 class Maker:
     def __init__(self, label: str) -> None:
-        self.label = label
+        self.label: str = label
 
     def __enter__(self) -> Item:
         return Item(self.label + "!")

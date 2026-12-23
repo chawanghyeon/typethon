@@ -10,7 +10,7 @@ T = TypeVar("T")
 
 class Shape:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
     def area(self) -> float:
         return 0.0
@@ -19,7 +19,7 @@ class Shape:
 class Square(Shape):
     def __init__(self, side: float) -> None:
         super().__init__("square")
-        self.side = side
+        self.side: float = side
 
     def area(self) -> float:
         return self.side * self.side
@@ -75,7 +75,7 @@ class Library:
         return rows[i]
 
     def __init__(self) -> None:
-        self.root = Node("root", [Node("a"), Node("b", [Node("c")])])
+        self.root: Node = Node("root", [Node("a"), Node("b", [Node("c")])])
 
     def find(self, label: str) -> Node | None:
         return walk(self.root, label)

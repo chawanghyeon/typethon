@@ -71,6 +71,7 @@ from typethon.syntax.astutil import (
     source_text,
 )
 from typethon.syntax.walk import copied, walk
+from typethon.typeck.choices import Again
 from typethon.typeck.collect import (
     float_fix,
     merged_literals,
@@ -542,8 +543,8 @@ class Statements(CheckContext):
             self.returns_as(func, OptT(t))
 
     def returns_as(self, func: Func, t: Type) -> None:
-        self.module.modes.widen(func.name, t)
-        raise CompileError()
+        self.choices.result = t
+        raise Again()
 
     def join_return(self, func: Func, got: Type, value: ast.expr) -> None:
         if func.node.returns is not None or got == NONE or func.lends is not RefMode.NEVER or func.generator:
@@ -602,7 +603,9 @@ class Statements(CheckContext):
             func.ret = self.expr(s.value, None, Mode.OWN)
         elif s.value is None:
             if func.returned != NONE:
-                raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` must return {show(func.returned)}")
+                message = f"`{func.name}` must return {show(func.returned)}"
+                fix = Fix("write `return None`", Applicability.SAFE, (replaced(s, "return None"),))
+                raise error_at(s, Code.INVALID_RETURN_TYPE, message, fix if isinstance(func.returned, OptT) else None)
         else:
             self.returned_value(func, s, s.value)
 
@@ -620,11 +623,11 @@ class Statements(CheckContext):
             return
         if ret == NONE:
             raise returns_nothing(func, s)
+        if is_none(value):
+            self.widen_return(func, ret)
         if func.lends is not RefMode.NEVER:
             self.lent_return(func, value)
             return
-        if is_none(value):
-            self.widen_return(func, ret)
         t = self.owned_return(func, value, ret)
         if t != ret:
             self.join_return(func, t, value)
@@ -815,7 +818,7 @@ class Statements(CheckContext):
                 exc,
                 Code.MOVE_OUT_OF_BORROW,
                 f"`raise` takes the exception, and `{source_text(exc)}` stays in its owner; raise a copy",
-                Fix(f"raise `{text}`", Applicability.UNSAFE, self.with_copy_module((replaced(exc, text),))),
+                Fix(f"raise `{text}`", Applicability.UNSAFE, (replaced(exc, text),), (("copy", ""),)),
             )
         self.thrown[s] = t.name
         return True

@@ -6,8 +6,8 @@ T = TypeVar("T")
 
 class Touchy:  # noqa: PLW1641
     def __init__(self, n: int, note: str) -> None:
-        self.n = n
-        self.note = note
+        self.n: int = n
+        self.note: str = note
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Touchy):

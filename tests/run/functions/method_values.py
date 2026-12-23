@@ -23,7 +23,7 @@ class Counter:
 
 class Shape:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
     def area(self) -> int:
         return 0
@@ -32,7 +32,7 @@ class Shape:
 class Square(Shape):
     def __init__(self, side: int) -> None:
         super().__init__("square")
-        self.side = side
+        self.side: int = side
 
     def area(self) -> int:
         return self.side * self.side
@@ -41,7 +41,7 @@ class Square(Shape):
 class Strip(Shape):
     def __init__(self, length: int) -> None:
         super().__init__("strip")
-        self.length = length
+        self.length: int = length
 
     def area(self) -> int:
         return self.length * 2
@@ -49,7 +49,7 @@ class Strip(Shape):
 
 class Ranker:
     def __init__(self, bonus: int) -> None:
-        self.bonus = bonus
+        self.bonus: int = bonus
 
     def rank(self, word: str) -> int:
         return len(word) + self.bonus

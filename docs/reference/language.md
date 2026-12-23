@@ -256,8 +256,8 @@ Structures that would hold references, such as graphs, hold list indices instead
   value across the extension boundary are rejected. In a pydantic model, a FastAPI parameter or a response,
   a value is read and written as pydantic-core does, with its error types, messages and `ctx`, and the OpenAPI schema
   has the `date-time`, `date`, `time` and `duration` formats; constraints such as `gt` on these types are rejected.
-- In a class with `__init__`, the first `self.x = value` in `__init__` declares the field `x` and its type, as mypy
-  infers an attribute from `__init__`; an annotation in the class body, `x: int`, fixes the type instead. The
+- In a class with `__init__`, the first `self.x: T = value` in `__init__` declares the field `x` and its type; an
+  annotation in the class body, `x: int`, does the same. The
   compiler turns `__init__` into a function whose fields are locals and which returns them as one object at every
   exit, as Rust's `fn new() -> Self { Self { x, y } }` does, so a field left unassigned on one path is the error
   for an unassigned variable, as Swift requires every stored property before `init` returns and TypeScript reports
@@ -538,46 +538,32 @@ Structures that would hold references, such as graphs, hold list indices instead
   entries of a new `dict[str, Any]`. Every change writes the JSON text again, so a loop that changes a large `Any` takes
   time in proportion to its size for each change. `Any` parameters in a
   function a Python module exports are rejected, as `JsonValue` has special methods Python would not call.
-- Parameters need annotations, except where the next item says. A return annotation may be left out of
-  a function or method: its type is the type of its `return value`s, and `None` when it has no such `return`,
-  as TypeScript infers it, and a method may be called above the place it is defined. A recursive call needs a `return`
-  above it that settles the type, or the error asks for the annotation. A function that returns a value on one path
-  and on another has a bare `return`, a `return None` or no `return` returns `T | None`; a function whose `return`s give different types returns
-  their union, and `if not user:` on `Account | bool` narrows `user` to `Account` after it, as `False` is the only
-  `bool` such a function returns. `main` and `__init__` return `None`. The
-  annotation stays required in an extension module, on a decorated function (`@contextmanager`; a
-  `@property` infers it), `__enter__` and `__exit__`, a protocol or abstract method, a generic function and a method of
-  a generic class, and a function whose result a module value needs before it is built.
+- Every parameter, result and field has a written type; a local variable needs none. A missing one is a
+  `missing-annotation` error, and `typethon check --fix` writes the type: for a parameter the type its calls pass and its
+  default has (`T | None` when one of them is `None`), or, when nothing calls the function, the type of the written
+  parameters its body passes it to; for a result the type of the `return value`s, a union when they differ, `T | None`
+  when a path ends without a value, `None` when there is no `return value`, `Iterator[T]` or `AsyncIterator[T]` for a
+  generator; for a field first set in `__init__` the type of that value. Calls that pass different types have no one
+  answer, so the error names the types and no edit is made. The type is written by hand on a decorated function
+  (`@contextmanager`), `__enter__` and `__exit__`, a protocol or abstract method, a generic function and a method of
+  a generic class. A route function may leave out its result, as FastAPI reads the annotation as the response model.
   Locals take the type of their first assignment. `x: T` without a
   value gives `x` the type `T` at the first assignment of `x` that follows, and the paths that reach a use of `x`
   without an assignment are rejected as an unassigned variable. An empty `[]` or
   `{}` takes its item type from the first `xs.append(x)`, `d[k] = v` or assignment of a filled literal to the same
   name, as mypy's partial types do, and an empty `set()` takes it from the first `s.add(x)`; using the name before
   that, or never filling it, asks for an annotation like `xs: list[int] = []`. A module value that starts empty, as
-  `items = {}`, takes its type from the first such change anywhere in the program, in a function or a handler, so
-  `items["foo"] = {"name": "Fighters"}` in a startup handler gives `items` its type; a later change of another type is
-  an error, and a name that nothing fills asks for the annotation.
+  `items = {}`, needs its type written, `items: dict[str, int] = {}`; `--fix` writes the type of the first item a
+  function puts in it, and a name that nothing fills asks for the annotation.
 - `-> NoReturn` and `-> Never` declare a function that never returns: a path that reaches its end, or a `return`, is an
   `invalid-return-type` error. A call of one as a statement ends the path in the caller, as it does for mypy, pyright and
   Rust's `!`: `if x is None: fail("...")` leaves `x` without `None` after it, a function may end in such a call, and what
   the path moved or left unassigned does not count after it. This holds for functions, methods, nested functions, an
   awaited `async def`, functions of other files, `sys.exit`, `os._exit`, `os.abort`, `parser.error` and `parser.exit`. A
-  parameter `Callable[[str], NoReturn]` takes only a function that never returns; no other type holds `NoReturn`. A
-  function without a return annotation whose every path raises or exits is inferred as one, unless a class has subclasses
-  that may override it. One annotated `-> None` stays a function that returns, as in mypy, pyright and Rust, so a
+  parameter `Callable[[str], NoReturn]` takes only a function that never returns; no other type holds `NoReturn`. For a
+  function without a return annotation whose every path raises or exits, `--fix` writes `-> NoReturn`. One annotated `-> None` stays a function that returns, as in mypy, pyright and Rust, so a
   change of its body never breaks a caller; where a caller is rejected only for that, the error names the function and
   has a safe fix that writes `-> NoReturn` and its import.
-- A parameter of a top-level function in a program may be left without an annotation when no default is given and every
-  call passes the same type, as TypeScript infers a parameter from its contextual type: `def total(prices, count)` called
-  as `total([1, 2], 3)` takes `list[int]` and `int`, and a literal type is widened to its base. A second call that passes
-  another type is an `invalid-argument-type` error that names both types. A function that nothing calls, one whose call
-  passes `None` or a function value, and every function of an extension module (Python calls it with any type) keep the
-  `missing-annotation` error. A function used as a value and never called directly counts as not called.
-  A parameter that no call gives a type takes it from its body instead, where the parameter is passed whole, by position or
-  keyword, as an argument to a parameter with a written type: a function of the program or a method of a module value,
-  such as `password_hash.hash(password)`, where `def hash(self, password: str)` makes `password` a `str`. Every such use
-  must name the same type; uses that disagree, a callee whose parameter is itself unwritten, and operators or attribute
-  reads on the parameter give no type and keep the `missing-annotation` error.
 - Two branches of one `if` may give the same name different types or different ownership when the name is used nowhere
   else in the function, and each branch assigns it before reading it, as in
   `if item_id in items: item = items[item_id]` (a borrow of the stored dict) `else: item = {...}` (a new dict); each

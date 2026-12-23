@@ -174,6 +174,8 @@ class Places(CheckContext):
             constant = e.attr in self.module.attributes
             message = CONSTANT_ASSIGNED.format(name=e.attr) if constant else f"property `{e.attr}` has no setter"
             raise error_at(e, Code.INVALID_ASSIGNMENT, message)
+        if e.attr not in fields and self.unbuilt(base.name):
+            raise CompileError()
         if e.attr not in fields:
             first = isinstance(e.ctx, ast.Store) and base.name in self.constructed
             limit = self.bounds.get(base.name)

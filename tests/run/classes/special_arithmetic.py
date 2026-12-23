@@ -1,8 +1,8 @@
 class Vec:
     def __init__(self, x: int, y: int, tag: str) -> None:
-        self.x = x
-        self.y = y
-        self.tag = tag
+        self.x: int = x
+        self.y: int = y
+        self.tag: str = tag
 
     def __add__(self, other: "Vec") -> "Vec":
         return Vec(self.x + other.x, self.y + other.y, self.tag + other.tag)

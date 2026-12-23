@@ -7,7 +7,7 @@ from typethon import inout
 
 class Span:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
         self.steps: list[str] = []
 
     def __enter__(self: inout[Self]) -> Self:

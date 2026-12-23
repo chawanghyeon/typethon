@@ -1,0 +1,134 @@
+error[missing-annotation]: function `Cart.__init__` needs a return annotation
+  --> return_inferred.py:15:5
+   |
+15 |     def __init__(self, owner: str):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: field `self.owner` needs a type annotation
+  --> return_inferred.py:16:9
+   |
+16 |         self.owner = owner
+   |         ^^^^^^^^^^
+   = help: write the type it holds: `: str` (safe fix)
+
+error[missing-annotation]: function `Cart.summary` needs a return annotation
+  --> return_inferred.py:19:5
+   |
+19 |     def summary(self):
+   |     ^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> str` (safe fix)
+
+error[missing-annotation]: function `Cart.count` needs a return annotation
+  --> return_inferred.py:22:5
+   |
+22 |     def count(self):
+   |     ^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> int` (safe fix)
+
+error[missing-annotation]: function `Cart.total` needs a return annotation
+  --> return_inferred.py:25:5
+   |
+25 |     def total(self):
+   |     ^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> int` (safe fix)
+
+error[missing-annotation]: function `Cart.add` needs a return annotation
+  --> return_inferred.py:28:5
+   |
+28 |     def add(self: inout[Self], name: str, price: int):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: function `Cart.names` needs a return annotation
+  --> return_inferred.py:31:5
+   |
+31 |     def names(self):
+   |     ^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> list[str]` (safe fix)
+
+error[missing-annotation]: function `Cart.cheapest` needs a return annotation
+  --> return_inferred.py:34:5
+   |
+34 |     def cheapest(self):
+   |     ^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> Item` (safe fix)
+
+error[missing-annotation]: function `shout` needs a return annotation
+  --> return_inferred.py:39:1
+   |
+39 | def shout(word: str):
+   | ^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> str` (safe fix)
+
+error[missing-annotation]: function `evens` needs a return annotation
+  --> return_inferred.py:43:1
+   |
+43 | def evens(xs: list[int]):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> list[int]` (safe fix)
+
+error[missing-annotation]: function `sign` needs a return annotation
+  --> return_inferred.py:47:1
+   |
+47 | def sign(n: int):
+   | ^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> str` (safe fix)
+
+error[missing-annotation]: function `countdown` needs a return annotation
+  --> return_inferred.py:55:1
+   |
+55 | def countdown(n: int):
+   | ^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> str` (safe fix)
+
+error[missing-annotation]: function `factorial` needs a return annotation
+  --> return_inferred.py:61:1
+   |
+61 | def factorial(n: int):
+   | ^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> int` (safe fix)
+
+error[missing-annotation]: function `make_cart` needs a return annotation
+  --> return_inferred.py:67:1
+   |
+67 | def make_cart(owner: str):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> Cart` (safe fix)
+
+error[missing-annotation]: function `pair` needs a return annotation
+  --> return_inferred.py:75:1
+   |
+75 | def pair(a: int, b: str):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> tuple[int, str]` (safe fix)
+
+error[missing-annotation]: function `log` needs a return annotation
+  --> return_inferred.py:79:1
+   |
+79 | def log(message: str):
+   | ^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: function `fetch` needs a return annotation
+  --> return_inferred.py:83:1
+   |
+83 | async def fetch(n: int):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> str` (safe fix)
+
+error[missing-annotation]: function `fetch_all` needs a return annotation
+  --> return_inferred.py:88:1
+   |
+88 | async def fetch_all(count: int):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> list[str]` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> return_inferred.py:95:1
+   |
+95 | async def main():
+   | ^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+19 errors

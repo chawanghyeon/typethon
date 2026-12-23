@@ -1,6 +1,6 @@
 class Point:
     def __init__(self, x: int) -> None:
-        self.x = x
+        self.x: int = x
 
 
 def main() -> None:

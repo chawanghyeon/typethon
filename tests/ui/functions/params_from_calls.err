@@ -1,0 +1,57 @@
+error[missing-annotation]: parameter `prices` needs a type annotation
+  --> params_from_calls.py:12:11
+   |
+12 | def total(prices, count):
+   |           ^^^^^^
+   = help: write the type its calls pass: `: list[int]` (safe fix)
+
+error[missing-annotation]: parameter `count` needs a type annotation
+  --> params_from_calls.py:12:19
+   |
+12 | def total(prices, count):
+   |                   ^^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `text` needs a type annotation
+  --> params_from_calls.py:16:11
+   |
+16 | def shout(text):
+   |           ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `sentence` needs a type annotation
+  --> params_from_calls.py:20:16
+   |
+20 | def first_word(sentence):
+   |                ^^^^^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `box` needs a type annotation
+  --> params_from_calls.py:24:14
+   |
+24 | def describe(box):
+   |              ^^^
+   = help: write the type its calls pass: `: Box` (safe fix)
+
+error[missing-annotation]: parameter `item` needs a type annotation
+  --> params_from_calls.py:28:26
+   |
+28 | def add(box: inout[Box], item):
+   |                          ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `table` needs a type annotation
+  --> params_from_calls.py:32:12
+   |
+32 | def lookup(table, key):
+   |            ^^^^^
+   = help: write the type its calls pass: `: dict[str, str]` (safe fix)
+
+error[missing-annotation]: parameter `key` needs a type annotation
+  --> params_from_calls.py:32:19
+   |
+32 | def lookup(table, key):
+   |                   ^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+8 errors

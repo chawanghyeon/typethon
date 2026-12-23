@@ -3,8 +3,8 @@ from heapq import heapify, heappop, heappush, heappushpop, heapreplace, merge, n
 
 class Job:
     def __init__(self, cost: int, name: str) -> None:
-        self.cost = cost
-        self.name = name
+        self.cost: int = cost
+        self.name: str = name
 
     def __lt__(self, other: "Job") -> bool:
         return self.cost < other.cost

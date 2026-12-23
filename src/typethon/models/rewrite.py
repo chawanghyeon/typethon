@@ -164,7 +164,7 @@ MODEL_MODES = ("before", "after")
 SECRET_STR = """
 class SecretStr:
     def __init__(self, secret_value: str) -> None:
-        self.secret_value = secret_value
+        self.secret_value: str = secret_value
 
     def get_secret_value(self) -> str:
         return self.secret_value

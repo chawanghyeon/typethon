@@ -6,8 +6,8 @@ from typethon import inout, own
 
 class Shape:
     def __init__(self, name: str, tags: own[list[str]]) -> None:
-        self.name = name
-        self.tags = tags
+        self.name: str = name
+        self.tags: list[str] = tags
 
     def area(self) -> float:
         return 0.0
@@ -30,7 +30,7 @@ class Shape:
 class Square(Shape):
     def __init__(self, side: float) -> None:
         super().__init__("square", ["flat"])
-        self.side = side
+        self.side: float = side
 
     def area(self) -> float:
         return self.side * self.side
@@ -50,7 +50,7 @@ class Blob(Shape):
 class Cube(Square):
     def __init__(self, side: float, depth: int) -> None:
         super().__init__(side)
-        self.depth = depth
+        self.depth: int = depth
 
     def area(self) -> float:
         return super().area() * 6

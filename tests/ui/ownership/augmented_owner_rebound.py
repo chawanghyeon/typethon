@@ -10,8 +10,8 @@ class Node:
 
 class Holder:
     def __init__(self) -> None:
-        self.node = Node(1)
-        self.text = "a"
+        self.node: Node = Node(1)
+        self.text: str = "a"
 
     def renew(self: inout[Self]) -> int:
         self.node = Node(10)

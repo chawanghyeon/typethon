@@ -1,3 +1,4 @@
+import copy
 def main() -> None:
     x: list[str] | None = ["a"]
     if x is not None:

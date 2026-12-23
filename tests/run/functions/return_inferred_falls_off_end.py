@@ -1,17 +1,19 @@
 class Account:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
 
-def find(name: str, known: list[str]):
+def find(name: str, known: list[str]) -> Account | None:
     if name in known:
         return Account(name)
+    return None
 
 
-def first_even(xs: list[int]):
+def first_even(xs: list[int]) -> int | None:
     for x in xs:
         if x % 2 == 0:
             return x
+    return None
 
 
 def main() -> None:

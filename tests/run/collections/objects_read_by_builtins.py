@@ -6,7 +6,7 @@ from typethon import own
 
 class Bag:
     def __init__(self, items: own[list[str]]) -> None:
-        self.items = items
+        self.items: list[str] = items
 
     def __iter__(self) -> Iterator[str]:
         yield from self.items

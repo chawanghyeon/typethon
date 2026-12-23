@@ -3,8 +3,8 @@ from dataclasses import dataclass
 
 class Money:  # noqa: PLW1641
     def __init__(self, cents: int, note: str) -> None:
-        self.cents = cents
-        self.note = note
+        self.cents: int = cents
+        self.note: str = note
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, Money):

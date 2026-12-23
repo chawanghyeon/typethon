@@ -14,8 +14,8 @@ class Hero(SQLModel, table=True):
 
 class Limits:
     def __init__(self) -> None:
-        self.asked = 0
-        self.oldest = 45
+        self.asked: int = 0
+        self.oldest: int = 45
 
     @property
     def youngest(self: inout[Self]) -> int:

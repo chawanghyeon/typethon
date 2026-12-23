@@ -75,7 +75,7 @@ class Mid(Shape, ABC):
 
 class Square(Mid):
     def __init__(self, side: float) -> None:
-        self.side = side
+        self.side: float = side
 
     def area(self) -> float:
         return self.side * self.side

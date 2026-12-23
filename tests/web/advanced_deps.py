@@ -11,7 +11,7 @@ events: list[str] = []
 
 class FixedContentQueryChecker:
     def __init__(self, fixed_content: str) -> None:
-        self.fixed_content = fixed_content
+        self.fixed_content: str = fixed_content
 
     def __call__(self, q: str = "") -> bool:
         if q:
@@ -21,8 +21,8 @@ class FixedContentQueryChecker:
 
 class TokenChecker:
     def __init__(self, token: str, label: str) -> None:
-        self.token = token
-        self.label = label
+        self.token: str = token
+        self.label: str = label
 
     async def __call__(self, x_token: Annotated[str, Header()]) -> str:
         if x_token != self.token:
@@ -32,7 +32,7 @@ class TokenChecker:
 
 class Counter:
     def __init__(self) -> None:
-        self.hits = 0
+        self.hits: int = 0
 
     def __call__(self: inout[Self], step: Annotated[int, Query(ge=1)] = 1) -> int:
         self.hits += step
@@ -41,9 +41,9 @@ class Counter:
 
 class Pagination:
     def __init__(self, q: str | None = None, skip: int = 0, limit: int = 100) -> None:
-        self.q = q
-        self.skip = skip
-        self.limit = limit
+        self.q: str | None = q
+        self.skip: int = skip
+        self.limit: int = limit
 
 
 checker = FixedContentQueryChecker("bar")

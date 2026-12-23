@@ -53,7 +53,7 @@ def retried(n: int) -> list[int]:
 
 class Guard:
     def __init__(self, n: int) -> None:
-        self.n = n
+        self.n: int = n
 
     def __enter__(self) -> int:
         return self.n

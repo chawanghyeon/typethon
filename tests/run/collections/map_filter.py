@@ -1,7 +1,7 @@
 class Item:
     def __init__(self, name: str, size: int) -> None:
-        self.name = name
-        self.size = size
+        self.name: str = name
+        self.size: int = size
 
 
 def double(v: int) -> int:

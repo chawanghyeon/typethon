@@ -7,9 +7,9 @@ app = FastAPI()
 
 class CommonQueryParams:
     def __init__(self, q: str | None = None, skip: int = 0, limit: int = 100) -> None:
-        self.q = q
-        self.skip = skip
-        self.limit = limit
+        self.q: str | None = q
+        self.skip: int = skip
+        self.limit: int = limit
 
 
 def query_extractor(q: str | None = None) -> str | None:

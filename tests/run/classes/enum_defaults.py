@@ -31,7 +31,7 @@ class Reader:
     fallback = Kind.TEXT
 
     def __init__(self, kind: Kind = Kind.TEXT) -> None:
-        self.kind = kind
+        self.kind: Kind = kind
 
     def same(self, kind: Kind = Kind.NULL) -> bool:
         return self.kind == kind

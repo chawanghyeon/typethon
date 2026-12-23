@@ -5,7 +5,7 @@ from typethon import inout
 
 class Stats:
     def __init__(self) -> None:
-        self.done = 0
+        self.done: int = 0
         self.names: list[str] = []
 
 

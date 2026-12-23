@@ -4,7 +4,7 @@ ITEMS = [[1, 2], [3]]
 
 class Guard:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
     def __del__(self) -> None:
         ITEMS.clear()

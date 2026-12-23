@@ -641,7 +641,7 @@ def validate_method(node: ast.FunctionDef) -> None:
         )
     if kind == "property" and len(args) > 1:
         raise error_at(args[1], Code.INVALID_CLASS_DEFINITION, f"property `{node.name}` takes only `self`")
-    validate_function(node, receiver=first is not None)
+    validate_function(node, first is not None, node.name == "__init__" or node.name not in SPECIAL)
 
 
 def tests_class(e: ast.AST, param: str, cls: str) -> bool:
@@ -696,20 +696,16 @@ def validate_async_method(node: ast.FunctionDef, kind: str | None) -> None:
         raise error_at(node, Code.INVALID_ASYNC, f"`{node.name}` cannot be `async`: {reason}")
 
 
-def inferrable(node: ast.FunctionDef) -> set[str]:
-    plain = node.args.args
-    return {a.arg for a in plain[: len(plain) - len(node.args.defaults)]}
-
-
 def validate_function(node: ast.FunctionDef, receiver: bool = False, inferring: bool = False) -> None:
     merge_positional_only(node)
     seen: set[str] = set()
-    open_names = inferrable(node) if inferring else set()
+    packed = [node.args.vararg, node.args.kwarg]
     for i, arg in enumerate(every_arg(node)):
         if arg.arg in seen:
             raise error_at(arg, Code.INVALID_SYNTAX, f"duplicate argument '{arg.arg}' in function definition")
         seen.add(arg.arg)
-        if arg.annotation is None and not (receiver and i == 0) and arg.arg not in open_names:
+        learned = inferring and arg not in packed
+        if arg.annotation is None and not (receiver and i == 0) and not learned:
             raise error_at(arg, Code.MISSING_ANNOTATION, f"parameter `{arg.arg}` needs a type annotation")
     for bound in [n for f in walk(node) if isinstance(f, ast.Lambda) for n in walk(f.body)]:
         if isinstance(bound, ast.NamedExpr):

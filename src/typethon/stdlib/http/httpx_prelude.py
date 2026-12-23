@@ -58,7 +58,7 @@ CLASS_NAMES = (CLIENT, ASYNC_CLIENT, RESPONSE, HEADERS, STATUS_ERROR, *(name for
 HEADERS_CLASS = r"""
 class $cls:
     def __init__(self, pairs: own[list[tuple[str, str]]]) -> None:
-        self.pairs = pairs
+        self.pairs: list[tuple[str, str]] = pairs
 
     def keys(self) -> list[str]:
         names: list[str] = []
@@ -117,11 +117,11 @@ class $cls:
 RESPONSE_CLASS = r"""
 class HttpxResponse:
     def __init__(self, status_code: int, reason_phrase: str, headers: HttpxHeaders, content: bytes, url: str) -> None:
-        self.status_code = status_code
-        self.reason_phrase = reason_phrase
-        self.headers = headers
-        self.content = content
-        self.url = url
+        self.status_code: int = status_code
+        self.reason_phrase: str = reason_phrase
+        self.headers: HttpxHeaders = headers
+        self.content: bytes = content
+        self.url: str = url
 
     @property
     def http_version(self) -> str:
@@ -204,7 +204,7 @@ STATUS_CLASS = """
 class HTTPStatusError(HTTPError):
     def __init__(self, message: str, response: HttpxResponse) -> None:
         super().__init__(message)
-        self.response = response
+        self.response: HttpxResponse = response
 """
 
 RAISING = r"""
@@ -277,13 +277,13 @@ class $cls:
         cookies: dict[str, str] | None = None,
     ) -> None:
         jar = ttw__http_jar(cookies)
-        self.handle = ttw__native_net_open_client(verify, 1, jar)
-        self.jar = jar
-        self.base_url = base_url
-        self.timeout = ttw__http_limit(timeout)
-        self.headers = ttw__http_merge(ttw__httpx_defaults(), headers)
-        self.follow = follow_redirects
-        self.max_redirects = max_redirects
+        self.handle: int = ttw__native_net_open_client(verify, 1, jar)
+        self.jar: str = jar
+        self.base_url: str = base_url
+        self.timeout: float = ttw__http_limit(timeout)
+        self.headers: str = ttw__http_merge(ttw__httpx_defaults(), headers)
+        self.follow: bool = follow_redirects
+        self.max_redirects: int = max_redirects
 
     ${async}def request(
         self,

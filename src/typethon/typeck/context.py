@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, Diagnostics, Edit, Fix, Note
+from typethon.diagnostics.errors import CompileError, Diagnostics, Fix, Note, Span
 from typethon.lowering.closures import Lifted
 from typethon.lowering.lower import Lowered, Matched
 from typethon.middle.format_spec import FormatField
@@ -73,6 +73,8 @@ class CheckContext(ABC):
     poisoned: set[str]
     strict: int
     known_modes: int
+    passed_types: dict[Span, list[Type]]
+    tables: dict[str, Type]
     choices: Choices
     partial: dict[str, tuple[ast.Name, ast.expr]]
     defaulted: set[ast.Name]
@@ -170,7 +172,6 @@ class CheckContext(ABC):
     unended: dict[tuple[str, str], str]
     open_names: set[str]
     checked: set[str]
-    import_line: int
 
     @abstractmethod
     def require_ending(self, e: ast.expr, t: Type, expected: Type | None) -> None: ...
@@ -250,8 +251,6 @@ class CheckContext(ABC):
     def bind(self, e: ast.Call, params: list[tuple[str, ast.expr | None]], what: str) -> None: ...
 
     @abstractmethod
-    def import_fix(self, module: str) -> Fix: ...
-
     @abstractmethod
     def next_item(self, e: ast.Call) -> Type: ...
 
@@ -302,6 +301,24 @@ class CheckContext(ABC):
 
     @abstractmethod
     def report_pending(self) -> None: ...
+
+    @abstractmethod
+    def unresolved(self, func: Func) -> bool: ...
+
+    @abstractmethod
+    def learn_later_calls(self, s: ast.stmt) -> None: ...
+
+    @abstractmethod
+    def unbuilt(self, name: str) -> bool: ...
+
+    @abstractmethod
+    def report_results(self) -> None: ...
+
+    @abstractmethod
+    def generic_in(self, t: Type) -> bool: ...
+
+    @abstractmethod
+    def report_fields(self) -> None: ...
 
     @abstractmethod
     def reduced_item(self, node: ast.AST, name: str, t: Type) -> None: ...
@@ -423,8 +440,6 @@ class CheckContext(ABC):
     def copy_fix(self, call: ast.expr, hint: str) -> Fix: ...
 
     @abstractmethod
-    def with_copy_module(self, edits: tuple[Edit, ...]) -> tuple[Edit, ...]: ...
-
     @abstractmethod
     def no_truth_method(self, t: Type) -> bool: ...
 

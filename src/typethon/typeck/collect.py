@@ -30,6 +30,7 @@ from typethon.middle.program import (
 )
 from typethon.middle.special import CHANGING, SPECIAL
 from typethon.middle.types import (
+    BOOL,
     EXCEPTION,
     EXCEPTIONS,
     FLOAT,
@@ -104,7 +105,7 @@ from typethon.syntax.astutil import (
 from typethon.syntax.contracts import written_contract
 from typethon.syntax.walk import walk
 from typethon.typeck.context import CheckContext
-from typethon.typeck.inferred_params import argument_type
+from typethon.typeck.inferred_params import PENDING
 from typethon.validate.class_shape import final_type, is_field, method_decorator
 from typethon.validate.dataclass_shape import Factory, factory_expr, field_info
 from typethon.validate.generator_types import iterated_type, yields
@@ -182,26 +183,27 @@ def pair(node: ast.Subscript, message: str) -> list[ast.expr]:
     return node.slice.elts
 
 
-def literal_values(node: ast.Subscript) -> tuple[list[str], list[int], bool]:
-    texts: list[str] = []
-    numbers: list[int] = []
+def literal_type(name: str, values: tuple[str | int, ...]) -> Type:
+    return BOOL if name == "bool" and len(values) > 1 else LitT(name, values)
+
+
+def literal_values(node: ast.Subscript) -> tuple[dict[str, list[str | int]], bool]:
+    held: dict[str, list[str | int]] = {}
     none = False
     for part in subscripts(node):
         value = part.value if isinstance(part, ast.Constant) else part
-        if isinstance(value, str):
-            texts.append(value)
-        elif type(value) is int:
-            numbers.append(value)
+        if isinstance(value, str | int):
+            held.setdefault(type(value).__name__, []).append(value)
         elif value is None:
             none = True
         else:
             raise error_at(
                 part,
                 Code.INVALID_TYPE_FORM,
-                "a `Literal` holds `str` and `int` values and `None`",
-                help_only("annotate `bool` or the enum, which already list their values"),
+                "a `Literal` holds `str`, `int` and `bool` values and `None`",
+                help_only("annotate the enum, which already lists its values"),
             )
-    return texts, numbers, none
+    return held, none
 
 
 def same_literal(a: Type, b: Type) -> bool:
@@ -410,9 +412,8 @@ class Collector(CheckContext):
             )
 
     def generic_Literal(self, node: ast.Subscript) -> Type:
-        texts, numbers, none = literal_values(node)
-        found = [(name, tuple(dict.fromkeys(values))) for name, values in (("str", texts), ("int", numbers)) if values]
-        members: list[Type] = [LitT(name, values) for name, values in found]
+        held, none = literal_values(node)
+        members = [literal_type(name, tuple(dict.fromkeys(values))) for name, values in held.items()]
         if not members:
             raise error_at(
                 node, Code.INVALID_TYPE_FORM, "a `Literal` of only `None` is `None`", help_only("write `None`")
@@ -595,8 +596,7 @@ class Collector(CheckContext):
         if node.returns is None and yields(node):
             return (AsyncIterT if is_coroutine(node) else IterT)(name, INFERRED)
         if node.returns is None:
-            found = self.module.modes.returns.get(name, INFERRED)
-            return CoroT(name, found) if is_coroutine(node) else found
+            return CoroT(name, INFERRED) if is_coroutine(node) else INFERRED
         asynchronous = is_coroutine(node)
         if asynchronous and not yields(node):
             return CoroT(name, self.result_type(node.returns))
@@ -795,16 +795,18 @@ class Collector(CheckContext):
     def unwritten(self, func: Func, arg: ast.arg) -> Type | None:
         if func.receiver and not func.params:
             return self.self_type
-        return argument_type(self.module.modes, func.name, arg.arg)
+        return PENDING
 
     def parameter_function(self, func: Func, arg: ast.arg, ann: ast.Subscript, mode: Mode) -> FnT | BoxFnT:
         sig = self.callable_type(ann)
-        owned = mode is Mode.OWN or (func.name, arg.arg) in self.module.modes.functions
+        owned = mode is Mode.OWN
         return BoxFnT(may_return(sig)) if owned else sig
 
     def default_of(self, owner: str, default: ast.expr, t: Type, name: str) -> ast.expr:
         if isinstance(default, Factory):
             return default.value
+        if t == PENDING:
+            return default
         if not named(default, self.module.values):
             return self.constant_value(default, t, name)
         if owner in self.classes and not immutable(t):

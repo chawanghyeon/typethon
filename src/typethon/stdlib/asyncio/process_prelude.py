@@ -36,7 +36,7 @@ async def ttw__asyncio_hearing(port: AsyncioPort, callback: own[Callable[[int], 
 
 class AsyncioLoop:
     def __init__(self) -> None:
-        self.running = True
+        self.running: bool = True
 
     def is_running(self) -> bool:
         return self.running
@@ -59,8 +59,8 @@ class AsyncioLoop:
 PROCESS_SOURCE = """
 class AsyncioProcess:
     def __init__(self, port: AsyncioPort) -> None:
-        self.port = port
-        self.pid = ttw__native_child_pid(port.h)
+        self.port: AsyncioPort = port
+        self.pid: int = ttw__native_child_pid(port.h)
         given = AsyncioPort(port.limit())
         out = AsyncioPort(port.limit())
         err = AsyncioPort(port.limit())

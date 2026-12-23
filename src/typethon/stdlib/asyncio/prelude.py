@@ -54,7 +54,7 @@ class AsyncioQueueFull(Exception):
 
 class AsyncioLock:
     def __init__(self) -> None:
-        self.h = ttw__native_sync_new(0, 0)
+        self.h: ttw__sync_handle = ttw__native_sync_new(0, 0)
 
     def locked(self) -> bool:
         return ttw__native_sync_get(self.h, 0) != 0
@@ -91,7 +91,7 @@ class AsyncioLock:
 
 class AsyncioEvent:
     def __init__(self) -> None:
-        self.h = ttw__native_sync_new(0, 0)
+        self.h: ttw__sync_handle = ttw__native_sync_new(0, 0)
 
     def is_set(self) -> bool:
         return ttw__native_sync_get(self.h, 0) != 0
@@ -119,8 +119,8 @@ class AsyncioSemaphore:
     def __init__(self, value: int = 1, bounded: bool = False) -> None:
         if value < 0:
             raise ValueError("Semaphore initial value must be >= 0")
-        self.h = ttw__native_sync_new(value, value)
-        self.bounded = bounded
+        self.h: ttw__sync_handle = ttw__native_sync_new(value, value)
+        self.bounded: bool = bounded
 
     def locked(self) -> bool:
         return ttw__native_sync_get(self.h, 0) == 0 or ttw__native_sync_live(self.h, 0) > 0
@@ -163,9 +163,9 @@ class AsyncioSemaphore:
 
 class AsyncioCondition:
     def __init__(self, lock: AsyncioLock | None = None) -> None:
-        self.h = ttw__native_sync_new(0, 0)
+        self.h: ttw__sync_handle = ttw__native_sync_new(0, 0)
         if lock is None:
-            self.lock = AsyncioLock()
+            self.lock: AsyncioLock = AsyncioLock()
         else:
             self.lock = lock
 
@@ -218,8 +218,8 @@ class AsyncioCondition:
 
 class AsyncioQueue(Generic[AsyncioT]):
     def __init__(self, maxsize: int = 0) -> None:
-        self.h = ttw__native_sync_new(maxsize, 0)
-        self.finished = AsyncioEvent()
+        self.h: ttw__sync_handle = ttw__native_sync_new(maxsize, 0)
+        self.finished: AsyncioEvent = AsyncioEvent()
         self.finished.set()
         self.witness: list[AsyncioT] = []
 
@@ -293,9 +293,9 @@ class AsyncioQueue(Generic[AsyncioT]):
 
 class AsyncioTimeout:
     def __init__(self, delay: float, forever: bool = False) -> None:
-        self.h = ttw__native_sync_new(0, 0)
-        self.delay = delay
-        self.forever = forever
+        self.h: ttw__sync_handle = ttw__native_sync_new(0, 0)
+        self.delay: float = delay
+        self.forever: bool = forever
 
     async def __aenter__(self) -> None:
         if self.forever:

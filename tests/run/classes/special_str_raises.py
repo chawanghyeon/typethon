@@ -1,6 +1,6 @@
 class Bad:
     def __init__(self, n: int) -> None:
-        self.n = n
+        self.n: int = n
 
     def __str__(self) -> str:
         if self.n < 0:

@@ -1,6 +1,6 @@
 class Shape:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
     def area(self) -> float:
         return 0.0

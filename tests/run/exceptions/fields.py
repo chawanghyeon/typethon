@@ -6,8 +6,8 @@ from typethon import own
 class AppError(Exception):
     def __init__(self, code: int, detail: str) -> None:
         super().__init__(f"{code}: {detail}")
-        self.code = code
-        self.detail = detail
+        self.code: int = code
+        self.detail: str = detail
 
     def shown(self) -> str:
         return f"<{self.code} {self.detail}>"
@@ -16,12 +16,12 @@ class AppError(Exception):
 class NotFound(AppError):
     def __init__(self, what: str) -> None:
         super().__init__(404, f"{what} not found")
-        self.what = what
+        self.what: str = what
 
 
 class Unicorn(Exception):
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
 
 class Tagged(ValueError):
@@ -29,7 +29,7 @@ class Tagged(ValueError):
 
     def __init__(self, tags: own[list[str]]) -> None:
         super().__init__(len(tags))
-        self.tags = tags
+        self.tags: list[str] = tags
 
     def __str__(self) -> str:
         return "tags " + ",".join(self.tags)

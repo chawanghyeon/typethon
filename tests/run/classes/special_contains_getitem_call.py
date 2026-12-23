@@ -3,7 +3,7 @@ from typethon import own
 
 class Row:
     def __init__(self, cells: own[list[int]]) -> None:
-        self.cells = cells
+        self.cells: list[int] = cells
 
     def __contains__(self, value: int) -> bool:
         return value in self.cells
@@ -17,7 +17,7 @@ class Row:
 
 class Scale:
     def __init__(self, by: int) -> None:
-        self.by = by
+        self.by: int = by
 
     def __call__(self, x: int) -> int:
         return x * self.by

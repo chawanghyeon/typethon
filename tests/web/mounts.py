@@ -12,7 +12,7 @@ items = APIRouter(prefix="/items", tags=["items"])
 
 class Gone(Exception):
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
 
 async def need_key(key: str) -> str:

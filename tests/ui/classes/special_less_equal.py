@@ -1,6 +1,6 @@
 class V:
     def __init__(self, n: int) -> None:
-        self.n = n
+        self.n: int = n
 
     def __lt__(self, other: "V") -> bool:
         return self.n < other.n

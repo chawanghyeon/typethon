@@ -31,9 +31,9 @@ settings = Settings()
 class Tagged(BaseHTTPMiddleware):
     def __init__(self, app: ASGIApp, stage: str, label: str, size: int = 1) -> None:
         super().__init__(app)
-        self.stage = stage
-        self.label = label
-        self.size = size
+        self.stage: str = stage
+        self.label: str = label
+        self.size: int = size
 
     async def dispatch(self, request: inout[Request], call_next: RequestResponseEndpoint) -> Response:
         response = await call_next(request)

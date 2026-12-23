@@ -5,8 +5,8 @@ from typethon import inout
 
 class Guard:
     def __init__(self, name: str) -> None:
-        self.name = name
-        self.depth = 0
+        self.name: str = name
+        self.depth: int = 0
 
     def __enter__(self: inout[Self]) -> Self:
         self.depth += 1

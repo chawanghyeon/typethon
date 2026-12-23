@@ -6,8 +6,8 @@ from typethon import inout
 
 class Counter:
     def __init__(self, label: str) -> None:
-        self.label = label
-        self.seen = 0
+        self.label: str = label
+        self.seen: int = 0
 
     async def serve(self: inout[Self], reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         line = await reader.readline()

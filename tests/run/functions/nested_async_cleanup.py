@@ -1,11 +1,11 @@
 import asyncio
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from contextlib import aclosing
 
 from typethon import own
 
 
-def later():  # noqa: ANN201
+def later() -> Iterator[str]:
     yield from_words(["late", "r"])
     yield "end"
 
@@ -16,10 +16,10 @@ def from_words(words: list[str]) -> str:
 
 class Feed:
     def __init__(self, names: own[list[str]]) -> None:
-        self.names = names
+        self.names: list[str] = names
 
     async def read(self, limit: int) -> int:
-        async def rows():  # noqa: ANN202
+        async def rows() -> AsyncIterator[str]:
             for i in range(limit):
                 await asyncio.sleep(0)
                 yield f"row {i}"

@@ -1,3 +1,4 @@
+import copy
 from typethon import inout
 from typing import Self
 import asyncio

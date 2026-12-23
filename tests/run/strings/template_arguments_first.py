@@ -6,8 +6,8 @@ from typethon import own
 
 class Named:
     def __init__(self, name: str, sizes: own[list[int]]) -> None:
-        self.name = name
-        self.sizes = sizes
+        self.name: str = name
+        self.sizes: list[int] = sizes
 
     def __str__(self) -> str:
         print("str", self.name)

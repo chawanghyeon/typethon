@@ -13,7 +13,7 @@ class Card:
 
 class Bag:
     def __init__(self, items: own[list[str]]) -> None:
-        self.items = items
+        self.items: list[str] = items
 
     def __iter__(self) -> Iterator[str]:
         for item in self.items:
@@ -34,7 +34,7 @@ class Deck:
 
 class Pairs:
     def __init__(self) -> None:
-        self.rows = [(1, "a"), (2, "b")]
+        self.rows: list[tuple[int, str]] = [(1, "a"), (2, "b")]
 
     def __iter__(self) -> Iterator[tuple[int, str]]:
         for row in self.rows:

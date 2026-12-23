@@ -33,17 +33,17 @@ def ttw__re_fault(msg: str, pattern: str | None, pos: int | None) -> str:
 class ReError(Exception):
     def __init__(self, msg: str, pattern: str | None = None, pos: int | None = None) -> None:
         super().__init__(ttw__re_fault(msg, pattern, pos))
-        self.msg = msg
-        self.pattern = pattern
-        self.pos = pos
-        self.lineno = ttw__re_lineno(pattern, pos)
-        self.colno = ttw__re_colno(pattern, pos)
+        self.msg: str = msg
+        self.pattern: str | None = pattern
+        self.pos: int | None = pos
+        self.lineno: int | None = ttw__re_lineno(pattern, pos)
+        self.colno: int | None = ttw__re_colno(pattern, pos)
 """
 LOOSE_PATTERN = r"""
 
 class RePattern:
     def __init__(self, pid: int) -> None:
-        self.pid = pid
+        self.pid: int = pid
         self.made: bytes = b""
 
     def scan(self, string: str, pos: int, endpos: int, mode: int, limit: int) -> list[int]:
@@ -176,8 +176,8 @@ class RePattern:
 
 class ReTemplate:
     def __init__(self, text: str) -> None:
-        self.text = text
-        self.at = 0
+        self.text: str = text
+        self.at: int = 0
         self.chars: list[str] = []
         self.held: list[str] = []
         self.lits: list[str] = []

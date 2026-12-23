@@ -24,7 +24,7 @@ ENUM_BASES = ("Enum", "StrEnum", "IntEnum")
 SUPPORT = """
 class Field__:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
 
 def dataclass__yes() -> bool:

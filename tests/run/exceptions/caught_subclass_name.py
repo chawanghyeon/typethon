@@ -1,13 +1,13 @@
 class Base(Exception):
     def __init__(self, text: str) -> None:
         super().__init__(text)
-        self.text = text
+        self.text: str = text
 
 
 class Child(Base):
     def __init__(self, text: str, extra: int) -> None:
         super().__init__(text)
-        self.extra = extra
+        self.extra: int = extra
 
 
 def main() -> None:

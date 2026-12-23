@@ -14,6 +14,7 @@ from typethon.diagnostics.errors import (
     already_named,
     error_at,
     help_only,
+    import_fix,
     inserted,
     inside_library,
     replaced,
@@ -142,8 +143,7 @@ BUILTINS = {
     "ascii",
 }
 BYTEARRAY = "`bytearray` is not supported: a buffer that changes in place would share its storage with every view of it"
-FUTURE_IMPORT = "from __future__ import annotations"
-FUTURE_HELP = f"add `{FUTURE_IMPORT}`, so CPython does not evaluate annotations"
+FUTURE_HELP = "add `from __future__ import annotations`, so CPython does not evaluate annotations"
 TOP_LEVEL_SHAPE = (
     "the top level holds def, class, imports, `NAME = value`, statements that run when the module loads"
     f" and the {GUARD}; a tuple or chained assignment names no module value"
@@ -189,7 +189,6 @@ class Module:
     exceptions: list[ast.ClassDef] = field(default_factory=list)
     thrown: Thrown = field(default_factory=Thrown)
     postponed: bool = False
-    import_line: int = 1
     executable: bool = True
     enums: dict[str, Enumeration] = field(default_factory=dict)
     records: dict[str, ast.ClassDef] = field(default_factory=dict)
@@ -274,22 +273,18 @@ def drop_docstrings(tree: ast.Module) -> None:
             node.body = node.body[1:] or [placed(ast.Pass(), node.body[0])]
 
 
-def validate(
-    tree: ast.Module, errors: Diagnostics, executable: bool = True, serves: bool = False, top: int | None = None
-) -> Module:
+def validate(tree: ast.Module, errors: Diagnostics, executable: bool = True, serves: bool = False) -> Module:
     constants = MathConstants()
     constants.visit(tree)
     NegativeLiterals().visit(tree)
     with errors.within():
         validate_text(tree)
-    line = import_line(tree) if top is None else top
     module = Module(
         [],
         [],
         False,
         False,
         {},
-        import_line=line,
         executable=executable,
         shared=settle_classes(tree, errors),
         rebound=declared_globals(tree),
@@ -302,7 +297,7 @@ def validate(
         with errors.within():
             names |= top_level_item(node, module, tree, position)
     if constants.used and not module.math:
-        fix = Fix("add `import math`", Applicability.SAFE, (inserted(module.import_line, "import math\n"),))
+        fix = import_fix("math")
         with errors.within():
             raise error_at(
                 constants.used[0],
@@ -331,7 +326,7 @@ def validate(
     for node in walk(tree):
         if isinstance(node, ast.FunctionDef):
             with errors.within():
-                validate_generator(node, names, module.import_line)
+                validate_generator(node, names)
     for func in [*module.funcs, *methods_of(module.classes)]:
         for node in nested_functions(func):
             with errors.within():
@@ -380,8 +375,8 @@ def is_future_import(node: ast.stmt) -> bool:
     return isinstance(node, ast.ImportFrom) and node.module == "__future__"
 
 
-def future_fix(line: int) -> Fix:
-    return Fix(FUTURE_HELP, Applicability.SAFE, (inserted(line, FUTURE_IMPORT + "\n"),))
+def future_fix() -> Fix:
+    return Fix(FUTURE_HELP, Applicability.SAFE, (), (("__future__", "annotations"),))
 
 
 def import_line(tree: ast.Module) -> int:
@@ -443,7 +438,7 @@ def top_level(node: ast.stmt, module: Module, position: int) -> None:
     elif isinstance(node, ast.ClassDef):
         top_class(node, module)
     elif isinstance(node, ast.FunctionDef):
-        validate_plain_function(node, module.executable)
+        validate_plain_function(node)
         module.funcs.append(node)
     elif imported(node) in (*IMPORTED_MODULES, *SYSTEM_MODULES):
         import_module(str(imported(node)), module)
@@ -473,7 +468,7 @@ def declare_logger(node: ast.stmt, name: str, value: Constant, module: Module) -
     call = value.value
     assert isinstance(call, ast.Call)
     if "logging" not in module.systems:
-        fix = Fix("add `import logging`", Applicability.SAFE, (inserted(module.import_line, "import logging\n"),))
+        fix = import_fix("logging")
         raise error_at(call.func, Code.MISSING_IMPORT, "`logging.getLogger` is used without `import logging`", fix)
     if name in module.constants or name in module.values or name in module.loggers or name in module.definitions():
         raise already_named(node, name, "logger")
@@ -707,33 +702,31 @@ def annotations(tree: ast.AST) -> list[ast.expr]:
     return found
 
 
-def missing_import(node: ast.AST, module: str, name: str, line: int) -> CompileError:
-    statement = f"from {module} import {name}"
-    fix = Fix(f"add `{statement}`", Applicability.SAFE, (inserted(line, statement + "\n"),))
-    return error_at(node, Code.MISSING_IMPORT, f"`{name}` is used without an import", fix)
+def missing_import(node: ast.AST, module: str, name: str) -> CompileError:
+    return error_at(node, Code.MISSING_IMPORT, f"`{name}` is used without an import", import_fix(module, name))
 
 
 def validate_imported_names(tree: ast.Module, names: set[str], module: Module) -> None:
     used = [n for n in walk(tree) if isinstance(n, ast.Name) and n.id in DECIMAL_NAMES]
     spelled = [*annotations(tree), *module.aliases.values(), *module.new_types.values(), *module.markers.erased, *used]
-    check_imported_names(spelled, names, module.import_line)
+    check_imported_names(spelled, names)
 
 
-def check_imported_names(spelled: list[ast.expr], names: set[str], line: int) -> None:
+def check_imported_names(spelled: list[ast.expr], names: set[str]) -> None:
     for part in (n for e in spelled for n in walk(e)):
         if isinstance(part, ast.Name) and part.id in IMPORTED_NAMES and part.id not in names:
-            raise missing_import(part, IMPORTED_NAMES[part.id], part.id, line)
+            raise missing_import(part, IMPORTED_NAMES[part.id], part.id)
 
 
 def validate_context_imports(module: Module, names: set[str]) -> None:
-    check_context_imports(module.funcs, names, module.import_line)
+    check_context_imports(module.funcs, names)
 
 
-def check_context_imports(funcs: list[ast.FunctionDef], names: set[str], line: int) -> None:
+def check_context_imports(funcs: list[ast.FunctionDef], names: set[str]) -> None:
     for func in funcs:
         for check, word in ((is_context_manager, "contextmanager"), (is_async_context_manager, "asynccontextmanager")):
             if check(func) and word not in names:
-                raise missing_import(func.decorator_list[0], "contextlib", word, line)
+                raise missing_import(func.decorator_list[0], "contextlib", word)
 
 
 def is_callable(annotation: ast.expr | None) -> TypeGuard[ast.Subscript]:
@@ -754,8 +747,7 @@ def validate_annotation_order(tree: ast.Module) -> None:
         library = node.lineno < 1
         for part in (n for e in eager_annotations(node) for n in walk(e)):
             if named(part, later) and not library:
-                line = first_statement(tree, is_docstring)
-                fix = future_fix(line)
+                fix = future_fix()
                 raise error_at(
                     part,
                     Code.FORWARD_REFERENCE,
@@ -943,7 +935,7 @@ def validate_async_entry(tree: ast.Module, module: Module) -> None:
         isinstance(s, ast.Expr) and run_target(s.value) is not None for s in guard.body
     )
     if module.async_entry and not module.asyncio:
-        fix = Fix("add `import asyncio`", Applicability.SAFE, (inserted(module.import_line, "import asyncio\n"),))
+        fix = import_fix("asyncio")
         raise error_at(guard or tree, Code.MISSING_IMPORT, "`asyncio.run` is used without `import asyncio`", fix)
 
 
@@ -951,10 +943,10 @@ def nested_functions(func: ast.FunctionDef) -> list[ast.FunctionDef]:
     return [n for n in walk(func) if isinstance(n, ast.FunctionDef) and n is not func]
 
 
-def validate_plain_function(node: ast.FunctionDef, inferring: bool = False) -> None:
+def validate_plain_function(node: ast.FunctionDef) -> None:
     if node.decorator_list and not (is_context_manager(node) or is_async_context_manager(node)):
         raise error_at(node, Code.UNSUPPORTED_SYNTAX, "function decorators are not supported")
-    validate_function(node, inferring=inferring and not node.decorator_list)
+    validate_function(node, inferring=not node.decorator_list)
 
 
 def stored_roots(targets: list[ast.expr]) -> set[str]:

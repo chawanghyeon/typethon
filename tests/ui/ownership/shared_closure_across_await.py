@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 class Room:
     def __init__(self) -> None:
-        self.rows = [[1], [2]]
+        self.rows: list[list[int]] = [[1], [2]]
 
     def add(self: inout[Self]) -> None:
         self.rows.append([3])

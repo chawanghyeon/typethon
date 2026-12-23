@@ -1,12 +1,12 @@
 class Shape:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
 
 class Rect(Shape):
     def __init__(self, name: str, w: float) -> None:
         super().__init__(name)
-        self.w = w
+        self.w: float = w
 
 
 class Odd(Rect):

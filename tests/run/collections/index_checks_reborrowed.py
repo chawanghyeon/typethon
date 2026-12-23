@@ -3,7 +3,7 @@ from typethon import inout, own
 
 class Base:
     def __init__(self, items: own[list[str]]) -> None:
-        self.items = items
+        self.items: list[str] = items
 
 
 class Child(Base):

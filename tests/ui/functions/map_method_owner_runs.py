@@ -1,6 +1,6 @@
 class Scale:
     def __init__(self, by: int) -> None:
-        self.by = by
+        self.by: int = by
 
     def times(self, n: int) -> int:
         return n * self.by
@@ -8,7 +8,7 @@ class Scale:
 
 class Shelf:
     def __init__(self) -> None:
-        self.scales = [Scale(2)]
+        self.scales: list[Scale] = [Scale(2)]
 
     @property
     def first(self) -> int:

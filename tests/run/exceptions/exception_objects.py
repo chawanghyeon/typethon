@@ -1,7 +1,7 @@
 class Rejected(Exception):
     def __init__(self, code: int) -> None:
         super().__init__(f"rejected {code}")
-        self.code = code
+        self.code: int = code
 
 
 class Plain(Exception):

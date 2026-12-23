@@ -7,8 +7,8 @@ from typethon import inout, own
 
 class Visitor:
     def __init__(self, name: str, visits: own[list[str]]) -> None:
-        self.name = name
-        self.visits = visits
+        self.name: str = name
+        self.visits: list[str] = visits
 
 
 async def identify(request: inout[Request], x_user: Annotated[str, Header()]) -> None:

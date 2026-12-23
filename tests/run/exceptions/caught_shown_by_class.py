@@ -1,13 +1,13 @@
 class AppError(Exception):
     def __init__(self, code: int) -> None:
         super().__init__(f"code {code}")
-        self.code = code
+        self.code: int = code
 
 
 class Missing(AppError):
     def __init__(self, what: str) -> None:
         super().__init__(404)
-        self.what = what
+        self.what: str = what
 
     def __str__(self) -> str:
         return "missing " + self.what
@@ -21,7 +21,7 @@ class Named(AppError):
 class Loud(Exception):
     def __init__(self, n: int) -> None:
         super().__init__("loud")
-        self.n = n
+        self.n: int = n
 
     def __str__(self) -> str:
         print("shown")
@@ -31,7 +31,7 @@ class Loud(Exception):
 class Broken(Exception):
     def __init__(self, n: int) -> None:
         super().__init__("broken")
-        self.n = n
+        self.n: int = n
 
     def __str__(self) -> str:
         raise KeyError("no text")

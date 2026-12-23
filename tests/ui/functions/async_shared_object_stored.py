@@ -5,7 +5,7 @@ import asyncio
 
 class Client:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
         self.lines: list[str] = []
 
     async def write_lines(self: inout[Self]) -> None:

@@ -9,12 +9,12 @@ class Speaker(Protocol):
 
 class Mute:
     def __init__(self) -> None:
-        self.name = "mute"
+        self.name: str = "mute"
 
 
 class Loud:
     def __init__(self) -> None:
-        self.name = "loud"
+        self.name: str = "loud"
 
     def speak(self) -> int:
         return 1

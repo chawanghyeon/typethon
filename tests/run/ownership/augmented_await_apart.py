@@ -12,9 +12,9 @@ class Node:
 
 class Journal:
     def __init__(self, text: str) -> None:
-        self.text = text
-        self.reads = 0
-        self.node = Node(1)
+        self.text: str = text
+        self.reads: int = 0
+        self.node: Node = Node(1)
 
     async def fetch(self: inout[Self]) -> str:
         await asyncio.sleep(0)

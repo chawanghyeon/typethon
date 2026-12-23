@@ -35,7 +35,7 @@ def twice(f: Callable[[int], int], x: int) -> int:
     return f(f(x))
 
 
-def compose(f: Callable[[int], int], g: Callable[[int], int]) -> Callable[[int], int]:
+def compose(f: own[Callable[[int], int]], g: own[Callable[[int], int]]) -> Callable[[int], int]:
     return lambda x: f(g(x))
 
 
@@ -49,7 +49,7 @@ class Registry:
     def __init__(self) -> None:
         self.handlers: dict[str, Callable[[int], int]] = {}
 
-    def register(self: inout[Self], name: str, handler: Callable[[int], int]) -> None:
+    def register(self: inout[Self], name: str, handler: own[Callable[[int], int]]) -> None:
         self.handlers[name] = handler
 
     def run(self, name: str, value: int) -> int:

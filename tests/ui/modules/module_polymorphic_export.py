@@ -1,6 +1,6 @@
 class Shape:
     def __init__(self, name: str) -> None:
-        self.name = name
+        self.name: str = name
 
 
 class Square(Shape):

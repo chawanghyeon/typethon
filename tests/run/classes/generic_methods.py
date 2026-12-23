@@ -11,8 +11,8 @@ R = TypeVar("R", bound="Registry")
 
 class Registry:
     def __init__(self, name: str) -> None:
-        self.name = name
-        self.seen = 0
+        self.name: str = name
+        self.seen: int = 0
 
     def first(self, items: list[T]) -> T:
         return items[0]
@@ -34,8 +34,8 @@ class Registry:
 
 class Audit(Registry):
     def __init__(self) -> None:
-        self.name = "audit"
-        self.seen = 0
+        self.name: str = "audit"
+        self.seen: int = 0
 
 
 @dataclass

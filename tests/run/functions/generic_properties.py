@@ -3,7 +3,7 @@ from typing import TypeVar
 
 class Shape:
     def __init__(self, side: int) -> None:
-        self.side = side
+        self.side: int = side
 
     @property
     def area(self) -> int:

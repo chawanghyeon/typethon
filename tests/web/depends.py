@@ -6,8 +6,8 @@ from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException
 
 class Page:
     def __init__(self, skip: int = 0, limit: int = 10) -> None:
-        self.skip = skip
-        self.limit = limit
+        self.skip: int = skip
+        self.limit: int = limit
 
 
 def get_token(x_token: Annotated[str, Header()]) -> str:

@@ -35,7 +35,7 @@ class IntStack(Stack[int]):
 class NamedStack(Stack[T]):
     def __init__(self, name: str) -> None:
         super().__init__()
-        self.name = name
+        self.name: str = name
 
     def label(self) -> str:
         return f"{self.name}: {self.size()}"

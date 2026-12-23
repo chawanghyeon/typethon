@@ -22,10 +22,10 @@ PRELUDE_IMPORTS = "from collections.abc import Iterator\nfrom typing import Self
 JSON_VALUE_SOURCE = """
 class JsonValue:
     def __init__(self, text: str, objects: bool = False, shared: bool = False, tuples: int = 0) -> None:
-        self.text = text
-        self.objects = objects
-        self.shared = shared
-        self.tuples = tuples
+        self.text: str = text
+        self.objects: bool = objects
+        self.shared: bool = shared
+        self.tuples: int = tuples
 
     def __len__(self) -> int:
         if self.objects:

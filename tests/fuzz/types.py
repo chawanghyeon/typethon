@@ -31,7 +31,7 @@ TABLE_TOP = """class PFX_Table:
 
 class PFX_Owner:
     def __init__(self) -> None:
-        self.table = PFX_Table()
+        self.table: PFX_Table = PFX_Table()
 
 
 PFX_table = PFX_Table()

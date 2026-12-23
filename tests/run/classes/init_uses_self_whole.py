@@ -4,7 +4,7 @@ def show(b: "Box") -> None:
 
 class Box:
     def __init__(self, width: int) -> None:
-        self.width = width
+        self.width: int = width
         show(self)
 
 

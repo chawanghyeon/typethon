@@ -1,6 +1,6 @@
 class Counter:
     def __init__(self, start: int) -> None:
-        self.start = start
+        self.start: int = start
 
     def next_after(self, n: int) -> int:
         return self.start + n
