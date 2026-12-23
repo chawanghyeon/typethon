@@ -1,0 +1,8 @@
+error[invalid-assignment]: this gives `p` another value before `p.n` is changed
+  --> augmented_root_rebound.py:11:12
+   |
+11 |     p.n += (p := Node(5)).n
+   |            ^^^^^^^^^^^^^^^^
+   = help: assign `p` in a statement of its own
+
+1 error

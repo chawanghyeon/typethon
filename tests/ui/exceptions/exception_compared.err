@@ -1,4 +1,4 @@
-error[unsupported-operator]: exceptions compare by identity in CPython, and exception values here are copies
+error[unsupported-operator]: exceptions compare by identity in CPython, and Exception values here are copies
  --> exception_compared.py:4:11
   |
 4 |     print(a == b)

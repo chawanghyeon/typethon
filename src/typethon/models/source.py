@@ -1,15 +1,20 @@
 import ast
 import copy
 import re
-from collections.abc import Container
+from collections.abc import Container, Iterable
 from dataclasses import replace
+from decimal import Decimal
 from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at
+from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.middle.decimals import decimal_text
-from typethon.middle.natives import renamed
+from typethon.middle.natives import Native, renamed
+from typethon.middle.regex_compile import Regex, compile_regex
+from typethon.middle.types import BOOL, INT, STR
 from typethon.middle.web_model import HANDLERS, flag_of, flag_words, pydantic_version
+from typethon.models.details import NATIVES as DETAILS
+from typethon.models.details import caught_context, error_context, item_loc, reason_context
 from typethon.models.extra import allows, extra_parameter, extra_store
 from typethon.models.fields import (
     ASSIGN_SETTER,
@@ -43,9 +48,10 @@ from typethon.syntax.astutil import (
 
 HELPER_ERROR = """
 def _model_line(loc: str, message: str, kind: str, shown: str, given: str) -> str:
-    text = shown if len(shown) <= 50 else shown[:25] + "..." + shown[-24:]
+    raw = shown.encode()
+    ends = raw[:25].decode("utf-8", "ignore") + "..." + raw[-24:].decode("utf-8", "ignore") if len(raw) > 50 else shown
     head = loc + "\\n  " if loc != "" else "  "
-    return head + message + " [type=" + kind + ", input_value=" + text + ", input_type=" + given
+    return head + message + " [type=" + kind + ", input_value=" + ends + ", input_type=" + given
 
 
 def _model_error(loc: str, message: str, kind: str, shown: str, given: str) -> str:
@@ -74,8 +80,11 @@ NUMBER_ORDER = (
     ("ge", "<", "greater_than_equal", "Input should be greater than or equal to"),
     ("gt", "<=", "greater_than", "Input should be greater than"),
 )
+CHECK_ADVICE = "check the value in a `field_validator`"
 LENGTH_KEYS = ("min_length", "max_length")
 GIVEN = "model_given"
+KEY = "model_key_"
+NATIVES = {"model_matches": (Native((INT, STR), BOOL, "tt_model_matches"),), **DETAILS}
 SET_FIELD = "model_set"
 S = TypeVar("S", bound=ast.stmt)
 
@@ -122,15 +131,20 @@ def indented(lines: list[str]) -> list[str]:
 def given_text(f: FieldDecl) -> str:
     core, optional = core_of(f.annotation)
     name = type_name(core)
-    if name is None:
-        message = f"pydantic names the type of `{f.name}` in an error, which typethon cannot do for this type"
-        raise error_at(f.node, Code.UNSUPPORTED_SYNTAX, message)
+    if name is None or name == "Literal":
+        return f"type(self.{f.name}).__name__"
     return f"('NoneType' if self.{f.name} is None else {name!r})" if optional else repr(name)
 
 
+def where_text(f: FieldDecl) -> str:
+    if f.keyed:
+        return KEY + f.name
+    return repr("" if f.root else f.alias or f.name)
+
+
 def error_call(f: FieldDecl, kind: str, message: str, shown: str) -> str:
-    where = "" if f.root else f.alias or f.name
-    return f"_errors.append(_model_error({where!r}, {message}, {kind!r}, {shown}, {given_text(f)}))"
+    context = error_context(effective(f), kind)
+    return f"_errors.append(_model_error({where_text(f)}, {message}, {kind!r}, {shown}, {given_text(f)}{context}))"
 
 
 def plural(count: int | float) -> str:
@@ -151,7 +165,9 @@ def sized_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
             checks.append((f"len({value}) {operator} {limit!r}", f"string_{error}", message))
         else:
             head = f"{SIZED[kind]} should have at {words} {limit} item{plural(limit)} after validation, not "
-            checks.append((f"len({value}) {operator} {limit!r}", error, f"{head!r} + str(len({value}))"))
+            stops_early = kind in ("set", "dict") and key == "max_length"
+            message = repr(head + "more") if stops_early else f"{head!r} + str(len({value}))"
+            checks.append((f"len({value}) {operator} {limit!r}", error, message))
     return checks
 
 
@@ -163,8 +179,15 @@ def uneven(value: str, step: int | float, kind: str) -> str:
     return f"{value} % {step!r} != 0"
 
 
+def float_text(limit: float) -> str:
+    text = format(Decimal(repr(limit)), "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
 def limit_text(limit: int | float, kind: str) -> str:
-    return decimal_text(limit) if kind == "Decimal" else str(limit)
+    if kind == "Decimal":
+        return decimal_text(limit)
+    return float_text(float(limit)) if kind == "float" else str(limit)
 
 
 def number_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
@@ -203,7 +226,7 @@ def constraint_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
     numeric = [k for k in f.limits if k not in LENGTH_KEYS]
     if sized and kind not in ("str", *SIZED):
         message = f"`{sized[0]}` applies to `str`, `list`, `set`, `dict` and `tuple` fields"
-        raise error_at(f.node, Code.INVALID_ARGUMENTS, message)
+        raise error_at(f.node, Code.INVALID_ARGUMENTS, message, help_only(CHECK_ADVICE))
     if numeric and kind not in ("int", "float", "Decimal"):
         raise error_at(f.node, Code.INVALID_ARGUMENTS, f"`{numeric[0]}` applies to `int`, `float` and `Decimal` fields")
     digits = [k for k in numeric if k in DIGIT_KEYS]
@@ -214,6 +237,26 @@ def constraint_checks(f: FieldDecl, kind: str) -> list[tuple[str, str, str]]:
     return [*number_checks(f, kind), *sized_checks(f, kind)] if kind in ("int", "float") else sized_checks(f, kind)
 
 
+def pattern_checks(f: FieldDecl, core: ast.expr) -> list[tuple[str, str, str]]:
+    if f.pattern is None:
+        return []
+    if type_name(core) != "str":
+        message = "`pattern` applies to `str` and `EmailStr` fields"
+        raise error_at(f.node, Code.INVALID_ARGUMENTS, message, help_only(CHECK_ADVICE))
+    test = f"not ttw__native_model_matches({f.pattern_at}, self.{f.name})"
+    return [(test, "string_pattern_mismatch", repr(f"String should match pattern '{f.pattern}'"))]
+
+
+def number_patterns(decls: Iterable[ModelDecl], errors: Diagnostics) -> list[Regex]:
+    found: dict[str, Regex] = {}
+    for f in [f for decl in decls for f in decl.fields]:
+        with errors.within():
+            if f.pattern is not None:
+                found[f.pattern] = found.get(f.pattern) or compile_regex(f.pattern, f.node)
+                f.pattern_at = list(found).index(f.pattern)
+    return list(found.values())
+
+
 def effective(f: FieldDecl) -> FieldDecl:
     return replace(f, limits={**f.config_limits, **f.limits}) if f.config_limits else f
 
@@ -221,7 +264,8 @@ def effective(f: FieldDecl) -> FieldDecl:
 def chain_lines(f: FieldDecl, shown: str) -> list[str]:
     core, optional = core_of(f.annotation)
     lines: list[str] = []
-    for i, (condition, kind, message) in enumerate(constraint_checks(effective(f), kind_of(core))):
+    checks = [*constraint_checks(effective(f), kind_of(core)), *pattern_checks(f, core)]
+    for i, (condition, kind, message) in enumerate(checks):
         lines += [f"{'if' if i == 0 else 'elif'} {condition}:", f"    {error_call(f, kind, message, shown)}"]
     return [f"if self.{f.name} is not None:", *indented(lines)] if optional and lines else lines
 
@@ -233,7 +277,8 @@ def email_part(value: str, part: int) -> str:
 def email_check(f: FieldDecl, where: str, value: str, failed: list[str], passed: list[str]) -> list[str]:
     why = f"_why_{f.name}"
     message = f"'value is not a valid email address: ' + {why}"
-    error = f"_errors.append(_model_custom({where}, {message}, 'value_error', repr({value}), 'str'))"
+    context = reason_context(f, why)
+    error = f"_errors.append(_model_custom({where}, {message}, 'value_error', repr({value}), 'str'{context}))"
     return [
         f"{why} = {email_part(value, 0)}",
         f'if {why} != "":',
@@ -245,7 +290,8 @@ def email_check(f: FieldDecl, where: str, value: str, failed: list[str], passed:
 
 def email_items(f: FieldDecl) -> list[str]:
     name, index = f.name, f"_i_{f.name}"
-    item, where = f"self.{name}[{index}]", f"{(f.alias or name)!r} + '.' + str({index})"
+    item = f"self.{name}[{index}]"
+    where = item_loc(f, where_text(f), index)
     passed = [f"_mail_{name}.append({email_part(item, 1)})"]
     loop = email_check(f, where, item, [f"_good_{name} = False"], passed)
     return [
@@ -258,13 +304,17 @@ def email_items(f: FieldDecl) -> list[str]:
     ]
 
 
+def names_email(f: FieldDecl) -> bool:
+    return any(isinstance(n, ast.Name) and n.id == "EmailStr" for n in ast.walk(f.annotation))
+
+
 def email_lines(f: FieldDecl) -> list[str]:
-    if not any(isinstance(n, ast.Name) and n.id == "EmailStr" for n in ast.walk(f.annotation)):
+    if not names_email(f):
         return []
     core, optional = core_of(f.annotation)
     value = f"self.{f.name}"
     if isinstance(core, ast.Name):
-        lines = email_check(f, repr(f.alias or f.name), value, [], [f"{value} = {email_part(value, 1)}"])
+        lines = email_check(f, where_text(f), value, [], [f"{value} = {email_part(value, 1)}"])
     elif isinstance(core, ast.Subscript) and generic_name(core) == "list" and tree_text(core.slice) == "EmailStr":
         lines = email_items(f)
     else:
@@ -303,6 +353,37 @@ def changes(decl: ModelDecl, f: FieldDecl) -> bool:
     return stripped or any(f.name in v.fields for v in decl.validators)
 
 
+def is_checked(decl: ModelDecl, f: FieldDecl) -> bool:
+    return bool(f.limits or f.config_limits) or f.pattern is not None or names_email(f) or changes(decl, f)
+
+
+def keeps_default(decl: ModelDecl, f: FieldDecl) -> bool:
+    return f.filled is not None and not decl.config.validate_default and is_checked(decl, f)
+
+
+def needs_given(decl: ModelDecl) -> bool:
+    return bool(decl.model_validators) or decl.tracked or any(keeps_default(decl, f) for f in decl.fields)
+
+
+def takes_keys(decl: ModelDecl, f: FieldDecl) -> bool:
+    named = decl.config.populate_by_name and f.alias not in (None, f.name)
+    return (named or bool(f.choices)) and (bool(decl.model_validators) or is_checked(decl, f))
+
+
+def key_keywords(decl: ModelDecl, f: FieldDecl, kw: ast.keyword) -> list[ast.keyword]:
+    if not takes_keys(decl, f):
+        return []
+    return [placed(ast.keyword(KEY + f.name, placed(ast.Constant(kw.arg), kw)), kw)]
+
+
+def key_parameters(decl: ModelDecl) -> list[str]:
+    return [f"{KEY}{f.name}: str = {f.alias or f.name!r}" for f in decl.fields if f.keyed]
+
+
+def unless_failed(mark: str, lines: list[str]) -> list[str]:
+    return [f"if len(_errors) == {mark}:", *indented(lines)]
+
+
 def field_lines(decl: ModelDecl, f: FieldDecl, index: int) -> list[str]:
     before, after = validators_of(decl, f.name, "before"), validators_of(decl, f.name, "after")
     mine = [*before, *after]
@@ -314,19 +395,29 @@ def field_lines(decl: ModelDecl, f: FieldDecl, index: int) -> list[str]:
     checked = [line for v in before for line in validator_lines(decl.name, v, f, mark, raw)]
     if strip and before:
         checked.append(f"_inner{index} = {current}")
-    checks = [*email_lines(f), *chain_lines(f, (f"_inner{index}" if before else given) if strip else current)]
+    emails, limits = email_lines(f), chain_lines(f, (f"_inner{index}" if before else given) if strip else current)
+    ordered = bool(emails and limits)
+    checks = [*emails, *(unless_failed(mark, limits) if ordered else limits)]
     checked += strip
     if checks:
-        checked += [f"if len(_errors) == {mark}:", *indented(checks)] if before else checks
+        checked += unless_failed(mark, checks) if before else checks
     for v in after:
         checked += validator_lines(decl.name, v, f, mark, raw)
     if not checked:
         return []
-    return [*lines, *([f"{mark} = len(_errors)"] if mine else []), *checked]
+    return [*lines, *([f"{mark} = len(_errors)"] if mine or ordered else []), *checked]
+
+
+def given_field_lines(decl: ModelDecl, f: FieldDecl, index: int) -> list[str]:
+    lines = field_lines(decl, f, index)
+    if not lines or not keeps_default(decl, f):
+        return lines
+    kept = [f'_given{index} = ""'] if decl.model_validators and changes(decl, f) else []
+    return [*kept, f"if {was_marked(GIVEN, index)}:", *indented(lines)]
 
 
 def noted_lines(decl: ModelDecl, f: FieldDecl, index: int) -> list[str]:
-    lines = field_lines(decl, f, index)
+    lines = given_field_lines(decl, f, index)
     if not any(f.name in v.reads for v in decl.validators):
         return lines
     if not lines:
@@ -338,7 +429,8 @@ def given_lines(decl: ModelDecl) -> list[str]:
     lines = ["_shown: list[str] = []"]
     for i, f in enumerate(decl.fields):
         value = f"_given{i}" if changes(decl, f) else f"repr(self.{f.name})"
-        lines += [f"if {was_marked(GIVEN, i)}:", f"    _shown.append({f'{f.alias or f.name!r}: '!r} + {value})"]
+        key = f"repr({KEY}{f.name}) + ': '" if f.keyed else repr(f"{f.alias or f.name!r}: ")
+        lines += [f"if {was_marked(GIVEN, i)}:", f"    _shown.append({key} + {value})"]
     return lines
 
 
@@ -364,7 +456,8 @@ def model_failure(decl: ModelDecl, method: ast.FunctionDef) -> ast.Try:
     for exception, prefix, kind in HANDLERS:
         message = f"{prefix!r} + str(_caught)"
         shown = "'{' + ', '.join(_shown) + '}'"
-        call = f"_model_failed({title}, [_model_error('', {message}, {kind!r}, {shown}, 'dict')])"
+        context = caught_context(decl.detailed)
+        call = f"_model_failed({title}, [_model_error('', {message}, {kind!r}, {shown}, 'dict'{context})])"
         handlers.append("\n".join([f"except {exception} as _caught:", *indented([*given_lines(decl), call])]))
     text = "try:\n    pass\n" + "\n".join(handlers)
     node = parsed(text, method, ast.Try)
@@ -391,10 +484,11 @@ def statements(lines: list[str], at: ast.AST) -> list[ast.stmt]:
 
 
 def init_function(decl: ModelDecl, raw: bool = False) -> ast.FunctionDef:
+    decl = replace(decl, fields=[replace(f, keyed=takes_keys(decl, f)) for f in decl.fields])
     listed = [f"{f.name}: {parameter_type(f.annotation)}" for f in decl.fields]
     listed += [extra_parameter()] if allows(decl) else []
-    words = flag_words(GIVEN, len(decl.fields)) if decl.model_validators or decl.tracked else []
-    given = [f"{word}: int" for word in words]
+    words = flag_words(GIVEN, len(decl.fields)) if needs_given(decl) else []
+    given = [*(f"{word}: int = -1" for word in words), *key_parameters(decl)]
     params = ", ".join([*listed, *given, *(["model_raw: bool = False"] if raw else [])])
     header = (
         f"def __init__(self, *, {params}) -> None:\n    pass" if params else "def __init__(self) -> None:\n    pass"
@@ -443,7 +537,8 @@ def setter_text(decl: ModelDecl, f: FieldDecl, index: int) -> str:
     title = decl.config.title or decl.name
     reads = dict.fromkeys(name for v in decl.validators if f.name in v.fields for name in v.reads)
     checks = [f"_ok_{name} = True" for name in reads]
-    checks += [re.sub(rf"self\.{f.name}\b", "_new", line) for line in field_lines(decl, f, index)]
+    lines = field_lines(decl, replace(f, alias=None, choices=()), index)
+    checks += [re.sub(rf"self\.{f.name}\b", "_new", line) for line in lines]
     head = f"def {ASSIGN_SETTER}{f.name}(self: inout[Self], value: {parameter_type(f.annotation)}) -> None:"
     body = [f"_new: {tree_text(f.annotation)} = value", "_errors: list[str] = []", *checks]
     body += ["if _errors:", f"    _model_failed({title!r}, _errors)", f"self.{f.name} = _new"]
@@ -457,7 +552,8 @@ def setter_functions(decl: ModelDecl) -> list[str]:
         message = (
             "`validate_assignment` runs the `model_validator` again after each assignment, which typethon does not"
         )
-        raise error_at(decl.model_validators[0], Code.INVALID_CLASS_DEFINITION, message)
+        fix = help_only("check one field in a `field_validator`, or build a new model in place of the assignment")
+        raise error_at(decl.model_validators[0], Code.INVALID_CLASS_DEFINITION, message, fix)
     return [setter_text(decl, f, i) for i, f in enumerate(decl.fields)]
 
 
@@ -568,7 +664,7 @@ def method_functions(
 
 
 def parsed(text: str, at: ast.AST, kind: type[S]) -> S:
-    node = located(ast.parse(text).body[0], at)
+    [node] = statements([text], at)
     assert isinstance(node, kind)
     return node
 

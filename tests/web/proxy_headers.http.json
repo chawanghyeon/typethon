@@ -1,0 +1,16 @@
+[
+  {"method": "GET", "path": "/seen", "headers": {"host": "a.example"}},
+  {"method": "GET", "path": "/seen?a=1", "headers": {"host": "a.example", "x-forwarded-proto": "https"}},
+  {"method": "GET", "path": "/seen", "headers": {"host": "a.example", "x-forwarded-proto": " https "}},
+  {"method": "GET", "path": "/seen", "headers": {"host": "a.example", "x-forwarded-proto": "HTTPS"}},
+  {"method": "GET", "path": "/seen", "headers": {"host": "a.example", "x-forwarded-proto": "https, http"}},
+  {"method": "GET", "path": "/seen", "headers": {"host": "a.example", "x-forwarded-proto": ["http", "https"]}},
+  {"method": "GET", "path": "/seen", "headers": {"host": "a.example", "x-forwarded-for": "1.2.3.4"}},
+  {"method": "GET", "path": "/seen", "headers": {"host": "a.example", "x-forwarded-for": "9.9.9.9, 1.2.3.4:80, 127.0.0.1"}},
+  {"method": "GET", "path": "/seen", "headers": {"host": "a.example", "x-forwarded-for": ["1.2.3.4", "[2001:db8::1]:8"]}},
+  {"method": "GET", "path": "/seen", "headers": {"host": "a.example", "x-forwarded-for": ""}},
+  {"method": "GET", "path": "/slashed", "headers": {"host": "a.example", "x-forwarded-proto": "https"}},
+  {"method": "GET", "path": "/secure/x", "headers": {"host": "a.example"}},
+  {"method": "GET", "path": "/secure/x", "headers": {"host": "a.example", "x-forwarded-proto": "http"}},
+  {"method": "GET", "path": "/secure/x", "headers": {"host": "a.example", "x-forwarded-proto": "https"}}
+]

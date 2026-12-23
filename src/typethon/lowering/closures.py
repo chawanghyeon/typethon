@@ -8,6 +8,7 @@ from typethon.middle.program import LAMBDA, FunctionValue, NestedDef, nested, sh
 from typethon.syntax.astutil import (
     Comprehension,
     ComprehensionScopes,
+    comprehension_items,
     comprehension_targets,
     every_arg,
     loaded,
@@ -169,7 +170,7 @@ class Collector:
         for k, g in enumerate(node.generators):
             for part in [*([g.iter] if k else []), *g.ifs]:
                 self.visit(part)
-        for part in [node.key, node.value] if isinstance(node, ast.DictComp) else [node.elt]:
+        for part in comprehension_items(node):
             self.visit(part)
         self.context.pop()
 

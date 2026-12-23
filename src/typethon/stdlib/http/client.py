@@ -13,6 +13,7 @@ from typethon.stdlib.http.requests_prelude import (
     EXCEPTION_NAMES,
     REQUESTS_CLASSES,
     REQUESTS_NAMES,
+    SHOWN,
     URLLIB_CLASSES,
     requests_source,
     urllib_source,
@@ -211,6 +212,8 @@ def collect_http(tree: ast.Module, errors: Diagnostics, executable: bool) -> boo
             raise error_at(first, Code.UNRESOLVED_IMPORT, ONLY_ONE)
     errors.abort_if_errors()
     (family,) = families
+    if family == "requests":
+        errors.shown |= {made: f"requests.{name}" for made, name in SHOWN.items()}
     check_names(tree, errors, family, first)
     errors.abort_if_errors()
     without_imports(tree, bindings)

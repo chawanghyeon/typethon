@@ -1,0 +1,37 @@
+error[moved-value]: `tags` is used after it was moved
+ --> any_used_after_store.py:9:17
+  |
+8 |     data: dict[str, Any] = {"tags": tags}
+  |                                     ---- moved here
+9 |     print(data, tags)
+  |                 ^^^^
+  = help: keep a copy: `tags.copy()` (unsafe fix)
+
+error[moved-value]: `tags` is used after it was moved
+  --> any_used_after_store.py:16:17
+   |
+15 |     data["tags"] = tags
+   |                    ---- moved here
+16 |     print(data, tags)
+   |                 ^^^^
+   = help: keep a copy: `copy.deepcopy(tags)` (unsafe fix)
+
+error[moved-value]: `row` is used after it was moved
+  --> any_used_after_store.py:23:17
+   |
+22 |     rows.append(row)
+   |                 --- moved here
+23 |     print(rows, row)
+   |                 ^^^
+   = help: keep a copy: `copy.deepcopy(row)` (unsafe fix)
+
+error[moved-value]: `data` is used after it was moved
+  --> any_used_after_store.py:31:22
+   |
+29 |         items: list[Any] = data
+   |                            ---- moved here
+31 |         print(items, data)
+   |                      ^^^^
+   = help: keep a copy: `copy.deepcopy(data)` (unsafe fix)
+
+4 errors

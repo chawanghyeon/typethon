@@ -92,9 +92,14 @@ def limit_raised(a: Await, limit: str) -> str:
     return f"tt_limit_raise({limit}, task, {a.span.line});"
 
 
-def limited(a: Await, limit: str, dropped: str, leaf: bool) -> str:
-    late = f'{dropped} tt_raise(TT_TIMEOUT_ERROR, "", {a.span.line}); goto bb{a.unwind};'
-    entry = f"if (({limit})->due == 0) {{ {late} }}"
+def limit_entry(a: Await, limit: str, t: CoroT, future: str) -> str:
+    if t.func == "asyncio.join":
+        return f"tt_join_limit({future}, {limit}, task);"
+    late = f'{drop(t, future)} tt_raise(TT_TIMEOUT_ERROR, "", {a.span.line}); goto bb{a.unwind};'
+    return f"if (({limit})->due == 0) {{ {late} }}"
+
+
+def limited(a: Await, limit: str, entry: str, leaf: bool) -> str:
     if not leaf:
         return f"{entry} tt_limit_poll({limit}, task);"
     stopped = f"{cancelled(a)} {limit_raised(a, limit)} goto bb{a.unwind};"

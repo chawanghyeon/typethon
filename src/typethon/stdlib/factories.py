@@ -10,6 +10,7 @@ from typethon.stdlib.forms import (
     BUILTIN_HEADS,
     CLONE,
     DEFAULTDICT,
+    EXTRA_VARS,
     HEADS,
     LIBRARY_HEADS,
     Factory,
@@ -18,6 +19,7 @@ from typethon.stdlib.forms import (
     builtin_factory,
     display_type,
     shifted,
+    value_type,
 )
 from typethon.syntax.astutil import (
     called,
@@ -29,6 +31,7 @@ from typethon.syntax.astutil import (
     names_within,
     placed,
     sole_argument,
+    tuple_of,
 )
 from typethon.validate.syntax import BUILTINS
 
@@ -93,10 +96,6 @@ def outside_names(body: ast.expr, known: Collection[str]) -> list[str]:
 def expression(node: ast.AST) -> ast.expr:
     assert isinstance(node, ast.expr)
     return node
-
-
-def parsed(text: str) -> ast.expr:
-    return ast.parse(text, mode="eval").body
 
 
 def takes_nothing(args: ast.arguments) -> bool:
@@ -233,7 +232,7 @@ class FactoryRewriter(ast.NodeTransformer):
     def value_pattern(self, body: ast.expr) -> tuple[ast.expr, tuple[str, ...], str] | str:
         shown = display_type(body)
         if shown is not None:
-            return parsed(shown[0]), shown[1], shown[0].partition("[")[0]
+            return value_type(shown[0]), shown[1], shown[0].partition("[")[0]
         if not isinstance(body, ast.Call):
             return LAMBDA_ADVICE
         if self.target(body.func) == DEFAULTDICT and len(body.args) == 1 and not body.keywords:
@@ -258,9 +257,9 @@ class FactoryRewriter(ast.NodeTransformer):
         moved = shifted(inner.view, inner.free)
         if moved is None:
             return "`defaultdict` of `defaultdict` is nested too deeply to give each level a type of its own"
-        parts = ast.Tuple([ast.Name("V", ast.Load()), moved[0]], ast.Load())
+        parts = ast.Tuple([ast.Name(EXTRA_VARS[0], ast.Load()), moved[0]], ast.Load())
         view = ast.Subscript(ast.Name("defaultdict", ast.Load()), parts, ast.Load())
-        return view, ("V", *moved[1]), "defaultdict"
+        return view, (EXTRA_VARS[0], *moved[1]), "defaultdict"
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.AST:
         value, maker = node.value, self.maker_in(node.value)
@@ -299,5 +298,4 @@ class FactoryRewriter(ast.NodeTransformer):
             return self.refused(node, f"`defaultdict[K, V]`: {found}")
         factory, bound = found
         inner = [expression(self.visit(p)) for p in [parts[0], *(bound[v] for v in factory.free)]]
-        made = placed(ast.Tuple(inner, ast.Load()), node)
-        return placed(ast.Subscript(loaded(self.clone(factory), node), made, ast.Load()), node)
+        return placed(ast.Subscript(loaded(self.clone(factory), node), tuple_of(inner, node), ast.Load()), node)

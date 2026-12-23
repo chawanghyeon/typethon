@@ -1,0 +1,12 @@
+[
+  {"method": "POST", "path": "/readings", "json": {"value": 3, "text": "abc"}},
+  {"method": "POST", "path": "/readings", "json": {"value": -50.5, "text": "ABC", "size": 2}},
+  {"method": "POST", "path": "/readings", "json": {"value": 50.5, "text": "abcdefghi"}},
+  {"method": "GET", "path": "/readings/-50"},
+  {"method": "GET", "path": "/readings/-51?limit=0"},
+  {"method": "GET", "path": "/readings/50.5?limit=101&q=toolongtext"},
+  {"method": "GET", "path": "/readings/1?limit=100&q=short"},
+  {"method": "POST", "path": "/stored/4", "json": {"text": "milk"}},
+  {"method": "POST", "path": "/stored/4?level=high", "json": {"text": "milk"}},
+  {"method": "POST", "path": "/stored/4", "json": {"text": "MILK"}}
+]

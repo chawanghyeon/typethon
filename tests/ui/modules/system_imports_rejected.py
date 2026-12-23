@@ -1,6 +1,5 @@
 import pickle
 import queue
-import signal
 import socket
 import threading
 

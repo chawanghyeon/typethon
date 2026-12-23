@@ -1,13 +1,13 @@
 from typethon import inout
 
 
-def grow(xs: inout[list[str]], s: str) -> None:
-    xs.append("x")
+def grow(xs: inout[list[list[int]]], s: list[int]) -> None:
+    xs.append([1])
 
 
 def main() -> None:
-    xs = ["a"]
-    other = "b"
+    xs = [[1]]
+    other = [2]
     grow(xs, xs[0] if len(xs) > 0 else other)
 
 

@@ -2,7 +2,7 @@ import ast
 
 from typethon.diagnostics.errors import Diagnostics, inside_library
 from typethon.middle.program import DictView, ForLoop, Func, Keyed, public
-from typethon.middle.types import ClassT
+from typethon.middle.types import ClassT, Type
 from typethon.syntax.astutil import is_place, method_call, named, part_of, yielded
 from typethon.typeck.context import CheckContext
 
@@ -45,7 +45,13 @@ class LibraryObjects(CheckContext):
         return self.module.executable or inside_library(node) or not public(name)
 
     def from_library(self, func: Func) -> bool:
-        made = self.instances.get(func.owner or "")
+        return self.made_by_library(func.owner or "")
+
+    def library_type(self, t: Type | None) -> bool:
+        return isinstance(t, ClassT) and self.made_by_library(t.name)
+
+    def made_by_library(self, name: str) -> bool:
+        made = self.instances.get(name)
         return made is not None and made.template in self.errors.shown
 
     def library_template(self, func: Func) -> bool:

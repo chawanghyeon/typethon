@@ -6,14 +6,18 @@ from typethon.middle.natives import PREFIX, lookup
 from typethon.middle.program import CallTarget, Extern
 from typethon.middle.types import NONE, SYNC_HANDLE, ListT, Mode, ParamT, Type, show
 from typethon.models.email_prelude import NATIVES as MAILBOXES
+from typethon.models.source import NATIVES as PATTERNS
 from typethon.models.url_prelude import NATIVES as ADDRESSES
 from typethon.stdlib.asyncio.prelude import NATIVES as WAITING
 from typethon.stdlib.asyncio.prelude import POP, PUSH
+from typethon.stdlib.asyncio.process_prelude import NATIVES as RUNNING
+from typethon.stdlib.asyncio.stream_prelude import NATIVES as STREAMING
 from typethon.stdlib.auth.hashing import NATIVES as DIGESTS
 from typethon.stdlib.auth.jwt_prelude import NATIVES as TOKENS
 from typethon.stdlib.auth.password_prelude import NATIVES as PASSWORDS
 from typethon.stdlib.http.prelude import NATIVES as NETWORK
 from typethon.stdlib.re.prelude import NATIVES as MATCHING
+from typethon.stdlib.signals import NATIVES as SIGNALLING
 from typethon.stdlib.sql.sqlite_prelude import NATIVES as DATABASE
 from typethon.syntax.astutil import calls_hidden
 from typethon.typeck.context import CheckContext
@@ -24,11 +28,15 @@ NATIVES = {
     **ADDRESSES,
     **DATABASE,
     **WAITING,
+    **STREAMING,
+    **RUNNING,
+    **SIGNALLING,
     **TOKENS,
     **PASSWORDS,
     **CORE,
     **NETWORK,
     **MAILBOXES,
+    **PATTERNS,
 }
 QUEUED = {PUSH: (Mode.OWN, "tt_sync_push"), POP: (Mode.READ, "tt_sync_pop")}
 

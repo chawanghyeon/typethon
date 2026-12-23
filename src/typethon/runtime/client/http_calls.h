@@ -181,8 +181,11 @@ static tt_str tt_net_headers(int64_t handle, int line) {
 
 static tt_bytes tt_net_body(int64_t handle, int line) {
     (void)line;
-    const tt_net_buf *b = &tt_net_of(handle)->raw;
-    return tt_bytes_new(b->ptr != NULL ? b->ptr : "", b->len);
+    tt_net_buf *b = &tt_net_of(handle)->raw;
+    if (b->len <= 1) return tt_bytes_new(b->ptr != NULL ? b->ptr : "", b->len);
+    tt_bytes whole = {tt_realloc(b->ptr, (size_t)b->len), b->len, b->len};
+    *b = (tt_net_buf){NULL, 0, 0};
+    return whole;
 }
 
 static bool tt_net_json_fits(tt_str *text, int line) {

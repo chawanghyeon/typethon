@@ -116,7 +116,7 @@ struct tt_deadline {
 
 static tt_task *tt_ready_head, *tt_ready_tail, *tt_current, *tt_live_head, *tt_live_tail;
 static int64_t tt_ready_len, tt_clock_base;
-static bool tt_closing, tt_loop_active;
+static bool tt_closing, tt_loop_active, tt_stop_soft;
 static tt_timer *tt_timers;
 static int64_t tt_timer_len, tt_timer_cap;
 static uint64_t tt_timer_seq;
@@ -191,6 +191,11 @@ static void tt_task_wake(tt_task *task) {
     if (task->state != TT_TASK_WAITING || tt_closing) return;
     task->state = TT_TASK_READY;
     tt_ready_push(task);
+}
+
+static void tt_task_notify(tt_task *task) {
+    if (task->alarm) task->poll(task->frame, task);
+    else tt_task_wake(task);
 }
 
 static void tt_live_add(tt_task *task) {
@@ -314,8 +319,7 @@ static void tt_timer_fire(void) {
     tt_task *task = tt_timers[0].task;
     tt_timer_remove(0);
     task->regs--;
-    if (task->alarm) task->poll(task->frame, task);
-    else tt_task_wake(task);
+    tt_task_notify(task);
 }
 
 static void tt_timers_purge(tt_task *task) {
@@ -510,7 +514,7 @@ static void tt_fd_fire(int fd, bool write) {
     tt_task *task = *slot;
     *slot = NULL;
     task->regs--;
-    tt_task_wake(task);
+    tt_task_notify(task);
 }
 
 static bool tt_fd_wait(int fd, bool write, tt_task *task, bool probe) {
@@ -588,9 +592,16 @@ static void tt_stop_request(void) {
         tt_task_wake(tt_stops[at]);
     }
     tt_stop_len = 0;
+    if (tt_stop_soft && tt_main) tt_task_wake(tt_main);
 }
 
-static bool tt_stop_hard(void) { return tt_stop_count >= 2; }
+static void tt_stop_received(int sig) {
+    tt_stop_signal = sig;
+    if (tt_stop_soft && tt_stop_count > 0 && sig != SIGINT) return;
+    tt_stop_request();
+}
+
+static bool tt_stop_hard(void) { return tt_stop_count >= (tt_stop_soft ? 3 : 2); }
 
 static void tt_loop_stop(void) { tt_stop_request(); }
 

@@ -13,19 +13,31 @@ static void tt_settle_$m($ct *l) {
     l->cap = tt_front(l->cap) + tt_room(l->cap);
     l->data = block;
 }
-static void tt_reserve_$m($ct *l, int64_t len) {
+static bool tt_resize_$m($ct *l, int64_t cap) {
+    $e *data = tt_try_realloc(l->data, (size_t)tt_size(0, cap, sizeof($e)));
+    if (!data) return tt_no_memory(0);
+    l->data = data;
+    l->cap = cap;
+    return true;
+}
+static bool tt_reserve_$m($ct *l, int64_t len) {
     if (l->cap < 0) {
-        if (len <= tt_room(l->cap)) return;
+        if (len <= tt_room(l->cap)) return true;
         bool roomy = tt_front(l->cap) > l->len;
         tt_settle_$m(l);
-        if (roomy && len <= l->cap) return;
+        if (roomy && len <= l->cap) return true;
     }
-    l->cap = tt_grown(l->cap, len, 4);
-    l->data = tt_realloc(l->data, (size_t)tt_size(0, l->cap, sizeof($e)));
+    return tt_resize_$m(l, tt_grown(l->cap, len, 4));
 }
-static void tt_push_$m($ct *l, $e v) {
-    if (l->len >= l->cap) tt_reserve_$m(l, l->len + 1);
+static bool tt_hold_$m($ct *l, $e v) {
+    if (l->len >= l->cap && !tt_reserve_$m(l, l->len + 1)) return false;
     l->data[l->len++] = v;
+    return true;
+}
+static bool tt_push_$m($ct *l, $e v) {
+    if (tt_hold_$m(l, v)) return true;
+    $drop_v
+    return false;
 }
 static $ct tt_fit_$m($ct l) {
     if (l.cap < 0) tt_settle_$m(&l);
@@ -64,7 +76,8 @@ static bool tt_open_front_$m($ct *l) {
     if (l->cap < 0 && tt_front(l->cap) > 0) return true;
     int64_t front = l->len + 4, room = l->len + 4;
     if (l->len < 8 || room > TT_SHIFT_MAX / 2) return false;
-    $e *block = tt_alloc((size_t)tt_size(0, front + room, sizeof($e)));
+    $e *block = tt_try_realloc(NULL, (size_t)tt_size(0, front + room, sizeof($e)));
+    if (!block) return false;
     memcpy(block + front, l->data, sizeof($e) * (size_t)l->len);
     tt_free(tt_block_$m(l));
     l->data = block + front;
@@ -80,7 +93,7 @@ static void tt_insert_$m($ct *l, int64_t i, $e v) {
         l->data[0] = v;
         return;
     }
-    tt_push_$m(l, v);
+    if (!tt_push_$m(l, v)) return;
     memmove(&l->data[i + 1], &l->data[i], sizeof($e) * (size_t)(l->len - 1 - i));
     l->data[i] = v;
 }
@@ -124,7 +137,8 @@ static $ct tt_copy_$m($ct *l) {
 static $ct tt_slice_$m($ct *l, int64_t a, int64_t b) {
     a = tt_clamp_index(a, l->len);
     b = tt_clamp_index(b, l->len);
-    $ct r = tt_new_$m(b > a ? b - a : 0);
+    $ct r = {0};
+    if (b <= a || !tt_resize_$m(&r, b - a)) return r;
     for (int64_t i = a; i < b; i++) tt_push_$m(&r, $item_copy);
     return r;
 }
@@ -144,7 +158,8 @@ static $ct tt_view_take_$m($ct l, int64_t a, int64_t b) {
 }
 static $ct tt_step_$m($ct *l, int64_t a, int64_t b, int64_t step, int64_t given, int line) {
     int64_t k = tt_slice_count(&a, &step, b, given, l->len, line);
-    $ct r = tt_new_$m(k);
+    $ct r = {0};
+    if (k == 0 || !tt_resize_$m(&r, k)) return r;
     for (int64_t j = 0; j < k; j++) {
         int64_t i = a + j * step;
         tt_push_$m(&r, $item_copy);
@@ -160,15 +175,17 @@ static void tt_reverse_$m($ct *l) {
 }
 static $ct tt_repeat_$m($ct *l, int64_t n, int line) {
     int64_t k = n > 0 && l->len ? n : 0;
-    if (!tt_size_fits(0, l->len, k, line) || !tt_size_fits(0, l->len * k, sizeof($e), line)) return ($ct){0};
-    $ct r = tt_new_$m(l->len * k);
+    $ct r = {0};
+    if (!tt_size_fits(0, l->len, k, line) || !tt_size_fits(0, l->len * k, sizeof($e), line)) return r;
+    if (k == 0 || !tt_resize_$m(&r, l->len * k)) return r;
     for (int64_t c = 0; c < k; c++)
         for (int64_t i = 0; i < l->len; i++) tt_push_$m(&r, $item_copy);
     return r;
 }
 static void tt_extend_$m($ct *l, $ct *r) {
     int64_t n = r->len;
-    for (int64_t i = 0; i < n; i++) tt_push_$m(l, $copy_from);
+    for (int64_t i = 0; i < n; i++)
+        if (!tt_push_$m(l, $copy_from)) return;
 }
 static void tt_absorb_$m($ct *l, $ct r) {
     for (int64_t i = 0; i < r.len; i++) tt_push_$m(l, r.data[i]);
@@ -189,10 +206,10 @@ static bool tt_splice_at_$m($ct *l, int64_t a, int64_t b, int64_t step, int64_t 
         }
         return true;
     }
-    for (int64_t p = a + k; p-- > a;) tt_drop_item_$m(l, p);
     int64_t len = tt_size(l->len - k, r->len, 1);
+    if (len > l->cap && !tt_reserve_$m(l, len)) return false;
+    for (int64_t p = a + k; p-- > a;) tt_drop_item_$m(l, p);
     tail = l->len - a - k;
-    if (len > l->cap) tt_reserve_$m(l, len);
     if (tail) memmove(&l->data[a + r->len], &l->data[a + k], sizeof($e) * (size_t)tail);
     for (int64_t i = 0; i < r->len; i++) l->data[a + i] = take ? r->data[i] : $copy_from;
     l->len = len;
@@ -222,7 +239,9 @@ static void tt_delete_$m($ct *l, int64_t a, int64_t b, int64_t step, int64_t giv
     l->len = w;
 }
 static $ct tt_concat_$m($ct *a, $ct *b) {
-    $ct r = tt_new_$m(a->len + b->len);
+    $ct r = {0};
+    int64_t n = a->len + b->len;
+    if (n == 0 || !tt_resize_$m(&r, n)) return r;
     tt_extend_$m(&r, a);
     tt_extend_$m(&r, b);
     return r;

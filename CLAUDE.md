@@ -1,5 +1,40 @@
 # typethon
 
+## Concept
+
+typethon is Python whose types and ownership are checked before it runs, as TypeScript is to JavaScript, with Rust's
+speed and memory safety. Existing Python runs after small edits, and the compiler names each edit. Compiling every
+Python program unchanged is not a goal.
+
+**The first line of a function is its contract. Inside a function the compiler works things out; between functions it
+trusts only what is written.** Rust draws the line at the same place. Every rule below follows from it.
+
+1. **Signatures and fields are typed.** Every parameter, result and field has a type. A local variable needs none.
+2. **A parameter is read-only.** A function that changes what it is given writes `inout[T]`, a method that changes its
+   object writes `self: inout[Self]`, a function that keeps what it is given writes `own[T]`, one that returns a part of
+   what it was given writes `-> borrow[T]`, and one that changes a module value names it in `global`.
+3. **Each value has one owner, and is changed through one name at a time.** Handing a value over ends the use of the old
+   name; to go on using both, write the copy. Numbers, texts and tuples of them never change, so they are shared freely.
+4. **A value of unknown shape exists only at the edge.** `Any` is a JSON value from outside. It enters a typed variable or
+   a model, which checks it, before the program computes with it.
+5. **A rejection comes with its edit.** Every error says what to write and where, and `check --fix` writes it wherever
+   there is one answer.
+6. **A typethon file is a normal `.py` file.** CPython runs the same source with the same output, and Python code imports
+   the compiled module under the same name, one file at a time.
+
+When a program is rejected, do not add a rule, an inference or a special case so that it passes. Ask in this order:
+
+1. Do the six rules already allow it? Then the compiler has a bug: fix the cause.
+2. Do they forbid it? Then keep rejecting it, and make the error and its fix exact.
+3. Would a rule have to change? Then stop and ask the user, with the number of places it affects in real programs.
+
+The compiler does not follow the concept yet. It infers contracts from function bodies: `Modes` in
+`src/typethon/middle/modes.py` holds 28 tables of guesses and checks the program again after each one, about three times
+per program. Do not add to them. They are to become the `--fix` that writes the contract into the source, and the
+special cases they feed are to be removed. `borrow[T]` does not exist yet.
+
+## Commits
+
 `scripts/check` must pass before every commit; the pre-commit hook runs it on the staged files alone, which
 `scripts/export-index` copies to `~/.cache/typethon/staged`, so a commit of part of the work tree is checked as
 committed, as the pre-commit framework stashes what is unstaged. While editing, run `scripts/check --quick`:

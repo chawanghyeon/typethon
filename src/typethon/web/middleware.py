@@ -1,6 +1,6 @@
 import ast
 import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
@@ -10,8 +10,9 @@ from typethon.syntax.astutil import called_name, functions_by_name, order_of, pa
 from typethon.web.gzip import DEFAULT_EXCLUDED, gzip_lines
 from typethon.web.names import V
 from typethon.web.origin import OPTION, ORIGIN
-from typethon.web.params import Function, Literals, Unit, keywords, texts_in
-from typethon.web.session import DEFAULT_AGE, SessionPlan, cookie_flags, session_lines, session_plan
+from typethon.web.params import Function, Literals, Unit, changed_places, keywords, root_of, texts_in
+from typethon.web.session import DEFAULT_AGE, SessionPlan, cookie_flags, held_session, session_lines, session_plan
+from typethon.web.startup_options import ALL_METHODS, MADE, SAFELISTED, VARY, WILDCARD
 
 CALL = f"{V}call"
 REQUEST = "request"
@@ -27,25 +28,7 @@ SESSION_OPTIONS = (
     "partitioned",
 )
 GZIP_OPTIONS = ("minimum_size", "compresslevel", "thread_minimum_size", "exclude_content_types")
-MUTATORS = (
-    "append",
-    "extend",
-    "insert",
-    "remove",
-    "pop",
-    "clear",
-    "update",
-    "add",
-    "discard",
-    "sort",
-    "reverse",
-    "setdefault",
-    "popitem",
-)
-ALL_METHODS = ("DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "QUERY")
-SAFELISTED = ("Accept", "Accept-Language", "Content-Language", "Content-Type")
-VARY = "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network"
-WILDCARD = "Domain wildcard patterns must be like '*.example.com'."
+ASKED = 'origin is not None and request.method == "OPTIONS" and "access-control-request-method" in headers'
 CORS_OPTIONS = (
     "allow_origins",
     "allow_methods",
@@ -64,6 +47,7 @@ class Entry:
     target: str
     options: dict[str, ast.expr]
     at: ast.AST
+    relayed: bool = False
 
 
 def layer_name(index: int) -> str:
@@ -233,26 +217,8 @@ def function_layer(entry: Entry, index: int, following: str, unit: Unit, anchor:
     return layer
 
 
-def rooted_at_self(e: ast.expr) -> bool:
-    while isinstance(e, ast.Attribute | ast.Subscript):
-        e = e.value
-    return isinstance(e, ast.Name) and e.id == "self"
-
-
-def targets_of(node: ast.AST) -> list[ast.expr]:
-    if isinstance(node, ast.Assign | ast.Delete):
-        return list(node.targets)
-    if isinstance(node, ast.AugAssign | ast.AnnAssign):
-        return [node.target]
-    return []
-
-
 def changes_self(n: ast.AST) -> bool:
-    if any(isinstance(t, ast.Attribute | ast.Subscript) and rooted_at_self(t) for t in targets_of(n)):
-        return True
-    if not (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in MUTATORS):
-        return False
-    return isinstance(n.func.value, ast.Attribute | ast.Subscript) and rooted_at_self(n.func.value)
+    return any(isinstance(e, ast.Attribute | ast.Subscript) and root_of(e) == "self" for e in changed_places(n))
 
 
 def keeps_state(method: Function) -> ast.AST | None:
@@ -291,17 +257,21 @@ def class_layer(entry: Entry, index: int, following: str, unit: Unit, anchor: as
             node, Code.INVALID_CLASS_DEFINITION, f"`{node.name}` defines `dispatch(self, request, call_next)`"
         )
     lifted(dispatch, following, "dispatch", True)
-    literals = Literals(unit)
-    arguments = ""
-    for name, value in entry.options.items():
-        literals.value(value)
-        arguments += f", {name}={source_text(value)}"
+    arguments = "".join(f", {name}=None" for name in entry.options)
     text = (
         f"{layer_head(index)}\n"
         f"    {V}m: {node.name} = {node.name}(0{arguments})\n"
         f"    return await {V}m.dispatch(request)\n"
     )
-    return built(text, anchor)
+    layer = built(text, anchor)
+    for keyword in (n for n in ast.walk(layer[0]) if isinstance(n, ast.keyword)):
+        keyword.value = copy.deepcopy(entry.options[str(keyword.arg)])
+    return layer
+
+
+def held_options(entry: Entry) -> str | None:
+    made = entry.options.get(MADE)
+    return made.id if isinstance(made, ast.Name) else None
 
 
 def literal_option(entry: Entry, name: str, literals: Literals, default: object) -> object:
@@ -465,12 +435,29 @@ def indented(lines: list[str], depth: int) -> list[str]:
     return ["    " * depth + line for line in lines]
 
 
+def held_cors_lines(entry: Entry, following: str, held: str) -> list[str]:
+    pattern = origin_pattern(entry)
+    matched = "False" if pattern is None else f"{pattern}(origin) if origin is not None else False"
+    return [
+        f"    matched: bool = {matched}",
+        f"    if {ASKED}:",
+        f"        return {V}cors_preflight({held}, headers, matched)",
+        f"    response = await {following}(request)",
+        f"    {V}cors_simple({held}, response, origin, matched)",
+        "    return response",
+    ]
+
+
+def cors_lines(c: Cors, following: str) -> list[str]:
+    lines = [f"    if {ASKED}:", *indented(preflight_lines(c), 2)]
+    lines += [f"    response = await {following}(request)", *indented(simple_lines(c), 1)]
+    return [*lines, "    return response"]
+
+
 def cors_layer(entry: Entry, index: int, following: str, unit: Unit, anchor: ast.AST) -> list[ast.stmt]:
-    c = cors_plan(entry, unit)
-    asked = 'origin is not None and request.method == "OPTIONS" and "access-control-request-method" in headers'
-    lines = [layer_head(index), "    headers = request.headers"]
-    lines += ['    origin = headers.get("origin")', f"    if {asked}:", *indented(preflight_lines(c), 2)]
-    lines += [f"    response = await {following}(request)", *indented(simple_lines(c), 1), "    return response"]
+    held = held_options(entry)
+    lines = [layer_head(index), "    headers = request.headers", '    origin = headers.get("origin")']
+    lines += cors_lines(cors_plan(entry, unit), following) if held is None else held_cors_lines(entry, following, held)
     return built("\n".join(lines) + "\n", anchor)
 
 
@@ -487,6 +474,9 @@ def trusted_plan(entry: Entry, unit: Unit) -> tuple[list[str], bool]:
 
 
 def trusted_verdict(entry: Entry, unit: Unit, request: str) -> str | None:
+    held = held_options(entry)
+    if held is not None:
+        return f"0 if {held}.anyone else {V}host_verdict({request}, {held}.hosts, {held}.redirect)"
     hosts, redirect = trusted_plan(entry, unit)
     return None if "*" in hosts else f"{V}host_verdict({request}, {hosts!r}, {redirect})"
 
@@ -547,8 +537,7 @@ def required_text(entry: Entry, name: str, literals: Literals, default: str) -> 
 
 def session_options(entry: Entry, unit: Unit) -> SessionPlan:
     known_options(entry, SESSION_OPTIONS, "SessionMiddleware")
-    secret = entry.options.get("secret_key")
-    if secret is None:
+    if "secret_key" not in entry.options:
         raise error_at(entry.at, Code.INVALID_ARGUMENTS, "`SessionMiddleware` needs `secret_key`")
     literals = Literals(unit)
     cookie = required_text(entry, "session_cookie", literals, "session")
@@ -560,15 +549,17 @@ def session_options(entry: Entry, unit: Unit) -> SessionPlan:
         text_option(entry, "domain", literals, None),
         flag_option(entry, "partitioned", literals, False),
     )
-    return session_plan(source_text(secret), cookie, whole_option(entry, "max_age", literals, DEFAULT_AGE), path, flags)
+    secret = f"{V}session_key({required_text(entry, 'secret_key', literals, '')!r})"
+    return session_plan(secret, cookie, whole_option(entry, "max_age", literals, DEFAULT_AGE), path, flags)
 
 
 def session_layer(entry: Entry, index: int, following: str, unit: Unit, anchor: ast.AST) -> list[ast.stmt]:
-    plan = session_options(entry, unit)
+    held = held_options(entry)
+    plan = session_options(entry, unit) if held is None else held_session(held)
     return built("\n".join(session_lines(layer_head(index), following, plan)) + "\n", anchor)
 
 
-def gzip_layer(entry: Entry, index: int, following: str, unit: Unit, anchor: ast.AST) -> list[ast.stmt]:
+def gzip_options(entry: Entry, unit: Unit) -> tuple[str, str, str]:
     known_options(entry, GZIP_OPTIONS, "GZipMiddleware")
     literals = Literals(unit)
     minimum = whole_option(entry, "minimum_size", literals, 500)
@@ -578,8 +569,13 @@ def gzip_layer(entry: Entry, index: int, following: str, unit: Unit, anchor: ast
         message = "`minimum_size` is a whole number and `compresslevel` is a whole number from -1 to 9"
         raise error_at(entry.at, Code.INVALID_ARGUMENTS, message)
     given = text_list(entry, "exclude_content_types", literals, DEFAULT_EXCLUDED)
-    excluded = [text.partition(";")[0].strip().lower() for text in given]
-    return built("\n".join(gzip_lines(layer_head(index), following, minimum, level, excluded)) + "\n", anchor)
+    return str(minimum), str(level), repr([text.partition(";")[0].strip().lower() for text in given])
+
+
+def gzip_layer(entry: Entry, index: int, following: str, unit: Unit, anchor: ast.AST) -> list[ast.stmt]:
+    held = held_options(entry)
+    given = gzip_options(entry, unit) if held is None else (f"{held}.minimum", f"{held}.level", f"{held}.excluded")
+    return built("\n".join(gzip_lines(layer_head(index), following, given, entry.relayed)) + "\n", anchor)
 
 
 LAYERS = {
@@ -602,7 +598,8 @@ def layer_statements(app: WebApp, unit: Unit, anchor: ast.AST, first: int = 0, c
     out: list[ast.stmt] = []
     for i, entry in enumerate(found):
         following = layer_name(first + i + 1) if i + 1 < len(found) else call
-        out += LAYERS[entry.kind](entry, first + i, following, unit, anchor)
+        relayed = any(inner.kind in ("function", "class") for inner in found[i + 1 :])
+        out += LAYERS[entry.kind](replace(entry, relayed=relayed), first + i, following, unit, anchor)
     return out
 
 

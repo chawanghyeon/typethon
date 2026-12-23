@@ -14,8 +14,8 @@ struct tt_ws {
     int64_t handle, code;
     void *ctx;
     int app, kind, frag_op;
-    bool started, failed, stopped, opened, rejected, close_sent, close_rcvd, gone, dead, eof, lost_taken, ping_out;
-    bool frag_open;
+    bool started, failed, stopped, opened, rejected, close_sent, finished, gone, dead, eof, lost_taken, ping_out;
+    bool frag_open, shut;
     tt_str msg, reason;
     tt_text frag, extra;
     tt_task *waiter;
@@ -164,6 +164,7 @@ static void tt_ws_close_frame(tt_ws *ws, int64_t code, const char *why, size_t n
 static int tt_ws_fail_n(tt_ws *ws, int64_t code, const char *why, size_t n) {
     size_t kept = n > 123 ? 123 : n;
     tt_ws_close_frame(ws, code, why, kept);
+    ws->finished = true;
     tt_ws_gone(ws, code, why, kept);
     return TT_WSP_FAIL;
 }
@@ -229,7 +230,7 @@ static int tt_ws_closing(tt_hconn *c, tt_ws *ws, const unsigned char *d, int64_t
         if (!tt_ws_code_valid(code)) return tt_ws_fail(ws, 1002, "invalid status code");
         if (!tt_ws_decode(ws, d + 2, n - 2, &reason)) return TT_WSP_FAIL;
     }
-    ws->close_rcvd = true;
+    ws->finished = true;
     if (!ws->close_sent) tt_ws_send_frame(c, ws, TT_WSO_CLOSE, d, n);
     tt_ws_gone(ws, code, reason.ptr, (size_t)reason.len);
     tt_drop_str(&reason);
@@ -253,6 +254,11 @@ static int tt_ws_control(tt_hconn *c, tt_ws *ws, int op, const unsigned char *d,
 static int tt_ws_complete(tt_ws *ws) {
     tt_str msg = tt_no_str();
     bool text = ws->frag_op == TT_WSO_TEXT, ok = true;
+    if (ws->close_sent) {
+        ws->frag.len = 0;
+        ws->frag_open = false;
+        return TT_WSP_OK;
+    }
     if (text) ok = tt_ws_decode(ws, (const unsigned char *)ws->frag.ptr, (int64_t)ws->frag.len, &msg);
     else msg = tt_bytes_new(ws->frag.ptr, (int64_t)ws->frag.len);
     ws->frag.len = 0;
@@ -294,12 +300,13 @@ static int tt_ws_frame(tt_hconn *c, tt_ws *ws) {
 }
 
 static bool tt_ws_reading(tt_ws *ws) {
-    return !ws->dead && !ws->eof && !ws->rejected && ws->app != TT_WSA_NEW;
+    if (ws->dead || ws->eof || ws->rejected || ws->finished || ws->app == TT_WSA_NEW) return false;
+    return ws->close_sent || (ws->kind == TT_WSK_NONE && !ws->gone);
 }
 
 static void tt_ws_pump(tt_hconn *c) {
     tt_ws *ws = c->ws;
-    while (tt_ws_reading(ws) && ws->kind == TT_WSK_NONE && !ws->gone) {
+    while (tt_ws_reading(ws)) {
         if (tt_conn_spent(c)) break;
         int state = tt_ws_frame(c, ws);
         if (state == TT_WSP_OK) continue;
@@ -312,32 +319,11 @@ static void tt_ws_pump(tt_hconn *c) {
     }
 }
 
-static void tt_ws_sink(tt_hconn *c, tt_ws *ws) {
-    char scrap[4096];
-    for (;;) {
-        ssize_t got = read(c->fd, scrap, sizeof scrap);
-        if (got > 0) c->spent += got;
-        if (tt_conn_spent(c)) return;
-        if (got > 0 || (got < 0 && errno == EINTR)) continue;
-        if (tt_http_full(got)) return;
-        ws->eof = true;
-        return;
-    }
-}
-
-static void tt_ws_tail_read(tt_hconn *c, tt_ws *ws) {
-    if (!tt_ws_reading(ws) || !ws->close_sent || ws->close_rcvd) return;
-    if (ws->gone) {
-        tt_ws_sink(c, ws);
-        return;
-    }
-    for (;;) {
-        tt_ws_pump(c);
-        if (ws->kind == TT_WSK_NONE) return;
-        tt_drop_str(&ws->msg);
-        ws->msg = tt_no_str();
-        ws->kind = TT_WSK_NONE;
-    }
+static void tt_ws_shut(tt_hconn *c, tt_ws *ws) {
+    bool over = ws->finished || ws->dead || ws->eof || ws->rejected;
+    if (ws->shut || !over || c->out_pos < (int64_t)c->out.len) return;
+    ws->shut = true;
+    shutdown(c->fd, SHUT_WR);
 }
 
 static void tt_ws_access(tt_hconn *c, const char *tail) {
@@ -345,16 +331,15 @@ static void tt_ws_access(tt_hconn *c, const char *tail) {
     tt_text entry = {0};
     if (!tt_http_access_log) return;
     tt_http_prefix(&entry, "INFO", 1);
-    tt_http_putf(&entry, "%.*s:%d - \"WebSocket ", (int)c->peer.len, c->peer.ptr, c->client_port);
+    tt_http_client(&entry, r);
+    tt_http_put(&entry, "WebSocket ");
     tt_url_quote(r->path.ptr, r->path.len, "/", &entry);
     if (r->query.len > 0) {
         tt_http_put(&entry, "?");
         tt_text_put(&entry, r->query.ptr, (size_t)r->query.len);
     }
     tt_http_putf(&entry, "\" %s\n", tail);
-    tt_out_put(entry.ptr, entry.len);
-    tt_out_flush();
-    tt_free(entry.ptr);
+    tt_http_emit(1, &entry);
 }
 
 static void tt_ws_answer(tt_hconn *c, int status, const char *text, const tt_str *url) {
@@ -465,10 +450,11 @@ static void tt_ws_start(tt_hconn *c, tt_ws *ws) {
 
 static void tt_ws_stop(tt_hconn *c, tt_ws *ws) {
     ws->stopped = true;
-    (void)c;
-    if (ws->app != TT_WSA_OPEN || ws->close_sent) return;
-    tt_ws_close_frame(ws, 1012, "", 0);
-    tt_ws_gone(ws, 1012, "", 0);
+    if (c->app != NULL && ws->app == TT_WSA_OPEN && !ws->close_sent) {
+        tt_ws_close_frame(ws, 1012, "", 0);
+        tt_ws_gone(ws, 1012, "", 0);
+    }
+    ws->finished = ws->finished || ws->close_sent;
 }
 
 static void tt_ws_keepalive(tt_hconn *c, tt_ws *ws, int64_t now) {
@@ -488,7 +474,7 @@ static void tt_ws_keepalive(tt_hconn *c, tt_ws *ws, int64_t now) {
 
 static void tt_ws_clock(tt_hconn *c, tt_ws *ws) {
     int64_t now = tt_loop_now();
-    if (c->app != NULL && !ws->stopped && tt_loop_stopping()) tt_ws_stop(c, ws);
+    if (!ws->stopped && tt_loop_stopping()) tt_ws_stop(c, ws);
     if (ws->close_sent && now >= ws->close_due && !ws->dead) {
         ws->dead = true;
         tt_ws_gone(ws, 1006, "", 0);
@@ -512,7 +498,7 @@ static void tt_ws_over(tt_hconn *c, tt_ws *ws) {
 static bool tt_ws_done(tt_hconn *c, tt_ws *ws) {
     if (ws->dead) return true;
     if (c->out_pos < (int64_t)c->out.len) return false;
-    if (!ws->close_sent || ws->close_rcvd || ws->eof) return true;
+    if (!ws->close_sent || ws->finished || ws->eof) return true;
     return tt_loop_now() >= ws->close_due;
 }
 
@@ -552,11 +538,9 @@ static void tt_ws_arm(tt_ws *ws, tt_task *self) {
 
 static int tt_ws_block(tt_hconn *c, tt_ws *ws, tt_task *self) {
     tt_conn_slim(c);
-    bool pending = c->out_pos < (int64_t)c->out.len, reading = tt_ws_reading(ws);
-    if (c->app != NULL) reading = reading && ws->kind == TT_WSK_NONE && !ws->gone;
-    else reading = reading && ws->close_sent && !ws->close_rcvd;
+    bool pending = c->out_pos < (int64_t)c->out.len;
     if (pending && !ws->dead && tt_fd_ready(c->fd, true, self)) return TT_CONN_STEP;
-    if (reading && tt_fd_ready(c->fd, false, self)) return TT_CONN_STEP;
+    if (tt_ws_reading(ws) && tt_fd_ready(c->fd, false, self)) return TT_CONN_STEP;
     tt_ws_arm(ws, self);
     return TT_CONN_WAIT;
 }
@@ -565,14 +549,15 @@ static int tt_ws_poll(tt_hconn *c, tt_task *self) {
     tt_ws *ws = c->ws;
     if (!ws->started) tt_ws_start(c, ws);
     tt_ws_clock(c, ws);
+    tt_ws_pump(c);
     if (c->app != NULL) {
-        tt_ws_pump(c);
         tt_task *t = c->app;
         if (t->poll(t->frame, self)) tt_ws_over(c, ws);
+        tt_ws_pump(c);
     }
-    if (c->app == NULL) tt_ws_tail_read(c, ws);
     tt_ws_drain(c, ws);
     if (c->app == NULL && tt_ws_done(c, ws)) return tt_ws_end(c, ws);
+    tt_ws_shut(c, ws);
     return tt_ws_block(c, ws, self);
 }
 
@@ -757,6 +742,7 @@ static int64_t tt_web_ws_close(int64_t handle, int64_t code, tt_str *reason, int
     ws->app = TT_WSA_CLOSED;
     if (ws->gone || ws->dead) return 1;
     tt_ws_close_frame(ws, code, reason->ptr, (size_t)reason->len);
+    tt_ws_gone(ws, code, reason->ptr, (size_t)reason->len);
     return ws->dead ? 1 : 0;
 }
 
@@ -775,10 +761,10 @@ static void tt_web_ws_refuse(void *request, tt_str *url, int line) {
     else tt_ws_reject(ws->conn, ws, 307, "", url);
 }
 
-static void tt_web_ws_fail(void *request, tt_str *text, int line) {
+static void tt_web_ws_fail(void *request, tt_exception *e, int line) {
     (void)line;
     tt_ws *ws = tt_ws_of(request);
-    tt_http_report(text);
+    tt_http_report_copy(e);
     if (ws != NULL) ws->failed = true;
 }
 

@@ -102,11 +102,12 @@ class Items:
     def users_of(self, names: set[str], beside: set[int]) -> list[int]:
         return [i for i, item in enumerate(self.items) if i not in beside and item.mentions & names]
 
-    def doomed(self, found: list[Diagnostic], dropped: set[int]) -> set[int] | None:
+    def doomed(self, found: list[Diagnostic], dropped: set[int], refused: set[str]) -> set[int] | None:
         owners = [self.owner(d) for d in found]
         if not owners or None in owners:
             return None
-        grown = self.closure(set(dropped) | {i for i in owners if i is not None})
+        named = {i for i, item in enumerate(self.items) if item.defines and item.defines <= refused}
+        grown = self.closure(dropped | named | {i for i in owners if i is not None})
         return grown if grown != dropped else None
 
     def gone(self, dropped: set[int]) -> set[str]:

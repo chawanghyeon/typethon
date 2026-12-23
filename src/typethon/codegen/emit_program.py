@@ -1,6 +1,7 @@
 from typethon.codegen.c_types import (
     FOLD_DEFS,
     c_function,
+    class_equality,
     class_functions,
     collect_containers,
     ctype,
@@ -18,7 +19,6 @@ from typethon.codegen.c_types import (
     tuple_functions,
     union_functions,
     used_definitions,
-    user_equality,
     user_less,
 )
 from typethon.codegen.callables import box_functions, box_typedefs, boxes, function_structs, thunks
@@ -28,11 +28,24 @@ from typethon.codegen.emit_frames import FrameEmitter, emitter, frame_structs
 from typethon.codegen.emit_func import FuncEmitter, Literals, value_name
 from typethon.codegen.enums import enum_functions
 from typethon.codegen.exceptions import TRACKED, exception_functions
-from typethon.codegen.headers import ASYNC, FS_HEADER, PROCESS_HEADER, RUNTIME, SYNC, header, native_headers
+from typethon.codegen.headers import (
+    ASYNC,
+    CHILDREN,
+    FS_HEADER,
+    LISTEN,
+    LOOP_SIGNALS,
+    PROCESS_HEADER,
+    RUNTIME,
+    SIGNALS,
+    STREAMS,
+    SYNC,
+    header,
+    native_headers,
+)
 from typethon.codegen.http import net_definitions
 from typethon.codegen.models import model_functions
 from typethon.codegen.password import password_definitions
-from typethon.codegen.re import regex_functions
+from typethon.codegen.re import pattern_functions, regex_functions, regex_uses
 from typethon.codegen.sets import set_functions, shared_functions
 from typethon.codegen.sqlite import sqlite_functions, sqlite_runtime
 from typethon.codegen.sync import sync_functions
@@ -41,9 +54,9 @@ from typethon.codegen.vtables import vtable_functions, vtable_instances, vtable_
 from typethon.codegen.web import web_main
 from typethon.middle.datetimes import optional_definitions
 from typethon.middle.fs import FS_PREFIX
-from typethon.middle.program import INIT, Extern, Intrinsic, Program
+from typethon.middle.program import INIT, Extern, Intrinsic, Program, SystemFn
 from typethon.middle.special import method_of
-from typethon.middle.system import PYTHON
+from typethon.middle.system import PYTHON, calls_c
 from typethon.middle.system import definitions as system_definitions
 from typethon.middle.system import needed as system_headers
 from typethon.middle.types import (
@@ -145,16 +158,35 @@ def calls_of(bodies: list[Body]) -> list[Call]:
     return [b.terminator for body in bodies for b in body.blocks if isinstance(b.terminator, Call)]
 
 
-def uses_fs(bodies: list[Body], prefix: str = FS_PREFIX) -> bool:
-    return any(isinstance(c.callee, Extern) and c.callee.name.startswith(prefix) for c in calls_of(bodies))
+PREFIXED = {
+    FS_HEADER: (FS_PREFIX, "tt_child_"),
+    PROCESS_HEADER: (f"{FS_PREFIX}proc_", "tt_child_"),
+    SIGNALS: ("tt_signal_",),
+    STREAMS: ("tt_wire_", "tt_server_", "tt_child_"),
+    LISTEN: ("tt_server_",),
+    LOOP_SIGNALS: ("tt_heard_",),
+    CHILDREN: ("tt_child_",),
+}
+ON_LOOP = (STREAMS, LISTEN, LOOP_SIGNALS, CHILDREN)
+
+
+def names_c(call: Call, prefixes: tuple[str, ...]) -> bool:
+    if isinstance(call.callee, SystemFn):
+        return any(calls_c(call.callee.name, prefix) for prefix in prefixes)
+    return isinstance(call.callee, Extern) and call.callee.name.startswith(prefixes)
+
+
+def calls_any(bodies: list[Body], *prefixes: str) -> bool:
+    return any(names_c(c, prefixes) for c in calls_of(bodies))
 
 
 def optional_headers(prog: Program, bodies: list[Body]) -> list[str]:
     syncs = any(name.startswith(SYNC_PREFIX) for name in prog.classes)
     waits = syncs or any(f.asynchronous for f in prog.funcs.values())
-    process = [PROCESS_HEADER] if uses_fs(bodies, f"{FS_PREFIX}proc_") else []
-    files = [FS_HEADER] if uses_fs(bodies) else []
-    return [*files, *process, *(ASYNC if waits else []), *([SYNC] if syncs else [])]
+    called = [(name, calls_any(bodies, *prefixes)) for name, prefixes in PREFIXED.items()]
+    before = [name for name, wanted in called if wanted and name not in ON_LOOP]
+    after = [name for name, wanted in called if wanted and name in ON_LOOP]
+    return [*before, *(ASYNC if waits else []), *([SYNC] if syncs else []), *after]
 
 
 def user_equal(prog: Program) -> frozenset[str]:
@@ -219,17 +251,17 @@ def generate(prog: Program, bodies: list[Body], glue: list[str] | None = None) -
     enums = [EnumT(name) for name in prog.enums]
     helpers += [shown_functions(t) for t in [STR, BYTES, EXCEPTION, *enums, *lists, *values, *frozens] if printable(t)]
     helpers += [enum_functions(e) for e in prog.enums.values()]
-    wrapped = user_equality(prog)
+    wrapped = class_equality(prog)
     helpers += [equality_functions(t, prog.compared(), wrapped) for t in [*values, *lists, *frozens]]
     literals = Literals()
     emitters = [emitter(prog, body, literals) for body in bodies]
     out += frame_structs([e for e in emitters if isinstance(e, FrameEmitter)])
     functions = [e.run() for e in emitters]
     shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples, *found.unions] for item in components(t)]
-    reprs = {"repr"} if shows_repr(prog, shown) or sets else set()
+    reprs = regex_uses(prog) | ({"repr"} if shows_repr(prog, shown) or sets else set())
     models = [*model_functions(prog, bodies), *sqlite_functions(prog, bodies), *sync_functions(prog, bodies)]
     digest = native_definitions(prog, functions)
-    matching = regex_functions(prog)
+    matching = [*regex_functions(prog), *pattern_functions(prog, functions)]
     unicode = definitions(set().union(reprs, {"repr"} if models else (), *(e.unicode for e in emitters)))
     out[RUNTIME_END:RUNTIME_END], system_helpers = system_support(emitters)
     helpers += [system_helpers, optional_definitions(ctype, mangle)]

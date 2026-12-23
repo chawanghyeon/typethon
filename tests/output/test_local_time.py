@@ -23,7 +23,7 @@ def main() -> None:
     for wall in WALLS:
         for fold in [0, 1]:
             here = wall.replace(fold=fold)
-            print(here, fold, here.timestamp(), here.astimezone(UTC))
+            print(here, fold, here.timestamp(), here.astimezone(UTC), repr(here.astimezone()))
     for stamp in STAMPS:
         there = datetime.fromtimestamp(stamp)
         print(there, there.fold, there.timestamp())

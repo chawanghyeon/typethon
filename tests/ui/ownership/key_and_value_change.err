@@ -1,0 +1,8 @@
+error[borrow-conflict]: cannot change `self` while its item `self.grid[0]` waits for an index
+  --> key_and_value_change.py:11:22
+   |
+11 |         self.grid[0][self.tick()] = self.tick()
+   |                      ^^^^^^^^^^^
+   = help: keep the key in a variable first: `key = self.tick()`
+
+1 error

@@ -1,0 +1,11 @@
+import ast
+
+from typethon.syntax.astutil import placed, store_name
+
+
+def each_of(name: str, source: ast.expr, at: ast.AST) -> ast.comprehension:
+    return ast.comprehension(store_name(name, at), source, [], 0)
+
+
+def stored_pair(first: str, second: str, at: ast.AST) -> ast.Tuple:
+    return placed(ast.Tuple([store_name(first, at), store_name(second, at)], ast.Store()), at)

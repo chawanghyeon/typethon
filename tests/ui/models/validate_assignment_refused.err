@@ -3,5 +3,6 @@ error[invalid-class-definition]: `validate_assignment` runs the `model_validator
    |
 17 |     def ordered(self) -> "Checked":
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: check one field in a `field_validator`, or build a new model in place of the assignment
 
 1 error

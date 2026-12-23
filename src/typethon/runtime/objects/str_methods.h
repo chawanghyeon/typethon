@@ -5,7 +5,8 @@ static tt_str tt_repeat_str(tt_str *s, int64_t n, int line) {
         return tt_no_str();
     }
     if (!tt_size_fits(0, k, s->len, line)) return tt_no_str();
-    tt_str r = tt_str_alloc(tt_size(0, k, s->len), k * s->chars);
+    tt_str r = tt_str_try(tt_size(0, k, s->len), k * s->chars, line);
+    if (!r.len) return r;
     for (int64_t c = 0; c < k; c++) memcpy(r.ptr + c * s->len, s->ptr, (size_t)s->len);
     return r;
 }
@@ -16,9 +17,9 @@ static tt_str tt_str_join(tt_str *sep, tt_str *parts, int64_t n) {
         total = tt_size(total, 1, parts[k].len);
         chars += parts[k].chars;
     }
-    tt_str r = tt_str_alloc(total, chars);
+    tt_str r = tt_str_try(total, chars, 0);
     int64_t at = 0;
-    for (int64_t k = 0; k < n; k++) {
+    for (int64_t k = 0; r.len && k < n; k++) {
         if (k) at = tt_put(r.ptr, at, sep->ptr, sep->len);
         at = tt_put(r.ptr, at, parts[k].ptr, parts[k].len);
     }
@@ -67,7 +68,7 @@ static int64_t tt_str_tabs(tt_str *s, int64_t tabsize, char *out, int64_t *chars
         }
         if (out) out[at] = (char)c;
         at++;
-        if (tt_is_continuation(c)) continue;
+        if (s->len != s->chars && tt_is_continuation(c)) continue;
         n++;
         col = c == '\n' || c == '\r' ? 0 : col + 1;
     }

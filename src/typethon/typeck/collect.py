@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
@@ -15,16 +16,30 @@ from typethon.diagnostics.errors import (
 )
 from typethon.lowering.dataclass_init import ordered_fields
 from typethon.middle.datetimes import class_of
-from typethon.middle.program import INIT, Func, Param, ParamKind, RefMode, Var, boxed_classes, held_classes, public
+from typethon.middle.program import (
+    INIT,
+    Class,
+    Func,
+    Param,
+    ParamKind,
+    RefMode,
+    Var,
+    boxed_classes,
+    held_classes,
+    public,
+)
 from typethon.middle.special import CHANGING, SPECIAL
 from typethon.middle.types import (
     EXCEPTION,
     EXCEPTIONS,
+    FLOAT,
     HIDDEN_TYPES,
     INFERRED,
+    INT,
     JSON_VALUE,
     JSONV,
     LIBRARY,
+    NEVER,
     NONE,
     PRIMS,
     STR,
@@ -54,10 +69,13 @@ from typethon.middle.types import (
     UnionT,
     VarTupleT,
     dict_type,
+    diverges,
     frozenset_type,
     immutable,
     is_copy,
     joined_literal,
+    may_return,
+    present,
     refined_slot,
     set_type,
     show,
@@ -72,6 +90,7 @@ from typethon.syntax.astutil import (
     every_arg,
     field_name,
     generic_name,
+    int_literal,
     is_coroutine,
     is_ellipsis,
     is_none,
@@ -87,7 +106,14 @@ from typethon.typeck.inferred_params import argument_type
 from typethon.validate.class_shape import final_type, is_field, method_decorator
 from typethon.validate.dataclass_shape import Factory, factory_expr, field_info
 from typethon.validate.generator_types import iterated_type, yields
-from typethon.validate.imports import IMPORTED_MODULES, IMPORTED_NAMES, UNTYPED, untyped_error
+from typethon.validate.imports import (
+    IMPORTED_MODULES,
+    IMPORTED_NAMES,
+    NO_RETURN,
+    UNTYPED,
+    misplaced_no_return,
+    untyped_error,
+)
 from typethon.validate.syntax import (
     ABSTRACT,
     BUILTINS,
@@ -119,11 +145,33 @@ PINNED = "an iterator stays in the variable or loop its generator call made, so 
 RESERVED = BUILTINS | set(PRIMS) | set(GENERICS) | (set(IMPORTED_NAMES) - {"field"}) | set(IMPORTED_MODULES)
 RESERVED |= {"None", "True", "False"}
 SHADOWED = RESERVED - set(PRIMS) - set(GENERICS)
+EXACT_WHOLE = 2**53
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
 
+def signed_literal(e: ast.expr) -> int | None:
+    if isinstance(e, ast.UnaryOp) and isinstance(e.op, ast.USub):
+        whole = int_literal(e.operand)
+        return None if whole is None else -whole
+    return int_literal(e)
+
+
+def float_fix(node: ast.AST, got: Type, wanted: Type) -> Fix | None:
+    if not isinstance(node, ast.expr) or got != INT or present(wanted) != FLOAT:
+        return None
+    whole = signed_literal(node)
+    exact = whole is not None and abs(whole) <= EXACT_WHOLE
+    text = f"{whole}.0" if exact else f"float({source_text(node)})"
+    return Fix(f"make it a float: `{text}`", Applicability.UNSAFE, (replaced(node, text),))
+
+
+def unassignable(node: ast.AST, got: Type, wanted: Type, place: str) -> CompileError:
+    message = f"cannot assign {show(got)} to {place} of type {show(wanted)}"
+    return error_at(node, Code.INVALID_ASSIGNMENT, message, float_fix(node, got, wanted))
+
+
 def mismatch(node: ast.AST, got: Type, name: str, declared: Type) -> CompileError:
-    return error_at(node, Code.INVALID_ASSIGNMENT, f"cannot assign {show(got)} to `{name}` of type {show(declared)}")
+    return unassignable(node, got, declared, f"`{name}`")
 
 
 def pair(node: ast.Subscript, message: str) -> list[ast.expr]:
@@ -133,7 +181,7 @@ def pair(node: ast.Subscript, message: str) -> list[ast.expr]:
 
 
 def moded(ann: ast.expr) -> tuple[Mode, ast.expr]:
-    ann = annotated_parts(ann)[0]
+    ann = unquoted(annotated_parts(ann)[0])
     if isinstance(ann, ast.Subscript) and isinstance(ann.value, ast.Name) and ann.value.id in ("inout", "own"):
         return Mode(ann.value.id), ann.slice
     return Mode.READ, ann
@@ -177,11 +225,23 @@ def merged_literals(members: list[Type]) -> list[Type]:
     return merged
 
 
+def has_parameter(func: Func, name: str) -> bool:
+    return any(arg.arg == name for arg in every_arg(func.node))
+
+
 def shadowable(name: str, func: Func | None) -> bool:
     if func is None or func.name == INIT:
         return False
-    given = any(arg.arg == name for arg in every_arg(func.node))
-    return given or all(called_name(n) != name for n in ast.walk(func.node) if isinstance(n, ast.Call))
+    return has_parameter(func, name) or all(
+        called_name(n) != name for n in ast.walk(func.node) if isinstance(n, ast.Call)
+    )
+
+
+def is_field_parameter(name: str, func: Func | None, classes: Mapping[str, Class]) -> bool:
+    owner = classes.get(func.owner or "") if func is not None else None
+    if func is None or owner is None or func.node.name != "__init__" or func.node.lineno != owner.node.lineno:
+        return False
+    return has_parameter(func, name)
 
 
 def varying(parts: list[ast.expr]) -> bool:
@@ -237,11 +297,19 @@ class Collector(CheckContext):
                 cls.unshown.add(name)
 
     def constant_value(self, value: ast.expr, expected: Type | None, name: str) -> ast.expr:
-        validate_constant_shape(value, self.new_types, "a default value")
+        validate_constant_shape(value, self.new_types, "a default value", enums=self.enums)
         t = self.constant_type(value, expected)
         if expected is not None and t != expected:
             raise mismatch(value, t, name, expected)
-        return fold(value)
+        return fold(value, self.members_read(value))
+
+    def members_read(self, value: ast.expr) -> dict[ast.expr, object]:
+        found: dict[ast.expr, object] = {}
+        for e in [n for n in ast.walk(value) if isinstance(n, ast.Attribute)]:
+            t = self.types.get(e)
+            if isinstance(t, EnumT) and self.enums[t.name].value_type() == self.value_reads.get(e):
+                found[e] = self.enums[t.name].values[self.members[e]]
+        return found
 
     def constant_type(self, value: ast.expr, expected: Type | None) -> Type:
         if isinstance(value, ast.Call) and named(value.func, self.new_types):
@@ -323,9 +391,14 @@ class Collector(CheckContext):
                 Code.INVALID_TYPE_FORM,
                 "`Final` marks a module constant; a local or a field cannot be declared final",
             )
+        if isinstance(node, ast.Name) and node.id in NO_RETURN:
+            raise misplaced_no_return(node, node.id)
         if isinstance(node, ast.Name) and node.id in UNTYPED:
             raise untyped_error(node, node.id, Code.INVALID_TYPE_FORM)
         raise undefined(node, source_text(node), Code.INVALID_TYPE_FORM, f"unknown type `{source_text(node)}`")
+
+    def result_type(self, node: ast.expr) -> Type:
+        return NEVER if named(unquoted(node), NO_RETURN) else self.resolve(node, allow_none=True)
 
     def reject_bare_name(self, node: ast.expr) -> None:
         if isinstance(node, ast.Name) and node.id in self.type_vars and node.id not in self.type_args:
@@ -456,7 +529,7 @@ class Collector(CheckContext):
             t = NONE if is_none(part) else self.resolve(part)
             nones += isinstance(t, OptT)
             t = t.inner if isinstance(t, OptT) else t
-            members += t.members if isinstance(t, UnionT) else [] if t == NONE else [t]
+            members += t.declared() if isinstance(t, UnionT) else [] if t == NONE else [t]
         if nones > 1:
             raise error_at(node, Code.INVALID_TYPE_FORM, "`None` appears twice in this type")
         return self.union_type(node, merged_literals(members), nones > 0)
@@ -502,7 +575,11 @@ class Collector(CheckContext):
         return self.given.get(arg.arg) or (VarTupleT(elem) if kind == "Sequence" else ListT(elem))
 
     def generic_Callable(self, node: ast.Subscript) -> Type:
-        return BoxFnT(self.callable_type(node))
+        sig = self.callable_type(node)
+        if diverges(sig):
+            ret = subscripts(node)[-1]
+            raise misplaced_no_return(ret, source_text(ret))
+        return BoxFnT(sig)
 
     def given_none(self, e: ast.expr) -> bool:
         if isinstance(e, ast.Constant) and e.value is None:
@@ -516,7 +593,7 @@ class Collector(CheckContext):
             raise error_at(
                 parts[0], Code.INVALID_TYPE_FORM, "a `Callable` lists its parameter types, like `Callable[[int], str]`"
             )
-        return FnT(tuple(self.resolve(p) for p in parts[0].elts), self.resolve(parts[1], allow_none=True))
+        return FnT(tuple(self.resolve(p) for p in parts[0].elts), self.result_type(parts[1]))
 
     def generic_asyncio_Task(self, node: ast.Subscript) -> Type:
         return TaskT(self.resolve(node.slice, allow_none=True))
@@ -529,10 +606,10 @@ class Collector(CheckContext):
             return CoroT(name, found) if is_coroutine(node) else found
         asynchronous = is_coroutine(node)
         if asynchronous and not yields(node):
-            return CoroT(name, self.resolve(node.returns, allow_none=True))
+            return CoroT(name, self.result_type(node.returns))
         item = iterated_type(unquoted(node.returns), asynchronous)
         if item is None:
-            return self.resolve(node.returns, allow_none=True)
+            return self.result_type(node.returns)
         t = self.resolve(item, allow_none=True)
         if t == NONE:
             kind = "AsyncIterator" if asynchronous else "Iterator"
@@ -730,7 +807,7 @@ class Collector(CheckContext):
     def parameter_function(self, func: Func, arg: ast.arg, ann: ast.Subscript, mode: Mode) -> FnT | BoxFnT:
         sig = self.callable_type(ann)
         owned = mode is Mode.OWN or (func.name, arg.arg) in self.module.modes.functions
-        return BoxFnT(sig) if owned else sig
+        return BoxFnT(may_return(sig)) if owned else sig
 
     def default_of(self, owner: str, default: ast.expr, t: Type, name: str) -> ast.expr:
         if isinstance(default, Factory):

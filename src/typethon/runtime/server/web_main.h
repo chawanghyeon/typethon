@@ -8,6 +8,8 @@ static int tt_web_help(const char *program, const tt_web_table *table) {
     printf("  --host TEXT       Bind socket to this host.  [default: %s]\n", table->host);
     printf("  --port INTEGER    Bind socket to this port.  [default: %d]\n", table->port);
     printf("  --access-log      Enable access log.\n  --no-access-log   Disable access log.\n");
+    printf("  --timeout-graceful-shutdown INTEGER\n");
+    printf("                    Maximum number of seconds to wait for graceful shutdown.\n");
     printf("  --help            Show this message and exit.\n");
     return 0;
 }
@@ -17,36 +19,46 @@ static bool tt_web_flag(const char *arg, const char *name) {
     return strncmp(arg, name, n) == 0 && (arg[n] == 0 || arg[n] == '=');
 }
 
+enum { TT_WEB_HOST, TT_WEB_PORT, TT_WEB_GRACEFUL, TT_WEB_VALUED };
+static const char *const tt_web_valued[] = {"--host", "--port", "--timeout-graceful-shutdown"};
+
+static int tt_web_chosen(const char *program, int option, const char *value, tt_web_table *table) {
+    char message[300], *end;
+    if (option == TT_WEB_HOST) {
+        table->host = value;
+        return -1;
+    }
+    long number = strtol(value, &end, 10), most = option == TT_WEB_PORT ? 65535 : INT32_MAX;
+    if (*value == 0 || *end != 0 || (option == TT_WEB_PORT && number < 0) || number > most) {
+        snprintf(message, sizeof message, "Invalid value for '%s': '%.100s' is not a valid integer.",
+                 tt_web_valued[option], value);
+        return tt_web_usage(program, message);
+    }
+    if (option == TT_WEB_PORT) table->port = (int)number;
+    else tt_http_graceful = number < 0 ? 0 : number;
+    return -1;
+}
+
 static int tt_web_option(int argc, char **argv, int *at, tt_web_table *table) {
     const char *arg = argv[*at];
-    bool host = tt_web_flag(arg, "--host"), port = tt_web_flag(arg, "--port");
+    int option = 0;
     char message[300];
+    while (option < TT_WEB_VALUED && !tt_web_flag(arg, tt_web_valued[option])) option++;
     if (strcmp(arg, "--no-access-log") == 0 || strcmp(arg, "--access-log") == 0) {
         table->access = strcmp(arg, "--access-log") == 0;
         return -1;
     }
     if (strcmp(arg, "--help") == 0) return tt_web_help(argv[0], table);
-    if (!host && !port) {
+    if (option == TT_WEB_VALUED) {
         snprintf(message, sizeof message, arg[0] == '-' ? "No such option: %.200s" : "Got unexpected extra argument (%.200s)", arg);
         return tt_web_usage(argv[0], message);
     }
     const char *eq = strchr(arg, '='), *value = eq ? eq + 1 : *at + 1 < argc ? argv[++*at] : NULL;
     if (!value) {
-        snprintf(message, sizeof message, "Option '%.6s' requires an argument.", arg);
+        snprintf(message, sizeof message, "Option '%s' requires an argument.", tt_web_valued[option]);
         return tt_web_usage(argv[0], message);
     }
-    if (host) {
-        table->host = value;
-        return -1;
-    }
-    char *end;
-    long number = strtol(value, &end, 10);
-    if (*value == 0 || *end != 0 || number < 0 || number > 65535) {
-        snprintf(message, sizeof message, "Invalid value for '--port': '%.100s' is not a valid integer.", value);
-        return tt_web_usage(argv[0], message);
-    }
-    table->port = (int)number;
-    return -1;
+    return tt_web_chosen(argv[0], option, value, table);
 }
 
 static int tt_web_options(int argc, char **argv, tt_web_table *table) {

@@ -30,31 +30,19 @@ static struct dirent *tt_fs_more(DIR *d, int err) { return err ? NULL : tt_fs_ne
 
 static char *tt_fs_second(char *first, tt_str *to, int line) { return first ? tt_fs_cstr(to, line) : NULL; }
 
-static void tt_fs_fail(int e, tt_str *a, tt_str *b, int line) {
-    tt_text t = {0};
-    char head[96];
-    int n = snprintf(head, sizeof head, "[Errno %d] %s: ", e, strerror(e));
-    tt_text_put(&t, head, (size_t)n);
-    tt_path_repr(&t, a);
-    if (b) {
-        tt_text_put(&t, " -> ", 4);
-        tt_path_repr(&t, b);
-    }
-    tt_error kind = tt_errno_kind(e);
-    tt_raise_text(kind, &t, t.len, line);
-}
-
 static void tt_fs_check(int r, int err, tt_str *path, int line) {
     if (r != 0) tt_raise_os(err, path, line);
 }
 
 static tt_str tt_fs_raw(tt_str *s, int line) { return tt_str_known(s->ptr, s->len, s->chars); }
 
+static int tt_fs_look(const char *c, bool follow, struct stat *st) { return follow ? stat(c, st) : lstat(c, st); }
+
 static int64_t tt_fs_kind(tt_str *path, bool follow, int line) {
     if (memchr(path->ptr, 0, (size_t)path->len)) return 0;
     char *c = tt_fs_cstr(path, line);
     struct stat st;
-    int r = follow ? stat(c, &st) : lstat(c, &st);
+    int r = tt_fs_look(c, follow, &st);
     int err = errno;
     tt_free(c);
     if (r != 0) {
@@ -66,6 +54,41 @@ static int64_t tt_fs_kind(tt_str *path, bool follow, int line) {
     if (S_ISDIR(st.st_mode)) return 2;
     if (S_ISLNK(st.st_mode)) return 3;
     return 4;
+}
+
+static int64_t tt_fs_stat_parts[13];
+
+static void tt_fs_stat(tt_str *path, bool follow, int line) {
+    char *c = tt_fs_cstr(path, line);
+    if (!c) return;
+    struct stat st;
+    int r = tt_fs_look(c, follow, &st);
+    int err = errno;
+    tt_free(c);
+    if (r != 0) {
+        tt_raise_os(err, path, line);
+        return;
+    }
+    int64_t parts[] = {(int64_t)st.st_mode,  (int64_t)st.st_ino,        (int64_t)st.st_dev,   (int64_t)st.st_nlink,
+                       (int64_t)st.st_uid,   (int64_t)st.st_gid,        (int64_t)st.st_size,  (int64_t)st.st_atime,
+                       TT_FS_NANOS(st, atim), (int64_t)st.st_mtime,     TT_FS_NANOS(st, mtim), (int64_t)st.st_ctime,
+                       TT_FS_NANOS(st, ctim)};
+    memcpy(tt_fs_stat_parts, parts, sizeof parts);
+}
+
+static int64_t tt_fs_stat_part(int64_t which, int line) { return tt_fs_stat_parts[which]; }
+
+static double tt_fs_time(tt_str *path, int64_t which, int line) {
+    tt_fs_stat(path, true, line);
+    return (double)tt_fs_stat_parts[which] + 1e-9 * (double)tt_fs_stat_parts[which + 1];
+}
+
+static bool tt_fs_samefile(tt_str *a, tt_str *b, int line) {
+    tt_fs_stat(a, true, line);
+    int64_t inode = tt_fs_stat_parts[1], device = tt_fs_stat_parts[2];
+    if (tt_unwinding) return false;
+    tt_fs_stat(b, true, line);
+    return inode == tt_fs_stat_parts[1] && device == tt_fs_stat_parts[2];
 }
 
 static int64_t tt_fs_size(tt_str *path, int line) {
@@ -201,7 +224,7 @@ static void tt_fs_rename(tt_str *from, tt_str *to, int line) {
     if (a && b) {
         int r = rename(a, b);
         int err = errno;
-        if (r != 0) tt_fs_fail(err, from, to, line);
+        if (r != 0) tt_raise_os_paths(err, from, to, line);
     }
     tt_free(a);
     tt_free(b);
@@ -213,7 +236,7 @@ static void tt_fs_symlink(tt_str *target, tt_str *link, int line) {
     if (a && b) {
         int r = symlink(a, b);
         int err = errno;
-        if (r != 0) tt_fs_fail(err, target, link, line);
+        if (r != 0) tt_raise_os_paths(err, target, link, line);
     }
     tt_free(a);
     tt_free(b);
@@ -413,7 +436,7 @@ static int tt_fs_copy_stat(const char *from, const char *to, char *bad) {
     struct stat st;
     int err = tt_fs_probe(from, &st, bad);
     if (err) return err;
-    struct timespec times[2] = {{st.st_atime, 0}, {st.st_mtime, 0}};
+    struct timespec times[2] = {{st.st_atime, TT_FS_NANOS(st, atim)}, {st.st_mtime, TT_FS_NANOS(st, mtim)}};
     if (utimensat(AT_FDCWD, to, times, 0) != 0) return tt_fs_note(bad, to, errno);
     return tt_fs_copy_mode(from, to, bad);
 }
@@ -537,13 +560,11 @@ static tt_str tt_fs_random_name(int64_t k, int line) {
     unsigned char raw[64];
     char name[64];
     if (k > 64) k = 64;
-    FILE *f = fopen("/dev/urandom", "rb");
-    size_t got = f ? fread(raw, 1, (size_t)k, f) : 0;
-    if (f) fclose(f);
-    for (int64_t i = 0; i < k; i++) {
-        unsigned char r = (size_t)i < got ? raw[i] : (unsigned char)(rand() >> 7);
-        name[i] = chars[r % (sizeof chars - 1)];
+    if (!tt_entropy(raw, (size_t)k)) {
+        tt_raise(TT_O_S_ERROR, "the system random source failed", line);
+        return tt_no_str();
     }
+    for (int64_t i = 0; i < k; i++) name[i] = chars[raw[i] % (sizeof chars - 1)];
     return tt_str_new(name, k);
 }
 

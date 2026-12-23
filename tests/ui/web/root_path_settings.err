@@ -1,0 +1,8 @@
+error[invalid-argument-type]: `settings.root_path` is read when the program runs, as a field of `BaseSettings` is
+  --> root_path_settings.py:10:25
+   |
+10 | app = FastAPI(root_path=settings.root_path)
+   |                         ^^^^^^^^^^^^^^^^^^
+   = help: an option of a middleware, and `title`, `summary`, `description`, `version`, `openapi_url`, `docs_url` and `redoc_url` of `FastAPI(...)`, may hold one
+
+1 error

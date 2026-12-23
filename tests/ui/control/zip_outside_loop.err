@@ -3,5 +3,6 @@ error[invalid-call]: zip(...) can only be used in a for loop
   |
 2 |     pairs = zip([1], [2])
   |             ^^^^^^^^^^^^^
+  = help: write `list(zip([1], [2]))` to hold the items in a list
 
 1 error

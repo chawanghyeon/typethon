@@ -140,9 +140,7 @@ static void tt_uuid_stamp(tt_UUID *u, int version) {
 
 static tt_UUID tt_uuid4(int line) {
     tt_UUID u = {{0}};
-    FILE *f = fopen("/dev/urandom", "rb");
-    if (!f || fread(u.b, 1, 16, f) != 16) tt_raise(TT_RUNTIME_ERROR, "no source of random bytes", line);
-    if (f) fclose(f);
+    if (!tt_entropy(u.b, sizeof u.b)) tt_raise(TT_RUNTIME_ERROR, "no source of random bytes", line);
     tt_uuid_stamp(&u, 0x40);
     return u;
 }

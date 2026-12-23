@@ -2,13 +2,14 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
-from typethon.middle.program import CallTarget, FnDef, Func, Intrinsic, Param, RefMode
+from typethon.middle.program import CallTarget, Func, Intrinsic, Param, RefMode
 from typethon.middle.types import (
     BOOL,
     FLOAT,
     INT,
     NONE,
     AsyncIterT,
+    ClassT,
     CoroT,
     ListT,
     Mode,
@@ -28,11 +29,25 @@ TASK_METHODS = {
     "done": Intrinsic.TASK_DONE,
     "cancelled": Intrinsic.TASK_CANCELLED,
 }
+THREADS = (
+    "typethon code does not run on the threads of the runtime's pool, whose allocator and exception state "
+    "belong to the event loop",
+    "call the function in the coroutine, or make it an `async def` and `await` it",
+)
 UNSUPPORTED = {
-    "to_thread": (
-        "typethon code does not run on the threads of the runtime's pool, whose allocator and exception state "
-        "belong to the event loop",
-        "call the function in the coroutine, or make it an `async def` and `await` it",
+    "to_thread": THREADS,
+    "run_in_executor": THREADS,
+    "wait": (
+        "it hands back sets of tasks, and a set here holds values that compare by what they are",
+        "`await` each task, `await asyncio.gather(*tasks)`, or bound one with `asyncio.wait_for`",
+    ),
+    "as_completed": (
+        "it hands back coroutines in the order the tasks end, and a coroutine is not a value here",
+        "start the tasks with `asyncio.create_task`, and let each put its result in an `asyncio.Queue` that you read",
+    ),
+    "shield": (
+        "awaiting a task here always cancels it with the task that waits",
+        "wait on an `asyncio.Event` that the task sets at its end, and read its result with `await` after that",
     ),
     "TaskGroup": (
         "a group of tasks is not built yet",
@@ -50,6 +65,16 @@ def owned_advice(shared: Param) -> Fix:
     if shared.captured:
         return help_only(f"`{shared.name}` is read from the function around it: take it as an `own[...]` parameter")
     return help_only(f"pass `{shared.name}` as an owned value, such as `own[...]`, or a copy")
+
+
+def shared_advice(shared: Param) -> Fix:
+    if not isinstance(shared.type, ClassT):
+        return owned_advice(shared)
+    name = shared.type.name
+    return help_only(
+        f"tasks share an object that one variable holds: make it as `x = {name}(...)` in the function that starts "
+        "them, and store it in no field, list or dict"
+    )
 
 
 class Awaits(CheckContext):
@@ -71,8 +96,7 @@ class Awaits(CheckContext):
                 help_only("make the function `async def`, or call a plain function"),
             )
         operand = e.value
-        self.consumed.add(operand)
-        t = self.awaitable(operand)
+        t = self.awaited(operand)
         if self.lending_coroutine(operand) is not None:
             self.lookups.add(e)
         made = self.made_by(operand)
@@ -82,9 +106,13 @@ class Awaits(CheckContext):
             return NONE if e in self.discarded or t.parts[0] == NONE else ListT(t.parts[0])
         return self.gather_type(e, t) if isinstance(t, CoroT) and t.func == "asyncio.gather" else t.result
 
+    def awaited(self, operand: ast.expr) -> CoroT | TaskT:
+        self.consumed.add(operand)
+        return self.awaitable(operand)
+
     def made_by(self, operand: ast.expr) -> Func | None:
-        target = self.calls.get(operand) if isinstance(operand, ast.Call) else None
-        return self.funcs.get(target.name) if isinstance(target, FnDef) else None
+        name = self.target_function(operand)
+        return None if name is None else self.funcs.get(name)
 
     def lending_coroutine(self, operand: ast.expr) -> Func | None:
         callee = self.made_by(operand)
@@ -173,7 +201,7 @@ class Awaits(CheckContext):
         self.arity(e, self.arguments.get(e, e.args), 1, "`asyncio.create_task`")
         (t,) = self.spawned(e, "`asyncio.create_task`")
         self.calls[e] = Intrinsic.SPAWN
-        return TaskT(t.result)
+        return TaskT(NONE if t.result == NONE else t.result)
 
     def asyncio_gather(self, e: ast.Call) -> Type:
         if any(k.arg == "return_exceptions" for k in e.keywords):
@@ -230,7 +258,7 @@ class Awaits(CheckContext):
                 Code.INVALID_ASYNC,
                 f"{what} runs `{callee.name if callee else ''}` as a task of its own, which cannot borrow "
                 f"`{shared.name}`: the caller could change it while the task waits",
-                owned_advice(shared),
+                shared_advice(shared),
             )
 
     def static_receiver(self, call: ast.Call) -> bool:
@@ -241,12 +269,14 @@ class Awaits(CheckContext):
         self.bind(e, [("coro", None), ("timeout", None)], "`asyncio.wait_for`")
         given = self.arguments.get(e, e.args)
         coro, limit = given
-        if not isinstance(coro, ast.Call):
-            raise error_at(coro, Code.INVALID_ASYNC, "`asyncio.wait_for` takes a call of a coroutine function")
-        self.consumed.add(coro)
-        t = self.typed_argument(coro, None, Mode.OWN, 0, "`asyncio.wait_for`")
-        if not isinstance(t, CoroT):
-            raise error_at(coro, Code.INVALID_ASYNC, f"`asyncio.wait_for` takes a coroutine, not {show(t)}")
+        if not isinstance(coro, ast.Call | ast.Name):
+            raise error_at(
+                coro,
+                Code.INVALID_ASYNC,
+                "`asyncio.wait_for` takes a call of a coroutine function or the variable of a task",
+                help_only("assign the task to a variable first"),
+            )
+        t = self.awaited(coro)
         self.lent_apart(coro)
         seconds = self.typed_argument(limit, None, Mode.READ, 1, "`asyncio.wait_for`")
         if seconds not in (INT, FLOAT):

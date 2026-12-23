@@ -1,9 +1,10 @@
 import ast
 import copy
 from collections.abc import Callable, Container
+from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import Span, error_at, help_only, span_of
 from typethon.middle.program import Taken, Taking, taken_from
 from typethon.syntax.astutil import (
     Comprehension,
@@ -17,6 +18,7 @@ from typethon.syntax.astutil import (
     store_name,
     without_names,
 )
+from typethon.syntax.comprehensions import stored_pair
 from typethon.syntax.substitution import Replaced
 
 
@@ -26,6 +28,28 @@ def simple_root(e: ast.expr, getters: Container[str]) -> ast.Name | None:
     if free_attribute(e, getters) or (isinstance(e, ast.Subscript) and not impure(e.slice)):
         return simple_root(e.value, getters)
     return None
+
+
+@dataclass(frozen=True)
+class Reads:
+    getters: Container[str]
+    computed: Container[Span]
+    doubled: set[Span] = field(default_factory=set)
+
+    def runs(self, e: ast.expr) -> bool:
+        if isinstance(e, ast.Name):
+            return False
+        return (isinstance(e, ast.Attribute) and e.attr in self.getters) or span_of(e) in self.computed
+
+    def settled(self, e: ast.expr) -> bool:
+        parts = [n for n in ast.walk(e) if isinstance(n, ast.expr)]
+        if impure(e) or any(map(self.runs, parts)):
+            return False
+        self.doubled.update(map(span_of, parts))
+        return True
+
+    def repeatable(self, e: ast.expr) -> bool:
+        return simple_root(e, self.getters) is not None and self.settled(e)
 
 
 def compared(left: ast.expr, op: ast.cmpop, right: ast.expr, node: ast.AST) -> ast.expr:
@@ -58,12 +82,14 @@ def stored_names(target: ast.Tuple, getters: Container[str]) -> set[str]:
     return names
 
 
-class StarRewriter(ast.NodeTransformer):
-    def __init__(self, fresh: Callable[[], str], taken: dict[str, Taken], getters: set[str]) -> None:
+class ItemRewriter(ast.NodeTransformer):
+    def __init__(self, fresh: Callable[[], str], taken: dict[str, Taken], reads: Reads) -> None:
         self.fresh = fresh
-        self.getters = getters
+        self.reads = reads
         self.taken = taken
 
+
+class StarRewriter(ItemRewriter):
     def visit_Assign(self, node: ast.Assign) -> ast.stmt | list[ast.stmt]:
         target = node.targets[0]
         if len(node.targets) != 1 or not isinstance(target, ast.Tuple):
@@ -79,7 +105,7 @@ class StarRewriter(ast.NodeTransformer):
     def unpacked(self, node: ast.Assign, target: ast.Tuple, at: int) -> list[ast.stmt]:
         value = node.value
         steps: list[ast.stmt] = []
-        if simple_root(value, self.getters) is None or stored_names(target, self.getters) & read_names(value):
+        if stored_names(target, self.reads.getters) & read_names(value) or not self.reads.repeatable(value):
             temp = f"$u{self.fresh()}"
             steps.append(assigned(temp, value, node))
             value = loaded(temp, node)
@@ -106,7 +132,7 @@ class StarRewriter(ast.NodeTransformer):
     def rest(self, sequence: ast.expr, at: int, after: int, star: ast.Starred) -> ast.expr:
         index, item = f"$i{self.fresh()}", f"$v{self.fresh()}"
         self.taken[item] = taken_from(star, sequence, Taking.REST)
-        pair = placed(ast.Tuple([store_name(index, star), store_name(item, star)], ast.Store()), star)
+        pair = stored_pair(index, item, star)
         counted = placed(ast.Call(loaded("enumerate", star), [copy.deepcopy(sequence)], []), star)
         end = placed(ast.BinOp(length_of(sequence), ast.Sub(), number(after, star)), star)
         inside = [

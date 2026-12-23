@@ -1,7 +1,0 @@
-error[unresolved-attribute]: unknown method `findall`
- --> re_findall_of_a_parameter.py:5:12
-  |
-5 |     return pattern.findall(text)
-  |            ^^^^^^^^^^^^^^^
-
-1 error

@@ -195,6 +195,7 @@ def finish_models(prog: Program, models: Models, errors: Diagnostics) -> None:
             check_function(prog, func, models)
     prog.drops_defaults = models.drops_defaults
     prog.dump_specs = models.specs
+    prog.patterns = models.patterns
     for name in prog.classes:
         decl = models.decls.get(name.partition("[")[0])
         if decl is not None:

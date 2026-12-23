@@ -113,7 +113,7 @@ static void tt_jobs_reap(void) {
         *link = job->all_next;
         job->state = TT_JOB_REAPED;
         if (job->owned) tt_free(job);
-        if (task) tt_task_wake(task);
+        if (task) tt_task_notify(task);
     }
 }
 

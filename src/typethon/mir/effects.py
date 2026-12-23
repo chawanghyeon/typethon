@@ -17,6 +17,7 @@ from typethon.middle.program import (
 from typethon.middle.special import SHOWING, SHOWN_BY, SPECIAL, family, reached_classes, reached_types
 from typethon.middle.types import (
     CATCH_ALL,
+    TEXTS,
     AsyncIterT,
     BoxFnT,
     ClassT,
@@ -48,6 +49,7 @@ from typethon.mir.body import (
     Drop,
     Field,
     Keep,
+    LocalDecl,
     Lookup,
     Make,
     Move,
@@ -62,6 +64,7 @@ from typethon.mir.body import (
     Terminator,
     Use,
     Yield,
+    called_function,
     node_operands,
     place_type,
     project_type,
@@ -70,14 +73,15 @@ from typethon.mir.body import (
 )
 from typethon.mir.dataflow import solve, states_before
 from typethon.mir.drops import MaybeInit, field_path, tracked_paths
-from typethon.mir.loans import lenders
+from typethon.mir.loans import lenders, reached_from
 from typethon.syntax.astutil import suspended_tries
 
 Node = Statement | Terminator
 Slot = tuple[str, str]
 STARTING = (INIT, "$lifespan")
-PARAMETER = "$parameter"
+PARAMETER, GROWN = "$parameter", "$grown"
 Running = Call | Drop | Await | Yield
+RUNNABLE = FnT | ClosureT | IterT | CoroT
 QUIET = SystemFn | NewException | Raise | Make | Catch
 
 
@@ -183,6 +187,14 @@ def assigns(body: Body) -> list[Assign]:
     return [node for node in nodes(body) if isinstance(node, Assign)]
 
 
+def closures_made(body: Body) -> dict[int, list[Aggregate]]:
+    found: dict[int, list[Aggregate]] = {}
+    for s in assigns(body):
+        if isinstance(s.rvalue, Aggregate) and isinstance(s.rvalue.ty, ClosureT):
+            found.setdefault(s.place.local, []).append(s.rvalue)
+    return found
+
+
 def reaching_result(body: Body, given: Callable[[Assign], set[int]]) -> set[int]:
     found, size = {0}, 0
     while size < len(found):
@@ -191,6 +203,25 @@ def reaching_result(body: Body, given: Callable[[Assign], set[int]]) -> set[int]
             if s.place.local in found and not s.place.projection:
                 found |= given(s)
     return found
+
+
+def handed_params(bodies: list[Body], prog: Program) -> dict[Slot, set[Slot]]:
+    found: dict[Slot, set[Slot]] = {}
+    for body in bodies:
+        lent = {s.place.local: s.rvalue.place.local for s in assigns(body) if isinstance(s.rvalue, Ref)}
+        for node in nodes(body):
+            callee = called_function(node) if isinstance(node, Call) else None
+            if callee not in prog.funcs or not isinstance(node, Call):
+                continue
+            for param, local in zip(prog.funcs[callee].params, map(only_place, node.args), strict=False):
+                giver = body.locals[lent.get(local, local)] if local is not None else None
+                if giver is not None and giver.kind is Kind.READ:
+                    found.setdefault((callee, param.name), set()).add((body.name, giver.text))
+    return found
+
+
+def only_place(op: Operand) -> int | None:
+    return op.place.local if isinstance(op, Copy | Move) else None
 
 
 def passes_on(rv: Rvalue) -> bool:
@@ -231,11 +262,21 @@ def places_in(operands: Iterable[Operand]) -> list[int]:
     return [op.place.local for op in operands if isinstance(op, Copy | Move)]
 
 
+def unshared(decl: LocalDecl) -> bool:
+    lent = decl.ref is not None or decl.kind is Kind.GLOBAL or decl.shallow
+    return not lent and not holds_loans(decl.ty)
+
+
+def changed_params(found: dict[str, Effect], how: str) -> dict[str, set[int]]:
+    return {name: {int(at) for tag, at in effect.stores if tag == how} for name, effect in found.items()}
+
+
 class Effects:
     def __init__(self, prog: Program, bodies: list[Body], awaited: Collection[tuple[str, str]] = ()) -> None:
         self.prog = prog
         self.awaited = awaited
         self.types = {d.text: d.ty for b in bodies for d in b.locals if d.kind is Kind.GLOBAL}
+        self.shareable = {part for t in self.types.values() for part in reached_types(prog.classes, t)}
         self.fields = prog.fields()
         self.special = [name for name in prog.funcs if name.rpartition(".")[2] in SPECIAL]
         self.hooks = [name for m in prog.models.values() for name in hook_names(m)]
@@ -245,8 +286,10 @@ class Effects:
         self.idle = {drop for body in bodies if self.finalizes(body) for drop in idle_drops(body)}
         self.closing = self.closing_generators(bodies)
         self.lent = {body.name: lenders(body.locals, body.blocks) for body in bodies}
+        self.made = {body.name: closures_made(body) for body in bodies}
         self.of = {body.name: self.own(body) for body in bodies}
         self.whole: dict[str, set[int]] = {}
+        self.grown: dict[str, set[int]] = {}
         self.find_stores(bodies)
         self.lending = lending_params(prog)
         self.roots = {body.name: Roots() for body in bodies if lends_or_views(prog.funcs[body.name])}
@@ -292,6 +335,18 @@ class Effects:
 
     def meanwhile(self, body: Body) -> Effect:
         return self.anywhere if self.prog.web is not None or body.name in self.spawned else self.in_tasks
+
+    def changed_meanwhile(self, body: Body, place: Place) -> bool:
+        decl, others = body.locals[place.local], self.meanwhile(body)
+        if decl.kind is Kind.GLOBAL:
+            return decl.text in others.writes and self.refilled(body, place, others.stores)
+        return self.may_be_shared(decl) and self.refilled(body, place, others.stores)
+
+    def may_be_shared(self, decl: LocalDecl) -> bool:
+        if decl.ref is None:
+            return False
+        kinds = family(self.prog.classes, decl.ty) if isinstance(decl.ty, ClassT | DynT) else []
+        return decl.ty in self.shareable or any(ClassT(name) in self.shareable for name in kinds)
 
     def closing_generators(self, bodies: list[Body]) -> set[str]:
         found = {name for name, func in self.prog.funcs.items() if func.generator and self.cleans_up(func)}
@@ -340,7 +395,7 @@ class Effects:
         while steps:
             owner = place_type(body, Place(place.local, steps[:-1]), self.fields)
             if (slot := self.slot_of(owner, steps[-1])) is not None:
-                return {slot}
+                return set() if unshared(decl) else {slot}
             if not isinstance(steps[-1], Deref | Downcast) and not isinstance(owner, OptT | UnionT):
                 return set()
             steps = steps[:-1]
@@ -356,24 +411,57 @@ class Effects:
     def lent_to(self, body: Body, place: Place) -> list[Place]:
         return self.lent[body.name].get(place.local, [])
 
-    def overwritten(self, node: Node) -> list[Place]:
-        if not isinstance(node, Call):
-            return []
-        given = [
+    def given_places(self, operands: Iterable[Operand]) -> list[tuple[int, Place]]:
+        return [
             (i, op.place.project(Deref()))
-            for i, op in enumerate(node.args)
+            for i, op in enumerate(operands)
             if isinstance(op, Copy) and not op.place.projection
         ]
-        if isinstance(node.callee, FnDef):
-            whole = {i for name in self.overrides(node.callee) for i in self.whole.get(name, ())}
-            return [place for i, place in given if i in whole]
-        return [place for _, place in given] if node.callee is Intrinsic.SWAP else []
+
+    def carried(self, body: Body, node: Node) -> list[Aggregate]:
+        made = self.made[body.name]
+        if not made or not isinstance(node, Running):
+            return []
+        given = [node.place.local] if isinstance(node, Drop) else places_in(node_operands(node))
+        given += [node.future.local] if isinstance(node, Await) else []
+        holders = [local for local in given if any(isinstance(t, RUNNABLE) for t in spread(body.locals[local].ty))]
+        reached = {found for local in holders for found in reached_from(local, self.lent[body.name])}
+        return [rv for local in sorted(reached) for rv in made.get(local, ())]
+
+    def given_to(self, body: Body, node: Node, params: dict[str, set[int]]) -> list[Place]:
+        called = [([rv.func], rv.operands) for rv in self.carried(body, node) if rv.func is not None]
+        if isinstance(node, Call) and isinstance(node.callee, FnDef):
+            called.append((self.overrides(node.callee), node.args))
+        return [
+            place
+            for names, operands in called
+            for i, place in self.given_places(operands)
+            if any(i in params.get(name, ()) for name in names)
+        ]
+
+    def overwritten(self, body: Body, node: Node) -> list[Place]:
+        if isinstance(node, Call) and node.callee is Intrinsic.SWAP:
+            return [place for _, place in self.given_places(node.args)]
+        return self.given_to(body, node, self.whole)
+
+    def replaced(self, body: Body, node: Node) -> list[Place]:
+        lent = [*self.overwritten(body, node), *self.given_to(body, node, self.grown)]
+        assigned = [node.place] if isinstance(node, Assign) else []
+        return [*assigned, *lent, *(source for place in lent for source in self.lent_to(body, place))]
+
+    def lengthened(self, body: Body, node: Node) -> set[Slot]:
+        places = self.given_to(body, node, self.grown)
+        if isinstance(node, Call) and node.callee is Intrinsic.EXTEND:
+            changed = self.given_places(node.args[:1])
+            places = [place for _, place in changed if body.locals[place.local].ty in TEXTS]
+        slots = {slot for place in places for slot in self.filled(body, place)}
+        return {(GROWN, at) if tag == PARAMETER else (tag, at) for tag, at in slots}
 
     def stored(self, body: Body, node: Node) -> tuple[set[Slot], set[Slot]]:
         place = written(node)
-        through = {slot for lent in self.overwritten(node) for slot in self.filled(body, lent)}
+        through = {slot for lent in self.overwritten(body, node) for slot in self.filled(body, lent)}
         if place is None or not (place.projection or body.locals[place.local].kind is Kind.GLOBAL):
-            return through, through
+            return through | self.lengthened(body, node), through
         slots = self.filled(body, place)
         optional = slots and isinstance(place_type(body, place, self.fields), OptT)
         return through | slots, through if optional and made_present(body, node) else through | slots
@@ -386,11 +474,12 @@ class Effects:
                 effect = found[body.name] = Effect()
                 for node in nodes(body):
                     effect.include(Effect(set(), set(), *self.stored(body, node)))
-            whole = {name: {int(at) for tag, at in e.stores if tag == PARAMETER} for name, e in found.items()}
-            growing, self.whole = whole != self.whole, whole
+            whole, grown = changed_params(found, PARAMETER), changed_params(found, GROWN)
+            growing = (whole, grown) != (self.whole, self.grown)
+            self.whole, self.grown = whole, grown
         for name, effect in found.items():
-            self.of[name].stores = {slot for slot in effect.stores if slot[0] != PARAMETER}
-            self.of[name].empties = {slot for slot in effect.empties if slot[0] != PARAMETER}
+            self.of[name].stores = {slot for slot in effect.stores if slot[0] not in (PARAMETER, GROWN)}
+            self.of[name].empties = {slot for slot in effect.empties if slot[0] not in (PARAMETER, GROWN)}
 
     def steady(self, body: Body, place: Place) -> bool:
         ty = body.locals[place.local].ty
@@ -471,7 +560,7 @@ class Effects:
         return places_in(given)
 
     def viewed_by(self, node: Node, lender: str | None) -> bool:
-        name = lender or (node.callee.name if isinstance(node, Call) and isinstance(node.callee, FnDef) else None)
+        name = lender or called_function(node)
         func = None if name is None else self.prog.funcs.get(name)
         return func is not None and func.viewing
 
@@ -536,7 +625,8 @@ class Effects:
         hooked = isinstance(node.callee, Extern) or node.callee in (Intrinsic.MODEL_LOADS, Intrinsic.MODEL_DUMPS)
         boxed = [t for t in types if isinstance(t, BoxFnT)] if node.callee is Intrinsic.CALL else []
         stored = [func for t in boxed for func in self.called_through(t)]
-        return [*self.resumed(types), *stored, *shown, *self.implied(types), *(self.hooks if hooked else [])]
+        ended = self.implied([t for t in types if t not in boxed])
+        return [*self.resumed(types), *stored, *shown, *ended, *(self.hooks if hooked else [])]
 
     def resumed(self, types: list[Type]) -> list[str]:
         found = [t.func for t in types if isinstance(t, IterT | CoroT | ClosureT)]
@@ -548,7 +638,7 @@ class Effects:
 
     def implied(self, types: list[Type]) -> list[str]:
         shown = any(isinstance(part, ClassT | DynT) for t in types for part in spread(t))
-        return self.special if shown else []
+        return self.special if shown else [name for t in types for name in self.finalizers(t)]
 
     def overrides(self, callee: FnDef) -> list[str]:
         owner, _, method = callee.name.rpartition(".")
@@ -578,12 +668,18 @@ class Effects:
             pending += [] if body is None else self.passed_on(body, found)
         return found
 
+    def handed(self, body: Body) -> list[tuple[list[str], tuple[Operand, ...]]]:
+        calls = [node for node in nodes(body) if isinstance(node, Call)]
+        direct = [(self.overrides(node.callee), node.args) for node in calls if isinstance(node.callee, FnDef)]
+        made = [rv for found in self.made[body.name].values() for rv in found]
+        return [*direct, *(([rv.func], rv.operands) for rv in made if rv.func is not None)]
+
     def passed_on(self, body: Body, found: dict[str, dict[int, set[str]]]) -> list[str]:
         grown = []
-        for call in [node for node in nodes(body) if isinstance(node, Call) and isinstance(node.callee, FnDef)]:
-            for i, op in enumerate(call.args, 1):
+        for names, operands in self.handed(body):
+            for i, op in enumerate(operands, 1):
                 given = self.holding(body, op.place, found[body.name]) if isinstance(op, Copy) else set()
-                for name in self.overrides(call.callee) if given and isinstance(call.callee, FnDef) else []:
+                for name in names if given else []:
                     known = found.setdefault(name, {}).setdefault(i, set())
                     grown += [] if given <= known else [name]
                     known |= given

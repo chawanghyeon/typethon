@@ -1,10 +1,11 @@
 import ast
-from collections.abc import Callable, Container, Iterable, Mapping
+import copy
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import TypeGuard
 
-from typethon.diagnostics.errors import Note
+from typethon.diagnostics.errors import Fix, Note
 from typethon.middle.format_spec import FormatField
 from typethon.middle.regex_compile import Regex
 from typethon.middle.types import (
@@ -29,10 +30,11 @@ from typethon.middle.types import (
     TupleT,
     Type,
     UnionT,
+    diverges,
     embedded,
 )
 from typethon.middle.web_model import DumpSpec, Model, WebServer
-from typethon.syntax.astutil import placed, source_text, write_as
+from typethon.syntax.astutil import placed, side_by_side, source_text, write_as
 
 
 class Fresh:
@@ -70,6 +72,9 @@ class Keyed:
     hidden: tuple[str, ast.expr] | None
 
 
+Twins = dict[ast.expr, list[tuple[ast.expr, ...]]]
+
+
 class Bindings:
     def __init__(self) -> None:
         self.keys: dict[ast.Name, str] = {}
@@ -79,10 +84,21 @@ class Bindings:
     def key(self, n: ast.Name) -> str:
         return self.keys.get(n, n.id)
 
+    def copied(self, e: ast.expr) -> ast.expr:
+        made = copy.deepcopy(e)
+        pairs = side_by_side(e, made)
+        self.keys |= {b: self.key(a) for a, b in pairs if isinstance(a, ast.Name) and isinstance(b, ast.Name)}
+        return made
+
     def rebinds(self, handler: ast.ExceptHandler) -> bool:
         key = self.handlers.get(handler)
         named = [] if key is None else self.names_in(handler.body, {key})
         return any(not isinstance(n.ctx, ast.Load) for n in named)
+
+    def caught_by(self, e: ast.expr) -> ast.ExceptHandler | None:
+        key = self.key(e) if isinstance(e, ast.Name) else None
+        handler = next((h for h, given in self.handlers.items() if given == key), None)
+        return None if handler is None or self.rebinds(handler) else handler
 
     def names_in(self, roots: Iterable[ast.AST], wanted: Container[str]) -> list[ast.Name]:
         return [n for root in roots for n in ast.walk(root) if isinstance(n, ast.Name) and self.key(n) in wanted]
@@ -257,6 +273,7 @@ class Intrinsic(Enum):
     LIST_HAS = "list_has"
     VALUE_EQ = "value_eq"
     COPY = "copy"
+    DEEPCOPY = "deepcopy"
     GET = "get"
     DICT_GET = "dict_get"
     DICT_POP = "dict_pop"
@@ -375,6 +392,7 @@ class Intrinsic(Enum):
     THROW = "throw"
     OPEN_READ = "open_read"
     OPEN_READ_RAW = "open_read_raw"
+    OPEN_DECODING = "open_decoding"
     OPEN_WRITE = "open_write"
     OPEN_APPEND = "open_append"
     OPEN_CREATE = "open_create"
@@ -392,6 +410,12 @@ class Intrinsic(Enum):
     FILE_WRITE = "file_write"
     FILE_CLOSE = "file_close"
     FILE_FLUSH = "file_flush"
+    FILE_NEXTLINE = "file_nextline"
+    FILE_TELL = "file_tell"
+    FILE_SEEK = "file_seek"
+    FILE_SEEK_FROM = "file_seek_from"
+    FILE_TRUNCATE = "file_truncate"
+    FILE_TRUNCATE_TO = "file_truncate_to"
     SLEEP_OF = "sleep_of"
     SPAWN = "spawn"
     GATHER_OF = "gather_of"
@@ -437,6 +461,11 @@ class Intrinsic(Enum):
     EXC_SUPPRESSED = "exc_suppressed"
     ADD_NOTE = "add_note"
     EXC_OF = "exc_of"
+    EXC_MADE = "exc_made"
+    EXC_ERRNO = "exc_errno"
+    EXC_STRERROR = "exc_strerror"
+    EXC_FILENAME = "exc_filename"
+    EXC_CODE = "exc_code"
     EXC_HELD = "exc_held"
     UNHANDLE = "unhandle"
     SQLITE_PACK = "sqlite_pack"
@@ -446,13 +475,6 @@ class Intrinsic(Enum):
     SQLITE_MANY = "sqlite_many"
 
 
-EXCEPTION_ATTRIBUTES = {
-    "args": Intrinsic.EXC_ARGS,
-    "__notes__": Intrinsic.EXC_NOTES,
-    "__cause__": Intrinsic.EXC_CAUSE,
-    "__context__": Intrinsic.EXC_CONTEXT,
-    "__suppress_context__": Intrinsic.EXC_SUPPRESSED,
-}
 GATHERED = {Gather.LIST: Intrinsic.APPEND, Gather.SET: Intrinsic.SET_ADD, Gather.DICT: Intrinsic.DICT_SET}
 FOLDED = {Gather.SUM: Intrinsic.SUM_STEP, Gather.MIN: Intrinsic.MIN_STEP, Gather.MAX: Intrinsic.MAX_STEP}
 FOLD_ENDS = {Gather.SUM: Intrinsic.SUM_END, Gather.MIN: Intrinsic.MIN_END, Gather.MAX: Intrinsic.MAX_END}
@@ -503,7 +525,8 @@ class InstanceOf:
     cls: str
     always: bool = False
     optional: bool = False
-    variant: int | None = None
+    variants: tuple[int, ...] = ()
+    ruled_out: tuple[int, ...] = ()
     never: bool = False
 
 
@@ -739,7 +762,10 @@ class Func:
 
     @property
     def signature(self) -> tuple[object, ...]:
-        return (*((p.type, p.mode) for p in self.params[1:]), self.params[0].mode, self.ret)
+        return (*((p.type, p.mode, diverges(p.type)) for p in self.params[1:]), self.params[0].mode, self.ret)
+
+    def stands_for(self, want: "Func") -> bool:
+        return self.signature == want.signature and (diverges(self.ret) or not diverges(want.ret))
 
     @property
     def positional(self) -> int:
@@ -837,6 +863,13 @@ class Enumeration:
         return bool(self.tools.value)
 
 
+@dataclass(frozen=True)
+class Once:
+    objects: Sequence[tuple[ast.expr, ...]] = ()
+    keys: Sequence[tuple[ast.expr, ...]] = ()
+    changed: bool = True
+
+
 @dataclass
 class Program:
     classes: dict[str, Class]
@@ -878,13 +911,17 @@ class Program:
     rewrites: dict[ast.expr, Rewrite] = field(default_factory=dict)
     truths: dict[ast.expr, Rewrite] = field(default_factory=dict)
     reflected: set[ast.Call] = field(default_factory=set)
+    once: dict[ast.stmt | ast.expr, Once] = field(default_factory=dict)
     value_reads: dict[ast.expr, Type] = field(default_factory=dict)
+    opened: set[ast.expr] = field(default_factory=set)
+    taken_in: set[ast.expr] = field(default_factory=set)
     json_calls: dict[ast.expr, Extern | Intrinsic] = field(default_factory=dict)
     scopes: set[ast.Try] = field(default_factory=set)
     lent_items: set[ast.expr] = field(default_factory=set)
     borrowed: set[ast.expr] = field(default_factory=set)
     bound_values: dict[ast.expr, FunctionValue] = field(default_factory=dict)
     causes: dict[ast.Raise, ast.expr | None] = field(default_factory=dict)
+    silent: dict[str, Fix] = field(default_factory=dict)
 
     def coroutine_cycles(self) -> set[str]:
         graph = {
@@ -914,10 +951,12 @@ class Program:
     web_sites: list[WebSite] = field(default_factory=list)
     web: WebServer | None = None
     regexes: list[Regex] | None = None
+    patterns: list[Regex] = field(default_factory=list)
     drops_defaults: bool = False
     dump_specs: list[DumpSpec] = field(default_factory=list)
     sqlite: bool = False
     email: bool = False
+    written: set[str] = field(default_factory=set)
     renames: dict[str, str] = field(default_factory=dict)
     class_names: dict[str, str] = field(default_factory=dict)
 

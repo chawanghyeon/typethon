@@ -1,0 +1,15 @@
+error[borrow-conflict]: this gives `self.node` another value while this statement still uses the one it holds
+  --> augmented_owner_rebound.py:23:24
+   |
+23 |         self.node.n += self.renew()
+   |                        ^^^^^^^^^^^^
+   = help: work out the index, key or value in a local first
+
+error[borrow-conflict]: this gives `self.text` another value while this statement still uses the one it holds
+  --> augmented_owner_rebound.py:26:22
+   |
+26 |         self.text += self.rewrite()
+   |                      ^^^^^^^^^^^^^^
+   = help: work out the index, key or value in a local first
+
+2 errors

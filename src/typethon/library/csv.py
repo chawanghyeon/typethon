@@ -55,6 +55,9 @@ class Rows:
     def __init__(self, dialect: Dialect) -> None:
         self.dialect = dialect
         self.rows: list[list[str]] = []
+        self.ends: list[int] = []
+        self.bad: list[int] = []
+        self.count = 0
         self.held: list[str] = []
         self.inside = False
 
@@ -95,25 +98,70 @@ class Rows:
         return end
 
     def add(self, line: str) -> None:
-        if not self.inside:
+        fresh = not self.inside
+        if fresh:
             row: list[str] = []
             self.rows.append(row)
-            if line.strip("\r\n") == "":
-                return
-        i = self.quoted(line, 0) if self.inside else self.field(line, 0)
+            self.ends.append(0)
+        self.count += 1
+        self.ends[-1] = self.count
+        if fresh and line.strip("\r\n") == "":
+            return
+        i = self.field(line, 0) if fresh else self.quoted(line, 0)
         while 0 <= i < len(line) and line[i] == self.dialect.delimiter:
             i = self.field(line, i + 1)
         if i >= 0 and line[i:].strip("\r\n") != "":
-            raise Error("new-line character seen in unquoted field - do you need to open the file with newline=''?")
+            self.bad.append(len(self.rows) - 1)
 
 
-def rows_of(lines: list[str], dialect: own[Dialect]) -> list[list[str]]:
+def rows_of(lines: list[str], dialect: own[Dialect]) -> Rows:
     rows = Rows(dialect)
     for line in lines:
         rows.add(line)
     if rows.inside:
         rows.close()
-    return rows.rows
+    rows.rows.reverse()
+    return rows
+
+
+class Reader:
+    def __init__(self, lines: list[str], dialect: own[Dialect]) -> None:
+        self.found = rows_of(lines, dialect)
+        self.at = 0
+        self.line_num = 0
+
+    def more(self) -> bool:
+        return len(self.found.rows) > 0
+
+    def following(self) -> list[str]:
+        if len(self.found.rows) == 0:
+            raise StopIteration
+        row = self.found.rows.pop()
+        self.line_num = self.found.ends[self.at]
+        self.at += 1
+        if self.at - 1 in self.found.bad:
+            raise Error("new-line character seen in unquoted field - do you need to open the file with newline=''?")
+        return row
+
+    def step(self) -> list[str] | None:
+        if len(self.found.rows) == 0:
+            return None
+        return self.following()
+
+    def __iter__(self) -> Iterator[list[str]]:
+        while self.more():
+            yield self.following()
+
+
+def reader__numbered(  # noqa: PLR0913
+    lines: list[str],
+    delimiter: str = ",",
+    quotechar: str = '"',
+    quoting: int = 0,
+    doublequote: bool = True,
+    skipinitialspace: bool = False,
+) -> Reader:
+    return Reader(lines, Dialect(delimiter, quotechar, quoting, doublequote, skipinitialspace, "\r\n"))
 
 
 def reader(  # noqa: PLR0913
@@ -125,10 +173,9 @@ def reader(  # noqa: PLR0913
     skipinitialspace: bool = False,
 ) -> Iterator[list[str]]:
     d = Dialect(delimiter, quotechar, quoting, doublequote, skipinitialspace, "\r\n")
-    rows = rows_of(lines, d)
-    rows.reverse()
-    while len(rows) > 0:
-        yield rows.pop()
+    found = Reader(lines, d)
+    while found.more():
+        yield found.following()
 
 
 class DictReader:
@@ -144,20 +191,23 @@ class DictReader:
         skipinitialspace: bool = False,
     ) -> None:
         d = Dialect(delimiter, quotechar, quoting, doublequote, skipinitialspace, "\r\n")
-        self.rows: list[list[str]] = rows_of(lines, d)
+        self.reader = Reader(lines, d)
         self.names: list[str] = []
-        self.start = 0
+        self.line_num = 0
         self.restval = restval
         if fieldnames is not None:
             for name in fieldnames:
                 self.names.append(name)
-        elif len(self.rows) > 0:
-            for name in self.rows[0]:
+        elif self.reader.more():
+            for name in self.reader.following():
                 self.names.append(name)
-            self.start = 1
 
     @property
     def fieldnames(self) -> list[str]:
+        return [name for name in self.names]
+
+    def header(self) -> list[str]:
+        self.line_num = self.reader.line_num
         return [name for name in self.names]
 
     def entry(self, row: list[str]) -> dict[str, str]:
@@ -175,10 +225,37 @@ class DictReader:
             out[self.names[j]] = fill
         return out
 
+    def more(self) -> bool:
+        if self.line_num == 0:
+            self.line_num = self.reader.line_num
+        for row in self.reader.found.rows:
+            if len(row) > 0:
+                return True
+        if self.reader.more():
+            self.reader.following()
+            self.line_num = self.reader.line_num
+        while self.reader.more():
+            self.reader.following()
+        return False
+
+    def following(self) -> dict[str, str]:
+        if not self.more():
+            raise StopIteration
+        row = self.reader.following()
+        self.line_num = self.reader.line_num
+        while len(row) == 0:
+            row = self.reader.following()
+        self.line_num = self.reader.line_num
+        return self.entry(row)
+
+    def step(self) -> dict[str, str] | None:
+        if not self.more():
+            return None
+        return self.following()
+
     def __iter__(self) -> Iterator[dict[str, str]]:
-        for i in range(self.start, len(self.rows)):
-            if len(self.rows[i]) > 0:
-                yield self.entry(self.rows[i])
+        while self.more():
+            yield self.following()
 
 
 class Writer:
@@ -301,6 +378,7 @@ __all__ = [
     "DictWriter",
     "Error",
     "reader",
+    "reader__numbered",
     "writer",
     "writer__cell",
     "writer__cells",

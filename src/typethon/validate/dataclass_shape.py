@@ -17,7 +17,9 @@ REFUSED = {
 FIELD_KEYWORDS = ("default", "default_factory", "kw_only", "compare", "repr")
 FIELD_REFUSED = {"hash": NO_HASH}
 FACTORY_CONSTANTS = {"int": 0, "str": "", "float": 0.0, "bool": False}
-FACTORY_SHAPE = "`default_factory` is `list`, `dict`, `set`, a class or a `lambda:` without parameters"
+FACTORY_SHAPE = (
+    "`default_factory` is the name of a type, class or function, such as `list`, or a `lambda:` without parameters"
+)
 UNFIT = (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp, ast.NamedExpr, ast.Starred)
 
 

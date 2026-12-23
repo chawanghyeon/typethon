@@ -1,10 +1,10 @@
-error[invalid-index]: only lists can be indexed, got Row
+error[invalid-index]: `Row` has no method `__setitem__`
   --> special_setitem.py:11:5
    |
 11 |     row[0] = 1
    |     ^^^^^^
 
-error[invalid-index]: `__getitem__` reads one key; slices and `+=` on an item are not supported
+error[invalid-index]: `__getitem__` takes one key, not a slice
   --> special_setitem.py:12:11
    |
 12 |     print(row[0:1])

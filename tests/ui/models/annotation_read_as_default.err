@@ -1,0 +1,8 @@
+error[invalid-class-definition]: the class sets `date` to the default of its field, so CPython reads that value here and not the type
+ --> annotation_read_as_default.py:7:11
+  |
+7 |     date: date | None = None
+  |           ^^^^
+  = help: give the type another name before the class, or give the field an `alias`
+
+1 error

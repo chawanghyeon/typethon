@@ -6,6 +6,7 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.lowering.templates import joined, shown
 from typethon.middle.natives import PREFIX, Native, Natives
 from typethon.middle.types import STR
+from typethon.syntax.arguments import second_of_two
 from typethon.syntax.astutil import called, called_on, named, starred, string_literal
 
 KEY_OPERATORS = (ast.BitAnd, ast.BitOr, ast.Sub, ast.BitXor)
@@ -40,12 +41,23 @@ class BuiltinRewriter(ast.NodeTransformer):
             return self.formatted(node)
         if self.own(node, "ascii"):
             return self.ascii_of(node)
+        if self.own(node, "min") or self.own(node, "max"):
+            return self.in_pairs(node)
         return node
+
+    def in_pairs(self, node: ast.Call) -> ast.expr:
+        if len(node.args) < 3 or node.keywords or starred(node.args):
+            return node
+        assert isinstance(node.func, ast.Name)
+        first, *others = node.args
+        for other in others:
+            first = called(node.func.id, [first, other], node)
+        return first
 
     def formatted(self, node: ast.Call) -> ast.expr:
         if not 1 <= len(node.args) <= 2 or node.keywords or starred(node.args):
             raise error_at(node, Code.INVALID_ARGUMENTS, "`format` takes a value and a literal format spec")
-        spec = node.args[1] if len(node.args) == 2 else None
+        spec = second_of_two(node)
         text = "" if spec is None else string_literal(spec)
         if spec is not None and text is None:
             raise error_at(

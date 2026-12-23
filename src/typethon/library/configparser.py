@@ -351,7 +351,7 @@ class SectionProxy:
 
 
 class RawConfigParser:
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         defaults: dict[str, str] | None = None,
         *,
@@ -359,7 +359,9 @@ class RawConfigParser:
         empty_lines_in_values: bool = True,
         default_section: str = DEFAULTSECT,
         inline_comment_prefixes: tuple[str, ...] | None = None,
+        expands: bool = True,
     ) -> None:
+        self.expands = expands
         self.data: dict[str, dict[str, str]] = {}
         self.base: dict[str, str] = {}
         self.default_section = default_section
@@ -728,7 +730,7 @@ class RawConfigParser:
 
 class ConfigParser(RawConfigParser):
     def cooked(self) -> bool:
-        return True
+        return self.expands
 
 
 __all__ = [

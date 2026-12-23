@@ -1,0 +1,7 @@
+error[invalid-arguments]: `print` takes the keywords `sep`, `end`, `file`, `flush`, once each
+ --> print_unknown_keyword.py:2:5
+  |
+2 |     print("a", flash=True)
+  |     ^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

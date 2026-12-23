@@ -39,6 +39,7 @@ from typethon.middle.types import (
     wrapped_by,
 )
 from typethon.syntax.astutil import empty_set, is_none, placed, source_text, stands_for, write_as
+from typethon.typeck.collect import signed_literal
 from typethon.typeck.context import CheckContext
 
 ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod)
@@ -140,11 +141,8 @@ def exponent(node: ast.AST) -> ast.expr | None:
 
 
 def negative_literal(e: ast.expr | None) -> bool:
-    negated = isinstance(e, ast.UnaryOp) and isinstance(e.op, ast.USub)
-    literal = e.operand if isinstance(e, ast.UnaryOp) and negated else e
-    if not isinstance(literal, ast.Constant) or not isinstance(literal.value, int):
-        return False
-    return (-literal.value if negated else literal.value) < 0
+    whole = None if e is None else signed_literal(e)
+    return whole is not None and whole < 0
 
 
 def gives_float(op: ast.operator, node: ast.AST) -> bool:
@@ -338,6 +336,8 @@ class Operators(CheckContext):
         left_type = self.expr(left, None, Mode.READ)
         self.hinted.add(right)
         right_type = self.expr(right, plain(left_type), Mode.READ)
+        if right_type == JSONV and self.any_held(left) is not None:
+            left_type = self.expr(left, right_type, Mode.READ)
         if wrapped_by(left_type, right_type):
             left_type = self.coerce(left, left_type, right_type, Mode.READ)
         return self.held_value(left, left_type, right_type), self.held_value(right, right_type, left_type)
@@ -422,6 +422,9 @@ class Operators(CheckContext):
 
     def none_test(self, e: ast.Compare) -> Type:
         right = e.comparators[0]
+        typed = self.type_test(e)
+        if typed is not None:
+            return typed
         if not is_none(right):
             left, other = self.operand_pair(e.left, right)
             if isinstance(left, EnumT) and left == other:
@@ -435,5 +438,11 @@ class Operators(CheckContext):
             self.rewrites[e] = Rewrite(call, negate=isinstance(e.ops[0], ast.IsNot))
             return BOOL
         if not isinstance(t, OptT):
-            raise error_at(e, Code.OPTIONAL_VALUE, f"this value is {show(t)} and never None")
+            answer = isinstance(e.ops[0], ast.IsNot)
+            raise error_at(
+                e,
+                Code.OPTIONAL_VALUE,
+                f"this value is {show(t)} and never None",
+                help_only(f"leave out `{source_text(e)}`, which is always {answer}"),
+            )
         return BOOL

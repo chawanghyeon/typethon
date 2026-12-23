@@ -588,6 +588,23 @@ static void tt_zi_register(tt_zone *z) {
     tt_on_exit(tt_zi_release);
 }
 
+static bool tt_zi_local(const tt_zone *z) { return z && z->key_len < 0; }
+
+static int64_t tt_zi_fixed(int64_t utcoff, const char *name) {
+    for (int64_t i = 0; i < tt_zi_count; i++) {
+        const tt_zone *had = tt_zi_zones[i];
+        if (tt_zi_local(had) && had->after.std.utcoff == utcoff && strcmp(had->after.std.abbr, name) == 0) return i + 1;
+    }
+    tt_zone *made = tt_alloc(sizeof(tt_zone));
+    memset(made, 0, sizeof *made);
+    made->key_len = -1;
+    made->after.fixed = true;
+    made->after.std.utcoff = utcoff;
+    snprintf(made->after.std.abbr, TT_ZI_ABBR, "%s", name);
+    tt_zi_register(made);
+    return tt_zi_count;
+}
+
 static int64_t tt_zi_open(tt_str *key, int line) {
     int64_t got = -1;
     unsigned char *data;

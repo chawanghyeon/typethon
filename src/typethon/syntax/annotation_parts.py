@@ -3,10 +3,14 @@ import ast
 from typethon.syntax.astutil import is_none, tree_text, union_parts
 
 
-def name_of(node: ast.expr) -> str:
+def last_name(node: ast.expr | None) -> str | None:
     if isinstance(node, ast.Name):
         return node.id
-    return node.attr if isinstance(node, ast.Attribute) else ""
+    return node.attr if isinstance(node, ast.Attribute) else None
+
+
+def name_of(node: ast.expr) -> str:
+    return last_name(node) or ""
 
 
 def subscript_args(node: ast.Subscript) -> list[ast.expr]:

@@ -115,7 +115,8 @@ def to_python_body(t: Type) -> str:
     if isinstance(t, ClassT):
         return (
             f"tt_py_object *o = tt_py_alloc(tt_py_type_{mangle(t)}, sizeof(tt_py_{mangle(t)})); if (!o) return NULL; "
-            f"{value_of(t, 'o')} = tt_copy_{mangle(t)}(v); return (PyObject *)o;"
+            f"{value_of(t, 'o')} = tt_copy_{mangle(t)}(v); "
+            "if (tt_unwinding) { Py_DECREF(o); return tt_py_raise(); } return (PyObject *)o;"
         )
     if isinstance(t, OptT | UnionT):
         return either_to_python(t)
@@ -196,6 +197,7 @@ def from_dict(t: DictT) -> str:
         'tt_py_at kat = {.up = at, .step = "key", .key = k}, vat = {.up = at, .step = "value of key", .key = k}; '
         f"if (!{key}) {{ tt_drop_{m}(&r); return 0; }} "
         f"if (!{value}) {{ {undo} tt_drop_{m}(&r); return 0; }} tt_put_{m}(&r, key, val); "
+        f"if (tt_unwinding) {{ tt_drop_{m}(&r); tt_py_raise(); return 0; }} "
         f"if (r.used != ++n) {{ tt_drop_{m}(&r); return {twin}; }} }} "
         "*out = r; return 1;"
     )
@@ -304,7 +306,8 @@ def from_python_body(t: Type) -> str:
     if isinstance(t, ClassT):
         return (
             f"tt_py_object *b = {lent(t, 'at', 'o', False)}; if (!b) return 0; "
-            f"*out = tt_copy_{mangle(t)}(&{value_of(t, 'b')}); tt_py_release(b); return 1;"
+            f"*out = tt_copy_{mangle(t)}(&{value_of(t, 'b')}); tt_py_release(b); if (!tt_unwinding) return 1; "
+            f"{drop(t, 'out')} tt_py_raise(); return 0;"
         )
     if isinstance(t, OptT | UnionT):
         return from_either(t)
@@ -447,7 +450,6 @@ def wrapper(func: Func, body: Body, new: ClassT | None = None) -> str:
         *binding(func.name, func.params[self:], self, n),
         "given[0] = self;" if self else "",
         bind,
-        "tt_find_stack_floor();",
     ]
     refs = [body.locals[i].ref is not None for i in range(1, n + 1)]
     converted, undo = arguments(func.name, func.params, refs)

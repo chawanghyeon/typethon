@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `callable` is a function that tests a value, not a type
+ --> callable_annotation.py:1:14
+  |
+1 | def apply(f: callable) -> int:
+  |              ^^^^^^^^
+  = help: annotate the parameter `Callable[...]`
+
+1 error

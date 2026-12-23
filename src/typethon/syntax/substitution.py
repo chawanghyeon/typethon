@@ -7,6 +7,7 @@ from typethon.syntax.astutil import (
     ComprehensionScopes,
     comprehension_targets,
     is_store,
+    nodes_in,
     own_nodes,
     parameter_names,
     placed,
@@ -21,7 +22,7 @@ def scope_names(node: Scope) -> set[str]:
     parts = own_nodes(node)
     named = {n.name for n in parts if isinstance(n, NAMING) and n.name is not None}
     loops = [g.target for n in parts if isinstance(n, Comprehension) for g in n.generators]
-    inner = {id(n) for target in loops for n in ast.walk(target)}
+    inner = {id(n) for n in nodes_in(loops)}
     outer = {name for n in parts if isinstance(n, ast.Nonlocal | ast.Global) for name in n.names}
     return (named | parameter_names(node.args) | {n.id for n in parts if is_store(n) and id(n) not in inner}) - outer
 

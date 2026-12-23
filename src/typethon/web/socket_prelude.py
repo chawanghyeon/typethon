@@ -60,7 +60,7 @@ class WebSocket:
     @property
     def url(self) -> WebURL:
         found = ttw__ws_request(self.handle)
-        return WebURL("ws", ttw__web_part(found, 3), ttw__web_part(found, 1), ttw__web_part(found, 2))
+        return found.url
 
     @property
     def client(self) -> WebAddress:

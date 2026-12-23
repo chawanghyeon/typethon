@@ -1,6 +1,6 @@
 # invalid-except
 
-`except` names an exception class or a tuple of them, and the caught exception can only be printed, passed to `str()`, put in an f-string or raised again.
+`except` names an exception class or a tuple of them. A bare `except:` also catches `KeyboardInterrupt` and `SystemExit` in CPython, so write `except Exception:` to catch every error of the program.
 
 ## Rejected
 

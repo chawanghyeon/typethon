@@ -1,0 +1,8 @@
+error[borrow-conflict]: this gives `self.text` another value while this statement still uses the one it holds
+ --> augmented_await_shared.py:9:22
+  |
+9 |         self.text += await fetched(more)
+  |                      ^^^^^^^^^^^^^^^^^^^
+  = help: work out the index, key or value in a local first
+
+1 error

@@ -27,6 +27,11 @@ class Span:
     file: int | None = None
 
 
+def within(inner: Span, outer: Span) -> bool:
+    starts = (outer.line, outer.col) <= (inner.line, inner.col)
+    return starts and (inner.end_line, inner.end_col) <= (outer.end_line, outer.end_col)
+
+
 @dataclass(frozen=True)
 class SourceFile:
     path: str
@@ -86,6 +91,8 @@ def inside_library(node: ast.AST) -> bool:
 
 
 WORD = re.compile(r"\w+")
+WALKING = "$w"
+WALKED = re.compile(r"(?<=\w)\$w\$[0-9]+")
 
 
 def reworded(words: re.Pattern[str], text: str, renames: dict[str, str]) -> str:
@@ -93,9 +100,8 @@ def reworded(words: re.Pattern[str], text: str, renames: dict[str, str]) -> str:
 
 
 def restore(text: str, renames: dict[str, str]) -> str:
-    if not renames:
-        return text
-    return reworded(WORD, text, renames)
+    text = WALKED.sub("", text)
+    return reworded(WORD, text, renames) if renames else text
 
 
 def placed_in(span: Span, home: int | None) -> Span:
@@ -114,6 +120,7 @@ class Diagnostics:
     def __init__(self) -> None:
         self.found: list[Diagnostic] = []
         self.broken: set[ast.AST] = set()
+        self.refused: set[str] = set()
         self.floor = 0
         self.raised = False
         self.shown: dict[str, str] = {}
@@ -124,8 +131,6 @@ class Diagnostics:
 
     def anchored(self, d: Diagnostic, file: int | None) -> Diagnostic:
         home = d.span.file if d.span.file is not None else file
-        if home is None and not self.renames and not self.import_lines:
-            return d
         notes = tuple(Note(placed_in(n.span, home), restore(n.message, self.renames)) for n in d.notes)
         fix = d.fix
         if fix is not None:
@@ -154,6 +159,9 @@ class Diagnostics:
 
     def unresolved(self, node: ast.AST, message: str, fix: Fix | None = None) -> None:
         self.record(error_at(node, Code.UNRESOLVED_IMPORT, message, fix))
+
+    def unsupported(self, node: ast.AST, message: str, advice: str) -> None:
+        self.record(error_at(node, Code.UNSUPPORTED_SYNTAX, message, help_only(advice)))
 
     def forget(self, followers: list[Diagnostic]) -> None:
         self.found = [d for d in self.found if self.outside_library(d) not in followers]
@@ -407,7 +415,7 @@ def apply_fixes_to(texts: list[str], diagnostics: list[Diagnostic], unsafe: bool
         ranges = [edit_range(texts, starts, e) for e in d.fix.edits]
         if any(r[0] == t[0] and overlaps(r[1:3], t[1:3]) for r in ranges for t in taken):
             continue
-        taken += ranges
+        taken += [r for r in ranges if r not in taken or not r[3].endswith("\n")]
         count += 1
     out = list(texts)
     for _, (slot, start, end, content) in sorted(enumerate(taken), key=lambda r: (r[1][1], r[0]), reverse=True):

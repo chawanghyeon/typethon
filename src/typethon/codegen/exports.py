@@ -43,13 +43,17 @@ TAKEN = "only a class instance passes as inout, as Python sees it change, for no
 def exported(prog: Program) -> list[Func]:
     if prog.exports is not None:
         return [prog.funcs[name] for name in prog.exports if name in prog.funcs]
-    return [f for f in prog.funcs.values() if f.owner is None and public(f.name)]
+    return [f for f in prog.funcs.values() if f.owner is None and offered(prog, f.name)]
+
+
+def offered(prog: Program, name: str) -> bool:
+    return public(name) and name in prog.written
 
 
 def exported_names(prog: Program, names: list[str]) -> list[str]:
     if prog.exports is not None:
         return [name for name in prog.exports if name in names]
-    return [name for name in names if public(name)]
+    return [name for name in names if offered(prog, name)]
 
 
 def check_signature(func: Func) -> None:

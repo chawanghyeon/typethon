@@ -22,6 +22,8 @@ class DictNames:
         self.km, self.lk, self.lv = mangle(t.key), mangle(ListT(t.key)), mangle(ListT(t.value))
         self.lb = mangle(dict_fields(t)["gone"])
         self.drop_default = "" if is_copy(t.value) else drop(t.value, "&dflt")
+        self.drop_key = "" if is_copy(t.key) else drop(t.key, "&k")
+        self.drop_value = "" if is_copy(t.value) else drop(t.value, "&v")
 
 
 def index_functions(t: DictT) -> list[str]:
@@ -35,20 +37,25 @@ def index_functions(t: DictT) -> list[str]:
         f"for (int64_t e = 0; e < d->keys.len; e++) if (!d->gone.data[e]) {{ d->keys.data[w] = d->keys.data[e]; "
         f"d->vals.data[w] = d->vals.data[e]; w++; }} d->keys.len = d->vals.len = w; "
         f"tt_drop_{lb}(&d->gone); d->gone = (tt_{lb}){{0}}; }}",
-        f"static void tt_reindex_{m}({ct} *d) {{ tt_compact_{m}(d); "
-        "int64_t n = tt_grown(0, d->keys.len * 3, 8); "
-        "tt_free(d->slots); d->slots = tt_new_slots(n); d->nslots = n; d->spent = 0; "
-        f"for (int64_t e = 0; e < d->keys.len; e++) tt_slot_{m}(d, e); }}",
+        f"static bool tt_reindex_{m}({ct} *d, int64_t more) {{ int64_t n = tt_grown(0, (d->used + more) * 3, 8); "
+        f"int64_t *slots = tt_new_slots(n); if (!slots) return false; tt_compact_{m}(d); "
+        "tt_free(d->slots); d->slots = slots; d->nslots = n; d->spent = 0; "
+        f"for (int64_t e = 0; e < d->keys.len; e++) tt_slot_{m}(d, e); return true; }}",
         f"static int64_t tt_probe_{m}({ct} *d, {k} *k) {{ if (!d->nslots) return -1; "
         f"uint64_t mask = (uint64_t)d->nslots - 1; for (uint64_t h = tt_hash_{km}(k) & mask;; h = (h + 1) & mask) "
         f"{{ int64_t e = d->slots[h]; if (e == {EMPTY}) return -1; "
         f"if (e >= 0 && tt_eq_{km}(&d->keys.data[e], k)) return (int64_t)h; }} }}",
         f"static int64_t tt_find_{m}({ct} *d, {k} *k) {{ int64_t h = tt_probe_{m}(d, k); "
         "return h < 0 ? -1 : d->slots[h]; }",
-        f"static void tt_append_{m}({ct} *d, {k} k, {ctype(t.value)} v) {{ tt_push_{lk}(&d->keys, k); "
-        f"tt_push_{lv}(&d->vals, v); if (d->gone.len) tt_push_{lb}(&d->gone, false); d->used++; "
-        f"if ((d->keys.len + d->spent) * 2 + 2 > d->nslots) tt_reindex_{m}(d); "
-        f"else tt_slot_{m}(d, d->keys.len - 1); }}",
+        f"static bool tt_widen_{m}({ct} *d) {{ int64_t n = d->keys.len + 1; "
+        f"if (n > d->keys.cap && !tt_reserve_{lk}(&d->keys, n)) return false; "
+        f"if (n > d->vals.cap && !tt_reserve_{lv}(&d->vals, n)) return false; "
+        f"if (d->gone.len && n > d->gone.cap && !tt_reserve_{lb}(&d->gone, n)) return false; "
+        f"return (n + d->spent) * 2 + 2 <= d->nslots || tt_reindex_{m}(d, 1); }}",
+        f"static bool tt_append_{m}({ct} *d, {k} k, {ctype(t.value)} v) {{ "
+        f"if (!tt_widen_{m}(d)) {{ {n.drop_key} return false; }} tt_hold_{lk}(&d->keys, k); "
+        f"tt_hold_{lv}(&d->vals, v); if (d->gone.len) tt_hold_{lb}(&d->gone, false); d->used++; "
+        f"tt_slot_{m}(d, d->keys.len - 1); return true; }}",
     ]
 
 
@@ -68,8 +75,9 @@ def setters(t: DictT) -> list[str]:
     replaced = dropped_value(t)
     return [
         f"static void tt_{name}_{m}({ct} *d, {karg}, {v} v) {{ int64_t e = tt_find_{m}(d, {kptr}); "
-        f"if (e >= 0) {{ {dropped} d->vals.data[e] = v; return; }} tt_append_{m}(d, {owned_key}, v); }}"
-        for name, dropped in (("set", replaced), ("set_lent", ""))
+        f"if (e >= 0) {{ {dropped} d->vals.data[e] = v; return; }} "
+        f"if (!tt_append_{m}(d, {owned_key}, v)) {{ {refused} }} }}"
+        for name, dropped, refused in (("set", replaced, n.drop_value), ("set_lent", "", ""))
     ]
 
 
@@ -81,17 +89,16 @@ def entry_functions(t: DictT) -> list[str]:
     owned_key = key_copy(t, km)
     drop_value = dropped_value(t)
     drop_key = "" if is_copy(t.key) else drop(t.key, "&d->keys.data[e]")
-    drop_unused = "" if is_copy(t.value) else drop(t.value, "&v")
     opt, pair = ctype(OptT(t.value)), ctype(TupleT((t.key, t.value)))
     pairs = ctype(ListT(TupleT((t.key, t.value))))
     live_last = live_entry("&d->gone", "e")
-    drop_owned_key = "" if is_copy(t.key) else drop(t.key, "&k")
     return [
         f"static void tt_put_{m}({ct} *d, {k} k, {v} v) {{ int64_t e = tt_find_{m}(d, &k); "
-        f"if (e >= 0) {{ {drop_owned_key} {drop_value} d->vals.data[e] = v; return; }} tt_append_{m}(d, k, v); }}",
+        f"if (e >= 0) {{ {n.drop_key} {drop_value} d->vals.data[e] = v; return; }} "
+        f"if (!tt_append_{m}(d, k, v)) {{ {n.drop_value} }} }}",
         *setters(t),
         f"static int64_t tt_enter_{m}({ct} *d, {karg}, {v} v) {{ int64_t e = tt_find_{m}(d, {kptr}); "
-        f"if (e >= 0) {{ {drop_unused} return e; }} tt_append_{m}(d, {owned_key}, v); return d->keys.len - 1; }}",
+        f"if (e < 0 && tt_append_{m}(d, {owned_key}, v)) return d->keys.len - 1; {n.drop_value} return e; }}",
         f"static int64_t tt_index_{m}({ct} *d, {karg}, int line) {{ int64_t e = tt_find_{m}(d, {kptr}); "
         f"if (e < 0) tt_key_error_{km}(k, line); return e; }}",
         f"static void tt_clear_{m}({ct} *d) {{ tt_drop_{m}(d); *d = ({ct}){{0}}; }}",
@@ -108,8 +115,9 @@ def entry_functions(t: DictT) -> list[str]:
         f"tt_put_{m}(d, o.data[i].f0, o.data[i].f1); tt_free(o.data); }}",
         f"static bool tt_has_{m}({ct} *d, {karg}) {{ return tt_find_{m}(d, {kptr}) >= 0; }}",
         f"static void tt_unlink_{m}({ct} *d, int64_t h) {{ int64_t e = d->slots[h]; d->slots[h] = {DELETED}; "
-        f"if (!d->gone.len) for (int64_t i = 0; i < d->keys.len; i++) tt_push_{lb}(&d->gone, false); "
-        f"d->gone.data[e] = true; d->used--; if (d->keys.len - d->used > d->used + 8) tt_reindex_{m}(d); }}",
+        f"if (!d->gone.len && !tt_reserve_{lb}(&d->gone, d->keys.len)) tt_out_of_memory(); "
+        f"if (!d->gone.len) for (int64_t i = 0; i < d->keys.len; i++) tt_hold_{lb}(&d->gone, false); "
+        f"d->gone.data[e] = true; d->used--; if (d->keys.len - d->used > d->used + 8) tt_reindex_{m}(d, 0); }}",
         f"static {v} tt_dpop_{m}({ct} *d, {karg}, int line) {{ int64_t h = tt_probe_{m}(d, {kptr}); "
         f"if (h < 0) {{ tt_key_error_{km}(k, line); return {zero(t.value)}; }} int64_t e = d->slots[h]; "
         f"{v} r = d->vals.data[e]; {drop_key} tt_unlink_{m}(d, h); return r; }}",
@@ -140,7 +148,7 @@ def whole_functions(t: DictT) -> list[str]:
         f"r.vals = tt_new_{lv}(d->used); for (int64_t e = 0; e < d->keys.len; e++) if ({live}) {{ "
         f"tt_push_{lk}(&r.keys, {duplicate(t.key, 'd->keys.data[e]')}); "
         f"tt_push_{lv}(&r.vals, {duplicate(t.value, 'd->vals.data[e]')}); }} r.used = d->used; "
-        f"if (d->nslots) tt_reindex_{m}(&r); return r; }}",
+        f"if (d->nslots && !tt_reindex_{m}(&r, 0)) tt_out_of_memory(); return r; }}",
     ]
 
 

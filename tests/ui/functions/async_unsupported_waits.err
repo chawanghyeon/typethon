@@ -1,0 +1,15 @@
+error[unresolved-import]: `asyncio.shield` is not supported: awaiting a task here always cancels it with the task that waits
+  --> async_unsupported_waits.py:11:17
+   |
+11 |     print(await asyncio.shield(task))
+   |                 ^^^^^^^^^^^^^^
+   = help: wait on an `asyncio.Event` that the task sets at its end, and read its result with `await` after that
+
+error[unresolved-import]: `asyncio.as_completed` is not supported: it hands back coroutines in the order the tasks end, and a coroutine is not a value here
+  --> async_unsupported_waits.py:16:15
+   |
+16 |     print(len(asyncio.as_completed([task])))
+   |               ^^^^^^^^^^^^^^^^^^^^
+   = help: start the tasks with `asyncio.create_task`, and let each put its result in an `asyncio.Queue` that you read
+
+2 errors

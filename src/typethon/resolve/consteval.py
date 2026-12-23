@@ -1,9 +1,10 @@
 import ast
+from collections.abc import Mapping
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at
+from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.types import leaves_64_bits
-from typethon.syntax.astutil import DISPLAYS, display_items, placed
+from typethon.syntax.astutil import DISPLAYS, display_items, placed, source_text
 from typethon.validate.syntax import (
     CONSTANT_OPERATORS,
 )
@@ -40,20 +41,37 @@ def repeated_size(left: object, right: object) -> int:
 
 
 class Evaluator:
+    def __init__(self, members: Mapping[ast.expr, object]) -> None:
+        self.members = members
+
     def value(self, e: ast.expr) -> object:
         return getattr(self, f"value_{type(e).__name__}")(e)
 
+    def operand(self, e: ast.expr) -> object:
+        value = self.value(e)
+        if isinstance(value, ast.expr):
+            raise error_at(
+                e,
+                Code.INVALID_CONSTANT,
+                f"`{source_text(e)}` is an enum member, and a constant computes only with literals",
+                help_only("write the result as a literal, or compute it inside a function"),
+            )
+        return value
+
     def value_Constant(self, e: ast.Constant) -> object:
         return e.value
+
+    def value_Attribute(self, e: ast.Attribute) -> object:
+        return self.members.get(e, e)
 
     def value_Tuple(self, e: ast.Tuple) -> object:
         return tuple(self.value(x) for x in e.elts)
 
     def value_UnaryOp(self, e: ast.UnaryOp) -> object:
-        return checked(CONSTANT_OPERATORS[type(e.op)](self.value(e.operand)), e)
+        return checked(CONSTANT_OPERATORS[type(e.op)](self.operand(e.operand)), e)
 
     def value_BinOp(self, e: ast.BinOp) -> object:
-        left, right = self.value(e.left), self.value(e.right)
+        left, right = self.operand(e.left), self.operand(e.right)
         if isinstance(e.op, ast.Mult) and repeated_size(left, right) > MAX_ITEMS:
             raise too_long(repeated_size(left, right), e)
         if isinstance(e.op, ast.LShift) and left and isinstance(right, int) and right >= SHIFT_LIMIT:
@@ -71,19 +89,22 @@ def literal(value: object, node: ast.expr) -> ast.expr:
     if isinstance(value, tuple):
         elts = [literal(v, node) for v in value]
         return placed(ast.Tuple(elts=elts, ctx=ast.Load()), node)
+    if isinstance(value, ast.expr):
+        return value
     assert value is None or isinstance(value, int | float | str | bytes)
     return placed(ast.Constant(value), node)
 
 
-def folded_display(display: ast.expr) -> ast.expr:
-    elts = [fold(x) for x in display_items(display)]
+def folded_display(display: ast.expr, members: Mapping[ast.expr, object]) -> ast.expr:
+    elts = [fold(x, members) for x in display_items(display)]
     if not isinstance(display, DISPLAYS):
-        return fold(display)
+        return fold(display, members)
     kind = type(display)
     return placed(kind(elts=elts) if kind is ast.Set else kind(elts=elts, ctx=ast.Load()), display)
 
 
-def fold(e: ast.expr) -> ast.expr:
+def fold(e: ast.expr, members: Mapping[ast.expr, object] | None = None) -> ast.expr:
+    known = members or {}
     if isinstance(e, ast.Call):
-        return placed(ast.Call(e.func, [folded_display(a) for a in e.args], []), e)
-    return literal(Evaluator().value(e), e)
+        return placed(ast.Call(e.func, [folded_display(a, known) for a in e.args], []), e)
+    return literal(Evaluator(known).value(e), e)

@@ -13,6 +13,7 @@ from typethon.middle.types import (
     TIME,
     TIMEDELTA,
     TIMEZONE,
+    TZINFO,
     ZONEINFO,
     NamedT,
     OptT,
@@ -44,6 +45,7 @@ CONSTANTS = {
     ("timezone", "utc"),
 }
 KEEP = -(2**62)
+ZONE_PARTS = ("tzkind", "tzkept", "tzvalue")
 FORMAT_DIRECTIVES = frozenset("aAwuWUdebBhmyYHIpMSfjzZGVcxXDTRFnt%")
 STRPTIME_DIRECTIVES = frozenset("YymdHIMSjpbBaAfz%")
 
@@ -104,7 +106,7 @@ STATICS = signatures(
         "datetime.fromtimestamp": ("timestamp:number tz:tz=None", DATETIME),
         "datetime.fromordinal": ("n:int", DATETIME),
         "datetime.strptime": ("date_string:str format:str", DATETIME),
-        "datetime.combine": ("date:date time:time", DATETIME),
+        "datetime.combine": ("date:date time:time tzinfo:keeptz", DATETIME),
         "time.fromisoformat": ("time_string:str", TIME),
         **{f"{name}.{attr}": ("", TEMPORALS[name]) for name, attr in CONSTANTS},
     }
@@ -140,7 +142,9 @@ METHODS = signatures(
         "datetime.date": ("", DATE),
         "datetime.time": ("", TIME),
         "datetime.timestamp": ("", FLOAT),
-        "datetime.astimezone": ("tz:tzreq", DATETIME),
+        "datetime.astimezone": ("tz:tz=None", DATETIME),
+        **{f"{name}.$tzinfo": ("", OptT(TZINFO)) for name in ("datetime", "time")},
+        **{f"{name}.${part}": ("", INT) for name in ("datetime", "time") for part in ZONE_PARTS},
         "datetime.utcoffset": ("", OptT(TIMEDELTA)),
         "datetime.dst": ("", OptT(TIMEDELTA)),
         "datetime.tzname": ("", OptT(STR)),
@@ -178,6 +182,11 @@ ORDER_OPS = {"Lt": "lt", "LtE": "le", "Gt": "gt", "GtE": "ge"}
 ORDERED_NAMES = frozenset(("date", "time", "datetime", "timedelta"))
 
 
+def zone_read(e: ast.AST, owner: Type) -> bool:
+    read = isinstance(e, ast.Attribute) and e.attr == "tzinfo" and isinstance(e.ctx, ast.Load)
+    return read and owner in (DATETIME, TIME)
+
+
 def kind_of(t: Type) -> str:
     return t.name if isinstance(t, NamedT) else getattr(t, "name", "")
 
@@ -196,7 +205,7 @@ def ordering(op: str, t: Type) -> str | None:
 
 
 def c_name(op: str) -> str:
-    return f"tt_dt_{op.replace('.', '_')}"
+    return f"tt_dt_{op.replace('.', '_').replace('$', '')}"
 
 
 def class_of(name: str, imported: frozenset[str]) -> str | None:
@@ -257,13 +266,20 @@ WRITTEN = {
 
 
 def optional_definitions(ctype: Callable[[Type], str], mangle: Callable[[Type], str]) -> list[str]:
-    delta, text = ctype(OptT(TIMEDELTA)), ctype(OptT(STR))
-    some_delta, some_text = (f"tt_some_{mangle(OptT(t))}" for t in (TIMEDELTA, STR))
+    delta, text, zone = (ctype(OptT(t)) for t in (TIMEDELTA, STR, TZINFO))
+    some_delta, some_text, some_zone = (f"tt_some_{mangle(OptT(t))}" for t in (TIMEDELTA, STR, TZINFO))
     return [
+        *(
+            f"static {zone} tt_dt_{name}_tzinfo(tt_N_{name} a, int line) {{\n"
+            f"    int64_t kind = tt_dt_{name}_tzkind(a, line);\n"
+            f"    if (!kind) return ({zone}){{0}};\n"
+            f"    return {some_zone}((tt_N_tzinfo){{kind, tt_dt_{name}_tzvalue(a, line)}});\n}}"
+            for name in ("datetime", "time")
+        ),
         f"static {delta} tt_dt_datetime_utcoffset(tt_N_datetime a, int line) {{\n"
         f"    return a.f8 ? {some_delta}(tt_dt_td_wide(a.f9, line)) : ({delta}){{0}};\n}}",
         f"static {delta} tt_dt_datetime_dst(tt_N_datetime a, int line) {{\n"
-        f"    if (!a.f10) return ({delta}){{0}};\n"
+        f"    if (!a.f10 || tt_zi_local(tt_zi_zone(a.f10))) return ({delta}){{0}};\n"
         f"    return {some_delta}(tt_dt_td_wide(tt_dt_tti(&a, a.f7)->dstoff * TT_DT_US_SEC, line));\n}}",
         f"static {text} tt_dt_datetime_tzname(tt_N_datetime a, int line) {{\n"
         "    char b[64];\n"

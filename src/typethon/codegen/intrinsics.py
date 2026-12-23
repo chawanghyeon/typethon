@@ -74,7 +74,7 @@ def number_constant(t: Type, v: object) -> str:
 
 TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.APPEND: "tt_push_{m}({0}, {1})",
-    Intrinsic.APPEND_LENT: "tt_push_{m}({0}, *{1})",
+    Intrinsic.APPEND_LENT: "tt_hold_{m}({0}, *{1})",
     Intrinsic.DICT_SET_LENT: "tt_set_lent_{m}({0}, {1}, *{2})",
     Intrinsic.POP: "tt_pop_{m}({0}, {line})",
     Intrinsic.POP_AT: "tt_pop_at_{m}({0}, {1}, ({0})->len ? TT_POP_RANGE : TT_POP_EMPTY, {line})",
@@ -178,6 +178,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     'tt_exit_ignored("generator didn\'t stop after throw()"))',
     Intrinsic.OPEN_READ: "tt_file_open({0}, 'r', {line})",
     Intrinsic.OPEN_READ_RAW: "tt_file_open({0}, 'R', {line})",
+    Intrinsic.OPEN_DECODING: "tt_file_open_decoding({0}, {1}, {2}, {line})",
     Intrinsic.OPEN_WRITE: "tt_file_open({0}, 'w', {line})",
     Intrinsic.OPEN_APPEND: "tt_file_open({0}, 'a', {line})",
     Intrinsic.OPEN_CREATE: "tt_file_open({0}, 'x', {line})",
@@ -195,6 +196,12 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.FILE_WRITE: "tt_file_write({0}, {1}, {line})",
     Intrinsic.FILE_CLOSE: "tt_file_close({0}, {line})",
     Intrinsic.FILE_FLUSH: "tt_file_flush({0}, {line})",
+    Intrinsic.FILE_NEXTLINE: "tt_file_nextline({0}, {line})",
+    Intrinsic.FILE_TELL: "tt_file_tell({0}, {line})",
+    Intrinsic.FILE_SEEK: "tt_file_seek({0}, {1}, 0, {line})",
+    Intrinsic.FILE_SEEK_FROM: "tt_file_seek({0}, {1}, {2}, {line})",
+    Intrinsic.FILE_TRUNCATE: "tt_file_truncate({0}, true, 0, {line})",
+    Intrinsic.FILE_TRUNCATE_TO: "tt_file_truncate({0}, false, {1}, {line})",
     Intrinsic.MODEL_DUMPS: "tt_model_dumps_{m}({0}, {1}, {2})",
     Intrinsic.SQLITE_PACK: "tt_sq_pack_{m}({0}, {line})",
     Intrinsic.SQLITE_PACKS: "tt_sq_packs_{m}({0}, {line})",
@@ -203,6 +210,8 @@ TEXT_OR_BYTES = (
     *(Intrinsic(name) for name in ("join", "strip", "lstrip", "rstrip")),
     *(Intrinsic(f"{name}_chars") for name in ("strip", "lstrip", "rstrip")),
     *(Intrinsic(name) for name in ("upper", "lower", "replace", "str_index", "str_slice", "str_step", "str_next")),
+    *(Intrinsic(name) for name in ("partition", "rpartition", "zfill")),
+    *(Intrinsic(f"{name}{suffix}") for name in ("ljust", "rjust", "center") for suffix in ("", "_space")),
 )
 
 
@@ -335,12 +344,11 @@ RANGED: dict[Intrinsic, str] = {
 
 
 def ranged_of(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int) -> str:
-    if types[0] == BYTES:
-        return f"tt_bytes_{intrinsic.value}({', '.join(args)})"
+    call = RANGED[intrinsic].replace("tt_str_found", "tt_bytes_found") if types[0] == BYTES else RANGED[intrinsic]
     start = args[2] if len(args) > 2 else "0"
     end = args[3] if len(args) > 3 else "INT64_MAX"
     items = f"({args[1]})->data, ({args[1]})->len" if isinstance(types[1], VarTupleT) else f"{args[1]}, 1"
-    return RANGED[intrinsic].format(*args, items=items, start=start, end=end, line=line)
+    return call.format(*args, items=items, start=start, end=end, line=line)
 
 
 def expandtabs_of(types: list[Type], args: list[str], line: int) -> str:
@@ -348,7 +356,11 @@ def expandtabs_of(types: list[Type], args: list[str], line: int) -> str:
 
 
 def splitlines_of(types: list[Type], args: list[str], line: int) -> str:
-    return f"tt_str_splitlines({args[0]}, {args[1] if len(args) > 1 else 'false'})"
+    return f"{text_prefix(types)}splitlines({args[0]}, {args[1] if len(args) > 1 else 'false'})"
+
+
+def text_prefix(types: list[Type]) -> str:
+    return "tt_bytes_" if types[0] == BYTES else "tt_str_"
 
 
 def translate_of(types: list[Type], args: list[str], line: int) -> str:
@@ -358,8 +370,7 @@ def translate_of(types: list[Type], args: list[str], line: int) -> str:
 def split_of(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int) -> str:
     sep = args[1] if len(types) > 1 and types[1] in TEXTS else "NULL"
     limit = args[-1] if types[-1] == INT and len(types) > 1 else "-1"
-    prefix = "tt_bytes_" if types[0] == BYTES else "tt_str_"
-    return f"{prefix}{intrinsic.value}({args[0]}, {sep}, {limit}, {line})"
+    return f"{text_prefix(types)}{intrinsic.value}({args[0]}, {sep}, {limit}, {line})"
 
 
 def dict_keys(d: str) -> str:

@@ -8,12 +8,14 @@ from functools import partial
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
+from typethon.middle.regex_compile import Regex
 from typethon.middle.web_model import DumpSpec, flag_masks, flag_words
 from typethon.models.aliases import refuse_elsewhere, substitute_aliases, take_aliases
 from typethon.models.annotated import annotated_hooks, changed_text_settings, keep_value
 from typethon.models.calls import RAW, FieldKeys, named_positionals, positional, raw_construct, schema_call
-from typethon.models.classes import check_arbitrary, keyed_field, plain_classes
+from typethon.models.classes import check_types, keyed_field, plain_classes
 from typethon.models.computed import computed_decl
+from typethon.models.details import attach_details, mark_detailed
 from typethon.models.extra import EXTRA_ATTRIBUTE, EXTRA_FIELD, allows, check_extra, extra_declaration, split_extras
 from typethon.models.fields import (
     ALIAS_GENERATORS,
@@ -42,7 +44,10 @@ from typethon.models.source import (
     SET_FIELD,
     helper_functions,
     init_function,
+    key_keywords,
     method_functions,
+    needs_given,
+    number_patterns,
     support,
     validated,
 )
@@ -52,6 +57,7 @@ from typethon.models.types import CONSTRAINED, Unconstrained
 from typethon.syntax.astutil import (
     call_args,
     called_method,
+    changes_part,
     classes_in,
     drop_empty_imports,
     field_name,
@@ -211,6 +217,7 @@ class Models:
     uses_json: bool = False
     fields_set: bool = False
     specs: list[DumpSpec] = field(default_factory=list)
+    patterns: list[Regex] = field(default_factory=list)
 
 
 @dataclass
@@ -329,7 +336,7 @@ class Scan(ast.NodeVisitor):
     def stored(self, targets: list[ast.expr]) -> None:
         for target in targets:
             for part in ast.walk(target):
-                if isinstance(part, ast.Attribute | ast.Subscript) and not isinstance(part.ctx, ast.Load):
+                if changes_part(part):
                     self.mutated.update(reached(part))
 
     def visit_Assign(self, node: ast.Assign) -> None:
@@ -432,7 +439,7 @@ def validator_mode(call: ast.Call) -> str:
             )
     if mode not in MODEL_MODES:
         message = f"a `{mode}` validator gets the raw input, of any type, which typethon cannot name"
-        raise error_at(call, Code.UNSUPPORTED_SYNTAX, message)
+        raise error_at(call, Code.UNSUPPORTED_SYNTAX, message, help_only("write a `before` or an `after` validator"))
     return mode
 
 
@@ -499,7 +506,8 @@ def read_model_validator(item: ast.FunctionDef, call: ast.Call | None) -> None:
         message = (
             'only `@model_validator(mode="after")` is supported; the other modes get the raw input, a `dict[str, Any]`'
         )
-        raise error_at(call or item, Code.UNSUPPORTED_SYNTAX, message)
+        fix = help_only("change one value in a `before` `field_validator`, or check the fields in an `after` one")
+        raise error_at(call or item, Code.UNSUPPORTED_SYNTAX, message, fix)
     if len(item.args.args) != 1 or item.args.args[0].arg != "self" or len(item.decorator_list) != 1:
         raise error_at(
             item, Code.INVALID_CLASS_DEFINITION, "an `after` model validator is a method that takes only `self`"
@@ -705,7 +713,7 @@ def declare(
 
 def fill_defaults(node: ast.Call, decl: ModelDecl) -> None:
     given = {kw.arg for kw in node.keywords}
-    if decl.model_validators or decl.tracked:
+    if needs_given(decl):
         masks = flag_masks(GIVEN, [f.name in given for f in decl.fields])
         node.keywords += [placed(ast.keyword(w, placed(ast.Constant(m), node)), node) for w, m in masks.items()]
     for f in decl.fields:
@@ -749,11 +757,8 @@ def construct(node: ast.Call, decl: ModelDecl) -> None:
         if kw.arg == EXTRA_FIELD and allows(decl):
             continue
         target = keyed_field(decl, kw)
+        node.keywords += key_keywords(decl, target, kw)
         kw.arg, kw.value = target.name, fitted(kw.value, target)
-    checked = [f.name for f in decl.fields if f.pattern is not None and not any(k.arg == RAW for k in node.keywords)]
-    if checked:
-        message = f"`{checked[0]}` has a `pattern`, which typethon checks only when a model is read from JSON"
-        raise error_at(node, Code.INVALID_CALL, message)
     fill_defaults(node, decl)
 
 
@@ -960,7 +965,7 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool = False) -
     plain = plain_classes(tree, decls)
     for decl in decls.values():
         with errors.within():
-            check_arbitrary(decl, plain)
+            check_types(decl, plain)
     with errors.within():
         refuse_elsewhere(tree, aliases)
     if "model_fields" in scan.used:
@@ -971,7 +976,8 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool = False) -
     enums = {
         n.name for n in tree.body if isinstance(n, ast.ClassDef) and any(named_base(b) in ENUM_BASES for b in n.bases)
     }
-    unlike = diverging(decls, enums)
+    unlike, patterns = diverging(decls, enums), number_patterns(decls.values(), errors)
+    detailed = mark_detailed(tree, decls.values())
     for decl in decls.values():
         with errors.within():
             lower_class(decl, scan, decl.name in unlike, decls)
@@ -984,9 +990,9 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool = False) -
     if first is not None:
         add_support(tree, first, scan.used, settings)
     replace_adapters(tree, adapters, lambda a: mentions(a, (*DIVERGES, *enums, *unlike)))
+    attach_details(tree, detailed)
     drop_annotated(tree)
-    uses_json = bool(adapters) or settings or (bool(decls) and bool(scan.used & set(JSON_METHODS)))
-    uses_json = uses_json or any(allows(d) for d in decls.values())
-    return Models(
-        decls, "exclude_defaults" in scan.keywords, uses_json, "model_fields_set" in scan.used, list(sites.specs)
-    )
+    dumped = bool(decls) and bool(scan.used & set(JSON_METHODS))
+    uses_json = detailed or bool(adapters) or settings or dumped or any(map(allows, decls.values()))
+    drops, fields_set = "exclude_defaults" in scan.keywords, "model_fields_set" in scan.used
+    return Models(decls, drops, uses_json, fields_set, list(sites.specs), patterns)

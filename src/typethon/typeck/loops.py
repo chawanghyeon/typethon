@@ -206,8 +206,11 @@ class Loops(Collector):
         return kind, elem
 
     def copies_each(self, s: ast.For, elem: Type) -> bool:
-        var = self.variable(s.target)[1] if isinstance(s.target, ast.Name) else None
+        assert isinstance(s.target, ast.Name)
+        func, var = self.variable(s.target)
         if var is not None and var.kind is Kind.LOCAL and var.type == elem:
+            return True
+        if self.module.modes.takes(func.name, self.bindings.key(s.target)):
             return True
         paused = self.current().coroutine and any(isinstance(n, ast.Await) for b in s.body for n in ast.walk(b))
         return paused and type(self.types.get(s.iter)) is ListT
@@ -215,6 +218,8 @@ class Loops(Collector):
     def fresh_list(self, it: ast.expr) -> bool:
         if type(self.types.get(it)) is not ListT:
             return False
+        if it in self.opened_reads:
+            return True
         if isinstance(it, ast.List | ast.Tuple | ast.ListComp):
             return it not in self.comprehensions or self.comprehensions[it][0] not in self.lent_gathers
         callee = self.called_function(it)

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, InternalError, error_at, help_only
 from typethon.middle.natives import built, made_name
+from typethon.syntax.arguments import given_arguments
 from typethon.syntax.astutil import (
     after_imports,
     assigned_name,
@@ -19,7 +20,7 @@ from typethon.syntax.astutil import (
     starred,
     string_literal,
 )
-from typethon.syntax.import_forms import given_arguments, imports_module, module_reads, plain_import, unfold_imports
+from typethon.syntax.import_forms import imports_module, module_reads, plain_import, unfold_imports
 
 MODULE = "struct"
 NAMES = ("pack", "unpack", "unpack_from", "iter_unpack", "calcsize", "Struct", "error")

@@ -44,8 +44,9 @@ file of each error. A web program of several files is a folder `tests/web/NAME/`
   line, extension modules, stubs and wheels, `tests/server/` web programs and the network and JSON runtime,
   `tests/suites/` the folders of programs, the benchmarks and the random programs, and `tests/repo/` the repository's own
   rules. `tests/support/native.py` (building and running a program natively and under CPython),
-  `tests/support/web_client.py` (starting servers and sending them requests), `tests/fuzz/` and `tests/conftest.py` are
-  the only helpers.
+  `tests/support/web_client.py` (starting servers and sending them requests),
+  `tests/support/http_harness.py` (the HTTP server of the runtime over a small C application), `tests/fuzz/` and
+  `tests/conftest.py` are the only helpers.
 - A bug fix starts with a failing `tests/ui` or `tests/run` case.
 
 ## Checks

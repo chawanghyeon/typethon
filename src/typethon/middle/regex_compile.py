@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from functools import cache
 from importlib import import_module
+from math import prod
 from types import ModuleType
 from typing import Protocol, cast
 
@@ -38,6 +39,7 @@ PARSER: ModuleType = import_module("re._parser")
 CASEFIX: ModuleType = import_module("re._casefix")
 SRE: ModuleType = import_module("_sre")
 MAXREPEAT: int = import_module("re._constants").MAXREPEAT
+MAXGROUPS: int = PARSER.MAXGROUPS
 EXTRA_CASES: dict[int, tuple[int, ...]] = CASEFIX._EXTRA_CASES
 
 IGNORECASE, MULTILINE, DOTALL = int(re.IGNORECASE), int(re.MULTILINE), int(re.DOTALL)
@@ -46,9 +48,9 @@ FLAG_BITS = IGNORECASE | MULTILINE | DOTALL | UNICODE | VERBOSE | ASCII
 TYPE_FLAGS = UNICODE | ASCII
 
 MATCH, CHAR, ANY, ANY_ALL, SET, SPLIT, JMP, AT, MARK = range(9)
-REPEAT, MAX_UNTIL, MIN_UNTIL, REP1_MAX, REP1_MIN, BACKREF, COND, ASSERT, ATOMIC, END, FAIL = range(9, 20)
-HEAD = 4
-MEMO, EMPTY_BOUNDARY = 1, 2
+REPEAT, MAX_UNTIL, MIN_UNTIL, REP1_MAX, REP1_MIN, BACKREF, COND, ASSERT, ATOMIC, END, FAIL, SEEN = range(9, 21)
+HEAD = 5
+EMPTY_BOUNDARY = 1
 LITERAL_ITEM, CATEGORY_ITEM = 0, 1
 CATEGORY_BASE = {
     "CATEGORY_DIGIT": 0,
@@ -72,8 +74,11 @@ WORD_ANCHORS = {"AT_BOUNDARY": (BOUNDARY, BOUNDARY_ASCII), "AT_NON_BOUNDARY": (N
 MAX_REPEAT = 1000
 MAX_COUNT = 2**31 - 2
 MAX_WORDS = 100000
+MAX_STATES = 2**31 - 1
 CASED_LIMIT = 0x1F000
 ASCII_LIMIT = 128
+RUN_TIME_COMPILER = "$re_compiled_text"
+RUN_TIME_PATTERN = "RePattern.scan"
 TEMPLATE_ERRORS = (re.error, IndexError, ValueError)
 
 
@@ -85,6 +90,7 @@ class Regex:
     flags: int = 0
     groups: int = 0
     names: tuple[str, ...] = ("",)
+    linear: tuple[int, ...] = ()
 
 
 @cache
@@ -136,6 +142,21 @@ def fold_ranges(ranges: list[tuple[int, int]], ascii_only: bool) -> list[tuple[i
     return merged(sorted(spread)) + plain
 
 
+@cache
+def cased_ranges() -> list[tuple[int, int]]:
+    return merged([c for c in range(CASED_LIMIT) if SRE.unicode_iscased(c)])
+
+
+@cache
+def case_partners() -> list[tuple[int, int]]:
+    spread = lowered_from(False)
+    found: list[tuple[int, int]] = []
+    for c, low in enumerate(lowered(False)):
+        same = grown({low, *EXTRA_CASES.get(low, ())}, spread) - {c}
+        found += [(c, other) for other in sorted(same)]
+    return found
+
+
 def subpattern(argument: object) -> tuple[int | None, int, int, Iterable[Item]]:
     return cast(tuple[int | None, int, int, Iterable[Item]], argument)
 
@@ -147,10 +168,14 @@ def combined(flags: int, added: int, removed: int) -> int:
 
 
 class Emitter:
-    def __init__(self, node: ast.AST, pattern: str, rust: bool) -> None:
+    def __init__(self, node: ast.AST, pattern: str, rust: bool, linear: bool = False) -> None:
         self.node = node
         self.pattern = pattern
         self.rust = rust
+        self.linear = linear
+        self.tied = False
+        self.around: list[tuple[int, int, int]] = []
+        self.states = 0
         self.code: list[int] = [0] * HEAD
         self.loops = 0
         self.unicode = False
@@ -161,14 +186,22 @@ class Emitter:
         )
 
     def python_only(self, what: str) -> None:
+        self.tied = True
         if self.rust:
             raise self.unsupported(what)
 
     def emit(self, *words: int) -> int:
         at = len(self.code)
         self.code.extend(words)
-        if len(self.code) > MAX_WORDS:
+        if len(self.code) > MAX_WORDS and not self.linear:
             raise self.unsupported("more than it can be compiled to")
+        return at
+
+    def remember(self) -> int:
+        at = len(self.code)
+        if self.linear:
+            self.emit(SEEN, self.states, len(self.around), *(word for loop in self.around for word in loop))
+            self.states += prod((most + 1) * (1 + empty) for _, most, empty in self.around)
         return at
 
     def items(self, body: Iterable[Item], flags: int) -> None:
@@ -260,6 +293,7 @@ class Emitter:
     def op_BRANCH(self, argument: object, flags: int) -> None:
         _, branches = cast(tuple[object, list[Iterable[Item]]], argument)
         jumps: list[int] = []
+        self.remember()
         for k, branch in enumerate(branches):
             split = -1 if k == len(branches) - 1 else self.emit(SPLIT, 0, 0)
             self.items(branch, flags)
@@ -322,15 +356,19 @@ class Emitter:
 
     def counted(self, low: int, high: int, body: Iterable[Item], flags: int, greedy: bool) -> None:
         items = list(body)
-        unit = self.unit(items, flags)
+        unit = None if self.linear else self.unit(items, flags)
         if unit is not None:
             self.emit(REP1_MAX if greedy else REP1_MIN, low, high, len(unit), *unit)
             return
         loop = self.loops
         self.loops += 1
         start = self.emit(REPEAT, loop, low, high, 0)
+        empty = int(cast(Body, body).getwidth()[0] == 0)
+        self.around.append((loop, low if high < 0 else high, empty))
         self.items(items, flags)
-        self.code[start + 4] = self.emit(MAX_UNTIL if greedy else MIN_UNTIL, loop, low, high, start + 5)
+        self.code[start + 4] = self.remember()
+        self.around.pop()
+        self.emit(MAX_UNTIL if greedy else MIN_UNTIL, loop, low, high, start + 5)
 
     def op_MAX_REPEAT(self, argument: object, flags: int) -> None:
         self.repeat(argument, flags, True)
@@ -404,6 +442,23 @@ def parse_pattern(pattern: str, node: ast.AST, flags: int) -> Body:
         ) from None
 
 
+def finished(emitter: Emitter, groups: int) -> tuple[int, ...]:
+    emitter.emit(MATCH)
+    boundary = EMPTY_BOUNDARY if emitter.rust or sys.version_info >= (3, 14) else 0
+    code = emitter.code
+    code[:HEAD] = [len(code), 2 * groups, emitter.loops, boundary, (emitter.states + 7) // 8]
+    return tuple(code)
+
+
+def linear_code(parsed: Body, first: Emitter) -> tuple[int, ...]:
+    if first.rust or first.tied:
+        return ()
+    emitter = Emitter(first.node, first.pattern, False, linear=True)
+    emitter.items(parsed, parsed.state.flags)
+    fits = 0 < emitter.states <= MAX_STATES and len(emitter.code) <= MAX_WORDS
+    return finished(emitter, parsed.state.groups) if fits else ()
+
+
 def compile_regex(pattern: str, node: ast.AST, flags: int = 0, rust: bool = True) -> Regex:
     parsed = parse_pattern(pattern, node, flags)
     state = parsed.state
@@ -411,18 +466,11 @@ def compile_regex(pattern: str, node: ast.AST, flags: int = 0, rust: bool = True
     if rust and state.flags & ~UNICODE:
         raise emitter.unsupported("flags")
     emitter.items(parsed, state.flags)
-    emitter.emit(MATCH)
     names = [""] * state.groups
     for name, index in state.groupdict.items():
         names[index] = name
-    code = emitter.code
-    code[:HEAD] = [
-        len(code),
-        2 * state.groups,
-        emitter.loops,
-        (MEMO if rust else 0) | (EMPTY_BOUNDARY if rust or sys.version_info >= (3, 14) else 0),
-    ]
-    return Regex(tuple(code), emitter.unicode, pattern, state.flags, state.groups - 1, tuple(names))
+    code, linear = finished(emitter, state.groups), linear_code(parsed, emitter)
+    return Regex(code, emitter.unicode, pattern, state.flags, state.groups - 1, tuple(names), linear)
 
 
 def template_parts(parsed: object) -> tuple[list[str], list[int]]:

@@ -6,8 +6,7 @@ from typethon.diagnostics.errors import Applicability, Edit, Fix, Span, error_at
 from typethon.middle.types import NAME_EMAIL
 from typethon.middle.url_types import base_of
 from typethon.models.fields import FieldDecl, ModelDecl
-from typethon.models.source import field_lines
-from typethon.syntax.astutil import named
+from typethon.syntax.astutil import every_arg, field_name, named, names_within
 
 
 def plain_classes(tree: ast.Module, models: Collection[str]) -> set[str]:
@@ -22,7 +21,34 @@ def plain_classes(tree: ast.Module, models: Collection[str]) -> set[str]:
     return found
 
 
-def check_arbitrary(decl: ModelDecl, plain: set[str]) -> None:
+def body_annotations(item: ast.stmt) -> list[ast.expr]:
+    if isinstance(item, ast.AnnAssign):
+        return [item.annotation]
+    if not isinstance(item, ast.FunctionDef):
+        return []
+    given = [*(arg.annotation for arg in every_arg(item)), item.returns]
+    return [annotation for annotation in given if annotation is not None]
+
+
+def check_shadowed(decl: ModelDecl) -> None:
+    bound: set[str] = set()
+    for item in decl.node.body:
+        if isinstance(item, ast.AnnAssign) and item.value is not None:
+            bound.add(field_name(item))
+        for annotation in body_annotations(item):
+            for part in names_within(annotation):
+                if part.id in bound:
+                    raise error_at(
+                        part,
+                        Code.INVALID_CLASS_DEFINITION,
+                        f"the class sets `{part.id}` to the default of its field, so CPython reads that value here "
+                        "and not the type",
+                        help_only("give the type another name before the class, or give the field an `alias`"),
+                    )
+
+
+def check_types(decl: ModelDecl, plain: set[str]) -> None:
+    check_shadowed(decl)
     if decl.config.arbitrary_types_allowed or not plain:
         return
     for f in decl.fields:
@@ -35,17 +61,10 @@ def check_arbitrary(decl: ModelDecl, plain: set[str]) -> None:
                 raise error_at(f.node, Code.INVALID_CLASS_DEFINITION, message, help_only("add it to `model_config`"))
 
 
-def named_in_errors(decl: ModelDecl, f: FieldDecl, kw: ast.keyword) -> None:
-    if kw.arg in f.choices and kw.arg != f.alias and (decl.model_validators or field_lines(decl, f, 0)):
-        message = f"`{f.name}` is checked, and pydantic names the key given in its error; write `{f.alias}=`"
-        raise error_at(kw.value, Code.INVALID_ARGUMENTS, message)
-
-
 def keyed_field(decl: ModelDecl, kw: ast.keyword) -> FieldDecl:
     key = kw.arg
     for f in decl.fields:
         if f.takes_key(key, decl.config.populate_by_name):
-            named_in_errors(decl, f, kw)
             return f
         if f.name == key:
             span = Span(kw.lineno, kw.col_offset, kw.lineno, kw.col_offset + len(f.name))

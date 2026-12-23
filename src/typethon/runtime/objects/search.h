@@ -80,7 +80,7 @@ static int64_t tt_str_rfind(tt_str *s, tt_str *sub) {
 }
 
 static bool tt_str_window(tt_str *s, int64_t start, int64_t end, tt_str *view, int64_t *first) {
-    int64_t n = tt_str_len(s);
+    int64_t n = s->chars;
     if (end > n) end = n;
     else if (end < 0) end = end + n < 0 ? 0 : end + n;
     if (start < 0) start = start + n < 0 ? 0 : start + n;
@@ -126,7 +126,7 @@ static int64_t tt_str_found(int64_t k, int line) {
 }
 
 static int64_t tt_str_count(tt_str *s, tt_str *sub) {
-    if (sub->len == 0) return tt_str_len(s) + 1;
+    if (sub->len == 0) return s->chars + 1;
     tt_needle nd = tt_needle_of(sub);
     int64_t n = 0, k = 0;
     while ((k = tt_needle_find(&nd, s, k)) >= 0) {

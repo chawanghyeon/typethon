@@ -41,6 +41,7 @@ from typethon.items import Items
 from typethon.lowering.keywords import lower_keywords
 from typethon.lowering.lower import functions, lower_module
 from typethon.lowering.stores import Stores
+from typethon.lowering.unpacking import Reads
 from typethon.lowering.walks import walk_parameters
 from typethon.middle.modes import Modes
 from typethon.middle.program import Fresh, Program
@@ -57,6 +58,7 @@ from typethon.models.schemas import fill_schemas
 from typethon.models.typed_dicts import lower_typed_dicts
 from typethon.models.url_prelude import lower_urls
 from typethon.models.web import check_schema_names, finish_models
+from typethon.resolve.constant_arguments import fold_constant_arguments
 from typethon.resolve.project import Joined, Origin, join, module_origin, parse, restored_c
 from typethon.resolve.resolve import resolve_module
 from typethon.stdlib.argparse.lower import lower_argparse
@@ -67,11 +69,13 @@ from typethon.stdlib.auth.hashing import expand_imports
 from typethon.stdlib.auth.imports import lower_auth
 from typethon.stdlib.http.client import collect_http
 from typethon.stdlib.library import include_library
+from typethon.stdlib.os_forms import lower_os
 from typethon.stdlib.random_objects import lower_random
 from typethon.stdlib.re.module import lower_re
+from typethon.stdlib.signals import lower_signals
 from typethon.stdlib.sql.sqlite import collect_sqlite
 from typethon.stdlib.sql.sqlmodel import lower_sqlmodel
-from typethon.syntax.astutil import CoroutineNodes
+from typethon.syntax.astutil import CoroutineNodes, definition_names
 from typethon.typeck.check import check_types
 from typethon.validate.function_rules import check_function_rules
 from typethon.validate.syntax import (
@@ -130,6 +134,7 @@ def library_stages(tree: ast.Module, errors: Diagnostics, executable: bool) -> b
         drop_tests(tree)
     unalias_pydantic(tree, errors)
     expand_module_names(tree, errors)
+    fold_constant_arguments(tree)
     routed_dataclasses(tree, errors)
     expand_decorators(tree, errors)
     lower_context_forms(tree)
@@ -139,6 +144,8 @@ def library_stages(tree: ast.Module, errors: Diagnostics, executable: bool) -> b
     lower_total_ordering(tree)
     lower_argparse(tree, errors)
     lower_random(tree, errors)
+    lower_os(tree, errors)
+    lower_signals(tree, errors)
     http = collect_http(tree, errors, executable)
     include_library(tree, errors, executable)
     expand_imports(tree)
@@ -175,11 +182,11 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     check_function_rules(module, errors)
     module.modes = modes
     fresh = Fresh()
-    stores = Stores(fresh, modes.reread - modes.moved)
+    stores = Stores(fresh, modes.reread - modes.moved, Reads((), modes.computed))
     for func in functions(module):
         stores.settle(func.body)
         walk_parameters(func, fresh)
-    lowered = lower_module(module, fresh, errors)
+    lowered = lower_module(module, fresh, errors, stores.reads.doubled)
     lifted = [f.node for f in lowered.lifted.values()]
     resolved = resolve_module([*functions(module), *lifted], fresh, errors)
     prog = check_types(module, lowered, resolved, fresh, errors)
@@ -213,14 +220,17 @@ def front_end(
         joined = join(parse(source), source, origin, errors, executable)
         items = items or Items(joined.tree)
         joined.tree.body = [node for i, node in enumerate(joined.tree.body) if i not in dropped]
+        written = definition_names(ast.walk(joined.tree))
         try:
             prog = stages(joined, items.gone(dropped), errors, executable, modes)
+            prog.written = written
             errors.forget(items.follow_ups(errors.localized(), dropped))
             return prog
         except CompileError as e:
             errors.record(e)
             errors.forget(items.follow_ups(errors.localized(), dropped))
-            more = items.doomed(errors.since_restart(), dropped) if modes.size == known else None
+            found = errors.since_restart()
+            more = items.doomed(found, dropped, errors.refused) if modes.size == known else None
             if more is None:
                 raise errors.failure() from None
             dropped = more
@@ -247,17 +257,22 @@ def checked_bodies(
     return prog, bodies, errors
 
 
-def lower(source: str, executable: bool = True, origin: Origin | None = None) -> tuple[Program, list[Body]]:
+def accepted(source: str, executable: bool = True, origin: Origin | None = None) -> tuple[Program, list[Body]]:
     with written_names_only(source):
         prog, bodies, errors = checked_bodies(source, executable, Modes(), origin)
         errors.finish()
+    return prog, bodies
+
+
+def lower(source: str, executable: bool = True, origin: Origin | None = None) -> tuple[Program, list[Body]]:
+    prog, bodies = accepted(source, executable, origin)
     remove_proved_checks(bodies, prog.fields())
     elaborate_drops(bodies, prog.fields())
     return prog, bodies
 
 
 def check(source: str, origin: Origin | None = None) -> Program:
-    return deep(lambda: lower(source, origin=origin))[0]
+    return deep(lambda: accepted(source, origin=origin))[0]
 
 
 def check_module(source: str, origin: Origin | None = None) -> Program:
@@ -323,10 +338,13 @@ def extension_paths(out: Path) -> list[Path]:
     return [out.with_name(f"{stem}.c"), out.with_name(f"{stem}.pyi"), out]
 
 
+MACOS_MINIMUM = (10, 13)
+
+
 def macos_target() -> tuple[int, int]:
     target = sysconfig.get_config_var("MACOSX_DEPLOYMENT_TARGET")
     given = [int(part) for part in f"{target}.0".split(".")[:2]]
-    major, minor = max((given[0], given[1]), (11, 0) if platform.machine() == "arm64" else (0, 0))
+    major, minor = max((given[0], given[1]), (11, 0) if platform.machine() == "arm64" else MACOS_MINIMUM)
     return (major, minor) if major < 11 else (major, 0)
 
 

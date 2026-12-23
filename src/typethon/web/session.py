@@ -1,5 +1,5 @@
 import ast
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
@@ -189,9 +189,10 @@ def ttw__session_close(
 
 @dataclass(frozen=True)
 class SessionPlan:
-    secret: str
+    key: str
     cookie: str
-    max_age: int | None
+    age: str
+    limited: str
     prefix: str
     suffix: str
     cleared: str
@@ -204,28 +205,30 @@ def cookie_flags(same_site: str, secure: bool, domain: str | None, partitioned: 
     return flags + ("; partitioned" if partitioned else "")
 
 
-def session_plan(secret: str, cookie: str, max_age: int | None, path: str, flags: str) -> SessionPlan:
+def session_plan(key: str, cookie: str, max_age: int | None, path: str, flags: str) -> SessionPlan:
     age = f"Max-Age={max_age}; " if max_age is not None else ""
     return SessionPlan(
-        secret,
-        cookie,
-        max_age,
-        f"{cookie}=",
-        f"; path={path}; {age}{flags}",
-        f"{cookie}=null; path={path}; {EXPIRED}; {flags}",
+        key,
+        repr(cookie),
+        str(max_age if max_age is not None else 0),
+        str(max_age is not None),
+        repr(f"{cookie}="),
+        repr(f"; path={path}; {age}{flags}"),
+        repr(f"{cookie}=null; path={path}; {EXPIRED}; {flags}"),
     )
 
 
+def held_session(held: str) -> SessionPlan:
+    return SessionPlan(*(f"{held}.{part.name}" for part in fields(SessionPlan)))
+
+
 def session_lines(head: str, following: str, plan: SessionPlan) -> list[str]:
-    limited = plan.max_age is not None
-    age = plan.max_age if plan.max_age is not None else 0
-    strings = f"{plan.prefix!r}, {plan.suffix!r}, {plan.cleared!r}"
     return [
         head,
-        f"    key = ttw__session_key({plan.secret})",
-        f"    opened = ttw__session_open(request, key, {plan.cookie!r}, {age}, {limited})",
+        f"    key = {plan.key}",
+        f"    opened = ttw__session_open(request, key, {plan.cookie}, {plan.age}, {plan.limited})",
         f"    response = await {following}(request)",
-        f"    ttw__session_close(request, response, key, opened, {strings})",
+        f"    ttw__session_close(request, response, key, opened, {plan.prefix}, {plan.suffix}, {plan.cleared})",
         "    return response",
     ]
 

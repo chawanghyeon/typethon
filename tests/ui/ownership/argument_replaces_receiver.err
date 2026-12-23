@@ -1,0 +1,15 @@
+error[borrow-conflict]: this gives `self.stack` another value while this statement still uses the one it holds
+  --> argument_replaces_receiver.py:24:27
+   |
+24 |         self.stack.append(self.reset())
+   |                           ^^^^^^^^^^^^
+   = help: work out the index, key or value in a local first
+
+error[borrow-conflict]: `self` is passed as inout and also passed again in this call
+  --> argument_replaces_receiver.py:27:9
+   |
+27 |         self.show(self.items[0])
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: pass a copy: `copy.deepcopy(self.items[0])` (unsafe fix)
+
+2 errors

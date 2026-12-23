@@ -10,18 +10,18 @@ error[borrow-conflict]: cannot change `d` while its item `d['a']` waits for an i
 37 |     found = d["a"].get("x", dropped(d))
    |                             ^^^^^^^^^^
 
-error[borrow-conflict]: this gives `XS` another value while an item of the one it holds is looked up
+error[borrow-conflict]: this gives `XS` another value while this statement still uses the one it holds
   --> lookup_receiver_changed.py:42:14
    |
 42 |     print(XS[swap_in()])
    |              ^^^^^^^^^
-   = help: work out the index or key in a local first
+   = help: work out the index, key or value in a local first
 
-error[borrow-conflict]: this gives `TABLE` another value while an item of the one it holds is looked up
+error[borrow-conflict]: this gives `TABLE` another value while this statement still uses the one it holds
   --> lookup_receiver_changed.py:46:21
    |
 46 |     print(TABLE.get(retable()))
    |                     ^^^^^^^^^
-   = help: work out the index or key in a local first
+   = help: work out the index, key or value in a local first
 
 4 errors

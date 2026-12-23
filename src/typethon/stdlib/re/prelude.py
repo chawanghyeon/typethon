@@ -1,18 +1,68 @@
 from typethon.middle.natives import Native
-from typethon.middle.types import INT, STR, ListT
+from typethon.middle.types import BYTES, INT, STR, ListT
 
 NATIVES = {
     "rx_scan": (Native((INT, STR, INT, INT, INT, INT), ListT(INT), "tt_rx_scan"),),
     "rx_info": (Native((INT, INT), INT, "tt_rx_info"),),
     "rx_text": (Native((INT, INT, INT), STR, "tt_rx_text"),),
     "rx_group": (Native((INT, STR), INT, "tt_rx_group"),),
+    "rx_compile": (Native((STR, INT), BYTES, "tt_rx_compile"),),
+    "rx_problem": (Native((BYTES,), STR, "tt_rx_problem"),),
+    "rx_place": (Native((BYTES,), INT, "tt_rx_place"),),
+    "rx_run_made": (Native((BYTES, STR, INT, INT, INT, INT), ListT(INT), "tt_rx_run_made"),),
+    "rx_made_info": (Native((BYTES, INT), INT, "tt_rx_made_info"),),
+    "rx_made_text": (Native((BYTES, INT), STR, "tt_rx_made_text"),),
 }
 IMPORTS = "from collections.abc import Callable, Iterator\nfrom typethon import own\n"
 LAST = 9223372036854775807
-PRELUDE = r"""
+ROWS = """
+
+def ttw__re_findall{count}(pid: int, string: str, pos: int, endpos: int) -> list[{row}]:
+    found: list[{row}] = []
+    for parts in ttw__re_findalln(pid, string, pos, endpos):
+        found.append(({parts}))
+    return found
+"""
+ERROR = """
 class ReError(Exception):
     pass
+"""
+PATTERN = """
 
+class RePattern:
+    def __init__(self, pid: int) -> None:
+        self.pid = pid
+
+    @property
+    def pattern(self) -> str:
+        return ttw__native_rx_text(self.pid, 0, 0)
+
+    @property
+    def groups(self) -> int:
+        return ttw__native_rx_info(self.pid, 0)
+
+    @property
+    def flags(self) -> int:
+        return ttw__native_rx_info(self.pid, 1)
+
+    def match(self, string: str, pos: int = 0, endpos: int = 9223372036854775807) -> ReMatch | None:
+        return ttw__re_first(self.pid, string, pos, endpos, 0)
+
+    def fullmatch(self, string: str, pos: int = 0, endpos: int = 9223372036854775807) -> ReMatch | None:
+        return ttw__re_first(self.pid, string, pos, endpos, 1)
+
+    def search(self, string: str, pos: int = 0, endpos: int = 9223372036854775807) -> ReMatch | None:
+        return ttw__re_first(self.pid, string, pos, endpos, 2)
+
+    def finditer(self, string: str, pos: int = 0, endpos: int = 9223372036854775807) -> Iterator[ReMatch]:
+        spans = ttw__native_rx_scan(self.pid, string, pos, endpos, 3, 0)
+        stride = 2 * ttw__native_rx_info(self.pid, 0) + 3
+        at = 0
+        while at < len(spans):
+            yield ttw__re_made(self.pid, string, spans, at)
+            at += stride
+"""
+PRELUDE = r"""
 
 class ReMatch:
     def __init__(self, pid: int, spans: own[list[int]], texts: own[list[str]], last: int) -> None:
@@ -22,15 +72,25 @@ class ReMatch:
         self.last = last
 
     def slot(self, which: int) -> int:
-        if which < 0 or which >= len(self.texts):
+        if which < 0 or which >= len(self.spans) // 2:
             raise IndexError("no such group")
         return which
 
+    def name_of(self, which: int) -> str:
+        if self.pid >= 0:
+            return ttw__native_rx_text(self.pid, 1, which)
+        return str(self.texts[len(self.spans) // 2 + which])
+
     def named(self, name: str) -> int:
-        k = ttw__native_rx_group(self.pid, name)
-        if k < 0:
-            raise IndexError("no such group")
-        return k
+        if self.pid >= 0:
+            k = ttw__native_rx_group(self.pid, name)
+            if k > 0:
+                return k
+        elif name != "":
+            for i in range(1, len(self.spans) // 2):
+                if self.name_of(i) == name:
+                    return i
+        raise IndexError("no such group")
 
     def group(self, which: int = 0) -> str | None:
         k = self.slot(which)
@@ -41,6 +101,28 @@ class ReMatch:
     def whole(self) -> str:
         return str(self.texts[0])
 
+    def taken(self, which: int) -> str:
+        return str(self.texts[which])
+
+    def group_or(self, which: int, default: str) -> str:
+        if self.spans[2 * which] < 0:
+            return str(default)
+        return str(self.texts[which])
+
+    def all_groups(self) -> tuple[str, ...]:
+        found: list[str] = []
+        for k in range(1, len(self.texts)):
+            found.append(str(self.texts[k]))
+        return tuple(found)
+
+    def all_named(self) -> dict[str, str]:
+        found: dict[str, str] = {}
+        for k in range(1, len(self.texts)):
+            name = ttw__native_rx_text(self.pid, 1, k)
+            if name != "":
+                found[name] = str(self.texts[k])
+        return found
+
     def group_named(self, name: str) -> str | None:
         return self.group(self.named(name))
 
@@ -49,7 +131,7 @@ class ReMatch:
 
     def groups(self, default: str | None = None) -> tuple[str | None, ...]:
         found: list[str | None] = []
-        for k in range(1, len(self.texts)):
+        for k in range(1, len(self.spans) // 2):
             if self.spans[2 * k] < 0:
                 found.append(default)
             else:
@@ -58,8 +140,8 @@ class ReMatch:
 
     def groupdict(self, default: str | None = None) -> dict[str, str | None]:
         found: dict[str, str | None] = {}
-        for k in range(1, len(self.texts)):
-            name = ttw__native_rx_text(self.pid, 1, k)
+        for k in range(1, len(self.spans) // 2):
+            name = self.name_of(k)
             if name != "":
                 if self.spans[2 * k] < 0:
                     found[name] = default
@@ -96,7 +178,7 @@ class ReMatch:
     def lastgroup(self) -> str | None:
         if self.last < 0:
             return None
-        name = ttw__native_rx_text(self.pid, 1, self.last)
+        name = self.name_of(self.last)
         if name == "":
             return None
         return name
@@ -105,8 +187,7 @@ class ReMatch:
         return f"<re.Match object; span=({self.spans[0]}, {self.spans[1]}), match={repr(self.texts[0])[:50]}>"
 
 
-def ttw__re_made(pid: int, string: str, spans: list[int], at: int) -> ReMatch:
-    count = ttw__native_rx_info(pid, 0) + 1
+def ttw__re_match(pid: int, count: int, string: str, spans: list[int], at: int) -> ReMatch:
     marks: list[int] = []
     texts: list[str] = []
     for k in range(count):
@@ -123,6 +204,10 @@ def ttw__re_made(pid: int, string: str, spans: list[int], at: int) -> ReMatch:
     return ReMatch(pid, marks, texts, spans[at + 2 * count])
 
 
+def ttw__re_made(pid: int, string: str, spans: list[int], at: int) -> ReMatch:
+    return ttw__re_match(pid, ttw__native_rx_info(pid, 0) + 1, string, spans, at)
+
+
 def ttw__re_first(pid: int, string: str, pos: int, endpos: int, mode: int) -> ReMatch | None:
     spans = ttw__native_rx_scan(pid, string, pos, endpos, mode, 1)
     if len(spans) == 0:
@@ -137,40 +222,6 @@ def ttw__re_iter(pid: int, string: str, pos: int, endpos: int) -> Iterator[ReMat
     while at < len(spans):
         yield ttw__re_made(pid, string, spans, at)
         at += stride
-
-
-class RePattern:
-    def __init__(self, pid: int) -> None:
-        self.pid = pid
-
-    @property
-    def pattern(self) -> str:
-        return ttw__native_rx_text(self.pid, 0, 0)
-
-    @property
-    def groups(self) -> int:
-        return ttw__native_rx_info(self.pid, 0)
-
-    @property
-    def flags(self) -> int:
-        return ttw__native_rx_info(self.pid, 1)
-
-    def match(self, string: str, pos: int = 0, endpos: int = 9223372036854775807) -> ReMatch | None:
-        return ttw__re_first(self.pid, string, pos, endpos, 0)
-
-    def fullmatch(self, string: str, pos: int = 0, endpos: int = 9223372036854775807) -> ReMatch | None:
-        return ttw__re_first(self.pid, string, pos, endpos, 1)
-
-    def search(self, string: str, pos: int = 0, endpos: int = 9223372036854775807) -> ReMatch | None:
-        return ttw__re_first(self.pid, string, pos, endpos, 2)
-
-    def finditer(self, string: str, pos: int = 0, endpos: int = 9223372036854775807) -> Iterator[ReMatch]:
-        spans = ttw__native_rx_scan(self.pid, string, pos, endpos, 3, 0)
-        stride = 2 * ttw__native_rx_info(self.pid, 0) + 3
-        at = 0
-        while at < len(spans):
-            yield ttw__re_made(self.pid, string, spans, at)
-            at += stride
 
 
 def ttw__re_findall1(pid: int, string: str, pos: int, endpos: int, which: int) -> list[str]:
@@ -209,15 +260,18 @@ def ttw__re_findalln(pid: int, string: str, pos: int, endpos: int) -> list[tuple
     return found
 
 
-def ttw__re_split0(pid: int, string: str, maxsplit: int) -> list[str]:
+def ttw__re_split_all(pid: int, string: str, maxsplit: int) -> list[str]:
     spans = ttw__native_rx_scan(pid, string, 0, 9223372036854775807, 3, maxsplit)
-    stride = 2 * ttw__native_rx_info(pid, 0) + 3
+    count = ttw__native_rx_info(pid, 0)
+    stride = 2 * count + 3
     pieces: list[str] = []
     last = 0
     at = 0
     while at < len(spans):
         pieces.append(string[last:spans[at]])
         last = spans[at + 1]
+        for k in range(1, count + 1):
+            pieces.append(string[spans[at + 2 * k]:spans[at + 2 * k + 1]])
         at += stride
     pieces.append(string[last:])
     return pieces
@@ -245,9 +299,7 @@ def ttw__re_splitg(pid: int, string: str, maxsplit: int) -> list[str | None]:
     return pieces
 
 
-def ttw__re_subn_t(pid: int, string: str, lits: list[str], refs: list[int], count: int) -> tuple[str, int]:
-    spans = ttw__native_rx_scan(pid, string, 0, 9223372036854775807, 3, count)
-    stride = 2 * ttw__native_rx_info(pid, 0) + 3
+def ttw__re_filled(string: str, spans: list[int], stride: int, lits: list[str], refs: list[int]) -> tuple[str, int]:
     out: list[str] = []
     last = 0
     at = 0
@@ -266,6 +318,11 @@ def ttw__re_subn_t(pid: int, string: str, lits: list[str], refs: list[int], coun
         made += 1
     out.append(string[last:])
     return ("".join(out), made)
+
+
+def ttw__re_subn_t(pid: int, string: str, lits: list[str], refs: list[int], count: int) -> tuple[str, int]:
+    spans = ttw__native_rx_scan(pid, string, 0, 9223372036854775807, 3, count)
+    return ttw__re_filled(string, spans, 2 * ttw__native_rx_info(pid, 0) + 3, lits, refs)
 
 
 def ttw__re_subn_f(pid: int, repl: Callable[[ReMatch], str], string: str, count: int) -> tuple[str, int]:
@@ -293,3 +350,9 @@ def ttw__re_escape(text: str) -> str:
         out.append(c)
     return "".join(out)
 """
+
+
+def findall_source(count: int) -> str:
+    row = f"tuple[{', '.join(['str'] * count)}]"
+    parts = ", ".join(f"str(parts[{k}])" for k in range(count))
+    return ROWS.format(count=count, row=row, parts=parts)

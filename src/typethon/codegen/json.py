@@ -231,6 +231,13 @@ def member_choice(i: int, ct: str) -> str:
     return f"({ct}){{{i}, .m{i} = v}}"
 
 
+def past_int(t: UnionT) -> str:
+    if INT not in t.members or not {FLOAT, DECIMAL} & set(t.members):
+        return ""
+    text = any(m == STR and not isinstance(m, LitT) for m in t.members)
+    return f"if (tt_v_past_int(node, {str(text).lower()})) return tt_fail(e, loc, node, TT_ET_INT_OVERFLOW); "
+
+
 @dataclass(frozen=True)
 class Options:
     enums: Mapping[str, Enumeration] = field(default_factory=dict)
@@ -498,10 +505,10 @@ class Codec:
         )
 
     def defs_union(self, t: UnionT) -> list[str]:
-        blocks = " ".join(self.member_block(t, i, member) for i, member in enumerate(t.members))
+        blocks = " ".join(self.member_block(t, t.members.index(member), member) for member in t.declared())
         read = (
-            f"int best = -1, rank = 0; int64_t fields = 0; {ctype(t)} result = {{0}}; tt_errors fail = {{0}}; "
-            f"fail.json_mode = e->json_mode; {blocks} "
+            f"{past_int(t)}int best = -1, rank = 0; int64_t fields = 0; {ctype(t)} result = {{0}}; "
+            f"tt_errors fail = {{0}}; fail.json_mode = e->json_mode; {blocks} "
             "if (best >= 0) { *out = result; tt_v_floor(e, rank); if (fields) e->fields = tt_v_fields(e, fields - 1); "
             "tt_errors_drop(&fail); return true; } tt_errors_merge(e, &fail); return false;"
         )

@@ -1,0 +1,28 @@
+error[unsupported-syntax]: `get_extra_info` gives the `peername` or the `sockname` of a connection here
+ --> async_streams_refused.py:9:15
+  |
+9 |         print(writer.get_extra_info("ssl_object"))
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `writer.get_extra_info("peername")` or `writer.get_extra_info("sockname")`
+
+error[unsupported-syntax]: `asyncio.start_server` runs its handler as a task for each connection, which cannot borrow what `chats[0].serve` reads
+  --> async_streams_refused.py:15:41
+   |
+15 |     server = await asyncio.start_server(chats[0].serve, "127.0.0.1", 0)
+   |                                         ^^^^^^^^^^^^^^
+   = help: pass an `async def` function, a lambda that calls one, or a method of an object that a variable holds
+
+error[invalid-arguments]: `asyncio.open_connection` has no parameter `ssl` to give here
+  --> async_streams_refused.py:17:73
+   |
+17 |     reader, writer = await asyncio.open_connection("127.0.0.1", 80, ssl=True)
+   |                                                                         ^^^^
+
+error[unsupported-syntax]: `asyncio.StreamReader` is not supported: a stream here belongs to a socket or a child process, and nothing else feeds one
+  --> async_streams_refused.py:19:15
+   |
+19 |     by_hand = asyncio.StreamReader()
+   |               ^^^^^^^^^^^^^^^^^^^^^^
+   = help: get a reader from `asyncio.open_connection`, `asyncio.start_server` or a child's `stdout`; for standard input, call `sys.stdin.readline()` in the coroutine, where the other tasks wait until a line comes
+
+4 errors

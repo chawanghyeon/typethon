@@ -1,10 +1,11 @@
 from dataclasses import dataclass
 
-from typethon.middle.types import ClassT, DynT, Fields, IterT, TupleT, holds_loans
+from typethon.middle.types import ClassT, ClosureT, DynT, Fields, FnT, IterT, TupleT, holds_loans
 from typethon.mir.body import (
     BasicBlock,
     Body,
     Copy,
+    Deref,
     Downcast,
     Field,
     Index,
@@ -55,6 +56,23 @@ def overlaps(a: Place, b: Place) -> bool:
     return True
 
 
+def through_reference(written: Place, loan: Place) -> bool:
+    depth = len(written.projection)
+    return len(loan.projection) > depth and isinstance(loan.projection[depth], Deref)
+
+
+def nested(outer: Place, inner: Place) -> bool:
+    return outer.local == inner.local and inner.projection[: len(outer.projection)] == outer.projection
+
+
+def contains(outer: Place, inner: Place) -> bool:
+    return overlaps(outer, inner) and len(storage(outer)) <= len(storage(inner))
+
+
+def inside_item(place: Place, items: Place) -> bool:
+    return any(isinstance(step, Index) for step in storage(place)[len(storage(items)) :][:1])
+
+
 def place_text(body: Body, place: Place, fields: Fields) -> str:
     ty = body.locals[place.local].ty
     text = body.locals[place.local].text
@@ -79,7 +97,8 @@ def lent_places(decls: list[LocalDecl], node: Statement | Terminator, changing: 
         return [] if changing else [node.place]
     borrowed = borrow_of(node)
     if borrowed is not None:
-        return [] if changing and borrowed.kind is RefKind.SHARED else [borrowed.place]
+        handed = isinstance(decls[borrowed.place.local].ty, ClosureT | FnT)
+        return [borrowed.place] if handed or borrowed.kind is RefKind.MUT or not changing else []
     given = [op.place for op in node_operands(node) if isinstance(op, Copy | Move)]
     return [place for place in given if carries(decls[place.local])]
 

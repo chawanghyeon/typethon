@@ -18,9 +18,10 @@ from typethon.stdlib.factories import FactoryRewriter
 from typethon.stdlib.forms import (
     CLONE,
     DEFAULTDICT,
-    EXTRA_VARS,
     LIBRARY_HEADS,
     LOCATED,
+    REPEATED,
+    VALUE_VARS,
     Factory,
     Key,
     cache_problem,
@@ -34,7 +35,7 @@ from typethon.stdlib.forms import (
     namedtuple_fix,
     partial_lambda,
     plain_parameters,
-    repeated_inputs,
+    repeated_product,
     specialized,
 )
 from typethon.syntax.astutil import (
@@ -43,9 +44,11 @@ from typethon.syntax.astutil import (
     assigned_name,
     attributes_in,
     call_args,
+    called_method,
     hide_locals,
     is_false,
     is_literal,
+    is_none,
     is_store,
     loaded,
     loads_from,
@@ -54,8 +57,9 @@ from typethon.syntax.astutil import (
     untaken,
     visit_arguments,
 )
+from typethon.syntax.import_forms import local_name
 from typethon.validate.class_shape import members
-from typethon.validate.imports import UNSUPPORTED_IMPORTS, renamed_import
+from typethon.validate.imports import UNSUPPORTED_IMPORTS
 
 
 def gives_items(call: ast.Call) -> bool:
@@ -102,6 +106,7 @@ VIRTUAL = {
     "operator": ("itemgetter", "attrgetter"),
     "collections": ("defaultdict",),
     "functools": ("cache", "lru_cache", "partial"),
+    "tomllib": ("load",),
 }
 SINCE = {("itertools", "batched"): (3, 12)}
 QUALIFIER = "__"
@@ -111,12 +116,15 @@ GETTER_ITEM = ("operator", "item")
 CACHE = ("functools", "cache")
 LRU_CACHE = ("functools", "lru_cache")
 PARTIAL = ("functools", "partial")
-TOML_LOADS = ("tomllib", "loads")
+TOML_LOADS, TOML_LOAD = ("tomllib", "loads"), ("tomllib", "load")
 PARSERS = (("configparser", "ConfigParser"), ("configparser", "RawConfigParser"))
+INTERPOLATION = "a parser expands `%(name)s`, or nothing with `interpolation=None`"
+EXPANDS = "leave `interpolation` out, or write `interpolation=None`"
 CHAIN = ("itertools", "chain")
 MOST_CHAINED = 4
 CHAINED = "`chain` takes up to four inputs; give more as one list to `chain.from_iterable([...])`"
 PRODUCT = ("itertools", "product")
+REPEATED_ONCE = "`product` repeats one input as `product(xs, repeat=2)` or `product(xs, repeat=3)`"
 COUNTER = ("collections", "Counter")
 NAMEDTUPLE = ("collections", "namedtuple")
 OWNERS = {("gzip", "error"): ("zlib", "error")}
@@ -129,10 +137,9 @@ FORMS: dict[Key, str] = {
     PARTIAL: "as a call such as `partial(f, 1)` of a function of this module, which becomes a lambda",
     DEFAULTDICT: "as `defaultdict(list)` with a factory and in an annotation such as `defaultdict[str, list[int]]`",
     TOML_LOADS: "as a call such as `tomllib.loads(text)`, which gives an `Any` that holds the document",
+    TOML_LOAD: 'as a call such as `tomllib.load(f)` of a file opened with `open(path, "rb")`',
 }
 MISSING: dict[Key, str] = {
-    ("tomllib", "load"): "a function of a binary file, and typethon has no binary files yet; read the text with "
-    "`open(path).read()` or `Path(path).read_text()` and call `tomllib.loads`",
     NAMEDTUPLE: "a function that makes a class from field names, and typethon needs the type of "
     "each field; write `class Point(NamedTuple)` with `from typing import NamedTuple`",
 }
@@ -175,7 +182,10 @@ OVERLOADS: dict[Key, Variants] = {
     ("subprocess", "check_output"): (("check_output_text", is_text_mode),),
     ("urllib.parse", "urlencode"): (("urlencode__doseq", sequences_given),),
 }
-VARIANTS = {variant: key[1] for key, variants in OVERLOADS.items() for variant, _ in variants}
+VARIANTS = {
+    **{variant: key[1] for key, variants in OVERLOADS.items() for variant, _ in variants},
+    **dict.fromkeys(REPEATED.values(), "product"),
+}
 PREPARED: dict[Key, Callable[[ast.Call], str | None]] = {COUNTER: counter_arguments, CHAIN_MAP: chain_arguments}
 LRU_SIZE = 128
 UNFIT = 0
@@ -279,23 +289,18 @@ def not_provided(node: ast.AST, key: Key, fix: Fix | None = None) -> CompileErro
 def from_import(stmt: ast.ImportFrom, module: str, found: Imports, tree: ast.Module) -> list[CompileError]:
     problems: list[CompileError] = []
     for alias in stmt.names:
-        if alias.asname is not None:
-            problems.append(renamed_import(stmt, alias))
-        elif alias.name not in provided(module):
+        if alias.name not in provided(module):
             fix = namedtuple_fix(tree, stmt) if (module, alias.name) == NAMEDTUPLE else None
             problems.append(not_provided(stmt, (module, alias.name), fix))
         else:
-            found.names[alias.name] = (module, alias.name)
+            found.names[local_name(alias)] = (module, alias.name)
     return problems
 
 
 def plain_import(stmt: ast.Import, found: Imports) -> list[CompileError]:
     if len(stmt.names) != 1:
         return [error_at(stmt, Code.INVALID_IMPORT, "import each typethon library module in a statement of its own")]
-    alias = stmt.names[0]
-    if alias.asname is not None:
-        return [renamed_import(stmt, alias)]
-    found.modules[alias.name] = alias.name
+    found.modules[local_name(stmt.names[0])] = stmt.names[0].name
     return []
 
 
@@ -432,31 +437,37 @@ def kept_definitions(source: Source, used: set[str], parts: Collection[str], fac
         return keep
     made = [factories[key] for key in keys]
     heads = [f.head for f in made if f.builtin and f.head in LIBRARY_HEADS]
-    needed = ["defaultdict", *heads, *EXTRA_VARS[1 : max(len(f.free) for f in made)]]
+    needed = ["defaultdict", *heads, *VALUE_VARS[1 : max(len(f.free) for f in made)]]
     return keep | (closure(source, needed) - TEMPLATE)
 
 
-def chosen_definitions(source: Source, keep: set[str], keys: set[str], factories: dict[str, Factory]) -> list[ast.stmt]:
-    chosen: list[ast.stmt] = []
-    for name, stmt in source.defs.items():
-        if name in keep:
-            chosen.append(stmt)
-        if name == "defaultdict" and isinstance(stmt, ast.ClassDef):
-            ordered = sorted(keys, key=lambda k: (not factories[k].builtin, k))
-            chosen += [specialized(stmt, factories[key], CLONE + key) for key in ordered]
-    return chosen
+def own_copy(stmt: ast.stmt, renames: dict[str, str]) -> ast.stmt:
+    made = Renamer(renames).visit(copy.deepcopy(stmt))
+    hide_locals(made)
+    return made
+
+
+def default_dicts(
+    template: ast.stmt, clones: dict[str, str], factories: dict[str, Factory], renames: dict[str, str]
+) -> list[ast.stmt]:
+    plain = own_copy(template, {name: made for name, made in renames.items() if name != VALUE_VARS[0]})
+    assert isinstance(plain, ast.ClassDef)
+    ordered = sorted(clones, key=lambda k: (not factories[k].builtin, k))
+    return [specialized(plain, factories[key], clones[key], renames) for key in ordered]
 
 
 def library_statements(module: str, used: set[str], names: Names) -> list[ast.stmt]:
     source = read(module)
-    keep, keys = kept_definitions(source, used, names.parts, names.factories), cloned_keys(used)
+    keep = kept_definitions(source, used, names.parts, names.factories)
     renames = {name: names((module, name)) for name in keep}
-    renames |= {CLONE + key: names((module, CLONE + key)) for key in keys}
-    renamer = Renamer(renames)
-    chosen = chosen_definitions(source, keep, keys, names.factories)
-    out = [renamer.visit(copy.deepcopy(stmt)) for stmt in [*source.imports, *chosen]]
+    clones = {key: names((module, CLONE + key)) for key in cloned_keys(used)}
+    out = [own_copy(stmt, renames) for stmt in source.imports]
+    for name, stmt in source.defs.items():
+        if name in keep:
+            out.append(own_copy(stmt, renames))
+        if name == "defaultdict" and clones:
+            out += default_dicts(stmt, clones, names.factories, renames)
     for stmt in out:
-        hide_locals(stmt)
         moved_into_library(stmt)
     return out
 
@@ -582,9 +593,23 @@ class Rewriter(FactoryRewriter):
         self.generic_visit(node)
         return node
 
+    def expanding(self, kw: ast.keyword) -> ast.keyword:
+        if kw.arg != "interpolation":
+            return kw
+        if not is_none(kw.value):
+            self.problems.append(error_at(kw.value, Code.UNSUPPORTED_SYNTAX, INTERPOLATION, help_only(EXPANDS)))
+        return placed(ast.keyword("expands", placed(ast.Constant(False), kw.value)), kw)
+
     def config_call(self, node: ast.Call, key: Key | None) -> ast.expr | None:
         func = node.func
         if key == TOML_LOADS:
+            return self.toml(node)
+        if key in PARSERS:
+            node.keywords = [self.expanding(kw) for kw in node.keywords]
+            return None
+        if key == TOML_LOAD and len(node.args) == 1 and not isinstance(node.args[0], ast.Starred):
+            read = called_method(node.args[0], "read", [], node)
+            node.args = [called_method(read, "decode", [], node)]
             return self.toml(node)
         if isinstance(func, ast.Attribute) and func.attr == "write" and isinstance(func.value, ast.Name):
             return self.written_config(node, func) if func.value.id in self.parsers else None
@@ -618,13 +643,13 @@ class Rewriter(FactoryRewriter):
     def expanded(self, node: ast.Call, key: Key) -> ast.expr | None:
         if key == CHAIN and len(node.args) > MOST_CHAINED:
             return self.refused(node, CHAINED)
-        found = repeated_inputs(node) if key == PRODUCT else None
-        if isinstance(found, str):
-            return self.refused(node, found)
-        if found is None:
+        if key != PRODUCT or not has_keyword(node, "repeat"):
             return None
-        node.args, node.keywords = found, []
-        return self.overloaded(node, PRODUCT)
+        variant = repeated_product(node)
+        if variant is None:
+            return self.refused(node, REPEATED_ONCE)
+        node.keywords = []
+        return self.calling(node, PRODUCT, variant)
 
     def replacement(self, node: ast.expr, key: Key) -> ast.expr:
         module, name = key
@@ -668,6 +693,9 @@ class Rewriter(FactoryRewriter):
 
     def overloaded(self, node: ast.Call, key: Key) -> ast.expr:
         variant = next((name for name, wanted in OVERLOADS[key] if wanted(node)), key[1])
+        return self.calling(node, key, variant)
+
+    def calling(self, node: ast.Call, key: Key, variant: str) -> ast.expr:
         node.args = [a for a in map(self.visit, node.args) if isinstance(a, ast.expr)]
         node.keywords = [k for k in map(self.visit, node.keywords) if isinstance(k, ast.keyword)]
         node.func = self.replacement(node.func, (key[0], variant))

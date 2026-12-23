@@ -1,0 +1,8 @@
+error[invalid-arguments]: `pattern` applies to `str` and `EmailStr` fields
+ --> pattern_not_text.py:5:5
+  |
+5 |     count: int = Field(pattern="^1")
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: check the value in a `field_validator`
+
+1 error

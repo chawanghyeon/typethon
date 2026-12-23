@@ -7,12 +7,10 @@ from typethon.middle.conversions import CONVERSIONS
 from typethon.middle.datetimes import binary, c_name, ordering, unary
 from typethon.middle.decimals import BINARY, UNARY
 from typethon.middle.program import (
-    EXCEPTION_ATTRIBUTES,
     FOLDED,
     IN_PLACE,
     SET_OPERATORS,
     UNFINISHED,
-    Bindings,
     CallTarget,
     Destructure,
     Extern,
@@ -25,15 +23,17 @@ from typethon.middle.program import (
     RefMode,
     Rewrite,
 )
-from typethon.middle.special import SHOWING, runs_user_code
+from typethon.middle.special import SHOWING, recurses, runs_user_code
 from typethon.middle.types import (
     BOOL,
     BYTES,
+    CHANGED_KIND,
     DECIMAL,
     EXCEPTION,
     FLOAT,
     INT,
     INT_MAX,
+    JSONV,
     NONE,
     STR,
     TEXTS,
@@ -48,12 +48,14 @@ from typethon.middle.types import (
     ListT,
     Mode,
     NamedT,
+    NeverT,
     OptT,
     SetT,
     TupleT,
     Type,
     UnionT,
     class_name,
+    diverges,
     is_copy,
     temporal,
     wrapping,
@@ -69,12 +71,13 @@ from typethon.mir.body import (
     ClassTest,
     Constant,
     Copy,
-    Deref,
+    Downcast,
     Drop,
     Field,
     Fits,
     Goto,
     Index,
+    Keep,
     Make,
     MissingReturn,
     Move,
@@ -87,12 +90,12 @@ from typethon.mir.body import (
     Return,
     SwitchInt,
     UnaryOp,
-    Unreachable,
     Use,
     Yield,
 )
 from typethon.mir.build_loops import moved
-from typethon.mir.build_places import PlaceBuilder
+from typethon.mir.build_places import PlaceBuilder, owner_of
+from typethon.mir.build_raises import EXCEPTION_ATTRIBUTES
 from typethon.syntax.astutil import (
     access_path,
     call_args,
@@ -106,27 +109,13 @@ from typethon.syntax.astutil import (
 IDENTITY = {"Is": "Eq", "IsNot": "NotEq"}
 
 
-def class_test(tested: Place, target: InstanceOf, line: int) -> ClassTest | BinaryOp:
-    if target.variant is None:
-        return ClassTest(tested, target.cls)
-    return BinaryOp("Eq", Copy(tested.project(Field("tag"))), Constant(target.variant, INT), line)
+def holds_member(op: str, tested: Place, member: int, line: int) -> BinaryOp:
+    return BinaryOp(op, Copy(tested.project(Field("tag"))), Constant(member, INT), line)
 
 
 def tuple_targets(s: ast.Assign | ast.AnnAssign) -> tuple[list[ast.expr], ast.expr]:
     assert isinstance(s, ast.Assign) and isinstance(s.targets[0], ast.Tuple)
     return s.targets[0].elts, s.value
-
-
-def may_overlap(a: ast.expr, b: ast.expr, bindings: Bindings) -> bool:
-    for x, y in zip(access_path(a), access_path(b), strict=False):
-        if isinstance(x, ast.Name) and isinstance(y, ast.Name) and bindings.key(x) == bindings.key(y):
-            continue
-        if isinstance(x, ast.Attribute) and isinstance(y, ast.Attribute):
-            if x.attr != y.attr:
-                return False
-            continue
-        return isinstance(x, ast.Subscript) and isinstance(y, ast.Subscript)
-    return True
 
 
 def concatenation(t: Type) -> Intrinsic:
@@ -177,7 +166,7 @@ class Builder(PlaceBuilder):
             Fits("Stack", ()), "stack", "maximum recursion depth exceeded", span_of(node), "RecursionError"
         )
         self.block(node.body)
-        if self.func.returned == NONE:
+        if self.func.returned == NONE and not diverges(self.func.ret):
             self.returns.append(self.current)
         else:
             self.terminate(MissingReturn(span_of(node)))
@@ -205,6 +194,9 @@ class Builder(PlaceBuilder):
         if kind is Destructure.SPLIT:
             self.split(s)
             return
+        once = self.prog.once.get(s)
+        if once is not None:
+            self.settle(target, s.value, once)
         if target in self.prog.rewrites:
             self.call_expr(self.prog.rewrites[target].call, None)
         else:
@@ -240,14 +232,8 @@ class Builder(PlaceBuilder):
                 dest = Place(dest.local, (*dest.projection[:-1], Index(end[0].local, end[0].line, store=True)))
             self.overwrite(dest, op, t, span_of(target))
             return
-        call, args = self.keyed(target, self.place(target.value), RefKind.MUT)
+        call, args = self.keyed(target, self.address(target.value), RefKind.MUT, span_of(target))
         self.emit_call(Intrinsic.DICT_SET, [*args, op], None, call, span_of(target))
-
-    def keyed(self, e: ast.Subscript, table: Place, kind: RefKind) -> tuple[int, list[Operand]]:
-        call = self.next_call()
-        ref = self.ref_to(table, self.prog.types[e.value], kind, call, span_of(e))
-        parts = e.slice.elts if e in self.prog.entered and isinstance(e.slice, ast.Tuple) else [e.slice]
-        return call, [ref, *(self.operand(part, call) for part in parts)]
 
     def stmt_Delete(self, s: ast.Delete) -> None:
         for target in s.targets:
@@ -263,12 +249,12 @@ class Builder(PlaceBuilder):
         self.end_statement(s)
 
     def delete_item(self, target: ast.Subscript, where: Span) -> None:
-        call = self.next_call()
         if isinstance(target.slice, ast.Slice):
+            call = self.next_call()
             items = self.operand(target.value, call)
             self.emit_call(Intrinsic.LIST_DEL_SLICE, [items, *self.slice_operands(target.slice)], None, call, where)
             return
-        ops = [self.operand(target.value, call), self.operand(target.slice, call)]
+        call, ops = self.keyed(target, self.address(target.value), RefKind.MUT, span_of(target.value))
         removed = self.typed_temp(target)
         name = Intrinsic.LIST_DEL if isinstance(self.prog.types[target.value], ListT) else Intrinsic.DICT_POP
         self.emit_call(name, ops, Place(removed), call, where)
@@ -322,16 +308,13 @@ class Builder(PlaceBuilder):
 
     def stmt_AugAssign(self, s: ast.AugAssign) -> None:
         t = self.prog.types[s.target]
-        dest = self.place(s.target)
+        dest = self.steadied(self.place(s.target), s.target)
         where = span_of(s.target)
-        if any(isinstance(step, Index) for step in dest.projection):
-            held = self.temp(t, s.target, RefKind.MUT, Kind.UPDATE)
-            self.push(Assign(Place(held), Ref(dest, RefKind.MUT, self.next_call()), where))
-            dest = Place(held, (Deref(),))
+        guard = self.guard(owner_of(s.target) if is_copy(t) else s.target, s.value)
         if is_copy(t):
             old = self.temp(t, s.target)
             self.push(Assign(Place(old), Use(Copy(dest)), where))
-            v = self.operand(s.value)
+            v = self.guarded_operand(s.value, guard)
             found = binary(s.op, t, self.read_type(s.value)) if temporal(t) else None
             if found is not None:
                 self.emit_call(Extern(c_name(found[0])), [Copy(Place(old)), v], dest, None, where)
@@ -340,13 +323,16 @@ class Builder(PlaceBuilder):
                     self.guard_int(op_name(s.op), (Copy(Place(old)), v), s, where)
                 self.push(Assign(dest, BinaryOp(op_name(s.op), Copy(Place(old)), v, s.lineno), where))
         elif changed_in_place(s.op, t):
-            v = self.detached_from(s.target, [s.value]).get(s.value) or self.operand(s.value)
+            apart = self.detached_from(s.target, [s.value])
+            if not apart and self.borrowed_beside(dest, s.value):
+                apart = {s.value: self.detached(s.value, span_of(s.value))}
+            v = self.guarded_operand(s.value, guard, apart)
             target = self.ref_to(dest, t, RefKind.MUT, None, where)
             poured = Intrinsic.ABSORB if self.prog.uses[s.value] is Mode.OWN else Intrinsic.EXTEND
             change = SET_OPERATORS[type(s.op)][1] if isinstance(t, SetT) else poured
             self.emit_call(change, [target, v], None, None, where)
         else:
-            v = self.operand(s.value)
+            v = self.guarded_operand(s.value, guard)
             joined = self.temp(t, s.target)
             left = self.ref_to(dest, t, RefKind.SHARED, None, where)
             self.emit_call(rebinding(s, t), [left, v], Place(joined), None, where)
@@ -354,16 +340,22 @@ class Builder(PlaceBuilder):
             self.push(Assign(dest, Use(Move(Place(joined))), where))
         self.end_statement(s)
 
-    def detached_from(self, target: ast.expr, values: list[ast.expr]) -> dict[ast.expr, Operand]:
-        apart = [v for v in values if may_overlap(v, target, self.prog.bindings)]
-        return {v: self.detached(v, span_of(v)) for v in apart}
+    def guarded_operand(
+        self, value: ast.expr, guard: Keep | None, apart: dict[ast.expr, Operand] | None = None
+    ) -> Operand:
+        op = (apart or {}).get(value) or self.operand(value)
+        if guard is not None:
+            self.push(guard)
+        return op
 
-    def detached(self, e: ast.expr, where: Span) -> Operand:
-        t = self.ty(e)
-        tmp = self.temp(t, e)
-        self.emit_call(Intrinsic.COPY, [self.operand(e)], Place(tmp), None, where)
-        self.scope.append(tmp)
-        return self.ref_to(Place(tmp), t, RefKind.SHARED, None, where)
+    def detached_from(self, target: ast.expr, values: list[ast.expr]) -> dict[ast.expr, Operand]:
+        return {v: self.detached(v, span_of(v)) for v in self.overlapping(target, values)}
+
+    def borrowed_beside(self, dest: Place, value: ast.expr) -> bool:
+        root = self.local_named(access_path(value)[0]) if self.is_place(value) else None
+        if root is None or self.prog.uses[value] is Mode.OWN or self.locals[dest.local].kind is not Kind.UPDATE:
+            return False
+        return self.locals[root].kind in (Kind.LOOP, Kind.BORROW) and self.shares_source(root, dest.local)
 
     def stay_open(self, where: Span) -> None:
         resumed = self.func.asynchronous or self.func.name in self.prog.thrown_into()
@@ -390,6 +382,8 @@ class Builder(PlaceBuilder):
         else:
             self.temp_place(s.value)
         self.end_statement(s)
+        if isinstance(t, NeverT):
+            self.dead_end()
 
     def stmt_If(self, s: ast.If) -> None:
         if self.always(s.test):
@@ -482,10 +476,11 @@ class Builder(PlaceBuilder):
         converted = e in self.prog.wraps or e in self.prog.value_reads
         if isinstance(e, ast.Constant) and not converted and e.value is not None:
             return Constant(e.value, t)
-        tmp = self.temp(t, e)
+        tmp, depth = self.temp(t, e), len(self.scope)
         self.into(e, Place(tmp))
         if self.shallow_name(e):
             self.viewing(Place(tmp))
+        self.release_since(depth, tmp, span_of(e))
         return moved(Place(tmp), t)
 
     def shallow_name(self, e: ast.expr) -> bool:
@@ -505,14 +500,26 @@ class Builder(PlaceBuilder):
 
     def into_json(self, e: ast.expr, converter: Extern | Intrinsic, dest: Place) -> None:
         wanted, use, call = self.prog.value_reads.pop(e), self.prog.uses[e], self.next_call()
-        self.prog.uses[e] = Mode.READ
+        taken = e in self.prog.taken_in and not self.shallow_name(e)
+        self.prog.uses[e] = Mode.OWN if taken or converter is Intrinsic.EXC_MADE else Mode.READ
+        read = self.prog.types[e]
+        if e in self.prog.opened:
+            self.prog.types[e] = JSONV
         held = self.holding_of(e) if converter is Intrinsic.EXC_HELD else None
-        if held is not None:
-            given = [self.ref_to(Place(held), EXCEPTION, RefKind.SHARED, call, span_of(e))]
+        source = self.converted_from(e, taken) if held is None else Place(held)
+        if source is not None:
+            t = self.prog.types[e] if held is None else EXCEPTION
+            given = [self.ref_to(source, t, RefKind.SHARED, call, span_of(e))]
         else:
             given = [] if self.prog.types[e] == NONE else [self.operand(e, call)]
         self.prog.value_reads[e], self.prog.uses[e] = wanted, use
+        self.prog.types[e] = read
         self.emit_call(converter, given, dest, call, span_of(e))
+
+    def converted_from(self, e: ast.expr, taken: bool) -> Place | None:
+        if taken:
+            return self.temp_place(e)
+        return self.address(e).project(Downcast(JSONV)) if e in self.prog.opened and self.is_place(e) else None
 
     def into_value(self, e: ast.expr, dest: Place) -> None:
         if e in self.prog.json_calls:
@@ -523,10 +530,7 @@ class Builder(PlaceBuilder):
         self.emit_call(Intrinsic.ENUM_VALUE, [Copy(Place(member))], dest, None, span_of(e))
 
     def into(self, e: ast.expr, dest: Place) -> None:
-        if e in self.given:
-            self.push(Assign(dest, Use(moved(self.given[e], self.ty(e))), span_of(e)))
-            return
-        if e in self.prog.value_reads:
+        if e in self.prog.value_reads and e not in self.given:
             self.into_value(e, dest)
             return
         wrap = self.prog.wraps.get(e)
@@ -534,6 +538,9 @@ class Builder(PlaceBuilder):
         self.converted(e, dest, steps)
 
     def converted(self, e: ast.expr, dest: Place, steps: list[OptT | UnionT | DynT]) -> None:
+        if not steps and e in self.given:
+            self.push(Assign(dest, Use(moved(self.given[e], self.read_type(e))), span_of(e)))
+            return
         if not steps and e in self.prog.rewrites:
             self.rewritten(self.prog.rewrites[e], dest)
             return
@@ -561,8 +568,11 @@ class Builder(PlaceBuilder):
         self.into_Name(e.target, dest)
 
     def into_Name(self, e: ast.expr, dest: Place) -> None:
-        place = self.place(e)
-        op = moved(place, self.prog.types[e], span_of(e))
+        place, t = self.place(e), self.prog.types[e]
+        if self.outlives_owner(place, t):
+            self.copy_out(place, t, dest, span_of(e))
+            return
+        op = moved(place, t, span_of(e))
         self.push(Assign(dest, Use(op), span_of(e)))
 
     def type_named(self, e: ast.expr) -> bool:
@@ -638,6 +648,7 @@ class Builder(PlaceBuilder):
         if isinstance(e.slice, ast.Slice) and e in self.prog.lent_items:
             self.lent_slice_into(e, dest)
             return
+        self.hold_twins(e)
         call = self.next_call()
         t = self.prog.types[e.value]
         seq = self.temp(t, e.value, RefKind.SHARED)
@@ -683,8 +694,7 @@ class Builder(PlaceBuilder):
         self.aggregate(e, [moved(whole.project(Field(str(i))), t.elems[i], span_of(e)) for i in kept], dest)
 
     def into_BinOp(self, e: ast.BinOp, dest: Place) -> None:
-        left = self.operand(e.left)
-        right = self.operand(e.right)
+        left, right = self.in_order([e.left, e.right], self.operand)
         types = (self.read_type(e.left), self.read_type(e.right))
         target = operator_target(e.op, *types)
         if isinstance(types[0], DictT):
@@ -710,12 +720,12 @@ class Builder(PlaceBuilder):
             rv = Use(has) if isinstance(e.ops[0], ast.IsNot) else UnaryOp("Not", has)
             self.push(Assign(dest, rv, span_of(e)))
             return
-        previous = [self.operand(e.left)]
-        previous_type = [self.read_type(e.left)]
+        left, *made = self.in_order([e.left, e.comparators[0]], self.operand)
+        previous, previous_type = [left], [self.read_type(e.left)]
 
         def link(op: ast.cmpop, part: ast.expr) -> Callable[[], None]:
             def run() -> None:
-                right = self.operand(part)
+                right = made.pop() if made else self.operand(part)
                 name = IDENTITY.get(op_name(op), op_name(op))
                 types = (previous_type[0], self.read_type(part))
                 self.compare_into(name, (previous[0], right), types, dest, e)
@@ -743,6 +753,12 @@ class Builder(PlaceBuilder):
         self.blocks[last].terminator = Goto(end)
         self.current = end
 
+    def equality_raises(self, types: tuple[Type, Type]) -> bool:
+        left, right = types
+        if runs_user_code(self.prog.funcs, self.prog.classes, right, ("__eq__",)):
+            return True
+        return left == right and recurses(self.prog.classes, right)
+
     def compare_into(
         self, name: str, operands: tuple[Operand, Operand], types: tuple[Type, Type], dest: Place, e: ast.Compare
     ) -> None:
@@ -752,7 +768,7 @@ class Builder(PlaceBuilder):
         if ordered_by is not None:
             self.emit_call(Extern(c_name(ordered_by)), [left, right], dest, None, where)
             return
-        if name in ("Eq", "NotEq") and runs_user_code(self.prog.funcs, self.prog.classes, types[1], ("__eq__",)):
+        if name in ("Eq", "NotEq") and self.equality_raises(types):
             equal = Place(self.temp(BOOL, e))
             self.emit_call(Intrinsic.VALUE_EQ, [left, right], equal, None, where)
             self.push(Assign(dest, Use(Copy(equal)) if name == "Eq" else UnaryOp("Not", Copy(equal), e.lineno), where))
@@ -809,6 +825,7 @@ class Builder(PlaceBuilder):
         keyed = self.prog.keyed.get(e)
         if keyed is not None and keyed.hidden is not None:
             self.hide(*keyed.hidden)
+        self.hold_twins(e)
         if target is Intrinsic.SORTED_BY and e in self.prog.lent_items:
             self.viewing(dest)
         if self.built_apart(e, target, dest):
@@ -820,8 +837,11 @@ class Builder(PlaceBuilder):
         evaluated = self.detached_from(receiver[0], args[1:]) if receiver and target in IN_PLACE else {}
         written = [a for a in [*receiver, *call_args(e)] if a in args]
         order = [*written, *(a for a in args if a not in written)]
-        for a in order[::-1] if e in self.prog.reflected else order:
-            evaluated[a] = evaluated.get(a) or (self.shown(a, call) if target in SHOWING else self.operand(a, call))
+        order, keys = self.argument_order(e, order)
+        left = [a for a in dict.fromkeys(order) if a not in evaluated]
+        read = partial(self.shown if target in SHOWING else self.operand, call=call)
+        made = self.after_keys(left, keys, read) if keys else self.in_order(left, read, call)
+        evaluated.update(zip(left, made, strict=True))
         ops = [evaluated[a] for a in args]
         if isinstance(target, ClassT | SetT | NamedT):
             assert dest is not None
@@ -876,8 +896,7 @@ class Builder(PlaceBuilder):
             self.drop_owned(item, where)
             if not default:
                 self.emit_call(Raise("StopIteration"), [], None, None, where)
-                self.terminate(Unreachable())
-                self.current = self.new_block()
+                self.dead_end()
             elif dest is not None and self.ty(default[0]) == NONE:
                 self.push(Assign(dest, Aggregate(t, ()), where))
             elif dest is not None:
@@ -903,13 +922,25 @@ class Builder(PlaceBuilder):
             return
         tested = self.address(e.args[0])
         if not target.optional:
-            self.push(Assign(dest, class_test(tested, target, e.lineno), where))
+            self.class_test(tested, target, dest, where)
             return
         present = Copy(tested.project(Field("has")))
         self.push(Assign(dest, Use(present), where))
         if not target.always:
-            test = class_test(tested.project(Field("val")), target, e.lineno)
-            self.diamond(Copy(dest), lambda: self.push(Assign(dest, test, where)), lambda: None, where)
+            test = partial(self.class_test, tested.project(Field("val")), target, dest, where)
+            self.diamond(Copy(dest), test, lambda: None, where)
+
+    def class_test(self, tested: Place, target: InstanceOf, dest: Place, where: Span) -> None:
+        if not target.variants:
+            self.push(Assign(dest, ClassTest(tested, target.cls), where))
+            return
+        for member in target.ruled_out:
+            unchanged = holds_member("NotEq", tested, member, where.line)
+            self.assert_holds(unchanged, "the member held", CHANGED_KIND, where, "RuntimeError")
+        first, *others = [holds_member("Eq", tested, member, where.line) for member in target.variants]
+        self.push(Assign(dest, first, where))
+        for other in others:
+            self.diamond(Copy(dest), lambda: None, partial(self.push, Assign(dest, other, where)), where)
 
     def hide(self, name: str, source: ast.expr) -> None:
         local = self.vars[name]

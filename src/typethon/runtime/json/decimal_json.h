@@ -40,7 +40,8 @@ static bool tt_dec_bound_fail(
     tt_errors *e, const tt_loc *loc, tt_json *input, const char *type, const char *words, const char *key, const char *b
 ) {
     char ctx[1024];
-    snprintf(ctx, sizeof ctx, "{\"%s\":%s}", key, b);
+    if (TT_ERROR_DETAILS && e->json_mode) snprintf(ctx, sizeof ctx, "{\"%s\":@[\"Decimal('%s')\",\"%s\"]}", key, b, b);
+    else snprintf(ctx, sizeof ctx, "{\"%s\":%s}", key, b);
     tt_errors_addf(e, type, loc, input, ctx, "Input should be %s %s", words, b);
     return false;
 }

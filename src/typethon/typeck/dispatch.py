@@ -1,35 +1,57 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Note, error_at, error_in, help_only, span_of
+from typethon.diagnostics.errors import CompileError, Note, error_at, error_in, help_only, span_of
 from typethon.lowering.inherit import Copies
-from typethon.middle.program import UNFINISHED, CallTarget, Func, InstanceOf
+from typethon.middle.program import UNFINISHED, CallTarget, Func, InstanceOf, Rewrite, WebSite
 from typethon.middle.special import family, shown_by_class
 from typethon.middle.types import (
     BOOL,
     BUILTIN_CLASSES,
+    FLOAT,
+    INT,
+    JSONV,
     NONE,
+    NUMBER,
     STR,
+    WIDENED,
     BoxFnT,
     ClassT,
     ClosureT,
     DynT,
     FnT,
+    LitT,
     Mode,
+    NewT,
     OptT,
     Type,
     UnionT,
+    immutable,
+    json_shaped,
+    plain,
     present,
     runtime_class,
     runtime_lineage,
     show,
     union_member,
+    wrapped_by,
 )
-from typethon.syntax.astutil import named, source_text
+from typethon.syntax.annotation_parts import annotation_members
+from typethon.syntax.arguments import second_of_two
+from typethon.syntax.astutil import leaves, named, source_text
 from typethon.typeck.context import CheckContext, Narrowed
 from typethon.typeck.narrow import narrowed_to, possible
 
 STANDS_IN = "a subclass object stands in for its base only with each of the base's fields at the same type"
+
+
+def one_class(e: ast.Call) -> CompileError:
+    return error_at(
+        e,
+        Code.INVALID_CALL,
+        "`isinstance` takes an object and one class: a builtin type or a class the program defines",
+        help_only("test one class at a time, and join the tests with `or`"),
+    )
 
 
 def recast(t: Type, target: Type | None) -> tuple[ClassT | DynT, DynT] | None:
@@ -50,7 +72,7 @@ class Dispatch(CheckContext):
     open_names: set[str]
     checked: set[str]
     downcasts: dict[tuple[str, str], ast.expr]
-    instance_tests: dict[ast.Call, tuple[Narrowed, Narrowed]]
+    instance_tests: dict[ast.expr, tuple[Narrowed, Narrowed]]
     class_tests: set[ast.Call]
     known: dict[ast.expr, str]
     calls: dict[ast.Call, CallTarget]
@@ -104,35 +126,49 @@ class Dispatch(CheckContext):
             self.read_as(value, self.self_type)
         elif isinstance(value, ast.Constant) and value.value is None:
             self.read_as(value, NONE)
-        elif self.expr(value, None, Mode.READ) == NONE:
-            raise error_at(value, Code.INVALID_CALL, "`type` takes a value, and this call returns None")
+        else:
+            t = self.expr(value, None, Mode.READ)
+            if t == NONE:
+                raise error_at(value, Code.INVALID_CALL, "`type` takes a value, and this call returns None")
+            if t == JSONV:
+                return self.rewrite_as(e, Rewrite(self.operator_call(e, "kind", value, [], t)[0]))
         return STR
 
     def read_as(self, value: ast.expr, t: Type) -> Type:
         self.types[value], self.uses[value] = t, Mode.READ
         return t
 
+    def tested_classes(self, e: ast.Call) -> list[ast.Name]:
+        given = e.args[1] if len(e.args) == 2 and not e.keywords else None
+        parts = given.elts if isinstance(given, ast.Tuple) else annotation_members(given)
+        names = [part for part in parts if isinstance(part, ast.Name)]
+        for name in names:
+            self.not_type_var(name)
+        known = {*self.classes, *self.record_nodes, *BUILTIN_CLASSES}
+        fits = bool(names) and len(names) == len(parts) and all(name.id in known for name in names)
+        return names if fits else []
+
     def instance_call(self, e: ast.Call) -> Type:
-        tested = e.args[1] if len(e.args) == 2 and isinstance(e.args[1], ast.Name) else None
-        if tested is not None:
-            self.not_type_var(tested)
-            if self.exception_test(e, tested):
-                return BOOL
-        if e.keywords or tested is None or tested.id not in {*self.classes, *self.record_nodes, *BUILTIN_CLASSES}:
-            raise error_at(
-                e,
-                Code.INVALID_CALL,
-                "`isinstance` takes an object and one class: a builtin type or a class the program defines",
-                help_only("test one class at a time, and join the tests with `or`"),
-            )
+        single = second_of_two(e)
+        if isinstance(single, ast.Name) and self.exception_test(e, single):
+            return BOOL
+        classes = self.tested_classes(e)
+        if not classes:
+            raise one_class(e)
         value = e.args[0]
         t = self.unnarrowed(value) if self.assigned(value) else self.expr(value, None, Mode.READ)
-        cls = self.instance_named(tested.id, t, e) or tested.id
-        pattern = e in self.class_tests
-        inner = t.inner if pattern and isinstance(t, OptT) else t
-        if isinstance(inner, UnionT):
-            return self.variant_test(e, inner, t, cls)
-        always = pattern and cls in self.lineage_of(inner)
+        if t == JSONV:
+            return self.any_test(e, value, classes)
+        union, names = present(t), [self.instance_named(n.id, t, e) or n.id for n in classes]
+        if isinstance(union, UnionT):
+            return self.variant_test(e, union, t, names)
+        if len(classes) > 1:
+            raise one_class(e)
+        return self.class_test(e, value, t, names[0])
+
+    def class_test(self, e: ast.Call, value: ast.expr, t: Type, cls: str) -> Type:
+        inner = t.inner if isinstance(t, OptT) else t
+        always = (e in self.class_tests or inner != t) and cls in self.lineage_of(inner)
         base = None if always else self.tested_class(value, inner, cls)
         narrowed = inner if always else self.class_type(cls)
         key = self.path_key(value)
@@ -171,26 +207,60 @@ class Dispatch(CheckContext):
     def lineage_of(self, t: Type) -> list[str]:
         return self.lineage(t.name) if isinstance(t, ClassT | DynT) else runtime_lineage(t)
 
-    def variant_test(self, e: ast.Call, union: UnionT, t: Type, cls: str) -> Type:
+    def variant_test(self, e: ast.Call, union: UnionT, t: Type, classes: list[str]) -> Type:
         value = e.args[0]
-        i = union_member(union, cls)
-        if i is None:
+        never = next((cls for cls in classes if union_member(union, cls) is None), None)
+        if never is not None:
             raise error_at(
                 value,
                 Code.INVALID_ARGUMENT_TYPE,
-                f"this {show(union)} value is never a `{cls}`, so the test is always False",
+                f"this {show(union)} value is never a `{never}`, so the test is always False",
                 help_only(f"test one of {', '.join(f'`{runtime_class(m)}`' for m in union.members)}"),
             )
+        fits = [i for i, m in enumerate(union.members) if set(classes) & set(runtime_lineage(m))]
+        held = self.held_members(value, t)
+        chosen = [i for i in fits if union.members[i] in held] or fits
         key = self.path_key(value)
         if key is not None:
-            assert isinstance(t, OptT | UnionT)
-            left = [m for m in possible(self.narrowed, key, t) if m != union.members[i]]
-            self.instance_tests[e] = ({key: union.members[i]}, narrowed_to(key, left) if left else {})
-        self.calls[e] = InstanceOf(cls, optional=union != t, variant=i)
+            picked = [union.members[i] for i in chosen]
+            left = [m for m in held if m not in picked]
+            whole: Narrowed = {key: union} if len(picked) > 1 and union != t else {}
+            self.instance_tests[e] = ({**whole, **narrowed_to(key, picked)}, narrowed_to(key, left) if left else {})
+        ruled_out = tuple(i for i in fits if i not in chosen)
+        self.calls[e] = InstanceOf(classes[0], optional=union != t, variants=tuple(chosen), ruled_out=ruled_out)
         return BOOL
 
+    def held_members(self, value: ast.expr, t: Type) -> list[Type]:
+        assert isinstance(t, OptT | UnionT)
+        return possible(self.narrowed, self.path_key(value) or "", t)
+
+    def number_held(self, e: ast.Call, name: str, t: Type) -> Type | None:
+        result = {"float": FLOAT, "int": INT}.get(name)
+        if result is None or not isinstance(t, UnionT):
+            return None
+        if not {plain(m) for m in self.held_members(e.args[0], t)} <= {INT, FLOAT, BOOL}:
+            return None
+        self.calls[e] = self.shared_site(WebSite(NUMBER, 0, result, t))
+        return result
+
+    def widened(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type | None:
+        target = present(expected)
+        if use is Mode.INOUT or expected is None or not isinstance(t, OptT | UnionT) or not isinstance(target, UnionT):
+            return None
+        held, taken = self.held_members(e, t), [*target.members, *([NONE] if isinstance(expected, OptT) else [])]
+        refined = any(isinstance(m, LitT | NewT) for m in target.members)
+        if t == expected or wrapped_by(t, expected) or refined or any(m not in taken for m in held):
+            return None
+        lasting = any(
+            self.is_variable_place(part) or part in self.lookups or isinstance(part, ast.NamedExpr)
+            for part in leaves(e)
+        )
+        if not all(m == NONE or immutable(m) or (not lasting and json_shaped(m, set())) for m in held):
+            return None
+        return self.json_site(e, WebSite(WIDENED, 0, expected, t), expected)
+
     def tested_class(self, value: ast.expr, t: Type, cls: str) -> str:
-        if isinstance(t, OptT) and isinstance(t.inner, DynT | UnionT):
+        if isinstance(t, OptT) and (isinstance(t.inner, DynT | UnionT) or t.inner == JSONV):
             raise error_at(
                 value,
                 Code.OPTIONAL_VALUE,
@@ -331,7 +401,7 @@ class Dispatch(CheckContext):
             want = self.funcs[f"{base}.{m}"]
             for name in sorted(self.conforming(base)):
                 got = self.funcs.get(f"{name}.{m}")
-                if got is not None and got.signature != want.signature:
+                if got is not None and not got.stands_for(want):
                     note = Note(span_of(got.node), f"`{name}.{m}` is declared here")
                     message = (
                         f"`{name}.{m}` takes or returns other types than `{base}.{m}`, "

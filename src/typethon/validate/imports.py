@@ -14,6 +14,7 @@ from typethon.diagnostics.errors import (
 from typethon.middle.datetimes import TEMPORAL_IMPORTS
 from typethon.middle.decimals import DECIMAL_IMPORTS
 from typethon.middle.system import REJECTED, SYSTEM_MODULES
+from typethon.middle.types import KEY_KINDS
 
 HASH_MODULES = ("hashlib", "hmac", "secrets", "base64")
 REWRITTEN_MODULES = ("fastapi", "json", "pydantic", "pydantic_settings")
@@ -49,7 +50,9 @@ ALLOWED_IMPORTS = {
     ("typing", "Generic"),
     ("typing", "Literal"),
     ("typing", "NamedTuple"),
+    ("typing", "Never"),
     ("typing", "NewType"),
+    ("typing", "NoReturn"),
     ("typing", "Optional"),
     ("typing", "Protocol"),
     ("typing", "Self"),
@@ -66,9 +69,8 @@ UNSUPPORTED_IMPORTS = {
     ("typing", "assert_never"): "a `match` that leaves a value uncovered is already an error",
     ("typing", "assert_type"): "`ty check` and mypy read it, and the compiler already checks every type",
     ("typing", "reveal_type"): "the compiler prints no types of a correct program",
-    **{("typing", name): "write `-> None` and raise where the function ends" for name in ("NoReturn", "Never")},
     ("collections.abc", "Collection"): "write the `list[T]`, `set[T]` or `dict[K, V]` the function takes",
-    ("collections.abc", "Hashable"): "write the type the key has: `int`, `str` or a frozen class",
+    ("collections.abc", "Hashable"): f"write the type the key has: {KEY_KINDS}",
     ("collections.abc", "MutableSequence"): "write `list[T]`, which the function changes through `inout`",
     ("collections.abc", "MutableMapping"): "write `dict[K, V]`, which the function changes through `inout`",
     ("dataclasses", "InitVar"): "an `InitVar` is a parameter of `__init__` that is no field; write a field instead",
@@ -97,6 +99,7 @@ DEPRECATED_ALIASES = {"Dict": "dict", "List": "list", "Set": "set", "Tuple": "tu
 
 
 UNTYPED = ("object",)
+NO_RETURN = ("NoReturn", "Never")
 
 
 UNTYPED_ADVICE = (
@@ -160,6 +163,15 @@ def untyped_error(node: ast.AST, name: str, code: Code) -> CompileError:
     return error_at(node, code, message, help_only(UNTYPED_ADVICE))
 
 
+def misplaced_no_return(node: ast.AST, name: str) -> CompileError:
+    return error_at(
+        node,
+        Code.INVALID_TYPE_FORM,
+        f"`{name}` is only what a function returns: no value has this type",
+        help_only(f"write it after `->`, or as the result of a parameter `Callable[[...], {name}]`"),
+    )
+
+
 def imported(node: ast.stmt) -> str | None:
     if isinstance(node, ast.Import) and len(node.names) == 1 and node.names[0].asname is None:
         return node.names[0].name
@@ -186,7 +198,7 @@ REFUSED_BUILTINS = {
         "write `xs[a:b:c]`",
     ),
     "callable": (
-        "`callable` is not supported: every call is checked when it compiles, so a value is a function or it is not",
+        "`callable` is a function that tests a value, not a type",
         "annotate the parameter `Callable[...]`",
     ),
     "vars": ("`vars` is not supported: objects hold no dict of attributes", "read the fields by name"),

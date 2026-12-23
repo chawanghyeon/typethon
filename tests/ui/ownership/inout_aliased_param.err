@@ -3,5 +3,6 @@ error[borrow-conflict]: `xs` is passed as inout and also passed again in this ca
    |
 18 |     f(xs, xs)
    |     ^^^^^^^^^
+   = help: pass a copy: `xs.copy()` (unsafe fix)
 
 1 error

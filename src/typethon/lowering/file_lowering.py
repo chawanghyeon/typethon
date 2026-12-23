@@ -1,18 +1,39 @@
 import ast
+import copy
 from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.syntax.astutil import joined_text, loaded, named, own_nodes, placed, starred, store_name, string_literal
+from typethon.middle.system import dotted
+from typethon.syntax.astutil import (
+    called_method,
+    joined_text,
+    loaded,
+    named,
+    own_nodes,
+    placed,
+    starred,
+    store_name,
+    string_literal,
+)
 
-STREAMS = {"stdin": 0, "stdout": 1, "stderr": 2}
+STREAMS = {"stdin": 0, "stdout": 1, "stderr": 2, "stdin.buffer": 3, "stdout.buffer": 4, "stderr.buffer": 5}
 STREAM_CALL = "$std_stream"
-PRINT_KEYWORDS = ("sep", "end", "file")
+PRINT_KEYWORDS = ("sep", "end", "file", "flush")
+READ_AGAIN = (ast.Name, ast.Attribute, ast.Constant, ast.UnaryOp, ast.BoolOp, ast.Compare)
+READ_PARTS = (*READ_AGAIN, ast.expr_context, ast.boolop, ast.cmpop, ast.unaryop)
+PRINT_SHAPE = f"`print` takes the keywords {', '.join(f'`{k}`' for k in PRINT_KEYWORDS)}, once each"
 LITERAL = "`sep` and `end` of `print(..., file=...)` are string literals"
 
 
 def hidden_stream(name: str) -> str:
-    return f"${name}"
+    return f"${name.replace('.', '_')}"
+
+
+def stream_name(e: ast.Attribute) -> str | None:
+    path = dotted(e)
+    name = "" if path is None else path.removeprefix("sys.")
+    return name if name != path and name in STREAMS else None
 
 
 def is_stream(e: ast.AST) -> bool:
@@ -37,9 +58,24 @@ def text_literal(e: ast.expr | None, default: str) -> str:
     return text
 
 
+def method_call(receiver: ast.expr, name: str, args: list[ast.expr], at: ast.AST) -> ast.stmt:
+    return placed(ast.Expr(called_method(receiver, name, args, at)), at)
+
+
 def write_call(receiver: ast.expr, text: ast.expr, at: ast.AST) -> ast.stmt:
-    method = placed(ast.Attribute(receiver, "write", ast.Load()), at)
-    return placed(ast.Expr(placed(ast.Call(func=method, args=[text], keywords=[]), at)), at)
+    return method_call(receiver, "write", [text], at)
+
+
+def read_after(e: ast.expr, name: str) -> ast.expr:
+    if not all(isinstance(n, READ_PARTS) for n in ast.walk(e)):
+        raise error_at(
+            e,
+            Code.UNSUPPORTED_SYNTAX,
+            f"`{name}` of `print(..., flush=...)` is read again after the text is written, so it is a variable, a "
+            "field or a comparison of them",
+            help_only("keep the value in a variable first"),
+        )
+    return copy.deepcopy(e)
 
 
 class FileLowering(ast.NodeTransformer):
@@ -73,42 +109,64 @@ class FileLowering(ast.NodeTransformer):
         return node
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
-        if not named(node.value, ("sys",)) or node.attr not in STREAMS:
+        name = stream_name(node)
+        if name is None:
             self.generic_visit(node)
             return node
         if not self.sys_imported:
-            raise error_at(node, Code.MISSING_IMPORT, f"`sys.{node.attr}` is used without `import sys`")
+            raise error_at(node, Code.MISSING_IMPORT, f"`sys.{name}` is used without `import sys`")
         if not isinstance(node.ctx, ast.Load):
             raise error_at(
                 node,
                 Code.UNRESOLVED_IMPORT,
-                f"`sys.{node.attr}` is not supported",
+                f"`sys.{name}` is not supported",
                 help_only("`sys` provides `stdin`, `stdout` and `stderr`"),
             )
-        self.used[-1].add(node.attr)
-        return placed(loaded(hidden_stream(node.attr), node), node)
+        self.used[-1].add(name)
+        return placed(loaded(hidden_stream(name), node), node)
 
     def is_file(self, e: ast.expr) -> bool:
         return is_stream(e) or (isinstance(e, ast.Name) and bool(self.files) and e.id in self.files[-1])
 
-    def visit_Expr(self, node: ast.Expr) -> ast.stmt:
+    def visit_Expr(self, node: ast.Expr) -> ast.stmt | list[ast.stmt]:
         self.generic_visit(node)
         call = node.value
+        if isinstance(call, ast.Call) and named(call.func, ("print",)):
+            flushed = self.flushed(call)
+            return [self.printed(node, call), *flushed]
         if isinstance(call, ast.YieldFrom) and self.is_file(call.value):
             return self.yielded_lines(node, call)
         if not isinstance(call, ast.Call):
             return node
-        if named(call.func, ("print",)) and any(kw.arg == "file" for kw in call.keywords):
-            return self.printed(node, call)
         f = call.func
         if isinstance(f, ast.Attribute) and f.attr == "writelines" and self.is_file(f.value):
             return self.lines_written(node, call, f.value)
         return node
 
+    def flushed(self, call: ast.Call) -> list[ast.stmt]:
+        given = {kw.arg: kw.value for kw in call.keywords}
+        flag = given.get("flush")
+        if flag is None:
+            return []
+        call.keywords = [kw for kw in call.keywords if kw.arg != "flush"]
+        if isinstance(flag, ast.Constant) and not flag.value:
+            return []
+        if "file" in given:
+            receiver = read_after(given["file"], "file")
+        else:
+            self.used[-1].add("stdout")
+            receiver = loaded(hidden_stream("stdout"), call)
+        flush = method_call(receiver, "flush", [], call)
+        if isinstance(flag, ast.Constant):
+            return [flush]
+        return [placed(ast.If(read_after(flag, "flush"), [flush], []), flag)]
+
     def printed(self, node: ast.Expr, call: ast.Call) -> ast.stmt:
         given = {kw.arg: kw.value for kw in call.keywords}
+        if "file" not in given:
+            return node
         if len(given) != len(call.keywords) or any(k not in PRINT_KEYWORDS for k in given):
-            raise error_at(call, Code.INVALID_ARGUMENTS, "`print` takes the `sep`, `end` and `file` keywords once each")
+            raise error_at(call, Code.INVALID_ARGUMENTS, PRINT_SHAPE)
         if starred(call.args):
             raise error_at(call, Code.UNSUPPORTED_SYNTAX, "`print(..., file=...)` takes its values one by one")
         sep, end = text_literal(given.get("sep"), " "), text_literal(given.get("end"), "\n")
@@ -141,7 +199,7 @@ class FileLowering(ast.NodeTransformer):
         if node.orelse or not isinstance(node.target, ast.Name):
             raise error_at(node, Code.UNSUPPORTED_SYNTAX, "a loop over a file takes one name and no `else`")
         line = f"$l{self.fresh()}"
-        method = placed(ast.Attribute(node.iter, "readline", ast.Load()), node)
+        method = placed(ast.Attribute(node.iter, "$nextline", ast.Load()), node)
         read = placed(ast.Assign([store_name(line, node)], placed(ast.Call(method, [], []), node)), node)
         size = placed(ast.Call(loaded("len", node), [loaded(line, node)], []), node)
         empty = placed(ast.Compare(size, [ast.Eq()], [placed(ast.Constant(0), node)]), node)

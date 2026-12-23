@@ -3,6 +3,7 @@ import re
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
+from typethon.middle.fs import is_path_name
 from typethon.middle.types import ClassT, OptT, Type
 from typethon.middle.web_model import Dependency, ModelField, ParamKind, RouteParam, Security
 from typethon.models.types import expand
@@ -139,6 +140,10 @@ class Classifier:
 
     def field_param(self, arg: ast.arg, base: ast.expr, chosen: Marker | None, plain: ast.expr | None) -> RouteParam:
         base, limits = expand(base)
+        if any(isinstance(n, ast.Name) and is_path_name(n.id) for n in ast.walk(base)):
+            message = f"`{arg.arg}` is a `pathlib.Path`, and a request gives a text"
+            fix = help_only(f"declare `{arg.arg}: str` and write `Path({arg.arg})` in the function")
+            raise error_at(base, Code.INVALID_ARGUMENT_TYPE, message, fix)
         t = field_type(base, self.unit)
         kind = self.kind(arg, t, chosen)
         options = {**limits, **({} if chosen is None else chosen.options)}

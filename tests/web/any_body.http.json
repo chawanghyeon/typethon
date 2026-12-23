@@ -1,0 +1,7 @@
+[
+  {"method": "POST", "path": "/leaves", "json": {"a": {"b": [1, 1.5, "x", true, null]}, "c": [], "d": "é"}},
+  {"method": "POST", "path": "/leaves", "json": 7},
+  {"method": "POST", "path": "/count", "json": [1, 2, 3]},
+  {"method": "POST", "path": "/count", "json": {"a": 1}},
+  {"method": "POST", "path": "/count", "json": "text"}
+]

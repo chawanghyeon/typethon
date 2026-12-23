@@ -1,3 +1,4 @@
+import copy
 import json
 from typing import Any
 
@@ -23,7 +24,7 @@ def main() -> None:
     tags = json.loads('["a"]')
     tags.append("b")
     tags.append({"k": [1, 2]})
-    data["tags"] = tags
+    data["tags"] = copy.deepcopy(tags)
     print(data["tags"], len(data["tags"]), tags)
     grow(data, "more")
     print(data["more"][2])

@@ -190,9 +190,9 @@ def build_native(program: Path, folder: Path) -> Path:
     return exe
 
 
-def start_native(exe: Path, log: Path) -> Server:
+def start_native(exe: Path, log: Path, *options: str) -> Server:
     port = free_port()
-    return start([str(exe), "--host", HOST, "--port", str(port)], port, log)
+    return start([str(exe), "--host", HOST, "--port", str(port), *options], port, log)
 
 
 def fastapi_command(program: Path, port: int) -> list[str]:

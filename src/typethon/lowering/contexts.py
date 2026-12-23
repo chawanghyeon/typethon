@@ -38,10 +38,11 @@ EXITS = {False: "__exit__", True: "__aexit__"}
 CLOSES = {False: "close", True: "aclose"}
 Method = ast.FunctionDef | ast.AsyncFunctionDef
 MANAGERS = (
-    "a `with` takes a class of this module with `__enter__` and `__exit__`, `open(...)` or a `@contextmanager` function"
+    "a `with` takes a call of a class with `__enter__` and `__exit__`, of a function annotated to return one, "
+    "of a `@contextmanager` function or of `open`"
 )
 ASYNC_MANAGERS = (
-    "an `async with` takes a class of this module with `__aenter__` and `__aexit__`, `aclosing(...)` or an "
+    "an `async with` takes an object of a class with `__aenter__` and `__aexit__`, `aclosing(...)` or an "
     "`@asynccontextmanager` function"
 )
 

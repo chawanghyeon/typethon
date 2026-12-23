@@ -16,12 +16,21 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/random.h>
 #include <sys/resource.h>
 #include <unistd.h>
+
+#ifdef __APPLE__
+#define TT_LAST_SIGNAL 31
+#else
+#define TT_LAST_SIGNAL 64
+#endif
 
 #ifndef TT_PYTHON
 #define TT_PYTHON 311
 #endif
+
+static uint64_t tt_signals_kept;
 
 typedef struct tt_str {
     char *ptr;
@@ -79,6 +88,14 @@ static void tt_forget_cursor(const char *p) {
 }
 
 static tt_str tt_str_view(const char *p, int64_t n) { return (tt_str){(char *)p, n, tt_count_chars(p, n)}; }
+
+static bool tt_entropy(void *into, size_t n) {
+    for (size_t at = 0; at < n; at += 256) {
+        size_t left = n - at;
+        if (getentropy((char *)into + at, left < 256 ? left : 256) != 0) return false;
+    }
+    return true;
+}
 
 static char tt_out_buf[1 << 16];
 static size_t tt_out_start, tt_out_len;

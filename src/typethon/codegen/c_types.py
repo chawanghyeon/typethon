@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from typethon.codegen.headers import instantiate
 from typethon.middle.program import LAMBDA, LOCALS, SUPER, Func, Program
-from typethon.middle.special import method_of
+from typethon.middle.special import method_of, reaches_itself, runs_user_code
 from typethon.middle.types import (
     BOOL,
     BYTES,
@@ -48,7 +48,9 @@ from typethon.middle.types import (
     hashable,
     holds_views,
     is_copy,
+    number_pairs,
     ordered,
+    plain,
     printable,
     searchable,
     temporal,
@@ -95,6 +97,8 @@ BYTES_LIST_DEFS = [
     f"tt_bytes_parts p = tt_bytes_{name}_parts(s, sep, limit, line); return (tt_L_bytes){{p.data, p.len, p.cap}}; }}"
     for name in ("split", "rsplit")
 ] + [
+    "static tt_L_bytes tt_bytes_splitlines(tt_bytes *s, bool keep) { "
+    "tt_bytes_parts p = tt_bytes_lines_parts(s, keep); return (tt_L_bytes){p.data, p.len, p.cap}; }",
     "static tt_L_bytes tt_file_readlines_bytes(tt_file *f, int line) { tt_L_bytes r = tt_new_L_bytes(0); "
     "for (;;) { tt_bytes b = tt_file_readline(f, line); "
     "if (tt_unwinding) { tt_drop_L_bytes(&r); return (tt_L_bytes){0}; } "
@@ -106,16 +110,17 @@ FILE_LIST_DEFS = [
     "if (tt_unwinding) { tt_drop_L_str(&r); return (tt_L_str){0}; } "
     "if (s.len == 0) { tt_drop_str(&s); return r; } tt_push_L_str(&r, s); } }",
 ]
-PARTED = TupleT((STR, STR, STR))
+PARTED = {TupleT((t, t, t)): t for t in (STR, BYTES)}
 
 
-def partition_functions(ct: str) -> list[str]:
-    empty, whole = 'tt_str_new("", 0)', "tt_str_new(s->ptr, s->len)"
+def partition_functions(ct: str, text: str) -> list[str]:
+    new = f"{text}_new"
+    empty, whole = f'{new}("", 0)', f"{new}(s->ptr, s->len)"
     return [
-        f"static {ct} tt_str_{name}(tt_str *s, tt_str *sep, int line) {{ {ct} r = {{0}}; {EMPTY_SEPARATOR}"
+        f"static {ct} {text}_{name}({text} *s, {text} *sep, int line) {{ {ct} r = {{0}}; {EMPTY_SEPARATOR}"
         f"int64_t k = {find}; if (k < 0) return ({ct}){{{missing}}}; "
-        f"return ({ct}){{tt_str_new(s->ptr, k), tt_str_new(sep->ptr, sep->len), "
-        "tt_str_new(s->ptr + k + sep->len, s->len - k - sep->len)}; }"
+        f"return ({ct}){{{new}(s->ptr, k), {new}(sep->ptr, sep->len), "
+        f"{new}(s->ptr + k + sep->len, s->len - k - sep->len)}}; }}"
         for name, find, missing in (
             ("partition", "tt_str_find_from(s, sep, 0)", f"{whole}, {empty}, {empty}"),
             ("rpartition", "tt_str_rfind(s, sep)", f"{empty}, {empty}, {whole}"),
@@ -304,6 +309,7 @@ def list_values(t: ListT) -> dict[str, str]:
         "drop_at": "" if copied else drop(t.elem, "&l->data[p]"),
         "item_copy": duplicate(t.elem, "l->data[i]"),
         "copy_from": duplicate(t.elem, "r->data[i]"),
+        "drop_v": "" if copied else drop(t.elem, "&v"),
         "drop_x": "(void)x;" if copied else drop(t.elem, "&x"),
         "drop_default": "" if copied else drop(t.elem, "&dflt"),
         "best": "l->data[best]" if copied else f"tt_copy_{em}(&l->data[best])",
@@ -372,6 +378,21 @@ def unequal(t: Type, a: str, b: str) -> str:
     return f"if (!tt_eq_{mangle(t)}(&{a}, &{b})) return false;"
 
 
+def numbers_equal(a: Type, b: Type, x: str, y: str) -> str:
+    if a == DECIMAL:
+        return f"tt_dec_eq_{'float' if b == FLOAT else 'int'}(&{x}, {y})"
+    if a == FLOAT and b != DECIMAL:
+        return f"tt_cmp_if({y}, {x}) == 0"
+    if b in (DECIMAL, FLOAT):
+        return numbers_equal(b, a, y, x)
+    return f"{x} == {y}"
+
+
+def crossed_numbers(t: UnionT, i: int, j: int) -> str:
+    equal = numbers_equal(plain(t.members[i]), plain(t.members[j]), f"a->m{i}", f"b->m{j}")
+    return f"if (a->tag == {i} && b->tag == {j}) return {equal};"
+
+
 def equality_body(t: Type, fields: Fields) -> str:
     if isinstance(t, ListT):
         each = unequal(t.elem, "a->data[i]", "b->data[i]")
@@ -382,7 +403,8 @@ def equality_body(t: Type, fields: Fields) -> str:
         return f"if (a->has != b->has) return false; if (!a->has) return true; {each}"
     if isinstance(t, UnionT):
         each = variants(t, lambda e, name: unequal(e, f"a->{name}", f"b->{name}"), "a->tag")
-        return f"if (a->tag != b->tag) return false; {each}"
+        crossed = " ".join(crossed_numbers(t, i, j) for i, j in number_pairs(t))
+        return f"if (a->tag != b->tag) {{ {crossed} return false; }} {each}"
     if isinstance(t, DictT):
         return (
             "if (a->used != b->used) return false; for (int64_t i = 0; i < a->keys.len; i++) "
@@ -415,13 +437,20 @@ def user_equality(prog: Program) -> dict[str, str]:
     return without_none({name: user_compare(prog, name, "__eq__") for name in prog.classes})
 
 
-def equality_functions(t: Type, fields: Fields, user: dict[str, str]) -> list[str]:
+def class_equality(prog: Program) -> dict[str, str]:
+    deep = [name for name in prog.classes if reaches_itself(prog.classes, name)]
+    bodies = {name: equality_body(ClassT(name), prog.compared()) for name in deep}
+    guarded = {name: f"if (tt_too_deep()) return false; {body} return true;" for name, body in bodies.items()}
+    return guarded | user_equality(prog)
+
+
+def equality_functions(t: Type, fields: Fields, given: dict[str, str]) -> list[str]:
     if temporal(t):
         return []
     m, ct = mangle(t), ctype(t)
     head = f"static bool tt_eq_{m}({ct} *a, {ct} *b)"
-    if isinstance(t, ClassT) and t.name in user:
-        return [f"{head} {{ {user[t.name]} }}"]
+    if isinstance(t, ClassT) and t.name in given:
+        return [f"{head} {{ {given[t.name]} }}"]
     return [f"{head} {{ (void)a; (void)b; {equality_body(t, fields)} return true; }}"]
 
 
@@ -709,8 +738,8 @@ def tuple_functions(t: TupleT) -> list[str]:
         defs += owner_functions(t, drops, copies)
     if printable(t):
         defs.append(f"static void tt_repr_{m}({ct} *p) {{ {tuple_repr(t)} }}")
-    if t == PARTED:
-        defs += partition_functions(ct)
+    if t in PARTED:
+        defs += partition_functions(ct, ctype(PARTED[t]))
     return defs + (key_functions(t) if hashable(t) else [])
 
 
@@ -861,17 +890,21 @@ def thrown_functions(prog: Program, name: str, user_str: Func | None) -> list[st
         if user_str
         else ""
     )
+    finalized = runs_user_code(prog.funcs, prog.classes, ClassT(name), ("__del__",))
+    shared = "if (!tt_copies_objects) return tt_hold_again(p); " if finalized else ""
     return [
         *filter(None, [reader]),
-        f"static void tt_forget_{m}(void *p) {{ tt_drop_{m}(p); tt_free(p); }}",
-        f"static void *tt_clone_{m}(void *p) {{ {ct} v = tt_copy_{m}(p); "
-        f"{ct} *c = tt_alloc(sizeof v); *c = v; return c; }}",
+        f"static void tt_forget_{m}(void *p) {{ if (tt_let_go(p)) {{ tt_drop_{m}(p); tt_free_held(p); }} }}",
+        f"static void *tt_clone_{m}(void *p) {{ {shared}{ct} v = tt_copy_{m}(p); return tt_hold(&v, sizeof v); }}",
         f"static void tt_throw_{m}({ct} v, int line) {{ if (tt_unwinding) {{ tt_drop_{m}(&v); return; }} "
-        f"tt_raise_str({code}, v.f_args_text, line); {ct} *p = tt_alloc(sizeof v); *p = v; tt_raised.data = p; "
+        f"tt_raise_str({code}, v.f_args_text, line); tt_raised.data = tt_hold(&v, sizeof v); "
         f"tt_raised.drop = tt_forget_{m}; tt_raised.clone = tt_clone_{m}; tt_raised.shown = {shown}; }}",
-        f"static tt_exception tt_exception_of_{m}({ct} *p, int line) {{ tt_exception e = {{0}}; "
-        f"tt_keep(&e.text, p->f_args_text, line); e.error = {code}; e.line = line; e.data = tt_clone_{m}(p); "
-        f"e.drop = tt_forget_{m}; e.clone = tt_clone_{m}; e.shown = {shown}; tt_identify(&e); return e; }}",
+        f"static tt_exception tt_exception_made_{m}({ct} v, int line) {{ tt_exception e = {{0}}; "
+        f"tt_keep(&e.text, v.f_args_text, line); e.error = {code}; e.line = line; "
+        f"e.data = tt_hold(&v, sizeof v); e.drop = tt_forget_{m}; e.clone = tt_clone_{m}; e.shown = {shown}; "
+        "tt_identify(&e); return e; }",
+        f"static tt_exception tt_exception_of_{m}({ct} *p, int line) {{ "
+        f"return tt_exception_made_{m}(tt_copy_{m}(p), line); }}",
     ]
 
 
@@ -887,8 +920,9 @@ def class_shown(prog: Program, name: str) -> list[str]:
         shown, text = shown_fields(name.partition("[")[0], fields), f"tt_repr_{mangle(t)}(p);"
     shown = user_text(user_repr.name) if user_repr else shown
     text = user_text(user_str.name) if user_str else text
+    guard = "if (tt_too_deep()) return; " if reaches_itself(prog.classes, name) else ""
     return [
-        f"static void tt_repr_{m}({ct} *p) {{ (void)p; {shown} }}",
+        f"static void tt_repr_{m}({ct} *p) {{ (void)p; {guard}{shown} }}",
         f"static void tt_print_{m}({ct} *p) {{ (void)p; {text} }}",
         *(thrown_functions(prog, name, user_str) if c.thrown else []),
     ]
@@ -919,7 +953,13 @@ def class_functions(prog: Program) -> list[str]:
         owned = [(fn, ft) for fn, ft in c.fields.items() if not is_copy(ft)]
         drops = " ".join(drop(ft, f"&p->f_{fn}") for fn, ft in owned)
         copies = " ".join(f"r.f_{fn} = tt_copy_{mangle(ft)}(&p->f_{fn});" for fn, ft in owned)
-        defs += owner_functions(t, f"(void)p; {finalizer(prog, name)}{drops}", copies)
+        drops = f"(void)p; {finalizer(prog, name)}{drops}"
+        if reaches_itself(prog.classes, name):
+            m = mangle(t)
+            defs.append(f"static void tt_late_{m}(void *p) {{ tt_drop_{m}(p); }}")
+            drops = f"if (tt_drop_later(p, sizeof *p, tt_late_{m})) return; tt_drop_depth++; {drops} tt_drop_end();"
+            copies = f"if (tt_too_deep()) return ({ctype(t)}){{0}}; {copies}"
+        defs += owner_functions(t, drops, copies)
         defs += class_shown(prog, name)
         defs += class_less(prog, name)
     return defs

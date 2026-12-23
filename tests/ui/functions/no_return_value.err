@@ -1,0 +1,8 @@
+error[invalid-type-form]: `NoReturn` is only what a function returns: no value has this type
+ --> no_return_value.py:4:20
+  |
+4 | def first(xs: list[NoReturn]) -> int:
+  |                    ^^^^^^^^
+  = help: write it after `->`, or as the result of a parameter `Callable[[...], NoReturn]`
+
+1 error

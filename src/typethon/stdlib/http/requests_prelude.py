@@ -1,14 +1,16 @@
 from typethon.stdlib.http.httpx_prelude import HEADERS_CLASS
 from typethon.stdlib.http.prelude import render
 
+CONNECTION = "RequestsConnectionError"
+SHOWN = {CONNECTION: "ConnectionError"}
 REQUESTS_ERRORS = (
     ("RequestException", "Exception"),
     ("HTTPError", "RequestException"),
-    ("ConnectionError", "RequestException"),
-    ("ProxyError", "ConnectionError"),
-    ("SSLError", "ConnectionError"),
+    (CONNECTION, "RequestException"),
+    ("ProxyError", CONNECTION),
+    ("SSLError", CONNECTION),
     ("Timeout", "RequestException"),
-    ("ConnectTimeout", "ConnectionError"),
+    ("ConnectTimeout", CONNECTION),
     ("ReadTimeout", "Timeout"),
     ("TooManyRedirects", "RequestException"),
     ("URLRequired", "RequestException"),
@@ -35,15 +37,15 @@ RESPONSE = "RequestsResponse"
 SESSION = "RequestsSession"
 HEADERS = "RequestsHeaders"
 FUNCTION = "$requests_"
+EXCEPTION_NAMES = {SHOWN.get(name, name): name for name, _ in REQUESTS_ERRORS}
 REQUESTS_NAMES: dict[str, str] = {
     "Response": RESPONSE,
     "Session": SESSION,
     "request": FUNCTION + "request",
     "session": FUNCTION + "session",
-    **{name: name for name, _ in REQUESTS_ERRORS},
+    **EXCEPTION_NAMES,
     **{verb: FUNCTION + verb for verb in REQUESTS_VERBS},
 }
-EXCEPTION_NAMES = {name: name for name, _ in REQUESTS_ERRORS}
 URLLIB_RESPONSE = "UrlopenResponse"
 URLLIB_NAMES = {"urlopen": "$urlopen", "URLError": "URLError", "HTTPError": "HTTPError"}
 URLLIB_MODULES = {"urllib.request": ("urlopen",), "urllib.error": ("URLError", "HTTPError")}
@@ -145,7 +147,7 @@ def ttw__requests_raise(raw: HttpRaw, url: str, wait: float) -> None:
         raise ContentDecodingError(raw.text)
     if raw.error == 13:
         raise SSLError(raw.text)
-    raise ConnectionError(raw.text)
+    raise RequestsConnectionError(raw.text)
 
 
 def ttw__requests_response(raw: HttpRaw, url: str, wait: float) -> RequestsResponse:

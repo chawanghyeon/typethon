@@ -1,0 +1,8 @@
+error[invalid-return-type]: `stop` must never return, but it returns here
+ --> no_return_returns.py:6:9
+  |
+6 |         return
+  |         ^^^^^^
+  = help: end this path in a `raise` or an exit, or annotate the function with the type it returns
+
+1 error

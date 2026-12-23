@@ -1,6 +1,6 @@
 import ast
 import copy
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import repeat
 
@@ -16,19 +16,24 @@ from typethon.syntax.astutil import (
     int_literal,
     is_literal,
     literal_type_name,
+    loaded,
     named,
     only_positional,
     placed,
     string_literal,
     subscripts,
     tree_text,
+    whole,
 )
 
 LOCATED = (ast.expr, ast.stmt, ast.arg, ast.keyword, ast.alias, ast.excepthandler, ast.pattern)
 KEY_TYPES = ("int", "str", "bool")
 VALUE_TYPES = ("int", "float", "str", "bool")
 CLONE = "defaultdict_of_"
-EXTRA_VARS = ("V", "W", "X", "Y")
+KEY_VAR = "K"
+VALUE_VARS = ("V", "W", "X", "Y")
+FREE_VARS = {name: f"${name}" for name in VALUE_VARS}
+EXTRA_VARS = tuple(FREE_VARS.values())
 CUSTOM = "custom_"
 HEADS: dict[str, tuple[int, str, str]] = {
     "int": (0, "0", "int"),
@@ -48,24 +53,18 @@ DEFAULTDICT = ("collections", "defaultdict")
 Key = tuple[str, str]
 
 
-REPEATS = (2, 3)
+REPEATED = {2: "product_twice", 3: "product_thrice"}
 
 
 def has_keyword(call: ast.Call, name: str) -> bool:
     return any(k.arg == name for k in call.keywords)
 
 
-def repeated_inputs(node: ast.Call) -> list[ast.expr] | str | None:
-    given = [k for k in node.keywords if k.arg == "repeat"]
-    if not given:
+def repeated_product(node: ast.Call) -> str | None:
+    count = int_literal(node.keywords[0].value)
+    if len(node.keywords) != 1 or len(node.args) != 1 or count is None:
         return None
-    count = int_literal(given[0].value)
-    if len(node.keywords) != 1 or len(node.args) != 1 or count not in REPEATS:
-        return "`product` repeats one input as `product(xs, repeat=2)` or `product(xs, repeat=3)`"
-    only = node.args[0]
-    if not isinstance(only, ast.Name | ast.Attribute):
-        return "`product(xs, repeat=n)` reads `xs` once for each repeat, so `xs` is a variable or a field"
-    return [only, *(copy.deepcopy(only) for _ in range((count or 0) - 1))]
+    return REPEATED.get(count)
 
 
 def relocated(node: N, at: ast.AST) -> N:
@@ -224,13 +223,15 @@ class Factory:
         return ast.dump(self.view) + ast.dump(self.made)
 
 
+def value_type(text: str) -> ast.expr:
+    return NameMap(FREE_VARS).visit(ast.parse(text, mode="eval").body)
+
+
 def builtin_factory(head: str) -> Factory:
     count = HEADS[head][0]
-    free = EXTRA_VARS[:count]
-    text = head if count == 0 else f"{head}[{', '.join(free)}]"
-    view = ast.parse(text, mode="eval").body
+    view = value_type(head if count == 0 else f"{head}[{', '.join(VALUE_VARS[:count])}]")
     made = ast.parse(HEADS[head][1], mode="eval").body
-    return Factory(head, view, copy.deepcopy(view), free, made, f"<class '{HEADS[head][2]}'>", True)
+    return Factory(head, view, copy.deepcopy(view), EXTRA_VARS[:count], made, f"<class '{HEADS[head][2]}'>", True)
 
 
 SCALAR_NAMES = {bool: "bool", int: "int", float: "float", str: "str"}
@@ -253,10 +254,12 @@ def display_type(e: ast.expr) -> tuple[str, tuple[str, ...]] | None:
     if isinstance(e, ast.List | ast.Set):
         head = "list" if isinstance(e, ast.List) else "set"
         item = uniform_type(e.elts)
-        return (f"{head}[V]", ("V",)) if not e.elts else (f"{head}[{item}]", ()) if item else None
+        return (f"{head}[V]", EXTRA_VARS[:1]) if not e.elts else (f"{head}[{item}]", ()) if item else None
+    if isinstance(e, ast.Dict) and not e.keys:
+        return "dict[V, W]", EXTRA_VARS[:2]
     if isinstance(e, ast.Dict):
         key, value = uniform_type(e.keys), uniform_type(e.values)
-        return ("dict[V, W]", ("V", "W")) if not e.keys else (f"dict[{key}, {value}]", ()) if key and value else None
+        return (f"dict[{key}, {value}]", ()) if key and value else None
     if isinstance(e, ast.BinOp) and isinstance(e.op, ast.Mult) and isinstance(e.left, ast.List):
         found = display_type(e.left)
         counted = isinstance(e.right, ast.Constant) and type(e.right.value) is int
@@ -282,39 +285,44 @@ def shifted(view: ast.expr, free: tuple[str, ...]) -> tuple[ast.expr, tuple[str,
     return NameMap(moved).visit(copy.deepcopy(view)), tuple(moved.values())
 
 
-def clone_bases(factory: Factory) -> ast.expr:
-    return ast.parse(f"Generic[{', '.join(['K', *factory.free])}]", mode="eval").body
-
-
 class Specialize(ast.NodeTransformer):
-    def __init__(self, factory: Factory, name: str) -> None:
-        self.factory = factory
+    def __init__(self, factory: Factory, name: str, renames: Mapping[str, str]) -> None:
+        free = {hidden: renames.get(var, var) for var, hidden in FREE_VARS.items() if hidden in factory.free}
+        named_in = NameMap({**renames, **free} if factory.builtin else free)
+        self.value = named_in.visit(copy.deepcopy(factory.value))
+        self.made = named_in.visit(copy.deepcopy(factory.made))
+        self.shown = factory.shown
+        self.params = [renames.get(KEY_VAR, KEY_VAR), *free.values()]
         self.name = name
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
-        if node.id == "V":
-            return relocated(copy.deepcopy(self.factory.value), node)
+        if node.id == VALUE_VARS[0]:
+            return relocated(copy.deepcopy(self.value), node)
         if node.id == "FACTORY":
-            return relocated(ast.Constant(self.factory.shown), node)
+            return relocated(ast.Constant(self.shown), node)
         return node
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
         if isinstance(node.func, ast.Name) and node.func.id == "made":
-            return relocated(copy.deepcopy(self.factory.made), node)
+            return relocated(copy.deepcopy(self.made), node)
         return node
 
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
         self.generic_visit(node)
         node.name = self.name
-        node.bases = [relocated(clone_bases(self.factory), node)]
-        if self.factory.shown is None:
+        names: list[ast.expr] = [loaded(name, node) for name in self.params]
+        params = whole(names, node)
+        node.bases = [placed(ast.Subscript(loaded("Generic", node), params, ast.Load()), node)]
+        if self.shown is None:
             node.body = [m for m in node.body if not (isinstance(m, ast.FunctionDef) and m.name == "__repr__")]
         return node
 
 
-def specialized(template: ast.ClassDef, factory: Factory, name: str) -> ast.ClassDef:
-    node = Specialize(factory, name).visit(copy.deepcopy(template))
+def specialized(
+    template: ast.ClassDef, factory: Factory, name: str, renames: Mapping[str, str] | None = None
+) -> ast.ClassDef:
+    node = Specialize(factory, name, renames or {}).visit(copy.deepcopy(template))
     return ast.fix_missing_locations(node)
 
 

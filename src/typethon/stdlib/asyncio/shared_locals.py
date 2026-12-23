@@ -1,12 +1,17 @@
 import ast
 import copy
 from dataclasses import dataclass
+from itertools import takewhile
+from typing import TypeGuard
 
 from typethon.diagnostics.errors import Diagnostics
 from typethon.middle.natives import built
-from typethon.middle.types import SYNC_PREFIX
+from typethon.middle.program import KEY_LOCAL
+from typethon.middle.types import SYNC_PREFIX, ClassT, immutable
+from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import (
     after_imports,
+    assigning,
     bound_in,
     called,
     called_name,
@@ -16,17 +21,22 @@ from typethon.syntax.astutil import (
     global_names,
     has_yield,
     is_block,
+    is_docstring,
     is_store,
     loaded,
     loaded_names,
+    minus_one,
     named,
+    nodes_in,
     own_nodes,
     parameter_names,
     parents_in,
     placed,
-    starred,
+    plain_names,
     tree_text,
 )
+from typethon.syntax.import_forms import local_name
+from typethon.validate.class_shape import initializer
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 Creation = ast.Assign | ast.AnnAssign
@@ -53,6 +63,7 @@ VALUE_BASES = frozenset(
         "BaseException",
     }
 )
+PRINTING = ("print", "str", "repr", "len")
 TABLE = "AsyncioCells"
 
 
@@ -115,6 +126,8 @@ def {cell.hold}(slot: int) -> int:
 
 
 def {cell.release}(slot: int) -> None:
+    if slot < 0:
+        return
     {cell.count}[slot] -= 1
     if {cell.count}[slot] == 0:
 {clear}        {cell.free}.append(slot)
@@ -122,10 +135,7 @@ def {cell.release}(slot: int) -> None:
 
 
 def root_name(annotation: ast.expr) -> str | None:
-    node = annotation.value if isinstance(annotation, ast.Subscript) else annotation
-    if isinstance(node, ast.Name):
-        return node.id
-    return node.attr if isinstance(node, ast.Attribute) else None
+    return last_name(annotation.value if isinstance(annotation, ast.Subscript) else annotation)
 
 
 def strip_mode(annotation: ast.expr | None) -> ast.expr | None:
@@ -186,14 +196,13 @@ def spawned_calls(call: ast.Call) -> list[ast.Call]:
     f = call.func
     if not isinstance(f, ast.Attribute) or f.attr not in SPAWNING:
         return []
-    return [a for a in call.args if isinstance(a, ast.Call) and called_name(a) is not None]
+    return [a for a in call.args if isinstance(a, ast.Call) and isinstance(a.func, ast.Name | ast.Attribute)]
 
 
 def matched_arguments(callee: Function, call: ast.Call) -> list[tuple[ast.arg, ast.expr]]:
-    if starred(call.args):
-        return []
     positional = [*callee.args.posonlyargs, *callee.args.args]
-    found = list(zip(positional, call.args, strict=False))
+    placed_args = takewhile(lambda a: not isinstance(a, ast.Starred), call.args)
+    found = list(zip(positional, placed_args, strict=False))
     named = {a.arg: a for a in fixed_parameters(callee.args)}
     return found + [(named[k.arg], k.value) for k in call.keywords if k.arg in named]
 
@@ -225,11 +234,30 @@ def display_text(value: ast.expr) -> str | None:
     return None
 
 
+def used_in(holder: Function, targets: dict[str, list[ast.Name]]) -> set[str]:
+    inside = {id(n) for n in ast.walk(holder)}
+    return {name for name, found in targets.items() if any(id(u) in inside for u in found)}
+
+
+def through_calls(holders: dict[str, ast.AsyncFunctionDef], direct: dict[str, set[str]]) -> dict[str, set[str]]:
+    called = {name: {called_name(c) for c in calls_within(h)} for name, h in holders.items()}
+    callees = {name: [c for c in holders if c in names] for name, names in called.items()}
+    found = dict(direct)
+    for _ in holders:
+        found = {name: names.union(*(found[c] for c in callees[name])) for name, names in found.items()}
+    return found
+
+
 def guard(at: ast.AST, body: list[ast.stmt], cells: dict[str, Cell]) -> ast.Try:
     release: list[ast.stmt] = [
         placed(ast.Expr(called(c.release, [loaded(name, at)], at)), at) for name, c in cells.items()
     ]
     return placed(ast.Try(body or [placed(ast.Pass(), at)], [], [], release), at)
+
+
+def guarded(func: Function, opened: list[ast.stmt], cells: dict[str, Cell]) -> list[ast.stmt]:
+    described = 1 if is_docstring(func.body[0]) else 0
+    return [*func.body[:described], guard(func, [*opened, *func.body[described:]], cells)]
 
 
 def entry_guard(stmt: ast.stmt) -> bool:
@@ -243,9 +271,136 @@ def imports_own(body: list[ast.stmt]) -> bool:
     )
 
 
+def block_of(stmt: ast.AST, parents: Parents) -> list[ast.stmt]:
+    fields = vars(parents[stmt]).values()
+    return next(block for block in fields if is_block(block) and any(s is stmt for s in block))
+
+
+def home_of(func: Function, creation: ast.stmt, used: list[ast.Name], parents: Parents) -> ast.stmt:
+    at = creation
+    while parents[at] is not func:
+        block = block_of(at, parents)
+        inside = {id(n) for s in block[block.index(at) :] for n in ast.walk(s)}
+        if all(id(u) in inside for u in used):
+            return at
+        above = parents[at]
+        while not isinstance(above, ast.stmt):
+            above = parents[above]
+        at = above
+    return at
+
+
+def waits(node: ast.AST, parents: Parents) -> bool:
+    while not isinstance(node, ast.stmt):
+        node = parents[node]
+        if isinstance(node, ast.Await | ast.AsyncWith | ast.AsyncFor):
+            return True
+    return False
+
+
+def scope_of(func: Function, node: ast.AST, parents: Parents) -> ast.AST:
+    while node is not func and not isinstance(node, (*FUNCTIONS, ast.Lambda)):
+        node = parents[node]
+    return node
+
+
+def is_call_of(node: ast.AST | None, func: ast.AST) -> TypeGuard[ast.Call]:
+    return isinstance(node, ast.Call) and node.func is func
+
+
+def kept_closure(func: Function, closure: ast.AST, parents: Parents) -> bool:
+    if isinstance(closure, ast.Lambda):
+        above = parents[closure]
+        keyed = isinstance(above, ast.keyword) and above.arg == "key"
+        return not (keyed or called_name(above) in ("map", "filter"))
+    if not isinstance(closure, ast.FunctionDef):
+        return False
+    read = [n for n in ast.walk(func) if named(n, (closure.name,))]
+    return any(not is_call_of(parents[n], n) or scope_of(func, n, parents) is not func for n in read)
+
+
+def outlived(func: Function, used: list[ast.Name], parents: Parents) -> bool:
+    around = {n for u in used for n in ancestors(u, parents)} - {func}
+    return any(kept_closure(func, n, parents) for n in around)
+
+
+def mentions(tree: ast.AST, gone: list[Function], modules: set[str]) -> set[str]:
+    skipped = {id(n) for n in nodes_in(gone)}
+    left = [n for n in ast.walk(tree) if id(n) not in skipped]
+    members = {n.attr for n in left if isinstance(n, ast.Attribute) and not named(n.value, modules)}
+    return members | set(plain_names(left))
+
+
+def class_names(cls: ast.ClassDef) -> set[str]:
+    return {n.id for s in cls.body for n in own_nodes(s) if is_store(n)} | {s.name for s in cls.body if defines(s)}
+
+
+def liftable(cls: ast.ClassDef, method: Function) -> bool:
+    names = loaded_names(method)
+    hidden = [n for n in ast.walk(method) if isinstance(n, ast.Attribute) and n.attr.startswith("__")]
+    signature = loaded_names(method.args) | (loaded_names(method.returns) if method.returns is not None else set())
+    plain = not method.decorator_list and bool(method.args.args) and not method.args.posonlyargs
+    bound = method.name.startswith("__") or bool(names & {"super", "__class__", "Self"})
+    return plain and not bound and not hidden and not signature & class_names(cls)
+
+
+def initial_shapes(cls: ast.ClassDef) -> dict[str, ast.expr]:
+    fields = [s for s in cls.body if isinstance(s, ast.AnnAssign)]
+    found = {s.target.id: s.annotation for s in fields if isinstance(s.target, ast.Name)}
+    init = initializer(cls)
+    params = {} if init is None else {p.arg: p.annotation for p in fixed_parameters(init.args)}
+    for s in [] if init is None else own_nodes(init):
+        if not isinstance(s, ast.Assign | ast.AnnAssign) or not isinstance(target_of(s), ast.Attribute):
+            continue
+        value = s.value.func if isinstance(s.value, ast.Call) else None
+        if isinstance(s.value, ast.Name):
+            value = params.get(s.value.id)
+        shape = s.annotation if isinstance(s, ast.AnnAssign) else value
+        target = target_of(s)
+        if shape is not None and isinstance(target, ast.Attribute):
+            found[target.attr] = shape
+    return found
+
+
+@dataclass
+class Scene:
+    func: Function
+    parents: Parents
+    shapes: dict[str, str]
+    cells: dict[str, Cell]
+
+
+@dataclass
+class Plan:
+    cells: dict[str, Cell]
+    creations: dict[Creation, str]
+    homes: dict[ast.stmt, list[str]]
+    opened: dict[str, list[ast.stmt]]
+
+    def slot(self, name: str) -> str:
+        return f"asyncio_slot{self.cells[name].n}"
+
+    def created(self, stmt: ast.stmt, name: str) -> ast.stmt:
+        assert isinstance(stmt, ast.Assign | ast.AnnAssign) and stmt.value is not None
+        return placed(ast.Assign([target_of(stmt)], called(self.cells[name].new, [stmt.value], stmt)), stmt)
+
+    def moved_in(self, stmt: ast.stmt, name: str) -> list[ast.stmt]:
+        slot = self.slot(name)
+        release = placed(ast.Expr(called(self.cells[name].release, [loaded(slot, stmt)], stmt)), stmt)
+        return [self.created(stmt, name), release, assigning(slot, loaded(name, stmt), stmt), *self.opened[name]]
+
+
 class Slots(ast.NodeTransformer):
-    def __init__(self, tables: dict[int, str]) -> None:
+    def __init__(self, tables: dict[int, str], fields: dict[int, str]) -> None:
         self.tables = tables
+        self.fields = fields
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+        name = self.fields.get(id(node))
+        if name is not None:
+            return loaded(name, node)
+        self.generic_visit(node)
+        return node
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         table = self.tables.get(id(node))
@@ -261,14 +416,107 @@ class Sharing:
         self.errors = errors
         self.functions = {s.name: s for s in tree.body if isinstance(s, FUNCTIONS) and not s.decorator_list}
         self.classes = {s.name: s for s in tree.body if isinstance(s, ast.ClassDef)}
+        self.originals: dict[str, tuple[ast.stmt, Function]] = {n: (f, f) for n, f in self.functions.items()}
+        self.replaced = {
+            n.attr
+            for f in ast.walk(tree)
+            if isinstance(f, FUNCTIONS) and f.name != "__init__"
+            for n in own_nodes(f)
+            if isinstance(n, ast.Attribute) and not isinstance(n.ctx, ast.Load)
+        }
+        self.modules = {local_name(a) for s in tree.body if isinstance(s, ast.Import) for a in s.names}
         self.cells: list[Cell] = []
         self.clones: dict[tuple[str, tuple[tuple[str, int], ...]], str] = {}
+        self.needs: dict[str, set[str]] = {}
 
     def run(self) -> None:
+        self.take_methods()
+        self.learn_needs()
         for func in [n for n in ast.walk(self.tree) if isinstance(n, FUNCTIONS)]:
             self.scan(func)
         if self.cells:
+            self.retire()
             self.declare()
+
+    def take_methods(self) -> None:
+        based = {root_name(b) for n in ast.walk(self.tree) if isinstance(n, ast.ClassDef) for b in n.bases}
+        for cls in self.classes.values():
+            if cls.name in based or cls.bases or cls.keywords or getattr(cls, "type_params", []) or not self.plain(cls):
+                continue
+            for method in [m for m in cls.body if isinstance(m, FUNCTIONS) and liftable(cls, m)]:
+                made = copy.deepcopy(method)
+                made.name = f"{cls.name}.{method.name}"
+                made.args.args[0].annotation = loaded(cls.name, method)
+                self.functions[made.name] = made
+                self.originals[made.name] = cls, method
+
+    def learn_needs(self) -> None:
+        scenes = [(func, self.shapes_in(func, parents_in(func))) for func in self.functions.values()]
+        grown = True
+        while grown:
+            grown = False
+            for func, shapes in scenes:
+                known = self.needs.get(func.name, set())
+                found = self.needed(func, shapes) - known
+                if found:
+                    self.needs[func.name] = known | found
+                    grown = True
+
+    def needed(self, func: Function, shapes: dict[str, str]) -> set[str]:
+        params = {p.arg for p in fixed_parameters(func.args) if self.passes_cell(func, p)}
+        calls = calls_within(func) if params else []
+        holders = {name: h for name, h in nested_async(func).items() if callable_only(func, h)}
+        found: set[str] = set()
+        for call in calls:
+            found |= self.given_cells(func, self.view(call, shapes), False)
+            for target in spawned_calls(call):
+                holder = holders.get(called_name(target) or "")
+                found |= self.given_cells(func, self.view(target, shapes), True) if holder is None else reads(holder)
+        return found & params
+
+    def given_cells(self, func: Function, call: ast.Call, spawned: bool) -> set[str]:
+        callee = self.callee(func, call)
+        if callee is None:
+            return set()
+        needs = self.needs.get(callee.name, set())
+        given = [(p, a.id) for p, a in matched_arguments(callee, call) if isinstance(a, ast.Name)]
+        return {name for p, name in given if p.arg in needs or (spawned and self.passes_cell(callee, p))}
+
+    def shapes_in(self, func: Function, parents: Parents) -> dict[str, str]:
+        found: dict[str, str] = {}
+        for param in fixed_parameters(func.args):
+            shape = self.shared_annotation(param.annotation)
+            if shape is not None:
+                found[param.arg] = root_name(shape) or ""
+        receivers = [c.func.value for c in calls_within(func) if isinstance(c.func, ast.Attribute)]
+        for name in set(plain_names(receivers)) - set(found):
+            creation = self.creation(func, name, parents)
+            shape = None if creation is None else self.declared(creation)
+            if shape is not None:
+                found[name] = root_name(shape) or ""
+        return found
+
+    def view(self, call: ast.Call, shapes: dict[str, str]) -> ast.Call:
+        f = call.func
+        if not isinstance(f, ast.Attribute) or not isinstance(f.value, ast.Name) or f.value.id not in shapes:
+            return call
+        name = f"{shapes[f.value.id]}.{f.attr}"
+        if name not in self.functions:
+            return call
+        return placed(ast.Call(loaded(name, f), [f.value, *call.args], call.keywords), call)
+
+    def retire(self) -> None:
+        cloned = {name for name, _ in self.clones}
+        gone = {name for name in self.needs if name in cloned}
+        kept = gone
+        while kept:
+            read = mentions(self.tree, [self.originals[name][1] for name in gone], self.modules)
+            kept = {name for name in gone if name.rpartition(".")[2] in read}
+            gone = gone - kept
+        for name in gone:
+            home, node = self.originals[name]
+            body = home.body if isinstance(home, ast.ClassDef) else self.tree.body
+            body[:] = [s for s in body if s is not node]
 
     def declare(self) -> None:
         body = self.tree.body
@@ -285,44 +533,67 @@ class Sharing:
             self.rewrite(func, cells, False)
 
     def discover(self, func: Function) -> dict[str, Cell]:
-        cells: dict[str, Cell] = {}
         parents = parents_in(func)
+        scene = Scene(func, parents, self.shapes_in(func, parents), {})
         for call in calls_within(func):
+            self.share_arguments(scene, self.view(call, scene.shapes), False)
             for target in spawned_calls(call):
-                self.share_arguments(func, target, parents, cells)
-                self.share_captures(func, target, parents, cells)
+                self.share_arguments(scene, self.view(target, scene.shapes), True)
+                self.share_captures(scene, target)
         for holder in nested_async(func).values():
             if not callable_only(func, holder):
                 for name in reads(holder):
-                    cells.pop(name, None)
-        return cells
+                    scene.cells.pop(name, None)
+        return scene.cells
 
-    def callee(self, func: Function, call: ast.Call) -> ast.AsyncFunctionDef | None:
-        if not isinstance(call.func, ast.Name):
+    def callee(self, func: Function, call: ast.Call) -> Function | None:
+        found = self.functions.get(called_name(call) or "")
+        if found is None or (isinstance(found, ast.FunctionDef) and found.name not in self.needs):
             return None
-        found = self.functions.get(call.func.id)
         local = {n.name for n in own_nodes(func) if defines(n)} | parameter_names(func.args)
-        if not isinstance(found, ast.AsyncFunctionDef) or call.func.id in local:
-            return None
-        return None if has_yield(list(ast.walk(found))) else found
+        return None if found.name in local or has_yield(list(ast.walk(found))) else found
 
-    def share_arguments(self, func: Function, target: ast.Call, parents: Parents, cells: dict[str, Cell]) -> None:
-        callee = self.callee(func, target)
-        for param, arg in [] if callee is None else matched_arguments(callee, target):
+    def share_arguments(self, scene: Scene, target: ast.Call, spawned: bool) -> None:
+        callee = self.callee(scene.func, target)
+        given = [] if callee is None else matched_arguments(callee, target)
+        needs = set() if callee is None else self.needs.get(callee.name, set())
+        receiver = given[0][1] if given and callee is not None and "." in callee.name else None
+        for param, arg in given:
             shape = self.shared_annotation(param.annotation)
-            if not isinstance(arg, ast.Name) or arg.id in cells or shape is None:
+            if not isinstance(arg, ast.Name) or arg.id in scene.cells or shape is None:
                 continue
-            creation = self.creation(func, arg.id, parents)
-            if creation is not None and self.used_later(func, arg, creation, parents):
-                cells[arg.id] = self.new_cell(arg.id, creation, shape)
+            creation = self.creation(scene.func, arg.id, scene.parents)
+            if creation is None:
+                continue
+            needed = param.arg in needs or (spawned and arg is receiver)
+            later = spawned and arg is not receiver and self.used_later(scene.func, arg, creation, scene.parents)
+            if later or (needed and self.stays(scene, arg.id, shape)):
+                scene.cells[arg.id] = self.new_cell(arg.id, creation, shape)
 
-    def share_captures(self, func: Function, target: ast.Call, parents: Parents, cells: dict[str, Cell]) -> None:
-        holder = nested_async(func).get(target.func.id) if isinstance(target.func, ast.Name) else None
+    def stays(self, scene: Scene, name: str, shape: ast.expr) -> bool:
+        used = uses(scene.func, name)
+        return root_name(shape) not in self.classes or all(is_store(u) or self.lends(scene, u) for u in used)
+
+    def lends(self, scene: Scene, use: ast.Name) -> bool:
+        parent = scene.parents[use]
+        if isinstance(parent, ast.Attribute | ast.Subscript):
+            return parent.value is use
+        call = scene.parents[parent] if isinstance(parent, ast.keyword) else parent
+        if not isinstance(call, ast.Call) or call.func is use:
+            return False
+        callee = self.functions.get(called_name(call) or "")
+        if callee is None:
+            return called_name(call) in PRINTING
+        taken = [p.annotation for p, a in matched_arguments(callee, call) if a is use]
+        return bool(taken) and all(a is not None and root_name(a) != "own" for a in taken)
+
+    def share_captures(self, scene: Scene, target: ast.Call) -> None:
+        holder = nested_async(scene.func).get(called_name(target) or "")
         for name in sorted(reads(holder)) if holder is not None else []:
-            creation = self.creation(func, name, parents)
+            creation = self.creation(scene.func, name, scene.parents)
             shape = None if creation is None else self.declared(creation)
-            if name not in cells and creation is not None and shape is not None and self.mutable(shape):
-                cells[name] = self.new_cell(name, creation, shape)
+            if name not in scene.cells and creation is not None and shape is not None and self.mutable(shape):
+                scene.cells[name] = self.new_cell(name, creation, shape)
 
     def new_cell(self, name: str, creation: Creation, shape: ast.expr) -> Cell:
         given = creation.annotation if isinstance(creation, ast.AnnAssign) else shape
@@ -353,7 +624,8 @@ class Sharing:
             )
             for d in cls.decorator_list
         )
-        return not (cls.name.startswith(SYNC_PREFIX) or frozen or {root_name(b) for b in cls.bases} & VALUE_BASES)
+        handle = cls.name.startswith(SYNC_PREFIX) or immutable(ClassT(cls.name))
+        return not (handle or frozen or {root_name(b) for b in cls.bases} & VALUE_BASES)
 
     def shared_annotation(self, annotation: ast.expr | None) -> ast.expr | None:
         shape = strip_mode(annotation)
@@ -389,17 +661,71 @@ class Sharing:
     def rewrite(self, func: Function, cells: dict[str, Cell], owned: bool) -> None:
         parents = parents_in(func)
         targets = {name: uses(func, name) for name in cells}
-        creations = {} if owned else {self.creation(func, name, parents): name for name in cells}
-        skip: set[int] = set()
+        plan = Plan(cells, {}, {}, {name: [] for name in cells})
+        for name, cell in cells.items():
+            if outlived(func, targets[name], parents):
+                plan.opened[name].append(placed(ast.Expr(called(cell.hold, [loaded(name, func)], func)), func))
+        fields = self.read_ahead(func, plan, targets, parents)
+        self.receive(func, cells, targets, parents)
+        if not owned:
+            self.place(func, plan, targets, parents)
+        skip = {id(target_of(creation)) for creation in plan.creations}
         for call in calls_within(func):
             self.redirect(func, call, cells, targets, skip)
         self.hand_over(func, cells, targets)
         tables = {id(u): cells[n].table for n in cells for u in targets[n] if id(u) not in skip}
-        for creation in creations:
-            if creation is not None:
-                tables.pop(id(target_of(creation)), None)
-        Slots(tables).visit(func)
-        func.body = [guard(func, func.body, cells)] if owned else self.wrap(func.body, creations, cells)
+        Slots(tables, fields).visit(func)
+        opened = [s for name in cells for s in plan.opened[name]]
+        func.body = guarded(func, opened, cells) if owned else self.wrap(func.body, plan)
+
+    def place(self, func: Function, plan: Plan, targets: dict[str, list[ast.Name]], parents: Parents) -> None:
+        for name in plan.cells:
+            creation = self.creation(func, name, parents)
+            assert creation is not None
+            plan.creations[creation] = name
+            used = [u for u in targets[name] if u is not target_of(creation)]
+            home = home_of(func, creation, used, parents)
+            plan.homes.setdefault(home, []).insert(0 if home is creation else len(plan.cells), name)
+
+    def receive(
+        self, func: Function, cells: dict[str, Cell], targets: dict[str, list[ast.Name]], parents: Parents
+    ) -> None:
+        for name, cell in cells.items():
+            shapes = {name: root_name(cell.annotation) or ""}
+            for f in [parents[use] for use in targets[name]]:
+                call = parents.get(f)
+                if not is_call_of(call, f):
+                    continue
+                made = self.view(call, shapes)
+                callee = None if made is call else self.callee(func, made)
+                if callee is not None and self.passes_cell(callee, callee.args.args[0]):
+                    call.func, call.args = made.func, made.args
+
+    def handles(self, cell: Cell) -> set[str]:
+        cls = self.classes.get(root_name(cell.annotation) or "")
+        shapes = {} if cls is None else initial_shapes(cls)
+        return {name for name, shape in shapes.items() if immutable(ClassT(root_name(shape) or ""))} - self.replaced
+
+    def read_ahead(
+        self, func: Function, plan: Plan, targets: dict[str, list[ast.Name]], parents: Parents
+    ) -> dict[int, str]:
+        found: dict[int, str] = {}
+        made: set[tuple[ast.AST, str]] = set()
+        for name, cell in plan.cells.items():
+            handles = self.handles(cell)
+            for part in [parents[use] for use in targets[name]]:
+                if not isinstance(part, ast.Attribute) or part.attr not in handles or not waits(part, parents):
+                    continue
+                scope, local = scope_of(func, part, parents), f"{KEY_LOCAL}{name}_{part.attr}"
+                found[id(part)] = local
+                if (scope, local) in made:
+                    continue
+                made.add((scope, local))
+                held = placed(ast.Subscript(loaded(cell.table, part), loaded(name, part), ast.Load()), part)
+                opening = assigning(local, placed(ast.Attribute(held, part.attr, ast.Load()), part), part)
+                nested = isinstance(scope, ast.AsyncFunctionDef) and scope is not func
+                (scope.body if nested else plan.opened[name]).insert(0, opening)
+        return found
 
     def redirect(
         self, func: Function, call: ast.Call, cells: dict[str, Cell], targets: dict[str, list[ast.Name]], skip: set[int]
@@ -429,62 +755,66 @@ class Sharing:
         return called(cells[arg.id].hold, [arg], arg)
 
     def hand_over(self, func: Function, cells: dict[str, Cell], targets: dict[str, list[ast.Name]]) -> None:
-        for holder in nested_async(func).values():
-            inside = {id(n) for n in ast.walk(holder)}
-            read = sorted(name for name in cells if any(id(u) in inside for u in targets[name]))
+        holders = nested_async(func)
+        reading = through_calls(holders, {name: used_in(h, targets) for name, h in holders.items()})
+        for holder in holders.values():
+            read = sorted(reading[holder.name])
             if not read:
                 continue
             for call in calls_within(func):
                 if called_name(call) == holder.name:
                     call.args[0:0] = [called(cells[n].hold, [loaded(n, call)], call) for n in read]
             holder.args.args[0:0] = [placed(ast.arg(n, loaded("int", holder)), holder) for n in read]
-            holder.body = [guard(holder, holder.body, {n: cells[n] for n in read})]
+            holder.body = guarded(holder, [], {n: cells[n] for n in read})
 
     def clone(self, callee: Function, chosen: dict[str, Cell]) -> str:
         key = (callee.name, tuple(sorted((p, c.n) for p, c in chosen.items())))
         known = self.clones.get(key)
         if known is not None:
             return known
-        name = f"{callee.name}_asyncio{len(self.clones) + 1}"
+        name = f"{callee.name.replace('.', '_')}_asyncio{len(self.clones) + 1}"
         self.clones[key] = name
         made = copy.deepcopy(callee)
         made.name = name
         for param in fixed_parameters(made.args):
             if param.arg in chosen:
                 param.annotation = loaded("int", param)
-        self.tree.body.insert(self.tree.body.index(callee) + 1, made)
+        self.tree.body.insert(self.tree.body.index(self.originals[callee.name][0]) + 1, made)
         self.errors.renames[name] = callee.name
         self.rewrite(made, dict(chosen), True)
         self.scan(made)
         return name
 
-    def wrap(
-        self, body: list[ast.stmt], creations: dict[Creation | None, str], cells: dict[str, Cell]
-    ) -> list[ast.stmt]:
+    def wrap(self, body: list[ast.stmt], plan: Plan) -> list[ast.stmt]:
         made: list[ast.stmt] = []
         for i, stmt in enumerate(body):
-            name = creations.get(stmt) if isinstance(stmt, ast.Assign | ast.AnnAssign) else None
-            if name is None or not isinstance(stmt, ast.Assign | ast.AnnAssign):
-                self.descend(stmt, creations, cells)
+            name = plan.creations.get(stmt) if isinstance(stmt, ast.Assign | ast.AnnAssign) else None
+            waiting = plan.homes.get(stmt)
+            if waiting:
+                first = waiting.pop()
+                if first == name:
+                    rest = [*plan.opened[first], *self.wrap(body[i + 1 :], plan)]
+                    return [*made, plan.created(stmt, first), guard(stmt, rest, {first: plan.cells[first]})]
+                nowhere = minus_one(stmt)
+                rest = self.wrap(body[i:], plan)
+                closing = guard(stmt, rest, {plan.slot(first): plan.cells[first]})
+                return [*made, assigning(plan.slot(first), nowhere, stmt), closing]
+            if name is None:
+                self.descend(stmt, plan)
                 made.append(stmt)
-                continue
-            assert stmt.value is not None
-            value = called(cells[name].new, [stmt.value], stmt)
-            made.append(placed(ast.Assign([target_of(stmt)], value), stmt))
-            rest = self.wrap(body[i + 1 :], creations, cells)
-            made.append(guard(stmt, rest, {name: cells[name]}))
-            break
+            else:
+                made += plan.moved_in(stmt, name)
         return made
 
-    def descend(self, stmt: ast.stmt, creations: dict[Creation | None, str], cells: dict[str, Cell]) -> None:
+    def descend(self, stmt: ast.stmt, plan: Plan) -> None:
         if isinstance(stmt, DEFINITIONS):
             return
         for field in ("body", "orelse", "finalbody"):
             block = getattr(stmt, field, None)
             if is_block(block):
-                setattr(stmt, field, self.wrap(block, creations, cells))
+                setattr(stmt, field, self.wrap(block, plan))
         for nested in [*getattr(stmt, "handlers", []), *getattr(stmt, "cases", [])]:
-            nested.body = self.wrap(nested.body, creations, cells)
+            nested.body = self.wrap(nested.body, plan)
 
 
 def share_locals(tree: ast.Module, errors: Diagnostics) -> None:

@@ -46,6 +46,7 @@ from typethon.middle.types import (
     show,
     stored,
 )
+from typethon.syntax.arguments import defaults_to_none
 from typethon.syntax.astutil import (
     as_list,
     is_method,
@@ -62,10 +63,10 @@ from typethon.typeck.number_methods import FLOAT_NAMES, INT_NAMES
 
 SPLITS = ("split", "rsplit")
 SPLIT_PARAMS = (("sep", STR), ("maxsplit", INT))
-KEYWORD_METHODS = ("sort", *SPLITS, "encode", "decode", "quantize", "splitlines", "to_bytes")
-STR_OPTIONAL: dict[str, tuple[list[Type], Type, Intrinsic, Intrinsic]] = {
-    **{name: ([], STR, Intrinsic(f"{name}_chars"), Intrinsic(name)) for name in ("strip", "lstrip", "rstrip")},
-    **{name: ([INT], STR, Intrinsic(name), Intrinsic(f"{name}_space")) for name in ("ljust", "rjust", "center")},
+KEYWORD_METHODS = ("sort", *SPLITS, "encode", "decode", "quantize", "splitlines", "to_bytes", "translate")
+STR_OPTIONAL: dict[str, tuple[list[Type], Intrinsic, Intrinsic]] = {
+    **{name: ([], Intrinsic(f"{name}_chars"), Intrinsic(name)) for name in ("strip", "lstrip", "rstrip")},
+    **{name: ([INT], Intrinsic(name), Intrinsic(f"{name}_space")) for name in ("ljust", "rjust", "center")},
 }
 STR_SIGNATURES: dict[str, tuple[list[Type], Type]] = {
     **{name: ([], BOOL) for name in STR_PREDICATES},
@@ -387,7 +388,7 @@ class Methods(Files):
         return recv.value
 
     def dict_pop(self, e: ast.Call, f: ast.Attribute, recv: DictT) -> Type:
-        if len(e.args) == 2 and is_none(e.args[1]):
+        if defaults_to_none(e):
             if isinstance(recv.value, OptT):
                 raise error_at(
                     e,
@@ -417,23 +418,26 @@ class Methods(Files):
         if name in SPLITS:
             return self.split(e, name, STR)
         if name in STR_RANGED:
-            return self.str_ranged(e, name)
+            return self.text_ranged(e, name, STR)
         if name in STR_SIGNATURES:
             return self.read_args(e, name, STR_SIGNATURES[name])
-        required, ret, full, short = STR_OPTIONAL[name]
-        given = len(e.args) > len(required)
-        self.args(e, [(p, Mode.READ) for p in [*required, STR][: len(required) + given]], f"`{name}`")
-        self.calls[e] = full if given else short
-        return ret
+        return self.text_optional(e, name, STR)
 
-    def splitlines(self, e: ast.Call) -> Type:
+    def text_optional(self, e: ast.Call, name: str, text: Type) -> Type:
+        required, full, short = STR_OPTIONAL[name]
+        given = len(e.args) > len(required)
+        self.args(e, [(p, Mode.READ) for p in [*required, text][: len(required) + given]], f"`{name}`")
+        self.calls[e] = full if given else short
+        return text
+
+    def splitlines(self, e: ast.Call, text: Type = STR) -> Type:
         if len(e.args) > 1:
             raise error_at(e, Code.INVALID_ARGUMENTS, f"`splitlines` takes at most 1 argument, got {len(e.args)}")
         given = self.keyword_values(e, ["keepends"], "`splitlines`", 1)
         self.arguments[e] = list(given.values())
         self.args(e, [(BOOL, Mode.READ)] * len(given), "`splitlines`")
         self.calls[e] = Intrinsic.SPLITLINES
-        return ListT(STR)
+        return ListT(text)
 
     def translate(self, e: ast.Call) -> Type:
         table = sole_argument(e)
@@ -480,7 +484,7 @@ class Methods(Files):
             raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, what)
         return text
 
-    def str_ranged(self, e: ast.Call, name: str) -> Type:
+    def text_ranged(self, e: ast.Call, name: str, text: Type) -> Type:
         texts, ints, ret = STR_RANGED[name]
         what = f"`{name}`"
         if not texts <= len(e.args) <= texts + ints:
@@ -488,16 +492,17 @@ class Methods(Files):
                 e, Code.INVALID_ARGUMENTS, f"{what} takes {texts} to {texts + ints} arguments, got {len(e.args)}"
             )
         if texts:
-            self.affix(e.args[0], name in AFFIXES, what)
+            self.affix(e.args[0], name in AFFIXES, what, text)
         for i, a in enumerate(e.args[texts:], texts):
             self.typed_argument(a, INT, Mode.READ, i, what)
-        return ret
+        return text if ret == STR else ret
 
-    def affix(self, a: ast.expr, several: bool, what: str) -> None:
-        tuples = VarTupleT(STR)
-        t = self.expr(a, tuples if several and isinstance(a, ast.Tuple) else STR, Mode.READ)
-        if t != STR and not (several and t == tuples):
-            options = "a str or a `tuple[str, ...]`" if several else "a str"
+    def affix(self, a: ast.expr, several: bool, what: str, text: Type) -> None:
+        tuples = VarTupleT(text)
+        t = self.expr(a, tuples if several and isinstance(a, ast.Tuple) else text, Mode.READ)
+        if t != text and not (several and t == tuples):
+            one = "a str" if text == STR else show(text)
+            options = f"{one} or a `{show(tuples)}`" if several else one
             raise error_at(a, Code.INVALID_ARGUMENT_TYPE, f"argument 1 of {what} must be {options}, got {show(t)}")
 
     def split(self, e: ast.Call, name: str, text: Type) -> Type:

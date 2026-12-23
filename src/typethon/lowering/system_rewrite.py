@@ -5,8 +5,18 @@ from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
+from typethon.middle.program import Twins
 from typethon.middle.system import CONSTANTS, LOG_CALLS, LOG_LEVELS, dotted, logger_name
-from typethon.syntax.astutil import assigned_target, indexed, loaded, membership, placed, starred, string_literal
+from typethon.syntax.astutil import (
+    assigned_target,
+    called,
+    indexed,
+    loaded,
+    membership,
+    placed,
+    starred,
+    string_literal,
+)
 
 MUTATORS = ("append", "extend", "insert", "remove", "pop", "clear", "sort", "reverse")
 ROOT_CALLS = (*LOG_LEVELS, "log")
@@ -57,26 +67,31 @@ def each_of(source: ast.expr, name: str, node: ast.AST) -> ast.comprehension:
     return ast.comprehension(store_of(name, node), source, [], 0)
 
 
-def pick_choice(node: ast.Call) -> ast.expr | None:
+def pick_choice(node: ast.Call, twins: Twins) -> ast.expr | None:
     found = bound_arguments(node, ("seq",), 1)
     if found is None or "seq" not in found or not pure_path(found["seq"]):
         return None
-    seq = found["seq"]
-    return indexed(seq, random_call("$choose", [length_of(seq, node)], node), node)
+    counted = length_of(found["seq"], node)
+    picked = indexed(found["seq"], random_call("$choose", [counted], node), node)
+    twins[picked] = [(picked.value, *counted.args)]
+    return picked
 
 
-def pick_sample(node: ast.Call) -> ast.expr | None:
+def pick_sample(node: ast.Call, twins: Twins) -> ast.expr | None:
     found = bound_arguments(node, ("population", "k"), 2)
     if found is None or len(found) != 2 or not pure_path(found["population"]):
         return None
     seq = found["population"]
-    span = placed(ast.Call(loaded("range", node), [length_of(seq, node)], []), node)
+    counted, item = length_of(seq, node), indexed(seq, loaded("$pick", node), node)
+    span = called("range", [counted], node)
     positions = placed(ast.ListComp(loaded("$position", node), [each_of(span, "$position", node)]), node)
     drawn = random_call("sample", [positions, found["k"]], node)
-    return placed(ast.ListComp(indexed(seq, loaded("$pick", node), node), [each_of(drawn, "$pick", node)]), node)
+    picked = placed(ast.ListComp(item, [each_of(drawn, "$pick", node)]), node)
+    twins[picked] = [(item.value, *counted.args)]
+    return picked
 
 
-def pick_choices(node: ast.Call) -> ast.expr | None:
+def pick_choices(node: ast.Call, twins: Twins) -> ast.expr | None:
     found = bound_arguments(node, ("population", "weights", "k"), 2)
     if found is None or "population" not in found or not pure_path(found["population"]):
         return None
@@ -85,14 +100,18 @@ def pick_choices(node: ast.Call) -> ast.expr | None:
         weights = None
     if weights is not None and not repeatable(weights):
         return None
-    if weights is None:
-        scaled = ast.BinOp(random_call("random", [], node), ast.Mult(), length_of(seq, node))
+    counted, weighed = length_of(seq, node), copy.deepcopy(weights)
+    if weighed is None:
+        scaled = ast.BinOp(random_call("random", [], node), ast.Mult(), counted)
         index: ast.expr = placed(ast.Call(loaded("int", node), [placed(scaled, node)], []), node)
     else:
-        index = random_call("$weighted", [copy.deepcopy(weights), length_of(seq, node)], node)
+        index = random_call("$weighted", [weighed, counted], node)
     count = found.get("k", placed(ast.Constant(1), node))
-    span = placed(ast.Call(loaded("range", node), [count], []), node)
-    return placed(ast.ListComp(indexed(seq, index, node), [each_of(span, "$draw", node)]), node)
+    span = called("range", [count], node)
+    item = indexed(seq, index, node)
+    picked = placed(ast.ListComp(item, [each_of(span, "$draw", node)]), node)
+    twins[picked] = [(item.value, *counted.args), *([] if weighed is None else [(weighed,)])]
+    return picked
 
 
 PICKS = {"random.choice": pick_choice, "random.sample": pick_sample, "random.choices": pick_choices}
@@ -119,8 +138,9 @@ def call_of(target: ast.expr, name: str, args: list[ast.expr], node: ast.AST) ->
 
 
 class SystemRewriter(ast.NodeTransformer):
-    def __init__(self, scope: SystemScope, shadowed: set[str]) -> None:
+    def __init__(self, scope: SystemScope, shadowed: set[str], twins: Twins) -> None:
         self.scope = scope
+        self.twins = twins
         self.held = {name: text for name, text in scope.loggers.items() if name not in shadowed}
 
     def active(self, e: ast.expr, path: str) -> bool:
@@ -174,7 +194,7 @@ class SystemRewriter(ast.NodeTransformer):
             return self.logger_call(node, f.attr, *found)
         self.generic_visit(node)
         pick = PICKS.get(dotted(node.func) or "")
-        picked = pick(node) if pick is not None and "random" in self.scope.imported else None
+        picked = pick(node, self.twins) if pick is not None and "random" in self.scope.imported else None
         if picked is not None:
             return picked
         if self.active(node.func, "logging.basicConfig"):

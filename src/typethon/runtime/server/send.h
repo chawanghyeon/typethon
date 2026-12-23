@@ -100,13 +100,9 @@ static tt_str tt_web_quote_path(tt_str *text, int line) {
 }
 
 static tt_str tt_web_random_hex(int64_t n, int line) {
-    (void)line;
     unsigned char bytes[64] = {0};
     if (n > 32) n = 32;
-    FILE *f = fopen("/dev/urandom", "rb");
-    size_t got = f != NULL ? fread(bytes, 1, (size_t)n, f) : 0;
-    if (f != NULL) fclose(f);
-    for (int64_t i = (int64_t)got; i < n; i++) bytes[i] = (unsigned char)rand();
+    if (!tt_entropy(bytes, (size_t)n)) tt_raise(TT_O_S_ERROR, "the system random source failed", line);
     char text[72];
     tt_send_hex(bytes, n, text);
     return tt_str_new(text, n * 2);

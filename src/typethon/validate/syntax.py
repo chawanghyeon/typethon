@@ -1,7 +1,7 @@
 import ast
 import operator
 import sys
-from collections.abc import Callable, Container
+from collections.abc import Callable, Container, Mapping
 from dataclasses import dataclass, field
 from typing import TypeGuard
 
@@ -43,6 +43,7 @@ from typethon.syntax.astutil import (
     listed_items,
     named,
     named_base,
+    order_of,
     placed,
     plain_names,
     source_text,
@@ -261,9 +262,12 @@ def undefined(node: ast.AST, name: str, code: Code, message: str) -> CompileErro
     return error_at(node, code, message)
 
 
+DESCRIBED = (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+
+
 def drop_docstrings(tree: ast.Module) -> None:
     for node in ast.walk(tree):
-        if isinstance(node, ast.ClassDef | ast.FunctionDef) and is_docstring(node.body[0]):
+        if isinstance(node, DESCRIBED) and is_docstring(node.body[0]):
             vars(node)[DOCSTRING] = ast.get_docstring(node, clean=False)
             node.body = node.body[1:] or [placed(ast.Pass(), node.body[0])]
 
@@ -785,12 +789,16 @@ def validate_constant(node: ast.stmt, name: str, value: Constant, module: Module
 
 
 def validate_constant_value(
-    value: Constant, known: Container[str], what: str, earlier: str = "earlier module constants"
+    value: Constant,
+    known: Container[str],
+    what: str,
+    earlier: str = "earlier module constants",
+    enums: Mapping[str, Enumeration] | None = None,
 ) -> None:
     none = next((part for part in ast.walk(value.value) if is_none(part)), None)
     if none is not None:
         raise error_at(none, Code.INVALID_CONSTANT, f"{what} cannot be None")
-    validate_constant_shape(value.value, known, what, earlier)
+    validate_constant_shape(value.value, known, what, earlier, enums)
 
 
 def validate_class_constants(node: ast.ClassDef, module: Module) -> None:
@@ -799,7 +807,7 @@ def validate_class_constants(node: ast.ClassDef, module: Module) -> None:
     for _, item, name, value in attributes_of(node):
         if name in taken:
             raise error_at(item, Code.NAME_CONFLICT, f"`{node.name}` already has `{name}`")
-        validate_constant_value(value, known, "a class constant", "constants defined earlier")
+        validate_constant_value(value, known, "a class constant", "constants defined earlier", module.enums)
         known.add(name)
         taken.add(name)
 
@@ -823,15 +831,36 @@ def builds_value(value: ast.expr, module: Module) -> bool:
     return builds_at_start(value, CONSTANT_PARTS, module.values)
 
 
+def member_parts(value: ast.expr, enums: Mapping[str, Enumeration]) -> set[ast.AST]:
+    found: set[ast.AST] = set()
+    for e in ast.walk(value):
+        if isinstance(e, ast.Attribute) and named(e.value, enums):
+            enum = enums[e.value.id].node
+            if order_of(e) <= (order_of(enum)[0], enum.end_lineno or 0):
+                raise error_at(
+                    e,
+                    Code.FORWARD_REFERENCE,
+                    f"CPython reads `{source_text(e)}` here before the enum `{e.value.id}` is defined",
+                    help_only(f"define `{e.value.id}` above it"),
+                )
+            found |= {e, e.value}
+    return found
+
+
 def validate_constant_shape(
-    value: ast.expr, known: Container[str], what: str, earlier: str = "earlier module constants"
+    value: ast.expr,
+    known: Container[str],
+    what: str,
+    earlier: str = "earlier module constants",
+    enums: Mapping[str, Enumeration] | None = None,
 ) -> None:
     items = held_constants(value, known)
     if items is not None:
         for item in items:
-            validate_constant_shape(item, known, what, earlier)
+            validate_constant_shape(item, known, what, earlier, enums)
         return
-    for part in ast.walk(value):
+    members = member_parts(value, enums or {})
+    for part in [part for part in ast.walk(value) if part not in members]:
         unknown = isinstance(part, ast.expr) and free_name(part, known)
         operator = getattr(part, "op", None)
         if not isinstance(part, CONSTANT_PARTS) or unknown or (operator and type(operator) not in CONSTANT_OPERATORS):

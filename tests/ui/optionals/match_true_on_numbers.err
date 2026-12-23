@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `case True` on int | bool is not supported yet, as `1 == True` would match it too
+ --> match_true_on_numbers.py:3:14
+  |
+3 |         case True:
+  |              ^^^^
+  = help: match `bool(flag)` and test `flag`
+
+1 error

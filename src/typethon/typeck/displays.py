@@ -36,6 +36,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import (
     Comprehension,
+    access_path,
     all_leaves,
     called,
     leaves,
@@ -46,6 +47,8 @@ from typethon.syntax.astutil import (
     starred,
     store_name,
 )
+from typethon.syntax.comprehensions import each_of, stored_pair
+from typethon.typeck.collect import float_fix
 from typethon.typeck.context import CheckContext
 from typethon.validate.syntax import (
     collected,
@@ -57,6 +60,10 @@ SPREAD_WHOLE: dict[type | None, Gather] = {
     **dict.fromkeys((SetT, FrozenSetT, DictT), Gather.UNITE),
 }
 SPREAD_INTO = {Gather.LIST: (Gather.POUR,), Gather.SET: (Gather.UNITE,)}
+
+
+def held_any(t: Type) -> Type:
+    return t.value if isinstance(t, DictT) else t
 
 
 def comprehension_loop(e: Comprehension, name: str, mode: Gather) -> ast.For:
@@ -73,7 +80,7 @@ def comprehension_loop(e: Comprehension, name: str, mode: Gather) -> ast.For:
 class Displays(CheckContext):
     def start_displays(self) -> None:
         self.viewable, self.lenders, self.lent_items, self.lent_gathers = set(), set(), set(), set()
-        self.displays = {}
+        self.displays, self.taken_once = {}, {}
         self.lending = set()
         self.borrowed = set()
         self.only_read = set()
@@ -103,6 +110,8 @@ class Displays(CheckContext):
         if mode in (Gather.ANY, Gather.ALL) and len(e.generators) != 1:
             raise error_at(e, Code.INVALID_ARGUMENTS, f"`{mode.value}` takes a generator with one `for`")
         name = f"$c{self.fresh()}"
+        if len(e.generators) == 1 and isinstance(e.generators[0].target, ast.Name):
+            self.taken_once[name] = e.generators[0].target.id
         return self.lending_in(
             self.lent_parts(e, mode), lambda: self.gathered(e, name, comprehension_loop(e, name, mode), mode, elem)
         )
@@ -183,11 +192,20 @@ class Displays(CheckContext):
             self.collected[s.target] = elem
             self.uses[s.value] = Mode.READ
             return
-        whole = s.value
-        item = self.starred_item(s, whole)
-        loop = [ast.comprehension(store_name(item, s), whole, [], 0)]
-        s.value = placed(ast.ListComp(loaded(item, s), loop), s)
+        s.value = self.item_by_item(s)
         self.expr(s.value, ListT(prior), Mode.READ)
+
+    def item_by_item(self, s: Collect) -> ast.ListComp:
+        item = self.starred_item(s, s.value)
+        loop = [each_of(item, s.value, s)]
+        return placed(ast.ListComp(loaded(item, s), loop), s)
+
+    def entry_by_entry(self, s: Collect) -> ast.DictComp:
+        key, value = self.starred_item(s, s.value), self.starred_item(s, s.value)
+        pair = stored_pair(key, value, s)
+        entries = placed(ast.Call(placed(ast.Attribute(s.value, "items", ast.Load()), s), [], []), s)
+        loop = [ast.comprehension(pair, entries, [], 0)]
+        return placed(ast.DictComp(loaded(key, s), loaded(value, s), loop), s)
 
     def pour(self, s: Collect) -> None:
         prior = self.collected[s.target]
@@ -204,7 +222,12 @@ class Displays(CheckContext):
             what = "`**` takes a dict" if merge else "`*` takes a list"
             raise error_at(s, Code.INVALID_ARGUMENT_TYPE, f"{what}, got {show(t)}")
         if prior is not None and elem != prior:
-            raise error_at(s, Code.MISMATCHED_TYPES, f"items must share one type, got {show(prior)} and {show(elem)}")
+            if held_any(prior) != JSONV:
+                message = f"items must share one type, got {show(prior)} and {show(elem)}"
+                raise error_at(s, Code.MISMATCHED_TYPES, message)
+            s.value = self.entry_by_entry(s) if merge else self.item_by_item(s)
+            self.expr(s.value, prior if merge else ListT(prior), Mode.OWN)
+            return
         self.collected[s.target] = elem
         lent = not shared_items(t) or self.is_variable_place(s.value)
         self.uses[s.value] = Mode.READ if lent else Mode.OWN
@@ -248,11 +271,28 @@ class Displays(CheckContext):
 
     def lent_item(self, s: Collect, value: ast.expr) -> Type | None:
         parts = leaves(value)
-        if not all(p in self.lending and self.lendable_part(p) for p in parts):
+        if not all(p in self.lending and self.lendable_part(p) and not self.opened(p) for p in parts):
             return None
+        if any(self.dies_with_item(s, p) for p in parts):
+            return self.copied_out(s, value)
         self.lent_items.add(value)
         self.lent_gathers.add(s.target)
         return self.lent_type(value)
+
+    def copied_out(self, s: Collect, value: ast.expr) -> Type:
+        made = called("$web_copy", [value], value)
+        if s.mode is Gather.DICT:
+            s.parts()[-1] = made
+        else:
+            s.value = made
+        return self.stored_value(made, None)
+
+    def dies_with_item(self, s: Collect, part: ast.expr) -> bool:
+        root = access_path(part)[0]
+        if not isinstance(root, ast.Name) or self.taken_once.get(s.target) != root.id:
+            return False
+        var = self.named_variable(root)
+        return var is not None and var.kind is Kind.LOCAL
 
     def lent_type(self, value: ast.expr) -> Type:
         if not isinstance(value, ast.IfExp):
@@ -324,11 +364,14 @@ class Displays(CheckContext):
 
     def literal_part(self, e: ast.expr, expected: Type | None, what: str) -> Type:
         t = self.stored_value(e, expected)
-        if expected is not None and t != expected:
-            raise error_at(
-                e, Code.MISMATCHED_TYPES, f"dict {what} must share one type, got {show(expected)} and {show(t)}"
-            )
+        if expected is not None:
+            self.one_type(e, t, expected, f"dict {what}")
         return t
+
+    def one_type(self, e: ast.expr, t: Type, expected: Type, what: str) -> None:
+        if t != expected:
+            message = f"{what} must share one type, got {show(expected)} and {show(t)}"
+            raise error_at(e, Code.MISMATCHED_TYPES, message, float_fix(e, t, expected))
 
     def infer_Set(self, e: ast.Set, expected: Type | None, use: Mode) -> Type:
         elem = expected.elem if isinstance(expected, SetT) else None
@@ -336,10 +379,8 @@ class Displays(CheckContext):
             return self.spread(e, elem, Gather.SET)
         for el in e.elts:
             t = self.stored_value(el, elem)
-            if elem is not None and t != elem:
-                raise error_at(
-                    el, Code.MISMATCHED_TYPES, f"set items must share one type, got {show(elem)} and {show(t)}"
-                )
+            if elem is not None:
+                self.one_type(el, t, elem, "set items")
             elem = t
         assert elem is not None
         return set_type(elem, e)
@@ -356,10 +397,9 @@ class Displays(CheckContext):
             return expected
         elem = expected.elem if isinstance(expected, ListT) else None
         kind = "tuple items" if isinstance(e, ast.Tuple) else "list elements"
-        first = self.stored_value(e.elts[0], elem)
-        for el in e.elts[1:]:
-            t = self.stored_value(el, first)
-            if t != first:
-                message = f"{kind} must share one type, got {show(first)} and {show(t)}"
-                raise error_at(el, Code.MISMATCHED_TYPES, message)
+        start = self.stored_value(e.elts[0], elem)
+        first = elem if elem is not None and float_fix(e.elts[0], start, elem) is not None else start
+        for el in e.elts:
+            t = start if el is e.elts[0] else self.stored_value(el, first)
+            self.one_type(el, t, first, kind)
         return ListT(first)

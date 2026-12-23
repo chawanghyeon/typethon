@@ -1,10 +1,12 @@
 import ast
 from collections.abc import Callable
 
+from typethon.diagnostics.errors import WALKING
 from typethon.syntax.astutil import (
     access_path,
     assigned_target,
     assigning,
+    called_method,
     is_docstring,
     is_moded,
     loaded,
@@ -13,6 +15,7 @@ from typethon.syntax.astutil import (
 )
 
 RECEIVERS = ("self", "cls")
+ALIAS = "alias"
 
 
 def borrowed_parameter(arg: ast.arg) -> bool:
@@ -44,9 +47,11 @@ def walking(func: ast.FunctionDef, name: str) -> bool:
 def walk_parameters(func: ast.FunctionDef, fresh: Callable[[], str]) -> None:
     args = [*func.args.args, *func.args.kwonlyargs]
     for arg in [a for a in args if borrowed_parameter(a) and walking(func, a.arg)]:
-        local = f"$w{fresh()}"
+        local = f"{arg.arg}{WALKING}{fresh()}"
         for n in names_of(func.body, arg.arg):
             n.id = local
         at = func.body[0]
-        copy_in = assigning(local, loaded(arg.arg, at), at)
+        given = loaded(arg.arg, at)
+        held = called_method(given, ALIAS, [], at) if named(arg.annotation, ("Any",)) else given
+        copy_in = assigning(local, held, at)
         func.body.insert(1 if is_docstring(at) and len(func.body) > 1 else 0, copy_in)

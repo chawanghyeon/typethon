@@ -301,7 +301,7 @@ class FuncEmitter:
             if isinstance(proj, Deref):
                 text = f"(*{text})"
             elif isinstance(proj, Downcast):
-                text = downcast(text, proj.ty)
+                text = text if ty == proj.ty else downcast(text, proj.ty)
             elif isinstance(proj, Index):
                 text = f"(*tt_at_{mangle(ty)}(&{text}, {self.var(proj.local)}))"
             elif isinstance(ty, TupleT):
@@ -379,7 +379,7 @@ class FuncEmitter:
 
     def binary(self, rv: BinaryOp) -> str:
         t, right = map(self.operand_type, (rv.left, rv.right))
-        a, b = self.operand(rv.left), self.operand(rv.right)
+        a, b = map(self.operand, (rv.left, rv.right))
         if BOOL in (t, right) and {t, right} & set(NUMBERS):
             a, b = (f"((int64_t)({v}))" if x == BOOL else v for v, x in ((a, t), (b, right)))
             t, right = (INT if x == BOOL else x for x in (t, right))
@@ -527,7 +527,7 @@ class FuncEmitter:
             return f"tt_throw_{mangle(types[0])}({args[0]}, {line});"
         if not args:
             return f'tt_raise({code}, "{name}", {line}); tt_raised.key = TT_NO_ARGS;'
-        if "KeyError" not in ancestors(name, self.prog.exceptions):
+        if "KeyError" not in ancestors(name, self.prog.exceptions) and types[0] != INT:
             return f"tt_raise_str({code}, *{args[0]}, {line});"
         if types[0] == STR:
             self.unicode.add("repr")
@@ -566,7 +566,7 @@ class FuncEmitter:
             return
         if (term.callee is Intrinsic.REPR and types[0] in (STR, EXCEPTION)) or term.callee is Intrinsic.POPITEM:
             self.unicode.add("repr")
-        if term.callee in (Intrinsic.INT, Intrinsic.FLOAT) and types[0] == STR:
+        if term.callee in (Intrinsic.INT, Intrinsic.FLOAT) and types[0] in (STR, BYTES):
             self.unicode.add("int")
         elif term.callee in UNICODE and types[0] != BYTES:
             assert isinstance(term.callee, Intrinsic)
@@ -605,6 +605,15 @@ class FuncEmitter:
             value = f"tt_box_{mangle(ty)}({value})"
         self.emit(f"{text} = {value};")
 
+    def deep_copy(self, term: Call, types: list[Type], args: list[str]) -> None:
+        value = call_value(Intrinsic.COPY, types, args, term.span.line)
+        if not runs_user_code(self.prog.funcs, self.prog.classes, types[0], ("__del__",)):
+            self.finish(term, value)
+            return
+        self.emit("tt_copies_objects = true;")
+        self.finish(term, value)
+        self.emit("tt_copies_objects = false;")
+
     def shown_by_user(self, t: Type) -> bool:
         return runs_user_code(self.prog.funcs, self.prog.classes, t, SHOWN_BY)
 
@@ -628,6 +637,7 @@ class FuncEmitter:
 STATEMENTS = {
     Intrinsic.PRINT: FuncEmitter.print_values,
     Intrinsic.SWAP: FuncEmitter.swap,
+    Intrinsic.DEEPCOPY: FuncEmitter.deep_copy,
     Intrinsic.ENUM_OF: FuncEmitter.enum_of,
     Intrinsic.EXCEPTION_NAME: FuncEmitter.exception_name,
     Intrinsic.MODEL_LOADS: FuncEmitter.model_loads,

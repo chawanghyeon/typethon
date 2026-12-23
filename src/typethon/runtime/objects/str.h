@@ -32,28 +32,38 @@ static void tt_check_chars(tt_str *s) {
 static void tt_check_chars(tt_str *s) { (void)s; }
 #endif
 
-__attribute__((noinline)) static void tt_drop_str(tt_str *s) {
-    tt_check_chars(s);
+__attribute__((noinline)) static void tt_drop_bytes(tt_str *s) {
     if (tt_str_static(s)) return;
     tt_forget_cursor(s->ptr);
     tt_free(s->ptr);
 }
 
-static void tt_str_reserve(tt_str *s, int64_t cap) {
-    if (!tt_str_static(s)) {
-        tt_forget_cursor(s->ptr);
-        s->ptr = tt_realloc(s->ptr, (size_t)cap);
-        return;
-    }
-    char *p = tt_alloc((size_t)cap);
-    tt_put(p, 0, s->ptr, s->len);
+static void tt_drop_str(tt_str *s) {
+    tt_check_chars(s);
+    tt_drop_bytes(s);
+}
+
+static tt_str tt_str_try(int64_t n, int64_t chars, int line) {
+    char *p = tt_try_realloc(NULL, (size_t)n);
+    if (p) return (tt_str){p, n, chars};
+    tt_no_memory(line);
+    return tt_no_str();
+}
+
+static bool tt_str_reserve(tt_str *s, int64_t cap) {
+    bool fixed = tt_str_static(s);
+    if (!fixed) tt_forget_cursor(s->ptr);
+    char *p = tt_try_realloc(fixed ? NULL : s->ptr, (size_t)cap);
+    if (!p) return tt_no_memory(0);
+    if (fixed) tt_put(p, 0, s->ptr, s->len);
     s->ptr = p;
+    return true;
 }
 
 static tt_str tt_copy_str(tt_str *s) { return tt_str_known(s->ptr, s->len, s->chars); }
 
 static void tt_extend_str(tt_str *a, tt_str *b) {
-    tt_str_reserve(a, tt_size(a->len, 1, b->len));
+    if (!tt_str_reserve(a, tt_size(a->len, 1, b->len))) return;
     a->len = tt_put(a->ptr, a->len, b->ptr, b->len);
     a->chars += b->chars;
 }
@@ -64,8 +74,8 @@ static tt_str tt_str_build(tt_str **pieces, int64_t n) {
         len = tt_size(len, 1, pieces[i]->len);
         chars += pieces[i]->chars;
     }
-    tt_str r = tt_str_alloc(len, chars);
-    for (int64_t i = 0, at = 0; i < n; i++) at = tt_put(r.ptr, at, pieces[i]->ptr, pieces[i]->len);
+    tt_str r = tt_str_try(len, chars, 0);
+    for (int64_t i = 0, at = 0; r.len && i < n; i++) at = tt_put(r.ptr, at, pieces[i]->ptr, pieces[i]->len);
     return r;
 }
 
@@ -73,7 +83,8 @@ static tt_str tt_concat_str(tt_str *a, tt_str *b) { return tt_str_build((tt_str 
 
 static void tt_str_push(tt_str *acc, tt_str *piece) {
     int64_t n = tt_size(acc->len, 1, piece->len);
-    if (acc->len == 0 || tt_str_static(acc) || tt_grown(0, acc->len, 16) < n) tt_str_reserve(acc, tt_grown(0, n, 16));
+    bool full = acc->len == 0 || tt_str_static(acc) || tt_grown(0, acc->len, 16) < n;
+    if (full && !tt_str_reserve(acc, tt_grown(0, n, 16))) return;
     if (piece->len) memcpy(acc->ptr + acc->len, piece->ptr, (size_t)piece->len);
     acc->len = n;
     acc->chars += piece->chars;

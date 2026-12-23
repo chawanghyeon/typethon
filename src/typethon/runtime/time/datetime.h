@@ -19,6 +19,7 @@ typedef struct tt_N_timedelta tt_N_timedelta;
 typedef struct tt_N_timezone tt_N_timezone;
 typedef struct tt_N_ZoneInfo tt_N_ZoneInfo;
 typedef struct tt_N_IsoCalendarDate tt_N_IsoCalendarDate;
+typedef struct tt_N_tzinfo tt_N_tzinfo;
 struct tt_N_date { int64_t f0, f1, f2; };
 struct tt_N_time { int64_t f0, f1, f2, f3, f4, f5, f6; };
 struct tt_N_datetime { int64_t f0, f1, f2, f3, f4, f5, f6, f7, f8, f9, f10; };
@@ -26,6 +27,7 @@ struct tt_N_timedelta { int64_t f0, f1, f2; };
 struct tt_N_timezone { int64_t f0; };
 struct tt_N_ZoneInfo { int64_t f0; };
 struct tt_N_IsoCalendarDate { int64_t f0, f1, f2; };
+struct tt_N_tzinfo { int64_t f0, f1; };
 
 static const int64_t tt_dt_dim[13] = {0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
 static const int64_t tt_dt_dbm[13] = {0, 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334};
@@ -315,6 +317,23 @@ static int tt_dt_cmp_IsoCalendarDate(tt_N_IsoCalendarDate *a, tt_N_IsoCalendarDa
 static int tt_dt_cmp_timezone(tt_N_timezone *a, tt_N_timezone *b, int line) { return tt_dt_lex(&a->f0, &b->f0, 1); }
 static int tt_dt_cmp_ZoneInfo(tt_N_ZoneInfo *a, tt_N_ZoneInfo *b, int line) { return tt_dt_lex(&a->f0, &b->f0, 1); }
 
+static const tt_zone *tt_dt_tz_zone(const tt_N_tzinfo *a) { return a->f0 == 2 ? tt_zi_zone(a->f1) : NULL; }
+
+static tt_N_tzinfo tt_dt_nameless(const tt_N_tzinfo *a) {
+    const tt_zone *z = tt_dt_tz_zone(a);
+    return tt_zi_local(z) ? (tt_N_tzinfo){1, z->after.std.utcoff * TT_DT_US_SEC} : *a;
+}
+
+static int tt_dt_cmp_tzinfo(tt_N_tzinfo *a, tt_N_tzinfo *b, int line) {
+    tt_N_tzinfo x = tt_dt_nameless(a), y = tt_dt_nameless(b);
+    return tt_dt_lex(&x.f0, &y.f0, 2);
+}
+
+static int64_t tt_dt_hash_tzinfo(tt_N_tzinfo *a) {
+    tt_N_tzinfo x = tt_dt_nameless(a);
+    return tt_dt_hash_ints(&x.f1, 1);
+}
+
 static int tt_dt_cmp_datetime(tt_N_datetime *a, tt_N_datetime *b, int line) {
     if (a->f8 != b->f8) {
         tt_raise(TT_TYPE_ERROR, "can't compare offset-naive and offset-aware datetimes", line);
@@ -371,6 +390,7 @@ TT_DT_TYPED(datetime, tt_dt_same_datetime(a, b), tt_dt_hash_datetime(a))
 TT_DT_TYPED(timedelta, tt_dt_same_plain(&a->f0, &b->f0, 3), tt_dt_hash_ints(&a->f0, 3))
 TT_DT_TYPED(timezone, a->f0 == b->f0, tt_dt_hash_ints(&a->f0, 1))
 TT_DT_TYPED(ZoneInfo, a->f0 == b->f0, tt_dt_hash_ints(&a->f0, 1))
+TT_DT_TYPED(tzinfo, tt_dt_cmp_tzinfo(a, b, 0) == 0, tt_dt_hash_tzinfo(a))
 TT_DT_TYPED(IsoCalendarDate, tt_dt_same_plain(&a->f0, &b->f0, 3), tt_dt_hash_ints(&a->f0, 3))
 
 static tt_N_date tt_dt_date_of_ord(int64_t n) {
@@ -609,11 +629,15 @@ static bool tt_dt_tm(int64_t secs, bool local, struct tm *v, int line) {
     return tt_dt_date_ok((int64_t)v->tm_year + 1900, v->tm_mon + 1, v->tm_mday, line);
 }
 
+static int64_t tt_dt_local_tm(int64_t secs, struct tm *v, int line) {
+    if (!tt_dt_tm(secs, true, v, line)) return 0;
+    int64_t days = tt_dt_ymd2ord(v->tm_year + 1900, v->tm_mon + 1, v->tm_mday) - TT_DT_EPOCH_ORD;
+    return days * 86400 + v->tm_hour * 3600 + v->tm_min * 60 + v->tm_sec - secs;
+}
+
 static int64_t tt_dt_local_off(int64_t secs, int line) {
     struct tm v;
-    if (!tt_dt_tm(secs, true, &v, line)) return 0;
-    int64_t days = tt_dt_ymd2ord(v.tm_year + 1900, v.tm_mon + 1, v.tm_mday) - TT_DT_EPOCH_ORD;
-    return days * 86400 + v.tm_hour * 3600 + v.tm_min * 60 + v.tm_sec - secs;
+    return tt_dt_local_tm(secs, &v, line);
 }
 
 static int64_t tt_dt_mktime(int64_t wall, int64_t fold, int line) {
@@ -704,13 +728,33 @@ static double tt_dt_datetime_timestamp(tt_N_datetime a, int line) {
     return (double)tt_dt_mktime(wall, a.f7, line) + (double)a.f6 / 1e6;
 }
 
-static tt_N_datetime tt_dt_datetime_astimezone(tt_N_datetime a, int64_t mode, int64_t value, int line) {
-    if (mode == 2 && a.f10 == value) return a;
-    return tt_dt_at_utc(tt_dt_utc_us(&a, line), mode, value, line);
+static int64_t tt_dt_local_zone(int64_t utc, int line) {
+    struct tm v = {0};
+    char name[TT_ZI_ABBR];
+    int64_t secs = tt_floordiv(utc, TT_DT_US_SEC), off = tt_dt_local_tm(secs, &v, line);
+    if (tt_unwinding) return 0;
+    if (strftime(name, sizeof name, "%Z", &v) == 0) name[0] = '\0';
+    return tt_zi_fixed(off, name);
 }
 
-static tt_N_datetime tt_dt_datetime_combine(tt_N_date d, tt_N_time t, int line) {
-    return (tt_N_datetime){d.f0, d.f1, d.f2, t.f0, t.f1, t.f2, t.f3, t.f4, t.f5, t.f6, 0};
+static tt_N_datetime tt_dt_datetime_astimezone(tt_N_datetime a, int64_t mode, int64_t value, int line) {
+    if (mode == 2 && a.f10 == value) return a;
+    int64_t utc = tt_dt_utc_us(&a, line);
+    if (mode != 0) return tt_dt_at_utc(utc, mode, value, line);
+    int64_t local = tt_dt_local_zone(utc, line);
+    return tt_unwinding ? a : tt_dt_in_zone(utc, local, line);
+}
+
+static int64_t tt_dt_datetime_tzkind(tt_N_datetime a, int line) { return a.f10 ? 2 : a.f8; }
+static int64_t tt_dt_datetime_tzkept(tt_N_datetime a, int line) { return 1 + tt_dt_datetime_tzkind(a, line); }
+static int64_t tt_dt_datetime_tzvalue(tt_N_datetime a, int line) { return a.f10 ? a.f10 : a.f9; }
+static int64_t tt_dt_time_tzkind(tt_N_time a, int line) { return a.f5; }
+static int64_t tt_dt_time_tzkept(tt_N_time a, int line) { return 1 + a.f5; }
+static int64_t tt_dt_time_tzvalue(tt_N_time a, int line) { return a.f6; }
+
+static tt_N_datetime tt_dt_datetime_combine(tt_N_date d, tt_N_time t, int64_t mode, int64_t value, int line) {
+    int64_t into = mode == 0 ? t.f5 : mode - 1, at = mode == 0 ? t.f6 : value;
+    return tt_dt_datetime(d.f0, d.f1, d.f2, t.f0, t.f1, t.f2, t.f3, into, at, t.f4, line);
 }
 
 static tt_N_date tt_dt_datetime_date(tt_N_datetime a, int line) { return (tt_N_date){a.f0, a.f1, a.f2}; }

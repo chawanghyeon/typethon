@@ -33,7 +33,7 @@ def main() -> None:
     except ValidationError:
         print("rejected 700")
     try:
-        json.loads(nested(100000))
+        json.loads(nested(3000000))
     except RecursionError:
         print("too deep")
 

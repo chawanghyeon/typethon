@@ -263,15 +263,7 @@ static bool tt_digest_equal_text(tt_str *a, tt_str *b, int line) {
 }
 
 static void tt_md_random(unsigned char *p, size_t n, int line) {
-    int fd = open("/dev/urandom", O_RDONLY);
-    size_t got = 0;
-    while (fd >= 0 && got < n) {
-        ssize_t k = read(fd, p + got, n - got);
-        if (k > 0) got += (size_t)k;
-        else if (k == 0 || errno != EINTR) break;
-    }
-    if (fd >= 0) close(fd);
-    if (got < n) tt_raise(TT_O_S_ERROR, "the system random source failed", line);
+    if (!tt_entropy(p, n)) tt_raise(TT_O_S_ERROR, "the system random source failed", line);
 }
 
 static int64_t tt_digest_now(int line) {

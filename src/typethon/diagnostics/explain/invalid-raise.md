@@ -1,6 +1,6 @@
 # invalid-raise
 
-`raise` takes an exception class or one call of it with at most one message, a bare `raise` belongs inside `except`, and a `KeyError` holds a key.
+`raise` takes an exception class, a call of it or an exception value, and `from` an exception or `None`. A builtin exception holds at most one argument, a str message, or the missing key of a `KeyError`; an exception class of the program takes what its `__init__` does. A bare `raise` belongs inside `except`.
 
 ## Rejected
 

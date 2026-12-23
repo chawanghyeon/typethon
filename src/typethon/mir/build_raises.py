@@ -4,7 +4,8 @@ from functools import partial
 
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.program import Intrinsic
-from typethon.middle.types import CATCH_ALL, EXCEPTION, ClassT, Kind, ancestors
+from typethon.middle.special import runs_user_code
+from typethon.middle.types import CATCH_ALL, EXCEPTION, ClassT, DynT, Kind, ancestors
 from typethon.mir.body import (
     Assign,
     BasicBlock,
@@ -21,9 +22,20 @@ from typethon.mir.body import (
     Ref,
     RefKind,
     Statement,
-    Unreachable,
 )
 from typethon.mir.build_await import AwaitBuilder
+
+EXCEPTION_ATTRIBUTES = {
+    "args": Intrinsic.EXC_ARGS,
+    "__notes__": Intrinsic.EXC_NOTES,
+    "__cause__": Intrinsic.EXC_CAUSE,
+    "__context__": Intrinsic.EXC_CONTEXT,
+    "__suppress_context__": Intrinsic.EXC_SUPPRESSED,
+    "errno": Intrinsic.EXC_ERRNO,
+    "strerror": Intrinsic.EXC_STRERROR,
+    "filename": Intrinsic.EXC_FILENAME,
+    "code": Intrinsic.EXC_CODE,
+}
 
 
 class RaiseBuilder(AwaitBuilder):
@@ -48,8 +60,7 @@ class RaiseBuilder(AwaitBuilder):
         self.terminate(Call(Raise(error, chain), tuple(given), None, target, self.next_call(), span_of(s), unwind))
         self.current = target
         self.end_statement(s)
-        self.terminate(Unreachable())
-        self.current = self.new_block()
+        self.dead_end()
 
     def raise_landing(self, error: str | None) -> BlockId:
         line, depth = {CATCH_ALL, *ancestors(error or "", self.prog.exceptions)}, len(self.landings)
@@ -133,6 +144,8 @@ class RaiseBuilder(AwaitBuilder):
     def bind_caught(self, handler: ast.ExceptHandler, local: Local, where: Span) -> None:
         t, held = self.locals[local].ty, self.handling[-1]
         if isinstance(t, ClassT):
+            if runs_user_code(self.prog.funcs, self.prog.classes, DynT(t.name), ("__del__",)):
+                self.locals[local].ref = RefKind.SHARED
             self.push(Assign(Place(local), Ref(Place(held, (Downcast(t),)), RefKind.SHARED), where))
             if not self.prog.bindings.rebinds(handler):
                 self.holding[local] = held

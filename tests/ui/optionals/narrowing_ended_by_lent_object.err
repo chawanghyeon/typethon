@@ -1,0 +1,8 @@
+error[optional-value]: this value is User | None
+  --> narrowing_ended_by_lent_object.py:33:15
+   |
+33 |         print(holder.state.user.name)
+   |               ^^^^^^^^^^^^^^^^^^^^^^
+   = help: check `is not None` first
+
+1 error

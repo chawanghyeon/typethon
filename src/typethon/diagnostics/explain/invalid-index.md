@@ -1,6 +1,6 @@
 # invalid-index
 
-The index has a type the container does not take: a list or str index is an int, and a tuple index is an int literal, so each item keeps its own type.
+The index has a type the container does not take: the index of a list, str or `tuple[T, ...]` is an int, a dict key has the dict's key type, and the index of a tuple of fixed length is an int literal, so each item keeps its own type.
 
 ## Rejected
 

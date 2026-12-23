@@ -23,16 +23,22 @@ from typethon.middle.program import (
     SystemFn,
     Var,
 )
+from typethon.middle.special import reached_types
 from typethon.middle.types import (
     BOOL,
     EXCEPTION,
     INT,
+    BoxFnT,
+    ClassT,
     DictT,
+    DynT,
     IterT,
     Kind,
     ListT,
+    OptT,
     SetT,
     Type,
+    UnionT,
     dict_fields,
     holds_views,
     is_copy,
@@ -80,7 +86,7 @@ from typethon.mir.body import (
     indexed,
     node_places,
 )
-from typethon.mir.loans import release_order
+from typethon.mir.loans import lenders, reached_from, release_order
 from typethon.syntax.astutil import method_call, source_text
 
 ZERO_DIVISION = (
@@ -138,7 +144,13 @@ class BuildContext(ABC):
     def address(self, e: ast.expr) -> Place: ...
 
     @abstractmethod
+    def standing(self, e: ast.expr) -> Place: ...
+
+    @abstractmethod
     def is_place(self, e: ast.expr) -> bool: ...
+
+    @abstractmethod
+    def hold_twins(self, e: ast.expr) -> None: ...
 
     @abstractmethod
     def held_ref(self, e: ast.expr) -> Local: ...
@@ -161,6 +173,11 @@ class BuildContext(ABC):
     def operand(self, e: ast.expr, call: int | None = None) -> Operand: ...
 
     @abstractmethod
+    def in_order(
+        self, parts: list[ast.expr], read: Callable[[ast.expr], Operand], call: int | None = None
+    ) -> list[Operand]: ...
+
+    @abstractmethod
     def test(self, e: ast.expr) -> Operand: ...
 
     @abstractmethod
@@ -170,9 +187,6 @@ class BuildContext(ABC):
     def assign_value(self, target: ast.expr, value: ast.expr) -> None: ...
 
     @abstractmethod
-    def keyed(self, e: ast.Subscript, table: Place, kind: RefKind) -> tuple[int, list[Operand]]: ...
-
-    @abstractmethod
     def type_named(self, e: ast.expr) -> bool: ...
 
     @abstractmethod
@@ -180,6 +194,12 @@ class BuildContext(ABC):
 
     @abstractmethod
     def into(self, e: ast.expr, dest: Place) -> None: ...
+
+    @abstractmethod
+    def into_value(self, e: ast.expr, dest: Place) -> None: ...
+
+    @abstractmethod
+    def converted(self, e: ast.expr, dest: Place, steps: list[OptT | UnionT | DynT]) -> None: ...
 
 
 class LoopBuilder(BuildContext):
@@ -214,6 +234,7 @@ class LoopBuilder(BuildContext):
         self.finishing: Callable[[], None] | None = None
         self.missed: list[BlockId] = []
         self.given: dict[ast.expr, Place] = {}
+        self.finalizing = any(f"{name}.__del__" in prog.funcs for name in prog.classes)
 
     def variable(self, n: ast.Name) -> Local:
         return self.vars[self.prog.bindings.key(n)]
@@ -320,6 +341,10 @@ class LoopBuilder(BuildContext):
         self.jump(sources, target)
         return target
 
+    def dead_end(self) -> None:
+        self.terminate(Unreachable())
+        self.current = self.new_block()
+
     def cleanup(self) -> BlockId:
         if self.landings:
             return self.landings[-1]
@@ -348,6 +373,27 @@ class LoopBuilder(BuildContext):
 
     def released(self, owned: list[Local]) -> list[Local]:
         return release_order(owned, self.locals, self.blocks)
+
+    def ends_with_code(self, t: Type) -> bool:
+        parts = list(reached_types(self.prog.classes, t)) if self.finalizing else []
+        named = {f"{part.name}.__del__" for part in parts if isinstance(part, ClassT)}
+        return not named.isdisjoint(self.prog.funcs) or any(isinstance(part, BoxFnT) for part in parts)
+
+    def release_since(self, depth: int, made: Local, where: Span) -> None:
+        loud = [local for local in self.scope[depth:] if self.ends_with_code(self.locals[local].ty)]
+        if not loud:
+            return
+        lent = lenders(self.locals, self.blocks)
+        held = [made, *(place.local for place in self.given.values()), *(t for t in self.scope if t not in loud)]
+        kept = {source for local in held for source in reached_from(local, lent)}
+        ended = [local for local in loud if local not in kept]
+        self.scope = [local for local in self.scope if local not in ended]
+        for local in self.released(ended):
+            self.push(Drop(Place(local), where))
+
+    def shares_source(self, a: Local, b: Local) -> bool:
+        lent = lenders(self.locals, self.blocks)
+        return not reached_from(a, lent).isdisjoint(reached_from(b, lent))
 
     def end_statement(self, node: ast.AST) -> None:
         for local in self.released(self.scope):
@@ -694,7 +740,7 @@ class LoopBuilder(BuildContext):
 
     def loop_sources(self, sources: list[tuple[ast.expr, DictView | None, RefKind]]) -> Sources:
         outer, self.scope = self.scope, []
-        places = {iterable: self.address(iterable) for iterable, _, _ in sources}
+        places = {iterable: self.standing(iterable) for iterable in dict.fromkeys(source[0] for source in sources)}
         owned, self.scope = self.scope, outer
         items: list[Local] = []
         heads: dict[ast.expr, Local] = {}

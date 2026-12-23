@@ -99,10 +99,11 @@ class WebAddress:
 
 
 class WebScope:
-    def __init__(self, root_path: str, path: str, method: str) -> None:
+    def __init__(self, root_path: str, path: str, method: str, scheme: str) -> None:
         self.root_path = root_path
         self.path = path
         self.method = method
+        self.scheme = scheme
 
     def __getitem__(self, key: str) -> str:
         if key == "root_path":
@@ -111,7 +112,9 @@ class WebScope:
             return self.path
         if key == "method":
             return self.method
-        if key == "type" or key == "scheme":
+        if key == "scheme":
+            return self.scheme
+        if key == "type":
             return "http"
         raise KeyError(key)
 
@@ -125,7 +128,7 @@ class WebRequest:
 
     @property
     def scope(self) -> WebScope:
-        return WebScope(ttw__web_part(self, 6), ttw__web_part(self, 1), ttw__web_part(self, 0))
+        return WebScope(ttw__web_part(self, 6), ttw__web_part(self, 1), ttw__web_part(self, 0), ttw__web_part(self, 7))
 
     @property
     def method(self) -> str:
@@ -133,11 +136,11 @@ class WebRequest:
 
     @property
     def url(self) -> WebURL:
-        return WebURL("http", ttw__web_part(self, 3), ttw__web_part(self, 1), ttw__web_part(self, 2))
+        return WebURL(ttw__web_part(self, 7), ttw__web_part(self, 3), ttw__web_part(self, 1), ttw__web_part(self, 2))
 
     @property
     def base_url(self) -> WebURL:
-        return WebURL("http", ttw__web_part(self, 3), "/", "")
+        return WebURL(ttw__web_part(self, 7), ttw__web_part(self, 3), "/", "")
 
     @property
     def client(self) -> WebAddress:
@@ -260,10 +263,21 @@ def ttw__cookie_text(value: str) -> str:
 class WebResponse:
     def __init__(self, body: own[bytes], status_code: int | None, media_type: str | None) -> None:
         self.body = body
-        self.status_code = status_code
+        self.given_status = status_code
         self.media_type = media_type
         self.headers = WebHeaders()
         self.live = False
+
+    @property
+    def status_code(self) -> int:
+        given = self.given_status
+        if given is None:
+            raise TypeError("the status_code of this response is None until it is set")
+        return given
+
+    @status_code.setter
+    def status_code(self: inout[Self], value: int) -> None:
+        self.given_status = value
 
     def set_cookie(
         self: inout[Self],
@@ -424,25 +438,28 @@ def ttw__host_verdict(request: WebRequest, hosts: list[str], redirect: bool) -> 
 
 
 def ttw__secure_verdict(request: WebRequest) -> int:
-    return 1 if request.url.netloc == "" else 3
+    url = request.url
+    if url.scheme == "https" or url.scheme == "wss":
+        return 0
+    return 1 if url.netloc == "" else 3
 
 
-def ttw__host_target(request: WebRequest, verdict: int, scheme: str) -> str:
+def ttw__host_target(request: WebRequest, verdict: int) -> str:
     if verdict == 1:
         return ""
     url = request.url
     netloc = url.netloc
-    start = f"{scheme}://www.{netloc}"
+    start = f"{url.scheme}://www.{netloc}"
     if verdict == 3:
         name, colon, port = netloc.partition(":")
         if colon == ":" and port.isascii() and port.isdigit() and len(port) < 6 and int(port) in (80, 443):
             netloc = name.lower()
-        start = f"{scheme}s://{netloc}"
+        start = f"{url.scheme}s://{netloc}"
     return ttw__web_quote_text(start + url.path + ("?" + url.query if url.query != "" else ""))
 
 
 def ttw__host_answer(request: WebRequest, verdict: int) -> WebResponse:
-    target = ttw__host_target(request, verdict, "http")
+    target = ttw__host_target(request, verdict)
     if target == "":
         return ttw__made_response(b"Invalid host header", 400, "text/plain", None)
     return ttw__redirect_response(target, 307, None)
@@ -474,7 +491,9 @@ def ttw__url_of(request: WebRequest, path: str, websocket: bool) -> WebURL:
     if "?" in path or "#" in path:
         raise RuntimeError("a url whose path holds `?` or `#` is not supported")
     base = request.base_url
-    scheme = "ws" if websocket else base.scheme
+    scheme = "ws" if websocket else "http"
+    if base.scheme == "https" or base.scheme == "wss":
+        scheme += "s"
     return WebURL(scheme, base.netloc, base.path.rstrip("/") + ttw__url_path(path), "")
 """
 

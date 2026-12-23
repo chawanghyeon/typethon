@@ -3,12 +3,16 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.middle.natives import built, made_name
+from typethon.middle.web_model import Dependency, ParamKind, RouteParam
+from typethon.syntax.arguments import given_arguments
 from typethon.syntax.astutil import (
     awaited_call,
     called,
     called_method,
     calls_within,
     caught_classes,
+    every_arg,
+    fixed_parameters,
     has_yield,
     is_none,
     loaded,
@@ -20,15 +24,15 @@ from typethon.syntax.astutil import (
     string_literal,
     subscripted,
     visit_arguments,
+    write_as,
 )
-from typethon.syntax.import_forms import given_arguments
 from typethon.validate.exception_classes import base_initializer
 from typethon.web.classify import rewrite_signature
 from typethon.web.docs import DOCS_PARAMS, docs_html
 from typethon.web.handlers import JsonText
 from typethon.web.names import CANONICAL, CHANGED, V, intrinsic_call
 from typethon.web.options import ROUTE_HANDLER_FIX
-from typethon.web.params import Function, Literals, Unit, keywords, leaf, signature
+from typethon.web.params import Function, Literals, Unit, keywords, leaf
 from typethon.web.program import WebProgram
 from typethon.web.stream import collected, makes_async
 from typethon.web.tasks import Scheduled
@@ -179,6 +183,8 @@ class Names(ast.NodeTransformer):
         self.scheduled = Scheduled(unit)
         self.returned: set[int] = set()
         self.literals = Literals(unit)
+        self.unset: set[int] = set()
+        self.responses: set[str] = set()
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.stmt:
         return self.within(node)
@@ -189,12 +195,14 @@ class Names(ast.NodeTransformer):
     def within(self, node: Function) -> Function:
         if node.name in self.routes and has_yield(own_nodes(node)):
             node.returns = None
-        outer = self.current
+        outer, responses = self.current, self.responses
         self.current = outer or node.name
+        given = every_arg(node)
+        self.responses = responses - {a.arg for a in given} | {a.arg for a in given if id(a) in self.unset}
         self.stack.append(node)
         self.generic_visit(node)
         self.stack.pop()
-        self.current = outer
+        self.current, self.responses = outer, responses
         return node
 
     def web_leaf(self, node: ast.expr) -> str | None:
@@ -217,6 +225,10 @@ class Names(ast.NodeTransformer):
         status = self.unit.imports.status(node)
         if status is not None:
             return placed(ast.Constant(status), node)
+        if node.attr == "status_code" and isinstance(node.value, ast.Name) and node.value.id in self.responses:
+            made = placed(ast.Attribute(node.value, "given_status", node.ctx), node)
+            write_as(made, node)
+            return made
         leaf = self.web_leaf(node)
         if leaf is None:
             self.generic_visit(node)
@@ -523,7 +535,7 @@ def functions_of(node: ast.stmt) -> list[tuple[Function, bool]]:
 
 
 def rewrite_changed(function: Function, unit: Unit) -> None:
-    for arg, _ in signature(function):
+    for arg in fixed_parameters(function.args):
         if arg.annotation is not None and unit.imports.web_name(arg.annotation) in CHANGED:
             arg.annotation = subscripted("inout", arg.annotation)
 
@@ -534,11 +546,20 @@ def raises_starlette(program: WebProgram) -> bool:
     return any(program.unit.imports.web_name(e) == "StarletteHTTPException" for e in named)
 
 
+def unset_responses(params: list[RouteParam], dependencies: list[Dependency]) -> set[int]:
+    found = {id(p.info.node) for p in params if p.kind is ParamKind.RESPONSE}
+    for dep in [*dependencies, *(p.depends for p in params if p.depends is not None)]:
+        found |= unset_responses(dep.params, [] if dep.override is None else [dep.override])
+    return found
+
+
 def rewrite_program(program: WebProgram, errors: Diagnostics) -> None:
     names = Names(program.unit, program.route_functions, program.needs, named_methods(program.body))
     names.urls = Urls(program.urls, program.app.variable, names.own, program.needs)
     names.scheduled = program.scheduled
     names.starlette = raises_starlette(program)
+    for route in (r for app in program.apps for r in app.routes):
+        names.unset |= unset_responses(route.params, route.dependencies)
     names.literals.apps = {app.variable: app for app in program.apps}
     for node in program.body:
         if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.name == program.app.lifespan:

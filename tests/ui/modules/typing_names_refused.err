@@ -4,10 +4,10 @@ error[unresolved-import]: typethon has no `collections.abc.Collection`: write th
 1 | from collections.abc import Collection, Hashable
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error[unresolved-import]: typethon has no `typing.NoReturn`: write `-> None` and raise where the function ends
+error[unresolved-import]: typethon has no `typing.cast`: `cast` claims a type nobody checked; narrow with `isinstance` or `is None`, or convert it
  --> typing_names_refused.py:2:1
   |
-2 | from typing import NoReturn, cast, overload
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 | from typing import cast, overload
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 2 errors

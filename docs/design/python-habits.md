@@ -2,11 +2,11 @@
 
 Five programs were written as plain typed Python, the way a Python programmer writes them before reading this
 README, and run through `typethon check` on 2026-12-04. The compiler rejected 32 lines. 22 were missing Python
-features, 7 were ownership rules, and 3 were the `inout` annotation the language asks for. Every missing feature now
-compiles except two habits that stay rejected by decision. Of the 7 ownership rejections, two rules changed to follow
-Rust's borrows and five stay.
+features, 7 were ownership rules, and 3 were the `inout` annotation the language asked for then. Every missing feature now
+compiles except the annotation under "Still missing". Of the 7 ownership rejections, two rules changed at once to
+follow Rust's borrows; the table under "Ownership rules" gives the others as they were and as they are.
 
-The programs are `tests/run/habits_*.py`, each with the workarounds it still needs.
+The programs are `tests/run/programs/habits_*.py`, each with the workarounds it needed.
 
 | program | what it exercises |
 |---|---|
@@ -44,19 +44,19 @@ The programs are `tests/run/habits_*.py`, each with the workarounds it still nee
 | habit | decision |
 |---|---|
 | `graph[a] = []` guarded by `if a not in graph` | keep the annotation on `graph`; mypy also asks for one when the first use is `in` |
-| `graph.get(best, [])` for list values | accepted for reading and for a name that borrows it: the stored list, or a default list held in a hidden variable; a change through it is rejected, and `setdefault` stores the default |
+| `graph.get(best, [])` for list values | accepted for reading and for a name that borrows it: the stored list, or a default list held in a hidden variable; a change through the name is accepted, one through the call itself, `graph.get(k, []).append(x)`, is rejected, and `setdefault` stores the default |
 
-## Ownership rules that stay
+## Ownership rules
 
-| habit | rule | reason |
+| habit | rule in the first survey | today |
 |---|---|---|
-| `return a` from a loop over a list | cannot move out of a loop variable | the caller would alias a list element; return the index, as Rust programs do |
-| `return self.tokens[self.pos]` | cannot move out of a field or a list element | the error names `str(self.tokens[...])`; Rust asks for `.clone()` the same way |
-| `groups[k].append(item)` inside `for item in items` | cannot move out of a loop variable | CPython would put the same object in two lists; the error names `copy.deepcopy(item)` |
-| `names.append(i.name)` | cannot move out of a field | the error names `str(i.name)` |
+| `return a` from a loop over a list | cannot move out of a loop variable; return the index, as Rust programs do | accepted: the function lends the element, as `fn find(&self) -> &Item` does |
+| `return self.tokens[self.pos]` | cannot move out of a field or a list element; write `str(self.tokens[...])` | accepted: a `str` never changes, so it is copied |
+| `groups[k].append(item)` inside `for item in items` | cannot move out of a loop variable | still rejected: CPython would put the same object in two lists; the error names `copy.deepcopy(item)` |
+| `names.append(i.name)` | cannot move out of a field; write `str(i.name)` | accepted: the `str` is copied |
 
-The `inout` annotation on `deposit`, `restock` and the parser methods is the one concept the language adds; each
-error names it.
+The `inout` annotation on `deposit`, `restock` and the parser methods was the one concept the language added. It may be
+left out now: the compiler works out the mode from the body.
 
 ## Second survey
 
@@ -73,11 +73,11 @@ in many files first.
 | 3 | `list(xs)`, `tuple(xs)`, `dict(pairs)`, `sorted(d.items())` | 5.6% | 10.0% | `list(x)` and the dict views accepted as the comprehension `[v for v in x]`; `tuple(xs)` gives a `tuple[T, ...]` |
 | 4 | `{k: v for ...}` | 7.3% | 4.2% | accepted, with `dict(pairs)` as the comprehension `{k: v for k, v in pairs}` |
 | 5 | `split(sep, maxsplit)`, `rsplit`, `splitlines`, `partition` | 3.8% | 12.1% | accepted; `rsplit(sep)` and `rpartition` search a byte-reversed copy with the same two-way search, so they stay linear |
-| 6 | `@staticmethod`, `@classmethod`, `@property` | 9.6% | 9.6% | accepted; a property has no setter |
+| 6 | `@staticmethod`, `@classmethod`, `@property` | 9.6% | 9.6% | accepted, `@name.setter` included |
 | 7 | `repr`, `next`, `max(xs, default=0)`, `float("inf")`, `int(s, 16)`, `a = b = 0`, `s[::-1]`, `f"{x!r}"` | 1.5% | 3.9% | `repr`, `f"{x!r}"`, `str(x)` and `f"{x}"` of lists, dicts, sets, tuples and objects, `float("inf")`, `a = b = 0`, `max(xs, default=0)`, `int(s, 16)`, `s[::-1]` and `next` of a generator's iterator accepted |
 | 8 | `"{}".format(x)`, `"%d" % n` | 0.5% | 9.0% | accepted with a literal template, rewritten into the f-string it means |
 | 9 | nested `def`, `isinstance` over a union, `yield`, `NamedTuple`, `*args`, a class with its own `__init__` | 6.5% | 25.8% | a class with its own `__init__`, `isinstance` over a union, `*args`, `NamedTuple` with fields only, `yield` in a function annotated `Iterator[T]`, nested `def` and functions passed to `Callable[...]` parameters accepted |
-| 10 | `with open(...)`, `sys.argv`, `input()` | 5.5% | 9.0% | later; an extension module receives its data from Python |
+| 10 | `with open(...)`, `sys.argv`, `input()` | 5.5% | 9.0% | accepted; `sys.argv` and `input()` stay rejected in an extension module, which receives its data from Python |
 
 ## Abstract collections and type variables
 
@@ -89,9 +89,10 @@ import. They are accepted now as generic functions, compiled once per set of arg
 so they cost no speed and no safety; a bound to a class of the module and a generic class, compiled once per set of
 type arguments, a generic method, compiled once per set of argument types as a generic function is, and a class extending a copy of a generic class are accepted as well, and constraints and `Collection` wait. Among the files that declare a type variable, a method with one of its own appears in 7 of 44 application files and 12 of 35 library files, a class extending a generic class in 5 and 5, and constraints in none, counted with `ast` on 2026-12-21.
 
-An unavailable import such as `import sys` reported "only def, class, imports and the guard may appear at the top
+An unavailable import, which `import sys` was then, reported "only def, class, imports and the guard may appear at the top
 level", which reads as if imports were allowed; it now names the import and lists the ones typethon provides.
 
-The habits that stay rejected by decision are unchanged: `if n:` on an `int` or an optional, changing a parameter
+The surveys left these habits rejected by decision: `if n:` on an `int` or an optional, changing a parameter
 without `inout`, two names for one list, `finally`, statements at the top level, a lambda stored in a variable and
-`global`.
+`global`. All of them are accepted today: a second name borrows the list instead of owning it, a lambda is kept where its
+type is written as `Callable[...]`, and an extension module still rejects a write to a `global` name.

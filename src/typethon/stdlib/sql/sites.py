@@ -18,6 +18,7 @@ from typethon.syntax.astutil import (
     called_name,
     called_on,
     every_arg,
+    is_literal,
     is_store,
     listed_items,
     loaded,
@@ -53,7 +54,7 @@ class Scope:
     queries: dict[str, Query] = field(default_factory=dict)
     results: set[str] = field(default_factory=set)
     models: set[str] = field(default_factory=set)
-    dropped: set[int] = field(default_factory=set)
+    dropped: dict[int, list[ast.stmt]] = field(default_factory=dict)
 
 
 def refuse(node: ast.AST, message: str) -> CompileError:
@@ -100,6 +101,16 @@ def bind_sessions(n: ast.AST, scope: Scope) -> None:
                 scope.sessions.add(item.optional_vars.id)
 
 
+def held_params(query: Query, name: str) -> list[ast.stmt]:
+    held: list[ast.stmt] = []
+    for i, param in enumerate(query.params):
+        if not isinstance(param, ast.Name) and not is_literal(param):
+            kept = f"sql_param_{name}_{i}"
+            held.append(assigning(kept, param, param))
+            query.params[i] = loaded(kept, param)
+    return held
+
+
 def bind_queries(ctx: Context, n: ast.AST, scope: Scope, bound: Counter[str]) -> None:
     if not isinstance(n, ast.Assign | ast.AnnAssign) or n.value is None:
         return
@@ -116,7 +127,7 @@ def bind_queries(ctx: Context, n: ast.AST, scope: Scope, bound: Counter[str]) ->
     if bound[target.id] != 1 or any(bound[name] > 1 for name in names):
         raise refuse(n, "a query kept in a variable, and the names it reads, are assigned once")
     scope.queries[target.id] = query
-    scope.dropped.add(id(n))
+    scope.dropped[id(n)] = held_params(query, target.id)
 
 
 def scope_for(ctx: Context, args: list[ast.arg], body: list[ast.stmt], parent: Scope | None) -> Scope:
@@ -252,13 +263,14 @@ class Sites(ast.NodeTransformer):
             node.returns = placed(ast.Subscript(loaded("Iterator", node), loaded("Session", node), ast.Load()), node)
             self.iterators = True
 
-    def dropped(self, node: ast.stmt) -> ast.AST | None:
-        return placed(ast.Pass(), node) if id(node) in self.scope.dropped else None
+    def dropped(self, node: ast.stmt) -> list[ast.stmt] | None:
+        held = self.scope.dropped.get(id(node))
+        return None if held is None else [self.visit(s) for s in held] or [placed(ast.Pass(), node)]
 
-    def visit_Assign(self, node: ast.Assign) -> ast.AST:
+    def visit_Assign(self, node: ast.Assign) -> ast.AST | list[ast.stmt]:
         return self.dropped(node) or self.generic_visit(node)
 
-    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.AST:
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.AST | list[ast.stmt]:
         return self.dropped(node) or self.generic_visit(node)
 
     def visit_With(self, node: ast.With) -> ast.AST | list[ast.stmt]:

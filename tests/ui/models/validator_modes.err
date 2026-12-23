@@ -3,5 +3,6 @@ error[unsupported-syntax]: a `wrap` validator gets the raw input, of any type, w
   |
 7 |     @field_validator("name", mode="wrap")
   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write a `before` or an `after` validator
 
 1 error

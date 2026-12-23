@@ -10,22 +10,16 @@ error[unresolved-import]: typethon has no `queue`: typethon runs one thread, so 
 2 | import queue
   | ^^^^^^^^^^^^
 
-error[unresolved-import]: typethon has no `signal`: a handler runs between any two statements, where the borrow checker cannot see it; `asyncio.run` already stops tasks with `CancelledError` on SIGINT and SIGTERM
+error[unresolved-import]: typethon has no `socket`: a socket call blocks the event loop; use `asyncio.open_connection` and `asyncio.start_server`
  --> system_imports_rejected.py:3:1
   |
-3 | import signal
-  | ^^^^^^^^^^^^^
-
-error[unresolved-import]: typethon has no `socket`: typethon has no sockets yet; a server program is served by the web runtime
- --> system_imports_rejected.py:4:1
-  |
-4 | import socket
+3 | import socket
   | ^^^^^^^^^^^^^
 
 error[unresolved-import]: typethon has no `threading`: typethon runs one thread, as its borrow checker assumes; use `asyncio.create_task` for work that overlaps
- --> system_imports_rejected.py:5:1
+ --> system_imports_rejected.py:4:1
   |
-5 | import threading
+4 | import threading
   | ^^^^^^^^^^^^^^^^
 
-5 errors
+4 errors

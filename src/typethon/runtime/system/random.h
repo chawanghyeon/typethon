@@ -66,13 +66,8 @@ static void tt_rng_seed(int64_t *st, int64_t a) {
 }
 
 static void tt_rng_reseed(int64_t *st) {
-    uint64_t seed = 0;
-    FILE *f = fopen("/dev/urandom", "rb");
-    if (f) {
-        if (fread(&seed, sizeof seed, 1, f) != 1) seed = 0;
-        fclose(f);
-    }
-    if (!seed) seed = (uint64_t)time(NULL) * 2654435761U + (uint64_t)getpid();
+    uint64_t seed;
+    if (!tt_entropy(&seed, sizeof seed)) seed = (uint64_t)time(NULL) * 2654435761U + (uint64_t)getpid();
     tt_rng_seed(st, (int64_t)(seed >> 1));
 }
 

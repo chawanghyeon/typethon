@@ -1,0 +1,8 @@
+[
+  {"path": "/closed/4001", "send": []},
+  {"path": "/closed/1008", "send": [["text", "unread"]]},
+  {"path": "/closed-early", "send": []},
+  {"path": "/left", "send": []},
+  {"path": "/asleep", "send": [["close", 1000, "bye"]]},
+  {"path": "/two-tasks", "send": []}
+]

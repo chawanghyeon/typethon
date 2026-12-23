@@ -1,6 +1,6 @@
 # invalid-key-type
 
-A dict key or set item is an int, str, bool or a tuple of them, the types whose hash and equality typethon computes as CPython does; a list key could change after it is stored, which CPython forbids too.
+A dict key or set item is an int, str, bytes, bool, enum member, `Decimal`, `UUID`, date or time, or a tuple, `frozenset` or union of them, the types whose hash and equality typethon computes as CPython does; a list key could change after it is stored, which CPython forbids too.
 
 ## Rejected
 

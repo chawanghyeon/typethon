@@ -54,7 +54,9 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 "tests/run/strings/template_arguments_first.py" = ["UP030", "UP031", "UP032"]
 "tests/run/functions/any_*.py" = ["ANN401"]
 "tests/run/constants/global_rebound.py" = ["PLW0603"]
+"tests/run/constants/module_values_augmented.py" = ["PLW0603"]
 "tests/run/ownership/variants_tested_again.py" = ["PLW0603"]
+"tests/run/ownership/temporary_ends_before_store.py" = ["PLW0603"]
 "tests/run/ownership/closing_iterators_first.py" = ["UP028"]
 "tests/web/sockets_manager.py" = ["ANN201", "ANN204"]
 "tests/web/routing_encoding.py" = ["ANN201"]
@@ -230,6 +232,7 @@ exhaustive = true
 containers = ["typethon.mir"]
 layers = [
     "borrowck",
+    "stoppers",
     "variants",
     "build",
     "build_places",
@@ -273,6 +276,7 @@ layers = [
     "specs",
     "type_adapters",
     "source",
+    "details",
     "extra",
     "fields",
     "types",
@@ -298,6 +302,7 @@ type = "layers"
 exhaustive = true
 containers = ["typethon.resolve"]
 layers = [
+    "constant_arguments",
     "consteval",
     "project",
     "project_rename",
@@ -314,7 +319,9 @@ layers = [
     "argparse",
     "auth",
     "http",
+    "os_forms",
     "random_objects",
+    "signals",
     "re",
     "sql",
     "library",
@@ -343,6 +350,10 @@ layers = [
     "anyio_forms",
     "shared_locals",
     "sync",
+    "stream_forms",
+    "loop_forms",
+    "stream_prelude",
+    "process_prelude",
     "prelude",
 ]
 
@@ -377,6 +388,11 @@ exhaustive = true
 containers = ["typethon.stdlib.re"]
 layers = [
     "module",
+    "matches",
+    "flow",
+    "patterns",
+    "groups",
+    "run_time",
     "prelude",
 ]
 
@@ -405,6 +421,8 @@ layers = [
     "import_forms",
     "substitution",
     "compile_time",
+    "arguments",
+    "comprehensions",
     "astutil",
 ]
 
@@ -429,11 +447,13 @@ layers = [
     "library_objects",
     "loops",
     "math_calls",
+    "pattern_calls",
     "method_values",
     "function_values",
     "native_calls",
     "patterns",
     "places",
+    "any_copies",
     "assignments",
     "operators",
     "sqlite_calls",
@@ -441,6 +461,7 @@ layers = [
     "collect",
     "inferred_params",
     "narrow",
+    "never_returns",
     "system_calls",
     "temporals",
     "methods",
@@ -448,6 +469,7 @@ layers = [
     "byte_methods",
     "number_methods",
     "typed_dict_calls",
+    "any_values",
     "web_calls",
     "context",
 ]
@@ -500,6 +522,7 @@ layers = [
     "inline",
     "lifespan",
     "middleware",
+    "startup_options",
     "gzip",
     "origin",
     "prelude",

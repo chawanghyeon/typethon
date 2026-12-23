@@ -131,5 +131,13 @@ def reached_classes(classes: dict[str, Class], t: Type) -> list[str]:
     return list(dict.fromkeys(part.name for part in reached_types(classes, t) if isinstance(part, ClassT)))
 
 
+def reaches_itself(classes: dict[str, Class], name: str) -> bool:
+    return any(name in reached_classes(classes, t) for t in classes[name].fields.values())
+
+
+def recurses(classes: dict[str, Class], t: Type) -> bool:
+    return any(name in classes and reaches_itself(classes, name) for name in reached_classes(classes, t))
+
+
 def runs_user_code(funcs: dict[str, Func], classes: dict[str, Class], t: Type, names: tuple[str, ...]) -> bool:
     return any(method_of(funcs, name, n) is not None for name in reached_classes(classes, t) for n in names)

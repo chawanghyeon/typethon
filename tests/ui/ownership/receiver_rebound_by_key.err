@@ -1,0 +1,22 @@
+error[borrow-conflict]: this gives `self.table` another value while this statement still uses the one it holds
+  --> receiver_rebound_by_key.py:19:20
+   |
+19 |         self.table[self.fresh()] = 5
+   |                    ^^^^^^^^^^^^
+   = help: work out the index, key or value in a local first
+
+error[borrow-conflict]: this gives `table` another value while this statement still uses the one it holds
+  --> receiver_rebound_by_key.py:30:11
+   |
+30 |     table[swap()] = 5
+   |           ^^^^^^
+   = help: work out the index, key or value in a local first
+
+error[borrow-conflict]: this gives `xs` another value while this statement still uses the one it holds
+  --> receiver_rebound_by_key.py:42:8
+   |
+42 |     xs[swap()] = 5
+   |        ^^^^^^
+   = help: work out the index, key or value in a local first
+
+3 errors

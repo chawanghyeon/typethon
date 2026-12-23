@@ -6,7 +6,7 @@ from functools import partial
 from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Diagnostics, error_at, help_only
+from typethon.diagnostics.errors import Diagnostics, Span, error_at, help_only
 from typethon.lowering.async_loops import lower_async_loops
 from typethon.lowering.builtin_lowering import BuiltinRewriter
 from typethon.lowering.choices import ChoiceRewriter
@@ -20,9 +20,9 @@ from typethon.lowering.inherit import Copies, declared_fields, duplicate, inheri
 from typethon.lowering.key_arguments import KeyRewriter, key_function
 from typethon.lowering.system_rewrite import SystemRewriter, SystemScope, logs_to_stdout
 from typethon.lowering.templates import TemplateRewriter
-from typethon.lowering.unpacking import NestedTargets, StarRewriter, assigned, compared, simple_root
+from typethon.lowering.unpacking import ItemRewriter, NestedTargets, Reads, StarRewriter, assigned, compared
 from typethon.middle.format_spec import wrap_field
-from typethon.middle.program import FIELD_LOCAL, UNFINISHED, Keyed, Taken, Taking, field_local, taken_from
+from typethon.middle.program import FIELD_LOCAL, UNFINISHED, Keyed, Taken, Taking, Twins, field_local, taken_from
 from typethon.middle.types import BUILTIN_CLASSES
 from typethon.resolve.resolve import local_names
 from typethon.syntax.astutil import (
@@ -50,6 +50,7 @@ from typethon.syntax.astutil import (
     whole,
     write_as,
 )
+from typethon.syntax.comprehensions import each_of
 from typethon.syntax.substitution import Replaced, renamed
 from typethon.validate.class_shape import (
     INIT_RETURNS,
@@ -90,7 +91,7 @@ def is_fromkeys(e: ast.expr) -> TypeGuard[ast.Call]:
     )
 
 
-def fromkeys_value(node: ast.Call) -> ast.expr:
+def fromkeys_value(node: ast.Call, reads: Reads) -> ast.expr:
     if len(node.args) == 1:
         raise error_at(
             node,
@@ -108,7 +109,7 @@ def fromkeys_value(node: ast.Call) -> ast.expr:
             "`dict.fromkeys` stores the same object under every key in CPython",
             help_only("write the comprehension `{k: ... for k in xs}`, which builds one for each key"),
         )
-    if impure(value):
+    if not reads.settled(value):
         raise error_at(
             value,
             Code.INVALID_ARGUMENTS,
@@ -302,10 +303,10 @@ class PatternLowering:
 
 class MatchRewriter(ast.NodeTransformer):
     def __init__(
-        self, fresh: Callable[[], str], matches: dict[ast.If, Matched], classes: ClassPatterns, getters: set[str]
+        self, fresh: Callable[[], str], matches: dict[ast.If, Matched], classes: ClassPatterns, reads: Reads
     ) -> None:
         self.fresh = fresh
-        self.getters = getters
+        self.reads = reads
         self.matches = matches
         self.classes = classes
 
@@ -315,7 +316,7 @@ class MatchRewriter(ast.NodeTransformer):
         guards = [case.guard for case in node.cases if case.guard is not None]
         inner = set[str]().union(*(names for g in guards for names in bound_in(g)))
         apart = any(impure(g) for g in guards) or not inner.isdisjoint(read_names(node.subject))
-        if simple_root(node.subject, self.getters) is None or apart:
+        if apart or not self.reads.repeatable(node.subject):
             temp = f"$m{self.fresh()}"
             before.append(placed(ast.Assign([store_name(temp, node.subject)], node.subject), node))
             node.subject = loaded(temp, node.subject)
@@ -363,8 +364,9 @@ def text_of(value: ast.expr, node: ast.AST) -> ast.expr:
 
 
 class MapRewriter(ast.NodeTransformer):
-    def __init__(self, fresh: Callable[[], str], shadowed: Container[str]) -> None:
+    def __init__(self, fresh: Callable[[], str], shadowed: Container[str], reads: Reads) -> None:
         self.fresh = fresh
+        self.reads = reads
         self.shadowed = shadowed
 
     def mapped(self, e: ast.expr) -> ast.Call | None:
@@ -384,6 +386,14 @@ class MapRewriter(ast.NodeTransformer):
         if not isinstance(function, ast.Lambda | ast.Name | ast.Attribute):
             raise error_at(
                 function, Code.INVALID_ARGUMENT_TYPE, f"`{name}` takes a lambda, the name of a function or a method"
+            )
+        if isinstance(function, ast.Attribute) and not self.reads.settled(function.value):
+            shown = source_text(function.value)
+            raise error_at(
+                function.value,
+                Code.INVALID_ARGUMENT_TYPE,
+                f"`{name}` would work out `{shown}` again for each item, where CPython does so once",
+                help_only("keep the object in a variable first"),
             )
         param, body = key_function(function, self.fresh)
         return param, body, source
@@ -454,7 +464,7 @@ class MapRewriter(ast.NodeTransformer):
             loop = f"$m{self.fresh()}"
             single = placed(ast.List([renamed(param, loop).visit(body)], ast.Load()), call)
             return [
-                ast.comprehension(store_name(loop, call), source, [], 0),
+                each_of(loop, source, call),
                 ast.comprehension(g.target, single, g.ifs, 0),
             ]
         if not isinstance(g.target, ast.Name):
@@ -463,10 +473,11 @@ class MapRewriter(ast.NodeTransformer):
         return [ast.comprehension(g.target, source, [test, *g.ifs], 0)]
 
 
-class IterableRewriter(ast.NodeTransformer):
-    def __init__(self, fresh: Callable[[], str], taken: dict[str, Taken], yielding: Container[str]) -> None:
-        self.fresh = fresh
-        self.taken = taken
+class IterableRewriter(ItemRewriter):
+    def __init__(
+        self, fresh: Callable[[], str], taken: dict[str, Taken], yielding: Container[str], reads: Reads
+    ) -> None:
+        super().__init__(fresh, taken, reads)
         self.yielding = yielding
 
     def iterated(self, e: ast.expr) -> bool:
@@ -501,7 +512,7 @@ class IterableRewriter(ast.NodeTransformer):
         if not isinstance(arg, ast.Starred):
             return text_of(arg, arg)
         name = f"$p{self.fresh()}"
-        each = ast.comprehension(store_name(name, arg), arg.value, [], 0)
+        each = each_of(name, arg.value, arg)
         return placed(ast.Starred(placed(ast.ListComp(text_of(loaded(name, arg), arg), [each]), arg), ast.Load()), arg)
 
     def printed(self, node: ast.Call) -> ast.Call:
@@ -520,7 +531,7 @@ class IterableRewriter(ast.NodeTransformer):
                 node.args[0] = self.fromkeys(inner, placed(ast.Constant(True), inner))
         self.generic_visit(node)
         if is_fromkeys(node):
-            return self.fromkeys(node, fromkeys_value(node))
+            return self.fromkeys(node, fromkeys_value(node, self.reads))
         if named(node.func, ("print",)) and starred(node.args):
             return self.printed(node)
         if named(node.func, ("list", "tuple")) and len(node.args) == 1 and not node.keywords:
@@ -532,14 +543,20 @@ class IterableRewriter(ast.NodeTransformer):
         if named(node.func, ("dict",)) and len(node.args) == 1 and not node.keywords:
             by = taken_from(node, node.args[0], Taking.DICTS)
             return placed(entries_of(node.args[0], self.fresh, self.taken, by), node)
-        if isinstance(node.func, ast.Attribute) and node.func.attr == "extend" and len(node.args) == 1:
-            node.args[0] = self.extended(node)
+        if isinstance(node.func, ast.Attribute) and len(node.args) == 1:
+            node.args[0] = self.handed(node, node.func.attr)
         if named(node.func, CONSUMERS) and node.args and self.iterated(node.args[0]):
             by = taken_from(node, node.args[0], consumed(node))
             items = items_of(node.args[0], self.fresh, self.taken, by)
             stops = named(node.func, STOPPING) and not loop_only(node.args[0])
             node.args[0] = placed(ast.GeneratorExp(items.elt, items.generators), items) if stops else items
         return node
+
+    def handed(self, node: ast.Call, method: str) -> ast.expr:
+        arg = node.args[0]
+        if method == "join" and called_name(arg) == "reversed":
+            return items_of(arg, self.fresh, self.taken, taken_from(node, arg, Taking.READS))
+        return self.extended(node) if method == "extend" else arg
 
     def extended(self, node: ast.Call) -> ast.expr:
         arg = node.args[0]
@@ -626,7 +643,7 @@ class Scope:
     yielding: set[str]
     defined: set[str]
     methods: set[str]
-    getters: set[str]
+    reads: Reads
     managers: Managers
     sys_imported: bool
     systems: SystemScope
@@ -650,26 +667,29 @@ class Lowered:
     lone: set[ast.expr] = field(default_factory=set)
     scope: Scope | None = None
     scopes: set[ast.Try] = field(default_factory=set)
+    doubled: set[Span] = field(default_factory=set)
+    twins: Twins = field(default_factory=dict)
 
 
 def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowered, fresh: Callable[[], str]) -> None:
-    SystemRewriter(scope.systems, local_names(func)).visit(func)
+    SystemRewriter(scope.systems, local_names(func), lowered.twins).visit(func)
     PowCalls().visit(func)
     declare_before_assignment(func)
     NestedTargets(fresh).visit(func)
     lower_with(func, scope.managers, lowered.scopes, fresh)
     lower_async_loops(func, fresh)
     lower_files(func, scope.sys_imported, fresh)
-    MatchRewriter(fresh, lowered.matches, scope.classes, scope.getters).visit(func)
+    MatchRewriter(fresh, lowered.matches, scope.classes, scope.reads).visit(func)
     YieldFromRewriter(fresh, lowered.taken).visit(func)
-    ChoiceRewriter(fresh, scope.getters).visit(func)
+    ChoiceRewriter(fresh, scope.reads).visit(func)
     BuiltinRewriter(scope.defined | local_names(func)).visit(func)
     TemplateRewriter(lowered.lone).visit(func)
     ChainRewriter(fresh, lowered.chained).visit(func)
-    StarRewriter(fresh, lowered.taken, scope.getters).visit(func)
-    MapRewriter(fresh, scope.defined | local_names(func)).visit(func)
-    IterableRewriter(fresh, lowered.taken, scope.yielding).visit(func)
-    KeyRewriter(fresh, lowered.keyed, scope.callables | callable_names(func), scope.getters).visit(func)
+    StarRewriter(fresh, lowered.taken, scope.reads).visit(func)
+    MapRewriter(fresh, scope.defined | local_names(func), scope.reads).visit(func)
+    IterableRewriter(fresh, lowered.taken, scope.yielding, scope.reads).visit(func)
+    callables = scope.callables | callable_names(func)
+    KeyRewriter(fresh, lowered.keyed, lowered.twins, callables, scope.reads.getters).visit(func)
     if "setdefault" not in scope.methods:
         SetDefaults(lowered.entered).visit(func)
     lift_closures(func, name, fresh, scope.defined, lowered.lifted)
@@ -891,8 +911,8 @@ def method_templates(cls: ast.ClassDef, free: set[str]) -> dict[str, ast.Functio
     return {f"{cls.name}.{m.name}": copy.deepcopy(m) for m in methods_of([cls]) if is_generic(m, free)}
 
 
-def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) -> Lowered:
-    lowered = Lowered()
+def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics, doubled: set[Span]) -> Lowered:
+    lowered = Lowered(doubled=doubled)
     for cls in module.classes:
         cls.bases = [b for b in cls.bases if generic_params(b) is None]
     lower_class_attributes(module, errors)
@@ -924,10 +944,11 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
     defined = {f.name for f in module.funcs}
     methods = {m.name for m in methods_of(module.classes)}
     getters = {m.name for m in methods_of(module.classes) if method_decorator(m) == "property"}
+    reads = Reads(getters, module.modes.computed, lowered.doubled)
     streaming = logs_to_stdout(f for _, f in named_functions(module))
     systems = SystemScope(module.systems, module.loggers, module.executable, streaming)
     lowered.scope = Scope(
-        classes, BUILTINS | defined, yielding(module), defined, methods, getters, managers, module.sys, systems
+        classes, BUILTINS | defined, yielding(module), defined, methods, reads, managers, module.sys, systems
     )
     for name, func in named_functions(module):
         with errors.within(func):

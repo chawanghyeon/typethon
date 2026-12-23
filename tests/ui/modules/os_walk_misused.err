@@ -1,0 +1,22 @@
+error[unsupported-syntax]: `os.walk` is called where its items are read: in a `for`, a comprehension, `sorted` or `list`
+ --> os_walk_misused.py:5:13
+  |
+5 |     items = os.walk(top)
+  |             ^^^^^^^
+  = help: write `for ... in os.walk(path):` where the items are used
+
+error[unsupported-syntax]: `dirs` is given another list, which does not change what `os.walk` visits
+  --> os_walk_misused.py:11:9
+   |
+11 |         dirs = [d for d in dirs if d != ".git"]
+   |         ^^^^
+   = help: write `dirs[:] = ...` to prune the walk, or give the new list a name of its own
+
+error[unsupported-syntax]: `onerror` of `os.walk` is not supported
+  --> os_walk_misused.py:15:48
+   |
+15 |     for root, _, files in os.walk(top, onerror=print):
+   |                                                ^^^^^
+   = help: leave it out, as `os.walk` then skips a folder it cannot read, or call `os.listdir` in a `try`
+
+3 errors

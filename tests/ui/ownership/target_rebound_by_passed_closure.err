@@ -1,0 +1,50 @@
+error[borrow-conflict]: this gives `s` another value while this statement still uses the one it holds
+  --> target_rebound_by_passed_closure.py:35:10
+   |
+35 |     s += text(longer)
+   |          ^^^^^^^^^^^^
+   = help: work out the index, key or value in a local first
+
+error[borrow-conflict]: this gives `s` another value while this statement still uses the one it holds
+  --> target_rebound_by_passed_closure.py:47:10
+   |
+47 |     s += text(lambda: other())
+   |          ^^^^^^^^^^^^^^^^^^^^^
+   = help: work out the index, key or value in a local first
+
+error[borrow-conflict]: this gives `s` another value while this statement still uses the one it holds
+  --> target_rebound_by_passed_closure.py:59:10
+   |
+59 |     s *= number(other)
+   |          ^^^^^^^^^^^^^
+   = help: work out the index, key or value in a local first
+
+error[borrow-conflict]: this gives `xs` another value while this statement still uses the one it holds
+  --> target_rebound_by_passed_closure.py:71:11
+   |
+71 |     xs += listed(fresh)
+   |           ^^^^^^^^^^^^^
+   = help: work out the index, key or value in a local first
+
+error[borrow-conflict]: this gives `tags` another value while this statement still uses the one it holds
+  --> target_rebound_by_passed_closure.py:83:13
+   |
+83 |     tags |= tagged(fresh)
+   |             ^^^^^^^^^^^^^
+   = help: work out the index, key or value in a local first
+
+error[borrow-conflict]: this gives `box` another value while this statement still uses the one it holds
+  --> target_rebound_by_passed_closure.py:95:14
+   |
+95 |     box.n += number(swap)
+   |              ^^^^^^^^^^^^
+   = help: work out the index, key or value in a local first
+
+error[borrow-conflict]: this gives `box.items` another value while this statement still uses the one it holds
+   --> target_rebound_by_passed_closure.py:107:18
+    |
+107 |     box.items += listed(renew)
+    |                  ^^^^^^^^^^^^^
+    = help: work out the index, key or value in a local first
+
+7 errors

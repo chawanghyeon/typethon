@@ -1,3 +1,34 @@
+#if TT_ERROR_DETAILS
+static void tt_model_hold(int which, tt_str text);
+static tt_str tt_model_caught(tt_str *shown, tt_str *text, int line);
+#endif
+
+static void tt_model_put_caught(tt_text *out, tt_exception *caught) {
+#if TT_ERROR_DETAILS
+    tt_text repr = {0};
+    tt_text *was = tt_capture(&repr);
+    tt_repr_exception(caught);
+    tt_capture(was);
+    tt_str shown = tt_text_str(&repr), ctx = tt_model_caught(&shown, &caught->text, 0);
+    tt_text_put(out, ctx.ptr, (size_t)ctx.len);
+    tt_drop_str(&shown);
+    tt_drop_str(&ctx);
+#else
+    (void)caught;
+    tt_json_puts(out, "{\"error\":{}}");
+#endif
+}
+
+static void tt_model_failed(const char *title, tt_str details) {
+#if TT_ERROR_DETAILS
+    tt_model_hold(0, tt_str_view(title, (int64_t)strlen(title)));
+    tt_model_hold(1, details);
+#else
+    (void)title;
+    (void)details;
+#endif
+}
+
 static bool tt_model_reject(tt_errors *e, const char *type, const char *prefix, const tt_loc *loc, tt_json *node) {
     tt_unwinding = false;
     tt_exception caught = tt_take();
@@ -5,7 +36,8 @@ static bool tt_model_reject(tt_errors *e, const char *type, const char *prefix, 
     tt_text msg = {0}, ctx = {0};
     tt_json_puts(&msg, prefix);
     tt_text_put(&msg, caught.text.ptr, (size_t)caught.text.len);
-    tt_json_puts(&ctx, "{\"error\":{}}");
+    if (e->json_mode) tt_model_put_caught(&ctx, &caught);
+    else tt_json_puts(&ctx, "{\"error\":{}}");
     tt_errors_add(e, type, loc, tt_str_view(msg.ptr, (int64_t)msg.len), node, tt_str_view(ctx.ptr, (int64_t)ctx.len));
     tt_free(msg.ptr);
     tt_free(ctx.ptr);
@@ -84,6 +116,8 @@ static void tt_model_repr_as(tt_text *out, const tt_json *n, int mode) {
         }
         if (tuple && n->len == 1) tt_text_put(out, ",", 1);
         tt_text_put(out, list ? (tuple ? ")" : "]") : "}", 1);
+    } else if (n->kind == TT_JSON_KEPT) {
+        tt_text_put(out, n->items[0].ptr, (size_t)n->items[0].len);
     } else {
         tt_json_put_node(out, n, true);
     }
@@ -94,8 +128,13 @@ static void tt_model_repr(tt_text *out, const tt_json *n) { tt_model_repr_as(out
 static void tt_model_put(tt_text *out, const tt_json *text) { tt_text_put(out, text->ptr, (size_t)text->len); }
 
 static const char *tt_model_kind(const tt_json *n) {
-    static const char *const names[] = {"NoneType", "bool", "int", "float", "str", "list", "dict", "UUID"};
+    static const char *const names[] = {"NoneType", "bool", "int", "float", "str", "list", "dict", "UUID", "object"};
     return names[n->kind];
+}
+
+static bool tt_model_custom(const tt_json *error) {
+    const tt_json *type = tt_json_get(error, "type", 4), *ctx = tt_json_get(error, "ctx", 3);
+    return type->len == 11 && memcmp(type->ptr, "value_error", 11) == 0 && !(ctx && tt_json_get(ctx, "error", 5));
 }
 
 static void tt_model_error(tt_text *out, const tt_json *error) {
@@ -128,9 +167,7 @@ static void tt_model_error(tt_text *out, const tt_json *error) {
     tt_json_puts(out, ", input_type=");
     tt_json_puts(out, tt_model_kind(input));
     tt_json_puts(out, "]");
-    const tt_json *ctx = tt_json_get(error, "ctx", 3);
-    bool custom = type->len == 11 && memcmp(type->ptr, "value_error", 11) == 0 && !(ctx && tt_json_get(ctx, "error", 5));
-    if (custom) return;
+    if (tt_model_custom(error)) return;
     tt_json_puts(out, "\n    For further information visit https://errors.pydantic.dev/" TT_PYDANTIC "/v/");
     tt_model_put(out, type);
 }
@@ -148,6 +185,7 @@ static void tt_model_fail(tt_errors *e, const char *title, int line) {
     tt_json_puts(&out, title);
     for (int64_t i = 0; read && i < doc.root->len; i++) tt_model_error(&out, &doc.root->items[i]);
     tt_raise_str(TT_VALUE_ERROR, tt_str_view(out.ptr, (int64_t)out.len), line);
+    tt_model_failed(title, text);
     tt_free(out.ptr);
     tt_free(listed.ptr);
     tt_json_free(&doc);
@@ -252,12 +290,31 @@ static void tt_jv_key_error(const tt_json *k, int line) {
     tt_drop_str(&text);
 }
 
+static void tt_jv_kept(int line) {
+    tt_raise(TT_TYPE_ERROR, "this value of a validation error is an object of the program, and typethon keeps only its `repr`", line);
+}
+
+static bool tt_jv_opaque(const tt_json *n, int line) {
+    bool opaque = n->kind == TT_JSON_KEPT && n->len < 2;
+    if (opaque) tt_jv_kept(line);
+    return opaque;
+}
+
+static const tt_json *tt_jv_find_kept(const tt_json *n) {
+    if (n->kind == TT_JSON_KEPT) return n;
+    const tt_json *found = NULL;
+    bool nested = n->kind == TT_JSON_LIST || n->kind == TT_JSON_OBJECT;
+    for (int64_t i = 0; nested && !found && i < n->len; i++) found = tt_jv_find_kept(&n->items[i]);
+    return found;
+}
+
 static tt_str tt_web_plain(tt_str *json, int line) {
     tt_json_doc doc = {0};
     tt_text out = {0};
     tt_json *n = tt_jv(json, &doc, line);
     if (n->kind == TT_JSON_STR) tt_text_put(&out, n->ptr, (size_t)n->len);
-    else tt_model_repr(&out, n);
+    else if (n->kind != TT_JSON_KEPT) tt_model_repr(&out, n);
+    else if (!tt_jv_opaque(n, line)) tt_text_put(&out, n->items[1].ptr, (size_t)n->items[1].len);
     tt_json_free(&doc);
     return tt_jv_made(&out);
 }
@@ -291,7 +348,9 @@ static int64_t tt_web_size(tt_str *json, int line) {
 
 static bool tt_web_truthy(tt_str *json, int line) {
     tt_json_doc doc = {0};
-    bool truth = tt_jv_truth(tt_jv(json, &doc, line));
+    tt_json *n = tt_jv(json, &doc, line);
+    tt_jv_opaque(n, line);
+    bool truth = tt_jv_truth(n);
     tt_json_free(&doc);
     return truth;
 }
@@ -639,7 +698,9 @@ static void tt_jv_dump(tt_text *o, const tt_json *n, int64_t indent, int64_t dep
 static tt_str tt_web_dumps(tt_str *json, int64_t indent, bool ascii, bool sort, int line) {
     tt_json_doc doc = {0};
     tt_text out = {0};
-    tt_jv_dump(&out, tt_jv(json, &doc, line), indent, 0, ascii, sort);
+    const tt_json *n = tt_jv(json, &doc, line);
+    if (TT_ERROR_DETAILS && tt_jv_find_kept(n)) tt_raise(TT_TYPE_ERROR, "an object of a validation error is not JSON serializable", line);
+    else tt_jv_dump(&out, n, indent, 0, ascii, sort);
     tt_json_free(&doc);
     return tt_jv_made(&out);
 }

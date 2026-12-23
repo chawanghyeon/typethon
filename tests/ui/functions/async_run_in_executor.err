@@ -1,0 +1,8 @@
+error[unresolved-import]: `asyncio.run_in_executor` is not supported: typethon code does not run on the threads of the runtime's pool, whose allocator and exception state belong to the event loop
+  --> async_run_in_executor.py:10:17
+   |
+10 |     print(await loop.run_in_executor(None, blocking, 1))
+   |                 ^^^^^^^^^^^^^^^^^^^^
+   = help: call the function in the coroutine, or make it an `async def` and `await` it
+
+1 error

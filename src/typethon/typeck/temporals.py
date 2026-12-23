@@ -15,6 +15,7 @@ from typethon.middle.datetimes import (
     Signature,
     c_name,
     class_of,
+    zone_read,
 )
 from typethon.middle.format_spec import wrap_field
 from typethon.middle.program import Extern
@@ -27,13 +28,15 @@ from typethon.middle.types import (
     TIME,
     TIMEDELTA,
     TIMEZONE,
+    TZINFO,
     ZONEINFO,
     Mode,
     NamedT,
+    OptT,
     Type,
     show,
 )
-from typethon.syntax.astutil import placed, string_literal
+from typethon.syntax.astutil import called_method, impure, placed, string_literal
 from typethon.typeck.methods import Methods
 from typethon.validate.class_shape import is_none
 
@@ -47,8 +50,8 @@ KIND_TYPES: dict[str, Type | None] = {
     "timedelta": TIMEDELTA,
     "number": None,
 }
-TIMEZONE_KINDS = ("tz", "keeptz", "tzreq")
-ZONE_MODES = {"tz": (1, 2), "keeptz": (2, 3), "tzreq": (1, 2)}
+TIMEZONE_KINDS = ("tz", "keeptz")
+ZONE_MODES = {"tz": (1, 2), "keeptz": (2, 3)}
 LITERAL_FORMATS = {
     "date.strftime": (0, FORMAT_DIRECTIVES),
     "time.strftime": (0, FORMAT_DIRECTIVES),
@@ -79,6 +82,10 @@ def default_of(p: Param, at: ast.Call) -> ast.expr | None:
 
 def constant(value: int, at: ast.expr) -> ast.expr:
     return placed(ast.Constant(value), at)
+
+
+def hidden_field(a: ast.expr, name: str) -> ast.expr:
+    return placed(ast.Attribute(a, name, ast.Load()), a)
 
 
 def literal_spec(spec: ast.expr | None) -> str:
@@ -137,23 +144,42 @@ class Temporals(Methods):
             return [a]
         if isinstance(a, ast.Constant) and a.value == OMITTED:
             return [constant(0, a), constant(0, a)]
-        if is_none(a) and p.kind != "tzreq":
+        if is_none(a):
             return [constant(0 if p.kind == "tz" else 1, a), constant(0, a)]
+        clock = op == "time" or op.startswith("time.")
+        return self.zone_read_in_place(p, a, clock) or self.zone_given(p, a, clock)
+
+    def zone_given(self, p: Param, a: ast.expr, clock: bool) -> list[ast.expr]:
         zone = self.expr(a, None, Mode.READ)
         fixed, named = ZONE_MODES[p.kind]
-        clock = op == "time" or op.startswith("time.")
         if zone == ZONEINFO and not clock:
-            return [constant(named, a), placed(ast.Attribute(a, "$zone", ast.Load()), a)]
+            return [constant(named, a), hidden_field(a, "$zone")]
+        if zone == TZINFO and not clock:
+            kind = hidden_field(self.bindings.copied(a), "$kind")
+            shifted = placed(ast.BinOp(kind, ast.Add(), constant(fixed - 1, a)), a)
+            return [shifted, hidden_field(a, "$value")]
         if zone != TIMEZONE:
-            raise error_at(a, Code.INVALID_ARGUMENT_TYPE, self.zone_wanted(p, zone, clock))
-        return [constant(fixed, a), placed(ast.Attribute(a, "$offset", ast.Load()), a)]
+            advice = help_only("test it with `is not None` first") if zone == OptT(TZINFO) and not clock else None
+            raise error_at(a, Code.INVALID_ARGUMENT_TYPE, self.zone_wanted(p, zone, clock), advice)
+        return [constant(fixed, a), hidden_field(a, "$offset")]
+
+    def zone_read_in_place(self, p: Param, a: ast.expr, clock: bool) -> list[ast.expr] | None:
+        if not isinstance(a, ast.Attribute) or a.attr != "tzinfo" or impure(a.value):
+            return None
+        owner = self.base_type(a.value)
+        if not zone_read(a, owner) or (clock and owner != TIME):
+            return None
+        kind = "$tzkind" if p.kind == "tz" else "$tzkept"
+        again = self.bindings.copied(a.value)
+        return [called_method(again, kind, [], a), called_method(a.value, "$tzvalue", [], a)]
 
     def zone_wanted(self, p: Param, zone: Type, clock: bool) -> str:
-        names = ["a timezone", *([] if clock else ["a ZoneInfo"]), *([] if p.kind == "tzreq" else ["None"])]
-        wanted = ", ".join(names[:-1]) + (" or " if len(names) > 1 else "") + names[-1]
-        return f"`{p.name}` must be {wanted}, got {show(zone)}"
+        names = "a timezone or None" if clock else "a timezone, a ZoneInfo or None"
+        return f"`{p.name}` must be {names}, got {show(zone)}"
 
     def zone_attribute(self, e: ast.Attribute) -> Type:
+        if e.attr == "tzinfo":
+            return self.rewritten_call(e, called_method(e.value, "$tzinfo", [], e))
         if e.attr != "key" or not isinstance(e.ctx, ast.Load):
             raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"a `ZoneInfo` has the read-only field `key`, not `{e.attr}`")
         self.expr(e.value, None, Mode.READ)

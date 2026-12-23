@@ -24,17 +24,14 @@ TEXT_SCHEMA = 64
 RUNTIME = 31
 FORM_LIMIT_KEYS = ("max_fields", "max_files", "max_part_size")
 RUNTIME_KEYS = ("title", "summary", "description", "version")
+URL_KEYS = ("openapi_url", "docs_url", "redoc_url")
 RUNTIME_DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
 RAW_MARK = "\x03"
 JSON_MARK = "\x04"
 
 
-def runtime_slot(app_index: int, key: str) -> int:
-    return app_index * len(RUNTIME_KEYS) + RUNTIME_KEYS.index(key)
-
-
-def runtime_marker(app_index: int, key: str) -> str:
-    return RAW_MARK + RUNTIME_DIGITS[runtime_slot(app_index, key)]
+def runtime_marker(slot: int) -> str:
+    return RAW_MARK + RUNTIME_DIGITS[slot]
 
 
 def displayed(e: ast.expr) -> str:
@@ -361,6 +358,7 @@ class WebApp:
     first: int = 0
     mounts: list["Mount"] = field(default_factory=list)
     runtime: dict[str, ast.expr] = field(default_factory=dict)
+    slots: dict[str, int] = field(default_factory=dict)
     swagger_parameters: dict[str, object] = field(default_factory=dict)
     swagger_oauth: dict[str, object] | None = None
     oauth2_redirect: str | None = "/docs/oauth2-redirect"
@@ -449,11 +447,6 @@ class Read:
 
 
 @dataclass
-class Answer:
-    spec: RouteSpec
-
-
-@dataclass
 class WebServer:
     app: WebApp
     specs: list[RouteSpec]
@@ -462,7 +455,6 @@ class WebServer:
     info: bool = True
     access: bool = True
     reads: list[Read] = field(default_factory=list)
-    answers: list[Answer] = field(default_factory=list)
     request_state: bool = False
     files: bool = False
     apps: list[WebApp] = field(default_factory=list)

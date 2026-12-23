@@ -1,0 +1,22 @@
+error[invalid-return-type]: `load` can reach its end without returning a value
+  --> helper_never_returns.py:13:1
+   |
+13 | def load(name: str) -> int:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: annotate `usage` `-> NoReturn`, as no path returns from it (safe fix)
+
+error[unbound-variable]: `size` is used before it is assigned
+  --> helper_never_returns.py:24:12
+   |
+24 |     return size
+   |            ^^^^
+   = help: annotate `fail` `-> NoReturn`, as no path returns from it (safe fix)
+
+error[optional-value]: this value is int | None
+  --> helper_never_returns.py:30:12
+   |
+30 |     return n + 1
+   |            ^^^^^
+   = help: annotate `fail` `-> NoReturn`, as no path returns from it (safe fix)
+
+3 errors

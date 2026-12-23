@@ -83,6 +83,19 @@ def test_a_fix_in_another_file_is_written_to_that_file(tmp_path: Path, capsys: p
     assert capsys.readouterr().err == "fixed 1 error\n"
 
 
+def test_a_helper_that_never_returns_is_annotated_in_its_own_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = Path(__file__).parents[1] / "ui" / "projects" / "helper_never_returns"
+    for name in ("main.py", "util.py"):
+        (tmp_path / name).write_text((folder / name).read_text())
+    assert main(["check", "--fix", str(tmp_path / "main.py")]) == 0
+    fixed = (folder / "util.py").read_text().replace("-> None", "-> NoReturn")
+    assert (tmp_path / "util.py").read_text() == "from typing import NoReturn\n" + fixed
+    assert (tmp_path / "main.py").read_text() == (folder / "main.py").read_text()
+    assert capsys.readouterr().err == "fixed 1 error\n"
+
+
 def test_a_package_folder_is_built_into_an_extension_in_the_project(tmp_path: Path) -> None:
     package = tmp_path / "pkg"
     package.mkdir()

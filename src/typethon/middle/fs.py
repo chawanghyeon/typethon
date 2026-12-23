@@ -23,8 +23,11 @@ PATH_PROPERTIES = (
 FS_CALLS: dict[str, tuple[tuple[Type, ...], Type | str]] = {
     "raw": ((STR,), PATH),
     "kind": ((STR, BOOL), INT),
+    "stat": ((STR, BOOL), NONE),
+    "stat_part": ((INT,), INT),
     "size": ((STR,), INT),
     "same": ((STR, STR), BOOL),
+    "samefile": ((STR, STR), BOOL),
     "executable": ((STR,), BOOL),
     "getcwd": ((), STR),
     "env": ((STR,), STR),

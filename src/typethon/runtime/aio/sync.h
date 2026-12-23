@@ -8,6 +8,8 @@ struct tt_syncobj {
     int64_t esize, first, count, cap;
     void (*drop_item)(void *);
     tt_deadline *deadline;
+    void *extra;
+    void (*drop_extra)(void *);
 };
 
 typedef struct {
@@ -28,6 +30,7 @@ static void tt_sync_release(tt_syncobj *o) {
         o->drop_item(o->items + ((o->first + i) % o->cap) * o->esize);
     }
     if (o->deadline) tt_deadline_end(o->deadline);
+    if (o->drop_extra) o->drop_extra(o->extra);
     tt_free(o->items);
     tt_free(o);
 }
@@ -156,6 +159,11 @@ static void tt_sync_wake_some(tt_sync *h, int64_t list, int64_t limit, int line)
         tt_wnode_wake(n);
         n = tt_wnode_pending(n->next);
     }
+}
+
+static void tt_sync_rouse(tt_syncobj *o, int64_t list) {
+    tt_sync h = {o};
+    tt_sync_wake_some(&h, list, INT64_MAX, 0);
 }
 
 static void tt_sync_pop_wake(tt_sync *h, int64_t list, int line) {

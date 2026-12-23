@@ -1,13 +1,17 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Diagnostics, Fix, error_at, help_only
+from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.middle.natives import built
+from typethon.stdlib.asyncio.loop_forms import CHILDREN, LOOPS, MODULE, SPAWNS
 from typethon.stdlib.asyncio.prelude import IMPORTS, NAMES, prelude
-from typethon.syntax.astutil import after_imports, called, is_none, placed, sole_arg, sole_argument, visit_arguments
+from typethon.stdlib.asyncio.process_prelude import LOOP, LOOP_IMPORTS, LOOP_SOURCE, PROCESS, PROCESS_SOURCE
+from typethon.stdlib.asyncio.stream_forms import STREAM_CALLS, StreamForms
+from typethon.stdlib.asyncio.stream_prelude import CLASSES, SERVERS, STREAM_NAMES, STREAMS, WAITING
+from typethon.stdlib.asyncio.stream_prelude import IMPORTS as STREAM_IMPORTS
+from typethon.syntax.astutil import after_imports, called, is_none, named, placed, sole_arg, sole_argument
 from typethon.syntax.import_forms import defined_names, defining_statement, unfold_imports
 
-MODULE = "asyncio"
 RENAMED = {
     "Lock": "AsyncioLock",
     "Event": "AsyncioEvent",
@@ -18,48 +22,28 @@ RENAMED = {
     "QueueEmpty": "AsyncioQueueEmpty",
     "QueueFull": "AsyncioQueueFull",
     "timeout": "AsyncioTimeout",
+    **STREAM_NAMES,
+    "AbstractEventLoop": LOOP,
 }
-CALLED = {"timeout": "AsyncioTimeout", "BoundedSemaphore": "AsyncioSemaphore"}
+TIMER, BOUNDED = RENAMED["timeout"], RENAMED["BoundedSemaphore"]
+CALLS = (*STREAM_CALLS, *LOOPS, *SPAWNS, CHILDREN)
+WIRED = {*CLASSES, LOOP, PROCESS}
+SHOWN = {**STREAM_NAMES, "AbstractEventLoop": LOOP, "subprocess.Process": PROCESS}
 TIMEOUT = "`asyncio.timeout` is used as `async with asyncio.timeout(seconds):`"
 TIMEOUT_FIX = help_only("write `async with asyncio.timeout(seconds):` around the awaits")
 NAME_FIX = help_only("choose another name")
 
 
-def is_member(e: ast.expr, names: dict[str, str]) -> bool:
-    return isinstance(e, ast.Attribute) and isinstance(e.value, ast.Name) and e.value.id == MODULE and e.attr in names
-
-
-class Rewriter(ast.NodeTransformer):
-    def __init__(self, errors: Diagnostics) -> None:
-        self.errors = errors
-        self.used: set[str] = set()
-
-    def refuse(self, node: ast.AST, message: str, fix: Fix | None = None) -> None:
-        with self.errors.within():
-            raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, fix)
-
+class Rewriter(StreamForms):
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
-        if not is_member(node, RENAMED):
-            self.generic_visit(node)
-            return node
+        if not (named(node.value, (MODULE,)) and node.attr in RENAMED):
+            return super().visit_Attribute(node)
         self.used.add(RENAMED[node.attr])
         if node.attr == "timeout":
             self.refuse(node, TIMEOUT, TIMEOUT_FIX)
         return placed(ast.Name(RENAMED[node.attr], node.ctx), node)
 
-    def visit_Call(self, node: ast.Call) -> ast.expr:
-        if is_member(node.func, {"gather": ""}):
-            self.generic_visit(node)
-            return self.spawning(node)
-        if not is_member(node.func, CALLED):
-            self.generic_visit(node)
-            return node
-        assert isinstance(node.func, ast.Attribute)
-        self.used.add(CALLED[node.func.attr])
-        visit_arguments(self, node)
-        return self.timeout(node) if node.func.attr == "timeout" else self.bounded(node)
-
-    def spawning(self, node: ast.Call) -> ast.Call:
+    def asyncio_gather(self, node: ast.Call, f: ast.Attribute) -> ast.expr:
         star = sole_arg(node)
         if isinstance(star, ast.Starred) and isinstance(star.value, ast.ListComp):
             made = star.value
@@ -70,7 +54,8 @@ class Rewriter(ast.NodeTransformer):
                 made.elt = placed(ast.Call(create, [made.elt], []), made.elt)
         return node
 
-    def timeout(self, node: ast.Call) -> ast.expr:
+    def asyncio_timeout(self, node: ast.Call, f: ast.Attribute) -> ast.expr:
+        self.used.add(TIMER)
         delay = sole_argument(node)
         if delay is None:
             self.refuse(node, "`asyncio.timeout` takes the seconds to wait, or None", TIMEOUT_FIX)
@@ -79,30 +64,50 @@ class Rewriter(ast.NodeTransformer):
             args: list[ast.expr] = [placed(ast.Constant(0.0), delay), placed(ast.Constant(True), delay)]
         else:
             args = [called("float", [delay], delay)]
-        return called(CALLED["timeout"], args, node)
+        return called(TIMER, args, node)
 
-    def bounded(self, node: ast.Call) -> ast.expr:
+    def asyncio_BoundedSemaphore(self, node: ast.Call, f: ast.Attribute) -> ast.expr:
+        self.used.add(BOUNDED)
         given = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "value"), None)
         value = given if given is not None else placed(ast.Constant(1), node)
-        return called(CALLED["BoundedSemaphore"], [value, placed(ast.Constant(True), node)], node)
+        return called(BOUNDED, [value, placed(ast.Constant(True), node)], node)
+
+
+def sources(used: set[str]) -> str:
+    imports, parts = [IMPORTS], [prelude(used)]
+    if used & WIRED:
+        imports += [STREAM_IMPORTS]
+        parts += [WAITING]
+    if used & {*CLASSES, PROCESS}:
+        parts += [STREAMS]
+    if used & set(CLASSES):
+        parts += [SERVERS]
+    if PROCESS in used:
+        parts += [PROCESS_SOURCE]
+    if LOOP in used:
+        imports += [LOOP_IMPORTS]
+        parts += [LOOP_SOURCE]
+    return "".join(imports) + "\n\n".join(parts)
 
 
 def check_names(tree: ast.Module, errors: Diagnostics) -> None:
-    for name in sorted(defined_names(tree) & set(NAMES)):
+    for name in sorted(defined_names(tree) & {*NAMES, *WIRED}):
         node = defining_statement(tree, name)
         with errors.within():
             raise error_at(node, Code.NAME_CONFLICT, f"`{name}` is a name `asyncio` gives this program", NAME_FIX)
 
 
 def collect_sync(tree: ast.Module, errors: Diagnostics) -> bool:
-    unfold_imports(tree, MODULE, RENAMED)
-    rewriter = Rewriter(errors)
+    unfold_imports(tree, MODULE, (*RENAMED, *CALLS))
+    rewriter = Rewriter(tree, errors)
     rewriter.visit(tree)
     if not rewriter.used:
         return False
     check_names(tree, errors)
+    if rewriter.used & WIRED:
+        errors.shown |= {made: f"{MODULE}.{name}" for name, made in SHOWN.items()}
     errors.abort_if_errors()
     at = after_imports(tree.body)
     anchor = tree.body[at] if at < len(tree.body) else tree.body[0]
-    tree.body[at:at] = built(IMPORTS + prelude(rewriter.used), anchor)
+    tree.body[at:at] = built(sources(rewriter.used), anchor)
     return True

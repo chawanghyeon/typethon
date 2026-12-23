@@ -1,0 +1,14 @@
+[
+  {"method": "GET", "path": "/plain"},
+  {"method": "GET", "path": "/plain"},
+  {"method": "GET", "path": "/missing"},
+  {"method": "GET", "path": "/nowhere"},
+  {"method": "POST", "path": "/plain"},
+  {"method": "GET", "path": "/accepted"},
+  {"method": "GET", "path": "/accepted?late=true"},
+  {"method": "GET", "path": "/accepted?late=maybe"},
+  {"method": "GET", "path": "/refused"},
+  {"method": "GET", "path": "/made"},
+  {"method": "GET", "path": "/default"},
+  {"method": "GET", "path": "/counts"}
+]

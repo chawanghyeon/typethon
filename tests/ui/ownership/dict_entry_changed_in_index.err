@@ -3,5 +3,6 @@ error[borrow-conflict]: cannot change `d` while its item `d[3]` waits for an ind
    |
 11 |     d[3][wipe(d)] = 9
    |          ^^^^^^^
+   = help: keep the key in a variable first: `key = wipe(d)`
 
 1 error

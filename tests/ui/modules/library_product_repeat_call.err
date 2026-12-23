@@ -1,7 +1,0 @@
-error[unsupported-syntax]: `product(xs, repeat=n)` reads `xs` once for each repeat, so `xs` is a variable or a field
- --> library_product_repeat_call.py:9:16
-  |
-9 |     print(list(product(numbers(), repeat=2)))
-  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-1 error

@@ -60,6 +60,19 @@ def product_three(first: Sequence[T], second: Sequence[U], third: Sequence[V]) -
                 yield x, y, z
 
 
+def product_twice(xs: Sequence[T]) -> Iterator[tuple[T, T]]:
+    for x in xs:
+        for y in xs:
+            yield x, y
+
+
+def product_thrice(xs: Sequence[T]) -> Iterator[tuple[T, T, T]]:
+    for x in xs:
+        for y in xs:
+            for z in xs:
+                yield x, y, z
+
+
 def islice(xs: Sequence[T], stop: int | None) -> Iterator[T]:
     if stop is not None and stop < 0:
         raise ValueError("Stop argument for islice() must be None or an integer: 0 <= x <= sys.maxsize.")

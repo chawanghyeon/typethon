@@ -409,6 +409,10 @@ def borrow_of(node: Statement | Terminator) -> Ref | Lookup | None:
     return node.rvalue if isinstance(node, Assign) and isinstance(node.rvalue, Ref | Lookup) else None
 
 
+def called_function(node: Statement | Terminator) -> str | None:
+    return node.callee.name if isinstance(node, Call) and isinstance(node.callee, FnDef) else None
+
+
 def written(node: Statement | Terminator) -> Place | None:
     if isinstance(node, Assign):
         return node.place

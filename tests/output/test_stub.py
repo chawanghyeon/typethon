@@ -189,7 +189,16 @@ def test_the_oldest_macos_is_read_from_a_binary_built_before_macos_10_14(tmp_pat
 def test_a_module_runs_on_the_oldest_macos_its_interpreter_runs_on(tmp_path: Path) -> None:
     out = build_extension(MODULE, tmp_path)
     arch = platform.machine()
-    assert macos_version(macos_minimum(out, arch)) <= macos_version(macos_minimum(Path(sys.executable).resolve(), arch))
+    oldest = macos_version(macos_minimum(Path(sys.executable).resolve(), arch))
+    assert macos_version(macos_minimum(out, arch)) <= max(oldest, driver.MACOS_MINIMUM)
+
+
+def test_a_module_is_built_for_the_oldest_macos_the_runtime_runs_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(sysconfig.get_config_vars(), "MACOSX_DEPLOYMENT_TARGET", "10.9")
+    monkeypatch.setattr(platform, "machine", lambda: "x86_64")
+    assert driver.macos_target() == (10, 13)
 
 
 def test_the_stub_declares_each_public_exception_with_its_base(tmp_path: Path) -> None:
@@ -292,3 +301,27 @@ class Square:
 def test_the_stub_of_a_subclass_names_no_base_and_only_inherited_methods_that_compile_for_it(tmp_path: Path) -> None:
     build_extension(SUBCLASS_MODULE, tmp_path)
     assert (tmp_path / "mod.pyi").read_text() == SUBCLASS_STUB
+
+
+NEVER_RETURNS = """from typing import Never, NoReturn
+
+
+def stop(message: str) -> NoReturn:
+    raise ValueError(message)
+
+
+def leave() -> Never:
+    raise SystemExit(1)
+"""
+
+NEVER_RETURNS_STUB = """from typing import NoReturn
+
+
+def stop(message: str) -> NoReturn: ...
+def leave() -> NoReturn: ...
+"""
+
+
+def test_the_stub_says_which_functions_never_return(tmp_path: Path) -> None:
+    build_extension(NEVER_RETURNS, tmp_path)
+    assert (tmp_path / "mod.pyi").read_text() == NEVER_RETURNS_STUB

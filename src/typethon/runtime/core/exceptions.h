@@ -2,6 +2,11 @@ typedef enum {
     TT_ARITHMETIC_ERROR,
     TT_ASSERTION_ERROR,
     TT_ATTRIBUTE_ERROR,
+    TT_BROKEN_PIPE_ERROR,
+    TT_CONNECTION_ABORTED_ERROR,
+    TT_CONNECTION_ERROR,
+    TT_CONNECTION_REFUSED_ERROR,
+    TT_CONNECTION_RESET_ERROR,
     TT_E_O_F_ERROR,
     TT_CANCELLED_ERROR,
     TT_EXCEPTION,
@@ -18,6 +23,7 @@ typedef enum {
     TT_O_S_ERROR,
     TT_OVERFLOW_ERROR,
     TT_PERMISSION_ERROR,
+    TT_PROCESS_LOOKUP_ERROR,
     TT_RECURSION_ERROR,
     TT_RUNTIME_ERROR,
     TT_STOP_ASYNC_ITERATION,
@@ -39,7 +45,16 @@ typedef enum {
     TT_USER,
 } tt_error;
 
-typedef enum { TT_NO_KEY, TT_INT_KEY, TT_BOOL_KEY, TT_STR_KEY, TT_TUPLE_KEY, TT_NO_ARGS } tt_key_kind;
+typedef enum {
+    TT_NO_KEY,
+    TT_INT_KEY,
+    TT_BOOL_KEY,
+    TT_STR_KEY,
+    TT_TUPLE_KEY,
+    TT_ERRNO_KEY,
+    TT_PATH_KEY,
+    TT_NO_ARGS
+} tt_key_kind;
 
 typedef struct tt_exception tt_exception;
 struct tt_exception {
@@ -63,6 +78,7 @@ struct tt_exception {
 };
 
 static bool tt_unwinding;
+static bool tt_copies_objects;
 static tt_exception tt_raised;
 
 static void tt_unhandle(int64_t id);
@@ -140,7 +156,10 @@ static void tt_clone_into(tt_exception *to, const tt_exception *from) {
     if (from->key_str.ptr) tt_keep(&to->key_str, from->key_str, from->line);
     to->data = from->data ? from->clone(from->data) : NULL;
     to->handled = 0;
+    bool whole = tt_copies_objects;
+    tt_copies_objects = false;
     tt_clone_chain(to, from);
+    tt_copies_objects = whole;
 }
 
 static tt_exception tt_copy_exception(tt_exception *e) {
@@ -309,7 +328,7 @@ static void tt_reraise(const tt_exception *e) {
     tt_raised.serial = e->serial;
     tt_raised.key = e->key;
     tt_raised.key_int = e->key_int;
-    if (e->key == TT_STR_KEY) tt_keep(&tt_raised.key_str, e->key_str, e->line);
+    if (e->key == TT_STR_KEY || e->key == TT_PATH_KEY) tt_keep(&tt_raised.key_str, e->key_str, e->line);
     tt_release_chain(&tt_raised);
     tt_raised.data = e->data ? e->clone(e->data) : NULL;
     tt_raised.drop = e->drop;

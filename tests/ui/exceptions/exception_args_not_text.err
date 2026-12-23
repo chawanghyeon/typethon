@@ -1,0 +1,15 @@
+error[unresolved-attribute]: `args` of `FileNotFoundError` is not one text in CPython, and typethon keeps only the message
+  --> exception_args_not_text.py:12:20
+   |
+12 |         return str(e.args)
+   |                    ^^^^^^
+   = help: read `str(e)`, the whole message
+
+error[unresolved-attribute]: `args` of `Refused` is not one text in CPython, and typethon keeps only the message
+  --> exception_args_not_text.py:19:28
+   |
+19 |         print(opened("x"), err.args)
+   |                            ^^^^^^^^
+   = help: read `str(err)`, the whole message
+
+2 errors

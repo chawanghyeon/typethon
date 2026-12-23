@@ -3,8 +3,17 @@ import copy
 from collections.abc import Callable, Collection
 
 from typethon.diagnostics.errors import Span, span_of
+from typethon.lowering.unpacking import Reads
 from typethon.middle.program import KEY_LOCAL
-from typethon.syntax.astutil import READ_BACK, assigning, is_method, minus_one, names_of, placed, stores_part
+from typethon.syntax.astutil import (
+    READ_BACK,
+    assigning,
+    is_method,
+    minus_one,
+    names_of,
+    placed,
+    stores_part,
+)
 
 BODIES = ("body", "orelse", "finalbody")
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
@@ -33,23 +42,30 @@ def appended(s: ast.stmt) -> ast.Call | None:
 
 def stored_name(s: ast.stmt) -> ast.Name | None:
     call = appended(s)
-    if isinstance(s, ast.Assign) and stores_part(s):
+    if isinstance(s, ast.Assign | ast.AnnAssign) and stores_part(s):
         value = s.value
     else:
         value = None if call is None else call.args[0]
     return value if isinstance(value, ast.Name) else None
 
 
-def stored_place(s: ast.stmt, at: ast.AST) -> ast.expr:
+def stored_into(s: ast.stmt) -> ast.expr:
+    if isinstance(s, ast.AnnAssign):
+        return s.target
     if isinstance(s, ast.Assign):
-        place = copy.deepcopy(s.targets[0])
-        assert isinstance(place, ast.Attribute | ast.Subscript)
-        place.ctx = ast.Load()
-        return placed(place, at)
+        return s.targets[0]
     call = appended(s)
     assert call is not None and isinstance(call.func, ast.Attribute)
-    last = minus_one(at)
-    return placed(ast.Subscript(copy.deepcopy(call.func.value), last, ast.Load()), at)
+    return call.func.value
+
+
+def stored_place(s: ast.stmt, at: ast.AST) -> ast.expr:
+    place = copy.deepcopy(stored_into(s))
+    if appended(s) is not None:
+        return placed(ast.Subscript(place, minus_one(at), ast.Load()), at)
+    assert isinstance(place, ast.Attribute | ast.Subscript)
+    place.ctx = ast.Load()
+    return placed(place, at)
 
 
 def rebinds(rest: list[ast.stmt], name: str) -> bool:
@@ -59,8 +75,9 @@ def rebinds(rest: list[ast.stmt], name: str) -> bool:
 
 
 class Stores:
-    def __init__(self, fresh: Callable[[], str], reread: Collection[Span]) -> None:
+    def __init__(self, fresh: Callable[[], str], reread: Collection[Span], reads: Reads) -> None:
         self.fresh = fresh
+        self.reads = reads
         self.reread = reread
 
     def settle(self, body: list[ast.stmt]) -> None:
@@ -73,11 +90,15 @@ class Stores:
 
     def keys_first(self, s: ast.stmt) -> list[ast.stmt]:
         name = stored_name(s)
-        if name is None or not isinstance(s, ast.Assign):
+        if name is None:
             return []
         made: list[ast.stmt] = []
-        for part in subscripts_of(s.targets[0]):
-            if not isinstance(part.slice, ast.Slice) and names_of([part.slice], name.id):
+        again = span_of(name) in self.reread
+        for part in subscripts_of(stored_into(s)):
+            used = isinstance(s, ast.Assign) and bool(names_of([part.slice], name.id))
+            settled = self.reads.settled(part.slice)
+            movable = settled or self.reads.settled(part.value)
+            if not isinstance(part.slice, ast.Slice) and movable and (used or (again and not settled)):
                 key = f"{KEY_LOCAL}{self.fresh()}"
                 made.append(placed(ast.Assign([placed(ast.Name(key, ast.Store()), part.slice)], part.slice), s))
                 part.slice = placed(ast.Name(key, ast.Load()), part.slice)
@@ -87,10 +108,12 @@ class Stores:
         name = stored_name(s)
         if name is None or span_of(name) not in self.reread or rebinds(rest, name.id):
             return []
+        if not self.reads.settled(stored_into(s)):
+            return []
         again = assigning(name.id, stored_place(s, name), name)
         slot, target = f"{name.id}{self.fresh()}", again.targets[0]
         for n in [target, *(n for n in names_of(rest, name.id) if "slot" not in vars(n))]:
             vars(n)["slot"] = slot
         placed(again, s)
-        vars(again)[READ_BACK] = True
+        vars(again)[READ_BACK] = name
         return [again]

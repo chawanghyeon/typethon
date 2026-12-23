@@ -1,6 +1,6 @@
 # invalid-call
 
-The call is valid Python that typethon accepts only in one place: `keys()`, `values()` and `items()` only as the iterable of a `for`, a generator only as the argument of a reducing builtin, a property only without `()`.
+The call is valid Python that typethon accepts only in some places: `keys()`, `values()`, `items()`, `range`, `zip` and `map` only where a `for`, a comprehension or a function such as `list` or `sum` reads them, a generator expression only as an argument of such a function, a `@contextmanager` function only in a `with`, and `type(x)` only as `type(x).__name__`. A property is read without `()`, and CPython itself refuses to build an abstract class or a protocol.
 
 ## Rejected
 

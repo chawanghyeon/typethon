@@ -9,7 +9,7 @@ from typing import TypeGuard, TypeVar
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 
-IMPURE = (ast.Call, ast.NamedExpr, ast.Lambda, ast.ListComp, ast.GeneratorExp, ast.DictComp, ast.SetComp)
+IMPURE = (ast.Call, ast.Await, ast.NamedExpr, ast.Lambda, ast.ListComp, ast.GeneratorExp, ast.DictComp, ast.SetComp)
 
 
 N = TypeVar("N", bound=ast.AST)
@@ -98,8 +98,12 @@ def order_of(node: ast.AST) -> tuple[int, int]:
     return getattr(node, "rank", 0), getattr(node, "lineno", 0)
 
 
+def tuple_of(parts: list[ast.expr], at: ast.AST) -> ast.Tuple:
+    return placed(ast.Tuple(parts, ast.Load()), at)
+
+
 def whole(parts: list[ast.expr], at: ast.AST) -> ast.expr:
-    return parts[0] if len(parts) == 1 else placed(ast.Tuple(parts, ast.Load()), at)
+    return parts[0] if len(parts) == 1 else tuple_of(parts, at)
 
 
 def stands_for(node: ast.AST) -> ast.AST:
@@ -124,6 +128,10 @@ def impure(e: ast.expr) -> bool:
 
 
 Comprehension = ast.ListComp | ast.GeneratorExp | ast.SetComp | ast.DictComp
+
+
+def comprehension_items(e: Comprehension) -> list[ast.expr]:
+    return [e.key, e.value] if isinstance(e, ast.DictComp) else [e.elt]
 
 
 def call_args(e: ast.Call) -> list[ast.expr]:
@@ -265,11 +273,8 @@ def generic_name(node: ast.expr) -> str | None:
     value = node.value
     if isinstance(value, ast.Name):
         return value.id
-    return (
-        "asyncio_Task"
-        if isinstance(value, ast.Attribute) and value.attr == "Task" and named(value.value, ("asyncio",))
-        else None
-    )
+    task = isinstance(value, ast.Attribute) and value.attr == "Task" and named(value.value, ("asyncio",))
+    return "asyncio_Task" if task else None
 
 
 def union_parts(node: ast.expr) -> list[ast.expr] | None:
@@ -575,35 +580,41 @@ def stops_while(stmt: ast.While) -> bool:
     return endless(stmt) and not any(isinstance(n, ast.Break) for n in ast.walk(stmt))
 
 
-def stops_try(stmt: ast.Try) -> bool:
-    if stmt.finalbody and not may_fall_off(stmt.finalbody):
+def stops_try(stmt: ast.Try, never: Container[ast.expr]) -> bool:
+    if stmt.finalbody and not may_fall_off(stmt.finalbody, never):
         return True
-    through = may_fall_off([*stmt.body, *stmt.orelse])
-    return not through and not any(may_fall_off(h.body) for h in stmt.handlers)
+    through = may_fall_off([*stmt.body, *stmt.orelse], never)
+    return not through and not any(may_fall_off(h.body, never) for h in stmt.handlers)
 
 
-def stops_here(stmt: ast.stmt) -> bool:
+def stops_here(stmt: ast.stmt, never: Container[ast.expr]) -> bool:
     if isinstance(stmt, ast.Return | ast.Raise):
         return True
     if isinstance(stmt, ast.If):
-        return not may_fall_off(stmt.body) and not may_fall_off(stmt.orelse)
+        return not may_fall_off(stmt.body, never) and not may_fall_off(stmt.orelse, never)
     if isinstance(stmt, ast.With | ast.AsyncWith):
-        return not may_fall_off(stmt.body)
+        return not may_fall_off(stmt.body, never)
     if isinstance(stmt, ast.While):
         return stops_while(stmt)
-    return isinstance(stmt, ast.Try) and stops_try(stmt)
+    if isinstance(stmt, ast.Expr):
+        return stmt.value in never
+    return isinstance(stmt, ast.Try) and stops_try(stmt, never)
 
 
-def may_fall_off(body: list[ast.stmt]) -> bool:
-    return not any(stops_here(stmt) for stmt in body)
+def may_fall_off(body: list[ast.stmt], never: Container[ast.expr] = ()) -> bool:
+    return not any(stops_here(stmt, never) for stmt in body)
 
 
 def functions_by_name(body: Iterable[ast.AST]) -> dict[str, ast.FunctionDef | ast.AsyncFunctionDef]:
     return {s.name: s for s in body if isinstance(s, ast.FunctionDef | ast.AsyncFunctionDef)}
 
 
+def constants_at(values: Iterable[int | str | None], at: ast.AST) -> list[ast.expr]:
+    return [placed(ast.Constant(v), at) for v in values]
+
+
 def constant_list(values: Iterable[int | str], at: ast.AST) -> ast.List:
-    return placed(ast.List([placed(ast.Constant(v), at) for v in values], ast.Load()), at)
+    return placed(ast.List(constants_at(values, at), ast.Load()), at)
 
 
 def defines(node: ast.AST) -> TypeGuard[ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef]:
@@ -628,8 +639,8 @@ def all_leaves(exprs: Iterable[ast.expr]) -> list[ast.expr]:
     return [leaf for e in exprs for leaf in leaves(e)]
 
 
-def plain_names(exprs: Iterable[ast.expr]) -> list[str]:
-    return [e.id for e in exprs if isinstance(e, ast.Name)]
+def plain_names(nodes: Iterable[ast.AST]) -> list[str]:
+    return [n.id for n in nodes if isinstance(n, ast.Name)]
 
 
 def sole_argument(call: ast.Call, alone: bool = True) -> ast.expr | None:
@@ -676,8 +687,12 @@ def rebound_name(n: ast.AST) -> TypeGuard[ast.Name]:
     return isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)
 
 
-def nodes_in(body: list[ast.stmt]) -> list[ast.AST]:
-    return [n for stmt in body for n in ast.walk(stmt)]
+def changes_part(n: ast.AST) -> TypeGuard[ast.Attribute | ast.Subscript]:
+    return isinstance(n, ast.Attribute | ast.Subscript) and not isinstance(n.ctx, ast.Load)
+
+
+def nodes_in(trees: Iterable[ast.AST]) -> list[ast.AST]:
+    return [n for tree in trees for n in ast.walk(tree)]
 
 
 def caught_classes(handler: ast.ExceptHandler) -> list[ast.expr]:
@@ -775,11 +790,11 @@ def called(name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
     return placed(ast.Call(loaded(name, at), args, []), at)
 
 
-def stores_part(s: ast.Assign) -> bool:
+def stores_part(s: ast.Assign | ast.AnnAssign) -> bool:
     return isinstance(assigned_target(s), ast.Attribute | ast.Subscript)
 
 
-def is_place(e: ast.expr) -> TypeGuard[ast.Name | ast.Attribute | ast.Subscript]:
+def is_place(e: ast.AST) -> TypeGuard[ast.Name | ast.Attribute | ast.Subscript]:
     return isinstance(e, ast.Name | ast.Attribute | ast.Subscript)
 
 

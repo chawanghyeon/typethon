@@ -9,7 +9,6 @@ from typethon.middle.natives import built, made_name
 from typethon.middle.types import EXCEPTIONS, NONE, ancestors
 from typethon.middle.web_model import (
     FORM_LIMIT_KEYS,
-    Answer,
     Dependency,
     ModelField,
     ParamKind,
@@ -31,6 +30,7 @@ from typethon.syntax.astutil import (
     loaded_names,
     method_call,
     nodes_in,
+    plain_names,
     rebound_name,
     replaced_in,
     source_text,
@@ -63,6 +63,7 @@ from typethon.web.program import WebProgram, awaited, dependency_type, keyword_a
 from typethon.web.session import REQUEST_SESSION, SESSION_CLASS, SESSION_PRELUDE, check_session_calls
 from typethon.web.socket_prelude import SOCKET_PRELUDE
 from typethon.web.startup import dependency_call, lifespan_function
+from typethon.web.startup_options import HOLDERS
 
 REQUEST = f"{V}request"
 RESPONSE = f"{V}sub"
@@ -477,7 +478,6 @@ class RouteWriter:
         lines = []
         if ParamKind.RESPONSE in self.kinds:
             lines.append(f"{w('merge')}({REQUEST}, {RESPONSE}, {self.index - 1})")
-        self.program.server.answers.append(Answer(self.spec))
         return lines if self.scoped else [*lines, *self.task_lines()]
 
     def finish(self, params: list[RouteParam], values: dict[str, str], streams: bool) -> None:
@@ -551,7 +551,7 @@ def handler_expressions(program: WebProgram, app: WebApp) -> dict[str, str]:
     found = {
         "StarletteHTTPException": f"{V}http_answer({REQUEST}, {FAILURE})",
         "RequestValidationError": f"{w('invalid')}({REQUEST})",
-        "Exception": f"{w('server_error')}({REQUEST}, str({FAILURE}))",
+        "Exception": f"{w('server_error')}({REQUEST}, {FAILURE})",
     }
     for name, function in app.handlers.items():
         found[name] = handler_call(program, function)
@@ -606,7 +606,7 @@ def status_source(program: WebProgram, app: WebApp) -> str:
 def verdict_lines(verdicts: list[str], depth: str) -> list[str]:
     lines: list[str] = []
     for verdict in verdicts:
-        target = f"{V}host_target({REQUEST}, {VERDICT}, 'ws')"
+        target = f"{V}host_target({REQUEST}, {VERDICT})"
         lines += [f"{depth}{VERDICT} = {verdict}", f"{depth}if {VERDICT} != 0:"]
         lines += [f"{depth}    {w('ws_refuse')}({REQUEST}, {target})", f"{depth}    return"]
     return lines
@@ -622,7 +622,7 @@ def socket_entry_source(program: WebProgram, verdicts: dict[int, list[str]]) -> 
         lines += verdict_lines(verdicts[index], "            ")
     lines += [f"        if {V}n == 0:", f"            {w('ws_abort')}({REQUEST}, 1000, '')"]
     lines += [*numbered(numbers, "        "), *(socket_failures() if numbers else [])]
-    lines += [f"    except Exception as {FAILURE}:", f"        {w('ws_fail')}({REQUEST}, str({FAILURE}))"]
+    lines += [f"    except Exception as {FAILURE}:", f"        {w('ws_fail')}({REQUEST}, {FAILURE})"]
     return "\n".join(lines) + "\n"
 
 
@@ -754,9 +754,8 @@ def kept_statements(program: WebProgram, layered: set[str]) -> list[ast.stmt]:
 
 def used_words(body: list[ast.stmt]) -> set[str]:
     nodes = [n for s in body if not isinstance(s, ast.ImportFrom) for n in ast.walk(s)]
-    names = {n.id for n in nodes if isinstance(n, ast.Name)}
     texts = [string_literal(n) for n in nodes if isinstance(n, ast.expr)]
-    return names | {word for text in texts if text for word in re.findall(r"[A-Za-z_]\w*", text)}
+    return set(plain_names(nodes)) | {word for text in texts if text for word in re.findall(r"[A-Za-z_]\w*", text)}
 
 
 def without_unused(body: list[ast.stmt], generated: list[ast.stmt]) -> list[ast.stmt]:
@@ -793,6 +792,7 @@ def optional_prelude(program: WebProgram) -> str:
     parts += [SESSION_PRELUDE] if "session" in program.needs else []
     parts += [GZIP_PRELUDE] if "gzip" in program.needs else []
     parts += [URL_PRELUDE] if "urls" in program.needs else []
+    parts += [source for holder, source in HOLDERS.items() if holder in program.needs]
     return "".join(parts)
 
 

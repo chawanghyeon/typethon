@@ -1,10 +1,9 @@
 #ifdef TT_MODULE
 #include <pthread.h>
 
-static _Thread_local char *tt_stack_floor;
+static _Thread_local char *tt_stack_floor = (char *)UINTPTR_MAX;
 
 static void tt_find_stack_floor(void) {
-    if (tt_stack_floor) return;
 #ifdef __APPLE__
     size_t size = pthread_get_stacksize_np(pthread_self());
     char *low = (char *)pthread_get_stackaddr_np(pthread_self()) - size;
@@ -21,10 +20,21 @@ static void tt_find_stack_floor(void) {
     tt_stack_floor = low + margin;
 }
 
-static bool tt_fits_stack(void) { return (char *)__builtin_frame_address(0) > tt_stack_floor; }
+static bool tt_fits_stack(void) {
+    char *at = __builtin_frame_address(0);
+    if (at > tt_stack_floor) return true;
+    tt_find_stack_floor();
+    return at > tt_stack_floor;
+}
 #else
 static bool tt_fits_stack(void) { return true; }
 #endif
+
+static bool tt_too_deep(void) {
+    if (tt_fits_stack()) return false;
+    tt_raise(TT_RECURSION_ERROR, "maximum recursion depth exceeded", 0);
+    return true;
+}
 
 static char *tt_stack_top;
 static uintptr_t tt_stack_span;
@@ -56,10 +66,21 @@ static void tt_runtime_init(char *stack_top) {
     sigaction(SIGBUS, &on_fault, &tt_old_faults[1]);
 }
 
-static void *tt_realloc(void *old, size_t n) {
+static bool tt_no_memory(int line) {
+    tt_raise(TT_MEMORY_ERROR, "out of memory", line);
+    return false;
+}
+
+static void *tt_try_realloc(void *old, size_t n) {
+    bool made = !old;
     void *p = n > PTRDIFF_MAX ? NULL : realloc(old, n ? n : 1);
+    if (p && made) TT_COUNT(1);
+    return p;
+}
+
+static void *tt_realloc(void *old, size_t n) {
+    void *p = tt_try_realloc(old, n);
     if (!p) tt_out_of_memory();
-    if (!old) TT_COUNT(1);
     return p;
 }
 
@@ -111,13 +132,63 @@ static bool tt_size_fits(int64_t base, int64_t count, int64_t each, int line) {
     if (!__builtin_mul_overflow(count, each, &product) && !__builtin_add_overflow(base, product, &total) && total >= 0 &&
         total <= TT_MOST_ITEMS)
         return true;
-    tt_raise(TT_MEMORY_ERROR, "out of memory", line);
-    return false;
+    return tt_no_memory(line);
 }
 
 static void tt_free(void *p) {
     if (p) TT_COUNT(-1);
     free(p);
+}
+
+typedef union {
+    int64_t held;
+    long double aligned;
+} tt_holders;
+
+static void *tt_hold(const void *object, size_t size) {
+    tt_holders *block = tt_alloc((size_t)tt_size(sizeof(tt_holders), 1, (int64_t)size));
+    block->held = 1;
+    memcpy(block + 1, object, size);
+    return block + 1;
+}
+
+static void *tt_hold_again(void *object) {
+    ((tt_holders *)object)[-1].held++;
+    return object;
+}
+
+static bool tt_let_go(void *object) { return --((tt_holders *)object)[-1].held == 0; }
+
+static void tt_free_held(void *object) { tt_free((tt_holders *)object - 1); }
+
+#define TT_DROP_DEPTH 100
+
+typedef struct tt_late {
+    struct tt_late *next;
+    void (*drop)(void *);
+} tt_late;
+
+static tt_late *tt_lates;
+static int tt_drop_depth;
+
+static bool tt_drop_later(void *p, size_t size, void (*drop)(void *)) {
+    if (tt_drop_depth < TT_DROP_DEPTH) return false;
+    tt_late *late = malloc(sizeof *late + size);
+    if (!late) return false;
+    *late = (tt_late){tt_lates, drop};
+    memcpy(late + 1, p, size);
+    tt_lates = late;
+    return true;
+}
+
+static void tt_drop_end(void) {
+    while (tt_drop_depth == 1 && tt_lates) {
+        tt_late *late = tt_lates;
+        tt_lates = late->next;
+        late->drop(late + 1);
+        free(late);
+    }
+    tt_drop_depth--;
 }
 
 static void tt_raise_text(tt_error error, tt_text *text, size_t end, int line) {

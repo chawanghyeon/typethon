@@ -2,16 +2,16 @@ import ast
 import copy
 from collections.abc import Callable
 
-from typethon.lowering.unpacking import simple_root
+from typethon.lowering.unpacking import Reads
 from typethon.syntax.astutil import is_not, loaded, placed, store_name
 
 Tested = ast.If | ast.While | ast.IfExp | ast.Assert
 
 
 class ChoiceRewriter(ast.NodeTransformer):
-    def __init__(self, fresh: Callable[[], str], getters: set[str]) -> None:
+    def __init__(self, fresh: Callable[[], str], reads: Reads) -> None:
         self.fresh = fresh
-        self.getters = getters
+        self.reads = reads
 
     def tested(self, test: ast.expr) -> ast.expr:
         if isinstance(test, ast.BoolOp):
@@ -53,7 +53,7 @@ class ChoiceRewriter(ast.NodeTransformer):
         return chosen
 
     def choice(self, value: ast.expr, other: ast.expr) -> ast.IfExp:
-        if simple_root(value, self.getters) is not None:
+        if self.reads.repeatable(value):
             return ast.IfExp(value, copy.deepcopy(value), other)
         temp = f"$t{self.fresh()}"
         return ast.IfExp(placed(ast.NamedExpr(store_name(temp, value), value), value), loaded(temp, value), other)

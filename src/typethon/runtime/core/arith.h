@@ -141,3 +141,17 @@ static double tt_round_digits(double x, int64_t n, int line) {
 }
 
 static uint64_t tt_magnitude(int64_t v) { return v < 0 ? 0 - (uint64_t)v : (uint64_t)v; }
+
+static int64_t tt_round_int(int64_t x, int64_t n, int line) {
+    if (n >= 0 || n < -19) return n >= 0 ? x : 0;
+    uint64_t unit = 1, whole = tt_magnitude(x);
+    for (; n < 0; n++) unit *= 10;
+    uint64_t rest = whole % unit, half = unit / 2, down = whole - rest;
+    bool up = rest > half || (rest == half && (whole / unit) % 2 == 1);
+    uint64_t r = up ? down + unit : down;
+    if (r > INT64_MAX) {
+        tt_too_big(line);
+        return 0;
+    }
+    return x < 0 ? -(int64_t)r : (int64_t)r;
+}

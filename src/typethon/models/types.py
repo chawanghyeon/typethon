@@ -3,6 +3,7 @@ from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
+from typethon.syntax.arguments import with_defaults
 from typethon.syntax.astutil import called_name, generic_name, is_none, placed, source_text, union_parts
 
 ALIASES: dict[str, tuple[str, dict[str, int]]] = {
@@ -72,8 +73,7 @@ def constructed(call: ast.Call) -> tuple[ast.expr, dict[str, ast.expr]]:
 def direct(annotation: ast.expr) -> tuple[ast.expr, dict[str, ast.expr]] | None:
     if is_alias(annotation):
         base, limits = ALIASES[annotation.id]
-        values: dict[str, ast.expr] = {key: placed(ast.Constant(v), annotation) for key, v in limits.items()}
-        return placed(ast.Name(base, ast.Load()), annotation), values
+        return placed(ast.Name(base, ast.Load()), annotation), with_defaults({}, limits, annotation)
     if isinstance(annotation, ast.Call) and is_constructor(annotation):
         return constructed(annotation)
     return None

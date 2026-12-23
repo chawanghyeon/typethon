@@ -29,12 +29,18 @@ static void tt_repr_str(tt_str *s) {
     tt_out_char(quote);
 }
 
-static void tt_raise_repr(tt_error error, const char *msg, tt_str *s, int64_t limit, int line) {
+typedef struct {
+    tt_str *text;
+    void (*repr)(tt_str *);
+    int64_t start, end;
+} tt_shown;
+
+static void tt_raise_repr(tt_error error, const char *msg, tt_shown s, int64_t limit, int line) {
     tt_text text = {0};
     tt_text *was = tt_capture(&text);
     tt_out_text(msg);
     size_t end = text.len;
-    tt_repr_str(s);
+    s.repr(s.text);
     tt_capture(was);
     for (int64_t n = 0; end < text.len && (n < limit || tt_is_continuation((unsigned char)text.ptr[end])); end++)
         n += !tt_is_continuation((unsigned char)text.ptr[end]);
@@ -43,7 +49,7 @@ static void tt_raise_repr(tt_error error, const char *msg, tt_str *s, int64_t li
 
 static void tt_key_error_str(tt_str *k, int line) {
     if (tt_unwinding) return;
-    tt_raise_repr(TT_KEY_ERROR, "", k, INT64_MAX, line);
+    tt_raise_repr(TT_KEY_ERROR, "", (tt_shown){k, tt_repr_str, 0, k->len}, INT64_MAX, line);
     tt_raised.key = TT_STR_KEY;
     tt_keep(&tt_raised.key_str, *k, line);
 }
@@ -55,7 +61,18 @@ static int tt_decimal(uint32_t c) {
     return lo && c - tt_decimal_zeros[lo - 1] < 10 ? (int)(c - tt_decimal_zeros[lo - 1]) : -1;
 }
 
-static void tt_bad_literal(tt_str *s, int64_t base, int line) {
+static tt_shown tt_str_number(tt_str *s) {
+    int64_t start = tt_skip(s, 0, true), end = tt_strip_end(s, NULL, start, s->len);
+    return (tt_shown){s, tt_repr_str, start, end};
+}
+
+static tt_shown tt_bytes_number(tt_bytes *s, int line) {
+    int64_t start = tt_bytes_is_ascii(s, line) ? tt_bytes_skip(s, 0, true) : s->len;
+    int64_t end = start < s->len ? tt_bytes_skip_back(s, s->len, true) : start;
+    return (tt_shown){s, tt_repr_bytes, start, end};
+}
+
+static void tt_bad_literal(tt_shown s, int64_t base, int line) {
     char msg[64];
     snprintf(msg, sizeof msg, "invalid literal for int() with base %lld: ", (long long)base);
     tt_raise_repr(TT_VALUE_ERROR, msg, s, 200, line);
@@ -77,12 +94,13 @@ static int64_t tt_base_prefix(tt_str *s, int64_t b, int64_t e, int64_t *base) {
     return b + 2;
 }
 
-static int64_t tt_str_to_int(tt_str *s, int64_t given, int line) {
+static int64_t tt_parse_int(tt_shown number, int64_t given, int line) {
     if (given != 0 && (given < 2 || given > 36)) {
         tt_raise(TT_VALUE_ERROR, "int() base must be >= 2 and <= 36, or 0", line);
         return 0;
     }
-    int64_t base = given, b = tt_skip(s, 0, true), w, e = tt_strip_end(s, NULL, b, s->len);
+    tt_str *s = number.text;
+    int64_t base = given, b = number.start, w, e = number.end;
     bool neg = false;
     if (b < e && (s->ptr[b] == '+' || s->ptr[b] == '-')) {
         neg = s->ptr[b] == '-';
@@ -100,7 +118,7 @@ static int64_t tt_str_to_int(tt_str *s, int64_t given, int line) {
         }
         int d = tt_digit_value(c);
         if (d >= base) {
-            tt_bad_literal(s, given, line);
+            tt_bad_literal(number, given, line);
             return 0;
         }
         big = big || v > (limit - (uint64_t)d) / (uint64_t)base;
@@ -109,7 +127,7 @@ static int64_t tt_str_to_int(tt_str *s, int64_t given, int line) {
         digit = any = true;
     }
     if (!any || (zero_led && v != 0)) {
-        tt_bad_literal(s, given, line);
+        tt_bad_literal(number, given, line);
         return 0;
     }
     if (big) {
@@ -117,6 +135,12 @@ static int64_t tt_str_to_int(tt_str *s, int64_t given, int line) {
         return 0;
     }
     return neg ? (int64_t)(0 - v) : (int64_t)v;
+}
+
+static int64_t tt_str_to_int(tt_str *s, int64_t base, int line) { return tt_parse_int(tt_str_number(s), base, line); }
+
+static int64_t tt_bytes_to_int(tt_bytes *s, int64_t base, int line) {
+    return tt_parse_int(tt_bytes_number(s, line), base, line);
 }
 
 static bool tt_ascii_word(const char *p, const char *word) {
@@ -140,8 +164,9 @@ static bool tt_float_syntax(const char *p) {
     return !*p;
 }
 
-static double tt_str_to_float(tt_str *s, int line) {
-    int64_t b = tt_skip(s, 0, true), w, e = tt_strip_end(s, NULL, b, s->len), n = 0;
+static double tt_parse_float(tt_shown number, int line) {
+    tt_str *s = number.text;
+    int64_t b = number.start, w, e = number.end, n = 0;
     char *p = tt_alloc((size_t)tt_size(e - b, 1, 1));
     bool ok = true;
     for (; ok && b < e; b += w) {
@@ -155,10 +180,13 @@ static double tt_str_to_float(tt_str *s, int line) {
     p[n] = 0;
     ok = ok && tt_float_syntax(p);
     double v = ok ? strtod(p, NULL) : 0.0;
-    if (!ok) tt_raise_repr(TT_VALUE_ERROR, "could not convert string to float: ", s, INT64_MAX, line);
+    if (!ok) tt_raise_repr(TT_VALUE_ERROR, "could not convert string to float: ", number, INT64_MAX, line);
     tt_free(p);
     return v;
 }
+
+static double tt_str_to_float(tt_str *s, int line) { return tt_parse_float(tt_str_number(s), line); }
+static double tt_bytes_to_float(tt_bytes *s, int line) { return tt_parse_float(tt_bytes_number(s, line), line); }
 #endif
 
 #ifdef TT_UNICODE_CASE

@@ -26,6 +26,12 @@ def main() -> None:
             account.balance = bad
         except ValidationError as error:
             print(error)
+    account.balance += 3
+    account.owner += " jr"
+    try:
+        account.balance -= 100
+    except ValidationError as error:
+        print(error)
     try:
         account.owner = "x"
     except ValidationError as error:

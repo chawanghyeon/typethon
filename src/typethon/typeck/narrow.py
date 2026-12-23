@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from types import UnionType
 from typing import TypeGuard
 
@@ -7,6 +7,7 @@ from typethon.diagnostics.errors import CompileError, span_of
 from typethon.middle.program import Rewrite
 from typethon.middle.types import (
     BOOL,
+    JSONV,
     NONE,
     ClassT,
     DynT,
@@ -20,6 +21,7 @@ from typethon.middle.types import (
     joined_literal,
 )
 from typethon.syntax.astutil import (
+    assigned_value,
     called,
     compared_pair,
     endless,
@@ -31,6 +33,7 @@ from typethon.syntax.astutil import (
     nodes_in,
     without_names,
 )
+from typethon.typeck.any_values import whole_path
 from typethon.typeck.context import CheckContext, LoopExits, Narrowed, R
 
 ASSIGNED = ".="
@@ -59,10 +62,12 @@ def common(parts: list[Narrowed]) -> Narrowed:
     return found
 
 
-def exits(body: list[ast.stmt]) -> bool:
+def exits(body: list[ast.stmt], never: Container[ast.expr]) -> bool:
     last = body[-1] if body else None
     if isinstance(last, ast.If):
-        return exits(last.body) and exits(last.orelse)
+        return exits(last.body, never) and exits(last.orelse, never)
+    if isinstance(last, ast.Expr):
+        return last.value in never
     return isinstance(last, ast.Return | ast.Break | ast.Continue | ast.Raise)
 
 
@@ -95,19 +100,20 @@ def narrowed_to(key: str, left: list[Type]) -> Narrowed:
 
 
 def within(key: str, roots: set[str | None], strict: bool) -> bool:
-    return any(root is not None and (key.startswith(root + ".") or (key == root and not strict)) for root in roots)
+    path = whole_path(key)
+    return any(root is not None and (path.startswith(root + ".") or (path == root and not strict)) for root in roots)
 
 
 class Narrowing(CheckContext):
     killed: list[set[str]]
-    instance_tests: dict[ast.Call, tuple[Narrowed, Narrowed]]
+    instance_tests: dict[ast.expr, tuple[Narrowed, Narrowed]]
 
     def block(self, body: list[ast.stmt]) -> Narrowed | None:
         saved = dict(self.narrowed)
         self.killed.append(set())
         for s in body:
             self.attempt(s)
-        end = None if exits(body) else dict(self.narrowed)
+        end = None if exits(body, self.never) else dict(self.narrowed)
         killed = self.killed.pop()
         if self.killed:
             self.killed[-1] |= killed
@@ -133,7 +139,7 @@ class Narrowing(CheckContext):
         if self.strict or self.module.modes.size != self.known_modes:
             raise e
         func = self.current()
-        self.errors.record(e, func.node, self.copies.get(func.node))
+        self.errors.record(self.advised(e), func.node, self.copies.get(func.node))
 
     def poison(self, s: ast.AST) -> None:
         names = names_within(s)
@@ -149,11 +155,16 @@ class Narrowing(CheckContext):
         if self.bindings.key(e) in self.poisoned:
             raise CompileError()
 
-    def narrow_stored(self, s: ast.Assign, read_back: bool) -> None:
+    def narrow_stored(self, s: ast.Assign, read_back: ast.expr | None) -> None:
         key, declared = self.path_key(s.targets[0]), self.types.get(s.targets[0])
         if key is None or declared is None:
             return
-        got = declared.inner if read_back and isinstance(declared, OptT) else self.types.get(s.value)
+        if declared == JSONV:
+            self.narrow(self.same_value(key, s.value))
+            return
+        given = self.types.get(read_back) if read_back is not None else None
+        present = given is not None and given != NONE and not isinstance(given, OptT)
+        got = declared.inner if present and isinstance(declared, OptT) else self.types.get(s.value)
         if got is not None and got in members(declared):
             self.narrow({key: got, f"{key}{ASSIGNED}": got})
 
@@ -173,7 +184,10 @@ class Narrowing(CheckContext):
 
     def narrowed_type(self, e: ast.Name | ast.Attribute, t: Type) -> Type:
         key = self.path_key(e)
-        if key is None or key not in self.narrowed:
+        if key is None:
+            return t
+        if key not in self.narrowed:
+            self.doubt(e, key)
             return t
         self.unwrapped[e] = t
         return self.narrowed[key]
@@ -189,7 +203,7 @@ class Narrowing(CheckContext):
             if isinstance(test.op, ast.And):
                 return merged(trues), common(falses)
             return common(trues), merged(falses)
-        if isinstance(test, ast.Call) and test in self.instance_tests:
+        if test in self.instance_tests:
             return self.instance_tests[test]
         if isinstance(test, ast.Name | ast.Attribute | ast.NamedExpr):
             return self.truth_narrowing(test)
@@ -286,6 +300,7 @@ class Narrowing(CheckContext):
         keys = {k for k in self.narrowed if within(k, changed, False) or within(k, lent, True)}
         for key in keys:
             del self.narrowed[key]
+        self.unended = {at: name for at, name in self.unended.items() if not within(at[1], changed, False)}
         if self.killed:
             self.killed[-1] |= keys
 
@@ -321,7 +336,7 @@ class Narrowing(CheckContext):
         changed = {self.stored_key(n) for n in stored if n not in updated}
         calls = [n for n in nodes if isinstance(n, ast.Call)]
         receivers = [n.func.value for n in calls if isinstance(n.func, ast.Attribute)]
-        values = [n.value for n in nodes if isinstance(n, ast.Assign | ast.AnnAssign) and n.value is not None]
+        values = [value for value in map(assigned_value, nodes) if value is not None]
         given = [*(a for n in calls for a in n.args), *receivers, *values] if lent else []
         self.kill_paths(changed, {self.path_key(a) for a in given})
         self.narrow(stable)

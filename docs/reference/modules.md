@@ -5,7 +5,7 @@
 keyword, as Cargo limits a crate name to ASCII; `my-mod.py` is refused with `my_mod` suggested, because a non-ASCII
 name needs the multi-phase initialization of PEP 489 and other names cannot be imported. Every top-level function and class whose
 name does not start with `_` is visible from Python, unless the module sets `__all__`, as PEP 8 declares a public API;
-then exactly the functions and classes it lists are visible, so helpers taking types Python cannot pass yet stay inside;
+a class the compiler adds for a library, such as the pattern of `re`, is never visible. With `__all__`, exactly the functions and classes it lists are visible, so helpers taking types Python cannot pass yet stay inside;
 a generic function listed there is rejected, as it has a copy only for the types the module calls it with. The
 file needs no `main` or guard; a guard that is there does not run on import, as in CPython. A module-level list, dict, set or object is built when the module is imported, in the module's order, and an initializer that raises makes the `import` raise that exception; the module's functions read it and never change it, and it lives until the interpreter exits. Every program in
 `tests/run`, `examples` and `bench` builds as a module with `__all__ = ["main"]`, and its `main()` prints there what it
@@ -25,7 +25,9 @@ exception CPython raises there, such as `ValueError` for `int("abc")`, `ZeroDivi
 `IndexError` for `xs[5]` or `KeyError` for a missing key, as code compiled by mypyc raises what the interpreted code
 raises; the module keeps working after it. Recursion that would run past the last quarter of the thread's stack, or
 its last 256 KiB, raises `RecursionError` before the frame starts, as CPython compares the stack address with a
-soft limit (`c_stack_soft_limit`), so the interpreter keeps the stack it needs to handle the exception. An `int` result outside 64 bits raises
+soft limit (`c_stack_soft_limit`), so the interpreter keeps the stack it needs to handle the exception; copying, comparing or printing a chain of objects
+that deep raises it too. A list, dict or string that cannot grow raises `MemoryError`, while any other allocation the
+system refuses still ends the Python process. An `int` result outside 64 bits raises
 `OverflowError` where CPython would give a larger integer. A `KeyError` carries the missing key itself, as CPython's
 `dict` does, so `e.args[0]` is the key, a tuple key included, and a program's panic message is its `repr`. A `raise` reaches Python as the
 exception it names, with the message as its only argument or with none, and each exception class of the module is a
@@ -52,7 +54,8 @@ modules = ["src/myproj/fast.py"]
 `py.typed`, and the rest of its package as it is; the listed `.py` stays out, as the compiled module replaces it. A
 module's name is its path from the first folder without an `__init__.py`, as mypy finds a module's name, so
 `src/myproj/fast.py` is `myproj.fast`. On macOS the module is compiled for the oldest macOS the interpreter runs on,
-as setuptools does, raised to 11.0 on Apple silicon, where macOS starts, as maturin does, and rounded to `11.0`,
+as setuptools does, raised to 10.13, whose calls the runtime uses, and to 11.0 on Apple silicon, where macOS starts, as
+maturin does, and rounded to `11.0`,
 `12.0` and so on from macOS 11, the only versions pip's tags name. The wheel is tagged with that version and the
 architecture the module is built for, as `wheel` tags a wheel by its binaries, so a `macosx-10.9-universal2`
 interpreter on Apple silicon makes a `macosx_11_0_arm64` wheel that an Intel Mac does not install. `uv sync` or `pip install -e .` compiles each module beside its source

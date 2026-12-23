@@ -3,9 +3,9 @@ import copy
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.middle.web_model import FORM_LIMIT_KEYS, WebApp
+from typethon.middle.web_model import FORM_LIMIT_KEYS, RUNTIME_DIGITS, WebApp, runtime_marker
 from typethon.models.fields import WRITTEN_TABLE, text_keyed
-from typethon.syntax.astutil import own_nodes, placed
+from typethon.syntax.astutil import is_none, own_nodes, placed
 from typethon.web.params import Literals, flag, length, text_option
 
 ROUTE_HANDLER_FIX = 'write what `get_route_handler` wraps around the handler as `@app.middleware("http")`'
@@ -80,6 +80,26 @@ def docs_options(app: WebApp, options: dict[str, ast.expr], literals: Literals) 
             options["swagger_ui_oauth2_redirect_url"], Code.INVALID_ARGUMENTS, "the redirect url starts with `/`"
         )
     app.oauth2_redirect = url or None
+
+
+def url_text(e: ast.expr) -> ast.expr:
+    if isinstance(e, ast.IfExp):
+        return placed(ast.IfExp(e.test, url_text(e.body), url_text(e.orelse)), e)
+    absent = placed(ast.Constant(""), e)
+    if is_none(e):
+        return absent
+    return e if isinstance(e, ast.Constant) else placed(ast.BoolOp(ast.Or(), [e, absent]), e)
+
+
+def runtime_slots(apps: list[WebApp]) -> None:
+    given = [(app, key) for app in apps for key in app.runtime]
+    if len(given) > len(RUNTIME_DIGITS):
+        app, key = given[len(RUNTIME_DIGITS)]
+        message = f"the apps of a program read at most {len(RUNTIME_DIGITS)} texts and urls when the program runs"
+        raise error_at(app.runtime[key], Code.INVALID_ARGUMENTS, message)
+    for slot, (app, key) in enumerate(given):
+        app.slots[key] = slot
+        setattr(app, key, runtime_marker(slot))
 
 
 def file_returns(node: ast.FunctionDef | ast.AsyncFunctionDef, response_class: ast.expr) -> None:

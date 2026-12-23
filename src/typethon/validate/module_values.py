@@ -58,11 +58,26 @@ def free_reads(node: ast.AST) -> set[str]:
     return {n.id for n in names if isinstance(n.ctx, ast.Load) and id(n) not in notes} - stored - given
 
 
+def held_names(value: ast.expr) -> set[ast.Name]:
+    if isinstance(value, ast.Dict | ast.List | ast.Tuple):
+        parts = value.values if isinstance(value, ast.Dict) else value.elts
+        return set().union(*map(held_names, parts))
+    return {value} if isinstance(value, ast.Name) else set()
+
+
+def names_held(node: ast.AST) -> set[ast.Name]:
+    built = constant(node)
+    return set() if built is None else held_names(built[1].value)
+
+
 def callees(node: ast.AST, tree: ast.Module) -> list[ast.AST]:
     attributes = attributes_in(node)
     defined = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef | ast.ClassDef)}
     methods = methods_of([n for n in defined.values() if isinstance(n, ast.ClassDef)])
-    return [*(defined[name] for name in free_reads(node) & set(defined)), *(m for m in methods if m.name in attributes)]
+    run = free_reads(node) & {n.id for n in set(names_within(node)) - names_held(node)}
+    kept = [n for n in tree.body if (built := constant(n)) is not None and built[0] in run]
+    run |= {name.id for n in kept for name in names_held(n)}
+    return [*(defined[name] for name in run & set(defined)), *(m for m in methods if m.name in attributes)]
 
 
 def reached_names(start: ast.AST, tree: ast.Module) -> set[str]:

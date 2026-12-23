@@ -1,5 +1,5 @@
 from collections.abc import Collection, Hashable
-from typing import NoReturn, cast, overload
+from typing import cast, overload
 
 
 def main() -> None:

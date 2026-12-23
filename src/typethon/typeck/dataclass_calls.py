@@ -3,9 +3,9 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.expand.dataclass_funcs import HIDDEN
-from typethon.middle.program import Func
+from typethon.middle.program import Func, Once
 from typethon.middle.types import BOOL, FLOAT, INT, NONE, STR, ClassT, DynT, EnumT, Mode, OptT, Type
-from typethon.syntax.astutil import calls_hidden, hidden_name, loaded, part_of, placed
+from typethon.syntax.astutil import access_path, calls_hidden, hidden_name, loaded, part_of, placed
 from typethon.typeck.context import CheckContext
 
 
@@ -90,9 +90,10 @@ class DataclassCalls(CheckContext):
                     f"`replace` would share the field `{name}` with the old object in CPython, which typethon cannot",
                     help_only(f"pass `{name}=` with a new value, as `{name}=list({name})` copies a list"),
                 )
-        keywords = [placed(ast.keyword(name, given[name].value), e) for name in cls.fields if name in given]
-        for name in cls.fields:
-            if name not in given:
-                keywords.append(placed(ast.keyword(name, part_of(self.read_again(first), name, first)), e))
+        keywords = [placed(ast.keyword(name, kw.value), e) for name, kw in given.items()]
+        reads = {name: self.read_again(first) for name in cls.fields if name not in given}
+        keywords += [placed(ast.keyword(name, part_of(read, name, first)), e) for name, read in reads.items()]
+        if any(part in self.rewrites for part in access_path(first)):
+            self.once[e] = Once([(first, *reads.values())])
         e.func, e.args, e.keywords = loaded(owner, e.func), [], keywords
         return self.call_named(e, owner)

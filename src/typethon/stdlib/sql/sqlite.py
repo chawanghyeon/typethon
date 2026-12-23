@@ -4,6 +4,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, Fix, error_at, help_only
 from typethon.middle.natives import built
 from typethon.stdlib.sql.sqlite_prelude import CONNECT, CONNECTION, CURSOR, ERRORS, IMPORTS, NAMES, PRELUDE, SCOPE
+from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import after_imports, assigned_target, assigning, called, imports_from, loaded, placed
 from typethon.syntax.import_forms import defined_names, defining_statement, imports_module, unfold_imports
 
@@ -42,10 +43,6 @@ class Rewriter(ast.NodeTransformer):
         if node.id == MODULE:
             self.refuse(node, "`sqlite3` is used only as `sqlite3.NAME`", help_only("write `sqlite3.connect`"))
         return node
-
-
-def last_name(e: ast.expr | None) -> str | None:
-    return e.id if isinstance(e, ast.Name) else e.attr if isinstance(e, ast.Attribute) else None
 
 
 class Scopes(ast.NodeTransformer):

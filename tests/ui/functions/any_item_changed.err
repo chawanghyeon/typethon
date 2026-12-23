@@ -1,0 +1,8 @@
+error[shared-reference]: `names` is a copy of `data['names']`, which CPython shares, and this function changes one of them
+ --> any_item_changed.py:8:24
+  |
+8 |     names: list[str] = data["names"]
+  |                        ^^^^^^^^^^^^^
+  = help: use `copy.deepcopy(data['names'])` (unsafe fix)
+
+1 error

@@ -163,6 +163,7 @@ class Unit:
     models: set[str] = field(default_factory=set)
     enums: set[str] = field(default_factory=set)
     schemes: dict[str, SecurityScheme] = field(default_factory=dict)
+    changed: set[str] = field(default_factory=set)
 
     def function(self, name: str) -> ast.FunctionDef | ast.AsyncFunctionDef:
         found = self.defs[name]
@@ -211,6 +212,21 @@ class Callee:
 
 
 GUESSED = "guessed_type"
+MUTATORS = (
+    "append",
+    "extend",
+    "insert",
+    "remove",
+    "pop",
+    "clear",
+    "update",
+    "add",
+    "discard",
+    "sort",
+    "reverse",
+    "setdefault",
+    "popitem",
+)
 
 
 def callee_of(unit: Unit, e: ast.expr) -> Callee | None:
@@ -239,6 +255,22 @@ def leaf(e: ast.expr) -> str | None:
     return leaf(e.value) if isinstance(e, ast.Subscript) else None
 
 
+def changed_places(node: ast.AST) -> list[ast.expr]:
+    if isinstance(node, ast.Assign | ast.Delete):
+        return list(node.targets)
+    if isinstance(node, ast.AugAssign | ast.AnnAssign):
+        return [node.target]
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in MUTATORS:
+        return [node.func.value]
+    return []
+
+
+def root_of(e: ast.expr) -> str:
+    while isinstance(e, ast.Attribute | ast.Subscript):
+        e = e.value
+    return e.id if isinstance(e, ast.Name) else ""
+
+
 def unit_of(tree: ast.Module) -> Unit:
     unit = Unit(Imports())
     for node in tree.body:
@@ -250,6 +282,8 @@ def unit_of(tree: ast.Module) -> Unit:
                 unit.note_class(node)
         elif (found := constant(node)) is not None:
             unit.constants[found[0]] = found[1].value
+        else:
+            unit.changed |= {root_of(e) for part in ast.walk(node) for e in changed_places(part)}
     return unit
 
 
@@ -315,6 +349,10 @@ APP_FIELDS = {
 }
 WHOLE_OPERATORS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul}
 ANY = Prim("Any")
+READ_AT_START = (
+    "an option of a middleware, and `title`, `summary`, `description`, `version`, `openapi_url`, `docs_url` and "
+    "`redoc_url` of `FastAPI(...)`, may hold one"
+)
 LOOSE = {"EmailStr": EMAIL, "Any": ANY, "object": ANY, "dict": DictT(STR, ANY), "list": ListT(ANY)}
 STANDARD = (
     "uuid.UUID",
@@ -363,6 +401,9 @@ def named_type(e: ast.Name, unit: Unit) -> Type:
         return EnumT(e.id)
     if e.id in unit.defs or unit.imports.names.get(e.id, "").endswith(".UploadFile"):
         return ClassT(e.id)
+    made = unit.constants.get(e.id)
+    if isinstance(made, ast.Call) and called_name(made) == "NewType" and len(made.args) == 2:
+        return field_type(made.args[1], unit)
     raise error_at(e, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is not a type of this program")
 
 
@@ -449,11 +490,17 @@ def settings_class(cls: ast.ClassDef, unit: Unit) -> bool:
 class Literals:
     def __init__(self, unit: Unit) -> None:
         self.unit = unit
-        self.runtime: list[ast.expr] | None = None
         self.apps: dict[str, WebApp] = {}
 
     def value(self, e: ast.expr) -> object:
         return getattr(self, f"lit_{type(e).__name__}", self.lit_other)(e)
+
+    def known(self, e: ast.expr) -> bool:
+        try:
+            self.value(e)
+        except CompileError:
+            return False
+        return True
 
     def lit_other(self, e: ast.expr) -> object:
         raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`{source_text(e)}` must be a literal, known at compile time")
@@ -516,21 +563,12 @@ class Literals:
         cls = self.unit.defs.get(leaf(returns) or "") if returns is not None else made
         return isinstance(cls, ast.ClassDef) and settings_class(cls, self.unit)
 
-    def read_when_running(self, e: ast.Attribute) -> ast.expr:
-        if self.runtime is None:
-            message = f"`{source_text(e)}` is read when the program runs, as a field of `BaseSettings` is"
-            raise error_at(
-                e,
-                Code.INVALID_ARGUMENT_TYPE,
-                message,
-                help_only("only `title`, `summary`, `description` and `version` of `FastAPI(...)` may hold one"),
-            )
-        self.runtime.append(e)
-        return placed(ast.Constant(""), e)
-
     def object_field(self, e: ast.Attribute) -> ast.expr | None:
         if self.settings_value(e):
-            return self.read_when_running(e)
+            message = f"`{source_text(e)}` is read when the program runs, as a field of `BaseSettings` is"
+            raise error_at(e, Code.INVALID_ARGUMENT_TYPE, message, help_only(READ_AT_START))
+        if isinstance(e.value, ast.Name) and e.value.id in self.unit.changed:
+            return None
         made = self.unit.constants.get(e.value.id) if isinstance(e.value, ast.Name) else None
         cls = self.unit.defs.get(called_name(made) or "") if made is not None else None
         if not isinstance(made, ast.Call) or not isinstance(cls, ast.ClassDef) or any(map(defines, cls.body)):
@@ -550,7 +588,7 @@ class Literals:
         return None
 
     def lit_Name(self, e: ast.Name) -> object:
-        if e.id in self.unit.constants:
+        if e.id in self.unit.constants and e.id not in self.unit.changed:
             return self.value(self.unit.constants[e.id])
         if self.unit.is_class(e.id):
             return ClassName(e.id)

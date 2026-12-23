@@ -41,7 +41,14 @@ static int tt_conn_block(tt_hconn *c, tt_task *self, bool for_write) {
     return 1;
 }
 
-static void tt_conn_stall(tt_hconn *c) { c->deadline = tt_loop_now() + TT_HTTP_STALL_NS; }
+static void tt_conn_stall(tt_hconn *c) { c->deadline = tt_loop_now() + tt_http_stall; }
+
+static void tt_conn_received(tt_hconn *c, int64_t n) {
+    int64_t latest = tt_loop_now() + tt_http_stall, earned = c->deadline + n * TT_HTTP_BYTE_NS;
+    if (!c->started) c->deadline = latest;
+    else if (c->hp != TT_HP_HEAD) c->deadline = earned < latest ? earned : latest;
+    c->started = true;
+}
 
 static int tt_conn_wait(tt_hconn *c, tt_task *self, bool for_write) {
     int blocked = tt_conn_block(c, self, for_write);
@@ -83,7 +90,7 @@ static void tt_http_access(tt_hconn *c, int status) {
     if (!tt_http_access_log) return;
     bool color = tt_http_tty(1);
     tt_http_prefix(&line, "INFO", 1);
-    tt_http_putf(&line, "%.*s:%d - \"", (int)c->peer.len, c->peer.ptr, c->client_port);
+    tt_http_client(&line, r);
     tt_text_put(&line, r->method.ptr, (size_t)r->method.len);
     tt_text_put(&line, " ", 1);
     tt_url_quote(r->path.ptr, r->path.len, "/", &line);
@@ -99,17 +106,13 @@ static void tt_http_access(tt_hconn *c, int status) {
     tt_http_putf(&line, "%d %s", status, tt_http_phrase(status));
     if (color) tt_http_put(&line, "\x1b[0m");
     tt_http_put(&line, "\n");
-    tt_out_put(line.ptr, line.len);
-    tt_out_flush();
-    tt_free(line.ptr);
+    tt_http_emit(1, &line);
 }
 
 typedef struct {
     int64_t length;
     bool coded, closing, bare;
 } tt_framing;
-
-static bool tt_http_named(const tt_header *h, const char *name) { return tt_http_ieq(h->name.ptr, h->name.len, name); }
 
 static bool tt_http_framing(const tt_response *r, tt_framing *f) {
     *f = (tt_framing){.length = -1, .bare = r->status == 204 || r->status == 304};
@@ -207,6 +210,7 @@ static void tt_http_answer(tt_hconn *c, bool raised) {
 static int tt_conn_fail(tt_hconn *c, int status) {
     c->out.len = 0;
     tt_http_simple(c, status, status == 400 ? "Invalid HTTP request received." : tt_http_phrase(status), false);
+    tt_http_body_drop(c);
     c->phase = TT_PH_WRITE;
     c->out_pos = 0;
     tt_conn_stall(c);
@@ -218,6 +222,8 @@ static int tt_conn_dispatch(tt_hconn *c) {
     r->body = tt_text_take(&c->body);
     r->client_host = c->peer;
     r->client_port = c->client_port;
+    r->scheme = tt_ascii_view("http", 4);
+    tt_proxy_apply(r);
     c->keep = !c->close_req && !c->http10 && !tt_loop_stopping();
     if (tt_http_sockets && !r->cut && tt_http_sockets->upgrade(c)) return TT_CONN_STEP;
     c->phase = TT_PH_APP;
@@ -227,15 +233,16 @@ static int tt_conn_dispatch(tt_hconn *c) {
 
 static int tt_conn_read(tt_hconn *c, tt_task *self) {
     for (;;) {
+        bool head = c->hp == TT_HP_HEAD;
         int state = tt_http_parse(c);
         if (state < 0) return tt_conn_fail(c, -state);
         if (state > 0) return tt_conn_dispatch(c);
+        if (head && c->hp != TT_HP_HEAD) tt_conn_stall(c);
         if (tt_loop_stopping() && !c->started) return TT_CONN_END;
         int64_t n = c->idle ? -1 : tt_http_fill(c);
         c->idle = false;
         if (n > 0) {
-            c->started = true;
-            tt_conn_stall(c);
+            tt_conn_received(c, n);
             if (tt_conn_spent(c)) return TT_CONN_WAIT;
             continue;
         }
@@ -265,13 +272,14 @@ static bool tt_conn_poll_app(tt_hconn *c, tt_task *self) {
 }
 
 static bool tt_conn_poll(void *frame, tt_task *self);
+static void tt_conn_drop(void *frame);
 
 static tt_hconn *tt_conn_take(int fd, int port, tt_str peer) {
     tt_hconn *c = tt_srv.pool;
     if (c) tt_srv.pool = c->next;
     else c = tt_alloc(sizeof(tt_hconn));
     memset(c, 0, sizeof *c);
-    c->task = (tt_task){.poll = tt_conn_poll, .frame = c, .state = TT_TASK_READY};
+    c->task = (tt_task){.poll = tt_conn_poll, .drop = tt_conn_drop, .frame = c, .state = TT_TASK_READY};
     c->fd = fd;
     c->client_port = port;
     c->peer = peer;
@@ -357,7 +365,7 @@ static int tt_conn_next(tt_hconn *c) {
     c->phase = TT_PH_READ;
     c->started = c->in_len > c->in_pos;
     c->idle = !c->started;
-    c->deadline = tt_loop_now() + (c->started ? TT_HTTP_STALL_NS : TT_HTTP_IDLE_NS);
+    c->deadline = tt_loop_now() + (c->started ? tt_http_stall : TT_HTTP_IDLE_NS);
     return TT_CONN_STEP;
 }
 
@@ -438,47 +446,50 @@ static void tt_conn_release(tt_hconn *c) {
     if (tt_loop_stopping()) tt_task_wake(&tt_srv.task);
 }
 
-static bool tt_conn_poll(void *frame, tt_task *self) {
+static void tt_conn_drop(void *frame) {
     tt_hconn *c = frame;
-    c->spent = 0;
-    for (;;) {
-        int r = c->phase == TT_PH_READ    ? tt_conn_read(c, self)
-                : c->phase == TT_PH_APP   ? tt_conn_app(c, self)
-                : c->phase == TT_PH_WRITE ? tt_conn_write(c, self)
-                : c->phase == TT_PH_SOCKET ? tt_http_sockets->poll(c, self)
-                                          : tt_conn_linger(c, self);
-        if (r == TT_CONN_STEP && !tt_conn_spent(c)) continue;
-        if (r != TT_CONN_END) return false;
-        tt_conn_release(c);
-        return true;
-    }
+    tt_task *t = c->app;
+    c->app = NULL;
+    if (t && t->drop) t->drop(t->frame);
+    tt_conn_release(c);
 }
 
-static int tt_http_address(struct sockaddr_storage *ss, char *host, size_t size) {
-    host[0] = 0;
-    if (ss->ss_family == AF_INET) {
-        struct sockaddr_in *a = (struct sockaddr_in *)ss;
-        inet_ntop(AF_INET, &a->sin_addr, host, (socklen_t)size);
-        return ntohs(a->sin_port);
+static int tt_conn_phase(tt_hconn *c, tt_task *self) {
+    if (c->phase == TT_PH_READ) return tt_conn_read(c, self);
+    if (c->phase == TT_PH_APP) return tt_conn_app(c, self);
+    if (c->phase == TT_PH_WRITE) return tt_conn_write(c, self);
+    if (c->phase == TT_PH_SOCKET) return tt_http_sockets->poll(c, self);
+    return tt_conn_linger(c, self);
+}
+
+static bool tt_conn_cut(tt_hconn *c) { return c->cut && c->app == NULL; }
+
+static bool tt_conn_poll(void *frame, tt_task *self) {
+    tt_hconn *c = frame;
+    int r = TT_CONN_STEP;
+    c->spent = 0;
+    while (r == TT_CONN_STEP && !tt_conn_cut(c)) {
+        r = tt_conn_phase(c, self);
+        if (r == TT_CONN_STEP && tt_conn_spent(c)) r = TT_CONN_WAIT;
     }
-    if (ss->ss_family == AF_INET6) {
-        struct sockaddr_in6 *a = (struct sockaddr_in6 *)ss;
-        inet_ntop(AF_INET6, &a->sin6_addr, host, (socklen_t)size);
-        return ntohs(a->sin6_port);
-    }
-    return 0;
+    if (r != TT_CONN_END && !tt_conn_cut(c)) return false;
+    if (r != TT_CONN_END && c->fd >= 0 && c->out_pos < (int64_t)c->out.len) tt_conn_push(c);
+    tt_conn_release(c);
+    return true;
 }
 
 static void tt_http_adopt(int fd, struct sockaddr_storage *ss) {
     char host[INET6_ADDRSTRLEN + 1];
     int one = 1;
-    if (tt_srv.live >= TT_HTTP_CONNS_MAX) {
+    if (tt_srv.live >= tt_http_max_conns) {
+        long long refused = tt_http_rarely(&tt_srv.refused), open = tt_srv.live;
         close(fd);
+        if (refused) tt_http_log("WARNING", "Refused %lld connection(s): %lld are open", refused, open);
         return;
     }
-    tt_http_nonblock(fd);
+    tt_sock_nonblock(fd);
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
-    int port = tt_http_address(ss, host, sizeof host);
+    int port = tt_sock_address(ss, host, sizeof host);
     tt_hconn *c = tt_conn_take(fd, port, tt_str_new(host, (int64_t)strlen(host)));
     tt_http_req_start(c);
     c->deadline = tt_loop_now() + TT_HTTP_IDLE_NS;
@@ -528,9 +539,9 @@ static bool tt_http_listen(void) {
     }
     struct sockaddr_storage ss;
     socklen_t len = sizeof ss;
-    tt_http_nonblock(tt_srv.listen_fd);
+    tt_sock_nonblock(tt_srv.listen_fd);
     getsockname(tt_srv.listen_fd, (struct sockaddr *)&ss, &len);
-    tt_http_bound_port = tt_http_address(&ss, text, sizeof text);
+    tt_http_bound_port = tt_sock_address(&ss, text, sizeof text);
     return true;
 }
 
@@ -580,6 +591,7 @@ static bool tt_srv_start(tt_task *self) {
     tt_http_info(strchr(tt_srv.host, ':') ? "Uvicorn running on http://[%s]:%d (Press CTRL+C to quit)"
                                            : "Uvicorn running on http://%s:%d (Press CTRL+C to quit)",
                  tt_srv.host, tt_http_bound_port);
+    tt_stop_soft = true;
     tt_srv.phase = TT_SP_RUN;
     return true;
 }
@@ -599,6 +611,8 @@ static bool tt_srv_run(tt_task *self) {
     }
     int err = tt_http_accept_all();
     if (err != 0) {
+        long long failed = tt_http_rarely(&tt_srv.unaccepted);
+        if (failed) tt_http_log("WARNING", "accept() failed %lld time(s): [Errno %d] %s", failed, err, strerror(err));
         tt_srv_nap();
         tt_sleep_poll(&tt_srv.nap, self);
         return false;
@@ -606,34 +620,73 @@ static bool tt_srv_run(tt_task *self) {
     return tt_fd_ready(tt_srv.listen_fd, false, self);
 }
 
-static bool tt_srv_drain(tt_task *self) {
-    if (tt_srv.live > 0) {
-        if (tt_srv.drain_logged || !tt_sleep_poll(&tt_srv.nap, self)) return false;
-        tt_http_info("Waiting for connections to close. (CTRL+C to force quit)");
-        tt_srv.drain_logged = true;
-        return false;
+static void tt_srv_hook_cancelled(tt_task *self) {
+    bool paused = tt_srv.phase == TT_SP_RUN || tt_srv.phase == TT_SP_DRAIN;
+    if (!paused || !self->cancelling || !tt_srv.hook_live) return;
+    if (tt_srv.hook->poll(tt_srv.hook->frame, self)) tt_http_hook_end();
+    if (!tt_ended_cancelled()) tt_http_report_raised();
+}
+
+static int tt_srv_cut(void) {
+    int running = 0;
+    tt_srv.cut = true;
+    for (tt_hconn *c = tt_srv.active; c; c = c->next) {
+        running += c->app != NULL;
+        c->cut = true;
+        tt_task_cancel(&c->task);
     }
+    return running;
+}
+
+static bool tt_srv_drained(tt_task *self) {
     tt_sleep_cancel(&tt_srv.nap);
+    if (tt_srv.forced) {
+        self->cancelling = true;
+        tt_srv_hook_cancelled(self);
+        self->cancelling = false;
+    }
+    tt_stop_soft = tt_srv.forced;
     tt_srv.phase = TT_SP_STOP;
     return true;
 }
 
+static bool tt_srv_drain(tt_task *self) {
+    if (tt_stop_count > 1 && !tt_srv.forced) {
+        tt_srv.forced = true;
+        tt_srv_cut();
+    }
+    if (tt_srv.live == 0) return tt_srv_drained(self);
+    if (tt_srv.cut || !tt_sleep_poll(&tt_srv.nap, self)) return false;
+    if (!tt_srv.drain_logged) {
+        int64_t limit = tt_http_graceful < 0 ? TT_PAUSED : tt_loop_now() + tt_http_graceful * 1000000000LL;
+        tt_http_info("Waiting for connections to close. (CTRL+C to force quit)");
+        tt_srv.drain_logged = true;
+        tt_srv.nap = (tt_sleep){.due = limit};
+        if (!tt_sleep_poll(&tt_srv.nap, self)) return false;
+    }
+    int running = tt_srv_cut();
+    tt_http_log("ERROR", "Cancel %d running task(s), timeout graceful shutdown exceeded", running);
+    return false;
+}
+
 static bool tt_srv_stop(tt_task *self) {
-    if (!tt_srv.shutdown_logged) tt_http_info("Waiting for application shutdown.");
+    if (!tt_srv.shutdown_logged && !tt_srv.forced) tt_http_info("Waiting for application shutdown.");
     tt_srv.shutdown_logged = true;
     if (!tt_http_ended(self)) return false;
-    if (!tt_unwinding) tt_http_info("Application shutdown complete.");
+    if (tt_srv.forced) tt_ended_cancelled();
+    else if (!tt_unwinding) tt_http_info("Application shutdown complete.");
     tt_http_report_raised();
     tt_http_info("Finished server process [%d]", (int)getpid());
     tt_srv.phase = TT_SP_END;
     return true;
 }
 
-static void tt_srv_hook_cancelled(tt_task *self) {
-    bool paused = tt_srv.phase == TT_SP_RUN || tt_srv.phase == TT_SP_DRAIN;
-    if (!paused || !self->cancelling || !tt_srv.hook_live) return;
-    if (tt_srv.hook->poll(tt_srv.hook->frame, self)) tt_http_hook_end();
-    tt_http_report_raised();
+static void tt_srv_drop(void *frame) {
+    (void)frame;
+    while (tt_srv.active) tt_task_cancel_now(&tt_srv.active->task);
+    if (tt_srv.hook_live) tt_http_hook_end();
+    if (tt_srv.listen_fd >= 0) tt_http_close_fd(tt_srv.listen_fd);
+    tt_srv.listen_fd = -1;
 }
 
 static bool tt_srv_poll(void *frame, tt_task *self) {
@@ -657,15 +710,20 @@ static int tt_http_serve(const char *host, int port, tt_app app) {
     tt_srv.port = port;
     tt_srv.listen_fd = -1;
     tt_srv.date_sec = -1;
+    if (tt_http_max_held == 0) tt_http_max_held = tt_http_memory_share();
+    tt_proxy_begin();
     tt_http_info("Started server process [%d]", (int)getpid());
     tt_http_info("Waiting for application startup.");
-    tt_srv.task = (tt_task){.poll = tt_srv_poll, .state = TT_TASK_READY};
+    tt_srv.task = (tt_task){.poll = tt_srv_poll, .drop = tt_srv_drop, .state = TT_TASK_READY};
     tt_loop_run(&tt_srv.task);
+    tt_stop_soft = false;
     while (tt_srv.pool) {
         tt_hconn *next = tt_srv.pool->next;
         tt_free(tt_srv.pool);
         tt_srv.pool = next;
     }
     if (tt_http_sockets) tt_http_sockets->end();
+    tt_proxy_end();
+    tt_http_forget_logs();
     return tt_srv.status;
 }

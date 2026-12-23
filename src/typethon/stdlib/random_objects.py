@@ -1,11 +1,10 @@
 import ast
 
-from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Diagnostics, error_at, help_only
+from typethon.diagnostics.errors import Diagnostics
 from typethon.middle.natives import built
 from typethon.middle.system import ERA, PYTHON
 from typethon.syntax.astutil import after_imports, anchor_of, imports_whole, loaded, module_import
-from typethon.syntax.import_forms import imports_module, unfold_imports
+from typethon.syntax.import_forms import rewrites_module
 
 CLASS = "_random_Random"
 NEGATIVE_BITS = "number of bits must be non-negative" if PYTHON < 314 else "Cannot convert negative int"
@@ -216,10 +215,7 @@ class Replaced(ast.NodeTransformer):
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
         for base in node.bases:
             if isinstance(base, ast.Attribute) and isinstance(base.value, ast.Name) and base.value.id == "random":
-                with self.errors.within():
-                    raise error_at(
-                        base, Code.UNSUPPORTED_SYNTAX, SUBCLASS, help_only("hold a `random.Random` in a field")
-                    )
+                self.errors.unsupported(base, SUBCLASS, "hold a `random.Random` in a field")
         self.generic_visit(node)
         return node
 
@@ -228,23 +224,15 @@ class Replaced(ast.NodeTransformer):
             self.generic_visit(node)
             return node
         if node.attr == "SystemRandom":
-            with self.errors.within():
-                raise error_at(
-                    node, Code.UNSUPPORTED_SYNTAX, UNSEEDED, help_only("use `secrets.randbelow` or `secrets.choice`")
-                )
+            self.errors.unsupported(node, UNSEEDED, "use `secrets.randbelow` or `secrets.choice`")
             return node
         self.used = True
         return loaded(CLASS, node)
 
 
 def lower_random(tree: ast.Module, errors: Diagnostics) -> None:
-    if not imports_module(tree, "random"):
-        return
-    unfold_imports(tree, "random", MEMBERS)
     replaced = Replaced(errors)
-    replaced.visit(tree)
-    errors.abort_if_errors()
-    if not replaced.used:
+    if not rewrites_module(tree, "random", MEMBERS, replaced, errors) or not replaced.used:
         return
     anchor = anchor_of(tree.body)
     source = SOURCE.replace("@STEP_ONE@", STEP_ONE).replace("@STEP_MANY@", STEP_MANY).replace("@RANDINT@", RANDINT)

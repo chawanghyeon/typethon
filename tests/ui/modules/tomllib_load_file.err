@@ -1,7 +1,8 @@
-error[unresolved-import]: `tomllib.load` is a function of a binary file, and typethon has no binary files yet; read the text with `open(path).read()` or `Path(path).read_text()` and call `tomllib.loads`
+error[unresolved-attribute]: a str has no method `decode`, which reads bytes
  --> tomllib_load_file.py:6:15
   |
 6 |         print(tomllib.load(f))
-  |               ^^^^^^^^^^^^
+  |               ^^^^^^^^^^^^^^^
+  = help: open the file with `open(path, "rb")` to read bytes
 
 1 error

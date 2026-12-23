@@ -15,6 +15,7 @@ error[invalid-arguments]: typethon supports the error handlers strict, ignore an
   |
 6 |     print(text.encode("utf-8", "surrogateescape"))
   |                                ^^^^^^^^^^^^^^^^^
+  = help: a `str` holds Unicode text only; to keep every byte, work with the `bytes`
 
 error[invalid-arguments]: unknown encoding 'nope'
  --> bytes_codec_choice.py:7:25

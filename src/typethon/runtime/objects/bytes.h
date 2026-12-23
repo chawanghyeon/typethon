@@ -7,18 +7,13 @@ typedef tt_str tt_bytes;
 #define tt_concat_bytes tt_concat_str
 #define tt_extend_bytes tt_extend_str
 #define tt_bytes_join tt_str_join
-#define tt_bytes_startswith(s, p) tt_str_affixed(s, p, 1, 0, INT64_MAX, false)
-#define tt_bytes_endswith(s, p) tt_str_affixed(s, p, 1, 0, INT64_MAX, true)
-#define tt_bytes_find(s, sub) tt_str_find_from(s, sub, 0)
+#define tt_bytes_zfill(s, width, line) tt_zero_fill(s, (s)->len, width, line)
 
 enum { TT_UTF8_CODEC, TT_ASCII_CODEC, TT_LATIN1_CODEC };
 enum { TT_STRICT_ERRORS, TT_IGNORE_ERRORS, TT_REPLACE_ERRORS };
 
 static tt_bytes tt_bytes_new(const char *p, int64_t n) { return tt_str_known(p, n, n); }
-
-__attribute__((noinline)) static void tt_drop_bytes(tt_bytes *s) {
-    if (!tt_str_static(s)) tt_free(s->ptr);
-}
+static unsigned char tt_byte_at(const tt_bytes *s, int64_t i) { return (unsigned char)s->ptr[i]; }
 
 static bool tt_bytes_space(unsigned char c) { return c == ' ' || (c >= 9 && c <= 13); }
 
@@ -37,8 +32,8 @@ static tt_bytes tt_repeat_bytes(tt_bytes *s, int64_t n, int line) {
     bool fits = tt_size_fits(0, k, s->len, line);
     if (!fits) return tt_no_str();
     int64_t total = tt_size(0, k, s->len);
-    tt_bytes r = tt_str_alloc(total, total);
-    for (int64_t c = 0; c < k; c++) {
+    tt_bytes r = tt_str_try(total, total, line);
+    for (int64_t c = 0; r.len && c < k; c++) {
         memcpy(r.ptr + c * s->len, s->ptr, (size_t)s->len);
     }
     return r;
@@ -46,7 +41,7 @@ static tt_bytes tt_repeat_bytes(tt_bytes *s, int64_t n, int line) {
 
 static int64_t tt_bytes_index(tt_bytes *s, int64_t i, int line) {
     if (!tt_check_index(&i, s->len, "index out of range", line)) return 0;
-    return (unsigned char)s->ptr[i];
+    return tt_byte_at(s, i);
 }
 
 static tt_bytes tt_bytes_slice(tt_bytes *s, int64_t a, int64_t b) {
@@ -66,10 +61,6 @@ static tt_bytes tt_bytes_step(tt_bytes *s, int64_t a, int64_t b, int64_t step, i
 
 static int64_t tt_bytes_next(tt_bytes *s, int64_t *i) { return (unsigned char)s->ptr[(*i)++]; }
 
-static int64_t tt_bytes_count(tt_bytes *s, tt_bytes *sub) {
-    return sub->len == 0 ? tt_size(s->len, 1, 1) : tt_str_count(s, sub);
-}
-
 static tt_bytes tt_bytes_between(tt_bytes *s, tt_bytes *repl) {
     int64_t gaps = tt_size(s->len, 1, 1), total = tt_size(s->len, gaps, repl->len);
     tt_bytes out = tt_str_alloc(total, total);
@@ -88,7 +79,7 @@ static tt_bytes tt_bytes_replace(tt_bytes *s, tt_bytes *old, tt_bytes *repl) {
 static tt_bytes tt_bytes_case(tt_bytes *s, unsigned char first, int delta) {
     tt_bytes r = tt_str_alloc(s->len, s->len);
     for (int64_t i = 0; i < s->len; i++) {
-        unsigned char b = (unsigned char)s->ptr[i];
+        unsigned char b = tt_byte_at(s, i);
         r.ptr[i] = (char)(b >= first && b < first + 26 ? b + delta : b);
     }
     return r;
@@ -162,6 +153,22 @@ static tt_bytes_parts tt_bytes_split_parts(tt_bytes *s, tt_bytes *sep, int64_t l
     return r;
 }
 
+static tt_bytes_parts tt_bytes_lines_parts(tt_bytes *s, bool keep) {
+    tt_bytes_parts r = {0};
+    int64_t start = 0, b = 0;
+    while (b < s->len) {
+        char c = s->ptr[b++];
+        if (c != '\n' && c != '\r') continue;
+        int64_t end = b - 1;
+        bool pair = c == '\r' && b < s->len && s->ptr[b] == '\n';
+        b += pair;
+        tt_parts_push(&r, s->ptr + start, (keep ? b : end) - start);
+        start = b;
+    }
+    if (start < s->len) tt_parts_push(&r, s->ptr + start, s->len - start);
+    return r;
+}
+
 static void tt_parts_reverse(tt_bytes_parts *p) {
     for (int64_t a = 0, b = p->len - 1; a < b; a++, b--) {
         tt_bytes t = p->data[a];
@@ -202,7 +209,7 @@ static void tt_repr_bytes(tt_bytes *s) {
     tt_out_char('b');
     tt_out_char(quote);
     for (int64_t i = 0; i < s->len; i++) {
-        unsigned char c = (unsigned char)s->ptr[i];
+        unsigned char c = tt_byte_at(s, i);
         if (c == '\\' || c == (unsigned char)quote) { tt_out_char('\\'); tt_out_char(c); }
         else if (c == '\t') tt_out_text("\\t");
         else if (c == '\n') tt_out_text("\\n");
@@ -226,7 +233,7 @@ static tt_str tt_bytes_hex(tt_bytes *s) {
     int64_t n = tt_size(0, s->len, 2);
     tt_str r = tt_str_alloc(n, n);
     for (int64_t i = 0; i < s->len; i++) {
-        unsigned char byte = (unsigned char)s->ptr[i];
+        unsigned char byte = tt_byte_at(s, i);
         r.ptr[2 * i] = "0123456789abcdef"[byte >> 4];
         r.ptr[2 * i + 1] = "0123456789abcdef"[byte & 15];
     }
@@ -349,23 +356,28 @@ static void tt_decode_error(tt_bytes *s, int64_t codec, int64_t from, int64_t to
     tt_raise(TT_UNICODE_DECODE_ERROR, msg, line);
 }
 
-static tt_str tt_bytes_decode(tt_bytes *s, int64_t codec, int64_t errors, int line) {
-    tt_text out = {0};
+static bool tt_decode_into(tt_text *out, tt_bytes *s, int64_t codec, int64_t errors, int line) {
     int64_t i = 0, end = 0;
     const char *why = "";
     while (i < s->len) {
         if (tt_decode_step(s, codec, i, &end, &why)) {
-            tt_decode_put(&out, s->ptr + i, end - i, codec);
+            tt_decode_put(out, s->ptr + i, end - i, codec);
         } else if (errors == TT_STRICT_ERRORS) {
-            tt_free(out.ptr);
             tt_decode_error(s, codec, i, end, why, line);
-            return tt_no_str();
+            return false;
         } else if (errors == TT_REPLACE_ERRORS) {
-            tt_text_put(&out, "\xEF\xBF\xBD", 3);
+            tt_text_put(out, "\xEF\xBF\xBD", 3);
         }
         i = end;
     }
-    return tt_text_str(&out);
+    return true;
+}
+
+static tt_str tt_bytes_decode(tt_bytes *s, int64_t codec, int64_t errors, int line) {
+    tt_text out = {0};
+    if (tt_decode_into(&out, s, codec, errors, line)) return tt_text_str(&out);
+    tt_free(out.ptr);
+    return tt_no_str();
 }
 
 static int64_t tt_encode_run(tt_str *s, int64_t b, uint32_t limit, int64_t *end) {
@@ -423,19 +435,85 @@ static tt_bytes tt_str_encode(tt_str *s, int64_t codec, int64_t errors, int line
     return r;
 }
 
-static int64_t tt_bytes_rfind_at(tt_bytes *s, tt_bytes *sub, int line) { return tt_str_rfind(s, sub); }
-
 static int64_t tt_bytes_found(int64_t k, int line) {
     if (k < 0) tt_raise(TT_VALUE_ERROR, "subsection not found", line);
     return k;
 }
 
-static int64_t tt_bytes_index_at(tt_bytes *s, tt_bytes *sub, int line) {
-    return tt_bytes_found(tt_str_find_from(s, sub, 0), line);
+static tt_bytes tt_bytes_justify(tt_bytes *s, int64_t width, tt_bytes *fill, char how, int line) {
+    if (fill->len == 1) return tt_str_justify(s, width, fill, how, line);
+    const char *name = how == '<' ? "ljust" : how == '>' ? "rjust" : "center";
+    char why[80];
+    snprintf(why, sizeof why, "%s() argument 2 must be a byte string of length 1, not bytes", name);
+    tt_raise(TT_TYPE_ERROR, why, line);
+    return tt_no_str();
 }
 
-static int64_t tt_bytes_rindex_at(tt_bytes *s, tt_bytes *sub, int line) {
-    return tt_bytes_found(tt_str_rfind(s, sub), line);
+static tt_bytes tt_bytes_title(tt_bytes *s, int line) {
+    tt_bytes r = tt_bytes_lower(s);
+    bool inside = false;
+    for (int64_t i = 0; i < r.len; i++) {
+        bool letter = tt_isalpha((unsigned char)r.ptr[i]);
+        if (letter && !inside) r.ptr[i] = (char)(r.ptr[i] ^ 32);
+        inside = letter;
+    }
+    return r;
+}
+
+static tt_bytes tt_bytes_capitalize(tt_bytes *s, int line) {
+    tt_bytes r = tt_bytes_lower(s);
+    if (r.len > 0 && tt_isalpha((unsigned char)r.ptr[0])) r.ptr[0] = (char)(r.ptr[0] ^ 32);
+    return r;
+}
+
+static tt_bytes tt_bytes_swapcase(tt_bytes *s, int line) {
+    tt_bytes r = tt_bytes_lower(s);
+    for (int64_t i = 0; i < r.len; i++) {
+        if (tt_isalpha((unsigned char)r.ptr[i]) && r.ptr[i] == s->ptr[i]) r.ptr[i] = (char)(r.ptr[i] ^ 32);
+    }
+    return r;
+}
+
+static bool tt_bytes_is_title(tt_bytes *s, int line) {
+    bool cased = false, inside = false;
+    for (int64_t i = 0; i < s->len; i++) {
+        int c = (unsigned char)s->ptr[i];
+        bool letter = tt_isalpha(c), upper = tt_isupper(c);
+        if (letter && upper == inside) return false;
+        inside = letter;
+        cased = cased || letter;
+    }
+    return cased;
+}
+
+static tt_bytes tt_bytes_mapped(tt_bytes *s, const char *table, tt_bytes *drop) {
+    int64_t kept = 0, at = 0;
+    for (int64_t i = 0; i < s->len; i++) kept += !tt_bytes_has_byte(drop, (unsigned char)s->ptr[i]);
+    tt_bytes r = tt_str_alloc(kept, kept);
+    for (int64_t i = 0; i < s->len; i++) {
+        unsigned char c = tt_byte_at(s, i);
+        if (!tt_bytes_has_byte(drop, c)) r.ptr[at++] = table ? table[c] : (char)c;
+    }
+    return r;
+}
+
+static tt_bytes tt_bytes_without(tt_bytes *s, tt_bytes *drop, int line) { return tt_bytes_mapped(s, NULL, drop); }
+
+static tt_bytes tt_bytes_translate(tt_bytes *s, tt_bytes *table, tt_bytes *drop, int line) {
+    if (table->len == 256) return tt_bytes_mapped(s, table->ptr, drop);
+    tt_raise(TT_VALUE_ERROR, "translation table must be 256 characters long", line);
+    return tt_no_str();
+}
+
+static tt_bytes tt_bytes_maketrans(tt_bytes *from, tt_bytes *to, int line) {
+    if (from->len != to->len) {
+        tt_raise(TT_VALUE_ERROR, "maketrans arguments must have same length", line);
+        return tt_no_str();
+    }
+    tt_bytes r = tt_str_alloc(256, 256);
+    for (int c = 0; c < 256; c++) r.ptr[c] = (char)c;
+    for (int64_t i = 0; i < from->len; i++) r.ptr[(unsigned char)from->ptr[i]] = to->ptr[i];
+    return r;
 }
 
 static tt_bytes tt_bytes_without_prefix(tt_bytes *s, tt_bytes *p, int line) {

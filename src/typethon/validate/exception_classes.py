@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.types import EXCEPTIONS
-from typethon.syntax.astutil import impure, is_docstring, loaded, named, placed, string_literal
+from typethon.syntax.astutil import decorated_by, impure, is_docstring, loaded, named, placed, string_literal
 from typethon.validate.class_shape import initializer, type_annotations
 
 TEXT = "args_text"
@@ -49,10 +49,11 @@ def give_text(call: ast.Call, text: ast.expr) -> None:
 
 
 class Constructed(ast.NodeTransformer):
-    def __init__(self, thrown: dict[str, str], texted: set[str], bare: set[str]) -> None:
+    def __init__(self, thrown: dict[str, str], texted: set[str], bare: set[str], reading: set[str]) -> None:
         self.thrown = thrown
         self.texted = texted
         self.bare = bare
+        self.reading = reading
         self.count = 0
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
@@ -78,11 +79,22 @@ class Constructed(ast.NodeTransformer):
         give_text(node, text)
 
     def kept(self, arg: ast.expr) -> ast.expr:
-        if not impure(arg):
+        if not impure(arg) and not any(map(self.runs_code, ast.walk(arg))):
             return arg
         self.count += 1
         target = placed(ast.Name(f"$x{self.count}", ast.Store()), arg)
         return placed(ast.NamedExpr(target, arg), arg)
+
+    def runs_code(self, part: ast.AST) -> bool:
+        if isinstance(part, ast.Subscript):
+            return "__getitem__" in self.reading
+        return isinstance(part, ast.JoinedStr) or (isinstance(part, ast.Attribute) and part.attr in self.reading)
+
+
+def reading_methods(tree: ast.Module) -> set[str]:
+    methods = [m for c in tree.body if isinstance(c, ast.ClassDef) for m in c.body if isinstance(m, ast.FunctionDef)]
+    getters = {m.name for m in methods if decorated_by(m, "property")}
+    return getters | ({"__getitem__"} & {m.name for m in methods})
 
 
 def annotated_names(tree: ast.Module) -> set[str]:
@@ -182,5 +194,5 @@ def lower_exception_classes(tree: ast.Module) -> Thrown:
         if base.id in thrown.bases or name in spelled or not all(map(is_plain, node.body)):
             thrown.declare(node, base.id)
     if thrown.bases:
-        Constructed(thrown.bases, thrown.texted, thrown.bare).visit(tree)
+        Constructed(thrown.bases, thrown.texted, thrown.bare, reading_methods(tree)).visit(tree)
     return thrown

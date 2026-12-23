@@ -1,7 +1,7 @@
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 
-from typethon.codegen.c_types import c_function, ctype, drop, mangle, zero
+from typethon.codegen.c_types import c_function, ctype, drop, duplicate, mangle, variants, zero
 from typethon.codegen.intrinsics import c_string
 from typethon.codegen.json import dropped, read_into
 from typethon.codegen.json_names import writer
@@ -18,14 +18,30 @@ from typethon.codegen.web_readers import (
 )
 from typethon.diagnostics.errors import UsageError
 from typethon.middle.program import INIT, Func, Program, WebSite
-from typethon.middle.types import FLOAT, JSONV, NONE, STR, ClassT, DictT, Type, components, is_copy, show
+from typethon.middle.types import (
+    BOOL,
+    CHANGED_KIND,
+    FLOAT,
+    INT,
+    JSONV,
+    NONE,
+    NUMBER,
+    STR,
+    WIDENED,
+    ClassT,
+    DictT,
+    Type,
+    UnionT,
+    components,
+    is_copy,
+    present,
+    show,
+)
 from typethon.middle.web_model import (
     NON_STR,
     ORJSON,
     RUNTIME,
-    RUNTIME_KEYS,
     UJSON,
-    Answer,
     Constraints,
     ModelFlags,
     Mount,
@@ -34,7 +50,6 @@ from typethon.middle.web_model import (
     RouteSpec,
     WebApp,
     WebServer,
-    runtime_slot,
 )
 from typethon.openapi.document import ROOT_RAW, docs_page, openapi_bytes, redoc_page
 from typethon.openapi.pages import oauth2_redirect_page
@@ -88,15 +103,15 @@ def put(name: str, params: str, body: str) -> str:
     return f"static void tt_web_{name}(void *request, {params}int line) {{ (void)line; tt_text out = {{0}}; {body} }}"
 
 
-def text_answer(name: str, answer: Answer, media: str | None) -> str:
-    reply = replied(answer.spec.route.status_code, media)
+def text_answer(name: str, spec: RouteSpec, media: str | None) -> str:
+    reply = replied(spec.route.status_code, media)
     return put(name, "tt_str *v, ", f"tt_text_put(&out, v->ptr, (size_t)v->len); {reply}")
 
 
-def sent_response(name: str, merged: Answer | None) -> str:
+def sent_response(name: str, merged: RouteSpec | None) -> str:
     header = "tt_web_header_text(c, &v->f_headers.f_names.data[i], &v->f_headers.f_values.data[i]);"
-    params, status = f"void *request, {ctype(RESPONSE)} *v, int line", "v->f_status_code"
-    json = merged is not None and merged.spec.response_class == "JSONResponse"
+    params, status = f"void *request, {ctype(RESPONSE)} *v, int line", "v->f_given_status"
+    json = merged is not None and merged.response_class == "JSONResponse"
     settled = (
         f"if ({status}.has) tt_web_settle(c, (int){status}.val, {str(json).lower()});"
         if merged is not None
@@ -142,19 +157,19 @@ def reshaped(t: Type, model: Type, value: str, final: str) -> str:
     )
 
 
-def modeled(answer: Answer, site: WebSite) -> Type | None:
+def modeled(site: WebSite) -> Type | None:
     return None if site.kind != "respond" or site.model in (None, site.type, NONE) else site.model
 
 
-def text_type(answer: Answer, site: WebSite) -> str | None:
+def text_type(spec: RouteSpec, site: WebSite) -> str | None:
     if site.kind == "text":
         return JSON_TYPE
-    kind = answer.spec.response_class
+    kind = spec.response_class
     return TEXT_CLASSES[kind] if kind in TEXT_CLASSES and site.type == STR else None
 
 
-def answer_function(name: str, answer: Answer, site: WebSite) -> str:
-    status, kind, t = answer.spec.route.status_code, answer.spec.response_class, site.type
+def answer_function(name: str, spec: RouteSpec, site: WebSite) -> str:
+    status, kind, t = spec.route.status_code, spec.response_class, site.type
     if t == RESPONSE:
         return sent_response(name, None)
     if t == NONE:
@@ -164,8 +179,8 @@ def answer_function(name: str, answer: Answer, site: WebSite) -> str:
         call = f"tt_web_moved(tt_web_of(request), {status}, v);"
         return put(name, "tt_str *v, ", f"(void)out; {call}")
     if site.kind == "text" or (kind in TEXT_CLASSES and t == STR):
-        return text_answer(name, answer, text_type(answer, site))
-    made = f"{written_value(name, answer, site)} if (tt_unwinding) {{ tt_free(out.ptr); return; }}"
+        return text_answer(name, spec, text_type(spec, site))
+    made = f"{written_value(name, spec, site)} if (tt_unwinding) {{ tt_free(out.ptr); return; }}"
     return put(name, f"{passed(t)[0]}, ", f"{made} {replied(status, JSON_TYPE)}")
 
 
@@ -180,8 +195,8 @@ def answer_mode(spec: RouteSpec) -> str:
     return JSONABLE if spec.python else FIELDED if spec.explicit else PYDANTIC
 
 
-def written_value(name: str, answer: Answer, site: WebSite) -> str:
-    spec, model, mode = answer.spec, modeled(answer, site), answer_mode(answer.spec)
+def written_value(name: str, spec: RouteSpec, site: WebSite) -> str:
+    model, mode = modeled(site), answer_mode(spec)
     t, value = site.type, passed(site.type)[1]
     final = writer(model or t) if fields_of(spec.flags) is None else subset_name(name)
     write = styled(spec.style, f"{final}(&out, {value if model is None else '&r'});")
@@ -237,13 +252,36 @@ def to_json(name: str, site: WebSite) -> str:
     return f"{head} {{ (void)line; tt_text out = {{0}}; {body} {failed} {made} }}"
 
 
+def loaded_as(t: Type) -> str:
+    return f"tt_model_loads_{mangle(t)}(&v->f_text, true, line)"
+
+
 def from_json(name: str, t: Type) -> str:
-    call = f"tt_model_loads_{mangle(t)}(&v->f_text, true, line)"
-    return f"static {ctype(t)} tt_web_{name}({ctype(JSONV)} *v, int line) {{ return {call}; }}"
+    return f"static {ctype(t)} tt_web_{name}({ctype(JSONV)} *v, int line) {{ return {loaded_as(t)}; }}"
+
+
+def opened(name: str, t: Type) -> str:
+    items, key = ("r.vals", "r.keys.data[i]") if isinstance(t, DictT) else ("r", "")
+    loc = f'{key}.len == 3 && memcmp({key}.ptr, "loc", 3) == 0' if key else "false"
+    marked = (
+        f"for (int64_t i = 0; i < {items}.len; i++) {{ {ctype(JSONV)} *item = &{items}.data[i]; "
+        "char first = item->f_text.len ? item->f_text.ptr[0] : 0; "
+        "item->f_shared = first == '{' || first == '['; "
+        f"item->f_tuples = tt_model_mode((int)v->f_tuples, {loc}); }}"
+    )
+    head = f"static {ctype(t)} tt_web_{name}({ctype(JSONV)} *v, int line)"
+    return f"{head} {{ {ctype(t)} r = {loaded_as(t)}; {marked} return r; }}"
+
+
+def again(name: str, t: Type) -> str:
+    head = f"static {ctype(t)} tt_web_{name}({ctype(t)} *v, int line)"
+    return f"{head} {{ (void)line; return tt_copy_{mangle(t)}(v); }}"
 
 
 TYPED: dict[str, Callable[[str, Type], str]] = {
     "from_json": from_json,
+    "opened": opened,
+    "again": again,
     "request": request_reader,
     "ws_json": message_reader,
     "unset": unset,
@@ -251,9 +289,57 @@ TYPED: dict[str, Callable[[str, Type], str]] = {
 }
 
 
+def raised_change(t: Type) -> str:
+    return f'tt_raise(TT_RUNTIME_ERROR, "{CHANGED_KIND}", line); return {zero(t)};'
+
+
+def number_held(name: str, site: WebSite) -> str:
+    assert isinstance(site.model, UnionT)
+    param, value = passed(site.model)
+
+    def read(member: Type, field: str) -> str:
+        if member not in (INT, FLOAT, BOOL):
+            return raised_change(site.type)
+        if member == FLOAT and site.type == INT:
+            return f"return tt_float_to_int(u->{field}, line);"
+        return f"return ({ctype(site.type)})u->{field};"
+
+    head = f"static {ctype(site.type)} tt_web_{name}({param}, int line)"
+    return f"{head} {{ (void)line; {ctype(site.model)} *u = {value}; {variants(site.model, read, 'u->tag')} }}"
+
+
+def widened(name: str, site: WebSite) -> str:
+    source, target = site.model, site.type
+    held, taken = present(source), present(target)
+    assert source is not None and held is not None and isinstance(taken, UnionT)
+    param, value = passed(source)
+
+    def kept(member: Type, place: str) -> str:
+        if member not in taken.members:
+            return raised_change(target)
+        i = taken.members.index(member)
+        copied = duplicate(member, place)
+        made = f"({ctype(taken)}){{{i}, .m{i} = {copied}}}"
+        return f"return {made if taken == target else f'tt_some_{mangle(target)}({made})'};"
+
+    absent, inner = "", "p"
+    if held != source:
+        nothing = f"return {zero(target)};" if taken != target else raised_change(target)
+        absent, inner = f"if (!p->has) {{ {nothing} }} ", f"tt_val_{mangle(source)}(p)"
+    head = f"static {ctype(target)} tt_web_{name}({param}, int line)"
+    start = f"{ctype(source)} *p = {value}; {absent}{ctype(held)} *u = {inner};"
+    rest = kept(held, "(*u)")
+    if isinstance(held, UnionT):
+        rest = variants(held, lambda member, name: kept(member, f"u->{name}"), "u->tag")
+    return f"{head} {{ (void)line; {start} {rest} }}"
+
+
+HELD: dict[str, Callable[[str, WebSite], str]] = {"to_json": to_json, NUMBER: number_held, WIDENED: widened}
+
+
 def typed_function(name: str, site: WebSite) -> str:
-    if site.kind == "to_json":
-        return to_json(name, site)
+    if site.kind in HELD:
+        return HELD[site.kind](name, site)
     if site.kind in TYPED:
         return TYPED[site.kind](name, site.type)
     if site.kind == "send":
@@ -290,16 +376,16 @@ def served_function(prog: Program, server: WebServer, name: str, site: WebSite) 
     if site.kind in ("given", "read"):
         return param_function(prog, server.reads[site.k], name, site)
     if site.kind == "merge":
-        return sent_response(name, server.answers[site.k])
+        return sent_response(name, server.specs[site.k])
     if site.kind in ("respond", "text", "empty"):
-        return answer_function(name, server.answers[site.k], site)
+        return answer_function(name, server.specs[site.k], site)
     return None
 
 
 def cross(prog: Program, server: WebServer | None, out: Crossing, name: str, site: WebSite) -> None:
-    if site.kind in ("request", "from_json", "ws_json"):
+    if site.kind in ("request", "from_json", "opened", "ws_json"):
         out.read.append(site.type)
-        out.loaded += [site.type] if site.kind == "from_json" else []
+        out.loaded += [site.type] if site.kind in ("from_json", "opened") else []
     elif site.kind == "read" and not holds_files(site.type):
         assert server is not None
         out.read.append(site.type)
@@ -311,17 +397,17 @@ def cross(prog: Program, server: WebServer | None, out: Crossing, name: str, sit
         out.written.append(site.type)
         if site.kind == "respond":
             assert server is not None
-            cross_answer(prog, server.answers[site.k], out, name, site)
+            cross_answer(prog, server.specs[site.k], out, name, site)
 
 
-def cross_answer(prog: Program, answer: Answer, out: Crossing, name: str, site: WebSite) -> None:
-    check_style(prog, answer.spec.style, site.type)
-    model = modeled(answer, site)
+def cross_answer(prog: Program, spec: RouteSpec, out: Crossing, name: str, site: WebSite) -> None:
+    check_style(prog, spec.style, site.type)
+    model = modeled(site)
     if model is not None:
         out.read.append(model)
         out.written.append(model)
-    if fields_of(answer.spec.flags) is not None:
-        out.subsets.append(subset(prog, name, answer.spec.flags, site.type if model is None else model))
+    if fields_of(spec.flags) is not None:
+        out.subsets.append(subset(prog, name, spec.flags, site.type if model is None else model))
 
 
 def crossing(prog: Program) -> Crossing:
@@ -347,19 +433,21 @@ def described(prog: Program, server: WebServer) -> None:
         if site.kind == "read":
             server.reads[site.k].param.info.type = site.type
         elif site.kind in ("respond", "text", "empty") and site.model is not None:
-            server.answers[site.k].spec.route.returns = site.model
+            server.specs[site.k].route.returns = site.model
 
 
 def pages(app: WebApp, root: str) -> list[Page]:
     if app.openapi_url is None:
         return []
+    shown = app.openapi_url if "openapi_url" in app.runtime else ""
     found = [Page(app.openapi_url, JSON_TYPE, openapi_bytes(app, root).decode())]
     if app.docs_url is not None:
-        found.append(Page(app.docs_url, HTML, docs_page(app, root)))
+        found.append(Page(shown + app.docs_url, HTML, docs_page(app, root)))
+        shown_docs = shown + app.docs_url if "docs_url" in app.runtime else shown
         if app.oauth2_redirect:
-            found.append(Page(app.oauth2_redirect, HTML, oauth2_redirect_page()))
+            found.append(Page(shown_docs + app.oauth2_redirect, HTML, oauth2_redirect_page()))
     if app.redoc_url is not None:
-        found.append(Page(app.redoc_url, HTML, redoc_page(app, root)))
+        found.append(Page(shown + app.redoc_url, HTML, redoc_page(app, root)))
     return found
 
 
@@ -458,14 +546,14 @@ def inner_job(prog: Program) -> list[str]:
 
 
 def runtime_texts(server: WebServer) -> tuple[list[str], str, str]:
-    slots = [(app.index, key) for app in server.apps for key in RUNTIME_KEYS if key in app.runtime]
+    slots = [(app.index, key, slot) for app in server.apps for key, slot in app.slots.items()]
     if not slots:
         return [], "", ""
-    lines = [f"static tt_str tt_web_info_store[{len(server.apps) * len(RUNTIME_KEYS)}];"]
+    lines = [f"static tt_str tt_web_info_store[{len(slots)}];"]
     before, after = " tt_web_info = tt_web_info_store;", ""
-    for index, key in slots:
-        slot = runtime_slot(index, key)
+    for index, key, slot in slots:
         before += f" tt_web_info[{slot}] = {c_function(f'$text_{index}_{key}')}(); if (tt_unwinding) tt_report();"
+        before += f" tt_web_end_text(&tt_web_info[{slot}]);"
         after += f" tt_drop_str(&tt_web_info[{slot}]);"
     return lines, before, after
 
@@ -475,7 +563,7 @@ def web_main(prog: Program) -> list[str]:
     entry = prog.funcs["$web_entry"].ret
     m, frame = mangle(entry), ctype(entry)
     lines, given = table(prog, prog.web)
-    before, after = "tt_http_sockets = &tt_ws_upgrades;", ""
+    before, after = "tt_http_sockets = &tt_ws_upgrades; tt_http_class_name = tt_exception_class_name;", ""
     if INIT in prog.funcs:
         before += f" {c_function(INIT)}(); if (tt_unwinding) tt_report();"
         after = "tt_drop_values();"

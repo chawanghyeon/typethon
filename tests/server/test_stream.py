@@ -1,5 +1,6 @@
 import contextlib
 import json
+import signal
 import socket
 import time
 import zlib
@@ -356,3 +357,25 @@ def test_a_socket_dropped_in_the_middle_of_a_message_leaves_no_block(sockets: Se
     with opened(sockets.port) as sock:
         sock.sendall(masked_frame(TEXT, b"hi"))
         assert read_frame(sock).payload == b"echo: hi"
+
+
+@pytest.fixture(scope="module")
+def raw_exe(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return build_native(PROGRAM, tmp_path_factory.mktemp("stopped"))
+
+
+def test_an_endless_stream_ends_when_the_graceful_timeout_is_over(raw_exe: Path, tmp_path: Path) -> None:
+    server = start_native(raw_exe, tmp_path / "native.log", "--timeout-graceful-shutdown", "1")
+    with asked(server.port, b"/ticks/1000") as sock:
+        read_until(sock, b"tick 0\n\r\n")
+        code, log = server.stop(signal.SIGTERM)
+    assert (code, failures(log)) == (0, [])
+    assert "ERROR:    Cancel 1 running task(s), timeout graceful shutdown exceeded\n" in log
+    assert "INFO:     Application shutdown complete.\n" in log
+
+
+def test_the_error_log_names_the_class_and_the_line_of_an_exception(raw_exe: Path, tmp_path: Path) -> None:
+    server = start_native(raw_exe, tmp_path / "native.log")
+    assert cut_short(server, b"/broken", b"6\r\nfirst\n\r\n")
+    line = PROGRAM.read_text().splitlines().index('    raise ValueError("boom")') + 1
+    assert f"ERROR:    Exception in ASGI application: ValueError: boom (line {line})\n" in server.stop()[1]

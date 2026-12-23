@@ -3,14 +3,14 @@ from dataclasses import replace
 from typethon.codegen.c_types import c_function, ctype, mangle, raised_test, zero
 from typethon.codegen.dump_specs import definitions
 from typethon.codegen.email import email_definitions
-from typethon.codegen.headers import HTTP, JSON, MODELS, REGEX, SEND, VALIDATE, WEB, WEBURL, header
+from typethon.codegen.headers import DETAILS, HTTP, JSON, MODELS, REGEX, SEND, VALIDATE, WEB, WEBURL, header
 from typethon.codegen.intrinsics import c_string
 from typethon.codegen.json import Options, dropped, json_functions, read_into
 from typethon.codegen.json_names import label, writer
 from typethon.codegen.web import crossing
 from typethon.codegen.web_files import mime_function
 from typethon.middle.program import Intrinsic, Program
-from typethon.middle.types import JSON_VALUE, ClassT, Type
+from typethon.middle.types import JSON_VALUE, NUMBER, WIDENED, ClassT, Type
 from typethon.middle.url_types import is_url
 from typethon.middle.web_model import (
     HANDLERS,
@@ -150,8 +150,14 @@ def loads(t: Type, title: str) -> str:
     )
 
 
-def json_prelude() -> list[str]:
-    return [f'#define TT_PYDANTIC "{pydantic_version()}"', header(JSON), header(REGEX), header(VALIDATE)]
+def json_prelude(detailed: bool) -> list[str]:
+    defined = [f'#define TT_PYDANTIC "{pydantic_version()}"', *(["#define TT_ERROR_DETAILS 1"] if detailed else [])]
+    return [*defined, header(JSON), header(REGEX), header(VALIDATE)]
+
+
+def keeps_details(prog: Program) -> bool:
+    error = prog.classes.get("ValidationError")
+    return error is not None and error.thrown and "model_details" in error.fields
 
 
 def json_calls(prog: Program, bodies: list[Body]) -> tuple[list[Type], list[Type]]:
@@ -180,15 +186,15 @@ def model_functions(prog: Program, bodies: list[Body]) -> list[str]:
     written, read = json_calls(prog, bodies)
     web = crossing(prog)
     urls = any(is_url(ClassT(name)) for name in prog.classes)
-    if not (
-        written or read or prog.web is not None or prog.web_sites or JSON_VALUE in prog.classes or urls or prog.email
-    ):
-        return []
+    crossed = any(site.kind not in (WIDENED, NUMBER) for site in prog.web_sites)
+    if not (written or read or prog.web is not None or crossed or JSON_VALUE in prog.classes or urls or prog.email):
+        return web.glue
     models = known_models(prog)
     options, defs = hooks(prog, {body.name: body for body in bodies}, prog.models)
     glue = [dumps(t, bool(prog.dump_specs)) for t in written]
     glue += [loads(t, titled(t, models)) for t in dict.fromkeys([*read, *web.loaded])]
-    puny = [header(WEBURL)] if urls or prog.email else []
+    detailed = keeps_details(prog)
+    puny = [*([header(DETAILS)] if detailed else []), *([header(WEBURL)] if urls or prog.email else [])]
     helpers = [header(MODELS), *puny, *(email_definitions() if prog.email else []), rejected(prog), *defs]
     helpers += definitions(prog.dump_specs)
     if prog.web is not None:
@@ -202,4 +208,4 @@ def model_functions(prog: Program, bodies: list[Body]) -> list[str]:
         specs=bool(prog.dump_specs),
     )
     mime = [mime_function()] if prog.web is not None and prog.web.files else []
-    return [*json_prelude(), *helpers, *json_functions(types, models, options), *glue, *web.glue, *mime]
+    return [*json_prelude(detailed), *helpers, *json_functions(types, models, options), *glue, *web.glue, *mime]

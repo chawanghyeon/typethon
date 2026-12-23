@@ -76,6 +76,10 @@ class $cls:
             return default
         return ", ".join(found)
 
+    def get_or(self, key: str, default: str) -> str:
+        found = self.get(key)
+        return default if found is None else found
+
     def __getitem__(self, key: str) -> str:
         lowered = key.lower()
         found = [value for name, value in self.pairs if name.lower() == lowered]

@@ -94,12 +94,12 @@ class _argp_Cluster:
         self.options: list[str] = []
         self.stop = 0
 
-    def push(self, args: list[str]) -> None:
+    def push(self: inout[Self], args: own[list[str]]) -> None:
         self.acts.append(self.action)
         self.args.append(args)
         self.options.append(self.option)
 
-    def drop_first(self) -> None:
+    def drop_first(self: inout[Self]) -> None:
         self.arg = self.arg[1:]
         if self.arg == "":
             self.has_arg = False
@@ -120,7 +120,7 @@ class _argp_Matcher:
         self.ends: list[int] = []
         self.sizes: list[int] = []
 
-    def add(self, action: int) -> None:
+    def add(self: inout[Self], action: int) -> None:
         spec = _argp_actions[action]
         for i in range(len(spec.chars)):
             self.chars.append(spec.chars[i])
@@ -136,7 +136,7 @@ class _argp_Matcher:
             n += 1
         return n
 
-    def fit(self, t: int, pos: int) -> bool:
+    def fit(self: inout[Self], t: int, pos: int) -> bool:
         if t == len(self.chars):
             return True
         n = self.longest(t, pos)
@@ -166,19 +166,25 @@ def _argp_text(text: str, prog: str) -> str:
     return text.replace("@@PROG@@", prog)
 
 
-def _argp_fail(run: _argp_Run, parser: int, message: str) -> None:
+def _argp_fail(run: _argp_Run, parser: int, message: str) -> NoReturn:
     info = _argp_parsers[parser]
     sys.stderr.write(_argp_text(info.usage, run.prog))
     sys.stderr.write(_argp_text(info.prog, run.prog) + ": error: " + message + "\n")
     sys.exit(2)
 
 
-def _argp_arg_error(run: _argp_Run, parser: int, action: int, message: str) -> None:
+def _argp_arg_error(run: _argp_Run, parser: int, action: int, message: str) -> NoReturn:
     _argp_fail(run, parser, "argument " + _argp_actions[action].name + ": " + message)
 
 
-def _argp_user_error(parser: int, message: str) -> None:
+def _argp_user_error(parser: int, message: str) -> NoReturn:
     _argp_fail(_argp_Run(0, _argp_program()), parser, message)
+
+
+def _argp_exit(status: int, message: str | None) -> NoReturn:
+    if message is not None:
+        sys.stderr.write(message)
+    sys.exit(status)
 
 
 def _argp_print_help(parser: int) -> None:
@@ -291,7 +297,7 @@ def _argp_parse_optional(run: _argp_Run, parser: int, arg: str) -> _argp_Hit:
     return _argp_Hit(1, -1, arg, "", False, "")
 
 
-def _argp_classify(run: _argp_Run, scan: _argp_Scan) -> None:
+def _argp_classify(run: _argp_Run, scan: inout[_argp_Scan]) -> None:
     parts: list[str] = []
     after = False
     for i in range(len(scan.argv)):
@@ -389,7 +395,7 @@ def _argp_given(spec: _argp_Action, texts: list[str]) -> list[str]:
     return out
 
 
-def _argp_exclude(run: _argp_Run, scan: _argp_Scan, action: int) -> None:
+def _argp_exclude(run: _argp_Run, scan: inout[_argp_Scan], action: int) -> None:
     info = _argp_parsers[scan.parser]
     scan.nondefault.append(action)
     for g in info.groups:
@@ -400,7 +406,7 @@ def _argp_exclude(run: _argp_Run, scan: _argp_Scan, action: int) -> None:
                     _argp_arg_error(run, scan.parser, action, message)
 
 
-def _argp_subparse(run: _argp_Run, scan: _argp_Scan, action: int, given: list[str]) -> None:
+def _argp_subparse(run: inout[_argp_Run], scan: inout[_argp_Scan], action: int, given: list[str]) -> None:
     spec = _argp_actions[action]
     name = given[0]
     row = [name]
@@ -412,7 +418,9 @@ def _argp_subparse(run: _argp_Run, scan: _argp_Scan, action: int, given: list[st
         scan.pending.append(item)
 
 
-def _argp_take_action(run: _argp_Run, scan: _argp_Scan, action: int, texts: list[str], option: str) -> None:
+def _argp_take_action(
+    run: inout[_argp_Run], scan: inout[_argp_Scan], action: int, texts: list[str], option: str
+) -> None:
     spec = _argp_actions[action]
     given = _argp_given(spec, texts)
     _argp_validate(run, scan.parser, action, given)
@@ -433,7 +441,7 @@ def _argp_take_action(run: _argp_Run, scan: _argp_Scan, action: int, texts: list
 """
 
 SCAN = r"""
-def _argp_more_flags(run: _argp_Run, scan: _argp_Scan, c: _argp_Cluster, start: int) -> bool:
+def _argp_more_flags(run: _argp_Run, scan: inout[_argp_Scan], c: inout[_argp_Cluster], start: int) -> bool:
     parser = scan.parser
     if c.sep != "" or c.arg[0] == "-":
         _argp_arg_error(run, parser, c.action, "ignored explicit argument " + repr(c.arg))
@@ -450,7 +458,7 @@ def _argp_more_flags(run: _argp_Run, scan: _argp_Scan, c: _argp_Cluster, start: 
     return False
 
 
-def _argp_explicit_step(run: _argp_Run, scan: _argp_Scan, c: _argp_Cluster, start: int) -> bool:
+def _argp_explicit_step(run: inout[_argp_Run], scan: inout[_argp_Scan], c: inout[_argp_Cluster], start: int) -> bool:
     count = _argp_match_argument(run, scan.parser, c.action, "A")
     if count == 0 and c.option[1] != "-" and c.arg != "":
         return _argp_more_flags(run, scan, c, start)
@@ -463,7 +471,7 @@ def _argp_explicit_step(run: _argp_Run, scan: _argp_Scan, c: _argp_Cluster, star
     return True
 
 
-def _argp_plain_step(run: _argp_Run, scan: _argp_Scan, c: _argp_Cluster, start: int) -> None:
+def _argp_plain_step(run: _argp_Run, scan: _argp_Scan, c: inout[_argp_Cluster], start: int) -> None:
     begin = start + 1
     count = _argp_match_argument(run, scan.parser, c.action, scan.pattern[begin:])
     c.stop = begin + count
@@ -471,7 +479,7 @@ def _argp_plain_step(run: _argp_Run, scan: _argp_Scan, c: _argp_Cluster, start: 
     c.push(texts)
 
 
-def _argp_consume_optional(run: _argp_Run, scan: _argp_Scan, start: int) -> int:
+def _argp_consume_optional(run: inout[_argp_Run], scan: inout[_argp_Scan], start: int) -> int:
     k = _argp_index_of_int(scan.hit_at, start)
     c = _argp_Cluster(scan.hits[k])
     while True:
@@ -491,7 +499,7 @@ def _argp_consume_optional(run: _argp_Run, scan: _argp_Scan, start: int) -> int:
     return c.stop
 
 
-def _argp_consume_positionals(run: _argp_Run, scan: _argp_Scan, start: int) -> int:
+def _argp_consume_positionals(run: inout[_argp_Run], scan: inout[_argp_Scan], start: int) -> int:
     counts = _argp_match_partial(scan.positionals, scan.pattern[start:])
     pos = start
     for j in range(len(counts)):
@@ -510,7 +518,7 @@ def _argp_next_hit(hit_at: list[int], start: int) -> int:
     return -1
 
 
-def _argp_step(run: _argp_Run, scan: _argp_Scan, start: int) -> int:
+def _argp_step(run: inout[_argp_Run], scan: inout[_argp_Scan], start: int) -> int:
     next_at = _argp_next_hit(scan.hit_at, start)
     if start != next_at:
         end = _argp_consume_positionals(run, scan, start)
@@ -541,7 +549,7 @@ def _argp_finish(run: _argp_Run, scan: _argp_Scan) -> None:
             _argp_fail(run, scan.parser, "one of the arguments " + info.group_names[g] + " is required")
 
 
-def _argp_parse_known(run: _argp_Run, parser: int, argv: list[str]) -> list[str]:
+def _argp_parse_known(run: inout[_argp_Run], parser: int, argv: list[str]) -> list[str]:
     scan = _argp_Scan(parser, argv, _argp_parsers[parser].positionals)
     _argp_classify(run, scan)
     last = -1
@@ -561,7 +569,7 @@ def _argp_parse_known(run: _argp_Run, parser: int, argv: list[str]) -> list[str]
     return out
 
 
-def _argp_parse_args(run: _argp_Run, parser: int, argv: list[str]) -> None:
+def _argp_parse_args(run: inout[_argp_Run], parser: int, argv: list[str]) -> None:
     extras = _argp_parse_known(run, parser, argv)
     if len(extras) > 0:
         _argp_fail(run, parser, "unrecognized arguments: " + " ".join(extras))

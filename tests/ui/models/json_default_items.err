@@ -1,0 +1,8 @@
+error[invalid-argument-type]: `default` of `json.dumps` is called for one object, and this is list[date]
+ --> json_default_items.py:7:31
+  |
+7 |     print(json.dumps({"days": days}, default=str))
+  |                               ^^^^
+  = help: write its items in the call, as `[x for x in items]`, or an enum member as `member.value`
+
+1 error

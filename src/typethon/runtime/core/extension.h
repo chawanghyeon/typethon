@@ -279,6 +279,11 @@ static PyObject **const tt_py_errors[] = {
     [TT_ARITHMETIC_ERROR] = &PyExc_ArithmeticError,
     [TT_ASSERTION_ERROR] = &PyExc_AssertionError,
     [TT_ATTRIBUTE_ERROR] = &PyExc_AttributeError,
+    [TT_BROKEN_PIPE_ERROR] = &PyExc_BrokenPipeError,
+    [TT_CONNECTION_ABORTED_ERROR] = &PyExc_ConnectionAbortedError,
+    [TT_CONNECTION_ERROR] = &PyExc_ConnectionError,
+    [TT_CONNECTION_REFUSED_ERROR] = &PyExc_ConnectionRefusedError,
+    [TT_CONNECTION_RESET_ERROR] = &PyExc_ConnectionResetError,
     [TT_E_O_F_ERROR] = &PyExc_EOFError,
     [TT_CANCELLED_ERROR] = &PyExc_CancelledError,
     [TT_EXCEPTION] = &PyExc_Exception,
@@ -295,6 +300,7 @@ static PyObject **const tt_py_errors[] = {
     [TT_O_S_ERROR] = &PyExc_OSError,
     [TT_OVERFLOW_ERROR] = &PyExc_OverflowError,
     [TT_PERMISSION_ERROR] = &PyExc_PermissionError,
+    [TT_PROCESS_LOOKUP_ERROR] = &PyExc_ProcessLookupError,
     [TT_RECURSION_ERROR] = &PyExc_RecursionError,
     [TT_RUNTIME_ERROR] = &PyExc_RuntimeError,
     [TT_STOP_ASYNC_ITERATION] = &PyExc_StopAsyncIteration,
@@ -411,7 +417,7 @@ static PyObject *tt_py_render(PyObject *o, void (*show)(PyObject *)) {
     show(o);
     tt_capture(was);
     tt_py_release((tt_py_object *)o);
-    PyObject *s = PyUnicode_DecodeUTF8(text.ptr, (Py_ssize_t)text.len, NULL);
+    PyObject *s = tt_unwinding ? tt_py_raise() : PyUnicode_DecodeUTF8(text.ptr, (Py_ssize_t)text.len, NULL);
     tt_free(text.ptr);
     return s;
 }
@@ -427,7 +433,7 @@ static int tt_py_compared(PyObject *a, PyObject *b, int op) {
 static PyObject *tt_py_equal(PyObject *a, PyObject *b, int op, bool eq) {
     tt_py_release((tt_py_object *)a);
     tt_py_release((tt_py_object *)b);
-    return PyBool_FromLong(eq == (op == Py_EQ));
+    return tt_unwinding ? tt_py_raise() : PyBool_FromLong(eq == (op == Py_EQ));
 }
 
 static PyTypeObject *tt_py_add_type(PyObject *m, PyType_Spec *spec, bool exported) {

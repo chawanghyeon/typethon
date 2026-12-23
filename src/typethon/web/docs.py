@@ -4,7 +4,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.models.fields import WRITTEN_TABLE, text_keyed
 from typethon.openapi.pages import RedocPage, SwaggerPage, oauth2_redirect_page, redoc_html, swagger_page
-from typethon.syntax.import_forms import given_arguments
+from typethon.syntax.arguments import given_arguments
 from typethon.web.params import Literals
 
 SWAGGER = "get_swagger_ui_html"

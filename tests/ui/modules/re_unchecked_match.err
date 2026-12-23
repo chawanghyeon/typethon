@@ -1,0 +1,14 @@
+error[optional-value]: this value is re.Match | None
+ --> re_unchecked_match.py:8:11
+  |
+8 |     print(m.group(1))
+  |           ^
+  = help: check `is not None` first
+
+error[unresolved-attribute]: `upper` needs a str, got str | None
+  --> re_unchecked_match.py:10:35
+   |
+10 |         print(m.group(1).upper(), m.group(2).upper(), m["2"])
+   |                                   ^^^^^^^^^^^^^^^^
+
+2 errors

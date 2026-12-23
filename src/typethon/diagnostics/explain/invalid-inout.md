@@ -1,6 +1,6 @@
 # invalid-inout
 
-An `inout` argument is a place the caller can see change: a variable, a field or a list element, never a temporary value or a default.
+The argument of a parameter written `inout[...]` is a place the caller can see change: a variable, a field or a list element, never a temporary value or a default. A parameter whose body changes it without that annotation takes a temporary value too.
 
 ## Rejected
 

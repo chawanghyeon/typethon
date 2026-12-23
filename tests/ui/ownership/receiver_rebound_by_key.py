@@ -1,0 +1,54 @@
+class Table:
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.held: dict[int, int] = {}
+
+    def __setitem__(self, key: int, value: int) -> None:
+        self.held[key] = value
+
+
+class Desk:
+    def __init__(self) -> None:
+        self.table = Table("old")
+
+    def fresh(self) -> int:
+        self.table = Table("new")
+        return 1
+
+    def put(self) -> None:
+        self.table[self.fresh()] = 5
+
+
+def variable() -> None:
+    table = Table("old")
+
+    def swap() -> int:
+        nonlocal table
+        table = Table("new")
+        return 1
+
+    table[swap()] = 5
+    print(table.name, table.held)
+
+
+def listed() -> None:
+    xs = [1, 2]
+
+    def swap() -> int:
+        nonlocal xs
+        xs = [3, 4]
+        return 1
+
+    xs[swap()] = 5
+    print(xs)
+
+
+def main() -> None:
+    desk = Desk()
+    desk.put()
+    variable()
+    listed()
+
+
+if __name__ == "__main__":
+    main()

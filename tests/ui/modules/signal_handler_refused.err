@@ -1,0 +1,27 @@
+error[unsupported-syntax]: `signal.signal` takes `signal.SIG_IGN` or `signal.SIG_DFL`: a handler runs between any two statements, where the borrow checker cannot see it
+  --> signal_handler_refused.py:14:5
+   |
+14 |     signal.signal(signal.SIGTERM, stop)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: call `asyncio.get_running_loop().add_signal_handler(...)`, whose function runs between two steps of the event loop
+
+error[unsupported-syntax]: `signal.signal` takes `signal.SIG_IGN` or `signal.SIG_DFL`: a handler runs between any two statements, where the borrow checker cannot see it
+  --> signal_handler_refused.py:15:11
+   |
+15 |     old = signal.signal(signal.SIGHUP, reload)
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: call `asyncio.get_running_loop().add_signal_handler(...)`, whose function runs between two steps of the event loop
+
+error[unresolved-import]: `signal.signal` is written as a statement, with a signal and `signal.SIG_IGN` or `signal.SIG_DFL`
+  --> signal_handler_refused.py:16:14
+   |
+16 |     before = signal.signal(signal.SIGTERM, signal.SIG_IGN)
+   |              ^^^^^^^^^^^^^
+
+error[unresolved-import]: typethon has no `signal.alarm`
+  --> signal_handler_refused.py:17:5
+   |
+17 |     signal.alarm(3)
+   |     ^^^^^^^^^^^^
+
+4 errors

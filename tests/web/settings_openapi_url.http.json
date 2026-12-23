@@ -1,0 +1,7 @@
+[
+  {"method": "GET", "path": "/"},
+  {"method": "GET", "path": "/schema.json"},
+  {"method": "GET", "path": "/reference"},
+  {"method": "GET", "path": "/docs"},
+  {"method": "GET", "path": "/redoc"}
+]

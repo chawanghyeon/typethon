@@ -1,5 +1,10 @@
+#ifndef TT_ERROR_DETAILS
+#define TT_ERROR_DETAILS 0
+#endif
+
 typedef enum {
-    TT_JSON_NULL, TT_JSON_BOOL, TT_JSON_INT, TT_JSON_FLOAT, TT_JSON_STR, TT_JSON_LIST, TT_JSON_OBJECT, TT_JSON_UUID
+    TT_JSON_NULL, TT_JSON_BOOL, TT_JSON_INT, TT_JSON_FLOAT, TT_JSON_STR, TT_JSON_LIST, TT_JSON_OBJECT, TT_JSON_UUID,
+    TT_JSON_KEPT
 } tt_json_kind;
 
 typedef struct tt_json tt_json;
@@ -201,14 +206,18 @@ static int64_t tt_jp_unicode(tt_jp *p, int64_t i, char *buf, int64_t *w) {
     return last + 1;
 }
 
+static char tt_json_escaped(char c, const char *from, const char *to) {
+    const char *hit = c ? strchr(from, c) : NULL;
+    return hit ? to[hit - from] : '\0';
+}
+
 static int64_t tt_jp_escape(tt_jp *p, int64_t i, char *buf, int64_t *w) {
     if (i + 1 >= p->n) return tt_jp_err(p, TT_JE_EOF_STRING, p->n, TT_JE_PY_UNTERMINATED, p->quote), -1;
     char c = p->s[i + 1];
     if (c == 'u') return tt_jp_unicode(p, i, buf, w);
-    const char *from = "\"\\/bfnrt", *to = "\"\\/\b\f\n\r\t";
-    const char *hit = c ? strchr(from, c) : NULL;
-    if (!hit) return tt_jp_err(p, TT_JE_ESCAPE, i + 1, TT_JE_PY_ESCAPE, i), -1;
-    buf[(*w)++] = to[hit - from];
+    char plain = tt_json_escaped(c, "\"\\/bfnrt", "\"\\/\b\f\n\r\t");
+    if (!plain) return tt_jp_err(p, TT_JE_ESCAPE, i + 1, TT_JE_PY_ESCAPE, i), -1;
+    buf[(*w)++] = plain;
     return i + 2;
 }
 
@@ -400,6 +409,7 @@ static int64_t tt_jp_find_key(tt_json *k, int64_t m, const tt_json *key, int64_t
 
 static int64_t tt_jp_dedupe(tt_jp *p, int64_t vbase, int64_t kbase) {
     int64_t n = p->ktop - kbase, m = 0, size = 0;
+    if (n == 0) return 0;
     tt_json *k = p->keys + kbase, *v = p->vals + vbase;
     int64_t *slots = NULL;
     if (n > 16) {
@@ -512,6 +522,15 @@ static bool tt_jp_nested(tt_jp *p, tt_json *out, bool list) {
     return ok;
 }
 
+enum { TT_DEPTH_JITER = 200, TT_DEPTH_PYTHON = 1000, TT_DEPTH_HELD = 2000 };
+
+static bool tt_jp_kept(tt_jp *p, tt_json *out) {
+    p->i++;
+    bool ok = tt_jp_nested(p, out, true);
+    out->kind = TT_JSON_KEPT;
+    return ok;
+}
+
 static bool tt_jp_value(tt_jp *p, tt_json *out) {
     tt_jp_space(p);
     if (tt_jp_ended(p, TT_JE_PY_VALUE)) return false;
@@ -524,6 +543,7 @@ static bool tt_jp_value(tt_jp *p, tt_json *out) {
     if (c == 'N') return tt_jp_word(p, out, "NaN", TT_JSON_FLOAT);
     if (c == 'I') return tt_jp_word(p, out, "Infinity", TT_JSON_FLOAT);
     if (c == '-' || tt_json_digit(p->s, p->i, p->n)) return tt_jp_number(p, out);
+    if (c == '@' && p->limit == TT_DEPTH_HELD) return tt_jp_kept(p, out);
     return tt_jp_fail(p, TT_JE_VALUE, TT_JE_PY_VALUE, p->i);
 }
 
@@ -538,8 +558,6 @@ static bool tt_json_utf8_valid(const char *s, int64_t n) {
     }
     return true;
 }
-
-enum { TT_DEPTH_JITER = 200, TT_DEPTH_PYTHON = 1000, TT_DEPTH_HELD = 2000 };
 
 static bool tt_json_parse_as(tt_str *text, tt_json_doc *doc, bool python, int limit) {
     *doc = (tt_json_doc){0};
@@ -695,7 +713,7 @@ static int64_t tt_json_token_at(const char *p, int64_t n, int64_t i) {
     for (; i < n; i++) {
         if (p[i] == '"') {
             for (i++; i < n && p[i] != '"'; i++) i += p[i] == '\\';
-        } else if (p[i] == 'N' || p[i] == 'I') {
+        } else if (p[i] == 'N' || p[i] == 'I' || p[i] == '@') {
             return i;
         }
     }
@@ -704,6 +722,7 @@ static int64_t tt_json_token_at(const char *p, int64_t n, int64_t i) {
 
 static bool tt_json_has_token(const char *p, int64_t n) {
     bool maybe = n > 0 && (memchr(p, 'N', (size_t)n) || memchr(p, 'I', (size_t)n));
+    maybe = maybe || (TT_ERROR_DETAILS && n > 0 && memchr(p, '@', (size_t)n));
     return maybe && tt_json_token_at(p, n, 0) >= 0;
 }
 
@@ -711,6 +730,10 @@ static void tt_json_put_raw(tt_text *o, const char *p, int64_t n, bool python) {
     int64_t from = 0;
     if (!tt_json_keep && tt_json_has_token(p, n)) {
         for (int64_t at; (at = tt_json_token_at(p, n, from)) >= 0;) {
+            if (p[at] == '@') {
+                tt_raise(TT_TYPE_ERROR, "the `ctx` or `input` of an error holds an object that is not JSON serializable", 0);
+                return;
+            }
             int64_t end = at > from && p[at - 1] == '-' ? at - 1 : at;
             tt_text_put(o, p + from, (size_t)(end - from));
             tt_json_puts(o, "null");
@@ -785,7 +808,8 @@ static void tt_json_put_node(tt_text *o, const tt_json *n, bool python) {
     else if (n->kind == TT_JSON_STR) tt_json_put_str(o, n->ptr, n->len);
     else if (n->kind == TT_JSON_UUID) tt_json_put_uuid(o, n);
     else {
-        bool list = n->kind == TT_JSON_LIST;
+        bool list = n->kind != TT_JSON_OBJECT;
+        if (n->kind == TT_JSON_KEPT) tt_text_put(o, "@", 1);
         tt_text_put(o, list ? "[" : "{", 1);
         for (int64_t i = 0; i < n->len; i++) {
             if (i) tt_text_put(o, ",", 1);

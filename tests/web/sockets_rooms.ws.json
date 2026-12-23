@@ -1,0 +1,3 @@
+[
+  {"path": "/ws/ann", "send": [["text", "ann"], ["read", 2], ["text", "bob"], ["read", 1], ["close"]]}
+]

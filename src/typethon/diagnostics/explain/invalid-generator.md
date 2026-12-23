@@ -1,6 +1,6 @@
 # invalid-generator
 
-A generator is written in a shape typethon does not compile: `yield` in a function not annotated `Iterator[T]`, a return type `Iterator[T]` without `yield`, a `return` with a value, or a `yield` whose value is used.
+A generator is written in a shape typethon does not compile: `yield` in a function annotated with a type other than `Iterator[T]` or `Generator[T]` (`AsyncIterator[T]` or `AsyncGenerator[T]` for an `async def`), a return type `Iterator[T]` without `yield`, a `return` with a value, or a `yield` whose value is used.
 
 ## Rejected
 

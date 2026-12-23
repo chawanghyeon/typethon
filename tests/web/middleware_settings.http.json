@@ -1,0 +1,21 @@
+[
+  {"method": "GET", "path": "/ping"},
+  {"method": "GET", "path": "/ping", "headers": {"origin": "https://a.example"}},
+  {"method": "GET", "path": "/ping", "headers": {"origin": "https://c.example"}},
+  {"method": "GET", "path": "/ping", "headers": {"origin": "https://x.preview.example"}},
+  {"method": "GET", "path": "/ping", "headers": {"origin": "https://evil.example"}},
+  {"method": "OPTIONS", "path": "/ping", "headers": {"origin": "https://b.example", "access-control-request-method": "GET", "access-control-request-headers": "x-token, accept"}},
+  {"method": "OPTIONS", "path": "/ping", "headers": {"origin": "https://x.preview.example", "access-control-request-method": "POST"}},
+  {"method": "OPTIONS", "path": "/ping", "headers": {"origin": "https://evil.example", "access-control-request-method": "DELETE", "access-control-request-headers": "x-other", "access-control-request-private-network": "true"}},
+  {"method": "GET", "path": "/ping", "headers": {"host": "eu.shop.example"}},
+  {"method": "GET", "path": "/ping?a=1", "headers": {"host": "shop.example"}},
+  {"method": "GET", "path": "/ping", "headers": {"host": "other.example"}},
+  {"method": "GET", "path": "/long", "headers": {"accept-encoding": "gzip"}},
+  {"method": "GET", "path": "/ping", "headers": {"accept-encoding": "gzip"}},
+  {"method": "GET", "path": "/csv", "headers": {"accept-encoding": "gzip"}},
+  {"method": "GET", "path": "/whoami"},
+  {"method": "GET", "path": "/login/ann"},
+  {"method": "GET", "path": "/whoami", "jar": true},
+  {"method": "GET", "path": "/logout", "jar": true},
+  {"method": "GET", "path": "/whoami", "headers": {"cookie": "session=eyJhIjogMX0=.AAAA.BBBB"}}
+]

@@ -1,20 +1,20 @@
-error[invalid-arguments]: `indent` of `json.dumps` is a literal; `json.dumps` takes the value, and `indent`, `ensure_ascii` and `sort_keys` as literals
+error[invalid-arguments]: `indent` of `json.dumps` is a literal; `json.dumps` takes the value, `default`, and `indent`, `ensure_ascii`, `sort_keys` and `separators` as literals
  --> json_module_calls.py:5:34
   |
-5 |     print(json.dumps([1], indent="  "), json.loads("{}", strict=True), json.dumps([1], default=str))
+5 |     print(json.dumps([1], indent="  "), json.loads("{}", strict=True), json.dumps([1], cls=int))
   |                                  ^^^^
 
 error[invalid-arguments]: `json.loads` takes the text to read
  --> json_module_calls.py:5:41
   |
-5 |     print(json.dumps([1], indent="  "), json.loads("{}", strict=True), json.dumps([1], default=str))
+5 |     print(json.dumps([1], indent="  "), json.loads("{}", strict=True), json.dumps([1], cls=int))
   |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error[invalid-arguments]: `json.dumps` takes the value, and `indent`, `ensure_ascii` and `sort_keys` as literals
- --> json_module_calls.py:5:96
+error[invalid-arguments]: `json.dumps` takes the value, `default`, and `indent`, `ensure_ascii`, `sort_keys` and `separators` as literals
+ --> json_module_calls.py:5:92
   |
-5 |     print(json.dumps([1], indent="  "), json.loads("{}", strict=True), json.dumps([1], default=str))
-  |                                                                                                ^^^
+5 |     print(json.dumps([1], indent="  "), json.loads("{}", strict=True), json.dumps([1], cls=int))
+  |                                                                                            ^^^
 
 error[unsupported-syntax]: typethon has `json.dumps` and `json.loads`, not `json.dump`
  --> json_module_calls.py:6:11
@@ -28,4 +28,11 @@ error[unsupported-syntax]: typethon has `json.dumps` and `json.loads`, not `json
 6 |     print(json.dump, json.JSONDecodeError)
   |                      ^^^^^^^^^^^^^^^^^^^^
 
-5 errors
+error[invalid-arguments]: `default` of `json.dumps` is the name of a function, as `str` or one of the program
+ --> json_module_calls.py:7:35
+  |
+7 |     print(json.dumps([1], default=lambda x: str(x)))
+  |                                   ^^^^^^^^^^^^^^^^
+  = help: write a `def` and give its name
+
+6 errors

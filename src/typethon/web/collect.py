@@ -8,6 +8,7 @@ from typethon.middle.types import JSONV, Type
 from typethon.middle.web_model import (
     RUNTIME_KEYS,
     TEXT_SCHEMA,
+    URL_KEYS,
     EnumTag,
     ModelFlags,
     Route,
@@ -16,7 +17,6 @@ from typethon.middle.web_model import (
     UrlRoute,
     WebApp,
     WebServer,
-    runtime_marker,
 )
 from typethon.models.fields import text_keyed
 from typethon.syntax.astutil import (
@@ -36,11 +36,20 @@ from typethon.web.classify import Classifier, path_names_of, route_dependency
 from typethon.web.frontend import Frontends
 from typethon.web.generators import streaming_of
 from typethon.web.ids import evaluated_id
-from typethon.web.json import response_style, without_unused_orjson
+from typethon.web.json import LIBRARY, response_style, without_unused_orjson
 from typethon.web.lifespan import lifespan_dependencies
 from typethon.web.lower import lower_program
 from typethon.web.names import CANONICAL, SHOWN
-from typethon.web.options import DOCS_OPTIONS, body_limit, docs_options, file_returns, form_limits, refuse_options
+from typethon.web.options import (
+    DOCS_OPTIONS,
+    body_limit,
+    docs_options,
+    file_returns,
+    form_limits,
+    refuse_options,
+    runtime_slots,
+    url_text,
+)
 from typethon.web.params import (
     Function,
     Literals,
@@ -69,6 +78,7 @@ from typethon.web.routes import (
     reject_unknown,
 )
 from typethon.web.security import declare_security
+from typethon.web.startup_options import StartupOptions
 from typethon.web.state import lower_state
 from typethon.web.tasks import Scheduled
 
@@ -192,6 +202,7 @@ class Scanner(Frontends):
         self.mounted: list[ast.stmt] = []
         self.frontends: set[str] = set()
         self.needs: set[str] = set()
+        self.startup = StartupOptions(unit, self.literals, self.needs)
         self.ping_ms = PING_MS
 
     def run(self, tree: ast.Module) -> list[ast.stmt]:
@@ -200,6 +211,7 @@ class Scanner(Frontends):
             consumed = False
             with self.errors.within():
                 consumed = self.statement(node)
+            kept += self.startup.taken()
             if not consumed:
                 kept.append(node)
         return [*kept, *self.mounted]
@@ -329,9 +341,9 @@ class Scanner(Frontends):
             given = self.info_text(app, options, key)
             if given is not None:
                 setattr(app, key, given)
-        for key in ("openapi_url", "docs_url", "redoc_url"):
+        for key in URL_KEYS:
             if key in options:
-                setattr(app, key, self.url_option(options[key]))
+                setattr(app, key, self.url_option(app, options[key], key))
         app.extra = {INFO_OPTIONS[k]: self.literals.value(v) for k, v in options.items() if k in INFO_OPTIONS}
         docs_options(app, options, self.literals)
         app.root_path = text_option(options, "root_path", self.literals) or ""
@@ -361,7 +373,7 @@ class Scanner(Frontends):
                 Code.INVALID_ARGUMENT_TYPE,
                 '`middleware` is a list written out, as `[Middleware(CORSMiddleware, allow_origins=["*"])]`',
             )
-        return [self.middleware_call(variable, item) for item in reversed(e.elts)]
+        return [self.middleware_call(variable, item) for item in e.elts][::-1]
 
     def middleware_call(self, variable: str, item: ast.expr) -> ast.Call:
         if not isinstance(item, ast.Call) or self.unit.imports.web_name(item.func) != "Middleware":
@@ -369,7 +381,7 @@ class Scanner(Frontends):
         if len(item.args) != 1 or any(k.arg is None for k in item.keywords):
             raise error_at(item, Code.INVALID_ARGUMENTS, "`Middleware` takes the class, then options by name")
         func = placed(ast.Attribute(loaded(variable, item), "add_middleware", ast.Load()), item)
-        return recalled(func, item)
+        return self.startup.settled(recalled(func, item))
 
     def exception_table(self, router: Router, e: ast.expr) -> None:
         if not isinstance(e, ast.Dict) or None in e.keys:
@@ -383,17 +395,11 @@ class Scanner(Frontends):
             self.handle(router, key, self.function_of(value).name)
 
     def info_text(self, app: WebApp, options: dict[str, ast.expr], key: str) -> str | None:
-        self.literals.runtime = []
-        try:
-            given = text_option(options, key, self.literals)
-        finally:
-            found, self.literals.runtime = self.literals.runtime, None
-        if found and (len(found) != 1 or found[0] is not options[key]):
-            message = f"`{key}` is one field of a `BaseSettings` object, which the program reads when it runs"
-            raise error_at(options[key], Code.INVALID_ARGUMENT_TYPE, message)
-        if found:
-            app.runtime[key] = found[0]
-        return given
+        given = options.get(key)
+        if given is None or self.literals.known(given):
+            return text_option(options, key, self.literals)
+        app.runtime[key] = given
+        return ""
 
     def prefix_of(self, options: dict[str, ast.expr]) -> str:
         prefix = text_option(options, "prefix", self.literals) or ""
@@ -417,10 +423,13 @@ class Scanner(Frontends):
             )
         return keywords(call)
 
-    def url_option(self, e: ast.expr) -> str | None:
+    def url_option(self, app: WebApp, e: ast.expr, key: str) -> str | None:
+        if not self.literals.known(e):
+            app.runtime[key] = url_text(e)
+            return ""
         value = self.literals.value(e)
         if value is None or isinstance(value, str):
-            return value
+            return value or None
         raise error_at(e, Code.INVALID_ARGUMENT_TYPE, "a url is a text or `None`")
 
     def function_of(self, e: ast.expr) -> Function:
@@ -490,7 +499,7 @@ class Scanner(Frontends):
         self.add_route(target, Declared(self.function_of(call.args[1]), call.args[0], keywords(call), call, True))
 
     def method_add_middleware(self, target: Router, call: ast.Call) -> None:
-        self.require_app(target, call).middleware.append(call)
+        self.require_app(target, call).middleware.append(self.startup.settled(call))
 
     def method_add_exception_handler(self, target: Router, call: ast.Call) -> None:
         if len(call.args) != 2:
@@ -671,10 +680,12 @@ class Scanner(Frontends):
         if name == "FileResponse":
             return "Response"
         if name not in BODY_CLASSES:
+            accepted = ", ".join(f"`{n}`" for n in (*BODY_CLASSES, "FileResponse", *LIBRARY))
             raise error_at(
                 e,
                 Code.UNSUPPORTED_SYNTAX,
-                f"`response_class` is {', '.join(f'`{name}`' for name in BODY_CLASSES)} for now",
+                f"on a route that returns, `response_class` is {accepted} or a class whose `render` returns "
+                "`orjson.dumps(...)`; on one that yields, `StreamingResponse` or `EventSourceResponse`",
             )
         assert name is not None
         return name
@@ -861,10 +872,10 @@ class Scanner(Frontends):
     def program(self, kept: list[ast.stmt]) -> WebProgram:
         apps = self.mounted_apps()
         specs: list[RouteSpec] = []
+        with self.errors.within():
+            runtime_slots(apps)
         for index, app in enumerate(apps):
             app.index, app.first = index, len(specs)
-            for key in app.runtime:
-                setattr(app, key, runtime_marker(index, key))
             router = self.routers[app.variable]
             for p in router.pending:
                 if not p.path:
@@ -923,7 +934,7 @@ def collect_web(
     with errors.within():
         lower_state(program)
     errors.abort_if_errors()
-    errors.shown.update(SHOWN)
+    errors.shown.update(SHOWN | scanner.startup.names)
     rewrite_program(program, errors)
     tree.body = lower_program(program, errors)
     errors.abort_if_errors()

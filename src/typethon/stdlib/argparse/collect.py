@@ -8,7 +8,15 @@ from typing import TypeVar
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.middle.system import dotted
-from typethon.syntax.astutil import assigned_name, is_number, named, own_statements, placed, string_literal
+from typethon.syntax.astutil import (
+    assigned_name,
+    functions_by_name,
+    is_number,
+    named,
+    own_statements,
+    placed,
+    string_literal,
+)
 from typethon.validate.class_shape import constant, members
 
 CONV_STR, CONV_INT, CONV_FLOAT, CONV_PATH, CONV_FUNC = range(5)
@@ -29,10 +37,12 @@ FORMATTERS = (
 )
 ACTIONS = ("store", "store_const", "store_true", "store_false", "append", "count", "help", "version")
 CONSTANTS = ("SUPPRESS", "OPTIONAL", "ZERO_OR_MORE", "ONE_OR_MORE")
-CONSUMERS = ("parse_args", "parse_known_args", "error", "print_help", "print_usage", "format_help", "format_usage")
+CONSUMERS = ("parse_args", "parse_known_args", "error", "exit")
+CONSUMERS += ("print_help", "print_usage", "format_help", "format_usage")
 PARSER_METHODS = ("add_argument", "add_argument_group", "add_mutually_exclusive_group", "add_subparsers")
 PARSER_METHODS += ("set_defaults",)
 DONE = object()
+Function = ast.FunctionDef | ast.AsyncFunctionDef
 PLAIN: dict[str, object] = {"color": False} if sys.version_info >= (3, 14) else {}
 
 
@@ -62,7 +72,7 @@ class Collected:
     types: dict[int, TypeSpec] = field(default_factory=dict)
     envs: dict[int, dict[str, Node]] = field(default_factory=dict)
     factories: dict[str, Node] = field(default_factory=dict)
-    removed: list[ast.FunctionDef] = field(default_factory=list)
+    removed: list[Function] = field(default_factory=list)
     sites: dict[int, ast.Call] = field(default_factory=dict)
 
 
@@ -311,7 +321,7 @@ class Collector:
             return None if base is None else self.method(base, func.attr, e)
         return None
 
-    def setup(self, stmt: ast.stmt, env: dict[str, Node], factory: ast.FunctionDef | None) -> bool:
+    def setup(self, stmt: ast.stmt, env: dict[str, Node], factory: Function | None) -> bool:
         if isinstance(stmt, ast.Assign | ast.AnnAssign):
             name = assigned_name(stmt)
             made = None if name is None or stmt.value is None else self.evaluate(stmt.value, env)
@@ -319,7 +329,7 @@ class Collector:
                 env[name] = made
             return isinstance(made, Node)
         if isinstance(stmt, ast.Expr):
-            return self.evaluate(stmt.value, env) is DONE
+            return self.evaluate(stmt.value, env) is not None
         if isinstance(stmt, ast.Return) and factory is not None and isinstance(stmt.value, ast.Name):
             node = env.get(stmt.value.id)
             if node is not None:
@@ -327,10 +337,10 @@ class Collector:
             return node is not None
         return False
 
-    def scan(self, body: list[ast.stmt], env: dict[str, Node], factory: ast.FunctionDef | None) -> list[ast.stmt]:
+    def scan(self, body: list[ast.stmt], env: dict[str, Node], factory: Function | None) -> list[ast.stmt]:
         return [stmt for stmt in body if not self.setup(stmt, env, factory)]
 
-    def function(self, function: ast.FunctionDef) -> None:
+    def function(self, function: Function) -> None:
         env: dict[str, Node] = {}
         body = own_statements(function)
         kept = self.scan(body, env, function)
@@ -342,16 +352,16 @@ class Collector:
         elif len(kept) != len(body):
             function.body = kept or [placed(ast.Pass(), function)]
 
-    def builds(self, function: ast.FunctionDef) -> bool:
+    def builds(self, function: Function) -> bool:
         return any(isinstance(n, ast.Call) and is_argparse(n.func, "ArgumentParser") for n in ast.walk(function))
 
     def collect(self) -> Collected:
-        functions = list(members(self.tree).values())
+        functions = list(functions_by_name(self.tree.body).values())
         building = [f for f in functions if self.builds(f)]
         for function in building:
             self.function(function)
         env: dict[str, Node] = {}
-        self.tree.body = [s for s in self.tree.body if isinstance(s, ast.FunctionDef) or not self.setup(s, env, None)]
+        self.tree.body = [s for s in self.tree.body if s in functions or not self.setup(s, env, None)]
         self.found.envs[id(self.tree)] = env
         for function in functions:
             if function not in building:

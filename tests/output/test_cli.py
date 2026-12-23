@@ -88,7 +88,7 @@ def test_explain_without_a_code_lists_every_code_with_its_first_sentence(capsys:
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == len(Code)
     assert lines[0] == f"invalid-syntax            {summary(Code.INVALID_SYNTAX)}"
-    assert lines[4] == "invalid-entry-point       A program runs `def main() -> None`."
+    assert lines[4] == "invalid-entry-point       A program with `def main() -> None` runs it."
 
 
 def test_explain_rejects_an_unknown_code(capsys: pytest.CaptureFixture[str]) -> None:

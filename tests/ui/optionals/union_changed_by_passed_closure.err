@@ -1,0 +1,8 @@
+error[unsupported-operator]: this value may be any of Named | Sized
+  --> union_changed_by_passed_closure.py:29:15
+   |
+29 |         print(shape.name)
+   |               ^^^^^^^^^^
+   = help: test `isinstance(..., Named)` or `isinstance(..., Sized)` first, which narrows the value to that type
+
+1 error

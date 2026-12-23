@@ -12,6 +12,7 @@ from typethon.middle.types import (
     BUILTIN_CLASSES,
     FLOAT,
     INT,
+    JSONV,
     NONE,
     STR,
     ClassT,
@@ -24,6 +25,7 @@ from typethon.middle.types import (
     TupleT,
     Type,
     UnionT,
+    number_pairs,
     present,
     runtime_class,
     runtime_lineage,
@@ -31,6 +33,7 @@ from typethon.middle.types import (
     union_member,
 )
 from typethon.syntax.astutil import source_text, tree_text
+from typethon.typeck.any_values import EXCLUDED, HELD, KIND_TYPES, TABLES
 from typethon.typeck.context import CheckContext, Narrowed
 from typethon.typeck.narrow import narrowed_to
 
@@ -39,6 +42,8 @@ ABSENT: Ctor = ("none", None)
 PRESENT: Ctor = ("some", None)
 TUPLE: Ctor = ("tuple", None)
 LITERALS = (INT, STR, FLOAT)
+NULL: Ctor = ("kind", "None")
+KINDS: list[Ctor] = [NULL, *(("kind", name) for name in KIND_TYPES)]
 
 
 @dataclass(frozen=True)
@@ -53,6 +58,8 @@ Row = list[Pat]
 
 
 def single(t: Type) -> list[Ctor] | None:
+    if t == JSONV:
+        return KINDS
     if isinstance(t, ClassT):
         return [("class", t.name)]
     if isinstance(t, UnionT):
@@ -85,6 +92,8 @@ class Space:
     def fields(self, t: Type, c: Ctor) -> list[Type]:
         if c == PRESENT and isinstance(t, OptT):
             return [t.inner]
+        if c[0] == "kind":
+            return [KIND_TYPES[str(c[1])]] if c != NULL and c[1] not in TABLES else []
         if c[0] == "class":
             return list(self.classes[str(c[1])].fields.values())
         if c[0] == "variant" and isinstance(t, UnionT):
@@ -95,7 +104,7 @@ class Space:
         if p.ctor is None:
             return "_"
         kind, value = p.ctor
-        if isinstance(t, OptT | UnionT) and kind in ("some", "variant"):
+        if isinstance(t, OptT | UnionT | ClassT) and kind in ("some", "variant", "kind"):
             return self.shown_held(p, t)
         if kind == "member" and isinstance(t, EnumT):
             return f"{t.name}.{value}"
@@ -108,7 +117,13 @@ class Space:
             return f"({', '.join(items)}{',' if len(items) == 1 else ''})"
         return "None" if kind == "none" else str(value)
 
-    def shown_held(self, p: Pat, t: OptT | UnionT) -> str:
+    def shown_kind(self, p: Pat, name: str) -> str:
+        value = "" if p.args in ((), (WILD,)) else self.shown(p.args[0], KIND_TYPES[name])
+        return name if name == "None" else f"{name}({value})"
+
+    def shown_held(self, p: Pat, t: OptT | UnionT | ClassT) -> str:
+        if isinstance(t, ClassT):
+            return self.shown_kind(p, str(p.ctor[1] if p.ctor else "None"))
         if isinstance(t, OptT):
             return self.shown(p.args[0], t.inner)
         member = t.members[int(str(p.ctor[1] if p.ctor else 0))]
@@ -183,7 +198,19 @@ def missing(rows: list[Row], types: list[Type], space: Space) -> Row | None:
     return [head, *found]
 
 
+def kinds_left(rows: list[Row], key: str, space: Space) -> Narrowed:
+    found = [(c, Pat(c, (WILD,) * len(space.fields(JSONV, c)))) for c in KINDS]
+    left = [str(c[1]) for c, p in found if useful(rows, [p], [JSONV], space)]
+    gone: Narrowed = {f"{key}{EXCLUDED}{name}": NONE for name in TABLES if name not in left}
+    if left == ["int", "bool"]:
+        left = ["int"]
+    known = len(left) == 1 and left != ["None"]
+    return {**gone, f"{key}{HELD}": KIND_TYPES[left[0]]} if known else gone
+
+
 def reaching(rows: list[Row], t: Type, key: str, space: Space) -> Narrowed:
+    if t == JSONV:
+        return kinds_left(rows, key, space)
     union = present(t)
     if not isinstance(union, UnionT):
         return {}
@@ -265,11 +292,17 @@ class Patterns(CheckContext):
             return inner(t)
         if narrows and self.in_tuple:
             raise on_tuple_item(p, f"this pattern tests which of {show(t)} the value holds")
-        return Pat(("variant", i), (inner(t.members[i]),))
+        fits = [k for k, m in enumerate(t.members) if narrows and cls in runtime_lineage(m)] or [i]
+        pats = [Pat(("variant", k), (inner(t.members[k]),)) for k in fits]
+        return pats[0] if len(pats) == 1 else Pat(alts=tuple(pats))
 
     def pattern_MatchSingleton(self, p: ast.MatchSingleton, t: Type) -> Pat:
         if p.value is None and isinstance(t, OptT):
             return Pat(ABSENT)
+        union = present(t)
+        mixed = p.value is not None and isinstance(union, UnionT) and bool(number_pairs(union))
+        if t == JSONV or mixed:
+            return self.null_pattern(p, "an `Any`" if t == JSONV else show(t))
         return self.within(p, t, partial(self.singleton, p, t), "bool")
 
     def singleton(self, p: ast.MatchSingleton, t: Type, inner: Type) -> Pat:
@@ -279,10 +312,22 @@ class Patterns(CheckContext):
 
     def pattern_MatchValue(self, p: ast.MatchValue, t: Type) -> Pat:
         hint = present(t)
-        found = self.expr(p.value, None if isinstance(hint, UnionT) else hint, Mode.READ)
+        found = self.expr(p.value, None if isinstance(hint, UnionT) or hint == JSONV else hint, Mode.READ)
         return self.within(p, t, partial(self.literal, p, t, found), runtime_class(found))
 
+    def null_pattern(self, p: ast.MatchSingleton, subject: str) -> Pat:
+        if p.value is None:
+            return Pat(NULL)
+        raise error_at(
+            p,
+            Code.UNSUPPORTED_SYNTAX,
+            f"`case {p.value}` on {subject} is not supported yet, as `1 == True` would match it too",
+            help_only("match `bool(flag)` and test `flag`"),
+        )
+
     def literal(self, p: ast.MatchValue, t: Type, found: Type, inner: Type) -> Pat:
+        if inner == JSONV and found in LITERALS:
+            return Pat(("kind", runtime_class(found)), (Pat(("value", source_text(p.value))),))
         if found != inner or (inner not in LITERALS and not isinstance(inner, EnumT)):
             raise mismatched(p, f"a pattern of type {show(found)}", t)
         if isinstance(inner, EnumT) and isinstance(p.value, ast.Attribute):
@@ -290,6 +335,13 @@ class Patterns(CheckContext):
         return Pat(("value", source_text(p.value)))
 
     def pattern_MatchSequence(self, p: ast.MatchSequence, t: Type) -> Pat:
+        if t == JSONV:
+            raise error_at(
+                p,
+                Code.UNSUPPORTED_SYNTAX,
+                "a sequence pattern on an `Any` is not supported yet",
+                help_only("match `list()` and read the items in the case"),
+            )
         return self.within(p, t, partial(self.sequence, p, t), "tuple", True)
 
     def sequence(self, p: ast.MatchSequence, t: Type, inner: Type) -> Pat:
@@ -323,9 +375,16 @@ class Patterns(CheckContext):
             given[name] = self.pattern(item, declared[name])
         return given
 
+    def kind_pattern(self, p: ast.MatchClass, cls: str) -> Pat:
+        whole = self.pattern(p.patterns[0], KIND_TYPES[cls]) if p.patterns else WILD
+        exact = Pat(("kind", cls), () if cls in TABLES else (whole,))
+        return Pat(alts=(exact, Pat(("kind", "bool"), (WILD,)))) if cls == "int" and whole == WILD else exact
+
     def class_pattern(self, p: ast.MatchClass, cls: str, t: Type, inner: Type) -> Pat:
         space = Space(self.enums, self.classes)
         if cls in BUILTIN_CLASSES:
+            if inner == JSONV and cls in KIND_TYPES:
+                return self.kind_pattern(p, cls)
             if cls not in runtime_lineage(inner):
                 raise mismatched(p, f"`{cls}()`", t)
             return self.pattern(p.patterns[0], inner) if p.patterns else WILD

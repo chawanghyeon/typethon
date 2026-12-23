@@ -1,0 +1,8 @@
+error[invalid-return-type]: `stop` must never return, but it can reach its end
+ --> no_return_may_end.py:4:1
+  |
+4 | def stop(code: int) -> NoReturn:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: end every path in a `raise` or a call that never returns, or annotate the function `-> None`
+
+1 error

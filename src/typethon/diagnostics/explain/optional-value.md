@@ -1,6 +1,6 @@
 # optional-value
 
-A `T | None` value is used where a `T` is needed. Test it with `is not None` first, which narrows it to `T`, as mypy and pyright narrow it.
+A `T | None` value is used where a `T` is needed. Test it with `is not None` first, which narrows it to `T`, as mypy and pyright narrow it. `if x is None: fail("...")` narrows it too when `fail` is annotated `-> NoReturn`.
 
 ## Rejected
 

@@ -4,8 +4,12 @@ from typethon.middle.regex_compile import Regex
 UNICODE_TABLES = "tt_re_unicode_tables"
 
 
-def code_table(regex: Regex, name: str = "code") -> str:
-    return f"static const int32_t {name}[] = {{{', '.join(map(str, regex.code))}}};"
+def words_table(name: str, words: tuple[int, ...]) -> str:
+    return f"static const int32_t {name}[] = {{{', '.join(map(str, words))}}};"
+
+
+def code_table(regex: Regex) -> str:
+    return words_table("code", regex.code)
 
 
 def flat(prop: str) -> str:

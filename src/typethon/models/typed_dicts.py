@@ -20,6 +20,7 @@ from typethon.middle.typed_keys import (
     POP_OR,
     PREFIX,
     PUT,
+    SET,
     UPDATE,
     VALUES,
     TypedDecl,
@@ -369,6 +370,16 @@ class Writer:
         text.append(method(f"{ITEMS}(self) -> Iterator[tuple[str, {value}]]", items))
         return text
 
+    def setter(self, name: str, keys: list[TypedKey]) -> str:
+        names = [k.name for k in keys]
+        given = [n if names.count(n) == 1 and n != "self" else f"{n}_{i}" for i, n in enumerate(names)]
+        params = [MUTABLE, *(f"{p}: {parameter_type(self.cores[k.name])}" for p, k in zip(given, keys, strict=True))]
+        body = [
+            f"self.{k.name} = {p}" if k.required else f"self.{PUT}{k.name}({p})"
+            for p, k in zip(given, keys, strict=True)
+        ]
+        return method(f"{name}({', '.join(params)}) -> None", body or ["return"])
+
     def merged(self) -> list[str]:
         lines: list[str] = []
         for k in self.decl.keys:
@@ -379,6 +390,12 @@ class Writer:
         return lines
 
 
+def methods_at(node: ast.ClassDef, texts: list[str]) -> list[ast.stmt]:
+    methods = ast.parse("\n\n".join(texts)).body
+    hide_locals(ast.Module(methods, []))
+    return [located(n, node) for n in methods]
+
+
 def lowered_class(node: ast.ClassDef, shape: Shape) -> None:
     body: list[ast.stmt] = []
     for name, core, required, _ in shape.raw:
@@ -387,9 +404,7 @@ def lowered_class(node: ast.ClassDef, shape: Shape) -> None:
             annotation = ast.BinOp(annotation, ast.BitOr(), ast.Constant(None))
         body.append(ast.AnnAssign(ast.Name(name, ast.Store()), annotation, None if required else ast.Constant(None), 1))
     body += ast.parse(f"{ORDER}: int").body
-    methods = ast.parse("\n\n".join(Writer(shape.decl, shape.raw).texts())).body
-    hide_locals(ast.Module(methods, []))
-    node.body = [located(n, node) for n in [*body, *methods]]
+    node.body = [*(located(n, node) for n in body), *methods_at(node, Writer(shape.decl, shape.raw).texts())]
     node.bases, node.keywords = [], []
     node.decorator_list = [located(ast.parse("dataclass(kw_only=True)", mode="eval").body, node)]
 
@@ -402,6 +417,7 @@ def add_support(tree: ast.Module, first: ast.stmt) -> None:
 class Rewrites(ast.NodeTransformer):
     def __init__(self, decls: dict[str, TypedDecl], keyed: dict[Span, str], errors: Diagnostics) -> None:
         self.decls, self.keyed, self.errors = decls, keyed, errors
+        self.setters: dict[tuple[str, str], list[TypedKey]] = {}
 
     def decl_at(self, node: ast.AST) -> TypedDecl | None:
         name = self.keyed.get(span_of(node))
@@ -478,24 +494,22 @@ class Rewrites(ast.NodeTransformer):
         self.generic_visit(node)
         return node
 
-    def updates(self, node: ast.Expr, call: ast.Call, decl: TypedDecl) -> list[ast.stmt]:
+    def updates(self, node: ast.Expr, call: ast.Call, decl: TypedDecl) -> ast.stmt | list[ast.stmt]:
         assert isinstance(call.func, ast.Attribute) and isinstance(call.args[0], ast.Dict)
-        if not isinstance(call.func.value, ast.Name | ast.Attribute):
-            with self.errors.within():
-                message = "`update` with a display is one assignment for each key, so it needs a variable or a field"
-                raise error_at(call, Code.UNSUPPORTED_SYNTAX, message, help_only("bind the value to a name first"))
-            return [node]
-        found: list[ast.stmt] = []
-        for key, value in zip(call.args[0].keys, call.args[0].values, strict=True):
-            entry = decl.get(string_literal(key) or "") if key is not None else None
-            assert key is not None and entry is not None
-            base = copy.deepcopy(call.func.value)
-            if entry.required:
-                target = self.field(self.visit(base), entry.name, ast.Store(), key)
-                found.append(placed(ast.Assign([target], self.visit(value)), node))
-            else:
-                found.append(self.call_statement(node, base, f"{PUT}{entry.name}", [self.visit(value)]))
-        return found
+        base, display = call.func.value, call.args[0]
+        keys = [key for key in (key_in(decl, k) for k in display.keys if k is not None) if key is not None]
+        if not (isinstance(base, ast.Name) and keys and all(map(steady, display.values[1:]))):
+            name = SET + "_".join(str(key.digit) for key in keys)
+            self.setters[decl.name, name] = keys
+            return self.call_statement(node, base, name, [self.visit(value) for value in display.values])
+        pairs = zip(keys, display.values, strict=True)
+        return [self.stored(node, copy.deepcopy(base), key, value) for key, value in pairs]
+
+    def stored(self, node: ast.Expr, base: ast.expr, key: TypedKey, value: ast.expr) -> ast.stmt:
+        if not key.required:
+            return self.call_statement(node, base, f"{PUT}{key.name}", [self.visit(value)])
+        target = self.field(self.visit(base), key.name, ast.Store(), node)
+        return placed(ast.Assign([target], self.visit(value)), node)
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
@@ -558,11 +572,24 @@ def known_key(text: str, at: ast.AST, decl: TypedDecl) -> TypedKey:
     )
 
 
+def steady(value: ast.expr) -> bool:
+    return isinstance(value, ast.Name | ast.Constant)
+
+
 def display_call(node: ast.Dict, decl: TypedDecl) -> ast.Call:
     pairs = [(string_literal(k) or "", k, v) for k, v in zip(node.keys, node.values, strict=True) if k is not None]
     keywords = [placed(ast.keyword(text, v), k) for text, k, v in pairs]
     call = placed(ast.Call(placed(ast.Name(decl.name, ast.Load()), node), [], keywords), node)
     return with_order(call, decl)
+
+
+def add_setters(
+    classes: Iterable[ast.ClassDef], shapes: dict[str, Shape], setters: dict[tuple[str, str], list[TypedKey]]
+) -> None:
+    for node in classes:
+        writer = Writer(shapes[node.name].decl, shapes[node.name].raw)
+        texts = [writer.setter(name, keys) for (owner, name), keys in setters.items() if owner == node.name]
+        node.body += methods_at(node, texts)
 
 
 def lower_typed_dicts(tree: ast.Module, errors: Diagnostics, keyed: dict[Span, str]) -> dict[str, TypedDecl]:
@@ -587,7 +614,9 @@ def lower_typed_dicts(tree: ast.Module, errors: Diagnostics, keyed: dict[Span, s
         lowered_class(node, shapes[node.name])
     add_support(tree, classes[0])
     decls = {name: shape.decl for name, shape in shapes.items()}
-    Rewrites(decls, keyed, errors).visit(tree)
+    rewrites = Rewrites(decls, keyed, errors)
+    rewrites.visit(tree)
+    add_setters(classes, shapes, rewrites.setters)
     if len(errors.found) > before:
         raise errors.failure()
     return decls

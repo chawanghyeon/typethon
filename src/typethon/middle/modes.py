@@ -10,6 +10,7 @@ from typethon.middle.web_model import hook_names
 
 KEPT = SPECIAL.keys() - {"__getitem__", "__call__"}
 Site = tuple[str, Span]
+Slot = tuple[str, str]
 
 
 @dataclass
@@ -25,6 +26,7 @@ class Wanted:
     reread: set[Span] = field(default_factory=set)
     shared: set[tuple[str, str]] = field(default_factory=set)
     broken: set[str] = field(default_factory=set)
+    handed: dict[Slot, set[Slot]] = field(default_factory=dict)
 
     def add(self, other: "Wanted") -> None:
         for name in vars(self):
@@ -44,6 +46,7 @@ class Modes:
     borrowing: set[tuple[str, str]] = field(default_factory=set)
     owning: set[tuple[str, str]] = field(default_factory=set)
     reread: set[Span] = field(default_factory=set)
+    computed: set[Span] = field(default_factory=set)
     moved: set[Span] = field(default_factory=set)
     loose: set[Span] = field(default_factory=set)
     reshaped: set[str] = field(default_factory=set)
@@ -59,6 +62,8 @@ class Modes:
     keyed: dict[Span, str] = field(default_factory=dict)
     tables: dict[str, Type] = field(default_factory=dict)
     arguments: dict[tuple[str, str], Type] = field(default_factory=dict)
+    retried: set[Slot] = field(default_factory=set)
+    relying: dict[str, str] = field(default_factory=dict)
 
     def widen(self, func: str, t: Type) -> None:
         self.returns[func] = t
@@ -121,6 +126,9 @@ class Modes:
         for func, i in wanted.passed:
             self.keep(prog.funcs[func], i, prog)
         self.learn_modes(wanted, prog)
+        self.lend_on()
+        if self.state() == before:
+            self.retry(wanted.broken)
         if self.state() == before:
             broken = [prog.funcs[func].node for func in wanted.broken]
             self.lent |= {slot for slot in self.taking if slot[0] in wanted.broken}
@@ -133,8 +141,25 @@ class Modes:
             self.changing = {site: func for site, func in self.changing.items() if written_name(func) not in self.fixed}
         return self.state() != before
 
+    def rely(self, func: str, lender: str | None) -> None:
+        self.refuse(func)
+        if lender is not None and lender not in self.lending:
+            self.relying[func] = lender
+
+    def lend_on(self) -> None:
+        for func in [name for name, lender in self.relying.items() if lender in self.lending - self.refused]:
+            del self.relying[func]
+            self.refused.discard(func)
+
+    def retry(self, broken: set[str]) -> None:
+        taken = {slot for slot, mode in self.inferred.items() if mode is Mode.OWN and slot[0] in broken}
+        for slot in taken - self.retried:
+            del self.inferred[slot]
+        self.retried |= taken
+
     def learn_modes(self, wanted: Wanted, prog: Program) -> None:
-        for (func, name), mode in wanted.modes.items():
+        pending = list(wanted.modes.items())
+        for (func, name), mode in pending:
             if mode is Mode.OWN and (func, name) in self.kept and func not in self.refused:
                 self.refuse(func)
                 continue
@@ -142,7 +167,12 @@ class Modes:
             param = next((p for p in prog.funcs[func].params if p.name in keys), None)
             if param is not None and self.may_take(func, param, mode):
                 for related in relatives(func, prog):
-                    self.inferred[related, param.name] = mode
+                    self.infer((related, param.name), mode, wanted, pending)
+
+    def infer(self, slot: Slot, mode: Mode, wanted: Wanted, pending: list[tuple[Slot, Mode]]) -> None:
+        if self.inferred.get(slot) is not mode and mode is Mode.INOUT:
+            pending += [(giver, mode) for giver in sorted(wanted.handed.get(slot, ())) if giver not in wanted.modes]
+        self.inferred[slot] = mode
 
     def state(self) -> list[object]:
         return [type(held)(held) for held in vars(self).values()]

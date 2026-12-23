@@ -91,7 +91,7 @@ FLOATS = [
 def run_harness(tmp_path: Path, mode: str, text: str) -> str:
     exe = tmp_path / "json_harness"
     if not exe.exists():
-        code = harness_c([*json_prelude(), HARNESS], {"repr"})
+        code = harness_c([*json_prelude(detailed=False), HARNESS], {"repr"})
         driver.compile_c(code, tmp_path / "json_harness.c", [*driver.C_FLAGS, *driver.SANITIZE_FLAGS], exe)
     done = subprocess.run([str(exe)], input=(mode + text).encode(), check=False, capture_output=True, timeout=60)
     assert done.returncode == 0, done.stderr.decode()

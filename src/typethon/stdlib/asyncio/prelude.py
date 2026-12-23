@@ -1,6 +1,6 @@
 import re
 
-from typethon.middle.natives import Native, Natives
+from typethon.middle.natives import native_table
 from typethon.middle.types import BOOL, FLOAT, INT, NONE, SYNC_HANDLE, SYNC_NODE, CoroT, Type
 
 H, N, WAIT = SYNC_HANDLE, SYNC_NODE, CoroT("asyncio.sync", NONE)
@@ -24,7 +24,7 @@ SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {
     "limit_forever": ((H,), NONE),
     "limit_end": ((H,), BOOL),
 }
-NATIVES: Natives = {name: (Native(params, result, f"tt_{name}"),) for name, (params, result) in SIGNATURES.items()}
+NATIVES = native_table(SIGNATURES)
 PUSH, POP = "sync_push", "sync_pop"
 NAMES = (
     "AsyncioT",

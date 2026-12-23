@@ -7,6 +7,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.syntax.astutil import (
     assigning,
+    decorated_by,
     field_name,
     in_order,
     is_moded,
@@ -178,18 +179,11 @@ def read_decorators(item: ast.FunctionDef, markers: Markers) -> tuple[bool, bool
     return abstract, override
 
 
-def is_property(item: ast.FunctionDef) -> bool:
-    return any(named(d, ("property",)) for d in item.decorator_list)
-
-
 def property_getter(node: ast.ClassDef, item: ast.FunctionDef, owner: ast.expr) -> ast.FunctionDef | None:
     if not named(owner, (item.name,)):
         return None
-    before = node.body[: node.body.index(item)]
-    return next(
-        (m for m in before if isinstance(m, ast.FunctionDef) and m.name == item.name and is_property(m)),
-        None,
-    )
+    before = [m for m in node.body[: node.body.index(item)] if isinstance(m, ast.FunctionDef)]
+    return next((m for m in before if m.name == item.name and decorated_by(m, "property")), None)
 
 
 def check_setter(item: ast.FunctionDef, getter: ast.FunctionDef) -> None:
@@ -277,7 +271,7 @@ def hides_setter(node: ast.ClassDef, inherited: set[str]) -> None:
     own = members(node)
     for item in own.values():
         setter = SETTER + item.name
-        if is_property(item) and setter in inherited and setter not in own:
+        if decorated_by(item, "property") and setter in inherited and setter not in own:
             raise error_at(
                 item,
                 Code.INVALID_CLASS_DEFINITION,

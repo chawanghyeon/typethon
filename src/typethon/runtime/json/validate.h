@@ -294,6 +294,12 @@ static bool tt_json_read_int(tt_json *node, int64_t *out, tt_errors *e, const tt
     return true;
 }
 
+static bool tt_v_past_int(const tt_json *node, bool text) {
+    int64_t v;
+    if (node->kind == TT_JSON_STR) return !text && tt_v_text_int(node->ptr, node->len, &v) == TT_PI_BIG;
+    return node->kind == TT_JSON_INT && node->big;
+}
+
 static bool tt_v_rust_float(const char *s, int64_t n, double *out) {
     int64_t i = 0;
     bool neg = n > 0 && s[0] == '-';
@@ -508,7 +514,7 @@ static bool tt_v_check_items(const tt_cons *c, int64_t n, const char *what, tt_j
     bool few = c->min_len >= 0 && n < c->min_len;
     if (!few && !(c->max_len >= 0 && n > c->max_len)) return true;
     int64_t limit = few ? c->min_len : c->max_len;
-    bool stopped = !few && strcmp(what, "Set") == 0;
+    bool stopped = !few && (strcmp(what, "Set") == 0 || strcmp(what, "Dictionary") == 0);
     char count[24], actual[24];
     snprintf(count, sizeof count, "%lld", (long long)n);
     snprintf(actual, sizeof actual, "%s", stopped ? "null" : count);

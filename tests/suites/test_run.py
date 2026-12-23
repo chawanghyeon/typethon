@@ -5,6 +5,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -15,14 +16,14 @@ from support.native import (
     PROGRAMS,
     TIMEOUT,
     build_extension,
+    build_program,
     expected_output,
     run_as_module,
     run_cpython,
     run_importing,
     run_native,
+    runs_as_cpython,
 )
-
-from typethon import driver
 
 
 @pytest.mark.parametrize("sanitize", [True, False], ids=["sanitized", "release"])
@@ -299,9 +300,7 @@ PRINTING = f"\ndef main() -> None:\n    for i in range(200000):\n        print(i
 
 
 def built(tmp_path: Path, source: str = PRINTING) -> Path:
-    exe = tmp_path / "prog"
-    driver.build(source, exe, sanitize=False, count_allocs=False)
-    return exe
+    return build_program(source, tmp_path, sanitize=False)
 
 
 NEAR_MISSES = f"""
@@ -327,6 +326,63 @@ def test_running_out_of_memory_panics_without_a_line(tmp_path: Path) -> None:
     exe = built(tmp_path, GROWING)
     got = subprocess.run([exe], capture_output=True, text=True, preexec_fn=limit, timeout=TIMEOUT, check=False)
     assert (got.returncode, got.stderr) == (101, "panic: out of memory\n")
+
+
+HASHED = f"""
+def main() -> None:
+    words = "the quick brown fox jumps over a lazy dog while extraordinarily longwinded sentences accumulate".split()
+    seen = set(words)
+    seen.add("")
+    print(seen)
+    print({{(w, len(w)) for w in words}})
+    print({{w.encode() for w in words}})
+{GUARD}"""
+
+
+@pytest.mark.parametrize("seed", ["0", "1234"])
+def test_a_hash_seed_gives_sets_of_text_the_order_of_cpython(
+    seed: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PYTHONHASHSEED", seed)
+    assert runs_as_cpython(HASHED, tmp_path) == 0
+
+
+def outputs(exe: Path, runs: int, limit: Callable[[], None] | None = None) -> set[str]:
+    done = [
+        subprocess.run([exe], capture_output=True, text=True, preexec_fn=limit, timeout=TIMEOUT, check=True)
+        for _ in range(runs)
+    ]
+    return {p.stdout for p in done}
+
+
+def test_text_is_hashed_with_another_key_in_each_process(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("PYTHONHASHSEED", raising=False)
+    assert len(outputs(built(tmp_path, HASHED), 4)) > 1
+
+
+NO_DESCRIPTOR_LEFT = f"""
+import tempfile
+from pathlib import Path
+
+
+def made() -> str:
+    try:
+        with open("/dev/null") as held:
+            return held.read() + made()
+    except OSError:
+        return tempfile.mkdtemp()
+
+
+def main() -> None:
+    folder = made()
+    Path(folder).rmdir()
+    print(folder)
+{GUARD}"""
+
+
+def test_a_temporary_name_is_random_when_no_descriptor_is_left(tmp_path: Path) -> None:
+    limit = functools.partial(resource.setrlimit, resource.RLIMIT_NOFILE, (32, 32))
+    assert len(outputs(built(tmp_path, NO_DESCRIPTOR_LEFT), 2, limit)) == 2
 
 
 def test_a_substring_search_takes_linear_time(tmp_path: Path) -> None:
@@ -392,6 +448,39 @@ def test_an_exit_in_a_task_gives_its_code(tmp_path: Path) -> None:
     assert (got.returncode, got.stdout) == (3, "stopping\nmain cleans up\n")
 
 
+COPIES_BYTES = """
+import sys
+
+
+def main() -> None:
+    print("start")
+    sys.stdout.flush()
+    head = sys.stdin.buffer.read(3)
+    line = sys.stdin.buffer.readline()
+    rest = sys.stdin.buffer.read()
+    print(len(head), len(line), len(rest))
+    sys.stdout.flush()
+    print(sys.stdout.buffer.write(head), end="")
+    sys.stdout.flush()
+    sys.stdout.buffer.write(line)
+    sys.stdout.buffer.write(rest)
+    sys.stdout.buffer.flush()
+    sys.stderr.buffer.write(bytes([255, 10]))
+"""
+
+
+def test_the_buffers_of_the_standard_streams_carry_bytes(tmp_path: Path) -> None:
+    code = COPIES_BYTES + GUARD
+    exe = build_program(code, tmp_path)
+    given = b"\xff\x00\r\xfe\r\nlast\xc3"
+    got, want = (
+        subprocess.run(command, input=given, check=False, capture_output=True, timeout=TIMEOUT)
+        for command in ([str(exe)], [sys.executable, "-c", code])
+    )
+    assert (got.returncode, got.stdout, got.stderr) == (0, want.stdout, b"\xff\n")
+    assert want.returncode == 0
+
+
 INTERRUPTED = """
 import asyncio
 import sys
@@ -431,14 +520,44 @@ def interrupted(command: list[str], signals: int) -> tuple[int, str]:
 
 def test_an_interrupt_cancels_main_and_awaits_its_cleanup(tmp_path: Path) -> None:
     code = INTERRUPTED.replace("{cleanup}", "0")
-    exe = tmp_path / "prog"
-    driver.build(code, exe, sanitize=True, count_allocs=True)
-    got = interrupted([str(exe)], 1)
+    got = interrupted([str(build_program(code, tmp_path))], 1)
     assert got == (101, "ready\ncancelled\nclosed\n")
     assert got[1] == interrupted([sys.executable, "-c", code], 1)[1]
 
 
 def test_a_second_interrupt_ends_a_cleanup_that_waits(tmp_path: Path) -> None:
-    exe = tmp_path / "prog"
-    driver.build(INTERRUPTED.replace("{cleanup}", "10"), exe, sanitize=True, count_allocs=True)
+    exe = build_program(INTERRUPTED.replace("{cleanup}", "10"), tmp_path)
     assert interrupted([str(exe)], 2) == (101, "ready\ncancelled\n")
+
+
+ENDED_AT_ONCE = """
+import os
+import sys
+from typing import NoReturn
+
+
+def leave(status: int) -> NoReturn:
+    try:
+        os._exit(status)
+    finally:
+        print("cleanup")
+
+
+def main() -> None:
+    print("before")
+    sys.stdout.flush()
+    leave({status})
+"""
+
+
+@pytest.mark.parametrize(("status", "code"), [("7", 7), ("256 + 9", 9)])
+def test_os_exit_ends_the_process_without_cleanup(status: str, code: int, tmp_path: Path) -> None:
+    source = ENDED_AT_ONCE.replace("{status}", status) + GUARD
+    for got in (run_native(source, tmp_path), run_cpython(source)):
+        assert (got.returncode, got.stdout, got.stderr) == (code, "before\n", "")
+
+
+def test_a_system_exit_raised_with_a_number_gives_its_code(tmp_path: Path) -> None:
+    source = "def main() -> None:\n    raise SystemExit(2)\n" + GUARD
+    for got in (run_native(source, tmp_path), run_cpython(source)):
+        assert (got.returncode, got.stdout, got.stderr) == (2, "", "")

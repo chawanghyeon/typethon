@@ -1,6 +1,6 @@
 # borrowed-mutation
 
-The variable borrows a field or a list element, as a loop variable or `x = xs[0]` does, so a change through it would change the list in CPython but not here. Change the element through the list.
+A loop variable borrows its list element, so it takes no new value inside the loop: store the value in the list, or give it another name. A change in place, such as `row.append(0)` or `p.x = 1`, is accepted and reaches the list. A list that only borrows its items, as `[u for u in users if u.active]` does, takes no new items either, and a name holds either such a list or one that owns its items.
 
 ## Rejected
 

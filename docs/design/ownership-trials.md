@@ -1,12 +1,13 @@
 # Ownership trials
 
 The two rules hold: value semantics (a variable owns its value, assignment moves it) and exclusive access (a value
-borrowed as `inout` is reachable through one path only for the length of the borrow). Three real programs compile
-under them without a change, eight Python habits are rejected, and every rejected habit is either kept rejected for
+borrowed as `inout` is reachable through one path only for the length of the borrow). Three real programs compiled
+under them without a change, eight Python habits were rejected, and every rejected habit was either kept rejected for
 the same reason Rust rejects it, or accepted by extending borrows that already exist to local names. No program
-needed a garbage collector, reference counting or a new user-facing concept.
+needed a garbage collector, reference counting or a new user-facing concept. Later work accepted more of them: only
+case 6 is rejected today, and each other case says what holds now.
 
-## Programs that compile today
+## Programs that compiled without a change
 
 | program | test | what it exercises |
 |---|---|---|
@@ -14,9 +15,9 @@ needed a garbage collector, reference counting or a new user-facing concept.
 | stack machine | `tests/run/programs/stack_vm.py` | a list of instruction records read by index, a value stack, jumps |
 | recursive tree | `tests/run/programs/token_tree.py` | a class holding `list[Node]`, a recursive parser and a recursive sum |
 
-## Python habits the compiler rejects today
+## Python habits the compiler rejected
 
-Each case was run through `typethon check` on 2026-12-04; the error is the compiler's output.
+Each case was run through `typethon check` on 2026-12-04; the error is the compiler's output of that day.
 
 ### 1. Naming an element or a field
 
@@ -57,6 +58,9 @@ def name_of(p: Person) -> str:
 Decision: keep rejected; write `str(p.name)`, the copy CPython also accepts. Returning a borrow needs either Rust's lifetime elision (RFC 141) or
 Hylo's subscripts, and both add a rule for the reader of a signature. Revisit only if a benchmark shows the copy.
 
+Today: accepted. A `str`, which never changes, is copied, and a list, dict or object is lent to the caller, whose
+borrow the compiler learns from the `return`, so the signature gains no rule (`tests/run/ownership/lending_functions.py`).
+
 ### 4. Swapping or reordering elements that are not copied
 
 ```python
@@ -65,7 +69,7 @@ xs[0], xs[1] = xs[1], xs[0]
 
 `error: can only assign to a variable, a field or a list element`
 
-The temporary-variable version is rejected by case 1. Sorting a `list[str]` is impossible without copies today.
+The temporary-variable version was rejected by case 1, and sorting a `list[str]` was impossible without copies.
 
 Decision: accept. A tuple assignment whose two sides name the same two places compiles to a swap, and `pop(i)` and
 `insert(i, v)` move elements out and in. Rust provides `slice::swap`, `Vec::remove` and `Vec::insert` for the same
@@ -85,6 +89,9 @@ the call cannot be proven safe without lifetimes or reference counting. Rust pro
 handles (the `slotmap` crate) for the same structures. A search that can fail needs `int | None`, listed under
 missing features.
 
+Today: accepted. The call lends the element, as `fn find(&mut self) -> &mut Account` does in Rust, and `accts` cannot
+change until the last use of `acct`.
+
 ### 6. Changing the receiver inside its own argument
 
 ```python
@@ -96,6 +103,11 @@ stack.append(stack.pop() - 1)
 Decision: keep rejected; use a temporary. Rust rejects `v.push(v.pop().unwrap() - 1)` with E0499 (checked with
 rustc). Accepting it would require the receiver's address to be taken after the arguments run, and a receiver such
 as `xs[i]` moves when an argument grows `xs`.
+
+Today: accepted when the receiver, or any list, dict or object argument, is a variable or a field of one. Its address is
+taken after the later arguments ran (`in_order` of `mir/build_places.py`), and the call is rejected when one of them can
+give that variable or field another value, because CPython would still use the first. A `str` or another value that
+cannot change is copied before the call that changes what holds it. A receiver such as `xs[i]` stays rejected.
 
 ### 7. Methods
 
@@ -112,6 +124,9 @@ class Account:
 Decision: add methods with the parameter rules unchanged. `self` is a read borrow; `self: inout[Self]` and
 `self: own[Self]` change it, with `Self` from PEP 673. The mode is written, not inferred, as Rust (`&mut self`) and
 Swift (`mutating`) write it, so a change to a method body never changes its callers.
+
+Today: methods are in place, and a parameter or `self` written without a mode takes the one its body needs
+(`middle/modes.py`); a written mode is checked against the body.
 
 ### 8. Strings and dictionaries
 

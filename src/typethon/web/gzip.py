@@ -16,13 +16,6 @@ DEFAULT_EXCLUDED = [
 ]
 
 GZIP_PRELUDE = """
-def ttw__status_of(response: WebResponse) -> int:
-    code = response.status_code
-    if code is None:
-        return 200
-    return code
-
-
 def ttw__gzip_excluded(response: WebResponse, excluded: list[str]) -> bool:
     kind = response.headers.get_or("content-type", "")
     media = kind.split(";")[0].strip().lower()
@@ -43,15 +36,15 @@ def ttw__gzip_open(request: WebRequest, response: inout[WebResponse], minimum: i
 
 
 def ttw__gzip_apply(
-    request: WebRequest, response: inout[WebResponse], minimum: int, level: int, excluded: list[str]
+    request: WebRequest, response: inout[WebResponse], minimum: int, level: int, excluded: list[str], relayed: bool
 ) -> None:
-    skipped = "content-encoding" in response.headers or ttw__status_of(response) == 206
+    skipped = "content-encoding" in response.headers or response.status_code == 206
     if skipped or ttw__gzip_excluded(response, excluded):
         return
     if response.live:
         ttw__gzip_open(request, response, minimum, level)
         return
-    streamed = len(response.body) > 0 and "content-length" not in response.headers
+    streamed = len(response.body) > 0 and (relayed or "content-length" not in response.headers)
     if len(response.body) < minimum and not streamed:
         return
     zipped = "gzip" in request.headers.get_or("accept-encoding", "")
@@ -63,13 +56,15 @@ def ttw__gzip_apply(
         response.headers["content-encoding"] = "gzip"
         if not streamed:
             response.headers["content-length"] = str(len(response.body))
+        elif relayed:
+            del response.headers["content-length"]
 """
 
 
-def gzip_lines(head: str, following: str, minimum: int, level: int, excluded: list[str]) -> list[str]:
+def gzip_lines(head: str, following: str, options: tuple[str, str, str], relayed: bool) -> list[str]:
     return [
         head,
         f"    response = await {following}(request)",
-        f"    ttw__gzip_apply(request, response, {minimum}, {level}, {excluded!r})",
+        f"    ttw__gzip_apply(request, response, {', '.join(options)}, {relayed})",
         "    return response",
     ]

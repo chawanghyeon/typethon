@@ -1,0 +1,3 @@
+refused: `args` of this KeyError is not one text; read `str(e)`, the whole message
+KeyError ('name',) 'name'
+ValueError ('text',) text

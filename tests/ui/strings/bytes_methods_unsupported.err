@@ -3,14 +3,14 @@ error[unresolved-attribute]: `bytes` has no method `copy` in typethon
   |
 3 |     print(data.copy())
   |           ^^^^^^^^^
-  = help: it has count, decode, endswith, find, hex, index, isalnum, isalpha, isascii, isdigit, islower, isspace, isupper, join, lower, lstrip, removeprefix, removesuffix, replace, rfind, rindex, rsplit, rstrip, split, startswith, strip, upper
+  = help: it has capitalize, center, count, decode, endswith, expandtabs, find, hex, index, isalnum, isalpha, isascii, isdigit, islower, isspace, istitle, isupper, join, ljust, lower, lstrip, partition, removeprefix, removesuffix, replace, rfind, rindex, rjust, rpartition, rsplit, rstrip, split, splitlines, startswith, strip, swapcase, title, translate, upper, zfill
 
-error[unresolved-attribute]: `bytes` has no method `title` in typethon
+error[unresolved-attribute]: `bytes` has no method `casefold` in typethon
  --> bytes_methods_unsupported.py:4:11
   |
-4 |     print(data.title())
-  |           ^^^^^^^^^^
-  = help: it has count, decode, endswith, find, hex, index, isalnum, isalpha, isascii, isdigit, islower, isspace, isupper, join, lower, lstrip, removeprefix, removesuffix, replace, rfind, rindex, rsplit, rstrip, split, startswith, strip, upper
+4 |     print(data.casefold())
+  |           ^^^^^^^^^^^^^
+  = help: it has capitalize, center, count, decode, endswith, expandtabs, find, hex, index, isalnum, isalpha, isascii, isdigit, islower, isspace, istitle, isupper, join, ljust, lower, lstrip, partition, removeprefix, removesuffix, replace, rfind, rindex, rjust, rpartition, rsplit, rstrip, split, splitlines, startswith, strip, swapcase, title, translate, upper, zfill
 
 error[invalid-argument-type]: `join` of bytes takes a `list[bytes]`, not a generator
  --> bytes_methods_unsupported.py:5:20

@@ -3,6 +3,7 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.lowering.class_attributes import CONSTANT_ASSIGNED
+from typethon.middle.datetimes import zone_read
 from typethon.middle.program import INIT, Enumeration, Rewrite, Var
 from typethon.middle.types import (
     BYTES,
@@ -37,7 +38,6 @@ from typethon.syntax.astutil import access_path, int_literal, source_text, takes
 from typethon.typeck.assignments import partial_hint
 from typethon.typeck.context import CheckContext
 from typethon.typeck.operators import require_value
-from typethon.validate.markers import SETTER
 from typethon.validate.syntax import BUILTINS, Module, undefined
 
 CHANGED_IN_PLACE = {
@@ -58,6 +58,8 @@ class Places(CheckContext):
     partial: dict[str, tuple[ast.Name, ast.expr]]
 
     def is_variable_place(self, e: ast.expr) -> bool:
+        if self.opened(e):
+            return False
         return isinstance(e, ast.Name) or (
             isinstance(e, ast.Attribute | ast.Subscript) and self.place_base(e) is not None
         )
@@ -77,10 +79,14 @@ class Places(CheckContext):
     def computed(self, e: ast.Attribute | ast.Subscript, base: Type) -> bool:
         if isinstance(base, EnumT) or base in (UUID, ZONEINFO, INT, FLOAT, EXCEPTION) or self.is_path(base):
             return True
+        if zone_read(e, base):
+            return True
         thrown = isinstance(e, ast.Attribute) and self.exception_object(e, base)
         return thrown or self.getter(e, base) is not None
 
     def variable_place(self, e: ast.expr) -> Type | None:
+        if self.opened(e):
+            return None
         if isinstance(e, ast.Name):
             return self.place_type(e)
         if not isinstance(e, ast.Attribute | ast.Subscript) or (base := self.place_base(e)) is None:
@@ -167,8 +173,6 @@ class Places(CheckContext):
         if self.getter(e, base) is not None:
             constant = e.attr in self.module.attributes
             message = CONSTANT_ASSIGNED.format(name=e.attr) if constant else f"property `{e.attr}` has no setter"
-            if self.method_of(base, SETTER + e.attr) is not None:
-                message = f"property `{e.attr}` is set by a plain assignment, `obj.{e.attr} = value`"
             raise error_at(e, Code.INVALID_ASSIGNMENT, message)
         if e.attr not in fields:
             first = isinstance(e.ctx, ast.Store) and base.name in self.constructed
@@ -233,7 +237,7 @@ class Places(CheckContext):
                     Code.INVALID_ARGUMENT_TYPE,
                     f"`{source_text(keyed.func)}` with a key takes a list, got {show(base)}",
                 )
-            raise error_at(e, Code.INVALID_INDEX, f"only lists can be indexed, got {show(base)}")
+            raise error_at(e, Code.INVALID_INDEX, self.unindexed(base))
         if isinstance(e.slice, ast.Slice):
             raise error_at(
                 e,
@@ -242,6 +246,12 @@ class Places(CheckContext):
                 help_only("write `xs[a:b] = xs[a:b] + ys`"),
             )
         return self.list_item(base, e.slice)
+
+    def unindexed(self, base: Type) -> str:
+        if not isinstance(base, ClassT | DynT):
+            return f"{show(base)} has no items to read by an index or a key"
+        missing = "__getitem__" if self.method_of(base, "__getitem__") is None else "__setitem__"
+        return f"`{show(base)}` has no method `{missing}`"
 
     def list_item(self, t: ListT, index: ast.expr) -> Type:
         if self.expr(index, INT, Mode.READ) != INT:
@@ -305,7 +315,8 @@ class Places(CheckContext):
             return base if isinstance(e.slice, ast.Slice) else item_type(base) or base
         if takes_slice(e) and isinstance(base, ListT):
             self.index_bounds(e, "list")
-            return base if e in self.only_read or self.lends_slice(e, base) else copied_items(base, e, "`xs[a:b]`")
+            apart = e in self.only_read or e.value in self.opened_reads
+            return base if apart or self.lends_slice(e, base) else copied_items(base, e, "`xs[a:b]`")
         if takes_slice(e) and isinstance(base, TupleT):
             return self.tuple_slice(e, base)
         found = self.member_type(e, base)
@@ -348,17 +359,17 @@ class Places(CheckContext):
         return self.value_attribute(e, base)
 
     def value_attribute(self, e: ast.Attribute, base: Type) -> Type | None:
+        if zone_read(e, base):
+            return self.zone_attribute(e)
         if base in (UUID, ZONEINFO) and e.attr != "$zone":
             return self.uuid_attribute(e) if base == UUID else self.zone_attribute(e)
         if base == EXCEPTION or self.exception_object(e, base):
-            return self.exception_attribute(e)
+            return self.exception_attribute(e, base)
         return self.enum_attribute(e, base) if isinstance(base, EnumT) else self.number_attribute(e, base)
 
     def item_call(self, e: ast.Subscript, base: Type) -> Type:
-        if isinstance(e.slice, ast.Slice) or not isinstance(e.ctx, ast.Load):
-            raise error_at(
-                e, Code.INVALID_INDEX, "`__getitem__` reads one key; slices and `+=` on an item are not supported"
-            )
+        if isinstance(e.slice, ast.Slice):
+            raise error_at(e, Code.INVALID_INDEX, "`__getitem__` takes one key, not a slice")
         call, _ = self.operator_call(e, "__getitem__", e.value, [e.slice], base)
         self.fresh_subscripts.add(e)
         return self.rewrite_lent(e, call)

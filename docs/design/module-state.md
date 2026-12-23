@@ -1,11 +1,11 @@
 # Module state
 
-A module-level list, dict, set or object that nothing changes is a module value: built once before `main()` runs and
-lent to every function for reading, as `docs/reference/language.md` describes. This note is about the other half: a
-module-level value that handlers change. FastAPI's tutorial keeps `db: dict[int, Item] = {}` at module level and
+A module-level list, dict, set or object is a module value: built once before `main()` runs and
+lent to every function, as `docs/reference/language.md` describes. This note is about the values that handlers change. FastAPI's tutorial keeps `db: dict[int, Item] = {}` at module level and
 writes to it from each request handler. Option C is implemented for executables, in
 `mir/effects.py` and `mir/borrowck.py`, without a runtime flag: the compiler works out what each function reads and changes and
-rejects every case it cannot allow. The rest of this note is the comparison that was made before that.
+rejects every case it cannot allow. An extension module keeps option A: its module values are read-only. The rest of
+this note is the comparison that was made before that, so "today" in it means the time before option C.
 
 ## What the programs need
 
@@ -22,7 +22,7 @@ aliasing the ownership rules exist to prevent.
 
 ## Options
 
-### A. State stays out of globals (today)
+### A. State stays out of globals
 
 The store is an object that `main` or the framework creates and passes down as an `inout` parameter or a field of
 a class. The error says so (`pass it as an inout parameter, or keep it in an object`).

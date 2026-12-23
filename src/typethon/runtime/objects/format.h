@@ -256,15 +256,19 @@ static tt_str tt_fmt_cut(tt_str s, int64_t prec) {
 static tt_str tt_pad_around(tt_str s, const char *fill, int64_t fill_len, int64_t k, int64_t left, int64_t pad,
                             int line) {
     if (!tt_size_fits(s.len, pad, fill_len, line)) {
-        tt_drop_str(&s);
+        tt_drop_bytes(&s);
         return tt_no_str();
     }
-    tt_str r = tt_str_alloc(tt_size(s.len, pad, fill_len), s.chars + pad);
+    tt_str r = tt_str_try(tt_size(s.len, pad, fill_len), s.chars + pad, line);
+    if (!r.len) {
+        tt_drop_bytes(&s);
+        return r;
+    }
     int64_t at = tt_put(r.ptr, 0, s.ptr, k);
     for (int64_t i = 0; i < left; i++) at = tt_put(r.ptr, at, fill, fill_len);
     at = tt_put(r.ptr, at, s.ptr + k, s.len - k);
     for (int64_t i = left; i < pad; i++) at = tt_put(r.ptr, at, fill, fill_len);
-    tt_drop_str(&s);
+    tt_drop_bytes(&s);
     return r;
 }
 
@@ -290,12 +294,13 @@ static tt_str tt_str_justify(tt_str *s, int64_t width, tt_str *fill, char how, i
     return tt_pad_around(tt_copy_str(s), fill->ptr, fill->len, 0, left, pad, line);
 }
 
-static tt_str tt_str_zfill(tt_str *s, int64_t width, int line) {
-    int64_t n = tt_str_len(s);
+static tt_str tt_zero_fill(tt_str *s, int64_t n, int64_t width, int line) {
     if (n >= width) return tt_copy_str(s);
     int64_t k = s->len && (s->ptr[0] == '+' || s->ptr[0] == '-');
     return tt_pad_around(tt_copy_str(s), "0", 1, k, width - n, width - n, line);
 }
+
+static tt_str tt_str_zfill(tt_str *s, int64_t width, int line) { return tt_zero_fill(s, tt_str_len(s), width, line); }
 
 static void tt_print_str(tt_str *s) { tt_out_put(s->ptr, (size_t)s->len); }
 

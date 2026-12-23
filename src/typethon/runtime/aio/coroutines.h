@@ -154,6 +154,17 @@ static bool tt_poll_Ajoin(tt_Ajoin *j, tt_task *task) {
     return true;
 }
 
+static void tt_join_limit(tt_Ajoin *j, tt_sleep *limit, tt_task *task) {
+    if (limit->due != 0 || limit->expired) return;
+    if (tt_task_finished(&j->job->task)) {
+        tt_sleep_start(limit, 1e9);
+        return;
+    }
+    limit->entered = limit->expired = true;
+    limit->cancels = task->cancels++;
+    tt_task_cancel(&j->job->task);
+}
+
 static void tt_drop_Ajoin(tt_Ajoin *j) {
     if (!j->job) return;
     tt_task_cancel(&j->job->task);

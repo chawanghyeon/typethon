@@ -125,6 +125,7 @@ class Generics(Collector):
         generic, done = self.sibling_chosen(e, generic, params, given, got)
         if done is not None:
             return done
+        given[:] = [a if p.name in got else self.items_read(generic, a, p) for a, p in zip(given, params, strict=True)]
         for a, p in zip(given, params, strict=True):
             pattern = generic.patterns.get(p.name)
             if pattern is None:
@@ -148,6 +149,13 @@ class Generics(Collector):
             if p.mode is Mode.OWN and self.uses.get(a) is Mode.READ and immutable(p.type):
                 self.uses[a] = Mode.OWN
         return self.called(e, func)
+
+    def items_read(self, generic: Func, a: ast.expr, p: Param) -> ast.expr:
+        kind = abstract_name(generic.patterns.get(p.name))
+        if kind != "Iterable" and (kind != "Sequence" or generic.name not in self.errors.shown):
+            return a
+        held = self.held_by_library(a)
+        return a if held is a or (kind == "Sequence" and not isinstance(self.variable_place(held), ListT)) else held
 
     def sibling_chosen(
         self, e: ast.Call, generic: Func, params: list[Param], given: list[ast.expr], got: dict[str, Type]
@@ -277,7 +285,7 @@ class Generics(Collector):
         if got is None:
             return f"`{cls}` has no method `{name}`"
         self.settled(got, got.node)
-        if got.decorator != want.decorator or got.signature != want.signature:
+        if got.decorator != want.decorator or not got.stands_for(want):
             return f"`{cls}.{name}` does not take and return what `{proto}.{name}` does"
         return None
 

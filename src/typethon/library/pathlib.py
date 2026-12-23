@@ -183,20 +183,51 @@ def Path__is_symlink(p: Path) -> bool:
 
 
 def Path__samefile(p: Path, other: str) -> bool:
-    return ttfs__same(str(p), other)
+    return ttfs__samefile(str(p), other)
 
 
-def Path__read_text(p: Path, encoding: str | None = None) -> str:
+def Path__stat(p: Path, *, follow_symlinks: bool = True) -> _os_stat_result:
+    return _os_stat_result(str(p), follow_symlinks)
+
+
+def Path__lstat(p: Path) -> _os_stat_result:
+    return _os_stat_result(str(p), False)
+
+
+def line_ending(newline: str | None) -> str:
+    if newline is None or newline == "":
+        return "\n"
+    if newline != "\n" and newline != "\r" and newline != "\r\n":
+        raise ValueError(f"illegal newline value: {newline!r}")
+    return newline
+
+
+def decoded(raw: bytes, errors: str | None) -> str:
+    if errors is None or errors == "strict":
+        return raw.decode()
+    if errors == "ignore":
+        return raw.decode(errors="ignore")
+    if errors == "replace":
+        return raw.decode(errors="replace")
+    raise LookupError(f"unknown error handler name '{errors}'")
+
+
+def Path__read_text(p: Path, encoding: str | None = None, errors: str | None = None, newline: str | None = None) -> str:
     utf8(encoding)
-    with open(p) as f:
-        text = f.read()
+    line_ending(newline)
+    text = decoded(ttfs__read_bytes(str(p)), errors)
+    if newline is None and "\r" in text:
+        return text.replace("\r\n", "\n").replace("\r", "\n")
     return text
 
 
-def Path__write_text(p: Path, data: str, encoding: str | None = None) -> int:
+def Path__write_text(
+    p: Path, data: str, encoding: str | None = None, errors: str | None = None, newline: str | None = None
+) -> int:
     utf8(encoding)
+    end = line_ending(newline)
     with open(p, "w") as f:
-        f.write(data)
+        f.write(data if end == "\n" else data.replace("\n", end))
     return len(data)
 
 

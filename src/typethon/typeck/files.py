@@ -3,9 +3,9 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.program import Intrinsic
-from typethon.middle.types import BFILE, BYTES, FILE, INT, NONE, STR, ListT, Mode, Type
-from typethon.syntax.astutil import placed
-from typethon.typeck.byte_methods import ByteMethods
+from typethon.middle.types import BFILE, BOOL, BYTES, FILE, INT, NONE, STR, ListT, Mode, Type
+from typethon.syntax.astutil import constants_at, is_none, placed
+from typethon.typeck.byte_methods import ByteMethods, handler_number
 
 OPENS = {
     "r": Intrinsic.OPEN_READ,
@@ -20,12 +20,24 @@ BYTES_OPENS = {
     "x": Intrinsic.OPEN_CREATE_BYTES,
 }
 OPEN_PARAMS = ["file", "mode", "buffering", "encoding", "errors", "newline"]
-UNSUPPORTED_PARAMS = ("buffering", "errors")
+FLUSHED = help_only("leave it out, and call `f.flush()` where the text must reach the file")
 RAW_NEWLINES = ("", "\n")
 UTF8 = ("utf-8", "utf8", "u8", "utf", "utf_8")
+BUFFERS = (3, 4, 5)
 SPECIAL_CALLS = ("open", "input", "$std_stream", "$throw")
 Methods = dict[str, tuple[list[Type], Type, Intrinsic]]
+MOVES: Methods = {
+    "seek": ([INT], INT, Intrinsic.FILE_SEEK),
+    "tell": ([], INT, Intrinsic.FILE_TELL),
+    "truncate": ([], INT, Intrinsic.FILE_TRUNCATE),
+}
+MOVES_WITH_ARGUMENT: Methods = {
+    "seek": ([INT, INT], INT, Intrinsic.FILE_SEEK_FROM),
+    "truncate": ([INT], INT, Intrinsic.FILE_TRUNCATE_TO),
+}
 FILE_METHODS: Methods = {
+    **MOVES,
+    "$nextline": ([], STR, Intrinsic.FILE_NEXTLINE),
     "read": ([], STR, Intrinsic.FILE_READ),
     "readline": ([], STR, Intrinsic.FILE_READLINE),
     "readlines": ([], ListT(STR), Intrinsic.FILE_READLINES),
@@ -34,6 +46,8 @@ FILE_METHODS: Methods = {
     "flush": ([], NONE, Intrinsic.FILE_FLUSH),
 }
 BYTES_FILE_METHODS: Methods = {
+    **MOVES,
+    "$nextline": ([], BYTES, Intrinsic.FILE_NEXTLINE),
     "read": ([], BYTES, Intrinsic.FILE_READ),
     "readline": ([], BYTES, Intrinsic.FILE_READLINE),
     "readlines": ([], ListT(BYTES), Intrinsic.FILE_READLINES_BYTES),
@@ -41,8 +55,8 @@ BYTES_FILE_METHODS: Methods = {
     "close": ([], NONE, Intrinsic.FILE_CLOSE),
     "flush": ([], NONE, Intrinsic.FILE_FLUSH),
 }
-BYTES_FILE_WITH_ARGUMENT: Methods = {"read": ([INT], BYTES, Intrinsic.FILE_READ_SOME)}
-TEXT_FILE = (FILE, FILE_METHODS, {})
+BYTES_FILE_WITH_ARGUMENT: Methods = {**MOVES_WITH_ARGUMENT, "read": ([INT], BYTES, Intrinsic.FILE_READ_SOME)}
+TEXT_FILE = (FILE, FILE_METHODS, MOVES_WITH_ARGUMENT)
 BYTES_FILE = (BFILE, BYTES_FILE_METHODS, BYTES_FILE_WITH_ARGUMENT)
 FILE_ONLY = "a file stays in the variable `open(...)` or `with` stored it in, where its methods are called"
 OWNED_BY_PYTHON = "an extension module does not own the stdin and stderr of the process, Python does"
@@ -50,7 +64,7 @@ OWNED_BY_PYTHON = "an extension module does not own the stdin and stderr of the 
 
 class Files(ByteMethods):
     def binary_arguments(self, given: dict[str, ast.expr]) -> None:
-        for name in ("encoding", "newline"):
+        for name in ("encoding", "errors", "newline"):
             if name in given:
                 raise error_at(
                     given[name],
@@ -74,22 +88,29 @@ class Files(ByteMethods):
         given = self.keyword_values(e, OPEN_PARAMS, "`open`")
         if "file" not in given:
             raise error_at(e, Code.INVALID_ARGUMENTS, "`open` is missing argument `file`")
-        for name in UNSUPPORTED_PARAMS:
-            if name in given:
-                raise error_at(given[name], Code.INVALID_ARGUMENTS, f"`open` does not take `{name}`")
+        if "buffering" in given:
+            raise error_at(given["buffering"], Code.INVALID_ARGUMENTS, "`open` does not take `buffering`", FLUSHED)
         mode, binary = self.open_mode(given.get("mode"), e)
         if binary:
             self.binary_arguments(given)
-        else:
-            self.utf8_encoding(given.get("encoding"))
-        raw = not binary and self.raw_newlines(given.get("newline"))
-        self.arguments[e] = [given["file"]]
-        self.args(e, [(STR, Mode.READ)], "`open`")
-        if binary:
-            self.calls[e] = BYTES_OPENS[mode]
+            self.open_as(e, given["file"], BYTES_OPENS[mode], [])
             return BFILE
-        self.calls[e] = Intrinsic.OPEN_READ_RAW if raw and mode == "r" else OPENS[mode]
+        self.utf8_encoding(given.get("encoding"))
+        raw, errors = self.raw_newlines(given.get("newline")), self.error_handler(given.get("errors"))
+        if errors and mode == "r":
+            self.open_as(e, given["file"], Intrinsic.OPEN_DECODING, [raw, errors])
+        else:
+            self.open_as(e, given["file"], Intrinsic.OPEN_READ_RAW if raw and mode == "r" else OPENS[mode], [])
         return FILE
+
+    def open_as(self, e: ast.Call, file: ast.expr, how: Intrinsic, options: list[bool | int]) -> None:
+        self.arguments[e] = [file, *constants_at(options, e)]
+        kinds = [BOOL if isinstance(value, bool) else INT for value in options]
+        self.args(e, [(t, Mode.READ) for t in (STR, *kinds)], "`open`")
+        self.calls[e] = how
+
+    def error_handler(self, errors: ast.expr | None) -> int:
+        return handler_number(None if errors is None or is_none(errors) else errors)
 
     def raw_newlines(self, newline: ast.expr | None) -> bool:
         if newline is None or (isinstance(newline, ast.Constant) and newline.value is None):
@@ -145,10 +166,11 @@ class Files(ByteMethods):
     def std_stream(self, e: ast.Call) -> Type:
         stream = e.args[0].value if isinstance(e.args[0], ast.Constant) else 1
         if stream != 1 and not self.module.executable:
-            raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"`sys.stdin` and `sys.stderr` are out: {OWNED_BY_PYTHON}")
+            out = "the `buffer` of a stream is out" if stream in BUFFERS else "`sys.stdin` and `sys.stderr` are out"
+            raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"{out}: {OWNED_BY_PYTHON}")
         self.args(e, [(INT, Mode.READ)], "`sys` stream")
         self.calls[e] = Intrinsic.STD_STREAM
-        return FILE
+        return BFILE if stream in BUFFERS else FILE
 
     def file_method(self, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
         return self.file_call(e, f, name, TEXT_FILE)
@@ -159,10 +181,11 @@ class Files(ByteMethods):
     def file_call(self, e: ast.Call, f: ast.Attribute, name: str, kind: tuple[Type, Methods, Methods]) -> Type:
         file, methods, with_argument = kind
         if name not in methods:
-            names = ", ".join(methods)
+            names = ", ".join(m for m in methods if not m.startswith("$"))
             raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"a file has no method `{name}`", help_only(f"use {names}"))
         if e.keywords:
             raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes no keyword arguments")
         self.changed_in_place(f.value, file)
-        params, ret, self.calls[e] = with_argument[name] if e.args and name in with_argument else methods[name]
+        more = name in with_argument and len(e.args) > len(methods[name][0])
+        params, ret, self.calls[e] = with_argument[name] if more else methods[name]
         return self.read_args(e, name, (params, ret))

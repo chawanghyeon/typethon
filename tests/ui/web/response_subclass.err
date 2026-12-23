@@ -5,7 +5,7 @@ error[unsupported-syntax]: a subclass of `Response` renders its content when the
   |                   ^^^^^^^^
   = help: answer with `Response(content=..., media_type=...)`, or `JSONResponse`
 
-error[unsupported-syntax]: `response_class` is `JSONResponse`, `HTMLResponse`, `PlainTextResponse`, `RedirectResponse`, `Response` for now
+error[unsupported-syntax]: on a route that returns, `response_class` is `JSONResponse`, `HTMLResponse`, `PlainTextResponse`, `RedirectResponse`, `Response`, `FileResponse`, `UJSONResponse`, `ORJSONResponse` or a class whose `render` returns `orjson.dumps(...)`; on one that yields, `StreamingResponse` or `EventSourceResponse`
   --> response_subclass.py:10:30
    |
 10 | @app.get("/", response_class=PNGResponse)

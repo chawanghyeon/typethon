@@ -6,12 +6,11 @@ error[borrow-conflict]: `n.next` may hold another value here than when it was te
    |                        ------ it can change here
    = help: keep what it needs of `n.next` in a local before that, or test it in between
 
-error[borrow-conflict]: `n.next` may hold another value here than when it was tested
-  --> narrowed_target_changed_by_value.py:29:9
+error[borrow-conflict]: this gives `n.next` another value while this statement still uses the one it holds
+  --> narrowed_target_changed_by_value.py:29:25
    |
 29 |         n.next.value += cut(n)
-   |         ^^^^^^^^^^^^
-   |                         ------ it can change here
-   = help: keep what it needs of `n.next` in a local before that, or test it in between
+   |                         ^^^^^^
+   = help: work out the index, key or value in a local first
 
 2 errors

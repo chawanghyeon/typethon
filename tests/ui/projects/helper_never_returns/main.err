@@ -1,0 +1,8 @@
+error[invalid-return-type]: `load` can reach its end without returning a value
+ --> main.py:4:1
+  |
+4 | def load(name: str | None) -> int:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: annotate `fail` `-> NoReturn`, as no path returns from it (safe fix)
+
+1 error

@@ -4,7 +4,15 @@ from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.syntax.astutil import assigned_name, literal_type_name, loaded, placed, subscripted, tree_text
+from typethon.syntax.astutil import (
+    assigned_name,
+    fixed_parameters,
+    literal_type_name,
+    loaded,
+    placed,
+    subscripted,
+    tree_text,
+)
 from typethon.web.names import V, w
 from typethon.web.params import Function, Unit, field_type, is_mutable, signature
 
@@ -44,12 +52,13 @@ class Scheduled:
         return found
 
     def lower(self, function: Function) -> None:
-        params = {arg.arg for arg, _ in signature(function) if takes_tasks(arg, self.unit)}
+        given = fixed_parameters(function.args)
+        params = {arg.arg for arg in given if takes_tasks(arg, self.unit)}
         names = params | self.made_names(function)
         if names:
             self.used = True
             Added(self, names).visit(function)
-        for arg, _ in signature(function):
+        for arg in given:
             if arg.arg in params and arg.annotation is not None:
                 arg.annotation = subscripted("inout", loaded(TASKS, arg.annotation))
 

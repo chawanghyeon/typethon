@@ -11,7 +11,7 @@ extern char **environ;
 #endif
 
 enum { TT_PROC_INHERIT, TT_PROC_PIPE, TT_PROC_NULL, TT_PROC_MERGE };
-enum { TT_PROC_ENV = 1, TT_PROC_CWD = 2, TT_PROC_INPUT = 4, TT_PROC_NULL_IN = 128 };
+enum { TT_PROC_ENV = 1, TT_PROC_CWD = 2, TT_PROC_INPUT = 4, TT_PROC_NULL_IN = 128, TT_PROC_SESSION = 256 };
 
 static tt_text tt_proc_out, tt_proc_err;
 static int64_t tt_proc_state;
@@ -25,6 +25,11 @@ typedef struct {
     int in[2], out[2], err[2], report[2];
     int nul;
 } tt_proc_pipes;
+
+typedef struct {
+    tt_str *args, *env, *cwd;
+    int64_t flags;
+} tt_proc_order;
 
 typedef struct {
     int *fd;
@@ -120,6 +125,8 @@ static void tt_proc_close_others(int keep) {
 static void tt_proc_exec(const tt_proc_pipes *p, int64_t flags, const char *cwd, char **argv, char **env, char **found) {
     tt_proc_redirect(p, flags, (int)(flags >> 3) & 3, (int)(flags >> 5) & 3);
     tt_proc_close_others(p->report[1]);
+    signal(SIGPIPE, SIG_DFL);
+    if (flags & TT_PROC_SESSION) setsid();
     int saved = 0, bad[2] = {0, 'x'};
     if ((flags & TT_PROC_CWD) && chdir(cwd) != 0) {
         bad[0] = errno;
@@ -182,6 +189,8 @@ static void tt_proc_pump(tt_proc_pipes *p, tt_bytes *input, double deadline) {
     }
 }
 
+static int tt_proc_code(int status) { return WIFSIGNALED(status) ? -WTERMSIG(status) : WEXITSTATUS(status); }
+
 static int tt_proc_wait(pid_t pid, double deadline) {
     int status = 0;
     bool done = false;
@@ -194,7 +203,7 @@ static int tt_proc_wait(pid_t pid, double deadline) {
         if (tt_proc_state) kill(pid, SIGKILL);
         while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
     }
-    return WIFSIGNALED(status) ? -WTERMSIG(status) : WEXITSTATUS(status);
+    return tt_proc_code(status);
 }
 
 static void tt_proc_nonblocking(tt_proc_pipes *p) {
@@ -233,43 +242,52 @@ static void tt_proc_close_parent_ends(tt_proc_pipes *p) {
     close(p->nul);
 }
 
-static int64_t tt_fs_proc_run(
-    tt_str *args, tt_str *env, tt_str *cwd, tt_bytes *input, int64_t flags, double timeout, int line) {
-    bool has_env = flags & TT_PROC_ENV;
-    tt_proc_list argv = tt_proc_split(args, true), envp = {NULL, NULL};
-    if (has_env) envp = tt_proc_split(env, false);
+static pid_t tt_proc_launch(tt_proc_pipes *p, const tt_proc_order *o, int line) {
+    bool has_env = o->flags & TT_PROC_ENV, moves = o->flags & TT_PROC_CWD;
+    tt_proc_list argv = tt_proc_split(o->args, true), envp = {NULL, NULL};
+    if (has_env) envp = tt_proc_split(o->env, false);
     char **found = tt_proc_candidates(argv.v[0], tt_proc_search_path(envp.v, has_env));
-    char *where = (flags & TT_PROC_CWD) ? tt_fs_cstr(cwd, line) : NULL;
-    int64_t code = 0;
-    if (!(flags & TT_PROC_CWD) || where) {
-        tt_proc_pipes p;
-        tt_proc_open_pipes(&p, flags);
-        tt_proc_out = (tt_text){0};
-        tt_proc_err = (tt_text){0};
-        tt_proc_state = 0;
+    char *where = moves ? tt_fs_cstr(o->cwd, line) : NULL;
+    pid_t pid = -1;
+    if (!moves || where) {
+        tt_proc_open_pipes(p, o->flags);
         tt_out_flush();
-        pid_t pid = fork();
-        if (pid == 0) tt_proc_exec(&p, flags, where, argv.v, has_env ? envp.v : TT_PROC_ENVIRON, found);
+        pid = fork();
+        if (pid == 0) tt_proc_exec(p, o->flags, where, argv.v, has_env ? envp.v : TT_PROC_ENVIRON, found);
         int err = errno, bad[2] = {0, 0};
-        tt_proc_close_parent_ends(&p);
-        ssize_t got = pid > 0 ? read(p.report[0], bad, sizeof bad) : -1;
-        tt_proc_close(&p.report[0]);
+        tt_proc_close_parent_ends(p);
+        ssize_t got = -1;
+        if (pid > 0) {
+            do got = read(p->report[0], bad, sizeof bad);
+            while (got < 0 && errno == EINTR);
+        }
+        tt_proc_close(&p->report[0]);
         if (pid < 0 || got > 0) {
             if (pid > 0) waitpid(pid, NULL, 0);
             tt_str program = tt_str_view(argv.v[0], (int64_t)strlen(argv.v[0]));
-            tt_raise_os(pid < 0 ? err : bad[0], bad[1] == 'c' ? cwd : &program, line);
-            tt_proc_close(&p.in[1]);
-            tt_proc_close(&p.out[0]);
-            tt_proc_close(&p.err[0]);
-        } else {
-            code = tt_proc_supervise(&p, pid, input, timeout);
+            tt_raise_os(pid < 0 ? err : bad[0], bad[1] == 'c' ? o->cwd : &program, line);
+            tt_proc_close(&p->in[1]);
+            tt_proc_close(&p->out[0]);
+            tt_proc_close(&p->err[0]);
+            pid = -1;
         }
     }
     tt_free(where);
     tt_proc_free_list(found);
     tt_proc_unsplit(&argv);
     if (has_env) tt_proc_unsplit(&envp);
-    return code;
+    return pid;
+}
+
+static int64_t tt_fs_proc_run(
+    tt_str *args, tt_str *env, tt_str *cwd, tt_bytes *input, int64_t flags, double timeout, int line) {
+    tt_proc_pipes p = {0};
+    tt_proc_order order = {args, env, cwd, flags};
+    tt_proc_out = (tt_text){0};
+    tt_proc_err = (tt_text){0};
+    tt_proc_state = 0;
+    pid_t pid = tt_proc_launch(&p, &order, line);
+    return pid < 0 ? 0 : tt_proc_supervise(&p, pid, input, timeout);
 }
 
 static int64_t tt_fs_proc_state(int line) {

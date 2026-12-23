@@ -5,7 +5,7 @@ from collections.abc import Callable, Container
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.lowering.unpacking import simple_root
-from typethon.middle.program import Keyed
+from typethon.middle.program import Keyed, Twins
 from typethon.syntax.astutil import (
     indexed,
     is_literal,
@@ -84,11 +84,23 @@ def sorted_root(receiver: ast.expr, param: str, body: ast.expr, getters: Contain
             )
 
 
+def bound_to(key: ast.expr, body: ast.expr) -> list[tuple[ast.expr, ...]]:
+    part = body.func if isinstance(body, ast.Call) else body
+    written = isinstance(key, ast.Lambda) or not isinstance(part, ast.Attribute | ast.Subscript)
+    return [] if written else [(part.value,)]
+
+
 class KeyRewriter(ast.NodeTransformer):
     def __init__(
-        self, fresh: Callable[[], str], keyed: dict[ast.Call, Keyed], callables: Container[str], getters: set[str]
+        self,
+        fresh: Callable[[], str],
+        keyed: dict[ast.Call, Keyed],
+        twins: Twins,
+        callables: Container[str],
+        getters: Container[str],
     ) -> None:
         self.fresh = fresh
+        self.twins = twins
         self.getters = getters
         self.keyed = keyed
         self.callables = callables
@@ -110,10 +122,11 @@ class KeyRewriter(ast.NodeTransformer):
             return node
         default = default_of(node, name, self.getters)
         param, body = self.entry_key(node, key.value) or key_function(key.value, self.fresh)
-        hidden = None
+        bound, hidden = bound_to(key.value, body), None
         if isinstance(node.func, ast.Attribute):
             sorted_root(node.func.value, param, body, self.getters)
             items = copy.deepcopy(node.func.value)
+            bound.insert(0, (node.func.value, items))
         elif len(node.args) != 1:
             raise error_at(node, Code.INVALID_ARGUMENTS, f"`{name}` with a key takes one list")
         elif name != "sorted" and simple_root(node.args[0], self.getters) is not None:
@@ -126,11 +139,15 @@ class KeyRewriter(ast.NodeTransformer):
         key.value = placed(keys, key.value)
         self.keyed[node] = Keyed(keys, hidden)
         if name == "sort" or hidden is not None:
+            self.twins[node] = bound
             return node
         source, node.args = node.args[0], []
         picked = placed(ast.Subscript(value=source, slice=node, ctx=ast.Load()), node)
         if default is None:
+            self.twins[picked] = [(source, items), *bound]
             return picked
-        count = placed(ast.Call(func=loaded("len", node), args=[copy.deepcopy(source)], keywords=[]), node)
+        counted = copy.deepcopy(source)
+        count = placed(ast.Call(func=loaded("len", node), args=[counted], keywords=[]), node)
+        self.twins[count] = [(counted, items, source), *bound]
         empty = placed(ast.Compare(left=count, ops=[ast.Eq()], comparators=[placed(ast.Constant(0), node)]), node)
         return placed(ast.IfExp(test=empty, body=default, orelse=picked), node)

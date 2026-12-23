@@ -1,7 +1,7 @@
 from dataclasses import replace
 
 from typethon.codegen import async_generators, coroutines, generators
-from typethon.codegen.c_types import c_function, ctype, drop, mangle, raised_test, zero
+from typethon.codegen.c_types import c_function, ctype, mangle, raised_test, zero
 from typethon.codegen.emit_func import FuncEmitter, Literals
 from typethon.codegen.generators import DONE, drop_function, resume_prototype
 from typethon.middle.program import Program, RefMode
@@ -150,7 +150,8 @@ class CoroutineEmitter(FrameEmitter):
         if leaf or limit is not None:
             self.emit(coroutines.undriven(term))
         if limit is not None:
-            self.emit(coroutines.limited(term, limit, drop(t, "&" + fut), leaf))
+            entry = coroutines.limit_entry(term, limit, t, "&" + fut)
+            self.emit(coroutines.limited(term, limit, entry, leaf))
         polled = f"tt_poll_{mangle(coroutines.unboxed(t))}({pointer}, task)"
         self.emit(f"if (!{polled}) {{ TT_PARK(g) g->state = {k}; return false; }}")
         if limit is not None:

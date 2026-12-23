@@ -1,6 +1,6 @@
 # invalid-type-form
 
-The annotation is not a type typethon knows: an unknown name, a union other than `T | None`, `Final` outside a module constant, or a quoted annotation that does not parse.
+The annotation is not a type typethon knows: an unknown name, `object`, a union of types CPython cannot tell apart, such as `list[int] | list[str]`, a protocol that is not the type of a parameter, `Final` outside a constant, or a quoted annotation that does not parse.
 
 ## Rejected
 

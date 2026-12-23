@@ -1,0 +1,6 @@
+[
+  {"method": "GET", "path": "/ping"},
+  {"method": "GET", "path": "/ping", "headers": {"host": "anything.example", "origin": "https://a.example"}},
+  {"method": "OPTIONS", "path": "/ping", "headers": {"origin": "https://a.example", "access-control-request-method": "PATCH", "access-control-request-headers": "x-second"}},
+  {"method": "OPTIONS", "path": "/ping", "headers": {"origin": "https://a.example", "access-control-request-method": "TRACE", "access-control-request-headers": "x-third"}}
+]

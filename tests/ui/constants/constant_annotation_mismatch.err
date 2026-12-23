@@ -3,5 +3,6 @@ error[invalid-assignment]: cannot assign int to `RATE` of type float
   |
 1 | RATE: float = 1
   |               ^
+  = help: make it a float: `1.0` (unsafe fix)
 
 1 error

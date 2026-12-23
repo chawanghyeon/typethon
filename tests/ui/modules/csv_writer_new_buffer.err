@@ -1,0 +1,8 @@
+error[unsupported-syntax]: the text this `csv.writer` writes can be read only through a variable that holds the buffer
+ --> csv_writer_new_buffer.py:6:20
+  |
+6 |     w = csv.writer(io.StringIO())
+  |                    ^^^^^^^^^^^^^
+  = help: write `buffer = io.StringIO()` first and pass `buffer`
+
+1 error

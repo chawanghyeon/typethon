@@ -1,0 +1,8 @@
+error[forward-reference]: CPython reads `Kind.NULL` here before the enum `Kind` is defined
+ --> default_enum_defined_later.py:6:23
+  |
+6 | def show(kind: Kind = Kind.NULL) -> None:
+  |                       ^^^^^^^^^
+  = help: define `Kind` above it
+
+1 error

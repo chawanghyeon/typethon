@@ -1,0 +1,22 @@
+error[borrow-conflict]: this gives `s` another value while this statement still uses the one it holds
+ --> augmented_nonlocal_rebound.py:9:10
+  |
+9 |     s += longer()
+  |          ^^^^^^^^
+  = help: work out the index, key or value in a local first
+
+error[borrow-conflict]: this gives `s` another value while this statement still uses the one it holds
+  --> augmented_nonlocal_rebound.py:21:10
+   |
+21 |     s += other()
+   |          ^^^^^^^
+   = help: work out the index, key or value in a local first
+
+error[borrow-conflict]: this gives `xs` another value while this statement still uses the one it holds
+  --> augmented_nonlocal_rebound.py:33:11
+   |
+33 |     xs += fresh()
+   |           ^^^^^^^
+   = help: work out the index, key or value in a local first
+
+3 errors

@@ -12,34 +12,52 @@ from typethon.diagnostics.errors import (
     replaced,
     span_of,
 )
-from typethon.middle.program import CallTarget, Extern, Func, Intrinsic, WebSite
+from typethon.middle.program import CallTarget, Extern, Func, FunctionValue, Intrinsic, WebSite
 from typethon.middle.types import (
     BOOL,
     BYTES,
+    DECIMAL,
+    EXCEPTION,
     INT,
     JSON_VALUE,
     JSONV,
     NONE,
     STR,
+    UUID,
     ClassT,
     CoroT,
     DictT,
+    EnumT,
     IterT,
     ListT,
     Mode,
     OptT,
+    SetT,
     Type,
     UnionT,
     json_native,
     json_shaped,
     present,
     show,
+    temporal,
 )
-from typethon.syntax.astutil import calls_hidden, fixed_parameters, hidden_name, int_literal, parsed_at, string_literal
+from typethon.syntax.astutil import (
+    called,
+    calls_hidden,
+    fixed_parameters,
+    hidden_name,
+    impure,
+    int_literal,
+    named,
+    parsed_at,
+    placed,
+    string_literal,
+)
 from typethon.typeck.context import CheckContext
 from typethon.web.handlers import HANDLER
 
 HIDDEN = "$web_"
+NATIVE_KINDS = "dict, list, str, int, float, bool and None values"
 MIXED = (Code.MISMATCHED_TYPES, Code.OPTIONAL_VALUE, Code.MISSING_ANNOTATION)
 RESPONSE = ClassT("WebResponse")
 STREAM, INNER = CoroT("asyncio.stream", NONE), CoroT("asyncio.inner", NONE)
@@ -56,7 +74,7 @@ SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
     "body_json": ([None], STR),
     "invalid": ([None], NONE),
     "http_response": ([None, INT, STR, STR], NONE),
-    "server_error": ([None, STR], NONE),
+    "server_error": ([None, EXCEPTION], NONE),
     "part": ([None, INT], STR),
     "port": ([None], INT),
     "pairs": ([None, INT], INT),
@@ -114,7 +132,7 @@ SIMPLE: dict[str, tuple[list[Type | None], Type]] = {
     "ws_ctx": ([INT], INT),
     "ws_is": ([None], BOOL),
     "ws_refuse": ([None, STR], NONE),
-    "ws_fail": ([None, STR], NONE),
+    "ws_fail": ([None, EXCEPTION], NONE),
     "stream_open": ([None], STREAM),
     "stream_put": ([None, BYTES], STREAM),
     "stream_end": ([None], STREAM),
@@ -147,6 +165,10 @@ def reshapable_items(got: Type, wanted: Type) -> bool:
     if isinstance(wanted, DictT) and isinstance(got, DictT):
         return got.key == wanted.key and reshapable(got.value, wanted.value)
     return False
+
+
+def constant_none(at: ast.expr) -> ast.expr:
+    return placed(ast.Constant(None), at)
 
 
 def text_of(e: ast.expr) -> str:
@@ -347,7 +369,8 @@ class WebCalls(CheckContext):
         return expected
 
     def web_copy(self, e: ast.Call, expected: Type | None) -> Type:
-        [t] = self.args(e, [(None, Mode.READ)], "copy")
+        shape = None if self.any_held(e.args[0]) is None else JSONV
+        [t] = self.args(e, [(shape, Mode.READ)], "copy")
         self.calls[e] = Intrinsic.COPY
         return t
 
@@ -364,12 +387,46 @@ class WebCalls(CheckContext):
 
     def web_native(self, e: ast.Call, expected: Type | None) -> Type:
         shape = JSONV if e.args and type(e.args[0]) in JSON_DISPLAYS else None
+        self.arguments[e] = e.args[:1]
         [t] = self.args(e, [(shape, Mode.READ)], "native")
         if not json_native(t):
-            kinds = "dict, list, str, int, float, bool and None values"
-            message = f"`json.dumps` writes {kinds}; CPython raises TypeError for {show(t)}"
+            message = f"`json.dumps` writes {NATIVE_KINDS}; CPython raises TypeError for {show(t)}"
+            if len(e.args) > 1:
+                message = f"`json.dumps` writes {NATIVE_KINDS}, and `default` gives {show(t)}"
             raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, message)
-        return self.to_json(e, t)
+        self.site(e, WebSite("to_json", 0, t), e.args[:1])
+        return JSONV
+
+    def web_default(self, e: ast.Call, expected: Type | None) -> Type:
+        value, default = e.args
+        again = self.bindings.copied(value)
+        t = self.expr(value, None, Mode.READ)
+        if json_native(t):
+            self.site(e, WebSite("to_json", 0, t), [value])
+            return JSONV
+        optional = isinstance(t, OptT) and not impure(value)
+        if not self.default_takes(t.inner if optional and isinstance(t, OptT) else t):
+            message = f"`default` of `json.dumps` is called for one object, and this is {show(t)}"
+            advice = "write its items in the call, as `[x for x in items]`, or an enum member as `member.value`"
+            raise error_at(value, Code.INVALID_ARGUMENT_TYPE, message, help_only(advice))
+        given: ast.expr = placed(ast.Call(default, [again], []), e)
+        if isinstance(default, FunctionValue):
+            given = placed(ast.Call(ast.Name(default.func), [*default.captures, again], []), e)
+        if named(default, ("list",)) and isinstance(t, SetT):
+            self.expr(again, None, Mode.READ)
+            given = self.listed_over(again, t, "list")
+        if optional:
+            test = placed(ast.Compare(self.bindings.copied(again), [ast.IsNot()], [constant_none(e)]), e)
+            given = placed(ast.IfExp(test, given, constant_none(e)), e)
+        return self.rewritten_call(e, called(f"{HIDDEN}native", [given, default], e))
+
+    def default_takes(self, t: Type) -> bool:
+        if isinstance(t, EnumT):
+            enum = self.enums[t.name]
+            return not (enum.mixin or enum.prints_value)
+        if isinstance(t, ClassT):
+            return t != JSONV and not self.classes[t.name].typed and not t.name.startswith("_")
+        return temporal(t) or t in (BYTES, DECIMAL, UUID) or isinstance(t, SetT) or self.is_path(t)
 
     def loosened(self, e: ast.expr) -> bool:
         return span_of(e) in self.module.modes.loose - self.module.modes.strict
@@ -417,8 +474,11 @@ class WebCalls(CheckContext):
         return self.json_site(e, WebSite("to_json", int(objects), t, wrap), expected)
 
     def json_site(self, e: ast.expr, site: WebSite, target: Type) -> Type:
-        if site not in self.web_sites:
-            self.web_sites.append(site)
-        self.json_calls[e] = Extern(f"tt_web_{site.kind}_{self.web_sites.index(site)}")
+        self.json_calls[e] = self.shared_site(site)
         self.value_reads[e] = target
         return target
+
+    def shared_site(self, site: WebSite) -> Extern:
+        if site not in self.web_sites:
+            self.web_sites.append(site)
+        return Extern(f"tt_web_{site.kind}_{self.web_sites.index(site)}")

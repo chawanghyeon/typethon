@@ -1,0 +1,7 @@
+error[borrowed-mutation]: cannot change `err`; it borrows an exception that others may hold too
+  --> exception_changed_in_handler.py:16:9
+   |
+16 |         err.name = "b"
+   |         ^^^^^^^^
+
+1 error

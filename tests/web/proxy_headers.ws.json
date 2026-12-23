@@ -1,0 +1,7 @@
+[
+  {"path": "/ws", "headers": {"Host": "a.example"}, "send": []},
+  {"path": "/ws?a=1", "headers": {"Host": "a.example", "X-Forwarded-Proto": "https", "X-Forwarded-For": "1.2.3.4"}, "send": []},
+  {"path": "/ws", "headers": {"Host": "a.example", "X-Forwarded-Proto": "wss"}, "send": []},
+  {"path": "/secure/ws", "headers": {"Host": "a.example"}, "send": []},
+  {"path": "/secure/ws", "headers": {"Host": "a.example", "X-Forwarded-Proto": "https"}, "send": []}
+]

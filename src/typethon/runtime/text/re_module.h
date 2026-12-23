@@ -7,8 +7,9 @@ static void tt_rx_record(const tt_rx *m, tt_L_int *out) {
 
 static int64_t tt_rx_clamp(int64_t at, int64_t n) { return at < 0 ? 0 : at > n ? n : at; }
 
-static tt_L_int tt_rx_scan(int64_t id, tt_str *s, int64_t pos, int64_t endpos, int64_t mode, int64_t limit, int line) {
-    const tt_rx_prog *p = tt_rx_progs + id;
+static tt_L_int tt_rx_scan_with(
+    const tt_rx_prog *p, tt_str *s, int64_t pos, int64_t endpos, int64_t mode, int64_t limit, int line
+) {
     tt_L_int out = tt_new_L_int(0);
     int64_t n = 0, found = 0;
     uint32_t *in = tt_rx_decode(s->ptr, s->len, &n);
@@ -16,7 +17,7 @@ static tt_L_int tt_rx_scan(int64_t id, tt_str *s, int64_t pos, int64_t endpos, i
     int status = 0;
     bool must = false, repeating = mode == 3;
     tt_rx m;
-    tt_rx_open(&m, p->code, p->more, in, end);
+    tt_rx_open(&m, p, in, end);
     while (from <= end && (repeating ? (limit == 0 || found < limit) : found == 0)) {
         status = tt_rx_search(&m, from, must, mode == 1, mode < 2);
         if (status != 1) break;
@@ -24,6 +25,7 @@ static tt_L_int tt_rx_scan(int64_t id, tt_str *s, int64_t pos, int64_t endpos, i
         found++;
         must = m.slots[1] == m.slots[0];
         from = m.slots[1];
+        tt_rx_forget(&m, from);
     }
     tt_rx_close(&m);
     tt_free(in);
@@ -33,6 +35,10 @@ static tt_L_int tt_rx_scan(int64_t id, tt_str *s, int64_t pos, int64_t endpos, i
         return tt_new_L_int(0);
     }
     return out;
+}
+
+static tt_L_int tt_rx_scan(int64_t id, tt_str *s, int64_t pos, int64_t endpos, int64_t mode, int64_t limit, int line) {
+    return tt_rx_scan_with(tt_rx_progs + id, s, pos, endpos, mode, limit, line);
 }
 
 static int64_t tt_rx_info(int64_t id, int64_t what, int line) {
@@ -50,6 +56,7 @@ static tt_str tt_rx_text(int64_t id, int64_t what, int64_t k, int line) {
 static int64_t tt_rx_group(int64_t id, tt_str *name, int line) {
     (void)line;
     const tt_rx_prog *p = tt_rx_progs + id;
+    if (name->len == 0) return -1;
     for (int64_t k = 1; k <= p->groups; k++)
         if ((int64_t)strlen(p->names[k]) == name->len && memcmp(p->names[k], name->ptr, (size_t)name->len) == 0) return k;
     return -1;

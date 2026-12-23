@@ -1,6 +1,6 @@
 # invalid-loop
 
-A `for` loop iterates a list, set, str, dict, `range`, `enumerate` or `zip`, and binds plain variables or a tuple of them.
+A `for` loop iterates a list, set, dict, str, bytes, a tuple whose items share one type, `range`, `enumerate`, `zip`, `reversed`, a file, an iterator or an object with `__iter__`, and binds plain variables or a tuple of them, which may hold tuples. An async generator is looped over with `async for`, and `break` and `continue` stand inside a loop.
 
 ## Rejected
 

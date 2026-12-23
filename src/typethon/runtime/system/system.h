@@ -82,14 +82,19 @@ static int64_t tt_path_ext_at(tt_str *p) {
     return p->len;
 }
 
+enum { TT_ANY_LINK = -1 };
+
 static bool tt_path_stat(tt_str *p, int kind) {
     if (memchr(p->ptr, 0, (size_t)p->len)) return false;
     char *c = tt_cstr(p);
     struct stat st;
-    bool found = stat(c, &st) == 0 && (kind == 0 || (st.st_mode & S_IFMT) == (mode_t)kind);
+    int r = kind == S_IFLNK || kind == TT_ANY_LINK ? lstat(c, &st) : stat(c, &st);
+    bool found = r == 0 && (kind <= 0 || (st.st_mode & S_IFMT) == (mode_t)kind);
     tt_free(c);
     return found;
 }
+
+static bool tt_path_isabs(tt_str *p) { return p->len > 0 && p->ptr[0] == '/'; }
 
 static void tt_os_makedirs(tt_str *name, int64_t mode, bool exist_ok, int line) {
     char *c = tt_path_cstr(name, line);
@@ -115,6 +120,14 @@ static void tt_os_makedirs(tt_str *name, int64_t mode, bool exist_ok, int line) 
     tt_free(c);
 }
 
+static void tt_os_kill(int64_t pid, int64_t sig, int line) {
+    if (kill((pid_t)pid, (int)sig) != 0) tt_raise_os(errno, NULL, line);
+}
+
+static void tt_os_killpg(int64_t group, int64_t sig, int line) {
+    if (killpg((pid_t)group, (int)sig) != 0) tt_raise_os(errno, NULL, line);
+}
+
 static void tt_os_remove(tt_str *path, int line) {
     char *c = tt_path_cstr(path, line);
     if (!c) return;
@@ -122,6 +135,12 @@ static void tt_os_remove(tt_str *path, int line) {
     int err = errno;
     tt_free(c);
     if (rc != 0) tt_raise_os(err, path, line);
+}
+
+static void tt_os_exit(int64_t status, int line) {
+    if (tt_unwinding) return;
+    if (status == (int64_t)(int)status) _exit((int)status);
+    tt_raise(TT_OVERFLOW_ERROR, "Python int too large to convert to C int", line);
 }
 
 static void tt_sys_exit_none(int line) {

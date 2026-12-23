@@ -80,13 +80,32 @@ static void tt_web_ctx_drop(tt_web_ctx *c) {
     tt_pairs_drop(&c->decoded);
 }
 
+static tt_str *tt_web_info;
+
+static const tt_str *tt_web_text(char slot) { return &tt_web_info[slot <= '9' ? slot - '0' : slot - 'a' + 10]; }
+
+static void tt_web_end_text(tt_str *text) {
+    tt_str_reserve(text, text->len + 1);
+    text->ptr[text->len] = 0;
+}
+
+static const char *tt_web_path(const char *path) {
+    while (*path == 3) {
+        const tt_str *text = tt_web_text(path[1]);
+        if (text->len == 0) return "\005";
+        path += 2;
+        if (*path == 0) return text->ptr;
+    }
+    return path;
+}
+
 static void tt_web_compile(tt_web_table *table) {
     const int64_t n = table->route_count;
     size_t bytes = (size_t)tt_size(0, n + 1, (int64_t)sizeof(tt_route));
     table->patterns = tt_alloc(bytes);
     memset(table->patterns, 0, bytes);
     for (int64_t i = 0; i < n; i++) {
-        tt_route_compile(table->routes[i].path, &table->patterns[i]);
+        tt_route_compile(tt_web_path(table->routes[i].path), &table->patterns[i]);
         table->patterns[i].hidden = table->routes[i].websocket || table->routes[i].low > 0;
         if (table->routes[i].mount) tt_web_compile(table->routes[i].mount);
     }
@@ -225,7 +244,8 @@ static tt_str tt_web_date(int64_t after, int line) {
 static void tt_web_redirect(tt_web_ctx *c, const tt_text *path) {
     tt_text url = {0}, none = {0};
     tt_str host = tt_no_str();
-    tt_json_puts(&url, "http://");
+    tt_text_put(&url, c->request->scheme.ptr, (size_t)c->request->scheme.len);
+    tt_json_puts(&url, "://");
     if (tt_request_header(c->request, "host", &host)) {
         tt_web_quote(&url, host.ptr, host.len);
     } else {
@@ -242,10 +262,8 @@ static void tt_web_redirect(tt_web_ctx *c, const tt_text *path) {
     tt_response_header(c->response, "location", tt_text_take(&url));
 }
 
-static tt_str *tt_web_info;
-
 static void tt_web_put_text(tt_text *page, char kind, char slot) {
-    const tt_str *text = &tt_web_info[slot <= '9' ? slot - '0' : slot - 'a' + 10];
+    const tt_str *text = tt_web_text(slot);
     if (kind == 3) tt_text_put(page, text->ptr, (size_t)text->len);
     else tt_json_put_str(page, text->ptr, text->len);
 }
@@ -819,7 +837,9 @@ static tt_str tt_web_part(void *request, int64_t part, int line) {
     }
     if (part == 5) return tt_latin1_str(r->body.ptr, r->body.len);
     if (part == 6) return tt_web_root_path(c);
-    return tt_copy_str(part == 0 ? &r->method : part == 1 ? &r->path : part == 2 ? &r->query : &r->client_host);
+    if (part == 4) return tt_latin1_str(r->client_host.ptr, r->client_host.len);
+    tt_str scheme = tt_request_scheme(r);
+    return tt_copy_str(part == 0 ? &r->method : part == 1 ? &r->path : part == 2 ? &r->query : &scheme);
 }
 
 static int64_t tt_web_port(void *request, int line) {
@@ -916,10 +936,10 @@ static void tt_web_http_response(void *request, int64_t status, tt_str *detail, 
     else tt_web_reply(c, (int)status, bare ? NULL : "application/json", &out);
 }
 
-static void tt_web_server_error(void *request, tt_str *text, int line) {
+static void tt_web_server_error(void *request, tt_exception *e, int line) {
     (void)line;
     tt_text out = {0};
-    tt_http_report(text);
+    tt_http_report_copy(e);
     tt_json_puts(&out, "Internal Server Error");
     tt_web_reply(tt_web_of(request), 500, "text/plain; charset=utf-8", &out);
 }

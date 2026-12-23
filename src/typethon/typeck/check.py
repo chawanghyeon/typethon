@@ -57,7 +57,9 @@ from typethon.middle.types import (
     FrozenSetT,
     IterT,
     Kind,
+    LitT,
     Mode,
+    NeverT,
     OptT,
     ParamT,
     SetT,
@@ -69,6 +71,7 @@ from typethon.middle.types import (
     is_copy,
     leaves_64_bits,
     member_for,
+    member_help,
     refined_slot,
     show,
     sized,
@@ -84,6 +87,8 @@ from typethon.resolve.resolve import (
     resolve_constants,
 )
 from typethon.syntax.astutil import called_name, empty_set, is_none, placed, source_text
+from typethon.typeck.any_copies import AnyCopies
+from typethon.typeck.any_values import AnyValues
 from typethon.typeck.assignments import VIEWED, Assignments, needs_optional
 from typethon.typeck.awaits import Awaits
 from typethon.typeck.callee import Callee
@@ -91,6 +96,7 @@ from typethon.typeck.collect import (
     PINNED,
     RESERVED,
     SHADOWED,
+    is_field_parameter,
     shadowable,
 )
 from typethon.typeck.context import LoopExits, Narrowed
@@ -104,10 +110,11 @@ from typethon.typeck.fstrings import FStrings
 from typethon.typeck.generics import Generics
 from typethon.typeck.library_objects import LibraryObjects, delegates
 from typethon.typeck.loops import Loops
-from typethon.typeck.method_values import MethodValues
 from typethon.typeck.narrow import Narrowing
 from typethon.typeck.native_calls import NativeCalls
+from typethon.typeck.never_returns import NeverReturns
 from typethon.typeck.operators import Operators
+from typethon.typeck.pattern_calls import PatternCalls
 from typethon.typeck.patterns import Patterns
 from typethon.typeck.places import Places
 from typethon.typeck.sqlite_calls import SqliteCalls
@@ -141,12 +148,14 @@ def lent_moved(e: ast.expr, defaulted: bool = False) -> CompileError:
 def condition_error(test: ast.expr, t: Type) -> CompileError:
     text = source_text(test)
     message = f"a condition must be a value that can be false, and every {show(t)} is true"
+    untested = f"typethon does not test whether {show(t)} is true"
     if isinstance(t, OptT):
         operand = text if isinstance(test, ATOMS) else f"({text})"
         tested = f"{operand} is not None"
         fix = Fix(f"test for None: `{tested}`", Applicability.UNSAFE, (replaced(test, tested),))
-        message = f"typethon does not test whether {show(t)} is true"
-        return error_at(test, Code.IMPLICIT_TRUTHINESS, message, fix)
+        return error_at(test, Code.IMPLICIT_TRUTHINESS, untested, fix)
+    if isinstance(t, UnionT):
+        return error_at(test, Code.IMPLICIT_TRUTHINESS, untested, member_help(t))
     return error_at(test, Code.IMPLICIT_TRUTHINESS, message, help_only("remove the test, or compare the value"))
 
 
@@ -161,6 +170,8 @@ class Checker(
     Places,
     Awaits,
     WebCalls,
+    AnyValues,
+    AnyCopies,
     NativeCalls,
     SystemCalls,
     FsCalls,
@@ -172,7 +183,7 @@ class Checker(
     LibraryObjects,
     Loops,
     Generics,
-    MethodValues,
+    PatternCalls,
     Callee,
     Operators,
     Displays,
@@ -181,6 +192,7 @@ class Checker(
     Statements,
     Dispatch,
     TypedCalls,
+    NeverReturns,
 ):
     constant_values: dict[str, ast.expr]
     constant_types: dict[str, Type]
@@ -191,8 +203,7 @@ class Checker(
     reading_values: list[ast.ClassDef]
 
     def __init__(self, module: Module, lowered: Lowered, resolved: Resolved, fresh: Fresh, errors: Diagnostics) -> None:
-        self.errors = errors
-        self.module = module
+        self.errors, self.module = errors, module
         self.exceptions, self.thrown = module.bases(), {}
         self.start_displays()
         self.classes: dict[str, Class] = {}
@@ -211,8 +222,7 @@ class Checker(
         self.tests: set[ast.BoolOp] = set()
         self.comprehensions: dict[ast.expr, tuple[str, ast.stmt, Gather]] = {}
         self.collected: dict[str, Type | None] = {}
-        self.generators, self.pinned = {}, set()
-        self.fresh = fresh
+        self.generators, self.pinned, self.fresh = {}, set(), fresh
         self.bindings, self.free = resolved.bindings, resolved.free
         self.keyed, self.entered, self.json_calls = lowered.keyed, lowered.entered, {}
         self.taken, self.lifted, self.hinted, self.bound_values = lowered.taken, lowered.lifted, set(), {}
@@ -225,13 +235,12 @@ class Checker(
         self.start_generics(module)
         self.checked: set[str] = set()
         self.formats: dict[ast.FormattedValue, FormatField] = {}
-        self.receivers: set[ast.Call] = set()
-        self.frozen: set[ast.Set] = set()
+        self.receivers, self.frozen = set(), set()
         self.constant_values, self.constant_types, self.declared, self.defaulted = {}, {}, {}, set()
         self.record_nodes, self.records, self.record_defaults, self.resolving = module.records, {}, {}, set()
         self.partial: dict[str, tuple[ast.Name, ast.expr]] = {}
         self.aliases: list[tuple[str, str]] = []
-        self.narrowed, self.killed, self.exits = {}, [], []
+        self.narrowed, self.killed, self.exits, self.bare_returns, self.reading_values = {}, [], [], {}, []
         self.enums, self.members, self.import_line, self.temporal = (
             module.enums,
             {},
@@ -241,6 +250,7 @@ class Checker(
         self.math, self.copy_module, self.web_sites = module.math, module.copy, []
         self.only_read, self.temporaries, self.row_hints, self.looking, self.poisoned = set(), set(), {}, set(), set()
         self.start_awaits(module)
+        self.start_never()
         self.func, self.self_type, self.loops, self.handling, self.strict, self.initializing = (
             None,
             None,
@@ -249,10 +259,12 @@ class Checker(
             0,
             False,
         )
-        self.bare_returns, self.reading_values = {}, []
+        self.start_any_values()
+        self.start_any_copies()
         self.start_library()
         self.start_exceptions()
-        self.raises, self.catches, self.rewrites, self.truths, self.reflected = {}, {}, {}, {}, set()
+        self.raises, self.catches, self.rewrites, self.truths = {}, {}, {}, {}
+        self.reflected, self.once = set(), {}
 
     def run(self) -> Program:
         self.known_modes = self.module.modes.size
@@ -321,7 +333,10 @@ class Checker(
             rewrites=self.rewrites,
             truths=self.truths,
             reflected=self.reflected,
+            once=self.once | self.twins_once(self.lowered.twins),
             value_reads=self.value_reads,
+            opened=self.opened_reads,
+            taken_in=self.taken_in,
             json_calls=self.json_calls,
             web_sites=self.web_sites,
             scopes=self.lowered.scopes,
@@ -329,6 +344,7 @@ class Checker(
             borrowed=self.borrowed,
             bound_values=self.bound_values,
             causes=self.causes,
+            silent=self.ending_fixes(),
         )
 
     def calls_in(self, func: Func) -> list[ast.Call]:
@@ -633,6 +649,7 @@ class Checker(
             self.end_open(func)
             self.close_return(func)
             self.unfilled()
+            self.reject_changed_copies(func)
         self.share_mutability(func)
         if isinstance(func.ret, AsyncIterT):
             self.closes_later(func)
@@ -660,7 +677,8 @@ class Checker(
 
     def check_name(self, name: str, node: ast.AST, func: Func | None = None) -> None:
         func = func or self.func
-        named_here = name in SHADOWED or (name in self.funcs and func is not None)
+        of_field = name in RESERVED and is_field_parameter(name, func, self.classes)
+        named_here = of_field or name in SHADOWED or (name in self.funcs and func is not None)
         free = named_here and shadowable(name, func)
         if named_here and not free and func is not None and func.name != INIT:
             message = (
@@ -724,10 +742,11 @@ class Checker(
         return func, func.vars.get(self.bindings.key(target))
 
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
-        if use is Mode.INOUT and isinstance(expected, OptT):
+        if use is Mode.INOUT and isinstance(expected, OptT | UnionT | LitT):
             self.kill_paths({self.path_key(e)}, set())
         if use is Mode.READ and isinstance(e, VIEWED):
             self.viewable.add(e)
+        self.note_shown(e, use)
         t = self.infer(e, self.declared.get(e) if expected is None else expected, use)
         if isinstance(t, IterT) and e not in self.pinned:
             raise error_at(
@@ -749,18 +768,25 @@ class Checker(
             raise lent_moved(e, defaulted_get(e, self.calls))
         self.types[e] = t
         self.uses[e] = use
+        if isinstance(t, NeverT):
+            self.never.add(e)
         t = self.stand_in(e, t, self.member_target(t, expected), use)
         t = refined_slot(e, t, expected)
-        return self.json_conversion(e, t, expected, use) or self.coerce(e, t, expected, use)
+        t = self.json_conversion(e, t, expected, use) or self.coerce(e, t, expected, use)
+        self.note_taken(e, use)
+        return t
 
     def converted(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type | None:
+        self.require_ending(e, t, expected)
         exception = self.exception_conversion(e, t, expected, use)
         if exception is not None:
             return exception
+        if e in self.opened_reads and expected is not None and wrapped_by(t, expected):
+            return self.rewrap(e, expected)
         if isinstance(t, EnumT) and use is not Mode.INOUT and self.enums[t.name].stands_for(expected):
             self.value_reads[e] = self.enums[t.name].value_type()
             return self.value_reads[e]
-        return None
+        return self.widened(e, t, expected, use)
 
     def coerce(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
         converted = self.converted(e, t, expected, use)
@@ -800,6 +826,10 @@ class Checker(
             expected = displayed(e, self.json_hint(e, expected))
         if expected is None and isinstance(e, ast.List | ast.Dict):
             return self.mixed_display(e, lambda hint: handler(e, hint, use))
+        site = self.opening(e, expected, use)
+        if site is not None:
+            handler(e, None, Mode.READ)
+            return self.json_site(e, site, site.type)
         return handler(e, expected, use)
 
     def infer_Constant(self, e: ast.Constant, expected: Type | None, use: Mode) -> Type:

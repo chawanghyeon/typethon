@@ -1,6 +1,6 @@
 # unresolved-attribute
 
-The type has no such field or method: a tuple has no `count` here, a dict no `clear`, and a class only the fields and methods it declares.
+The type has no such field or method: a tuple of fixed length has no `count` here, where a `tuple[T, ...]` has one, an `Any` no `clear`, and a class only the fields and methods it declares.
 
 ## Rejected
 

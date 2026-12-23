@@ -1,9 +1,8 @@
 import ast
-from collections.abc import Callable, Container, Sequence
+from collections.abc import Callable, Container
 from functools import partial
 
-from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at
+from typethon.diagnostics.errors import Diagnostics
 from typethon.syntax.astutil import (
     bound_in,
     defines,
@@ -13,7 +12,6 @@ from typethon.syntax.astutil import (
     module_import,
     named,
     part_of,
-    starred,
     write_as,
 )
 
@@ -35,9 +33,16 @@ def module_reads(tree: ast.AST, module: str) -> list[ast.Attribute]:
     return [n for n in ast.walk(tree) if isinstance(n, ast.Attribute) and named(n.value, (module,))]
 
 
+def imported_modules(tree: ast.Module) -> list[str]:
+    return [a.name for s in tree.body if isinstance(s, ast.Import) for a in s.names]
+
+
 def imports_module(tree: ast.Module, module: str) -> bool:
-    plain = {a.name for s in tree.body if isinstance(s, ast.Import) for a in s.names}
-    return module in plain | {s.module for s in tree.body if isinstance(s, ast.ImportFrom)}
+    return module in imported_modules(tree) or any(imports_from(s, module) for s in tree.body)
+
+
+def reads_member(e: ast.expr, module: str, name: str) -> bool:
+    return isinstance(e, ast.Attribute) and named(e.value, (module,)) and e.attr == name
 
 
 class Unfolding(ast.NodeTransformer):
@@ -115,14 +120,12 @@ def renames(alias: ast.alias, module: str) -> bool:
     return alias.name == module and alias.asname not in (None, module)
 
 
-def given_arguments(node: ast.Call, params: Sequence[str], label: str) -> dict[str, ast.expr]:
-    found = dict(zip(params, node.args, strict=False))
-    if len(node.args) > len(params) or starred(node.args):
-        raise error_at(node, Code.INVALID_ARGUMENTS, f"`{label}` takes at most {len(params)} arguments")
-    for kw in node.keywords:
-        if kw.arg is None:
-            raise error_at(kw.value, Code.INVALID_ARGUMENTS, f"`{label}` takes its arguments written out, not `**`")
-        if kw.arg not in params or kw.arg in found:
-            raise error_at(kw.value, Code.INVALID_ARGUMENTS, f"`{label}` has no parameter `{kw.arg}` to give here")
-        found[kw.arg] = kw.value
-    return found
+def rewrites_module(
+    tree: ast.Module, module: str, names: Container[str], rewriter: ast.NodeTransformer, errors: Diagnostics
+) -> bool:
+    if not imports_module(tree, module):
+        return False
+    unfold_imports(tree, module, names)
+    rewriter.visit(tree)
+    errors.abort_if_errors()
+    return True

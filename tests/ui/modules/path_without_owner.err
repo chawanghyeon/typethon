@@ -1,0 +1,13 @@
+error[unresolved-attribute]: typethon's `Path` has no method `owner`
+ --> path_without_owner.py:6:11
+  |
+6 |     print(p.owner())
+  |           ^^^^^^^
+
+error[invalid-call]: `suffix` is a property of a `Path`, read without `()`
+ --> path_without_owner.py:7:11
+  |
+7 |     print(p.suffix())
+  |           ^^^^^^^^^^
+
+2 errors

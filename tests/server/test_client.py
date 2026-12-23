@@ -61,6 +61,23 @@ class Handler(BaseHTTPRequestHandler):
         type(self).dropped += 1
         self.close_connection = True
 
+    def framed(self, length: str, cookie: str = "a=1") -> None:
+        self.send_response(200)
+        self.send_header("Set-Cookie", cookie)
+        self.send_header("Content-Length", length)
+        self.end_headers()
+        self.wfile.write(b"hello")
+        self.close_connection = True
+
+    def packed(self, times: int) -> None:
+        body = b"packed"
+        for _ in range(times):
+            body = gzip.compress(body)
+        self.reply(200, body, {"Content-Encoding": ", ".join(["gzip"] * times)})
+
+    def wide(self, size: int) -> None:
+        self.reply(200, b"wide", {"X-One": "a" * size, "X-Two": "b" * size})
+
     def written(self, body: bytes, kind: str) -> None:
         self.reply(200, body, {"Content-Type": kind})
 
@@ -87,6 +104,19 @@ class Handler(BaseHTTPRequestHandler):
             "/unknown": lambda: self.written("caf\xe9".encode(), 'text/plain; charset="nope"'),
         }
 
+    def limits(self) -> dict[str, Callable[[], None]]:
+        return {
+            "/length/twice": lambda: self.framed("5, 5"),
+            "/length/two": lambda: self.framed("5, 6"),
+            "/length/letters": lambda: self.framed("5x"),
+            "/length/empty": lambda: self.framed(""),
+            "/length/return": lambda: self.framed("5", "a=1\rX-Admin: yes"),
+            "/packed/5": lambda: self.packed(5),
+            "/packed/6": lambda: self.packed(6),
+            "/wide": lambda: self.wide(40_000),
+            "/wider": lambda: self.wide(200_000),
+        }
+
     def slow(self) -> None:
         time.sleep(SLOW_SECONDS)
         try:
@@ -110,6 +140,7 @@ class Handler(BaseHTTPRequestHandler):
             "/slow": self.slow,
             "/json": lambda: self.reply(200, b'{"a": 1, "b": [1, 2]}', {"Content-Type": "application/json"}),
             **self.safety(),
+            **self.limits(),
         }
         if path in table:
             table[path]()
@@ -227,6 +258,15 @@ except httpx.TooManyRedirects as e:
 """
         ),
         "302 /hello True\n200 hello\nloop Exceeded maximum allowed redirects.\n",
+    ),
+    "header_default": (
+        sync(
+            """
+r = httpx.get(URL + "/hello")
+print(r.headers.get("x-test", "").split(";"), r.headers.get("x-none", "none").upper(), r.headers.get("x-none"))
+"""
+        ),
+        "['yes'] NONE None\n",
     ),
     "client_sends": (
         sync(
@@ -560,6 +600,39 @@ except requests.ConnectionError as e:
             "import requests",
         ),
         "timeout late True True\nother bad True\nconnection late\n",
+    ),
+    "httpx_limits": (
+        sync(
+            """
+for path in ["twice", "two", "letters", "empty", "return"]:
+    try:
+        print(path, httpx.get(URL + "/length/" + path).text)
+    except httpx.RemoteProtocolError:
+        print(path, "refused")
+print(httpx.get(URL + "/packed/5").text, httpx.get(URL + "/packed/6").text)
+print(len(httpx.get(URL + "/wide").headers["x-two"]))
+try:
+    print(httpx.get(URL + "/wider").text)
+except httpx.RemoteProtocolError:
+    print("too wide")
+"""
+        ),
+        "twice hello\ntwo refused\nletters refused\nempty refused\nreturn refused\npacked packed\n40000\ntoo wide\n",
+    ),
+    "requests_limits": (
+        sync(
+            """
+for path in ["twice", "letters", "empty"]:
+    print(path, requests.get(URL + "/length/" + path).text)
+print(requests.get(URL + "/packed/5").text, len(requests.get(URL + "/wide").headers["x-two"]))
+try:
+    print(requests.get(URL + "/packed/6").text)
+except requests.exceptions.ContentDecodingError as e:
+    print(e)
+""",
+            "import requests",
+        ),
+        "twice hello\nletters hello\nempty hello\npacked 40000\nToo many content encodings in the chain: 6 > 5\n",
     ),
 }
 UNREADABLE = "typethon decodes utf-8, ascii and latin-1 only, and this answer is in"

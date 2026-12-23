@@ -65,18 +65,25 @@ static int tt_dt_text_timezone(char *b, size_t n, tt_N_timezone z) {
 
 static int tt_dt_paren(char *b, size_t n, int k) { return k + snprintf(b + k, n - (size_t)k, ")"); }
 
-static int tt_dt_tz_repr(char *b, size_t n, int64_t off) {
-    if (off == 0) return snprintf(b, n, "datetime.timezone.utc");
+static int tt_dt_tz_repr(char *b, size_t n, int64_t off, const char *name) {
+    if (off == 0 && !*name) return snprintf(b, n, "datetime.timezone.utc");
     int k = snprintf(b, n, "datetime.timezone(");
     k += tt_dt_td_repr_text(b + k, n - (size_t)k, tt_dt_td_wide(off, 0));
+    if (*name) k += snprintf(b + k, n - (size_t)k, ", '%s'", name);
     return tt_dt_paren(b, n, k);
+}
+
+static int tt_dt_zone_repr(char *b, size_t n, int64_t off, int64_t zone) {
+    const tt_zone *z = tt_zi_zone(zone);
+    if (z && !tt_zi_local(z)) return tt_zi_repr(b, n, zone);
+    return tt_dt_tz_repr(b, n, off, z ? z->after.std.abbr : "");
 }
 
 static int tt_dt_repr_tail(char *b, size_t n, int aware, int64_t off, int64_t fold, int64_t zone) {
     int k = fold ? snprintf(b, n, ", fold=1") : 0;
     if (aware) {
         k += snprintf(b + k, n - (size_t)k, ", tzinfo=");
-        k += zone ? tt_zi_repr(b + k, n - (size_t)k, zone) : tt_dt_tz_repr(b + k, n - (size_t)k, off);
+        k += tt_dt_zone_repr(b + k, n - (size_t)k, off, zone);
     }
     return tt_dt_paren(b, n, k);
 }
@@ -100,7 +107,7 @@ static int tt_dt_repr_datetime(char *b, size_t n, tt_N_datetime a) {
 }
 
 static int tt_dt_repr_timedelta(char *b, size_t n, tt_N_timedelta t) { return tt_dt_td_repr_text(b, n, t); }
-static int tt_dt_repr_timezone(char *b, size_t n, tt_N_timezone z) { return tt_dt_tz_repr(b, n, z.f0); }
+static int tt_dt_repr_timezone(char *b, size_t n, tt_N_timezone z) { return tt_dt_tz_repr(b, n, z.f0, ""); }
 
 static int tt_dt_repr_IsoCalendarDate(char *b, size_t n, tt_N_IsoCalendarDate c) {
     return snprintf(b, n, "datetime.IsoCalendarDate(year=%lld, week=%lld, weekday=%lld)", (long long)c.f0, (long long)c.f1, (long long)c.f2);
@@ -129,6 +136,21 @@ static void tt_repr_N_ZoneInfo(tt_N_ZoneInfo *p) {
     tt_zi_repr_text(&shown, p->f0);
     tt_out_put(shown.ptr, shown.len);
     tt_free(shown.ptr);
+}
+
+static void tt_print_N_tzinfo(tt_N_tzinfo *p) {
+    const tt_zone *z = tt_dt_tz_zone(p);
+    if (!z) tt_print_N_timezone(&(tt_N_timezone){p->f1});
+    else if (tt_zi_local(z)) tt_out_text(z->after.std.abbr);
+    else tt_print_N_ZoneInfo(&(tt_N_ZoneInfo){p->f1});
+}
+
+static void tt_repr_N_tzinfo(tt_N_tzinfo *p) {
+    const tt_zone *z = tt_dt_tz_zone(p);
+    char b[160];
+    if (!z) tt_repr_N_timezone(&(tt_N_timezone){p->f1});
+    else if (tt_zi_local(z)) tt_out_put(b, (size_t)tt_dt_zone_repr(b, sizeof b, z->after.std.utcoff * TT_DT_US_SEC, p->f1));
+    else tt_repr_N_ZoneInfo(&(tt_N_ZoneInfo){p->f1});
 }
 
 static tt_str tt_dt_date_isoformat(tt_N_date d, int line) {

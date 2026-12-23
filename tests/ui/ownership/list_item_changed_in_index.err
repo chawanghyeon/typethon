@@ -3,5 +3,6 @@ error[borrow-conflict]: cannot change `xs` while its item `xs[0]` waits for an i
    |
 11 |     print(xs[0][shrink(xs)])
    |                 ^^^^^^^^^^
+   = help: keep the key in a variable first: `key = shrink(xs)`
 
 1 error

@@ -14,6 +14,7 @@ from typethon.diagnostics.errors import (
     span_of,
 )
 from typethon.expand.dataclass_tools import check_asdict
+from typethon.lowering.file_lowering import PRINT_KEYWORDS, PRINT_SHAPE
 from typethon.lowering.key_arguments import NOT_A_KEY
 from typethon.lowering.keywords import Hidden, given_twice, keyword_binding, spread_arguments, takes_keywords
 from typethon.middle.conversions import CONVERSIONS, REDUCIBLE, shown
@@ -36,6 +37,7 @@ from typethon.middle.program import (
     positional_params,
 )
 from typethon.middle.special import CONVERTING, method_of
+from typethon.middle.typed_keys import SET
 from typethon.middle.types import (
     BOOL,
     DECIMAL,
@@ -44,6 +46,7 @@ from typethon.middle.types import (
     INT,
     JSONV,
     NONE,
+    ORDER_KINDS,
     PRIMS,
     STR,
     ZERO_IS_FALSE,
@@ -56,6 +59,7 @@ from typethon.middle.types import (
     ListT,
     Mode,
     NewT,
+    OptT,
     Prim,
     SetT,
     TaskT,
@@ -75,6 +79,7 @@ from typethon.middle.types import (
     sized,
     temporal,
 )
+from typethon.syntax.arguments import with_defaults
 from typethon.syntax.astutil import (
     generic_name,
     is_none,
@@ -85,6 +90,7 @@ from typethon.syntax.astutil import (
     source_text,
     write_as,
 )
+from typethon.typeck.collect import float_fix, is_field_parameter
 from typethon.typeck.exception_values import ExceptionValues
 from typethon.typeck.files import SPECIAL_CALLS
 from typethon.typeck.inferred_params import ParamInference
@@ -96,6 +102,7 @@ from typethon.typeck.methods import (
     no_keywords,
 )
 from typethon.typeck.number_methods import demand
+from typethon.typeck.operators import require_value
 from typethon.typeck.temporals import Temporals
 from typethon.validate.syntax import (
     BUILTINS,
@@ -129,8 +136,8 @@ KEYED_TARGETS = {
     "max": Intrinsic.MAX_BY,
 }
 KEYED_INDEXES = {"min": Intrinsic.MIN_AT, "max": Intrinsic.MAX_AT}
-ORDERABLE = "int, float, str or bool"
-PRINT_DEFAULTS = (("sep", " "), ("end", "\n"))
+HEADER_READS = ("WebHeaders.get", "HttpxHeaders.get", "RequestsHeaders.get")
+PRINT_DEFAULTS = {"sep": " ", "end": "\n"}
 
 
 MODEL_BUILTINS = ("pydantic_dumps", "pydantic_loads")
@@ -155,6 +162,13 @@ def packed_tuple(e: ast.Call, extra: list[ast.expr]) -> ast.expr:
 def method_owner(t: Type) -> str:
     kinds = {"dict": DictT, "list": ListT, "set": SetT}
     return next((kind for kind, held in kinds.items() if isinstance(t, held)), t.name if isinstance(t, Prim) else "")
+
+
+def written_method(name: str) -> str:
+    if name.startswith(SET):
+        return "`update`"
+    updated = name.removeprefix("model_with_")
+    return f"`{name}`" if updated == name else f"the update of `{updated}`"
 
 
 class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
@@ -186,7 +200,7 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
 
     def value_fix(self, a: ast.expr, got: Type, wanted: Type) -> Fix | None:
         if not isinstance(got, EnumT) or self.enums[got.name].value_type() != wanted:
-            return self.typed_hint(got, wanted)
+            return float_fix(a, got, wanted) or self.typed_hint(got, wanted)
         text = f"{source_text(a)}.value"
         return Fix(f"pass its value: `{text}`", Applicability.UNSAFE, (replaced(a, text),))
 
@@ -276,7 +290,8 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
     def call_name(self, e: ast.Call, name: str) -> Type:
         assert isinstance(e.func, ast.Name)
         self.not_type_var(e.func)
-        if name in self.current().vars:
+        hidden = name in BUILTINS and is_field_parameter(name, self.current(), self.classes)
+        if name in self.current().vars and not hidden:
             return self.call_object(e, e.func)
         if name in self.funcs or name in self.classes or name in self.record_nodes:
             return self.call_named(e, name)
@@ -337,6 +352,7 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
         if e in self.only_read and (callee is None or callee.name == f"{name}.__init__"):
             self.copy_borrowed(e, callee)
         if callee is not None:
+            callee = self.for_text(e, callee)
             return self.invoke(e, callee, callee.params, f"`{name}`")
         return self.construct(e, name)
 
@@ -376,7 +392,8 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
 
     def builtin_call(self, e: ast.Call, name: str) -> Type:
         if name in LOOP_BUILTINS:
-            raise error_at(e, Code.INVALID_CALL, f"{name}(...) can only be used in a for loop")
+            advice = help_only(f"write `list({source_text(e)})` to hold the items in a list")
+            raise error_at(e, Code.INVALID_CALL, f"{name}(...) can only be used in a for loop", advice)
         if name in SPECIAL_BUILTINS:
             return getattr(self, SPECIAL_BUILTINS[name])(e)
         self.calls[e] = Intrinsic(name)
@@ -485,7 +502,7 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
                 Fix("read it without `()`", Applicability.UNSAFE, (replaced(e, source_text(f)),)),
             )
         if callee is not None:
-            return self.user_method(e, f, self.with_default(e, callee, recv), recv)
+            return self.user_method(e, f, self.for_text(e, self.with_default(e, callee, recv)), recv)
         if f.attr not in KEYWORD_METHODS and not (isinstance(recv, DictT) and f.attr == "update"):
             no_keywords(e)
         t = self.method(e, f, recv)
@@ -494,9 +511,12 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
         return t
 
     def with_default(self, e: ast.Call, callee: Func, recv: Type) -> Func:
-        given = len(e.args) == 2 and not is_none(e.args[1])
-        found = self.method_of(recv, "get_or") if given and callee.name.endswith(".get") else None
-        return found if found is not None and callee.name.startswith("WebHeaders.") else callee
+        if callee.name not in HEADER_READS:
+            return callee
+        given = [*e.args[1:], *(kw.value for kw in e.keywords if kw.arg == "default")]
+        var = self.named_variable(given[0]) if given else None
+        empty = not given or is_none(given[0]) or (var is not None and isinstance(var.type, OptT))
+        return callee if empty else self.method_of(recv, "get_or") or callee
 
     def deepcopy(self, e: ast.Call, f: ast.Attribute) -> Type:
         if not self.copy_module:
@@ -512,7 +532,9 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
             )
         (t,) = self.args(e, [(None, Mode.READ)], "`copy.deepcopy`")
         self.require_owned_copy(e, e, e.args[0], t)
-        self.calls[e] = Intrinsic.COPY
+        if t == JSONV:
+            return self.rewrite_as(e, Rewrite(self.operator_call(e, "own_copy", e.args[0], [], t)[0]))
+        self.calls[e] = Intrinsic.DEEPCOPY
         return t
 
     def static_owner(self, base: ast.expr) -> tuple[str | None, Var | None]:
@@ -569,8 +591,7 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
         if isinstance(f.value, ast.Call):
             self.temporaries.add(f.value)
         self.receive(f.value, recv, receiver.mode)
-        updated = f.attr.removeprefix("model_with_")
-        ret = self.invoke(e, callee, params, f"`{updated}`" if updated == f.attr else f"the update of `{updated}`")
+        ret = self.invoke(e, callee, params, written_method(f.attr))
         if isinstance(recv, DynT):
             self.calls[e] = FnDef(callee.name, virtual=True)
         return ret
@@ -585,6 +606,8 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
     ) -> tuple[ast.Call, Type]:
         callee = self.method_of(recv, name)
         assert callee is not None and isinstance(recv, ClassT | DynT)
+        if base is not e and span_of(e) in self.lowered.doubled and not self.from_library(callee):
+            self.module.modes.computed.add(span_of(e))
         f = part_of(base, name, base)
         call = placed(ast.Call(f, args, []), e)
         write_as(call, e)
@@ -681,10 +704,9 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
 
     def builtin_result(self, e: ast.Call, name: str, t: Type) -> Type:
         intrinsic = Intrinsic(name)
-        if isinstance(t, ClassT | DynT):
-            found = self.object_builtin(e, name, t)
-            if found is not None:
-                return found
+        found = self.object_builtin(e, name, t) if isinstance(t, ClassT | DynT) else self.number_held(e, name, t)
+        if found is not None:
+            return found
         if (name in SIZED_BUILTINS and sized(t)) or (name == "bool" and t in ZERO_IS_FALSE):
             intrinsic, result = SIZED_BUILTINS[name]
             self.calls[e] = intrinsic
@@ -714,12 +736,13 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
 
     def print_keywords(self, e: ast.Call) -> None:
         names = [kw.arg for kw in e.keywords]
-        if any(n not in ("sep", "end") for n in names) or len(set(names)) != len(names):
-            raise error_at(e, Code.INVALID_ARGUMENTS, "`print` takes only the `sep` and `end` keywords, each once")
+        if len(set(names)) != len(names) or not set(names) <= set(PRINT_KEYWORDS):
+            raise error_at(e, Code.INVALID_ARGUMENTS, PRINT_SHAPE)
+        if alone := {"file", "flush"} & set(names):
+            raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"`print(..., {min(alone)}=...)` is a statement of its own")
         given = {kw.arg: kw.value for kw in e.keywords}
         separators: list[ast.expr] = []
-        for name, text in PRINT_DEFAULTS:
-            value = given.get(name) or placed(ast.Constant(text), e)
+        for name, value in with_defaults(given, PRINT_DEFAULTS, e).items():
             if self.expr(value, STR, Mode.READ) != STR:
                 raise error_at(value, Code.INVALID_ARGUMENT_TYPE, f"`{name}` must be a str")
             separators.append(value)
@@ -754,7 +777,12 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
                 f"`{name}` takes a literal template, which typethon checks when it compiles",
                 help_only(f"write the template where `{name}` is called, or write an f-string"),
             )
+        if name == "decode" and recv == STR:
+            advice = help_only('open the file with `open(path, "rb")` to read bytes')
+            raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, "a str has no method `decode`, which reads bytes", advice)
         if not owners:
+            if isinstance(recv, OptT):
+                require_value(recv, f.value)
             raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"unknown method `{name}`")
         raise error_at(
             f, Code.UNRESOLVED_ATTRIBUTE, f"`{name}` needs a {' or '.join(owners)}, got {show(recv)}", member_help(recv)
@@ -828,7 +856,8 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
             raise error_at(
                 e,
                 Code.INVALID_ARGUMENT_TYPE,
-                f"`{what}` orders {ORDERABLE} items, or lists and tuples of them; got {show(items)}",
+                f"`{what}` orders items that are {ORDER_KINDS}, and objects of a class with `__lt__`; "
+                f"got {show(items)}",
             )
         self.arguments[e] = [*operands, self.sort_keywords(e, what)]
 
@@ -865,7 +894,7 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
             raise error_at(
                 keyed.keys,
                 Code.INVALID_ARGUMENT_TYPE,
-                f"a key must give {ORDERABLE}, or lists and tuples of them; got {show(keys.elem)}",
+                f"a key must give {ORDER_KINDS}; got {show(keys.elem)}",
             )
         if isinstance(e.func, ast.Attribute):
             return self.sort_by(e, e.func.value, [keyed.keys, e.func.value, reverse])
@@ -940,7 +969,7 @@ class Callee(ParamInference, MathCalls, ExceptionValues, Temporals):
             fix = Fix(f"use `{text}` itself", Applicability.UNSAFE, (replaced(call, text),))
             raise error_at(node, Code.INVALID_COPY, f"{show(t)} values are copied automatically", fix)
 
-    def copy_fix(self, call: ast.Call, hint: str) -> Fix:
+    def copy_fix(self, call: ast.expr, hint: str) -> Fix:
         edits = (replaced(call, hint),)
         return Fix(
             f"use `{hint}`", Applicability.UNSAFE, self.with_copy_module(edits) if hint.startswith("copy.") else edits

@@ -1,0 +1,24 @@
+error[borrow-conflict]: `node.next` may hold another value here than when it was tested
+  --> tested_changed_by_passed_closure.py:25:9
+   |
+25 |         node.next.n = run(cut)
+   |         ^^^^^^^^^^^
+   |                       -------- it can change here
+   = help: keep what it needs of `node.next` in a local before that, or test it in between
+
+error[borrow-conflict]: `node` may hold another value here than when it was tested
+  --> tested_changed_by_passed_closure.py:38:9
+   |
+38 |         node.n = run(clear)
+   |         ^^^^^^
+   |                  ---------- it can change here
+   = help: keep what it needs of `node` in a local before that, or test it in between
+
+error[borrow-conflict]: this gives `node` another value while this statement still uses the one it holds
+  --> tested_changed_by_passed_closure.py:50:19
+   |
+50 |         node.n += run(clear)
+   |                   ^^^^^^^^^^
+   = help: work out the index, key or value in a local first
+
+3 errors

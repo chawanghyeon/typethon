@@ -1,0 +1,13 @@
+error[borrow-conflict]: `s` is borrowed by another argument of this call
+  --> closure_passed_with_its_text.py:27:25
+   |
+27 |     print(relay(longer, s))
+   |                         ^
+
+error[borrow-conflict]: cannot use `s` while iterator `it` borrows it
+  --> closure_passed_with_its_text.py:40:11
+   |
+40 |     print(s)
+   |           ^
+
+2 errors

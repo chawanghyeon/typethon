@@ -1,0 +1,10 @@
+error[moved-value]: `err` is used after it was moved
+  --> exception_used_after_store.py:17:11
+   |
+16 |     errors.append(err)
+   |                   --- moved here
+17 |     print(err.name, len(errors))
+   |           ^^^^^^^^
+   = help: keep a copy: `copy.deepcopy(err)` (unsafe fix)
+
+1 error

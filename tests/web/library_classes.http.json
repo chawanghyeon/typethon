@@ -1,0 +1,10 @@
+[
+  {"method": "GET", "path": "/files/hello.txt"},
+  {"method": "GET", "path": "/files/other.txt"},
+  {"method": "GET", "path": "/files/BAD"},
+  {"method": "GET", "path": "/recent"},
+  {"method": "GET", "path": "/letters/banana"},
+  {"method": "GET", "path": "/users/7?after=3"},
+  {"method": "GET", "path": "/users/7"},
+  {"method": "GET", "path": "/users/x"}
+]

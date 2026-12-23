@@ -11,14 +11,23 @@ typedef struct {
     int64_t left;
 } tt_net_frame;
 
-enum { TT_NB_FIXED, TT_NB_CHUNKED, TT_NB_CLOSE };
+enum { TT_NB_FULL = -2, TT_NB_FIXED = 0, TT_NB_CHUNKED, TT_NB_CLOSE };
 enum { TT_NC_SIZE, TT_NC_DATA, TT_NC_CRLF, TT_NC_TAIL, TT_NC_END };
 
-static void tt_net_reserve(tt_net_buf *b, int64_t more) {
+static bool tt_net_fits(tt_net_buf *b, int64_t more) {
     int64_t need = tt_size(b->len, more, 1);
-    if (need <= b->cap) return;
-    b->cap = tt_grown(b->cap, need, 512);
-    b->ptr = tt_realloc(b->ptr, (size_t)b->cap);
+    if (need <= b->cap) return true;
+    int64_t cap = tt_grown(b->cap, need, 512);
+    char *grown = realloc(b->ptr, (size_t)cap);
+    if (grown == NULL) return false;
+    if (b->ptr == NULL) TT_COUNT(1);
+    b->ptr = grown;
+    b->cap = cap;
+    return true;
+}
+
+static void tt_net_reserve(tt_net_buf *b, int64_t more) {
+    if (!tt_net_fits(b, more)) tt_out_of_memory();
 }
 
 static void tt_net_put(tt_net_buf *b, const char *p, int64_t n) {
@@ -99,24 +108,34 @@ static bool tt_net_header_has(const char *blob, const char *name, const char *wo
 }
 
 static void tt_net_inflate_text(z_stream *z, int rc, char *why, size_t room) {
-    const char *detail = z->msg ? z->msg : "incomplete or truncated stream";
+    const char *known = rc == Z_MEM_ERROR ? "out of memory" : "incomplete or truncated stream";
+    const char *detail = z->msg ? z->msg : known;
     snprintf(why, room, "Error %d while decompressing data: %s", rc, detail);
+}
+
+static uInt tt_net_span(int64_t n) { return n < INT32_MAX ? (uInt)n : (uInt)INT32_MAX; }
+
+static int tt_net_inflate_step(z_stream *z, int64_t *left, tt_net_buf *out) {
+    if (z->avail_in == 0) {
+        z->avail_in = tt_net_span(*left);
+        *left -= (int64_t)z->avail_in;
+    }
+    if (!tt_net_fits(out, 4096)) return Z_MEM_ERROR;
+    uInt room = tt_net_span(out->cap - out->len);
+    z->next_out = (Bytef *)(out->ptr + out->len);
+    z->avail_out = room;
+    int rc = inflate(z, Z_NO_FLUSH);
+    out->len += (int64_t)(room - z->avail_out);
+    return rc;
 }
 
 static int tt_net_inflate(const tt_net_buf *in, int window, tt_net_buf *out, char *why, size_t room) {
     z_stream z;
     memset(&z, 0, sizeof z);
-    if (in->len > (int64_t)UINT32_MAX || inflateInit2(&z, window) != Z_OK) tt_out_of_memory();
+    int64_t left = in->len;
+    int rc = inflateInit2(&z, window);
     z.next_in = (Bytef *)in->ptr;
-    z.avail_in = (uInt)in->len;
-    int rc = Z_OK;
-    while (rc == Z_OK) {
-        tt_net_reserve(out, 4096);
-        z.next_out = (Bytef *)(out->ptr + out->len);
-        z.avail_out = (uInt)(out->cap - out->len);
-        rc = inflate(&z, Z_NO_FLUSH);
-        out->len = out->cap - (int64_t)z.avail_out;
-    }
+    while (rc == Z_OK) rc = tt_net_inflate_step(&z, &left, out);
     if (rc != Z_STREAM_END) tt_net_inflate_text(&z, rc, why, room);
     inflateEnd(&z);
     return rc == Z_STREAM_END ? Z_OK : rc;
@@ -128,7 +147,7 @@ static int tt_net_decode_one(const char *name, int64_t n, tt_net_buf *body, char
     if (!gzip && !deflate) return Z_OK;
     tt_net_buf out = {NULL, 0, 0};
     int rc = tt_net_inflate(body, gzip ? 31 : 15, &out, why, room);
-    if (rc != Z_OK && deflate) {
+    if (rc != Z_OK && rc != Z_MEM_ERROR && deflate) {
         out.len = 0;
         rc = tt_net_inflate(body, -15, &out, why, room);
     }
@@ -196,6 +215,7 @@ static int tt_net_unframe(tt_net_frame *f, tt_net_buf *in, int64_t *pos, tt_net_
         int64_t room = in->len - *pos;
         if (f->mode == TT_NB_CLOSE || f->mode == TT_NB_FIXED || f->state == TT_NC_DATA) {
             int64_t n = f->mode == TT_NB_CLOSE || room < f->left ? room : f->left;
+            if (!tt_net_fits(out, n)) return TT_NB_FULL;
             tt_net_put(out, in->ptr + *pos, n);
             *pos += n;
             if (f->mode == TT_NB_CLOSE) return 0;
@@ -236,7 +256,8 @@ static bool tt_net_status_line(const char *p, int64_t n, tt_net_head *h) {
 
 static bool tt_net_header_line(const char *p, int64_t n, tt_net_buf *out) {
     const char *colon = memchr(p, ':', (size_t)n);
-    if (colon == NULL || colon == p || memchr(p, 0, (size_t)n) != NULL) return false;
+    if (colon == NULL || colon == p) return false;
+    if (memchr(p, 0, (size_t)n) != NULL || memchr(p, '\r', (size_t)n) != NULL) return false;
     const char *v = colon + 1;
     const char *end = p + n;
     while (v < end && (*v == ' ' || *v == '\t')) v++;

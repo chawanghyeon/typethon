@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
-from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NONE, STR, ListT, Mode, OptT, TupleT, Type
+from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NEVER, NONE, STR, ListT, Mode, OptT, TupleT, Type
 from typethon.syntax.astutil import string_literal
 
 SYSTEM_MODULES = ("logging", "os", "random", "sys", "time")
@@ -15,15 +15,11 @@ REJECTED = {
     "threading": "typethon runs one thread, as its borrow checker assumes; "
     "use `asyncio.create_task` for work that overlaps",
     "queue": "typethon runs one thread, so a queue between threads has no use; use `asyncio.Queue` between tasks",
-    "signal": "a handler runs between any two statements, where the borrow checker cannot see it; "
-    "`asyncio.run` already stops tasks with `CancelledError` on SIGINT and SIGTERM",
     "pickle": "it writes any object of the program and reads back whatever type the file holds; "
     "write `json` (`import json`) or a model's `model_dump_json`",
     "inspect": "a function's signature is fixed when compiling, and no typed signature describes what it reads",
-    "socket": "typethon has no sockets yet; a server program is served by the web runtime",
-    "sse_starlette": (
-        'return `StreamingResponse(events(), media_type="text/event-stream")` of a generator that yields "data: ..."'
-    ),
+    "socket": "a socket call blocks the event loop; use `asyncio.open_connection` and `asyncio.start_server`",
+    "sse_starlette": "write a route that yields, with `response_class=EventSourceResponse` of `fastapi.sse`",
     "traceback": "typethon keeps no stack frames, so there is no traceback to format or print; "
     'write `f"{type(e).__name__}: {e}"` or read `e.__cause__`',
     "flask": "it answers requests through WSGI, which the web runtime of typethon does not run",
@@ -53,6 +49,9 @@ CONSTANTS: dict[str, int | str] = {
     "sys.platform": sys.platform,
     "os.sep": "/",
     "os.name": "posix",
+    "os.SEEK_SET": 0,
+    "os.SEEK_CUR": 1,
+    "os.SEEK_END": 2,
     **{f"logging.{name}": level for name, level in LEVEL_NAMES.items()},
 }
 LOG_FIELD = re.compile(r"%(?:%|\((?P<name>\w+)\)(?P<flags>-?\d*)(?P<kind>[sd]))")
@@ -130,6 +129,10 @@ HIGH = arg("high", *NUMBER)
 MODE = arg("mode", *NUMBER)
 KEY = arg("key", STR)
 PATH = arg("path", STR)
+FILENAME = arg("filename", STR)
+SRC = arg("src", STR)
+DST = arg("dst", STR)
+RENAME = "tt_fs_rename({0}, {1}, {line})"
 RANGE = "tt_rng_randrange(tt_rng_global(), {0}, {1}, {2}, {era}, {line})"
 EXIT = {INT: "tt_sys_exit_code({0}, {line})", STR: "tt_sys_exit_text({0}, {line})"}
 BASIC = {
@@ -148,7 +151,11 @@ TABLE: dict[str, Entry] = {
     "os.environ.$get/2": entry(STR, "tt_os_getenv_or({0}, {1})", KEY, arg("default", STR)),
     "os.environ.$item": entry(STR, "tt_os_environ_item({0}, {line})", KEY),
     "os.environ.$has": entry(BOOL, "(tt_env_lookup({0}) != NULL)", KEY),
+    "os._exit": entry(NEVER, "tt_os_exit({0}, {line})", arg("status", INT)),
+    "os.abort": entry(NEVER, "abort()"),
     "os.getpid": entry(INT, "(int64_t)getpid()"),
+    "os.kill": entry(NONE, "tt_os_kill({0}, {1}, {line})", arg("pid", INT), arg("signal", INT)),
+    "os.killpg": entry(NONE, "tt_os_killpg({0}, {1}, {line})", arg("pgid", INT), arg("signal", INT)),
     "os.getcwd": entry(STR, "tt_os_getcwd({line})"),
     "os.listdir": entry(ListT(STR), "tt_os_listdir({0}, {line})", arg("path", STR, default='"."')),
     "os.makedirs": entry(
@@ -158,7 +165,16 @@ TABLE: dict[str, Entry] = {
         arg("mode", INT, default="511"),
         arg("exist_ok", BOOL, default="False"),
     ),
+    "os.mkdir": entry(NONE, "tt_fs_mkdir({0}, {1}, {line})", PATH, arg("mode", INT, default="511")),
+    "os.rmdir": entry(NONE, "tt_fs_rmdir({0}, {line})", PATH),
+    "os.chmod": entry(NONE, "tt_fs_chmod({0}, {1}, {line})", PATH, arg("mode", INT)),
     "os.remove": entry(NONE, "tt_os_remove({0}, {line})", PATH),
+    "os.unlink": entry(NONE, "tt_os_remove({0}, {line})", PATH),
+    "os.rename": entry(NONE, RENAME, SRC, DST),
+    "os.replace": entry(NONE, RENAME, SRC, DST),
+    "os.symlink": entry(NONE, "tt_fs_symlink({0}, {1}, {line})", SRC, DST),
+    "os.readlink": entry(STR, "tt_fs_readlink({0}, {line})", PATH),
+    "os.path.islink": entry(BOOL, "tt_path_stat({0}, S_IFLNK)", PATH),
     "os.path.join/1": entry(STR, "tt_copy_str({0})", arg("a", STR)),
     "os.path.join/2": entry(STR, "tt_path_join({0}, {1})", arg("a", STR), arg("p", STR)),
     "os.path.exists": entry(BOOL, "tt_path_stat({0}, 0)", PATH),
@@ -167,9 +183,17 @@ TABLE: dict[str, Entry] = {
     "os.path.basename": entry(STR, "tt_path_basename({0})", arg("p", STR)),
     "os.path.dirname": entry(STR, "tt_path_dirname({0})", arg("p", STR)),
     "os.path.splitext": entry(TupleT((STR, STR)), "tt_os_splitext({0})", arg("p", STR)),
+    "os.path.split": entry(TupleT((STR, STR)), "tt_os_split({0})", arg("p", STR)),
+    "os.path.isabs": entry(BOOL, "tt_path_isabs({0})", arg("s", STR)),
+    "os.path.lexists": entry(BOOL, "tt_path_stat({0}, TT_ANY_LINK)", PATH),
+    "os.path.getsize": entry(INT, "tt_fs_size({0}, {line})", FILENAME),
+    "os.path.getatime": entry(FLOAT, "tt_fs_time({0}, 7, {line})", FILENAME),
+    "os.path.getmtime": entry(FLOAT, "tt_fs_time({0}, 9, {line})", FILENAME),
+    "os.path.getctime": entry(FLOAT, "tt_fs_time({0}, 11, {line})", FILENAME),
+    "os.path.samefile": entry(BOOL, "tt_fs_samefile({0}, {1}, {line})", arg("f1", STR), arg("f2", STR)),
     "sys.$argv": entry(ListT(STR), "tt_sys_argv()", executable=True),
-    "sys.exit/0": entry(NONE, "tt_sys_exit_none({line})"),
-    "sys.exit/1": entry(NONE, EXIT, arg("status", INT, STR)),
+    "sys.exit/0": entry(NEVER, "tt_sys_exit_none({line})"),
+    "sys.exit/1": entry(NEVER, EXIT, arg("status", INT, STR)),
     "time.time": entry(FLOAT, "tt_time_seconds(CLOCK_REALTIME)"),
     "time.time_ns": entry(INT, "tt_time_nanos(CLOCK_REALTIME)"),
     "time.perf_counter": entry(FLOAT, "tt_time_seconds(CLOCK_MONOTONIC)"),
@@ -306,6 +330,10 @@ def render(key: str, types: list[Type], args: list[str], m: str, line: int) -> s
     return c.format(*args, m=m, line=line, era=ERA)
 
 
+def calls_c(key: str, prefix: str) -> bool:
+    return str(TABLE[key].c).startswith(prefix)
+
+
 def needed(keys: set[str]) -> list[str]:
     return ["system/system.h", *(["system/random.h"] if any(key.startswith("random.") for key in keys) else [])]
 
@@ -339,4 +367,5 @@ def definitions(ctype: Callable[[Type], str], mangle: Callable[[Type], str]) -> 
         f"static {pair} tt_os_splitext(tt_str *p) {{\n"
         "    int64_t k = tt_path_ext_at(p);\n"
         f"    return ({pair}){{tt_str_new(p->ptr, k), tt_str_new(p->ptr + k, p->len - k)}};\n}}",
+        f"static {pair} tt_os_split(tt_str *p) {{\n    return ({pair}){{tt_path_dirname(p), tt_path_basename(p)}};\n}}",
     ]

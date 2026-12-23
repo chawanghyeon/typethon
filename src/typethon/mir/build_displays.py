@@ -63,6 +63,7 @@ class DisplayBuilder(CursorBuilder):
 
     def comprehend(self, e: ast.expr, start: Rvalue) -> Local:
         name, loop, _ = self.prog.comprehensions[e]
+        self.hold_twins(e)
         local = self.vars[name]
         saved, self.scope = self.scope, []
         self.drop_owned(local, span_of(e))
@@ -209,7 +210,7 @@ class DisplayBuilder(CursorBuilder):
 
     def piece(self, v: ast.expr) -> Place:
         if isinstance(v, ast.FormattedValue) and self.prog.formats[v] == AS_IS and self.ty(v.value) == STR:
-            return self.address(v.value)
+            return self.standing(v.value)
         piece = self.temp(STR, v)
         if isinstance(v, ast.FormattedValue):
             self.emit_call(self.prog.formats[v], [self.shown(v.value)], Place(piece), None, span_of(v))
@@ -230,7 +231,7 @@ class DisplayBuilder(CursorBuilder):
         return spread
 
     def aggregate_of(self, e: ast.expr, parts: list[ast.expr], dest: Place, func: str | None = None) -> None:
-        self.aggregate(e, [self.operand(part) for part in parts], dest, func)
+        self.aggregate(e, self.in_order(parts, self.operand), dest, func)
 
     def aggregate(self, e: ast.expr, ops: list[Operand], dest: Place, func: str | None = None) -> None:
         self.push(Assign(dest, Aggregate(self.prog.types[e], tuple(ops), func), span_of(e)))
@@ -249,11 +250,8 @@ class DisplayBuilder(CursorBuilder):
     def into_Dict(self, e: ast.Dict, dest: Place) -> None:
         if self.gathered(e, dest):
             return
-        ops: list[Operand] = []
-        for k, v in zip(e.keys, e.values, strict=True):
-            assert k is not None
-            ops += [self.operand(k), self.operand(v)]
-        self.aggregate(e, ops, dest)
+        entries = [part for entry in zip(e.keys, e.values, strict=True) for part in entry if part is not None]
+        self.aggregate_of(e, entries, dest)
 
     into_GeneratorExp = into_ListComp
     into_SetComp = into_ListComp

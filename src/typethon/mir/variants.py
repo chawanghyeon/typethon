@@ -4,8 +4,8 @@ from functools import partial
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Note, Span, error_in, help_only
-from typethon.middle.program import Intrinsic
-from typethon.middle.types import NONE, Kind, OptT, Type, UnionT
+from typethon.middle.program import FnDef, Intrinsic
+from typethon.middle.types import JSON_VALUE, NONE, Kind, OptT, Type, UnionT
 from typethon.mir.body import (
     Assert,
     Assign,
@@ -50,6 +50,7 @@ from typethon.mir.loans import carries, lenders, place_text
 
 Steps = tuple[Projection, ...]
 HAS, TAG = Field("has"), Field("tag")
+TESTS = (Intrinsic.NONEMPTY, FnDef(f"{JSON_VALUE}.is_kind"))
 
 
 @dataclass(frozen=True)
@@ -189,14 +190,16 @@ class Tests:
         if isinstance(rv, Use):
             return self.of_operand(known, rv.operand)
         if isinstance(rv, Ref):
-            return self.if_optional(known, rv.place)
+            return self.if_optional(known, rv.place) or self.if_class(known, rv.place)
         if isinstance(rv, ClassTest):
-            doubts = frozenset(d for d in known.doubts if d not in self.classes_of(known.doubts, rv.place))
-            return doubts, known.doubts
+            return self.if_class(known, rv.place)
         if isinstance(rv, UnaryOp) and rv.op == "Not":
             answer = self.of_operand(known, rv.operand)
             return None if answer is None else (answer[1], answer[0])
         return self.of_comparison(known, rv) if isinstance(rv, BinaryOp) else None
+
+    def if_class(self, known: Known, place: Place) -> Answer:
+        return known.doubts - self.classes_of(known.doubts, place), known.doubts
 
     def classes_of(self, doubts: Doubts, place: Place) -> Doubts:
         mine = [d for d in doubts if (d.tested.local, d.tested.steps) == (place.local, bare(place))]
@@ -266,7 +269,7 @@ class ChangedVariants:
     def answered(self, known: Known, node: Node) -> Answer | None:
         if isinstance(node, Assign):
             return self.tests.of_rvalue(known, node.rvalue)
-        if isinstance(node, Call) and node.callee is Intrinsic.NONEMPTY:
+        if isinstance(node, Call) and node.callee in TESTS:
             answer = self.tests.of_operand(known, node.args[0])
             return None if answer is None else (answer[0], known.doubts)
         return None
@@ -299,7 +302,7 @@ class ChangedVariants:
         return self.disturbed[id(node)]
 
     def lent_change(self, tested: Tested, node: Node, effect: Effect) -> bool:
-        whole = [place for lent in self.effects.overwritten(node) for place in self.aliases(lent)]
+        whole = [place for lent in self.effects.overwritten(self.body, node) for place in self.aliases(lent)]
         if any(holds(place, tested) for place in whole):
             return True
         given = [op.place for op in node_operands(node) if isinstance(op, Copy | Move) and not op.place.projection]

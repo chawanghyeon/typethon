@@ -1,6 +1,6 @@
 # invalid-class-definition
 
-A class is a `@dataclass` of annotated fields and methods, or a class whose `__init__` assigns its fields, either of which gives it the constructor CPython calls, or takes the constructor of the one class it names as its base; an exception class names one exception base and holds only `pass`.
+A class that annotates fields is a `@dataclass`, or has an `__init__` that assigns them, its own or that of a base, because CPython builds its objects only through such a constructor. The code also names a class, enum, exception or model whose bases, decorators, options or special methods typethon does not take, and one that CPython refuses to define; the message says which.
 
 ## Rejected
 

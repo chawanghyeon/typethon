@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `flush` of `print(..., flush=...)` is read again after the text is written, so it is a variable, a field or a comparison of them
+ --> print_flush_item.py:3:22
+  |
+3 |     print("a", flush=ready[0])
+  |                      ^^^^^^^^
+  = help: keep the value in a variable first
+
+1 error

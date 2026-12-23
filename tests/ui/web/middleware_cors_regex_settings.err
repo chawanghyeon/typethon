@@ -1,0 +1,7 @@
+error[invalid-argument-type]: `allow_origin_regex` is a text written out, as the pattern is compiled before the program runs
+  --> middleware_cors_regex_settings.py:13:87
+   |
+13 | app.add_middleware(CORSMiddleware, allow_origins=settings.origins, allow_origin_regex=settings.origin_regex)
+   |                                                                                       ^^^^^^^^^^^^^^^^^^^^^
+
+1 error

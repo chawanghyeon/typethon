@@ -1,0 +1,8 @@
+error[invalid-argument-type]: `show` may return, and this parameter takes a function that never returns
+  --> no_return_callable.py:16:20
+   |
+16 |     print(check(1, show))
+   |                    ^^^^
+   = help: pass a function annotated `-> NoReturn`
+
+1 error

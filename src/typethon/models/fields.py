@@ -20,7 +20,7 @@ from typethon.syntax.astutil import (
     placed,
     string_literal,
 )
-from typethon.validate.dataclass_shape import flag_value
+from typethon.validate.dataclass_shape import FACTORY_SHAPE, flag_value
 
 DIGIT_KEYS = ("max_digits", "decimal_places")
 LIMITS = ("gt", "ge", "lt", "le", "multiple_of", "min_length", "max_length", *DIGIT_KEYS)
@@ -144,6 +144,9 @@ class FieldDecl:
     hooks: list[ast.Call] = field(default_factory=list)
     config_limits: dict[str, int] = field(default_factory=dict)
     written: ast.expr | None = None
+    pattern_at: int = 0
+    keyed: bool = False
+    detailed: bool = False
 
     def takes_key(self, key: str | None, by_name: bool) -> bool:
         return self.alias == key or key in self.choices or (self.name == key and (self.alias is None or by_name))
@@ -229,6 +232,7 @@ class ModelDecl:
     root: bool = False
     serializers: dict[str, SerializerDecl] = field(default_factory=dict)
     whole: SerializerDecl | None = None
+    detailed: bool = False
 
     @property
     def name(self) -> str:
@@ -289,9 +293,8 @@ def text_setting(values: dict[str, ast.expr], key: str) -> str | None:
         return None
     text = string_literal(value)
     if text is None:
-        raise error_at(
-            value, Code.INVALID_ARGUMENT_TYPE, f"`{key}` is a string literal, known when the program is compiled"
-        )
+        message = f"`{key}` is a string literal or a module constant, known when the program is compiled"
+        raise error_at(value, Code.INVALID_ARGUMENT_TYPE, message)
     return text
 
 
@@ -314,7 +317,8 @@ def limit_settings(values: dict[str, ast.expr]) -> dict[str, int | float]:
             continue
         number = value.value if isinstance(value, ast.Constant) else None
         if not is_number(number):
-            raise error_at(value, Code.INVALID_ARGUMENT_TYPE, f"`{key}` is a number literal, known at compile time")
+            message = f"`{key}` is a number literal or a module constant, known at compile time"
+            raise error_at(value, Code.INVALID_ARGUMENT_TYPE, message)
         limits[key] = number
     return limits
 
@@ -328,7 +332,8 @@ def example_settings(values: dict[str, ast.expr]) -> list[object]:
     except ValueError:
         found = None
     if not isinstance(found, list):
-        raise error_at(value, Code.INVALID_ARGUMENT_TYPE, "`examples` is a list of literals, known at compile time")
+        message = "`examples` is a list of literals or a module constant that holds one, known at compile time"
+        raise error_at(value, Code.INVALID_ARGUMENT_TYPE, message)
     return found
 
 
@@ -346,11 +351,7 @@ def factory_expression(factory: ast.expr) -> ast.expr:
         return copy.deepcopy(factory.body)
     if isinstance(factory, ast.Name | ast.Attribute):
         return located(ast.Call(copy.deepcopy(factory), [], []), factory)
-    raise error_at(
-        factory,
-        Code.INVALID_ARGUMENT_TYPE,
-        "`default_factory` is `list`, `dict`, `set`, a function name or a lambda without parameters",
-    )
+    raise error_at(factory, Code.INVALID_ARGUMENT_TYPE, FACTORY_SHAPE)
 
 
 def choices_of(values: dict[str, ast.expr]) -> tuple[str, ...]:

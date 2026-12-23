@@ -1,7 +1,0 @@
-error[optional-value]: `None` needs a `T | None` type here
- --> zoneinfo_astimezone_none.py:5:43
-  |
-5 |     print(datetime(2024, 1, 1).astimezone(None))
-  |                                           ^^^^
-
-1 error

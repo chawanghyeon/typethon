@@ -1,4 +1,4 @@
-error[unresolved-attribute]: an exception has `args`, `__notes__`, `__cause__`, `__context__` and `__suppress_context__`, not `__traceback__`
+error[unresolved-attribute]: an exception has `args`, `__notes__`, `__cause__`, `__context__` and `__suppress_context__`, an `OSError` has `errno`, `strerror` and `filename`, and a `SystemExit` has `code`; this one has no `__traceback__`
  --> exception_attribute_unknown.py:5:15
   |
 5 |         print(e.__traceback__)

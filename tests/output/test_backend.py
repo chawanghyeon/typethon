@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from support.native import macos_minimum, run_importing
+from support.native import macos_minimum, run_importing, write_files
 
 from typethon import backend
 from typethon.diagnostics.errors import CompileError
@@ -86,9 +86,7 @@ SUFFIX = sysconfig.get_config_var("EXT_SUFFIX")
 
 def entered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, files: dict[str, str]) -> Path:
     root = tmp_path / "proj"
-    for name, text in files.items():
-        (root / name).parent.mkdir(parents=True, exist_ok=True)
-        (root / name).write_text(text)
+    write_files(root, files)
     monkeypatch.chdir(root)
     return root
 

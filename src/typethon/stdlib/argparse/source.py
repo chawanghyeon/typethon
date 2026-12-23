@@ -63,6 +63,7 @@ OPTIONAL_TOKENS = {
 @dataclass
 class Segment:
     parser: int
+    ann: str
     chain: str
     default: str
     value: str
@@ -75,9 +76,23 @@ class Dest:
     ann: str
     segments: list[Segment] = field(default_factory=list)
 
+    def mixed(self) -> bool:
+        return any(s.ann != self.ann for s in self.segments)
+
+
+Strict = dict[tuple[str, str], dict[str, str]]
+
+
+def widened(first: str, second: str) -> str | None:
+    for plain in PLACEHOLDERS:
+        if {first, second} == {plain, f"{plain} | None"}:
+            return f"{plain} | None"
+    return first if first == second else None
+
 
 @dataclass
 class Generated:
+    strict: Strict
     source: str
     indices: dict[int, int]
     namespaces: list[str]
@@ -139,6 +154,8 @@ class Builder:
         self.wrappers: dict[tuple[str, int], str] = {}
         self.dispatch: dict[str, list[str]] = {}
         self.dispatch_names: dict[str, str] = {}
+        self.parents: dict[int, tuple[int, str, list[str]]] = {}
+        self.strict: Strict = {}
 
     def site(self, obj: object) -> ast.AST:
         return self.found.sites.get(id(obj)) or next(iter(self.found.sites.values()))
@@ -169,7 +186,46 @@ class Builder:
             names = [k for k, v in a._name_parser_map.items() if v is child]
             test = " or ".join(f"run.occ[{at}][0][0] == {n!r}" for n in names)
             link = f"run.seen[{at}] > 0 and ({test})"
+            self.parents[len(self.parsers)] = (self.owner[at], a.dest, names)
             self.number(child, root, f"{chain} and {link}" if chain else link)
+
+    def line_of(self, p: int) -> list[int]:
+        line = [p]
+        while line[-1] in self.parents:
+            line.append(self.parents[line[-1]][0])
+        return line
+
+    def strict_fields(self, p: int, dests: dict[str, Dest]) -> dict[str, str]:
+        line, found = self.line_of(p), dict[str, str]()
+        for dest in dests.values():
+            live = [s for s in dest.segments if s.parser in line or p in self.line_of(s.parser)]
+            if any(s.parser in line for s in live) and all(s.ann == live[0].ann != dest.ann for s in live):
+                found[dest.name] = live[0].ann
+        return found
+
+    def record_strict(self, root: int, dests: dict[str, Dest]) -> None:
+        for p, parser in enumerate(self.parsers):
+            if self.root_of[p] != root:
+                continue
+            _, command, words = self.parents.get(p, (p, "", []))
+            handlers = [f.name for f in parser._defaults.values() if isinstance(f, FuncRef)]
+            fields = self.strict_fields(p, dests)
+            for key in [*((command, w) for w in words), *(("", h) for h in handlers)]:
+                known = self.strict.get(key, fields)
+                self.strict[key] = {k: v for k, v in known.items() if fields.get(k) == v}
+
+    def strict_source(self) -> list[str]:
+        lines: list[str] = []
+        for ann in sorted({ann for fields in self.strict.values() for ann in fields.values()}):
+            lines += [
+                "",
+                f"def _argp_given_{ann}(value: {ann} | None) -> {ann}:",
+                "    if value is None:",
+                '        raise RuntimeError("an argument that this command requires is missing")',
+                "    return value",
+                "",
+            ]
+        return lines
 
     def action_source(self, a: argparse.Action) -> str:
         kind = KINDS.get(type(a))
@@ -442,10 +498,17 @@ class Builder:
             raise self.refuse(a, f"the destination `{name}` of an argument is not a name a program can read")
         return name
 
-    def add(self, dests: dict[str, Dest], name: str, ann: str, segment: Segment, at: object) -> None:
-        found = dests.setdefault(name, Dest(self.identifier(at, name), ann))
-        if found.ann != ann:
-            raise self.refuse(at, f"`{name}` holds `{found.ann}` for one command and `{ann}` for another")
+    def add(self, dests: dict[str, Dest], name: str, segment: Segment, at: object) -> None:
+        found = dests.setdefault(name, Dest(self.identifier(at, name), segment.ann))
+        wide = widened(found.ann, segment.ann)
+        if wide is None:
+            raise self.refuse(
+                at,
+                f"`{name}` holds `{found.ann}` for one command and `{segment.ann}` for another",
+                f'store one of them under another name: an option with `dest="..."`, and a positional argument written '
+                f'with the other name and `metavar="{name}"`',
+            )
+        found.ann = wide
         if any(s.parser == segment.parser for s in found.segments):
             raise self.refuse(at, f"two arguments of one parser store into `{name}`")
         found.segments.append(segment)
@@ -467,7 +530,7 @@ class Builder:
                 ann = type(value).__name__
             else:
                 raise self.refuse(parser, f"`set_defaults({key}=...)` takes a number, text, truth value or function")
-            self.add(dests, key, ann, Segment(p, self.chains[p], default, text, None), parser)
+            self.add(dests, key, Segment(p, ann, self.chains[p], default, text, None), parser)
 
     def root_fields(self, root: int) -> dict[str, Dest]:
         dests: dict[str, Dest] = {}
@@ -478,9 +541,10 @@ class Builder:
                 if KINDS.get(type(a)) in (HELP, VERSION) or a.dest == argparse.SUPPRESS:
                     continue
                 ann, default, value = self.parts_of(a)
-                segment = Segment(p, self.chains[p], default, value, self.action_index[id(a)])
-                self.add(dests, a.dest, ann, segment, a)
+                segment = Segment(p, ann, self.chains[p], default, value, self.action_index[id(a)])
+                self.add(dests, a.dest, segment, a)
             self.defaults_of(p, dests)
+        self.record_strict(root, dests)
         return dests
 
     def segment_lines(self, n: int, segment: Segment, first: bool) -> list[str]:
@@ -501,10 +565,10 @@ class Builder:
         lines += [f"    {d.name}: {d.ann}" for d in dests.values()] or ["    pass"]
         lines += ["", "", f"def _argp_build_{root}(run: _argp_Run) -> {namespace}:"]
         for n, dest in enumerate(dests.values()):
-            lines.append(f"    v{n}: {dest.ann} = {dest.segments[0].default}")
+            lines.append(f"    v{n}: {dest.ann} = {'None' if dest.mixed() else dest.segments[0].default}")
         for n, dest in enumerate(dests.values()):
             for k, segment in enumerate(dest.segments):
-                lines += indent(self.segment_lines(n, segment, k == 0))
+                lines += indent(self.segment_lines(n, segment, k == 0 and not dest.mixed()))
         names = ", ".join(f"v{n}" for n in range(len(dests)))
         lines += [f"    return {namespace}({names})", ""]
         return lines
@@ -551,9 +615,9 @@ class Builder:
         program = ["def _argp_program() -> str:"]
         program += ["    return os.path.basename(sys.argv[0])" if uses_prog else '    return ""', ""]
         library = ERRORS + OPTIONS + VALUES + SCAN
-        later = "\n".join(program + self.wrapper_source() + glue + dispatch_lines)
+        later = "\n".join(program + self.wrapper_source() + self.strict_source() + glue + dispatch_lines)
         source = TYPES + "\n".join(tables) + library + "\n" + later
-        return Generated(source, self.index, namespaces, parses, dispatch_names, uses_prog)
+        return Generated(self.strict, source, self.index, namespaces, parses, dispatch_names, uses_prog)
 
     def name_for(self, base: str) -> str:
         name = base

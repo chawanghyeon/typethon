@@ -309,10 +309,8 @@ class Assignments(CheckContext):
 
     def immovable(self, value: ast.expr) -> bool:
         path = access_path(value)
-        root = self.named_variable(path[0]) if isinstance(path[0], ast.Name) else None
-        owned = root is not None and root.kind in (Kind.LOCAL, Kind.OWN)
         indexed = any(isinstance(p, ast.Subscript) and isinstance(self.types.get(p.value), TABLES) for p in path)
-        return not owned or indexed
+        return not self.names_owner(path[0]) or indexed
 
     def item_ownership(self, target: ast.Name, lent: bool) -> CompileError:
         held = "borrows its items" if lent else "owns its items"
@@ -390,10 +388,7 @@ class Assignments(CheckContext):
 
     def require_same_target(self, target: ast.expr, value: ast.expr) -> None:
         root = access_path(target)[0]
-        rebound = [n for n in ast.walk(value) if isinstance(n, ast.NamedExpr)]
-        if not isinstance(root, ast.Name) or all(
-            self.bindings.key(n.target) != self.bindings.key(root) for n in rebound
-        ):
+        if not isinstance(root, ast.Name) or not self.gives_another(root, value):
             return
         if any(isinstance(part, ast.expr) and part in self.unwrapped for part in ast.walk(target)):
             raise error_at(
@@ -402,6 +397,12 @@ class Assignments(CheckContext):
                 f"this gives `{root.id}` another value, so `{source_text(target)}` is no longer the one tested",
                 help_only(f"assign `{root.id}` in a statement of its own, and test it again"),
             )
+
+    def gives_another(self, name: ast.Name, value: ast.expr) -> bool:
+        return self.is_among(name, [n.target for n in ast.walk(value) if isinstance(n, ast.NamedExpr)])
+
+    def is_among(self, name: ast.Name, others: list[ast.Name]) -> bool:
+        return any(self.bindings.key(other) == self.bindings.key(name) for other in others)
 
     def changed(self, target: ast.Subscript) -> Type:
         t = self.expr(target.value, None, Mode.INOUT)
@@ -435,11 +436,38 @@ class Assignments(CheckContext):
         self.own_copies(func, sources)
         module = {name for name, var in func.vars.items() if var.kind is Kind.GLOBAL}
         aliases = [*self.aliases, *((t, s) for t, names in sources.items() for s in names & module)]
+        aliases += self.parts_of_borrows(func)
         changed = True
         while changed:
             grown = {source for target, source in aliases if target in func.mutable_borrows}
             changed = not grown <= func.mutable_borrows
             func.mutable_borrows |= grown
+
+    def parts_of_borrows(self, func: Func) -> list[tuple[str, str]]:
+        borrowed = {name for name, var in func.vars.items() if var.kind in (Kind.LOOP, Kind.BORROW)}
+        bound = [(target, value) for target, value in map(binding, own_nodes(func.node)) if target and value]
+        return [
+            (name, source)
+            for target, value in bound
+            for source in {self.bindings.key(n) for n in self.lent_names(value)} & borrowed
+            for name in self.bindings.targets(target)
+        ]
+
+    def lent_names(self, value: ast.expr) -> list[ast.Name]:
+        if isinstance(value, ast.Name):
+            return [value]
+        if isinstance(value, ast.IfExp):
+            return [*self.lent_names(value.body), *self.lent_names(value.orelse)]
+        if isinstance(value, ast.Attribute | ast.Subscript | ast.Await):
+            return self.lent_names(value.value)
+        if not isinstance(value, ast.Call):
+            return []
+        target = self.calls.get(value)
+        lender = isinstance(target, FnDef) and self.funcs[target.name].lends is not RefMode.NEVER
+        found = self.lent_names(value.func.value) if isinstance(value.func, ast.Attribute) else []
+        for part in value.args if lender or named(value.func, ("enumerate", "zip", "reversed")) else []:
+            found += self.lent_names(part)
+        return found
 
     def sources(self, func: Func) -> dict[str, set[str]]:
         found: dict[str, set[str]] = {}
@@ -465,7 +493,7 @@ class Assignments(CheckContext):
 
     def is_reference(self, value: ast.expr) -> bool:
         var = self.named_variable(value)
-        if var is None or is_copy(var.type):
+        if var is None or is_copy(var.type) or self.opened(value):
             return False
         return var.kind in (Kind.LOOP, Kind.BORROW, Kind.INOUT, Kind.READ, Kind.CAPTURE, Kind.GLOBAL)
 

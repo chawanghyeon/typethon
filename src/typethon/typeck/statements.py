@@ -8,8 +8,12 @@ from typethon.middle.program import (
     INIT,
     Destructure,
     Func,
+    FunctionValue,
+    Keyed,
+    Once,
     RefMode,
     Rewrite,
+    Twins,
     Var,
 )
 from typethon.middle.special import BINARY
@@ -20,12 +24,12 @@ from typethon.middle.types import (
     EXCEPTIONS,
     FALSE,
     INFERRED,
+    INT,
     KEY_KINDS,
     NONE,
     STR,
     AsyncIterT,
     ClassT,
-    CoroT,
     DictT,
     DynT,
     IterT,
@@ -41,6 +45,7 @@ from typethon.middle.types import (
     hashable,
     holds_views,
     immutable,
+    is_copy,
     members_of,
     present,
     shared_items,
@@ -53,6 +58,7 @@ from typethon.syntax.astutil import (
     all_leaves,
     assigned_target,
     bool_literal,
+    impure,
     is_none,
     is_place,
     may_fall_off,
@@ -66,8 +72,10 @@ from typethon.syntax.astutil import (
     source_text,
 )
 from typethon.typeck.collect import (
+    float_fix,
     merged_literals,
     mismatch,
+    unassignable,
 )
 from typethon.typeck.context import CheckContext
 from typethon.typeck.narrow import common
@@ -80,7 +88,7 @@ DELETABLE = (Kind.LOCAL, Kind.READ, Kind.OWN)
 
 def require_assignable(node: ast.AST, t: Type, place: Type) -> None:
     if t != place:
-        raise error_at(node, Code.INVALID_ASSIGNMENT, f"cannot assign {show(t)} to a place of type {show(place)}")
+        raise unassignable(node, t, place, "a place")
 
 
 def returns_nothing(func: Func, s: ast.Return) -> CompileError:
@@ -104,7 +112,7 @@ class Statements(CheckContext):
         if isinstance(s, ast.Assign | ast.AnnAssign):
             self.kill_assigned([s])
         if isinstance(s, ast.Assign):
-            self.narrow_stored(s, READ_BACK in vars(s))
+            self.narrow_stored(s, vars(s).get(READ_BACK))
 
     def builds_value(self, s: ast.stmt) -> bool:
         func = self.current()
@@ -139,15 +147,19 @@ class Statements(CheckContext):
         base = self.owner_type(target)
         if base is not None and self.item_change(target, base, "__setitem__", [value]):
             return True
-        if base is None or not isinstance(target, ast.Attribute):
+        setter = None if base is None else self.property_setter(target, base)
+        if base is None or setter is None or not isinstance(target, ast.Attribute):
             return False
-        setter = SETTER + target.attr
-        if self.method_of(base, setter) is None or not (
-            self.getter(target, base) or self.validated_field(target, base)
-        ):
-            return False
-        self.rewrites[target] = Rewrite(self.operator_call(target, setter, target.value, [value], base)[0])
+        call = self.operator_call(target, setter, target.value, [value], base)[0]
+        self.reflected.add(call)
+        self.rewrites[target] = Rewrite(call)
         return True
+
+    def property_setter(self, target: ast.expr, base: Type) -> str | None:
+        if not isinstance(target, ast.Attribute) or self.method_of(base, SETTER + target.attr) is None:
+            return None
+        settable = self.getter(target, base) is not None or self.validated_field(target, base)
+        return SETTER + target.attr if settable else None
 
     def validated_field(self, target: ast.Attribute, base: Type) -> bool:
         if not isinstance(base, ClassT | DynT) or target.attr not in self.classes[base.name].fields:
@@ -293,58 +305,129 @@ class Statements(CheckContext):
             raise error_at(s, Code.INVALID_ASSIGNMENT, f"`{s.target.id}` needs a value")
         self.assign(s.target, s.value, self.resolve(s.annotation))
 
-    def item_augmented(self, s: ast.AugAssign) -> bool:
-        target = s.target
-        keys = [target.slice] if isinstance(target, ast.Subscript) else []
-        root = target.value if isinstance(target, ast.Subscript) else None
-        while isinstance(root, ast.Subscript):
-            keys.append(root.slice)
-            root = root.value
-        if not isinstance(target, ast.Subscript) or not isinstance(root, ast.Name):
-            return False
+    def set_by_method(self, target: ast.expr) -> bool:
         base = self.owner_type(target)
-        if base is None or self.method_of(base, "__getitem__") is None or self.method_of(base, "__setitem__") is None:
+        if base is None:
             return False
-        if not all(isinstance(key, ast.Constant | ast.Name) for key in keys):
-            raise error_at(
-                target,
-                Code.INVALID_INDEX,
-                "an object's item is changed with a literal or a variable key, so the key is read once",
-            )
-        self.augmented_assignment(s, target)
-        return True
+        if isinstance(target, ast.Subscript):
+            return all(self.method_of(base, name) is not None for name in ("__getitem__", "__setitem__"))
+        return self.property_setter(target, base) is not None
 
     def read_again(self, place: ast.expr) -> ast.expr:
-        read = copy.deepcopy(place)
+        lifted = {id(n): n for n in ast.walk(place) if isinstance(n, FunctionValue)}
+        read = copy.deepcopy(place, lifted)
         if is_place(read):
             read.ctx = ast.Load()
-        for old, new in side_by_side(place, read):
+        twins = dict(side_by_side(place, read))
+        for old, new in twins.items():
             if isinstance(old, ast.Name) and isinstance(new, ast.Name) and old in self.bindings.keys:
                 self.bindings.keys[new] = self.bindings.keys[old]
+            elif isinstance(old, ast.Call) and isinstance(new, ast.Call) and old in self.keyed:
+                self.keyed[new] = self.keyed_again(self.keyed[old], twins)
+            elif isinstance(old, ast.Subscript) and isinstance(new, ast.Subscript) and old in self.entered:
+                self.entered.add(new)
         return read
 
-    def augmented_assignment(self, s: ast.AugAssign, target: ast.Subscript | ast.Name | ast.Attribute) -> None:
-        value = placed(ast.BinOp(self.read_again(target), s.op, s.value), s)
+    def keyed_again(self, keyed: Keyed, twins: dict[ast.AST, ast.AST]) -> Keyed:
+        keys = twins[keyed.keys]
+        assert isinstance(keys, ast.ListComp)
+        if keyed.hidden is None:
+            return Keyed(keys, None)
+        name, source = keyed.hidden
+        twin = twins.get(source)
+        return Keyed(keys, (name, twin if isinstance(twin, ast.expr) else self.read_again(source)))
+
+    def augmented_assignment(self, s: ast.AugAssign) -> None:
+        target, right = s.target, s.value
+        read = self.read_again(target)
+        parts = list(zip(access_path(target), access_path(read), strict=True))
+        value = placed(ast.BinOp(read, s.op, right), s)
         object.__setattr__(s, "__class__", ast.Assign)
         assign = cast(ast.Assign, s)
         targets: list[ast.expr] = [target]
         assign.targets, assign.value, assign.type_comment = targets, value, None
         del vars(assign)["target"], vars(assign)["op"]
         self.stmt_Assign(assign)
+        self.once[assign] = self.evaluated_once(parts, right)
+
+    def evaluated_once(self, parts: list[tuple[ast.expr, ast.expr]], value: ast.expr) -> Once:
+        owners = parts[:-1]
+        by_library = any(self.library_type(self.types.get(part)) for part, _ in owners)
+        held = [i for i, (part, _) in enumerate(owners) if self.runs_code(part)]
+        if not by_library and (held or any(isinstance(part, ast.Subscript) for part, _ in owners)):
+            held = [len(owners) - 1]
+        walked = parts[held[-1] + 1 :] if held else parts
+        keys = [
+            (p.slice, r.slice)
+            for p, r in walked
+            if isinstance(p, ast.Subscript) and isinstance(r, ast.Subscript) and p not in self.tuple_indexes
+        ]
+        return Once([owners[i] for i in held], [pair for pair in keys if self.key_once(pair[0], value)])
+
+    def runs_code(self, part: ast.expr) -> bool:
+        if not is_place(part) or part in self.entered:
+            return True
+        return self.calls_method(part)
+
+    def calls_method(self, part: ast.expr) -> bool:
+        by_library = isinstance(part, ast.Subscript) and self.library_type(self.types.get(part.value))
+        return (part in self.rewrites or part in self.lookups) and not by_library
+
+    def makes(self, e: ast.expr) -> bool:
+        return any(isinstance(n, ast.expr) and (isinstance(n, ast.Call) or self.calls_method(n)) for n in ast.walk(e))
+
+    def twins_once(self, twins: Twins) -> dict[ast.stmt | ast.expr, Once]:
+        held = {e: [same for same in groups if self.makes(same[0])] for e, groups in twins.items()}
+        return {e: Once(same, changed=self.uses.get(same[0][0]) is Mode.INOUT) for e, same in held.items() if same}
+
+    def key_once(self, key: ast.expr, value: ast.expr) -> bool:
+        if isinstance(key, ast.Constant):
+            return False
+        computed = any(isinstance(n, ast.expr) and n in self.rewrites for n in ast.walk(key))
+        if computed or not isinstance(key, ast.Name | ast.Attribute):
+            return True
+        var = self.named_variable(key)
+        if not isinstance(key, ast.Name) or var is None or var.kind is Kind.GLOBAL or is_copy(var.type):
+            return impure(value)
+        return self.gives_another(key, value) or self.lends_to_change(key, value)
+
+    def lends_to_change(self, name: ast.Name, value: ast.expr) -> bool:
+        lent = [n for n in ast.walk(value) if isinstance(n, ast.Name) and self.uses.get(n) is Mode.INOUT]
+        return self.is_among(name, lent)
 
     def operator_augmented(self, s: ast.AugAssign) -> bool:
         method = BINARY.get(type(s.op))
-        if method is None or not isinstance(s.target, ast.Name | ast.Attribute):
+        t = None if method is None else self.changed_type(s.target)
+        if method is None or t is None:
             return False
-        t = self.place_type(s.target)
-        known = isinstance(t, OptT) and not isinstance(self.narrowed.get(self.path_key(s.target) or "", t), OptT)
-        if not known and (not isinstance(t, ClassT | DynT) or self.method_of(t, method) is None):
-            return False
-        self.augmented_assignment(s, s.target)
-        return True
+        optional = isinstance(t, OptT) and not isinstance(s.target, ast.Subscript)
+        known = optional and not isinstance(self.narrowed.get(self.path_key(s.target) or "", t), OptT)
+        return known or (isinstance(t, ClassT | DynT) and self.method_of(t, method) is not None)
+
+    def changed_type(self, target: ast.expr) -> Type | None:
+        if not isinstance(target, ast.Subscript):
+            return self.place_type(target)
+        base = self.owner_type(target)
+        if isinstance(target.slice, ast.Slice) or isinstance(base, VarTupleT):
+            return None
+        return base.elem if isinstance(base, ListT) else base.value if isinstance(base, DictT) else None
+
+    def keep_root(self, s: ast.AugAssign) -> None:
+        root = access_path(s.target)[0]
+        if not isinstance(root, ast.Name) or not self.gives_another(root, s.value):
+            return
+        if root is not s.target or not is_copy(self.place_type(root)):
+            raise error_at(
+                s.value,
+                Code.INVALID_ASSIGNMENT,
+                f"this gives `{root.id}` another value before `{source_text(s.target)}` is changed",
+                help_only(f"assign `{root.id}` in a statement of its own"),
+            )
 
     def stmt_AugAssign(self, s: ast.AugAssign) -> None:
-        if self.item_augmented(s) or self.operator_augmented(s):
+        self.keep_root(s)
+        if self.set_by_method(s.target) or self.operator_augmented(s):
+            self.augmented_assignment(s)
             return
         self.note_change(s.target)
         target = self.place_type(s.target)
@@ -399,6 +482,8 @@ class Statements(CheckContext):
         reached = [end for end in ends if end is not None]
         if reached:
             self.narrow(common(reached))
+        self.note_unended(s.body, ends[1])
+        self.note_unended(s.orelse, ends[0])
 
     def stmt_Assert(self, s: ast.Assert) -> None:
         self.condition(s.test)
@@ -451,13 +536,13 @@ class Statements(CheckContext):
             raise returns_nothing(func, s)
         if self.bare_returns.pop(func.name, None) is not None:
             self.widen_return(func, t)
-        func.ret = CoroT(func.ret.func, t) if isinstance(func.ret, CoroT) else t
+        func.ret = self.returning(func, t)
 
     def widen_return(self, func: Func, t: Type) -> None:
         if func.node.returns is None and t != NONE and not isinstance(t, OptT):
-            self.widened(func, OptT(t))
+            self.returns_as(func, OptT(t))
 
-    def widened(self, func: Func, t: Type) -> None:
+    def returns_as(self, func: Func, t: Type) -> None:
         self.module.modes.widen(func.name, t)
         raise CompileError()
 
@@ -471,7 +556,7 @@ class Statements(CheckContext):
         ]
         if self.only_false(func):
             parts = [FALSE if part == BOOL else part for part in parts]
-        self.widened(func, self.union_type(value, merged_literals(list(dict.fromkeys(parts))), none))
+        self.returns_as(func, self.union_type(value, merged_literals(list(dict.fromkeys(parts))), none))
 
     def only_false(self, func: Func) -> bool:
         returns = [n.value for n in own_nodes(func.node) if isinstance(n, ast.Return)]
@@ -482,9 +567,9 @@ class Statements(CheckContext):
         returned = func.returned
         if func.node.returns is not None or func.generator or self.is_lambda_func(func) or returned in (NONE, INFERRED):
             return
-        if isinstance(returned, OptT) or not may_fall_off(func.node.body):
+        if isinstance(returned, OptT) or not may_fall_off(func.node.body, self.never):
             return
-        self.widened(func, OptT(returned))
+        self.returns_as(func, OptT(returned))
 
     def close_end(self, func: Func) -> None:
         if func.node.returns is not None or not isinstance(func.returned, OptT) or func.generator:
@@ -507,10 +592,11 @@ class Statements(CheckContext):
             return
         for value in [s.value for s in own_nodes(func.node) if isinstance(s, ast.Return) and s.value is not None]:
             self.types[value] = NONE
-        func.ret = CoroT(func.ret.func, NONE) if isinstance(func.ret, CoroT) else NONE
+        func.ret = self.result_without_value(func)
 
     def stmt_Return(self, s: ast.Return) -> None:
         func = self.current()
+        self.refuse_return(func, s)
         if func.returned == INFERRED and not self.is_lambda_func(func):
             self.infer_return(func, s)
         elif func.ret == INFERRED and s.value is not None:
@@ -543,7 +629,8 @@ class Statements(CheckContext):
         t = self.owned_return(func, value, ret)
         if t != ret:
             self.join_return(func, t, value)
-            raise error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` must return {show(ret)}, got {show(t)}")
+            message = f"`{func.name}` must return {show(ret)}, got {show(t)}"
+            raise error_at(s, Code.INVALID_RETURN_TYPE, message, float_fix(value, t, ret))
 
     def owned_return(self, func: Func, value: ast.expr, ret: Type | None) -> Type:
         if self.gives_lent(value) and self.can_lend(func.name, func.node) and self.module.modes.request(func):
@@ -569,7 +656,8 @@ class Statements(CheckContext):
         lent = self.is_variable_place(value) or self.lends(value)
         t = self.expr(value, None, Mode.INOUT if lent and func.lends is RefMode.CHANGE else Mode.READ)
         if not lent or t not in (ret, present(ret)):
-            self.module.modes.refuse(func.name)
+            lender = self.called_function(value)
+            self.module.modes.rely(func.name, None if lender is None else lender.name)
             raise CompileError()
         stored = method_call(value)
         if stored is not None and func.lends is RefMode.CHANGE and self.called_function(value) is None:
@@ -698,6 +786,7 @@ class Statements(CheckContext):
             return
         if self.expr(cause, EXCEPTION, Mode.READ) != EXCEPTION:
             raise error_at(cause, Code.INVALID_RAISE, "`from` takes an exception or `None`")
+        self.kept_cause(cause)
         self.causes[s] = cause
 
     def read_caught(self, caught: ast.expr) -> None:
@@ -706,11 +795,9 @@ class Statements(CheckContext):
     def caught_object(self, e: ast.expr) -> bool:
         var = self.named_variable(e)
         assert not isinstance(e, ast.Name) or var is None or var.type is not None
-        if not isinstance(e, ast.Name) or var is None or not isinstance(var.type, ClassT):
+        if var is None or not isinstance(var.type, ClassT):
             return False
-        key = self.bindings.key(e)
-        handler = next((h for h, given in self.bindings.handlers.items() if given == key), None)
-        return handler is not None and not self.bindings.rebinds(handler)
+        return self.bindings.caught_by(e) is not None
 
     def throws(self, s: ast.Raise, exc: ast.expr) -> bool:
         plain = exc.func if isinstance(exc, ast.Call) else exc
@@ -761,7 +848,8 @@ class Statements(CheckContext):
         if arg is None:
             return
         if "KeyError" not in ancestors(name, self.exceptions):
-            if self.expr(arg, STR, Mode.READ) != STR:
+            allowed = (STR, INT) if name == "SystemExit" else (STR,)
+            if self.expr(arg, STR, Mode.READ) not in allowed:
                 raise error_at(arg, Code.INVALID_RAISE, "an exception message is a str")
             return
         t = self.expr(arg, None, Mode.READ)

@@ -1,6 +1,8 @@
+import sys
 from pathlib import Path
 
-from support.native import both, build_extension, reported, run_importing
+import pytest
+from support.native import both, build_extension, module_output, reported, run_importing
 
 RAISES = """def check(n: int) -> int:
     if n < 0:
@@ -342,8 +344,120 @@ def depth(n: int) -> int:
 
 
 def test_unbounded_recursion_raises_recursion_error_and_the_module_keeps_working(tmp_path: Path) -> None:
-    build_extension(RECURSIVE, tmp_path)
     caller = reported(["mod.down(0, 'x')"]) + "print(mod.depth(10000))\n"
-    got = run_importing(caller, tmp_path)
-    assert (got.returncode, got.stderr) == (0, "")
-    assert got.stdout == "RecursionError maximum recursion depth exceeded\n10000\n"
+    got = module_output(RECURSIVE, caller, tmp_path)
+    assert got == "RecursionError maximum recursion depth exceeded\n10000\n"
+
+
+CHAINED = """from __future__ import annotations
+
+import copy
+from dataclasses import dataclass
+
+
+@dataclass
+class Node:
+    next: Node | None
+    value: int
+
+
+def chain(n: int) -> Node:
+    head: Node | None = None
+    for i in range(n):
+        head = Node(head, i)
+    return Node(head, n)
+
+
+def dropped(n: int) -> int:
+    made = chain(n)
+    return made.value
+
+
+def copied(n: int) -> int:
+    made = chain(n)
+    twin = copy.deepcopy(made)
+    return twin.value
+
+
+def same(n: int) -> bool:
+    a, b = chain(n), chain(n)
+    return a == b
+"""
+
+
+def test_a_long_chain_is_freed_and_its_copy_and_comparison_raise_recursion_error(tmp_path: Path) -> None:
+    caller = reported(["mod.chain(1000000)", "mod.copied(1000000)", "mod.same(1000000)"])
+    caller += "print(mod.dropped(1000000), mod.copied(9), mod.same(9), mod.chain(1))\n"
+    got = module_output(CHAINED, caller, tmp_path)
+    printed = "1000000 9 True Node(next=Node(next=None, value=0), value=1)\n"
+    assert got == "RecursionError maximum recursion depth exceeded\n" * 3 + printed
+
+
+SIZED = """def texts(n: int) -> str:
+    return "ab" * n
+
+
+def rows(n: int) -> list[int]:
+    return [0] * n
+
+
+def padded(n: int) -> str:
+    return "x".ljust(n)
+"""
+
+SIZED_CALLS = """import mod
+
+for call in (lambda: mod.texts(2**46), lambda: mod.rows(2**44), lambda: mod.padded(2**47)):
+    try:
+        call()
+    except MemoryError:
+        print("MemoryError")
+print(mod.texts(2), mod.rows(2), mod.padded(1))
+"""
+
+
+def test_a_size_the_system_refuses_raises_memory_error_and_the_module_keeps_working(tmp_path: Path) -> None:
+    build_extension(SIZED, tmp_path)
+    got = run_importing(SIZED_CALLS, tmp_path)
+    assert (got.returncode, got.stdout) == (0, "MemoryError\n" * 3 + "abab [0, 0] x\n")
+
+
+GROWN = """def items(n: int) -> int:
+    xs: list[int] = []
+    for i in range(n):
+        xs.append(i)
+    return len(xs)
+
+
+def text(n: int) -> int:
+    s = ""
+    for _ in range(n):
+        s += "0123456789"
+    return len(s)
+
+
+def table(n: int) -> int:
+    d: dict[int, int] = {}
+    for i in range(n):
+        d[i] = i
+    return len(d)
+"""
+
+GROWN_CALLS = """import resource
+
+import mod
+
+resource.setrlimit(resource.RLIMIT_AS, (1 << 29, 1 << 29))
+for grow in (mod.items, mod.text, mod.table):
+    try:
+        grow(10**12)
+    except MemoryError:
+        print("MemoryError", grow(3))
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux enforces RLIMIT_AS")
+def test_growing_past_the_memory_raises_memory_error_and_the_module_keeps_working(tmp_path: Path) -> None:
+    build_extension(GROWN, tmp_path)
+    got = run_importing(GROWN_CALLS, tmp_path)
+    assert (got.returncode, got.stdout) == (0, "MemoryError 3\nMemoryError 30\nMemoryError 3\n")

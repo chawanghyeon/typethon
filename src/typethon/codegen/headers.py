@@ -19,19 +19,27 @@ RUNTIME = (
     "objects/bytes.h",
     "system/file.h",
 )
-ASYNC = ("aio/tasks.h", "aio/pool.h", "aio/loop.h", "aio/coroutines.h")
+ASYNC = ("aio/tasks.h", "aio/pool.h", "aio/loop.h", "aio/coroutines.h", "aio/sockets.h")
 SYNC = "aio/sync.h"
+STREAMS = "aio/streams.h"
+LISTEN = "aio/listen.h"
+LOOP_SIGNALS = "aio/signals.h"
+CHILDREN = "aio/children.h"
 TEMPORAL_JSON = "json/datetime_json.h"
 SYSTEM = ("system/system.h", "system/random.h")
 EXTENSION = "core/extension.h"
 UNICODE = "objects/unicode.h"
 FS_HEADER = "system/fs.h"
 PROCESS_HEADER = "system/process.h"
+SIGNALS = "system/signals.h"
 JSON = "json/json.h"
 REGEX = "text/regex.h"
 RE_MODULE = "text/re_module.h"
+RE_RUN_TIME = "text/re_run_time.h"
+REGEX_COMPILER = ("text/regex_parse.h", "text/regex_build.h")
 VALIDATE = "json/validate.h"
 MODELS = "json/models.h"
+DETAILS = "json/details.h"
 WEBURL = "server/weburl.h"
 EMAIL = ("text/email.h", "text/email_check.h")
 TEMPORAL = ("tt_N_date", "tt_N_time", "tt_N_IsoCalendarDate", "tt_N_ZoneInfo")
@@ -47,7 +55,7 @@ DECIMAL_JSON = "json/decimal_json.h"
 UUID_JSON = "json/uuid_json.h"
 BYTES_JSON = "json/bytes_json.h"
 TEMPLATES = ("objects/list.h", "objects/set.h")
-HTTP = ("server/url.h", "server/http_request.h", "server/http.h", "server/stream.h")
+HTTP = ("server/url.h", "server/http_request.h", "server/proxy.h", "server/http.h", "server/stream.h")
 SQLITE = "system/sqlite.h"
 WEB = ("server/form.h", "server/web.h", "server/websocket.h", "server/webstream.h", "server/sse.h", "server/web_main.h")
 SEND = "server/send.h"
@@ -70,8 +78,13 @@ HEADERS = (
     *SYSTEM,
     FS_HEADER,
     PROCESS_HEADER,
+    SIGNALS,
     *ASYNC,
     SYNC,
+    STREAMS,
+    LISTEN,
+    LOOP_SIGNALS,
+    CHILDREN,
     TEMPORAL_JSON,
     EXTENSION,
     UNICODE,
@@ -79,7 +92,10 @@ HEADERS = (
     REGEX,
     VALIDATE,
     MODELS,
+    DETAILS,
     RE_MODULE,
+    RE_RUN_TIME,
+    *REGEX_COMPILER,
     WEBURL,
     *EMAIL,
     *NATIVE,

@@ -27,6 +27,7 @@ from typethon import driver
 from typethon.diagnostics.errors import CompileError, Diagnostics
 from typethon.stdlib.forms import builtin_factory, specialized
 from typethon.stdlib.library import HOST_VALUES, MODULES, include_library, provided, read
+from typethon.syntax.import_forms import imported_modules
 
 ROOT = Path(__file__).parents[2]
 LIBRARY = ROOT / "src" / "typethon" / "library"
@@ -87,7 +88,7 @@ def test_a_file_holds_imports_and_definitions_only_and_imports_only_what_typetho
     kinds = (ast.Import, ast.ImportFrom, ast.Assign, ast.AnnAssign, ast.FunctionDef, ast.ClassDef)
     assert [type(n).__name__ for n in tree.body if not isinstance(n, kinds)] == []
     imported = [n.module for n in tree.body if isinstance(n, ast.ImportFrom)]
-    imported += [a.name for n in tree.body if isinstance(n, ast.Import) for a in n.names]
+    imported += imported_modules(tree)
     assert [m for m in imported if m not in (*ALLOWED, "__future__")] == []
 
 
@@ -478,9 +479,7 @@ def test_a_partial_of_literals_is_a_lambda() -> None:
         ("from collections import defaultdict\nd: defaultdict[str, float | None] = {}\n", "takes a value type"),
         ("from collections import defaultdict\nx = defaultdict\n", "`defaultdict` works only as"),
         ("from functools import cached_property\n", "typethon has no `functools.cached_property`"),
-        ("from itertools import chain as link\n", "imported under its own name"),
         ("from itertools import *\n", "has no `*`"),
-        ("import itertools as it\n", "imported under its own name"),
         ("import itertools, math\n", "a statement of its own"),
         ("import itertools\nx = itertools\n", "`itertools` is a module"),
         ("import itertools\nx = itertools.tee\n", "typethon's `itertools` has no `tee`"),
@@ -743,6 +742,8 @@ def test_the_new_itertools_give_what_cpython_gives() -> None:
     lib = load("itertools")
     xs, ys, zs = [1, 2], ["a", "b", "c"], [True, False]
     assert list(lib.product_three(xs, ys, zs)) == list(itertools.product(xs, ys, zs))
+    assert list(lib.product_twice(ys)) == list(itertools.product(ys, repeat=2))
+    assert list(lib.product_thrice(xs)) == list(itertools.product(xs, repeat=3))
     assert list(lib.zip_longest_three(xs, ys, [9], 0)) == list(itertools.zip_longest(xs, ys, [9], fillvalue=0))
     assert list(lib.zip_longest_three_none(xs, ys, zs)) == list(itertools.zip_longest(xs, ys, zs))
     assert list(lib.starmap(pow, [(2, 3), (3, 2)])) == list(itertools.starmap(pow, [(2, 3), (3, 2)]))
@@ -841,15 +842,15 @@ def test_a_chain_picks_by_the_number_of_its_inputs() -> None:
     ]
 
 
-def test_product_with_repeat_reads_the_input_again_and_zip_longest_picks_by_its_inputs() -> None:
+def test_product_with_repeat_takes_the_input_once_and_zip_longest_picks_by_its_inputs() -> None:
     source = (
         "from itertools import product, zip_longest\n\n"
         "print(product(xs, repeat=2))\nprint(product(xs, repeat=3))\nprint(product(xs, ys, zs))\n"
         "print(zip_longest(a, b, c))\nprint(zip_longest(a, b, c, fillvalue=0))\nprint(zip_longest(a, b))\n"
     )
     assert rewritten(source) == [
-        "print(_itertools_product(xs, xs))",
-        "print(_itertools_product_three(xs, xs, xs))",
+        "print(_itertools_product_twice(xs))",
+        "print(_itertools_product_thrice(xs))",
         "print(_itertools_product_three(xs, ys, zs))",
         "print(_itertools_zip_longest_three_none(a, b, c))",
         "print(_itertools_zip_longest_three(a, b, c, fillvalue=0))",
@@ -874,7 +875,6 @@ def test_a_key_selects_the_keyed_form_of_a_search_and_of_nsmallest() -> None:
     ("source", "message"),
     [
         ("from itertools import product\nprint(product(xs, repeat=4))\n", "`product` repeats one input"),
-        ("from itertools import product\nprint(product(f(), repeat=2))\n", "so `xs` is a variable or a field"),
         ("from itertools import product\nprint(product(xs, ys, repeat=2))\n", "`product` repeats one input"),
     ],
 )

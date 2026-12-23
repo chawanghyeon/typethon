@@ -1,0 +1,78 @@
+error[invalid-return-type]: `shifted` must return float, got int
+  --> int_for_float.py:14:5
+   |
+14 |     return n + 1
+   |     ^^^^^^^^^^^^
+   = help: make it a float: `float(n + 1)` (unsafe fix)
+
+error[invalid-argument-type]: argument 1 of `half` must be float, got int
+  --> int_for_float.py:19:16
+   |
+19 |     print(half(5), half(-2.5))
+   |                ^
+   = help: make it a float: `5.0` (unsafe fix)
+
+error[invalid-argument-type]: argument 1 of `half` must be float, got int
+  --> int_for_float.py:20:16
+   |
+20 |     print(half(n))
+   |                ^
+   = help: make it a float: `float(n)` (unsafe fix)
+
+error[invalid-argument-type]: argument 1 of `half` must be float, got int
+  --> int_for_float.py:21:16
+   |
+21 |     print(half(n * 2))
+   |                ^^^^^
+   = help: make it a float: `float(n * 2)` (unsafe fix)
+
+error[invalid-argument-type]: argument 1 of `Point` must be float, got int
+  --> int_for_float.py:22:17
+   |
+22 |     print(Point(-4))
+   |                 ^^
+   = help: make it a float: `-4.0` (unsafe fix)
+
+error[invalid-assignment]: cannot assign int to `a` of type float
+  --> int_for_float.py:23:16
+   |
+23 |     a: float = 5
+   |                ^
+   = help: make it a float: `5.0` (unsafe fix)
+
+error[invalid-assignment]: cannot assign int to `b` of type float
+  --> int_for_float.py:25:9
+   |
+25 |     b = n
+   |         ^
+   = help: make it a float: `float(n)` (unsafe fix)
+
+error[invalid-assignment]: cannot assign int to `c` of type float | None
+  --> int_for_float.py:26:23
+   |
+26 |     c: float | None = 7
+   |                       ^
+   = help: make it a float: `7.0` (unsafe fix)
+
+error[mismatched-types]: list elements must share one type, got float and int
+  --> int_for_float.py:27:16
+   |
+27 |     xs = [1.5, 2]
+   |                ^
+   = help: make it a float: `2.0` (unsafe fix)
+
+error[mismatched-types]: dict values must share one type, got float and int
+  --> int_for_float.py:28:34
+   |
+28 |     ys: dict[str, float] = {"a": 1}
+   |                                  ^
+   = help: make it a float: `1.0` (unsafe fix)
+
+error[mismatched-types]: list elements must share one type, got float and int
+  --> int_for_float.py:29:24
+   |
+29 |     zs: list[float] = [1, 2.5]
+   |                        ^
+   = help: make it a float: `1.0` (unsafe fix)
+
+11 errors

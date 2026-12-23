@@ -49,6 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     server.add_argument("--port", type=int, default=8000, help="bind socket to this port")
     server.add_argument("--reload", action="store_true", help="rebuild and restart when a .py file here changes")
     server.add_argument("--no-access-log", action="store_true", help="do not log each request")
+    server.add_argument("--timeout-graceful-shutdown", type=int, metavar="SECONDS", help="longest wait for shutdown")
     args = parser.parse_args(argv)
     if args.command == "explain":
         return explain(args.code)
@@ -169,6 +170,8 @@ def serve_file(args: argparse.Namespace, source: str) -> int:
     if not driver.serves(source, origin):
         raise UsageError(f"'{args.file}' has no module-level `app = FastAPI(...)` for `typethon serve` to run")
     options = ["--host", args.host, "--port", str(args.port), *(["--no-access-log"] if args.no_access_log else [])]
+    if args.timeout_graceful_shutdown is not None:
+        options.append(f"--timeout-graceful-shutdown={args.timeout_graceful_shutdown}")
     watch = origin.root if args.reload else None
     return serve.supervise(lambda out: rebuilt(args, out), watch, options)
 

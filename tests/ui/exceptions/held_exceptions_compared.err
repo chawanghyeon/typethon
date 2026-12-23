@@ -1,0 +1,15 @@
+error[unsupported-operator]: exceptions compare by identity in CPython, and those that list[Exception] values hold are copies here
+  --> held_exceptions_compared.py:13:11
+   |
+13 |     print(errors == others)
+   |           ^^^^^^^^^^^^^^^^
+   = help: compare `str(e)` of each, or leave the field out with `field(compare=False)`
+
+error[unsupported-operator]: exceptions compare by identity in CPython, and those that Outcome values hold are copies here
+  --> held_exceptions_compared.py:19:11
+   |
+19 |     print(first == second)
+   |           ^^^^^^^^^^^^^^^
+   = help: compare `str(e)` of each, or leave the field out with `field(compare=False)`
+
+2 errors

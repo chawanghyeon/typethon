@@ -49,8 +49,18 @@ PROGRAMS = [
 ]
 PROGRAM_ONLY = (
     "argparse_",
+    "arguments_change_receiver",
+    "augmented_once",
+    "local_objects_stay_apart",
+    "module_values_augmented",
+    "random_reads_once",
+    "recursive_reader_of_lender",
+    "replace_once",
+    "temporary_ends_before_store",
+    "typed_dict_update_once",
     "branch_borrow_or_own",
     "module_table_filled_later",
+    "nested_loops_change_items",
     "params_from_calls",
     "random_of_objects",
     "borrowed_into_constructor",
@@ -88,12 +98,33 @@ def run_as_module(path: Path, workdir: Path, origin: Origin | None = None) -> su
     return run_importing("import mod\n\nmod.main()\n", workdir)
 
 
+def run_binary(exe: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([str(exe)], check=False, capture_output=True, text=True, timeout=TIMEOUT)
+
+
+def clean_output(done: subprocess.CompletedProcess[str]) -> str:
+    assert (done.returncode, done.stderr) == (0, "")
+    return done.stdout
+
+
+def run_c(code: str, exe: Path) -> str:
+    flags = [*driver.C_FLAGS, *driver.SANITIZE_FLAGS, "-DTT_COUNT_ALLOCS"]
+    driver.compile_c(code, exe.with_suffix(".c"), flags, exe)
+    return clean_output(run_binary(exe))
+
+
+def build_program(
+    code: str, workdir: Path, name: str = "prog", sanitize: bool = True, origin: Origin | None = None
+) -> Path:
+    exe = workdir / (name if sanitize else f"{name}-release")
+    driver.build(code, exe, sanitize=sanitize, count_allocs=sanitize, origin=origin)
+    return exe
+
+
 def run_native(
     code: str, workdir: Path, name: str = "prog", sanitize: bool = True, origin: Origin | None = None
 ) -> subprocess.CompletedProcess[str]:
-    exe = workdir / (name if sanitize else f"{name}-release")
-    driver.build(code, exe, sanitize=sanitize, count_allocs=sanitize, origin=origin)
-    return subprocess.run([str(exe)], check=False, capture_output=True, text=True, timeout=TIMEOUT)
+    return run_binary(build_program(code, workdir, name, sanitize, origin))
 
 
 def run_cpython(code: str) -> subprocess.CompletedProcess[str]:
@@ -121,6 +152,17 @@ def run_importing(caller: str, path: Path) -> subprocess.CompletedProcess[str]:
     )
 
 
+def module_output(module: str, caller: str, workdir: Path) -> str:
+    build_extension(module, workdir)
+    return clean_output(run_importing(caller, workdir))
+
+
+def write_files(root: Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text)
+
+
 def expected_output(path: Path) -> str:
     out = path.with_suffix(".out")
     if out.exists():
@@ -141,12 +183,10 @@ def both(tmp_path: Path, module: str, caller: str) -> tuple[str, str]:
     compiled, source = tmp_path / "compiled", tmp_path / "source"
     compiled.mkdir()
     source.mkdir()
-    build_extension(module, compiled)
     (source / "mod.py").write_text(module)
-    got, want = run_importing(caller, compiled), run_importing(caller, source)
-    assert (got.returncode, got.stderr) == (0, "")
+    got, want = module_output(module, caller, compiled), run_importing(caller, source)
     assert want.returncode == 0, want.stderr
-    return got.stdout, want.stdout
+    return got, want.stdout
 
 
 def generated_c(path: Path) -> str:

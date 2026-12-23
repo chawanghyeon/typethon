@@ -1,5 +1,7 @@
 static tt_exception tt_quit_error;
 static int tt_quits;
+static void (*tt_signal_turn)(void), (*tt_signal_close)(void), (*tt_wire_close_all)(void);
+static void (*tt_child_turn)(void), (*tt_child_close_all)(void);
 
 static void tt_task_drop(tt_task *task) {
     if (!task->drop) return;
@@ -230,19 +232,29 @@ static bool tt_loop_pipe(void) {
     return true;
 }
 
-static void tt_loop_signals_on(void) {
+static bool tt_signal_kept(int sig) { return ((tt_signals_kept >> (sig - 1)) & 1) != 0; }
+
+static void tt_loop_signal_on(int sig, struct sigaction *old) {
     struct sigaction stop = {.sa_handler = tt_on_stop_signal};
-    struct sigaction ignore = {.sa_handler = SIG_IGN};
     sigemptyset(&stop.sa_mask);
+    if (!tt_signal_kept(sig)) sigaction(sig, &stop, old);
+}
+
+static void tt_loop_signal_off(int sig, struct sigaction *old) {
+    if (!tt_signal_kept(sig)) sigaction(sig, old, NULL);
+}
+
+static void tt_loop_signals_on(void) {
+    struct sigaction ignore = {.sa_handler = SIG_IGN};
     sigemptyset(&ignore.sa_mask);
-    sigaction(SIGINT, &stop, &tt_old_int);
-    sigaction(SIGTERM, &stop, &tt_old_term);
+    tt_loop_signal_on(SIGINT, &tt_old_int);
+    tt_loop_signal_on(SIGTERM, &tt_old_term);
     sigaction(SIGPIPE, &ignore, &tt_old_pipe);
 }
 
 static void tt_loop_signals_off(void) {
-    sigaction(SIGINT, &tt_old_int, NULL);
-    sigaction(SIGTERM, &tt_old_term, NULL);
+    tt_loop_signal_off(SIGINT, &tt_old_int);
+    tt_loop_signal_off(SIGTERM, &tt_old_term);
     sigaction(SIGPIPE, &tt_old_pipe, NULL);
 }
 
@@ -284,6 +296,9 @@ static void tt_loop_close(void) {
     tt_ready_head = tt_ready_tail = NULL;
     tt_ready_len = 0;
     while (tt_live_head) tt_task_cancel_now(tt_live_head);
+    if (tt_child_close_all) tt_child_close_all();
+    if (tt_wire_close_all) tt_wire_close_all();
+    if (tt_signal_close) tt_signal_close();
     tt_pool_stop();
     tt_loop_free();
     tt_loop_signals_off();
@@ -311,7 +326,7 @@ static int64_t tt_loop_wait(void) {
     if (n < 0) {
         if (errno != EINTR) {
             tt_loop_oserror(errno);
-            tt_stop_count = 2;
+            tt_stop_count = 3;
         }
         n = 0;
     }
@@ -320,10 +335,12 @@ static int64_t tt_loop_wait(void) {
         tt_wake_drain();
         break;
     }
+    if (tt_signal_turn) tt_signal_turn();
+    if (tt_child_turn) tt_child_turn();
     if (tt_signalled) {
-        tt_stop_signal = tt_signalled;
+        int sig = tt_signalled;
         tt_signalled = 0;
-        tt_stop_request();
+        tt_stop_received(sig);
     }
     return n;
 }

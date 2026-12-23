@@ -26,6 +26,7 @@ from typethon.middle.types import (
     OptT,
     Type,
     UnionT,
+    may_return,
     present,
     show,
 )
@@ -134,7 +135,7 @@ class FunctionValues(Collector):
             else:
                 self.expr(name, p.type, p.mode)
         sig = self.function_type(e, func, func.params[len(e.captures) :])
-        return BoxFnT(sig) if owned else ClosureT(func.name, sig)
+        return BoxFnT(may_return(sig)) if owned else ClosureT(func.name, sig)
 
     def owned_capture(self, e: FunctionValue, name: ast.expr, p: Param) -> None:
         assert isinstance(name, ast.Name)

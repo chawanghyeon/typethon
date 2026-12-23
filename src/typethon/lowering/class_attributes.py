@@ -27,6 +27,8 @@ def annotation_of(value: ast.expr, at: ast.AST) -> ast.expr:
         parts = [annotation_of(e, at) for e in value.elts]
         slice_ = whole(parts, at)
         return placed(ast.Subscript(placed(ast.Name("tuple", ast.Load()), at), slice_, ast.Load()), at)
+    if isinstance(value, ast.Attribute):
+        return placed(copy.deepcopy(value.value), at)
     assert isinstance(value, ast.Constant)
     return placed(ast.Name(type(value.value).__name__, ast.Load()), at)
 

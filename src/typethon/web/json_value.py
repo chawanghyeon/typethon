@@ -1,12 +1,24 @@
 import ast
+import copy
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Diagnostics, error_at
+from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.middle.natives import built
-from typethon.syntax.astutil import after_imports, anchor_of, called, placed, sole_argument, visit_arguments
+from typethon.syntax.astutil import (
+    after_imports,
+    anchor_of,
+    called,
+    constants_at,
+    is_none,
+    sole_argument,
+    starred,
+    string_literal,
+    visit_arguments,
+    write_as,
+)
 from typethon.web.names import made
 
-PRELUDE_IMPORTS = "from collections.abc import Iterator\nfrom typing import Self\nfrom typethon import inout\n"
+PRELUDE_IMPORTS = "from collections.abc import Iterator\nfrom typing import Self\nfrom typethon import inout, own\n"
 JSON_VALUE_SOURCE = """
 class JsonValue:
     def __init__(self, text: str, objects: bool = False, shared: bool = False, tuples: int = 0) -> None:
@@ -35,7 +47,7 @@ class JsonValue:
             ttw__json_objects()
         return ttw__json_child(ttw__web_item(self.text, key.text), ttw__json_mode(self.tuples, key.text == '"loc"'))
 
-    def __setitem__(self: inout[Self], key: "JsonValue", value: "JsonValue") -> None:
+    def __setitem__(self: inout[Self], key: "JsonValue", value: own["JsonValue"]) -> None:
         if self.shared:
             ttw__json_alias()
         self.text = ttw__web_edit(self.text, key.text, value.text, 0)
@@ -74,6 +86,34 @@ class JsonValue:
     def is_null(self) -> bool:
         return self.text == "null"
 
+    def kind(self) -> str:
+        if self.objects or self.text.startswith("@"):
+            ttw__json_objects()
+        if self.tuples == 2:
+            return "tuple"
+        if self.text.startswith("{"):
+            return "dict"
+        if self.text.startswith("["):
+            return "list"
+        if self.text.startswith('"'):
+            return "str"
+        if self.text == "null":
+            return "NoneType"
+        if self.text == "true" or self.text == "false":
+            return "bool"
+        inexact = "." in self.text or "e" in self.text or "N" in self.text or "I" in self.text
+        return "float" if inexact else "int"
+
+    def is_kind(self, kinds: str) -> bool:
+        return self.kind() in kinds
+
+    def own_copy(self) -> "JsonValue":
+        return JsonValue(self.text, self.objects, False, self.tuples)
+
+    def alias(self) -> "JsonValue":
+        kept = self.text.startswith("{") or self.text.startswith("[")
+        return JsonValue(self.text, self.objects, kept, self.tuples)
+
     def get(self, key: str, default: "JsonValue | None" = None) -> "JsonValue":
         if self.objects:
             ttw__json_objects()
@@ -107,14 +147,14 @@ class JsonValue:
         count = ttw__web_size(self.text)
         return [(ttw__web_key(self.text, i), ttw__json_kid(self, i)) for i in range(count)]
 
-    def update(self: inout[Self], other: "JsonValue") -> None:
+    def update(self: inout[Self], other: own["JsonValue"]) -> None:
         if self.shared:
             ttw__json_alias()
         self.text = ttw__web_edit(self.text, "null", other.text, 2)
         if other.objects:
             self.objects = True
 
-    def append(self: inout[Self], item: "JsonValue") -> None:
+    def append(self: inout[Self], item: own["JsonValue"]) -> None:
         if self.shared:
             ttw__json_alias()
         self.text = ttw__web_edit(self.text, "null", item.text, 3)
@@ -184,7 +224,13 @@ def ttw__json_merge(first: JsonValue, second: JsonValue, name: str) -> JsonValue
 JSON_MEMBERS = ("dumps", "loads")
 DUMPS_OPTIONS = {"indent": (int, type(None)), "ensure_ascii": (bool,), "sort_keys": (bool,)}
 DUMPS_DEFAULTS = {"indent": None, "ensure_ascii": True, "sort_keys": False}
-DUMPS_ADVICE = "`json.dumps` takes the value, and `indent`, `ensure_ascii` and `sort_keys` as literals"
+DUMPS_ADVICE = (
+    "`json.dumps` takes the value, `default`, and `indent`, `ensure_ascii`, `sort_keys` and `separators` as literals"
+)
+DEFAULT_NAMED = "`default` of `json.dumps` is the name of a function, as `str` or one of the program"
+SEPARATORS = "`separators` is written `(',', ':')` or `(', ', ': ')`, and `(',', ': ')` with `indent`"
+COMPACT = -2
+SPACED = -1
 
 
 def is_json_import(node: ast.stmt) -> bool:
@@ -217,19 +263,59 @@ def option_value(options: dict[str, ast.expr], name: str) -> int | bool | None:
     raise error_at(value, Code.INVALID_ARGUMENTS, f"`{name}` of `json.dumps` is a literal; {DUMPS_ADVICE}")
 
 
+def dumps_layout(options: dict[str, ast.expr]) -> int:
+    indent = option_value(options, "indent")
+    given = options.get("separators")
+    pair = tuple(map(string_literal, given.elts)) if isinstance(given, ast.Tuple) else None
+    if given is None or is_none(given):
+        return SPACED if indent is None else max(int(indent), 0)
+    if indent is None and pair in ((",", ":"), (", ", ": ")):
+        return COMPACT if pair == (",", ":") else SPACED
+    if indent is not None and pair == (",", ": "):
+        return max(int(indent), 0)
+    raise error_at(given, Code.INVALID_ARGUMENTS, SEPARATORS)
+
+
+def dumps_options(node: ast.Call) -> dict[str, ast.expr]:
+    options: dict[str, ast.expr] = {}
+    for kw in node.keywords:
+        if kw.arg == "default" and is_none(kw.value):
+            continue
+        if kw.arg is None or kw.arg not in (*DUMPS_OPTIONS, "separators", "default"):
+            raise error_at(kw.value, Code.INVALID_ARGUMENTS, DUMPS_ADVICE)
+        options[kw.arg] = kw.value
+    default = options.get("default")
+    if default is not None and not isinstance(default, ast.Name):
+        raise error_at(default, Code.INVALID_ARGUMENTS, DEFAULT_NAMED, help_only("write a `def` and give its name"))
+    return options
+
+
+def with_default(e: ast.expr, default: ast.expr | None) -> ast.expr:
+    if default is None or (isinstance(e, ast.Constant) and not isinstance(e.value, bytes)):
+        return e
+    if isinstance(e, ast.Dict) and None not in e.keys:
+        e.values = [with_default(v, default) for v in e.values]
+    elif isinstance(e, ast.List) and not starred(e.elts):
+        e.elts = [with_default(v, default) for v in e.elts]
+    elif isinstance(e, ast.ListComp):
+        e.elt = with_default(e.elt, default)
+    elif isinstance(e, ast.DictComp):
+        e.value = with_default(e.value, default)
+    else:
+        call = called(made("default"), [e, copy.deepcopy(default)], e)
+        write_as(call, e)
+        return call
+    return e
+
+
 def dumps_call(node: ast.Call) -> ast.Call:
     if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
         raise error_at(node, Code.INVALID_ARGUMENTS, DUMPS_ADVICE)
-    options: dict[str, ast.expr] = {}
-    for kw in node.keywords:
-        if kw.arg is None or kw.arg not in DUMPS_OPTIONS:
-            raise error_at(kw.value, Code.INVALID_ARGUMENTS, DUMPS_ADVICE)
-        options[kw.arg] = kw.value
-    indent = option_value(options, "indent")
-    settings: list[int | bool | None] = [-1 if indent is None else max(int(indent), 0)]
+    options = dumps_options(node)
+    settings: list[int | bool | None] = [dumps_layout(options)]
     settings += [option_value(options, "ensure_ascii"), option_value(options, "sort_keys")]
-    native = called(made("native"), node.args, node)
-    return called("$json_dumps", [native, *(placed(ast.Constant(v), node) for v in settings)], node)
+    native = called(made("native"), [with_default(node.args[0], options.get("default"))], node)
+    return called("$json_dumps", [native, *constants_at(settings, node)], node)
 
 
 def loads_call(node: ast.Call) -> ast.Call:

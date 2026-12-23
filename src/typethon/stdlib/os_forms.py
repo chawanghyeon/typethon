@@ -1,0 +1,473 @@
+import ast
+
+from typethon.diagnostics.errors import Diagnostics
+from typethon.middle.natives import built
+from typethon.middle.system import CONSTANTS, TABLE
+from typethon.syntax.astutil import (
+    after_imports,
+    anchor_of,
+    assigned,
+    attributes_in,
+    called,
+    called_method,
+    called_name,
+    is_constant,
+    is_none,
+    loaded,
+    named,
+    names_of,
+    placed,
+    plain_names,
+    replaced_in,
+)
+from typethon.syntax.import_forms import imports_module, reads_member, rewrites_module
+
+MODULE = "os"
+WALK = "walk"
+SCANDIR = "scandir"
+LOOPED = (WALK, SCANDIR)
+NAMED = {"stat": "stat", "lstat": "stat", "stat_result": "stat", "DirEntry": SCANDIR}
+MEMBERS = (*LOOPED, *NAMED)
+IMPORTED = {*MEMBERS, *(key.split(".")[1] for key in (*TABLE, *CONSTANTS) if key.startswith(f"{MODULE}."))}
+PATH = "path"
+PATH_FUNCTIONS = ("normpath", "abspath", "realpath", "relpath", "commonpath", "expanduser")
+PREFIX = "_os_"
+PRUNED = "Walk"
+NO_NAMES = f"{PREFIX}no_names"
+SHOWN = {
+    **{f"{PREFIX}{name}": f"os.{name}" for name in MEMBERS},
+    **{f"{PREFIX}{PATH}_{name}": f"os.{PATH}.{name}" for name in PATH_FUNCTIONS},
+    f"{PREFIX}{PRUNED}": "os.walk",
+}
+CONSUMERS = ("list", "next", "sorted")
+NEEDS = {
+    SCANDIR: ("stat",),
+    WALK: ("names",),
+    PRUNED: ("names",),
+    "abspath": ("normpath",),
+    "relpath": ("normpath", "abspath"),
+}
+STATS = ("stat", "lstat")
+PARTS = {
+    "normpath": """
+def _os_path_normpath(path: str) -> str:
+    if path == "":
+        return "."
+    lead = ""
+    if path.startswith("/"):
+        lead = "//" if path.startswith("//") and not path.startswith("///") else "/"
+    kept: list[str] = []
+    for part in path.split("/"):
+        if part == "" or part == ".":
+            continue
+        inside = len(kept) > 0 and kept[-1] != ".."
+        if part == ".." and inside:
+            kept.pop()
+        elif part != ".." or lead == "":
+            kept.append(part)
+    text = lead + "/".join(kept)
+    return text if text != "" else "."
+""",
+    "abspath": """
+def _os_path_abspath(path: str) -> str:
+    if path.startswith("/"):
+        return _os_path_normpath(path)
+    return _os_path_normpath(ttfs__getcwd() + "/" + path)
+""",
+    "relpath": """
+def _os_path_named(path: str) -> list[str]:
+    return [part for part in _os_path_abspath(path).split("/") if part != ""]
+
+
+def _os_path_relpath(path: str, start: str = ".") -> str:
+    if path == "":
+        raise ValueError("no path specified")
+    base = _os_path_named(start)
+    parts = _os_path_named(path)
+    same = 0
+    while same < len(base) and same < len(parts) and base[same] == parts[same]:
+        same += 1
+    out: list[str] = []
+    for _ in range(same, len(base)):
+        out.append("..")
+    for i in range(same, len(parts)):
+        out.append(parts[i])
+    return "/".join(out) if len(out) > 0 else "."
+""",
+    "commonpath": """
+def _os_path_commonpath(paths: list[str]) -> str:
+    if len(paths) == 0:
+        raise ValueError("commonpath() arg is an empty sequence")
+    rooted = paths[0].startswith("/")
+    split: list[list[str]] = []
+    for path in paths:
+        if path.startswith("/") != rooted:
+            raise ValueError("Can't mix absolute and relative paths")
+        split.append([part for part in path.split("/") if part != "" and part != "."])
+    same = len(split[0])
+    for parts in split:
+        k = 0
+        while k < same and k < len(parts) and parts[k] == split[0][k]:
+            k += 1
+        same = k
+    return ("/" if rooted else "") + "/".join(split[0][:same])
+""",
+    "realpath": """
+def _os_path_entered(base: str, name: str, links: inout[dict[str, str]]) -> str:
+    here = os.path.join(base, name)
+    if not os.path.islink(here):
+        return here
+    if here not in links:
+        links[here] = here
+        reached = _os_path_walked(base, ttfs__readlink(here), links)
+        links[here] = reached
+    return links[here]
+
+
+def _os_path_walked(base: str, rest: str, links: inout[dict[str, str]]) -> str:
+    at = "/" if rest.startswith("/") else base
+    for name in rest.split("/"):
+        if name == "..":
+            at = os.path.dirname(at)
+        elif name != "" and name != ".":
+            at = _os_path_entered(at, name, links)
+    return at
+
+
+def _os_path_realpath(filename: str) -> str:
+    if "\\x00" in filename:
+        raise ValueError("lstat: embedded null character in path")
+    links: dict[str, str] = {}
+    if filename.startswith("/"):
+        return _os_path_walked("/", filename, links)
+    return _os_path_walked(ttfs__getcwd(), filename, links)
+""",
+    "expanduser": """
+def _os_path_expanduser(path: str) -> str:
+    if path.startswith("~"):
+        return ttfs__expanduser(path)
+    return path
+""",
+    "stat": """
+def _os_seconds(whole: int, nanos: int) -> float:
+    return whole + 1e-9 * nanos
+
+
+class _os_stat_result:
+    def __init__(self, path: str, follow: bool) -> None:
+        ttfs__stat(path, follow)
+        self.st_mode = ttfs__stat_part(0)
+        self.st_ino = ttfs__stat_part(1)
+        self.st_dev = ttfs__stat_part(2)
+        self.st_nlink = ttfs__stat_part(3)
+        self.st_uid = ttfs__stat_part(4)
+        self.st_gid = ttfs__stat_part(5)
+        self.st_size = ttfs__stat_part(6)
+        self.st_atime = _os_seconds(ttfs__stat_part(7), ttfs__stat_part(8))
+        self.st_mtime = _os_seconds(ttfs__stat_part(9), ttfs__stat_part(10))
+        self.st_ctime = _os_seconds(ttfs__stat_part(11), ttfs__stat_part(12))
+        self.st_atime_ns = ttfs__stat_part(7) * 1000000000 + ttfs__stat_part(8)
+        self.st_mtime_ns = ttfs__stat_part(9) * 1000000000 + ttfs__stat_part(10)
+        self.st_ctime_ns = ttfs__stat_part(11) * 1000000000 + ttfs__stat_part(12)
+
+
+def _os_stat(path: str, *, follow_symlinks: bool = True) -> _os_stat_result:
+    return _os_stat_result(path, follow_symlinks)
+
+
+def _os_lstat(path: str) -> _os_stat_result:
+    return _os_stat_result(path, False)
+""",
+    SCANDIR: """
+class _os_DirEntry:
+    def __init__(self, name: str, path: str) -> None:
+        self.name = name
+        self.path = path
+
+    def __repr__(self) -> str:
+        return f"<DirEntry {self.name!r}>"
+
+    def is_dir(self, *, follow_symlinks: bool = True) -> bool:
+        return ttfs__kind(self.path, follow_symlinks) == 2
+
+    def is_file(self, *, follow_symlinks: bool = True) -> bool:
+        return ttfs__kind(self.path, follow_symlinks) == 1
+
+    def is_symlink(self) -> bool:
+        return ttfs__kind(self.path, False) == 3
+
+    def stat(self, *, follow_symlinks: bool = True) -> _os_stat_result:
+        return _os_stat_result(self.path, follow_symlinks)
+
+
+def _os_scandir(path: str = ".") -> list[_os_DirEntry]:
+    out: list[_os_DirEntry] = []
+    for name in os.listdir(path):
+        out.append(_os_DirEntry(name, os.path.join(path, name)))
+    return out
+""",
+    "names": """
+def _os_names(base: str) -> tuple[list[str], list[str], bool]:
+    dirs: list[str] = []
+    files: list[str] = []
+    try:
+        names = os.listdir(base)
+    except OSError:
+        return dirs, files, False
+    for name in names:
+        if os.path.isdir(os.path.join(base, name)):
+            dirs.append(name)
+        else:
+            files.append(name)
+    return dirs, files, True
+
+
+def _os_below(base: str, dirs: list[str], followlinks: bool) -> list[str]:
+    out: list[str] = []
+    for name in reversed(dirs):
+        path = os.path.join(base, name)
+        if followlinks or not os.path.islink(path):
+            out.append(path)
+    return out
+""",
+    WALK: """
+def _os_walk(
+    top: str, topdown: bool = True, followlinks: bool = False
+) -> Iterator[tuple[str, list[str], list[str]]]:
+    stack: list[str] = [top]
+    read: list[bool] = [False]
+    held: list[tuple[str, list[str], list[str]]] = []
+    while len(stack) > 0:
+        base = stack.pop()
+        if read.pop():
+            yield held.pop()
+            continue
+        dirs, files, listed = _os_names(base)
+        if not listed:
+            continue
+        below = _os_below(base, dirs, followlinks)
+        if topdown:
+            yield (base, dirs, files)
+        else:
+            stack.append(base)
+            read.append(True)
+            held.append((base, dirs, files))
+        for path in below:
+            stack.append(path)
+            read.append(False)
+""",
+    PRUNED: """
+def _os_no_names() -> list[str]:
+    return []
+
+
+class _os_Walk:
+    def __init__(self, top: str, topdown: bool = True, followlinks: bool = False) -> None:
+        self.base = ""
+        self.links = followlinks
+        self.stack: list[str] = [top]
+        self.dirs: list[str] = []
+        self.files: list[str] = []
+
+    def advance(self, kept: list[str]) -> bool:
+        for path in _os_below(self.base, kept, self.links):
+            self.stack.append(path)
+        while len(self.stack) > 0:
+            self.base = self.stack.pop()
+            dirs, files, listed = _os_names(self.base)
+            if listed:
+                self.dirs = dirs
+                self.files = files
+                return True
+        return False
+
+    def root(self) -> str:
+        return self.base
+
+    def folders(self) -> list[str]:
+        return self.dirs[:]
+
+    def others(self) -> list[str]:
+        return self.files[:]
+""",
+}
+IMPORTS = {WALK: "from collections.abc import Iterator\n", "realpath": "from typethon import inout\n"}
+TOPDOWN = "`topdown` is written out as `True` or `False` where the loop reads the list of folders"
+TOPDOWN_ADVICE = "CPython prunes with that list only when `topdown` is true, so write one loop for each"
+REBOUND_ADVICE = "write `{0}[:] = ...` to prune the walk, or give the new list a name of its own"
+
+
+def iterating(e: ast.expr) -> str | None:
+    func = e.func if isinstance(e, ast.Call) else None
+    if isinstance(func, ast.Attribute) and named(func.value, (MODULE,)) and func.attr in LOOPED:
+        return func.attr
+    return None
+
+
+def uses_of(body: list[ast.stmt], name: str, kind: type[ast.expr_context]) -> list[ast.Name]:
+    return [n for n in names_of(body, name) if isinstance(n.ctx, kind)]
+
+
+def three_names(target: ast.expr) -> list[str]:
+    items = target.elts if isinstance(target, ast.Tuple | ast.List) else []
+    names = plain_names(items)
+    return names if len(names) == len(items) == 3 else []
+
+
+def option(call: ast.Call, name: str, position: int) -> ast.expr | None:
+    if len(call.args) > position:
+        return call.args[position]
+    return next((kw.value for kw in call.keywords if kw.arg == name), None)
+
+
+class OsForms(ast.NodeTransformer):
+    def __init__(self, errors: Diagnostics) -> None:
+        self.errors = errors
+        self.used: set[str] = set()
+        self.walks = 0
+
+    def use(self, part: str) -> None:
+        self.used |= {part, *NEEDS.get(part, ())}
+
+    def without_onerror(self, call: ast.Call) -> None:
+        given = option(call, "onerror", 2)
+        if given is not None and not is_none(given):
+            self.errors.unsupported(
+                given,
+                "`onerror` of `os.walk` is not supported",
+                "leave it out, as `os.walk` then skips a folder it cannot read, or call `os.listdir` in a `try`",
+            )
+        if len(call.args) > 2:
+            call.keywords += [placed(ast.keyword("followlinks", e), e) for e in call.args[3:4]]
+            call.args = call.args[:2]
+        call.keywords = [kw for kw in call.keywords if kw.arg != "onerror"]
+
+    def renamed(self, call: ast.expr, name: str, part: str) -> ast.expr:
+        assert isinstance(call, ast.Call)
+        if part != SCANDIR:
+            self.without_onerror(call)
+        self.use(part)
+        call.func = loaded(f"{PREFIX}{name}", call.func)
+        self.generic_visit(call)
+        return call
+
+    def read(self, e: ast.expr) -> ast.expr:
+        name = iterating(e)
+        return e if name is None else self.renamed(e, name, name)
+
+    def read_items(self, node: ast.For | ast.comprehension) -> None:
+        node.iter = self.read(node.iter)
+        self.generic_visit(node)
+
+    def visit_For(self, node: ast.For) -> ast.For | list[ast.stmt]:
+        if iterating(node.iter) == WALK and self.prunes(node):
+            return self.pruned(node)
+        self.read_items(node)
+        return node
+
+    def prunes(self, node: ast.For) -> bool:
+        names = three_names(node.target)
+        if not names:
+            advice = "write `for root, dirs, files in os.walk(...)`"
+            self.errors.unsupported(node.target, "a loop over `os.walk` names the three parts of each item", advice)
+            return False
+        assert isinstance(node.iter, ast.Call)
+        topdown = option(node.iter, "topdown", 1)
+        if not uses_of(node.body, names[1], ast.Load) or (topdown is not None and is_constant(topdown, False)):
+            return False
+        if topdown is not None and not is_constant(topdown, True):
+            self.errors.unsupported(topdown, TOPDOWN, TOPDOWN_ADVICE)
+        for stored in uses_of(node.body, names[1], ast.Store):
+            message = f"`{names[1]}` is given another list, which does not change what `os.walk` visits"
+            self.errors.unsupported(stored, message, REBOUND_ADVICE.format(names[1]))
+        return True
+
+    def pruned(self, node: ast.For) -> list[ast.stmt]:
+        root, dirs, files = three_names(node.target)
+        self.walks += 1
+        walk = f"$walk{self.walks}"
+        at = node.target
+        parts = ((root, "root"), (dirs, "folders"), (files, "others"))
+        given: list[ast.stmt] = [
+            assigned(name, called_method(loaded(walk, at), method, [], at), at) for name, method in parts
+        ]
+        made = self.renamed(node.iter, PRUNED, PRUNED)
+        more = called_method(loaded(walk, at), "advance", [loaded(dirs, at)], at)
+        body = [*given, *replaced_in(node.body, self)]
+        return [
+            assigned(walk, made, node.iter),
+            assigned(dirs, called(NO_NAMES, [], at), at),
+            placed(ast.While(more, body, replaced_in(node.orelse, self)), node),
+        ]
+
+    def visit_comprehension(self, node: ast.comprehension) -> ast.comprehension:
+        self.read_items(node)
+        return node
+
+    def visit_With(self, node: ast.With) -> ast.With | list[ast.stmt]:
+        item = node.items[0]
+        if len(node.items) != 1 or iterating(item.context_expr) != SCANDIR:
+            self.generic_visit(node)
+            return node
+        name = item.optional_vars
+        if not isinstance(name, ast.Name) or len(uses_of(node.body, name.id, ast.Load)) != 1:
+            self.errors.unsupported(
+                item.context_expr,
+                "`os.scandir` gives its entries once, so its `with` names them and reads the name once",
+                "write `for entry in os.scandir(path):`, or keep `entries = list(os.scandir(path))`",
+            )
+            return node
+        return [assigned(name.id, self.read(item.context_expr), node), *replaced_in(node.body, self)]
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        reader = called_name(node)
+        kind = iterating(node.args[0]) if reader in CONSUMERS and node.args else None
+        if kind is not None:
+            node.args[0] = self.read(node.args[0])
+        self.generic_visit(node)
+        return node.args[0] if kind == SCANDIR and reader == "list" and len(node.args) == 1 else node
+
+    def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
+        if isinstance(node.value, ast.Attribute) and node.value.attr == "DirEntry":
+            return self.visit(node.value)
+        self.generic_visit(node)
+        return node
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+        if node.attr in PATH_FUNCTIONS and reads_member(node.value, MODULE, PATH):
+            self.use(node.attr)
+            return loaded(f"{PREFIX}{PATH}_{node.attr}", node)
+        if not named(node.value, (MODULE,)) or node.attr not in MEMBERS:
+            self.generic_visit(node)
+            return node
+        if node.attr in LOOPED:
+            self.errors.unsupported(
+                node,
+                f"`os.{node.attr}` is called where its items are read: in a `for`, a comprehension, `sorted` or `list`",
+                f"write `for ... in os.{node.attr}(path):` where the items are used",
+            )
+            return node
+        self.use(NAMED[node.attr])
+        return loaded(f"{PREFIX}{node.attr}", node)
+
+
+def import_whole(tree: ast.Module) -> None:
+    for alias in (a for s in tree.body if isinstance(s, ast.Import) for a in s.names):
+        if alias.name == f"{MODULE}.{PATH}" and alias.asname is None:
+            alias.name = MODULE
+
+
+def lower_os(tree: ast.Module, errors: Diagnostics) -> None:
+    forms = OsForms(errors)
+    if imports_module(tree, "pathlib") and not attributes_in(tree).isdisjoint(STATS):
+        forms.use("stat")
+    import_whole(tree)
+    rewrites_module(tree, MODULE, IMPORTED, forms, errors)
+    if not forms.used:
+        return
+    errors.shown |= SHOWN
+    used = {need for part in forms.used for need in (part, *NEEDS.get(part, ()))}
+    source = "".join(text for part, text in PARTS.items() if part in used)
+    needed = "".join(line for part, line in IMPORTS.items() if part in used)
+    at = after_imports(tree.body)
+    tree.body[at:at] = built(needed + source, anchor_of(tree.body))

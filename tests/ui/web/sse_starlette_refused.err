@@ -1,4 +1,4 @@
-error[unresolved-import]: typethon has no `sse_starlette`: return `StreamingResponse(events(), media_type="text/event-stream")` of a generator that yields "data: ..."
+error[unresolved-import]: typethon has no `sse_starlette`: write a route that yields, with `response_class=EventSourceResponse` of `fastapi.sse`
  --> sse_starlette_refused.py:2:1
   |
 2 | from sse_starlette import EventSourceResponse

@@ -9,7 +9,7 @@ from typethon.codegen.exports import (
 )
 from typethon.codegen.extension import dataclass_import, dataclass_source, record_sources, refined_header
 from typethon.middle.program import Func, Param, ParamKind, Program, shown_params
-from typethon.middle.types import NONE, ClassT, DictT, ListT, show
+from typethon.middle.types import ClassT, DictT, ListT, diverges, show
 
 
 def parameter(p: Param) -> str:
@@ -29,7 +29,7 @@ def parameters(params: list[Param]) -> list[str]:
 def signature(func: Func, indent: str) -> str:
     params = ["self"] if func.receiver else []
     params += parameters(func.params[len(params) :])
-    ret = "None" if func.ret == NONE else show(func.ret)
+    ret = show(func.ret)
     decorator = f"{indent}@{func.decorator}\n" if func.decorator else ""
     return f"{decorator}{indent}def {func.name.rpartition('.')[2]}({', '.join(params)}) -> {ret}: ..."
 
@@ -61,6 +61,7 @@ def stub_source(prog: Program) -> str:
     imports = dataclass_import(prog, classes)
     imports += ["from typing import NamedTuple"] if records else []
     members = [f for t in classes for f in methods(prog, t)]
+    imports += ["from typing import NoReturn"] if any(diverges(f.ret) for f in [*funcs, *members]) else []
     imports += refined_header([*reached, *signature_types([*funcs, *members]), *field_types(prog, classes)])
     blocks = ["\n".join(imports)] if imports else []
     if prog.exports is not None:

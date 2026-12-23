@@ -8,7 +8,7 @@ from typing import TypeVar
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, Edit, Fix, Note
 from typethon.lowering.closures import Lifted
-from typethon.lowering.lower import Matched
+from typethon.lowering.lower import Lowered, Matched
 from typethon.middle.format_spec import FormatField
 from typethon.middle.natives import Native
 from typethon.middle.program import (
@@ -24,13 +24,28 @@ from typethon.middle.program import (
     Gather,
     Intrinsic,
     Keyed,
+    Once,
     Param,
     Rewrite,
     Taken,
     Var,
+    WebSite,
 )
 from typethon.middle.typed_keys import TypedDecl
-from typethon.middle.types import AsyncIterT, ClassT, DictT, DynT, EnumT, Kind, ListT, Mode, NamedT, TaskT, Type
+from typethon.middle.types import (
+    STR,
+    AsyncIterT,
+    ClassT,
+    DictT,
+    DynT,
+    EnumT,
+    Kind,
+    ListT,
+    Mode,
+    NamedT,
+    TaskT,
+    Type,
+)
 from typethon.validate.syntax import Module
 
 Narrowed = dict[str, Type]
@@ -79,6 +94,7 @@ class CheckContext(ABC):
     displays: dict[str, ast.Dict]
     lenders: set[str]
     lending: set[ast.expr]
+    taken_once: dict[str, str]
     looking: set[str]
     lent_items: set[ast.expr]
     borrowed: set[ast.expr]
@@ -132,6 +148,7 @@ class CheckContext(ABC):
     rewrites: dict[ast.expr, Rewrite]
     truths: dict[ast.expr, Rewrite]
     reflected: set[ast.Call]
+    once: dict[ast.stmt | ast.expr, Once]
     consumed: set[ast.expr]
     unpackable: set[ast.expr]
     only_read: set[ast.expr]
@@ -143,7 +160,39 @@ class CheckContext(ABC):
     initializing: bool
     bare_returns: dict[str, ast.Return]
     lone: set[ast.expr]
+    lowered: Lowered
     formats: dict[ast.FormattedValue, FormatField]
+    opened_reads: set[ast.expr]
+    instance_tests: dict[ast.expr, tuple[Narrowed, Narrowed]]
+    never: set[ast.expr]
+    unended: dict[tuple[str, str], str]
+    open_names: set[str]
+    checked: set[str]
+    import_line: int
+
+    @abstractmethod
+    def require_ending(self, e: ast.expr, t: Type, expected: Type | None) -> None: ...
+
+    @abstractmethod
+    def refuse_return(self, func: Func, s: ast.Return) -> None: ...
+
+    @abstractmethod
+    def result_without_value(self, func: Func) -> Type: ...
+
+    @abstractmethod
+    def returning(self, func: Func, t: Type) -> Type: ...
+
+    @abstractmethod
+    def target_function(self, e: ast.expr | None) -> str | None: ...
+
+    @abstractmethod
+    def note_unended(self, body: list[ast.stmt], other: Narrowed | None) -> None: ...
+
+    @abstractmethod
+    def doubt(self, e: ast.expr, key: str) -> None: ...
+
+    @abstractmethod
+    def advised(self, e: CompileError) -> CompileError: ...
 
     @abstractmethod
     def temporal_field(self, v: ast.FormattedValue) -> None: ...
@@ -337,6 +386,9 @@ class CheckContext(ABC):
     def split(self, e: ast.Call, name: str, text: Type) -> Type: ...
 
     @abstractmethod
+    def splitlines(self, e: ast.Call, text: Type = STR) -> Type: ...
+
+    @abstractmethod
     def keyword_values(
         self, e: ast.Call, names: list[str], what: str, positional: int | None = None
     ) -> dict[str, ast.expr]: ...
@@ -364,6 +416,9 @@ class CheckContext(ABC):
 
     @abstractmethod
     def stored_type(self, e: ast.Attribute | ast.Subscript, base: Type) -> Type: ...
+
+    @abstractmethod
+    def copy_fix(self, call: ast.expr, hint: str) -> Fix: ...
 
     @abstractmethod
     def with_copy_module(self, edits: tuple[Edit, ...]) -> tuple[Edit, ...]: ...
@@ -456,6 +511,9 @@ class CheckContext(ABC):
     def base_type(self, base: ast.expr) -> Type: ...
 
     @abstractmethod
+    def for_text(self, e: ast.Call, callee: Func) -> Func: ...
+
+    @abstractmethod
     def typed_decl(self, t: Type | None) -> TypedDecl | None: ...
 
     @abstractmethod
@@ -524,6 +582,18 @@ class CheckContext(ABC):
     def require_same_target(self, target: ast.expr, value: ast.expr) -> None: ...
 
     @abstractmethod
+    def is_among(self, name: ast.Name, others: list[ast.Name]) -> bool: ...
+
+    @abstractmethod
+    def gives_another(self, name: ast.Name, value: ast.expr) -> bool: ...
+
+    @abstractmethod
+    def from_library(self, func: Func) -> bool: ...
+
+    @abstractmethod
+    def library_type(self, t: Type | None) -> bool: ...
+
+    @abstractmethod
     def narrowed_type(self, e: ast.Name | ast.Attribute, t: Type) -> Type: ...
 
     @abstractmethod
@@ -563,7 +633,10 @@ class CheckContext(ABC):
     def exception_test(self, e: ast.Call, tested: ast.Name) -> bool: ...
 
     @abstractmethod
-    def exception_attribute(self, e: ast.Attribute) -> Type: ...
+    def exception_attribute(self, e: ast.Attribute, base: Type) -> Type: ...
+
+    @abstractmethod
+    def names_owner(self, e: ast.expr) -> bool: ...
 
     @abstractmethod
     def exception_object(self, e: ast.Attribute, base: Type) -> bool: ...
@@ -573,6 +646,9 @@ class CheckContext(ABC):
 
     @abstractmethod
     def exception_conversion(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type | None: ...
+
+    @abstractmethod
+    def kept_cause(self, cause: ast.expr) -> None: ...
 
     @abstractmethod
     def reject_exception_compare(self, e: ast.Compare, t: Type) -> None: ...
@@ -671,7 +747,7 @@ class CheckContext(ABC):
     def narrowed_block(self, body: list[ast.stmt], names: Narrowed) -> Narrowed | None: ...
 
     @abstractmethod
-    def narrow_stored(self, s: ast.Assign, read_back: bool) -> None: ...
+    def narrow_stored(self, s: ast.Assign, read_back: ast.expr | None) -> None: ...
 
     @abstractmethod
     def kill_assigned(self, body: list[ast.stmt], lent: bool = False) -> None: ...
@@ -712,3 +788,33 @@ class CheckContext(ABC):
 
     @abstractmethod
     def type_name(self, e: ast.Attribute) -> Type: ...
+
+    @abstractmethod
+    def record_names(self) -> set[str]: ...
+
+    @abstractmethod
+    def json_site(self, e: ast.expr, site: WebSite, target: Type) -> Type: ...
+
+    @abstractmethod
+    def shared_site(self, site: WebSite) -> Extern: ...
+
+    @abstractmethod
+    def number_held(self, e: ast.Call, name: str, t: Type) -> Type | None: ...
+
+    @abstractmethod
+    def widened(self, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type | None: ...
+
+    @abstractmethod
+    def any_held(self, e: ast.expr) -> Type | None: ...
+
+    @abstractmethod
+    def same_value(self, key: str, value: ast.expr) -> Narrowed: ...
+
+    @abstractmethod
+    def opened(self, e: ast.expr) -> bool: ...
+
+    @abstractmethod
+    def any_test(self, e: ast.Call, value: ast.expr, tested: list[ast.Name]) -> Type: ...
+
+    @abstractmethod
+    def type_test(self, e: ast.Compare) -> Type | None: ...

@@ -1,0 +1,8 @@
+[
+  {"method": "POST", "path": "/describe", "json": {"name": "Tom", "lives": 9}},
+  {"method": "POST", "path": "/describe", "json": {"name": "Rex", "tricks": ["sit", "roll"]}},
+  {"method": "POST", "path": "/describe", "json": {"name": "Nix"}},
+  {"method": "POST", "path": "/describe"},
+  {"method": "POST", "path": "/echo", "json": {"name": "Tom", "lives": 9}},
+  {"method": "POST", "path": "/echo", "json": {"name": "Rex", "tricks": []}}
+]

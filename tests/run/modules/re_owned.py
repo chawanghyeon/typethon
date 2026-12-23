@@ -18,8 +18,7 @@ def parse(text: str) -> list[Entry]:
         if m is not None:
             name = m.group("name")
             count = m.group("count")
-            if name is not None and count is not None:
-                found.append(Entry(name, int(count)))
+            found.append(Entry(name, int(count)))
     return found
 
 
@@ -27,7 +26,7 @@ def words(text: str) -> list[str]:
     return re.findall(TOKEN, text)
 
 
-def pairs(text: str) -> list[tuple[str, ...]]:
+def pairs(text: str) -> list[tuple[str, str]]:
     return re.findall(r"(\w)(\d)", text)
 
 

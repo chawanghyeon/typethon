@@ -1,6 +1,7 @@
 static int64_t *tt_new_slots(int64_t n) {
-    int64_t *s = tt_alloc((size_t)tt_size(0, n, sizeof(int64_t)));
-    for (int64_t i = 0; i < n; i++) s[i] = -1;
+    int64_t *s = tt_try_realloc(NULL, (size_t)tt_size(0, n, sizeof(int64_t)));
+    if (!s) tt_no_memory(0);
+    for (int64_t i = 0; s && i < n; i++) s[i] = -1;
     return s;
 }
 

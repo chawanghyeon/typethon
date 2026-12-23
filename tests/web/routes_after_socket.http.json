@@ -1,0 +1,7 @@
+[
+  {"method": "GET", "path": "/plain"},
+  {"method": "POST", "path": "/made", "json": {"name": "a"}},
+  {"method": "GET", "path": "/text"},
+  {"method": "GET", "path": "/set"},
+  {"method": "DELETE", "path": "/gone"}
+]

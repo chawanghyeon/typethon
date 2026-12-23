@@ -1,6 +1,6 @@
 import ast
 from collections.abc import Container, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from types import UnionType
 from typing import TypeGuard, TypeVar
@@ -15,12 +15,22 @@ class Prim:
 
 
 @dataclass(frozen=True, eq=False)
-class RefinedT(Prim):
+class BasedT(Prim):
     def __eq__(self, other: object) -> bool:
         return isinstance(other, Prim) and other.name == self.name
 
     def __hash__(self) -> int:
         return hash((self.name,))
+
+
+@dataclass(frozen=True, eq=False)
+class NeverT(BasedT):
+    pass
+
+
+@dataclass(frozen=True, eq=False)
+class RefinedT(BasedT):
+    pass
 
 
 @dataclass(frozen=True, eq=False)
@@ -103,6 +113,10 @@ class NamedT(TupleT):
 @dataclass(frozen=True)
 class UnionT:
     members: tuple["Type", ...]
+    written: tuple["Type", ...] = field(default=(), compare=False, repr=False)
+
+    def declared(self) -> tuple["Type", ...]:
+        return self.written or self.members
 
 
 @dataclass(frozen=True)
@@ -194,7 +208,9 @@ BYTES = Prim("bytes")
 DECIMAL = Prim("Decimal")
 UUID = Prim("UUID")
 NONE = Prim("None")
+NEVER = NeverT("None")
 EXCEPTION = Prim("exception")
+EXIT_CODE = OptT(UnionT((INT, STR)))
 FILE = Prim("file")
 BFILE = Prim("bfile")
 SQLITE_HANDLE = Prim("sqlite")
@@ -202,7 +218,11 @@ SYNC_HANDLE = Prim("sync")
 SYNC_NODE = Prim("syncnode")
 SYNC_PREFIX = "Asyncio"
 SYNC_CLASSES = frozenset(
-    f"{SYNC_PREFIX}{name}" for name in ("Lock", "Event", "Condition", "Semaphore", "Queue", "Timeout", "TaskGroup")
+    f"{SYNC_PREFIX}{name}"
+    for name in (
+        *("Lock", "Event", "Condition", "Semaphore", "Queue", "Timeout", "TaskGroup"),
+        *("Port", "StreamReader", "StreamWriter", "Transport", "Server", "Socket", "Loop", "Process"),
+    )
 )
 LENDING_CLASSES = ("SqliteCursor",)
 EMAIL = FormatT("str", "EmailStr")
@@ -226,16 +246,22 @@ TIMEDELTA = NamedT((INT,) * 3, "timedelta", ("days", "seconds", "microseconds"))
 TIMEZONE = NamedT((INT,), "timezone", ("$offset",))
 ISOCALENDAR = NamedT((INT,) * 3, "IsoCalendarDate", ("year", "week", "weekday"))
 ZONEINFO = NamedT((INT,), "ZoneInfo", ("$zone",))
-TEMPORALS: dict[str, NamedT] = {t.name: t for t in (DATE, TIME, DATETIME, TIMEDELTA, TIMEZONE, ISOCALENDAR, ZONEINFO)}
+TZINFO = NamedT((INT,) * 2, "tzinfo", ("$kind", "$value"))
+TEMPORALS: dict[str, NamedT] = {
+    t.name: t for t in (DATE, TIME, DATETIME, TIMEDELTA, TIMEZONE, ISOCALENDAR, ZONEINFO, TZINFO)
+}
 
 LIBRARY = (DECIMAL, UUID)
 PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR, "bytes": BYTES, "Decimal": DECIMAL, "UUID": UUID}
 JSON_VALUE = "JsonValue"
+WIDENED, NUMBER = "widened", "number"
+CHANGED_KIND = "the value was given another type after an earlier test ruled that type out"
 JSONV = ClassT(JSON_VALUE)
 FALSE = LitT("bool", (False,))
 SCALARS = (INT, FLOAT, BOOL, STR)
 TEXTS = (STR, BYTES)
 NUMBERS = (INT, FLOAT)
+EQUAL_NUMBERS = (INT, FLOAT, BOOL, DECIMAL)
 ZERO_IS_FALSE = (*NUMBERS, DECIMAL, TIMEDELTA)
 KEYS: tuple[Leaf, ...] = (INT, STR, BYTES, BOOL, *LIBRARY, EnumT, ParamT)
 VALUES: tuple[Leaf, ...] = (*SCALARS, BYTES, *LIBRARY, EXCEPTION, EnumT)
@@ -252,7 +278,14 @@ CLIENT_VALUES = (
 )
 HANDLES: tuple[Leaf, ...] = (*VALUES, WEBSOCKET, BoxFnT, *(ClassT(name) for name in CLIENT_VALUES))
 ORDERED: tuple[Leaf, ...] = (*SCALARS, BYTES, *LIBRARY)
-KEY_KINDS = "int, str, bool, an enum, or a tuple or union of them"
+
+
+def prim_names(kinds: tuple[Leaf, ...]) -> str:
+    return ", ".join(name for name, t in PRIMS.items() if t in kinds)
+
+
+ORDER_KINDS = f"{prim_names(ORDERED)}, a date or time, or a list or tuple of them"
+KEY_KINDS = f"{prim_names(KEYS)}, a date or time, an enum, or a tuple, frozenset or union of them"
 
 
 Fields = dict[str, dict[str, Type]]
@@ -334,8 +367,14 @@ def immutable(t: Type) -> bool:
     return made_of(t, HANDLES, OptT | TupleT | VarTupleT | UnionT | FrozenSetT)
 
 
+def holds_int_or_bool(t: Type) -> bool:
+    if isinstance(t, UnionT) and {INT, BOOL} <= {plain(m) for m in t.members}:
+        return True
+    return any(map(holds_int_or_bool, components(t)))
+
+
 def hashable(t: Type) -> bool:
-    return made_of(t, KEYS, TupleT | VarTupleT | UnionT | FrozenSetT)
+    return made_of(t, KEYS, TupleT | VarTupleT | UnionT | FrozenSetT) and not holds_int_or_bool(t)
 
 
 def searchable(t: Type) -> bool:
@@ -347,7 +386,7 @@ def temporal(t: Type) -> TypeGuard[NamedT]:
 
 
 def ordered(t: Type) -> bool:
-    return t not in (TIMEZONE, ZONEINFO) and made_of(t, ORDERED, ListT | TupleT)
+    return t not in (TIMEZONE, ZONEINFO, TZINFO) and made_of(t, ORDERED, ListT | TupleT)
 
 
 def shares(item: Type) -> bool:
@@ -391,9 +430,13 @@ def item_type(t: Type) -> Type | None:
     return STR if t == STR else INT if t == BYTES else None
 
 
+def shown_key(t: Type) -> str:
+    return f"{show(t)}, where CPython takes 1 and True as one key" if holds_int_or_bool(t) else show(t)
+
+
 def set_type(elem: Type, node: ast.AST) -> SetT:
     if not hashable(elem):
-        raise error_at(node, Code.INVALID_KEY_TYPE, f"set items must be {KEY_KINDS}, got {show(elem)}")
+        raise error_at(node, Code.INVALID_KEY_TYPE, f"set items must be {KEY_KINDS}, got {shown_key(elem)}")
     return SetT(elem)
 
 
@@ -404,7 +447,7 @@ def frozenset_type(elem: Type, node: ast.AST) -> FrozenSetT:
 
 def dict_type(key: Type, value: Type, node: ast.AST) -> DictT:
     if not hashable(key):
-        raise error_at(node, Code.INVALID_KEY_TYPE, f"dict keys must be {KEY_KINDS}, got {show(key)}")
+        raise error_at(node, Code.INVALID_KEY_TYPE, f"dict keys must be {KEY_KINDS}, got {shown_key(key)}")
     return DictT(key, value)
 
 
@@ -476,11 +519,24 @@ def required_type(t: Type) -> Type:
 Named = Prim | ClassT | DynT | EnumT | NamedT
 
 
+def diverges(t: Type | None) -> bool:
+    if isinstance(t, ClosureT | BoxFnT):
+        t = t.sig
+    ended = t.ret if isinstance(t, FnT) else t.result if isinstance(t, CoroT) else t
+    return isinstance(ended, NeverT)
+
+
+def may_return(sig: FnT) -> FnT:
+    return FnT(sig.params, NONE) if diverges(sig) else sig
+
+
 def shown_name(t: Named) -> str:
     if isinstance(t, LitT):
         return f"Literal[{', '.join(map(repr, t.values))}]"
-    if t == JSONV:
-        return "Any"
+    if isinstance(t, NeverT):
+        return "NoReturn"
+    if t in (JSONV, EXCEPTION):
+        return "Any" if t == JSONV else "Exception"
     return t.label if isinstance(t, NewT) else t.name
 
 
@@ -665,7 +721,8 @@ def member_for(cls: str, expected: Type | None) -> Type | None:
 
 
 def union_member(t: UnionT, cls: str) -> int | None:
-    found = [i for i, m in enumerate(t.members) if cls in runtime_lineage(m)]
+    exact = [i for i, m in enumerate(t.members) if runtime_class(m) == cls]
+    found = exact or [i for i, m in enumerate(t.members) if cls in runtime_lineage(m)]
     return found[0] if found else None
 
 
@@ -680,9 +737,7 @@ def ambiguity(a: Type, b: Type, bases: dict[str, str]) -> tuple[str, str] | None
     if len(pair) == 1:
         return f"an `isinstance` test cannot tell them apart, as both are `{runtime_class(a)}`", "keep one of them"
     if pair == {"int", "bool"}:
-        return "CPython counts True as the int 1, so `isinstance(True, int)` holds", "annotate `int`"
-    if pair == {"int", "float"}:
-        return "CPython takes 1 == 1.0, with one hash", "annotate `float` and pass `float(n)`"
+        return None
     for sub, base in ((a, b), (b, a)):
         lineage = ancestors(sub.name, bases) if isinstance(sub, ClassT | DynT) else runtime_lineage(sub)
         if runtime_class(base) in lineage[1:]:
@@ -698,7 +753,17 @@ def union_of(members: list[Type], node: ast.AST, bases: dict[str, str]) -> Union
                 problem, hint = found
                 message = problem if a == b else f"a union cannot hold both {show(a)} and {show(b)}: {problem}"
                 raise error_at(node, Code.INVALID_TYPE_FORM, message, help_only(hint))
-    return UnionT(tuple(sorted(members, key=show)))
+    return UnionT(ordered_members(members), tuple(members))
+
+
+def ordered_members(members: list[Type]) -> tuple[Type, ...]:
+    numbers = iter([m for m in members if plain(m) in EQUAL_NUMBERS])
+    return tuple(next(numbers) if plain(m) in EQUAL_NUMBERS else m for m in sorted(members, key=show))
+
+
+def number_pairs(t: UnionT) -> list[tuple[int, int]]:
+    numbers = [i for i, m in enumerate(t.members) if plain(m) in EQUAL_NUMBERS]
+    return [(i, j) for i in numbers for j in numbers if i != j]
 
 
 def printable(t: Type) -> bool:
@@ -732,6 +797,12 @@ EXCEPTIONS = {
     "PermissionError": "OSError",
     "IsADirectoryError": "OSError",
     "NotADirectoryError": "OSError",
+    "ConnectionError": "OSError",
+    "BrokenPipeError": "ConnectionError",
+    "ConnectionAbortedError": "ConnectionError",
+    "ConnectionRefusedError": "ConnectionError",
+    "ConnectionResetError": "ConnectionError",
+    "ProcessLookupError": "OSError",
     "CancelledError": "BaseException",
     "SystemExit": "BaseException",
     "TimeoutError": "OSError",

@@ -3,6 +3,7 @@ import signal
 import socket
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import TypeVar
@@ -28,7 +29,9 @@ from support.web_client import (
     needs,
     parse_head,
     read_frame,
+    read_frames,
     read_head,
+    read_remaining,
     replies,
     send,
     socket_differences,
@@ -104,6 +107,31 @@ def test_a_socket_echoes_text_and_closes_with_the_code_it_was_given(tmp_path: Pa
     assert (code, failures(log)) == (0, [])
 
 
+def seconds_until_the_end(port: int, path: str, sent: list[bytes]) -> float:
+    with socket.create_connection((HOST, port), timeout=5) as connection:
+        connection.sendall(socket_request(path, {}))
+        read_head(connection)
+        for frame in sent:
+            connection.sendall(frame)
+        read_frames(connection, bool(sent))
+        started = time.monotonic()
+        assert read_remaining(connection) == b""
+        return time.monotonic() - started
+
+
+def test_the_connection_of_a_closed_socket_ends_at_once(tmp_path: Path) -> None:
+    native = start_native(build_native(WEB / "sockets_closing.py", tmp_path), tmp_path / "native.log")
+    bye, broken = masked_frame(CLOSE, b"\x03\xe8"), b"\xf1\x80\x00\x00\x00\x00"
+    cases: list[tuple[str, list[bytes]]] = [("/closed/4001", []), ("/closed-early", []), ("/left", [])]
+    cases += [("/two-tasks", []), ("/asleep", [bye]), ("/asleep", [broken])]
+    try:
+        waited = [(path, seconds_until_the_end(native.port, path, sent)) for path, sent in cases]
+    finally:
+        code, log = native.stop()
+    assert [path for path, seconds in waited if seconds > 1] == []
+    assert (code, failures(log)) == (0, [])
+
+
 def joined(port: int, client: int, clients: list[socket.socket]) -> None:
     connection = socket.create_connection((HOST, port), timeout=5)
     connection.sendall(socket_request(f"/ws/{client}", {}))
@@ -150,7 +178,9 @@ def test_a_port_in_use_stops_the_server_as_uvicorn_does(tmp_path: Path) -> None:
     assert reference is None or reference[0] == code
 
 
-@pytest.mark.parametrize("flag", ["--port=x", "--port"])
+@pytest.mark.parametrize(
+    "flag", ["--port=x", "--port", "--timeout-graceful-shutdown=1.5", "--timeout-graceful-shutdown"]
+)
 def test_a_bad_command_line_is_refused_as_click_refuses_it(flag: str, tmp_path: Path) -> None:
     exe = build_native(WEB / "entrypoint.py", tmp_path)
     result = subprocess.run([str(exe), flag], capture_output=True, text=True, timeout=60, check=False)
