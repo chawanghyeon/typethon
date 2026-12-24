@@ -217,6 +217,8 @@ class StartOver(Exception):
 class Keeper(Protocol):
     def drop_failed(self) -> None: ...
 
+    def keep_bodies(self) -> None: ...
+
     def silences(self, d: Diagnostic) -> bool: ...
 
     def survivors(self, nodes: Sequence[ast.stmt]) -> list[ast.stmt]: ...
@@ -228,6 +230,9 @@ class Diagnostics:
         self.broken: set[ast.AST] = set()
         self.refused: set[str] = set()
         self.gone: set[str] = set()
+        self.members: set[str] = set()
+        self.stopped: set[Span] = set()
+        self.bodies: set[Span] = set()
         self.keeper: Keeper | None = None
         self.woven = False
         self.raised = False
@@ -263,6 +268,8 @@ class Diagnostics:
         noted = [d for d in (self.anchored(d, file) for d in noted) if not self.silenced(d)]
         seen = {(d.code, d.message, d.span) for d in self.found}
         self.found += [d for d in noted if (d.code, d.message, d.span) not in seen]
+        if e.diagnostics and node is not None:
+            self.bodies |= {self.outside_library(d).span for d in noted}
         self.raised = self.raised or bool(noted)
         if node is not None:
             self.broken.add(node)
@@ -272,7 +279,9 @@ class Diagnostics:
         try:
             yield
         except CompileError as e:
+            known = len(self.found)
             self.record(e, node, note, file)
+            self.stopped |= {self.outside_library(d).span for d in self.found[known:]}
 
     def silenced(self, d: Diagnostic) -> bool:
         return self.keeper is not None and self.keeper.silences(self.outside_library(d))
@@ -284,6 +293,10 @@ class Diagnostics:
             raise self.failure()
         self.raised = False
         self.keeper.drop_failed()
+
+    def keep_bodies(self) -> None:
+        if self.keeper is not None:
+            self.keeper.keep_bodies()
 
     def survivors(self, nodes: Sequence[ast.stmt]) -> list[ast.stmt]:
         return list(nodes) if self.keeper is None else self.keeper.survivors(nodes)
@@ -304,7 +317,8 @@ class Diagnostics:
         self.record(error_at(node, Code.UNRESOLVED_IMPORT, message, fix))
 
     def unsupported(self, node: ast.AST, message: str, advice: str) -> None:
-        self.record(error_at(node, Code.UNSUPPORTED_SYNTAX, message, help_only(advice)))
+        with self.within():
+            raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, help_only(advice))
 
     def forget(self, followers: list[Diagnostic]) -> None:
         gone = {(d.code, d.span) for d in followers}

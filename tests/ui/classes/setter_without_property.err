@@ -1,7 +1,14 @@
+error[missing-annotation]: field `self.v` needs a type annotation
+ --> setter_without_property.py:3:9
+  |
+3 |         self.v = 0
+  |         ^^^^^^
+  = help: write the type it holds: `: int` (safe fix)
+
 error[invalid-class-definition]: a setter is `@name.setter` on a method of that name, right after the `@property` it sets
  --> setter_without_property.py:5:6
   |
 5 |     @size.setter
   |      ^^^^^^^^^^^
 
-1 error
+2 errors

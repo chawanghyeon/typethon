@@ -2,7 +2,7 @@ import ast
 from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
+from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.middle.program import Func, Intrinsic
 from typethon.middle.types import (
     BYTES,
@@ -227,6 +227,8 @@ def builtin_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Typ
     if not owners:
         if isinstance(recv, OptT):
             require_value(recv, f.value)
+        if name in cx.errors.members:
+            raise CompileError()
         raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"unknown method `{name}`")
     raise error_at(
         f,

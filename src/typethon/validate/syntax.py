@@ -7,6 +7,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, already_named, error_at, import_fix, inside_library
 from typethon.middle.library import Handle, Libraries
 from typethon.syntax.astutil import placed, stands_for
+from typethon.syntax.declarations import defines
 from typethon.syntax.expressions import access_path, dotted_name
 from typethon.syntax.imports import imported_by
 from typethon.syntax.new_nodes import loaded
@@ -109,18 +110,22 @@ def validate(
         rebound=declared_globals(tree),
         libraries=libraries,
     )
-    names: set[str] = set()
     drop_docstrings(tree)
     separate_targets(tree)
     module.thrown = lower_exception_classes(tree, libraries.exceptions, executable, errors)
-    for position, node in enumerate(tree.body):
-        with errors.within():
-            names |= top_level_item(node, module, errors, position)
+    names, left = register(tree, tree.body, module, errors)
     for used in reads:
         unknown = [(path, node) for path, node in used if path.partition(".")[0] not in module.imported]
         for path, node in unknown[:1]:
             errors.record(missing_module(node, path))
     drop_failed(tree, module, errors)
+    if left:
+        module.refused.clear()
+        again = [node for node in tree.body if node in left]
+        failed = register(tree, again, module, errors)[1]
+        errors.refused.update(node.name for node in failed if defines(node))
+        drop_failed(tree, module, errors)
+        module.in_order(tree.body)
     settle_names(tree, module, names, errors)
     with errors.within():
         required = executable and not serves and any(f.name == "main" for f in module.funcs)
@@ -145,6 +150,19 @@ def validate(
     if module.setup:
         module.funcs.append(module_value_function([node for _, node in module.setup]))
     return module
+
+
+def register(
+    tree: ast.Module, nodes: list[ast.stmt], module: Module, errors: Diagnostics
+) -> tuple[set[str], list[ast.stmt]]:
+    names: set[str] = set()
+    left = list(nodes)
+    for position, node in enumerate(tree.body):
+        if node in nodes:
+            with errors.within():
+                names |= top_level_item(node, module, errors, position)
+                left.remove(node)
+    return names, left
 
 
 def check_statements(tree: ast.Module, names: set[str], module: Module, errors: Diagnostics) -> None:

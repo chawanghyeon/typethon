@@ -5,6 +5,20 @@ error[unsupported-syntax]: `register` registers the function, so it only calls a
   |     ^^^^^^^^^^^^^^^^^^^^^
   = help: a decorator that returns `func` runs calls and `NAME[key] = func` stores where the function is defined
 
+error[readonly-parameter]: this keeps `func`, which the caller only lends
+ --> decorator_registration.py:8:21
+  |
+8 |     HANDLERS.append(func)
+  |                     ^^^^
+  = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[readonly-parameter]: this keeps `func`, which the caller only lends
+  --> decorator_registration.py:10:12
+   |
+10 |     return func
+   |            ^^^^
+   = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
 error[unsupported-syntax]: a method is registered by a statement that runs at start, not by a decorator
   --> decorator_registration.py:14:6
    |
@@ -12,4 +26,10 @@ error[unsupported-syntax]: a method is registered by a statement that runs at st
    |      ^^^^^^^^
    = help: a decorator is a function whose last statement returns the function it defines, as `return wrapper`
 
-2 errors
+error[unsupported-syntax]: function decorators are not supported
+  --> decorator_registration.py:20:1
+   |
+20 | def double(x: int) -> int:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+5 errors

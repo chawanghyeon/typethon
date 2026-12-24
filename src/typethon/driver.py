@@ -157,6 +157,7 @@ def stages(joined: Joined, errors: Diagnostics, executable: bool) -> Program:
             stores.settle(func.body)
             walk_parameters(func, fresh)
     module.settle(errors)
+    errors.keep_bodies()
     lowered = lower_module(module, fresh, errors)
     lifted = [f.node for f in lowered.lifted.values()]
     resolved = resolve_module([*functions(module), *lifted], fresh, errors)
@@ -181,7 +182,7 @@ def front_end(project: Project, errors: Diagnostics) -> Program:
     items = Items(joined.tree, errors)
     errors.keeper = items
     while True:
-        before = len(items.dropped)
+        before = items.failures()
         try:
             prog = stages(joined, errors, project.executable)
             items.forget_follow_ups()
@@ -192,7 +193,7 @@ def front_end(project: Project, errors: Diagnostics) -> Program:
                 errors.drop_failed()
         except StartOver:
             pass
-        if len(items.dropped) == before:
+        if items.failures() == before:
             raise errors.failure()
         joined = project.joined(errors)
         joined.tree.body = items.rest(joined.tree.body)

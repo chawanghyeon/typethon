@@ -100,6 +100,7 @@ layers = [
     "resolve",
     "expand",
     "items",
+    "cuts",
     "validate",
     "middle",
     "syntax",

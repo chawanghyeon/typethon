@@ -2,6 +2,7 @@ import ast
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from typethon.cuts import Cutter, covered, cut_item, held_parts, needed_parts
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import FILE_START, Diagnostic, Diagnostics, Span, StartOver
 from typethon.syntax.astutil import is_shared
@@ -32,12 +33,17 @@ class Item:
     web: bool
     binds: bool
     imports: bool
+    held: tuple[Span, ...]
+    needs: frozenset[str]
 
     def spans(self, line: int, file: int | None) -> bool:
         return file == self.file and self.first <= line <= self.last
 
     def holds(self, d: Diagnostic) -> bool:
         return self.spans(d.span.line, d.span.file)
+
+    def lost_with(self, span: Span) -> bool:
+        return not any(covered(span, part) for part in self.held)
 
 
 def targets_of(node: ast.stmt) -> list[ast.expr]:
@@ -73,10 +79,11 @@ def makes_web_object(node: ast.stmt) -> bool:
     return name in WEB_OBJECTS
 
 
-def item_of(node: ast.stmt) -> Item:
+def item_of(node: ast.stmt, imported: set[str]) -> Item:
     first = min([node.lineno, *(d.lineno for d in getattr(node, "decorator_list", []))])
     future = isinstance(node, ast.ImportFrom) and node.module == "__future__"
     web = makes_web_object(node)
+    needed = needed_parts(node, imported)
     return Item(
         first,
         node.end_lineno or node.lineno,
@@ -87,6 +94,8 @@ def item_of(node: ast.stmt) -> Item:
         web,
         isinstance(node, ast.Import | ast.ImportFrom | ast.Assign | ast.AnnAssign),
         isinstance(node, ast.Import | ast.ImportFrom),
+        tuple(held_parts(node, imported)),
+        frozenset(name for part in needed for name in read_names(part)) | tokens(annotations(node)),
     )
 
 
@@ -100,11 +109,16 @@ def writes_type(d: Diagnostic) -> bool:
 
 class Items:
     def __init__(self, tree: ast.Module, errors: Diagnostics) -> None:
-        self.items = [item_of(node) for node in tree.body]
+        imports = [node for node in tree.body if isinstance(node, ast.Import | ast.ImportFrom)]
+        self.imported = set().union(*map(defined_by, imports))
+        self.items = [item_of(node, self.imported) for node in tree.body]
         self.errors = errors
         self.dropped: set[int] = set()
         self.known: set[Key] = set()
         self.lost: set[str] = set()
+        self.wounds: list[Span] = []
+        self.stopped: list[Span] = []
+        self.cutting = True
 
     def owner(self, d: Diagnostic) -> int | None:
         if d.span == FILE_START:
@@ -113,6 +127,12 @@ class Items:
             if item.holds(d):
                 return None if item.kept else i
         return None
+
+    def keep_bodies(self) -> None:
+        self.cutting = False
+
+    def failures(self) -> int:
+        return len(self.dropped) + len(self.wounds) + len(self.stopped)
 
     def silences(self, d: Diagnostic) -> bool:
         return bool(self.dropped) and self.owner(d) in self.dropped
@@ -131,19 +151,34 @@ class Items:
 
     def drop_failed(self) -> None:
         errors = self.errors
-        if all(key_of(d) in self.known for d in errors.found):
+        named = {i for i, item in enumerate(self.items) if item.defines and item.defines <= errors.refused}
+        if named <= self.dropped and all(key_of(d) in self.known for d in errors.found):
             return
         self.forget_follow_ups()
         found = [errors.outside_library(d) for d in errors.found if key_of(d) not in self.known]
         owners = {self.owner(d) for d in found}
-        if None in owners or owners <= self.dropped:
+        if None in owners or (owners | named) <= self.dropped:
             raise errors.failure()
-        named = {i for i, item in enumerate(self.items) if item.defines and item.defines <= errors.refused}
-        self.dropped = self.closure(self.dropped | named | {i for i in owners if i is not None})
+        lost = {self.owner(d) for d in found if self.loses(d)}
+        held = [d.span for d in found if not self.loses(d)]
+        self.wounds += [span for span in held if span not in errors.stopped]
+        self.stopped += [span for span in held if span in errors.stopped]
+        self.dropped = self.closure(self.dropped | named | {i for i in lost if i is not None})
         self.known = {key_of(d) for d in errors.found}
         errors.gone = self.gone(self.dropped)
         if errors.woven:
             raise StartOver
+
+    def loses(self, d: Diagnostic) -> bool:
+        owner = self.owner(d)
+        if owner is None or self.items[owner].lost_with(d.span):
+            return True
+        if self.errors.woven:
+            return True
+        return not self.cutting and d.span not in self.errors.bodies
+
+    def dependents(self, names: set[str], beside: set[int]) -> set[int]:
+        return {i for i, item in enumerate(self.items) if i not in beside and item.needs & names and not item.kept}
 
     def users_of(self, names: set[str], beside: set[int]) -> list[int]:
         return [i for i, item in enumerate(self.items) if i not in beside and item.mentions & names]
@@ -158,7 +193,7 @@ class Items:
     def closure(self, dropped: set[int]) -> set[int]:
         while True:
             gone = self.gone(dropped)
-            users = {i for i in self.users_of(gone, dropped) if not self.items[i].kept}
+            users = self.dependents(gone, dropped)
             if not users:
                 return dropped
             dropped = dropped | users
@@ -191,17 +226,28 @@ class Items:
         ]
 
     def rest(self, nodes: Sequence[ast.stmt]) -> list[ast.stmt]:
-        self.lost = set()
+        self.lost, self.cutting = set(), True
         return self.survivors(nodes)
+
+    def remove(self, failed: set[ast.stmt]) -> None:
+        self.lost |= {name for node in failed if not self.written(node) for name in defined_by(node)}
+        self.dropped = self.closure(self.dropped.union(*map(self.written, failed)))
+        self.errors.gone = self.lost | self.gone(self.dropped)
+
+    def cut(self, nodes: list[ast.stmt]) -> set[ast.stmt]:
+        if not self.cutting:
+            return set()
+        cutter = Cutter(self.imported, self.wounds, self.stopped, self.lost | self.gone(self.dropped))
+        failed = {node for node in nodes if not self.is_kept(node) and not cut_item(cutter, node)}
+        self.errors.members |= cutter.members
+        return failed
 
     def survivors(self, nodes: Sequence[ast.stmt]) -> list[ast.stmt]:
         left = list(nodes)
-        while self.dropped:
-            failed = {node for node in left if self.failed(node)} or set(self.users_among(left))
+        while self.failures():
+            failed = {node for node in left if self.failed(node)} or set(self.users_among(left)) or self.cut(left)
             if not failed:
                 break
-            self.lost |= {name for node in failed if not self.written(node) for name in defined_by(node)}
-            self.dropped = self.closure(self.dropped.union(*map(self.written, failed)))
-            self.errors.gone = self.gone(self.dropped)
+            self.remove(failed)
             left = [node for node in left if node not in failed]
         return left

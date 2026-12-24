@@ -185,7 +185,7 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
     for cls in module.classes:
         init = initializer(cls)
         if init is not None:
-            with errors.within(init):
+            with errors.within():
                 lower_constructor(cls, init, lowered)
     module.settle(errors)
     records = {name: declared_fields(c) for name, c in module.records.items()}

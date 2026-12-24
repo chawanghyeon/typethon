@@ -296,7 +296,8 @@ def validate_nested_imports(tree: ast.Module, libraries: Libraries, errors: Diag
     imports = {meaning_of(i) for n in nodes for i in imported_by(n)} | meanings_at_top([*errors.tops.values()])
     around = Surroundings(provided_modules(libraries), defined_names(tree) | names_inside(tree), imports, tried)
     for node, body in nested:
-        errors.record(error_at(node, Code.INVALID_IMPORT, NESTED_IMPORT, around.moved(node, body)))
+        with errors.within():
+            raise error_at(node, Code.INVALID_IMPORT, NESTED_IMPORT, around.moved(node, body))
 
 
 def untyped_error(node: ast.AST, name: str, code: Code) -> CompileError:

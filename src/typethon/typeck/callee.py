@@ -24,7 +24,14 @@ from typethon.typeck.named_calls import call_named, named_value
 from typethon.typeck.native_calls import library_call, native_call
 from typethon.typeck.reductions import DEFAULTED, extreme, keyed_call, reduce_call
 from typethon.typeck.state import FnCtxt
-from typethon.typeck.variables import is_field_parameter, is_type_call, names_value, not_type_var, require_known
+from typethon.typeck.variables import (
+    is_field_parameter,
+    is_type_call,
+    known_missing,
+    names_value,
+    not_type_var,
+    require_known,
+)
 from typethon.validate.builtin_names import BUILTINS, undefined
 
 LOOP_BUILTINS = {"range", "enumerate", "zip", "reversed"}
@@ -68,6 +75,7 @@ def call_name(cx: FnCtxt, e: ast.Call, name: str) -> Type:
 
 
 def imported_call(cx: FnCtxt, e: ast.Call, called: ast.Name) -> Type:
+    known_missing(cx, called.id)
     made = library_call(cx, e, called.id)
     if made is not None:
         return made

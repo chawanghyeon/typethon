@@ -190,9 +190,11 @@ def mark_recursive_generators(cx: FnCtxt) -> None:
 
 
 def check_once(cx: FnCtxt, func: Func) -> None:
-    if func.node in cx.errors.broken or func.name in cx.checked or unresolved(func):
+    if func.name in cx.checked or unresolved(func):
         return
     cx.checked.add(func.name)
+    if func.node in cx.errors.broken:
+        return
     with cx.errors.within(func.node, cx.copies.get(func.node)):
         check_until_settled(cx, func, partial(check_body, cx))
 

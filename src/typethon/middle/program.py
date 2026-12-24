@@ -561,6 +561,7 @@ ONCE = "$once_"
 ASYNC_SOURCE = "$ai"
 UNFINISHED = "$unfinished"
 INIT = "__module_values__"
+UNKNOWN = "$unknown"
 LOCALS = ".<locals>."
 LAMBDA = "<lambda>"
 

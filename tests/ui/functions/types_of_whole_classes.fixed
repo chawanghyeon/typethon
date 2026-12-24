@@ -1,6 +1,6 @@
 from __future__ import annotations
-from collections.abc import Callable
 from typing import Self
+from collections.abc import Callable
 class Span:
     def __init__(self, start: int, end: int) -> None:
         self.start: int = start

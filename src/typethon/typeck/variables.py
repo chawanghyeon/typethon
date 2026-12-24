@@ -3,7 +3,7 @@ from collections.abc import Mapping
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, already_named, error_at, help_only
-from typethon.middle.program import INIT, Class, Func, Var, shown_name
+from typethon.middle.program import INIT, UNKNOWN, Class, Func, Var, shown_name
 from typethon.middle.types import PRIMS, Kind, Type
 from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import called_name
@@ -22,6 +22,11 @@ UNSETTLED = "`{name}` is used before a `return` of its own gives its type, so it
 UNSETTLED_FIX = "write its return type after the parameters, or give it a `return` that does not use it first"
 UNBUILT = "the return type of `{name}` is needed before the module values are built, so it must be written"
 UNBUILT_FIX = help_only("write its return type after the parameters")
+
+
+def known_missing(cx: FnCtxt, name: str) -> None:
+    if name == UNKNOWN or name in cx.errors.gone:
+        raise CompileError()
 
 
 def visible(cx: FnCtxt, e: ast.Name) -> Var | None:

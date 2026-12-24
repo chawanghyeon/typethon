@@ -4,4 +4,52 @@ error[invalid-format]: Max string recursion exceeded
 21 |     return "{:{:{}}}".format(1, 2, 3)
    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-1 error
+error[invalid-format]: unsupported format string passed to Point.__format__
+  --> format_not_defined.py:27:11
+   |
+27 |     print(f"{p:>5}")
+   |           ^^^^^^^^^
+   = help: define `__format__(self, spec: str) -> str` in `Point`, or write `!s` to format its text
+
+error[invalid-format]: unsupported format string passed to Point.__format__
+  --> format_not_defined.py:28:11
+   |
+28 |     print(format(p, ">5"))
+   |           ^^^^^^^^^^^^^^^
+   = help: define `__format__(self, spec: str) -> str` in `Point`, or write `!s` to format its text
+
+error[invalid-format]: unsupported format string passed to Point.__format__
+  --> format_not_defined.py:29:11
+   |
+29 |     print("{:>5}".format(p))
+   |           ^^^^^^^^^^^^^^^^^
+   = help: define `__format__(self, spec: str) -> str` in `Point`, or write `!s` to format its text
+
+error[invalid-format]: unsupported format string passed to Point.__format__
+  --> format_not_defined.py:31:11
+   |
+31 |     print(f"{p:>{width}}")
+   |           ^^^^^^^^^^^^^^^
+   = help: define `__format__(self, spec: str) -> str` in `Point`, or write `!s` to format its text
+
+error[invalid-argument-type]: a format spec is a `str`, not `int`
+  --> format_not_defined.py:32:21
+   |
+32 |     print(format(3, width))
+   |                     ^^^^^
+
+error[invalid-format]: Decimal takes a format spec written out in the code, as only `int`, `float`, `bool` and `str` read one while the program runs
+  --> format_not_defined.py:33:11
+   |
+33 |     print(f"{Decimal('1.5'):{width}}")
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the spec out, or `!s` to format its text
+
+error[invalid-format]: `Special` formats its objects by its own `__format__`, and `Base` has none for a call to reach
+  --> format_not_defined.py:36:18
+   |
+36 |         print(f"{b}")
+   |                  ^
+   = help: define `__format__(self, spec: str) -> str` in `Base` too
+
+8 errors

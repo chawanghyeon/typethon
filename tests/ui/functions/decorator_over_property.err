@@ -1,3 +1,10 @@
+error[missing-annotation]: field `self.side` needs a type annotation
+  --> decorator_over_property.py:19:9
+   |
+19 |         self.side = 2
+   |         ^^^^^^^^^
+   = help: write the type it holds: `: int` (safe fix)
+
 error[unsupported-syntax]: `@property` gives a property object, so a decorator above it fails in CPython
   --> decorator_over_property.py:21:6
    |
@@ -12,4 +19,4 @@ error[unsupported-syntax]: `@classmethod` gives a method object that CPython can
    |      ^^^^^^
    = help: its parameters stand for the parameters of the function it decorates
 
-2 errors
+3 errors

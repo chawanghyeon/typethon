@@ -1,0 +1,35 @@
+from typethon import own
+from types import GenericAlias
+
+
+class Sorter:
+    __class_getitem__ = classmethod(GenericAlias)
+
+    def __init__(self, names: own[list[str]]) -> None:
+        self.names: list[str] = names
+
+    def first(self) -> str:
+        return self.names[0]
+
+    def alias(self):
+        kind = GenericAlias(list, int)
+        return len(self.names)
+
+    @GenericAlias
+    def lost(self):
+        return self.names
+
+
+def double(count: int) -> int:
+    return count * 2
+
+
+def main() -> None:
+    sorter = Sorter(["a", "b"])
+    print(sorter.first(), sorter.alias(), double(4))
+    print(sorter.lost())
+    print(GenericAlias(list, int))
+
+
+if __name__ == "__main__":
+    main()

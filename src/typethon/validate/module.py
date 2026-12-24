@@ -92,6 +92,11 @@ class Module:
             init.body = errors.survivors(init.body) or [placed(ast.Pass(), init)]
         return lost
 
+    def in_order(self, body: list[ast.stmt]) -> None:
+        places = {node: position for position, node in enumerate(body)}
+        for nodes in (self.classes, self.funcs, self.exceptions):
+            nodes.sort(key=lambda node: places.get(node, len(places)))
+
     def named(self) -> list[tuple[str, ast.stmt]]:
         funcs = [func for func in self.funcs if func.name != INIT]
         enums = [enum.node for enum in self.enums.values()]

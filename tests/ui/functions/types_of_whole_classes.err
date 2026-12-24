@@ -31,21 +31,21 @@ error[missing-annotation]: parameter `parts` needs a type annotation
    |
 36 | def total(*parts, **named):
    |            ^^^^^
-   = help: write its type after the name, as `*parts: TYPE`, the type of each value it takes
+   = help: write the type of each value its calls pass: `: int` (safe fix)
 
 error[missing-annotation]: parameter `named` needs a type annotation
   --> types_of_whole_classes.py:36:21
    |
 36 | def total(*parts, **named):
    |                     ^^^^^
-   = help: write its type after the name, as `**named: TYPE`, the type of each value it takes
+   = help: write the type of each value its calls pass: `: int` (safe fix)
 
 error[missing-annotation]: parameter `text` needs a type annotation
   --> types_of_whole_classes.py:45:11
    |
 45 | def parse(text):
    |           ^^^^
-   = help: write its type after the name, as `text: TYPE`; the body uses it in `not text`
+   = help: write the type its calls pass: `: str` (safe fix)
 
 error[missing-annotation]: parameter `f` needs a type annotation
   --> types_of_whole_classes.py:51:10
@@ -59,14 +59,14 @@ error[missing-annotation]: parameter `xs` needs a type annotation
    |
 51 | def show(f, xs):
    |             ^^
-   = help: write its type after the name, as `xs: TYPE`; the body uses it in `for x in xs`
+   = help: write the type its calls pass: `: list[str]` (safe fix)
 
 error[missing-annotation]: parameter `xs` needs a type annotation
   --> types_of_whole_classes.py:56:11
    |
 56 | def scale(xs, by=2):
    |           ^^
-   = help: write its type after the name, as `xs: TYPE`; the body uses it in `for x in xs`
+   = help: write the type its calls pass: `: list[int]` (safe fix)
 
 error[missing-annotation]: parameter `by` needs a type annotation
   --> types_of_whole_classes.py:56:15
@@ -75,4 +75,11 @@ error[missing-annotation]: parameter `by` needs a type annotation
    |               ^^
    = help: write the type its calls pass: `: int` (safe fix)
 
-11 errors
+error[missing-annotation]: function `main` needs a return annotation
+  --> types_of_whole_classes.py:60:1
+   |
+60 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+12 errors

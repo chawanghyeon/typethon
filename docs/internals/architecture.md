@@ -7,7 +7,7 @@ the packages below it in this order:
 
 | package | what it does | modeled on |
 |---|---|---|
-| `backend.py`, `importer.py`, `cli.py`, `serve.py`, `driver.py`, `items.py`, `manifest.py` | entry points and the driver that runs the stages | `rustc_driver`, `rustc_interface` |
+| `backend.py`, `importer.py`, `cli.py`, `serve.py`, `driver.py`, `items.py`, `cuts.py`, `manifest.py` | entry points and the driver that runs the stages | `rustc_driver`, `rustc_interface` |
 | `libraries/` | one folder per library: its typethon source, the forms it rewrites (FastAPI apps, pydantic models), the calls it types and the C it writes from their types, named in one table | `rustc_builtin_macros`, CPython `Modules/` |
 | `typeck/` | types and use modes of every expression | `rustc_hir_typeck`, Clang `lib/Sema` |
 | `codegen/` | MIR to C | `rustc_codegen_ssa`, `mypyc/codegen` |
@@ -42,7 +42,8 @@ Entry points: the command line, the build backend, the import hook, and the driv
 | `backend.py` | the PEP 517 build backend: wheels and sdists of a project with typethon modules | maturin |
 | `cli.py` | command line | |
 | `driver.py` | runs the stages, and the stages each library declares at the phase each names, once for a program, with one `Diagnostics` that collects each stage's errors and from which a stage takes the items that are left; only a program with a web app, whose routes, dependencies and state are written together into shared functions, starts again without the items that failed, and so does one where a stage raised instead of recording; calls the C compiler `CC` names with the link flags of the `CProgram` | `rustc_interface`, `rustc_errors::DiagCtxt`, setuptools |
-| `items.py` | the `Keeper` of `Diagnostics`: which top-level item each error belongs to, which items mention the names a failed item defined, and which statements of a tree are left without them, so `errors.settle(tree)` at the end of a stage takes them out there and the stages after it go on with the rest; an error inside an item already taken out is not reported | `rustc_errors` poisoned types (`ty::Error`), `rustc_resolve` error recovery |
+| `cuts.py` | what is left of an item after an error inside it: a statement that failed, or that reads a name that was lost, binds its names to an unknown value, which the checker skips without an error; a function body or a class member that a stage gave up in the middle of is taken out, while its signature, the rest of the class and the callers stay | `rustc_errors` poisoned types (`ty::Error`), `rustc_ast` `ExprKind::Err` |
+| `items.py` | the `Keeper` of `Diagnostics`: which top-level item each error belongs to, whether the item is lost or only a part of it that `cuts.py` takes out, which items need the names a lost item defined in their signature, and which statements of a tree are left without them, so `errors.settle(tree)` at the end of a stage takes them out there and the stages after it go on with the rest; an error inside an item already taken out is not reported | `rustc_errors` poisoned types (`ty::Error`), `rustc_resolve` error recovery |
 | `importer.py` | the import hook: `install()` puts a finder first on `sys.meta_path`, whose loader builds a listed module, after the import system has let go of its global lock, into `~/.cache/typethon/modules`, in a folder named by its build key, and loads the extension from there | pyximport, `maturin_import_hook` |
 | `manifest.py` | the modules `[tool.typethon] modules` of a `pyproject.toml` lists, read by `backend.py` and `importer.py`; the project files each is built from; and the build key, a hash of those files, the compiler's source, the interpreter and the C compiler. It imports no compiler stage, so an import that builds nothing stays quick | `setuptools_rust`, ccache |
 | `serve.py` | `typethon serve`: runs the built server, forwards signals to it, and with `--reload` builds and restarts it when a `.py` file changes | uvicorn `Server`, `StatReload` |
@@ -888,8 +889,9 @@ A new module goes into the package of its stage, at its place in that package's 
    rewrites each model class into a `@dataclass` class with the `__init__` that checks its fields, so every later stage sees plain classes. `driver.py` runs the stages below
    and calls the C compiler; `cli.py` is the command line. A stage that every later stage reads
    records the error of an item (a class or signature, a constant, a model) and goes on with the next; at its end `errors.settle(tree)`, or
-   `Module.settle` after validation, takes out the failed items and the items that name what they defined, which `items.py` finds,
-   so each stage runs once and one run shows the errors of every item that does not depend on a failed one, as rustc keeps
+   `Module.settle` after validation, takes out what failed: a statement, a body or a class member where the signature stands, which
+   `cuts.py` replaces by an unknown value, and otherwise the item with the items whose signatures name what it defined, which `items.py`
+   finds, so each stage runs once and one run shows the errors of everything that does not depend on a failed part, as rustc keeps
    going past an item with `ty::Error`. A program with a web app is the exception: `libraries/fastapi/` writes the code of many items into
    shared functions, from which one item cannot be taken out, so the driver starts again without the failed items.
 2. `driver.py` runs the front end in turn, each stage taking the output of the one before. First `resolve/project.py` reads

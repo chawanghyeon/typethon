@@ -25,7 +25,7 @@ from typethon.typeck.lineage import unresolved
 from typethon.typeck.narrowing import narrowed_type
 from typethon.typeck.param_uses import note_taken
 from typethon.typeck.state import FnCtxt
-from typethon.typeck.variables import require_settled, variable, visible
+from typethon.typeck.variables import known_missing, require_settled, variable, visible
 
 PASSED = "store it where a `Callable[...]` is expected, pass it to a `Callable[...]` parameter, or call it"
 COPY_RESULT = "pass a function that returns `copy.deepcopy` of it"
@@ -109,6 +109,7 @@ def lambda_return(cx: FnCtxt, e: FunctionValue, params: tuple[Type, ...]) -> Typ
 def infer_FunctionValue(cx: FnCtxt, e: FunctionValue, expected: Type | None, use: Mode) -> Type:
     lifted = cx.lifted.get(e.func)
     lam = lifted is not None and lifted.lam
+    known_missing(cx, e.func)
     if lam:
         func = cx.funcs.get(e.func) or lambda_function(cx, e, expected)
         cx.enter.check_aside(cx, func)

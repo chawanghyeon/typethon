@@ -58,7 +58,7 @@ from typethon.typeck.open_types import partial_kind
 from typethon.typeck.state import FnCtxt, Narrowed
 from typethon.typeck.tables import as_table
 from typethon.typeck.typed_dict_calls import typed_key
-from typethon.typeck.variables import named_variable, not_type_var, require_known, visible
+from typethon.typeck.variables import known_missing, named_variable, not_type_var, require_known, visible
 from typethon.validate.builtin_names import BUILTINS, undefined
 
 CHANGED_IN_PLACE = {
@@ -204,6 +204,7 @@ def name_type(cx: FnCtxt, e: ast.Name) -> Type:
         )
     if e.id in cx.module.imported:
         raise error_at(e, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is a module, so only its functions and values are used")
+    known_missing(cx, e.id)
     raise undefined(e, e.id, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is not defined")
 
 
@@ -219,7 +220,7 @@ def field_type(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
         constant = e.attr in cx.module.attributes
         message = CONSTANT_ASSIGNED.format(name=e.attr) if constant else f"property `{e.attr}` has no setter"
         raise error_at(e, Code.INVALID_ASSIGNMENT, message)
-    if e.attr not in fields and unbuilt(cx, base.name):
+    if e.attr not in fields and (e.attr in cx.errors.members or unbuilt(cx, base.name)):
         raise CompileError()
     if e.attr not in fields:
         first = isinstance(e.ctx, ast.Store) and base.name in cx.constructed

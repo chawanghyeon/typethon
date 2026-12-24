@@ -90,7 +90,8 @@ def include_library(tree: ast.Module, errors: Diagnostics, libraries: Libraries,
     body = rewriter.module(tree.body)
     problems += rewriter.problems
     for problem in problems:
-        errors.record(problem)
+        with errors.within():
+            raise problem
     if problems:
         errors.drop_failed()
     kept = set(errors.survivors(body))

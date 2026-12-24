@@ -58,6 +58,7 @@ class Managers:
     inlined: dict[str, ast.FunctionDef] = field(default_factory=dict)
     entered: set[ast.Call] = field(default_factory=set)
     makers: dict[str, str] = field(default_factory=dict)
+    refused: set[str] = field(default_factory=set)
 
 
 def transform(method: Method, visitor: Transformer) -> None:
@@ -290,12 +291,16 @@ def collect_function(module: Module, func: ast.FunctionDef, managers: Managers) 
 def collect_managers(module: Module, managers: Managers, errors: Diagnostics) -> None:
     for cls in module.classes:
         with errors.within():
+            managers.refused.add(cls.name)
             collect_class(cls, managers)
             collect_aiter(cls)
+            managers.refused.remove(cls.name)
     entered: dict[str, set[str | None]] = {}
     for func in list(module.funcs):
         with errors.within():
+            managers.refused.add(func.name)
             around = collect_function(module, func, managers)
+            managers.refused.remove(func.name)
             if around is not None:
                 entered[func.name] = around
     spread_swallowing(managers, entered)
@@ -453,8 +458,13 @@ class WithRewriter(Transformer):
                 return self.inlined_scope(node, call, target, body)
             if name == "aclosing" and asynchronous:
                 return self.closing_scope(node, self.closed_source(call), target, body, True)
+        raise self.unknown_manager(call, name, asynchronous)
+
+    def unknown_manager(self, call: ast.expr, name: str | None, asynchronous: bool) -> CompileError:
+        if name in self.managers.refused:
+            return CompileError()
         said = ASYNC_MANAGERS if asynchronous else MANAGERS
-        raise error_at(call, Code.UNSUPPORTED_SYNTAX, said, help_only("build the manager in the `with`"))
+        return error_at(call, Code.UNSUPPORTED_SYNTAX, said, help_only("build the manager in the `with`"))
 
     def statement(self, node: ast.stmt, value: ast.expr) -> ast.stmt:
         return placed(ast.Expr(value), node)

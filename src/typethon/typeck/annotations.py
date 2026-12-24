@@ -241,6 +241,8 @@ def resolve(cx: FnCtxt, node: ast.expr, allow_none: bool = False) -> Type:
             Code.INVALID_TYPE_FORM,
             "`Final` marks a module constant; a local or a field cannot be declared final",
         )
+    if isinstance(node, ast.Name) and node.id in cx.errors.gone:
+        raise CompileError()
     raise not_a_type(node)
 
 

@@ -4,4 +4,11 @@ error[unresolved-import]: typethon has no `functools.cached_property`: `cached_p
 1 | from functools import cached_property
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-1 error
+error[missing-annotation]: field `self.n` needs a type annotation
+ --> cached_property_import.py:6:9
+  |
+6 |         self.n = n
+  |         ^^^^^^
+  = help: write the type it holds: `: int` (safe fix)
+
+2 errors
