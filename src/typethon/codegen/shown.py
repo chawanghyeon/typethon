@@ -12,6 +12,7 @@ from typethon.middle.types import (
     OpaqueT,
     OptT,
     Prim,
+    TaskT,
     Type,
     UnionT,
     is_copy,
@@ -36,8 +37,8 @@ def repr_item(t: Type, ptr: str) -> str:
         return f"tt_repr_{mangle(t)}({ptr});"
     if t in (STR, BYTES):
         return f"tt_repr_{'str' if t == STR else 'bytes'}({ptr});"
-    if isinstance(t, BoxFnT):
-        return 'tt_out_text("<function>");'
+    if isinstance(t, BoxFnT | TaskT):
+        return f'tt_out_text("<{"function" if isinstance(t, BoxFnT) else "Task"}>");'
     if isinstance(t, EnumT):
         return f"tt_repr_{mangle(t)}(*{ptr});"
     if t == EXCEPTION or isinstance(t, OpaqueT):

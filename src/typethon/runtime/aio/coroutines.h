@@ -124,6 +124,8 @@ static bool tt_jobs_claim(tt_handle **jobs, int64_t n) {
     return false;
 }
 
+static bool tt_eq_Task(tt_Task *a, tt_Task *b) { return *a == *b; }
+
 static bool tt_task_cancel_call(tt_Task *p) { return tt_task_cancel(&(*p)->task); }
 
 static bool tt_task_done_call(tt_Task *p) { return tt_task_finished(&(*p)->task); }

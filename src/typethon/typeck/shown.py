@@ -3,7 +3,7 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.special import ARGS_FORM, ARGS_TEXT, family, generated_from_fields, shown_by_class
-from typethon.middle.types import BoxFnT, ClassT, DynT, OptT, Type, UnionT, components, show
+from typethon.middle.types import BoxFnT, ClassT, DynT, OptT, TaskT, Type, UnionT, components, show
 from typethon.syntax.astutil import relocated
 from typethon.syntax.new_nodes import called
 from typethon.typeck.arguments import read_again
@@ -31,7 +31,7 @@ def plain_class(cx: FnCtxt, t: Type, node: ast.expr, kind: str = "repr") -> str 
     work, seen = [(t, kind)], set()
     while work:
         t, kind = work.pop()
-        if isinstance(t, BoxFnT):
+        if isinstance(t, BoxFnT | TaskT):
             if kind != "eq":
                 return show(t)
             continue
@@ -56,7 +56,7 @@ def require_shown(cx: FnCtxt, t: Type, node: ast.expr, code: Code, kind: str = "
     reject_distinct_repr(cx, t, node, code, kind)
     name = plain_class(cx, t, node, kind)
     if name is not None:
-        fix = None if name.startswith("Callable[") else help_only("add `@dataclass` for a repr")
+        fix = None if name.startswith(("Callable[", "asyncio.Task[")) else help_only("add `@dataclass` for a repr")
         raise error_at(node, code, f"cannot show `{name}`: CPython prints its address", fix)
 
 

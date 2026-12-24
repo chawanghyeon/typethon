@@ -1,0 +1,7 @@
+error[invalid-argument-type]: cannot show `asyncio.Task[int]`: CPython prints its address
+  --> task_shown_in_dataclass.py:17:11
+   |
+17 |     print(job)
+   |           ^^^
+
+1 error
