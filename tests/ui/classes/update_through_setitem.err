@@ -1,0 +1,8 @@
+error[invalid-assignment]: `shelf['a']` is set by a method, which would be given the object that is already there
+  --> update_through_setitem.py:28:5
+   |
+28 |     shelf["a"] += 2
+   |     ^^^^^^^^^^
+   = help: give it a name first, `item = shelf['a']`, and change `item`
+
+1 error

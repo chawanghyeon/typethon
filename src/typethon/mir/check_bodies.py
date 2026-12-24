@@ -4,6 +4,7 @@ from typethon.middle.types import Fields
 from typethon.mir.body import BasicBlock, Body, Local
 from typethon.mir.borrowck import BorrowChecker
 from typethon.mir.changing import Changing
+from typethon.mir.late_reads import LateReads
 from typethon.mir.lending import Roots
 from typethon.mir.module_changes import ModuleChanges
 from typethon.mir.pointers import Handing, Handover, Pointing, change_globals, rebind_params
@@ -84,6 +85,7 @@ class BodyChecker:
 
 def check_variants(checker: BorrowChecker) -> None:
     VariantChecker(checker.body, checker.summaries, checker.shared).run()
+    LateReads(checker.body, checker.summaries.prog, checker.after).check()
 
 
 def problems(body: Body, fields: Fields, summaries: Summaries) -> list[Diagnostic]:

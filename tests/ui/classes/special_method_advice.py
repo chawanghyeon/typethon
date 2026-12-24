@@ -14,15 +14,6 @@ class Buffer:
         return len(self.data)
 
 
-class Countdown:
-    def __init__(self, n: int) -> None:
-        self.n: int = n
-
-    def __next__(self) -> int:
-        self.n -= 1
-        return self.n
-
-
 class Lazy:
     def __init__(self) -> None:
         self.n: int = 0
@@ -40,7 +31,7 @@ class Odd:
 
 
 def main() -> None:
-    print(Different(1).n, Buffer(b"a").data, Countdown(1).n, Lazy().n, Odd().n)
+    print(Different(1).n, Buffer(b"a").data, Lazy().n, Odd().n)
 
 
 if __name__ == "__main__":

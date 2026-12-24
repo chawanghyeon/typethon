@@ -1,0 +1,8 @@
+error[invalid-return-type]: an augmented assignment gives its variable what `__iadd__` returns, so it returns `self`
+  --> update_returns_none.py:10:48
+   |
+10 |     def __iadd__(self: inout[Self], k: int) -> None:
+   |                                                ^^^^
+   = help: write `-> Self` and `return self` (unsafe fix)
+
+1 error

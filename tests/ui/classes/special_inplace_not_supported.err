@@ -1,8 +1,0 @@
-error[unsupported-syntax]: special method `__iadd__` is not supported
- --> special_inplace_not_supported.py:5:5
-  |
-5 |     def __iadd__(self, k: int) -> "Counter":
-  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = help: write `x = x + y` with `__add__` or the like, or a method that changes the object
-
-1 error

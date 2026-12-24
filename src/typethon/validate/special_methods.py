@@ -21,7 +21,6 @@ EXIT_NAMES = ("exc_type", "exc", "tb")
 TAKE_THREE = help_only("take `exc_type: object, exc: object, tb: object`")
 OF_EQUAL = "leave it out: `!=` is `==` turned around, as in CPython"
 OPERATOR = "give it a name, such as `shifted`, and call it where the operator stands"
-IN_PLACE = "write `x = x + y` with `__add__` or the like, or a method that changes the object"
 NAMED_FIELDS = "give each field a name in `__init__`, or keep a `dict` in a field and read it with a method"
 CHECKED_CHANGE = "write a method, or a `@property` with a setter, for the field it watches"
 DESCRIPTOR = "write a `@property` in each class that has the field"
@@ -31,11 +30,9 @@ COPIED_WHOLE = "leave it out: `copy.deepcopy` copies every field of an object"
 UNSEEN = "leave it out: no function of typethon calls it"
 INSPECTED = ("__dir__", "__sizeof__")
 SHIFTS = ("lshift", "rshift")
-ARITHMETIC = ("add", "sub", "mul", "truediv", "floordiv", "mod", "pow", "matmul", "and", "or", "xor", *SHIFTS)
 ADVICE = {
     "__ne__": OF_EQUAL,
     "__hash__": "leave it out, and use a tuple of the fields that tell two objects apart as the dict key or set item",
-    "__next__": "write `__iter__` as a generator that yields each item, and loop over the object",
     "__reversed__": "write a method that yields the items from the last to the first, and loop over its call",
     "__missing__": "use `collections.defaultdict`, or test `key in d` before the read",
     "__index__": "write `__int__`, and call `int(x)` where a number is needed",
@@ -51,7 +48,6 @@ ADVICE = {
     **dict.fromkeys(PICKLING, UNPICKLED),
     **dict.fromkeys(INSPECTED, UNSEEN),
     **{f"__{prefix}{name}__": OPERATOR for prefix in ("", "r") for name in SHIFTS},
-    **{f"__i{name}__": IN_PLACE for name in ARITHMETIC},
 }
 
 

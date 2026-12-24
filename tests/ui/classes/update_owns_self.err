@@ -1,0 +1,8 @@
+error[invalid-class-definition]: `__iadd__` changes the object its variable goes on holding, so it cannot take it as `own`
+  --> update_owns_self.py:10:18
+   |
+10 |     def __iadd__(self: own[Self], k: int) -> Self:
+   |                  ^^^^^^^^^^^^^^^
+   = help: write `inout[Self]` (safe fix)
+
+1 error

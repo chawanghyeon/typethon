@@ -1,0 +1,28 @@
+error[shared-reference]: `n` is given another value while what `iter` made is still used, and CPython would read the new value there, where typethon keeps the one `n` had
+ --> iterator_reads_later_value.py:9:5
+  |
+7 |     it = iter(lambda: n, 5)
+  |          ------------------ it keeps the value of `n` from here
+9 |     n = 3
+  |     ^
+  = help: assign the new value to another name
+
+error[shared-reference]: `text` is given another value while what `repeated` made is still used, and CPython would read the new value there, where typethon keeps the one `text` had
+  --> iterator_reads_later_value.py:22:9
+   |
+20 |     for part in repeated():
+   |                 ---------- it keeps the value of `text` from here
+22 |         text += "!"
+   |         ^^^^
+   = help: assign the new value to another name, or give `repeated` the value as a parameter
+
+error[shared-reference]: `n` is given another value while what `work` made is still used, and CPython would read the new value there, where typethon keeps the one `n` had
+  --> iterator_reads_later_value.py:32:5
+   |
+31 |     task = asyncio.create_task(work())
+   |                                ------ it keeps the value of `n` from here
+32 |     n = 5
+   |     ^
+   = help: assign the new value to another name, or give `work` the value as a parameter
+
+3 errors

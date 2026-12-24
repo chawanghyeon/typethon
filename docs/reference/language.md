@@ -376,7 +376,9 @@ if __name__ == "__main__":
 - `round`, `divmod`, `math.floor`, `math.ceil` and `math.trunc` of an object call its `__round__`, `__divmod__`,
   `__floor__`, `__ceil__` and `__trunc__`.
 - `bytes(x)` of an object calls its `__bytes__`.
-- Refused: `__hash__`, `__ne__`, which is `not` of `__eq__`, `__iadd__` and its kin, and `functools.cached_property`. The error
+- `x += v` calls `__iadd__` of the class of `x`, written `def __iadd__(self: inout[Self], v: int) -> Self:` with
+  `return self` at every end. A class without it uses `__add__` and gives `x` the new object. So do the other operators.
+- Refused: `__hash__`, `__ne__`, which is `not` of `__eq__`, and `functools.cached_property`. The error
   says what to write instead.
 
 ### Generators and `with`
@@ -387,7 +389,13 @@ if __name__ == "__main__":
   comprehension, or `list`, `sorted`, `sum` and their kin.
 - A generator takes no `send` and returns no value.
 - `next(x for x in xs if x > 2)` gives the first item, `next((...), None)` or another default where there is none, and
-  `next(iter(xs))` the first of a value. `iter` stands nowhere else, except in `islice(iter(xs), n)`.
+  `next(iter(xs))` the first of a value.
+- `it = iter(xs)` keeps an iterator in a variable, for `next(it)`, `next(it, d)` and `for x in it`. It borrows `xs`, so `xs`
+  does not change while `it` is still used. Items that are objects are not handed out. `for x in iter(f, last)` calls `f()`
+  until it gives `last`.
+- A class with `__next__(self: inout[Self]) -> T` and an `__iter__` that ends in `return self` is an iterator: a loop,
+  `list` and `next` call `__next__` until it raises `StopIteration`. The object is changed by the loop, so a function that
+  loops over one it is given takes `inout[C]`, and the loop's body does not use the object.
 - `min` and `max` without `key=` take items that have an order and never change: numbers, texts, dates and tuples of
   them. For lists or objects give `key=`, or `key=` with positions, as `min(range(len(xs)), key=lambda i: xs[i])`.
 - `x in d.values()` compares each value in place, and `x in d.keys()` looks the key up as `x in d` does.

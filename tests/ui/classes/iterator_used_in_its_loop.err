@@ -1,0 +1,8 @@
+error[borrow-conflict]: cannot use `c` while a loop changes its elements
+  --> iterator_used_in_its_loop.py:23:18
+   |
+23 |         print(x, c.n)
+   |                  ^^^
+   = help: loop over a list of the keys or positions, and read each item where it changes
+
+1 error

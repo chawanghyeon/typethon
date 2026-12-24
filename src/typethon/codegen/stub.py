@@ -54,7 +54,7 @@ def special_signature(func: Func) -> str:
     if name == "__exit__":
         return f"    def __exit__({EXIT}) -> None: ..."
     if RETURNS_SELF in vars(func.node):
-        return f"    def {name}(self) -> {owner}: ..."
+        return f"    def {name}({', '.join(['self', *parameters(func.params[1:])])}) -> {owner}: ..."
     return signature(func, "    ")
 
 

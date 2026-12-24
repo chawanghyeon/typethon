@@ -1,0 +1,22 @@
+error[invalid-argument-type]: CPython works out `Reader()` once, before the first call of `step`
+  --> iter_sentinel_function.py:16:19
+   |
+16 |     for x in iter(Reader().step, 3):
+   |                   ^^^^^^^^
+   = help: keep the object in a variable first
+
+error[invalid-assignment]: `r` is read again for each item of this loop, so it is not assigned inside
+  --> iter_sentinel_function.py:24:9
+   |
+24 |         r = Reader()
+   |         ^
+   = help: assign the new value to another name
+
+error[invalid-argument-type]: `iter` with a last value takes a lambda without parameters, a function's name or a method
+  --> iter_sentinel_function.py:28:19
+   |
+28 |     for x in iter(lambda n: n, 3):
+   |                   ^^^^^^^^^^^
+   = help: write `lambda: ...` around the call
+
+3 errors

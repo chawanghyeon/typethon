@@ -3,7 +3,8 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.lowering.iterables import items_of, loop_only
-from typethon.middle.program import DictView, FnDef, Gather, Intrinsic, LoopKind, Taken, Taking, taken_from
+from typethon.middle.program import DictView, FnDef, Func, Gather, Intrinsic, LoopKind, Taken, Taking, taken_from
+from typethon.middle.special import ITEMS
 from typethon.middle.types import (
     INT,
     NONE,
@@ -24,14 +25,15 @@ from typethon.middle.types import (
     repeated_item,
     show,
 )
-from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.astutil import placed, source_text, stands_for, write_as
 from typethon.syntax.calls import calls_builtin, method_call
 from typethon.syntax.comprehensions import items_written
-from typethon.syntax.new_nodes import as_list, called, loaded, store_name
+from typethon.syntax.new_nodes import as_list, called, called_method, loaded, part_of, store_name
+from typethon.syntax.walk import copied
 from typethon.typeck.annotations import given_none
 from typethon.typeck.library_objects import held_by_library, held_items
 from typethon.typeck.lineage import method_named
-from typethon.typeck.method_calls import base_type, operator_call
+from typethon.typeck.method_calls import base_type, operator_call, user_method
 from typethon.typeck.places import reads_of
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.tables import as_table
@@ -74,7 +76,7 @@ def comprehension_over(
             source,
             Code.INVALID_ARGUMENT_TYPE,
             f"{what} takes a list, a set, a dict, a str, a `tuple[T, ...]` or a generator, got {show(t)}",
-            as_table(cx, source, t),
+            unlooped(cx, source, t),
         )
     cx.prechecked.add(source)
     cx.uses[source] = reading_use(source, t)
@@ -178,7 +180,7 @@ def element_loop(
         it,
         Code.INVALID_LOOP,
         f"can only loop over a list, a set, a str, a bytes, range(...) or an iterator, got {show(t)}",
-        as_table(cx, it, t),
+        unlooped(cx, it, t),
     )
 
 
@@ -192,10 +194,25 @@ def iterated(cx: FnCtxt, it: ast.expr) -> Type:
     return t
 
 
+def unlooped(cx: FnCtxt, it: ast.expr, t: Type) -> Fix | None:
+    if method_named(cx, t, "__next__") is not None:
+        return help_only(f"write `def __iter__(self) -> Self:` and `return self` in `{show(t)}`")
+    return as_table(cx, it, t)
+
+
 def next_item(cx: FnCtxt, e: ast.Call) -> Type:
     if e.keywords or not 1 <= len(e.args) <= 2:
         raise error_at(e, Code.INVALID_ARGUMENTS, "`next` takes an iterator and an optional default")
-    item = first_of(cx, e.args[0])
+    source = e.args[0]
+    if isinstance(source, ast.GeneratorExp):
+        cx.generators[source] = Gather.FIRST
+        item = iterated(cx, source)
+    else:
+        t = iterated(cx, source)
+        step = method_named(cx, t, "__next__")
+        if step is not None and len(e.args) == 1:
+            return stepped(cx, e, step, t)
+        item = item_left(cx, e, t)
     cx.calls[e] = Intrinsic.NEXT
     if len(e.args) == 1:
         return item
@@ -211,7 +228,10 @@ def first_of(cx: FnCtxt, source: ast.expr) -> Type:
     if isinstance(source, ast.GeneratorExp):
         cx.generators[source] = Gather.FIRST
         return iterated(cx, source)
-    t = iterated(cx, source)
+    return item_given(source, iterated(cx, source))
+
+
+def item_given(source: ast.expr, t: Type) -> Type:
     if not isinstance(t, IterT) or isinstance(t, AsyncIterT):
         raise error_at(source, Code.INVALID_ARGUMENT_TYPE, f"`next` takes an iterator, got {show(t)}")
     return t.item
@@ -240,3 +260,27 @@ def dict_view_loop(cx: FnCtxt, it: ast.Call, f: ast.Attribute) -> tuple[Kind, Ty
     t = cx.enter.expr(cx, f.value, None, Mode.READ)
     assert isinstance(t, DictT)
     return Kind.LOOP, t.key if f.attr == "keys" else t.value, LoopKind.VIEW, DICT_VIEWS[f.attr]
+
+
+def stepped(cx: FnCtxt, e: ast.Call, step: Func, t: Type) -> Type:
+    source = e.args[0]
+    write_as(e, copied(stands_for(e)))
+    f = part_of(source, "__next__", source)
+    e.func, e.args = f, []
+    cx.receivers.add(e)
+    return user_method(cx, e, f, step, t)
+
+
+def item_left(cx: FnCtxt, e: ast.Call, t: Type) -> Type:
+    source = e.args[0]
+    if method_named(cx, t, "__next__") is not None:
+        if isinstance(t, DynT):
+            raise error_at(
+                e,
+                Code.INVALID_GENERATOR,
+                f"`next` with a default reads one class, and `{source_text(source)}` may be any subclass of {show(t)}",
+                help_only("write `next(...)` without the default in a `try`, and catch `StopIteration`"),
+            )
+        e.args[0] = called_method(source, ITEMS, [], source)
+        t = iterated(cx, e.args[0])
+    return item_given(source, t)

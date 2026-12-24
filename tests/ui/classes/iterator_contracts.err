@@ -1,0 +1,15 @@
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> iterator_contracts.py:30:9
+   |
+30 |         self.n -= 1
+   |         ^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `c`
+  --> iterator_contracts.py:36:14
+   |
+36 |     for x in c:
+   |              ^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+2 errors

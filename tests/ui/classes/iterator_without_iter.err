@@ -1,0 +1,15 @@
+error[invalid-generator]: `next` with a default reads one class, and `t` may be any subclass of Ticket
+  --> iterator_without_iter.py:22:12
+   |
+22 |     return next(t, 0)
+   |            ^^^^^^^^^^
+   = help: write `next(...)` without the default in a `try`, and catch `StopIteration`
+
+error[invalid-loop]: can only loop over a list, a set, a str, a bytes, range(...) or an iterator, got Loud
+  --> iterator_without_iter.py:28:14
+   |
+28 |     for x in loud:
+   |              ^^^^
+   = help: write `def __iter__(self) -> Self:` and `return self` in `Loud`
+
+2 errors

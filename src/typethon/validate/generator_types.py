@@ -59,6 +59,13 @@ def yielded_part(returns: ast.expr) -> ast.expr:
     return given.elts[0] if isinstance(given, ast.Tuple) and given.elts else given
 
 
+def returns_itself(node: ast.FunctionDef) -> bool:
+    given = [n.value for n in own_nodes(node) if isinstance(n, ast.Return)]
+    receiver = [a.arg for a in node.args.args[:1]]
+    ends = isinstance(node.body[-1], ast.Return) and len(given) == 1 and named(given[0], receiver)
+    return node.name == "__iter__" and ends and not yields(node)
+
+
 def validate_generator(node: ast.FunctionDef, names: set[str]) -> None:
     returns = node.returns
     if returns is None:
@@ -66,7 +73,7 @@ def validate_generator(node: ast.FunctionDef, names: set[str]) -> None:
     asynchronous = is_coroutine(node)
     iterator = ITERATORS[asynchronous]
     item = iterated_type(unquoted(returns), asynchronous)
-    if item is not None and not yields(node):
+    if item is not None and not yields(node) and not returns_itself(node):
         raise error_at(
             returns,
             Code.INVALID_GENERATOR,

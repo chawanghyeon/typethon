@@ -12,6 +12,7 @@ from typethon.diagnostics.errors import (
     span_of,
     written_result,
 )
+from typethon.middle.special import UPDATING
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import is_none, named
 from typethon.syntax.names import names_of, read_as
@@ -30,6 +31,7 @@ GENERATOR = "a generator is annotated `Iterator[T]`, with the type it yields"
 DECORATED = "its decorator takes the type from the annotation"
 ENTER = "a `with` reads the type of `__enter__` from its annotation"
 SUBCLASSES = "each subclass overrides it with the same signature"
+NEXT = "a loop reads the type of its items from it"
 GENERIC = "its copies for each type need the type written"
 
 
@@ -42,11 +44,16 @@ def leaves_open(node: ast.FunctionDef, module: Module, owner: ast.ClassDef | Non
     return owner is not None and (owner.name in markers.protocols or node.name in markers.abstract.get(owner.name, ()))
 
 
+UPDATED = "an augmented assignment keeps the object it returns"
+
+
 def return_reason(node: ast.FunctionDef, module: Module, owner: ast.ClassDef | None) -> str | None:
     generic_class = owner is not None and owner.name in module.generic_classes
     checks = [
+        (owner is not None and node.name in UPDATING.values(), UPDATED),
         (bool(node.decorator_list) and not keeps_inferring(node), DECORATED),
         (owner is not None and node.name in CONTEXT_METHODS, ENTER),
+        (owner is not None and node.name == "__next__", NEXT),
         (leaves_open(node, module, owner), SUBCLASSES),
         (generic_class or is_generic(node, module.type_vars), GENERIC),
     ]
@@ -64,7 +71,8 @@ def values_returned(node: ast.FunctionDef) -> list[ast.expr]:
 
 def written_return(node: ast.FunctionDef) -> Fix:
     receiver, given = [a.arg for a in node.args.args[:1]], values_returned(node)
-    if node.name not in CONTEXT_METHODS or not given or not all(named(value, receiver) for value in given):
+    giving = node.name in (*CONTEXT_METHODS, *UPDATING.values())
+    if not giving or not given or not all(named(value, receiver) for value in given):
         return help_only("write the type it returns after the parameters")
     return Fix("write `-> Self`", Applicability.SAFE, (written_result(node, "Self"),), (("typing", "Self"),))
 
@@ -87,10 +95,11 @@ def settle_return(node: ast.FunctionDef, module: Module, owner: ast.ClassDef | N
         if isinstance(n, ast.Return) and n.value is None:
             n.value = placed(ast.Constant(None), n)
     if reason is not None:
+        like = "Self" if reason == UPDATED else "None"
         raise error_at(
             node,
             Code.MISSING_ANNOTATION,
-            f"function `{node.name}` needs a return annotation like `-> None`: {reason}",
+            f"function `{node.name}` needs a return annotation like `-> {like}`: {reason}",
             written_return(node),
         )
 

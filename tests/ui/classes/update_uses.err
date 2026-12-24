@@ -1,0 +1,21 @@
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> update_uses.py:19:9
+   |
+19 |         self.n *= k
+   |         ^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `t`
+  --> update_uses.py:24:5
+   |
+24 |     t += 1
+   |     ^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[invalid-argument-type]: argument 1 of `__iadd__` must be int, got str
+  --> update_uses.py:30:10
+   |
+30 |     t += "a"
+   |          ^^^
+
+3 errors

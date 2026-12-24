@@ -1,0 +1,8 @@
+error[missing-annotation]: function `__iadd__` needs a return annotation like `-> Self`: an augmented assignment keeps the object it returns
+  --> update_unannotated_result.py:10:5
+   |
+10 |     def __iadd__(self: inout[Self], k: int):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `-> Self` (safe fix)
+
+1 error

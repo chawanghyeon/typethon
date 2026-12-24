@@ -127,3 +127,7 @@ def name_import(module: str, name: str, at: ast.AST) -> ast.ImportFrom:
 
 def module_import(module: str, at: ast.AST) -> ast.Import:
     return placed(ast.Import([ast.alias(module)]), at)
+
+
+def yielding_item(value: ast.expr, at: ast.AST) -> ast.stmt:
+    return placed(ast.Expr(placed(ast.Yield(value), at)), at)

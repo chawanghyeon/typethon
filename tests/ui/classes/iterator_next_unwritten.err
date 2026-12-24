@@ -1,0 +1,8 @@
+error[missing-annotation]: function `__next__` needs a return annotation like `-> None`: a loop reads the type of its items from it
+  --> iterator_next_unwritten.py:13:5
+   |
+13 |     def __next__(self: inout[Self]):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns after the parameters
+
+1 error

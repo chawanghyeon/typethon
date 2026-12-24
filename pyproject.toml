@@ -612,6 +612,8 @@ layers = [
     "lower",
     "constructors",
     "lowered",
+    "iterator_classes",
+    "iter_calls",
     "map_calls",
     "iterables",
     "async_loops",
@@ -629,6 +631,7 @@ layers = [
     "stores",
     "templates",
     "unpacking",
+    "updates",
     "walks",
 ]
 
@@ -662,6 +665,7 @@ layers = [
     "moves",
     "stoppers",
     "variants",
+    "late_reads",
     "build",
     "build_exprs",
     "build_assign",

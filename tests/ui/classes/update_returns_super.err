@@ -1,0 +1,8 @@
+error[invalid-return-type]: `__iadd__` ends in `return self`, and calls the method of its base in a statement before it
+  --> update_returns_super.py:17:9
+   |
+17 |         return super().__iadd__(k * 2)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `super().__iadd__(k * 2); return self` (safe fix)
+
+1 error

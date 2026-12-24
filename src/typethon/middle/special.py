@@ -32,6 +32,21 @@ class Special:
     takes: Type | None = None
 
 
+UPDATING: dict[type[ast.operator], str] = {
+    ast.Add: "__iadd__",
+    ast.Sub: "__isub__",
+    ast.Mult: "__imul__",
+    ast.BitAnd: "__iand__",
+    ast.BitOr: "__ior__",
+    ast.BitXor: "__ixor__",
+    ast.Div: "__itruediv__",
+    ast.FloorDiv: "__ifloordiv__",
+    ast.Mod: "__imod__",
+    ast.Pow: "__ipow__",
+    ast.MatMult: "__imatmul__",
+    ast.LShift: "__ilshift__",
+    ast.RShift: "__irshift__",
+}
 FORMAT = "__format__"
 SPECIAL: dict[str, Special] = {
     "__str__": Special(0, STR),
@@ -47,6 +62,7 @@ SPECIAL: dict[str, Special] = {
     "__contains__": Special(1, BOOL),
     "__getitem__": Special(1, None),
     "__iter__": Special(0, None),
+    "__next__": Special(0, None),
     "__setitem__": Special(2, NONE),
     "__delitem__": Special(1, NONE),
     "__call__": Special(None, None),
@@ -87,9 +103,10 @@ SPECIAL: dict[str, Special] = {
     "__rand__": Special(1, None),
     "__ror__": Special(1, None),
     "__rxor__": Special(1, None),
+    **dict.fromkeys(UPDATING.values(), Special(1, None)),
 }
 
-CHANGING = ("__call__", "__iter__", "__getitem__", "__setitem__", "__delitem__")
+CHANGING = ("__call__", "__iter__", "__next__", "__getitem__", "__setitem__", "__delitem__", *UPDATING.values())
 GENERATED = ("__repr__", "__eq__")
 SHOWN_BY = ("__repr__", "__str__")
 SHOWING = (Intrinsic.PRINT, Intrinsic.STR, Intrinsic.REPR)
@@ -142,6 +159,7 @@ CONVERTED = ("abs", "int", "float", "bytes", "round", "floor", "ceil", "trunc", 
 CONVERTING = {name: f"__{name}__" for name in CONVERTED}
 ENTERING = ("__enter__", "__exit__")
 RETURNS_SELF = "returns_self"
+ITEMS = "__items__"
 ARGS_TEXT, ARGS_FORM = "args_text", "args_form"
 ARGS_HIDDEN = (ARGS_TEXT, ARGS_FORM)
 ANY_ARGUMENTS = "any_arguments"

@@ -1,0 +1,15 @@
+error[invalid-return-type]: `__iadd__` can end without `return self`, which leaves None in the variable
+  --> update_without_return.py:10:5
+   |
+10 |     def __iadd__(self: inout[Self], k: int) -> Self:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `return self` at the end (unsafe fix)
+
+error[invalid-return-type]: an augmented assignment gives its variable what `__isub__` returns, here None
+  --> update_without_return.py:17:13
+   |
+17 |             return
+   |             ^^^^^^
+   = help: write `return self` (unsafe fix)
+
+2 errors

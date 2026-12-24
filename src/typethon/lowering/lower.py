@@ -14,13 +14,16 @@ from typethon.lowering.dataclass_init import add_initializer, add_orderings, pre
 from typethon.lowering.declared import declare_before_assignment
 from typethon.lowering.file_lowering import lower_files
 from typethon.lowering.inherit import declared_fields, duplicate, inherit_classes
+from typethon.lowering.iter_calls import IterRewriter
 from typethon.lowering.iterables import IterableRewriter, YieldFromRewriter
+from typethon.lowering.iterator_classes import lower_iterators
 from typethon.lowering.key_arguments import KeyRewriter
 from typethon.lowering.lowered import Lowered, Scope
 from typethon.lowering.map_calls import MapRewriter
 from typethon.lowering.patterns import ClassPatterns, MatchRewriter, match_args
 from typethon.lowering.templates import TemplateRewriter
 from typethon.lowering.unpacking import JoinedLoops, NestedTargets, StarRewriter, reads_among
+from typethon.lowering.updates import lower_updates
 from typethon.middle.library import Lowering
 from typethon.middle.types import BUILTIN_CLASSES
 from typethon.resolve.resolve import local_names
@@ -104,6 +107,8 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
         rewrite(func, local_names(func))
     PowCalls().visit(func)
     declare_before_assignment(func)
+    if "iter" not in scope.defined | local_names(func):
+        IterRewriter(fresh, lowered.taken, scope.yielding, scope.reads).visit(func)
     JoinedLoops(fresh, lowered.taken).visit(func)
     NestedTargets(fresh).visit(func)
     lower_with(func, scope.managers, lowered.scopes, fresh)
@@ -165,6 +170,7 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
     lowered = Lowered()
     for cls in module.classes:
         cls.bases = [b for b in cls.bases if generic_params(b) is None]
+    lower_updates(module, errors)
     lower_class_attributes(module, errors)
     prepare_dataclasses(module.classes)
     inherit_classes(module, lowered.unpacked, lowered.copies, errors)
@@ -176,6 +182,7 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
     lower_methods(module, errors)
     managers = Managers()
     collect_managers(module, managers, errors)
+    lower_iterators(module, fresh, errors)
     generic = [c for c in module.classes if c.name in module.generic_classes]
     lowered.class_templates = {c.name: duplicate(c, lowered.unpacked) for c in generic}
     lowered.templates = {f.name: copied(f) for f in module.funcs if is_generic(f, module.type_vars)}

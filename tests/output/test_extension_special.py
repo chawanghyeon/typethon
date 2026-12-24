@@ -521,3 +521,112 @@ print(divmod(length, mod.Length(5.0)))
 def test_the_methods_python_looks_up_by_name_are_called(tmp_path: Path) -> None:
     got, want = both(tmp_path, FORMATTED, FORMATTED_CALLS)
     assert got == want
+
+
+UPDATED = """from typing import Self
+
+from typethon import inout
+
+
+class Tally:
+    def __init__(self, n: int) -> None:
+        self.n: int = n
+
+    def __add__(self, k: int) -> "Tally":
+        return Tally(self.n + k)
+
+    def __iadd__(self: inout[Self], k: int) -> Self:
+        self.n += k * 10
+        return self
+
+    def __isub__(self: inout[Self], k: int) -> Self:
+        if k > self.n:
+            raise ValueError("too few")
+        self.n -= k
+        return self
+
+    def __ipow__(self: inout[Self], k: int) -> Self:
+        self.n = self.n**k
+        return self
+"""
+
+UPDATED_CALLS = """import mod
+
+a = mod.Tally(1)
+same = a
+a += 2
+print(same is a, a.n)
+a -= 1
+a **= 2
+print(same is a, a.n, (a + 1).n)
+print(a.__iadd__(1) is a, a.n)
+held = [a]
+held[0] += 1
+print(held[0] is a, a.n)
+try:
+    a -= 100000
+except ValueError as e:
+    print(e, a.n)
+"""
+
+
+def test_python_changes_an_object_through_its_in_place_operators(tmp_path: Path) -> None:
+    got, want = both(tmp_path, UPDATED, UPDATED_CALLS)
+    assert got == want
+
+
+STEPPED = """from typing import Self
+
+from typethon import inout
+
+
+class Countdown:
+    def __init__(self, n: int) -> None:
+        self.n: int = n
+
+    def __iter__(self) -> Self:
+        return self
+
+    def __next__(self: inout[Self]) -> int:
+        if self.n == 0:
+            raise StopIteration
+        self.n -= 1
+        return self.n
+
+
+class Reader:
+    def __init__(self) -> None:
+        self.at: int = 0
+
+    def __next__(self: inout[Self]) -> str:
+        if self.at == 2:
+            raise ValueError("torn")
+        self.at += 1
+        return "ab"[self.at - 1]
+"""
+
+STEPPED_CALLS = """import mod
+
+c = mod.Countdown(3)
+print(iter(c) is c, next(c), list(c), next(c, "none"))
+print([x * 2 for x in mod.Countdown(4)], sum(mod.Countdown(5)))
+try:
+    next(c)
+except StopIteration:
+    print("end")
+r = mod.Reader()
+print(next(r), r.__next__())
+try:
+    next(r)
+except ValueError as e:
+    print(e, r.at)
+try:
+    iter(mod.Reader())
+except TypeError:
+    print("no iter")
+"""
+
+
+def test_python_steps_through_an_object_with_a_next_method(tmp_path: Path) -> None:
+    got, want = both(tmp_path, STEPPED, STEPPED_CALLS)
+    assert got == want

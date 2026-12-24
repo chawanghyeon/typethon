@@ -3,9 +3,10 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.program import FnDef, Func, Rewrite
+from typethon.middle.special import RETURNS_SELF
 from typethon.middle.typed_keys import SET
 from typethon.middle.types import ClassT, DynT, Mode, Type, plain
-from typethon.syntax.astutil import placed, write_as
+from typethon.syntax.astutil import placed, source_text, write_as
 from typethon.syntax.expressions import is_place
 from typethon.syntax.new_nodes import part_of
 from typethon.typeck.dispatch import virtual_call
@@ -16,6 +17,17 @@ from typethon.typeck.state import FnCtxt
 
 def invoke_static(cx: FnCtxt, e: ast.Call, f: ast.Attribute, callee: Func) -> Type:
     return cx.enter.invoke(cx, e, callee, callee.params, f"`{f.attr}`")
+
+
+def require_statement(cx: FnCtxt, e: ast.Call, f: ast.Attribute, callee: Func) -> None:
+    if RETURNS_SELF not in vars(callee.node) or len(callee.params) != 2 or e in cx.discarded:
+        return
+    raise error_at(
+        e,
+        Code.INVALID_CALL,
+        f"`{f.attr}` gives back the object it changed, which has one owner",
+        help_only(f"call it in a statement of its own, and go on with `{source_text(f.value)}`"),
+    )
 
 
 def user_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, callee: Func, recv: Type) -> Type:
@@ -29,6 +41,7 @@ def user_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, callee: Func, recv: T
             help_only("call it on the class or on a variable"),
         )
     receiver, *params = callee.params
+    require_statement(cx, e, f, callee)
     if isinstance(recv, DynT) and (callee.generator or callee.coroutine or callee.patterns):
         code, why = (
             (Code.INVALID_GENERATOR, "is a generator, and each subclass's override makes its own iterator")

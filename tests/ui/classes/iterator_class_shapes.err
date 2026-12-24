@@ -1,0 +1,22 @@
+error[invalid-class-definition]: `__iter__` of `Alone` returns `self`, and `Alone` has no `__next__`
+  --> iterator_class_shapes.py:11:5
+   |
+11 |     def __iter__(self) -> Self:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `def __next__(self: inout[Self]) -> T:`, which raises `StopIteration` after the last item, or write `__iter__` as a generator that yields each item
+
+error[invalid-class-definition]: `__next__` of `Yields` gives one item at each call, so it has no `yield`
+  --> iterator_class_shapes.py:22:5
+   |
+22 |     def __next__(self) -> Iterator[int]:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: return the item, and raise `StopIteration` after the last one
+
+error[invalid-class-definition]: `__next__` of `Lends` hands its item over, so it does not return `borrow[...]`
+  --> iterator_class_shapes.py:33:5
+   |
+33 |     def __next__(self: inout[Self]) -> borrow[list[int]]:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: return `copy.deepcopy(...)` of a stored item
+
+3 errors

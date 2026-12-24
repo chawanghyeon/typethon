@@ -16,7 +16,7 @@ from typethon.codegen.python_calls import (
 from typethon.codegen.python_values import to_python, value_of
 from typethon.codegen.values import drop
 from typethon.middle.program import Func, Program
-from typethon.middle.special import BINARY, REFLECTED, reached_classes, reached_types
+from typethon.middle.special import BINARY, REFLECTED, RETURNS_SELF, reached_classes, reached_types
 from typethon.middle.types import BoxFnT, ClassT, IterT, Mode, Type, is_copy
 from typethon.mir.body import Body
 
@@ -55,7 +55,24 @@ LOOKED_UP = {
     "__trunc__",
 }
 ORDERS = {"__lt__": "Py_LT", "__le__": "Py_LE", "__gt__": "Py_GT", "__ge__": "Py_GE"}
-OPERATORS = {*BINARY.values(), *REFLECTED.values(), *ORDERS, "__eq__"}
+UPDATING_SLOTS = {
+    "__iadd__": "nb_inplace_add",
+    "__isub__": "nb_inplace_subtract",
+    "__imul__": "nb_inplace_multiply",
+    "__iand__": "nb_inplace_and",
+    "__ior__": "nb_inplace_or",
+    "__ixor__": "nb_inplace_xor",
+    "__itruediv__": "nb_inplace_true_divide",
+    "__ifloordiv__": "nb_inplace_floor_divide",
+    "__imod__": "nb_inplace_remainder",
+    "__imatmul__": "nb_inplace_matrix_multiply",
+    "__ilshift__": "nb_inplace_lshift",
+    "__irshift__": "nb_inplace_rshift",
+    "__ipow__": "nb_inplace_power",
+}
+
+
+OPERATORS = {*BINARY.values(), *REFLECTED.values(), *UPDATING_SLOTS, *ORDERS, "__eq__"}
 UNKNOWN = "Py_NewRef(Py_NotImplemented)"
 EXIT_TAKES = ["$self", "/", "exc_type", "exc_value", "traceback"]
 
@@ -99,12 +116,14 @@ class Slots:
         self.shown()
         self.unary()
         self.binary()
+        self.updating()
         self.sized()
         self.items()
         self.compared()
         self.hashed()
         if "__call__" in self.funcs:
             self.table["tp_call"] = python_name(self.funcs["__call__"])
+        self.stepped()
         if iterates(self.prog, self.type):
             self.table["tp_iter"] = f"tt_py_iter_{self.name}"
 
@@ -183,6 +202,15 @@ class Slots:
             body = f"PyObject *const given[] = {{a, b, c}}; return tt_py_power(given, {given});"
             self.slot("nb_power", "PyObject *", "PyObject *a, PyObject *b, PyObject *c", body)
 
+    def updating(self) -> None:
+        for name, slot in UPDATING_SLOTS.items():
+            if name not in self.funcs:
+                continue
+            power = name == "__ipow__"
+            params = "PyObject *self, PyObject *other" + (", PyObject *mod" if power else "")
+            unused = "(void)mod; " if power else ""
+            self.slot(slot, "PyObject *", params, f"{unused}return {self.asked(name, '&other', 1)};")
+
     def sized(self) -> None:
         if "__len__" in self.funcs:
             body = f"return tt_py_length({self.asked('__len__')});"
@@ -258,9 +286,16 @@ class Slots:
         named = [f for name, f in self.funcs.items() if name in LOOKED_UP]
         return [special_row(f) for f in named]
 
+    def stepped(self) -> None:
+        if "__next__" in self.funcs:
+            self.slot("tp_iternext", "PyObject *", "PyObject *self", f"return {self.asked('__next__')};")
+        if "__iter__" in self.funcs and RETURNS_SELF in vars(self.funcs["__iter__"].node):
+            self.table["tp_iter"] = "PyObject_SelfIter"
+
 
 def iterates(prog: Program, t: ClassT) -> bool:
-    return t.name in prog.walked or "__iter__" in special_methods(prog, t)
+    begin = special_methods(prog, t).get("__iter__")
+    return t.name in prog.walked or (begin is not None and RETURNS_SELF not in vars(begin.node))
 
 
 def iterator_type(t: ClassT) -> str:

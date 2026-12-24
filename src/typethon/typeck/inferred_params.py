@@ -19,7 +19,7 @@ from typethon.diagnostics.errors import (
 )
 from typethon.lowering.lowered import Untyped
 from typethon.middle.contracts import in_signature, nameable, result_error, type_advice, type_fix
-from typethon.middle.program import Class, Func, NestedDef, Param, ParamKind
+from typethon.middle.program import LAMBDA, Class, Func, NestedDef, Param, ParamKind, shown_name
 from typethon.middle.special import SPECIAL
 from typethon.middle.types import NONE, PRIMS, BoxFnT, ClosureT, CoroT, DictT, FnT, ListT, LitT, Mode, OptT, Type, show
 from typethon.syntax.calls import calls_builtin
@@ -56,7 +56,7 @@ def header_calls(node: ast.AST) -> Iterator[ast.Call]:
 
 
 def written_here(name: str) -> bool:
-    return not name.startswith("$")
+    return not name.startswith("$") and shown_name(name) != LAMBDA
 
 
 def param_edit(func: Func, arg: ast.arg, text: str) -> Edit:

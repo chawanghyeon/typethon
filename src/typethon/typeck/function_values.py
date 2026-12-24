@@ -37,21 +37,29 @@ def signature_of(t: Type | None) -> FnT | None:
     return t.sig if isinstance(t, BoxFnT) else t if isinstance(t, FnT) else None
 
 
+def reads_iter(cx: FnCtxt, inner: str) -> bool:
+    return shown_name(inner) == LAMBDA and not cx.lifted[inner].lam
+
+
 def captured_type(cx: FnCtxt, name: ast.expr, inner: str) -> Type:
     assert isinstance(name, ast.Name)
     var = variable(cx, name)[1]
     if cx.bindings.key(name) in cx.partial:
         cx.early.setdefault(cx.bindings.key(name), name)
         raise CompileError()
+    user = "iter" if reads_iter(cx, inner) else shown_name(inner)
     if var is None:
         raise error_at(
             name,
             Code.UNBOUND_VARIABLE,
-            f"`{shown_name(inner)}` uses `{name.id}`, which has no value yet here",
-            help_only(f"assign `{name.id}` before calling or passing `{shown_name(inner)}`"),
+            f"`{user}` uses `{name.id}`, which has no value yet here",
+            help_only(f"assign `{name.id}` before calling or passing `{user}`"),
         )
+    if isinstance(var.type, IterT) and reads_iter(cx, inner):
+        message = f"`{source_text(name)}` gives the same iterator back, which stays in its own variable"
+        raise error_at(name, Code.PINNED_ITERATOR, message, help_only("go on with the first name"))
     if isinstance(var.type, IterT):
-        raise error_at(name, Code.PINNED_ITERATOR, f"`{shown_name(inner)}` cannot use the iterator `{name.id}`")
+        raise error_at(name, Code.PINNED_ITERATOR, f"`{user}` cannot use the iterator `{name.id}`")
     return var.type
 
 

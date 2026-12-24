@@ -1,0 +1,28 @@
+error[unsupported-syntax]: `iter` makes an iterator that borrows its value, so it is kept in a variable or read where it is written
+  --> iter_misplaced.py:10:13
+   |
+10 |     held = [iter(xs)]
+   |             ^^^^
+   = help: write `it = iter(xs)` as a statement of its own, then `next(it)` or `for x in it`
+
+error[shared-reference]: `iter(cards)` hands out the Card objects that `cards` still holds in CPython; loop over `cards` and take `copy.deepcopy` of the item
+  --> iter_misplaced.py:15:10
+   |
+15 |     it = iter(cards)
+   |          ^^^^^^^^^^^
+
+error[pinned-iterator]: `iter(it)` gives the same iterator back, which stays in its own variable
+  --> iter_misplaced.py:21:13
+   |
+21 |     other = iter(it)
+   |             ^^^^^^^^
+   = help: go on with the first name
+
+error[borrow-conflict]: cannot change `ys` while iterator `it` borrows it
+  --> iter_misplaced.py:29:5
+   |
+29 |     ys.append(1)
+   |     ^^^^^^^^^^^^
+   = help: finish with `it` first, or give it a copy
+
+4 errors

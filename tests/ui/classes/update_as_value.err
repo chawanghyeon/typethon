@@ -1,0 +1,8 @@
+error[invalid-call]: `__iadd__` gives back the object it changed, which has one owner
+  --> update_as_value.py:18:12
+   |
+18 |     same = t.__iadd__(2)
+   |            ^^^^^^^^^^^^^
+   = help: call it in a statement of its own, and go on with `t`
+
+1 error

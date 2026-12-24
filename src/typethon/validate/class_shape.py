@@ -16,7 +16,7 @@ from typethon.diagnostics.errors import (
 )
 from typethon.middle.contracts import around, type_advice
 from typethon.middle.program import Enumeration, EnumTool
-from typethon.middle.special import SPECIAL, Special
+from typethon.middle.special import SPECIAL, UPDATING, Special
 from typethon.middle.types import Exceptions, show
 from typethon.syntax.annotation_parts import generic_name, generic_params, named_base, union_parts
 from typethon.syntax.astutil import is_coroutine, placed, source_text, tree_text
@@ -745,6 +745,7 @@ def validate_special(node: ast.FunctionDef) -> None:
 ASYNC_METHODS = {
     "__init__": "it builds its object before anything can wait",
     "property": "a property is read, not awaited",
+    **dict.fromkeys(UPDATING.values(), "an augmented assignment does not await"),
 }
 
 

@@ -1,0 +1,22 @@
+error[invalid-return-type]: `__iadd__` changes the object and returns `self`, not another object
+  --> update_returns_new.py:11:9
+   |
+11 |         return Money(self.n + k)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: name it `__add__`: an augmented assignment calls `__add__` where a class has no `__iadd__` (unsafe fix)
+
+error[invalid-return-type]: `__iadd__` changes the object and returns `self`, not another object
+  --> update_returns_new.py:22:9
+   |
+22 |         return Points(self.n + k)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: leave it out: an augmented assignment calls `__add__` where a class has no `__iadd__` (unsafe fix)
+
+error[invalid-return-type]: `__ilshift__` changes the object and returns `self`, not another object
+  --> update_returns_new.py:25:9
+   |
+25 |         return Points(self.n << k)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write a method with a name of its own, and call it
+
+3 errors

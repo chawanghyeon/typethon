@@ -2,10 +2,10 @@ import ast
 from typing import cast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, Fix, deleted_lines, error_at, help_only
+from typethon.diagnostics.errors import Applicability, CompileError, Fix, deleted_lines, error_at, help_only
 from typethon.middle.library import Twins
-from typethon.middle.program import INIT, Destructure, Once, Rewrite, Var
-from typethon.middle.special import BINARY
+from typethon.middle.program import INIT, Destructure, Func, Once, Rewrite, Var
+from typethon.middle.special import BINARY, UPDATING
 from typethon.middle.typed_keys import DEL, PUT, TypedDecl
 from typethon.middle.types import (
     NONE,
@@ -29,10 +29,11 @@ from typethon.middle.types import (
     show,
     wrapped_by,
 )
-from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.astutil import placed, source_text, write_as
 from typethon.syntax.calls import empty_set
 from typethon.syntax.expressions import access_path, all_leaves, impure, is_place, same_expression
 from typethon.syntax.names import plain_names, read_names
+from typethon.syntax.new_nodes import called_method
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import mismatch, wrong_count
 from typethon.typeck.arguments import read_again
@@ -52,6 +53,7 @@ from typethon.typeck.assignments import (
 )
 from typethon.typeck.expressions import expr
 from typethon.typeck.iteration import listed_over, loopable
+from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.lineage import getter_of, library_type, method_named, typed_decl
 from typethon.typeck.method_calls import operator_call
 from typethon.typeck.narrowing import kill_paths, path_key
@@ -450,9 +452,68 @@ def keep_root(cx: FnCtxt, s: ast.AugAssign) -> None:
         )
 
 
+def item_getter(cx: FnCtxt, target: ast.expr, base: Type) -> Func | None:
+    by_name = isinstance(target, ast.Attribute)
+    return getter_of(cx, target, base) if by_name else method_named(cx, base, "__getitem__")
+
+
+def updated_type(cx: FnCtxt, target: ast.expr) -> Type | None:
+    base = owner_type(cx, target)
+    getter = None if base is None else item_getter(cx, target, base)
+    if getter is not None:
+        return getter.returned if set_by_method(cx, target) else None
+    t = changed_type(cx, target)
+    key = None if isinstance(target, ast.Subscript) else path_key(cx, target)
+    return t if key is None or t is None else cx.narrowed.get(key, t)
+
+
+def updating_method(cx: FnCtxt, s: ast.AugAssign) -> str | None:
+    name, t = UPDATING[type(s.op)], updated_type(cx, s.target)
+    if not isinstance(t, ClassT | DynT):
+        return None
+    if method_named(cx, t, name) is not None:
+        return name
+    if name in cx.errors.members:
+        raise CompileError()
+    return None
+
+
+def require_one_holder(cx: FnCtxt, target: ast.expr) -> None:
+    base = owner_type(cx, target)
+    if base is None or not set_by_method(cx, target):
+        return
+    if isinstance(target, ast.Subscript) and held_by_library(cx, target.value) is not target.value:
+        return
+    getter, shown = item_getter(cx, target, base), source_text(target)
+    lent = getter is None or getter.lends
+    after = "" if lent else f", then store it: `{shown} = item`"
+    raise error_at(
+        target,
+        Code.INVALID_ASSIGNMENT,
+        f"`{shown}` is set by a method, which would be given the object that is already there",
+        help_only(f"give it a name first, `item = {shown}`, and change `item`{after}"),
+    )
+
+
+def update_in_place(cx: FnCtxt, s: ast.AugAssign, name: str) -> None:
+    require_one_holder(cx, s.target)
+    call = called_method(read_again(cx, s.target), name, [s.value], s)
+    write_as(call, placed(ast.AugAssign(s.target, s.op, s.value), s))
+    object.__setattr__(s, "__class__", ast.Expr)
+    step = cast(ast.Expr, s)
+    step.value = call
+    del vars(step)["target"], vars(step)["op"]
+    cx.discarded.add(call)
+    expr(cx, call, None, Mode.OWN)
+
+
 def stmt_AugAssign(cx: FnCtxt, s: ast.AugAssign) -> None:
     keep_root(cx, s)
     typed_augmented(cx, s.target)
+    updating = updating_method(cx, s)
+    if updating is not None:
+        update_in_place(cx, s, updating)
+        return
     if set_by_method(cx, s.target) or operator_augmented(cx, s):
         augmented_assignment(cx, s)
         return

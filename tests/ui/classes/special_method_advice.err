@@ -12,25 +12,18 @@ error[unsupported-syntax]: special method `__index__` is not supported
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = help: write `__int__`, and call `int(x)` where a number is needed
 
-error[unsupported-syntax]: special method `__next__` is not supported
+error[unsupported-syntax]: special method `__getattr__` is not supported
   --> special_method_advice.py:21:5
    |
-21 |     def __next__(self) -> int:
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: write `__iter__` as a generator that yields each item, and loop over the object
-
-error[unsupported-syntax]: special method `__getattr__` is not supported
-  --> special_method_advice.py:30:5
-   |
-30 |     def __getattr__(self, name: str) -> int:
+21 |     def __getattr__(self, name: str) -> int:
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = help: give each field a name in `__init__`, or keep a `dict` in a field and read it with a method
 
 error[unsupported-syntax]: special method `__odd__` is not supported
-  --> special_method_advice.py:38:5
+  --> special_method_advice.py:29:5
    |
-38 |     def __odd__(self) -> int:
+29 |     def __odd__(self) -> int:
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^
    = help: give it a name without underscores, such as `odd`, and call it by that name
 
-5 errors
+4 errors
