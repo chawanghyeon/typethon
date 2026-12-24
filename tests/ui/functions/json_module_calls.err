@@ -16,17 +16,11 @@ error[invalid-arguments]: `json.dumps` takes the value, `default`, and `indent`,
 5 |     print(json.dumps([1], indent="  "), json.loads("{}", strict=True), json.dumps([1], cls=int))
   |                                                                                            ^^^
 
-error[unsupported-syntax]: typethon has `dumps`, `loads`, `dump` and `load` of `json`, called, not `json.dump`
+error[unsupported-syntax]: typethon has `JSONDecodeError`, `dumps(...)`, `loads(...)`, `dump(...)` and `load(...)` of `json`, not `dump`
  --> json_module_calls.py:6:11
   |
 6 |     print(json.dump, json.JSONDecodeError)
   |           ^^^^^^^^^
-
-error[unsupported-syntax]: typethon has `dumps`, `loads`, `dump` and `load` of `json`, called, not `json.JSONDecodeError`
- --> json_module_calls.py:6:22
-  |
-6 |     print(json.dump, json.JSONDecodeError)
-  |                      ^^^^^^^^^^^^^^^^^^^^
 
 error[invalid-arguments]: `default` of `json.dumps` is the name of a function, as `str` or one of the program
  --> json_module_calls.py:7:35
@@ -35,4 +29,4 @@ error[invalid-arguments]: `default` of `json.dumps` is the name of a function, a
   |                                   ^^^^^^^^^^^^^^^^
   = help: write a `def` and give its name
 
-6 errors
+5 errors

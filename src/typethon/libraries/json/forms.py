@@ -9,7 +9,7 @@ from typethon.syntax.astutil import anchor_of, write_as
 from typethon.syntax.calls import sole_argument, starred, visit_arguments
 from typethon.syntax.expressions import is_held, is_none, string_literal
 from typethon.syntax.import_forms import reads_module, unfold_imports
-from typethon.syntax.new_nodes import called, called_method, constants_at
+from typethon.syntax.new_nodes import called, called_method, constants_at, loaded
 from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import Transformer, copied
 
@@ -216,6 +216,26 @@ def ttw__json_loads(text: str) -> JsonValue:
     return JsonValue(ttw__native_json_read(text))
 
 
+def ttw__json_loads_bytes(data: bytes) -> JsonValue:
+    return JsonValue(ttw__native_json_read(data.removeprefix(b"\\xef\\xbb\\xbf").decode()))
+
+
+def ttw__json_error_msg(text: str) -> str:
+    return text.rpartition(": line ")[0]
+
+
+def ttw__json_error_lineno(text: str) -> int:
+    return int(text.rpartition(": line ")[2].split()[0])
+
+
+def ttw__json_error_colno(text: str) -> int:
+    return int(text.rpartition(": line ")[2].split()[2])
+
+
+def ttw__json_error_pos(text: str) -> int:
+    return int(text.rpartition("(char ")[2][:-1])
+
+
 def ttw__json_dumps(value: JsonValue, indent: int, escape: bool, sort: bool) -> str:
     if value.objects:
         ttw__json_objects()
@@ -225,7 +245,9 @@ def ttw__json_dumps(value: JsonValue, indent: int, escape: bool, sort: bool) -> 
 def ttw__json_merge(first: JsonValue, second: JsonValue, name: str) -> JsonValue:
     return JsonValue(ttw__native_json_joined(first.tree, second.tree, name))
 """
-JSON_MEMBERS = ("dumps", "loads", "dump", "load")
+DECODE_ERROR = "JSONDecodeError"
+ERROR_ATTRIBUTES = {name: f"$json_error_{name}" for name in ("msg", "lineno", "colno", "pos")}
+JSON_MEMBERS = ("dumps", "loads", "dump", "load", DECODE_ERROR)
 DUMPS_OPTIONS = {"indent": (int, type(None)), "ensure_ascii": (bool,), "sort_keys": (bool,)}
 DUMPS_DEFAULTS = {"indent": None, "ensure_ascii": True, "sort_keys": False}
 DUMPS_ADVICE = (
@@ -354,11 +376,14 @@ class JsonCalls(Transformer):
     def __init__(self, errors: Diagnostics) -> None:
         self.errors = errors
 
-    def visit_Attribute(self, node: ast.Attribute) -> ast.Attribute:
+    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         self.generic_visit(node)
+        if is_json_member(node) and node.attr == DECODE_ERROR:
+            return loaded(DECODE_ERROR, node)
         if is_json_member(node):
             with self.errors.within():
-                message = f"typethon has `dumps`, `loads`, `dump` and `load` of `json`, called, not `json.{node.attr}`"
+                known = "`JSONDecodeError`, `dumps(...)`, `loads(...)`, `dump(...)` and `load(...)`"
+                message = f"typethon has {known} of `json`, not `{node.attr}`"
                 raise error_at(node, Code.UNSUPPORTED_SYNTAX, message)
         return node
 

@@ -1,0 +1,8 @@
+error[invalid-async]: `asyncio.run` starts an event loop, which only a program has, not an extension module
+  --> module_async_run.py:10:12
+   |
+10 |     return asyncio.run(one())
+   |            ^^^^^^^^^^^^^^^^^^
+   = help: call it in the program that imports this module, or keep this function out of the module
+
+1 error

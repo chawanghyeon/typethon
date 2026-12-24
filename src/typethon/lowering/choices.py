@@ -1,5 +1,6 @@
 import ast
 from collections.abc import Callable
+from typing import TypeVar
 
 from typethon.lowering.unpacking import Reads
 from typethon.syntax.astutil import placed
@@ -7,6 +8,7 @@ from typethon.syntax.expressions import is_not
 from typethon.syntax.new_nodes import loaded, store_name
 from typethon.syntax.walk import Transformer, copied, walk
 
+N = TypeVar("N", bound=ast.AST)
 Tested = ast.If | ast.While | ast.IfExp | ast.Assert
 
 
@@ -32,6 +34,10 @@ class ChoiceRewriter(Transformer):
 
     visit_If = visit_While = visit_IfExp = visit_Assert = visit_test
 
+    def visit_Expr(self, node: ast.Expr) -> ast.stmt:
+        branches = as_branches(node.value)
+        return self.inside(node) if branches is None else self.visit(branches)
+
     def visit_comprehension(self, node: ast.comprehension) -> ast.comprehension:
         tests, node.ifs = [self.tested(test) for test in node.ifs], []
         self.generic_visit(node)
@@ -41,7 +47,7 @@ class ChoiceRewriter(Transformer):
     def visit_UnaryOp(self, node: ast.UnaryOp) -> ast.expr:
         return self.tested(node) if isinstance(node.op, ast.Not) else self.inside(node)
 
-    def inside(self, node: ast.expr) -> ast.expr:
+    def inside(self, node: N) -> N:
         self.generic_visit(node)
         return node
 
@@ -59,6 +65,20 @@ class ChoiceRewriter(Transformer):
             return ast.IfExp(value, copied(value), other)
         temp = f"$t{self.fresh()}"
         return ast.IfExp(placed(ast.NamedExpr(store_name(temp, value), value), value), loaded(temp, value), other)
+
+
+def as_branches(e: ast.expr) -> ast.If | None:
+    orelse: list[ast.stmt] = []
+    if isinstance(e, ast.IfExp):
+        test, body = e.test, e.body
+        orelse.append(placed(ast.Expr(e.orelse), e.orelse))
+    elif isinstance(e, ast.BoolOp) and isinstance(e.values[-1], ast.Call):
+        *first, body = e.values
+        test = first[0] if len(first) == 1 else placed(ast.BoolOp(e.op, first), e)
+        test = test if isinstance(e.op, ast.And) else placed(ast.UnaryOp(ast.Not(), test), e)
+    else:
+        return None
+    return placed(ast.If(test, [placed(ast.Expr(body), body)], orelse), e)
 
 
 def reads_item(e: ast.expr) -> bool:

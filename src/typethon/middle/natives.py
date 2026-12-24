@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from typethon.middle.types import Type
 from typethon.syntax.astutil import all_placed
+from typethon.syntax.import_forms import mark_parameters
 from typethon.syntax.scopes import hide_locals
 from typethon.syntax.walk import walk
 
@@ -51,6 +52,7 @@ def built(source: str, at: ast.AST) -> list[ast.stmt]:
     for node in walk(tree):
         renamed(node)
     hide_locals(tree)
+    mark_parameters(tree)
     return all_placed(tree, at)
 
 

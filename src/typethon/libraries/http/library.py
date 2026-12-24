@@ -5,8 +5,8 @@ from typethon.libraries.http.client import collect_http
 from typethon.libraries.http.prelude import CALLS, NATIVES, WAITING
 from typethon.libraries.json.forms import ANY
 from typethon.libraries.json.support import WRITE
-from typethon.middle.library import Expansion, Header, Library, Phase, Stage, Variant
-from typethon.middle.types import COPY_PARTS, COPY_RAISES, ClassRules
+from typethon.middle.library import Expansion, Header, Library, Phase, Picked, Stage, Variant
+from typethon.middle.types import COPY_PARTS, COPY_RAISES, ClassRules, ClassT
 
 HEADERS = (httpx_prelude.HEADERS, requests_prelude.HEADERS)
 OPEN = (httpx_prelude.CLIENT, httpx_prelude.ASYNC_CLIENT, requests_prelude.URLLIB_RESPONSE)
@@ -23,7 +23,10 @@ def collect(tree: ast.Module, expansion: Expansion) -> None:
 LIBRARY = Library(
     "http_client",
     NATIVES,
-    variants={f"{name}.get": (Variant(f"{name}.get_or", 1, "default"),) for name in HEADERS},
+    variants={
+        **{f"{name}.get": (Variant(f"{name}.get_or", 1, "default"),) for name in HEADERS},
+        "$urlopen": (Variant("$urlopen_request", 0, "url", Picked.TYPE, (ClassT(requests_prelude.URLLIB_REQUEST),)),),
+    },
     headers=(
         Header(TLS, link=("-ldl",), late=True),
         Header(DECODE, link=("-lz",), late=True),

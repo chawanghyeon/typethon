@@ -1,8 +1,8 @@
-error[invalid-entry-point]: `main` takes no parameters and returns None
- --> guard_calls_main_untyped_result.py:3:12
+error[missing-annotation]: function `main` needs a return annotation
+ --> guard_calls_main_untyped_result.py:1:1
   |
-3 |     return 0
-  |            ^
-  = help: move what it runs into `main` (unsafe fix)
+1 | def main():
+  | ^^^^^^^^^^^
+  = help: write the type it returns: `-> int` (safe fix)
 
 1 error

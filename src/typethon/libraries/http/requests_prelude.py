@@ -45,9 +45,10 @@ REQUESTS_NAMES: dict[str, str] = {
     **EXCEPTION_NAMES,
     **{verb: FUNCTION + verb for verb in REQUESTS_VERBS},
 }
-URLLIB_RESPONSE = "UrlopenResponse"
+URLLIB_RESPONSE, URLLIB_REQUEST = "UrlopenResponse", "UrlRequest"
 REQUESTS_CLASSES = (RESPONSE, SESSION, HEADERS, *(name for name, _ in REQUESTS_ERRORS))
-URLLIB_CLASSES = (URLLIB_RESPONSE, HEADERS, "URLError", "HTTPError")
+URLLIB_SHOWN = {URLLIB_REQUEST: "urllib.request.Request", URLLIB_RESPONSE: "http.client.HTTPResponse"}
+URLLIB_CLASSES = (URLLIB_RESPONSE, URLLIB_REQUEST, HEADERS, "URLError", "HTTPError")
 
 EXCEPTION_CLASS = """
 class $name($base):
@@ -288,7 +289,7 @@ def ttw__requests_session() -> RequestsSession:
 """
 
 URLLIB_SOURCE = r"""
-class URLError(Exception):
+class URLError(OSError):
     def __init__(self, reason: str) -> None:
         super().__init__(f"<urlopen error {reason}>")
         self.reason: str = reason
@@ -340,18 +341,68 @@ class UrlopenResponse:
         return None
 
 
+class UrlRequest:
+    def __init__(
+        self,
+        url: str,
+        data: bytes | None = None,
+        headers: dict[str, str] | None = None,
+        origin_req_host: str | None = None,
+        unverifiable: bool = False,
+        method: str | None = None,
+    ) -> None:
+        self.full_url: str = url
+        self.data: bytes | None = data
+        self.headers: dict[str, str] = {}
+        self.method: str | None = method
+        if headers is not None:
+            for key, value in headers.items():
+                self.headers[key.capitalize()] = value
+
+    def add_header(self: inout[Self], key: str, val: str) -> None:
+        self.headers[key.capitalize()] = val
+
+    def has_header(self, header_name: str) -> bool:
+        return header_name in self.headers
+
+    def get_header(self, header_name: str, default: str | None = None) -> str | None:
+        return self.headers.get(header_name, default)
+
+    def header_items(self) -> list[tuple[str, str]]:
+        return list(self.headers.items())
+
+    def get_full_url(self) -> str:
+        return self.full_url
+
+    def get_method(self) -> str:
+        if self.method is not None:
+            return self.method
+        return "GET" if self.data is None else "POST"
+
+
+def ttw__urlopen_headers(request: UrlRequest) -> str:
+    given = {"Accept-Encoding": "identity", "User-Agent": "Python-urllib/3.11"}
+    if request.data is not None:
+        given["Content-Type"] = "application/x-www-form-urlencoded"
+    for key, value in request.headers.items():
+        if ttw__http_breaks(value):
+            raise ValueError(f"Invalid header value {value.encode()!r}")
+        given[key.title()] = value
+    given["Connection"] = "close"
+    return "".join([f"{ttw__http_packed(key)}: {ttw__http_packed(value)}\n" for key, value in given.items()])
+
+
 def ttw__urlopen(url: str, data: bytes | None = None, timeout: float | None = None) -> UrlopenResponse:
+    return ttw__urlopen_request(UrlRequest(url), data, timeout)
+
+
+def ttw__urlopen_request(url: UrlRequest, data: bytes | None = None, timeout: float | None = None) -> UrlopenResponse:
+    request = UrlRequest(url.full_url, url.data if data is None else data, url.headers, method=url.method)
+    headers = ttw__urlopen_headers(request)
+    body = b"" if request.data is None else request.data
     client = ttw__native_net_open_client(True, 0, "")
-    body = b""
-    method = "GET"
-    if data is not None:
-        body = data
-        method = "POST"
-    headers = "Accept-Encoding: identity\nUser-Agent: Python-urllib/3.11\nConnection: close\n"
-    if data is not None:
-        headers += "Content-Type: application/x-www-form-urlencoded\n"
     wait = ttw__http_limit(timeout)
-    raw = ttw__http_send(client, method, url, headers, "", body, wait, True, 10)
+    raw = ttw__http_send(client, request.get_method(), request.full_url, headers, "", body, wait, True, 10)
     ttw__native_net_close_client(client)
     if raw.error != 0:
         raise URLError(raw.text)

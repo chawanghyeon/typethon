@@ -394,8 +394,31 @@ try:
 except urllib.error.HTTPError as e:
     print(e.code, e)
 print(urllib.request.urlopen(URL + "/redirect").read())
+body = json.dumps({"a": 1}).encode()
+request = urllib.request.Request(URL + "/echo", data=body, headers={"Content-Type": "application/json", "x-mine": "me"})
+print(request.get_method(), request.headers, request.full_url == URL + "/echo", request.has_header("X-mine"))
+with urllib.request.urlopen(request, timeout=5.0) as r:
+    print(json.loads(r.read()))
+request = urllib.request.Request(URL + "/echo", method="PUT")
+request.add_header("X-Mine", "you")
+with urllib.request.urlopen(request, data=b"raw") as r:
+    print(json.load(r))
+for path in ["/gzip", "/missing"]:
+    request = urllib.request.Request(URL + path, headers={"User-Agent": "test"})
+    try:
+        print(urllib.request.urlopen(request).read())
+    except OSError as e:
+        print(type(e).__name__, isinstance(e, urllib.error.URLError))
+try:
+    urllib.request.urlopen(CLOSED)
+except urllib.error.URLError as e:
+    print("closed")
+try:
+    urllib.request.urlopen(urllib.request.Request(URL + "/hello", headers={"X-Bad": "a\\nb"}))
+except ValueError as e:
+    print(e)
 """,
-    "import urllib.error\nimport urllib.request",
+    "import json\nimport urllib.error\nimport urllib.request",
 )
 
 

@@ -3,14 +3,14 @@ import ast
 from typethon.libraries.json.any_values import CONVERSIONS, dumps, loads
 from typethon.libraries.json.calls import DEFAULT, VALUE, dumped, loaded, value_of, with_default
 from typethon.libraries.json.codec import BYTES_JSON
-from typethon.libraries.json.forms import ANY, CALLED, JSON_MEMBERS, lower_json
+from typethon.libraries.json.forms import ANY, CALLED, DECODE_ERROR, ERROR_ATTRIBUTES, JSON_MEMBERS, lower_json
 from typethon.libraries.json.names import JSON_TREE
 from typethon.libraries.json.support import ANY as ANY_HEADER
 from typethon.libraries.json.support import DETAILS, JSON, MODELS, TREE, VALIDATE, WRITE, support
 from typethon.libraries.re.matcher import REGEX
-from typethon.middle.library import Derived, Expansion, Header, Library, Phase, Stage
+from typethon.middle.library import Derived, Errors, Expansion, Header, Library, Phase, Picked, Stage, Variant
 from typethon.middle.natives import Native
-from typethon.middle.types import BOOL, INT, JSONV, NONE, STR, Type
+from typethon.middle.types import BOOL, BYTES, INT, JSONV, NONE, STR, Type
 
 TREE_OF: dict[str, tuple[tuple[Type, ...], Type, str]] = {
     "tree": ((STR,), JSON_TREE, "of"),
@@ -47,7 +47,7 @@ TREE_OF: dict[str, tuple[tuple[Type, ...], Type, str]] = {
 
 def add_json(tree: ast.Module, expansion: Expansion) -> None:
     if lower_json(tree, expansion.errors, ANY in expansion.needs):
-        expansion.called |= CALLED
+        expansion.called |= CALLED | set(ERROR_ATTRIBUTES.values())
 
 
 LIBRARY = Library(
@@ -73,6 +73,8 @@ LIBRARY = Library(
         Header(BYTES_JSON, needs=(MODELS,), late=True),
     ),
     type_headers={JSONV: (WRITE,), JSON_TREE: (ANY_HEADER,)},
+    variants={"$json_loads": (Variant("$json_loads_bytes", 0, "text", Picked.TYPE, (BYTES,)),)},
+    errors=Errors({DECODE_ERROR: ("ValueError",)}, after="AttributeError", attributes=ERROR_ATTRIBUTES),
     rewritten={"json": JSON_MEMBERS},
     functions={VALUE: value_of, DEFAULT: with_default},
     stages=(Stage(Phase.MODELS, add_json),),

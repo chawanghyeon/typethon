@@ -218,6 +218,7 @@ class Refusal:
 class Errors:
     bases: Mapping[str, tuple[str, ...]]
     after: str
+    attributes: Mapping[str, str] = field(default_factory=dict)
 
 
 def internal_name(module: str, name: str) -> str:
@@ -485,6 +486,11 @@ class Libraries:
         behind = {name: [e.bases for e in given if e.after == name] for name in EXCEPTIONS}
         table = [part for name, bases in EXCEPTIONS.items() for part in ({name: bases}, *behind[name])]
         return {name: bases for part in table for name, bases in part.items()}
+
+    @cached_property
+    def error_attributes(self) -> Mapping[tuple[str, str], str]:
+        given = [library.errors for library in self.known if library.errors is not None]
+        return {(name, key): reader for e in given for name in e.bases for key, reader in e.attributes.items()}
 
     @cached_property
     def headers(self) -> Mapping[str, Header]:

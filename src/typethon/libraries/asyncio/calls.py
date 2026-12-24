@@ -33,12 +33,22 @@ REFUSED = {
 
 
 def run(site: Site, e: ast.Call, expected: Type | None) -> Type:
-    raise error_at(
-        e,
-        Code.INVALID_ASYNC,
-        '`asyncio.run` starts the event loop, so only the `if __name__ == "__main__":` guard calls it',
-        help_only("write `asyncio.run(main())` in the guard, and make `main` an `async def`"),
-    )
+    if not site.executable:
+        raise error_at(
+            e,
+            Code.INVALID_ASYNC,
+            "`asyncio.run` starts an event loop, which only a program has, not an extension module",
+            help_only("call it in the program that imports this module, or keep this function out of the module"),
+        )
+    no_keywords(e)
+    site.arity(e, e.args, 1, "`asyncio.run`")
+    if not isinstance(e.args[0], ast.Call):
+        message = "`asyncio.run` takes a call of a coroutine function"
+        raise error_at(e.args[0], Code.INVALID_ASYNC, message, help_only("write `asyncio.run(main())`"))
+    result = site.waited(e.args[0])
+    site.arguments[e] = [e.args[0]]
+    site.intrinsic(e, "run_loop")
+    return result
 
 
 def sleep(site: Site, e: ast.Call, expected: Type | None) -> Type:

@@ -13,7 +13,6 @@ from typethon.diagnostics.errors import (
     error_in,
     help_only,
     replaced,
-    span_of,
 )
 from typethon.lowering.dataclass_init import ordered_fields
 from typethon.middle.program import (
@@ -67,7 +66,6 @@ from typethon.typeck.variables import declare
 from typethon.validate.annotation_names import is_callable
 from typethon.validate.class_shape import method_decorator
 from typethon.validate.dataclass_shape import Factory, factory_expr, field_info
-from typethon.validate.entry_guard import MAIN_SHAPE, guard_wrapped
 from typethon.validate.generator_types import iterated_type, result_part, yields
 from typethon.validate.type_names import ABSTRACT, is_generic
 
@@ -92,9 +90,6 @@ def check_main(cx: FnCtxt) -> None:
     main = cx.funcs.get("main")
     if main is None:
         raise error_in(FILE_START, Code.INVALID_ENTRY_POINT, "missing `def main() -> None`")
-    if main.params or main.returned != NONE:
-        fix = guard_wrapped(cx.errors.text_at(main.node), span_of(main.node).file, cx.libraries.runner)
-        raise error_at(main.node, Code.INVALID_ENTRY_POINT, MAIN_SHAPE, fix)
     if main.coroutine != cx.async_entry:
         how = f"runs `{cx.libraries.runner}(main())`" if main.coroutine else "calls `main()`"
         raise error_at(main.node, Code.INVALID_ENTRY_POINT, f"`main` is `async def`, so the guard {how}")

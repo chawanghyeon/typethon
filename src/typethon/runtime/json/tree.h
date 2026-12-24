@@ -391,7 +391,7 @@ static void tt_json_refuse(const tt_json_doc *doc, int line) {
     snprintf(tail, sizeof tail, ": line %lld column %lld (char %lld)", (long long)row, (long long)column, at);
     tt_json_puts(&out, tail);
     tt_str why = tt_text_str(&out);
-    tt_raise_str(TT_VALUE_ERROR, why, line);
+    tt_raise_str(TT_J_S_O_N_DECODE_ERROR, why, line);
     tt_drop_str(&why);
 }
 

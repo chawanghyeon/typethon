@@ -102,6 +102,7 @@ PROGRAM_ONLY = (
     "constructor_reads_values",
     "decorators_arguments",
     "function_value_runs_itself",
+    "guard_",
     "lending_",
     "index_checks_alias",
     "library_atexit",

@@ -1,6 +1,6 @@
 # invalid-entry-point
 
-A program with `def main() -> None` runs it. CPython runs it from the `if __name__ == "__main__":` guard, so `main` takes no parameters and the program ends with exactly one guard that calls only `main()`, or `asyncio.run(main())` when `main` is an `async def`. A program without `main` runs its top-level statements and has no guard, and the guard of a FastAPI server calls only `uvicorn.run(app)`.
+CPython runs a program from its `if __name__ == "__main__":` guard, so a program that defines `main` ends with exactly one guard, after every definition it uses. The guard may hold any statements, such as `main()`, `sys.exit(main())` or `asyncio.run(main())`. A program without `main` may leave the guard out, and then runs its top-level statements. The guard of a FastAPI server calls only `uvicorn.run(app)`.
 
 ## Rejected
 

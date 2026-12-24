@@ -339,6 +339,12 @@ static void tt_closer_spawn(void *g, tt_frame_step step, void (*dispose)(void *)
 }
 
 static void tt_run_end(tt_handle *h) {
+    if (tt_loop_active) {
+        h->task.state = TT_TASK_CANCELLED;
+        tt_task_drop(&h->task);
+        tt_raise(TT_RUNTIME_ERROR, "asyncio.run() cannot be called from a running event loop", 0);
+        return;
+    }
     tt_loop_run(&h->task);
     if (!tt_unwinding && h->task.state == TT_TASK_CANCELLED) {
         tt_raise(TT_CANCELLED_ERROR, tt_stop_signal == SIGINT ? "KeyboardInterrupt" : "", 0);

@@ -794,7 +794,8 @@ static int tt_net_finish(tt_net_req *r) {
     int64_t n = 0, size = 0;
     if (tt_net_redirecting(r, &loc, &n)) return tt_net_redirect(r, loc, n);
     char why[200];
-    if (tt_net_find_header(r->head.headers.ptr, "content-encoding", &coding, &size)) {
+    bool decodes = r->client->style != TT_NS_PLAIN;
+    if (decodes && tt_net_find_header(r->head.headers.ptr, "content-encoding", &coding, &size)) {
         if (tt_net_chained(r, coding, size, why, sizeof why)) return tt_net_undecoded(r, why);
         if (tt_net_decode(coding, size, &r->raw, why, sizeof why) != Z_OK) return tt_net_undecoded(r, why);
     }

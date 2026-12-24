@@ -1,8 +1,0 @@
-error[invalid-entry-point]: the `if __name__ == "__main__"` guard may only call `main()`
-  --> guard_calls_more.py:11:5
-   |
-11 |     other()
-   |     ^^^^^^^
-   = help: move what it runs into `main` (unsafe fix)
-
-1 error

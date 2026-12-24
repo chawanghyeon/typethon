@@ -720,6 +720,7 @@ layers = [
     "constant_arguments",
     "consteval",
     "project",
+    "entry",
     "decided",
     "project_rename",
     "resolve",

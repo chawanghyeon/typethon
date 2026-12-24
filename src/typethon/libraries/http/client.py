@@ -14,6 +14,8 @@ from typethon.libraries.http.requests_prelude import (
     REQUESTS_NAMES,
     SHOWN,
     URLLIB_CLASSES,
+    URLLIB_REQUEST,
+    URLLIB_SHOWN,
     requests_source,
     urllib_source,
 )
@@ -29,7 +31,7 @@ MODULES: dict[str, dict[str, str]] = {
     "httpx": HTTPX_NAMES,
     "requests": REQUESTS_NAMES,
     "requests.exceptions": EXCEPTION_NAMES,
-    "urllib.request": {"urlopen": "$urlopen"},
+    "urllib.request": {"urlopen": "$urlopen", "Request": URLLIB_REQUEST},
     "urllib.error": {"URLError": "URLError", "HTTPError": "HTTPError"},
 }
 FAMILIES = {
@@ -48,7 +50,7 @@ SUPPORTED_NAMES = {
     "httpx": SUPPORTED,
     "requests": ", ".join(sorted(REQUESTS_NAMES)),
     "requests.exceptions": ", ".join(sorted(EXCEPTION_NAMES)),
-    "urllib.request": "urlopen",
+    "urllib.request": "Request, urlopen",
     "urllib.error": "URLError, HTTPError",
 }
 ONLY_ONE = (
@@ -227,6 +229,8 @@ def collect_http(tree: ast.Module, errors: Diagnostics, executable: bool) -> boo
     (family,) = families_of(bindings)
     if family == "requests":
         errors.shown |= {made: f"requests.{name}" for made, name in SHOWN.items()}
+    if family == "urllib":
+        errors.shown |= URLLIB_SHOWN
     without_imports(tree, bindings)
     Rewriter(bindings, errors).visit(tree)
     errors.settle(tree)

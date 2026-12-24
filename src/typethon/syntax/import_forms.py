@@ -9,7 +9,7 @@ from typethon.syntax.expressions import access_path, dotted_name, named
 from typethon.syntax.imports import Imported, imported_by, imports_in, is_emptied, taken_imports
 from typethon.syntax.names import is_store
 from typethon.syntax.new_nodes import loaded, module_import, part_of
-from typethon.syntax.scopes import SLOT, Function, bound_within, names_held_in, names_module
+from typethon.syntax.scopes import SLOT, Bound, Function, bound_within, names_held_in, names_module
 from typethon.syntax.walk import Transformer, visit_items, walk
 
 OWN = "own_name"
@@ -23,6 +23,13 @@ def mark_own_names(tree: ast.Module, modules: Container[str]) -> None:
     own = set[str]().union(*bound_within(tree).values()) - whole_names(tree)
     for node in walk(tree):
         if named(node, own) and node.id in modules and not names_module(node):
+            vars(node)[OWN] = True
+
+
+def mark_parameters(tree: ast.Module) -> None:
+    given = bound_within(tree).get(Bound.PARAMETER, set())
+    for node in walk(tree):
+        if named(node, given):
             vars(node)[OWN] = True
 
 

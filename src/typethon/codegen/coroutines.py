@@ -227,6 +227,7 @@ def gather_of(types: list[Type], args: list[str], line: int) -> str:
 ASYNC_INTRINSICS: dict[Intrinsic, str | Callable[[list[Type], list[str], int], str]] = {
     Intrinsic.SLEEP_OF: sleep_of,
     Intrinsic.SPAWN: "tt_spawn_{m}({0})",
+    Intrinsic.RUN_LOOP: "tt_run_{m}({0})",
     Intrinsic.GATHER_OF: gather_of,
     Intrinsic.GATHER_LIST: "tt_gather_copy(({0})->data, ({0})->len)",
     Intrinsic.JOIN_OF: "tt_join_new({0})",

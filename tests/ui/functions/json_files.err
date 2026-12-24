@@ -12,7 +12,7 @@ error[invalid-arguments]: `json.dump` takes the value and a file that a variable
   |     ^^^^^^^^^^^^^^
   = help: write `with open(path, "w") as f:` and `json.dump(value, f)` in it
 
-error[unsupported-syntax]: typethon has `dumps`, `loads`, `dump` and `load` of `json`, called, not `json.dump`
+error[unsupported-syntax]: typethon has `JSONDecodeError`, `dumps(...)`, `loads(...)`, `dump(...)` and `load(...)` of `json`, not `dump`
  --> json_files.py:8:11
   |
 8 |     print(json.dump([1], sys.stdout))

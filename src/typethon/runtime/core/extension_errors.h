@@ -4,6 +4,7 @@
 #define PyExc_DivisionByZero PyExc_ZeroDivisionError
 #define PyExc_Overflow PyExc_ArithmeticError
 #define PyExc_ZoneInfoNotFoundError PyExc_KeyError
+#define PyExc_JSONDecodeError PyExc_ValueError
 static PyObject *tt_py_group;
 #define PyExc_ExceptionGroup tt_py_group
 
@@ -52,6 +53,7 @@ static PyObject **const tt_py_errors[] = {
     [TT_OVERFLOW] = &PyExc_Overflow,
     [TT_ZONE_INFO_NOT_FOUND_ERROR] = &PyExc_ZoneInfoNotFoundError,
     [TT_SYNTAX_ERROR] = &PyExc_SyntaxError,
+    [TT_J_S_O_N_DECODE_ERROR] = &PyExc_JSONDecodeError,
     [TT_WARNING] = &PyExc_Warning,
     [TT_USER_WARNING] = &PyExc_UserWarning,
     [TT_DEPRECATION_WARNING] = &PyExc_DeprecationWarning,

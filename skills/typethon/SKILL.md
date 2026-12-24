@@ -117,7 +117,7 @@ if __name__ == "__main__":
     main()
 ```
 
-- A program with `main` ends with exactly this guard. For `async def main`, the guard holds `asyncio.run(main())`.
+- A program with `main` ends with one guard, whose statements may be any, as `sys.exit(main())` or `asyncio.run(main())`.
 - A script without `main` runs its top-level statements and has no guard. A FastAPI file needs neither.
 - Start with `from __future__ import annotations`, so an annotation may name a class defined later.
 

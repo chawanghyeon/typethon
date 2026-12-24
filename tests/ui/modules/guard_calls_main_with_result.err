@@ -1,8 +1,0 @@
-error[invalid-entry-point]: `main` takes no parameters and returns None
- --> guard_calls_main_with_result.py:1:1
-  |
-1 | def main() -> int:
-  | ^^^^^^^^^^^^^^^^^^
-  = help: move what it runs into `main` (unsafe fix)
-
-1 error

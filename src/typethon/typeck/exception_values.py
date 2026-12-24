@@ -25,7 +25,8 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import starred
 from typethon.syntax.expressions import is_none
-from typethon.typeck.arguments import no_keywords, typed_arguments
+from typethon.syntax.new_nodes import called
+from typethon.typeck.arguments import no_keywords, rewritten_call, typed_arguments
 from typethon.typeck.exception_groups import GROUP_METHODS, caught_as, group_method, never_one_of, new_group
 from typethon.typeck.method_calls import receive
 from typethon.typeck.places import ATTRIBUTES, OWNERS
@@ -104,7 +105,18 @@ def reject_args(cx: FnCtxt, e: ast.Attribute, base: Type) -> None:
         )
 
 
+def library_attribute(cx: FnCtxt, e: ast.Attribute) -> Type | None:
+    readers = {cx.libraries.error_attributes.get((name, e.attr)) for name in caught_as(cx, e.value)}
+    reader = next(iter(readers), None)
+    if reader is None or len(readers) > 1:
+        return None
+    return rewritten_call(cx, e, called(reader, [called("str", [e.value], e)], e))
+
+
 def exception_attribute(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
+    kept = library_attribute(cx, e)
+    if kept is not None:
+        return kept
     found = ATTRIBUTES.get(e.attr)
     if found is None or never_one_of(cx, e.value, OWNERS.get(e.attr, ())):
         raise error_at(

@@ -26,11 +26,4 @@ error[invalid-copy]: copying asyncio.Lock makes one with a state of its own in C
    |                   ^^^^^^^^^^^^^^^^^^^
    = help: pass the object itself to the code that needs it
 
-error[invalid-async]: `asyncio.run` starts the event loop, so only the `if __name__ == "__main__":` guard calls it
-  --> copy_of_handles.py:43:5
-   |
-43 |     asyncio.run(waiting())
-   |     ^^^^^^^^^^^^^^^^^^^^^^
-   = help: write `asyncio.run(main())` in the guard, and make `main` an `async def`
-
-5 errors
+4 errors

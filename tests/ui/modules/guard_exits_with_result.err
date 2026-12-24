@@ -1,8 +1,8 @@
-error[invalid-entry-point]: the `if __name__ == "__main__"` guard may only call `main()`
-  --> guard_exits_with_result.py:13:5
-   |
-13 |     sys.exit(main())
-   |     ^^^^^^^^^^^^^^^^
-   = help: move what it runs into `main` (unsafe fix)
+error[missing-annotation]: parameter `argv` needs a type annotation
+ --> guard_exits_with_result.py:4:10
+  |
+4 | def main(argv=None):
+  |          ^^^^
+  = help: write the type its body reads it as: `: list[str] | None` (unsafe fix)
 
 1 error

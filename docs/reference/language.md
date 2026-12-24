@@ -491,9 +491,10 @@ Contracts and types are safe. A copy (`.copy()`, `copy.deepcopy(...)`) is unsafe
 
 CPython runs the same source with the same output, outside the table of [differences](#differences-from-cpython).
 
-- `main` takes no parameters. A program with `main` ends with one guard, which holds only `main()` or
-  `asyncio.run(main())`. A program without `main` has no guard, and its top level runs. A file with `app = FastAPI(...)`
-  needs neither, and its guard, if it has one, holds only `uvicorn.run(app)`.
+- A program with `main` ends with one guard. It may hold any statements, as `sys.exit(main(sys.argv[1:]))`,
+  `asyncio.run(main())` or a `try` around the call, and `main` may have parameters and a result. A module value that the
+  guard assigns is changed for the whole program. A program without `main` needs no guard, and its top level runs. A file
+  with `app = FastAPI(...)` needs neither, and its guard, if it has one, holds only `uvicorn.run(app)`.
 - A name CPython looks up is imported: `Any`, `Self`, `Callable`, `inout`. `list`, `dict` and the other builtins need no
   import, and `typing.List` is refused with its fix.
 - A function, class or value of the module may have the name of a builtin, as `def format(...)`, when nothing at the top
@@ -710,7 +711,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `io` | `StringIO` and `BytesIO`. A parameter that takes a file as well is a `TextIO` or a `BinaryIO` of `typing` |
 | `ipaddress` | `ip_address`, `ip_network` and `ip_interface` give a union: test it with `isinstance(x, IPv4Address)` before reading a member. An `int` is 64 bits, so `int(address)` of a larger IPv6 address and `num_addresses` of a block above 2**62 addresses raise `OverflowError`: read `packed` or `prefixlen`. Only objects of one class are compared. `collapse_addresses` takes a list of one class. An interface is not an address: write `interface.ip`. An address is made from an `int`, `str` or `bytes`, not from an address: write `str(address)`. The hash of an address differs from CPython's |
 | `itertools` | takes a list, tuple, set or text. `islice` also takes an iterator, such as `count()` or a generator, where the slice is read: in a `for`, a comprehension, `list`, `sum` or `next`. `tee` is written `a, b = tee(xs)` over a list, tuple or text. `groupby` gives each group as a list. `product` takes `repeat=2` or `repeat=3`. `chain` takes up to four inputs: give more to `chain.from_iterable([...])` |
-| `json` | `dumps`, `loads`, `dump` and `load`. Catch `ValueError` for `JSONDecodeError`. Options are literals, and `default=` names a function |
+| `json` | `dumps`, `loads` of a `str` or UTF-8 `bytes`, `dump`, `load` and `JSONDecodeError` with `msg`, `lineno`, `colno` and `pos`. Options are literals, and `default=` names a function |
 | `logging` | `getLogger`, `basicConfig`, `Logger`, `Formatter` in the three styles, `StreamHandler` over `sys.stdout` or `sys.stderr`, `FileHandler`, `NullHandler` and `handlers.RotatingFileHandler`. A logger may be a field or a parameter. A handler keeps a copy of its formatter as it was given. A message with arguments is a literal. No filters, `extra`, `LoggerAdapter`, `filename` or `lineno` fields, or handler classes of your own: subclass `Formatter`. `exception` and `exc_info=True` write the message without the traceback, and are refused in a program that logs to stdout or to a file |
 | `math` | no `gamma` or `lgamma`. A `float` `prod` needs `start=1.0` |
 | `mimetypes` | `guess_type`, `guess_file_type`, `guess_extension`, `guess_all_extensions`, `add_type` and `MimeTypes`. The tables such as `types_map` are not there: call the functions |
@@ -756,7 +757,8 @@ for each destination, and a field without a default that is not required is `T |
 
 - `gather` gives a `list[T]`, or a tuple to unpack when the results have different types.
 - A `Queue` names its item type: `q: asyncio.Queue[int] = asyncio.Queue()`. An item is not `None`.
-- `asyncio.run` stands only in the guard.
+- `asyncio.run(f(...))` may stand in any function of a program, and gives what `f` returns. An extension module has no event loop
+  of its own, so it is refused there.
 - Standard input is read as a stream with `reader = asyncio.StreamReader()` and
   `await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)`. A file in its place raises
   `ValueError`, as in CPython. `connect_write_pipe` is refused: write to `sys.stdout` and flush it.
@@ -819,7 +821,7 @@ if __name__ == "__main__":
 
 ### HTTP clients
 
-- A program uses one of `httpx`, `requests` and `urllib.request`. An answer is read whole into memory.
+- A program uses one of `httpx`, `requests` and `urllib.request`, which has `urlopen` and `Request`. An answer is read whole into memory.
 - `data: dict[str, int] = r.json()` checks the JSON. Without a type it is an `Any`.
 - `httpx` options are keywords, and a timeout is a number. Refused: `httpx.Timeout`, `auth=`, `files=`, `stream`, and
   `http2`.

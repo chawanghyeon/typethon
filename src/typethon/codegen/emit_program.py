@@ -67,10 +67,10 @@ MAIN = """int main(PARAMETERS) {
 
 def run_main(prog: Program, libraries: Libraries) -> str:
     main = prog.funcs.get("main")
-    call, freed = "tt_fn_main();" if main is not None else "", ""
+    call = "tt_fn_main();" if main is not None else ""
+    freed = " tt_handles_free_all();" if any(f.asynchronous for f in prog.funcs.values()) else ""
     if main is not None and isinstance(main.ret, CoroT):
         call = f"tt_run_{mangle(main.ret)}(tt_fn_main());"
-        freed = " tt_handles_free_all();"
     if INIT not in prog.funcs:
         return call + freed
     last = "".join(f" tt_run_at_exit({c_function(name)});" for name in libraries.runs_last if name in prog.funcs)

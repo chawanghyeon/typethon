@@ -68,7 +68,7 @@ imports, classes and signatures before the others: an item that fails hides the 
 | `invalid-syntax` | fix what CPython's parser rejects |
 | `unsupported-syntax` | write the construct the message names; the feature does not exist in typethon |
 | `limit-exceeded` | build the large constant at run time in a function |
-| `invalid-entry-point` | end the file with one guard that holds only `main()` or `asyncio.run(main())` |
+| `invalid-entry-point` | end the file with one guard, `if __name__ == "__main__":`, that runs the program |
 | `invalid-top-level` | give each top-level name a value; take a name the module does not define out of `__all__` |
 | `invalid-class-definition` | add `@dataclass` or an `__init__` that sets the fields; the message names other cases |
 | `invalid-constant` | use a literal or an earlier constant as a default; for a list use `field(default_factory=list)` or `None` |

@@ -25,8 +25,10 @@ from typethon.diagnostics.errors import (
 )
 from typethon.middle.library import Libraries
 from typethon.resolve.decided import CHECKING, decide, is_type_checking
+from typethon.resolve.entry import MAIN, runs_more, with_entry
 from typethon.resolve.project_rename import Binding, Names, Renamer, Unit, own_name, replaced_builtins, unused
 from typethon.syntax.astutil import keep_written, placed
+from typethon.syntax.declarations import definition_names
 from typethon.syntax.import_forms import module_reads
 from typethon.syntax.imports import Imported, imported_by
 from typethon.syntax.scopes import bound_in, names_inside
@@ -180,6 +182,7 @@ class Loader:
         self.executable, self.is_app = reading.executable, reading.is_app
         self.libraries = reading.libraries
         self.serves = False
+        self.enters = False
         self.units: dict[str, Unit] = {}
         self.order: list[Unit] = []
         self.found: dict[str, Location | None] = {}
@@ -530,8 +533,8 @@ class Loader:
             lambda: self.generators(unit),
         ]
         if unit.root:
-            required, runner = self.executable and not self.serves, self.libraries.runner
-            found.append(lambda: validate_guards(unit.tree, required, runner, self.errors))
+            required = self.executable and not self.serves
+            found.append(lambda: validate_guards(unit.tree, required, self.errors))
         if "annotations" not in unit.imported:
             found.append(lambda: validate_annotation_order(unit.tree, self.errors, unit.file))
         return found
@@ -545,15 +548,18 @@ class Loader:
     def fresh(self, unit: Unit, name: str, taken: set[str]) -> str:
         return own_name(name, taken) if unit.root else unused(f"{unit.key.rpartition('.')[2]}_{name}", taken)
 
+    def replaced(self, unit: Unit) -> list[str]:
+        return [*replaced_builtins(unit.tree), *([MAIN] if self.enters else [])]
+
     def internal_names(self) -> dict[tuple[str, str], str]:
         taken = set(self.words)
-        shared = BUILTINS | set(self.locals)
+        shared = BUILTINS | set(self.locals) | ({MAIN} if self.enters else set())
         counts = Counter(name for unit in self.order for name in unit.defs)
         names: dict[tuple[str, str], str] = {}
         inside = {unit.key: names_inside(unit.tree) for unit in self.order}
         for unit in self.order:
             hidden = set[str]().union(*(found for key, found in inside.items() if key != unit.key))
-            replaced = replaced_builtins(unit.tree) if unit.root else []
+            replaced = self.replaced(unit) if unit.root else []
             for name in unit.defs:
                 alone = counts[name] == 1 and name not in shared and name not in hidden
                 kept = name not in replaced if unit.root else alone
@@ -595,6 +601,7 @@ class Loader:
         body = self.rename(renamers, self.emitted)
         guard = self.rename(renamers, [] if self.guard is None else [self.guard])
         statements = [future_import(), *self.hoisted, *body, *self.exports_statement(root, internal), *guard]
+        statements = with_entry(statements) if self.enters else statements
         for rank, node in enumerate(statements):
             for part in walk(node):
                 if part._attributes:
@@ -612,21 +619,25 @@ class Loader:
         self.serves = any(self.is_app(u.tree) for u in self.order)
         for file, misplaced in self.misplaced:
             self.errors.record(misplaced, file=file)
+        self.enters = self.executable and not self.serves and runs_more(root.tree, self.libraries.runner)
         self.check_units()
         return self.assemble(root)
 
 
-def by_itself(tree: ast.Module, source: str, errors: Diagnostics) -> Joined:
-    taken = set(WORDS.findall(source))
-    internal = {(SCRIPT, name): own_name(name, taken) for name in replaced_builtins(tree)}
+def by_itself(tree: ast.Module, source: str, reading: Reading) -> Joined:
+    taken, errors = set(WORDS.findall(source)), reading.errors
+    enters = reading.executable and not reading.is_app(tree) and runs_more(tree, reading.libraries.runner)
+    replaced = [*replaced_builtins(tree), *([MAIN] if enters and MAIN in definition_names(tree.body) else [])]
+    internal = {(SCRIPT, name): own_name(name, taken) for name in replaced}
     unlisted = undefined_exports(tree)
-    if not internal:
+    if not internal and not enters:
         return Joined(tree, unlisted=unlisted)
     unit = Unit(SCRIPT, "", source, "", -1, root=True, tree=tree)
     unit.namespace = {name: Binding(SCRIPT, name) for _, name in internal}
     errors.renames = {made: name for (_, name), made in internal.items()}
-    renamer = Renamer(unit, Names({SCRIPT: unit}, internal, set(), set()))
-    return Joined(renamer.visit(tree), errors.renames, unlisted)
+    made = Renamer(unit, Names({SCRIPT: unit}, internal, set(), set())).visit(tree)
+    made.body = with_entry(made.body) if enters else made.body
+    return Joined(made, errors.renames, unlisted)
 
 
 def in_project(module: str | None) -> bool:
@@ -639,7 +650,7 @@ def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading)
     loader = None if origin is None else Loader(origin, reading)
     decide(tree, reading.libraries, in_project if loader is None else loader.is_project)
     if loader is None or not loader.joins(tree):
-        return by_itself(tree, source, reading.errors)
+        return by_itself(tree, source, reading)
     return loader.run(loader.seed(tree, source))
 
 

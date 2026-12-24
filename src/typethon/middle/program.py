@@ -385,6 +385,7 @@ class Intrinsic(Enum):
     FILE_TRUNCATE_TO = "file_truncate_to"
     SLEEP_OF = "sleep_of"
     SPAWN = "spawn"
+    RUN_LOOP = "run_loop"
     GATHER_OF = "gather_of"
     GATHER_LIST = "gather_list"
     JOIN_OF = "join_of"

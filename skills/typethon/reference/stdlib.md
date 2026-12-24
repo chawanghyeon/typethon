@@ -74,7 +74,7 @@ if __name__ == "__main__":
 
 ## JSON
 
-`json.dumps`, `json.loads`, `json.load(f)` and `json.dump(x, f)`. There is no `json.JSONDecodeError`: catch `ValueError`.
+`json.dumps`, `json.loads`, `json.load(f)` and `json.dump(x, f)`. `json.JSONDecodeError` has `msg`, `lineno`, `colno` and `pos`, and no `doc`.
 
 ```python
 import json
@@ -169,7 +169,7 @@ No `for row in cur`, `row_factory` or `sqlite3.Row`. Parameters with `None` come
 - Standard input as a stream: `reader = asyncio.StreamReader()`, then
   `await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)`. No `connect_write_pipe`.
 - A queue is annotated with its item type: `q: asyncio.Queue[int] = asyncio.Queue()`.
-- A program uses one of `httpx`, `requests` and `urllib.request`. `timeout` is a number. `httpx` has no `Timeout`, `auth`,
+- A program uses one of `httpx`, `requests` and `urllib.request` (`urlopen` and `Request`). `timeout` is a number. `httpx` has no `Timeout`, `auth`,
   `files` or `stream`.
 - `jwt` and `jose` sign with HS256, HS384 and HS512. `passlib` hashes with bcrypt.
 - `sqlmodel` opens SQLite files. A changed object is given to `session.add` again. No `Relationship`, `echo=True`, joins or

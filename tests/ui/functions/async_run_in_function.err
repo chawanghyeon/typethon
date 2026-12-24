@@ -1,8 +1,0 @@
-error[invalid-async]: `asyncio.run` starts the event loop, so only the `if __name__ == "__main__":` guard calls it
-  --> async_run_in_function.py:10:12
-   |
-10 |     return asyncio.run(fetch(1))
-   |            ^^^^^^^^^^^^^^^^^^^^^
-   = help: write `asyncio.run(main())` in the guard, and make `main` an `async def`
-
-1 error
