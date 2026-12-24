@@ -2,10 +2,18 @@ import ast
 import copy
 import sys
 from collections.abc import Callable, Container, Iterable, Iterator
+from dataclasses import dataclass
 from typing import Any, TypeVar, cast
 
 T = TypeVar("T")
-SHARED = (str, int, float, bool, bytes, type(None), ast.Load, ast.Store, ast.Del)
+
+
+@dataclass(frozen=True)
+class Written:
+    node: ast.AST
+
+
+SHARED = (str, int, float, bool, bytes, type(None), ast.Load, ast.Store, ast.Del, Written)
 WITHOUT_NODES = frozenset(
     {"ctx", "id", "attr", "name", "arg", "kind", "type_comment", "level", "module", "conversion"}
     | {"simple", "is_async", "asname", "lineno"}

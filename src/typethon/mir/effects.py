@@ -80,7 +80,6 @@ from typethon.syntax.astutil import suspended_tries
 
 Node = Statement | Terminator
 Slot = tuple[str, str]
-STARTING = (INIT, "$lifespan")
 PARAMETER, GROWN = "$parameter", "$grown"
 Running = Call | Drop | Await | Yield
 RUNNABLE = FnT | ClosureT | IterT | CoroT
@@ -310,7 +309,7 @@ class Effects:
         self.calls = {body.name: self.called(body) for body in bodies}
         self.settle(self.calls)
         self.changed = {written for name, e in self.of.items() if name != INIT for written in e.writes}
-        self.anywhere = self.union(name for name in self.of if name not in STARTING)
+        self.anywhere = self.union(name for name in self.of if name not in prog.runs_first)
         self.spawned = self.reached_calls(self.tasks(bodies))
         self.in_tasks = self.union(self.spawned)
         self.captured = self.captured_params(bodies)

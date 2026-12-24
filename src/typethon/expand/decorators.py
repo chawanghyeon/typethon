@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
@@ -35,7 +36,7 @@ from typethon.syntax.walk import copied, walk
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 TYPE_FORMS = ("TypeVar", "ParamSpec")
-DROPPED_IMPORTS = {"typing": ("ParamSpec", "Concatenate", "Callable"), "functools": ("wraps",)}
+DROPPED_IMPORTS = {"typing": ("ParamSpec", "Concatenate", "Callable")}
 SIGNATURE = "its parameters stand for the parameters of the function it decorates"
 SHAPE = "a decorator is a function whose last statement returns the function it defines, as `return wrapper`"
 ONLY_CALLED = (
@@ -78,16 +79,17 @@ def flat_arguments(args: ast.arguments) -> ast.arguments:
     return flat
 
 
-def makes_wrapper(func: Function) -> bool:
+def makes_wrapper(func: Function, marks: Mapping[str, str]) -> bool:
     inner = [n for n in walk(func) if n is not func and isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)]
-    return any(called_name(d) == "wraps" or called_on(d, "wraps") is not None for n in inner for d in n.decorator_list)
+    given = [d for n in inner for d in n.decorator_list]
+    return any(called_name(d) in marks or any(called_on(d, mark) is not None for mark in marks) for d in given)
 
 
-def is_wraps(deco: ast.expr, func: str) -> bool:
+def is_mark(deco: ast.expr, func: str, marks: Mapping[str, str]) -> bool:
     if not isinstance(deco, ast.Call) or len(deco.args) != 1 or deco.keywords or not named(deco.args[0], (func,)):
         return False
     callee = deco.func
-    return named(callee, ("wraps",)) or (isinstance(callee, ast.Attribute) and callee.attr == "wraps")
+    return named(callee, marks) or (isinstance(callee, ast.Attribute) and callee.attr in marks)
 
 
 def type_name(stmt: ast.stmt) -> str | None:
@@ -253,7 +255,8 @@ class Rewrite(Replaced):
 
 
 class Expander:
-    def __init__(self, tree: ast.Module, errors: Diagnostics) -> None:
+    def __init__(self, tree: ast.Module, errors: Diagnostics, marks: Mapping[str, str]) -> None:
+        self.marks = marks
         self.tree = tree
         self.errors = errors
         self.defs = functions_by_name(tree.body)
@@ -422,10 +425,11 @@ class Expander:
         level.env = without_names(level.env, scope_names(level.wrapper))
         made = copied(level.wrapper)
         fname = level.decorator.args.args[0].arg
-        wrapped = any(is_wraps(d, fname) for d in made.decorator_list)
-        made.decorator_list = [d for d in made.decorator_list if not is_wraps(d, fname)]
+        wrapped = any(is_mark(d, fname, self.marks) for d in made.decorator_list)
+        made.decorator_list = [d for d in made.decorator_list if not is_mark(d, fname, self.marks)]
         if made.decorator_list:
-            self.refuse(made.decorator_list[0], "a wrapper takes no decorator but `functools.wraps(func)`")
+            shown = " or ".join(f"`{module}.{mark}(func)`" for mark, module in self.marks.items())
+            self.refuse(made.decorator_list[0], f"a wrapper takes no decorator but {shown}")
         if isinstance(made, ast.AsyncFunctionDef) != shape.coroutine:
             what = "an `async def`" if isinstance(made, ast.AsyncFunctionDef) else "a plain function"
             self.refuse(made, f"`{made.name}` is {what}, but `{stmt.name}` is not the same kind")
@@ -567,7 +571,8 @@ class Expander:
 
     def finish(self) -> None:
         defs = functions_by_name(self.tree.body)
-        removed = [s for n, s in defs.items() if (n in self.used or makes_wrapper(s)) and not self.referenced(n, s)]
+        spent = {n for n, s in defs.items() if n in self.used or makes_wrapper(s, self.marks)}
+        removed = [s for n, s in defs.items() if n in spent and not self.referenced(n, s)]
         gone = {name for s in removed for name in read_names(s)}
         self.tree.body = [s for s in self.tree.body if all(s is not r for r in removed)]
         self.tree.body = [s for s in self.tree.body if not self.unused_type(s, gone)]
@@ -588,7 +593,8 @@ class Expander:
 
     def unused_import(self, i: Imported) -> bool:
         dropped = () if i.whole else DROPPED_IMPORTS.get(i.module, ())
-        return i.name in dropped and not self.referenced(i.name, i.statement)
+        marks = not i.whole and self.marks.get(i.name) == i.module
+        return (marks or i.name in dropped) and not self.referenced(i.name, i.statement)
 
 
 def type_form(value: ast.expr) -> bool:
@@ -604,8 +610,8 @@ def concatenated(given: ast.expr | None) -> int:
     return 0
 
 
-def expand_decorators(tree: ast.Module, errors: Diagnostics) -> None:
-    expander = Expander(tree, errors)
+def expand_decorators(tree: ast.Module, errors: Diagnostics, marks: Mapping[str, str]) -> None:
+    expander = Expander(tree, errors, marks)
     if any(isinstance(s, ast.FunctionDef | ast.AsyncFunctionDef) and expander.expandable(s) for s in walk_defs(tree)):
         expander.module()
     expander.finish()

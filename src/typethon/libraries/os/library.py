@@ -1,134 +1,14 @@
-from dataclasses import replace
-
-from typethon.codegen.c_types import ctype, mangle
-from typethon.libraries.entries import Entry, arg, entries, entry
-from typethon.libraries.filesystem.library import FILES
+from typethon.libraries.entries import entries
+from typethon.libraries.os.forms import MODULE, lower_os
 from typethon.libraries.os.rewrite import lower
-from typethon.middle.library import ConstantValue, Library, visiting
-from typethon.middle.types import BOOL, FLOAT, INT, NEVER, NONE, STR, ListT, OptT, TupleT
+from typethon.libraries.os.table import CONSTANTS, TABLE, with_files
+from typethon.middle.library import Library, Phase, Stage, visiting
 
-KEY = arg("key", STR)
-PATH = arg("path", STR)
-FILENAME = arg("filename", STR)
-SRC = arg("src", STR)
-DST = arg("dst", STR)
-FILE_PREFIX = "tt_fs_"
-RENAME = "tt_fs_rename({0}, {1}, {line})"
-
-
-def getenv() -> str:
-    optional = ctype(OptT(STR))
-    return (
-        f"static {optional} tt_os_getenv(tt_str *k) {{\n"
-        "    const char *v = tt_env_lookup(k);\n"
-        f"    return v ? tt_some_{mangle(OptT(STR))}(tt_cstr_str(v)) : ({optional}){{0}};\n}}"
-    )
-
-
-def listdir() -> str:
-    return (
-        "static tt_L_str tt_os_listdir(tt_str *path, int line) {\n"
-        "    tt_L_str r = tt_new_L_str(0);\n"
-        "    char *c = tt_path_cstr(path, line);\n"
-        "    if (!c) return r;\n"
-        "    DIR *d = opendir(c);\n"
-        "    int err = errno;\n"
-        "    tt_free(c);\n"
-        "    if (!d) {\n"
-        "        tt_raise_os(err, path, line);\n"
-        "        return r;\n"
-        "    }\n"
-        "    struct dirent *e;\n"
-        "    while ((e = readdir(d)))\n"
-        '        if (strcmp(e->d_name, ".") && strcmp(e->d_name, "..")) tt_push_L_str(&r, tt_cstr_str(e->d_name));\n'
-        "    closedir(d);\n"
-        "    return r;\n}"
-    )
-
-
-def splitext() -> str:
-    pair = ctype(TupleT((STR, STR)))
-    return (
-        f"static {pair} tt_os_splitext(tt_str *p) {{\n"
-        "    int64_t k = tt_path_ext_at(p);\n"
-        f"    return ({pair}){{tt_str_new(p->ptr, k), tt_str_new(p->ptr + k, p->len - k)}};\n}}"
-    )
-
-
-def split() -> str:
-    pair = ctype(TupleT((STR, STR)))
-    return (
-        f"static {pair} tt_os_split(tt_str *p) {{\n    return ({pair}){{tt_path_dirname(p), tt_path_basename(p)}};\n}}"
-    )
-
-
-TABLE = {
-    "os.getenv": replace(entry(OptT(STR), "tt_os_getenv({0})", KEY), helper=getenv),
-    "os.getenv/2": entry(STR, "tt_os_getenv_or({0}, {1})", KEY, arg("default", STR)),
-    "os.environ.$get": replace(entry(OptT(STR), "tt_os_getenv({0})", KEY, label="`os.environ.get`"), helper=getenv),
-    "os.environ.$get/2": entry(STR, "tt_os_getenv_or({0}, {1})", KEY, arg("default", STR), label="`os.environ.get`"),
-    "os.environ.$item": entry(STR, "tt_os_environ_item({0}, {line})", KEY, label="`os.environ[...]`"),
-    "os.environ.$has": entry(BOOL, "(tt_env_lookup({0}) != NULL)", KEY, label="`in os.environ`"),
-    "os._exit": entry(NEVER, "tt_os_exit({0}, {line})", arg("status", INT)),
-    "os.abort": entry(NEVER, "abort()"),
-    "os.getpid": entry(INT, "(int64_t)getpid()"),
-    "os.kill": entry(NONE, "tt_os_kill({0}, {1}, {line})", arg("pid", INT), arg("signal", INT)),
-    "os.killpg": entry(NONE, "tt_os_killpg({0}, {1}, {line})", arg("pgid", INT), arg("signal", INT)),
-    "os.getcwd": entry(STR, "tt_os_getcwd({line})"),
-    "os.listdir": replace(
-        entry(ListT(STR), "tt_os_listdir({0}, {line})", arg("path", STR, default='"."')), helper=listdir
-    ),
-    "os.makedirs": entry(
-        NONE,
-        "tt_os_makedirs({0}, {1}, {2}, {line})",
-        arg("name", STR),
-        arg("mode", INT, default="511"),
-        arg("exist_ok", BOOL, default="False"),
-    ),
-    "os.mkdir": entry(NONE, "tt_fs_mkdir({0}, {1}, {line})", PATH, arg("mode", INT, default="511")),
-    "os.rmdir": entry(NONE, "tt_fs_rmdir({0}, {line})", PATH),
-    "os.chmod": entry(NONE, "tt_fs_chmod({0}, {1}, {line})", PATH, arg("mode", INT)),
-    "os.remove": entry(NONE, "tt_os_remove({0}, {line})", PATH),
-    "os.unlink": entry(NONE, "tt_os_remove({0}, {line})", PATH),
-    "os.rename": entry(NONE, RENAME, SRC, DST),
-    "os.replace": entry(NONE, RENAME, SRC, DST),
-    "os.symlink": entry(NONE, "tt_fs_symlink({0}, {1}, {line})", SRC, DST),
-    "os.readlink": entry(STR, "tt_fs_readlink({0}, {line})", PATH),
-    "os.path.islink": entry(BOOL, "tt_path_stat({0}, S_IFLNK)", PATH),
-    "os.path.join/1": entry(STR, "tt_copy_str({0})", arg("a", STR)),
-    "os.path.join/2": entry(STR, "tt_path_join({0}, {1})", arg("a", STR), arg("p", STR)),
-    "os.path.exists": entry(BOOL, "tt_path_stat({0}, 0)", PATH),
-    "os.path.isfile": entry(BOOL, "tt_path_stat({0}, S_IFREG)", PATH),
-    "os.path.isdir": entry(BOOL, "tt_path_stat({0}, S_IFDIR)", PATH),
-    "os.path.basename": entry(STR, "tt_path_basename({0})", arg("p", STR)),
-    "os.path.dirname": entry(STR, "tt_path_dirname({0})", arg("p", STR)),
-    "os.path.splitext": replace(entry(TupleT((STR, STR)), "tt_os_splitext({0})", arg("p", STR)), helper=splitext),
-    "os.path.split": replace(entry(TupleT((STR, STR)), "tt_os_split({0})", arg("p", STR)), helper=split),
-    "os.path.isabs": entry(BOOL, "tt_path_isabs({0})", arg("s", STR)),
-    "os.path.lexists": entry(BOOL, "tt_path_stat({0}, TT_ANY_LINK)", PATH),
-    "os.path.getsize": entry(INT, "tt_fs_size({0}, {line})", FILENAME),
-    "os.path.getatime": entry(FLOAT, "tt_fs_time({0}, 7, {line})", FILENAME),
-    "os.path.getmtime": entry(FLOAT, "tt_fs_time({0}, 9, {line})", FILENAME),
-    "os.path.getctime": entry(FLOAT, "tt_fs_time({0}, 11, {line})", FILENAME),
-    "os.path.samefile": entry(BOOL, "tt_fs_samefile({0}, {1}, {line})", arg("f1", STR), arg("f2", STR)),
-}
-
-
-def with_files(entry: Entry) -> Entry:
-    return replace(entry, includes=(FILES,)) if str(entry.c).startswith(FILE_PREFIX) else entry
-
-
-CONSTANTS: dict[str, ConstantValue] = {
-    "os.sep": "/",
-    "os.name": "posix",
-    "os.SEEK_SET": 0,
-    "os.SEEK_CUR": 1,
-    "os.SEEK_END": 2,
-}
 LIBRARY = Library(
-    name="os",
+    name=MODULE,
     module=True,
     derived=entries({key: with_files(entry) for key, entry in TABLE.items()}),
     constants=CONSTANTS,
     lower=lambda given: visiting(lower(given)),
+    stages=(Stage(Phase.DECORATED, lambda tree, given: lower_os(tree, given.errors)),),
 )

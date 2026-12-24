@@ -7,9 +7,7 @@ from typethon.middle.program import Func
 from typethon.middle.types import (
     BOOL,
     EXCEPTION,
-    EXCEPTIONS,
     FLOAT,
-    HIDDEN_TYPES,
     INT,
     JSON_VALUE,
     JSONV,
@@ -29,7 +27,6 @@ from typethon.middle.types import (
     NewT,
     OptT,
     Prim,
-    TaskT,
     TupleT,
     Type,
     UnionT,
@@ -49,6 +46,7 @@ from typethon.resolve.resolve import inline_value
 from typethon.syntax.annotation_parts import annotated_parts
 from typethon.syntax.astutil import (
     display_items,
+    dotted_name,
     field_name,
     generic_name,
     int_literal,
@@ -225,12 +223,9 @@ def resolve(cx: FnCtxt, node: ast.expr, allow_none: bool = False) -> Type:
     parts = union_parts(node)
     if parts is not None:
         return resolved_union(cx, node, parts)
-    if generic_name(node) in cx.generic_classes:
-        assert isinstance(node, ast.Subscript)
-        return cx.enter.class_instance(cx, node)
-    rule = GENERICS.get(generic_name(node) or "")
-    if rule is not None:
-        return rule(cx, node)
+    made = generic_type(cx, node) if isinstance(node, ast.Subscript) else None
+    if made is not None:
+        return made
     if final_type(node) is not node:
         raise error_at(
             node,
@@ -310,13 +305,13 @@ def declared_type(cx: FnCtxt, name: str) -> Type | None:
     if name in cx.new_types:
         return new_type(cx, name)
     scoped = cx.libraries.scoped_type(name, cx.module.brought)
-    if scoped is None and (name in EXCEPTIONS or name in cx.exceptions):
+    if scoped is None and cx.exceptions.holds(name):
         return EXCEPTION
     return scoped or held_type(cx, name)
 
 
 def held_type(cx: FnCtxt, name: str) -> Type | None:
-    return PRIMS.get(name) or cx.libraries.types.get(name) or HIDDEN_TYPES.get(name)
+    return PRIMS.get(name) or cx.libraries.types.get(name) or cx.libraries.hidden.get(name)
 
 
 def alias_type(cx: FnCtxt, name: str) -> Type:
@@ -458,10 +453,6 @@ def callable_type(cx: FnCtxt, node: ast.Subscript) -> FnT:
     return FnT(tuple(resolve(cx, p) for p in parts[0].elts), result_type(cx, parts[1]))
 
 
-def generic_asyncio_Task(cx: FnCtxt, node: ast.Subscript) -> Type:
-    return TaskT(resolve(cx, node.slice, allow_none=True))
-
-
 def generic_dict(cx: FnCtxt, node: ast.Subscript) -> Type:
     name = generic_name(node)
     parts = pair(node, f"a `{name}` type needs a key and a value type, like `{name}[str, int]`")
@@ -484,5 +475,14 @@ GENERICS: dict[str, Callable[..., Type]] = {
     "Sequence": generic_Sequence,
     "Iterable": generic_Sequence,
     "Mapping": generic_Sequence,
-    "asyncio_Task": generic_asyncio_Task,
 }
+
+
+def generic_type(cx: FnCtxt, node: ast.Subscript) -> Type | None:
+    name = generic_name(node) or ""
+    if name in cx.generic_classes:
+        return cx.enter.class_instance(cx, node)
+    if name in GENERICS:
+        return GENERICS[name](cx, node)
+    made = cx.libraries.generics.get(dotted_name(node.value) or "")
+    return None if made is None else made(resolve(cx, node.slice, allow_none=True))

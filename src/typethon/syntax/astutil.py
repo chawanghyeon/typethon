@@ -6,23 +6,12 @@ from typing import TypeGuard, TypeVar
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
-from typethon.syntax.walk import Transformer, children, copied, walk
+from typethon.syntax.walk import Transformer, Written, children, copied, walk
 
 IMPURE = (ast.Call, ast.Await, ast.NamedExpr, ast.Lambda, ast.ListComp, ast.GeneratorExp, ast.DictComp, ast.SetComp)
 
-
 N = TypeVar("N", bound=ast.AST)
 T = TypeVar("T")
-
-
-@dataclass(frozen=True)
-class Written:
-    node: ast.AST
-
-    def __deepcopy__(self, memo: dict[int, object]) -> "Written":
-        return self
-
-
 E = TypeVar("E", bound=ast.expr)
 
 
@@ -58,18 +47,7 @@ def is_coroutine(node: ast.AST) -> bool:
     return bool(vars(node).get(COROUTINE))
 
 
-ASYNCIO_ERRORS = ("CancelledError", "TimeoutError")
-
-
 class CoroutineNodes(Transformer):
-    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
-        if node.attr in ASYNCIO_ERRORS and isinstance(node.value, ast.Name) and node.value.id == "asyncio":
-            name = ast.copy_location(ast.Name(node.attr, node.ctx), node)
-            keep_place(name, node)
-            return name
-        self.generic_visit(node)
-        return node
-
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.FunctionDef:
         self.generic_visit(node)
         plain = ast.FunctionDef(**{name: getattr(node, name) for name in node._fields})
@@ -276,13 +254,7 @@ def generic_params(base: ast.expr) -> list[ast.expr] | None:
 
 
 def generic_name(node: ast.expr) -> str | None:
-    if not isinstance(node, ast.Subscript):
-        return None
-    value = node.value
-    if isinstance(value, ast.Name):
-        return value.id
-    task = isinstance(value, ast.Attribute) and value.attr == "Task" and named(value.value, ("asyncio",))
-    return "asyncio_Task" if task else None
+    return node.value.id if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) else None
 
 
 def union_parts(node: ast.expr) -> list[ast.expr] | None:

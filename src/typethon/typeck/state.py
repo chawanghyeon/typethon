@@ -30,7 +30,7 @@ from typethon.middle.program import (
     Taken,
     Var,
 )
-from typethon.middle.types import ClassT, DynT, FnT, Kind, Mode, NamedT, OptT, ParamT, Type, UnionT
+from typethon.middle.types import ClassT, DynT, Exceptions, FnT, Kind, Mode, NamedT, OptT, ParamT, Type, UnionT
 from typethon.resolve.resolve import Resolved
 from typethon.typeck.choices import Choices, tables_of
 from typethon.validate.syntax import Module
@@ -92,7 +92,7 @@ class FnCtxt:
     shadowed: set[str]
 
     libraries: Libraries = field(init=False)
-    exceptions: dict[str, str] = field(init=False)
+    exceptions: Exceptions = field(init=False)
     enums: dict[str, Enumeration] = field(init=False)
     record_nodes: dict[str, ast.ClassDef] = field(init=False)
     type_vars: dict[str, ast.Assign] = field(init=False)

@@ -1,15 +1,26 @@
 import ast
-from collections.abc import Callable, Container
+from collections.abc import Container
+from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.libraries.json.crossing import flag_masks, flag_words
-from typethon.libraries.pydantic.fields import SIZED, FieldDecl, ModelDecl, core_of, kind_of
+from typethon.libraries.pydantic.fields import SIZED, Config, FieldDecl, FieldOf, Fitted, ModelDecl, core_of, kind_of
 from typethon.libraries.pydantic.source import GIVEN, parsed, validated, was_marked
-from typethon.syntax.astutil import called_method, generic_name, placed, union_parts
+from typethon.syntax.astutil import called_method, generic_name, placed, string_literal, union_parts
 from typethon.syntax.walk import copied
+from typethon.validate.dataclass_shape import flag_value
 
 ENV_METHOD = "model_settings_env"
+OPTIONS = ("env_prefix", "env_file", "env_file_encoding", "case_sensitive", "env_ignore_empty")
+REFUSED = {
+    "env_nested_delimiter": "splits one variable into the fields of a nested model; give the value as JSON",
+    "secrets_dir": "reads files of a folder as values, which typethon does not do",
+    "env_parse_none_str": "turns a text into `None`, which typethon does not do",
+    "env_parse_enums": "parses enum names, which typethon does not do",
+    "nested_model_default_partial_update": "merges a nested default, which typethon does not do",
+    "settings_customise_sources": "chooses the sources of a field, which typethon does not do",
+}
 SETTINGS_SUPPORT = r"""
 class SettingsError(ValueError):
     pass
@@ -275,6 +286,58 @@ class _SettingsSource:
 """
 
 
+def env_files(value: ast.expr) -> tuple[str, ...]:
+    text = string_literal(value)
+    if text is not None:
+        return (text,)
+    if isinstance(value, ast.Constant) and value.value is None:
+        return ()
+    names = [string_literal(e) for e in value.elts] if isinstance(value, ast.Tuple | ast.List) else [None]
+    if None in names:
+        message = "`env_file` is a text or a tuple of texts, known when the program is compiled"
+        raise error_at(value, Code.INVALID_ARGUMENT_TYPE, message)
+    return tuple(n for n in names if n is not None)
+
+
+@dataclass
+class SettingsConfig(Config):
+    extra: str = "forbid"
+    env_prefix: str = ""
+    env_files: tuple[str, ...] = ()
+    case_sensitive: bool = False
+    env_ignore_empty: bool = False
+
+    def takes(self, key: str, value: ast.expr) -> bool:
+        if key in REFUSED:
+            raise error_at(value, Code.UNSUPPORTED_SYNTAX, f"`{key}` {REFUSED[key]}")
+        if key in OPTIONS:
+            self.read(key, value)
+        return key in OPTIONS
+
+    def read(self, key: str, value: ast.expr) -> None:
+        if key == "env_prefix":
+            text = string_literal(value)
+            if text is None:
+                raise error_at(
+                    value, Code.INVALID_ARGUMENT_TYPE, "`env_prefix` is a text, known when the program is compiled"
+                )
+            self.env_prefix = text
+        elif key == "env_file":
+            self.env_files = env_files(value)
+        elif key == "env_file_encoding":
+            if string_literal(value) not in ("utf-8", "utf8", "UTF-8"):
+                raise error_at(
+                    value, Code.UNSUPPORTED_SYNTAX, "`env_file_encoding` is `utf-8`, the text typethon reads"
+                )
+        else:
+            setattr(self, key, flag_value(value, key))
+
+
+def config_of(decl: ModelDecl) -> SettingsConfig:
+    assert isinstance(decl.config, SettingsConfig)
+    return decl.config
+
+
 def complex_part(part: ast.expr, models: Container[str]) -> bool:
     core, _ = core_of(part)
     name = generic_name(core) or (core.id if isinstance(core, ast.Name) else "")
@@ -295,11 +358,11 @@ def env_choices(decl: ModelDecl, f: FieldDecl) -> list[tuple[str, str]]:
         return [(name, name) for name in f.choices]
     if f.alias is not None:
         return [(f.alias, f.alias)]
-    return [(decl.config.env_prefix + f.name, f.name)]
+    return [(config_of(decl).env_prefix + f.name, f.name)]
 
 
 def folded(decl: ModelDecl, name: str) -> str:
-    return name if decl.config.case_sensitive else name.lower()
+    return name if config_of(decl).case_sensitive else name.lower()
 
 
 def add_line(decl: ModelDecl, f: FieldDecl, index: int, models: Container[str]) -> str:
@@ -311,7 +374,7 @@ def add_line(decl: ModelDecl, f: FieldDecl, index: int, models: Container[str]) 
 
 
 def settings_text(decl: ModelDecl, models: Container[str]) -> str:
-    config = decl.config
+    config = config_of(decl)
     files = "\n".join(config.env_files)
     given = ", ".join(f"{word}: int" for word in flag_words(GIVEN, len(decl.fields)))
     lines = [
@@ -328,17 +391,10 @@ def settings_text(decl: ModelDecl, models: Container[str]) -> str:
 
 
 def settings_functions(decl: ModelDecl, models: Container[str]) -> list[ast.FunctionDef]:
-    if not decl.config.settings:
-        return []
     return [parsed(settings_text(decl, models), decl.node, ast.FunctionDef)]
 
 
-def settings_call(
-    node: ast.Call,
-    decl: ModelDecl,
-    field_of: Callable[[ast.keyword], FieldDecl],
-    fitted: Callable[[ast.expr, FieldDecl], ast.expr],
-) -> ast.expr:
+def settings_call(node: ast.Call, decl: ModelDecl, field_of: FieldOf, fitted: Fitted) -> ast.expr:
     if node.args:
         message = f"`{decl.name}` takes keyword arguments only, as pydantic's settings do"
         raise error_at(node.args[0], Code.INVALID_ARGUMENTS, message)

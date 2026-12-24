@@ -50,6 +50,7 @@ from typethon.middle.types import (
     CoroT,
     DictT,
     DynT,
+    Exceptions,
     FnT,
     Kind,
     ListT,
@@ -426,7 +427,7 @@ class FuncEmitter:
 
     def base_member(self, view: UnionT, t: Type) -> DynT:
         bases = {name: c.base for name, c in self.prog.classes.items() if c.base is not None}
-        lineage = ancestors(t.name, bases) if isinstance(t, ClassT | DynT) else []
+        lineage = ancestors(t.name, Exceptions(bases)) if isinstance(t, ClassT | DynT) else []
         return next(m for m in view.members if isinstance(m, DynT) and m.name in lineage)
 
     def read_place(self, rv: Len | ClassTest) -> str:

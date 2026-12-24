@@ -4,7 +4,6 @@ from collections.abc import Container
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.libraries.pydantic.fields import DATACLASS_MODEL
-from typethon.libraries.pydantic.rewrite import ROOTS, SETTINGS_MODULE
 from typethon.syntax.astutil import named, placed, read_names, tree_text
 from typethon.syntax.walk import Transformer, walk
 
@@ -66,12 +65,12 @@ def pydantic_dataclasses(tree: ast.Module, errors: Diagnostics) -> None:
         dataclass_models(tree, node, errors)
 
 
-def unalias_pydantic(tree: ast.Module, errors: Diagnostics) -> None:
+def unalias_pydantic(tree: ast.Module, errors: Diagnostics, modules: Container[str | None]) -> None:
     pydantic_dataclasses(tree, errors)
     taken = read_names(tree)
     names: dict[str, str] = {}
     for node in tree.body:
-        if not isinstance(node, ast.ImportFrom) or node.level or node.module not in ("pydantic", SETTINGS_MODULE):
+        if not isinstance(node, ast.ImportFrom) or node.level or node.module not in modules:
             continue
         for alias in node.names:
             free = alias.name not in taken and alias.name not in names.values()
@@ -88,9 +87,9 @@ def mentioned(item: ast.stmt, names: Container[str]) -> str | None:
     return next((n.id for n in walk(item.annotation) if named(n, names)), None)
 
 
-def refuse_typed_dicts(tree: ast.Module, names: Container[str], errors: Diagnostics) -> None:
+def refuse_typed_dicts(tree: ast.Module, names: Container[str], errors: Diagnostics, roots: Container[str]) -> None:
     for node in tree.body:
-        if not (isinstance(node, ast.ClassDef) and any(named(b, ROOTS) for b in node.bases)):
+        if not (isinstance(node, ast.ClassDef) and any(named(b, roots) for b in node.bases)):
             continue
         for item in node.body:
             used = mentioned(item, names)

@@ -121,8 +121,15 @@ class FrozenSetT(SetT):
 
 
 @dataclass(frozen=True)
+class ClassRules:
+    handle: bool = False
+    lends: bool = False
+
+
+@dataclass(frozen=True)
 class ClassT:
     name: str
+    rules: ClassRules = field(default=ClassRules(), compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -176,32 +183,18 @@ class AsyncIterT(IterT):
     pass
 
 
-FUTURES = {
-    "$future_sleep": "Asleep",
-    "$future_join": "Ajoin",
-    "$future_gather": "Agather",
-    "$future_gather_list": "Agather",
-    "$future_ws": "Awebsocket",
-    "$future_stream": "Astream",
-    "$future_inner": "Astream",
-    "$future_sync": "Asyncwait",
-    "$future_net": "Anet",
-    "$future_anext": "Aanext",
-    "$future_aclose": "Aaclose",
-}
-FRAME_FUTURES = ("$future_anext", "$future_aclose", "$future_inner")
-
-
 @dataclass(frozen=True)
 class CoroT:
     func: str
     result: "Type"
     parts: tuple["Type", ...] = ()
     boxed: bool = False
+    native: str = ""
+    framed: bool = False
 
     @property
     def builtin(self) -> bool:
-        return self.func in FUTURES
+        return bool(self.native)
 
 
 @dataclass(frozen=True)
@@ -253,30 +246,11 @@ STR = Prim("str")
 BYTES = Prim("bytes")
 NONE = Prim("None")
 NEVER = NeverT("None")
+SLEEP = CoroT("$future_sleep", NONE, native="Asleep")
 EXCEPTION = Prim("exception")
 EXIT_CODE = OptT(UnionT((INT, STR)))
 FILE = Prim("file")
 BFILE = Prim("bfile")
-SQLITE_HANDLE = Prim("sqlite")
-SYNC_HANDLE = Prim("sync")
-SYNC_NODE = Prim("syncnode")
-SYNC_PREFIX = "Asyncio"
-SYNC_CLASSES = frozenset(
-    f"{SYNC_PREFIX}{name}"
-    for name in (
-        *("Lock", "Event", "Condition", "Semaphore", "Queue", "Timeout", "TaskGroup"),
-        *("Port", "StreamReader", "StreamWriter", "Transport", "Server", "Socket", "Loop", "Process"),
-    )
-)
-LENDING_CLASSES = ("SqliteCursor",)
-EMAIL = FormatT("str", "EmailStr")
-NAME_EMAIL = ClassT("NameEmail")
-HIDDEN_TYPES = {
-    "$sqlite_handle": SQLITE_HANDLE,
-    "$sync_handle": SYNC_HANDLE,
-    "$sync_node": SYNC_NODE,
-    "EmailStr": EMAIL,
-}
 CATCH_ALL = "$any"
 INFERRED = Prim("the type its body gives")
 
@@ -293,18 +267,7 @@ TEXTS = (STR, BYTES)
 NUMBERS = (INT, FLOAT)
 KEYS: tuple[Leaf, ...] = (INT, STR, BYTES, BOOL, OpaqueT, EnumT, ParamT)
 VALUES: tuple[Leaf, ...] = (*SCALARS, BYTES, OpaqueT, EXCEPTION, EnumT)
-WEBSOCKET = ClassT("WebSocket")
-CLIENT_VALUES = (
-    "HttpxClient",
-    "HttpxAsyncClient",
-    "HttpxResponse",
-    "HttpxHeaders",
-    "RequestsSession",
-    "RequestsResponse",
-    "RequestsHeaders",
-    "UrlopenResponse",
-)
-HANDLES: tuple[Leaf, ...] = (*VALUES, WEBSOCKET, BoxFnT, *(ClassT(name) for name in CLIENT_VALUES))
+HANDLES: tuple[Leaf, ...] = (*VALUES, BoxFnT)
 ORDERED: tuple[Leaf, ...] = (*SCALARS, BYTES, OpaqueT)
 
 
@@ -378,14 +341,10 @@ def components(t: Type) -> list[Type]:
     return embedded(t)
 
 
-def shared_handle(t: Type) -> bool:
-    return isinstance(t, ClassT) and t.name.partition("[")[0] in SYNC_CLASSES
-
-
 def made_of(t: Type, leaves: tuple[Leaf, ...], through: type | UnionType) -> bool:
     if isinstance(t, through):
         return all(made_of(c, leaves, through) for c in components(t))
-    if leaves is HANDLES and shared_handle(t):
+    if leaves is HANDLES and isinstance(t, ClassT) and t.rules.handle:
         return True
     return any(isinstance(t, leaf) if isinstance(leaf, type) else t == leaf for leaf in leaves)
 
@@ -566,7 +525,7 @@ def lent_empty(t: Type) -> bool:
 
 
 def holds_loans(t: Type) -> bool:
-    return isinstance(t, IterT | ClosureT | CoroT) or (isinstance(t, ClassT) and t.name in LENDING_CLASSES)
+    return isinstance(t, IterT | ClosureT | CoroT) or (isinstance(t, ClassT) and t.rules.lends)
 
 
 def listed_item(t: Type, listed: bool = True) -> Type:
@@ -815,7 +774,7 @@ def ambiguity(a: Type, b: Type, bases: dict[str, str]) -> tuple[str, str] | None
     if pair == {"int", "bool"}:
         return None
     for sub, base in ((a, b), (b, a)):
-        lineage = ancestors(sub.name, bases) if isinstance(sub, ClassT | DynT) else runtime_lineage(sub)
+        lineage = ancestors(sub.name, Exceptions(bases)) if isinstance(sub, ClassT | DynT) else runtime_lineage(sub)
         if runtime_class(base) in lineage[1:]:
             return f"every `{runtime_class(sub)}` is a `{runtime_class(base)}`", f"annotate `{runtime_class(base)}`"
     return None
@@ -846,54 +805,64 @@ def printable(t: Type) -> bool:
     return made_of(t, VALUES, COMPOUND)
 
 
-EXCEPTIONS = {
-    "Exception": "BaseException",
-    "ArithmeticError": "Exception",
-    "ZeroDivisionError": "ArithmeticError",
-    "OverflowError": "ArithmeticError",
-    "LookupError": "Exception",
-    "IndexError": "LookupError",
-    "KeyError": "LookupError",
-    "ValueError": "Exception",
-    "TypeError": "Exception",
-    "AssertionError": "Exception",
-    "RuntimeError": "Exception",
-    "NotImplementedError": "RuntimeError",
-    "RecursionError": "RuntimeError",
-    "MemoryError": "Exception",
-    "StopIteration": "Exception",
-    "StopAsyncIteration": "Exception",
-    "UnicodeError": "ValueError",
-    "UnicodeDecodeError": "UnicodeError",
-    "UnicodeEncodeError": "UnicodeError",
-    "EOFError": "Exception",
-    "OSError": "Exception",
-    "FileNotFoundError": "OSError",
-    "FileExistsError": "OSError",
-    "PermissionError": "OSError",
-    "IsADirectoryError": "OSError",
-    "NotADirectoryError": "OSError",
-    "ConnectionError": "OSError",
-    "BrokenPipeError": "ConnectionError",
-    "ConnectionAbortedError": "ConnectionError",
-    "ConnectionRefusedError": "ConnectionError",
-    "ConnectionResetError": "ConnectionError",
-    "ProcessLookupError": "OSError",
-    "CancelledError": "BaseException",
-    "SystemExit": "BaseException",
-    "TimeoutError": "OSError",
-    "DecimalException": "ArithmeticError",
-    "InvalidOperation": "DecimalException",
-    "DivisionByZero": "ZeroDivisionError",
-    "Overflow": "DecimalException",
-    "AttributeError": "Exception",
-    "ZoneInfoNotFoundError": "KeyError",
+EXCEPTIONS: Mapping[str, tuple[str, ...]] = {
+    "Exception": ("BaseException",),
+    "ArithmeticError": ("Exception",),
+    "ZeroDivisionError": ("ArithmeticError",),
+    "OverflowError": ("ArithmeticError",),
+    "LookupError": ("Exception",),
+    "IndexError": ("LookupError",),
+    "KeyError": ("LookupError",),
+    "ValueError": ("Exception",),
+    "TypeError": ("Exception",),
+    "AssertionError": ("Exception",),
+    "RuntimeError": ("Exception",),
+    "NotImplementedError": ("RuntimeError",),
+    "RecursionError": ("RuntimeError",),
+    "MemoryError": ("Exception",),
+    "StopIteration": ("Exception",),
+    "StopAsyncIteration": ("Exception",),
+    "UnicodeError": ("ValueError",),
+    "UnicodeDecodeError": ("UnicodeError",),
+    "UnicodeEncodeError": ("UnicodeError",),
+    "EOFError": ("Exception",),
+    "OSError": ("Exception",),
+    "FileNotFoundError": ("OSError",),
+    "FileExistsError": ("OSError",),
+    "PermissionError": ("OSError",),
+    "IsADirectoryError": ("OSError",),
+    "NotADirectoryError": ("OSError",),
+    "ConnectionError": ("OSError",),
+    "BrokenPipeError": ("ConnectionError",),
+    "ConnectionAbortedError": ("ConnectionError",),
+    "ConnectionRefusedError": ("ConnectionError",),
+    "ConnectionResetError": ("ConnectionError",),
+    "ProcessLookupError": ("OSError",),
+    "CancelledError": ("BaseException",),
+    "SystemExit": ("BaseException",),
+    "TimeoutError": ("OSError",),
+    "AttributeError": ("Exception",),
 }
 
 
-def ancestors(name: str, bases: dict[str, str]) -> list[str]:
-    parents = {**EXCEPTIONS, **bases}
-    line = [name]
-    while line[-1] in parents:
-        line.append(parents[line[-1]])
-    return line + (["DecimalException"] if "DivisionByZero" in line else [])
+class Exceptions(dict[str, str]):
+    def __init__(self, own: Mapping[str, str], known: Mapping[str, tuple[str, ...]] = EXCEPTIONS) -> None:
+        super().__init__(own)
+        self.known = known
+
+    def every(self) -> list[str]:
+        return [*self.known, *self]
+
+    def holds(self, name: str) -> bool:
+        return name in self or name in self.known
+
+    def bases_of(self, name: str) -> tuple[str, ...]:
+        return (self[name],) if name in self else self.known.get(name, ())
+
+
+def ancestors(name: str, exceptions: Exceptions) -> list[str]:
+    line, beside = [name], list[str]()
+    while bases := exceptions.bases_of(line[-1]):
+        line.append(bases[0])
+        beside += bases[1:]
+    return line + beside

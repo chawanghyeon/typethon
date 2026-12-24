@@ -6,8 +6,6 @@ from typethon.libraries.pydantic.fields import FieldDecl, ModelDecl
 from typethon.syntax.astutil import assigned_target, generic_params, named, named_base, subscripts
 from typethon.syntax.walk import Transformer, copied, walk
 
-MODEL_BOUNDS = ("BaseModel", "RootModel", "BaseSettings")
-
 
 def type_variable_call(node: ast.stmt) -> ast.Call | None:
     if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and named(node.value.func, ("TypeVar",)):
@@ -24,11 +22,11 @@ def type_variables(tree: ast.Module) -> set[str]:
     return found
 
 
-def open_bounds(tree: ast.Module) -> None:
+def open_bounds(tree: ast.Module, roots: Container[str]) -> None:
     for node in tree.body:
         call = type_variable_call(node)
         if call is not None:
-            call.keywords = [kw for kw in call.keywords if not (kw.arg == "bound" and named(kw.value, MODEL_BOUNDS))]
+            call.keywords = [kw for kw in call.keywords if not (kw.arg == "bound" and named(kw.value, roots))]
 
 
 def generic_names(node: ast.ClassDef, variables: Container[str]) -> tuple[str, ...]:

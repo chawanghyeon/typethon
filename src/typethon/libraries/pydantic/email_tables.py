@@ -1,9 +1,13 @@
 import unicodedata
 from functools import cache
 
-from typethon.codegen.headers import EMAIL, header
+from typethon.codegen.headers import header
 from typethon.codegen.unicode import case_changes, table
+from typethon.middle.types import ClassT, FormatT
 
+EMAIL = FormatT("str", "EmailStr")
+NAME_EMAIL = ClassT("NameEmail")
+READERS = ("text/email.h", "text/email_check.h")
 LIMIT = 0x110000
 KINDS = {"Cc": 5, "Zs": 3, "Zl": 4, "Zp": 4}
 LETTERS = {"L": 1, "N": 1, "P": 1, "S": 1, "M": 2}
@@ -43,5 +47,5 @@ def email_definitions() -> list[str]:
     return [
         f"{table('tt_email_runs', list(classes))}\n#define TT_EMAIL_RUNS {len(classes) // 2}",
         f"{table('tt_email_lower', pairs)}\n#define TT_EMAIL_LOWER {len(lower)}",
-        *map(header, EMAIL),
+        *map(header, READERS),
     ]

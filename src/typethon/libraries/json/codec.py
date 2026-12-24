@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from typethon.codegen.c_types import c_function, c_name, ctype, drop, live_entry, mangle, prototype, variants, zero
 from typethon.codegen.enums import int_table, value_table
-from typethon.codegen.headers import BYTES_JSON, header
+from typethon.codegen.headers import header
 from typethon.codegen.intrinsics import c_string, constant, number_constant
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at
@@ -84,7 +84,7 @@ KINDS: dict[type, str] = {
     DynT: "open",
     EnumT: "enum",
 }
-PRELUDES: dict[Type, str] = {BYTES: BYTES_JSON}
+PRELUDES: dict[Type, str] = {BYTES: "json/bytes_json.h"}
 RAW = JSONV
 EXTRAS = DictT(STR, RAW)
 EXTRA_FIELD = "model_extra"

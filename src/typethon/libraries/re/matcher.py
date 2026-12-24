@@ -1,9 +1,10 @@
 from collections.abc import Sequence
 
-from typethon.codegen.headers import REGEX, header
+from typethon.codegen.headers import header
 from typethon.codegen.unicode import ranges
 from typethon.libraries.re.regex_compile import Regex
 
+REGEX = "text/regex.h"
 UNICODE_TABLES = "tt_re_unicode_tables"
 
 

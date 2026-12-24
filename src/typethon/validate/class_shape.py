@@ -10,7 +10,7 @@ from typethon.diagnostics.errors import (
 )
 from typethon.middle.program import Enumeration, EnumTool
 from typethon.middle.special import SPECIAL
-from typethon.middle.types import EXCEPTIONS
+from typethon.middle.types import Exceptions
 from typethon.syntax.astutil import (
     assigned_name,
     every_arg,
@@ -300,7 +300,7 @@ def base_name(node: ast.ClassDef) -> str:
     return name
 
 
-def validate_exception(node: ast.ClassDef, known: dict[str, str]) -> None:
+def validate_exception(node: ast.ClassDef, known: Exceptions) -> None:
     if len(node.bases) != 1 or node.keywords or not isinstance(node.bases[0], ast.Name):
         raise error_at(
             node,
@@ -308,7 +308,7 @@ def validate_exception(node: ast.ClassDef, known: dict[str, str]) -> None:
             "an exception class has one base exception, as in `class ParseError(ValueError): pass`",
         )
     base = base_name(node)
-    if base not in EXCEPTIONS and base not in known:
+    if not known.holds(base):
         raise error_at(
             node.bases[0],
             Code.INVALID_CLASS_DEFINITION,
@@ -320,7 +320,7 @@ def validate_exception(node: ast.ClassDef, known: dict[str, str]) -> None:
             Code.INVALID_CLASS_DEFINITION,
             "an exception class takes no decorator; `@dataclass` is for values",
         )
-    if node.name in EXCEPTIONS:
+    if node.name in known.known:
         raise error_at(
             node,
             Code.NAME_CONFLICT,

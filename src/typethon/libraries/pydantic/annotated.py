@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.libraries.pydantic.fields import (
+    UNCHANGING,
     Config,
     FieldDecl,
     SerializerDecl,
@@ -88,7 +89,7 @@ class KeptReturns(Transformer):
 
 
 def keep_value(item: ast.FunctionDef, annotation: ast.expr | None) -> None:
-    if annotation is not None and not immutable(annotation):
+    if annotation is not None and not immutable(annotation, UNCHANGING):
         returns = KeptReturns(item.args.args[1].arg)
         item.body = replaced_in(item.body, returns)
 
@@ -151,7 +152,7 @@ def written_default(f: FieldDecl, target: Target) -> tuple[object, ...] | None:
 
 def forwarding(f: FieldDecl, head: str, body: ast.expr, hooks: Hooks) -> ast.FunctionDef:
     node = parsed(f"{head}\n    pass", f.node, ast.FunctionDef)
-    if isinstance(body, ast.Call) and isinstance(body.func, ast.Name) and not immutable(f.annotation):
+    if isinstance(body, ast.Call) and isinstance(body.func, ast.Name) and not immutable(f.annotation, UNCHANGING):
         body.args = [called(COPIED, [a], a) for a in body.args]
         body = called(COPIED, [body], body)
     node.body = [relocated(ast.Return(body), f.node)]

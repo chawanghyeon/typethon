@@ -1,5 +1,5 @@
 from typethon.codegen.c_types import ctype, live_entry, mangle, passed, variants
-from typethon.codegen.headers import SQLITE, header
+from typethon.codegen.headers import header
 from typethon.middle.library import CText, DerivedCall, ErrorNumber
 from typethon.middle.types import (
     BOOL,
@@ -41,7 +41,7 @@ ITEMS: dict[Type, str] = {
 
 def runtime(number: ErrorNumber) -> list[str]:
     defines = [f"#define TT_SQ_{name.upper()} {number(name)}" for name in NATIVE_ERRORS]
-    return ["\n".join(defines), header(SQLITE)]
+    return ["\n".join(defines), header("system/sqlite.h")]
 
 
 def kinds(t: Type) -> int:

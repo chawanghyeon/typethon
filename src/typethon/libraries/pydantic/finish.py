@@ -21,6 +21,7 @@ from typethon.libraries.json.crossing import (
     crossing,
     hook_names,
 )
+from typethon.libraries.pydantic.crossing import Patterns, crossing_of
 from typethon.libraries.pydantic.fields import (
     ASSIGN_SETTER,
     DATACLASS_MODEL,
@@ -33,9 +34,8 @@ from typethon.libraries.pydantic.fields import (
     SerializerDecl,
     validators_of,
 )
-from typethon.libraries.pydantic.library import Patterns, crossing_of
 from typethon.libraries.pydantic.rewrite import Models
-from typethon.libraries.pydantic.source import effective
+from typethon.libraries.pydantic.source import FILL_FIELD, FILL_GIVEN, effective
 from typethon.middle.program import FnDef, Func, Program
 from typethon.middle.types import ClassT, DynT, OptT, Type, UnionT
 from typethon.syntax.annotation_parts import parametrized, written_members
@@ -244,9 +244,7 @@ def check_stores(prog: Program, models: Models, errors: Diagnostics) -> None:
     if not models.decls:
         return
     for func in prog.funcs.values():
-        if func.name.rpartition(".")[2].startswith(
-            ("model_with_", "model_updated", ASSIGN_SETTER, "sqlmodel_update", "sql_")
-        ):
+        if func.name.rpartition(".")[2].startswith((FILL_FIELD, FILL_GIVEN, ASSIGN_SETTER, "sqlmodel_update", "sql_")):
             continue
         with errors.within():
             check_function(prog, func, models)

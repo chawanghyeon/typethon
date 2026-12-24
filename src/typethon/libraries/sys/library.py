@@ -27,5 +27,6 @@ LIBRARY = Library(
     module=True,
     derived=entries(TABLE),
     constants={"sys.maxsize": sys.maxsize, "sys.platform": sys.platform},
+    main_calls={"tt_args_values": "tt_args_set(argc, argv);"},
     lower=lambda given: visiting(lower(given)),
 )

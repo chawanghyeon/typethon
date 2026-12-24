@@ -11,6 +11,7 @@ from typethon.libraries.asyncio.stream_prelude import IMPORTS as STREAM_IMPORTS
 from typethon.middle.natives import built
 from typethon.syntax.astutil import after_imports, called, is_none, named, placed, sole_arg, sole_argument
 from typethon.syntax.import_forms import defined_names, defining_statement, unfold_imports
+from typethon.syntax.walk import Transformer
 
 RENAMED = {
     "Lock": "AsyncioLock",
@@ -25,6 +26,7 @@ RENAMED = {
     **STREAM_NAMES,
     "AbstractEventLoop": LOOP,
 }
+BUILTIN_ERRORS = ("CancelledError", "TimeoutError")
 TIMER, BOUNDED = RENAMED["timeout"], RENAMED["BoundedSemaphore"]
 CALLS = (*STREAM_CALLS, *LOOPS, *SPAWNS, CHILDREN)
 WIRED = {*CLASSES, LOOP, PROCESS}
@@ -111,3 +113,11 @@ def collect_sync(tree: ast.Module, errors: Diagnostics) -> bool:
     anchor = tree.body[at] if at < len(tree.body) else tree.body[0]
     tree.body[at:at] = built(sources(rewriter.used), anchor)
     return True
+
+
+class BuiltinErrors(Transformer):
+    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+        if node.attr in BUILTIN_ERRORS and named(node.value, (MODULE,)):
+            return placed(ast.Name(node.attr, node.ctx), node)
+        self.generic_visit(node)
+        return node

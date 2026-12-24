@@ -3,7 +3,7 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.library import Refusal, Site
-from typethon.middle.types import FLOAT, INT, NONE, CoroT, ListT, Mode, TaskT, Type, show
+from typethon.middle.types import FLOAT, INT, NONE, SLEEP, CoroT, ListT, Mode, TaskT, Type, show
 from typethon.syntax.astutil import starred
 from typethon.typeck.arguments import no_keywords
 
@@ -52,7 +52,7 @@ def sleep(site: Site, e: ast.Call, expected: Type | None) -> Type:
             e.args[0], Code.INVALID_ARGUMENT_TYPE, f"`asyncio.sleep` waits int or float seconds, not {show(t)}"
         )
     site.intrinsic(e, "sleep_of")
-    return CoroT("$future_sleep", NONE)
+    return SLEEP
 
 
 def create_task(site: Site, e: ast.Call, expected: Type | None) -> Type:
@@ -79,7 +79,7 @@ def gather(site: Site, e: ast.Call, expected: Type | None) -> Type:
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, "`asyncio.gather` takes coroutine calls, written one by one")
     results = site.spawned(e, "`asyncio.gather`")
     site.intrinsic(e, "gather_of")
-    return CoroT("$future_gather", NONE, tuple(results))
+    return CoroT("$future_gather", NONE, tuple(results), native="Agather")
 
 
 def gather_list(site: Site, e: ast.Call, star: ast.Starred) -> Type:
@@ -93,7 +93,7 @@ def gather_list(site: Site, e: ast.Call, star: ast.Starred) -> Type:
         )
     site.arguments[e] = [star.value]
     site.intrinsic(e, "gather_list")
-    return CoroT("$future_gather_list", NONE, (t.elem.result,))
+    return CoroT("$future_gather_list", NONE, (t.elem.result,), native="Agather")
 
 
 def wait_for(site: Site, e: ast.Call, expected: Type | None) -> Type:

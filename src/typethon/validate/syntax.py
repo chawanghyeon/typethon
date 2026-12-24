@@ -3,6 +3,7 @@ import operator
 import sys
 from collections.abc import Callable, Container, Mapping
 from dataclasses import dataclass, field
+from functools import partial
 from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
@@ -23,7 +24,7 @@ from typethon.middle.library import Handle, Libraries
 from typethon.middle.modes import Modes
 from typethon.middle.program import Enumeration
 from typethon.middle.typed_keys import TypedDecl
-from typethon.middle.types import HIDDEN_TYPES, PRIMS
+from typethon.middle.types import PRIMS, Exceptions
 from typethon.syntax.astutil import (
     access_path,
     calls_builtin,
@@ -197,11 +198,12 @@ class Module:
     libraries: Libraries = field(default_factory=Libraries)
     gone: set[str] = field(default_factory=set)
     shared: Shared = field(default_factory=dict)
-    model_names: set[str] = field(default_factory=set)
+    makers: dict[str, str] = field(default_factory=dict)
     typed_dicts: dict[str, TypedDecl] = field(default_factory=dict)
 
-    def bases(self) -> dict[str, str]:
-        return {node.name: base_name(node) for node in self.exceptions} | self.thrown.bases
+    def bases(self) -> Exceptions:
+        own = {node.name: base_name(node) for node in self.exceptions} | self.thrown.bases
+        return Exceptions(own, self.libraries.exceptions)
 
     def definitions(self) -> set[str]:
         named = {f.name for f in self.funcs} | {c.name for c in self.classes} | set(self.enums) | set(self.records)
@@ -211,7 +213,7 @@ class Module:
         return set(self.aliases) | set(self.new_types)
 
     def known_types(self) -> set[str]:
-        return {*PRIMS, *self.libraries.types, *HIDDEN_TYPES, *self.definitions(), *self.type_names()}
+        return {*PRIMS, *self.libraries.types, *self.libraries.hidden, *self.definitions(), *self.type_names()}
 
 
 class NegativeLiterals(Transformer):
@@ -300,7 +302,7 @@ def validate(
     names: set[str] = set()
     drop_docstrings(tree)
     with errors.within():
-        module.thrown = lower_exception_classes(tree)
+        module.thrown = lower_exception_classes(tree, libraries.exceptions)
     for position, node in enumerate(tree.body):
         with errors.within():
             names |= top_level_item(node, module, tree, position)
@@ -312,21 +314,20 @@ def validate(
     errors.abort_if_errors()
     settle_names(tree, module, names, errors)
     with errors.within():
-        module.guard = validate_guards(tree, executable and not serves and any(f.name == "main" for f in module.funcs))
-    with errors.within():
-        validate_exception_names(module)
-    with errors.within():
-        validate_async_entry(tree, module)
-    with errors.within():
-        validate_exports(tree, module)
-    with errors.within():
-        validate_imported_names(tree, names, module)
-    with errors.within():
-        GeneratorTypes().visit(tree)
-    with errors.within():
-        validate_type_names(module)
-    with errors.within():
-        validate_context_imports(module, names)
+        required = executable and not serves and any(f.name == "main" for f in module.funcs)
+        module.guard = validate_guards(tree, required, libraries.runner)
+    checks: list[Callable[[], object]] = [
+        partial(validate_exception_names, module),
+        partial(validate_async_entry, tree, module),
+        partial(validate_exports, tree, module),
+        partial(validate_imported_names, tree, names, module),
+        partial(GeneratorTypes().visit, tree),
+        partial(validate_type_names, module),
+        partial(validate_context_imports, module, names),
+    ]
+    for check in checks:
+        with errors.within():
+            check()
     for node in walk(tree):
         if isinstance(node, ast.FunctionDef):
             with errors.within():
@@ -928,13 +929,14 @@ def frozen_displays(root: ast.AST) -> set[ast.Set]:
 
 
 def validate_async_entry(tree: ast.Module, module: Module) -> None:
-    guard = next((n for n in tree.body if is_main_guard(n)), None)
+    guard, runner = next((n for n in tree.body if is_main_guard(n)), None), module.libraries.runner
     module.async_entry = guard is not None and any(
-        isinstance(s, ast.Expr) and run_target(s.value) is not None for s in guard.body
+        isinstance(s, ast.Expr) and run_target(s.value, runner) is not None for s in guard.body
     )
-    if module.async_entry and "asyncio" not in module.imported:
-        fix = import_fix("asyncio")
-        raise error_at(guard or tree, Code.MISSING_IMPORT, "`asyncio.run` is used without `import asyncio`", fix)
+    home = runner.rpartition(".")[0]
+    if module.async_entry and home not in module.imported:
+        message = f"`{runner}` is used without `import {home}`"
+        raise error_at(guard or tree, Code.MISSING_IMPORT, message, import_fix(home))
 
 
 def nested_functions(func: ast.FunctionDef) -> list[ast.FunctionDef]:

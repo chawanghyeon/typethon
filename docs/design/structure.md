@@ -46,7 +46,7 @@ runtime/               C of the language itself
 | `mir/` | 20, 7,604 | `build*.py` become `build/`, a state record and functions; new `locals.py`; `effects.py` shrinks to `summaries.py`; `borrowck.py` split into accesses, `moves.py` and `report.py` |
 | `codegen/` | 35, 8,323 | `json.py`, `json_names.py` become `edge.py`, the text of builtin types and classes; new `natives.py`; `http`, `models`, `dump_specs`, `email`, `password`, `digest`, `re`, `regex`, `sync`, `sqlite`, `web`, `web_files`, `web_readers` to libraries |
 | `lowering/` | 19, 4,621 | `system_rewrite.py` to `os`, `sys` and `logging`; `stores.py` and `walks.py` deleted; the rest stays |
-| `resolve/` | 6, 1,460 | stays; new `library.py`, which adds the source of an imported library; `constant_arguments.py` to `pydantic` |
+| `resolve/` | 6, 1,460 | stays; new `library.py`, which adds the source of an imported library |
 | `expand/` | 11, 2,735 | keeps `decorators.py`, `enum_lower.py`, `flag_lower.py`; new `run.py`; `context_forms`, `struct_forms`, `fs_lower`, `total_ordering`, `dataclass_funcs`, `dataclass_tools` to libraries; `module_names.py` joins `syntax/imports.py` |
 | `validate/` | 13, 3,236 | stays, without library names; `imports.py` asks the registry; `function_rules.py` keeps only `global` |
 | `syntax/` | 8, 1,372 | `astutil.py` split by job; `import_forms.py` becomes `imports.py`; new `scopes.py`, `contracts.py`, `walk.py` |
@@ -76,7 +76,7 @@ SourceFiles -> Joined -> Expanded -> Declarations -> TypedBody* -> MirBody* -> B
 |---|---|---|---|
 | `SourceFiles` | `resolve/project.py` | text and tree of each file, read once | reading files again on every run |
 | `Joined` | `resolve/project.py` | one tree, files, renames | the same record, made once |
-| `Expanded` | `expand/run.py` | items with their origin (program, library or generated), the libraries in use, one typed data object per library | 38 calls in `driver.library_stages` and `driver.stages`; the test `errors.shown` for "is this library code"; ten library fields of `Program` |
+| `Expanded` | `expand/run.py` | items with their origin (program, library or generated), the libraries in use, one typed data object per library | the calls by hand in the driver, now `Expansion` in `middle/library.py`; the test `errors.shown` for "is this library code"; ten library fields of `Program` |
 | `Declarations` | `declare/run.py` | class table in base order, `Signature` of each function, constants, module names, failed items | `Module` (35 fields), half of `Program` (62 fields), `Modes` |
 | `TypedBody` | `typeck/body.py` | types, uses, calls and conversions of one function | side tables shared by all bodies; `mir/build.into_json`, which edits them while it reads |
 | `MirBody` | `mir/build/` | today's `mir/body.py:Body` | unchanged |
@@ -311,7 +311,7 @@ B1 is first. B2 to B6 run together, where B2 leaves the files of B5 and B6 to th
 | B4 temporaries for repeated reads (p) | `lowering/unpacking.py`, `choices.py`, `lower.py`, `stores.py` | `computed`, `Lowered.doubled` | `tests/run`, `bench/run.py` | done without a temporary for every repeated read: only where a class of the program defines the operator, so C is unchanged |
 | B5 a route's writer chosen after types (p) | `web/handlers.py`, `collect.py`, `program.py`, `typeck/web_calls.py` | `reshaped` | `tests/web` | done |
 | B6 `TypedDict` in the checker, `update` as field stores (p) | `typeck/typed_dict_calls.py`, `models/typed_dicts.py`, `middle/typed_keys.py` | `keyed`, its rewrite before types | 17 files that use it | done |
-| B7 parse and join once | `driver.py`, `resolve/project.py` | file reads inside the loops | same C, time | todo |
+| B7 parse and join once | `driver.py`, `resolve/project.py` | file reads inside the loops | same C, time | done: `Project` in `resolve/project.py` joins; a run reads the files again, because a kept copy of the tree costs 12% more memory in every program and only a rerun, which E11 removes, uses it |
 | B8 `optional` and `unstable` in one pass | new `typeck/choices.py`; `typeck/assignments.py`, `typeck/narrow.py` | 4 tables | `tests/run/optionals`, `tests/ui/optionals` | done: `optional`, `unstable`, `loose` and `strict` live in `typeck/choices.py`, and one that grows checks that function again, not the program |
 | B9 an immutable value is a copy to the checker and a reference in MIR where nothing changes it | `typeck/assignments.py`, `loops.py`, new `mir/sharing.py`, `mir/check_bodies.py` | `taking`, `lent`, `LoopKind.COPIED`, `own_copies` | `tests/run/ownership`, sanitizers, `bench/run.py` | done: 272 s of CPU for all programs instead of 295 s, no text copied that was not before; a body whose borrow is in the way of a change is borrow-checked again, without the front end |
 | B10 borrow or own by the table of section 5, and the edit for a use after a store | new `mir/pointers.py`; `mir/check_bodies.py`, `lowering/stores.py`, `mir/conflicts.py`, `typeck/assignments.py` | `borrowing`, `owning`, `moved`, `reread` | the same, and `tests/fuzz` | done: decided for each function in MIR without another front-end run; `print([ys])` after `ys = xs` with `xs` still used is now an error, as `print([xs])` is |
@@ -328,9 +328,23 @@ C1 to C4 run together. C5 to C8 follow in this order, C6 after B8 and B10, which
 | C4 one contract reader and one annotation reader (p) | `syntax/contracts.py`, `syntax/annotation_parts.py`, `typeck/collect.py` | `moded`, `is_moded` | same C |done: same C |
 | C5 union and number conversions out of `WebSite` | `typeck/dispatch.py`, `codegen/web.py`, `codegen/models.py` | `HELD` | same C | done; `codegen/unions.py` |
 | C6 `FnCtxt`, `Entries`, `Site` and the five low modules, over today's `Checker` | `typeck/context.py`, `callee.py`, `narrow.py`, `places.py` | about 70 declarations | same C, `lint-imports` | done with F1: `typeck/state.py` holds `FnCtxt` and `Entries`, `typeck/native_calls.py` the `Site` a library's check gets |
-| C7 `Library`, `Hooks`, `registry()`, `expand/run.py`; today's calls become entries in their present order; repository tests read headers and modules from the registry | `middle/library.py`, `libraries/__init__.py`, `driver.py`, `tests/repo/test_layout.py`, `tests/repo/test_duplicates.py` | the order by hand | same C | begun: `middle/library.py` and `libraries/registry.py` hold the natives and typed calls of every library, so `typeck/native_calls.py` imports none; the order of the stages is still by hand in `driver.py` |
+| C7 `Library`, `Hooks`, `registry()`, `expand/run.py`; today's calls become entries in their present order; repository tests read headers and modules from the registry | `middle/library.py`, `libraries/__init__.py`, `driver.py`, `tests/repo/test_layout.py`, `tests/repo/test_duplicates.py` | the order by hand | same C | done, in `driver.expand` without `expand/run.py`: `Library.stages`, `finish` and `serves` replace the calls by hand, in the nine phases of `Phase`; the order is below |
 | C8 `@native` and `@opaque`; headers and link flags by declaration; first users `digest`, `passwords`, `signal` | `typeck/native_calls.py`, `codegen/natives.py`, `codegen/headers.py`, `link.py` | text searches for prefixes, `codegen/digest.py`, `password.py` | same C, header order as a set | todo |
 | C9 the MIR builder as state and functions | `mir/build*.py` | seven chained classes, 23 abstract methods | same C | done; `mir/build_state.py` holds the state |
+
+The order C7 found, each read from what a stage looks for and writes:
+
+- `pydantic` names are read before module names; constants are written out after them and before the dataclasses of routes, which read `Field`.
+- Decorators are applied after the dataclasses of routes, which are decorators too, and before every other library.
+- Forms of `contextlib`, `anyio`, `struct`, `pathlib`, `csv`, `functools`, `argparse`, `random`, `os`, `signal` and the HTTP client write names of
+  libraries in typethon, so they run before `include_library`. The digest, JWT and password functions run after it.
+- `CORSMiddleware(allow_origin_regex=...)` writes a call of `re`, so it runs before the patterns are compiled; it stands between the digest and the JWT functions, so an
+  error of each still shows in one run.
+- `fields` and `astuple` are written between flags and enums; patterns, URL types and `asyncio` after enums.
+- `TypedDict` classes exist before a model that is one is refused, and that refusal ends the run before the web stages.
+- `sqlmodel` writes calls of `sqlite3` and models; `fastapi` writes models, and tells `pydantic` whether an answer needs the fields that were given.
+- `Any` comes last, because models, `asdict`, `fastapi`, the JWT functions and the HTTP client ask for it.
+- After type checking `pydantic` finishes the models before `fastapi` checks their schema names.
 
 ### Part D: libraries
 
@@ -338,21 +352,21 @@ D1 to D4 prove the interface, in order, and it may change only there. D5 to D11 
 
 | step | files | deletes from the core | verified by | status |
 |---|---|---|---|---|
-| D1 `sqlite3`: derived `row`, `pack` | its folder | `typeck/sqlite_calls.py`, `codegen/sqlite.py`, 5 intrinsics | its tests, leaks | done: the core holds no name of `sqlite3` but its handle type and `LENDING_CLASSES`; the queue of `asyncio` uses the same interface |
+| D1 `sqlite3`: derived `row`, `pack` | its folder | `typeck/sqlite_calls.py`, `codegen/sqlite.py`, 5 intrinsics | its tests, leaks | done: the core holds no name of `sqlite3`; the queue of `asyncio` uses the same interface |
 | D2 `edge`: `Any` and the text of builtin types are core; `codec` hook; as a trial, one web parameter reader and one model with a validator | `typeck/any_*.py`, `codegen/json.py`, `web/json_value.py`, `mir/build.py` | `into_json` editing the program, `PRELUDES`, `EXTERNAL` | `tests/web`, `tests/server/test_json_runtime.py` | done otherwise: `Any` is core, and its C and the reader and writer of every type are `libraries/json/`, which a call reaches through what it `asks`; `libraries/json/crossing.py` holds how a class crosses |
-| D3 `uuid`, then `decimal`, as opaque types with a codec | their folders | `decimal_check.py`, `decimals.py`, about 20 intrinsics | `tests/run`, `tests/web`, `tests/compiler/test_operators.py`, `bench/run.py` | done: `OpaqueT` with `OpaqueRules` in `middle/types.py`; the core still names the exceptions of `decimal`, which leave with the exceptions of the other libraries |
-| D4 `asyncio`: names over spawn and join; queue; one awaitable native of `http_client` | `typeck/awaits.py`, `mir/build_await.py`, `codegen/coroutines.py` | names in the core, `codegen/sync.py`, `FUTURES` | `tests/run/functions`, `tests/server` | begun: the names of `asyncio` are in `libraries/asyncio/calls.py` over spawn, join and the built-in futures; `FUTURES` and one awaitable native are left |
+| D3 `uuid`, then `decimal`, as opaque types with a codec | their folders | `decimal_check.py`, `decimals.py`, about 20 intrinsics | `tests/run`, `tests/web`, `tests/compiler/test_operators.py`, `bench/run.py` | done: `OpaqueT` with `OpaqueRules` in `middle/types.py`, and its exceptions as `Errors` of its record |
+| D4 `asyncio`: names over spawn and join; queue; one awaitable native of `http_client` | `typeck/awaits.py`, `mir/build_await.py`, `codegen/coroutines.py` | names in the core, `codegen/sync.py`, `FUTURES` | `tests/run/functions`, `tests/server` | done: the names of `asyncio` are in `libraries/asyncio/calls.py` over spawn, join and the built-in futures, and a `CoroT` carries the C future it is |
 | D5 the files of `library/` that no row below names, as folders; `resolve/library.py` (p) | `library/`, `stdlib/library.py`, `forms.py`, `factories.py` | `MODULES`, `OVERLOADS`, `library_objects.py` | same C | done: each is `libraries/NAME/definitions.py`, named by its record; `stdlib/library.py` holds the mechanism alone, and `typeck/library_objects.py` stays without a library name |
 | D6 `math`; `time`; `random`; `os`; `sys` with `logging`, each (p) | their folders | `math_calls.py`, `system_calls.py`, `middle/system.py`, `system_rewrite.py`, `SystemFn` | `tests/run/modules`, `bench/run.py` | done |
 | D7 `filesystem`, `pathlib`, `csv`, `io` (p) | their folders | `fs_calls.py`, `middle/fs.py`, `fs_lower.py` | `tests/run/modules` | done; `Path` is a `Distinct` type a library declares over `str`, checked by `typeck/distinct.py` |
-| D8 `datetime` (p) | its folder | `temporals.py`, `datetimes.py`, 8 `NamedT` | `tests/run`, `tests/web`, `bench/run.py` | done: with `zoneinfo`; the core still names `ZoneInfoNotFoundError`, which leaves with the exceptions of the other libraries |
+| D8 `datetime` (p) | its folder | `temporals.py`, `datetimes.py`, 8 `NamedT` | `tests/run`, `tests/web`, `bench/run.py` | done: with `zoneinfo` |
 | D9 `re` (p) | its folder | `pattern_calls.py`, `codegen/re.py`, `regex.py`, `regex_compile.py` | `tests/compiler/test_regex.py` | done: `libraries/re/` holds its forms, its C, the pattern compiler and the matcher's tables |
-| D10 `http_client`, `httpx`, `requests`, `urllib_request`, `jwt`, `anyio` (p) | their folders | `codegen/http.py`, `CLIENT_VALUES`, `HEADER_READS` | `tests/server/test_client.py` | done: `libraries/http/`, `libraries/auth/`, `libraries/anyio/`; `CLIENT_VALUES` in `middle/types.py` is left |
+| D10 `http_client`, `httpx`, `requests`, `urllib_request`, `jwt`, `anyio` (p) | their folders | `codegen/http.py`, `CLIENT_VALUES`, `HEADER_READS` | `tests/server/test_client.py` | done: `libraries/http/`, `libraries/auth/`, `libraries/anyio/` |
 | D11 `struct`, `contextlib`, `argparse`, `dataclasses`, `functools`, `collections` (p) | their folders | `dataclass_calls.py`, five modules of `expand/` | same C | done |
-| D12 `pydantic`: move; codec and validators; `finish`, each | its folder | `codegen/models.py`, `dump_specs.py`, `email.py`, `url_types.py`, `Effects.hooks` | `tests/run/models`, `tests/web` | done: `libraries/pydantic/` holds its stages, forms and tables; the core still names `EmailStr`, `NameEmail`, `model_with_` and `model_names` |
-| D13 `pydantic_settings`, `sqlmodel` (p) | their folders | two calls in `driver.py` | their tests | begun: `sqlmodel` is a folder; `pydantic_settings` is still `libraries/pydantic/settings.py` |
+| D12 `pydantic`: move; codec and validators; `finish`, each | its folder | `codegen/models.py`, `dump_specs.py`, `email.py`, `url_types.py`, `Effects.hooks` | `tests/run/models`, `tests/web` | done: `libraries/pydantic/` holds its stages, forms and tables |
+| D13 `pydantic_settings`, `sqlmodel` (p) | their folders | two calls in `driver.py` | their tests | done: `pydantic_settings` adds a `ModelKind` to `pydantic` through `extends` |
 | D14 `fastapi`: move; readers and writers; `entry`, each | its folder | `web_calls.py`, `codegen/web*.py`, `web_model.py`, `Program.web` | `tests/web`, `bench/web.py` | done: `libraries/fastapi/` holds its stages, calls, C, `main` and data; the core knows only `Program.serves` |
-| D15 the empty packages go; the name counter becomes a rule at zero | `pyproject.toml`, documents | `stdlib/`, `library/`, `web/`, `models/`, `openapi/` | section 8 | begun: `library/`, `web/`, `models/` and `openapi/` are gone; `stdlib/` holds one module, and the counter is not yet a rule |
+| D15 the empty packages go; the name counter becomes a rule at zero | `pyproject.toml`, documents | `stdlib/`, `library/`, `web/`, `models/`, `openapi/` | section 8 | begun: `library/`, `web/`, `models/` and `openapi/` are gone; `stdlib/` holds one module; `tests/repo/test_core_names.py` fails on a library name in a core package |
 
 ### Part E: contracts, beside part D
 
@@ -446,7 +460,7 @@ Known before the work: 29 minutes 24 seconds for the full check; 3.1 runs per pr
 
 Unchecked: that generated C is stable between two runs (A2 settles it); that copying an immutable value after the borrow check needs no second check
 (B9); that one run halves the time, as the share of the C compiler is unknown (A3); how FastAPI and pydantic show `Annotated[T, "borrow"]` and `"own"`
-in OpenAPI (E2, E3); that the reverse of `needs` gives today's order (C7).
+in OpenAPI (E2, E3).
 
 ## 11. Questions for the user
 

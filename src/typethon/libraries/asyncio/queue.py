@@ -3,8 +3,9 @@ import ast
 from typethon.codegen.c_types import ctype, drop, mangle
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import InternalError, error_at
+from typethon.libraries.asyncio.prelude import SYNC_HANDLE
 from typethon.middle.library import CText, DerivedCall, Site
-from typethon.middle.types import NONE, SYNC_HANDLE, ListT, Mode, Type, is_copy, show
+from typethon.middle.types import NONE, ListT, Mode, Type, is_copy, show
 
 
 def held(site: Site, e: ast.Call, name: str, mode: Mode) -> Type:

@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, already_named, error_at, help_only
 from typethon.middle.program import INIT, Class, Func, Var, shown_name
-from typethon.middle.types import EXCEPTIONS, PRIMS, Kind, Type
+from typethon.middle.types import PRIMS, Kind, Type
 from typethon.syntax.astutil import called_name, every_arg, source_text
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import GENERICS
@@ -82,7 +82,7 @@ def declare(cx: FnCtxt, func: Func, node: ast.Name | ast.arg, kind: Kind, t: Typ
 
 def names_exception(cx: FnCtxt, name: str) -> bool:
     taken = name in cx.current().vars or name in cx.funcs
-    return not taken and (name in EXCEPTIONS or name in cx.exceptions)
+    return not taken and cx.exceptions.holds(name)
 
 
 def named_variable(cx: FnCtxt, value: ast.expr) -> Var | None:

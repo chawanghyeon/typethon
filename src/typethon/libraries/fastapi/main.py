@@ -13,6 +13,7 @@ from typethon.middle.types import ClassT
 
 ANSWERS = ("web_respond", "web_text", "web_empty")
 NO_ROW = "{NULL, NULL, NULL, NULL, 0, 0, NULL, false, 0, -1, false}"
+LIFESPAN = "$lifespan"
 MOUNT_REST = "/{path:path}"
 MAIN = """int main(int argc, char **argv) {
     char top;
@@ -150,7 +151,7 @@ def background_job(func: Func, name: str, given: str) -> list[str]:
 
 
 def lifespan_job(prog: Program) -> list[str]:
-    func = prog.funcs.get("$lifespan")
+    func = prog.funcs.get(LIFESPAN)
     return [] if func is None else background_job(func, "life", "")
 
 
@@ -187,7 +188,7 @@ def web_main(prog: Program) -> list[str]:
     lines, before, after = [*texts, *lines], before + filled, after + freed
     life = [*lifespan_job(prog), *inner_job(prog)]
     before += "" if server.raw_bodies else " tt_http_body_cap = tt_web_body_cap;"
-    before += " tt_http_lifespan = tt_web_life_new;" if "$lifespan" in prog.funcs else ""
+    before += " tt_http_lifespan = tt_web_life_new;" if LIFESPAN in prog.funcs else ""
     made = f"job->request = {c_function('$make_request')}((int64_t)(intptr_t)&job->ctx); "
     plain = "job->request.f_handle = (int64_t)(intptr_t)&job->ctx; "
     kept = server.request_state

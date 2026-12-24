@@ -167,7 +167,6 @@ layers = [    "library",
     "files",
     "calls",
     "natives",
-    "constant_arguments",
     "dataclasses",
     "collect",
     "frontend",
@@ -223,9 +222,10 @@ name = "typethon.libraries.pydantic has no import cycle"
 type = "layers"
 exhaustive = true
 containers = ["typethon.libraries.pydantic"]
-layers = [    "schemas",
+layers = [    "library",
+    "schemas",
     "finish",
-    "library",
+    "crossing",
     "email_prelude",
     "imports",
     "url_prelude",
@@ -238,7 +238,6 @@ layers = [    "schemas",
     "computed",
     "generics",
     "info",
-    "settings",
     "specs",
     "type_adapters",
     "source",
@@ -250,6 +249,16 @@ layers = [    "schemas",
     "dump_specs",
     "email_tables",
     "url_types",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.pydantic_settings has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.pydantic_settings"]
+layers = [
+    "library",
+    "forms",
 ]
 
 [[tool.importlinter.contracts]]
@@ -273,6 +282,7 @@ type = "layers"
 exhaustive = true
 containers = ["typethon.libraries.csv"]
 layers = [
+    "library",
     "forms",
     "definitions",
 ]
@@ -325,9 +335,10 @@ type = "layers"
 exhaustive = true
 containers = ["typethon.libraries.os"]
 layers = [
-    "forms",
     "library",
+    "forms",
     "rewrite",
+    "table",
 ]
 
 [[tool.importlinter.contracts]]
@@ -487,6 +498,7 @@ type = "layers"
 exhaustive = true
 containers = ["typethon.resolve"]
 layers = [
+    "constant_arguments",
     "consteval",
     "project",
     "project_rename",
@@ -519,8 +531,8 @@ layers = [
     "contextlib",
     "csv",
     "datetime",
-    "decimal",
     "fastapi",
+    "pydantic_settings",
     "pydantic",
     "functools",
     "dataclasses",
@@ -546,6 +558,7 @@ layers = [
     "time",
     "tomllib",
     "urllib_parse",
+    "decimal",
     "uuid",
     "entries",
 ]
@@ -556,6 +569,7 @@ type = "layers"
 exhaustive = true
 containers = ["typethon.libraries.anyio"]
 layers = [
+    "library",
     "forms",
 ]
 
@@ -565,6 +579,7 @@ type = "layers"
 exhaustive = true
 containers = ["typethon.libraries.argparse"]
 layers = [
+    "library",
     "lower",
     "source",
     "collect",
@@ -712,6 +727,7 @@ type = "layers"
 exhaustive = true
 containers = ["typethon.libraries.contextlib"]
 layers = [
+    "library",
     "forms",
 ]
 
@@ -744,6 +760,7 @@ type = "layers"
 exhaustive = true
 containers = ["typethon.libraries.struct"]
 layers = [
+    "library",
     "forms",
 ]
 
@@ -793,6 +810,7 @@ type = "layers"
 exhaustive = true
 containers = ["typethon.libraries.sqlmodel"]
 layers = [
+    "library",
     "lower",
     "sites",
     "source",

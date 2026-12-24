@@ -6,7 +6,7 @@ from typethon.codegen.emit_func import FuncEmitter, Literals
 from typethon.codegen.generators import DONE, drop_function, resume_prototype
 from typethon.middle.library import Libraries
 from typethon.middle.program import Program
-from typethon.middle.types import FRAME_FUTURES, NONE, AsyncIterT, CoroT, IterT, Kind, Type
+from typethon.middle.types import NONE, AsyncIterT, CoroT, IterT, Kind, Type
 from typethon.mir.body import (
     Aggregate,
     Await,
@@ -126,7 +126,7 @@ class CoroutineEmitter(FrameEmitter):
 
     def leaf(self, a: Await) -> bool:
         f = self.place(a.future)[1]
-        return isinstance(f, CoroT) and f.builtin and f.func not in FRAME_FUTURES
+        return isinstance(f, CoroT) and f.builtin and not f.framed
 
     def leaves(self) -> set[int]:
         return {b for b, a in coroutines.suspensions(self.body) if self.leaf(a) and a.timeout is None}

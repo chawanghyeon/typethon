@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass
 from difflib import get_close_matches
 
@@ -26,7 +26,7 @@ from typethon.middle.typed_keys import (
     TypedKey,
     order_code,
 )
-from typethon.syntax.annotation_parts import immutable, parameter_type
+from typethon.syntax.annotation_parts import immutable
 from typethon.syntax.astutil import (
     classes_in,
     drop_empty_imports,
@@ -146,7 +146,7 @@ def own_key(item: ast.stmt, total: bool, found: list[Raw]) -> Raw:
     return name, core, required, readonly
 
 
-def shape_of(node: ast.ClassDef, shapes: dict[str, Shape]) -> Shape:
+def shape_of(node: ast.ClassDef, shapes: dict[str, Shape], unchanging: Container[str]) -> Shape:
     if node.decorator_list or takes_type_variables(node):
         raise error_at(node, Code.INVALID_CLASS_DEFINITION, "a TypedDict takes no decorator and is not generic")
     total = total_of(node)
@@ -159,7 +159,8 @@ def shape_of(node: ast.ClassDef, shapes: dict[str, Shape]) -> Shape:
     if len(raw) > MAX_KEYS:
         message = f"a TypedDict has at most {MAX_KEYS} keys, and `{node.name}` has {len(raw)}"
         raise error_at(node, Code.INVALID_CLASS_DEFINITION, message, help_only("group some keys in a nested TypedDict"))
-    keys = tuple(TypedKey(name, i + 1, req, ro, immutable(core)) for i, (name, core, req, ro) in enumerate(raw))
+    listed = enumerate(raw, 1)
+    keys = tuple(TypedKey(name, i, req, ro, immutable(core, unchanging)) for i, (name, core, req, ro) in listed)
     return Shape(TypedDecl(node.name, keys), raw)
 
 
@@ -244,6 +245,10 @@ class Writer:
         text = self.types[name]
         return text if holds_none(self.cores[name]) else f"{text} | None"
 
+    def taken(self, key: TypedKey) -> str:
+        text = self.types[key.name]
+        return text if key.plain else f"own[{text}]"
+
     def uniform(self) -> str | None:
         found = set(self.types.values())
         return found.pop() if len(found) == 1 and self.decl.plain else None
@@ -299,7 +304,7 @@ class Writer:
         kind = self.types[k.name]
         grown = f"self.{ORDER} = self.{ORDER} + ({k.digit} << (4 * len(self)))"
         put = [f"if self.{k.name} is None:", f"    {grown}", f"self.{k.name} = value"]
-        param = parameter_type(self.cores[k.name])
+        param = self.taken(k)
         text = [method(f"{PUT}{k.name}({MUTABLE}, value: {param}) -> None", put)]
         text.append(method(f"{DEL}{k.name}({MUTABLE}) -> None", self.dropped(k, [])))
         if k.plain:
@@ -353,7 +358,7 @@ class Writer:
     def setter(self, name: str, keys: list[TypedKey]) -> str:
         names = [k.name for k in keys]
         given = [n if names.count(n) == 1 and n != "self" else f"{n}_{i}" for i, n in enumerate(names)]
-        params = [MUTABLE, *(f"{p}: {parameter_type(self.cores[k.name])}" for p, k in zip(given, keys, strict=True))]
+        params = [MUTABLE, *(f"{p}: {self.taken(k)}" for p, k in zip(given, keys, strict=True))]
         body = [
             f"self.{k.name} = {p}" if k.required else f"self.{PUT}{k.name}({p})"
             for p, k in zip(given, keys, strict=True)
@@ -460,7 +465,7 @@ def display_call(node: ast.Dict, decl: TypedDecl) -> ast.Call:
     return with_order(call, decl)
 
 
-def lower_typed_dicts(tree: ast.Module, errors: Diagnostics) -> dict[str, TypedDecl]:
+def lower_typed_dicts(tree: ast.Module, errors: Diagnostics, unchanging: Container[str]) -> dict[str, TypedDecl]:
     before = len(errors.found)
     take_imports(tree)
     refuse_functional(tree, errors)
@@ -469,7 +474,7 @@ def lower_typed_dicts(tree: ast.Module, errors: Diagnostics) -> dict[str, TypedD
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and is_typed(node, shapes):
             with errors.within():
-                shapes[node.name] = shape_of(node, shapes)
+                shapes[node.name] = shape_of(node, shapes, unchanging)
     if len(errors.found) > before:
         raise errors.failure()
     if not shapes:

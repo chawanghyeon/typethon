@@ -13,7 +13,6 @@ from typethon.middle.types import (
     PRIMS,
     STR,
     AsyncIterT,
-    ClassT,
     CoroT,
     DictT,
     EnumT,
@@ -237,8 +236,9 @@ def construct(cx: FnCtxt, e: ast.Call, name: str) -> Type:
 
 
 def new_object(cx: FnCtxt, e: ast.Call, name: str) -> Type:
-    cx.calls[e] = ClassT(name)
-    return ClassT(name)
+    made = cx.libraries.object_type(name)
+    cx.calls[e] = made
+    return made
 
 
 def builtin_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
@@ -490,7 +490,7 @@ def anext_call(cx: FnCtxt, e: ast.Call) -> Type:
     t = iterated(cx, source)
     if isinstance(t, AsyncIterT):
         cx.calls[e] = Intrinsic.ANEXT
-        return CoroT("$future_anext", t.item, (t,))
+        return CoroT("$future_anext", t.item, (t,), native="Aanext", framed=True)
     if method_named(cx, t, "__anext__") is None:
         raise error_at(source, Code.INVALID_ARGUMENT_TYPE, f"`anext` takes an async iterator, got {show(t)}")
     f = placed(ast.Attribute(source, "__anext__", ast.Load()), source)

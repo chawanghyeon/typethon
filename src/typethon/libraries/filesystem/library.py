@@ -1,10 +1,10 @@
-from typethon.codegen.headers import GZIP
 from typethon.middle.library import Library
 from typethon.middle.natives import Natives, Signatures, native_table
 from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NONE, STR
 
 FILES = "system/fs.h"
 PROCESS = "system/process.h"
+GZIP = "system/gzip.h"
 FILE_CALLS: Signatures = {
     "fs_kind": ((STR, BOOL), INT),
     "fs_stat": ((STR, BOOL), NONE),

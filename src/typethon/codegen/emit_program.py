@@ -32,17 +32,7 @@ from typethon.codegen.emit_frames import FrameEmitter, emitter, frame_structs
 from typethon.codegen.emit_func import FuncEmitter, Literals, value_name
 from typethon.codegen.enums import enum_functions
 from typethon.codegen.exceptions import TRACKED, exception_functions
-from typethon.codegen.headers import (
-    ASYNC,
-    CHILDREN,
-    LISTEN,
-    LOOP_SIGNALS,
-    RUNTIME,
-    SIGNALS,
-    STREAMS,
-    SYNC,
-    header,
-)
+from typethon.codegen.headers import ASYNC, RUNTIME, header
 from typethon.codegen.sets import set_functions, shared_functions
 from typethon.codegen.unicode import definitions
 from typethon.codegen.vtables import vtable_functions, vtable_instances, vtable_types
@@ -53,7 +43,6 @@ from typethon.middle.types import (
     BYTES,
     EXCEPTION,
     STR,
-    SYNC_PREFIX,
     ClassT,
     CoroT,
     EnumT,
@@ -70,7 +59,7 @@ from typethon.mir.body import (
     Call,
 )
 
-MAIN = """int main(void) {
+MAIN = """int main(PARAMETERS) {
     char top;
     tt_runtime_init(&top);
     RUN
@@ -80,12 +69,6 @@ MAIN = """int main(void) {
     if (tt_unwinding) tt_report();
     return 0;
 }"""
-
-
-ARGUMENTS = "tt_args_values"
-SYSTEM_MAIN = MAIN.replace("int main(void)", "int main(int argc, char **argv)").replace(
-    "tt_runtime_init(&top);", "tt_runtime_init(&top);\n    tt_args_set(argc, argv);"
-)
 
 
 def run_main(prog: Program) -> str:
@@ -103,8 +86,9 @@ def main_function(prog: Program, functions: list[str], libraries: Libraries) -> 
     served = libraries.entry(prog)
     if served is not None:
         return served
-    main = SYSTEM_MAIN if any(ARGUMENTS in text for text in functions) else MAIN
-    return [main.replace("RUN", run_main(prog))]
+    first = [call for mark, call in libraries.main_calls.items() if any(mark in text for text in functions)]
+    main = MAIN.replace("PARAMETERS", "int argc, char **argv" if first else "void")
+    return [main.replace("RUN", "\n    ".join([*first, run_main(prog)]))]
 
 
 def module_values(init: Body | None) -> list[str]:
@@ -144,31 +128,11 @@ def calls_of(bodies: list[Body]) -> list[Call]:
     return [b.terminator for body in bodies for b in body.blocks if isinstance(b.terminator, Call)]
 
 
-PREFIXED = {
-    SIGNALS: ("tt_signal_",),
-    STREAMS: ("tt_wire_", "tt_server_", "tt_child_"),
-    LISTEN: ("tt_server_",),
-    LOOP_SIGNALS: ("tt_heard_",),
-    CHILDREN: ("tt_child_",),
-}
-ON_LOOP = (STREAMS, LISTEN, LOOP_SIGNALS, CHILDREN)
-
-
-def names_c(call: Call, prefixes: tuple[str, ...]) -> bool:
-    return isinstance(call.callee, Extern) and call.callee.name.startswith(prefixes)
-
-
-def calls_any(bodies: list[Body], *prefixes: str) -> bool:
-    return any(names_c(c, prefixes) for c in calls_of(bodies))
-
-
-def optional_headers(prog: Program, bodies: list[Body]) -> list[str]:
-    syncs = any(name.startswith(SYNC_PREFIX) for name in prog.classes)
-    waits = syncs or any(f.asynchronous for f in prog.funcs.values())
-    called = [(name, calls_any(bodies, *prefixes)) for name, prefixes in PREFIXED.items()]
-    before = [name for name, wanted in called if wanted and name not in ON_LOOP]
-    after = [name for name, wanted in called if wanted and name in ON_LOOP]
-    return [*before, *(ASYNC if waits else []), *([SYNC] if syncs else []), *after]
+def optional_headers(prog: Program, bodies: list[Body], libraries: Libraries) -> list[str]:
+    needed = libraries.needed(prog.classes, {c.callee.name for c in calls_of(bodies) if isinstance(c.callee, Extern)})
+    after = [need.header for need in needed if need.on_loop]
+    waits = bool(after) or any(f.asynchronous for f in prog.funcs.values())
+    return [*(need.header for need in needed if not need.on_loop), *(ASYNC if waits else []), *after]
 
 
 def user_equal(prog: Program) -> frozenset[str]:
@@ -210,7 +174,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     out = [
         *runtime(),
         *libraries.runtime(prog.kept, partial(exception_code, prog)),
-        *map(header, optional_headers(prog, bodies)),
+        *map(header, optional_headers(prog, bodies, libraries)),
     ]
     out[0] = tracking(bodies) + out[0]
     found = collect_containers(prog, bodies)

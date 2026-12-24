@@ -1,9 +1,19 @@
 import re
 
 from typethon.middle.natives import native_table
-from typethon.middle.types import BOOL, FLOAT, INT, NONE, SYNC_HANDLE, SYNC_NODE, CoroT, Type
+from typethon.middle.types import BOOL, FLOAT, INT, NONE, CoroT, Prim, Type
 
-H, N, WAIT = SYNC_HANDLE, SYNC_NODE, CoroT("$future_sync", NONE)
+SYNC_HANDLE = Prim("sync")
+SYNC_NODE = Prim("syncnode")
+PREFIX = "Asyncio"
+HANDLES = tuple(
+    f"{PREFIX}{name}"
+    for name in (
+        *("Lock", "Event", "Condition", "Semaphore", "Queue", "Timeout", "TaskGroup"),
+        *("Port", "StreamReader", "StreamWriter", "Transport", "Server", "Socket", "Loop", "Process"),
+    )
+)
+H, N, WAIT = SYNC_HANDLE, SYNC_NODE, CoroT("$future_sync", NONE, native="Asyncwait")
 SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {
     "sync_new": ((INT, INT), H),
     "sync_get": ((H, INT), INT),

@@ -1,30 +1,32 @@
-from dataclasses import dataclass
+import ast
 
-from typethon.codegen.c_types import ctype
-from typethon.codegen.headers import WEBURL, header
-from typethon.codegen.intrinsics import c_string
-from typethon.libraries.json.crossing import Crossing, Form, Model
-from typethon.libraries.pydantic.dump_specs import definitions
+from typethon.libraries.json.forms import ANY
+from typethon.libraries.pydantic.crossing import Patterns
 from typethon.libraries.pydantic.email_prelude import NATIVES as MAILBOXES
-from typethon.libraries.pydantic.email_tables import email_definitions
-from typethon.libraries.pydantic.rewrite import Models
+from typethon.libraries.pydantic.email_prelude import lower_emails
+from typethon.libraries.pydantic.email_tables import EMAIL
+from typethon.libraries.pydantic.fields import ModelKind, ModelKinds
+from typethon.libraries.pydantic.finish import finish_models
+from typethon.libraries.pydantic.imports import refuse_typed_dicts, unalias_pydantic
+from typethon.libraries.pydantic.rewrite import GIVEN_FIELDS, Models, lower_models
+from typethon.libraries.pydantic.schemas import fill_schemas
+from typethon.libraries.pydantic.source import FILL_FIELD, FILL_GIVEN
 from typethon.libraries.pydantic.source import NATIVES as PATTERNS
+from typethon.libraries.pydantic.types import CONSTRUCTORS
 from typethon.libraries.pydantic.url_prelude import NATIVES as ADDRESSES
-from typethon.libraries.pydantic.url_types import is_url, rule_of
+from typethon.libraries.pydantic.url_prelude import lower_urls
 from typethon.libraries.re.matcher import matcher, reads_unicode, words_table
 from typethon.libraries.re.regex_compile import Regex
-from typethon.middle.library import Emitted, Library, Support
+from typethon.middle.library import Emitted, Expansion, Library, LiteralCalls, Phase, Stage, Support
 from typethon.middle.program import Program
-from typethon.middle.types import EMAIL, NAME_EMAIL, ClassT
+from typethon.syntax.astutil import named
 
+NAME = "pydantic"
 TABLES = "tt_model_unicode_tables"
 MATCHES = "tt_model_matches"
-SECRET = ClassT("SecretStr")
-
-
-@dataclass(frozen=True)
-class Patterns:
-    regexes: list[Regex]
+EMAILS = "email addresses"
+TAKERS = ("AliasChoices", "Field", "StringConstraints", "UrlConstraints", *CONSTRUCTORS)
+SCHEMA_DISPLAYS = frozenset(("examples", "json_schema_extra"))
 
 
 def pattern_case(k: int, regex: Regex) -> str:
@@ -43,51 +45,54 @@ def support(emitted: Emitted) -> Support:
     return Support([*matcher(TABLES, reads_unicode(patterns)), *codes, matches])
 
 
-def secret_form() -> Form:
-    read = (
-        f"tt_str s; if (!tt_json_read_str(node, &s, e, loc)) return false; {ctype(SECRET)} r = {{0}}; "
-        "r.f_secret_value = s; *out = r; return true;"
-    )
-    return Form(read, 'tt_json_put_str(out, "**********", v->f_secret_value.len > 0 ? 10 : 0);')
+def kinds_of(expansion: Expansion) -> ModelKinds:
+    return ModelKinds(tuple(k for k in expansion.libraries.extensions(NAME) if isinstance(k, ModelKind)))
 
 
-def mailbox_form() -> Form:
-    read = (
-        f"tt_str n, m; if (!tt_email_read_pair(node, &n, &m, e, loc)) return false; {ctype(NAME_EMAIL)} r = {{0}}; "
-        "r.f_name = n; r.f_email = m; *out = r; return true;"
-    )
-    return Form(read, "tt_email_write_pair(out, &v->f_name, &v->f_email);")
+def unalias(tree: ast.Module, expansion: Expansion) -> None:
+    unalias_pydantic(tree, expansion.errors, kinds_of(expansion).modules)
 
 
-def url_form(name: str) -> Form:
-    spec, n = c_string(rule_of(name).spec())
-    read = f"tt_str spec = tt_ascii_view({spec}, {n}); return tt_url_read(node, &spec, &out->f_href, e, loc);"
-    return Form(read, "tt_json_put_str(out, v->f_href.ptr, v->f_href.len);")
+def refuse(tree: ast.Module, expansion: Expansion) -> None:
+    refuse_typed_dicts(tree, expansion.typed_dicts, expansion.errors, kinds_of(expansion).roots)
+    expansion.errors.abort_if_errors()
 
 
-def forms(urls: list[str]) -> dict[str, Form]:
-    return {
-        EMAIL.label: Form("return tt_email_read(node, out, e, loc);"),
-        NAME_EMAIL.name: mailbox_form(),
-        SECRET.name: secret_form(),
-        **{name: url_form(name) for name in urls},
-    }
+def take_emails(tree: ast.Module, expansion: Expansion) -> None:
+    if lower_emails(tree):
+        expansion.needs.add(EMAILS)
 
 
-def crossing_of(prog: Program, found: Models, models: dict[str, Model], emails: bool) -> Crossing:
-    urls = [name for name in prog.classes if is_url(ClassT(name))]
-
-    def parts() -> list[str]:
-        address = [header(WEBURL)] if urls or emails else []
-        return [*address, *(email_definitions() if emails else []), *definitions(found.specs)]
-
-    needed, picks = bool(urls) or emails, bool(found.specs)
-    return Crossing(models, forms(urls), parts, needed, found.drops_defaults, picks, keeps_details(prog))
+def lower(tree: ast.Module, expansion: Expansion) -> None:
+    models = lower_models(tree, expansion.errors, GIVEN_FIELDS in expansion.needs, kinds_of(expansion))
+    expansion.kept[NAME] = models
+    expansion.makers |= dict.fromkeys(models.decls, NAME)
+    if models.uses_json:
+        expansion.needs.add(ANY)
 
 
-def keeps_details(prog: Program) -> bool:
-    error = prog.classes.get("ValidationError")
-    return error is not None and error.thrown and "model_details" in error.fields
+def finish(prog: Program, expansion: Expansion) -> None:
+    models = expansion.kept[NAME]
+    assert isinstance(models, Models)
+    finish_models(prog, models, EMAILS in expansion.needs, expansion.errors)
+    fill_schemas(prog, expansion.errors)
 
 
-LIBRARY = Library("pydantic", {**ADDRESSES, **MAILBOXES, **PATTERNS}, support=support)
+LIBRARY = Library(
+    NAME,
+    {**ADDRESSES, **MAILBOXES, **PATTERNS},
+    support=support,
+    hidden={EMAIL.label: EMAIL},
+    unchanging=(EMAIL.label,),
+    rewritten={NAME: ()},
+    fills={FILL_FIELD: "the update of `{}`", FILL_GIVEN: f"`{FILL_GIVEN}{{}}`"},
+    stages=(
+        Stage(Phase.WRITTEN, unalias),
+        Stage(Phase.ENUMS, lambda tree, given: lower_urls(tree, given.errors)),
+        Stage(Phase.TYPED_DICTS, refuse),
+        Stage(Phase.TYPED_DICTS, take_emails),
+        Stage(Phase.MODELS, lower),
+    ),
+    finish=finish,
+    literal_calls=lambda tree: LiteralCalls(lambda func: named(func, TAKERS), SCHEMA_DISPLAYS),
+)

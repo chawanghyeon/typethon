@@ -16,8 +16,6 @@ from typethon.middle.types import KEY_KINDS
 from typethon.syntax.imports import Imported, imported_by
 from typethon.syntax.walk import walk
 
-HASH_MODULES = ("hashlib", "hmac", "secrets", "base64")
-REWRITTEN_MODULES = ("fastapi", "json", "pydantic", "pydantic_settings")
 ALLOWED_IMPORTS = {
     ("__future__", "annotations"),
     ("abc", "ABC"),
@@ -79,10 +77,6 @@ UNSUPPORTED_IMPORTS = {
 
 
 LOWERED_IMPORTS = {
-    ("dataclasses", "astuple"),
-    ("dataclasses", "fields"),
-    ("dataclasses", "is_dataclass"),
-    ("dataclasses", "replace"),
     ("enum", "Flag"),
 }
 IMPORTED_NAMES = {name: module for module, name in ALLOWED_IMPORTS if module != "__future__"}
@@ -122,8 +116,12 @@ UNTYPED_ADVICE = (
 )
 
 
+def lowered_imports(libraries: Libraries) -> set[tuple[str, str]]:
+    return LOWERED_IMPORTS | {(module, name) for module, names in libraries.rewritten.items() for name in names}
+
+
 def importable(module: str, name: str, libraries: Libraries) -> bool:
-    return libraries.imports.get(name) == module or (module, name) in ALLOWED_IMPORTS | LOWERED_IMPORTS
+    return libraries.imports.get(name) == module or (module, name) in ALLOWED_IMPORTS | lowered_imports(libraries)
 
 
 def end_line(tree: ast.Module) -> int:
@@ -166,9 +164,9 @@ def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module, libr
         reason = UNSUPPORTED_IMPORTS[module, name]
         return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`: {reason}")
     given = {(m, n) for n, m in libraries.imports.items()} | ALLOWED_IMPORTS
-    names = [f"`{n}`" for m, n in sorted(given | LOWERED_IMPORTS) if m == module]
+    names = [f"`{n}`" for m, n in sorted(given | lowered_imports(libraries)) if m == module]
     plain = {*(m for m, _ in ALLOWED_IMPORTS), *libraries.homes.values()}
-    listed = {*CORE_MODULES, *HASH_MODULES, *libraries.standing, *REWRITTEN_MODULES, *plain}
+    listed = {*CORE_MODULES, *libraries.standing, *libraries.rewritten, *plain}
     modules = [f"`{m}`" for m in sorted(listed)]
     provides = f"`{module}` provides {', '.join(names)}" if names else f"it has the modules {', '.join(modules)}"
     return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`; {provides}")

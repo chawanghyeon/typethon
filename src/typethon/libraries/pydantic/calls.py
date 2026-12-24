@@ -46,7 +46,7 @@ def raw_construct(node: ast.Call, decls: Mapping[str, ModelDecl]) -> ast.Call | 
     if any(kw.arg is None for kw in node.keywords):
         message = "`model_construct` takes the fields as keywords; `**` would store a `dict[str, Any]` unchecked"
         raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, help_only("name each field"))
-    if decl.root or decl.config.settings:
+    if decl.root or decl.kind is not None:
         message = "`model_construct` of a `RootModel` or a settings class is not supported"
         raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, help_only("call the class"))
     marked = placed(ast.keyword(RAW, placed(ast.Constant(True), node)), node)

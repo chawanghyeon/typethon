@@ -2,7 +2,9 @@ from typethon.middle.natives import Natives, native_table
 from typethon.middle.types import BOOL, BYTES, EXCEPTION, INT, NONE, STR, ClassT, CoroT, Type
 
 REQUEST = ClassT("WebRequest")
-STREAM = CoroT("$future_stream", NONE)
+STREAM = CoroT("$future_stream", NONE, native="Astream")
+INNER = CoroT("$future_inner", NONE, native="Astream", framed=True)
+SOCKET = CoroT("$future_ws", NONE, native="Awebsocket")
 SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {
     "match": ((REQUEST,), INT),
     "scope": ((REQUEST,), INT),
@@ -43,7 +45,7 @@ SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {
     "ws_open": ((REQUEST,), INT),
     "ws_state": ((INT,), INT),
     "ws_ended": ((INT,), BOOL),
-    "ws_wait": ((INT,), CoroT("$future_ws", NONE)),
+    "ws_wait": ((INT,), SOCKET),
     "ws_take": ((INT,), INT),
     "ws_text": ((INT,), STR),
     "ws_bytes": ((INT,), BYTES),
@@ -64,7 +66,7 @@ SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {
     "stream_end": ((REQUEST,), STREAM),
     "stream_ping": ((REQUEST, INT), NONE),
     "is_gone": ((REQUEST,), BOOL),
-    "run_inner": ((REQUEST,), CoroT("$future_inner", NONE)),
+    "run_inner": ((REQUEST,), INNER),
     "ran": ((REQUEST,), BOOL),
     "waiting": ((REQUEST,), BOOL),
     "settled": ((REQUEST,), STREAM),

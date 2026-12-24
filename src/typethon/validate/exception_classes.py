@@ -1,9 +1,9 @@
 import ast
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.middle.types import EXCEPTIONS
 from typethon.syntax.astutil import decorated_by, impure, is_docstring, loaded, named, placed, string_literal
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import initializer, type_annotations
@@ -101,10 +101,10 @@ def annotated_names(tree: ast.Module) -> set[str]:
     return {n.id for a in type_annotations(tree) for n in walk(a) if isinstance(n, ast.Name)}
 
 
-def exception_bases(tree: ast.Module) -> dict[str, ast.ClassDef]:
+def exception_bases(tree: ast.Module, known: Iterable[str]) -> dict[str, ast.ClassDef]:
     found: dict[str, ast.ClassDef] = {}
     for node in tree.body:
-        if isinstance(node, ast.ClassDef) and len(node.bases) == 1 and named(node.bases[0], (*EXCEPTIONS, *found)):
+        if isinstance(node, ast.ClassDef) and len(node.bases) == 1 and named(node.bases[0], (*known, *found)):
             found[node.name] = node
     return found
 
@@ -186,9 +186,9 @@ def bare_initializer(node: ast.ClassDef) -> ast.FunctionDef:
     return made
 
 
-def lower_exception_classes(tree: ast.Module) -> Thrown:
-    known, spelled, thrown = exception_bases(tree), annotated_names(tree), Thrown()
-    for name, node in known.items():
+def lower_exception_classes(tree: ast.Module, known: Iterable[str]) -> Thrown:
+    spelled, thrown = annotated_names(tree), Thrown()
+    for name, node in exception_bases(tree, known).items():
         base = node.bases[0]
         assert isinstance(base, ast.Name)
         if base.id in thrown.bases or name in spelled or not all(map(is_plain, node.body)):

@@ -1,0 +1,9 @@
+from typethon.libraries.sqlmodel.lower import lower_sqlmodel
+from typethon.middle.library import Library, LiteralCalls, Phase, Stage
+from typethon.syntax.astutil import named
+
+LIBRARY = Library(
+    "sqlmodel",
+    stages=(Stage(Phase.PROGRAMS, lambda tree, given: lower_sqlmodel(tree, given.errors)),),
+    literal_calls=lambda tree: LiteralCalls(lambda func: named(func, ("Field",))),
+)

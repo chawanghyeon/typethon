@@ -1,5 +1,6 @@
 from typethon.libraries.functools.forms import CACHE, LRU_CACHE, MODULE, PARTIAL, FunctoolsForms
-from typethon.middle.library import Library, Refusal, defined_in
+from typethon.libraries.functools.ordering import lower_total_ordering
+from typethon.middle.library import Library, Phase, Refusal, Stage, defined_in
 
 CACHED_PROPERTY = (
     "typethon has no `functools.cached_property`: `cached_property` writes into the object when first read, "
@@ -17,4 +18,6 @@ LIBRARY = Library(
     },
     refused={"functools.cached_property": Refusal(CACHED_PROPERTY)},
     forms=FunctoolsForms,
+    wrapper_mark=(MODULE, "wraps"),
+    stages=(Stage(Phase.DECORATED, lambda tree, given: lower_total_ordering(tree)),),
 )

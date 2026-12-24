@@ -12,12 +12,12 @@ from typethon.diagnostics.errors import (
     help_only,
     inserted,
 )
-from typethon.syntax.astutil import call_args, calls_builtin, named
+from typethon.syntax.astutil import call_args, calls_builtin, dotted_name, named
 from typethon.syntax.walk import walk
 from typethon.validate.imports import end_line
 
 
-def validate_guards(tree: ast.Module, required: bool) -> bool:
+def validate_guards(tree: ast.Module, required: bool, runner: str) -> bool:
     other = next((s for s in tree.body if isinstance(s, ast.If) and tests_name(s) and not is_main_guard(s)), None)
     if other is not None:
         raise error_at(
@@ -47,7 +47,7 @@ def validate_guards(tree: ast.Module, required: bool) -> bool:
             f"the {GUARD} must be the last statement; CPython runs it before the definitions below it exist",
             Fix(f"move the {GUARD} to the end", Applicability.UNSAFE, moved),
         )
-    validate_guard(guards[0])
+    validate_guard(guards[0], runner)
     return True
 
 
@@ -70,22 +70,21 @@ def is_main_guard(node: ast.stmt) -> TypeGuard[ast.If]:
     )
 
 
-def run_target(e: ast.expr) -> ast.expr | None:
+def run_target(e: ast.expr, runner: str) -> ast.expr | None:
     if isinstance(e, ast.Call) and len(e.args) == 1 and not e.keywords:
-        f = e.func
-        return e.args[0] if isinstance(f, ast.Attribute) and f.attr == "run" and named(f.value, ("asyncio",)) else None
+        return e.args[0] if dotted_name(e.func) == runner else None
     return None
 
 
-def calls_main(s: ast.stmt) -> bool:
+def calls_main(s: ast.stmt, runner: str) -> bool:
     if not isinstance(s, ast.Expr):
         return False
-    inner = run_target(s.value) or s.value
+    inner = run_target(s.value, runner) or s.value
     return calls_builtin(inner, "main") and not call_args(inner)
 
 
-def validate_guard(node: ast.If) -> None:
-    extra = [s for i, s in enumerate(node.body) if i or not calls_main(s)]
+def validate_guard(node: ast.If, runner: str) -> None:
+    extra = [s for i, s in enumerate(node.body) if i or not calls_main(s, runner)]
     if extra:
         raise error_at(extra[0], Code.INVALID_ENTRY_POINT, f"the {GUARD} may only call `main()`")
 

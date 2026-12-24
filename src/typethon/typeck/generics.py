@@ -25,6 +25,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import (
+    dotted_name,
     generic_name,
     is_method,
     is_none,
@@ -205,10 +206,14 @@ def unify(cx: FnCtxt, pattern: ast.expr, got: Type, bound: dict[str, Type], at: 
         unify_optional(cx, optional_part(ann, union_parts(ann) or []), got, bound, at)
     elif isinstance(ann, ast.Subscript) and generic_name(ann) is not None:
         unify_generic(cx, ann, got, bound, at)
-    elif not type_names(ann) & set(cx.type_vars):
+    elif not (type_names(ann) & set(cx.type_vars) or library_generic(cx, ann)):
         return
     else:
         raise unfit_argument(pattern, got, at)
+
+
+def library_generic(cx: FnCtxt, ann: ast.expr) -> bool:
+    return isinstance(ann, ast.Subscript) and dotted_name(ann.value) in cx.libraries.generics
 
 
 def optional_part(ann: ast.expr, parts: list[ast.expr]) -> ast.expr:

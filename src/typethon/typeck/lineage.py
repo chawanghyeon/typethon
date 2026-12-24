@@ -92,7 +92,7 @@ def library_template(cx: FnCtxt, func: Func) -> bool:
 
 
 def class_type(cx: FnCtxt, name: str) -> ClassT | DynT:
-    return DynT(name) if name in cx.open_names else ClassT(name)
+    return DynT(name) if name in cx.open_names else cx.libraries.object_type(name)
 
 
 def stored_function(cx: FnCtxt, recv: Type, attr: str) -> bool:

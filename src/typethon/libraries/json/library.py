@@ -1,7 +1,8 @@
 from typethon.libraries.json.any_values import CONVERSIONS, dumps, loads
 from typethon.libraries.json.calls import DEFAULT, VALUE, dumped, loaded, value_of, with_default
+from typethon.libraries.json.forms import ANY, lower_json
 from typethon.libraries.json.support import support
-from typethon.middle.library import Derived, Library
+from typethon.middle.library import Derived, Library, Phase, Stage
 from typethon.middle.natives import Native
 from typethon.middle.types import BOOL, INT, STR, Type
 
@@ -33,5 +34,7 @@ LIBRARY = Library(
         "model_loads": Derived(loads, loaded, runs=True),
     },
     support=support,
+    rewritten={"json": ()},
     functions={VALUE: value_of, DEFAULT: with_default},
+    stages=(Stage(Phase.MODELS, lambda tree, given: lower_json(tree, given.errors, ANY in given.needs)),),
 )

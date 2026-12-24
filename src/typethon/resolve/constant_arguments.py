@@ -2,19 +2,15 @@ import ast
 from collections import Counter
 
 from typethon.diagnostics.errors import CompileError
-from typethon.libraries.fastapi.params import MARKERS, Imports, unit_of
-from typethon.libraries.pydantic.types import CONSTRUCTORS
+from typethon.middle.library import LiteralCalls
 from typethon.resolve.consteval import fold
-from typethon.syntax.astutil import is_store, named, own_nodes, plain_names, without_names
-from typethon.syntax.imports import imported_by, imports_in
+from typethon.syntax.astutil import is_store, own_nodes, plain_names, without_names
+from typethon.syntax.imports import imported_by
 from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import copied, walk
 from typethon.validate.class_shape import constant
 from typethon.validate.syntax import CONSTANT_OPERATORS, declared_globals
 
-LIBRARIES = ("fastapi", "pydantic", "pydantic_settings", "sqlmodel")
-TAKERS = ("AliasChoices", "Field", "StringConstraints", "UrlConstraints", *CONSTRUCTORS)
-SHOWN = ("examples", "json_schema_extra", "openapi_examples")
 SCALAR = (ast.Constant, ast.Tuple, ast.Load)
 WRITTEN = (*SCALAR, ast.List, ast.Set, ast.Dict)
 DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
@@ -23,10 +19,6 @@ Nodes = tuple[type[ast.AST], ...]
 
 def holds_only(e: ast.expr, kinds: Nodes) -> bool:
     return all(isinstance(n, kinds) and not isinstance(getattr(n, "value", None), complex) for n in walk(e))
-
-
-def uses_library(tree: ast.Module) -> bool:
-    return any(i.absolute and i.module.partition(".")[0] in LIBRARIES for i in imports_in(tree))
 
 
 def assigned_once(tree: ast.Module) -> set[str]:
@@ -60,9 +52,9 @@ class Folded(Replaced):
 
 
 class Arguments(Replaced):
-    def __init__(self, imports: Imports) -> None:
+    def __init__(self, calls: LiteralCalls) -> None:
         super().__init__({})
-        self.imports = imports
+        self.calls = calls
         self.scalars: dict[str, ast.expr] = {}
         self.written: dict[str, ast.expr] = {}
 
@@ -96,18 +88,16 @@ class Arguments(Replaced):
 
     def visit_Call(self, node: ast.Call) -> ast.Call:
         self.generic_visit(node)
-        if named(node.func, TAKERS) or self.imports.web_name(node.func) in MARKERS:
+        if self.calls.picks(node.func):
             node.args = [self.folded(e, self.scalars) for e in node.args]
             for kw in node.keywords:
-                kw.value = self.folded(kw.value, self.written if kw.arg in SHOWN else self.scalars)
+                kw.value = self.folded(kw.value, self.written if kw.arg in self.calls.displays else self.scalars)
         return node
 
 
-def fold_constant_arguments(tree: ast.Module) -> None:
-    if not uses_library(tree):
-        return
+def fold_constant_arguments(tree: ast.Module, calls: LiteralCalls) -> None:
     once, shared = assigned_once(tree), reached_into(tree)
-    arguments = Arguments(unit_of(tree).imports)
+    arguments = Arguments(calls)
     for stmt in tree.body:
         arguments.visit(stmt)
         found = constant(stmt)

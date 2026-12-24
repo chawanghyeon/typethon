@@ -1,6 +1,6 @@
 from functools import cache
 
-from typethon.codegen.headers import ARGON2, BCRYPT, JWT_TIME, header
+from typethon.codegen.headers import header
 from typethon.libraries.auth.digest_tables import array, fraction, primes
 from typethon.middle.library import Emitted, Support
 
@@ -49,12 +49,12 @@ def blake_table() -> str:
 def password_support(emitted: Emitted) -> Support:
     text, found = emitted.text, []
     if BCRYPT_PREFIX in text:
-        found += [blowfish_table(), header(BCRYPT)]
+        found += [blowfish_table(), header("crypto/bcrypt.h")]
     if ARGON2_PREFIX in text:
-        found += [blake_table(), header(ARGON2)]
+        found += [blake_table(), header("crypto/argon2.h")]
     return Support(found)
 
 
 def token_support(emitted: Emitted) -> Support:
     whole = [JWT_WHOLE_DEFINITION] if JWT_WHOLE in emitted.text else []
-    return Support([*whole, *([header(JWT_TIME)] if JWT_SECONDS in emitted.text else [])])
+    return Support([*whole, *([header("crypto/jwt_time.h")] if JWT_SECONDS in emitted.text else [])])

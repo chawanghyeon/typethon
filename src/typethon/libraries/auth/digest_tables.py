@@ -2,7 +2,8 @@ import math
 from collections.abc import Iterable
 from functools import cache
 
-from typethon.codegen.headers import DIGEST, GZIP, GZIP_STREAM, header
+from typethon.codegen.headers import header
+from typethon.libraries.filesystem.library import GZIP
 from typethon.middle.library import Emitted, Support
 
 PREFIX = "tt_digest_"
@@ -59,10 +60,10 @@ def tables() -> tuple[str, ...]:
 
 
 def digest_support(emitted: Emitted) -> Support:
-    return Support([*tables(), header(DIGEST)] if emitted.served or PREFIX in emitted.text else [])
+    return Support([*tables(), header("crypto/digest.h")] if emitted.served or PREFIX in emitted.text else [])
 
 
 def gzip_support(emitted: Emitted) -> Support:
     if GZIP_PREFIX not in emitted.text:
         return Support()
-    return Support([header(GZIP), *([header(GZIP_STREAM)] if GZIP_LIVE in emitted.text else [])])
+    return Support([header(GZIP), *([header("system/gzip_stream.h")] if GZIP_LIVE in emitted.text else [])])

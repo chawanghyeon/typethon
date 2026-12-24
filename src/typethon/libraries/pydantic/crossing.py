@@ -1,0 +1,67 @@
+from dataclasses import dataclass
+
+from typethon.codegen.c_types import ctype
+from typethon.codegen.headers import header
+from typethon.codegen.intrinsics import c_string
+from typethon.libraries.json.crossing import Crossing, Form, Model
+from typethon.libraries.pydantic.dump_specs import definitions
+from typethon.libraries.pydantic.email_tables import EMAIL, NAME_EMAIL, email_definitions
+from typethon.libraries.pydantic.rewrite import Models
+from typethon.libraries.pydantic.url_types import is_url, rule_of
+from typethon.libraries.re.regex_compile import Regex
+from typethon.middle.program import Program
+from typethon.middle.types import ClassT
+
+SECRET = ClassT("SecretStr")
+
+
+@dataclass(frozen=True)
+class Patterns:
+    regexes: list[Regex]
+
+
+def secret_form() -> Form:
+    read = (
+        f"tt_str s; if (!tt_json_read_str(node, &s, e, loc)) return false; {ctype(SECRET)} r = {{0}}; "
+        "r.f_secret_value = s; *out = r; return true;"
+    )
+    return Form(read, 'tt_json_put_str(out, "**********", v->f_secret_value.len > 0 ? 10 : 0);')
+
+
+def mailbox_form() -> Form:
+    read = (
+        f"tt_str n, m; if (!tt_email_read_pair(node, &n, &m, e, loc)) return false; {ctype(NAME_EMAIL)} r = {{0}}; "
+        "r.f_name = n; r.f_email = m; *out = r; return true;"
+    )
+    return Form(read, "tt_email_write_pair(out, &v->f_name, &v->f_email);")
+
+
+def url_form(name: str) -> Form:
+    spec, n = c_string(rule_of(name).spec())
+    read = f"tt_str spec = tt_ascii_view({spec}, {n}); return tt_url_read(node, &spec, &out->f_href, e, loc);"
+    return Form(read, "tt_json_put_str(out, v->f_href.ptr, v->f_href.len);")
+
+
+def forms(urls: list[str]) -> dict[str, Form]:
+    return {
+        EMAIL.label: Form("return tt_email_read(node, out, e, loc);"),
+        NAME_EMAIL.name: mailbox_form(),
+        SECRET.name: secret_form(),
+        **{name: url_form(name) for name in urls},
+    }
+
+
+def crossing_of(prog: Program, found: Models, models: dict[str, Model], emails: bool) -> Crossing:
+    urls = [name for name in prog.classes if is_url(ClassT(name))]
+
+    def parts() -> list[str]:
+        address = [header("server/weburl.h")] if urls or emails else []
+        return [*address, *(email_definitions() if emails else []), *definitions(found.specs)]
+
+    needed, picks = bool(urls) or emails, bool(found.specs)
+    return Crossing(models, forms(urls), parts, needed, found.drops_defaults, picks, keeps_details(prog))
+
+
+def keeps_details(prog: Program) -> bool:
+    error = prog.classes.get("ValidationError")
+    return error is not None and error.thrown and "model_details" in error.fields

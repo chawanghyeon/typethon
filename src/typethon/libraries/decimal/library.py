@@ -3,7 +3,7 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.decimal.type import DECIMAL
-from typethon.middle.library import CallCheck, Library, Site, one_argument
+from typethon.middle.library import CallCheck, Errors, Library, Site, one_argument
 from typethon.middle.types import BOOL, FLOAT, INT, STR, Mode, Type
 from typethon.syntax.astutil import placed
 from typethon.typeck.arguments import no_keywords
@@ -18,7 +18,12 @@ ROUNDING = {
     "ROUND_FLOOR": 6,
     "ROUND_05UP": 7,
 }
-EXCEPTIONS = ("DecimalException", "InvalidOperation", "DivisionByZero", "Overflow")
+EXCEPTIONS = {
+    "DecimalException": ("ArithmeticError",),
+    "InvalidOperation": ("DecimalException",),
+    "DivisionByZero": ("ZeroDivisionError", "DecimalException"),
+    "Overflow": ("DecimalException",),
+}
 MADE: dict[Type, str] = {
     STR: "tt_dec_from_str({0}, {line})",
     INT: "tt_dec_from_int({0})",
@@ -92,6 +97,8 @@ LIBRARY = Library(
     name="decimal",
     names=frozenset(("Decimal", *EXCEPTIONS, *ROUNDING)),
     types=(DECIMAL,),
+    unchanging=("Decimal",),
+    errors=Errors(EXCEPTIONS, after="TimeoutError"),
     functions={"Decimal": make, **{name: counting(name) for name in COUNTS}},
     methods={"Decimal.quantize": quantize, **{f"Decimal.{name}": method(name) for name in METHODS}},
     headers={"numbers/decimal.h": ("tt_Decimal",), "numbers/decimal_io.h": ("tt_Decimal",)},

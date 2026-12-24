@@ -176,7 +176,7 @@ def async_iter_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute, t: AsyncIterT) ->
     changed_in_place(cx, f.value, t)
     cx.uses[f.value] = Mode.INOUT
     cx.calls[e] = Intrinsic.ACLOSE
-    return CoroT("$future_aclose", NONE, (t,))
+    return CoroT("$future_aclose", NONE, (t,), native="Aaclose", framed=True)
 
 
 def closes_later(func: Func) -> None:

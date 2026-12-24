@@ -1,16 +1,18 @@
 import ast
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from enum import Enum
+from enum import Enum, auto
 from functools import cached_property
 from typing import Any, Protocol
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, Fix, error_at
+from typethon.diagnostics.errors import CompileError, Diagnostics, Fix, error_at
 from typethon.middle.natives import Natives
 from typethon.middle.program import Bindings, Program
-from typethon.middle.types import STR, Mode, NewT, OpaqueT, Prim, Type, show
+from typethon.middle.typed_keys import TypedDecl
+from typethon.middle.types import EXCEPTIONS, STR, ClassRules, ClassT, Mode, NewT, OpaqueT, Prim, Type, show
 from typethon.syntax.astutil import placed
+from typethon.syntax.imports import imports_in
 from typethon.syntax.walk import Transformer, copied
 
 ErrorNumber = Callable[[str], str]
@@ -90,7 +92,7 @@ class Site(Protocol):
 
     def dataclass_fields(self, name: str) -> Mapping[str, Type] | None: ...
 
-    def is_model(self, name: str) -> bool: ...
+    def maker(self, name: str) -> str | None: ...
 
     def read_again(self, place: ast.expr) -> ast.expr: ...
 
@@ -193,6 +195,23 @@ class Handle:
     read: Callable[[ast.Call, bool], str]
 
 
+@dataclass(frozen=True)
+class Errors:
+    bases: Mapping[str, tuple[str, ...]]
+    after: str
+
+
+@dataclass(frozen=True)
+class NeededHeader:
+    header: str
+    calls: tuple[str, ...] = ()
+    classes: tuple[str, ...] = ()
+    on_loop: bool = True
+
+    def wanted(self, classes: Collection[str], called: Collection[str]) -> bool:
+        return any(c.startswith(self.classes) for c in classes) or any(c.startswith(self.calls) for c in called)
+
+
 def internal_name(module: str, name: str) -> str:
     return f"_{module.replace('.', '_')}_{name}"
 
@@ -292,6 +311,42 @@ def visiting(rewriter: Transformer) -> FunctionRewrite:
     return lambda func, shadowed: rewriter.visit(func)
 
 
+class Phase(Enum):
+    WRITTEN = auto()
+    NAMED = auto()
+    DECORATED = auto()
+    INCLUDED = auto()
+    FLAGS = auto()
+    ENUMS = auto()
+    TYPED_DICTS = auto()
+    PROGRAMS = auto()
+    MODELS = auto()
+
+
+@dataclass
+class Expansion:
+    errors: Diagnostics
+    libraries: "Libraries"
+    executable: bool = True
+    renames: dict[str, str] = field(default_factory=dict)
+    kept: dict[str, object] = field(default_factory=dict)
+    needs: set[str] = field(default_factory=set)
+    typed_dicts: dict[str, TypedDecl] = field(default_factory=dict)
+    makers: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Stage:
+    phase: Phase
+    run: Callable[[ast.Module, Expansion], object]
+
+
+@dataclass(frozen=True)
+class LiteralCalls:
+    picks: Callable[[ast.expr], bool]
+    displays: frozenset[str] = frozenset()
+
+
 @dataclass(frozen=True)
 class Library:
     name: str
@@ -326,6 +381,24 @@ class Library:
     only_as: Mapping[str, str] = field(default_factory=dict)
     forms: Callable[[Rewriting, ast.Module], Forms] | None = None
     contained: Mapping[str, str] = field(default_factory=dict)
+    class_rules: Mapping[str, ClassRules] = field(default_factory=dict)
+    hidden: Mapping[str, Prim] = field(default_factory=dict)
+    unchanging: tuple[str, ...] = ()
+    errors: Errors | None = None
+    needs: tuple[NeededHeader, ...] = ()
+    main_calls: Mapping[str, str] = field(default_factory=dict)
+    runs_first: tuple[str, ...] = ()
+    rewritten: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    packages: tuple[str, ...] = ()
+    wrapper_mark: Key | None = None
+    generics: Mapping[str, Callable[[Type], Type]] = field(default_factory=dict)
+    runner: str = ""
+    fills: Mapping[str, str] = field(default_factory=dict)
+    stages: tuple[Stage, ...] = ()
+    finish: Callable[[Program, Expansion], None] | None = None
+    serves: Callable[[ast.Module], bool] | None = None
+    literal_calls: Callable[[ast.Module], LiteralCalls] | None = None
+    extends: Mapping[str, object] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -348,6 +421,68 @@ class Libraries:
     @cached_property
     def contained(self) -> Mapping[str, str]:
         return {name: held for library in self.known for name, held in library.contained.items()}
+
+    @cached_property
+    def class_rules(self) -> Mapping[str, ClassRules]:
+        return {name: rules for library in self.known for name, rules in library.class_rules.items()}
+
+    def object_type(self, name: str) -> ClassT:
+        return ClassT(name, self.class_rules.get(name.partition("[")[0], ClassRules()))
+
+    @cached_property
+    def hidden(self) -> Mapping[str, Prim]:
+        return {name: t for library in self.known for name, t in library.hidden.items()}
+
+    @cached_property
+    def unchanging(self) -> frozenset[str]:
+        return frozenset(name for library in self.known for name in library.unchanging)
+
+    @cached_property
+    def exceptions(self) -> Mapping[str, tuple[str, ...]]:
+        given = [library.errors for library in self.known if library.errors is not None]
+        behind = {name: [e.bases for e in given if e.after == name] for name in EXCEPTIONS}
+        table = [part for name, bases in EXCEPTIONS.items() for part in ({name: bases}, *behind[name])]
+        return {name: bases for part in table for name, bases in part.items()}
+
+    def needed(self, classes: Collection[str], called: Collection[str]) -> list[NeededHeader]:
+        return [need for library in self.known for need in library.needs if need.wanted(classes, called)]
+
+    @cached_property
+    def main_calls(self) -> Mapping[str, str]:
+        return {mark: call for library in self.known for mark, call in library.main_calls.items()}
+
+    @cached_property
+    def runs_first(self) -> tuple[str, ...]:
+        return tuple(name for library in self.known for name in library.runs_first)
+
+    @cached_property
+    def rewritten(self) -> Mapping[str, tuple[str, ...]]:
+        return {module: names for library in self.known for module, names in library.rewritten.items()}
+
+    @cached_property
+    def packages(self) -> frozenset[str]:
+        return frozenset((*self.rewritten, *(name for library in self.known for name in library.packages)))
+
+    @cached_property
+    def wrapper_marks(self) -> Mapping[str, str]:
+        marks = (library.wrapper_mark for library in self.known if library.wrapper_mark is not None)
+        return {name: module for module, name in marks}
+
+    @cached_property
+    def generics(self) -> Mapping[str, Callable[[Type], Type]]:
+        return {path: made for library in self.known for path, made in library.generics.items()}
+
+    @cached_property
+    def runner(self) -> str:
+        return next((library.runner for library in self.known if library.runner), "")
+
+    @cached_property
+    def fills(self) -> Mapping[str, str]:
+        return {prefix: shown for library in self.known for prefix, shown in library.fills.items()}
+
+    def named_method(self, name: str) -> str:
+        given = ((shown, name.removeprefix(prefix)) for prefix, shown in self.fills.items() if name.startswith(prefix))
+        return next((shown.format(rest) for shown, rest in given), f"`{name}`")
 
     @cached_property
     def natives(self) -> Natives:
@@ -468,8 +603,38 @@ class Libraries:
         given = (library.calls_into for library in self.known if library.calls_into is not None)
         return next((name for prefix, name in given if function.startswith(prefix)), None)
 
+    def run(self, phase: Phase, tree: ast.Module, expansion: Expansion) -> None:
+        for library in reversed(self.known):
+            for stage in library.stages:
+                if stage.phase is phase:
+                    stage.run(tree, expansion)
+
+    def finish(self, prog: Program, expansion: Expansion) -> None:
+        for library in self.known:
+            if library.finish is not None:
+                library.finish(prog, expansion)
+
+    def serves(self, tree: ast.Module) -> bool:
+        return any(library.serves(tree) for library in self.known if library.serves is not None)
+
+    def literal_calls(self, tree: ast.Module) -> LiteralCalls | None:
+        roots = {found.module.partition(".")[0] for found in imports_in(tree) if found.absolute}
+        given = [(library.name, library.literal_calls) for library in self.known if library.literal_calls is not None]
+        if roots.isdisjoint(name for name, _ in given):
+            return None
+        found = [calls(tree) for _, calls in given]
+        displays = frozenset(name for calls in found for name in calls.displays)
+        return LiteralCalls(lambda func: any(calls.picks(func) for calls in found), displays)
+
+    def extensions(self, name: str) -> tuple[object, ...]:
+        return tuple(library.extends[name] for library in self.known if name in library.extends)
+
+    def starter(self, kept: Collection[str]) -> Callable[[Program], list[str]] | None:
+        return next((lib.entry for lib in self.known if lib.entry is not None and lib.name in kept), None)
+
     def entry(self, prog: Program) -> list[str] | None:
-        return next((lib.entry(prog) for lib in self.known if lib.entry is not None and lib.name in prog.kept), None)
+        start = self.starter(prog.kept)
+        return None if start is None else start(prog)
 
     def rewrites(self, given: Lowering) -> list[FunctionRewrite]:
         return [lib.lower(given) for lib in self.known if lib.lower is not None and lib.name in given.imported]

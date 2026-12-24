@@ -17,6 +17,7 @@ from typethon.middle.types import (
     CoroT,
     DynT,
     EnumT,
+    Exceptions,
     Fields,
     FnT,
     IterT,
@@ -808,7 +809,8 @@ class Program:
     catches: dict[ast.ExceptHandler, tuple[str, ...]]
     exports: list[str] | None
     executable: bool
-    exceptions: dict[str, str] = field(default_factory=dict)
+    exceptions: Exceptions = field(default_factory=lambda: Exceptions({}))
+    runs_first: tuple[str, ...] = (INIT,)
     thrown: dict[ast.Raise, str] = field(default_factory=dict)
     postponed: bool = False
     boxes: dict[ast.expr, DynT] = field(default_factory=dict)

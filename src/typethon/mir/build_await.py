@@ -3,7 +3,7 @@ from dataclasses import replace
 
 from typethon.diagnostics.errors import span_of
 from typethon.middle.program import Intrinsic
-from typethon.middle.types import NONE, CoroT, TaskT
+from typethon.middle.types import NONE, SLEEP, CoroT, TaskT
 from typethon.mir.body import Await, Operand, Place, RefKind
 from typethon.mir.build_places import into, operand_of, temp_place, value_of
 from typethon.mir.build_state import BodyBuilder, moved
@@ -28,7 +28,7 @@ def future_of(b: BodyBuilder, e: ast.expr) -> tuple[Place, Place | None]:
 def future_place(b: BodyBuilder, e: ast.expr) -> Place:
     t = b.prog.types[e]
     if isinstance(t, TaskT):
-        tmp = b.temp(CoroT("$future_join", t.result), e)
+        tmp = b.temp(CoroT("$future_join", t.result, native="Ajoin"), e)
         b.emit_call(Intrinsic.JOIN_OF, [borrowed_task(b, e, t)], Place(tmp), None, span_of(e))
         b.scope.append(tmp)
         return Place(tmp)
@@ -57,7 +57,7 @@ def recursive(b: BodyBuilder, t: CoroT) -> bool:
 def limited(b: BodyBuilder, e: ast.expr) -> tuple[Place, Place]:
     coro, seconds = b.prog.arguments[e] if isinstance(e, ast.Call) else (e, e)
     future = future_place(b, coro)
-    timer = b.temp(CoroT("$future_sleep", NONE), seconds)
+    timer = b.temp(SLEEP, seconds)
     b.emit_call(Intrinsic.SLEEP_OF, [operand_of(b, seconds)], Place(timer), None, span_of(e))
     b.scope.append(timer)
     return future, Place(timer)

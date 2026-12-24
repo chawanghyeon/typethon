@@ -42,16 +42,38 @@ Entry points: the command line, the build backend, and the driver that runs the 
 |---|---|---|
 | `backend.py` | the PEP 517 build backend: wheels and sdists of a project with typethon modules | maturin |
 | `cli.py` | command line | |
-| `driver.py` | runs the stages with one `Diagnostics` that collects each stage's errors, skips a function that failed and, when a stage fails for a class, signature, constant, route or model, runs the stages again without that item and the items that use it, calls the C compiler `CC` names | `rustc_interface`, `rustc_errors::DiagCtxt`, setuptools |
+| `driver.py` | runs the stages, and the stages each library declares at the phase each names, with one `Diagnostics` that collects each stage's errors, skips a function that failed and, when a stage fails for a class, signature, constant, route or model, runs the stages again without that item and the items that use it, calls the C compiler `CC` names | `rustc_interface`, `rustc_errors::DiagCtxt`, setuptools |
 | `items.py` | which top-level item each error belongs to and which items mention the names a failed item defined, so the driver drops a failed item and the items that use it and runs the stages again on the rest | `rustc_errors` poisoned types (`ty::Error`), `rustc_resolve` error recovery |
 | `serve.py` | `typethon serve`: runs the built server, forwards signals to it, and with `--reload` builds and restarts it when a `.py` file changes | uvicorn `Server`, `StatReload` |
 
 ### `libraries/`
 
 One folder per library. A library is a `Library` of `middle/library.py`, listed in `libraries/registry.py`, which only `driver.py` imports; the checker, MIR and the emitter find it by the names it gives.
+`tests/repo/test_core_names.py` fails when a core package names a library, one of its names or its C.
+Deleting a folder and its line in the registry removes the library.
+
+A library rewrites the program before it is validated in the `stages` of its record, each a `Stage` of one `Phase` with a function of the tree and
+the `Expansion`, which holds the diagnostics, the typed result each library kept under its name and what one library needs of another, such as the
+class behind `Any`. The phases stand between the core forms:
+
+| phase | runs after | what needs that place |
+|---|---|---|
+| `WRITTEN` | the files are joined | tests taken out of a served program, `from pydantic import X as Y` read as `X` |
+| `NAMED` | module names are the ones later stages know, and constants in library calls are written out | dataclasses of routes read as models, before decorators are applied |
+| `DECORATED` | decorators are applied | forms that become calls of a library written in typethon |
+| `INCLUDED` | those libraries are in the program | digest functions, then the pattern of `CORSMiddleware`, then JWT and password functions; what they add holds no name for a library module to resolve |
+| `FLAGS` | each `Flag` is a class | `fields` and `astuple` of the dataclasses written so far, before enums lose their classes |
+| `ENUMS` | enum methods are functions | patterns, URL types and the classes of `asyncio` |
+| `TYPED_DICTS` | each `TypedDict` is a class | a model that is also a `TypedDict` refused; locals that tasks share |
+| `PROGRAMS` | the same | tables, connections and web apps, which write models and calls of their own |
+| `MODELS` | coroutine nodes are set | models, then `asdict`, then the class behind `Any` if one of those before needs it |
+
+Within a phase the libraries run from the last line of the registry to the first, so a library stands above the ones that write its calls:
+`sqlmodel` writes calls of `sqlite3` and models, `fastapi` writes models, and all of them write `Any`, so `json` is the first line. After type checking the
+`finish` of each record runs from the first line to the last, as `fastapi` reads the models that `pydantic` finished.
 
 A Python module written in typethon is the file `definitions.py` of its folder, which the `sources` of the record name.
-`string`, `statistics`, `textwrap`, `csv`, `tempfile`, `shutil`, `calendar`, `io`, `fnmatch`, `glob`, `getpass`, `platform` and `zlib`
+`string`, `statistics`, `textwrap`, `tempfile`, `shutil`, `calendar`, `io`, `fnmatch`, `glob`, `getpass`, `platform` and `zlib`
 need no more than that file, so their records stand in `libraries/registry.py`; the folders of the others are below.
 
 | module | stage | modeled on |
@@ -65,11 +87,11 @@ The locks, queues, streams, processes and shared objects of `asyncio`.
 
 | module | stage | modeled on |
 |---|---|---|
-| `libraries/asyncio/library.py` | what `asyncio` gives the compiler | |
+| `libraries/asyncio/library.py` | what `asyncio` gives the compiler: its calls, the headers of the loop they need, the classes that are handles, `asyncio.Task[T]` and `asyncio.run` | |
 | `libraries/asyncio/calls.py` | `asyncio.sleep`, `create_task`, `gather` and `wait_for`: the arguments each takes and the future or task it gives, and the names of `asyncio` refused with what to write | `rustc_hir_typeck::callee` |
 | `libraries/asyncio/queue.py` | `sync_push` and `sync_pop`: their types, and the C of one pair for each item type of a queue: move the item into the block's ring buffer, with the drop of its type for the items left at the end, and out again | |
 | `libraries/asyncio/shared_locals.py` | after `libraries/asyncio/sync.py`: a local list, dict, set or object that a task created in the function also reads (passed to a coroutine that the function goes on using the object after, or read by a nested `async def` that `create_task` runs) as a slot of a hidden module table `AsyncioCellsN`, with a holder count in `AsyncioCountN`; the owner and each task callee (a copy of it, wrapped in `try`/`finally`) hold the slot and release it at the end, the last release clears and recycles it; a method that runs as a task, or that starts one of `self`, is copied the same way as a function that takes the slot as `self`, with each lock, queue or stream field it awaits read into a local first; so every read and write goes through the module-value rules that already let tasks share a module value | Rust `Rc<RefCell<T>>`, Johnsson's lambda lifting |
-| `libraries/asyncio/sync.py` | `asyncio.Lock`, `Event`, `Condition`, `Semaphore`, `BoundedSemaphore`, `Queue`, `QueueFull`, `QueueEmpty` and `timeout` before the web stages: each name written as the class of the prelude it stands for, with the forms of `stream_forms.py` and `loop_forms.py`, `asyncio.timeout(s)` as `AsyncioTimeout(float(s))`, `gather(*[f(x) for x in xs])` as a `gather` of `create_task(f(x))` in a list, and the classes the program names put after the imports | CPython `Lib/asyncio/locks.py`, `queues.py`, `timeouts.py` |
+| `libraries/asyncio/sync.py` | `asyncio.Lock`, `Event`, `Condition`, `Semaphore`, `BoundedSemaphore`, `Queue`, `QueueFull`, `QueueEmpty` and `timeout` before the web stages: each name written as the class of the prelude it stands for, with the forms of `stream_forms.py` and `loop_forms.py`, `asyncio.timeout(s)` as `AsyncioTimeout(float(s))`, `gather(*[f(x) for x in xs])` as a `gather` of `create_task(f(x))` in a list, and the classes the program names put after the imports; `BuiltinErrors` reads `asyncio.CancelledError` and `asyncio.TimeoutError` as the builtin names | CPython `Lib/asyncio/locks.py`, `queues.py`, `timeouts.py` |
 | `libraries/asyncio/prelude.py` | the classes that port `locks.py`, `queues.py` and `timeouts.py` line by line over a few native calls on one shared block, `runtime/aio/sync.h`: its waiter list, its two counters and the items of a queue; a waiter is a future of the loop that a wake-up, a cancel or the end of the wait marks | CPython `Lib/asyncio/locks.py`, `queues.py`, `timeouts.py` |
 | `libraries/asyncio/stream_forms.py` | `asyncio.open_connection`, `asyncio.start_server` and `get_extra_info`, part of the rewrite of `libraries/asyncio/sync.py`: a `start_server` call becomes a nested coroutine that listens and one that accepts, which starts the handler as a task for each connection, and `async with await asyncio.start_server(...) as s` an assignment and an `async with s` | CPython `Lib/asyncio/streams.py` |
 | `libraries/asyncio/loop_forms.py` | `asyncio.get_running_loop`, `loop.add_signal_handler`, whose function and arguments become one function value of the signal, `loop.create_task` as `asyncio.create_task`, and `create_subprocess_exec`, `create_subprocess_shell` and the names of `asyncio.subprocess` | CPython `Lib/asyncio/unix_events.py`, `subprocess.py` |
@@ -108,6 +130,7 @@ The locks, queues, streams, processes and shared objects of `asyncio`.
 
 | module | stage | modeled on |
 |---|---|---|
+| `libraries/contextlib/library.py` | the stage that rewrites the forms of `contextlib` | |
 | `libraries/contextlib/forms.py` | before everything else: `with contextlib.suppress(...)`, `nullcontext`, `closing` and `redirect_stdout` into the `try` each means, and `io.StringIO`, `io.BytesIO` and `TextIO` read as the classes of the `io` library | CPython `Lib/contextlib.py`, `rustc_ast_lowering` |
 
 ### `libraries/dataclasses/`
@@ -126,6 +149,7 @@ The locks, queues, streams, processes and shared objects of `asyncio`.
 
 | module | stage | modeled on |
 |---|---|---|
+| `libraries/csv/library.py` | the definitions of `csv` and the stage that rewrites its readers and writers | |
 | `libraries/csv/forms.py` | before everything else: a `csv` reader over a file into a reader over `f.readlines()`, a `csv` writer and its `writerow`, `writerows` and `writeheader` into `f.write(...)` of the formatted text | `rustc_ast_lowering` |
 
 ### `libraries/datetime/`
@@ -171,7 +195,6 @@ FastAPI apps collected and written as functions, the calls those make to read a 
 | `libraries/fastapi/readers.py` | the C that reads a parameter from the path, query, headers, cookies, body or form into its type, or records the error FastAPI gives | FastAPI `dependencies/utils.py` |
 | `libraries/fastapi/files.py` | the C that guesses a file's type from its name with the tables of the running CPython's `mimetypes`, emitted only for a program that sends a file | CPython `Lib/mimetypes.py` |
 | `libraries/fastapi/main.py` | the table of routes, pages and mounts, one per mounted app, the job that runs one request as a coroutine, and `main` | uvicorn `Server`, starlette `routing.py` |
-| `libraries/fastapi/constant_arguments.py` | before the web and model stages: a module constant named in `Field`, `Query` and the other markers of FastAPI, `StringConstraints` or `conint` and its kin, or as the default of a parameter or a class field, and operators over such constants, written as its value by `resolve/consteval.py`, so those stages read literals only; only for a program that imports `fastapi`, `pydantic` or `sqlmodel` | `rustc_const_eval` |
 | `libraries/fastapi/dataclasses.py` | before `expand_decorators`, in a program with a `FastAPI` app: the standard-library `@dataclass` classes that a route function, a `Depends` function or a `response_model` reaches, through field annotations and bases, read as `pydantic.dataclasses.dataclass` classes by `pydantic_imports.as_model`, and the `BaseModel` and `Field` imports they need; options a model cannot take are rejected | FastAPI `_compat`, pydantic `dataclasses.py` |
 | `libraries/fastapi/collect.py` | a program with `app = FastAPI(...)`: collects the apps (the served one and those it mounts, as a tree of `web_model.WebApp`s with their `Mount`s), their routers, `include_router` calls, route decorators and exception handlers into a `web_model.WebApp` each, one `RouteSpec` per route with its prefixes, tags, dependencies and responses merged as FastAPI merges them, and removes them from the module | FastAPI `routing.py` |
 | `libraries/fastapi/frontend.py` | `app.frontend(...)` and `router.frontend(...)`: two low-priority routes per frontend (the path and what is under it) that call the prelude's `ttw__frontend_response`, a `check_dir` check at start, and the specificity that orders them after every other route | FastAPI `routing.py` `_FrontendRouteGroup` |
@@ -239,19 +262,28 @@ Pydantic models rewritten as classes (pydantic).
 | `libraries/pydantic/computed.py` | the options of `@computed_field(alias=, repr=, return_type=, title=, description=)`, and the docstring that is its description | pydantic `ComputedFieldInfo` |
 | `libraries/pydantic/generics.py` | a generic model's type variables, the fields a child of `Page[int]` or `Page[T]` takes with the type argument in place of the variable, and `TypeVar(bound=BaseModel)` read as a plain type variable | pydantic `_generics.py` |
 | `libraries/pydantic/info.py` | the `info: ValidationInfo` parameter of a `@field_validator`: `info.data["x"]`, `info.data.get("x")` and `"x" in info.data` as reads of the field `x` declared before the checked one, `info.field_name` as the checked field's name, and `info.context` as `None`, so the validator becomes a method of the model | pydantic `ValidationInfo` |
-| `libraries/pydantic/settings.py` | a `BaseSettings` class: the typethon source of the `.env` reader and of the object that gathers a settings model's JSON from the environment variables and the files, the method each class gets that lists its variables, and `Settings(...)` as `Settings.model_validate` of that JSON with the keywords merged over it | pydantic-settings `EnvSettingsSource`, `DotEnvSettingsSource`; python-dotenv `parser.py` |
 | `libraries/pydantic/specs.py` | the `include=` and `exclude=` literals of `model_dump` and `model_dump_json` read into a `DumpSpec` and replaced by its number | pydantic-core `filter.rs` |
 | `libraries/pydantic/type_adapters.py` | `NAME = TypeAdapter(T)` at module level and each call of its `validate_json`, `validate_python`, `dump_json` and `dump_python` into a function of its own over `pydantic_loads` and `pydantic_dumps`, which take the title of an error from the type | pydantic `TypeAdapter` |
 | `libraries/pydantic/source.py` | the checking `__init__` of a model, its validators, `model_copy` and JSON methods, written as source text and parsed, and the helpers that print `ValidationError` as pydantic does | pydantic-core `ValidationError` |
 | `libraries/pydantic/details.py` | in a program that reads `errors()`, `error_count()`, `json()` or `title` of a caught `ValidationError`: the class that holds them, and the calls that record each failed check as JSON beside its line of text, over `runtime/json/details.h` | pydantic-core `ValidationError.errors` |
 | `libraries/pydantic/extra.py` | `extra="allow"`: the hidden field `model_extra` of a model, `__pydantic_extra__` read as it, and the keywords of a call that name no field gathered into it | pydantic `BaseModel.__pydantic_extra__` |
-| `libraries/pydantic/fields.py` | what `Field(...)`, `Annotated[...]` and `model_config` say about a model, read once into plain data | pydantic `FieldInfo`, `ConfigDict` |
+| `libraries/pydantic/fields.py` | what `Field(...)`, `Annotated[...]` and `model_config` say about a model, read once into plain data, and `ModelKind`, a base class for models that another library adds | pydantic `FieldInfo`, `ConfigDict` |
 | `libraries/pydantic/types.py` | `PositiveInt`, `NonNegativeInt` and the other limit aliases, `conint`, `confloat`, `constr`, `conlist` and `conset` read as the plain type and the `Field(...)` limits they stand for, on a model field and on a route parameter, and the same names as the plain type everywhere else | pydantic `types.py`, `annotated_types` |
 | `libraries/pydantic/json_schema.py` | the JSON Schema of each type, field and model, in validation and serialization mode, with the `$ref` names, the `-Input`/`-Output` split of a model whose two schemas differ and the order of keys pydantic gives | pydantic `json_schema.py` |
-| `libraries/pydantic/library.py` | what pydantic gives the compiler: the forms of `EmailStr`, `NameEmail`, `SecretStr` and the URL types in JSON, the tables they and `include=` need, and `tt_model_matches`, the check of a field's `pattern` by the same `tt_regex_search` the JSON reader calls, for a program that builds such a model | pydantic-core `validators/` |
+| `libraries/pydantic/library.py` | what pydantic gives the compiler: its stages, what follows type checking, the tables the C of a model needs, and `tt_model_matches`, the check of a field's `pattern` by the same `tt_regex_search` the JSON reader calls, for a program that builds such a model | pydantic-core `validators/` |
+| `libraries/pydantic/crossing.py` | how the models of a program cross JSON: the forms of `EmailStr`, `NameEmail`, `SecretStr` and the URL types, and the tables they and `include=` need | pydantic-core `validators/` |
 | `libraries/pydantic/dump_specs.py` | the C tables of each `DumpSpec` and the functions that pick the entry a field's name leads to while a model is written | pydantic-core `filter.rs` |
 | `libraries/pydantic/email_tables.py` | the tables `text/email.h` reads, the character classes and lower-case pairs of the running CPython, emitted before `text/email.h` and `text/email_check.h` and only for a program that names `EmailStr` or `NameEmail` | `email-validator` `syntax.py`, `validate_email.py` |
 | `libraries/pydantic/url_types.py` | the constraints of each URL type (schemes, length, default host, port and path, whether it takes several hosts) and the names of the classes that stand for them, read by the JSON stage, the OpenAPI schema and the parameter kinds | pydantic `UrlConstraints` |
+
+### `libraries/pydantic_settings/`
+
+`pydantic_settings`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/pydantic_settings/library.py` | `BaseSettings` as a `ModelKind`, which the record hands to pydantic in `extends` | |
+| `libraries/pydantic_settings/forms.py` | a `BaseSettings` class and its `SettingsConfigDict`: the typethon source of the `.env` reader and of the object that gathers a settings model's JSON from the environment variables and the files, the method each class gets that lists its variables, and `Settings(...)` as `Settings.model_validate` of that JSON with the keywords merged over it | pydantic-settings `EnvSettingsSource`, `DotEnvSettingsSource`; python-dotenv `parser.py` |
 
 ### `libraries/functools/`
 
@@ -336,7 +368,8 @@ Pydantic models rewritten as classes (pydantic).
 
 | module | stage | modeled on |
 |---|---|---|
-| `libraries/os/library.py` | the table of the calls of `os` with their types and C, and its constants | CPython `Modules/posixmodule.c` |
+| `libraries/os/library.py` | what `os` gives the compiler | |
+| `libraries/os/table.py` | the table of the calls of `os` with their types and C, and its constants | CPython `Modules/posixmodule.c` |
 | `libraries/os/rewrite.py` | `os.environ[k]` and `k in os.environ` as calls, and `os.path.join` of more parts as nested calls | `rustc_ast_lowering` |
 | `libraries/os/forms.py` | `os.environ` where a copy of it is read, `os.walk`, `os.scandir`, `os.stat`, `os.lstat`, `os.DirEntry` and `os.stat_result`: each written as the function or class of the typethon source that stands for it, added after the imports of a program that names it; a `for` over `os.walk` whose body reads the list of folders written as a `while` that hands the list back before the next step, so changing it prunes the walk; `onerror=` and a call whose items are not read on the spot refused | CPython `Lib/os.py` `walk`, `Modules/posixmodule.c` |
 
@@ -378,6 +411,7 @@ Pydantic models rewritten as classes (pydantic).
 
 | module | stage | modeled on |
 |---|---|---|
+| `libraries/struct/library.py` | the stage that rewrites the calls of `struct` | |
 | `libraries/struct/forms.py` | `struct.pack`, `unpack`, `unpack_from`, `iter_unpack`, `calcsize` and `Struct` with a format written out: the layout worked out at compile time with CPython's `struct`, and one typed function per format that reads and writes the bytes | CPython `Modules/_struct.c` |
 
 ### `libraries/subprocess/`
@@ -435,6 +469,7 @@ Pydantic models rewritten as classes (pydantic).
 
 | module | stage | modeled on |
 |---|---|---|
+| `libraries/anyio/library.py` | the stage that rewrites `anyio.sleep` | |
 | `libraries/anyio/forms.py` | before everything else: `import anyio` and each `anyio.sleep(...)` written as `asyncio.sleep(...)`, and a refusal that names every other `anyio` name | anyio `_core/_synchronization.py` `sleep` |
 
 ### `libraries/argparse/`
@@ -443,6 +478,7 @@ Pydantic models rewritten as classes (pydantic).
 
 | module | stage | modeled on |
 |---|---|---|
+| `libraries/argparse/library.py` | the stage that reads the parsers | |
 | `libraries/argparse/lower.py` | `import argparse` before the library is added: the parsers read at compile time, each `parse_args`, `error`, `print_help` and `format_help` call rewritten to the generated functions, a field that only some commands require read as given where the program tests the command, `argparse.Namespace` and `argparse.ArgumentTypeError` written as the classes that stand for them | CPython `Lib/argparse.py`, `rustc_ast_lowering` |
 | `libraries/argparse/source.py` | the tables of actions and parsers as typethon source, the help, usage and version texts that CPython's `argparse` formats at 80 columns, one class of typed fields per command line and the function that fills it from what the run-time scan found | CPython `Lib/argparse.py` `_get_formatter`, `Namespace` |
 | `libraries/argparse/collect.py` | the builder statements of each parser (`ArgumentParser`, `add_argument`, groups, subparsers, `set_defaults`), read from literals into real `argparse` objects of the running CPython, so it checks them and fills in their defaults and destinations, and removed from the program | CPython `Lib/argparse.py` |
@@ -506,6 +542,7 @@ Pydantic models rewritten as classes (pydantic).
 
 | module | stage | modeled on |
 |---|---|---|
+| `libraries/sqlmodel/library.py` | the stage that rewrites tables and sessions, and `Field` as a call whose constants are written out | |
 | `libraries/sqlmodel/lower.py` | `from sqlmodel import ...` before `collect_sqlite`: each `SQLModel` class becomes a `BaseModel` without its `table=True` and SQL-only `Field` keywords, the columns of each table are read from its merged fields, and the generated code is put in the module | SQLModel `main.py` `SQLModelMetaclass` |
 | `libraries/sqlmodel/sites.py` | each call that reaches a session, `session.get`, `session.exec`, `session.add`, `session.delete`, `session.refresh`, `create_engine` and `SQLModel.metadata.create_all`, written as a call of the generated functions, and the error for a changed object that is never added; the values a query kept in a variable reads are worked out where it is built | SQLAlchemy `orm/session.py` |
 | `libraries/sqlmodel/query.py` | a `select(Hero).where(...).order_by(...).offset(...).limit(...)` chain as SQL text with `?` marks and the expressions bound to them, worked out at compile time | SQLAlchemy `sql/elements.py` operators, `sql/compiler.py` |
@@ -610,7 +647,7 @@ MIR to C (`rustc_codegen_ssa`, `mypyc/codegen`).
 | `codegen/exceptions.py` | the C of an exception value: its `repr`, `args`, notes, the exceptions a `__cause__` and `__context__` give, the exceptions made without a raise, and the name of each exception class, with `runtime/core/exceptions.h` holding the struct and its chain | CPython `Objects/exceptions.c` |
 | `codegen/c_types.py` | C structs and the helper functions each list, dict, tuple, optional and class type needs | |
 | `codegen/unicode.py` | Unicode property tables read from the running CPython, emitted before the C of `objects/unicode.h` that reads them | |
-| `codegen/headers.py` | the C headers of `runtime/`, one per concern, read by name in the order they are emitted, those of a library's types only for a program whose C names one, as its `Library` says, and the `objects/list.h` and `objects/set.h` templates whose `//// name` sections are instantiated per element type with `$name` values; `server/url.h` (percent decoding, query strings, cookies, route patterns) and `server/http_request.h`, `server/proxy.h`, `server/http.h` and `server/stream.h` (the parser of a request, the scheme and client a trusted proxy forwards, as uvicorn's `ProxyHeadersMiddleware` reads them, the HTTP/1.1 server on the event loop, and the head, chunks and end of an answer sent while its coroutine runs, with the watch for the client that leaves) are emitted, in that order after the loop, only for a program that serves requests, before `server/form.h`, `server/web.h` and `server/webstream.h` (the futures that send the head, a chunk and the end); `text/regex.h` (the backtracking matcher of a pattern's words for `re`, which moves to the second program of a pattern when it has taken more steps than the text has states, and a matcher that follows every path at once for pydantic's `pattern`), `text/re_module.h` (the scan of a string that the `re` prelude calls), `text/re_run_time.h` (a scan with a pattern compiled at run time), and `text/regex_parse.h` and `text/regex_build.h` (the parser and the compiler of a pattern text at run time, which make the words `libraries/re/regex_compile.py` makes and give CPython's messages and positions, within limits on nesting, length and size); `server/weburl.h` parses pydantic's URL types as the `url` crate and pydantic-core do (normalization, punycode hosts, IPv4 and IPv6, pydantic-core's messages) and is emitted after `json/models.h`, only for a program that names a URL type | CPython `Include/`, `Objects/`; Cython `Utility/` |
+| `codegen/headers.py` | the C headers of `runtime/`, one per concern, read by name in the order they are emitted, those of a library named by the library itself and emitted only for a program that uses it, as its `Library` says, and the `objects/list.h` and `objects/set.h` templates whose `//// name` sections are instantiated per element type with `$name` values; `server/url.h` (percent decoding, query strings, cookies, route patterns) and `server/http_request.h`, `server/proxy.h`, `server/http.h` and `server/stream.h` (the parser of a request, the scheme and client a trusted proxy forwards, as uvicorn's `ProxyHeadersMiddleware` reads them, the HTTP/1.1 server on the event loop, and the head, chunks and end of an answer sent while its coroutine runs, with the watch for the client that leaves) are emitted, in that order after the loop, only for a program that serves requests, before `server/form.h`, `server/web.h` and `server/webstream.h` (the futures that send the head, a chunk and the end); `text/regex.h` (the backtracking matcher of a pattern's words for `re`, which moves to the second program of a pattern when it has taken more steps than the text has states, and a matcher that follows every path at once for pydantic's `pattern`), `text/re_module.h` (the scan of a string that the `re` prelude calls), `text/re_run_time.h` (a scan with a pattern compiled at run time), and `text/regex_parse.h` and `text/regex_build.h` (the parser and the compiler of a pattern text at run time, which make the words `libraries/re/regex_compile.py` makes and give CPython's messages and positions, within limits on nesting, length and size); `server/weburl.h` parses pydantic's URL types as the `url` crate and pydantic-core do (normalization, punycode hosts, IPv4 and IPv6, pydantic-core's messages) and is emitted after `json/models.h`, only for a program that names a URL type | CPython `Include/`, `Objects/`; Cython `Utility/` |
 
 ### `lowering/`
 
@@ -681,8 +718,9 @@ Names, constants and the files of a program (`rustc_resolve`, `rustc_const_eval`
 
 | module | stage | modeled on |
 |---|---|---|
+| `resolve/constant_arguments.py` | before the stages of the libraries that read a call at compile time: a module constant named in a call that a library's `literal_calls` picks, as `Field`, `Query` or `conint`, or as the default of a parameter or a class field, and operators over such constants, written as its value by `resolve/consteval.py`, so those stages read literals only; only for a program that imports a library with `literal_calls` | `rustc_const_eval` |
 | `resolve/consteval.py` | module constants and default values, evaluated once at compile time | `rustc_const_eval` |
-| `resolve/project.py` | the files of a program joined into one module before the front end reads it: each import of a project file read in CPython's import order, each file once, with the imports of other modules hoisted to the top, and a missing file, an import cycle that CPython breaks with `ImportError`, a name used in a file that does not define it and a type-only import used at run time rejected | CPython `importlib` `_find_and_load`, rustc's module tree before name resolution |
+| `resolve/project.py` | the files of a program joined into one module before the front end reads it: each import of a project file read in CPython's import order, each file once, with the imports of other modules hoisted to the top, and a missing file, an import cycle that CPython breaks with `ImportError`, a name used in a file that does not define it and a type-only import used at run time rejected; `Project` holds the source and gives each run of the front end its joined tree | CPython `importlib` `_find_and_load`, rustc's module tree before name resolution |
 | `resolve/project_rename.py` | the walk over each file's statements that replaces a name imported from another file, and `mod.name` of an imported module, with the name of the definition, and gives a definition whose name another file also uses a name no source text uses, with the names each function, class and comprehension binds read from `syntax/scopes.py` | `rustc_resolve` |
 | `resolve/resolve.py` | which variable each name refers to: one walk over a stack of comprehension, handler, loop and branch scopes; a name used only inside one `if`, assigned first in each branch, is a variable of its own in each | `rustc_resolve` |
 
@@ -726,14 +764,14 @@ The typed program and the types and tables every later stage reads (`rustc_middl
 | `middle/conversions.py` | builtin conversions such as `int`, `round` and `divmod`: the types each takes, the type it gives and the C that computes it, and `str` methods by name, read by the checker and the emitter | |
 | `middle/contracts.py` | the fix that writes a contract into a signature: `inout[...]` or `own[...]` on a parameter its function changes or keeps, in every class that has the method, `borrow[...]` around a result that is a part of a parameter, and the type of a parameter, a result or a module table written without one | `rustc_borrowck::diagnostics::mutability_errors`, `rustc_hir_analysis` placeholder types |
 | `middle/modes.py` | which functions lend a part of a module value, learned from the errors of the checks; it also finds the functions that lack `-> borrow[T]`, for the error that writes it | Rust lifetime elision |
-| `middle/library.py` | what a library gives the compiler, as data: its typed C functions, the calls whose C it writes from their types, the functions, methods and types it adds, the distinct types it declares over a builtin type (`Distinct`), the names a program imports from it and how the program's uses of them are written alike, the constants and the module handles such as a logger, the rewrite of a function that uses it, the C headers its types need and the C its programs start with; for a module written in typethon, the file that holds its definitions, which definition a call picks for its arguments, the names that work in one form only and its `Forms`, which rewrite the program's calls, annotations and decorated functions through `Rewriting`; `Site`, what such a check may ask the checker; and `Libraries`, the table the driver hands to the checker and the emitter | mypy `plugin.py`, mypyc `irbuild/specialize.py` |
+| `middle/library.py` | what a library gives the compiler, as data: its typed C functions, the calls whose C it writes from their types, the functions, methods and types it adds, the distinct types it declares over a builtin type (`Distinct`), the names a program imports from it and how the program's uses of them are written alike, the constants and the module handles such as a logger, the rewrite of a function that uses it, the C headers its types and calls need (`NeededHeader`) and the C its programs start with, the exceptions it adds and where they stand in the table (`Errors`), which classes of its source are handles shared freely or lend what they were given (`ClassRules`) and the types only its own source names; the `Stage`s it runs before validation, each in a `Phase`, over the `Expansion` they share, what it does after type checking, whether a program is one it serves, the modules whose imports its stages take out, the calls whose constants are written out (`LiteralCalls`) and what it adds to another library; for a module written in typethon, the file that holds its definitions, which definition a call picks for its arguments, the names that work in one form only and its `Forms`, which rewrite the program's calls, annotations and decorated functions through `Rewriting`; `Site`, what such a check may ask the checker; and `Libraries`, the table the driver hands to the checker and the emitter | mypy `plugin.py`, mypyc `irbuild/specialize.py` |
 | `middle/natives.py` | typed C functions the compiler's own typethon source calls by name, with the types each takes and gives and the headers it needs, the indenting of its lines, and the parsing of that source into nodes placed at the code it stands for | `rustc_codegen_ssa::mir::intrinsic` |
 | `middle/special.py` | the special methods a class may define, their parameter counts and result types, and which classes show, compare and order by a method of their own, read by the checker, the builder and the emitter | CPython data model |
 | `middle/program.py` | the typed program: functions, classes and side tables, with the bindings `resolve/resolve.py` and the keys `lowering/lower.py` fill | `rustc_middle::ty` |
 | `middle/format_spec.py` | f-string format specs, parsed once for checking and emitting | CPython `Python/formatter_unicode.c` |
 | `middle/version.py` | the version of the running CPython as one number | |
 | `middle/typed_keys.py` | the keys of a TypedDict and the names of the methods `expand/typed_dicts.py` writes for them | |
-| `middle/types.py` | type model and the exception hierarchy; `LitT` and `NewT` are `Prim`s that compare equal to their base, so every stage below the checker sees `str` or `int`, `NeverT`, the result of a function that never returns, compares equal to `None` in the same way, and `refined_slot` is where the checker keeps the values and the distinct type; an `OpaqueT` is a type a library declares, whose `OpaqueRules` give its operators, comparisons, conversions, attributes, format spec and JSON as data | TypeScript literal types, mypy `NewType` |
+| `middle/types.py` | type model and the exception hierarchy; `LitT` and `NewT` are `Prim`s that compare equal to their base, so every stage below the checker sees `str` or `int`, `NeverT`, the result of a function that never returns, compares equal to `None` in the same way, and `refined_slot` is where the checker keeps the values and the distinct type; an `OpaqueT` is a type a library declares, whose `OpaqueRules` give its operators, comparisons, conversions, attributes, format spec and JSON as data; a `ClassT` carries the `ClassRules` its library gave it and a `CoroT` the C future it is, and `Exceptions` joins the exceptions of the language and the libraries with those of the program | TypeScript literal types, mypy `NewType` |
 
 ### `syntax/`
 
@@ -741,7 +779,7 @@ Helpers over the syntax tree (`rustc_ast`).
 
 | module | stage | modeled on |
 |---|---|---|
-| `syntax/walk.py` | `walk`, `children`, `copied`, `Visitor` and `Transformer`: `ast.walk`, `ast.iter_child_nodes`, `copy.deepcopy`, `ast.NodeVisitor` and `ast.NodeTransformer` with the fields that hold nodes and the method of each node class looked up once per class | CPython `Lib/ast.py` |
+| `syntax/walk.py` | `walk`, `children`, `copied`, `Visitor` and `Transformer`: `ast.walk`, `ast.iter_child_nodes`, `copy.deepcopy`, `ast.NodeVisitor` and `ast.NodeTransformer` with the fields that hold nodes and the method of each node class looked up once per class; `Written`, the mark of a node that stands for code of the program, which a copy shares | CPython `Lib/ast.py` |
 | `syntax/scopes.py` | which names a function, lambda, class or comprehension binds and how (parameter, assignment, `:=` in a comprehension, `del`, handler, `match` capture, definition, loop target), as a table of scopes built in one walk; which scope a name read in one refers to; and the visitors that rename or hide names by scope | CPython `Python/symtable.c` |
 | `syntax/contracts.py` | the contract written in an annotation, `inout[T]` or `own[T]` of a parameter and `borrow[T]` of a result, and the type inside it; the only reader of a written contract, which takes `borrow` off each result before the other stages read it | `rustc_ast::ast::BindingMode` |
 | `syntax/annotation_parts.py` | the parts of a written annotation: the name a subscript is of, the type and the metadata inside `Annotated[...]`, which only this module unwraps, the members of a union and their source text in the order written | `rustc_ast::util` |

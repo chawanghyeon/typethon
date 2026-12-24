@@ -1,14 +1,38 @@
+import ast
+
 from typethon.codegen.headers import header
 from typethon.libraries.fastapi.answers import EMITTERS
 from typethon.libraries.fastapi.calls import check_of, encode
+from typethon.libraries.fastapi.collect import collect_web, finds_app
+from typethon.libraries.fastapi.dataclasses import routed_dataclasses
 from typethon.libraries.fastapi.files import mime_function
 from typethon.libraries.fastapi.handlers import HANDLER
-from typethon.libraries.fastapi.main import web_main
+from typethon.libraries.fastapi.main import LIFESPAN, web_main
 from typethon.libraries.fastapi.natives import NATIVES
+from typethon.libraries.fastapi.origin import lower_origins
+from typethon.libraries.fastapi.params import MARKERS, unit_of
+from typethon.libraries.fastapi.testclient import drop_tests
 from typethon.libraries.fastapi.web_model import WebServer
-from typethon.middle.library import Derived, Emitted, Library, Support, Variant
+from typethon.libraries.json.crossing import crossing
+from typethon.libraries.json.forms import ANY
+from typethon.libraries.pydantic.finish import check_schema_names
+from typethon.libraries.pydantic.rewrite import GIVEN_FIELDS
+from typethon.middle.library import (
+    Derived,
+    Emitted,
+    Expansion,
+    Library,
+    LiteralCalls,
+    Phase,
+    Stage,
+    Support,
+    Variant,
+)
 from typethon.middle.natives import PREFIX
+from typethon.middle.program import Program
+from typethon.middle.types import ClassRules
 
+NAME = "fastapi"
 HTTP = ("server/url.h", "server/http_request.h", "server/proxy.h", "server/http.h", "server/stream.h")
 WEB = ("server/form.h", "server/web.h", "server/websocket.h", "server/webstream.h", "server/sse.h", "server/web_main.h")
 SEND = "server/send.h"
@@ -22,8 +46,39 @@ def support(emitted: Emitted) -> Support:
     return Support([*map(header, (*HTTP, *WEB)), *files])
 
 
+def is_app(tree: ast.Module) -> bool:
+    return finds_app(tree, unit_of(tree))
+
+
+def without_tests(tree: ast.Module, expansion: Expansion) -> None:
+    if is_app(tree):
+        drop_tests(tree)
+
+
+def parameter_markers(tree: ast.Module) -> LiteralCalls:
+    imports = unit_of(tree).imports
+    return LiteralCalls(lambda func: imports.web_name(func) in MARKERS, frozenset(("openapi_examples",)))
+
+
+def collect(tree: ast.Module, expansion: Expansion) -> None:
+    server = collect_web(tree, expansion.errors, expansion.libraries, expansion.renames)
+    if server is None:
+        return
+    expansion.kept[NAME] = server
+    expansion.needs.add(ANY)
+    if any(s.flags.exclude_unset for s in server.specs):
+        expansion.needs.add(GIVEN_FIELDS)
+
+
+def finish(prog: Program, expansion: Expansion) -> None:
+    server = expansion.kept.get(NAME)
+    if isinstance(server, WebServer):
+        crossing(prog).drops_defaults |= any(s.flags.exclude_defaults for s in server.specs)
+        check_schema_names(prog, expansion.errors)
+
+
 LIBRARY = Library(
-    "fastapi",
+    NAME,
     natives=NATIVES,
     derived={f"web_{kind}": Derived(emit, check_of(kind), runs=True) for kind, emit in EMITTERS.items()},
     functions={f"{PREFIX}web_encode": encode},
@@ -31,4 +86,17 @@ LIBRARY = Library(
     calls_into=(HANDLER, "FastAPI"),
     support=support,
     entry=web_main,
+    class_rules={"WebSocket": ClassRules(handle=True)},
+    runs_first=(LIFESPAN,),
+    rewritten={NAME: ()},
+    packages=("starlette", "uvicorn"),
+    stages=(
+        Stage(Phase.WRITTEN, without_tests),
+        Stage(Phase.NAMED, lambda tree, given: routed_dataclasses(tree, given.errors)),
+        Stage(Phase.INCLUDED, lambda tree, given: lower_origins(tree, given.errors)),
+        Stage(Phase.PROGRAMS, collect),
+    ),
+    finish=finish,
+    serves=is_app,
+    literal_calls=parameter_markers,
 )

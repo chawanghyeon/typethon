@@ -6,7 +6,6 @@ from typethon.middle.program import Var
 from typethon.middle.types import (
     CATCH_ALL,
     EXCEPTION,
-    EXCEPTIONS,
     INT,
     KEY_KINDS,
     STR,
@@ -78,12 +77,12 @@ def caught_variable(cx: FnCtxt, handler: ast.ExceptHandler, name: str) -> Var:
                 f"`{name}` may be a `{sub}`, whose `{changed}` typethon cannot call through `{errors[0]}` yet",
                 help_only(f"catch `{sub}` in a handler of its own"),
             )
-    return Var(Kind.BORROW, ClassT(errors[0]), name)
+    return Var(Kind.BORROW, cx.libraries.object_type(errors[0]), name)
 
 
 def known_exception(cx: FnCtxt, node: ast.AST, name: str) -> None:
-    if name not in EXCEPTIONS and name not in cx.exceptions and name != CATCH_ALL:
-        names = ", ".join(EXCEPTIONS)
+    if not cx.exceptions.holds(name) and name != CATCH_ALL:
+        names = ", ".join(cx.exceptions.known)
         raise error_at(
             node,
             Code.INVALID_RAISE,

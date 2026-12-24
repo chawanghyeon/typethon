@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Container
 from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
@@ -84,22 +85,22 @@ def written_members(ann: ast.expr | None) -> tuple[str, ...]:
     return tuple(tree_text(m) for m in present_members(ann))
 
 
-def immutable(annotation: ast.expr) -> bool:
+def immutable(annotation: ast.expr, unchanging: Container[str] = ()) -> bool:
     if isinstance(annotation, ast.Constant):
         return annotation.value is None or annotation.value is Ellipsis
     if isinstance(annotation, ast.Name):
-        return annotation.id in ("int", "float", "bool", "str", "Decimal", "UUID", "EmailStr")
+        return annotation.id in ("int", "float", "bool", "str") or annotation.id in unchanging
     parts = union_parts(annotation)
     if parts is not None:
-        return all(immutable(p) for p in parts)
+        return all(immutable(p, unchanging) for p in parts)
     if isinstance(annotation, ast.Subscript) and generic_name(annotation) in ("Optional", "tuple"):
-        return all(immutable(p) for p in subscripts(annotation))
+        return all(immutable(p, unchanging) for p in subscripts(annotation))
     return False
 
 
-def parameter_type(annotation: ast.expr) -> str:
+def parameter_type(annotation: ast.expr, unchanging: Container[str] = ()) -> str:
     text = tree_text(annotation)
-    return text if immutable(annotation) else f"own[{text}]"
+    return text if immutable(annotation, unchanging) else f"own[{text}]"
 
 
 def displayed(e: ast.expr) -> str:

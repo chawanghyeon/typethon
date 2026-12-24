@@ -1,9 +1,6 @@
 import ast
 
-from typethon.libraries.pydantic.fields import (
-    ModelDecl,
-)
-from typethon.libraries.pydantic.settings import SETTINGS_SUPPORT
+from typethon.libraries.pydantic.fields import ModelDecl, ModelKind
 from typethon.libraries.pydantic.source import (
     helper_functions,
     support,
@@ -18,7 +15,6 @@ from typethon.syntax.astutil import (
 )
 from typethon.syntax.walk import walk
 
-SETTINGS_IMPORTS = ("os", "json")
 SUPPORT_IMPORTS = (
     ("dataclasses", "dataclass"),
     ("typethon", "inout"),
@@ -55,16 +51,16 @@ def support_anchor(tree: ast.Module, decls: dict[str, ModelDecl], adapters: dict
     return models[0] if models else next((a.node for a in adapters.values()), None)
 
 
-def add_support(tree: ast.Module, first: ast.stmt, used: set[str], settings: bool) -> None:
+def add_support(tree: ast.Module, first: ast.stmt, used: set[str], kinds: list[ModelKind]) -> None:
     at = tree.body.index(first)
     made = ast.parse(VALIDATION_ERROR).body
     tree.body[at:at] = [relocated(n, first) for n in [*made, *helper_functions(first)]]
     imports: list[ast.stmt] = [ast.ImportFrom(module, [ast.alias(name)], 0) for module, name in SUPPORT_IMPORTS]
     if "model_copy" in used:
         imports.append(ast.Import([ast.alias("copy")]))
-    if settings:
-        tree.body[at:at] = support(SETTINGS_SUPPORT, first)
-        imports += [ast.Import([ast.alias(name)]) for name in SETTINGS_IMPORTS]
+    for kind in kinds:
+        tree.body[at:at] = support(kind.support, first)
+        imports += [ast.Import([ast.alias(name)]) for name in kind.imports]
     start = insert_at(tree)
     anchor = tree.body[start] if start < len(tree.body) else first
     insert_located(tree, start, imports, anchor)

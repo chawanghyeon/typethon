@@ -18,6 +18,7 @@ from typethon.libraries.pydantic.fields import (
     DIGIT_KEYS,
     SERIALIZE,
     SIZED,
+    UNCHANGING,
     FieldDecl,
     ModelDecl,
     Validator,
@@ -84,6 +85,7 @@ CHECK_ADVICE = "check the value in a `field_validator`"
 LENGTH_KEYS = ("min_length", "max_length")
 GIVEN = "model_given"
 KEY = "model_key_"
+FILL_FIELD, FILL_GIVEN = "model_with_", "model_updated"
 NATIVES = {"model_matches": (Native((INT, STR), BOOL, "tt_model_matches"),), **DETAILS}
 SET_FIELD = "model_set"
 S = TypeVar("S", bound=ast.stmt)
@@ -463,7 +465,7 @@ def statements(lines: list[str], at: ast.AST) -> list[ast.stmt]:
 
 def init_function(decl: ModelDecl, raw: bool = False) -> ast.FunctionDef:
     decl = replace(decl, fields=[replace(f, keyed=takes_keys(decl, f)) for f in decl.fields])
-    listed = [f"{f.name}: {parameter_type(f.annotation)}" for f in decl.fields]
+    listed = [f"{f.name}: {parameter_type(f.annotation, UNCHANGING)}" for f in decl.fields]
     listed += [extra_parameter()] if allows(decl) else []
     words = flag_words(GIVEN, len(decl.fields)) if needs_given(decl) else []
     given = [*(f"{word}: int = -1" for word in words), *key_parameters(decl)]
@@ -517,7 +519,7 @@ def setter_text(decl: ModelDecl, f: FieldDecl, index: int) -> str:
     checks = [f"_ok_{name} = True" for name in reads]
     lines = field_lines(decl, replace(f, alias=None, choices=()), index)
     checks += [re.sub(rf"self\.{f.name}\b", "_new", line) for line in lines]
-    head = f"def {ASSIGN_SETTER}{f.name}(self: inout[Self], value: {parameter_type(f.annotation)}) -> None:"
+    head = f"def {ASSIGN_SETTER}{f.name}(self: inout[Self], value: {parameter_type(f.annotation, UNCHANGING)}) -> None:"
     body = [f"_new: {tree_text(f.annotation)} = value", "_errors: list[str] = []", *checks]
     body += ["if _errors:", f"    _model_failed({title!r}, _errors)", f"self.{f.name} = _new"]
     return "\n".join([head, *indented(body)])
@@ -573,7 +575,7 @@ def update_lines(decl: ModelDecl) -> list[str]:
 
 
 def updated_text(decl: ModelDecl) -> str:
-    head = "def model_updated(self: own[Self], update: JsonValue) -> Self:"
+    head = f"def {FILL_GIVEN}(self: own[Self], update: JsonValue) -> Self:"
     return "\n".join([head, *update_lines(decl), "    return self"])
 
 
@@ -593,7 +595,7 @@ def json_functions(decl: ModelDecl, used: set[str], diverges: bool) -> list[str]
         texts.append(DUMP_MODEL.replace("MODE", mode).replace("PYTHON", "" if diverges else PYTHON_FLAG))
     if "model_validate" in used:
         texts.append(VALIDATE_MODEL)
-    if "model_updated" in used:
+    if FILL_GIVEN in used:
         texts.append(updated_text(decl))
     if "sqlmodel_update" in used:
         texts.append(sqlmodel_update_text(decl))
@@ -605,12 +607,12 @@ def scalar_container(annotation: ast.expr) -> bool:
     return (
         isinstance(core, ast.Subscript)
         and generic_name(core) in ("list", "set", "dict")
-        and all(immutable(p) for p in subscripts(core))
+        and all(immutable(p, UNCHANGING) for p in subscripts(core))
     )
 
 
 def shares(f: FieldDecl, mutated: Container[str]) -> bool:
-    return not immutable(f.annotation) and not (scalar_container(f.annotation) and f.name not in mutated)
+    return not immutable(f.annotation, UNCHANGING) and not (scalar_container(f.annotation) and f.name not in mutated)
 
 
 def method_functions(
@@ -630,8 +632,8 @@ def method_functions(
         texts.append("def model_copy(self, *, deep: bool = False) -> Self:\n    return copy.deepcopy(self)")
     for i, f in enumerate(decl.fields):
         if f.name in updates:
-            value = parameter_type(f.annotation)
-            head = f"def model_with_{f.name}(self: own[Self], value: {value}) -> Self:"
+            value = parameter_type(f.annotation, UNCHANGING)
+            head = f"def {FILL_FIELD}{f.name}(self: own[Self], value: {value}) -> Self:"
             seen = f"    {marking(i)}\n" if decl.tracked else ""
             texts.append(f"{head}\n    self.{f.name} = value\n{seen}    return self")
     if "model_dump_json" in used:

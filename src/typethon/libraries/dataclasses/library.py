@@ -2,8 +2,10 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.libraries.dataclasses.asdict import HIDDEN
-from typethon.middle.library import Library, Site
+from typethon.libraries.dataclasses.asdict import HIDDEN, lower_asdict
+from typethon.libraries.dataclasses.functions import FUNCTIONS, lower_dataclass_functions
+from typethon.libraries.json.forms import ANY
+from typethon.middle.library import Expansion, Library, Phase, Site, Stage
 from typethon.middle.natives import PREFIX
 from typethon.middle.types import (
     BOOL,
@@ -46,7 +48,7 @@ def container_problem(t: Type, site: Site, seen: tuple[str, ...]) -> str | None:
 
 
 def class_problem(t: ClassT, site: Site, seen: tuple[str, ...]) -> str | None:
-    if site.is_model(t.name):
+    if site.maker(t.name) == "pydantic":
         return f"`{t.name}` is a pydantic model, and `asdict` raises TypeError for it; use `model_dump()`"
     fields = site.dataclass_fields(t.name)
     if fields is None:
@@ -166,6 +168,11 @@ def replace(site: Site, e: ast.Call, expected: Type | None) -> Type:
     return site.call_instead(e, owner, [], keywords)
 
 
+def write_asdict(tree: ast.Module, expansion: Expansion) -> None:
+    if lower_asdict(tree, expansion.errors):
+        expansion.needs.add(ANY)
+
+
 LIBRARY = Library(
     "dataclasses",
     functions={
@@ -175,4 +182,9 @@ LIBRARY = Library(
         f"{HIDDEN}is_dataclass": is_dataclass,
         f"{HIDDEN}asdict": asdict,
     },
+    rewritten={"dataclasses": FUNCTIONS},
+    stages=(
+        Stage(Phase.FLAGS, lambda tree, given: lower_dataclass_functions(tree, given.errors)),
+        Stage(Phase.MODELS, write_asdict),
+    ),
 )

@@ -1,13 +1,17 @@
 import ast
 import copy
 import re
+from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
+from typethon.libraries.decimal.library import LIBRARY as DECIMAL
+from typethon.libraries.pydantic.email_tables import EMAIL
 from typethon.libraries.pydantic.types import expand, joined, nullable_member
+from typethon.libraries.uuid.library import LIBRARY as UUID
 from typethon.syntax.annotation_parts import annotated_parts
 from typethon.syntax.astutil import (
     field_name,
@@ -92,17 +96,9 @@ REFUSED_CONFIG = {
 }
 RENAMED_CONFIG = {"validate_by_name": "populate_by_name"}
 ASSIGN_SETTER = "__set_"
+UNCHANGING = (*DECIMAL.unchanging, *UUID.unchanging, EMAIL.label)
 HOOK_NAMES = ("AfterValidator", "BeforeValidator", "PlainSerializer")
 STRING_KEYS = ("min_length", "max_length", "pattern", "strip_whitespace")
-SETTINGS_KEYS = ("env_prefix", "env_file", "env_file_encoding", "case_sensitive", "env_ignore_empty")
-SETTINGS_REJECTED = {
-    "env_nested_delimiter": "splits one variable into the fields of a nested model; give the value as JSON",
-    "secrets_dir": "reads files of a folder as values, which typethon does not do",
-    "env_parse_none_str": "turns a text into `None`, which typethon does not do",
-    "env_parse_enums": "parses enum names, which typethon does not do",
-    "nested_model_default_partial_update": "merges a nested default, which typethon does not do",
-    "settings_customise_sources": "chooses the sources of a field, which typethon does not do",
-}
 ALIAS_GENERATORS = ("to_camel", "to_pascal", "to_snake")
 
 
@@ -187,11 +183,9 @@ class Config:
     arbitrary_types_allowed: bool = False
     val_json_bytes: str = "utf8"
     ser_json_bytes: str = "utf8"
-    settings: bool = False
-    env_prefix: str = ""
-    env_files: tuple[str, ...] = ()
-    case_sensitive: bool = False
-    env_ignore_empty: bool = False
+
+    def takes(self, key: str, value: ast.expr) -> bool:
+        return False
 
 
 @dataclass
@@ -242,6 +236,7 @@ class ModelDecl:
     whole: SerializerDecl | None = None
     detailed: bool = False
     shares: bool = False
+    kind: "ModelKind | None" = None
 
     @property
     def name(self) -> str:
@@ -249,6 +244,47 @@ class ModelDecl:
 
     def by_name(self, name: str) -> FieldDecl | None:
         return next((f for f in self.fields if f.name == name), None)
+
+
+FieldOf = Callable[[ast.keyword], FieldDecl]
+Fitted = Callable[[ast.expr, FieldDecl], ast.expr]
+
+
+@dataclass(frozen=True)
+class ModelKind:
+    module: str
+    provides: tuple[str, ...]
+    base: str
+    options: str
+    config: Callable[[], Config]
+    call: Callable[[ast.Call, ModelDecl, FieldOf, Fitted], ast.expr]
+    methods: Callable[[ModelDecl, Container[str]], list[ast.FunctionDef]]
+    support: str
+    imports: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ModelKinds:
+    added: tuple[ModelKind, ...] = ()
+
+    @property
+    def roots(self) -> tuple[str, ...]:
+        return ("BaseModel", "RootModel", *(kind.base for kind in self.added))
+
+    @property
+    def modules(self) -> tuple[str, ...]:
+        return ("pydantic", *(kind.module for kind in self.added))
+
+    @property
+    def options(self) -> tuple[str, ...]:
+        return ("ConfigDict", *(kind.options for kind in self.added))
+
+    def named(self, base: str | None) -> ModelKind | None:
+        return next((kind for kind in self.added if kind.base == base), None)
+
+    def used(self, decls: Iterable[ModelDecl]) -> list[ModelKind]:
+        found = [decl.kind for decl in decls]
+        return [kind for kind in self.added if any(kind is other for other in found)]
 
 
 def parsed_expression(text: str, at: ast.AST) -> ast.expr:
@@ -499,8 +535,8 @@ def to_snake(camel: str) -> str:
 GENERATORS = {"to_camel": to_camel, "to_pascal": to_pascal, "to_snake": to_snake}
 
 
-def config_items(value: ast.expr) -> dict[str, ast.expr]:
-    if isinstance(value, ast.Call) and named(value.func, ("ConfigDict", "SettingsConfigDict")) and not value.args:
+def config_items(value: ast.expr, makers: Container[str]) -> dict[str, ast.expr]:
+    if isinstance(value, ast.Call) and named(value.func, makers) and not value.args:
         items = keyword_items(value.keywords)
         if items is not None:
             return items
@@ -528,46 +564,6 @@ def schema_extra(value: ast.expr) -> dict[str, object]:
     return text_keyed(value, found, "`json_schema_extra` is a dict of literals, known at compile time")
 
 
-def env_files(value: ast.expr) -> tuple[str, ...]:
-    text = string_literal(value)
-    if text is not None:
-        return (text,)
-    if isinstance(value, ast.Constant) and value.value is None:
-        return ()
-    names = [string_literal(e) for e in value.elts] if isinstance(value, ast.Tuple | ast.List) else [None]
-    if None in names:
-        message = "`env_file` is a text or a tuple of texts, known when the program is compiled"
-        raise error_at(value, Code.INVALID_ARGUMENT_TYPE, message)
-    return tuple(n for n in names if n is not None)
-
-
-def set_settings(config: Config, key: str, value: ast.expr) -> None:
-    if key == "env_prefix":
-        text = string_literal(value)
-        if text is None:
-            raise error_at(
-                value, Code.INVALID_ARGUMENT_TYPE, "`env_prefix` is a text, known when the program is compiled"
-            )
-        config.env_prefix = text
-    elif key == "env_file":
-        config.env_files = env_files(value)
-    elif key == "env_file_encoding":
-        if string_literal(value) not in ("utf-8", "utf8", "UTF-8"):
-            raise error_at(value, Code.UNSUPPORTED_SYNTAX, "`env_file_encoding` is `utf-8`, the text typethon reads")
-    else:
-        setattr(config, key, flag_value(value, key))
-
-
-def set_settings_key(config: Config, key: str, value: ast.expr) -> bool:
-    if not config.settings:
-        return False
-    if key in SETTINGS_REJECTED:
-        raise error_at(value, Code.UNSUPPORTED_SYNTAX, f"`{key}` {SETTINGS_REJECTED[key]}")
-    if key in SETTINGS_KEYS:
-        set_settings(config, key, value)
-    return key in SETTINGS_KEYS
-
-
 def string_length(value: ast.expr, key: str) -> int:
     found = value.value if isinstance(value, ast.Constant) else None
     if not isinstance(found, int) or isinstance(found, bool) or found < 0:
@@ -579,7 +575,7 @@ def string_length(value: ast.expr, key: str) -> int:
 
 def set_config(config: Config, key: str, value: ast.expr) -> None:
     key = RENAMED_CONFIG.get(key, key)
-    if set_settings_key(config, key, value):
+    if config.takes(key, value):
         return
     if key in REFUSED_CONFIG:
         raise error_at(value, Code.UNSUPPORTED_SYNTAX, f"`{key}` {REFUSED_CONFIG[key]}")

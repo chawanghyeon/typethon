@@ -7,7 +7,7 @@ from typethon.diagnostics.errors import CompileError, Diagnostics, already_named
 from typethon.lowering.lower import Lowered
 from typethon.middle.program import INIT, Class, FnDef, Fresh, Func, Program, field_local, public
 from typethon.middle.special import SPECIAL
-from typethon.middle.types import AsyncIterT, ClassT, FrozenSetT, Kind, VarTupleT
+from typethon.middle.types import AsyncIterT, FrozenSetT, Kind, VarTupleT
 from typethon.resolve.resolve import (
     Resolved,
     defined_before,
@@ -108,6 +108,7 @@ def checked_program(cx: FnCtxt) -> Program:
         exports=cx.module.exports,
         executable=cx.module.executable,
         exceptions=cx.exceptions,
+        runs_first=(INIT, *cx.libraries.runs_first),
         thrown=cx.thrown,
         postponed=cx.module.postponed,
         boxes=cx.boxes,
@@ -344,7 +345,7 @@ def check_body(cx: FnCtxt, func: Func) -> None:
     cx.type_args = func.type_args
     if func.patterns and func.template is None:
         iterable_uses(func)
-    cx.self_type = ClassT(func.owner) if func.owner else None
+    cx.self_type = cx.libraries.object_type(func.owner) if func.owner else None
     cx.loops = 0
     cx.handling = 0
     cx.partial, cx.displays, cx.nones = {}, {}, {}

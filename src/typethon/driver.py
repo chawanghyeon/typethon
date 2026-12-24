@@ -33,56 +33,23 @@ from typethon.expand.flag_lower import lower_flags
 from typethon.expand.module_names import expand_module_names
 from typethon.expand.typed_dicts import lower_typed_dicts
 from typethon.items import Items
-from typethon.libraries.anyio.forms import lower_anyio
-from typethon.libraries.argparse.lower import lower_argparse
-from typethon.libraries.asyncio.shared_locals import share_locals
-from typethon.libraries.asyncio.sync import collect_sync
-from typethon.libraries.auth.hashing import expand_imports
-from typethon.libraries.auth.imports import lower_auth
-from typethon.libraries.contextlib.forms import lower_context_forms
-from typethon.libraries.csv.forms import lower_csv
-from typethon.libraries.dataclasses.asdict import lower_asdict
-from typethon.libraries.dataclasses.functions import lower_dataclass_functions
-from typethon.libraries.fastapi.collect import collect_web, finds_app
-from typethon.libraries.fastapi.constant_arguments import fold_constant_arguments
-from typethon.libraries.fastapi.dataclasses import routed_dataclasses
-from typethon.libraries.fastapi.origin import lower_origins
-from typethon.libraries.fastapi.params import unit_of
-from typethon.libraries.fastapi.testclient import drop_tests
-from typethon.libraries.functools.ordering import lower_total_ordering
-from typethon.libraries.http.client import collect_http
-from typethon.libraries.json.crossing import crossing
-from typethon.libraries.json.forms import lower_json
-from typethon.libraries.os.forms import lower_os
-from typethon.libraries.pathlib.forms import lower_paths
-from typethon.libraries.pydantic.email_prelude import lower_emails
-from typethon.libraries.pydantic.finish import check_schema_names, finish_models
-from typethon.libraries.pydantic.imports import refuse_typed_dicts, unalias_pydantic
-from typethon.libraries.pydantic.rewrite import lower_models
-from typethon.libraries.pydantic.schemas import fill_schemas
-from typethon.libraries.pydantic.url_prelude import lower_urls
-from typethon.libraries.random.objects import lower_random
-from typethon.libraries.re.module import lower_re
 from typethon.libraries.registry import LIBRARIES
-from typethon.libraries.signal.forms import lower_signals
-from typethon.libraries.sqlite3.forms import collect_sqlite
-from typethon.libraries.sqlmodel.lower import lower_sqlmodel
-from typethon.libraries.struct.forms import lower_struct
 from typethon.lowering.keywords import lower_keywords
 from typethon.lowering.lower import functions, lower_module
 from typethon.lowering.stores import Stores
 from typethon.lowering.unpacking import reads_among
 from typethon.lowering.walks import walk_parameters
+from typethon.middle.library import Expansion, Phase
 from typethon.middle.modes import Modes
 from typethon.middle.program import Fresh, Program
-from typethon.middle.typed_keys import TypedDecl
 from typethon.mir.body import Body, show_body
 from typethon.mir.build import build as build_mir
 from typethon.mir.check_bodies import check_borrows
 from typethon.mir.copies import implicit_copies
 from typethon.mir.drops import elaborate_drops
 from typethon.mir.ranges import remove_proved_checks
-from typethon.resolve.project import Joined, Origin, Reading, join, module_origin, parse, restored_c
+from typethon.resolve.constant_arguments import fold_constant_arguments
+from typethon.resolve.project import Joined, Origin, Project, module_origin, restored_c
 from typethon.resolve.resolve import resolve_module
 from typethon.stdlib.library import include_library
 from typethon.syntax.astutil import CoroutineNodes, definition_names
@@ -90,9 +57,7 @@ from typethon.syntax.contracts import take_result_contracts
 from typethon.syntax.walk import walk
 from typethon.typeck.check import check_types
 from typethon.validate.function_rules import check_function_rules
-from typethon.validate.syntax import (
-    validate,
-)
+from typethon.validate.syntax import validate
 
 STACK_BYTES = 1 << 30
 RECURSION_LIMIT = 200_000
@@ -130,72 +95,44 @@ def deep(stage: Callable[[], T]) -> T:
     return results[0]
 
 
-def is_app(tree: ast.Module) -> bool:
-    return finds_app(tree, unit_of(tree))
-
-
 def serves(source: str, origin: Origin | None = None) -> bool:
-    return is_app(join(parse(source), source, origin, Reading(Diagnostics(), is_app)).tree)
+    project = Project(source, origin, LIBRARIES)
+    return deep(lambda: LIBRARIES.serves(project.joined(Diagnostics()).tree))
 
 
-def library_stages(tree: ast.Module, errors: Diagnostics, executable: bool) -> bool:
-    if is_app(tree):
-        drop_tests(tree)
-    unalias_pydantic(tree, errors)
+def expand(tree: ast.Module, given: Expansion) -> None:
+    errors = given.errors
+    LIBRARIES.run(Phase.WRITTEN, tree, given)
     expand_module_names(tree, errors, LIBRARIES)
-    fold_constant_arguments(tree)
-    routed_dataclasses(tree, errors)
-    expand_decorators(tree, errors)
-    lower_context_forms(tree)
-    lower_anyio(tree)
-    lower_struct(tree, errors)
-    lower_paths(tree)
-    lower_csv(tree, errors)
-    lower_total_ordering(tree)
-    lower_argparse(tree, errors)
-    lower_random(tree, errors)
-    lower_os(tree, errors)
-    lower_signals(tree, errors)
-    http = collect_http(tree, errors, executable)
-    include_library(tree, errors, LIBRARIES, executable)
-    expand_imports(tree)
-    return http
-
-
-def typed_dicts(tree: ast.Module, errors: Diagnostics) -> dict[str, TypedDecl]:
-    decls = lower_typed_dicts(tree, errors)
-    refuse_typed_dicts(tree, decls, errors)
-    errors.abort_if_errors()
-    return decls
+    literal_calls = LIBRARIES.literal_calls(tree)
+    if literal_calls is not None:
+        fold_constant_arguments(tree, literal_calls)
+    LIBRARIES.run(Phase.NAMED, tree, given)
+    expand_decorators(tree, errors, LIBRARIES.wrapper_marks)
+    LIBRARIES.run(Phase.DECORATED, tree, given)
+    include_library(tree, errors, LIBRARIES, given.executable)
+    LIBRARIES.run(Phase.INCLUDED, tree, given)
+    lower_flags(tree)
+    LIBRARIES.run(Phase.FLAGS, tree, given)
+    lower_enums(tree, errors)
+    LIBRARIES.run(Phase.ENUMS, tree, given)
+    given.typed_dicts = lower_typed_dicts(tree, errors, LIBRARIES.unchanging)
+    LIBRARIES.run(Phase.TYPED_DICTS, tree, given)
+    LIBRARIES.run(Phase.PROGRAMS, tree, given)
+    CoroutineNodes().visit(tree)
+    LIBRARIES.run(Phase.MODELS, tree, given)
+    lower_keywords(tree)
 
 
 def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool, modes: Modes) -> Program:
-    tree = joined.tree
+    tree, given = joined.tree, Expansion(errors, LIBRARIES, executable, joined.renames)
     take_result_contracts(tree)
-    http = library_stages(tree, errors, executable)
-    lower_origins(tree, errors)
-    tokens = lower_auth(tree, errors)
-    lower_flags(tree)
-    lower_dataclass_functions(tree, errors)
-    lower_enums(tree, errors)
-    regexes = lower_re(tree, errors)
-    lower_urls(tree, errors)
-    collect_sync(tree, errors)
-    decls = typed_dicts(tree, errors)
-    emails = lower_emails(tree)
-    share_locals(tree, errors)
-    lower_sqlmodel(tree, errors)
-    sqlite = collect_sqlite(tree, errors, executable)
-    web = collect_web(tree, errors, LIBRARIES, joined.renames)
-    CoroutineNodes().visit(tree)
-    models = lower_models(tree, errors, web is not None and any(s.flags.exclude_unset for s in web.specs))
-    uses_asdict = lower_asdict(tree, errors)
-    lower_json(tree, errors, web is not None or models.uses_json or uses_asdict or tokens or http)
-    lower_keywords(tree)
-    module = validate(tree, errors, LIBRARIES, executable, web is not None)
+    expand(tree, given)
+    serving = LIBRARIES.starter(given.kept) is not None
+    module = validate(tree, errors, LIBRARIES, executable, serving)
     module.gone = gone
-    module.model_names = set(models.decls)
-    module.typed_dicts = decls
+    module.makers = given.makers
+    module.typed_dicts = given.typed_dicts
     check_function_rules(module, errors)
     module.modes = modes
     fresh = Fresh()
@@ -207,28 +144,18 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     lifted = [f.node for f in lowered.lifted.values()]
     resolved = resolve_module([*functions(module), *lifted], fresh, errors)
     prog = check_types(module, lowered, resolved, fresh, errors)
-    prog.kept = {name: found for name, found in (("fastapi", web), ("sqlite3", sqlite), ("re", regexes)) if found}
-    finish_models(prog, models, emails, errors)
-    fill_schemas(prog, errors)
-    prog.serves = web is not None
+    prog.kept = dict(given.kept)
+    prog.serves = serving
     prog.stored = stores.found
-    crossing(prog).drops_defaults |= web is not None and any(s.flags.exclude_defaults for s in web.specs)
     classes = {*prog.classes, *prog.exceptions}
     shown = {name: text.rpartition(".")[2] for name, text in errors.shown.items() if name in classes}
     prog.class_names = shown
     prog.renames = joined.renames
-    if web is not None:
-        check_schema_names(prog, errors)
+    LIBRARIES.finish(prog, given)
     return prog
 
 
-def front_end(
-    source: str,
-    errors: Diagnostics,
-    executable: bool = True,
-    modes: Modes | None = None,
-    origin: Origin | None = None,
-) -> Program:
+def front_end(project: Project, errors: Diagnostics, modes: Modes | None = None) -> Program:
     modes = modes or Modes()
     errors.homes.update(LIBRARIES.homes)
     errors.origins.update(LIBRARIES.origins)
@@ -236,12 +163,12 @@ def front_end(
     known, items, dropped = modes.size, None, set[int]()
     while True:
         errors.restart()
-        joined = join(parse(source), source, origin, Reading(errors, is_app, executable))
+        joined = project.joined(errors)
         items = items or Items(joined.tree)
         joined.tree.body = [node for i, node in enumerate(joined.tree.body) if i not in dropped]
         written = definition_names(walk(joined.tree))
         try:
-            prog = stages(joined, items.gone(dropped), errors, executable, modes)
+            prog = stages(joined, items.gone(dropped), errors, project.executable, modes)
             prog.written = written
             errors.forget(items.follow_ups(errors.localized(), dropped))
             return prog
@@ -255,29 +182,27 @@ def front_end(
             dropped = more
 
 
-def checked_bodies(
-    source: str, executable: bool, modes: Modes, origin: Origin | None = None
-) -> tuple[Program, list[Body], Diagnostics]:
+def checked_bodies(project: Project, modes: Modes) -> tuple[Program, list[Body], Diagnostics]:
     errors, known = Diagnostics(), modes.size
     try:
-        prog = front_end(source, errors, executable, modes, origin)
+        prog = front_end(project, errors, modes)
     except CompileError:
         if modes.size == known:
             raise
-        return checked_bodies(source, executable, modes, origin)
+        return checked_bodies(project, modes)
     if modes.size != known:
-        return checked_bodies(source, executable, modes, origin)
+        return checked_bodies(project, modes)
     bodies = build_mir(prog, errors.broken)
     implicit_copies(bodies, prog.fields())
     wanted = check_borrows(bodies, prog, errors)
     if modes.learn(wanted, prog) or modes.size != known:
-        return checked_bodies(source, executable, modes, origin)
+        return checked_bodies(project, modes)
     return prog, bodies, errors
 
 
 def accepted(source: str, executable: bool = True, origin: Origin | None = None) -> tuple[Program, list[Body]]:
     with written_names_only(source):
-        prog, bodies, errors = checked_bodies(source, executable, Modes(), origin)
+        prog, bodies, errors = checked_bodies(Project(source, origin, LIBRARIES, executable), Modes())
         errors.finish()
     return prog, bodies
 
@@ -310,7 +235,7 @@ def mir(source: str, origin: Origin | None = None) -> str:
 def checked_mir(source: str, origin: Origin | None = None) -> tuple[list[Body], dict[str, str]]:
     errors = Diagnostics()
     with written_names_only(source):
-        prog = front_end(source, errors, origin=origin)
+        prog = front_end(Project(source, origin, LIBRARIES), errors)
         errors.finish()
     return build_mir(prog, errors.broken), prog.renames
 

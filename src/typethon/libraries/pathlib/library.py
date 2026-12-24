@@ -1,7 +1,8 @@
 import ast
 
 from typethon.libraries.filesystem.library import FILES
-from typethon.middle.library import Distinct, Library, defined_in
+from typethon.libraries.pathlib.forms import MODULE, lower_paths
+from typethon.middle.library import Distinct, Library, Phase, Stage, defined_in
 from typethon.middle.natives import native_table
 from typethon.middle.types import STR
 
@@ -17,8 +18,9 @@ PATH = Distinct(
     unshown=(SHOWN, "show `str(path)`"),
 )
 LIBRARY = Library(
-    name="pathlib",
+    name=MODULE,
     natives=native_table({"fs_raw": ((STR,), PATH.newtype)}, (FILES,)),
     distinct=(PATH,),
-    sources=defined_in("pathlib"),
+    sources=defined_in(MODULE),
+    stages=(Stage(Phase.DECORATED, lambda tree, given: lower_paths(tree)),),
 )

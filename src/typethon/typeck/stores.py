@@ -93,7 +93,7 @@ def typed_store(cx: FnCtxt, target: ast.Subscript, base: Type, decl: TypedDecl, 
 def typed_delete(cx: FnCtxt, target: ast.Subscript, decl: TypedDecl) -> None:
     key = literal_key(target.slice, target, decl)
     removable(target, decl, key)
-    set_through(cx, target, ClassT(decl.name), f"{DEL}{key.name}", [])
+    set_through(cx, target, cx.libraries.object_type(decl.name), f"{DEL}{key.name}", [])
 
 
 def is_field_path(e: ast.expr) -> bool:
@@ -152,7 +152,7 @@ def property_setter(cx: FnCtxt, target: ast.expr, base: Type) -> str | None:
 def validated_field(cx: FnCtxt, target: ast.Attribute, base: Type) -> bool:
     if not isinstance(base, ClassT | DynT) or target.attr not in cx.classes[base.name].fields:
         return False
-    return not cx.current().node.name.startswith(("__init__", SETTER, "model_with_", "model_updated"))
+    return not cx.current().node.name.startswith(("__init__", SETTER, *cx.libraries.fills))
 
 
 def item_change(cx: FnCtxt, target: ast.expr, base: Type, name: str, values: list[ast.expr]) -> bool:

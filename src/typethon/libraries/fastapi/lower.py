@@ -50,7 +50,7 @@ from typethon.libraries.fastapi.web_model import (
 )
 from typethon.libraries.json.crossing import ModelField
 from typethon.middle.natives import HIDDEN, built, made_name
-from typethon.middle.types import EXCEPTIONS, NONE, ancestors
+from typethon.middle.types import NONE, Exceptions, ancestors
 from typethon.syntax.astutil import (
     after_imports,
     anchor_of,
@@ -543,7 +543,8 @@ def depth(name: str, unit: Unit, seen: tuple[str, ...] = ()) -> int:
     node = unit.defs.get(name)
     if isinstance(node, ast.ClassDef) and node.bases and name not in seen:
         return 1 + depth(leaf(node.bases[0]) or "Exception", unit, (*seen, name))
-    return BUILTIN_DEPTH.get(name, len(ancestors(name, {})) - 2 if name in EXCEPTIONS else 1)
+    known = Exceptions({}, unit.libraries.exceptions)
+    return BUILTIN_DEPTH.get(name, len(ancestors(name, known)) - 2 if name in known.known else 1)
 
 
 def handler_call(program: WebProgram, function: str) -> str:

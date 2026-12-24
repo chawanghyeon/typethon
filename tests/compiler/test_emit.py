@@ -9,8 +9,8 @@ from support.native import GUARD, PROGRAMS, generated_c
 from typethon import driver
 from typethon.codegen import emit_func
 from typethon.codegen.headers import EXTENSION, header
+from typethon.libraries.registry import LIBRARIES
 from typethon.middle.program import Intrinsic
-from typethon.middle.types import EXCEPTIONS
 from typethon.typeck.callee import BUILTINS, LOOP_BUILTINS, METHOD_OWNERS
 from typethon.typeck.number_methods import FLOAT_METHODS, INT_METHODS
 
@@ -75,6 +75,6 @@ def test_every_number_method_names_a_runtime_function() -> None:
 
 def test_each_exception_typethon_knows_has_a_c_code_and_a_python_type() -> None:
     runtime, extension = header("core/exceptions.h"), header(EXTENSION)
-    for name in EXCEPTIONS:
+    for name in LIBRARIES.exceptions:
         code = emit_func.error_code(name)
         assert f"    {code},\n" in runtime and f"[{code}] = &PyExc_{name}," in extension

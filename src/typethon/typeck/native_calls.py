@@ -129,8 +129,8 @@ class LibrarySite:
         found = self.cx.classes.get(name)
         return found.fields if found is not None and found.dataclass else None
 
-    def is_model(self, name: str) -> bool:
-        return name in self.cx.module.model_names
+    def maker(self, name: str) -> str | None:
+        return self.cx.module.makers.get(name)
 
     def read_again(self, place: ast.expr) -> ast.expr:
         return read_again(self.cx, place)

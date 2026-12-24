@@ -1,7 +1,7 @@
 from dataclasses import replace
 
 from typethon.codegen.c_types import c_function, ctype, mangle, raised_test, zero
-from typethon.codegen.headers import DETAILS, JSON, MODELS, REGEX, VALIDATE, header
+from typethon.codegen.headers import header
 from typethon.codegen.intrinsics import c_string
 from typethon.libraries.json.codec import Options, dropped, json_functions, read_into
 from typethon.libraries.json.crossing import (
@@ -17,10 +17,15 @@ from typethon.libraries.json.crossing import (
     pydantic_version,
 )
 from typethon.libraries.json.names import label, model_loader, writer
+from typethon.libraries.re.matcher import REGEX
 from typethon.middle.library import Emitted, Support
 from typethon.middle.program import Program
 from typethon.middle.types import JSON_VALUE, ClassT, Type
 
+JSON = "json/json.h"
+VALIDATE = "json/validate.h"
+MODELS = "json/models.h"
+DETAILS = "json/details.h"
 Hooks = dict[tuple[str, str], str]
 
 

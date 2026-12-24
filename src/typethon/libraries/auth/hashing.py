@@ -8,8 +8,8 @@ from typethon.middle.natives import Native, Natives, built
 from typethon.middle.types import BOOL, BYTES, INT, NONE, STR
 from typethon.syntax.astutil import after_imports, imports_by_name, loaded, loads_from, placed, string_literal
 from typethon.syntax.walk import Transformer
-from typethon.validate.imports import HASH_MODULES
 
+HASH_MODULES = ("hashlib", "hmac", "secrets", "base64")
 ALGORITHMS = {
     "md5": (16, 64),
     "sha1": (20, 64),

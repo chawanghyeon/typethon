@@ -1,7 +1,10 @@
-from typethon.codegen.headers import RE_MODULE, RE_RUN_TIME, REGEX_COMPILER, header
+import ast
+
+from typethon.codegen.headers import header
 from typethon.codegen.intrinsics import c_string
 from typethon.codegen.unicode import table
 from typethon.libraries.re.matcher import matcher, reads_unicode, words_table
+from typethon.libraries.re.module import lower_re
 from typethon.libraries.re.patterns import Compiled
 from typethon.libraries.re.prelude import NATIVES
 from typethon.libraries.re.regex_compile import (
@@ -13,8 +16,12 @@ from typethon.libraries.re.regex_compile import (
     case_partners,
     cased_ranges,
 )
-from typethon.middle.library import Emitted, Library, Picked, Support, Variant
+from typethon.middle.library import Emitted, Expansion, Library, Phase, Picked, Stage, Support, Variant
 
+RE_MODULE = "text/re_module.h"
+RE_RUN_TIME = "text/re_run_time.h"
+REGEX_COMPILER = ("text/regex_parse.h", "text/regex_build.h")
+NAME = "re"
 TABLES = "tt_rx_unicode_tables"
 
 
@@ -82,4 +89,10 @@ def support(emitted: Emitted) -> Support:
     return Support(parts, COMPILER_USES if compiles else frozenset())
 
 
-LIBRARY = Library("re", NATIVES, variants=VARIANTS, support=support)
+def compile_patterns(tree: ast.Module, expansion: Expansion) -> None:
+    found = lower_re(tree, expansion.errors)
+    if found is not None:
+        expansion.kept[NAME] = found
+
+
+LIBRARY = Library(NAME, NATIVES, variants=VARIANTS, support=support, stages=(Stage(Phase.ENUMS, compile_patterns),))

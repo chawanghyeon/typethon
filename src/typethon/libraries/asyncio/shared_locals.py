@@ -4,9 +4,11 @@ from itertools import takewhile
 from typing import TypeGuard
 
 from typethon.diagnostics.errors import Diagnostics
+from typethon.libraries.asyncio.prelude import PREFIX
+from typethon.middle.library import Libraries
 from typethon.middle.natives import built
 from typethon.middle.program import KEY_LOCAL
-from typethon.middle.types import SYNC_PREFIX, ClassT, immutable
+from typethon.middle.types import immutable
 from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import (
     after_imports,
@@ -410,8 +412,8 @@ class Slots(Transformer):
 
 
 class Sharing:
-    def __init__(self, tree: ast.Module, errors: Diagnostics) -> None:
-        self.tree = tree
+    def __init__(self, tree: ast.Module, errors: Diagnostics, libraries: Libraries) -> None:
+        self.tree, self.libraries = tree, libraries
         self.errors = errors
         self.functions = {s.name: s for s in tree.body if isinstance(s, FUNCTIONS) and not s.decorator_list}
         self.classes = {s.name: s for s in tree.body if isinstance(s, ast.ClassDef)}
@@ -616,6 +618,9 @@ class Sharing:
         found = self.classes.get(root or "")
         return root in CONTAINERS or (found is not None and self.plain(found))
 
+    def is_handle(self, name: str) -> bool:
+        return immutable(self.libraries.object_type(name))
+
     def plain(self, cls: ast.ClassDef) -> bool:
         frozen = any(
             isinstance(d, ast.Call)
@@ -624,7 +629,7 @@ class Sharing:
             )
             for d in cls.decorator_list
         )
-        handle = cls.name.startswith(SYNC_PREFIX) or immutable(ClassT(cls.name))
+        handle = cls.name.startswith(PREFIX) or self.is_handle(cls.name)
         return not (handle or frozen or {root_name(b) for b in cls.bases} & VALUE_BASES)
 
     def shared_annotation(self, annotation: ast.expr | None) -> ast.expr | None:
@@ -704,7 +709,7 @@ class Sharing:
     def handles(self, cell: Cell) -> set[str]:
         cls = self.classes.get(root_name(cell.annotation) or "")
         shapes = {} if cls is None else initial_shapes(cls)
-        return {name for name, shape in shapes.items() if immutable(ClassT(root_name(shape) or ""))} - self.replaced
+        return {name for name, shape in shapes.items() if self.is_handle(root_name(shape) or "")} - self.replaced
 
     def read_ahead(
         self, func: Function, plan: Plan, targets: dict[str, list[ast.Name]], parents: Parents
@@ -817,6 +822,6 @@ class Sharing:
             nested.body = self.wrap(nested.body, plan)
 
 
-def share_locals(tree: ast.Module, errors: Diagnostics) -> None:
+def share_locals(tree: ast.Module, errors: Diagnostics, libraries: Libraries) -> None:
     if any(isinstance(n, ast.Attribute) and n.attr in SPAWNING for n in walk(tree)):
-        Sharing(tree, errors).run()
+        Sharing(tree, errors, libraries).run()

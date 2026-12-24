@@ -18,6 +18,7 @@ from typethon.syntax.astutil import (
 )
 from typethon.syntax.walk import Transformer, copied
 
+ANY = "typing.Any"
 PRELUDE_IMPORTS = "from collections.abc import Iterator\nfrom typing import Self\nfrom typethon import inout, own\n"
 JSON_VALUE_SOURCE = """
 class JsonValue:

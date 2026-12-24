@@ -73,7 +73,7 @@ def check_main(cx: FnCtxt) -> None:
     if main.params or main.returned != NONE:
         raise error_at(main.node, Code.INVALID_ENTRY_POINT, "`main` takes no parameters and returns None")
     if main.coroutine != cx.async_entry:
-        how = "runs `asyncio.run(main())`" if main.coroutine else "calls `main()`"
+        how = f"runs `{cx.libraries.runner}(main())`" if main.coroutine else "calls `main()`"
         raise error_at(main.node, Code.INVALID_ENTRY_POINT, f"`main` is `async def`, so the guard {how}")
 
 
@@ -197,7 +197,7 @@ def signature(
     if owner is None and (name in cx.reserved or name in cx.classes or name in cx.funcs):
         raise already_named(node, name, "function")
     outer, given, receiver = cx.type_args, cx.given, cx.self_type
-    cx.self_type = receiver if owner is None else ClassT(owner)
+    cx.self_type = receiver if owner is None else cx.libraries.object_type(owner)
     free = set(cx.type_vars) - set(cx.class_args.get(owner or "", {}))
     generic = name not in cx.lifted and is_generic(node, free)
     if made is not None:

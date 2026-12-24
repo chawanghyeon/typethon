@@ -11,9 +11,7 @@ from typethon.middle.types import (
     BYTES,
     COMPOUND,
     EXCEPTION,
-    EXCEPTIONS,
     FLOAT,
-    FUTURES,
     INT,
     STR,
     TEXTS,
@@ -160,7 +158,7 @@ def own_name(t: Prim) -> str:
 def future_name(t: CoroT | TaskT) -> str:
     if isinstance(t, TaskT):
         return "Task"
-    return FUTURES[t.func] if t.builtin else ("B" if t.boxed else "A") + c_function(t.func)[2:]
+    return t.native if t.builtin else ("B" if t.boxed else "A") + c_function(t.func)[2:]
 
 
 def spelled(text: str) -> str:
@@ -967,7 +965,7 @@ def exception_code(prog: Program, name: str) -> str:
 
 def error_test(prog: Program, errors: tuple[str, ...], subject: str) -> str:
     bases = prog.exceptions
-    names = [n for n in [*EXCEPTIONS, *bases] if set(ancestors(n, bases)) & set(errors)]
+    names = [n for n in bases.every() if set(ancestors(n, bases)) & set(errors)]
     return " || ".join(f"({subject}).error == {exception_code(prog, n)}" for n in names)
 
 

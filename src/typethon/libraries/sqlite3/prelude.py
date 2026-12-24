@@ -1,7 +1,7 @@
 from typethon.middle.natives import Native, Natives
-from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NONE, SQLITE_HANDLE, STR, Type
+from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NONE, STR, Prim, Type
 
-H = SQLITE_HANDLE
+H = Prim("sqlite")
 SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {
     "open": ((STR, FLOAT, STR, BOOL, BOOL), H),
     "cursor": ((H,), H),

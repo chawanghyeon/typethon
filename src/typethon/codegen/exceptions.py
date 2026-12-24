@@ -3,7 +3,6 @@ from typethon.middle.program import Intrinsic, Program
 from typethon.middle.types import (
     BOOL,
     EXCEPTION,
-    EXCEPTIONS,
     EXIT_CODE,
     INT,
     STR,
@@ -47,13 +46,13 @@ TRACKED = (Intrinsic.EXC_CONTEXT, Intrinsic.EXC_SUPPRESSED)
 
 
 def class_names(prog: Program) -> str:
-    names = [*EXCEPTIONS, *prog.exceptions]
+    names = prog.exceptions.every()
     cases = " ".join(f'if (error == {exception_code(prog, n)}) return "{prog.class_names.get(n, n)}";' for n in names)
     return f'static const char *tt_exception_class_name(tt_error error) {{ {cases} return "Exception"; }}'
 
 
 def family_test(prog: Program, family: str, timeouts: bool = False) -> str:
-    lines = {n: ancestors(n, prog.exceptions) for n in [*EXCEPTIONS, *prog.exceptions]}
+    lines = {n: ancestors(n, prog.exceptions) for n in prog.exceptions.every()}
     names = [n for n, line in lines.items() if family in line and (timeouts or "TimeoutError" not in line)]
     return " || ".join(f"e->error == {exception_code(prog, n)}" for n in names)
 

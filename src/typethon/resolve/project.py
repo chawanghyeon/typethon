@@ -22,6 +22,7 @@ from typethon.diagnostics.errors import (
     reworded,
     syntax_span,
 )
+from typethon.middle.library import Libraries
 from typethon.resolve.project_rename import Binding, Names, Renamer, Unit
 from typethon.syntax.astutil import assigned_names, keep_written, placed
 from typethon.syntax.import_forms import module_reads
@@ -46,7 +47,7 @@ from typethon.validate.syntax import (
 WORDS = re.compile(r"\w+")
 C_LITERAL = re.compile(r"'(?:\\.|[^'\\])'|\"(?:\\.|[^\"\\])*\"")
 ESCAPED_WORD = re.compile(r"\\.|\w+")
-KNOWN = sys.stdlib_module_names | {"fastapi", "starlette", "uvicorn", "pydantic", "pydantic_settings", "typethon"}
+KNOWN = sys.stdlib_module_names | {"typethon"}
 BUILTINS = set(dir(builtins))
 SCRIPT = "__main__"
 ENTRY = "the entry file"
@@ -160,6 +161,7 @@ class Reading:
     errors: Diagnostics
     is_app: Callable[[ast.Module], bool]
     executable: bool = True
+    libraries: Libraries = field(default_factory=Libraries)
 
 
 class Loader:
@@ -167,6 +169,7 @@ class Loader:
         self.origin = origin
         self.errors = reading.errors
         self.executable, self.is_app = reading.executable, reading.is_app
+        self.libraries = reading.libraries
         self.serves = False
         self.units: dict[str, Unit] = {}
         self.order: list[Unit] = []
@@ -192,7 +195,7 @@ class Loader:
             return Location(here / "__init__.py", here)
         if f"{name}.py" in listing:
             return Location(folder / f"{name}.py", None)
-        if name in listing and here.is_dir() and name not in KNOWN:
+        if name in listing and here.is_dir() and name not in KNOWN | self.libraries.packages:
             return Location(None, here)
         return None
 
@@ -511,7 +514,8 @@ class Loader:
             lambda: self.generators(unit),
         ]
         if unit.root:
-            found.append(lambda: validate_guards(unit.tree, self.executable and not self.serves))
+            required, runner = self.executable and not self.serves, self.libraries.runner
+            found.append(lambda: validate_guards(unit.tree, required, runner))
         if "annotations" not in unit.imported:
             found.append(lambda: validate_annotation_order(unit.tree))
         return found
@@ -605,3 +609,15 @@ def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading)
     if not loader.joins(tree):
         return Joined(tree)
     return loader.run(loader.seed(tree, source))
+
+
+@dataclass
+class Project:
+    text: str
+    origin: Origin | None
+    libraries: Libraries
+    executable: bool = True
+
+    def joined(self, errors: Diagnostics) -> Joined:
+        reading = Reading(errors, self.libraries.serves, self.executable, self.libraries)
+        return join(parse(self.text), self.text, self.origin, reading)

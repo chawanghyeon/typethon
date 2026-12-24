@@ -1,5 +1,6 @@
+from typethon.libraries.asyncio.prelude import SYNC_HANDLE
 from typethon.middle.natives import native_table
-from typethon.middle.types import BOOL, BYTES, INT, NONE, STR, SYNC_HANDLE, Type
+from typethon.middle.types import BOOL, BYTES, INT, NONE, STR, Type
 
 H = SYNC_HANDLE
 SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {

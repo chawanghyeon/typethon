@@ -20,41 +20,9 @@ RUNTIME = (
     "system/file.h",
 )
 ASYNC = ("aio/tasks.h", "aio/pool.h", "aio/loop.h", "aio/coroutines.h", "aio/sockets.h")
-SYNC = "aio/sync.h"
-STREAMS = "aio/streams.h"
-LISTEN = "aio/listen.h"
-LOOP_SIGNALS = "aio/signals.h"
-CHILDREN = "aio/children.h"
 EXTENSION = "core/extension.h"
 UNICODE = "objects/unicode.h"
-SIGNALS = "system/signals.h"
-JSON = "json/json.h"
-REGEX = "text/regex.h"
-RE_MODULE = "text/re_module.h"
-RE_RUN_TIME = "text/re_run_time.h"
-REGEX_COMPILER = ("text/regex_parse.h", "text/regex_build.h")
-VALIDATE = "json/validate.h"
-MODELS = "json/models.h"
-DETAILS = "json/details.h"
-WEBURL = "server/weburl.h"
-EMAIL = ("text/email.h", "text/email_check.h")
-BYTES_JSON = "json/bytes_json.h"
 TEMPLATES = ("objects/list.h", "objects/set.h")
-SQLITE = "system/sqlite.h"
-DIGEST = "crypto/digest.h"
-GZIP = "system/gzip.h"
-BCRYPT = "crypto/bcrypt.h"
-ARGON2 = "crypto/argon2.h"
-JWT_TIME = "crypto/jwt_time.h"
-GZIP_STREAM = "system/gzip_stream.h"
-NET = (
-    "client/http_tls.h",
-    "client/http_decode.h",
-    "client/http_cookies.h",
-    "client/http_client.h",
-    "client/http_calls.h",
-)
-NET_ASYNC = "client/http_async.h"
 SECTION = "//// "
 
 

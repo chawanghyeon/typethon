@@ -1,5 +1,6 @@
+from typethon.libraries.asyncio.prelude import SYNC_HANDLE
 from typethon.middle.natives import Signatures
-from typethon.middle.types import BOOL, FLOAT, INT, NONE, STR, SYNC_HANDLE
+from typethon.middle.types import BOOL, FLOAT, INT, NONE, STR
 
 H = SYNC_HANDLE
 LISTENING: Signatures = {

@@ -12,13 +12,6 @@ from typethon.typeck.places import is_variable_place, variable_place
 from typethon.typeck.state import FnCtxt
 
 
-def written_method(name: str) -> str:
-    if name.startswith(SET):
-        return "`update`"
-    updated = name.removeprefix("model_with_")
-    return f"`{name}`" if updated == name else f"the update of `{updated}`"
-
-
 def invoke_static(cx: FnCtxt, e: ast.Call, f: ast.Attribute, callee: Func) -> Type:
     return cx.enter.invoke(cx, e, callee, callee.params, f"`{f.attr}`")
 
@@ -53,7 +46,8 @@ def user_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, callee: Func, recv: T
     if isinstance(f.value, ast.Call):
         cx.temporaries.add(f.value)
     receive(cx, f.value, recv, receiver.mode)
-    ret = cx.enter.invoke(cx, e, callee, params, written_method(f.attr))
+    shown = "`update`" if f.attr.startswith(SET) else cx.libraries.named_method(f.attr)
+    ret = cx.enter.invoke(cx, e, callee, params, shown)
     if isinstance(recv, DynT):
         cx.calls[e] = FnDef(callee.name, virtual=True)
     return ret
