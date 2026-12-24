@@ -5,7 +5,7 @@ import time
 
 
 def environ() -> None:
-    os.environ["HOME"] = "/tmp"
+    os.environ["HOME"] *= 2
 
 
 def argv() -> None:

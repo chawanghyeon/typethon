@@ -3,13 +3,13 @@ error[unsupported-syntax]: `os.environ` is not a value a name can hold in typeth
   |
 5 |     held = os.environ
   |            ^^^^^^^^^^
-  = help: write `dict(os.environ)`, which copies it
+  = help: write `dict(os.environ)`, which copies it, or change it as `os.environ[key] = value`
 
-error[unsupported-syntax]: `os.environ` is read only in typethon, as a program gives its children no environment to change
+error[unsupported-syntax]: `os.environ` is changed one key at a time in typethon
  --> environ_changed.py:6:5
   |
-6 |     os.environ.update({"A": "b"})
-  |     ^^^^^^^^^^^^^^^^^
-  = help: change a copy, as `env = dict(os.environ)`, and pass it
+6 |     os.environ.clear()
+  |     ^^^^^^^^^^^^^^^^
+  = help: write `os.environ[key] = value`, `del os.environ[key]`, or a call of `setdefault`, `pop` or `update(d)`
 
 2 errors

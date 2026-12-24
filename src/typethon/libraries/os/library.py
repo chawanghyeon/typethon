@@ -11,5 +11,5 @@ LIBRARY = Library(
     constants=CONSTANTS,
     lower=lambda given: visiting(lower(given)),
     rewritten={MODULE: (*MEMBERS, "environ", "path"), f"{MODULE}.path": PATH_FUNCTIONS},
-    stages=(Stage(Phase.DECORATED, lambda tree, given: lower_os(tree, given.errors)),),
+    stages=(Stage(Phase.DECORATED, lambda tree, given: lower_os(tree, given.errors, given.executable)),),
 )

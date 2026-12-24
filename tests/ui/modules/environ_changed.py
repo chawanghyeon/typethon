@@ -3,7 +3,7 @@ import os
 
 def main() -> None:
     held = os.environ
-    os.environ.update({"A": "b"})
+    os.environ.clear()
     print(len(held))
 
 

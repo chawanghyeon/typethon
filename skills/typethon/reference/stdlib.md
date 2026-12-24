@@ -111,7 +111,8 @@ if __name__ == "__main__":
 - `Path` is not `str`: pass `Path(text)` where a `Path` is expected, and compare `str(path)` with a text. Print a list of
   paths as `[str(p) for p in paths]`. `iterdir` and `glob` give lists.
 - A `csv` writer is made over a file that a variable or a field holds. Options are keywords.
-- `os.environ` is read-only. `os.walk` and `os.scandir` are called in the `for` that reads them. No `os.system`.
+- `os.environ[key] = value`, `del`, `setdefault`, `pop` and `update` change the environment of a program. An extension
+  module only reads it. `os.walk` and `os.scandir` are called in the `for` that reads them. No `os.system`.
 - `stat` has the mode constants, `S_ISDIR` and the others, `S_IMODE`, `S_IFMT` and `filemode`.
 - `tempfile` has `TemporaryDirectory`, `NamedTemporaryFile`, `TemporaryFile`, `mkdtemp` and `gettempdir`.
 - `configparser`: write with `cfg.set(section, key, value)`, not `cfg["a"]["x"] = ...`.
@@ -151,6 +152,7 @@ No `for row in cur`, `row_factory` or `sqlite3.Row`. Parameters with `None` come
 
 - `importlib.metadata`: `version("NAME")` and `PackageNotFoundError`, read when the program is compiled. `__file__` is the
   path of the source file, in programs only.
+- `dotenv` (python-dotenv): `load_dotenv`, `dotenv_values` and `find_dotenv`. No `stream=`, `get_key` or `set_key`.
 - `argparse`: names, types and choices are literals or module constants; helpers, loops over literals, `parents=` and
   `parse_known_args` work. `args = parser.parse_args()` has typed fields; pass it as `args: argparse.Namespace`. An option
   without a default is `T | None`. No `FileType`, `REMAINDER` or own action class.

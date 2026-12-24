@@ -6,7 +6,7 @@
 `classes`, `collections`, `strings`, `numbers`, `functions`, `control`, `exceptions`, `constants`, `modules`, and
 `diagnostics` for error recovery or `programs` for whole programs. A case goes in the area of the rule it tests.
 A program of several files is a folder `tests/run/projects/NAME/` or `tests/ui/projects/NAME/` with its `main.py` and
-the files it imports beside it; `tests/suites/test_project.py` builds each `run` one natively and as an extension module and
+the files it imports, or a `.env` file it reads, beside it; `tests/suites/test_project.py` builds each `run` one natively and as an extension module and
 compares its output with `python main.py`, and compares the errors of each `ui` one with `main.err`, which names the
 file of each error. A web program of several files is a folder `tests/web/NAME/` holding a package `app/` with its
 `main.py` and `main.http.json`; `tests/server/test_web.py` serves it as `uvicorn app.main:app` does and compares the answers.

@@ -1,0 +1,22 @@
+error[unsupported-syntax]: `load_dotenv` changes `os.environ`, of which the Python that imports an extension module keeps a copy
+ --> module_dotenv_refused.py:8:5
+  |
+8 |     load_dotenv(path)
+  |     ^^^^^^^^^^^^^^^^^
+  = help: call `load_dotenv` in the Python code, or read the file with `dotenv_values`
+
+error[unsupported-syntax]: `stream` of `dotenv` is not supported
+  --> module_dotenv_refused.py:10:32
+   |
+10 |     print(dotenv_values(stream=io.StringIO("A=1")))
+   |                                ^^^^^^^^^^^^^^^^^^
+   = help: write the text to a file and pass its path as `dotenv_path`
+
+error[unsupported-syntax]: typethon reads a `.env` file as UTF-8
+  --> module_dotenv_refused.py:11:41
+   |
+11 |     return dotenv_values(path, encoding="latin-1")
+   |                                         ^^^^^^^^^
+   = help: leave `encoding` out
+
+3 errors

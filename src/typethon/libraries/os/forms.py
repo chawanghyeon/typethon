@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.errors import Diagnostics
-from typethon.libraries.os.rewrite import ENVIRON_READ_ONLY
+from typethon.libraries.os.environment import ENVIRON_READ_ONLY, ENVIRON_WRITES, lower_writes
 from typethon.libraries.os.table import CONSTANTS, TABLE
 from typethon.middle.natives import built
 from typethon.syntax.astutil import anchor_of, placed
@@ -24,7 +24,7 @@ PATH = "path"
 ENVIRON = "environ"
 READERS = ("items", "keys", "values")
 COPIED = ("len", "list", "sorted")
-ENVIRON_ADVICE = "write `dict(os.environ)`, which copies it"
+ENVIRON_ADVICE = "write `dict(os.environ)`, which copies it, or change it as `os.environ[key] = value`"
 PATH_FUNCTIONS = (
     *("normpath", "abspath", "realpath", "relpath"),
     *("commonpath", "commonprefix", "expanduser", "expandvars"),
@@ -368,11 +368,18 @@ def option(call: ast.Call, name: str, position: int) -> ast.expr | None:
 
 
 class OsForms(Transformer):
-    def __init__(self, errors: Diagnostics) -> None:
+    def __init__(self, errors: Diagnostics, executable: bool) -> None:
         self.errors = errors
+        self.executable = executable
         self.used: set[str] = set()
         self.looked_up: list[ast.expr] = []
         self.walks = 0
+
+    def visit_Module(self, node: ast.Module) -> ast.Module:
+        if self.executable:
+            lower_writes(node, self.errors)
+        self.generic_visit(node)
+        return node
 
     def use(self, part: str) -> None:
         self.used |= {part, *NEEDS.get(part, ())}
@@ -522,7 +529,7 @@ class OsForms(Transformer):
         if node.attr == "get":
             self.looked_up.append(node.value)
         elif reads_member(node.value, MODULE, ENVIRON):
-            self.errors.unsupported(node, ENVIRON_READ_ONLY, "change a copy, as `env = dict(os.environ)`, and pass it")
+            self.errors.unsupported(node, *(ENVIRON_WRITES if self.executable else ENVIRON_READ_ONLY))
             return node
         if node.attr in PATH_FUNCTIONS and reads_member(node.value, MODULE, PATH):
             self.use(node.attr)
@@ -547,8 +554,8 @@ def import_whole(tree: ast.Module) -> None:
             alias.name = MODULE
 
 
-def lower_os(tree: ast.Module, errors: Diagnostics) -> None:
-    forms = OsForms(errors)
+def lower_os(tree: ast.Module, errors: Diagnostics, executable: bool) -> None:
+    forms = OsForms(errors, executable)
     if imports_module(tree, "pathlib") and not attributes_in(tree).isdisjoint(STATS):
         forms.use("stat")
     import_whole(tree)

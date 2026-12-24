@@ -28,7 +28,8 @@ def not_provided(node: ast.AST, key: Key, library: Library, fix: Fix | None = No
     module, name = key
     refusal = library.refused.get(f"{module}.{name}")
     if refusal is not None:
-        return error_at(node, Code.UNRESOLVED_IMPORT, refusal.reason, fix)
+        advice = help_only(refusal.advice) if refusal.advice else None
+        return error_at(node, Code.UNRESOLVED_IMPORT, refusal.reason, fix or advice)
     names = ", ".join(f"`{n}`" for n in sorted(provided(library, module)))
     return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon's `{module}` has no `{name}`; it provides {names}")
 

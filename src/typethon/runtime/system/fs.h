@@ -163,6 +163,29 @@ static tt_str tt_fs_env(tt_str *name, int line) {
     return v ? tt_str_new(v, (int64_t)strlen(v)) : tt_no_str();
 }
 
+static void tt_fs_warn(tt_str *text, int line) {
+    (void)line;
+    fprintf(stderr, "%.*s\n", (int)text->len, text->ptr);
+}
+
+static void tt_fs_setenv(tt_str *name, tt_str *value, int line) {
+    if (memchr(name->ptr, '=', (size_t)name->len)) {
+        tt_raise(TT_VALUE_ERROR, "illegal environment variable name", line);
+        return;
+    }
+    char *key = tt_fs_cstr(name, line);
+    char *held = key ? tt_fs_cstr(value, line) : NULL;
+    if (held && setenv(key, held, 1)) tt_raise_os(errno, NULL, line);
+    tt_free(key);
+    tt_free(held);
+}
+
+static void tt_fs_unsetenv(tt_str *name, int line) {
+    char *key = tt_fs_cstr(name, line);
+    if (key && unsetenv(key)) tt_raise_os(errno, NULL, line);
+    tt_free(key);
+}
+
 static tt_str tt_fs_expanduser(tt_str *text, int line) {
     int64_t i = 1;
     while (i < text->len && text->ptr[i] != '/') i++;

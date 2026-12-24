@@ -51,6 +51,7 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 "src/typethon/libraries/*/definitions.py" = ["F821", "PLW1641", "UP028"]
 "src/typethon/libraries/subprocess/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
 "tests/run/modules/library_warnings.py" = ["B028"]
+"src/typethon/libraries/dotenv/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
 "src/typethon/libraries/difflib/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
 "src/typethon/libraries/pprint/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
 "src/typethon/libraries/tempfile/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
@@ -268,6 +269,17 @@ exhaustive = true
 containers = ["typethon.libraries.difflib"]
 layers = [
     "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.dotenv has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.dotenv"]
+layers = [
+    "library",
+    "forms",
     "definitions",
 ]
 
@@ -510,6 +522,7 @@ layers = [
     "library",
     "forms",
     "rewrite",
+    "environment",
     "table",
 ]
 
@@ -753,6 +766,7 @@ layers = [
     "csv",
     "datetime",
     "difflib",
+    "dotenv",
     "errno",
     "fastapi",
     "auth",

@@ -1,0 +1,15 @@
+error[unresolved-import]: `get_key` of `dotenv` is not supported
+ --> dotenv_written.py:1:1
+  |
+1 | from dotenv import get_key, set_key
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: read the file with `dotenv_values(path)`, then `values.get(name)`
+
+error[unresolved-import]: `set_key` of `dotenv` is not supported
+ --> dotenv_written.py:1:1
+  |
+1 | from dotenv import get_key, set_key
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the file with `open`, as `.env` holds one `NAME=value` on each line
+
+2 errors

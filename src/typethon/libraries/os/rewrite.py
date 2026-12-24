@@ -1,7 +1,8 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at
+from typethon.diagnostics.errors import error_at, help_only
+from typethon.libraries.os.environment import ENVIRON_READ_ONLY, ENVIRON_WRITES
 from typethon.middle.library import Lowering, member_call
 from typethon.syntax.astutil import placed
 from typethon.syntax.import_forms import member_path
@@ -9,10 +10,12 @@ from typethon.syntax.new_nodes import membership
 from typethon.syntax.walk import Transformer, copied
 
 ENVIRON = "os.environ"
-ENVIRON_READ_ONLY = "`os.environ` is read only in typethon, as a program gives its children no environment to change"
 
 
 class OsNames(Transformer):
+    def __init__(self, executable: bool) -> None:
+        self.executable = executable
+
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
         path = member_path(node.func)
@@ -30,7 +33,8 @@ class OsNames(Transformer):
         if member_path(node.value) != ENVIRON:
             return node
         if not isinstance(node.ctx, ast.Load):
-            raise error_at(node, Code.UNSUPPORTED_SYNTAX, ENVIRON_READ_ONLY)
+            reason, advice = ENVIRON_WRITES if self.executable else ENVIRON_READ_ONLY
+            raise error_at(node, Code.UNSUPPORTED_SYNTAX, reason, help_only(advice))
         return member_call(node.value, "$item", [node.slice], node)
 
     def visit_Compare(self, node: ast.Compare) -> ast.expr:
@@ -42,4 +46,4 @@ class OsNames(Transformer):
 
 
 def lower(given: Lowering) -> OsNames:
-    return OsNames()
+    return OsNames(given.executable)

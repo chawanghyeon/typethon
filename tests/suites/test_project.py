@@ -42,7 +42,7 @@ def rejected(path: Path) -> CompileError:
 def test_a_program_of_several_files_prints_what_cpython_prints(path: Path, sanitize: bool, tmp_path: Path) -> None:
     want = cpython_script(path)
     got = run_native(path.read_text(), tmp_path, path.parent.name, sanitize, origin_of(path))
-    assert (got.returncode, got.stderr) == (PANIC[want.returncode], want.stderr if want.returncode else "")
+    assert (got.returncode, got.stderr) == (PANIC[want.returncode], want.stderr)
     assert got.stdout == want.stdout
 
 

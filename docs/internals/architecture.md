@@ -248,6 +248,15 @@ The classes of `collections.abc` as bases.
 |---|---|---|
 | `libraries/difflib/library.py` | what `difflib` gives the compiler: the definition a `SequenceMatcher` made with its two sequences and an `ndiff` with `charjunk` call, and `HtmlDiff` and `diff_bytes` refused | CPython `Lib/difflib.py` |
 
+### `libraries/dotenv/`
+
+`dotenv` of python-dotenv; its functions are typethon source in `libraries/dotenv/definitions.py`, which `pydantic_settings` reads its files with.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/dotenv/library.py` | the stage, and the functions refused with what to write | python-dotenv `main.py` |
+| `libraries/dotenv/forms.py` | before the library is added: the folder of the file that calls `find_dotenv`, `load_dotenv` or `dotenv_values`, where the search starts, given to the call; `load_dotenv` refused in an extension module | python-dotenv `main.py` `find_dotenv` |
+
 ### `libraries/errno/`
 
 `errno`.
@@ -401,8 +410,8 @@ Pydantic models rewritten as classes (pydantic).
 
 | module | stage | modeled on |
 |---|---|---|
-| `libraries/pydantic_settings/library.py` | `BaseSettings` as a `ModelKind`, which the record hands to pydantic in `extends` | |
-| `libraries/pydantic_settings/forms.py` | a `BaseSettings` class and its `SettingsConfigDict`: the typethon source of the `.env` reader and of the object that gathers a settings model's JSON from the environment variables and the files, the method each class gets that lists its variables, and `Settings(...)` as `Settings.model_validate` of that JSON with the keywords merged over it | pydantic-settings `EnvSettingsSource`, `DotEnvSettingsSource`; python-dotenv `parser.py` |
+| `libraries/pydantic_settings/library.py` | `BaseSettings` as a `ModelKind`, which the record hands to pydantic in `extends`, and the function that reads a `.env` file with `dotenv` | |
+| `libraries/pydantic_settings/forms.py` | a `BaseSettings` class and its `SettingsConfigDict`: the typethon source of the object that gathers a settings model's JSON from the environment variables and the files, the method each class gets that lists its variables, and `Settings(...)` as `Settings.model_validate` of that JSON with the keywords merged over it | pydantic-settings `EnvSettingsSource`, `DotEnvSettingsSource` |
 
 ### `libraries/functools/`
 
@@ -511,6 +520,7 @@ Pydantic models rewritten as classes (pydantic).
 |---|---|---|
 | `libraries/os/library.py` | what `os` gives the compiler | |
 | `libraries/os/table.py` | the table of the calls of `os` with their types and C, and its constants | CPython `Modules/posixmodule.c` |
+| `libraries/os/environment.py` | in a program: `os.environ[k] = v`, `os.environ[k] += v`, `del os.environ[k]`, `setdefault`, `pop` and `update` as calls of typethon functions over `setenv` and `unsetenv` | CPython `Lib/os.py` `_Environ` |
 | `libraries/os/rewrite.py` | `os.environ[k]` and `k in os.environ` as calls, and `os.path.join` of more parts as nested calls | `rustc_ast_lowering` |
 | `libraries/os/forms.py` | `os.environ` where a copy of it is read, `os.walk`, `os.scandir`, `os.stat`, `os.lstat`, `os.DirEntry` and `os.stat_result`: each written as the function or class of the typethon source that stands for it, added after the imports of a program that names it; a `for` over `os.walk` whose body reads the list of folders written as a `while` that hands the list back before the next step, so changing it prunes the walk; `onerror=` and a call whose items are not read on the spot refused | CPython `Lib/os.py` `walk`, `Modules/posixmodule.c` |
 

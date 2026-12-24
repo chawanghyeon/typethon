@@ -114,7 +114,7 @@ def test_projects_hold_a_main_and_the_files_it_imports(kind: str) -> None:
     wanted = {"run": ("main.py",), "ui": ("main.py", "main.err")}[kind]
     for folder in project_folders(kind):
         missing = [name for name in wanted if not (folder / name).is_file()]
-        assert (folder.name, missing, outsiders(folder, (".py", ".err"))) == (folder.name, [], [])
+        assert (folder.name, missing, outsiders(folder, (".py", ".err", ".env"))) == (folder.name, [], [])
 
 
 def test_test_folder_holds_only_tests_and_helpers() -> None:

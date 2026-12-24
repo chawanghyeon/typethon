@@ -1,8 +1,9 @@
-error[unsupported-syntax]: `os.environ` is read only in typethon, as a program gives its children no environment to change
+error[unsupported-syntax]: `os.environ` is changed one key at a time in typethon
  --> system_unsupported_names.py:8:5
   |
-8 |     os.environ["HOME"] = "/tmp"
+8 |     os.environ["HOME"] *= 2
   |     ^^^^^^^^^^^^^^^^^^
+  = help: write `os.environ[key] = value`, `del os.environ[key]`, or a call of `setdefault`, `pop` or `update(d)`
 
 error[unsupported-syntax]: `sys.argv` is a copy in typethon, so changing it changes nothing
   --> system_unsupported_names.py:12:5

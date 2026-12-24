@@ -19,6 +19,7 @@ from typethon.libraries.dataclasses.library import LIBRARY as DATACLASSES
 from typethon.libraries.datetime.library import DATETIME, ZONES
 from typethon.libraries.decimal.library import LIBRARY as DECIMAL
 from typethon.libraries.difflib.library import LIBRARY as DIFFLIB
+from typethon.libraries.dotenv.library import LIBRARY as DOTENV
 from typethon.libraries.errno.library import LIBRARY as ERRNO
 from typethon.libraries.fastapi.library import LIBRARY as FASTAPI
 from typethon.libraries.filesystem.library import LIBRARY as FILESYSTEM
@@ -129,6 +130,7 @@ LIBRARIES = Libraries(
         WARNINGS,
         STRUCT,
         DIFFLIB,
+        DOTENV,
         PPRINT,
         ANYIO,
         CONTEXTLIB,
