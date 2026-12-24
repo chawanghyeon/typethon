@@ -46,14 +46,17 @@ from typethon.typeck.assignments import (
     gives_another,
     is_among,
     lendable_part,
+    new_type_of,
     note_change,
     note_given,
     require_assignable,
     require_same_target,
+    same_kind,
     slice_target,
     starts_as_none,
     writable_place,
 )
+from typethon.typeck.distinct import kept_apart
 from typethon.typeck.expressions import expr
 from typethon.typeck.iteration import listed_over, loopable
 from typethon.typeck.library_objects import held_by_library
@@ -72,6 +75,7 @@ from typethon.typeck.places import (
     remember_optional,
     stored_type,
 )
+from typethon.typeck.renames import rebinding
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_dict_calls import literal_key, removable, typed_field, writable
 from typethon.typeck.variables import named_variable, variable
@@ -278,6 +282,19 @@ def split_parts(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
     cx.destructures[s] = Destructure.SPLIT
 
 
+def unpacked_value(cx: FnCtxt, s: ast.Assign, target: ast.Tuple, expected: TupleT | None) -> Type:
+    try:
+        return expr(cx, s.value, expected, Mode.OWN)
+    except CompileError:
+        found = None if expected is None else new_type_of(cx, s.value)
+        if expected is None or not isinstance(found, TupleT) or not isinstance(s.value, ast.Tuple):
+            raise
+        for part, value, t, declared in zip(target.elts, s.value.elts, found.elems, expected.elems, strict=True):
+            if isinstance(part, ast.Name) and not same_kind(t, declared) and not wrapped_by(t, declared):
+                raise rebinding(cx, part, value, t, declared) from None
+        raise
+
+
 def unpack(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
     s.value = lent_parts(cx, s, target) or any_row(cx, s.value)
     if splits(cx, s, target):
@@ -288,7 +305,7 @@ def unpack(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
     if s in cx.unpacked:
         cx.base_calls.add(s.value)
     cx.unpackable.add(s.value)
-    t = expr(cx, s.value, None if s in cx.unpacked else expected, Mode.OWN)
+    t = unpacked_value(cx, s, target, None if s in cx.unpacked else expected)
     if of_any_length(t) and immutable(t.elem):
         expr(cx, s.value, t, Mode.READ)
     elems = (t.elem,) * len(target.elts) if of_any_length(t) else unpacked_fields(cx, s, t)
@@ -311,13 +328,17 @@ def unpack(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
 
 def unpack_over(cx: FnCtxt, part: ast.Name, var: Var, elem: Type) -> None:
     if var.kind not in (Kind.LOCAL, Kind.READ, Kind.OWN):
-        raise mismatch(part, elem, part.id, var.type)
+        raise rebinding(cx, part, None, elem, var.type)
     if var.type == elem:
+        try:
+            kept_apart(cx, part, elem, var.type)
+        except CompileError:
+            raise rebinding(cx, part, None, elem, var.type) from None
         return
     if var.type == NONE:
         remember_optional(cx, part, elem)
     if not wrapped_by(elem, var.type):
-        raise mismatch(part, elem, part.id, var.type)
+        raise rebinding(cx, part, None, elem, var.type)
     assert isinstance(var.type, OptT | UnionT)
     cx.wraps[part] = var.type
 

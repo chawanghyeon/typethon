@@ -8,6 +8,7 @@ from typethon.middle.program import DerivedFn, Intrinsic, Rewrite
 from typethon.middle.special import CONVERTING
 from typethon.middle.types import (
     BOOL,
+    BYTES,
     EXCEPTION,
     FLOAT,
     INT,
@@ -49,7 +50,7 @@ def number_held(cx: FnCtxt, e: ast.Call, name: str, t: Type) -> Type | None:
     result = {"float": FLOAT, "int": INT}.get(name)
     if result is None or not isinstance(t, UnionT):
         return None
-    if not {plain(m) for m in held_members(cx, e.args[0], t)} <= {INT, FLOAT, BOOL}:
+    if not {plain(m) for m in held_members(cx, e.args[0], t)} <= {INT, FLOAT, BOOL, STR, BYTES}:
         return None
     cx.calls[e] = DerivedFn(NUMBER)
     return result
@@ -125,6 +126,7 @@ def args_as_text(cx: FnCtxt, e: ast.Call, name: str) -> str:
 
 
 def only_argument(cx: FnCtxt, e: ast.Call, name: str) -> Type:
+    cx.mixed |= set(e.args)
     [given] = typed_arguments(cx, e, [(None, Mode.READ)], f"`{name}`")
     return given
 
@@ -173,6 +175,7 @@ def print_arguments(cx: FnCtxt, e: ast.Call) -> Type:
     for k, given in enumerate(e.args):
         text = placed(ast.Constant("None"), given) if is_none(given) else given
         arg = e.args[k] = args_shown(cx, text) or text
+        cx.mixed.add(arg)
         t = cx.enter.expr(cx, arg, None, Mode.READ)
         spoken = enum_text(cx, arg, t)
         a = arg

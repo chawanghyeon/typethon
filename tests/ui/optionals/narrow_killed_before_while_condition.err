@@ -1,7 +1,8 @@
-error[unsupported-operator]: unsupported comparison for int | None
+error[optional-value]: this value is int | None
  --> narrow_killed_before_while_condition.py:5:15
   |
 5 |         while x > 0:
-  |               ^^^^^
+  |               ^
+  = help: check `is not None` first
 
 1 error

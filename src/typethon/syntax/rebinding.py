@@ -181,8 +181,9 @@ def bound_at(step: Step, name: str) -> Bound | None:
     if isinstance(stmt, ast.With | ast.AsyncWith):
         return bound_by_with(stmt, tail, name)
     targets = stmt.targets if isinstance(stmt, ast.Assign) else [getattr(stmt, "target", None)]
-    target = targets[0]
-    return Bound(target, tail) if len(targets) == 1 and isinstance(target, ast.Name) else None
+    parts = targets[0].elts if isinstance(targets[0], ast.Tuple) else targets[:1]
+    named = [t for t in parts if isinstance(t, ast.Name) and t.id == name]
+    return Bound(named[0], tail) if len(targets) == len(named) == 1 else None
 
 
 def moved_names(path: list[Step], name: str) -> list[ast.AST] | None:

@@ -14,7 +14,7 @@ from typethon.lowering.keywords import (
 )
 from typethon.middle.natives import Native
 from typethon.middle.program import Extern, FnDef, Func, FunctionValue, Keyed, Param, ParamKind, Rewrite
-from typethon.middle.types import BYTES, ClassT, EnumT, Mode, Type, present, show
+from typethon.middle.types import BYTES, ClassT, EnumT, Mode, OptT, Type, present, show
 from typethon.syntax.arguments import Parameters, fixed_parameters
 from typethon.syntax.astutil import placed, side_by_side, source_text, write_as
 from typethon.syntax.calls import calls_builtin
@@ -22,6 +22,7 @@ from typethon.syntax.expressions import is_place
 from typethon.syntax.new_nodes import called, loaded, part_of
 from typethon.syntax.walk import copied, walk
 from typethon.typeck.annotations import converted_fix
+from typethon.typeck.none_asserts import held_help
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.tables import as_builtin, declared_as
 from typethon.typeck.typed_dict_calls import typed_hint
@@ -135,7 +136,8 @@ def undelivered(cx: FnCtxt, name: str, i: int, wanted: Type, got: Type) -> Compi
 def value_fix(cx: FnCtxt, a: ast.expr, got: Type, wanted: Type) -> Fix | None:
     if not isinstance(got, EnumT) or cx.enums[got.name].value_type() != wanted:
         fix = converted_fix(a, got, wanted) or typed_hint(cx, got, wanted)
-        return fix or declared_as(cx, a, got, wanted) or as_builtin(cx, a, got, wanted)
+        held = held_help(cx, a, got) if isinstance(got, OptT) and got.inner == wanted else None
+        return fix or held or declared_as(cx, a, got, wanted) or as_builtin(cx, a, got, wanted)
     text = f"{source_text(a)}.value"
     return Fix(f"pass its value: `{text}`", Applicability.UNSAFE, (replaced(a, text),))
 

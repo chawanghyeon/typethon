@@ -27,6 +27,7 @@ from typethon.middle.types import (
     Type,
     UnionT,
     class_name,
+    is_copy,
     parts_of,
 )
 from typethon.mir.body import (
@@ -61,6 +62,7 @@ from typethon.mir.build_places import (
     holding_of,
     into,
     library_binary,
+    narrowed_place,
     operand_of,
     outlives_owner,
     place_of,
@@ -176,9 +178,19 @@ def into_Attribute(b: BodyBuilder, e: ast.Attribute, dest: Place) -> None:
     elif isinstance(held := type_of(b, e.value), OpaqueT) and e.attr not in held.rules.fields:
         b.emit_call(Inline(held.rules.attributes[e.attr][1]), [operand_of(b, e.value)], dest, None, span_of(e))
     elif type_of(b, e.value) == EXCEPTION:
-        b.emit_call(EXCEPTION_ATTRIBUTES[e.attr], [operand_of(b, e.value)], dest, None, span_of(e))
+        exception_part(b, e, dest)
     else:
         into_Name(b, e, dest)
+
+
+def exception_part(b: BodyBuilder, e: ast.Attribute, dest: Place) -> None:
+    declared = b.prog.unwrapped.get(e)
+    held = dest if declared is None else Place(b.temp(declared, e))
+    b.emit_call(EXCEPTION_ATTRIBUTES[e.attr], [operand_of(b, e.value)], held, None, span_of(e))
+    if declared is not None and is_copy(b.prog.types[e]):
+        b.push(Assign(dest, Use(Copy(narrowed_place(b, e, held))), span_of(e)))
+    elif declared is not None:
+        copy_out(b, narrowed_place(b, e, held), b.prog.types[e], dest, span_of(e))
 
 
 def into_Subscript(b: BodyBuilder, e: ast.Subscript, dest: Place) -> None:

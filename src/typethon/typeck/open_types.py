@@ -23,6 +23,7 @@ from typethon.middle.types import (
     SetT,
     Type,
     UnionT,
+    VarTupleT,
     dict_type,
     json_shaped,
     plain,
@@ -209,6 +210,13 @@ def awaiting(cx: FnCtxt, e: ast.Name, name: str) -> tuple[ast.Name, ast.expr] | 
     return init.waiting[name] if any(n.id == name for n in cx.free.get(func.node, [])) else None
 
 
+def asked_early(cx: FnCtxt, e: ast.expr) -> bool:
+    if not isinstance(e, ast.Name) or cx.bindings.key(e) not in cx.partial:
+        return False
+    cx.early.setdefault(cx.bindings.key(e), e)
+    return True
+
+
 def used_early(cx: FnCtxt, name: str, t: Type | None) -> None:
     e, (target, literal) = cx.early.pop(name), cx.partial[name]
     assigned = [n.targets for n in own_nodes(cx.current().node) if isinstance(n, ast.Assign)]
@@ -225,12 +233,38 @@ def used_early(cx: FnCtxt, name: str, t: Type | None) -> None:
         raise error_at(e, Code.MISSING_ANNOTATION, message, fix)
 
 
+POURS = {"extend": ast.List, "update": ast.Dict}
+
+
+def poured_into(cx: FnCtxt, n: ast.AST, name: str) -> ast.expr | None:
+    call = method_call(n) if isinstance(n, ast.Call) else None
+    if isinstance(n, ast.AugAssign) and isinstance(n.op, ast.Add):
+        holder, value, kind = n.target, n.value, ast.List
+    elif call is not None and call[1].attr in POURS and len(call[0].args) == 1 and not call[0].keywords:
+        holder, value, kind = call[1].value, call[0].args[0], POURS[call[1].attr]
+    else:
+        return None
+    return value if partial_kind(cx, holder, kind) == name else None
+
+
 def first_given(cx: FnCtxt, n: ast.AST, name: str) -> Type | None:
-    if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Subscript):
-        target = n.targets[0]
-        if partial_kind(cx, target.value, ast.Dict) != name:
-            return None
-        return dict_type(cx.enter.expr(cx, target.slice, None, Mode.READ), item_value(cx, n.value, None), target.slice)
+    poured = poured_into(cx, n, name)
+    if poured is not None:
+        held = cx.enter.expr(cx, poured, None, Mode.READ)
+        return held if isinstance(held, ListT | DictT) and not isinstance(held, VarTupleT) else None
+    return first_entry(cx, n, name) if isinstance(n, ast.Assign) else first_item(cx, n, name)
+
+
+def first_entry(cx: FnCtxt, n: ast.Assign, name: str) -> Type | None:
+    target = n.targets[0]
+    if len(n.targets) != 1 or not isinstance(target, ast.Subscript):
+        return None
+    if partial_kind(cx, target.value, ast.Dict) != name:
+        return None
+    return dict_type(cx.enter.expr(cx, target.slice, None, Mode.READ), item_value(cx, n.value, None), target.slice)
+
+
+def first_item(cx: FnCtxt, n: ast.AST, name: str) -> Type | None:
     call = method_call(n) if isinstance(n, ast.Call) else None
     if call is None or len(call[0].args) != 1:
         return None
@@ -243,7 +277,7 @@ def first_given(cx: FnCtxt, n: ast.AST, name: str) -> Type | None:
 
 
 def look_ahead(cx: FnCtxt, name: str) -> None:
-    given = [n for n in own_nodes(cx.current().node) if isinstance(n, ast.Assign | ast.Call)]
+    given = [n for n in own_nodes(cx.current().node) if isinstance(n, ast.Assign | ast.AugAssign | ast.Call)]
     lost, cx.poisoned = cx.poisoned, set()
     for n in sorted(given, key=order_of):
         with suppress(CompileError):

@@ -36,6 +36,7 @@ from typethon.typeck.choices import Choices, tables_of
 from typethon.validate.module import Module
 
 Narrowed = dict[str, Type]
+LaterValue = tuple[ast.expr, ast.expr, int | None]
 Pair = tuple[str, str]
 ASIDE = (
     "func",
@@ -43,6 +44,7 @@ ASIDE = (
     "loops",
     "handling",
     "partial",
+    "unlearned",
     "early",
     "aliases",
     "narrowed",
@@ -171,6 +173,7 @@ class FnCtxt:
     early: dict[str, ast.Name] = field(default_factory=dict)
     displays: dict[str, ast.Dict] = field(default_factory=dict)
     nones: dict[str, ast.expr] = field(default_factory=dict)
+    unlearned: dict[str, LaterValue] = field(default_factory=dict)
     aliases: list[Pair] = field(default_factory=list)
     key_loops: list[Pair] = field(default_factory=list)
 
@@ -197,6 +200,7 @@ class FnCtxt:
     truthy: set[ast.expr] = field(default_factory=set)
     tests: set[ast.BoolOp] = field(default_factory=set)
     hinted: set[ast.expr] = field(default_factory=set)
+    mixed: set[ast.expr] = field(default_factory=set)
     as_base: set[ast.expr] = field(default_factory=set)
     formats: dict[ast.FormattedValue, FormatField] = field(default_factory=dict)
     tuple_indexes: dict[ast.Attribute | ast.Subscript, int] = field(default_factory=dict)

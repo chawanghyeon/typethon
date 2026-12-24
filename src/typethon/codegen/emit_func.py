@@ -33,6 +33,7 @@ from typethon.middle.types import (
     FLOAT,
     INT,
     NONE,
+    NUMBER,
     NUMBERS,
     STR,
     TEXTS,
@@ -55,6 +56,7 @@ from typethon.middle.types import (
     class_number,
     is_copy,
     is_record,
+    members_of,
     opaque_rules,
     parted,
 )
@@ -609,6 +611,7 @@ class FuncEmitter:
         self.derived.update(dict.fromkeys(made.definitions))
         self.includes.update(dict.fromkeys(made.includes))
         self.asked += made.asks
+        self.unicode |= {"int"} if name == NUMBER and {STR, BYTES} & {*members_of(types[0])} else set()
         self.finish(term, made.call)
 
     def finish(self, term: Call, value: str) -> None:

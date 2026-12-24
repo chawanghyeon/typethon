@@ -29,6 +29,7 @@ from typethon.syntax.new_nodes import called
 from typethon.typeck.arguments import no_keywords, rewritten_call, typed_arguments
 from typethon.typeck.exception_groups import GROUP_METHODS, caught_as, group_method, never_one_of, new_group
 from typethon.typeck.method_calls import receive
+from typethon.typeck.narrowing import narrowed_type
 from typethon.typeck.places import ATTRIBUTES, OWNERS
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import named_variable, names_exception
@@ -113,6 +114,9 @@ def library_attribute(cx: FnCtxt, e: ast.Attribute) -> Type | None:
     return rewritten_call(cx, e, called(reader, [called("str", [e.value], e)], e))
 
 
+ONCE_SET = ("errno", "strerror", "filename", "code")
+
+
 def exception_attribute(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
     kept = library_attribute(cx, e)
     if kept is not None:
@@ -129,7 +133,7 @@ def exception_attribute(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
     if e.attr == "args":
         reject_args(cx, e, base)
     cx.enter.expr(cx, e.value, EXCEPTION, Mode.READ)
-    return found
+    return narrowed_type(cx, e, found) if e.attr in ONCE_SET else found
 
 
 def exception_conversion(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type | None:

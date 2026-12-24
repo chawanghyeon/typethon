@@ -56,6 +56,7 @@ from typethon.typeck.method_calls import base_type, operator_call, rewrite_as, t
 from typethon.typeck.narrowing import any_held, narrow, path_key
 from typethon.typeck.never_returns import recover
 from typethon.typeck.none_asserts import held_help
+from typethon.typeck.open_types import asked_early
 from typethon.typeck.places import is_variable_place, reads_of, require_value, variable_place
 from typethon.typeck.shown import one_equality, plain_class
 from typethon.typeck.state import FnCtxt
@@ -370,9 +371,14 @@ def membership(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
         return found_by(cx, e, any_equal(cx, e, *view), negate)
     if view is not None:
         e.comparators[0] = view[1].value if view[1].attr == "keys" else listed_argument(cx, view[0], "in")
-    if item_by_item(cx, e):
-        return each_compared(cx, e, negate)
+    return each_compared(cx, e, negate) if item_by_item(cx, e) else found_among(cx, e, negate)
+
+
+def found_among(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
     cx.pinned.add(e.comparators[0])
+    if asked_early(cx, e.comparators[0]):
+        cx.enter.expr(cx, e.left, None, Mode.READ)
+        return BOOL
     left, right = operand_pair(cx, e.left, e.comparators[0], searched=True)
     if method_named(cx, right, "__contains__") is not None:
         return contained(cx, e, negate, right)
@@ -542,7 +548,14 @@ def order_call(cx: FnCtxt, e: ast.Compare, op: ast.cmpop, t: Type, chosen: tuple
     return BOOL
 
 
+def held_sides(cx: FnCtxt, op: ast.cmpop, left: Type, right: Type, e: ast.Compare) -> None:
+    for side, t in ((e.left, left), (e.comparators[0], right)) if type(op) in MIRRORED else ():
+        if isinstance(t, OptT):
+            require_value(cx, t, side, side)
+
+
 def ordering_type(cx: FnCtxt, op: ast.cmpop, left: Type, right: Type, e: ast.Compare) -> Type:
+    held_sides(cx, op, left, right, e)
     rules = opaque_rules(left, right)
     if left != right and rules is not None and rules.meets:
         if not {left, right} & {*rules.meets}:

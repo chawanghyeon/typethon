@@ -16,7 +16,7 @@ from typethon.diagnostics.errors import (
     span_of,
     top_of,
 )
-from typethon.middle.types import Type, class_name, copy_call, present, show
+from typethon.middle.types import NewT, OpaqueT, Type, class_name, copy_call, present, show
 from typethon.syntax.astutil import source_text
 from typethon.syntax.method_names import method_calls_written
 from typethon.syntax.rebinding import rebound, restarted
@@ -62,7 +62,9 @@ def started_from(cx: FnCtxt, target: ast.Name, t: Type) -> Fix | None:
 
 
 def named_by_type(cx: FnCtxt, target: ast.Name, t: Type, otherwise: Fix = OTHER_NAME) -> Fix:
-    return rename(cx, target, class_name(present(t) or t).lower(), KEEPS_TYPE) or otherwise
+    held = present(t) or t
+    word = cx.errors.show(held.label) if isinstance(held, NewT) else class_name(held)
+    return rename(cx, target, word.rpartition(".")[2].lower(), KEEPS_TYPE) or otherwise
 
 
 def reached_elsewhere(cx: FnCtxt, text: str, called: str, name: str) -> bool:
@@ -108,10 +110,12 @@ def reassigned(cx: FnCtxt, target: ast.Name, t: Type) -> CompileError:
     return error_at(target, Code.READONLY_PARAMETER, message, fix)
 
 
-def rebinding(cx: FnCtxt, target: ast.Name, value: ast.expr, t: Type, declared: Type) -> CompileError:
+def rebinding(cx: FnCtxt, target: ast.Name, given: ast.expr | None, t: Type, declared: Type) -> CompileError:
+    value = given or target
     error = mismatch(value, t, target.id, declared)
-    fix = named_by_type(cx, target, t) if error.diagnostics[0].fix is None else None
-    return error if fix is None else error_at(value, Code.INVALID_ASSIGNMENT, str(error.diagnostics[0].message), fix)
+    if error.diagnostics[0].fix is not None and given is not None and not isinstance(t, OpaqueT | NewT):
+        return error
+    return error_at(value, Code.INVALID_ASSIGNMENT, error.diagnostics[0].message, named_by_type(cx, target, t))
 
 
 def misdeclared(cx: FnCtxt, target: ast.Name, value: ast.expr, t: Type, declared: Type) -> CompileError:

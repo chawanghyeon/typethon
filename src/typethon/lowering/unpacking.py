@@ -185,6 +185,7 @@ class NestedTargets(Transformer):
         return out
 
     def visit_Assign(self, node: ast.Assign) -> ast.stmt | list[ast.stmt]:
+        self.generic_visit(node)
         target = tuple_target(node)
         if target is None:
             return node

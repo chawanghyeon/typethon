@@ -55,6 +55,7 @@ from typethon.typeck.lineage import PENDING, from_library, generic_in, library_t
 from typethon.typeck.named_calls import invoke
 from typethon.typeck.never_returns import ending_fixes
 from typethon.typeck.open_types import report_early, unfilled, uninferred
+from typethon.typeck.places import learn_late
 from typethon.typeck.renames import free_of_definition
 from typethon.typeck.returns import close_end, close_return, end_open, settle_open
 from typethon.typeck.state import Entries, FnCtxt
@@ -451,7 +452,7 @@ def check_body(cx: FnCtxt, func: Func) -> None:
     cx.self_type = cx.libraries.object_type(func.owner) if func.owner else None
     cx.loops = 0
     cx.handling = 0
-    cx.partial, cx.early, cx.displays, cx.nones = {}, {}, {}, {}
+    cx.partial, cx.early, cx.displays, cx.nones, cx.unlearned = {}, {}, {}, {}, {}
     cx.open_results.pop(func.name, None)
     cx.strict, cx.poisoned = 0, set()
     cx.aliases = []
@@ -465,6 +466,7 @@ def check_body(cx: FnCtxt, func: Func) -> None:
     close_end(cx, func)
     block(cx, func.node.body)
     report_early(cx)
+    learn_late(cx)
     if func.node not in cx.errors.broken:
         settle_open(cx, func)
         end_open(cx, func)

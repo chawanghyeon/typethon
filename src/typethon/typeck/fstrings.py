@@ -125,6 +125,7 @@ def formatted(cx: FnCtxt, v: ast.FormattedValue) -> None:
     if text is not None:
         wrap_field(v, text)
         v.conversion = ord("s")
+    cx.mixed.add(v.value)
     t = cx.enter.expr(cx, v.value, None, Mode.READ)
     if v in cx.truncated and t == FLOAT:
         wrap_field(v, called("int", [v.value], v.value))

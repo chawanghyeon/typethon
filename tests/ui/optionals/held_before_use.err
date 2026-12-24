@@ -1,0 +1,22 @@
+error[mismatched-types]: both branches must have one type, got int and float
+  --> held_before_use.py:13:11
+   |
+13 |     top = max(xs) or 1.5
+   |           ^^^^^^^^^^^^^^
+   = help: make it a float: `float(max(xs))` (unsafe fix)
+
+error[invalid-argument-type]: argument 2 of `sync` must be str, got str | None
+  --> held_before_use.py:19:21
+   |
+19 |     print(sync("x", version))
+   |                     ^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[optional-value]: this value is int | None
+  --> held_before_use.py:21:8
+   |
+21 |     if most > 1:
+   |        ^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+3 errors

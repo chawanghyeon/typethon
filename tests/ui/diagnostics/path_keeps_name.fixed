@@ -1,0 +1,26 @@
+from pathlib import Path
+
+
+def one(name: str) -> bool:
+    name_path = Path(name)
+    return name_path.exists()
+
+
+def two(name: str) -> bool:
+    text = name + "a"
+    print(text)
+    text_path = Path(name)
+    return text_path.exists()
+
+
+def same(first: str, second: str) -> bool:
+    first_path, second_path = Path(first), Path(second)
+    return first_path == second_path or first_path.exists()
+
+
+def main() -> None:
+    print(one("/nowhere/a"), two("/nowhere/b"), same("/nowhere/c", "/nowhere/d"))
+
+
+if __name__ == "__main__":
+    main()

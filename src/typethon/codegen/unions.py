@@ -4,14 +4,16 @@ from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.keys import key_functions
 from typethon.codegen.shown import repr_item, str_item
 from typethon.codegen.values import drop, duplicate, owner_functions, passed, variants, zero
+from typethon.middle.conversions import conversion
 from typethon.middle.library import CText, DerivedCall
+from typethon.middle.program import Intrinsic
 from typethon.middle.types import (
-    BOOL,
+    BYTES,
     CHANGED_KIND,
-    FLOAT,
     INT,
     NUMBER,
     REBASED,
+    STR,
     WIDENED,
     OpaqueT,
     Type,
@@ -52,11 +54,11 @@ def number_held(name: str, source: Type, target: Type) -> str:
     param, value = passed(source, "v")
 
     def read(member: Type, field: str) -> str:
-        if member not in (INT, FLOAT, BOOL):
+        found = conversion(Intrinsic.INT if target == INT else Intrinsic.FLOAT, member)
+        if found is None or not isinstance(found.c, str):
             return raised_change(target)
-        if member == FLOAT and target == INT:
-            return f"return tt_float_to_int(u->{field}, line);"
-        return f"return ({ctype(target)})u->{field};"
+        given = f"&u->{field}" if member in (STR, BYTES) else f"u->{field}"
+        return f"return {found.c.format(given, line='line')};"
 
     head = f"static {ctype(target)} {name}({param}, int line)"
     return f"{head} {{ (void)line; {ctype(source)} *u = {value}; {variants(source, read, 'u->tag')} }}"

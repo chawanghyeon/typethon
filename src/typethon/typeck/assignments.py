@@ -107,6 +107,10 @@ def assign_value(cx: FnCtxt, target: ast.expr, value: ast.expr, annot: Type | No
     assign_place(cx, target, value)
 
 
+def same_kind(t: Type, declared: Type) -> bool:
+    return t == declared and show(t) == show(declared)
+
+
 def given_value(cx: FnCtxt, target: ast.Name, value: ast.expr, expected: Type | None) -> Type:
     try:
         return stored_value(cx, lendable(cx, value), expected)
@@ -114,7 +118,7 @@ def given_value(cx: FnCtxt, target: ast.Name, value: ast.expr, expected: Type | 
         if expected is None:
             raise
         t = new_type_of(cx, value)
-        if t is None or t == expected:
+        if t is None or same_kind(t, expected):
             raise
         raise rebinding(cx, target, value, t, expected) from None
 

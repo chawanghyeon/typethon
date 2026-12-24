@@ -59,7 +59,7 @@ from typethon.typeck.narrowing import is_opened, known_none, narrowed_type
 from typethon.typeck.none_asserts import held_help
 from typethon.typeck.open_types import partial_kind
 from typethon.typeck.renames import called_in_place
-from typethon.typeck.state import FnCtxt, Narrowed
+from typethon.typeck.state import FnCtxt, LaterValue, Narrowed
 from typethon.typeck.tables import as_table
 from typethon.typeck.typed_dict_calls import typed_key
 from typethon.typeck.variables import known_missing, named_variable, not_type_var, require_known, visible
@@ -208,6 +208,8 @@ def name_type(cx: FnCtxt, e: ast.Name) -> Type:
     if var is not None:
         if var.type == NONE and isinstance(e.ctx, ast.Load):
             learn_ahead(cx, name)
+            if name in cx.unlearned:
+                raise CompileError()
         return narrowed_type(cx, e, var.type)
     not_type_var(cx, e)
     if e.id in cx.funcs or e.id in cx.classes:
@@ -393,15 +395,25 @@ def learn_ahead(cx: FnCtxt, name: str) -> None:
         cx.looking.discard(name)
 
 
-def given_parts(target: ast.expr, value: ast.expr) -> list[tuple[ast.expr, ast.expr, int | None]]:
+def learn_late(cx: FnCtxt) -> None:
+    lost, cx.poisoned = cx.poisoned, set()
+    for name, given in cx.unlearned.items():
+        with cx.errors.within(cx.current().node):
+            learn_from(cx, given, name)
+    cx.poisoned = lost
+
+
+def given_parts(target: ast.expr, value: ast.expr) -> list[LaterValue]:
     if not isinstance(target, ast.Tuple):
         return [(target, value, None)]
     if isinstance(value, ast.Tuple) and len(value.elts) == len(target.elts):
-        return [(part, given, None) for part, given in zip(target.elts, value.elts, strict=True)]
+        return [
+            found for part, given in zip(target.elts, value.elts, strict=True) for found in given_parts(part, given)
+        ]
     return [(part, value, at) for at, part in enumerate(target.elts)]
 
 
-def learn_from(cx: FnCtxt, given: tuple[ast.expr, ast.expr, int | None], name: str) -> None:
+def learn_from(cx: FnCtxt, given: LaterValue, name: str) -> None:
     target, value, at = given
     known = isinstance(value, ast.Name | ast.Attribute | ast.Subscript | ast.Call | ast.Constant)
     if not isinstance(target, ast.Name) or cx.bindings.key(target) != name or not known or is_none(value):
@@ -409,6 +421,9 @@ def learn_from(cx: FnCtxt, given: tuple[ast.expr, ast.expr, int | None], name: s
     try:
         t = stored(cx.enter.expr(cx, value, None, Mode.READ), value)
     except CompileError:
+        if name in cx.unlearned:
+            raise
+        cx.unlearned[name] = given
         return
     found = t if at is None else part_at(t, at)
     if found is not None:

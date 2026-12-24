@@ -1,0 +1,22 @@
+error[invalid-assignment]: cannot assign Path to `name` of type str
+ --> path_keeps_name.py:5:12
+  |
+5 |     name = Path(name)
+  |            ^^^^^^^^^^
+  = help: a variable keeps one type; name the new value `name_path` (safe fix)
+
+error[invalid-assignment]: cannot assign Path to `text` of type str
+  --> path_keeps_name.py:12:12
+   |
+12 |     text = Path(name)
+   |            ^^^^^^^^^^
+   = help: a variable keeps one type; name the new value `text_path` (safe fix)
+
+error[invalid-assignment]: cannot assign Path to `first` of type str
+  --> path_keeps_name.py:17:21
+   |
+17 |     first, second = Path(first), Path(second)
+   |                     ^^^^^^^^^^^
+   = help: a variable keeps one type; name the new value `first_path` (safe fix)
+
+3 errors

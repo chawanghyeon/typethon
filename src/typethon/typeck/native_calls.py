@@ -50,6 +50,7 @@ class LibrarySite:
 
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         read_as_base(self.cx, [e])
+        self.cx.mixed.add(e)
         return self.cx.enter.expr(self.cx, e, expected, use)
 
     def typed_argument(self, a: ast.expr, t: Type | None, mode: Mode, i: int, what: str) -> Type:

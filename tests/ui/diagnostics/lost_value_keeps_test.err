@@ -1,0 +1,7 @@
+error[unresolved-attribute]: `Any` has no field `missing`
+  --> lost_value_keeps_test.py:11:16
+   |
+11 |         last = found.missing.lower()
+   |                ^^^^^^^^^^^^^
+
+1 error

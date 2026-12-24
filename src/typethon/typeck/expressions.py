@@ -37,6 +37,8 @@ from typethon.middle.types import (
     may_be_empty,
     member_for,
     member_help,
+    members_of,
+    present,
     refined_slot,
     show,
     sized,
@@ -48,7 +50,7 @@ from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import called_name, empty_set
 from typethon.syntax.expressions import access_path
 from typethon.syntax.new_nodes import conjunction, is_present
-from typethon.typeck.annotations import PINNED
+from typethon.typeck.annotations import PINNED, converted_fix, union_type
 from typethon.typeck.any_conversions import any_conversion, json_conversion, json_hint, mixed_display
 from typethon.typeck.any_copies import note_shown, note_taken
 from typethon.typeck.any_paths import any_owned
@@ -79,7 +81,7 @@ from typethon.typeck.method_calls import operator_call
 from typethon.typeck.method_values import function_from
 from typethon.typeck.narrowing import kill_paths, narrow, path_key
 from typethon.typeck.never_returns import require_ending
-from typethon.typeck.open_types import fill_expected, needs_optional
+from typethon.typeck.open_types import asked_early, fill_expected, needs_optional
 from typethon.typeck.operators import infer_BinOp, infer_Compare, infer_UnaryOp
 from typethon.typeck.places import (
     gives_place,
@@ -136,6 +138,8 @@ def condition(cx: FnCtxt, test: ast.expr) -> None:
     if isinstance(test, ast.BoolOp):
         cx.tests.add(test)
     cx.hinted.add(test)
+    if asked_early(cx, test):
+        return
     t = expr(cx, test, BOOL, Mode.READ)
     if zero_is_false(t) or sized(t) or (isinstance(t, OptT) and tests_presence(cx, t.inner)):
         cx.truthy.add(test)
@@ -348,21 +352,32 @@ def bool_operand(cx: FnCtxt, e: ast.BoolOp, v: ast.expr) -> None:
 def infer_IfExp(cx: FnCtxt, e: ast.IfExp, expected: Type | None, use: Mode) -> Type:
     condition(cx, e.test)
     narrowed = narrowing(cx, e.test)
+    if e in cx.mixed:
+        cx.mixed |= {e.body, e.orelse}
     optional = None if expected is not None else optional_branches(cx, e, use, narrowed)
     if optional is not None:
         return optional
     body = branch_type(cx, e.body, expected, use, narrowed[0])
-    wanted = expected or (None if isinstance(body, NeverT) else body)
+    apart = isinstance(body, NeverT) or (e in cx.mixed and isinstance(e.orelse, ast.IfExp))
+    wanted = expected or (None if apart else body)
     orelse = branch_type(cx, e.orelse, wanted, use, narrowed[1])
     if body != orelse and orelse == OptT(body):
         return coerce(cx, e.body, body, orelse, use)
     if isinstance(body, NeverT) or isinstance(orelse, NeverT):
         return orelse if isinstance(body, NeverT) else body
-    if body != orelse:
-        raise error_at(
-            e, Code.MISMATCHED_TYPES, f"both branches must have one type, got {show(body)} and {show(orelse)}"
-        )
-    return body
+    if body == orelse:
+        return body
+    if e in cx.mixed and expected is None:
+        return infer_IfExp(cx, e, either_type(cx, e, body, orelse), use)
+    message = f"both branches must have one type, got {show(body)} and {show(orelse)}"
+    fix = converted_fix(e.orelse, orelse, body) or converted_fix(e.body, body, orelse)
+    raise error_at(e, Code.MISMATCHED_TYPES, message, fix)
+
+
+def either_type(cx: FnCtxt, e: ast.expr, body: Type, orelse: Type) -> Type:
+    members = [m for t in (body, orelse) for m in members_of(present(t) or t) if m != NONE]
+    absent = any(t == NONE or isinstance(t, OptT) for t in (body, orelse))
+    return union_type(cx, e, list(dict.fromkeys(members)), absent)
 
 
 def optional_branches(cx: FnCtxt, e: ast.IfExp, use: Mode, narrowed: tuple[Narrowed, Narrowed]) -> Type | None:
