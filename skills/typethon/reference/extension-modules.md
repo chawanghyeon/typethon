@@ -69,9 +69,10 @@ if __name__ == "__main__":
 | `list`, `dict`, `set`, `frozenset`, `tuple`, and `T \| None` and unions of what crosses | a function of the module as a result: call it inside |
 | `@dataclass` classes, classes with `__init__`, `NamedTuple` | classes with subclasses, generic functions and classes, `TypedDict` |
 | `Any`, copied: a `dict` with `str` keys, a `list`, a `tuple`, a text, a number, a `bool` or `None` | a set or an object where `Any` stands: `TypeError` at the call |
-| exceptions, raised, with their fields, properties and methods | generators, coroutines, an exception as a value |
+| exceptions, raised, with their fields, properties and methods | coroutines, async generators, an exception as a value |
 | `Fraction`, `Decimal`, `UUID`, `date`, `time`, `datetime`, `timedelta`, `timezone`, `ZoneInfo`, as Python's own classes | a `datetime` for a `date`: pass `x.date()` |
 | any Python callable, for a `Callable[[A], R]` parameter | `async` callables |
+| a generator, as an iterator with `close()` that keeps what it reads borrowed until it ends | a generator with `inout[list[T]]` |
 | `*args: T` and `**kwargs: T` | positional-only parameters, a default built at each call such as a `default_factory` |
 | special methods: `len(b)`, `b[k]`, `for x in b`, `a + b`, `a == b`, `with b` | abstract classes, classes that define `__del__` |
 | | dataclasses with `eq=False`, `compare=False` or `repr=False` |

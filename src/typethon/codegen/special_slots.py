@@ -2,7 +2,6 @@ from dataclasses import dataclass
 
 from typethon.codegen.c_names import c_function, ctype, mangle
 from typethon.codegen.exports import special_methods, walked_items
-from typethon.codegen.generators import resume_function
 from typethon.codegen.module_uses import ModuleUses
 from typethon.codegen.python_calls import (
     Entry,
@@ -13,11 +12,11 @@ from typethon.codegen.python_calls import (
     text_signature,
     wrapper,
 )
+from typethon.codegen.python_iterators import generator_steps, walker_steps
 from typethon.codegen.python_values import to_python, value_of
-from typethon.codegen.values import drop
 from typethon.middle.program import Func, Program
 from typethon.middle.special import BINARY, REFLECTED, RETURNS_SELF, reached_classes, reached_types
-from typethon.middle.types import BoxFnT, ClassT, IterT, Mode, Type, is_copy
+from typethon.middle.types import BoxFnT, ClassT, IterT, Mode, Type
 from typethon.mir.body import Body
 
 UNARY_SLOTS = {
@@ -298,10 +297,6 @@ def iterates(prog: Program, t: ClassT) -> bool:
     return t.name in prog.walked or (begin is not None and RETURNS_SELF not in vars(begin.node))
 
 
-def iterator_type(t: ClassT) -> str:
-    return f"tt_py_walker_{mangle(t)}"
-
-
 def walker(m: str, state: str, exclusive: bool, held: tuple[str, str], start: str) -> list[str]:
     walk, (taken, given) = f"tt_py_walk_{m}", held
     refused = f"if (!{taken}) {{ tt_py_release(o); return NULL; }} " if taken else ""
@@ -318,18 +313,6 @@ def walker(m: str, state: str, exclusive: bool, held: tuple[str, str], start: st
     ]
 
 
-def walker_steps(m: str, step: str, leave: str) -> list[str]:
-    own = f"tt_py_walk_{m} *w = (tt_py_walk_{m} *)self;"
-    return [
-        f"static PyObject *tt_py_step_{m}(PyObject *self) {{ {own} {step} }}",
-        f"static void tt_py_leave_{m}(PyObject *self) {{ {own} {leave}tt_py_walked_{m}(w); tt_py_free(self); }}",
-        f"static PyType_Slot tt_py_walk_slots_{m}[] = {{{{Py_tp_iter, (void *)PyObject_SelfIter}}, "
-        f"{{Py_tp_iternext, (void *)tt_py_step_{m}}}, {{Py_tp_dealloc, (void *)tt_py_leave_{m}}}, {{0, NULL}}}};",
-        f'static PyType_Spec tt_py_walk_spec_{m} = {{"generator", sizeof(tt_py_walk_{m}), 0, '
-        f"Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION, tt_py_walk_slots_{m}}};",
-    ]
-
-
 def list_walker(prog: Program, t: ClassT, item: Type) -> list[str]:
     m, held = mangle(t), f"{value_of(t, 'w->owner')}.f_{prog.walked[t.name]}"
     step = (
@@ -343,23 +326,13 @@ def generator_walker(prog: Program, t: ClassT, uses: ModuleUses) -> list[str]:
     m, func = mangle(t), special_methods(prog, t)["__iter__"]
     made = func.ret
     assert isinstance(made, IterT)
-    item, mode, value = made.item, func.params[0].mode, f"&{value_of(t, 'self')}"
+    mode, value = func.params[0].mode, f"&{value_of(t, 'self')}"
     lent = f"tt_copy_{m}({value})" if mode is Mode.OWN else value
-    unused = "" if is_copy(item) else drop(item, "&item")
-    step = (
-        'if (w->running) PyErr_SetString(PyExc_ValueError, "generator already executing"); '
-        "if (w->running || !w->owner) return NULL; w->running = true; "
-        f"{ctype(item)} item = {resume_function(made)}(&w->g, false); w->running = false; "
-        f"if (tt_unwinding || w->g.state < 0) {{ tt_py_walked_{m}(w); "
-        "return tt_unwinding ? tt_py_raise() : NULL; } "
-        f"PyObject *o = {to_python(item, '&item')}; {unused} return o;"
-    )
-    leave = f"tt_py_held held = tt_py_hold(); if (w->owner) tt_drop_{mangle(made)}(&w->g); tt_py_unhold(held); "
     start = f"w->running = false; w->g = {c_function(func.name)}({lent});"
     state = f"bool running; {ctype(made)} g;"
     return [
         *walker(m, state, mode is Mode.INOUT, uses.around([func.name]), start),
-        *walker_steps(m, step, leave),
+        *generator_steps(made, m),
     ]
 
 

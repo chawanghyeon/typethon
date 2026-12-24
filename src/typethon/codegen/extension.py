@@ -28,13 +28,27 @@ from typethon.codegen.python_calls import (
     wrapper,
 )
 from typethon.codegen.python_functions import python_functions
+from typethon.codegen.python_iterators import walker_added
 from typethon.codegen.python_values import converters, dropped, from_python, refined_header, to_python, value_of
 from typethon.codegen.raised_classes import extended, raised_class, raisers
-from typethon.codegen.special_slots import Slots, iterates, iterator_class, iterator_type
+from typethon.codegen.special_slots import Slots, iterates, iterator_class
 from typethon.codegen.values import drop
 from typethon.middle.library import Libraries
 from typethon.middle.program import INIT, Class, Func, Program, field_params
-from typethon.middle.types import BoxFnT, ClassT, EitherT, FnT, NewT, PythonTwin, Type, diverges, refinements, show
+from typethon.middle.types import (
+    NONE,
+    BoxFnT,
+    ClassT,
+    EitherT,
+    FnT,
+    IterT,
+    NewT,
+    PythonTwin,
+    Type,
+    diverges,
+    refinements,
+    show,
+)
 from typethon.mir.body import Body
 from typethon.syntax.astutil import tree_text
 from typethon.syntax.calls import called_name
@@ -132,9 +146,11 @@ def constants_made(prog: Program) -> str:
     return records_call(source, list(prog.constants), "NULL", "NULL")
 
 
-def outside_imports(types: Iterable[Type], twins: list[tuple[Type, PythonTwin]], iterates: bool = False) -> list[str]:
-    called = any(isinstance(t, FnT | BoxFnT) for t in types)
-    abstract = [name for name, used in (("Callable", called), ("Iterator", iterates)) if used]
+def outside_imports(
+    types: Iterable[Type], twins: list[tuple[Type, PythonTwin]], given: Iterable[IterT] = ()
+) -> list[str]:
+    abstract = ["Callable"] if any(isinstance(t, FnT | BoxFnT) for t in types) else []
+    abstract += sorted({"Iterator" if t.result == NONE else "Generator" for t in given})
     diverging = any(isinstance(t, FnT | BoxFnT) and diverges(t) for t in types)
     return [
         *([f"from collections.abc import {', '.join(abstract)}"] if abstract else []),
@@ -180,7 +196,7 @@ def type_added(place: str, spec: str, public: bool) -> str:
     return f" || !({place} = tt_py_add_type(m, &{spec}, {int(public)}))"
 
 
-def types_added(prog: Program, crossing: Crossing) -> str:
+def types_added(prog: Program, crossing: Crossing, funcs: list[Func]) -> str:
     classes = crossing.classes
     twins = [
         f' || !(tt_py_twin_{crossing_name(t)} = tt_py_twin("{twin.module}", "{twin.name}"))'
@@ -188,9 +204,11 @@ def types_added(prog: Program, crossing: Crossing) -> str:
     ]
     public = exported_names(prog, prog.class_order)
     held = [type_added(f"tt_py_type_{mangle(t)}", f"tt_py_spec_{mangle(t)}", t.name in public) for t in classes]
-    iterators = [
-        type_added(iterator_type(t), f"tt_py_walk_spec_{mangle(t)}", False) for t in classes if iterates(prog, t)
-    ]
+    called = [*funcs, *(f for t in classes for f in methods(prog, t))]
+    called += [f for c in crossing.thrown.values() for f in c.methods]
+    walked = [mangle(t) for t in classes if iterates(prog, t)]
+    walked += [c_function(f.name) for f in called if isinstance(f.ret, IterT)]
+    iterators = [type_added(*walker_added(m), False) for m in walked]
     return "".join([*twins, *held, *iterators, described(prog, crossing), records_made(prog), constants_made(prog)])
 
 
@@ -209,7 +227,8 @@ def module_init(name: str, prog: Program, funcs: list[Func], crossing: Crossing)
             "tt_py_user_errors = tt_py_exceptions;",
             *(["tt_py_user_thrown = tt_py_raisers; tt_py_user_readers = tt_py_readers;"] if crossing.thrown else []),
             "PyObject *m = PyModule_Create(&tt_py_module);",
-            f"if (!m || !tt_py_find_group(){types_added(prog, crossing)}{exception_types(name, prog, crossing)}) "
+            f"if (!m || !tt_py_find_group(){types_added(prog, crossing, funcs)}"
+            f"{exception_types(name, prog, crossing)}) "
             "{ Py_XDECREF(m); return NULL; }",
             *module_values_built(prog),
             "return m; }",

@@ -1,0 +1,8 @@
+error[invalid-export]: `taken` cannot be called from Python: `xs` is inout list[int], and the generator goes on after the call, when nothing writes it back
+ --> module_generator_changes_list.py:6:1
+  |
+6 | def taken(xs: inout[list[int]]) -> Iterator[int]:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: yield the changed value, or hold it in a class of the module and take `inout[...]` of that class
+
+1 error

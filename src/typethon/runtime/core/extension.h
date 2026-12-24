@@ -391,6 +391,21 @@ static tt_py_object *tt_py_alloc(PyTypeObject *type, size_t size) {
     return o;
 }
 
+static bool tt_py_resting(bool running) {
+    if (running) PyErr_SetString(PyExc_ValueError, "generator already executing");
+    return !running;
+}
+
+static PyObject *tt_py_returned(PyObject *last) {
+    if (last && last != Py_None) {
+        PyObject *stop = PyObject_CallOneArg(PyExc_StopIteration, last);
+        if (stop) PyErr_SetObject(PyExc_StopIteration, stop);
+        Py_XDECREF(stop);
+    }
+    Py_XDECREF(last);
+    return NULL;
+}
+
 static void tt_py_free(PyObject *o) {
     PyTypeObject *type = Py_TYPE(o);
     PyObject_Free(o);

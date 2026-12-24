@@ -1,0 +1,146 @@
+from dataclasses import dataclass
+
+from typethon.codegen.c_names import c_function, ctype, mangle
+from typethon.codegen.generators import DONE, resume_function
+from typethon.codegen.python_values import dropped, local_type, to_python, value_of
+from typethon.codegen.values import drop
+from typethon.middle.program import Func, Param
+from typethon.middle.types import NONE, ClassT, FnT, IterT, is_copy
+
+FLAGS = "Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION"
+
+
+def ended(made: IterT, close: str) -> str:
+    if made.result == NONE:
+        return f"{close} return tt_unwinding ? tt_py_raise() : NULL;"
+    unused = "" if is_copy(made.result) else drop(made.result, "&w->g._0")
+    return (
+        f"if (tt_unwinding) {{ {close} return tt_py_raise(); }} "
+        f"PyObject *last = {to_python(made.result, '&w->g._0')}; {unused} w->g.state = {DONE}; "
+        f"{close} return tt_py_returned(last);"
+    )
+
+
+def stepped(made: IterT, m: str) -> str:
+    unused = "" if is_copy(made.item) else drop(made.item, "&item")
+    return (
+        "if (!tt_py_resting(w->running) || !w->owner) return NULL; w->running = true; "
+        f"{ctype(made.item)} item = {resume_function(made)}(&w->g, false); w->running = false; "
+        f"if (tt_unwinding || w->g.state < 0) {{ {ended(made, f'tt_py_walked_{m}(w);')} }} "
+        f"PyObject *o = {to_python(made.item, '&item')}; {unused} return o;"
+    )
+
+
+def closing(made: IterT, m: str) -> list[str]:
+    return [
+        f"static PyObject *tt_py_close_{m}(PyObject *self, PyObject *unused) {{ (void)unused; {walked_object(m)} "
+        f"if (!tt_py_resting(w->running)) return NULL; if (!w->owner) return Py_NewRef(Py_None); w->running = true; "
+        f"tt_drop_{mangle(made)}(&w->g); w->running = false; tt_py_walked_{m}(w); "
+        "return tt_unwinding ? tt_py_raise() : Py_NewRef(Py_None); }",
+        f"static PyMethodDef tt_py_walk_methods_{m}[] = "
+        f'{{{{"close", tt_py_close_{m}, METH_NOARGS, NULL}}, {{NULL, NULL, 0, NULL}}}};',
+    ]
+
+
+def left(made: IterT) -> str:
+    return f"tt_py_held held = tt_py_hold(); if (w->owner) tt_drop_{mangle(made)}(&w->g); tt_py_unhold(held); "
+
+
+def walked_object(m: str) -> str:
+    return f"tt_py_walk_{m} *w = (tt_py_walk_{m} *)self;"
+
+
+def walker_steps(m: str, step: str, leave: str, methods: str = "") -> list[str]:
+    own = walked_object(m)
+    return [
+        f"static PyObject *tt_py_step_{m}(PyObject *self) {{ {own} {step} }}",
+        f"static void tt_py_leave_{m}(PyObject *self) {{ {own} {leave}tt_py_walked_{m}(w); tt_py_free(self); }}",
+        f"static PyType_Slot tt_py_walk_slots_{m}[] = {{{{Py_tp_iter, (void *)PyObject_SelfIter}}, {methods}"
+        f"{{Py_tp_iternext, (void *)tt_py_step_{m}}}, {{Py_tp_dealloc, (void *)tt_py_leave_{m}}}, {{0, NULL}}}};",
+        f'static PyType_Spec tt_py_walk_spec_{m} = {{"generator", sizeof(tt_py_walk_{m}), 0, {FLAGS}, '
+        f"tt_py_walk_slots_{m}}};",
+    ]
+
+
+def generator_steps(made: IterT, m: str) -> list[str]:
+    methods = f"{{Py_tp_methods, (void *)tt_py_walk_methods_{m}}}, "
+    return [*closing(made, m), *walker_steps(m, stepped(made, m), left(made), methods)]
+
+
+@dataclass(frozen=True)
+class Kept:
+    param: Param
+    number: int
+    held: bool
+    ref: bool
+
+    @property
+    def local(self) -> str:
+        return f"b{self.number}" if self.held else f"_{self.number + 1}"
+
+    @property
+    def place(self) -> str:
+        return f"w->{self.local}" if self.held or self.ref else self.local
+
+    def declared(self) -> str:
+        return f"{'tt_py_object *' if self.held else local_type(self.param.type) + ' '}{self.local};"
+
+    def stored(self) -> str:
+        value = f"(tt_py_object *)Py_NewRef((PyObject *){self.local})" if self.held else self.local
+        shared = f" Py_INCREF({self.place}.origin);" if isinstance(self.param.type, FnT) else ""
+        return f"{self.place} = {value};{shared}"
+
+    def released(self) -> str:
+        if self.held:
+            return f"tt_py_release({self.place}); Py_CLEAR({self.place});"
+        if isinstance(self.param.type, FnT):
+            return f"Py_CLEAR({self.place}.origin);"
+        return dropped([(self.param.type, f"&{self.place}")])
+
+    def passed(self) -> str:
+        t = self.param.type
+        if self.held:
+            assert isinstance(t, ClassT)
+            return f"&{value_of(t, self.place)}"
+        return f"&{self.place}{'.head' if isinstance(t, FnT) else ''}" if self.ref else self.place
+
+
+@dataclass(frozen=True)
+class Walker:
+    func: Func
+    given: list[Kept]
+
+    @property
+    def name(self) -> str:
+        return c_function(self.func.name)
+
+    def declared(self, returned: str) -> str:
+        made, m = self.func.ret, self.name
+        assert isinstance(made, IterT)
+        kept = [k for k in self.given if k.held or k.ref]
+        fields, freed = (" ".join(texts) for texts in ([k.declared() for k in kept], [k.released() for k in kept]))
+        walk = f"tt_py_walk_{m}"
+        lines = [
+            f"typedef struct {{ tt_py_object head; bool owner, running; {fields} {ctype(made)} g; }} {walk};",
+            f"static PyTypeObject *tt_py_walker_{m};",
+            f"static void tt_py_walked_{m}({walk} *w) {{ if (!w->owner) return; w->owner = false; "
+            f"{returned} {freed} }}",
+            *generator_steps(made, m),
+        ]
+        return "\n".join(lines) + "\n"
+
+    def begun(self, undo: list[str], returned: str) -> list[str]:
+        m = self.name
+        return [
+            f"tt_py_walk_{m} *w = (tt_py_walk_{m} *)tt_py_alloc(tt_py_walker_{m}, sizeof *w);",
+            f"if (!w) {{ {returned} {' '.join(undo)} return NULL; }}",
+            "w->owner = true; w->running = false;",
+            *(k.stored() for k in self.given if k.held or k.ref),
+            f"w->g = {m}({', '.join(k.passed() for k in self.given)});",
+            f"if (tt_unwinding) {{ tt_py_walked_{m}(w); Py_DECREF(w); return tt_py_raise(); }}",
+            "return (PyObject *)w;",
+        ]
+
+
+def walker_added(m: str) -> tuple[str, str]:
+    return f"tt_py_walker_{m}", f"tt_py_walk_spec_{m}"

@@ -370,6 +370,8 @@ if __name__ == "__main__":
   level; `A, B = 1, 2`, `A, B, C = range(3)` and `A = B = 0` bind each name they hold.
 - `__repr__ = __str__` in a class body gives a method a second name, and a default may name a constant of the class body above it.
 - `error = ParseError` gives a class or an exception a second name, which `raise error(...)` and `except error:` use.
+- A generator that an extension module exports gives Python an iterator with `close()`. Until it ends, the objects it was given
+  and the module values it reads stay borrowed, so a call that would change one raises `RuntimeError`.
 - `__all__` of a program that runs lists any name of the file, imported names and modules too. In an extension module
   it lists what Python sees: functions, classes, exceptions, and constants of numbers, texts, `bytes`, and tuples and
   frozensets of them.

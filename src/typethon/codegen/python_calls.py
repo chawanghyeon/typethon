@@ -6,6 +6,7 @@ from typethon.codegen.c_names import c_function, ctype, mangle
 from typethon.codegen.exports import twin_of
 from typethon.codegen.intrinsics import c_string, constant, number_constant
 from typethon.codegen.module_uses import ModuleUses
+from typethon.codegen.python_iterators import Kept, Walker
 from typethon.codegen.python_values import admits, dropped, from_python, lent, local_type, to_python, value_of
 from typethon.codegen.values import declared_type, zero
 from typethon.middle.program import Func, Param, ParamKind, positional_params, shown_params
@@ -17,6 +18,7 @@ from typethon.middle.types import (
     ClassT,
     DictT,
     FnT,
+    IterT,
     ListT,
     Mode,
     OptT,
@@ -287,15 +289,24 @@ def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None
         for k, (p, ref, borrowed) in enumerate(zip(func.params, refs, held, strict=True))
     )
     call = f"{c_function(func.name)}({args});"
+    iterator = None
+    if isinstance(func.ret, IterT):
+        kept = [
+            Kept(p, k, borrowed, ref) for k, (p, ref, borrowed) in enumerate(zip(func.params, refs, held, strict=True))
+        ]
+        iterator = Walker(func, kept)
+    called = [
+        call if func.ret == NONE else f"{declared_type(body.locals[0])} r = {call}",
+        *Call(func, body, held, undo, given).outcome(entry.result),
+    ]
     lines = [
-        entry.head,
+        iterator.declared(given) + entry.head if iterator else entry.head,
         *binding(func.name, func.params[self:], self, n, entry.hidden),
         "given[0] = self;" if self else "",
         entry.bind,
         *kept_apart(func.params, held),
         *converted,
         f"if (!{taken}) {{ {' '.join([*undo, LEAVE])} }}" if taken else "",
-        call if func.ret == NONE else f"{declared_type(body.locals[0])} r = {call}",
-        *Call(func, body, held, undo, given).outcome(entry.result),
+        *(iterator.begun(undo, given) if iterator else called),
     ]
     return "\n    ".join(lines) + "\n}"

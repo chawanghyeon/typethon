@@ -101,11 +101,12 @@ def shown_thrown(prog: Program, crossing: Crossing) -> list[ThrownClass]:
 
 def imports(prog: Program, crossing: Crossing, called: list[Func], records: list[str]) -> list[str]:
     fields = [t for thrown in shown_thrown(prog, crossing) for t in thrown.fields.values()]
-    items = [f.ret.item for f in called if isinstance(f.ret, IterT)]
+    iterators = [f.ret for f in called if isinstance(f.ret, IterT)]
+    items = [part for t in iterators for part in (t.item, t.result)]
     taken: list[Type] = [*(p.type for f in called for p in f.params), *(f.ret for f in called), *items]
     held = [t for t, _ in prog.constants.values()]
     lines = [
-        *outside_imports(crossing.types, crossing.twins, bool(items)),
+        *outside_imports(crossing.types, crossing.twins, iterators),
         *dataclass_import(prog, crossing.classes),
         *(["from typing import NamedTuple"] if records else []),
         *(["from typing import NoReturn"] if any(diverges(f.ret) for f in called) else []),

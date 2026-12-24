@@ -48,6 +48,7 @@ def mirrored(t: Type) -> bool:
     return made_of(t, MIRRORED, TupleT)
 
 
+IN_CLASS = "hold it in a class of the module and take `inout[...]` of that class"
 REACHED = "a function or class Python reaches cannot take, return or hold"
 
 
@@ -86,7 +87,7 @@ def unwritable(t: Type) -> tuple[str, str] | None:
         return None
     return (
         f"writing it back would leave a copy in place of each {changing} the caller holds",
-        "return the changed value, or hold it in a class of the module and take `inout[...]` of that class",
+        f"return the changed value, or {IN_CLASS}",
     )
 
 
@@ -118,9 +119,20 @@ def check_signature(func: Func) -> None:
     check_changed(func)
 
 
+def outlived(func: Func, p: Param) -> tuple[str, str] | None:
+    held = isinstance(p.type, ClassT) and twin_of(p.type) is None
+    if p.mode != Mode.INOUT or held or not isinstance(func.ret, IterT):
+        return None
+    return (
+        "the generator goes on after the call, when nothing writes it back",
+        f"yield the changed value, or {IN_CLASS}",
+    )
+
+
 def check_changed(func: Func) -> None:
     for p in func.params:
         refused = unwritable(p.type) if p.mode == Mode.INOUT else None
+        refused = refused or outlived(func, p)
         if refused is not None:
             why, advice = refused
             raise error_at(
@@ -238,15 +250,20 @@ def signature_types(funcs: list[Func]) -> list[Type]:
                 f"`{f.name}` builds the default of `{built}` at each call, and Python cannot call one that does yet",
                 help_only("give it a constant default, or leave it out of `__all__`"),
             )
-        if f.generator or f.coroutine:
-            kind = "a generator" if f.generator else "a coroutine"
+        if f.coroutine:
+            kind = "an async generator" if f.generator else "a coroutine"
             raise error_at(
                 f.node,
                 Code.INVALID_EXPORT,
                 f"`{f.name}` is {kind}, and Python cannot call one in an extension module yet",
                 help_only("give Python a plain function that returns the result, or leave this one out of `__all__`"),
             )
-    return [*(p.type for f in funcs for p in f.params), *(f.ret for f in funcs if f.ret != NONE)]
+    given = [t for f in funcs for t in returned_types(f)]
+    return [*(p.type for f in funcs for p in f.params), *(t for t in given if t != NONE)]
+
+
+def returned_types(func: Func) -> list[Type]:
+    return [func.ret.item, func.ret.result] if isinstance(func.ret, IterT) else [func.ret]
 
 
 def initializer(prog: Program, t: ClassT) -> Func | None:
