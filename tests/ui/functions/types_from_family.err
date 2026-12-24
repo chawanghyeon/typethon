@@ -54,11 +54,11 @@ error[missing-annotation]: parameter `x` needs a type annotation
    |            ^
    = help: write the type its calls pass: `: int` (safe fix)
 
-error[missing-annotation]: `out` is used before its item type is known
+error[unresolved-attribute]: list[str] has no fields
   --> types_from_family.py:53:11
    |
 53 |     add = out.append
-   |           ^^^
-   = help: write the type of what it holds: `: list[str]` (safe fix)
+   |           ^^^^^^^^^^
+   = help: write `out.append(...)` at each call (unsafe fix)
 
 9 errors

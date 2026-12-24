@@ -156,3 +156,7 @@ def tests_membership(e: ast.expr) -> TypeGuard[ast.Compare]:
 
 def is_literal(e: ast.expr) -> bool:
     return isinstance(e.operand if isinstance(e, ast.UnaryOp) else e, ast.Constant)
+
+
+def owner_read(e: ast.expr, name: str) -> ast.Name | None:
+    return e.value if isinstance(e, ast.Attribute) and e.attr == name and isinstance(e.value, ast.Name) else None

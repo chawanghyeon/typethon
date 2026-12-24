@@ -594,6 +594,8 @@ if __name__ == "__main__":
 
 - A function value takes its arguments by position. It is a function, a lambda, a class, a method such as `obj.save` or
   `str.upper`, or a builtin such as `len`. A generator and a coroutine are not values.
+- A `Callable` parameter may default to a function or a builtin defined above it, as `log: Callable[[str], None] = print`. A
+  function that an extension module exports has no such default.
 - A function with more parameters than the `Callable` fits when each of the others has a default, as Python calls it.
 - A key of a `TypedDict` is a literal in the code: `m["name"]`, never `m[key]`.
 - A key of `NotRequired[T]` is read after `if "note" in m:` or by `m.get("note")`, and it cannot hold `None`. `del` and
@@ -665,7 +667,7 @@ The file given to `typethon` is the entry. The files it imports are found where 
 script, or in the folder above the package when the entry is in one. All files are compiled as one program.
 
 - Every form of import works at the top of a file, relative ones inside a package. One inside a function is
-  `invalid-import`, and the fix moves it up. A relative import in a script is `invalid-import`.
+  `invalid-import`, and the fix moves it up with the `try` around an optional one. A relative import in a script is `invalid-import`.
 - Two files may define the same name. A name that another file defines and this one does not import is `name-conflict`.
 - An import cycle is accepted where CPython accepts it. No file imports an entry that is a script.
 - `if TYPE_CHECKING:` holds imports, classes, type aliases and type variables, and annotations alone use their names.
@@ -761,8 +763,10 @@ destination, and a field without a default that is not required is `T | None`.
 - `type=` is `int`, `float`, `str`, `Path` or a function of the program from a `str` to a value.
 - `args: argparse.Namespace` is the type of `args` in a signature. `args, rest = parser.parse_known_args()` works too.
 - After `if args.command == "add":` the fields that only `add` gives are known. `parser.set_defaults(func=add)` with
-  `args.func(args)` calls the function of the chosen command, and `hasattr(args, "func")` or `if args.func is None:` tells
+  `args.func(args)` or `args.func(client, args)` calls the function of the chosen command, and `hasattr(args, "func")` or `if args.func is None:` tells
   whether one was chosen. `getattr(args, "name", default)` reads a field that some commands lack.
+- An option may have another type in another command. It is read in the function of its command, in one that only gets the
+  `args` of that command, or after a test of the command.
 - `print(args)` also shows the fields of the commands that were not chosen.
 - Refused: `FileType`, `REMAINDER`, an action class of the program and the action `append_const`.
 

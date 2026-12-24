@@ -32,7 +32,8 @@ def known_missing(cx: FnCtxt, name: str) -> None:
 
 
 def visible(cx: FnCtxt, e: ast.Name) -> Var | None:
-    return cx.current().vars.get(cx.bindings.key(e)) or module_value(cx, e)
+    held = None if e in cx.defaulted else cx.current().vars.get(cx.bindings.key(e))
+    return held or module_value(cx, e)
 
 
 def module_value(cx: FnCtxt, e: ast.Name) -> Var | None:
@@ -63,7 +64,7 @@ def is_type_call(cx: FnCtxt, e: ast.expr) -> bool:
 def names_function(cx: FnCtxt, value: ast.expr) -> bool:
     if not isinstance(value, ast.Name) or value.id not in cx.funcs:
         return False
-    return cx.bindings.key(value) not in cx.current().vars
+    return value in cx.defaulted or cx.bindings.key(value) not in cx.current().vars
 
 
 def has_parameter(func: Func, name: str) -> bool:

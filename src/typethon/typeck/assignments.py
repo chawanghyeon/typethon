@@ -136,7 +136,9 @@ def note_given(cx: FnCtxt, target: ast.Name, value: ast.expr) -> None:
 def assign_name(cx: FnCtxt, target: ast.Name, value: ast.expr, annot: Type | None) -> None:
     note_given(cx, target, value)
     var = variable(cx, target)[1] or module_value(cx, target)
-    annot = annot or learned_optional(cx, target, var)
+    if annot is not None:
+        cx.choices.declared.add(cx.bindings.key(target))
+    annot = annot or learned_type(cx, target, var)
     if starts_none(cx, target, value, var, annot) or starts_partial(cx, target, value, var, annot):
         return
     if var is None and annot is None and cx.bindings.key(target) in cx.partial:
@@ -185,6 +187,8 @@ def starts_none(cx: FnCtxt, target: ast.Name, value: ast.expr, var: Var | None, 
     func, name = cx.current(), cx.bindings.key(target)
     if var is not None and var.type == NONE and annot is None and not is_none(value):
         learn_optional(cx, target, value)
+    if var is not None and annot is None and is_none(value):
+        becomes_none(cx, target, var)
     if var is None and annot is None and is_none(value) and func.name == INIT and name in cx.module.values:
         func.waiting[name] = (target, value)
         cx.poisoned.add(name)
@@ -196,9 +200,17 @@ def starts_none(cx: FnCtxt, target: ast.Name, value: ast.expr, var: Var | None, 
     return True
 
 
-def learned_optional(cx: FnCtxt, target: ast.Name, var: Var | None) -> Type | None:
-    found = cx.choices.optional.get(cx.bindings.key(target))
-    return OptT(found) if found is not None and var is None else None
+def learned_type(cx: FnCtxt, target: ast.Name, var: Var | None) -> Type | None:
+    name = cx.bindings.key(target)
+    if var is not None or name in cx.partial:
+        return None
+    found = cx.choices.optional.get(name)
+    return OptT(found) if found is not None else cx.choices.tables.get(name)
+
+
+def becomes_none(cx: FnCtxt, target: ast.Name, var: Var) -> None:
+    if var.kind is Kind.LOCAL and not isinstance(var.type, OptT) and cx.bindings.key(target) not in cx.choices.declared:
+        remember_optional(cx, target, var.type)
 
 
 def learn_optional(cx: FnCtxt, target: ast.Name, value: ast.expr) -> None:

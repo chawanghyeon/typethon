@@ -1,0 +1,7 @@
+error[invalid-argument-type]: `later` is Callable[[int], int], but this parameter takes Callable[[int], str]
+  --> function_default_type.py:17:11
+   |
+17 |     print(wrong(), keep())
+   |           ^^^^^^^
+
+1 error

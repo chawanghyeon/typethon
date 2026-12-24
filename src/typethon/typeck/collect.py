@@ -46,6 +46,7 @@ from typethon.middle.types import (
     immutable,
     is_copy,
     may_return,
+    present,
     show,
     undecided,
 )
@@ -64,6 +65,7 @@ from typethon.typeck.renames import free_of_definition
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import declare
 from typethon.validate.annotation_names import is_callable
+from typethon.validate.builtin_names import BUILTINS
 from typethon.validate.class_shape import method_decorator
 from typethon.validate.dataclass_shape import Factory, factory_expr, field_info
 from typethon.validate.generator_types import iterated_type, result_part, yields
@@ -429,11 +431,27 @@ def new_at_each_call(func: Func, default: ast.expr, mode: Mode) -> ast.expr:
     )
 
 
+def passed_function(cx: FnCtxt, owner: str, default: ast.Name) -> ast.expr:
+    if cx.module.executable or not exported(cx, owner):
+        return default
+    message = (
+        f"`{owner}` is exported and cannot default to the function `{default.id}`, which Python callers cannot pass"
+    )
+    raise error_at(default, Code.INVALID_CONSTANT, message, help_only("take `None` as the default and test for it"))
+
+
+def exported(cx: FnCtxt, owner: str) -> bool:
+    exports = cx.module.exports
+    return public(owner) and (exports is None or owner in exports)
+
+
 def default_of(cx: FnCtxt, owner: str, default: ast.expr, t: Type, name: str) -> ast.expr:
     if isinstance(default, Factory):
         return default.value
     if t == PENDING:
         return default
+    if isinstance(present(t), FnT | BoxFnT) and named(default, {*cx.module.definitions(), *BUILTINS}):
+        return passed_function(cx, owner, default)
     if not named(default, cx.module.values):
         return constant_value(cx, default, t, name)
     if owner in cx.classes and not immutable(t):
@@ -443,8 +461,7 @@ def default_of(cx: FnCtxt, owner: str, default: ast.expr, t: Type, name: str) ->
             f"every `{owner}` would share the one `{default.id}`, and CPython rejects a list, dict or set here",
             help_only(f"write `field(default_factory=lambda: {default.id}.copy())`"),
         )
-    exports = cx.module.exports
-    if not cx.module.executable and public(owner) and (exports is None or owner in exports):
+    if not cx.module.executable and exported(cx, owner):
         raise error_at(
             default,
             Code.INVALID_CONSTANT,

@@ -1,0 +1,8 @@
+error[forward-reference]: `later` is defined below `early`, but CPython builds `early` when the module loads
+ --> function_default.py:4:37
+  |
+4 | def early(f: Callable[[int], int] = later) -> int:
+  |                                     ^^^^^
+  = help: define `later` above `early`
+
+1 error

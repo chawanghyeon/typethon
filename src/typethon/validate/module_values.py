@@ -9,7 +9,7 @@ from typethon.syntax.declarations import functions_in
 from typethon.syntax.expressions import named
 from typethon.syntax.names import attributes_in, names_within, plain_names
 from typethon.syntax.scopes import bound_in, names_module
-from typethon.syntax.statements import assigned_value, stored_places
+from typethon.syntax.statements import assigned_value, paired, stored_places
 from typethon.syntax.walk import copied, walk
 from typethon.validate.class_shape import Constant, constant, methods_of, type_annotations
 
@@ -40,12 +40,8 @@ def each_target(node: ast.Assign, tree: ast.Module) -> list[tuple[ast.expr, ast.
     target, value = node.targets[0], node.value
     if len(node.targets) > 1:
         return [(t, copied(value)) for t in node.targets] if folded(value) else None
-    if not isinstance(target, ast.Tuple) or not isinstance(value, ast.Tuple) or len(target.elts) != len(value.elts):
-        return None
-    if any(isinstance(e, ast.Starred) for e in [*target.elts, *value.elts]):
-        return None
-    apart = reached_names(value, tree).isdisjoint(built_names(node))
-    return list(zip(target.elts, value.elts, strict=True)) if apart else None
+    pairs = paired(target, value)
+    return pairs if pairs and reached_names(value, tree).isdisjoint(built_names(node)) else None
 
 
 def assigned_alone(target: ast.expr, value: ast.expr, node: ast.stmt) -> ast.Assign:
@@ -223,7 +219,8 @@ def validate_order(
             errors.record(error_at(node, Code.FORWARD_REFERENCE, message, help_only(f"define `{later[0]}` above it")))
         if later and built is not None:
             errors.record(built_early(built[1].value, built[0], later[0]))
-    positions = {name: defined[name] for name in values}
+    functions = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
+    positions = {name: defined[name] for name in {*values, *functions}}
     for position, node in enumerate(tree.body):
         late = next(
             ((f, n) for f in functions_in(node) for n in [late_default(f, positions, position)] if n is not None), None

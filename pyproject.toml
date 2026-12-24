@@ -829,6 +829,7 @@ containers = ["typethon.libraries.argparse"]
 layers = [
     "library",
     "lower",
+    "commands",
     "source",
     "flow",
     "collect",

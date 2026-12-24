@@ -5,6 +5,7 @@ from typethon.libraries.argparse.values import FuncRef, Function
 from typethon.syntax.arguments import fixed_parameters
 from typethon.syntax.calls import called_name, method_call
 from typethon.syntax.declarations import functions_by_name
+from typethon.syntax.expressions import named, owner_read
 from typethon.syntax.statements import assigned_target
 from typethon.syntax.walk import own_nodes, walk
 
@@ -24,6 +25,7 @@ class Flow:
         self.held: dict[Place, int] = {}
         self.gives: dict[int, int] = {}
         self.roots = {id(root): i for i, root in enumerate(found.roots)}
+        self.handled: list[tuple[Function, str, object]] = []
         self.handlers()
         count = -1
         while count != len(self.held) + len(self.gives):
@@ -32,16 +34,31 @@ class Flow:
                 self.follow(scope)
 
     def handlers(self) -> None:
-        for root, parser in enumerate(self.found.roots):
-            for value in defaults_within(parser):
+        parsers = [*enumerate(self.found.roots), *((DROPPED, parser) for parser in self.found.dropped)]
+        for root, parser in parsers:
+            for key, value, owner in defaults_within(parser):
                 function = self.named.get(value.name)
-                if function is not None:
-                    self.pass_on(function, 0, root)
+                position = self.place_of(key)
+                name = None if function is None else self.parameter(function, position)
+                if function is not None and name is not None:
+                    self.pass_on(function, position, root)
+                    self.handled.append((function, name, owner))
+
+    def place_of(self, key: str) -> int:
+        for call in [n for n in walk(self.tree) if isinstance(n, ast.Call)]:
+            place = own_place(call, key)
+            if place is not None:
+                return place
+        return 0
+
+    def parameter(self, function: Function, position: int) -> str | None:
+        params = fixed_parameters(function.args)
+        return params[position].arg if position < len(params) else None
 
     def pass_on(self, function: Function, position: int, root: int) -> None:
-        params = fixed_parameters(function.args)
-        if position < len(params):
-            self.held.setdefault((id(function), params[position].arg), root)
+        name = self.parameter(function, position)
+        if name is not None:
+            self.held.setdefault((id(function), name), root)
 
     def parser(self, e: ast.expr, scope: ast.AST) -> Node | None:
         if not isinstance(e, ast.Name):
@@ -79,21 +96,29 @@ class Flow:
             self.held.setdefault((id(scope), first.id), root)
 
     def passed(self, node: ast.Call, scope: ast.AST) -> None:
+        for function, position, value in self.namespaces(node, scope):
+            root = self.root(value, scope)
+            assert root is not None
+            self.pass_on(function, position, root)
+
+    def namespaces(self, node: ast.Call, scope: ast.AST) -> list[tuple[Function, int, ast.expr]]:
         function = self.called(node)
         if function is None:
-            return
+            return []
         names = [p.arg for p in fixed_parameters(function.args)]
         skipped = 1 if method_call(node) is not None and names[:1] == ["self"] else 0
         given = [(i + skipped, a) for i, a in enumerate(node.args)]
         given += [(names.index(kw.arg), kw.value) for kw in node.keywords if kw.arg in names]
-        for position, value in given:
-            root = self.root(value, scope)
-            if root is not None:
-                self.pass_on(function, position, root)
+        return [(function, position, value) for position, value in given if self.root(value, scope) is not None]
 
 
-def defaults_within(parser: object) -> list[FuncRef]:
-    found = [v for v in vars(parser)["_defaults"].values() if isinstance(v, FuncRef)]
+def own_place(call: ast.Call, key: str) -> int | None:
+    owner = owner_read(call.func, key)
+    return None if owner is None else next((i for i, a in enumerate(call.args) if named(a, (owner.id,))), None)
+
+
+def defaults_within(parser: object) -> list[tuple[str, FuncRef, object]]:
+    found = [(k, v, parser) for k, v in vars(parser)["_defaults"].items() if isinstance(v, FuncRef)]
     for action in vars(parser)["_actions"]:
         children = vars(action).get("_name_parser_map", {})
         found += [ref for child in children.values() for ref in defaults_within(child)]

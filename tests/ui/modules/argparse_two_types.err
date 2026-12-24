@@ -1,8 +1,8 @@
-error[unsupported-syntax]: `amount` holds `int` for one command and `str | None` for another
-  --> argparse_two_types.py:10:5
+error[unsupported-syntax]: `amount` holds `int` for one command and `str | None` for another, and no test here says which command it is
+  --> argparse_two_types.py:12:11
    |
-10 |     show.add_argument("--amount")
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: store one of them under another name: an option with `dest="..."`, and a positional argument written with the other name and `metavar="amount"`
+12 |     print(args.amount)
+   |           ^^^^^^^^^^^
+   = help: read it in the function of its command, or after a test such as `if args.command == "add":`
 
 1 error

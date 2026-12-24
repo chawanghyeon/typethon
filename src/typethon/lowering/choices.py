@@ -53,6 +53,8 @@ class ChoiceRewriter(Transformer):
         return node
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
+        if isinstance(node.func, ast.IfExp):
+            return self.visit(placed(called_by_choice(node, node.func), node))
         if called_name(node) != "bool" or len(node.args) != 1 or not isinstance(node.args[0], ast.BoolOp):
             return self.inside(node)
         return self.visit(placed(ast.IfExp(node.args[0], ast.Constant(True), ast.Constant(False)), node))
@@ -73,11 +75,16 @@ class ChoiceRewriter(Transformer):
         return ast.IfExp(placed(ast.NamedExpr(store_name(temp, value), value), value), loaded(temp, value), other)
 
 
+def called_by_choice(node: ast.Call, chosen: ast.IfExp) -> ast.IfExp:
+    other = placed(ast.Call(chosen.orelse, copied(node.args), copied(node.keywords)), node)
+    return ast.IfExp(chosen.test, placed(ast.Call(chosen.body, node.args, node.keywords), node), other)
+
+
 def as_branches(e: ast.expr) -> ast.If | None:
     orelse: list[ast.stmt] = []
     if isinstance(e, ast.IfExp):
         test, body = e.test, e.body
-        orelse.append(placed(ast.Expr(e.orelse), e.orelse))
+        orelse += [] if isinstance(e.orelse, ast.Constant) else [placed(ast.Expr(e.orelse), e.orelse)]
     elif isinstance(e, ast.BoolOp) and isinstance(e.values[-1], ast.Call):
         *first, body = e.values
         test = first[0] if len(first) == 1 else placed(ast.BoolOp(e.op, first), e)

@@ -278,7 +278,8 @@ def lent_function(cx: FnCtxt, e: ast.expr, t: ClosureT | BoxFnT, expected: FnT) 
         raise error_at(
             e,
             Code.INVALID_ARGUMENT_TYPE,
-            f"`{source_text(e)}` is {show(t)}, but this parameter takes {show(expected)}",
+            f"`{e.id if isinstance(e, ast.Name) else source_text(e)}` is {show(t)}, "
+            f"but this parameter takes {show(expected)}",
         )
     cx.views[e] = expected
     return expected

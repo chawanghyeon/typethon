@@ -33,7 +33,7 @@ from typethon.typeck.instances import settle_names
 from typethon.typeck.lineage import getter_of, method_named
 from typethon.typeck.narrowing import narrowed_type
 from typethon.typeck.state import FnCtxt
-from typethon.typeck.variables import visible
+from typethon.typeck.variables import names_function, visible
 from typethon.validate.builtin_names import BUILTINS
 
 RECEIVERS = (STR, BYTES, INT, FLOAT)
@@ -59,11 +59,16 @@ def function_from(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> 
     sig = signature_of(expected)
     if sig is None:
         return None
+    if isinstance(e, ast.Name) and e in cx.defaulted and names_function(cx, e):
+        value = cx.bound_values[e] = FunctionValue(e.id, [], e, e.id)
+        return read_as(cx, value, infer_FunctionValue(cx, value, expected, Mode.READ))
     plan = plan_of(cx, e)
     if plan is None:
         return None
     check_receiver(cx, e, plan, expected)
-    name = nested(cx.current().name, f"{LAMBDA}${order_of(e)[0]}_{e.lineno}_{e.col_offset}_{len(sig.params)}")
+    apart = f"_{e.id}" if isinstance(e, ast.Name) and e in cx.defaulted else ""
+    place = f"{order_of(e)[0]}_{e.lineno}_{e.col_offset}_{len(sig.params)}{apart}"
+    name = nested(cx.current().name, f"{LAMBDA}${place}")
     captures: list[ast.expr] = [plan.receiver] if plan.receiver is not None else []
     if name not in cx.lifted:
         node = wrapper(e, plan, name, len(sig.params))

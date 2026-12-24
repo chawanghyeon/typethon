@@ -133,6 +133,20 @@ class IterableRewriter(ItemRewriter):
         written_repr(node)
         return node
 
+    def visit_For(self, node: ast.For) -> ast.For:
+        self.read_keys(node)
+        self.generic_visit(node)
+        return node
+
+    def visit_comprehension(self, node: ast.comprehension) -> ast.comprehension:
+        self.read_keys(node)
+        self.generic_visit(node)
+        return node
+
+    def read_keys(self, node: ast.For | ast.comprehension) -> None:
+        if is_fromkeys(node.iter) and len(node.iter.args) == 1:
+            node.iter = self.fromkeys(node.iter, placed(ast.Constant(True), node.iter))
+
     def fromkeys(self, node: ast.Call, value: ast.expr) -> ast.DictComp:
         by = taken_from(node, node.args[0], Taking.READS)
         first, value = self.worked_out(node, value) if self.made_once(value) else ([], value)

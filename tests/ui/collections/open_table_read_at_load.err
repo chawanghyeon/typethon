@@ -1,0 +1,14 @@
+error[missing-annotation]: `seen` is used before its item type is known
+ --> open_table_read_at_load.py:3:14
+  |
+3 | print("a" in seen, len(out))
+  |              ^^^^
+  = help: write the type of what it holds: `: dict[str, bool]` (safe fix)
+
+error[missing-annotation]: `held` is used before its item type is known; set a key first or annotate it like `held: dict[str, int] = {}`
+  --> open_table_read_at_load.py:11:18
+   |
+11 |     print("a" in held, len(empty))
+   |                  ^^^^
+
+2 errors

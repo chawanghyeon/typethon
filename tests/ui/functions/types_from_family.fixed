@@ -49,7 +49,7 @@ def main() -> None:
     print(split("a"), split(" b"))
     print(halves("a"), nothing())
     each([1, 2], double)
-    out: list[str] = []
+    out = []
     out.append("q")
     out.append("r")
     print(out)

@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `amount` holds `int | None` and `str | None` for one command
+ --> argparse_two_types_one_command.py:8:5
+  |
+8 |     commands.add_parser("add").add_argument("--amount")
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: store one of them under another name: an option with `dest="..."`, and a positional argument written with the other name and `metavar="amount"`
+
+1 error

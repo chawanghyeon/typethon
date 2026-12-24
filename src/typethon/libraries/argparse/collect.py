@@ -18,6 +18,7 @@ from typethon.libraries.argparse.values import (
     Function,
     TypeSpec,
     Values,
+    Written,
     argparse_name,
     fail,
     given_mode,
@@ -67,10 +68,16 @@ class Collected:
     factories: dict[str, Node] = field(default_factory=dict)
     removed: list[Function] = field(default_factory=list)
     kept: list[object] = field(default_factory=list)
+    dropped: list[argparse.ArgumentParser] = field(default_factory=list)
     parents: set[int] = field(default_factory=set)
     functions: dict[str, Function] = field(default_factory=dict)
     handlers: list[ast.stmt] = field(default_factory=list)
     sites: dict[int, ast.Call] = field(default_factory=dict)
+
+    def drop(self, roots: list[argparse.ArgumentParser]) -> None:
+        gone = {id(root) for root in roots}
+        self.dropped += roots
+        self.roots = [root for root in self.roots if id(root) not in gone]
 
 
 T = TypeVar("T")
@@ -107,6 +114,10 @@ def sets_up(nodes: Sequence[ast.AST]) -> bool:
     return any(isinstance(n, ast.Attribute) and n.attr in SETS_UP for node in nodes for n in walk(node))
 
 
+def is_silent(stmt: ast.stmt) -> bool:
+    return isinstance(stmt, ast.Import | ast.ImportFrom | ast.Pass)
+
+
 class Collector:
     def __init__(self, tree: ast.Module, errors: Diagnostics) -> None:
         self.tree = tree
@@ -119,6 +130,7 @@ class Collector:
         self.returned: Node | None = None
         self.helpers: dict[str, Function] = {}
         self.active: list[str] = []
+        self.wrong: set[int] = set()
 
     def value_of(self, key: str, node: ast.expr) -> object:
         if key == "type":
@@ -131,7 +143,10 @@ class Collector:
             return argparse.BooleanOptionalAction
         if key in ("default", "const") and named(node, self.functions):
             return FuncRef(node.id, given_mode(self.functions[node.id]))
-        return self.values.default(node) if key == "default" else self.values.literal(node)
+        found = self.values.default(node) if key == "default" else self.values.literal(node)
+        if key != "default" and isinstance(found, Written):
+            raise self.values.unwritten(node)
+        return found
 
     def copied_parents(self, node: ast.expr) -> list[argparse.ArgumentParser]:
         given = [self.receiver(item) for item in node.elts] if isinstance(node, ast.List | ast.Tuple) else [None]
@@ -322,7 +337,7 @@ class Collector:
             self.env, self.returned = before, returned
 
     def only_setup(self, body: list[ast.stmt], label: str) -> None:
-        kept = [stmt for stmt in self.scan(body) if self.values.assigned(stmt) is None]
+        kept = [stmt for stmt in self.scan(body) if self.values.assigned(stmt) is None and not is_silent(stmt)]
         if kept:
             raise fail(kept[0], f"{label} builds a parser, so it holds only the parser's setup")
 
@@ -378,12 +393,29 @@ class Collector:
                 self.only_setup(stmt.body, "this loop")
         return True
 
+    def failed(self, stmt: ast.stmt) -> None:
+        self.wrong.add(id(self.maker))
+        name = assigned_name(stmt)
+        value = stmt.value if isinstance(stmt, ast.Assign | ast.AnnAssign) else None
+        method = None if value is None else method_call(value)
+        real = argparse.ArgumentParser()
+        self.found.dropped.append(real)
+        subs = method is not None and method[1].attr == "add_subparsers"
+        if name is not None:
+            self.env[name] = Node("subs", real.add_subparsers(), real) if subs else Node("parser", real, real)
+
     def scan(self, body: list[ast.stmt]) -> list[ast.stmt]:
         kept: list[ast.stmt] = []
         for stmt in body:
-            if not self.setup(stmt):
-                self.values.keep(stmt)
-                kept.append(stmt)
+            taken = False
+            with self.errors.within():
+                taken = self.setup(stmt)
+                if not taken:
+                    self.values.keep(stmt)
+                    kept.append(stmt)
+                    taken = True
+            if not taken:
+                self.failed(stmt)
         return kept
 
     def function(self, function: Function) -> None:
@@ -394,10 +426,17 @@ class Collector:
             self.found.envs[id(function)] = self.env
             if self.returned is not None:
                 self.found.factories[function.name] = self.returned
-                self.found.removed.append(function)
+                self.replace(function, [s for s in body if isinstance(s, ast.Import | ast.ImportFrom)])
                 self.only_setup(kept, f"`{function.name}`")
             elif len(kept) != len(body):
                 function.body = kept or [placed(ast.Pass(), function)]
+
+    def replace(self, function: Function, imports: list[ast.stmt]) -> None:
+        if not imports:
+            self.found.removed.append(function)
+            return
+        function.args = ast.arguments([], [], None, [], [], None, [])
+        function.returns, function.body = placed(ast.Constant(None), function), imports
 
     def builds(self, function: Function) -> bool:
         return any(isinstance(n, ast.Call) and is_argparse(n.func, "ArgumentParser") for n in walk(function))
@@ -413,8 +452,11 @@ class Collector:
         body: list[ast.stmt] = []
         for stmt in self.tree.body:
             self.maker, taken = stmt, False
+            known = len(self.errors.found)
             with self.errors.within():
                 taken = stmt not in functions and self.setup(stmt)
+            if len(self.errors.found) > known:
+                self.failed(stmt)
             body += [] if taken else [stmt]
         self.tree.body = body
         self.found.envs[id(self.tree)] = self.env
@@ -435,4 +477,5 @@ class Collector:
         self.tree.body[at:at] = self.found.handlers
         self.found.kept += self.found.roots
         self.found.roots = [r for r in self.found.roots if id(r) not in self.found.parents]
+        self.found.drop([r for r in self.found.roots if id(self.found.makers[id(r)]) in self.wrong])
         return self.found

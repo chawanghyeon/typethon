@@ -1,5 +1,6 @@
 import ast
 from collections.abc import Iterable
+from contextlib import suppress
 from dataclasses import replace
 from typing import NoReturn
 
@@ -24,12 +25,13 @@ from typethon.middle.types import (
     dict_type,
     json_shaped,
     plain,
+    set_type,
     show,
     stored,
     union_of,
 )
-from typethon.syntax.astutil import source_text, stands_for
-from typethon.syntax.calls import empty_table
+from typethon.syntax.astutil import order_of, source_text, stands_for
+from typethon.syntax.calls import empty_table, method_call
 from typethon.syntax.expressions import is_none
 from typethon.syntax.walk import own_nodes
 from typethon.typeck.arguments import typed_arguments
@@ -201,6 +203,9 @@ def awaiting(cx: FnCtxt, e: ast.Name, name: str) -> tuple[ast.Name, ast.expr] | 
 def used_early(cx: FnCtxt, name: str, t: Type | None) -> None:
     e, (target, literal) = cx.early.pop(name), cx.partial[name]
     assigned = [n.targets for n in own_nodes(cx.current().node) if isinstance(n, ast.Assign)]
+    if t is not None and cx.current().name != INIT and name not in cx.choices.tables:
+        cx.choices.tables[name] = t
+        raise Again()
     message, fix = f"`{e.id}` is used before its item type is known", None
     if t is None or [target] not in assigned:
         message = f"{message}; {partial_hint(cx, target, literal, True)}"
@@ -211,8 +216,37 @@ def used_early(cx: FnCtxt, name: str, t: Type | None) -> None:
         raise error_at(e, Code.MISSING_ANNOTATION, message, fix)
 
 
+def first_given(cx: FnCtxt, n: ast.AST, name: str) -> Type | None:
+    if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Subscript):
+        target = n.targets[0]
+        if partial_kind(cx, target.value, ast.Dict) != name:
+            return None
+        return dict_type(cx.enter.expr(cx, target.slice, None, Mode.READ), item_value(cx, n.value, None), target.slice)
+    call = method_call(n) if isinstance(n, ast.Call) else None
+    if call is None or len(call[0].args) != 1:
+        return None
+    (item,), changed = call[0].args, call[1]
+    if changed.attr == "append" and partial_kind(cx, changed.value, ast.List) == name:
+        return ListT(item_value(cx, item, None))
+    if changed.attr == "add" and partial_kind(cx, changed.value, ast.Call) == name:
+        return set_type(item_value(cx, item, None), item)
+    return None
+
+
+def look_ahead(cx: FnCtxt, name: str) -> None:
+    given = [n for n in own_nodes(cx.current().node) if isinstance(n, ast.Assign | ast.Call)]
+    lost, cx.poisoned = cx.poisoned, set()
+    for n in sorted(given, key=order_of):
+        with suppress(CompileError):
+            t = first_given(cx, n, name)
+            if t is not None and not any(isinstance(part, OptT | UnionT) for part in vars(t).values()):
+                used_early(cx, name, t)
+    cx.poisoned = lost
+
+
 def report_early(cx: FnCtxt) -> None:
     for name in list(cx.early):
+        look_ahead(cx, name)
         used_early(cx, name, None)
 
 

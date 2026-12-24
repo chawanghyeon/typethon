@@ -31,9 +31,11 @@ from typethon.middle.types import BUILTIN_CLASSES
 from typethon.resolve.resolve import local_names
 from typethon.syntax.annotation_parts import generic_params
 from typethon.syntax.astutil import placed
-from typethon.syntax.calls import starred
-from typethon.syntax.expressions import named
+from typethon.syntax.calls import empty_table, starred
+from typethon.syntax.expressions import is_none, named
+from typethon.syntax.names import loaded_names
 from typethon.syntax.new_nodes import loaded, store_name
+from typethon.syntax.statements import paired
 from typethon.syntax.substitution import renamed
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.annotation_names import is_callable
@@ -51,12 +53,28 @@ class ChainRewriter(Transformer):
 
     def visit_Assign(self, node: ast.Assign) -> ast.stmt | list[ast.stmt]:
         if len(node.targets) == 1:
-            return node
+            return apart(node)
+        if isinstance(node.value, ast.Constant):
+            return [placed(ast.Assign([target], copied(node.value)), node) for target in node.targets]
         temp = f"$t{self.fresh()}"
         self.chained[temp] = node
         value = ast.Assign([store_name(temp, node)], node.value)
         stores = [ast.Assign([target], loaded(temp, node.value)) for target in node.targets]
         return [placed(s, node) for s in [value, *stores]]
+
+
+def is_open(e: ast.expr) -> bool:
+    return empty_table(e) or is_none(e)
+
+
+def apart(node: ast.Assign) -> ast.stmt | list[ast.stmt]:
+    pairs = paired(node.targets[0], node.value) or []
+    names = {t.id for t, _ in pairs if isinstance(t, ast.Name)}
+    plain = len(names) == len(pairs) and not loaded_names(node.value) & names
+    calls = any(isinstance(n, ast.Call) for _, v in pairs if not is_open(v) for n in walk(v))
+    if not plain or calls or not any(is_open(v) for _, v in pairs):
+        return node
+    return [placed(ast.Assign([target], value), node) for target, value in pairs]
 
 
 def lower_methods(module: Module, errors: Diagnostics) -> None:

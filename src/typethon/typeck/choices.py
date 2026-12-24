@@ -20,6 +20,8 @@ class Choices:
     borrowing: set[str] = field(default_factory=set)
     owning: set[str] = field(default_factory=set)
     optional: dict[str, Type] = field(default_factory=dict)
+    tables: dict[str, Type] = field(default_factory=dict)
+    declared: set[str] = field(default_factory=set)
     unstable: set[Span] = field(default_factory=set)
     loose: set[Span] = field(default_factory=set)
     strict: set[Span] = field(default_factory=set)

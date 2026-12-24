@@ -70,7 +70,7 @@ from typethon.middle.library import Libraries
 from typethon.middle.types import JSONV, Type
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import method_call, sole_argument
-from typethon.syntax.expressions import int_literal, is_none
+from typethon.syntax.expressions import int_literal, is_none, owner_read
 from typethon.syntax.new_nodes import loaded, recalled
 from typethon.syntax.statements import assigned_target, called_statement
 from typethon.syntax.walk import walk
@@ -225,9 +225,8 @@ class Scanner(Frontends):
         return True
 
     def app_with(self, e: ast.expr, name: str) -> Router | None:
-        if not isinstance(e, ast.Attribute) or e.attr != name or not isinstance(e.value, ast.Name):
-            return None
-        return self.routers[e.value.id] if e.value.id in self.apps else None
+        owner = owner_read(e, name)
+        return self.routers[owner.id] if owner is not None and owner.id in self.apps else None
 
     def override(self, router: Router, at: ast.stmt, key: ast.expr | None, value: ast.expr | None) -> None:
         original = None if key is None else callee_of(self.unit, key)

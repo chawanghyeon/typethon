@@ -1,0 +1,8 @@
+error[invalid-constant]: `use` is exported and cannot default to the function `twice`, which Python callers cannot pass
+ --> module_function_default.py:8:35
+  |
+8 | def use(f: Callable[[int], int] = twice) -> int:
+  |                                   ^^^^^
+  = help: take `None` as the default and test for it
+
+1 error
