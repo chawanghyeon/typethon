@@ -2,7 +2,7 @@ import ast
 
 from typethon.diagnostics.errors import Applicability, Edit, Fix, help_only, replaced
 from typethon.syntax.astutil import source_text, stands_for
-from typethon.syntax.branches import removed, settled
+from typethon.syntax.branches import removed, settled, without_condition
 from typethon.syntax.calls import calls_builtin
 from typethon.syntax.expressions import IMPURE, is_not
 from typethon.syntax.rebinding import is_written
@@ -49,8 +49,11 @@ class Answered:
             return self.edit(held, not answer)
         if isinstance(held, ast.BoolOp):
             return self.operand(held, e, answer)
-        if getattr(held, "test", None) is not e:
-            return None
+        if isinstance(held, ast.comprehension):
+            return without_condition(self.source, held, e) if answer and e in held.ifs else None
+        return self.branch(held, answer) if getattr(held, "test", None) is e else None
+
+    def branch(self, held: ast.AST, answer: bool) -> Edit | None:
         if isinstance(held, ast.IfExp):
             return replaced(held, enclosed(held.body if answer else held.orelse))
         if isinstance(held, ast.Assert) and answer:

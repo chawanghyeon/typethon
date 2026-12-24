@@ -1,0 +1,22 @@
+error[unsupported-operator]: `score` is Any, which cannot be ordered before it has a type
+ --> any_needs_type.py:9:22
+  |
+9 |     return "good" if score >= 90 else "bad"
+  |                      ^^^^^^^^^^^
+  = help: put it in a typed variable first, as `score_number: int = score`, which checks the value
+
+error[invalid-argument-type]: a key must give int, float, bool, str, bytes, a number, id, date or time of the standard library, or a list or tuple of them; got Any
+  --> any_needs_type.py:13:26
+   |
+13 |     best = max(rows, key=lambda r: r["n"])
+   |                          ^^^^^^^^^^^^^^^^
+   = help: say what each key is, as `int(r['n'])`, which checks the value
+
+error[borrowed-mutation]: cannot change `page`; it borrows a field or a list element
+  --> any_needs_type.py:19:5
+   |
+19 |     page -= 1
+   |     ^^^^
+   = help: give `page` a type where it starts, as `page: int = ...`, which checks the value
+
+3 errors

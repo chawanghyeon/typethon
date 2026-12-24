@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from typing import NoReturn
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, error_at, help_only, readonly_fix, readonly_value
+from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only, readonly_fix, readonly_value
 from typethon.middle.natives import COPIED
 from typethon.middle.program import FIELD_LOCAL, INIT, KEY_LOCAL, FnDef, Func, Var
 from typethon.middle.special import family
@@ -642,9 +642,16 @@ def note_change(cx: FnCtxt, e: ast.expr) -> None:
             e, Code.BORROWED_MUTATION, f"cannot change loop variable `{var.name}`; it borrows a list element"
         )
     if rebinds(cx, e):
-        raise error_at(e, Code.BORROWED_MUTATION, f"cannot change `{var.name}`; it borrows a field or a list element")
+        text = f"cannot change `{var.name}`; it borrows a field or a list element"
+        raise error_at(e, Code.BORROWED_MUTATION, text, typed_start(var))
     if not immutable(var.type):
         cx.current().mutable_borrows.add(name)
+
+
+def typed_start(var: Var) -> Fix | None:
+    if var.type != JSONV:
+        return None
+    return help_only(f"give `{var.name}` a type where it starts, as `{var.name}: int = ...`, which checks the value")
 
 
 def require_assignable(node: ast.AST, t: Type, place: Type) -> None:

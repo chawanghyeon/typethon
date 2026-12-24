@@ -11,6 +11,7 @@ from typethon.middle.types import (
     BOOL,
     FLOAT,
     INT,
+    JSONV,
     NONE,
     STR,
     ClassT,
@@ -61,7 +62,7 @@ def class_problem(t: ClassT, site: Site, seen: tuple[str, ...]) -> str | None:
 
 
 def asdict_problem(t: Type, site: Site, seen: tuple[str, ...] = ()) -> str | None:
-    if t in (INT, FLOAT, BOOL, STR, NONE):
+    if t in (INT, JSONV, FLOAT, BOOL, STR, NONE):
         return None
     if isinstance(t, OptT | ListT | DictT):
         return container_problem(t, site, seen)

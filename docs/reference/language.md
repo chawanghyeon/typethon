@@ -640,7 +640,8 @@ if __name__ == "__main__":
   A format spec may hold fields, as
   `f"{x:{width}.{places}f}"`, or be a variable, as `format(x, spec)`, for an `int`, `float`, `bool`, `str` and a class
   with `__format__`; a `Decimal` takes a spec that is written out. An f-string takes `!s` and `!r`, and no `!a`.
-- `s.translate(str.maketrans(a, b))` is written as one call. `hash` of a text is refused.
+- `str.maketrans` gives a `dict` from the numbers of characters, and `translate` takes one whose values are `int`, `str`
+  or `None`. `hash` of a text is refused.
 - A `sum` of `float`s or `Decimal`s needs a start: `sum(xs, 0.0)`.
 - `x in xs` of `float`s is refused.
 - `open` takes the modes `r`, `w`, `a` and `x`, with `b` for bytes, and no `+`. Text is UTF-8 unless `encoding=` names

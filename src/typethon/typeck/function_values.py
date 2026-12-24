@@ -300,6 +300,8 @@ def call_value(cx: FnCtxt, e: ast.Call, t: FnT | BoxFnT, typed: bool = False) ->
     what = f"`{source_text(e.func)}`"
     if e.keywords:
         raise error_at(e, Code.INVALID_ARGUMENTS, f"{what} takes its arguments by position")
+    if e in cx.arguments and cx.arguments[e][:1] == [e.func]:
+        del cx.arguments[e]
     read_all(cx, e, sig.params, what)
     if not typed:
         cx.enter.expr(cx, e.func, t, Mode.READ)

@@ -1,0 +1,8 @@
+error[deprecated-alias]: `typing.AbstractSet` is deprecated since Python 3.9 (PEP 585)
+ --> typing_moved_names.py:2:1
+  |
+2 | from typing import (
+  | ^^^^^^^^^^^^^^^^^^^^
+  = help: write `from collections.abc import Set` (safe fix)
+
+1 error

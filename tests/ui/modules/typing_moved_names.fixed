@@ -1,0 +1,25 @@
+from re import Match
+from collections import Counter, defaultdict, deque
+from collections.abc import Set, MutableMapping
+import typing as t
+
+
+def kept(a: deque[int], b: defaultdict[str, int], c: str, m: Match[str] | None) -> frozenset[int]:
+    print(len(b), c, m is None)
+    return frozenset(a)
+
+
+def counted(a: dict[str, int], b: deque[int], names: set[str]) -> Counter[str]:
+    found: Counter[str] = Counter()
+    for name in a:
+        if name in names:
+            found[name] += len(b)
+    return found
+
+
+def main() -> None:
+    print(kept(deque([1]), defaultdict(int), "x", None), counted({"a": 1}, deque([2, 3]), {"a"}))
+
+
+if __name__ == "__main__":
+    main()

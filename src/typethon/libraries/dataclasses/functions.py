@@ -1,20 +1,24 @@
 import ast
+from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Diagnostics, error_at
+from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.libraries.dataclasses.asdict import HIDDEN, from_dataclasses
 from typethon.syntax.annotation_parts import union_parts
-from typethon.syntax.astutil import anchor_of, source_at, tree_text
+from typethon.syntax.astutil import anchor_of, placed, source_at, tree_text, write_as
 from typethon.syntax.calls import visit_arguments
 from typethon.syntax.declarations import classes_by_name
 from typethon.syntax.expressions import is_none, named
 from typethon.syntax.imports import drop_imports
+from typethon.syntax.new_nodes import constants_at
 from typethon.syntax.statements import after_imports
-from typethon.syntax.walk import Transformer
+from typethon.syntax.walk import Transformer, parents_in, walk
 
 FUNCTIONS = ("replace", "astuple", "fields", "is_dataclass")
 SIMPLE = ("int", "float", "str", "bool")
 ENUM_BASES = ("Enum", "StrEnum", "IntEnum")
+FIELD_TABLE = "__dataclass_fields__"
+READERS = ("list", "tuple", "set", "frozenset", "sorted", "len", "enumerate", "zip", "iter")
 YES, NO = "dataclass__yes", "dataclass__no"
 SUPPORT = f"""
 class Field__:
@@ -102,7 +106,44 @@ def class_source(node: ast.ClassDef, items: list[ast.AnnAssign], enums: set[str]
     return "\n\n\n".join(parts)
 
 
+def is_field_table(node: ast.AST) -> TypeGuard[ast.Attribute]:
+    return isinstance(node, ast.Attribute) and node.attr == FIELD_TABLE and isinstance(node.value, ast.Name)
+
+
+def reads_names(parent: ast.AST, node: ast.expr) -> bool:
+    if isinstance(parent, ast.Call):
+        return named(parent.func, READERS) and node in parent.args
+    if isinstance(parent, ast.Compare):
+        return node in parent.comparators and all(isinstance(op, ast.In | ast.NotIn) for op in parent.ops)
+    return isinstance(parent, ast.For | ast.comprehension | ast.Starred)
+
+
+class FieldTables(Transformer):
+    def __init__(self, tree: ast.Module, errors: Diagnostics) -> None:
+        self.parents = parents_in(tree)
+        self.classes = classes_by_name(tree.body)
+        self.errors = errors
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+        self.generic_visit(node)
+        if not is_field_table(node):
+            return node
+        owner = self.classes.get(node.value.id) if isinstance(node.value, ast.Name) else None
+        items = field_items(owner, self.classes) if owner is not None and decorated(owner) else None
+        if items and reads_names(self.parents[node], node):
+            names = placed(ast.List(constants_at([tree_text(i.target) for i in items], node), ast.Load()), node)
+            write_as(names, node)
+            return names
+        with self.errors.within():
+            advice = help_only("loop over `fields(C)` with `from dataclasses import fields`")
+            message = f"`{FIELD_TABLE}` is read only for the names of a dataclass, as `list(C.{FIELD_TABLE})`"
+            raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, advice)
+        return node
+
+
 def lower_dataclass_functions(tree: ast.Module, errors: Diagnostics) -> None:
+    if any(is_field_table(n) for n in walk(tree)):
+        FieldTables(tree, errors).visit(tree)
     names = {i.path: i.name for i in drop_imports(tree, lambda i: from_dataclasses(i, FUNCTIONS))}
     if not names:
         return

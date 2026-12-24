@@ -13,6 +13,7 @@ from typethon.syntax.scopes import Shadowing
 from typethon.validate.imports import (
     CORE_MODULES,
     DEPRECATED_ALIASES,
+    builtin_help,
     deprecated_alias,
     importable,
     provided_modules,
@@ -83,7 +84,7 @@ class Reads(Shadowing):
         module, name = member
         if module == "typing" and name in DEPRECATED_ALIASES:
             builtin = DEPRECATED_ALIASES[name]
-            fix = Fix(f"write `{builtin}[...]`", Applicability.SAFE, (replaced(node, builtin),))
+            fix = Fix(builtin_help(builtin), Applicability.SAFE, (replaced(node, builtin),))
             return deprecated_alias(node, name, fix)
         if not importable(module, name, self.imports.libraries):
             stand_in = name_import(module, name, node)

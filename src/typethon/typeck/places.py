@@ -198,6 +198,9 @@ def place_type(cx: FnCtxt, e: ast.expr) -> Type:
     return t
 
 
+CALLABLE = help_only("annotate where it goes, as `f: Callable[[str], int] = int` or `dict[str, Callable[[str], int]]`")
+
+
 def name_type(cx: FnCtxt, e: ast.Name) -> Type:
     require_known(cx, e)
     name = cx.bindings.key(e)
@@ -214,13 +217,8 @@ def name_type(cx: FnCtxt, e: ast.Name) -> Type:
     not_type_var(cx, e)
     if e.id in cx.funcs or e.id in cx.classes:
         raise error_at(e, Code.INVALID_CALL, f"`{e.id}` must be called")
-    if e.id in BUILTINS:
-        raise error_at(
-            e,
-            Code.LENT_FUNCTION,
-            f"the builtin `{e.id}` is not a function value",
-            help_only(f"pass a lambda that calls it, like `lambda x: {e.id}(x)`"),
-        )
+    if e.id in BUILTINS or cx.libraries.gives_function(e.id, cx.module.brought):
+        raise error_at(e, Code.LENT_FUNCTION, f"`{e.id}` is kept as a value only where its type is written", CALLABLE)
     if e.id in cx.module.imported:
         raise error_at(e, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is a module, so only its functions and values are used")
     known_missing(cx, e.id)
@@ -396,11 +394,10 @@ def learn_ahead(cx: FnCtxt, name: str) -> None:
 
 
 def learn_late(cx: FnCtxt) -> None:
-    lost, cx.poisoned = cx.poisoned, set()
     for name, given in cx.unlearned.items():
+        cx.poisoned.discard(name)
         with cx.errors.within(cx.current().node):
             learn_from(cx, given, name)
-    cx.poisoned = lost
 
 
 def given_parts(target: ast.expr, value: ast.expr) -> list[LaterValue]:

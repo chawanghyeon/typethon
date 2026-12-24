@@ -9,6 +9,7 @@ from typethon.middle.types import (
     BOOL,
     FLOAT,
     INT,
+    JSONV,
     NONE,
     OF_LIBRARY,
     ORDER_KINDS,
@@ -123,7 +124,12 @@ def reduced_item(node: ast.AST, name: str, t: Type) -> None:
     allowed = REDUCIBLE[name]
     if t not in allowed and not (library_number(t) and name == "sum"):
         text = f"`{name}` takes {' or '.join(map(show, allowed))} items, got {show(t)}"
-        raise error_at(node, Code.INVALID_ARGUMENT_TYPE, text)
+        raise error_at(node, Code.INVALID_ARGUMENT_TYPE, text, converted_help(node, "item") if t == JSONV else None)
+
+
+def converted_help(node: ast.AST, what: str) -> Fix:
+    read = node.elt if isinstance(node, ast.ListComp | ast.GeneratorExp) else node
+    return help_only(f"say what each {what} is, as `int({source_text(read)})`, which checks the value")
 
 
 def sort_order(cx: FnCtxt, e: ast.Call, items: Type, what: str, operands: list[ast.expr]) -> None:
@@ -169,6 +175,7 @@ def keyed_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
             keyed.keys,
             Code.INVALID_ARGUMENT_TYPE,
             f"a key must give {ORDER_KINDS}; got {show(keys.elem)}",
+            converted_help(keyed.keys, "key") if keys.elem == JSONV else None,
         )
     if isinstance(e.func, ast.Attribute):
         return sort_by(cx, e, e.func.value, [keyed.keys, e.func.value, reverse])

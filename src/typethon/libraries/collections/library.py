@@ -96,6 +96,13 @@ LIBRARY = Library(
         for name, found in with_default(owner).items()
     },
     copied=(internal_name(MODULE, "defaultdict"),),
+    typing_names={
+        "ChainMap": "ChainMap",
+        "Counter": "Counter",
+        "DefaultDict": "defaultdict",
+        "Deque": "deque",
+        "OrderedDict": "OrderedDict",
+    },
     refused={"collections.namedtuple": Refusal(NAMEDTUPLE, fix=namedtuple_fix)},
     forms=CollectionsForms,
     contained={"deque": "items", "Counter": "counts", "OrderedDict": "data", "defaultdict": "data"},

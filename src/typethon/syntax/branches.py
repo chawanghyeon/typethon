@@ -112,3 +112,13 @@ def removed(source: str, stmt: ast.stmt) -> Edit:
     path = path_to(ast.parse(source), start(stmt))
     alone = not path or len(path[-1].block) == 1
     return replaced(stmt, "pass") if alone or shares_line(source_lines(source), stmt) else deleted_lines(stmt)
+
+
+def without_condition(source: str, held: ast.comprehension, test: ast.expr) -> Edit | None:
+    index = held.ifs.index(test)
+    before = held.ifs[index - 1] if index else held.iter
+    (line, first), (last, stop) = end(before), end(test)
+    text = source_lines(source)[line - 1].encode()[first : test.col_offset]
+    if line != last or test.lineno != line or text.split() != [b"if"]:
+        return None
+    return Edit(Span(line, first, line, stop, getattr(test, "file", None)), "")

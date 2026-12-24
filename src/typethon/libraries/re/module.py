@@ -20,7 +20,7 @@ from typethon.middle.natives import built
 from typethon.syntax.astutil import anchor_of, placed
 from typethon.syntax.expressions import named, takes_slice
 from typethon.syntax.import_forms import unfold_imports, whole_names
-from typethon.syntax.new_nodes import called, constant_list
+from typethon.syntax.new_nodes import called, constant_list, loaded
 from typethon.syntax.statements import after_imports, replaced_in
 from typethon.syntax.walk import own_nodes, walk
 from typethon.validate.class_shape import constant
@@ -172,6 +172,8 @@ class Rewriter(MatchCalls):
         self.run_time.objects = self.run_time.objects or name == "Pattern"
         if name in CLASSES:
             return placed(ast.Name(CLASSES[name], ast.Load()), node)
+        if name == "escape":
+            return loaded("$re_escape", node)
         flags = self.flag_named(node)
         if flags is None:
             raise fail(Code.UNSUPPORTED_SYNTAX, node, f"`re.{name}` is not available, or is not called here")

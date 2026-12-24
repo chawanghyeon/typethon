@@ -50,7 +50,9 @@ def written_in(stmt: ast.stmt, part: ast.expr) -> bool:
 
 
 def validate_imported_names(stmt: ast.stmt, names: set[str], module: Module) -> None:
-    used = [n for n in walk(stmt) if isinstance(n, ast.Name) and n.id in module.libraries.homes]
+    read = [n for n in walk(stmt) if isinstance(n, ast.Name) and n.id in module.libraries.homes]
+    given = {n.id for n in read if isinstance(n.ctx, ast.Store)}
+    used = [n for n in read if n.id not in given]
     apart = [*module.aliases.values(), *module.new_types.values(), *module.markers.erased]
     spelled = [*annotations(stmt), *(part for part in apart if written_in(stmt, part)), *used]
     check_imported_names(spelled, names, module.libraries.homes)

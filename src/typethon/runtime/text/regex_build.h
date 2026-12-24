@@ -290,9 +290,9 @@ static void tt_rb_node(tt_rb *b, const tt_rp_node *node, int64_t flags) {
     case TT_RP_ANY: tt_rb_op(b, flags & TT_RP_S ? TT_RX_ANY_ALL : TT_RX_ANY); break;
     case TT_RP_AT: tt_rb_anchor(b, node->low, flags); break;
     case TT_RP_GROUPREF:
-        if (flags & TT_RP_I) tt_rb_refuse(b, "a back reference with IGNORECASE is not supported");
         tt_rb_op(b, TT_RX_BACKREF);
         tt_rb_put(b, node->low);
+        tt_rb_put(b, !(flags & TT_RP_I) ? 0 : flags & TT_RP_A ? 1 : 2);
         break;
     case TT_RP_FAILURE: tt_rb_op(b, TT_RX_FAIL); break;
     case TT_RP_BRANCH: tt_rb_branch(b, node, flags); break;

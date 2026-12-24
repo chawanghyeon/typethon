@@ -339,6 +339,14 @@ def Counter__of(items: Iterable[T]) -> Counter[T]:
     return held
 
 
+def Counter__of__maybe(items: dict[T, int] | None) -> Counter[T]:
+    held: Counter[T] = Counter()
+    if items is not None:
+        for key, count in items.items():
+            held.counts[key] = count
+    return held
+
+
 def Counter__of__same(items: Counter[T]) -> Counter[T]:
     held: Counter[T] = Counter()
     for key, count in items.counts.items():

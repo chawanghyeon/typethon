@@ -124,6 +124,9 @@ def test_test_folder_holds_only_tests_and_helpers() -> None:
     assert [str(p) for p in tests if not p.match("test_*.py")] == []
 
 
+NAMED_TUPLE_METHODS = ("_replace", "_asdict")
+
+
 @pytest.mark.parametrize("path", compiler_sources(), ids=lambda p: str(p.relative_to(ROOT)))
 def test_no_underscore_definitions(path: Path) -> None:
     tree = ast.parse(path.read_text())
@@ -133,6 +136,7 @@ def test_no_underscore_definitions(path: Path) -> None:
         if isinstance(node, DEFINITIONS)
         and node.name.startswith("_")
         and not (node.name.startswith("__") and node.name.endswith("__"))
+        and not (path.name == "definitions.py" and node.name in NAMED_TUPLE_METHODS)
     ]
     assert names == []
 

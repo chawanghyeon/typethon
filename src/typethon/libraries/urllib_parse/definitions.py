@@ -333,6 +333,22 @@ class SplitResult:
     def port(self) -> int | None:
         return netloc_port(self.netloc)
 
+    def _replace(
+        self,
+        scheme: str | None = None,
+        netloc: str | None = None,
+        path: str | None = None,
+        query: str | None = None,
+        fragment: str | None = None,
+    ) -> SplitResult:
+        return SplitResult(
+            self.scheme if scheme is None else scheme,
+            self.netloc if netloc is None else netloc,
+            self.path if path is None else path,
+            self.query if query is None else query,
+            self.fragment if fragment is None else fragment,
+        )
+
     def geturl(self) -> str:
         return unsplit(self.scheme, self.netloc, self.path, self.query, self.fragment)
 
@@ -397,6 +413,24 @@ class ParseResult:
     def port(self) -> int | None:
         return netloc_port(self.netloc)
 
+    def _replace(  # noqa: PLR0913
+        self,
+        scheme: str | None = None,
+        netloc: str | None = None,
+        path: str | None = None,
+        params: str | None = None,
+        query: str | None = None,
+        fragment: str | None = None,
+    ) -> ParseResult:
+        return ParseResult(
+            self.scheme if scheme is None else scheme,
+            self.netloc if netloc is None else netloc,
+            self.path if path is None else path,
+            self.params if params is None else params,
+            self.query if query is None else query,
+            self.fragment if fragment is None else fragment,
+        )
+
     def geturl(self) -> str:
         return unparse(self.scheme, self.netloc, self.path, self.params, self.query, self.fragment)
 
@@ -440,6 +474,16 @@ class DefragResult:
     def __init__(self, url: str, fragment: str) -> None:
         self.url: str = url
         self.fragment: str = fragment
+
+    def _replace(
+        self,
+        url: str | None = None,
+        fragment: str | None = None,
+    ) -> DefragResult:
+        return DefragResult(
+            self.url if url is None else url,
+            self.fragment if fragment is None else fragment,
+        )
 
     def geturl(self) -> str:
         if self.fragment != "":

@@ -9,13 +9,17 @@ from typethon.middle.types import (
     JSONV,
     NONE,
     ClassT,
+    DictT,
     DynT,
+    ListT,
     LitT,
     Mode,
     NewT,
     OptT,
+    SetT,
     Type,
     UnionT,
+    VarTupleT,
     immutable,
     is_false,
     joined_literal,
@@ -30,6 +34,7 @@ from typethon.typeck.state import FnCtxt, Narrowed
 from typethon.typeck.typed_dict_calls import typed_narrowing
 
 ASSIGNED = ".="
+DISPLAYS = ast.Tuple | ast.List | ast.Set
 R = TypeVar("R")
 
 
@@ -98,7 +103,7 @@ def narrowing(cx: FnCtxt, tested: ast.expr) -> tuple[Narrowed, Narrowed]:
     if isinstance(test, ast.Name | ast.Attribute | ast.NamedExpr):
         return truth_narrowing(cx, test)
     none = none_narrowing(cx, test)
-    return none if any(none) else equal_narrowing(cx, test)
+    return none if any(none) else member_narrowing(cx, test) or equal_narrowing(cx, test)
 
 
 def truth_narrowing(cx: FnCtxt, test: ast.Name | ast.Attribute | ast.NamedExpr) -> tuple[Narrowed, Narrowed]:
@@ -139,6 +144,23 @@ def equal_narrowing(cx: FnCtxt, test: ast.expr) -> tuple[Narrowed, Narrowed]:
     left, right = compared_pair(test)
     same, other = present_when_equal(cx, left, right) or literal_narrowing(cx, left, right)
     return (same, other) if isinstance(test.ops[0], ast.Eq) else (other, same)
+
+
+def member_narrowing(cx: FnCtxt, test: ast.expr) -> tuple[Narrowed, Narrowed] | None:
+    if not compares_once(test, ast.In | ast.NotIn):
+        return None
+    held = test.comparators[0]
+    found = {} if may_hold_none(cx, held) else present_path(cx, test.left)
+    other = present_path(cx, test.left) if isinstance(held, DISPLAYS) and any(map(is_none, held.elts)) else {}
+    return (found, other) if isinstance(test.ops[0], ast.In) else (other, found)
+
+
+def may_hold_none(cx: FnCtxt, held: ast.expr) -> bool:
+    if isinstance(held, DISPLAYS):
+        return not all(isinstance(item, ast.Constant) and not is_none(item) for item in held.elts)
+    t = cx.types.get(held)
+    kinds = [t.key] if isinstance(t, DictT) else [t.elem] if isinstance(t, ListT | SetT | VarTupleT) else [NONE]
+    return any(isinstance(kind, OptT) or kind in (NONE, JSONV) for kind in kinds)
 
 
 def present_when_equal(cx: FnCtxt, left: ast.expr, right: ast.expr) -> tuple[Narrowed, Narrowed] | None:

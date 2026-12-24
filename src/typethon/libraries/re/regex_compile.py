@@ -92,6 +92,7 @@ class Regex:
     groups: int = 0
     names: tuple[str, ...] = ("",)
     linear: tuple[int, ...] = ()
+    lowers: bool = False
 
 
 @cache
@@ -149,6 +150,11 @@ def cased_ranges() -> list[tuple[int, int]]:
 
 
 @cache
+def lower_pairs() -> list[tuple[int, int]]:
+    return [(c, low) for c, low in enumerate(lowered(False)) if c >= ASCII_LIMIT and c != low]
+
+
+@cache
 def case_partners() -> list[tuple[int, int]]:
     spread = lowered_from(False)
     found: list[tuple[int, int]] = []
@@ -181,6 +187,7 @@ class Emitter:
         self.loops = 0
         self.sets = 0
         self.unicode = False
+        self.lowers = False
 
     def unsupported(self, what: str) -> CompileError:
         return error_at(
@@ -416,9 +423,9 @@ class Emitter:
 
     def op_GROUPREF(self, argument: object, flags: int) -> None:
         self.python_only("a back reference")
-        if flags & IGNORECASE:
-            raise self.unsupported("a back reference with IGNORECASE")
-        self.emit(BACKREF, cast(int, argument))
+        folds = (1 if flags & ASCII else 2) if flags & IGNORECASE else 0
+        self.lowers = self.lowers or folds == 2
+        self.emit(BACKREF, cast(int, argument), folds)
 
     def op_GROUPREF_EXISTS(self, argument: object, flags: int) -> None:
         self.python_only("a conditional group")
@@ -480,7 +487,7 @@ def compile_regex(pattern: str | bytes, node: ast.AST, flags: int = 0, rust: boo
     for name, index in state.groupdict.items():
         names[index] = name
     code, linear = finished(emitter, state.groups), linear_code(parsed, emitter)
-    return Regex(code, emitter.unicode, pattern, state.flags, state.groups - 1, tuple(names), linear)
+    return Regex(code, emitter.unicode, pattern, state.flags, state.groups - 1, tuple(names), linear, emitter.lowers)
 
 
 def template_parts(parsed: object, empty: AnyStr) -> tuple[list[AnyStr], list[int]]:

@@ -552,6 +552,9 @@ def held_sides(cx: FnCtxt, op: ast.cmpop, left: Type, right: Type, e: ast.Compar
     for side, t in ((e.left, left), (e.comparators[0], right)) if type(op) in MIRRORED else ():
         if isinstance(t, OptT):
             require_value(cx, t, side, side)
+        if t == JSONV:
+            text = f"`{source_text(side)}` is Any, which cannot be ordered before it has a type"
+            raise error_at(e, Code.UNSUPPORTED_OPERATOR, text, typed_first(cx, side))
 
 
 def ordering_type(cx: FnCtxt, op: ast.cmpop, left: Type, right: Type, e: ast.Compare) -> Type:

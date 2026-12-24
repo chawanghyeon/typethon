@@ -8,6 +8,7 @@ from typethon.middle.program import DictView, ForLoop, LoopKind, Taken, Taking
 from typethon.middle.special import BACKWARD
 from typethon.middle.types import (
     INT,
+    JSONV,
     NONE,
     AsyncIterT,
     DictT,
@@ -41,6 +42,7 @@ from typethon.typeck.iteration import (
     dict_view_loop,
     element_loop,
     iterated_object,
+    listed_over,
     unlisted,
 )
 from typethon.typeck.library_objects import looping_keys
@@ -256,6 +258,9 @@ def loop_source(cx: FnCtxt, s: ast.For) -> tuple[ast.expr, bool]:
     if len(it.args) != 1 or it.keywords:
         raise error_at(it, Code.INVALID_ARGUMENTS, "`reversed` takes one list, str or range(...)")
     source = it.args[0]
+    if is_place(source) and base_type(cx, source) == JSONV:
+        s.iter = placed(ast.Call(it.func, [listed_over(cx, source, JSONV, "reversed")], []), it)
+        return s.iter.args[0], True
     if not is_place(source) or method_named(cx, base_type(cx, source), BACKWARD) is None:
         return source, True
     s.iter = called_method(source, BACKWARD, [], it)

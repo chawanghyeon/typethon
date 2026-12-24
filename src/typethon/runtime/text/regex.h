@@ -1,7 +1,7 @@
 #ifndef TT_REGEX_H
 #define TT_REGEX_H
 
-typedef bool (*tt_re_unicode)(int category, uint32_t c);
+typedef uint32_t (*tt_re_unicode)(int category, uint32_t c);
 
 enum {
     TT_RX_MATCH, TT_RX_CHAR, TT_RX_ANY, TT_RX_ANY_ALL, TT_RX_SET, TT_RX_SPLIT, TT_RX_JMP, TT_RX_AT, TT_RX_MARK,
@@ -56,7 +56,7 @@ typedef struct {
 static bool tt_rx_category(int cat, uint32_t c, tt_re_unicode more) {
     int base = cat & 6;
     bool in;
-    if (c >= 0x80) in = !(cat & 8) && more && more(base, c);
+    if (c >= 0x80) in = !(cat & 8) && more && more(base, c) != 0;
     else if (base == 0) in = c >= '0' && c <= '9';
     else if (base == 2) in = c == ' ' || (c >= 9 && c <= 13) || (c >= 28 && c <= 31 && !(cat & 24));
     else in = (c >= '0' && c <= '9') || ((c | 32) >= 'a' && (c | 32) <= 'z') || c == '_';
@@ -198,13 +198,20 @@ static bool tt_rx_group_text(const tt_rx *m, int32_t g, int64_t *at) {
     return true;
 }
 
-static bool tt_rx_backref(const tt_rx *m, int32_t g, int64_t *pos) {
+static uint32_t tt_rx_lower(const tt_rx *m, uint32_t c, int32_t folds) {
+    if (!folds) return c;
+    if (c < 0x80) return c - 'A' < 26u ? c + 32 : c;
+    return folds == 2 && m->more ? m->more(6, c) : c;
+}
+
+static bool tt_rx_backref(const tt_rx *m, const int32_t *op, int64_t *pos) {
     int64_t s;
-    if (!tt_rx_group_text(m, g, &s)) return false;
-    int64_t len = m->slots[2 * (int64_t)g + 1] - s;
+    if (!tt_rx_group_text(m, op[1], &s)) return false;
+    int64_t len = m->slots[2 * (int64_t)op[1] + 1] - s;
     if (*pos + len > m->n) return false;
     for (int64_t k = 0; k < len; k++) {
-        if (tt_rx_char(m, s + k) != tt_rx_char(m, *pos + k)) return false;
+        uint32_t a = tt_rx_char(m, s + k), b = tt_rx_char(m, *pos + k);
+        if (a != b && tt_rx_lower(m, a, op[2]) != tt_rx_lower(m, b, op[2])) return false;
     }
     *pos += len;
     return true;
@@ -328,7 +335,7 @@ static bool tt_rx_step(tt_rx *m, int64_t *pc, int64_t *pos) {
     case TT_RX_MIN_UNTIL: return tt_rx_until(m, op, pc, *pos);
     case TT_RX_REP1_MAX:
     case TT_RX_REP1_MIN: return tt_rx_repeat_one(m, op, pc, pos);
-    case TT_RX_BACKREF: *pc += 2; return tt_rx_backref(m, op[1], pos);
+    case TT_RX_BACKREF: *pc += 3; return tt_rx_backref(m, op, pos);
     case TT_RX_COND: *pc = tt_rx_group_text(m, op[1], &(int64_t){0}) ? *pc + 3 : op[2]; return true;
     case TT_RX_ASSERT: return tt_rx_look(m, op, pc, pos);
     case TT_RX_ATOMIC:
@@ -427,7 +434,7 @@ static void tt_rx_start_from(tt_rx_starts *t, int64_t pc) {
 static int64_t tt_rx_size(const int32_t *op) {
     static const int8_t sizes[] = {
         [TT_RX_MATCH] = 1, [TT_RX_SPLIT] = 3, [TT_RX_JMP] = 2, [TT_RX_AT] = 2, [TT_RX_MARK] = 2, [TT_RX_REPEAT] = 5,
-        [TT_RX_MAX_UNTIL] = 5, [TT_RX_MIN_UNTIL] = 5, [TT_RX_REP1_MAX] = 4, [TT_RX_REP1_MIN] = 4, [TT_RX_BACKREF] = 2,
+        [TT_RX_MAX_UNTIL] = 5, [TT_RX_MIN_UNTIL] = 5, [TT_RX_REP1_MAX] = 4, [TT_RX_REP1_MIN] = 4, [TT_RX_BACKREF] = 3,
         [TT_RX_COND] = 3, [TT_RX_ASSERT] = 4, [TT_RX_ATOMIC] = 1, [TT_RX_END] = 1, [TT_RX_FAIL] = 1
     };
     if (op[0] >= TT_RX_CHAR && op[0] <= TT_RX_SET) return tt_rx_words(op);

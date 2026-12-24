@@ -431,6 +431,7 @@ class Library:
     contained: Mapping[str, str] = field(default_factory=dict)
     walked_by: Mapping[str, str] = field(default_factory=dict)
     imported_from: Mapping[str, str] = field(default_factory=dict)
+    typing_names: Mapping[str, str] = field(default_factory=dict)
     class_rules: Mapping[str, ClassRules] = field(default_factory=dict)
     hidden: Mapping[str, Prim] = field(default_factory=dict)
     unchanging: tuple[str, ...] = ()
@@ -479,6 +480,10 @@ class Libraries:
     @cached_property
     def imported_from(self) -> Mapping[tuple[str, str], str]:
         return {(x.name, name): home for x in self.known for name, home in x.imported_from.items()}
+
+    @cached_property
+    def typing_names(self) -> Mapping[str, tuple[str, str]]:
+        return {old: (x.name, name) for x in self.known for old, name in x.typing_names.items()}
 
     @cached_property
     def walked_by(self) -> Mapping[str, str]:
@@ -659,6 +664,10 @@ class Libraries:
     def named(self, name: str, brought: frozenset[str]) -> str:
         known = self.qualified.get(name, name)
         return "" if name in self.scoped - brought else known
+
+    def gives_function(self, path: str, brought: frozenset[str]) -> bool:
+        name = self.named(path, brought)
+        return name in self.functions or name in self.derived or self.distinct_named(name) is not None
 
     def scoped_type(self, name: str, brought: frozenset[str]) -> OpaqueT | None:
         return self.scoped_types.get(self.named(name, brought))

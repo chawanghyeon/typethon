@@ -411,6 +411,33 @@ def ttw__json_loads(text: str) -> JsonValue:
     return JsonValue(ttw__native_json_read(text))
 
 
+def ttw__json_place(text: str, at: int) -> str:
+    line = text.count("\\n", 0, at) + 1
+    return f"line {line} column {at - text.rfind(chr(10), 0, at)} (char {at})"
+
+
+class JsonDecoder:
+    def __init__(self) -> None:
+        self.strict: bool = True
+
+    def decode(self, s: str) -> JsonValue:
+        return ttw__json_loads(s)
+
+    def raw_decode(self, s: str, idx: int = 0) -> tuple[JsonValue, int]:
+        if s[idx : idx + 1] in ("", " ", "\\n", "\\r", "\\t"):
+            raise JSONDecodeError("Expecting value: " + ttw__json_place(s, idx))
+        rest = s[idx:].rstrip(" \\n\\r\\t")
+        try:
+            return ttw__json_loads(rest), idx + len(rest)
+        except JSONDecodeError as err:
+            text = str(err)
+        at = ttw__json_error_pos(text)
+        if ttw__json_error_msg(text) != "Extra data":
+            raise JSONDecodeError(ttw__json_error_msg(text) + ": " + ttw__json_place(s, idx + at))
+        value = rest[:at].rstrip(" \\n\\r\\t")
+        return ttw__json_loads(value), idx + len(value)
+
+
 def ttw__json_loads_bytes(data: bytes) -> JsonValue:
     return JsonValue(ttw__native_json_read(data.removeprefix(b"\\xef\\xbb\\xbf").decode()))
 
@@ -467,7 +494,9 @@ WITHIN = {
 }
 DECODE_ERROR = "JSONDecodeError"
 ERROR_ATTRIBUTES = {name: f"$json_error_{name}" for name in ("msg", "lineno", "colno", "pos")}
-JSON_MEMBERS = ("dumps", "loads", "dump", "load", DECODE_ERROR)
+DECODER = "JSONDecoder"
+DECODING = "JsonDecoder"
+JSON_MEMBERS = ("dumps", "loads", "dump", "load", DECODE_ERROR, DECODER)
 DUMPS_OPTIONS = {"indent": (int, type(None)), "ensure_ascii": (bool,), "sort_keys": (bool,)}
 DUMPS_DEFAULTS = {"indent": None, "ensure_ascii": True, "sort_keys": False}
 DUMPS_ADVICE = (
@@ -639,9 +668,12 @@ class JsonCalls(Transformer):
         self.generic_visit(node)
         if is_json_member(node) and node.attr == DECODE_ERROR:
             return loaded(DECODE_ERROR, node)
+        if is_json_member(node) and node.attr == DECODER:
+            self.errors.shown[DECODING] = f"json.{DECODER}"
+            return loaded(DECODING, node)
         if is_json_member(node):
             with self.errors.within():
-                known = "`JSONDecodeError`, `dumps(...)`, `loads(...)`, `dump(...)` and `load(...)`"
+                known = "`JSONDecodeError`, `JSONDecoder`, `dumps(...)`, `loads(...)`, `dump(...)` and `load(...)`"
                 message = f"typethon has {known} of `json`, not `{node.attr}`"
                 raise error_at(node, Code.UNSUPPORTED_SYNTAX, message)
         return node

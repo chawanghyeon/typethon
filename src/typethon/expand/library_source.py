@@ -13,7 +13,7 @@ from typethon.syntax.astutil import placed
 from typethon.syntax.statements import assigned_name
 from typethon.syntax.walk import walk
 
-SIBLINGS = ("__mapping", "__same")
+SIBLINGS = ("__mapping", "__same", "__maybe")
 SHARED = "typethon.libraries."
 HOST_VALUES: Mapping[str, int | str] = {"PYTHON": PYTHON, "PYTHON_VERSION": platform.python_version()}
 

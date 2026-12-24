@@ -57,6 +57,7 @@ from typethon.validate.type_names import ABSTRACT
 
 MAPPING = "__mapping"
 SAME_CLASS = "__same"
+MAYBE = "__maybe"
 CONSUMERS = ("sorted", "set", "frozenset", "sum", "min", "max", "any", "all", "enumerate", "zip")
 SIGNATURE = "a `Callable` lists its parameter types and its return type"
 SCANNED: dict[Type, Type] = {STR: STR, BYTES: INT}
@@ -195,7 +196,7 @@ def sibling_chosen(
     cx: FnCtxt, e: ast.Call, generic: Func, params: list[Param], got: dict[str, Type]
 ) -> tuple[Func, Type | None]:
     given = cx.arguments.get(e, e.args)
-    siblings = {t: cx.funcs.get(f"{generic.name}{t}") for t in (MAPPING, SAME_CLASS)}
+    siblings = {t: cx.funcs.get(f"{generic.name}{t}") for t in (MAPPING, SAME_CLASS, MAYBE)}
     pattern = generic.patterns.get(params[0].name) if params else None
     if not any(siblings.values()) or pattern is None or isinstance(given[0], FunctionValue):
         return generic, None
@@ -205,7 +206,7 @@ def sibling_chosen(
         if held is not given[0] and isinstance(variable_place(cx, held), DictT):
             given[0], first = held, pattern_argument(cx, held, pattern, params[0], {})
     got[params[0].name] = first
-    variant = siblings[MAPPING] if isinstance(first, DictT) else None
+    variant = siblings[MAPPING] if isinstance(first, DictT) else siblings[MAYBE] if isinstance(first, OptT) else None
     if of_same_class(cx, generic, first):
         variant = siblings[SAME_CLASS]
     if variant is None or variant.patterns:

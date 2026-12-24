@@ -46,6 +46,7 @@ from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import base_type
 from typethon.typeck.narrowing import is_opened
+from typethon.typeck.none_asserts import held_help
 from typethon.typeck.open_types import item_value
 from typethon.typeck.places import is_variable_place, variable_place
 from typethon.typeck.reductions import reduced_item
@@ -311,7 +312,9 @@ def stmt_Collect(cx: FnCtxt, s: Collect) -> None:
     if s.mode is Gather.JOIN:
         t = cx.enter.expr(cx, s.value, STR, Mode.READ)
         if t != STR:
-            raise error_at(s.value, Code.INVALID_ARGUMENT_TYPE, f"`join` takes str items, got {show(t)}")
+            raise error_at(
+                s.value, Code.INVALID_ARGUMENT_TYPE, f"`join` takes str items, got {show(t)}", held_help(cx, s.value, t)
+            )
         return
     if s.mode in FOLDED:
         t = cx.enter.expr(cx, s.value, None, Mode.READ)

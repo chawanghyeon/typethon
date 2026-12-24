@@ -7,14 +7,14 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.conversions import STR_CASES, STR_PREDICATES
 from typethon.middle.encoding_names import CODEC_ORDER
 from typethon.middle.program import Extern, Gather, Intrinsic
-from typethon.middle.types import BOOL, BYTES, INT, STR, ListT, Mode, TupleT, Type, VarTupleT, show
+from typethon.middle.types import BOOL, BYTES, INT, JSONV, STR, ListT, Mode, TupleT, Type, VarTupleT, show
 from typethon.syntax.astutil import placed
-from typethon.syntax.calls import sole_argument
-from typethon.syntax.expressions import is_none, named, string_literal
+from typethon.syntax.expressions import is_none, string_literal
 from typethon.typeck.arguments import bound_keywords, read_args, typed_argument, typed_arguments
 from typethon.typeck.iteration import dict_view, listed_argument, looped_argument
 from typethon.typeck.method_calls import receive
 from typethon.typeck.state import FnCtxt
+from typethon.typeck.typed_reads import typed_first
 
 CODEC_ARGUMENTS = ("encoding", "errors")
 CODECS = {name: number for number, name in enumerate(CODEC_ORDER)}
@@ -46,21 +46,6 @@ STR_RANGED: dict[str, tuple[int, int, Type]] = {
     **{name: (1, 2, BOOL) for name in AFFIXES},
     "expandtabs": (0, 1, STR),
 }
-MAKETRANS = (
-    "`str.maketrans` is written inside the call of `translate`, as `s.translate(str.maketrans(a, b))`, "
-    "because CPython's table is a dict of numbers that typethon does not build"
-)
-
-
-def str_static(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
-    if f.attr == "maketrans":
-        raise error_at(f, Code.UNSUPPORTED_SYNTAX, MAKETRANS, help_only("write `s.translate(str.maketrans(a, b))`"))
-    raise error_at(
-        f,
-        Code.UNRESOLVED_ATTRIBUTE,
-        f"`str.{f.attr}` is not supported; call the method on a string",
-        help_only(f"write `text.{f.attr}(...)`"),
-    )
 
 
 def literal_text(node: ast.expr, what: str) -> str:
@@ -130,10 +115,6 @@ def str_encode(cx: FnCtxt, e: ast.Call) -> Type:
     return BYTES
 
 
-def is_maketrans(e: ast.Call) -> bool:
-    return isinstance(e.func, ast.Attribute) and e.func.attr == "maketrans" and named(e.func.value, ("str",))
-
-
 def replaced_first(cx: FnCtxt, e: ast.Call, text: Type) -> Type:
     cx.calls[e] = Extern("tt_str_replace_first")
     return read_args(cx, e, "replace", ([text, text, INT], text))
@@ -173,24 +154,6 @@ def splitlines(cx: FnCtxt, e: ast.Call, text: Type = STR) -> Type:
     return ListT(text)
 
 
-def translate(cx: FnCtxt, e: ast.Call) -> Type:
-    table = sole_argument(e)
-    if not isinstance(table, ast.Call) or not is_maketrans(table):
-        raise error_at(
-            e,
-            Code.INVALID_ARGUMENTS,
-            "`translate` takes `str.maketrans(a, b)` or `str.maketrans(a, b, deleted)` written inside the call",
-            help_only("typethon does not build the table of numbers that CPython's `str.maketrans` returns"),
-        )
-    if not 2 <= len(table.args) <= 3 or table.keywords:
-        message = "`str.maketrans` takes two strings, and a third with the characters to delete"
-        raise error_at(table, Code.INVALID_ARGUMENTS, message)
-    cx.arguments[e] = list(table.args)
-    typed_arguments(cx, e, [(STR, Mode.READ)] * len(table.args), "`str.maketrans`")
-    cx.calls[e] = Intrinsic.TRANSLATE
-    return STR
-
-
 def joined_text(cx: FnCtxt, e: ast.Call, text: Type) -> Type:
     generator = e.args[0] if len(e.args) == 1 and isinstance(e.args[0], ast.GeneratorExp) else None
     if generator is not None and text != STR:
@@ -214,7 +177,8 @@ def joined_text(cx: FnCtxt, e: ast.Call, text: Type) -> Type:
         return cx.enter.expr(cx, looped_argument(cx, e, items, Gather.JOIN), None, Mode.OWN)
     if not isinstance(items, ListT) or items.elem != text:
         what = f"`join` takes {show(text)} items, got {show(items)}"
-        raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, what)
+        fix = typed_first(cx, e.args[0], ListT(STR)) if items == ListT(JSONV) and text == STR else None
+        raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, what, fix)
     return text
 
 
@@ -252,4 +216,4 @@ def split_text(cx: FnCtxt, e: ast.Call, name: str, text: Type) -> Type:
     return ListT(text)
 
 
-STR_HANDLERS: dict[str, Callable[..., Type]] = {"encode": str_encode, "splitlines": splitlines, "translate": translate}
+STR_HANDLERS: dict[str, Callable[..., Type]] = {"encode": str_encode, "splitlines": splitlines}

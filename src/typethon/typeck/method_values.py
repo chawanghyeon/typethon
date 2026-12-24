@@ -25,6 +25,7 @@ from typethon.middle.types import (
     present,
 )
 from typethon.syntax.astutil import order_of, placed, source_text
+from typethon.syntax.expressions import dotted_name
 from typethon.syntax.new_nodes import loaded, part_of
 from typethon.syntax.walk import copied
 from typethon.typeck.function_values import calling, infer_FunctionValue, signature_of
@@ -83,15 +84,26 @@ def function_from(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> 
 def plan_of(cx: FnCtxt, e: ast.expr) -> Plan | None:
     if isinstance(e, ast.Name):
         return named_plan(cx, e)
-    if isinstance(e, ast.Attribute) and isinstance(e.ctx, ast.Load) and isinstance(e.value, ast.Name):
-        return attribute_plan(cx, e, e.value)
-    return None
+    if not isinstance(e, ast.Attribute) or not isinstance(e.ctx, ast.Load):
+        return None
+    if of_library(cx, e):
+        return Plan("static")
+    return attribute_plan(cx, e, e.value) if isinstance(e.value, ast.Name) else None
+
+
+def of_library(cx: FnCtxt, e: ast.Attribute) -> bool:
+    path = dotted_name(e) or ""
+    if path.partition(".")[0] in cx.current().vars:
+        return False
+    owner = cx.libraries.named(path.rpartition(".")[0], cx.module.brought)
+    return cx.libraries.gives_function(path, cx.module.brought) or e.attr in cx.libraries.classes.get(owner, ())
 
 
 def named_plan(cx: FnCtxt, e: ast.Name) -> Plan | None:
     if not isinstance(e.ctx, ast.Load) or e.id in cx.type_vars or e.id in cx.generic_classes:
         return None
-    if e.id not in cx.classes and e.id not in cx.enums and e.id not in BUILTINS:
+    known = e.id in cx.classes or e.id in cx.enums or e.id in BUILTINS
+    if not known and not cx.libraries.gives_function(e.id, cx.module.brought):
         return None
     return Plan("name") if visible(cx, e) is None else None
 

@@ -121,7 +121,15 @@ REJECTED = {
 CORE_MODULES = {"copy": frozenset(("copy", "deepcopy"))}
 
 
-DEPRECATED_ALIASES = {"Dict": "dict", "List": "list", "Set": "set", "Tuple": "tuple"}
+DEPRECATED_ALIASES = {
+    "Dict": "dict",
+    "FrozenSet": "frozenset",
+    "List": "list",
+    "Set": "set",
+    "Text": "str",
+    "Tuple": "tuple",
+}
+ABSTRACT_SET = ("collections.abc", "Set")
 
 
 UNTYPED = ("object",)
@@ -156,20 +164,31 @@ def without_name(statement: ast.ImportFrom, name: str) -> Edit:
     return replaced(statement, f"from typing import {', '.join(kept)}") if kept else deleted_lines(statement)
 
 
-def moved_to_abc(node: ast.stmt, name: str, tree: ast.Module) -> Fix:
-    statement, needs = written_import(node, tree), (("collections.abc", name),)
-    line = f"from collections.abc import {name}"
-    edit = replaced(node, name) if statement is None else without_name(statement, name)
-    if statement is not None and any(i.whole and i.module == "collections.abc" for i in imports_in(tree)):
+def renamed_uses(tree: ast.Module, name: str, wanted: str) -> list[Edit]:
+    found = [n for n in walk(tree) if isinstance(n, ast.Name) and n.id == name and n.id != wanted]
+    return [replaced(n, wanted) for n in found]
+
+
+def moved_import(node: ast.stmt, name: str, home: tuple[str, str], tree: ast.Module) -> Fix:
+    module, wanted = home
+    statement, needs = written_import(node, tree), (home,)
+    line = f"from {module} import {wanted}"
+    edit = replaced(node, wanted) if statement is None else without_name(statement, name)
+    if statement is not None and any(i.whole and i.module == module for i in imports_in(tree)):
         edit, needs = replace(edit, content=f"{line}\n{edit.content}"), ()
-    return Fix(f"write `{line}`", Applicability.SAFE, (edit,), needs)
+    uses = [] if statement is None else renamed_uses(tree, name, wanted)
+    return Fix(f"write `{line}`", Applicability.SAFE, (edit, *uses), needs)
 
 
 def without_alias(node: ast.stmt, name: str, tree: ast.Module) -> Fix:
     builtin, statement = DEPRECATED_ALIASES[name], written_import(node, tree)
-    uses = [replaced(n, builtin) for n in walk(tree) if isinstance(n, ast.Name) and n.id == name]
+    uses = renamed_uses(tree, name, builtin)
     edits = (replaced(node, builtin),) if statement is None else (without_name(statement, name), *uses)
-    return Fix(f"write `{builtin}[...]`", Applicability.SAFE, edits)
+    return Fix(builtin_help(builtin), Applicability.SAFE, edits)
+
+
+def builtin_help(builtin: str) -> str:
+    return "write `str`" if builtin == "str" else f"write `{builtin}[...]`"
 
 
 def renamed_import(node: ast.stmt, alias: ast.alias) -> CompileError:
@@ -193,13 +212,16 @@ def members_provided(module: str, libraries: Libraries) -> frozenset[str]:
     return CORE_MODULES.get(module) or libraries.provided.get(module, frozenset())
 
 
-def moved_name(node: ast.stmt, i: Imported, text: str) -> CompileError | None:
+def moved_name(node: ast.stmt, i: Imported, text: str, libraries: Libraries) -> CompileError | None:
     if not isinstance(node, ast.ImportFrom) or i.module != "typing":
         return None
     if i.name in DEPRECATED_ALIASES:
         return deprecated_alias(node, i.name, without_alias(node, i.name, ast.parse(text)))
-    if ("collections.abc", i.name) in ALLOWED_IMPORTS:
-        return deprecated_alias(node, i.name, moved_to_abc(node, i.name, ast.parse(text)))
+    abstract = ("collections.abc", i.name)
+    home = abstract if abstract in ALLOWED_IMPORTS | LOWERED_IMPORTS else libraries.typing_names.get(i.name)
+    home = ABSTRACT_SET if i.name == "AbstractSet" else home
+    if home is not None:
+        return deprecated_alias(node, i.name, moved_import(node, i.name, home, ast.parse(text)))
     return None
 
 
@@ -230,7 +252,7 @@ def unavailable_import(node: ast.Import | ast.ImportFrom, text: str, libraries: 
     refused = next((i for i in left if i.module not in listed), left[0])
     if refused.aliased and refused.module in listed:
         return renamed_import(node, refused.alias)
-    moved = moved_name(node, refused, text)
+    moved = moved_name(node, refused, text, libraries)
     if moved is not None:
         return moved
     module, name = "" if refused.whole else refused.module, refused.name

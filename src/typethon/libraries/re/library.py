@@ -57,7 +57,7 @@ def names_table(k: int, regex: Regex) -> str:
 
 def program_entry(k: int, regex: Regex) -> str:
     pattern, size = c_string(regex.pattern)
-    more = TABLES if regex.unicode else "NULL"
+    more = TABLES if regex.unicode or regex.lowers else "NULL"
     linear = f"tt_rx_linear_{k}" if regex.linear else "NULL"
     counts = f"{size}, {regex.groups}, {regex.flags}"
     return f"{{tt_rx_code_{k}, {linear}, {more}, {pattern}, {counts}, tt_rx_names_{k}}}"
@@ -85,7 +85,7 @@ def support(emitted: Emitted) -> Support:
         return Support()
     found, compiles = emitted.kept.regexes, RUN_TIME_COMPILER in emitted.functions
     tables = compiles or reads_unicode(found)
-    out = matcher(TABLES, tables)
+    out = matcher(TABLES, tables, compiles or any(regex.lowers for regex in found))
     for k, regex in enumerate(found):
         out += program_tables(k, regex)
     entries = [program_entry(k, regex) for k, regex in enumerate(found)] or ["{0}"]
@@ -104,6 +104,7 @@ LIBRARY = Library(
     NAME,
     NATIVES,
     variants=VARIANTS,
+    typing_names={"Match": "Match", "Pattern": "Pattern"},
     support=support,
     headers=(
         Header(REGEX, late=True),

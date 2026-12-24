@@ -2,15 +2,15 @@ import ast
 from dataclasses import replace
 
 from typethon.diagnostics.errors import Applicability, Edit, Fix, Span, help_only, replaced, span_of
-from typethon.middle.types import FLOAT, INT, STR, Prim, show
+from typethon.middle.types import FLOAT, INT, STR, ListT, Type, show
 from typethon.syntax.astutil import source_text
 from typethon.syntax.typed_before import same_reads, typed_before, wanted_name
 from typethon.typeck.state import FnCtxt
 
-WORDS = {STR: "text", FLOAT: "number", INT: "number"}
+WORDS: dict[Type, str] = {STR: "text", FLOAT: "number", INT: "number", ListT(STR): "texts"}
 
 
-def typed_first(cx: FnCtxt, e: ast.expr, wanted: Prim | None = None) -> Fix:
+def typed_first(cx: FnCtxt, e: ast.expr, wanted: Type | None = None) -> Fix:
     read, word = source_text(e), WORDS.get(wanted or INT, "number")
     if wanted is None:
         name = wanted_name(e, word)
