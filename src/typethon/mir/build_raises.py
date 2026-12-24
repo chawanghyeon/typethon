@@ -57,7 +57,8 @@ def stmt_Raise(b: BodyBuilder, s: ast.Raise) -> None:
     if chain == "from":
         given.append(cause_operand(b, s))
     target = b.new_block()
-    unwind = raise_landing(b, error if s.exc is not None and named not in b.holding else None)
+    exact = s.exc is not None and named not in b.holding and not isinstance(b.prog.types.get(s.exc), DynT)
+    unwind = raise_landing(b, error if exact else None)
     b.terminate(Call(Raise(error, chain), tuple(given), None, target, b.next_call(), span_of(s), unwind))
     b.current = target
     end_statement(b, s)

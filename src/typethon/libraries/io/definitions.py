@@ -356,10 +356,9 @@ class StringIO(TextIO):
         for line in lines:
             self.write(line)
 
-    def getvalue(self: inout[Self]) -> str:
+    def getvalue(self) -> str:
         self.check()
-        self.flat()
-        return self.text
+        return self.text + "".join(self.tail) if self.tail else self.text
 
     def read(self: inout[Self], size: int | None = None) -> str:
         self.check()
@@ -491,10 +490,9 @@ class BytesIO(BinaryIO):
         for line in lines:
             self.write(line)
 
-    def getvalue(self: inout[Self]) -> bytes:
+    def getvalue(self) -> bytes:
         self.check()
-        self.flat()
-        return self.data
+        return self.data + b"".join(self.tail) if self.tail else self.data
 
     def read(self: inout[Self], size: int | None = None) -> bytes:
         self.check()

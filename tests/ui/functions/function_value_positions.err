@@ -5,7 +5,7 @@ error[lent-function]: the function `f` is not a value here
   |           ^
   = help: store it where a `Callable[...]` is expected, pass it to a `Callable[...]` parameter, or call it
 
-error[invalid-argument-type]: cannot print Callable[[int], int]
+error[invalid-argument-type]: cannot show `Callable[[int], int]`: CPython prints its address
   --> function_value_positions.py:14:11
    |
 14 |     print(g)

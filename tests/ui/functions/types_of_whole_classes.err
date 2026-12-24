@@ -24,7 +24,7 @@ error[missing-annotation]: parameter `line` needs a type annotation
    |
 31 |     def __init__(self, message, line):
    |                                 ^^^^
-   = help: write its type after the name, as `line: TYPE`
+   = help: write the type its calls pass: `: int` (safe fix)
 
 error[missing-annotation]: parameter `parts` needs a type annotation
   --> types_of_whole_classes.py:36:12

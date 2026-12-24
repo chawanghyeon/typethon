@@ -563,7 +563,8 @@ def borrowed_or_made(cx: FnCtxt, target: ast.Name, value: ast.expr, declared: Ty
         return stored_value(cx, value, present(declared))
     if isinstance(value, ast.Name) and is_reference(cx, value):
         note_alias(cx, target, value)
-    return cx.enter.expr(cx, value, declared, Mode.READ)
+    t = cx.enter.expr(cx, value, None, Mode.READ)
+    return t if declared is None or t in (declared, present(declared)) else stored_value(cx, value, declared)
 
 
 def bind_borrow(cx: FnCtxt, target: ast.Name, value: ast.expr, t: Type) -> None:

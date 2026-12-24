@@ -127,6 +127,20 @@ def box_equal(prog: Program, name: str) -> str:
     )
 
 
+def box_thrown(prog: Program, name: str) -> list[str]:
+    if not prog.classes[name].thrown:
+        return []
+    v, numbers = f"tt_V_{c_name(name)}", prog.class_ranges()
+    cases = " ".join(
+        f"case {numbers[cls][0]}: {{ tt_C_{c} x = *(tt_C_{c} *)v.data; tt_free(v.data); "
+        f"tt_throw_C_{c}(x, line); break; }}"
+        for cls, target in sorted(prog.boxings)
+        if name in prog.chain(target)
+        for c in [c_name(cls)]
+    )
+    return [f"static void tt_throw_{v[3:]}({v} v, int line) {{ switch (((const tt_vt *)v.vt)->cls) {{ {cases} }} }}"]
+
+
 def box_functions(prog: Program, name: str) -> list[str]:
     v, h = f"tt_V_{c_name(name)}", "const tt_vt *h = (const tt_vt *)p->vt;"
     return [
@@ -136,6 +150,7 @@ def box_functions(prog: Program, name: str) -> list[str]:
         f"static void tt_repr_{v[3:]}({v} *p) {{ {h} h->repr(p->data); }}",
         f"static void tt_print_{v[3:]}({v} *p) {{ {h} h->str(p->data); }}",
         box_equal(prog, name),
+        *box_thrown(prog, name),
         *shown_functions(DynT(name)),
     ]
 

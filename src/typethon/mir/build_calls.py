@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Callable
 from functools import partial
 
 from typethon.diagnostics.errors import Span, span_of
@@ -128,8 +129,9 @@ def built_apart(b: BodyBuilder, e: ast.Call, target: CallTarget, dest: Place | N
 
 def next_into(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
     where = span_of(e)
+    take: Callable[[], None] | None = None
     if isinstance(e.args[0], ast.GeneratorExp):
-        item, more = first_found(b, e.args[0])
+        item, more, take = first_found(b, e.args[0])
     else:
         ref, held = iterator_ref(b, e.args[0], Kind.TEMP)
         if held is not None:
@@ -139,6 +141,8 @@ def next_into(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
     default = e.args[1:]
 
     def taken() -> None:
+        if take is not None:
+            take()
         if dest is None:
             b.drop_owned(item, where)
             return

@@ -862,7 +862,7 @@ def number_pairs(t: UnionT) -> list[tuple[int, int]]:
 
 
 def printable(t: Type) -> bool:
-    return made_of(t, VALUES, COMPOUND)
+    return made_of(t, HANDLES, COMPOUND)
 
 
 EXCEPTIONS: Mapping[str, tuple[str, ...]] = {

@@ -10,6 +10,7 @@ from typethon.middle.types import (
     KEY_KINDS,
     STR,
     ClassT,
+    DynT,
     Kind,
     Mode,
     ancestors,
@@ -115,7 +116,7 @@ def throws(cx: FnCtxt, s: ast.Raise, exc: ast.expr) -> bool:
     if t == EXCEPTION:
         cx.uses[exc] = Mode.READ
         return True
-    if not isinstance(t, ClassT) or t.name not in cx.module.thrown.bases:
+    if not isinstance(t, ClassT | DynT) or t.name not in cx.module.thrown.bases:
         raise error_at(exc, Code.INVALID_RAISE, f"`raise` takes an exception, got {show(t)}")
     if isinstance(exc, ast.Attribute | ast.Subscript):
         text = f"copy.deepcopy({source_text(exc)})"

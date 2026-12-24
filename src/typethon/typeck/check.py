@@ -27,7 +27,15 @@ from typethon.typeck.awaits import closes_later
 from typethon.typeck.blocks import block
 from typethon.typeck.callee import typed_call
 from typethon.typeck.choices import check_until_settled
-from typethon.typeck.collect import check_main, class_fields, class_order, field_conflict, method_signatures, signature
+from typethon.typeck.collect import (
+    check_main,
+    class_fields,
+    class_order,
+    field_conflict,
+    method_signatures,
+    signature,
+    written_fields,
+)
 from typethon.typeck.dispatch import check_dispatch, dispatched
 from typethon.typeck.expressions import coerce, condition, expr
 from typethon.typeck.generics import iterable_uses
@@ -375,6 +383,7 @@ def collect_items(cx: FnCtxt) -> None:
         with cx.errors.within():
             check_main(cx)
     drop_failed(cx)
+    each_class(cx, written_fields)
     each_class(cx, constructed_fields)
     for node in cx.reading_values:
         constructor_fields(cx, node)

@@ -1,0 +1,29 @@
+error[move-out-of-borrow]: cannot move out of a field or a list element
+  --> borrowed_name_given_another_type.py:32:17
+   |
+32 |         found = box.plain
+   |                 ^^^^^^^^^
+   = help: copy it: `box.plain.copy()` (unsafe fix)
+
+error[move-out-of-borrow]: cannot move out of a field or a list element
+  --> borrowed_name_given_another_type.py:39:17
+   |
+39 |         shape = box.square
+   |                 ^^^^^^^^^^
+   = help: copy it: `copy.deepcopy(box.square)` (unsafe fix)
+
+error[move-out-of-borrow]: cannot move out of a field or a list element
+  --> borrowed_name_given_another_type.py:46:16
+   |
+46 |         held = box.names
+   |                ^^^^^^^^^
+   = help: copy it: `box.names.copy()` (unsafe fix)
+
+error[move-out-of-borrow]: cannot move out of a field or a list element
+  --> borrowed_name_given_another_type.py:55:21
+   |
+55 |             found = box.plain
+   |                     ^^^^^^^^^
+   = help: copy it: `box.plain.copy()` (unsafe fix)
+
+4 errors

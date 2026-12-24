@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Callable
 
 from typethon.diagnostics.errors import span_of
 from typethon.middle.format_spec import AS_IS, given_arguments
@@ -101,16 +102,14 @@ def fold(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
     b.emit_call(end, [total, *default], dest, None, where)
 
 
-def first_found(b: BodyBuilder, e: ast.expr) -> tuple[Local, Local]:
+def first_found(b: BodyBuilder, e: ast.expr) -> tuple[Local, Local, Callable[[], None]]:
     where = span_of(e)
     found = Place(comprehend(b, e, Aggregate(accumulator(Gather.FIRST, type_of(b, e)), ())))
     t = b.locals[found.local].ty
     count, more, item = b.temp(INT, e), b.temp(BOOL, e), b.temp(type_of(b, e), e)
     b.emit_call(Intrinsic.LEN, [b.ref_to(found, t, RefKind.SHARED, None, where)], Place(count), None, where)
     b.push(Assign(Place(more), BinaryOp("Gt", Copy(Place(count)), Constant(0, INT), where.line), where))
-
-    b.diamond(Copy(Place(more)), lambda: take_last(b, found, t, item, where), lambda: None, where)
-    return item, more
+    return item, more, lambda: take_last(b, found, t, item, where)
 
 
 def stmt_Steps(b: BodyBuilder, s: Steps) -> None:

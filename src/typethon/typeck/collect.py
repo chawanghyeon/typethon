@@ -1,4 +1,5 @@
 import ast
+from contextlib import suppress
 from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
@@ -15,7 +16,16 @@ from typethon.diagnostics.errors import (
     span_of,
 )
 from typethon.lowering.dataclass_init import ordered_fields
-from typethon.middle.program import Func, Param, ParamKind, boxed_classes, held_classes, public, shown_name
+from typethon.middle.program import (
+    Func,
+    Param,
+    ParamKind,
+    boxed_classes,
+    field_local,
+    held_classes,
+    public,
+    shown_name,
+)
 from typethon.middle.special import CHANGING, SPECIAL
 from typethon.middle.types import (
     INFERRED,
@@ -48,6 +58,7 @@ from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import named
 from typethon.syntax.new_nodes import loaded, tuple_of
 from typethon.syntax.scopes import own_parameters
+from typethon.syntax.walk import walk
 from typethon.typeck.annotations import abstract_type, callable_type, constant_value, resolve, result_type
 from typethon.typeck.lineage import PENDING, can_lend, lineage, unresolved
 from typethon.typeck.renames import free_of_definition
@@ -104,6 +115,19 @@ def class_fields(cx: FnCtxt, node: ast.ClassDef) -> None:
             cls.uncompared.add(name)
         if not info.shown:
             cls.unshown.add(name)
+
+
+def written_fields(cx: FnCtxt, node: ast.ClassDef) -> None:
+    init, cls = cx.funcs.get(f"{node.name}.__init__"), cx.classes[node.name]
+    if init is None or node.name not in cx.constructed:
+        return
+    names = {field_local(name): name for name in cx.constructed[node.name]}
+    base = {} if cls.base is None else cx.classes[cls.base].fields
+    cls.fields |= {name: base[name] for name in names.values() if name in base and name not in cls.fields}
+    for s in walk(init.node):
+        if isinstance(s, ast.AnnAssign) and isinstance(s.target, ast.Name) and s.target.id in names:
+            with suppress(CompileError):
+                cls.fields.setdefault(names[s.target.id], resolve(cx, s.annotation))
 
 
 def class_order(cx: FnCtxt) -> list[str]:
