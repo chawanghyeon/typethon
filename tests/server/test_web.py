@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TypeVar
 
 import pytest
-from support import cache
+from support import cache, grouped
 from support.native import SANITIZED, built_from, named_files, program_c
 from support.web_client import (
     CLOSE,
@@ -50,6 +50,7 @@ from typethon.resolve.project import script
 WEB = Path(__file__).parents[1] / "web"
 CLIENT = cache.digest(*(p.read_text() for p in (WEB.parent / "support" / "web_client.py", Path(__file__))))
 PROGRAMS = sorted(p for p in [*WEB.glob("*.py"), *WEB.glob("*/app/main.py")] if p.with_suffix(".http.json").exists())
+ALONE = [p for p in PROGRAMS if p.parent == WEB]
 SOCKETS = sorted(p for p in WEB.glob("*.py") if p.with_suffix(".ws.json").exists())
 
 
@@ -60,8 +61,19 @@ def program_id(program: Path) -> str:
 T = TypeVar("T")
 
 
+def server_of(program: Path) -> grouped.Member:
+    return grouped.Member(program.stem, program_c(program.read_text(), script(program)), SANITIZED)
+
+
+def built_beside(program: Path, folder: Path) -> Path:
+    if program in ALONE:
+        grouped.build_together(program, ALONE, server_of)
+    grouped.put(server_of(program), folder / program.stem)
+    return folder / program.stem
+
+
 def ask_native(program: Path, tmp_path: Path, ask: Callable[[Server], T]) -> T:
-    native = start_native(build_native(program, tmp_path), tmp_path / "native.log")
+    native = start_native(built_beside(program, tmp_path), tmp_path / "native.log")
     try:
         return ask(native)
     finally:

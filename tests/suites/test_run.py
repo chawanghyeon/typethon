@@ -16,6 +16,7 @@ from support.native import (
     PROGRAMS,
     TIMEOUT,
     both,
+    build_beside,
     build_program,
     case_line,
     expected_output,
@@ -30,6 +31,7 @@ from support.native import (
 @pytest.mark.parametrize("sanitize", [True, False], ids=["sanitized", "release"])
 @pytest.mark.parametrize("path", PROGRAMS, ids=lambda p: p.stem)
 def test_output(path: Path, sanitize: bool, tmp_path: Path) -> None:
+    build_beside(path, PROGRAMS, sanitize)
     got = run_native(path.read_text(), tmp_path, path.stem, sanitize)
     assert got.returncode == 0, got.stderr
     assert got.stdout == expected_output(path)

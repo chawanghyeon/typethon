@@ -459,7 +459,7 @@ Before is `b6796428`, the commit the work started from; after is `a2e1fee6`. All
 
 | measure | before | after |
 |---|---|---|
-| full check | 29 min 24 s | 168 s when the compiler changed and the C it writes did not; 270 s when the C changed too; 625 s with an empty cache |
+| full check | 29 min 24 s | 168 s when the compiler changed and the C it writes did not; 270 s when a part of the C changed; 525 s with an empty cache, 625 s before the programs were built in groups; 552 s when all the C changed, with another program on three of the cores |
 | failed tests | several, pushed to `main` | 0 of 12,127 |
 | `typethon check` on the 100 old tasks, those both accept | 227.9 s | 110.5 s, 0.485 of it |
 | old tasks whose output equals CPython's | 54 of 100 | 96 of 100, the edits written by `check --fix --unsafe-fixes` |

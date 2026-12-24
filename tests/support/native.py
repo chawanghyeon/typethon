@@ -6,7 +6,7 @@ import sys
 import sysconfig
 from pathlib import Path
 
-from support import cache
+from support import cache, grouped
 from support.reached import reached
 
 from typethon import driver
@@ -30,6 +30,7 @@ PANIC = {0: 0, 1: 101}
 RUN_SETTINGS = ("PYTHONHASHSEED", "TZ", "LANG", "LC_ALL", "LC_CTYPE", "COLUMNS")
 RELEASED = driver.executable_flags(sanitize=False, count_allocs=False)
 SANITIZED = [*driver.executable_flags(sanitize=True, count_allocs=True), "-O0", "-g0"]
+MODULE = f"mod{sysconfig.get_config_var('EXT_SUFFIX')}"
 UNBUILT: dict[Path, tuple[CProgram, str]] = {}
 GUARD = '\n\nif __name__ == "__main__":\n    main()\n'
 
@@ -120,9 +121,20 @@ def long_function(steps: int) -> str:
     return "\n".join(lines) + GUARD
 
 
-def run_as_module(path: Path, workdir: Path, origin: Origin | None = None) -> subprocess.CompletedProcess[str]:
+def exported(path: Path) -> str:
     guard = '\nif __name__ == "__main__":'
-    build_extension(path.read_text().replace(guard, f'\n__all__ = ["main"]\n{guard}'), workdir, origin=origin)
+    return path.read_text().replace(guard, f'\n__all__ = ["main"]\n{guard}')
+
+
+def build_modules_beside(path: Path, others: list[Path]) -> None:
+    def member(other: Path) -> grouped.Member:
+        return module_member(extension_c(exported(other), "mod", None)[0], MODULE)
+
+    grouped.build_together(path, others, member)
+
+
+def run_as_module(path: Path, workdir: Path, origin: Origin | None = None) -> subprocess.CompletedProcess[str]:
+    build_extension(exported(path), workdir, origin=origin)
     return run_importing("import mod\n\nmod.main()\n", workdir)
 
 
@@ -148,7 +160,7 @@ def run_built(
     code: CProgram, flags: list[str], exe: Path, given: list[list[str]], source: str = ""
 ) -> list[subprocess.CompletedProcess[str]]:
     def run() -> list[subprocess.CompletedProcess[str]]:
-        driver.compile_c(code, exe.with_suffix(".c"), flags, exe)
+        grouped.put(grouped.Member(exe.name, code, flags), exe)
         return [run_binary(exe, *args) for args in given]
 
     return cache.observed(
@@ -179,6 +191,15 @@ def program_c(source: str, origin: Origin | None = None) -> CProgram:
 
 def program_name(name: str, sanitize: bool) -> str:
     return name if sanitize else f"{name}-release"
+
+
+def build_beside(path: Path, others: list[Path], sanitize: bool = True) -> None:
+    flags = SANITIZED if sanitize else RELEASED
+
+    def member(other: Path) -> grouped.Member:
+        return grouped.Member(program_name(other.stem, sanitize), program_c(other.read_text()), flags)
+
+    grouped.build_together(path, others, member)
 
 
 def link_c(code: CProgram, flags: list[str], exe: Path) -> Path:
@@ -230,10 +251,18 @@ def runs_as_cpython(code: str, workdir: Path) -> int:
     return want.returncode
 
 
+def extension_c(source: str, name: str, origin: Origin | None) -> tuple[CProgram, str]:
+    parts = (cache.compiler(), source, name, named_files(source, origin))
+    return cache.computed("module", parts, lambda: driver.extension_code(source, name, origin))
+
+
+def module_member(code: CProgram, name: str) -> grouped.Member:
+    return grouped.Member(name, code, driver.extension_flags())
+
+
 def build_extension(source: str, workdir: Path, name: str = "mod", origin: Origin | None = None) -> Path:
     out = workdir / f"{name}{sysconfig.get_config_var('EXT_SUFFIX')}"
-    parts = (cache.compiler(), source, name, named_files(source, origin))
-    code, stub = cache.computed("module", parts, lambda: driver.extension_code(source, name, origin))
+    code, stub = extension_c(source, name, origin)
     c_path, stub_path, _ = driver.extension_paths(out)
     c_path.write_text(code.text)
     stub_path.write_text(stub)
@@ -241,18 +270,20 @@ def build_extension(source: str, workdir: Path, name: str = "mod", origin: Origi
     return out
 
 
-def build_waiting(folder: Path) -> None:
-    for out in [out for out in UNBUILT if out.is_relative_to(folder)]:
-        driver.compile_c(UNBUILT.pop(out)[0], driver.extension_paths(out)[0], driver.extension_flags(), out)
+def build_waiting(folder: Path) -> dict[str, str]:
+    members = {out: module_member(UNBUILT.pop(out)[0], out.name) for out in list(UNBUILT) if out.is_relative_to(folder)}
+    for out, member in members.items():
+        grouped.put(member, out)
+    return dict.fromkeys([grouped.PICK], next((m.picked for m in members.values() if m.name == MODULE), ""))
 
 
 def run_importing(caller: str, path: Path) -> subprocess.CompletedProcess[str]:
     env = {**os.environ, "PYTHONPATH": str(path)}
 
     def run() -> subprocess.CompletedProcess[str]:
-        build_waiting(path)
+        given = {**env, **build_waiting(path)}
         return subprocess.run(
-            [sys.executable, "-"], input=caller, env=env, check=False, capture_output=True, text=True, timeout=TIMEOUT
+            [sys.executable, "-"], input=caller, env=given, check=False, capture_output=True, text=True, timeout=TIMEOUT
         )
 
     waiting = sorted((out.name, *built_from(code)) for out, (code, _) in UNBUILT.items() if out.is_relative_to(path))
