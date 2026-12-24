@@ -135,9 +135,9 @@ def ended_with_call(body: Body, loan: Loan, name: str) -> CompileError:
     return error_in([*direct, *given][0].span, Code.BORROW_CONFLICT, message, (), fix)
 
 
-def unused_names(func: ast.AST, count: int) -> list[str]:
+def unused_names(func: ast.AST, count: int, base: str = "key") -> list[str]:
     used = {vars(n).get("id") or vars(n).get("arg") for n in walk(func)}
-    names = ["key", *(f"key{i}" for i in range(2, len(used) + count + 2))]
+    names = [base, *(f"{base}{i}" for i in range(2, len(used) + count + 2))]
     return [name for name in names if name not in used][:count]
 
 
@@ -212,9 +212,21 @@ def passed_copy(body: Body, loan: Loan) -> Fix | None:
 def holder_fix(body: Body, func: ast.AST, loan: Loan, conflict: Conflict) -> Fix:
     span = conflict.span
     first = key_first(body, func, loan.holder, span, conflict.movable) or passed_copy(body, loan)
-    return (
-        first or taken_first(func, span) or read_again(body, func, loan, conflict) or advice(body, conflict.kind, loan)
-    )
+    first = first or owner_first(body, func, loan, span) or taken_first(func, span)
+    return first or read_again(body, func, loan, conflict) or advice(body, conflict.kind, loan)
+
+
+def owner_first(body: Body, func: ast.AST, loan: Loan, span: Span) -> Fix | None:
+    owner = body.locals[loan.place.local]
+    if owner.kind is not Kind.TEMP or body.locals[loan.holder].kind is not Kind.BORROW:
+        return None
+    for stmt in (n for n in walk(func) if isinstance(n, ast.Assign) and within(span, span_of(n))):
+        parts = [n for n in walk(stmt.value) if isinstance(n, ast.Call) and n is not stmt.value]
+        made = [n for n in parts if source_text(n) == owner.text]
+        edits = moved_before(func, stmt, made[0], name := unused_names(func, 1, "whole")[0]) if len(made) == 1 else ()
+        if edits:
+            return Fix(f"give it a name on the line before: `{name} = {owner.text}`", Applicability.SAFE, edits)
+    return None
 
 
 def statement_blocks(func: ast.AST) -> list[list[ast.stmt]]:

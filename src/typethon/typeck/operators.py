@@ -2,7 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
-from typethon.middle.program import SET_OPERATORS, Intrinsic, Rewrite
+from typethon.middle.program import SET_OPERATORS, Intrinsic, Rewrite, Taken, Taking
 from typethon.middle.special import BINARY, REFLECTED, UNARY
 from typethon.middle.types import (
     BOOL,
@@ -40,13 +40,15 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import placed, source_text, stands_for, write_as
 from typethon.syntax.calls import empty_set
-from typethon.syntax.expressions import bool_literal, is_none
+from typethon.syntax.expressions import bool_literal, impure, is_none
+from typethon.syntax.new_nodes import called
 from typethon.typeck.annotations import signed_literal
 from typethon.typeck.any_values import type_test
 from typethon.typeck.conditions import unnarrowed
 from typethon.typeck.constant_tests import enclosed, without_test
 from typethon.typeck.distinct import distinct_comparison, distinct_operator
 from typethon.typeck.exception_values import reject_exception_compare
+from typethon.typeck.iteration import comprehension_over, dict_view, listed_argument
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import operator_call, rewrite_as, taking
 from typethon.typeck.narrowing import any_held, narrow, path_key
@@ -313,27 +315,47 @@ def compare(cx: FnCtxt, e: ast.Compare) -> Type:
     op = e.ops[0]
     if isinstance(op, ast.Is | ast.IsNot):
         return none_test(cx, e)
-    left, right = operand_pair(cx, e.left, e.comparators[0], isinstance(op, ast.In | ast.NotIn))
     if isinstance(op, ast.In | ast.NotIn):
-        if method_named(cx, right, "__contains__") is not None:
-            return contained(cx, e, isinstance(op, ast.NotIn), right)
-        if isinstance(right, ListT) and right.elem == left and method_named(cx, left, "__eq__") is not None:
-            return search_call(cx, e, isinstance(op, ast.NotIn))
-        item = sought(right)
-        if wrapped_by(left, item):
-            left = cx.enter.coerce(cx, e.left, left, item, Mode.READ)
-        elif item is not None:
-            left = held_value(cx, e.left, left, item)
-        if not contains(right, left):
-            raise error_at(
-                e,
-                Code.UNSUPPORTED_OPERATOR,
-                "`in` takes a dict key, a substring, an int, str or bool in a list or tuple, "
-                "or an int among floats or a float among ints; "
-                f"got {show(left)} in {show(right)}",
-            )
-        return BOOL
+        return membership(cx, e, isinstance(op, ast.NotIn))
+    left, right = operand_pair(cx, e.left, e.comparators[0])
     return ordering_type(cx, op, left, right, e)
+
+
+def membership(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
+    view = dict_view(cx, e.comparators[0])
+    if view is not None and view[1].attr == "values" and not impure(e.left):
+        return found_by(cx, e, any_equal(cx, e, *view), negate)
+    if view is not None:
+        e.comparators[0] = view[1].value if view[1].attr == "keys" else listed_argument(cx, view[0], "in")
+    left, right = operand_pair(cx, e.left, e.comparators[0], searched=True)
+    if method_named(cx, right, "__contains__") is not None:
+        return contained(cx, e, negate, right)
+    if isinstance(right, ListT) and right.elem == left and method_named(cx, left, "__eq__") is not None:
+        return search_call(cx, e, negate)
+    item = sought(right)
+    if wrapped_by(left, item):
+        left = cx.enter.coerce(cx, e.left, left, item, Mode.READ)
+    elif item is not None:
+        left = held_value(cx, e.left, left, item)
+    if not contains(right, left):
+        raise error_at(
+            e,
+            Code.UNSUPPORTED_OPERATOR,
+            "`in` takes a dict key, a substring, an int, str or bool in a list or tuple, "
+            "or an int among floats or a float among ints; "
+            f"got {show(left)} in {show(right)}",
+        )
+    return BOOL
+
+
+def any_equal(cx: FnCtxt, e: ast.Compare, view: ast.Call, method: ast.Attribute) -> ast.Call:
+    taken = Taken(view, "in", source_text(view), Taking.READS)
+    item, loop = comprehension_over(cx, view, cx.enter.expr(cx, method.value, None, Mode.READ), "`in`", taken)
+    equal = placed(ast.Compare(item, [ast.Eq()], [e.left]), e)
+    call = called("any", [placed(ast.GeneratorExp(equal, [loop]), e)], e)
+    write_as(call, e)
+    cx.enter.expr(cx, call, None, Mode.READ)
+    return call
 
 
 def contained(cx: FnCtxt, e: ast.Compare, negate: bool, container: Type) -> Type:

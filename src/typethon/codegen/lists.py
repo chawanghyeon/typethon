@@ -1,7 +1,7 @@
 import sys
 
 from typethon.codegen.c_names import list_names, mangle
-from typethon.codegen.folds import EMPTY
+from typethon.codegen.folds import EMPTY, less_than
 from typethon.codegen.headers import instantiate
 from typethon.codegen.keys import key_functions
 from typethon.codegen.shown import raise_shown, repr_item
@@ -19,6 +19,7 @@ from typethon.middle.types import (
     ListT,
     Type,
     VarTupleT,
+    extreme_item,
     hashable,
     is_copy,
     library_number,
@@ -61,6 +62,8 @@ def list_values(t: ListT) -> dict[str, str]:
         "drop_x": "(void)x;" if copied else drop(t.elem, "&x"),
         "drop_default": "" if copied else drop(t.elem, "&dflt"),
         "best": "l->data[best]" if copied else f"tt_copy_{em}(&l->data[best])",
+        "above": less_than(t.elem, "l->data[best]", "l->data[i]"),
+        "below": less_than(t.elem, "l->data[i]", "l->data[best]"),
         "zero": zero(t.elem),
         "empty": EMPTY,
     }
@@ -72,7 +75,7 @@ def reduce_sections(t: ListT) -> list[str]:
         FLOAT: ["sum float", "weights"],
         BOOL: ["any all"],
     }.get(t.elem, ["sum library"] if library_number(t.elem) else [])
-    return sections + (["extremes"] if t.elem in (INT, FLOAT, STR) or library_number(t.elem) else [])
+    return sections + (["extremes"] if extreme_item(t.elem) else [])
 
 
 def list_functions(t: ListT, equal: frozenset[str] = frozenset(), lesser: frozenset[str] = frozenset()) -> list[str]:

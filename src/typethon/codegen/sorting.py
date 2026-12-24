@@ -1,7 +1,7 @@
 from typethon.codegen.c_names import list_names, mangle
-from typethon.codegen.folds import EMPTY
+from typethon.codegen.folds import EMPTY, less_than
 from typethon.codegen.values import members
-from typethon.middle.types import BOOL, FLOAT, INT, TEXTS, ClassT, ListT, TupleT, Type, ordered
+from typethon.middle.types import FLOAT, ClassT, ListT, TupleT, Type, ordered
 
 
 def nan_test(t: Type, ptr: str) -> str | None:
@@ -19,16 +19,6 @@ def nan_test(t: Type, ptr: str) -> str | None:
 def sort_body(t: ListT, check: str) -> str:
     m, ct, _ = list_names(t)
     return f"static void tt_sort_{m}({ct} *l, bool desc, int line) {{ {check}tt_order_{m}(l, NULL, desc, line); }}"
-
-
-def less_than(t: Type, a: str, b: str) -> str:
-    if t in (INT, FLOAT, BOOL):
-        return f"{a} < {b}"
-    if t in TEXTS:
-        return f"tt_str_cmp(&{a}, &{b}) < 0"
-    if isinstance(t, ClassT):
-        return f"tt_lt_{mangle(t)}(&{a}, &{b})"
-    return f"tt_cmp_{mangle(t)}(&{a}, &{b}, TT_LT)"
 
 
 def order_by_functions(t: ListT, lesser: frozenset[str]) -> list[str]:

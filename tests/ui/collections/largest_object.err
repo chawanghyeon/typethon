@@ -1,4 +1,4 @@
-error[invalid-argument-type]: `max` takes int or float or str items, got Version
+error[invalid-argument-type]: `max` without `key=` takes items that are int, float, bool, str, bytes, a number, id, date or time of the standard library, or a tuple of them; got Version
   --> largest_object.py:11:11
    |
 11 |     print(max(versions).number)

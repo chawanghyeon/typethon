@@ -17,12 +17,11 @@ from typethon.middle.types import (
     TupleT,
     Type,
     class_number,
+    extreme_item,
     printable,
 )
 
 REDUCIBLE: dict[str, tuple[Prim, ...]] = {
-    "min": (INT, FLOAT, STR),
-    "max": (INT, FLOAT, STR),
     "sum": NUMBERS,
     "any": (BOOL,),
     "all": (BOOL,),
@@ -107,7 +106,7 @@ CONVERSIONS: dict[tuple[Intrinsic, *tuple[Type, ...]], Conversion] = {
     **{
         (Intrinsic(name), t, t): Conversion(t, f"tt_{name}_{t.name}({{0}}, {{1}})")
         for name in ("min", "max")
-        for t in REDUCIBLE[name]
+        for t in (INT, FLOAT, STR)
     },
     (Intrinsic.DIVMOD, INT, INT): Conversion(
         TupleT((INT, INT)), "(({result}){{tt_floordiv({0}, {1}), tt_mod({0}, {1})}})", "FloorDiv"
@@ -117,12 +116,12 @@ CONVERSIONS: dict[tuple[Intrinsic, *tuple[Type, ...]], Conversion] = {
     ),
 }
 PAIRED = {key[0].value for key in CONVERSIONS if len(key) == 3}
-FOLDS = ("min", "max", "sum")
 EXTREMES = (Intrinsic.MIN, Intrinsic.MAX)
 
 
 def conversion(target: object, t: Type, *others: Type) -> Conversion | None:
-    if class_number(t) and isinstance(target, Intrinsic) and target in EXTREMES and others == (t,):
+    by_order = class_number(t) or (isinstance(t, TupleT) and extreme_item(t))
+    if by_order and isinstance(target, Intrinsic) and target in EXTREMES and others == (t,):
         return Conversion(t, f"tt_{target.value}_{{name}}({{0}}, {{1}})")
     if not isinstance(t, OpaqueT):
         return CONVERSIONS.get((target, t, *others)) if isinstance(target, Intrinsic) else None

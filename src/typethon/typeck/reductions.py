@@ -3,23 +3,27 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.lowering.key_arguments import NOT_A_KEY
-from typethon.middle.conversions import FOLDS, REDUCIBLE
+from typethon.middle.conversions import REDUCIBLE
 from typethon.middle.program import Gather, Intrinsic, Keyed
 from typethon.middle.types import (
     BOOL,
     FLOAT,
     INT,
     NONE,
+    OF_LIBRARY,
     ORDER_KINDS,
+    ORDERED,
     Kind,
     ListT,
     Mode,
     Type,
     copied_items,
+    extreme_item,
     lendable_type,
     library_number,
     listed_item,
     ordered,
+    prim_names,
     shared_items,
     show,
 )
@@ -96,17 +100,19 @@ def sum_start(cx: FnCtxt, e: ast.Call, elem: Type) -> Type:
 
 
 PICKED = "give `key=` a function that returns a number or a text of each item, or keep the best item in a loop"
+CANNOT_CHANGE = f"{prim_names(ORDERED)}, {OF_LIBRARY}, or a tuple of them"
 
 
 def reduced_item(node: ast.AST, name: str, t: Type) -> None:
+    if name in ("min", "max"):
+        if not extreme_item(t):
+            text = f"`{name}` without `key=` takes items that are {CANNOT_CHANGE}; got {show(t)}"
+            raise error_at(node, Code.INVALID_ARGUMENT_TYPE, text, help_only(PICKED))
+        return
     allowed = REDUCIBLE[name]
-    if t not in allowed and not (library_number(t) and name in FOLDS):
-        raise error_at(
-            node,
-            Code.INVALID_ARGUMENT_TYPE,
-            f"`{name}` takes {' or '.join(map(show, allowed))} items, got {show(t)}",
-            help_only(PICKED) if name in ("min", "max") else None,
-        )
+    if t not in allowed and not (library_number(t) and name == "sum"):
+        text = f"`{name}` takes {' or '.join(map(show, allowed))} items, got {show(t)}"
+        raise error_at(node, Code.INVALID_ARGUMENT_TYPE, text)
 
 
 def sort_order(cx: FnCtxt, e: ast.Call, items: Type, what: str, operands: list[ast.expr]) -> None:

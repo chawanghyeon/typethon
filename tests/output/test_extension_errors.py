@@ -670,3 +670,85 @@ for name in ("kg", "g"):
 """
     got, want = both(tmp_path, KEPT_FIELD, caller)
     assert got == want
+
+
+CAUSED = """class Failed(Exception):
+    def __init__(self, text: str, step: int) -> None:
+        super().__init__(text)
+        self.step: int = step
+
+
+class Plain(Exception):
+    pass
+
+
+def inner(n: int) -> None:
+    if n == 0:
+        raise Failed("inner", 1)
+    if n == 1:
+        raise Plain
+    if n == 2:
+        raise KeyError(7)
+    int("x")
+
+
+def outer(n: int, way: str) -> None:
+    try:
+        inner(n)
+    except Exception as err:
+        if way == "from":
+            raise Failed("outer", 2) from err
+        if way == "none":
+            raise Plain("outer") from None
+        if way == "made":
+            raise ValueError("outer") from Plain("cause")
+        if way == "note":
+            err.add_note("a note")
+            raise
+        try:
+            raise Plain("second")
+        except Plain:
+            raise ValueError("third")
+
+
+def called(f: Callable[[int], int]) -> int:
+    try:
+        return f(1)
+    except ZeroDivisionError as err:
+        raise Failed("a callback failed", 3) from err
+"""
+
+CAUSED_CALLS = """import mod
+
+
+def shown(e):
+    if e is None:
+        return "-"
+    parts = [type(e).__name__, str(e.args), str(getattr(e, "step", "")), str(getattr(e, "__notes__", ""))]
+    same = e.__cause__ is not None and e.__cause__ is e.__context__
+    links = [str(e.__suppress_context__), str(same), shown(e.__cause__), shown(e.__context__)]
+    return "<" + " ".join(parts + links) + ">"
+
+
+def tried(call, *args):
+    try:
+        call(*args)
+    except Exception as e:
+        print(shown(e))
+
+
+for n in range(4):
+    for way in ("from", "none", "made", "note", "other"):
+        tried(mod.outer, n, way)
+        try:
+            raise OSError("the caller's")
+        except OSError:
+            tried(mod.outer, n, way)
+tried(mod.called, lambda n: n // 0)
+"""
+
+
+def test_an_exception_reaches_python_with_its_cause_context_and_notes(tmp_path: Path) -> None:
+    source = f"from collections.abc import Callable\n\n\n{CAUSED}"
+    got, want = both(tmp_path, source, CAUSED_CALLS)
+    assert got == want

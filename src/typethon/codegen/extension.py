@@ -350,7 +350,7 @@ def extension_source(prog: Program, bodies: list[Body], name: str, libraries: Li
     for func in funcs:
         check_signature(func)
     twins = dict.fromkeys(twin.header for _, twin in crossing.twins if twin.header)
-    glue = [header(EXTENSION), *map(header, twins), *uses.declared()]
+    glue = [*map(header, (*EXTENSION, *twins)), *uses.declared()]
     glue += [line for t in crossing.classes for line in object_struct(t)]
     glue += [f"static PyObject *tt_py_record_{mangle(t)};" for t, _ in prog.records.values()]
     glue += [f"static PyObject *tt_py_twin_{mangle(t)};" for t, _ in crossing.twins]

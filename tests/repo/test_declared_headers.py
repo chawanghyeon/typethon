@@ -123,7 +123,7 @@ def test_every_header_a_library_names_is_listed_once() -> None:
 
 
 def test_every_header_is_the_core_s_or_one_library_s() -> None:
-    core = {*RUNTIME, *ASYNC, EXTENSION, UNICODE, *TEMPLATES}
+    core = {*RUNTIME, *ASYNC, *EXTENSION, UNICODE, *TEMPLATES}
     crossing = {
         twin.header
         for t in (JSONV, *(t for library in LIBRARIES.known for t in library.types))
@@ -137,7 +137,7 @@ def test_every_header_is_the_core_s_or_one_library_s() -> None:
 def lacking(words: Iterable[str], files: Iterable[str]) -> list[str]:
     placed = LIBRARIES.with_needs(files)
     waits = any(LIBRARIES.headers[file].on_loop for file in placed)
-    held = {*RUNTIME, EXTENSION, UNICODE, *TEMPLATES, *(ASYNC if waits else ()), *placed}
+    held = {*RUNTIME, *EXTENSION, UNICODE, *TEMPLATES, *(ASYNC if waits else ()), *placed}
     return sorted(word for word in set(words) if held.isdisjoint(PLACES.get(word, held)))
 
 

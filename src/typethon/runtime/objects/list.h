@@ -349,7 +349,7 @@ static $e tt_max_$m($ct *l, int line) {
     }
     int64_t best = 0;
     for (int64_t i = 1; i < l->len; i++)
-        if (tt_lt_$em(&l->data[best], &l->data[i])) best = i;
+        if ($above) best = i;
     return $best;
 }
 static $e tt_max_or_$m($ct *l, $e dflt) {
@@ -364,7 +364,7 @@ static $e tt_min_$m($ct *l, int line) {
     }
     int64_t best = 0;
     for (int64_t i = 1; i < l->len; i++)
-        if (tt_lt_$em(&l->data[i], &l->data[best])) best = i;
+        if ($below) best = i;
     return $best;
 }
 static $e tt_min_or_$m($ct *l, $e dflt) {

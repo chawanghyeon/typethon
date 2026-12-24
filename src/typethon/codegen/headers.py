@@ -24,7 +24,7 @@ RUNTIME = (
     "system/file.h",
 )
 ASYNC = ("aio/tasks.h", "aio/pool.h", "aio/loop.h", "aio/coroutines.h", "aio/sockets.h")
-EXTENSION = "core/extension.h"
+EXTENSION = ("core/extension_errors.h", "core/extension.h")
 UNICODE = "objects/unicode.h"
 TEMPLATES = ("objects/list.h", "objects/set.h")
 SECTION = "//// "

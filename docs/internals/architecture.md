@@ -654,7 +654,7 @@ MIR to C (`rustc_codegen_ssa`, `mypyc/codegen`).
 | module | stage | modeled on |
 |---|---|---|
 | `codegen/stub.py` | the `.pyi` stub of a module: the types Python callers see, without `inout` and `own` | mypy `stubgen` |
-| `codegen/extension.py` | an extension module: the Python type of each class, the constructors, the module's tables and its `PyInit`, with `core/extension.h` | mypyc, PyO3 |
+| `codegen/extension.py` | an extension module: the Python type of each class, the constructors, the module's tables and its `PyInit`, with `core/extension.h` and, for exceptions, `core/extension_errors.h` | mypyc, PyO3 |
 | `codegen/raised_classes.py` | an exception class with fields as Python sees it: the object made when one leaves the module, its fields set as attributes, `args` from the text the raise kept, the typethon value read back for each method, and `__init__` | PyO3 `create_exception!`, CPython `BaseException` |
 | `codegen/special_slots.py` | the special methods of a class as the slots of its Python type, the ones a dataclass writes and the ones the program writes alike, `NotImplemented` for an operand a method does not take, and the iterator type `__iter__` returns, which borrows the object while it lives | PyO3 `#[pymethods]` protocols, CPython `Objects/typeobject.c` |
 | `codegen/python_calls.py` | the C function Python calls for each function and method: its arguments bound and converted, the borrows it takes, the call, what it writes back and its result, and the row of the method table | mypyc `emitwrapper`, PyO3 |
@@ -1024,7 +1024,7 @@ A new module goes into the package of its stage, at its place in that package's 
    CPython's order, and `codegen/unicode.py` writes the Unicode tables read from the running CPython. `codegen/headers.py` lists
    the hand-written C of the `runtime/` folder in the order it is emitted, one header per concern as CPython
    keeps one file per object type: output and panics, exceptions, memory, `str`, hashing, indexing, `str`
-   methods, arithmetic, builtins, substring search, float formatting, `bytes` and files, then `core/extension.h` for extension modules
+   methods, arithmetic, builtins, substring search, float formatting, `bytes` and files, then `core/extension_errors.h` and `core/extension.h` for extension modules
    and `objects/unicode.h` for the Unicode tables. `aio/tasks.h`, `aio/pool.h` and `aio/loop.h`, the single-threaded event loop, and
    `aio/coroutines.h`, the coroutines that run on it, are emitted only for a program with an `async def`: tasks, a first-in first-out ready queue, timers in a binary heap, `kqueue` or `epoll`
    readiness, SIGINT and SIGTERM through a self-pipe and a small thread pool for blocking calls, as asyncio's
@@ -1036,7 +1036,7 @@ A new module goes into the package of its stage, at its place in that package's 
 6. `codegen/extension.py` turns the same C into an extension module for `build --module`, as mypyc and PyO3 do: one
    wrapper per top-level function and method binds positional and keyword arguments with CPython's messages, copies
    or lends each argument into a typethon value and the result back into a Python object, each class becomes a type
-   whose objects hold its value and whose slots call its special methods, and `core/extension.h` holds those conversions. `print` inside the module calls
+   whose objects hold its value and whose slots call its special methods, and `core/extension.h` holds those conversions, with those of exceptions in `core/extension_errors.h`. `print` inside the module calls
    `sys.stdout.write` for each argument, separator and end as CPython's `print` does, at the `print`, so its output
    keeps its order with the caller's. A write that raises stops the call there with that exception; `except` inside
    the module does not catch it, as the module knows only the exceptions it names. A callable of Python is a

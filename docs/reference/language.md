@@ -385,6 +385,9 @@ if __name__ == "__main__":
 - `keys()`, `values()`, `items()`, `zip`, `enumerate`, `map` and `filter` are written where they are read: in a loop, a
   comprehension, or `list`, `sorted`, `sum` and their kin.
 - A generator takes no `send` and returns no value.
+- `min` and `max` without `key=` take items that have an order and never change: numbers, texts, dates and tuples of
+  them. For lists or objects give `key=`, or `key=` with positions, as `min(range(len(xs)), key=lambda i: xs[i])`.
+- `x in d.values()` compares each value in place, and `x in d.keys()` looks the key up as `x in d` does.
 - `list`, `tuple`, `set`, `sum`, `min`, `max`, `any`, `all`, `sorted`, `join` and `extend` read a generator call where it
   is written, as they read a generator expression.
 - `with` takes a call: of a class with `__enter__` and `__exit__`, of a function that returns one, of a

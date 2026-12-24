@@ -554,6 +554,10 @@ def library_number(t: Type) -> TypeGuard[OpaqueT | ClassT]:
     return opaque_number(t) or class_number(t)
 
 
+def extreme_item(t: Type) -> bool:
+    return library_number(t) or (ordered(t) and immutable(t))
+
+
 def equal_number(t: Type) -> bool:
     return plain(t) in (INT, FLOAT, BOOL) or library_number(t)
 

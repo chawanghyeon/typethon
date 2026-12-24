@@ -96,7 +96,7 @@ def test_every_number_method_names_a_runtime_function() -> None:
 
 
 def test_each_exception_typethon_knows_has_a_c_code_and_a_python_type() -> None:
-    runtime, extension = header("core/exceptions.h"), header(EXTENSION)
+    runtime, extension = header("core/exceptions.h"), "".join(map(header, EXTENSION))
     for name in LIBRARIES.exceptions:
         code = emit_func.error_code(name)
         assert f"    {code},\n" in runtime and f"[{code}] = &PyExc_{name}," in extension

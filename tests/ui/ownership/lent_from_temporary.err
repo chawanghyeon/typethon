@@ -3,6 +3,6 @@ error[borrow-conflict]: `kept` borrows from `build()`, which has no name and is 
    |
 11 |     kept = first(build())
    |     ^^^^^^^^^^^^^^^^^^^^^
-   = help: finish with `kept` first and read it again after this, or copy what you need of it into a local
+   = help: give it a name on the line before: `whole = build()` (safe fix)
 
 1 error

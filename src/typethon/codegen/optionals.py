@@ -3,7 +3,7 @@ from typethon.codegen.folds import fold_steps
 from typethon.codegen.keys import key_functions
 from typethon.codegen.shown import repr_item, str_item
 from typethon.codegen.values import drop
-from typethon.middle.types import FLOAT, INT, STR, OptT, hashable, is_copy, library_number, printable
+from typethon.middle.types import OptT, extreme_item, hashable, is_copy, printable
 
 
 def opt_functions(t: OptT, boxed: bool) -> list[str]:
@@ -24,7 +24,7 @@ def opt_functions(t: OptT, boxed: bool) -> list[str]:
             f"static {ct} tt_copy_{m}({arg}) {{ return o->has ? tt_some_{m}(tt_copy_{mangle(t.inner)}({val})) "
             f": ({ct}){{0}}; }}",
         ]
-    if t.inner in (INT, FLOAT, STR) or library_number(t.inner):
+    if extreme_item(t.inner):
         defs += fold_steps(t)
     if printable(t):
         none = 'if (!o->has) tt_out_text("None"); else'

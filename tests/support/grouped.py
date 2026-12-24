@@ -5,6 +5,7 @@ import tempfile
 from collections.abc import Callable, Iterable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import TypeVar
 
@@ -47,7 +48,7 @@ class Member:
     def module(self) -> bool:
         return "-shared" in self.flags
 
-    @property
+    @cached_property
     def key(self) -> str:
         return cache.digest(cache.toolchain(), self.name, reached(self.code.text), self.code.link, self.flags)
 

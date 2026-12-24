@@ -48,6 +48,7 @@ from typethon.middle.version import PYTHON
 from typethon.mir.body import (
     Body,
     Call,
+    Catch,
 )
 
 MAIN = """int main(PARAMETERS) {
@@ -128,8 +129,9 @@ def user_equal(prog: Program) -> frozenset[str]:
     return frozenset(name for name in prog.classes if method_of(prog.funcs, name, "__eq__") is not None)
 
 
-def tracking(bodies: list[Body]) -> list[str]:
-    tracked = any(isinstance(c.callee, Intrinsic) and c.callee in TRACKED for c in calls_of(bodies))
+def tracking(bodies: list[Body], module: bool) -> list[str]:
+    read = any(isinstance(c.callee, Intrinsic) and c.callee in TRACKED for c in calls_of(bodies))
+    tracked = read or (module and any(isinstance(c.callee, Catch) for c in calls_of(bodies)))
     return ["#define TT_TRACK_CONTEXT 1"] if tracked else []
 
 
@@ -210,7 +212,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     support = library_support(prog, named, emitters, libraries)
     reprs = support.unicode | ({"repr"} if shows_repr(prog, shown) or sets else set())
     included = Included(partial(exception_code, prog))
-    top = [*tracking(bodies), *runtime(), *included.texts(early_headers(prog, support))]
+    top = [*tracking(bodies, glue is not None), *runtime(), *included.texts(early_headers(prog, support))]
     models = [*included.texts(support.parts), *derived_functions(emitters)]
     unicode = definitions(set().union(reprs, {"repr"} if models else (), *(e.unicode for e in emitters)))
     helpers += [list(dict.fromkeys(text for e in emitters for text in e.helpers))]
