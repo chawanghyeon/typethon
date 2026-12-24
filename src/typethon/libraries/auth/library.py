@@ -27,5 +27,5 @@ LIBRARIES = (
     ),
     Library("gzip", support=gzip_support),
     Library("passwords", PASSWORDS, support=password_support),
-    Library("jwt", TOKENS, support=token_support),
+    Library("jwt", TOKENS, support=token_support, packages=("bcrypt", "jose", "jwt", "passlib.context", "pwdlib")),
 )

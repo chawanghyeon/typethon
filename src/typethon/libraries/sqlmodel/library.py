@@ -4,6 +4,7 @@ from typethon.syntax.astutil import named
 
 LIBRARY = Library(
     "sqlmodel",
+    packages=("sqlmodel",),
     stages=(Stage(Phase.PROGRAMS, lambda tree, given: lower_sqlmodel(tree, given.errors)),),
     literal_calls=lambda tree: LiteralCalls(lambda func: named(func, ("Field",))),
 )

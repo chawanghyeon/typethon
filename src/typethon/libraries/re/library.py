@@ -95,4 +95,11 @@ def compile_patterns(tree: ast.Module, expansion: Expansion) -> None:
         expansion.kept[NAME] = found
 
 
-LIBRARY = Library(NAME, NATIVES, variants=VARIANTS, support=support, stages=(Stage(Phase.ENUMS, compile_patterns),))
+LIBRARY = Library(
+    NAME,
+    NATIVES,
+    variants=VARIANTS,
+    support=support,
+    stages=(Stage(Phase.ENUMS, compile_patterns),),
+    packages=("re",),
+)

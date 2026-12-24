@@ -69,6 +69,7 @@ class Fix:
 
 LISTED = ", "
 ANNOTATED = ": "
+GIVES = " -> "
 
 
 @dataclass(frozen=True)
@@ -366,7 +367,7 @@ def inserted(line: int, text: str, col: int = 0) -> Edit:
 
 
 def written_result(node: ast.AST, text: str) -> Edit:
-    return Edit(span_of(node), f" -> {text}", after_params=True)
+    return Edit(span_of(node), f"{GIVES}{text}", after_params=True)
 
 
 def written_after(node: ast.AST, text: str) -> Edit:
@@ -504,7 +505,7 @@ def overlaps(a: tuple[int, int], b: tuple[int, int]) -> bool:
 
 
 def repeats_once(content: str) -> bool:
-    return content.endswith("\n") or content.startswith((LISTED, ANNOTATED))
+    return content.endswith("\n") or content.startswith((LISTED, ANNOTATED, GIVES))
 
 
 def edit_range(texts: list[str], starts: list[list[int]], edit: Edit) -> tuple[int, int, int, str]:

@@ -24,6 +24,7 @@ DATETIME = Library(
 )
 ZONES = Library(
     name="zoneinfo",
+    packages=("zoneinfo",),
     names=frozenset((ZONE_CLASS, ZONE_ERROR)),
     scoped=True,
     types=(ZONEINFO,),

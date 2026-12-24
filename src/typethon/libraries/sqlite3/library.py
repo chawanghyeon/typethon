@@ -14,6 +14,7 @@ def collect(tree: ast.Module, expansion: Expansion) -> None:
 
 SQLITE3 = Library(
     name=MODULE,
+    packages=(MODULE,),
     natives=NATIVES,
     derived={
         calls.PACK: Derived(rows.pack, calls.packing(calls.PACK)),

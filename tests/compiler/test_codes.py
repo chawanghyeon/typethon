@@ -4,7 +4,9 @@ from pathlib import Path
 import pytest
 from support.native import diagnostics
 
+from typethon import driver
 from typethon.diagnostics.codes import Code, explanation
+from typethon.validate.imports import provided_modules
 
 ROOT = Path(__file__).parents[2]
 SOURCE = "\n".join(p.read_text() for p in (ROOT / "src" / "typethon").rglob("*.py") if p.name != "codes.py")
@@ -48,3 +50,9 @@ def test_every_code_is_explained_with_a_rejected_and_an_accepted_example(code: C
 def test_the_rejected_example_gives_its_code_and_the_accepted_one_compiles(code: Code) -> None:
     found = {kind: diagnostics(source, module) for kind, module, source in examples(code)}
     assert found == {"Rejected": [str(code)], "Accepted": []}
+
+
+def test_the_page_of_unresolved_import_lists_every_module() -> None:
+    page = (ROOT / "src" / "typethon" / "diagnostics" / "explain" / "unresolved-import.md").read_text()
+    listed = ", ".join(f"`{m}`" for m in sorted(provided_modules(driver.LIBRARIES)))
+    assert f"The modules it has: {listed}." in page

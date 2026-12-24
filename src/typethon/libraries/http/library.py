@@ -43,4 +43,5 @@ LIBRARY = Library(
     support=support,
     class_rules=dict.fromkeys(HANDLES, ClassRules(handle=True)),
     stages=(Stage(Phase.DECORATED, collect),),
+    packages=("httpx", "requests", "urllib.request"),
 )

@@ -6,4 +6,5 @@ LIBRARY = Library(
     NATIVES,
     needs=(NeededHeader("system/signals.h", ("tt_signal_",), on_loop=False),),
     stages=(Stage(Phase.DECORATED, lambda tree, given: lower_signals(tree, given.errors)),),
+    packages=(MODULE,),
 )

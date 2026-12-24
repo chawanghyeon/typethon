@@ -1,0 +1,17 @@
+from __future__ import annotations, division
+
+from collections.abc import Callable, Iterable
+import os, turtle  # noqa: E401
+from typing import Any
+
+
+def total(g: Callable[[int], int], xs: Iterable[int]) -> Any:
+    return sum(g(x) for x in xs)
+
+
+def main() -> None:
+    print(total(lambda x: x, [1]), os.sep)
+
+
+if __name__ == "__main__":
+    main()
