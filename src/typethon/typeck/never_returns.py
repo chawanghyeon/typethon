@@ -104,7 +104,7 @@ def advised(cx: FnCtxt, e: CompileError) -> CompileError:
 
 
 def recover(cx: FnCtxt, e: CompileError) -> None:
-    if cx.strict or cx.module.modes.size != cx.known_modes:
+    if cx.strict:
         raise e
     func = cx.current()
     cx.errors.record(advised(cx, e), func.node, cx.copies.get(func.node))

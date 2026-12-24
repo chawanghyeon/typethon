@@ -1,12 +1,14 @@
 import ast
 from collections.abc import Iterator
+from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Diagnostics, Span, error_in, top_of
+from typethon.diagnostics.errors import CompileError, Diagnostics, Span, error_in, top_of
 from typethon.middle.contracts import declared_change
 from typethon.middle.program import INIT, Program
 from typethon.middle.types import Kind
 from typethon.mir.body import Body, Lookup, Place, Ref, RefKind, Statement, Terminator, borrow_of, span_of_node, written
+from typethon.mir.effects import Effects
 from typethon.syntax.scopes import Scope, global_names, holder, scope_table
 from typethon.syntax.walk import walk
 
@@ -56,22 +58,29 @@ class ModuleChanges:
             return None
         return function if reads_module(scope_table(function), name) else None
 
-    def found(self, bodies: list[Body]) -> dict[tuple[Function, str], Span]:
-        found: dict[tuple[Function, str], Span] = {}
-        for body in bodies:
-            for text, span in () if body.name == INIT else module_changes(body):
+    def found(self, bodies: list[Body], effects: Effects) -> Iterator[tuple[Function, str, int | None, CompileError]]:
+        for body in [body for body in bodies if body.name != INIT]:
+            for text, span in module_changes(body):
                 name = self.prog.renames.get(text, text)
                 function = self.undeclared(name, span)
                 if function is not None:
-                    found.setdefault((function, name), span)
-        return found
+                    message = f"`{function.name}` changes the module value `{name}`"
+                    yield function, name, span.file, error_in(span, Code.READONLY_GLOBAL, message)
+            for change in effects.lent_changes(body):
+                for text, at in change.lent.items():
+                    name = self.prog.renames.get(text, text)
+                    function = self.undeclared(name, at)
+                    if function is not None:
+                        message = f"this changes a part of `{name}`, which `{function.name}` only lends"
+                        yield function, name, at.file, error_in(change.span, Code.READONLY_GLOBAL, message)
 
-    def check(self, bodies: list[Body]) -> None:
-        found = self.found(bodies)
+    def check(self, bodies: list[Body], effects: Effects) -> None:
+        first: dict[tuple[Function, str], tuple[int | None, CompileError]] = {}
         missing: dict[Function, list[str]] = {}
-        for function, name in found:
-            missing.setdefault(function, []).append(name)
-        for (function, name), span in found.items():
-            message = f"`{function.name}` changes the module value `{name}`"
-            fix = declared_change(function, missing[function], span.file)
-            self.errors.record(error_in(span, Code.READONLY_GLOBAL, message, fix=fix))
+        for function, name, file, error in self.found(bodies, effects):
+            if (function, name) not in first:
+                first[function, name] = file, error
+                missing.setdefault(function, []).append(name)
+        for (function, _), (file, error) in first.items():
+            fix = declared_change(function, missing[function], file)
+            self.errors.record(CompileError(*(replace(d, fix=fix) for d in error.diagnostics)))

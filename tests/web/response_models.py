@@ -1,6 +1,8 @@
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
+from typethon import borrow
+
 app = FastAPI()
 
 
@@ -29,7 +31,7 @@ items = {
 }
 
 
-def find(item_id: str) -> Item:
+def find(item_id: str) -> borrow[Item]:
     if item_id not in items:
         raise HTTPException(status_code=404, detail="Item not found")
     return items[item_id]

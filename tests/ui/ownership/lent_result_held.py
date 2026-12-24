@@ -1,6 +1,8 @@
 import asyncio
 from dataclasses import dataclass, field
 
+from typethon import borrow, inout
+
 
 @dataclass
 class Item:
@@ -11,7 +13,8 @@ class Item:
 items = {"a": Item("a"), "b": Item("b")}
 
 
-def find(key: str) -> Item:
+def find(key: str) -> borrow[Item]:
+    global items
     return items[key]
 
 
@@ -39,7 +42,7 @@ def direct() -> None:
     print(one)
 
 
-def kept(rows: list[Item]) -> None:
+def kept(rows: inout[list[Item]]) -> None:
     rows.append(find("a"))
 
 

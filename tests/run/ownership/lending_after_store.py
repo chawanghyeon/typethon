@@ -44,7 +44,7 @@ class Store:
 table: dict[int, Item] = {}
 
 
-def register(n: int, name: str) -> Item:
+def register(n: int, name: str) -> borrow[Item]:
     global table
     made = Item(name, n)
     key = made.n
@@ -54,7 +54,7 @@ def register(n: int, name: str) -> Item:
     return made
 
 
-def rename(n: int, name: str) -> Item | None:
+def rename(n: int, name: str) -> borrow[Item | None]:
     global table
     if n not in table:
         return None

@@ -25,8 +25,9 @@ self.items: dict[str, Item] = {}          # in __init__
 | changes what it is given | `xs: inout[list[int]]` |
 | changes its object | `self: inout[Self]` |
 | keeps what it is given, in a field, a container or a new object | `item: own[Item]` |
-| returns a part of what it was given | `-> borrow[Item]`, `-> borrow[Item \| None]` |
+| returns a part of what it was given, or of a module value | `-> borrow[Item]`, `-> borrow[Item \| None]` |
 | changes a module value: `N += 1`, `LOG.append(x)`, `D[k] = v` | `global LOG` as its first line; a caller of it writes nothing |
+| lends a part of a module value that its caller changes | both: `global STOCK` and `-> borrow[Item]` |
 
 **3. Each value has one owner, and is changed through one name at a time.** Handing a list, dict, set or object over
 ends the use of the old name. To use both, write the copy. Numbers, texts and tuples of them are shared freely.

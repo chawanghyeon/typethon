@@ -12,7 +12,8 @@ trusts only what is written.** Rust draws the line at the same place. Every rule
 1. **Signatures and fields are typed.** Every parameter, result and field has a type. A local variable needs none.
 2. **A parameter is read-only.** A function that changes what it is given writes `inout[T]`, a method that changes its
    object writes `self: inout[Self]`, a function that keeps what it is given writes `own[T]`, one that returns a part of
-   what it was given writes `-> borrow[T]`, and one that changes a module value names it in `global`.
+   what it was given or of a module value writes `-> borrow[T]`, and one that changes a module value, or lends a part of it
+   that the caller changes, names it in `global`. A function that only calls one of these writes nothing for it.
 3. **Each value has one owner, and is changed through one name at a time.** Handing a value over ends the use of the old
    name; to go on using both, write the copy. Numbers, texts and tuples of them never change, so they are shared freely.
 4. **A value of unknown shape exists only at the edge.** `Any` is a JSON value from outside. It enters a typed variable or
@@ -28,8 +29,9 @@ When a program is rejected, do not add a rule, an inference or a special case so
 2. Do they forbid it? Then keep rejecting it, and make the error and its fix exact.
 3. Would a rule have to change? Then stop and ask the user, with the number of places it affects in real programs.
 
-The compiler follows the concept but for one guess in `src/typethon/middle/modes.py`: which functions lend a part of a
-module value. Do not add to it. It waits for a rule on `-> borrow[T]` of a module value.
+The compiler guesses nothing that a signature leaves out. It reads the body of another function only for a fact that has no
+written form, such as which module values the function reads, only to reject a program, and the error names the calls that
+lead there. While a lent result lives, every parameter and module value that can hold its type stays borrowed.
 
 ## Commits
 

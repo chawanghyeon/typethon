@@ -640,6 +640,8 @@ class Func:
     lent: set[str] = field(default_factory=set)
     lends: bool = False
     borrows: bool = False
+    lendable: bool = False
+    untyped_result: bool = False
     owner: str | None = None
     decorator: str | None = None
     type_args: dict[str, Type] = field(default_factory=dict)
@@ -656,6 +658,10 @@ class Func:
     @property
     def generator(self) -> bool:
         return isinstance(self.ret, IterT)
+
+    @property
+    def may_borrow(self) -> bool:
+        return self.lendable and not self.generator and not self.lam
 
     @property
     def coroutine(self) -> bool:

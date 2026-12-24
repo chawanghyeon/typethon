@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+from typethon import borrow
+
 
 @dataclass
 class Item:
@@ -9,24 +11,25 @@ class Item:
 items = {"a": Item("a")}
 
 
-def one(key: str) -> Item | None:
+def one(key: str) -> borrow[Item | None]:
+    global items
     x = items.get(key)
     return x
 
 
-def two(key: str) -> Item | None:
+def two(key: str) -> borrow[Item | None]:
     x = items.get(key)
     if x is None:
         return None
     return x
 
 
-def three(key: str) -> Item | None:
+def three(key: str) -> borrow[Item | None]:
     x = one(key)
     return x or two(key)
 
 
-def maybe(key: str) -> Item | None:
+def maybe(key: str) -> borrow[Item | None]:
     return items.get(key)
 
 

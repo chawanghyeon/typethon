@@ -117,9 +117,8 @@ def infer_FunctionValue(cx: FnCtxt, e: FunctionValue, expected: Type | None, use
     owned = isinstance(present(expected), BoxFnT) or (expected is None and not lam)
     if not owned and not isinstance(expected, FnT):
         raise error_at(e, Code.LENT_FUNCTION, f"the function `{e.text}` is not a value here", help_only(PASSED))
+    func.lendable = False
     if func.lends:
-        if cx.module.modes.refuse(func):
-            raise CompileError()
         message = f"the function `{e.text}` lends its result as `borrow[...]`, which a `Callable[...]` does not say"
         raise error_at(e, Code.LENT_FUNCTION, message, help_only(COPY_RESULT))
     wanted = signature_of(expected)

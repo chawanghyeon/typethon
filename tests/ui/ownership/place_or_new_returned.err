@@ -1,8 +1,8 @@
-error[missing-annotation]: cannot infer the type of `[]`
- --> place_or_new_returned.py:5:44
+error[move-out-of-borrow]: cannot move out of a field or a list element
+ --> place_or_new_returned.py:5:12
   |
 5 |     return names[key] if key in names else []
-  |                                            ^^
-  = help: annotate it like `xs: list[int] = []`
+  |            ^^^^^^^^^^
+  = help: copy it: `names[key].copy()` (unsafe fix)
 
 1 error

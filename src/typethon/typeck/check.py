@@ -68,7 +68,6 @@ def read_in_place(cx: FnCtxt, func: Func) -> bool:
 
 
 def checked_program(cx: FnCtxt) -> Program:
-    cx.known_modes = cx.module.modes.size
     collect_items(cx)
     cx.tried |= {f.name for f in cx.funcs.values() if read_in_place(cx, f) or library_template(cx, f)}
     tried = cx.tried | {f.name for f in special_methods(cx) if from_library(cx, f)}
@@ -507,13 +506,12 @@ def library_specials(cx: FnCtxt) -> None:
 
 def report_unsettled(cx: FnCtxt) -> None:
     init = cx.funcs.get(INIT)
-    if cx.module.modes.size == cx.known_modes:
-        for target, literal in [] if init is None else init.waiting.values():
-            with cx.errors.within(init.node if init else None):
-                raise uninferred(cx, target, literal)
-        report_pending(cx)
-        report_results(cx)
-        report_fields(cx)
+    for target, literal in [] if init is None else init.waiting.values():
+        with cx.errors.within(init.node if init else None):
+            raise uninferred(cx, target, literal)
+    report_pending(cx)
+    report_results(cx)
+    report_fields(cx)
 
 
 ENTRIES = Entries(

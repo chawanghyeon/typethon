@@ -16,11 +16,10 @@ from typethon.diagnostics.errors import (
     inside_library,
     span_of,
     written_after,
-    written_result,
 )
 from typethon.lowering.lowered import Untyped
-from typethon.middle.contracts import nameable, type_advice, type_fix
-from typethon.middle.program import Class, Func, NestedDef, Param, ParamKind, shown_name
+from typethon.middle.contracts import in_signature, nameable, result_error, type_advice, type_fix
+from typethon.middle.program import Class, Func, NestedDef, Param, ParamKind
 from typethon.middle.special import SPECIAL
 from typethon.middle.types import NONE, PRIMS, BoxFnT, ClosureT, CoroT, DictT, FnT, ListT, LitT, Mode, OptT, Type, show
 from typethon.syntax.calls import calls_builtin
@@ -177,11 +176,9 @@ def report_results(cx: FnCtxt) -> None:
     for func in [f for f in cx.funcs.values() if f.node.lineno > 0 and written_here(f.name)]:
         t = left_out_result(cx, func)
         if t is not None:
-            text = in_signature(cx, func, t)
-            fix = type_fix(cx.errors, written_result(func.node, text), "the type it returns")
-            message = f"function `{shown_name(func.name)}` needs a return annotation"
+            func.untyped_result = True
             with cx.errors.within(note=cx.copies.get(func.node)):
-                raise error_at(func.node, Code.MISSING_ANNOTATION, message, fix)
+                raise result_error(cx.errors, func, t)
 
 
 def untyped_fields(cx: FnCtxt) -> dict[Span, tuple[Class, str, Untyped]]:
@@ -217,11 +214,6 @@ def field_fix(cx: FnCtxt, owner: Class, name: str, first: Untyped) -> Fix:
     start = body_start(owner.node)
     edit = Edit(start, f"{name}: {text}\n{' ' * start.col}")
     return type_fix(cx.errors, edit, "the type it holds in the class body")
-
-
-def in_signature(cx: FnCtxt, func: Func, t: Type) -> str:
-    text = cx.errors.show(show(t))
-    return text if func.owner is None else text.replace(f"{cx.errors.show(func.owner)}.", "")
 
 
 def compared_class(func: Func, arg: ast.arg) -> str | None:
@@ -274,7 +266,7 @@ def param_fix(cx: FnCtxt, func: Func, arg: ast.arg) -> Fix:
         return from_operations(cx, func, arg, NONE in passed)
     if t is None or (NONE in passed and isinstance(t, FnT)):
         return written_by_hand(cx, func, arg, NONE in passed)
-    text = in_signature(cx, func, OptT(t) if NONE in passed and not isinstance(t, OptT) else t)
+    text = in_signature(cx.errors, func, OptT(t) if NONE in passed and not isinstance(t, OptT) else t)
     each = (
         "the type of each value its calls pass"
         if arg in (func.node.args.vararg, func.node.args.kwarg)

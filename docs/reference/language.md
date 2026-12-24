@@ -48,8 +48,8 @@ A function that does more than read a parameter says so in its signature. The wo
 | changes a parameter in place | `xs: inout[list[int]]` |
 | changes its own object | `self: inout[Self]`, with `from typing import Self` |
 | keeps a parameter in a field, a list, a new object or a kept function | `item: own[Item]` |
-| returns a part of what it was given | `-> borrow[Item]` |
-| changes a module value, in place or by a new value | `global COUNT`, `global LOG` |
+| returns a part of what it was given, or of a module value | `-> borrow[Item]` |
+| changes a module value, in place or by a new value, or lends a part of it that the caller changes | `global COUNT`, `global LOG` |
 
 ```python reject=readonly-parameter
 def add_total(xs: list[int]) -> None:
@@ -296,6 +296,30 @@ if __name__ == "__main__":
   nothing.
 - A call that changes a module value is refused while the caller still uses a part of it: `for k in STOCK: visit(k)` is
   `borrow-conflict`.
+- A function that returns a part of one writes `-> borrow[Item]`. While the result is in use, no module value that can
+  hold an `Item` changes in another way (`borrow-conflict`). The caller may change the result where the function that
+  lends it names the module value in `global`:
+
+```python
+from typethon import borrow
+
+STOCK = {"pen": [2], "cup": [1]}
+
+
+def counts(name: str) -> borrow[list[int]]:
+    global STOCK
+    return STOCK[name]
+
+
+def main() -> None:
+    counts("pen").append(5)
+    print(STOCK, counts("cup"))
+
+
+if __name__ == "__main__":
+    main()
+```
+
 - It is never handed over. Storing it in another value is `readonly-global`, and the fix copies it.
 - One that starts as `None` says what else it holds: `CURRENT: str | None = None`. Without the type it is
   `missing-annotation`, and the fix writes the type the functions assign.

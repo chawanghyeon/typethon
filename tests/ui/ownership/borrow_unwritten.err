@@ -26,4 +26,11 @@ error[move-out-of-borrow]: `largest` returns a part of `items`, which its caller
    |                                   ^^^^
    = help: declare the result `borrow[...]` (safe fix)
 
-4 errors
+error[invalid-assignment]: can only assign to a variable, a field or a list element
+  --> borrow_unwritten.py:43:5
+   |
+43 |     largest(shelf.items).name = "top"
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: `largest` hands its result over; one that returns a stored value says `-> borrow[...]`
+
+5 errors

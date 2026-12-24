@@ -13,8 +13,7 @@ from typethon.diagnostics.errors import (
     span_of,
     within,
 )
-from typethon.middle.contracts import KEEPS, contract_fix
-from typethon.middle.modes import Wanted
+from typethon.middle.contracts import KEEPS, contract_fix, lending_error
 from typethon.middle.program import FIELD_LOCAL, FnDef, Intrinsic, shown_name
 from typethon.middle.types import (
     ClassT,
@@ -95,10 +94,12 @@ from typethon.mir.effects import (
 )
 from typethon.mir.loans import Loan, contains, inside_item, nested, overlaps, place_text, through_reference
 from typethon.mir.moves import UNASSIGNED, MaybeUninit, Reason, Unset
+from typethon.mir.origins import may_return_new
 from typethon.mir.reaching_loans import Keeping, Kept, ReachingLoans
 from typethon.mir.stoppers import open_end
 
 REORDERING = (Intrinsic.SORT, Intrinsic.SORT_BY, Intrinsic.REVERSE)
+LENT_KINDS = (Kind.GLOBAL, Kind.BORROW, Kind.LOOP, Kind.READ, Kind.INOUT)
 BORROWED_ITEMS = "its items belong to the lists it borrows from"
 
 
@@ -112,7 +113,6 @@ class BorrowChecker:
         self.used_after: set[Local] = set()
         self.moved_out: set[Local] = set()
         self.refused: Local | None = None
-        self.wanted = Wanted()
         self.changing: set[Local] = set()
         self.returning = results(body)
         self.reordering = {
@@ -321,7 +321,7 @@ class BorrowChecker:
         waits = isinstance(stmt, Await | Yield)
         effect = self.effects.at(self.body, stmt)
         if self.lent_to_change(stmt):
-            effect.writes |= self.reached(stmt)
+            effect.writes |= self.effects.roots[self.lender_of(stmt) or ""].lent.keys()
         for loan in loans:
             name = self.shared[loan.place.local]
             blocked = (waits and not self.outlives(stmt, loan)) or self.reaches(effect, loan, name)
@@ -398,9 +398,9 @@ class BorrowChecker:
     def check_assign(self, stmt: Assign, uninit: Unset, loans: list[Loan]) -> None:
         rv = stmt.rvalue
         for op in rvalue_operands(rv):
-            if stmt.place.local in self.returning and isinstance(op, Move) and passes_on(rv):
-                self.want_lending(op.place)
-            self.operand(op, uninit, loans, stmt.span)
+            returned = stmt.place.local in self.returning and isinstance(op, Move) and passes_on(rv)
+            if not returned or not self.lent_unwritten(op, stmt.span):
+                self.operand(op, uninit, loans, stmt.span)
         if isinstance(rv, Ref | Lookup):
             mutable = Access.RESERVE if rv.call is not None else Access.MUT
             kind = Access.SHARED if rv.kind is RefKind.SHARED else mutable
@@ -490,7 +490,9 @@ class BorrowChecker:
             raise error_in(
                 where, Code.READONLY_PARAMETER, KEEPS.format(name=name), fix=self.contract(place.local, Mode.OWN)
             )
-        raise error_in(where, Code.MOVE_OUT_OF_BORROW, f"cannot move out of {decl.kind.value} `{name}`", fix=fix)
+        lent = decl.kind is Kind.TEMP and decl.ref is not None
+        message = f"`{name}` lends a stored value" if lent else f"cannot move out of {decl.kind.value} `{name}`"
+        raise error_in(where, Code.MOVE_OUT_OF_BORROW, message, fix=fix)
 
     def check_mutable(self, place: Place, span: Span, rebinds: bool = False) -> None:
         if not place.projection or not isinstance(place.projection[0], Deref):
@@ -535,11 +537,35 @@ class BorrowChecker:
         param = self.effects.prog.funcs[self.body.name].params[local - 1]
         return contract_fix(self.effects.prog, self.body.name, param, mode)
 
-    def want_lending(self, place: Place) -> None:
-        root = self.body.locals[place.local]
-        stored = root.kind in (Kind.GLOBAL, Kind.BORROW, Kind.LOOP)
-        if stored or root.kind in (Kind.READ, Kind.INOUT):
-            self.wanted.lending.add(self.body.name)
+    def lent_unwritten(self, op: Move, span: Span) -> bool:
+        func, root = self.effects.prog.funcs[self.body.name], self.body.locals[op.place.local]
+        try:
+            self.check_move(op, span)
+        except CompileError as e:
+            if not func.may_borrow or (root.kind not in LENT_KINDS and root.ref is None) or self.returns_new():
+                raise
+            if func.node.returns is not None:
+                raise lending_error(func, self.lent_part()) from e
+            if func.untyped_result:
+                return True
+            raise
+        return False
+
+    def returns_new(self) -> bool:
+        effects = self.effects
+
+        def lends(node: Statement | Terminator) -> bool:
+            callee = node.callee if isinstance(node, Call) else None
+            again = isinstance(callee, FnDef) and callee.name == self.body.name
+            return again or effects.rooted(node) is not None
+
+        return may_return_new(self.body, effects.sources, lends)
+
+    def lent_part(self) -> str:
+        found = self.effects.lent_from(self.body)
+        if found.params:
+            return f"a part of `{self.body.locals[min(found.params) + 1].text}`, which its caller only lends"
+        return f"a part of the module value `{min(found.lent)}`" if found.lent else "a value stored elsewhere"
 
     def only_read(self, loan: Loan) -> bool:
         keepers = [self.body.locals[k] for k in loan.keepers or (loan.holder,)]
@@ -609,7 +635,6 @@ class BorrowChecker:
             ended = [loan for loan in blocking if 0 in (loan.holder, *loan.keepers)]
             if ended and self.effects.prog.funcs[self.body.name].borrows:
                 raise ended_with_call(self.body, ended[0], shown_name(self.body.name))
-            self.wanted.refused |= {self.body.name} if ended else set()
             against = [*iterating, *blocking][0]
             shown = replace(against, holder=self.loans[against.id].holder) if self.loop_item(against) else against
             message, fix = conflict_text(self.body, kind, shown, call), self.key_fix(kind, place, against, span)

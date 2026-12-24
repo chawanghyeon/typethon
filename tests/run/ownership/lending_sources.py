@@ -22,22 +22,25 @@ table: dict[str, dict[int, Item]] = {"t": {1: Item("t1")}}
 names = ["x", "y"]
 
 
-def held(i: int) -> Item | None:
+def held(i: int) -> borrow[Item | None]:
+    global boxes
     return boxes[i].held
 
 
-def pair(i: int) -> tuple[Item, int]:
+def pair(i: int) -> borrow[tuple[Item, int]]:
     return boxes[i].pair
 
 
-def cell(t: str, i: int) -> Item | None:
+def cell(t: str, i: int) -> borrow[Item | None]:
+    global table
     rows = table.get(t)
     if rows is None:
         return None
     return rows.get(i)
 
 
-def row(t: str) -> dict[int, Item]:
+def row(t: str) -> borrow[dict[int, Item]]:
+    global table
     return table[t]
 
 
@@ -45,14 +48,14 @@ def last_name() -> str:
     return names[-1]
 
 
-def safe(t: str, i: int) -> Item | None:
+def safe(t: str, i: int) -> borrow[Item | None]:
     try:
         return table[t][i]
     except KeyError:
         return None
 
 
-def deep(n: int) -> Item | None:
+def deep(n: int) -> borrow[Item | None]:
     return deep(n - 1) if n > 0 else cell("t", 1)
 
 

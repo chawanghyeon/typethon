@@ -30,9 +30,8 @@ from typethon.typeck.annotations import converted_fix, merged_literals, union_ty
 from typethon.typeck.choices import Again
 from typethon.typeck.conditions import each_branch
 from typethon.typeck.instance_tests import read_as
-from typethon.typeck.lineage import can_lend
 from typethon.typeck.never_returns import refuse_return, result_without_value, returning
-from typethon.typeck.places import called_function, gathers_lent, holds_none, is_variable_place, lends
+from typethon.typeck.places import gathers_lent, holds_none, is_variable_place, lends
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import is_lambda_func, named_variable
 
@@ -128,7 +127,7 @@ def infer_return(cx: FnCtxt, func: Func, s: ast.Return) -> None:
     if part_is_none(s.value) or func.name in cx.open_results:
         open_result(cx, func, s.value)
         return
-    t = first_return(cx, func, s.value)
+    t = owned_return(cx, func, s.value, None)
     if t == NONE:
         cx.bare_returns.setdefault(func.name, s)
         return
@@ -197,7 +196,7 @@ def returns_as(cx: FnCtxt, func: Func, t: Type) -> None:
 
 
 def join_return(cx: FnCtxt, func: Func, got: Type, value: ast.expr) -> None:
-    if func.node.returns is not None or got == NONE or func.lends or func.generator:
+    if func.node.returns is not None or got == NONE or func.generator:
         return
     have = func.returned
     none = isinstance(have, OptT) or isinstance(got, OptT)
@@ -228,24 +227,6 @@ def close_end(cx: FnCtxt, func: Func) -> None:
     if not is_lambda_func(cx, func) and may_fall_off(func.node.body):
         end = func.node.body[-1] if func.node.body else func.node
         func.node.body.append(placed(ast.Return(placed(ast.Constant(None), end)), end))
-
-
-def first_return(cx: FnCtxt, func: Func, value: ast.expr) -> Type:
-    if not func.lends:
-        return owned_return(cx, func, value, None)
-    lent = not isinstance(value, ast.IfExp) and (is_variable_place(cx, value) or lends(cx, value))
-    if not lent:
-        refuse_lending(cx, func, value)
-    return cx.enter.expr(cx, value, None, Mode.READ)
-
-
-def refuse_lending(cx: FnCtxt, func: Func, value: ast.expr) -> None:
-    if func.borrows:
-        message = f"`{shown_name(func.name)}` lends its result as `borrow[...]`, and this is a new value"
-        raise error_at(value, Code.INVALID_RETURN_TYPE, message, help_only(LEND_OR_COPY))
-    lender = called_function(cx, value)
-    cx.module.modes.rely(func.name, None if lender is None else lender.name)
-    raise CompileError()
 
 
 def close_return(cx: FnCtxt, func: Func) -> None:
@@ -316,17 +297,11 @@ def without_value(cx: FnCtxt, value: ast.expr) -> bool:
 
 
 def owned_return(cx: FnCtxt, func: Func, value: ast.expr, ret: Type | None) -> Type:
-    if gives_lent(cx, value) and can_lend(cx, func.name, func.node) and cx.module.modes.request(func):
-        raise CompileError()
+    if func.may_borrow:
+        cx.given_back |= {part for part in leaves(value) if lends(cx, part)}
     if ret is not None and holds_views(ret):
         return view_return(cx, func, value, ret)
     return cx.enter.expr(cx, value, ret, Mode.OWN)
-
-
-def gives_lent(cx: FnCtxt, value: ast.expr) -> bool:
-    if isinstance(value, ast.IfExp):
-        return gives_lent(cx, value.body) or gives_lent(cx, value.orelse)
-    return lends(cx, value)
 
 
 def lent_return(cx: FnCtxt, func: Func, value: ast.expr) -> None:
@@ -341,4 +316,5 @@ def lent_return(cx: FnCtxt, func: Func, value: ast.expr) -> None:
     lent = is_variable_place(cx, value) or lends(cx, value)
     t = cx.enter.expr(cx, value, ret if holds_none(cx, value, {}) else None, Mode.READ)
     if not lent or t not in (ret, present(ret)):
-        refuse_lending(cx, func, value)
+        message = f"`{shown_name(func.name)}` lends its result as `borrow[...]`, and this is a new value"
+        raise error_at(value, Code.INVALID_RETURN_TYPE, message, help_only(LEND_OR_COPY))

@@ -1,6 +1,7 @@
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
+from typethon.diagnostics.errors import Span
 from typethon.middle.program import (
     INIT,
     ONCE,
@@ -71,6 +72,7 @@ from typethon.mir.body import (
     place_type,
     project_type,
     rvalue_operands,
+    span_of_node,
     written,
 )
 from typethon.mir.dataflow import solve, states_before
@@ -133,9 +135,10 @@ def spread(t: Type) -> list[Type]:
 class Roots:
     params: set[int] = field(default_factory=set)
     names: set[str] = field(default_factory=set)
+    lent: dict[str, Span] = field(default_factory=dict)
 
     def joined(self, other: "Roots") -> "Roots":
-        return Roots(self.params | other.params, self.names | other.names)
+        return Roots(self.params | other.params, self.names | other.names, {**other.lent, **self.lent})
 
 
 def lending_params(prog: Program) -> dict[str, Roots]:
@@ -143,18 +146,24 @@ def lending_params(prog: Program) -> dict[str, Roots]:
     return {name: Roots({i for i, p in enumerate(func.params) if not immutable(p.type)}) for name, func in made.items()}
 
 
-def lent_by_signature(prog: Program, func: Func) -> Roots:
+def lent_by_signature(prog: Program, func: Func, values: dict[str, Type]) -> Roots:
     if not func.borrows:
         return Roots()
     wanted = members_of(required_type(func.returned))
     names = {name for t in wanted if isinstance(t, ClassT | DynT) for name in family(prog.classes, t)}
 
-    def holds(p: Param) -> bool:
-        parts = list(reached_types(prog.classes, p.type))
+    def holds(held: Type) -> bool:
+        parts = list(reached_types(prog.classes, held))
         return any(t in wanted or (isinstance(t, ClassT) and t.name in names) for t in parts)
 
     changing = [(i, p) for i, p in enumerate(func.params) if p.mode is not Mode.OWN and not immutable(p.type)]
-    return Roots({i for i, p in changing if holds(p)})
+    return Roots({i for i, p in changing if holds(p.type)}, {name for name, t in values.items() if holds(t)})
+
+
+@dataclass(frozen=True)
+class LentChange:
+    span: Span
+    lent: dict[str, Span]
 
 
 COPIED_FROM = {
@@ -296,16 +305,16 @@ class Effects:
         self.lending = lending_params(prog)
         self.roots = {body.name: Roots() for body in bodies if prog.funcs[body.name].lends}
         families = {name: self.overrides(FnDef(name, virtual=True)) for name in self.roots if prog.funcs[name].receiver}
-        written = {name: lent_by_signature(prog, prog.funcs[name]) for name in self.roots}
+        written = {name: lent_by_signature(prog, prog.funcs[name], self.types) for name in self.roots}
         for _ in self.roots:
             for body in bodies:
                 if body.name in self.roots:
-                    self.roots[body.name] = self.lent_from(body).joined(written[body.name])
+                    self.roots[body.name] = written[body.name].joined(Roots(lent=self.lent_from(body).lent))
             for name, others in families.items():
                 for other in others:
                     self.roots[name] = self.roots[name].joined(self.roots.get(other, Roots()))
         for body in bodies:
-            self.of[body.name].writes |= self.changed_through(body)
+            self.of[body.name].writes |= {name for change in self.lent_changes(body) for name in change.lent}
         self.calls = {body.name: self.called(body) for body in bodies}
         self.settle(self.calls)
         self.changed = {written for name, e in self.of.items() if name != INIT for written in e.writes}
@@ -523,11 +532,13 @@ class Effects:
             seen.add(local)
             if 1 <= local <= body.arg_count:
                 found.params.add(local - 1)
-            elif body.locals[local].kind is Kind.GLOBAL:
-                found.names.add(body.locals[local].text)
             for node in nodes(body):
                 if written(node) == Place(local):
-                    pending += self.sources(node, found)
+                    given, roots = self.sources(node), self.rooted(node)
+                    found.lent.update({} if roots is None else roots.lent)
+                    stored = [body.locals[at].text for at in given if body.locals[at].kind is Kind.GLOBAL]
+                    found.lent.update((name, span_of_node(node)) for name in stored)
+                    pending += given
                 elif isinstance(node, Keep) and node.holder == local:
                     pending.append(node.place.local)
         return found
@@ -578,12 +589,11 @@ class Effects:
         func = self.prog.funcs.get(t.func) if isinstance(t, CoroT) else None
         return func.name if func is not None and func.lends else None
 
-    def sources(self, node: Node, found: Roots) -> list[int]:
+    def sources(self, node: Node) -> list[int]:
         if isinstance(node, Await):
             return [node.future.local]
         roots = self.rooted(node)
         if roots is not None:
-            found.names |= roots.names
             return places_in(op for i, op in enumerate(node_operands(node)) if i in roots.params)
         if isinstance(node, Call) and node.callee in COPIED_FROM:
             return places_in(node.args[COPIED_FROM[node.callee]])
@@ -595,14 +605,14 @@ class Effects:
         given = rv.operands if isinstance(rv, Aggregate) else (rv.operand,) if isinstance(rv, Use) else ()
         return places_in(given)
 
-    def changed_through(self, body: Body) -> set[str]:
-        names: set[str] = set()
+    def lent_changes(self, body: Body) -> list[LentChange]:
+        found = []
         for node in nodes(body):
             lender, dest = self.awaited_lender(body, node), written(node)
             roots = self.rooted(node) if lender is None else self.roots.get(lender)
             if roots is not None and dest is not None and changes(body, dest.local):
-                names |= roots.names
-        return names
+                found.append(LentChange(span_of_node(node), roots.lent))
+        return found
 
     def own(self, body: Body) -> Effect:
         effect = Effect()

@@ -135,7 +135,6 @@ class FnCtxt:
     constant_values: dict[str, ast.expr] = field(default_factory=dict)
     constant_types: dict[str, Type] = field(default_factory=dict)
     reading_values: list[ast.ClassDef] = field(default_factory=list)
-    known_modes: int = 0
 
     checked: set[str] = field(default_factory=set)
     followed: set[str] = field(default_factory=set)
@@ -189,6 +188,7 @@ class FnCtxt:
     reflected: set[ast.Call] = field(default_factory=set)
     once: dict[ast.stmt | ast.expr, Once] = field(default_factory=dict)
     lookups: set[ast.expr] = field(default_factory=set)
+    given_back: set[ast.expr] = field(default_factory=set)
     only_read: set[ast.expr] = field(default_factory=set)
     prechecked: set[ast.expr] = field(default_factory=set)
     pinned: set[ast.expr] = field(default_factory=set)

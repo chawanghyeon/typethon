@@ -21,7 +21,8 @@ class Box:
 table = {"a": Item("a", 1), "b": Item("b", 2)}
 
 
-def find(key: str) -> Item:
+def find(key: str) -> borrow[Item]:
+    global table
     return table[key]
 
 

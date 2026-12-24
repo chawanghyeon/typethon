@@ -1,8 +1,8 @@
-error[borrow-conflict]: `self` is borrowed across this `await`, where another task can change it
+error[borrow-conflict]: `room` is borrowed across this `await`, where another task can change it
   --> shared_lent_by_method_across_await.py:29:9
    |
 29 |         await asyncio.sleep(0)
    |         ^^^^^^^^^^^^^^^^^^^^^^
-   = help: copy what it needs of `self` into a local first
+   = help: copy what it needs of `room` into a local first
 
 1 error

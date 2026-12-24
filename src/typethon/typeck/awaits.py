@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
+from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
 from typethon.middle.program import Func, Intrinsic, Param, shown_name
 from typethon.middle.types import BOOL, NONE, AsyncIterT, ClassT, CoroT, ListT, Mode, TaskT, TupleT, Type, is_copy, show
 from typethon.syntax.astutil import source_text
@@ -79,10 +79,10 @@ def lending_coroutine(cx: FnCtxt, operand: ast.expr) -> Func | None:
 
 
 def lent_apart(cx: FnCtxt, call: ast.expr) -> None:
-    callee = lending_coroutine(cx, call)
-    if callee is not None:
-        if cx.module.modes.refuse(callee):
-            raise CompileError()
+    callee = made_by(cx, call)
+    if callee is not None and callee.coroutine:
+        callee.lendable = False
+    if callee is not None and callee.coroutine and callee.lends:
         message = f"`{shown_name(callee.name)}` lends its result as `borrow[...]`, which a task cannot hold"
         raise error_at(call, Code.INVALID_ASYNC, message, help_only("`await` it directly, or return a copy"))
 

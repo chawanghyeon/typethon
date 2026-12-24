@@ -46,6 +46,7 @@ from typethon.mir.body import (
     Local,
     LocalDecl,
     Lookup,
+    Move,
     Operand,
     Place,
     Ref,
@@ -285,6 +286,9 @@ def convert_into(b: BodyBuilder, e: ast.expr, dest: Place, steps: list[OptT | Un
         return
     if not steps and e in b.prog.absent:
         write_none(b, e, dest, b.prog.types[e], span_of(e))
+        return
+    if not steps and e in b.prog.lookups and b.locals[dest.local].ref is None:
+        b.push(Assign(dest, Use(Move(address(b, e), span_of(e))), span_of(e)))
         return
     if not steps and e in b.prog.rewrites:
         rewritten(b, b.prog.rewrites[e], dest)

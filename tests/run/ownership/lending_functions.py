@@ -17,24 +17,26 @@ items = {"foo": Item("Foo", 50.2), "bar": Item("Bar", 62.0, ["x"])}
 users = [Item("ann", 1.0), Item("bob", 2.0)]
 
 
-def find(key: str) -> Item:
+def find(key: str) -> borrow[Item]:
+    global items
     if key not in items:
         raise KeyError(key)
     return items[key]
 
 
-def maybe(key: str) -> Item | None:
+def maybe(key: str) -> borrow[Item | None]:
     return items.get(key)
 
 
-def named(name: str) -> Item | None:
+def named(name: str) -> borrow[Item | None]:
+    global users
     for user in users:
         if user.name == name:
             return user
     return None
 
 
-def either(key: str, name: str) -> Item | None:
+def either(key: str, name: str) -> borrow[Item | None]:
     return find(key) if key in items else named(name)
 
 

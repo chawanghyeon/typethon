@@ -1,9 +1,9 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, error_at, help_only
+from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only
 from typethon.lowering.class_attributes import CONSTANT_ASSIGNED
-from typethon.middle.program import Enumeration, FnDef, Func, Var
+from typethon.middle.program import Enumeration, FnDef, Func, Var, shown_name
 from typethon.middle.types import (
     BOOL,
     BYTES,
@@ -158,6 +158,14 @@ def owner_type(cx: FnCtxt, e: ast.expr) -> Type | None:
     return variable_place(cx, e.value) if isinstance(e, ast.Attribute | ast.Subscript) else None
 
 
+def lost_change(cx: FnCtxt, root: ast.expr) -> Fix | None:
+    maker = called_function(cx, root)
+    if maker is None or maker.lends:
+        return None
+    name = shown_name(maker.name)
+    return help_only(f"`{name}` hands its result over; one that returns a stored value says `-> borrow[...]`")
+
+
 def place_type(cx: FnCtxt, e: ast.expr) -> Type:
     if isinstance(e, ast.Name):
         t = name_type(cx, e)
@@ -167,7 +175,8 @@ def place_type(cx: FnCtxt, e: ast.expr) -> Type:
         root = access_path(e)[0]
         if isinstance(root, ast.Call):
             cx.enter.expr(cx, root, None, Mode.READ)
-        raise error_at(e, Code.INVALID_ASSIGNMENT, "can only assign to a variable, a field or a list element")
+        message = "can only assign to a variable, a field or a list element"
+        raise error_at(e, Code.INVALID_ASSIGNMENT, message, lost_change(cx, root))
     cx.types[e] = t
     return t
 
@@ -426,7 +435,7 @@ def called_function(cx: FnCtxt, value: ast.expr) -> Func | None:
     callee = callee_named(cx, value.func)
     if callee is None or not callee.patterns or callee.template is not None:
         return callee
-    if not callee.borrows and not cx.module.modes.lends_some(callee):
+    if not callee.borrows:
         return None
     cx.enter.expr(cx, value, None, Mode.READ)
     target = cx.calls[value]

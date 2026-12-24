@@ -86,7 +86,10 @@ if __name__ == "__main__":
 **`borrow`**
 - Every `return` gives a stored value or `None`, not a part of a local or of an `own` parameter. If one path returns a new
   object, drop `borrow` and return a copy on the other paths.
-- While the caller uses the result, it cannot change the object the result came from in another way.
+- A part of a module value is lent the same way: `def find(key: str) -> borrow[Item]: return ITEMS[key]`. The function
+  also writes `global ITEMS` when a caller changes the result, as in `find("a").count += 1`.
+- While the caller uses the result, it cannot change the object the result came from in another way, nor a module value
+  that can hold such an object.
 - To change the result, the caller must be allowed to change the source: its own parameter is then `inout`.
 - The result cannot be stored in another container or object without a copy.
 

@@ -57,6 +57,7 @@ from typethon.validate.dataclass_shape import Factory, factory_expr, field_info
 from typethon.validate.generator_types import iterated_type, yields
 from typethon.validate.type_names import ABSTRACT, is_generic
 
+KEPT = SPECIAL.keys() - {"__getitem__", "__call__"}
 KEPT_FROM_PYTHON = "return a copy, or keep it from Python with a name that starts with `_` or an `__all__` without it"
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
 
@@ -226,8 +227,8 @@ def signature(
             func.ret = SPECIAL[node.name].result or INFERRED
         func.type_args = cx.type_args
         func.borrows = lends and written_borrow(cx, func, node)
-        written = func.borrows and not undecided(func.returned)
-        func.lends = written or (can_lend(cx, name, node) and cx.module.modes.lends(name))
+        func.lends = func.borrows and not undecided(func.returned)
+        func.lendable = node.name not in KEPT and can_lend(cx, name, node)
         if generic:
             func.patterns = written_patterns(node, free)
         return signed(cx, func, node, captured)

@@ -49,7 +49,8 @@ class Repo:
 repo = Repo()
 
 
-def get_repo() -> Repo:
+def get_repo() -> borrow[Repo]:
+    global repo
     return repo
 
 

@@ -47,7 +47,6 @@ from typethon.lowering.unpacking import reads_among
 from typethon.lowering.walks import walk_parameters
 from typethon.manifest import c_compiler
 from typethon.middle.library import Expansion, Phase
-from typethon.middle.modes import Modes
 from typethon.middle.program import Fresh, Program
 from typethon.mir.body import Body, show_body
 from typethon.mir.build import build as build_mir
@@ -135,7 +134,7 @@ def expand(tree: ast.Module, given: Expansion) -> None:
     lower_keywords(tree)
 
 
-def stages(joined: Joined, errors: Diagnostics, executable: bool, modes: Modes) -> Program:
+def stages(joined: Joined, errors: Diagnostics, executable: bool) -> Program:
     tree, given = joined.tree, Expansion(errors, LIBRARIES, executable, joined.renames)
     errors.woven, written = False, definition_names(walk(tree))
     check_global_order(tree, errors)
@@ -151,7 +150,6 @@ def stages(joined: Joined, errors: Diagnostics, executable: bool, modes: Modes) 
     module.called = given.called
     module.typed_dicts = given.typed_dicts
     check_function_rules(module, errors)
-    module.modes = modes
     fresh = Fresh()
     stores = Stores(fresh, reads_among(module.classes))
     for func in functions(module):
@@ -175,7 +173,7 @@ def stages(joined: Joined, errors: Diagnostics, executable: bool, modes: Modes) 
     return prog
 
 
-def front_end(project: Project, errors: Diagnostics, modes: Modes | None = None) -> Program:
+def front_end(project: Project, errors: Diagnostics) -> Program:
     errors.homes.update(LIBRARIES.homes)
     errors.origins.update(LIBRARIES.origins)
     errors.modules = LIBRARIES.standing
@@ -185,7 +183,7 @@ def front_end(project: Project, errors: Diagnostics, modes: Modes | None = None)
     while True:
         before = len(items.dropped)
         try:
-            prog = stages(joined, errors, project.executable, modes or Modes())
+            prog = stages(joined, errors, project.executable)
             items.forget_follow_ups()
             return prog
         except CompileError as e:
@@ -200,27 +198,13 @@ def front_end(project: Project, errors: Diagnostics, modes: Modes | None = None)
         joined.tree.body = items.rest(joined.tree.body)
 
 
-def checked_bodies(project: Project, modes: Modes) -> tuple[Program, list[Body], Diagnostics]:
-    errors, known = Diagnostics(), modes.size
-    try:
-        prog = front_end(project, errors, modes)
-    except CompileError:
-        if modes.size == known:
-            raise
-        return checked_bodies(project, modes)
-    if modes.size != known:
-        return checked_bodies(project, modes)
-    bodies = build_mir(prog, errors.broken)
-    implicit_copies(bodies, prog.fields())
-    wanted = check_borrows(bodies, prog, errors)
-    if modes.learn(wanted, prog) or modes.size != known:
-        return checked_bodies(project, modes)
-    return prog, bodies, errors
-
-
 def accepted(source: str, executable: bool = True, origin: Origin | None = None) -> tuple[Program, list[Body]]:
+    errors = Diagnostics()
     with written_names_only(source):
-        prog, bodies, errors = checked_bodies(Project(source, origin, LIBRARIES, executable), Modes())
+        prog = front_end(Project(source, origin, LIBRARIES, executable), errors)
+        bodies = build_mir(prog, errors.broken)
+        implicit_copies(bodies, prog.fields())
+        check_borrows(bodies, prog, errors)
         errors.finish()
     return prog, bodies
 

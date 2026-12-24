@@ -46,6 +46,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import called_name, empty_set
+from typethon.syntax.expressions import access_path
 from typethon.typeck.annotations import PINNED
 from typethon.typeck.any_conversions import any_conversion, json_conversion, json_hint, mixed_display
 from typethon.typeck.any_copies import note_shown, note_taken
@@ -77,7 +78,7 @@ from typethon.typeck.narrowing import kill_paths, narrow, path_key
 from typethon.typeck.never_returns import require_ending
 from typethon.typeck.open_types import fill_expected, needs_optional
 from typethon.typeck.operators import infer_BinOp, infer_Compare, infer_UnaryOp
-from typethon.typeck.places import holds_none, is_variable_place, kept_by_owner, name_type
+from typethon.typeck.places import holds_none, is_variable_place, kept_by_owner, lost_change, name_type
 from typethon.typeck.returns import VIEWED
 from typethon.typeck.state import FnCtxt, Narrowed
 
@@ -179,7 +180,7 @@ def expr(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         )
     if isinstance(t, CoroT):
         unconsumed(cx, e)
-    if e in cx.lookups and use is Mode.OWN and e not in cx.discarded:
+    if e in cx.lookups and use is Mode.OWN and e not in cx.discarded | cx.given_back:
         raise lent_moved(e, defaulted_get(e, cx.calls))
     cx.types[e] = t
     cx.uses[e] = use
@@ -240,7 +241,8 @@ def coerce(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -
     if use is Mode.INOUT and not is_variable_place(cx, e) and e not in cx.lookups:
         if e in cx.temporaries:
             return t
-        raise error_at(e, Code.INVALID_INOUT, "an inout argument must be a variable, a field or a list element")
+        message = "an inout argument must be a variable, a field or a list element"
+        raise error_at(e, Code.INVALID_INOUT, message, lost_change(cx, access_path(e)[0]))
     if use is Mode.INOUT:
         note_change(cx, e)
     return t

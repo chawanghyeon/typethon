@@ -48,8 +48,7 @@ file of each error. A web program of several files is a folder `tests/web/NAME/`
   `tests/support/grouped.py` (one executable for several programs), `tests/support/http_harness.py` (the HTTP server of the runtime over a small C application),
   `tests/support/runtime_c.py` (the names each file of `runtime/` defines), `tests/fuzz/` and
   `tests/conftest.py` are the only helpers.
-- `tests/compiler/test_one_pass.py`: each stage runs once for every program of `tests/ui`, apart from one with a web app
-  and one for which `middle/modes.py` learns a function that lends a part of a module value.
+- `tests/compiler/test_one_pass.py`: each stage runs once for every program of `tests/ui`, apart from one with a web app.
 - `tests/compiler/test_docs.py`: each `python` block of `docs/reference/language.md` and of the pages under `skills` is a
   whole program. One marked `reject=CODE` gives that code alone. The others pass the check, as an extension
   module when they have neither a `main` guard nor an `app`, and one that ends in the guard prints the same natively and

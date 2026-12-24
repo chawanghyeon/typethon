@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -6,8 +6,8 @@ from support.native import expected_file, origin_of
 
 from typethon import driver
 from typethon.diagnostics.errors import CompileError, Diagnostics, render_text
-from typethon.middle.modes import Modes
 from typethon.middle.program import INIT, Func, Program
+from typethon.mir.body import Body
 from typethon.resolve.project import Joined, Project
 from typethon.typeck import check
 from typethon.typeck.state import FnCtxt
@@ -18,28 +18,34 @@ CASES = sorted([*UI.glob("*/*.py"), *UI.glob("projects/*/main.py")])
 
 @dataclass
 class Runs:
-    modes: list[Modes] = field(default_factory=list)
+    stages: int = 0
     front_ends: int = 0
+    borrow_checks: int = 0
     woven: bool = False
 
 
 @pytest.fixture
 def runs(monkeypatch: pytest.MonkeyPatch) -> Runs:
-    counted, stages, front_end = Runs(), driver.stages, driver.front_end
+    counted, stages, front_end, check_borrows = Runs(), driver.stages, driver.front_end, driver.check_borrows
 
-    def staged(joined: Joined, errors: Diagnostics, executable: bool, modes: Modes) -> Program:
-        counted.modes.append(modes)
+    def staged(joined: Joined, errors: Diagnostics, executable: bool) -> Program:
+        counted.stages += 1
         try:
-            return stages(joined, errors, executable, modes)
+            return stages(joined, errors, executable)
         finally:
             counted.woven = counted.woven or errors.woven
 
-    def entered(project: Project, errors: Diagnostics, modes: Modes | None = None) -> Program:
+    def entered(project: Project, errors: Diagnostics) -> Program:
         counted.front_ends += 1
-        return front_end(project, errors, modes)
+        return front_end(project, errors)
+
+    def borrow_checked(bodies: list[Body], prog: Program, errors: Diagnostics) -> None:
+        counted.borrow_checks += 1
+        check_borrows(bodies, prog, errors)
 
     monkeypatch.setattr(driver, "stages", staged)
     monkeypatch.setattr(driver, "front_end", entered)
+    monkeypatch.setattr(driver, "check_borrows", borrow_checked)
     return counted
 
 
@@ -62,5 +68,6 @@ def test_each_stage_runs_once_and_the_order_of_the_bodies_changes_no_error(path:
         checked(path.read_text(), origin_of(path) if path.name == "main.py" else None)
     if path.name != "main.py":
         assert render_text(raised.value.diagnostics, path.read_text(), path.name) == expected_file(path).read_text()
-    assert runs.woven or len(runs.modes) <= runs.front_ends
-    assert runs.front_ends == 1 or runs.modes[0].size
+    assert runs.front_ends == 1
+    assert runs.woven or runs.stages <= 1
+    assert runs.borrow_checks <= 1

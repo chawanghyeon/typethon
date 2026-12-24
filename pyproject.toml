@@ -478,7 +478,6 @@ type = "layers"
 exhaustive = true
 containers = ["typethon.middle"]
 layers = [    "conversions",
-    "modes",
     "contracts",
     "special",
     "library",
@@ -528,6 +527,7 @@ layers = [
     "bounds",
     "dataflow",
     "conflicts",
+    "origins",
     "loans",
     "body",
 ]

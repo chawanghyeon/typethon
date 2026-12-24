@@ -4,7 +4,6 @@ from typing import Protocol
 
 from typethon.diagnostics.errors import Diagnostics
 from typethon.middle.library import Libraries
-from typethon.middle.modes import Modes
 from typethon.middle.program import INIT, Enumeration
 from typethon.middle.typed_keys import TypedDecl
 from typethon.middle.types import PRIMS, Exceptions
@@ -55,7 +54,6 @@ class Module:
     markers: Markers = field(default_factory=Markers)
     async_entry: bool = False
     handles: dict[str, str] = field(default_factory=dict)
-    modes: Modes = field(default_factory=Modes)
     libraries: Libraries = field(default_factory=Libraries)
     shared: Shared = field(default_factory=dict)
     makers: dict[str, str] = field(default_factory=dict)

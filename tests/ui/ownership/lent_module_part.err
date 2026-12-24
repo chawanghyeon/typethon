@@ -1,0 +1,64 @@
+error[move-out-of-borrow]: `find` returns a part of the module value `items`
+  --> lent_module_part.py:14:23
+   |
+14 | def find(key: str) -> Item:
+   |                       ^^^^
+   = help: declare the result `borrow[...]` (safe fix)
+
+error[move-out-of-borrow]: `found` returns a part of the module value `items`
+  --> lent_module_part.py:18:24
+   |
+18 | def found(key: str) -> Item | None:
+   |                        ^^^^^^^^^^^
+   = help: declare the result `borrow[...]` (safe fix)
+
+error[move-out-of-borrow]: `rename` returns a part of the module value `items`
+  --> lent_module_part.py:25:36
+   |
+25 | def rename(key: str, name: str) -> Item:
+   |                                    ^^^^
+   = help: declare the result `borrow[...]` (safe fix)
+
+error[readonly-global]: `rename` changes the module value `items`
+  --> lent_module_part.py:27:5
+   |
+27 |     items[key] = item
+   |     ^^^^^^^^^^
+   = help: declare `global items, newest` in it (safe fix)
+
+error[readonly-global]: `rename` changes the module value `newest`
+  --> lent_module_part.py:28:5
+   |
+28 |     newest[0] = Item(name + "!")
+   |     ^^^^^^^^^
+   = help: declare `global items, newest` in it (safe fix)
+
+error[move-out-of-borrow]: `last` returns a part of the module value `newest`
+  --> lent_module_part.py:32:15
+   |
+32 | def last() -> Item:
+   |               ^^^^
+   = help: declare the result `borrow[...]` (safe fix)
+
+error[readonly-global]: `items` is a module-level value built once before `main()` runs and is read-only, so it cannot be moved out
+  --> lent_module_part.py:38:16
+   |
+38 |         return items[key]
+   |                ^^^^^^^^^^
+   = help: copy it: `copy.deepcopy(items[key])` (unsafe fix)
+
+error[move-out-of-borrow]: `direct` returns a part of the module value `items`
+  --> lent_module_part.py:42:25
+   |
+42 | def direct(key: str) -> Item | None:
+   |                         ^^^^^^^^^^^
+   = help: declare the result `borrow[...]` (safe fix)
+
+error[invalid-inout]: an inout argument must be a variable, a field or a list element
+  --> lent_module_part.py:55:5
+   |
+55 |     find("a").tags.append("x")
+   |     ^^^^^^^^^^^^^^
+   = help: `find` hands its result over; one that returns a stored value says `-> borrow[...]`
+
+9 errors

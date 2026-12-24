@@ -36,6 +36,10 @@ def take_result_contracts(tree: ast.AST) -> None:
                 node.returns, node.type_comment = held, BORROW
 
 
+def hand_on_borrow(function: ast.FunctionDef, wrapper: ast.FunctionDef) -> None:
+    function.type_comment, wrapper.type_comment = None, BORROW
+
+
 def lends_result(node: ast.FunctionDef) -> bool:
     take_result_contracts(node)
     return node.type_comment == BORROW

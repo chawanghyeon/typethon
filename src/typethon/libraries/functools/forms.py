@@ -7,6 +7,7 @@ from typethon.middle.natives import MADE, built
 from typethon.middle.program import public
 from typethon.syntax.arguments import only_positional
 from typethon.syntax.astutil import relocated, tree_text
+from typethon.syntax.contracts import hand_on_borrow
 from typethon.syntax.expressions import is_literal, literal_type_name, named
 from typethon.syntax.new_nodes import lambda_of
 from typethon.syntax.walk import copied, walk
@@ -85,6 +86,7 @@ def cached_function(node: ast.FunctionDef, memo: str, body: str, limit: int | No
         steps = f"if len({memo}) == 0:\n    {memo}.append({body}())\nreturn {memo}[0]"
     wrapper = copied(node)
     wrapper.decorator_list = []
+    hand_on_borrow(node, wrapper)
     wrapper.body = built(steps, node)
     node.name, node.decorator_list = body, []
     return [*built(table, node), relocated(wrapper, node), node]
