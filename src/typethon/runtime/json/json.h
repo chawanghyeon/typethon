@@ -439,7 +439,7 @@ static void tt_jp_tree(tt_jp *p, const tt_json *node) {
         p->tcap = tt_grown(p->tcap, p->ttop + 1, 64);
         p->trees = tt_realloc(p->trees, (size_t)tt_size(0, p->tcap, (int64_t)sizeof *p->trees));
     }
-    if (node->held) p->trees[p->ttop++] = (tt_JsonTree){.head = node->kind, .block = node->block};
+    if (node->held) p->trees[p->ttop++] = tt_any_whole(node);
     else p->trees[p->ttop++] = tt_any_of(node);
 }
 

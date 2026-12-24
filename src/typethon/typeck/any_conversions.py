@@ -22,11 +22,14 @@ from typethon.middle.types import (
     Mode,
     OpaqueT,
     SetT,
+    TupleT,
     Type,
+    VarTupleT,
     json_native,
     json_shaped,
     present,
 )
+from typethon.syntax.calls import starred
 from typethon.typeck.distinct import distinct_of
 from typethon.typeck.lineage import record_names
 from typethon.typeck.open_types import loosen, loosened
@@ -78,7 +81,11 @@ def mixed_display(cx: FnCtxt, e: ast.expr, infer: Callable[[Type | None], Type])
 
 
 def json_hint(e: ast.expr, expected: Type | None) -> Type | None:
-    return JSON_DISPLAYS.get(type(e), expected) if present(expected) == JSONV else expected
+    if present(expected) != JSONV:
+        return expected
+    if isinstance(e, ast.Tuple):
+        return TupleT((JSONV,) * len(e.elts)) if e.elts and not starred(e.elts) else VarTupleT(JSONV)
+    return JSON_DISPLAYS.get(type(e), expected)
 
 
 def json_conversion(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type | None:

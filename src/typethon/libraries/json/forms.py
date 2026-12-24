@@ -22,13 +22,10 @@ CALLED = {
 PRELUDE_IMPORTS = "from collections.abc import Iterator\nfrom typing import Self\nfrom typethon import inout, own\n"
 JSON_VALUE_SOURCE = """
 class JsonValue:
-    def __init__(
-        self, tree: own["JsonTree"], objects: bool = False, shared: bool = False, tuples: int = 0
-    ) -> None:
+    def __init__(self, tree: own["JsonTree"], objects: bool = False, shared: bool = False) -> None:
         self.tree: JsonTree = tree
         self.objects: bool = objects
         self.shared: bool = shared
-        self.tuples: int = tuples
 
     @property
     def text(self) -> str:
@@ -52,8 +49,7 @@ class JsonValue:
     def __getitem__(self, key: "JsonValue") -> "JsonValue":
         if self.objects:
             ttw__json_objects()
-        loc = self.tuples == 3 and ttw__native_json_plain(key.tree) == "loc"
-        return ttw__json_child(ttw__native_json_item(self.tree, key.tree), ttw__json_mode(self.tuples, loc))
+        return ttw__json_child(ttw__native_json_item(self.tree, key.tree))
 
     def __setitem__(self: inout[Self], key: "JsonValue", value: own["JsonValue"]) -> None:
         if self.shared:
@@ -82,14 +78,12 @@ class JsonValue:
     def __str__(self) -> str:
         if self.objects:
             ttw__json_objects()
-        if self.tuples and ttw__native_json_nested(self.tree):
-            return ttw__native_json_tupled(self.tree, self.tuples)
         return ttw__native_json_plain(self.tree)
 
     def __repr__(self) -> str:
         if self.objects:
             ttw__json_objects()
-        return ttw__native_json_tupled(self.tree, self.tuples)
+        return ttw__native_json_shown(self.tree)
 
     def is_null(self) -> bool:
         return ttw__native_json_null(self.tree)
@@ -97,40 +91,37 @@ class JsonValue:
     def kind(self) -> str:
         if self.objects or ttw__native_json_opaque(self.tree):
             ttw__json_objects()
-        return ttw__native_json_kind(self.tree, self.tuples)
+        return ttw__native_json_kind(self.tree)
 
     def is_kind(self, kinds: str) -> bool:
         if self.objects or ttw__native_json_opaque(self.tree):
             ttw__json_objects()
-        return ttw__native_json_is(self.tree, kinds, self.tuples)
+        return ttw__native_json_is(self.tree, kinds)
 
     def own_copy(self) -> "JsonValue":
-        return JsonValue(ttw__native_json_same(self.tree), self.objects, False, self.tuples)
+        return JsonValue(ttw__native_json_same(self.tree), self.objects)
 
     def alias(self) -> "JsonValue":
-        return JsonValue(
-            ttw__native_json_same(self.tree), self.objects, ttw__native_json_nested(self.tree), self.tuples
-        )
+        return JsonValue(ttw__native_json_same(self.tree), self.objects, ttw__native_json_nested(self.tree))
 
     def get(self, key: str, default: "JsonValue | None" = None) -> "JsonValue":
         if self.objects:
             ttw__json_objects()
-        mode = ttw__json_mode(self.tuples, key == "loc")
         if default is None:
-            return ttw__json_child(ttw__native_json_find(self.tree, key), mode)
-        return ttw__json_child(ttw__native_json_get(self.tree, key, default.tree), mode)
+            return ttw__json_child(ttw__native_json_find(self.tree, key))
+        return ttw__json_child(ttw__native_json_get(self.tree, key, default.tree))
 
     def __iter__(self) -> "Iterator[JsonValue]":
         if self.objects:
             ttw__json_objects()
         if self.kind() in ("int", "float", "bool", "NoneType"):
             raise TypeError(f"'{self.kind()}' object is not iterable")
-        keyed = ttw__native_json_is(self.tree, "dict", 0)
+        keyed = ttw__native_json_is(self.tree, "dict")
         for i in range(ttw__native_json_size(self.tree)):
             if keyed:
                 yield ttw__native_json_of(ttw__native_json_key(self.tree, i))
             else:
-                yield ttw__json_child(ttw__native_json_at(self.tree, i), ttw__json_mode(self.tuples, False))
+                yield ttw__json_child(ttw__native_json_at(self.tree, i))
 
     def keys(self) -> list[str]:
         if self.objects:
@@ -181,8 +172,7 @@ class JsonValue:
             ttw__json_lacks(kind, "pop")
         found = ttw__native_json_item(self.tree, key.tree)
         ttw__native_json_unset(self.tree, key.tree)
-        loc = self.tuples == 3 and ttw__native_json_plain(key.tree) == "loc"
-        return JsonValue(found, self.objects, False, ttw__json_mode(self.tuples, loc))
+        return JsonValue(found, self.objects)
 
     def ttw__any_pop_last(self: inout[Self]) -> "JsonValue":
         if self.kind() == "dict":
@@ -254,7 +244,7 @@ class JsonValue:
         kind = self.kind()
         if kind == "str":
             return ttw__native_json_plain(self.tree).count(ttw__native_json_plain(item.tree))
-        if kind != "list":
+        if kind not in ("list", "tuple"):
             ttw__json_lacks(kind, "count")
         size = ttw__native_json_size(self.tree)
         return sum(1 for i in range(size) if ttw__native_json_alike(ttw__native_json_at(self.tree, i), item.tree))
@@ -266,12 +256,12 @@ class JsonValue:
             return ttw__native_json_of("".join([text[i] for i in ttw__json_places(len(text), start, stop, step)]))
         if kind == "dict":
             raise TypeError("unhashable type: 'slice'")
-        if kind != "list":
+        if kind not in ("list", "tuple"):
             raise TypeError(f"'{kind}' object is not subscriptable")
         made = ttw__native_json_tree("[]")
         for i in ttw__json_places(ttw__native_json_size(self.tree), start, stop, step):
             ttw__native_json_append(made, ttw__native_json_at(self.tree, i))
-        return JsonValue(made)
+        return JsonValue(ttw__native_json_tuple(made) if kind == "tuple" else made)
 
     def __int__(self) -> int:
         kind = self.kind()
@@ -346,9 +336,9 @@ def ttw__json_alias() -> None:
     )
 
 
-def ttw__json_child(tree: own["JsonTree"], tuples: int = 0) -> JsonValue:
+def ttw__json_child(tree: own["JsonTree"]) -> JsonValue:
     nested = ttw__native_json_nested(tree)
-    return JsonValue(tree, False, nested, tuples)
+    return JsonValue(tree, False, nested)
 
 
 def ttw__json_held(text: str) -> JsonValue:
@@ -356,18 +346,11 @@ def ttw__json_held(text: str) -> JsonValue:
 
 
 def ttw__json_errors(text: str) -> JsonValue:
-    return JsonValue(ttw__native_json_tree(text), False, False, 1)
-
-
-def ttw__json_mode(parent: int, loc: bool) -> int:
-    if parent == 1:
-        return 3
-    return 2 if parent == 3 and loc else 0
+    return JsonValue(ttw__native_json_errors(text))
 
 
 def ttw__json_kid(value: JsonValue, i: int) -> JsonValue:
-    loc = value.tuples == 3 and ttw__native_json_key(value.tree, i) == "loc"
-    return ttw__json_child(ttw__native_json_value(value.tree, i), ttw__json_mode(value.tuples, loc))
+    return ttw__json_child(ttw__native_json_value(value.tree, i))
 
 
 def ttw__json_entries(value: JsonValue) -> dict[str, JsonValue]:

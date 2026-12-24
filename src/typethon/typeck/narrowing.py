@@ -34,6 +34,7 @@ KIND_TYPES: dict[str, Type] = {
     "int": INT,
     "float": FLOAT,
     "bool": BOOL,
+    "tuple": JSONV,
 }
 TABLES = ("dict", "list")
 SHOWN = (*TABLES, "int")

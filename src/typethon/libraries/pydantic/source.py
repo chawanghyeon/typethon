@@ -382,8 +382,8 @@ def raw_input(v: Validator, stage: str) -> str:
 
 def raw_lines(decl: ModelDecl, f: FieldDecl, index: int, source: str) -> list[str]:
     raws, mark, stage = raw_validators(decl, f.name), f"_mark{index}", f"_raw{index}_"
-    inputs = [replace(f, given=f"ttw__native_json_kind({stage}{k}.tree, 0)") for k in range(len(raws) + 1)]
-    shown = [f"ttw__native_json_tupled({stage}{k}.tree, 0)" for k in range(len(raws) + 1)]
+    inputs = [replace(f, given=f"ttw__native_json_kind({stage}{k}.tree)") for k in range(len(raws) + 1)]
+    shown = [f"ttw__native_json_shown({stage}{k}.tree)" for k in range(len(raws) + 1)]
     kept, last, note = tree_text(f.annotation), len(raws), f"_note{index}"
     lines = [f"{stage}0: JsonValue = {source}"]
     lines += [f'{stage}{k}: JsonValue = ttw__json_held("null")' for k in range(1, last + 1)]

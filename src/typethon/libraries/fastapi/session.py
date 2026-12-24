@@ -165,7 +165,7 @@ def ttw__session_open(request: inout[WebRequest], key: bytes, name: str, max_age
         return False
     raw: bytes = ttw__native_b64_decode(payload, b"+/", False)
     loaded = ttw__native_json_read(raw.decode("utf-8"))
-    if ttw__native_json_is(loaded, "dict", 0):
+    if ttw__native_json_is(loaded, "dict"):
         request.session.fill(loaded)
     return True
 

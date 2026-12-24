@@ -435,8 +435,8 @@ if __name__ == "__main__":
 ## 4. A value of unknown shape exists only at the edge
 
 `Any` is a JSON value from outside: a `dict` with `str` keys, a `list`, a `str`, an `int`, a `float`, a `bool` or
-`None`. It enters a typed variable, a typed parameter or a model before the program computes with it.
-An extension module copies an `Any` from Python and back, and raises `TypeError` for a tuple, a set or another object.
+`None`. A program may also put a tuple of these in one, which stays a tuple. It enters a typed variable, a typed parameter or a model before the program computes with it.
+An extension module copies an `Any` from Python and back, and raises `TypeError` for a set or another object.
 
 ```python reject=unsupported-operator
 import json
@@ -473,7 +473,7 @@ if __name__ == "__main__":
   `f"{x['k']:>8}"`. `int(x["n"])`, `float(x["n"])` and `str(x["n"])` convert one.
 - Computing with one is an error. Where the operation tells the type, as `x["name"].lower()` does, the fix writes
   `name: str = x["name"]` on the line before.
-- `isinstance(x, dict)`, `type(x) is int` and `match` tell its kind and narrow it. `list`, `str`, `int`, `float` and
+- `isinstance(x, dict)`, `type(x) is int` and `match` tell its kind and narrow it. `list`, `tuple`, `str`, `int`, `float` and
   `bool` work the same way. Test `bool` before `int`. Give `x["k"]` a name before the test, because only a name or a
   field is narrowed.
 - `x["k"] = v`, `del x["k"]` and the methods `append`, `extend`, `insert`, `remove`, `reverse`, `pop`, `clear`, `update` and

@@ -48,7 +48,7 @@ PRESENT: Ctor = ("some", None)
 TUPLE: Ctor = ("tuple", None)
 LITERALS = (INT, STR, FLOAT)
 NULL: Ctor = ("kind", "None")
-KINDS: list[Ctor] = [NULL, *(("kind", name) for name in KIND_TYPES)]
+KINDS: list[Ctor] = [NULL, *(("kind", name) for name in KIND_TYPES if name != "tuple")]
 
 
 @dataclass(frozen=True)

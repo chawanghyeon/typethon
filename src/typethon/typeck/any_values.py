@@ -110,7 +110,7 @@ def any_test(cx: FnCtxt, e: ast.Call, value: ast.expr, tested: list[ast.Name]) -
                 value,
                 Code.INVALID_ARGUMENT_TYPE,
                 f"an `Any` holds a JSON value, so `isinstance` cannot tell whether it is a `{name}`",
-                help_only("test `dict`, `list`, `str`, `int`, `float` or `bool`, or compare it with None"),
+                help_only("test `dict`, `list`, `tuple`, `str`, `int`, `float` or `bool`, or compare it with None"),
             )
     return kind_test(cx, e, value, names, Rewrite(is_kind(cx, e, value, "|".join(map(instances_of, names)))))
 

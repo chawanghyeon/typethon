@@ -380,11 +380,14 @@ def collect_entry(cx: FnCtxt, s: Collect) -> None:
     cx.collected[s.target] = t
 
 
+EMPTY_TUPLE = "annotate where it goes as a tuple of any length, like `parts: tuple[int, ...] = ()`"
+
+
 def infer_Tuple(cx: FnCtxt, e: ast.Tuple, expected: Type | None, use: Mode) -> Type:
     if isinstance(expected, VarTupleT):
         return VarTupleT(list_literal(cx, e, expected).elem)
     if not e.elts:
-        raise error_at(e, Code.UNSUPPORTED_SYNTAX, "the empty tuple is not supported")
+        raise error_at(e, Code.UNSUPPORTED_SYNTAX, "the type of `()` is not known here", help_only(EMPTY_TUPLE))
     known = expected.elems if isinstance(expected, TupleT) and len(expected.elems) == len(e.elts) else None
     hints = known or [None] * len(e.elts)
     return TupleT(tuple(item_value(cx, el, hint) for el, hint in zip(e.elts, hints, strict=True)))

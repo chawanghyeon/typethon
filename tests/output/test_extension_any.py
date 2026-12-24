@@ -42,7 +42,7 @@ big = 10 ** 30
 items = [1, 2.5, -0.0, 1e300, True, None, "é\\n\\"\\u2028"]
 held = {"a": items, "b": {}, "": [[], {"c": [{}]}], "n": big, "m": -big}
 print(mod.same(held) == held, repr(mod.same(held)) == repr(held))
-for v in (None, True, 0, 2 ** 63, -(2 ** 63), 1e16, float("inf"), float("nan"), "", "\\0", [], {}):
+for v in (None, True, 0, 2 ** 63, -(2 ** 63), 1e16, float("inf"), float("nan"), "", "\\0", [], {}, (), (1, ("a", [2]))):
     print(repr(mod.same(v)), type(mod.same(v)).__name__)
 s = mod.Store([1])
 print(s.put("k", {"x": [1]}), s.dump(), s.held)
@@ -59,13 +59,13 @@ for _ in range(2000):
 """
 
 WRONG = [
-    "mod.same((1, 2))",
+    "mod.same((1, {2}))",
     "mod.same([1, {'a': {1}}])",
     "mod.same({1: 2})",
     "mod.visit([1], lambda v: object())",
     "mod.same('\\ud800')",
 ]
-REFUSED = """TypeError same() argument 'value' must be a JSON value, not tuple
+REFUSED = """TypeError same() argument 'value' item 1 must be a JSON value, not set
 TypeError same() argument 'value' item 1 value of key 'a' must be a JSON value, not set
 TypeError same() argument 'value' key 1 must be str, not int
 TypeError result of <lambda>() must be a JSON value, not object

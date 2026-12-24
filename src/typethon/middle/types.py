@@ -700,8 +700,8 @@ def is_false(t: Type) -> bool:
 
 
 def json_native(t: Type) -> bool:
-    if isinstance(t, UnionT):
-        return all(map(json_native, t.members))
+    if isinstance(t, UnionT) or type(t) is TupleT:
+        return all(map(json_native, components(t)))
     if isinstance(t, Prim):
         return plain(t) in SCALARS
     if isinstance(t, ClassT):
@@ -710,7 +710,7 @@ def json_native(t: Type) -> bool:
         return plain(t.key) == STR and json_native(t.value)
     if isinstance(t, OptT):
         return json_native(t.inner)
-    return type(t) is ListT and json_native(t.elem)
+    return isinstance(t, ListT) and json_native(t.elem)
 
 
 def json_shaped(t: Type, records: Container[str]) -> bool:

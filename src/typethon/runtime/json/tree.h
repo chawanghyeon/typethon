@@ -22,7 +22,7 @@ static bool tt_jv_same(const tt_json *a, const tt_json *b) {
         if (tt_jv_whole(a) && tt_jv_whole(b)) return tt_jv_int(a) == tt_jv_int(b);
         return tt_jv_real(a) == tt_jv_real(b);
     }
-    if (a->kind != b->kind) return false;
+    if (a->kind != b->kind || a->tuple != b->tuple) return false;
     if (a->kind == TT_JSON_NULL) return true;
     if (a->kind == TT_JSON_STR) return tt_json_same_text(a, b);
     if (a->len != b->len) return false;
@@ -51,7 +51,7 @@ static bool tt_jv_less(const tt_json *a, const tt_json *b, int line) {
         return tt_jv_real(a) < tt_jv_real(b);
     }
     if (a->kind == TT_JSON_STR && b->kind == TT_JSON_STR) return tt_jv_before(a, b);
-    if (a->kind == TT_JSON_LIST && b->kind == TT_JSON_LIST) {
+    if (a->kind == TT_JSON_LIST && b->kind == TT_JSON_LIST && a->tuple == b->tuple) {
         int64_t n = tt_jv_shorter(a, b);
         for (int64_t i = 0; i < n; i++) {
             tt_json x = tt_json_at(a, i), y = tt_json_at(b, i);
@@ -137,7 +137,7 @@ static bool tt_jv_element(const tt_json *n, const tt_json *k, tt_json *found, tt
         tt_jv_raise(TT_TYPE_ERROR, "'%s' object is not subscriptable", tt_model_kind(n), line);
         return false;
     }
-    const char *what = n->kind == TT_JSON_LIST ? "list" : "string";
+    const char *what = n->kind == TT_JSON_LIST ? tt_model_kind(n) : "string";
     if (k->kind != TT_JSON_INT && k->kind != TT_JSON_BOOL) {
         snprintf(msg, sizeof msg, "%s indices must be integers or slices, not %s", what, tt_model_kind(k));
         tt_raise(TT_TYPE_ERROR, msg, line);
@@ -227,7 +227,7 @@ static void tt_tree_put(tt_JsonTree *tree, const tt_JsonTree *key, const tt_Json
         else if (k.kind != TT_JSON_STR) tt_jv_raise(TT_TYPE_ERROR, "an Any object has str keys, not %s", tt_model_kind(&k), line);
         else if (with) tt_any_set(tree, key, tt_copy_JsonTree(with));
         else tt_any_unset(tree, key);
-    } else if (n.kind == TT_JSON_LIST) {
+    } else if (n.kind == TT_JSON_LIST && !n.tuple) {
         int64_t at = tt_jv_slot(&n, &k, line);
         if (at < 0) return;
         if (with) tt_any_replace(tree, at, tt_copy_JsonTree(with));
@@ -265,7 +265,7 @@ static void tt_tree_update(tt_JsonTree *tree, tt_JsonTree *with, int line) {
 
 static void tt_tree_append(tt_JsonTree *tree, tt_JsonTree *item, int line) {
     tt_json n = tt_any_seen(tree);
-    if (n.kind == TT_JSON_LIST) tt_any_append(tree, tt_copy_JsonTree(item));
+    if (n.kind == TT_JSON_LIST && !n.tuple) tt_any_append(tree, tt_copy_JsonTree(item));
     else tt_jv_raise(TT_ATTRIBUTE_ERROR, "'%s' object has no attribute 'append'", tt_model_kind(&n), line);
     tt_tree_deep(tree, line);
 }
@@ -420,12 +420,27 @@ static tt_str tt_tree_plain(tt_JsonTree *v, int line) {
     return tt_jv_plain(&n, line);
 }
 
-static tt_str tt_tree_tupled(tt_JsonTree *v, int64_t mode, int line) {
+static tt_str tt_tree_shown(tt_JsonTree *v, int line) {
     (void)line;
     tt_text out = {0};
     tt_json n = tt_any_seen(v);
-    tt_model_repr_as(&out, &n, (int)mode);
+    tt_model_repr(&out, &n);
     return tt_jv_made(&out);
+}
+
+static tt_JsonTree tt_tree_tuple(tt_JsonTree *list, int line) {
+    (void)line;
+    return tt_any_tupled(tt_copy_JsonTree(list));
+}
+
+static tt_JsonTree tt_tree_errors(tt_str *text, int line) {
+    tt_JsonTree made = tt_tree_of(text, line), loc = tt_any_string(TT_JSON_STR, "loc", 3);
+    for (int64_t i = 0; made.kind == TT_JSON_LIST && i < made.block->len; i++) {
+        tt_any_block *error = made.block->items[i].block;
+        int64_t at = tt_any_find(error, &loc);
+        if (at >= 0) error->items[2 * at + 1] = tt_any_tupled(error->items[2 * at + 1]);
+    }
+    return made;
 }
 
 static int64_t tt_tree_size(tt_JsonTree *v, int line) {
@@ -491,15 +506,15 @@ static tt_JsonTree tt_tree_at(tt_JsonTree *v, int64_t i, int line) {
     return tt_tree_item(v, &at, line);
 }
 
-static tt_str tt_tree_kind(tt_JsonTree *v, int64_t tuples, int line) {
+static tt_str tt_tree_kind(tt_JsonTree *v, int line) {
     (void)line;
     tt_json n = tt_any_seen(v);
-    const char *kind = tuples == TT_AS_TUPLE ? "tuple" : tt_model_kind(&n);
+    const char *kind = tt_model_kind(&n);
     return tt_str_new(kind, (int64_t)strlen(kind));
 }
 
-static bool tt_tree_is(tt_JsonTree *v, tt_str *kinds, int64_t tuples, int line) {
-    tt_str name = tt_tree_kind(v, tuples, line);
+static bool tt_tree_is(tt_JsonTree *v, tt_str *kinds, int line) {
+    tt_str name = tt_tree_kind(v, line);
     bool found = tt_str_find_from(kinds, &name, 0) >= 0;
     tt_drop_str(&name);
     return found;

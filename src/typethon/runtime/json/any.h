@@ -8,7 +8,7 @@ typedef struct tt_any_block tt_any_block;
 
 struct tt_json {
     tt_json_kind kind;
-    bool big, held;
+    bool big, held, tuple;
     union { bool b; int64_t i; double f; };
     union { const char *ptr; tt_json *items; tt_any_block *block; };
     tt_json *names;
@@ -33,7 +33,7 @@ struct tt_any_block {
     tt_JsonTree items[];
 };
 
-enum { TT_ANY_NEAR = 13, TT_ANY_FAR = 255, TT_ANY_SCANNED = 8 };
+enum { TT_ANY_NEAR = 13, TT_ANY_FAR = 255, TT_ANY_SCANNED = 8, TT_ANY_TUPLE = 1 };
 
 static bool tt_any_nested(const tt_JsonTree *v) { return v->kind >= TT_JSON_LIST && v->kind <= TT_JSON_KEPT; }
 
@@ -62,6 +62,11 @@ static tt_str tt_any_str(const tt_JsonTree *v) {
     int64_t n;
     const char *p = tt_any_chars(v, &n);
     return tt_str_new(p, n);
+}
+
+static tt_JsonTree tt_any_tupled(tt_JsonTree list) {
+    list.size = TT_ANY_TUPLE;
+    return list;
 }
 
 static tt_JsonTree tt_any_text_of(tt_str *s) { return tt_any_string(TT_JSON_STR, s->ptr, s->len); }
@@ -257,6 +262,7 @@ static tt_json tt_any_seen(const tt_JsonTree *v) {
     if (tt_any_nested(v)) {
         if (v->kind == TT_JSON_OBJECT) tt_any_settle(v->block);
         n.held = true;
+        n.tuple = v->kind == TT_JSON_LIST && v->size == TT_ANY_TUPLE;
         n.block = v->block;
         n.len = v->block->len;
     } else if (v->kind == TT_JSON_STR || v->size == TT_ANY_FAR) {
@@ -318,6 +324,11 @@ static void tt_json_front(tt_json *obj, const char *const *keys, int64_t count) 
     }
 }
 
+static tt_JsonTree tt_any_whole(const tt_json *n) {
+    tt_JsonTree v = {.head = n->kind, .block = n->block};
+    return n->tuple ? tt_any_tupled(v) : v;
+}
+
 static tt_JsonTree tt_any_of(const tt_json *n) {
     if (n->kind == TT_JSON_STR || n->big) return tt_any_string(n->kind, n->ptr, n->len);
     bool object = n->kind == TT_JSON_OBJECT;
@@ -325,7 +336,7 @@ static tt_JsonTree tt_any_of(const tt_json *n) {
     if (n->kind < TT_JSON_LIST) return (tt_JsonTree){.head = n->kind, .i = n->i};
     if (n->held) {
         n->block->refs++;
-        return (tt_JsonTree){.head = n->kind, .block = n->block};
+        return tt_any_whole(n);
     }
     int64_t width = object ? 2 : 1;
     tt_JsonTree *items = tt_alloc((size_t)tt_size(0, n->len, width * (int64_t)sizeof *items));

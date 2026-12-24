@@ -518,8 +518,7 @@ static _Noreturn void tt_system_exit(void) {
 
 static _Noreturn void tt_interrupt_exit(void) {
     tt_out_flush();
-    fflush(stdout);
-    fputs("KeyboardInterrupt\n", stderr);
+    fprintf(stderr, "KeyboardInterrupt\n");
     fflush(stderr);
     signal(SIGINT, SIG_DFL);
     raise(SIGINT);

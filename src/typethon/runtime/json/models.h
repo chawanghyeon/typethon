@@ -82,13 +82,6 @@ static tt_str tt_model_shown(tt_text *compact, int64_t indent) {
     return tt_text_str(&out);
 }
 
-enum { TT_AS_PLAIN, TT_AS_ERRORS, TT_AS_TUPLE, TT_AS_ERROR };
-
-static int tt_model_mode(int parent, bool loc) {
-    if (parent == TT_AS_ERRORS) return TT_AS_ERROR;
-    return parent == TT_AS_ERROR && loc ? TT_AS_TUPLE : TT_AS_PLAIN;
-}
-
 static void tt_model_put(tt_text *out, const tt_json *text) { tt_text_put(out, text->ptr, (size_t)text->len); }
 
 static void tt_model_repr_float(tt_text *out, double v) {
@@ -97,7 +90,7 @@ static void tt_model_repr_float(tt_text *out, double v) {
     tt_json_puts(out, buf);
 }
 
-static void tt_model_repr_as(tt_text *out, const tt_json *n, int mode) {
+static void tt_model_repr(tt_text *out, const tt_json *n) {
     if (n->kind == TT_JSON_NULL) tt_json_puts(out, "None");
     else if (n->kind == TT_JSON_BOOL) tt_json_puts(out, n->b ? "True" : "False");
     else if (n->kind == TT_JSON_FLOAT) tt_model_repr_float(out, n->f);
@@ -107,19 +100,18 @@ static void tt_model_repr_as(tt_text *out, const tt_json *n, int mode) {
         tt_repr_str(&text);
         tt_capture(was);
     } else if (n->kind == TT_JSON_LIST || n->kind == TT_JSON_OBJECT) {
-        bool list = n->kind == TT_JSON_LIST, tuple = list && mode == TT_AS_TUPLE;
-        tt_text_put(out, list ? (tuple ? "(" : "[") : "{", 1);
+        bool list = n->kind == TT_JSON_LIST;
+        tt_text_put(out, list ? (n->tuple ? "(" : "[") : "{", 1);
         for (int64_t i = 0; i < n->len; i++) {
             tt_json name = tt_json_name(n, i);
             tt_json item = tt_json_at(n, i);
-            bool loc = !list && tt_json_named_as(&name, "loc", 3);
             if (i) tt_text_put(out, ", ", 2);
-            if (!list) tt_model_repr_as(out, &name, TT_AS_PLAIN);
+            if (!list) tt_model_repr(out, &name);
             if (!list) tt_text_put(out, ": ", 2);
-            tt_model_repr_as(out, &item, tt_model_mode(mode, loc));
+            tt_model_repr(out, &item);
         }
-        if (tuple && n->len == 1) tt_text_put(out, ",", 1);
-        tt_text_put(out, list ? (tuple ? ")" : "]") : "}", 1);
+        if (n->tuple && n->len == 1) tt_text_put(out, ",", 1);
+        tt_text_put(out, list ? (n->tuple ? ")" : "]") : "}", 1);
     } else if (n->kind == TT_JSON_KEPT) {
         tt_json shown = tt_json_at(n, 0);
         tt_model_put(out, &shown);
@@ -128,11 +120,9 @@ static void tt_model_repr_as(tt_text *out, const tt_json *n, int mode) {
     }
 }
 
-static void tt_model_repr(tt_text *out, const tt_json *n) { tt_model_repr_as(out, n, TT_AS_PLAIN); }
-
 static const char *tt_model_kind(const tt_json *n) {
     static const char *const names[] = {"NoneType", "bool", "int", "float", "str", "list", "dict", "object", "UUID"};
-    return names[n->kind];
+    return n->tuple ? "tuple" : names[n->kind];
 }
 
 static bool tt_model_custom(const tt_json *error) {

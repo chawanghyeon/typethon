@@ -3,13 +3,13 @@ error[invalid-argument-type]: an `Any` holds a JSON value, so `isinstance` canno
   |
 6 |     return isinstance(value, set)
   |                       ^^^^^
-  = help: test `dict`, `list`, `str`, `int`, `float` or `bool`, or compare it with None
+  = help: test `dict`, `list`, `tuple`, `str`, `int`, `float` or `bool`, or compare it with None
 
-error[invalid-argument-type]: an `Any` holds a JSON value, so `isinstance` cannot tell whether it is a `tuple`
+error[invalid-argument-type]: an `Any` holds a JSON value, so `isinstance` cannot tell whether it is a `set`
   --> any_unknown_kind.py:10:23
    |
-10 |     return isinstance(value, (list, tuple))
+10 |     return isinstance(value, (list, set))
    |                       ^^^^^
-   = help: test `dict`, `list`, `str`, `int`, `float` or `bool`, or compare it with None
+   = help: test `dict`, `list`, `tuple`, `str`, `int`, `float` or `bool`, or compare it with None
 
 2 errors

@@ -24,6 +24,7 @@ from typethon.middle.types import (
     TupleT,
     Type,
     UnionT,
+    VarTupleT,
 )
 
 TREE = "tt_JsonTree"
@@ -74,7 +75,8 @@ def made_each(parts: tuple[Type, ...]) -> list[str]:
 def list_maker(t: ListT) -> list[str]:
     each = f"tt_any_push(made.block, {maker(t.elem)}(&v->data[i], objects));"
     loop = f"for (int64_t i = 0; i < v->len && !tt_unwinding; i++) {each}"
-    return [*makers(t.elem), make_def(t, f"{TREE} made = tt_any_room(TT_JSON_LIST, v->len); {loop} return made;")]
+    made = "tt_any_tupled(made)" if isinstance(t, VarTupleT) else "made"
+    return [*makers(t.elem), make_def(t, f"{TREE} made = tt_any_room(TT_JSON_LIST, v->len); {loop} return {made};")]
 
 
 def dict_maker(t: DictT) -> list[str]:
@@ -88,7 +90,7 @@ def dict_maker(t: DictT) -> list[str]:
 def tuple_maker(t: TupleT) -> list[str]:
     each = " ".join(f"tt_any_push(made.block, {maker(e)}(&v->{name}, objects));" for e, name in members(t, {}))
     room = f"{TREE} made = tt_any_room(TT_JSON_LIST, {len(t.elems)});"
-    return [*made_each(t.elems), make_def(t, f"{room} {each} return made;")]
+    return [*made_each(t.elems), make_def(t, f"{room} {each} return tt_any_tupled(made);")]
 
 
 def union_maker(t: UnionT) -> list[str]:
@@ -211,12 +213,10 @@ def from_any(name: str, t: Type) -> str:
 
 
 def opened(name: str, t: Type) -> str:
-    items, key = ("r.vals", "r.keys.data[i]") if isinstance(t, DictT) else ("r", "")
-    loc = f'{key}.len == 3 && memcmp({key}.ptr, "loc", 3) == 0' if key else "false"
+    items = "r.vals" if isinstance(t, DictT) else "r"
     marked = (
         f"for (int64_t i = 0; i < {items}.len; i++) {{ {ctype(JSONV)} *item = &{items}.data[i]; "
-        "item->f_shared = tt_any_nested(&item->f_tree); "
-        f"item->f_tuples = tt_model_mode((int)v->f_tuples, {loc}); }}"
+        "item->f_shared = tt_any_nested(&item->f_tree); }"
     )
     head = f"static {ctype(t)} {name}({ctype(JSONV)} *v, int line)"
     return f"{head} {{ {taken(t)} {marked} return r; }}"
@@ -232,7 +232,10 @@ def read(kind: str, write: Callable[[str, Type], str], call: DerivedCall) -> CTe
 
 
 def kept(call: DerivedCall) -> CText:
-    return CText(f"tt_copy_{mangle(JSONV)}({call.args[0]})")
+    copied = f"{ctype(JSONV)} r = tt_copy_{mangle(JSONV)}(v); r.f_shared = tt_any_nested(&r.f_tree); return r;"
+    return CText(
+        f"tt_any_kept({call.args[0]})", (f"static {ctype(JSONV)} tt_any_kept({ctype(JSONV)} *v) {{ {copied} }}",)
+    )
 
 
 def dumps(call: DerivedCall) -> CText:

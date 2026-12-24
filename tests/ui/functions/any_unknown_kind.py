@@ -7,7 +7,7 @@ def is_set(value: Any) -> bool:
 
 
 def paired(value: Any) -> bool:
-    return isinstance(value, (list, tuple))
+    return isinstance(value, (list, set))
 
 
 def main() -> None:
