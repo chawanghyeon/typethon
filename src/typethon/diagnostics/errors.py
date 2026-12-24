@@ -69,11 +69,13 @@ class Fix:
     applicability: Applicability
     edits: tuple[Edit, ...]
     needs: tuple[tuple[str, str], ...] = ()
+    instead: str = ""
 
 
 LISTED = ", "
 ANNOTATED = ": "
 GIVES = " -> "
+CONTRACT = ("inout[", "own[")
 
 
 @dataclass(frozen=True)
@@ -224,6 +226,19 @@ class Keeper(Protocol):
     def survivors(self, nodes: Sequence[ast.stmt]) -> list[ast.stmt]: ...
 
 
+def agreed(found: list[Diagnostic]) -> list[Diagnostic]:
+    written = [e for d in found if d.fix is not None and not d.fix.instead for e in d.fix.edits]
+    taken = {e.span: e.content for e in written if e.content.startswith(CONTRACT)}
+
+    def differs(e: Edit) -> bool:
+        return e.content.startswith(CONTRACT) and taken.get(e.span, e.content) != e.content
+
+    return [
+        replace(d, fix=help_only(d.fix.instead)) if d.fix and d.fix.instead and any(map(differs, d.fix.edits)) else d
+        for d in found
+    ]
+
+
 class Diagnostics:
     def __init__(self) -> None:
         self.found: list[Diagnostic] = []
@@ -255,7 +270,8 @@ class Diagnostics:
             edits = [settled_place(in_file(e, home, self.renames), self.tops) for e in fix.edits]
             edits = [spelled(e, fix.needs, self.tops) for e in edits]
             edits += import_edits(list(dict.fromkeys(e.span.file for e in edits)) or [home], fix.needs, self.tops)
-            fix = Fix(restore(fix.message, self.renames), fix.applicability, tuple(edits))
+            message, instead = (restore(text, self.renames) for text in (fix.message, fix.instead))
+            fix = Fix(message, fix.applicability, tuple(edits), instead=instead)
         return Diagnostic(d.code, restore(d.message, self.renames), placed_in(d.span, home), notes, fix)
 
     def text_at(self, node: ast.AST) -> str:
@@ -335,7 +351,7 @@ class Diagnostics:
 
     def failure(self) -> CompileError:
         order = sorted(self.localized(), key=lambda d: (-file_slot(d.span), d.span.line, d.span.col))
-        return CompileError(*order, files=self.files)
+        return CompileError(*agreed(order), files=self.files)
 
     def abort_if_errors(self) -> None:
         if self.raised:

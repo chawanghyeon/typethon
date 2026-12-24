@@ -1,5 +1,6 @@
 import ast
 from collections.abc import Collection
+from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
@@ -35,11 +36,12 @@ def shared_advice(cx: FnCtxt, callee: Func, shared: Param, given: ast.expr | Non
             f"tasks share module values only: write `x = {show(shared.type)}(...)` at the top of the file, and start "
             f"{started} from a function"
         )
-    if shared.mode is Mode.READ and not shared.captured:
-        return contract_fix(cx, callee.name, shared, Mode.OWN)
     name = given.id if isinstance(given, ast.Name) else shared.name
     apart = f"when only this task uses it, take it as `{shared.name}: own[{show(shared.type)}]`"
-    return help_only(f"tasks share module values only: move `{name}` to the top of the file, or, {apart}")
+    advice = f"tasks share module values only: move `{name}` to the top of the file, or, {apart}"
+    if shared.mode is Mode.READ and not shared.captured:
+        return replace(contract_fix(cx, callee.name, shared, Mode.OWN), instead=advice)
+    return help_only(advice)
 
 
 def frame_rule(cx: FnCtxt) -> Fix:
