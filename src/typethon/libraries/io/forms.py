@@ -20,7 +20,7 @@ from typethon.syntax.walk import Transformer, parents_in
 
 MODULE, SYS, PIPED = "io", "sys", "connect_read_pipe"
 TEXT, BYTES = "TextIO", "BinaryIO"
-MADE = {TEXT: "text_file", BYTES: "byte_file"}
+OPENED = "opened"
 TYPING = (TEXT, BYTES, "IO")
 STANDS_FOR = {
     "TextIOBase": TEXT,
@@ -37,8 +37,9 @@ Parents = dict[ast.AST, ast.AST]
 
 
 class FileNames(Transformer):
-    def __init__(self, taken: list[Imported]) -> None:
+    def __init__(self, taken: list[Imported], errors: Diagnostics) -> None:
         self.typed = {i.path for i in taken}
+        self.errors = errors
 
     def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
         if isinstance(node.value, ast.Name) and node.value.id == "IO" and "IO" in self.typed:
@@ -54,8 +55,12 @@ class FileNames(Transformer):
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         self.generic_visit(node)
-        if reads_module(node.value, MODULE) and node.attr in STANDS_FOR:
-            node.attr = STANDS_FOR[node.attr]
+        if not reads_module(node.value, MODULE):
+            return node
+        if node.attr in (TEXT, BYTES):
+            advice = f"write `from typing import {node.attr}` and `{node.attr}`"
+            self.errors.unsupported(node, f"`io` has no `{node.attr}`; it is a name of `typing`", advice)
+        node.attr = STANDS_FOR.get(node.attr, node.attr)
         return node
 
 
@@ -68,7 +73,7 @@ def name_files(tree: ast.Module, errors: Diagnostics) -> None:
     taken = taken_imports(tree, is_typing_file)
     put_module_before(tree, taken, MODULE)
     if taken or imports_module(tree, MODULE):
-        FileNames(taken).visit(tree)
+        FileNames(taken, errors).visit(tree)
 
 
 def stream_number(e: ast.AST) -> int | None:
@@ -145,13 +150,13 @@ class Scope:
         for call in self.opened:
             name = bound_name(call, self.parents)
             if name in held or (name is None and not stays(call, self.parents)):
-                found[call] = (MADE[BYTES if is_binary(call) else TEXT], call)
+                found[call] = (BYTES if is_binary(call) else TEXT, call)
         for node in self.nodes:
             number = stream_number(node)
             inner = number is not None and stream_number(self.parents[node]) is not None
             if number is not None and not inner and not stays(node, self.parents):
                 stream = called(STREAM_CALL, list(constants_at([number], node)), node)
-                found[node] = (MADE[BYTES if number > 2 else TEXT], stream)
+                found[node] = (BYTES if number > 2 else TEXT, stream)
         return found
 
 
@@ -162,7 +167,9 @@ class Owned(Transformer):
     def visit(self, node: ast.AST) -> ast.AST:
         kind, made = self.found.pop(node, ("", None))
         self.generic_visit(node)
-        return called_method(module_named(MODULE, node), kind, [made], node) if made is not None else node
+        if made is None:
+            return node
+        return called_method(part_of(module_named(MODULE, node), kind, node), OPENED, [made], node)
 
 
 def functions_apart(tree: ast.Module) -> list[list[ast.AST]]:

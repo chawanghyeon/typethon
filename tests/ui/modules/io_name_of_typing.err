@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `io` has no `TextIO`; it is a name of `typing`
+ --> io_name_of_typing.py:4:14
+  |
+4 | def first(f: io.TextIO) -> str:
+  |              ^^^^^^^^^
+  = help: write `from typing import TextIO` and `TextIO`
+
+1 error

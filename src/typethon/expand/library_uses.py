@@ -4,7 +4,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at
 from typethon.expand.library_imports import Imports, bindings, not_provided
 from typethon.expand.library_source import provided, qualified, sibling_of
-from typethon.middle.library import QUALIFIER, Forms, Key, Libraries, Overloads, internal_name
+from typethon.middle.library import QUALIFIER, Forms, Key, Libraries, Library, Overloads, internal_name
 from typethon.syntax.calls import visit_arguments
 from typethon.syntax.import_forms import member_path, reads_module
 from typethon.syntax.names import attributes_in, untaken
@@ -21,6 +21,10 @@ def identifiers(tree: ast.Module) -> set[str]:
         elif isinstance(node, ast.alias):
             found.add(node.asname or node.name)
     return found
+
+
+def names_definition(library: Library, key: Key) -> bool:
+    return key[1] in provided(library, key[0]) or key[1] in library.imported_from
 
 
 class Names:
@@ -141,7 +145,7 @@ class Rewriter(Transformer):
         if inner is not None and f"{inner[1]}{QUALIFIER}{node.attr}" in qualified(self.libraries[inner[0]], inner[0]):
             return self.replacement(node, (inner[0], f"{inner[1]}{QUALIFIER}{node.attr}"))
         key = self.target(node)
-        if key is not None and key[1] in provided(self.libraries[key[0]], key[0]):
+        if key is not None and names_definition(self.libraries[key[0]], key):
             return self.replacement(node, key)
         if key is not None:
             self.problems.append(not_provided(node, key, self.libraries[key[0]]))

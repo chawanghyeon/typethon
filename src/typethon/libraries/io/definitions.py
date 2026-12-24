@@ -203,13 +203,13 @@ class TextIOWrapper(TextIO):
             yield line
 
 
-class BufferedFile(BinaryIO):
+class BufferedReader(BinaryIO):
     def __init__(self, handle: own[ttw__byte_file]) -> None:
         self.handle: ttw__byte_file = handle
         self.shut: bool = False
 
     def __repr__(self) -> str:
-        return "<_io.BufferedFile>"
+        return "<_io.BufferedReader>"
 
     def close(self: inout[Self]) -> None:
         self.shut = True
@@ -262,12 +262,12 @@ class BufferedFile(BinaryIO):
             yield line
 
 
-def text_file(handle: own[ttw__text_file]) -> TextIO:
+def TextIO__opened(handle: own[ttw__text_file]) -> TextIO:
     return TextIOWrapper(handle)
 
 
-def byte_file(handle: own[ttw__byte_file]) -> BinaryIO:
-    return BufferedFile(handle)
+def BinaryIO__opened(handle: own[ttw__byte_file]) -> BinaryIO:
+    return BufferedReader(handle)
 
 
 class StringIO(TextIO):
@@ -548,4 +548,13 @@ class BytesIO(BinaryIO):
         return cut
 
 
-__all__ = ["BinaryIO", "BufferedFile", "BytesIO", "StringIO", "TextIO", "TextIOWrapper", "byte_file", "text_file"]
+__all__ = [
+    "BinaryIO",
+    "BinaryIO__opened",
+    "BufferedReader",
+    "BytesIO",
+    "StringIO",
+    "TextIO",
+    "TextIOWrapper",
+    "TextIO__opened",
+]

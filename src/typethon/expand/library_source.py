@@ -69,7 +69,7 @@ def read_file(path: str, host: tuple[tuple[str, int | str], ...]) -> Source:
 
 
 def provided(library: Library, module: str) -> tuple[str, ...]:
-    exports = [n for n in read(library, module).exports if QUALIFIER not in n]
+    exports = [n for n in read(library, module).exports if QUALIFIER not in n and n not in library.imported_from]
     named = [n for n in exports if library.since.get(n, (0, 0)) <= sys.version_info]
     return tuple(dict.fromkeys((*named, *library.only_as)))
 
