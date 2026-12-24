@@ -2,7 +2,10 @@ import ast
 import re
 
 from typethon.diagnostics.errors import Edit, Span, deleted_lines, replaced, source_lines
+from typethon.syntax.flow import has_yield, may_fall_off
 from typethon.syntax.rebinding import end, path_to, start
+from typethon.syntax.scopes import bound_names
+from typethon.syntax.walk import walk
 
 CHAINED = re.compile(r"\s*(else|elif)\b")
 
@@ -87,7 +90,15 @@ def settled(source: str, stmt: ast.If, answer: bool) -> Edit | None:
         return None
     branches = Branches(source_lines(source), held, len(path[-1].block) == 1)
     text = branches.when_true() if answer else branches.when_false()
-    return None if text is None else Edit(Span(held.lineno, 0, last_line(held) + 1, 0), text)
+    last = after_end(path[-1].block[path[-1].index :], held.body if answer else held.orelse)
+    return None if text is None else Edit(Span(held.lineno, 0, last_line(last) + 1, 0), text)
+
+
+def after_end(block: list[ast.stmt], runs: list[ast.stmt]) -> ast.stmt:
+    held, *rest = block
+    unseen = [n for s in rest for n in walk(s)]
+    kept = has_yield(unseen) or any(bound_names(s) for s in rest)
+    return held if not runs or kept or may_fall_off(runs) else [held, *rest][-1]
 
 
 def shares_line(lines: list[str], stmt: ast.stmt) -> bool:

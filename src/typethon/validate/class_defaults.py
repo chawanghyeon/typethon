@@ -22,10 +22,11 @@ from typethon.validate.class_shape import (
     is_enum,
     is_record,
     methods_of,
-    set_through_receiver,
+    stores_through,
 )
 
 NO_INIT = "\n{indent}def __init__(self) -> None:\n{body}"
+UNBOUND = ("staticmethod", "classmethod")
 Defaults = dict[str, ast.Assign | ast.AnnAssign]
 
 
@@ -42,8 +43,12 @@ def body_values(node: ast.ClassDef) -> Defaults:
     return found
 
 
+def takes_object(method: ast.FunctionDef) -> bool:
+    return bool(method.args.args) and not any(named(d, UNBOUND) for d in method.decorator_list)
+
+
 def stored_by_objects(node: ast.ClassDef, classes: list[ast.ClassDef]) -> set[str]:
-    own = {name for method in methods_of([node]) for name in set_through_receiver(method)}
+    own = {n.attr for method in methods_of([node]) if takes_object(method) for n in stores_through(method)}
     below = [c for c in classes if node.name in class_bases(c)]
     return own.union(*(stored_by_objects(c, classes) for c in below))
 

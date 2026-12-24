@@ -42,6 +42,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.annotation_parts import type_names, unquoted
 from typethon.syntax.astutil import is_coroutine, placed
+from typethon.syntax.calls import empty_table
 from typethon.syntax.contracts import lends_result, written_contract
 from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import named
@@ -371,7 +372,13 @@ def parameter(cx: FnCtxt, func: Func, arg: ast.arg, default: ast.expr | None, ki
     t = VarTupleT(t) if kind is ParamKind.PACKED else DictT(STR, t) if kind is ParamKind.KWARGS else t
     keywords = kind is ParamKind.KWARGS
     taken = Mode.OWN if keywords else mode
-    value = None if default is None else default_of(cx, func.name, default, t, arg.arg)
+    value = (
+        None
+        if default is None
+        else new_at_each_call(func, default, mode)
+        if empty_table(default)
+        else default_of(cx, func.name, default, t, arg.arg)
+    )
     only = bool(vars(arg).get("positional_only"))
     param = Param(arg.arg, t, taken, value, kind, only=only)
     add_param(cx, func, arg, param)
@@ -387,6 +394,18 @@ def parameter_function(cx: FnCtxt, func: Func, arg: ast.arg, ann: ast.Subscript,
     sig = callable_type(cx, ann)
     owned = mode is Mode.OWN
     return BoxFnT(may_return(sig)) if owned else sig
+
+
+def new_at_each_call(func: Func, default: ast.expr, mode: Mode) -> ast.expr:
+    if mode is Mode.READ and not lends_result(func.node):
+        return default
+    does = "lends" if mode is Mode.READ else "keeps"
+    raise error_at(
+        default,
+        Code.INVALID_CONSTANT,
+        f"CPython makes this value once and every call shares it, so a function that {does} it has no such default",
+        help_only("take the value from each caller, or `None` as the default and make the value in the function"),
+    )
 
 
 def default_of(cx: FnCtxt, owner: str, default: ast.expr, t: Type, name: str) -> ast.expr:

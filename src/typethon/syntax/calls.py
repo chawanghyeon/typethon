@@ -49,6 +49,14 @@ def empty_set(e: ast.expr, names: tuple[str, ...] = ("set", "frozenset")) -> boo
     return isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id in names and not call_args(e)
 
 
+def empty_display(e: ast.expr) -> bool:
+    return (isinstance(e, ast.List) and not e.elts) or (isinstance(e, ast.Dict) and not e.keys)
+
+
+def empty_table(e: ast.expr) -> bool:
+    return empty_display(e) or empty_set(e, ("set",))
+
+
 def calls_hidden(e: ast.Call, prefix: str) -> bool:
     return (called_name(e) or "").startswith(prefix)
 

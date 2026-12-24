@@ -21,7 +21,7 @@ from typethon.middle.types import (
     stored,
 )
 from typethon.syntax.astutil import source_text, stands_for
-from typethon.syntax.calls import empty_set
+from typethon.syntax.calls import empty_table
 from typethon.syntax.expressions import is_none
 from typethon.syntax.walk import own_nodes
 from typethon.typeck.arguments import typed_arguments
@@ -48,14 +48,6 @@ def loosen(cx: FnCtxt, e: ast.expr) -> None:
         return
     (made.strict if span in made.loose else made.loose).add(span)
     raise Again()
-
-
-def empty_display(e: ast.expr) -> bool:
-    return (isinstance(e, ast.List) and not e.elts) or (isinstance(e, ast.Dict) and not e.keys)
-
-
-def empty_table(e: ast.expr) -> bool:
-    return empty_display(e) or empty_set(e, ("set",))
 
 
 def partial_hint(cx: FnCtxt, target: ast.Name, literal: ast.expr, first: bool) -> str:

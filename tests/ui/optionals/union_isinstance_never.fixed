@@ -4,7 +4,6 @@ def describe(x: int | str) -> str:
 
 def plain(x: int) -> str:
     return "int"
-    return "other"
 
 
 def main() -> None:

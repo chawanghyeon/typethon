@@ -5,7 +5,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.lowering.inherit import built_fields
 from typethon.resolve.consteval import fold
-from typethon.resolve.resolve import defined_before, inline_value, resolve_constants
+from typethon.resolve.resolve import defined_before, inline_defaults, inline_value, resolve_constants
 from typethon.syntax.astutil import placed
 from typethon.syntax.contracts import lend_unwritten
 from typethon.syntax.declarations import field_name
@@ -90,6 +90,7 @@ def lower_class(cls: ast.ClassDef, module: Module, known: dict[str, Attributes],
             if name in base.types:
                 owner = next(b for b in class_bases(cls) if name in known.get(b, Attributes()).types)
                 raise conflict(item, cls.name, name, f"a class constant of `{owner}`")
+    folded: dict[int, tuple[str, ast.expr]] = {}
     for i, item, name, constant in attributes_of(cls):
         with errors.within():
             if name in base.uses:
@@ -101,10 +102,14 @@ def lower_class(cls: ast.ClassDef, module: Module, known: dict[str, Attributes],
                 continue
             value = fold(inline_value(copied(constant.value), scope))
             scope[name] = value
+            folded[i] = name, value
             declared = constant.annotation or own.types.get(name) or annotation_of(value, item)
             own.types[name] = declared
             returned = value if shared is None else loaded(shared, item)
             cls.body[i] = getter(name, returned, placed(copied(declared), item), item)
+    for k, item in enumerate(cls.body if folded else []):
+        if isinstance(item, ast.FunctionDef) and k not in folded:
+            inline_defaults(item, dict(found for i, found in folded.items() if i < k))
 
 
 def descendants(cls: ast.ClassDef, classes: list[ast.ClassDef]) -> list[ast.ClassDef]:

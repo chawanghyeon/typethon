@@ -52,6 +52,7 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 "src/typethon/libraries/subprocess/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
 "tests/run/classes/computed_class_values.py" = ["RUF012", "UP031"]
 "tests/run/classes/iter_method.py" = ["UP028"]
+"tests/run/functions/empty_defaults.py" = ["B006", "UP028"]
 "tests/run/control/expression_statements.py" = ["B015", "B018"]
 "tests/run/projects/decided_branches/*.py" = ["ANN001", "ANN201", "F401", "F821", "UP036"]
 "tests/run/strings/format_templates.py" = ["UP031", "UP032"]
@@ -1005,6 +1006,7 @@ layers = [
     "module_values",
     "shared_attributes",
     "class_defaults",
+    "method_aliases",
     "exports",
     "spellings",
     "class_shape",

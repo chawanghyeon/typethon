@@ -3,9 +3,10 @@ from contextlib import suppress
 
 from typethon.diagnostics.errors import CompileError, Span, span_of
 from typethon.middle.types import BOOL, NONE, PRIMS, ClassT, DictT, ListT, LitT, Mode, Type, dict_type, set_type
+from typethon.syntax.calls import empty_table
 from typethon.syntax.expressions import is_none
 from typethon.typeck.lineage import PENDING, lineage, written_class
-from typethon.typeck.open_types import PARTIALS, empty_table, stored_value
+from typethon.typeck.open_types import PARTIALS, stored_value
 from typethon.typeck.places import variable_place
 from typethon.typeck.state import FnCtxt
 

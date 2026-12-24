@@ -7,7 +7,7 @@ from typethon.codegen.exports import twin_of
 from typethon.codegen.intrinsics import c_string, constant, number_constant
 from typethon.codegen.module_uses import ModuleUses
 from typethon.codegen.python_values import admits, dropped, from_python, lent, local_type, to_python, value_of
-from typethon.codegen.values import declared_type
+from typethon.codegen.values import declared_type, zero
 from typethon.middle.program import Func, Param, ParamKind, positional_params, shown_params
 from typethon.middle.special import RETURNS_SELF
 from typethon.middle.types import (
@@ -28,6 +28,7 @@ from typethon.middle.types import (
 )
 from typethon.mir.body import Body
 from typethon.syntax.astutil import tree_text
+from typethon.syntax.calls import empty_table
 from typethon.syntax.expressions import is_none
 
 LEAVE = "return NULL;"
@@ -61,6 +62,8 @@ def refill(p: Param, k: int, old: str) -> str:
 
 
 def default_value(t: Type, value: ast.expr) -> str:
+    if empty_table(value) and not isinstance(t, OptT):
+        return zero(t)
     if isinstance(t, OptT):
         empty = is_none(value)
         return f"({ctype(t)}){{0}}" if empty else f"tt_some_{mangle(t)}({default_value(t.inner, value)})"

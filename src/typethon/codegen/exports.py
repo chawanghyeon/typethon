@@ -37,6 +37,7 @@ from typethon.middle.types import (
     made_of,
     show,
 )
+from typethon.syntax.calls import empty_table
 
 MIRRORED = (INT, BOOL)
 
@@ -178,7 +179,11 @@ def methods(prog: Program, t: ClassT) -> list[Func]:
 
 
 def constant_default(e: ast.expr) -> bool:
-    return isinstance(e, ast.Constant) or (isinstance(e, ast.Tuple) and all(map(constant_default, e.elts)))
+    return (
+        isinstance(e, ast.Constant)
+        or empty_table(e)
+        or (isinstance(e, ast.Tuple) and all(map(constant_default, e.elts)))
+    )
 
 
 def kept_outside(t: Type) -> tuple[str, str] | None:

@@ -1,0 +1,14 @@
+error[invalid-argument-type]: this value is always V, so the test has one answer
+ --> unreachable_not_implemented.py:6:23
+  |
+6 |         if isinstance(other, V):
+  |                       ^^^^^
+  = help: leave out `isinstance(other, V)`, which is always True (safe fix)
+
+error[unresolved-reference]: `NotImplemented` is not defined
+ --> unreachable_not_implemented.py:8:16
+  |
+8 |         return NotImplemented
+  |                ^^^^^^^^^^^^^^
+
+2 errors
