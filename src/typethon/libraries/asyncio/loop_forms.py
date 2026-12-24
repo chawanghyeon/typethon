@@ -13,7 +13,6 @@ from typethon.syntax.astutil import (
     called,
     functions_in,
     loaded,
-    named,
     part_of,
     placed,
     positional_defaults,
@@ -21,7 +20,7 @@ from typethon.syntax.astutil import (
     visit_arguments,
     visited,
 )
-from typethon.syntax.import_forms import imports_module, reads_member
+from typethon.syntax.import_forms import imports_module, module_named, reads_member, reads_module
 from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import Transformer, walk
 
@@ -53,6 +52,7 @@ class LoopForms(Transformer):
         self.added: list[ast.stmt] = []
         self.count = 0
         self.active = imports_module(tree, MODULE)
+        self.takes_input = imports_module(tree, "sys")
         self.loops = loop_names(tree)
         self.defined = {f.name for f in functions_in(tree)}
 
@@ -95,7 +95,7 @@ class LoopForms(Transformer):
         return form(node, f)
 
     def form_of(self, f: ast.Attribute) -> Form | None:
-        if named(f.value, (MODULE,)):
+        if reads_module(f.value, MODULE):
             return getattr(self, f"asyncio_{f.attr}", None)
         if f.attr in ON_ASYNCIO and self.is_loop(f.value):
             return self.on_asyncio
@@ -105,7 +105,7 @@ class LoopForms(Transformer):
         return gives_loop(e) or (isinstance(e, ast.Name) and e.id in self.loops)
 
     def on_asyncio(self, node: ast.Call, f: ast.Attribute) -> ast.expr:
-        f.value = loaded(MODULE, f.value)
+        f.value = module_named(MODULE, f.value)
         return node
 
     def loop(self, node: ast.Call, f: ast.Attribute) -> ast.expr:

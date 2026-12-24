@@ -1,0 +1,208 @@
+import ast
+from collections.abc import Container
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import error_at, help_only, span_of
+from typethon.lowering.dataclass_init import POST_INIT, post_init
+from typethon.lowering.lowered import Lowered, Untyped
+from typethon.middle.program import FIELD_LOCAL, UNFINISHED, field_local
+from typethon.syntax.astutil import (
+    annotated_assign,
+    called_name,
+    field_name,
+    loaded,
+    named,
+    parents_in,
+    placed,
+    sole_argument,
+    stored_attributes,
+)
+from typethon.syntax.substitution import renamed
+from typethon.syntax.walk import Transformer, copied, walk
+from typethon.validate.class_shape import INIT_RETURNS, is_field, members
+
+
+class FieldLocals(Transformer):
+    def __init__(self, receiver: str) -> None:
+        self.receiver = receiver
+        self.assigned: dict[str, ast.Attribute] = {}
+
+    def names_class(self, node: ast.Attribute) -> bool:
+        call = node.value
+        if not isinstance(call, ast.Call) or called_name(call) != "type" or node.attr != "__name__":
+            return False
+        return named(sole_argument(call), (self.receiver,))
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+        if self.names_class(node):
+            assert isinstance(node.value, ast.Call)
+            node.value.args = [loaded(UNFINISHED, node)]
+            return node
+        if not named(node.value, (self.receiver,)):
+            self.generic_visit(node)
+            return node
+        if isinstance(node.ctx, ast.Store):
+            first = self.assigned.setdefault(node.attr, node)
+            if (node.lineno, node.col_offset) < (first.lineno, first.col_offset):
+                self.assigned[node.attr] = node
+        return placed(ast.Name(field_local(node.attr), node.ctx), node)
+
+    def visit_Name(self, node: ast.Name) -> ast.expr:
+        if node.id == self.receiver:
+            raise error_at(
+                node,
+                Code.UNBOUND_VARIABLE,
+                f"`{node.id}` is used whole before `__init__` returns",
+                help_only("read its fields instead"),
+            )
+        return node
+
+    def visit_Return(self, node: ast.Return) -> ast.stmt:
+        if node.value is not None:
+            raise error_at(node.value, Code.INVALID_RETURN_TYPE, INIT_RETURNS)
+        return node
+
+
+NEW_OBJECT = FIELD_LOCAL
+
+
+class Assembled(Transformer):
+    def __init__(self, cls: str, fields: list[str], assembled: set[ast.Call], post_init: bool) -> None:
+        self.cls = cls
+        self.fields = fields
+        self.assembled = assembled
+        self.post_init = post_init
+
+    def built(self, node: ast.AST) -> ast.Call:
+        call = ast.Call(
+            func=loaded(self.cls, node), args=[loaded(field_local(f), node) for f in self.fields], keywords=[]
+        )
+        self.assembled.add(call)
+        return placed(call, node)
+
+    def visit_Return(self, node: ast.Return) -> ast.stmt | list[ast.stmt]:
+        built = self.built(node)
+        if not self.post_init:
+            node.value = built
+            return node
+        call = ast.Call(
+            func=placed(ast.Attribute(loaded(NEW_OBJECT, node), POST_INIT, ast.Load()), node), args=[], keywords=[]
+        )
+        node.value = loaded(NEW_OBJECT, node)
+        return [
+            placed(ast.Assign([placed(ast.Name(NEW_OBJECT, ast.Store()), node)], built), node),
+            placed(ast.Expr(placed(call, node)), node),
+            node,
+        ]
+
+
+def uses_whole(stmt: ast.stmt, receiver: str, methods: Container[str]) -> bool:
+    parents = parents_in(stmt)
+    for node in walk(stmt):
+        if not named(node, (receiver,)):
+            continue
+        parent = parents.get(node)
+        if isinstance(parent, ast.Call) and called_name(parent) == "type":
+            continue
+        if not isinstance(parent, ast.Attribute) or parent.attr in methods:
+            return True
+    return False
+
+
+def split_at_whole_use(cls: ast.ClassDef, init: ast.FunctionDef, receiver: str) -> list[ast.stmt]:
+    methods = {name for name in members(cls) if name != "__init__"}
+    at = next((k for k, s in enumerate(init.body) if uses_whole(s, receiver, methods)), len(init.body))
+    tail = init.body[at:]
+    init.body = init.body[:at]
+    return tail
+
+
+def finished_tail(tail: list[ast.stmt], receiver: str, known: Container[str], at: ast.AST) -> list[ast.stmt]:
+    made = [renamed(receiver, NEW_OBJECT).visit(s) for s in tail]
+    assigned = {n.attr for s in made for n in stored_attributes(s)}
+    late = [name for name in assigned if name not in known]
+    if late:
+        raise error_at(
+            tail[0],
+            Code.UNBOUND_VARIABLE,
+            f"field `self.{late[0]}` is first assigned after this statement, which uses the whole object",
+            help_only(f"assign `self.{late[0]}` before it"),
+        )
+    for node in walk(ast.Module(made, [])):
+        if isinstance(node, ast.Return) and node.value is None:
+            node.value = loaded(NEW_OBJECT, node)
+    end = placed(ast.Return(loaded(NEW_OBJECT, at)), at)
+    return [*made, end]
+
+
+def untyped_fields(
+    init: ast.FunctionDef, first: dict[str, ast.Attribute], unpacked: set[ast.Assign]
+) -> dict[str, Untyped]:
+    statements = [s for s in walk(init) if isinstance(s, ast.Assign | ast.AnnAssign)]
+    typed = {s.target.id for s in statements if isinstance(s, ast.AnnAssign) and isinstance(s.target, ast.Name)}
+    typed |= {n.id for s in unpacked for t in s.targets for n in walk(t) if isinstance(n, ast.Name)}
+    alone = {span_of(s.targets[0]) for s in statements if isinstance(s, ast.Assign) and len(s.targets) == 1}
+    return {name: Untyped(at, span_of(at) in alone) for name, at in first.items() if field_local(name) not in typed}
+
+
+def lower_constructor(cls: ast.ClassDef, init: ast.FunctionDef, lowered: Lowered) -> None:
+    receiver = init.args.args.pop(0).arg
+    tail = split_at_whole_use(cls, init, receiver)
+    locals_ = FieldLocals(receiver)
+    locals_.visit(init)
+    declared = {field_name(item): item for item in cls.body if is_field(item)}
+    fields = sorted(
+        locals_.assigned, key=lambda name: (locals_.assigned[name].lineno, locals_.assigned[name].col_offset)
+    )
+    undeclared = [name for name in fields if name not in declared]
+    if cls.decorator_list and undeclared:
+        raise error_at(
+            locals_.assigned[undeclared[0]],
+            Code.INVALID_CLASS_DEFINITION,
+            f"field `self.{undeclared[0]}` of a dataclass needs an annotation in the class body",
+            help_only("the repr and `==` that `@dataclass` writes read only the annotated fields"),
+        )
+    if cls.decorator_list:
+        fields = list(declared)
+    missing = [item for name, item in declared.items() if name not in fields]
+    if missing:
+        name = field_name(missing[0])
+        raise error_at(missing[0], Code.UNBOUND_VARIABLE, f"field `self.{name}` is not assigned in `__init__`")
+    DeclaredFields({name: item.annotation for name, item in declared.items()}).visit(init)
+    lowered.fields[cls.name] = fields
+    first = {name: locals_.assigned[name] for name in undeclared}
+    lowered.untyped[cls.name] = untyped_fields(init, first, lowered.unpacked)
+    if not tail and (not init.body or not isinstance(init.body[-1], ast.Return | ast.Raise)):
+        end = ast.Return(None, lineno=init.lineno, end_lineno=init.lineno)
+        end.col_offset, end.end_col_offset = init.col_offset + 4, init.col_offset + 4 + len(init.name)
+        init.body.append(end)
+    assembled = Assembled(cls.name, fields, lowered.assembled, post_init(cls) is not None)
+    assembled.visit(init)
+    if tail:
+        made = placed(
+            ast.Assign([placed(ast.Name(NEW_OBJECT, ast.Store()), tail[0])], assembled.built(tail[0])), tail[0]
+        )
+        init.body += [made, *finished_tail(tail, receiver, {*fields, *members(cls)}, tail[-1])]
+    init.returns = loaded("Self", init.returns or init)
+    init.decorator_list = [loaded("staticmethod", init)]
+
+
+class DeclaredFields(Transformer):
+    def __init__(self, declared: dict[str, ast.expr]) -> None:
+        self.declared = declared
+        self.seen: set[str] = set()
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.stmt:
+        self.seen.add(field_name(node))
+        return node
+
+    def visit_Assign(self, node: ast.Assign) -> ast.stmt:
+        self.generic_visit(node)
+        target = node.targets[0]
+        if not isinstance(target, ast.Name) or len(node.targets) > 1 or target.id in self.seen:
+            return node
+        field_name = target.id.removeprefix(FIELD_LOCAL)
+        if field_name == target.id or field_name not in self.declared:
+            return node
+        self.seen.add(target.id)
+        return annotated_assign(node, copied(self.declared[field_name]))

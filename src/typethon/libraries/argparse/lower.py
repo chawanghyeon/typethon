@@ -24,7 +24,7 @@ from typethon.syntax.astutil import (
     string_literal,
     visited,
 )
-from typethon.syntax.import_forms import imports_module, unfold_imports
+from typethon.syntax.import_forms import imports_module, reads_module, unfold_imports
 from typethon.syntax.scopes import bound_in, parameter_names
 from typethon.syntax.walk import Transformer, visit_items, walk
 
@@ -223,7 +223,7 @@ class Consumers(Transformer):
         return called(self.generated.dispatch[func.attr], [self.expression(func.value)], node)
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
-        if node.id == "argparse" or (isinstance(node.ctx, ast.Load) and self.lookup(node.id) is not None):
+        if reads_module(node, "argparse") or (isinstance(node.ctx, ast.Load) and self.lookup(node.id) is not None):
             raise fail(
                 node,
                 f"`{node.id}` is read when the program is compiled, so it is used only through its methods",
@@ -231,7 +231,7 @@ class Consumers(Transformer):
         return node
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
-        if isinstance(node.value, ast.Name) and node.value.id == "argparse":
+        if reads_module(node.value, "argparse"):
             return self.module_name(node)
         if node.attr in self.generated.dispatch and isinstance(node.ctx, ast.Load):
             raise fail(

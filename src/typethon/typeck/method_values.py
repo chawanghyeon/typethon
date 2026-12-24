@@ -33,7 +33,7 @@ from typethon.typeck.lineage import getter_of, method_named
 from typethon.typeck.narrowing import narrowed_type
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import visible
-from typethon.validate.syntax import BUILTINS
+from typethon.validate.builtin_names import BUILTINS
 
 RECEIVERS = (STR, BYTES, INT, FLOAT)
 BORROWED = (Kind.READ, Kind.INOUT, Kind.CAPTURE, Kind.BORROW, Kind.LOOP, Kind.VIEW, Kind.GLOBAL)

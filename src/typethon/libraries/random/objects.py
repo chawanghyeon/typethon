@@ -5,7 +5,7 @@ from typethon.libraries.random.era import ERA
 from typethon.middle.natives import built
 from typethon.middle.version import PYTHON
 from typethon.syntax.astutil import after_imports, anchor_of, imports_whole, loaded, module_import
-from typethon.syntax.import_forms import rewrites_module
+from typethon.syntax.import_forms import reads_module, rewrites_module
 from typethon.syntax.walk import Transformer
 
 CLASS = "_random_Random"
@@ -217,13 +217,13 @@ class Replaced(Transformer):
 
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
         for base in node.bases:
-            if isinstance(base, ast.Attribute) and isinstance(base.value, ast.Name) and base.value.id == "random":
+            if isinstance(base, ast.Attribute) and reads_module(base.value, "random"):
                 self.errors.unsupported(base, SUBCLASS, "hold a `random.Random` in a field")
         self.generic_visit(node)
         return node
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
-        if not (isinstance(node.value, ast.Name) and node.value.id == "random" and node.attr in MEMBERS):
+        if not (reads_module(node.value, "random") and node.attr in MEMBERS):
             self.generic_visit(node)
             return node
         if node.attr == "SystemRandom":

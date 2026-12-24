@@ -271,16 +271,6 @@ static int64_t tt_digest_now(int line) {
     return (int64_t)time(NULL);
 }
 
-static tt_bytes tt_digest_random_bytes(int64_t n, int line) {
-    if (n < 0) {
-        tt_raise(TT_VALUE_ERROR, "negative argument not allowed", line);
-        return tt_no_str();
-    }
-    tt_bytes r = tt_str_alloc(n, n);
-    tt_md_random((unsigned char *)r.ptr, (size_t)n, line);
-    return r;
-}
-
 static int64_t tt_digest_random_below(int64_t bound, int line) {
     uint64_t x = 0, span = (uint64_t)(bound > 0 ? bound : 1), limit = (UINT64_MAX / span) * span;
     if (bound <= 0) {

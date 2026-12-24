@@ -14,6 +14,7 @@ from typethon.syntax.astutil import (
     names_of,
 )
 from typethon.syntax.contracts import OWN, mode_of, written_contract
+from typethon.syntax.scopes import names_module
 from typethon.syntax.walk import walk
 
 RECEIVERS = ("self", "cls")
@@ -34,7 +35,7 @@ def steps_of(arg: ast.arg) -> tuple[type[ast.expr], ...]:
 
 def walks_from(value: ast.expr, name: str, steps: tuple[type[ast.expr], ...]) -> bool:
     return any(
-        isinstance(n, steps) and isinstance(root := access_path(n)[0], ast.Name) and root.id == name
+        isinstance(n, steps) and named(root := access_path(n)[0], (name,)) and not names_module(root)
         for n in walk(value)
     )
 
@@ -57,7 +58,7 @@ def walk_parameters(func: ast.FunctionDef, fresh: Callable[[], str]) -> None:
     for arg in [a for a in args if borrowed_parameter(a) and walking(func, a)]:
         local = f"{arg.arg}{WALKING}{fresh()}"
         for n in names_of(func.body, arg.arg):
-            n.id = local
+            n.id = n.id if names_module(n) else local
         at = func.body[0]
         given = loaded(arg.arg, at)
         held = called_method(given, ALIAS, [], at) if named(arg.annotation, ("Any",)) else given

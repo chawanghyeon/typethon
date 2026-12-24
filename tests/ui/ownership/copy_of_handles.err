@@ -1,0 +1,36 @@
+error[invalid-copy]: copying SqliteConnection raises TypeError in CPython
+  --> copy_of_handles.py:15:14
+   |
+15 |     second = copy.deepcopy(conn)
+   |              ^^^^^^^^^^^^^^^^^^^
+   = help: pass the object itself to the code that needs it
+
+error[invalid-copy]: copying list[Store] raises TypeError in CPython
+  --> copy_of_handles.py:22:14
+   |
+22 |     copied = copy.deepcopy([store])
+   |              ^^^^^^^^^^^^^^^^^^^^^^
+   = help: pass the object itself to the code that needs it
+
+error[invalid-argument-type]: a file stays in the variable `open(...)` or `with` stored it in, where its methods are called
+  --> copy_of_handles.py:28:31
+   |
+28 |         again = copy.deepcopy(f)
+   |                               ^
+   = help: read or write it where it is open, and pass the text to other functions
+
+error[invalid-copy]: copying asyncio.Lock makes one with a state of its own in CPython, and typethon has no such copy
+  --> copy_of_handles.py:35:19
+   |
+35 |     other, line = copy.deepcopy(lock), copy.deepcopy(queue)
+   |                   ^^^^^^^^^^^^^^^^^^^
+   = help: pass the object itself to the code that needs it
+
+error[invalid-async]: `asyncio.run` starts the event loop, so only the `if __name__ == "__main__":` guard calls it
+  --> copy_of_handles.py:43:5
+   |
+43 |     asyncio.run(waiting())
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `asyncio.run(main())` in the guard, and make `main` an `async def`
+
+5 errors

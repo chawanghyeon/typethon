@@ -1,6 +1,6 @@
 from typethon.libraries.asyncio import queue
 from typethon.libraries.asyncio.calls import CALLS, REFUSED, STARTS
-from typethon.libraries.asyncio.prelude import HANDLES, POP, PUSH, SYNC, SYNC_HANDLE, SYNC_NODE
+from typethon.libraries.asyncio.prelude import HANDLES, POP, PUSH, SYNC, SYNC_HANDLE, SYNC_NODE, WAITED_ON
 from typethon.libraries.asyncio.prelude import NATIVES as WAITING
 from typethon.libraries.asyncio.process_prelude import LISTENING, SPAWNING
 from typethon.libraries.asyncio.shared_locals import share_locals
@@ -11,7 +11,7 @@ from typethon.libraries.asyncio.sync import CALLS as WRITTEN
 from typethon.libraries.filesystem.library import PROCESS
 from typethon.middle.library import Derived, Header, Library, Phase, Stage
 from typethon.middle.natives import native_table
-from typethon.middle.types import ClassRules, TaskT
+from typethon.middle.types import COPY_PARTS, COPY_RAISES, ClassRules, TaskT
 
 SIGNALS, CHILDREN = "aio/signals.h", "aio/children.h"
 HEADERS = (
@@ -36,7 +36,10 @@ ASYNCIO = Library(
         **native_table(SPAWNING, (CHILDREN,)),
     },
     derived={PUSH: Derived(queue.push, queue.check_push), POP: Derived(queue.pop, queue.check_pop)},
-    class_rules=dict.fromkeys(HANDLES, ClassRules(handle=True)),
+    class_rules={
+        **dict.fromkeys(HANDLES, ClassRules(handle=True, uncopied=COPY_RAISES)),
+        **dict.fromkeys(WAITED_ON, ClassRules(handle=True, uncopied=COPY_PARTS)),
+    },
     hidden={"$sync_handle": SYNC_HANDLE, "$sync_node": SYNC_NODE},
     type_headers={SYNC_HANDLE: (SYNC,), SYNC_NODE: (SYNC,)},
     headers=HEADERS,

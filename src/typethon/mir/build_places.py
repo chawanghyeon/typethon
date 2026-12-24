@@ -5,6 +5,7 @@ from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.program import DerivedFn, Extern, FnDef, Inline, Intrinsic, Once, Rewrite, defaulted_get
 from typethon.middle.types import (
     BOOL,
+    CHANGED_KIND,
     EXCEPTION,
     INT,
     INT_MAX,
@@ -129,7 +130,7 @@ def lender(b: BodyBuilder, e: ast.expr) -> ast.Call:
 def is_stored(b: BodyBuilder, e: ast.expr) -> bool:
     prog = b.prog
     made = e in prog.fresh_subscripts or e in prog.rewrites or e in prog.value_reads or type_named(e)
-    made = made or e in prog.bound_values
+    made = made or e in prog.bound_values or e in prog.absent
     read = prog.value_reads.get(e.value) or prog.types.get(e.value) if isinstance(e, ast.Attribute) else None
     made = made or read == EXCEPTION or library_made(e, read)
     return isinstance(e, MEMBER) and not made and not enum_read(b, e)
@@ -280,6 +281,9 @@ def convert_into(b: BodyBuilder, e: ast.expr, dest: Place, steps: list[OptT | Un
     if not steps and e in b.given:
         b.push(Assign(dest, Use(moved(b.given[e], read_type(b, e))), span_of(e)))
         return
+    if not steps and e in b.prog.absent:
+        write_none(b, e, dest, b.prog.types[e], span_of(e))
+        return
     if not steps and e in b.prog.rewrites:
         rewritten(b, b.prog.rewrites[e], dest)
         return
@@ -326,12 +330,19 @@ def lent_kind(b: BodyBuilder, held: Place) -> RefKind:
 def borrow(b: BodyBuilder, value: ast.expr, held: Place, where: Span) -> None:
     if isinstance(value, ast.IfExp):
         branches(b, value, lambda branch: borrow(b, branch, held, where))
-    elif is_none(value):
-        b.push(Assign(held, Aggregate(b.locals[held.local].ty, ()), where))
+    elif is_none(value) or value in b.prog.absent:
+        write_none(b, value, held, b.locals[held.local].ty, where)
     elif b.prog.uses.get(value) is Mode.OWN:
         b.push(Assign(held, Ref(Place(hold_new(b, value, where)), lent_kind(b, held)), where))
     else:
         borrow_stored(b, value, held, where)
+
+
+def write_none(b: BodyBuilder, e: ast.expr, dest: Place, t: Type, where: Span) -> None:
+    if e in b.prog.absent:
+        still = UnaryOp("Not", Copy(place_of(b, e).project(Field("has"))), where.line)
+        b.assert_holds(still, "the value held", CHANGED_KIND, where, "RuntimeError")
+    b.push(Assign(dest, Aggregate(t, ()), where))
 
 
 def borrow_stored(b: BodyBuilder, value: ast.expr, held: Place, where: Span) -> None:

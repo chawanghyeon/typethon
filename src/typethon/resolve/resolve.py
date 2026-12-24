@@ -8,17 +8,18 @@ from typethon.middle.program import INIT, Bindings
 from typethon.syntax.astutil import (
     assigned_targets,
     assigned_value,
+    is_store,
     names_within,
     order_of,
     parents_in,
     placed,
     read_names,
 )
-from typethon.syntax.scopes import Comprehension, bound_in, bound_names, own_parameters
+from typethon.syntax.scopes import SLOT, Comprehension, bound_in, bound_names, own_parameters
 from typethon.syntax.walk import Transformer, children, copied, walk
 from typethon.validate.class_shape import Constant, constant
 from typethon.validate.function_rules import declared_global
-from typethon.validate.syntax import collected, is_store
+from typethon.validate.syntax import collected
 
 
 def stored_names(target: ast.expr) -> list[ast.Name]:
@@ -68,7 +69,7 @@ class Resolver:
         self.generic(e)
 
     def scope_Name(self, n: ast.Name) -> None:
-        key = n.id + self.fresh() if n in self.dropped else vars(n).get("slot") or self.innermost(n.id)
+        key = n.id + self.fresh() if n in self.dropped else vars(n).get(SLOT) or self.innermost(n.id)
         if key is not None:
             self.bindings.keys[n] = key
         elif is_store(n) and n.id not in self.globals:

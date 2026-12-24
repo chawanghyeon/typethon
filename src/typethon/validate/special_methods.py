@@ -31,7 +31,6 @@ ARITHMETIC = ("add", "sub", "mul", "truediv", "floordiv", "mod", "pow", "matmul"
 ADVICE = {
     "__ne__": OF_EQUAL,
     "__hash__": "leave it out, and use a tuple of the fields that tell two objects apart as the dict key or set item",
-    "__bytes__": "name it `to_bytes`, and call `x.to_bytes()` in place of `bytes(x)`",
     "__next__": "write `__iter__` as a generator that yields each item, and loop over the object",
     "__reversed__": "write a method that yields the items from the last to the first, and loop over its call",
     "__missing__": "use `collections.defaultdict`, or test `key in d` before the read",

@@ -26,7 +26,7 @@ from typethon.syntax.astutil import called, called_method, placed, source_text
 from typethon.typeck.enum_calls import enum_text
 from typethon.typeck.lineage import method_named
 from typethon.typeck.operators import held_value
-from typethon.typeck.shown import require_shown
+from typethon.typeck.shown import args_shown, require_shown
 from typethon.typeck.state import FnCtxt
 
 
@@ -119,6 +119,10 @@ def infer_JoinedStr(cx: FnCtxt, e: ast.JoinedStr, expected: Type | None, use: Mo
 def formatted(cx: FnCtxt, v: ast.FormattedValue) -> None:
     if v.conversion not in (-1, ord("s")):
         raise error_at(v, Code.INVALID_FORMAT, "an f-string field takes only the `!s` and `!r` conversions")
+    text = args_shown(cx, v.value) if v.format_spec is None and v.value not in cx.lone else None
+    if text is not None:
+        wrap_field(v, text)
+        v.conversion = ord("s")
     t = cx.enter.expr(cx, v.value, None, Mode.READ)
     if v.conversion == -1 and formatted_by_type(cx, v, t):
         return formatted(cx, v)

@@ -1,4 +1,5 @@
 import asyncio
+import sys
 
 
 class Chat:
@@ -16,7 +17,10 @@ async def main() -> None:
     server.close()
     reader, writer = await asyncio.open_connection("127.0.0.1", 80, ssl=True)
     writer.close()
-    by_hand = asyncio.StreamReader()
+    loop = asyncio.get_running_loop()
+    await loop.connect_read_pipe(asyncio.StreamReaderProtocol, sys.stdin)
+    await loop.connect_read_pipe(lambda p=None: p, sys.stdin)
+    await loop.connect_write_pipe(lambda: None, sys.stdout)
 
 
 if __name__ == "__main__":

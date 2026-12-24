@@ -15,7 +15,6 @@ from typethon.syntax.astutil import (
     LOCATED,
     assigned_name,
     attributes_in,
-    dotted_name,
     is_store,
     loaded,
     loads_from,
@@ -24,7 +23,7 @@ from typethon.syntax.astutil import (
     untaken,
     visit_arguments,
 )
-from typethon.syntax.import_forms import local_name
+from typethon.syntax.import_forms import local_name, member_path, reads_module, whole_names
 from typethon.syntax.scopes import NameMap, hide_locals
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import members
@@ -179,9 +178,9 @@ def identifiers(tree: ast.Module) -> set[str]:
 
 
 def redefined(tree: ast.Module, imports: Imports) -> list[CompileError]:
-    bound = bindings(tree)
+    bound, whole = bindings(tree), whole_names(tree)
     problems = []
-    for alias in [*imports.modules, *imports.names]:
+    for alias in [*(name for name in imports.modules if name in whole), *imports.names]:
         if alias in bound:
             message = f"`{alias}` is imported from the typethon library and cannot be defined again"
             problems.append(error_at(bound[alias], Code.NAME_CONFLICT, message, help_only("choose another name")))
@@ -306,10 +305,8 @@ class Rewriter(Transformer):
     def target(self, e: ast.expr) -> Key | None:
         if isinstance(e, ast.Name):
             return self.imports.names.get(e.id)
-        owner = dotted_name(e.value) if isinstance(e, ast.Attribute) else None
-        if isinstance(e, ast.Attribute) and owner is not None and owner in self.imports.modules:
-            return (self.imports.modules[owner], e.attr)
-        return None
+        module = self.imports.modules.get(member_path(e.value)) if isinstance(e, ast.Attribute) else None
+        return (module, e.attr) if isinstance(e, ast.Attribute) and module is not None else None
 
     def refused(self, node: ast.expr, text: str) -> ast.expr:
         self.problems.append(error_at(node, Code.UNSUPPORTED_SYNTAX, text))
@@ -358,7 +355,7 @@ class Rewriter(Transformer):
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         key = self.target(node)
-        if node.id in self.imports.modules:
+        if node.id in self.imports.modules and reads_module(node, node.id):
             self.problems.append(
                 error_at(
                     node, Code.UNRESOLVED_REFERENCE, f"`{node.id}` is a module; name what it holds, `{node.id}.NAME`"

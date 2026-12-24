@@ -109,7 +109,7 @@ def kept_apart(b: BodyBuilder, e: ast.expr, call: int) -> Operand:
 
 
 def lent_ref(b: BodyBuilder, value: ast.expr) -> Local:
-    if isinstance(value, ast.Name):
+    if isinstance(value, ast.Name) and value not in b.prog.unwrapped:
         return variable(b, value)
     return held_ref(b, value)
 

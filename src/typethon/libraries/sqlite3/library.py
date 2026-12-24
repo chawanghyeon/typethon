@@ -1,8 +1,8 @@
 from typethon.libraries.sqlite3 import calls, rows
 from typethon.libraries.sqlite3.forms import MODULE, collect_sqlite
-from typethon.libraries.sqlite3.prelude import CURSOR, NATIVES, SQLITE, H
+from typethon.libraries.sqlite3.prelude import CONNECTION, CURSOR, NATIVES, SQLITE, H
 from typethon.middle.library import Derived, Header, Library, Phase, Stage
-from typethon.middle.types import ClassRules
+from typethon.middle.types import COPY_RAISES, ClassRules
 
 SQLITE3 = Library(
     name=MODULE,
@@ -19,7 +19,10 @@ SQLITE3 = Library(
     prepare={method: calls.prepared(name) for method, name in calls.PREPARED.items()},
     type_headers={H: (SQLITE,)},
     headers=(Header(SQLITE, link=("-lsqlite3",), before=rows.error_numbers),),
-    class_rules={CURSOR: ClassRules(lends=True)},
+    class_rules={
+        CURSOR: ClassRules(lends=True, uncopied=COPY_RAISES),
+        CONNECTION: ClassRules(uncopied=COPY_RAISES),
+    },
     hidden={"$sqlite_handle": H},
     stages=(Stage(Phase.PROGRAMS, lambda tree, given: collect_sqlite(tree, given.errors, given.executable)),),
 )

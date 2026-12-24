@@ -5,6 +5,7 @@ from typethon.middle.contracts import nameable, type_advice
 from typethon.middle.program import FIELD_LOCAL, INIT, Func, ParamKind
 from typethon.middle.types import NONE, PRIMS, STR, EnumT, RefinedT, TupleT, Type
 from typethon.syntax.astutil import (
+    access_path,
     assigned_target,
     assigned_value,
     dotted_name,
@@ -16,13 +17,13 @@ from typethon.syntax.astutil import (
     tree_text,
 )
 from typethon.syntax.rebinding import outside_texts, start
-from typethon.syntax.scopes import bound_names
+from typethon.syntax.scopes import bound_names, names_module
 from typethon.syntax.walk import walk
 from typethon.typeck.lineage import PENDING, method_named
 from typethon.typeck.state import FnCtxt
 
 SHOWN = 60
-TEXT_ONLY = {("open", 1), ("open", 2), ("ord", 1), ("int", 2)}
+TEXT_ONLY = {("open", 1), ("open", 2), ("int", 2)}
 Handed = list[tuple[ast.expr, Type]]
 
 
@@ -54,7 +55,7 @@ def callee_of(cx: FnCtxt, func: Func, e: ast.Call, local: set[str]) -> Func | No
     f = e.func
     if free_name(f, local):
         return None if f.id in cx.generic_classes else cx.funcs.get(f"{f.id}.__init__" if f.id in cx.classes else f.id)
-    if not isinstance(f, ast.Attribute) or not isinstance(f.value, ast.Name):
+    if not isinstance(f, ast.Attribute) or not isinstance(f.value, ast.Name) or names_module(f.value):
         return None
     if f.value.id == receiver_of(func):
         return cx.funcs.get(f"{func.owner}.{f.attr}")
@@ -72,7 +73,8 @@ def handed_to_function(callee: Func, e: ast.Call, args: list[ast.expr]) -> Hande
 
 def handed_to_library(cx: FnCtxt, e: ast.Call, args: list[ast.expr], local: set[str]) -> Handed:
     path = dotted_name(e.func)
-    if path is None or path.partition(".")[0] in local or path in cx.funcs:
+    first = access_path(e.func)[0]
+    if path is None or (named(first, local) and not names_module(first)) or path in cx.funcs:
         return []
     if (path, len(e.args)) in TEXT_ONLY:
         return [(a, STR) for a in args[:1]]

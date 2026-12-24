@@ -470,6 +470,41 @@ static void tt_wire_connect(tt_sync *h, tt_str *host, int64_t port, int line) {
     tt_lookup_start(&d->names, host, port, 0);
 }
 
+static void tt_wire_idle(tt_sync *h, int line) { tt_wire_new(h->obj)->reads = true; }
+
+static bool tt_input_open;
+
+__attribute__((constructor)) static void tt_input_look(void) { tt_input_open = fcntl(STDIN_FILENO, F_GETFD) >= 0; }
+
+static bool tt_input_streams(void) {
+    struct stat st;
+    if (fstat(STDIN_FILENO, &st) != 0) return false;
+    return S_ISFIFO(st.st_mode) || S_ISSOCK(st.st_mode) || S_ISCHR(st.st_mode);
+}
+
+static void tt_wire_input(tt_sync *h, int line) {
+    tt_wire *w = tt_wire_of(h);
+    if (!tt_input_open) {
+        tt_raise(TT_ATTRIBUTE_ERROR, "'NoneType' object has no attribute 'fileno'", line);
+        return;
+    }
+    if (!tt_input_streams()) {
+        tt_raise(TT_VALUE_ERROR, "Pipe transport is for pipes/sockets only.", line);
+        return;
+    }
+    if (w->settled) {
+        tt_raise(TT_ASSERTION_ERROR, "Transport already set", line);
+        return;
+    }
+    int fd = fcntl(STDIN_FILENO, F_DUPFD_CLOEXEC, 3);
+    if (fd < 0) {
+        tt_raise_os(errno, NULL, line);
+        return;
+    }
+    tt_sock_nonblock(fd);
+    tt_wire_open(w, fd, true, false);
+}
+
 static bool tt_wire_is(tt_sync *h, int64_t which, int line) {
     tt_wire *w = tt_wire_of(h);
     switch (which) {

@@ -168,6 +168,26 @@ def test_no_class_declares_a_method_another_class_writes() -> None:
     assert stubs == []
 
 
+def classes_of(package: str) -> list[ast.ClassDef]:
+    trees = [ast.parse(path.read_text()) for path in MODULES if path.parent.name == package]
+    return [node for tree in trees for node in ast.walk(tree) if isinstance(node, ast.ClassDef)]
+
+
+def is_dataclass(node: ast.ClassDef) -> bool:
+    return any(ast.unparse(d).startswith("dataclass") for d in node.decorator_list)
+
+
+@pytest.mark.parametrize("package", ["typeck", "mir"])
+def test_checker_and_mir_are_functions_over_data(package: str) -> None:
+    classes = classes_of(package)
+    decorators = [(c.name, ast.unparse(d)) for c in classes for f in c.body for d in getattr(f, "decorator_list", [])]
+    assert [name for name, text in decorators if text.endswith("abstractmethod")] == []
+    plain = {c.name for c in classes if not is_dataclass(c)}
+    bases = [(c.name, ast.unparse(base).partition("[")[0]) for c in classes for base in c.bases]
+    assert classes
+    assert [(name, base) for name, base in bases if base in plain or base == "ABC"] == []
+
+
 @pytest.mark.parametrize("doc", DOCS, ids=lambda p: str(p.relative_to(ROOT)))
 def test_paths_named_in_docs_exist(doc: Path) -> None:
     named = {m for m in REPO_PATH.findall(doc.read_text()) if not re.search(r"[A-Z]{2,}", m)}

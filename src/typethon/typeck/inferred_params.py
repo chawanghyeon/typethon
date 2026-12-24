@@ -17,7 +17,7 @@ from typethon.diagnostics.errors import (
     written_after,
     written_result,
 )
-from typethon.lowering.lower import Untyped
+from typethon.lowering.lowered import Untyped
 from typethon.middle.contracts import nameable, type_advice, type_fix
 from typethon.middle.program import Class, Func, Param, shown_name
 from typethon.middle.types import NONE, PRIMS, CoroT, LitT, Mode, OptT, Type, show

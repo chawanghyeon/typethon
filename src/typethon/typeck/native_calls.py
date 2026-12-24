@@ -9,6 +9,7 @@ from typethon.middle.natives import COPIED, COUNTED, PREFIX, lookup
 from typethon.middle.program import DerivedFn, Func, Inline, Intrinsic, Once
 from typethon.middle.types import BOOL, INT, JSONV, Mode, OpaqueT, ParamT, Type, of_any_length, parted, parts_of, show
 from typethon.syntax.astutil import access_path, calls_hidden, dotted_name, int_literal, loaded
+from typethon.syntax.scopes import names_module
 from typethon.typeck.annotations import resolve, written_type, wrong_count
 from typethon.typeck.any_conversions import freeze, json_objects, kept_alone, result_of
 from typethon.typeck.arguments import (
@@ -196,13 +197,17 @@ def names_variable(cx: FnCtxt, f: ast.Attribute) -> bool:
     return name in cx.current().vars or name in cx.partial or name in cx.poisoned
 
 
+def names_other(cx: FnCtxt, f: ast.Attribute, root: str) -> bool:
+    if names_module(access_path(f)[0]):
+        return False
+    known = (cx.classes, cx.funcs, cx.enums, cx.module.constants, cx.module.brought)
+    return any(root in names for names in known) or names_variable(cx, f)
+
+
 def module_path(cx: FnCtxt, f: ast.Attribute) -> str | None:
     path = dotted_name(f)
     root = "" if path is None else path.partition(".")[0]
-    known = (cx.classes, cx.funcs, cx.enums, cx.module.constants, cx.module.brought)
-    if root not in cx.libraries.whole or any(root in names for names in known) or names_variable(cx, f):
-        return None
-    return path
+    return None if root not in cx.libraries.whole or names_other(cx, f, root) else path
 
 
 def module_value(cx: FnCtxt, e: ast.expr) -> None:

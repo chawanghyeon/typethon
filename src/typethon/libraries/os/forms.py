@@ -21,7 +21,7 @@ from typethon.syntax.astutil import (
     plain_names,
     replaced_in,
 )
-from typethon.syntax.import_forms import imports_module, reads_member, rewrites_module
+from typethon.syntax.import_forms import imports_module, reads_member, reads_module, rewrites_module
 from typethon.syntax.walk import Transformer
 
 MODULE = "os"
@@ -36,7 +36,10 @@ ENVIRON = "environ"
 READERS = ("items", "keys", "values")
 COPIED = ("len", "list", "sorted")
 ENVIRON_ADVICE = "write `dict(os.environ)`, which copies it"
-PATH_FUNCTIONS = ("normpath", "abspath", "realpath", "relpath", "commonpath", "expanduser")
+PATH_FUNCTIONS = (
+    *("normpath", "abspath", "realpath", "relpath"),
+    *("commonpath", "commonprefix", "expanduser", "expandvars"),
+)
 PREFIX = "_os_"
 PRUNED = "Walk"
 NO_NAMES = f"{PREFIX}no_names"
@@ -127,6 +130,41 @@ def _os_path_commonpath(paths: list[str]) -> str:
             k += 1
         same = k
     return ("/" if rooted else "") + "/".join(split[0][:same])
+""",
+    "commonprefix": """
+def _os_path_commonprefix(m: list[str]) -> str:
+    if len(m) == 0:
+        return ""
+    low, high = min(m), max(m)
+    same = 0
+    while same < len(low) and same < len(high) and low[same] == high[same]:
+        same += 1
+    return low[:same]
+""",
+    "expandvars": """
+def _os_path_variable(path: str, at: int) -> int:
+    if at < len(path) and path[at] == "{":
+        return path.find("}", at) + 1
+    end = at
+    while end < len(path) and path[end].isascii() and (path[end].isalnum() or path[end] == "_"):
+        end += 1
+    return end if end > at else 0
+
+
+def _os_path_expandvars(path: str) -> str:
+    parts: list[str] = []
+    at = 0
+    while at < len(path):
+        end = _os_path_variable(path, at + 1) if path[at] == "$" else 0
+        if end == 0:
+            parts.append(path[at])
+            at += 1
+            continue
+        name = path[at + 1 : end]
+        value = os.getenv(name[1:-1] if name.startswith("{") else name)
+        parts.append(path[at:end] if value is None else value)
+        at = end
+    return "".join(parts)
 """,
     "realpath": """
 def _os_path_entered(base: str, name: str, links: inout[dict[str, str]]) -> str:
@@ -319,7 +357,7 @@ REBOUND_ADVICE = "write `{0}[:] = ...` to prune the walk, or give the new list a
 
 def iterating(e: ast.expr) -> str | None:
     func = e.func if isinstance(e, ast.Call) else None
-    if isinstance(func, ast.Attribute) and named(func.value, (MODULE,)) and func.attr in LOOPED:
+    if isinstance(func, ast.Attribute) and reads_module(func.value, MODULE) and func.attr in LOOPED:
         return func.attr
     return None
 
@@ -500,7 +538,7 @@ class OsForms(Transformer):
         if node.attr in PATH_FUNCTIONS and reads_member(node.value, MODULE, PATH):
             self.use(node.attr)
             return loaded(f"{PREFIX}{PATH}_{node.attr}", node)
-        if not named(node.value, (MODULE,)) or node.attr not in MEMBERS:
+        if not reads_module(node.value, MODULE) or node.attr not in MEMBERS:
             self.generic_visit(node)
             return node
         if node.attr in LOOPED:

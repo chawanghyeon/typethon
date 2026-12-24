@@ -1,17 +1,20 @@
 import ast
 from collections.abc import Container
+from functools import reduce
 
 from typethon.diagnostics.errors import CompileError
 from typethon.middle.types import JSONV, OptT, Type, UnionT
-from typethon.syntax.astutil import assigned_target, endless, names_within, without_names
-from typethon.typeck.conditions import ASSIGNED, common, narrowing
+from typethon.syntax.astutil import assigned_target, endless, leaves, names_within, without_names
+from typethon.typeck.conditions import ASSIGNED, common, either, narrowing
 from typethon.typeck.inferred_params import learn_later_calls
 from typethon.typeck.narrowing import kill_assigned, narrow, path_key, same_value, stable_keys, verify_stable
 from typethon.typeck.never_returns import recover
 from typethon.typeck.state import FnCtxt, LoopExits, Narrowed
 
 
-def check_loop(cx: FnCtxt, body: list[ast.stmt], names: Narrowed | None = None) -> LoopExits:
+def check_loop(
+    cx: FnCtxt, body: list[ast.stmt], names: Narrowed | None = None, assumed: Narrowed | None = None
+) -> LoopExits:
     stable = stable_keys(cx, body)
     kill_assigned(cx, body, lent=True)
     cx.loops += 1
@@ -19,7 +22,7 @@ def check_loop(cx: FnCtxt, body: list[ast.stmt], names: Narrowed | None = None) 
     end = narrowed_block(cx, body, names or {})
     exits = cx.exits.pop()
     cx.loops -= 1
-    verify_stable(cx, body, stable, [end, *exits.continues, *exits.breaks])
+    verify_stable(cx, body, {**(assumed or {}), **stable}, [end, *exits.continues, *exits.breaks])
     narrow(cx, stable)
     return exits
 
@@ -92,7 +95,7 @@ def narrow_stored(cx: FnCtxt, s: ast.Assign | ast.AnnAssign) -> None:
     if declared == JSONV:
         narrow(cx, same_value(cx, key, value))
         return
-    got = cx.types.get(value)
+    got = reduce(either, map(cx.types.get, leaves(value)))
     if got is not None and got in members(declared):
         narrow(cx, {key: got, f"{key}{ASSIGNED}": got})
 

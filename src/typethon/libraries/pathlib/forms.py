@@ -1,7 +1,8 @@
 import ast
 
-from typethon.syntax.astutil import called, write_as
+from typethon.syntax.astutil import called, named, write_as
 from typethon.syntax.import_forms import imports_module
+from typethon.syntax.imports import imports_in
 from typethon.syntax.walk import Transformer, walk
 
 MODULE = "pathlib"
@@ -13,11 +14,15 @@ def defines_open(tree: ast.Module) -> bool:
 
 
 class OpenedPaths(Transformer):
+    def __init__(self, modules: set[str]) -> None:
+        self.modules = modules
+
     def visit_Call(self, node: ast.Call) -> ast.Call:
         self.generic_visit(node)
-        if not isinstance(node.func, ast.Attribute) or node.func.attr != OPEN:
+        f = node.func
+        if not isinstance(f, ast.Attribute) or f.attr != OPEN or named(f.value, self.modules):
             return node
-        made = called(OPEN, [node.func.value, *node.args], node)
+        made = called(OPEN, [f.value, *node.args], node)
         made.keywords = node.keywords
         write_as(made, node)
         return made
@@ -25,4 +30,4 @@ class OpenedPaths(Transformer):
 
 def lower_paths(tree: ast.Module) -> None:
     if imports_module(tree, MODULE) and not defines_open(tree):
-        OpenedPaths().visit(tree)
+        OpenedPaths({i.local for i in imports_in(tree) if i.whole}).visit(tree)

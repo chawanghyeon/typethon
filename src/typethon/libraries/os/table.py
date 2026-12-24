@@ -1,16 +1,19 @@
+import os
 from dataclasses import replace
 
 from typethon.codegen.c_types import ctype, mangle
 from typethon.libraries.entries import Entry, arg, entry
 from typethon.libraries.filesystem.library import FILES
 from typethon.middle.library import ConstantValue
-from typethon.middle.types import BOOL, FLOAT, INT, NEVER, NONE, STR, ListT, OptT, TupleT
+from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NEVER, NONE, STR, ListT, OptT, TupleT
 
 KEY = arg("key", STR)
 PATH = arg("path", STR)
 FILENAME = arg("filename", STR)
 SRC = arg("src", STR)
 DST = arg("dst", STR)
+FD = arg("fd", INT)
+TIMES = OptT(TupleT((FLOAT, FLOAT)))
 RENAME = "tt_fs_rename({0}, {1}, {line})"
 
 
@@ -64,6 +67,22 @@ def split() -> str:
     )
 
 
+def cpu_count() -> str:
+    optional = ctype(OptT(INT))
+    return (
+        f"static {optional} tt_os_cpu_count(void) {{\n"
+        "    long n = sysconf(_SC_NPROCESSORS_ONLN);\n"
+        f"    return n > 0 ? tt_some_{mangle(OptT(INT))}(n) : ({optional}){{0}};\n}}"
+    )
+
+
+def utime() -> str:
+    return (
+        f"static void tt_os_utime(tt_str *path, {ctype(TIMES)} times, int line) {{\n"
+        "    tt_fs_utime(path, times.has, times.has ? times.val.f0 : 0, times.has ? times.val.f1 : 0, line);\n}"
+    )
+
+
 TABLE = {
     "os.getenv": replace(entry(OptT(STR), "tt_os_getenv({0})", KEY), helper=getenv),
     "os.getenv/2": entry(STR, "tt_os_getenv_or({0}, {1})", KEY, arg("default", STR)),
@@ -73,7 +92,35 @@ TABLE = {
     "os.environ.$has": entry(BOOL, "(tt_env_lookup({0}) != NULL)", KEY, label="`in os.environ`"),
     "os._exit": entry(NEVER, "tt_os_exit({0}, {line})", arg("status", INT)),
     "os.abort": entry(NEVER, "abort()"),
-    "os.getpid": entry(INT, "(int64_t)getpid()"),
+    **{
+        f"os.{name}": entry(INT, f"(int64_t){name}()")
+        for name in ("getpid", "getppid", "getpgrp", "getuid", "geteuid", "getgid", "getegid")
+    },
+    **{
+        f"os.{name}": with_files(entry(INT, f"tt_fs_known({name}((pid_t){{0}}), {{line}})", arg("pid", INT)))
+        for name in ("getpgid", "getsid")
+    },
+    "os.setsid": with_files(entry(NONE, "tt_fs_known(setsid(), {line})")),
+    "os.umask": entry(INT, "(int64_t)umask((mode_t){0})", arg("mask", INT)),
+    "os.cpu_count": replace(entry(OptT(INT), "tt_os_cpu_count()"), helper=cpu_count),
+    "os.urandom": entry(BYTES, "tt_random_bytes({0}, {line})", arg("size", INT)),
+    "os.strerror": entry(STR, "tt_cstr_str(strerror((int){0}))", arg("code", INT)),
+    "os.open": with_files(
+        entry(INT, "tt_fs_open({0}, {1}, {2}, {line})", PATH, arg("flags", INT), arg("mode", INT, default="511"))
+    ),
+    "os.read": with_files(entry(BYTES, "tt_fs_read({0}, {1}, {line})", FD, arg("length", INT))),
+    "os.write": with_files(entry(INT, "tt_fs_write({0}, {1}, {line})", FD, arg("data", BYTES))),
+    "os.close": with_files(entry(NONE, "tt_fs_known(close((int){0}), {line})", FD)),
+    "os.fsync": with_files(entry(NONE, "tt_fs_known(fsync((int){0}), {line})", FD)),
+    "os.isatty": entry(BOOL, "(isatty((int){0}) == 1)", FD),
+    "os.access": with_files(entry(BOOL, "tt_fs_access({0}, {1}, {line})", PATH, arg("mode", INT))),
+    "os.chdir": with_files(entry(NONE, "tt_fs_chdir({0}, {line})", PATH)),
+    "os.truncate": with_files(entry(NONE, "tt_fs_truncate({0}, {1}, {line})", PATH, arg("length", INT))),
+    "os.utime": replace(
+        entry(NONE, "tt_os_utime({0}, {1}, {line})", PATH, arg("times", TIMES, default="None")),
+        helper=utime,
+        includes=(FILES,),
+    ),
     "os.kill": entry(NONE, "tt_os_kill({0}, {1}, {line})", arg("pid", INT), arg("signal", INT)),
     "os.killpg": entry(NONE, "tt_os_killpg({0}, {1}, {line})", arg("pgid", INT), arg("signal", INT)),
     "os.getcwd": entry(STR, "tt_os_getcwd({line})"),
@@ -94,6 +141,7 @@ TABLE = {
     "os.unlink": entry(NONE, "tt_os_remove({0}, {line})", PATH),
     "os.rename": with_files(entry(NONE, RENAME, SRC, DST)),
     "os.replace": with_files(entry(NONE, RENAME, SRC, DST)),
+    "os.link": with_files(entry(NONE, "tt_fs_link({0}, {1}, {line})", SRC, DST)),
     "os.symlink": with_files(entry(NONE, "tt_fs_symlink({0}, {1}, {line})", SRC, DST)),
     "os.readlink": with_files(entry(STR, "tt_fs_readlink({0}, {line})", PATH)),
     "os.path.islink": entry(BOOL, "tt_path_stat({0}, S_IFLNK)", PATH),
@@ -106,6 +154,7 @@ TABLE = {
     "os.path.dirname": entry(STR, "tt_path_dirname({0})", arg("p", STR)),
     "os.path.splitext": replace(entry(TupleT((STR, STR)), "tt_os_splitext({0})", arg("p", STR)), helper=splitext),
     "os.path.split": replace(entry(TupleT((STR, STR)), "tt_os_split({0})", arg("p", STR)), helper=split),
+    "os.path.normcase": entry(STR, "tt_copy_str({0})", arg("s", STR)),
     "os.path.isabs": entry(BOOL, "tt_path_isabs({0})", arg("s", STR)),
     "os.path.lexists": entry(BOOL, "tt_path_stat({0}, TT_ANY_LINK)", PATH),
     "os.path.getsize": with_files(entry(INT, "tt_fs_size({0}, {line})", FILENAME)),
@@ -114,6 +163,12 @@ TABLE = {
     "os.path.getctime": with_files(entry(FLOAT, "tt_fs_time({0}, 11, {line})", FILENAME)),
     "os.path.samefile": with_files(entry(BOOL, "tt_fs_samefile({0}, {1}, {line})", arg("f1", STR), arg("f2", STR))),
 }
+PLATFORM = (
+    *("F_OK", "R_OK", "W_OK", "X_OK"),
+    *("O_RDONLY", "O_WRONLY", "O_RDWR", "O_APPEND", "O_CREAT", "O_EXCL", "O_TRUNC", "O_NONBLOCK", "O_SYNC"),
+    *("EX_OK", "EX_USAGE", "EX_DATAERR", "EX_NOINPUT", "EX_UNAVAILABLE", "EX_SOFTWARE", "EX_OSERR", "EX_IOERR"),
+    *("EX_TEMPFAIL", "EX_NOPERM", "EX_CONFIG"),
+)
 CONSTANTS: dict[str, ConstantValue] = {
     "os.sep": "/",
     "os.name": "posix",
@@ -132,4 +187,5 @@ CONSTANTS: dict[str, ConstantValue] = {
     "os.SEEK_SET": 0,
     "os.SEEK_CUR": 1,
     "os.SEEK_END": 2,
+    **{f"os.{name}": getattr(os, name) for name in PLATFORM},
 }

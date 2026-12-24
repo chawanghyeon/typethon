@@ -1,0 +1,283 @@
+import ast
+from collections.abc import Callable, Container
+from typing import TypeGuard
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import CompileError, error_at, help_only
+from typethon.lowering.unpacking import ItemRewriter, JoinedLoops, Reads
+from typethon.middle.format_spec import wrap_field
+from typethon.middle.program import Taken, Taking, taken_from
+from typethon.syntax.astutil import (
+    as_list,
+    called,
+    called_name,
+    is_method,
+    loaded,
+    named,
+    placed,
+    source_text,
+    starred,
+    store_name,
+    whole,
+    write_as,
+)
+from typethon.syntax.comprehensions import each_of, items_written
+from typethon.syntax.walk import Transformer, walk
+
+LOOP_ONLY = ("range", "enumerate", "zip", "reversed")
+DICT_VIEWS = ("items", "keys", "values")
+CONSUMERS = ("sorted", "set", "frozenset", "sum", "min", "max", "any", "all")
+STOPPING = ("any", "all")
+KEY_CONSUMERS = ("list", "tuple", "sorted", "set", "frozenset")
+SHARED_DISPLAYS = (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp)
+FRESH_PARTS = (*SHARED_DISPLAYS, ast.BinOp, ast.Slice)
+
+
+def consumed(node: ast.Call) -> Taking:
+    if not any(kw.arg == "key" for kw in node.keywords):
+        return Taking.READS
+    return Taking.LISTS if named(node.func, ("sorted",)) else Taking.HANDS_OUT
+
+
+def is_fromkeys(e: ast.expr) -> TypeGuard[ast.Call]:
+    return (
+        isinstance(e, ast.Call)
+        and isinstance(e.func, ast.Attribute)
+        and e.func.attr == "fromkeys"
+        and named(e.func.value, ("dict",))
+        and not e.keywords
+    )
+
+
+def one_for_all(value: ast.AST) -> CompileError:
+    return error_at(
+        value,
+        Code.SHARED_REFERENCE,
+        "`dict.fromkeys` stores the same object under every key in CPython",
+        help_only("write the comprehension `{k: ... for k in xs}`, which builds one for each key"),
+    )
+
+
+def fromkeys_value(node: ast.Call) -> ast.expr:
+    if len(node.args) == 1:
+        raise error_at(
+            node,
+            Code.UNSUPPORTED_SYNTAX,
+            "`dict.fromkeys(xs)` makes a dict whose values are all None, and a dict holds no None values",
+            help_only("write `list(dict.fromkeys(xs))` to drop duplicates, or `{k: True for k in xs}`"),
+        )
+    if len(node.args) != 2:
+        raise error_at(node, Code.INVALID_ARGUMENTS, f"`fromkeys` takes 1 or 2 arguments, got {len(node.args)}")
+    value = node.args[1]
+    if isinstance(value, SHARED_DISPLAYS):
+        raise one_for_all(value)
+    return value
+
+
+def loop_only(e: ast.expr) -> bool:
+    if not isinstance(e, ast.Call):
+        return False
+    if isinstance(e.func, ast.Attribute):
+        return e.func.attr in DICT_VIEWS and not e.args
+    return named(e.func, LOOP_ONLY)
+
+
+def width(e: ast.expr) -> int:
+    if not isinstance(e, ast.Call):
+        return 1
+    if named(e.func, ("zip",)):
+        return len(e.args)
+    pairs = named(e.func, ("enumerate",)) or is_method(e, "items")
+    return 2 if pairs and loop_only(e) else 1
+
+
+def bound_names(
+    source: ast.expr, count: int, fresh: Callable[[], str], taken: dict[str, Taken], by: Taken
+) -> tuple[ast.comprehension, list[ast.expr]]:
+    names = [f"$v{fresh()}" for _ in range(count)]
+    taken.update(dict.fromkeys(names, by))
+    stored: list[ast.expr] = [store_name(n, source) for n in names]
+    target = stored[0] if count == 1 else placed(ast.Tuple(stored, ast.Store()), source)
+    return ast.comprehension(target, source, [], 0), [loaded(n, source) for n in names]
+
+
+def items_of(source: ast.expr, fresh: Callable[[], str], taken: dict[str, Taken], by: Taken) -> ast.ListComp:
+    generator, loads = bound_names(source, width(source), fresh, taken, by)
+    loops = JoinedLoops(fresh, taken).generators(generator)
+    return placed(ast.ListComp(whole(loads, source), loops), source)
+
+
+def entries_of(source: ast.expr, fresh: Callable[[], str], taken: dict[str, Taken], by: Taken) -> ast.DictComp:
+    if isinstance(source, ast.GeneratorExp) and isinstance(source.elt, ast.Tuple) and len(source.elt.elts) == 2:
+        return ast.DictComp(*source.elt.elts, source.generators)
+    if isinstance(source, ast.GeneratorExp):
+        pair = placed(ast.List([source.elt], ast.Load()), source.elt)
+        generator, (key, value) = bound_names(pair, 2, fresh, taken, by)
+        return ast.DictComp(key, value, [*source.generators, generator])
+    generator, (key, value) = bound_names(source, 2, fresh, taken, by)
+    return ast.DictComp(key, value, JoinedLoops(fresh, taken).generators(generator))
+
+
+def text_of(value: ast.expr, node: ast.AST) -> ast.expr:
+    return placed(ast.Call(loaded("str", node), [value], []), node)
+
+
+class IterableRewriter(ItemRewriter):
+    def __init__(
+        self, fresh: Callable[[], str], taken: dict[str, Taken], yielding: Container[str], reads: Reads
+    ) -> None:
+        super().__init__(fresh, taken, reads)
+        self.yielding = yielding
+
+    def iterated(self, e: ast.expr) -> bool:
+        if not isinstance(e, ast.Call):
+            return False
+        f = e.func
+        return loop_only(e) or named(f, self.yielding) or (isinstance(f, ast.Attribute) and f.attr in self.yielding)
+
+    def visit_FormattedValue(self, node: ast.FormattedValue) -> ast.FormattedValue:
+        self.generic_visit(node)
+        if node.conversion == ord("r"):
+            call = ast.Call(func=loaded("repr", node.value), args=[node.value], keywords=[])
+            wrap_field(node, placed(call, node.value))
+            node.conversion = -1
+        return node
+
+    def fromkeys(self, node: ast.Call, value: ast.expr) -> ast.DictComp:
+        by = taken_from(node, node.args[0], Taking.READS)
+        first, value = self.worked_out(node, value) if self.made_once(value) else ([], value)
+        source = items_written(node.args[0])
+        generator, (key,) = bound_names(source, 1, self.fresh, self.taken, by)
+        loops = JoinedLoops(self.fresh, self.taken).generators(generator)
+        return placed(ast.DictComp(key, value, [*first, *loops]), node)
+
+    def made_once(self, value: ast.expr) -> bool:
+        return not self.reads.settled(value) or any(isinstance(n, FRESH_PARTS) for n in walk(value))
+
+    def worked_out(self, node: ast.Call, value: ast.expr) -> tuple[list[ast.comprehension], ast.expr]:
+        first: list[ast.comprehension] = []
+        if not self.reads.settled(value):
+            node.args[0] = self.held(node.args[0], node, first)
+        loop, (kept,) = self.once(value, taken_from(value, value, Taking.EVERY_KEY))
+        return [*first, loop], kept
+
+    def once(self, e: ast.expr, by: Taken) -> tuple[ast.comprehension, list[ast.expr]]:
+        return bound_names(placed(ast.List([e], ast.Load()), e), 1, self.fresh, self.taken, by)
+
+    def held(self, e: ast.expr, node: ast.Call, first: list[ast.comprehension]) -> ast.expr:
+        if self.unmoved(e):
+            return e
+        if isinstance(e, ast.GeneratorExp):
+            e.generators[0].iter = self.held(e.generators[0].iter, node, first)
+            return e
+        if isinstance(e, ast.Call) and self.iterated(e):
+            if isinstance(e.func, ast.Attribute):
+                e.func.value = self.held(e.func.value, node, first)
+            e.args = [self.held(a, node, first) for a in e.args]
+            for keyword in e.keywords:
+                keyword.value = self.held(keyword.value, node, first)
+            return e
+        loop, (kept,) = self.once(e, taken_from(node, e, Taking.READS))
+        first.append(loop)
+        return kept
+
+    def unmoved(self, e: ast.expr) -> bool:
+        return self.reads.settled(e) and not any(isinstance(n, ast.BinOp | ast.Slice) for n in walk(e))
+
+    def visit_Tuple(self, node: ast.Tuple) -> ast.expr:
+        self.generic_visit(node)
+        if not isinstance(node.ctx, ast.Load) or not starred(node.elts):
+            return node
+        items = as_list(node)
+        call = called("tuple", [items], node)
+        write_as(call, node)
+        return call
+
+    def shown(self, arg: ast.expr) -> ast.expr:
+        if not isinstance(arg, ast.Starred):
+            return text_of(arg, arg)
+        name = f"$p{self.fresh()}"
+        each = each_of(name, arg.value, arg)
+        return placed(ast.Starred(placed(ast.ListComp(text_of(loaded(name, arg), arg), [each]), arg), ast.Load()), arg)
+
+    def printed(self, node: ast.Call) -> ast.Call:
+        sep = next((kw.value for kw in node.keywords if kw.arg == "sep"), placed(ast.Constant(" "), node))
+        shown = placed(ast.List([self.shown(a) for a in node.args], ast.Load()), node)
+        joined = placed(ast.Call(placed(ast.Attribute(sep, "join", ast.Load()), node), [shown], []), node)
+        node.args.clear()
+        node.args.append(joined)
+        node.keywords = [kw for kw in node.keywords if kw.arg != "sep"]
+        return node
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        if named(node.func, KEY_CONSUMERS) and len(node.args) == 1 and is_fromkeys(node.args[0]):
+            inner = node.args[0]
+            if len(inner.args) == 1:
+                node.args[0] = self.fromkeys(inner, placed(ast.Constant(True), inner))
+        self.generic_visit(node)
+        if is_fromkeys(node):
+            return self.fromkeys(node, fromkeys_value(node))
+        if named(node.func, ("print",)) and starred(node.args):
+            return self.printed(node)
+        if named(node.func, ("list", "tuple")) and len(node.args) == 1 and not node.keywords:
+            comp = self.listed_items(node)
+            if named(node.func, ("tuple",)):
+                node.args[0] = comp
+                return node
+            return comp
+        if named(node.func, ("dict",)) and len(node.args) <= 1 and (node.args or node.keywords):
+            return self.table(node)
+        if isinstance(node.func, ast.Attribute) and len(node.args) == 1:
+            node.args[0] = self.handed(node, node.func.attr)
+        if named(node.func, CONSUMERS) and node.args and self.iterated(node.args[0]):
+            by = taken_from(node, node.args[0], consumed(node))
+            items = items_of(node.args[0], self.fresh, self.taken, by)
+            stops = named(node.func, STOPPING) and not loop_only(node.args[0])
+            node.args[0] = placed(ast.GeneratorExp(items.elt, items.generators), items) if stops else items
+        return node
+
+    def table(self, node: ast.Call) -> ast.expr:
+        whole = [
+            placed(entries_of(source, self.fresh, self.taken, taken_from(node, source, Taking.DICTS)), node)
+            for source in node.args
+        ]
+        if not node.keywords:
+            return whole[0]
+        if len(node.keywords) > 1 and any(kw.arg is None for kw in node.keywords):
+            advice = 'write a display, as `{**d, "key": value}`, which keeps the last value of a key given twice'
+            raise error_at(node, Code.UNSUPPORTED_SYNTAX, "`dict` takes one `**` or named keywords", help_only(advice))
+        names = [None if kw.arg is None else placed(ast.Constant(kw.arg), kw) for kw in node.keywords]
+        return placed(ast.Dict([*(None for _ in whole), *names], [*whole, *(kw.value for kw in node.keywords)]), node)
+
+    def handed(self, node: ast.Call, method: str) -> ast.expr:
+        arg = node.args[0]
+        if method == "join" and called_name(arg) == "reversed":
+            return items_of(arg, self.fresh, self.taken, taken_from(node, arg, Taking.READS))
+        return self.extended(node) if method == "extend" else arg
+
+    def extended(self, node: ast.Call) -> ast.expr:
+        arg = node.args[0]
+        if self.iterated(arg):
+            return placed(items_of(arg, self.fresh, self.taken, taken_from(node, arg, Taking.HANDS_OUT)), arg)
+        return items_written(arg)
+
+    def listed_items(self, node: ast.Call) -> ast.ListComp:
+        arg = node.args[0]
+        if isinstance(arg, ast.GeneratorExp):
+            return placed(ast.ListComp(arg.elt, arg.generators), node)
+        return placed(items_of(arg, self.fresh, self.taken, taken_from(node, arg, Taking.LISTS)), node)
+
+
+class YieldFromRewriter(Transformer):
+    def __init__(self, fresh: Callable[[], str], taken: dict[str, Taken]) -> None:
+        self.fresh = fresh
+        self.taken = taken
+
+    def visit_Expr(self, node: ast.Expr) -> ast.stmt:
+        if not isinstance(node.value, ast.YieldFrom):
+            return node
+        source = node.value.value
+        by = Taken(node.value, f"yield from {source_text(source)}", source_text(source), Taking.HANDS_OUT)
+        generator, (item,) = bound_names(source, 1, self.fresh, self.taken, by)
+        body = placed(ast.Expr(placed(ast.Yield(item), node.value)), node)
+        return placed(ast.For(generator.target, source, [body], []), node)

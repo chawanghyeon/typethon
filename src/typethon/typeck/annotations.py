@@ -67,9 +67,10 @@ from typethon.syntax.scopes import NameMap
 from typethon.syntax.walk import copied, walk
 from typethon.typeck.lineage import class_type
 from typethon.typeck.state import FnCtxt
+from typethon.validate.builtin_names import undefined
 from typethon.validate.class_shape import final_type, is_field
+from typethon.validate.constant_shape import is_frozen_call, validate_constant_shape
 from typethon.validate.imports import NO_RETURN, UNTYPED, misplaced_no_return, untyped_error
-from typethon.validate.syntax import is_frozen_call, undefined, validate_constant_shape
 
 BARE_CONTAINERS: dict[str, Type] = {"dict": DictT(STR, JSONV), "list": ListT(JSONV)}
 CONTRACT_PLACE = ("the whole type of a parameter", "the whole result of a function")

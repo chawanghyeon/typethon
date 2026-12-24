@@ -122,13 +122,15 @@ static bool tt_fs_same(tt_str *a, tt_str *b, int line) {
     return same;
 }
 
-static bool tt_fs_executable(tt_str *path, int line) {
+static bool tt_fs_access(tt_str *path, int64_t mode, int line) {
     char *c = tt_fs_cstr(path, line);
     if (!c) return false;
-    bool ok = access(c, X_OK) == 0;
+    bool ok = access(c, (int)mode) == 0;
     tt_free(c);
     return ok;
 }
+
+static bool tt_fs_executable(tt_str *path, int line) { return tt_fs_access(path, X_OK, line); }
 
 static tt_str tt_fs_getcwd(int line) {
     char buf[4096];
@@ -239,11 +241,11 @@ static void tt_fs_chmod(tt_str *path, int64_t mode, int line) {
     tt_fs_check(r, err, path, line);
 }
 
-static void tt_fs_rename(tt_str *from, tt_str *to, int line) {
+static void tt_fs_paired(int (*call)(const char *, const char *), tt_str *from, tt_str *to, int line) {
     char *a = tt_fs_cstr(from, line);
     char *b = tt_fs_second(a, to, line);
     if (a && b) {
-        int r = rename(a, b);
+        int r = call(a, b);
         int err = errno;
         if (r != 0) tt_raise_os_paths(err, from, to, line);
     }
@@ -251,16 +253,94 @@ static void tt_fs_rename(tt_str *from, tt_str *to, int line) {
     tt_free(b);
 }
 
-static void tt_fs_symlink(tt_str *target, tt_str *link, int line) {
-    char *a = tt_fs_cstr(target, line);
-    char *b = a ? tt_fs_cstr(link, line) : NULL;
-    if (a && b) {
-        int r = symlink(a, b);
-        int err = errno;
-        if (r != 0) tt_raise_os_paths(err, target, link, line);
+static void tt_fs_rename(tt_str *from, tt_str *to, int line) { tt_fs_paired(rename, from, to, line); }
+
+static void tt_fs_symlink(tt_str *target, tt_str *name, int line) { tt_fs_paired(symlink, target, name, line); }
+
+static void tt_fs_link(tt_str *target, tt_str *name, int line) { tt_fs_paired(link, target, name, line); }
+
+static void tt_fs_chdir(tt_str *path, int line) {
+    char *c = tt_fs_cstr(path, line);
+    if (!c) return;
+    int r = chdir(c);
+    int err = errno;
+    tt_free(c);
+    tt_fs_check(r, err, path, line);
+}
+
+static void tt_fs_truncate(tt_str *path, int64_t length, int line) {
+    char *c = tt_fs_cstr(path, line);
+    if (!c) return;
+    int r = truncate(c, (off_t)length);
+    int err = errno;
+    tt_free(c);
+    tt_fs_check(r, err, path, line);
+}
+
+static const char *const tt_fs_no_time = "Invalid value NaN (not a number)";
+static const char *const tt_fs_far_time = "timestamp out of range for platform time_t";
+
+static struct timespec tt_fs_instant(double at, int line) {
+    double whole = 0, nanos = floor(modf(at, &whole) * 1e9);
+    if (nanos < 0) {
+        nanos += 1e9;
+        whole -= 1;
     }
-    tt_free(a);
-    tt_free(b);
+    if (whole > -9.2e18 && whole < 9.2e18) return (struct timespec){(time_t)whole, (long)nanos};
+    if (at != at) tt_raise(TT_VALUE_ERROR, tt_fs_no_time, line);
+    else tt_raise(TT_OVERFLOW_ERROR, tt_fs_far_time, line);
+    return (struct timespec){0};
+}
+
+static void tt_fs_utime(tt_str *path, bool given, double seen, double changed, int line) {
+    struct timespec first = tt_fs_instant(given ? seen : 0, line);
+    if (tt_unwinding) return;
+    struct timespec times[2] = {first, tt_fs_instant(given ? changed : 0, line)};
+    char *c = tt_unwinding ? NULL : tt_fs_cstr(path, line);
+    if (!c) return;
+    int r = utimensat(AT_FDCWD, c, given ? times : NULL, 0);
+    int err = errno;
+    tt_free(c);
+    tt_fs_check(r, err, TT_PYTHON < 313 ? NULL : path, line);
+}
+
+static int64_t tt_fs_known(int64_t result, int line) {
+    if (result < 0) tt_raise_os(errno, NULL, line);
+    return result;
+}
+
+static int64_t tt_fs_open(tt_str *path, int64_t flags, int64_t mode, int line) {
+    char *c = tt_fs_cstr(path, line);
+    if (!c) return -1;
+    int fd = open(c, (int)flags | O_CLOEXEC, (mode_t)mode);
+    int err = errno;
+    tt_free(c);
+    tt_fs_check(fd < 0, err, path, line);
+    return fd;
+}
+
+static tt_bytes tt_fs_read(int64_t fd, int64_t n, int line) {
+    if (n < 0) {
+        tt_raise_os(EINVAL, NULL, line);
+        return tt_no_str();
+    }
+    tt_bytes held = tt_str_try(n, n, line);
+    if (tt_unwinding) return held;
+    ssize_t got;
+    do got = read((int)fd, held.ptr, (size_t)n);
+    while (got < 0 && errno == EINTR);
+    int err = errno;
+    tt_bytes out = got < 0 ? tt_no_str() : tt_bytes_new(held.ptr, got);
+    tt_drop_bytes(&held);
+    if (got < 0) tt_raise_os(err, NULL, line);
+    return out;
+}
+
+static int64_t tt_fs_write(int64_t fd, tt_bytes *data, int line) {
+    ssize_t put;
+    do put = write((int)fd, data->ptr, (size_t)data->len);
+    while (put < 0 && errno == EINTR);
+    return tt_fs_known(put, line);
 }
 
 static void tt_fs_touch(tt_str *path, bool exist_ok, int64_t mode, int line) {

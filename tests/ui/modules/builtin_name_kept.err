@@ -1,0 +1,8 @@
+error[name-conflict]: `list` is already a name
+ --> builtin_name_kept.py:9:1
+  |
+9 | def list(row: Row) -> int:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: name it `list_` (safe fix)
+
+1 error

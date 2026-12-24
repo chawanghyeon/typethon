@@ -3,7 +3,7 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.library import Lowering, member_call
-from typethon.syntax.astutil import dotted_name
+from typethon.syntax.import_forms import member_path
 from typethon.syntax.walk import Transformer
 
 ARGV = "sys.argv"
@@ -15,18 +15,18 @@ ARGV_HELP = "copy it into a list of your own first: `args = list(sys.argv)`"
 class Arguments(Transformer):
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         self.generic_visit(node)
-        reads = dotted_name(node) == ARGV and isinstance(node.ctx, ast.Load)
+        reads = member_path(node) == ARGV and isinstance(node.ctx, ast.Load)
         return member_call(node.value, "$argv", [], node) if reads else node
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         f = node.func
-        if isinstance(f, ast.Attribute) and f.attr in MUTATORS and dotted_name(f.value) == ARGV:
+        if isinstance(f, ast.Attribute) and f.attr in MUTATORS and member_path(f.value) == ARGV:
             raise error_at(f, Code.UNSUPPORTED_SYNTAX, ARGV_COPY, help_only(ARGV_HELP))
         self.generic_visit(node)
         return node
 
     def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
-        if not isinstance(node.ctx, ast.Load) and dotted_name(node.value) == ARGV:
+        if not isinstance(node.ctx, ast.Load) and member_path(node.value) == ARGV:
             raise error_at(node, Code.UNSUPPORTED_SYNTAX, ARGV_COPY, help_only(ARGV_HELP))
         self.generic_visit(node)
         return node

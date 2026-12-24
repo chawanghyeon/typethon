@@ -493,6 +493,74 @@ def test_the_buffers_of_the_standard_streams_carry_bytes(tmp_path: Path) -> None
     assert want.returncode == 0
 
 
+READS_INPUT = """
+import asyncio
+import sys
+
+
+class Source:
+    def __init__(self) -> None:
+        self.stream: asyncio.StreamReader = asyncio.StreamReader()
+
+    async def open(self) -> bool:
+        loop = asyncio.get_running_loop()
+        protocol = asyncio.StreamReaderProtocol(self.stream)
+        try:
+            await loop.connect_read_pipe(lambda: protocol, sys.stdin)
+        except ValueError as err:
+            print("refused:", err)
+            return False
+        except AttributeError as err:
+            print("closed:", err)
+            return False
+        return True
+
+
+async def tick(label: str) -> None:
+    await asyncio.sleep(0)
+    print(label)
+
+
+async def main() -> None:
+    source = Source()
+    opened = await source.open()
+    task = asyncio.create_task(tick("another task"))
+    await task
+    if not opened:
+        return
+    print(await source.stream.readexactly(3), source.stream.at_eof())
+    count, size, last = 0, 0, b""
+    while True:
+        line = await source.stream.readline()
+        if not line:
+            break
+        count += 1
+        size += len(line)
+        last = line
+    print(count, size, last)
+    print(source.stream.at_eof(), await source.stream.read())
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+"""
+
+
+def test_a_stream_reads_standard_input(tmp_path: Path) -> None:
+    exe, given = build_program(READS_INPUT, tmp_path), tmp_path / "given.txt"
+    given.write_bytes(b"one\n" + b"a line of text\n" * 20000 + b"the end")
+    commands = ([str(exe)], [sys.executable, "-c", READS_INPUT])
+    for script in ('cat "$0" | "$@"', '"$@" < "$0"', '"$@" <&-'):
+        got, want = (
+            subprocess.run(
+                ["/bin/sh", "-c", script, str(given), *command], check=False, capture_output=True, timeout=TIMEOUT
+            )
+            for command in commands
+        )
+        assert (got.returncode, got.stdout, got.stderr) == (0, want.stdout, b"")
+        assert want.returncode == 0
+
+
 INTERRUPTED = """
 import asyncio
 import sys

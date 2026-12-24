@@ -227,7 +227,7 @@ Language forms are not libraries. `expand/run.py` first runs decorators, enums a
 | `x: inout[T]`, `self: inout[Self]` | wrap the annotation, or add one to a bare `self` | safe |
 | `x: own[T]`, `own[Callable[...]]` | wrap the annotation | safe |
 | `-> borrow[T]` for a part of a parameter | wrap the result | safe |
-| `global NAME` in the function that changes the value, also in place | the line after the docstring | safe |
+| `global NAME` in the function that changes the value, also in place | the line after the docstring, one for all the names a function leaves out; an existing `global` line gets them | safe |
 | type of a parameter, result or field, `-> None` and `-> NoReturn` included | the type the check worked out, when it is one type | safe |
 | type of an empty module table | the type of the first store | safe |
 | `x: dict[str, Any] = {...}` for a display of mixed values | the annotation | safe |
@@ -393,7 +393,7 @@ E11 waits for question 1, since `lending` stays until lenders of module values h
 | step | files | deletes | verified by | status |
 |---|---|---|---|---|
 | F1 each remaining mixin to functions, lowest first, about 12 PRs | `typeck/` | `context.py` (820 lines), `Checker`, 212 abstract methods | same C, `ty check`, `lint-imports` | done in one step: 56 modules in one order, each importing only those below it |
-| F2 split files that only the line limit divided (p, one agent per file) | `callee.py`, `borrowck.py`, `c_types.py`, `validate/syntax.py`, `lower.py`, `astutil.py` | nothing | same C | todo |
+| F2 split files that only the line limit divided (p, one agent per file) | `callee.py`, `borrowck.py`, `c_types.py`, `validate/syntax.py`, `lower.py`, `astutil.py` | nothing | same C | `validate/syntax.py` and `lowering/lower.py` done: 9 and 5 modules, one job each, every definition moved unchanged; the other four todo |
 | F3 language guide from the six rules; `docs/internals/architecture.md` with one row per library; "one method per kind" in `CLAUDE.md` reads "one function" (p) | `docs/`, `CLAUDE.md` | paragraphs about guessing | examples run as tests | done: 695 lines and `skills/typethon/`; the word in `CLAUDE.md` is left to its owner |
 | F4 `inout[list[T]]` for Python callers | `codegen/extension.py`, `exports.py` | its refusal | `tests/output/test_extension.py` | done: a list, dict or set whose items never change is written back into the caller's object; a list of lists is still refused, as writing it back would replace the inner lists the caller holds |
 | F5 a changed module is built when Python imports it | `importer.py`, `manifest.py` | nothing | `tests/output/test_importer.py` | done: `typethon.importer.install()` builds a module listed in `[tool.typethon] modules` when Python imports it, keyed by its sources and the compiler |
@@ -429,8 +429,8 @@ The new tests go in `tests/repo` unless a folder is named. Each starts as a coun
 | one folder, one library | for each library: the registry without it loads, a program that imports it is refused, and one small program generates C, which needs no C compiler; a static check finds each C name and import that `needs` does not list |
 | no duplicate code | `tests/repo/test_duplicates.py` as today, and one owner each for `asname`, `Annotated`, stored names and argument binding |
 | no unused code | each top-level name, method and runtime function is used in `src`, with hook and table names read from the tables: `test_unused` and `test_unused_runtime` |
-| a rejection has its edit | each contract code has a `.fixed` file; `--fix` twice equals once |
-| state and functions | no abstract method and no inherited class in `typeck` and `mir`, except data classes |
+| a rejection has its edit | `tests/repo/test_fixes.py`: each contract has a `.fixed` file that writes it; `tests/suites/test_ui.py`: a second `--fix` of each `.fixed` file changes nothing |
+| state and functions | `tests/repo/test_layout.py`: no abstract method and no inherited class in `typeck` and `mir`, except data classes |
 | tasks, edits per 100 lines | the grading script; not a repository test; results in section 10 |
 | run speed, compile time at most half | `bench/run.py`, `bench/web.py`; compile time is `typethon check` on the 100 tasks, with the full build beside it |
 | full check within 3 minutes, no failure | `scripts/check` prints its time and fails above the limit, cold cache measured separately |

@@ -1,7 +1,9 @@
+#define TT_NOT_C_INT "Python int too large to convert to C int"
+
 static tt_str tt_encode_char(int64_t c, int line);
 
 static tt_str tt_chr(int64_t c, bool c_int, int line) {
-    if (c_int && (c < INT32_MIN || c > INT32_MAX)) tt_raise(TT_OVERFLOW_ERROR, "Python int too large to convert to C int", line);
+    if (c_int && (c < INT32_MIN || c > INT32_MAX)) tt_raise(TT_OVERFLOW_ERROR, TT_NOT_C_INT, line);
     else if (c < 0 || c > 0x10FFFF) tt_raise(TT_VALUE_ERROR, "chr() arg not in range(0x110000)", line);
     else return tt_encode_char(c, line);
     return tt_no_str();
@@ -19,13 +21,16 @@ static tt_str tt_encode_char(int64_t c, int line) {
     return tt_str_new(b, n);
 }
 
-static int64_t tt_ord(tt_str *s, int line) {
-    int64_t n = tt_str_len(s), w;
-    if (n == 1) return tt_char_at(s, 0, &w);
+static int64_t tt_ord_of(int64_t n, int line) {
     char msg[96];
     snprintf(msg, sizeof msg, "ord() expected a character, but string of length %lld found", (long long)n);
     tt_raise(TT_TYPE_ERROR, msg, line);
     return 0;
+}
+
+static int64_t tt_ord(tt_str *s, int line) {
+    int64_t n = tt_str_len(s), w;
+    return n == 1 ? tt_char_at(s, 0, &w) : tt_ord_of(n, line);
 }
 
 static bool tt_lt_int(int64_t *a, int64_t *b) { return *a < *b; }

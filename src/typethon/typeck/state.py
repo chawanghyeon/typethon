@@ -5,7 +5,7 @@ from dataclasses import InitVar, dataclass, field
 
 from typethon.diagnostics.errors import Diagnostics, Note, Span
 from typethon.lowering.closures import Lifted
-from typethon.lowering.lower import Lowered
+from typethon.lowering.lowered import Lowered
 from typethon.lowering.patterns import Matched
 from typethon.middle.format_spec import FormatField
 from typethon.middle.library import Libraries
@@ -200,6 +200,7 @@ class FnCtxt:
     for_loops: dict[ast.For, ForLoop] = field(default_factory=dict)
     wraps: dict[ast.expr, OptT | UnionT] = field(default_factory=dict)
     unwrapped: dict[ast.expr, Type] = field(default_factory=dict)
+    absent: set[ast.expr] = field(default_factory=set)
     otherwise: dict[ast.If, Narrowed] = field(default_factory=dict)
     never: set[ast.expr] = field(default_factory=set)
 

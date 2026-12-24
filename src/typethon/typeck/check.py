@@ -5,7 +5,7 @@ from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, already_named, error_at, help_only
-from typethon.lowering.lower import Lowered
+from typethon.lowering.lowered import Lowered
 from typethon.middle.program import INIT, LOCALS, Class, FnDef, Fresh, Func, Program, field_local, public
 from typethon.middle.special import ENTERING, SPECIAL
 from typethon.middle.types import BYTES, SCALARS, AsyncIterT, FrozenSetT, Kind, TupleT, Type, VarTupleT, made_of, show
@@ -44,13 +44,15 @@ from typethon.typeck.library_objects import delegates, walked_list
 from typethon.typeck.lineage import from_library, generic_in, library_template, unresolved
 from typethon.typeck.never_returns import ending_fixes
 from typethon.typeck.open_types import unfilled, uninferred
+from typethon.typeck.renames import free_of_definition
 from typethon.typeck.returns import close_end, close_return, end_open
 from typethon.typeck.state import Entries, FnCtxt
 from typethon.typeck.statements import stmt
 from typethon.typeck.stores import twins_once
 from typethon.typeck.variables import RESERVED, UNSHADOWED, reads_unbuilt
 from typethon.validate.module import Module
-from typethon.validate.syntax import frozen_displays, type_var_bound
+from typethon.validate.syntax import frozen_displays
+from typethon.validate.type_names import type_var_bound
 
 T = TypeVar("T")
 
@@ -108,6 +110,7 @@ def checked_program(cx: FnCtxt) -> Program:
         fresh_subscripts=cx.fresh_subscripts,
         wraps=cx.wraps,
         unwrapped=cx.unwrapped,
+        absent=cx.absent,
         for_loops=cx.for_loops,
         truthy=cx.truthy,
         comprehensions=cx.comprehensions,
@@ -451,7 +454,7 @@ def exported_constant(cx: FnCtxt, name: str, value: ast.expr, expected: Type | N
 def declared_constant(cx: FnCtxt, name: str, value: ast.expr) -> ast.expr:
     declared = cx.module.constants[name]
     if name in cx.reserved or name in cx.classes or name in [f.name for f in cx.module.funcs]:
-        raise already_named(declared.value, name, "constant")
+        raise already_named(declared.value, name, "constant", free_of_definition(cx, declared.value, name))
     expected = None if declared.annotation is None else resolve(cx, declared.annotation)
     made = constant_value(cx, value, expected, name)
     if isinstance(expected, VarTupleT | FrozenSetT):

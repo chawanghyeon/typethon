@@ -58,7 +58,9 @@ def bind(call: ast.Call, params: Parameters) -> Bound | Mismatch:
         return Mismatch(MismatchKind.TOO_MANY, extra[0])
     given = dict(zip(params.by_position, call.args, strict=False))
     keywords: list[ast.keyword] = []
-    for kw in call.keywords:
+    for i, kw in enumerate(call.keywords):
+        if kw.arg is not None and kw.arg in [earlier.arg for earlier in call.keywords[:i]]:
+            return Mismatch(MismatchKind.TWICE, kw.value, kw.arg)
         if kw.arg is not None and kw.arg in params.names and kw.arg not in params.only:
             if kw.arg in given:
                 return Mismatch(MismatchKind.TWICE, kw.value, kw.arg)

@@ -3,7 +3,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from typethon.middle.program import Class, Func, Intrinsic
-from typethon.middle.types import BOOL, EXCEPTION, FLOAT, INT, NEVER, NONE, STR, ClassT, DynT, Type, components
+from typethon.middle.types import BOOL, BYTES, EXCEPTION, FLOAT, INT, NEVER, NONE, STR, ClassT, DynT, Type, components
 
 
 @dataclass(frozen=True)
@@ -56,6 +56,7 @@ SPECIAL: dict[str, Special] = {
     "__rmatmul__": Special(1, None),
     "__abs__": Special(0, None),
     "__int__": Special(0, INT),
+    "__bytes__": Special(0, BYTES),
     "__float__": Special(0, FLOAT),
     "__round__": Special(None, None),
     "__floor__": Special(0, None),
@@ -100,7 +101,8 @@ COMPARING: dict[type[ast.cmpop], tuple[str, ...]] = {
     ast.In: CONTAINED,
     ast.NotIn: CONTAINED,
 }
-CONVERTING = {name: f"__{name}__" for name in ("abs", "int", "float", "round", "floor", "ceil", "trunc", "divmod")}
+CONVERTED = ("abs", "int", "float", "bytes", "round", "floor", "ceil", "trunc", "divmod")
+CONVERTING = {name: f"__{name}__" for name in CONVERTED}
 ENTERING = ("__enter__", "__exit__")
 RETURNS_SELF = "returns_self"
 ARGS_TEXT, ARGS_FORM = "args_text", "args_form"

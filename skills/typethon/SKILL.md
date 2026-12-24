@@ -189,7 +189,7 @@ Use `.copy()` for a list, dict or set of numbers and texts, and `copy.deepcopy(x
 | shared nodes, parent pointers, `id(x)`, `x is y` of two objects | indices into one list, or an `int` or `str` key |
 | `object` as a type outside `__eq__` and `__exit__`, `cast`, `overload` | a union with `isinstance`, or a `TypeVar` |
 | `namedtuple(...)`, `cached_property`, `__hash__`, `__iadd__`, `__ne__` | `class P(NamedTuple)`, a field set in `__init__`, a tuple key, a method, `__eq__` alone |
-| float or object as dict key or set item | `int`, `str`, `bool`, `bytes`, enum, `Decimal`, `UUID`, date, or a tuple of them |
+| float or object as dict key or set item | `int`, `str`, `bool`, `bytes`, enum, `Decimal`, `UUID`, date, or a tuple or `T \| None` of them |
 | `int` above 64 bits (raises `OverflowError`) | `% MOD` at each step, `Decimal`, or `float` |
 
 ## Read when the task needs it

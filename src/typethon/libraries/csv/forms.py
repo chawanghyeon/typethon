@@ -18,7 +18,13 @@ from typethon.syntax.astutil import (
     replaced_in,
     write_as,
 )
-from typethon.syntax.import_forms import imports_module, unfold_imports
+from typethon.syntax.import_forms import (
+    imports_module,
+    module_named,
+    reads_member,
+    reads_module,
+    unfold_imports,
+)
 from typethon.syntax.walk import Transformer, copied, walk
 
 CSV = "csv"
@@ -52,12 +58,12 @@ def named_method(e: ast.expr) -> tuple[ast.Name, str] | None:
 
 def csv_call(e: ast.expr) -> str | None:
     found = named_method(e)
-    return found[1] if found is not None and found[0].id == CSV else None
+    return found[1] if found is not None and reads_module(found[0], CSV) else None
 
 
 def is_buffer(e: ast.expr | None) -> bool:
     found = e.func if isinstance(e, ast.Call) else e
-    return isinstance(found, ast.Attribute) and found.attr == "StringIO" and named(found.value, ("io",))
+    return found is not None and reads_member(found, "io", "StringIO")
 
 
 def made_buffer(e: ast.expr) -> bool:
@@ -69,7 +75,7 @@ def is_open_call(e: ast.expr) -> bool:
 
 
 def is_stream(e: ast.expr) -> bool:
-    return isinstance(e, ast.Attribute) and isinstance(e.value, ast.Name) and e.value.id == "sys" and e.attr in STREAMS
+    return isinstance(e, ast.Attribute) and reads_module(e.value, "sys") and e.attr in STREAMS
 
 
 def counted_readers(func: ast.AST) -> set[str]:
@@ -78,7 +84,7 @@ def counted_readers(func: ast.AST) -> set[str]:
 
 
 def csv_function(name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
-    return called_method(part_of(loaded(CSV, at), "writer", at), name, args, at)
+    return called_method(part_of(module_named(CSV, at), "writer", at), name, args, at)
 
 
 class CsvForms(Transformer):

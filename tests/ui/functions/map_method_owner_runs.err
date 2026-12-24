@@ -12,11 +12,4 @@ error[invalid-argument-type]: `map` would work out `shelf[0]` again for each ite
    |                    ^^^^^^^^
    = help: keep the object in a variable first
 
-error[invalid-arguments]: `dict.fromkeys` takes a constant or a variable as its value, as it evaluates the value once
-  --> map_method_owner_runs.py:38:29
-   |
-38 |     print(dict.fromkeys(xs, shelf.first))
-   |                             ^^^^^^^^^^^
-   = help: keep the value in a variable first
-
-3 errors
+2 errors

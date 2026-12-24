@@ -81,8 +81,8 @@ from typethon.syntax.astutil import (
     source_text,
 )
 from typethon.syntax.walk import walk
+from typethon.validate.annotation_names import validate_annotation_order
 from typethon.validate.entry_guard import is_main_guard
-from typethon.validate.syntax import validate_annotation_order
 
 ROUTE_METHODS = ("get", "post", "put", "patch", "delete", "head", "options", "trace")
 SETTINGS = (

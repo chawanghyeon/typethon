@@ -2,8 +2,10 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.middle.special import family, generated_from_fields, shown_by_class
+from typethon.middle.special import ARGS_FORM, ARGS_TEXT, family, generated_from_fields, shown_by_class
 from typethon.middle.types import BoxFnT, ClassT, DynT, OptT, Type, UnionT, components, show
+from typethon.syntax.astutil import called, relocated
+from typethon.typeck.arguments import read_again
 from typethon.typeck.distinct import reject_distinct_repr
 from typethon.typeck.lineage import method_named
 from typethon.typeck.state import FnCtxt
@@ -55,3 +57,25 @@ def require_shown(cx: FnCtxt, t: Type, node: ast.expr, code: Code, kind: str = "
     if name is not None:
         fix = None if name.startswith("Callable[") else help_only("add `@dataclass` for a repr")
         raise error_at(node, code, f"cannot show `{name}`: CPython prints its address", fix)
+
+
+def args_shown(cx: FnCtxt, e: ast.expr) -> ast.expr | None:
+    if not isinstance(e, ast.Attribute) or e.attr != "args" or not isinstance(e.value, ast.Name):
+        return None
+    var = cx.current().vars.get(cx.bindings.key(e.value))
+    t = None if var is None else var.type
+    if not isinstance(t, ClassT) or method_named(cx, t, e.attr) is not None:
+        return None
+    if ARGS_FORM not in cx.classes[t.name].fields or e.attr in cx.classes[t.name].fields:
+        return None
+    owner = e.value
+
+    def part(name: str) -> ast.expr:
+        return ast.Attribute(read_again(cx, owner), name, ast.Load())
+
+    def unless(form: str, text: ast.expr, otherwise: ast.expr) -> ast.expr:
+        return ast.IfExp(ast.Compare(part(ARGS_FORM), [ast.Eq()], [ast.Constant(form)]), text, otherwise)
+
+    shown = ast.FormattedValue(called("repr", [part(ARGS_TEXT)], e), -1, None)
+    one = ast.JoinedStr([ast.Constant("("), shown, ast.Constant(",)")])
+    return relocated(unless("*", part(ARGS_TEXT), unless("", one, part(ARGS_FORM))), e)

@@ -1,27 +1,36 @@
 import ast
+import builtins
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.syntax.astutil import assigned_target, placed, string_literal
+from typethon.syntax.annotation_parts import last_name
+from typethon.syntax.astutil import assigned_names, assigned_target, placed, string_literal
+from typethon.syntax.imports import imported_by
 from typethon.syntax.scopes import (
     Bound,
     Comprehension,
     ComprehensionScopes,
     Function,
+    bound_within,
     comprehension_targets,
     global_names,
     parameter_names,
     scope_table,
 )
+from typethon.syntax.walk import children
+from typethon.validate.annotation_names import future_fix
 from typethon.validate.class_shape import constant
 from typethon.validate.exports import declares_exports
-from typethon.validate.syntax import calls_type_var, future_fix
+from typethon.validate.type_names import calls_type_var
 
 DOTTED = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*")
 N = TypeVar("N", bound=ast.AST)
+DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+WRITTEN_TYPES = (int, float, complex, bool, str, bytes, bytearray, list, dict, set, frozenset, tuple, object, type)
 HIDING = (Bound.STORED, Bound.DELETED, Bound.CAUGHT, Bound.CAPTURED, Bound.DEFINED)
 
 
@@ -70,6 +79,61 @@ class Frame:
     of_class: bool = False
 
 
+def replaceable(name: str) -> bool:
+    value = getattr(builtins, name, None)
+    if name.startswith("_") or value is None or value in WRITTEN_TYPES:
+        return False
+    return not (isinstance(value, type) and issubclass(value, BaseException))
+
+
+def names_defined(node: ast.stmt) -> list[str]:
+    if isinstance(node, DEFINITIONS):
+        return [node.name]
+    return assigned_names(node) if isinstance(node, ast.Assign | ast.AnnAssign) else []
+
+
+def names_bound_otherwise(node: ast.stmt) -> set[str]:
+    if names_defined(node):
+        return set()
+    if isinstance(node, ast.Import | ast.ImportFrom):
+        return {i.local for i in imported_by(node)}
+    return set[str]().union(*bound_within(node).values())
+
+
+def read_at_once(node: ast.AST) -> Iterator[str]:
+    if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+        yield node.id
+    later = node.body if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda) else []
+    held = later if isinstance(later, list) else [later]
+    for part in children(node):
+        if part not in held:
+            yield from read_at_once(part)
+
+
+def replaced_builtins(tree: ast.Module) -> list[str]:
+    found: list[str] = []
+    read = set[str]()
+    for node in tree.body:
+        read.update(read_at_once(node))
+        found += [n for n in names_defined(node) if replaceable(n) and n not in read and n not in found]
+        read.update(names_defined(node))
+    otherwise = set[str]().union(*map(names_bound_otherwise, tree.body))
+    return [n for n in found if n not in otherwise]
+
+
+def unused(wanted: str, taken: set[str]) -> str:
+    candidate, k = wanted, 1
+    while candidate in taken:
+        k += 1
+        candidate = f"{wanted}_{k}"
+    taken.add(candidate)
+    return candidate
+
+
+def own_name(name: str, taken: set[str]) -> str:
+    return unused(f"{name}_own", taken)
+
+
 def body_names(node: Function | ast.ClassDef) -> set[str]:
     scope = scope_table(node)
     rebound = {n.id for n in scope.rebinds}
@@ -91,12 +155,12 @@ class Renamer(ComprehensionScopes):
         self.unit = unit
         self.names = names
         self.scopes: list[Frame] = []
-        self.annotating = False
+        self.annotating = self.quoting = False
         self.postponed = "annotations" in unit.imported
 
     def reset(self) -> None:
         self.scopes.clear()
-        self.annotating = False
+        self.annotating = self.quoting = False
 
     def visible(self, name: str) -> bool:
         crossed = False
@@ -187,16 +251,24 @@ class Renamer(ComprehensionScopes):
         return ".".join([self.names.internal[found.definition()], *rest[k + 1 :]])
 
     def visit_Constant(self, node: ast.Constant) -> ast.Constant:
-        if self.annotating and isinstance(node.value, str):
+        if self.quoting and isinstance(node.value, str):
             node.value = DOTTED.sub(lambda m: self.dotted_text(m.group(), node), node.value)
         return node
 
     def annotation(self, e: ast.expr) -> ast.expr:
-        saved, self.annotating = self.annotating, True
+        saved = self.annotating, self.quoting
+        self.annotating = self.quoting = True
         try:
             return self.visit(e)
         finally:
-            self.annotating = saved
+            self.annotating, self.quoting = saved
+
+    def visit_Subscript(self, node: ast.Subscript) -> ast.Subscript:
+        node.value = self.visit(node.value)
+        saved, self.quoting = self.quoting, self.quoting and last_name(node.value) != "Literal"
+        node.slice = self.visit(node.slice)
+        self.quoting = saved
+        return node
 
     def visit_arg(self, node: ast.arg) -> ast.arg:
         if node.annotation is not None:
@@ -236,6 +308,12 @@ class Renamer(ComprehensionScopes):
         return node
 
     def visit_Call(self, node: ast.Call) -> ast.Call:
+        saved, self.quoting = self.quoting, False
+        made = self.called(node)
+        self.quoting = saved
+        return made
+
+    def called(self, node: ast.Call) -> ast.Call:
         if not calls_type_var(node):
             self.generic_visit(node)
             return node

@@ -5,7 +5,7 @@ from functools import partial
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Edit, Fix, Span, error_at, help_only, inserted
-from typethon.lowering.lower import Matched
+from typethon.lowering.patterns import Matched
 from typethon.middle.program import Class, Enumeration
 from typethon.middle.types import (
     BOOL,

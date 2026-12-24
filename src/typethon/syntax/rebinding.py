@@ -1,11 +1,13 @@
 import ast
+import builtins
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from itertools import chain, count
 
-from typethon.syntax.astutil import is_docstring
-from typethon.syntax.scopes import NameMap, binder_name, names_inside
+from typethon.syntax.astutil import defines, is_docstring
+from typethon.syntax.imports import imports_in
+from typethon.syntax.scopes import NameMap, binder_name, bound_names, names_inside
 from typethon.syntax.walk import children, copied, walk
 
 TEXT_PART = re.compile(r"\{\{|'\w*'|\"\w*\"|\.?\w+|.", re.DOTALL)
@@ -124,8 +126,14 @@ def outside_texts(node: ast.AST) -> Iterator[ast.AST]:
             yield from outside_texts(part)
 
 
-def unused_name(tree: ast.Module, name: str, word: str) -> str:
-    taken = names_inside(tree) | {n.id for n in walk(tree) if isinstance(n, ast.Name)}
+def module_names(tree: ast.Module) -> set[str]:
+    bound = [{s.name} if defines(s) else bound_names(s) for s in tree.body]
+    return {i.local for i in imports_in(tree)}.union(*bound)
+
+
+def unused_name(tree: ast.Module, scope: ast.AST, name: str, word: str) -> str:
+    inside = bound_names(scope) | names_inside(scope) | {n.id for n in walk(scope) if isinstance(n, ast.Name)}
+    taken = inside | module_names(tree) | set(dir(builtins))
     wanted = f"{name.removesuffix('_' + word)}_{word}"
     return next(n for n in chain([wanted], (f"{wanted}_{k}" for k in count(2))) if n not in taken)
 
@@ -187,8 +195,7 @@ def written_in(stmts: Sequence[ast.AST], name: str) -> list[ast.AST]:
     return [n for n in parts if n in held or (isinstance(n, ast.Name) and n.id == name)]
 
 
-def renames(source: str, tree: ast.Module, nodes: list[ast.AST], name: str, word: str) -> Renames | None:
-    new = unused_name(tree, name, word)
+def renames(source: str, nodes: list[ast.AST], name: str, new: str) -> Renames | None:
     texts = [text_renamed(source, n, name, new) if isinstance(n, ast.JoinedStr) else new for n in nodes]
     if None in texts:
         return None
@@ -199,7 +206,7 @@ def rebound(source: str, place: Position, name: str, word: str) -> Renames | Non
     tree = ast.parse(source)
     path = function_path(tree, place)
     moved = moved_names(path, name) if path else None
-    return None if moved is None else renames(source, tree, moved, name, word)
+    return None if moved is None else renames(source, moved, name, unused_name(tree, path[0].parent, name, word))
 
 
 def restarted(source: str, place: Position, name: str, word: str) -> tuple[Renames, Position] | None:
@@ -208,5 +215,5 @@ def restarted(source: str, place: Position, name: str, word: str) -> tuple[Renam
     if not path or held_elsewhere(path[0].parent, path[0].block, name):
         return None
     body = path[0].block[is_docstring(path[0].block[0]) :]
-    found = renames(source, tree, written_in(body, name), name, word)
+    found = renames(source, written_in(body, name), name, unused_name(tree, path[0].parent, name, word))
     return None if found is None else (found, start(body[0]))

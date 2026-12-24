@@ -27,7 +27,7 @@ from typethon.syntax.astutil import (
     replaced_in,
     takes_slice,
 )
-from typethon.syntax.import_forms import unfold_imports
+from typethon.syntax.import_forms import unfold_imports, whole_names
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import constant
 
@@ -225,13 +225,14 @@ def take_imports(tree: ast.Module, errors: Diagnostics) -> bool:
 def lower_re(tree: ast.Module, errors: Diagnostics) -> Compiled | None:
     known = len(errors.found)
     unfold_imports(tree, "re", {*MODULE, *FLAGS, *UNSUPPORTED_FLAGS, *CLASSES}, errors)
+    whole = whole_names(tree)
     if not take_imports(tree, errors):
         return None
     errors.shown |= SHOWN
     registry = Registry()
     rewriter = Rewriter(tree, errors, registry)
     module = rewriter.enter(own_nodes(tree), [])
-    if "re" in module.names:
+    if "re" in module.names & whole:
         with errors.within():
             raise fail(Code.NAME_CONFLICT, anchor_of(tree.body), "`re` is the standard module's name")
     kept: list[ast.stmt] = []

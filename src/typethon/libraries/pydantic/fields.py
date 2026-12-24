@@ -239,7 +239,7 @@ class ModelDecl:
     serializers: dict[str, SerializerDecl] = field(default_factory=dict)
     whole: SerializerDecl | None = None
     detailed: bool = False
-    shares: bool = False
+    shares: tuple[str, ...] = ()
     kind: "ModelKind | None" = None
 
     @property

@@ -22,18 +22,19 @@ from typethon.middle.types import (
     present,
     show,
 )
-from typethon.syntax.astutil import bool_literal, is_none, may_fall_off, own_nodes, placed, source_text
+from typethon.syntax.astutil import bool_literal, is_none, leaves, may_fall_off, own_nodes, placed, source_text
 from typethon.typeck.annotations import converted_fix, merged_literals, union_type
 from typethon.typeck.choices import Again
 from typethon.typeck.conditions import each_branch
 from typethon.typeck.instance_tests import read_as
 from typethon.typeck.lineage import can_lend
 from typethon.typeck.never_returns import refuse_return, result_without_value, returning
-from typethon.typeck.places import called_function, gathers_lent, is_variable_place, lends
+from typethon.typeck.places import called_function, gathers_lent, holds_none, is_variable_place, lends
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import is_lambda_func, named_variable
 
 VIEWED = (ast.ListComp, ast.DictComp, ast.List, ast.Subscript, ast.Call)
+CALLED = (ast.Call, ast.Await)
 RETURN_COPIES = "return copies of the items"
 LEND_OR_COPY = "return a stored value everywhere, or leave out `borrow[...]` and copy the stored one"
 
@@ -84,7 +85,8 @@ def view_return(cx: FnCtxt, func: Func, value: ast.expr, ret: Type) -> Type:
 
 
 def returns_nothing(func: Func, s: ast.Return) -> CompileError:
-    return error_at(s, Code.INVALID_RETURN_TYPE, f"`{func.name}` returns None and cannot return a value")
+    who = "this lambda" if func.lam else f"`{shown_name(func.name)}`"
+    return error_at(s, Code.INVALID_RETURN_TYPE, f"{who} returns None and cannot return a value")
 
 
 def check_yield(cx: FnCtxt, y: ast.Yield) -> None:
@@ -115,12 +117,13 @@ def first_yield(cx: FnCtxt, func: Func, value: ast.expr) -> None:
 
 
 def infer_return(cx: FnCtxt, func: Func, s: ast.Return) -> None:
-    if s.value is None or is_none(s.value):
+    if s.value is None or without_value(cx, s.value):
         cx.bare_returns.setdefault(func.name, s)
         return
     t = first_return(cx, func, s.value)
     if t == NONE:
-        raise returns_nothing(func, s)
+        cx.bare_returns.setdefault(func.name, s)
+        return
     if cx.bare_returns.pop(func.name, None) is not None:
         widen_return(cx, func, t)
     func.ret = returning(func, t)
@@ -221,12 +224,11 @@ def returned_value(cx: FnCtxt, func: Func, s: ast.Return, value: ast.expr) -> No
             f"generator `{func.name}` cannot return a value; a `for` loop never sees it",
             Fix("end it with a bare `return`", Applicability.SAFE, (replaced(s, "return"),)),
         )
-    if ret == NONE and is_none(value):
-        cx.types[value] = NONE
-        return
     if ret == NONE:
-        raise returns_nothing(func, s)
-    if is_none(value):
+        if not gives_none(cx, value):
+            raise returns_nothing(func, s)
+        return
+    if holds_none(cx, value, {}):
         widen_return(cx, func, ret)
     if func.lends:
         lent_return(cx, func, value)
@@ -236,6 +238,22 @@ def returned_value(cx: FnCtxt, func: Func, s: ast.Return, value: ast.expr) -> No
         join_return(cx, func, t, value)
         message = f"`{func.name}` must return {show(ret)}, got {show(t)}"
         raise error_at(s, Code.INVALID_RETURN_TYPE, message, converted_fix(value, t, ret))
+
+
+def gives_none(cx: FnCtxt, value: ast.expr) -> bool:
+    if isinstance(value, ast.IfExp):
+        given = all(each_branch(cx, value, lambda branch: gives_none(cx, branch)))
+    elif not holds_none(cx, value, {}):
+        return cx.enter.expr(cx, value, None, Mode.READ) == NONE
+    else:
+        given = True
+    cx.types[value] = NONE
+    return given
+
+
+def without_value(cx: FnCtxt, value: ast.expr) -> bool:
+    called = isinstance(value, ast.IfExp) and all(isinstance(v, CALLED) or is_none(v) for v in leaves(value))
+    return gives_none(cx, value) if called else holds_none(cx, value, {})
 
 
 def owned_return(cx: FnCtxt, func: Func, value: ast.expr, ret: Type | None) -> Type:
@@ -262,6 +280,6 @@ def lent_return(cx: FnCtxt, func: Func, value: ast.expr) -> None:
         read_as(cx, value, ret)
         return
     lent = is_variable_place(cx, value) or lends(cx, value)
-    t = cx.enter.expr(cx, value, None, Mode.READ)
+    t = cx.enter.expr(cx, value, ret if holds_none(cx, value, {}) else None, Mode.READ)
     if not lent or t not in (ret, present(ret)):
         refuse_lending(cx, func, value)

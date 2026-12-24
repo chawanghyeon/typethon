@@ -56,7 +56,8 @@ from typethon.middle.types import (
 from typethon.mir.body import LocalDecl
 
 C_PRIMS = {INT: "int64_t", FLOAT: "double", BOOL: "bool"}
-HashedT = TupleT | VarTupleT | FrozenSetT | UnionT | OpaqueT | ClassT
+HashedT = TupleT | VarTupleT | FrozenSetT | OptT | UnionT | OpaqueT | ClassT
+NONE_HASH = 0xFCA86420
 IDENTIFIER = re.compile(r"\b[A-Za-z_]\w*")
 
 
@@ -583,6 +584,9 @@ def python_hash(t: Type, value: str, out: str, depth: int = 0) -> str:
         return f"{out} = (int64_t)tt_hash_{mangle(t)}(&{value});"
     if isinstance(t, UnionT):
         return variants(t, lambda e, name: python_hash(e, f"{value}.{name}", out, depth + 1), f"{value}.tag")
+    if isinstance(t, OptT):
+        held = python_hash(t.inner, f"{value}.val", out, depth + 1)
+        return f"if ({value}.has) {{ {held} }} else {out} = {NONE_HASH}LL;"
     acc, lane = f"acc{depth}", f"lane{depth}"
 
     def mixed(e: Type, item: str) -> str:
@@ -620,14 +624,21 @@ def frozenset_hash(value: str, out: str, depth: int) -> str:
     )
 
 
+def key_shown(shown: str) -> str:
+    return raise_shown("TT_KEY_ERROR", shown, "tt_raised.key = TT_TUPLE_KEY;")
+
+
 def key_error(t: HashedT, kptr: str) -> str:
-    if not isinstance(t, UnionT):
-        return raise_shown("TT_KEY_ERROR", repr_item(t, kptr), "tt_raised.key = TT_TUPLE_KEY;")
     k = f"(*{kptr})"
 
     def raised(e: Type, name: str) -> str:
         return f"tt_key_error_{mangle(e)}({'' if is_copy(e) else '&'}{k}.{name}, line);"
 
+    if isinstance(t, OptT):
+        missing = key_shown('tt_out_text("None");')
+        return f"if ({k}.has) {{ {raised(t.inner, 'val')} }} else {{ {missing} }}"
+    if not isinstance(t, UnionT):
+        return key_shown(repr_item(t, kptr))
     return variants(t, raised, f"{k}.tag")
 
 
@@ -759,7 +770,7 @@ def opt_functions(t: OptT, boxed: bool) -> list[str]:
             f"static void tt_{name}_{m}({arg}) {{ {none} {{ {item(t.inner, val)} }} }}"
             for name, item in (("print", str_item), ("repr", repr_item))
         ]
-    return defs
+    return defs + (key_functions(t) if hashable(t) else [])
 
 
 def fold_steps(t: OptT) -> list[str]:

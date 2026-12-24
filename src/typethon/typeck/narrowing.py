@@ -16,14 +16,15 @@ from typethon.middle.types import (
     UnionT,
     runtime_class,
 )
-from typethon.syntax.astutil import access_path, assigned_value, compares_identity, is_store, leaves, nodes_in
-from typethon.syntax.walk import Visitor, walk
+from typethon.syntax.astutil import access_path, assigned_value, compares_identity, leaves, nodes_in
+from typethon.syntax.walk import Visitor
 from typethon.typeck.choices import Again
 from typethon.typeck.never_returns import doubt
 from typethon.typeck.state import FnCtxt, Narrowed
 
 HELD = ".*"
 EXCLUDED = ".!"
+ONLY_NONE = UnionT((NONE,))
 KIND_TYPES: dict[str, Type] = {
     "dict": DictT(STR, JSONV),
     "list": ListT(JSONV),
@@ -153,6 +154,12 @@ def possible(narrowed: Narrowed, key: str, t: OptT | UnionT) -> list[Type]:
     return [*(inner.members if isinstance(inner, UnionT) else [inner]), *([NONE] if isinstance(t, OptT) else [])]
 
 
+def known_none(cx: FnCtxt, e: ast.expr, names: Narrowed) -> bool:
+    key = path_key(cx, e) if isinstance(e, ast.Name | ast.Attribute) else None
+    held = {**cx.narrowed, **names}
+    return key is not None and key not in held and held.get(f"{key}.|") == ONLY_NONE
+
+
 def within(key: str, roots: set[str | None], strict: bool) -> bool:
     path = whole_path(key)
     return any(root is not None and (path.startswith(root + ".") or (path == root and not strict)) for root in roots)
@@ -197,8 +204,8 @@ def kill_paths(cx: FnCtxt, changed: set[str | None], lent: set[str | None]) -> N
 def stable_keys(cx: FnCtxt, body: list[ast.stmt]) -> Narrowed:
     if span_of(body[0]) in cx.choices.unstable:
         return {}
-    stored = {stored_key(cx, n) for s in body for n in walk(s) if is_store(n)}
-    return {k: t for k, t in cx.narrowed.items() if k in stored and k in cx.current().vars}
+    stored = {stored_key(cx, n) for n in stores_among(nodes_in(body))}
+    return {k: t for k, t in cx.narrowed.items() if k in stored}
 
 
 def verify_stable(cx: FnCtxt, body: list[ast.stmt], stable: Narrowed, ends: list[Narrowed | None]) -> None:
@@ -212,14 +219,17 @@ def kill_assigned(cx: FnCtxt, body: list[ast.stmt], lent: bool = False) -> None:
     stable = stable_keys(cx, body) if lent else {}
     nodes = nodes_in(body)
     updated = {n.target for n in nodes if isinstance(n, ast.AugAssign)}
-    stored = [n for n in nodes if isinstance(n, ast.Name | ast.Attribute) and isinstance(n.ctx, ast.Store)]
-    changed = {stored_key(cx, n) for n in stored if n not in updated}
+    changed = {stored_key(cx, n) for n in stores_among(nodes) if n not in updated}
     calls = [n for n in nodes if isinstance(n, ast.Call)]
     receivers = [n.func.value for n in calls if isinstance(n.func, ast.Attribute)]
     values = [value for value in map(assigned_value, nodes) if value is not None]
     given = [*(a for n in calls for a in n.args), *receivers, *values] if lent else []
     kill_paths(cx, changed, {path_key(cx, a) for a in given})
     narrow(cx, stable)
+
+
+def stores_among(nodes: list[ast.AST]) -> list[ast.Name | ast.Attribute]:
+    return [n for n in nodes if isinstance(n, ast.Name | ast.Attribute) and isinstance(n.ctx, ast.Store)]
 
 
 def stored_key(cx: FnCtxt, e: ast.Name | ast.Attribute) -> str | None:

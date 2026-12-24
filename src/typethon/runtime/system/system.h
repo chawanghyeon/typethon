@@ -1,5 +1,8 @@
 #include <dirent.h>
 #include <time.h>
+#ifndef _SC_NPROCESSORS_ONLN
+#define _SC_NPROCESSORS_ONLN 58
+#endif
 
 static int tt_args_count;
 static char **tt_args_values;
@@ -140,7 +143,7 @@ static void tt_os_remove(tt_str *path, int line) {
 static void tt_os_exit(int64_t status, int line) {
     if (tt_unwinding) return;
     if (status == (int64_t)(int)status) _exit((int)status);
-    tt_raise(TT_OVERFLOW_ERROR, "Python int too large to convert to C int", line);
+    tt_raise(TT_OVERFLOW_ERROR, TT_NOT_C_INT, line);
 }
 
 static void tt_sys_exit_none(int line) {

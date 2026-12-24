@@ -24,25 +24,24 @@ from typethon.diagnostics.errors import (
     syntax_span,
 )
 from typethon.middle.library import Libraries
-from typethon.resolve.project_rename import Binding, Names, Renamer, Unit
+from typethon.resolve.project_rename import Binding, Names, Renamer, Unit, own_name, replaced_builtins, unused
 from typethon.syntax.astutil import assigned_names, keep_written, placed
 from typethon.syntax.import_forms import module_reads
 from typethon.syntax.imports import Imported, imported_by
 from typethon.syntax.scopes import bound_in, names_inside
 from typethon.syntax.walk import walk
-from typethon.validate.class_shape import constant, members
-from typethon.validate.exports import declares_exports, export_names
-from typethon.validate.generator_types import validate_generator
-from typethon.validate.imports import CORE_MODULES
-from typethon.validate.syntax import (
+from typethon.validate.annotation_names import (
     annotations,
     check_context_imports,
     check_imported_names,
-    import_line,
-    is_main_guard,
     validate_annotation_order,
-    validate_guards,
 )
+from typethon.validate.class_shape import constant, members
+from typethon.validate.entry_guard import is_main_guard, validate_guards
+from typethon.validate.exports import declares_exports, export_names, undefined_exports
+from typethon.validate.generator_types import validate_generator
+from typethon.validate.imports import CORE_MODULES
+from typethon.validate.syntax import import_line
 
 WORDS = re.compile(r"\w+")
 C_LITERAL = re.compile(r"'(?:\\.|[^'\\])'|\"(?:\\.|[^\"\\])*\"")
@@ -99,7 +98,7 @@ class Location:
 class Joined:
     tree: ast.Module
     renames: dict[str, str] = field(default_factory=dict)
-    modules: frozenset[str] = frozenset()
+    unlisted: list[CompileError] = field(default_factory=list)
 
 
 def reads_name(node: ast.AST) -> bool:
@@ -537,13 +536,7 @@ class Loader:
                     check()
 
     def fresh(self, unit: Unit, name: str, taken: set[str]) -> str:
-        leaf = unit.key.rpartition(".")[2]
-        candidate, k = f"{leaf}_{name}", 1
-        while candidate in taken:
-            k += 1
-            candidate = f"{leaf}_{name}_{k}"
-        taken.add(candidate)
-        return candidate
+        return own_name(name, taken) if unit.root else unused(f"{unit.key.rpartition('.')[2]}_{name}", taken)
 
     def internal_names(self) -> dict[tuple[str, str], str]:
         taken = set(self.words)
@@ -553,9 +546,11 @@ class Loader:
         inside = {unit.key: names_inside(unit.tree) for unit in self.order}
         for unit in self.order:
             hidden = set[str]().union(*(found for key, found in inside.items() if key != unit.key))
+            replaced = replaced_builtins(unit.tree) if unit.root else []
             for name in unit.defs:
                 alone = counts[name] == 1 and name not in shared and name not in hidden
-                names[(unit.key, name)] = name if unit.root or alone else self.fresh(unit, name, taken)
+                kept = name not in replaced if unit.root else alone
+                names[(unit.key, name)] = name if kept else self.fresh(unit, name, taken)
         return names
 
     def exports_statement(self, root: Unit, internal: dict[tuple[str, str], str]) -> list[ast.stmt]:
@@ -581,6 +576,7 @@ class Loader:
         return out
 
     def assemble(self, root: Unit) -> Joined:
+        unlisted = undefined_exports(root.tree, {n for n, bound in root.namespace.items() if not bound.typing_only})
         internal = self.internal_names()
         renames = {new: key[1] for key, new in internal.items() if new != key[1]}
         self.errors.renames = renames
@@ -595,8 +591,7 @@ class Loader:
             for part in walk(node):
                 if part._attributes:
                     vars(part)["rank"] = rank
-        modules = frozenset(name for name, bound in root.namespace.items() if bound.name is None)
-        return Joined(ast.Module(statements, []), renames, modules)
+        return Joined(ast.Module(statements, []), renames, unlisted)
 
     def run(self, root: Unit) -> Joined:
         self.track(root)
@@ -612,13 +607,24 @@ class Loader:
         return self.assemble(root)
 
 
+def by_itself(tree: ast.Module, source: str, errors: Diagnostics) -> Joined:
+    taken = set(WORDS.findall(source))
+    internal = {(SCRIPT, name): own_name(name, taken) for name in replaced_builtins(tree)}
+    unlisted = undefined_exports(tree)
+    if not internal:
+        return Joined(tree, unlisted=unlisted)
+    unit = Unit(SCRIPT, "", source, "", -1, root=True, tree=tree)
+    unit.namespace = {name: Binding(SCRIPT, name) for _, name in internal}
+    errors.renames = {made: name for (_, name), made in internal.items()}
+    renamer = Renamer(unit, Names({SCRIPT: unit}, internal, set(), set()))
+    return Joined(renamer.visit(tree), errors.renames, unlisted)
+
+
 def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading) -> Joined:
     reading.errors.tops[-1] = file_top(tree, source)
-    if origin is None:
-        return Joined(tree)
-    loader = Loader(origin, reading)
-    if not loader.joins(tree):
-        return Joined(tree)
+    loader = None if origin is None else Loader(origin, reading)
+    if loader is None or not loader.joins(tree):
+        return by_itself(tree, source, reading.errors)
     return loader.run(loader.seed(tree, source))
 
 

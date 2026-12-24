@@ -1,0 +1,8 @@
+error[invalid-top-level]: `halve` in `__all__` is not defined at the top level of the module
+ --> main.py:3:22
+  |
+3 | __all__ = ["double", "halve", "main"]
+  |                      ^^^^^^^
+  = help: take "halve" out of `__all__` (unsafe fix)
+
+1 error

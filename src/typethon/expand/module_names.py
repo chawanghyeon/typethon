@@ -5,7 +5,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Diagnostics, Fix, error_at, help_only, replaced
 from typethon.middle.library import Libraries
 from typethon.syntax.astutil import dotted_name, loaded, name_import, placed, write_as
-from typethon.syntax.import_forms import defined_names, unfold_imports
+from typethon.syntax.import_forms import defined_names, mark_own_names, unfold_imports
 from typethon.syntax.imports import Imported, imports_in, is_emptied, table_of, taken_imports
 from typethon.syntax.scopes import Shadowing
 from typethon.validate.imports import (
@@ -13,6 +13,7 @@ from typethon.validate.imports import (
     DEPRECATED_ALIASES,
     deprecated_alias,
     importable,
+    provided_modules,
     unavailable_import,
 )
 
@@ -104,6 +105,7 @@ def one_module_each(stmt: ast.stmt) -> list[ast.stmt]:
 
 def expand_module_names(tree: ast.Module, errors: Diagnostics, libraries: Libraries) -> None:
     tree.body = [part for stmt in tree.body for part in one_module_each(stmt)]
+    mark_own_names(tree, {module.partition(".")[0] for module in provided_modules(libraries)})
     for module, names in {**CORE_MODULES, **libraries.written_out}.items():
         unfold_imports(tree, module, names, errors)
     imports = Imports(tree, libraries)

@@ -5,6 +5,7 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.datetime.table import CONSTANTS, OWN
 from typethon.libraries.datetime.type import TZINFO
 from typethon.syntax.astutil import placed, write_as
+from typethon.syntax.import_forms import reads_module
 from typethon.syntax.imports import imports_in
 from typethon.syntax.walk import Transformer
 
@@ -39,7 +40,7 @@ class Rewriter(Transformer):
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         self.generic_visit(node)
         value = node.value
-        if self.module and isinstance(value, ast.Name) and value.id == "datetime" and node.attr in EXPORTS:
+        if self.module and reads_module(value, "datetime") and node.attr in EXPORTS:
             if node.attr == "UTC":
                 return self.static_call(f"{MODULE_PREFIX}timezone", "utc", node)
             return placed(ast.Name(f"{MODULE_PREFIX}{node.attr}", node.ctx), node)

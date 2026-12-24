@@ -16,7 +16,7 @@ from typethon.syntax.astutil import (
     stored_places,
     write_as,
 )
-from typethon.syntax.scopes import bound_in
+from typethon.syntax.scopes import bound_in, names_module
 from typethon.syntax.walk import copied, walk
 from typethon.validate.class_shape import Constant, constant, methods_of, type_annotations
 
@@ -118,7 +118,8 @@ def free_reads(node: ast.AST) -> set[str]:
     names = names_within(node)
     stored, given = bound_in(node)
     notes = {id(n) for note in type_annotations(node) for n in walk(note)}
-    return {n.id for n in names if isinstance(n.ctx, ast.Load) and id(n) not in notes} - stored - given
+    read = {n.id for n in names if isinstance(n.ctx, ast.Load) and id(n) not in notes and not names_module(n)}
+    return read - stored - given
 
 
 def held_names(value: ast.expr) -> set[ast.Name]:

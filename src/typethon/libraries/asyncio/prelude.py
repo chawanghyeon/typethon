@@ -7,13 +7,9 @@ SYNC = "aio/sync.h"
 SYNC_HANDLE = Prim("sync")
 SYNC_NODE = Prim("syncnode")
 PREFIX = "Asyncio"
-HANDLES = tuple(
-    f"{PREFIX}{name}"
-    for name in (
-        *("Lock", "Event", "Condition", "Semaphore", "Queue", "Timeout", "TaskGroup"),
-        *("Port", "StreamReader", "StreamWriter", "Transport", "Server", "Socket", "Loop", "Process"),
-    )
-)
+WAITED_ON = tuple(f"{PREFIX}{name}" for name in ("Lock", "Event", "Condition", "Semaphore", "Queue"))
+STREAMS = ("Port", "StreamReader", "StreamReaderProtocol", "StreamWriter", "Transport", "Server", "Socket")
+HANDLES = (*WAITED_ON, *(f"{PREFIX}{name}" for name in ("Timeout", "TaskGroup", *STREAMS, "Loop", "Process")))
 H, N, WAIT = SYNC_HANDLE, SYNC_NODE, CoroT("$future_sync", NONE, native="Asyncwait")
 SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {
     "sync_new": ((INT, INT), H),

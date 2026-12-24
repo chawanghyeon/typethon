@@ -212,7 +212,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     helpers += [enum_functions(e) for e in prog.enums.values()]
     wrapped = class_equality(prog)
     helpers += [equality_functions(t, prog.compared(), wrapped) for t in [*values, *lists, *frozens]]
-    literals = Literals()
+    literals = Literals(prog.renames)
     emitters = [emitter(prog, body, literals, libraries) for body in bodies]
     out += frame_structs([e for e in emitters if isinstance(e, FrameEmitter)])
     functions = [e.run() for e in emitters]

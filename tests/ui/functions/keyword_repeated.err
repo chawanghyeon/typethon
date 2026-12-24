@@ -1,0 +1,19 @@
+error[invalid-arguments]: `tagged` got two values for `name`
+  --> keyword_repeated.py:10:33
+   |
+10 |     print(tagged(name="a", name="b"))
+   |                                 ^^^
+
+error[invalid-arguments]: `tagged` got two values for `size`
+  --> keyword_repeated.py:11:36
+   |
+11 |     print(tagged("a", size=1, size=2))
+   |                                    ^
+
+error[invalid-arguments]: `plain` got two values for `name`
+  --> keyword_repeated.py:12:32
+   |
+12 |     print(plain(name="a", name="b"))
+   |                                ^^^
+
+3 errors

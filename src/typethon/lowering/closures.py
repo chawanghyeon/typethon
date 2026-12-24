@@ -15,6 +15,7 @@ from typethon.syntax.scopes import (
     function_of,
     holder,
     inner_functions,
+    names_module,
     scope_table,
     within,
 )
@@ -218,7 +219,7 @@ class Rewriter(ComprehensionScopes):
         return value
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
-        if not isinstance(node.ctx, ast.Load):
+        if not isinstance(node.ctx, ast.Load) or names_module(node):
             return node
         found = self.nest.target(self.scopes[-1], node.id)
         if isinstance(found, Closure):

@@ -34,7 +34,7 @@ from typethon.middle.library import (
 )
 from typethon.middle.natives import PREFIX
 from typethon.middle.program import Program
-from typethon.middle.types import ClassRules
+from typethon.middle.types import COPY_RAISES, ClassRules
 
 NAME = "fastapi"
 HTTP = ("server/url.h", "server/http_request.h", "server/proxy.h", "server/http.h", "server/stream.h")
@@ -98,7 +98,7 @@ LIBRARY = Library(
     support=support,
     headers=tuple(listed((*SERVER, SEND))),
     entry=web_main,
-    class_rules={"WebSocket": ClassRules(handle=True)},
+    class_rules={"WebSocket": ClassRules(handle=True, uncopied=COPY_RAISES)},
     runs_first=(LIFESPAN,),
     rewritten={NAME: ()},
     packages=("starlette", "uvicorn"),

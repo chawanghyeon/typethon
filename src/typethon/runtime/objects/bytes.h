@@ -19,6 +19,8 @@ static bool tt_bytes_space(unsigned char c) { return c == ' ' || (c >= 9 && c <=
 
 static bool tt_fits_byte(int64_t b) { return b >= 0 && b < 256; }
 
+static int64_t tt_ord_bytes(tt_bytes *s, int line) { return s->len == 1 ? tt_byte_at(s, 0) : tt_ord_of(s->len, line); }
+
 static bool tt_bytes_has_byte(tt_bytes *s, int64_t b) {
     return s->len > 0 && memchr(s->ptr, (int)b, (size_t)s->len) != NULL;
 }
@@ -37,6 +39,18 @@ static tt_bytes tt_repeat_bytes(tt_bytes *s, int64_t n, int line) {
         memcpy(r.ptr + c * s->len, s->ptr, (size_t)s->len);
     }
     return r;
+}
+
+static tt_bytes tt_random_bytes(int64_t n, int line) {
+    if (n < 0) {
+        tt_raise(TT_VALUE_ERROR, "negative argument not allowed", line);
+        return tt_no_str();
+    }
+    tt_bytes made = tt_str_try(n, n, line);
+    if (made.len == 0 || tt_entropy(made.ptr, (size_t)n)) return made;
+    tt_drop_bytes(&made);
+    tt_raise(TT_O_S_ERROR, "no source of random bytes for the program", line);
+    return tt_no_str();
 }
 
 static int64_t tt_bytes_index(tt_bytes *s, int64_t i, int line) {
@@ -229,15 +243,36 @@ static void tt_key_error_bytes(tt_bytes *k, int line) {
     tt_raised.key = TT_TUPLE_KEY;
 }
 
-static tt_str tt_bytes_hex(tt_bytes *s) {
-    int64_t n = tt_size(0, s->len, 2);
+static tt_str tt_bytes_hex_grouped(tt_bytes *s, char sep, int64_t per) {
+    int64_t size = per < 0 ? -per : per, seps = size && s->len ? (s->len - 1) / size : 0;
+    int64_t lead = per < 0 ? size : s->len - seps * size, at = 0;
+    int64_t n = tt_size(seps, s->len, 2);
     tt_str r = tt_str_alloc(n, n);
     for (int64_t i = 0; i < s->len; i++) {
         unsigned char byte = tt_byte_at(s, i);
-        r.ptr[2 * i] = "0123456789abcdef"[byte >> 4];
-        r.ptr[2 * i + 1] = "0123456789abcdef"[byte & 15];
+        if (i >= lead && (i - lead) % size == 0) r.ptr[at++] = sep;
+        r.ptr[at++] = "0123456789abcdef"[byte >> 4];
+        r.ptr[at++] = "0123456789abcdef"[byte & 15];
     }
     return r;
+}
+
+static tt_str tt_bytes_hex(tt_bytes *s) { return tt_bytes_hex_grouped(s, ' ', 0); }
+
+static tt_str tt_bytes_hex_apart(tt_bytes *s, tt_str *sep, int64_t count, int64_t per, int line) {
+    if (per < INT32_MIN || per > INT32_MAX) tt_raise(TT_OVERFLOW_ERROR, TT_NOT_C_INT, line);
+    else if (count != 1) tt_raise(TT_VALUE_ERROR, "sep must be length 1.", line);
+    else if ((unsigned char)sep->ptr[0] >= 0x80) tt_raise(TT_VALUE_ERROR, "sep must be ASCII.", line);
+    else return tt_bytes_hex_grouped(s, sep->ptr[0], per);
+    return tt_no_str();
+}
+
+static tt_str tt_bytes_hex_by_str(tt_bytes *s, tt_str *sep, int64_t per, int line) {
+    return tt_bytes_hex_apart(s, sep, tt_str_len(sep), per, line);
+}
+
+static tt_str tt_bytes_hex_by_bytes(tt_bytes *s, tt_bytes *sep, int64_t per, int line) {
+    return tt_bytes_hex_apart(s, sep, sep->len, per, line);
 }
 
 static tt_bytes tt_bytes_fromhex(tt_str *s, int line) {

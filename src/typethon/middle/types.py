@@ -140,9 +140,14 @@ class PythonTwin:
     fits: str = ""
 
 
+COPY_RAISES = "raises TypeError in CPython"
+COPY_PARTS = "makes one with a state of its own in CPython, and typethon has no such copy"
+
+
 @dataclass(frozen=True)
 class ClassRules:
     handle: bool = False
+    uncopied: str = ""
     twin: PythonTwin | None = None
     lends: bool = False
     number: NumberMethods | None = None
@@ -390,11 +395,11 @@ def holds_int_or_bool(t: Type) -> bool:
 
 
 def hashable(t: Type) -> bool:
-    return made_of(t, KEYS, TupleT | VarTupleT | UnionT | FrozenSetT) and not holds_int_or_bool(t)
+    return made_of(t, KEYS, OptT | TupleT | VarTupleT | UnionT | FrozenSetT) and not holds_int_or_bool(t)
 
 
 def searchable(t: Type) -> bool:
-    return made_of(t, KEYS, ListT | TupleT | UnionT | FrozenSetT)
+    return made_of(t, KEYS, ListT | OptT | TupleT | UnionT | FrozenSetT)
 
 
 def named_fields(t: Type) -> Mapping[str, Type]:

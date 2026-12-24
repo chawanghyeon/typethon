@@ -1,0 +1,57 @@
+error[readonly-global]: `two` changes the module value `LOG`
+ --> globals_declared_once.py:9:5
+  |
+9 |     LOG.append(name)
+  |     ^^^
+  = help: declare `global LOG, TABLE` in it (safe fix)
+
+error[readonly-global]: `two` changes the module value `TABLE`
+  --> globals_declared_once.py:10:5
+   |
+10 |     TABLE[name] = 1
+   |     ^^^^^^^^^^^
+   = help: declare `global LOG, TABLE` in it (safe fix)
+
+error[readonly-global]: `beside_another` changes the module value `LOG`
+  --> globals_declared_once.py:16:5
+   |
+16 |     LOG.append(name)
+   |     ^^^
+   = help: declare `global LOG, TABLE` in it (safe fix)
+
+error[readonly-global]: `beside_another` changes the module value `TABLE`
+  --> globals_declared_once.py:17:5
+   |
+17 |     TABLE[name] = COUNT
+   |     ^^^^^^^^^^^
+   = help: declare `global LOG, TABLE` in it (safe fix)
+
+error[readonly-global]: `below_a_statement` changes the module value `SEEN`
+  --> globals_declared_once.py:24:5
+   |
+24 |     SEEN.append(size)
+   |     ^^^^
+   = help: declare `global SEEN` in it (safe fix)
+
+error[readonly-global]: `read_above` changes the module value `SEEN`
+  --> globals_declared_once.py:31:5
+   |
+31 |     SEEN.append(n)
+   |     ^^^^
+   = help: declare `global SEEN` in it (safe fix)
+
+error[readonly-global]: `with_a_nested_function` changes the module value `LOG`
+  --> globals_declared_once.py:36:9
+   |
+36 |         LOG.append(name)
+   |         ^^^
+   = help: declare `global SEEN, LOG` in it (safe fix)
+
+error[readonly-global]: `with_a_nested_function` changes the module value `SEEN`
+  --> globals_declared_once.py:39:5
+   |
+39 |     SEEN.append(n)
+   |     ^^^^
+   = help: declare `global SEEN, LOG` in it (safe fix)
+
+8 errors

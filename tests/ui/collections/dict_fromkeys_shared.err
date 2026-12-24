@@ -1,0 +1,15 @@
+error[shared-reference]: `dict.fromkeys` stores the same object under every key in CPython
+ --> dict_fromkeys_shared.py:6:35
+  |
+6 |     a = dict.fromkeys(["x", "y"], cells())
+  |                                   ^^^^^^^
+  = help: write the comprehension `{k: ... for k in xs}`, which builds one for each key
+
+error[shared-reference]: `dict.fromkeys` stores the same object under every key in CPython
+ --> dict_fromkeys_shared.py:7:35
+  |
+7 |     b = dict.fromkeys(["x", "y"], [0] * 3)
+  |                                   ^^^^^^^
+  = help: write the comprehension `{k: ... for k in xs}`, which builds one for each key
+
+2 errors

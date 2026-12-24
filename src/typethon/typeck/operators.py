@@ -348,10 +348,11 @@ def operand_pair(cx: FnCtxt, left: ast.expr, right: ast.expr, searched: bool = F
     if (isinstance(left, ast.List) and not left.elts) or empty_set(left):
         right_type = cx.enter.expr(cx, right, None, Mode.READ)
         return cx.enter.expr(cx, left, right_type, Mode.READ), right_type
-    if isinstance(left, ast.Tuple):
+    if isinstance(left, ast.Tuple) or (searched and is_none(left)):
         right_type = cx.enter.expr(cx, right, None, Mode.READ)
         hint = sought(right_type) if searched else right_type
-        return cx.enter.expr(cx, left, hint if isinstance(hint, VarTupleT) else None, Mode.READ), right_type
+        known = searched or isinstance(hint, VarTupleT)
+        return cx.enter.expr(cx, left, hint if known else None, Mode.READ), right_type
     left_type = cx.enter.expr(cx, left, None, Mode.READ)
     cx.hinted.add(right)
     right_type = cx.enter.expr(cx, right, plain(left_type), Mode.READ)

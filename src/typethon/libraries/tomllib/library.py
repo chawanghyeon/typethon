@@ -1,7 +1,8 @@
 import ast
 
 from typethon.middle.library import Forms, Library, defined_in
-from typethon.syntax.astutil import called_method, loaded, sole_argument
+from typethon.syntax.astutil import called_method, sole_argument
+from typethon.syntax.import_forms import module_named
 
 MODULE = "tomllib"
 JSON = "json"
@@ -22,7 +23,7 @@ class TomllibForms(Forms):
         self.program.visit_given(node)
         node.func = self.program.definition(node.func, (MODULE, LOADS))
         self.program.require(JSON, MODULE)
-        return called_method(loaded(JSON, node), LOADS, [node], node)
+        return called_method(module_named(JSON, node), LOADS, [node], node)
 
 
 LIBRARY = Library(

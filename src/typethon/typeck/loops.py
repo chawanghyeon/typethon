@@ -3,6 +3,7 @@ from dataclasses import dataclass, replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
+from typethon.lowering.iterables import one_for_all
 from typethon.middle.program import DictView, ForLoop, LoopKind, Taken, Taking
 from typethon.middle.types import (
     INT,
@@ -49,6 +50,7 @@ from typethon.typeck.iteration import (
     unlisted,
 )
 from typethon.typeck.library_objects import looping_keys
+from typethon.typeck.narrowing import kill_paths
 from typethon.typeck.never_returns import recover
 from typethon.typeck.places import called_function
 from typethon.typeck.renames import named_by_type
@@ -130,8 +132,11 @@ def heading(cx: FnCtxt, s: ast.For) -> None:
 def loop_var(cx: FnCtxt, target: ast.expr, kind: Kind, elem: Type) -> None:
     if not isinstance(target, ast.Name):
         raise error_at(target, Code.INVALID_LOOP, "a loop unpacks into plain variables")
+    kill_paths(cx, {cx.bindings.key(target)}, set())
     by = cx.taken.get(target.id)
     lent = target.id in cx.lenders
+    if by is not None and by.how is Taking.EVERY_KEY and shares(elem):
+        raise one_for_all(by.at)
     if by is not None and by.how is not Taking.READS and kind is Kind.LOOP and shares(elem) and not lent:
         raise taken_items(by, elem)
     func, var = variable(cx, target)

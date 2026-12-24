@@ -5,14 +5,11 @@ from typethon.libraries.http.client import collect_http
 from typethon.libraries.http.prelude import CALLS, NATIVES, WAITING
 from typethon.libraries.json.forms import ANY
 from typethon.middle.library import Expansion, Header, Library, Phase, Stage, Variant
-from typethon.middle.types import ClassRules
+from typethon.middle.types import COPY_PARTS, COPY_RAISES, ClassRules
 
 HEADERS = (httpx_prelude.HEADERS, requests_prelude.HEADERS)
-HANDLES = (
-    *(httpx_prelude.CLIENT, httpx_prelude.ASYNC_CLIENT, httpx_prelude.RESPONSE),
-    *(requests_prelude.SESSION, requests_prelude.RESPONSE, requests_prelude.URLLIB_RESPONSE),
-    *HEADERS,
-)
+OPEN = (httpx_prelude.CLIENT, httpx_prelude.ASYNC_CLIENT, requests_prelude.URLLIB_RESPONSE)
+READ = (httpx_prelude.RESPONSE, requests_prelude.RESPONSE, *HEADERS)
 TLS, DECODE, COOKIES = "client/http_tls.h", "client/http_decode.h", "client/http_cookies.h"
 CLIENT = "client/http_client.h"
 
@@ -34,7 +31,11 @@ LIBRARY = Library(
         Header(CALLS, needs=(CLIENT, "json/json.h"), late=True),
         Header(WAITING, needs=(CALLS,), late=True, on_loop=True),
     ),
-    class_rules=dict.fromkeys(HANDLES, ClassRules(handle=True)),
+    class_rules={
+        **dict.fromkeys(OPEN, ClassRules(handle=True, uncopied=COPY_RAISES)),
+        requests_prelude.SESSION: ClassRules(handle=True, uncopied=COPY_PARTS),
+        **dict.fromkeys(READ, ClassRules(handle=True)),
+    },
     stages=(Stage(Phase.DECORATED, collect),),
     packages=("httpx", "requests", "urllib.request"),
 )

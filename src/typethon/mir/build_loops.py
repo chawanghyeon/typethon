@@ -32,7 +32,7 @@ from typethon.mir.build_checks import check_count, length_of_place, list_parts, 
 from typethon.mir.build_places import condition, into, standing, value_of, var_place, variable
 from typethon.mir.build_scopes import build_block, end_statement, leave_scopes, released
 from typethon.mir.build_state import BodyBuilder, Loop, moved
-from typethon.syntax.astutil import method_call
+from typethon.syntax.astutil import endless, method_call
 
 R = TypeVar("R")
 
@@ -55,7 +55,8 @@ class LoopHead:
 
 def stmt_While(b: BodyBuilder, s: ast.While) -> None:
     header = b.enter_new_block()
-    loop_body(b, s, LoopHead(condition(b, s), header), lambda: None)
+    more = Constant(True, BOOL) if endless(s) else condition(b, s)
+    loop_body(b, s, LoopHead(more, header), lambda: None)
 
 
 def loop_body(b: BodyBuilder, s: ast.For | ast.While, head: LoopHead, enter: Callable[[], None]) -> None:
@@ -72,8 +73,8 @@ def loop_body(b: BodyBuilder, s: ast.For | ast.While, head: LoopHead, enter: Cal
         b.push(Assign(Place(counter), BinaryOp("Add", Copy(Place(counter)), amount, s.lineno), span_of(s)))
     b.terminate(Goto(head.block))
     exit_block = b.new_block()
-    endless = isinstance(head.more, Constant) and head.more.value is True
-    b.blocks[tested].terminator = Goto(start) if endless else SwitchInt(head.more, start, exit_block, span_of(s))
+    forever = head.more == Constant(True, BOOL)
+    b.blocks[tested].terminator = Goto(start) if forever else SwitchInt(head.more, start, exit_block, span_of(s))
     b.jump(head.missed, exit_block)
     b.current = exit_block
     if head.finish is not None:

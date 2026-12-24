@@ -47,6 +47,7 @@ LOOKED_UP = {
     "__exit__",
     "__reduce__",
     "__format__",
+    "__bytes__",
     "__round__",
     "__floor__",
     "__ceil__",

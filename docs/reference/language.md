@@ -304,8 +304,9 @@ if __name__ == "__main__":
 - A name built from literals, operators, tuples and earlier constants is a constant. Each name is bound once at the top
   level; `A, B = 1, 2`, `A, B, C = range(3)` and `A = B = 0` bind each name they hold.
 - `error = ParseError` gives a class or an exception a second name, which `raise error(...)` and `except error:` use.
-- `__all__` of a program that runs lists any name of the file. In an extension module it lists what Python sees:
-  functions, classes, exceptions, and constants of numbers, texts, `bytes`, and tuples and frozensets of them.
+- `__all__` of a program that runs lists any name of the file, imported names and modules too. In an extension module
+  it lists what Python sees: functions, classes, exceptions, and constants of numbers, texts, `bytes`, and tuples and
+  frozensets of them.
 
 ### Classes and subclasses
 
@@ -318,8 +319,9 @@ if __name__ == "__main__":
 - `__format__(self, spec: str) -> str` is what an f-string field, `format(x, spec)` and a `str.format` field call.
 - `round`, `divmod`, `math.floor`, `math.ceil` and `math.trunc` of an object call its `__round__`, `__divmod__`,
   `__floor__`, `__ceil__` and `__trunc__`.
-- Refused: `__hash__`, `__ne__`, which is `not` of `__eq__`, `__bytes__`, `__iadd__` and its kin, and
-  `functools.cached_property`. The error says what to write instead.
+- `bytes(x)` of an object calls its `__bytes__`.
+- Refused: `__hash__`, `__ne__`, which is `not` of `__eq__`, `__iadd__` and its kin, and `functools.cached_property`. The error
+  says what to write instead.
 
 ### Generators and `with`
 
@@ -405,6 +407,8 @@ CPython runs the same source with the same output, outside the table of [differe
   needs neither, and its guard, if it has one, holds only `uvicorn.run(app)`.
 - A name CPython looks up is imported: `Any`, `Self`, `Callable`, `inout`. `list`, `dict` and the other builtins need no
   import, and `typing.List` is refused with its fix.
+- A function, class or value of the module may have the name of a builtin, as `def format(...)`, when nothing at the top
+  level reads the builtin before it. The names of types, as `list`, and of exceptions stay reserved (`name-conflict`).
 - A signature that names a class defined further down needs `from __future__ import annotations` (`forward-reference`).
 - `typethon build --module FILE` makes a module that Python imports under the same name, one file at a time.
 
@@ -420,7 +424,7 @@ CPython runs the same source with the same output, outside the table of [differe
 | `T \| None`, `A \| B` | a union CPython cannot tell apart, such as `list[int] \| list[str]`, is refused |
 | `Literal["a", "b"]` | texts, `int`s and `None`. A plain `str` is not taken until `==` narrows it |
 | `NewType("UserId", int)` | over `int`, `float`, `bool` or `str`. Make one with `UserId(5)` |
-| `class P(NamedTuple)` | fields only: no methods of its own. It has `_replace(name=value)`, `_fields` and `_asdict()`, whose variable is annotated `dict[str, A \| B]` when the fields have several types |
+| `class P(NamedTuple)` | fields only: no methods of its own. It has `_replace(name=value)`, `_fields` and `_asdict()`, whose variable is annotated `dict[str, A \| B]` when the fields have several types. The error writes that type |
 | `class M(TypedDict)` | keys are written in the code |
 | enum, dataclass, class | see below and [Classes](#classes-and-subclasses) |
 | `Decimal`, `UUID`, `Path`, `date`, `time`, `datetime`, `timedelta` | from their modules |
@@ -428,7 +432,7 @@ CPython runs the same source with the same output, outside the table of [differe
 | `Name = Literal[...]`, `Name: TypeAlias = ...`, `Annotated[T, ...]`, `Final`, `ClassVar`, `Self`, `NoReturn` | an alias has no type variable |
 
 A dict key or a set item is an `int`, `str`, `bytes`, `bool`, enum member, `Decimal`, `UUID`, date or time, or a tuple,
-`frozenset` or union of them. A `float` is not one.
+`frozenset`, union or optional of them, as in `dict[tuple[str, str | None], int]`. A `float` is not one.
 
 ### Optionals, narrowing and `match`
 
@@ -436,6 +440,8 @@ A value of `T | None` is tested before it is used as a `T` (`optional-value`).
 
 - `is None`, `is not None`, `and`, `or`, `not`, an early `return` or `raise`, and `assert` narrow a variable or a field
   path such as `node.next`. A list element is not narrowed: `first = xs[0]`, then test `first`.
+- Where the test shows that the value is None, the name fits every `T | None`: after `if x is None:`, `return x` gives
+  None whatever `x` was declared as.
 - A narrowing ends at an assignment, and at a call or an `await` that may change the value. Keep the value in a local.
 - `isinstance(x, int)` narrows a union, and so does `match`.
 - A condition tests a value that can be false. An object without `__bool__` or `__len__` is refused
@@ -538,7 +544,7 @@ if __name__ == "__main__":
 | a failed write to stdout | `BrokenPipeError` or another `OSError` | a panic no `except` catches, exit code 101 |
 | `inout[int]`, `inout[str]` | the caller keeps the old value | the caller sees the new value |
 | an `Any` that enters a variable of another type | goes on with the wrong type | `ValueError` |
-| `e.args` of an exception whose argument is not one text | a tuple | refused where the class is known, else `NotImplementedError`. Read `str(e)` |
+| `e.args` of an exception whose argument is not one text | a tuple | shown whole by `print`, `str` and an f-string where the class is one of the program and known, else refused or `NotImplementedError`. Read `str(e)` or a field |
 | an open iterator of a function that raised | closed after the caller's `except` block | closed before it |
 | a `yield` in a `finally` while the iterator closes | prints an error and goes on | gives no item |
 | a `sqlite3` row that does not fit the type written for it | the row as it is | `sqlite3.DataError` |
@@ -578,7 +584,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `collections.abc`, `typing` | write `list[T]` or `dict[K, V]` for `Collection`, `MutableSequence` and `MutableMapping`. Write `isinstance` for `cast`, and a union for `overload` |
 | `configparser` | `cfg["a"]["x"] = v` is refused: write `cfg.set("a", "x", v)`. `get` takes no `fallback=None` |
 | `contextlib` | `suppress`, `nullcontext`, `closing` and `redirect_stdout` are written in a `with`. No `redirect_stderr` |
-| `copy` | `deepcopy` only. Write `xs.copy()` for a list, dict or set of values that never change |
+| `copy` | `deepcopy` only. Write `xs.copy()` for a list, dict or set of values that never change. A file, connection, task, lock or queue has no copy: pass the object itself |
 | `csv` | a reader or writer is made over a file opened in the same function, over `sys.stdin` or `sys.stdout`, or over an `io.StringIO`. Options are keywords. No `dialect` or `QUOTE_NONNUMERIC` |
 | `dataclasses` | no `InitVar`: write a field |
 | `datetime`, `zoneinfo` | write `datetime.now(UTC)` for `utcnow()`. A file imports the module `datetime` or the class, not both. Zones come from the system, not from `tzdata`. A `timezone` or a `ZoneInfo` stands for a `tzinfo`; a `datetime` does not stand for a `date`: write `x.date()`. An extension module takes and returns Python's own classes |
@@ -633,6 +639,9 @@ for each destination, and a field without a default that is not required is `T |
 - `gather` gives a `list[T]`, or a tuple to unpack when the results have different types.
 - A `Queue` names its item type: `q: asyncio.Queue[int] = asyncio.Queue()`. An item is not `None`.
 - `asyncio.run` stands only in the guard.
+- Standard input is read as a stream with `reader = asyncio.StreamReader()` and
+  `await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)`. A file in its place raises
+  `ValueError`, as in CPython. `connect_write_pipe` is refused: write to `sys.stdout` and flush it.
 - Refused: `to_thread` and `run_in_executor`, `TaskGroup`, `wait`, `shield`, `as_completed`, `timeout_at`,
   `PriorityQueue`, and `gather(return_exceptions=True)`. Write a `try` inside each task for the last one.
 

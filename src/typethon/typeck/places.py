@@ -18,6 +18,7 @@ from typethon.middle.types import (
     DictT,
     DynT,
     EnumT,
+    Kind,
     ListT,
     Mode,
     NamedT,
@@ -60,13 +61,13 @@ from typethon.typeck.arguments import read_again, typed_argument
 from typethon.typeck.choices import Again
 from typethon.typeck.distinct import distinct_of
 from typethon.typeck.lineage import getter_of, method_named, typed_decl, unbuilt
-from typethon.typeck.narrowing import is_opened, narrowed_type
+from typethon.typeck.narrowing import is_opened, known_none, narrowed_type
 from typethon.typeck.open_types import partial_hint, partial_kind
-from typethon.typeck.state import FnCtxt
+from typethon.typeck.state import FnCtxt, Narrowed
 from typethon.typeck.tables import as_table
 from typethon.typeck.typed_dict_calls import typed_key
 from typethon.typeck.variables import named_variable, not_type_var, require_known, visible
-from typethon.validate.syntax import BUILTINS, undefined
+from typethon.validate.builtin_names import BUILTINS, undefined
 
 CHANGED_IN_PLACE = {
     STR: ("a string cannot be changed in place", "build a new string"),
@@ -94,6 +95,17 @@ def is_variable_place(cx: FnCtxt, e: ast.expr) -> bool:
     if is_opened(cx, e):
         return False
     return isinstance(e, ast.Name) or (isinstance(e, ast.Attribute | ast.Subscript) and place_base(cx, e) is not None)
+
+
+def holds_none(cx: FnCtxt, e: ast.expr, names: Narrowed) -> bool:
+    return is_none(e) or (known_none(cx, e, names) and is_variable_place(cx, e))
+
+
+def kept_by_owner(cx: FnCtxt, e: ast.expr) -> bool:
+    var = named_variable(cx, access_path(e)[0])
+    if var is None or var.kind is Kind.GLOBAL:
+        return False
+    return isinstance(e, ast.Attribute) or var.kind not in (Kind.LOCAL, Kind.OWN)
 
 
 def settled(cx: FnCtxt, e: ast.expr) -> bool:

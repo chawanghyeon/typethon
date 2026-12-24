@@ -9,7 +9,12 @@ from typethon.syntax.walk import Transformer, Visitor, walk
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
 Comprehension = ast.ListComp | ast.GeneratorExp | ast.SetComp | ast.DictComp
-Block = Function | ast.ClassDef | Comprehension
+Block = Function | ast.ClassDef | ast.Module | Comprehension
+SLOT = "slot"
+
+
+def names_module(node: ast.AST) -> bool:
+    return SLOT in vars(node)
 
 
 class Bound(Enum):
@@ -73,7 +78,7 @@ def names_held_in(node: Function) -> set[str]:
     return {name for part in [node.args, *inner_parts(node)] for names in bound_within(part).values() for name in names}
 
 
-def names_inside(tree: ast.Module) -> set[str]:
+def names_inside(tree: ast.AST) -> set[str]:
     return {name for n in walk(tree) if isinstance(n, Function) for name in names_held_in(n)}
 
 
@@ -124,7 +129,7 @@ class Scope:
 def inner_parts(node: Block) -> list[ast.AST]:
     if isinstance(node, ast.Lambda):
         return [node.body]
-    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Module):
         return list(node.body)
     first, *rest = node.generators
     return [*first.ifs, *(part for g in rest for part in [g.iter, *g.ifs]), *comprehension_items(node)]
@@ -189,6 +194,8 @@ class ScopeBuilder(Visitor):
     visit_Nonlocal = visit_Global
 
     def visit_Name(self, node: ast.Name) -> None:
+        if names_module(node):
+            return
         kind = CONTEXTS.get(type(node.ctx))
         if kind is None:
             self.scope.reads.append(node)
@@ -202,7 +209,7 @@ class ScopeBuilder(Visitor):
             scope.bind(kind if scope is self.scope else Bound.LEAKED, node.id, node)
 
 
-def scope_table(node: Function | ast.ClassDef) -> Scope:
+def scope_table(node: Function | ast.ClassDef | ast.Module) -> Scope:
     root = Scope(node)
     ScopeBuilder(root).fill()
     return root
@@ -277,9 +284,9 @@ class Shadowing(Transformer):
     visit_Lambda = scope
 
     def visible(self, e: ast.expr, names: Container[str]) -> str | None:
-        if isinstance(e, ast.Name) and e.id in names and not any(e.id in found for found in self.hidden):
-            return e.id
-        return None
+        if not isinstance(e, ast.Name) or e.id not in names or names_module(e):
+            return None
+        return None if any(e.id in found for found in self.hidden) else e.id
 
 
 class NameMap(Transformer):
@@ -287,7 +294,7 @@ class NameMap(Transformer):
         self.names = names
 
     def visit_Name(self, node: ast.Name) -> ast.Name:
-        node.id = self.names.get(node.id, node.id)
+        node.id = node.id if names_module(node) else self.names.get(node.id, node.id)
         return node
 
 

@@ -1,0 +1,31 @@
+error[invalid-return-type]: `given` returns None and cannot return a value
+ --> return_value_of_none_function.py:9:5
+  |
+9 |     return size(text)
+  |     ^^^^^^^^^^^^^^^^^
+
+error[invalid-return-type]: `either` returns None and cannot return a value
+  --> return_value_of_none_function.py:13:5
+   |
+13 |     return None if text else size(text)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-return-type]: `lent` returns None and cannot return a value
+  --> return_value_of_none_function.py:18:9
+   |
+18 |         return names
+   |         ^^^^^^^^^^^^
+
+error[invalid-return-type]: `lent` returns None and cannot return a value
+  --> return_value_of_none_function.py:19:5
+   |
+19 |     return items[0]
+   |     ^^^^^^^^^^^^^^^
+
+error[invalid-return-type]: this lambda returns None and cannot return a value
+  --> return_value_of_none_function.py:27:20
+   |
+27 |     each(lambda n: n + 1)
+   |                    ^^^^^
+
+5 errors

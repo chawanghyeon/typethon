@@ -5,12 +5,12 @@ error[unsupported-syntax]: special method `__ne__` is not supported
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   = help: leave it out: `!=` is `==` turned around, as in CPython
 
-error[unsupported-syntax]: special method `__bytes__` is not supported
+error[unsupported-syntax]: special method `__index__` is not supported
   --> special_method_advice.py:13:5
    |
-13 |     def __bytes__(self) -> bytes:
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: name it `to_bytes`, and call `x.to_bytes()` in place of `bytes(x)`
+13 |     def __index__(self) -> int:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `__int__`, and call `int(x)` where a number is needed
 
 error[unsupported-syntax]: special method `__next__` is not supported
   --> special_method_advice.py:21:5

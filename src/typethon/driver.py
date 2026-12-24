@@ -63,7 +63,7 @@ from typethon.syntax.contracts import take_result_contracts
 from typethon.syntax.walk import walk
 from typethon.typeck.check import check_types
 from typethon.validate.class_shape import drop_object_bases
-from typethon.validate.exports import check_listed_names
+from typethon.validate.exports import declares_exports
 from typethon.validate.function_rules import check_function_rules, check_global_order
 from typethon.validate.syntax import validate
 
@@ -138,8 +138,9 @@ def stages(joined: Joined, errors: Diagnostics, executable: bool, modes: Modes) 
     tree, given = joined.tree, Expansion(errors, LIBRARIES, executable, joined.renames)
     errors.woven, written = False, definition_names(walk(tree))
     check_global_order(tree, errors)
-    if executable:
-        check_listed_names(tree, joined.modules, errors)
+    if executable and any(map(declares_exports, tree.body)):
+        for unlisted in joined.unlisted:
+            errors.record(unlisted)
     take_result_contracts(tree)
     drop_object_bases(tree)
     expand(tree, given)

@@ -8,10 +8,10 @@ from typethon.middle.types import PRIMS, Kind, Type
 from typethon.syntax.astutil import called_name, every_arg, source_text
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import GENERICS
-from typethon.typeck.renames import free_of_taken
+from typethon.typeck.renames import free_of_definition, free_of_taken
 from typethon.typeck.state import FnCtxt
+from typethon.validate.builtin_names import BUILTINS
 from typethon.validate.imports import CORE_MODULES, IMPORTED_NAMES
-from typethon.validate.syntax import BUILTINS
 
 RESERVED = BUILTINS | set(PRIMS) | set(GENERICS) | (set(IMPORTED_NAMES) - {"field"}) | set(CORE_MODULES)
 RESERVED |= {"None", "True", "False"}
@@ -141,7 +141,9 @@ def check_name(cx: FnCtxt, name: str, node: ast.AST, func: Func | None = None) -
     kinds = (cx.classes, cx.enums, cx.record_nodes, cx.type_aliases, cx.new_types, modules)
     taken = (name in cx.reserved or named_here) and not free
     if taken or any(name in kind for kind in kinds):
-        raise already_named(node, name, "variable", free_of_taken(cx, node, name))
+        top = func is not None and func.name == INIT
+        freed = free_of_definition(cx, node, name) if top else free_of_taken(cx, node, name)
+        raise already_named(node, name, "variable", freed)
 
 
 def variable(cx: FnCtxt, target: ast.Name) -> tuple[Func, Var | None]:

@@ -19,8 +19,9 @@ from typethon.syntax.astutil import (
 from typethon.syntax.imports import imported_by
 from typethon.syntax.scopes import bound_names
 from typethon.syntax.walk import walk
+from typethon.validate.annotation_names import annotations
+from typethon.validate.entry_guard import is_main_guard
 from typethon.validate.exports import declares_exports
-from typethon.validate.syntax import annotations, is_main_guard
 
 WEB_OBJECTS = {"FastAPI", "APIRouter"}
 Key = tuple[Code, str, Span]

@@ -153,6 +153,8 @@ No `for row in cur`, `row_factory` or `sqlite3.Row`. Parameters with `None` come
 - No `TaskGroup`, `wait`, `shield`, `as_completed`, `to_thread`, `PriorityQueue` or `gather(return_exceptions=True)`. Await each
   task in a `try`, or let each task put its result in an `asyncio.Queue`.
 - `gather` of different result types is unpacked at once: `a, b = await asyncio.gather(f(), g())`.
+- Standard input as a stream: `reader = asyncio.StreamReader()`, then
+  `await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)`. No `connect_write_pipe`.
 - A queue is annotated with its item type: `q: asyncio.Queue[int] = asyncio.Queue()`.
 - A program uses one of `httpx`, `requests` and `urllib.request`. `timeout` is a number. `httpx` has no `Timeout`, `auth`,
   `files` or `stream`.

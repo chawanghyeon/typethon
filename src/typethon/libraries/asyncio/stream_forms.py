@@ -2,21 +2,22 @@ import ast
 
 from typethon.diagnostics.errors import help_only
 from typethon.libraries.asyncio.loop_forms import LIMIT, MODULE, LoopForms
-from typethon.libraries.asyncio.stream_prelude import READER, SERVER, WRITER
+from typethon.libraries.asyncio.stream_prelude import PROTOCOL, READER, SERVER, WRITER
 from typethon.middle.natives import built
 from typethon.syntax.astutil import (
     assigning,
     called,
     called_name,
+    dotted_name,
     loaded,
-    named,
     part_of,
     placed,
+    positional_defaults,
     source_text,
     string_literal,
     visited,
 )
-from typethon.syntax.import_forms import reads_member
+from typethon.syntax.import_forms import reads_member, reads_module
 
 STREAM_CALLS = ("open_connection", "start_server")
 OPENED = {"host": None, "port": None, "limit": LIMIT}
@@ -27,11 +28,16 @@ HANDLED = "`asyncio.start_server` runs its handler as a task for each connection
 HANDLED_FIX = help_only(
     "pass an `async def` function, a lambda that calls one, or a method of an object that a variable holds"
 )
-BUILT = "`{}` is not supported: a stream here belongs to a socket or a child process, and nothing else feeds one"
+BUILT = "`{}` is not supported: a writer here belongs to a socket or to the `stdin` of a child process"
 BUILT_FIX = help_only(
-    "get a reader from `asyncio.open_connection`, `asyncio.start_server` or a child's `stdout`; for standard input, "
-    "call `sys.stdin.readline()` in the coroutine, where the other tasks wait until a line comes"
+    "get a writer from `asyncio.open_connection`, `asyncio.start_server` or a child's `stdin`; for standard output, "
+    "write to `sys.stdout` or `sys.stdout.buffer` and call its `flush()`"
 )
+READ, FED = {"limit": LIMIT, "loop": None}, {"stream_reader": None, "loop": None}
+CONNECTED = {"protocol_factory": None, "pipe": None}
+INPUTS = ("sys.stdin", "sys.stdin.buffer")
+PIPED = "`connect_read_pipe` takes a lambda that gives the `StreamReaderProtocol` of a reader, and `sys.stdin`"
+PIPED_FIX = help_only("write `loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)`")
 EXTRA_FIX = help_only('write `writer.get_extra_info("peername")` or `writer.get_extra_info("sockname")`')
 
 
@@ -61,13 +67,34 @@ class StreamForms(LoopForms):
         return node if given is None else called("$asyncio_open", [given[name] for name in OPENED], node)
 
     def built_by_hand(self, node: ast.Call, f: ast.Attribute) -> ast.expr:
-        if named(f.value, (MODULE,)) or self.is_loop(f.value):
-            self.used.add(READER)
+        if reads_module(f.value, MODULE) or self.is_loop(f.value):
+            self.used.add(WRITER)
             self.refuse(node, BUILT.format(source_text(f)), BUILT_FIX)
         return node
 
-    asyncio_StreamReader = asyncio_StreamWriter = asyncio_StreamReaderProtocol = built_by_hand
-    method_connect_read_pipe = method_connect_write_pipe = built_by_hand
+    asyncio_StreamWriter = method_connect_write_pipe = built_by_hand
+
+    def asyncio_StreamReader(self, node: ast.Call, f: ast.Attribute) -> ast.expr:
+        self.used.add(READER)
+        given = self.given(node, READ, f"asyncio.{f.attr}")
+        return node if given is None else called("$asyncio_reader", [given["limit"]], node)
+
+    def asyncio_StreamReaderProtocol(self, node: ast.Call, f: ast.Attribute) -> ast.expr:
+        self.used.add(PROTOCOL)
+        given = self.given(node, FED, f"asyncio.{f.attr}", ("stream_reader",))
+        return node if given is None else called("$asyncio_protocol", [given["stream_reader"]], node)
+
+    def method_connect_read_pipe(self, node: ast.Call, f: ast.Attribute) -> ast.expr:
+        given = self.given(node, CONNECTED, f.attr, tuple(CONNECTED)) if self.is_loop(f.value) else None
+        if given is None:
+            return node
+        self.used.add(PROTOCOL)
+        factory, pipe = given["protocol_factory"], given["pipe"]
+        read = self.takes_input and dotted_name(pipe) in INPUTS
+        if not read or not isinstance(factory, ast.Lambda) or positional_defaults(factory.args):
+            self.refuse(node, PIPED, PIPED_FIX)
+            return node
+        return called("$asyncio_read_input", [factory.body], node)
 
     def asyncio_start_server(self, node: ast.Call, f: ast.Attribute) -> ast.expr:
         self.used.add(SERVER)

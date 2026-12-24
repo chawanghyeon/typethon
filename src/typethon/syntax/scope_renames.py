@@ -1,14 +1,16 @@
 import ast
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 
 from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import calls_within
-from typethon.syntax.rebinding import FUNCTIONS, Position, end, mentions, outside_texts, renames, start
-from typethon.syntax.scopes import Block, Scope, holder, own_parameters, scope_table
+from typethon.syntax.rebinding import FUNCTIONS, Position, end, mentions, outside_texts, renames, start, unused_name
+from typethon.syntax.scopes import Block, Scope, holder, own_parameters, scope_table, within
 from typethon.syntax.walk import walk
 
 Named = ast.Name | ast.arg
+DEFINED = re.compile(r"(?:async\s+)?def\s+")
 METHOD_MARKS = ("staticmethod", "classmethod", "override", "abstractmethod")
 
 
@@ -120,5 +122,29 @@ def renamed_everywhere(source: str, place: Position, name: str) -> Renaming | No
     parameter = any(isinstance(n, ast.arg) for n in uses)
     called = called_as(tree, home.node) if parameter else ""
     calls, certain = passed_by_name(tree, home.node, called, name) if parameter else ([], True)
-    found = renames(source, tree, [*written, *calls], name, "")
+    found = renames(source, [*written, *calls], name, unused_name(tree, home.node, name, ""))
     return None if found is None else Renaming(found[0], called, found[1], parameter, certain)
+
+
+def name_defined(source: str, node: ast.AST, name: str) -> ast.AST:
+    if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+        return node
+    written = DEFINED.match(ast.get_source_segment(source, node) or "")
+    line, col = node.lineno, node.col_offset + (written.end() if written else 0)
+    return ast.Name(name, ast.Store(), lineno=line, col_offset=col, end_lineno=line, end_col_offset=col)
+
+
+def definition_renamed(source: str, name: str) -> Renaming | None:
+    tree = ast.parse(source)
+    root = scope_table(tree)
+    if name not in root.sites:
+        return None
+    root.sites[name] = [name_defined(source, n, name) for n in root.sites[name]]
+    uses = uses_of(root, root, name)
+    first = min((start(n) for n in sites_of(root, name)), default=(0, 0))
+    if uses is None or any(n in uses and start(n) < first for s in within(root) for n in s.reads):
+        return None
+    written = written_uses(tree, uses, name)
+    found = None if written is None else renames(source, written, name, unused_name(tree, root.node, name, ""))
+    quoted = any(isinstance(n, ast.Constant) and n.value == name for n in walk(tree))
+    return None if found is None else Renaming(found[0], name, found[1], False, not quoted)

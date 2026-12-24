@@ -5,9 +5,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.types import leaves_64_bits
 from typethon.syntax.astutil import DISPLAYS, display_items, placed, source_text
-from typethon.validate.syntax import (
-    CONSTANT_OPERATORS,
-)
+from typethon.validate.constant_shape import CONSTANT_OPERATORS
 
 MAX_ITEMS = 2**20
 SHIFT_LIMIT = 64

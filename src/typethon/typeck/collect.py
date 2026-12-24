@@ -53,12 +53,14 @@ from typethon.syntax.astutil import (
 from typethon.syntax.contracts import lends_result, written_contract
 from typethon.typeck.annotations import abstract_type, callable_type, constant_value, resolve, result_type
 from typethon.typeck.lineage import PENDING, can_lend, lineage
+from typethon.typeck.renames import free_of_definition
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import declare
+from typethon.validate.annotation_names import is_callable
 from typethon.validate.class_shape import method_decorator
 from typethon.validate.dataclass_shape import Factory, factory_expr, field_info
 from typethon.validate.generator_types import iterated_type, yields
-from typethon.validate.syntax import ABSTRACT, is_callable, is_generic
+from typethon.validate.type_names import ABSTRACT, is_generic
 
 KEPT_FROM_PYTHON = "return a copy, or keep it from Python with a name that starts with `_` or an `__all__` without it"
 MODE_KIND = {Mode.READ: Kind.READ, Mode.INOUT: Kind.INOUT, Mode.OWN: Kind.OWN}
@@ -213,7 +215,7 @@ def signature(
 ) -> Func:
     name = node.name if owner is None else f"{owner}.{node.name}"
     if owner is None and (name in cx.reserved or name in cx.classes or name in cx.funcs):
-        raise already_named(node, name, "function")
+        raise already_named(node, name, "function", free_of_definition(cx, node, name))
     outer, given, receiver = cx.type_args, cx.given, cx.self_type
     cx.self_type = receiver if owner is None else cx.libraries.object_type(owner)
     free = set(cx.type_vars) - set(cx.class_args.get(owner or "", {}))

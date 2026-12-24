@@ -6,7 +6,13 @@ from typethon.libraries.sqlite3.prelude import CONNECT, CONNECTION, CURSOR, ERRO
 from typethon.middle.natives import built
 from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import after_imports, assigned_target, assigning, called, imports_from, loaded, placed
-from typethon.syntax.import_forms import defined_names, defining_statement, imports_module, unfold_imports
+from typethon.syntax.import_forms import (
+    defined_names,
+    defining_statement,
+    imports_module,
+    reads_module,
+    unfold_imports,
+)
 from typethon.syntax.walk import Transformer, walk
 
 MODULE = "sqlite3"
@@ -31,7 +37,7 @@ class Rewriter(Transformer):
         self.errors.unresolved(node, message, fix)
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
-        if not (isinstance(node.value, ast.Name) and node.value.id == MODULE):
+        if not reads_module(node.value, MODULE):
             self.generic_visit(node)
             return node
         if node.attr == "Row":
@@ -41,7 +47,7 @@ class Rewriter(Transformer):
         return placed(ast.Name(RENAMED.get(node.attr, node.attr), node.ctx), node)
 
     def visit_Name(self, node: ast.Name) -> ast.Name:
-        if node.id == MODULE:
+        if reads_module(node, MODULE):
             self.refuse(node, "`sqlite3` is used only as `sqlite3.NAME`", help_only("write `sqlite3.connect`"))
         return node
 

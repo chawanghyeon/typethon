@@ -33,7 +33,7 @@ NATIVES: Natives = {
         Native((STR, STR), BOOL, "tt_digest_equal_text", (DIGEST,)),
         Native((BYTES, BYTES), BOOL, "tt_digest_equal_bytes", (DIGEST,)),
     ),
-    "random_bytes": (Native((INT,), BYTES, "tt_digest_random_bytes", (DIGEST,)),),
+    "random_bytes": (Native((INT,), BYTES, "tt_random_bytes"),),
     "random_below": (Native((INT,), INT, "tt_digest_random_below", (DIGEST,)),),
     "now": (Native((), INT, "tt_digest_now", (DIGEST,)),),
     "gzip": (Native((BYTES, INT, BOOL), BYTES, "tt_gzip_compress", (GZIP,)),),

@@ -9,7 +9,8 @@ from typethon.syntax.imports import imported_by
 from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import copied, walk
 from typethon.validate.class_shape import constant
-from typethon.validate.syntax import CONSTANT_OPERATORS, declared_globals
+from typethon.validate.constant_shape import CONSTANT_OPERATORS
+from typethon.validate.syntax import declared_globals
 
 SCALAR = (ast.Constant, ast.Tuple, ast.Load)
 WRITTEN = (*SCALAR, ast.List, ast.Set, ast.Dict)

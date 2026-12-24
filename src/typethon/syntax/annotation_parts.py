@@ -94,7 +94,7 @@ def immutable(annotation: ast.expr, unchanging: Container[str] = ()) -> bool:
     if isinstance(annotation, ast.Constant):
         return annotation.value is None or annotation.value is Ellipsis
     if isinstance(annotation, ast.Name):
-        return annotation.id in ("int", "float", "bool", "str") or annotation.id in unchanging
+        return annotation.id in ("int", "float", "bool", "str", "bytes") or annotation.id in unchanging
     parts = union_parts(annotation)
     if parts is not None:
         return all(immutable(p, unchanging) for p in parts)

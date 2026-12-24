@@ -125,6 +125,10 @@ def reading_methods(tree: ast.Module) -> set[str]:
     return getters | ({"__getitem__"} & {m.name for m in methods})
 
 
+def reads_args(tree: ast.Module) -> bool:
+    return any(isinstance(n, ast.Attribute) and n.attr == "args" and isinstance(n.value, ast.Name) for n in walk(tree))
+
+
 def annotated_names(tree: ast.Module) -> set[str]:
     return {n.id for a in type_annotations(tree) for n in walk(a) if isinstance(n, ast.Name)}
 
@@ -227,7 +231,8 @@ def bare_initializer(node: ast.ClassDef, hidden: tuple[str, ...]) -> ast.Functio
 
 
 def lower_exception_classes(tree: ast.Module, known: Iterable[str], executable: bool, errors: Diagnostics) -> Thrown:
-    spelled, thrown = annotated_names(tree), Thrown(hidden=(ARGS_TEXT,) if executable else ARGS_HIDDEN)
+    kept = (ARGS_TEXT,) if executable and not reads_args(tree) else ARGS_HIDDEN
+    spelled, thrown = annotated_names(tree), Thrown(hidden=kept)
     for name, node in exception_bases(tree, known).items():
         base = node.bases[0]
         assert isinstance(base, ast.Name)

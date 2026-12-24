@@ -6,6 +6,7 @@ from typing import TypeGuard, TypeVar
 from typethon.middle.program import Rewrite
 from typethon.middle.types import (
     BOOL,
+    JSONV,
     NONE,
     ClassT,
     DynT,
@@ -87,7 +88,7 @@ def narrowing(cx: FnCtxt, test: ast.expr) -> tuple[Narrowed, Narrowed]:
 def truth_narrowing(cx: FnCtxt, test: ast.Name | ast.Attribute | ast.NamedExpr) -> tuple[Narrowed, Narrowed]:
     found = optional_path(cx, test)
     if found is not None:
-        return {found[0]: found[1].inner}, {}
+        return {found[0]: found[1].inner}, absent_path(cx, test) if always_true(cx, found[1].inner) else {}
     rewrite = cx.truths.get(test)
     if rewrite is not None and rewrite.negate and rewrite.call in cx.instance_tests:
         is_false_member, otherwise = cx.instance_tests[rewrite.call]
@@ -147,14 +148,19 @@ def none_narrowing(cx: FnCtxt, test: ast.expr) -> tuple[Narrowed, Narrowed]:
         return typed
     if not compares_once(test, ast.Is | ast.IsNot) or not is_none(test.comparators[0]):
         return {}, {}
-    found = present_path(cx, test.left)
-    return (found, {}) if isinstance(test.ops[0], ast.IsNot) else ({}, found)
+    found, missing = present_path(cx, test.left), absent_path(cx, test.left)
+    return (found, missing) if isinstance(test.ops[0], ast.IsNot) else (missing, found)
 
 
 def present_path(cx: FnCtxt, e: ast.expr) -> Narrowed:
     key, t = optional_path(cx, e) or ("", None)
     left = [] if t is None else [m for m in possible(cx.narrowed, key, t) if m != NONE]
     return {} if t is None else {key: t.inner, **(narrowed_to(key, left) if left else {})}
+
+
+def absent_path(cx: FnCtxt, e: ast.expr) -> Narrowed:
+    key, t = optional_path(cx, e) or ("", None)
+    return {} if t is None or t.inner == JSONV else narrowed_to(key, [NONE])
 
 
 def unnarrowed(cx: FnCtxt, e: ast.expr) -> Type:

@@ -27,6 +27,7 @@ from typethon.typeck.places import ATTRIBUTES
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import named_variable, names_exception
 
+WHOLE = ", or a field of the class; `print`, `str` and an f-string show the whole tuple"
 KEY_TYPES = (INT, BOOL, STR)
 
 
@@ -86,7 +87,7 @@ def reject_args(cx: FnCtxt, e: ast.Attribute, base: Type) -> None:
             e,
             Code.UNRESOLVED_ATTRIBUTE,
             f"`args` of `{caught[0]}` is not one text in CPython, and typethon keeps only the message",
-            help_only(f"read `str({source_text(e.value)})`, the whole message"),
+            help_only(f"read `str({source_text(e.value)})`, the whole message{WHOLE if known else ''}"),
         )
 
 

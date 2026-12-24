@@ -43,7 +43,7 @@ from typethon.libraries.pydantic.raw import before_names
 from typethon.libraries.pydantic.rewrite import Models
 from typethon.libraries.pydantic.source import FILL_FIELD, FILL_GIVEN, effective
 from typethon.middle.program import FnDef, Func, Program
-from typethon.middle.types import ClassT, DynT, OptT, Type, UnionT
+from typethon.middle.types import ClassT, DynT, OptT, Type, UnionT, immutable
 from typethon.syntax.annotation_parts import parametrized, written_members
 from typethon.syntax.astutil import has_keyword, stands_for, stored_attributes
 from typethon.syntax.walk import walk
@@ -223,7 +223,8 @@ def check_copy(prog: Program, node: ast.Call, models: Models) -> None:
         return
     owner, _, name = called.name.rpartition(".")
     decl = models.decls.get(owner.partition("[")[0])
-    if decl is not None and decl.shares and name == "model_copy":
+    shared = [] if decl is None else [prog.classes[owner].fields[field] for field in decl.shares]
+    if decl is not None and name == "model_copy" and not all(map(immutable, shared)):
         raise error_at(
             node,
             Code.SHARED_REFERENCE,

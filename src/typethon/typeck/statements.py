@@ -14,7 +14,7 @@ from typethon.typeck.displays import stmt_Collect, stmt_Steps
 from typethon.typeck.expressions import condition, expr
 from typethon.typeck.function_values import stmt_NestedDef
 from typethon.typeck.loops import stmt_For
-from typethon.typeck.narrowing import kill_assigned, narrow
+from typethon.typeck.narrowing import kill_assigned, narrow, stable_keys
 from typethon.typeck.never_returns import note_unended
 from typethon.typeck.patterns import check_match
 from typethon.typeck.raising import stmt_Raise, stmt_Try
@@ -67,16 +67,8 @@ def stmt_If(cx: FnCtxt, s: ast.If) -> None:
     matched = cx.matches.get(s)
     if matched is not None:
         check_match(cx, matched)
-    branches(cx, s)
-
-
-def branches(cx: FnCtxt, s: ast.If | ast.While) -> None:
     condition(cx, s.test)
     when_true, when_false = narrowing(cx, s.test)
-    if isinstance(s, ast.While):
-        exits = check_loop(cx, s.body, when_true)
-        after_loop(cx, s, narrowed_block(cx, s.orelse, when_false), exits)
-        return
     before = dict(cx.narrowed)
     ends = [narrowed_block(cx, s.body, when_true)]
     kept, cx.narrowed = cx.narrowed, before
@@ -96,8 +88,12 @@ def stmt_Assert(cx: FnCtxt, s: ast.Assert) -> None:
 
 
 def stmt_While(cx: FnCtxt, s: ast.While) -> None:
+    assumed = stable_keys(cx, s.body)
     kill_assigned(cx, s.body, lent=True)
-    branches(cx, s)
+    condition(cx, s.test)
+    when_true, when_false = narrowing(cx, s.test)
+    exits = check_loop(cx, s.body, when_true, assumed)
+    after_loop(cx, s, narrowed_block(cx, s.orelse, when_false), exits)
 
 
 def stmt_Break(cx: FnCtxt, s: ast.Break | ast.Continue) -> None:

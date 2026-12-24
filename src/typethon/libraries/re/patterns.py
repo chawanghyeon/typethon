@@ -17,8 +17,8 @@ from typethon.libraries.re.regex_compile import (
     parse_pattern,
 )
 from typethon.syntax.arguments import given_arguments
-from typethon.syntax.astutil import int_literal, rebound_name, string_literal, union_parts
-from typethon.syntax.scopes import binder_name, global_names
+from typethon.syntax.astutil import int_literal, named, rebound_name, string_literal, union_parts
+from typethon.syntax.scopes import binder_name, global_names, names_module
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import constant
 
@@ -177,7 +177,7 @@ class Patterns:
         return None if found is None else found[1]
 
     def is_re(self, e: ast.expr) -> bool:
-        return isinstance(e, ast.Name) and e.id == "re" and self.binding("re") is None
+        return named(e, ("re",)) and (names_module(e) or self.binding("re") is None)
 
     def text_of(self, e: ast.expr) -> str | None:
         text = string_literal(e)

@@ -16,6 +16,7 @@ from typethon.syntax.astutil import (
     visit_arguments,
     write_as,
 )
+from typethon.syntax.import_forms import reads_module, unfold_imports
 from typethon.syntax.walk import Transformer, copied
 
 ANY = "typing.Any"
@@ -258,7 +259,7 @@ def imports_any(tree: ast.Module) -> bool:
 
 
 def is_json_member(e: ast.expr) -> bool:
-    return isinstance(e, ast.Attribute) and isinstance(e.value, ast.Name) and e.value.id == "json"
+    return isinstance(e, ast.Attribute) and reads_module(e.value, "json")
 
 
 def option_value(options: dict[str, ast.expr], name: str) -> int | bool | None:
@@ -356,6 +357,7 @@ class JsonCalls(Transformer):
 
 
 def lower_json(tree: ast.Module, errors: Diagnostics, wanted: bool) -> bool:
+    unfold_imports(tree, "json", JSON_MEMBERS, errors)
     uses_module = any(is_json_import(n) for n in tree.body)
     if uses_module:
         tree.body = [n for n in tree.body if not is_json_import(n)]

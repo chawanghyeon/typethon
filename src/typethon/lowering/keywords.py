@@ -136,18 +136,12 @@ def checked_spread(value: ast.expr, given: Given, hidden: Hidden) -> ast.expr:
     return placed(ast.DictComp(loaded(key, value), loaded(item, value), [loop]), value)
 
 
-def last_given(e: ast.Call, names: list[str]) -> ast.Call:
-    last = {kw.arg: kw for kw in e.keywords}
-    kept = [kw for kw in e.keywords if kw.arg not in names or last[kw.arg] is kw]
-    return placed(ast.Call(e.func, e.args, kept), e)
-
-
 def keyword_binding(e: ast.Call, params: list[Param], what: str, name: str, hidden: Hidden) -> Bound:
     wanted = parameters_of(params)
     by_position = [n for n in wanted.by_position[: len(e.args)] if n not in wanted.only]
     by_keyword = [kw.arg for kw in e.keywords if kw.arg is not None]
     free = [n for n in wanted.names if n not in wanted.only and n not in by_position]
-    found = matched_call(last_given(e, free), replace(wanted, required=()), what)
+    found = matched_call(e, replace(wanted, required=()), what)
     spread = [kw.value for kw in found.keywords if kw.arg is None]
     if len(spread) > 1:
         raise error_at(spread[1], Code.UNSUPPORTED_SYNTAX, "a call takes one `**` argument")

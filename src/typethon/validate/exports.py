@@ -6,7 +6,6 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
     Applicability,
     CompileError,
-    Diagnostics,
     Edit,
     Fix,
     error_at,
@@ -65,13 +64,15 @@ def unlisted(node: ast.stmt, name: str, message: str) -> CompileError:
     return error_at(items[at], Code.INVALID_TOP_LEVEL, message, fix)
 
 
-def check_listed_names(tree: ast.Module, modules: Container[str], errors: Diagnostics) -> None:
-    bound = {name for stmt in tree.body for name in bound_by(stmt)}
+def undefined_exports(tree: ast.Module, taken: Container[str] = ()) -> list[CompileError]:
+    bound, problems = {name for stmt in tree.body for name in bound_by(stmt)}, []
     for node in [n for n in tree.body if declares_exports(n)]:
         found = constant(node)
         listed = [] if found is None else map(string_literal, listed_items(found[1].value))
-        for name in [name for name in listed if name is not None and name not in bound and name not in modules]:
-            errors.record(unlisted(node, name, f"`{name}` in `__all__` is not defined at the top level of the module"))
+        for name in [name for name in listed if name is not None and name not in bound and name not in taken]:
+            message = f"`{name}` in `__all__` is not defined at the top level of the module"
+            problems.append(unlisted(node, name, message))
+    return problems
 
 
 def validate_exports(tree: ast.Module, names: list[str], defined: Container[str]) -> None:

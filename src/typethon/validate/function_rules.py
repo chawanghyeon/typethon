@@ -13,7 +13,8 @@ from typethon.syntax.walk import Transformer, walk
 from typethon.validate.class_shape import CONTEXT_METHODS, methods_of
 from typethon.validate.generator_types import yields
 from typethon.validate.module import Module
-from typethon.validate.syntax import is_generic, nested_functions
+from typethon.validate.syntax import nested_functions
+from typethon.validate.type_names import is_generic
 
 GLOBALS = "globals"
 UNWRITTEN = "unwritten"

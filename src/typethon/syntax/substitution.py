@@ -8,6 +8,7 @@ from typethon.syntax.scopes import (
     ComprehensionScopes,
     Function,
     comprehension_targets,
+    names_module,
     parameter_names,
     scope_table,
 )
@@ -56,7 +57,7 @@ class Replaced(ComprehensionScopes):
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         read = isinstance(node.ctx, ast.Load)
-        value = None if self.hides(node.id) else self.values.get(node.id)
+        value = None if self.hides(node.id) or names_module(node) else self.values.get(node.id)
         if isinstance(value, ast.Name):
             return placed(ast.Name(value.id, node.ctx), node)
         return placed(copied(value), node) if read and value is not None else node

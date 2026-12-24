@@ -3,7 +3,7 @@ error[mismatched-types]: the fields of `Entry` have several types, and a dict ho
    |
 19 |     print(entry._asdict())
    |           ^^^^^^^^^^^^^^^
-   = help: annotate the variable `dict[str, A | B]` with the types of the fields, or read the fields
+   = help: write `fields: dict[str, int | str] = entry._asdict()` on a line before this statement, and `fields` in place of the call
 
 error[invalid-arguments]: `Entry` has no field `title`
   --> named_tuple_method_shape.py:23:26

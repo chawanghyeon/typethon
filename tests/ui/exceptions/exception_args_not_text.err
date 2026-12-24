@@ -6,10 +6,10 @@ error[unresolved-attribute]: `args` of `FileNotFoundError` is not one text in CP
    = help: read `str(e)`, the whole message
 
 error[unresolved-attribute]: `args` of `Refused` is not one text in CPython, and typethon keeps only the message
-  --> exception_args_not_text.py:19:28
+  --> exception_args_not_text.py:19:32
    |
-19 |         print(opened("x"), err.args)
-   |                            ^^^^^^^^
-   = help: read `str(err)`, the whole message
+19 |         print(opened("x"), len(err.args))
+   |                                ^^^^^^^^
+   = help: read `str(err)`, the whole message, or a field of the class; `print`, `str` and an f-string show the whole tuple
 
 2 errors

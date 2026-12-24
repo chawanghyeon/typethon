@@ -23,7 +23,7 @@ from typethon.typeck.expressions import expr
 from typethon.typeck.narrowing import kill_assigned
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import check_name, named_variable
-from typethon.validate.syntax import caught, raised
+from typethon.validate.raised_names import caught, raised
 
 
 def stmt_Try(cx: FnCtxt, s: ast.Try) -> None:

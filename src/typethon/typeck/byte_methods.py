@@ -3,8 +3,10 @@ from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
+from typethon.lowering.keywords import matched_call
 from typethon.middle.program import CallTarget, Extern, Intrinsic
-from typethon.middle.types import BOOL, BYTES, INT, STR, Mode, TupleT, Type
+from typethon.middle.types import BOOL, BYTES, INT, STR, Mode, TupleT, Type, show
+from typethon.syntax.arguments import Parameters
 from typethon.syntax.astutil import is_none, placed
 from typethon.typeck.arguments import bound_keywords, read_args, typed_arguments
 from typethon.typeck.method_calls import receive
@@ -15,7 +17,6 @@ BYTES_SIGNATURES: dict[str, tuple[list[Type], Type]] = {
     "upper": ([], BYTES),
     "lower": ([], BYTES),
     "replace": ([BYTES, BYTES], BYTES),
-    "hex": ([], STR),
     "zfill": ([INT], BYTES),
     "partition": ([BYTES], TupleT((BYTES,) * 3)),
     "rpartition": ([BYTES], TupleT((BYTES,) * 3)),
@@ -39,7 +40,7 @@ BYTES_STATICS: dict[str, tuple[list[Type], CallTarget]] = {
     "fromhex": ([STR], Intrinsic.FROMHEX),
     "maketrans": ([BYTES, BYTES], Extern("tt_bytes_maketrans")),
 }
-BYTES_INTRINSICS = {"hex": Intrinsic.BYTES_HEX}
+HEX_ARGUMENTS = ["sep", "bytes_per_sep"]
 
 
 def bytes_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
@@ -59,12 +60,27 @@ def bytes_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: Typ
         return BYTES_TEXT[name](cx, e, name, BYTES)
     if name in BYTES_HANDLERS:
         return BYTES_HANDLERS[name](cx, e)
-    cx.calls[e] = BYTES_INTRINSICS.get(name) or Intrinsic(name)
+    cx.calls[e] = Intrinsic(name)
     return read_args(cx, e, name, BYTES_SIGNATURES[name])
 
 
 def bytes_decode(cx: FnCtxt, e: ast.Call) -> Type:
     codec_call(cx, e, "decode")
+    return STR
+
+
+def bytes_hex(cx: FnCtxt, e: ast.Call) -> Type:
+    if not e.args and not e.keywords:
+        cx.calls[e] = Intrinsic.BYTES_HEX
+        return STR
+    what = "`hex`"
+    given = matched_call(e, Parameters(HEX_ARGUMENTS, required=HEX_ARGUMENTS[:1]), what).given
+    cx.arguments[e] = [given["sep"], given.get("bytes_per_sep") or placed(ast.Constant(1), e)]
+    sep, _ = typed_arguments(cx, e, [(None, Mode.READ), (INT, Mode.READ)], what)
+    if sep not in (STR, BYTES):
+        message = f"argument 1 of {what} must be str or bytes, got {show(sep)}"
+        raise error_at(given["sep"], Code.INVALID_ARGUMENT_TYPE, message)
+    cx.calls[e] = Extern("tt_bytes_hex_by_str" if sep == STR else "tt_bytes_hex_by_bytes")
     return STR
 
 
@@ -104,6 +120,7 @@ def bytes_static(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
 
 
 BYTES_HANDLERS: dict[str, Callable[[FnCtxt, ast.Call], Type]] = {
+    "hex": bytes_hex,
     "join": bytes_join,
     "decode": bytes_decode,
     "splitlines": bytes_splitlines,

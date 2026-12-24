@@ -1,0 +1,29 @@
+error[mismatched-types]: the fields of `Link` have several types, and a dict holds one type of value
+  --> named_tuple_asdict_types.py:17:24
+   |
+17 |     for name, value in link._asdict().items():
+   |                        ^^^^^^^^^^^^^^
+   = help: write `fields: dict[str, int | bool | str | None] = link._asdict()` on a line before this statement, and `fields` in place of the call
+
+error[mismatched-types]: the fields of `Link` have several types, and a dict holds one type of value
+  --> named_tuple_asdict_types.py:23:11
+   |
+23 |     print(link._asdict()["port"])
+   |           ^^^^^^^^^^^^^^
+   = help: write `fields: dict[str, int | bool | str | None] = link._asdict()` on a line before this statement, and `fields` in place of the call
+
+error[mismatched-types]: the fields of `Link` have several types, and a dict holds one type of value
+  --> named_tuple_asdict_types.py:27:12
+   |
+27 |     held = link._asdict()
+   |            ^^^^^^^^^^^^^^
+   = help: write `held: dict[str, int | bool | str | None]` (safe fix)
+
+error[mismatched-types]: the fields of `Mixed` have several types, and a dict holds one type of value
+  --> named_tuple_asdict_types.py:33:12
+   |
+33 |     held = both._asdict()
+   |            ^^^^^^^^^^^^^^
+   = help: write `held: dict[str, int | float]` (safe fix)
+
+4 errors

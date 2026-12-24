@@ -31,6 +31,7 @@ from typethon.middle.types import (
     Type,
     UnionT,
     falsy_when_empty,
+    immutable,
     is_copy,
     leaves_64_bits,
     member_for,
@@ -42,7 +43,7 @@ from typethon.middle.types import (
     wrapped_by,
     zero_is_false,
 )
-from typethon.syntax.astutil import called_name, empty_set, is_none, source_text
+from typethon.syntax.astutil import called_name, empty_set, source_text
 from typethon.typeck.annotations import PINNED
 from typethon.typeck.any_conversions import any_conversion, json_conversion, json_hint, mixed_display
 from typethon.typeck.any_copies import note_shown, note_taken
@@ -74,7 +75,7 @@ from typethon.typeck.narrowing import kill_paths, narrow, path_key
 from typethon.typeck.never_returns import require_ending
 from typethon.typeck.open_types import needs_optional
 from typethon.typeck.operators import infer_BinOp, infer_Compare, infer_UnaryOp
-from typethon.typeck.places import is_variable_place, name_type
+from typethon.typeck.places import holds_none, is_variable_place, kept_by_owner, name_type
 from typethon.typeck.returns import VIEWED
 from typethon.typeck.state import FnCtxt, Narrowed
 
@@ -153,7 +154,7 @@ def expr(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
     if use is Mode.READ and isinstance(e, VIEWED):
         cx.viewable.add(e)
     note_shown(cx, e, use)
-    t = infer(cx, e, cx.declared.get(e) if expected is None else expected, use)
+    t = absent_as(cx, e, infer(cx, e, cx.declared.get(e) if expected is None else expected, use), expected, use)
     if isinstance(t, IterT) and e not in cx.pinned:
         raise error_at(
             e,
@@ -181,6 +182,16 @@ def expr(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
     t = json_conversion(cx, e, t, expected, use) or coerce(cx, e, t, expected, use)
     note_taken(cx, e, use)
     return t
+
+
+def absent_as(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
+    cx.absent.discard(e)
+    lent = use is Mode.OWN and not immutable(t) and kept_by_owner(cx, e)
+    fits = expected == NONE or (isinstance(expected, OptT) and (expected != t or lent))
+    if expected is None or not fits or use is Mode.INOUT or not isinstance(t, OptT) or not holds_none(cx, e, {}):
+        return t
+    cx.absent.add(e)
+    return expected
 
 
 def converted_type(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type | None:
@@ -247,7 +258,7 @@ def infer(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
 def infer_Constant(cx: FnCtxt, e: ast.Constant, expected: Type | None, use: Mode) -> Type:
     if e.value is None and isinstance(expected, OptT):
         return expected
-    return NONE if e.value is None and expected == JSONV else type_of_constant(e)
+    return NONE if e.value is None and expected in (JSONV, NONE) else type_of_constant(e)
 
 
 def infer_Name(cx: FnCtxt, e: ast.Name, expected: Type | None, use: Mode) -> Type:
@@ -319,7 +330,7 @@ def infer_IfExp(cx: FnCtxt, e: ast.IfExp, expected: Type | None, use: Mode) -> T
 
 
 def optional_branches(cx: FnCtxt, e: ast.IfExp, use: Mode, narrowed: tuple[Narrowed, Narrowed]) -> Type | None:
-    nones = [b for b in (e.body, e.orelse) if is_none(b)]
+    nones = [b for b, names in zip((e.body, e.orelse), narrowed, strict=True) if holds_none(cx, b, names)]
     if len(nones) != 1:
         return None
     other = e.orelse if nones[0] is e.body else e.body

@@ -56,7 +56,8 @@ from typethon.typeck.narrowing import narrowed_type
 from typethon.typeck.places import variable_place
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import require_settled, visible
-from typethon.validate.syntax import ABSTRACT, is_callable
+from typethon.validate.annotation_names import is_callable
+from typethon.validate.type_names import ABSTRACT
 
 MAPPING = "__mapping"
 SAME_CLASS = "__same"

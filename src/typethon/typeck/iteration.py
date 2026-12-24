@@ -2,7 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
-from typethon.lowering.lower import items_of, loop_only
+from typethon.lowering.iterables import items_of, loop_only
 from typethon.middle.program import DictView, FnDef, Gather, Intrinsic, LoopKind, Taken, Taking, taken_from
 from typethon.middle.types import (
     INT,

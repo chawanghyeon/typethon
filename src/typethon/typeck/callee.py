@@ -6,13 +6,18 @@ from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only,
 from typethon.middle.library import MAKE, QUALIFIER
 from typethon.middle.natives import PREFIX
 from typethon.middle.program import Func, Intrinsic, Param, Rewrite, field_params
-from typethon.middle.special import runs_user_code
+from typethon.middle.special import reached_types, runs_user_code
 from typethon.middle.types import (
+    BFILE,
+    BYTES,
+    COPY_RAISES,
+    FILE,
     JSONV,
     NONE,
     PRIMS,
     STR,
     AsyncIterT,
+    ClassT,
     CoroT,
     DictT,
     EnumT,
@@ -34,7 +39,16 @@ from typethon.middle.types import (
     shared_items,
     show,
 )
-from typethon.syntax.astutil import calls_hidden, empty_set, generic_name, loaded, placed, source_text, takes_slice
+from typethon.syntax.astutil import (
+    calls_hidden,
+    empty_set,
+    generic_name,
+    loaded,
+    named,
+    placed,
+    source_text,
+    takes_slice,
+)
 from typethon.typeck.annotations import named_type, record_type
 from typethon.typeck.any_conversions import freeze
 from typethon.typeck.arguments import (
@@ -48,7 +62,7 @@ from typethon.typeck.arguments import (
 )
 from typethon.typeck.assignments import copy_borrowed
 from typethon.typeck.awaits import async_iter_call, task_call
-from typethon.typeck.builtin_calls import pow_mod, typed_builtin
+from typethon.typeck.builtin_calls import args_as_text, pow_mod, typed_builtin
 from typethon.typeck.byte_methods import bytes_method, bytes_static
 from typethon.typeck.distinct import distinct_method, distinct_of
 from typethon.typeck.enum_calls import enum_method
@@ -102,7 +116,7 @@ from typethon.typeck.variables import (
     require_known,
 )
 from typethon.typeck.variants import variant
-from typethon.validate.syntax import BUILTINS, undefined
+from typethon.validate.builtin_names import BUILTINS, undefined
 
 ASYNC_ITERATOR_METHODS = ("aclose", "asend", "athrow")
 LOOP_BUILTINS = {"range", "enumerate", "zip", "reversed"}
@@ -250,6 +264,7 @@ def builtin_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
         raise unlisted(e, f"{name}(...) can only be used in a for loop")
     if name in SPECIAL_BUILTINS:
         return SPECIAL_BUILTINS[name](cx, e)
+    name = args_as_text(cx, e, name)
     cx.calls[e] = Intrinsic(name)
     if name in DEFAULTED and len(e.args) == 1:
         return extreme(cx, e, name)
@@ -264,7 +279,7 @@ def call_attribute(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
     path = module_path(cx, f)
     if path is not None:
         return module_call(cx, e, f, path)
-    if isinstance(f.value, ast.Name) and f.value.id in MODULE_CALLS and f.value.id not in cx.current().vars:
+    if named(f.value, MODULE_CALLS) and cx.bindings.key(f.value) not in cx.current().vars:
         return MODULE_CALLS[f.value.id](cx, e, f)
     if e in cx.keyed:
         return keyed_call(cx, e, "sort")
@@ -351,7 +366,7 @@ def bound_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
         )
     if callee is not None:
         return user_method(cx, e, f, variant(cx, e, callee), recv)
-    if f.attr not in KEYWORD_METHODS and not (isinstance(recv, DictT) and f.attr == "update"):
+    if f.attr not in KEYWORD_METHODS and not takes_names(recv, f.attr):
         no_keywords(e)
     t = builtin_method(cx, e, f, recv)
     if e not in cx.calls:
@@ -372,6 +387,7 @@ def deepcopy(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
     freeze_slices(cx, e.args)
     (t,) = typed_arguments(cx, e, [(None, Mode.READ)], "`copy.deepcopy`")
     require_owned_copy(cx, e, e, e.args[0], t)
+    require_copied_whole(cx, e, t)
     if t == JSONV:
         return rewrite_as(cx, e, Rewrite(operator_call(cx, e, "own_copy", [e.args[0]], t)[0]))
     cx.calls[e] = Intrinsic.DEEPCOPY
@@ -385,6 +401,10 @@ def freeze_slices(cx: FnCtxt, values: Iterable[ast.expr]) -> None:
         elif takes_slice(value):
             freeze(cx, value)
             freeze_slices(cx, (value.value,))
+
+
+def takes_names(recv: Type, method: str) -> bool:
+    return (isinstance(recv, DictT) and method == "update") or (recv == BYTES and method == "hex")
 
 
 def static_method(cx: FnCtxt, f: ast.Attribute) -> Func | None:
@@ -454,13 +474,27 @@ def builtin_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Typ
     )
 
 
+def uncopied(cx: FnCtxt, t: Type) -> str:
+    parts = list(reached_types(cx.classes, t))
+    raises = any(part in (FILE, BFILE) or isinstance(part, TaskT) for part in parts)
+    if raises or runs_user_code(cx.funcs, cx.classes, t, ("__reduce__",)):
+        return COPY_RAISES
+    found = [cx.libraries.object_type(part.name).rules.uncopied for part in parts if isinstance(part, ClassT)]
+    return next(filter(None, found), "")
+
+
 def require_owned_copy(cx: FnCtxt, node: ast.AST, call: ast.Call, value: ast.expr, t: Type) -> None:
     if is_copy(t) and not cx.current().type_args:
         text = source_text(value)
         fix = Fix(f"use `{text}` itself", Applicability.UNSAFE, (replaced(call, text),))
         raise error_at(node, Code.INVALID_COPY, f"{show(t)} values are copied automatically", fix)
-    if runs_user_code(cx.funcs, cx.classes, t, ("__reduce__",)):
-        raise error_at(node, Code.INVALID_COPY, f"copying {show(t)} raises TypeError in CPython")
+
+
+def require_copied_whole(cx: FnCtxt, node: ast.AST, t: Type) -> None:
+    outcome = uncopied(cx, t)
+    if outcome:
+        advice = help_only("pass the object itself to the code that needs it")
+        raise error_at(node, Code.INVALID_COPY, f"copying {show(t)} {outcome}", advice)
 
 
 def copy_fix(call: ast.expr, hint: str) -> Fix:

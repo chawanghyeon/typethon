@@ -151,6 +151,9 @@ class Rank:
 
     def __lt__(self, other: Rank) -> bool:
         return self.n < other.n
+
+    def __bytes__(self) -> bytes:
+        return bytes([self.n]) * 2
 """
 
 SPECIAL_CALLS = """import mod
@@ -185,6 +188,7 @@ row = mod.Row([1, 2, 3])
 row[0] = 7
 print(list(row), 3 in row, 9 in row)
 low, high = mod.Rank(1), mod.Rank(2)
+print(bytes(low), high.__bytes__())
 print(low < high, low > high, low == low, low == high, low != high, len({low, high, low}))
 for call in (lambda: bag[9], lambda: hash(a), lambda: a // 0, lambda: row.__delitem__(0), lambda: bag.gone):
     try:

@@ -1,0 +1,22 @@
+error[name-conflict]: `str` is already a name
+ --> renamed_beside_other_scopes.py:5:5
+  |
+5 |     str = f"first {n}"
+  |     ^^^
+  = help: name it `str_` (safe fix)
+
+error[name-conflict]: `str` is already a name
+  --> renamed_beside_other_scopes.py:16:5
+   |
+16 |     str = f"third {str_}"
+   |     ^^^
+   = help: name it `str__2` (safe fix)
+
+error[name-conflict]: `int` is already a name
+  --> renamed_beside_other_scopes.py:31:5
+   |
+31 |     int = n * len_
+   |     ^^^
+   = help: name it `int__2` (safe fix)
+
+3 errors

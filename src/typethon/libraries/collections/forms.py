@@ -33,7 +33,7 @@ from typethon.syntax.astutil import (
 )
 from typethon.syntax.comprehensions import items_written
 from typethon.syntax.walk import Transformer, copied, walk
-from typethon.validate.syntax import BUILTINS
+from typethon.validate.builtin_names import BUILTINS
 
 MODULE = "collections"
 DEFAULTDICT = (MODULE, TEMPLATE)

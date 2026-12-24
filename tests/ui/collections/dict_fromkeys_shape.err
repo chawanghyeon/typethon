@@ -12,13 +12,6 @@ error[shared-reference]: `dict.fromkeys` stores the same object under every key 
   |                           ^^
   = help: write the comprehension `{k: ... for k in xs}`, which builds one for each key
 
-error[invalid-arguments]: `dict.fromkeys` takes a constant or a variable as its value, as it evaluates the value once
-  --> dict_fromkeys_shape.py:15:27
-   |
-15 |     a = dict.fromkeys(xs, len(xs))
-   |                           ^^^^^^^
-   = help: keep the value in a variable first
-
 error[invalid-arguments]: `fromkeys` takes 1 or 2 arguments, got 3
   --> dict_fromkeys_shape.py:20:9
    |
@@ -31,4 +24,4 @@ error[invalid-key-type]: dict keys must be int, bool, str, bytes, a number, id, 
 27 |     a = dict.fromkeys(xs, 0)
    |                       ^^
 
-5 errors
+4 errors

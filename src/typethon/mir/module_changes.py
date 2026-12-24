@@ -2,7 +2,7 @@ import ast
 from collections.abc import Iterator
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, Diagnostics, Span, error_in, top_of
+from typethon.diagnostics.errors import Diagnostics, Span, error_in, top_of
 from typethon.middle.contracts import declared_change
 from typethon.middle.program import INIT, Program
 from typethon.middle.types import Kind
@@ -38,7 +38,6 @@ class ModuleChanges:
     def __init__(self, prog: Program, errors: Diagnostics) -> None:
         self.prog, self.errors = prog, errors
         self.trees: dict[int | None, ast.Module] = {}
-        self.reported: set[tuple[int | None, int, str]] = set()
 
     def tree(self, file: int | None) -> ast.Module:
         if file not in self.trees:
@@ -52,17 +51,22 @@ class ModuleChanges:
         named = any(isinstance(n, ast.Name) and n.id == name for n in nodes)
         return function if named and not declared else None
 
-    def error(self, name: str, span: Span) -> CompileError | None:
-        name = self.prog.renames.get(name, name)
-        function = self.undeclared(name, span)
-        if function is None or (span.file, function.lineno, name) in self.reported:
-            return None
-        self.reported.add((span.file, function.lineno, name))
-        message = f"`{function.name}` changes the module value `{name}`"
-        return error_in(span, Code.READONLY_GLOBAL, message, fix=declared_change(function, name, span.file))
+    def found(self, bodies: list[Body]) -> dict[tuple[Function, str], Span]:
+        found: dict[tuple[Function, str], Span] = {}
+        for body in bodies:
+            for text, span in () if body.name == INIT else module_changes(body):
+                name = self.prog.renames.get(text, text)
+                function = self.undeclared(name, span)
+                if function is not None:
+                    found.setdefault((function, name), span)
+        return found
 
-    def check(self, body: Body) -> None:
-        for name, span in () if body.name == INIT else module_changes(body):
-            error = self.error(name, span)
-            if error is not None:
-                self.errors.record(error)
+    def check(self, bodies: list[Body]) -> None:
+        found = self.found(bodies)
+        missing: dict[Function, list[str]] = {}
+        for function, name in found:
+            missing.setdefault(function, []).append(name)
+        for (function, name), span in found.items():
+            message = f"`{function.name}` changes the module value `{name}`"
+            fix = declared_change(function, missing[function], span.file)
+            self.errors.record(error_in(span, Code.READONLY_GLOBAL, message, fix=fix))

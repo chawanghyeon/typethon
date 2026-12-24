@@ -50,11 +50,11 @@ from typethon.mir.build_exprs import (
     into_UnaryOp,
 )
 from typethon.mir.build_loops import stmt_Break, stmt_Continue, stmt_While
-from typethon.mir.build_places import address, borrow, condition, operand_of, place_of, temp_place, value_of
+from typethon.mir.build_places import address, borrow, branches, condition, operand_of, place_of, temp_place, value_of
 from typethon.mir.build_raises import stmt_Raise, stmt_Try
 from typethon.mir.build_scopes import build_block, end_statement, leave_scopes, released
 from typethon.mir.build_state import BodyBuilder, Entries
-from typethon.syntax.astutil import own_nodes, source_text
+from typethon.syntax.astutil import own_nodes, source_text, true_constant
 
 CHANGEABLE = (Kind.LOOP, Kind.BORROW, Kind.GLOBAL)
 
@@ -167,7 +167,7 @@ def always(b: BodyBuilder, e: ast.expr) -> bool:
         return isinstance(e.op, ast.And) and all(always(b, part) for part in e.values)
     target = b.prog.calls.get(e) if isinstance(e, ast.Call) else None
     tested = isinstance(target, InstanceOf) and target.always and not target.optional
-    return tested or (isinstance(e, ast.Constant) and e.value is True)
+    return tested or true_constant(e)
 
 
 def stmt_Assert(b: BodyBuilder, s: ast.Assert) -> None:
@@ -184,9 +184,21 @@ def stmt_Assert(b: BodyBuilder, s: ast.Assert) -> None:
     b.diamond(cond, lambda: None, fail, span_of(s))
 
 
+def give_none(b: BodyBuilder, e: ast.expr) -> None:
+    if isinstance(e, ast.IfExp):
+        branches(b, e, lambda branch: give_none(b, branch))
+    elif isinstance(e, ast.Call):
+        call_expr(b, e, None)
+    elif e in b.prog.rewrites:
+        give_none(b, b.prog.rewrites[e].call)
+    elif isinstance(e, ast.Await):
+        temp_place(b, e)
+
+
 def stmt_Return(b: BodyBuilder, s: ast.Return) -> None:
     if b.func.returned == NONE:
-        pass
+        if s.value is not None:
+            give_none(b, s.value)
     elif s.value is not None and b.func.lends:
         borrow(b, s.value, Place(0), span_of(s.value))
     elif s.value is not None:

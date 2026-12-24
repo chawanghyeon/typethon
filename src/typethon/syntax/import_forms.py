@@ -1,12 +1,44 @@
 import ast
 from collections.abc import Callable, Container
+from typing import TypeGuard
 
-from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Diagnostics, error_at, help_only
-from typethon.syntax.astutil import defines, is_store, loaded, module_import, named, part_of, write_as
+from typethon.diagnostics.errors import Diagnostics
+from typethon.syntax.astutil import (
+    access_path,
+    defines,
+    dotted_name,
+    is_store,
+    loaded,
+    module_import,
+    named,
+    part_of,
+    stands_for,
+    write_as,
+)
 from typethon.syntax.imports import Imported, imported_by, imports_in, is_emptied, taken_imports
-from typethon.syntax.scopes import Function, names_held_in
+from typethon.syntax.scopes import SLOT, Function, bound_within, names_held_in, names_module
 from typethon.syntax.walk import Transformer, visit_items, walk
+
+OWN = "own_name"
+
+
+def whole_names(tree: ast.Module) -> set[str]:
+    return {i.local for i in imports_in(tree) if i.whole and stands_for(i.statement) is i.statement}
+
+
+def mark_own_names(tree: ast.Module, modules: Container[str]) -> None:
+    own = set[str]().union(*bound_within(tree).values()) - whole_names(tree)
+    for node in walk(tree):
+        if named(node, own) and node.id in modules and not names_module(node):
+            vars(node)[OWN] = True
+
+
+def reads_module(e: ast.AST, module: str) -> TypeGuard[ast.Name]:
+    return named(e, (module,)) and OWN not in vars(e)
+
+
+def member_path(e: ast.expr) -> str:
+    return "" if OWN in vars(access_path(e)[0]) else dotted_name(e) or ""
 
 
 def plain_import(stmt: ast.stmt, module: str) -> bool:
@@ -23,7 +55,7 @@ def dropped_imports(tree: ast.Module, module: str) -> tuple[int, ast.stmt] | Non
 
 
 def module_reads(tree: ast.AST, module: str) -> list[ast.Attribute]:
-    return [n for n in walk(tree) if isinstance(n, ast.Attribute) and named(n.value, (module,))]
+    return [n for n in walk(tree) if isinstance(n, ast.Attribute) and reads_module(n.value, module)]
 
 
 def imports_module(tree: ast.Module, module: str) -> bool:
@@ -31,34 +63,26 @@ def imports_module(tree: ast.Module, module: str) -> bool:
 
 
 def reads_member(e: ast.expr, module: str, name: str) -> bool:
-    return isinstance(e, ast.Attribute) and named(e.value, (module,)) and e.attr == name
+    return isinstance(e, ast.Attribute) and reads_module(e.value, module) and e.attr == name
 
 
 def module_named(module: str, node: ast.AST) -> ast.expr:
     root, *parts = module.split(".")
     owner: ast.expr = loaded(root, node)
+    vars(owner)[SLOT] = f"${root}"
     for part in parts:
         owner = part_of(owner, part, node)
     return owner
 
 
 class Unfolding(Transformer):
-    def __init__(self, module: str, members: dict[str, str | None], hidden: bool = False) -> None:
+    def __init__(self, module: str, members: dict[str, str | None]) -> None:
         self.module = module
         self.members = members
-        self.hidden = hidden
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         if node.id not in self.members or not isinstance(node.ctx, ast.Load):
             return node
-        root = self.module.partition(".")[0]
-        if self.hidden:
-            raise error_at(
-                node,
-                Code.NAME_CONFLICT,
-                f"typethon reads `{node.id}` through its module `{root}`, which names something else here",
-                help_only(f"give the other `{root}` another name"),
-            )
         member = self.members[node.id]
         owner = module_named(self.module, node)
         made = owner if member is None else part_of(owner, member, node)
@@ -67,9 +91,8 @@ class Unfolding(Transformer):
 
     def scoped(self, node: Function) -> ast.AST:
         hidden = names_held_in(node)
-        covered = self.hidden or self.module.partition(".")[0] in hidden
         members = {n: m for n, m in self.members.items() if n not in hidden}
-        Unfolding(self.module, members, covered).generic_visit(node)
+        Unfolding(self.module, members).generic_visit(node)
         return node
 
     visit_FunctionDef = visit_AsyncFunctionDef = visit_Lambda = scoped
@@ -121,12 +144,11 @@ def unfold_imports(tree: ast.Module, module: str, names: Container[str], errors:
             return False
         return i.renamed if i.whole else i.name in names
 
-    taken, root = taken_imports(tree, reached), module.partition(".")[0]
-    others = {i.local for i in imports_in(tree) if i.bound != root}
+    taken = taken_imports(tree, reached)
     put_module_before(tree, taken, module)
     if taken:
         members = {i.path: None if i.whole else i.name for i in taken}
-        visit_items(tree, Unfolding(module, members, root in defined | others).visit, errors)
+        visit_items(tree, Unfolding(module, members).visit, errors)
 
 
 def rewrites_module(

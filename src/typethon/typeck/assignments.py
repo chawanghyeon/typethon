@@ -62,6 +62,7 @@ from typethon.typeck.places import (
     called_function,
     is_variable_place,
     lends,
+    name_type,
     owner_type,
     place_type,
     remember_optional,
@@ -220,7 +221,7 @@ def list_kind(cx: FnCtxt, target: ast.Name, var: Var | None, value: ast.expr) ->
 def lendable_part(cx: FnCtxt, value: ast.expr) -> bool:
     if isinstance(value, ast.Name):
         var = named_variable(cx, value)
-        return var is not None and var.kind in (Kind.LOOP, Kind.BORROW) and lendable_type(var.type)
+        return var is not None and var.kind in (Kind.LOOP, Kind.BORROW) and lendable_type(name_type(cx, value))
     if isinstance(value, ast.Attribute | ast.Subscript):
         return is_member(cx, value) and immovable(cx, value) and lendable_type(place_type(cx, value))
     callee = called_function(cx, value) if isinstance(value, ast.Call) else awaited_lender(cx, value)
@@ -425,9 +426,14 @@ def borrows(cx: FnCtxt, var: Var | None, value: ast.expr, annot: Type | None) ->
 
 
 def is_lent(cx: FnCtxt, value: ast.expr) -> bool:
-    named = named_variable(cx, value)
-    referenced = is_view(cx, value) or (named is not None and not immutable(named.type) and is_reference(cx, value))
+    referenced = is_view(cx, value) or (refers(cx, value) and is_reference(cx, value))
     return borrowable(cx, value, False) or referenced or is_stored(cx, value)
+
+
+def refers(cx: FnCtxt, value: ast.expr) -> bool:
+    if not isinstance(value, ast.Name) or named_variable(cx, value) is None:
+        return False
+    return not immutable(name_type(cx, value))
 
 
 def lent_as(cx: FnCtxt, value: ast.expr, annot: Type) -> bool:

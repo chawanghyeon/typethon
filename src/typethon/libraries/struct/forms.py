@@ -12,7 +12,6 @@ from typethon.syntax.astutil import (
     after_imports,
     assigned_name,
     called,
-    called_on,
     loaded,
     named,
     placed,
@@ -20,7 +19,14 @@ from typethon.syntax.astutil import (
     starred,
     string_literal,
 )
-from typethon.syntax.import_forms import imports_module, module_reads, plain_import, unfold_imports
+from typethon.syntax.import_forms import (
+    imports_module,
+    module_reads,
+    plain_import,
+    reads_member,
+    reads_module,
+    unfold_imports,
+)
 from typethon.syntax.walk import Transformer, check_items, visit_items, walk
 
 MODULE = "struct"
@@ -322,7 +328,7 @@ class Structs(Transformer):
         holder = f.value if isinstance(f, ast.Attribute) else None
         if not isinstance(f, ast.Attribute) or not isinstance(holder, ast.Name):
             return None
-        if holder.id == MODULE and f.attr in PARAMETERS:
+        if reads_module(holder, MODULE) and f.attr in PARAMETERS:
             return self.module_call(node, f.attr)
         if holder.id not in self.objects or f.attr not in OBJECT_PARAMETERS:
             return None
@@ -344,7 +350,7 @@ class Structs(Transformer):
         self.generic_visit(node)
         if not isinstance(node.value, ast.Name):
             return node
-        if node.value.id == MODULE and node.attr == "error":
+        if reads_module(node.value, MODULE) and node.attr == "error":
             return loaded(ERROR, node)
         if node.value.id in self.objects and node.attr in ("size", "format"):
             text = self.objects[node.value.id]
@@ -360,7 +366,7 @@ class Structs(Transformer):
 
 def struct_object(node: ast.AST) -> tuple[str, ast.expr] | None:
     call = node.value if isinstance(node, ast.Assign) else None
-    if not isinstance(call, ast.Call) or not named(called_on(call, "Struct"), (MODULE,)):
+    if not isinstance(call, ast.Call) or not reads_member(call.func, MODULE, "Struct"):
         return None
     name, given = assigned_name(node), sole_argument(call)
     return None if name is None or given is None else (name, given)

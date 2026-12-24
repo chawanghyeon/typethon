@@ -9,7 +9,6 @@ from typethon.syntax.astutil import (
     called_method,
     loaded,
     method_call,
-    named,
     part_of,
     placed,
     starred,
@@ -17,8 +16,10 @@ from typethon.syntax.astutil import (
 from typethon.syntax.import_forms import (
     dropped_imports,
     imports_module,
+    module_named,
     module_reads,
     put_module_before,
+    reads_module,
     unfold_imports,
 )
 from typethon.syntax.imports import Imported, taken_imports
@@ -38,7 +39,7 @@ ONLY_WITH = "works only as the manager of a `with`, where typethon knows when it
 
 def form_of(e: ast.expr) -> str | None:
     found = method_call(e)
-    if found is None or not named(found[1].value, (MODULE,)) or found[1].attr not in FORMS:
+    if found is None or not reads_module(found[1].value, MODULE) or found[1].attr not in FORMS:
         return None
     return found[1].attr
 
@@ -65,7 +66,7 @@ class Forms(Transformer):
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         self.generic_visit(node)
-        if named(node.value, (MODULE,)) and node.attr in KEPT and isinstance(node.ctx, ast.Load):
+        if reads_module(node.value, MODULE) and node.attr in KEPT and isinstance(node.ctx, ast.Load):
             self.kept.add(node.attr)
             return loaded(node.attr, node)
         return node
@@ -164,7 +165,7 @@ def lower_contextlib(tree: ast.Module, errors: Diagnostics) -> None:
 class Buffers(Transformer):
     def visit_Name(self, node: ast.Name) -> ast.expr:
         if node.id in TYPING_BUFFERS and isinstance(node.ctx, ast.Load):
-            return part_of(loaded(IO, node), TYPING_BUFFERS[node.id], node)
+            return part_of(module_named(IO, node), TYPING_BUFFERS[node.id], node)
         return node
 
 

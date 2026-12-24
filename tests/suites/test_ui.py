@@ -11,6 +11,7 @@ from typethon.cli import FIX_ROUNDS
 from typethon.diagnostics.errors import CompileError, Diagnostic, apply_fixes_to, render_text
 
 CASES = sorted((Path(__file__).parents[1] / "ui").glob("*/*.py"))
+FIXED = [path for path in CASES if path.with_suffix(".fixed").exists()]
 
 
 def version(path: Path) -> tuple[int, ...]:
@@ -82,3 +83,9 @@ def test_each_fix_gives_the_expected_source_and_removes_its_error(path: Path, bl
     compare(fixed, path.with_suffix(".fixed"), bless)
     if not left and not path.stem.startswith("module_") and path.parent.name != "web":
         runs_as_cpython(fixed, tmp_path)
+
+
+@pytest.mark.parametrize("path", FIXED, ids=lambda p: p.stem)
+def test_a_second_fix_changes_nothing(path: Path) -> None:
+    fixed = path.with_suffix(".fixed").read_text()
+    assert apply_fixes_to([fixed], remaining(path, fixed), unsafe=True) == ([fixed], 0)

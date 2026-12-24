@@ -14,12 +14,18 @@ from typethon.syntax.astutil import (
     anchor_of,
     called,
     is_none,
-    named,
+    part_of,
     placed,
     sole_arg,
     sole_argument,
 )
-from typethon.syntax.import_forms import defined_names, defining_statement, unfold_imports
+from typethon.syntax.import_forms import (
+    defined_names,
+    defining_statement,
+    module_named,
+    reads_module,
+    unfold_imports,
+)
 from typethon.syntax.walk import Transformer
 
 RENAMED = {
@@ -48,7 +54,7 @@ NAME_FIX = help_only("choose another name")
 
 class Rewriter(StreamForms):
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
-        if not (named(node.value, (MODULE,)) and node.attr in RENAMED):
+        if not (reads_module(node.value, MODULE) and node.attr in RENAMED):
             return super().visit_Attribute(node)
         self.used.add(RENAMED[node.attr])
         if node.attr == "timeout":
@@ -60,9 +66,7 @@ class Rewriter(StreamForms):
         if isinstance(star, ast.Starred) and isinstance(star.value, ast.ListComp):
             made = star.value
             if isinstance(made.elt, ast.Call):
-                create = placed(
-                    ast.Attribute(placed(ast.Name(MODULE, ast.Load()), made.elt), "create_task", ast.Load()), made.elt
-                )
+                create = part_of(module_named(MODULE, made.elt), "create_task", made.elt)
                 made.elt = placed(ast.Call(create, [made.elt], []), made.elt)
         return node
 
@@ -126,7 +130,7 @@ def collect_sync(tree: ast.Module, errors: Diagnostics) -> bool:
 
 class BuiltinErrors(Transformer):
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
-        if node.attr in BUILTIN_ERRORS and named(node.value, (MODULE,)):
+        if node.attr in BUILTIN_ERRORS and reads_module(node.value, MODULE):
             return placed(ast.Name(node.attr, node.ctx), node)
         self.generic_visit(node)
         return node

@@ -1,6 +1,6 @@
 import ast
-from abc import ABC, abstractmethod
 from collections.abc import Callable
+from dataclasses import dataclass
 from functools import partial
 
 from typethon.diagnostics.errors import Span, span_of
@@ -42,132 +42,114 @@ from typethon.mir.build_state import BodyBuilder, moved
 from typethon.syntax.astutil import call_args
 
 
-class Cursor(ABC):
-    def __init__(self, b: BodyBuilder, where: Span) -> None:
-        self.b = b
-        self.where = where
-        self.owned: list[Local] = []
+@dataclass(frozen=True)
+class Cursor:
+    step: Callable[[], Local]
+    bind: Callable[[ast.Name], None]
+    owned: list[Local]
 
-    @abstractmethod
-    def step(self) -> Local: ...
 
-    @abstractmethod
-    def bind(self, target: ast.Name) -> None: ...
+def counter(b: BodyBuilder, where: Span) -> Local:
+    local = b.temp(INT, "position")
+    b.push(Assign(Place(local), Use(Constant(0, INT)), where))
+    return local
 
-    def counter(self) -> Local:
-        local = self.b.temp(INT, "position")
-        self.b.push(Assign(Place(local), Use(Constant(0, INT)), self.where))
-        return local
 
-    def track(self) -> None:
-        self.at = self.counter()
-        self.index = self.counter()
+def split(b: BodyBuilder, cond: Local, inside: int, outside: int, where: Span) -> None:
+    b.terminate(SwitchInt(Copy(Place(cond)), inside, outside, where))
+    b.current = inside
 
-    def split(self, cond: Local, inside: int, outside: int) -> None:
-        self.b.terminate(SwitchInt(Copy(Place(cond)), inside, outside, self.where))
-        self.b.current = inside
 
-    def bump(self, counter: Local, index: Local | None) -> None:
-        if index is not None:
-            self.b.push(Assign(Place(index), Use(Copy(Place(counter))), self.where))
-        plus = BinaryOp("Add", Copy(Place(counter)), Constant(1, INT), self.where.line)
-        self.b.push(Assign(Place(counter), plus, self.where))
+def bump(b: BodyBuilder, count: Local, index: Local, where: Span) -> None:
+    b.push(Assign(Place(index), Use(Copy(Place(count))), where))
+    b.push(Assign(Place(count), BinaryOp("Add", Copy(Place(count)), Constant(1, INT), where.line), where))
 
-    def below(self, counter: Local, limit: Operand) -> Local:
-        got = self.b.temp(BOOL, "position")
-        self.b.push(Assign(Place(got), BinaryOp("Lt", Copy(Place(counter)), limit, self.where.line), self.where))
+
+def below(b: BodyBuilder, count: Local, limit: Operand, where: Span) -> Local:
+    got = b.temp(BOOL, "position")
+    b.push(Assign(Place(got), BinaryOp("Lt", Copy(Place(count)), limit, where.line), where))
+    return got
+
+
+def liveness(b: BodyBuilder, items: Local) -> tuple[Intrinsic, Local] | None:
+    if isinstance(b.locals[items].ty, SetT):
+        return Intrinsic.SET_LIVE, items
+    return (Intrinsic.DICT_LIVE, b.gone[items]) if items in b.gone else None
+
+
+def next_index(b: BodyBuilder, where: Span, items: Local, at: Local, index: Local) -> Local:
+    live = liveness(b, items)
+    if live is None:
+        got = below(b, at, length_of(b, items, where), where)
+        bump(b, at, index, where)
+        return got
+    top = b.current = b.jump_to_new([b.current])
+    got = below(b, at, length_of(b, items, where), where)
+    inside, done = b.new_block(), b.new_block()
+    split(b, got, inside, done, where)
+    bump(b, at, index, where)
+    flag = b.temp(BOOL, "position")
+    intrinsic, entries = live
+    b.emit_call(intrinsic, [Copy(Place(entries)), Copy(Place(index))], Place(flag), None, where)
+    split(b, flag, b.new_block(), top, where)
+    b.terminate(Goto(done))
+    b.current = done
+    return got
+
+
+def indexed_cursor(b: BodyBuilder, where: Span, items: Local, owned: list[Local]) -> Cursor:
+    at, index = counter(b, where), counter(b, where)
+
+    def bind(target: ast.Name) -> None:
+        place = loop_slot(b, items, index, where.line)
+        element_ref(b, variable(b, target), place, span_of(target))
+
+    return Cursor(lambda: next_index(b, where, items, at, index), bind, owned)
+
+
+def text_cursor(b: BodyBuilder, where: Span, text: Local, owned: list[Local]) -> Cursor:
+    offset = counter(b, where)
+    return Cursor(
+        lambda: below(b, offset, length_of(b, text, where), where),
+        lambda target: next_char(b, target, text, offset),
+        owned,
+    )
+
+
+def range_cursor(b: BodyBuilder, where: Span, bounds: tuple[Operand, Operand, Operand]) -> Cursor:
+    start, _, stride = bounds
+    size = b.temp(INT, "range length")
+    b.emit_call(Intrinsic.RANGE_LEN, list(bounds), Place(size), None, where)
+    at, index = counter(b, where), counter(b, where)
+
+    def step() -> Local:
+        got = below(b, at, Copy(Place(size)), where)
+        bump(b, at, index, where)
         return got
 
+    def bind(target: ast.Name) -> None:
+        args = [start, stride, Copy(Place(index))]
+        b.emit_call(Intrinsic.RANGE_AT, args, var_place(b, target), None, span_of(target))
 
-class IndexedCursor(Cursor):
-    def __init__(self, b: BodyBuilder, where: Span, items: Local) -> None:
-        super().__init__(b, where)
-        self.items = items
-        self.track()
-
-    def liveness(self) -> tuple[Intrinsic, Local] | None:
-        if isinstance(self.b.locals[self.items].ty, SetT):
-            return Intrinsic.SET_LIVE, self.items
-        if self.items in self.b.gone:
-            return Intrinsic.DICT_LIVE, self.b.gone[self.items]
-        return None
-
-    def within(self) -> Local:
-        return self.below(self.at, length_of(self.b, self.items, self.where))
-
-    def step(self) -> Local:
-        live = self.liveness()
-        if live is None:
-            got = self.within()
-            self.bump(self.at, self.index)
-            return got
-        top = self.b.current = self.b.jump_to_new([self.b.current])
-        got = self.within()
-        inside, done = self.b.new_block(), self.b.new_block()
-        self.split(got, inside, done)
-        self.bump(self.at, self.index)
-        flag = self.b.temp(BOOL, "position")
-        intrinsic, entries = live
-        self.b.emit_call(intrinsic, [Copy(Place(entries)), Copy(Place(self.index))], Place(flag), None, self.where)
-        self.split(flag, self.b.new_block(), top)
-        self.b.terminate(Goto(done))
-        self.b.current = done
-        return got
-
-    def bind(self, target: ast.Name) -> None:
-        place = loop_slot(self.b, self.items, self.index, self.where.line)
-        element_ref(self.b, variable(self.b, target), place, span_of(target))
+    return Cursor(step, bind, [])
 
 
-class StrCursor(Cursor):
-    def __init__(self, b: BodyBuilder, where: Span, text: Local) -> None:
-        super().__init__(b, where)
-        self.text = text
-        self.offset = self.counter()
+def iterator_cursor(b: BodyBuilder, where: Span, source: ast.expr) -> Cursor:
+    outer, b.scope = b.scope, []
+    ref, held = iterator_ref(b, source, Kind.ITER)
+    owned = [*b.scope, *([] if held is None else [held])]
+    b.scope = outer
 
-    def step(self) -> Local:
-        return self.below(self.offset, length_of(self.b, self.text, self.where))
-
-    def bind(self, target: ast.Name) -> None:
-        next_char(self.b, target, self.text, self.offset)
-
-
-class RangeCursor(Cursor):
-    def __init__(self, b: BodyBuilder, where: Span, bounds: tuple[Operand, Operand, Operand]) -> None:
-        super().__init__(b, where)
-        self.start, stop, self.stride = bounds
-        self.size = b.temp(INT, "range length")
-        b.emit_call(Intrinsic.RANGE_LEN, [self.start, stop, self.stride], Place(self.size), None, where)
-        self.track()
-
-    def step(self) -> Local:
-        got = self.below(self.at, Copy(Place(self.size)))
-        self.bump(self.at, self.index)
-        return got
-
-    def bind(self, target: ast.Name) -> None:
-        args = [self.start, self.stride, Copy(Place(self.index))]
-        self.b.emit_call(Intrinsic.RANGE_AT, args, var_place(self.b, target), None, span_of(target))
-
-
-class IteratorCursor(Cursor):
-    def __init__(self, b: BodyBuilder, where: Span, source: ast.expr) -> None:
-        super().__init__(b, where)
-        self.source = source
-        outer, b.scope = b.scope, []
-        self.ref, held = iterator_ref(b, source, Kind.ITER)
-        self.owned = [*b.scope, *([] if held is None else [held])]
-        b.scope = outer
-        self.item = self.ref
-
-    def step(self) -> Local:
-        self.item, more = advance(self.b, self.ref, self.source, self.where)
-        self.owned.append(self.item)
+    def step() -> Local:
+        item, more = advance(b, ref, source, where)
+        owned.append(item)
         return more
 
-    def bind(self, target: ast.Name) -> None:
-        t = self.b.prog.types[target]
-        self.b.overwrite(var_place(self.b, target), moved(Place(self.item), t), t, span_of(target))
+    def bind(target: ast.Name) -> None:
+        t = b.prog.types[target]
+        b.overwrite(var_place(b, target), moved(Place(owned[-1]), t), t, span_of(target))
+
+    return Cursor(step, bind, owned)
 
 
 def plural(i: int) -> str:
@@ -188,14 +170,12 @@ def cursor_over(b: BodyBuilder, s: ast.For, part: ForLoop, name: ast.Name) -> Cu
     where, ref = span_of(s), b.locals[variable(b, name)].ref
     if part.kind is LoopKind.RANGE:
         start, stop, step, _ = range_bounds(b, s, part.source)
-        return RangeCursor(b, where, (start, stop, step))
+        return range_cursor(b, where, (start, stop, step))
     if part.kind is LoopKind.ITERATOR:
-        return IteratorCursor(b, where, part.source)
+        return iterator_cursor(b, where, part.source)
     sources = loop_sources(b, [(part.source, part.view, ref or RefKind.SHARED)])
-    make = StrCursor if part.kind is LoopKind.STR else IndexedCursor
-    cursor = make(b, where, sources.items[0])
-    cursor.owned = sources.owned
-    return cursor
+    make = text_cursor if part.kind is LoopKind.STR else indexed_cursor
+    return make(b, where, sources.items[0], sources.owned)
 
 
 def loop_targets(s: ast.For) -> list[ast.Name]:

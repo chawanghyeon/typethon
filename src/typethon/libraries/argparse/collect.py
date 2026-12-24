@@ -18,6 +18,7 @@ from typethon.syntax.astutil import (
     string_literal,
 )
 from typethon.syntax.contracts import mode_of
+from typethon.syntax.import_forms import reads_member
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import constant, members
 
@@ -93,9 +94,7 @@ def fail(node: ast.AST, message: str, advice: str | None = None) -> CompileError
 
 
 def is_argparse(e: ast.expr, name: str) -> bool:
-    return (
-        isinstance(e, ast.Attribute) and e.attr == name and isinstance(e.value, ast.Name) and e.value.id == "argparse"
-    )
+    return reads_member(e, "argparse", name)
 
 
 def module_constants(tree: ast.Module) -> dict[str, ast.expr]:

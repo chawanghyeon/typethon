@@ -107,9 +107,7 @@ def check_borrows(bodies: list[Body], prog: Program, errors: Diagnostics) -> Wan
         mark = errors.mark()
         wanted = checked_once(forms, prog, errors)
         if chosen == [(form.pointing, frozenset(form.changing)) for form in forms]:
-            changes = ModuleChanges(prog, errors)
-            for body in bodies:
-                changes.check(body)
+            ModuleChanges(prog, errors).check(bodies)
             return wanted
         errors.undo(mark)
 

@@ -80,8 +80,9 @@ def lambda_function(cx: FnCtxt, e: FunctionValue, expected: Type | None) -> Func
     own = a.args[len(e.captures) :]
     if len(own) != len(expected.params) or a.defaults or a.kwonlyargs or a.vararg or a.kwarg:
         raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"this lambda must take {len(expected.params)} parameter(s)")
-    if expected.ret == NONE and isinstance(node.body[0], ast.Return) and node.body[0].value is not None:
-        node.body = [placed(ast.Expr(node.body[0].value), node.body[0])]
+    given = node.body[0].value if isinstance(node.body[0], ast.Return) else None
+    if expected.ret == NONE and isinstance(given, ast.Call | ast.Await):
+        node.body = [placed(ast.Expr(given), node.body[0])]
     func = Func(e.func, [], expected.ret, node, lam=True)
     captured = [captured_type(cx, n, e.func) for n in e.captures]
     for i, (arg, t) in enumerate(zip(a.args, [*captured, *expected.params], strict=True)):

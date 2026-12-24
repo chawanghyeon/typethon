@@ -28,13 +28,14 @@ from typethon.middle.types import (
     zero_is_false,
 )
 from typethon.syntax.arguments import with_defaults
+from typethon.syntax.astutil import loaded
 from typethon.typeck.arguments import no_keywords, typed_arguments
 from typethon.typeck.enum_calls import enum_text
 from typethon.typeck.iteration import listed_argument, listed_over, loopable
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import operator_call
 from typethon.typeck.narrowing import held_members
-from typethon.typeck.shown import require_shown
+from typethon.typeck.shown import args_shown, require_shown
 from typethon.typeck.state import FnCtxt
 
 SIZED_BUILTINS = {"len": (Intrinsic.LEN, INT), "bool": (Intrinsic.NONEMPTY, BOOL)}
@@ -108,6 +109,14 @@ def typed_builtin(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     return builtin_result(cx, e, name, t)
 
 
+def args_as_text(cx: FnCtxt, e: ast.Call, name: str) -> str:
+    text = args_shown(cx, e.args[0]) if name in ("str", "repr") and len(e.args) == 1 else None
+    if text is None:
+        return name
+    e.func, e.args = loaded("str", e.func), [text]
+    return "str"
+
+
 def only_argument(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     [given] = typed_arguments(cx, e, [(None, Mode.READ)], f"`{name}`")
     return given
@@ -117,7 +126,8 @@ def byte_items(cx: FnCtxt, e: ast.Call) -> Type:
     e.args = [listed_argument(cx, a, "bytes") for a in e.args]
     cx.pinned |= set(e.args)
     given = only_argument(cx, e, "bytes")
-    if conversion(Intrinsic.BYTES, given) is not None or not loopable(cx, given):
+    written = isinstance(given, ClassT | DynT) and method_named(cx, given, CONVERTING["bytes"]) is not None
+    if written or conversion(Intrinsic.BYTES, given) is not None or not loopable(cx, given):
         return given
     listed = listed_over(cx, e.args[0], given, "bytes")
     if cx.enter.expr(cx, listed, None, Mode.READ) != ListT(INT):
@@ -145,7 +155,8 @@ def builtin_result(cx: FnCtxt, e: ast.Call, name: str, t: Type) -> Type:
 
 
 def print_arguments(cx: FnCtxt, e: ast.Call) -> Type:
-    for k, arg in enumerate(e.args):
+    for k, given in enumerate(e.args):
+        arg = e.args[k] = args_shown(cx, given) or given
         t = cx.enter.expr(cx, arg, None, Mode.READ)
         spoken = enum_text(cx, arg, t)
         a = arg

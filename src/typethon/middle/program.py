@@ -51,6 +51,7 @@ class Taking(Enum):
     HANDS_OUT = "hands out"
     READS = "reads"
     REST = "rest"
+    EVERY_KEY = "every key"
 
 
 @dataclass(frozen=True)
@@ -799,6 +800,7 @@ class Program:
     fresh_subscripts: set[ast.Subscript]
     wraps: dict[ast.expr, OptT | UnionT]
     unwrapped: dict[ast.expr, Type]
+    absent: set[ast.expr]
     for_loops: dict[ast.For, ForLoop]
     truthy: set[ast.expr]
     comprehensions: dict[ast.expr, tuple[str, ast.stmt, Gather]]

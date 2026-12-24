@@ -531,8 +531,12 @@ def classes_by_name(nodes: Iterable[ast.AST]) -> dict[str, ast.ClassDef]:
     return {n.name: n for n in nodes if isinstance(n, ast.ClassDef)}
 
 
+def true_constant(e: ast.expr) -> bool:
+    return isinstance(e, ast.Constant) and bool(e.value)
+
+
 def endless(stmt: ast.While) -> bool:
-    return isinstance(stmt.test, ast.Constant) and bool(stmt.test.value)
+    return true_constant(stmt.test)
 
 
 def stops_while(stmt: ast.While) -> bool:

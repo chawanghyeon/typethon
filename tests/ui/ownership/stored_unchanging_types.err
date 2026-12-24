@@ -1,0 +1,43 @@
+error[missing-annotation]: parameter `color` needs a type annotation
+  --> stored_unchanging_types.py:13:24
+   |
+13 |     def __init__(self, color, sent, seal, key, price, marks) -> None:
+   |                        ^^^^^
+   = help: write the type its calls pass: `: Color` (safe fix)
+
+error[missing-annotation]: parameter `sent` needs a type annotation
+  --> stored_unchanging_types.py:13:31
+   |
+13 |     def __init__(self, color, sent, seal, key, price, marks) -> None:
+   |                               ^^^^
+   = help: write the type its calls pass: `: date` (safe fix)
+
+error[missing-annotation]: parameter `seal` needs a type annotation
+  --> stored_unchanging_types.py:13:37
+   |
+13 |     def __init__(self, color, sent, seal, key, price, marks) -> None:
+   |                                     ^^^^
+   = help: write the type its calls pass: `: bytes` (safe fix)
+
+error[missing-annotation]: parameter `key` needs a type annotation
+  --> stored_unchanging_types.py:13:43
+   |
+13 |     def __init__(self, color, sent, seal, key, price, marks) -> None:
+   |                                           ^^^
+   = help: write the type its calls pass: `: UUID` (safe fix)
+
+error[missing-annotation]: parameter `price` needs a type annotation
+  --> stored_unchanging_types.py:13:48
+   |
+13 |     def __init__(self, color, sent, seal, key, price, marks) -> None:
+   |                                                ^^^^^
+   = help: write the type its calls pass: `: Decimal` (safe fix)
+
+error[missing-annotation]: parameter `marks` needs a type annotation
+  --> stored_unchanging_types.py:13:55
+   |
+13 |     def __init__(self, color, sent, seal, key, price, marks) -> None:
+   |                                                       ^^^^^
+   = help: write the type its calls pass: `: list[str]` (safe fix)
+
+6 errors

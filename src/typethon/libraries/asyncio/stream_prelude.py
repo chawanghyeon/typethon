@@ -6,6 +6,8 @@ H = SYNC_HANDLE
 STREAMS_HEADER, LISTEN = "aio/streams.h", "aio/listen.h"
 WIRES: Signatures = {
     "wire_connect": ((H, STR, INT), NONE),
+    "wire_idle": ((H,), NONE),
+    "wire_input": ((H,), NONE),
     "wire_is": ((H, INT), BOOL),
     "wire_check": ((H,), NONE),
     "wire_held": ((H,), INT),
@@ -35,10 +37,12 @@ LISTENERS: Signatures = {
 }
 NATIVES = {**native_table(WIRES, (STREAMS_HEADER,)), **native_table(LISTENERS, (LISTEN,))}
 READER, WRITER, TRANSPORT = "AsyncioStreamReader", "AsyncioStreamWriter", "AsyncioTransport"
+PROTOCOL = "AsyncioStreamReaderProtocol"
 SERVER, SOCKET, PORT = "AsyncioServer", "AsyncioSocket", "AsyncioPort"
 INCOMPLETE, OVERRUN = "AsyncioIncompleteReadError", "AsyncioLimitOverrunError"
 STREAM_NAMES = {
     "StreamReader": READER,
+    "StreamReaderProtocol": PROTOCOL,
     "StreamWriter": WRITER,
     "WriteTransport": TRANSPORT,
     "Transport": TRANSPORT,
@@ -47,7 +51,7 @@ STREAM_NAMES = {
     "IncompleteReadError": INCOMPLETE,
     "LimitOverrunError": OVERRUN,
 }
-CLASSES = (PORT, READER, WRITER, TRANSPORT, SERVER, SOCKET, INCOMPLETE, OVERRUN)
+CLASSES = (PORT, READER, PROTOCOL, WRITER, TRANSPORT, SERVER, SOCKET, INCOMPLETE, OVERRUN)
 IMPORTS = "from typing import Self\n"
 
 WAITING = """
@@ -165,6 +169,11 @@ class AsyncioStreamReader:
         if len(line) == 0:
             raise StopAsyncIteration
         return line
+
+
+class AsyncioStreamReaderProtocol:
+    def __init__(self, port: AsyncioPort) -> None:
+        self.port: AsyncioPort = port
 
 
 class AsyncioTransport:
@@ -320,6 +329,26 @@ class AsyncioServer:
     async def __aexit__(self, kind: object, error: object, trace: object) -> None:
         self.close()
         await self.wait_closed()
+
+
+def ttw__asyncio_reader(limit: int) -> AsyncioStreamReader:
+    if limit <= 0:
+        raise ValueError("Limit cannot be <= 0")
+    idle = AsyncioPort(limit)
+    ttw__native_wire_idle(idle.h)
+    return AsyncioStreamReader(idle)
+
+
+def ttw__asyncio_protocol(reader: AsyncioStreamReader) -> AsyncioStreamReaderProtocol:
+    return AsyncioStreamReaderProtocol(reader.port)
+
+
+async def ttw__asyncio_read_input(
+    protocol: AsyncioStreamReaderProtocol,
+) -> tuple[AsyncioTransport, AsyncioStreamReaderProtocol]:
+    ttw__native_wire_input(protocol.port.h)
+    await asyncio.sleep(0)
+    return AsyncioTransport(protocol.port), AsyncioStreamReaderProtocol(protocol.port)
 
 
 async def ttw__asyncio_open(host: str, number: int, limit: int) -> tuple[AsyncioStreamReader, AsyncioStreamWriter]:

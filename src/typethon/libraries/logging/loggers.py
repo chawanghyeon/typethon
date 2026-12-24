@@ -4,7 +4,8 @@ from collections.abc import Iterable
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.middle.library import Lowering, member_call
-from typethon.syntax.astutil import assigned_target, dotted_name, loaded, named, placed, starred, string_literal
+from typethon.syntax.astutil import assigned_target, named, placed, starred, string_literal
+from typethon.syntax.import_forms import member_path, module_named
 from typethon.syntax.walk import Transformer, walk
 
 GET_LOGGER = "logging.getLogger"
@@ -32,9 +33,9 @@ def logger_name(call: ast.Call, executable: bool) -> str:
 
 def logs_to_stdout(funcs: Iterable[ast.FunctionDef]) -> bool:
     calls = [
-        n for f in funcs for n in walk(f) if isinstance(n, ast.Call) and dotted_name(n.func) == "logging.basicConfig"
+        n for f in funcs for n in walk(f) if isinstance(n, ast.Call) and member_path(n.func) == "logging.basicConfig"
     ]
-    return any(kw.arg == "stream" and dotted_name(kw.value) == "sys.stdout" for c in calls for kw in c.keywords)
+    return any(kw.arg == "stream" and member_path(kw.value) == "sys.stdout" for c in calls for kw in c.keywords)
 
 
 class Loggers(Transformer):
@@ -48,7 +49,7 @@ class Loggers(Transformer):
         self.visit(func)
 
     def logger_made(self, e: ast.expr) -> str | None:
-        made = isinstance(e, ast.Call) and dotted_name(e.func) == GET_LOGGER
+        made = isinstance(e, ast.Call) and member_path(e.func) == GET_LOGGER
         return logger_name(e, self.given.executable) if isinstance(e, ast.Call) and made else None
 
     def visit_Assign(self, node: ast.Assign) -> ast.stmt:
@@ -83,12 +84,12 @@ class Loggers(Transformer):
             assert isinstance(f, ast.Attribute)
             return self.logger_call(node, f.attr, *found)
         self.generic_visit(node)
-        return self.basic_config(node) if dotted_name(node.func) == "logging.basicConfig" else node
+        return self.basic_config(node) if member_path(node.func) == "logging.basicConfig" else node
 
     def basic_config(self, node: ast.Call) -> ast.Call:
         kept: list[ast.keyword] = []
         for kw in node.keywords:
-            target = dotted_name(kw.value)
+            target = member_path(kw.value)
             if kw.arg != "stream":
                 kept.append(kw)
             elif target not in ("sys.stdout", "sys.stderr") or "sys" not in self.given.imported:
@@ -105,7 +106,7 @@ class Loggers(Transformer):
             raise error_at(node, Code.INVALID_ARGUMENTS, "a logger call takes its arguments written out")
         self.check_keywords(node, attr)
         args = [self.visit(a) for a in node.args]
-        text, hidden = placed(ast.Constant(name), node), loaded("logging", node)
+        text, hidden = placed(ast.Constant(name), node), module_named("logging", node)
         if attr in LOGGER_CALLS:
             if len(args) != 1:
                 raise error_at(node, Code.INVALID_ARGUMENTS, f"`{attr}` takes one level")

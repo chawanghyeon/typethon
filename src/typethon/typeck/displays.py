@@ -4,7 +4,7 @@ from functools import partial
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.lowering.lower import loop_only
+from typethon.lowering.iterables import loop_only
 from typethon.middle.natives import COPIED
 from typethon.middle.program import FOLDED, GATHERED, Collect, Gather, Steps, Taking, accumulator, taken_from
 from typethon.middle.types import (

@@ -30,7 +30,7 @@ from typethon.syntax.astutil import (
     without_names,
 )
 from typethon.syntax.imports import Imported, drop_imports
-from typethon.syntax.scopes import Comprehension, bound_names, global_names, parameter_names
+from typethon.syntax.scopes import Comprehension, bound_names, global_names, names_module, parameter_names
 from typethon.syntax.substitution import Replaced, scope_names
 from typethon.syntax.walk import copied, walk
 
@@ -214,7 +214,7 @@ class Rewrite(Replaced):
         return node
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
-        if self.hides(node.id):
+        if self.hides(node.id) or names_module(node):
             return node
         if node.id == self.fname:
             self.refuse(node, f"`{node.id}` is the decorated function, which is called here but not used as a value")

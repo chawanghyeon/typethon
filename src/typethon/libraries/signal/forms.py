@@ -4,8 +4,15 @@ import signal
 from typethon.diagnostics.errors import Diagnostics
 from typethon.middle.natives import native_table
 from typethon.middle.types import BOOL, INT, NONE
-from typethon.syntax.astutil import called, imports_from, loaded, named, placed, sole_arg, visit_arguments
-from typethon.syntax.import_forms import imports_module, local_name, reads_member, taken_aliases, unfold_imports
+from typethon.syntax.astutil import called, imports_from, loaded, placed, sole_arg, visit_arguments
+from typethon.syntax.import_forms import (
+    imports_module,
+    local_name,
+    reads_member,
+    reads_module,
+    taken_aliases,
+    unfold_imports,
+)
 from typethon.syntax.walk import Transformer
 
 MODULE = "signal"
@@ -53,7 +60,7 @@ class SignalForms(Transformer):
         return node
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
-        if not named(node.value, (MODULE,)):
+        if not reads_module(node.value, MODULE):
             self.generic_visit(node)
             return node
         if node.attr in NUMBERS:

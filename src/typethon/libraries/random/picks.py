@@ -3,8 +3,9 @@ import ast
 from typethon.lowering.unpacking import length_of
 from typethon.middle.library import Lowering, Twins, member_call
 from typethon.syntax.arguments import Mismatch, Parameters, bind
-from typethon.syntax.astutil import called, dotted_name, indexed, loaded, placed, starred, string_literal
+from typethon.syntax.astutil import called, indexed, loaded, placed, starred, string_literal
 from typethon.syntax.comprehensions import each_of
+from typethon.syntax.import_forms import member_path, module_named
 from typethon.syntax.walk import Transformer, copied
 
 
@@ -26,7 +27,7 @@ def bound_arguments(node: ast.Call, names: tuple[str, ...], limit: int) -> dict[
 
 
 def random_call(name: str, args: list[ast.expr], node: ast.AST) -> ast.Call:
-    return member_call(loaded("random", node), name, args, node)
+    return member_call(module_named("random", node), name, args, node)
 
 
 def pick_choice(node: ast.Call, twins: Twins) -> ast.expr | None:
@@ -85,7 +86,7 @@ class Picks(Transformer):
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
-        pick = PICKS.get(dotted_name(node.func) or "")
+        pick = PICKS.get(member_path(node.func))
         return (None if pick is None else pick(node, self.twins)) or node
 
 

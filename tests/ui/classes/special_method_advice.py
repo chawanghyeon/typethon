@@ -10,8 +10,8 @@ class Buffer:
     def __init__(self, data: bytes) -> None:
         self.data: bytes = data
 
-    def __bytes__(self) -> bytes:
-        return self.data
+    def __index__(self) -> int:
+        return len(self.data)
 
 
 class Countdown:

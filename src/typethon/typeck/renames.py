@@ -18,7 +18,7 @@ from typethon.diagnostics.errors import (
 from typethon.middle.types import Type, class_name, copy_call, present, show
 from typethon.syntax.astutil import source_text
 from typethon.syntax.rebinding import rebound, restarted
-from typethon.syntax.scope_renames import reached_by_name, renamed_everywhere
+from typethon.syntax.scope_renames import definition_renamed, reached_by_name, renamed_everywhere
 from typethon.typeck.annotations import mismatch
 from typethon.typeck.state import FnCtxt
 
@@ -73,6 +73,16 @@ def free_of_taken(cx: FnCtxt, node: ast.AST, name: str) -> Fix | None:
     unseen = found.parameter and (not cx.module.executable or reached_elsewhere(cx, text, found.called, name))
     trust = Applicability.SAFE if found.certain and not unseen else Applicability.UNSAFE
     return Fix(f"name it `{found.new}`", trust, written_at(span.file, found.parts))
+
+
+def free_of_definition(cx: FnCtxt, node: ast.AST, name: str) -> Fix | None:
+    text = cx.errors.text_at(node)
+    found = definition_renamed(text, name) if text and name in cx.reserved else None
+    if found is None:
+        return None
+    alone = found.certain and cx.module.executable and len(cx.errors.tops) == 1
+    trust = Applicability.SAFE if alone else Applicability.UNSAFE
+    return Fix(f"name it `{found.new}`", trust, written_at(span_of(node).file, found.parts))
 
 
 def reassigned(cx: FnCtxt, target: ast.Name, t: Type) -> CompileError:

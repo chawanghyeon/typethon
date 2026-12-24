@@ -16,7 +16,7 @@ def main() -> None:
     try:
         raise Refused(1)
     except Refused as err:
-        print(opened("x"), err.args)
+        print(opened("x"), len(err.args))
 
 
 if __name__ == "__main__":

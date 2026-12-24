@@ -1,3 +1,5 @@
+from collections.abc import Mapping
+
 from typethon.codegen import coroutines, unions
 from typethon.codegen.c_types import (
     c_function,
@@ -26,6 +28,7 @@ from typethon.codegen.intrinsics import (
     tuple_fields,
     value_test,
 )
+from typethon.diagnostics.errors import WORD, reworded
 from typethon.middle.conversions import UNICODE_METHODS
 from typethon.middle.format_spec import FormatField
 from typethon.middle.library import DerivedCall, Libraries
@@ -215,7 +218,8 @@ def print_call(t: Type, v: str) -> str:
 
 
 class Literals:
-    def __init__(self) -> None:
+    def __init__(self, renames: Mapping[str, str] | None = None) -> None:
+        self.renames = dict(renames or {})
         self.offsets: dict[str | bytes, int] = {chr(c): c for c in range(128)}
         self.offsets[""] = 0
         self.size = 128
@@ -223,6 +227,8 @@ class Literals:
     def view(self, text: str | bytes) -> str:
         if isinstance(text, bytes) and text.isascii():
             text = text.decode("ascii")
+        if self.renames and isinstance(text, str):
+            text = reworded(WORD, text, self.renames)
         n = len(text if isinstance(text, bytes) else text.encode())
         if text not in self.offsets:
             self.offsets[text] = self.size
