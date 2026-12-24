@@ -1,11 +1,7 @@
 import ast
-import codecs
-import encodings
-import encodings.aliases
-import pkgutil
-from collections.abc import Iterable
 from functools import cache
 
+from typethon.middle.encoding_names import codec_named, spellings
 from typethon.middle.library import Forms, Rewriting
 from typethon.syntax.arguments import Bound, Parameters, bind
 from typethon.syntax.astutil import placed
@@ -41,26 +37,14 @@ OPEN_CODEC = "`codecs.open` takes utf-8, ascii or latin-1, written out as a stri
 OPEN_BUFFERING = "`codecs.open` does not take `buffering`: leave it out"
 
 
-def codec_named(name: str) -> str:
-    try:
-        return codecs.lookup(name).name
-    except (LookupError, ValueError):
-        return ""
-
-
 def codec_of(encoding: ast.expr | None) -> str:
     return codec_named((None if encoding is None else string_literal(encoding)) or "")
 
 
-def rows(keys: Iterable[str]) -> list[str]:
-    return [f"{key} {name}" for key in sorted(keys) if (name := codec_named(key))]
-
-
 @cache
 def codec_table() -> str:
-    aliases = encodings.aliases.aliases.keys()
-    modules = {found.name for found in pkgutil.iter_modules(encodings.__path__)} - aliases
-    return "\n".join(["", *rows(aliases), "", *rows(modules), ""])
+    aliases, modules = (["", *(f"{key} {name}" for key, name in found.items())] for found in spellings())
+    return "\n".join([*aliases, *modules, ""])
 
 
 def odd_handler(errors: ast.expr | None) -> bool:

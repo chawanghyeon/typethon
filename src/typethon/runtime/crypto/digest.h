@@ -166,10 +166,7 @@ static void tt_md_unknown(tt_str *name, int line) {
     bool provided = false;
     for (size_t i = 0; i < sizeof tt_md_missing / sizeof tt_md_missing[0]; i++) provided |= tt_md_named(tt_md_missing[i], name);
     const char *lead = provided ? "typethon provides no hash algorithm " : "unsupported hash type ";
-    tt_text text = {0};
-    tt_text_put(&text, lead, strlen(lead));
-    tt_text_put(&text, name->ptr, (size_t)name->len);
-    tt_raise_text(provided ? TT_NOT_IMPLEMENTED_ERROR : TT_VALUE_ERROR, &text, text.len, line);
+    tt_raise_named(provided ? TT_NOT_IMPLEMENTED_ERROR : TT_VALUE_ERROR, lead, name, line);
 }
 
 static const tt_md_algo *tt_md_find(tt_str *name, int line) {

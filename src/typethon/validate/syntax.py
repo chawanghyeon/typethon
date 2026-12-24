@@ -24,7 +24,7 @@ from typethon.validate.class_shape import (
     methods_of,
     validate_function,
 )
-from typethon.validate.constant_shape import builds_value, validate_constant
+from typethon.validate.constant_shape import builds_value, fold_float_texts, validate_constant
 from typethon.validate.entry_guard import GUARD, is_main_guard, run_target, validate_guards
 from typethon.validate.exception_classes import lower_exception_classes
 from typethon.validate.exports import declares_exports, export_names, validate_exports
@@ -81,6 +81,7 @@ def validate(
 ) -> Module:
     constants = ModuleConstants(tree, libraries)
     reads = [constants.read_in(node) for node in tree.body]
+    fold_float_texts(tree)
     OneSpelling(tree).visit(tree)
     for node in tree.body:
         with errors.within():

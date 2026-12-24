@@ -356,7 +356,7 @@ if __name__ == "__main__":
   `missing-annotation`, and the fix writes the type the functions assign.
 - In an extension module the same holds, and a call from Python that would meet a change of it halfway raises
   `RuntimeError`.
-- A name built from literals, operators, tuples and earlier constants is a constant. Each name is bound once at the top
+- A name built from literals, `float("inf")`, operators, tuples and earlier constants is a constant, and so is a default. Each name is bound once at the top
   level; `A, B = 1, 2`, `A, B, C = range(3)` and `A = B = 0` bind each name they hold.
 - `__repr__ = __str__` in a class body gives a method a second name, and a default may name a constant of the class body above it.
 - `error = ParseError` gives a class or an exception a second name, which `raise error(...)` and `except error:` use.
@@ -504,7 +504,7 @@ CPython runs the same source with the same output, outside the table of [differe
 | enum, dataclass, class | see below and [Classes](#classes-and-subclasses) |
 | `Decimal`, `UUID`, `Path`, `date`, `time`, `datetime`, `timedelta` | from their modules |
 | `Callable[[A], R]` | see [Closures](#closures-and-function-values) |
-| `Name = Literal[...]`, `Name: TypeAlias = ...`, `Annotated[T, ...]`, `Final`, `ClassVar`, `Self`, `NoReturn` | an alias has no type variable |
+| `Name = Literal[...]`, `Name: TypeAlias = ...`, `Annotated[T, ...]`, `Final`, `ClassVar`, `Self`, `NoReturn` | an alias has no type variable. One that names itself is accepted for a whole JSON value, `Json = dict[str, "Json"] \| list["Json"] \| str \| int \| float \| bool \| None`, and read as `Any` |
 
 A dict key or a set item is an `int`, `str`, `bytes`, `bool`, enum member, `Decimal`, `UUID`, date or time, or a tuple,
 `frozenset`, union or optional of them, as in `dict[tuple[str, str | None], int]`. A `float` is not one.
@@ -612,6 +612,7 @@ if __name__ == "__main__":
 | what | CPython | typethon |
 |---|---|---|
 | `str(stop)`, `repr(stop)` and `stop.args` of the `StopIteration` of a generator that returned a value | show the value | are empty. Read `stop.value` |
+| `s.encode(name)`, `b.decode(name)`, `open(p, encoding=name)` with an encoding other than UTF-8, ASCII and Latin-1 | works | `NotImplementedError`; a file is UTF-8 only |
 | an `int` result outside 64 bits | a larger number | `OverflowError: integer result does not fit in 64 bits`. A constant that large is `integer-overflow` |
 | `1.0 / 0.0`, `0.0 / 0.0` | `ZeroDivisionError` | `inf`, `nan` |
 | `math.sqrt(-1.0)`, `math.log(0.0)`, `math.exp(1000.0)` | `ValueError`, `OverflowError` | `nan`, `-inf`, `inf` |

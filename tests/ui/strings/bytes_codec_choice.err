@@ -1,8 +1,8 @@
-error[invalid-argument-type]: the encoding must be a string literal, as typethon picks the codec when it compiles
+error[invalid-argument-type]: argument 1 of `encode` must be str, got int
  --> bytes_codec_choice.py:4:23
   |
-4 |     print(text.encode(name))
-  |                       ^^^^
+4 |     print(text.encode(number))
+  |                       ^^^^^^
 
 error[invalid-arguments]: typethon supports the encodings utf-8, ascii and latin-1, not 'utf-16'
  --> bytes_codec_choice.py:5:23

@@ -6,12 +6,12 @@ from typing import TypeGuard
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.program import Enumeration
-from typethon.syntax.astutil import order_of, source_text
+from typethon.syntax.astutil import order_of, placed, source_text
 from typethon.syntax.calls import calls_builtin
 from typethon.syntax.declarations import field_name
-from typethon.syntax.expressions import display_items, is_none, named
+from typethon.syntax.expressions import display_items, is_none, named, string_literal
 from typethon.syntax.names import free_name
-from typethon.syntax.walk import walk
+from typethon.syntax.walk import Transformer, walk
 from typethon.validate.class_shape import Constant, attributes_of, is_field, methods_of
 from typethon.validate.module import Module
 from typethon.validate.module_values import LITERAL_PARTS, builds_at_start
@@ -130,3 +130,30 @@ def validate_constant_shape(
                 Code.INVALID_CONSTANT,
                 f"{what} is built from literals, operators, tuples and {earlier}",
             )
+
+
+def written_float(node: ast.Call) -> float | None:
+    alone = calls_builtin(node, "float") and len(node.args) == 1 and not node.keywords
+    text = string_literal(node.args[0]) if alone else None
+    try:
+        return None if text is None else float(text)
+    except ValueError:
+        return None
+
+
+class FloatTexts(Transformer):
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        self.generic_visit(node)
+        value = written_float(node)
+        return node if value is None else placed(ast.Constant(value), node)
+
+
+def fold_float_texts(tree: ast.Module) -> None:
+    texts = FloatTexts()
+    for given in [n for n in walk(tree) if isinstance(n, ast.arguments)]:
+        given.defaults = [texts.visit(e) for e in given.defaults]
+        given.kw_defaults = [None if e is None else texts.visit(e) for e in given.kw_defaults]
+    held = [item for node in tree.body if isinstance(node, ast.ClassDef) for item in node.body]
+    for stmt in [*tree.body, *held]:
+        if isinstance(stmt, ast.Assign | ast.AnnAssign) and stmt.value is not None:
+            stmt.value = texts.visit(stmt.value)

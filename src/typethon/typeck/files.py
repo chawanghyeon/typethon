@@ -105,8 +105,13 @@ def open_file(cx: FnCtxt, e: ast.Call) -> Type:
         binary_arguments(given)
         open_as(cx, e, given["file"], BYTES_OPENS[mode], [])
         return BFILE
-    utf8_encoding(given.get("encoding"))
     raw, errors = raw_newlines(given.get("newline")), error_handler(given.get("errors"))
+    encoding = given.get("encoding")
+    if encoding is not None and not isinstance(encoding, ast.Constant):
+        reading = mode == "r"
+        open_named(cx, e, [given["file"], encoding], "R" if raw and reading else mode, errors if reading else 0)
+        return FILE
+    utf8_encoding(encoding)
     if errors and mode == "r":
         open_as(cx, e, given["file"], Intrinsic.OPEN_DECODING, [raw, errors])
     else:
@@ -119,6 +124,12 @@ def open_as(cx: FnCtxt, e: ast.Call, file: ast.expr, how: Intrinsic, options: li
     kinds = [BOOL if isinstance(value, bool) else INT for value in options]
     typed_arguments(cx, e, [(t, Mode.READ) for t in (STR, *kinds)], "`open`")
     cx.calls[e] = how
+
+
+def open_named(cx: FnCtxt, e: ast.Call, texts: list[ast.expr], mode: str, errors: int) -> None:
+    cx.arguments[e] = [*texts, *constants_at([ord(mode), errors], e)]
+    typed_arguments(cx, e, [(t, Mode.READ) for t in (STR, STR, INT, INT)], "`open`")
+    cx.calls[e] = Intrinsic.OPEN_ENCODED
 
 
 def error_handler(errors: ast.expr | None) -> int:

@@ -20,6 +20,7 @@ CODECS = {"utf-8": 0, "ascii": 1, "iso8859-1": 2}
 HANDLERS = {"strict": 0, "ignore": 1, "replace": 2}
 ENCODING_HANDLERS = {**HANDLERS, "xmlcharrefreplace": 3}
 CODEC_INTRINSICS = {"encode": Intrinsic.ENCODE, "decode": Intrinsic.DECODE}
+NAMED_CODECS = {"encode": Intrinsic.ENCODE_NAMED, "decode": Intrinsic.DECODE_NAMED}
 SPLITS = ("split", "rsplit")
 SPLIT_PARAMS = (("sep", STR), ("maxsplit", INT))
 STR_OPTIONAL: dict[str, tuple[list[Type], Intrinsic, Intrinsic]] = {
@@ -108,10 +109,15 @@ def codec_call(cx: FnCtxt, e: ast.Call, name: str) -> None:
         raise error_at(e, Code.INVALID_ARGUMENTS, f"{what} takes at most 2 arguments, got {len(e.args)}")
     given = bound_keywords(e, list(CODEC_ARGUMENTS), what)
     handlers = ENCODING_HANDLERS if name == "encode" else HANDLERS
-    chosen = (codec_number(given.get("encoding")), handler_number(given.get("errors"), handlers))
-    cx.arguments[e] = [placed(ast.Constant(n), e) for n in chosen]
-    typed_arguments(cx, e, [(INT, Mode.READ), (INT, Mode.READ)], what)
-    cx.calls[e] = CODEC_INTRINSICS[name]
+    encoding = given.get("encoding")
+    if encoding is None or string_literal(encoding) is not None:
+        codec, kind, calls = placed(ast.Constant(codec_number(encoding)), e), INT, CODEC_INTRINSICS
+    else:
+        codec, kind, calls = encoding, STR, NAMED_CODECS
+    handler = placed(ast.Constant(handler_number(given.get("errors"), handlers)), e)
+    cx.arguments[e] = [codec, handler]
+    typed_arguments(cx, e, [(kind, Mode.READ), (INT, Mode.READ)], what)
+    cx.calls[e] = calls[name]
 
 
 def str_encode(cx: FnCtxt, e: ast.Call) -> Type:

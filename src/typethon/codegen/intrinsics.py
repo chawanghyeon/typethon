@@ -170,6 +170,8 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.LIST_SWAP: "tt_swap_{m}({0}, {1}, {2})",
     Intrinsic.ENCODE: "tt_str_encode({0}, {1}, {2}, {line})",
     Intrinsic.DECODE: "tt_bytes_decode({0}, {1}, {2}, {line})",
+    Intrinsic.ENCODE_NAMED: "tt_str_encode_named({0}, {1}, {2}, {line})",
+    Intrinsic.DECODE_NAMED: "tt_bytes_decode_named({0}, {1}, {2}, {line})",
     Intrinsic.BYTES_HEX: "tt_bytes_hex({0})",
     Intrinsic.FROMHEX: "tt_bytes_fromhex({0}, {line})",
     Intrinsic.THROW: "(tt_reraise({1}), (void)tt_resume_{m}({0}, true), "
@@ -177,6 +179,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.OPEN_READ: "tt_file_open({0}, 'r', {line})",
     Intrinsic.OPEN_READ_RAW: "tt_file_open({0}, 'R', {line})",
     Intrinsic.OPEN_DECODING: "tt_file_open_decoding({0}, {1}, {2}, {line})",
+    Intrinsic.OPEN_ENCODED: "tt_file_open_encoded({0}, {1}, {2}, {3}, {line})",
     Intrinsic.OPEN_WRITE: "tt_file_open({0}, 'w', {line})",
     Intrinsic.OPEN_APPEND: "tt_file_open({0}, 'a', {line})",
     Intrinsic.OPEN_CREATE: "tt_file_open({0}, 'x', {line})",

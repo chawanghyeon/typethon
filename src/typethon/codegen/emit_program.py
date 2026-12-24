@@ -6,6 +6,7 @@ from typethon.codegen.c_names import c_function, ctype, mangle
 from typethon.codegen.callables import box_functions, box_typedefs, boxes, function_structs, thunks
 from typethon.codegen.class_numbers import number_functions
 from typethon.codegen.classes import class_functions
+from typethon.codegen.codec_tables import named_codecs
 from typethon.codegen.comparisons import class_equality, equality_functions, order_functions, user_less
 from typethon.codegen.containers import collect_containers, mentioned, used_types
 from typethon.codegen.dicts import dict_functions
@@ -120,11 +121,11 @@ def needed_files(prog: Program, bodies: list[Body], emitters: list[FuncEmitter],
     return [file for files in (*named, *(e.includes for e in emitters)) for file in files]
 
 
-def early_headers(prog: Program, support: Support) -> list[Header]:
+def early_headers(prog: Program, support: Support, bodies: list[Body]) -> list[Header]:
     headers = [*support.headers, *(part for part in support.parts if isinstance(part, Header))]
     waits = any(h.on_loop for h in headers) or any(f.asynchronous for f in prog.funcs.values())
     before, after = ([h for h in support.headers if h.on_loop is on_loop] for on_loop in (False, True))
-    return [*before, *(map(Header, ASYNC) if waits else ()), *after]
+    return [*named_codecs(calls_of(bodies)), *before, *(map(Header, ASYNC) if waits else ()), *after]
 
 
 def user_equal(prog: Program) -> frozenset[str]:
@@ -214,7 +215,11 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     support = library_support(prog, named, emitters, libraries)
     reprs = support.unicode | ({"repr"} if shows_repr(prog, shown) or sets else set())
     included = Included(partial(exception_code, prog))
-    top = [*tracking(bodies, glue is not None), *runtime(), *included.texts(early_headers(prog, support))]
+    top = [
+        *tracking(bodies, glue is not None),
+        *runtime(),
+        *included.texts(early_headers(prog, support, bodies)),
+    ]
     models = [*included.texts(support.parts), *derived_functions(emitters)]
     unicode = definitions(set().union(reprs, {"repr"} if models else (), *(e.unicode for e in emitters)))
     helpers += [list(dict.fromkeys(text for e in emitters for text in e.helpers))]

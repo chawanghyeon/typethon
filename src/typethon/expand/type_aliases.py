@@ -2,19 +2,39 @@ import ast
 from collections import Counter
 from collections.abc import Container
 
-from typethon.diagnostics.errors import Diagnostics
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.middle.library import Libraries
 from typethon.middle.types import PRIMS
-from typethon.syntax.annotation_parts import carries_metadata, type_names, unquoted
-from typethon.syntax.astutil import relocated, write_as
+from typethon.syntax.annotation_parts import (
+    annotation_members,
+    carries_metadata,
+    generic_name,
+    subscripts,
+    type_names,
+    unquoted,
+)
+from typethon.syntax.astutil import placed, relocated, source_text, write_as
 from typethon.syntax.declarations import defines
-from typethon.syntax.expressions import named
+from typethon.syntax.expressions import is_none, named
+from typethon.syntax.imports import imports_by_name
+from typethon.syntax.new_nodes import loaded, name_import, store_name
 from typethon.syntax.scopes import Shadowing, global_names
-from typethon.syntax.walk import Transformer, copied, walk
-from typethon.validate.class_shape import constant, declared_alias, is_type_form
+from typethon.syntax.statements import after_imports
+from typethon.syntax.walk import Transformer, children, copied, walk
+from typethon.validate.class_shape import TYPE_STATEMENT, constant, declared_alias, is_type_form
 from typethon.validate.exports import bound_by
 
 Aliases = dict[str, ast.expr]
+JSON_PARTS = {
+    "dict": 'dict[str, "{}"]',
+    "list": 'list["{}"]',
+    "str": "str",
+    "float": "float",
+    "bool": "bool",
+    "None": "None",
+}
+UNFIT = ""
 
 
 def written_aliases(tree: ast.Module, known: set[str], errors: Diagnostics) -> Aliases:
@@ -115,11 +135,103 @@ def write_classes(tree: ast.Module, aliases: Aliases) -> None:
     tree.body = [s for s in tree.body if not (isinstance(s, ast.Assign) and dropped.intersection(bound_by(s)))]
 
 
+def names_in(value: ast.expr) -> set[str]:
+    if generic_name(value) == "Literal":
+        return set()
+    held = unquoted(value)
+    if isinstance(held, ast.Name):
+        return {held.id}
+    return set().union(*(names_in(part) for part in children(held) if isinstance(part, ast.expr)))
+
+
+def leads_back(name: str, uses: dict[str, set[str]]) -> bool:
+    seen, left = set[str](), set(uses[name])
+    while left - seen:
+        step = left - seen
+        seen |= step
+        left = set().union(*(uses[n] for n in step))
+    return name in seen
+
+
+def recursive(found: Aliases) -> list[str]:
+    uses = {name: names_in(value) & set(found) for name, value in found.items()}
+    return [name for name in uses if leads_back(name, uses)]
+
+
+def json_part(name: str, member: ast.expr) -> str:
+    if is_none(member):
+        return "None"
+    if isinstance(member, ast.Name):
+        return member.id if member.id in (*JSON_PARTS, "int") else UNFIT
+    if not isinstance(member, ast.Subscript):
+        return UNFIT
+    kind, held = generic_name(member), [unquoted(part) for part in subscripts(member)]
+    keyed = kind == "dict" and len(held) == 2 and named(held[0], ("str",))
+    fits = (keyed or (kind == "list" and len(held) == 1)) and named(held[-1], (name,))
+    return kind if fits and kind is not None else UNFIT
+
+
+def json_members(name: str, found: Aliases) -> set[str]:
+    left = dict(found)
+    members, parts = annotation_members(left.pop(name)), set[str]()
+    while members:
+        member = members.pop()
+        if isinstance(member, ast.Name) and member.id in left:
+            members += annotation_members(left.pop(member.id))
+        else:
+            parts.add(json_part(name, member))
+    return parts - {"int"}
+
+
+def names_itself(name: str, found: Aliases) -> CompileError:
+    value, parts = found[name], json_members(name, found)
+    missing = [text.format(name) for part, text in JSON_PARTS.items() if part not in parts]
+    if UNFIT not in parts and {"str", "float", "bool"} & parts:
+        return error_at(
+            value,
+            Code.INVALID_TYPE_FORM,
+            f"`{name}` holds some kinds of a JSON value, and typethon reads such a type as `Any`, which holds all",
+            help_only(f"add `| {' | '.join(missing)}`"),
+        )
+    return error_at(
+        value,
+        Code.INVALID_TYPE_FORM,
+        f"`{name}` names itself, and a type alias is another name for a type that is already complete",
+        help_only(f"write a `@dataclass` class `{name}` with a field that holds it, `items: {source_text(value)}`"),
+    )
+
+
+def read_as_any(node: ast.stmt, names: Container[str]) -> ast.stmt:
+    found = declared_alias(node) or constant(node)
+    if found is None or found[0] not in names:
+        return node
+    if TYPE_STATEMENT is not None and isinstance(node, TYPE_STATEMENT):
+        vars(node)["value"] = loaded("Any", node)
+        return node
+    alias = loaded("TypeAlias", node)
+    return placed(ast.AnnAssign(store_name(found[0], node), alias, loaded("Any", node), 1), node)
+
+
+def settle_recursive(tree: ast.Module, found: Aliases, errors: Diagnostics) -> Aliases:
+    read = [name for name in recursive(found) if json_members(name, found) == set(JSON_PARTS)]
+    if read:
+        tree.body = [read_as_any(node, read) for node in tree.body]
+        wanted = [name for name in ("Any", "TypeAlias") if not imports_by_name(tree, name)]
+        at = after_imports(tree.body)
+        tree.body[at:at] = [name_import("typing", name, tree.body[at]) for name in wanted]
+    settled = {name: loaded("Any", value) if name in read else value for name, value in found.items()}
+    refused = recursive(settled)
+    for name in refused:
+        with errors.within():
+            raise names_itself(name, settled)
+    return {name: value for name, value in settled.items() if name not in refused}
+
+
 def expand_type_aliases(tree: ast.Module, errors: Diagnostics, libraries: Libraries) -> None:
     classes = {node.name for node in tree.body if isinstance(node, ast.ClassDef)}
     found = written_aliases(tree, {*PRIMS, *libraries.types, *libraries.hidden, *classes}, errors)
     plain = {name: value for name, value in found.items() if name not in classes and not carries_metadata(value)}
-    aliases = closed(plain)
+    aliases = closed(settle_recursive(tree, plain, errors))
     for node in tree.body if aliases else []:
         with errors.within():
             write_aliases(node, AliasWriter(aliases))

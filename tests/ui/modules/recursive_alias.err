@@ -1,0 +1,15 @@
+error[invalid-type-form]: `Tree` names itself, and a type alias is another name for a type that is already complete
+ --> recursive_alias.py:1:8
+  |
+1 | Tree = dict[str, "Tree"]
+  |        ^^^^^^^^^^^^^^^^^
+  = help: write a `@dataclass` class `Tree` with a field that holds it, `items: dict[str, 'Tree']`
+
+error[invalid-type-form]: `Partial` holds some kinds of a JSON value, and typethon reads such a type as `Any`, which holds all
+ --> recursive_alias.py:2:11
+  |
+2 | Partial = dict[str, "Partial"] | list["Partial"] | str | int
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: add `| float | bool | None`
+
+2 errors
