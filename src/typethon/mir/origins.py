@@ -11,7 +11,6 @@ from typethon.mir.body import (
     Ref,
     Return,
     successors,
-    written,
 )
 
 Point = tuple[int, int]
@@ -33,7 +32,7 @@ def writers_before(body: Body, local: Local, at: Point) -> Iterator[Point]:
     before, seen, pending = predecessors(body), set[int](), [at]
     while pending:
         b, end = pending.pop()
-        writing = [k for k, node in enumerate(block_nodes(body, b)[:end]) if written(node) == Place(local)]
+        writing = [k for k, node in enumerate(block_nodes(body, b)[:end]) if node.written == Place(local)]
         if writing:
             yield b, writing[-1]
             continue

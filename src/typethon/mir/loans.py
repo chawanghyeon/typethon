@@ -19,7 +19,6 @@ from typethon.mir.body import (
     Statement,
     Terminator,
     borrow_of,
-    defined,
     node_operands,
     project_type,
 )
@@ -107,7 +106,7 @@ def lenders(decls: list[LocalDecl], blocks: list[BasicBlock], changing: bool = F
     found: Lent = {}
     for block in blocks:
         for node in [*block.statements, block.terminator]:
-            holder = node.holder if isinstance(node, Keep) else defined(node)
+            holder = node.holder if isinstance(node, Keep) else node.defined
             if holder is not None and carries(decls[holder]):
                 found.setdefault(holder, []).extend(lent_places(decls, node, changing))
     return found

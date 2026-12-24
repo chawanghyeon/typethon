@@ -36,11 +36,9 @@ from typethon.mir.body import (
     Use,
     Yield,
     borrow_of,
-    defined,
     lent_to_change,
     node_operands,
     place_type,
-    written,
 )
 from typethon.mir.bounds import Atom, Cmp, Cond, Fact, Facts, Guard, Negation, Origin, Rows, Term, Valid
 from typethon.mir.dataflow import Liveness, solve, states_after, states_before
@@ -96,7 +94,7 @@ def shape(body: Body) -> Shape:
     escaped = lent_to_change(body.blocks)
     for block in body.blocks:
         for node in [*block.statements, block.terminator]:
-            target = written(node)
+            target = node.written
             if target is not None and not target.projection:
                 writes[target.local] += 1
             borrowed = borrow_of(node)
@@ -210,7 +208,7 @@ class Ranges:
         for b, block in enumerate(self.body.blocks):
             after = states_after(self.body, liveness, self.live_in, b)
             for stmt, live in zip(block.statements, after, strict=False):
-                touched = {*stmt.uses, defined(stmt)}
+                touched = {*stmt.uses, stmt.defined}
                 dead = tuple(sorted(t for t in touched if t in self.shape.tracked and t not in live))
                 if dead:
                     deaths[id(stmt)] = dead

@@ -191,11 +191,16 @@ Rvalue = Use | Ref | Lookup | BinaryOp | UnaryOp | Aggregate | Len | ClassTest |
 class Step:
     operands: tuple[Operand, ...] = field(init=False, repr=False, compare=False)
     uses: tuple[Local, ...] = field(init=False, repr=False, compare=False)
+    written: Place | None = field(init=False, repr=False, compare=False)
+    defined: Local | None = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         node = cast(Statement | Terminator, self)
         object.__setattr__(self, "operands", operands_of(node))
         object.__setattr__(self, "uses", uses_of(node))
+        target = target_of(node)
+        object.__setattr__(self, "written", target)
+        object.__setattr__(self, "defined", None if target is None else whole(target))
 
 
 @dataclass(frozen=True, slots=True)
@@ -437,7 +442,7 @@ def called_function(node: Statement | Terminator) -> str | None:
     return node.callee.name if isinstance(node, Call) and isinstance(node.callee, FnDef) else None
 
 
-def written(node: Statement | Terminator) -> Place | None:
+def target_of(node: Statement | Terminator) -> Place | None:
     if isinstance(node, Assign):
         return node.place
     return node.destination if isinstance(node, Call | Await) else None
@@ -449,7 +454,7 @@ def node_places(node: Statement | Terminator) -> tuple[tuple[Place, ...], Place 
         reads.append(node.rvalue.place)
     if isinstance(node, Keep):
         reads.append(node.place)
-    return tuple(reads), node.place if isinstance(node, Drop | Delete) else written(node)
+    return tuple(reads), node.place if isinstance(node, Drop | Delete) else target_of(node)
 
 
 def indexed(place: Place) -> list[tuple[Place, Index]]:
@@ -596,11 +601,6 @@ def moves_part(body: Body, place: Place, fields: Fields) -> bool:
 
 def whole(place: Place) -> Local | None:
     return place.local if not place.projection else None
-
-
-def defined(stmt: Statement | Terminator) -> Local | None:
-    place = written(stmt)
-    return None if place is None else whole(place)
 
 
 def uses_of(node: Statement | Terminator) -> tuple[Local, ...]:

@@ -17,9 +17,7 @@ from typethon.mir.body import (
     Place,
     Statement,
     Terminator,
-    defined,
     node_operands,
-    written,
 )
 from typethon.mir.lending import Roots
 from typethon.mir.loans import Loan
@@ -82,7 +80,7 @@ class ReachingLoans:
         return operands if roots is None else tuple(op for i, op in enumerate(operands) if i in roots.params)
 
     def captured(self, state: Kept, node: Statement | Terminator) -> set[tuple[int, Local]]:
-        made = written(node)
+        made = node.written
         if (
             made is None
             or made.projection
@@ -115,7 +113,7 @@ class ReachingLoans:
         return a | b
 
     def transfer(self, state: Kept, node: Statement | Terminator) -> Kept:
-        left = self.through.get(defined(node))
+        left = self.through.get(node.defined)
         carried = self.carried(state, node)
         return carried if left is None else only(carried, lambda pair: pair[0] not in left)
 
@@ -130,7 +128,7 @@ class ReachingLoans:
                     if keeper == loan.place.local and not self.copies(held, loan.holder)
                 }
         inherited |= self.captured(state, node)
-        ended = {defined(node), *(let_go(node) & self.closing)}
+        ended = {node.defined, *(let_go(node) & self.closing)}
         given = inherited.union((loan.id, loan.holder) for loan in loans)
         state = only(state, lambda pair: pair[1] not in ended)
         live = self.live_after[id(node)]

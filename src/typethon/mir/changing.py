@@ -17,7 +17,6 @@ from typethon.mir.body import (
     Terminator,
     Use,
     called_function,
-    written,
 )
 from typethon.mir.lending import Roots
 
@@ -31,7 +30,7 @@ class Changing:
         self.writers: dict[Local, list[tuple[int, int | None]]] = {}
         for b, block in enumerate(body.blocks):
             for k, node in enumerate([*block.statements, block.terminator]):
-                target = written(node)
+                target = node.written
                 if target is not None and not target.projection:
                     self.writers.setdefault(target.local, []).append((b, k if k < len(block.statements) else None))
 
@@ -50,14 +49,14 @@ class Changing:
 
     def given_to_change(self) -> list[Local]:
         ends = [block.terminator for block in self.body.blocks]
-        found = [written(end) for end in ends if self.lender(end) is not None]
+        found = [end.written for end in ends if self.lender(end) is not None]
         return [
             place.local for place in found if place is not None and self.body.locals[place.local].ref is RefKind.MUT
         ]
 
     def lender(self, node: Terminator) -> Roots | None:
         if isinstance(node, Await):
-            made = [end for block in self.body.blocks if written(end := block.terminator) == node.future]
+            made = [end for block in self.body.blocks if (end := block.terminator).written == node.future]
             return next((self.lender(end) for end in made if isinstance(end, Call)), None)
         name = called_function(node)
         return None if name is None else self.roots.get(name)
@@ -73,7 +72,7 @@ class Changing:
     def arguments(self, node: Terminator) -> list[Local]:
         roots = self.lender(node)
         if isinstance(node, Await):
-            made = [end for block in self.body.blocks if written(end := block.terminator) == node.future]
+            made = [end for block in self.body.blocks if (end := block.terminator).written == node.future]
             return [local for end in made for local in self.arguments(end)]
         if roots is None or not isinstance(node, Call):
             return []

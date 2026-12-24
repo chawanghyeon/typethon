@@ -23,7 +23,6 @@ from typethon.mir.body import (
     node_operands,
     place_type,
     unwind_of,
-    written,
 )
 from typethon.mir.dataflow import join_reached, solve, states_before
 
@@ -60,7 +59,7 @@ def moves(body: Body, node: Statement | Terminator) -> list[Path]:
 
 
 def assigns(node: Statement | Terminator) -> list[Path]:
-    place = written(node)
+    place = node.written
     path = None if place is None else field_path(place)
     return [] if path is None else [path]
 

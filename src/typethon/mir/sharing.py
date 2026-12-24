@@ -21,7 +21,6 @@ from typethon.mir.body import (
     Terminator,
     Use,
     lent_to_change,
-    written,
 )
 from typethon.mir.rewrite import reads_through, through
 
@@ -35,7 +34,7 @@ def copied_place(body: Body, statements: list[Statement], k: int) -> Place | Non
     node, source = statements[k], given(statements[k])
     if isinstance(source, Move) and k >= 2 and body.locals[source.place.local].kind is Kind.TEMP:
         made, dropped = statements[k - 2 : k]
-        passed = isinstance(dropped, Drop) and dropped.place == written(node) and written(made) == source.place
+        passed = isinstance(dropped, Drop) and dropped.place == node.written and made.written == source.place
         source = given(made) if passed else None
     if not isinstance(source, Copy) or body.locals[source.place.local].kind is Kind.GLOBAL:
         return None
@@ -51,10 +50,10 @@ def copied_locals(body: Body) -> set[Local]:
     found, refused = set[Local](), lent_to_change(body.blocks)
     for block in body.blocks:
         for k, node in enumerate(block.statements):
-            target = None if isinstance(node, Drop | Delete) else written(node)
+            target = None if isinstance(node, Drop | Delete) else node.written
             if target is not None and target.local in named:
                 (refused if copied_place(body, block.statements, k) is None else found).add(target.local)
-        target = written(block.terminator)
+        target = block.terminator.written
         refused |= set() if target is None else {target.local}
     return found - refused
 
@@ -69,7 +68,7 @@ def lending(body: Body, owned: list[Statement], held: AbstractSet[Local]) -> lis
     for k, node in enumerate(owned):
         if isinstance(node, Drop) and node.place.local in held:
             continue
-        target = written(node)
+        target = node.written
         if isinstance(node, Assign) and target is not None and target.local in held:
             source = copied_place(body, owned, k)
             assert source is not None

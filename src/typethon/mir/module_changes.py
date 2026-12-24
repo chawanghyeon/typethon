@@ -7,7 +7,7 @@ from typethon.diagnostics.errors import CompileError, Diagnostics, Span, error_i
 from typethon.middle.contracts import declared_change
 from typethon.middle.program import INIT, Program
 from typethon.middle.types import Kind
-from typethon.mir.body import Body, Lookup, Place, Ref, RefKind, Statement, Terminator, borrow_of, span_of_node, written
+from typethon.mir.body import Body, Lookup, Place, Ref, RefKind, Statement, Terminator, borrow_of, span_of_node
 from typethon.mir.summaries import Summaries
 from typethon.syntax.scopes import Scope, global_names, holder, scope_table
 from typethon.syntax.walk import walk
@@ -32,7 +32,7 @@ def changed_place(node: Statement | Terminator) -> Place | None:
     borrowed = borrow_of(node)
     if isinstance(borrowed, Ref | Lookup) and borrowed.kind is RefKind.MUT:
         return borrowed.place
-    return written(node)
+    return node.written
 
 
 def module_changes(body: Body) -> Iterator[tuple[str, Span]]:

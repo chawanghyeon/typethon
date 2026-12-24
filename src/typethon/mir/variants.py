@@ -41,7 +41,6 @@ from typethon.mir.body import (
     project_type,
     span_of_node,
     successors,
-    written,
 )
 from typethon.mir.chains import chain_to_store
 from typethon.mir.dataflow import join_reached, reverse_postorder, solve, states_before
@@ -253,7 +252,7 @@ class ChangedVariants:
         return join_reached(a, b, Known.joined)
 
     def transfer(self, state: Known | None, node: Node) -> Known | None:
-        left, target = self.unwind(state, node), written(node)
+        left, target = self.unwind(state, node), node.written
         if left is None or target is None:
             return left
         after = left.each(partial(outside, place=target))

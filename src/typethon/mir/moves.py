@@ -17,12 +17,10 @@ from typethon.mir.body import (
     Statement,
     Terminator,
     Yield,
-    defined,
     moves_part,
     moves_whole,
     node_operands,
     place_type,
-    written,
 )
 from typethon.mir.conflicts import copy_fix
 from typethon.mir.dataflow import join_reached
@@ -104,7 +102,7 @@ class MaybeUninit:
         return out
 
     def transfer(self, state: Uninit, node: Statement | Terminator) -> Uninit:
-        return self.with_parts(self.effect(state, node, defined(node)), node, written(node))
+        return self.with_parts(self.effect(state, node, node.defined), node, node.written)
 
     def with_parts(self, state: Uninit, node: Statement | Terminator, target: Place | None) -> Uninit:
         if state is None or not isinstance(node, MOVING):

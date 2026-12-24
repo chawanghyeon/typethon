@@ -69,7 +69,6 @@ from typethon.mir.body import (
     place_type,
     project_type,
     span_of_node,
-    written,
 )
 from typethon.mir.dataflow import solve, states_before
 from typethon.mir.drops import MaybeInit, field_path, tracked_paths
@@ -156,7 +155,7 @@ def made_present(body: Body, node: Node) -> bool:
         return False
     rv = node.rvalue
     if isinstance(rv, Use) and isinstance(rv.operand, Move | Copy) and not rv.operand.place.projection:
-        made = [other for other in nodes(body) if written(other) == rv.operand.place]
+        made = [other for other in nodes(body) if other.written == rv.operand.place]
         return bool(made) and all(wraps_value(other) for other in made)
     return wraps_value(node)
 
@@ -390,7 +389,7 @@ class Summaries:
         return {(GROWN, at) if tag == PARAMETER else (tag, at) for tag, at in slots}
 
     def stored(self, body: Body, node: Node) -> tuple[set[Slot], set[Slot]]:
-        place = written(node)
+        place = node.written
         through = {slot for lent in self.overwritten(body, node) for slot in self.filled(body, lent)}
         if place is None or not (place.projection or body.locals[place.local].kind is Kind.GLOBAL):
             return through | self.lengthened(body, node), through
@@ -448,7 +447,7 @@ class Summaries:
             if 1 <= local <= body.arg_count:
                 found.params.add(local - 1)
             for node in nodes(body):
-                if written(node) == Place(local):
+                if node.written == Place(local):
                     given, roots = self.sources(node), self.rooted(node)
                     found.lent.update({} if roots is None else roots.lent)
                     stored = [body.locals[at].text for at in given if body.locals[at].kind is Kind.GLOBAL]
@@ -524,7 +523,7 @@ class Summaries:
         return [LentChange(span_of_node(n), lent) for n in nodes(body) if (lent := self.lent_changed(body, n))]
 
     def lent_changed(self, body: Body, node: Node) -> dict[str, Span]:
-        lender, dest = self.awaited_lender(body, node), written(node)
+        lender, dest = self.awaited_lender(body, node), node.written
         roots = self.rooted(node) if lender is None else self.roots.get(lender)
         return roots.lent if roots is not None and dest is not None and changes(body, dest.local) else {}
 

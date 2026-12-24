@@ -11,7 +11,6 @@ from typethon.mir.body import (
     Return,
     Statement,
     Terminator,
-    defined,
     successors,
     unwind_of,
 )
@@ -189,14 +188,14 @@ class Liveness:
             used: frozenset[Local] = frozenset()
             for node in reversed(block.statements):
                 used = self.transfer(used, node)
-            assigned = frozenset(local for node in block.statements if (local := defined(node)) is not None)
+            assigned = frozenset(local for node in block.statements if (local := node.defined) is not None)
             found = self.known[id(block)] = (used, assigned)
         used, assigned = found
         after = used | (state - assigned)
         return state if after == state else after
 
     def transfer(self, state: frozenset[Local], node: Statement | Terminator) -> frozenset[Local]:
-        local = defined(node)
+        local = node.defined
         if local in state:
             state = state - {local}
         if isinstance(node, Return):

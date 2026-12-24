@@ -29,7 +29,6 @@ from typethon.mir.body import (
     Terminator,
     Use,
     borrow_of,
-    defined,
     lent_to_change,
     movable,
     moves_part,
@@ -38,7 +37,6 @@ from typethon.mir.body import (
     place_type,
     rvalue_operands,
     span_of_node,
-    written,
 )
 from typethon.mir.dataflow import join_reached, solve, states_before
 from typethon.mir.lending import passes_on
@@ -114,7 +112,7 @@ class Handing:
 
 
 def rebind_params(body: Body) -> None:
-    targets = {written(node) for block in body.blocks for node in [*block.statements, block.terminator]}
+    targets = {node.written for block in body.blocks for node in [*block.statements, block.terminator]}
     owned = [local for local in range(1, body.arg_count + 1) if body.locals[local].kind is Kind.OWN]
     given = [local for local in owned if Place(local) in targets and pointable(body.locals[local])]
     if not given:
@@ -155,7 +153,7 @@ class Pointing:
 
     def changed(self) -> set[Local]:
         nodes = [node for block in self.owned for node in [*block.statements, block.terminator]]
-        targets = [p for node in nodes if (p := written(node)) is not None and p.projection]
+        targets = [p for node in nodes if (p := node.written) is not None and p.projection]
         changed = {p.local for p in targets} | lent_to_change(self.owned)
         given = [(self.stands.get(to), place.local) for to, place in Handing(self.body, self.fields).given]
         while grown := {source for to, source in given if to in changed} - changed:
@@ -177,7 +175,7 @@ class Pointing:
         if local is None or (target is not None and target.projection):
             self.push(reads_through(node, self.kinds.keys()))
         elif isinstance(node, Drop):
-            if node.place.local == local and not any(written(s) == node.place for s in after):
+            if node.place.local == local and not any(s.written == node.place for s in after):
                 self.push(node)
         elif isinstance(node, Assign):
             self.assign(local, node)
@@ -214,7 +212,7 @@ class Pointing:
         self.push(Assign(Place(local), Ref(place, self.kinds[local]), node.span))
 
     def terminator(self, node: Terminator) -> None:
-        target = written(node)
+        target = node.written
         if target is None or target.projection or target.local not in self.stands:
             self.current.terminator = reads_through(node, self.kinds.keys())
             return
@@ -259,7 +257,7 @@ class Pointed:
         return join_reached(a, b, Pairs.intersection)
 
     def transfer(self, state: Exact, node: Statement | Terminator) -> Exact:
-        local = defined(node)
+        local = node.defined
         if not state and (local is None or self.body.locals[local].ref is None):
             return state
         kept = frozenset(pair for pair in state or () if pair[0] != local)

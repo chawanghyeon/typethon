@@ -58,7 +58,6 @@ from typethon.mir.body import (
     Terminator,
     Yield,
     borrow_of,
-    defined,
     is_reference,
     movable,
     moves_part,
@@ -66,7 +65,6 @@ from typethon.mir.body import (
     node_operands,
     place_type,
     rvalue_operands,
-    written,
 )
 from typethon.mir.chains import chain_to_effect, chain_to_function, chain_to_store
 from typethon.mir.conflicts import (
@@ -191,7 +189,7 @@ class BorrowChecker:
         return lender is not None and self.summaries.prog.funcs[lender].lends
 
     def lent_to_change(self, node: Statement | Terminator) -> bool:
-        place = written(node)
+        place = node.written
         return self.lending(node) and place is not None and self.body.locals[place.local].ref is RefKind.MUT
 
     def own_globals(self) -> None:
@@ -259,7 +257,7 @@ class BorrowChecker:
                 try:
                     self.check(stmt, state, self.active(reach[k], live[k]))
                 except CompileError:
-                    self.refused = defined(stmt) if isinstance(stmt, Assign) else None
+                    self.refused = stmt.defined if isinstance(stmt, Assign) else None
                     raise
 
     def stored_fix(self, reason: Reason, name: str, span: Span) -> Fix | None:

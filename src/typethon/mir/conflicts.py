@@ -34,7 +34,6 @@ from typethon.mir.body import (
     Statement,
     Terminator,
     Yield,
-    written,
 )
 from typethon.mir.loans import Loan
 from typethon.syntax.astutil import source_text, stands_for
@@ -122,7 +121,7 @@ def made_at(body: Body, holder: Local) -> list[Span]:
         node.span
         for block in body.blocks
         for node in [*block.statements, block.terminator]
-        if isinstance(node, Assign | Call | Await) and written(node) == Place(holder)
+        if isinstance(node, Assign | Call | Await) and node.written == Place(holder)
     ]
 
 
