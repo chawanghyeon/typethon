@@ -643,7 +643,11 @@ MIR to C (`rustc_codegen_ssa`, `mypyc/codegen`).
 | module | stage | modeled on |
 |---|---|---|
 | `codegen/stub.py` | the `.pyi` stub of a module: the types Python callers see, without `inout` and `own` | mypy `stubgen` |
-| `codegen/extension.py` | an extension module: argument binding and conversions at the Python boundary, with `core/extension.h` | mypyc, PyO3 |
+| `codegen/extension.py` | an extension module: the Python type of each class, the constructors, the module's tables and its `PyInit`, with `core/extension.h` | mypyc, PyO3 |
+| `codegen/raised_classes.py` | an exception class with fields as Python sees it: the object made when one leaves the module, its fields set as attributes, `args` from the text the raise kept, the typethon value read back for each method, and `__init__` | PyO3 `create_exception!`, CPython `BaseException` |
+| `codegen/special_slots.py` | the special methods of a class as the slots of its Python type, the ones a dataclass writes and the ones the program writes alike, `NotImplemented` for an operand a method does not take, and the iterator type `__iter__` returns, which borrows the object while it lives | PyO3 `#[pymethods]` protocols, CPython `Objects/typeobject.c` |
+| `codegen/python_calls.py` | the C function Python calls for each function and method: its arguments bound and converted, the borrows it takes, the call, what it writes back and its result, and the row of the method table | mypyc `emitwrapper`, PyO3 |
+| `codegen/module_uses.py` | the run-time borrow flag of each module value a function changes, and which of them each call from Python takes, from `mir/effects.py`; a call that reaches none takes none | Rust `RefCell`, PyO3 `PyRefMut` |
 | `codegen/emit_program.py` | the whole C program in the order C needs it: runtime headers, types, helpers, functions and `main` | `rustc_codegen_ssa::base` |
 | `codegen/dicts.py` | each dict type's entries in insertion order and an index into them probed linearly, as CPython's compact dict keeps entries apart from its index | CPython `Objects/dictobject.c` |
 | `codegen/emit_frames.py` | the emitters of generators, coroutines and async generators, whose locals live in a frame | `rustc_mir_transform::coroutine` |
@@ -651,7 +655,8 @@ MIR to C (`rustc_codegen_ssa`, `mypyc/codegen`).
 | `codegen/emit_func.py` | MIR → C for one function, one label per basic block | `rustc_codegen_ssa::mir` |
 | `codegen/unions.py` | the C that hands a union to a wider one and reads the number a union holds, one function per pair of types | `rustc_codegen_ssa::mir::rvalue` |
 | `codegen/callables.py` | each function value's C: a struct per `Callable[...]` type that holds the call, a struct per function passed as a value that adds the variables it reads, and a thunk that calls the function with them; for an owned function value (`BoxFnT`) a counted heap block that holds those variables with its release function, the one that makes it, and the drop, copy and equality of its pointer | `rustc_codegen_ssa::meth` closure vtables, C++ lambda closure types |
-| `codegen/exports.py` | which functions and classes Python reaches, and the errors for a signature or a field that cannot cross into Python | PyO3 |
+| `codegen/python_values.py` | the conversion of each type to a Python object and back | PyO3 `FromPyObject`, `IntoPyObject` |
+| `codegen/exports.py` | which functions, classes and exception classes Python reaches, and the errors for a signature, a special method or a field that cannot cross into Python | PyO3 |
 | `codegen/generators.py` | each generator's state: a struct of its locals, the function that makes it, one that resumes it at the `yield` it stopped at, and one that closes it by unwinding from that `yield`; a generator that makes its own iterator, directly or through another, keeps its locals in a heap block its iterator points to, freed when it ends, unwinds or is closed | `rustc_mir_transform::coroutine`, CPython `gen_close`, `Box<dyn Iterator>` |
 | `codegen/sets.py` | each set type's open-addressing table, probed, grown and copied as CPython's `setobject.c` does, so a set prints in CPython's order; a `frozenset[T]` has the C struct of `set[T]` and its own functions, as `tuple[T, ...]` has the struct of `list[T]`, and is copied as an exact clone of the table, as CPython shares the object | CPython `Objects/setobject.c` |
 | `codegen/vtables.py` | one vtable per class whose objects stand in for a base: its number, field offsets and one slot per method, nested so it starts with its base's and is cast up or down as C++ single inheritance does, and the boxes, thunks and helpers each object needs | `rustc_codegen_ssa::meth`, the Itanium C++ ABI vtable |
@@ -763,7 +768,7 @@ The shape of modules, classes and signatures (`rustc_ast_passes`).
 | `validate/syntax.py` | top-level, class and signature shape, and the builtin and imported names a program may use, and each constant of a library's module, as `math.pi` or `sys.maxsize`, written as its value | CPython `Python/ast.c` |
 | `validate/generator_types.py` | the return annotation of a generator: `Generator[T]` and `AsyncGenerator[T]` read as `Iterator[T]` and `AsyncIterator[T]`, and the error with its fix for one annotated otherwise | CPython `Python/symtable.c` `ste_generator` |
 | `validate/entry_guard.py` | the shape of the `if __name__ == "__main__"` guard: `main()` or `asyncio.run(main())`, once, at the end | |
-| `validate/exception_classes.py` | an exception class with fields into a class whose objects a `raise` throws, with the text CPython keeps in `args` computed where the object is made | CPython `BaseException_new` |
+| `validate/exception_classes.py` | an exception class with fields into a class whose objects a `raise` throws, with the text CPython keeps in `args` computed where the object is made, and in an extension module also the `repr` of `args`, from which Python gets the tuple | CPython `BaseException_new` |
 | `validate/imports.py` | the modules and names a program may import, and what to write for one typethon lacks | |
 | `validate/markers.py` | the markers a class and its methods carry that only the checker of the source reads: `ABC`, `Protocol`, `@abstractmethod`, `@override` and `@name.setter` are erased, the abstract methods each class leaves are counted for the error at a call that builds it, a protocol becomes a type variable bound to it on each parameter that names it, and a setter becomes a method of its own | `abc`, `typing.Protocol`, mypy's protocol check |
 | `validate/module_values.py` | module-level lists, dicts, sets and objects: which top-level assignments build a value when the module loads, the order they and what they call must be defined in, and the function that builds them all once before `main()`, whose locals become the static values every other function borrows read-only | CPython module execution; Rust `static` with a `LazyLock` |
@@ -925,8 +930,8 @@ A new module goes into the package of its stage, at its place in that package's 
    another argument.
 5. `codegen/emit_program.py` writes C from MIR: a label per basic block, by-pointer borrows, and a drop at each point where an
    owner lets go; the locals of `__module_values__` become `static` variables that it fills before `main()` and drops
-   after it, while every other function reads them through a shared borrow, so a change to one is a `readonly-global`
-   error; `codegen/intrinsics.py` gives the C of each builtin operation it calls. `codegen/generators.py` turns each
+   after it, while every other function borrows them, and a change in one that does not name the value in `global` is a
+   `readonly-global` error; `codegen/intrinsics.py` gives the C of each builtin operation it calls. `codegen/generators.py` turns each
    generator into a struct of its locals and a function that jumps to the `yield` it stopped at, as rustc's coroutine
    transform does; closing it jumps to that `yield`'s unwind edge with `GeneratorExit` raised, which no handler
    catches, so the drop tree drops what is initialized there, as CPython's `gen_close` does.
@@ -963,7 +968,7 @@ A new module goes into the package of its stage, at its place in that package's 
 6. `codegen/extension.py` turns the same C into an extension module for `build --module`, as mypyc and PyO3 do: one
    wrapper per top-level function and method binds positional and keyword arguments with CPython's messages, copies
    or lends each argument into a typethon value and the result back into a Python object, each class becomes a type
-   whose objects hold its value, and `core/extension.h` holds those conversions. `print` inside the module calls
+   whose objects hold its value and whose slots call its special methods, and `core/extension.h` holds those conversions. `print` inside the module calls
    `sys.stdout.write` for each argument, separator and end as CPython's `print` does, at the `print`, so its output
    keeps its order with the caller's. A write that raises stops the call there with that exception; `except` inside
    the module does not catch it, as the module knows only the exceptions it names. The module holds the GIL, as it

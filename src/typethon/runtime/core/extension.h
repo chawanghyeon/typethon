@@ -14,7 +14,7 @@ static Py_ssize_t tt_py_packed(const tt_py_sig *sig) {
 
 static Py_ssize_t tt_py_index(const tt_py_sig *sig, PyObject *key) {
     for (Py_ssize_t i = 0; i < sig->n; i++)
-        if (sig->kinds[i] != '*' && tt_py_name_is(key, sig->names[i])) return i;
+        if (!strchr("*-", sig->kinds[i]) && tt_py_name_is(key, sig->names[i])) return i;
     return -1;
 }
 
@@ -340,20 +340,80 @@ static PyObject **const tt_py_errors[] = {
 
 static PyObject *tt_py_from_utf8(tt_str s) { return PyUnicode_DecodeUTF8(s.ptr, s.len, "replace"); }
 
+static PyObject *tt_py_literal(tt_str written) {
+    PyObject *ast = PyImport_ImportModule("ast"), *text = tt_py_from_utf8(written), *r = NULL;
+    if (ast && text) r = PyObject_CallMethod(ast, "literal_eval", "O", text);
+    Py_XDECREF(ast);
+    Py_XDECREF(text);
+    return r;
+}
+
 static PyObject *tt_py_raised(const tt_exception *e) {
     if (e->key == TT_INT_KEY) return PyLong_FromLongLong(e->key_int);
     if (e->key == TT_BOOL_KEY) return PyBool_FromLong((long)e->key_int);
-    if (e->key == TT_TUPLE_KEY) {
-        PyObject *ast = PyImport_ImportModule("ast"), *text = tt_py_from_utf8(e->text), *r = NULL;
-        if (ast && text) r = PyObject_CallMethod(ast, "literal_eval", "O", text);
-        Py_XDECREF(ast);
-        Py_XDECREF(text);
-        return r;
-    }
+    if (e->key == TT_TUPLE_KEY) return tt_py_literal(e->text);
     return tt_py_from_utf8(e->key == TT_STR_KEY ? e->key_str : e->text);
 }
 
+typedef PyObject *(*tt_py_thrown)(PyObject *type, tt_exception *e);
+
 static PyObject **tt_py_user_errors;
+static const tt_py_thrown *tt_py_user_thrown;
+
+static PyObject *tt_py_args(tt_str text, tt_str form) {
+    bool several = form.len == 1 && form.ptr[0] == '*';
+    PyObject *args = form.len ? tt_py_literal(several ? text : form) : NULL;
+    if (args && PyTuple_Check(args)) return args;
+    Py_XDECREF(args);
+    PyErr_Clear();
+    PyObject *said = tt_py_from_utf8(text);
+    args = said ? PyTuple_Pack(1, said) : NULL;
+    Py_XDECREF(said);
+    return args;
+}
+
+static bool tt_py_start(PyObject *self, PyObject *args) {
+    PyTypeObject *base = Py_TYPE(self);
+    while (base->tp_flags & Py_TPFLAGS_HEAPTYPE) base = base->tp_base;
+    return base->tp_init(self, args, NULL) == 0;
+}
+
+static bool tt_py_restart(PyObject *self, tt_str text, tt_str form) {
+    PyObject *given = tt_py_args(text, form);
+    bool ok = given && tt_py_start(self, given);
+    Py_XDECREF(given);
+    return ok;
+}
+
+static PyObject *tt_py_instance(PyObject *type, tt_str text, tt_str form) {
+    PyObject *args = tt_py_args(text, form);
+    PyObject *o = args ? ((PyTypeObject *)type)->tp_new((PyTypeObject *)type, args, NULL) : NULL;
+    if (o && !tt_py_start(o, args)) Py_CLEAR(o);
+    Py_XDECREF(args);
+    return o;
+}
+
+static bool tt_py_set(PyObject *o, const char *name, PyObject *value) {
+    bool ok = value && PyObject_SetAttrString(o, name, value) == 0;
+    Py_XDECREF(value);
+    return ok;
+}
+
+static PyObject *tt_py_method(PyTypeObject *type, PyMethodDef *def) {
+    if (!(def->ml_flags & METH_STATIC)) return PyDescr_NewMethod(type, def);
+    PyObject *f = PyCFunction_New(def, NULL), *made = f ? PyStaticMethod_New(f) : NULL;
+    Py_XDECREF(f);
+    return made;
+}
+
+static bool tt_py_extend(PyObject *type, PyMethodDef *methods, PyGetSetDef *fields) {
+    bool ok = true;
+    for (; ok && methods->ml_name; methods++)
+        ok = tt_py_set(type, methods->ml_name, tt_py_method((PyTypeObject *)type, methods));
+    for (; ok && fields->name; fields++)
+        ok = tt_py_set(type, fields->name, PyDescr_NewGetSet((PyTypeObject *)type, fields));
+    return ok;
+}
 
 static PyObject *tt_py_add_exception(PyObject *m, const char *qualified, PyObject *base, bool exported) {
     PyObject *type = PyErr_NewException(qualified, base, NULL);
@@ -368,9 +428,17 @@ static PyObject *tt_py_raise(void) {
         tt_drop_exception(&e);
         return NULL;
     }
-    tt_settle_text(&e);
     PyObject *type = e.error >= TT_USER ? tt_py_user_errors[e.error - TT_USER] : *tt_py_errors[e.error];
     if (e.error == TT_UNICODE_DECODE_ERROR || e.error == TT_UNICODE_ENCODE_ERROR) type = PyExc_UnicodeError;
+    tt_py_thrown made = e.error >= TT_USER && e.data ? tt_py_user_thrown[e.error - TT_USER] : NULL;
+    if (made) {
+        PyObject *raised = made(type, &e);
+        tt_drop_exception(&e);
+        if (raised) PyErr_SetObject(type, raised);
+        Py_XDECREF(raised);
+        return NULL;
+    }
+    tt_settle_text(&e);
     if (e.key == TT_NO_ARGS) {
         PyErr_SetNone(type);
         tt_drop_exception(&e);
@@ -450,16 +518,38 @@ typedef struct {
     Py_ssize_t borrows;
 } tt_py_object;
 
-static int tt_py_borrow(tt_py_object *o, bool exclusive) {
-    if (exclusive ? o->borrows != 0 : o->borrows < 0) {
+static bool tt_py_claim(Py_ssize_t *borrows, bool exclusive) {
+    if (exclusive ? *borrows != 0 : *borrows < 0) {
         PyErr_SetString(PyExc_RuntimeError, exclusive ? "Already borrowed" : "Already mutably borrowed");
-        return 0;
+        return false;
     }
-    o->borrows = exclusive ? -1 : o->borrows + 1;
-    return 1;
+    *borrows = exclusive ? -1 : *borrows + 1;
+    return true;
 }
 
-static void tt_py_release(tt_py_object *o) { o->borrows = o->borrows < 0 ? 0 : o->borrows - 1; }
+static void tt_py_unclaim(Py_ssize_t *borrows) { *borrows = *borrows < 0 ? 0 : *borrows - 1; }
+
+static bool tt_py_borrow(tt_py_object *o, bool exclusive) { return tt_py_claim(&o->borrows, exclusive); }
+
+static void tt_py_release(tt_py_object *o) { tt_py_unclaim(&o->borrows); }
+
+typedef struct {
+    Py_ssize_t *borrows;
+    bool exclusive;
+} tt_py_use;
+
+static void tt_py_give(const tt_py_use *uses, int n) {
+    while (n-- > 0) tt_py_unclaim(uses[n].borrows);
+}
+
+static bool tt_py_take(const tt_py_use *uses, int n) {
+    for (int k = 0; k < n; k++) {
+        if (tt_py_claim(uses[k].borrows, uses[k].exclusive)) continue;
+        tt_py_give(uses, k);
+        return false;
+    }
+    return true;
+}
 
 static tt_py_object *tt_py_lend(const tt_py_at *at, PyObject *o, PyTypeObject *type, const char *name, bool exclusive) {
     if (!Py_IS_TYPE(o, type)) {
@@ -501,18 +591,86 @@ static PyObject *tt_py_render(PyObject *o, void (*show)(PyObject *)) {
     return s;
 }
 
-static int tt_py_compared(PyObject *a, PyObject *b, int op) {
-    if ((op != Py_EQ && op != Py_NE) || !Py_IS_TYPE(b, Py_TYPE(a))) return 0;
+typedef PyObject *(*tt_py_call)(PyObject *self, PyObject *const *args, Py_ssize_t nargs, PyObject *kw);
+
+static PyObject *tt_py_unfit(void) {
+    if (!PyErr_ExceptionMatches(PyExc_TypeError)) return NULL;
+    PyErr_Clear();
+    return Py_NewRef(Py_NotImplemented);
+}
+
+static PyObject *tt_py_binary(PyObject *a, PyObject *b, PyTypeObject *type, tt_py_call forward, tt_py_call back) {
+    bool first = Py_IS_TYPE(a, type);
+    PyObject *self = first ? a : b, *other = first ? b : a;
+    tt_py_call call = first ? forward : back;
+    return call ? call(self, &other, 1, NULL) : Py_NewRef(Py_NotImplemented);
+}
+
+static PyObject *tt_py_power(PyObject *const given[3], PyTypeObject *type, tt_py_call forward, tt_py_call back) {
+    if (given[2] == Py_None) return tt_py_binary(given[0], given[1], type, forward, back);
+    if (!forward || !Py_IS_TYPE(given[0], type)) return Py_NewRef(Py_NotImplemented);
+    return forward(given[0], given + 1, 2, NULL);
+}
+
+static Py_ssize_t tt_py_length(PyObject *n) {
+    Py_ssize_t size = n ? PyLong_AsSsize_t(n) : -1;
+    Py_XDECREF(n);
+    if (size < 0 && !PyErr_Occurred()) PyErr_SetString(PyExc_ValueError, "__len__() should return >= 0");
+    return size < 0 ? -1 : size;
+}
+
+static int tt_py_truth(PyObject *answer) {
+    int yes = answer ? answer == Py_True : -1;
+    Py_XDECREF(answer);
+    return yes;
+}
+
+static int tt_py_stored(PyObject *done) {
+    Py_XDECREF(done);
+    return done ? 0 : -1;
+}
+
+static PyObject *tt_py_lacking(const char *method) {
+    PyErr_SetString(PyExc_AttributeError, method);
+    return NULL;
+}
+
+static PyObject *tt_py_item(PyObject *self, Py_ssize_t i) {
+    PyObject *index = PyLong_FromSsize_t(i), *item = index ? PyObject_GetItem(self, index) : NULL;
+    Py_XDECREF(index);
+    return item;
+}
+
+static PyObject *tt_py_unequal(PyObject *equal) {
+    if (!equal || equal == Py_NotImplemented) return equal;
+    PyObject *other = PyBool_FromLong(equal == Py_False);
+    Py_DECREF(equal);
+    return other;
+}
+
+static Py_hash_t tt_py_identity(PyObject *o) { return PyBaseObject_Type.tp_hash(o); }
+
+static bool tt_py_leaving(const char *fn, PyObject *const *args, Py_ssize_t nargs, PyObject *kw, PyObject **given) {
+    if (nargs != 3 || (kw && PyTuple_GET_SIZE(kw))) {
+        PyErr_Format(PyExc_TypeError, "%s() takes self and the type, value and traceback of an exception", fn);
+        return false;
+    }
+    given[1] = args[0] == Py_None ? Py_False : Py_True;
+    return true;
+}
+
+static int tt_py_compared(PyObject *a, PyObject *b) {
+    if (!Py_IS_TYPE(b, Py_TYPE(a))) return 0;
     if (!tt_py_borrow((tt_py_object *)a, false)) return -1;
     if (tt_py_borrow((tt_py_object *)b, false)) return 1;
     tt_py_release((tt_py_object *)a);
     return -1;
 }
 
-static PyObject *tt_py_equal(PyObject *a, PyObject *b, int op, bool eq) {
+static PyObject *tt_py_equal(PyObject *a, PyObject *b, bool eq) {
     tt_py_release((tt_py_object *)a);
     tt_py_release((tt_py_object *)b);
-    return tt_unwinding ? tt_py_raise() : PyBool_FromLong(eq == (op == Py_EQ));
+    return tt_unwinding ? tt_py_raise() : PyBool_FromLong(eq);
 }
 
 static PyTypeObject *tt_py_add_type(PyObject *m, PyType_Spec *spec, bool exported) {

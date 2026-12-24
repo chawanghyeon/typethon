@@ -18,8 +18,8 @@ from typethon.mir.variants import VariantChecker
 
 
 class BodyForm:
-    def __init__(self, body: Body, fields: Fields, executable: bool) -> None:
-        self.body, self.fields, self.executable = body, fields, executable
+    def __init__(self, body: Body, fields: Fields) -> None:
+        self.body, self.fields = body, fields
         rebind_params(body)
         self.blocks = [BasicBlock(b.statements, b.terminator) for b in body.blocks]
         self.decls = list(body.locals)
@@ -35,16 +35,15 @@ class BodyForm:
         self.body.locals[:] = self.decls
         if self.pointing:
             Pointing(self.body, self.fields, self.pointing).run()
-            if self.executable:
-                change_globals(self.body)
+            change_globals(self.body)
         Handover(self.body).run()
         if self.roots:
-            Changing(self.body, self.roots, self.executable).run(self.changing)
+            Changing(self.body, self.roots).run(self.changing)
         return SharedValues(self.body)
 
     def lend(self, roots: dict[str, Roots]) -> bool:
         self.roots = roots
-        changed = bool(roots) and Changing(self.body, roots, self.executable).run(self.changing)
+        changed = bool(roots) and Changing(self.body, roots).run(self.changing)
         self.values = self.formed() if changed else self.values
         return changed
 
@@ -102,7 +101,7 @@ def problems(body: Body, fields: Fields, effects: Effects) -> list[Diagnostic]:
 
 
 def check_borrows(bodies: list[Body], prog: Program, errors: Diagnostics) -> Wanted:
-    forms = [BodyForm(body, prog.fields(), prog.executable) for body in bodies]
+    forms = [BodyForm(body, prog.fields()) for body in bodies]
     while True:
         chosen = [(form.pointing, frozenset(form.changing)) for form in forms]
         mark = errors.mark()

@@ -1,0 +1,8 @@
+error[invalid-export]: `Words.__iter__` returns list[str], and Python asks `__iter__` for an iterator
+ --> module_iter_returns_list.py:5:5
+  |
+5 |     def __iter__(self) -> list[str]:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write it as a generator that yields each item
+
+1 error

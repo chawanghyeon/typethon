@@ -62,8 +62,7 @@ class ModuleChanges:
         return error_in(span, Code.READONLY_GLOBAL, message, fix=declared_change(function, name, span.file))
 
     def check(self, body: Body) -> None:
-        made = body.name == INIT or not self.prog.executable
-        for name, span in () if made else module_changes(body):
+        for name, span in () if body.name == INIT else module_changes(body):
             error = self.error(name, span)
             if error is not None:
                 self.errors.record(error)

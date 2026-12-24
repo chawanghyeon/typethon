@@ -101,6 +101,11 @@ COMPARING: dict[type[ast.cmpop], tuple[str, ...]] = {
     ast.NotIn: CONTAINED,
 }
 CONVERTING = {name: f"__{name}__" for name in ("abs", "int", "float", "round", "floor", "ceil", "trunc", "divmod")}
+ENTERING = ("__enter__", "__exit__")
+RETURNS_SELF = "returns_self"
+ARGS_TEXT, ARGS_FORM = "args_text", "args_form"
+ARGS_HIDDEN = (ARGS_TEXT, ARGS_FORM)
+ANY_ARGUMENTS = "any_arguments"
 
 
 def method_of(funcs: dict[str, Func], cls: str, name: str) -> Func | None:

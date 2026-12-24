@@ -2,9 +2,10 @@
 
 A module-level list, dict, set or object is a module value: built once before `main()` runs and
 lent to every function, as `docs/reference/language.md` describes. This note is about the values that handlers change. FastAPI's tutorial keeps `db: dict[int, Item] = {}` at module level and
-writes to it from each request handler. Option C is implemented for executables, in
+writes to it from each request handler. Option C is implemented, in
 `mir/effects.py` and `mir/borrowck.py`, without a runtime flag: the compiler works out what each function reads and changes and
-rejects every case it cannot allow. An extension module keeps option A: its module values are read-only. The rest of
+rejects every case it cannot allow. In an extension module Python code can call back in from `print`, so there each call
+from Python also takes a run-time flag on the changed values it uses, in `codegen/module_uses.py`. The rest of
 this note is the comparison that was made before that, so "today" in it means the time before option C.
 
 ## What the programs need

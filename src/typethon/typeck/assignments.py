@@ -387,9 +387,7 @@ def is_reference(cx: FnCtxt, value: ast.expr) -> bool:
     return var.kind in (Kind.LOOP, Kind.BORROW, Kind.INOUT, Kind.READ, Kind.CAPTURE, Kind.GLOBAL)
 
 
-def changes_module_value(cx: FnCtxt, e: ast.expr, root: ast.Name, var: Var | None) -> bool:
-    if var is not None and var.kind is Kind.GLOBAL:
-        return True
+def changes_module_value(cx: FnCtxt, e: ast.expr, root: ast.Name) -> bool:
     built = cx.current().name == INIT and root.id in cx.module.values and cx.bindings.key(root) == root.id
     return built and cx.initializing and not rebinds(cx, e)
 
@@ -578,11 +576,11 @@ def note_change(cx: FnCtxt, e: ast.expr) -> None:
     require_unfrozen(cx, e)
     name = cx.bindings.key(root)
     var = visible(cx, root)
-    if var is not None and var.kind is Kind.GLOBAL and cx.module.executable:
+    if var is not None and var.kind is Kind.GLOBAL:
         if not is_copy(var.type):
             cx.current().mutable_borrows.add(name)
         return
-    if changes_module_value(cx, e, root, var):
+    if changes_module_value(cx, e, root):
         raise error_at(e, Code.READONLY_GLOBAL, readonly_value(root.id, "changed"), readonly_fix(root.id))
     if var is not None and var.kind is Kind.CAPTURE:
         cx.choices.changes.add(name)

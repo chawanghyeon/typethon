@@ -7,7 +7,7 @@ name needs the multi-phase initialization of PEP 489 and other names cannot be i
 name does not start with `_` is visible from Python, unless the module sets `__all__`, as PEP 8 declares a public API;
 a class the compiler adds for a library, such as the pattern of `re`, is never visible. With `__all__`, exactly the functions and classes it lists are visible, so helpers taking types Python cannot pass yet stay inside;
 a generic function listed there is rejected, as it has a copy only for the types the module calls it with. The
-file needs no `main` or guard; a guard that is there does not run on import, as in CPython. A module-level list, dict, set or object is built when the module is imported, in the module's order, and an initializer that raises makes the `import` raise that exception; the module's functions read it and never change it, and it lives until the interpreter exits. Every program in
+file needs no `main` or guard; a guard that is there does not run on import, as in CPython. A module-level list, dict, set or object is built when the module is imported, in the module's order, and an initializer that raises makes the `import` raise that exception; a function that names it in `global` changes it, as in a program, and it lives until the interpreter exits. Python does not see it as an attribute of the module. Each module value that a function changes counts its borrows as an object does: a call made while another call of the module runs, as from `sys.stdout.write`, raises `RuntimeError` when one of the two changes a value the other uses. Every program in
 `tests/run`, `examples` and `bench` builds as a module with `__all__ = ["main"]`, and its `main()` prints there what it
 prints as a program. A module function takes and returns `int`, `float`, `bool`, `str`, `bytes`, classes, and lists, dicts,
 sets, tuples and optionals of them, and may return `None`. A list, dict, tuple or optional argument is copied into a typethon value, as PyO3 extracts a `Vec` or a
@@ -31,7 +31,10 @@ system refuses still ends the Python process. An `int` result outside 64 bits ra
 `dict` does, so `e.args[0]` is the key, a tuple key included, and a program's panic message is its `repr`. A `raise` reaches Python as the
 exception it names, with the message as its only argument or with none, and each exception class of the module is a
 Python exception type of that module built on its base, as PyO3's `create_exception!` makes one, so
-`except ValueError` catches a `ParseError` and `mod.ParseError` names it. A `bytes` argument takes a `bytes` and
+`except ValueError` catches a `ParseError` and `mod.ParseError` names it. An exception class with fields arrives with
+its fields, properties, public methods, text and `args`, and Python builds one with `mod.ParseError(...)` and subclasses it; a
+method reads the fields from the Python object at each call. An exception class whose name Python cannot reach brings
+the fields that cross. A `bytes` argument takes a `bytes` and
 copies it, and a `bytes` result is a new `bytes`; a `UnicodeDecodeError` or `UnicodeEncodeError` raised inside the
 module reaches Python as `UnicodeError`, with the message CPython gives, because Python's two subclasses build only from
 the object and the position, which the module does not keep.
@@ -101,6 +104,13 @@ lends `PyRef` and `PyRefMut`; an `own` parameter or `self` takes a copy, and a c
 optional argument is copied. Each object counts its borrows, so passing one object as `inout` and again in the same
 call, or setting its field from `sys.stdout.write` while a call holds it, raises `RuntimeError`, as PyO3's borrow
 flag does.
+
+A special method the class defines is the slot of the Python type, as PyO3 makes one: `len(b)`, `x in b`, `b[k]`,
+`b[k] = v`, `del b[k]`, `for x in b`, `b(...)`, `with b`, `str`, `repr`, `==`, the orders and the operators call it. An
+operand of a type the method does not take is left to the other operand, as `NotImplemented` leaves it in CPython, so
+`b + 1` raises CPython's `TypeError` and `b == 1` is `False`. A class with `__eq__` is unhashable. The iterator `__iter__`
+gives borrows the object until it ends or is deleted, so the object cannot change meanwhile. A class with `__del__` is
+rejected, because it would run for every copy.
 
 A `NamedTuple` crosses as a Python `NamedTuple`: when the module is imported, `typing.NamedTuple` builds a class with
 the same fields, annotations and defaults, which the module exports when the name is public, and a result is that

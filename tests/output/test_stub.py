@@ -326,3 +326,113 @@ def leave() -> NoReturn: ...
 def test_the_stub_says_which_functions_never_return(tmp_path: Path) -> None:
     build_extension(NEVER_RETURNS, tmp_path)
     assert (tmp_path / "mod.pyi").read_text() == NEVER_RETURNS_STUB
+
+
+SPECIAL_MODULE = """from collections.abc import Iterator
+from typing import Self
+
+from typethon import inout
+
+
+class TextError(ValueError):
+    def __init__(self, text: str, at: int = 0) -> None:
+        super().__init__(f"{text} at {at}")
+        self.at: int = at
+
+    @property
+    def shown(self) -> str:
+        return str(self.at)
+
+
+class PlainError(TextError):
+    pass
+
+
+class Text:
+    def __init__(self, text: str) -> None:
+        self.text: str = text
+
+    def __eq__(self, other: "Text") -> bool:
+        return self.text == other.text
+
+    def __getitem__(self, i: int) -> str:
+        return self.text[i]
+
+    def __iter__(self) -> Iterator[str]:
+        for c in self.text:
+            yield c
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self: inout[Self], kind: object, value: object, trace: object) -> None:
+        self.text = ""
+"""
+
+SPECIAL_STUB = """from collections.abc import Iterator
+
+
+class TextError(ValueError):
+    at: int
+
+    def __init__(self, text: str, at: int = ...) -> None: ...
+    @property
+    def shown(self) -> str: ...
+
+
+class PlainError(TextError):
+    at: int
+
+    def __init__(self, text: str, at: int = ...) -> None: ...
+    @property
+    def shown(self) -> str: ...
+
+
+class Text:
+    text: str
+
+    def __init__(self, text: str) -> None: ...
+    def __eq__(self, other: object) -> bool: ...
+    def __getitem__(self, i: int) -> str: ...
+    def __iter__(self) -> Iterator[str]: ...
+    def __enter__(self) -> Text: ...
+    def __exit__(self, exc_type: object, exc_value: object, traceback: object) -> None: ...
+"""
+
+
+def test_the_stub_declares_special_methods_and_the_fields_of_an_exception(tmp_path: Path) -> None:
+    build_extension(SPECIAL_MODULE, tmp_path)
+    assert (tmp_path / "mod.pyi").read_text() == SPECIAL_STUB
+
+
+NAMED_ITEMS = """from collections.abc import Iterator
+from typing import NewType
+
+Word = NewType("Word", str)
+
+
+class Words:
+    def __init__(self, text: str) -> None:
+        self.text: str = text
+
+    def __iter__(self) -> Iterator[Word]:
+        for part in self.text.split():
+            yield Word(part)
+"""
+
+NAMED_ITEMS_STUB = """from collections.abc import Iterator
+from typing import NewType
+Word = NewType("Word", str)
+
+
+class Words:
+    text: str
+
+    def __init__(self, text: str) -> None: ...
+    def __iter__(self) -> Iterator[Word]: ...
+"""
+
+
+def test_the_stub_declares_the_type_an_iterator_gives(tmp_path: Path) -> None:
+    build_extension(NAMED_ITEMS, tmp_path)
+    assert (tmp_path / "mod.pyi").read_text() == NAMED_ITEMS_STUB

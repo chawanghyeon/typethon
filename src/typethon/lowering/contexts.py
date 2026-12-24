@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, replace
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.lowering.unpacking import assigned
+from typethon.middle.special import RETURNS_SELF
 from typethon.middle.types import CATCH_ALL
 from typethon.syntax.arguments import Mismatch, MismatchKind, Parameters, bind
 from typethon.syntax.astutil import (
@@ -161,6 +162,7 @@ def lower_enter(method: Method, owner: str) -> bool:
         return False
     transform(method, Returned(a.args[0].arg, method.name))
     method.returns = placed(ast.Constant(None), method.returns)
+    vars(method)[RETURNS_SELF] = True
     return True
 
 

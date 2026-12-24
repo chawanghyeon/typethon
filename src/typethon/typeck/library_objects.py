@@ -1,7 +1,7 @@
 import ast
 
 from typethon.middle.program import DictView, Func
-from typethon.middle.types import ClassT
+from typethon.middle.types import ClassT, IterT, ListT
 from typethon.syntax.astutil import is_place, method_call, named, part_of, yielded
 from typethon.typeck.narrowing import path_key
 from typethon.typeck.places import variable_place
@@ -19,6 +19,13 @@ def iterated_field(node: ast.FunctionDef) -> str | None:
 
 def delegates(func: Func) -> bool:
     return func.name.endswith(".__iter__") and iterated_field(func.node) is not None
+
+
+def walked_list(cx: FnCtxt, func: Func) -> str | None:
+    name = iterated_field(func.node) if delegates(func) and func.owner in cx.classes else None
+    held = None if name is None or func.owner is None else cx.classes[func.owner].fields.get(name)
+    same = isinstance(held, ListT) and isinstance(func.ret, IterT) and func.ret.item == held.elem
+    return name if same else None
 
 
 def held_by_library(cx: FnCtxt, e: ast.expr) -> ast.expr:

@@ -1,0 +1,282 @@
+import ast
+from dataclasses import dataclass
+
+from typethon.codegen.c_types import c_function, ctype, declared_type, mangle
+from typethon.codegen.intrinsics import c_string, number_constant
+from typethon.codegen.module_uses import ModuleUses
+from typethon.codegen.python_values import admits, dropped, from_python, lent, to_python, value_of
+from typethon.middle.program import Func, Param, ParamKind, positional_params, shown_params
+from typethon.middle.special import RETURNS_SELF
+from typethon.middle.types import (
+    NONE,
+    ClassT,
+    DictT,
+    ListT,
+    Mode,
+    OptT,
+    TupleT,
+    Type,
+    UnionT,
+    embedded,
+    runtime_class,
+    show,
+)
+from typethon.mir.body import Body
+from typethon.syntax.astutil import is_none, tree_text
+
+LEAVE = "return NULL;"
+PARAM_LETTERS = {ParamKind.POSITIONAL: "p", ParamKind.PACKED: "*", ParamKind.KEYWORD: "k"}
+HIDDEN_LETTER = "-"
+
+
+@dataclass(frozen=True)
+class Entry:
+    head: str
+    bind: str
+    fail: str = LEAVE
+    hidden: tuple[str, ...] = ()
+    result: str = ""
+    by_value: bool = False
+
+
+def lends(p: Param, ref: bool) -> bool:
+    return ref and isinstance(p.type, ClassT)
+
+
+def refilled(p: Param, held: bool) -> bool:
+    return p.mode == Mode.INOUT and not held
+
+
+def refill(p: Param, k: int, old: str) -> str:
+    if isinstance(p.type, ClassT):
+        return f"tt_py_fill_{mangle(p.type)}(given[{k}], &_{k + 1})"
+    return f"tt_py_refill_{runtime_class(p.type)}(given[{k}], {to_python(p.type, f'&_{k + 1}')}, {old})"
+
+
+def default_value(t: Type, value: ast.expr) -> str:
+    if isinstance(t, OptT):
+        empty = is_none(value)
+        return f"({ctype(t)}){{0}}" if empty else f"tt_some_{mangle(t)}({default_value(t.inner, value)})"
+    if isinstance(t, TupleT):
+        assert isinstance(value, ast.Tuple)
+        items = ", ".join(default_value(e, v) for e, v in zip(t.elems, value.elts, strict=True))
+        return f"({ctype(t)}){{{items}}}"
+    assert isinstance(value, ast.Constant)
+    v = value.value
+    return number_constant(t, v)
+
+
+def conversion(label: str, p: Param, k: int, held: bool, fail: str) -> list[str]:
+    local = f"_{k + 1}"
+    at = f'const tt_py_at at{k} = {{.fn = "{label}", .name = "{p.name}"}};'
+    if held:
+        assert isinstance(p.type, ClassT)
+        borrow = lent(p.type, f"&at{k}", f"given[{k}]", p.mode == Mode.INOUT)
+        return [
+            at,
+            f"tt_py_object *b{k} = {borrow};",
+            f"if (!b{k}) {{ {fail} }}",
+            f"{ctype(p.type)} *{local} = &{value_of(p.type, f'b{k}')};",
+        ]
+    convert = f"if (!{from_python(p.type, f'&at{k}', f'given[{k}]', '&' + local)}) {{ {fail} }}"
+    if refilled(p, held) and isinstance(p.type, DictT):
+        convert = f'if (!tt_py_unordered(&at{k}, "{show(p.type)}", given[{k}])) {{ {fail} }} {convert}'
+    if p.default is None:
+        return [f"{ctype(p.type)} {local};", at, convert]
+    return [
+        f"{ctype(p.type)} {local};",
+        at,
+        f"if (given[{k}]) {{ {convert} }} else {local} = {default_value(p.type, p.default)};",
+    ]
+
+
+def packed_at(params: list[Param]) -> int | None:
+    return next((k for k, p in enumerate(params) if p.kind is ParamKind.PACKED), None)
+
+
+def arguments(label: str, params: list[Param], held: list[bool], fail: str = LEAVE) -> tuple[list[str], list[str]]:
+    lines: list[str] = []
+    undo: list[str] = []
+    packed = packed_at(params)
+    for k, (p, borrowed) in enumerate(zip(params, held, strict=True)):
+        cleared = [f"Py_CLEAR(given[{packed}]);"] if packed is not None and k <= packed else []
+        lines += conversion(label, p, k, borrowed, " ".join([*cleared, *undo, fail]))
+        lines += [f"Py_CLEAR(given[{k}]);"] if k == packed else []
+        undo.append(f"tt_py_release(b{k});" if borrowed else dropped([(p.type, f"&_{k + 1}")]))
+    return lines, undo
+
+
+def members(t: Type) -> list[Type]:
+    return [m for part in embedded(t) for m in members(part)] if isinstance(t, OptT | UnionT) else [t]
+
+
+def may_be_one(changed: Param, other: Param, held: bool) -> bool:
+    if held and isinstance(changed.type, ClassT):
+        return False
+    given = other.type.elem if other.kind is ParamKind.PACKED and isinstance(other.type, ListT) else other.type
+    return runtime_class(changed.type) in map(runtime_class, members(given))
+
+
+def kept_apart(params: list[Param], held: list[bool]) -> list[str]:
+    packed = packed_at(params)
+    fail = LEAVE if packed is None else f"Py_CLEAR(given[{packed}]); {LEAVE}"
+    return [
+        f"if ({admits(p.type, f'given[{k}]')} && !tt_py_apart(&sig, given, {k}, {j})) {{ {fail} }}"
+        for k, p in enumerate(params)
+        for j, (other, borrowed) in enumerate(zip(params, held, strict=True))
+        if p.mode == Mode.INOUT
+        and j != k
+        and not (other.mode == Mode.INOUT and j < k)
+        and may_be_one(p, other, borrowed)
+    ]
+
+
+@dataclass(frozen=True)
+class Call:
+    func: Func
+    body: Body
+    held: list[bool]
+    undo: list[str]
+    given: str
+
+    def returned(self, unused: str) -> list[str]:
+        params = [*zip(self.func.params, self.held, self.undo, strict=True)]
+        released = [undo for p, held, undo in params if p.mode != Mode.OWN and not refilled(p, held)]
+        changed = [(k, p) for k, (p, held, _) in enumerate(params) if refilled(p, held)]
+        if not changed:
+            return [self.given, *released, "if (tt_unwinding) return tt_py_raise();"]
+        writes = [refill(p, k, f"&old[{i}]") for i, (k, p) in enumerate(changed)]
+        return [
+            self.given,
+            *released,
+            "bool raised = tt_unwinding || PyErr_Occurred();",
+            "tt_py_held held = tt_py_caught();",
+            f"PyObject *old[{len(changed)}] = {{0}};",
+            f"bool written = {' && '.join(writes)};",
+            *(self.undo[k] for k, _ in changed),
+            f"for (int i = 0; i < {len(changed)}; i++) Py_XDECREF(old[i]);",
+            "if (raised) { tt_py_unhold(held); return NULL; }",
+            f"if (!written) {{ {unused}return NULL; }}",
+        ]
+
+    def outcome(self, result: str) -> list[str]:
+        func, decl = self.func, self.body.locals[0]
+        if func.ret == NONE:
+            gives = "return Py_NewRef(self);" if RETURNS_SELF in vars(func.node) else "Py_RETURN_NONE;"
+            return [*self.returned(""), gives]
+        if decl.ref is not None or decl.nullable:
+            shown = f"PyObject *o = tt_unwinding ? NULL : {lent_result(self.body)};"
+            return [shown, *self.returned("Py_XDECREF(o); "), "return o;"]
+        unused = dropped([(func.ret, "&r")])
+        shown = f"PyObject *o = {result or to_python(func.ret, '&r')};"
+        return [*self.returned(f"{unused} " if unused else ""), shown, unused, "return o;"]
+
+
+def binding(label: str, named: list[Param], self: int, slots: int, hidden: tuple[str, ...] = ()) -> list[str]:
+    names = ", ".join(f'"{p.name}"' for p in named) or "NULL"
+    positional = [p for p in positional_params(named) if p.name not in hidden]
+    required = sum(p.default is None for p in positional)
+
+    def letter(p: Param) -> str:
+        if p.name in hidden:
+            return HIDDEN_LETTER
+        return PARAM_LETTERS[p.kind].upper() if p.default is None else PARAM_LETTERS[p.kind]
+
+    return [
+        f"static const char *const names[] = {{{names}}};",
+        f'static const tt_py_sig sig = {{"{label}", names, {len(named)}, {required}, {self}, '
+        f'{len(positional)}, "{"".join(map(letter, named))}"}};',
+        f"PyObject *given[{max(slots, 1)}];",
+    ]
+
+
+def python_name(func: Func) -> str:
+    return f"tt_py_{c_function(func.name)}"
+
+
+def getter(func: Func) -> str:
+    return f"tt_py_prop_{c_function(func.name)}"
+
+
+def getter_function(func: Func) -> str:
+    return (
+        f"static PyObject *{getter(func)}(PyObject *self, void *c) {{ "
+        f"return {python_name(func)}(self, NULL, 0, NULL); }}"
+    )
+
+
+def getter_row(func: Func) -> str:
+    return f'{{"{func.name.rpartition(".")[2]}", {getter(func)}, NULL, NULL, NULL}},'
+
+
+def default_text(e: ast.expr) -> str:
+    text = tree_text(e)
+    try:
+        ast.literal_eval(text)
+    except ValueError:
+        return "..."
+    return text
+
+
+def text_signature(name: str, bound: list[str], params: list[Param]) -> str:
+    shown = shown_params(params, lambda p: p.name if p.default is None else f"{p.name}={default_text(p.default)}")
+    return c_string(f"{name}({', '.join([*bound, *shown])})\n--\n\n")[0]
+
+
+def method_row(func: Func, signature: str | None = None) -> str:
+    name = func.name.rpartition(".")[2]
+    bound = ["$self" if func.receiver else "$module", "/"]
+    signature = signature or text_signature(name, bound, func.params[int(func.receiver) :])
+    function = f"(PyCFunction)(void (*)(void)){python_name(func)}"
+    static = func.decorator == "staticmethod" and name != "__init__"
+    flags = f"METH_FASTCALL | METH_KEYWORDS{' | METH_STATIC' if static else ''}"
+    return f'{{"{name}", {function}, {flags}, {signature}}},'
+
+
+def bound_by_dict(self: int) -> str:
+    return f"if (!tt_py_bind_dict(&sig, args, kw, given + {self})) return NULL;"
+
+
+def called_by_name(func: Func) -> Entry:
+    return Entry(
+        f"static PyObject *{python_name(func)}(PyObject *self, PyObject *const *args, Py_ssize_t nargs, "
+        "PyObject *kw) {",
+        f"if (!tt_py_bind(&sig, args, nargs, kw, given + {int(func.receiver)})) return NULL;",
+    )
+
+
+def lent_result(body: Body) -> str:
+    decl = body.locals[0]
+    if not decl.nullable:
+        return to_python(decl.ty, "r")
+    assert isinstance(decl.ty, OptT)
+    return f"(r ? {to_python(decl.ty.inner, 'r')} : Py_NewRef(Py_None))"
+
+
+def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None) -> str:
+    entry = entry or called_by_name(func)
+    n, self = len(func.params), int(func.receiver)
+    refs = [body.locals[i].ref is not None for i in range(1, n + 1)]
+    held = [
+        lends(p, ref) and not (entry.by_value and k < self)
+        for k, (p, ref) in enumerate(zip(func.params, refs, strict=True))
+    ]
+    converted, undo = arguments(func.name, func.params, held, entry.fail)
+    taken, given = uses.around([func.name])
+    args = ", ".join(
+        f"&_{k + 1}" if ref and not borrowed else f"_{k + 1}"
+        for k, (ref, borrowed) in enumerate(zip(refs, held, strict=True))
+    )
+    call = f"{c_function(func.name)}({args});"
+    lines = [
+        entry.head,
+        *binding(func.name, func.params[self:], self, n, entry.hidden),
+        "given[0] = self;" if self else "",
+        entry.bind,
+        *kept_apart(func.params, held),
+        *converted,
+        f"if (!{taken}) {{ {' '.join([*undo, LEAVE])} }}" if taken else "",
+        call if func.ret == NONE else f"{declared_type(body.locals[0])} r = {call}",
+        *Call(func, body, held, undo, given).outcome(entry.result),
+    ]
+    return "\n    ".join(lines) + "\n}"

@@ -1,0 +1,7 @@
+error[unsupported-syntax]: a cached function that Python calls returns a value that never changes: CPython gives every caller the same object
+ --> module_cached_list.py:5:1
+  |
+5 | def names() -> list[str]:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

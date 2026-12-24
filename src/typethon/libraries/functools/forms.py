@@ -2,8 +2,9 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
-from typethon.middle.library import Forms
+from typethon.middle.library import Forms, Rewriting
 from typethon.middle.natives import MADE, built
+from typethon.middle.program import public
 from typethon.syntax.astutil import (
     is_literal,
     lambda_of,
@@ -54,9 +55,7 @@ def guessed_return(node: ast.FunctionDef) -> ast.expr | None:
     return relocated(ast.Name(kind, ast.Load()), node)
 
 
-def cache_problem(node: ast.FunctionDef, executable: bool) -> str | None:
-    if not executable:
-        return "keeps its results only in a program, as the values of an extension module are read-only"
+def cache_problem(node: ast.FunctionDef) -> str | None:
     if node.args.args == [] and only_positional(node.args):
         return None if node.returns is not None else "needs its return type"
     if not plain_parameters(node):
@@ -66,6 +65,12 @@ def cache_problem(node: ast.FunctionDef, executable: bool) -> str | None:
     if not named(node.returns, VALUE_TYPES):
         return "of parameters returns an `int`, `float`, `str` or `bool`, which its table keeps by value"
     return None
+
+
+def shares_result(node: ast.FunctionDef) -> bool:
+    returns = node.returns
+    plain = returns.value if isinstance(returns, ast.Subscript) else returns
+    return not named(plain, (*VALUE_TYPES, "bytes", "tuple"))
 
 
 def fresh(base: str, taken: set[str]) -> str:
@@ -119,7 +124,22 @@ def kept_results(name: str, call: ast.Call | None) -> int | None:
     return size
 
 
+def listed_names(tree: ast.Module) -> set[str] | None:
+    lists = [s.value for s in tree.body if isinstance(s, ast.Assign) and named(s.targets[0], ("__all__",))]
+    names = {
+        n.value for value in lists for n in walk(value) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+    }
+    return names if lists else None
+
+
 class FunctoolsForms(Forms):
+    def __init__(self, program: Rewriting, tree: ast.Module) -> None:
+        super().__init__(program, tree)
+        self.listed = listed_names(tree)
+
+    def offered(self, name: str) -> bool:
+        return public(name) if self.listed is None else name in self.listed
+
     def call(self, node: ast.Call, name: str) -> ast.expr | None:
         return self.partial(node) if name == PARTIAL else None
 
@@ -139,8 +159,9 @@ class FunctoolsForms(Forms):
         if not found:
             return None
         node.returns = node.returns or guessed_return(node)
-        alone, executable = len(node.decorator_list) == 1, self.program.executable
-        reason = cache_problem(node, executable) if alone else "has no other decorator"
+        reason = cache_problem(node) if len(node.decorator_list) == 1 else "has no other decorator"
+        if reason is None and not self.program.executable and self.offered(node.name) and shares_result(node):
+            reason = "that Python calls returns a value that never changes: CPython gives every caller the same object"
         if reason is not None:
             text = f"a cached function {reason}"
             self.program.problems.append(error_at(node, Code.UNSUPPORTED_SYNTAX, text))

@@ -1,0 +1,8 @@
+error[invalid-export]: an exception is a value only inside the module, and a function or class Python reaches cannot take, return or hold one yet
+ --> module_exception_as_value.py:7:1
+  |
+7 | def later(line: int) -> ParseError:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: raise it, or pass its `str(e)` across
+
+1 error

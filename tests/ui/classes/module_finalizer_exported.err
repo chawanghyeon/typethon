@@ -1,0 +1,8 @@
+error[invalid-export]: `Held` crosses into Python, which gets a copy of each object, and `__del__` would run for every copy
+ --> module_finalizer_exported.py:5:5
+  |
+5 |     def __del__(self) -> None:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `__enter__` and `__exit__` in place of `__del__`, or keep `Held` inside the module
+
+1 error

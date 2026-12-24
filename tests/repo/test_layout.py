@@ -19,6 +19,7 @@ HEADER_PATHS = sorted(RUNTIME.rglob("*.h"))
 C_SOURCES = [
     *HEADER_PATHS,
     *(PACKAGE / "codegen" / name for name in ("c_types.py", "unicode.py", "emit_program.py", "extension.py")),
+    *(PACKAGE / "codegen" / name for name in ("python_values.py", "special_slots.py", "raised_classes.py")),
 ]
 MAX_LINES = 1000
 TEST_FOLDERS = {"compiler", "output", "server", "suites", "repo"}

@@ -1,0 +1,14 @@
+STOCK: dict[str, int] = {}
+added = 0
+
+
+def put(name: str) -> None:
+    global STOCK
+    STOCK[name] = 1
+
+
+def count() -> int:
+    global added, STOCK
+    added += 1
+    STOCK["count"] = added
+    return added

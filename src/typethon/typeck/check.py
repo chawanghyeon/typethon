@@ -6,7 +6,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, already_named, error_at, help_only
 from typethon.lowering.lower import Lowered
 from typethon.middle.program import INIT, Class, FnDef, Fresh, Func, Program, field_local, public
-from typethon.middle.special import SPECIAL
+from typethon.middle.special import ENTERING, SPECIAL
 from typethon.middle.types import AsyncIterT, FrozenSetT, Kind, VarTupleT
 from typethon.resolve.resolve import (
     Resolved,
@@ -39,7 +39,7 @@ from typethon.typeck.instances import (
     link_base,
     subclass_copies,
 )
-from typethon.typeck.library_objects import delegates
+from typethon.typeck.library_objects import delegates, walked_list
 from typethon.typeck.lineage import from_library, generic_in, library_template, unresolved
 from typethon.typeck.never_returns import ending_fixes
 from typethon.typeck.open_types import unfilled, uninferred
@@ -51,10 +51,18 @@ from typethon.typeck.variables import RESERVED, UNSHADOWED, reads_unbuilt
 from typethon.validate.syntax import Module, frozen_displays, type_var_bound
 
 
+def offered(func: Func) -> bool:
+    return public(func.name) or func.name.rpartition(".")[2] in ENTERING
+
+
+def read_in_place(cx: FnCtxt, func: Func) -> bool:
+    return delegates(func) and (cx.module.executable or from_library(cx, func) or walked_list(cx, func) is not None)
+
+
 def checked_program(cx: FnCtxt) -> Program:
     cx.known_modes = cx.module.modes.size
     collect_items(cx)
-    cx.tried |= {f.name for f in cx.funcs.values() if delegates(f) or library_template(cx, f)}
+    cx.tried |= {f.name for f in cx.funcs.values() if read_in_place(cx, f) or library_template(cx, f)}
     tried = cx.tried | {f.name for f in special_methods(cx) if from_library(cx, f)}
     plain = [f for f in cx.funcs.values() if f.node not in cx.copies and f.name not in tried]
     check_all(cx, [*(f for f in plain if f.name == INIT), *(f for f in plain if f.name != INIT)])
@@ -62,12 +70,13 @@ def checked_program(cx: FnCtxt) -> Program:
     check_implements(cx)
     publish_values(cx)
     if not cx.module.executable:
-        for func in [f for f in cx.funcs.values() if f.node in cx.copies and public(f.name)]:
+        for func in [f for f in cx.funcs.values() if f.node in cx.copies and offered(f)]:
             trial(cx, func)
     with cx.errors.within():
         check_dispatch(cx)
     mark_recursive_generators(cx)
     check_exports(cx)
+    walked = {f.owner: name for f in cx.funcs.values() if f.owner and (name := walked_list(cx, f)) is not None}
     cx.funcs = {name: f for name, f in cx.funcs.items() if name in cx.checked and emitted(cx, f)}
     generic = {name for name, c in cx.instances.items() if any(generic_in(cx, arg) for arg in c.args)}
     protocols = cx.module.markers.protocols
@@ -81,6 +90,7 @@ def checked_program(cx: FnCtxt) -> Program:
     return Program(
         classes=cx.classes,
         class_order=order,
+        walked=walked,
         enums=cx.enums,
         members=cx.members,
         funcs=cx.funcs,
@@ -106,7 +116,6 @@ def checked_program(cx: FnCtxt) -> Program:
         raises=cx.raises,
         catches=cx.catches,
         exports=cx.module.exports,
-        executable=cx.module.executable,
         exceptions=cx.exceptions,
         runs_first=(INIT, *cx.libraries.runs_first),
         thrown=cx.thrown,

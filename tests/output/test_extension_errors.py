@@ -461,3 +461,208 @@ def test_growing_past_the_memory_raises_memory_error_and_the_module_keeps_workin
     build_extension(GROWN, tmp_path)
     got = run_importing(GROWN_CALLS, tmp_path)
     assert (got.returncode, got.stdout) == (0, "MemoryError 3\nMemoryError 30\nMemoryError 3\n")
+
+
+FIELDS = """from dataclasses import dataclass
+from typing import Self
+
+from typethon import inout, own
+
+
+@dataclass
+class Place:
+    line: int
+    column: int
+
+
+class PatternError(ValueError):
+    def __init__(self, message: str, position: int) -> None:
+        super().__init__(f"{message} at {position}")
+        self.message: str = message
+        self.position: int = position
+
+    @property
+    def doubled(self) -> int:
+        return self.position * 2
+
+    def shown(self, mark: str = "^") -> str:
+        return " " * self.position + mark
+
+    def move(self: inout[Self], by: int) -> None:
+        self.position += by
+
+
+class GroupError(PatternError):
+    def __init__(self, group: str, place: own[Place]) -> None:
+        super().__init__("no group " + group, place.column)
+        self.group: str = group
+        self.place: Place = place
+
+    def __str__(self) -> str:
+        return f"{self.group}: line {self.place.line}"
+
+
+class QuietError(PatternError):
+    pass
+
+
+class UnitError(Exception):
+    def __init__(self, unit: str, known: own[list[str]]) -> None:
+        self.unit: str = unit
+        self.known: list[str] = known
+
+
+class CodeError(RuntimeError):
+    def __init__(self, code: int) -> None:
+        super().__init__(code)
+        self.code: int = code
+
+
+class PairError(LookupError):
+    def __init__(self, a: str, b: float) -> None:
+        super().__init__(a, b)
+        self.a: str = a
+
+
+class _Hidden(UnitError):
+    def __init__(self, unit: str) -> None:
+        super().__init__(unit, ["m", "s"])
+        self.depth: int = 3
+
+
+def fail(kind: str) -> int:
+    if kind == "pattern":
+        raise PatternError("bad group", 3)
+    if kind == "group":
+        raise GroupError("g", Place(2, 5))
+    if kind == "quiet":
+        raise QuietError("quiet", 1)
+    if kind == "unit":
+        raise UnitError("ft", ["m"])
+    if kind == "code":
+        raise CodeError(7)
+    if kind == "pair":
+        raise PairError("a'b", 1.5)
+    if kind == "hidden":
+        raise _Hidden("ft")
+    try:
+        raise PatternError("inside", 9)
+    except PatternError as e:
+        return e.position
+"""
+
+FIELD_CALLS = """import mod
+
+for kind in ("pattern", "group", "quiet", "unit", "code", "pair", "hidden", "none"):
+    try:
+        print(mod.fail(kind))
+    except Exception as e:
+        print(type(e).__name__, type(e).__mro__[1].__name__, repr(e.args), str(e), repr(e))
+        print(sorted((k, repr(v)) for k, v in vars(e).items()))
+        if isinstance(e, mod.PatternError):
+            print(e.message, e.position, e.doubled, [e.shown()], [e.shown(mark="!")])
+            e.move(2)
+            print(e.position, e.doubled, e.args)
+            e.position = 40
+            print(e.doubled)
+try:
+    mod.fail("group")
+except ValueError as e:
+    print(e.place, e.place.line, e.group)
+print(issubclass(mod.GroupError, mod.PatternError), issubclass(mod.UnitError, ValueError))
+
+made = mod.PatternError("made", position=4)
+print(made.message, made.position, made.args, made, made.shown("#"))
+print(mod.GroupError("h", mod.Place(1, 2)), mod.GroupError("h", mod.Place(1, 2)).args, mod.CodeError(3).args)
+print(mod.UnitError("x", ["y"]).args, mod.UnitError("x", ["y"]).known, mod.QuietError("q", 1).message)
+
+
+class Local(mod.PatternError):
+    def __init__(self):
+        super().__init__("local", 8)
+
+
+try:
+    raise Local()
+except mod.PatternError as e:
+    print(type(e).__name__, e, e.position, e.doubled)
+for call in (lambda: mod.PatternError("a"), lambda: mod.PatternError("a", 1, 2), lambda: mod.PatternError("a", at=1)):
+    try:
+        call()
+    except TypeError as e:
+        print("TypeError")
+"""
+
+
+def test_an_exception_reaches_python_with_its_fields_methods_args_and_text(tmp_path: Path) -> None:
+    got, want = both(tmp_path, FIELDS, FIELD_CALLS)
+    assert got == want
+
+
+PRIVATE_SHAPE = """from collections.abc import Callable
+
+
+class _Stop(Exception):
+    def __init__(self, reason: str, ends: Callable[[int], int]) -> None:
+        super().__init__(reason)
+        self.reason: str = reason
+        self.last: int = ends(1)
+
+
+def stop(n: int) -> int:
+    if n > 0:
+        raise _Stop("enough", lambda k: k + n)
+    return n
+"""
+
+
+def test_an_exception_python_cannot_name_brings_the_fields_that_cross(tmp_path: Path) -> None:
+    caller = """import mod
+
+print(mod.stop(0))
+try:
+    mod.stop(4)
+except Exception as e:
+    print(type(e).__name__, e, e.args, e.reason, e.last)
+"""
+    got, want = both(tmp_path, PRIVATE_SHAPE, caller)
+    assert got == want
+
+
+KEPT_FIELD = """from decimal import Decimal
+
+unit = "kg"
+
+
+class _Short(Exception):
+    def __init__(self, item: str, need: str) -> None:
+        super().__init__("short")
+        self.item: str = item
+        self.need: Decimal = Decimal(need)
+
+    def __str__(self) -> str:
+        return f"{self.item} needs {self.need} {unit}"
+
+
+def rename(name: str) -> None:
+    global unit
+    unit = name
+
+
+def order(item: str) -> int:
+    raise _Short(item, "2.50")
+"""
+
+
+def test_an_exception_with_a_field_that_stays_inside_keeps_the_text_its_class_gives(tmp_path: Path) -> None:
+    caller = """import mod
+
+for name in ("kg", "g"):
+    mod.rename(name)
+    try:
+        mod.order("salt")
+    except Exception as e:
+        print(type(e).__name__, e, e.item)
+"""
+    got, want = both(tmp_path, KEPT_FIELD, caller)
+    assert got == want

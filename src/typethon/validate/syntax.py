@@ -303,7 +303,7 @@ def validate(
     names: set[str] = set()
     drop_docstrings(tree)
     with errors.within():
-        module.thrown = lower_exception_classes(tree, libraries.exceptions)
+        module.thrown = lower_exception_classes(tree, libraries.exceptions, executable)
     for position, node in enumerate(tree.body):
         with errors.within():
             names |= top_level_item(node, module, tree, position)

@@ -25,9 +25,8 @@ LENT_READ_ONLY = (Kind.READ, Kind.CAPTURE)
 
 
 class Changing:
-    def __init__(self, body: Body, roots: Mapping[str, Roots], executable: bool) -> None:
+    def __init__(self, body: Body, roots: Mapping[str, Roots]) -> None:
         self.body, self.roots = body, roots
-        self.fixed = LENT_READ_ONLY if executable else (*LENT_READ_ONLY, Kind.GLOBAL)
         self.seen: set[Local] = set()
         self.writers: dict[Local, list[tuple[int, int | None]]] = {}
         for b, block in enumerate(body.blocks):
@@ -42,7 +41,7 @@ class Changing:
         while pending:
             local = pending.pop()
             decl = self.body.locals[local]
-            if local in self.seen or decl.ref is None or decl.kind in self.fixed:
+            if local in self.seen or decl.ref is None or decl.kind in LENT_READ_ONLY:
                 continue
             self.seen.add(local)
             self.body.locals[local] = replace(decl, ref=RefKind.MUT)

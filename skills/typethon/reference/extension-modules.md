@@ -67,9 +67,9 @@ if __name__ == "__main__":
 | `int` of 64 bits, `float`, `bool`, `str`, `bytes`, `None` | enums: pass `member.value` |
 | `list`, `dict`, `set`, `frozenset`, `tuple`, and `T \| None` and unions of what crosses | `Decimal`, `UUID`, dates: pass text |
 | `@dataclass` classes, classes with `__init__`, `NamedTuple` | classes with subclasses, generic functions and classes, `TypedDict`, `Any` |
-| exceptions, raised | functions, generators, coroutines, an exception as a value |
+| exceptions, raised, with their fields, properties and methods | functions, generators, coroutines, an exception as a value |
 | | `**kwargs`, positional-only parameters, a default built at each call such as a `default_factory` |
-| | abstract classes, classes that define `__repr__`, `__eq__`, `__len__` or another special method |
+| special methods: `len(b)`, `b[k]`, `for x in b`, `a + b`, `a == b`, `with b` | abstract classes, classes that define `__del__` |
 | | dataclasses with `eq=False`, `compare=False` or `repr=False` |
 
 Give a function that takes something else a name that starts with `_`, or leave it out of `__all__`. Python calls a plain
@@ -92,10 +92,9 @@ error[invalid-export]: `grow` cannot be called from Python: `xs` is inout list[i
 
 ## Inside a module
 
-- A module value is read-only (`readonly-global`), and `global` cannot give it a new value. Pass it as a parameter or keep it
-  in an object.
-- Not available: `input`, `sys.stdin`, `sys.stderr`, `sys.argv`, `sqlite3`, `httpx`, `requests`, `urllib.request`, `cache`,
-  `lru_cache`.
+- A function changes a module value it names in `global`, as in a program. A call that Python makes from inside another
+  call, such as from `sys.stdout.write`, raises `RuntimeError` when one of them changes a value the other uses.
+- Not available: `input`, `sys.stdin`, `sys.stderr`, `sys.argv`, `sqlite3`, `httpx`, `requests`, `urllib.request`.
 - `random` and `logging` keep their own state: `random.seed` in Python does not seed the module.
 - An exception reaches Python as its own class. An argument of a wrong type raises `TypeError`, and an `int` above 64 bits
   `OverflowError`. `sys.exit` raises `SystemExit`.

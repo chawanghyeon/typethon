@@ -1,15 +1,21 @@
 from typethon.codegen.exports import (
-    crossing,
+    Crossing,
+    ThrownClass,
     exported,
     exported_names,
     field_types,
     initializer,
     methods,
-    signature_types,
+    special_methods,
+    written_params,
 )
-from typethon.codegen.extension import dataclass_import, dataclass_source, record_sources, refined_header
+from typethon.codegen.extension import class_body, dataclass_import, dataclass_source, record_sources
+from typethon.codegen.python_values import refined_header
 from typethon.middle.program import Func, Param, ParamKind, Program, shown_params
-from typethon.middle.types import ClassT, DictT, ListT, diverges, show
+from typethon.middle.special import RETURNS_SELF
+from typethon.middle.types import ClassT, DictT, IterT, ListT, Type, diverges, show
+
+EXIT = "self, exc_type: object, exc_value: object, traceback: object"
 
 
 def parameter(p: Param) -> str:
@@ -34,39 +40,90 @@ def signature(func: Func, indent: str) -> str:
     return f"{decorator}{indent}def {func.name.rpartition('.')[2]}({', '.join(params)}) -> {ret}: ..."
 
 
+def special_signature(func: Func) -> str:
+    owner, _, name = func.name.rpartition(".")
+    if name == "__eq__":
+        return "    def __eq__(self, other: object) -> bool: ..."
+    if name == "__exit__":
+        return f"    def __exit__({EXIT}) -> None: ..."
+    if RETURNS_SELF in vars(func.node):
+        return f"    def {name}(self) -> {owner}: ..."
+    return signature(func, "    ")
+
+
 def init_signature(func: Func) -> str:
-    return f"    def __init__({', '.join(['self', *parameters(func.params)])}) -> None: ..."
+    return f"    def __init__({', '.join(['self', *parameters(written_params(func))])}) -> None: ..."
+
+
+def calls(init: Func | None, special: list[Func], plain: list[Func]) -> list[str]:
+    first = [init_signature(init)] if init else []
+    return [*first, *map(special_signature, special), *(signature(f, "    ") for f in plain)]
 
 
 def class_stub(prog: Program, t: ClassT) -> str:
-    init = initializer(prog, t)
-    calls = [*([init_signature(init)] if init else []), *(signature(f, "    ") for f in methods(prog, t))]
-    return dataclass_source(prog, t, lambda _: "...", calls)
+    special = list(special_methods(prog, t).values())
+    return dataclass_source(prog, t, lambda _: "...", calls(initializer(prog, t), special, methods(prog, t)))
 
 
-def exception_stubs(prog: Program) -> list[str]:
+def exception_body(thrown: ThrownClass) -> list[str]:
+    fields = [f"    {name}: {show(t)}" for name, t in thrown.fields.items()]
+    special = [f for f in thrown.methods if f.name.rpartition(".")[2].startswith("__")]
+    plain = [f for f in thrown.methods if f not in special]
+    return class_body(fields, calls(thrown.init, special, plain))
+
+
+def shown_exceptions(prog: Program) -> list[str]:
     wanted = set(exported_names(prog, list(prog.exceptions)))
     for name in reversed(prog.exceptions):
         if name in wanted and prog.exceptions[name] in prog.exceptions:
             wanted.add(prog.exceptions[name])
-    return [f"class {name}({base}): ..." for name, base in prog.exceptions.items() if name in wanted]
+    return [name for name in prog.exceptions if name in wanted]
+
+
+def exception_stubs(prog: Program, thrown: dict[str, ThrownClass]) -> list[str]:
+    bodies = {name: exception_body(thrown[name]) if name in thrown else [] for name in shown_exceptions(prog)}
+    return [
+        "\n".join([f"class {name}({prog.exceptions[name]}):{'' if body else ' ...'}", *body])
+        for name, body in bodies.items()
+    ]
+
+
+def shown_thrown(prog: Program, crossing: Crossing) -> list[ThrownClass]:
+    return [crossing.thrown[name] for name in shown_exceptions(prog) if name in crossing.thrown]
+
+
+def imports(prog: Program, crossing: Crossing, called: list[Func], records: list[str]) -> list[str]:
+    fields = [t for thrown in shown_thrown(prog, crossing) for t in thrown.fields.values()]
+    items = [f.ret.item for f in called if isinstance(f.ret, IterT)]
+    taken: list[Type] = [*(p.type for f in called for p in f.params), *(f.ret for f in called), *items]
+    iterators = ["from collections.abc import Iterator"] if items else []
+    return [
+        *iterators,
+        *dataclass_import(prog, crossing.classes),
+        *(["from typing import NamedTuple"] if records else []),
+        *(["from typing import NoReturn"] if any(diverges(f.ret) for f in called) else []),
+        *refined_header([*crossing.types, *taken, *field_types(prog, crossing.classes), *fields]),
+    ]
+
+
+def reached_functions(prog: Program, crossing: Crossing, classes: list[ClassT]) -> list[Func]:
+    of_classes = [f for t in classes for f in [*methods(prog, t), *special_methods(prog, t).values()]]
+    thrown = shown_thrown(prog, crossing)
+    built = [t.init for t in thrown if t.init is not None]
+    return [*of_classes, *built, *(f for t in thrown for f in t.methods)]
 
 
 def stub_source(prog: Program) -> str:
     funcs = exported(prog)
-    reached = crossing(prog, funcs)
-    classes = [ClassT(name) for name in prog.class_order if ClassT(name) in reached]
+    crossing = Crossing(prog, funcs)
+    classes = [ClassT(name) for name in prog.class_order if ClassT(name) in crossing.types]
     public = set(exported_names(prog, list(prog.records)))
-    records = [n for n, (t, _) in prog.records.items() if n in public or t in reached]
-    imports = dataclass_import(prog, classes)
-    imports += ["from typing import NamedTuple"] if records else []
-    members = [f for t in classes for f in methods(prog, t)]
-    imports += ["from typing import NoReturn"] if any(diverges(f.ret) for f in [*funcs, *members]) else []
-    imports += refined_header([*reached, *signature_types([*funcs, *members]), *field_types(prog, classes)])
-    blocks = ["\n".join(imports)] if imports else []
+    records = [n for n, (t, _) in prog.records.items() if n in public or t in crossing.types]
+    header = imports(prog, crossing, [*funcs, *reached_functions(prog, crossing, classes)], records)
+    blocks = ["\n".join(header)] if header else []
     if prog.exports is not None:
         blocks.append("__all__ = [" + ", ".join(f'"{name}"' for name in prog.exports) + "]")
-    blocks += exception_stubs(prog)
+    blocks += exception_stubs(prog, crossing.thrown)
     blocks += [
         source
         for name, source in zip(prog.records, record_sources(prog, lambda _: "..."), strict=True)

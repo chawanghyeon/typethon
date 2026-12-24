@@ -1,8 +1,8 @@
-error[readonly-global]: `PRIMES` is a module-level value built once before `main()` runs and is read-only, so it cannot be changed
+error[readonly-global]: `grown` changes the module value `PRIMES`
  --> module_global_alias_changed.py:5:12
   |
 5 |     more = PRIMES
   |            ^^^^^^
-  = help: pass `PRIMES` to the function as an `inout[...]` parameter, or keep it in an object
+  = help: declare `global PRIMES` in it (safe fix)
 
 1 error

@@ -1,0 +1,15 @@
+error[readonly-global]: `put` changes the module value `STOCK`
+ --> module_value_undeclared.py:6:5
+  |
+6 |     STOCK[name] = 1
+  |     ^^^^^^^^^^^
+  = help: declare `global STOCK` in it (safe fix)
+
+error[readonly-global]: `count` changes the module value `STOCK`
+  --> module_value_undeclared.py:12:5
+   |
+12 |     STOCK["count"] = added
+   |     ^^^^^^^^^^^^^^
+   = help: declare `global STOCK` in it (safe fix)
+
+2 errors

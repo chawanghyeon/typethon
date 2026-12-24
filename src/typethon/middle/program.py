@@ -810,7 +810,6 @@ class Program:
     raises: dict[ast.Raise, tuple[str, ast.expr | None]]
     catches: dict[ast.ExceptHandler, tuple[str, ...]]
     exports: list[str] | None
-    executable: bool
     exceptions: Exceptions = field(default_factory=lambda: Exceptions({}))
     runs_first: tuple[str, ...] = (INIT,)
     thrown: dict[ast.Raise, str] = field(default_factory=dict)
@@ -819,6 +818,7 @@ class Program:
     views: dict[ast.expr, OptT | DynT | UnionT | FnT] = field(default_factory=dict)
     lookups: set[ast.expr] = field(default_factory=set)
     boxings: set[tuple[str, str]] = field(default_factory=set)
+    walked: dict[str, str] = field(default_factory=dict)
     enums: dict[str, Enumeration] = field(default_factory=dict)
     members: dict[ast.Attribute, int] = field(default_factory=dict)
     records: dict[str, tuple[NamedT, list[ast.expr | None]]] = field(default_factory=dict)
