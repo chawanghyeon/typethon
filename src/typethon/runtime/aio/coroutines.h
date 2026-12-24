@@ -347,6 +347,6 @@ static void tt_run_end(tt_handle *h) {
     }
     tt_loop_run(&h->task);
     if (!tt_unwinding && h->task.state == TT_TASK_CANCELLED) {
-        tt_raise(TT_CANCELLED_ERROR, tt_stop_signal == SIGINT ? "KeyboardInterrupt" : "", 0);
+        tt_raise(tt_stop_signal == SIGINT ? TT_KEYBOARD_INTERRUPT : TT_CANCELLED_ERROR, "", 0);
     }
 }

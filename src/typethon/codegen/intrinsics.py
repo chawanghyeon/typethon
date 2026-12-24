@@ -465,6 +465,7 @@ INTRINSICS: dict[Intrinsic, Render] = {
     **{i: partial(by_receiver, TEMPLATES[i]) for i in TEXT_OR_BYTES},
     **ASYNC_INTRINSICS,
     **{intrinsic: partial(convert, intrinsic) for intrinsic, *_ in CONVERSIONS},
+    Intrinsic.INTERRUPT: lambda types, args, line: f"tt_poll_interrupt({line})",
     Intrinsic.LEN: length,
     Intrinsic.COUNTED: counted,
     Intrinsic.NONEMPTY: nonempty,

@@ -181,7 +181,7 @@ static void tt_time_sleep(double secs, int line) {
         return;
     }
     struct timespec ts = {(time_t)secs, (long)((secs - (double)(time_t)secs) * 1e9)};
-    while (nanosleep(&ts, &ts) != 0 && errno == EINTR) continue;
+    while (!tt_interrupted(line) && nanosleep(&ts, &ts) != 0 && errno == EINTR) continue;
 }
 
 static tt_str tt_time_format(tt_str *format, const struct tm *parts, int line) {

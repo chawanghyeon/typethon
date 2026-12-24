@@ -2,6 +2,7 @@ import ast
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
+from functools import cached_property
 from typing import TypeGuard
 
 from typethon.diagnostics.errors import Fix, Note, Span
@@ -164,6 +165,7 @@ class Intrinsic(Enum):
     SWAP = "swap"
     LEN = "len"
     COUNTED = "counted"
+    INTERRUPT = "interrupt"
     ENUM_OF = "enum_of"
     ENUM_NAME = "enum_name"
     ENUM_VALUE = "enum_value"
@@ -887,6 +889,10 @@ class Program:
     causes: dict[ast.Raise, ast.expr | None] = field(default_factory=dict)
     silent: dict[str, Fix] = field(default_factory=dict)
     class_rules: Mapping[str, ClassRules] = field(default_factory=dict)
+
+    @cached_property
+    def interruptible(self) -> bool:
+        return any({"KeyboardInterrupt", "BaseException"} & {*names} for names in self.catches.values())
 
     def coroutine_cycles(self) -> set[str]:
         graph = {

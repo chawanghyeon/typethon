@@ -1,8 +1,8 @@
-error[invalid-raise]: `KeyboardInterrupt` is not an exception typethon knows
+error[invalid-raise]: `GeneratorExit` is not an exception typethon knows
  --> try_unknown_exception.py:4:12
   |
-4 |     except KeyboardInterrupt:
-  |            ^^^^^^^^^^^^^^^^^
-  = help: use one of Exception, ArithmeticError, ZeroDivisionError, OverflowError, LookupError, IndexError, KeyError, ValueError, TypeError, AssertionError, RuntimeError, NotImplementedError, RecursionError, MemoryError, StopIteration, StopAsyncIteration, UnicodeError, UnicodeDecodeError, UnicodeEncodeError, EOFError, ImportError, OSError, FileNotFoundError, FileExistsError, PermissionError, IsADirectoryError, NotADirectoryError, ConnectionError, BrokenPipeError, ConnectionAbortedError, ConnectionRefusedError, ConnectionResetError, ProcessLookupError, CancelledError, SystemExit, TimeoutError, DecimalException, InvalidOperation, DivisionByZero, Overflow, AttributeError, JSONDecodeError, ZoneInfoNotFoundError, SyntaxError, Warning, UserWarning, DeprecationWarning, PendingDeprecationWarning, RuntimeWarning, SyntaxWarning, FutureWarning, ImportWarning, UnicodeWarning, BytesWarning, ResourceWarning, EncodingWarning, BaseExceptionGroup, ExceptionGroup or an exception class
+4 |     except GeneratorExit:
+  |            ^^^^^^^^^^^^^
+  = help: use one of BaseException, Exception, ArithmeticError, ZeroDivisionError, OverflowError, LookupError, IndexError, KeyError, ValueError, TypeError, AssertionError, RuntimeError, NotImplementedError, RecursionError, MemoryError, StopIteration, StopAsyncIteration, UnicodeError, UnicodeDecodeError, UnicodeEncodeError, EOFError, ImportError, OSError, FileNotFoundError, FileExistsError, PermissionError, IsADirectoryError, NotADirectoryError, ConnectionError, BrokenPipeError, ConnectionAbortedError, ConnectionRefusedError, ConnectionResetError, ProcessLookupError, CancelledError, SystemExit, KeyboardInterrupt, TimeoutError, DecimalException, InvalidOperation, DivisionByZero, Overflow, AttributeError, JSONDecodeError, ZoneInfoNotFoundError, SyntaxError, Warning, UserWarning, DeprecationWarning, PendingDeprecationWarning, RuntimeWarning, SyntaxWarning, FutureWarning, ImportWarning, UnicodeWarning, BytesWarning, ResourceWarning, EncodingWarning, BaseExceptionGroup, ExceptionGroup or an exception class
 
 1 error

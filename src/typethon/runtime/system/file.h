@@ -264,10 +264,20 @@ static bool tt_file_load(tt_file *f, int line) {
     return true;
 }
 
-static int tt_stdin_getc(void) {
+static int tt_stdin_byte(int line) {
     int c = getc(stdin);
+    while (c == EOF && ferror(stdin) && errno == EINTR && !tt_interrupted(line)) {
+        clearerr(stdin);
+        c = getc(stdin);
+    }
+    if (c == EOF && tt_unwinding) clearerr(stdin);
+    return c;
+}
+
+static int tt_stdin_getc(int line) {
+    int c = tt_stdin_byte(line);
     if (c != '\r') return c;
-    int next = getc(stdin);
+    int next = tt_stdin_byte(line);
     if (next != '\n' && next != EOF) ungetc(next, stdin);
     return '\n';
 }
@@ -276,7 +286,7 @@ static tt_str tt_stdin_text(bool whole, int64_t most, int line) {
     tt_text t = {0};
     int follow = 0;
     for (int64_t n = 0; n != most;) {
-        int c = tt_stdin_getc();
+        int c = tt_stdin_getc(line);
         if (c == EOF) break;
         char byte = (char)c;
         tt_text_put(&t, &byte, 1);
@@ -284,15 +294,15 @@ static tt_str tt_stdin_text(bool whole, int64_t most, int line) {
         follow = follow ? follow - 1 : c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
         n += follow == 0;
     }
-    if (tt_decodes(t.ptr, (int64_t)t.len, line)) return tt_text_str(&t);
+    if (!tt_unwinding && tt_decodes(t.ptr, (int64_t)t.len, line)) return tt_text_str(&t);
     tt_free(t.ptr);
     return tt_no_str();
 }
 
-static tt_bytes tt_stdin_bytes(bool whole, int64_t most) {
+static tt_bytes tt_stdin_bytes(bool whole, int64_t most, int line) {
     tt_text t = {0};
     for (int64_t n = 0; n != most; n++) {
-        int c = getc(stdin);
+        int c = tt_stdin_byte(line);
         if (c == EOF) break;
         char byte = (char)c;
         tt_text_put(&t, &byte, 1);
@@ -321,7 +331,7 @@ static int64_t tt_file_span(tt_file *f, int64_t n, int64_t most) {
 static tt_str tt_file_take(tt_file *f, bool whole, int64_t most, int line) {
     if (!tt_file_ready(f, whole ? "read of closed file" : "readline of closed file", line)) return tt_no_str();
     if (most < 0) most = -1;
-    if (f->kind == TT_FILE_STDIN) return f->binary ? tt_stdin_bytes(whole, most) : tt_stdin_text(whole, most, line);
+    if (f->kind == TT_FILE_STDIN) return f->binary ? tt_stdin_bytes(whole, most, line) : tt_stdin_text(whole, most, line);
     char *at = f->data + f->pos, *end = whole ? NULL : memchr(at, '\n', (size_t)(f->len - f->pos));
     int64_t n = tt_file_span(f, end ? end - at + 1 : f->len - f->pos, most);
     f->pos += n;

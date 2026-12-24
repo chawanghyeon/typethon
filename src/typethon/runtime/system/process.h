@@ -175,6 +175,7 @@ static void tt_proc_pump(tt_proc_pipes *p, tt_bytes *input, double deadline) {
         int ready = poll(fds, 3, tt_proc_millis(deadline));
         if (ready == 0) tt_proc_state = 1;
         if (ready == 0 || (ready < 0 && errno != EINTR)) return;
+        if (tt_interrupts) return;
         if (ready < 0) continue;
         if (fds[0].revents) tt_proc_write_some(&p->in[1], input, &sent);
         for (int i = 0; i < 2; i++)
@@ -184,17 +185,27 @@ static void tt_proc_pump(tt_proc_pipes *p, tt_bytes *input, double deadline) {
 
 static int tt_proc_code(int status) { return WIFSIGNALED(status) ? -WTERMSIG(status) : WEXITSTATUS(status); }
 
+static bool tt_proc_left(pid_t pid, int *status) {
+    for (int i = 0; i < 125; i++) {
+        if (waitpid(pid, status, WNOHANG) != 0) return true;
+        nanosleep(&(struct timespec){0, 2000000}, NULL);
+    }
+    kill(pid, SIGKILL);
+    return false;
+}
+
 static int tt_proc_wait(pid_t pid, double deadline) {
     int status = 0;
     bool done = false;
-    while (!done && !tt_proc_state && deadline >= 0) {
+    while (!done && !tt_proc_state && !tt_interrupts && deadline >= 0) {
         done = waitpid(pid, &status, WNOHANG) != 0;
         if (!done && tt_proc_now() >= deadline) tt_proc_state = 1;
         if (!done && !tt_proc_state) nanosleep(&(struct timespec){0, 2000000}, NULL);
     }
     if (!done) {
         if (tt_proc_state) kill(pid, SIGKILL);
-        while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+        do done = tt_interrupts && tt_proc_left(pid, &status);
+        while (!done && waitpid(pid, &status, 0) < 0 && errno == EINTR);
     }
     return tt_proc_code(status);
 }
@@ -280,7 +291,13 @@ static int64_t tt_fs_proc_run(
     tt_proc_err = (tt_text){0};
     tt_proc_state = 0;
     pid_t pid = tt_proc_launch(&p, &order, line);
-    return pid < 0 ? 0 : tt_proc_supervise(&p, pid, input, timeout);
+    int64_t code = pid < 0 ? 0 : tt_proc_supervise(&p, pid, input, timeout);
+    if (tt_interrupted(line)) {
+        tt_free(tt_proc_out.ptr);
+        tt_free(tt_proc_err.ptr);
+        tt_proc_out = tt_proc_err = (tt_text){0};
+    }
+    return code;
 }
 
 static int64_t tt_fs_proc_state(int line) {

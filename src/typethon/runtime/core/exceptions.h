@@ -2,6 +2,7 @@ typedef enum {
     TT_ARITHMETIC_ERROR,
     TT_ASSERTION_ERROR,
     TT_ATTRIBUTE_ERROR,
+    TT_BASE_EXCEPTION,
     TT_BROKEN_PIPE_ERROR,
     TT_CONNECTION_ABORTED_ERROR,
     TT_CONNECTION_ERROR,
@@ -17,6 +18,7 @@ typedef enum {
     TT_INDEX_ERROR,
     TT_IS_A_DIRECTORY_ERROR,
     TT_KEY_ERROR,
+    TT_KEYBOARD_INTERRUPT,
     TT_LOOKUP_ERROR,
     TT_MEMORY_ERROR,
     TT_NOT_A_DIRECTORY_ERROR,
@@ -514,9 +516,20 @@ static _Noreturn void tt_system_exit(void) {
     exit(code);
 }
 
+static _Noreturn void tt_interrupt_exit(void) {
+    tt_out_flush();
+    fflush(stdout);
+    fputs("KeyboardInterrupt\n", stderr);
+    fflush(stderr);
+    signal(SIGINT, SIG_DFL);
+    raise(SIGINT);
+    exit(130);
+}
+
 static void tt_report(void) {
     tt_settle_raised();
     tt_unwinding = false;
     if (tt_raised.error == TT_SYSTEM_EXIT) tt_system_exit();
+    if (tt_raised.error == TT_KEYBOARD_INTERRUPT) tt_interrupt_exit();
     tt_panic_str(tt_raised.text, tt_raised.line);
 }

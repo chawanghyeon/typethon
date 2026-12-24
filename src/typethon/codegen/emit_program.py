@@ -85,7 +85,8 @@ def main_function(prog: Program, bodies: list[Body], libraries: Libraries) -> li
     derived = {c.callee.name for c in calls_of(bodies) if isinstance(c.callee, DerivedFn)}
     first = [call for name, call in libraries.main_calls.items() if name in derived]
     main = MAIN.replace("PARAMETERS", "int argc, char **argv" if first else "void")
-    return [main.replace("RUN", "\n    ".join([*first, run_main(prog, libraries)]))]
+    listens = ["tt_interrupts_on();"] if prog.interruptible else []
+    return [main.replace("RUN", "\n    ".join([*first, *listens, run_main(prog, libraries)]))]
 
 
 def module_values(init: Body | None) -> list[str]:

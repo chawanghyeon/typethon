@@ -65,6 +65,8 @@ def loop_body(b: BodyBuilder, s: ast.For | ast.While, head: LoopHead, enter: Cal
     loop = Loop()
     b.loops.append(loop)
     start = b.current = b.new_block()
+    if b.prog.interruptible and s.lineno > 0:
+        b.emit_call(Intrinsic.INTERRUPT, [], None, None, span_of(s))
     enter()
     build_block(b, s.body)
     b.loops.pop()

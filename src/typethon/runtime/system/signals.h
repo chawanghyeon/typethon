@@ -11,4 +11,5 @@ static void tt_signal_set(int64_t sig, bool ignored, int line) {
 
 static void tt_signal_raise(int64_t sig, int line) {
     if (raise((int)sig) != 0) tt_raise_os(EINVAL, NULL, line);
+    else tt_interrupted(line);
 }

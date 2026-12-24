@@ -66,6 +66,34 @@ static void tt_runtime_init(char *stack_top) {
     sigaction(SIGBUS, &on_fault, &tt_old_faults[1]);
 }
 
+static volatile sig_atomic_t tt_interrupts;
+
+static void tt_on_interrupt(int sig) {
+    if (tt_interrupts) {
+        signal(sig, SIG_DFL);
+        raise(sig);
+    }
+    tt_interrupts = 1;
+}
+
+static void tt_interrupts_on(void) {
+    struct sigaction taken = {.sa_handler = tt_on_interrupt}, old;
+    sigemptyset(&taken.sa_mask);
+    sigaction(SIGINT, NULL, &old);
+    if (old.sa_handler != SIG_IGN) sigaction(SIGINT, &taken, NULL);
+}
+
+static bool tt_interrupted(int line) {
+    if (!tt_interrupts || tt_unwinding) return false;
+    tt_interrupts = 0;
+    tt_raise(TT_KEYBOARD_INTERRUPT, "", line);
+    return true;
+}
+
+static inline void tt_poll_interrupt(int line) {
+    if (__builtin_expect(tt_interrupts != 0, 0)) tt_interrupted(line);
+}
+
 static bool tt_no_memory(int line) {
     tt_raise(TT_MEMORY_ERROR, "out of memory", line);
     return false;

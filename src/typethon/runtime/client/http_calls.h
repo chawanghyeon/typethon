@@ -118,15 +118,15 @@ static int64_t tt_net_start(int64_t client, tt_str *method, tt_str *url, tt_str 
 }
 
 static void tt_net_run(int64_t handle, int line) {
-    (void)line;
     tt_net_req *r = tt_net_of(handle);
-    for (;;) {
+    while (!tt_interrupted(line)) {
         int want = tt_net_advance(r);
         if (want == TT_NET_DONE) return;
         struct pollfd probe = {tt_net_fd(r), want == TT_NET_WRITE ? POLLOUT : POLLIN, 0};
         int ms = r->timeout < 0 ? -1 : r->timeout > 86400 ? 86400000 : (int)(r->timeout * 1000);
         int ready = poll(&probe, 1, ms);
-        while (ready < 0 && errno == EINTR) ready = poll(&probe, 1, ms);
+        while (ready < 0 && errno == EINTR && !tt_interrupts) ready = poll(&probe, 1, ms);
+        if (tt_interrupted(line)) return;
         if (ready < 0) tt_net_fail_errno(r, TT_NE_READ, errno);
         if (ready == 0) tt_net_expired(r);
     }

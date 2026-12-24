@@ -12,6 +12,7 @@ static PyObject **const tt_py_errors[] = {
     [TT_ARITHMETIC_ERROR] = &PyExc_ArithmeticError,
     [TT_ASSERTION_ERROR] = &PyExc_AssertionError,
     [TT_ATTRIBUTE_ERROR] = &PyExc_AttributeError,
+    [TT_BASE_EXCEPTION] = &PyExc_BaseException,
     [TT_BROKEN_PIPE_ERROR] = &PyExc_BrokenPipeError,
     [TT_CONNECTION_ABORTED_ERROR] = &PyExc_ConnectionAbortedError,
     [TT_CONNECTION_ERROR] = &PyExc_ConnectionError,
@@ -26,6 +27,7 @@ static PyObject **const tt_py_errors[] = {
     [TT_GENERATOR_EXIT] = &PyExc_GeneratorExit,
     [TT_INDEX_ERROR] = &PyExc_IndexError,
     [TT_IS_A_DIRECTORY_ERROR] = &PyExc_IsADirectoryError,
+    [TT_KEYBOARD_INTERRUPT] = &PyExc_KeyboardInterrupt,
     [TT_KEY_ERROR] = &PyExc_KeyError,
     [TT_LOOKUP_ERROR] = &PyExc_LookupError,
     [TT_MEMORY_ERROR] = &PyExc_MemoryError,
@@ -161,7 +163,7 @@ static tt_error tt_py_code(PyObject *value) {
     PyObject *mro = Py_TYPE(value)->tp_mro;
     for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(mro); i++) {
         PyObject *type = PyTuple_GET_ITEM(mro, i);
-        if (type == PyExc_BaseException || type == PyExc_GeneratorExit) break;
+        if (type == PyExc_GeneratorExit) break;
         tt_error code = tt_py_code_of(type);
         if (code != TT_PYTHON_ERROR) return code;
     }

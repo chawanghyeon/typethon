@@ -1,7 +1,7 @@
-error[invalid-class-definition]: `KeyboardInterrupt` is neither a class defined above `E` nor an exception of typethon
+error[invalid-class-definition]: `GeneratorExit` is neither a class defined above `E` nor an exception of typethon
  --> exception_unknown_base.py:1:9
   |
-1 | class E(KeyboardInterrupt):
-  |         ^^^^^^^^^^^^^^^^^
+1 | class E(GeneratorExit):
+  |         ^^^^^^^^^^^^^
 
 1 error

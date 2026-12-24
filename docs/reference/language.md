@@ -291,6 +291,9 @@ if __name__ == "__main__":
   group that matches, and raises the rest again. A group has `message` and `exceptions`, and `split`, `subgroup` and
   `derive`, where `split` and `subgroup` take exception classes and not a function. A class cannot extend
   `ExceptionGroup`.
+- `except KeyboardInterrupt` and `except BaseException` catch Ctrl-C: in a loop, and while `time.sleep`, `input`, a read
+  of standard input, `subprocess.run`, an HTTP request or `asyncio.run` waits. A program that writes neither ends at
+  Ctrl-C without running its `finally`, unless `asyncio.run` waits. An extension module leaves Ctrl-C to Python.
 - Refused: a bare `except:` (write `except Exception:`), `return`, `break` or `continue` that leaves a `finally` or an
   `except*` clause, and `traceback`.
 

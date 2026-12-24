@@ -1,4 +1,4 @@
-class E(KeyboardInterrupt):
+class E(GeneratorExit):
     pass
 
 

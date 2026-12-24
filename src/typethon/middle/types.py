@@ -887,6 +887,7 @@ def printable(t: Type) -> bool:
 
 
 EXCEPTIONS: Mapping[str, tuple[str, ...]] = {
+    "BaseException": (),
     "Exception": ("BaseException",),
     "ArithmeticError": ("Exception",),
     "ZeroDivisionError": ("ArithmeticError",),
@@ -922,6 +923,7 @@ EXCEPTIONS: Mapping[str, tuple[str, ...]] = {
     "ProcessLookupError": ("OSError",),
     "CancelledError": ("BaseException",),
     "SystemExit": ("BaseException",),
+    "KeyboardInterrupt": ("BaseException",),
     "TimeoutError": ("OSError",),
     "AttributeError": ("Exception",),
     "Warning": ("Exception",),
