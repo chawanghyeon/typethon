@@ -65,7 +65,8 @@ def validate_class_constants(node: ast.ClassDef, module: Module) -> None:
     for _, item, name, value in attributes_of(node):
         if name in taken:
             raise error_at(item, Code.NAME_CONFLICT, f"`{node.name}` already has `{name}`")
-        validate_constant_value(value, known, "a class constant", "constants defined earlier", module.enums)
+        if (node.name, name) not in module.shared:
+            validate_constant_value(value, known, "a class constant", "constants defined earlier", module.enums)
         known.add(name)
         taken.add(name)
 

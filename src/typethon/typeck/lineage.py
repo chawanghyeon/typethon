@@ -17,6 +17,7 @@ from typethon.middle.types import (
     present,
     runtime_lineage,
 )
+from typethon.syntax.contracts import lends_unwritten
 from typethon.typeck.state import ClassInstance, FnCtxt
 
 PENDING = Prim("the type its calls pass")
@@ -79,7 +80,8 @@ def conforming(cx: FnCtxt, base: str) -> set[str]:
 def can_lend(cx: FnCtxt, name: str, node: ast.AST) -> bool:
     exports = cx.module.exports
     unlisted = exports is not None and "." not in name and name not in exports
-    return cx.module.executable or inside_library(node) or not public(name) or unlisted
+    unwritten = isinstance(node, ast.FunctionDef) and lends_unwritten(node)
+    return cx.module.executable or unwritten or inside_library(node) or not public(name) or unlisted
 
 
 def from_library(cx: FnCtxt, func: Func) -> bool:

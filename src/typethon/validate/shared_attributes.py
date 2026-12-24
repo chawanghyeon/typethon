@@ -4,11 +4,13 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.syntax.astutil import placed
 from typethon.syntax.declarations import decorated_by, definition_names
+from typethon.syntax.expressions import named
 from typethon.syntax.names import read_names, untaken
-from typethon.syntax.new_nodes import declaring
-from typethon.syntax.statements import is_docstring
+from typethon.syntax.new_nodes import declaring, loaded
+from typethon.syntax.statements import assigned_value, is_docstring
+from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import Transformer, copied, own_nodes, walk
-from typethon.validate.class_shape import attribute_wrapper, attributes_of, based_on
+from typethon.validate.class_shape import attribute_wrapper, attributes_of, based_on, is_enum
 from typethon.validate.nested_classes import hoist_nested_classes
 
 Shared = dict[tuple[str, str], str]
@@ -69,10 +71,44 @@ class Reassigned(Transformer):
         return placed(ast.Name(name, ast.Store()), node)
 
 
-def declared_value(item: ast.stmt, var: str, at: ast.AST) -> ast.stmt:
-    assert isinstance(item, ast.Assign | ast.AnnAssign)
-    value = copied(item.value)
-    assert value is not None
+COMPUTED = (
+    ast.Call,
+    ast.List,
+    ast.Dict,
+    ast.Set,
+    ast.ListComp,
+    ast.DictComp,
+    ast.SetComp,
+    ast.Subscript,
+)
+
+
+def computes(value: ast.expr) -> bool:
+    if isinstance(value, ast.Call) and named(value.func, ("frozenset", "auto", "field")):
+        return False
+    return isinstance(value, COMPUTED) or any(isinstance(part, COMPUTED) for part in walk(value))
+
+
+def plain_class(node: ast.ClassDef) -> bool:
+    kept = all(isinstance(b, ast.Name) for b in node.bases) and not node.keywords and not node.decorator_list
+    return kept and not is_enum(node)
+
+
+def computed_attributes(tree: ast.Module, classes: dict[str, dict[str, ast.stmt]]) -> list[tuple[str, str]]:
+    held = {node.name: classes[node.name] for node in tree.body if isinstance(node, ast.ClassDef) and plain_class(node)}
+    return [(owner, name) for owner, items in held.items() for name in computed_names(items)]
+
+
+def computed_names(items: dict[str, ast.stmt]) -> list[str]:
+    found: list[str] = []
+    for name, item in items.items():
+        value = assigned_value(item)
+        if value is not None and (computes(value) or any(named(part, found) for part in walk(value))):
+            found.append(name)
+    return found
+
+
+def declared_value(item: ast.stmt, var: str, value: ast.expr, at: ast.AST) -> ast.stmt:
     wrapped = item.annotation if isinstance(item, ast.AnnAssign) else None
     return declaring(var, wrapped.slice if isinstance(wrapped, ast.Subscript) else None, value, at)
 
@@ -94,11 +130,24 @@ def insert_globals(tree: ast.Module, declared: dict[int, list[str]]) -> None:
             scope.body.insert(at, placed(ast.Global(declared[id(scope)]), scope.body[at]))
 
 
+def class_values(owner: str, items: dict[str, ast.stmt], shared: Shared) -> list[ast.stmt]:
+    known: dict[str, ast.expr] = {}
+    made: list[ast.stmt] = []
+    for name, item in items.items():
+        var, value = shared.get((owner, name)), assigned_value(item)
+        assert value is not None
+        given = Replaced(known).visit(copied(value))
+        if var is not None:
+            made.append(declared_value(item, var, given, item))
+        known[name] = given if var is None else loaded(var, item)
+    return made
+
+
 def insert_values(tree: ast.Module, classes: dict[str, dict[str, ast.stmt]], shared: Shared) -> None:
     body: list[ast.stmt] = []
     for node in tree.body:
         if isinstance(node, ast.ClassDef):
-            body += [declared_value(classes[o][a], v, node) for (o, a), v in shared.items() if o == node.name]
+            body += class_values(node.name, classes[node.name], shared)
         body.append(node)
     tree.body = body
 
@@ -121,6 +170,8 @@ def share_assigned_attributes(tree: ast.Module, errors: Diagnostics) -> Shared:
             names[id(node)] = var
             if var not in declared.setdefault(id(scope), []):
                 declared[id(scope)].append(var)
+    for owner, attr in computed_attributes(tree, classes):
+        shared.setdefault((owner, attr), untaken(f"{owner}__{attr}", taken))
     if not shared:
         return {}
     Reassigned(names).visit(tree)

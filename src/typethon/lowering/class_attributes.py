@@ -7,12 +7,14 @@ from typethon.lowering.inherit import built_fields
 from typethon.resolve.consteval import fold
 from typethon.resolve.resolve import defined_before, inline_value, resolve_constants
 from typethon.syntax.astutil import placed
+from typethon.syntax.contracts import lend_unwritten
 from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import named
 from typethon.syntax.new_nodes import loaded, whole, with_return
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import attributes_of, base_name, class_bases, initializer, is_field, methods_of
 from typethon.validate.module import Module
+from typethon.validate.shared_attributes import computes
 
 CONSTANT_ASSIGNED = "`{name}` is a class constant, and no code assigns it"
 GETTER = "@property\ndef name(self) -> None:\n    return None"
@@ -44,6 +46,12 @@ def getter(name: str, value: ast.expr, annotation: ast.expr, item: ast.stmt) -> 
     node.name, node.returns = name, annotation
     placed(node.body[0], value)
     return node
+
+
+def lending_getter(name: str, shared: str, item: ast.stmt) -> ast.FunctionDef:
+    made = getter(name, loaded(shared, item), placed(ast.Constant(None), item), item)
+    lend_unwritten(made)
+    return made
 
 
 def own_uses(cls: ast.ClassDef) -> dict[str, str]:
@@ -86,11 +94,15 @@ def lower_class(cls: ast.ClassDef, module: Module, known: dict[str, Attributes],
         with errors.within():
             if name in base.uses:
                 raise conflict(item, cls.name, name, base.uses[name])
+            shared = module.shared.get((cls.name, name))
+            if shared is not None and (constant.annotation is None or computes(constant.value)):
+                cls.body[i] = lending_getter(name, shared, item)
+                own.types[name] = placed(ast.Constant(None), item)
+                continue
             value = fold(inline_value(copied(constant.value), scope))
             scope[name] = value
             declared = constant.annotation or own.types.get(name) or annotation_of(value, item)
             own.types[name] = declared
-            shared = module.shared.get((cls.name, name))
             returned = value if shared is None else loaded(shared, item)
             cls.body[i] = getter(name, returned, placed(copied(declared), item), item)
 

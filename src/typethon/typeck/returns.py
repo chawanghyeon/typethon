@@ -18,6 +18,7 @@ from typethon.middle.types import (
     Type,
     copy_call,
     holds_views,
+    immutable,
     members_of,
     present,
     show,
@@ -118,6 +119,13 @@ def first_yield(cx: FnCtxt, func: Func, value: ast.expr) -> None:
         kind = "AsyncIterator" if isinstance(func.ret, AsyncIterT) else "Iterator"
         raise error_at(value, Code.INVALID_GENERATOR, f"`{func.name}` yields values; an `{kind}[None]` yields nothing")
     func.ret = type(func.ret)(func.ret.func, t)
+
+
+def infer_lent(cx: FnCtxt, func: Func, value: ast.expr) -> None:
+    func.ret = cx.enter.expr(cx, value, None, Mode.READ)
+    func.borrows = func.lends = not immutable(func.ret)
+    if not func.lends:
+        cx.enter.expr(cx, value, func.ret, Mode.OWN)
 
 
 def infer_return(cx: FnCtxt, func: Func, s: ast.Return) -> None:
@@ -240,7 +248,9 @@ def close_return(cx: FnCtxt, func: Func) -> None:
 def stmt_Return(cx: FnCtxt, s: ast.Return) -> None:
     func = cx.current()
     refuse_return(func, s)
-    if func.returned == INFERRED and not is_lambda_func(cx, func):
+    if func.returned == INFERRED and func.lends and s.value is not None:
+        infer_lent(cx, func, s.value)
+    elif func.returned == INFERRED and not is_lambda_func(cx, func):
         infer_return(cx, func, s)
     elif func.ret == INFERRED and s.value is not None:
         func.ret = cx.enter.expr(cx, s.value, None, Mode.OWN)

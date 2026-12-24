@@ -58,9 +58,12 @@ def empty_table(e: ast.expr) -> bool:
     return empty_display(e) or empty_set(e, ("set",))
 
 
-def partial_hint(target: ast.Name, literal: ast.expr, first: bool) -> str:
+def partial_hint(cx: FnCtxt, target: ast.Name, literal: ast.expr, first: bool) -> str:
     _, how, example = PARTIALS[type(literal)]
-    return f"{how}{' first' if first else ''} or annotate it like `{target.id}: {example}`"
+    declared, equals, value = example.partition(" = ")
+    owner, _, attribute = cx.errors.shown.get(target.id, "").rpartition(".")
+    written = f"{attribute}: ClassVar[{declared}]{equals}{value}" if owner else f"{target.id}: {example}"
+    return f"{how}{' first' if first else ''} or annotate it like `{written}`"
 
 
 def needs_optional(literal: ast.expr) -> CompileError:
@@ -127,7 +130,7 @@ def untyped_none(cx: FnCtxt, target: ast.Name) -> CompileError:
 def uninferred(cx: FnCtxt, target: ast.Name, literal: ast.expr) -> CompileError:
     if is_none(literal):
         return untyped_none(cx, target)
-    message = f"cannot infer the type of `{target.id}`; {partial_hint(target, literal, False)}"
+    message = f"cannot infer the type of `{target.id}`; {partial_hint(cx, target, literal, False)}"
     return error_at(target, Code.MISSING_ANNOTATION, message, table_fix(cx, target))
 
 
@@ -164,7 +167,7 @@ def used_early(cx: FnCtxt, name: str, t: Type | None) -> None:
     assigned = [n.targets for n in own_nodes(cx.current().node) if isinstance(n, ast.Assign)]
     message, fix = f"`{e.id}` is used before its item type is known", None
     if t is None or [target] not in assigned:
-        message = f"{message}; {partial_hint(target, literal, True)}"
+        message = f"{message}; {partial_hint(cx, target, literal, True)}"
     else:
         text = cx.errors.show(show(t))
         fix = type_fix(cx.errors, written_after(target, f": {text}"), "the type of what it holds")

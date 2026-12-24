@@ -1,0 +1,7 @@
+error[missing-annotation]: cannot infer the type of `Registry.known`; set a key or annotate it like `known: ClassVar[dict[str, int]] = {}`
+ --> empty_class_table.py:2:5
+  |
+2 |     known = {}
+  |     ^^^^^^^^^^
+
+1 error

@@ -23,6 +23,7 @@ from typethon.middle.program import Class, Func, NestedDef, Param, ParamKind
 from typethon.middle.special import SPECIAL
 from typethon.middle.types import NONE, PRIMS, BoxFnT, ClosureT, CoroT, DictT, FnT, ListT, LitT, Mode, OptT, Type, show
 from typethon.syntax.calls import calls_builtin
+from typethon.syntax.contracts import lends_unwritten
 from typethon.syntax.expressions import is_none
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import children, walk
@@ -167,7 +168,7 @@ def left_out_result(cx: FnCtxt, func: Func) -> Type | None:
     if gives_none(func.node):
         return NONE
     known = func.name in cx.checked and func.node not in cx.errors.broken and not func.unsettled
-    if func.node.returns is not None or func.lam or not known:
+    if func.node.returns is not None or func.lam or not known or lends_unwritten(func.node):
         return None
     return func.ret.result if isinstance(func.ret, CoroT) else func.ret
 

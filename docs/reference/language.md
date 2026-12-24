@@ -33,6 +33,9 @@ error[missing-annotation]: parameter `prices` needs a type annotation
   functions it is passed on to and the typed field it is stored in.
   A result comes from the `return`s, a field from the value stored. When the calls pass different types, you choose.
 - A field has its type in the class body, or at its first assignment in `__init__`: `self.items: list[str] = []`.
+- A value in the body of a plain class, as `token = re.compile("a+")` or `known = {"a": 1}`, is one value that every object
+  shares, as in CPython. It is built when the module loads and read through the class or an object. In an extension module
+  Python does not see one that is computed, only one of numbers, texts and tuples.
 - `main` and `__init__` write `-> None`. A lambda needs no types where a `Callable[...]` is expected.
 - A generator that yields `T` is annotated `-> Iterator[T]`, and an async one `-> AsyncIterator[T]`.
 - An empty `[]`, `{}` or `set()` needs a type or a first item: `xs: list[int] = []`. At the top level of a file it needs

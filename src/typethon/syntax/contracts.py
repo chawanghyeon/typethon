@@ -40,6 +40,14 @@ def hand_on_borrow(function: ast.FunctionDef, wrapper: ast.FunctionDef) -> None:
     function.type_comment, wrapper.type_comment = None, BORROW
 
 
+def lend_unwritten(function: ast.FunctionDef) -> None:
+    function.returns, function.type_comment = None, BORROW
+
+
+def lends_unwritten(function: ast.FunctionDef) -> bool:
+    return function.returns is None and function.type_comment == BORROW
+
+
 def lends_result(node: ast.FunctionDef) -> bool:
     take_result_contracts(node)
     return node.type_comment == BORROW

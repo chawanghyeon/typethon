@@ -174,7 +174,7 @@ def field_types(prog: Program, classes: list[ClassT]) -> list[Type]:
 
 
 def methods(prog: Program, t: ClassT) -> list[Func]:
-    return [f for f in prog.funcs.values() if f.owner == t.name and public(f.name)]
+    return [f for f in prog.funcs.values() if f.owner == t.name and public(f.name) and not f.lends]
 
 
 def constant_default(e: ast.expr) -> bool:
