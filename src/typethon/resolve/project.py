@@ -24,6 +24,7 @@ from typethon.diagnostics.errors import (
     syntax_span,
 )
 from typethon.middle.library import Libraries
+from typethon.resolve.decided import CHECKING, decide, is_type_checking
 from typethon.resolve.project_rename import Binding, Names, Renamer, Unit, own_name, replaced_builtins, unused
 from typethon.syntax.astutil import keep_written, placed
 from typethon.syntax.import_forms import module_reads
@@ -131,10 +132,6 @@ def tagged(tree: ast.Module, file: int) -> None:
 
 def public(name: str) -> bool:
     return not name.startswith("_")
-
-
-def is_type_checking(test: ast.expr) -> bool:
-    return isinstance(test, ast.Name) and test.id == "TYPE_CHECKING"
 
 
 def ancestors(key: str) -> list[str]:
@@ -279,6 +276,7 @@ class Loader:
             raise error_at(node, Code.INVALID_IMPORT, f"`{key}` cannot be read: {e}") from None
         self.register(unit)
         self.parsed(unit)
+        decide(unit.tree, self.libraries, self.is_project)
         return unit
 
     def parsed(self, unit: Unit) -> None:
@@ -402,15 +400,9 @@ class Loader:
             self.emit(unit, node)
 
     def type_checking(self, unit: Unit, node: ast.If) -> None:
-        if "TYPE_CHECKING" not in unit.imported:
+        if (CHECKING if isinstance(node.test, ast.Name) else "typing") not in unit.imported:
             fix = import_fix("typing", "TYPE_CHECKING")
             raise error_at(node.test, Code.MISSING_IMPORT, "`TYPE_CHECKING` is used without an import", fix)
-        if node.orelse:
-            raise error_at(
-                node.orelse[0],
-                Code.UNSUPPORTED_SYNTAX,
-                "`if TYPE_CHECKING:` takes no `else`: it never runs in CPython and only the type checker reads it",
-            )
         for item in node.body:
             if not isinstance(item, ast.Import | ast.ImportFrom):
                 raise error_at(item, Code.UNSUPPORTED_SYNTAX, "only imports may appear under `if TYPE_CHECKING:`")
@@ -621,9 +613,14 @@ def by_itself(tree: ast.Module, source: str, errors: Diagnostics) -> Joined:
     return Joined(renamer.visit(tree), errors.renames, unlisted)
 
 
+def in_project(module: str | None) -> bool:
+    return False
+
+
 def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading) -> Joined:
     reading.errors.tops[-1] = file_top(tree, source)
     loader = None if origin is None else Loader(origin, reading)
+    decide(tree, reading.libraries, in_project if loader is None else loader.is_project)
     if loader is None or not loader.joins(tree):
         return by_itself(tree, source, reading.errors)
     return loader.run(loader.seed(tree, source))
