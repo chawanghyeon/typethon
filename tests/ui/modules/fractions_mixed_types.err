@@ -22,6 +22,7 @@ error[invalid-argument-type]: a Fraction sum needs a start, like `sum(xs, Fracti
    |
 13 |     print(sum([third, half]))
    |           ^^^^^^^^^^^^^^^^^^
+   = help: give the start: `Fraction(0)` (unsafe fix)
 
 error[invalid-argument-type]: argument 1 of `__add__` must be int | Fraction, got Decimal
   --> fractions_mixed_types.py:14:19

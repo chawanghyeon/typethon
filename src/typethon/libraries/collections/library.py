@@ -2,7 +2,7 @@ import ast
 
 from typethon.diagnostics.errors import Applicability, Edit, Fix, replaced, span_of
 from typethon.libraries.collections.forms import MODULE, CollectionsForms
-from typethon.middle.library import Library, Refusal, defined_in
+from typethon.middle.library import Library, Picked, Refusal, Variant, defined_in, internal_name
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name
 from typethon.syntax.comprehensions import items_written
@@ -66,6 +66,17 @@ def namedtuple_fix(tree: ast.Module, stmt: ast.ImportFrom) -> Fix | None:
     return Fix(message, Applicability.UNSAFE, tuple(edits))
 
 
+def with_default(name: str) -> dict[str, tuple[Variant, ...]]:
+    owner = internal_name(MODULE, name)
+    return {
+        f"{owner}.get": (Variant(f"{owner}.get_or", 1, "default"),),
+        f"{owner}.pop": (
+            Variant(f"{owner}.pop_or", 1, "default"),
+            Variant(f"{owner}.pop_given", 1, "default", Picked.GIVEN),
+        ),
+    }
+
+
 LIBRARY = Library(
     MODULE,
     sources=defined_in(MODULE),
@@ -79,6 +90,12 @@ LIBRARY = Library(
         "defaultdict": "as `defaultdict(list)` with a factory and in an annotation such as "
         "`defaultdict[str, list[int]]`",
     },
+    variants={
+        name: found
+        for owner in ("Counter", "OrderedDict", "ChainMap", "defaultdict")
+        for name, found in with_default(owner).items()
+    },
+    copied=(internal_name(MODULE, "defaultdict"),),
     refused={"collections.namedtuple": Refusal(NAMEDTUPLE, fix=namedtuple_fix)},
     forms=CollectionsForms,
     contained={"deque": "items", "Counter": "counts", "OrderedDict": "data", "defaultdict": "data"},

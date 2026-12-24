@@ -202,6 +202,30 @@ class Counter(Generic[T]):
             raise KeyError(key)
         return self.counts.pop(key)
 
+    def get_or(self, key: T, default: int) -> int:
+        return self.counts[key] if key in self.counts else default
+
+    def pop_or(self: inout[Self], key: T, default: int) -> int:
+        return self.counts.pop(key) if key in self.counts else default
+
+    def pop_given(self: inout[Self], key: T, default: int | None) -> int | None:
+        return self.counts.pop(key) if key in self.counts else default
+
+    def popitem(self: inout[Self]) -> tuple[T, int]:
+        if len(self.counts) == 0:
+            raise KeyError("dictionary is empty")
+        return self.counts.popitem()
+
+    def setdefault(self: inout[Self], key: T, default: int) -> int:
+        if key not in self.counts:
+            self.counts[key] = default
+        return self.counts[key]
+
+    def copy(self) -> Self:
+        twin: Counter[T] = Counter()
+        twin.counts = self.counts.copy()
+        return twin
+
     def clear(self: inout[Self]) -> None:
         self.counts.clear()
 
@@ -405,6 +429,38 @@ class OrderedDict(Generic[K, V]):
             self.data[key] = default
         return self.data[key]
 
+    def get_or(self, key: K, default: V) -> borrow[V]:
+        if key in self.data:
+            return self.data[key]
+        return default
+
+    def pop_or(self: inout[Self], key: K, default: own[V]) -> V:
+        if key in self.data:
+            return self.data.pop(key)
+        return default
+
+    def pop_given(self: inout[Self], key: K, default: own[V | None]) -> V | None:
+        if key in self.data:
+            return self.data.pop(key)
+        return default
+
+    def update(self: inout[Self], items: Iterable[tuple[K, V]]) -> None:
+        for key, value in items:
+            self.data[key] = value
+
+    def update__mapping(self: inout[Self], items: Mapping[K, V]) -> None:
+        for key, value in items.items():
+            self.data[key] = value
+
+    def update__same(self: inout[Self], items: Self) -> None:
+        for key, value in items.data.items():
+            self.data[key] = value
+
+    def copy(self) -> Self:
+        twin: OrderedDict[K, V] = OrderedDict()
+        twin.data = self.data.copy()
+        return twin
+
     def clear(self: inout[Self]) -> None:
         self.data.clear()
 
@@ -508,6 +564,21 @@ class ChainMap(Generic[K, V]):
         self.maps[0][key] = default
         return self.maps[0][key]
 
+    def get_or(self, key: K, default: V) -> borrow[V]:
+        if key in self:
+            return self[key]
+        return default
+
+    def pop_or(self: inout[Self], key: K, default: own[V]) -> V:
+        if key in self.maps[0]:
+            return self.maps[0].pop(key)
+        return default
+
+    def pop_given(self: inout[Self], key: K, default: own[V | None]) -> V | None:
+        if key in self.maps[0]:
+            return self.maps[0].pop(key)
+        return default
+
     def clear(self: inout[Self]) -> None:
         self.maps[0].clear()
 
@@ -606,6 +677,41 @@ class defaultdict(Generic[K, V]):
         if key not in self.data:
             self.data[key] = default
         return self.data[key]
+
+    def get_or(self, key: K, default: V) -> borrow[V]:
+        if key in self.data:
+            return self.data[key]
+        return default
+
+    def pop_or(self: inout[Self], key: K, default: own[V]) -> V:
+        if key in self.data:
+            return self.data.pop(key)
+        return default
+
+    def pop_given(self: inout[Self], key: K, default: own[V | None]) -> V | None:
+        if key in self.data:
+            return self.data.pop(key)
+        return default
+
+    def update(self: inout[Self], items: Iterable[tuple[K, V]]) -> None:
+        for key, value in items:
+            self.data[key] = value
+
+    def update__mapping(self: inout[Self], items: Mapping[K, V]) -> None:
+        for key, value in items.items():
+            self.data[key] = value
+
+    def update__same(self: inout[Self], items: Self) -> None:
+        for key, value in items.data.items():
+            self.data[key] = value
+
+    def popitem(self: inout[Self]) -> tuple[K, V]:
+        if len(self.data) == 0:
+            raise KeyError("dictionary is empty")
+        return self.data.popitem()
+
+    def __eq__(self, other: Self) -> bool:
+        return self.data == other.data
 
     def clear(self: inout[Self]) -> None:
         self.data.clear()

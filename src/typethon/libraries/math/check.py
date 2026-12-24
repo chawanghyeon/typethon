@@ -8,6 +8,7 @@ from typethon.middle.types import FLOAT, INT, ListT, Mode, NamedT, TupleT, Type,
 from typethon.syntax.astutil import placed
 from typethon.syntax.walk import copied
 from typethon.typeck.arguments import no_keywords
+from typethon.typeck.reductions import start_fix
 
 ROUNDING = ("floor", "ceil", "trunc")
 
@@ -75,6 +76,7 @@ def prod(site: Site, e: ast.Call, what: str) -> Type:
             e,
             Code.INVALID_ARGUMENT_TYPE,
             "a float product needs a start, like `math.prod(xs, start=1.0)`; CPython gives the int 1 for no items",
+            start_fix(e, "start=1.0"),
         )
     for kw in e.keywords:
         if site.expr(kw.value, elem, Mode.READ) != elem:

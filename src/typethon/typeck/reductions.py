@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, written_after, written_before
 from typethon.lowering.key_arguments import NOT_A_KEY
 from typethon.middle.conversions import REDUCIBLE
 from typethon.middle.program import Gather, Intrinsic, Keyed
@@ -29,6 +29,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.new_nodes import loaded
+from typethon.syntax.rebinding import end
 from typethon.typeck.iteration import iterated, listed_over, loopable, looped_argument
 from typethon.typeck.lineage import orders_by_user
 from typethon.typeck.places import gathers_lent, is_variable_place
@@ -84,6 +85,15 @@ def extreme(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     return elem
 
 
+def start_fix(e: ast.Call, start: str) -> Fix:
+    items = e.args[0]
+    alone = end(items) == end(e)
+    edits = [written_after(items, f", {start})" if alone else f", {start}")]
+    if alone:
+        edits.append(written_before(items, "("))
+    return Fix(f"give the start: `{start}`", Applicability.UNSAFE, tuple(edits))
+
+
 def sum_start(cx: FnCtxt, e: ast.Call, elem: Type) -> Type:
     reduced_item(e, "sum", elem)
     use = Mode.OWN if isinstance(e.args[0], ast.GeneratorExp) else Mode.READ
@@ -95,6 +105,7 @@ def sum_start(cx: FnCtxt, e: ast.Call, elem: Type) -> Type:
             e,
             Code.INVALID_ARGUMENT_TYPE,
             f"a {show(elem)} sum needs a start, like `sum(xs, {start})`; CPython gives the int 0 for no items",
+            start_fix(e, start),
         )
     return elem
 

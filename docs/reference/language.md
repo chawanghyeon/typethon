@@ -728,6 +728,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `dotenv` (python-dotenv) | `load_dotenv`, `dotenv_values` and `find_dotenv`, for files in UTF-8. `dotenv_values` gives a `dict`. An extension module has no `load_dotenv`. No `stream=`, `get_key`, `set_key` or `unset_key` |
 | `gzip`, `zlib` | whole values only: no `gzip.open` |
 | `heapq`, `bisect` | items need `<`: numbers, texts, tuples, or a class with `__lt__` |
+| `http`, `http.client` | `HTTPStatus` with `phrase`, `description` and `is_success` and the rest, `responses` and the exceptions a program catches, as `HTTPException`. A request is sent with `urllib.request`, `requests` or `httpx`; there is no `HTTPConnection`, `http.server` or `http.cookies` |
 | `html`, `html.parser` | `escape` and `unescape`. An override of a handler takes `tag: str`, `attrs: list[tuple[str, str \| None]]` or `data: str`, and writes `self: inout[Self]` when it changes the parser. `HTMLParser()` does not call an overridden `reset`: set the fields of the class in `__init__`. A handler does not call `reset`, `feed` or `close`. No `html.entities` |
 | `httpx`, `requests`, `urllib.request` | see [below](#http-clients) |
 | `importlib.metadata` | `version("NAME")` with the name written out, and `PackageNotFoundError`. It is read when the program is compiled, from the packages beside that Python; in a wheel the project's own version counts too |
@@ -740,7 +741,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `math` | no `gamma` or `lgamma`. A `float` `prod` needs `start=1.0` |
 | `mimetypes` | `guess_type`, `guess_file_type`, `guess_extension`, `guess_all_extensions`, `add_type` and `MimeTypes`. The tables such as `types_map` are not there: call the functions |
 | `operator` | `itemgetter(1)` and `attrgetter("a.b")` are written in a call, as `key=itemgetter(1)` |
-| `os`, `sys` | `os.environ` is changed by `os.environ[key] = value`, `del`, `setdefault`, `pop` and `update` in a program, and is read-only in an extension module. `sys.argv` is read-only. Write `subprocess.run` for `os.system`. `os.walk` and `os.scandir` are called where they are read, and `onerror=` is refused |
+| `os`, `sys` | `os.environ` is changed by `os.environ[key] = value`, `del`, `setdefault`, `pop` and `update` in a program, and is read-only in an extension module. `sys.argv` is read-only and there is no `sys.executable`. Write `subprocess.run` for `os.system`. `os.walk` and `os.scandir` are called where they are read, and `onerror=` is refused |
 | `orjson`, `ujson` | refused, outside the `render` of a FastAPI response class |
 | `pprint` | a dict or a set is printed when its keys or items have an order: numbers, texts, `bytes`, tuples of them, or, for the keys of a dict, an `IntEnum` or a `StrEnum`. A `TypedDict` is refused. `PrettyPrinter` takes no `stream`: write `f.write(printer.pformat(x) + "\n")` |
 | `pydantic`, `pydantic_settings` | see [below](#pydantic) |

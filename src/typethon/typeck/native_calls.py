@@ -2,7 +2,7 @@ import ast
 from collections.abc import Mapping
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import InternalError, error_at, help_only
+from typethon.diagnostics.errors import CompileError, InternalError, error_at, help_only
 from typethon.lowering.builtin_lowering import NATIVES as CORE
 from typethon.middle.library import ANY_METHOD
 from typethon.middle.natives import COPIED, COUNTED, PREFIX, lookup
@@ -242,11 +242,19 @@ def module_value(cx: FnCtxt, e: ast.expr) -> None:
     if path is None or path.partition(".")[0] not in cx.module.imported:
         return
     module, _, name = path.rpartition(".")
+    if path in cx.libraries.refused:
+        raise refused_member(cx, e, path)
     if name in cx.libraries.provided.get(module, ()):
         held = path in cx.libraries.provided
         advice = None if held else help_only(f"call it, or pass a lambda that calls it, as `lambda x: {path}(x)`")
         raise error_at(e, Code.LENT_FUNCTION, f"`{path}` is not a value a name can hold", advice)
     raise error_at(e, Code.UNRESOLVED_REFERENCE, unknown_member(path, cx.libraries))
+
+
+def refused_member(cx: FnCtxt, e: ast.expr, path: str) -> CompileError:
+    why = cx.libraries.refused.get(path)
+    message = f"`{path}` is not supported here: {why.reason}" if why else unknown_member(path, cx.libraries)
+    return error_at(e, Code.UNRESOLVED_IMPORT, message, help_only(why.advice) if why and why.advice else None)
 
 
 def module_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute, path: str) -> Type:
@@ -258,9 +266,7 @@ def module_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute, path: str) -> Type:
     derived, count = cx.libraries.derived, len(e.args) + len(e.keywords)
     found = derived.get(f"{path}/{count}") or derived.get(path)
     if found is None or found.check is None:
-        why = cx.libraries.refused.get(path)
-        message = f"`{path}` is not supported here: {why.reason}" if why else unknown_member(path, cx.libraries)
-        raise error_at(f, Code.UNRESOLVED_IMPORT, message, help_only(why.advice) if why and why.advice else None)
+        raise refused_member(cx, f, path)
     return found.check(LibrarySite(cx), e, cx.hints.get(e))
 
 

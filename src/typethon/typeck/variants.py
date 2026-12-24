@@ -14,10 +14,7 @@ from typethon.validate.class_shape import is_none
 
 
 def variant(cx: FnCtxt, e: ast.Call, callee: Func) -> Func:
-    owner, _, method = callee.name.rpartition(".")
-    template, _, arguments = owner.partition("[")
-    for other in cx.libraries.variants.get(f"{template}.{method}" if arguments else callee.name, ()):
-        name = f"{owner}.{other.name.rpartition('.')[2]}" if arguments else other.name
+    for name, other in cx.libraries.variants_of(callee.name):
         if name in cx.funcs and picked(cx, e, other):
             e.args = [] if other.picked is Picked.NOTHING else e.args
             return cx.funcs[name]
@@ -28,8 +25,8 @@ def picked(cx: FnCtxt, e: ast.Call, other: Variant) -> bool:
     given = e.args[other.position] if len(e.args) > other.position else keyword_values(e).get(other.parameter)
     if other.picked is Picked.NOTHING:
         return len(e.args) <= 1 and not e.keywords and (given is None or int_literal(given) == 0)
-    if given is None:
-        return False
+    if given is None or other.picked is Picked.GIVEN:
+        return given is not None
     if other.picked is Picked.TYPE and (is_none(given) or loop_only(given) or isinstance(given, ast.GeneratorExp)):
         return False
     if other.picked is Picked.TYPE:

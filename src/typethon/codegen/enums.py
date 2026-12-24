@@ -22,8 +22,8 @@ def int_table(e: Enumeration) -> str:
     return f"static const int64_t t[] = {{{', '.join(constant(v) for v in e.values)}}};"
 
 
-def lookup(e: Enumeration, m: str) -> str:
-    error = f'tt_out_text(" is not a valid {e.name}");'
+def lookup(e: Enumeration, m: str, name: str) -> str:
+    error = f'tt_out_text(" is not a valid {name}");'
     if isinstance(e.values[0], int):
         return (
             f"static int64_t tt_enum_{m}(int64_t v, int line) {{ {int_table(e)} "
@@ -45,20 +45,20 @@ def value_function(e: Enumeration, m: str) -> str:
     return f"static tt_str tt_evalue_{m}(int64_t v) {{ {table} return tt_str_new(t[v], t_n[v]); }}"
 
 
-def enum_functions(e: Enumeration) -> list[str]:
+def enum_functions(e: Enumeration, name: str) -> list[str]:
     m = f"E_{e.name}"
     pairs = list(zip(e.members, e.values, strict=True))
-    shown = text_table("t", [str(v) if e.prints_value else f"{e.name}.{member}" for member, v in pairs])
+    shown = text_table("t", [str(v) if e.prints_value else f"{name}.{member}" for member, v in pairs])
     names = text_table("t", list(e.members))
     inside = e.tools.shown or [repr(v) for v in e.values]
-    reprs = text_table("t", [f"<{e.name}.{member}: {v}>" for member, v in zip(e.members, inside, strict=True)])
+    reprs = text_table("t", [f"<{name}.{member}: {v}>" for member, v in zip(e.members, inside, strict=True)])
     hashed = f"tt_evalue_{m}(*k)" if e.mixin == "int" else "*k"
     return [
         f"static void tt_print_{m}(int64_t v) {{ {shown} tt_out_put(t[v], (size_t)t_n[v]); }}",
         f"static void tt_repr_{m}(int64_t v) {{ {reprs} tt_out_put(t[v], (size_t)t_n[v]); }}",
         f"static tt_str tt_ename_{m}(int64_t v) {{ {names} return tt_str_new(t[v], t_n[v]); }}",
         value_function(e, m),
-        lookup(e, m),
+        lookup(e, m, name),
         f"static bool tt_eq_{m}(int64_t *a, int64_t *b) {{ return *a == *b; }}",
         f"static uint64_t tt_hash_{m}(int64_t *k) {{ return tt_hash_int(k); }}",
         f"static int64_t tt_pyhash_{m}(int64_t *k) {{ return tt_pyhash_int({hashed}); }}",

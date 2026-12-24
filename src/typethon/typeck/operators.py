@@ -52,11 +52,11 @@ from typethon.typeck.distinct import distinct_comparison, distinct_operator, rea
 from typethon.typeck.exception_values import reject_exception_compare
 from typethon.typeck.iteration import comprehension_over, dict_view, kept_view, listed_argument
 from typethon.typeck.lineage import method_named
-from typethon.typeck.method_calls import operator_call, rewrite_as, taking
+from typethon.typeck.method_calls import base_type, operator_call, rewrite_as, taking
 from typethon.typeck.narrowing import any_held, narrow, path_key
 from typethon.typeck.never_returns import recover
 from typethon.typeck.none_asserts import held_help
-from typethon.typeck.places import is_variable_place, reads_of, require_value
+from typethon.typeck.places import is_variable_place, reads_of, require_value, variable_place
 from typethon.typeck.shown import one_equality, plain_class
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.templates import percent_call
@@ -370,6 +370,8 @@ def membership(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
         return found_by(cx, e, any_equal(cx, e, *view), negate)
     if view is not None:
         e.comparators[0] = view[1].value if view[1].attr == "keys" else listed_argument(cx, view[0], "in")
+    if item_by_item(cx, e):
+        return each_compared(cx, e, negate)
     cx.pinned.add(e.comparators[0])
     left, right = operand_pair(cx, e.left, e.comparators[0], searched=True)
     if method_named(cx, right, "__contains__") is not None:
@@ -390,8 +392,37 @@ def membership(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
             "`in` takes a dict key, a substring, an int, str or bool in a list or tuple, "
             "or an int among floats or a float among ints; "
             f"got {show(left)} in {show(right)}",
+            held_help(cx, e.comparators[0], right),
         )
     return BOOL
+
+
+def tested_as(cx: FnCtxt, e: ast.Compare, test: ast.expr) -> Type:
+    write_as(test, e)
+    cx.enter.expr(cx, test, None, Mode.READ)
+    return rewrite_as(cx, e, Rewrite(test))
+
+
+def item_by_item(cx: FnCtxt, e: ast.Compare) -> bool:
+    held = e.comparators[0]
+    if not isinstance(held, ast.Tuple | ast.List | ast.Set) or impure(held):
+        return False
+    return any(is_none(i) or isinstance(variable_place(cx, i), OptT) for i in held.elts)
+
+
+def each_compared(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
+    held = e.comparators[0]
+    assert isinstance(held, ast.Tuple | ast.List | ast.Set)
+    left_type = base_type(cx, e.left)
+    may_be_none = left_type == JSONV or isinstance(left_type, OptT)
+    items = [i for i in held.elts if may_be_none or not is_none(i)]
+    equal, same, joined_by = (ast.NotEq(), ast.IsNot(), ast.And()) if negate else (ast.Eq(), ast.Is(), ast.Or())
+    tests: list[ast.expr] = [
+        placed(ast.Compare(left, [same if is_none(item) else equal], [item]), e)
+        for left, item in zip(reads_of(cx, e.left, len(items)), items, strict=True)
+    ]
+    call = placed(ast.BoolOp(joined_by, tests), e)
+    return tested_as(cx, e, call)
 
 
 def tested_first(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
@@ -400,9 +431,7 @@ def tested_first(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
     test = placed(ast.Compare(first, [absent], [none]), e)
     found = placed(ast.Compare(again, e.ops, e.comparators), e)
     call = placed(ast.BoolOp(ast.Or() if negate else ast.And(), [test, found]), e)
-    write_as(call, e)
-    cx.enter.expr(cx, call, None, Mode.READ)
-    return rewrite_as(cx, e, Rewrite(call))
+    return tested_as(cx, e, call)
 
 
 def any_equal(cx: FnCtxt, e: ast.Compare, view: ast.Call, method: ast.Attribute) -> ast.Call:

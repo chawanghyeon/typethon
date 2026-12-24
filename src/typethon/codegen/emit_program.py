@@ -233,7 +233,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     visible = [STR, BYTES, EXCEPTION, *enums, *found.records, *lists, *values, *frozens]
     helpers += [shown_functions(t) for t in visible if printable(t)]
     helpers += [shown_as(t, functions_of(prog, t)) for t in found.apart if printable(t)]
-    helpers += [enum_functions(e) for e in prog.enums.values()]
+    helpers += [enum_functions(e, prog.class_names.get(e.name, e.name)) for e in prog.enums.values()]
     wrapped = class_equality(prog)
     helpers += [equality_functions(t, prog.compared(), wrapped) for t in [*values, *lists, *frozens]]
     literals = Literals(prog.renames)

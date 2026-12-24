@@ -3,5 +3,6 @@ error[invalid-argument-type]: a float product needs a start, like `math.prod(xs,
   |
 5 |     print(math.prod([0.5, 2.0]))
   |           ^^^^^^^^^^^^^^^^^^^^^
+  = help: give the start: `start=1.0` (unsafe fix)
 
 1 error

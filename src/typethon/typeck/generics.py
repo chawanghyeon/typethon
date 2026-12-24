@@ -199,7 +199,12 @@ def sibling_chosen(
     pattern = generic.patterns.get(params[0].name) if params else None
     if not any(siblings.values()) or pattern is None or isinstance(given[0], FunctionValue):
         return generic, None
-    got[params[0].name] = first = pattern_argument(cx, given[0], pattern, params[0], {})
+    first = pattern_argument(cx, given[0], pattern, params[0], {})
+    if siblings[MAPPING] is not None and not of_same_class(cx, generic, first):
+        held = held_by_library(cx, given[0])
+        if held is not given[0] and isinstance(variable_place(cx, held), DictT):
+            given[0], first = held, pattern_argument(cx, held, pattern, params[0], {})
+    got[params[0].name] = first
     variant = siblings[MAPPING] if isinstance(first, DictT) else None
     if of_same_class(cx, generic, first):
         variant = siblings[SAME_CLASS]

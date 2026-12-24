@@ -4,12 +4,13 @@ from collections.abc import Callable, Container, Mapping
 from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only
 from typethon.middle.program import Enumeration
-from typethon.syntax.astutil import order_of, placed, source_text
+from typethon.syntax.astutil import order_of, placed, source_text, stands_for
+from typethon.syntax.branches import removed
 from typethon.syntax.calls import calls_builtin
 from typethon.syntax.declarations import field_name
-from typethon.syntax.expressions import display_items, is_none, named, string_literal
+from typethon.syntax.expressions import display_items, is_none, named, same_expression, string_literal
 from typethon.syntax.names import free_name
 from typethon.syntax.walk import Transformer, walk
 from typethon.validate.class_shape import Constant, attributes_of, is_field, methods_of
@@ -36,12 +37,17 @@ CONSTANT_OPERATORS: dict[type[ast.AST], Callable[..., object]] = {
 CONSTANT_PARTS = (*LITERAL_PARTS, ast.Name, *CONSTANT_OPERATORS)
 
 
-def validate_constant(node: ast.stmt, name: str, value: Constant, module: Module) -> None:
+def repeated_fix(node: ast.stmt, value: Constant, known: Constant | None, source: str) -> Fix:
+    if known is None or stands_for(node) is not node or not same_expression(known.value, value.value):
+        return help_only("bind each constant once")
+    return Fix("take this one out, as it gives the same value again", Applicability.SAFE, (removed(source, node),))
+
+
+def validate_constant(node: ast.stmt, name: str, value: Constant, module: Module, source: str) -> None:
     constants = module.constants
     if name in constants or name in module.values:
-        raise error_at(
-            node, Code.NAME_CONFLICT, f"`{name}` is already a module constant", help_only("bind each constant once")
-        )
+        fix = repeated_fix(node, value, constants.get(name), source)
+        raise error_at(node, Code.NAME_CONFLICT, f"`{name}` is already a module constant", fix)
     validate_constant_value(value, {*constants, *module.new_types}, "a module constant")
     constants[name] = value
 

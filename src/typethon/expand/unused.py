@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 
 from typethon.syntax.astutil import is_shared, placed
@@ -49,17 +49,17 @@ def parts_of(node: Definition) -> list[Part]:
     return [Part(node.name, "", whole), *(Part(node.name, m.name, [m]) for m in methods)]
 
 
-def reached(parts: list[Part], names: set[str], chosen: Mapping[str, tuple[str, ...]]) -> set[str]:
+def reached(parts: list[Part], names: set[str], chosen: Callable[[str], list[str]]) -> set[str]:
     found = set[str]()
     while now := [p for p in parts if p.owner in names and (not p.method or p.method in names or p.name in names)]:
         found.update(p.name for p in now)
         parts = [p for p in parts if p.name not in found]
         names |= names_in(node for p in now for node in p.code)
-        names.update(other for p in now for other in chosen.get(p.name, ()))
+        names.update(other for p in now for other in chosen(p.name))
     return found
 
 
-def drop_unused(tree: ast.Module, called: Collection[str], chosen: Mapping[str, tuple[str, ...]]) -> None:
+def drop_unused(tree: ast.Module, called: Collection[str], chosen: Callable[[str], list[str]]) -> None:
     library = [n for n in tree.body if isinstance(n, Definition) and is_shared(n)]
     if not library:
         return

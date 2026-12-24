@@ -201,6 +201,7 @@ class Picked(Enum):
     TEXT = "text"
     NOTHING = "nothing"
     TYPE = "type"
+    GIVEN = "given"
 
 
 @dataclass(frozen=True)
@@ -415,6 +416,7 @@ class Library:
     calls_into: tuple[str, str] | None = None
     lower: Callable[[Lowering], FunctionRewrite] | None = None
     variants: Mapping[str, tuple[Variant, ...]] = field(default_factory=dict)
+    copied: tuple[str, ...] = ()
     support: Callable[[Emitted], Support] | None = None
     entry: Callable[[Program], list[str]] | None = None
     headers: tuple[Header, ...] = ()
@@ -687,6 +689,20 @@ class Libraries:
     @cached_property
     def variants(self) -> Mapping[str, tuple[Variant, ...]]:
         return {name: found for library in self.known for name, found in library.variants.items()}
+
+    @cached_property
+    def copied(self) -> tuple[str, ...]:
+        return tuple(name for library in self.known for name in library.copied)
+
+    def variants_of(self, name: str) -> list[tuple[str, Variant]]:
+        owner, _, method = name.rpartition(".")
+        template = owner.partition("[")[0]
+        first = next((made for made in self.copied if template.startswith(f"{made}_")), template)
+        found = self.variants.get(f"{first}.{method}" if owner else name, ())
+        return [(f"{owner}.{v.name.rpartition('.')[2]}" if owner else v.name, v) for v in found]
+
+    def chosen_by_type(self, name: str) -> list[str]:
+        return [*(other for other, _ in self.variants_of(name)), *self.variant_names.get(name, ())]
 
     @cached_property
     def variant_names(self) -> Mapping[str, tuple[str, ...]]:

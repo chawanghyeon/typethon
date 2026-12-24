@@ -1,0 +1,15 @@
+error[unresolved-import]: `sys.executable` is not supported here: it is the Python that runs the program, and a typethon program runs without one
+ --> sys_executable.py:6:21
+  |
+6 |     subprocess.run([sys.executable, "-V"], check=True)
+  |                     ^^^^^^^^^^^^^^
+  = help: to start a Python program, name the Python it needs, as `subprocess.run(["python3", "tool.py"])`
+
+error[unresolved-import]: `sys.executable` is not supported here: it is the Python that runs the program, and a typethon program runs without one
+ --> sys_executable.py:7:11
+  |
+7 |     print(sys.executable)
+  |           ^^^^^^^^^^^^^^
+  = help: to start a Python program, name the Python it needs, as `subprocess.run(["python3", "tool.py"])`
+
+2 errors

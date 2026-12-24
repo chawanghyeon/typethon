@@ -7,7 +7,7 @@ from typethon.codegen.c_names import mangle
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.library import CText, Derived, DerivedCall, Site
-from typethon.middle.types import INT, ListT, Mode, Type, shares, show
+from typethon.middle.types import INT, EnumT, ListT, Mode, Type, shares, show
 
 LISTED = "list"
 Kind = Type | str
@@ -80,6 +80,8 @@ def typed(key: str, entry: Entry, site: Site, e: ast.Call, expected: Type | None
 
 def argument(site: Site, a: ast.expr, p: Arg, i: int, what: str) -> Type:
     got = site.expr(a, only_type(p), p.mode)
+    if isinstance(got, EnumT) and INT in p.kinds:
+        return site.typed_argument(a, INT, p.mode, i, what)
     if not any(isinstance(got, ListT) if isinstance(k, str) else got == k for k in p.kinds):
         wanted = " or ".join("a list" if isinstance(k, str) else show(k) for k in p.kinds)
         raise error_at(a, Code.INVALID_ARGUMENT_TYPE, f"argument {i + 1} of {what} must be {wanted}, got {show(got)}")

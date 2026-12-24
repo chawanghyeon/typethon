@@ -218,7 +218,7 @@ def top_level_item(node: ast.stmt, module: Module, errors: Diagnostics, position
     if isinstance(node, ast.Import | ast.ImportFrom) and imported(node) not in standing_modules(module.libraries):
         raise unavailable_import(node, errors.text_at(node), module.libraries)
     if not is_main_guard(node):
-        top_level(node, module, position)
+        top_level(node, module, position, errors.text_at(node))
     return set()
 
 
@@ -250,7 +250,7 @@ def is_setup(node: ast.stmt) -> bool:
     return stores_part(node) if isinstance(node, ast.Assign) else isinstance(node, SETUP_STATEMENTS)
 
 
-def top_level(node: ast.stmt, module: Module, position: int) -> None:
+def top_level(node: ast.stmt, module: Module, position: int, source: str) -> None:
     named = constant(node)
     if declares_type(node, module):
         return
@@ -262,7 +262,7 @@ def top_level(node: ast.stmt, module: Module, position: int) -> None:
         declare_value(node, named[0], named[1], module.constants, module.values)
         module.setup.append((position, module.values[named[0]]))
     elif named is not None:
-        validate_constant(node, named[0], named[1], module)
+        validate_constant(node, named[0], named[1], module, source)
     elif isinstance(node, ast.ClassDef):
         declare_class(node, module)
     elif isinstance(node, ast.FunctionDef):

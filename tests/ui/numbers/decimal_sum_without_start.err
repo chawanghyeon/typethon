@@ -3,5 +3,6 @@ error[invalid-argument-type]: a Decimal sum needs a start, like `sum(xs, Decimal
   |
 6 |     print(sum(xs))
   |           ^^^^^^^
+  = help: give the start: `Decimal(0)` (unsafe fix)
 
 1 error

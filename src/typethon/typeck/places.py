@@ -123,8 +123,12 @@ def reads_of(cx: FnCtxt, e: ast.expr, times: int) -> list[ast.expr]:
     return [first, *(loaded(local, e) for _ in range(times - 1))]
 
 
+def names_whole_module(cx: FnCtxt, e: ast.expr) -> bool:
+    return isinstance(e, ast.Name) and e.id in cx.module.imported and visible(cx, e) is None
+
+
 def place_base(cx: FnCtxt, e: ast.Attribute | ast.Subscript) -> Type | None:
-    if enum_named(cx, e) is not None or record_named(cx, e) is not None:
+    if enum_named(cx, e) is not None or record_named(cx, e) is not None or names_whole_module(cx, e.value):
         return None
     base = variable_place(cx, e.value)
     if base is None or computed(cx, e, base):

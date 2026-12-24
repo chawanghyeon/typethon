@@ -1056,6 +1056,8 @@ exhaustive = true
 containers = ["typethon.libraries.http"]
 layers = [
     "library",
+    "names",
+    "definitions",
     "client",
     "requests_prelude",
     "urllib_prelude",

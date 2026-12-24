@@ -453,6 +453,11 @@ def written_result(node: ast.AST, text: str) -> Edit:
     return Edit(span_of(node), f"{GIVES}{text}", after_params=True)
 
 
+def written_before(node: ast.AST, text: str) -> Edit:
+    span = span_of(node)
+    return Edit(Span(span.line, span.col, span.line, span.col, span.file), text)
+
+
 def written_after(node: ast.AST, text: str) -> Edit:
     span = span_of(node)
     return Edit(Span(span.end_line, span.end_col, span.end_line, span.end_col, span.file), text)

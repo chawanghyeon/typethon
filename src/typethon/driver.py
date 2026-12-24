@@ -132,7 +132,7 @@ def expand(tree: ast.Module, given: Expansion) -> None:
     LIBRARIES.run(Phase.PROGRAMS, tree, given)
     CoroutineNodes().visit(tree)
     LIBRARIES.run(Phase.MODELS, tree, given)
-    drop_unused(tree, given.called, LIBRARIES.variant_names)
+    drop_unused(tree, given.called, LIBRARIES.chosen_by_type)
     lower_keywords(tree)
 
 
@@ -168,7 +168,7 @@ def stages(joined: Joined, errors: Diagnostics, executable: bool) -> Program:
     prog.kept = dict(given.kept)
     prog.serves = serving
     prog.stored = stores.found
-    classes = {*prog.classes, *prog.exceptions, *prog.records}
+    classes = {*prog.classes, *prog.exceptions, *prog.records, *prog.enums}
     shown = {name: text.rpartition(".")[2] for name, text in errors.shown.items() if name in classes}
     prog.class_names = shown
     prog.renames = joined.renames

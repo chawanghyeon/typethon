@@ -15,7 +15,7 @@ from collections.abc import Iterable  # noqa: E402
 
 
 def total(texts: Iterable[str], parse: Callable[[str], float]) -> float:
-    return sum([read(text, parse) for text in texts])
+    return sum([read(text, parse) for text in texts], 0.0)
 
 
 def main() -> None:

@@ -1,0 +1,43 @@
+error[name-conflict]: `DOT` is already a module constant
+  --> small_edits.py:12:1
+   |
+12 | DOT = "·"
+   | ^^^^^^^^^
+   = help: take this one out, as it gives the same value again (safe fix)
+
+error[invalid-argument-type]: a float sum needs a start, like `sum(xs, 0.0)`; CPython gives the int 0 for no items
+  --> small_edits.py:16:13
+   |
+16 |     plain = sum(xs)
+   |             ^^^^^^^
+   = help: give the start: `0.0` (unsafe fix)
+
+error[invalid-argument-type]: a float sum needs a start, like `sum(xs, 0.0)`; CPython gives the int 0 for no items
+  --> small_edits.py:17:15
+   |
+17 |     doubled = sum(x * 2 for x in xs)
+   |               ^^^^^^^^^^^^^^^^^^^^^^
+   = help: give the start: `0.0` (unsafe fix)
+
+error[invalid-argument-type]: a float sum needs a start, like `sum(xs, 0.0)`; CPython gives the int 0 for no items
+  --> small_edits.py:18:13
+   |
+18 |     added = sum((x + 1 for x in xs))
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: give the start: `0.0` (unsafe fix)
+
+error[invalid-argument-type]: a float sum needs a start, like `sum(xs, 0.0)`; CPython gives the int 0 for no items
+  --> small_edits.py:19:13
+   |
+19 |     lines = sum(
+   |             ^^^^
+   = help: give the start: `0.0` (unsafe fix)
+
+error[unsupported-operator]: `in` takes a dict key, a substring, an int, str or bool in a list or tuple, or an int among floats or a float among ints; got str | None in str | None
+  --> small_edits.py:27:13
+   |
+27 |     found = "@" in x
+   |             ^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+6 errors
