@@ -93,6 +93,24 @@ CHANGING = ("__call__", "__iter__", "__getitem__", "__setitem__", "__delitem__")
 GENERATED = ("__repr__", "__eq__")
 SHOWN_BY = ("__repr__", "__str__")
 SHOWING = (Intrinsic.PRINT, Intrinsic.STR, Intrinsic.REPR)
+MOVING = frozenset(
+    {
+        Intrinsic.LEN,
+        Intrinsic.COUNTED,
+        Intrinsic.NONEMPTY,
+        Intrinsic.APPEND,
+        Intrinsic.APPEND_LENT,
+        Intrinsic.INSERT,
+        Intrinsic.EXTEND,
+        Intrinsic.POP,
+        Intrinsic.POP_AT,
+        Intrinsic.LIST_DEL,
+        Intrinsic.LIST_DEL_SLICE,
+        Intrinsic.LIST_SWAP,
+        Intrinsic.REVERSE,
+        Intrinsic.CLEAR,
+    }
+)
 BINARY: dict[type[ast.operator], str] = {
     ast.Add: "__add__",
     ast.Sub: "__sub__",

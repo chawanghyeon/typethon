@@ -1,0 +1,15 @@
+error[borrow-conflict]: this call reads the module-level `NODES` while it is still borrowed here
+  --> lambda_reads_a_lent_value.py:29:5
+   |
+12 |         return guarded(self.name, lambda: self.name + ", ".join([NODES[i].name for i in self.links]))
+   |                -------------------------------------------------------------------------------------- `Node.__repr__` calls `guarded` here
+   |                                                                  -------- `<lambda>` reads `NODES` here
+16 |     return made() if name else "..."
+   |            ------ `guarded` calls `<lambda>` here
+24 |     print(node)
+   |     ----------- `grow` runs `Node.__repr__` here
+29 |     grow(NODES[0])
+   |     ^^^^^^^^^^^^^^
+   = help: copy what it needs of `NODES` into a local first
+
+1 error

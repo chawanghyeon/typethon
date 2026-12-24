@@ -571,7 +571,7 @@ def nested(parent: str, name: str) -> str:
 
 
 def shown_name(name: str) -> str:
-    return name.rpartition(LOCALS)[2] or name
+    return (name.rpartition(LOCALS)[2] or name).partition("$")[0] or name
 
 
 FIELD_LOCAL = "self."

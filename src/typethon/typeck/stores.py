@@ -23,6 +23,7 @@ from typethon.middle.types import (
     immutable,
     is_copy,
     of_any_length,
+    parted,
     parts_of,
     shared_items,
     show,
@@ -222,8 +223,34 @@ def splits(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> bool:
     names, read = plain_names(target.elts), read_names(value)
     if len(names) != len(target.elts) or len(set(names)) != len(names) or read & set(names):
         return False
-    calm = all(isinstance(e, ast.Constant | ast.Name) or is_field_path(e) for e in value.elts[1:])
+    calm = all(
+        isinstance(e, ast.Constant | ast.Name) or is_field_path(e) or is_part(cx, e, value.elts[0])
+        for e in value.elts[1:]
+    )
     return calm and any(lendable_part(cx, part) for part in all_leaves(value.elts))
+
+
+def is_part(cx: FnCtxt, e: ast.expr, first: ast.expr) -> bool:
+    if not isinstance(e, ast.Subscript) or not isinstance(e.slice, ast.Constant):
+        return False
+    beside = isinstance(first, ast.Subscript) and same_expression(e.value, first.value) and is_place(e.value)
+    if not beside and not isinstance(e.value, ast.Name):
+        return False
+    return not impure(e.value) and is_variable_place(cx, e.value) and parted(place_type(cx, e.value))
+
+
+def lent_parts(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> ast.Tuple | None:
+    value = s.value
+    if not is_place(value) or impure(value) or not lendable_part(cx, value):
+        return None
+    t = place_type(cx, value)
+    if not isinstance(t, TupleT) or len(parts_of(t)) != len(target.elts):
+        return None
+    parts = [
+        ast.Subscript(read_again(cx, value), placed(ast.Constant(i), value), ast.Load())
+        for i in range(len(target.elts))
+    ]
+    return placed(ast.Tuple([placed(part, value) for part in parts], ast.Load()), value)
 
 
 def split_parts(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
@@ -236,6 +263,7 @@ def split_parts(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
 
 
 def unpack(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
+    s.value = lent_parts(cx, s, target) or s.value
     if splits(cx, s, target):
         split_parts(cx, s, target)
         return

@@ -1,0 +1,8 @@
+error[name-conflict]: `dict` is already a name
+ --> class_lost_to_a_method.py:8:20
+  |
+8 |     def same(self, dict: dict[str, int]) -> bool:
+  |                    ^^^^^^^^^^^^^^^^^^^^
+  = help: name it `dict_` (safe fix)
+
+1 error

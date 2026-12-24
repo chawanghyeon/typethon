@@ -310,11 +310,23 @@ def owner_name(cx: FnCtxt, func: Func) -> str:
     return cx.funcs.get(head, func).owner or head
 
 
+def forget_signatures(cx: FnCtxt, lost: set[str]) -> None:
+    classes = lost & cx.classes.keys()
+    for name, func in list(cx.funcs.items()):
+        types = [func.ret, *(p.type for p in func.params)]
+        if not names_lost(owner_name(cx, func), lost) and not any(names_lost(show(t), classes) for t in types):
+            continue
+        cx.errors.members.add(name.rpartition(".")[2])
+        cx.errors.broken.add(func.node)
+        del cx.funcs[name]
+
+
 def drop_failed(cx: FnCtxt) -> None:
     lost = cx.module.settle(cx.errors)
     left = cx.errors.survivors(cx.class_nodes)
     cx.class_nodes = [node for node in cx.class_nodes if node in left and not names_lost(node.name, lost)]
     cx.reading_values = [node for node in cx.reading_values if node in cx.class_nodes]
+    forget_signatures(cx, lost)
     forget_lost(cx.classes, lost)
     forget_lost(cx.instances, lost)
     forget_lost(cx.class_args, lost)
@@ -323,7 +335,6 @@ def drop_failed(cx: FnCtxt) -> None:
     forget_lost(cx.constructed, lost)
     cx.boxings = {pair for pair in cx.boxings if pair[0] in cx.classes and pair[1] in cx.classes}
     cx.bounds = {name: bound for name, bound in cx.bounds.items() if not {name, bound} & lost}
-    cx.funcs = {name: func for name, func in cx.funcs.items() if not names_lost(owner_name(cx, func), lost)}
 
 
 def settle_order(cx: FnCtxt) -> None:

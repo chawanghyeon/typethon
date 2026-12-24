@@ -18,6 +18,8 @@ def builds_at_start(value: ast.expr, plain: tuple[type, ...], values: Container[
     return any(not isinstance(part, plain) or named(part, values) for part in walk(value))
 
 
+SHOWN_BY = ("__repr__", "__str__", "__format__")
+SHOWING = frozenset({"print", "str", "repr", "format", "ascii", "format_map"})
 LITERAL_PARTS = (ast.Constant, ast.UnaryOp, ast.BinOp, ast.Tuple, ast.Load)
 
 
@@ -101,18 +103,21 @@ def is_special(node: ast.AST) -> bool:
     return isinstance(node, ast.FunctionDef) and node.name.startswith("__") and node.name.endswith("__")
 
 
-def run_by(node: ast.AST) -> list[ast.AST]:
+def run_by(node: ast.AST, shown: bool = True) -> list[ast.AST]:
     if not isinstance(node, ast.ClassDef):
         return [node]
-    return [*node.bases, *(item for item in node.body if not isinstance(item, ast.FunctionDef) or is_special(item))]
+    items = [item for item in node.body if not isinstance(item, ast.FunctionDef) or is_special(item)]
+    return [*node.bases, *(item for item in items if shown or not is_shown_by(item))]
+
+
+def read_beside_types(node: ast.AST) -> list[ast.Name]:
+    notes = {id(n) for note in type_annotations(node) for n in walk(note)}
+    return [n for n in names_within(node) if isinstance(n.ctx, ast.Load) and id(n) not in notes]
 
 
 def free_reads(node: ast.AST) -> set[str]:
-    names = names_within(node)
     stored, given = bound_in(node)
-    notes = {id(n) for note in type_annotations(node) for n in walk(note)}
-    read = {n.id for n in names if isinstance(n.ctx, ast.Load) and id(n) not in notes and not names_module(n)}
-    return read - stored - given
+    return {n.id for n in read_beside_types(node) if not names_module(n)} - stored - given
 
 
 def held_names(value: ast.expr) -> set[ast.Name]:
@@ -127,31 +132,46 @@ def names_held(node: ast.AST) -> set[ast.Name]:
     return set() if value is None else held_names(value)
 
 
-def reads_of(node: ast.AST) -> set[str]:
-    return set().union(*map(free_reads, run_by(node)))
+def reads_of(node: ast.AST, shown: bool = True) -> set[str]:
+    return set().union(*map(free_reads, run_by(node, shown)))
 
 
-def callees(node: ast.AST, tree: ast.Module) -> list[ast.AST]:
-    attributes = {name for part in run_by(node) for name in attributes_in(part)}
+def shown_in(node: ast.AST) -> bool:
+    called = any(n.id in SHOWING for n in read_beside_types(node)) or not SHOWING.isdisjoint(attributes_in(node))
+    return called or any(isinstance(n, ast.JoinedStr | ast.Mod) for n in walk(node))
+
+
+def is_shown_by(node: ast.AST) -> bool:
+    return isinstance(node, ast.FunctionDef) and node.name in SHOWN_BY
+
+
+def callees(node: ast.AST, tree: ast.Module, shown: bool) -> list[ast.AST]:
+    attributes = {name for part in run_by(node, shown) for name in attributes_in(part)}
     defined = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef | ast.ClassDef)}
     methods = methods_of([n for n in defined.values() if isinstance(n, ast.ClassDef)])
-    run = {n.id for part in run_by(node) for n in set(names_within(part)) - names_held(node)} & reads_of(node)
+    named = {n.id for part in run_by(node, shown) for n in set(names_within(part)) - names_held(node)}
+    run = named & reads_of(node, shown)
     kept = [n for n in tree.body if run.intersection(built_names(n))]
     run |= {name.id for n in kept for name in names_held(n)}
     called = [m for m in methods if m.name in attributes and not is_special(m)]
     return [*kept, *(defined[name] for name in run & set(defined)), *called]
 
 
-def reached_names(start: ast.AST, tree: ast.Module) -> set[str]:
-    names: set[str] = set()
-    pending, walked = [start], set()
+def reached_from(start: ast.AST, tree: ast.Module, shown: bool) -> list[ast.AST]:
+    pending, walked = [start], {}
     while pending:
         node = pending.pop()
         if id(node) not in walked:
-            walked.add(id(node))
-            names |= reads_of(node)
-            pending += callees(node, tree)
-    return names
+            walked[id(node)] = node
+            pending += callees(node, tree, shown)
+    return list(walked.values())
+
+
+def reached_names(start: ast.AST, tree: ast.Module) -> set[str]:
+    reached = reached_from(start, tree, shown=False)
+    shown = any(shown_in(part) for node in reached for part in run_by(node, shown=False))
+    found = reached_from(start, tree, shown=True) if shown else reached
+    return set().union(*(reads_of(node, shown) for node in found))
 
 
 def built_early(at: ast.AST, name: str, later: str) -> CompileError:

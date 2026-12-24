@@ -16,7 +16,7 @@ from typethon.middle.program import (
     Param,
     Program,
 )
-from typethon.middle.special import SHOWING, SHOWN_BY, SPECIAL, family, reached_classes, reached_types
+from typethon.middle.special import MOVING, SHOWING, SHOWN_BY, SPECIAL, family, reached_classes, reached_types
 from typethon.middle.types import (
     CATCH_ALL,
     TEXTS,
@@ -591,7 +591,7 @@ class Summaries:
         hooked = isinstance(node.callee, DerivedFn) and node.callee.runs
         boxed = [t for t in types if isinstance(t, BoxFnT)] if node.callee is Intrinsic.CALL else []
         stored = [func for t in boxed for func in self.called_through(t)]
-        ended = self.implied([t for t in types if t not in boxed])
+        ended = self.implied([t for t in types if t not in boxed], node.callee in MOVING)
         return [*self.resumed(types), *stored, *shown, *ended, *(self.hooks if hooked else [])]
 
     def resumed(self, types: list[Type]) -> list[str]:
@@ -602,8 +602,8 @@ class Summaries:
         shown = [f"{cls}.{name}" for t in types for cls in reached_classes(self.prog.classes, t) for name in SHOWN_BY]
         return [name for name in shown if name in self.prog.funcs]
 
-    def implied(self, types: list[Type]) -> list[str]:
-        shown = any(isinstance(part, ClassT | DynT) for t in types for part in spread(t))
+    def implied(self, types: list[Type], moved: bool) -> list[str]:
+        shown = not moved and any(isinstance(part, ClassT | DynT) for t in types for part in spread(t))
         return self.special if shown else [name for t in types for name in self.finalizers(t)]
 
     def overrides(self, callee: FnDef) -> list[str]:
