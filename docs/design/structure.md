@@ -384,7 +384,7 @@ E1 needs C4 and B10. E2 to E4 run together. From E5 on the order is fixed, and E
 | E8 a missing contract is an error: result; parameter type; field; module table; `inout`, `own`; mixed display; use after a store; list of borrows; `borrow` after question 1; `global` after question 2 | `declare/`, `typeck/statements.py`, `mir/borrowck.py` | the kind's tables; `inferred_params.py`, `constructor_fields`, `stores.py`, `walks.py` | a ui case with `.fixed` for each; 100 tasks after `--fix` | result, parameter type, field and module table done: `typeck/inferred_params.py` reports each and writes the type where there is one answer, and the three `Modes` tables that learned them are gone; `inout`, `own` and `borrow` of a parameter done: `middle/contracts.py` writes the edit; a returned list of borrows done: the error writes the copy, and `viewing` is gone; the rename for `xs = sorted(xs)` and for a value of another type done: `typeck/renames.py` writes it with `syntax/rebinding.py`; `borrow` and `global` of a lender of a module value done |
 | E9 guesses of libraries: `web/state.py`, `web/classify.py`, `stdlib/re/flow.py` across functions | their folders | `match_shapes` over callers; `guessed` moves to `fix/` | `tests/web`, 8 functions that take a match | done: a match a function is given may lack any group, as its signature says. `state.py` and `classify.py` read only the value assigned, signatures and defaults, which FastAPI itself defines, so they guess nothing across functions and stay |
 | E10 `effects.py` becomes `summaries.py`, after questions 2 and 3 | `mir/effects.py`, `variants.py`, `borrowck.py` | `lent_from`, `Roots`, `Signature`'s facts | `tests/ui/ownership`, `tests/fuzz`, sanitizers | done: `mir/summaries.py` holds the facts that have no written form, `mir/lending.py` the loans a signature gives, and `mir/chains.py` the calls an error names |
-| E11 delete the loop | `driver.py` | `modes.py`, `Wanted`, `checked_bodies`, `add_copies`, `fix/learned.py` | one run per program | done: `middle/modes.py` and `checked_bodies` are gone, and `test_one_pass` fails when a stage runs twice for a program without a web app |
+| E11 delete the loop | `driver.py` | `modes.py`, `Wanted`, `checked_bodies`, `add_copies`, `fix/learned.py` | one run per program | done: `middle/modes.py` and `checked_bodies` are gone, and `test_one_pass` fails when a stage runs twice for a program without a web app. The borrow checker passes over a program once too: `mir/changing.py` finds before it which lent values are changed. Inside one function a check still starts again when it learns something about a local, 44 times for 13,815 functions, and a body is borrow-checked again after `mir/sharing.py` or `mir/pointers.py` gives it another form, 37 times for 12,380 bodies |
 | E12 one front-end run for a rejected program | `driver.py`, `items.py`, `diagnostics/errors.py`, new `validate/module.py`, each stage | `Items.doomed`, `Diagnostics.restart` | `tests/ui/diagnostics`, `tests/compiler/test_one_pass.py` | done but for web programs: each stage records the error of an item, and `errors.settle` takes the item and its users out there; `items.py` stays as the one place that knows which item an error belongs to. The loop in `front_end` stays for a program with a web app, because `libraries/fastapi/` writes routes, dependencies and state of many items into shared functions, and for a stage that raises instead of recording |
 
 ### Part F: functions, documents, Python boundary
@@ -454,34 +454,73 @@ Read by an earlier survey at the commits of 2026-12-22 and 2026-12-23.
 
 ## 10. Baseline and results
 
-Before is `b6796428`, the commit the work started from; after is `a2e1fee6`. All with four workers on the same machine.
+Three commits are compared: `b6796428`, where the work started, `dfe4f952`, where the answers of section 11 were given, and the commit
+that holds this table. All with four workers on the same machine, which other programs shared, so CPU time stands beside the wall time.
 
-| measure | before | after |
+| measure | `b6796428` | `dfe4f952` | now |
+|---|---|---|---|
+| tables of guesses in `middle/modes.py` | 28 | 3 | 0, the file is gone |
+| programs of 819 whose front end or borrow check runs twice | | the loop stood | 0; a program with a web app and an error still starts again |
+| `typethon check` on the programs of `tests/run` and `tests/web` that `b6796428` accepts too | 21.3 s | | 8.4 s |
+| the same for those `dfe4f952` accepts | | 11.5 s | 11.2 s |
+| 100 old tasks whose output equals CPython's, the edits written by `--fix` | 54 | 96 | 94, and 6 that rule 3 rejects because tasks share a local |
+| those 6, solved from the errors alone | | | 5 after one round, 1 after two; one of them found a bug of the compiler, a dataclass with a task in it |
+| new tasks, solved from the skill and the errors within three rounds | | 48 of 50 | 49 of 50 other ones, no memory error; the last exports an async method, which an extension module cannot |
+| unseen Python programs ported, same output and no sanitizer report | | 20 of 20 | 20 of 20 other ones, 18,634 lines |
+| their changed lines that `--fix` wrote | | 6 of 24.3 in 100 | 243 of 6,799, 3.6 %; the goal was half |
+
+The last row counts other programs in each column, so the two numbers do not show a trend.
+
+Why the other lines of the 20 unseen programs changed, as the agents that read each change sorted them (6,610 by their count):
+
+| cause | lines |
+|---|---|
+| a feature typethon does not have | 1,959 |
+| values whose type is known only at run time | 1,001 |
+| types with more than one answer | 882 |
+| objects shared between owners | 859 |
+| classes made or changed at run time | 633 |
+| ownership with more than one answer | 525 |
+| a caller that follows a changed function | 284 |
+| a feature left out | 201 |
+| a `None` the program never tests | 169 |
+| code that needs no replacement | 97 |
+
+1,317 of those lines, 20 %, have one answer, so a `--fix` that wrote every one of them would reach 23 %. The rest needs a decision, a feature
+or another design. 97 features were left out; the ones that came up most are `%` and `str.format` with a template built at run time, a bound method kept in a
+variable, `MutableMapping` and `Sequence` as bases, `binascii`, `bytearray`, `warnings`, `pickle`, `re` over `bytes`, a `struct` format built at run time,
+and `next` of an object with `__next__`.
+
+The full check, wall time and CPU time:
+
+| case | before (`ff161b01`) | now |
 |---|---|---|
-| full check | 29 min 24 s | 168 s when the compiler changed and the C it writes did not; 270 s when a part of the C changed; 525 s with an empty cache, 625 s before the programs were built in groups; 552 s when all the C changed, with another program on three of the cores |
-| failed tests | several, pushed to `main` | 0 of 12,127 |
-| `typethon check` on the 100 old tasks, those both accept | 227.9 s | 110.5 s, 0.485 of it |
-| old tasks whose output equals CPython's | 54 of 100 | 96 of 100, the edits written by `check --fix --unsafe-fixes` |
-| new tasks, solved by agents that saw the skill and the errors only | not measured | 48 of 50 after one round of errors; one of the other two differs only in the order of JSON keys, which SQLModel itself changes between runs |
-| ordinary Python programs ported | not measured | 20 of 20 print what CPython prints, with no sanitizer report: 24.3 changed lines per 100, of which `--fix` wrote 6 |
-| types `--fix` writes in those programs with every type taken out | 279 of 820 lines at `8dd8d0d4` | 531 of 820 lines |
+| the compiler changed and the C did not | 168 s | 129 s, 196 s with other programs on half of the cores |
+| an empty cache | 550 s, 1,856 s of CPU | 506 s, 1,509 s of CPU |
+| all the C changed | 552 s | 410 s, 1,165 s of CPU, with other programs on half of the cores |
 
-Run time of `bench/run.py`, the better of two runs of five, and requests per second of `bench/web.py --only typethon`, the better of two:
+The goal of three minutes with all the C changed is missed. Of the 1,165 seconds, the C compiler takes 466 (the optimized modules 180, the optimized
+programs 155, the sanitized programs 131), this compiler 374 (writing C 240, extension modules 88, checking 46), joining and reducing the C 52,
+the cache 35, and running the programs, the servers and pytest the other 238. The same work took 976 seconds of CPU and 309 seconds in the quietest
+run, before the last savings of about 140 seconds, so about 840 seconds of CPU, 210 seconds with four workers, is the least this suite can take
+on a machine that does nothing else. Three minutes need 720. What is left to take out is the `-O3` of the programs and modules that
+users get, which would test other code than they run, or a compiler that is faster than one written in Python.
 
-| program | before | after |
-|---|---|---|
-| nbody | 0.112 s | 0.111 s |
-| sort | 0.579 s | 0.580 s |
-| words | 0.246 s | 0.253 s; 2 % slower at the median of 40 runs in turn |
-| scan | 0.653 s | 0.658 s |
-| plain JSON | 199,365 | 205,136 |
-| path and query | 182,705 | 187,783 |
-| JSON body, one model | 171,735 | 176,841 |
-| list of 100 models | 55,491 | 57,256 |
-| `await sleep(0)` | 191,532 | 194,406 |
+Run time of `bench/run.py`, the median CPU time of runs in turn, and requests per second of `bench/web.py --only typethon`:
 
-The ported programs leave out what typethon does not have: locale or gettext in three of them, old pickle formats and `__dir__` in one, and file
-objects became `io.StringIO` or `io.BytesIO` in three.
+| program | `b6796428` | `dfe4f952` | now |
+|---|---|---|---|
+| nbody | 0.117 s | 0.117 s | 0.118 s |
+| sort | 0.647 s | 0.638 s | 0.633 s |
+| words | 0.266 s | 0.266 s | 0.268 s; the machine code of its hot loop is that of `b6796428`, and two copies of one file differ as much |
+| scan | 0.696 s | 0.699 s | 0.699 s |
+| plain JSON | | 201,579 | 202,059 |
+| path and query | | 185,897 | 186,926 |
+| JSON body, one model | | 171,423 | 170,249 |
+| list of 100 models | | 58,108 | 57,706 |
+| `await sleep(0)` | | 193,901 | 192,769 |
+
+The best of three runs in turn stands for each route, and the differences are within 1 %.
 
 ## 11. Questions for the user, answered
 
