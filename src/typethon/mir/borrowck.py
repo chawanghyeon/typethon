@@ -111,7 +111,6 @@ class BorrowChecker:
         self.used_after: set[Local] = set()
         self.moved_out: set[Local] = set()
         self.refused: Local | None = None
-        self.changing: set[Local] = set()
         self.returning = results(body)
         self.reordering = {
             block.terminator.id
@@ -527,8 +526,6 @@ class BorrowChecker:
         if decl.ref is not RefKind.SHARED:
             return
         name = self.name(place.local)
-        if place.local in self.lent_by:
-            self.changing.add(place.local)
         if decl.kind is Kind.GLOBAL:
             raise error_in(span, Code.READONLY_GLOBAL, readonly_value(name, "changed"), fix=readonly_fix(name))
         if decl.kind is Kind.READ:

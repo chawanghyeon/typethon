@@ -195,10 +195,12 @@ class Summaries:
         self.values = function_values(bodies)
         self.deleting = {name.removesuffix(".__del__") for name in self.special if name.endswith(".__del__")}
         self.finalized: dict[Type, list[str]] = {}
-        self.idle = {drop for body in bodies if self.finalizes(body) for drop in idle_drops(body)}
+        self.idle: dict[str, set[int]] = {}
+        self.lent: dict[str, dict[int, list[Place]]] = {}
+        self.made: dict[str, dict[int, list[Aggregate]]] = {}
+        for body in bodies:
+            self.renew(body)
         self.closing = self.closing_generators(bodies)
-        self.lent = {body.name: lenders(body.locals, body.blocks) for body in bodies}
-        self.made = {body.name: closures_made(body) for body in bodies}
         self.of = {body.name: self.own(body) for body in bodies}
         self.whole: dict[str, set[int]] = {}
         self.grown: dict[str, set[int]] = {}
@@ -218,6 +220,16 @@ class Summaries:
         self.in_tasks = self.union(self.spawned)
         self.captured = self.captured_params()
         self.share(bodies)
+
+    def renew(self, body: Body) -> None:
+        self.idle[body.name] = idle_drops(body) if self.finalizes(body) else set()
+        self.lent[body.name] = lenders(body.locals, body.blocks)
+        self.made[body.name] = closures_made(body)
+
+    def facts(self) -> tuple[object, ...]:
+        stored = (self.whole, self.grown, self.of, self.roots)
+        running = (self.calls, self.values, self.closing, self.started, self.awaited, self.captured)
+        return (self.types, *stored, *running)
 
     def find_lent(self, bodies: dict[str, Body]) -> None:
         methods = [name for name in bodies if self.prog.funcs[name].receiver]
@@ -571,7 +583,7 @@ class Summaries:
     def callees(self, body: Body, node: Node) -> list[str]:
         if isinstance(node, Drop):
             t = place_type(body, node.place, self.fields)
-            return [*self.resumed([t]), *(self.finalizers(t) if id(node) not in self.idle else [])]
+            return [*self.resumed([t]), *(self.finalizers(t) if id(node) not in self.idle[body.name] else [])]
         if isinstance(node, Await):
             return self.resumed([body.locals[node.future.local].ty])
         if not isinstance(node, Call) or isinstance(node.callee, QUIET):

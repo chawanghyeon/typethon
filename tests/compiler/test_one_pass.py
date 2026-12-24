@@ -7,7 +7,10 @@ from support.native import expected_file, origin_of
 from typethon import driver
 from typethon.diagnostics.errors import CompileError, Diagnostics, render_text
 from typethon.middle.program import INIT, Func, Program
+from typethon.mir import check_bodies
 from typethon.mir.body import Body
+from typethon.mir.check_bodies import BodyForm
+from typethon.mir.summaries import Summaries
 from typethon.resolve.project import Joined, Project
 from typethon.typeck import check
 from typethon.typeck.state import FnCtxt
@@ -21,12 +24,14 @@ class Runs:
     stages: int = 0
     front_ends: int = 0
     borrow_checks: int = 0
+    passes: int = 0
     woven: bool = False
 
 
 @pytest.fixture
 def runs(monkeypatch: pytest.MonkeyPatch) -> Runs:
     counted, stages, front_end, check_borrows = Runs(), driver.stages, driver.front_end, driver.check_borrows
+    check_forms = check_bodies.check_forms
 
     def staged(joined: Joined, errors: Diagnostics, executable: bool) -> Program:
         counted.stages += 1
@@ -43,6 +48,11 @@ def runs(monkeypatch: pytest.MonkeyPatch) -> Runs:
         counted.borrow_checks += 1
         check_borrows(bodies, prog, errors)
 
+    def passed(forms: list[BodyForm], summaries: Summaries, prog: Program, errors: Diagnostics) -> None:
+        counted.passes += 1
+        check_forms(forms, summaries, prog, errors)
+
+    monkeypatch.setattr(check_bodies, "check_forms", passed)
     monkeypatch.setattr(driver, "stages", staged)
     monkeypatch.setattr(driver, "front_end", entered)
     monkeypatch.setattr(driver, "check_borrows", borrow_checked)
@@ -71,3 +81,4 @@ def test_each_stage_runs_once_and_the_order_of_the_bodies_changes_no_error(path:
     assert runs.front_ends == 1
     assert runs.woven or runs.stages <= 1
     assert runs.borrow_checks <= 1
+    assert runs.passes <= 1

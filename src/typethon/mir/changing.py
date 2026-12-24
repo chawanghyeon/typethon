@@ -1,4 +1,4 @@
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import replace
 
 from typethon.middle.types import Kind
@@ -18,7 +18,7 @@ from typethon.mir.body import (
     Use,
     called_function,
 )
-from typethon.mir.lending import Roots
+from typethon.mir.lending import Roots, changes
 
 LENT_READ_ONLY = (Kind.READ, Kind.CAPTURE)
 
@@ -34,8 +34,8 @@ class Changing:
                 if target is not None and not target.projection:
                     self.writers.setdefault(target.local, []).append((b, k if k < len(block.statements) else None))
 
-    def run(self, wanted: Iterable[Local]) -> bool:
-        pending = [*wanted, *self.given_to_change()]
+    def run(self) -> bool:
+        pending = self.given_to_change()
         before = [decl.ref for decl in self.body.locals]
         while pending:
             local = pending.pop()
@@ -50,9 +50,8 @@ class Changing:
     def given_to_change(self) -> list[Local]:
         ends = [block.terminator for block in self.body.blocks]
         found = [end.written for end in ends if self.lender(end) is not None]
-        return [
-            place.local for place in found if place is not None and self.body.locals[place.local].ref is RefKind.MUT
-        ]
+        lent = [place.local for place in found if place is not None]
+        return [at for at in lent if self.body.locals[at].ref is RefKind.MUT or changes(self.body, at)]
 
     def lender(self, node: Terminator) -> Roots | None:
         if isinstance(node, Await):
