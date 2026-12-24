@@ -10,7 +10,7 @@ from typing import TypeVar
 
 import pytest
 from support import cache, grouped
-from support.native import SANITIZED, built_from, named_files, program_c
+from support.native import built_from, named_files, program_c, sanitized
 from support.web_client import (
     CLOSE,
     HOST,
@@ -62,7 +62,8 @@ T = TypeVar("T")
 
 
 def server_of(program: Path) -> grouped.Member:
-    return grouped.Member(program.stem, program_c(program.read_text(), script(program)), SANITIZED)
+    code = program_c(program.read_text(), script(program))
+    return grouped.Member(program.stem, code, sanitized(program.stem, code))
 
 
 def built_beside(program: Path, folder: Path) -> Path:
@@ -94,7 +95,8 @@ def compared(
 ) -> tuple[T, T]:
     source = program.read_text()
     asked = (cache.surroundings(source), given.read_text(), CLIENT)
-    native = (cache.toolchain(), SANITIZED, built_from(program_c(source, script(program))), asked)
+    server = server_of(program)
+    native = (cache.toolchain(), server.flags, built_from(server.code), asked)
     reference = (cache.host(), source, named_files(source, script(program)), asked)
 
     def both() -> tuple[T, T]:

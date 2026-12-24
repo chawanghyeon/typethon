@@ -30,6 +30,8 @@ PANIC = {0: 0, 1: 101}
 RUN_SETTINGS = ("PYTHONHASHSEED", "TZ", "LANG", "LC_ALL", "LC_CTYPE", "COLUMNS")
 RELEASED = driver.executable_flags(sanitize=False, count_allocs=False)
 SANITIZED = [*driver.executable_flags(sanitize=True, count_allocs=True), "-O0", "-g0"]
+BUSY = frozenset(p.stem for p in BENCHES)
+SLOW_HASHES = ("tt_argon2_hash(", "tt_bcrypt_hash(")
 MODULE = f"mod{sysconfig.get_config_var('EXT_SUFFIX')}"
 UNBUILT: dict[Path, tuple[CProgram, str]] = {}
 GUARD = '\n\nif __name__ == "__main__":\n    main()\n'
@@ -171,6 +173,11 @@ def run_built(
     )
 
 
+def sanitized(name: str, code: CProgram) -> list[str]:
+    busy = name in BUSY or any(called in code.text for called in SLOW_HASHES)
+    return [flag if flag != "-O0" else "-O1" for flag in SANITIZED] if busy else SANITIZED
+
+
 def run_c(code: CProgram, exe: Path) -> str:
     (done,) = run_built(code, SANITIZED, exe, [[]])
     return clean_output(done)
@@ -195,10 +202,10 @@ def program_name(name: str, sanitize: bool) -> str:
 
 
 def build_beside(path: Path, others: list[Path], sanitize: bool = True) -> None:
-    flags = SANITIZED if sanitize else RELEASED
-
     def member(other: Path) -> grouped.Member:
-        return grouped.Member(program_name(other.stem, sanitize), program_c(other.read_text()), flags)
+        code = program_c(other.read_text())
+        flags = sanitized(other.stem, code) if sanitize else RELEASED
+        return grouped.Member(program_name(other.stem, sanitize), code, flags)
 
     grouped.build_together(path, others, member)
 
@@ -212,15 +219,16 @@ def link_c(code: CProgram, flags: list[str], exe: Path) -> Path:
 def build_program(
     source: str, workdir: Path, name: str = "prog", sanitize: bool = True, origin: Origin | None = None
 ) -> Path:
-    flags = SANITIZED if sanitize else RELEASED
-    return link_c(program_c(source, origin), flags, workdir / program_name(name, sanitize))
+    code = program_c(source, origin)
+    return link_c(code, sanitized(name, code) if sanitize else RELEASED, workdir / program_name(name, sanitize))
 
 
 def run_native(
     source: str, workdir: Path, name: str = "prog", sanitize: bool = True, origin: Origin | None = None
 ) -> subprocess.CompletedProcess[str]:
-    flags = SANITIZED if sanitize else RELEASED
-    (done,) = run_built(program_c(source, origin), flags, workdir / program_name(name, sanitize), [[]], source)
+    code = program_c(source, origin)
+    flags = sanitized(name, code) if sanitize else RELEASED
+    (done,) = run_built(code, flags, workdir / program_name(name, sanitize), [[]], source)
     return done
 
 

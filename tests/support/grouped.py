@@ -1,22 +1,23 @@
-import fcntl
 import os
 import shlex
 import subprocess
 import tempfile
 from collections.abc import Callable, Iterable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar
 
 from support import cache
+from support.joined import joined
 from support.reached import reached
 
 from typethon import driver
 from typethon.codegen.headers import CProgram
+from typethon.diagnostics.errors import CompileError
 
 SIZE = 16
 PICK = "TYPETHON_TEST_MEMBER"
-LINKED = ("-shared", "-undefined", "dynamic_lookup")
 PROGRAM = """#include <string.h>
 DECLARED
 int main(int argc, char **argv) {
@@ -78,38 +79,48 @@ def put(member: Member, out: Path) -> None:
         out.symlink_to(built)
 
 
-def compiles(flags: Iterable[str], *rest: object) -> bool:
+def refusal(flags: Iterable[str], *rest: object) -> str:
     given = [*driver.c_compiler(), *flags, *shlex.split(os.environ.get("CFLAGS", "")), *map(str, rest)]
-    return subprocess.run(given, check=False, capture_output=True).returncode == 0
+    done = subprocess.run(given, check=False, capture_output=True, text=True)
+    return "" if done.returncode == 0 else done.stderr or "the C compiler failed"
 
 
-def compiled(member: Member, number: int, folder: Path) -> Path | None:
-    text, made = folder / f"{number}.c", folder / f"{number}.o"
+def accepted_alone(member: Member, folder: str) -> bool:
+    text = Path(folder, "alone.c")
     text.write_text(member.code.text)
-    renamed = f"-D{'PyInit_mod' if member.module else 'main'}=member_{number}"
-    flags = [flag for flag in member.flags if flag not in LINKED]
-    return made if compiles(flags, renamed, "-c", text, "-o", made) else None
+    return not refusal(member.flags, "-Wno-unused-command-line-argument", "-fsyntax-only", text)
 
 
-def dispatcher(names: dict[int, str], module: bool) -> str:
+def dispatcher(entries: list[tuple[str, str]], module: bool) -> str:
     result, given, passed = ("PyObject *", "void", "") if module else ("int ", "int argc, char **argv", "argc, argv")
-    declared = [f"{result}member_{i}({given});" for i in names]
-    picked = [f'    if (!strcmp(name, "{name}")) return member_{i}({passed});' for i, name in names.items()]
+    declared = dict.fromkeys(f"{result}{entry}({given});" for _, entry in entries)
+    picked = [f'    if (!strcmp(name, "{name}")) return {entry}({passed});' for name, entry in entries]
     return (MODULE if module else PROGRAM).replace("DECLARED", "\n".join(declared)).replace("PICKED", "\n".join(picked))
 
 
 def link(members: list[Member], out: Path) -> None:
-    with tempfile.TemporaryDirectory() as made:
-        folder, first = Path(made), members[0]
-        objects = {i: o for i, m in enumerate(members) if (o := compiled(m, i, folder)) is not None}
-        start, part = folder / "start.c", out.with_name(f"{out.name}.{os.getpid()}")
-        start.write_text(dispatcher({i: members[i].picked for i in objects}, first.module))
-        libraries = dict.fromkeys(flag for i in objects for flag in members[i].code.link)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        if compiles(first.flags, start, *objects.values(), "-o", part, "-lm", *libraries):
-            part.replace(out)
-            for i in objects:
-                cache.store(cache.place("shelf", members[i].key), str(out).encode())
+    module = members[0].module
+    with tempfile.TemporaryDirectory() as folder, cache.replacing(out) as part:
+        text, start = Path(folder, "members.c"), Path(folder, "start.c")
+        code, entries = joined([member.code.text for member in members], "PyInit_mod" if module else "main")
+        text.write_text(code)
+        picked = [member.picked for member in members]
+        start.write_text(dispatcher(list(zip(picked, entries, strict=True)), module))
+        libraries = dict.fromkeys(flag for member in members for flag in member.code.link)
+        refused = refusal(members[0].flags, start, text, "-o", part, "-lm", *libraries)
+        if refused:
+            assert not all(accepted_alone(member, folder) for member in members), refused
+            return
+    for member in members:
+        cache.store(cache.place("shelf", member.key), str(out).encode())
+
+
+def accepted(others: Iterable[T], member: Callable[[T], Member]) -> list[Member]:
+    found: list[Member] = []
+    for other in others:
+        with suppress(CompileError):
+            found.append(member(other))
+    return found
 
 
 def build_together(wanted: T, others: Sequence[T], member: Callable[[T], Member]) -> None:
@@ -117,13 +128,8 @@ def build_together(wanted: T, others: Sequence[T], member: Callable[[T], Member]
     if settled(first):
         return
     at = others.index(wanted) // SIZE * SIZE
-    lock = cache.place("group", cache.digest(at, first.module, first.flags)).with_suffix(".lock")
-    lock.parent.mkdir(parents=True, exist_ok=True)
-    with lock.open("w") as held:
-        try:
-            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return
-        waiting = [m for m in map(member, others[at : at + SIZE]) if not settled(m)]
+    with cache.alone(cache.place("group", cache.digest(at, first.module, first.flags)), wait=False) as first_here:
+        near = accepted(others[at : at + SIZE], member) if first_here else []
+        waiting = [m for m in near if m.flags == first.flags and not settled(m)]
         if len(waiting) > 1:
             link(waiting, cache.place("group", cache.digest([m.key for m in waiting])))

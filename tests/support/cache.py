@@ -91,19 +91,30 @@ def surroundings(source: str) -> str:
     return digest(folder, data() if str(DATA.relative_to(ROOT)) in source else "")
 
 
-def store(path: Path, data: bytes) -> None:
+@contextlib.contextmanager
+def replacing(path: Path) -> Generator[Path]:
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(f"{path.name}.{os.getpid()}")
-    part.write_bytes(data)
-    part.replace(path)
+    yield part
+    if part.exists():
+        part.replace(path)
+
+
+def store(path: Path, data: bytes) -> None:
+    with replacing(path) as part:
+        part.write_bytes(data)
 
 
 @contextlib.contextmanager
-def alone(path: Path) -> Generator[None]:
+def alone(path: Path, wait: bool = True) -> Generator[bool]:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.with_name(f"{path.name}.lock").open("w") as held:
-        fcntl.flock(held, fcntl.LOCK_EX)
-        yield
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            yield False
+            return
+        yield True
 
 
 def packed(value: object) -> bytes:

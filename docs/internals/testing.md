@@ -45,7 +45,7 @@ file of each error. A web program of several files is a folder `tests/web/NAME/`
   `tests/suites/` the folders of programs, the benchmarks and the random programs, and `tests/repo/` the repository's own
   rules. `tests/support/native.py` (building and running a program natively and under CPython),
   `tests/support/web_client.py` (starting servers and sending them requests),
-  `tests/support/grouped.py` (one executable for several programs), `tests/support/http_harness.py` (the HTTP server of the runtime over a small C application),
+  `tests/support/grouped.py` (one executable for several programs), `tests/support/joined.py` (their C as one text), `tests/support/http_harness.py` (the HTTP server of the runtime over a small C application),
   `tests/support/runtime_c.py` (the names each file of `runtime/` defines), `tests/fuzz/` and
   `tests/conftest.py` are the only helpers.
 - `tests/compiler/test_one_pass.py`: each stage runs once for every program of `tests/ui`, apart from one with a web app.
@@ -106,8 +106,14 @@ which `tests/support/reached.py` leaves out, so a change to one function of `run
 The whole C is still what is compiled.
 `TYPETHON_TEST_CACHE=DIR` uses another folder, and an empty one gives the time without a cache.
 `tests/support/grouped.py` links up to sixteen neighbouring programs, or modules, into one file that starts the program it is
-named for, because macOS scans each new executable for a quarter of a second at its first start. A program whose neighbours
-are up to date, or that does not compile, is built alone, so its test shows its own error.
+named for, because macOS scans each new executable for a quarter of a second at its first start. `tests/support/joined.py`
+first joins their C into one text, where each definition the programs share stands once, because three quarters of the C of
+a program is the runtime. A name that means something else in one of them, or that one of them lacks, gets a number per
+meaning, so no program sees a definition of its neighbour, and a joined text the C compiler refuses fails the test when it
+accepts each program alone. A program whose neighbours are up to date, or that does not compile, is built alone, so its test
+shows its own error.
+The sanitized programs are compiled with `-O0`, which takes a quarter of the time of `-O3`. The benchmarks and the programs
+that hash passwords run long loops, so `sanitized` of `tests/support/native.py` compiles those with `-O1`.
 `scripts/check` runs the tests in parallel with pytest-xdist and fails if `uv.lock` is out of date. Outside CI it uses
 four workers at a lower priority, so the machine stays usable; `PYTEST_XDIST_AUTO_NUM_WORKERS=12 scripts/check` uses more. GitHub Actions runs `scripts/check` on macOS
 with CPython 3.11 and `scripts/check-linux` on Ubuntu for every push to `main` and every pull request, as
