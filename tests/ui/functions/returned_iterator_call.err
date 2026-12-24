@@ -1,0 +1,15 @@
+error[invalid-generator]: `first` returns an iterator but has no `yield`
+ --> returned_iterator_call.py:9:22
+  |
+9 | def first(n: int) -> Iterator[int]:
+  |                      ^^^^^^^^^^^^^
+  = help: write `yield from evens(n)` (unsafe fix)
+
+error[invalid-generator]: `listed` returns an iterator but has no `yield`
+  --> returned_iterator_call.py:14:33
+   |
+14 | def listed(names: list[str]) -> Iterator[str]:
+   |                                 ^^^^^^^^^^^^^
+   = help: write `yield from sorted(names)` (unsafe fix)
+
+2 errors

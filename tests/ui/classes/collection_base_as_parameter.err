@@ -1,0 +1,8 @@
+error[invalid-generic]: `MutableMapping` is only the base of a class
+ --> collection_base_as_parameter.py:4:17
+  |
+4 | def fill(table: MutableMapping[str, int]) -> None:
+  |                 ^^^^^^^^^^^^^^
+  = help: write `dict` here (safe fix)
+
+1 error

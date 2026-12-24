@@ -82,14 +82,16 @@ UNSUPPORTED_IMPORTS = {
     ("typing", "reveal_type"): "the compiler prints no types of a correct program",
     ("collections.abc", "Collection"): "write the `list[T]`, `set[T]` or `dict[K, V]` the function takes",
     ("collections.abc", "Hashable"): f"write the type the key has: {KEY_KINDS}",
-    ("collections.abc", "MutableSequence"): "write `list[T]`, which the function changes through `inout`",
-    ("collections.abc", "MutableMapping"): "write `dict[K, V]`, which the function changes through `inout`",
     ("dataclasses", "InitVar"): "an `InitVar` is a parameter of `__init__` that is no field; write a field instead",
     ("enum", "IntFlag"): "an `IntFlag` also acts as an int in `|`, comparisons and `str`; use `Flag`",
 }
 
 
 LOWERED_IMPORTS = {
+    ("collections.abc", "MutableMapping"),
+    ("collections.abc", "MutableSequence"),
+    ("collections.abc", "MutableSet"),
+    ("collections.abc", "Set"),
     ("enum", "Flag"),
 }
 IMPORTED_NAMES = {name: module for module, name in ALLOWED_IMPORTS if module != "__future__"}

@@ -5,6 +5,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.lowering.iterables import one_for_all
 from typethon.middle.program import DictView, ForLoop, LoopKind, Taken, Taking
+from typethon.middle.special import BACKWARD
 from typethon.middle.types import (
     INT,
     NONE,
@@ -27,8 +28,8 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import placed, source_text, write_as
 from typethon.syntax.calls import call_args, calls_builtin
-from typethon.syntax.expressions import is_constant, listed_items, named
-from typethon.syntax.new_nodes import loaded, store_name
+from typethon.syntax.expressions import is_constant, is_place, listed_items, named
+from typethon.syntax.new_nodes import called_method, loaded, store_name
 from typethon.typeck.blocks import block, check_loop, poison
 from typethon.typeck.displays import list_literal
 from typethon.typeck.expressions import expr
@@ -42,6 +43,8 @@ from typethon.typeck.iteration import (
     unlisted,
 )
 from typethon.typeck.library_objects import looping_keys
+from typethon.typeck.lineage import method_named
+from typethon.typeck.method_calls import base_type
 from typethon.typeck.narrowing import kill_paths
 from typethon.typeck.never_returns import recover
 from typethon.typeck.places import called_function
@@ -144,7 +147,7 @@ def loop_var(cx: FnCtxt, target: ast.expr, kind: Kind, elem: Type) -> None:
 
 
 def tuple_loop(cx: FnCtxt, s: ast.For, target: ast.Tuple) -> None:
-    it, backward = loop_source(s)
+    it, backward = loop_source(cx, s)
     unpacked = tuple_elements(cx, it, len(target.elts), rest_of(cx, target))
     record_loop(cx, s, ForLoop(unpacked.how, iterator_of(it), backward, None, unpacked.parts, unpacked.strict))
     if len(unpacked.elems) != len(target.elts):
@@ -240,17 +243,21 @@ def loop_part(cx: FnCtxt, it: ast.expr, what: str, rest: Taken | None = None) ->
     return ForLoop(how, source, False, shown), kind, elem
 
 
-def loop_source(s: ast.For) -> tuple[ast.expr, bool]:
+def loop_source(cx: FnCtxt, s: ast.For) -> tuple[ast.expr, bool]:
     it = s.iter
-    if calls_builtin(it, "reversed"):
-        if len(it.args) != 1 or it.keywords:
-            raise error_at(it, Code.INVALID_ARGUMENTS, "`reversed` takes one list, str or range(...)")
-        return it.args[0], True
-    return it, False
+    if not calls_builtin(it, "reversed"):
+        return it, False
+    if len(it.args) != 1 or it.keywords:
+        raise error_at(it, Code.INVALID_ARGUMENTS, "`reversed` takes one list, str or range(...)")
+    source = it.args[0]
+    if not is_place(source) or method_named(cx, base_type(cx, source), BACKWARD) is None:
+        return source, True
+    s.iter = called_method(source, BACKWARD, [], it)
+    return s.iter, False
 
 
 def loop_element(cx: FnCtxt, s: ast.For) -> tuple[Kind, Type]:
-    it, backward = loop_source(s)
+    it, backward = loop_source(cx, s)
     kind, elem, how, view = loop_over(cx, it)
     if how is LoopKind.ELEMENTS and view is None and not backward and shares(elem) and fresh_list(cx, it):
         kind, how = Kind.LOCAL, LoopKind.CONSUME

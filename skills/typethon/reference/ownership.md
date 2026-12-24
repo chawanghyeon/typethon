@@ -197,6 +197,8 @@ if __name__ == "__main__":
 
 ## Generators and `async`
 
+- A class that extends `Mapping[K, V]`, `MutableMapping[K, V]`, `Sequence[T]`, `MutableSequence[T]`, `Set[T]`, `Iterable[T]` or
+  `Iterator[T]` gets the methods CPython gives it. Where the values can change, write `__getitem__(self, key: K) -> borrow[V]`.
 - A generator is annotated `-> Iterator[T]` (`AsyncIterator[T]`), or `-> Generator[T, None, R]` where it ends with `return value`,
   which `x = yield from g()` reads. Its iterator stays in the variable or
   loop that made it: it is not passed, returned or stored. Pass a list instead.

@@ -374,7 +374,8 @@ class Diagnostics:
         return out
 
     def outside_library(self, d: Diagnostic) -> Diagnostic:
-        if not self.shown:
+        places = [d.span, *(n.span for n in d.notes)]
+        if not self.shown and all(span.line >= 0 for span in places):
             return d
         message = self.show(d.message)
         notes = tuple(replace(n, message=self.show(n.message)) for n in d.notes if n.span.line >= 0)

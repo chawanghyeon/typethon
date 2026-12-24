@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.errors import inside_library
-from typethon.middle.program import Func, Param, ParamKind, public
+from typethon.middle.program import Func, Param, ParamKind, completion, public
 from typethon.middle.special import method_of
 from typethon.middle.typed_keys import TypedDecl
 from typethon.middle.types import (
@@ -85,7 +85,7 @@ def can_lend(cx: FnCtxt, name: str, node: ast.AST) -> bool:
 
 
 def from_library(cx: FnCtxt, func: Func) -> bool:
-    return made_by_library(cx, func.owner or "")
+    return completion(func.node) is not None or made_by_library(cx, func.owner or "")
 
 
 def library_type(cx: FnCtxt, t: Type | None) -> bool:

@@ -30,8 +30,8 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import placed, source_text, stands_for
 from typethon.syntax.calls import starred
 from typethon.syntax.comprehensions import each_of, stored_pair
-from typethon.syntax.expressions import access_path, all_leaves, leaves, named
-from typethon.syntax.new_nodes import called, loaded, store_name
+from typethon.syntax.expressions import access_path, all_leaves, is_place, leaves, named
+from typethon.syntax.new_nodes import called, called_method, loaded, store_name
 from typethon.syntax.scopes import Comprehension
 from typethon.typeck.annotations import converted_fix
 from typethon.typeck.assignments import lendable_part
@@ -39,6 +39,8 @@ from typethon.typeck.blocks import block
 from typethon.typeck.conditions import each_branch
 from typethon.typeck.iteration import iterated
 from typethon.typeck.library_objects import held_by_library
+from typethon.typeck.lineage import method_named
+from typethon.typeck.method_calls import base_type
 from typethon.typeck.narrowing import is_opened
 from typethon.typeck.open_types import item_value
 from typethon.typeck.places import is_variable_place
@@ -100,14 +102,33 @@ def infer_DictComp(cx: FnCtxt, e: ast.DictComp, expected: Type | None, use: Mode
     known = expected if isinstance(expected, DictT) else None
     table = copied_table(cx, e)
     if table is None:
+        read_by_key(cx, e)
         return comprehension(cx, e, known, Gather.DICT)
     name = f"$c{cx.fresh()}"
     return gathered(cx, e, (name, Steps([Collect(name, table, Gather.MERGE, e)], e), Gather.DICT), known)
 
 
-def copied_table(cx: FnCtxt, e: ast.DictComp) -> ast.expr | None:
+def read_by_key(cx: FnCtxt, e: ast.DictComp) -> None:
+    given = e.generators[0].iter
+    if not turned_to_dict(cx, e) or not is_place(given):
+        return
+    t = base_type(cx, given)
+    if method_named(cx, t, "keys") is None or method_named(cx, t, "__getitem__") is None:
+        return
+    key = f"$k{cx.fresh()}"
+    e.generators[0].target = store_name(key, e.key)
+    e.generators[0].iter = called_method(given, "keys", [], given)
+    e.key = loaded(key, e.key)
+    e.value = placed(ast.Subscript(cx.bindings.copied(given), loaded(key, e.key), ast.Load()), e.value)
+
+
+def turned_to_dict(cx: FnCtxt, e: ast.DictComp) -> bool:
     made = cx.taken.get(e.value.id) if isinstance(e.value, ast.Name) else None
-    if made is None or made.how is not Taking.DICTS:
+    return made is not None and made.how is Taking.DICTS
+
+
+def copied_table(cx: FnCtxt, e: ast.DictComp) -> ast.expr | None:
+    if not turned_to_dict(cx, e):
         return None
     given = e.generators[0].iter
     kind, source = spread_kind(cx, given), held_by_library(cx, given)

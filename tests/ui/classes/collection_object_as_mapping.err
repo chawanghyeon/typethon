@@ -1,0 +1,7 @@
+error[invalid-argument-type]: argument 1 of `total` must be dict[str, int], got Prices
+  --> collection_object_as_mapping.py:20:17
+   |
+20 |     print(total(Prices()))
+   |                 ^^^^^^^^
+
+1 error

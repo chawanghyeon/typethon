@@ -36,7 +36,7 @@ COPIES = ("copy", "deepcopy")
 
 
 def copied(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
-    if not cx.copy_module:
+    if not cx.copy_module and f.lineno > 0:
         raise error_at(f, Code.MISSING_IMPORT, f"`copy.{f.attr}` is used without `import copy`", import_fix("copy"))
     if f.attr not in COPIES:
         raise error_at(

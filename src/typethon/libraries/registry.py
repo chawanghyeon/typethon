@@ -9,6 +9,7 @@ from typethon.libraries.binascii.library import LIBRARY as BINASCII
 from typethon.libraries.bisect.library import LIBRARY as BISECT
 from typethon.libraries.codecs.library import LIBRARY as CODECS
 from typethon.libraries.collections.library import LIBRARY as COLLECTIONS
+from typethon.libraries.collections_abc.library import LIBRARY as COLLECTIONS_ABC
 from typethon.libraries.configparser.library import LIBRARY as CONFIGPARSER
 from typethon.libraries.contextlib.library import LIBRARY as CONTEXTLIB
 from typethon.libraries.contextvars.library import LIBRARY as CONTEXTVARS
@@ -100,6 +101,7 @@ LIBRARIES = Libraries(
         *source_only("statistics"),
         FRACTIONS,
         COLLECTIONS,
+        COLLECTIONS_ABC,
         *source_only("textwrap"),
         CSV,
         PATHLIB,

@@ -15,7 +15,7 @@ from typethon.lowering.declared import declare_before_assignment
 from typethon.lowering.file_lowering import lower_files
 from typethon.lowering.inherit import declared_fields, duplicate, inherit_classes
 from typethon.lowering.iter_calls import IterRewriter
-from typethon.lowering.iterables import IterableRewriter, StopValues, YieldFromRewriter
+from typethon.lowering.iterables import IterableRewriter, StopValues, YieldedLoops, YieldFromRewriter
 from typethon.lowering.iterator_classes import lower_iterators
 from typethon.lowering.key_arguments import KeyRewriter
 from typethon.lowering.lowered import Lowered, Scope
@@ -25,6 +25,7 @@ from typethon.lowering.templates import TemplateRewriter
 from typethon.lowering.unpacking import JoinedLoops, NestedTargets, StarRewriter, reads_among
 from typethon.lowering.updates import lower_updates
 from typethon.middle.library import Lowering
+from typethon.middle.program import completion
 from typethon.middle.types import BUILTIN_CLASSES
 from typethon.resolve.resolve import local_names
 from typethon.syntax.annotation_parts import generic_params
@@ -106,6 +107,7 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
     for rewrite in scope.rewrites:
         rewrite(func, local_names(func))
     PowCalls().visit(func)
+    YieldedLoops(fresh, lowered.taken).visit(func)
     declare_before_assignment(func)
     if "iter" not in scope.defined | local_names(func):
         IterRewriter(fresh, lowered.taken, scope.yielding, scope.reads).visit(func)
@@ -176,6 +178,8 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
     lower_class_attributes(module, errors)
     prepare_dataclasses(module.classes)
     inherit_classes(module, lowered.unpacked, lowered.copies, errors)
+    written = [m for m in methods_of(module.classes) if m not in lowered.copies]
+    lowered.copies |= {m: note for m in written if (note := completion(m)) is not None}
     for cls in module.classes:
         with errors.within():
             add_initializer(cls)

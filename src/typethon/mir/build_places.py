@@ -515,7 +515,7 @@ def address(b: BodyBuilder, e: ast.expr) -> Place:
 def temp_place(b: BodyBuilder, e: ast.expr) -> Place:
     tmp, depth = b.temp(type_of(b, e), e), len(b.scope)
     into(b, e, Place(tmp))
-    return made_since(b, depth, tmp, span_of(e))
+    return Place(tmp) if is_none(e) else made_since(b, depth, tmp, span_of(e))
 
 
 def standing(b: BodyBuilder, e: ast.expr) -> Place:

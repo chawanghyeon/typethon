@@ -6,7 +6,8 @@ from typing import TypeVar
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, already_named, error_at, help_only
 from typethon.lowering.lowered import Lowered
-from typethon.middle.program import INIT, LOCALS, Class, FnDef, Fresh, Func, Program, field_local, public
+from typethon.middle.library import QUALIFIER
+from typethon.middle.program import INIT, LOCALS, Class, FnDef, Fresh, Func, Program, completion, field_local, public
 from typethon.middle.special import ENTERING, SPECIAL
 from typethon.middle.types import BYTES, SCALARS, AsyncIterT, FrozenSetT, Kind, TupleT, Type, VarTupleT, made_of, show
 from typethon.resolve.resolve import (
@@ -68,7 +69,9 @@ T = TypeVar("T")
 
 
 def offered(func: Func) -> bool:
-    return public(func.name) or func.name.rpartition(".")[2] in ENTERING
+    name = func.name.rpartition(".")[2]
+    sibling = completion(func.node) is not None and QUALIFIER in name.strip("_")
+    return (public(func.name) and not sibling) or name in ENTERING
 
 
 def read_in_place(cx: FnCtxt, func: Func) -> bool:

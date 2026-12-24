@@ -1,7 +1,7 @@
 import ast
 
 from typethon.middle.library import Picked, Variant
-from typethon.middle.program import Func, FunctionValue
+from typethon.middle.program import DEFAULTED, UNSET, Func, FunctionValue, completion, inherited
 from typethon.middle.types import STR, OptT, plain, present
 from typethon.syntax.calls import keyword_values
 from typethon.syntax.expressions import int_literal
@@ -20,7 +20,7 @@ def variant(cx: FnCtxt, e: ast.Call, callee: Func) -> Func:
         if name in cx.funcs and picked(cx, e, other):
             e.args = [] if other.picked is Picked.NOTHING else e.args
             return cx.funcs[name]
-    return callee
+    return defaulted(cx, e, callee)
 
 
 def picked(cx: FnCtxt, e: ast.Call, other: Variant) -> bool:
@@ -43,3 +43,11 @@ def is_text(cx: FnCtxt, e: ast.expr) -> bool:
 def is_value(cx: FnCtxt, e: ast.expr) -> bool:
     var = named_variable(cx, e)
     return not is_none(e) and (var is None or not isinstance(var.type, OptT))
+
+
+def defaulted(cx: FnCtxt, e: ast.Call, callee: Func) -> Func:
+    given = e.args[1] if len(e.args) == 2 else keyword_values(e).get("default")
+    if given is None or completion(callee.node) is None or callee.owner in cx.open_names:
+        return callee
+    kind = DEFAULTED if is_value(cx, given) else UNSET
+    return cx.funcs.get(inherited(callee.name, kind), callee)

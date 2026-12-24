@@ -386,7 +386,7 @@ if __name__ == "__main__":
 - An iterator stays in the variable or the loop that its call made. It is not stored, returned or passed
   (`pinned-iterator`).
 - `keys()`, `values()`, `items()`, `zip`, `enumerate`, `map` and `filter` are written where they are read: in a loop, a
-  comprehension, or `list`, `sorted`, `sum` and their kin.
+  comprehension, `yield from`, or `list`, `sorted`, `sum` and their kin.
 - A generator annotated `Generator[T, None, R]` ends with `return value`. `x = yield from g()`, `return (yield from g())` and
   `stop.value` of `except StopIteration as stop` read it. `x = yield from it` of a variable and `stop.value` give
   `R | None`, as an iterator that has already ended gives None. `send`, `throw` and `x = yield v` are refused, and `del it`
@@ -399,6 +399,14 @@ if __name__ == "__main__":
 - A class with `__next__(self: inout[Self]) -> T` and an `__iter__` that ends in `return self` is an iterator: a loop,
   `list` and `next` call `__next__` until it raises `StopIteration`. The object is changed by the loop, so a function that
   loops over one it is given takes `inout[C]`, and the loop's body does not use the object.
+- A function annotated `-> Iterator[T]` yields, or its body is one `return` of `iter(x)`, a generator expression, `map`,
+  `filter`, `zip`, `enumerate` or `reversed` over a name or a field, as `return iter(self.items)`. `check --fix` writes any
+  other `return g()` as `yield from g()`.
+- A class that extends `Mapping[K, V]`, `MutableMapping[K, V]`, `Sequence[T]`, `MutableSequence[T]`, `Set[T]`,
+  `MutableSet[T]`, `Iterable[T]` or `Iterator[T]` of `collections.abc` defines the methods CPython requires, and gets the
+  rest, such as `get`, `items`, `update`, `index` and `__contains__`, with its own types. One that hands out a stored value
+  that can change writes `def __getitem__(self, key: K) -> borrow[V]`. `dict(obj)` and `reversed(obj)` read its `keys` and
+  `__reversed__`.
 - `min` and `max` without `key=` take items that have an order and never change: numbers, texts, dates and tuples of
   them. For lists or objects give `key=`, or `key=` with positions, as `min(range(len(xs)), key=lambda i: xs[i])`.
 - `x in d.values()` compares each value in place, and `x in d.keys()` looks the key up as `x in d` does.
@@ -668,7 +676,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `calendar` | a weekday is an `int`, so it prints `3` where CPython 3.12 prints `calendar.THURSDAY` |
 | `codecs` | `encode`, `decode`, `lookup(name).name`, `open`, the `BOM` constants and `getincrementaldecoder("utf-8")()`. `encode`, `decode` and `open` take utf-8, ascii and latin-1, written out. A file of `codecs.open` is read whole at its first read, so a byte that cannot be decoded raises there, and its `seek` takes a position only. No `getreader`, `getwriter`, `EncodedFile` or `register` |
 | `collections` | write `class P(NamedTuple)` for `namedtuple`. `ChainMap(a, b)` takes its dicts, so they are not used afterwards. A program has one `defaultdict` factory for each value type |
-| `collections.abc`, `typing` | write `list[T]` or `dict[K, V]` for `Collection`, `MutableSequence` and `MutableMapping`. Write `isinstance` for `cast`, and a union for `overload` |
+| `collections.abc`, `typing` | a class may extend `Mapping`, `MutableMapping`, `Sequence`, `MutableSequence`, `Set`, `MutableSet`, `Iterable` or `Iterator`, and gets the methods it does not define. Such an object is annotated with its own class, not with `Mapping[K, V]`. As a parameter write `inout[dict[K, V]]` or `inout[list[T]]` for `MutableMapping` and `MutableSequence`, and `list[T]` for `Collection`. Write `isinstance` for `cast`, and a union for `overload` |
 | `configparser` | `cfg["a"]["x"] = v` is refused: write `cfg.set("a", "x", v)`. `get` takes no `fallback=None` |
 | `contextlib` | `suppress`, `nullcontext`, `closing` and `redirect_stdout` are written in a `with`. No `redirect_stderr` |
 | `contextvars` | `ContextVar`, `Token`, `copy_context` and `Context`. A value never changes: a number, a text or a tuple of them. `ctx.run` takes a function without parameters or result, as `ctx.run(lambda: f(x))`. Refused in an extension module and in a FastAPI app: use `request.state` |

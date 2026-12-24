@@ -152,6 +152,16 @@ The locks, queues, streams, processes and shared objects of `asyncio`.
 | `libraries/collections/forms.py` | the arguments of `Counter` and `ChainMap` as one list or dict, and the factory of each `defaultdict(...)`: a builtin or library class, a class, a function or a lambda of the module, found before the rewrite so an annotation `defaultdict[K, V]` picks the factory whose value type it names, with a lambda's type read from its literal, class call or nested `defaultdict`, and the value type's free parts bound by matching | Python `defaultdict`, rustc's trait selection by type |
 | `libraries/collections/factories.py` | `defaultdict` as a copy of one template class for each kind of value, with the default written in place of `made()` | C++ class templates |
 
+### `libraries/collections_abc/`
+
+The classes of `collections.abc` as bases.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/collections_abc/library.py` | the stage that completes the classes | |
+| `libraries/collections_abc/forms.py` | a class that extends `Mapping[K, V]`, `MutableMapping`, `Sequence[T]`, `MutableSequence`, `Set`, `MutableSet`, `Iterable` or `Iterator`: the methods CPython's class would give it written into its body with its own types, an abstract method for each one it lacks, and `ABC` and `Generic[...]` in place of the base; each written method is checked only when it is called, and its error stands at the base | CPython `Lib/_collections_abc.py`, Rust's default trait methods |
+| `libraries/collections_abc/prelude.py` | those methods, written in typethon | CPython `Lib/_collections_abc.py` |
+
 ### `libraries/configparser/`
 
 `configparser`.
@@ -853,7 +863,7 @@ Desugaring of the syntax tree before names are resolved (`rustc_ast_lowering`).
 | `lowering/iterator_classes.py` | a class with `__next__`: an `__iter__` that returns `self` written as the generator that calls `__next__` until `StopIteration`, and the same generator as `__items__`, which `next(obj, default)` reads | `rustc_ast_lowering`, CPython `Objects/typeobject.c` `slot_tp_iternext` |
 | `lowering/iter_calls.py` | `it = iter(xs)` as a nested generator over `xs`, `iter` taken off where a loop or `list` reads it, and `for x in iter(f, last)` as a `while` that calls `f` | `rustc_ast_lowering`, CPython `Objects/iterobject.c` |
 | `lowering/map_calls.py` | a `map(f, xs)` or `filter(f, xs)` that a `for`, a comprehension or `list`, `sum` or `join` reads into the generator, loop or comprehension it means | `rustc_ast_lowering` |
-| `lowering/iterables.py` | `list(x)`, `dict(x)`, `dict.fromkeys(xs, v)` and `yield from xs` into comprehensions and loops whose variables each record the code they stand for and whether it copies, hands out or reads the items, so the checker states a broken rule in the program's words, `(*xs, y)` into `tuple([*xs, y])` `print(*xs)` into a `join`, `x = yield from g()` into a loop and a read of what the generator returned, and `stop.value` into that read of the one iterator its `try` steps | `rustc_ast_lowering` |
+| `lowering/iterables.py` | `list(x)`, `dict(x)`, `dict.fromkeys(xs, v)`, `yield from xs` and `yield from` of a generator expression into comprehensions and loops whose variables each record the code they stand for and whether it copies, hands out or reads the items, so the checker states a broken rule in the program's words, `(*xs, y)` into `tuple([*xs, y])` `print(*xs)` into a `join`, `x = yield from g()` into a loop and a read of what the generator returned, and `stop.value` into that read of the one iterator its `try` steps | `rustc_ast_lowering` |
 | `lowering/async_loops.py` | each `async for` into a `while` that awaits `anext` and ends at `StopAsyncIteration`, dropping the iterator it made after the loop, and an async comprehension that is the whole value of an assignment, `return` or statement into that loop adding to a collection | `rustc_ast_lowering` |
 | `lowering/builtin_lowering.py` | `format(x, spec)` into the f-string it means, the typed C functions that read a spec while the program runs, `ascii(x)` into a native call over `repr(x)`, `min` and `max` of three or more values into calls of two, and a set operation or comparison of `d.keys()` views into the same operation on `set(d)` | `rustc_ast_lowering` |
 | `lowering/choices.py` | `a or b` outside a condition into `a if a else b`, with `a` kept in a temporary unless reading it twice is free and runs no code of the program | `rustc_ast_lowering` |
@@ -964,7 +974,7 @@ The shape of modules, classes and signatures (`rustc_ast_passes`).
 | `validate/library_constants.py` | each constant of a library's module, as `math.pi` or `sys.maxsize`, written as its value | `rustc_const_eval` |
 | `validate/builtin_names.py` | the builtin names a program may use, and the error for a name that is not defined | CPython `Python/bltinmodule.c` |
 | `validate/module.py` | `Module`, what validation read from the tree: its classes, functions, constants and values by name, and `settle`, which takes the failed items and the items that use them out of each of those tables | `rustc_resolve` module data, `rustc_errors` poisoned types (`ty::Error`) |
-| `validate/generator_types.py` | the return annotation of a generator: `Generator[T]` and `AsyncGenerator[T]` read as `Iterator[T]` and `AsyncIterator[T]`, the result `R` of `Generator[T, None, R]`, and the error with its fix for one annotated otherwise | CPython `Python/symtable.c` `ste_generator` |
+| `validate/generator_types.py` | the return annotation of a generator: `Generator[T]` and `AsyncGenerator[T]` read as `Iterator[T]` and `AsyncIterator[T]`, the result `R` of `Generator[T, None, R]`, a body that is one `return iter(xs)` or `return (f(x) for x in xs)` read as `yield from` of it, and the error with its fix for one annotated otherwise | CPython `Python/symtable.c` `ste_generator` |
 | `validate/entry_guard.py` | the shape of the `if __name__ == "__main__"` guard: `main()` or `asyncio.run(main())`, once, at the end | |
 | `validate/exception_classes.py` | an exception class with fields into a class whose objects a `raise` throws, with the text CPython keeps in `args` computed where the object is made, and in an extension module also the `repr` of `args`, from which Python gets the tuple | CPython `BaseException_new` |
 | `validate/imports.py` | the modules and names a program may import, what to write for one typethon lacks, and the edit that moves an import out of a function to the top of the file | |

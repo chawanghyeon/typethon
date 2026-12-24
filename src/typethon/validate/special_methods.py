@@ -33,7 +33,6 @@ SHIFTS = ("lshift", "rshift")
 ADVICE = {
     "__ne__": OF_EQUAL,
     "__hash__": "leave it out, and use a tuple of the fields that tell two objects apart as the dict key or set item",
-    "__reversed__": "write a method that yields the items from the last to the first, and loop over its call",
     "__missing__": "use `collections.defaultdict`, or test `key in d` before the read",
     "__index__": "write `__int__`, and call `int(x)` where a number is needed",
     "__await__": "write an `async def` method, and await its call",

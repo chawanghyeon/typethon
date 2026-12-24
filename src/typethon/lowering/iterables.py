@@ -11,8 +11,10 @@ from typethon.syntax.astutil import placed, source_text, write_as
 from typethon.syntax.calls import called_name, calls_builtin, is_method, starred
 from typethon.syntax.comprehensions import each_of, items_written
 from typethon.syntax.expressions import named
-from typethon.syntax.new_nodes import as_list, assigning, called, loaded, store_name, whole
+from typethon.syntax.new_nodes import as_list, assigning, called, loaded, store_name, whole, yielding_item
+from typethon.syntax.scopes import comprehension_targets
 from typethon.syntax.statements import caught_classes
+from typethon.syntax.substitution import renamed
 from typethon.syntax.walk import Transformer, copied, walk
 
 LOOP_ONLY = ("range", "enumerate", "zip", "reversed")
@@ -263,6 +265,39 @@ class IterableRewriter(ItemRewriter):
         if isinstance(arg, ast.GeneratorExp):
             return placed(ast.ListComp(arg.elt, arg.generators), node)
         return placed(items_of(arg, self.fresh, self.taken, taken_from(node, arg, Taking.LISTS)), node)
+
+
+class YieldedLoops(Transformer):
+    def __init__(self, fresh: Callable[[], str], taken: dict[str, Taken]) -> None:
+        self.fresh = fresh
+        self.taken = taken
+
+    def visit_Expr(self, node: ast.Expr) -> ast.stmt:
+        source = node.value.value if isinstance(node.value, ast.YieldFrom) else None
+        if isinstance(source, ast.GeneratorExp):
+            return self.nested(source)
+        if source is None or width(source) == 1:
+            return node
+        by = Taken(node.value, f"yield from {source_text(source)}", source_text(source), Taking.HANDS_OUT)
+        generator, loads = bound_names(source, width(source), self.fresh, self.taken, by)
+        return self.loop(generator, [yielding_item(whole(loads, source), source)])
+
+    def nested(self, source: ast.GeneratorExp) -> ast.stmt:
+        first = source.generators[0].iter
+        for name in comprehension_targets(source):
+            apart = renamed(name, f"$v{self.fresh()}")
+            source.elt = apart.visit(source.elt)
+            source.generators = [apart.visit(generator) for generator in source.generators]
+        source.generators[0].iter = first
+        body: list[ast.stmt] = [yielding_item(source.elt, source)]
+        for generator in reversed(source.generators):
+            for test in reversed(generator.ifs):
+                body = [placed(ast.If(test, body, []), test)]
+            body = [self.loop(generator, body)]
+        return body[0]
+
+    def loop(self, generator: ast.comprehension, body: list[ast.stmt]) -> ast.stmt:
+        return placed(ast.For(generator.target, generator.iter, body, []), generator.iter)
 
 
 class YieldFromRewriter(Transformer):

@@ -3,6 +3,7 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
     Applicability,
+    CompileError,
     Fix,
     error_at,
     help_only,
@@ -12,10 +13,14 @@ from typethon.syntax.annotation_parts import subscripts, unquoted
 from typethon.syntax.astutil import is_coroutine, placed, source_text
 from typethon.syntax.expressions import is_none, named
 from typethon.syntax.flow import has_yield
-from typethon.syntax.walk import Transformer, own_nodes
+from typethon.syntax.statements import is_docstring
+from typethon.syntax.walk import Transformer, own_nodes, walk
+from typethon.validate.markers import placeholder_body
 
 GENERATOR_FORMS = {"Generator": ("Iterator", 3), "AsyncGenerator": ("AsyncIterator", 2)}
 ITERATORS = {False: "Iterator", True: "AsyncIterator"}
+LOOPS = ("iter", "map", "filter", "zip", "enumerate", "reversed", "range")
+DICT_VIEWS = ("items", "keys", "values")
 GENERATORS = {False: "Generator", True: "AsyncGenerator"}
 
 
@@ -79,6 +84,63 @@ def returns_itself(node: ast.FunctionDef) -> bool:
     return node.name == "__iter__" and ends and not yields(node)
 
 
+def plain(e: ast.expr) -> bool:
+    if isinstance(e, ast.Call):
+        looped = named(e.func, LOOPS) or (isinstance(e.func, ast.Attribute) and e.func.attr in DICT_VIEWS)
+        parts = [
+            *e.args,
+            *(kw.value for kw in e.keywords),
+            *([e.func.value] if isinstance(e.func, ast.Attribute) else []),
+        ]
+        return looped and all(map(plain, parts))
+    if isinstance(e, ast.Attribute):
+        return plain(e.value)
+    if isinstance(e, ast.Subscript):
+        return plain(e.value) and plain(e.slice)
+    return isinstance(e, ast.Name | ast.Constant | ast.Lambda)
+
+
+def given_iterator(node: ast.FunctionDef) -> ast.expr | None:
+    last = node.body[-1]
+    value = last.value if isinstance(last, ast.Return) else None
+    return None if value is None or yields(node) or is_coroutine(node) else value
+
+
+def gives_iterator(node: ast.FunctionDef) -> bool:
+    value = given_iterator(node)
+    if value is None or not all(map(is_docstring, node.body[:-1])):
+        return False
+    if isinstance(value, ast.GeneratorExp):
+        return plain(value.generators[0].iter)
+    return isinstance(value, ast.Call) and named(value.func, LOOPS) and plain(value)
+
+
+def yield_returned_items(tree: ast.Module) -> None:
+    for node in walk(tree):
+        if not isinstance(node, ast.FunctionDef) or node.returns is None:
+            continue
+        if iterated_type(unquoted(node.returns)) is None or not gives_iterator(node):
+            continue
+        last = node.body[-1]
+        assert isinstance(last, ast.Return) and last.value is not None
+        node.body[-1] = placed(ast.Expr(placed(ast.YieldFrom(last.value), last)), last)
+
+
+def without_yield(node: ast.FunctionDef, returns: ast.expr) -> CompileError:
+    value, last = given_iterator(node), node.body[-1]
+    advice: Fix = help_only("an iterator comes only from calling a function that yields")
+    if value is not None and sum(isinstance(n, ast.Return) for n in own_nodes(node)) == 1:
+        whole = isinstance(value, ast.Call) and named(value.func, ("iter",)) and len(value.args) == 1
+        source = source_text(value.args[0] if whole else value)
+        edit = replaced(last, f"yield from {source}")
+        advice = Fix(f"write `yield from {source}`", Applicability.UNSAFE, (edit,))
+    message = f"`{node.name}` returns an iterator but has no `yield`"
+    return error_at(returns, Code.INVALID_GENERATOR, message, advice)
+
+
+OTHER_ENDS = (returns_itself, placeholder_body, gives_iterator)
+
+
 def validate_generator(node: ast.FunctionDef, names: set[str]) -> None:
     returns = node.returns
     if returns is None:
@@ -86,13 +148,8 @@ def validate_generator(node: ast.FunctionDef, names: set[str]) -> None:
     asynchronous = is_coroutine(node)
     iterator = ITERATORS[asynchronous]
     item = iterated_type(unquoted(returns), asynchronous)
-    if item is not None and not yields(node) and not returns_itself(node):
-        raise error_at(
-            returns,
-            Code.INVALID_GENERATOR,
-            f"`{node.name}` returns an iterator but has no `yield`",
-            help_only("an iterator comes only from calling a function that yields"),
-        )
+    if item is not None and not yields(node) and not any(ends(node) for ends in OTHER_ENDS):
+        raise without_yield(node, returns)
     if item is not None or not yields(node):
         return
     edit = replaced(returns, f"{iterator}[{source_text(yielded_part(returns))}]")

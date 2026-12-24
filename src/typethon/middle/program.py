@@ -602,6 +602,19 @@ def inherited(name: str, base: str) -> str:
     return f"{name}{SUPER}{base}"
 
 
+DEFAULTED = "default"
+UNSET = "none"
+COMPLETED = "completed"
+
+
+def completes(node: ast.FunctionDef, note: Note) -> None:
+    vars(node)[COMPLETED] = note
+
+
+def completion(node: ast.AST) -> Note | None:
+    return vars(node).get(COMPLETED)
+
+
 def public(name: str) -> bool:
     method = name.rpartition(".")[2]
     plain = LOCALS not in name and "(" not in name and "[" not in name and not name.startswith("$")

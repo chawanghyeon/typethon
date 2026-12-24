@@ -48,6 +48,7 @@ UPDATING: dict[type[ast.operator], str] = {
     ast.RShift: "__irshift__",
 }
 FORMAT = "__format__"
+BACKWARD = "__reversed__"
 SPECIAL: dict[str, Special] = {
     "__str__": Special(0, STR),
     "__repr__": Special(0, STR),
@@ -62,6 +63,7 @@ SPECIAL: dict[str, Special] = {
     "__contains__": Special(1, BOOL),
     "__getitem__": Special(1, None),
     "__iter__": Special(0, None),
+    BACKWARD: Special(0, None),
     "__next__": Special(0, None),
     "__setitem__": Special(2, NONE),
     "__delitem__": Special(1, NONE),

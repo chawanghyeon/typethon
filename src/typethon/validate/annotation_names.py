@@ -3,7 +3,15 @@ from collections.abc import Mapping
 from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, CompileError, Diagnostics, Fix, error_at, import_fix
+from typethon.diagnostics.errors import (
+    Applicability,
+    CompileError,
+    Diagnostics,
+    Fix,
+    error_at,
+    import_fix,
+    inside_library,
+)
 from typethon.syntax.expressions import named
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import is_async_context_manager, is_context_manager, type_annotations
@@ -50,7 +58,8 @@ def validate_imported_names(stmt: ast.stmt, names: set[str], module: Module) -> 
 def check_imported_names(spelled: list[ast.expr], names: set[str], given: Mapping[str, str]) -> None:
     homes = {**IMPORTED_NAMES, **given}
     for part in (n for e in spelled for n in walk(e)):
-        if isinstance(part, ast.Name) and part.id in homes and part.id not in names:
+        missing = isinstance(part, ast.Name) and part.id in homes and part.id not in names
+        if missing and isinstance(part, ast.Name) and not inside_library(part):
             raise missing_import(part, homes[part.id], part.id)
 
 

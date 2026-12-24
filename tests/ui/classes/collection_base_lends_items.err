@@ -1,0 +1,8 @@
+error[pinned-iterator]: `MutableSequence` gives `Rows` an `__iter__` that hands out each item, and `__getitem__` only lends it
+  --> collection_base_lends_items.py:11:5
+   |
+11 |     def __getitem__(self, index: int) -> borrow[list[int]]:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: leave out `MutableSequence`, and loop over the list the items are in
+
+1 error

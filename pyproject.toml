@@ -730,6 +730,7 @@ layers = [
     "bisect",
     "codecs",
     "collections",
+    "collections_abc",
     "configparser",
     "contextlib",
     "contextvars",
@@ -833,6 +834,17 @@ layers = [
     "password_prelude",
     "password_tables",
     "digest_tables",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.collections_abc has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.collections_abc"]
+layers = [
+    "library",
+    "forms",
+    "prelude",
 ]
 
 [[tool.importlinter.contracts]]
