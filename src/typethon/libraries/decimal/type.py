@@ -2,7 +2,7 @@ import ast
 from collections.abc import Mapping
 from decimal import Decimal
 
-from typethon.middle.types import FLOAT, INT, STR, JsonRules, OpaqueRules, OpaqueT, Step, Type
+from typethon.middle.types import FLOAT, INT, STR, JsonRules, OpaqueRules, OpaqueT, PythonTwin, Step, Type
 
 BINARY: dict[type[ast.operator], str] = {
     ast.Add: "tt_add_Decimal",
@@ -76,6 +76,7 @@ DECIMAL = OpaqueT(
         qualified="decimal.Decimal",
         shown="tt_dec_fmt({0}, {type}, {prec}, '{sign}', {alt})",
         json=JsonRules("json/decimal_json.h", (*BOUNDS, *SIZES), check),
+        twin=PythonTwin("decimal", "Decimal", header="numbers/decimal_python.h"),
     ),
 )
 CONVERSIONS: dict[tuple[str, tuple[Type, ...]], Step] = {

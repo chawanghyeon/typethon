@@ -1,0 +1,8 @@
+error[invalid-export]: Callable[[Callable[[int], int]], int] gives Python the function value Callable[[int], int], and Python cannot be given a function of the module yet
+ --> module_callback_takes_function.py:4:1
+  |
+4 | def registered(hook: Callable[[Callable[[int], int]], int]) -> int:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: call it from a function of the module, or leave it out of `__all__`
+
+1 error

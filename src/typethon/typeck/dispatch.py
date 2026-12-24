@@ -6,12 +6,14 @@ from typethon.middle.program import DerivedFn, Func
 from typethon.middle.special import shown_by_class
 from typethon.middle.types import (
     NONE,
+    REBASED,
     WIDENED,
     ClassT,
     DynT,
     LitT,
     Mode,
     NewT,
+    OpaqueT,
     OptT,
     Type,
     UnionT,
@@ -51,6 +53,16 @@ def widened(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) 
     if not all(m == NONE or immutable(m) or (not lasting and json_shaped(m, set())) for m in held):
         return None
     cx.json_calls[e], cx.value_reads[e] = DerivedFn(WIDENED), expected
+    return expected
+
+
+def rebased(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type | None:
+    held, target = present(t), present(expected)
+    if use is Mode.INOUT or expected is None or target is None or not isinstance(held, OpaqueT):
+        return None
+    if target not in held.rules.bases or (isinstance(t, OptT) and not isinstance(expected, OptT)):
+        return None
+    cx.json_calls[e], cx.value_reads[e] = DerivedFn(REBASED), expected
     return expected
 
 

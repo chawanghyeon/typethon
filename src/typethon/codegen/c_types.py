@@ -43,6 +43,7 @@ from typethon.middle.types import (
     dict_fields,
     embedded,
     hashable,
+    held_function,
     is_copy,
     is_record,
     library_number,
@@ -559,7 +560,7 @@ def compare_head(t: Type) -> str:
 def contained(t: Type) -> list[Type]:
     if isinstance(t, DictT):
         return list(dict_fields(t).values())
-    return [ListT(t.elem)] if isinstance(t, SetT | VarTupleT) else components(t)
+    return [ListT(t.elem)] if isinstance(t, SetT | VarTupleT) else components(held_function(t))
 
 
 @dataclass

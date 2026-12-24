@@ -42,7 +42,7 @@ from typethon.syntax.astutil import (
 )
 from typethon.syntax.comprehensions import each_of, stored_pair
 from typethon.syntax.scopes import Comprehension
-from typethon.typeck.annotations import float_fix
+from typethon.typeck.annotations import converted_fix
 from typethon.typeck.assignments import lendable_part
 from typethon.typeck.blocks import block
 from typethon.typeck.conditions import each_branch
@@ -410,7 +410,7 @@ def literal_part(cx: FnCtxt, e: ast.expr, expected: Type | None, what: str) -> T
 def one_type(e: ast.expr, t: Type, expected: Type, what: str) -> None:
     if t != expected:
         message = f"{what} must share one type, got {show(expected)} and {show(t)}"
-        raise error_at(e, Code.MISMATCHED_TYPES, message, float_fix(e, t, expected))
+        raise error_at(e, Code.MISMATCHED_TYPES, message, converted_fix(e, t, expected))
 
 
 def infer_Set(cx: FnCtxt, e: ast.Set, expected: Type | None, use: Mode) -> Type:
@@ -439,7 +439,7 @@ def list_literal(cx: FnCtxt, e: ast.List | ast.Tuple, expected: Type | None) -> 
     elem = expected.elem if isinstance(expected, ListT) else None
     kind = "tuple items" if isinstance(e, ast.Tuple) else "list elements"
     start = item_value(cx, e.elts[0], elem)
-    first = elem if elem is not None and float_fix(e.elts[0], start, elem) is not None else start
+    first = elem if elem is not None and converted_fix(e.elts[0], start, elem) is not None else start
     for el in e.elts:
         t = start if el is e.elts[0] else item_value(cx, el, first)
         one_type(el, t, first, kind)

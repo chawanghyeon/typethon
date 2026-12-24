@@ -65,10 +65,12 @@ if __name__ == "__main__":
 
 | crosses | does not cross (`invalid-export`) |
 |---|---|
-| `int` of 64 bits, `float`, `bool`, `str`, `bytes`, `None`, `Fraction` | enums: pass `member.value` |
-| `list`, `dict`, `set`, `frozenset`, `tuple`, and `T \| None` and unions of what crosses | `Decimal`, `UUID`, dates: pass text |
+| `int` of 64 bits, `float`, `bool`, `str`, `bytes`, `None` | enums: pass `member.value` |
+| `list`, `dict`, `set`, `frozenset`, `tuple`, and `T \| None` and unions of what crosses | a function of the module as a result: call it inside |
 | `@dataclass` classes, classes with `__init__`, `NamedTuple` | classes with subclasses, generic functions and classes, `TypedDict`, `Any` |
-| exceptions, raised, with their fields, properties and methods | functions, generators, coroutines, an exception as a value |
+| exceptions, raised, with their fields, properties and methods | generators, coroutines, an exception as a value |
+| `Fraction`, `Decimal`, `UUID`, `date`, `time`, `datetime`, `timedelta`, `timezone`, `ZoneInfo`, as Python's own classes | a `datetime` for a `date`: pass `x.date()` |
+| any Python callable, for a `Callable[[A], R]` parameter | `async` callables |
 | | `**kwargs`, positional-only parameters, a default built at each call such as a `default_factory` |
 | special methods: `len(b)`, `b[k]`, `for x in b`, `a + b`, `a == b`, `with b` | abstract classes, classes that define `__del__` |
 | | dataclasses with `eq=False`, `compare=False` or `repr=False` |
@@ -90,6 +92,14 @@ function that calls it.
 ```text
 error[invalid-export]: `grow` cannot be called from Python: `xs` is inout list[int]; only a class instance passes as inout, as Python sees it change, for now
 ```
+
+## Callbacks
+
+- A parameter `f: Callable[[int], int]` takes any Python callable, and `f: Callable[[int], int] | None = None` makes it optional.
+  Write `own[Callable[[int], int]]` to keep it in a field.
+- A result of another type raises `TypeError`, as in `result of double() must be int, not str`.
+- An exception the callable raises reaches the caller as it is. `except ValueError` inside the module may catch it.
+- A callable that calls the module again and changes an object or module value the running call uses gets `RuntimeError`.
 
 ## Inside a module
 

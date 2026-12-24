@@ -1,4 +1,5 @@
 from typethon.codegen.c_types import ctype, drop, live_entry, mangle, prototype, variants
+from typethon.codegen.callables import block_type
 from typethon.codegen.enums import text_arrays
 from typethon.codegen.exports import FROM_PYTHON, mirrored, twin_of
 from typethon.codegen.intrinsics import c_string, constant
@@ -8,8 +9,10 @@ from typethon.middle.types import (
     FLOAT,
     INT,
     STR,
+    BoxFnT,
     ClassT,
     DictT,
+    FnT,
     FrozenSetT,
     ListT,
     LitT,
@@ -77,23 +80,25 @@ def either_to_python(t: OptT | UnionT) -> str:
 
 
 def twin_to_python(t: Type, twin: PythonTwin) -> str:
+    if twin.header:
+        return f"return tt_py_twin_of_{mangle(t)}(v, tt_py_twin_{mangle(t)});"
     items = ", ".join(to_python(part, f"&v->f_{name}") for _, name, part in twin.parts)
     return f"return tt_py_twin_made(tt_py_twin_{mangle(t)}, (PyObject *[]){{{items}}}, {len(twin.parts)});"
 
 
 def twin_from_python(t: Type, twin: PythonTwin) -> str:
+    refused = f'if (!{admits(t, "o")}) return tt_py_wrong(at, "{twin.name}", o);'
+    if twin.header:
+        return f"{refused} return tt_py_twin_into_{mangle(t)}(at, o, tt_py_twin_{mangle(t)}, out);"
     reads = " ".join(
         f'x = PyObject_GetAttrString(o, "{attribute}"); '
         f"ok = x && {from_python(part, 'at', 'x', f'&out->f_{name}')}; Py_XDECREF(x); if (!ok) return 0;"
         for attribute, name, part in twin.parts
     )
-    return f'if (!{admits(t, "o")}) return tt_py_wrong(at, "{twin.name}", o); PyObject *x; bool ok; {reads} return 1;'
+    return f"{refused} PyObject *x; bool ok; {reads} return 1;"
 
 
 def object_to_python(t: ClassT) -> str:
-    twin = twin_of(t)
-    if twin is not None:
-        return twin_to_python(t, twin)
     return (
         f"tt_py_object *o = tt_py_alloc(tt_py_type_{mangle(t)}, sizeof(tt_py_{mangle(t)})); if (!o) return NULL; "
         f"{value_of(t, 'o')} = tt_copy_{mangle(t)}(v); "
@@ -102,8 +107,15 @@ def object_to_python(t: ClassT) -> str:
 
 
 def to_python_body(t: Type) -> str:
-    if isinstance(t, ClassT):
-        return object_to_python(t)
+    twin = twin_of(t)
+    if twin is not None:
+        return twin_to_python(t, twin)
+    if isinstance(t, ClassT | BoxFnT):
+        return "return tt_py_function((*v)->origin);" if isinstance(t, BoxFnT) else object_to_python(t)
+    return holder_to_python(t)
+
+
+def holder_to_python(t: Type) -> str:
     if isinstance(t, OptT | UnionT):
         return either_to_python(t)
     if isinstance(t, DictT):
@@ -158,7 +170,7 @@ def refined_header(types: list[Type]) -> list[str]:
 
 
 def dropped(owned: list[tuple[Type, str]]) -> str:
-    return " ".join(drop(t, place) for t, place in owned if not is_copy(t))
+    return " ".join(drop(t, place) for t, place in owned if not is_copy(t) and not isinstance(t, FnT))
 
 
 def from_tuple(t: TupleT) -> str:
@@ -258,8 +270,11 @@ def lent(t: ClassT, at: str, o: str, exclusive: bool) -> str:
 
 
 def admits(t: Type, o: str) -> str:
-    if twin_of(t) is not None:
-        return f"PyObject_TypeCheck({o}, (PyTypeObject *)tt_py_twin_{mangle(t)})"
+    twin = twin_of(t)
+    if twin is not None:
+        return (twin.fits or f"PyObject_TypeCheck({{o}}, (PyTypeObject *)tt_py_twin_{mangle(t)})").format(o=o)
+    if isinstance(t, FnT | BoxFnT):
+        return f"PyCallable_Check({o})"
     if isinstance(t, ClassT):
         return f"Py_IS_TYPE({o}, tt_py_type_{mangle(t)})"
     if t == FLOAT:
@@ -281,7 +296,7 @@ def from_either(t: OptT | UnionT) -> str:
 
 
 def from_union(t: UnionT) -> str:
-    order = sorted(range(len(t.members)), key=lambda i: t.members[i] != BOOL)
+    order = sorted(range(len(t.members)), key=lambda i: (isinstance(t.members[i], BoxFnT), t.members[i] != BOOL))
     tries = " ".join(
         f"if ({admits(e, 'o')}) {{ {ctype(e)} v; if (!{from_python(e, 'at', 'o', '&v')}) return 0; "
         f"*out = ({ctype(t)}){{{i}, .m{i} = v}}; return 1; }}"
@@ -291,9 +306,6 @@ def from_union(t: UnionT) -> str:
 
 
 def object_from_python(t: ClassT) -> str:
-    twin = twin_of(t)
-    if twin is not None:
-        return twin_from_python(t, twin)
     return (
         f"tt_py_object *b = {lent(t, 'at', 'o', False)}; if (!b) return 0; "
         f"*out = tt_copy_{mangle(t)}(&{value_of(t, 'b')}); tt_py_release(b); if (!tt_unwinding) return 1; "
@@ -301,9 +313,27 @@ def object_from_python(t: ClassT) -> str:
     )
 
 
+def function_from_python(t: FnT | BoxFnT) -> str:
+    m, q = mangle(t), "" if isinstance(t, FnT) else block_type(t)
+    lent = f"*out = ({local_type(t)}){{{{tt_py_call_{m}}}, o}};"
+    held = f"({q}){{{{tt_py_call_{m}}}, 1, tt_py_free_{m}, Py_NewRef(o)}}"
+    kept = f"{q} *b = tt_alloc(sizeof({q})); *b = {held}; *out = b;"
+    wrong = f"return tt_py_wrong(at, {c_string(show(t))[0]}, o);"
+    return f"if (!{admits(t, 'o')}) {wrong} {kept if q else lent} return 1;"
+
+
 def from_python_body(t: Type) -> str:
+    twin = twin_of(t)
+    if twin is not None:
+        return twin_from_python(t, twin)
     if isinstance(t, ClassT):
         return object_from_python(t)
+    if isinstance(t, FnT | BoxFnT):
+        return function_from_python(t)
+    return holder_from_python(t)
+
+
+def holder_from_python(t: Type) -> str:
     if isinstance(t, OptT | UnionT):
         return from_either(t)
     if isinstance(t, DictT):
@@ -323,13 +353,18 @@ def from_python_body(t: Type) -> str:
     )
 
 
+def local_type(t: Type) -> str:
+    return f"tt_py_lent_{mangle(t)}" if isinstance(t, FnT) else ctype(t)
+
+
 def reader_head(t: Type) -> str:
-    return f"static int tt_py_into_{mangle(t)}(const tt_py_at *at, PyObject *o, {ctype(t)} *out)"
+    return f"static int tt_py_into_{mangle(t)}(const tt_py_at *at, PyObject *o, {local_type(t)} *out)"
 
 
 def converters(types: list[Type]) -> list[str]:
+    given = [t for t in types if not isinstance(t, FnT)]
     defs = [
         *(f"{reader_head(t)} {{ {from_python_body(t)} }}" for t in types),
-        *(f"static PyObject *tt_py_of_{mangle(t)}({ctype(t)} *v) {{ {to_python_body(t)} }}" for t in types),
+        *(f"static PyObject *tt_py_of_{mangle(t)}({ctype(t)} *v) {{ {to_python_body(t)} }}" for t in given),
     ]
     return [*map(prototype, defs), *defs]

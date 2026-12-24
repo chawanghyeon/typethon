@@ -90,7 +90,7 @@ def box_typedefs(t: BoxFnT) -> list[str]:
 
 
 def box_def(t: BoxFnT) -> str:
-    return f"struct {block_type(t)} {{ {ctype(t.sig)} head; int64_t refs; void (*release)(void *); }};"
+    return f"struct {block_type(t)} {{ {ctype(t.sig)} head; int64_t refs; void (*release)(void *); void *origin; }};"
 
 
 def block_def(prog: Program, t: ClosureT) -> str:
@@ -108,7 +108,7 @@ def block_make(prog: Program, t: ClosureT) -> str:
     captured = captured_types(prog, t)
     box, k = BoxFnT(t.sig), block_name(t)
     if not captured:
-        shared = f"{{ {{ {{ {thunk_name(t, True)} }}, {STATIC_REFS}, NULL }} }}"
+        shared = f"{{ {{ {{ {thunk_name(t, True)} }}, {STATIC_REFS}, NULL, NULL }} }}"
         return (
             f"static {k} {static_name(t)} = {shared}; "
             f"static {ctype(box)} {make_name(t)}(void) {{ return &{static_name(t)}.q; }}"
@@ -117,7 +117,8 @@ def block_make(prog: Program, t: ClosureT) -> str:
     sets = " ".join(f"b->c{i} = c{i};" for i in range(len(captured)))
     return (
         f"static {ctype(box)} {make_name(t)}({params}) {{ {k} *b = tt_alloc(sizeof *b); "
-        f"b->q.head.call = {thunk_name(t, True)}; b->q.refs = 1; b->q.release = {free_name(t)}; {sets} return &b->q; }}"
+        f"b->q.head.call = {thunk_name(t, True)}; b->q.refs = 1; b->q.release = {free_name(t)}; "
+        f"b->q.origin = NULL; {sets} return &b->q; }}"
     )
 
 
@@ -130,7 +131,9 @@ def box_functions(t: BoxFnT) -> list[str]:
     return [
         f"static void tt_drop_{m}({ct} *p) {{ {q} *q = *p; if (q && --q->refs == 0) q->release(q); }}",
         f"static {ct} tt_copy_{m}({ct} *p) {{ if (*p) (*p)->refs++; return *p; }}",
-        f"static bool tt_eq_{m}({ct} *a, {ct} *b) {{ return *a == *b; }}",
+        f"static bool tt_eq_{m}({ct} *a, {ct} *b) {{ "
+        "return *a == *b || (*a && *b && (*a)->origin && (*b)->origin && "
+        "tt_same_origin((*a)->origin, (*b)->origin)); }",
     ]
 
 

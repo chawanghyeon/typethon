@@ -82,6 +82,9 @@ class OpaqueRules:
     formatter: str = ""
     json: JsonRules | None = None
     outside: tuple[str, str] | None = None
+    twin: "PythonTwin | None" = None
+    bases: Mapping["Type", str] = field(default_factory=dict)
+    narrowed: Mapping["Type", str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, eq=False)
@@ -132,7 +135,9 @@ class NumberMethods:
 class PythonTwin:
     module: str
     name: str
-    parts: tuple[tuple[str, str, "Type"], ...]
+    parts: tuple[tuple[str, str, "Type"], ...] = ()
+    header: str = ""
+    fits: str = ""
 
 
 @dataclass(frozen=True)
@@ -273,7 +278,7 @@ INFERRED = Prim("the type its body gives")
 
 PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR, "bytes": BYTES}
 JSON_VALUE = "JsonValue"
-WIDENED, NUMBER = "$widened", "$number"
+WIDENED, NUMBER, REBASED = "$widened", "$number", "$rebased"
 TO_ANY, TO_ANY_OBJECTS, FROM_ANY = "$to_any", "$to_any_objects", "$from_any"
 OPEN_ANY, KEEP_ANY = "$open_any", "$keep_any"
 CHANGED_KIND = "the value was given another type after an earlier test ruled that type out"
@@ -356,6 +361,10 @@ def components(t: Type) -> list[Type]:
     if isinstance(t, BoxFnT):
         return [*t.sig.params, t.sig.ret]
     return embedded(t)
+
+
+def held_function(t: Type) -> Type:
+    return BoxFnT(t) if isinstance(t, FnT) else t
 
 
 def made_of(t: Type, leaves: tuple[Leaf, ...], through: type | UnionType) -> bool:
@@ -612,7 +621,7 @@ def plain(t: Type) -> Type:
 
 def refinements(t: Type) -> list[LitT | NewT]:
     found = [t] if isinstance(t, LitT | NewT) else []
-    return [*found, *(r for part in components(t) for r in refinements(part))]
+    return [*found, *(r for part in components(held_function(t)) for r in refinements(part))]
 
 
 def formats(t: Type) -> list[FormatT]:

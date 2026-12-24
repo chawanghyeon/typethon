@@ -1,5 +1,6 @@
 import ast
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Iterable
 
 from typethon.codegen.c_types import c_function, ctype, drop, mangle
 from typethon.codegen.emit_program import generate
@@ -26,16 +27,18 @@ from typethon.codegen.python_calls import (
     text_signature,
     wrapper,
 )
+from typethon.codegen.python_functions import python_functions
 from typethon.codegen.python_values import converters, dropped, from_python, refined_header, to_python, value_of
 from typethon.codegen.raised_classes import extended, raised_class, raisers
 from typethon.codegen.special_slots import Slots, iterates, iterator_class, iterator_type
 from typethon.middle.library import Libraries
 from typethon.middle.program import INIT, Class, Func, Program, field_params
-from typethon.middle.types import ClassT, Type, show
+from typethon.middle.types import BoxFnT, ClassT, FnT, NewT, PythonTwin, Type, diverges, refinements, show
 from typethon.mir.body import Body
 from typethon.syntax.astutil import called_name, tree_text
 from typethon.syntax.walk import Transformer, copied
 
+DESCRIBING = ("dataclass", "field", "Callable", "Literal", "NewType", "NoReturn")
 PRELUDE = "#define PY_SSIZE_T_CLEAN\n#include <Python.h>\n#define TT_MODULE\n"
 
 
@@ -127,19 +130,39 @@ def constants_made(prog: Program) -> str:
     return records_call(source, list(prog.constants), "NULL", "NULL")
 
 
-def described(prog: Program, classes: list[ClassT]) -> str:
-    if not classes:
-        return ""
+def outside_imports(types: Iterable[Type], twins: list[tuple[Type, PythonTwin]], iterates: bool = False) -> list[str]:
+    called = any(isinstance(t, FnT | BoxFnT) for t in types)
+    abstract = [name for name, used in (("Callable", called), ("Iterator", iterates)) if used]
+    diverging = any(isinstance(t, FnT | BoxFnT) and diverges(t) for t in types)
+    return [
+        *([f"from collections.abc import {', '.join(abstract)}"] if abstract else []),
+        *sorted({f"from {twin.module} import {twin.name}" for _, twin in twins}),
+        *(["from typing import NoReturn"] if diverging else []),
+    ]
+
+
+def named_outside(source: str, twins: list[tuple[Type, PythonTwin]]) -> str:
+    for t, twin in twins:
+        source = re.sub(rf"\b{show(t)}\b", twin.name, source)
+    return source
+
+
+def described(prog: Program, crossing: Crossing) -> str:
+    classes = crossing.classes
     head = ["from __future__ import annotations"] if prog.postponed else []
     classes = [t for t in classes if prog.classes[t.name].dataclass]
     if not classes:
         return ""
+    fields = field_types(prog, classes)
+    labels = [r.label for t in fields for r in refinements(t) if isinstance(r, NewT)]
+    names = [*DESCRIBING, *labels, *(twin.name for _, twin in crossing.twins)]
     lines = [
         *head,
-        "global dataclass, field",
+        f"global {', '.join(names)}",
+        *outside_imports(crossing.types, crossing.twins),
         *dataclass_import(prog, classes),
-        *refined_header(field_types(prog, classes)),
-        *(dataclass_source(prog, t, tree_text, []) for t in classes),
+        *refined_header(fields),
+        *(named_outside(dataclass_source(prog, t, tree_text, []), crossing.twins) for t in classes),
     ]
     types = ", ".join(f"tt_py_type_{mangle(t)}" for t in classes)
     return f" || !tt_py_describe(m, {c_string(chr(10).join(lines))[0]}, (PyTypeObject *[]){{{types}}}, {len(classes)})"
@@ -165,7 +188,7 @@ def types_added(prog: Program, crossing: Crossing) -> str:
     iterators = [
         type_added(iterator_type(t), f"tt_py_walk_spec_{mangle(t)}", False) for t in classes if iterates(prog, t)
     ]
-    return "".join([*twins, *held, *iterators, described(prog, classes), records_made(prog), constants_made(prog)])
+    return "".join([*twins, *held, *iterators, described(prog, crossing), records_made(prog), constants_made(prog)])
 
 
 def module_init(name: str, prog: Program, funcs: list[Func], crossing: Crossing) -> str:
@@ -176,12 +199,12 @@ def module_init(name: str, prog: Program, funcs: list[Func], crossing: Crossing)
             "{NULL, NULL, 0, NULL}};",
             "static struct PyModuleDef tt_py_module = {",
             f'PyModuleDef_HEAD_INIT, .m_name = "{name}", .m_size = -1, .m_methods = tt_py_methods}};',
-            f"static PyObject *tt_py_exceptions[{max(len(prog.exceptions), 1)}];",
+            f"static PyObject *tt_py_exceptions[{len(prog.exceptions) + 1}];",
             *raisers(prog, crossing.thrown),
             f"PyMODINIT_FUNC PyInit_{name.rpartition('.')[2]}(void) {{",
-            "tt_out_sink = tt_py_write;",
+            "tt_out_sink = tt_py_write; tt_same_origin = tt_py_same_callable;",
             "tt_py_user_errors = tt_py_exceptions;",
-            *(["tt_py_user_thrown = tt_py_raisers;"] if crossing.thrown else []),
+            *(["tt_py_user_thrown = tt_py_raisers; tt_py_user_readers = tt_py_readers;"] if crossing.thrown else []),
             "PyObject *m = PyModule_Create(&tt_py_module);",
             f"if (!m{types_added(prog, crossing)}{exception_types(name, prog, crossing)}) "
             "{ Py_XDECREF(m); return NULL; }",
@@ -324,11 +347,13 @@ def extension_source(prog: Program, bodies: list[Body], name: str, libraries: Li
     crossing = Crossing(prog, funcs)
     for func in funcs:
         check_signature(func)
-    glue = [header(EXTENSION), *uses.declared()]
+    twins = dict.fromkeys(twin.header for _, twin in crossing.twins if twin.header)
+    glue = [header(EXTENSION), *map(header, twins), *uses.declared()]
     glue += [line for t in crossing.classes for line in object_struct(t)]
     glue += [f"static PyObject *tt_py_record_{mangle(t)};" for t, _ in prog.records.values()]
     glue += [f"static PyObject *tt_py_twin_{mangle(t)};" for t, _ in crossing.twins]
-    glue += converters(crossing.types)
+    heads, functions = python_functions(crossing.types)
+    glue += [*heads, *converters(crossing.types), *functions]
     glue += [wrapper(f, by_name[f.name], uses) for f in funcs]
     for t in crossing.classes:
         glue += iterator_class(prog, t, uses) if iterates(prog, t) else []

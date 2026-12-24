@@ -629,19 +629,23 @@ except Exception as e:
     assert got == want
 
 
-KEPT_FIELD = """from decimal import Decimal
+KEPT_FIELD = """from enum import Enum
 
 unit = "kg"
+
+
+class _Need(Enum):
+    LITTLE = "2.50"
 
 
 class _Short(Exception):
     def __init__(self, item: str, need: str) -> None:
         super().__init__("short")
         self.item: str = item
-        self.need: Decimal = Decimal(need)
+        self.need: _Need = _Need(need)
 
     def __str__(self) -> str:
-        return f"{self.item} needs {self.need} {unit}"
+        return f"{self.item} needs {self.need.value} {unit}"
 
 
 def rename(name: str) -> None:

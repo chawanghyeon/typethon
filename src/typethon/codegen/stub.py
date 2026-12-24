@@ -1,5 +1,3 @@
-import re
-
 from typethon.codegen.exports import (
     Crossing,
     ThrownClass,
@@ -11,7 +9,14 @@ from typethon.codegen.exports import (
     special_methods,
     written_params,
 )
-from typethon.codegen.extension import class_body, dataclass_import, dataclass_source, record_sources
+from typethon.codegen.extension import (
+    class_body,
+    dataclass_import,
+    dataclass_source,
+    named_outside,
+    outside_imports,
+    record_sources,
+)
 from typethon.codegen.python_values import refined_header
 from typethon.middle.program import Func, Param, ParamKind, Program, shown_params
 from typethon.middle.special import RETURNS_SELF
@@ -99,16 +104,14 @@ def imports(prog: Program, crossing: Crossing, called: list[Func], records: list
     items = [f.ret.item for f in called if isinstance(f.ret, IterT)]
     taken: list[Type] = [*(p.type for f in called for p in f.params), *(f.ret for f in called), *items]
     held = [t for t, _ in prog.constants.values()]
-    iterators = ["from collections.abc import Iterator"] if items else []
-    twins = {f"from {twin.module} import {twin.name}" for _, twin in crossing.twins}
-    return [
-        *iterators,
-        *sorted(twins),
+    lines = [
+        *outside_imports(crossing.types, crossing.twins, bool(items)),
         *dataclass_import(prog, crossing.classes),
         *(["from typing import NamedTuple"] if records else []),
         *(["from typing import NoReturn"] if any(diverges(f.ret) for f in called) else []),
         *refined_header([*crossing.types, *taken, *field_types(prog, crossing.classes), *fields, *held]),
     ]
+    return list(dict.fromkeys(lines))
 
 
 def reached_functions(prog: Program, crossing: Crossing, classes: list[ClassT]) -> list[Func]:
@@ -139,7 +142,4 @@ def stub_source(prog: Program) -> str:
     blocks += [class_stub(prog, t) for t in classes]
     if funcs:
         blocks.append("\n".join(signature(f, "") for f in funcs))
-    source = "\n\n\n".join(blocks) + "\n"
-    for t, twin in crossing.twins:
-        source = re.sub(rf"\b{show(t)}\b", twin.name, source)
-    return source
+    return named_outside("\n\n\n".join(blocks) + "\n", crossing.twins)

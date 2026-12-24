@@ -131,6 +131,7 @@ static void tt_out_write(int fd) {
 }
 
 static size_t (*tt_out_sink)(const char *p, size_t n);
+static bool (*tt_same_origin)(void *a, void *b);
 static void tt_panic(const char *msg, int line);
 static _Noreturn void tt_out_of_memory(void);
 

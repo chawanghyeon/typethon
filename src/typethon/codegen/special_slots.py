@@ -15,8 +15,8 @@ from typethon.codegen.python_calls import (
 )
 from typethon.codegen.python_values import to_python, value_of
 from typethon.middle.program import Func, Program
-from typethon.middle.special import BINARY, REFLECTED, reached_classes
-from typethon.middle.types import ClassT, IterT, Mode, Type, is_copy
+from typethon.middle.special import BINARY, REFLECTED, reached_classes, reached_types
+from typethon.middle.types import BoxFnT, ClassT, IterT, Mode, Type, is_copy
 from typethon.mir.body import Body
 
 UNARY_SLOTS = {
@@ -126,6 +126,9 @@ class Slots:
     def shown(self) -> None:
         if not self.prog.classes[self.type.name].dataclass or "__repr__" in self.funcs:
             return
+        if self.holds_function():
+            self.shown_by_python()
+            return
         show = f"tt_py_show_{self.name}"
         self.functions.append(
             f"static void {show}(PyObject *self) {{ tt_repr_{self.name}(&{value_of(self.type, 'self')}); }}"
@@ -134,6 +137,34 @@ class Slots:
         text = f"tt_py_render(self, {show})"
         guarded = f"if (!{taken}) return NULL; PyObject *text = {text}; {given} return text;"
         self.slot("tp_repr", "PyObject *", "PyObject *self", guarded if taken else f"return {text};")
+
+    def holds_function(self) -> bool:
+        return any(isinstance(t, BoxFnT) for t in reached_types(self.prog.classes, self.type))
+
+    def shown_by_python(self) -> None:
+        names = ", ".join(f'"{name}"' for name in self.prog.classes[self.type.name].fields)
+        body = (
+            f"static const char *const names[] = {{{names}}}; "
+            f'return tt_py_shown(self, "{self.type.name}", names, {self.field_items()});'
+        )
+        self.slot("tp_repr", "PyObject *", "PyObject *self", body)
+
+    def field_items(self) -> str:
+        name = f"tt_py_items_{self.name}"
+        value, fields = value_of(self.type, "self"), self.prog.classes[self.type.name].fields
+        items = " ".join(
+            f"if (ok) {{ PyObject *v = {to_python(ft, f'&{value}.f_{field}')}; ok = v != NULL; "
+            f"if (ok) PyTuple_SET_ITEM(items, {k}, v); }}"
+            for k, (field, ft) in enumerate(fields.items())
+        )
+        source = (
+            f"static PyObject *{name}(PyObject *self) {{ tt_py_object *b = (tt_py_object *)self; "
+            f"PyObject *items = PyTuple_New({len(fields)}); bool ok = items && tt_py_borrow(b, false), taken = ok; "
+            f"{items} if (taken) tt_py_release(b); if (!ok) Py_CLEAR(items); return items; }}"
+        )
+        if source not in self.functions:
+            self.functions.append(source)
+        return name
 
     def unary(self) -> None:
         for name, slot in UNARY_SLOTS.items():
@@ -216,17 +247,9 @@ class Slots:
             self.table["tp_hash"] = "tt_py_identity"
 
     def hash_of_fields(self) -> None:
-        value, fields = value_of(self.type, "self"), self.prog.classes[self.type.name].fields
-        items = " ".join(
-            f"if (ok) {{ PyObject *v = {to_python(ft, f'&{value}.f_{name}')}; ok = v != NULL; "
-            f"if (ok) PyTuple_SET_ITEM(items, {k}, v); }}"
-            for k, (name, ft) in enumerate(fields.items())
-        )
         body = (
-            "tt_py_object *b = (tt_py_object *)self; "
-            f"if (!tt_py_borrow(b, false)) return -1; PyObject *items = PyTuple_New({len(fields)}); Py_hash_t h = -1; "
-            f"if (items) {{ bool ok = true; {items} if (ok) h = PyObject_Hash(items); Py_DECREF(items); }} "
-            "tt_py_release(b); return h;"
+            f"PyObject *items = {self.field_items()}(self); Py_hash_t h = items ? PyObject_Hash(items) : -1; "
+            "Py_XDECREF(items); return h;"
         )
         self.slot("tp_hash", "Py_hash_t ", "PyObject *self", body)
 

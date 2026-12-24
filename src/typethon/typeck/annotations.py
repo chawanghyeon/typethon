@@ -25,6 +25,7 @@ from typethon.middle.types import (
     Mode,
     NamedT,
     NewT,
+    OpaqueT,
     OptT,
     Prim,
     TupleT,
@@ -74,6 +75,7 @@ BARE_CONTAINERS: dict[str, Type] = {"dict": DictT(STR, JSONV), "list": ListT(JSO
 CONTRACT_PLACE = ("the whole type of a parameter", "the whole result of a function")
 PINNED = "an iterator stays in the variable or loop its generator call made, so it never moves once it has started"
 EXACT_WHOLE = 2**53
+READ_WHOLE = ast.Name | ast.Attribute | ast.Call | ast.Subscript
 CONCRETE = {"Mapping": "dict", "Sequence": "list", "Iterable": "list"}
 
 
@@ -88,8 +90,19 @@ def signed_literal(e: ast.expr) -> int | None:
     return int_literal(e)
 
 
-def float_fix(node: ast.AST, got: Type, wanted: Type) -> Fix | None:
-    if not isinstance(node, ast.expr) or got != INT or present(wanted) != FLOAT:
+def narrowed_fix(node: ast.expr, how: str) -> Fix:
+    text = source_text(node)
+    text = how.format(text if isinstance(node, READ_WHOLE) else f"({text})")
+    return Fix(f"convert it: `{text}`", Applicability.UNSAFE, (replaced(node, text),))
+
+
+def converted_fix(node: ast.AST, got: Type, wanted: Type) -> Fix | None:
+    target = present(wanted)
+    if not isinstance(node, ast.expr) or target is None:
+        return None
+    if isinstance(got, OpaqueT) and target in got.rules.narrowed:
+        return narrowed_fix(node, got.rules.narrowed[target])
+    if got != INT or target != FLOAT:
         return None
     whole = signed_literal(node)
     exact = whole is not None and abs(whole) <= EXACT_WHOLE
@@ -99,7 +112,7 @@ def float_fix(node: ast.AST, got: Type, wanted: Type) -> Fix | None:
 
 def unassignable(node: ast.AST, got: Type, wanted: Type, place: str) -> CompileError:
     message = f"cannot assign {show(got)} to {place} of type {show(wanted)}"
-    return error_at(node, Code.INVALID_ASSIGNMENT, message, float_fix(node, got, wanted))
+    return error_at(node, Code.INVALID_ASSIGNMENT, message, converted_fix(node, got, wanted))
 
 
 def wrong_count(node: ast.AST, t: Type, targets: int) -> CompileError:

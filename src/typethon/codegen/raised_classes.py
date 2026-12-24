@@ -58,11 +58,18 @@ def raiser(c: ThrownClass, uses: ModuleUses) -> str:
     m = mangle(c.type)
     settle = settled(c.kept_text, uses) if c.kept_text else ""
     text = "e->text, tt_no_str()" if c.kept_text else said("v")
+    made = f"e->outside ? Py_NewRef((PyObject *)e->outside) : tt_py_instance(type, {text})"
     return (
         f"static PyObject *tt_py_thrown_{m}(PyObject *type, tt_exception *e) {{ "
-        f"{ctype(c.type)} *v = ({ctype(c.type)} *)e->data; {settle} PyObject *o = tt_py_instance(type, {text}); "
+        f"{ctype(c.type)} *v = ({ctype(c.type)} *)e->data; {settle} PyObject *o = {made}; "
         f"if (o && !tt_py_fill_{m}(o, v)) Py_CLEAR(o); return o; }}"
     )
+
+
+def catcher(c: ThrownClass) -> str:
+    m = mangle(c.type)
+    read = f"{ctype(c.type)} v; if (!tt_py_into_{m}(NULL, o, &v)) return false; tt_throw_{m}(v, 0); return true;"
+    return f"static bool tt_py_catch_{m}(PyObject *o) {{ {read if c.whole else '(void)o; return false;'} }}"
 
 
 def initializing(c: ThrownClass, init: Func, body: Body, uses: ModuleUses) -> list[str]:
@@ -88,6 +95,7 @@ def raised_class(c: ThrownClass, bodies: dict[str, Body], uses: ModuleUses) -> l
     return [
         filler(c),
         *([reader(c)] if c.whole else []),
+        catcher(c),
         raiser(c, uses),
         *(initializing(c, c.init, bodies[c.init.name], uses) if c.init else []),
         *(wrapper(f, bodies[f.name], uses, replace(special_entry(f), by_value=True)) for f in c.methods),
@@ -101,8 +109,12 @@ def raised_class(c: ThrownClass, bodies: dict[str, Body], uses: ModuleUses) -> l
 def raisers(prog: Program, thrown: dict[str, ThrownClass]) -> list[str]:
     if not thrown:
         return []
-    found = [f"tt_py_thrown_{mangle(thrown[e].type)}" if e in thrown else "NULL" for e in prog.exceptions]
-    return [f"static const tt_py_thrown tt_py_raisers[] = {{{', '.join(found)}}};"]
+    named = [mangle(thrown[e].type) if e in thrown else None for e in prog.exceptions]
+    tables = (("tt_py_thrown", "raisers", "tt_py_thrown_"), ("tt_py_reader", "readers", "tt_py_catch_"))
+    return [
+        f"static const {kind} tt_py_{table}[] = {{{', '.join(f'{head}{m}' if m else 'NULL' for m in named)}}};"
+        for kind, table, head in tables
+    ]
 
 
 def extended(thrown: dict[str, ThrownClass], name: str, type_: str) -> str:

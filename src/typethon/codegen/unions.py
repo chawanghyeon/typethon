@@ -2,7 +2,19 @@ from collections.abc import Callable
 
 from typethon.codegen.c_types import ctype, duplicate, mangle, passed, variants, zero
 from typethon.middle.library import CText, DerivedCall
-from typethon.middle.types import BOOL, CHANGED_KIND, FLOAT, INT, NUMBER, WIDENED, Type, UnionT, present
+from typethon.middle.types import (
+    BOOL,
+    CHANGED_KIND,
+    FLOAT,
+    INT,
+    NUMBER,
+    REBASED,
+    WIDENED,
+    OpaqueT,
+    Type,
+    UnionT,
+    present,
+)
 
 
 def raised_change(t: Type) -> str:
@@ -49,6 +61,18 @@ def widened(name: str, source: Type, target: Type) -> str:
     return f"{head} {{ (void)line; {start} {rest} }}"
 
 
+def rebased(name: str, source: Type, target: Type) -> str:
+    held, base = present(source), present(target)
+    assert isinstance(held, OpaqueT) and base is not None
+    param, value = passed(source, "v")
+    absent = "" if held == source else f"if (!p->has) return {zero(target)}; "
+    inner = "p" if held == source else f"tt_val_{mangle(source)}(p)"
+    made = held.rules.bases[base].format(f"(*{inner})")
+    made = made if base == target else f"tt_some_{mangle(target)}({made})"
+    head = f"static {ctype(target)} {name}({param}, int line)"
+    return f"{head} {{ (void)line; {ctype(source)} *p = {value}; {absent}return {made}; }}"
+
+
 def converted(write: Callable[[str, Type, Type], str], kind: str, call: DerivedCall) -> CText:
     (source,) = call.types
     name = f"tt_{kind}_{mangle(source)}_to_{mangle(call.result)}"
@@ -63,4 +87,8 @@ def widening(call: DerivedCall) -> CText:
     return converted(widened, "widened", call)
 
 
-CONVERSIONS = {NUMBER: held_number, WIDENED: widening}
+def rebasing(call: DerivedCall) -> CText:
+    return converted(rebased, "rebased", call)
+
+
+CONVERSIONS = {NUMBER: held_number, WIDENED: widening, REBASED: rebasing}

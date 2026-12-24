@@ -18,7 +18,7 @@ from typethon.middle.types import EnumT, Mode, Type, show
 from typethon.syntax.arguments import Parameters
 from typethon.syntax.astutil import fixed_parameters, is_place, loaded, placed, side_by_side, source_text, write_as
 from typethon.syntax.walk import copied, walk
-from typethon.typeck.annotations import float_fix
+from typethon.typeck.annotations import converted_fix
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_dict_calls import typed_hint
 from typethon.typeck.variables import named_variable, require_settled
@@ -103,7 +103,7 @@ def undelivered(cx: FnCtxt, name: str, i: int, wanted: Type, got: Type) -> Compi
 
 def value_fix(cx: FnCtxt, a: ast.expr, got: Type, wanted: Type) -> Fix | None:
     if not isinstance(got, EnumT) or cx.enums[got.name].value_type() != wanted:
-        return float_fix(a, got, wanted) or typed_hint(cx, got, wanted)
+        return converted_fix(a, got, wanted) or typed_hint(cx, got, wanted)
     text = f"{source_text(a)}.value"
     return Fix(f"pass its value: `{text}`", Applicability.UNSAFE, (replaced(a, text),))
 

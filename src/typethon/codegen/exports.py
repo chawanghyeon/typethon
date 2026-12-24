@@ -18,6 +18,7 @@ from typethon.middle.types import (
     STR,
     BoxFnT,
     ClassT,
+    CoroT,
     DictT,
     DynT,
     EnumT,
@@ -28,9 +29,11 @@ from typethon.middle.types import (
     OpaqueT,
     PythonTwin,
     SetT,
+    TaskT,
     TupleT,
     Type,
     components,
+    held_function,
     immutable,
     made_of,
     show,
@@ -47,7 +50,25 @@ REACHED = "a function or class Python reaches cannot take, return or hold"
 
 
 def twin_of(t: Type) -> PythonTwin | None:
-    return t.rules.twin if isinstance(t, ClassT) else None
+    return t.rules.twin if isinstance(t, ClassT | OpaqueT) else None
+
+
+def function_given(t: Type) -> Type | None:
+    if isinstance(t, FnT | BoxFnT):
+        return t
+    return next(filter(None, map(function_given, components(t))), None)
+
+
+def reject_function_given(types: Iterable[Type], node: ast.AST, what: str) -> None:
+    found = next(filter(None, map(function_given, types)), None)
+    if found is not None:
+        raise error_at(
+            node,
+            Code.INVALID_EXPORT,
+            f"{what} gives Python the function value {show(found)}, "
+            "and Python cannot be given a function of the module yet",
+            KEPT_INSIDE,
+        )
 
 
 def unwritable(t: Type) -> tuple[str, str] | None:
@@ -149,7 +170,10 @@ def special_types(prog: Program, t: ClassT) -> list[Type]:
     types = signature_types(list(found.values()))
     walked = walked_items(prog, t)
     made = iterator.ret.item if iterator is not None and isinstance(iterator.ret, IterT) else None
-    return [*types, *(item for item in (walked or made,) if item is not None)]
+    items = [item for item in (walked or made,) if item is not None]
+    require_crossing(items, prog.classes[t.name].node, f"`{t.name}`")
+    reject_function_given(items, prog.classes[t.name].node, f"`{t.name}`")
+    return [*types, *items]
 
 
 def field_types(prog: Program, classes: list[ClassT]) -> list[Type]:
@@ -167,7 +191,7 @@ def constant_default(e: ast.expr) -> bool:
 def kept_outside(t: Type) -> tuple[str, str] | None:
     if isinstance(t, OpaqueT):
         return t.rules.outside
-    return next(filter(None, map(kept_outside, components(t))), None)
+    return next(filter(None, map(kept_outside, components(held_function(t)))), None)
 
 
 def require_crossing(types: Iterable[Type], node: ast.AST, what: str) -> None:
@@ -180,6 +204,12 @@ def require_crossing(types: Iterable[Type], node: ast.AST, what: str) -> None:
             f"{what} holds {held}, and Python cannot take or return one in an extension module yet",
             help_only(advice),
         )
+
+
+def held_type(t: ClassT, held: Type, node: ast.AST) -> list[Type]:
+    require_crossing([held], node, f"`{t.name}`")
+    reject_function_given([held], node, f"`{t.name}`")
+    return [held]
 
 
 def reject_typed(prog: Program, t: ClassT) -> None:
@@ -195,14 +225,8 @@ def reject_typed(prog: Program, t: ClassT) -> None:
 def signature_types(funcs: list[Func]) -> list[Type]:
     for f in funcs:
         require_crossing([*(p.type for p in f.params), f.ret], f.node, f"`{f.name}`")
-        lent = next((p.name for p in f.params if isinstance(p.type, FnT | BoxFnT)), None)
-        if lent is not None:
-            raise error_at(
-                f.node,
-                Code.INVALID_EXPORT,
-                f"`{f.name}` takes the function `{lent}`, and Python cannot pass one into an extension module yet",
-                KEPT_INSIDE,
-            )
+        given = [f.ret, *(p.type for p in f.params if p.mode is Mode.INOUT)]
+        reject_function_given(given, f.node, f"`{f.name}`")
         built = next((p.name for p in f.params if p.default is not None and not constant_default(p.default)), None)
         if built is not None:
             raise error_at(
@@ -233,16 +257,6 @@ def written_params(init: Func) -> list[Param]:
 def constructed_by(prog: Program, t: ClassT) -> list[Func]:
     init = initializer(prog, t)
     return [*methods(prog, t), *([init] if init else [])]
-
-
-def check_library(t: Type, node: ast.AST) -> None:
-    if isinstance(t, OpaqueT):
-        raise error_at(
-            node,
-            Code.INVALID_EXPORT,
-            f"`{show(t)}` is a type from the standard library, and {REACHED} one yet",
-            help_only(f"pass its text as a `str` across, and build the {show(t)} with `{show(t)}(text)` inside"),
-        )
 
 
 def crossing_roots(prog: Program, funcs: list[Func]) -> list[tuple[Type, ast.AST]]:
@@ -289,13 +303,13 @@ def reject_dataclass_options(prog: Program, t: Type) -> None:
         )
 
 
-def reject_function_value(t: Type, node: ast.AST) -> None:
-    if isinstance(t, FnT | BoxFnT):
+def reject_running(t: Type, node: ast.AST) -> None:
+    if isinstance(t, IterT | CoroT | TaskT):
         raise error_at(
             node,
             Code.INVALID_EXPORT,
-            f"{show(t)} is a function value, and {REACHED} one yet",
-            KEPT_INSIDE,
+            f"{show(t)} runs only inside the module, and {REACHED} one yet",
+            help_only("pass a list of the items, or the finished result, across"),
         )
 
 
@@ -368,8 +382,9 @@ class Crossing:
         return [(t, twin) for t in self.types if (twin := twin_of(t)) is not None]
 
     def visit(self, t: Type, node: ast.AST) -> None:
-        check_library(t, node)
-        reject_function_value(t, node)
+        reject_running(t, node)
+        if isinstance(t, FnT | BoxFnT):
+            reject_function_given(components(held_function(t))[:-1], node, show(t))
         reject_exception_value(self.prog, t, node)
         reject_any(t, node)
         reject_dataclass_options(self.prog, t)
@@ -385,7 +400,9 @@ class Crossing:
     def parts(self, t: Type) -> list[Type]:
         if twin_of(t) is not None:
             return []
-        return class_parts(self.prog, t) if isinstance(t, ClassT) else components(t)
+        if isinstance(t, ClassT):
+            return class_parts(self.prog, t)
+        return [part for part in components(held_function(t)) if part != NONE]
 
     def crosses(self, types: Callable[[], list[Type]], node: ast.AST, required: bool) -> bool:
         entered, known = set(self.entered), len(self.types)
@@ -403,7 +420,8 @@ class Crossing:
     def exception(self, t: ClassT, public: bool) -> ThrownClass:
         cls = self.prog.classes[t.name]
         given = {name: ft for name, ft in cls.fields.items() if name not in ARGS_HIDDEN}
-        fields = {name: ft for name, ft in given.items() if self.crosses(partial(list, [ft]), cls.node, public)}
+        held = {name: partial(held_type, t, ft, cls.node) for name, ft in given.items()}
+        fields = {name: ft for name, ft in given.items() if self.crosses(held[name], cls.node, public)}
         found = ThrownClass(t, fields, len(fields) == len(given))
         if not found.whole:
             found.kept_text = self.prog.funcs.get(f"{t.name}.__str__")

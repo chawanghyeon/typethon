@@ -1,0 +1,22 @@
+error[invalid-return-type]: `next_day` must return date, got datetime
+ --> datetime_as_date.py:9:5
+  |
+9 |     return at + timedelta(days=1)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: convert it: `(at + timedelta(days=1)).date()` (unsafe fix)
+
+error[invalid-argument-type]: argument 1 of `shown` must be date, got datetime
+  --> datetime_as_date.py:14:17
+   |
+14 |     print(shown(now), next_day(now))
+   |                 ^^^
+   = help: convert it: `now.date()` (unsafe fix)
+
+error[invalid-assignment]: cannot assign datetime to `day` of type date
+  --> datetime_as_date.py:15:17
+   |
+15 |     day: date = now
+   |                 ^^^
+   = help: convert it: `now.date()` (unsafe fix)
+
+3 errors

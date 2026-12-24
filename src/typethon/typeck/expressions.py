@@ -52,7 +52,7 @@ from typethon.typeck.attributes import infer_Attribute
 from typethon.typeck.awaits import infer_Await, unconsumed
 from typethon.typeck.callee import infer_Call
 from typethon.typeck.conditions import narrowing, union_truth
-from typethon.typeck.dispatch import member_target, moved_whole, stand_in, widened
+from typethon.typeck.dispatch import member_target, moved_whole, rebased, stand_in, widened
 from typethon.typeck.displays import (
     infer_Dict,
     infer_DictComp,
@@ -193,7 +193,7 @@ def converted_type(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use:
     if isinstance(t, EnumT) and use is not Mode.INOUT and cx.enums[t.name].stands_for(expected):
         cx.value_reads[e] = cx.enums[t.name].value_type()
         return cx.value_reads[e]
-    return widened(cx, e, t, expected, use)
+    return widened(cx, e, t, expected, use) or rebased(cx, e, t, expected, use)
 
 
 def coerce(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:

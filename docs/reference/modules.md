@@ -49,6 +49,25 @@ new value, or take a class that holds it. One object given twice to a call that 
 `merge() got the same list as 'xs' and 'ys', and it changes 'xs'; pass a copy for one of them`, and an `OrderedDict`
 raises it too, as it keeps an order of its own beside the dict's.
 
+`Decimal`, `Fraction`, `UUID`, `date`, `time`, `datetime`, `timedelta`, `timezone`, `tzinfo` and `ZoneInfo` cross as Python's own
+classes in both directions, alone, in a field and inside a list, dict, tuple or optional. A `datetime` takes a `timezone` or a
+`ZoneInfo` of the system's zone files, a `time` a `timezone` without a name; any other zone raises `TypeError`, as in
+`later() argument 'at' must be datetime, not datetime.datetime whose tzinfo is neither a timezone nor a ZoneInfo typethon can read`.
+A `date` parameter rejects a `datetime`, as its hours would be lost.
+
+A `Callable[[A], R]` parameter takes any Python callable, also as `| None`, in a list or dict, and as `own[...]` to keep it in
+a field. Each call converts the arguments as results are converted, so a list or an object of the module arrives as a
+copy, and checks what comes back: `result of double() must be int, not str`. An exception the callable raises unwinds the module and
+reaches the caller as the same object with its traceback. `except ValueError` in the module catches it when its class is a
+`ValueError`, and an exception class of the module catches its own; `KeyboardInterrupt` and other classes that are not an
+`Exception` pass through. While the callable runs, the module values and objects the call uses keep their borrows, so
+a callable that calls the module and changes one of them gets `RuntimeError`. The module holds one reference to a callable it keeps
+and releases it with the field; it takes no part in Python's cycle collector, so an object whose field holds a method of
+something that holds the object is never freed. Two fields are equal when they hold the same object, the
+same method of one object, or the same builtin method of one. An `==` that the class of a callable defines is not called. A function of the
+module itself does not cross: a function that returns a `Callable` is rejected, and reading a field that holds one raises
+`TypeError`.
+
 A project ships its typethon modules through `typethon.backend`, a PEP 517 build backend, as a PyO3 project ships
 through maturin:
 

@@ -3,7 +3,7 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.middle.library import Library, Site, one_argument
-from typethon.middle.types import INT, STR, JsonRules, Mode, OpaqueRules, Step, Type, ValueT
+from typethon.middle.types import INT, STR, JsonRules, Mode, OpaqueRules, PythonTwin, Step, Type, ValueT
 from typethon.syntax.astutil import placed
 from typethon.typeck.arguments import no_keywords
 
@@ -15,6 +15,7 @@ UUID = ValueT(
         conversion=lambda name, others: SHOWN.get(name),
         attributes={"hex": (STR, "tt_uuid_hex({0})")},
         json=JsonRules("json/uuid_json.h"),
+        twin=PythonTwin("uuid", "UUID", header="numbers/uuid_python.h"),
     ),
 )
 MADE: dict[Type, str] = {STR: "tt_uuid_from_str({0}, {line})"}

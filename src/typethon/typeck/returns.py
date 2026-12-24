@@ -23,7 +23,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import bool_literal, is_none, may_fall_off, own_nodes, placed, source_text
-from typethon.typeck.annotations import float_fix, merged_literals, union_type
+from typethon.typeck.annotations import converted_fix, merged_literals, union_type
 from typethon.typeck.choices import Again
 from typethon.typeck.conditions import each_branch
 from typethon.typeck.instance_tests import read_as
@@ -235,7 +235,7 @@ def returned_value(cx: FnCtxt, func: Func, s: ast.Return, value: ast.expr) -> No
     if t != ret:
         join_return(cx, func, t, value)
         message = f"`{func.name}` must return {show(ret)}, got {show(t)}"
-        raise error_at(s, Code.INVALID_RETURN_TYPE, message, float_fix(value, t, ret))
+        raise error_at(s, Code.INVALID_RETURN_TYPE, message, converted_fix(value, t, ret))
 
 
 def owned_return(cx: FnCtxt, func: Func, value: ast.expr, ret: Type | None) -> Type:

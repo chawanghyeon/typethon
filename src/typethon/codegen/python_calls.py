@@ -5,13 +5,14 @@ from typethon.codegen.c_types import c_function, ctype, declared_type, mangle
 from typethon.codegen.exports import twin_of
 from typethon.codegen.intrinsics import c_string, number_constant
 from typethon.codegen.module_uses import ModuleUses
-from typethon.codegen.python_values import admits, dropped, from_python, lent, to_python, value_of
+from typethon.codegen.python_values import admits, dropped, from_python, lent, local_type, to_python, value_of
 from typethon.middle.program import Func, Param, ParamKind, positional_params, shown_params
 from typethon.middle.special import RETURNS_SELF
 from typethon.middle.types import (
     NONE,
     ClassT,
     DictT,
+    FnT,
     ListT,
     Mode,
     OptT,
@@ -83,9 +84,9 @@ def conversion(label: str, p: Param, k: int, held: bool, fail: str) -> list[str]
     if refilled(p, held) and isinstance(p.type, DictT):
         convert = f'if (!tt_py_unordered(&at{k}, "{show(p.type)}", given[{k}])) {{ {fail} }} {convert}'
     if p.default is None:
-        return [f"{ctype(p.type)} {local};", at, convert]
+        return [f"{local_type(p.type)} {local};", at, convert]
     return [
-        f"{ctype(p.type)} {local};",
+        f"{local_type(p.type)} {local};",
         at,
         f"if (given[{k}]) {{ {convert} }} else {local} = {default_value(p.type, p.default)};",
     ]
@@ -246,6 +247,10 @@ def called_by_name(func: Func) -> Entry:
     )
 
 
+def passed_argument(p: Param, k: int, lent: bool) -> str:
+    return f"&_{k + 1}{'.head' if isinstance(p.type, FnT) else ''}" if lent else f"_{k + 1}"
+
+
 def lent_result(body: Body) -> str:
     decl = body.locals[0]
     if not decl.nullable:
@@ -265,8 +270,8 @@ def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None
     converted, undo = arguments(func.name, func.params, held, entry.fail)
     taken, given = uses.around([func.name])
     args = ", ".join(
-        f"&_{k + 1}" if ref and not borrowed else f"_{k + 1}"
-        for k, (ref, borrowed) in enumerate(zip(refs, held, strict=True))
+        passed_argument(p, k, ref and not borrowed)
+        for k, (p, ref, borrowed) in enumerate(zip(func.params, refs, held, strict=True))
     )
     call = f"{c_function(func.name)}({args});"
     lines = [

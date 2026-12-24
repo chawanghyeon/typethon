@@ -207,7 +207,7 @@ if __name__ == "__main__":
 
 - A nested function that is only called may read and change the variables around it, with `nonlocal` as in Python.
 - A `Callable[...]` parameter is lent, so it can be called. A function that stores, returns or captures it writes
-  `own[Callable[...]]`.
+  `own[Callable[...]]`. Python passes any callable to such a parameter of an extension module.
 - A function that is returned or stored owns the variables it uses. It may change one with `nonlocal` when it is made
   once, outside a loop, and the code around it does not use that variable afterwards.
 - `out.append(lambda: i)` in a loop over `i` is `shared-reference`. Make the function in a helper that takes `i` as a
@@ -581,8 +581,8 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `copy` | `deepcopy` only. Write `xs.copy()` for a list, dict or set of values that never change |
 | `csv` | a reader or writer is made over a file opened in the same function, over `sys.stdin` or `sys.stdout`, or over an `io.StringIO`. Options are keywords. No `dialect` or `QUOTE_NONNUMERIC` |
 | `dataclasses` | no `InitVar`: write a field |
-| `datetime`, `zoneinfo` | write `datetime.now(UTC)` for `utcnow()`. A file imports the module `datetime` or the class, not both. Zones come from the system, not from `tzdata` |
-| `decimal`, `uuid` | no `getcontext`. A value does not cross into Python from an extension module |
+| `datetime`, `zoneinfo` | write `datetime.now(UTC)` for `utcnow()`. A file imports the module `datetime` or the class, not both. Zones come from the system, not from `tzdata`. A `timezone` or a `ZoneInfo` stands for a `tzinfo`; a `datetime` does not stand for a `date`: write `x.date()`. An extension module takes and returns Python's own classes |
+| `decimal`, `uuid` | no `getcontext`. An extension module takes and returns Python's own `Decimal` and `UUID` |
 | `fastapi`, `starlette`, `uvicorn` | see [below](#fastapi) |
 | `fractions` | `numerator` and `denominator` are 64-bit `int`s, as every `int`. `**` takes an `int` or a `float`, and `2 ** f` is refused, as the type of its result depends on `f`. `sum` needs a start: `sum(xs, Fraction(0))`. No `from_decimal`. An extension module takes and returns Python's own `fractions.Fraction` |
 | `functools` | `cache` and `lru_cache` take a function of `int`, `str` and `bool` parameters that returns an `int`, `float`, `str` or `bool`, or one without parameters. `partial` takes a function of the module, then literals or variables. No `cached_property` |

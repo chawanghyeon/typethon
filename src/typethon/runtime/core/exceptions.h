@@ -75,6 +75,7 @@ struct tt_exception {
     int64_t notes_len;
     int64_t handled;
     int64_t serial;
+    void *outside;
 };
 
 static bool tt_unwinding;
@@ -98,6 +99,17 @@ static void tt_keep(tt_str *into, tt_str from, int line) {
 
 static void tt_release_chain(tt_exception *e);
 
+#ifdef TT_MODULE
+static void tt_py_let_go(PyObject *o);
+static void *tt_outside_kept(void *o) { return Py_XNewRef((PyObject *)o); }
+static void tt_outside_left(void *o) {
+    if (o) tt_py_let_go((PyObject *)o);
+}
+#else
+static void *tt_outside_kept(void *o) { return o; }
+static void tt_outside_left(void *o) { (void)o; }
+#endif
+
 static void tt_drop_exception(tt_exception *e) {
     tt_unhandled(e);
     tt_forget_cursor(e->text.ptr);
@@ -106,6 +118,7 @@ static void tt_drop_exception(tt_exception *e) {
     free(e->key_str.ptr);
     if (e->data) e->drop(e->data);
     tt_release_chain(e);
+    tt_outside_left(e->outside);
 }
 
 static void tt_release_link(tt_exception **link) {
@@ -156,6 +169,7 @@ static void tt_clone_into(tt_exception *to, const tt_exception *from) {
     if (from->key_str.ptr) tt_keep(&to->key_str, from->key_str, from->line);
     to->data = from->data ? from->clone(from->data) : NULL;
     to->handled = 0;
+    to->outside = tt_outside_kept(from->outside);
     bool whole = tt_copies_objects;
     tt_copies_objects = false;
     tt_clone_chain(to, from);
@@ -177,6 +191,7 @@ static tt_exception tt_take(void) {
     tt_raised.notes = NULL;
     tt_raised.notes_len = 0;
     tt_raised.suppress = false;
+    tt_raised.outside = NULL;
     e.handled = 0;
     return e;
 }
@@ -326,6 +341,7 @@ static void tt_reraise(const tt_exception *e) {
     if (tt_unwinding) return;
     tt_raise_bare(e->error, e->text, e->line);
     tt_raised.serial = e->serial;
+    tt_raised.outside = tt_outside_kept(e->outside);
     tt_raised.key = e->key;
     tt_raised.key_int = e->key_int;
     if (e->key == TT_STR_KEY || e->key == TT_PATH_KEY) tt_keep(&tt_raised.key_str, e->key_str, e->line);

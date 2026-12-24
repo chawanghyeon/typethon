@@ -2,7 +2,7 @@ import ast
 from collections.abc import Callable
 from dataclasses import replace
 
-from typethon.middle.types import FLOAT, INT, STR, JsonRules, OpaqueRules, Step, Type, ValueT
+from typethon.middle.types import FLOAT, INT, STR, JsonRules, OpaqueRules, PythonTwin, Step, Type, ValueT
 
 WRITTEN = {
     "date": "tt_dt_text_date(b, sizeof b, *v)",
@@ -11,8 +11,10 @@ WRITTEN = {
     "timedelta": "tt_dt_json_duration(b, sizeof b, *v)",
 }
 ORDER_OPS = {"Lt": "lt", "LtE": "le", "Gt": "gt", "GtE": "ge"}
-OUTSIDE = ("a date or time", "pass an ISO 8601 `str` across, and read it with `fromisoformat` inside")
+OUTSIDE = ("the result of `isocalendar()`", "pass its `year`, `week` and `weekday` across as ints")
 ZONE_CLASS = "ZoneInfo"
+MODULES = {ZONE_CLASS: "zoneinfo"}
+FITS = {"date": "tt_py_is_date({o})"}
 
 
 def binary(op: ast.operator, left: Type, right: Type) -> Step | None:
@@ -38,7 +40,9 @@ def conversions(own: str) -> Callable[[str, tuple[Type, ...]], Step | None]:
 
 def declared(name: str, fields: str, rules: OpaqueRules) -> ValueT:
     parts = dict.fromkeys(fields.split(), INT)
-    own = replace(rules, c=f"N_{name}", fields=parts, binary=binary, formatter="strftime", outside=OUTSIDE)
+    twin = PythonTwin(MODULES.get(name, "datetime"), name, header="time/datetime_python.h", fits=FITS.get(name, ""))
+    crossing = None if rules.outside else twin
+    own = replace(rules, c=f"N_{name}", fields=parts, binary=binary, formatter="strftime", twin=crossing)
     return ValueT(name, own)
 
 
@@ -58,11 +62,15 @@ ZONED = {"tzinfo": "$tzinfo"}
 CLOCK = "hour minute second microsecond fold $aware $offset"
 DATE = declared("date", "year month day", compared("date"))
 TIME = declared("time", CLOCK, replace(compared("time"), properties=ZONED))
-DATETIME = declared("datetime", f"year month day {CLOCK} $zone", replace(compared("datetime"), properties=ZONED))
+DATETIME = declared(
+    "datetime",
+    f"year month day {CLOCK} $zone",
+    replace(compared("datetime"), properties=ZONED, narrowed={DATE: "{0}.date()"}),
+)
 TIMEDELTA = declared("timedelta", "days seconds microseconds", replace(compared("timedelta"), falsy=True, unary=unary))
-TIMEZONE = declared("timezone", "$offset", OpaqueRules(ordered=False))
 TZINFO = declared("tzinfo", "$kind $value", OpaqueRules(ordered=False))
-ISOCALENDAR = declared("IsoCalendarDate", "year week weekday", OpaqueRules())
+TIMEZONE = declared("timezone", "$offset", OpaqueRules(ordered=False, bases={TZINFO: "(tt_N_tzinfo){{1, {0}.f0}}"}))
+ISOCALENDAR = declared("IsoCalendarDate", "year week weekday", OpaqueRules(outside=OUTSIDE))
 ZONEINFO = declared(
     ZONE_CLASS,
     "$zone",
@@ -70,6 +78,7 @@ ZONEINFO = declared(
         ordered=False,
         attributes={"key": (STR, "tt_dt_zoneinfo_key({0}, {line})")},
         holds="a `ZoneInfo` has the read-only field `key`",
+        bases={TZINFO: "(tt_N_tzinfo){{2, {0}.f0}}"},
     ),
 )
 ORDERED = {t.name: t for t in (DATE, TIME, DATETIME, TIMEDELTA)}
