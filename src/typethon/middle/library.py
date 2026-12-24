@@ -378,6 +378,7 @@ class Library:
     scoped: bool = False
     settle: Settle | None = None
     constants: Mapping[str, ConstantValue] = field(default_factory=dict)
+    facts: Mapping[str, object] = field(default_factory=dict)
     handles: Mapping[str, Handle] = field(default_factory=dict)
     refused: Mapping[str, Refusal] = field(default_factory=dict)
     task_starts: str = ""
@@ -623,6 +624,10 @@ class Libraries:
     @cached_property
     def constants(self) -> Mapping[str, ConstantValue]:
         return {path: found for library in self.known for path, found in library.constants.items()}
+
+    @cached_property
+    def facts(self) -> Mapping[str, object]:
+        return {path: found for library in self.known for path, found in {**library.constants, **library.facts}.items()}
 
     @cached_property
     def handles(self) -> Mapping[str, Handle]:

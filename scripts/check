@@ -21,7 +21,8 @@ else
 fi
 named() { sed -nE "s#$1#\\$2#p" <<<"$changed" | sort -u; }
 selected() { named "$1" "$2" | paste -sd'|' - | sed 's/|/ or /g'; }
-uv run pytest -q tests/repo/test_duplicates.py tests/repo/test_layout.py tests/repo/test_unused.py
+uv run pytest -q tests/repo/test_duplicates.py tests/repo/test_layout.py tests/repo/test_unused.py \
+    tests/repo/test_core_names.py
 if grep -qE '^(src/typethon|tests/ui)/' <<<"$changed"; then
     uv run pytest -q -n auto tests/suites/test_ui.py
 fi
@@ -37,7 +38,7 @@ fi
 modules=()
 while read -r module; do
     [[ -f "$module" ]] && modules+=("$module")
-done < <(named '^(tests/[a-z]+/test_[a-z_0-9]+\.py)$' 1 | grep -vE '/(test_duplicates|test_layout|test_unused)\.py$')
+done < <(named '^(tests/[a-z]+/test_[a-z_0-9]+\.py)$' 1 | grep -vE '/(test_duplicates|test_layout|test_unused|test_core_names)\.py$')
 if [[ ${#modules[@]} -gt 0 ]]; then
     uv run pytest -q -n auto "${modules[@]}"
 fi

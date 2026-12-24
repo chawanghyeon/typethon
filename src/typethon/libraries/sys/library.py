@@ -25,11 +25,18 @@ TABLE = {
     "sys.exit/0": entry(NEVER, "tt_sys_exit_none({line})"),
     "sys.exit/1": entry(NEVER, EXIT, arg("status", INT, STR)),
 }
+FACTS = {
+    "sys.version_info": tuple(sys.version_info),
+    "sys.version_info.major": sys.version_info.major,
+    "sys.version_info.minor": sys.version_info.minor,
+    "sys.implementation.name": sys.implementation.name,
+}
 LIBRARY = Library(
     name="sys",
     module=True,
     derived=entries(TABLE),
     constants={"sys.maxsize": sys.maxsize, "sys.platform": sys.platform},
+    facts=FACTS,
     main_calls={ARGV: "tt_args_set(argc, argv);"},
     lower=lambda given: visiting(lower(given)),
     rewritten={"sys": ("argv", "stderr", "stdin", "stdout")},

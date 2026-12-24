@@ -1,5 +1,4 @@
 import ast
-import os
 import sys
 from collections import Counter
 from collections.abc import Callable
@@ -18,14 +17,6 @@ from typethon.validate.imports import provided_modules
 
 CHECKING = "TYPE_CHECKING"
 MISSING = ("ImportError", "ModuleNotFoundError")
-FACTS: dict[str, object] = {
-    "sys.version_info": tuple(sys.version_info),
-    "sys.version_info.major": sys.version_info.major,
-    "sys.version_info.minor": sys.version_info.minor,
-    "sys.implementation.name": sys.implementation.name,
-    "sys.platform": sys.platform,
-    "os.name": os.name,
-}
 COMPARED: dict[type[ast.cmpop], Callable[[Any, Any], bool]] = {
     ast.Eq: eq,
     ast.NotEq: ne,
@@ -47,39 +38,14 @@ def literal(e: ast.expr) -> object:
         return None
 
 
-def fact(e: ast.expr) -> object:
-    path = dotted_name(e)
-    if path in FACTS:
-        return FACTS[path]
-    if isinstance(e, ast.Subscript) and dotted_name(e.value) == "sys.version_info":
-        return part_of_version(e.slice)
-    return None
-
-
-def part_of_version(index: ast.expr) -> object:
-    version = tuple(sys.version_info)
+def part_of(whole: object, index: ast.expr) -> object:
+    if not isinstance(whole, tuple):
+        return None
     if isinstance(index, ast.Slice):
         end = literal(index.upper) if index.upper is not None else None
-        return version[:end] if index.lower is None and index.step is None and isinstance(end, int) else None
+        return whole[:end] if index.lower is None and index.step is None and isinstance(end, int) else None
     at = literal(index)
-    return version[at] if isinstance(at, int) and -len(version) <= at < len(version) else None
-
-
-def compared(e: ast.Compare) -> bool | None:
-    held = fact(e.left)
-    if held is None or len(e.ops) != 1:
-        return None
-    other, op = literal(e.comparators[0]), type(e.ops[0])
-    if op in (ast.In, ast.NotIn) and isinstance(other, tuple | list | set):
-        return (held in other) is (op is ast.In)
-    alike = type(other) is type(held)
-    return COMPARED[op](held, other) if alike and op in COMPARED else None
-
-
-def tested_text(e: ast.Call) -> bool | None:
-    held = fact(e.func.value) if isinstance(e.func, ast.Attribute) and e.func.attr == "startswith" else None
-    given = literal(e.args[0]) if len(e.args) == 1 and not e.keywords else None
-    return held.startswith(given) if isinstance(held, str) and isinstance(given, str) else None
+    return whole[at] if isinstance(at, int) and -len(whole) <= at < len(whole) else None
 
 
 class Decided(Transformer):
@@ -89,6 +55,7 @@ class Decided(Transformer):
         self.modules = provided_modules(libraries)
         self.stored = Counter(n.id for n in walk(tree) if is_store(n))
         self.known: dict[str, bool] = {}
+        self.facts = libraries.facts
 
     def run(self, tree: ast.Module) -> None:
         body: list[ast.stmt] = []
@@ -104,6 +71,27 @@ class Decided(Transformer):
         if isinstance(value, bool):
             self.known[name] = value
 
+    def fact(self, e: ast.expr) -> object:
+        if isinstance(e, ast.Subscript):
+            return part_of(self.fact(e.value), e.slice)
+        return self.facts.get(dotted_name(e) or "")
+
+    def compared(self, e: ast.Compare) -> bool | None:
+        held = self.fact(e.left)
+        if held is None or len(e.ops) != 1:
+            return None
+        other, op = literal(e.comparators[0]), type(e.ops[0])
+        if op in (ast.In, ast.NotIn) and isinstance(other, tuple | list | set):
+            return (held in other) is (op is ast.In)
+        alike = type(other) is type(held)
+        return COMPARED[op](held, other) if alike and op in COMPARED else None
+
+    def tested_text(self, e: ast.Call) -> bool | None:
+        named = isinstance(e.func, ast.Attribute) and e.func.attr == "startswith"
+        held = self.fact(e.func.value) if isinstance(e.func, ast.Attribute) and named else None
+        given = literal(e.args[0]) if len(e.args) == 1 and not e.keywords else None
+        return held.startswith(given) if isinstance(held, str) and isinstance(given, str) else None
+
     def answer(self, e: ast.expr) -> bool | None:
         if isinstance(e, ast.UnaryOp) and isinstance(e.op, ast.Not):
             inner = self.answer(e.operand)
@@ -111,9 +99,9 @@ class Decided(Transformer):
         if isinstance(e, ast.BoolOp):
             return self.joined([self.answer(v) for v in e.values], isinstance(e.op, ast.Or))
         if isinstance(e, ast.Compare):
-            return compared(e)
+            return self.compared(e)
         if isinstance(e, ast.Call):
-            return tested_text(e)
+            return self.tested_text(e)
         return self.known.get(e.id) if isinstance(e, ast.Name) else None
 
     def joined(self, answers: list[bool | None], ends: bool) -> bool | None:
@@ -122,7 +110,7 @@ class Decided(Transformer):
         return None if None in answers else not ends
 
     def visit_Compare(self, node: ast.Compare) -> ast.expr:
-        answer = compared(node)
+        answer = self.compared(node)
         return node if answer is None else placed(ast.Constant(answer), node)
 
     def visit_IfExp(self, node: ast.IfExp) -> ast.expr:
