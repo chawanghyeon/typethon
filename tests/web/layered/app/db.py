@@ -1,11 +1,11 @@
 from app.models import Item, Stored
-from typethon import own
+from typethon import borrow, own
 
 items: dict[int, Stored] = {}
 counter: list[int] = [0]
 
 
-def add(item: own[Item]) -> Stored:
+def add(item: own[Item]) -> borrow[Stored]:
     global counter
     global items
     counter[0] += 1
@@ -16,5 +16,5 @@ def add(item: own[Item]) -> Stored:
     return stored
 
 
-def find(item_id: int) -> Stored | None:
+def find(item_id: int) -> borrow[Stored | None]:
     return items.get(item_id)

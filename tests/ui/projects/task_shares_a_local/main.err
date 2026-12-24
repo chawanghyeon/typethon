@@ -5,4 +5,11 @@ error[readonly-parameter]: cannot change read-only parameter `tail`
    |         ^^^^^^^^^
    = help: declare it `inout[...]`, so the caller sees the change (safe fix)
 
-1 error
+error[invalid-async]: `asyncio.create_task` runs `collect` as a task of its own, which cannot borrow `tail`: the caller could change it while the task waits
+  --> worker.py:21:34
+   |
+21 |     reader = asyncio.create_task(collect([b"a", b"b"], tail))
+   |                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+2 errors
