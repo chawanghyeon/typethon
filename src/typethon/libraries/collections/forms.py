@@ -31,6 +31,7 @@ from typethon.syntax.astutil import (
     sole_argument,
     tuple_of,
 )
+from typethon.syntax.comprehensions import items_written
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.syntax import BUILTINS
 
@@ -61,9 +62,8 @@ def counter_arguments(call: ast.Call) -> str | None:
             given.values.append(k.value)
         call.args = [placed(given, call)]
         call.keywords = []
-    elif call.args and isinstance(call.args[0], ast.GeneratorExp):
-        made = call.args[0]
-        call.args = [placed(ast.ListComp(made.elt, made.generators), made)]
+    elif call.args:
+        call.args = [items_written(call.args[0])]
     return None
 
 

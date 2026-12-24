@@ -16,7 +16,7 @@ def day(n: int) -> str:
 
 
 def main() -> None:
-    pair: tuple[int, ...] = (3, 4)
+    pair = (3, 4)
     print(sum(pair), day(4), DAYS.index("Tue"), Walk().at(1))
     print([STEPS[k] for k in range(3)], len(STEPS), max(STEPS))
     for n in pair:

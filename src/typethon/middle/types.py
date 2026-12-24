@@ -455,6 +455,11 @@ def item_type(t: Type) -> Type | None:
     return STR if t == STR else INT if t == BYTES else None
 
 
+def repeated_item(t: Type) -> Type | None:
+    same = isinstance(t, TupleT) and len(set(t.elems)) == 1 and immutable(t.elems[0])
+    return t.elems[0] if isinstance(t, TupleT) and same else None
+
+
 def shown_key(t: Type) -> str:
     return f"{show(t)}, where CPython takes 1 and True as one key" if holds_int_or_bool(t) else show(t)
 

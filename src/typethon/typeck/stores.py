@@ -8,6 +8,7 @@ from typethon.middle.program import Destructure, Once, Rewrite, Var
 from typethon.middle.special import BINARY
 from typethon.middle.typed_keys import DEL, PUT, TypedDecl
 from typethon.middle.types import (
+    NONE,
     ClassT,
     DictT,
     DynT,
@@ -63,7 +64,15 @@ from typethon.typeck.method_calls import operator_call
 from typethon.typeck.narrowing import kill_paths, path_key
 from typethon.typeck.open_types import partial_kind
 from typethon.typeck.operators import binop_type, held_value, reflected_method
-from typethon.typeck.places import is_variable_place, key_of, list_item, owner_type, place_type, stored_type
+from typethon.typeck.places import (
+    is_variable_place,
+    key_of,
+    list_item,
+    owner_type,
+    place_type,
+    remember_optional,
+    stored_type,
+)
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_dict_calls import literal_key, removable, typed_field, writable
 from typethon.typeck.variables import named_variable, variable
@@ -264,6 +273,8 @@ def unpack_over(cx: FnCtxt, part: ast.Name, var: Var, elem: Type) -> None:
         raise mismatch(part, elem, part.id, var.type)
     if var.type == elem:
         return
+    if var.type == NONE:
+        remember_optional(cx, part, elem)
     if not wrapped_by(elem, var.type):
         raise mismatch(part, elem, part.id, var.type)
     assert isinstance(var.type, OptT | UnionT)
@@ -279,7 +290,7 @@ def unpacked_fields(cx: FnCtxt, s: ast.Assign, t: Type) -> tuple[Type, ...]:
 def target_type(cx: FnCtxt, target: ast.expr) -> Type | None:
     if isinstance(target, ast.Name):
         var = variable(cx, target)[1]
-        return None if var is None else var.type
+        return None if var is None or var.type == NONE else var.type
     if (
         not isinstance(target, ast.Attribute | ast.Subscript)
         or not is_variable_place(cx, target)

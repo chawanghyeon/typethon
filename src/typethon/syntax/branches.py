@@ -1,0 +1,103 @@
+import ast
+import re
+
+from typethon.diagnostics.errors import Edit, Span, deleted_lines, replaced, source_lines
+from typethon.syntax.rebinding import end, path_to, start
+
+CHAINED = re.compile(r"\s*(else|elif)\b")
+
+
+def first_line(stmt: ast.stmt) -> int:
+    return min([stmt.lineno, *(d.lineno for d in getattr(stmt, "decorator_list", []))])
+
+
+def last_line(stmt: ast.stmt) -> int:
+    return stmt.end_lineno or stmt.lineno
+
+
+def dumped(stmts: list[ast.stmt]) -> list[str]:
+    return [ast.dump(s) for s in stmts]
+
+
+def joined(lines: list[str]) -> str:
+    return "".join(f"{line}\n" for line in lines)
+
+
+class Branches:
+    def __init__(self, lines: list[str], held: ast.If, alone: bool) -> None:
+        self.lines, self.held, self.alone = lines, held, alone
+        self.indent = lines[held.lineno - 1][: held.col_offset]
+        self.follows = self.continues(held)
+
+    def continues(self, stmt: ast.stmt) -> bool:
+        return isinstance(stmt, ast.If) and self.lines[stmt.lineno - 1][stmt.col_offset :].startswith("elif")
+
+    def beside_header(self, stmts: list[ast.stmt]) -> str | None:
+        line = self.lines[first_line(stmts[0]) - 1].encode()
+        before, rest = line[: stmts[0].col_offset], line[stmts[0].col_offset :]
+        return rest.decode() if before.strip() else None
+
+    def below(self, stmts: list[ast.stmt]) -> list[str]:
+        return self.lines[first_line(stmts[0]) : last_line(stmts[-1])]
+
+    def written(self, stmts: list[ast.stmt]) -> list[str]:
+        first = first_line(stmts[0]) - 1
+        while self.lines[first - 1].strip().startswith("#") or not self.lines[first - 1].strip():
+            first -= 1
+        return self.lines[first : last_line(stmts[-1])]
+
+    def moved_out(self, stmts: list[ast.stmt]) -> str | None:
+        beside, extra = self.beside_header(stmts), stmts[0].col_offset - len(self.indent)
+        if beside is not None:
+            lines = [self.indent + beside, *self.below(stmts)]
+        else:
+            lines = [line[extra:] if not line[:extra].strip() else line.lstrip() for line in self.written(stmts)]
+        text = joined(lines)
+        try:
+            body = ast.parse(f"if 1:\n{text}" if self.indent else text).body
+        except SyntaxError:
+            return None
+        made = body[0].body if self.indent and isinstance(body[0], ast.If) else body
+        return text if dumped(made) == dumped(stmts) else None
+
+    def when_true(self) -> str | None:
+        if not self.follows:
+            return self.moved_out(self.held.body)
+        beside = self.beside_header(self.held.body)
+        if beside is None:
+            return joined([f"{self.indent}else:", *self.written(self.held.body)])
+        return joined([f"{self.indent}else: {beside}", *self.below(self.held.body)])
+
+    def when_false(self) -> str | None:
+        rest = self.held.orelse
+        if not rest:
+            return f"{self.indent}pass\n" if self.alone and not self.follows else ""
+        if not self.follows and not self.continues(rest[0]):
+            return self.moved_out(rest)
+        above = range(first_line(rest[0]) - 1, 0, -1)
+        header = next(i for i in above if CHAINED.match(self.lines[i]))
+        lines = self.lines[header : last_line(rest[-1])]
+        return joined(lines if self.follows else [self.indent + lines[0].lstrip().removeprefix("el"), *lines[1:]])
+
+
+def settled(source: str, stmt: ast.If, answer: bool) -> Edit | None:
+    path = path_to(ast.parse(source), start(stmt))
+    held = path[-1].stmt if path else None
+    if not isinstance(held, ast.If) or start(held) != start(stmt) or start(held.test) != start(stmt.test):
+        return None
+    branches = Branches(source_lines(source), held, len(path[-1].block) == 1)
+    text = branches.when_true() if answer else branches.when_false()
+    return None if text is None else Edit(Span(held.lineno, 0, last_line(held) + 1, 0), text)
+
+
+def shares_line(lines: list[str], stmt: ast.stmt) -> bool:
+    line, col = end(stmt)
+    before = lines[stmt.lineno - 1].encode()[: stmt.col_offset].strip()
+    after = lines[line - 1].encode()[col:].strip()
+    return bool(before) or (bool(after) and not after.startswith(b"#"))
+
+
+def removed(source: str, stmt: ast.stmt) -> Edit:
+    path = path_to(ast.parse(source), start(stmt))
+    alone = not path or len(path[-1].block) == 1
+    return replaced(stmt, "pass") if alone or shares_line(source_lines(source), stmt) else deleted_lines(stmt)

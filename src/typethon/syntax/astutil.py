@@ -456,8 +456,16 @@ def assigned_targets(node: ast.Assign | ast.AnnAssign) -> list[ast.expr]:
     return node.targets if isinstance(node, ast.Assign) else [node.target]
 
 
+def stored_places(targets: Iterable[ast.expr]) -> list[ast.expr]:
+    found: list[ast.expr] = []
+    for target in targets:
+        place = target.value if isinstance(target, ast.Starred) else target
+        found += stored_places(place.elts) if isinstance(place, ast.Tuple | ast.List) else [place]
+    return found
+
+
 def assigned_names(node: ast.Assign | ast.AnnAssign) -> list[str]:
-    return plain_names(assigned_targets(node))
+    return plain_names(stored_places(assigned_targets(node)))
 
 
 def assigned_target(node: ast.Assign | ast.AnnAssign) -> ast.expr | None:

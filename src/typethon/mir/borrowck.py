@@ -83,6 +83,7 @@ from typethon.mir.conflicts import (
     effect_conflict,
     ended_with_call,
     holder_fix,
+    lent_by,
     read_back,
     run_again,
 )
@@ -702,7 +703,7 @@ class BorrowChecker:
         fix = copy_fix(copy_call(place_type(self.body, place, self.fields), name), op.span, "copy it")
         if decl.kind is Kind.BORROW:
             self.moved_out.add(place.local)
-            message = f"cannot move out of `{name}`; it borrows a field or a list element"
+            message = f"cannot move out of `{name}`; it borrows {lent_by(self.body, place.local)}"
             raise error_in(where, Code.MOVE_OUT_OF_BORROW, message, fix=fix)
         if decl.kind is Kind.READ:
             raise error_in(
@@ -824,7 +825,7 @@ class BorrowChecker:
         ]
         if blocking:
             iterating = [loan for loan in blocking if self.body.locals[loan.holder].kind is Kind.ITER]
-            ended = [loan for loan in blocking if loan.holder == 0]
+            ended = [loan for loan in blocking if 0 in (loan.holder, *loan.keepers)]
             if ended and self.effects.prog.funcs[self.body.name].borrows:
                 raise ended_with_call(self.body, ended[0], shown_name(self.body.name))
             self.wanted.refused |= {self.body.name} if ended else set()

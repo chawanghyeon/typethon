@@ -1,9 +1,23 @@
 import ast
 
-from typethon.diagnostics.errors import Applicability, Edit, Fix, deleted_lines, replaced
-from typethon.syntax.astutil import impure, is_block, parents_in, source_text, stands_for
+from typethon.diagnostics.errors import Applicability, Edit, Fix, help_only, replaced
+from typethon.syntax.astutil import IMPURE, calls_builtin, is_not, parents_in, source_text, stands_for
+from typethon.syntax.branches import removed, settled
+from typethon.syntax.rebinding import is_written
+from typethon.syntax.walk import walk
+from typethon.typeck.state import FnCtxt
 
 LOOSE = (ast.BoolOp, ast.IfExp, ast.Lambda, ast.NamedExpr)
+
+
+def quiet(e: ast.expr) -> bool:
+    return all(isinstance(n, ast.expr) and calls_builtin(n, "isinstance") for n in walk(e) if isinstance(n, IMPURE))
+
+
+def gives_bool(e: ast.expr) -> bool:
+    if isinstance(e, ast.BoolOp):
+        return all(map(gives_bool, e.values))
+    return isinstance(e, ast.Compare) or is_not(e) or calls_builtin(e, "isinstance")
 
 
 def enclosed(e: ast.expr) -> str:
@@ -14,28 +28,63 @@ def enclosed(e: ast.expr) -> str:
 def without_operand(whole: ast.BoolOp, e: ast.expr) -> Edit:
     word = " or " if isinstance(whole.op, ast.Or) else " and "
     kept = [v for v in whole.values if v is not e]
-    return replaced(whole, word.join(map(enclosed, kept)) if len(kept) > 1 else source_text(kept[0]))
+    bare = len(kept) == 1 and isinstance(stands_for(kept[0]), ast.BoolOp)
+    return replaced(whole, source_text(kept[0]) if bare else word.join(map(enclosed, kept)))
 
 
-def without_statement(s: ast.stmt, owner: ast.AST | None) -> Edit | None:
-    blocks = [v for v in vars(owner).values() if is_block(v)] if owner is not None else []
-    return deleted_lines(s) if any(s in block and len(block) > 1 for block in blocks) else None
+class Answered:
+    def __init__(self, function: ast.AST, source: str) -> None:
+        self.parents, self.source = parents_in(function), source
+
+    def edit(self, e: ast.expr, answer: bool) -> Edit:
+        held = self.parents.get(e)
+        made = held is None or type(stands_for(held)) is not type(held)
+        found = None if held is None or made else self.within(held, e, answer)
+        return replaced(e, str(answer)) if found is None else found
+
+    def within(self, held: ast.AST, e: ast.expr, answer: bool) -> Edit | None:
+        if isinstance(held, ast.expr) and is_not(held):
+            return self.edit(held, not answer)
+        if isinstance(held, ast.BoolOp):
+            return self.operand(held, e, answer)
+        if getattr(held, "test", None) is not e:
+            return None
+        if isinstance(held, ast.IfExp):
+            return replaced(held, enclosed(held.body if answer else held.orelse))
+        if isinstance(held, ast.Assert) and answer:
+            return removed(self.source, held)
+        return settled(self.source, held, answer) if isinstance(held, ast.If) else None
+
+    def only_tested(self, e: ast.expr) -> bool:
+        held = self.parents.get(e)
+        if isinstance(held, ast.BoolOp):
+            return self.only_tested(held)
+        if isinstance(held, ast.comprehension):
+            return e in held.ifs
+        return getattr(held, "test", None) is e or (held is not None and is_not(held))
+
+    def operand(self, whole: ast.BoolOp, e: ast.expr, answer: bool) -> Edit | None:
+        before = whole.values[: whole.values.index(e)]
+        exact = all(map(gives_bool, before)) or self.only_tested(whole)
+        if answer is isinstance(whole.op, ast.And):
+            return without_operand(whole, e) if exact or e is not whole.values[-1] else None
+        return self.edit(whole, answer) if exact and all(map(quiet, before)) else None
 
 
-def edit_without(e: ast.expr, answer: bool, parents: dict[ast.AST, ast.AST]) -> Edit | None:
-    held = parents.get(e)
-    if held is None or type(stands_for(held)) is not type(held):
-        return None
-    if isinstance(held, ast.BoolOp):
-        return without_operand(held, e) if answer is isinstance(held.op, ast.And) else None
-    if isinstance(held, ast.IfExp) and held.test is e:
-        return replaced(held, enclosed(held.body if answer else held.orelse))
-    if (isinstance(held, ast.Assert) and answer) or (isinstance(held, ast.If) and not answer and not held.orelse):
-        return without_statement(held, parents.get(held))
-    return None
+def varies(cx: FnCtxt, e: ast.expr) -> bool:
+    func = cx.current()
+    subject = e.args[0] if isinstance(e, ast.Call) else None
+    whole_self = func.receiver and isinstance(subject, ast.Name) and subject.id == func.params[0].name
+    return whole_self or bool(cx.type_args) or func.node in cx.copies
 
 
-def without_test(e: ast.expr, answer: bool, function: ast.AST) -> Fix:
-    message = f"leave out `{source_text(e)}`, which is always {answer}"
-    edit = None if impure(e) else edit_without(e, answer, parents_in(function))
-    return Fix(message, Applicability.DISPLAY, ()) if edit is None else Fix(message, Applicability.SAFE, (edit,))
+def without_test(cx: FnCtxt, e: ast.expr, answer: bool, sure: bool = True) -> Fix:
+    text, source = source_text(e), cx.errors.text_at(e)
+    if varies(cx, e):
+        return help_only(f"leave out `{text}`, which has one answer in each copy the compiler makes of this function")
+    if not quiet(e) or not is_written(source, e):
+        return help_only(f"leave out `{text}`, which is always {answer}")
+    edit = Answered(cx.current().node, source).edit(e, answer)
+    done = f"write `{answer}` for" if edit.content == str(answer) else "leave out"
+    applicability = Applicability.SAFE if sure else Applicability.UNSAFE
+    return Fix(f"{done} `{text}`, which is always {answer}", applicability, (edit,))

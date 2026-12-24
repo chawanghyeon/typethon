@@ -33,7 +33,8 @@ from typethon.middle.library import Libraries
 from typethon.middle.program import INIT, Class, Func, Program, field_params
 from typethon.middle.types import ClassT, Type, show
 from typethon.mir.body import Body
-from typethon.syntax.astutil import tree_text
+from typethon.syntax.astutil import called_name, tree_text
+from typethon.syntax.walk import Transformer, copied
 
 PRELUDE = "#define PY_SSIZE_T_CLEAN\n#include <Python.h>\n#define TT_MODULE\n"
 
@@ -94,20 +95,36 @@ def record_sources(prog: Program, value: Callable[[ast.expr], str]) -> list[str]
     ]
 
 
+def records_call(source: str, names: list[str], slots: str, flags: str) -> str:
+    listed = ", ".join(f'"{name}"' for name in names)
+    given = f"{c_string(source)[0]}, (const char *[]){{{listed}}}, {slots}, {flags}, {len(names)}"
+    return f" || !tt_py_records(m, {given})"
+
+
 def records_made(prog: Program) -> str:
     if not prog.records:
         return ""
     source = "\n".join(
         ["from __future__ import annotations", "from typing import NamedTuple", *record_sources(prog, tree_text)]
     )
-    names = ", ".join(f'"{name}"' for name in prog.records)
     slots = ", ".join(f"&tt_py_record_{mangle(t)}" for t, _ in prog.records.values())
     public = set(exported_names(prog, list(prog.records)))
     flags = ", ".join(str(int(name in public)) for name in prog.records)
-    return (
-        f" || !tt_py_records(m, {c_string(source)[0]}, (const char *[]){{{names}}}, (PyObject **[]){{{slots}}}, "
-        f"(const int[]){{{flags}}}, {len(prog.records)})"
-    )
+    return records_call(source, list(prog.records), f"(PyObject **[]){{{slots}}}", f"(const int[]){{{flags}}}")
+
+
+class PlainValues(Transformer):
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        self.generic_visit(node)
+        return node if called_name(node) == "frozenset" else node.args[0]
+
+
+def constants_made(prog: Program) -> str:
+    if not prog.constants:
+        return ""
+    values = {name: PlainValues().visit(copied(value)) for name, (_, value) in prog.constants.items()}
+    source = "\n".join(f"{name} = {tree_text(value)}" for name, value in values.items())
+    return records_call(source, list(prog.constants), "NULL", "NULL")
 
 
 def described(prog: Program, classes: list[ClassT]) -> str:
@@ -148,7 +165,7 @@ def types_added(prog: Program, crossing: Crossing) -> str:
     iterators = [
         type_added(iterator_type(t), f"tt_py_walk_spec_{mangle(t)}", False) for t in classes if iterates(prog, t)
     ]
-    return "".join([*twins, *held, *iterators, described(prog, classes), records_made(prog)])
+    return "".join([*twins, *held, *iterators, described(prog, classes), records_made(prog), constants_made(prog)])
 
 
 def module_init(name: str, prog: Program, funcs: list[Func], crossing: Crossing) -> str:

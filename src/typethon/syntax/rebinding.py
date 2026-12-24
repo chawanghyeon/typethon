@@ -1,6 +1,6 @@
 import ast
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from itertools import chain, count
 
@@ -25,12 +25,24 @@ class Step:
         return self.block[self.index]
 
 
-def start(node: ast.expr | ast.stmt) -> Position:
+@dataclass(frozen=True)
+class Bound:
+    target: ast.Name
+    scope: Sequence[ast.AST]
+    later: Sequence[ast.stmt] = ()
+
+
+def start(node: ast.expr | ast.stmt | ast.arg) -> Position:
     return node.lineno, node.col_offset
 
 
 def end(node: ast.expr | ast.stmt) -> Position:
     return node.end_lineno or node.lineno, node.end_col_offset or node.col_offset
+
+
+def is_written(source: str, e: ast.expr) -> bool:
+    found = (n for n in outside_texts(ast.parse(source)) if isinstance(n, ast.expr) and type(n) is type(e))
+    return any(start(n) == start(e) and end(n) == end(e) for n in found)
 
 
 def blocks(node: ast.AST) -> Iterator[list[ast.stmt]]:
@@ -74,7 +86,7 @@ def carried_around(loop: ast.AST, moved: set[ast.Name], name: str) -> bool:
     return not mentions(loop.target, name) and not binds_first(loop.body, name)
 
 
-def held_elsewhere(function: ast.AST, tail: list[ast.stmt], name: str) -> bool:
+def held_elsewhere(function: ast.AST, tail: Sequence[ast.AST], name: str) -> bool:
     inside = {n for s in tail for n in walk(s)}
     named = [n for n in walk(function) if isinstance(n, ast.Global | ast.Nonlocal) and name in n.names]
     caught = [n for n in inside if binder_name(n) == name or (isinstance(n, ast.arg) and n.arg == name)]
@@ -113,28 +125,63 @@ def outside_texts(node: ast.AST) -> Iterator[ast.AST]:
 
 
 def unused_name(tree: ast.Module, name: str, word: str) -> str:
-    taken, wanted = names_inside(tree), f"{name.removesuffix('_' + word)}_{word}"
+    taken = names_inside(tree) | {n.id for n in walk(tree) if isinstance(n, ast.Name)}
+    wanted = f"{name.removesuffix('_' + word)}_{word}"
     return next(n for n in chain([wanted], (f"{wanted}_{k}" for k in count(2))) if n not in taken)
+
+
+def bound_before_use(stmts: list[ast.stmt], name: str) -> bool:
+    for s in stmts:
+        if isinstance(s, ast.For | ast.AsyncFor) and mentions(s.target, name):
+            if any(mentions(part, name) for part in [s.iter, *s.orelse]):
+                return False
+        elif mentions(s, name):
+            return binds_first([s], name)
+    return True
+
+
+def bound_by_loop(loop: ast.For | ast.AsyncFor, tail: list[ast.stmt], name: str) -> Bound | None:
+    names = [loop.target, *(loop.target.elts if isinstance(loop.target, ast.Tuple) else [])]
+    target = next((n for n in names if isinstance(n, ast.Name) and n.id == name), None)
+    later = [*loop.orelse, *tail]
+    return Bound(target, loop.body, later) if target is not None and bound_before_use(later, name) else None
+
+
+def bound_by_with(stmt: ast.With | ast.AsyncWith, tail: list[ast.stmt], name: str) -> Bound | None:
+    held = [(i, item.optional_vars) for i, item in enumerate(stmt.items)]
+    found = [(i, t) for i, t in held if isinstance(t, ast.Name) and t.id == name]
+    if len(found) != 1:
+        return None
+    i, target = found[0]
+    return Bound(target, [*stmt.items[i + 1 :], *stmt.body, *tail])
+
+
+def bound_at(step: Step, name: str) -> Bound | None:
+    stmt, tail = step.stmt, step.block[step.index + 1 :]
+    if isinstance(stmt, ast.For | ast.AsyncFor):
+        return bound_by_loop(stmt, tail, name)
+    if isinstance(stmt, ast.With | ast.AsyncWith):
+        return bound_by_with(stmt, tail, name)
+    targets = stmt.targets if isinstance(stmt, ast.Assign) else [getattr(stmt, "target", None)]
+    target = targets[0]
+    return Bound(target, tail) if len(targets) == 1 and isinstance(target, ast.Name) else None
 
 
 def moved_names(path: list[Step], name: str) -> list[ast.AST] | None:
     last, function = path[-1], path[0].parent
-    tail = last.block[last.index + 1 :]
-    targets = last.stmt.targets if isinstance(last.stmt, ast.Assign) else [getattr(last.stmt, "target", None)]
-    target = targets[0]
-    if len(targets) != 1 or not isinstance(target, ast.Name) or target.id != name:
+    bound = bound_at(last, name)
+    if bound is None or bound.target.id != name or held_elsewhere(function, bound.scope, name):
         return None
-    if held_elsewhere(function, tail, name):
-        return None
-    moved = {target, *(n for s in tail for n in mentions(s, name))}
-    after = [n for n in mentions(function, name) if start(n) > end(target)]
-    left = [n for n in after if n not in moved and n not in mentions(last.stmt, name)]
+    moved = {bound.target, *(n for s in bound.scope for n in mentions(s, name))}
+    after = [n for n in mentions(function, name) if start(n) > end(bound.target)]
+    kept = {n for s in [last.stmt, *bound.later] for n in mentions(s, name)}
+    left = [n for n in after if n not in moved and n not in kept]
     if left or any(carried_around(step.parent, moved, name) for step in path):
         return None
-    return [target, *written_in(tail, name)]
+    return [bound.target, *written_in(bound.scope, name)]
 
 
-def written_in(stmts: list[ast.stmt], name: str) -> list[ast.AST]:
+def written_in(stmts: Sequence[ast.AST], name: str) -> list[ast.AST]:
     parts = [n for s in stmts for n in outside_texts(s)]
     held = {n for n in parts if isinstance(n, ast.JoinedStr) and mentions(n, name)}
     return [n for n in parts if n in held or (isinstance(n, ast.Name) and n.id == name)]

@@ -6,6 +6,7 @@ from dataclasses import replace
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
     CompileError,
+    Diagnostic,
     Edit,
     Fix,
     Span,
@@ -17,14 +18,14 @@ from typethon.diagnostics.errors import (
     written_result,
 )
 from typethon.lowering.lower import Untyped
-from typethon.middle.contracts import nameable, type_fix
-from typethon.middle.program import INIT, Class, Func, Param, ParamKind, shown_name
-from typethon.middle.types import NONE, PRIMS, CoroT, LitT, Mode, OptT, RefinedT, Type, show
-from typethon.syntax.astutil import every_arg, free_name, is_none
-from typethon.syntax.scopes import bound_names
-from typethon.syntax.walk import children, walk
-from typethon.typeck.lineage import PENDING, generic_in, method_named, unresolved
+from typethon.middle.contracts import nameable, type_advice, type_fix
+from typethon.middle.program import Class, Func, Param, shown_name
+from typethon.middle.types import NONE, PRIMS, CoroT, LitT, Mode, OptT, Type, show
+from typethon.syntax.astutil import every_arg, is_none
+from typethon.syntax.walk import children
+from typethon.typeck.lineage import PENDING, generic_in, unresolved
 from typethon.typeck.never_returns import returning
+from typethon.typeck.param_uses import literal_type, type_from_uses, written_by_hand
 from typethon.typeck.state import FnCtxt
 from typethon.validate.function_rules import gives_none
 
@@ -68,21 +69,26 @@ def body_start(cls: ast.ClassDef) -> Span:
     return Span(line, col, line, col, span_of(first).file)
 
 
-def default_types(func: Func, name: str) -> list[Type]:
-    value = next((p.default for p in func.params if p.name == name), None)
-    if not isinstance(value, ast.Constant):
-        return []
-    return [NONE if value.value is None else PRIMS[type(value.value).__name__]]
+def default_types(cx: FnCtxt, func: Func, name: str) -> list[Type]:
+    held = [literal_type(cx, p.default) for p in func.params if p.name == name]
+    return [t for t in held if t is not None]
+
+
+def learn_argument(cx: FnCtxt, callee: Func, p: Param, a: ast.expr) -> list[Diagnostic]:
+    try:
+        got = NONE if is_none(a) else passable(a, p, callee, cx.enter.expr(cx, a, None, Mode.READ))
+    except CompileError as e:
+        return e.diagnostics
+    where = next(span_of(arg) for arg in every_arg(callee.node) if arg.arg == p.name)
+    cx.passed_types.setdefault(where, []).append(got)
+    return []
 
 
 def learn_arguments(cx: FnCtxt, callee: Func, params: list[Param], given: list[ast.expr]) -> None:
     asked = [(a, p) for a, p in zip(given, params, strict=False) if p.type == PENDING]
-    for a, p in asked:
-        got = NONE if is_none(a) else passable(a, p, callee, cx.enter.expr(cx, a, None, Mode.READ))
-        where = next(span_of(arg) for arg in every_arg(callee.node) if arg.arg == p.name)
-        cx.passed_types.setdefault(where, []).append(got)
+    failed = [d for a, p in asked for d in learn_argument(cx, callee, p, a)]
     if asked:
-        raise CompileError()
+        raise CompileError(*failed)
 
 
 def learn_later_calls(cx: FnCtxt, s: ast.stmt) -> None:
@@ -102,53 +108,9 @@ def passable(a: ast.expr, p: Param, callee: Func, got: Type) -> Type:
             Code.MISSING_ANNOTATION,
             f"parameter `{p.name}` of `{callee.node.name}` needs a type annotation: "
             f"this call passes {show(t)}, which does not name a type to give it",
-            help_only(f"write the type of `{p.name}` after its name"),
+            help_only(type_advice(p.name)),
         )
     return t
-
-
-def callee_of(cx: FnCtxt, e: ast.Call, local: set[str]) -> Func | None:
-    f = e.func
-    if free_name(f, local):
-        return cx.funcs.get(f.id)
-    if isinstance(f, ast.Attribute) and free_name(f.value, local):
-        return module_method(cx, f.value.id, f.attr)
-    return None
-
-
-def module_method(cx: FnCtxt, name: str, method: str) -> Func | None:
-    init = cx.funcs.get(INIT)
-    var = init.vars.get(name) if init is not None and name in cx.module.values else None
-    return None if var is None else method_named(cx, var.type, method)
-
-
-def declared_types(cx: FnCtxt, e: ast.Call, name: str, local: set[str]) -> list[Type]:
-    callee = callee_of(cx, e, local)
-    if callee is None or callee.patterns or callee.template is not None:
-        return []
-    if any(isinstance(a, ast.Starred) for a in e.args):
-        return []
-    params = callee.params[1:] if callee.receiver else callee.params
-    by_position = [p for p in params if p.kind is ParamKind.POSITIONAL]
-    by_name = {p.name: p for p in params if p.kind in (ParamKind.POSITIONAL, ParamKind.KEYWORD)}
-    given = [*zip(e.args, by_position, strict=False)]
-    given += [(kw.value, by_name[kw.arg]) for kw in e.keywords if kw.arg in by_name]
-    return [
-        p.type
-        for a, p in given
-        if isinstance(a, ast.Name) and a.id == name and cx.bindings.key(a) == name and usable(p.type)
-    ]
-
-
-def usable(t: Type) -> bool:
-    return not (t == PENDING or isinstance(t, RefinedT) or not nameable(t))
-
-
-def type_from_uses(cx: FnCtxt, func: Func, name: str) -> Type | None:
-    local = bound_names(func.node) - {name}
-    calls = [n for n in walk(func.node) if isinstance(n, ast.Call)]
-    found = [t for e in calls for t in declared_types(cx, e, name, local)]
-    return found[0] if found and all(t == found[0] for t in found) else None
 
 
 def report_pending(cx: FnCtxt) -> None:
@@ -181,7 +143,7 @@ def report_results(cx: FnCtxt) -> None:
             text = in_signature(cx, func, t)
             fix = type_fix(cx.errors, written_result(func.node, text), "the type it returns")
             message = f"function `{shown_name(func.name)}` needs a return annotation"
-            with cx.errors.within():
+            with cx.errors.within(note=cx.copies.get(func.node)):
                 raise error_at(func.node, Code.MISSING_ANNOTATION, message, fix)
 
 
@@ -218,14 +180,14 @@ def in_signature(cx: FnCtxt, func: Func, t: Type) -> str:
     return text if func.owner is None else text.replace(f"{cx.errors.show(func.owner)}.", "")
 
 
-def param_fix(cx: FnCtxt, func: Func, arg: ast.arg) -> Fix | None:
-    passed = [*cx.passed_types.get(span_of(arg), []), *default_types(func, arg.arg)]
+def param_fix(cx: FnCtxt, func: Func, arg: ast.arg) -> Fix:
+    passed = [*cx.passed_types.get(span_of(arg), []), *default_types(cx, func, arg.arg)]
     held = list(dict.fromkeys(t for t in passed if t != NONE))
     if len(held) > 1:
         shown = " and ".join(f"`{cx.errors.show(show(t))}`" for t in held)
         return help_only(f"its calls pass {shown}; write the type that takes both")
     t = held[0] if held else type_from_uses(cx, func, arg.arg)
     if t is None:
-        return None
+        return written_by_hand(cx, arg, NONE in passed)
     text = in_signature(cx, func, OptT(t) if NONE in passed and not isinstance(t, OptT) else t)
     return type_fix(cx.errors, param_edit(func, arg, text), "the type its calls pass")

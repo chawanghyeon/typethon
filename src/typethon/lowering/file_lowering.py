@@ -15,6 +15,7 @@ from typethon.syntax.astutil import (
     store_name,
     string_literal,
 )
+from typethon.syntax.comprehensions import items_written
 from typethon.syntax.walk import Transformer, copied, walk
 
 STREAMS = {"stdin": 0, "stdout": 1, "stderr": 2, "stdin.buffer": 3, "stdout.buffer": 4, "stderr.buffer": 5}
@@ -179,9 +180,7 @@ class FileLowering(Transformer):
     def lines_written(self, node: ast.Expr, call: ast.Call, receiver: ast.expr) -> ast.stmt:
         if len(call.args) != 1 or call.keywords:
             raise error_at(call, Code.INVALID_ARGUMENTS, "`writelines` takes one list of lines")
-        source = call.args[0]
-        if isinstance(source, ast.GeneratorExp):
-            source = placed(ast.ListComp(source.elt, source.generators), source)
+        source = items_written(call.args[0])
         line = f"$l{self.fresh()}"
         body = [write_call(receiver, loaded(line, node), node)]
         return placed(ast.For(target=store_name(line, node), iter=source, body=body, orelse=[]), node)

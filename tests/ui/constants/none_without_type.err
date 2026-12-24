@@ -1,0 +1,22 @@
+error[missing-annotation]: `CURRENT` starts as None, so its type must say what else it holds
+ --> none_without_type.py:1:1
+  |
+1 | CURRENT = None
+  | ^^^^^^^
+  = help: write the type of what it holds: `: str | None` (safe fix)
+
+error[missing-annotation]: `MIXED` starts as None, so its type must say what else it holds
+ --> none_without_type.py:2:1
+  |
+2 | MIXED = None
+  | ^^^^^
+  = help: write the type of that value before `| None`, as `current: int | None = None`
+
+error[missing-annotation]: `NEVER` starts as None, so its type must say what else it holds
+ --> none_without_type.py:3:1
+  |
+3 | NEVER = None
+  | ^^^^^
+  = help: write the type of that value before `| None`, as `current: int | None = None`
+
+3 errors

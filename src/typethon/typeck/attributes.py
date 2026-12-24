@@ -12,6 +12,7 @@ from typethon.middle.types import (
     EnumT,
     ListT,
     Mode,
+    NamedT,
     OpaqueT,
     TupleT,
     Type,
@@ -20,6 +21,7 @@ from typethon.middle.types import (
     lendable_type,
     parted,
     parts_of,
+    repeated_item,
     shared_items,
     show,
 )
@@ -29,10 +31,12 @@ from typethon.typeck.distinct import distinct_attribute, distinct_of
 from typethon.typeck.enum_calls import enum_property
 from typethon.typeck.exception_values import exception_attribute
 from typethon.typeck.instance_tests import type_name
+from typethon.typeck.iteration import items_listed
 from typethon.typeck.library_objects import keyed_by_loop
 from typethon.typeck.lineage import getter_of, method_named
 from typethon.typeck.method_calls import base_type, operator_call, rewrite_as
 from typethon.typeck.method_values import function_from
+from typethon.typeck.native_calls import module_value
 from typethon.typeck.number_methods import FLOAT_METHODS, INT_METHODS
 from typethon.typeck.places import (
     enum_named,
@@ -43,6 +47,7 @@ from typethon.typeck.places import (
     reads_property,
     slice_bounds,
 )
+from typethon.typeck.record_methods import class_fields, record_fields
 from typethon.typeck.returns import lent_value
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_dict_calls import typed_read
@@ -83,14 +88,23 @@ def literal_bound(b: ast.expr | None) -> int | None:
     return value
 
 
+def subscripted(cx: FnCtxt, e: ast.Subscript) -> ast.expr:
+    source = keyed_by_loop(cx, e)
+    base = base_type(cx, source) if isinstance(e.slice, ast.Call) and e.slice in cx.keyed else None
+    if isinstance(base, TupleT) and repeated_item(base) is not None:
+        return items_listed(cx, source, base)
+    return source
+
+
 def infer_Attribute(cx: FnCtxt, e: ast.Attribute | ast.Subscript, expected: Type | None, use: Mode) -> Type:
     named = named_attribute(cx, e)
     if named is None:
         named = function_from(cx, e, expected, use)
     if named is not None:
         return named
+    module_value(cx, e)
     if isinstance(e, ast.Subscript):
-        e.value = keyed_by_loop(cx, e)
+        e.value = subscripted(cx, e)
     base = base_type(cx, e.value)
     made = made_attribute(cx, e, base)
     if made is not None:
@@ -143,7 +157,7 @@ def named_attribute(cx: FnCtxt, e: ast.expr) -> Type | None:
     if e.attr == "__name__" and is_type_call(cx, e.value):
         return type_name(cx, e)
     enum = enum_named(cx, e)
-    return None if enum is None else enum_member(cx, e, enum)
+    return class_fields(cx, e) if enum is None else enum_member(cx, e, enum)
 
 
 def made_attribute(cx: FnCtxt, e: ast.expr, base: Type) -> Type | None:
@@ -163,6 +177,8 @@ def made_attribute(cx: FnCtxt, e: ast.expr, base: Type) -> Type | None:
 def value_attribute(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type | None:
     if isinstance(base, OpaqueT):
         return opaque_attribute(cx, e, base)
+    if isinstance(base, NamedT):
+        return record_fields(cx, e, base)
     if base == EXCEPTION or exception_object(cx, e, base):
         return exception_attribute(cx, e, base)
     return enum_attribute(cx, e, base) if isinstance(base, EnumT) else number_attribute(cx, e, base)

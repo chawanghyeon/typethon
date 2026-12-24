@@ -768,8 +768,8 @@ static bool tt_py_records(PyObject *m, const char *source, const char *const *na
     bool ok = tt_py_globals(globals, name) && (done = PyRun_String(source, Py_file_input, globals, globals));
     for (size_t k = 0; ok && k < n; k++) {
         PyObject *cls = PyDict_GetItemString(globals, names[k]);
-        ok = cls && (!public[k] || PyModule_AddObjectRef(m, names[k], cls) == 0);
-        if (ok) *out[k] = Py_NewRef(cls);
+        ok = cls && ((public && !public[k]) || PyModule_AddObjectRef(m, names[k], cls) == 0);
+        if (ok && out) *out[k] = Py_NewRef(cls);
     }
     Py_XDECREF(done);
     Py_XDECREF(name);

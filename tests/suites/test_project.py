@@ -108,3 +108,13 @@ def test_a_package_folder_is_built_into_an_extension_in_the_project(tmp_path: Pa
     build_extension((tmp_path / "top.py").read_text(), tmp_path, "top", origin_of(tmp_path / "top.py"))
     got = run_importing("import top\n\nprint(top.run(4))\n", tmp_path)
     assert (got.returncode, got.stderr, got.stdout) == (0, "", "8\n")
+
+
+def test_all_of_a_program_may_list_an_imported_module(tmp_path: Path) -> None:
+    listed = "import util\n\n__all__ = [{names}]\n\n\ndef main() -> None:\n    print(util.one())\n" + GUARD
+    (tmp_path / "util.py").write_text("def one() -> int:\n    return 1\n")
+    (tmp_path / "main.py").write_text(listed.format(names='"main", "util"'))
+    driver.check((tmp_path / "main.py").read_text(), origin_of(tmp_path / "main.py"))
+    (tmp_path / "main.py").write_text(listed.format(names='"main", "other"'))
+    [missing] = rejected(tmp_path / "main.py").diagnostics
+    assert missing.message == "`other` in `__all__` is not defined at the top level of the module"

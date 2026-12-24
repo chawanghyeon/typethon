@@ -3,5 +3,6 @@ error[missing-annotation]: parameter `x` needs a type annotation
   |
 4 | def twice(x) -> int:
   |           ^
+  = help: write its type after the name, as `x: TYPE`
 
 1 error

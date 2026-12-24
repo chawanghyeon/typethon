@@ -50,6 +50,7 @@ class Applicability(StrEnum):
 class Note:
     span: Span
     message: str
+    inherited: bool = False
 
 
 @dataclass(frozen=True)
@@ -75,7 +76,7 @@ GIVES = " -> "
 @dataclass(frozen=True)
 class FileTop:
     line: int = 1
-    names: tuple[tuple[str, str], ...] = ()
+    names: tuple[tuple[str, str, str], ...] = ()
     modules: tuple[tuple[str, str], ...] = ()
     text: str = ""
     lists: tuple[tuple[str, int, int], ...] = ()
@@ -84,7 +85,8 @@ class FileTop:
         held = dict(self.modules).get(module)
         if not name:
             return held
-        return dict(self.names).get(name) or (None if held is None else f"{held}.{name}")
+        given = [local for source, member, local in self.names if (source, member) == (module, name)]
+        return given[-1] if given else None if held is None else f"{held}.{name}"
 
 
 @dataclass(frozen=True)
@@ -94,6 +96,10 @@ class Diagnostic:
     span: Span
     notes: tuple[Note, ...] = ()
     fix: Fix | None = None
+
+    @property
+    def inherited(self) -> bool:
+        return any(n.inherited for n in self.notes)
 
 
 class CompileError(Exception):
@@ -219,7 +225,9 @@ class Diagnostics:
 
     def anchored(self, d: Diagnostic, file: int | None) -> Diagnostic:
         home = d.span.file if d.span.file is not None else file
-        notes = tuple(Note(placed_in(n.span, home), restore(n.message, self.renames)) for n in d.notes)
+        notes = tuple(
+            replace(n, span=placed_in(n.span, home), message=restore(n.message, self.renames)) for n in d.notes
+        )
         fix = d.fix
         if fix is not None:
             edits = [settled_place(in_file(e, home, self.renames), self.tops) for e in fix.edits]
@@ -227,6 +235,9 @@ class Diagnostics:
             edits += import_edits(list(dict.fromkeys(e.span.file for e in edits)) or [home], fix.needs, self.tops)
             fix = Fix(restore(fix.message, self.renames), fix.applicability, tuple(edits))
         return Diagnostic(d.code, restore(d.message, self.renames), placed_in(d.span, home), notes, fix)
+
+    def text_at(self, node: ast.AST) -> str:
+        return top_of(self.tops, getattr(node, "file", None)).text
 
     def record(
         self, e: CompileError, node: ast.AST | None = None, note: Note | None = None, file: int | None = None
@@ -253,7 +264,9 @@ class Diagnostics:
         self.record(error_at(node, Code.UNSUPPORTED_SYNTAX, message, help_only(advice)))
 
     def forget(self, followers: list[Diagnostic]) -> None:
-        self.found = [d for d in self.found if self.outside_library(d) not in followers]
+        gone = {(d.code, d.span) for d in followers}
+        left = [d for d in self.found if self.outside_library(d) not in followers]
+        self.found = [d for d in left if not d.inherited or (d.code, d.span) not in gone]
 
     def mark(self) -> Mark:
         return Mark(len(self.found), frozenset(self.broken), self.raised)
@@ -285,7 +298,8 @@ class Diagnostics:
     def localized(self) -> list[Diagnostic]:
         seen: set[tuple[Code, str, Span]] = set()
         out: list[Diagnostic] = []
-        for d in map(self.outside_library, self.found):
+        written = {(d.code, d.span) for d in self.found if not d.inherited}
+        for d in [self.outside_library(d) for d in self.found if not d.inherited or (d.code, d.span) not in written]:
             if (d.code, d.message, d.span) not in seen:
                 seen.add((d.code, d.message, d.span))
                 out.append(d)
@@ -295,7 +309,7 @@ class Diagnostics:
         if not self.shown:
             return d
         message = self.show(d.message)
-        notes = tuple(Note(n.span, self.show(n.message)) for n in d.notes if n.span.line >= 0)
+        notes = tuple(replace(n, message=self.show(n.message)) for n in d.notes if n.span.line >= 0)
         fix = d.fix
         if fix is not None:
             unseen = any(e.span.line < 0 for e in fix.edits)
@@ -384,8 +398,9 @@ def deleted_lines(node: ast.AST) -> Edit:
     return Edit(Span(span.line, 0, span.end_line + 1, 0, span.file), "")
 
 
-def already_named(node: ast.AST, name: str, kind: str) -> CompileError:
-    return error_at(node, Code.NAME_CONFLICT, f"`{name}` is already a name", help_only(f"choose another {kind} name"))
+def already_named(node: ast.AST, name: str, kind: str, fix: Fix | None = None) -> CompileError:
+    advice = fix or help_only(f"choose another {kind} name")
+    return error_at(node, Code.NAME_CONFLICT, f"`{name}` is already a name", advice)
 
 
 def readonly_value(name: str, verb: str) -> str:
@@ -528,7 +543,7 @@ def apply_fixes_to(texts: list[str], diagnostics: list[Diagnostic], unsafe: bool
         taken += [r for r in ranges if r not in taken or not repeats_once(r[3])]
         count += 1
     out = list(texts)
-    for _, (slot, start, end, content) in sorted(enumerate(taken), key=lambda r: (r[1][1], r[0]), reverse=True):
+    for _, (slot, start, end, content) in sorted(enumerate(taken), key=lambda r: (*r[1][1:3], r[0]), reverse=True):
         out[slot] = out[slot][:start] + content + out[slot][end:]
     return out, count
 

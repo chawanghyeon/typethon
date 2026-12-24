@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at
-from typethon.middle.program import Bindings
+from typethon.middle.program import INIT, Bindings
 from typethon.syntax.astutil import (
     assigned_targets,
     assigned_value,
@@ -177,6 +177,8 @@ def parameters(func: ast.FunctionDef) -> set[str]:
 
 
 def never_read(func: ast.FunctionDef, shared: frozenset[str]) -> set[str]:
+    if func.name == INIT:
+        return set()
     names = names_within(func)
     changed = {id(n.target) for n in walk(func) if isinstance(n, ast.AugAssign)}
     read = {n.id for n in names if not is_store(n) or id(n) in changed}

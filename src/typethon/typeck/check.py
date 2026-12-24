@@ -7,7 +7,7 @@ from typethon.diagnostics.errors import CompileError, Diagnostics, already_named
 from typethon.lowering.lower import Lowered
 from typethon.middle.program import INIT, Class, FnDef, Fresh, Func, Program, field_local, public
 from typethon.middle.special import ENTERING, SPECIAL
-from typethon.middle.types import AsyncIterT, FrozenSetT, Kind, VarTupleT
+from typethon.middle.types import BYTES, SCALARS, AsyncIterT, FrozenSetT, Kind, TupleT, Type, VarTupleT, made_of, show
 from typethon.resolve.resolve import (
     Resolved,
     defined_before,
@@ -18,7 +18,7 @@ from typethon.resolve.resolve import (
 )
 from typethon.syntax.astutil import placed
 from typethon.syntax.walk import walk
-from typethon.typeck.annotations import constant_value, defaults_of, resolve
+from typethon.typeck.annotations import constant_type, constant_value, defaults_of, resolve
 from typethon.typeck.any_copies import reject_changed_copies
 from typethon.typeck.assignments import share_captures, share_mutability
 from typethon.typeck.awaits import closes_later
@@ -116,6 +116,7 @@ def checked_program(cx: FnCtxt) -> Program:
         raises=cx.raises,
         catches=cx.catches,
         exports=cx.module.exports,
+        constants=cx.exported,
         exceptions=cx.exceptions,
         runs_first=(INIT, *cx.libraries.runs_first),
         thrown=cx.thrown,
@@ -391,6 +392,19 @@ def check_body(cx: FnCtxt, func: Func) -> None:
         closes_later(func)
 
 
+def exported_constant(cx: FnCtxt, name: str, value: ast.expr, expected: Type | None) -> Type:
+    t = expected or constant_type(cx, value, None)
+    if not made_of(t, (*SCALARS, BYTES), TupleT | VarTupleT | FrozenSetT):
+        raise error_at(
+            value,
+            Code.INVALID_EXPORT,
+            f"`{name}` is a constant of type {show(t)}, and Python takes only numbers, texts, `bytes` and tuples "
+            "and frozensets of them from `__all__`",
+            help_only(f'take "{name}" out of `__all__`, or export a function that returns what the caller needs'),
+        )
+    return t
+
+
 def constants(cx: FnCtxt, func_nodes: list[ast.FunctionDef], class_nodes: list[ast.ClassDef]) -> None:
     declared = cx.module.constants
     for node in [*func_nodes, *class_nodes]:
@@ -404,6 +418,8 @@ def constants(cx: FnCtxt, func_nodes: list[ast.FunctionDef], class_nodes: list[a
         values[name] = constant_value(cx, value, expected, name)
         if isinstance(expected, VarTupleT | FrozenSetT):
             cx.constant_types[name] = expected
+        if name in (cx.module.exports or ()):
+            cx.exported[name] = (exported_constant(cx, name, value, expected), values[name])
     for cls in class_nodes:
         inline_class_body(cls, defined_before(values, declared, cls))
     for func in func_nodes:

@@ -1,0 +1,8 @@
+error[invalid-top-level]: `TABLE` in `__all__` is not a top-level function, class, exception or constant, which are what Python can take from a compiled module
+ --> module_all_names_a_value.py:1:21
+  |
+1 | __all__ = ["LIMIT", "TABLE", "area"]
+  |                     ^^^^^^^
+  = help: take "TABLE" out of `__all__` (unsafe fix)
+
+1 error

@@ -29,7 +29,8 @@ error[missing-annotation]: parameter `prices` needs a type annotation
    = help: write the type its calls pass: `: list[int]` (safe fix)
 ```
 
-- The fix takes the type of a parameter from its calls, or from the functions it is passed on to when nothing calls it.
+- The fix takes the type of a parameter from its calls and its default. When nothing calls it, the type comes from the
+  functions it is passed on to and the typed field it is stored in.
   A result comes from the `return`s, a field from the value stored. When the calls pass different types, you choose.
 - A field has its type in the class body, or at its first assignment in `__init__`: `self.items: list[str] = []`.
 - `main` and `__init__` write `-> None`. A lambda needs no types where a `Callable[...]` is expected.
@@ -296,10 +297,15 @@ if __name__ == "__main__":
 - A call that changes a module value is refused while the caller still uses a part of it: `for k in STOCK: visit(k)` is
   `borrow-conflict`.
 - It is never handed over. Storing it in another value is `readonly-global`, and the fix copies it.
+- One that starts as `None` says what else it holds: `CURRENT: str | None = None`. Without the type it is
+  `missing-annotation`, and the fix writes the type the functions assign.
 - In an extension module the same holds, and a call from Python that would meet a change of it halfway raises
   `RuntimeError`.
 - A name built from literals, operators, tuples and earlier constants is a constant. Each name is bound once at the top
-  level, and `a, b = 1, 2` and `a = b = 1` are not written there.
+  level; `A, B = 1, 2`, `A, B, C = range(3)` and `A = B = 0` bind each name they hold.
+- `error = ParseError` gives a class or an exception a second name, which `raise error(...)` and `except error:` use.
+- `__all__` of a program that runs lists any name of the file. In an extension module it lists what Python sees:
+  functions, classes, exceptions, and constants of numbers, texts, `bytes`, and tuples and frozensets of them.
 
 ### Classes and subclasses
 
@@ -312,7 +318,8 @@ if __name__ == "__main__":
 - `__format__(self, spec: str) -> str` is what an f-string field, `format(x, spec)` and a `str.format` field call.
 - `round`, `divmod`, `math.floor`, `math.ceil` and `math.trunc` of an object call its `__round__`, `__divmod__`,
   `__floor__`, `__ceil__` and `__trunc__`.
-- Refused: `__hash__`, `__iadd__` and its kin, and `functools.cached_property`.
+- Refused: `__hash__`, `__ne__`, which is `not` of `__eq__`, `__bytes__`, `__iadd__` and its kin, and
+  `functools.cached_property`. The error says what to write instead.
 
 ### Generators and `with`
 
@@ -326,6 +333,7 @@ if __name__ == "__main__":
 - `with` takes a call: of a class with `__enter__` and `__exit__`, of a function that returns one, of a
   `@contextmanager` function or of `open`. Only a `sqlite3` connection comes from a variable. `async with` takes a
   variable or a field, such as a lock, as well as a call.
+- `__exit__` writes its three parameters, as `exc_type: object, exc: object, tb: object`, not `*args`.
 - `__exit__` cannot swallow the exception. A `@contextmanager` function can, with `except` around its `yield`.
 - A file stays in the variable of its `with` or `open`. It is not passed to a function, returned or stored.
 
@@ -408,11 +416,11 @@ CPython runs the same source with the same output, outside the table of [differe
 | `float` | takes no `int` value: write `1.0` or `float(n)`. Arithmetic mixes the two |
 | `bool`, `str`, `bytes` | a `str` and a `bytes` never compare or join |
 | `list[T]`, `dict[K, V]`, `set[T]`, `frozenset[T]` | one type of item. `[1, "a"]` needs the annotation `list[int \| str]` |
-| `tuple[A, B]`, `tuple[T, ...]` | the first has a fixed length and takes a literal index. A list and a `tuple[T, ...]` also unpack, as `k, v = line.split("=")`, with CPython's `ValueError` for another count |
+| `tuple[A, B]`, `tuple[T, ...]` | the first has a fixed length and takes a literal index; a loop, `zip`, `sum`, `max` and `in` read it when its items have one type. A list and a `tuple[T, ...]` also unpack, as `k, v = line.split("=")`, with CPython's `ValueError` for another count |
 | `T \| None`, `A \| B` | a union CPython cannot tell apart, such as `list[int] \| list[str]`, is refused |
 | `Literal["a", "b"]` | texts, `int`s and `None`. A plain `str` is not taken until `==` narrows it |
 | `NewType("UserId", int)` | over `int`, `float`, `bool` or `str`. Make one with `UserId(5)` |
-| `class P(NamedTuple)` | fields only: no methods, `_replace` or `_asdict` |
+| `class P(NamedTuple)` | fields only: no methods of its own. It has `_replace(name=value)`, `_fields` and `_asdict()`, whose variable is annotated `dict[str, A \| B]` when the fields have several types |
 | `class M(TypedDict)` | keys are written in the code |
 | enum, dataclass, class | see below and [Classes](#classes-and-subclasses) |
 | `Decimal`, `UUID`, `Path`, `date`, `time`, `datetime`, `timedelta` | from their modules |
@@ -432,7 +440,8 @@ A value of `T | None` is tested before it is used as a `T` (`optional-value`).
 - `isinstance(x, int)` narrows a union, and so does `match`.
 - A condition tests a value that can be false. An object without `__bool__` or `__len__` is refused
   (`implicit-truthiness`).
-- `a or b` gives an operand as in Python. `and` outside a condition takes `bool`s.
+- `a or b` gives an operand as in Python, so `d["k"] or ""` of a `str | None` is a `str`. `and` outside a condition
+  takes `bool`s.
 - A function that always raises or exits is annotated `-> NoReturn`, and a call of it narrows as `raise` does.
 - In a `match`, every value reaches a case. A missing enum member, subclass, union member or `None` is
   `non-exhaustive-match`, and a case that can never run is `unreachable-pattern`. Mapping patterns (`{"k": v}`), starred
@@ -469,7 +478,7 @@ if __name__ == "__main__":
 - Each set of types gets its own copy of the function or class. A copy that breaks a rule is reported at the call.
 - A `TypeVar` takes no constraints. Its `bound` is a class of the program.
 - `Sequence[T]`, `Iterable[T]` and `Mapping[K, V]` are types of a parameter, and read-only. An `Iterable` is only looped
-  over.
+  over. A field, a result or a type inside another writes `list[T]` or `dict[K, V]`.
 - A function passed for a `Callable[[T], R]`, or a `Callable` parameter handed on, says what `T` and `R` are, as any
   other argument does. A lambda takes its parameter types from the other arguments and says what `R` is.
 - The arguments of `*args: T` and `**kwargs: T` say what `T` is. A list or an object among them moves into the tuple
@@ -544,7 +553,8 @@ The order of a set of texts changes from run to run, as in CPython.
 The file given to `typethon` is the entry. The files it imports are found where CPython finds them: in the folder of a
 script, or in the folder above the package when the entry is in one. All files are compiled as one program.
 
-- Every form of import works, relative ones inside a package. A relative import in a script is `invalid-import`.
+- Every form of import works at the top of a file, relative ones inside a package. One inside a function is
+  `invalid-import`, and the fix moves it up. A relative import in a script is `invalid-import`.
 - Two files may define the same name. A name that another file defines and this one does not import is `name-conflict`.
 - An import cycle is accepted where CPython accepts it. No file imports an entry that is a script.
 - A name imported under `if TYPE_CHECKING:` is used in annotations only.
@@ -597,6 +607,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `signal` | `signal.signal` takes `SIG_IGN` or `SIG_DFL`. For a function, write `loop.add_signal_handler(...)` |
 | `socket` | refused. Use `asyncio.open_connection` and `asyncio.start_server` |
 | `sqlite3`, `sqlmodel` | see [sqlite3](#sqlite3) and [SQLModel](#sqlmodel) |
+| `stat` | the modes, `S_ISDIR` and the others, `S_IMODE`, `S_IFMT` and `filemode`. No flag of one system alone |
 | `statistics` | the data are `float`s, and the last digit can differ |
 | `string`, `textwrap` | `Template` takes a `dict[str, str]`. `wrap` and `fill` take `width`, the two indents and `break_long_words` |
 | `struct` | the format is a literal or a constant. No `e` or `p` |

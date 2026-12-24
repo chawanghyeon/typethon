@@ -3,7 +3,7 @@ from collections.abc import Container
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
-from typethon.lowering.templates import field_of, joined, shown
+from typethon.lowering.templates import field_of, joined, piece
 from typethon.middle.natives import PREFIX, Native, Natives
 from typethon.middle.types import BOOL, FLOAT, INT, STR
 from typethon.syntax.arguments import second_of_two
@@ -70,8 +70,9 @@ class BuiltinRewriter(Transformer):
             raise error_at(node, Code.INVALID_ARGUMENTS, "`format` takes a value and a format spec")
         spec = second_of_two(node)
         text = "" if spec is None else string_literal(spec)
-        value = node.args[0]
-        return joined([field_of(value, -1, spec, node) if text is None else shown(value, -1, text, node)], node)
+        if text is not None:
+            spec = joined([piece(text, node)], node) if text else None
+        return joined([field_of(node.args[0], -1, spec, node)], node)
 
     def ascii_of(self, node: ast.Call) -> ast.expr:
         if len(node.args) != 1 or node.keywords:

@@ -26,6 +26,7 @@ from typethon.mir.body import (
     Await,
     Body,
     Call,
+    Deref,
     Local,
     LocalDecl,
     Place,
@@ -316,6 +317,26 @@ def held_by_future(verb: str, root: str, holder: LocalDecl, temporary: bool) -> 
     return f"cannot {verb} `{root}` while {kind} `{holder.text}` borrows it"
 
 
+def lendings(body: Body) -> list[tuple[Local, Place]]:
+    given = [s for block in body.blocks for s in block.statements if isinstance(s, Assign) and not s.place.projection]
+    return [(s.place.local, s.rvalue.place) for s in given if isinstance(s.rvalue, Ref)]
+
+
+def lent_by(body: Body, local: Local) -> str:
+    lent = [body.locals[place.local] for to, place in lendings(body) if to == local and place.projection == (Deref(),)]
+    names = [decl.name for decl in lent if decl.kind is Kind.READ]
+    return f"`{names[0]}`, which the caller only lends" if names else "a field or a list element"
+
+
+def unnamed_conflict(body: Body, loan: Loan) -> str:
+    name, root = body.locals[loan.holder].name, body.locals[loan.place.local].text
+    held = [body.locals[to].name for to, place in lendings(body) if place == loan.place and to != loan.holder]
+    owners = [owner for owner in held if owner is not None]
+    if owners:
+        return f"`{name}` still borrows the value of `{owners[0]}` that ends here, as `{owners[0]}` is given a new one"
+    return f"`{name}` borrows from `{root}`, which has no name and is gone after this statement"
+
+
 def conflict_text(body: Body, kind: Access, loan: Loan, call: int | None) -> str:
     root, holder = body.locals[loan.place.local].text, body.locals[loan.holder]
     verb = "move" if kind is Access.MOVE else "use" if kind in READS else "change"
@@ -325,7 +346,7 @@ def conflict_text(body: Body, kind: Access, loan: Loan, call: int | None) -> str
     if holds_loans(holder.ty) and not isinstance(holder.ty, ClosureT):
         return held_by_future(verb, root, holder, unnamed)
     if holder.kind is Kind.BORROW and unnamed:
-        return f"`{holder.name}` borrows from `{root}`, which has no name and is gone after this statement"
+        return unnamed_conflict(body, loan)
     if holder.kind in HELD:
         return HELD[holder.kind].format(verb=verb, root=root, name=holder.name, text=holder.text)
     if loan.call is not None and loan.call == call:

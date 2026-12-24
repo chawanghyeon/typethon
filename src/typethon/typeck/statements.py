@@ -5,7 +5,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.middle.program import INIT, Collect, NestedDef, Steps
 from typethon.middle.types import STR, Mode
-from typethon.syntax.astutil import assigned_target
+from typethon.syntax.astutil import assigned_names
 from typethon.typeck.annotations import resolve
 from typethon.typeck.assignments import assign_value
 from typethon.typeck.blocks import after_loop, check_loop, narrow_stored, narrowed_block
@@ -39,8 +39,7 @@ def builds_value(cx: FnCtxt, s: ast.stmt) -> bool:
     func = cx.current()
     if func.name != INIT or not isinstance(s, ast.Assign | ast.AnnAssign):
         return False
-    target = assigned_target(s)
-    return isinstance(target, ast.Name) and target.id in cx.module.values and s in func.node.body
+    return s in func.node.body and any(name in cx.module.values for name in assigned_names(s))
 
 
 def stmt_AnnAssign(cx: FnCtxt, s: ast.AnnAssign) -> None:

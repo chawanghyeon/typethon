@@ -1,4 +1,4 @@
-a, b = 1, 2
+total: int
 
 
 def main() -> None:

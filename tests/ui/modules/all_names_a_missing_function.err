@@ -1,7 +1,8 @@
-error[invalid-top-level]: `helper` in `__all__` is not a top-level function, class or exception
- --> all_names_a_missing_function.py:5:1
+error[invalid-top-level]: `helper` in `__all__` is not defined at the top level of the module
+ --> all_names_a_missing_function.py:5:20
   |
 5 | __all__ = ["main", "helper"]
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |                    ^^^^^^^^
+  = help: take "helper" out of `__all__` (unsafe fix)
 
 1 error

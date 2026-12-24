@@ -1,0 +1,41 @@
+error[mismatched-types]: the fields of `Entry` have several types, and a dict holds one type of value
+  --> named_tuple_method_shape.py:19:11
+   |
+19 |     print(entry._asdict())
+   |           ^^^^^^^^^^^^^^^
+   = help: annotate the variable `dict[str, A | B]` with the types of the fields, or read the fields
+
+error[invalid-arguments]: `Entry` has no field `title`
+  --> named_tuple_method_shape.py:23:26
+   |
+23 |     print(entry._replace(title="b"))
+   |                          ^^^^^^^^^
+
+error[invalid-arguments]: `_replace` takes the new values as `name=value`
+  --> named_tuple_method_shape.py:27:11
+   |
+27 |     print(entry._replace("b"))
+   |           ^^^^^^^^^^^^^^^^^^^
+
+error[invalid-call]: `_replace` reads the fields that stay from a variable or a field of one
+  --> named_tuple_method_shape.py:31:11
+   |
+31 |     print(made("a")._replace(size=2))
+   |           ^^^^^^^^^
+   = help: keep the object in a variable first
+
+error[shared-reference]: the field `cells`, a list[int], would belong to the old and to the new object in CPython
+  --> named_tuple_method_shape.py:35:11
+   |
+35 |     print(row._replace(key="b"))
+   |           ^^^
+   = help: build the new object by hand, with `copy.deepcopy` of `cells`
+
+error[invalid-call]: `_fields` belongs to the class, and does not run `made('a')`
+  --> named_tuple_method_shape.py:39:11
+   |
+39 |     print(made("a")._fields)
+   |           ^^^^^^^^^^^^^^^^^
+   = help: write `Entry._fields` (unsafe fix)
+
+6 errors

@@ -69,9 +69,12 @@ def bound_names(node: ast.AST) -> set[str]:
     return found[Bound.STORED] | found[Bound.PARAMETER] | found[Bound.CAUGHT]
 
 
+def names_held_in(node: Function) -> set[str]:
+    return {name for part in [node.args, *inner_parts(node)] for names in bound_within(part).values() for name in names}
+
+
 def names_inside(tree: ast.Module) -> set[str]:
-    blocks = [part for n in walk(tree) if isinstance(n, Function) for part in [n.args, *inner_parts(n)]]
-    return {name for part in blocks for names in bound_within(part).values() for name in names}
+    return {name for n in walk(tree) if isinstance(n, Function) for name in names_held_in(n)}
 
 
 def parameter_names(args: ast.AST) -> set[str]:
@@ -262,7 +265,7 @@ class Shadowing(Transformer):
         self.hidden: list[set[str]] = []
 
     def scope(self, node: Function) -> ast.AST:
-        self.hidden.append(bound_names(node))
+        self.hidden.append(names_held_in(node))
         self.generic_visit(node)
         self.hidden.pop()
         return node

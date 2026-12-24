@@ -1,0 +1,29 @@
+error[invalid-import]: an import stands at the top of the file: typethon joins the modules of a program when it compiles
+ --> import_kept_in_place.py:6:5
+  |
+6 |     from math import sqrt
+  |     ^^^^^^^^^^^^^^^^^^^^^
+  = help: move it to the top of the file
+
+error[invalid-import]: an import stands at the top of the file: typethon joins the modules of a program when it compiles
+  --> import_kept_in_place.py:13:9
+   |
+13 |         import os
+   |         ^^^^^^^^^
+   = help: move it to the top of the file
+
+error[invalid-import]: an import stands at the top of the file: typethon joins the modules of a program when it compiles
+  --> import_kept_in_place.py:21:5
+   |
+21 |     import math
+   |     ^^^^^^^^^^^
+   = help: move it to the top of the file (safe fix)
+
+error[invalid-import]: an import stands at the top of the file: typethon joins the modules of a program when it compiles
+  --> import_kept_in_place.py:22:5
+   |
+22 |     import time
+   |     ^^^^^^^^^^^
+   = help: move it to the top of the file (safe fix)
+
+4 errors

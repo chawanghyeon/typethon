@@ -12,12 +12,12 @@ error[invalid-index]: a tuple index must be an int literal
    |            ^^^^^^^^^^^
    = help: annotate `DAYS: tuple[str, ...]`, a tuple of any length (safe fix)
 
-error[invalid-argument-type]: `sum` takes a list, a set, a dict, a str, a `tuple[T, ...]` or a generator, got tuple[int, int]
-  --> tuple_as_table.py:19:15
+error[unresolved-attribute]: `index` needs a list or str, got tuple[str, str, str]
+  --> tuple_as_table.py:19:30
    |
 19 |     print(sum(pair), day(4), DAYS.index("Tue"), Walk().at(1))
-   |               ^^^^
-   = help: annotate `pair: tuple[int, ...]`, a tuple of any length (safe fix)
+   |                              ^^^^^^^^^^
+   = help: annotate `DAYS: tuple[str, ...]`, a tuple of any length (safe fix)
 
 error[invalid-index]: a tuple index must be an int literal
   --> tuple_as_table.py:20:12
@@ -26,11 +26,4 @@ error[invalid-index]: a tuple index must be an int literal
    |            ^^^^^^^^
    = help: annotate `STEPS: tuple[int, ...]`, a tuple of any length (safe fix)
 
-error[invalid-loop]: can only loop over a list, a set, a str, a bytes, range(...) or an iterator, got tuple[int, int]
-  --> tuple_as_table.py:21:14
-   |
-21 |     for n in pair:
-   |              ^^^^
-   = help: annotate `pair: tuple[int, ...]`, a tuple of any length (safe fix)
-
-5 errors
+4 errors

@@ -47,6 +47,10 @@ class Signatures(Protocol):
     classes: dict[str, Class]
 
 
+def type_advice(name: str, optional: bool = False) -> str:
+    return f"write its type after the name, as `{name}: TYPE{' | None' if optional else ''}`"
+
+
 def nameable(t: Type) -> bool:
     return t != NONE and not holds_loans(t) and not isinstance(t, FnT | ClosureT | BoxFnT | CoroT | TaskT | IterT)
 

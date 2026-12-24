@@ -98,7 +98,7 @@ def infer_GeneratorExp(cx: FnCtxt, e: ast.GeneratorExp, expected: Type | None, u
             Code.INVALID_CALL,
             "a generator expression can only be passed to sum, min, max, any, all, sorted, set or join",
         )
-    return comprehension(cx, e, expected.elem if isinstance(expected, ListT) else None, mode)
+    return comprehension(cx, e, expected.elem if isinstance(expected, ListT | SetT) else None, mode)
 
 
 def infer_SetComp(cx: FnCtxt, e: ast.SetComp, expected: Type | None, use: Mode) -> Type:

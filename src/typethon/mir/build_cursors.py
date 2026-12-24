@@ -210,11 +210,10 @@ def zip_loop(b: BodyBuilder, s: ast.For, loop: ForLoop) -> None:
 
 def enumerate_loop(b: BodyBuilder, s: ast.For, loop: ForLoop) -> None:
     assert isinstance(loop.source, ast.Call)
-    counted, item = loop_targets(s)
+    counted, *items = loop_targets(s)
     args = call_args(loop.source)
     where = span_of(s.target)
-    (part,) = loop.parts
-    cursor = cursor_over(b, s, part, item)
+    cursors = [(cursor_over(b, s, part, item), item) for part, item in zip(loop.parts, items, strict=True)]
     start = b.temp(INT, args[1] if len(args) == 2 else s.iter)
     b.push(Assign(Place(start), Use(value_of(b, args[1]) if len(args) == 2 else Constant(0, INT)), where))
     seen = b.temp(INT, s.iter)
@@ -227,7 +226,7 @@ def enumerate_loop(b: BodyBuilder, s: ast.For, loop: ForLoop) -> None:
         b.push(Assign(first, BinaryOp("Add", *operands, where.line), where))
         b.push(Assign(Place(seen), BinaryOp("Add", Copy(Place(seen)), Constant(1, INT), s.lineno), where))
 
-    cursor_loop(b, s, [(cursor, item)], False, count)
+    cursor_loop(b, s, cursors, loop.strict, count)
 
 
 def cursor_loop(

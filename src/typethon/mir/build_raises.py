@@ -93,7 +93,7 @@ def stmt_Try(b: BodyBuilder, s: ast.Try) -> None:
         b.current = b.jump_to_new([b.current])
         build_block(b, s.body)
         b.landings.pop()
-    made = [t for t in range(first, len(b.locals)) if b.locals[t].owns_heap]
+    made = [t for t in range(first, len(b.locals)) if b.locals[t].owns_heap and t not in b.behind]
     returned = [0] if b.locals[0].owns_heap and not b.returning else []
     owned: list[Statement] = [Drop(Place(t), span_of(s)) for t in [*returned, *released(b, made)]]
     b.current = b.jump_to_new([b.current])

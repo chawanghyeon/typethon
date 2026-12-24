@@ -3,6 +3,6 @@ error[invalid-argument-type]: every `Shape` is a `Shape`, so the test is always 
    |
 21 |     print(isinstance(s, Shape))
    |                      ^
-   = help: remove the test
+   = help: write `True` for `isinstance(s, Shape)`, which is always True (safe fix)
 
 1 error

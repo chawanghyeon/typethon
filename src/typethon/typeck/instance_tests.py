@@ -1,22 +1,30 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, error_at, help_only
+from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only, inside_library
 from typethon.middle.program import UNFINISHED, InstanceOf, Rewrite
 from typethon.middle.types import (
     BOOL,
     BUILTIN_CLASSES,
+    FLOAT,
+    INT,
     JSONV,
     NONE,
     STR,
     BoxFnT,
+    ClassT,
     ClosureT,
     DynT,
+    EnumT,
     FnT,
     Mode,
+    NewT,
+    OpaqueT,
     OptT,
+    TupleT,
     Type,
     UnionT,
+    VarTupleT,
     present,
     runtime_class,
     runtime_lineage,
@@ -28,13 +36,17 @@ from typethon.syntax.arguments import second_of_two
 from typethon.syntax.astutil import named, placed, source_text
 from typethon.typeck.any_values import any_test
 from typethon.typeck.conditions import assigned, narrowed_to, narrowing, unnarrowed
+from typethon.typeck.constant_tests import without_test
 from typethon.typeck.exception_values import exception_test
 from typethon.typeck.instances import instance_named
 from typethon.typeck.lineage import ancestor_classes, class_type, lineage, lineage_of, method_named
 from typethon.typeck.method_calls import operator_call, rewrite_as
 from typethon.typeck.narrowing import held_members, path_key
+from typethon.typeck.never_returns import recover
 from typethon.typeck.state import FnCtxt, Narrowed
 from typethon.typeck.variables import names_function, not_type_var, visible
+
+NO_TEST = help_only("annotate the value with a union or a class that has subclasses, or remove the test")
 
 
 def type_name(cx: FnCtxt, e: ast.Attribute) -> Type:
@@ -114,7 +126,8 @@ def optional_any_test(cx: FnCtxt, e: ast.Call, value: ast.expr) -> Type:
 def class_test(cx: FnCtxt, e: ast.Call, value: ast.expr, t: Type, cls: str) -> Type:
     inner = t.inner if isinstance(t, OptT) else t
     always = (e in cx.class_tests or inner != t) and cls in lineage_of(cx, inner)
-    base = None if always else tested_class(cx, value, inner, cls)
+    base = None if always else tested_class(cx, e, inner, cls)
+    always = base is None
     narrowed = inner if always else class_type(cx, cls)
     key = path_key(cx, value)
     if key is not None and narrowed != t:
@@ -148,14 +161,14 @@ def callable_call(cx: FnCtxt, e: ast.Call) -> Type:
 
 def variant_test(cx: FnCtxt, e: ast.Call, union: UnionT, t: Type, classes: list[str]) -> Type:
     value = e.args[0]
-    never = next((cls for cls in classes if union_member(union, cls) is None), None)
-    if never is not None:
-        raise error_at(
-            value,
-            Code.INVALID_ARGUMENT_TYPE,
-            f"this {show(union)} value is never a `{never}`, so the test is always False",
-            help_only(f"test one of {', '.join(f'`{runtime_class(m)}`' for m in union.members)}"),
-        )
+    never = [cls for cls in classes if union_member(union, cls) is None]
+    if never == classes:
+        problem = f"this {show(union)} value is never a `{never[0]}`, so the test is always False"
+        raise error_at(value, Code.INVALID_ARGUMENT_TYPE, problem, answer_fix(cx, e, union, False))
+    if never:
+        problem = f"this {show(union)} value is never a `{never[0]}`, so testing it finds nothing"
+        hint = help_only(f"test one of {', '.join(f'`{runtime_class(m)}`' for m in union.members)}")
+        raise error_at(value, Code.INVALID_ARGUMENT_TYPE, problem, hint)
     fits = [i for i, m in enumerate(union.members) if set(classes) & set(runtime_lineage(m))]
     held = held_members(cx, value, t)
     chosen = [i for i in fits if union.members[i] in held] or fits
@@ -170,7 +183,41 @@ def variant_test(cx: FnCtxt, e: ast.Call, union: UnionT, t: Type, classes: list[
     return BOOL
 
 
-def tested_class(cx: FnCtxt, value: ast.expr, t: Type, cls: str) -> str:
+def certain(t: Type, cls: str) -> bool:
+    return not ((t == FLOAT and cls in ("int", "float", "bool")) or (t == INT and cls == "bool"))
+
+
+def same_in_cpython(cx: FnCtxt, t: Type, cls: str) -> bool:
+    if isinstance(t, NewT):
+        return False
+    if cls in lineage_of(cx, t):
+        return True
+    if isinstance(t, ClassT | DynT):
+        owner = cx.classes.get(t.name)
+        plain = owner is not None and not owner.typed and not inside_library(owner.node)
+        return plain and cls not in cx.module.markers.mixins
+    record = isinstance(t, TupleT | VarTupleT) and cls in cx.record_nodes
+    return not record and not isinstance(t, EnumT | OpaqueT)
+
+
+def answer_fix(cx: FnCtxt, e: ast.Call, t: Type, answer: bool) -> Fix:
+    held = t.members if isinstance(t, UnionT) else (t,)
+    pairs = [(m, name.id) for m in held for name in tested_classes(cx, e)]
+    if not all(same_in_cpython(cx, m, cls) for m, cls in pairs):
+        return NO_TEST
+    return without_test(cx, e, answer, all(certain(m, cls) for m, cls in pairs))
+
+
+def answered(cx: FnCtxt, e: ast.Call, t: Type, answer: bool, problem: str) -> None:
+    fix = answer_fix(cx, e, t, answer)
+    error = error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, problem, fix)
+    if not (answer and fix.edits):
+        raise error
+    recover(cx, error)
+
+
+def tested_class(cx: FnCtxt, e: ast.Call, t: Type, cls: str) -> str | None:
+    value = e.args[0]
     if isinstance(t, OptT) and (isinstance(t.inner, DynT | UnionT) or t.inner == JSONV):
         raise error_at(
             value,
@@ -180,16 +227,13 @@ def tested_class(cx: FnCtxt, value: ast.expr, t: Type, cls: str) -> str:
         )
     if not isinstance(t, DynT):
         problem = f"this value is always {show(t)}, so the test has one answer"
-        hint = "annotate the value with a union or a class that has subclasses, or remove the test"
-    elif cls in lineage(cx, t.name):
-        problem = f"every `{t.name}` is a `{cls}`, so the test is always True"
-        hint = "remove the test"
-    elif cls not in cx.classes or t.name not in ancestor_classes(cx, cls):
-        problem = f"a `{t.name}` is never a `{cls}`, so the test is always False"
-        hint = f"test a value annotated with a class that `{cls}` inherits from"
-        if cls in cx.module.markers.mixins:
-            problem = f"`{cls}` is a base after the first of a class, and objects stand in only for first bases"
-            hint = f"test the first base of the class that extends `{cls}`"
-    else:
+        return answered(cx, e, t, cls in lineage_of(cx, t), problem)
+    if cls in lineage(cx, t.name):
+        return answered(cx, e, t, True, f"every `{t.name}` is a `{cls}`, so the test is always True")
+    if cls in cx.classes and t.name in ancestor_classes(cx, cls):
         return t.name
-    raise error_at(value, Code.INVALID_ARGUMENT_TYPE, problem, help_only(hint))
+    if cls in cx.module.markers.mixins:
+        problem = f"`{cls}` is a base after the first of a class, and objects stand in only for first bases"
+        hint = help_only(f"test the first base of the class that extends `{cls}`")
+        raise error_at(value, Code.INVALID_ARGUMENT_TYPE, problem, hint)
+    return answered(cx, e, t, False, f"a `{t.name}` is never a `{cls}`, so the test is always False")

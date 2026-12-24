@@ -33,6 +33,6 @@ error[invalid-assignment]: `*rest` takes the rest of a list, a `tuple[T, ...]` o
    |
 23 |     first, *rest = t
    |            ^^^^^
-   = help: index the items, like `t[0]`, or hold them in a list
+   = help: give each item a name of its own, or hold the items in a list
 
 6 errors

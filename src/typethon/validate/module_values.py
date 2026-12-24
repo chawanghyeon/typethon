@@ -4,14 +4,70 @@ from collections.abc import Container
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.middle.program import INIT
-from typethon.syntax.astutil import attributes_in, functions_in, named, names_within, placed
+from typethon.syntax.astutil import (
+    assigned_value,
+    attributes_in,
+    functions_in,
+    named,
+    names_within,
+    placed,
+    plain_names,
+    stands_for,
+    stored_places,
+    write_as,
+)
 from typethon.syntax.scopes import bound_in
-from typethon.syntax.walk import walk
+from typethon.syntax.walk import copied, walk
 from typethon.validate.class_shape import Constant, constant, methods_of, type_annotations
 
 
 def builds_at_start(value: ast.expr, plain: tuple[type, ...], values: Container[str]) -> bool:
     return any(not isinstance(part, plain) or named(part, values) for part in walk(value))
+
+
+LITERAL_PARTS = (ast.Constant, ast.UnaryOp, ast.BinOp, ast.Tuple, ast.Load)
+
+
+def folded(e: ast.expr) -> bool:
+    return all(isinstance(n, (*LITERAL_PARTS, ast.unaryop, ast.operator)) for n in walk(e))
+
+
+def built_names(node: ast.AST) -> list[str]:
+    if not isinstance(node, ast.Assign):
+        named = constant(node)
+        return [] if named is None else [named[0]]
+    places = stored_places(node.targets)
+    names = plain_names(places)
+    return names if len(names) == len(places) else []
+
+
+def each_target(node: ast.Assign, tree: ast.Module) -> list[tuple[ast.expr, ast.expr]] | None:
+    target, value = node.targets[0], node.value
+    if len(node.targets) > 1:
+        return [(t, copied(value)) for t in node.targets] if folded(value) else None
+    if not isinstance(target, ast.Tuple) or not isinstance(value, ast.Tuple) or len(target.elts) != len(value.elts):
+        return None
+    if any(isinstance(e, ast.Starred) for e in [*target.elts, *value.elts]):
+        return None
+    apart = reached_names(value, tree).isdisjoint(built_names(node))
+    return list(zip(target.elts, value.elts, strict=True)) if apart else None
+
+
+def assigned_alone(target: ast.expr, value: ast.expr, node: ast.stmt) -> ast.Assign:
+    made = placed(ast.Assign([target], value), node)
+    write_as(made, stands_for(node))
+    return made
+
+
+def separated(node: ast.stmt, tree: ast.Module) -> list[ast.stmt]:
+    parts = each_target(node, tree) if isinstance(node, ast.Assign) and built_names(node) else None
+    if parts is None:
+        return [node]
+    return [step for target, value in parts for step in separated(assigned_alone(target, value, node), tree)]
+
+
+def separate_targets(tree: ast.Module) -> None:
+    tree.body = [step for node in tree.body for step in separated(node, tree)]
 
 
 def declare_value(
@@ -25,7 +81,7 @@ def declare_value(
             help_only("bind each module-level name once"),
         )
     if isinstance(node, ast.AnnAssign) and value.annotation is None:
-        node = placed(ast.Assign(targets=[node.target], value=value.value, type_comment=None), node)
+        node = assigned_alone(node.target, value.value, node)
     elif isinstance(node, ast.AnnAssign) and value.annotation is not None:
         node.annotation = value.annotation
     values[name] = node
@@ -43,17 +99,22 @@ def module_value_function(statements: list[ast.stmt]) -> ast.FunctionDef:
 def top_positions(tree: ast.Module) -> dict[str, int]:
     found: dict[str, int] = {}
     for position, node in enumerate(tree.body):
-        named = constant(node)
-        if isinstance(node, ast.FunctionDef | ast.ClassDef):
-            found[node.name] = position
-        elif named is not None:
-            found[named[0]] = position
+        names = [node.name] if isinstance(node, ast.FunctionDef | ast.ClassDef) else built_names(node)
+        found |= dict.fromkeys(names, position)
     return found
 
 
+def is_special(node: ast.AST) -> bool:
+    return isinstance(node, ast.FunctionDef) and node.name.startswith("__") and node.name.endswith("__")
+
+
+def run_by(node: ast.AST) -> list[ast.AST]:
+    if not isinstance(node, ast.ClassDef):
+        return [node]
+    return [*node.bases, *(item for item in node.body if not isinstance(item, ast.FunctionDef) or is_special(item))]
+
+
 def free_reads(node: ast.AST) -> set[str]:
-    if isinstance(node, ast.ClassDef):
-        return set().union(*map(free_reads, [*node.bases, *node.body]))
     names = names_within(node)
     stored, given = bound_in(node)
     notes = {id(n) for note in type_annotations(node) for n in walk(note)}
@@ -68,18 +129,23 @@ def held_names(value: ast.expr) -> set[ast.Name]:
 
 
 def names_held(node: ast.AST) -> set[ast.Name]:
-    built = constant(node)
-    return set() if built is None else held_names(built[1].value)
+    value = assigned_value(node) if built_names(node) else None
+    return set() if value is None else held_names(value)
+
+
+def reads_of(node: ast.AST) -> set[str]:
+    return set().union(*map(free_reads, run_by(node)))
 
 
 def callees(node: ast.AST, tree: ast.Module) -> list[ast.AST]:
-    attributes = attributes_in(node)
+    attributes = {name for part in run_by(node) for name in attributes_in(part)}
     defined = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef | ast.ClassDef)}
     methods = methods_of([n for n in defined.values() if isinstance(n, ast.ClassDef)])
-    run = free_reads(node) & {n.id for n in set(names_within(node)) - names_held(node)}
-    kept = [n for n in tree.body if (built := constant(n)) is not None and built[0] in run]
+    run = {n.id for part in run_by(node) for n in set(names_within(part)) - names_held(node)} & reads_of(node)
+    kept = [n for n in tree.body if run.intersection(built_names(n))]
     run |= {name.id for n in kept for name in names_held(n)}
-    return [*(defined[name] for name in run & set(defined)), *(m for m in methods if m.name in attributes)]
+    called = [m for m in methods if m.name in attributes and not is_special(m)]
+    return [*kept, *(defined[name] for name in run & set(defined)), *called]
 
 
 def reached_names(start: ast.AST, tree: ast.Module) -> set[str]:
@@ -89,7 +155,7 @@ def reached_names(start: ast.AST, tree: ast.Module) -> set[str]:
         node = pending.pop()
         if id(node) not in walked:
             walked.add(id(node))
-            names |= free_reads(node)
+            names |= reads_of(node)
             pending += callees(node, tree)
     return names
 

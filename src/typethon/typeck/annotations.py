@@ -56,11 +56,14 @@ from typethon.syntax.astutil import (
     parsed_at,
     source_text,
     subscripts,
+    tree_text,
     union_parts,
     unquoted,
 )
 from typethon.syntax.contracts import BORROW, CONTRACTS
-from typethon.syntax.walk import walk
+from typethon.syntax.rebinding import is_written
+from typethon.syntax.scopes import NameMap
+from typethon.syntax.walk import copied, walk
 from typethon.typeck.lineage import class_type
 from typethon.typeck.state import FnCtxt
 from typethon.validate.class_shape import final_type, is_field
@@ -71,6 +74,7 @@ BARE_CONTAINERS: dict[str, Type] = {"dict": DictT(STR, JSONV), "list": ListT(JSO
 CONTRACT_PLACE = ("the whole type of a parameter", "the whole result of a function")
 PINNED = "an iterator stays in the variable or loop its generator call made, so it never moves once it has started"
 EXACT_WHOLE = 2**53
+CONCRETE = {"Mapping": "dict", "Sequence": "list", "Iterable": "list"}
 
 
 def written_type(cx: FnCtxt, text: str, at: ast.expr) -> Type:
@@ -414,13 +418,21 @@ def generic_AsyncIterator(cx: FnCtxt, node: ast.Subscript) -> Type:
     )
 
 
+def concrete_fix(cx: FnCtxt, node: ast.Subscript) -> Fix:
+    source = cx.errors.text_at(node)
+    names = [n.value for n in walk(node) if isinstance(n, ast.Subscript) and named(n.value, CONCRETE)]
+    edits = tuple(replaced(n, CONCRETE[n.id]) for n in names if isinstance(n, ast.Name) and is_written(source, n))
+    said = f"write `{tree_text(NameMap(CONCRETE).visit(copied(node)))}`"
+    return Fix(said, Applicability.SAFE, edits) if len(edits) == len(names) else help_only(said)
+
+
 def generic_Sequence(cx: FnCtxt, node: ast.Subscript) -> Type:
     assert isinstance(node.value, ast.Name)
     raise error_at(
         node,
         Code.INVALID_GENERIC,
         f"`{node.value.id}[...]` is only the type of a parameter of a top-level function or a method",
-        help_only("name the concrete type here, such as `list[int]`"),
+        concrete_fix(cx, node),
     )
 
 

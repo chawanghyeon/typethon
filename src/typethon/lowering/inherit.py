@@ -237,6 +237,10 @@ def inherit_fields(cls: ast.ClassDef, base: ast.ClassDef, types: TypeArgs) -> No
     cls.body = merged_fields(cls, base, types)
 
 
+def inherited_note(cls: ast.ClassDef, owner: str) -> Note:
+    return Note(span_of(cls.bases[0]), f"`{cls.name}` inherits this method from `{owner}`", inherited=True)
+
+
 def inherit_class(
     cls: ast.ClassDef, base: ast.ClassDef, unpacked: set[ast.Assign], copies: Copies, types: TypeArgs
 ) -> None:
@@ -249,7 +253,7 @@ def inherit_class(
         needed |= calls.needed
     own = members(cls)
     skipped = {*own, *(["__init__", *GENERATED] if decorated else [])}
-    note = Note(span_of(cls.bases[0]), f"`{cls.name}` inherits this method from `{base.name}`")
+    note = inherited_note(cls, base.name)
     for name, method in {**members(base), **needed}.items():
         if name in skipped:
             continue
@@ -350,8 +354,7 @@ class Flattening:
             self.calls_in(copied, later)
             copied.name = name
             self.cls.body.append(copied)
-            note = Note(span_of(self.cls.bases[0]), f"`{self.cls.name}` inherits this method from `{owner}`")
-            self.copies[copied] = note
+            self.copies[copied] = inherited_note(self.cls, owner)
 
 
 def inherit_several(

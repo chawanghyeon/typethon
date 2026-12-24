@@ -85,17 +85,37 @@ def expanded(site: Site, p: Param, a: ast.expr, op: str) -> list[ast.expr]:
 
 def zone_given(site: Site, p: Param, a: ast.expr, clock: bool) -> list[ast.expr]:
     zone = site.expr(a, None, Mode.READ)
+    parts = zone_parts(site, p, a, zone.inner if isinstance(zone, OptT) else zone, clock)
+    if parts is None:
+        raise error_at(a, Code.INVALID_ARGUMENT_TYPE, zone_wanted(p, zone, clock))
+    if isinstance(zone, OptT) and not reread(site, a):
+        message = f"`{p.name}` may be None here, and a zone that may be None is read from a variable"
+        raise error_at(a, Code.INVALID_ARGUMENT_TYPE, message, help_only("keep the zone in a variable first"))
+    if not isinstance(zone, OptT):
+        return parts
+    absent = [0 if p.kind == "tz" else 1, 0]
+    return [when_given(site, a, constant(k, a), part) for k, part in zip(absent, parts, strict=True)]
+
+
+def reread(site: Site, a: ast.expr) -> bool:
+    return isinstance(a, ast.Name | ast.Attribute) and site.is_place(a) and not impure(a)
+
+
+def when_given(site: Site, a: ast.expr, absent: ast.expr, part: ast.expr) -> ast.expr:
+    test = ast.Compare(site.read_twice(a), [ast.Is()], [placed(ast.Constant(None), a)])
+    return placed(ast.IfExp(placed(test, a), absent, part), a)
+
+
+def zone_parts(site: Site, p: Param, a: ast.expr, zone: Type, clock: bool) -> list[ast.expr] | None:
     fixed, named = ZONE_MODES[p.kind]
+    if zone == TIMEZONE:
+        return [constant(fixed, a), hidden_field(a, "$offset")]
     if zone == ZONEINFO and not clock:
         return [constant(named, a), hidden_field(a, "$zone")]
     if zone == TZINFO and not clock:
         kind = hidden_field(site.read_twice(a), "$kind")
-        shifted = placed(ast.BinOp(kind, ast.Add(), constant(fixed - 1, a)), a)
-        return [shifted, hidden_field(a, "$value")]
-    if zone != TIMEZONE:
-        advice = help_only("test it with `is not None` first") if zone == OptT(TZINFO) and not clock else None
-        raise error_at(a, Code.INVALID_ARGUMENT_TYPE, zone_wanted(p, zone, clock), advice)
-    return [constant(fixed, a), hidden_field(a, "$offset")]
+        return [placed(ast.BinOp(kind, ast.Add(), constant(fixed - 1, a)), a), hidden_field(a, "$value")]
+    return None
 
 
 def zone_read_in_place(site: Site, p: Param, a: ast.expr, clock: bool) -> list[ast.expr] | None:

@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum, auto
 from functools import cached_property
@@ -55,6 +55,8 @@ class Site(Protocol):
     def base_type(self, base: ast.expr) -> Type: ...
 
     def read_twice(self, e: ast.expr) -> ast.expr: ...
+
+    def is_place(self, e: ast.expr) -> bool: ...
 
     def local(self, name: str) -> bool: ...
 
@@ -138,6 +140,7 @@ class Derived:
     emit: Callable[[DerivedCall], CText]
     check: CallCheck | None = None
     runs: bool = False
+    takes: tuple[Type | None, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -302,6 +305,14 @@ class Forms:
 
 def defined_in(module: str) -> Mapping[str, str]:
     return {module: f"{module.replace('.', '_')}/{DEFINITIONS_FILE}"}
+
+
+def members_of(paths: Iterable[str]) -> dict[str, set[str]]:
+    found: dict[str, set[str]] = {}
+    for path in paths:
+        module, _, name = path.partition("/")[0].rpartition(".")
+        found.setdefault(module, set()).update(() if name.startswith("$") else (name,))
+    return found
 
 
 def member_call(target: ast.expr, name: str, args: list[ast.expr], node: ast.AST) -> ast.Call:
@@ -589,6 +600,17 @@ class Libraries:
     @cached_property
     def refused(self) -> Mapping[str, Refusal]:
         return {path: found for library in self.known for path, found in library.refused.items()}
+
+    @cached_property
+    def provided(self) -> Mapping[str, frozenset[str]]:
+        given = members_of((*self.functions, *self.derived, *self.constants, *self.handles))
+        found = {module: names for module, names in given.items() if module.partition(".")[0] in self.whole}
+        return {module: frozenset(names).union(self.rewritten.get(module, ())) for module, names in found.items()}
+
+    @cached_property
+    def written_out(self) -> Mapping[str, frozenset[str]]:
+        refused = members_of(self.refused)
+        return {module: names.union(refused.get(module, ())) for module, names in self.provided.items()}
 
     @cached_property
     def variants(self) -> Mapping[str, tuple[Variant, ...]]:

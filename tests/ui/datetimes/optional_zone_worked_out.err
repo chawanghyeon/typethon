@@ -1,0 +1,8 @@
+error[invalid-argument-type]: `tzinfo` may be None here, and a zone that may be None is read from a variable
+ --> optional_zone_worked_out.py:9:39
+  |
+9 |     print(datetime(2024, 1, 2, tzinfo=zone(True)))
+  |                                       ^^^^^^^^^^
+  = help: keep the zone in a variable first
+
+1 error

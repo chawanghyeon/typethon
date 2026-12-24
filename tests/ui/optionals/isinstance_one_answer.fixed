@@ -1,0 +1,61 @@
+from dataclasses import dataclass
+
+
+@dataclass
+class Shape:
+    name: str
+
+
+@dataclass
+class Circle(Shape):
+    radius: float
+
+
+def size(data: bytes, text: str, n: int, rates: list[float]) -> int:
+    assert len(data) < 100
+    if n == 7:
+        return 7
+    if n == 1:
+        return 1
+    else:
+        # every other number
+        n = n + 1
+    return n + len(data)
+
+
+def never(names: dict[str, int], count: int, whole: tuple[int, int]) -> int:
+    count = count + len(names)
+    return count
+
+
+def ratio(x: float) -> float:
+    return x / 2
+
+
+def name_of(shape: Shape) -> str:
+    return shape.name
+
+
+def marked(text: str, first: bool) -> bool:
+    assert first
+    empty = text == "" and first
+    kept = first and True
+    return empty or kept
+
+
+def chosen(names: set[str], first: bool, kept: bool) -> bool:
+    return kept or ((first if kept else len(names) > 1))
+
+
+def main() -> None:
+    rates = [0.5]
+    print(size(b"abc", "de", 1, rates), size(b"abc", "de", 7, rates), size(b"abc", "de", 4, rates))
+    print(never({"a": 1}, 1, (1, 2)), marked("a", True), marked("", True))
+    print(chosen({"a", "b"}, True, False), chosen({"a"}, False, False))
+    print(ratio(3.0), name_of(Circle("c", 1.0)), name_of(Shape("s")))
+    plain = Shape("s")
+    print(False, plain.name)
+
+
+if __name__ == "__main__":
+    main()

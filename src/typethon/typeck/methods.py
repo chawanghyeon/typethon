@@ -5,6 +5,7 @@ from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_
 from typethon.middle.program import SET_CHANGES, SET_MANY, SET_METHODS, SET_RESULTS, Gather, Intrinsic
 from typethon.middle.types import (
     BOOL,
+    BYTES,
     INT,
     INT_MAX,
     KEY_KINDS,
@@ -12,6 +13,7 @@ from typethon.middle.types import (
     STR,
     DictT,
     FrozenSetT,
+    IterT,
     ListT,
     Mode,
     SetT,
@@ -21,21 +23,24 @@ from typethon.middle.types import (
     copied_items,
     hashable,
     immutable,
+    item_type,
     lendable_type,
+    member_for,
     or_none,
     set_type,
     shared_items,
     show,
+    wrapped_by,
 )
 from typethon.syntax.arguments import defaults_to_none
-from typethon.syntax.astutil import as_list, is_method, named, placed, source_text
-from typethon.typeck.arguments import arity, no_keywords, typed_arguments
-from typethon.typeck.iteration import DICT_VIEWS, iterated, listed_over, loopable, looped_argument
+from typethon.syntax.astutil import as_list, called, is_method, named, placed, source_text
+from typethon.typeck.arguments import arity, no_keywords, read_again, rewritten_call, typed_arguments
+from typethon.typeck.iteration import DICT_VIEWS, iterated, listed_argument, listed_over, loopable, looped_argument
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import receive
 from typethon.typeck.number_methods import FLOAT_NAMES, INT_NAMES
 from typethon.typeck.open_types import loosen
-from typethon.typeck.places import callee_named, is_variable_place, lends, variable_place
+from typethon.typeck.places import callee_named, is_variable_place, lends, settled, variable_place
 from typethon.typeck.reductions import sort_order
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.text_methods import SPLITS, STR_OPTIONAL, STR_RANGED, STR_SIGNATURES
@@ -64,6 +69,10 @@ POURS = {
 }
 SET_CHANGING = {"add", "discard", "remove", "pop", "clear", *(i.value for i in SET_CHANGES)}
 SET_UPDATES = {"add": Intrinsic.SET_ADD, "discard": Intrinsic.DISCARD, "remove": Intrinsic.SET_REMOVE}
+STOPPING: dict[Intrinsic, tuple[type[ast.cmpop], str]] = {
+    Intrinsic.ISSUPERSET: (ast.In, "in"),
+    Intrinsic.ISDISJOINT: (ast.NotIn, "not in"),
+}
 
 
 def pair_iterator(e: ast.expr) -> bool:
@@ -301,27 +310,37 @@ def frozenset_of(cx: FnCtxt, e: ast.Call) -> Type:
     return collected_set(cx, e, FrozenSetT, "frozenset")
 
 
+def wanted_item(cx: FnCtxt, e: ast.Call, kind: str) -> Type | None:
+    wanted = member_for(kind, cx.hints.get(e))
+    return wanted.elem if isinstance(wanted, ListT | SetT) else None
+
+
+def set_items(cx: FnCtxt, arg: ast.expr, wanted: Type | None) -> Type:
+    cx.pinned.add(arg)
+    if isinstance(arg, ast.GeneratorExp):
+        cx.generators[arg] = Gather.SET
+        return cx.enter.expr(cx, arg, None if wanted is None else SetT(wanted), Mode.OWN)
+    hint = ListT(wanted) if wanted is not None and isinstance(arg, ast.List | ast.ListComp) else None
+    return cx.enter.expr(cx, arg, hint, Mode.READ)
+
+
 def collected_set(cx: FnCtxt, e: ast.Call, kind: type[SetT], name: str) -> Type:
     no_keywords(e)
     if len(e.args) != 1:
         raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes one list, set or str, got {len(e.args)} arguments")
-    arg = e.args[0]
-    if isinstance(arg, ast.Tuple) and arg.elts:
-        arg = e.args[0] = as_list(arg)
-    if isinstance(arg, ast.GeneratorExp):
-        cx.generators[arg] = Gather.SET
-    cx.pinned.add(arg)
-    t = cx.enter.expr(cx, arg, None, Mode.OWN if isinstance(arg, ast.GeneratorExp) else Mode.READ)
+    if isinstance(e.args[0], ast.Tuple) and e.args[0].elts:
+        e.args[0] = as_list(e.args[0])
+    wanted = wanted_item(cx, e, name)
+    t = set_items(cx, e.args[0], wanted)
+    elem = item_type(t)
     cx.calls[e] = Intrinsic.SET_OF
-    if isinstance(t, ListT):
-        return kind(set_type(t.elem, e).elem)
+    if elem is None or t == BYTES or wrapped_by(elem, wanted):
+        looped = set_items(cx, looped_argument(cx, e, t, Gather.SET), wanted)
+        assert isinstance(looped, SetT)
+        return kind(looped.elem)
     if isinstance(t, FrozenSetT) and kind is FrozenSetT:
         cx.calls[e] = Intrinsic.COPY
-    if isinstance(t, SetT | DictT) or t == STR:
-        return kind(t.elem if isinstance(t, SetT) else t.key if isinstance(t, DictT) else STR)
-    looped = cx.enter.expr(cx, looped_argument(cx, e, t, Gather.SET), None, Mode.OWN)
-    assert isinstance(looped, SetT)
-    return kind(looped.elem)
+    return kind(set_type(elem, e).elem)
 
 
 def first_owned(cx: FnCtxt, e: ast.Call) -> Type:
@@ -332,10 +351,52 @@ def tuple_of(cx: FnCtxt, e: ast.Call) -> Type:
     no_keywords(e)
     if len(e.args) != 1:
         raise error_at(e, Code.INVALID_ARGUMENTS, f"`tuple` takes one iterable, got {len(e.args)} arguments")
-    t = first_owned(cx, e)
+    wanted = wanted_item(cx, e, "tuple")
+    t = cx.enter.expr(cx, e.args[0], None if wanted is None else ListT(wanted), Mode.OWN)
     assert isinstance(t, ListT)
     cx.calls[e] = Intrinsic.TUPLE_OF
     return VarTupleT(t.elem)
+
+
+def reads_on(a: ast.expr, op: Intrinsic) -> CompileError:
+    word = STOPPING[op][1]
+    return error_at(
+        a,
+        Code.INVALID_ARGUMENT_TYPE,
+        f"`{op.value}` stops at the first item that settles the answer, and `{source_text(a)}` runs code for each item",
+        help_only(f"write `all(x {word} s for x in xs)` with the set in a variable, which stops at the same item"),
+    )
+
+
+def stopping_search(cx: FnCtxt, e: ast.Call, f: ast.Attribute, op: Intrinsic) -> Type | None:
+    items = e.args[0] if op in STOPPING else None
+    if not isinstance(items, ast.GeneratorExp):
+        return None
+    if len(items.generators) != 1 or not settled(cx, f.value):
+        raise reads_on(items, op)
+    found = placed(ast.Compare(items.elt, [STOPPING[op][0]()], [read_again(cx, f.value)]), items.elt)
+    return rewritten_call(cx, e, called("all", [placed(ast.GeneratorExp(found, items.generators), items)], e))
+
+
+def set_operand(cx: FnCtxt, a: ast.expr, op: Intrinsic, recv: SetT) -> ast.expr:
+    listed = ListT(recv.elem)
+    hint = recv if isinstance(a, ast.Call) else listed if isinstance(a, ast.List | ast.ListComp) else None
+    cx.pinned.add(a)
+    t = cx.enter.expr(cx, a, hint, Mode.READ)
+    if t == listed or (isinstance(t, SetT) and t.elem == recv.elem):
+        return a
+    if op in STOPPING and isinstance(t, IterT):
+        raise reads_on(a, op)
+    if loopable(cx, t):
+        wraps = wrapped_by(item_type(t) or t, recv.elem)
+        made = listed_over(cx, a, t, op.value)
+        if cx.enter.expr(cx, made, listed if wraps else None, Mode.READ) == listed:
+            return made
+    raise error_at(
+        a,
+        Code.INVALID_ARGUMENT_TYPE,
+        f"`{op.value}` of a {show(recv)} takes a set, a list or another iterable of {show(recv.elem)}, got {show(t)}",
+    )
 
 
 def set_operation(cx: FnCtxt, e: ast.Call, f: ast.Attribute, op: Intrinsic, recv: SetT) -> Type:
@@ -345,14 +406,9 @@ def set_operation(cx: FnCtxt, e: ast.Call, f: ast.Attribute, op: Intrinsic, recv
         raise error_at(e, Code.INVALID_ARGUMENTS, f"`{op.value}` takes at least one set or list, got 0 arguments")
     if op not in SET_MANY and len(e.args) != 1:
         raise error_at(e, Code.INVALID_ARGUMENTS, f"`{op.value}` takes one set or list, got {len(e.args)} arguments")
-    for a in e.args:
-        hint = recv if isinstance(a, ast.Call) else ListT(recv.elem) if isinstance(a, ast.List) else None
-        t = cx.enter.expr(cx, a, hint, Mode.READ)
-        if t != ListT(recv.elem) and not (isinstance(t, SetT) and t.elem == recv.elem):
-            raise error_at(
-                a,
-                Code.INVALID_ARGUMENT_TYPE,
-                f"`{op.value}` takes a {show(recv)} or a list[{show(recv.elem)}], got {show(t)}",
-            )
+    searched = stopping_search(cx, e, f, op)
+    if searched is not None:
+        return searched
+    e.args = [set_operand(cx, listed_argument(cx, a, op.value), op, recv) for a in e.args]
     cx.calls[e] = op
     return BOOL if op in SET_RESULTS else NONE if op in SET_CHANGES else recv

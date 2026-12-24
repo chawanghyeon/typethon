@@ -167,21 +167,14 @@ def lower_enter(method: Method, owner: str) -> bool:
 
 
 def lower_exit(method: Method) -> None:
-    a = method.args
-    if len(a.args) != 4 or a.vararg or a.kwonlyargs or a.defaults:
-        raise error_at(
-            method,
-            Code.INVALID_ARGUMENTS,
-            f"`{method.name}` takes `self` and the three arguments CPython passes: type, value and traceback",
-        )
     assert method.returns is not None
     returns = unquoted(method.returns)
     if not (is_none(returns) or named(returns, ("bool",))):
         raise error_at(method.returns, Code.INVALID_RETURN_TYPE, f"`{method.name}` returns None or False here")
-    receiver, *given = a.args
+    receiver, *given = method.args.args
     transform(method, Tested({g.arg for g in given}))
     transform(method, ExitReturns())
-    a.args = [receiver, placed(ast.arg(FAILED, loaded("bool", method)), method)]
+    method.args.args = [receiver, placed(ast.arg(FAILED, loaded("bool", method)), method)]
     method.returns = placed(ast.Constant(None), method.returns)
 
 

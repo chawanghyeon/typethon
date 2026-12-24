@@ -89,6 +89,7 @@ class BodyBuilder:
     gone: dict[Local, Local] = field(default_factory=dict)
     given: dict[ast.expr, Place] = field(default_factory=dict)
     cycles: set[str] | None = None
+    behind: set[Local] = field(default_factory=set)
 
     def push(self, stmt: Statement) -> None:
         self.blocks[self.current].statements.append(stmt)

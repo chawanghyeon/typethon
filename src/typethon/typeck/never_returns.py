@@ -100,6 +100,13 @@ def advised(cx: FnCtxt, e: CompileError) -> CompileError:
     return CompileError(*(with_ending_fix(cx, d) for d in e.diagnostics)) if cx.doubted else e
 
 
+def recover(cx: FnCtxt, e: CompileError) -> None:
+    if cx.strict or cx.module.modes.size != cx.known_modes:
+        raise e
+    func = cx.current()
+    cx.errors.record(advised(cx, e), func.node, cx.copies.get(func.node))
+
+
 def with_ending_fix(cx: FnCtxt, d: Diagnostic) -> Diagnostic:
     name = next((name for span, name in cx.doubted.items() if covers(d.span, span)), None)
     func = None if name is None or "None" not in d.message else cx.funcs.get(name)

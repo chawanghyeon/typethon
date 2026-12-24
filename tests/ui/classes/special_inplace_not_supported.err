@@ -3,5 +3,6 @@ error[unsupported-syntax]: special method `__iadd__` is not supported
   |
 5 |     def __iadd__(self, k: int) -> "Counter":
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `x = x + y` with `__add__` or the like, or a method that changes the object
 
 1 error

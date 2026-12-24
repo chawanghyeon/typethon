@@ -811,6 +811,7 @@ class Program:
     raises: dict[ast.Raise, tuple[str, ast.expr | None]]
     catches: dict[ast.ExceptHandler, tuple[str, ...]]
     exports: list[str] | None
+    constants: dict[str, tuple[Type, ast.expr]] = field(default_factory=dict)
     exceptions: Exceptions = field(default_factory=lambda: Exceptions({}))
     runs_first: tuple[str, ...] = (INIT,)
     thrown: dict[ast.Raise, str] = field(default_factory=dict)

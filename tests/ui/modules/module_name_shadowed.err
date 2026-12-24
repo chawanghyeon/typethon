@@ -1,0 +1,8 @@
+error[name-conflict]: typethon reads `monotonic` through its module `time`, which names something else here
+ --> module_name_shadowed.py:5:12
+  |
+5 |     return monotonic() - time
+  |            ^^^^^^^^^
+  = help: give the other `time` another name
+
+1 error

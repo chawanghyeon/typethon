@@ -63,6 +63,7 @@ PROGRAMS = [
     if HAS_SQLMODEL or not p.stem.startswith("sqlmodel_")
 ]
 PROGRAM_ONLY = (
+    "all_in_program",
     "argparse_",
     "arguments_change_receiver",
     "augmented_once",

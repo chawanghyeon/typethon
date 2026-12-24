@@ -19,6 +19,7 @@ def argv() -> str:
 EXIT: dict[Type, str] = {INT: "tt_sys_exit_code({0}, {line})", STR: "tt_sys_exit_text({0}, {line})"}
 TABLE = {
     "sys.$argv": replace(entry(ListT(STR), "tt_sys_argv()", label="`sys.argv`"), executable=True, helper=argv),
+    "sys.getrecursionlimit": entry(INT, "INT64_C(1000)"),
     "sys.exit/0": entry(NEVER, "tt_sys_exit_none({line})"),
     "sys.exit/1": entry(NEVER, EXIT, arg("status", INT, STR)),
 }
@@ -29,4 +30,5 @@ LIBRARY = Library(
     constants={"sys.maxsize": sys.maxsize, "sys.platform": sys.platform},
     main_calls={"tt_args_values": "tt_args_set(argc, argv);"},
     lower=lambda given: visiting(lower(given)),
+    rewritten={"sys": ("argv", "stderr", "stdin", "stdout")},
 )

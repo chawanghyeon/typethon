@@ -5,7 +5,7 @@
 keyword, as Cargo limits a crate name to ASCII; `my-mod.py` is refused with `my_mod` suggested, because a non-ASCII
 name needs the multi-phase initialization of PEP 489 and other names cannot be imported. Every top-level function and class whose
 name does not start with `_` is visible from Python, unless the module sets `__all__`, as PEP 8 declares a public API;
-a class the compiler adds for a library, such as the pattern of `re`, is never visible. With `__all__`, exactly the functions and classes it lists are visible, so helpers taking types Python cannot pass yet stay inside;
+a class the compiler adds for a library, such as the pattern of `re`, is never visible. With `__all__`, exactly the functions, classes and constants it lists are visible, so helpers taking types Python cannot pass yet stay inside;
 a generic function listed there is rejected, as it has a copy only for the types the module calls it with. The
 file needs no `main` or guard; a guard that is there does not run on import, as in CPython. A module-level list, dict, set or object is built when the module is imported, in the module's order, and an initializer that raises makes the `import` raise that exception; a function that names it in `global` changes it, as in a program, and it lives until the interpreter exits. Python does not see it as an attribute of the module. Each module value that a function changes counts its borrows as an object does: a call made while another call of the module runs, as from `sys.stdout.write`, raises `RuntimeError` when one of the two changes a value the other uses. Every program in
 `tests/run`, `examples` and `bench` builds as a module with `__all__ = ["main"]`, and its `main()` prints there what it

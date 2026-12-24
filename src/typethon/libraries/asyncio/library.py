@@ -5,7 +5,8 @@ from typethon.libraries.asyncio.prelude import NATIVES as WAITING
 from typethon.libraries.asyncio.process_prelude import LISTENING, SPAWNING
 from typethon.libraries.asyncio.shared_locals import share_locals
 from typethon.libraries.asyncio.stream_prelude import NATIVES as STREAMING
-from typethon.libraries.asyncio.sync import BuiltinErrors, collect_sync
+from typethon.libraries.asyncio.sync import BUILTIN_ERRORS, RENAMED, BuiltinErrors, collect_sync
+from typethon.libraries.asyncio.sync import CALLS as WRITTEN
 from typethon.libraries.filesystem.library import FILES, PROCESS
 from typethon.middle.library import Derived, Library, NeededHeader, Phase, Stage
 from typethon.middle.natives import native_table
@@ -24,6 +25,7 @@ ASYNCIO = Library(
     module=True,
     functions=CALLS,
     refused=REFUSED,
+    rewritten={"asyncio": (*RENAMED, *WRITTEN, *BUILTIN_ERRORS)},
     task_starts=STARTS,
     natives={
         **WAITING,

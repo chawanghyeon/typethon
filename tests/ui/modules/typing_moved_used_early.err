@@ -1,0 +1,15 @@
+error[deprecated-alias]: `typing.Callable` is deprecated since Python 3.9 (PEP 585)
+ --> typing_moved_used_early.py:4:1
+  |
+4 | from typing import Any, Callable, Sequence as Items
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `from collections.abc import Callable` (safe fix)
+
+error[deprecated-alias]: `typing.Callable` is deprecated since Python 3.9 (PEP 585)
+  --> typing_moved_used_early.py:16:40
+   |
+16 | def total(texts: Iterable[str], parse: typing.Callable[[str], float]) -> float:
+   |                                        ^^^^^^^^^^^^^^^
+   = help: write `from collections.abc import Callable` (safe fix)
+
+2 errors

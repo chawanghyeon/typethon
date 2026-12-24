@@ -11,7 +11,7 @@ error[unsupported-syntax]: `sys.argv` is a copy in typethon, so changing it chan
    |     ^^^^^^^^^^^^^^^
    = help: copy it into a list of your own first: `args = list(sys.argv)`
 
-error[unresolved-import]: `os.system` is not supported here
+error[unresolved-import]: typethon has no `os.system`; `os` provides `DirEntry`, `SEEK_CUR`, `SEEK_END`, `SEEK_SET`, `_exit`, `abort`, `chmod`, `curdir`, `devnull`, `environ`, `extsep`, `getcwd`, `getenv`, `getpid`, `kill`, `killpg`, `linesep`, `listdir`, `lstat`, `makedirs`, `mkdir`, `name`, `pardir`, `path`, `pathsep`, `readlink`, `remove`, `rename`, `replace`, `rmdir`, `scandir`, `sep`, `stat`, `stat_result`, `symlink`, `unlink`, `walk`
   --> system_unsupported_names.py:16:11
    |
 16 |     print(os.system("ls"))

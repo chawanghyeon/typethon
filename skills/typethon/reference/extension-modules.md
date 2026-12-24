@@ -11,7 +11,8 @@ python -c "import fast; print(fast.__file__)"
 - `typethon` must run under the Python that imports the module.
 - `.py` and `.so` side by side: Python imports the `.so`. Build again after each change of the source.
 - The file name is an ASCII identifier. The file needs no `main`, and a guard that is there does not run on import.
-- Python sees every top-level function and class whose name does not start with `_`, or exactly those in `__all__`.
+- Python sees every top-level function and class whose name does not start with `_`, or exactly those in `__all__`,
+  which may also list a constant of numbers, texts or tuples of them.
 
 ```python
 from __future__ import annotations

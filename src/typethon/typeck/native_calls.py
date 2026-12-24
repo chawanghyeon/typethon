@@ -27,7 +27,9 @@ from typethon.typeck.distinct import named_here
 from typethon.typeck.iteration import listed_over
 from typethon.typeck.method_calls import base_type, receive
 from typethon.typeck.narrowing import any_held
+from typethon.typeck.places import is_variable_place
 from typethon.typeck.state import FnCtxt
+from typethon.validate.imports import unknown_member
 from typethon.validate.syntax import missing_module
 
 
@@ -72,6 +74,9 @@ class LibrarySite:
 
     def read_twice(self, e: ast.expr) -> ast.expr:
         return self.bindings.copied(e)
+
+    def is_place(self, e: ast.expr) -> bool:
+        return is_variable_place(self.cx, e)
 
     def local(self, name: str) -> bool:
         return name in self.cx.current().vars
@@ -185,11 +190,31 @@ def copied_value(cx: FnCtxt, e: ast.Call) -> Type:
     return t
 
 
+def names_variable(cx: FnCtxt, f: ast.Attribute) -> bool:
+    root = access_path(f)[0]
+    name = cx.bindings.key(root) if isinstance(root, ast.Name) else ""
+    return name in cx.current().vars or name in cx.partial or name in cx.poisoned
+
+
 def module_path(cx: FnCtxt, f: ast.Attribute) -> str | None:
     path = dotted_name(f)
     root = "" if path is None else path.partition(".")[0]
-    known = (cx.current().vars, cx.classes, cx.funcs, cx.enums, cx.module.constants, cx.module.brought)
-    return path if root in cx.libraries.whole and all(root not in names for names in known) else None
+    known = (cx.classes, cx.funcs, cx.enums, cx.module.constants, cx.module.brought)
+    if root not in cx.libraries.whole or any(root in names for names in known) or names_variable(cx, f):
+        return None
+    return path
+
+
+def module_value(cx: FnCtxt, e: ast.expr) -> None:
+    path = module_path(cx, e) if isinstance(e, ast.Attribute) else None
+    if path is None or path.partition(".")[0] not in cx.module.imported:
+        return
+    module, _, name = path.rpartition(".")
+    if name in cx.libraries.provided.get(module, ()):
+        held = path in cx.libraries.provided
+        advice = None if held else help_only(f"call it, or pass a lambda that calls it, as `lambda x: {path}(x)`")
+        raise error_at(e, Code.LENT_FUNCTION, f"`{path}` is not a value a name can hold", advice)
+    raise error_at(e, Code.UNRESOLVED_REFERENCE, unknown_member(path, cx.libraries))
 
 
 def module_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute, path: str) -> Type:
@@ -202,7 +227,7 @@ def module_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute, path: str) -> Type:
     found = derived.get(f"{path}/{count}") or derived.get(path)
     if found is None or found.check is None:
         why = cx.libraries.refused.get(path)
-        message = f"`{path}` is not supported here" + (f": {why.reason}" if why else "")
+        message = f"`{path}` is not supported here: {why.reason}" if why else unknown_member(path, cx.libraries)
         raise error_at(f, Code.UNRESOLVED_IMPORT, message, help_only(why.advice) if why and why.advice else None)
     return found.check(LibrarySite(cx), e, cx.hints.get(e))
 

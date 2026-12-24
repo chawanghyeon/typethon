@@ -1,0 +1,8 @@
+error[invalid-call]: `zip` reads the items of `enumerate(...)` from a list
+ --> nested_zip_parts.py:4:32
+  |
+4 |     for (i, name), size in zip(enumerate(names), sizes):
+  |                                ^^^^^^^^^^^^^^^^
+  = help: write `list(enumerate(names))` to hold the items in a list (unsafe fix)
+
+1 error

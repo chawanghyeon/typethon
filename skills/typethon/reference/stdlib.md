@@ -11,7 +11,8 @@ the limits that change how a program is written.
 
 - `typing`: no `cast`, `overload`, `assert_never`. `NoReturn` is written on a helper that always raises or exits.
 - `collections.abc`: no `MutableMapping`, `MutableSequence`, `Hashable`, `Collection`. Write `dict[K, V]` or `list[T]`.
-- `NamedTuple` classes have fields and no methods. A `TypedDict` is a class whose keys are read by literal name.
+- `NamedTuple` classes have fields, `_replace`, `_asdict` and `_fields`, and no methods of their own. A `TypedDict` is a
+  class whose keys are read by literal name.
 - A `Protocol` is only the type of a parameter. For a list of mixed classes, use an `ABC` base class.
 - A subclass calls `super().__init__(...)`, and its methods keep the parameter and result types of the base.
 - `field(...)` takes `default`, `default_factory`, `kw_only`, `compare` and `repr`. No `InitVar`, no `IntFlag`.
@@ -55,9 +56,12 @@ if __name__ == "__main__":
 - `float` arithmetic never raises: `1.0 / 0.0` is `inf` and `math.sqrt(-1.0)` is `nan`. `1 // 0` raises.
 - `math.prod` of floats needs `start=1.0`, and `sum` of `Decimal` needs `Decimal(0)`. `Decimal` does not mix with `float`.
 - `x in floats` is rejected for a `float` x. Compare in a loop, or use `math.isclose`.
-- A `str.format` or `%` template and a `struct` format are literals. Prefer f-strings.
+- A `str.format` or `%` template and a `struct` format are literals. Prefer f-strings. `"%(name)s" % d` and
+  `"{name}".format(**d)` read a dict held in a variable.
 - `re`: test a match with `is not None`. With a literal pattern, a group that always takes part is a `str`. A group that
   may be missing, any group of a pattern built at run time, and any group of a `re.Match` parameter is `str | None`.
+- The methods of a `set` take any iterable of its item type. `isdisjoint` and `issuperset` stop early, so for the
+  iterator of a generator function write `all(x not in s for x in it)` or `all(x in s for x in it)`.
 - A `set` of `str` prints in an order that changes from run to run, as in CPython. Print `sorted(s)`.
 - `hash(text)` is rejected. Use `hashlib` or `zlib.crc32`.
 - `datetime` has no `utcnow`: write `datetime.now(UTC)` with `from datetime import UTC, datetime`.
@@ -102,6 +106,7 @@ if __name__ == "__main__":
   paths as `[str(p) for p in paths]`. `iterdir` and `glob` give lists.
 - `csv` readers and writers are made over a file that `open` made in the same function, with options as keywords.
 - `os.environ` is read-only. `os.walk` and `os.scandir` are called in the `for` that reads them. No `os.system`.
+- `stat` has the mode constants, `S_ISDIR` and the others, `S_IMODE`, `S_IFMT` and `filemode`.
 - `tempfile` has `TemporaryDirectory`, `mkdtemp` and `gettempdir`.
 - `configparser`: write with `cfg.set(section, key, value)`, not `cfg["a"]["x"] = ...`.
 - `tomllib`: `load` takes a file opened with `"rb"`. Dates are texts.

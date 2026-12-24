@@ -1,0 +1,10 @@
+import time
+
+
+def main() -> None:
+    time_ = 5
+    print(time_)
+
+
+if __name__ == "__main__":
+    main()

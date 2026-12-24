@@ -1,0 +1,14 @@
+error[invalid-class-definition]: `type` is neither an exception typethon raises nor a class defined above `Meta`
+ --> object_with_metaclass.py:1:12
+  |
+1 | class Meta(type):
+  |            ^^^^
+
+error[invalid-class-definition]: typethon has no metaclasses
+ --> object_with_metaclass.py:5:31
+  |
+5 | class Shape(object, metaclass=Meta):
+  |                               ^^^^
+  = help: write what it does as a function that takes the object, or as a method of a base class
+
+2 errors

@@ -2,16 +2,30 @@ import ast
 from typing import NoReturn
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, Fix, error_at, span_of, written_after
-from typethon.middle.contracts import type_fix
+from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only, span_of, written_after
+from typethon.middle.contracts import nameable, type_fix
 from typethon.middle.program import INIT, Var
-from typethon.middle.types import JSON_VALUE, NONE, ClassT, DictT, ListT, Mode, SetT, Type, dict_type, show, stored
-from typethon.syntax.astutil import empty_set, source_text
+from typethon.middle.types import (
+    JSON_VALUE,
+    NONE,
+    ClassT,
+    DictT,
+    ListT,
+    Mode,
+    OptT,
+    SetT,
+    Type,
+    dict_type,
+    show,
+    stored,
+)
+from typethon.syntax.astutil import empty_set, is_none, source_text, stands_for
 from typethon.typeck.arguments import typed_arguments
 from typethon.typeck.choices import Again
 from typethon.typeck.lineage import class_type
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import check_name
+from typethon.validate.class_shape import constant
 
 PARTIALS: dict[type[ast.expr], tuple[type, str, str]] = {
     ast.List: (ListT, "append to it", "list[int] = []"),
@@ -82,14 +96,40 @@ def unfilled(cx: FnCtxt) -> None:
         cx.current().waiting[name] = (target, literal)
 
 
+def none_type(cx: FnCtxt, target: ast.Name) -> Type | None:
+    name = cx.bindings.key(target)
+    found = dict.fromkeys(cx.given_values.get(name, []))
+    t = next(iter(found), None) if len(found) == 1 else None
+    return t if t is not None and nameable(t) and name not in cx.module.shared.values() else None
+
+
+def takes_type(cx: FnCtxt, target: ast.Name) -> bool:
+    built = cx.module.values.get(cx.bindings.key(target))
+    written = None if built is None else stands_for(built)
+    return isinstance(written, ast.Assign) and constant(written) is not None
+
+
+def untyped_none(cx: FnCtxt, target: ast.Name) -> CompileError:
+    message = f"`{target.id}` starts as None, so its type must say what else it holds"
+    t = none_type(cx, target)
+    if t is None or not takes_type(cx, target):
+        fix = help_only("write the type of that value before `| None`, as `current: int | None = None`")
+    else:
+        text = cx.errors.show(show(t if isinstance(t, OptT) else OptT(t)))
+        fix = type_fix(cx.errors, written_after(target, f": {text}"), "the type of what it holds")
+    return error_at(target, Code.MISSING_ANNOTATION, message, fix)
+
+
 def uninferred(cx: FnCtxt, target: ast.Name, literal: ast.expr) -> CompileError:
+    if is_none(literal):
+        return untyped_none(cx, target)
     message = f"cannot infer the type of `{target.id}`; {partial_hint(target, literal, False)}"
     return error_at(target, Code.MISSING_ANNOTATION, message, table_fix(cx, target))
 
 
 def table_fix(cx: FnCtxt, target: ast.Name) -> Fix | None:
     found = cx.tables.get(cx.bindings.key(target))
-    if found is None:
+    if found is None or not takes_type(cx, target):
         return None
     text = cx.errors.show(show(found))
     return type_fix(cx.errors, written_after(target, f": {text}"), "the type of what it holds")
@@ -102,9 +142,9 @@ def learn_table(cx: FnCtxt, name: str, t: Type) -> NoReturn:
 
 def awaiting(cx: FnCtxt, e: ast.Name, name: str) -> tuple[ast.Name, ast.expr] | None:
     init, func = cx.funcs.get(INIT), cx.current()
-    if init is None or func is init or not any(n.id == name for n in cx.free.get(func.node, [])):
+    if init is None or func is init or name not in init.waiting:
         return None
-    return init.waiting.get(name)
+    return init.waiting[name] if any(n.id == name for n in cx.free.get(func.node, [])) else None
 
 
 def fill(cx: FnCtxt, name: str, t: Type) -> None:

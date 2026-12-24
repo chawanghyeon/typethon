@@ -21,6 +21,6 @@ error[invalid-generic]: `Sequence[...]` is only the type of a parameter of a top
    |
 21 | def returned(xs: list[int]) -> Sequence[int]:
    |                                ^^^^^^^^^^^^^
-   = help: name the concrete type here, such as `list[int]`
+   = help: write `list[int]` (safe fix)
 
 4 errors

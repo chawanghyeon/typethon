@@ -436,3 +436,50 @@ class Words:
 def test_the_stub_declares_the_type_an_iterator_gives(tmp_path: Path) -> None:
     build_extension(NAMED_ITEMS, tmp_path)
     assert (tmp_path / "mod.pyi").read_text() == NAMED_ITEMS_STUB
+
+
+CONSTANTS = """from typing import NewType
+
+__all__ = ["LIMIT", "NAMES", "OWNER", "RATIO", "SPACES", "doubled"]
+
+UserId = NewType("UserId", int)
+LIMIT = 3
+RATIO: float = 0.5
+NAMES: tuple[str, ...] = ("a", "b")
+SPACES = frozenset((" ", "\\t"))
+OWNER = UserId(LIMIT + 4)
+HIDDEN = 1
+
+
+def doubled(n: int) -> int:
+    return n * 2
+"""
+
+CONSTANTS_STUB = """from typing import NewType
+UserId = NewType("UserId", int)
+
+
+__all__ = ["LIMIT", "NAMES", "OWNER", "RATIO", "SPACES", "doubled"]
+
+
+LIMIT: int
+RATIO: float
+NAMES: tuple[str, ...]
+SPACES: frozenset[str]
+OWNER: UserId
+
+
+def doubled(n: int) -> int: ...
+"""
+
+READ_CONSTANTS = """import mod
+
+print(mod.LIMIT, mod.RATIO, mod.NAMES, sorted(mod.SPACES), mod.OWNER, mod.doubled(4), hasattr(mod, "HIDDEN"))
+"""
+
+
+def test_a_listed_constant_is_a_value_of_the_module(tmp_path: Path) -> None:
+    build_extension(CONSTANTS, tmp_path)
+    assert (tmp_path / "mod.pyi").read_text() == CONSTANTS_STUB
+    shown = run_importing(READ_CONSTANTS, tmp_path).stdout
+    assert shown == "3 0.5 ('a', 'b') ['\\t', ' '] 7 8 False\n"

@@ -1,0 +1,85 @@
+error[missing-annotation]: parameter `size` needs a type annotation
+  --> param_types_from_more_evidence.py:10:24
+   |
+10 |     def __init__(self, size, name) -> None:
+   |                        ^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+  --> param_types_from_more_evidence.py:10:30
+   |
+10 |     def __init__(self, size, name) -> None:
+   |                              ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `size` needs a type annotation
+  --> param_types_from_more_evidence.py:14:22
+   |
+14 |     def resize(self, size) -> None:
+   |                      ^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `first` needs a type annotation
+  --> param_types_from_more_evidence.py:18:12
+   |
+18 | def spread(first, second) -> str:
+   |            ^^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `second` needs a type annotation
+  --> param_types_from_more_evidence.py:18:19
+   |
+18 | def spread(first, second) -> str:
+   |                   ^^^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `pair` needs a type annotation
+  --> param_types_from_more_evidence.py:22:16
+   |
+22 | def by_default(pair=(1, 2.5), low=-1, limit=LIMIT) -> float:
+   |                ^^^^
+   = help: write the type its calls pass: `: tuple[int, float]` (safe fix)
+
+error[missing-annotation]: parameter `low` needs a type annotation
+  --> param_types_from_more_evidence.py:22:31
+   |
+22 | def by_default(pair=(1, 2.5), low=-1, limit=LIMIT) -> float:
+   |                               ^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `limit` needs a type annotation
+  --> param_types_from_more_evidence.py:22:39
+   |
+22 | def by_default(pair=(1, 2.5), low=-1, limit=LIMIT) -> float:
+   |                                       ^^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `folder` needs a type annotation
+  --> param_types_from_more_evidence.py:26:11
+   |
+26 | def under(folder, name) -> str:
+   |           ^^^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+  --> param_types_from_more_evidence.py:26:19
+   |
+26 | def under(folder, name) -> str:
+   |                   ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `path` needs a type annotation
+  --> param_types_from_more_evidence.py:30:11
+   |
+30 | def lines(path) -> int:
+   |           ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `digits` needs a type annotation
+  --> param_types_from_more_evidence.py:35:12
+   |
+35 | def parsed(digits) -> int:
+   |            ^^^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+12 errors

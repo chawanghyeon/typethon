@@ -1,0 +1,36 @@
+error[missing-annotation]: parameter `value` needs a type annotation
+ --> param_type_by_hand.py:1:12
+  |
+1 | def called(value) -> bool:
+  |            ^^^^^
+  = help: write its type after the name, as `value: TYPE`; the body uses it in `value.upper()`
+
+error[missing-annotation]: parameter `rows` needs a type annotation
+ --> param_type_by_hand.py:5:12
+  |
+5 | def looped(rows) -> int:
+  |            ^^^^
+  = help: write its type after the name, as `rows: TYPE`; the body uses it in `for row in rows`
+
+error[missing-annotation]: parameter `left` needs a type annotation
+  --> param_type_by_hand.py:12:14
+   |
+12 | def computed(left, right=None) -> int:
+   |              ^^^^
+   = help: write its type after the name, as `left: TYPE`; the body uses it in `left + 1`
+
+error[missing-annotation]: parameter `right` needs a type annotation
+  --> param_type_by_hand.py:12:20
+   |
+12 | def computed(left, right=None) -> int:
+   |                    ^^^^^
+   = help: write its type after the name, as `right: TYPE | None`
+
+error[missing-annotation]: parameter `parts` needs a type annotation
+  --> param_type_by_hand.py:17:13
+   |
+17 | def packed(*parts, **named) -> int:
+   |             ^^^^^
+   = help: write its type after the name, as `*parts: TYPE`, the type of each value it takes
+
+5 errors

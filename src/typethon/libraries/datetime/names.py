@@ -3,11 +3,12 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.datetime.table import CONSTANTS, OWN
+from typethon.libraries.datetime.type import TZINFO
 from typethon.syntax.astutil import placed, write_as
 from typethon.syntax.imports import imports_in
 from typethon.syntax.walk import Transformer
 
-EXPORTS = frozenset((*OWN, "UTC"))
+EXPORTS = frozenset((*OWN, TZINFO.name, "UTC"))
 MODULE_PREFIX = "datetime."
 
 

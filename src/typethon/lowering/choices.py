@@ -3,7 +3,7 @@ from collections.abc import Callable
 
 from typethon.lowering.unpacking import Reads
 from typethon.syntax.astutil import is_not, loaded, placed, store_name
-from typethon.syntax.walk import Transformer, copied
+from typethon.syntax.walk import Transformer, copied, walk
 
 Tested = ast.If | ast.While | ast.IfExp | ast.Assert
 
@@ -53,10 +53,14 @@ class ChoiceRewriter(Transformer):
         return chosen
 
     def choice(self, value: ast.expr, other: ast.expr) -> ast.IfExp:
-        if self.reads.repeatable(value):
+        if self.reads.repeatable(value) and not reads_item(value):
             return ast.IfExp(value, copied(value), other)
         temp = f"$t{self.fresh()}"
         return ast.IfExp(placed(ast.NamedExpr(store_name(temp, value), value), value), loaded(temp, value), other)
+
+
+def reads_item(e: ast.expr) -> bool:
+    return any(isinstance(n, ast.Subscript) for n in walk(e))
 
 
 def is_test(e: ast.expr) -> bool:

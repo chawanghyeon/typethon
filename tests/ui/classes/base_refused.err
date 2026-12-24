@@ -1,0 +1,14 @@
+error[unsupported-syntax]: special method `__hash__` is not supported
+ --> base_refused.py:5:5
+  |
+5 |     def __hash__(self) -> int:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: leave it out, and use a tuple of the fields that tell two objects apart as the dict key or set item
+
+error[invalid-class-definition]: `Missing` is neither an exception typethon raises nor a class defined above `Alone`
+  --> base_refused.py:19:13
+   |
+19 | class Alone(Missing):
+   |             ^^^^^^^
+
+2 errors

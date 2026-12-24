@@ -19,6 +19,7 @@ from typethon.middle.types import (
     FrozenSetT,
     ListT,
     Mode,
+    NamedT,
     NewT,
     OptT,
     Prim,
@@ -58,7 +59,7 @@ from typethon.typeck.generics import call_generic, given_arguments, lent_argumen
 from typethon.typeck.inferred_params import learn_arguments
 from typethon.typeck.instance_tests import callable_call, instance_call
 from typethon.typeck.instances import class_instance, instance_named, instance_of, require_concrete, unify_type
-from typethon.typeck.iteration import iterated, next_item, throw_item
+from typethon.typeck.iteration import iterated, next_item, throw_item, unlisted
 from typethon.typeck.lineage import generic_in, method_named, stored_function
 from typethon.typeck.method_calls import base_type, invoke_static, operator_call, receive, rewrite_as, user_method
 from typethon.typeck.methods import (
@@ -86,6 +87,7 @@ from typethon.typeck.native_calls import (
 from typethon.typeck.number_methods import float_method, float_static, int_method, int_static
 from typethon.typeck.open_types import fill, fill_list, partial_kind
 from typethon.typeck.places import require_value, static_owner
+from typethon.typeck.record_methods import RECORD_METHODS, record_method
 from typethon.typeck.reductions import DEFAULTED, extreme, keyed_call, reduce_call
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.tables import as_table
@@ -245,9 +247,7 @@ def new_object(cx: FnCtxt, e: ast.Call, name: str) -> Type:
 
 def builtin_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     if name in LOOP_BUILTINS:
-        text = f"list({source_text(e)})"
-        advice = Fix(f"write `{text}` to hold the items in a list", Applicability.UNSAFE, (replaced(e, text),))
-        raise error_at(e, Code.INVALID_CALL, f"{name}(...) can only be used in a for loop", advice)
+        raise unlisted(e, f"{name}(...) can only be used in a for loop")
     if name in SPECIAL_BUILTINS:
         return SPECIAL_BUILTINS[name](cx, e)
     cx.calls[e] = Intrinsic(name)
@@ -294,6 +294,8 @@ def special_receiver(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> T
         return call_field(cx, e, f)
     if isinstance(recv, EnumT):
         return enum_method(cx, e, f, recv)
+    if isinstance(recv, NamedT) and f.attr in RECORD_METHODS:
+        return record_method(cx, e, f, recv)
     kind = distinct_of(cx, recv)
     return None if kind is None else distinct_method(cx, e, f, recv, kind)
 

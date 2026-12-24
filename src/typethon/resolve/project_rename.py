@@ -17,7 +17,8 @@ from typethon.syntax.scopes import (
     scope_table,
 )
 from typethon.validate.class_shape import constant
-from typethon.validate.syntax import calls_type_var, declares_exports, future_fix
+from typethon.validate.exports import declares_exports
+from typethon.validate.syntax import calls_type_var, future_fix
 
 DOTTED = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*")
 N = TypeVar("N", bound=ast.AST)

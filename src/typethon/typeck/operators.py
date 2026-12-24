@@ -41,7 +41,6 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import empty_set, is_none, placed, source_text, stands_for, write_as
 from typethon.typeck.annotations import signed_literal
 from typethon.typeck.any_values import type_test
-from typethon.typeck.blocks import recover
 from typethon.typeck.conditions import unnarrowed
 from typethon.typeck.constant_tests import without_test
 from typethon.typeck.distinct import distinct_comparison, distinct_operator
@@ -49,6 +48,7 @@ from typethon.typeck.exception_values import reject_exception_compare
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import operator_call, rewrite_as, taking
 from typethon.typeck.narrowing import any_held, narrow, path_key
+from typethon.typeck.never_returns import recover
 from typethon.typeck.places import is_variable_place, require_value
 from typethon.typeck.shown import one_equality, plain_class
 from typethon.typeck.state import FnCtxt
@@ -165,8 +165,15 @@ def unadvised(left: Type, right: Type) -> OpaqueRules | None:
     return next((rules for rules in held if rules.binary is not None and not rules.advice), None)
 
 
+def display_hint(e: ast.expr, expected: Type | None) -> Type | None:
+    if isinstance(e, ast.List) and isinstance(expected, VarTupleT):
+        return None
+    shown = isinstance(e, ast.BinOp | ast.Dict | ast.List | ast.Set | ast.Tuple) or empty_set(e)
+    return expected if shown and isinstance(expected, ListT | SetT | DictT) else None
+
+
 def infer_BinOp(cx: FnCtxt, e: ast.BinOp, expected: Type | None, use: Mode) -> Type:
-    left = cx.enter.expr(cx, e.left, None, Mode.READ)
+    left = cx.enter.expr(cx, e.left, display_hint(e.left, expected), Mode.READ)
     joined = distinct_operator(cx, e, left)
     if joined is not None:
         return joined
@@ -174,7 +181,8 @@ def infer_BinOp(cx: FnCtxt, e: ast.BinOp, expected: Type | None, use: Mode) -> T
     called = by_method(cx, e, method, [e.left, e.right], left)
     if called is not None:
         return called
-    right = cx.enter.expr(cx, e.right, left if isinstance(left, ListT | SetT | DictT) else None, Mode.READ)
+    hint = left if isinstance(left, ListT | SetT | DictT) else display_hint(e.right, expected)
+    right = cx.enter.expr(cx, e.right, hint, Mode.READ)
     left, right = held_value(cx, e.left, left), held_value(cx, e.right, right)
     if reflected_method(cx, e, left, right):
         return reflected_binop(cx, e, right)
@@ -488,6 +496,6 @@ def none_test(cx: FnCtxt, e: ast.Compare) -> Type:
         return BOOL
     if not isinstance(t, OptT):
         answer = isinstance(e.ops[0], ast.IsNot)
-        fix = without_test(e, answer, cx.current().node)
+        fix = without_test(cx, e, answer)
         recover(cx, error_at(e, Code.OPTIONAL_VALUE, f"this value is {show(t)} and never None", fix))
     return BOOL

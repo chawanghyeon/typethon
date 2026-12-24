@@ -1,0 +1,51 @@
+from typethon import inout
+from typing import Self
+import os
+
+LIMIT = 10
+
+
+class Store:
+    size: int
+    name: str
+
+    def __init__(self, size: int, name: str) -> None:
+        self.size = size
+        self.name = name
+
+    def resize(self: inout[Self], size: int) -> None:
+        self.size = size
+
+
+def spread(first: str, second: int) -> str:
+    return f"{first}{second}"
+
+
+def by_default(pair: tuple[int, float] = (1, 2.5), low: int = -1, limit: int = LIMIT) -> float:
+    return pair[0] + pair[1] + low + limit
+
+
+def under(folder: str, name: str) -> str:
+    return os.path.join(folder, name)
+
+
+def lines(path: str) -> int:
+    with open(path) as f:
+        return len(f.readlines())
+
+
+def parsed(digits: str) -> int:
+    return int(digits, 16)
+
+
+def handed_on(count: int) -> str:
+    return spread("n", count)
+
+
+def main() -> None:
+    pair = ("a", 1)
+    print(spread(*pair), by_default(), handed_on(2))
+
+
+if __name__ == "__main__":
+    main()

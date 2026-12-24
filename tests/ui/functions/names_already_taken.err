@@ -1,0 +1,29 @@
+error[name-conflict]: `list` is already a name
+ --> names_already_taken.py:9:20
+  |
+9 |     def pack(self, list: list[str], format: str) -> str:
+  |                    ^^^^^^^^^^^^^^^
+  = help: name it `list_` (safe fix)
+
+error[name-conflict]: `time` is already a name
+  --> names_already_taken.py:22:5
+   |
+22 |     time = 5
+   |     ^^^^
+   = help: name it `time_` (safe fix)
+
+error[name-conflict]: `str` is already a name
+  --> names_already_taken.py:28:5
+   |
+28 |     str = text.split()
+   |     ^^^
+   = help: name it `str_` (safe fix)
+
+error[name-conflict]: `str` is already a name
+  --> names_already_taken.py:32:13
+   |
+32 | def shouted(str: bytes) -> int:
+   |             ^^^^^^^^^^
+   = help: name it `str_` (unsafe fix)
+
+4 errors

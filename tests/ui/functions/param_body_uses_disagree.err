@@ -3,5 +3,6 @@ error[missing-annotation]: parameter `value` needs a type annotation
   |
 9 | def both(value) -> None:
   |          ^^^^^
+  = help: write its type after the name, as `value: TYPE`; the body uses it in `show(value)`
 
 1 error

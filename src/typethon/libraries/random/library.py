@@ -2,7 +2,7 @@ from dataclasses import replace
 
 from typethon.libraries.entries import LISTED, arg, entries, entry
 from typethon.libraries.random.era import ERA
-from typethon.libraries.random.objects import lower_random
+from typethon.libraries.random.objects import MEMBERS, lower_random
 from typethon.libraries.random.picks import lower
 from typethon.middle.library import Library, Phase, Stage, visiting
 from typethon.middle.types import BYTES, FLOAT, INT, NONE, ListT, Mode
@@ -65,5 +65,6 @@ LIBRARY = Library(
     module=True,
     derived=entries(TABLE, "system/random.h"),
     lower=lambda given: visiting(lower(given)),
+    rewritten={"random": (*MEMBERS, "choices")},
     stages=(Stage(Phase.DECORATED, lambda tree, given: lower_random(tree, given.errors)),),
 )

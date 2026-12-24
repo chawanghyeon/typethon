@@ -1,0 +1,33 @@
+error[invalid-format]: the template reads `size`, which the dict does not hold
+ --> percent_mapping_shape.py:2:33
+  |
+2 |     print("%(name)s %(size)d" % {"name": "a"})
+  |                                 ^^^^^^^^^^^^^
+
+error[invalid-format]: a template has `%(name)s` fields or plain ones, not both
+ --> percent_mapping_shape.py:6:11
+  |
+6 |     print("%(name)s %s" % values)
+  |           ^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-format]: a `%(name)s` field takes no `*`; write an f-string
+  --> percent_mapping_shape.py:10:11
+   |
+10 |     print("%(size)*d" % values)
+   |           ^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-format]: a `*` width or precision takes an int or a variable, as the template reads it more than once
+  --> percent_mapping_shape.py:14:20
+   |
+14 |     print("%*d" % (n + 1, n))
+   |                    ^^^^^
+   = help: store each argument in a variable first, or write an f-string
+
+error[invalid-format]: `%(name)s` reads a dict held in a variable, or one written out with text keys
+  --> percent_mapping_shape.py:18:24
+   |
+18 |     print("%(name)s" % dict([("name", "a")]))
+   |                        ^^^^^^^^^^^^^^^^^^^^^
+   = help: bind the dict to a name first
+
+5 errors

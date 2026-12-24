@@ -11,11 +11,13 @@ from typethon.syntax.astutil import (
     method_call,
     plain_names,
     read_names,
+    stored_places,
     string_literal,
 )
 from typethon.syntax.imports import imported_by
 from typethon.syntax.walk import walk
-from typethon.validate.syntax import annotations, declares_exports, is_main_guard
+from typethon.validate.exports import declares_exports
+from typethon.validate.syntax import annotations, is_main_guard
 
 IDENTIFIER = re.compile(r"[A-Za-z_]\w*")
 WEB_OBJECTS = {"FastAPI", "APIRouter"}
@@ -45,7 +47,7 @@ def defined_by(node: ast.stmt) -> set[str]:
         return {node.name}
     if isinstance(node, ast.Import | ast.ImportFrom):
         return {i.local for i in imported_by(node)}
-    return set(plain_names(targets_of(node)))
+    return set(plain_names(stored_places(targets_of(node))))
 
 
 def tokens(nodes: list[ast.expr]) -> set[str]:

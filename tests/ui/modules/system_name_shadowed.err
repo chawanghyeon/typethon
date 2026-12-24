@@ -3,6 +3,6 @@ error[name-conflict]: `time` is already a name
   |
 5 |     time = 5
   |     ^^^^
-  = help: choose another variable name
+  = help: name it `time_` (safe fix)
 
 1 error

@@ -146,6 +146,8 @@ class FnCtxt:
     bare_returns: dict[str, ast.Return] = field(default_factory=dict)
     passed_types: dict[Span, list[Type]] = field(default_factory=dict)
     tables: dict[str, Type] = field(default_factory=dict)
+    given_values: dict[str, list[Type | None]] = field(default_factory=dict)
+    exported: dict[str, tuple[Type, ast.expr]] = field(default_factory=dict)
     looking: set[str] = field(default_factory=set)
 
     func: Func | None = None

@@ -1,0 +1,15 @@
+error[move-out-of-borrow]: cannot move out of `held`; it borrows `items`, which the caller only lends
+ --> rebound_from_parameter.py:9:12
+  |
+9 |     return held
+  |            ^^^^
+  = help: copy it: `held.copy()` (unsafe fix)
+
+error[borrow-conflict]: `before` still borrows the value of `held` that ends here, as `held` is given a new one
+  --> rebound_from_parameter.py:17:9
+   |
+17 |         held = doubled(held)
+   |         ^^^^
+   = help: finish with `before` first and read it again after this, or copy what you need of it into a local
+
+2 errors

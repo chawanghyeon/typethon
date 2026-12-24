@@ -6,11 +6,13 @@ from typing import TypeGuard
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
     Applicability,
+    CompileError,
     Fix,
     error_at,
     help_only,
     written_after,
 )
+from typethon.middle.contracts import type_advice
 from typethon.middle.program import Enumeration, EnumTool
 from typethon.middle.special import SPECIAL
 from typethon.middle.types import Exceptions, show
@@ -34,6 +36,7 @@ from typethon.syntax.astutil import (
 )
 from typethon.syntax.walk import walk
 from typethon.validate.dataclass_shape import class_options, field_info
+from typethon.validate.special_methods import EXITS, refused_method, validate_exit
 
 
 @dataclass
@@ -56,6 +59,15 @@ def constant(node: ast.AST) -> tuple[str, Constant] | None:
     if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
         return node.target.id, Constant(node.value, final_type(node.annotation))
     return None
+
+
+def drop_object_bases(tree: ast.Module) -> None:
+    classes = [n for n in walk(tree) if isinstance(n, ast.ClassDef)]
+    if any(c.name == "object" for c in classes):
+        return
+    for node in classes:
+        if node.bases and named(node.bases[-1], ("object",)) and not node.keywords:
+            node.bases.pop()
 
 
 def changes_self(method: ast.FunctionDef) -> None:
@@ -304,7 +316,7 @@ def base_name(node: ast.ClassDef) -> str:
 
 
 def validate_exception(node: ast.ClassDef, known: Exceptions) -> None:
-    if len(node.bases) != 1 or node.keywords or not isinstance(node.bases[0], ast.Name):
+    if len(node.bases) != 1 or not isinstance(node.bases[0], ast.Name):
         raise error_at(
             node,
             Code.INVALID_CLASS_DEFINITION,
@@ -376,9 +388,24 @@ def linear_order(node: ast.ClassDef, known: dict[str, ast.ClassDef]) -> list[ast
     return [known[name] for name in order_of(node)[1:]]
 
 
+def refuse_class_arguments(node: ast.ClassDef) -> None:
+    if not node.keywords:
+        return
+    given = node.keywords[0]
+    metaclass = given.arg == "metaclass"
+    raise error_at(
+        given.value,
+        Code.INVALID_CLASS_DEFINITION,
+        "typethon has no metaclasses" if metaclass else f"`class {node.name}` takes base classes only",
+        help_only("write what it does as a function that takes the object, or as a method of a base class")
+        if metaclass
+        else help_only(f"take `{given.arg}=` out, and give the value as a constant of the class"),
+    )
+
+
 def validate_class(node: ast.ClassDef, protocol: bool = False) -> None:
     bases = [b for b in node.bases if generic_params(b) is None]
-    if node.keywords or not all(isinstance(b, ast.Name | ast.Subscript) for b in bases):
+    if not all(isinstance(b, ast.Name | ast.Subscript) for b in bases):
         raise error_at(node, Code.INVALID_CLASS_DEFINITION, "a class has base classes, as in `class Square(Shape):`")
     if len(bases) > 1 and not all(isinstance(b, ast.Name) for b in bases):
         raise error_at(
@@ -480,7 +507,7 @@ def validate_class_body(node: ast.ClassDef, init: ast.FunctionDef | None) -> Non
             continue
         if isinstance(item, ast.FunctionDef):
             compare_own_class(node.name, item)
-            validate_method(item)
+            validate_method(item, len(node.body) == 1)
             validate_post_init(node, item, init)
             continue
         if class_attribute(item) is not None:
@@ -586,7 +613,8 @@ def attributes_of(node: ast.ClassDef) -> list[tuple[int, ast.stmt, str, Constant
 
 METHOD_DECORATORS = ("staticmethod", "classmethod", "property")
 CANCELLED_EXIT = "__aexit_cancelled__"
-CONTEXT_METHODS = ("__enter__", "__exit__", "__aenter__", "__aexit__", CANCELLED_EXIT)
+CONTEXT_METHODS = ("__enter__", "__aenter__", *EXITS, CANCELLED_EXIT)
+KNOWN_METHODS = (*CONTEXT_METHODS, "__post_init__", "__aiter__", "__anext__")
 
 
 def is_context_manager(node: ast.FunctionDef) -> bool:
@@ -621,19 +649,16 @@ def merge_positional_only(node: ast.FunctionDef) -> None:
     args.posonlyargs = []
 
 
-def validate_method(node: ast.FunctionDef) -> None:
+def validate_method(node: ast.FunctionDef, alone: bool) -> None:
     merge_positional_only(node)
     if node.name == "__init__":
         validate_initializer(node)
     elif node.name in SPECIAL:
         validate_special(node)
-    elif node.name[:2] == node.name[-2:] == "__" and node.name not in (
-        *CONTEXT_METHODS,
-        "__post_init__",
-        "__aiter__",
-        "__anext__",
-    ):
-        raise error_at(node, Code.UNSUPPORTED_SYNTAX, f"special method `{node.name}` is not supported")
+    elif node.name in EXITS:
+        validate_exit(node)
+    elif node.name[:2] == node.name[-2:] == "__" and node.name not in KNOWN_METHODS:
+        raise refused_method(node, alone)
     kind = method_decorator(node)
     validate_async_method(node, kind)
     args = node.args.args
@@ -708,6 +733,13 @@ def only_type(node: ast.FunctionDef, arg: ast.arg) -> Fix | None:
     return Fix(f"write `{text}`", Applicability.SAFE, (written_after(arg, text.removeprefix(arg.arg)),))
 
 
+def untyped(node: ast.FunctionDef, arg: ast.arg, receiver: bool) -> CompileError:
+    stars = "*" if arg is node.args.vararg else "**" if arg is node.args.kwarg else ""
+    advice = type_advice(f"{stars}{arg.arg}") + (", the type of each value it takes" if stars else "")
+    fix = (only_type(node, arg) if receiver else None) or help_only(advice)
+    return error_at(arg, Code.MISSING_ANNOTATION, f"parameter `{arg.arg}` needs a type annotation", fix)
+
+
 def validate_function(node: ast.FunctionDef, receiver: bool = False, inferring: bool = False) -> None:
     merge_positional_only(node)
     seen: set[str] = set()
@@ -718,8 +750,7 @@ def validate_function(node: ast.FunctionDef, receiver: bool = False, inferring: 
         seen.add(arg.arg)
         learned = inferring and arg not in packed
         if arg.annotation is None and not (receiver and i == 0) and not learned:
-            message = f"parameter `{arg.arg}` needs a type annotation"
-            raise error_at(arg, Code.MISSING_ANNOTATION, message, only_type(node, arg) if receiver else None)
+            raise untyped(node, arg, receiver)
     for bound in [n for f in walk(node) if isinstance(f, ast.Lambda) for n in walk(f.body)]:
         if isinstance(bound, ast.NamedExpr):
             raise error_at(

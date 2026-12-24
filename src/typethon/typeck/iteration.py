@@ -1,7 +1,8 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
+from typethon.lowering.lower import items_of, loop_only
 from typethon.middle.program import DictView, FnDef, Gather, Intrinsic, LoopKind, Taken, Taking, taken_from
 from typethon.middle.types import (
     INT,
@@ -15,16 +16,28 @@ from typethon.middle.types import (
     ListT,
     Mode,
     SetT,
+    TupleT,
     Type,
     item_type,
     or_none,
+    repeated_item,
     show,
 )
-from typethon.syntax.astutil import calls_builtin, loaded, method_call, placed, source_text, store_name
+from typethon.syntax.astutil import (
+    as_list,
+    calls_builtin,
+    loaded,
+    method_call,
+    placed,
+    source_text,
+    store_name,
+)
+from typethon.syntax.comprehensions import items_written
 from typethon.typeck.annotations import given_none
 from typethon.typeck.library_objects import held_by_library, held_items
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import base_type, operator_call
+from typethon.typeck.places import reads_of
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.tables import as_table
 
@@ -42,7 +55,20 @@ def looped_argument(cx: FnCtxt, e: ast.Call, t: Type, mode: Gather) -> ast.Gener
 
 
 def loopable(cx: FnCtxt, t: Type) -> bool:
-    return item_type(t) is not None or method_named(cx, t, "__iter__") is not None
+    held = item_type(t) is not None or repeated_item(t) is not None or type(t) is IterT
+    return held or method_named(cx, t, "__iter__") is not None
+
+
+def reading_use(source: ast.expr, t: Type) -> Mode:
+    if not isinstance(t, IterT):
+        return Mode.READ
+    return Mode.INOUT if isinstance(source, ast.Name) else Mode.OWN
+
+
+def unlisted(e: ast.Call, message: str) -> CompileError:
+    text = f"list({source_text(e)})"
+    advice = Fix(f"write `{text}` to hold the items in a list", Applicability.UNSAFE, (replaced(e, text),))
+    return error_at(e, Code.INVALID_CALL, message, advice)
 
 
 def comprehension_over(
@@ -68,6 +94,21 @@ def listed_over(cx: FnCtxt, source: ast.expr, t: Type, name: str) -> ast.ListCom
     return placed(ast.ListComp(item, [loop]), source)
 
 
+def listed_argument(cx: FnCtxt, source: ast.expr, name: str) -> ast.expr:
+    if isinstance(source, ast.Tuple) and source.elts:
+        return as_list(source)
+    if loop_only(source):
+        by = Taken(source, name, source_text(source), Taking.HANDS_OUT)
+        return items_of(source, cx.fresh, cx.taken, by)
+    return items_written(source)
+
+
+def items_listed(cx: FnCtxt, it: ast.expr, t: TupleT) -> ast.List:
+    reads = reads_of(cx, it, len(t.elems))
+    items = [ast.Subscript(read, placed(ast.Constant(k), it), ast.Load()) for k, read in enumerate(reads)]
+    return placed(ast.List([placed(item, it) for item in items], ast.Load()), it)
+
+
 def counted_over(cx: FnCtxt, it: ast.expr) -> tuple[Kind, Type, LoopKind, DictView | None] | None:
     if isinstance(it, ast.Name) and it.id in cx.enums:
         return Kind.LOCAL, EnumT(it.id), LoopKind.MEMBERS, None
@@ -88,6 +129,10 @@ def iterated_object(cx: FnCtxt, it: ast.expr) -> Type:
         vars(it)["iterated_by"] = held
         return iterated(cx, held)
     t = iterated(cx, it)
+    if isinstance(t, TupleT) and repeated_item(t) is not None:
+        listed = items_listed(cx, it, t)
+        vars(it)["iterated_by"] = listed
+        return cx.enter.expr(cx, listed, None, Mode.READ)
     if method_named(cx, t, "__iter__") is None:
         return t
     call, made = operator_call(cx, it, "__iter__", [it], t)
@@ -128,7 +173,7 @@ def element_loop(
             Code.INVALID_ASSIGNMENT,
             f"`{rest.text}` takes the rest of a list, a `tuple[T, ...]` or a str, "
             f"and a {show(t)} has a type for each of its items",
-            help_only(f"index the items, like `{rest.source}[0]`, or hold them in a list"),
+            help_only("give each item a name of its own, or hold the items in a list"),
         )
     raise error_at(
         it,
@@ -146,12 +191,6 @@ def iterated(cx: FnCtxt, it: ast.expr) -> Type:
     if isinstance(t, IterT):
         cx.uses[it] = reading_use(it, t)
     return t
-
-
-def reading_use(it: ast.expr, t: Type) -> Mode:
-    if not isinstance(t, IterT):
-        return Mode.READ
-    return Mode.INOUT if isinstance(it, ast.Name) else Mode.OWN
 
 
 def next_item(cx: FnCtxt, e: ast.Call) -> Type:

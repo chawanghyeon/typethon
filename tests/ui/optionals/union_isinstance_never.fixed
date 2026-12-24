@@ -1,0 +1,15 @@
+def describe(x: int | str) -> str:
+    return "other"
+
+
+def plain(x: int) -> str:
+    return "int"
+    return "other"
+
+
+def main() -> None:
+    print(describe(1), plain(2))
+
+
+if __name__ == "__main__":
+    main()

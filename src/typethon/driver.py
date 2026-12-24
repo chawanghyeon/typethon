@@ -58,6 +58,8 @@ from typethon.syntax.astutil import CoroutineNodes, definition_names
 from typethon.syntax.contracts import take_result_contracts
 from typethon.syntax.walk import walk
 from typethon.typeck.check import check_types
+from typethon.validate.class_shape import drop_object_bases
+from typethon.validate.exports import check_listed_names
 from typethon.validate.function_rules import check_function_rules, check_global_order
 from typethon.validate.syntax import validate
 
@@ -130,6 +132,7 @@ def expand(tree: ast.Module, given: Expansion) -> None:
 def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool, modes: Modes) -> Program:
     tree, given = joined.tree, Expansion(errors, LIBRARIES, executable, joined.renames)
     take_result_contracts(tree)
+    drop_object_bases(tree)
     expand(tree, given)
     serving = LIBRARIES.starter(given.kept) is not None
     module = validate(tree, errors, LIBRARIES, executable, serving)
@@ -173,6 +176,8 @@ def front_end(project: Project, errors: Diagnostics, modes: Modes | None = None)
         written = definition_names(walk(joined.tree))
         try:
             check_global_order(joined.tree, errors)
+            if project.executable:
+                check_listed_names(joined.tree, joined.modules, errors)
             prog = stages(joined, items.gone(dropped), errors, project.executable, modes)
             prog.written = written
             errors.forget(items.follow_ups(errors.localized(), dropped))

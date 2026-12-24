@@ -1,10 +1,11 @@
 import ast
 from collections.abc import Callable, Container
 
-from typethon.diagnostics.errors import Diagnostics
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.syntax.astutil import defines, is_store, loaded, module_import, named, part_of, write_as
 from typethon.syntax.imports import Imported, imported_by, imports_in, is_emptied, taken_imports
-from typethon.syntax.scopes import bound_in
+from typethon.syntax.scopes import Function, names_held_in
 from typethon.syntax.walk import Transformer, walk
 
 
@@ -33,23 +34,42 @@ def reads_member(e: ast.expr, module: str, name: str) -> bool:
     return isinstance(e, ast.Attribute) and named(e.value, (module,)) and e.attr == name
 
 
+def module_named(module: str, node: ast.AST) -> ast.expr:
+    root, *parts = module.split(".")
+    owner: ast.expr = loaded(root, node)
+    for part in parts:
+        owner = part_of(owner, part, node)
+    return owner
+
+
 class Unfolding(Transformer):
-    def __init__(self, module: str, members: dict[str, str | None]) -> None:
+    def __init__(self, module: str, members: dict[str, str | None], hidden: bool = False) -> None:
         self.module = module
         self.members = members
+        self.hidden = hidden
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         if node.id not in self.members or not isinstance(node.ctx, ast.Load):
             return node
+        root = self.module.partition(".")[0]
+        if self.hidden:
+            raise error_at(
+                node,
+                Code.NAME_CONFLICT,
+                f"typethon reads `{node.id}` through its module `{root}`, which names something else here",
+                help_only(f"give the other `{root}` another name"),
+            )
         member = self.members[node.id]
-        owner = loaded(self.module, node)
+        owner = module_named(self.module, node)
         made = owner if member is None else part_of(owner, member, node)
         write_as(made, node)
         return made
 
-    def scoped(self, node: ast.AST) -> ast.AST:
-        hidden = set().union(*bound_in(node))
-        Unfolding(self.module, {n: m for n, m in self.members.items() if n not in hidden}).generic_visit(node)
+    def scoped(self, node: Function) -> ast.AST:
+        hidden = names_held_in(node)
+        covered = self.hidden or self.module.partition(".")[0] in hidden
+        members = {n: m for n, m in self.members.items() if n not in hidden}
+        Unfolding(self.module, members, covered).generic_visit(node)
         return node
 
     visit_FunctionDef = visit_AsyncFunctionDef = visit_Lambda = scoped
@@ -78,11 +98,17 @@ def taken_aliases(stmt: ast.Import | ast.ImportFrom, taken: Callable[[ast.alias]
     return wanted
 
 
+def standing_in(module: str, stmt: ast.stmt) -> ast.Import:
+    made = module_import(module.partition(".")[0], stmt)
+    write_as(made, stmt)
+    return made
+
+
 def put_module_before(tree: ast.Module, taken: list[Imported], module: str) -> None:
     statements = [i.statement for i in taken]
     body: list[ast.stmt] = []
     for stmt in tree.body:
-        body += [module_import(module, stmt)] if stmt in statements else []
+        body += [standing_in(module, stmt)] if stmt in statements else []
         body += [] if is_emptied(stmt) else [stmt]
     tree.body = body
 
@@ -95,10 +121,12 @@ def unfold_imports(tree: ast.Module, module: str, names: Container[str]) -> None
             return False
         return i.renamed if i.whole else i.name in names
 
-    taken = taken_imports(tree, reached)
+    taken, root = taken_imports(tree, reached), module.partition(".")[0]
+    others = {i.local for i in imports_in(tree) if i.bound != root}
     put_module_before(tree, taken, module)
     if taken:
-        Unfolding(module, {i.path: None if i.whole else i.name for i in taken}).visit(tree)
+        members = {i.path: None if i.whole else i.name for i in taken}
+        Unfolding(module, members, root in defined | others).visit(tree)
 
 
 def rewrites_module(

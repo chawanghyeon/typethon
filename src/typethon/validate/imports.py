@@ -1,12 +1,17 @@
 import __future__
 
 import ast
+import sys
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
     Applicability,
     CompileError,
+    Diagnostics,
     Edit,
+    FileTop,
     Fix,
     deleted_lines,
     error_at,
@@ -16,9 +21,13 @@ from typethon.diagnostics.errors import (
 )
 from typethon.middle.library import Libraries
 from typethon.middle.types import KEY_KINDS
-from typethon.syntax.imports import Imported, imported_by
+from typethon.syntax.astutil import tree_text
+from typethon.syntax.import_forms import defined_names
+from typethon.syntax.imports import Imported, imported_by, imports_in
+from typethon.syntax.scopes import names_inside
 from typethon.syntax.walk import walk
 
+NESTED_IMPORT = "an import stands at the top of the file: typethon joins the modules of a program when it compiles"
 NO_MODULE = help_only("`typethon explain unresolved-import` lists the modules it has")
 ALLOWED_IMPORTS = {
     *(("__future__", name) for name in __future__.all_feature_names),
@@ -105,7 +114,7 @@ REJECTED = {
     "orjson": OWN_JSON,
     "ujson": OWN_JSON,
 }
-CORE_MODULES = ("copy",)
+CORE_MODULES = {"copy": frozenset(("deepcopy",))}
 
 
 DEPRECATED_ALIASES = {"Dict": "dict", "List": "list", "Set": "set", "Tuple": "tuple"}
@@ -133,20 +142,30 @@ def end_line(tree: ast.Module) -> int:
     return (written[-1].end_lineno or 0) + 1 if written else 1
 
 
-def without_name(node: ast.ImportFrom, alias: ast.alias) -> Edit:
-    kept = [a.name for a in node.names if a is not alias]
-    return replaced(node, f"from typing import {', '.join(kept)}") if kept else deleted_lines(node)
+def written_import(node: ast.stmt, tree: ast.Module) -> ast.ImportFrom | None:
+    place = (node.lineno, node.col_offset)
+    return next((s for s in tree.body if isinstance(s, ast.ImportFrom) and (s.lineno, s.col_offset) == place), None)
 
 
-def moved_to_abc(node: ast.ImportFrom, alias: ast.alias) -> Fix:
-    said = f"write `from collections.abc import {alias.name}`"
-    return Fix(said, Applicability.SAFE, (without_name(node, alias),), (("collections.abc", alias.name),))
+def without_name(statement: ast.ImportFrom, name: str) -> Edit:
+    kept = [tree_text(a) for a in statement.names if a.name != name]
+    return replaced(statement, f"from typing import {', '.join(kept)}") if kept else deleted_lines(statement)
 
 
-def without_alias(node: ast.ImportFrom, alias: ast.alias, tree: ast.Module, builtin: str) -> Fix:
-    statement = without_name(node, alias)
-    uses = [replaced(n, builtin) for n in walk(tree) if isinstance(n, ast.Name) and n.id == alias.name]
-    return Fix(f"write `{builtin}[...]`", Applicability.SAFE, (statement, *uses))
+def moved_to_abc(node: ast.stmt, name: str, tree: ast.Module) -> Fix:
+    statement, needs = written_import(node, tree), (("collections.abc", name),)
+    line = f"from collections.abc import {name}"
+    edit = replaced(node, name) if statement is None else without_name(statement, name)
+    if statement is not None and any(i.whole and i.module == "collections.abc" for i in imports_in(tree)):
+        edit, needs = replace(edit, content=f"{line}\n{edit.content}"), ()
+    return Fix(f"write `{line}`", Applicability.SAFE, (edit,), needs)
+
+
+def without_alias(node: ast.stmt, name: str, tree: ast.Module) -> Fix:
+    builtin, statement = DEPRECATED_ALIASES[name], written_import(node, tree)
+    uses = [replaced(n, builtin) for n in walk(tree) if isinstance(n, ast.Name) and n.id == name]
+    edits = (replaced(node, builtin),) if statement is None else (without_name(statement, name), *uses)
+    return Fix(f"write `{builtin}[...]`", Applicability.SAFE, edits)
 
 
 def renamed_import(node: ast.stmt, alias: ast.alias) -> CompileError:
@@ -166,13 +185,17 @@ def provided_modules(libraries: Libraries) -> set[str]:
     return {*CORE_MODULES, *libraries.standing, *libraries.packages, *libraries.sources, *plain}
 
 
-def moved_name(node: ast.stmt, i: Imported, tree: ast.Module) -> CompileError | None:
+def members_provided(module: str, libraries: Libraries) -> frozenset[str]:
+    return CORE_MODULES.get(module) or libraries.provided.get(module, frozenset())
+
+
+def moved_name(node: ast.stmt, i: Imported, text: str) -> CompileError | None:
     if not isinstance(node, ast.ImportFrom) or i.module != "typing":
         return None
     if i.name in DEPRECATED_ALIASES:
-        return deprecated_alias(node, i.name, without_alias(node, i.alias, tree, DEPRECATED_ALIASES[i.name]))
+        return deprecated_alias(node, i.name, without_alias(node, i.name, ast.parse(text)))
     if ("collections.abc", i.name) in ALLOWED_IMPORTS:
-        return deprecated_alias(node, i.name, moved_to_abc(node, i.alias))
+        return deprecated_alias(node, i.name, moved_to_abc(node, i.name, ast.parse(text)))
     return None
 
 
@@ -183,18 +206,27 @@ def reason_for(module: str, name: str, libraries: Libraries) -> str | None:
     found = f"{module}.{name}"
     if (module, name) in UNSUPPORTED_IMPORTS:
         return f"typethon has no `{found}`: {UNSUPPORTED_IMPORTS[module, name]}"
-    given = {(m, n) for n, m in libraries.imports.items()} | ALLOWED_IMPORTS
-    names = [f"`{n}`" for m, n in sorted(given | lowered_imports(libraries)) if m == module]
-    return f"typethon has no `{found}`; `{module}` provides {', '.join(names)}" if names else None
+    given = {(m, n) for n, m in libraries.imports.items()} | ALLOWED_IMPORTS | lowered_imports(libraries)
+    names = {n for m, n in given if m == module} | members_provided(module, libraries)
+    if name in names:
+        return f"`{found}` is imported as `{name}`, which this program defines itself"
+    listed = ", ".join(f"`{n}`" for n in sorted(names))
+    return f"typethon has no `{found}`; `{module}` provides {listed}" if names else None
 
 
-def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module, libraries: Libraries) -> CompileError:
+def unknown_member(path: str, libraries: Libraries) -> str:
+    module, _, name = path.rpartition(".")
+    given = name in members_provided(module, libraries)
+    return (None if given else reason_for(module, name, libraries)) or f"`{path}` is not supported here"
+
+
+def unavailable_import(node: ast.Import | ast.ImportFrom, text: str, libraries: Libraries) -> CompileError:
     listed = provided_modules(libraries)
     left = [i for i in imported_by(node) if not provided_plainly(i, libraries)]
     refused = next((i for i in left if i.module not in listed), left[0])
     if refused.aliased and refused.module in listed:
         return renamed_import(node, refused.alias)
-    moved = moved_name(node, refused, tree)
+    moved = moved_name(node, refused, text)
     if moved is not None:
         return moved
     module, name = "" if refused.whole else refused.module, refused.name
@@ -202,6 +234,69 @@ def unavailable_import(node: ast.Import | ast.ImportFrom, tree: ast.Module, libr
     if reason is not None:
         return error_at(node, Code.UNRESOLVED_IMPORT, reason)
     return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no module `{module or name}`", NO_MODULE)
+
+
+def nested_imports(tree: ast.Module) -> list[tuple[ast.Import | ast.ImportFrom, list[ast.stmt]]]:
+    parts = [getattr(n, name, None) for n in walk(tree) if n is not tree for name in ("body", "orelse", "finalbody")]
+    bodies = [part for part in parts if isinstance(part, list)]
+    return [(s, body) for body in bodies for s in body if isinstance(s, ast.Import | ast.ImportFrom)]
+
+
+def stands_alone(node: ast.stmt, body: list[ast.stmt]) -> bool:
+    first, last = node.lineno, node.end_lineno or node.lineno
+    return not any(s is not node and s.lineno <= last and (s.end_lineno or s.lineno) >= first for s in body)
+
+
+Meaning = tuple[str, str, bool]
+
+
+def whole_meaning(module: str, given: str) -> Meaning:
+    root = given.partition(".")[0]
+    return (root, root if given == module else module, True)
+
+
+def meaning_of(i: Imported) -> Meaning:
+    return whole_meaning(i.module, i.path) if i.whole else (i.local, i.name, False)
+
+
+def meanings_at_top(tops: Iterable[FileTop]) -> set[Meaning]:
+    given = {whole_meaning(module, local) for top in tops for module, local in top.modules}
+    return given | {(local, name, False) for top in tops for _, name, local in top.names}
+
+
+@dataclass(frozen=True)
+class Surroundings:
+    known: set[str]
+    taken: set[str]
+    imports: set[Meaning]
+    tried: set[ast.AST]
+
+    def frees(self, i: Imported) -> bool:
+        plain = i.absolute and not i.aliased and i.name != "*" and i.module in self.known
+        others = {made for made in self.imports if made[0] == i.local} - {meaning_of(i)}
+        return plain and i.local not in self.taken and not others
+
+    def moved(self, node: ast.Import | ast.ImportFrom, body: list[ast.stmt]) -> Fix:
+        found, message = imported_by(node), "move it to the top of the file"
+        if node in self.tried or not stands_alone(node, body) or not all(map(self.frees, found)):
+            return help_only(message)
+        emptied = all(isinstance(s, ast.Import | ast.ImportFrom) for s in body)
+        edit = replaced(node, "pass") if emptied else deleted_lines(node)
+        standard = all(i.module.partition(".")[0] in sys.stdlib_module_names for i in found)
+        needs = tuple((i.module, "" if i.whole else i.name) for i in found)
+        return Fix(message, Applicability.SAFE if standard else Applicability.UNSAFE, (edit,), needs)
+
+
+def validate_nested_imports(tree: ast.Module, libraries: Libraries, errors: Diagnostics) -> None:
+    nested = nested_imports(tree)
+    if not nested:
+        return
+    nodes = list(walk(tree))
+    tried = {n for t in nodes if isinstance(t, ast.Try | ast.TryStar) for n in walk(t)}
+    imports = {meaning_of(i) for n in nodes for i in imported_by(n)} | meanings_at_top([*errors.tops.values()])
+    around = Surroundings(provided_modules(libraries), defined_names(tree) | names_inside(tree), imports, tried)
+    for node, body in nested:
+        errors.record(error_at(node, Code.INVALID_IMPORT, NESTED_IMPORT, around.moved(node, body)))
 
 
 def untyped_error(node: ast.AST, name: str, code: Code) -> CompileError:

@@ -1,4 +1,4 @@
-error[unresolved-import]: `sys.getrefcount` is not supported here
+error[unresolved-import]: typethon has no `sys.getrefcount`; `sys` provides `argv`, `exit`, `getrecursionlimit`, `maxsize`, `platform`, `stderr`, `stdin`, `stdout`
  --> sys_unsupported.py:5:11
   |
 5 |     print(sys.getrefcount([]))

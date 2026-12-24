@@ -10,13 +10,17 @@ from typethon.middle.program import Taken, Taking, taken_from
 from typethon.middle.special import BINARY, COMPARING, REFLECTED, UNARY
 from typethon.syntax.astutil import (
     assigned,
+    bool_literal,
     called,
+    calls_builtin,
     free_attribute,
     impure,
     indexed,
     loaded,
+    named,
     placed,
     read_names,
+    starred,
     store_name,
     without_names,
 )
@@ -97,6 +101,11 @@ def stored_names(target: ast.Tuple, getters: Container[str]) -> set[str]:
     return names
 
 
+def tuple_target(node: ast.Assign) -> ast.Tuple | None:
+    target = node.targets[0]
+    return target if len(node.targets) == 1 and isinstance(target, ast.Tuple) else None
+
+
 class ItemRewriter(Transformer):
     def __init__(self, fresh: Callable[[], str], taken: dict[str, Taken], reads: Reads) -> None:
         self.fresh = fresh
@@ -106,8 +115,8 @@ class ItemRewriter(Transformer):
 
 class StarRewriter(ItemRewriter):
     def visit_Assign(self, node: ast.Assign) -> ast.stmt | list[ast.stmt]:
-        target = node.targets[0]
-        if len(node.targets) != 1 or not isinstance(target, ast.Tuple):
+        target = tuple_target(node)
+        if target is None:
             return node
         stars = [k for k, t in enumerate(target.elts) if isinstance(t, ast.Starred)]
         if not stars:
@@ -185,8 +194,12 @@ class NestedTargets(Transformer):
         return out
 
     def visit_Assign(self, node: ast.Assign) -> ast.stmt | list[ast.stmt]:
-        target = node.targets[0]
-        if len(node.targets) != 1 or not isinstance(target, ast.Tuple) or not has_nested(target):
+        target = tuple_target(node)
+        if target is None:
+            return node
+        if calls_builtin(node.value, "range"):
+            node.value = called("list", [node.value], node.value)
+        if not has_nested(target):
             return node
         return self.steps(target, node.value, node)
 
@@ -221,6 +234,82 @@ class NestedTargets(Transformer):
     visit_SetComp = comprehension
     visit_GeneratorExp = comprehension
     visit_DictComp = comprehension
+
+
+def strict(call: ast.Call) -> bool:
+    return any(k.arg != "strict" or bool_literal(k.value) is not False for k in call.keywords)
+
+
+def joined_call(source: ast.Call, part: ast.expr) -> ast.Call | None:
+    if not isinstance(part, ast.Call) or not named(part.func, ("zip",)) or starred(part.args):
+        return None
+    return part if named(source.func, ("enumerate",)) or not (strict(source) or strict(part)) else None
+
+
+class JoinedLoops(Transformer):
+    def __init__(self, fresh: Callable[[], str], taken: dict[str, Taken]) -> None:
+        self.fresh = fresh
+        self.taken = taken
+
+    def held(self, target: ast.expr, parts: list[ast.expr], made: list[ast.Assign]) -> list[ast.expr]:
+        names = [f"$j{self.fresh()}" for _ in parts]
+        if isinstance(target, ast.Name) and target.id in self.taken:
+            self.taken |= dict.fromkeys(names, self.taken[target.id])
+        items: list[ast.expr] = [loaded(name, part) for name, part in zip(names, parts, strict=True)]
+        made.append(placed(ast.Assign([target], placed(ast.Tuple(items, ast.Load()), target)), target))
+        return [store_name(name, target) for name in names]
+
+    def spread(self, target: ast.expr, source: ast.Call, made: list[ast.Assign]) -> list[ast.expr]:
+        counted = [source] if named(source.func, ("enumerate",)) else []
+        parts = source.args[: 1 if counted else None]
+        whole = isinstance(target, ast.Tuple) and len(target.elts) == len(counted) + len(parts)
+        if isinstance(target, ast.Tuple) and whole and not starred(target.elts):
+            targets = target.elts
+        else:
+            targets = self.held(target, [*counted, *parts], made)
+        flat = targets[: len(counted)]
+        read: list[ast.expr] = []
+        for each, part in zip(targets[len(counted) :], parts, strict=True):
+            inner = joined_call(source, part)
+            flat += [each] if inner is None else self.spread(each, inner, made)
+            read += [part] if inner is None or counted else inner.args
+        source.args[: len(parts)] = read
+        return flat
+
+    def joined(self, target: ast.expr, source: ast.expr) -> tuple[ast.Tuple, list[ast.Assign]] | None:
+        if not isinstance(source, ast.Call) or not named(source.func, ("zip", "enumerate")):
+            return None
+        plain = isinstance(target, ast.Tuple) and all(joined_call(source, part) is None for part in source.args)
+        if plain or not source.args or starred(source.args):
+            return None
+        made: list[ast.Assign] = []
+        flat = self.spread(target, source, made)
+        return placed(ast.Tuple(flat, ast.Store()), target), made[::-1]
+
+    def visit_For(self, node: ast.For) -> ast.stmt:
+        self.generic_visit(node)
+        found = self.joined(node.target, node.iter)
+        if found is not None:
+            node.target, made = found
+            node.body = [*made, *node.body]
+        return node
+
+    def generators(self, g: ast.comprehension) -> list[ast.comprehension]:
+        found = None if g.is_async else self.joined(g.target, g.iter)
+        if found is None:
+            return [g]
+        target, made = found
+        held = [ast.comprehension(s.targets[0], placed(ast.List([s.value], ast.Load()), s), [], 0) for s in made]
+        loops = [ast.comprehension(target, g.iter, [], 0), *held]
+        loops[-1].ifs = g.ifs
+        return loops
+
+    def comprehension(self, node: Comprehension) -> ast.expr:
+        self.generic_visit(node)
+        node.generators = [loop for g in node.generators for loop in self.generators(g)]
+        return node
+
+    visit_ListComp = visit_SetComp = visit_DictComp = visit_GeneratorExp = comprehension
 
 
 def part_counts(target: ast.Tuple, value: ast.expr) -> list[ast.expr]:

@@ -1,13 +1,23 @@
 import ast
 import re
 import string
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.format_spec import given_field
-from typethon.syntax.astutil import keyword_values, placed, sole_argument, starred
-from typethon.syntax.walk import Transformer
+from typethon.syntax.astutil import (
+    called,
+    int_literal,
+    keyword_values,
+    loaded,
+    placed,
+    sole_argument,
+    starred,
+    string_literal,
+)
+from typethon.syntax.walk import Transformer, copied
 
 FIELD_PATH = re.compile(r"\.([^.\[]+)|\[([^\]]+)\]")
 PRINTF = re.compile(
@@ -16,8 +26,16 @@ PRINTF = re.compile(
 )
 PRINTF_TYPES = "diouxXeEfFgGcrsa%"
 ORDER_HELP = "store each argument in a variable first, or write an f-string"
-SLOT = ast.Constant("")
 Field = Callable[[str, str, str | None], ast.FormattedValue]
+
+
+@dataclass(frozen=True)
+class Printed:
+    flags: str
+    width: ast.expr | str
+    prec: ast.expr | str | None
+    kind: str
+    value: ast.expr
 
 
 def piece(text: str, node: ast.AST) -> ast.Constant:
@@ -26,10 +44,6 @@ def piece(text: str, node: ast.AST) -> ast.Constant:
 
 def field_of(value: ast.expr, conversion: int, spec: ast.expr | None, node: ast.AST) -> ast.FormattedValue:
     return placed(ast.FormattedValue(value, conversion, spec), node)
-
-
-def shown(value: ast.expr, conversion: int, spec: str, node: ast.AST) -> ast.FormattedValue:
-    return field_of(value, conversion, placed(ast.JoinedStr([piece(spec, node)]), node) if spec else None, node)
 
 
 def joined(parts: list[ast.expr], node: ast.AST) -> ast.JoinedStr:
@@ -92,10 +106,21 @@ def field_head(name: str) -> tuple[str, bool]:
     return first, first == "" or first.isdigit()
 
 
+def read_in_order(node: ast.expr, read: list[ast.expr], given: list[ast.expr]) -> None:
+    if read != given and not all(map(pure, given)):
+        raise error_at(
+            node,
+            Code.INVALID_FORMAT,
+            "the template reads its arguments out of order, twice or not at all, "
+            "and CPython evaluates each one once before formatting",
+            help_only(ORDER_HELP),
+        )
+
+
 class FormatCall:
     def __init__(self, node: ast.Call) -> None:
         if starred(node.args) or any(k.arg is None for k in node.keywords):
-            raise error_at(node, Code.INVALID_FORMAT, "`format` takes its arguments written out, without `*` or `**`")
+            raise error_at(node, Code.INVALID_FORMAT, "`format` takes its arguments written out, or one `**name` alone")
         self.node = node
         self.keywords = keyword_values(node)
         self.auto: bool | None = None
@@ -133,23 +158,26 @@ class FormatCall:
         made = field_of(value, kind, nested_spec(self.node, spec, self.field), self.node)
         return given_field(made, len(FIELD_PATH.findall(path)))
 
-    def ordered(self) -> None:
-        given = [*self.node.args, *self.keywords.values()]
-        if self.read != given and not all(map(pure, given)):
-            raise error_at(
-                self.node,
-                Code.INVALID_FORMAT,
-                "the template reads its arguments out of order, twice or not at all, "
-                "and CPython evaluates each one once before formatting",
-                help_only(ORDER_HELP),
-            )
+
+def unpacked_mapping(node: ast.Call) -> ast.Name | None:
+    if node.args or len(node.keywords) != 1 or node.keywords[0].arg is not None:
+        return None
+    value = node.keywords[0].value
+    return value if isinstance(value, ast.Name) else None
 
 
 def format_call(node: ast.Call, text: str) -> ast.JoinedStr:
+    mapping = unpacked_mapping(node)
+    if mapping is not None:
+        return format_map_call(placed(ast.Call(node.func, [mapping], []), node), text)
     call = FormatCall(node)
     parts = template_parts(node, text, call.field)
-    call.ordered()
+    read_in_order(node, call.read, [*node.args, *call.keywords.values()])
     return joined(parts, node)
+
+
+def entry(mapping: ast.Name, key: str, node: ast.AST) -> ast.expr:
+    return placed(ast.Subscript(loaded(mapping.id, node), piece(key, node), ast.Load()), node)
 
 
 def format_map_call(node: ast.Call, text: str) -> ast.JoinedStr:
@@ -166,31 +194,99 @@ def format_map_call(node: ast.Call, text: str) -> ast.JoinedStr:
         first, positional = field_head(name)
         if positional:
             raise error_at(node, Code.INVALID_FORMAT, "Format string contains positional fields")
-        kind, held = conversion_of(node, conversion), placed(ast.Name(mapping.id, ast.Load()), node)
-        key = placed(ast.Subscript(held, piece(first, node), ast.Load()), node)
-        value = field_path(key, name[len(first) :], node)
+        kind = conversion_of(node, conversion)
+        value = field_path(entry(mapping, first, node), name[len(first) :], node)
         return field_of(value, kind, nested_spec(node, spec, field), node)
 
     return joined(template_parts(node, text, field), node)
 
 
-def printf_spec(m: re.Match[str], node: ast.AST) -> tuple[int, str]:
-    flags, width, prec, kind = m["flags"], m["width"] or "", m["prec"], m["type"]
-    if m["key"] is not None or "*" in (width, prec):
-        raise error_at(node, Code.INVALID_FORMAT, "`%` takes neither `%(name)s` nor a `*` width; write an f-string")
+def below_zero(size: ast.expr, then: str, other: str, node: ast.AST) -> ast.expr:
+    if then == other:
+        return piece(then, node)
+    test = placed(ast.Compare(copied(size), [ast.Lt()], [placed(ast.Constant(0), node)]), node)
+    return field_of(placed(ast.IfExp(test, piece(then, node), piece(other, node)), node), -1, None, node)
+
+
+def precision_parts(field: Printed, node: ast.AST) -> list[ast.expr]:
+    if field.prec is None:
+        return []
+    if isinstance(field.prec, str):
+        return [piece(f".{field.prec or 0}", node)]
+    kept = called("max", [field.prec, placed(ast.Constant(0), node)], node)
+    return [piece(".", node), field_of(kept, -1, None, node)]
+
+
+def width_parts(field: Printed, middle: str, node: ast.AST) -> list[ast.expr]:
+    flags, width, text = field.flags, field.width, field.kind in "sr"
+    left, zero = "-" in flags, "0" in flags and "-" not in flags and not text
+    if isinstance(width, str):
+        sized = not text or width != "" or field.prec is not None
+        align = "<" if left and sized else ">" if text and sized else ""
+        return [piece(f"{align}{middle}{'0' if zero else ''}{width}", node)]
+    side = below_zero(width, "<", "<" if left else "" if zero else ">", node)
+    size = field_of(called("abs", [width], node), -1, None, node)
+    return [side, piece(middle, node), below_zero(width, "", "0" if zero else "", node), size]
+
+
+def printed(field: Printed, node: ast.AST) -> ast.FormattedValue:
+    flags, kind = field.flags, field.kind
     if kind in "ca":
         raise error_at(node, Code.INVALID_FORMAT, f"`%{kind}` is not supported; write an f-string")
-    precision = "" if prec is None else f".{prec or 0}"
-    if kind in "sr":
-        spec = ("<" if "-" in flags else ">") + width + precision if width or precision else ""
-        return ord(kind), spec
-    if kind in "diuoxX" and precision:
+    if kind in "diuoxX" and field.prec is not None:
         raise error_at(node, Code.INVALID_FORMAT, f"`%{kind}` takes no precision here; write an f-string")
-    align = "<" if "-" in flags else ""
+    text = kind in "sr"
     sign = "+" if "+" in flags else " " if " " in flags else ""
     alt = "#" if "#" in flags and kind not in "diu" else ""
-    zero = "0" if "0" in flags and not align else ""
-    return -1, f"{align}{sign}{alt}{zero}{width}{precision}{'d' if kind in 'iu' else kind}"
+    parts = [*width_parts(field, "" if text else sign + alt, node), *precision_parts(field, node)]
+    spec = joined([*parts, piece("" if text else "d" if kind in "iu" else kind, node)], node)
+    return field_of(field.value, ord(kind) if text else -1, spec if spec.values else None, node)
+
+
+def star_size(node: ast.AST, size: ast.expr) -> tuple[ast.expr | str, bool]:
+    below = isinstance(size, ast.UnaryOp) and isinstance(size.op, ast.USub)
+    count = int_literal(size.operand if isinstance(size, ast.UnaryOp) and below else size)
+    if count is not None:
+        return str(abs(count)), below or count < 0
+    if not isinstance(size, ast.Name):
+        message = "a `*` width or precision takes an int or a variable, as the template reads it more than once"
+        raise error_at(size, Code.INVALID_FORMAT, message, help_only(ORDER_HELP))
+    return size, False
+
+
+def written_field(m: re.Match[str], node: ast.AST, values: Iterator[ast.expr]) -> Printed:
+    flags: str = m["flags"]
+    width: ast.expr | str = m["width"] or ""
+    prec: ast.expr | str | None = m["prec"]
+    if width == "*":
+        width, negative = star_size(node, next(values))
+        flags += "-" if negative else ""
+    if prec == "*":
+        prec, negative = star_size(node, next(values))
+        prec = "0" if negative else prec
+    return Printed(flags, width, prec, m["type"], next(values))
+
+
+def keyed_values(node: ast.BinOp, keys: list[str | None]) -> list[ast.expr]:
+    right, named = node.right, [key for key in keys if key is not None]
+    if len(named) != len(keys):
+        raise error_at(node, Code.INVALID_FORMAT, "a template has `%(name)s` fields or plain ones, not both")
+    if isinstance(right, ast.Name):
+        return [entry(right, key, node) for key in named]
+    if not isinstance(right, ast.Dict) or None in map(literal_key, right.keys):
+        message = "`%(name)s` reads a dict held in a variable, or one written out with text keys"
+        raise error_at(right, Code.INVALID_FORMAT, message, help_only("bind the dict to a name first"))
+    given = dict(zip(map(literal_key, right.keys), right.values, strict=True))
+    missing = next((key for key in named if key not in given), None)
+    if missing is not None:
+        raise error_at(right, Code.INVALID_FORMAT, f"the template reads `{missing}`, which the dict does not hold")
+    read = [given[key] for key in named]
+    read_in_order(node, read, right.values)
+    return read
+
+
+def literal_key(key: ast.expr | None) -> str | None:
+    return None if key is None else string_literal(key)
 
 
 def printf_values(node: ast.BinOp, count: int, lone: set[ast.expr]) -> list[ast.expr]:
@@ -213,31 +309,35 @@ def printf_values(node: ast.BinOp, count: int, lone: set[ast.expr]) -> list[ast.
     return values
 
 
+def printf_match(m: re.Match[str], node: ast.AST) -> re.Match[str]:
+    if m["type"] == "":
+        raise error_at(node, Code.INVALID_FORMAT, "incomplete format")
+    if m["type"] not in PRINTF_TYPES:
+        code = ord(m["type"])
+        message = f"unsupported format character '{m['type']}' (0x{code:x}) at index {m.end() - 1}"
+        raise error_at(node, Code.INVALID_FORMAT, message)
+    if m["key"] is not None and "*" in (m["width"], m["prec"]):
+        raise error_at(node, Code.INVALID_FORMAT, "a `%(name)s` field takes no `*`; write an f-string")
+    return m
+
+
 def printf(node: ast.BinOp, text: str, lone: set[ast.expr]) -> ast.JoinedStr:
-    parts: list[ast.expr] = []
-    fields: list[tuple[int, str]] = []
-    at = 0
-    for m in PRINTF.finditer(text):
-        parts.append(piece(text[at : m.start()], node))
-        at = m.end()
-        if m["type"] == "":
-            raise error_at(node, Code.INVALID_FORMAT, "incomplete format")
-        if m["type"] not in PRINTF_TYPES:
-            code = ord(m["type"])
-            message = f"unsupported format character '{m['type']}' (0x{code:x}) at index {m.end() - 1}"
-            raise error_at(node, Code.INVALID_FORMAT, message)
-        if m["type"] == "%":
-            parts.append(piece("%", node))
-            continue
-        fields.append(printf_spec(m, node))
-        parts.append(SLOT)
-    parts.append(piece(text[at:], node))
-    kinds = {m["type"] for m in PRINTF.finditer(text)}
-    built_first = isinstance(node.right, ast.Tuple) and not kinds <= set("sr%")
-    values = printf_values(node, len(fields), lone)
-    made = [shown(value, *spec, node) for value, spec in zip(values, fields, strict=True)]
+    found = [printf_match(m, node) for m in PRINTF.finditer(text)]
+    fields = [m for m in found if m["type"] != "%"]
+    if any(m["key"] is not None for m in fields):
+        values = keyed_values(node, [m["key"] for m in fields])
+    else:
+        values = printf_values(node, sum(1 + [m["width"], m["prec"]].count("*") for m in fields), lone)
+    source = iter(values)
+    made = [printed(written_field(m, node, source), node) for m in fields]
+    built_first = isinstance(node.right, ast.Tuple | ast.Dict) and any(m["type"] not in "sr" for m in fields)
     given = iter([given_field(v, 0) for v in made] if built_first else made)
-    return joined([next(given) if p is SLOT else p for p in parts], node)
+    parts: list[ast.expr] = []
+    at = 0
+    for m in found:
+        parts += [piece(text[at : m.start()], node), piece("%", node) if m["type"] == "%" else next(given)]
+        at = m.end()
+    return joined([*parts, piece(text[at:], node)], node)
 
 
 class TemplateRewriter(Transformer):

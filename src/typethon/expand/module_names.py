@@ -4,11 +4,17 @@ from functools import partial
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Diagnostics, Fix, error_at, help_only, replaced
 from typethon.middle.library import Libraries
-from typethon.syntax.astutil import dotted_name, loaded, name_import, write_as
-from typethon.syntax.import_forms import defined_names
+from typethon.syntax.astutil import dotted_name, loaded, name_import, placed, write_as
+from typethon.syntax.import_forms import defined_names, unfold_imports
 from typethon.syntax.imports import Imported, imports_in, is_emptied, table_of, taken_imports
 from typethon.syntax.scopes import Shadowing
-from typethon.validate.imports import DEPRECATED_ALIASES, deprecated_alias, importable, unavailable_import
+from typethon.validate.imports import (
+    CORE_MODULES,
+    DEPRECATED_ALIASES,
+    deprecated_alias,
+    importable,
+    unavailable_import,
+)
 
 MODULES = ("abc", "collections.abc", "dataclasses", "enum", "typing")
 Member = tuple[str, str]
@@ -23,7 +29,6 @@ def moves(i: Imported, libraries: Libraries) -> bool:
 
 class Imports:
     def __init__(self, tree: ast.Module, libraries: Libraries) -> None:
-        self.tree = tree
         self.libraries = libraries
         moved = taken_imports(tree, partial(moves, libraries=libraries))
         self.modules = table_of(i for i in moved if i.whole)
@@ -79,7 +84,7 @@ class Reads(Shadowing):
             return deprecated_alias(node, name, fix)
         if not importable(module, name, self.imports.libraries):
             stand_in = name_import(module, name, node)
-            return unavailable_import(stand_in, self.imports.tree, self.imports.libraries)
+            return unavailable_import(stand_in, self.errors.text_at(node), self.imports.libraries)
         other = name in self.imports.taken or (name in self.imports.given and not self.imports.gives(member))
         if not other and not any(name in found for found in self.hidden):
             return None
@@ -91,7 +96,16 @@ class Reads(Shadowing):
         )
 
 
+def one_module_each(stmt: ast.stmt) -> list[ast.stmt]:
+    if not isinstance(stmt, ast.Import) or len(stmt.names) == 1:
+        return [stmt]
+    return [placed(ast.Import([alias]), stmt) for alias in stmt.names]
+
+
 def expand_module_names(tree: ast.Module, errors: Diagnostics, libraries: Libraries) -> None:
+    tree.body = [part for stmt in tree.body for part in one_module_each(stmt)]
+    for module, names in {**CORE_MODULES, **libraries.written_out}.items():
+        unfold_imports(tree, module, names)
     imports = Imports(tree, libraries)
     if not imports.modules and not imports.aliases:
         return

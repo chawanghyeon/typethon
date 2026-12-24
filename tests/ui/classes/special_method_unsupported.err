@@ -3,5 +3,6 @@ error[unsupported-syntax]: special method `__hash__` is not supported
   |
 5 |     def __hash__(self) -> int:
   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: leave it out, and use a tuple of the fields that tell two objects apart as the dict key or set item
 
 1 error

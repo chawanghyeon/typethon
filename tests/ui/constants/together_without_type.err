@@ -1,0 +1,48 @@
+error[missing-annotation]: cannot infer the type of `LEFT`; append to it or annotate it like `LEFT: list[int] = []`
+ --> together_without_type.py:3:1
+  |
+3 | LEFT, RIGHT = [], {}
+  | ^^^^
+
+error[missing-annotation]: cannot infer the type of `RIGHT`; set a key or annotate it like `RIGHT: dict[str, int] = {}`
+ --> together_without_type.py:3:7
+  |
+3 | LEFT, RIGHT = [], {}
+  |       ^^^^^
+
+error[missing-annotation]: `OPEN` starts as None, so its type must say what else it holds
+ --> together_without_type.py:4:1
+  |
+4 | OPEN, CLOSE = None, None
+  | ^^^^
+  = help: write the type of that value before `| None`, as `current: int | None = None`
+
+error[missing-annotation]: `CLOSE` starts as None, so its type must say what else it holds
+ --> together_without_type.py:4:7
+  |
+4 | OPEN, CLOSE = None, None
+  |       ^^^^^
+  = help: write the type of that value before `| None`, as `current: int | None = None`
+
+error[missing-annotation]: `START` starts as None, so its type must say what else it holds
+ --> together_without_type.py:5:1
+  |
+5 | START = STOP = None
+  | ^^^^^
+  = help: write the type of that value before `| None`, as `current: int | None = None`
+
+error[missing-annotation]: `STOP` starts as None, so its type must say what else it holds
+ --> together_without_type.py:5:9
+  |
+5 | START = STOP = None
+  |         ^^^^
+  = help: write the type of that value before `| None`, as `current: int | None = None`
+
+error[missing-annotation]: `LIMIT` starts as None, so its type must say what else it holds
+ --> together_without_type.py:6:1
+  |
+6 | LIMIT: Final = None
+  | ^^^^^
+  = help: write the type of that value before `| None`, as `current: int | None = None`
+
+7 errors

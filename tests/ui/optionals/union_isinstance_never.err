@@ -3,13 +3,13 @@ error[invalid-argument-type]: this int | str value is never a `float`, so the te
   |
 2 |     if isinstance(x, float):
   |                   ^
-  = help: test one of `int`, `str`
+  = help: leave out `isinstance(x, float)`, which is always False (safe fix)
 
 error[invalid-argument-type]: this value is always int, so the test has one answer
  --> union_isinstance_never.py:8:19
   |
 8 |     if isinstance(x, int):
   |                   ^
-  = help: annotate the value with a union or a class that has subclasses, or remove the test
+  = help: leave out `isinstance(x, int)`, which is always True (safe fix)
 
 2 errors

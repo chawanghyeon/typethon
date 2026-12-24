@@ -1,0 +1,22 @@
+error[invalid-generic]: `Sequence[...]` is only the type of a parameter of a top-level function or a method
+ --> abstract_collection_as_field.py:7:11
+  |
+7 |     rows: Sequence[int]
+  |           ^^^^^^^^^^^^^
+  = help: write `list[int]` (safe fix)
+
+error[invalid-generic]: `Sequence[...]` is only the type of a parameter of a top-level function or a method
+  --> abstract_collection_as_field.py:11:56
+   |
+11 | def made(rows: Sequence[int]) -> tuple[dict[str, int], Sequence[int]]:
+   |                                                        ^^^^^^^^^^^^^
+   = help: write `list[int]` (safe fix)
+
+error[invalid-generic]: `Iterable[...]` is only the type of a parameter of a top-level function or a method
+  --> abstract_collection_as_field.py:15:21
+   |
+15 | def flat(rows: list[Iterable[int]]) -> int:
+   |                     ^^^^^^^^^^^^^
+   = help: write `list[int]` (safe fix)
+
+3 errors

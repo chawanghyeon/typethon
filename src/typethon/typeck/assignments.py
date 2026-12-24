@@ -48,7 +48,15 @@ from typethon.typeck.conditions import each_branch
 from typethon.typeck.exception_values import names_owner
 from typethon.typeck.instance_tests import read_as
 from typethon.typeck.narrowing import is_opened, kill_paths, path_key
-from typethon.typeck.open_types import fill_by_assignment, fill_dict, loosen, partial_kind, starts_partial, stored_value
+from typethon.typeck.open_types import (
+    awaiting,
+    fill_by_assignment,
+    fill_dict,
+    loosen,
+    partial_kind,
+    starts_partial,
+    stored_value,
+)
 from typethon.typeck.places import (
     awaited_lender,
     called_function,
@@ -123,7 +131,15 @@ def new_type_of(cx: FnCtxt, value: ast.expr) -> Type | None:
         return None
 
 
+def note_given(cx: FnCtxt, target: ast.Name, value: ast.expr) -> None:
+    func, name = cx.current(), cx.bindings.key(target)
+    waiting = func.waiting.get(name) if func.name == INIT else awaiting(cx, target, name)
+    if waiting is not None and is_none(waiting[1]) and not is_none(value):
+        cx.given_values.setdefault(name, []).append(new_type_of(cx, value))
+
+
 def assign_name(cx: FnCtxt, target: ast.Name, value: ast.expr, annot: Type | None) -> None:
+    note_given(cx, target, value)
     var = variable(cx, target)[1] or module_value(cx, target)
     annot = annot or learned_optional(cx, target, var)
     if starts_none(cx, target, value, var, annot) or starts_partial(cx, target, value, var, annot):
@@ -171,12 +187,16 @@ def borrows_slot(cx: FnCtxt, target: ast.Name) -> bool:
 
 
 def starts_none(cx: FnCtxt, target: ast.Name, value: ast.expr, var: Var | None, annot: Type | None) -> bool:
-    func = cx.current()
+    func, name = cx.current(), cx.bindings.key(target)
     if var is not None and var.type == NONE and annot is None and not is_none(value):
         learn_optional(cx, target, value)
+    if var is None and annot is None and is_none(value) and func.name == INIT and name in cx.module.values:
+        func.waiting[name] = (target, value)
+        cx.poisoned.add(name)
+        return True
     if annot is not None or not is_none(value) or func.name == INIT or (var is not None and var.type != NONE):
         return False
-    cx.nones.setdefault(cx.bindings.key(target), value)
+    cx.nones.setdefault(name, value)
     bind_local(cx, target, var, read_as(cx, value, NONE))
     return True
 

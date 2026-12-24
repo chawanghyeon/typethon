@@ -1,0 +1,15 @@
+import tempfile
+from math import sqrt
+def scratch() -> int:
+
+    with tempfile.TemporaryDirectory() as folder:
+        return len(folder)
+
+
+def main() -> None:
+
+    print(scratch() > 0, sqrt(4.0))
+
+
+if __name__ == "__main__":
+    main()

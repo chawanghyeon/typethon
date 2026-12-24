@@ -24,12 +24,14 @@ error[missing-annotation]: parameter `prefix` needs a type annotation
    |
 17 |     def named(self, prefix, note=None):
    |                     ^^^^^^
+   = help: write its type after the name, as `prefix: TYPE`; the body uses it in `prefix + self.label`
 
 error[missing-annotation]: parameter `note` needs a type annotation
   --> missing_types.py:17:29
    |
 17 |     def named(self, prefix, note=None):
    |                             ^^^^
+   = help: write its type after the name, as `note: TYPE | None`; the body uses it in `note is None`
 
 error[missing-annotation]: function `Failed.__init__` needs a return annotation
   --> missing_types.py:24:5
@@ -43,6 +45,7 @@ error[missing-annotation]: parameter `code` needs a type annotation
    |
 24 |     def __init__(self, code):
    |                        ^^^^
+   = help: write its type after the name, as `code: TYPE`
 
 error[missing-annotation]: cannot infer the type of `stock`; set a key or annotate it like `stock: dict[str, int] = {}`
   --> missing_types.py:29:1
@@ -69,6 +72,7 @@ error[missing-annotation]: parameter `n` needs a type annotation
    |
 36 | def countdown(n):
    |               ^
+   = help: write its type after the name, as `n: TYPE`; the body uses it in `n > 0`
 
 error[missing-annotation]: parameter `code` needs a type annotation
   --> missing_types.py:42:10

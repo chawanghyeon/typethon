@@ -52,6 +52,7 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 "src/typethon/libraries/subprocess/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
 "tests/run/classes/iter_method.py" = ["UP028"]
 "tests/run/strings/format_templates.py" = ["UP031", "UP032"]
+"tests/run/strings/percent_mapping.py" = ["UP031"]
 "tests/run/strings/template_arguments_first.py" = ["UP030", "UP031", "UP032"]
 "tests/run/{functions,optionals,models}/{any,before}_*.py" = ["ANN401"]
 "tests/run/strings/format_spec_*.py" = ["UP030", "UP031", "UP032"]
@@ -847,6 +848,7 @@ type = "layers"
 exhaustive = true
 containers = ["typethon.syntax"]
 layers = [
+    "scope_renames",
     "contracts",
     "annotation_parts",
     "import_forms",
@@ -855,6 +857,7 @@ layers = [
     "compile_time",
     "arguments",
     "comprehensions",
+    "branches",
     "rebinding",
     "astutil",
     "scopes",
@@ -885,6 +888,7 @@ layers = [
     "generics",
     "methods",
     "reductions",
+    "record_methods",
     "assignments",
     "returns",
     "variants",
@@ -916,6 +920,7 @@ layers = [
     "arguments",
     "variables",
     "typed_dict_calls",
+    "param_uses",
     "constant_tests",
     "narrowing",
     "never_returns",
@@ -942,8 +947,10 @@ layers = [
     "markers",
     "module_values",
     "shared_attributes",
+    "exports",
     "class_shape",
     "dataclass_shape",
+    "special_methods",
     "nested_classes",
 ]
 

@@ -84,8 +84,7 @@ def typed(key: str, entry: Entry, site: Site, e: ast.Call, expected: Type | None
 
 
 def argument(site: Site, a: ast.expr, p: Arg, i: int, what: str) -> Type:
-    only = p.kinds[0] if len(p.kinds) == 1 and not isinstance(p.kinds[0], str) else None
-    got = site.expr(a, only, p.mode)
+    got = site.expr(a, only_type(p), p.mode)
     if not any(isinstance(got, ListT) if isinstance(k, str) else got == k for k in p.kinds):
         wanted = " or ".join("a list" if isinstance(k, str) else show(k) for k in p.kinds)
         raise error_at(a, Code.INVALID_ARGUMENT_TYPE, f"argument {i + 1} of {what} must be {wanted}, got {show(got)}")
@@ -116,6 +115,15 @@ def require_unshared(e: ast.Call, what: str, types: list[Type]) -> None:
 SYSTEM = "system/system.h"
 
 
+def only_type(a: Arg) -> Type | None:
+    kinds = [k for k in a.kinds if not isinstance(k, str)]
+    return kinds[0] if len(kinds) == len(a.kinds) == 1 else None
+
+
+def derived(key: str, entry: Entry) -> Derived:
+    return Derived(partial(written, entry), partial(typed, key, entry), takes=tuple(map(only_type, entry.args)))
+
+
 def entries(table: Mapping[str, Entry], *includes: str) -> dict[str, Derived]:
     given = {key: replace(entry, includes=(SYSTEM, *includes, *entry.includes)) for key, entry in table.items()}
-    return {key: Derived(partial(written, entry), partial(typed, key, entry)) for key, entry in given.items()}
+    return {key: derived(key, entry) for key, entry in given.items()}

@@ -1,0 +1,8 @@
+error[invalid-assignment]: cannot assign file to `f` of type bfile
+ --> loop_variable_of_two_types.py:8:10
+  |
+8 |     with open(path) as f:
+  |          ^^^^^^^^^^
+  = help: a variable keeps one type; name the new value `f_file` (safe fix)
+
+1 error

@@ -1,0 +1,27 @@
+error[invalid-return-type]: `Reader.first` can reach its end without returning a value
+ --> inherit_error_once.py:5:5
+  |
+5 |     def first(self) -> int:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-return-type]: `Reader.second` must return int, got str
+  --> inherit_error_once.py:10:9
+   |
+10 |         return self.text
+   |         ^^^^^^^^^^^^^^^^
+
+error[missing-annotation]: function `Reader.third` needs a return annotation
+  --> inherit_error_once.py:12:5
+   |
+12 |     def third(self):
+   |     ^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> str` (safe fix)
+
+error[missing-annotation]: parameter `text` needs a type annotation
+  --> inherit_error_once.py:15:22
+   |
+15 |     def fourth(self, text) -> int:
+   |                      ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+4 errors

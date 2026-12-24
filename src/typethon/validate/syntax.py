@@ -38,13 +38,13 @@ from typethon.syntax.astutil import (
     is_docstring,
     is_none,
     is_store,
-    listed_items,
     named,
     named_base,
     order_of,
     placed,
     plain_names,
     source_text,
+    stands_for,
     stores_part,
     string_literal,
     takes_type_variables,
@@ -52,6 +52,7 @@ from typethon.syntax.astutil import (
     type_names,
     unquoted,
 )
+from typethon.syntax.imports import imported_by
 from typethon.syntax.scopes import Comprehension, global_names
 from typethon.syntax.walk import Transformer, walk
 from typethon.validate.class_shape import (
@@ -69,6 +70,7 @@ from typethon.validate.class_shape import (
     is_type_form,
     methods_of,
     new_type_call,
+    refuse_class_arguments,
     type_annotations,
     validate_class,
     validate_enum,
@@ -80,6 +82,7 @@ from typethon.validate.class_shape import (
 from typethon.validate.dataclass_shape import is_field_call
 from typethon.validate.entry_guard import GUARD, is_main_guard, run_target, validate_guards
 from typethon.validate.exception_classes import Thrown, lower_exception_classes
+from typethon.validate.exports import declares_exports, export_names, validate_exports
 from typethon.validate.generator_types import (
     GeneratorTypes,
     validate_generator,
@@ -93,9 +96,19 @@ from typethon.validate.imports import (
     imported,
     is_allowed_import,
     unavailable_import,
+    validate_nested_imports,
 )
 from typethon.validate.markers import Markers, erase_markers, protocol_misuse, protocol_parameters
-from typethon.validate.module_values import builds_at_start, declare_value, module_value_function, validate_order
+from typethon.validate.module_values import (
+    LITERAL_PARTS,
+    builds_at_start,
+    built_names,
+    declare_value,
+    folded,
+    module_value_function,
+    separate_targets,
+    validate_order,
+)
 from typethon.validate.shared_attributes import Shared, settle_classes
 
 if sys.version_info >= (3, 12):
@@ -143,7 +156,7 @@ BYTEARRAY = "`bytearray` is not supported: a buffer that changes in place would 
 FUTURE_HELP = "add `from __future__ import annotations`, so CPython does not evaluate annotations"
 TOP_LEVEL_SHAPE = (
     "the top level holds def, class, imports, `NAME = value`, statements that run when the module loads"
-    f" and the {GUARD}; a tuple or chained assignment names no module value"
+    f" and the {GUARD}"
 )
 
 
@@ -164,7 +177,6 @@ CONSTANT_OPERATORS: dict[type[ast.AST], Callable[..., object]] = {
     ast.Invert: operator.invert,
     ast.Not: operator.not_,
 }
-LITERAL_PARTS = (ast.Constant, ast.UnaryOp, ast.BinOp, ast.Tuple, ast.Load)
 CONSTANT_PARTS = (*LITERAL_PARTS, ast.Name, *CONSTANT_OPERATORS)
 
 
@@ -178,6 +190,7 @@ class Module:
     rebound: set[str] = field(default_factory=set)
     guard: bool = False
     imported: set[str] = field(default_factory=set)
+    module_names: set[str] = field(default_factory=set)
     brought: frozenset[str] = frozenset()
     exports: list[str] | None = None
     exceptions: list[ast.ClassDef] = field(default_factory=list)
@@ -201,6 +214,7 @@ class Module:
     makers: dict[str, str] = field(default_factory=dict)
     called: set[str] = field(default_factory=set)
     typed_dicts: dict[str, TypedDecl] = field(default_factory=dict)
+    refused: set[str] = field(default_factory=set)
 
     def bases(self) -> Exceptions:
         own = {node.name: base_name(node) for node in self.exceptions} | self.thrown.bases
@@ -302,11 +316,12 @@ def validate(
     )
     names: set[str] = set()
     drop_docstrings(tree)
+    separate_targets(tree)
     with errors.within():
         module.thrown = lower_exception_classes(tree, libraries.exceptions, executable)
     for position, node in enumerate(tree.body):
         with errors.within():
-            names |= top_level_item(node, module, tree, position)
+            names |= top_level_item(node, module, errors, position)
     unknown = [(path, node) for path, node in constants.used if path.partition(".")[0] not in module.imported]
     if unknown:
         path, node = unknown[0]
@@ -320,7 +335,8 @@ def validate(
     checks: list[Callable[[], object]] = [
         partial(validate_exception_names, module),
         partial(validate_async_entry, tree, module),
-        partial(validate_exports, tree, module),
+        partial(settle_exports, tree, module),
+        partial(validate_nested_imports, tree, libraries, errors),
         partial(validate_imported_names, tree, names, module),
         partial(GeneratorTypes().visit, tree),
         partial(validate_type_names, module),
@@ -382,11 +398,11 @@ def standing_modules(libraries: Libraries) -> tuple[str, ...]:
     return (*CORE_MODULES, *libraries.standing)
 
 
-def top_level_item(node: ast.stmt, module: Module, tree: ast.Module, position: int) -> set[str]:
+def top_level_item(node: ast.stmt, module: Module, errors: Diagnostics, position: int) -> set[str]:
     if isinstance(node, ast.ImportFrom) and is_allowed_import(node, module.libraries):
         return {a.name for a in node.names}
     if isinstance(node, ast.Import | ast.ImportFrom) and imported(node) not in standing_modules(module.libraries):
-        raise unavailable_import(node, tree, module.libraries)
+        raise unavailable_import(node, errors.text_at(node), module.libraries)
     if not is_main_guard(node):
         top_level(node, module, position)
     return set()
@@ -435,18 +451,26 @@ def top_level(node: ast.stmt, module: Module, position: int) -> None:
     elif named is not None:
         validate_constant(node, named[0], named[1], module)
     elif isinstance(node, ast.ClassDef):
-        top_class(node, module)
+        declare_class(node, module)
     elif isinstance(node, ast.FunctionDef):
         validate_plain_function(node)
         module.funcs.append(node)
     elif imported(node) in standing_modules(module.libraries):
         module.imported.add(str(imported(node)))
+        module.module_names |= {i.local for i in imported_by(stands_for(node))}
     else:
         top_level_statement(node, module, position)
 
 
+def declare_several(node: ast.Assign, module: Module) -> None:
+    for name in built_names(node):
+        declare_value(node, name, Constant(node.value, None), module.constants, module.values)
+
+
 def top_level_statement(node: ast.stmt, module: Module, position: int) -> None:
-    if not is_setup(node):
+    if isinstance(node, ast.Assign) and built_names(node):
+        declare_several(node, module)
+    elif not is_setup(node):
         raise error_at(node, Code.INVALID_TOP_LEVEL, TOP_LEVEL_SHAPE)
     if not is_docstring(node):
         module.setup.append((position, node))
@@ -582,6 +606,16 @@ def bind_protocols(tree: ast.Module, module: Module, errors: Diagnostics) -> Non
             )
 
 
+def declare_class(node: ast.ClassDef, module: Module) -> None:
+    try:
+        if any(named_base(base) in module.refused for base in node.bases):
+            raise CompileError()
+        top_class(node, module)
+    except CompileError:
+        module.refused.add(node.name)
+        raise
+
+
 def top_class(node: ast.ClassDef, module: Module) -> None:
     if is_enum(node) or is_record(node):
         if node.name in module.definitions():
@@ -592,6 +626,7 @@ def top_class(node: ast.ClassDef, module: Module) -> None:
             module.records[node.name] = validate_record(node)
         return
     protocol = erase_markers(node, {c.name: c for c in module.classes}, module.markers)
+    refuse_class_arguments(node)
     if takes_type_variables(node):
         validate_generic_class(node, module)
         plain_class(node, module, protocol)
@@ -656,37 +691,11 @@ def validate_generic_class(node: ast.ClassDef, module: Module) -> None:
     module.generic_classes[node.name] = tuple(names)
 
 
-def declares_exports(node: ast.stmt) -> bool:
-    named = constant(node)
-    return named is not None and named[0] == "__all__"
-
-
-def export_names(node: ast.stmt, value: ast.expr, earlier: list[str] | None) -> list[str]:
-    if earlier is not None:
-        raise error_at(
-            node, Code.INVALID_TOP_LEVEL, "`__all__` is already set", help_only("list every exported name once")
-        )
-    items = listed_items(value)
-    names = [name for e in items if (name := string_literal(e)) is not None]
-    if len(names) != len(items):
-        raise error_at(
-            node,
-            Code.INVALID_TOP_LEVEL,
-            "`__all__` is a list of function, class and exception names as string literals",
-        )
-    return names
-
-
-def validate_exports(tree: ast.Module, module: Module) -> None:
-    declared = next((n for n in tree.body if declares_exports(n)), None)
-    defined = module.definitions() | set(module.bases())
-    for name in module.exports or []:
-        if name not in defined:
-            raise error_at(
-                declared or tree,
-                Code.INVALID_TOP_LEVEL,
-                f"`{name}` in `__all__` is not a top-level function, class or exception",
-            )
+def settle_exports(tree: ast.Module, module: Module) -> None:
+    if module.executable:
+        module.exports = None
+        return
+    validate_exports(tree, module.exports or [], {*module.definitions(), *module.bases(), *module.constants})
 
 
 def annotations(tree: ast.AST) -> list[ast.expr]:
@@ -819,6 +828,8 @@ def held_constants(value: ast.expr, wrappers: Container[str]) -> list[ast.expr] 
 
 
 def builds_value(value: ast.expr, module: Module) -> bool:
+    if any(map(is_none, walk(value))):
+        return True
     items = held_constants(value, module.new_types)
     if items is not None:
         return any(builds_value(item, module) for item in items)
@@ -919,10 +930,6 @@ def collected(e: Comprehension) -> ast.expr:
     if isinstance(e, ast.DictComp):
         return placed(ast.Tuple([e.key, e.value], ast.Load()), e.key)
     return e.elt
-
-
-def folded(e: ast.expr) -> bool:
-    return all(isinstance(n, (*LITERAL_PARTS, ast.unaryop, ast.operator)) for n in walk(e))
 
 
 def frozen_displays(root: ast.AST) -> set[ast.Set]:

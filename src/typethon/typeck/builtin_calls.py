@@ -16,6 +16,7 @@ from typethon.middle.types import (
     STR,
     ClassT,
     DynT,
+    ListT,
     Mode,
     Type,
     UnionT,
@@ -29,6 +30,7 @@ from typethon.middle.types import (
 from typethon.syntax.arguments import with_defaults
 from typethon.typeck.arguments import no_keywords, typed_arguments
 from typethon.typeck.enum_calls import enum_text
+from typethon.typeck.iteration import listed_argument, listed_over, loopable
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import operator_call
 from typethon.typeck.narrowing import held_members
@@ -98,7 +100,7 @@ def typed_builtin(cx: FnCtxt, e: ast.Call, name: str) -> Type:
         if found is None:
             raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`{name}` does not take {show(left)} and {show(right)}")
         return found.result
-    t = only_argument(cx, e, name)
+    t = byte_items(cx, e) if intrinsic is Intrinsic.BYTES else only_argument(cx, e, name)
     spoken = enum_text(cx, e.args[0], t) if intrinsic is Intrinsic.STR else None
     if spoken is not None:
         e.args[0] = spoken
@@ -109,6 +111,19 @@ def typed_builtin(cx: FnCtxt, e: ast.Call, name: str) -> Type:
 def only_argument(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     [given] = typed_arguments(cx, e, [(None, Mode.READ)], f"`{name}`")
     return given
+
+
+def byte_items(cx: FnCtxt, e: ast.Call) -> Type:
+    e.args = [listed_argument(cx, a, "bytes") for a in e.args]
+    cx.pinned |= set(e.args)
+    given = only_argument(cx, e, "bytes")
+    if conversion(Intrinsic.BYTES, given) is not None or not loopable(cx, given):
+        return given
+    listed = listed_over(cx, e.args[0], given, "bytes")
+    if cx.enter.expr(cx, listed, None, Mode.READ) != ListT(INT):
+        return given
+    e.args = [listed]
+    return ListT(INT)
 
 
 def builtin_result(cx: FnCtxt, e: ast.Call, name: str, t: Type) -> Type:

@@ -3,5 +3,6 @@ error[missing-annotation]: parameter `value` needs a type annotation
   |
 1 | def show(value):
   |          ^^^^^
+  = help: write its type after the name, as `value: TYPE | None`; the body uses it in `print(value)`
 
 1 error

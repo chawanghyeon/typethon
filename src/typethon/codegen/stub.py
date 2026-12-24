@@ -98,6 +98,7 @@ def imports(prog: Program, crossing: Crossing, called: list[Func], records: list
     fields = [t for thrown in shown_thrown(prog, crossing) for t in thrown.fields.values()]
     items = [f.ret.item for f in called if isinstance(f.ret, IterT)]
     taken: list[Type] = [*(p.type for f in called for p in f.params), *(f.ret for f in called), *items]
+    held = [t for t, _ in prog.constants.values()]
     iterators = ["from collections.abc import Iterator"] if items else []
     twins = {f"from {twin.module} import {twin.name}" for _, twin in crossing.twins}
     return [
@@ -106,7 +107,7 @@ def imports(prog: Program, crossing: Crossing, called: list[Func], records: list
         *dataclass_import(prog, crossing.classes),
         *(["from typing import NamedTuple"] if records else []),
         *(["from typing import NoReturn"] if any(diverges(f.ret) for f in called) else []),
-        *refined_header([*crossing.types, *taken, *field_types(prog, crossing.classes), *fields]),
+        *refined_header([*crossing.types, *taken, *field_types(prog, crossing.classes), *fields, *held]),
     ]
 
 
@@ -127,6 +128,8 @@ def stub_source(prog: Program) -> str:
     blocks = ["\n".join(header)] if header else []
     if prog.exports is not None:
         blocks.append("__all__ = [" + ", ".join(f'"{name}"' for name in prog.exports) + "]")
+    if prog.constants:
+        blocks.append("\n".join(f"{name}: {show(t)}" for name, (t, _) in prog.constants.items()))
     blocks += exception_stubs(prog, crossing.thrown)
     blocks += [
         source

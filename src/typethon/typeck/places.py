@@ -35,6 +35,9 @@ from typethon.middle.types import (
     item_type,
     member_help,
     named_fields,
+    of_any_length,
+    parted,
+    parts_of,
     present,
     show,
     stored,
@@ -43,14 +46,17 @@ from typethon.syntax.astutil import (
     access_path,
     awaited_call,
     generic_name,
+    impure,
     int_literal,
     is_none,
+    loaded,
     method_call,
-    only_name,
     own_nodes,
+    placed,
     source_text,
+    store_name,
 )
-from typethon.typeck.arguments import typed_argument
+from typethon.typeck.arguments import read_again, typed_argument
 from typethon.typeck.choices import Again
 from typethon.typeck.distinct import distinct_of
 from typethon.typeck.lineage import getter_of, method_named, typed_decl, unbuilt
@@ -81,6 +87,7 @@ ATTRIBUTES: dict[str, Type] = {
     "code": EXIT_CODE,
 }
 OS_ATTRIBUTES = ("errno", "strerror", "filename")
+RECORD_FIELDS = "_fields"
 
 
 def is_variable_place(cx: FnCtxt, e: ast.expr) -> bool:
@@ -89,8 +96,20 @@ def is_variable_place(cx: FnCtxt, e: ast.expr) -> bool:
     return isinstance(e, ast.Name) or (isinstance(e, ast.Attribute | ast.Subscript) and place_base(cx, e) is not None)
 
 
+def settled(cx: FnCtxt, e: ast.expr) -> bool:
+    return is_variable_place(cx, e) and not impure(e)
+
+
+def reads_of(cx: FnCtxt, e: ast.expr, times: int) -> list[ast.expr]:
+    if settled(cx, e):
+        return [read_again(cx, e) for _ in range(times)]
+    local = f"$t{cx.fresh()}"
+    first = placed(ast.NamedExpr(store_name(local, e), e), e)
+    return [first, *(loaded(local, e) for _ in range(times - 1))]
+
+
 def place_base(cx: FnCtxt, e: ast.Attribute | ast.Subscript) -> Type | None:
-    if enum_named(cx, e) is not None:
+    if enum_named(cx, e) is not None or record_named(cx, e) is not None:
         return None
     base = variable_place(cx, e.value)
     if base is None or computed(cx, e, base):
@@ -108,6 +127,8 @@ def computed(cx: FnCtxt, e: ast.Attribute | ast.Subscript, base: Type) -> bool:
     if isinstance(base, OpaqueT):
         rules = base.rules
         return not rules.fields or bool(rules.attributes) or reads_property(e, base)
+    if isinstance(base, NamedT):
+        return isinstance(e, ast.Attribute) and e.attr == RECORD_FIELDS
     thrown = isinstance(e, ast.Attribute) and exception_object(cx, e, base)
     return thrown or getter_of(cx, e, base) is not None
 
@@ -295,6 +316,11 @@ def enum_named(cx: FnCtxt, e: ast.Attribute | ast.Subscript) -> Enumeration | No
     return cx.enums.get(e.value.id) if isinstance(e.value, ast.Name) else None
 
 
+def record_named(cx: FnCtxt, e: ast.Attribute | ast.Subscript) -> str | None:
+    base = e.value
+    return base.id if isinstance(base, ast.Name) and base.id in cx.record_nodes and unknown(cx, base) else None
+
+
 def slice_bounds(cx: FnCtxt, part: ast.expr, kind: str) -> None:
     bounds = [part]
     if isinstance(part, ast.Slice):
@@ -327,33 +353,42 @@ def learn_ahead(cx: FnCtxt, name: str) -> None:
     func = cx.current()
     if not isinstance(func.node, ast.FunctionDef) or name in cx.looking:
         return
-    later = [n for n in own_nodes(func.node) if isinstance(n, ast.Assign) and gives_value_to(cx, n, name)]
+    stores = [n for n in own_nodes(func.node) if isinstance(n, ast.Assign) and len(n.targets) == 1]
+    later = sorted(stores, key=lambda n: (n.lineno, n.col_offset))
     cx.looking.add(name)
     try:
-        for n in sorted(later, key=lambda n: (n.lineno, n.col_offset)):
-            learn_from(cx, n)
+        for given in [part for n in later for part in given_parts(n.targets[0], n.value)]:
+            learn_from(cx, given, name)
     finally:
         cx.looking.discard(name)
 
 
-def learn_from(cx: FnCtxt, s: ast.Assign) -> None:
+def given_parts(target: ast.expr, value: ast.expr) -> list[tuple[ast.expr, ast.expr, int | None]]:
+    if not isinstance(target, ast.Tuple):
+        return [(target, value, None)]
+    if isinstance(value, ast.Tuple) and len(value.elts) == len(target.elts):
+        return [(part, given, None) for part, given in zip(target.elts, value.elts, strict=True)]
+    return [(part, value, at) for at, part in enumerate(target.elts)]
+
+
+def learn_from(cx: FnCtxt, given: tuple[ast.expr, ast.expr, int | None], name: str) -> None:
+    target, value, at = given
+    known = isinstance(value, ast.Name | ast.Attribute | ast.Subscript | ast.Call | ast.Constant)
+    if not isinstance(target, ast.Name) or cx.bindings.key(target) != name or not known or is_none(value):
+        return
     try:
-        t = stored(cx.enter.expr(cx, s.value, None, Mode.READ), s.value)
+        t = stored(cx.enter.expr(cx, value, None, Mode.READ), value)
     except CompileError:
         return
-    remember_optional(cx, only_name(s), t)
+    found = t if at is None else part_at(t, at)
+    if found is not None:
+        remember_optional(cx, target, found)
 
 
-def gives_value_to(cx: FnCtxt, s: ast.Assign, name: str) -> bool:
-    target = s.targets[0]
-    known = isinstance(s.value, ast.Name | ast.Attribute | ast.Subscript | ast.Call | ast.Constant)
-    return (
-        len(s.targets) == 1
-        and isinstance(target, ast.Name)
-        and known
-        and cx.bindings.key(target) == name
-        and not is_none(s.value)
-    )
+def part_at(t: Type, at: int) -> Type | None:
+    if of_any_length(t):
+        return t.elem
+    return parts_of(t)[at] if parted(t) and at < len(parts_of(t)) else None
 
 
 def gathers_lent(cx: FnCtxt, value: ast.expr) -> bool:

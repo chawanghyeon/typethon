@@ -85,7 +85,7 @@ LIBRARIES = Libraries(
         *source_only("textwrap"),
         CSV,
         PATHLIB,
-        *source_only("tempfile", "shutil", "calendar", "io", "fnmatch", "glob", "getpass", "platform", "zlib"),
+        *source_only("tempfile", "shutil", "calendar", "io", "fnmatch", "glob", "getpass", "platform", "zlib", "stat"),
         GZIP,
         SUBPROCESS,
         TOMLLIB,

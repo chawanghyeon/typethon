@@ -79,6 +79,7 @@ from typethon.typeck.returns import VIEWED
 from typethon.typeck.state import FnCtxt, Narrowed
 
 DISPLAYS: dict[type, str] = {ast.List: "list", ast.Dict: "dict", ast.Set: "set", ast.Tuple: "tuple"}
+COMPREHENSIONS: dict[type, str] = {ast.ListComp: "list", ast.DictComp: "dict", ast.SetComp: "set"}
 ATOMS = ast.Name | ast.Attribute | ast.Call | ast.Subscript | ast.Constant
 
 
@@ -232,6 +233,8 @@ def infer(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"unsupported expression `{source_text(e)}`")
     if isinstance(e, ast.List | ast.Dict | ast.Set | ast.Tuple) or empty_set(e):
         expected = displayed(e, json_hint(e, expected))
+    if isinstance(e, ast.ListComp | ast.DictComp | ast.SetComp):
+        expected = member_for(COMPREHENSIONS[type(e)], expected)
     if expected is None and isinstance(e, ast.List | ast.Dict):
         return mixed_display(cx, e, lambda hint: handler(cx, e, hint, use))
     opened = opening(cx, e, expected, use)

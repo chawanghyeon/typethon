@@ -3,5 +3,6 @@ error[missing-annotation]: parameter `value` needs a type annotation
   |
 1 | def helper(value, other: int):
   |            ^^^^^
+  = help: write its type after the name, as `value: TYPE`
 
 1 error

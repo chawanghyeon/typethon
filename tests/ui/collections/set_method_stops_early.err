@@ -1,0 +1,22 @@
+error[invalid-argument-type]: `isdisjoint` stops at the first item that settles the answer, and `digits(123)` runs code for each item
+  --> set_method_stops_early.py:11:28
+   |
+11 |     return seen.isdisjoint(digits(123))
+   |                            ^^^^^^^^^^^
+   = help: write `all(x not in s for x in xs)` with the set in a variable, which stops at the same item
+
+error[invalid-argument-type]: `issuperset` stops at the first item that settles the answer, and `(x * y for x in (1, 2) for y in (3, 4))` runs code for each item
+  --> set_method_stops_early.py:15:27
+   |
+15 |     return seen.issuperset(x * y for x in (1, 2) for y in (3, 4))
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `all(x in s for x in xs)` with the set in a variable, which stops at the same item
+
+error[invalid-argument-type]: `issuperset` stops at the first item that settles the answer, and `(x + 1 for x in xs)` runs code for each item
+  --> set_method_stops_early.py:19:30
+   |
+19 |     return set(xs).issuperset(x + 1 for x in xs)
+   |                              ^^^^^^^^^^^^^^^^^^^
+   = help: write `all(x in s for x in xs)` with the set in a variable, which stops at the same item
+
+3 errors

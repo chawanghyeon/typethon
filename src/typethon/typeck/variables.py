@@ -8,6 +8,7 @@ from typethon.middle.types import PRIMS, Kind, Type
 from typethon.syntax.astutil import called_name, every_arg, source_text
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import GENERICS
+from typethon.typeck.renames import free_of_taken
 from typethon.typeck.state import FnCtxt
 from typethon.validate.imports import CORE_MODULES, IMPORTED_NAMES
 from typethon.validate.syntax import BUILTINS
@@ -136,11 +137,11 @@ def check_name(cx: FnCtxt, name: str, node: ast.AST, func: Func | None = None) -
     if named_here and not free and func is not None and func.name != INIT:
         message = f"`{name}` is assigned here, so CPython calls the variable where this function calls `{name}(...)`"
         raise error_at(node, Code.NAME_CONFLICT, message, help_only("choose another variable name"))
-    modules = cx.module.imported & cx.libraries.whole
+    modules = cx.module.module_names & cx.libraries.whole
     kinds = (cx.classes, cx.enums, cx.record_nodes, cx.type_aliases, cx.new_types, modules)
     taken = (name in cx.reserved or named_here) and not free
     if taken or any(name in kind for kind in kinds):
-        raise already_named(node, name, "variable")
+        raise already_named(node, name, "variable", free_of_taken(cx, node, name))
 
 
 def variable(cx: FnCtxt, target: ast.Name) -> tuple[Func, Var | None]:

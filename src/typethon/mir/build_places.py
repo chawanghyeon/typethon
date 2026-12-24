@@ -376,11 +376,12 @@ def looked_up(b: BodyBuilder, e: ast.expr, kind: RefKind) -> Local:
 
 
 def hold_new(b: BodyBuilder, value: ast.expr, where: Span) -> Local:
-    hidden = b.temp(type_of(b, value), value)
-    b.drop_owned(hidden, where)
-    depth = len(b.scope)
-    into(b, value, Place(hidden))
-    release_since(b, depth, hidden, where)
+    t, depth = type_of(b, value), len(b.scope)
+    hidden, made = b.temp(t, value), b.temp(t, value)
+    into(b, value, Place(made))
+    release_since(b, depth, made, where)
+    b.overwrite(Place(hidden), moved(Place(made), t), t, where)
+    b.behind.add(hidden)
     return hidden
 
 

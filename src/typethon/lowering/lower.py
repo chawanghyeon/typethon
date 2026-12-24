@@ -20,6 +20,7 @@ from typethon.lowering.patterns import ClassPatterns, Matched, MatchRewriter, ma
 from typethon.lowering.templates import TemplateRewriter
 from typethon.lowering.unpacking import (
     ItemRewriter,
+    JoinedLoops,
     NestedTargets,
     Reads,
     StarRewriter,
@@ -27,7 +28,16 @@ from typethon.lowering.unpacking import (
 )
 from typethon.middle.format_spec import wrap_field
 from typethon.middle.library import FunctionRewrite, Lowering, Twins
-from typethon.middle.program import FIELD_LOCAL, UNFINISHED, Keyed, Taken, Taking, field_local, taken_from
+from typethon.middle.program import (
+    FIELD_LOCAL,
+    SET_METHODS,
+    UNFINISHED,
+    Keyed,
+    Taken,
+    Taking,
+    field_local,
+    taken_from,
+)
 from typethon.middle.types import BUILTIN_CLASSES
 from typethon.resolve.resolve import local_names
 from typethon.syntax.astutil import (
@@ -52,7 +62,7 @@ from typethon.syntax.astutil import (
     whole,
     write_as,
 )
-from typethon.syntax.comprehensions import each_of
+from typethon.syntax.comprehensions import each_of, items_written
 from typethon.syntax.scopes import Comprehension
 from typethon.syntax.substitution import renamed
 from typethon.syntax.walk import Transformer, copied, walk
@@ -76,6 +86,7 @@ KEY_CONSUMERS = ("list", "tuple", "sorted", "set", "frozenset")
 SHARED_DISPLAYS = (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp)
 MAPPED = ("map", "filter")
 READS_ITEMS = (*CONSUMERS, "list", "tuple", "dict")
+READING_METHODS = ("join", "extend", *SET_METHODS)
 
 
 def consumed(node: ast.Call) -> Taking:
@@ -151,7 +162,8 @@ def bound_names(
 
 def items_of(source: ast.expr, fresh: Callable[[], str], taken: dict[str, Taken], by: Taken) -> ast.ListComp:
     generator, loads = bound_names(source, width(source), fresh, taken, by)
-    return placed(ast.ListComp(whole(loads, source), [generator]), source)
+    loops = JoinedLoops(fresh, taken).generators(generator)
+    return placed(ast.ListComp(whole(loads, source), loops), source)
 
 
 def entries_of(source: ast.expr, fresh: Callable[[], str], taken: dict[str, Taken], by: Taken) -> ast.DictComp:
@@ -162,7 +174,7 @@ def entries_of(source: ast.expr, fresh: Callable[[], str], taken: dict[str, Take
         generator, (key, value) = bound_names(pair, 2, fresh, taken, by)
         return ast.DictComp(key, value, [*source.generators, generator])
     generator, (key, value) = bound_names(source, 2, fresh, taken, by)
-    return ast.DictComp(key, value, [generator])
+    return ast.DictComp(key, value, JoinedLoops(fresh, taken).generators(generator))
 
 
 class ChainRewriter(Transformer):
@@ -225,11 +237,15 @@ class MapRewriter(Transformer):
         loop = ast.comprehension(store_name(param, call), source, [body] if picks else [], 0)
         return placed(ast.GeneratorExp(loaded(param, call) if picks else body, [loop]), call)
 
+    def generated(self, e: ast.expr) -> ast.expr:
+        call = self.mapped(e)
+        return e if call is None else self.generator(call)
+
     def visit_Call(self, node: ast.Call) -> ast.expr:
-        reads = named(node.func, READS_ITEMS) or is_method(node, "join")
-        call = self.mapped(node.args[0]) if reads and node.args else None
-        if call is not None:
-            node.args[0] = self.generator(call)
+        if isinstance(node.func, ast.Attribute) and node.func.attr in READING_METHODS:
+            node.args = [self.generated(a) for a in node.args]
+        elif node.args and (named(node.func, READS_ITEMS) or is_fromkeys(node)):
+            node.args[0] = self.generated(node.args[0])
         self.generic_visit(node)
         if self.mapped(node) is not None:
             raise error_at(
@@ -317,8 +333,9 @@ class IterableRewriter(ItemRewriter):
 
     def fromkeys(self, node: ast.Call, value: ast.expr) -> ast.DictComp:
         by = taken_from(node, node.args[0], Taking.READS)
-        generator, (key,) = bound_names(node.args[0], 1, self.fresh, self.taken, by)
-        return placed(ast.DictComp(key, value, [generator]), node)
+        source = items_written(node.args[0])
+        generator, (key,) = bound_names(source, 1, self.fresh, self.taken, by)
+        return placed(ast.DictComp(key, value, JoinedLoops(self.fresh, self.taken).generators(generator)), node)
 
     def visit_Tuple(self, node: ast.Tuple) -> ast.expr:
         self.generic_visit(node)
@@ -393,11 +410,9 @@ class IterableRewriter(ItemRewriter):
 
     def extended(self, node: ast.Call) -> ast.expr:
         arg = node.args[0]
-        if isinstance(arg, ast.GeneratorExp):
-            return placed(ast.ListComp(arg.elt, arg.generators), arg)
         if self.iterated(arg):
             return placed(items_of(arg, self.fresh, self.taken, taken_from(node, arg, Taking.HANDS_OUT)), arg)
-        return arg
+        return items_written(arg)
 
     def listed_items(self, node: ast.Call) -> ast.ListComp:
         arg = node.args[0]
@@ -515,6 +530,7 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
         rewrite(func, local_names(func))
     PowCalls().visit(func)
     declare_before_assignment(func)
+    JoinedLoops(fresh, lowered.taken).visit(func)
     NestedTargets(fresh).visit(func)
     lower_with(func, scope.managers, lowered.scopes, fresh)
     lower_async_loops(func, fresh)

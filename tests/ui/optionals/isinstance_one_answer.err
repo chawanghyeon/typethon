@@ -1,0 +1,85 @@
+error[invalid-argument-type]: this value is always bytes, so the test has one answer
+  --> isinstance_one_answer.py:15:23
+   |
+15 |     assert isinstance(data, bytes)
+   |                       ^^^^
+   = help: leave out `isinstance(data, bytes)`, which is always True (safe fix)
+
+error[invalid-argument-type]: this value is always list[float], so the test has one answer
+  --> isinstance_one_answer.py:16:23
+   |
+16 |     assert isinstance(rates, list) and len(data) < 100
+   |                       ^^^^^
+   = help: leave out `isinstance(rates, list)`, which is always True (safe fix)
+
+error[invalid-argument-type]: this value is always str, so the test has one answer
+  --> isinstance_one_answer.py:17:23
+   |
+17 |     if not isinstance(text, str):
+   |                       ^^^^
+   = help: leave out `isinstance(text, str)`, which is always True (safe fix)
+
+error[invalid-argument-type]: this value is always int, so the test has one answer
+  --> isinstance_one_answer.py:23:21
+   |
+23 |     elif isinstance(n, int):
+   |                     ^
+   = help: leave out `isinstance(n, int)`, which is always True (safe fix)
+
+error[invalid-argument-type]: this value is always tuple[int, int], so the test has one answer
+  --> isinstance_one_answer.py:32:19
+   |
+32 |     if isinstance(whole, str):
+   |                   ^^^^^
+   = help: leave out `isinstance(whole, str)`, which is always False (safe fix)
+
+error[invalid-argument-type]: this value is always dict[str, int], so the test has one answer
+  --> isinstance_one_answer.py:34:19
+   |
+34 |     if isinstance(names, dict) or count > 3:
+   |                   ^^^^^
+   = help: leave out `isinstance(names, dict)`, which is always True (safe fix)
+
+error[invalid-argument-type]: this value is always float, so the test has one answer
+  --> isinstance_one_answer.py:40:19
+   |
+40 |     if isinstance(x, int):
+   |                   ^
+   = help: leave out `isinstance(x, int)`, which is always False (unsafe fix)
+
+error[invalid-argument-type]: every `Shape` is a `Shape`, so the test is always True
+  --> isinstance_one_answer.py:46:37
+   |
+46 |     return shape.name if isinstance(shape, Shape) else "none"
+   |                                     ^^^^^
+   = help: leave out `isinstance(shape, Shape)`, which is always True (safe fix)
+
+error[invalid-argument-type]: this value is always bool, so the test has one answer
+  --> isinstance_one_answer.py:51:23
+   |
+51 |     assert isinstance(first, bool)  # noqa: E702
+   |                       ^^^^^
+   = help: leave out `isinstance(first, bool)`, which is always True (safe fix)
+
+error[invalid-argument-type]: this value is always str, so the test has one answer
+  --> isinstance_one_answer.py:53:33
+   |
+53 |     kept = first and isinstance(text, str)
+   |                                 ^^^^
+   = help: write `True` for `isinstance(text, str)`, which is always True (safe fix)
+
+error[invalid-argument-type]: this value is always set[str], so the test has one answer
+  --> isinstance_one_answer.py:58:32
+   |
+58 |     return kept or (isinstance(names, set) and (first if kept else len(names) > 1))
+   |                                ^^^^^
+   = help: leave out `isinstance(names, set)`, which is always True (safe fix)
+
+error[invalid-argument-type]: this value is always Shape, so the test has one answer
+  --> isinstance_one_answer.py:68:22
+   |
+68 |     print(isinstance(plain, Circle), plain.name)
+   |                      ^^^^^
+   = help: write `False` for `isinstance(plain, Circle)`, which is always False (safe fix)
+
+12 errors

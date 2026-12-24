@@ -1,0 +1,8 @@
+error[forward-reference]: `FIRST` is defined below this statement, but CPython runs it when the module loads
+ --> together_read_early.py:5:1
+  |
+5 | FIRST, SECOND = 3, doubled()
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: define `FIRST` above it
+
+1 error

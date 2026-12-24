@@ -6,6 +6,7 @@ import sys
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from itertools import takewhile
 from pathlib import Path
 
 from typethon.diagnostics.codes import Code
@@ -26,18 +27,17 @@ from typethon.middle.library import Libraries
 from typethon.resolve.project_rename import Binding, Names, Renamer, Unit
 from typethon.syntax.astutil import assigned_names, keep_written, placed
 from typethon.syntax.import_forms import module_reads
-from typethon.syntax.imports import Imported, imported_by, imports_in
+from typethon.syntax.imports import Imported, imported_by
 from typethon.syntax.scopes import bound_in, names_inside
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import constant, members
+from typethon.validate.exports import declares_exports, export_names
 from typethon.validate.generator_types import validate_generator
 from typethon.validate.imports import CORE_MODULES
 from typethon.validate.syntax import (
     annotations,
     check_context_imports,
     check_imported_names,
-    declares_exports,
-    export_names,
     import_line,
     is_main_guard,
     validate_annotation_order,
@@ -99,15 +99,25 @@ class Location:
 class Joined:
     tree: ast.Module
     renames: dict[str, str] = field(default_factory=dict)
+    modules: frozenset[str] = frozenset()
+
+
+def reads_name(node: ast.AST) -> bool:
+    return any(isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) for n in walk(node))
+
+
+def opening(tree: ast.Module) -> list[ast.stmt]:
+    return list(takewhile(lambda s: not reads_name(s), tree.body))
 
 
 def file_top(tree: ast.Module, text: str) -> FileTop:
-    found = [i for i in imports_in(tree) if i.absolute]
-    names = tuple((i.name, i.local) for i in found if not i.whole)
+    first = opening(tree)
+    found = [i for s in first for i in imported_by(s) if i.absolute]
+    names = tuple((i.module, i.name, i.local) for i in found if not i.whole)
     modules = tuple((i.module, i.alias.asname or i.module) for i in found if i.whole)
     lists = tuple(
         (s.module, end.end_lineno or end.lineno, end.end_col_offset or 0)
-        for s in tree.body
+        for s in first
         if isinstance(s, ast.ImportFrom) and s.module and not s.level and (end := s.names[-1]).name != "*"
     )
     return FileTop(import_line(tree), names, modules, text, lists)
@@ -585,7 +595,8 @@ class Loader:
             for part in walk(node):
                 if part._attributes:
                     vars(part)["rank"] = rank
-        return Joined(ast.Module(statements, []), renames)
+        modules = frozenset(name for name, bound in root.namespace.items() if bound.name is None)
+        return Joined(ast.Module(statements, []), renames, modules)
 
     def run(self, root: Unit) -> Joined:
         self.track(root)

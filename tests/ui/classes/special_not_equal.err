@@ -1,0 +1,8 @@
+error[unsupported-syntax]: special method `__ne__` is not supported
+ --> special_not_equal.py:8:5
+  |
+8 |     def __ne__(self, other: "Version") -> bool:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: leave it out: `!=` is `==` turned around, as in CPython (safe fix)
+
+1 error

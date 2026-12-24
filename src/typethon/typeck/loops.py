@@ -1,17 +1,19 @@
 import ast
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.middle.program import DictView, ForLoop, LoopKind, Taken, Taking
 from typethon.middle.types import (
     INT,
+    NONE,
     AsyncIterT,
     DictT,
     IterT,
     Kind,
     ListT,
     Mode,
+    OptT,
     SetT,
     Type,
     immutable,
@@ -22,13 +24,34 @@ from typethon.middle.types import (
     shares,
     show,
 )
-from typethon.syntax.astutil import call_args, calls_builtin, is_constant
-from typethon.typeck.blocks import block, check_loop, poison, recover
+from typethon.syntax.astutil import (
+    call_args,
+    calls_builtin,
+    is_constant,
+    listed_items,
+    loaded,
+    named,
+    placed,
+    source_text,
+    store_name,
+    write_as,
+)
+from typethon.typeck.blocks import block, check_loop, poison
 from typethon.typeck.displays import list_literal
 from typethon.typeck.expressions import expr
-from typethon.typeck.iteration import DICT_VIEWS, counted_over, dict_view, dict_view_loop, element_loop, iterated_object
+from typethon.typeck.iteration import (
+    DICT_VIEWS,
+    counted_over,
+    dict_view,
+    dict_view_loop,
+    element_loop,
+    iterated_object,
+    unlisted,
+)
 from typethon.typeck.library_objects import looping_keys
+from typethon.typeck.never_returns import recover
 from typethon.typeck.places import called_function
+from typethon.typeck.renames import named_by_type
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import declare, variable
 
@@ -61,6 +84,23 @@ def iterator_of(it: ast.expr) -> ast.expr:
     return vars(it).get("iterated_by", it)
 
 
+def may_be_none(cx: FnCtxt, target: ast.expr) -> bool:
+    var = variable(cx, target)[1] if isinstance(target, ast.Name) else None
+    return var is not None and var.kind is not Kind.LOOP and (var.type == NONE or isinstance(var.type, OptT))
+
+
+def assign_optionals(cx: FnCtxt, s: ast.For) -> None:
+    parts = listed_items(s.target)
+    for at, target in enumerate(parts):
+        if not may_be_none(cx, target):
+            continue
+        name = f"$i{cx.fresh()}"
+        parts[at] = store_name(name, target)
+        write_as(parts[at], target)
+        s.body.insert(0, placed(ast.Assign([target], loaded(name, target)), target))
+    s.target = placed(ast.Tuple(parts, ast.Store()), s.target) if isinstance(s.target, ast.Tuple) else parts[0]
+
+
 def stmt_For(cx: FnCtxt, s: ast.For) -> None:
     try:
         heading(cx, s)
@@ -77,6 +117,7 @@ def stmt_For(cx: FnCtxt, s: ast.For) -> None:
 
 
 def heading(cx: FnCtxt, s: ast.For) -> None:
+    assign_optionals(cx, s)
     if isinstance(s.target, ast.Tuple):
         tuple_loop(cx, s, s.target)
     elif isinstance(s.target, ast.Name):
@@ -99,7 +140,8 @@ def loop_var(cx: FnCtxt, target: ast.expr, kind: Kind, elem: Type) -> None:
         declare(cx, func, target, kind, elem)
     elif var.kind != kind or var.type != elem:
         known = f"`{target.id}` is already a {var.kind.value} of type {show(var.type)}"
-        raise error_at(target, Code.NAME_CONFLICT, f"{known}", help_only("give this loop another variable name"))
+        fix = named_by_type(cx, target, elem, help_only("give this loop another variable name"))
+        raise error_at(target, Code.NAME_CONFLICT, f"{known}", fix)
     cx.types[target] = elem
 
 
@@ -163,10 +205,14 @@ def enumerate_elements(cx: FnCtxt, it: ast.Call, rest: Taken | None) -> Unpacked
     args = call_args(it)
     if not 1 <= len(args) <= 2 or len(it.args) < 1 or any(kw.arg != "start" for kw in it.keywords):
         raise error_at(it, Code.INVALID_ARGUMENTS, "`enumerate` takes an iterable and an optional int start")
-    part, kind, elem = loop_part(cx, args[0], "enumerate", rest)
+    if calls_builtin(args[0], "zip"):
+        inner = zip_elements(cx, args[0])
+    else:
+        part, kind, elem = loop_part(cx, args[0], "enumerate", rest)
+        inner = Unpacked(LoopKind.ENUMERATE, [kind], [elem], (part,))
     if len(args) == 2 and expr(cx, args[1], INT, Mode.READ) != INT:
         raise error_at(args[1], Code.INVALID_ARGUMENT_TYPE, "the `enumerate` start must be an int")
-    return Unpacked(LoopKind.ENUMERATE, [Kind.LOCAL, kind], [INT, elem], (part,))
+    return replace(inner, how=LoopKind.ENUMERATE, kinds=[Kind.LOCAL, *inner.kinds], elems=[INT, *inner.elems])
 
 
 def zip_elements(cx: FnCtxt, it: ast.Call) -> Unpacked:
@@ -187,6 +233,8 @@ def loop_part(cx: FnCtxt, it: ast.expr, what: str, rest: Taken | None = None) ->
     view = dict_view(cx, it)
     if view is not None and view[1].attr == "items":
         raise error_at(it, Code.INVALID_ARGUMENT_TYPE, f"`{what}` does not take `items()`; loop over it directly")
+    if isinstance(it, ast.Call) and named(it.func, ("zip", "enumerate")):
+        raise unlisted(it, f"`{what}` reads the items of `{source_text(it.func)}(...)` from a list")
     kind, elem, how, shown = loop_over(cx, it, rest)
     if how not in PARTS:
         raise error_at(it, Code.INVALID_ARGUMENT_TYPE, f"`{what}` takes {PARTS_TAKEN}")

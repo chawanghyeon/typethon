@@ -2,7 +2,7 @@ import re
 from dataclasses import replace
 
 from typethon.libraries.entries import arg, entries, entry
-from typethon.libraries.logging.loggers import GET_LOGGER, Loggers, logger_name
+from typethon.libraries.logging.loggers import GET_LOGGER, ROOT_CALLS, Loggers, logger_name
 from typethon.middle.library import Handle, Library, Refusal
 from typethon.middle.types import BOOL, INT, NONE, STR, Type
 
@@ -80,6 +80,7 @@ LIBRARY = Library(
     derived=entries(TABLE),
     constants={f"logging.{name}": level for name, level in LEVEL_NAMES.items()},
     lower=lambda given: Loggers(given).lower,
+    rewritten={"logging": ROOT_CALLS},
     handles={GET_LOGGER: Handle("logger", "logging.Logger", logger_name)},
     refused={
         GET_LOGGER: Refusal(

@@ -7,7 +7,7 @@ from typethon.syntax.astutil import assigned_target, endless, names_within, with
 from typethon.typeck.conditions import ASSIGNED, common, narrowing
 from typethon.typeck.inferred_params import learn_later_calls
 from typethon.typeck.narrowing import kill_assigned, narrow, path_key, same_value, stable_keys, verify_stable
-from typethon.typeck.never_returns import advised
+from typethon.typeck.never_returns import recover
 from typethon.typeck.state import FnCtxt, LoopExits, Narrowed
 
 
@@ -71,13 +71,6 @@ def attempt(cx: FnCtxt, s: ast.stmt) -> None:
             del held[depth:]
         kill_assigned(cx, [s], lent=True)
         poison(cx, s)
-
-
-def recover(cx: FnCtxt, e: CompileError) -> None:
-    if cx.strict or cx.module.modes.size != cx.known_modes:
-        raise e
-    func = cx.current()
-    cx.errors.record(advised(cx, e), func.node, cx.copies.get(func.node))
 
 
 def poison(cx: FnCtxt, s: ast.AST) -> None:
