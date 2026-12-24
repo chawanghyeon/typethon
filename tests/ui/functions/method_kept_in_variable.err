@@ -1,0 +1,15 @@
+error[unresolved-attribute]: `re.Pattern` has no field `match`
+ --> method_kept_in_variable.py:4:8
+  |
+4 | WORD = re.compile(r"\w+").match
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `WORD.match(...)` at each call (unsafe fix)
+
+error[unresolved-attribute]: `re.Pattern` has no field `match`
+ --> method_kept_in_variable.py:5:9
+  |
+5 | SPACE = re.compile(r"\s+").match
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `SPACE.match(...)` at each call (unsafe fix)
+
+2 errors

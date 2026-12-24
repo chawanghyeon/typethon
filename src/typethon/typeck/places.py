@@ -55,6 +55,7 @@ from typethon.typeck.distinct import distinct_of
 from typethon.typeck.lineage import PENDING, getter_of, method_named, typed_decl, unbuilt
 from typethon.typeck.narrowing import is_opened, known_none, narrowed_type
 from typethon.typeck.open_types import partial_kind
+from typethon.typeck.renames import called_in_place
 from typethon.typeck.state import FnCtxt, Narrowed
 from typethon.typeck.tables import as_table
 from typethon.typeck.typed_dict_calls import typed_key
@@ -214,7 +215,7 @@ def field_type(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
     if isinstance(base, EnumT):
         raise error_at(e, Code.INVALID_ASSIGNMENT, f"the `{e.attr}` of an enum member cannot be changed")
     if not isinstance(base, ClassT | DynT):
-        raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"{show(base)} has no fields")
+        raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"{show(base)} has no fields", called_in_place(cx, e))
     fields = cx.classes[base.name].fields
     if getter_of(cx, e, base) is not None:
         constant = e.attr in cx.module.attributes
@@ -235,7 +236,7 @@ def field_type(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
                 f"`{base.name}` stands for `{limit}` or any subclass, so it has only the fields of `{limit}`"
             )
             if limit
-            else None,
+            else called_in_place(cx, e),
         )
     if fields[e.attr] == PENDING:
         raise CompileError()

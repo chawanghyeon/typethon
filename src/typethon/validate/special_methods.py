@@ -28,6 +28,8 @@ DESCRIPTOR = "write a `@property` in each class that has the field"
 UNPICKLED = "leave it out: typethon does not pickle objects"
 PICKLING = ("__getstate__", "__setstate__", "__reduce_ex__", "__getnewargs__")
 COPIED_WHOLE = "leave it out: `copy.deepcopy` copies every field of an object"
+UNSEEN = "leave it out: no function of typethon calls it"
+INSPECTED = ("__dir__", "__sizeof__")
 SHIFTS = ("lshift", "rshift")
 ARITHMETIC = ("add", "sub", "mul", "truediv", "floordiv", "mod", "pow", "matmul", "and", "or", "xor", *SHIFTS)
 ADVICE = {
@@ -47,6 +49,7 @@ ADVICE = {
     **dict.fromkeys(("__setattr__", "__delattr__"), CHECKED_CHANGE),
     **dict.fromkeys(("__get__", "__set__", "__delete__", "__set_name__"), DESCRIPTOR),
     **dict.fromkeys(PICKLING, UNPICKLED),
+    **dict.fromkeys(INSPECTED, UNSEEN),
     **{f"__{prefix}{name}__": OPERATOR for prefix in ("", "r") for name in SHIFTS},
     **{f"__i{name}__": IN_PLACE for name in ARITHMETIC},
 }
@@ -68,8 +71,8 @@ def refused_method(method: ast.FunctionDef, alone: bool) -> CompileError:
     fix = help_only(ADVICE.get(method.name, own))
     if method.name == "__ne__" and negates_equal(method) and not alone:
         fix = Fix(OF_EQUAL, Applicability.SAFE, (deleted_lines(method),))
-    elif method.name in PICKLING and not alone:
-        fix = Fix(UNPICKLED, Applicability.UNSAFE, (deleted_lines(method),))
+    elif method.name in (*PICKLING, *INSPECTED) and not alone:
+        fix = Fix(ADVICE[method.name], Applicability.UNSAFE, (deleted_lines(method),))
     return error_at(method, Code.UNSUPPORTED_SYNTAX, f"special method `{method.name}` is not supported", fix)
 
 

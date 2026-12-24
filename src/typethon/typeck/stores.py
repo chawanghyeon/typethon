@@ -2,9 +2,9 @@ import ast
 from typing import cast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import Applicability, Fix, deleted_lines, error_at, help_only
 from typethon.middle.library import Twins
-from typethon.middle.program import Destructure, Once, Rewrite, Var
+from typethon.middle.program import INIT, Destructure, Once, Rewrite, Var
 from typethon.middle.special import BINARY
 from typethon.middle.typed_keys import DEL, PUT, TypedDecl
 from typethon.middle.types import (
@@ -453,18 +453,20 @@ def stmt_AugAssign(cx: FnCtxt, s: ast.AugAssign) -> None:
 def stmt_Delete(cx: FnCtxt, s: ast.Delete) -> None:
     for target in s.targets:
         if isinstance(target, ast.Name):
-            deleted_name(cx, target)
+            deleted_name(cx, target, s)
         elif isinstance(target, ast.Subscript):
             deleted(cx, target)
         else:
             raise error_at(s, Code.INVALID_INDEX, "`del` removes a variable, a dict key, a list item or a slice")
 
 
-def deleted_name(cx: FnCtxt, target: ast.Name) -> None:
+def deleted_name(cx: FnCtxt, target: ast.Name, s: ast.Delete) -> None:
     var = variable(cx, target)[1]
     if var is None:
         message = f"`{target.id}` is not a variable of this function, so `del` finds nothing"
-        raise error_at(target, Code.UNRESOLVED_REFERENCE, message)
+        whole = cx.current().name == INIT and len(s.targets) == 1
+        fix = Fix("take it out", Applicability.UNSAFE, (deleted_lines(s),)) if whole else None
+        raise error_at(target, Code.UNRESOLVED_REFERENCE, message, fix)
     if var.kind not in DELETABLE:
         what = f"{var.kind.value} `{target.id}`"
         message = f"`del` removes a local variable or a parameter, not {what}"

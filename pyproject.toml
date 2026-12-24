@@ -883,6 +883,7 @@ type = "layers"
 exhaustive = true
 containers = ["typethon.syntax"]
 layers = [
+    "method_names",
     "scope_renames",
     "contracts",
     "annotation_parts",
@@ -1003,7 +1004,9 @@ layers = [
     "markers",
     "module_values",
     "shared_attributes",
+    "class_defaults",
     "exports",
+    "spellings",
     "class_shape",
     "dataclass_shape",
     "special_methods",

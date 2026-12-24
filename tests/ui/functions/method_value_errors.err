@@ -22,5 +22,6 @@ error[unresolved-attribute]: `Bot` has no field `on_a`
    |
 26 |     f = bot.on_a
    |         ^^^^^^^^
+   = help: write `bot.on_a(...)` at each call (unsafe fix)
 
 4 errors

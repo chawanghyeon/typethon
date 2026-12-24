@@ -10,10 +10,9 @@ from typethon.syntax.astutil import placed, stands_for
 from typethon.syntax.declarations import defines
 from typethon.syntax.expressions import access_path, dotted_name
 from typethon.syntax.imports import imported_by
-from typethon.syntax.new_nodes import loaded
 from typethon.syntax.scopes import Comprehension, global_names
 from typethon.syntax.statements import is_docstring, stores_part
-from typethon.syntax.walk import Transformer, walk
+from typethon.syntax.walk import walk
 from typethon.validate.annotation_names import check_context_imports, validate_annotation_order, validate_imported_names
 from typethon.validate.class_kinds import declare_class
 from typethon.validate.class_shape import (
@@ -51,6 +50,7 @@ from typethon.validate.module_values import (
 )
 from typethon.validate.raised_names import validate_exception_names
 from typethon.validate.shared_attributes import settle_classes
+from typethon.validate.spellings import OneSpelling
 from typethon.validate.type_names import (
     bind_protocols,
     calls_type_var,
@@ -67,22 +67,6 @@ TOP_LEVEL_SHAPE = (
 )
 
 
-class OneSpelling(Transformer):
-    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
-        self.generic_visit(node)
-        if node.attr != "__class__" or not isinstance(node.ctx, ast.Load):
-            return node
-        return placed(ast.Call(loaded("type", node), [node.value], []), node)
-
-    def visit_UnaryOp(self, node: ast.UnaryOp) -> ast.expr:
-        self.generic_visit(node)
-        value = node.operand.value if isinstance(node.operand, ast.Constant) else None
-        if isinstance(node.op, ast.USub) and type(value) in (int, float):
-            assert isinstance(value, int | float)
-            return placed(ast.Constant(-value), node)
-        return node
-
-
 def drop_docstrings(tree: ast.Module) -> None:
     for node in walk(tree):
         if isinstance(node, DESCRIBED) and is_docstring(node.body[0]):
@@ -97,7 +81,7 @@ def validate(
 ) -> Module:
     constants = ModuleConstants(tree, libraries)
     reads = [constants.read_in(node) for node in tree.body]
-    OneSpelling().visit(tree)
+    OneSpelling(tree).visit(tree)
     for node in tree.body:
         with errors.within():
             validate_text(node)

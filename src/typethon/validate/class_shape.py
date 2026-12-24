@@ -13,7 +13,7 @@ from typethon.diagnostics.errors import (
     help_only,
     written_after,
 )
-from typethon.middle.contracts import type_advice
+from typethon.middle.contracts import around, type_advice
 from typethon.middle.program import Enumeration, EnumTool
 from typethon.middle.special import SPECIAL, Special
 from typethon.middle.types import Exceptions, show
@@ -512,6 +512,9 @@ def validate_class_item(node: ast.ClassDef, item: ast.stmt, init: ast.FunctionDe
             Code.INVALID_CLASS_DEFINITION,
             f"`{attribute_wrapper(item.annotation)}` declares a constant, so it needs a value",
         )
+    if isinstance(item, ast.Delete):
+        dropped = Fix("take it out", Applicability.UNSAFE, (deleted_lines(item),)) if len(node.body) > 1 else None
+        raise error_at(item, Code.INVALID_CLASS_DEFINITION, "`del` in a class body is not supported", dropped)
     if not is_field(item):
         raise error_at(item, Code.INVALID_CLASS_DEFINITION, BODY_SHAPE)
     if (init is not None or not node.decorator_list) and item.value is not None:
@@ -519,9 +522,12 @@ def validate_class_item(node: ast.ClassDef, item: ast.stmt, init: ast.FunctionDe
             item,
             Code.INVALID_CLASS_DEFINITION,
             "a value in the class body is shared by every object",
-            help_only(
-                f"assign `self.{field_name(item)}` in `__init__`, or write "
-                f"`{field_name(item)}: ClassVar[{tree_text(item.annotation)}] = ...` for a constant"
+            Fix(
+                f"write `{field_name(item)}: ClassVar[{tree_text(item.annotation)}] = ...` for a constant, or assign "
+                f"`self.{field_name(item)}` in `__init__`",
+                Applicability.UNSAFE,
+                around(item.annotation, "ClassVar"),
+                (("typing", "ClassVar"),),
             ),
         )
     field_info(item)

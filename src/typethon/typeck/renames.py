@@ -8,6 +8,7 @@ from typethon.diagnostics.errors import (
     Edit,
     Fix,
     Span,
+    deleted_lines,
     error_at,
     help_only,
     inserted,
@@ -17,6 +18,7 @@ from typethon.diagnostics.errors import (
 )
 from typethon.middle.types import Type, class_name, copy_call, present, show
 from typethon.syntax.astutil import source_text
+from typethon.syntax.method_names import method_calls_written
 from typethon.syntax.rebinding import rebound, restarted
 from typethon.syntax.scope_renames import definition_renamed, reached_by_name, renamed_everywhere
 from typethon.typeck.annotations import mismatch
@@ -63,6 +65,19 @@ def named_by_type(cx: FnCtxt, target: ast.Name, t: Type, otherwise: Fix = OTHER_
 
 def reached_elsewhere(cx: FnCtxt, text: str, called: str, name: str) -> bool:
     return any(reached_by_name(top.text, called, name) for top in cx.errors.tops.values() if top.text != text)
+
+
+def called_in_place(cx: FnCtxt, e: ast.Attribute) -> Fix | None:
+    text = cx.errors.text_at(e)
+    found = method_calls_written(text, (span_of(e).line, span_of(e).col)) if text else None
+    if found is None:
+        return None
+    called, parts, dropped = found
+    edits = written_at(span_of(e).file, parts)
+    if dropped is not None:
+        lines = deleted_lines(dropped)
+        edits = (*edits, replace(lines, span=replace(lines.span, file=span_of(e).file)))
+    return Fix(f"write `{called}(...)` at each call", Applicability.UNSAFE, edits)
 
 
 def free_of_taken(cx: FnCtxt, node: ast.AST, name: str) -> Fix | None:

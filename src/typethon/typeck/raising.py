@@ -23,7 +23,7 @@ from typethon.typeck.exception_values import caught_object, kept_cause
 from typethon.typeck.expressions import expr
 from typethon.typeck.narrowing import kill_assigned
 from typethon.typeck.state import FnCtxt, Narrowed
-from typethon.typeck.variables import check_name, named_variable
+from typethon.typeck.variables import check_name, known_missing, named_variable
 from typethon.validate.raised_names import caught, raised
 
 
@@ -86,6 +86,7 @@ def caught_variable(cx: FnCtxt, handler: ast.ExceptHandler, name: str) -> Var:
 
 def known_exception(cx: FnCtxt, node: ast.AST, name: str) -> None:
     if not cx.exceptions.holds(name) and name != CATCH_ALL:
+        known_missing(cx, name)
         names = ", ".join(cx.exceptions.known)
         raise error_at(
             node,

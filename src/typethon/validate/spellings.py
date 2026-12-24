@@ -1,0 +1,64 @@
+import ast
+
+from typethon.syntax.astutil import placed, tree_text
+from typethon.syntax.calls import calls_builtin
+from typethon.syntax.expressions import named
+from typethon.syntax.new_nodes import loaded
+from typethon.syntax.walk import Transformer
+from typethon.validate.class_shape import named_base
+
+
+def super_call(at: ast.AST) -> ast.Call:
+    return placed(ast.Call(loaded("super", at), [], []), at)
+
+
+class OneSpelling(Transformer):
+    def __init__(self, tree: ast.Module) -> None:
+        self.single = not any(isinstance(n, ast.ClassDef) and len(n.bases) > 1 for n in tree.body)
+        self.owner: ast.ClassDef | None = None
+        self.receiver: str | None = None
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
+        around, self.owner = self.owner, node
+        self.generic_visit(node)
+        self.owner = around
+        return node
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
+        around = self.receiver
+        if self.owner is not None and node in self.owner.body:
+            self.receiver = node.args.args[0].arg if node.args.args else None
+        self.generic_visit(node)
+        self.receiver = around
+        return node
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+        self.generic_visit(node)
+        if node.attr != "__class__" or not isinstance(node.ctx, ast.Load):
+            return node
+        return placed(ast.Call(loaded("type", node), [node.value], []), node)
+
+    def visit_UnaryOp(self, node: ast.UnaryOp) -> ast.expr:
+        self.generic_visit(node)
+        value = node.operand.value if isinstance(node.operand, ast.Constant) else None
+        if isinstance(node.op, ast.USub) and type(value) in (int, float):
+            assert isinstance(value, int | float)
+            return placed(ast.Constant(-value), node)
+        return node
+
+    def visit_Expr(self, node: ast.Expr) -> ast.stmt:
+        self.generic_visit(node)
+        rootless = self.owner is not None and all(named(base, ("object",)) for base in self.owner.bases)
+        return placed(ast.Pass(), node) if rootless and tree_text(node) == "super().__init__()" else node
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        self.generic_visit(node)
+        f, own = node.func, (self.receiver or "",)
+        if self.owner is None or not node.args:
+            return node
+        if calls_builtin(node, "super") and named(node.args[0], (self.owner.name,)) and named(node.args[-1], own):
+            return super_call(node)
+        base = named_base(self.owner.bases[0]) if self.single and len(self.owner.bases) == 1 else None
+        if isinstance(f, ast.Attribute) and base and named(f.value, (base,)) and named(node.args[0], own):
+            f.value, node.args = super_call(f.value), node.args[1:]
+        return node

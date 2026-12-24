@@ -1,7 +1,8 @@
-error[invalid-assignment]: `count` is a class constant, and no code assigns it
- --> class_attribute_assigned_through_self.py:5:9
+error[invalid-class-definition]: `count` has a value in the class body, which every object shares, and a method sets it on one
+ --> class_attribute_assigned_through_self.py:2:5
   |
-5 |         self.count += 1
-  |         ^^^^^^^^^^
+2 |     count = 0
+  |     ^^^^^^^^^
+  = help: set it in `__init__` (unsafe fix)
 
 1 error

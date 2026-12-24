@@ -1,0 +1,18 @@
+from typethon import inout
+from typing import Self
+class Counter:
+
+    def __init__(self) -> None:
+        self.count: int = 0
+
+    def bump(self: inout[Self]) -> int:
+        self.count += 1
+        return self.count
+
+
+def main() -> None:
+    print(Counter().bump())
+
+
+if __name__ == "__main__":
+    main()

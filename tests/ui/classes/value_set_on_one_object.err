@@ -1,0 +1,56 @@
+error[invalid-class-definition]: `del` in a class body is not supported
+  --> value_set_on_one_object.py:10:5
+   |
+10 |     del y
+   |     ^^^^^
+   = help: take it out (unsafe fix)
+
+error[unsupported-syntax]: special method `__getstate__` is not supported
+  --> value_set_on_one_object.py:12:5
+   |
+12 |     def __getstate__(self):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: leave it out: typethon does not pickle objects (unsafe fix)
+
+error[unsupported-syntax]: special method `__setstate__` is not supported
+  --> value_set_on_one_object.py:15:5
+   |
+15 |     def __setstate__(self, state):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: leave it out: typethon does not pickle objects (unsafe fix)
+
+error[unsupported-syntax]: special method `__sizeof__` is not supported
+  --> value_set_on_one_object.py:23:5
+   |
+23 |     def __sizeof__(self):
+   |     ^^^^^^^^^^^^^^^^^^^^^
+   = help: leave it out: no function of typethon calls it (unsafe fix)
+
+error[unsupported-syntax]: special method `__dir__` is not supported
+  --> value_set_on_one_object.py:26:5
+   |
+26 |     def __dir__(self):
+   |     ^^^^^^^^^^^^^^^^^^
+   = help: leave it out: no function of typethon calls it (unsafe fix)
+
+error[invalid-class-definition]: `msg` has a value in the class body, which every object shares, and a method sets it on one
+  --> value_set_on_one_object.py:34:5
+   |
+34 |     msg = ""
+   |     ^^^^^^^^
+   = help: take it out: `__init__` sets it (unsafe fix)
+
+error[invalid-class-definition]: a class with fields needs `@dataclass` or an `__init__` method, either of which fills them
+  --> value_set_on_one_object.py:46:1
+   |
+46 | class P:
+   | ^^^^^^^^
+
+error[invalid-class-definition]: `size` has a value in the class body, which every object shares, and a method sets it on one
+  --> value_set_on_one_object.py:47:5
+   |
+47 |     size = 0
+   |     ^^^^^^^^
+   = help: set it in `__init__` (unsafe fix)
+
+8 errors

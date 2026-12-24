@@ -1,0 +1,59 @@
+from typethon import inout
+from typing import ClassVar, Self
+import sys
+
+xs = [1]
+del xs
+
+
+class A:
+    y = 1
+    z = 2
+
+
+
+
+
+    def __reduce__(self):
+        return (A, ())
+
+
+
+    def __bytes__(self) -> bytes:
+        return b""
+
+
+class E(Exception):
+
+    def __init__(self, msg: str, opt: str = "") -> None:
+        self.msg: str = msg
+        self.opt: str = opt
+        Exception.__init__(self, msg, opt)
+
+    def __str__(self) -> str:
+        return self.msg
+
+
+class P:
+
+    def __init__(self) -> None:
+        self.size: int = 0
+    level: ClassVar[int] = 3
+    LIMIT: ClassVar[int] = 10
+
+    def grow(self: inout[Self]) -> None:
+        self.size = self.size + 1
+
+    def get(self) -> int:
+        return self.level + self.LIMIT
+
+
+def main() -> None:
+    p = P()
+    p.grow()
+    print(p.size, p.get(), A.z)
+    print(E("a").msg)
+
+
+if __name__ == "__main__":
+    main()
