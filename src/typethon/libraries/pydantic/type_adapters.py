@@ -136,7 +136,7 @@ def dump_python_text(adapter: Adapter, json_only: bool) -> str:
     params = f"value: {tree_text(adapter.annotation)}, *, {mode}, {FLAG_PARAMS}"
     head = f"def {adapter.function('dump_python')}({params}) -> JsonValue:"
     python = "" if json_only else PYTHON_FLAG
-    return f"{head}\n{DUMP_FLAGS}{python}    return JsonValue(ttw__native_model_dumps(value, flags, -1))"
+    return f"{head}\n{DUMP_FLAGS}{python}    return ttw__json_held(ttw__native_model_dumps(value, flags, -1))"
 
 
 def adapter_text(adapter: Adapter, method: str, json_only: bool) -> str:

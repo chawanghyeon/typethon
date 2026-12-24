@@ -2,49 +2,179 @@ from collections.abc import Callable
 from functools import partial
 
 from typethon.codegen.c_names import ctype, mangle
-from typethon.codegen.values import passed, zero
+from typethon.codegen.values import live_entry, passed, zero
 from typethon.libraries.json.crossing import JsonUse
-from typethon.libraries.json.names import checked_name, model_loader, writer
+from typethon.libraries.json.names import checked_name, model_loader, refined, writer
 from typethon.middle.library import CText, DerivedCall
 from typethon.middle.types import (
+    BOOL,
+    FLOAT,
     FROM_ANY,
+    INT,
     JSONV,
     KEEP_ANY,
     NONE,
     OPEN_ANY,
+    STR,
     TO_ANY,
     TO_ANY_OBJECTS,
     DictT,
+    ListT,
+    OptT,
     Type,
 )
+
+TREE = "tt_JsonTree"
+MADE: dict[Type, str] = {
+    BOOL: "tt_any_bool(*v)",
+    INT: "tt_any_int(*v)",
+    FLOAT: "tt_any_float(*v)",
+    STR: "tt_any_text_of(v)",
+}
+READ: dict[Type, tuple[str, str]] = {
+    BOOL: ("v->kind == TT_JSON_BOOL", "v->b"),
+    INT: ("v->kind == TT_JSON_INT && v->size != TT_ANY_FAR", "v->i"),
+    FLOAT: ("v->kind == TT_JSON_FLOAT", "v->f"),
+    STR: ("v->kind == TT_JSON_STR", "tt_any_str(v)"),
+}
 
 
 def writing(body: str) -> str:
     return f"tt_writing was = tt_writing_begin(); {body} tt_writing_set(&was);"
 
 
+def maker(t: Type) -> str:
+    return f"tt_tree_from_{mangle(t)}"
+
+
+def taker(t: Type) -> str:
+    return f"tt_tree_into_{mangle(t)}"
+
+
+def make_def(t: Type, body: str) -> str:
+    return f"static {TREE} {maker(t)}({ctype(t)} *v, bool *objects) {{ {body} }}"
+
+
+def written_whole(t: Type) -> str:
+    options = "tt_json_python_floats = tt_json_keep = true; tt_json_objects = false;"
+    noted = "*objects = *objects || tt_json_objects;"
+    return (
+        f"tt_text out = {{0}}; {writing(f'{options} {writer(t)}(&out, v); {noted}')} "
+        f"tt_str text = tt_jv_made(&out); {TREE} made = {{0}}; if (!tt_unwinding) made = tt_tree_of(&text, 0); "
+        "tt_drop_str(&text); return made;"
+    )
+
+
+def makers(t: Type) -> list[str]:
+    if t == JSONV:
+        return [make_def(t, "*objects = *objects || v->f_objects; return tt_copy_JsonTree(&v->f_tree);")]
+    if t in MADE:
+        return [make_def(t, f"(void)objects; return {MADE[t]};")]
+    if isinstance(t, OptT):
+        held = f"{maker(t.inner)}(tt_val_{mangle(t)}(v), objects)"
+        return [*makers(t.inner), make_def(t, f"return v->has ? {held} : ({TREE}){{0}};")]
+    if isinstance(t, ListT):
+        each = f"tt_any_push(made.block, {maker(t.elem)}(&v->data[i], objects));"
+        loop = f"for (int64_t i = 0; i < v->len && !tt_unwinding; i++) {each}"
+        return [*makers(t.elem), make_def(t, f"{TREE} made = tt_any_room(TT_JSON_LIST, v->len); {loop} return made;")]
+    if isinstance(t, DictT) and t.key == STR:
+        key, value = "tt_any_text_of(&v->keys.data[i])", f"{maker(t.value)}(&v->vals.data[i], objects)"
+        each = f"if ({live_entry('&v->gone', 'i')}) tt_any_enter(made.block, {key}, {value});"
+        loop = f"for (int64_t i = 0; i < v->keys.len && !tt_unwinding; i++) {each}"
+        room = f"{TREE} made = tt_any_room(TT_JSON_OBJECT, v->used);"
+        return [*makers(t.value), make_def(t, f"{room} {loop} return made;")]
+    return [make_def(t, written_whole(t))]
+
+
 def to_any(objects: bool, call: DerivedCall) -> CText:
     t, target = call.types[0] if call.types else NONE, call.result
     name = f"tt_any_of_{mangle(t)}{'_objects' if objects else ''}{'' if target == JSONV else '_opt'}"
     kept = "r" if target == JSONV else f"tt_some_{mangle(target)}(r)"
-    made = f"{ctype(JSONV)} r = {{0}}; r.f_text = tt_text_str(&out); r.f_objects = objects; return {kept};"
     param, value = ("", "") if t == NONE else passed(t, "v")
-    write = 'tt_json_puts(&out, "null");' if t == NONE else f"{writer(t)}(&out, {value});"
-    options = f"tt_json_python_floats = tt_json_keep = true; tt_json_objects = {str(objects).lower()};"
-    body = f"bool objects; {writing(f'{options} {write} objects = tt_json_objects;')}"
-    failed = f"if (tt_unwinding) {{ tt_free(out.ptr); return {zero(target)}; }}"
+    made = (
+        f"{TREE} made = {{0}};"
+        if t == NONE
+        else f"{TREE} made = {maker(t)}({value}, &objects); tt_tree_deep(&made, line);"
+    )
+    failed = f"if (tt_unwinding) {{ tt_drop_JsonTree(&made); return {zero(target)}; }}"
+    result = f"{ctype(JSONV)} r = {{.f_tree = made, .f_objects = objects}}; return {kept};"
     head = f"static {ctype(target)} {name}({param + ', ' if param else ''}int line)"
-    text = f"{head} {{ (void)line; tt_text out = {{0}}; {body} {failed} {made} }}"
-    written = () if t == NONE else (t,)
-    return CText(f"{name}({', '.join([*call.args, str(call.line)])})", (text,), asks=(JsonUse(written=written),))
+    text = f"{head} {{ (void)line; bool objects = {str(objects).lower()}; {made} {failed} {result} }}"
+    written = tuple(whole(t)) if t != NONE else ()
+    helpers = () if t == NONE else tuple(dict.fromkeys(makers(t)))
+    call_text = f"{name}({', '.join([*call.args, str(call.line)])})"
+    return CText(call_text, (*helpers, text), asks=(JsonUse(written=written),))
+
+
+def whole(t: Type) -> list[Type]:
+    if t == JSONV or t in MADE:
+        return []
+    if isinstance(t, OptT):
+        return whole(t.inner)
+    if isinstance(t, ListT):
+        return whole(t.elem)
+    return whole(t.value) if isinstance(t, DictT) and t.key == STR else [t]
+
+
+def plain(t: Type) -> bool:
+    if refined(t):
+        return False
+    if isinstance(t, OptT):
+        return plain(t.inner)
+    if isinstance(t, ListT):
+        return plain(t.elem)
+    if isinstance(t, DictT):
+        return t.key == STR and plain(t.value)
+    return t == JSONV or t in READ
+
+
+def take_def(t: Type, body: str) -> str:
+    return f"static bool {taker(t)}(const {TREE} *v, {ctype(t)} *out) {{ {body} }}"
+
+
+def filled(t: Type, elem: Type, kind: str, each: str) -> str:
+    start = f"{ctype(t)} r = {zero(t)}; tt_any_block *b = v->block; {ctype(elem)} x;"
+    done = f"if (!ok) {{ tt_drop_{mangle(t)}(&r); return false; }} *out = r; return true;"
+    loop = f"bool ok = true; for (int64_t i = 0; ok && i < b->len; i++) {{ {each} }}"
+    return f"if (v->kind != {kind}) return false; {start} {loop} {done}"
+
+
+def takers(t: Type) -> list[str]:
+    if t == JSONV:
+        return [take_def(t, f"*out = ({ctype(t)}){{.f_tree = tt_copy_JsonTree(v)}}; return true;")]
+    if t in READ:
+        test, value = READ[t]
+        return [take_def(t, f"if (!({test})) return false; *out = {value}; return true;")]
+    if isinstance(t, OptT):
+        some = f"{ctype(t.inner)} x; if (!{taker(t.inner)}(v, &x)) return false; *out = tt_some_{mangle(t)}(x);"
+        return [
+            *takers(t.inner),
+            take_def(t, f"*out = {zero(t)}; if (v->kind == TT_JSON_NULL) return true; {some} return true;"),
+        ]
+    if isinstance(t, ListT):
+        each = f"ok = {taker(t.elem)}(&b->items[i], &x); if (ok) tt_push_{mangle(t)}(&r, x);"
+        return [*takers(t.elem), take_def(t, filled(t, t.elem, "TT_JSON_LIST", each))]
+    assert isinstance(t, DictT)
+    each = (
+        "if (b->items[2 * i].kind == TT_ANY_GONE) continue; "
+        f"ok = {taker(t.value)}(&b->items[2 * i + 1], &x); "
+        f"if (ok) tt_put_{mangle(t)}(&r, tt_any_str(&b->items[2 * i]), x);"
+    )
+    return [*takers(t.value), take_def(t, filled(t, t.value, "TT_JSON_OBJECT", each))]
 
 
 def loaded(t: Type) -> str:
-    return f"{model_loader(t)}(&v->f_text, true, v->f_objects, line)"
+    return f"{model_loader(t)}(NULL, &v->f_tree, v->f_objects, line)"
+
+
+def taken(t: Type) -> str:
+    if not plain(t):
+        return f"{ctype(t)} r = {loaded(t)};"
+    return f"{ctype(t)} r; if (v->f_objects || !{taker(t)}(&v->f_tree, &r)) r = {loaded(t)};"
 
 
 def from_any(name: str, t: Type) -> str:
-    return f"static {ctype(t)} {name}({ctype(JSONV)} *v, int line) {{ return {loaded(t)}; }}"
+    return f"static {ctype(t)} {name}({ctype(JSONV)} *v, int line) {{ {taken(t)} return r; }}"
 
 
 def opened(name: str, t: Type) -> str:
@@ -52,18 +182,20 @@ def opened(name: str, t: Type) -> str:
     loc = f'{key}.len == 3 && memcmp({key}.ptr, "loc", 3) == 0' if key else "false"
     marked = (
         f"for (int64_t i = 0; i < {items}.len; i++) {{ {ctype(JSONV)} *item = &{items}.data[i]; "
-        "char first = item->f_text.len ? item->f_text.ptr[0] : 0; "
-        "item->f_shared = first == '{' || first == '['; "
+        "item->f_shared = tt_any_nested(&item->f_tree); "
         f"item->f_tuples = tt_model_mode((int)v->f_tuples, {loc}); }}"
     )
     head = f"static {ctype(t)} {name}({ctype(JSONV)} *v, int line)"
-    return f"{head} {{ {ctype(t)} r = {loaded(t)}; {marked} return r; }}"
+    return f"{head} {{ {taken(t)} {marked} return r; }}"
 
 
 def read(kind: str, write: Callable[[str, Type], str], call: DerivedCall) -> CText:
     t = call.result
     name = f"tt_any_{kind}_{checked_name(t)}"
-    return CText(f"{name}({call.args[0]}, {call.line})", (write(name, t),), asks=(JsonUse(read=(t,), loaded=(t,)),))
+    helpers = tuple(dict.fromkeys(takers(t))) if plain(t) else ()
+    return CText(
+        f"{name}({call.args[0]}, {call.line})", (*helpers, write(name, t)), asks=(JsonUse(read=(t,), loaded=(t,)),)
+    )
 
 
 def kept(call: DerivedCall) -> CText:
@@ -79,7 +211,7 @@ def dumps(call: DerivedCall) -> CText:
 def loads(call: DerivedCall) -> CText:
     t = call.result
     [text] = call.args
-    given = f"&({text})->f_text, true, ({text})->f_objects" if call.types[0] == JSONV else f"{text}, false, false"
+    given = f"NULL, &({text})->f_tree, ({text})->f_objects" if call.types[0] == JSONV else f"{text}, NULL, false"
     return CText(f"{model_loader(t)}({given}, {call.line})", asks=(JsonUse(read=(t,), loaded=(t,)),))
 
 

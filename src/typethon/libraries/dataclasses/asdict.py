@@ -39,7 +39,7 @@ class AsdictCalls(Transformer):
             return node
         self.count += 1
         flags = [placed(ast.Constant(ASDICT_FLAGS), node), placed(ast.Constant(-1), node)]
-        return called("JsonValue", [called(f"{HIDDEN}asdict", [node.args[0], *flags], node)], node)
+        return called("$json_held", [called(f"{HIDDEN}asdict", [node.args[0], *flags], node)], node)
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         if is_asdict(node) and isinstance(node.ctx, ast.Load):

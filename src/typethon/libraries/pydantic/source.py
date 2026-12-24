@@ -87,7 +87,6 @@ FILL_FIELD, FILL_GIVEN = "model_with_", "model_updated"
 NATIVES = {
     "model_matches": (Native((INT, STR), BOOL, "tt_model_matches"),),
     "model_notes": (Native((), STR, "tt_model_notes", (MODELS,)),),
-    "model_input_kind": (Native((STR,), STR, "tt_model_input_kind", (MODELS,)),),
     **DETAILS,
 }
 NOTES_APART = r"\x1d\x1e"
@@ -97,6 +96,8 @@ S = TypeVar("S", bound=ast.stmt)
 
 def support(text: str, at: ast.AST) -> list[ast.stmt]:
     tree = ast.parse(text)
+    for node in walk(tree):
+        renamed(node)
     hide_locals(tree)
     return [relocated(node, at) for node in tree.body]
 
@@ -381,11 +382,11 @@ def raw_input(v: Validator, stage: str) -> str:
 
 def raw_lines(decl: ModelDecl, f: FieldDecl, index: int, source: str) -> list[str]:
     raws, mark, stage = raw_validators(decl, f.name), f"_mark{index}", f"_raw{index}_"
-    inputs = [replace(f, given=f"ttw__native_model_input_kind({stage}{k}.text)") for k in range(len(raws) + 1)]
-    shown = [f"ttw__native_json_repr({stage}{k}.text)" for k in range(len(raws) + 1)]
+    inputs = [replace(f, given=f"ttw__native_json_kind({stage}{k}.tree, 0)") for k in range(len(raws) + 1)]
+    shown = [f"ttw__native_json_tupled({stage}{k}.tree, 0)" for k in range(len(raws) + 1)]
     kept, last, note = tree_text(f.annotation), len(raws), f"_note{index}"
     lines = [f"{stage}0: JsonValue = {source}"]
-    lines += [f'{stage}{k}: JsonValue = JsonValue("null")' for k in range(1, last + 1)]
+    lines += [f'{stage}{k}: JsonValue = ttw__json_held("null")' for k in range(1, last + 1)]
     lines += [f"_given{index} = {shown[0]}"] if decl.model_validators else []
     lines.append(f"{mark} = len(_errors)")
     for k, v in enumerate(raws):
@@ -777,7 +778,7 @@ DUMP_MODEL = (
 """
     + DUMP_FLAGS
     + DUMP_EXTRAS
-    + """PYTHON    return JsonValue(ttw__native_model_dumps(self, flags, -1))"""
+    + """PYTHON    return ttw__json_held(ttw__native_model_dumps(self, flags, -1))"""
 )
 VALIDATE_MODEL = VALIDATE_JSON.replace("model_validate_json(text: str)", "model_validate(value: JsonValue)").replace(
     "ttw__native_model_loads(text,", "ttw__native_model_loads(value,"

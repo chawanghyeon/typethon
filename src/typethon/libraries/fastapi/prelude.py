@@ -218,7 +218,7 @@ class HTTPException(Exception):
         self, status_code: int, detail_json: str, headers: own[dict[str, str] | None], starlette: bool = False
     ) -> None:
         shown = ttw__native_web_phrase(status_code) if detail_json == "null" else detail_json
-        super().__init__(f"{status_code}: {ttw__native_json_plain(shown)}")
+        super().__init__(f"{status_code}: {ttw__native_json_plain(ttw__native_json_tree(shown))}")
         self.status_code: int = status_code
         self.detail_json: str = shown
         self.headers: dict[str, str] | None = headers
@@ -226,7 +226,7 @@ class HTTPException(Exception):
 
     @property
     def detail(self) -> str:
-        return ttw__native_json_plain(self.detail_json)
+        return ttw__native_json_plain(ttw__native_json_tree(self.detail_json))
 
 
 class RequestValidationError(Exception):
@@ -236,11 +236,11 @@ class RequestValidationError(Exception):
         self.body_json: str = body_json
 
     def errors(self) -> JsonValue:
-        return JsonValue(self.errors_json, False, False, 1)
+        return ttw__json_errors(self.errors_json)
 
     @property
     def body(self) -> JsonValue:
-        return JsonValue(self.body_json)
+        return ttw__json_held(self.body_json)
 
 
 def ttw__http_answer(request: WebRequest, exc: HTTPException) -> None:

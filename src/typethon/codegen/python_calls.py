@@ -11,6 +11,7 @@ from typethon.codegen.values import declared_type, zero
 from typethon.middle.program import Func, Param, ParamKind, positional_params, shown_params
 from typethon.middle.special import RETURNS_SELF
 from typethon.middle.types import (
+    JSON_TWIN,
     JSONV,
     NONE,
     ClassT,
@@ -73,7 +74,8 @@ def default_value(t: Type, value: ast.expr) -> str:
         return f"({ctype(t)}){{{items}}}"
     assert isinstance(value, ast.Constant)
     if t == JSONV:
-        return f"({ctype(t)}){{.f_text = {constant(json.dumps(value.value, ensure_ascii=False))}}}"
+        text = constant(json.dumps(value.value, ensure_ascii=False))
+        return f"({ctype(t)}){JSON_TWIN.literal.format(text=text)}"
     return number_constant(t, value.value)
 
 

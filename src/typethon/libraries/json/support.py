@@ -27,6 +27,8 @@ from typethon.middle.types import JSON_VALUE, JSONV, ClassT, Type
 JSON = "json/json.h"
 VALIDATE = "json/validate.h"
 MODELS = "json/models.h"
+TREE = "json/tree.h"
+ANY, WRITE = "json/any.h", "json/json_write.h"
 DETAILS = "json/details.h"
 Hooks = dict[tuple[str, str], str]
 
@@ -121,12 +123,11 @@ def raw_hook(emitted: Emitted, model: Model, field: str, name: str, hook: str) -
     head = f"static tt_json *{hook}({params})"
     return (
         f"{head} {{ {'(void)self; (void)got; ' if field else ''}if (tt_unwinding) return NULL; "
-        f"tt_text text = {{0}}; tt_json_put_node(&text, node, true); {ct} given = {{0}}; "
-        "given.f_text = tt_text_str(&text); given.f_objects = *objects && node->kind != TT_JSON_NULL; "
+        f"{ct} given = {{.f_tree = tt_json_tree(node), .f_objects = *objects && node->kind != TT_JSON_NULL}}; "
         f"{ct} *v = &given; {prelude}{ct} r = {call}; {dropped(JSONV, 'v') if emitted.lent(name, 1) else ''} "
         "if (tt_unwinding) { tt_model_raised(e, loc, node); return NULL; } "
-        f"*objects = r.f_objects; tt_json *made = tt_jv(&r.f_text, doc, 0); {dropped(JSONV, '&r')} "
-        "return tt_unwinding ? NULL : made; }"
+        f"*objects = r.f_objects; tt_json *made = tt_json_of_tree(&r.f_tree, doc); {dropped(JSONV, '&r')} "
+        "return made; }"
     )
 
 
@@ -179,10 +180,10 @@ def dumps(t: Type, picks: bool) -> str:
 def loads(t: Type, title: str) -> str:
     ct, shown = ctype(t), c_string(title)[0]
     return (
-        f"static {ct} {model_loader(t)}(tt_str *text, bool held, bool objects, int line) {{ "
+        f"static {ct} {model_loader(t)}(tt_str *text, const tt_JsonTree *tree, bool objects, int line) {{ "
         f"{ct} r = {zero(t)}; "
-        "tt_json_doc doc = {0}; tt_errors e = {0}; e.json_mode = true; e.held = held; e.objects = objects; "
-        "tt_json *node = held ? tt_jv(text, &doc, line) : tt_json_parse(text, &doc) ? doc.root : NULL; "
+        "tt_json_doc doc = {0}; tt_errors e = {0}; e.json_mode = true; e.held = tree != NULL; e.objects = objects; "
+        "tt_json *node = tree ? tt_json_of_tree(tree, &doc) : tt_json_parse(text, &doc) ? doc.root : NULL; "
         "if (!node) tt_errors_json_invalid(&e, &doc, NULL); "
         f"else if (!tt_unwinding) {{ {read_into(t, None, 'node, &r, &e, NULL')} }} "
         f"if (!tt_unwinding && e.count) tt_model_fail(&e, {shown}, line); "
@@ -192,7 +193,7 @@ def loads(t: Type, title: str) -> str:
 
 def json_prelude(detailed: bool) -> list[Part]:
     defined = [f'#define TT_PYDANTIC "{pydantic_version()}"', *(["#define TT_ERROR_DETAILS 1"] if detailed else [])]
-    return [*defined, Header(JSON), Header(REGEX), Header(VALIDATE)]
+    return [*defined, Header(ANY), Header(JSON), Header(WRITE), Header(REGEX), Header(VALIDATE)]
 
 
 def titled(t: Type, prog: Program, models: dict[str, Model]) -> str:
@@ -226,7 +227,7 @@ def crossed(emitted: Emitted, held: Crossing, use: JsonUse) -> list[Part]:
     )
     glue = [dumps(t, held.picks) for t in use.dumped] + [loads(t, titled(t, prog, models)) for t in use.loaded]
     details = [Header(DETAILS)] if held.detailed else []
-    helpers = [Header(MODELS), *details, *held.parts(), rejected(prog), *defs]
+    helpers = [Header(MODELS), Header(TREE), *details, *held.parts(), rejected(prog), *defs]
     return [*json_prelude(held.detailed), *helpers, *json_functions([*use.written, *use.read], models, options), *glue]
 
 

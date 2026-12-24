@@ -18,160 +18,152 @@ CALLED = {"$json_entries", *(f"JsonValue.{name}" for name in ("alias", "is_kind"
 PRELUDE_IMPORTS = "from collections.abc import Iterator\nfrom typing import Self\nfrom typethon import inout, own\n"
 JSON_VALUE_SOURCE = """
 class JsonValue:
-    def __init__(self, text: str, objects: bool = False, shared: bool = False, tuples: int = 0) -> None:
-        self.text: str = text
+    def __init__(
+        self, tree: own["JsonTree"], objects: bool = False, shared: bool = False, tuples: int = 0
+    ) -> None:
+        self.tree: JsonTree = tree
         self.objects: bool = objects
         self.shared: bool = shared
         self.tuples: int = tuples
 
+    @property
+    def text(self) -> str:
+        return ttw__native_json_text(self.tree)
+
     def __len__(self) -> int:
         if self.objects:
             ttw__json_objects()
-        return ttw__native_json_size(self.text)
+        return ttw__native_json_size(self.tree)
 
     def __bool__(self) -> bool:
         if self.objects:
             ttw__json_objects()
-        return ttw__native_json_truthy(self.text)
+        return ttw__native_json_truthy(self.tree)
 
     def __contains__(self, key: "JsonValue") -> bool:
         if self.objects:
             ttw__json_objects()
-        return ttw__native_json_has(self.text, key.text)
+        return ttw__native_json_has(self.tree, key.tree)
 
     def __getitem__(self, key: "JsonValue") -> "JsonValue":
         if self.objects:
             ttw__json_objects()
-        return ttw__json_child(
-            ttw__native_json_item(self.text, key.text), ttw__json_mode(self.tuples, key.text == '"loc"')
-        )
+        loc = self.tuples == 3 and ttw__native_json_plain(key.tree) == "loc"
+        return ttw__json_child(ttw__native_json_item(self.tree, key.tree), ttw__json_mode(self.tuples, loc))
 
     def __setitem__(self: inout[Self], key: "JsonValue", value: own["JsonValue"]) -> None:
         if self.shared:
             ttw__json_alias()
-        self.text = ttw__native_json_edit(self.text, key.text, value.text, 0)
+        ttw__native_json_set(self.tree, key.tree, value.tree)
         if value.objects:
             self.objects = True
 
     def __delitem__(self: inout[Self], key: "JsonValue") -> None:
         if self.shared:
             ttw__json_alias()
-        self.text = ttw__native_json_edit(self.text, key.text, "null", 1)
+        ttw__native_json_unset(self.tree, key.tree)
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, JsonValue):
             return NotImplemented
         if self.objects or other.objects:
             ttw__json_objects()
-        return ttw__native_json_alike(self.text, other.text)
+        return ttw__native_json_alike(self.tree, other.tree)
 
     def __lt__(self, other: "JsonValue") -> bool:
         if self.objects or other.objects:
             ttw__json_objects()
-        return ttw__native_json_less(self.text, other.text)
+        return ttw__native_json_less(self.tree, other.tree)
 
     def __str__(self) -> str:
         if self.objects:
             ttw__json_objects()
-        if self.tuples and not self.text.startswith('"'):
-            return ttw__native_json_tupled(self.text, self.tuples)
-        return ttw__native_json_plain(self.text)
+        if self.tuples and ttw__native_json_nested(self.tree):
+            return ttw__native_json_tupled(self.tree, self.tuples)
+        return ttw__native_json_plain(self.tree)
 
     def __repr__(self) -> str:
         if self.objects:
             ttw__json_objects()
-        return ttw__native_json_tupled(self.text, self.tuples)
+        return ttw__native_json_tupled(self.tree, self.tuples)
 
     def is_null(self) -> bool:
-        return self.text == "null"
+        return ttw__native_json_null(self.tree)
 
     def kind(self) -> str:
-        if self.objects or self.text.startswith("@"):
+        if self.objects or ttw__native_json_opaque(self.tree):
             ttw__json_objects()
-        if self.tuples == 2:
-            return "tuple"
-        if self.text.startswith("{"):
-            return "dict"
-        if self.text.startswith("["):
-            return "list"
-        if self.text.startswith('"'):
-            return "str"
-        if self.text == "null":
-            return "NoneType"
-        if self.text == "true" or self.text == "false":
-            return "bool"
-        inexact = "." in self.text or "e" in self.text or "N" in self.text or "I" in self.text
-        return "float" if inexact else "int"
+        return ttw__native_json_kind(self.tree, self.tuples)
 
     def is_kind(self, kinds: str) -> bool:
-        return self.kind() in kinds
+        if self.objects or ttw__native_json_opaque(self.tree):
+            ttw__json_objects()
+        return ttw__native_json_is(self.tree, kinds, self.tuples)
 
     def own_copy(self) -> "JsonValue":
-        return JsonValue(self.text, self.objects, False, self.tuples)
+        return JsonValue(ttw__native_json_same(self.tree), self.objects, False, self.tuples)
 
     def alias(self) -> "JsonValue":
-        kept = self.text.startswith("{") or self.text.startswith("[")
-        return JsonValue(self.text, self.objects, kept, self.tuples)
+        return JsonValue(
+            ttw__native_json_same(self.tree), self.objects, ttw__native_json_nested(self.tree), self.tuples
+        )
 
     def get(self, key: str, default: "JsonValue | None" = None) -> "JsonValue":
         if self.objects:
             ttw__json_objects()
+        mode = ttw__json_mode(self.tuples, key == "loc")
         if default is None:
-            return ttw__json_child(
-                ttw__native_json_get(self.text, key, "null"), ttw__json_mode(self.tuples, key == "loc")
-            )
-        return ttw__json_child(
-            ttw__native_json_get(self.text, key, default.text), ttw__json_mode(self.tuples, key == "loc")
-        )
+            return ttw__json_child(ttw__native_json_find(self.tree, key), mode)
+        return ttw__json_child(ttw__native_json_get(self.tree, key, default.tree), mode)
 
     def __iter__(self) -> "Iterator[JsonValue]":
         if self.objects:
             ttw__json_objects()
-        keyed = self.text.startswith("{")
-        for i in range(ttw__native_json_size(self.text)):
+        keyed = ttw__native_json_is(self.tree, "dict", 0)
+        for i in range(ttw__native_json_size(self.tree)):
             if keyed:
-                yield ttw__native_json_of(ttw__native_json_key(self.text, i))
+                yield ttw__native_json_of(ttw__native_json_key(self.tree, i))
             else:
-                yield ttw__json_child(ttw__native_json_item(self.text, str(i)), ttw__json_mode(self.tuples, False))
+                yield ttw__json_child(ttw__native_json_at(self.tree, i), ttw__json_mode(self.tuples, False))
 
     def keys(self) -> list[str]:
         if self.objects:
             ttw__json_objects()
-        return [ttw__native_json_key(self.text, i) for i in range(ttw__native_json_size(self.text))]
+        return [ttw__native_json_key(self.tree, i) for i in range(ttw__native_json_size(self.tree))]
 
     def values(self) -> "list[JsonValue]":
         if self.objects:
             ttw__json_objects()
-        return [ttw__json_kid(self, i) for i in range(ttw__native_json_size(self.text))]
+        return [ttw__json_kid(self, i) for i in range(ttw__native_json_size(self.tree))]
 
     def items(self) -> "list[tuple[str, JsonValue]]":
         if self.objects:
             ttw__json_objects()
-        count = ttw__native_json_size(self.text)
-        return [(ttw__native_json_key(self.text, i), ttw__json_kid(self, i)) for i in range(count)]
+        count = ttw__native_json_size(self.tree)
+        return [(ttw__native_json_key(self.tree, i), ttw__json_kid(self, i)) for i in range(count)]
 
     def update(self: inout[Self], other: own["JsonValue"]) -> None:
         if self.shared:
             ttw__json_alias()
-        self.text = ttw__native_json_edit(self.text, "null", other.text, 2)
+        ttw__native_json_update(self.tree, other.tree)
         if other.objects:
             self.objects = True
 
     def append(self: inout[Self], item: own["JsonValue"]) -> None:
         if self.shared:
             ttw__json_alias()
-        self.text = ttw__native_json_edit(self.text, "null", item.text, 3)
+        ttw__native_json_append(self.tree, item.tree)
         if item.objects:
             self.objects = True
 
     def pop(self: inout[Self], key: str, default: "JsonValue") -> "JsonValue":
         if self.shared:
             ttw__json_alias()
-        found = ttw__native_json_get(self.text, key, "?")
-        if found == "?":
-            return JsonValue(default.text, default.objects)
         name = ttw__native_json_of(key)
-        self.text = ttw__native_json_edit(self.text, name.text, "null", 1)
+        if not ttw__native_json_keyed(self.tree, key):
+            return JsonValue(ttw__native_json_same(default.tree), default.objects)
+        found = ttw__native_json_item(self.tree, name.tree)
+        ttw__native_json_unset(self.tree, name.tree)
         return JsonValue(found, self.objects, False, ttw__json_mode(self.tuples, key == "loc"))
 
 
@@ -189,8 +181,17 @@ def ttw__json_alias() -> None:
     )
 
 
-def ttw__json_child(text: str, tuples: int = 0) -> JsonValue:
-    return JsonValue(text, False, text.startswith("{") or text.startswith("["), tuples)
+def ttw__json_child(tree: own["JsonTree"], tuples: int = 0) -> JsonValue:
+    nested = ttw__native_json_nested(tree)
+    return JsonValue(tree, False, nested, tuples)
+
+
+def ttw__json_held(text: str) -> JsonValue:
+    return JsonValue(ttw__native_json_tree(text))
+
+
+def ttw__json_errors(text: str) -> JsonValue:
+    return JsonValue(ttw__native_json_tree(text), False, False, 1)
 
 
 def ttw__json_mode(parent: int, loc: bool) -> int:
@@ -200,29 +201,29 @@ def ttw__json_mode(parent: int, loc: bool) -> int:
 
 
 def ttw__json_kid(value: JsonValue, i: int) -> JsonValue:
-    loc = value.text.startswith("{") and ttw__native_json_key(value.text, i) == "loc"
-    return ttw__json_child(ttw__native_json_value(value.text, i), ttw__json_mode(value.tuples, loc))
+    loc = value.tuples == 3 and ttw__native_json_key(value.tree, i) == "loc"
+    return ttw__json_child(ttw__native_json_value(value.tree, i), ttw__json_mode(value.tuples, loc))
 
 
 def ttw__json_entries(value: JsonValue) -> dict[str, JsonValue]:
     if value.objects:
         ttw__json_objects()
-    count = ttw__native_json_size(value.text)
-    return {ttw__native_json_key(value.text, i): ttw__json_kid(value, i) for i in range(count)}
+    count = ttw__native_json_size(value.tree)
+    return {ttw__native_json_key(value.tree, i): ttw__json_kid(value, i) for i in range(count)}
 
 
 def ttw__json_loads(text: str) -> JsonValue:
-    return JsonValue(ttw__native_json_loads(text))
+    return JsonValue(ttw__native_json_read(text))
 
 
 def ttw__json_dumps(value: JsonValue, indent: int, escape: bool, sort: bool) -> str:
     if value.objects:
         ttw__json_objects()
-    return ttw__native_json_dumps(value.text, indent, escape, sort)
+    return ttw__native_json_dumps(value.tree, indent, escape, sort)
 
 
 def ttw__json_merge(first: JsonValue, second: JsonValue, name: str) -> JsonValue:
-    return JsonValue(ttw__native_json_joined(first.text, second.text, name))
+    return JsonValue(ttw__native_json_joined(first.tree, second.tree, name))
 """
 JSON_MEMBERS = ("dumps", "loads", "dump", "load")
 DUMPS_OPTIONS = {"indent": (int, type(None)), "ensure_ascii": (bool,), "sort_keys": (bool,)}

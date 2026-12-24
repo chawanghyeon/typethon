@@ -84,7 +84,7 @@ def schema_call(node: ast.Call, decls: Mapping[str, ModelDecl]) -> ast.Call | No
     if class_of(func.value, decls) is None:
         return None
     text = f"{SCHEMA_MARK}{instance_name(func.value)}\x04{schema_options(node)}"
-    return called("JsonValue", [placed(ast.Constant(text), node)], node)
+    return called("$json_held", [placed(ast.Constant(text), node)], node)
 
 
 def key_contexts(tree: ast.AST) -> set[int]:

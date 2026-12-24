@@ -4,6 +4,7 @@ from typethon.libraries.http import httpx_prelude, requests_prelude
 from typethon.libraries.http.client import collect_http
 from typethon.libraries.http.prelude import CALLS, NATIVES, WAITING
 from typethon.libraries.json.forms import ANY
+from typethon.libraries.json.support import WRITE
 from typethon.middle.library import Expansion, Header, Library, Phase, Stage, Variant
 from typethon.middle.types import COPY_PARTS, COPY_RAISES, ClassRules
 
@@ -28,7 +29,7 @@ LIBRARY = Library(
         Header(DECODE, link=("-lz",), late=True),
         Header(COOKIES, needs=(DECODE,), late=True),
         Header(CLIENT, needs=(TLS, DECODE, COOKIES), late=True),
-        Header(CALLS, needs=(CLIENT, "json/json.h"), late=True),
+        Header(CALLS, needs=(CLIENT, WRITE), late=True),
         Header(WAITING, needs=(CALLS,), late=True, on_loop=True),
     ),
     class_rules={

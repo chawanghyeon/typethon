@@ -285,7 +285,7 @@ class _SettingsSource:
             self.parts.append(part)
 
     def text(self) -> JsonValue:
-        return JsonValue("{" + ", ".join(self.parts) + "}")
+        return ttw__json_held("{" + ", ".join(self.parts) + "}")
 """
 
 

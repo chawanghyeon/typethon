@@ -175,7 +175,7 @@ def read_into(t: Type, c: Constraints | None, given: str) -> str:
 
 def none_test(t: Type, value: str) -> str | None:
     if t == RAW:
-        return f'({value}.f_text.len == 4 && memcmp({value}.f_text.ptr, "null", 4) == 0)'
+        return f"({value}.f_tree.kind == TT_JSON_NULL)"
     if not isinstance(t, OptT):
         return None
     inner = none_test(t.inner, f"(*tt_val_{mangle(t)}(&{value}))")
@@ -332,11 +332,10 @@ class Codec:
         return self.forms.get(t.name) if isinstance(t, ClassT) else None
 
     def defs_raw(self, t: Type) -> list[str]:
-        read = "(void)e; (void)loc; tt_text s = {0}; tt_json_put_node(&s, node, true); out->f_text = tt_text_str(&s);"
-        read += " out->f_objects = false; out->f_shared = false; out->f_tuples = 0; return true;"
-        write = "tt_json_put_raw(out, v->f_text.ptr, v->f_text.len, tt_json_python_floats);"
+        read = f"(void)e; (void)loc; *out = ({ctype(t)}){{.f_tree = tt_json_tree(node)}}; return true;"
+        write = "tt_json_put_tree(out, &v->f_tree, tt_json_python_floats);"
         if self.picks:
-            write = f"if (tt_dump_inc || tt_dump_exc) tt_dump_raw(out, &v->f_text); else {write}"
+            write = f"if (tt_dump_inc || tt_dump_exc) tt_dump_raw(out, &v->f_tree); else {write}"
         return [*codec(t, read, f"tt_json_objects = tt_json_objects || v->f_objects; {write}"), text_def(t)]
 
     def each_item(self, items: str) -> str:

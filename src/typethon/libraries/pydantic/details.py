@@ -39,7 +39,7 @@ class ValidationError(ValueError):
         self, *, include_url: bool = True, include_context: bool = True, include_input: bool = True
     ) -> JsonValue:
         parts = (1 if include_url else 0) + (2 if include_context else 0) + (4 if include_input else 0)
-        return JsonValue(ttw__native_model_errors(self.model_details, parts, -1), False, False, 1)
+        return ttw__json_errors(ttw__native_model_errors(self.model_details, parts, -1))
 
     def json(
         self,

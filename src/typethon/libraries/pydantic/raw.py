@@ -283,7 +283,7 @@ def read_field(call: DerivedCall) -> CText:
         f"{ct} r = {zero(t)}; if (!wanted) return r; tt_json_doc doc = {{0}}; tt_errors e = {{0}}; "
         "e.json_mode = e.held = true; e.objects = v->f_objects; "
         "tt_loc at = {NULL, where->ptr, where->len}; const tt_loc *loc = where->len ? &at : NULL; "
-        "tt_json *node = tt_jv(&v->f_text, &doc, line); "
+        "tt_json *node = tt_json_of_tree(&v->f_tree, &doc); "
         f"if (!tt_unwinding) {{ {read_into(t, None, 'node, &r, &e, loc')} }} "
         "if (!tt_unwinding && e.count) tt_model_note(&e); tt_errors_drop(&e); tt_json_free(&doc); return r; }"
     )

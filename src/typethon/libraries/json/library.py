@@ -4,29 +4,44 @@ from typethon.libraries.json.any_values import CONVERSIONS, dumps, loads
 from typethon.libraries.json.calls import DEFAULT, VALUE, dumped, loaded, value_of, with_default
 from typethon.libraries.json.codec import BYTES_JSON
 from typethon.libraries.json.forms import ANY, CALLED, JSON_MEMBERS, lower_json
-from typethon.libraries.json.support import DETAILS, JSON, MODELS, VALIDATE, support
+from typethon.libraries.json.names import JSON_TREE
+from typethon.libraries.json.support import ANY as ANY_HEADER
+from typethon.libraries.json.support import DETAILS, JSON, MODELS, TREE, VALIDATE, WRITE, support
 from typethon.libraries.re.matcher import REGEX
 from typethon.middle.library import Derived, Expansion, Header, Library, Phase, Stage
 from typethon.middle.natives import Native
-from typethon.middle.types import BOOL, INT, JSONV, STR, Type
+from typethon.middle.types import BOOL, INT, JSONV, NONE, STR, Type
 
-READS: dict[str, tuple[tuple[Type, ...], Type]] = {
-    "plain": ((STR,), STR),
-    "size": ((STR,), INT),
-    "item": ((STR, STR), STR),
-    "has": ((STR, STR), BOOL),
-    "get": ((STR, STR, STR), STR),
-    "key": ((STR, INT), STR),
-    "value": ((STR, INT), STR),
-    "alike": ((STR, STR), BOOL),
-    "less": ((STR, STR), BOOL),
-    "truthy": ((STR,), BOOL),
-    "repr": ((STR,), STR),
-    "tupled": ((STR, INT), STR),
-    "joined": ((STR, STR, STR), STR),
-    "edit": ((STR, STR, STR, INT), STR),
-    "dumps": ((STR, INT, BOOL, BOOL), STR),
-    "loads": ((STR,), STR),
+TREE_OF: dict[str, tuple[tuple[Type, ...], Type, str]] = {
+    "tree": ((STR,), JSON_TREE, "of"),
+    "read": ((STR,), JSON_TREE, "loads"),
+    "text": ((JSON_TREE,), STR, "text"),
+    "plain": ((JSON_TREE,), STR, "plain"),
+    "tupled": ((JSON_TREE, INT), STR, "tupled"),
+    "size": ((JSON_TREE,), INT, "size"),
+    "truthy": ((JSON_TREE,), BOOL, "truthy"),
+    "nested": ((JSON_TREE,), BOOL, "nested"),
+    "opaque": ((JSON_TREE,), BOOL, "opaque"),
+    "null": ((JSON_TREE,), BOOL, "null"),
+    "kind": ((JSON_TREE, INT), STR, "kind"),
+    "is": ((JSON_TREE, STR, INT), BOOL, "is"),
+    "same": ((JSON_TREE,), JSON_TREE, "same"),
+    "alike": ((JSON_TREE, JSON_TREE), BOOL, "alike"),
+    "less": ((JSON_TREE, JSON_TREE), BOOL, "less"),
+    "has": ((JSON_TREE, JSON_TREE), BOOL, "has"),
+    "keyed": ((JSON_TREE, STR), BOOL, "keyed"),
+    "item": ((JSON_TREE, JSON_TREE), JSON_TREE, "item"),
+    "at": ((JSON_TREE, INT), JSON_TREE, "at"),
+    "key": ((JSON_TREE, INT), STR, "key"),
+    "value": ((JSON_TREE, INT), JSON_TREE, "value"),
+    "find": ((JSON_TREE, STR), JSON_TREE, "find"),
+    "get": ((JSON_TREE, STR, JSON_TREE), JSON_TREE, "get"),
+    "joined": ((JSON_TREE, JSON_TREE, STR), JSON_TREE, "joined"),
+    "set": ((JSON_TREE, JSON_TREE, JSON_TREE), NONE, "set"),
+    "unset": ((JSON_TREE, JSON_TREE), NONE, "unset"),
+    "update": ((JSON_TREE, JSON_TREE), NONE, "update"),
+    "append": ((JSON_TREE, JSON_TREE), NONE, "append"),
+    "dumps": ((JSON_TREE, INT, BOOL, BOOL), STR, "dumps"),
 }
 
 
@@ -38,8 +53,9 @@ def add_json(tree: ast.Module, expansion: Expansion) -> None:
 LIBRARY = Library(
     "json",
     natives={
-        f"json_{name}": (Native(params, ret, f"tt_web_{name}", (MODELS,)),) for name, (params, ret) in READS.items()
+        **{f"json_{name}": (Native(taken, ret, f"tt_tree_{c}", (TREE,)),) for name, (taken, ret, c) in TREE_OF.items()},
     },
+    hidden={"JsonTree": JSON_TREE},
     derived={
         **{name: Derived(emit, runs=True) for name, emit in CONVERSIONS.items()},
         "model_dumps": Derived(dumps, dumped, runs=True),
@@ -47,13 +63,16 @@ LIBRARY = Library(
     },
     support=support,
     headers=(
-        Header(JSON, late=True),
-        Header(VALIDATE, needs=(JSON, REGEX), late=True),
+        Header(ANY_HEADER),
+        Header(JSON, needs=(ANY_HEADER,), late=True),
+        Header(WRITE, needs=(JSON,), late=True),
+        Header(VALIDATE, needs=(WRITE, REGEX), late=True),
         Header(MODELS, needs=(VALIDATE,), late=True),
+        Header(TREE, needs=(MODELS,), late=True),
         Header(DETAILS, needs=(MODELS,), late=True),
         Header(BYTES_JSON, needs=(MODELS,), late=True),
     ),
-    type_headers={JSONV: (JSON,)},
+    type_headers={JSONV: (WRITE,), JSON_TREE: (ANY_HEADER,)},
     rewritten={"json": JSON_MEMBERS},
     functions={VALUE: value_of, DEFAULT: with_default},
     stages=(Stage(Phase.MODELS, add_json),),

@@ -139,6 +139,7 @@ class PythonTwin:
     header: str = ""
     fits: str = ""
     shown: str = ""
+    literal: str = ""
 
 
 COPY_RAISES = "raises TypeError in CPython"
@@ -288,7 +289,14 @@ WIDENED, NUMBER, REBASED = "$widened", "$number", "$rebased"
 TO_ANY, TO_ANY_OBJECTS, FROM_ANY = "$to_any", "$to_any_objects", "$from_any"
 OPEN_ANY, KEEP_ANY = "$open_any", "$keep_any"
 CHANGED_KIND = "the value was given another type after an earlier test ruled that type out"
-JSON_TWIN = PythonTwin("typing", "Any", header="json/python.h", fits="tt_py_is_json({o})", shown="a JSON value")
+JSON_TWIN = PythonTwin(
+    "typing",
+    "Any",
+    header="json/python.h",
+    fits="tt_py_is_json({o})",
+    shown="a JSON value",
+    literal="{{.f_tree = tt_py_json_constant({text})}}",
+)
 JSONV = ClassT(JSON_VALUE, ClassRules(twin=JSON_TWIN))
 FALSE = LitT("bool", (False,))
 SCALARS = (INT, FLOAT, BOOL, STR)

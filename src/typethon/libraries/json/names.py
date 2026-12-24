@@ -9,6 +9,8 @@ from typethon.middle.types import (
     FrozenSetT,
     ListT,
     LitT,
+    OpaqueRules,
+    OpaqueT,
     OptT,
     SetT,
     Type,
@@ -19,6 +21,8 @@ from typethon.middle.types import (
     refinements,
     show,
 )
+
+JSON_TREE = OpaqueT("JsonTree", OpaqueRules())
 
 
 def suffix(c: Constraints | None) -> str:

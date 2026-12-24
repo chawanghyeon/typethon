@@ -17,7 +17,7 @@ from typethon.libraries.fastapi.testclient import drop_tests
 from typethon.libraries.fastapi.web_model import WebServer
 from typethon.libraries.json.crossing import crossing
 from typethon.libraries.json.forms import ANY
-from typethon.libraries.json.support import MODELS
+from typethon.libraries.json.support import TREE
 from typethon.libraries.pydantic.finish import check_schema_names
 from typethon.libraries.pydantic.rewrite import GIVEN_FIELDS
 from typethon.middle.library import (
@@ -39,7 +39,7 @@ from typethon.middle.types import COPY_RAISES, ClassRules
 NAME = "fastapi"
 HTTP = ("server/url.h", "server/http_request.h", "server/proxy.h", "server/http.h", "server/stream.h")
 SERVER = (*HTTP, "server/form.h", WEB, WEBSOCKET, WEB_STREAM, EVENTS, "server/web_main.h")
-NEEDS = {"server/form.h": MODELS, WEBSOCKET: DIGEST, SEND: DIGEST}
+NEEDS = {"server/form.h": TREE, WEBSOCKET: DIGEST, SEND: DIGEST}
 
 
 def support(emitted: Emitted) -> Support:

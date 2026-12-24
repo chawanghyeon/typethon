@@ -54,19 +54,17 @@ static void tt_dump_json(tt_text *out, const tt_json *n) {
     const tt_dump_node *inc = tt_dump_inc, *exc = tt_dump_exc;
     bool list = n->kind == TT_JSON_LIST, first = true;
     if ((!inc && !exc) || (!list && n->kind != TT_JSON_OBJECT)) {
-        tt_text plain = {0};
-        tt_json_put_node(&plain, n, true);
-        tt_json_put_raw(out, plain.ptr, (int64_t)plain.len, tt_json_python_floats);
-        tt_free(plain.ptr);
+        tt_json_put_as(out, n, tt_json_python_floats, false);
         return;
     }
     tt_json_puts(out, list ? "[" : "{");
     for (int64_t i = 0; i < n->len; i++) {
-        bool shown = list ? tt_dump_step("__all__", 7) : tt_dump_step(n->names[i].ptr, n->names[i].len);
+        tt_json name = list ? (tt_json){.ptr = "__all__", .len = 7} : tt_json_name(n, i), item = tt_json_at(n, i);
+        bool shown = tt_dump_step(name.ptr, name.len);
         if (shown && !first) tt_json_puts(out, ",");
-        if (shown && !list) tt_json_put_str(out, n->names[i].ptr, n->names[i].len);
+        if (shown && !list) tt_json_put_str(out, name.ptr, name.len);
         if (shown && !list) tt_json_puts(out, ":");
-        if (shown) tt_dump_json(out, &n->items[i]);
+        if (shown) tt_dump_json(out, &item);
         first = first && !shown;
         tt_dump_inc = inc;
         tt_dump_exc = exc;
@@ -74,10 +72,9 @@ static void tt_dump_json(tt_text *out, const tt_json *n) {
     tt_json_puts(out, list ? "]" : "}");
 }
 
-static void tt_dump_raw(tt_text *out, tt_str *text) {
-    tt_json_doc doc = {0};
-    tt_dump_json(out, tt_jv(text, &doc, 0));
-    tt_json_free(&doc);
+static void tt_dump_raw(tt_text *out, const tt_JsonTree *tree) {
+    tt_json n = tt_any_seen(tree);
+    tt_dump_json(out, &n);
 }
 """
 
