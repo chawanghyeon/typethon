@@ -47,7 +47,7 @@ from typethon.syntax.expressions import named
 from typethon.syntax.new_nodes import loaded, tuple_of
 from typethon.syntax.scopes import own_parameters
 from typethon.typeck.annotations import abstract_type, callable_type, constant_value, resolve, result_type
-from typethon.typeck.lineage import PENDING, can_lend, lineage
+from typethon.typeck.lineage import PENDING, can_lend, lineage, unresolved
 from typethon.typeck.renames import free_of_definition
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import declare
@@ -179,7 +179,7 @@ def special_signature(cx: FnCtxt, func: Func, node: ast.FunctionDef) -> None:
             f"`{name}` takes {taken}, as CPython calls it",
             Fix(f"annotate it as `{taken}`", Applicability.SAFE, (replaced(param.annotation or param, taken),)),
         )
-    other = func.params[1].type if special.same_class else None
+    other = func.params[1].type if special.same_class and not unresolved(func) else None
     owners = lineage(cx, func.owner) if func.owner is not None else []
     if isinstance(other, DynT) and func.owner is not None:
         cx.boxings.add((func.owner, other.name))

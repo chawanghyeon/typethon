@@ -43,6 +43,7 @@ ASIDE = (
     "loops",
     "handling",
     "partial",
+    "early",
     "aliases",
     "narrowed",
     "killed",
@@ -146,6 +147,8 @@ class FnCtxt:
     bare_returns: dict[str, ast.Return] = field(default_factory=dict)
     passed_types: dict[Span, list[Type]] = field(default_factory=dict)
     tables: dict[str, Type] = field(default_factory=dict)
+    started: dict[Span, ast.expr] = field(default_factory=dict)
+    open_results: dict[str, tuple[Type, ...]] = field(default_factory=dict)
     given_values: dict[str, list[Type | None]] = field(default_factory=dict)
     exported: dict[str, tuple[Type, ast.expr]] = field(default_factory=dict)
     looking: set[str] = field(default_factory=set)
@@ -165,6 +168,7 @@ class FnCtxt:
     killed: list[set[str]] = field(default_factory=list)
     poisoned: set[str] = field(default_factory=set)
     partial: dict[str, tuple[ast.Name, ast.expr]] = field(default_factory=dict)
+    early: dict[str, ast.Name] = field(default_factory=dict)
     displays: dict[str, ast.Dict] = field(default_factory=dict)
     nones: dict[str, ast.expr] = field(default_factory=dict)
     aliases: list[Pair] = field(default_factory=list)

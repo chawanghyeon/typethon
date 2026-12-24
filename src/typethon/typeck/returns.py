@@ -38,6 +38,8 @@ from typethon.typeck.variables import is_lambda_func, named_variable
 
 VIEWED = (ast.ListComp, ast.DictComp, ast.List, ast.Subscript, ast.Call)
 CALLED = (ast.Call, ast.Await)
+ALWAYS_NONE = "one value of the tuple `{}` returns is always None, so its type must say what else it holds"
+WRITE_RESULT = help_only("write the type it returns after the parameters, with `T | None` for that value")
 RETURN_COPIES = "return copies of the items"
 LEND_OR_COPY = "return a stored value everywhere, or leave out `borrow[...]` and copy the stored one"
 
@@ -123,6 +125,9 @@ def infer_return(cx: FnCtxt, func: Func, s: ast.Return) -> None:
     if s.value is None or without_value(cx, s.value):
         cx.bare_returns.setdefault(func.name, s)
         return
+    if part_is_none(s.value) or func.name in cx.open_results:
+        open_result(cx, func, s.value)
+        return
     t = first_return(cx, func, s.value)
     if t == NONE:
         cx.bare_returns.setdefault(func.name, s)
@@ -130,6 +135,55 @@ def infer_return(cx: FnCtxt, func: Func, s: ast.Return) -> None:
     if cx.bare_returns.pop(func.name, None) is not None:
         widen_return(cx, func, t)
     func.ret = returning(func, t)
+
+
+def part_is_none(value: ast.expr) -> bool:
+    return isinstance(value, ast.Tuple) and any(map(is_none, value.elts))
+
+
+def result_parts(cx: FnCtxt, func: Func, value: ast.expr) -> tuple[Type, ...]:
+    if isinstance(value, ast.Tuple):
+        return tuple(NONE if is_none(e) else owned_return(cx, func, e, None) for e in value.elts)
+    t = owned_return(cx, func, value, None)
+    return t.elems if type(t) is TupleT else (t,)
+
+
+def joined_part(a: Type, b: Type) -> Type | None:
+    if NONE in (a, b) and a != b:
+        held = a if b == NONE else b
+        return held if isinstance(held, OptT) else OptT(held)
+    inner = [t.inner if isinstance(t, OptT) else t for t in (a, b)]
+    return None if inner[0] != inner[1] else a if isinstance(a, OptT) else b
+
+
+def open_result(cx: FnCtxt, func: Func, value: ast.expr) -> None:
+    parts = result_parts(cx, func, value)
+    have = cx.open_results.get(func.name, parts)
+    joined = [joined_part(a, b) for a, b in zip(have, parts, strict=False)]
+    if len(have) != len(parts) or None in joined:
+        shown = " and ".join(show(TupleT(t)) for t in (have, parts))
+        message = f"`{shown_name(func.name)}` returns {shown}"
+        raise error_at(value, Code.INVALID_RETURN_TYPE, message, help_only("write the type it returns"))
+    cx.open_results[func.name] = tuple(t for t in joined if t is not None)
+
+
+def widened_parts(cx: FnCtxt, func: Func, value: ast.expr, ret: Type) -> Type:
+    have = ret.inner if isinstance(ret, OptT) else ret
+    if not isinstance(value, ast.Tuple) or type(have) is not TupleT or len(have.elems) != len(value.elts):
+        return ret
+    given = zip(have.elems, value.elts, strict=True)
+    whole = TupleT(tuple(joined_part(t, NONE) or t if is_none(e) else t for t, e in given))
+    return OptT(whole) if isinstance(ret, OptT) else whole
+
+
+def settle_open(cx: FnCtxt, func: Func) -> None:
+    parts = cx.open_results.pop(func.name, None)
+    if parts is None:
+        return
+    if NONE in parts:
+        raise error_at(func.node, Code.MISSING_ANNOTATION, ALWAYS_NONE.format(shown_name(func.name)), WRITE_RESULT)
+    whole = TupleT(parts)
+    returns_as(cx, func, OptT(whole) if cx.bare_returns.pop(func.name, None) is not None else whole)
 
 
 def widen_return(cx: FnCtxt, func: Func, t: Type) -> None:
@@ -236,6 +290,8 @@ def returned_value(cx: FnCtxt, func: Func, s: ast.Return, value: ast.expr) -> No
     if func.lends:
         lent_return(cx, func, value)
         return
+    if part_is_none(value) and func.node.returns is None and (wider := widened_parts(cx, func, value, ret)) != ret:
+        returns_as(cx, func, wider)
     t = owned_return(cx, func, value, ret)
     if t != ret:
         join_return(cx, func, t, value)

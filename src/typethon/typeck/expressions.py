@@ -75,7 +75,7 @@ from typethon.typeck.method_calls import operator_call
 from typethon.typeck.method_values import function_from
 from typethon.typeck.narrowing import kill_paths, narrow, path_key
 from typethon.typeck.never_returns import require_ending
-from typethon.typeck.open_types import needs_optional
+from typethon.typeck.open_types import fill_expected, needs_optional
 from typethon.typeck.operators import infer_BinOp, infer_Compare, infer_UnaryOp
 from typethon.typeck.places import holds_none, is_variable_place, kept_by_owner, name_type
 from typethon.typeck.returns import VIEWED
@@ -273,6 +273,8 @@ def infer_Name(cx: FnCtxt, e: ast.Name, expected: Type | None, use: Mode) -> Typ
     made = function_from(cx, e, expected, use)
     if made is not None:
         return made
+    if expected is not None and expected != BOOL:
+        fill_expected(cx, e, expected)
     t = name_type(cx, e)
     unlent(cx, e, t, expected, use)
     if t == EXCEPTION and use is Mode.OWN:

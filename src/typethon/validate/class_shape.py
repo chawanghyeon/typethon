@@ -15,7 +15,7 @@ from typethon.diagnostics.errors import (
 )
 from typethon.middle.contracts import type_advice
 from typethon.middle.program import Enumeration, EnumTool
-from typethon.middle.special import SPECIAL
+from typethon.middle.special import SPECIAL, Special
 from typethon.middle.types import Exceptions, show
 from typethon.syntax.annotation_parts import generic_name, generic_params, named_base, union_parts
 from typethon.syntax.astutil import is_coroutine, placed, source_text, tree_text
@@ -674,7 +674,7 @@ def validate_method(node: ast.FunctionDef, alone: bool) -> None:
         )
     if kind == "property" and len(args) > 1:
         raise error_at(args[1], Code.INVALID_CLASS_DEFINITION, f"property `{node.name}` takes only `self`")
-    validate_function(node, first is not None, node.name == "__init__" or node.name not in SPECIAL)
+    validate_function(node, first is not None, SPECIAL.get(node.name, WRITTEN).takes is None)
 
 
 def tests_class(e: ast.AST, param: str, cls: str) -> bool:
@@ -730,6 +730,9 @@ def validate_async_method(node: ast.FunctionDef, kind: str | None) -> None:
         raise error_at(node, Code.INVALID_ASYNC, f"`{node.name}` cannot be `async`: {reason}")
 
 
+WRITTEN = Special(None, None)
+
+
 def only_type(node: ast.FunctionDef, arg: ast.arg) -> Fix | None:
     taken = SPECIAL[node.name].takes if node.name in SPECIAL else None
     if taken is None:
@@ -748,13 +751,11 @@ def untyped(node: ast.FunctionDef, arg: ast.arg, receiver: bool) -> CompileError
 def validate_function(node: ast.FunctionDef, receiver: bool = False, inferring: bool = False) -> None:
     merge_positional_only(node)
     seen: set[str] = set()
-    packed = [node.args.vararg, node.args.kwarg]
     for i, arg in enumerate(own_parameters(node.args)):
         if arg.arg in seen:
             raise error_at(arg, Code.INVALID_SYNTAX, f"duplicate argument '{arg.arg}' in function definition")
         seen.add(arg.arg)
-        learned = inferring and arg not in packed
-        if arg.annotation is None and not (receiver and i == 0) and not learned:
+        if arg.annotation is None and not (receiver and i == 0) and not inferring:
             raise untyped(node, arg, receiver)
     for bound in [n for f in walk(node) if isinstance(f, ast.Lambda) for n in walk(f.body)]:
         if isinstance(bound, ast.NamedExpr):

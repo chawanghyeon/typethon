@@ -21,7 +21,9 @@ from typethon.syntax.new_nodes import loaded
 from typethon.typeck.arguments import read_all
 from typethon.typeck.collect import add_param, captured_mode, signature
 from typethon.typeck.instances import settle_names
+from typethon.typeck.lineage import unresolved
 from typethon.typeck.narrowing import narrowed_type
+from typethon.typeck.param_uses import note_taken
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import require_settled, variable, visible
 
@@ -38,7 +40,10 @@ def signature_of(t: Type | None) -> FnT | None:
 def captured_type(cx: FnCtxt, name: ast.expr, inner: str) -> Type:
     assert isinstance(name, ast.Name)
     var = variable(cx, name)[1]
-    if var is None or cx.bindings.key(name) in cx.partial:
+    if cx.bindings.key(name) in cx.partial:
+        cx.early.setdefault(cx.bindings.key(name), name)
+        raise CompileError()
+    if var is None:
         raise error_at(
             name,
             Code.UNBOUND_VARIABLE,
@@ -118,6 +123,9 @@ def infer_FunctionValue(cx: FnCtxt, e: FunctionValue, expected: Type | None, use
         message = f"the function `{e.text}` lends its result as `borrow[...]`, which a `Callable[...]` does not say"
         raise error_at(e, Code.LENT_FUNCTION, message, help_only(COPY_RESULT))
     wanted = signature_of(expected)
+    if unresolved(func):
+        note_taken(cx, func, func.params[len(e.captures) :], wanted or FnT((), NONE))
+        raise CompileError()
     if wanted is not None and not lam and filled_by_call(func, func.params[len(e.captures) :], len(wanted.params)):
         value = cx.bound_values[e] = filling(cx, e, func, len(wanted.params))
         cx.uses[value] = Mode.READ

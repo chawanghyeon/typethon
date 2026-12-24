@@ -2,8 +2,8 @@ import ast
 
 from typethon.diagnostics.errors import Fix, help_only, span_of
 from typethon.middle.contracts import nameable, type_advice
-from typethon.middle.program import FIELD_LOCAL, INIT, Func, ParamKind
-from typethon.middle.types import NONE, PRIMS, STR, EnumT, RefinedT, TupleT, Type
+from typethon.middle.program import FIELD_LOCAL, INIT, Func, Param, ParamKind
+from typethon.middle.types import NONE, PRIMS, STR, EnumT, FnT, RefinedT, TupleT, Type
 from typethon.syntax.astutil import tree_text
 from typethon.syntax.expressions import access_path, dotted_name, is_not, named
 from typethon.syntax.names import free_name
@@ -11,11 +11,13 @@ from typethon.syntax.rebinding import outside_texts, start
 from typethon.syntax.scopes import bound_names, names_module, own_parameters
 from typethon.syntax.statements import assigned_target, assigned_value
 from typethon.syntax.walk import parents_in, walk
-from typethon.typeck.lineage import PENDING, method_named
+from typethon.typeck.lineage import PENDING, method_named, pending
 from typethon.typeck.state import FnCtxt
 
 SHOWN = 60
 TEXT_ONLY = {("open", 1), ("open", 2), ("int", 2)}
+TEXT_METHODS = set(dir(str)) - set(dir(bytes)) - set(dir(list))
+SHARED_METHODS = set(dir(str)) - set(dir(list)) - set(dir(dict))
 Handed = list[tuple[ast.expr, Type]]
 
 
@@ -119,6 +121,29 @@ def type_from_uses(cx: FnCtxt, func: Func, name: str) -> Type | None:
     return found[0] if found and all(t == found[0] for t in found) else None
 
 
+def is_text(e: ast.AST) -> bool:
+    return isinstance(e, ast.Constant) and isinstance(e.value, str)
+
+
+def used_as_text(n: ast.AST, name: str, methods: set[str]) -> bool:
+    if isinstance(n, ast.Compare):
+        others = n.comparators[0]
+        parts = others.elts if isinstance(others, ast.Tuple) else [others]
+        return named(n.left, (name,)) and bool(parts) and all(map(is_text, parts))
+    if not isinstance(n, ast.Call) or not isinstance(n.func, ast.Attribute) or not named(n.func.value, (name,)):
+        return False
+    called = n.func.attr
+    alone = called in TEXT_METHODS or (called in SHARED_METHODS and any(map(is_text, n.args)))
+    return alone and called not in methods
+
+
+def type_from_operations(cx: FnCtxt, func: Func, name: str) -> Type | None:
+    methods = {f.node.name for f in cx.funcs.values() if f.owner is not None}
+    nodes = list(walk(func.node))
+    stored = any(named(n, (name,)) and isinstance(n.ctx, ast.Store) for n in nodes)
+    return STR if not stored and any(used_as_text(n, name, methods) for n in nodes) else None
+
+
 def operation(source: str, parent: ast.AST | None, around: ast.AST | None, use: ast.Name) -> str:
     if isinstance(parent, ast.For | ast.AsyncFor | ast.comprehension) and parent.iter is use:
         return f"for {tree_text(parent.target)} in {use.id}"
@@ -142,7 +167,20 @@ def first_operation(cx: FnCtxt, arg: ast.arg) -> str:
     return next((text for text in shown if text), "")
 
 
-def written_by_hand(cx: FnCtxt, arg: ast.arg, optional: bool) -> Fix:
-    found = first_operation(cx, arg)
+def note_passed(cx: FnCtxt, func: Func, name: str, t: Type) -> None:
+    where = next(span_of(arg) for arg in own_parameters(func.node.args) if arg.arg == name)
+    cx.passed_types.setdefault(where, []).append(t)
+
+
+def note_taken(cx: FnCtxt, func: Func, own: list[Param], wanted: FnT) -> None:
+    for p, t in zip(own, wanted.params, strict=False):
+        if pending(p):
+            note_passed(cx, func, p.name, t)
+
+
+def written_by_hand(cx: FnCtxt, func: Func, arg: ast.arg, optional: bool) -> Fix:
+    stars = "*" if arg is func.node.args.vararg else "**" if arg is func.node.args.kwarg else ""
+    each = ", the type of each value it takes" if stars else ""
+    found = "" if stars else first_operation(cx, arg)
     body = f"; the body uses it in `{found}`" if found else ""
-    return help_only(f"{type_advice(arg.arg, optional)}{body}")
+    return help_only(f"{type_advice(stars + arg.arg, optional)}{each}{body}")

@@ -48,6 +48,7 @@ from typethon.typeck.methods import (
 )
 from typethon.typeck.native_calls import library_method, library_static, module_call, module_path
 from typethon.typeck.number_methods import float_method, float_static, int_method, int_static
+from typethon.typeck.open_fields import learn_added
 from typethon.typeck.open_types import fill, fill_list, partial_kind
 from typethon.typeck.places import require_value, static_owner
 from typethon.typeck.record_methods import RECORD_METHODS, record_method
@@ -146,6 +147,7 @@ def fill_partial(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type | None:
 
 
 def bound_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
+    learn_added(cx, e, f)
     filled = fill_partial(cx, e, f)
     if filled is not None:
         return filled

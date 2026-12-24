@@ -17,8 +17,9 @@ from typethon.middle.program import Extern, FnDef, Func, FunctionValue, Keyed, P
 from typethon.middle.types import EnumT, Mode, Type, show
 from typethon.syntax.arguments import Parameters, fixed_parameters
 from typethon.syntax.astutil import placed, side_by_side, source_text, write_as
+from typethon.syntax.calls import calls_builtin
 from typethon.syntax.expressions import is_place
-from typethon.syntax.new_nodes import loaded
+from typethon.syntax.new_nodes import called, loaded
 from typethon.syntax.walk import copied, walk
 from typethon.typeck.annotations import converted_fix
 from typethon.typeck.state import FnCtxt
@@ -62,9 +63,18 @@ def declare_fix(annotation: ast.expr, got: Type) -> Fix:
     return Fix(f"declare it `{show(got)}`", Applicability.UNSAFE, (replaced(annotation, show(got)),))
 
 
+DISPLAYED = (ast.List, ast.Set, ast.ListComp, ast.SetComp)
+
+
 def packed_tuple(e: ast.Call, extra: list[ast.expr]) -> ast.expr:
     if len(extra) == 1 and isinstance(extra[0], ast.Starred):
-        return extra[0].value
+        items = extra[0].value
+        if isinstance(items, ast.GeneratorExp):
+            items = placed(ast.ListComp(items.elt, items.generators), items)
+        made = isinstance(items, DISPLAYED) or calls_builtin(items, "sorted") or calls_builtin(items, "list")
+        return called("tuple", [items], extra[0]) if made else items
+    if any(isinstance(a, ast.Starred) for a in extra):
+        return called("tuple", [placed(ast.List(list(extra), ast.Load()), extra[0])], extra[0])
     packed = ast.Tuple(list(extra), ast.Load())
     if not extra:
         return placed(packed, e)

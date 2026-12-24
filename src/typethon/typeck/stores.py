@@ -54,6 +54,7 @@ from typethon.typeck.iteration import listed_over, loopable
 from typethon.typeck.lineage import getter_of, library_type, method_named, typed_decl
 from typethon.typeck.method_calls import operator_call
 from typethon.typeck.narrowing import kill_paths, path_key
+from typethon.typeck.open_fields import learn_store
 from typethon.typeck.open_types import partial_kind
 from typethon.typeck.operators import binop_type, held_value, reflected_method
 from typethon.typeck.places import (
@@ -112,6 +113,7 @@ def stmt_Assign(cx: FnCtxt, s: ast.Assign) -> None:
     if isinstance(s.targets[0], ast.Tuple):
         unpack(cx, s, s.targets[0])
         return
+    learn_store(cx, s.targets[0], s.value)
     if set_property(cx, s.targets[0], s.value):
         return
     assign_value(cx, s.targets[0], s.value, None)

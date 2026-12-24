@@ -1,0 +1,64 @@
+error[missing-annotation]: parameter `word` needs a type annotation
+ --> types_from_family.py:9:21
+  |
+9 |     def found(self, word, size) -> None:
+  |                     ^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `size` needs a type annotation
+ --> types_from_family.py:9:27
+  |
+9 |     def found(self, word, size) -> None:
+  |                           ^^^^
+  = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `word` needs a type annotation
+  --> types_from_family.py:14:21
+   |
+14 |     def found(self, word, size) -> None:
+   |                     ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `size` needs a type annotation
+  --> types_from_family.py:14:27
+   |
+14 |     def found(self, word, size) -> None:
+   |                           ^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[invalid-return-type]: `halves` returns tuple[None, str | None] and tuple[str, int | None]
+  --> types_from_family.py:23:12
+   |
+23 |     return text, 1 if len(text) > 3 else None
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns
+
+error[missing-annotation]: function `split` needs a return annotation
+  --> types_from_family.py:26:1
+   |
+26 | def split(text: str):
+   | ^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> tuple[str | None, str | None]` (safe fix)
+
+error[missing-annotation]: one value of the tuple `nothing` returns is always None, so its type must say what else it holds
+  --> types_from_family.py:34:1
+   |
+34 | def nothing():
+   | ^^^^^^^^^^^^^^
+   = help: write the type it returns after the parameters, with `T | None` for that value
+
+error[missing-annotation]: parameter `x` needs a type annotation
+  --> types_from_family.py:43:12
+   |
+43 | def double(x):
+   |            ^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: `out` is used before its item type is known
+  --> types_from_family.py:53:11
+   |
+53 |     add = out.append
+   |           ^^^
+   = help: write the type of what it holds: `: list[str]` (safe fix)
+
+9 errors

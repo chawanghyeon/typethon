@@ -3,10 +3,13 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
     FILE_START,
+    Applicability,
     Diagnostics,
+    Fix,
     error_at,
     error_in,
     help_only,
+    written_result,
 )
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import named
@@ -53,12 +56,24 @@ def made_none(node: ast.FunctionDef, owner: ast.ClassDef | None, top: bool) -> b
     return entry and not yields(node)
 
 
+def values_returned(node: ast.FunctionDef) -> list[ast.expr]:
+    return [n.value for n in own_nodes(node) if isinstance(n, ast.Return) and n.value is not None]
+
+
+def written_return(node: ast.FunctionDef) -> Fix:
+    receiver, given = [a.arg for a in node.args.args[:1]], values_returned(node)
+    if node.name not in CONTEXT_METHODS or not given or not all(named(value, receiver) for value in given):
+        return help_only("write the type it returns after the parameters")
+    return Fix("write `-> Self`", Applicability.SAFE, (written_result(node, "Self"),), (("typing", "Self"),))
+
+
 def settle_return(node: ast.FunctionDef, module: Module, owner: ast.ClassDef | None, top: bool) -> None:
-    if made_none(node, owner, top):
+    reason = return_reason(node, module, owner)
+    left_out = reason in (DECORATED, ENTER, GENERIC) and not values_returned(node) and not yields(node)
+    if left_out or made_none(node, owner, top):
         node.returns = placed(ast.Constant(None), node)
         vars(node)[UNWRITTEN] = True
         return
-    reason = return_reason(node, module, owner)
     for n in own_nodes(node) if reason is None and not yields(node) else []:
         if isinstance(n, ast.Return) and n.value is None:
             n.value = placed(ast.Constant(None), n)
@@ -67,7 +82,7 @@ def settle_return(node: ast.FunctionDef, module: Module, owner: ast.ClassDef | N
             node,
             Code.MISSING_ANNOTATION,
             f"function `{node.name}` needs a return annotation like `-> None`: {reason}",
-            help_only("write the type it returns after the parameters"),
+            written_return(node),
         )
 
 

@@ -52,9 +52,9 @@ from typethon.syntax.walk import own_nodes
 from typethon.typeck.arguments import read_again, typed_argument
 from typethon.typeck.choices import Again
 from typethon.typeck.distinct import distinct_of
-from typethon.typeck.lineage import getter_of, method_named, typed_decl, unbuilt
+from typethon.typeck.lineage import PENDING, getter_of, method_named, typed_decl, unbuilt
 from typethon.typeck.narrowing import is_opened, known_none, narrowed_type
-from typethon.typeck.open_types import partial_hint, partial_kind
+from typethon.typeck.open_types import partial_kind
 from typethon.typeck.state import FnCtxt, Narrowed
 from typethon.typeck.tables import as_table
 from typethon.typeck.typed_dict_calls import typed_key
@@ -176,11 +176,8 @@ def name_type(cx: FnCtxt, e: ast.Name) -> Type:
     require_known(cx, e)
     name = cx.bindings.key(e)
     if name in cx.partial:
-        raise error_at(
-            e,
-            Code.MISSING_ANNOTATION,
-            f"`{e.id}` is used before its item type is known; {partial_hint(*cx.partial[name], True)}",
-        )
+        cx.early.setdefault(name, e)
+        raise CompileError()
     var = visible(cx, e)
     if var is not None:
         if var.type == NONE and isinstance(e.ctx, ast.Load):
@@ -230,6 +227,8 @@ def field_type(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
             if limit
             else None,
         )
+    if fields[e.attr] == PENDING:
+        raise CompileError()
     return fields[e.attr]
 
 

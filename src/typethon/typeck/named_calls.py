@@ -21,6 +21,7 @@ from typethon.typeck.generics import call_generic
 from typethon.typeck.inferred_params import learn_arguments
 from typethon.typeck.narrowing import kill_paths, path_key
 from typethon.typeck.native_calls import prepare_arguments
+from typethon.typeck.open_fields import opened
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import names_exception
 from typethon.typeck.variants import variant
@@ -74,7 +75,8 @@ def construct(cx: FnCtxt, e: ast.Call, name: str) -> Type:
         kill_paths(cx, {path_key(cx, a) for a in e.args}, set())
         fields = cx.classes[name].fields
         for field, a in zip(cx.constructed[name], e.args, strict=True):
-            fields.setdefault(field, cx.enter.expr(cx, a, None, Mode.OWN))
+            if not opened(cx, name, field, a):
+                fields.setdefault(field, cx.enter.expr(cx, a, None, Mode.OWN))
     else:
         cls = cx.classes[name]
         bind_arguments(cx, e, [(field, cls.defaults.get(field)) for field in cls.fields], f"`{name}`")

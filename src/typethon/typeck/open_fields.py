@@ -1,0 +1,88 @@
+import ast
+from contextlib import suppress
+
+from typethon.diagnostics.errors import CompileError, Span, span_of
+from typethon.middle.types import BOOL, NONE, PRIMS, ClassT, DictT, ListT, LitT, Mode, Type, dict_type, set_type
+from typethon.syntax.expressions import is_none
+from typethon.typeck.lineage import PENDING, lineage, written_class
+from typethon.typeck.open_types import PARTIALS, empty_table, stored_value
+from typethon.typeck.places import variable_place
+from typethon.typeck.state import FnCtxt
+
+ADDS_ALL = {"extend": ListT, "update": DictT}
+
+
+def field_start(cx: FnCtxt, cls: str, field: str) -> Span:
+    declared = [cx.lowered.untyped.get(cx.classes[name].node.name, {}) for name in lineage(cx, cls)]
+    return span_of(next(fields[field].at for fields in declared if field in fields))
+
+
+def opened(cx: FnCtxt, cls: str, field: str, value: ast.expr) -> bool:
+    if not isinstance(value, ast.Name) or field not in cx.lowered.untyped.get(cx.classes[cls].node.name, {}):
+        return False
+    key = cx.bindings.key(value)
+    if cx.classes[cls].fields.get(field) == PENDING:
+        return True
+    if key in cx.partial:
+        cx.started[field_start(cx, cls, field)] = cx.partial.pop(key)[1]
+    elif key in cx.nones and cx.current().vars[key].type == NONE:
+        cx.nones.pop(key)
+        learn(cx, cls, field, NONE)
+    else:
+        return False
+    cx.classes[cls].fields[field] = PENDING
+    return True
+
+
+def learn(cx: FnCtxt, cls: str, field: str, t: Type) -> None:
+    if written_class(cx, cls):
+        where = field_start(cx, cls, field)
+        if where not in cx.started or isinstance(t, PARTIALS[type(cx.started[where])][0]):
+            cx.passed_types.setdefault(where, []).append(PRIMS[t.name] if isinstance(t, LitT) else t)
+
+
+def pending_field(cx: FnCtxt, e: ast.expr) -> tuple[str, str] | None:
+    if not isinstance(e, ast.Attribute) or not any(PENDING in c.fields.values() for c in cx.classes.values()):
+        return None
+    base = variable_place(cx, e.value)
+    if not isinstance(base, ClassT) or cx.classes[base.name].fields.get(e.attr) != PENDING:
+        return None
+    return base.name, e.attr
+
+
+def learn_expected(cx: FnCtxt, e: ast.expr, expected: Type) -> None:
+    field = None if expected == BOOL else pending_field(cx, e)
+    if field is not None:
+        learn(cx, *field, expected)
+        raise CompileError()
+
+
+def learn_store(cx: FnCtxt, target: ast.expr, value: ast.expr) -> None:
+    keyed = isinstance(target, ast.Subscript) and not isinstance(target.slice, ast.Slice)
+    field = pending_field(cx, target.value if keyed else target)
+    if field is None:
+        return
+    with suppress(CompileError):
+        if keyed:
+            key = cx.enter.expr(cx, target.slice, None, Mode.READ)
+            learn(cx, *field, dict_type(key, stored_value(cx, value, None), value))
+        elif is_none(value):
+            learn(cx, *field, NONE)
+        elif not empty_table(value):
+            learn(cx, *field, stored_value(cx, value, None))
+    raise CompileError()
+
+
+def learn_added(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> None:
+    field = pending_field(cx, f.value) if len(e.args) == 1 else None
+    if field is None:
+        return
+    with suppress(CompileError):
+        t = stored_value(cx, e.args[0], None)
+        if f.attr == "append":
+            learn(cx, *field, ListT(t))
+        elif f.attr == "add":
+            learn(cx, *field, set_type(t, e))
+        elif isinstance(t, ADDS_ALL.get(f.attr, ())):
+            learn(cx, *field, t)
+    raise CompileError()

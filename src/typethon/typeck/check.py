@@ -42,12 +42,12 @@ from typethon.typeck.instances import (
     subclass_copies,
 )
 from typethon.typeck.library_objects import delegates, walked_list
-from typethon.typeck.lineage import from_library, generic_in, library_template, unresolved
+from typethon.typeck.lineage import PENDING, from_library, generic_in, library_template, unresolved
 from typethon.typeck.named_calls import invoke
 from typethon.typeck.never_returns import ending_fixes
-from typethon.typeck.open_types import unfilled, uninferred
+from typethon.typeck.open_types import report_early, unfilled, uninferred
 from typethon.typeck.renames import free_of_definition
-from typethon.typeck.returns import close_end, close_return, end_open
+from typethon.typeck.returns import close_end, close_return, end_open, settle_open
 from typethon.typeck.state import Entries, FnCtxt
 from typethon.typeck.statements import stmt
 from typethon.typeck.stores import twins_once
@@ -381,7 +381,8 @@ def constructor_fields(cx: FnCtxt, node: ast.ClassDef) -> None:
             raise CompileError()
         cx.checked.add(func.name)
         spelled = {var.name: var.type for key, var in func.vars.items() if not key.startswith("$")}
-        fields = {name: spelled[field_local(name)] for name in cx.constructed[node.name]}
+        waiting = {name for name, t in cx.classes[node.name].fields.items() if t == PENDING}
+        fields = {f: PENDING if f in waiting else spelled[field_local(f)] for f in cx.constructed[node.name]}
         cx.classes[node.name].fields = fields
         for item in node.body:
             if isinstance(item, ast.FunctionDef) and item.name in fields:
@@ -417,7 +418,8 @@ def check_body(cx: FnCtxt, func: Func) -> None:
     cx.self_type = cx.libraries.object_type(func.owner) if func.owner else None
     cx.loops = 0
     cx.handling = 0
-    cx.partial, cx.displays, cx.nones = {}, {}, {}
+    cx.partial, cx.early, cx.displays, cx.nones = {}, {}, {}, {}
+    cx.open_results.pop(func.name, None)
     cx.strict, cx.poisoned = 0, set()
     cx.aliases = []
     cx.narrowed = {}
@@ -429,7 +431,9 @@ def check_body(cx: FnCtxt, func: Func) -> None:
     settle_result(cx, func)
     close_end(cx, func)
     block(cx, func.node.body)
+    report_early(cx)
     if func.node not in cx.errors.broken:
+        settle_open(cx, func)
         end_open(cx, func)
         close_return(cx, func)
         unfilled(cx)

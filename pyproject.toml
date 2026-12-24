@@ -942,6 +942,7 @@ layers = [
     "library_objects",
     "method_calls",
     "dispatch",
+    "open_fields",
     "places",
     "any_conversions",
     "distinct",

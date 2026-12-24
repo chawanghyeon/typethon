@@ -39,6 +39,7 @@ from typethon.typeck.method_calls import base_type, operator_call, rewrite_as
 from typethon.typeck.method_values import function_from
 from typethon.typeck.native_calls import module_value
 from typethon.typeck.number_methods import FLOAT_METHODS, INT_METHODS
+from typethon.typeck.open_fields import learn_expected
 from typethon.typeck.places import (
     enum_named,
     exception_object,
@@ -106,6 +107,8 @@ def infer_Attribute(cx: FnCtxt, e: ast.Attribute | ast.Subscript, expected: Type
     module_value(cx, e)
     if isinstance(e, ast.Subscript):
         e.value = subscripted(cx, e)
+    elif expected is not None:
+        learn_expected(cx, e, expected)
     base = base_type(cx, e.value)
     made = made_attribute(cx, e, base)
     if made is not None:

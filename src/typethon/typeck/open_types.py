@@ -22,6 +22,7 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import source_text, stands_for
 from typethon.syntax.calls import empty_set
 from typethon.syntax.expressions import is_none
+from typethon.syntax.walk import own_nodes
 from typethon.typeck.arguments import typed_arguments
 from typethon.typeck.choices import Again
 from typethon.typeck.lineage import class_type
@@ -149,9 +150,29 @@ def awaiting(cx: FnCtxt, e: ast.Name, name: str) -> tuple[ast.Name, ast.expr] | 
     return init.waiting[name] if any(n.id == name for n in cx.free.get(func.node, [])) else None
 
 
+def used_early(cx: FnCtxt, name: str, t: Type | None) -> None:
+    e, (target, literal) = cx.early.pop(name), cx.partial[name]
+    assigned = [n.targets for n in own_nodes(cx.current().node) if isinstance(n, ast.Assign)]
+    message, fix = f"`{e.id}` is used before its item type is known", None
+    if t is None or [target] not in assigned:
+        message = f"{message}; {partial_hint(target, literal, True)}"
+    else:
+        text = cx.errors.show(show(t))
+        fix = type_fix(cx.errors, written_after(target, f": {text}"), "the type of what it holds")
+    with cx.errors.within(cx.current().node):
+        raise error_at(e, Code.MISSING_ANNOTATION, message, fix)
+
+
+def report_early(cx: FnCtxt) -> None:
+    for name in list(cx.early):
+        used_early(cx, name, None)
+
+
 def fill(cx: FnCtxt, name: str, t: Type) -> None:
     if name not in cx.partial:
         learn_table(cx, name, t)
+    if name in cx.early:
+        used_early(cx, name, t)
     target, literal = cx.partial.pop(name)
     cx.define_local(name, t, target.id)
     cx.types[target] = t
@@ -160,6 +181,14 @@ def fill(cx: FnCtxt, name: str, t: Type) -> None:
         cx.displays[name] = literal
     if isinstance(t, SetT) and isinstance(literal, ast.Call):
         cx.calls[literal] = t
+
+
+def fill_expected(cx: FnCtxt, e: ast.Name, expected: Type) -> None:
+    name = cx.bindings.key(e)
+    if name in cx.partial and isinstance(expected, PARTIALS[type(cx.partial[name][1])][0]):
+        cx.early.setdefault(name, e)
+        fill(cx, name, expected)
+        raise CompileError()
 
 
 def fill_list(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str) -> Type:

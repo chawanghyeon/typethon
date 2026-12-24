@@ -9,7 +9,7 @@ from typethon.syntax.flow import endless
 from typethon.syntax.names import names_within, without_names
 from typethon.syntax.statements import assigned_target
 from typethon.typeck.conditions import ASSIGNED, common, either, narrowing
-from typethon.typeck.inferred_params import learn_later_calls
+from typethon.typeck.inferred_params import learn_inner, learn_later_calls
 from typethon.typeck.narrowing import kill_assigned, narrow, path_key, same_value, stable_keys, verify_stable
 from typethon.typeck.never_returns import recover
 from typethon.typeck.state import FnCtxt, LoopExits, Narrowed
@@ -72,6 +72,7 @@ def attempt(cx: FnCtxt, s: ast.stmt) -> None:
     except CompileError as e:
         recover(cx, e)
         learn_later_calls(cx, s)
+        learn_inner(cx, s)
         cx.narrowed, cx.loops, cx.handling = before
         for held, depth in depths:
             del held[depth:]
@@ -83,7 +84,7 @@ def poison(cx: FnCtxt, s: ast.AST) -> None:
     names = names_within(s)
     tests = [n for t in tested(s) for n in names_within(t)]
     stored = {cx.bindings.key(n) for n in names if isinstance(n.ctx, ast.Store)}
-    filled = {cx.bindings.key(n) for n in names} & set(cx.partial)
+    filled = {cx.bindings.key(n) for n in names} & set(cx.partial) - set(cx.early)
     known = {name for name, var in cx.current().vars.items() if var.type != BOOL}
     narrowed = {cx.bindings.key(n) for n in tests} & known
     cx.poisoned |= stored | filled | narrowed

@@ -1,0 +1,50 @@
+error[missing-annotation]: field `self.last` needs a type annotation
+ --> fields_filled_later.py:4:9
+  |
+4 |         self.last = None
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: int | None` (safe fix)
+
+error[missing-annotation]: field `self.items` needs a type annotation
+ --> fields_filled_later.py:5:9
+  |
+5 |         self.items = []
+  |         ^^^^^^^^^^
+  = help: write the type it holds: `: list[int]` (safe fix)
+
+error[missing-annotation]: field `self.seen` needs a type annotation
+ --> fields_filled_later.py:6:9
+  |
+6 |         self.seen = set()
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: set[int]` (safe fix)
+
+error[missing-annotation]: field `self.count` needs a type annotation
+ --> fields_filled_later.py:7:9
+  |
+7 |         self.count = {}
+  |         ^^^^^^^^^^
+  = help: write the type it holds: `: dict[str, int]` (safe fix)
+
+error[missing-annotation]: field `self.lines` needs a type annotation
+  --> fields_filled_later.py:24:9
+   |
+24 |         self.lines = []
+   |         ^^^^^^^^^^
+   = help: write the type it holds: `: list[str]` (safe fix)
+
+error[missing-annotation]: field `self.things` needs a type annotation
+  --> fields_filled_later.py:33:9
+   |
+33 |         self.things = []
+   |         ^^^^^^^^^^^
+   = help: write its type after the name, as `self.things: TYPE`
+
+error[missing-annotation]: field `self.value` needs a type annotation
+  --> fields_filled_later.py:41:9
+   |
+41 |         self.value = None
+   |         ^^^^^^^^^^
+   = help: it is given `int` and `str`; write the type that takes both
+
+7 errors

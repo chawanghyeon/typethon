@@ -1,0 +1,79 @@
+from __future__ import annotations
+from collections.abc import Callable
+from typing import Self
+class Span:
+    def __init__(self, start: int, end: int) -> None:
+        self.start: int = start
+        self.end: int = end
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Span):
+            return NotImplemented
+        return self.start == other.start
+
+    def __lt__(self, other: Span) -> bool:
+        return self.start < other.start
+
+    def __contains__(self, at: int) -> bool:
+        return self.start <= at < self.end
+
+    def __getitem__(self, i: int) -> int:
+        return self.start + i
+
+    def __add__(self, other: Span) -> Span:
+        return Span(self.start, other.end)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
+        print("left")
+
+
+class ParseError(ValueError):
+    def __init__(self, message: str, line: int) -> None:
+        super().__init__(message)
+        self.line: int = line
+
+
+def total(*parts: int, **named: int) -> int:
+    n = 0
+    for p in parts:
+        n += p
+    for v in named.values():
+        n += v
+    return n
+
+
+def parse(text: str) -> int:
+    if not text:
+        raise ParseError("empty", 3)
+    return len(text)
+
+
+def show(f: Callable[[str], int], xs: list[str]) -> None:
+    for x in xs:
+        print(f(x))
+
+
+def scale(xs: list[int], by: int = 2) -> list[int]:
+    return [x * by for x in xs]
+
+
+def main() -> None:
+    a, b = Span(1, 4), Span(2, 9)
+    print(a < b, a == b, 3 in a, a[2], (a + b).end)
+    print(total(1, 2), total(3, x=4), total(*[5, 6]))
+    with Span(1, 4) as s:
+        print(s.end)
+    try:
+        parse("")
+    except ParseError as e:
+        print(e, e.line)
+    print(parse("abc"))
+    show(parse, ["a", "bc"])
+    print(scale([1, 2]))
+
+
+if __name__ == "__main__":
+    main()

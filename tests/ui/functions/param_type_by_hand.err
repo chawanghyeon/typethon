@@ -33,4 +33,11 @@ error[missing-annotation]: parameter `parts` needs a type annotation
    |             ^^^^^
    = help: write its type after the name, as `*parts: TYPE`, the type of each value it takes
 
-5 errors
+error[missing-annotation]: parameter `named` needs a type annotation
+  --> param_type_by_hand.py:17:22
+   |
+17 | def packed(*parts, **named) -> int:
+   |                      ^^^^^
+   = help: write its type after the name, as `**named: TYPE`, the type of each value it takes
+
+6 errors

@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.errors import inside_library
-from typethon.middle.program import Func, public
+from typethon.middle.program import Func, Param, ParamKind, public
 from typethon.middle.special import method_of
 from typethon.middle.typed_keys import TypedDecl
 from typethon.middle.types import (
@@ -122,13 +122,17 @@ def generic_in(cx: FnCtxt, t: Type) -> bool:
     return any(generic_in(cx, part) for part in components(t))
 
 
+def pending(p: Param) -> bool:
+    return p.type == PENDING or (p.kind in (ParamKind.PACKED, ParamKind.KWARGS) and PENDING in components(p.type))
+
+
 def unresolved(func: Func) -> bool:
-    return any(p.type == PENDING for p in func.params)
+    return any(map(pending, func.params))
 
 
 def unbuilt(cx: FnCtxt, name: str) -> bool:
     init = cx.funcs.get(f"{name}.__init__")
-    return init is not None and unresolved(init)
+    return init is not None and (unresolved(init) or init.node in cx.errors.broken)
 
 
 def getter_of(cx: FnCtxt, e: ast.expr, base: Type) -> Func | None:
@@ -148,3 +152,8 @@ def orders_by_user(cx: FnCtxt, t: Type) -> bool:
 
 def no_truth_method(cx: FnCtxt, t: Type) -> bool:
     return all(method_named(cx, t, name) is None for name in ("__bool__", "__len__"))
+
+
+def written_class(cx: FnCtxt, name: str) -> bool:
+    made = cx.instances.get(name)
+    return name in cx.classes and (made is None or all(generic_in(cx, t) for t in made.args))

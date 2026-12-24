@@ -1,0 +1,78 @@
+error[invalid-arguments]: `__exit__` takes `self` and the three arguments CPython passes: type, value and traceback
+  --> types_of_whole_classes.py:26:5
+   |
+26 |     def __exit__(self, *args):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `exc_type: object, exc: object, tb: object` (safe fix)
+
+error[missing-annotation]: function `ParseError.__init__` needs a return annotation
+  --> types_of_whole_classes.py:31:5
+   |
+31 |     def __init__(self, message, line):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `message` needs a type annotation
+  --> types_of_whole_classes.py:31:24
+   |
+31 |     def __init__(self, message, line):
+   |                        ^^^^^^^
+   = help: write its type after the name, as `message: TYPE`; the body uses it in `super().__init__(message)`
+
+error[missing-annotation]: parameter `line` needs a type annotation
+  --> types_of_whole_classes.py:31:33
+   |
+31 |     def __init__(self, message, line):
+   |                                 ^^^^
+   = help: write its type after the name, as `line: TYPE`
+
+error[missing-annotation]: parameter `parts` needs a type annotation
+  --> types_of_whole_classes.py:36:12
+   |
+36 | def total(*parts, **named):
+   |            ^^^^^
+   = help: write its type after the name, as `*parts: TYPE`, the type of each value it takes
+
+error[missing-annotation]: parameter `named` needs a type annotation
+  --> types_of_whole_classes.py:36:21
+   |
+36 | def total(*parts, **named):
+   |                     ^^^^^
+   = help: write its type after the name, as `**named: TYPE`, the type of each value it takes
+
+error[missing-annotation]: parameter `text` needs a type annotation
+  --> types_of_whole_classes.py:45:11
+   |
+45 | def parse(text):
+   |           ^^^^
+   = help: write its type after the name, as `text: TYPE`; the body uses it in `not text`
+
+error[missing-annotation]: parameter `f` needs a type annotation
+  --> types_of_whole_classes.py:51:10
+   |
+51 | def show(f, xs):
+   |          ^
+   = help: write its type after the name, as `f: TYPE`; the body uses it in `f(x)`
+
+error[missing-annotation]: parameter `xs` needs a type annotation
+  --> types_of_whole_classes.py:51:13
+   |
+51 | def show(f, xs):
+   |             ^^
+   = help: write its type after the name, as `xs: TYPE`; the body uses it in `for x in xs`
+
+error[missing-annotation]: parameter `xs` needs a type annotation
+  --> types_of_whole_classes.py:56:11
+   |
+56 | def scale(xs, by=2):
+   |           ^^
+   = help: write its type after the name, as `xs: TYPE`; the body uses it in `for x in xs`
+
+error[missing-annotation]: parameter `by` needs a type annotation
+  --> types_of_whole_classes.py:56:15
+   |
+56 | def scale(xs, by=2):
+   |               ^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+11 errors
