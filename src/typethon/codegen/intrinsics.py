@@ -38,6 +38,7 @@ from typethon.middle.types import (
     VarTupleT,
     falsy_when_empty,
     is_copy,
+    library_number,
     parts_of,
     zero_is_false,
 )
@@ -230,7 +231,7 @@ def convert(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int)
 
 
 def filled(c: str, result: Type, args: list[str], line: int) -> str:
-    return c.format(*args, line=line, result=ctype(result))
+    return c.format(*args, line=line, result=ctype(result), name=mangle(result))
 
 
 ORDER = {"Lt": "TT_LT", "LtE": "TT_LE", "Gt": "TT_GT", "GtE": "TT_GE"}
@@ -267,7 +268,7 @@ def sum_of(types: list[Type], args: list[str], line: int) -> str:
 
 
 def sum_step(types: list[Type], args: list[str], line: int) -> str:
-    if isinstance(types[1], OpaqueT):
+    if library_number(types[1]):
         return f"tt_sum_step_{mangle(types[1])}({args[0]}, {args[1]}, {line})"
     if types[1] == INT:
         return f"tt_isum_add({args[0]}, {args[1]}, {line})"

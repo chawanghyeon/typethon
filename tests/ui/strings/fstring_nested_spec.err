@@ -1,7 +1,0 @@
-error[invalid-format]: a format spec cannot contain `{...}`
- --> fstring_nested_spec.py:3:11
-  |
-3 |     print(f"{1:{w}}")
-  |           ^^^^^^^^^^
-
-1 error

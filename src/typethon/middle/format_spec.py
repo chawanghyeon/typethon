@@ -138,11 +138,15 @@ def inside(e: ast.expr) -> ast.expr | None:
     return e.value if isinstance(e, ast.Attribute | ast.Subscript) else None
 
 
-def given_argument(v: ast.expr) -> ast.expr | None:
+def given_arguments(v: ast.expr) -> list[ast.expr]:
     steps = vars(v).get(GIVEN)
     if steps is None or not isinstance(v, ast.FormattedValue):
-        return None
+        return []
     root = v.value
+    specs: list[ast.JoinedStr] = []
     for _ in range(steps):
-        root = inside(root) or root
-    return root
+        held = inside(root) or root
+        beside = [a for a in root.args if a is not held] if isinstance(root, ast.Call) else []
+        specs += [a for a in beside if isinstance(a, ast.JoinedStr)]
+        root = held
+    return [root, *(given for spec in specs for part in spec.values for given in given_arguments(part))]

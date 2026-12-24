@@ -17,8 +17,8 @@ from typethon.middle.types import (
     Type,
     copied_items,
     lendable_type,
+    library_number,
     listed_item,
-    opaque_number,
     ordered,
     shared_items,
     show,
@@ -81,7 +81,8 @@ def extreme(cx: FnCtxt, e: ast.Call, name: str) -> Type:
 
 def sum_start(cx: FnCtxt, e: ast.Call, elem: Type) -> Type:
     reduced_item(e, "sum", elem)
-    if len(e.args) == 2 and cx.enter.expr(cx, e.args[1], elem, Mode.READ) != elem:
+    use = Mode.OWN if isinstance(e.args[0], ast.GeneratorExp) else Mode.READ
+    if len(e.args) == 2 and cx.enter.expr(cx, e.args[1], elem, use) != elem:
         raise error_at(e.args[1], Code.INVALID_ARGUMENT_TYPE, f"the start of this sum must be {show(elem)}")
     if len(e.args) == 1 and elem != INT:
         start = "0.0" if elem == FLOAT else f"{show(elem)}(0)"
@@ -95,7 +96,7 @@ def sum_start(cx: FnCtxt, e: ast.Call, elem: Type) -> Type:
 
 def reduced_item(node: ast.AST, name: str, t: Type) -> None:
     allowed = REDUCIBLE[name]
-    if t not in allowed and not (opaque_number(t) and name in FOLDS):
+    if t not in allowed and not (library_number(t) and name in FOLDS):
         raise error_at(
             node,
             Code.INVALID_ARGUMENT_TYPE,

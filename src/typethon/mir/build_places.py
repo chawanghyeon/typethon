@@ -491,7 +491,8 @@ def address(b: BodyBuilder, e: ast.expr) -> Place:
         return Place(held, (Deref(),))
     if isinstance(e, ast.IfExp) and not is_copy(type_of(b, e)):
         return Place(held_ref(b, e), (Deref(),))
-    return place_of(b, e) if is_stored(b, e) else temp_place(b, e)
+    widened = e in b.prog.wraps and is_copy(b.prog.types[e])
+    return place_of(b, e) if is_stored(b, e) and not widened else temp_place(b, e)
 
 
 def temp_place(b: BodyBuilder, e: ast.expr) -> Place:
@@ -503,11 +504,20 @@ def temp_place(b: BodyBuilder, e: ast.expr) -> Place:
 def standing(b: BodyBuilder, e: ast.expr) -> Place:
     depth = len(b.scope)
     place, t = address(b, e), b.prog.types[e]
-    if not outlives_owner(b, place, t):
-        return place
+    return place_of_copy(b, e, place, t, depth) if outlives_owner(b, place, t) else place
+
+
+def place_of_copy(b: BodyBuilder, e: ast.expr, place: Place, t: Type, depth: int) -> Place:
     made = b.temp(t, e)
     copy_out(b, place, t, Place(made), span_of(e))
     return made_since(b, depth, made, span_of(e))
+
+
+def value_place(b: BodyBuilder, e: ast.expr, t: Type) -> Place:
+    if is_copy(t) or not is_stored(b, e):
+        return temp_place(b, e)
+    depth = len(b.scope)
+    return place_of_copy(b, e, address(b, e), t, depth)
 
 
 def outlives_owner(b: BodyBuilder, place: Place, t: Type) -> bool:

@@ -307,7 +307,10 @@ if __name__ == "__main__":
 - A `list[Shape]` holds objects of any subclass, and a call reaches the subclass's method. The subclass has every field
   of the base at the same type.
 - `isinstance` narrows a variable to the subclass. With several bases, an object stands in only for the first.
-- Refused: `__hash__`, `__format__`, `__iadd__` and its kin, and `functools.cached_property`.
+- `__format__(self, spec: str) -> str` is what an f-string field, `format(x, spec)` and a `str.format` field call.
+- `round`, `divmod`, `math.floor`, `math.ceil` and `math.trunc` of an object call its `__round__`, `__divmod__`,
+  `__floor__`, `__ceil__` and `__trunc__`.
+- Refused: `__hash__`, `__iadd__` and its kin, and `functools.cached_property`.
 
 ### Generators and `with`
 
@@ -488,8 +491,9 @@ if __name__ == "__main__":
 
 ### Texts, formats and calls
 
-- The template of `"...".format(...)` and of `"..." % values`, and a format spec, are written in the code. An f-string
-  takes `!s` and `!r`, and no `!a`.
+- The template of `"...".format(...)` and of `"..." % values` is written in the code. A format spec may hold fields, as
+  `f"{x:{width}.{places}f}"`, or be a variable, as `format(x, spec)`, for an `int`, `float`, `bool`, `str` and a class
+  with `__format__`; a `Decimal` takes a spec that is written out. An f-string takes `!s` and `!r`, and no `!a`.
 - `s.translate(str.maketrans(a, b))` is written as one call. `hash` of a text is refused.
 - A `sum` of `float`s or `Decimal`s needs a start: `sum(xs, 0.0)`.
 - `x in xs` of `float`s is refused.
@@ -560,6 +564,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `datetime`, `zoneinfo` | write `datetime.now(UTC)` for `utcnow()`. A file imports the module `datetime` or the class, not both. Zones come from the system, not from `tzdata` |
 | `decimal`, `uuid` | no `getcontext`. A value does not cross into Python from an extension module |
 | `fastapi`, `starlette`, `uvicorn` | see [below](#fastapi) |
+| `fractions` | `numerator` and `denominator` are 64-bit `int`s, as every `int`. `**` takes an `int` or a `float`, and `2 ** f` is refused, as the type of its result depends on `f`. `sum` needs a start: `sum(xs, Fraction(0))`. No `from_decimal`. A value does not cross into Python from an extension module |
 | `functools` | `cache` and `lru_cache` take a function of `int`, `str` and `bool` parameters that returns an `int`, `float`, `str` or `bool`, or one without parameters. An extension module has neither. `partial` takes a function of the module, then literals or variables. No `cached_property` |
 | `glob`, `pathlib` | `glob`, `rglob` and `iterdir` give a list. A `str` is not taken for a `Path`: write `Path(text)`. Write `str(path)` for `repr`. `sorted` orders paths by their text |
 | `gzip`, `zlib` | whole values only: no `gzip.open` |

@@ -2,7 +2,7 @@ import ast
 
 from typethon.middle.library import Picked, Variant
 from typethon.middle.program import Func, FunctionValue
-from typethon.middle.types import STR, OptT, present
+from typethon.middle.types import STR, OptT, plain, present
 from typethon.syntax.astutil import int_literal, keyword_values
 from typethon.typeck.method_calls import base_type
 from typethon.typeck.method_values import plan_of
@@ -23,7 +23,11 @@ def picked(cx: FnCtxt, e: ast.Call, other: Variant) -> bool:
     given = e.args[other.position] if len(e.args) > other.position else keyword_values(e).get(other.parameter)
     if other.picked is Picked.NOTHING:
         return len(e.args) <= 1 and not e.keywords and (given is None or int_literal(given) == 0)
-    return given is not None and (is_text(cx, given) if other.picked is Picked.TEXT else is_value(cx, given))
+    if given is None:
+        return False
+    if other.picked is Picked.TYPE:
+        return plain(base_type(cx, given)) in other.takes
+    return is_text(cx, given) if other.picked is Picked.TEXT else is_value(cx, given)
 
 
 def is_text(cx: FnCtxt, e: ast.expr) -> bool:

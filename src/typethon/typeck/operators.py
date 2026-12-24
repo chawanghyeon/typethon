@@ -47,7 +47,7 @@ from typethon.typeck.constant_tests import without_test
 from typethon.typeck.distinct import distinct_comparison, distinct_operator
 from typethon.typeck.exception_values import reject_exception_compare
 from typethon.typeck.lineage import method_named
-from typethon.typeck.method_calls import operator_call, rewrite_as
+from typethon.typeck.method_calls import operator_call, rewrite_as, taking
 from typethon.typeck.narrowing import any_held, narrow, path_key
 from typethon.typeck.places import is_variable_place, require_value
 from typethon.typeck.shown import one_equality, plain_class
@@ -181,7 +181,7 @@ def infer_BinOp(cx: FnCtxt, e: ast.BinOp, expected: Type | None, use: Mode) -> T
     return plain(binop_type(cx, e.op, left, right, e))
 
 
-def reflected_method(cx: FnCtxt, e: ast.BinOp, left: Type, right: Type) -> bool:
+def reflected_method(cx: FnCtxt, e: ast.BinOp | ast.AugAssign, left: Type, right: Type) -> bool:
     method = REFLECTED.get(type(e.op))
     return method is not None and left != right and method_named(cx, right, method) is not None
 
@@ -381,6 +381,20 @@ def user_order(cx: FnCtxt, op: ast.cmpop, t: Type, e: ast.Compare) -> Type | Non
                 help_only("define the method, or compare with an operator the class defines"),
             )
         return None
+    return order_call(cx, e, op, t, (name, swapped))
+
+
+def mixed_order(cx: FnCtxt, op: ast.cmpop, left: Type, right: Type, e: ast.Compare) -> Type | None:
+    sides = ((COMPARING.get(type(op)), left, right, False), (MIRRORED.get(type(op), "__eq__"), right, left, True))
+    for name, t, other, swapped in sides if left != right else ():
+        method = None if name is None else method_named(cx, t, name)
+        if name is not None and method is not None and taking(cx, method, other) is not None:
+            return order_call(cx, e, op, t, (name, swapped))
+    return None
+
+
+def order_call(cx: FnCtxt, e: ast.Compare, op: ast.cmpop, t: Type, chosen: tuple[str, bool]) -> Type:
+    name, swapped = chosen
     if len(e.ops) != 1:
         raise error_at(
             e,
@@ -403,6 +417,9 @@ def ordering_type(cx: FnCtxt, op: ast.cmpop, left: Type, right: Type, e: ast.Com
         if not {left, right} & {*rules.meets}:
             raise error_at(e, Code.UNSUPPORTED_OPERATOR, f"cannot compare {show(left)} with {show(right)}")
         return BOOL
+    mixed = mixed_order(cx, op, left, right, e)
+    if mixed is not None:
+        return mixed
     distinct_comparison(cx, left, right, e)
     left = same_type(left, right, COMPARED, e, f"cannot compare {show(left)} with {show(right)}")
     reject_exception_compare(cx, e, left)

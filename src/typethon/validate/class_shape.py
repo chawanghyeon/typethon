@@ -5,12 +5,15 @@ from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
+    Applicability,
+    Fix,
     error_at,
     help_only,
+    written_after,
 )
 from typethon.middle.program import Enumeration, EnumTool
 from typethon.middle.special import SPECIAL
-from typethon.middle.types import Exceptions
+from typethon.middle.types import Exceptions, show
 from typethon.syntax.astutil import (
     assigned_name,
     every_arg,
@@ -697,6 +700,14 @@ def validate_async_method(node: ast.FunctionDef, kind: str | None) -> None:
         raise error_at(node, Code.INVALID_ASYNC, f"`{node.name}` cannot be `async`: {reason}")
 
 
+def only_type(node: ast.FunctionDef, arg: ast.arg) -> Fix | None:
+    taken = SPECIAL[node.name].takes if node.name in SPECIAL else None
+    if taken is None:
+        return None
+    text = f"{arg.arg}: {show(taken)}"
+    return Fix(f"write `{text}`", Applicability.SAFE, (written_after(arg, text.removeprefix(arg.arg)),))
+
+
 def validate_function(node: ast.FunctionDef, receiver: bool = False, inferring: bool = False) -> None:
     merge_positional_only(node)
     seen: set[str] = set()
@@ -707,7 +718,8 @@ def validate_function(node: ast.FunctionDef, receiver: bool = False, inferring: 
         seen.add(arg.arg)
         learned = inferring and arg not in packed
         if arg.annotation is None and not (receiver and i == 0) and not learned:
-            raise error_at(arg, Code.MISSING_ANNOTATION, f"parameter `{arg.arg}` needs a type annotation")
+            message = f"parameter `{arg.arg}` needs a type annotation"
+            raise error_at(arg, Code.MISSING_ANNOTATION, message, only_type(node, arg) if receiver else None)
     for bound in [n for f in walk(node) if isinstance(f, ast.Lambda) for n in walk(f.body)]:
         if isinstance(bound, ast.NamedExpr):
             raise error_at(

@@ -27,6 +27,7 @@ from typethon.codegen.c_types import (
     user_less,
 )
 from typethon.codegen.callables import box_functions, box_typedefs, boxes, function_structs, thunks
+from typethon.codegen.class_numbers import number_functions
 from typethon.codegen.dicts import dict_functions
 from typethon.codegen.emit_frames import FrameEmitter, emitter, frame_structs
 from typethon.codegen.emit_func import FuncEmitter, Literals, value_name
@@ -199,7 +200,8 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     out += [f"struct {ctype(t)} {{ {ctype(t.elem)} *data; int64_t len; int64_t cap; }};" for t in plain]
     out += vt_structs + [struct_def(prog, t) for t in values] + fn_structs
     lesser, equal = user_less(prog), user_equal(prog)
-    helpers = [exception_functions(prog), class_functions(prog), *(list_functions(t, equal, lesser) for t in lists)]
+    helpers = [exception_functions(prog), class_functions(prog), number_functions(prog, libraries)]
+    helpers += [list_functions(t, equal, lesser) for t in lists]
     helpers += [
         vtable_functions(prog, named),
         *map(dict_functions, dicts),

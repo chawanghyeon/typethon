@@ -62,7 +62,7 @@ from typethon.typeck.lineage import getter_of, library_type, method_named, typed
 from typethon.typeck.method_calls import operator_call
 from typethon.typeck.narrowing import kill_paths, path_key
 from typethon.typeck.open_types import partial_kind
-from typethon.typeck.operators import binop_type, held_value
+from typethon.typeck.operators import binop_type, held_value, reflected_method
 from typethon.typeck.places import is_variable_place, key_of, list_item, owner_type, place_type, stored_type
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_dict_calls import literal_key, removable, typed_field, writable
@@ -437,6 +437,9 @@ def stmt_AugAssign(cx: FnCtxt, s: ast.AugAssign) -> None:
     if listed and loopable(cx, value):
         s.value = listed_over(cx, s.value, value, "+=")
         value = expr(cx, s.value, target, Mode.READ)
+    if reflected_method(cx, s, target, value):
+        augmented_assignment(cx, s)
+        return
     result = target if taken and value == target else binop_type(cx, s.op, target, value, s)
     if result != target:
         raise error_at(s, Code.INVALID_ASSIGNMENT, f"this would change the type from {show(target)} to {show(result)}")

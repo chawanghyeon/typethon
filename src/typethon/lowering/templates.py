@@ -1,6 +1,7 @@
 import ast
 import re
 import string
+from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
@@ -16,15 +17,19 @@ PRINTF = re.compile(
 PRINTF_TYPES = "diouxXeEfFgGcrsa%"
 ORDER_HELP = "store each argument in a variable first, or write an f-string"
 SLOT = ast.Constant("")
+Field = Callable[[str, str, str | None], ast.FormattedValue]
 
 
 def piece(text: str, node: ast.AST) -> ast.Constant:
     return placed(ast.Constant(text), node)
 
 
+def field_of(value: ast.expr, conversion: int, spec: ast.expr | None, node: ast.AST) -> ast.FormattedValue:
+    return placed(ast.FormattedValue(value, conversion, spec), node)
+
+
 def shown(value: ast.expr, conversion: int, spec: str, node: ast.AST) -> ast.FormattedValue:
-    joined = placed(ast.JoinedStr([piece(spec, node)]), node) if spec else None
-    return placed(ast.FormattedValue(value, conversion, joined), node)
+    return field_of(value, conversion, placed(ast.JoinedStr([piece(spec, node)]), node) if spec else None, node)
 
 
 def joined(parts: list[ast.expr], node: ast.AST) -> ast.JoinedStr:
@@ -59,6 +64,27 @@ def parsed_fields(node: ast.Call, text: str) -> list[tuple[str, str | None, str 
         return list(string.Formatter().parse(text))
     except ValueError as err:
         raise error_at(node, Code.INVALID_FORMAT, str(err)) from None
+
+
+def template_parts(node: ast.Call, text: str, field: Field) -> list[ast.expr]:
+    parts: list[ast.expr] = []
+    for literal, name, spec, conversion in parsed_fields(node, text):
+        parts.append(piece(literal, node))
+        if name is not None:
+            parts.append(field(name, spec or "", conversion))
+    return parts
+
+
+def nested_spec(node: ast.Call, spec: str, field: Field) -> ast.JoinedStr | None:
+    if any("{" in (inner or "") for _, _, inner, _ in parsed_fields(node, spec)):
+        raise error_at(node, Code.INVALID_FORMAT, "Max string recursion exceeded")
+    return joined(template_parts(node, spec, field), node) if spec else None
+
+
+def conversion_of(node: ast.Call, conversion: str | None) -> int:
+    if conversion not in (None, "r", "s"):
+        raise error_at(node, Code.INVALID_FORMAT, f"the `!{conversion}` conversion is not supported")
+    return ord(conversion) if conversion else -1
 
 
 def field_head(name: str) -> tuple[str, bool]:
@@ -102,12 +128,9 @@ class FormatCall:
         return field_path(value, name[len(first) :], self.node)
 
     def field(self, name: str, spec: str, conversion: str | None) -> ast.FormattedValue:
-        if "{" in spec:
-            raise error_at(self.node, Code.INVALID_FORMAT, "a field inside a format spec is not supported")
-        if conversion not in (None, "r", "s"):
-            raise error_at(self.node, Code.INVALID_FORMAT, f"the `!{conversion}` conversion is not supported")
-        path = name[len(field_head(name)[0]) :]
-        made = shown(self.argument(name), ord(conversion) if conversion else -1, spec, self.node)
+        kind, path = conversion_of(self.node, conversion), name[len(field_head(name)[0]) :]
+        value = self.argument(name)
+        made = field_of(value, kind, nested_spec(self.node, spec, self.field), self.node)
         return given_field(made, len(FIELD_PATH.findall(path)))
 
     def ordered(self) -> None:
@@ -124,12 +147,7 @@ class FormatCall:
 
 def format_call(node: ast.Call, text: str) -> ast.JoinedStr:
     call = FormatCall(node)
-    parts: list[ast.expr] = []
-    fields = parsed_fields(node, text)
-    for literal, name, spec, conversion in fields:
-        parts.append(piece(literal, node))
-        if name is not None:
-            parts.append(call.field(name, spec or "", conversion))
+    parts = template_parts(node, text, call.field)
     call.ordered()
     return joined(parts, node)
 
@@ -143,23 +161,17 @@ def format_map_call(node: ast.Call, text: str) -> ast.JoinedStr:
             "`format_map` takes one dict held in a variable",
             help_only("bind the dict to a name first"),
         )
-    fields = parsed_fields(node, text)
-    parts: list[ast.expr] = []
-    for literal, name, spec, conversion in fields:
-        parts.append(piece(literal, node))
-        if name is not None:
-            parts.append(mapped_field(node, mapping, name, spec or "", conversion))
-    return joined(parts, node)
 
+    def field(name: str, spec: str, conversion: str | None) -> ast.FormattedValue:
+        first, positional = field_head(name)
+        if positional:
+            raise error_at(node, Code.INVALID_FORMAT, "Format string contains positional fields")
+        kind, held = conversion_of(node, conversion), placed(ast.Name(mapping.id, ast.Load()), node)
+        key = placed(ast.Subscript(held, piece(first, node), ast.Load()), node)
+        value = field_path(key, name[len(first) :], node)
+        return field_of(value, kind, nested_spec(node, spec, field), node)
 
-def mapped_field(node: ast.Call, mapping: ast.Name, name: str, spec: str, conversion: str | None) -> ast.FormattedValue:
-    first, positional = field_head(name)
-    if positional:
-        raise error_at(node, Code.INVALID_FORMAT, "Format string contains positional fields")
-    if "{" in spec or conversion not in (None, "r", "s"):
-        raise error_at(node, Code.INVALID_FORMAT, "a nested field or the `!a` conversion is not supported")
-    key = placed(ast.Subscript(placed(ast.Name(mapping.id, ast.Load()), node), piece(first, node), ast.Load()), node)
-    return shown(field_path(key, name[len(first) :], node), ord(conversion) if conversion else -1, spec, node)
+    return joined(template_parts(node, text, field), node)
 
 
 def printf_spec(m: re.Match[str], node: ast.AST) -> tuple[int, str]:
@@ -171,7 +183,7 @@ def printf_spec(m: re.Match[str], node: ast.AST) -> tuple[int, str]:
     precision = "" if prec is None else f".{prec or 0}"
     if kind in "sr":
         spec = ("<" if "-" in flags else ">") + width + precision if width or precision else ""
-        return ord(kind) if kind == "r" or spec else -1, spec
+        return ord(kind), spec
     if kind in "diuoxX" and precision:
         raise error_at(node, Code.INVALID_FORMAT, f"`%{kind}` takes no precision here; write an f-string")
     align = "<" if "-" in flags else ""

@@ -52,7 +52,11 @@ def test_the_rejected_example_gives_its_code_and_the_accepted_one_compiles(code:
     assert found == {"Rejected": [str(code)], "Accepted": []}
 
 
-def test_the_page_of_unresolved_import_lists_every_module() -> None:
-    page = (ROOT / "src" / "typethon" / "diagnostics" / "explain" / "unresolved-import.md").read_text()
+def test_the_page_of_unresolved_import_lists_every_module(bless: bool) -> None:
+    path = ROOT / "src" / "typethon" / "diagnostics" / "explain" / "unresolved-import.md"
     listed = ", ".join(f"`{m}`" for m in sorted(provided_modules(driver.LIBRARIES)))
-    assert f"The modules it has: {listed}." in page
+    page = path.read_text()
+    given = re.sub(r"The modules it has: .*", f"The modules it has: {listed}.", page)
+    if bless:
+        path.write_text(given)
+    assert bless or page == given

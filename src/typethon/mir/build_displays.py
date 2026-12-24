@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.errors import span_of
-from typethon.middle.format_spec import AS_IS, given_argument
+from typethon.middle.format_spec import AS_IS, given_arguments
 from typethon.middle.program import FOLD_ENDS, FOLDED, GATHERED, Collect, FunctionValue, Gather, Intrinsic, Steps
 from typethon.middle.types import BOOL, FLOAT, INT, STR, EnumT, Kind, Mode, OptT, TupleT, immutable, is_copy
 from typethon.mir.body import (
@@ -34,6 +34,7 @@ from typethon.mir.build_places import (
     truth_of,
     type_of,
     value_of,
+    value_place,
     variable,
     viewing,
 )
@@ -185,10 +186,13 @@ def found_item(b: BodyBuilder, s: Collect, local: Local) -> None:
 
 
 def into_JoinedStr(b: BodyBuilder, e: ast.JoinedStr, dest: Place) -> None:
-    roots = [(v, root) for v in e.values if (root := given_argument(v)) is not None]
+    roots = [(v, root) for v in e.values for root in given_arguments(v) if root not in b.given]
     made = [k for k, (_, root) in enumerate(roots) if not isinstance(root, ast.Name | ast.Constant)]
     first = roots[: made[-1] + 1] if made and made[-1] else []
-    early = {v: shown_piece(b, v, e) for v, root in first if not hold_given(b, root)}
+    early: dict[ast.expr, Operand] = {}
+    for v, root in first:
+        if not hold_given(b, root, len(given_arguments(v)) > 1) and v not in early:
+            early[v] = shown_piece(b, v, e)
     parts = [early.get(v) or shown_piece(b, v, e) for v in e.values]
     for _, root in first:
         b.given.pop(root, None)
@@ -199,12 +203,14 @@ def shown_piece(b: BodyBuilder, v: ast.expr, e: ast.JoinedStr) -> Operand:
     return b.ref_to(piece_place(b, v), STR, RefKind.SHARED, None, span_of(e))
 
 
-def hold_given(b: BodyBuilder, root: ast.expr) -> bool:
+def hold_given(b: BodyBuilder, root: ast.expr, spec_given: bool) -> bool:
     if root not in b.prog.types:
         return False
     t = type_of(b, root)
     if immutable(t) and not isinstance(t, EnumT):
-        return False
+        if spec_given:
+            b.given[root] = value_place(b, root, t)
+        return spec_given
     place = temp_place(b, root) if is_copy(t) else address(b, root)
     if is_stored(b, root) and not is_copy(t):
         held = b.ref_to(place, t, RefKind.SHARED, None, span_of(root))

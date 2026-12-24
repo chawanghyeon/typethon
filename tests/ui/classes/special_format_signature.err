@@ -1,0 +1,27 @@
+error[invalid-class-definition]: `__format__` takes str, as CPython calls it
+ --> special_format_signature.py:2:26
+  |
+2 |     def __format__(self, spec: int) -> str:
+  |                          ^^^^^^^^^
+  = help: annotate it as `str` (safe fix)
+
+error[invalid-return-type]: `__format__` returns str, as CPython requires
+ --> special_format_signature.py:7:40
+  |
+7 |     def __format__(self, spec: str) -> int:
+  |                                        ^^^
+
+error[missing-annotation]: parameter `spec` needs a type annotation
+  --> special_format_signature.py:12:26
+   |
+12 |     def __format__(self, spec) -> str:
+   |                          ^^^^
+   = help: write `spec: str` (safe fix)
+
+error[invalid-class-definition]: `__format__` takes `self` and one other parameter, as CPython calls it
+  --> special_format_signature.py:17:5
+   |
+17 |     def __format__(self) -> str:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+4 errors

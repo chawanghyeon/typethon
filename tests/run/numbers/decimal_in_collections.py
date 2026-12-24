@@ -5,6 +5,8 @@ from uuid import UUID, uuid4
 def main() -> None:
     prices = [Decimal("1.10"), Decimal("2.20"), Decimal("1.10")]
     print(prices, sum(prices, Decimal(0)), max(prices), min(prices))
+    start = Decimal("0.05")
+    print(sum((p * 2 for p in prices), start), sum((p for p in prices if p > 99), Decimal(0)), start)
     print(Decimal("1.10") in prices, Decimal(3) in prices, prices.index(Decimal("2.20")), prices.count(Decimal("1.10")))
     seen = {Decimal("1.0"): "a", Decimal("1.00"): "b"}
     print(seen, len(seen))

@@ -61,13 +61,15 @@ def pow_mod(cx: FnCtxt, e: ast.Call) -> Type:
 def object_builtin(cx: FnCtxt, e: ast.Call, name: str, t: ClassT | DynT) -> Type | None:
     if name in SIZED_BUILTINS:
         return sized_object(cx, e, name, t)
-    return converted_object(cx, e, name, t) if name in CONVERTING else None
+    number = t.rules.number if isinstance(t, ClassT) else None
+    method = number.hash if name == "hash" and number is not None else CONVERTING.get(name)
+    return None if method is None else converted_object(cx, e, method, t)
 
 
-def converted_object(cx: FnCtxt, e: ast.Call, name: str, t: ClassT | DynT) -> Type | None:
-    if method_named(cx, t, CONVERTING[name]) is None:
+def converted_object(cx: FnCtxt, e: ast.Call, method: str, t: ClassT | DynT) -> Type | None:
+    if method_named(cx, t, method) is None:
         return None
-    call, ret = operator_call(cx, e, CONVERTING[name], [e.args[0]], t)
+    call, ret = operator_call(cx, e, method, e.args, t)
     cx.rewrites[e] = Rewrite(call)
     return ret
 
@@ -89,6 +91,9 @@ def typed_builtin(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     intrinsic = Intrinsic(name)
     if len(e.args) == 2 and name in PAIRED:
         left, right = typed_arguments(cx, e, [(None, Mode.READ), (None, Mode.READ)], f"`{name}`")
+        made = converted_object(cx, e, CONVERTING.get(name, ""), left) if isinstance(left, ClassT | DynT) else None
+        if made is not None:
+            return made
         found = conversion(intrinsic, left, right)
         if found is None:
             raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`{name}` does not take {show(left)} and {show(right)}")

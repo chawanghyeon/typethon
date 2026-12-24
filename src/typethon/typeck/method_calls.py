@@ -4,7 +4,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.program import FnDef, Func, Rewrite
 from typethon.middle.typed_keys import SET
-from typethon.middle.types import ClassT, DynT, Mode, Type
+from typethon.middle.types import ClassT, DynT, Mode, Type, plain
 from typethon.syntax.astutil import is_place, part_of, placed, write_as
 from typethon.typeck.dispatch import virtual_call
 from typethon.typeck.lineage import method_named
@@ -57,6 +57,8 @@ def operator_call(cx: FnCtxt, e: ast.expr, name: str, operands: list[ast.expr], 
     callee = method_named(cx, recv, name)
     assert callee is not None and isinstance(recv, ClassT | DynT)
     base, *args = operands
+    if args and callee.name in cx.libraries.variants:
+        callee = taking(cx, callee, base_type(cx, args[0])) or callee
     f = part_of(base, name, base)
     call = placed(ast.Call(f, args, []), e)
     write_as(call, e)
@@ -64,6 +66,11 @@ def operator_call(cx: FnCtxt, e: ast.expr, name: str, operands: list[ast.expr], 
     cx.types[call], cx.uses[call] = t, Mode.OWN
     cx.receivers.add(call)
     return call, t
+
+
+def taking(cx: FnCtxt, callee: Func, t: Type) -> Func | None:
+    others = cx.libraries.variants.get(callee.name, ())
+    return next((cx.funcs[other.name] for other in others if plain(t) in other.takes), None)
 
 
 def base_type(cx: FnCtxt, base: ast.expr) -> Type:

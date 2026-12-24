@@ -54,6 +54,9 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 "tests/run/strings/format_templates.py" = ["UP031", "UP032"]
 "tests/run/strings/template_arguments_first.py" = ["UP030", "UP031", "UP032"]
 "tests/run/{functions,optionals,models}/{any,before}_*.py" = ["ANN401"]
+"tests/run/strings/format_spec_*.py" = ["UP030", "UP031", "UP032"]
+"tests/run/classes/special_format.py" = ["UP031", "UP032"]
+"tests/run/modules/library_fractions*.py" = ["UP032", "FURB164"]
 "tests/run/ownership/closing_iterators_first.py" = ["UP028"]
 "tests/web/sockets_manager.py" = ["ANN201", "ANN204"]
 "tests/web/routing_encoding.py" = ["ANN201"]
@@ -122,6 +125,7 @@ layers = [    "stub",
     "generators",
     "sets",
     "vtables",
+    "class_numbers",
     "enums",
     "intrinsics",
     "coroutines",
@@ -537,6 +541,7 @@ layers = [
     "fastapi",
     "pydantic_settings",
     "pydantic",
+    "fractions",
     "functools",
     "dataclasses",
     "gzip",
@@ -649,6 +654,16 @@ name = "typethon.libraries.configparser has no import cycle"
 type = "layers"
 exhaustive = true
 containers = ["typethon.libraries.configparser"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.fractions has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.fractions"]
 layers = [
     "library",
     "definitions",

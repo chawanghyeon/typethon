@@ -127,11 +127,16 @@ static tt_str tt_str_from_bool(bool x) {
     return tt_copy_str(&text);
 }
 
-static tt_str tt_fmt_group(tt_str s, char sep, int every) {
-    int64_t b = (s.len && (s.ptr[0] == '-' || s.ptr[0] == '+' || s.ptr[0] == ' ')) ? 1 : 0;
-    if (b + 1 < s.len && s.ptr[b] == '0' && strchr("bBoOxX", s.ptr[b + 1])) b += 2;
+static int64_t tt_fmt_digits(tt_str *s, int every, int64_t *end) {
+    int64_t b = (s->len && (s->ptr[0] == '-' || s->ptr[0] == '+' || s->ptr[0] == ' ')) ? 1 : 0;
+    if (b + 1 < s->len && s->ptr[b] == '0' && strchr("bBoOxX", s->ptr[b + 1])) b += 2;
     int64_t e = b;
-    while (e < s.len && (tt_isxdigit((unsigned char)s.ptr[e]) && (every == 4 || tt_isdigit((unsigned char)s.ptr[e])))) e++;
+    while (e < s->len && (every == 4 ? tt_isxdigit((unsigned char)s->ptr[e]) : tt_isdigit((unsigned char)s->ptr[e]))) e++;
+    *end = e;
+    return b;
+}
+
+static tt_str tt_fmt_spread(tt_str s, char sep, int every, int64_t b, int64_t e) {
     int64_t n = e - b, extra = n > 0 ? (n - 1) / every : 0;
     if (!sep || extra == 0) return s;
     tt_str r = tt_str_alloc(tt_size(s.len, 1, extra), s.chars + extra);
@@ -143,6 +148,11 @@ static tt_str tt_fmt_group(tt_str s, char sep, int every) {
     tt_put(r.ptr, at, s.ptr + e, s.len - e);
     tt_drop_str(&s);
     return r;
+}
+
+static tt_str tt_fmt_group(tt_str s, char sep, int every) {
+    int64_t e, b = tt_fmt_digits(&s, every, &e);
+    return tt_fmt_spread(s, sep, every, b, e);
 }
 
 static tt_str tt_fmt_trim(tt_str s, bool keep_digit) {

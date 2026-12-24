@@ -121,9 +121,18 @@ class FrozenSetT(SetT):
 
 
 @dataclass(frozen=True)
+class NumberMethods:
+    hash: str
+    add: str
+    equals_int: str
+    equals_float: str
+
+
+@dataclass(frozen=True)
 class ClassRules:
     handle: bool = False
     lends: bool = False
+    number: NumberMethods | None = None
 
 
 @dataclass(frozen=True)
@@ -344,7 +353,7 @@ def components(t: Type) -> list[Type]:
 def made_of(t: Type, leaves: tuple[Leaf, ...], through: type | UnionType) -> bool:
     if isinstance(t, through):
         return all(made_of(c, leaves, through) for c in components(t))
-    if leaves is HANDLES and isinstance(t, ClassT) and t.rules.handle:
+    if isinstance(t, ClassT) and ((leaves is HANDLES and t.rules.handle) or (leaves is KEYS and class_number(t))):
         return True
     return any(isinstance(t, leaf) if isinstance(leaf, type) else t == leaf for leaf in leaves)
 
@@ -508,8 +517,16 @@ def opaque_number(t: Type) -> TypeGuard[OpaqueT]:
     return isinstance(t, OpaqueT) and t.rules.number
 
 
+def class_number(t: Type) -> TypeGuard[ClassT]:
+    return isinstance(t, ClassT) and t.rules.number is not None
+
+
+def library_number(t: Type) -> TypeGuard[OpaqueT | ClassT]:
+    return opaque_number(t) or class_number(t)
+
+
 def equal_number(t: Type) -> bool:
-    return plain(t) in (INT, FLOAT, BOOL) or opaque_number(t)
+    return plain(t) in (INT, FLOAT, BOOL) or library_number(t)
 
 
 def zero_is_false(t: Type) -> bool:
@@ -777,6 +794,8 @@ def ambiguity(a: Type, b: Type, bases: dict[str, str]) -> tuple[str, str] | None
         return f"an `isinstance` test cannot tell them apart, as both are `{runtime_class(a)}`", "keep one of them"
     if pair == {"int", "bool"}:
         return None
+    if library_number(a) and library_number(b):
+        return "CPython takes a whole value of one as equal to the same value of the other", "convert one to the other"
     for sub, base in ((a, b), (b, a)):
         lineage = ancestors(sub.name, Exceptions(bases)) if isinstance(sub, ClassT | DynT) else runtime_lineage(sub)
         if runtime_class(base) in lineage[1:]:

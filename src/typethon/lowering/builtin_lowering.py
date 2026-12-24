@@ -2,10 +2,10 @@ import ast
 from collections.abc import Container
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
-from typethon.lowering.templates import joined, shown
+from typethon.diagnostics.errors import error_at
+from typethon.lowering.templates import field_of, joined, shown
 from typethon.middle.natives import PREFIX, Native, Natives
-from typethon.middle.types import STR
+from typethon.middle.types import BOOL, FLOAT, INT, STR
 from typethon.syntax.arguments import second_of_two
 from typethon.syntax.astutil import called, called_on, named, starred, string_literal
 from typethon.syntax.walk import Transformer
@@ -13,7 +13,17 @@ from typethon.syntax.walk import Transformer
 KEY_OPERATORS = (ast.BitAnd, ast.BitOr, ast.Sub, ast.BitXor)
 KEY_COMPARISONS = (ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.Eq, ast.NotEq)
 ASCII_NATIVE = f"{PREFIX}ascii"
-NATIVES: Natives = {"ascii": (Native((STR,), STR, "tt_str_ascii"),)}
+FORMAT_NATIVE = f"{PREFIX}format"
+NATIVES: Natives = {
+    "ascii": (Native((STR,), STR, "tt_str_ascii"),),
+    "format": (
+        Native((INT, STR), STR, "tt_spec_int"),
+        Native((FLOAT, STR), STR, "tt_spec_float"),
+        Native((BOOL, STR), STR, "tt_spec_bool"),
+        Native((STR, STR), STR, "tt_spec_str"),
+    ),
+}
+FORMATTED = tuple(native.params[0] for native in NATIVES["format"])
 
 
 def key_view(e: ast.expr) -> ast.expr | None:
@@ -57,17 +67,11 @@ class BuiltinRewriter(Transformer):
 
     def formatted(self, node: ast.Call) -> ast.expr:
         if not 1 <= len(node.args) <= 2 or node.keywords or starred(node.args):
-            raise error_at(node, Code.INVALID_ARGUMENTS, "`format` takes a value and a literal format spec")
+            raise error_at(node, Code.INVALID_ARGUMENTS, "`format` takes a value and a format spec")
         spec = second_of_two(node)
         text = "" if spec is None else string_literal(spec)
-        if spec is not None and text is None:
-            raise error_at(
-                spec,
-                Code.INVALID_FORMAT,
-                "`format` takes a literal spec, which typethon checks when it compiles",
-                help_only("write the spec as a string literal, or write an f-string"),
-            )
-        return joined([shown(node.args[0], -1, text or "", node)], node)
+        value = node.args[0]
+        return joined([field_of(value, -1, spec, node) if text is None else shown(value, -1, text, node)], node)
 
     def ascii_of(self, node: ast.Call) -> ast.expr:
         if len(node.args) != 1 or node.keywords:

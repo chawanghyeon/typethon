@@ -164,6 +164,14 @@ def special_signature(cx: FnCtxt, func: Func, node: ast.FunctionDef) -> None:
             Code.INVALID_RETURN_TYPE,
             f"`{name}` returns {show(special.result)}, as CPython requires",
         )
+    if special.takes is not None and func.params[1].type != special.takes:
+        param, taken = node.args.args[1], show(special.takes)
+        raise error_at(
+            param,
+            Code.INVALID_CLASS_DEFINITION,
+            f"`{name}` takes {taken}, as CPython calls it",
+            Fix(f"annotate it as `{taken}`", Applicability.SAFE, (replaced(param.annotation or param, taken),)),
+        )
     other = func.params[1].type if special.same_class else None
     owners = lineage(cx, func.owner) if func.owner is not None else []
     if isinstance(other, DynT) and func.owner is not None:

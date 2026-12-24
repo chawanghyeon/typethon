@@ -45,8 +45,8 @@ from typethon.middle.types import (
     hashable,
     is_copy,
     is_record,
+    library_number,
     number_pairs,
-    opaque_number,
     ordered,
     plain,
     printable,
@@ -61,6 +61,7 @@ from typethon.mir.body import (
 )
 
 C_PRIMS = {INT: "int64_t", FLOAT: "double", BOOL: "bool"}
+HashedT = TupleT | VarTupleT | FrozenSetT | UnionT | OpaqueT | ClassT
 IDENTIFIER = re.compile(r"\b[A-Za-z_]\w*")
 
 
@@ -314,8 +315,8 @@ def reduce_sections(t: ListT) -> list[str]:
         INT: ["sum int", "weights"],
         FLOAT: ["sum float", "weights"],
         BOOL: ["any all"],
-    }.get(t.elem, ["sum opaque"] if opaque_number(t.elem) else [])
-    return sections + (["extremes"] if t.elem in (INT, FLOAT, STR) or opaque_number(t.elem) else [])
+    }.get(t.elem, ["sum library"] if library_number(t.elem) else [])
+    return sections + (["extremes"] if t.elem in (INT, FLOAT, STR) or library_number(t.elem) else [])
 
 
 def list_functions(t: ListT, equal: frozenset[str] = frozenset(), lesser: frozenset[str] = frozenset()) -> list[str]:
@@ -369,11 +370,11 @@ def unequal(t: Type, a: str, b: str) -> str:
 
 
 def numbers_equal(a: Type, b: Type, x: str, y: str) -> str:
-    if opaque_number(a):
+    if library_number(a):
         return f"tt_eq_{mangle(a)}_{'float' if b == FLOAT else 'int'}(&{x}, {y})"
-    if a == FLOAT and not opaque_number(b):
+    if a == FLOAT and not library_number(b):
         return f"tt_cmp_if({y}, {x}) == 0"
-    if b == FLOAT or opaque_number(b):
+    if b == FLOAT or library_number(b):
         return numbers_equal(b, a, y, x)
     return f"{x} == {y}"
 
@@ -615,7 +616,7 @@ def passed(t: Type, name: str) -> tuple[str, str]:
 
 
 def hashed_apart(t: Type) -> bool:
-    return isinstance(t, EnumT | OpaqueT)
+    return isinstance(t, EnumT | OpaqueT | ClassT)
 
 
 def scalar_hash(t: Type, value: str, out: str) -> str | None:
@@ -671,7 +672,7 @@ def frozenset_hash(value: str, out: str, depth: int) -> str:
     )
 
 
-def key_error(t: TupleT | VarTupleT | FrozenSetT | UnionT | OpaqueT, kptr: str) -> str:
+def key_error(t: HashedT, kptr: str) -> str:
     if not isinstance(t, UnionT):
         return raise_shown("TT_KEY_ERROR", repr_item(t, kptr), "tt_raised.key = TT_TUPLE_KEY;")
     k = f"(*{kptr})"
@@ -682,7 +683,7 @@ def key_error(t: TupleT | VarTupleT | FrozenSetT | UnionT | OpaqueT, kptr: str) 
     return variants(t, raised, f"{k}.tag")
 
 
-def key_functions(t: TupleT | VarTupleT | FrozenSetT | UnionT | OpaqueT) -> list[str]:
+def key_functions(t: HashedT) -> list[str]:
     m, ct = mangle(t), ctype(t)
     karg, kptr = passed(t, "k")
     return [
@@ -802,7 +803,7 @@ def opt_functions(t: OptT, boxed: bool) -> list[str]:
             f"static {ct} tt_copy_{m}({arg}) {{ return o->has ? tt_some_{m}(tt_copy_{mangle(t.inner)}({val})) "
             f": ({ct}){{0}}; }}",
         ]
-    if t.inner in (INT, FLOAT, STR) or opaque_number(t.inner):
+    if t.inner in (INT, FLOAT, STR) or library_number(t.inner):
         defs += fold_steps(t)
     if printable(t):
         none = 'if (!o->has) tt_out_text("None"); else'

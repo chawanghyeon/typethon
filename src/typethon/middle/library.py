@@ -162,6 +162,7 @@ class Picked(Enum):
     VALUE = "value"
     TEXT = "text"
     NOTHING = "nothing"
+    TYPE = "type"
 
 
 @dataclass(frozen=True)
@@ -170,6 +171,7 @@ class Variant:
     position: int
     parameter: str
     picked: Picked = Picked.VALUE
+    takes: tuple[Type, ...] = ()
 
 
 @dataclass(frozen=True)

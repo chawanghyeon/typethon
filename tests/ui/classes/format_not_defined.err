@@ -1,0 +1,7 @@
+error[invalid-format]: Max string recursion exceeded
+  --> format_not_defined.py:21:12
+   |
+21 |     return "{:{:{}}}".format(1, 2, 3)
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

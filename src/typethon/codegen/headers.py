@@ -16,6 +16,7 @@ RUNTIME = (
     "core/builtins.h",
     "objects/search.h",
     "objects/format.h",
+    "objects/format_spec.h",
     "objects/bytes.h",
     "system/file.h",
 )

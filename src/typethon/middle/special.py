@@ -11,11 +11,14 @@ class Special:
     params: int | None
     result: Type | None
     same_class: bool = False
+    takes: Type | None = None
 
 
+FORMAT = "__format__"
 SPECIAL: dict[str, Special] = {
     "__str__": Special(0, STR),
     "__repr__": Special(0, STR),
+    FORMAT: Special(1, STR, takes=STR),
     "__len__": Special(0, INT),
     "__bool__": Special(0, BOOL),
     "__eq__": Special(1, BOOL, same_class=True),
@@ -54,6 +57,11 @@ SPECIAL: dict[str, Special] = {
     "__abs__": Special(0, None),
     "__int__": Special(0, INT),
     "__float__": Special(0, FLOAT),
+    "__round__": Special(None, None),
+    "__floor__": Special(0, None),
+    "__ceil__": Special(0, None),
+    "__trunc__": Special(0, None),
+    "__divmod__": Special(1, None),
     "__del__": Special(0, NONE),
     "__reduce__": Special(0, NEVER),
     "__rand__": Special(1, None),
@@ -92,7 +100,7 @@ COMPARING: dict[type[ast.cmpop], tuple[str, ...]] = {
     ast.In: CONTAINED,
     ast.NotIn: CONTAINED,
 }
-CONVERTING = {"abs": "__abs__", "int": "__int__", "float": "__float__"}
+CONVERTING = {name: f"__{name}__" for name in ("abs", "int", "float", "round", "floor", "ceil", "trunc", "divmod")}
 
 
 def method_of(funcs: dict[str, Func], cls: str, name: str) -> Func | None:

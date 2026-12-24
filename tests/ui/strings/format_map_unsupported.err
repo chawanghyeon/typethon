@@ -1,8 +1,7 @@
-error[invalid-format]: `format` takes a literal spec, which typethon checks when it compiles
- --> format_map_unsupported.py:9:24
-  |
-9 |     print(format("ab", spec))
-  |                        ^^^^
-  = help: write the spec as a string literal, or write an f-string
+error[invalid-arguments]: `format` takes a value and a format spec
+  --> format_map_unsupported.py:10:11
+   |
+10 |     print(format())
+   |           ^^^^^^^^
 
 1 error

@@ -305,7 +305,7 @@ static double tt_sum_$m($ct *l, double s, int line) {
     return tt_fsum_end(s, c);
 }
 
-//// sum opaque
+//// sum library
 static $e tt_sum_$m($ct *l, $e *s, int line) {
     $e r = tt_copy_$em(s);
     for (int64_t i = 0; i < l->len && !tt_unwinding; i++) {

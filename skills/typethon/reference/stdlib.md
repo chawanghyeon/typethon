@@ -25,6 +25,7 @@ the limits that change how a program is written.
 | `functools` | `cache` and `lru_cache` go on a top-level function with `int`, `str` and `bool` parameters without defaults and an `int`, `float`, `str` or `bool` result, or on one without parameters; no `cached_property` |
 | `collections` | annotate `d: defaultdict[str, list[int]] = defaultdict(list)`; `ChainMap(a, b)` takes the dicts away from their names; no `namedtuple` |
 | `heapq`, `bisect` | objects need `__lt__`; tuples such as `(cost, name)` work |
+| `fractions` | `Fraction` combines and compares with `int` and `float`; `sum(xs, Fraction(0))` needs its start; the exponent of `**` is an `int` or a `float`; its two numbers are 64-bit `int`s |
 | `statistics` | takes a `list[float]`, not a `list[int]`; `mode` and `multimode` take any items |
 | `operator` | `itemgetter` and `attrgetter` only in a call, as `key=itemgetter(1)` |
 

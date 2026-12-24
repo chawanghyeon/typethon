@@ -13,6 +13,7 @@ from typethon.libraries.datetime.library import DATETIME, ZONES
 from typethon.libraries.decimal.library import LIBRARY as DECIMAL
 from typethon.libraries.fastapi.library import LIBRARY as FASTAPI
 from typethon.libraries.filesystem.library import LIBRARY as FILESYSTEM
+from typethon.libraries.fractions.library import LIBRARY as FRACTIONS
 from typethon.libraries.functools.library import LIBRARY as FUNCTOOLS
 from typethon.libraries.gzip.library import LIBRARY as GZIP
 from typethon.libraries.heapq.library import LIBRARY as HEAPQ
@@ -79,6 +80,7 @@ LIBRARIES = Libraries(
         OPERATOR,
         FUNCTOOLS,
         *source_only("statistics"),
+        FRACTIONS,
         COLLECTIONS,
         *source_only("textwrap"),
         CSV,

@@ -1,0 +1,51 @@
+error[invalid-type-form]: a union cannot hold both Fraction and Decimal: CPython takes a whole value of one as equal to the same value of the other
+ --> fractions_mixed_types.py:5:19
+  |
+5 | def either(value: Fraction | Decimal) -> str:
+  |                   ^^^^^^^^^^^^^^^^^^
+  = help: convert one to the other
+
+error[invalid-argument-type]: argument 1 of `__pow__` must be int, got Fraction
+  --> fractions_mixed_types.py:11:18
+   |
+11 |     print(third**half)
+   |                  ^^^^
+
+error[unsupported-operator]: unsupported operand types int and Fraction
+  --> fractions_mixed_types.py:12:11
+   |
+12 |     print(2**third)
+   |           ^^^^^^^^
+
+error[invalid-argument-type]: a Fraction sum needs a start, like `sum(xs, Fraction(0))`; CPython gives the int 0 for no items
+  --> fractions_mixed_types.py:13:11
+   |
+13 |     print(sum([third, half]))
+   |           ^^^^^^^^^^^^^^^^^^
+
+error[invalid-argument-type]: argument 1 of `__add__` must be int | Fraction, got Decimal
+  --> fractions_mixed_types.py:14:19
+   |
+14 |     print(third + Decimal("0.5"))
+   |                   ^^^^^^^^^^^^^^
+
+error[unsupported-operator]: cannot compare Fraction with str
+  --> fractions_mixed_types.py:15:11
+   |
+15 |     print(third < "1")
+   |           ^^^^^^^^^^^
+
+error[invalid-argument-type]: `divmod` does not take int and Fraction
+  --> fractions_mixed_types.py:16:11
+   |
+16 |     print(divmod(7, third))
+   |           ^^^^^^^^^^^^^^^^
+
+error[invalid-call]: `Fraction.from_decimal` is not a static method
+  --> fractions_mixed_types.py:17:11
+   |
+17 |     print(Fraction.from_decimal(Decimal("0.5")))
+   |           ^^^^^^^^^^^^^^^^^^^^^
+   = help: call it on an instance
+
+8 errors
