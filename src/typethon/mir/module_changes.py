@@ -8,11 +8,12 @@ from typethon.middle.contracts import declared_change
 from typethon.middle.program import INIT, Program
 from typethon.middle.types import Kind
 from typethon.mir.body import Body, Lookup, Place, Ref, RefKind, Statement, Terminator, borrow_of, span_of_node, written
-from typethon.mir.effects import Effects
+from typethon.mir.summaries import Summaries
 from typethon.syntax.scopes import Scope, global_names, holder, scope_table
 from typethon.syntax.walk import walk
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
+Undeclared = tuple[Function, str, int | None, CompileError]
 
 
 def outer_function(tree: ast.AST, line: int) -> Function | None:
@@ -58,7 +59,7 @@ class ModuleChanges:
             return None
         return function if reads_module(scope_table(function), name) else None
 
-    def found(self, bodies: list[Body], effects: Effects) -> Iterator[tuple[Function, str, int | None, CompileError]]:
+    def found(self, bodies: list[Body], summaries: Summaries) -> Iterator[Undeclared]:
         for body in [body for body in bodies if body.name != INIT]:
             for text, span in module_changes(body):
                 name = self.prog.renames.get(text, text)
@@ -66,7 +67,7 @@ class ModuleChanges:
                 if function is not None:
                     message = f"`{function.name}` changes the module value `{name}`"
                     yield function, name, span.file, error_in(span, Code.READONLY_GLOBAL, message)
-            for change in effects.lent_changes(body):
+            for change in summaries.lent_changes(body):
                 for text, at in change.lent.items():
                     name = self.prog.renames.get(text, text)
                     function = self.undeclared(name, at)
@@ -74,10 +75,10 @@ class ModuleChanges:
                         message = f"this changes a part of `{name}`, which `{function.name}` only lends"
                         yield function, name, at.file, error_in(change.span, Code.READONLY_GLOBAL, message)
 
-    def check(self, bodies: list[Body], effects: Effects) -> None:
+    def check(self, bodies: list[Body], summaries: Summaries) -> None:
         first: dict[tuple[Function, str], tuple[int | None, CompileError]] = {}
         missing: dict[Function, list[str]] = {}
-        for function, name, file, error in self.found(bodies, effects):
+        for function, name, file, error in self.found(bodies, summaries):
             if (function, name) not in first:
                 first[function, name] = file, error
                 missing.setdefault(function, []).append(name)

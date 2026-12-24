@@ -41,7 +41,7 @@ from typethon.mir.body import (
     written,
 )
 from typethon.mir.dataflow import join_reached, solve, states_before
-from typethon.mir.effects import passes_on
+from typethon.mir.lending import passes_on
 from typethon.mir.rewrite import Node, exchanged, reads_through, renamed, through
 
 OWNERS = (Kind.LOCAL, Kind.TEMP, Kind.OWN)

@@ -327,6 +327,7 @@ class Unreachable(Step):
 
 Unwinding = Call | Assert | Yield | Await
 Terminator = Goto | SwitchInt | Unwinding | Resume | Return | MissingReturn | Unreachable
+Node = Statement | Terminator
 
 
 @dataclass
@@ -613,3 +614,11 @@ def uses_of(node: Statement | Terminator) -> tuple[Local, ...]:
 def span_of_node(node: Statement | Terminator) -> Span:
     assert not isinstance(node, Goto | Resume | Return | Unreachable)
     return node.span
+
+
+def nodes(body: Body) -> list[Node]:
+    return [node for block in body.blocks for node in [*block.statements, block.terminator]]
+
+
+def assigns(body: Body) -> list[Assign]:
+    return [node for node in nodes(body) if isinstance(node, Assign)]

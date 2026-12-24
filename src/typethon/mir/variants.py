@@ -23,6 +23,7 @@ from typethon.mir.body import (
     Field,
     Local,
     Move,
+    Node,
     Operand,
     Place,
     Projection,
@@ -35,6 +36,7 @@ from typethon.mir.body import (
     Yield,
     node_operands,
     node_places,
+    nodes,
     place_type,
     project_type,
     span_of_node,
@@ -42,8 +44,8 @@ from typethon.mir.body import (
     written,
 )
 from typethon.mir.dataflow import join_reached, reverse_postorder, solve, states_before
-from typethon.mir.effects import Effect, Effects, Node, Running, nodes
 from typethon.mir.loans import carries, lenders, place_text
+from typethon.mir.summaries import Effect, Running, Summaries
 
 Steps = tuple[Projection, ...]
 HAS, TAG = Field("has"), Field("tag")
@@ -130,9 +132,9 @@ def touched(node: Node) -> tuple[Place, ...]:
 
 
 class Tests:
-    def __init__(self, body: Body, effects: Effects) -> None:
+    def __init__(self, body: Body, summaries: Summaries) -> None:
         self.body = body
-        self.fields = effects.fields
+        self.fields = summaries.fields
 
     def chosen_in(self, place: Place) -> list[tuple[Tested, Projection]]:
         found: list[tuple[Tested, Projection]] = []
@@ -223,12 +225,12 @@ class Tests:
 class ChangedVariants:
     backward = False
 
-    def __init__(self, body: Body, effects: Effects, shared: dict[Local, str]) -> None:
+    def __init__(self, body: Body, summaries: Summaries, shared: dict[Local, str]) -> None:
         self.body = body
-        self.effects = effects
+        self.summaries = summaries
         self.shared = shared
         self.lent = lenders(body.locals, body.blocks, changing=True)
-        self.tests = Tests(body, effects)
+        self.tests = Tests(body, summaries)
         places = [place for node in nodes(body) for place in touched(node)]
         self.all_tested = {tested: None for place in places for tested, _ in self.tests.chosen_in(place)}
         self.disturbed: dict[int, dict[Tested, Span]] = {}
@@ -286,7 +288,7 @@ class ChangedVariants:
         if not isinstance(node, Running):
             return {}
         if id(node) not in self.disturbed:
-            effect = self.effects.at(self.body, node)
+            effect = self.summaries.at(self.body, node)
             found = [
                 t for t in self.all_tested if self.lent_change(t, node, effect) or self.shared_change(t, node, effect)
             ]
@@ -294,7 +296,7 @@ class ChangedVariants:
         return self.disturbed[id(node)]
 
     def lent_change(self, tested: Tested, node: Node, effect: Effect) -> bool:
-        whole = [place for lent in self.effects.overwritten(self.body, node) for place in self.aliases(lent)]
+        whole = [place for lent in self.summaries.overwritten(self.body, node) for place in self.aliases(lent)]
         if any(holds(place, tested) for place in whole):
             return True
         given = [op.place for op in node_operands(node) if isinstance(op, Copy | Move) and not op.place.projection]
@@ -306,15 +308,15 @@ class ChangedVariants:
         name = self.shared.get(tested.local)
         if name is None:
             return False
-        others = self.effects.meanwhile(self.body) if isinstance(node, Await) else Effect()
-        others = self.effects.anywhere if isinstance(node, Yield) else others
+        others = self.summaries.meanwhile(self.body) if isinstance(node, Await) else Effect()
+        others = self.summaries.anywhere if isinstance(node, Yield) else others
         borrowed = self.body.locals[tested.local].kind is not Kind.GLOBAL
         return (name in effect.writes and self.filled(tested, effect, 0)) or (
             (borrowed or name in others.writes) and self.filled(tested, others, 0)
         )
 
     def filled(self, tested: Tested, effect: Effect, start: int) -> bool:
-        slots = self.effects.slots(self.body, tested.place)
+        slots = self.summaries.slots(self.body, tested.place)
         last = len(slots) - 1
         return any(
             slot is not None and slot in (effect.empties if tested.optional and i == last else effect.stores)
@@ -324,10 +326,10 @@ class ChangedVariants:
 
 
 class VariantChecker:
-    def __init__(self, body: Body, effects: Effects, shared: dict[Local, str]) -> None:
+    def __init__(self, body: Body, summaries: Summaries, shared: dict[Local, str]) -> None:
         self.body = body
-        self.fields = effects.fields
-        self.analysis = ChangedVariants(body, effects, shared)
+        self.fields = summaries.fields
+        self.analysis = ChangedVariants(body, summaries, shared)
 
     def run(self) -> None:
         if not any(self.analysis.disturbed_by(node) for node in nodes(self.body)):

@@ -6,16 +6,14 @@ from typethon.mir.body import (
     Assign,
     Body,
     Local,
+    Node,
     Place,
     Ref,
     Return,
-    Statement,
-    Terminator,
     successors,
     written,
 )
 
-Node = Statement | Terminator
 Point = tuple[int, int]
 
 

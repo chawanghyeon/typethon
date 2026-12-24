@@ -19,7 +19,7 @@ from typethon.mir.body import (
     called_function,
     written,
 )
-from typethon.mir.effects import Roots
+from typethon.mir.lending import Roots
 
 LENT_READ_ONLY = (Kind.READ, Kind.CAPTURE)
 

@@ -1,7 +1,6 @@
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from typethon.diagnostics.errors import Span
 from typethon.middle.program import (
     INIT,
     ONCE,
@@ -34,9 +33,6 @@ from typethon.middle.types import (
     UnionT,
     components,
     holds_loans,
-    immutable,
-    members_of,
-    required_type,
 )
 from typethon.mir.body import (
     Aggregate,
@@ -55,32 +51,40 @@ from typethon.mir.body import (
     Lookup,
     Make,
     Move,
+    Node,
     Operand,
     Place,
     Projection,
     Raise,
     Ref,
     RefKind,
-    Rvalue,
-    Statement,
-    Terminator,
     Use,
     Yield,
-    borrow_of,
+    assigns,
     is_reference,
     node_operands,
+    nodes,
     place_type,
     project_type,
-    rvalue_operands,
     span_of_node,
     written,
 )
 from typethon.mir.dataflow import solve, states_before
 from typethon.mir.drops import MaybeInit, field_path, tracked_paths
+from typethon.mir.lending import (
+    COPIED_FROM,
+    LentChange,
+    Roots,
+    changes,
+    lending_params,
+    lent_by_signature,
+    lent_on,
+    lent_pair,
+    places_in,
+)
 from typethon.mir.loans import lenders, reached_from
 from typethon.syntax.flow import suspended_tries
 
-Node = Statement | Terminator
 Slot = tuple[str, str]
 PARAMETER, GROWN = "$parameter", "$grown"
 Running = Call | Drop | Await | Yield
@@ -131,59 +135,6 @@ def spread(t: Type) -> list[Type]:
     return [t, *(part for inner in components(t) for part in spread(inner))]
 
 
-@dataclass
-class Roots:
-    params: set[int] = field(default_factory=set)
-    names: set[str] = field(default_factory=set)
-    lent: dict[str, Span] = field(default_factory=dict)
-
-    def joined(self, other: "Roots") -> "Roots":
-        return Roots(self.params | other.params, self.names | other.names, {**other.lent, **self.lent})
-
-
-def lending_params(prog: Program) -> dict[str, Roots]:
-    made = {name: func for name, func in prog.funcs.items() if isinstance(func.ret, ClassT) and holds_loans(func.ret)}
-    return {name: Roots({i for i, p in enumerate(func.params) if not immutable(p.type)}) for name, func in made.items()}
-
-
-def lent_by_signature(prog: Program, func: Func, values: dict[str, Type]) -> Roots:
-    if not func.borrows:
-        return Roots()
-    wanted = members_of(required_type(func.returned))
-    names = {name for t in wanted if isinstance(t, ClassT | DynT) for name in family(prog.classes, t)}
-
-    def holds(held: Type) -> bool:
-        parts = list(reached_types(prog.classes, held))
-        return any(t in wanted or (isinstance(t, ClassT) and t.name in names) for t in parts)
-
-    changing = [(i, p) for i, p in enumerate(func.params) if p.mode is not Mode.OWN and not immutable(p.type)]
-    return Roots({i for i, p in changing if holds(p.type)}, {name for name, t in values.items() if holds(t)})
-
-
-@dataclass(frozen=True)
-class LentChange:
-    span: Span
-    lent: dict[str, Span]
-
-
-COPIED_FROM = {
-    Intrinsic.LIST_VIEW: slice(0, 1),
-    Intrinsic.LIST_VIEW_TAKE: slice(0, 1),
-    Intrinsic.SORTED_BY: slice(1, 2),
-}
-
-
-def nodes(body: Body) -> list[Node]:
-    return [node for block in body.blocks for node in [*block.statements, block.terminator]]
-
-
-def lent_pair(node: Node) -> tuple[int, int] | None:
-    if isinstance(node, Keep):
-        return node.holder, node.place.local
-    rv = borrow_of(node)
-    return (node.place.local, rv.place.local) if rv is not None and isinstance(node, Assign) else None
-
-
 def idle_drops(body: Body) -> set[int]:
     analysis = MaybeInit(body, tracked_paths(body))
     entry = solve(body, analysis)
@@ -213,64 +164,12 @@ def wraps_value(node: Node) -> bool:
     return isinstance(rv, Aggregate) and isinstance(rv.ty, OptT) and bool(rv.operands)
 
 
-def assigns(body: Body) -> list[Assign]:
-    return [node for node in nodes(body) if isinstance(node, Assign)]
-
-
 def closures_made(body: Body) -> dict[int, list[Aggregate]]:
     found: dict[int, list[Aggregate]] = {}
     for s in assigns(body):
         if isinstance(s.rvalue, Aggregate) and isinstance(s.rvalue.ty, ClosureT):
             found.setdefault(s.place.local, []).append(s.rvalue)
     return found
-
-
-def reaching_result(body: Body, given: Callable[[Assign], set[int]]) -> set[int]:
-    found, size = {0}, 0
-    while size < len(found):
-        size = len(found)
-        for s in assigns(body):
-            if s.place.local in found and not s.place.projection:
-                found |= given(s)
-    return found
-
-
-def passes_on(rv: Rvalue) -> bool:
-    return isinstance(rv, Use) or (isinstance(rv, Aggregate) and isinstance(rv.ty, OptT))
-
-
-def results(body: Body) -> set[int]:
-    def moved(s: Assign) -> set[int]:
-        places = [op.place for op in rvalue_operands(s.rvalue) if isinstance(op, Move) and passes_on(s.rvalue)]
-        return {place.local for place in places if not place.projection}
-
-    return reaching_result(body, moved)
-
-
-def lent_on(body: Body) -> set[int]:
-    if body.locals[0].ref is None:
-        return set()
-    found = reaching_result(body, lambda s: {s.rvalue.place.local} if isinstance(s.rvalue, Ref) else set())
-    return {local for local in found if local == 0 or body.locals[local].ref is not None}
-
-
-def changes(body: Body, local: int) -> bool:
-    lent, pending, seen = lent_on(body), [local], {0} - {local}
-    while pending:
-        held = pending.pop()
-        seen.add(held)
-        for s in assigns(body):
-            if s.place.local == held and s.place.projection:
-                return True
-            if isinstance(s.rvalue, Ref) and s.rvalue.kind is RefKind.MUT and s.rvalue.place.local == held:
-                if s.place.local not in lent:
-                    return True
-                pending += [s.place.local] if s.place.local not in seen else []
-    return False
-
-
-def places_in(operands: Iterable[Operand]) -> list[int]:
-    return [op.place.local for op in operands if isinstance(op, Copy | Move)]
 
 
 def unshared(decl: LocalDecl) -> bool:
@@ -282,7 +181,7 @@ def changed_params(found: dict[str, Effect], how: str) -> dict[str, set[int]]:
     return {name: {int(at) for tag, at in effect.stores if tag == how} for name, effect in found.items()}
 
 
-class Effects:
+class Summaries:
     def __init__(self, prog: Program, bodies: list[Body]) -> None:
         self.prog = prog
         self.awaited: set[tuple[str, str]] = set()
@@ -303,16 +202,9 @@ class Effects:
         self.grown: dict[str, set[int]] = {}
         self.find_stores(bodies)
         self.lending = lending_params(prog)
-        self.roots = {body.name: Roots() for body in bodies if prog.funcs[body.name].lends}
-        families = {name: self.overrides(FnDef(name, virtual=True)) for name in self.roots if prog.funcs[name].receiver}
-        written = {name: lent_by_signature(prog, prog.funcs[name], self.types) for name in self.roots}
-        for _ in self.roots:
-            for body in bodies:
-                if body.name in self.roots:
-                    self.roots[body.name] = written[body.name].joined(Roots(lent=self.lent_from(body).lent))
-            for name, others in families.items():
-                for other in others:
-                    self.roots[name] = self.roots[name].joined(self.roots.get(other, Roots()))
+        lenders_of = {body.name: body for body in bodies if prog.funcs[body.name].lends}
+        self.roots = {name: lent_by_signature(prog, prog.funcs[name], self.types) for name in lenders_of}
+        self.find_lent(lenders_of)
         for body in bodies:
             self.of[body.name].writes |= {name for change in self.lent_changes(body) for name in change.lent}
         self.calls = {body.name: self.called(body) for body in bodies}
@@ -323,6 +215,18 @@ class Effects:
         self.in_tasks = self.union(self.spawned)
         self.captured = self.captured_params(bodies)
         self.share(bodies)
+
+    def find_lent(self, bodies: dict[str, Body]) -> None:
+        methods = [name for name in bodies if self.prog.funcs[name].receiver]
+        families = {name: self.overrides(FnDef(name, virtual=True)) for name in methods}
+        size = -1
+        while size < sum(len(roots.lent) for roots in self.roots.values()):
+            size = sum(len(roots.lent) for roots in self.roots.values())
+            for name, body in bodies.items():
+                self.roots[name] = self.roots[name].joined(Roots(lent=self.lent_from(body).lent))
+            for name, others in families.items():
+                for other in others:
+                    self.roots[name] = self.roots[name].joined(self.roots.get(other, Roots()))
 
     def union(self, names: Iterable[str]) -> Effect:
         effect = Effect()

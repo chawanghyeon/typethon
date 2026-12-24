@@ -7,11 +7,12 @@ from typethon.middle.types import Fields
 from typethon.mir.body import BasicBlock, Body, Local
 from typethon.mir.borrowck import BorrowChecker
 from typethon.mir.changing import Changing
-from typethon.mir.effects import Effects, Roots
+from typethon.mir.lending import Roots
 from typethon.mir.module_changes import ModuleChanges
 from typethon.mir.pointers import Handing, Handover, Pointing, change_globals, rebind_params
 from typethon.mir.sharing import SharedValues
 from typethon.mir.stoppers import stoppers_named
+from typethon.mir.summaries import Summaries
 from typethon.mir.variants import VariantChecker
 
 
@@ -86,13 +87,13 @@ class BodyChecker:
 
 
 def check_variants(checker: BorrowChecker) -> None:
-    VariantChecker(checker.body, checker.effects, checker.shared).run()
+    VariantChecker(checker.body, checker.summaries, checker.shared).run()
 
 
-def problems(body: Body, fields: Fields, effects: Effects) -> list[Diagnostic]:
+def problems(body: Body, fields: Fields, summaries: Summaries) -> list[Diagnostic]:
     errors = Diagnostics()
     with errors.within():
-        checker = BorrowChecker(body, fields, effects)
+        checker = BorrowChecker(body, fields, summaries)
         checker.run()
         check_variants(checker)
     return errors.found
@@ -103,21 +104,21 @@ def check_borrows(bodies: list[Body], prog: Program, errors: Diagnostics) -> Non
     while True:
         chosen = [(form.pointing, frozenset(form.changing)) for form in forms]
         mark = errors.mark()
-        effects = checked_once(forms, prog, errors)
+        summaries = checked_once(forms, prog, errors)
         if chosen == [(form.pointing, frozenset(form.changing)) for form in forms]:
-            ModuleChanges(prog, errors).check(bodies, effects)
+            ModuleChanges(prog, errors).check(bodies, summaries)
             return
         errors.undo(mark)
 
 
-def checked_once(forms: list[BodyForm], prog: Program, errors: Diagnostics) -> Effects:
-    fields, notes, effects = prog.fields(), prog.notes(), Effects(prog, [form.body for form in forms])
-    if any([form.lend(effects.roots) for form in forms]):
-        effects = Effects(prog, [form.body for form in forms])
+def checked_once(forms: list[BodyForm], prog: Program, errors: Diagnostics) -> Summaries:
+    fields, notes, summaries = prog.fields(), prog.notes(), Summaries(prog, [form.body for form in forms])
+    if any([form.lend(summaries.roots) for form in forms]):
+        summaries = Summaries(prog, [form.body for form in forms])
     for form in forms:
         body = form.body
-        checker = BodyChecker(form, partial(BorrowChecker, body, fields, effects))
-        ending = stoppers_named(body, prog.silent, lambda cut: problems(cut, fields, effects))
+        checker = BodyChecker(form, partial(BorrowChecker, body, fields, summaries))
+        ending = stoppers_named(body, prog.silent, lambda cut: problems(cut, fields, summaries))
         with errors.within(None, notes.get(body.name)), ending:
             checker.run()
-    return effects
+    return summaries

@@ -12,6 +12,7 @@ from typethon.mir.body import (
     Drop,
     Local,
     Move,
+    Node,
     Operand,
     Place,
     Statement,
@@ -20,7 +21,7 @@ from typethon.mir.body import (
     node_operands,
     written,
 )
-from typethon.mir.effects import Node, Roots
+from typethon.mir.lending import Roots
 from typethon.mir.loans import Loan
 
 Kept = frozenset[tuple[int, Local]]
