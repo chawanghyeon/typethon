@@ -1,4 +1,5 @@
 import ast
+from typing import NoReturn
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only
@@ -12,6 +13,7 @@ from typethon.middle.types import (
     FLOAT,
     GROUPS,
     INT,
+    JSONV,
     NONE,
     STR,
     TEXTS,
@@ -48,8 +50,8 @@ from typethon.syntax.annotation_parts import generic_name
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import awaited_call, method_call
 from typethon.syntax.expressions import access_path, impure, int_literal, is_none
-from typethon.syntax.new_nodes import loaded, store_name
-from typethon.syntax.walk import own_nodes
+from typethon.syntax.new_nodes import called_method, loaded, store_name
+from typethon.syntax.walk import Transformer, own_nodes
 from typethon.typeck.arguments import read_again, typed_argument
 from typethon.typeck.choices import Again
 from typethon.typeck.distinct import distinct_of
@@ -101,6 +103,8 @@ def gives_place(cx: FnCtxt, e: ast.expr) -> bool:
 
 
 def holds_none(cx: FnCtxt, e: ast.expr, names: Narrowed) -> bool:
+    if isinstance(e, ast.IfExp):
+        return any(holds_none(cx, branch, names) for branch in (e.body, e.orelse))
     return is_none(e) or (known_none(cx, e, names) and is_variable_place(cx, e))
 
 
@@ -483,6 +487,8 @@ def reader(cx: FnCtxt, value: ast.Attribute | ast.Subscript) -> Func | None:
     base = variable_place(cx, value.value)
     if base is None:
         return None
+    if value in cx.entered and base != JSONV and isinstance(base, ClassT | DynT):
+        called_on_object(cx, value)
     return getter_of(cx, value, base) if isinstance(value, ast.Attribute) else method_named(cx, base, "__getitem__")
 
 
@@ -500,8 +506,26 @@ def callee_named(cx: FnCtxt, f: ast.expr) -> Func | None:
     return None if base is None else method_named(cx, base, f.attr)
 
 
+class MethodCalls(Transformer):
+    def __init__(self, entry: ast.expr) -> None:
+        self.entry = entry
+
+    def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
+        self.generic_visit(node)
+        if node is not self.entry or not isinstance(node.slice, ast.Tuple):
+            return node
+        return called_method(node.value, "setdefault", node.slice.elts, node)
+
+
+def called_on_object(cx: FnCtxt, e: ast.expr) -> NoReturn:
+    MethodCalls(e).visit(cx.current().node)
+    raise Again()
+
+
 def entry_type(cx: FnCtxt, e: ast.Subscript, base: Type) -> Type:
     assert isinstance(e.slice, ast.Tuple)
+    if base != JSONV and isinstance(base, ClassT | DynT):
+        called_on_object(cx, e)
     key, default = e.slice.elts
     if not isinstance(base, DictT):
         raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"`setdefault` needs a dict, got {show(base)}")

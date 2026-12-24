@@ -1,6 +1,7 @@
+import copy
 def shared(pairs: list[tuple[str, list[int]]]) -> None:
     d = {"a": [1]}
-    d.update(pairs)
+    d.update(copy.deepcopy(pairs))
     print(d)
 
 
@@ -36,7 +37,7 @@ def keyword_types() -> None:
 def keywords_with_shared_values(pairs: list[tuple[str, list[int]]]) -> None:
     d = {"a": [1]}
     d.update({"b": [2]}, c=[3])
-    d.update(pairs, c=[3])
+    d.update(copy.deepcopy(pairs), c=[3])
 
 
 def main() -> None:

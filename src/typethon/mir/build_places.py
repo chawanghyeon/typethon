@@ -525,6 +525,8 @@ def address(b: BodyBuilder, e: ast.expr) -> Place:
     chosen = b.prog.rewrites[e].call if e in b.prog.rewrites and not enclosed(b, e) else e
     if isinstance(chosen, ast.IfExp) and not is_copy(type_of(b, e)):
         return Place(held_ref(b, chosen), (Deref(),))
+    if chosen is not e and is_stored(b, chosen) and not is_copy(type_of(b, e)):
+        return place_of(b, chosen)
     widened = e in b.prog.wraps and is_copy(b.prog.types[e])
     return place_of(b, e) if is_stored(b, e) and not widened else temp_place(b, e)
 

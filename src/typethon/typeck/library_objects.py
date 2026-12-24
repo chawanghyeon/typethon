@@ -3,7 +3,7 @@ import ast
 from typethon.middle.program import DictView, Func
 from typethon.middle.types import ClassT, IterT, ListT
 from typethon.syntax.calls import method_call
-from typethon.syntax.expressions import is_place, named
+from typethon.syntax.expressions import dotted_name, is_place, named
 from typethon.syntax.new_nodes import part_of
 from typethon.syntax.statements import yielded
 from typethon.typeck.narrowing import path_key
@@ -32,6 +32,9 @@ def walked_list(cx: FnCtxt, func: Func) -> str | None:
 
 
 def held_by_library(cx: FnCtxt, e: ast.expr) -> ast.expr:
+    if isinstance(e, ast.Call) and dotted_name(e.func) == "copy.deepcopy" and len(e.args) == 1:
+        e.args = [held_by_library(cx, e.args[0])]
+        return e
     t = variable_place(cx, e) if is_place(e) else None
     made = cx.instances.get(t.name) if isinstance(t, ClassT) else None
     name = None if made is None else cx.libraries.contained.get(cx.errors.shown.get(made.template, ""))

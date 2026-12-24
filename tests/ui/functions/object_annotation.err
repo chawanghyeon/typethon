@@ -3,6 +3,6 @@ error[invalid-type-form]: `object` stands for every type, and typethon types eac
   |
 1 | def keep(x: object) -> int:
   |             ^^^^^^
-  = help: write the type the value has: a union such as `int | str`, a class, or a type variable of a generic function
+  = help: write the type the value has: `Any` for a JSON value, a union such as `int | str`, a class, or a type variable of a generic function (unsafe fix)
 
 1 error

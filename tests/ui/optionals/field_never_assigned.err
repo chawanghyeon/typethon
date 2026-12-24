@@ -1,0 +1,8 @@
+error[unbound-variable]: field `self.color` is not assigned in `__init__`
+ --> field_never_assigned.py:2:5
+  |
+2 |     color: str | None
+  |     ^^^^^^^^^^^^^^^^^
+  = help: start it empty: `self.color = None`; CPython has no field until one is assigned (unsafe fix)
+
+1 error

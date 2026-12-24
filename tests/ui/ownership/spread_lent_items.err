@@ -1,0 +1,8 @@
+error[move-out-of-borrow]: cannot move out of `first`; it borrows a field or a list element
+ --> spread_lent_items.py:3:21
+  |
+3 |     return [[1], *([first] if rows else [])]
+  |                     ^^^^^
+  = help: copy it: `first.copy()` (unsafe fix)
+
+1 error

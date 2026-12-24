@@ -6,7 +6,7 @@ from types import UnionType
 from typing import TypeGuard, TypeVar
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only
+from typethon.diagnostics.errors import Fix, error_at, help_only
 
 
 @dataclass(frozen=True)
@@ -527,29 +527,6 @@ def dict_type(key: Type, value: Type, node: ast.AST) -> DictT:
     if not hashable(key):
         raise error_at(node, Code.INVALID_KEY_TYPE, f"dict keys must be {KEY_KINDS}, got {shown_key(key)}")
     return DictT(key, value)
-
-
-COPIED_KINDS: dict[type, tuple[str, str]] = {
-    ListT: ("lists", "append `copy.deepcopy` of each item in a loop"),
-    **dict.fromkeys((TupleT, VarTupleT), ("tuples", "build the tuple from `copy.deepcopy` of each item")),
-    DictT: ("dicts", "store `copy.deepcopy` of each value in a loop"),
-}
-
-
-def copied_items(seq: ListT | TupleT | DictT, node: ast.AST, operation: str = "`+`") -> Type:
-    shared = shared_items(seq)
-    if shared:
-        raise shared_copy(type(seq), shared[0], node, operation)
-    return seq
-
-
-def shared_copy(kind: type, item: Type, node: ast.AST, operation: str) -> CompileError:
-    collection, advice = COPIED_KINDS[kind]
-    return error_at(
-        node,
-        Code.SHARED_REFERENCE,
-        f"{operation} puts the same {show(item)} objects in both {collection} in CPython; {advice}",
-    )
 
 
 def copy_call(t: Type, text: str) -> str:

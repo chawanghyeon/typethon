@@ -6,6 +6,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only, readonly_fix, readonly_value
 from typethon.middle.natives import COPIED
 from typethon.middle.program import FIELD_LOCAL, INIT, KEY_LOCAL, FnDef, Func, Var
+from typethon.middle.shared_copies import copied_items
 from typethon.middle.special import family
 from typethon.middle.types import (
     JSONV,
@@ -20,7 +21,6 @@ from typethon.middle.types import (
     SetT,
     Type,
     VarTupleT,
-    copied_items,
     immutable,
     is_copy,
     lendable_type,

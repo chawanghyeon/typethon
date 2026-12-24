@@ -399,9 +399,36 @@ def yields_nothing(target: ast.Name, name: str) -> CompileError:
     return error_at(target, Code.INVALID_ASSIGNMENT, f"`{name}` yields nothing, so `as` has no value")
 
 
+def kept_managers(func: ast.FunctionDef, managers: Managers) -> dict[str, str]:
+    known = {"open", *managers.classes[False]}
+    kept = {a.arg: {named_base(contract_of(a.annotation)[1])} for a in func.args.args if a.annotation is not None}
+    for s in walk(func):
+        for name in binder_names(s):
+            kept.setdefault(name, set()).add(class_made(managers, s.value) if isinstance(s, ast.Assign) else None)
+    return {name: made for name, found in kept.items() for made in found if len(found) == 1 and made in known}
+
+
+def class_made(managers: Managers, e: ast.expr) -> str | None:
+    return (maker(managers, e) or called_name(e)) if isinstance(e, ast.Call) else None
+
+
+def maker(managers: Managers, call: ast.Call) -> str | None:
+    made = managers.methods.get(call.func.attr, set()) if isinstance(call.func, ast.Attribute) else set()
+    return next(iter(made)) if len(made) == 1 else managers.makers.get(called_name(call) or "")
+
+
+def binder_names(s: ast.AST) -> list[str]:
+    if isinstance(s, ast.Assign):
+        return [n.id for t in s.targets for n in walk(t) if isinstance(n, ast.Name)]
+    return [s.target.id] if isinstance(s, ast.AnnAssign | ast.For) and isinstance(s.target, ast.Name) else []
+
+
 class WithRewriter(Transformer):
-    def __init__(self, managers: Managers, scopes: set[ast.Try], fresh: Callable[[], str]) -> None:
+    def __init__(
+        self, managers: Managers, scopes: set[ast.Try], fresh: Callable[[], str], kept: dict[str, str]
+    ) -> None:
         self.managers = managers
+        self.kept = kept
         self.scopes = scopes
         self.fresh = fresh
         self.expanding: list[str] = []
@@ -448,7 +475,6 @@ class WithRewriter(Transformer):
         call, target = item.context_expr, item.optional_vars
         if target is not None and not isinstance(target, ast.Name):
             raise error_at(target, Code.UNSUPPORTED_SYNTAX, "`as` takes one plain name")
-        name = called_name(call)
         if asynchronous and isinstance(call, ast.Name | ast.Attribute):
             if target is not None:
                 raise error_at(
@@ -458,22 +484,28 @@ class WithRewriter(Transformer):
                     help_only("write `async with name:` and use `name` in the block"),
                 )
             return self.class_scope(node, call, target, body, True)
-        if isinstance(call, ast.Call):
-            if name in self.managers.classes[asynchronous] or (not asynchronous and self.maker(call) is not None):
-                return self.class_scope(node, call, target, body, asynchronous)
-            if name == "open" and not asynchronous:
-                return self.closing_scope(node, call, target, body, False)
-            if name in self.managers.generators and not asynchronous:
-                return self.generator_scope(node, call, target, body)
-            if name in self.managers.inlined and asynchronous:
-                return self.inlined_scope(node, call, target, body)
-            if name == "aclosing" and asynchronous:
-                return self.closing_scope(node, self.closed_source(call), target, body, True)
-        raise self.unknown_manager(call, name, asynchronous)
+        if isinstance(call, ast.Name) and call.id in self.kept and target is None:
+            opened = self.kept[call.id] == "open"
+            return (self.closing_scope if opened else self.class_scope)(node, call, None, body, False)
+        if not isinstance(call, ast.Call):
+            raise self.unknown_manager(call, None, asynchronous)
+        return self.manage_call(node, call, target, body, asynchronous)
 
-    def maker(self, call: ast.Call) -> str | None:
-        made = self.managers.methods.get(call.func.attr, set()) if isinstance(call.func, ast.Attribute) else set()
-        return next(iter(made)) if len(made) == 1 else self.managers.makers.get(called_name(call) or "")
+    def manage_call(
+        self, node: ast.stmt, call: ast.Call, target: ast.Name | None, body: list[ast.stmt], asynchronous: bool
+    ) -> list[ast.stmt]:
+        name = called_name(call)
+        if name in self.managers.classes[asynchronous] or (not asynchronous and maker(self.managers, call) is not None):
+            return self.class_scope(node, call, target, body, asynchronous)
+        if name == "open" and not asynchronous:
+            return self.closing_scope(node, call, target, body, False)
+        if name in self.managers.generators and not asynchronous:
+            return self.generator_scope(node, call, target, body)
+        if name in self.managers.inlined and asynchronous:
+            return self.inlined_scope(node, call, target, body)
+        if name == "aclosing" and asynchronous:
+            return self.closing_scope(node, self.closed_source(call), target, body, True)
+        raise self.unknown_manager(call, name, asynchronous)
 
     def unknown_manager(self, call: ast.expr, name: str | None, asynchronous: bool) -> CompileError:
         if name in self.managers.refused:
@@ -530,9 +562,7 @@ class WithRewriter(Transformer):
         body: list[ast.stmt],
         asynchronous: bool,
     ) -> list[ast.stmt]:
-        name = called_name(call) if isinstance(call, ast.Call) else None
-        name = (self.maker(call) if isinstance(call, ast.Call) else None) or name
-        manager = self.managers.classes[asynchronous].get(name or "", ClassManager(False))
+        manager = self.managers.classes[asynchronous].get(self.class_name(call), ClassManager(False))
         alias = manager.alias and target is not None
         held = target.id if alias and target is not None else self.hidden()
         if alias:
@@ -550,6 +580,11 @@ class WithRewriter(Transformer):
         failed = self.caught(node, [leave(True), self.reraise(node)])
         handlers = [*self.early_exits(node, held, manager), failed]
         return self.scope(node, [assigning(held, call, node), entered], body, handlers, leave(False))
+
+    def class_name(self, call: ast.expr) -> str:
+        if isinstance(call, ast.Call):
+            return class_made(self.managers, call) or ""
+        return self.kept.get(call.id, "") if isinstance(call, ast.Name) else ""
 
     def closed_source(self, call: ast.Call) -> ast.expr:
         if len(call.args) != 1 or call.keywords:
@@ -624,15 +659,17 @@ class WithRewriter(Transformer):
     def closing_scope(
         self, node: ast.stmt, source: ast.expr, target: ast.Name | None, body: list[ast.stmt], asynchronous: bool
     ) -> list[ast.stmt]:
-        held = target.id if target is not None else self.hidden()
-        if target is not None:
+        kept = source.id if isinstance(source, ast.Name) and source.id in self.kept else None
+        held = kept or (target.id if target is not None else self.hidden())
+        if kept is not None or target is not None:
             stable(body, held)
+        setup: list[ast.stmt] = [assigning(held, source, node)] if kept is None else []
 
         def close() -> ast.stmt:
             return self.statement(node, self.method_call(node, held, CLOSES[asynchronous], [], asynchronous))
 
         handler = self.caught(node, [close(), self.reraise(node)])
-        return self.scope(node, [assigning(held, source, node)], body, [handler], close())
+        return self.scope(node, setup, body, [handler], close())
 
     def generator_scope(
         self, node: ast.stmt, call: ast.Call, target: ast.Name | None, body: list[ast.stmt]
@@ -674,7 +711,7 @@ class WithRewriter(Transformer):
 
 
 def lower_with(func: ast.FunctionDef, managers: Managers, scopes: set[ast.Try], fresh: Callable[[], str]) -> None:
-    rewriter, bound = WithRewriter(managers, scopes, fresh), {*bound_names(func)}
+    rewriter, bound = WithRewriter(managers, scopes, fresh, kept_managers(func, managers)), {*bound_names(func)}
     rewriter.generic_visit(func)
     hidden = sorted(rewriter.shared & bound - declared_global(func))
     if hidden:

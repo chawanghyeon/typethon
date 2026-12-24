@@ -16,10 +16,12 @@ from typethon.diagnostics.errors import (
     span_of,
     top_of,
 )
-from typethon.middle.types import NewT, OpaqueT, Type, class_name, copy_call, present, show
+from typethon.middle.contracts import contract_fix
+from typethon.middle.types import Mode, NewT, OpaqueT, Type, class_name, copy_call, present, show
 from typethon.syntax.astutil import source_text
+from typethon.syntax.expressions import is_none
 from typethon.syntax.method_names import method_calls_written
-from typethon.syntax.rebinding import rebound, restarted
+from typethon.syntax.rebinding import changed_or_kept, filled_when_none, rebound, restarted
 from typethon.syntax.scope_renames import definition_renamed, reached_by_name, renamed_everywhere
 from typethon.typeck.annotations import mismatch
 from typethon.typeck.lineage import library_type
@@ -104,9 +106,27 @@ def free_of_definition(cx: FnCtxt, node: ast.AST, name: str) -> Fix | None:
     return Fix(f"name it `{found.new}`", trust, written_at(span_of(node).file, found.parts))
 
 
+def filled(cx: FnCtxt, target: ast.Name) -> Fix | None:
+    span, name = span_of(target), source_text(target)
+    text = top_of(cx.errors.tops, span.file).text
+    func = cx.func
+    param = None if func is None else next((p for p in func.params if p.name == target.id), None)
+    if not text or func is None or param is None or param.default is None or not is_none(param.default):
+        return None
+    place = (span.line, span.col)
+    if changed_or_kept(text, place, name):
+        return contract_fix(cx, func.name, param, Mode.OWN)
+    found = filled_when_none(text, place, name)
+    if found is None:
+        return None
+    test, line, (new, parts) = found
+    edits = written_at(span.file, [(test, line), *parts])
+    return Fix(f"{KEEPS_VALUE}; name the value it gets `{new}`", Applicability.SAFE, edits)
+
+
 def reassigned(cx: FnCtxt, target: ast.Name, t: Type) -> CompileError:
     message = f"cannot change read-only parameter `{source_text(target)}`"
-    fix = rename(cx, target, NEW, KEEPS_VALUE) or started_from(cx, target, t) or NEW_NAME
+    fix = rename(cx, target, NEW, KEEPS_VALUE) or filled(cx, target) or started_from(cx, target, t) or NEW_NAME
     return error_at(target, Code.READONLY_PARAMETER, message, fix)
 
 

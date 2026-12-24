@@ -34,7 +34,7 @@ def extern(cx: FnCtxt, e: ast.Call, found: Native) -> Type:
     return found.result
 
 
-def rewritten_call(cx: FnCtxt, e: ast.expr, call: ast.Call) -> Type:
+def rewritten_call(cx: FnCtxt, e: ast.expr, call: ast.expr) -> Type:
     write_as(call, e)
     t = cx.enter.expr(cx, call, None, Mode.OWN)
     cx.rewrites[e] = Rewrite(call)

@@ -148,8 +148,7 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
     IterableRewriter(fresh, lowered.taken, scope.yielding, scope.reads).visit(func)
     callables = scope.callables | callable_names(func)
     KeyRewriter(fresh, lowered.keyed, lowered.twins, callables, scope.reads.getters).visit(func)
-    if "setdefault" not in scope.methods:
-        SetDefaults(lowered.entered).visit(func)
+    SetDefaults(lowered.entered).visit(func)
     lift_closures(func, name, fresh, scope.defined, lowered.lifted)
 
 

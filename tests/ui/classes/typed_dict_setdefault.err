@@ -1,7 +1,8 @@
-error[unresolved-attribute]: `setdefault` needs a dict, got Movie
+error[unresolved-attribute]: `setdefault` adds a key that its own type may not have, so `Movie` has none
   --> typed_dict_setdefault.py:11:5
    |
 11 |     m.setdefault("year", 1)
    |     ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: set or remove each key by name
 
 1 error

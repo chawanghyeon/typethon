@@ -1,7 +1,8 @@
-error[shared-reference]: `dict(lists)` puts the same list[int] objects in both dicts in CPython; store `copy.deepcopy` of each value in a loop
+error[shared-reference]: `dict(lists)` puts the same list[int] objects in both dicts in CPython
  --> dict_of_shared_lists.py:3:14
   |
 3 |     copied = dict(lists)
   |              ^^^^^^^^^^^
+  = help: copy what it holds first: `copy.deepcopy(lists)` (unsafe fix)
 
 1 error

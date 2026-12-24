@@ -1,8 +1,0 @@
-error[unsupported-syntax]: a `with` takes a call of a class with `__enter__` and `__exit__`, of a function annotated to return one, of a `@contextmanager` function or of `open`
-  --> with_variable.py:14:10
-   |
-14 |     with g:
-   |          ^
-   = help: build the manager in the `with`
-
-1 error

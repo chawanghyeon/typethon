@@ -183,6 +183,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.OPEN_READ_RAW: "tt_file_open({0}, 'R', {line})",
     Intrinsic.OPEN_DECODING: "tt_file_open_decoding({0}, {1}, {2}, {line})",
     Intrinsic.OPEN_ENCODED: "tt_file_open_encoded({0}, {1}, {2}, {3}, {line})",
+    Intrinsic.OPEN_DESCRIPTOR: "tt_file_open_fd({0}, (char){1}, {2}, {line})",
     Intrinsic.OPEN_WRITE: "tt_file_open({0}, 'w', {line})",
     Intrinsic.OPEN_APPEND: "tt_file_open({0}, 'a', {line})",
     Intrinsic.OPEN_CREATE: "tt_file_open({0}, 'x', {line})",

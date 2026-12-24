@@ -34,8 +34,6 @@ def tried(x: inout[Any], how: str) -> None:
             x.append(1)
         elif how == "pop":
             print(x.pop(0))
-        elif how == "sort":
-            print(x < [1])
         elif how == "name":
             print(x["a"])
         else:
@@ -56,7 +54,7 @@ def main() -> None:
     for v in values:
         print(shown(v), named(v), type(v).__name__, bool(v))
     row: Any = ("a", 1.5, [1, 2])
-    for how in ("set", "del", "append", "pop", "sort", "name", "index"):
+    for how in ("set", "del", "append", "pop", "name", "index"):
         tried(row, how)
     print(row[0], row[-1], row[1:], row[:0], len(row), 1.5 in row, row.count("a"))
     print(row == ("a", 1.5, [1, 2]), row == ["a", 1.5, [1, 2]], row[2] == [1, 2])

@@ -502,6 +502,8 @@ class OsForms(Transformer):
         return None
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
+        if reads_member(node.func, MODULE, "fdopen"):
+            node.func = loaded("open", node.func)
         copied = self.read_environment(node)
         if copied is not None:
             return copied

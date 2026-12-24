@@ -11,7 +11,7 @@ the compiler checks every call against what is written there, and works out the 
 ## The six rules
 
 **1. Signatures and fields are typed.** Every parameter, result and field has a type. A local variable needs none,
-except an empty `[]`, `{}` or `set()` that is read before anything fills it.
+except an empty `[]`, `{}` or `set()` that nothing in the function fills.
 
 ```text
 def area(w: float, h: float) -> float: ...

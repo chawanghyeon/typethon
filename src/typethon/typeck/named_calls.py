@@ -4,10 +4,10 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.library import MAKE, QUALIFIER
 from typethon.middle.program import Func, Intrinsic, Param
-from typethon.middle.types import PRIMS, EnumT, Mode, NewT, Type
-from typethon.syntax.astutil import source_text, stands_for
+from typethon.middle.types import PRIMS, EnumT, Mode, NewT, Type, members_of
+from typethon.syntax.astutil import placed, source_text, stands_for
 from typethon.syntax.expressions import dotted_name
-from typethon.syntax.new_nodes import loaded
+from typethon.syntax.new_nodes import called, loaded
 from typethon.typeck.annotations import named_type, record_type
 from typethon.typeck.arguments import (
     bind_arguments,
@@ -15,6 +15,7 @@ from typethon.typeck.arguments import (
     called_result,
     no_keywords,
     passed_mode,
+    rewritten_call,
     strict_arguments,
     typed_arguments,
 )
@@ -24,9 +25,11 @@ from typethon.typeck.exception_values import new_exception
 from typethon.typeck.generics import call_generic
 from typethon.typeck.inferred_params import learn_arguments
 from typethon.typeck.lineage import of_library
+from typethon.typeck.method_calls import base_type
 from typethon.typeck.narrowing import kill_paths, path_key
 from typethon.typeck.native_calls import prepare_arguments
 from typethon.typeck.open_fields import opened
+from typethon.typeck.places import is_variable_place
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import names_exception
 from typethon.typeck.variants import variant
@@ -52,11 +55,25 @@ def named_value(cx: FnCtxt, e: ast.Call, name: str) -> Type:
             help_only(f'write `{name}["NAME"]`'),
         )
     no_keywords(e)
+    if isinstance(t, EnumT) and len(e.args) == 1 and is_variable_place(cx, e.args[0]):
+        member = as_member(cx, e, e.args[0], t)
+        if member is not None:
+            return rewritten_call(cx, e, member)
     typed_arguments(
         cx, e, [(cx.enums[name].value_type() if isinstance(t, EnumT) else PRIMS[t.name], Mode.READ)], f"`{name}`"
     )
     cx.calls[e] = t if isinstance(t, EnumT) else Intrinsic(t.name)
     return t
+
+
+def as_member(cx: FnCtxt, e: ast.Call, given: ast.expr, t: EnumT) -> ast.expr | None:
+    held = members_of(base_type(cx, given))
+    if t not in held:
+        return None
+    if len(held) == 1:
+        return cx.bindings.copied(given)
+    test = called("isinstance", [cx.bindings.copied(given), loaded(t.name, e)], e)
+    return placed(ast.IfExp(test, cx.bindings.copied(given), called(t.name, [given], e)), e)
 
 
 def written_callee(cx: FnCtxt, e: ast.Call, name: str) -> str:

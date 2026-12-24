@@ -5,6 +5,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.lowering.iterables import one_for_all
 from typethon.middle.program import DictView, ForLoop, LoopKind, Taken, Taking
+from typethon.middle.shared_copies import shared_copy
 from typethon.middle.special import BACKWARD
 from typethon.middle.types import (
     INT,
@@ -23,7 +24,6 @@ from typethon.middle.types import (
     of_any_length,
     parted,
     parts_of,
-    shared_copy,
     shares,
     show,
 )

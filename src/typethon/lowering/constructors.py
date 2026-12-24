@@ -2,18 +2,20 @@ import ast
 from collections.abc import Container
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only, span_of
+from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, span_of, written_before
 from typethon.lowering.dataclass_init import POST_INIT, post_init
 from typethon.lowering.lowered import Lowered, Untyped
 from typethon.middle.program import FIELD_LOCAL, UNFINISHED, field_local
+from typethon.syntax.annotation_parts import annotation_members, last_name
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name, sole_argument
 from typethon.syntax.declarations import field_name
-from typethon.syntax.expressions import named
+from typethon.syntax.expressions import is_none, named
 from typethon.syntax.field_order import fields_first
 from typethon.syntax.names import stored_attributes
 from typethon.syntax.new_nodes import annotated_assign, loaded
 from typethon.syntax.rebinding import start
+from typethon.syntax.statements import is_docstring
 from typethon.syntax.substitution import renamed
 from typethon.syntax.walk import Transformer, copied, parents_in, walk
 from typethon.validate.class_shape import INIT_RETURNS, is_field, members
@@ -143,8 +145,24 @@ def untyped_fields(
     return {name: Untyped(at, span_of(at) in alone) for name, at in first.items() if field_local(name) not in typed}
 
 
+def takes_none(annotation: ast.expr) -> bool:
+    named_so = isinstance(annotation, ast.Subscript) and last_name(annotation.value) == "Optional"
+    return named_so or any(map(is_none, annotation_members(annotation)))
+
+
+def never_assigned(missing: list[ast.AnnAssign], receiver: str, first: ast.stmt | None) -> CompileError:
+    name = field_name(missing[0])
+    message = f"field `self.{name}` is not assigned in `__init__`"
+    empty = [f"{receiver}.{field_name(item)} = None" for item in missing if takes_none(item.annotation)]
+    if len(empty) != len(missing) or first is None or isinstance(first, ast.FunctionDef | ast.Pass):
+        return error_at(missing[0], Code.UNBOUND_VARIABLE, message, help_only(f"assign `self.{name}` in `__init__`"))
+    edit = written_before(first, "".join(f"{line}\n{' ' * first.col_offset}" for line in empty))
+    advice = f"start it empty: `{empty[0]}`; CPython has no field until one is assigned"
+    return error_at(missing[0], Code.UNBOUND_VARIABLE, message, Fix(advice, Applicability.UNSAFE, (edit,)))
+
+
 def lower_constructor(cls: ast.ClassDef, init: ast.FunctionDef, lowered: Lowered) -> None:
-    receiver = init.args.args.pop(0).arg
+    receiver, written = init.args.args.pop(0).arg, init.body[is_docstring(init.body[0]) :]
     tail = split_at_whole_use(cls, init, receiver)
     locals_ = FieldLocals(receiver)
     locals_.visit(init)
@@ -164,8 +182,7 @@ def lower_constructor(cls: ast.ClassDef, init: ast.FunctionDef, lowered: Lowered
         fields = list(declared)
     missing = [item for name, item in declared.items() if name not in fields]
     if missing:
-        name = field_name(missing[0])
-        raise error_at(missing[0], Code.UNBOUND_VARIABLE, f"field `self.{name}` is not assigned in `__init__`")
+        raise never_assigned(missing, receiver, written[0] if written else None)
     DeclaredFields({name: item.annotation for name, item in declared.items()}).visit(init)
     lowered.fields[cls.name] = fields
     first = {name: locals_.assigned[name] for name in undeclared}

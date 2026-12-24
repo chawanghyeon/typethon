@@ -5,7 +5,9 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from itertools import chain, count
 
+from typethon.syntax.astutil import source_text
 from typethon.syntax.declarations import defines
+from typethon.syntax.expressions import access_path, leaves
 from typethon.syntax.imports import imports_in
 from typethon.syntax.scopes import NameMap, binder_name, bound_names, names_inside
 from typethon.syntax.statements import is_docstring
@@ -14,6 +16,9 @@ from typethon.syntax.walk import children, copied, walk
 TEXT_PART = re.compile(r"\{\{|'\w*'|\"\w*\"|\.?\w+|.", re.DOTALL)
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
 Position = tuple[int, int]
+CHANGING_METHODS = frozenset(
+    "add append clear discard extend insert pop popitem remove reverse setdefault sort update".split()
+)
 Renames = tuple[str, list[tuple[ast.AST, str]]]
 
 
@@ -228,3 +233,44 @@ def restarted(source: str, place: Position, name: str, word: str) -> tuple[Renam
     body = path[0].block[is_docstring(path[0].block[0]) :]
     found = renames(source, written_in(body, name), name, unused_name(tree, path[0].parent, name, word))
     return None if found is None else (found, start(body[0]))
+
+
+def filled_when_none(source: str, place: Position, name: str) -> tuple[ast.If, str, Renames] | None:
+    tree = ast.parse(source)
+    path = function_path(tree, place)
+    test = path[-2].stmt if len(path) > 1 else None
+    given = path[-1].stmt if path else None
+    if not isinstance(test, ast.If) or len(test.body) != 1 or test.orelse or not isinstance(given, ast.Assign):
+        return None
+    tail = path[-2].block[path[-2].index + 1 :]
+    outside = [n for n in mentions(path[0].parent, name) if start(n) > end(test) and n not in names_of(tail, name)]
+    if source_text(test.test) != f"{name} is None" or outside or held_elsewhere(path[0].parent, tail, name):
+        return None
+    new = unused_name(tree, path[0].parent, name, "new")
+    found = renames(source, written_in(tail, name), name, new)
+    value = ast.get_source_segment(source, given.value) or ""
+    looped = any(carried_around(step.parent, names_of([test, *tail], name), name) for step in path)
+    return None if found is None or looped else (test, f"{new} = {value} if {name} is None else {name}", found)
+
+
+def names_of(stmts: Sequence[ast.AST], name: str) -> set[ast.Name]:
+    return {n for s in stmts for n in mentions(s, name)}
+
+
+def changed_or_kept(source: str, place: Position, name: str) -> bool:
+    path = function_path(ast.parse(source), place)
+    return any(changes(n, name) or keeps(n, name) for n in walk(path[0].parent)) if path else False
+
+
+def changes(node: ast.AST, name: str) -> bool:
+    if isinstance(node, ast.Attribute | ast.Subscript):
+        called = isinstance(node, ast.Attribute) and node.attr in CHANGING_METHODS
+        return (called or not isinstance(node.ctx, ast.Load)) and access_path(node)[0] in mentions(node, name)
+    return isinstance(node, ast.AugAssign) and node.target in mentions(node, name)
+
+
+def keeps(node: ast.AST, name: str) -> bool:
+    held = node.value if isinstance(node, ast.Return | ast.Yield) else None
+    if isinstance(node, ast.Assign) and not isinstance(node.targets[0], ast.Name):
+        held = node.value
+    return held is not None and any(isinstance(e, ast.Name) and e.id == name for e in leaves(held))

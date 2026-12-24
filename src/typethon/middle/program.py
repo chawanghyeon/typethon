@@ -359,6 +359,7 @@ class Intrinsic(Enum):
     OPEN_DECODING = "open_decoding"
     OPEN_ENCODED = "open_encoded"
     OPEN_CODED = "open_coded"
+    OPEN_DESCRIPTOR = "open_descriptor"
     OPEN_WRITE = "open_write"
     OPEN_APPEND = "open_append"
     OPEN_CREATE = "open_create"

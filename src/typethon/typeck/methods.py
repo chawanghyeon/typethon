@@ -3,6 +3,7 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.middle.program import SET_CHANGES, SET_MANY, SET_METHODS, SET_RESULTS, Gather, Intrinsic
+from typethon.middle.shared_copies import copied_items
 from typethon.middle.types import (
     BOOL,
     BYTES,
@@ -20,7 +21,6 @@ from typethon.middle.types import (
     TupleT,
     Type,
     VarTupleT,
-    copied_items,
     hashable,
     immutable,
     item_type,
@@ -238,12 +238,6 @@ def dict_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: Dict
         raise kept_view([e])
     if name == "setdefault":
         arity(e, e.args, 2, "`setdefault`")
-        raise error_at(
-            f,
-            Code.NAME_CONFLICT,
-            "a class of this module has a method `setdefault`, so the name cannot also mean the one of a dict",
-            help_only("give the method of the class another name"),
-        )
     receive(cx, f.value, recv, Mode.READ if name == "get" else Mode.INOUT)
     if name == "update":
         return updated(cx, e, f, recv)

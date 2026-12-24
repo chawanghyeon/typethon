@@ -6,7 +6,8 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.lowering.iterables import loop_only
 from typethon.middle.natives import COPIED
-from typethon.middle.program import FOLDED, GATHERED, Collect, Gather, Steps, Taking, accumulator, taken_from
+from typethon.middle.program import FOLDED, GATHERED, Collect, Gather, Rewrite, Steps, Taking, accumulator, taken_from
+from typethon.middle.shared_copies import copied_items
 from typethon.middle.types import (
     BOOL,
     JSONV,
@@ -20,7 +21,6 @@ from typethon.middle.types import (
     TupleT,
     Type,
     VarTupleT,
-    copied_items,
     dict_type,
     item_type,
     set_type,
@@ -28,10 +28,10 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import placed, source_text, stands_for
-from typethon.syntax.calls import starred
+from typethon.syntax.calls import method_call, starred
 from typethon.syntax.comprehensions import each_of, stored_pair
 from typethon.syntax.expressions import access_path, all_leaves, is_place, leaves, named
-from typethon.syntax.names import plain_names
+from typethon.syntax.names import plain_names, without_names
 from typethon.syntax.new_nodes import called, called_method, loaded, store_name
 from typethon.syntax.scopes import Comprehension
 from typethon.syntax.walk import walk
@@ -45,6 +45,7 @@ from typethon.typeck.iteration import iterated
 from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import base_type
+from typethon.typeck.mixed_displays import as_any
 from typethon.typeck.narrowing import is_opened
 from typethon.typeck.none_asserts import held_help
 from typethon.typeck.open_types import item_value
@@ -124,6 +125,10 @@ def infer_DictComp(cx: FnCtxt, e: ast.DictComp, expected: Type | None, use: Mode
     if table is None:
         read_by_key(cx, e)
         return comprehension(cx, e, known, Gather.DICT)
+    if use is Mode.READ and is_place(table) and shared_items(base_type(cx, table)):
+        t = cx.enter.expr(cx, table, known, Mode.READ)
+        cx.rewrites[e] = Rewrite(table)
+        return t
     name = f"$c{cx.fresh()}"
     return gathered(cx, e, (name, Steps([Collect(name, table, Gather.MERGE, e)], e), Gather.DICT), known)
 
@@ -162,10 +167,33 @@ def comprehension(cx: FnCtxt, e: Comprehension, elem: Type | None, mode: Gather)
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, "async comprehensions are not supported")
     name = f"$c{cx.fresh()}"
     if len(e.generators) == 1:
+        copy_from_dying(cx, e)
         cx.taken_once[name] = set(plain_names(walk(e.generators[0].target))), e.generators[0].iter
     return lending_in(
         cx, lent_parts(cx, e, mode), lambda: gathered(cx, e, (name, comprehension_loop(e, name, mode), mode), elem)
     )
+
+
+def copy_from_dying(cx: FnCtxt, e: Comprehension) -> None:
+    given = method_call(e.generators[0].iter)
+    if given is None or given[1].attr not in ("items", "values") or not isinstance(given[1].value, ast.Call):
+        return
+    names = {*plain_names(walk(e.generators[0].target))}
+    given[1].value = held_by_library(cx, given[1].value)
+    held = base_type(cx, given[1].value)
+    if not isinstance(held, DictT) or not shared_items(held) or is_variable_place(cx, given[1].value):
+        return
+    if isinstance(e, ast.DictComp):
+        e.value = with_copies(e.value, names)
+    else:
+        e.elt = with_copies(e.elt, names)
+    cx.taken = without_names(cx.taken, names)
+
+
+def with_copies(made: ast.expr, names: set[str]) -> ast.expr:
+    if isinstance(made, ast.Tuple):
+        made.elts = [with_copies(part, names) for part in made.elts]
+    return called(COPIED, [made], made) if isinstance(made, ast.Name) and made.id in names else made
 
 
 def lending_in(cx: FnCtxt, parts: list[ast.expr], build: Callable[[], Type]) -> Type:
@@ -295,6 +323,9 @@ def pour(cx: FnCtxt, s: Collect) -> None:
         return
     cx.collected[s.target] = elem
     s.value = read_as_lent(cx, s.value, t)
+    if shared_items(t) and any(lent_value(cx, part) for part in leaves(s.value)):
+        s.value = cx.bindings.copied(s.value)
+        cx.enter.expr(cx, s.value, t, Mode.OWN)
     lent = not shared_items(t) or is_variable_place(cx, s.value)
     cx.uses[s.value] = Mode.READ if lent else Mode.OWN
     if lent:
@@ -335,7 +366,7 @@ def stmt_Collect(cx: FnCtxt, s: Collect) -> None:
 
 
 def collected_item(cx: FnCtxt, s: Collect, prior: Type | None) -> Type:
-    lent = lent_item(cx, s, s.value) if s.mode is Gather.LIST else None
+    lent = lent_item(cx, s, s.value) if s.mode is Gather.LIST and prior != JSONV else None
     return item_value(cx, s.value, prior) if lent is None else lent
 
 
@@ -394,8 +425,9 @@ def collect_entry(cx: FnCtxt, s: Collect) -> None:
     assert prior is None or isinstance(prior, DictT)
     k = cx.enter.expr(cx, key, None if prior is None else prior.key, Mode.READ)
     require_key(cx, key, k)
-    lent = lent_item(cx, s, value)
-    t = dict_type(k, item_value(cx, value, None if prior is None else prior.value) if lent is None else lent, key)
+    wanted = None if prior is None else prior.value
+    lent = lent_item(cx, s, value) if wanted != JSONV else None
+    t = dict_type(k, item_value(cx, value, wanted) if lent is None else lent, key)
     if prior is not None and t != prior:
         raise error_at(s.value, Code.MISMATCHED_TYPES, f"entries must share one type, got {show(prior)} and {show(t)}")
     cx.collected[s.target] = t
@@ -437,7 +469,7 @@ def infer_Dict(cx: FnCtxt, e: ast.Dict, expected: Type | None, use: Mode) -> Typ
                 e,
                 Code.MISSING_ANNOTATION,
                 "cannot infer the type of `{}`",
-                help_only("annotate it like `d: dict[str, int] = {}`"),
+                as_any(cx, e) or help_only("annotate it like `d: dict[str, int] = {}`"),
             )
         return expected
     if None in e.keys:
@@ -456,14 +488,14 @@ def infer_Dict(cx: FnCtxt, e: ast.Dict, expected: Type | None, use: Mode) -> Typ
 def literal_part(cx: FnCtxt, e: ast.expr, expected: Type | None, what: str) -> Type:
     t = item_value(cx, e, expected)
     if expected is not None:
-        one_type(e, t, expected, f"dict {what}")
+        one_type(cx, e, t, expected, f"dict {what}")
     return t
 
 
-def one_type(e: ast.expr, t: Type, expected: Type, what: str) -> None:
+def one_type(cx: FnCtxt, e: ast.expr, t: Type, expected: Type, what: str) -> None:
     if t != expected:
         message = f"{what} must share one type, got {show(expected)} and {show(t)}"
-        raise error_at(e, Code.MISMATCHED_TYPES, message, converted_fix(e, t, expected))
+        raise error_at(e, Code.MISMATCHED_TYPES, message, converted_fix(e, t, expected) or as_any(cx, e))
 
 
 def infer_Set(cx: FnCtxt, e: ast.Set, expected: Type | None, use: Mode) -> Type:
@@ -473,7 +505,7 @@ def infer_Set(cx: FnCtxt, e: ast.Set, expected: Type | None, use: Mode) -> Type:
     for el in e.elts:
         t = item_value(cx, el, elem)
         if elem is not None:
-            one_type(el, t, elem, "set items")
+            one_type(cx, el, t, elem, "set items")
         elem = t
     assert elem is not None
     return set_type(elem, e)
@@ -486,7 +518,7 @@ def list_literal(cx: FnCtxt, e: ast.List | ast.Tuple, expected: Type | None) -> 
                 e,
                 Code.MISSING_ANNOTATION,
                 "cannot infer the type of `[]`",
-                help_only("annotate it like `xs: list[int] = []`"),
+                as_any(cx, e) or help_only("annotate it like `xs: list[int] = []`"),
             )
         return expected
     elem = expected.elem if isinstance(expected, ListT) else None
@@ -495,5 +527,5 @@ def list_literal(cx: FnCtxt, e: ast.List | ast.Tuple, expected: Type | None) -> 
     first = elem if elem is not None and converted_fix(e.elts[0], start, elem) is not None else start
     for el in e.elts:
         t = start if el is e.elts[0] else item_value(cx, el, first)
-        one_type(el, t, first, kind)
+        one_type(cx, el, t, first, kind)
     return ListT(first)

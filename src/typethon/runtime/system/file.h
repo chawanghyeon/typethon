@@ -119,12 +119,34 @@ static char *tt_path_cstr(tt_str *path, int line) {
     return tt_cstr(path);
 }
 
-static tt_file tt_file_open(tt_str *path, char mode, int line) {
+static tt_file tt_file_over(FILE *fp, char mode) {
     tt_file f = {0};
+    f.fp = fp;
+    f.kind = TT_FILE_DISK;
+    f.readable = mode == 'r' || mode == 'R';
+    f.writable = !f.readable;
+    f.raw = mode == 'R';
+    f.append = mode == 'a';
+    if (f.append) fseeko(fp, 0, SEEK_END);
+    return f;
+}
+
+static tt_file tt_file_open_fd(int64_t fd, char mode, bool binary, int line) {
+    tt_file f = {0};
+    FILE *fp = fdopen((int)fd, mode == 'r' || mode == 'R' ? "r" : mode == 'a' ? "a" : "w");
+    if (!fp) {
+        tt_raise_os(errno, NULL, line);
+        return f;
+    }
+    f = tt_file_over(fp, mode);
+    f.binary = binary;
+    return f;
+}
+
+static tt_file tt_file_open(tt_str *path, char mode, int line) {
     char *name = tt_path_cstr(path, line);
-    if (!name) return f;
-    bool reading = mode == 'r' || mode == 'R';
-    const char *how = reading ? "r" : mode == 'w' ? "w" : mode == 'a' ? "a" : "wx";
+    if (!name) return (tt_file){0};
+    const char *how = mode == 'r' || mode == 'R' ? "r" : mode == 'w' ? "w" : mode == 'a' ? "a" : "wx";
     FILE *fp = fopen(name, how);
     int err = errno;
     struct stat info;
@@ -136,16 +158,9 @@ static tt_file tt_file_open(tt_str *path, char mode, int line) {
     tt_free(name);
     if (!fp) {
         tt_raise_os(err, path, line);
-        return f;
+        return (tt_file){0};
     }
-    f.fp = fp;
-    f.kind = TT_FILE_DISK;
-    f.readable = reading;
-    f.writable = !reading;
-    f.raw = mode == 'R';
-    f.append = mode == 'a';
-    if (f.append) fseeko(fp, 0, SEEK_END);
-    return f;
+    return tt_file_over(fp, mode);
 }
 
 static tt_file tt_file_open_decoding(tt_str *path, bool raw, int64_t errors, int line) {

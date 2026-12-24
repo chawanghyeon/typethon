@@ -1,31 +1,36 @@
-error[shared-reference]: `*rows` puts the same list[int] objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+error[shared-reference]: `*rows` puts the same list[int] objects in both lists in CPython
   --> spread_shares_items.py:10:13
    |
 10 |     return [*rows, [3]]
    |             ^^^^^
+   = help: copy what it holds first: `copy.deepcopy(rows)` (unsafe fix)
 
-error[shared-reference]: `*ps` puts the same Point objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+error[shared-reference]: `*ps` puts the same Point objects in both lists in CPython
   --> spread_shares_items.py:14:23
    |
 14 |     return [Point(0), *ps]
    |                       ^^^
+   = help: copy what it holds first: `copy.deepcopy(ps)` (unsafe fix)
 
-error[shared-reference]: `**table` puts the same list[int] objects in both dicts in CPython; store `copy.deepcopy` of each value in a loop
+error[shared-reference]: `**table` puts the same list[int] objects in both dicts in CPython
   --> spread_shares_items.py:18:25
    |
 18 |     return {"k": [0], **table}
    |                         ^^^^^
+   = help: copy what it holds first: `copy.deepcopy(table)` (unsafe fix)
 
-error[shared-reference]: `*table.values()` puts the same list[int] objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+error[shared-reference]: `*table.values()` puts the same list[int] objects in both lists in CPython
   --> spread_shares_items.py:22:13
    |
 22 |     return [*table.values()]
    |             ^^^^^^^^^^^^^^^
+   = help: copy what it holds first: `copy.deepcopy(table)` (unsafe fix)
 
-error[shared-reference]: `+` puts the same list[int] objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+error[shared-reference]: `+` puts the same list[int] objects in both lists in CPython
   --> spread_shares_items.py:27:12
    |
 27 |     return rest + [first]
    |            ^^^^^^^^^^^^^^
+   = help: copy what it holds first: `copy.deepcopy(rest)` (unsafe fix)
 
 5 errors

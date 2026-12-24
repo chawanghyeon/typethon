@@ -3,6 +3,7 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.program import Enumeration, Rewrite
+from typethon.middle.shared_copies import copied_items
 from typethon.middle.types import (
     EXCEPTION,
     FLOAT,
@@ -17,7 +18,6 @@ from typethon.middle.types import (
     OpaqueT,
     TupleT,
     Type,
-    copied_items,
     item_type,
     lendable_type,
     parted,
@@ -44,6 +44,7 @@ from typethon.typeck.native_calls import module_value
 from typethon.typeck.number_methods import FLOAT_METHODS, INT_METHODS
 from typethon.typeck.open_fields import learn_expected
 from typethon.typeck.places import (
+    called_on_object,
     enum_named,
     exception_object,
     is_variable_place,
@@ -223,6 +224,8 @@ def opaque_attribute(cx: FnCtxt, e: ast.Attribute, base: OpaqueT) -> Type | None
 def item_call(cx: FnCtxt, e: ast.Subscript, base: Type) -> Type:
     if e in cx.entered and base == JSONV:
         return any_entry(cx, e)
+    if e in cx.entered:
+        called_on_object(cx, e)
     sliced = isinstance(e.slice, ast.Slice)
     name = "__getitem__"
     call, _ = sliced_call(cx, e, name, [], base) if sliced else operator_call(cx, e, name, [e.value, e.slice], base)

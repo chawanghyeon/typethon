@@ -94,7 +94,7 @@ def tested_classes(cx: FnCtxt, e: ast.Call) -> list[ast.Name]:
     for name in names:
         not_type_var(cx, name)
     distinct = [name for name in cx.new_types if cx.libraries.distinct_named(name) is not None]
-    known = {*cx.classes, *cx.record_nodes, *BUILTIN_CLASSES, *cx.libraries.types, *distinct}
+    known = {*cx.classes, *cx.enums, *cx.record_nodes, *BUILTIN_CLASSES, *cx.libraries.types, *distinct}
     known |= {name.id for name in names if cx.libraries.scoped_type(name.id, cx.module.brought) is not None}
     fits = bool(names) and len(names) == len(parts) and all(name.id in known for name in names)
     return names if fits else []

@@ -3,6 +3,7 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
 from typethon.middle.program import SET_OPERATORS, Intrinsic, Rewrite, Taken, Taking
+from typethon.middle.shared_copies import copied_items
 from typethon.middle.special import BINARY, REFLECTED, UNARY
 from typethon.middle.types import (
     BOOL,
@@ -27,7 +28,6 @@ from typethon.middle.types import (
     Type,
     VarTupleT,
     combined_by,
-    copied_items,
     hashable,
     opaque_rules,
     ordered,
@@ -40,12 +40,12 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import placed, source_text, stands_for, write_as
 from typethon.syntax.calls import empty_set
-from typethon.syntax.expressions import bool_literal, impure, is_none
+from typethon.syntax.expressions import all_leaves, bool_literal, impure, is_none
 from typethon.syntax.new_nodes import called
 from typethon.typeck.annotations import signed_literal
 from typethon.typeck.any_lending import holds_any, read_as_lent
 from typethon.typeck.any_values import type_test
-from typethon.typeck.arguments import read_again
+from typethon.typeck.arguments import read_again, rewritten_call
 from typethon.typeck.conditions import unnarrowed
 from typethon.typeck.constant_tests import enclosed, without_test
 from typethon.typeck.distinct import distinct_comparison, distinct_operator, read_as_base
@@ -57,7 +57,8 @@ from typethon.typeck.narrowing import any_held, narrow, path_key
 from typethon.typeck.never_returns import recover
 from typethon.typeck.none_asserts import held_help
 from typethon.typeck.open_types import asked_early
-from typethon.typeck.places import is_variable_place, reads_of, require_value, variable_place
+from typethon.typeck.places import is_variable_place, lends, reads_of, require_value, variable_place
+from typethon.typeck.returns import lent_value
 from typethon.typeck.shown import one_equality, plain_class
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.templates import percent_call
@@ -330,9 +331,19 @@ def lend_operands(cx: FnCtxt, t: Type, node: ast.BinOp) -> None:
     node.right = read_as_lent(cx, node.right, t, Mode.READ)
 
 
+def all_made(cx: FnCtxt, node: ast.BinOp) -> bool:
+    sides = [side for side in all_leaves((node.left, node.right)) if not isinstance(side, ast.List)]
+    return not any(is_variable_place(cx, side) or lends(cx, side) or lent_value(cx, side) for side in sides)
+
+
 def joined_lists(cx: FnCtxt, t: ListT, node: ast.AST) -> Type:
     if node in cx.only_read:
         return t
+    if shared_items(t) and isinstance(node, ast.BinOp) and all_made(cx, node):
+        parts: list[ast.expr] = [
+            placed(ast.Starred(cx.bindings.copied(side), ast.Load()), side) for side in (node.left, node.right)
+        ]
+        return rewritten_call(cx, node, placed(ast.List(parts, ast.Load()), node))
     if not holds_any(t) or not isinstance(node, ast.BinOp):
         return copied_items(t, node, operation(node, "+"))
     lend_operands(cx, t, node)

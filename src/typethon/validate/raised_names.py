@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, Diagnostics, Fix, already_named, error_at, inserted
+from typethon.diagnostics.errors import Applicability, Diagnostics, Fix, already_named, error_at, help_only, inserted
 from typethon.syntax.names import plain_names
 from typethon.syntax.statements import caught_classes
 from typethon.validate.module import Module
@@ -49,5 +49,6 @@ def raised(s: ast.Raise) -> tuple[str, ast.expr | None]:
         )
     args = call.args if call is not None else []
     if len(args) > 1:
-        raise error_at(args[1], Code.INVALID_RAISE, "an exception takes at most one argument, its message")
+        advice = help_only("give the exception class an `__init__` that keeps the other values in fields")
+        raise error_at(args[1], Code.INVALID_RAISE, "an exception takes at most one argument, its message", advice)
     return name.id, args[0] if args else None

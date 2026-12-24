@@ -3,5 +3,6 @@ error[invalid-raise]: an exception takes at most one argument, its message
   |
 2 |     raise ValueError("a", "b")
   |                           ^^^
+  = help: give the exception class an `__init__` that keeps the other values in fields
 
 1 error

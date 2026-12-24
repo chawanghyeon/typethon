@@ -5,6 +5,7 @@ from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only,
 from typethon.lowering.key_arguments import NOT_A_KEY
 from typethon.middle.conversions import REDUCIBLE
 from typethon.middle.program import Gather, Intrinsic, Keyed
+from typethon.middle.shared_copies import copied_items
 from typethon.middle.types import (
     BOOL,
     FLOAT,
@@ -18,7 +19,6 @@ from typethon.middle.types import (
     ListT,
     Mode,
     Type,
-    copied_items,
     extreme_item,
     lendable_type,
     library_number,
@@ -28,12 +28,14 @@ from typethon.middle.types import (
     shared_items,
     show,
 )
-from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.astutil import placed, source_text, stands_for
+from typethon.syntax.calls import method_call
 from typethon.syntax.new_nodes import loaded
 from typethon.syntax.rebinding import end
 from typethon.typeck.iteration import iterated, listed_over, loopable, looped_argument
 from typethon.typeck.lineage import orders_by_user
 from typethon.typeck.places import gathers_lent, is_variable_place
+from typethon.typeck.returns import lent_value
 from typethon.typeck.state import FnCtxt
 
 REDUCED = {"any": Intrinsic.ANY_OF, "all": Intrinsic.ALL_OF, "min": Intrinsic.MIN_OF, "max": Intrinsic.MAX_OF}
@@ -46,19 +48,27 @@ KEYED_TARGETS = {
 KEYED_INDEXES = {"min": Intrinsic.MIN_AT, "max": Intrinsic.MAX_AT}
 
 
+def still_held(cx: FnCtxt, source: ast.expr) -> bool:
+    written = stands_for(source)
+    viewed = method_call(written if isinstance(written, ast.expr) else source)
+    holder = viewed[1].value if viewed is not None and viewed[1].attr in ("items", "values") else source
+    return is_variable_place(cx, holder) or lent_value(cx, holder) or isinstance(source, ast.GeneratorExp)
+
+
 def reduce_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     if not e.args or len(e.args) > (2 if name == "sum" else 1):
         raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes one list or generator")
     mode = Gather.LIST if name == "sorted" else Gather(name)
-    if isinstance(e.args[0], ast.GeneratorExp):
-        cx.generators[e.args[0]] = mode
+    source = e.args[0]
+    if isinstance(source, ast.GeneratorExp):
+        cx.generators[source] = mode
     given = iterated(cx, e.args[0])
     if not isinstance(given, ListT) and not isinstance(e.args[0], ast.GeneratorExp):
         given = cx.enter.expr(cx, looped_argument(cx, e, given, mode), None, Mode.READ)
     if name == "sorted":
         assert isinstance(given, ListT)
         sort_order(cx, e, given, "sorted", [e.args[0]])
-        return copied_items(ListT(given.elem), e, "`sorted`")
+        return copied_items(ListT(given.elem), e, "`sorted`") if still_held(cx, source) else ListT(given.elem)
     listed = not isinstance(e.args[0], ast.GeneratorExp)
     item = listed_item(given, listed)
     if name == "sum":

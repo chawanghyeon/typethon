@@ -37,6 +37,8 @@ def construct_generic(cx: FnCtxt, e: ast.Call, name: str, expected: Type | None)
     got = [inferred_argument(cx, a, p, bound) for a, p in zip(given, params, strict=True)]
     missing = [p for p in cx.generic_classes[name] if p not in bound]
     if missing:
+        if expected is None:
+            cx.unbound[e] = name, bound
         raise error_at(
             e,
             Code.INVALID_GENERIC,

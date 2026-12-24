@@ -1,0 +1,22 @@
+error[readonly-parameter]: cannot change read-only parameter `xs`
+ --> optional_default_changed.py:3:9
+  |
+3 |         xs = [1]
+  |         ^^
+  = help: the caller's variable does not change; name the value it gets `xs_new` (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `seen`
+ --> optional_default_changed.py:9:9
+  |
+9 |         seen = []
+  |         ^^^^
+  = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[readonly-parameter]: this keeps `seen`, which the caller only lends
+  --> optional_default_changed.py:15:12
+   |
+15 |     seen = seen or []
+   |            ^^^^
+   = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+3 errors

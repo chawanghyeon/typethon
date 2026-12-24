@@ -137,7 +137,8 @@ NO_RETURN = ("NoReturn", "Never")
 
 
 UNTYPED_ADVICE = (
-    "write the type the value has: a union such as `int | str`, a class, or a type variable of a generic function"
+    "write the type the value has: `Any` for a JSON value, a union such as `int | str`, a class, or a type variable "
+    "of a generic function"
 )
 
 
@@ -349,7 +350,8 @@ def validate_nested_imports(tree: ast.Module, libraries: Libraries, errors: Diag
 
 def untyped_error(node: ast.AST, name: str, code: Code) -> CompileError:
     message = f"`{name}` stands for every type, and typethon types each value strictly"
-    return error_at(node, code, message, help_only(UNTYPED_ADVICE))
+    fix = Fix(UNTYPED_ADVICE, Applicability.UNSAFE, (replaced(node, "Any"),), needs=(("typing", "Any"),))
+    return error_at(node, code, message, fix if name == "object" else help_only(UNTYPED_ADVICE))
 
 
 def misplaced_no_return(node: ast.AST, name: str) -> CompileError:

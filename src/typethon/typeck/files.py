@@ -24,7 +24,7 @@ from typethon.syntax.expressions import is_none
 from typethon.syntax.new_nodes import constants_at
 from typethon.typeck.arguments import bound_keywords, read_args, typed_arguments
 from typethon.typeck.distinct import read_as_base
-from typethon.typeck.method_calls import changed_in_place, receive
+from typethon.typeck.method_calls import base_type, changed_in_place, receive
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.text_methods import codec_number, handler_number
 
@@ -117,6 +117,8 @@ def open_file(cx: FnCtxt, e: ast.Call) -> Type:
     if "buffering" in given:
         raise error_at(given["buffering"], Code.INVALID_ARGUMENTS, "`open` does not take `buffering`", FLUSHED)
     mode, binary = open_mode(given.get("mode"), e)
+    if not isinstance(given["file"], ast.JoinedStr) and base_type(cx, given["file"]) == INT:
+        return open_descriptor(cx, e, given, mode, binary)
     if binary:
         binary_arguments(given)
         open_as(cx, e, given["file"], BYTES_OPENS[mode], [])
@@ -135,6 +137,20 @@ def open_file(cx: FnCtxt, e: ast.Call) -> Type:
     else:
         open_as(cx, e, given["file"], Intrinsic.OPEN_READ_RAW if raw and mode == "r" else OPENS[mode], [])
     return FILE
+
+
+def open_descriptor(cx: FnCtxt, e: ast.Call, given: dict[str, ast.expr], mode: str, binary: bool) -> Type:
+    if binary:
+        binary_arguments(given)
+    encoding, errors = given.get("encoding"), error_handler(given.get("errors"))
+    if errors or (encoding is not None and not is_none(encoding) and codec_number(encoding)):
+        message = "a file made from a descriptor reads and writes UTF-8 and takes no `errors`"
+        raise error_at(e, Code.INVALID_ARGUMENTS, message, help_only("open the file by its path"))
+    raw = not binary and raw_newlines(given.get("newline"))
+    cx.arguments[e] = [given["file"], *constants_at([ord("R" if raw and mode == "r" else mode), binary], e)]
+    typed_arguments(cx, e, [(t, Mode.READ) for t in (INT, INT, BOOL)], "`open`")
+    cx.calls[e] = Intrinsic.OPEN_DESCRIPTOR
+    return BFILE if binary else FILE
 
 
 def open_as(cx: FnCtxt, e: ast.Call, file: ast.expr, how: Intrinsic, options: list[bool | int]) -> None:

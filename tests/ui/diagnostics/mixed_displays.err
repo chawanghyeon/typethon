@@ -1,0 +1,42 @@
+error[mismatched-types]: dict values must share one type, got str and float
+ --> mixed_displays.py:2:30
+  |
+2 |     {"vendor": "a", "price": 0.1, "patterns": []},
+  |                              ^^^
+  = help: annotate `RULES: list[dict[str, Any]]`, whose values may be of any JSON type (unsafe fix)
+
+error[mismatched-types]: dict values must share one type, got int and str
+ --> mixed_displays.py:5:32
+  |
+5 | TABLE = {"a": {"n": 1, "name": "x"}, "b": {"n": 2, "name": "y"}}
+  |                                ^^^
+  = help: annotate `TABLE: dict[str, dict[str, Any]]`, whose values may be of any JSON type (unsafe fix)
+
+error[mismatched-types]: dict values must share one type, got str and int
+  --> mixed_displays.py:10:40
+   |
+10 |         self.info = {"name": "x", "n": 1}
+   |                                        ^
+   = help: annotate `self.info: dict[str, Any]`, whose values may be of any JSON type (unsafe fix)
+
+error[mismatched-types]: dict values must share one type, got str and int
+  --> mixed_displays.py:14:37
+   |
+14 |     out = {"status": "ok", "score": 100, "checks": [], "more": {}}
+   |                                     ^^^
+   = help: annotate `out: dict[str, Any]`, whose values may be of any JSON type (unsafe fix)
+
+error[mismatched-types]: dict values must share one type, got str and int
+  --> mixed_displays.py:21:32
+   |
+21 |     return {"kind": kind, "n": 1}
+   |                                ^
+
+error[missing-annotation]: parameter `info` needs a type annotation
+  --> mixed_displays.py:24:11
+   |
+24 | def shown(info) -> str:
+   |           ^^^^
+   = help: write its type after the name, as `info: TYPE`; the body uses it in `info["name"]`
+
+6 errors

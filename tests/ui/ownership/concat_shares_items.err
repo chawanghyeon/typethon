@@ -1,7 +1,8 @@
-error[shared-reference]: `+` puts the same Point objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+error[shared-reference]: `+` puts the same Point objects in both lists in CPython
   --> concat_shares_items.py:12:9
    |
 12 |     c = a + b
    |         ^^^^^
+   = help: copy what it holds first: `copy.deepcopy(a)` and `copy.deepcopy(b)` (unsafe fix)
 
 1 error

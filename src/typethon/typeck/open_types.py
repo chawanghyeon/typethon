@@ -1,6 +1,5 @@
 import ast
 from collections.abc import Iterable
-from contextlib import suppress
 from dataclasses import replace
 from typing import NoReturn
 
@@ -23,17 +22,15 @@ from typethon.middle.types import (
     SetT,
     Type,
     UnionT,
-    VarTupleT,
     dict_type,
     json_shaped,
     plain,
-    set_type,
     show,
     stored,
     union_of,
 )
-from typethon.syntax.astutil import order_of, source_text, stands_for
-from typethon.syntax.calls import empty_table, method_call
+from typethon.syntax.astutil import source_text, stands_for
+from typethon.syntax.calls import empty_table
 from typethon.syntax.expressions import is_none
 from typethon.syntax.walk import own_nodes
 from typethon.typeck.arguments import typed_arguments
@@ -233,66 +230,6 @@ def used_early(cx: FnCtxt, name: str, t: Type | None) -> None:
         raise error_at(e, Code.MISSING_ANNOTATION, message, fix)
 
 
-POURS = {"extend": ast.List, "update": ast.Dict}
-
-
-def poured_into(cx: FnCtxt, n: ast.AST, name: str) -> ast.expr | None:
-    call = method_call(n) if isinstance(n, ast.Call) else None
-    if isinstance(n, ast.AugAssign) and isinstance(n.op, ast.Add):
-        holder, value, kind = n.target, n.value, ast.List
-    elif call is not None and call[1].attr in POURS and len(call[0].args) == 1 and not call[0].keywords:
-        holder, value, kind = call[1].value, call[0].args[0], POURS[call[1].attr]
-    else:
-        return None
-    return value if partial_kind(cx, holder, kind) == name else None
-
-
-def first_given(cx: FnCtxt, n: ast.AST, name: str) -> Type | None:
-    poured = poured_into(cx, n, name)
-    if poured is not None:
-        held = cx.enter.expr(cx, poured, None, Mode.READ)
-        return held if isinstance(held, ListT | DictT) and not isinstance(held, VarTupleT) else None
-    return first_entry(cx, n, name) if isinstance(n, ast.Assign) else first_item(cx, n, name)
-
-
-def first_entry(cx: FnCtxt, n: ast.Assign, name: str) -> Type | None:
-    target = n.targets[0]
-    if len(n.targets) != 1 or not isinstance(target, ast.Subscript):
-        return None
-    if partial_kind(cx, target.value, ast.Dict) != name:
-        return None
-    return dict_type(cx.enter.expr(cx, target.slice, None, Mode.READ), item_value(cx, n.value, None), target.slice)
-
-
-def first_item(cx: FnCtxt, n: ast.AST, name: str) -> Type | None:
-    call = method_call(n) if isinstance(n, ast.Call) else None
-    if call is None or len(call[0].args) != 1:
-        return None
-    (item,), changed = call[0].args, call[1]
-    if changed.attr == "append" and partial_kind(cx, changed.value, ast.List) == name:
-        return ListT(item_value(cx, item, None))
-    if changed.attr == "add" and partial_kind(cx, changed.value, ast.Call) == name:
-        return set_type(item_value(cx, item, None), item)
-    return None
-
-
-def look_ahead(cx: FnCtxt, name: str) -> None:
-    given = [n for n in own_nodes(cx.current().node) if isinstance(n, ast.Assign | ast.AugAssign | ast.Call)]
-    lost, cx.poisoned = cx.poisoned, set()
-    for n in sorted(given, key=order_of):
-        with suppress(CompileError):
-            t = first_given(cx, n, name)
-            if t is not None and not any(isinstance(part, OptT | UnionT) for part in vars(t).values()):
-                used_early(cx, name, t)
-    cx.poisoned = lost
-
-
-def report_early(cx: FnCtxt) -> None:
-    for name in list(cx.early):
-        look_ahead(cx, name)
-        used_early(cx, name, None)
-
-
 def fill(cx: FnCtxt, name: str, t: Type) -> None:
     if name not in cx.partial:
         learn_table(cx, name, t)
@@ -339,6 +276,8 @@ def as_item(cx: FnCtxt, value: ast.expr, t: Type) -> Type:
 
 def fill_dict(cx: FnCtxt, target: ast.Subscript, name: str, value: ast.expr) -> None:
     key = cx.enter.expr(cx, target.slice, None, Mode.READ)
+    if empty_table(value) and asked_early(cx, target.value):
+        raise CompileError()
     item = item_value(cx, value, None)
     t = dict_type(key, item, target.slice)
     fill(cx, name, t)

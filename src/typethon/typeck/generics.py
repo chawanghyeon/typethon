@@ -35,7 +35,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.annotation_parts import generic_name, subscripts, type_names, union_parts, unquoted
 from typethon.syntax.astutil import source_text
-from typethon.syntax.calls import calls_builtin, is_method
+from typethon.syntax.calls import called_name, calls_builtin, is_method
 from typethon.syntax.expressions import dotted_name, is_none, named
 from typethon.syntax.walk import children, copied, walk
 from typethon.typeck.annotations import callable_type, given_none, pair, resolve, varying
@@ -53,6 +53,7 @@ from typethon.typeck.places import variable_place
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import known_missing, require_settled, visible
 from typethon.validate.annotation_names import is_callable
+from typethon.validate.builtin_names import BUILTINS
 from typethon.validate.type_names import ABSTRACT
 
 MAPPING = "__mapping"
@@ -76,6 +77,8 @@ def consumed(parent: ast.AST, node: ast.Name) -> bool:
         return False
     if is_method(parent, "join"):
         return parent.args[:1] == [node]
+    if called_name(parent) not in BUILTINS and node in (*parent.args, *(kw.value for kw in parent.keywords)):
+        return True
     return named(parent.func, ("zip",)) or (named(parent.func, CONSUMERS) and parent.args[:1] == [node])
 
 

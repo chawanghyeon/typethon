@@ -22,9 +22,24 @@ from typethon.diagnostics.errors import (
 )
 from typethon.middle.program import Class, Func, Param, shown_name
 from typethon.middle.special import CHANGING, SPECIAL, family
-from typethon.middle.types import NONE, BoxFnT, ClosureT, CoroT, DynT, FnT, IterT, Mode, TaskT, Type, holds_loans, show
+from typethon.middle.types import (
+    NONE,
+    BoxFnT,
+    ClosureT,
+    CoroT,
+    DynT,
+    FnT,
+    IterT,
+    Mode,
+    OptT,
+    TaskT,
+    Type,
+    holds_loans,
+    show,
+)
 from typethon.syntax.branches import first_line
 from typethon.syntax.contracts import BORROW, written_contract
+from typethon.syntax.expressions import is_none
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.statements import is_docstring
 from typethon.syntax.walk import walk
@@ -124,6 +139,8 @@ def contract_fix(prog: Signatures, func: str, param: Param, mode: Mode) -> Fix:
     if fixed_method(prog, func):
         return help_only(f"CPython calls `{func.rpartition('.')[2]}` with objects others hold; work on a copy")
     if mode is Mode.INOUT and param.default is not None:
+        if isinstance(param.type, OptT) and is_none(param.default):
+            return contract_fix(prog, func, param, Mode.OWN)
         return help_only("an `inout[...]` parameter has no default; take the value from every caller")
     if prog.funcs[func].lam:
         return help_only("a `Callable[...]` lends its arguments read-only; call a function that takes `inout[...]`")

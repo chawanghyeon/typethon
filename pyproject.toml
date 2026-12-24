@@ -678,6 +678,7 @@ layers = [    "conversions",
     "format_spec",
     "version",
     "typed_keys",
+    "shared_copies",
     "types",
 ]
 
@@ -1183,6 +1184,7 @@ layers = [
     "operators",
     "blocks",
     "attributes",
+    "first_uses",
     "any_copies",
     "callee",
     "attribute_calls",
@@ -1236,6 +1238,7 @@ layers = [
     "param_evidence",
     "constant_tests",
     "none_asserts",
+    "mixed_displays",
     "typed_reads",
     "late_fields",
     "narrowing",

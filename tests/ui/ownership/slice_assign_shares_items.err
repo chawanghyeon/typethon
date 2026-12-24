@@ -1,13 +1,15 @@
-error[shared-reference]: `rows[1:] = more` puts the same list[int] objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+error[shared-reference]: `rows[1:] = more` puts the same list[int] objects in both lists in CPython
  --> slice_assign_shares_items.py:4:16
   |
 4 |     rows[1:] = more
   |                ^^^^
+  = help: copy what it holds first: `copy.deepcopy(more)` (unsafe fix)
 
-error[shared-reference]: `xs[a:b]` puts the same list[int] objects in both lists in CPython; append `copy.deepcopy` of each item in a loop
+error[shared-reference]: `xs[a:b]` puts the same list[int] objects in both lists in CPython
  --> slice_assign_shares_items.py:5:16
   |
 5 |     rows[:1] = rows[1:]
   |                ^^^^^^^^
+  = help: copy what it holds first: `copy.deepcopy(rows)` (unsafe fix)
 
 2 errors

@@ -1,0 +1,13 @@
+import copy
+def shared() -> None:
+    lists = {"k": [1, 2]}
+    copied = dict(copy.deepcopy(lists))
+    print(copied, lists, {**copy.deepcopy(lists)})
+
+
+def main() -> None:
+    shared()
+
+
+if __name__ == "__main__":
+    main()

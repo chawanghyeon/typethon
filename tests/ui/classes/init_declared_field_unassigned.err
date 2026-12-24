@@ -3,5 +3,6 @@ error[unbound-variable]: field `self.height` is not assigned in `__init__`
   |
 3 |     height: int
   |     ^^^^^^^^^^^
+  = help: assign `self.height` in `__init__`
 
 1 error

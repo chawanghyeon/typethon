@@ -106,6 +106,8 @@ def stays(use: ast.AST, parents: Parents) -> bool:
     if isinstance(parent, ast.Attribute):
         call = parents.get(parent)
         return parent.attr in PLAIN and isinstance(call, ast.Call) and call.func is parent
+    if isinstance(parent, ast.withitem):
+        return parent.context_expr is use and isinstance(use, ast.Name) and parent.optional_vars is None
     if isinstance(parent, ast.keyword):
         return given_to_library(parent, parents[parent])
     if isinstance(parent, ast.For):

@@ -38,8 +38,9 @@ error[missing-annotation]: parameter `prices` needs a type annotation
   Python does not see one that is computed, only one of numbers, texts and tuples.
 - `main` and `__init__` write `-> None`. A lambda needs no types where a `Callable[...]` is expected.
 - A generator that yields `T` is annotated `-> Iterator[T]`, and an async one `-> AsyncIterator[T]`.
-- An empty `[]`, `{}` or `set()` needs a type or a first item: `xs: list[int] = []`. At the top level of a file it needs
-  the type.
+- An empty `[]`, `{}`, `set()` or `defaultdict(list)` of a function takes its type from what the function stores in it
+  later, also below a key: `groups.setdefault(name, []).append(3)` makes `groups` a `dict[str, list[int]]`. Where nothing
+  is stored, and at the top level of a file, write the type: `xs: list[int] = []`.
 - A FastAPI route function may leave types out. A parameter without one has the type of its default, or is a `str`.
 
 ## 2. A parameter is read-only
@@ -180,7 +181,8 @@ error[moved-value]: `xs` is used after it was moved
 
 An expression that would put one inner list or object in two places is refused as `shared-reference`: `[[0]] * 3`,
 `rows.copy()` and `list(rows)` of a list of lists, `xs + ys`, `[*xs]` and slices of such lists, and `a = b = []`. Write
-`[[0] for _ in range(3)]`, or `copy.deepcopy(rows)` with `import copy`. `copy.deepcopy(rows[1:3])` copies the slice
+`[[0] for _ in range(3)]`, or `copy.deepcopy(rows)` with `import copy`, which the fix writes around each stored value, as in
+`sorted(copy.deepcopy(groups).items())`. `copy.deepcopy(rows[1:3])` copies the slice
 alone. A slice of a list that a call has just made, as `load()[:3]`, moves its items, because no other list holds them,
 and so does `return dict(found)` or `return list(found)` of a local variable, which ends there.
 
@@ -427,8 +429,9 @@ if __name__ == "__main__":
 - `list`, `tuple`, `set`, `sum`, `min`, `max`, `any`, `all`, `sorted`, `join` and `extend` read a generator call where it
   is written, as they read a generator expression.
 - `with` takes a call: of a class with `__enter__` and `__exit__`, of a function that returns one, of a
-  `@contextmanager` function or of `open`. Only a `sqlite3` connection comes from a variable. `async with` takes a
-  variable or a field, such as a lock, as well as a call.
+  `@contextmanager` function or of `open`. It also takes a variable or a parameter that holds an object with those two
+  methods, an open file or a `sqlite3` connection. `async with` takes a variable or a field, such as a lock, as well as a
+  call.
 - `__exit__` writes its three parameters, as `exc_type: object, exc: object, tb: object`, not `*args`.
 - `__exit__` cannot swallow the exception. A `@contextmanager` function can, with `except` around its `yield`.
 - An open file, `sys.stdout`, `io.StringIO` and `io.BytesIO` are objects like any other: `TextIO` or `BinaryIO` of
@@ -528,7 +531,7 @@ CPython runs the same source with the same output, outside the table of [differe
 | `int` | 64 bits |
 | `float` | takes no `int` value: write `1.0` or `float(n)`. Arithmetic mixes the two |
 | `bool`, `str`, `bytes` | a `str` and a `bytes` never compare or join |
-| `list[T]`, `dict[K, V]`, `set[T]`, `frozenset[T]` | one type of item. `[1, "a"]` needs the annotation `list[int \| str]` |
+| `list[T]`, `dict[K, V]`, `set[T]`, `frozenset[T]` | one type of item. `[1, "a"]` needs the annotation `list[int \| str]`, and `{"id": 1, "name": "x"}` `dict[str, Any]`, which the fix writes |
 | `tuple[A, B]`, `tuple[T, ...]` | the first has a fixed length and takes a literal index; a loop, `zip`, `sum`, `max` and `in` read it when its items have one type. A list and a `tuple[T, ...]` also unpack, as `k, v = line.split("=")`, with CPython's `ValueError` for another count |
 | `T \| None`, `A \| B` | a union CPython cannot tell apart, such as `list[int] \| list[str]`, is refused |
 | `Literal["a", "b"]` | texts, `int`s and `None`. A plain `str` is not taken until `==` narrows it |
@@ -552,6 +555,11 @@ A value of `T | None` is tested before it is used as a `T` (`optional-value`).
 - Where the test shows that the value is None, the name fits every `T | None`: after `if x is None:`, `return x` gives
   None whatever `x` was declared as.
 - A narrowing ends at an assignment, and at a call or an `await` that may change the value. Keep the value in a local.
+- `x not in (None, "")` and `x in KNOWN` show that `x` is not None, and `if exc.code == 404:` tells the type of a part of an
+  exception. `int(x)`, `float(x)` and `sys.exit(x)` take a union whose members each fit.
+- The branches of `a if c else b`, `and` and `or` may have different types where the value is only shown or converted, as
+  in `print(n or "none")`.
+- `isinstance(x, Kind)` tests an enum too, and `Kind(x)` takes a `Kind | str`.
 - A method or a field that every member of a union has is called or read without a test: `shape.area()` of a
   `Circle | Square`, `at.isoformat()` of a `date | datetime`.
 - `isinstance(x, int)` narrows a union, and so does `match`. What is left of the union is taken by a parameter or a
@@ -598,7 +606,7 @@ if __name__ == "__main__":
 - Each set of types gets its own copy of the function or class. A copy that breaks a rule is reported at the call.
 - A `TypeVar` takes no constraints. Its `bound` is a class of the program.
 - `Sequence[T]`, `Iterable[T]` and `Mapping[K, V]` are types of a parameter, and read-only. An `Iterable` is only looped
-  over. A field, a result or a type inside another writes `list[T]` or `dict[K, V]`.
+  over or passed on. A field, a result or a type inside another writes `list[T]` or `dict[K, V]`.
 - A function passed for a `Callable[[T], R]`, or a `Callable` parameter handed on, says what `T` and `R` are, as any
   other argument does. A lambda takes its parameter types from the other arguments and says what `R` is.
 - The arguments of `*args: T` and `**kwargs: T` say what `T` is. A list or an object among them moves into the tuple
@@ -752,7 +760,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `random` | `seed(int)` gives CPython's numbers. Write `secrets` for `SystemRandom` |
 | `re` | see [below](#re) |
 | `shlex` | `split`, `join`, `quote` and the class `shlex`, which reads a `str`: write `shlex.shlex(f.read())` for a file. No `source`, `sourcehook`, `debug` or `next(lex)`. To read `lex.lineno` between tokens, call `lex.get_token()` in a `while` |
-| `shutil`, `tempfile` | `copytree` takes no `ignore`. `NamedTemporaryFile` and `TemporaryFile` take a mode written out, such as `"w+"`, and no `buffering` or `errors`. No `mkstemp` or `SpooledTemporaryFile` |
+| `shutil`, `tempfile` | `copytree` takes no `ignore`. `NamedTemporaryFile` and `TemporaryFile` take a mode written out, such as `"w+"`, and no `buffering` or `errors`. No `SpooledTemporaryFile` |
 | `signal` | `signal.signal` takes `SIG_IGN` or `SIG_DFL`. For a function, write `loop.add_signal_handler(...)` |
 | `socket` | refused. Use `asyncio.open_connection` and `asyncio.start_server` |
 | `sqlite3`, `sqlmodel` | see [sqlite3](#sqlite3) and [SQLModel](#sqlmodel) |

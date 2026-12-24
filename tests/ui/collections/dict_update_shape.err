@@ -10,11 +10,12 @@ error[invalid-arguments]: `update` takes 1 argument(s), got 0
 8 |     d.update()
   |     ^^^^^^^^^^
 
-error[shared-reference]: `update` puts the same list[int] objects in both dicts in CPython; store `copy.deepcopy` of each value in a loop
+error[shared-reference]: `update` puts the same list[int] objects in both dicts in CPython
   --> dict_update_shape.py:13:5
    |
 13 |     d.update(rows)
    |     ^^^^^^^^^^^^^^
+   = help: copy what it holds first: `copy.deepcopy(rows)` (unsafe fix)
 
 error[borrow-conflict]: cannot change `d` while looping over it
   --> dict_update_shape.py:20:9

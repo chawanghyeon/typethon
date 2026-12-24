@@ -39,6 +39,7 @@ from typethon.typeck.collect import (
 )
 from typethon.typeck.dispatch import check_dispatch, dispatched, link_protocols
 from typethon.typeck.expressions import coerce, condition, expr
+from typethon.typeck.first_uses import report_early
 from typethon.typeck.generics import iterable_uses
 from typethon.typeck.inferred_params import report_fields, report_pending, report_results, settle_result
 from typethon.typeck.instances import (
@@ -54,7 +55,7 @@ from typethon.typeck.library_objects import delegates, walked_list
 from typethon.typeck.lineage import PENDING, from_library, generic_in, library_template, unresolved
 from typethon.typeck.named_calls import invoke
 from typethon.typeck.never_returns import ending_fixes
-from typethon.typeck.open_types import report_early, unfilled, uninferred
+from typethon.typeck.open_types import unfilled, uninferred
 from typethon.typeck.places import learn_late
 from typethon.typeck.renames import free_of_definition
 from typethon.typeck.returns import close_end, close_return, end_open, settle_open
@@ -452,7 +453,7 @@ def check_body(cx: FnCtxt, func: Func) -> None:
     cx.self_type = cx.libraries.object_type(func.owner) if func.owner else None
     cx.loops = 0
     cx.handling = 0
-    cx.partial, cx.early, cx.displays, cx.nones, cx.unlearned = {}, {}, {}, {}, {}
+    cx.partial, cx.early, cx.displays, cx.nones, cx.unlearned, cx.unbound = {}, {}, {}, {}, {}, {}
     cx.open_results.pop(func.name, None)
     cx.strict, cx.poisoned = 0, set()
     cx.aliases = []

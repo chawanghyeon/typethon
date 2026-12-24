@@ -446,6 +446,12 @@ def opened(suffix: str | None, prefix: str | None, dir: str | None) -> tuple[int
     raise FileExistsError("[Errno 17] No usable temporary file name found")
 
 
+def mkstemp(
+    suffix: str | None = None, prefix: str | None = None, dir: str | None = None, text: bool = False
+) -> tuple[int, str]:
+    return opened(suffix, prefix, dir)
+
+
 def named(mode: str, suffix: str | None, prefix: str | None, dir: str | None, delete: bool) -> BytesFile[str]:
     fd, path = opened(suffix, prefix, dir)
     return BytesFile[str](fd, path, path if delete else "", mode)
@@ -522,4 +528,5 @@ __all__ = [
     "gettempdir",
     "gettempprefix",
     "mkdtemp",
+    "mkstemp",
 ]
