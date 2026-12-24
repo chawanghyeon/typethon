@@ -133,7 +133,7 @@ def validate(
     checks: list[Callable[[], object]] = [
         partial(validate_exception_names, module, errors),
         partial(validate_async_entry, tree, module),
-        partial(settle_exports, tree, module),
+        partial(settle_exports, tree, module, errors.gone),
         partial(validate_nested_imports, tree, libraries, errors),
         partial(validate_type_names, module, errors),
     ]
@@ -326,11 +326,11 @@ def declare_handle(node: ast.stmt, name: str, value: Constant, handle: Handle, m
     module.handles[name] = handle.read(call, module.executable)
 
 
-def settle_exports(tree: ast.Module, module: Module) -> None:
+def settle_exports(tree: ast.Module, module: Module, gone: set[str]) -> None:
     if module.executable:
         module.exports = None
         return
-    validate_exports(tree, module.exports or [], {*module.definitions(), *module.bases(), *module.constants})
+    validate_exports(tree, module.exports or [], {*module.definitions(), *module.bases(), *module.constants, *gone})
 
 
 def validate_text(tree: ast.stmt) -> None:

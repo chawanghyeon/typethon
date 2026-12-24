@@ -1,0 +1,20 @@
+error[invalid-import]: an import stands at the top of the file: typethon joins the modules of a program when it compiles
+ --> module_failed_method_inherited.py:6:9
+  |
+6 |         import linecache
+  |         ^^^^^^^^^^^^^^^^
+  = help: move it to the top of the file
+
+error[invalid-class-definition]: `Missing` is neither an exception typethon raises nor a class defined above `Lost`
+  --> module_failed_method_inherited.py:13:12
+   |
+13 | class Lost(Missing):
+   |            ^^^^^^^
+
+error[invalid-return-type]: `size` must return int, got str
+  --> module_failed_method_inherited.py:19:5
+   |
+19 |     return "one"
+   |     ^^^^^^^^^^^^
+
+3 errors

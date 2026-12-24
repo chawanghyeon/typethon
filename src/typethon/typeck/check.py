@@ -247,7 +247,7 @@ def trial(cx: FnCtxt, func: Func) -> None:
     outer, cx.trying = cx.trying, True
     check_all(cx, [func])
     cx.trying = outer
-    if cx.errors.found:
+    if cx.errors.found or cx.errors.broken:
         (cx.checked, cx.followed), cx.funcs = before, funcs
     cx.errors = errors
 
