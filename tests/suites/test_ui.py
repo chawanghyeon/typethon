@@ -31,7 +31,8 @@ def found_in(path: Path, source: str) -> list[Diagnostic] | None:
 
 def remembered(path: Path, source: str) -> list[Diagnostic] | None:
     module = path.stem.startswith("module_")
-    return cache.computed("diagnostics", (cache.compiler(), source, module), lambda: found_in(path, source))
+    compiler = cache.compiler() if module else cache.checker()
+    return cache.computed("diagnostics", (compiler, source, module), lambda: found_in(path, source))
 
 
 def rejected(path: Path, source: str) -> list[Diagnostic]:

@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 
 import pytest
+from support import cache
 from support.native import GUARD, case_line, run_cases, run_cpython
 
 from typethon import driver
@@ -111,6 +112,10 @@ def combined(cases: dict[int, str], printed: list[int]) -> str:
 
 
 def accepted(bodies: list[str]) -> set[int]:
+    return cache.computed("operators", (cache.checker(), HEAD, GUARD, bodies), lambda: taken_from(bodies))
+
+
+def taken_from(bodies: list[str]) -> set[int]:
     cases = [case(i, body) for i, body in enumerate(bodies)]
     starts = [HEAD.count("\n") + 1 + sum(c.count("\n") for c in cases[:i]) for i in range(len(cases))]
     try:

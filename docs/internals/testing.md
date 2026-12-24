@@ -98,9 +98,10 @@ program and have fixes that leave code Python parses. `bench/run.py` times the s
 CPython and fails if their outputs differ; the test suite also runs each benchmark at a small size against CPython,
 and the Rust version too when `rustc` is installed.
 `tests/support/cache.py` keeps what a test computed in `~/.cache/typethon/tests`, under a hash of everything it was
-computed from: the C of a program by the compiler's source and the program, an executable by its C, the flags and the
-C compiler, the output of a run by the executable's inputs and the host, and a passed test by every file of the
-repository but the other cases of `tests/run`, `tests/ui` and `tests/web`. A failed test stores no output, so it runs again.
+computed from: the C of a program by the compiler's source and the program, the errors of a program by the same
+without `runtime/`, which a check never reads, an executable by its C, the flags and the C compiler, the output of a
+run by the executable's inputs and the host, and a passed test by every file of the repository but the other cases of
+`tests/run`, `tests/ui` and `tests/web`. A failed test stores no output, so it runs again.
 Where a test runs what the C does, the C stands in that hash without the `static` functions the program never reaches,
 which `tests/support/reached.py` leaves out, so a change to one function of `runtime/` builds only the programs that use it.
 The whole C is still what is compiled.
@@ -115,8 +116,9 @@ shows its own error.
 The fixed programs of `tests/ui` are built in the same groups, and `tests/compiler/test_emit.py` looks for a local read
 before it is assigned in the joined C of a group first; where the compiler warns, each program of it is compiled alone, so
 the warning names the program.
-The sanitized programs are compiled with `-O0`, which takes a quarter of the time of `-O3`. The benchmarks and the programs
-that hash passwords run long loops, so `sanitized` of `tests/support/native.py` compiles those with `-O1`.
+The sanitized programs are compiled with `-O0`, which takes a quarter of the time of `-O3`. The benchmarks, the programs
+that hash passwords and the random patterns of `tests/compiler/test_regex.py` run long loops, so they are compiled with
+`SANITIZED_BUSY` of `tests/support/native.py`, which has `-O1`.
 `scripts/check` runs the tests in parallel with pytest-xdist and fails if `uv.lock` is out of date. Outside CI it uses
 four workers at a lower priority, so the machine stays usable; `PYTEST_XDIST_AUTO_NUM_WORKERS=12 scripts/check` uses more. GitHub Actions runs `scripts/check` on macOS
 with CPython 3.11 and `scripts/check-linux` on Ubuntu for every push to `main` and every pull request, as

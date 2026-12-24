@@ -21,6 +21,7 @@ from typethon import manifest
 T = TypeVar("T")
 ROOT = Path(__file__).parents[2]
 SOURCE = ROOT / "src" / "typethon"
+RUNTIME = SOURCE / "runtime"
 USUAL = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "typethon" / "tests"
 FOLDER = Path(os.environ.get("TYPETHON_TEST_CACHE", USUAL))
 KEPT_SECONDS = 3 * 24 * 3600
@@ -48,6 +49,12 @@ def digest_files(paths: Iterable[Path], root: Path) -> str:
 @functools.cache
 def compiler() -> str:
     return digest(sys.version, digest_files(SOURCE.rglob("*"), SOURCE))
+
+
+@functools.cache
+def checker() -> str:
+    read = (p for p in SOURCE.rglob("*") if RUNTIME not in p.parents)
+    return digest(sys.version, digest_files(read, SOURCE))
 
 
 @functools.cache

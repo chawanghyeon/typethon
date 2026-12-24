@@ -2,7 +2,7 @@ import random
 from dataclasses import replace
 from pathlib import Path
 
-from support.native import GUARD, SANITIZED, clean_output, run_built, run_cpython, run_native
+from support.native import GUARD, SANITIZED_BUSY, clean_output, run_built, run_cpython, run_native
 
 from typethon import driver
 from typethon.codegen.headers import CProgram
@@ -81,7 +81,7 @@ def main() -> None:
 def printed(code: CProgram, exe: Path) -> list[str]:
     assert STEPS in code.text
     built = replace(code, text=code.text.replace(STEPS, GIVEN_STEPS))
-    return [clean_output(done) for done in run_built(built, SANITIZED, exe, [[str(-(1 << 40))], [str(1 << 40)]])]
+    return [clean_output(done) for done in run_built(built, SANITIZED_BUSY, exe, [[str(-(1 << 40))], [str(1 << 40)]])]
 
 
 def matches_as_cpython(source: str, tmp_path: Path) -> None:

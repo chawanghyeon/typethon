@@ -30,6 +30,7 @@ PANIC = {0: 0, 1: 101}
 RUN_SETTINGS = ("PYTHONHASHSEED", "TZ", "LANG", "LC_ALL", "LC_CTYPE", "COLUMNS")
 RELEASED = driver.executable_flags(sanitize=False, count_allocs=False)
 SANITIZED = [*driver.executable_flags(sanitize=True, count_allocs=True), "-O0", "-g0"]
+SANITIZED_BUSY = [flag if flag != "-O0" else "-O1" for flag in SANITIZED]
 BUSY = frozenset(p.stem for p in BENCHES)
 SLOW_HASHES = ("tt_argon2_hash(", "tt_bcrypt_hash(")
 MODULE = f"mod{sysconfig.get_config_var('EXT_SUFFIX')}"
@@ -175,7 +176,7 @@ def run_built(
 
 def sanitized(name: str, code: CProgram) -> list[str]:
     busy = name in BUSY or any(called in code.text for called in SLOW_HASHES)
-    return [flag if flag != "-O0" else "-O1" for flag in SANITIZED] if busy else SANITIZED
+    return SANITIZED_BUSY if busy else SANITIZED
 
 
 def run_c(code: CProgram, exe: Path) -> str:
