@@ -105,13 +105,16 @@ Where a test runs what the C does, the C stands in that hash without the `static
 which `tests/support/reached.py` leaves out, so a change to one function of `runtime/` builds only the programs that use it.
 The whole C is still what is compiled.
 `TYPETHON_TEST_CACHE=DIR` uses another folder, and an empty one gives the time without a cache.
-`tests/support/grouped.py` links up to sixteen neighbouring programs, or modules, into one file that starts the program it is
+`tests/support/grouped.py` links up to 32 neighbouring programs, or modules, into one file that starts the program it is
 named for, because macOS scans each new executable for a quarter of a second at its first start. `tests/support/joined.py`
 first joins their C into one text, where each definition the programs share stands once, because three quarters of the C of
 a program is the runtime. A name that means something else in one of them, or that one of them lacks, gets a number per
 meaning, so no program sees a definition of its neighbour, and a joined text the C compiler refuses fails the test when it
 accepts each program alone. A program whose neighbours are up to date, or that does not compile, is built alone, so its test
 shows its own error.
+The fixed programs of `tests/ui` are built in the same groups, and `tests/compiler/test_emit.py` looks for a local read
+before it is assigned in the joined C of a group first; where the compiler warns, each program of it is compiled alone, so
+the warning names the program.
 The sanitized programs are compiled with `-O0`, which takes a quarter of the time of `-O3`. The benchmarks and the programs
 that hash passwords run long loops, so `sanitized` of `tests/support/native.py` compiles those with `-O1`.
 `scripts/check` runs the tests in parallel with pytest-xdist and fails if `uv.lock` is out of date. Outside CI it uses

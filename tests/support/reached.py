@@ -21,6 +21,7 @@ def parted(code: str) -> list[tuple[str, str]]:
     return [*parts, ("", code[at:])]
 
 
+@lru_cache(maxsize=128)
 def reached(code: str) -> str:
     parts = parted(code)
     texts: dict[str, list[str]] = {}

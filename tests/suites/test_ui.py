@@ -29,15 +29,19 @@ def found_in(path: Path, source: str) -> list[Diagnostic] | None:
     return None
 
 
-def rejected(path: Path, source: str) -> list[Diagnostic]:
+def remembered(path: Path, source: str) -> list[Diagnostic] | None:
     module = path.stem.startswith("module_")
-    found = cache.computed("diagnostics", (cache.compiler(), source, module), lambda: found_in(path, source))
+    return cache.computed("diagnostics", (cache.compiler(), source, module), lambda: found_in(path, source))
+
+
+def rejected(path: Path, source: str) -> list[Diagnostic]:
+    found = remembered(path, source)
     assert found is not None
     return found
 
 
 def remaining(path: Path, source: str) -> list[Diagnostic]:
-    return found_in(path, source) or []
+    return remembered(path, source) or []
 
 
 def counted(found: list[Diagnostic]) -> Counter[tuple[str, str]]:
