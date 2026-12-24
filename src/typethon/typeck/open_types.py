@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Iterable
 from typing import NoReturn
 
 from typethon.diagnostics.codes import Code
@@ -130,16 +131,24 @@ def uninferred(cx: FnCtxt, target: ast.Name, literal: ast.expr) -> CompileError:
     return error_at(target, Code.MISSING_ANNOTATION, message, table_fix(cx, target))
 
 
+def several(cx: FnCtxt, held: Iterable[Type], how: str) -> Fix:
+    shown = sorted(f"`{cx.errors.show(show(t))}`" for t in held)
+    many = "both" if len(shown) == 2 else "all of them"
+    return help_only(f"{how} {' and '.join(shown)}; write the type that takes {many}")
+
+
 def table_fix(cx: FnCtxt, target: ast.Name) -> Fix | None:
-    found = cx.tables.get(cx.bindings.key(target))
-    if found is None or not takes_type(cx, target):
+    found = dict.fromkeys(cx.tables.get(cx.bindings.key(target), []))
+    if not found or not takes_type(cx, target):
         return None
-    text = cx.errors.show(show(found))
+    if len(found) > 1:
+        return several(cx, found, "it is given")
+    text = cx.errors.show(show(*found))
     return type_fix(cx.errors, written_after(target, f": {text}"), "the type of what it holds")
 
 
 def learn_table(cx: FnCtxt, name: str, t: Type) -> NoReturn:
-    cx.tables.setdefault(name, t)
+    cx.tables.setdefault(name, []).append(t)
     raise CompileError()
 
 

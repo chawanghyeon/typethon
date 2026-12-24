@@ -29,6 +29,7 @@ from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import children, walk
 from typethon.typeck.lineage import PENDING, lineage, pending, unresolved, written_class
 from typethon.typeck.never_returns import returning
+from typethon.typeck.open_types import several
 from typethon.typeck.param_uses import literal_type, note_passed, type_from_operations, type_from_uses, written_by_hand
 from typethon.typeck.state import FnCtxt
 from typethon.validate.function_rules import gives_none
@@ -200,11 +201,6 @@ def report_fields(cx: FnCtxt) -> None:
 
 def held_types(passed: list[Type]) -> list[Type]:
     return list(dict.fromkeys(t for t in passed if t != NONE))
-
-
-def several(cx: FnCtxt, held: list[Type], how: str) -> Fix:
-    shown = " and ".join(f"`{cx.errors.show(show(t))}`" for t in held)
-    return help_only(f"{how} {shown}; write the type that takes {'both' if len(held) == 2 else 'all of them'}")
 
 
 def field_fix(cx: FnCtxt, owner: Class, name: str, first: Untyped) -> Fix:

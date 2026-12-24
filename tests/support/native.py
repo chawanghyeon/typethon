@@ -38,6 +38,15 @@ def origin_of(path: Path) -> Origin:
     return Origin(path, path.resolve().parent, label=path.name, prefix=Path())
 
 
+def version(path: Path) -> tuple[int, ...]:
+    return tuple(map(int, path.name.split(".")[1:-1]))
+
+
+def expected_file(path: Path) -> Path:
+    older = [p for p in path.parent.glob(f"{path.stem}.*.err") if version(p) <= sys.version_info[:2]]
+    return max(older, key=version, default=path.with_suffix(".err"))
+
+
 def diagnostics(source: str, module: bool) -> list[str]:
     try:
         driver.check_module(source) if module else driver.check(source)

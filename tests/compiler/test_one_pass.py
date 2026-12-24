@@ -2,13 +2,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
-from support.native import origin_of
+from support.native import expected_file, origin_of
 
 from typethon import driver
-from typethon.diagnostics.errors import CompileError, Diagnostics
+from typethon.diagnostics.errors import CompileError, Diagnostics, render_text
 from typethon.middle.modes import Modes
-from typethon.middle.program import Program
+from typethon.middle.program import INIT, Func, Program
 from typethon.resolve.project import Joined, Project
+from typethon.typeck import check
+from typethon.typeck.state import FnCtxt
 
 UI = Path(__file__).parents[1] / "ui"
 CASES = sorted([*UI.glob("*/*.py"), *UI.glob("projects/*/main.py")])
@@ -41,10 +43,24 @@ def runs(monkeypatch: pytest.MonkeyPatch) -> Runs:
     return counted
 
 
+@pytest.fixture
+def last_body_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    in_order = check.check_all
+
+    def backward(cx: FnCtxt, pending: list[Func]) -> None:
+        first = [f for f in pending if f.name == INIT]
+        in_order(cx, [*first, *reversed(pending[len(first) :])])
+
+    monkeypatch.setattr(check, "check_all", backward)
+
+
+@pytest.mark.usefixtures("last_body_first")
 @pytest.mark.parametrize("path", CASES, ids=lambda p: f"{p.parent.name}-{p.stem}")
-def test_each_stage_runs_once_for_a_rejected_program(path: Path, runs: Runs) -> None:
-    check = driver.check_module if path.stem.startswith("module_") else driver.check
-    with pytest.raises(CompileError):
-        check(path.read_text(), origin_of(path) if path.name == "main.py" else None)
+def test_each_stage_runs_once_and_the_order_of_the_bodies_changes_no_error(path: Path, runs: Runs) -> None:
+    checked = driver.check_module if path.stem.startswith("module_") else driver.check
+    with pytest.raises(CompileError) as raised:
+        checked(path.read_text(), origin_of(path) if path.name == "main.py" else None)
+    if path.name != "main.py":
+        assert render_text(raised.value.diagnostics, path.read_text(), path.name) == expected_file(path).read_text()
     assert runs.woven or len(runs.modes) <= runs.front_ends
     assert runs.front_ends == 1 or runs.modes[0].size
