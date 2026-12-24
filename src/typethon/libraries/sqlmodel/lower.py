@@ -10,11 +10,14 @@ from typethon.syntax.astutil import placed, relocated
 from typethon.syntax.calls import called_name
 from typethon.syntax.declarations import annotated_fields, classes_in
 from typethon.syntax.expressions import bool_literal, named, string_literal
-from typethon.syntax.imports import loads_from
+from typethon.syntax.import_forms import defined_names
+from typethon.syntax.imports import imports_in, loads_from, table_of
 from typethon.syntax.statements import after_imports
+from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import walk
 
 MODULE = "sqlmodel"
+SAME_FIELD = (MODULE, "pydantic")
 NAMES = ("Field", "Session", "SQLModel", "create_engine", "select", "col", "and_", "or_", "desc", "asc")
 FLAGS = {"primary_key": "primary", "index": "index", "unique": "unique"}
 HELP = help_only(f"`from sqlmodel import` takes {', '.join(NAMES)}")
@@ -29,6 +32,19 @@ class Info:
 
 def refuse(node: ast.AST, message: str) -> CompileError:
     return error_at(node, Code.UNSUPPORTED_SYNTAX, message)
+
+
+def unalias_sqlmodel(tree: ast.Module) -> None:
+    given = table_of(i for i in imports_in(tree) if not i.whole)
+    taken, names = defined_names(tree), dict[str, str]()
+    for bound, i in given.items():
+        other = given.get(i.name)
+        free = i.name not in taken and (other is None or (other.module in SAME_FIELD and i.name == "Field"))
+        if i.module == MODULE and i.renamed and i.name in NAMES and free:
+            names[bound] = i.name
+            i.alias.asname = None
+    if names:
+        Replaced({bound: ast.Name(name, ast.Load()) for bound, name in names.items()}).visit(tree)
 
 
 def sqlmodel_imports(tree: ast.Module, errors: Diagnostics) -> list[ast.ImportFrom]:

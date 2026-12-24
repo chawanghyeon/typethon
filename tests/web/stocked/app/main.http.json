@@ -1,0 +1,8 @@
+[
+  {"method": "POST", "path": "/jars", "json": {"code": "fig", "shelf": "top", "grams": 250}},
+  {"method": "POST", "path": "/jars", "json": {"code": "dill", "shelf": "top", "grams": 40}},
+  {"method": "POST", "path": "/jars", "json": {"code": "fig", "shelf": "low", "grams": 10}},
+  {"method": "POST", "path": "/jars", "json": {"code": "x", "shelf": "low", "grams": 0}},
+  {"method": "GET", "path": "/shelves/top"},
+  {"method": "GET", "path": "/shelves/low"}
+]
