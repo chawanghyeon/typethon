@@ -11,7 +11,6 @@ from typethon.libraries.sqlite3.prelude import (
     NAMES,
     PRELUDE,
     SCOPE,
-    WARNING,
 )
 from typethon.middle.natives import built
 from typethon.syntax.annotation_parts import last_name
@@ -157,7 +156,7 @@ def collect_sqlite(tree: ast.Module, errors: Diagnostics, executable: bool) -> N
     if not found:
         return
     without_sqlite(tree)
-    errors.shown[WARNING] = f"{MODULE}.Warning"
+    errors.shown |= {made: f"{MODULE}.{name}" for name, made in RENAMED.items() if name != made}
     Rewriter(errors).visit(tree)
     Scopes(errors, tree).visit(tree)
     errors.settle(tree)

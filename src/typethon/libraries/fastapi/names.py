@@ -35,7 +35,7 @@ CANONICAL = {
     "WebSocketRequestValidationError": "WebSocketRequestValidationError",
 }
 CHANGED = ("Response",)
-SHOWN = {"WebRequest": "Request", "WebResponse": "Response"}
+SHOWN = {f"Web{name}": name for name in ("Address", "Headers", "Request", "Response", "Session", "URL")}
 ENTRY = "web_entry"
 
 

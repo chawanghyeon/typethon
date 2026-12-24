@@ -51,6 +51,8 @@ file of each error. A web program of several files is a folder `tests/web/NAME/`
   `tests/support/grouped.py` (one executable for several programs), `tests/support/joined.py` (their C as one text), `tests/support/http_harness.py` (the HTTP server of the runtime over a small C application),
   `tests/support/runtime_c.py` (the names each file of `runtime/` defines), `tests/fuzz/` and
   `tests/conftest.py` are the only helpers.
+- `tests/compiler/test_names_in_errors.py`: breaks a call, an attribute or the use of a result in a third of the programs of `tests/run`,
+  and fails when the error shows a name that neither the program nor CPython has, such as a class the compiler wrote.
 - `tests/compiler/test_one_pass.py`: each stage runs once for every program of `tests/ui`, apart from one with a web app, and
   the borrow checker passes over the program once.
 - `tests/compiler/test_docs.py`: each `python` block of `docs/reference/language.md` and of the pages under `skills` is a

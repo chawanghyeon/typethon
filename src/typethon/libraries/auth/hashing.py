@@ -260,11 +260,14 @@ def source(module: str) -> str:
 
 
 @cache
-def exports(module: str) -> frozenset[str]:
+def given_names(module: str) -> list[str]:
     prefix = internal(module, "")
     defined = [n.name for n in ast.parse(source(module)).body if isinstance(n, ast.FunctionDef | ast.ClassDef)]
-    names = [name[len(prefix) :] for name in defined if name.startswith(prefix)]
-    return frozenset(name for name in names if name not in HASH_CLASSES)
+    return [name[len(prefix) :] for name in defined if name.startswith(prefix)]
+
+
+def exports(module: str) -> frozenset[str]:
+    return frozenset(name for name in given_names(module) if name not in HASH_CLASSES)
 
 
 def unsupported(node: ast.AST, module: str, name: str) -> CompileError:
@@ -392,6 +395,7 @@ def expand_imports(tree: ast.Module, errors: Diagnostics) -> None:
         for stmt in tree.body
         if not any(stmt is r for r in imports.removed) or (isinstance(stmt, ast.Import) and stmt.names)
     ]
+    errors.shown |= {internal(m, name): f"{m}.{name}" for m in imports.used() for name in given_names(m)}
     visit_items(tree, Rewriter(imports.names, imports.modules).visit, errors)
     start = after_imports(tree.body)
     tree.body[start:start] = prelude(tree, imports.used(), anchor)

@@ -655,6 +655,8 @@ def shown_name(t: Named) -> str:
         return "NoReturn"
     if t in (JSONV, EXCEPTION):
         return "Any" if t == JSONV else "Exception"
+    if isinstance(t, ParamT):
+        return t.name.partition("$")[0]
     return t.label if isinstance(t, NewT) else t.name
 
 

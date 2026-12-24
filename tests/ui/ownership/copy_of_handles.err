@@ -1,4 +1,4 @@
-error[invalid-copy]: copying SqliteConnection raises TypeError in CPython
+error[invalid-copy]: copying sqlite3.Connection raises TypeError in CPython
   --> copy_of_handles.py:15:14
    |
 15 |     second = copy.deepcopy(conn)

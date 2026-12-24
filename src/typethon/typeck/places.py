@@ -225,6 +225,12 @@ def name_type(cx: FnCtxt, e: ast.Name) -> Type:
     raise undefined(e, e.id, Code.UNRESOLVED_REFERENCE, f"`{e.id}` is not defined")
 
 
+def bounded_help(name: str, limit: str) -> Fix:
+    if name == limit:
+        return help_only(f"any class that fits `{limit}` may stand here, so only what `{limit}` declares can be read")
+    return help_only(f"`{name}` stands for `{limit}` or any subclass, so it has only the fields of `{limit}`")
+
+
 def field_type(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
     if isinstance(base, NamedT) or named_fields(base):
         return record_field(cx, e, base)
@@ -246,13 +252,7 @@ def field_type(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
             e,
             Code.UNRESOLVED_ATTRIBUTE,
             f"`{show(base)}` has no field `{e.attr}`",
-            late_field(cx, e)
-            if first
-            else help_only(
-                f"`{base.name}` stands for `{limit}` or any subclass, so it has only the fields of `{limit}`"
-            )
-            if limit
-            else called_in_place(cx, e),
+            late_field(cx, e) if first else bounded_help(show(base), limit) if limit else called_in_place(cx, e),
         )
     if fields[e.attr] == PENDING:
         raise CompileError()

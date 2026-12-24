@@ -240,6 +240,7 @@ def lower_random(tree: ast.Module, errors: Diagnostics) -> None:
     replaced = Replaced(errors)
     if not rewrites_module(tree, "random", MEMBERS, replaced, errors) or not replaced.used:
         return
+    errors.shown[CLASS] = "random.Random"
     anchor = anchor_of(tree.body)
     source = SOURCE.replace("@STEP_ONE@", STEP_ONE).replace("@STEP_MANY@", STEP_MANY).replace("@RANDINT@", RANDINT)
     source = source.replace("@NEGATIVE_BITS@", NEGATIVE_BITS)

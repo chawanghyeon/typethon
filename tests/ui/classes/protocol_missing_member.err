@@ -1,0 +1,8 @@
+error[unresolved-attribute]: `Counter` has no field `total`
+ --> protocol_missing_member.py:9:12
+  |
+9 |     return c.total
+  |            ^^^^^^^
+  = help: any class that fits `Counter` may stand here, so only what `Counter` declares can be read
+
+1 error

@@ -1,6 +1,7 @@
 import argparse
 import ast
 import copy
+import re
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -83,11 +84,14 @@ class Collected:
 T = TypeVar("T")
 
 
+CALLED = re.compile(r"^[\w.]+\(\) ")
+
+
 def attempt(call: ast.Call, made: Callable[[], T]) -> T:
     try:
         return made()
     except (ValueError, TypeError, argparse.ArgumentError) as e:
-        raise fail(call, f"argparse rejects this call: {e}") from None
+        raise fail(call, f"argparse rejects this call: {CALLED.sub('it is ', str(e))}") from None
 
 
 def holder(base: "Node") -> argparse.ArgumentParser | argparse._ArgumentGroup:

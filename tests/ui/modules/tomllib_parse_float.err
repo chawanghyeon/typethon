@@ -1,4 +1,4 @@
-error[invalid-arguments]: `loads` has no parameter `parse_float`
+error[invalid-arguments]: `tomllib.loads` has no parameter `parse_float`
  --> tomllib_parse_float.py:5:48
   |
 5 |     print(tomllib.loads("a = 1.5", parse_float=str))

@@ -5,6 +5,8 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.library import MAKE, QUALIFIER
 from typethon.middle.program import Func, Intrinsic, Param
 from typethon.middle.types import PRIMS, EnumT, Mode, NewT, Type
+from typethon.syntax.astutil import source_text, stands_for
+from typethon.syntax.expressions import dotted_name
 from typethon.syntax.new_nodes import loaded
 from typethon.typeck.annotations import named_type, record_type
 from typethon.typeck.arguments import (
@@ -57,13 +59,22 @@ def named_value(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     return t
 
 
+def written_callee(cx: FnCtxt, e: ast.Call, name: str) -> str:
+    written = stands_for(e)
+    made = name in cx.errors.shown or not name[0].isalpha()
+    if not made or not isinstance(written, ast.Call):
+        return name
+    func = written.func
+    return func.attr if isinstance(func, ast.Attribute) and not dotted_name(func) else source_text(func)
+
+
 def call_named(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     callee = cx.funcs.get(name) or (None if e in cx.assembled else cx.funcs.get(f"{name}.__init__"))
     if e in cx.only_read and (callee is None or callee.name == f"{name}.__init__"):
         copy_borrowed(cx, e, callee)
     if callee is not None:
         callee = variant(cx, e, callee)
-        return invoke(cx, e, callee, callee.params, f"`{name}`")
+        return invoke(cx, e, callee, callee.params, f"`{written_callee(cx, e, name)}`")
     return construct(cx, e, name)
 
 

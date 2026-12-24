@@ -1,0 +1,37 @@
+error[invalid-argument-type]: this function of the standard library does not take (list[float], bytes, bool)
+  --> library_names_shown.py
+   |
+22 |     print(base64.b64decode([1.5]))
+   |           ----------------------- in `base64.b64decode` called with list[float], bytes, bool
+
+error[invalid-argument-type]: argument 1 of `parser.parse_args` must be list[str] | None, got int
+  --> library_names_shown.py:18:30
+   |
+18 |     args = parser.parse_args(7)
+   |                              ^
+
+error[invalid-argument-type]: argument 1 of `update` must be Pair, got str
+  --> library_names_shown.py:21:14
+   |
+21 |     m.update("zz")
+   |              ^^^^
+
+error[unresolved-attribute]: `hashlib.HASH` has no field `nope`
+  --> library_names_shown.py:23:11
+   |
+23 |     print(hashlib.new("SHA256", b"abc").nope, random.Random(9, None))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: `sqlite3.Cursor` has no field `nope`
+  --> library_names_shown.py:25:11
+   |
+25 |     print(conn.execute("select 1").nope, conn.nope())
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-argument-type]: argument 2 of `re.sub` must be Callable[[re.Match], str], got int
+  --> library_names_shown.py:26:23
+   |
+26 |     print(re.sub("a", 3, "b"), re.compile("a").nope, re.compile("a").match(4))
+   |                       ^
+
+6 errors
