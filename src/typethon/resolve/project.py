@@ -527,7 +527,7 @@ class Loader:
             required, runner = self.executable and not self.serves, self.libraries.runner
             found.append(lambda: validate_guards(unit.tree, required, runner))
         if "annotations" not in unit.imported:
-            found.append(lambda: validate_annotation_order(unit.tree))
+            found.append(lambda: validate_annotation_order(unit.tree, self.errors, unit.file))
         return found
 
     def check_units(self) -> None:

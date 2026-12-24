@@ -12,7 +12,8 @@ from typethon.syntax.astutil import every_arg, named, names_of, own_nodes, place
 from typethon.syntax.walk import Transformer, walk
 from typethon.validate.class_shape import CONTEXT_METHODS, methods_of
 from typethon.validate.generator_types import yields
-from typethon.validate.syntax import Module, is_generic, nested_functions
+from typethon.validate.module import Module
+from typethon.validate.syntax import is_generic, nested_functions
 
 GLOBALS = "globals"
 UNWRITTEN = "unwritten"
@@ -155,13 +156,13 @@ def validate_globals(module: Module, errors: Diagnostics) -> None:
             declare_global(func, frozenset(declared))
 
 
-def does_nothing(module: Module) -> bool:
+def does_nothing(module: Module, errors: Diagnostics) -> bool:
     made = any(f.name == "main" or f.name.startswith("$") for f in module.funcs)
-    return module.executable and not module.guard and not module.setup and not made and not module.gone
+    return module.executable and not module.guard and not module.setup and not made and not errors.gone
 
 
 def check_function_rules(module: Module, errors: Diagnostics) -> None:
-    if does_nothing(module):
+    if does_nothing(module, errors):
         with errors.within():
             raise error_in(FILE_START, Code.INVALID_ENTRY_POINT, "the program does nothing: it has no `main` to run")
     for func, owner, top in functions_of(module):
@@ -169,7 +170,7 @@ def check_function_rules(module: Module, errors: Diagnostics) -> None:
             with errors.within():
                 settle_return(func, module, owner, top)
     validate_globals(module, errors)
-    errors.abort_if_errors()
+    module.settle(errors)
 
 
 def declare_global(func: ast.FunctionDef, names: frozenset[str]) -> None:

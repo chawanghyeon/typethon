@@ -38,6 +38,7 @@ from typethon.syntax.astutil import (
     named,
     placed,
     relocated,
+    shared_at,
     string_literal,
     subscripts,
     takes_type_variables,
@@ -466,7 +467,7 @@ def display_call(node: ast.Dict, decl: TypedDecl) -> ast.Call:
 
 
 def lower_typed_dicts(tree: ast.Module, errors: Diagnostics, unchanging: Container[str]) -> dict[str, TypedDecl]:
-    before = len(errors.found)
+    known = len(errors.found)
     take_imports(tree)
     refuse_functional(tree, errors)
     nested_classes(tree, errors)
@@ -475,17 +476,16 @@ def lower_typed_dicts(tree: ast.Module, errors: Diagnostics, unchanging: Contain
         if isinstance(node, ast.ClassDef) and is_typed(node, shapes):
             with errors.within():
                 shapes[node.name] = shape_of(node, shapes, unchanging)
-    if len(errors.found) > before:
-        raise errors.failure()
-    if not shapes:
-        return {}
+    errors.settle_after(known, tree)
     classes = classes_in(tree.body, shapes)
+    if not classes:
+        return {}
+    shapes = {node.name: shapes[node.name] for node in classes}
     displays = updating(tree)
     for node in classes:
         lowered_class(node, shapes[node.name], displays)
-    add_support(tree, classes[0])
+    add_support(tree, shared_at(classes[0]))
     decls = {name: shape.decl for name, shape in shapes.items()}
     order_made(tree, decls, errors)
-    if len(errors.found) > before:
-        raise errors.failure()
+    errors.settle_after(known, tree)
     return decls

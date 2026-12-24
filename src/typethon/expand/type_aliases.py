@@ -15,14 +15,15 @@ from typethon.validate.exports import bound_by
 Aliases = dict[str, ast.expr]
 
 
-def written_aliases(tree: ast.Module, known: set[str]) -> Aliases:
+def written_aliases(tree: ast.Module, known: set[str], errors: Diagnostics) -> Aliases:
     found: Aliases = {}
     for node in tree.body:
-        declared, assigned = declared_alias(node), constant(node)
-        if declared is not None and not declared[2]:
-            found[declared[0]] = unquoted(declared[1])
-        elif assigned is not None and isinstance(node, ast.Assign) and is_type_form(node.value, known | set(found)):
-            found[assigned[0]] = node.value
+        with errors.within():
+            declared, assigned = declared_alias(node), constant(node)
+            if declared is not None and not declared[2]:
+                found[declared[0]] = unquoted(declared[1])
+            elif assigned is not None and isinstance(node, ast.Assign) and is_type_form(node.value, known | set(found)):
+                found[assigned[0]] = node.value
     return found
 
 
@@ -52,8 +53,8 @@ class AliasWriter(Transformer):
         return made
 
 
-def write_aliases(tree: ast.Module, written: AliasWriter) -> None:
-    for node in walk(tree):
+def write_aliases(stmt: ast.stmt, written: AliasWriter) -> None:
+    for node in walk(stmt):
         if isinstance(node, ast.arg | ast.AnnAssign) and node.annotation is not None:
             node.annotation = written.annotation(node.annotation)
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and node.returns is not None:
@@ -114,9 +115,10 @@ def write_classes(tree: ast.Module, aliases: Aliases) -> None:
 
 def expand_type_aliases(tree: ast.Module, errors: Diagnostics, libraries: Libraries) -> None:
     classes = {node.name for node in tree.body if isinstance(node, ast.ClassDef)}
-    with errors.within():
-        found = written_aliases(tree, {*PRIMS, *libraries.types, *libraries.hidden, *classes})
-        aliases = closed({name: value for name, value in found.items() if not carries_metadata(value)})
-        if aliases:
-            write_aliases(tree, AliasWriter(aliases))
+    found = written_aliases(tree, {*PRIMS, *libraries.types, *libraries.hidden, *classes}, errors)
+    plain = {name: value for name, value in found.items() if name not in classes and not carries_metadata(value)}
+    aliases = closed(plain)
+    for node in tree.body if aliases else []:
+        with errors.within():
+            write_aliases(node, AliasWriter(aliases))
     write_classes(tree, class_aliases(tree, {*PRIMS, *libraries.exceptions}))

@@ -21,7 +21,7 @@ from typethon.syntax.astutil import (
     string_literal,
 )
 from typethon.syntax.import_forms import imports_module, module_reads, plain_import, unfold_imports
-from typethon.syntax.walk import Transformer, walk
+from typethon.syntax.walk import Transformer, check_items, visit_items, walk
 
 MODULE = "struct"
 NAMES = ("pack", "unpack", "unpack_from", "iter_unpack", "calcsize", "Struct", "error")
@@ -376,9 +376,8 @@ def module_constants(tree: ast.Module) -> dict[str, str]:
     return found
 
 
-def collect_objects(tree: ast.Module, constants: dict[str, str]) -> dict[str, str]:
-    objects: dict[str, str] = {}
-    for node in walk(tree):
+def collect_objects(stmt: ast.stmt, constants: dict[str, str], objects: dict[str, str]) -> None:
+    for node in walk(stmt):
         found = struct_object(node)
         if found is None:
             continue
@@ -389,7 +388,6 @@ def collect_objects(tree: ast.Module, constants: dict[str, str]) -> dict[str, st
         if objects.get(name, text) != text:
             raise error_at(node, Code.INVALID_ARGUMENTS, f"`{name}` is a `struct.Struct` of two formats")
         objects[name] = text
-    return objects
 
 
 def prelude(sources: list[str]) -> str:
@@ -404,11 +402,11 @@ def prelude(sources: list[str]) -> str:
     return "\n".join(HELPERS[name] for name in HELPERS if name in wanted) + "\n" + text
 
 
-def leftovers(tree: ast.Module, objects: dict[str, str]) -> None:
-    for node in module_reads(tree, MODULE):
+def leftovers(stmt: ast.stmt, objects: dict[str, str]) -> None:
+    for node in module_reads(stmt, MODULE):
         message = f"`struct.{node.attr}` is not supported"
         raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, help_only(f"typethon has {', '.join(NAMES)}"))
-    for node in walk(tree):
+    for node in walk(stmt):
         if named(node, objects):
             message = f"`{node.id}` is a `struct.Struct`, used through its `pack`, `unpack`, `size` and the like"
             raise error_at(node, Code.UNSUPPORTED_SYNTAX, message)
@@ -417,18 +415,17 @@ def leftovers(tree: ast.Module, objects: dict[str, str]) -> None:
 def lower_struct(tree: ast.Module, errors: Diagnostics) -> None:
     if not imports_module(tree, MODULE):
         return
-    unfold_imports(tree, MODULE, NAMES)
-    constants = module_constants(tree)
-    objects = collect_objects(tree, constants)
+    unfold_imports(tree, MODULE, NAMES, errors)
+    constants, objects = module_constants(tree), dict[str, str]()
+    check_items(tree, lambda stmt: collect_objects(stmt, constants, objects), errors)
     structs = Structs(constants, objects)
     anchor = next((s for s in tree.body if plain_import(s, MODULE)), None)
     if anchor is None:
         return
-    body = [structs.visit(stmt) for stmt in tree.body if not plain_import(stmt, MODULE)]
-    kept = [s for s in body if s is not None]
-    leftovers(ast.Module(kept, []), objects)
+    tree.body = [stmt for stmt in tree.body if not plain_import(stmt, MODULE)]
+    visit_items(tree, structs.visit, errors)
+    check_items(tree, lambda stmt: leftovers(stmt, objects), errors)
     if structs.sources:
-        start = after_imports(kept)
-        kept[start:start] = built(prelude(structs.sources), anchor)
+        start = after_imports(tree.body)
+        tree.body[start:start] = built(prelude(structs.sources), anchor)
         errors.shown[ERROR] = SHOWN
-    tree.body = kept

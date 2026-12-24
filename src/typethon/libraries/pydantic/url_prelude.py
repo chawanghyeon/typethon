@@ -17,7 +17,7 @@ from typethon.libraries.pydantic.url_types import (
 from typethon.middle.natives import Native, built
 from typethon.middle.types import BOOL, INT, STR
 from typethon.syntax.annotation_parts import is_annotated
-from typethon.syntax.astutil import insert_at, named, named_base, placed, subscripts, taken_names
+from typethon.syntax.astutil import anchor_of, insert_at, named, named_base, placed, subscripts, taken_names
 from typethon.syntax.walk import Transformer, walk
 
 MODULES = ("pydantic", "pydantic.networks")
@@ -169,5 +169,4 @@ def lower_urls(tree: ast.Module, errors: Diagnostics) -> None:
         assert base is not None
         made.append(class_source(name, base, rule_of(name)))
     start = insert_at(tree)
-    anchor = tree.body[start] if start < len(tree.body) else tree.body[-1]
-    tree.body[start:start] = built("\n".join(made), anchor)
+    tree.body[start:start] = built("\n".join(made), anchor_of(tree.body[start:] or tree.body[-1:]))

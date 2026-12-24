@@ -249,6 +249,6 @@ class CsvForms(Transformer):
 
 
 def lower_csv(tree: ast.Module, errors: Diagnostics) -> None:
-    unfold_imports(tree, CSV, CSV_NAMES)
+    unfold_imports(tree, CSV, CSV_NAMES, errors)
     if imports_module(tree, CSV):
         CsvForms(errors).visit(tree)

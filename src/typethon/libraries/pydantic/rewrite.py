@@ -80,13 +80,14 @@ from typethon.libraries.pydantic.support import (
     drop_annotated,
     support_anchor,
 )
-from typethon.libraries.pydantic.type_adapters import replace_adapters, rewrite_calls, take_adapters
+from typethon.libraries.pydantic.type_adapters import Adapter, replace_adapters, rewrite_calls, take_adapters
 from typethon.libraries.pydantic.types import CONSTRAINED, Unconstrained
 from typethon.libraries.re.regex_compile import Regex
 from typethon.syntax.astutil import (
     call_args,
     called_method,
     changes_part,
+    classes_in,
     field_name,
     generic_name,
     generic_params,
@@ -924,6 +925,14 @@ def holds_json(decl: ModelDecl) -> bool:
     return allows(decl) or bool(decl.before_models) or any(v.raw for v in decl.validators)
 
 
+def settled(
+    tree: ast.Module, decls: dict[str, ModelDecl], adapters: dict[str, Adapter], errors: Diagnostics
+) -> tuple[dict[str, ModelDecl], dict[str, Adapter]]:
+    errors.settle(tree)
+    models = {node.name: decls[node.name] for node in classes_in(tree.body, decls)}
+    return models, {name: adapter for name, adapter in adapters.items() if adapter.node in tree.body}
+
+
 def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool, kinds: ModelKinds) -> Models:
     imported = take_imports(tree, errors, kinds)
     if not imported:
@@ -949,8 +958,7 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool, kinds: Mo
     for decl in decls.values():
         with errors.within():
             check_types(decl, plain)
-    with errors.within():
-        refuse_elsewhere(tree, aliases)
+    refuse_elsewhere(tree, aliases, errors)
     if "model_fields" in scan.used:
         FieldKeys(tree, decls, errors).visit(tree)
     sites = Sites(decls, errors)
@@ -964,7 +972,7 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool, kinds: Mo
     for decl in decls.values():
         with errors.within():
             lower_class(decl, scan, decl.name in unlike, decls, kinds)
-    errors.abort_if_errors()
+    decls, adapters = settled(tree, decls, adapters, errors)
     if imported & set(CONSTRAINED):
         Unconstrained().visit(tree)
     if "SecretStr" in imported:

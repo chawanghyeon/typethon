@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.syntax.astutil import (
     after_imports,
     anchor_of,
@@ -16,6 +16,7 @@ from typethon.syntax.astutil import (
     named,
     only_name,
     placed,
+    shared_at,
     source_at,
     written_call,
 )
@@ -304,26 +305,25 @@ class FlagUses(Shadowing):
         return self.members(node.args[0])
 
 
-def lower_flags(tree: ast.Module) -> None:
+def lower_flags(tree: ast.Module, errors: Diagnostics) -> None:
     if not imports_name(tree, "enum", "Flag"):
         return
-    found: dict[str, Flags] = {}
-    lowered: dict[int, list[ast.stmt]] = {}
-    for k, node in enumerate(tree.body):
-        if is_flag(node):
-            assert isinstance(node, ast.ClassDef)
-            flags, made = lower_flag(node)
-            found[node.name] = flags
-            lowered[k] = made
-    if not found:
+    known, found = len(errors.found), dict[str, Flags]()
+    lowered: dict[ast.stmt, list[ast.stmt]] = {}
+    for node in tree.body:
+        with errors.within():
+            if is_flag(node):
+                assert isinstance(node, ast.ClassDef)
+                found[node.name], lowered[node] = lower_flag(node)
+    errors.settle_after(known, tree)
+    first = next((node for node in tree.body if node in lowered), None)
+    if first is None:
         return
     anchor = anchor_of(tree.body)
-    helpers = source_at(HELPERS, tree.body[min(lowered)])
     body: list[ast.stmt] = []
-    for k, node in enumerate(tree.body):
-        if k == min(lowered):
-            body += helpers
-        body += lowered.get(k, [node])
+    for node in tree.body:
+        body += source_at(HELPERS, shared_at(node)) if node is first else []
+        body += lowered.get(node, [node])
     tree.body = body
     if not imports_name(tree, "collections.abc", "Iterator"):
         at = after_imports(tree.body)

@@ -128,17 +128,20 @@ def check_names(tree: ast.Module, errors: Diagnostics) -> None:
 
 
 def collect_sqlite(tree: ast.Module, errors: Diagnostics, executable: bool) -> bool:
-    unfold_imports(tree, MODULE, RENAMED)
+    unfold_imports(tree, MODULE, RENAMED, errors)
     found = sqlite_imports(tree)
     if not found:
         return False
     check_imports(found, errors, executable)
     check_names(tree, errors)
-    errors.abort_if_errors()
+    errors.settle(tree)
+    found = [node for node in found if node in tree.body]
+    if not found:
+        return False
     without_sqlite(tree)
     Rewriter(errors).visit(tree)
     Scopes(errors, tree).visit(tree)
-    errors.abort_if_errors()
+    errors.settle(tree)
     at = after_imports(tree.body)
     tree.body[at:at] = built(IMPORTS + PRELUDE, found[0])
     return True

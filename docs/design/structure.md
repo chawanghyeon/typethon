@@ -386,7 +386,7 @@ E11 waits for question 1, since `lending` stays until lenders of module values h
 | E9 guesses of libraries: `web/state.py`, `web/classify.py`, `stdlib/re/flow.py` across functions | their folders | `match_shapes` over callers; `guessed` moves to `fix/` | `tests/web`, 8 functions that take a match | done: a match a function is given may lack any group, as its signature says. `state.py` and `classify.py` read only the value assigned, signatures and defaults, which FastAPI itself defines, so they guess nothing across functions and stay |
 | E10 `effects.py` becomes `summaries.py`, after questions 2 and 3 | `mir/effects.py`, `variants.py`, `borrowck.py` | `lent_from`, `Roots`, `Signature`'s facts | `tests/ui/ownership`, `tests/fuzz`, sanitizers | todo |
 | E11 delete the loop | `driver.py` | `modes.py`, `Wanted`, `checked_bodies`, `add_copies`, `fix/learned.py` | one run per program | todo |
-| E12 failed items stay in the program | `driver.py`, `declare/`, `diagnostics/errors.py` | `items.py`, the loop in `front_end` | `tests/ui/diagnostics` | todo |
+| E12 one front-end run for a rejected program | `driver.py`, `items.py`, `diagnostics/errors.py`, new `validate/module.py`, each stage | `Items.doomed`, `Diagnostics.restart` | `tests/ui/diagnostics`, `tests/compiler/test_one_pass.py` | done but for web programs: each stage records the error of an item, and `errors.settle` takes the item and its users out there; `items.py` stays as the one place that knows which item an error belongs to. The loop in `front_end` stays for a program with a web app, because `libraries/fastapi/` writes routes, dependencies and state of many items into shared functions, and for a stage that raises instead of recording |
 
 ### Part F: functions, documents, Python boundary
 
@@ -404,7 +404,7 @@ E11 waits for question 1, since `lending` stays until lenders of module values h
 - **Guessing:** `middle/modes.py` with its 28 tables, `Wanted`, `Modes.add_copies` and the `$change` copies, `RefMode`, `Func.viewing`,
   `typeck/inferred_params.py`, `check.constructor_fields`, `statements.infer_return` and its family, `lowering/stores.py` (key first
   moves to `mir/build/`), `lowering/walks.py`, `class_shape.changes_self`, `known_modes`, and the 18 empty `CompileError`s that ask for a new run.
-- **Loops:** `driver.checked_bodies`, the loop of `driver.front_end`, `items.py`, `Diagnostics.restart`.
+- **Loops:** `driver.checked_bodies`, and the loop of `driver.front_end`, which only web programs still need. `Items.doomed` and `Diagnostics.restart` are gone.
 - **Library knowledge in the core:** 11 modules of `typeck/`, 13 modules of `codegen/`, 7 of `middle/`, `Extern`, `SystemFn`, `NATIVES` tables,
   `SYNC_CLASSES`, `CLIENT_VALUES`, `LENDING_CLASSES`, `HIDDEN_TYPES`, `MODULE_CALLS`, and each text search that picks a header.
 - **Declarations without logic:** `typeck/context.py`, `BuildContext`, 26 mixins, seven chained builder classes.

@@ -1,0 +1,27 @@
+error[invalid-assignment]: cannot assign str to `FIRST` of type int
+ --> failed_name_gives_one_error.py:3:14
+  |
+3 | FIRST: int = "one"
+  |              ^^^^^
+
+error[name-conflict]: `Shape` is already a name
+  --> failed_name_gives_one_error.py:13:14
+   |
+13 | Shape: int = 4
+   |              ^
+   = help: choose another constant name
+
+error[invalid-type-form]: unknown type `Missing`
+  --> failed_name_gives_one_error.py:18:9
+   |
+18 |     넓이: Missing
+   |           ^^^^^^^
+
+error[name-conflict]: property `size` is also a field of `Sized`
+  --> failed_name_gives_one_error.py:26:5
+   |
+26 |     def size(self) -> int:
+   |     ^^^^^^^^^^^^^^^^^^^^^^
+   = help: rename one
+
+4 errors

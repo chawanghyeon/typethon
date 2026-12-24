@@ -42,8 +42,8 @@ Entry points: the command line, the build backend, the import hook, and the driv
 |---|---|---|
 | `backend.py` | the PEP 517 build backend: wheels and sdists of a project with typethon modules | maturin |
 | `cli.py` | command line | |
-| `driver.py` | runs the stages, and the stages each library declares at the phase each names, with one `Diagnostics` that collects each stage's errors, skips a function that failed and, when a stage fails for a class, signature, constant, route or model, runs the stages again without that item and the items that use it, calls the C compiler `CC` names | `rustc_interface`, `rustc_errors::DiagCtxt`, setuptools |
-| `items.py` | which top-level item each error belongs to and which items mention the names a failed item defined, so the driver drops a failed item and the items that use it and runs the stages again on the rest | `rustc_errors` poisoned types (`ty::Error`), `rustc_resolve` error recovery |
+| `driver.py` | runs the stages, and the stages each library declares at the phase each names, once for a program, with one `Diagnostics` that collects each stage's errors and from which a stage takes the items that are left; only a program with a web app, whose routes, dependencies and state are written together into shared functions, starts again without the items that failed, and so does one where a stage raised instead of recording; calls the C compiler `CC` names | `rustc_interface`, `rustc_errors::DiagCtxt`, setuptools |
+| `items.py` | the `Keeper` of `Diagnostics`: which top-level item each error belongs to, which items mention the names a failed item defined, and which statements of a tree are left without them, so `errors.settle(tree)` at the end of a stage takes them out there and the stages after it go on with the rest; an error inside an item already taken out is not reported | `rustc_errors` poisoned types (`ty::Error`), `rustc_resolve` error recovery |
 | `importer.py` | the import hook: `install()` puts a finder first on `sys.meta_path`, whose loader builds a listed module, after the import system has let go of its global lock, into `~/.cache/typethon/modules`, in a folder named by its build key, and loads the extension from there | pyximport, `maturin_import_hook` |
 | `manifest.py` | the modules `[tool.typethon] modules` of a `pyproject.toml` lists, read by `backend.py` and `importer.py`; the project files each is built from; and the build key, a hash of those files, the compiler's source, the interpreter and the C compiler. It imports no compiler stage, so an import that builds nothing stays quick | `setuptools_rust`, ccache |
 | `serve.py` | `typethon serve`: runs the built server, forwards signals to it, and with `--reload` builds and restarts it when a `.py` file changes | uvicorn `Server`, `StatReload` |
@@ -767,6 +767,7 @@ The shape of modules, classes and signatures (`rustc_ast_passes`).
 | module | stage | modeled on |
 |---|---|---|
 | `validate/function_rules.py` | after `syntax.validate`: which functions may leave out the return annotation (`main` and `__init__` are given `-> None`, an extension module, a generator, a decorated, abstract or generic function keep the demand), and the `global NAME` statements of a function: checked, taken out and recorded for `resolve/resolve.py` | TypeScript return type inference, CPython `symtable` |
+| `validate/module.py` | `Module`, what validation read from the tree: its classes, functions, constants and values by name, and `settle`, which takes the failed items and the items that use them out of each of those tables | `rustc_resolve` module data, `rustc_errors` poisoned types (`ty::Error`) |
 | `validate/syntax.py` | top-level, class and signature shape, and the builtin and imported names a program may use, and each constant of a library's module, as `math.pi` or `sys.maxsize`, written as its value | CPython `Python/ast.c` |
 | `validate/generator_types.py` | the return annotation of a generator: `Generator[T]` and `AsyncGenerator[T]` read as `Iterator[T]` and `AsyncIterator[T]`, and the error with its fix for one annotated otherwise | CPython `Python/symtable.c` `ste_generator` |
 | `validate/entry_guard.py` | the shape of the `if __name__ == "__main__"` guard: `main()` or `asyncio.run(main())`, once, at the end | |
@@ -837,10 +838,12 @@ A new module goes into the package of its stage, at its place in that package's 
 
 1. `ast.parse` reads the file; `inout[T]` and `own[T]` are ordinary annotations. A file that imports `pydantic` goes through `libraries/pydantic/rewrite.py` first, which
    rewrites each model class into a `@dataclass` class with the `__init__` that checks its fields, so every later stage sees plain classes. `driver.py` runs the stages below
-   and calls the C compiler; `cli.py` is the command line. When a stage that every later stage reads fails for an
-   item (`syntax.validate`, a class or signature, a constant, a route or a model), `items.py` finds the items that name what it defined,
-   and the driver runs the stages again on the file without them, so one run shows the errors of every item that
-   does not depend on a failed one, as rustc keeps going past an item with `ty::Error`. A change of a parameter mode that
+   and calls the C compiler; `cli.py` is the command line. A stage that every later stage reads
+   records the error of an item (a class or signature, a constant, a model) and goes on with the next; at its end `errors.settle(tree)`, or
+   `Module.settle` after validation, takes out the failed items and the items that name what they defined, which `items.py` finds,
+   so each stage runs once and one run shows the errors of every item that does not depend on a failed one, as rustc keeps
+   going past an item with `ty::Error`. A program with a web app is the exception: `libraries/fastapi/` writes the code of many items into
+   shared functions, from which one item cannot be taken out, so the driver starts again without the failed items. A change of a parameter mode that
    `middle/modes.py` learns ends the run first, so no error of a run that a later run replaces is shown.
 2. `driver.py` runs the front end in turn, each stage taking the output of the one before. First `resolve/project.py` reads
    every project file the entry imports (`import pkg.mod`, `import mod as m`, `from pkg.mod import name` and the

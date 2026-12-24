@@ -266,8 +266,10 @@ class Shadowing(Transformer):
 
     def scope(self, node: Function) -> ast.AST:
         self.hidden.append(names_held_in(node))
-        self.generic_visit(node)
-        self.hidden.pop()
+        try:
+            self.generic_visit(node)
+        finally:
+            self.hidden.pop()
         return node
 
     visit_FunctionDef = scope

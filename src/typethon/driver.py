@@ -9,6 +9,7 @@ import sys
 import sysconfig
 import threading
 from collections.abc import Callable
+from contextlib import suppress
 from importlib.machinery import EXTENSION_SUFFIXES
 from pathlib import Path
 from typing import TypeVar
@@ -22,6 +23,7 @@ from typethon.diagnostics.errors import (
     CompileError,
     Diagnostics,
     InternalError,
+    StartOver,
     UsageError,
     error_in,
     restore,
@@ -117,7 +119,7 @@ def expand(tree: ast.Module, given: Expansion) -> None:
     LIBRARIES.run(Phase.DECORATED, tree, given)
     include_library(tree, errors, LIBRARIES, given.executable)
     LIBRARIES.run(Phase.INCLUDED, tree, given)
-    lower_flags(tree)
+    lower_flags(tree, errors)
     LIBRARIES.run(Phase.FLAGS, tree, given)
     lower_enums(tree, errors)
     LIBRARIES.run(Phase.ENUMS, tree, given)
@@ -129,14 +131,17 @@ def expand(tree: ast.Module, given: Expansion) -> None:
     lower_keywords(tree)
 
 
-def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool, modes: Modes) -> Program:
+def stages(joined: Joined, errors: Diagnostics, executable: bool, modes: Modes) -> Program:
     tree, given = joined.tree, Expansion(errors, LIBRARIES, executable, joined.renames)
+    errors.woven, written = False, definition_names(walk(tree))
+    check_global_order(tree, errors)
+    if executable:
+        check_listed_names(tree, joined.modules, errors)
     take_result_contracts(tree)
     drop_object_bases(tree)
     expand(tree, given)
     serving = LIBRARIES.starter(given.kept) is not None
     module = validate(tree, errors, LIBRARIES, executable, serving)
-    module.gone = gone
     module.makers = given.makers
     module.called = given.called
     module.typed_dicts = given.typed_dicts
@@ -145,12 +150,15 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     fresh = Fresh()
     stores = Stores(fresh, reads_among(module.classes))
     for func in functions(module):
-        stores.settle(func.body)
-        walk_parameters(func, fresh)
+        with errors.within():
+            stores.settle(func.body)
+            walk_parameters(func, fresh)
+    module.settle(errors)
     lowered = lower_module(module, fresh, errors)
     lifted = [f.node for f in lowered.lifted.values()]
     resolved = resolve_module([*functions(module), *lifted], fresh, errors)
     prog = check_types(module, lowered, resolved, fresh, errors)
+    prog.written = written
     prog.kept = dict(given.kept)
     prog.serves = serving
     prog.stored = stores.found
@@ -163,33 +171,28 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
 
 
 def front_end(project: Project, errors: Diagnostics, modes: Modes | None = None) -> Program:
-    modes = modes or Modes()
     errors.homes.update(LIBRARIES.homes)
     errors.origins.update(LIBRARIES.origins)
     errors.modules = LIBRARIES.standing
-    known, items, dropped = modes.size, None, set[int]()
+    joined = project.joined(errors)
+    items = Items(joined.tree, errors)
+    errors.keeper = items
     while True:
-        errors.restart()
-        joined = project.joined(errors)
-        items = items or Items(joined.tree)
-        joined.tree.body = [node for i, node in enumerate(joined.tree.body) if i not in dropped]
-        written = definition_names(walk(joined.tree))
+        before = len(items.dropped)
         try:
-            check_global_order(joined.tree, errors)
-            if project.executable:
-                check_listed_names(joined.tree, joined.modules, errors)
-            prog = stages(joined, items.gone(dropped), errors, project.executable, modes)
-            prog.written = written
-            errors.forget(items.follow_ups(errors.localized(), dropped))
+            prog = stages(joined, errors, project.executable, modes or Modes())
+            items.forget_follow_ups()
             return prog
         except CompileError as e:
             errors.record(e)
-            errors.forget(items.follow_ups(errors.localized(), dropped))
-            found = errors.since_restart()
-            more = items.doomed(found, dropped, errors.refused) if modes.size == known else None
-            if more is None:
-                raise errors.failure() from None
-            dropped = more
+            with suppress(StartOver):
+                errors.drop_failed()
+        except StartOver:
+            pass
+        if len(items.dropped) == before:
+            raise errors.failure()
+        joined = project.joined(errors)
+        joined.tree.body = items.rest(joined.tree.body)
 
 
 def checked_bodies(project: Project, modes: Modes) -> tuple[Program, list[Body], Diagnostics]:

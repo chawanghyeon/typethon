@@ -30,7 +30,7 @@ from typethon.validate.class_shape import (
     validate_class_body,
 )
 from typethon.validate.dataclass_shape import class_options
-from typethon.validate.syntax import Module
+from typethon.validate.module import Module
 
 Copies = dict[ast.FunctionDef, Note]
 N = TypeVar("N", bound=ast.AST)
@@ -394,4 +394,4 @@ def inherit_classes(module: Module, unpacked: set[ast.Assign], copies: Copies, e
                 else:
                     inherit_class(cls, base, unpacked, copies, type_arguments(cls, base, module.generic_classes))
         classes[cls.name] = cls
-    errors.abort_if_errors()
+    module.settle(errors)

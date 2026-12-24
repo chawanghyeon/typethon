@@ -9,7 +9,7 @@ from typethon.resolve.resolve import defined_before, inline_value, resolve_const
 from typethon.syntax.astutil import field_name, loaded, named, placed, whole, with_return
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import attributes_of, base_name, class_bases, initializer, is_field, methods_of
-from typethon.validate.syntax import Module
+from typethon.validate.module import Module
 
 CONSTANT_ASSIGNED = "`{name}` is a class constant, and no code assigns it"
 GETTER = "@property\ndef name(self) -> None:\n    return None"
@@ -124,11 +124,12 @@ def lower_class_attributes(module: Module, errors: Diagnostics) -> None:
     known: dict[str, Attributes] = {}
     for cls in module.classes:
         lower_class(cls, module, known, errors)
-    errors.abort_if_errors()
+    module.settle(errors)
+    module.attributes = {name for cls in module.classes for name in known[cls.name].types}
     for cls in module.classes:
         with errors.within():
             init_reads(cls, module)
-    errors.abort_if_errors()
+    module.settle(errors)
 
 
 def values_of(cls: ast.ClassDef, names: set[str]) -> dict[str, ast.expr]:

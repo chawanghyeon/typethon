@@ -32,6 +32,10 @@ UNBUILT: dict[Path, str] = {}
 GUARD = '\n\nif __name__ == "__main__":\n    main()\n'
 
 
+def origin_of(path: Path) -> Origin:
+    return Origin(path, path.resolve().parent, label=path.name, prefix=Path())
+
+
 def diagnostics(source: str, module: bool) -> list[str]:
     try:
         driver.check_module(source) if module else driver.check(source)

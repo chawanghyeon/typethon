@@ -83,9 +83,9 @@ class SignalForms(Transformer):
 def lower_signals(tree: ast.Module, errors: Diagnostics) -> None:
     if not imports_module(tree, MODULE):
         return
-    unfold_imports(tree, MODULE, {a.name for s in tree.body if imports_from(s, MODULE) for a in s.names})
+    unfold_imports(tree, MODULE, {a.name for s in tree.body if imports_from(s, MODULE) for a in s.names}, errors)
     SignalForms(errors, frame_names(tree)).visit(tree)
-    errors.abort_if_errors()
+    errors.settle(tree)
     for stmt in tree.body:
         if isinstance(stmt, ast.Import):
             taken_aliases(stmt, lambda a: a.name == MODULE)

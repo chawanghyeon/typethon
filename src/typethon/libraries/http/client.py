@@ -186,7 +186,7 @@ class Rewriter(Transformer):
         return node
 
 
-def check_names(tree: ast.Module, errors: Diagnostics, family: str, node: ast.stmt) -> None:
+def check_names(tree: ast.Module, errors: Diagnostics, family: str, node: ast.AST) -> None:
     for name in sorted(defined_names(tree) & set(CLASSES[family])):
         with errors.within():
             message = f"`{name}` is a name that the {family} module gives this program"
@@ -199,27 +199,34 @@ def prelude(family: str, asynchronous: bool) -> str:
     return IMPORTS + CORE + (ASYNC_CORE if asynchronous else "") + shared + sources[family]
 
 
+def usable(tree: ast.Module, errors: Diagnostics, executable: bool) -> Bindings:
+    known, bindings = len(errors.found), collected(tree, errors)
+    first = bindings.nodes[0] if bindings.nodes else tree
+    families = families_of(bindings)
+    if bindings.nodes and not executable:
+        message = "an HTTP client is not available in an extension module"
+        errors.record(error_at(first, Code.UNRESOLVED_IMPORT, message))
+    if len(families) > 1:
+        errors.record(error_at(first, Code.UNRESOLVED_IMPORT, ONLY_ONE))
+    for family in families if len(families) == 1 else ():
+        check_names(tree, errors, family, first)
+    if len(errors.found) == known:
+        return bindings
+    errors.settle(tree)
+    return usable(tree, errors, executable)
+
+
 def collect_http(tree: ast.Module, errors: Diagnostics, executable: bool) -> bool:
-    bindings = collected(tree, errors)
+    bindings = usable(tree, errors, executable)
     if not bindings.nodes:
         return False
     first = bindings.nodes[0]
-    with errors.within():
-        if not executable:
-            raise error_at(first, Code.UNRESOLVED_IMPORT, "an HTTP client is not available in an extension module")
-    families = families_of(bindings)
-    if len(families) > 1:
-        with errors.within():
-            raise error_at(first, Code.UNRESOLVED_IMPORT, ONLY_ONE)
-    errors.abort_if_errors()
-    (family,) = families
+    (family,) = families_of(bindings)
     if family == "requests":
         errors.shown |= {made: f"requests.{name}" for made, name in SHOWN.items()}
-    check_names(tree, errors, family, first)
-    errors.abort_if_errors()
     without_imports(tree, bindings)
     Rewriter(bindings, errors).visit(tree)
-    errors.abort_if_errors()
+    errors.settle(tree)
     at = after_imports(tree.body)
     tree.body[at:at] = built(prelude(family, bool(bindings.used & set(ASYNC_NAMES))), first)
     return True

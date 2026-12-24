@@ -23,7 +23,7 @@ LIBRARIES = (
         DIGESTS,
         support=digest_support,
         rewritten=dict.fromkeys(HASH_MODULES, ()),
-        stages=(Stage(Phase.INCLUDED, lambda tree, given: expand_imports(tree)),),
+        stages=(Stage(Phase.INCLUDED, lambda tree, given: expand_imports(tree, given.errors)),),
     ),
     Library("gzip", support=gzip_support),
     Library("passwords", PASSWORDS, support=password_support),

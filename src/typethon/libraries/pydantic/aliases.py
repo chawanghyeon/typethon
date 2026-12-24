@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at
+from typethon.diagnostics.errors import Diagnostics, error_at
 from typethon.libraries.pydantic.fields import HOOK_NAMES
 from typethon.syntax.annotation_parts import is_annotated
 from typethon.syntax.astutil import assigned_name, called_name, named, subscripts
@@ -46,11 +46,17 @@ def substitute_aliases(node: ast.ClassDef, aliases: Aliases) -> None:
             item.annotation = swapped(item.annotation, aliases)
 
 
-def refuse_elsewhere(tree: ast.Module, aliases: Aliases) -> None:
-    for n in walk(tree):
+def refuse_in(stmt: ast.stmt, aliases: Aliases) -> None:
+    for n in walk(stmt):
         if named(n, aliases):
             message = (
                 f"`{n.id}` carries validators or a serializer, which run on a model field whose whole annotation "
                 f"is `{n.id}`, and nowhere else in typethon"
             )
             raise error_at(n, Code.UNSUPPORTED_SYNTAX, message)
+
+
+def refuse_elsewhere(tree: ast.Module, aliases: Aliases, errors: Diagnostics) -> None:
+    for stmt in tree.body:
+        with errors.within():
+            refuse_in(stmt, aliases)

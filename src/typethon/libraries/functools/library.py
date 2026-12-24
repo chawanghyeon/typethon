@@ -19,5 +19,5 @@ LIBRARY = Library(
     refused={"functools.cached_property": Refusal(CACHED_PROPERTY)},
     forms=FunctoolsForms,
     wrapper_mark=(MODULE, "wraps"),
-    stages=(Stage(Phase.DECORATED, lambda tree, given: lower_total_ordering(tree)),),
+    stages=(Stage(Phase.DECORATED, lambda tree, given: lower_total_ordering(tree, given.errors)),),
 )

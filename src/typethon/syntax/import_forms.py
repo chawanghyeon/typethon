@@ -6,7 +6,7 @@ from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.syntax.astutil import defines, is_store, loaded, module_import, named, part_of, write_as
 from typethon.syntax.imports import Imported, imported_by, imports_in, is_emptied, taken_imports
 from typethon.syntax.scopes import Function, names_held_in
-from typethon.syntax.walk import Transformer, walk
+from typethon.syntax.walk import Transformer, visit_items, walk
 
 
 def plain_import(stmt: ast.stmt, module: str) -> bool:
@@ -113,7 +113,7 @@ def put_module_before(tree: ast.Module, taken: list[Imported], module: str) -> N
     tree.body = body
 
 
-def unfold_imports(tree: ast.Module, module: str, names: Container[str]) -> None:
+def unfold_imports(tree: ast.Module, module: str, names: Container[str], errors: Diagnostics) -> None:
     defined = defined_names(tree)
 
     def reached(i: Imported) -> bool:
@@ -126,7 +126,7 @@ def unfold_imports(tree: ast.Module, module: str, names: Container[str]) -> None
     put_module_before(tree, taken, module)
     if taken:
         members = {i.path: None if i.whole else i.name for i in taken}
-        Unfolding(module, members, root in defined | others).visit(tree)
+        visit_items(tree, Unfolding(module, members, root in defined | others).visit, errors)
 
 
 def rewrites_module(
@@ -134,7 +134,7 @@ def rewrites_module(
 ) -> bool:
     if not imports_module(tree, module):
         return False
-    unfold_imports(tree, module, names)
+    unfold_imports(tree, module, names, errors)
     rewriter.visit(tree)
-    errors.abort_if_errors()
+    errors.settle(tree)
     return True

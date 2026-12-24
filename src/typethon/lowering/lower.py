@@ -4,14 +4,14 @@ from dataclasses import dataclass, field
 from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Diagnostics, error_at, help_only, span_of
+from typethon.diagnostics.errors import Diagnostics, Span, error_at, help_only, span_of
 from typethon.lowering.async_loops import lower_async_loops
 from typethon.lowering.builtin_lowering import BuiltinRewriter
 from typethon.lowering.choices import ChoiceRewriter
 from typethon.lowering.class_attributes import AttributeReads, lower_class_attributes
 from typethon.lowering.closures import Lifted, lift_closures
 from typethon.lowering.contexts import Managers, collect_managers, lower_with
-from typethon.lowering.dataclass_init import POST_INIT, add_initializers, add_orderings, post_init, prepare_dataclasses
+from typethon.lowering.dataclass_init import POST_INIT, add_initializer, add_orderings, post_init, prepare_dataclasses
 from typethon.lowering.declared import declare_before_assignment
 from typethon.lowering.file_lowering import lower_files
 from typethon.lowering.inherit import Copies, declared_fields, duplicate, inherit_classes
@@ -76,7 +76,8 @@ from typethon.validate.class_shape import (
     methods_of,
 )
 from typethon.validate.generator_types import yields
-from typethon.validate.syntax import BUILTINS, Module, is_callable, is_generic
+from typethon.validate.module import Module
+from typethon.validate.syntax import BUILTINS, is_callable, is_generic
 
 LOOP_ONLY = ("range", "enumerate", "zip", "reversed")
 DICT_VIEWS = ("items", "keys", "values")
@@ -437,23 +438,20 @@ class YieldFromRewriter(Transformer):
 
 
 def lower_methods(module: Module, errors: Diagnostics) -> None:
+    reported: set[Span] = set()
     for c in module.classes:
         fields = field_names(c)
         for item in methods_of([c]):
             if method_decorator(item) == "classmethod":
                 as_static(item, c.name)
-            elif method_decorator(item) == "property" and item.name in fields:
-                raise error_at(
-                    item,
-                    Code.NAME_CONFLICT,
-                    f"property `{item.name}` is also a field of `{c.name}`",
-                    help_only("rename one"),
-                )
+            elif method_decorator(item) == "property" and item.name in fields and span_of(item) not in reported:
+                reported.add(span_of(item))
+                message = f"property `{item.name}` is also a field of `{c.name}`"
+                errors.record(error_at(item, Code.NAME_CONFLICT, message, help_only("rename one")))
     if module.attributes:
         reads = AttributeReads(module, errors)
         for node in [*module.classes, *module.funcs]:
             reads.visit(node)
-        errors.abort_if_errors()
 
 
 def as_static(node: ast.FunctionDef, owner: str) -> None:
@@ -780,15 +778,14 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
     lower_class_attributes(module, errors)
     prepare_dataclasses(module.classes)
     inherit_classes(module, lowered.unpacked, lowered.copies, errors)
-    with errors.within():
-        add_initializers(module.classes)
-        add_orderings(module.classes)
-    errors.abort_if_errors()
-    with errors.within():
-        lower_methods(module, errors)
+    for cls in module.classes:
+        with errors.within():
+            add_initializer(cls)
+            add_orderings(cls)
+    module.settle(errors)
+    lower_methods(module, errors)
     managers = Managers()
-    with errors.within():
-        collect_managers(module, managers)
+    collect_managers(module, managers, errors)
     generic = [c for c in module.classes if c.name in module.generic_classes]
     lowered.class_templates = {c.name: duplicate(c, lowered.unpacked) for c in generic}
     lowered.templates = {f.name: copied(f) for f in module.funcs if is_generic(f, module.type_vars)}
@@ -800,7 +797,7 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
         if init is not None:
             with errors.within(init):
                 lower_constructor(cls, init, lowered)
-    errors.abort_if_errors()
+    module.settle(errors)
     records = {name: declared_fields(c) for name, c in module.records.items()}
     known = {c.name: match_args(c) for c in module.classes} | records
     classes = ClassPatterns(known, lowered.class_tests, (*BUILTIN_CLASSES, *module.libraries.types))

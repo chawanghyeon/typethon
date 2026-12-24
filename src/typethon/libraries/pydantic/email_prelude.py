@@ -2,7 +2,7 @@ import ast
 
 from typethon.middle.natives import Native, built
 from typethon.middle.types import INT, STR
-from typethon.syntax.astutil import insert_at, taken_names
+from typethon.syntax.astutil import anchor_of, insert_at, taken_names
 
 MODULES = ("pydantic", "pydantic.networks")
 NAMES = ("EmailStr", "NameEmail")
@@ -34,5 +34,5 @@ def lower_emails(tree: ast.Module) -> bool:
     found = take_names(tree)
     if "NameEmail" in found and tree.body:
         start = insert_at(tree)
-        tree.body[start:start] = built(NAME_EMAIL_SOURCE, tree.body[min(start, len(tree.body) - 1)])
+        tree.body[start:start] = built(NAME_EMAIL_SOURCE, anchor_of(tree.body[start:] or tree.body[-1:]))
     return bool(found)

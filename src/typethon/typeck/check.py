@@ -1,11 +1,12 @@
 import ast
 from collections.abc import Callable
 from functools import partial
+from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, already_named, error_at, help_only
 from typethon.lowering.lower import Lowered
-from typethon.middle.program import INIT, Class, FnDef, Fresh, Func, Program, field_local, public
+from typethon.middle.program import INIT, LOCALS, Class, FnDef, Fresh, Func, Program, field_local, public
 from typethon.middle.special import ENTERING, SPECIAL
 from typethon.middle.types import BYTES, SCALARS, AsyncIterT, FrozenSetT, Kind, TupleT, Type, VarTupleT, made_of, show
 from typethon.resolve.resolve import (
@@ -16,7 +17,7 @@ from typethon.resolve.resolve import (
     inline_defaults,
     resolve_constants,
 )
-from typethon.syntax.astutil import placed
+from typethon.syntax.astutil import identifiers, placed
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import constant_type, constant_value, defaults_of, resolve
 from typethon.typeck.any_copies import reject_changed_copies
@@ -48,7 +49,10 @@ from typethon.typeck.state import Entries, FnCtxt
 from typethon.typeck.statements import stmt
 from typethon.typeck.stores import twins_once
 from typethon.typeck.variables import RESERVED, UNSHADOWED, reads_unbuilt
-from typethon.validate.syntax import Module, frozen_displays, type_var_bound
+from typethon.validate.module import Module
+from typethon.validate.syntax import frozen_displays, type_var_bound
+
+T = TypeVar("T")
 
 
 def offered(func: Func) -> bool:
@@ -285,42 +289,81 @@ def constructed_fields(cx: FnCtxt, node: ast.ClassDef) -> None:
     constructor_fields(cx, node)
 
 
-def collect_items(cx: FnCtxt) -> list[str]:
-    class_nodes, func_nodes = cx.module.classes, cx.module.funcs
-    for node in class_nodes:
+def names_lost(name: str, lost: set[str]) -> bool:
+    return not lost.isdisjoint(identifiers(name))
+
+
+def forget_lost(table: dict[str, T], lost: set[str]) -> None:
+    for name in [name for name in table if names_lost(name, lost)]:
+        del table[name]
+
+
+def owner_name(cx: FnCtxt, func: Func) -> str:
+    head = func.name.split(LOCALS)[0]
+    return cx.funcs.get(head, func).owner or head
+
+
+def drop_failed(cx: FnCtxt) -> None:
+    lost = cx.module.settle(cx.errors)
+    left = cx.errors.survivors(cx.class_nodes)
+    cx.class_nodes = [node for node in cx.class_nodes if node in left and not names_lost(node.name, lost)]
+    cx.reading_values = [node for node in cx.reading_values if node in cx.class_nodes]
+    forget_lost(cx.classes, lost)
+    forget_lost(cx.instances, lost)
+    forget_lost(cx.class_args, lost)
+    forget_lost(cx.records, lost)
+    forget_lost(cx.constant_values, lost)
+    forget_lost(cx.constructed, lost)
+    cx.boxings = {pair for pair in cx.boxings if pair[0] in cx.classes and pair[1] in cx.classes}
+    cx.bounds = {name: bound for name, bound in cx.bounds.items() if not {name, bound} & lost}
+    cx.funcs = {name: func for name, func in cx.funcs.items() if not names_lost(owner_name(cx, func), lost)}
+
+
+def settle_order(cx: FnCtxt) -> None:
+    before = len(cx.classes)
+    with cx.errors.within():
+        class_order(cx)
+        return
+    drop_failed(cx)
+    if len(cx.classes) == before:
+        raise cx.errors.failure()
+    settle_order(cx)
+
+
+def collect_items(cx: FnCtxt) -> None:
+    for node in cx.module.classes:
         with cx.errors.within():
             declare_class(cx, node)
     cx.open_names = {c.base for c in cx.classes.values() if c.base is not None}
     for name, node in cx.type_vars.items():
         with cx.errors.within():
             stand_in_class(cx, name, node)
-    with cx.errors.within():
-        constants(cx, func_nodes, class_nodes)
-    cx.errors.abort_if_errors()
-    for node in list(class_nodes):
+    constants(cx)
+    drop_failed(cx)
+    for node in list(cx.module.classes):
         with cx.errors.within():
             link_base(cx, node)
     for name in list(cx.instances):
         with cx.errors.within(None, cx.instances[name].note):
             subclass_copies(cx, name, cx.classes[name].node)
-    cx.errors.abort_if_errors()
+    drop_failed(cx)
     each_class(cx, class_fields)
-    cx.errors.abort_if_errors()
-    for node in func_nodes:
+    drop_failed(cx)
+    for node in cx.module.funcs:
         with cx.errors.within():
             signature(cx, node)
     each_class(cx, method_signatures)
-    if cx.module.guard and "main" not in cx.module.gone:
+    if cx.module.guard and "main" not in cx.errors.gone:
         with cx.errors.within():
             check_main(cx)
-    cx.errors.abort_if_errors()
+    drop_failed(cx)
     each_class(cx, constructed_fields)
     for node in cx.reading_values:
         constructor_fields(cx, node)
-    cx.errors.abort_if_errors()
+    drop_failed(cx)
     for name, bound in cx.bounds.items():
         cx.classes[name].fields = cx.classes[bound].fields
-    return class_order(cx)
+    settle_order(cx)
 
 
 def constructor_fields(cx: FnCtxt, node: ast.ClassDef) -> None:
@@ -405,28 +448,44 @@ def exported_constant(cx: FnCtxt, name: str, value: ast.expr, expected: Type | N
     return t
 
 
-def constants(cx: FnCtxt, func_nodes: list[ast.FunctionDef], class_nodes: list[ast.ClassDef]) -> None:
+def declared_constant(cx: FnCtxt, name: str, value: ast.expr) -> ast.expr:
+    declared = cx.module.constants[name]
+    if name in cx.reserved or name in cx.classes or name in [f.name for f in cx.module.funcs]:
+        raise already_named(declared.value, name, "constant")
+    expected = None if declared.annotation is None else resolve(cx, declared.annotation)
+    made = constant_value(cx, value, expected, name)
+    if isinstance(expected, VarTupleT | FrozenSetT):
+        cx.constant_types[name] = expected
+    if name in (cx.module.exports or ()):
+        cx.exported[name] = (exported_constant(cx, name, value, expected), made)
+    return made
+
+
+def declare_constants(cx: FnCtxt) -> None:
+    values = cx.constant_values
+    for name, value in list(values.items()):
+        if name not in values:
+            continue
+        with cx.errors.within():
+            values[name] = declared_constant(cx, name, value)
+            continue
+        del values[name]
+        drop_failed(cx)
+
+
+def constants(cx: FnCtxt) -> None:
     declared = cx.module.constants
-    for node in [*func_nodes, *class_nodes]:
+    for node in [*cx.module.funcs, *cx.module.classes]:
         cx.frozen |= frozen_displays(node)
-    values = resolve_constants({name: c.value for name, c in declared.items()})
-    for name, value in values.items():
-        if name in cx.reserved or name in cx.classes or name in [f.name for f in func_nodes]:
-            raise already_named(declared[name].value, name, "constant")
-        annotation = declared[name].annotation
-        expected = None if annotation is None else resolve(cx, annotation)
-        values[name] = constant_value(cx, value, expected, name)
-        if isinstance(expected, VarTupleT | FrozenSetT):
-            cx.constant_types[name] = expected
-        if name in (cx.module.exports or ()):
-            cx.exported[name] = (exported_constant(cx, name, value, expected), values[name])
-    for cls in class_nodes:
+    values = cx.constant_values = resolve_constants({name: c.value for name, c in declared.items()})
+    declare_constants(cx)
+    for cls in cx.module.classes:
         inline_class_body(cls, defined_before(values, declared, cls))
-    for func in func_nodes:
+    for func in cx.module.funcs:
         inline_defaults(func, defined_before(values, declared, func))
     for record in cx.record_nodes.values():
-        defaults_of(cx, record, defined_before(values, declared, record))
-    cx.constant_values = values
+        with cx.errors.within():
+            defaults_of(cx, record, defined_before(values, declared, record))
 
 
 def library_specials(cx: FnCtxt) -> None:

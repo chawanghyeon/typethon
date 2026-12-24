@@ -25,6 +25,7 @@ from typethon.syntax.astutil import (
     sole_argument,
     string_literal,
 )
+from typethon.syntax.walk import check_items, copied, visit_items
 
 LIBRARIES: dict[str, Library] = {**TOKENS, **PASSWORDS}
 SOURCES = {**TOKEN_SOURCES, **PASSWORD_SOURCES}
@@ -253,12 +254,31 @@ def defined(body: list[ast.stmt]) -> dict[str, ast.stmt]:
     return found
 
 
-def check_names(body: list[ast.stmt], keys: list[str]) -> None:
-    taken = provided(keys)
-    for name, stmt in defined(body).items():
+def check_names(tree: ast.Module, keys: list[str], errors: Diagnostics) -> None:
+    known, taken = len(errors.found), provided(keys)
+    for name, stmt in defined(tree.body).items():
         if name in taken:
             message = f"`{name}` is a name of the `{taken[name]}` library the program imports; rename it"
-            raise error_at(stmt, Code.NAME_CONFLICT, message)
+            errors.record(error_at(stmt, Code.NAME_CONFLICT, message))
+    errors.settle_after(known, tree)
+
+
+def needs_of(stmt: ast.stmt) -> set[str]:
+    imports = Imports()
+    if isinstance(stmt, ast.Import | ast.ImportFrom):
+        imports.take(copied(stmt))
+    return imports.needs
+
+
+def check_flavors(tree: ast.Module, errors: Diagnostics) -> None:
+    known, later = len(errors.found), set[str]()
+    for stmt in reversed(tree.body):
+        found = needs_of(stmt) & {*FLAVORS}
+        later |= found
+        if found and len(later) == len(FLAVORS):
+            message = "`jwt` and `jose` both define `ExpiredSignatureError`; use one"
+            errors.record(error_at(stmt, Code.NAME_CONFLICT, message))
+    errors.settle_after(known, tree)
 
 
 def wanted(imports: Imports, rewriter: Rewriter) -> list[str]:
@@ -273,20 +293,19 @@ def prelude(tree: ast.Module, keys: list[str], anchor: ast.stmt) -> list[ast.stm
 
 
 def lower_auth(tree: ast.Module, errors: Diagnostics) -> bool:
+    check_items(tree, needs_of, errors)
+    check_flavors(tree, errors)
     imports = Imports()
-    kept = imports.collect(tree)
+    tree.body = imports.collect(tree)
     anchor = imports.first
     if anchor is None:
         return False
-    if all(flavor in imports.needs for flavor in FLAVORS):
-        raise error_at(anchor, Code.NAME_CONFLICT, "`jwt` and `jose` both define `ExpiredSignatureError`; use one")
     rewriter = Rewriter(imports, constants_of(tree))
-    body = [rewriter.visit(stmt) for stmt in kept]
+    visit_items(tree, rewriter.visit, errors)
     keys = wanted(imports, rewriter)
-    check_names(body, keys)
-    start = after_imports(body)
-    body[start:start] = prelude(tree, keys, anchor)
-    tree.body[:] = body
+    check_names(tree, keys, errors)
+    start = after_imports(tree.body)
+    tree.body[start:start] = prelude(tree, keys, anchor)
     errors.shown.update(SHOWN)
     if errors.library_at == FILE_START:
         errors.library_at = span_of(anchor)

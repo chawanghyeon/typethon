@@ -430,7 +430,11 @@ class Rewriter(Transformer):
         return self.definition(node, key)
 
     def overloaded(self, node: ast.Call, key: Key, overloads: Overloads) -> ast.expr:
-        chosen = next((name for name, wanted in overloads if wanted(node)), key[1])
+        try:
+            chosen = next((name for name, wanted in overloads if wanted(node)), key[1])
+        except CompileError as e:
+            self.problems.append(e)
+            return node
         node.args = [a for a in map(self.visit, node.args) if isinstance(a, ast.expr)]
         node.keywords = [k for k in map(self.visit, node.keywords) if isinstance(k, ast.keyword)]
         node.func = self.replacement(node.func, (key[0], chosen))
@@ -449,9 +453,13 @@ def include_library(tree: ast.Module, errors: Diagnostics, libraries: Libraries,
         forms.start(tree)
     body = rewriter.module(tree.body)
     problems += rewriter.problems
+    for problem in problems:
+        errors.record(problem)
     if problems:
-        raise CompileError(*(d for p in problems for d in p.diagnostics))
-    tree.body = splice(body, rewriter, libraries.sources)
+        errors.drop_failed()
+    kept = set(errors.survivors(body))
+    left = [s for s in body if s in kept or imports.module_of(s) is not None]
+    tree.body = splice(left, rewriter, libraries.sources)
     for module, wanted_by in rewriter.required.items():
         if not any(isinstance(s, ast.Import) and s.names[0].name == module for s in tree.body):
             tree.body.insert(0, placed(ast.Import([ast.alias(module)]), imports.first(wanted_by)))

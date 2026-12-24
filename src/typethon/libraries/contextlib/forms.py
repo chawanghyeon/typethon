@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.middle.natives import PREFIX
 from typethon.syntax.astutil import (
     assigned,
@@ -22,7 +22,7 @@ from typethon.syntax.import_forms import (
     unfold_imports,
 )
 from typethon.syntax.imports import Imported, taken_imports
-from typethon.syntax.walk import Transformer
+from typethon.syntax.walk import Transformer, check_items, visit_items
 
 MODULE = "contextlib"
 FORMS = ("suppress", "nullcontext", "closing", "redirect_stdout", "redirect_stderr")
@@ -139,17 +139,21 @@ class Forms(Transformer):
         raise error_at(call, Code.UNSUPPORTED_SYNTAX, "`redirect_stderr` is not supported", help_only(STDERR_ADVICE))
 
 
-def lower_contextlib(tree: ast.Module) -> None:
-    if not imports_module(tree, MODULE):
-        return
-    unfold_imports(tree, MODULE, FORMS)
-    forms = Forms()
-    forms.visit(tree)
-    for node in module_reads(tree, MODULE):
+def check_reads(stmt: ast.stmt) -> None:
+    for node in module_reads(stmt, MODULE):
         found = f"contextlib.{node.attr}"
         if node.attr in FORMS:
             raise error_at(node, Code.UNSUPPORTED_SYNTAX, f"`{found}` {ONLY_WITH}")
         raise error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`")
+
+
+def lower_contextlib(tree: ast.Module, errors: Diagnostics) -> None:
+    if not imports_module(tree, MODULE):
+        return
+    unfold_imports(tree, MODULE, FORMS, errors)
+    forms = Forms()
+    visit_items(tree, forms.visit, errors)
+    check_items(tree, check_reads, errors)
     dropped = dropped_imports(tree, MODULE)
     if forms.kept and dropped is not None:
         start, anchor = dropped
@@ -168,14 +172,14 @@ def is_typing_buffer(i: Imported) -> bool:
     return i.absolute and i.module == "typing" and i.name in TYPING_BUFFERS
 
 
-def lower_buffers(tree: ast.Module) -> None:
-    unfold_imports(tree, IO, BUFFER_CLASSES)
+def lower_buffers(tree: ast.Module, errors: Diagnostics) -> None:
+    unfold_imports(tree, IO, BUFFER_CLASSES, errors)
     taken = taken_imports(tree, is_typing_buffer)
     if taken:
         put_module_before(tree, taken, IO)
         Buffers().visit(tree)
 
 
-def lower_context_forms(tree: ast.Module) -> None:
-    lower_buffers(tree)
-    lower_contextlib(tree)
+def lower_context_forms(tree: ast.Module, errors: Diagnostics) -> None:
+    lower_buffers(tree, errors)
+    lower_contextlib(tree, errors)

@@ -3,11 +3,11 @@ from collections.abc import Mapping
 from functools import cache
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, error_at
+from typethon.diagnostics.errors import CompileError, Diagnostics, error_at
 from typethon.middle.natives import Native, Natives, built
 from typethon.middle.types import BOOL, BYTES, INT, NONE, STR
 from typethon.syntax.astutil import after_imports, imports_by_name, loaded, loads_from, placed, string_literal
-from typethon.syntax.walk import Transformer
+from typethon.syntax.walk import Transformer, check_items, visit_items
 
 HASH_MODULES = ("hashlib", "hmac", "secrets", "base64")
 ALGORITHMS = {
@@ -315,18 +315,23 @@ def prelude(tree: ast.Module, modules: list[str], anchor: ast.stmt) -> list[ast.
     return built("\n".join(texts), anchor)
 
 
-def expand_imports(tree: ast.Module) -> None:
+def check_import(stmt: ast.stmt) -> None:
+    if loads_from(stmt, HASH_MODULES):
+        Imports().take_from(stmt)
+
+
+def expand_imports(tree: ast.Module, errors: Diagnostics) -> None:
+    check_items(tree, check_import, errors)
     imports = Imports()
     imports.collect(tree)
     anchor = imports.first
     if anchor is None:
         return
-    rewriter = Rewriter(imports.names, imports.modules)
-    kept = [
-        rewriter.visit(stmt)
+    tree.body = [
+        stmt
         for stmt in tree.body
         if not any(stmt is r for r in imports.removed) or (isinstance(stmt, ast.Import) and stmt.names)
     ]
-    start = after_imports(kept)
-    kept[start:start] = prelude(tree, imports.used(), anchor)
-    tree.body[:] = kept
+    visit_items(tree, Rewriter(imports.names, imports.modules).visit, errors)
+    start = after_imports(tree.body)
+    tree.body[start:start] = prelude(tree, imports.used(), anchor)

@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from io import StringIO
 from tokenize import OP, generate_tokens
+from typing import Protocol
 
 from typethon.diagnostics.codes import Code
 
@@ -207,12 +208,26 @@ class Mark:
     raised: bool
 
 
+class StartOver(Exception):
+    pass
+
+
+class Keeper(Protocol):
+    def drop_failed(self) -> None: ...
+
+    def silences(self, d: Diagnostic) -> bool: ...
+
+    def survivors(self, nodes: Sequence[ast.stmt]) -> list[ast.stmt]: ...
+
+
 class Diagnostics:
     def __init__(self) -> None:
         self.found: list[Diagnostic] = []
         self.broken: set[ast.AST] = set()
         self.refused: set[str] = set()
-        self.floor = 0
+        self.gone: set[str] = set()
+        self.keeper: Keeper | None = None
+        self.woven = False
         self.raised = False
         self.shown: dict[str, str] = {}
         self.library_at = FILE_START
@@ -243,7 +258,7 @@ class Diagnostics:
         self, e: CompileError, node: ast.AST | None = None, note: Note | None = None, file: int | None = None
     ) -> None:
         noted = [replace(d, notes=(*d.notes, note)) for d in e.diagnostics] if note else e.diagnostics
-        noted = [self.anchored(d, file) for d in noted]
+        noted = [d for d in (self.anchored(d, file) for d in noted) if not self.silenced(d)]
         seen = {(d.code, d.message, d.span) for d in self.found}
         self.found += [d for d in noted if (d.code, d.message, d.span) not in seen]
         self.raised = self.raised or bool(noted)
@@ -256,6 +271,28 @@ class Diagnostics:
             yield
         except CompileError as e:
             self.record(e, node, note, file)
+
+    def silenced(self, d: Diagnostic) -> bool:
+        return self.keeper is not None and self.keeper.silences(self.outside_library(d))
+
+    def drop_failed(self) -> None:
+        if not self.raised:
+            return
+        if self.keeper is None:
+            raise self.failure()
+        self.raised = False
+        self.keeper.drop_failed()
+
+    def survivors(self, nodes: Sequence[ast.stmt]) -> list[ast.stmt]:
+        return list(nodes) if self.keeper is None else self.keeper.survivors(nodes)
+
+    def settle(self, tree: ast.Module) -> None:
+        self.drop_failed()
+        tree.body = self.survivors(tree.body)
+
+    def settle_after(self, known: int, tree: ast.Module) -> None:
+        if len(self.found) > known:
+            self.settle(tree)
 
     def unresolved(self, node: ast.AST, message: str, fix: Fix | None = None) -> None:
         self.record(error_at(node, Code.UNRESOLVED_IMPORT, message, fix))
@@ -275,13 +312,6 @@ class Diagnostics:
         del self.found[mark.found :]
         self.broken &= mark.broken
         self.raised = mark.raised
-
-    def restart(self) -> None:
-        self.floor = len(self.found)
-        self.raised = False
-
-    def since_restart(self) -> list[Diagnostic]:
-        return [self.outside_library(d) for d in self.found[self.floor :]]
 
     def failure(self) -> CompileError:
         order = sorted(self.localized(), key=lambda d: (-file_slot(d.span), d.span.line, d.span.col))

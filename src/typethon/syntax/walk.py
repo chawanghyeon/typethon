@@ -5,6 +5,8 @@ from collections.abc import Callable, Container, Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any, TypeVar, cast
 
+from typethon.diagnostics.errors import Diagnostics
+
 T = TypeVar("T")
 
 
@@ -121,3 +123,22 @@ def visited(nodes: list[ast.AST], visit: Callable[[ast.AST], object]) -> list[ob
         elif made is not None:
             kept.extend(cast(Iterable[object], made))
     return kept
+
+
+def visit_items(tree: ast.Module, visit: Callable[[ast.AST], object], errors: Diagnostics) -> None:
+    known, body = len(errors.found), list[object]()
+    for stmt in tree.body:
+        made: list[object] = [stmt]
+        with errors.within():
+            made = visited([stmt], visit)
+        body += made
+    tree.body = cast(list[ast.stmt], body)
+    errors.settle_after(known, tree)
+
+
+def check_items(tree: ast.Module, check: Callable[[ast.stmt], object], errors: Diagnostics) -> None:
+    known = len(errors.found)
+    for stmt in tree.body:
+        with errors.within():
+            check(stmt)
+    errors.settle_after(known, tree)

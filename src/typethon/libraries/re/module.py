@@ -224,7 +224,7 @@ def take_imports(tree: ast.Module, errors: Diagnostics) -> bool:
 
 def lower_re(tree: ast.Module, errors: Diagnostics) -> Compiled | None:
     known = len(errors.found)
-    unfold_imports(tree, "re", {*MODULE, *FLAGS, *UNSUPPORTED_FLAGS, *CLASSES})
+    unfold_imports(tree, "re", {*MODULE, *FLAGS, *UNSUPPORTED_FLAGS, *CLASSES}, errors)
     if not take_imports(tree, errors):
         return None
     errors.shown |= SHOWN
@@ -242,6 +242,5 @@ def lower_re(tree: ast.Module, errors: Diagnostics) -> Compiled | None:
     at = after_imports(kept)
     kept[at:at] = built(rewriter.run_time.source() + rows, anchor_of(kept))
     tree.body = kept
-    if len(errors.found) > known:
-        errors.abort_if_errors()
+    errors.settle_after(known, tree)
     return Compiled(tuple(registry.found))

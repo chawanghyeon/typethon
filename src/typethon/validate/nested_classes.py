@@ -51,10 +51,16 @@ def hoist_nested_classes(tree: ast.Module, errors: Diagnostics) -> None:
         for node in tree.body:
             if isinstance(node, ast.ClassDef):
                 nested = [item for item in node.body if isinstance(item, ast.ClassDef)]
+                hoisted: list[ast.stmt] = []
                 for inner in nested:
-                    check_hoistable(node, inner, taken)
-                    taken.add(inner.name)
-                    found[(node.name, inner.name)] = inner.name
+                    with errors.within():
+                        check_hoistable(node, inner, taken)
+                        taken.add(inner.name)
+                        hoisted.append(inner)
+                if len(hoisted) < len(nested):
+                    body.append(node)
+                    continue
+                found |= {(node.name, inner.name): inner.name for inner in nested}
                 body += nested
                 node.body = [item for item in node.body if not isinstance(item, ast.ClassDef)]
                 node.body = node.body or [placed(ast.Pass(), node)]

@@ -1,4 +1,5 @@
 import ast
+import re
 from collections.abc import Collection, Container, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from types import EllipsisType
@@ -9,6 +10,7 @@ from typethon.diagnostics.errors import error_at
 from typethon.syntax.walk import Transformer, Written, children, copied, walk
 
 IMPURE = (ast.Call, ast.Await, ast.NamedExpr, ast.Lambda, ast.ListComp, ast.GeneratorExp, ast.DictComp, ast.SetComp)
+IDENTIFIER = re.compile(r"[^\W\d]\w*")
 
 N = TypeVar("N", bound=ast.AST)
 T = TypeVar("T")
@@ -34,7 +36,8 @@ def keep_written(tree: ast.AST, source: ast.AST) -> None:
 
 
 COROUTINE = "coroutine"
-KEPT = ("written", "file", "rank")
+SHARED = "shared"
+KEPT = ("written", "file", "rank", SHARED)
 
 
 def keep_place(made: ast.AST, at: ast.AST, keys: tuple[str, ...] = KEPT) -> None:
@@ -419,8 +422,18 @@ def after_imports(body: list[ast.stmt]) -> int:
     return len(body)
 
 
+def shared_at(node: ast.stmt) -> ast.stmt:
+    made = placed(ast.Pass(), node)
+    vars(made)[SHARED] = True
+    return made
+
+
+def is_shared(node: ast.AST) -> bool:
+    return bool(vars(node).get(SHARED))
+
+
 def anchor_of(body: list[ast.stmt]) -> ast.stmt:
-    return body[0] if body else ast.Pass(lineno=1, col_offset=0, end_lineno=1, end_col_offset=0)
+    return shared_at(body[0] if body else ast.Pass(lineno=1, col_offset=0, end_lineno=1, end_col_offset=0))
 
 
 def blank(e: ast.expr) -> bool:
@@ -815,6 +828,10 @@ def loaded_names(node: ast.AST) -> set[str]:
 
 def names_within(node: ast.AST) -> list[ast.Name]:
     return [n for n in walk(node) if isinstance(n, ast.Name)]
+
+
+def identifiers(text: str) -> list[str]:
+    return IDENTIFIER.findall(text)
 
 
 def read_names(e: ast.AST) -> set[str]:

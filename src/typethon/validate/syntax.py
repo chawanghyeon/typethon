@@ -2,7 +2,6 @@ import ast
 import operator
 import sys
 from collections.abc import Callable, Container, Mapping
-from dataclasses import dataclass, field
 from functools import partial
 from typing import TypeGuard
 
@@ -21,10 +20,7 @@ from typethon.diagnostics.errors import (
     replaced,
 )
 from typethon.middle.library import Handle, Libraries
-from typethon.middle.modes import Modes
 from typethon.middle.program import Enumeration
-from typethon.middle.typed_keys import TypedDecl
-from typethon.middle.types import PRIMS, Exceptions
 from typethon.syntax.astutil import (
     access_path,
     calls_builtin,
@@ -81,7 +77,7 @@ from typethon.validate.class_shape import (
 )
 from typethon.validate.dataclass_shape import is_field_call
 from typethon.validate.entry_guard import GUARD, is_main_guard, run_target, validate_guards
-from typethon.validate.exception_classes import Thrown, lower_exception_classes
+from typethon.validate.exception_classes import lower_exception_classes
 from typethon.validate.exports import declares_exports, export_names, validate_exports
 from typethon.validate.generator_types import (
     GeneratorTypes,
@@ -98,7 +94,8 @@ from typethon.validate.imports import (
     unavailable_import,
     validate_nested_imports,
 )
-from typethon.validate.markers import Markers, erase_markers, protocol_misuse, protocol_parameters
+from typethon.validate.markers import erase_markers, protocol_misuse, protocol_parameters
+from typethon.validate.module import Module, forget_names
 from typethon.validate.module_values import (
     LITERAL_PARTS,
     builds_at_start,
@@ -109,7 +106,7 @@ from typethon.validate.module_values import (
     separate_targets,
     validate_order,
 )
-from typethon.validate.shared_attributes import Shared, settle_classes
+from typethon.validate.shared_attributes import settle_classes
 
 if sys.version_info >= (3, 12):
     ALLOWED_IMPORTS.add(("typing", "override"))
@@ -180,57 +177,6 @@ CONSTANT_OPERATORS: dict[type[ast.AST], Callable[..., object]] = {
 CONSTANT_PARTS = (*LITERAL_PARTS, ast.Name, *CONSTANT_OPERATORS)
 
 
-@dataclass
-class Module:
-    classes: list[ast.ClassDef]
-    funcs: list[ast.FunctionDef]
-    constants: dict[str, Constant]
-    values: dict[str, ast.stmt] = field(default_factory=dict)
-    setup: list[tuple[int, ast.stmt]] = field(default_factory=list)
-    rebound: set[str] = field(default_factory=set)
-    guard: bool = False
-    imported: set[str] = field(default_factory=set)
-    module_names: set[str] = field(default_factory=set)
-    brought: frozenset[str] = frozenset()
-    exports: list[str] | None = None
-    exceptions: list[ast.ClassDef] = field(default_factory=list)
-    thrown: Thrown = field(default_factory=Thrown)
-    postponed: bool = False
-    executable: bool = True
-    enums: dict[str, Enumeration] = field(default_factory=dict)
-    records: dict[str, ast.ClassDef] = field(default_factory=dict)
-    type_vars: dict[str, ast.Assign] = field(default_factory=dict)
-    generic_classes: dict[str, tuple[str, ...]] = field(default_factory=dict)
-    attributes: set[str] = field(default_factory=set)
-    aliases: dict[str, ast.expr] = field(default_factory=dict)
-    new_types: dict[str, ast.Call] = field(default_factory=dict)
-    markers: Markers = field(default_factory=Markers)
-    async_entry: bool = False
-    handles: dict[str, str] = field(default_factory=dict)
-    modes: Modes = field(default_factory=Modes)
-    libraries: Libraries = field(default_factory=Libraries)
-    gone: set[str] = field(default_factory=set)
-    shared: Shared = field(default_factory=dict)
-    makers: dict[str, str] = field(default_factory=dict)
-    called: set[str] = field(default_factory=set)
-    typed_dicts: dict[str, TypedDecl] = field(default_factory=dict)
-    refused: set[str] = field(default_factory=set)
-
-    def bases(self) -> Exceptions:
-        own = {node.name: base_name(node) for node in self.exceptions} | self.thrown.bases
-        return Exceptions(own, self.libraries.exceptions)
-
-    def definitions(self) -> set[str]:
-        named = {f.name for f in self.funcs} | {c.name for c in self.classes} | set(self.enums) | set(self.records)
-        return named | set(self.type_vars)
-
-    def type_names(self) -> set[str]:
-        return set(self.aliases) | set(self.new_types)
-
-    def known_types(self) -> set[str]:
-        return {*PRIMS, *self.libraries.types, *self.libraries.hidden, *self.definitions(), *self.type_names()}
-
-
 class NegativeLiterals(Transformer):
     def visit_UnaryOp(self, node: ast.UnaryOp) -> ast.expr:
         self.generic_visit(node)
@@ -259,6 +205,11 @@ class ModuleConstants(Transformer):
         self.libraries = libraries
         self.within: list[ast.FunctionDef] = []
         self.used: list[tuple[str, ast.Attribute]] = []
+
+    def read_in(self, stmt: ast.stmt) -> list[tuple[str, ast.Attribute]]:
+        self.used = []
+        self.visit(stmt)
+        return self.used
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
         self.within.append(node)
@@ -301,10 +252,11 @@ def validate(
     tree: ast.Module, errors: Diagnostics, libraries: Libraries, executable: bool = True, serves: bool = False
 ) -> Module:
     constants = ModuleConstants(tree, libraries)
-    constants.visit(tree)
+    reads = [constants.read_in(node) for node in tree.body]
     NegativeLiterals().visit(tree)
-    with errors.within():
-        validate_text(tree)
+    for node in tree.body:
+        with errors.within():
+            validate_text(node)
     module = Module(
         [],
         [],
@@ -317,34 +269,50 @@ def validate(
     names: set[str] = set()
     drop_docstrings(tree)
     separate_targets(tree)
-    with errors.within():
-        module.thrown = lower_exception_classes(tree, libraries.exceptions, executable)
+    module.thrown = lower_exception_classes(tree, libraries.exceptions, executable, errors)
     for position, node in enumerate(tree.body):
         with errors.within():
             names |= top_level_item(node, module, errors, position)
-    unknown = [(path, node) for path, node in constants.used if path.partition(".")[0] not in module.imported]
-    if unknown:
-        path, node = unknown[0]
-        with errors.within():
-            raise missing_module(node, path)
-    errors.abort_if_errors()
+    for used in reads:
+        unknown = [(path, node) for path, node in used if path.partition(".")[0] not in module.imported]
+        for path, node in unknown[:1]:
+            errors.record(missing_module(node, path))
+    drop_failed(tree, module, errors)
     settle_names(tree, module, names, errors)
     with errors.within():
         required = executable and not serves and any(f.name == "main" for f in module.funcs)
         module.guard = validate_guards(tree, required, libraries.runner)
     checks: list[Callable[[], object]] = [
-        partial(validate_exception_names, module),
+        partial(validate_exception_names, module, errors),
         partial(validate_async_entry, tree, module),
         partial(settle_exports, tree, module),
         partial(validate_nested_imports, tree, libraries, errors),
-        partial(validate_imported_names, tree, names, module),
-        partial(GeneratorTypes().visit, tree),
-        partial(validate_type_names, module),
-        partial(validate_context_imports, module, names),
+        partial(validate_type_names, module, errors),
     ]
     for check in checks:
         with errors.within():
             check()
+    check_statements(tree, names, module, errors)
+    module.postponed = "annotations" in names
+    if not module.postponed and not serves:
+        validate_annotation_order(tree, errors)
+    validate_order(tree, module.values, module.setup, errors)
+    bind_protocols(tree, module, errors)
+    drop_failed(tree, module, errors)
+    if module.setup:
+        module.funcs.append(module_value_function([node for _, node in module.setup]))
+    return module
+
+
+def check_statements(tree: ast.Module, names: set[str], module: Module, errors: Diagnostics) -> None:
+    for node in tree.body:
+        with errors.within():
+            validate_imported_names(node, names, module)
+        with errors.within():
+            GeneratorTypes().visit(node)
+    for func in module.funcs:
+        with errors.within():
+            check_context_imports([func], names)
     for node in walk(tree):
         if isinstance(node, ast.FunctionDef):
             with errors.within():
@@ -353,26 +321,27 @@ def validate(
         for node in nested_functions(func):
             with errors.within():
                 validate_plain_function(node)
-    module.postponed = "annotations" in names
-    if not module.postponed and not serves:
-        with errors.within():
-            validate_annotation_order(tree)
-    with errors.within():
-        validate_order(tree, module.values, module.setup)
-    bind_protocols(tree, module, errors)
-    errors.abort_if_errors()
-    if module.setup:
-        module.funcs.append(module_value_function([node for _, node in module.setup]))
-    return module
+
+
+def drop_failed(tree: ast.Module, module: Module, errors: Diagnostics) -> None:
+    before = tree.body
+    errors.settle(tree)
+    module.settle(errors)
+    places = {node: position for position, node in enumerate(tree.body)}
+    module.setup = [(places[before[p]], node) for p, node in module.setup if before[p] in places]
 
 
 def settle_names(tree: ast.Module, module: Module, names: set[str], errors: Diagnostics) -> None:
+    known = len(errors.found)
     module.brought = module.libraries.scoped & names
     for library in module.libraries.known:
         if library.settle is not None:
             with errors.within():
                 library.settle(tree, library.name in module.imported, module.brought)
-    errors.abort_if_errors()
+    if len(errors.found) > known:
+        drop_failed(tree, module, errors)
+        names &= {alias.name for node in tree.body if isinstance(node, ast.ImportFrom) for alias in node.names}
+        settle_names(tree, module, names, errors)
 
 
 def first_statement(tree: ast.Module, skipped: Callable[[ast.stmt], bool]) -> int:
@@ -540,11 +509,12 @@ def validate_new_type(name: str, call: ast.Call, module: Module) -> None:
     module.new_types[name] = call
 
 
-def validate_type_names(module: Module) -> None:
+def validate_type_names(module: Module, errors: Diagnostics) -> None:
     taken = module.definitions() | set(module.constants) | set(module.bases())
     for name, value in {**module.aliases, **module.new_types}.items():
         if name in taken:
-            raise already_named(value, name, "type")
+            errors.record(already_named(value, name, "type"))
+            forget_names((module.aliases, module.new_types), {name})
 
 
 def calls_type_var(value: ast.expr) -> bool:
@@ -714,9 +684,16 @@ def missing_import(node: ast.AST, module: str, name: str) -> CompileError:
     return error_at(node, Code.MISSING_IMPORT, f"`{name}` is used without an import", import_fix(module, name))
 
 
-def validate_imported_names(tree: ast.Module, names: set[str], module: Module) -> None:
-    used = [n for n in walk(tree) if isinstance(n, ast.Name) and n.id in module.libraries.homes]
-    spelled = [*annotations(tree), *module.aliases.values(), *module.new_types.values(), *module.markers.erased, *used]
+def written_in(stmt: ast.stmt, part: ast.expr) -> bool:
+    decorators = [d.lineno for d in getattr(stmt, "decorator_list", [])]
+    first, last = min([stmt.lineno, *decorators]), stmt.end_lineno or stmt.lineno
+    return first <= part.lineno <= last and getattr(stmt, "file", None) == getattr(part, "file", None)
+
+
+def validate_imported_names(stmt: ast.stmt, names: set[str], module: Module) -> None:
+    used = [n for n in walk(stmt) if isinstance(n, ast.Name) and n.id in module.libraries.homes]
+    apart = [*module.aliases.values(), *module.new_types.values(), *module.markers.erased]
+    spelled = [*annotations(stmt), *(part for part in apart if written_in(stmt, part)), *used]
     check_imported_names(spelled, names, module.libraries.homes)
 
 
@@ -725,10 +702,6 @@ def check_imported_names(spelled: list[ast.expr], names: set[str], given: Mappin
     for part in (n for e in spelled for n in walk(e)):
         if isinstance(part, ast.Name) and part.id in homes and part.id not in names:
             raise missing_import(part, homes[part.id], part.id)
-
-
-def validate_context_imports(module: Module, names: set[str]) -> None:
-    check_context_imports(module.funcs, names)
 
 
 def check_context_imports(funcs: list[ast.FunctionDef], names: set[str]) -> None:
@@ -750,24 +723,18 @@ def eager_annotations(node: ast.stmt) -> list[ast.expr]:
     return [node.annotation] if isinstance(node, ast.AnnAssign) else []
 
 
-def validate_annotation_order(tree: ast.Module) -> None:
+def validate_annotation_order(tree: ast.Module, errors: Diagnostics, file: int | None = None) -> None:
     later = {node.name for node in tree.body if isinstance(node, ast.ClassDef)}
     for node in tree.body:
-        library = node.lineno < 1
-        for part in (n for e in eager_annotations(node) for n in walk(e)):
-            if named(part, later) and not library:
-                fix = future_fix()
-                raise error_at(
-                    part,
-                    Code.FORWARD_REFERENCE,
-                    f"`{part.id}` is not defined yet where CPython evaluates this annotation",
-                    fix,
-                )
+        parts = [] if node.lineno < 1 else [n for e in eager_annotations(node) for n in walk(e)]
+        for part in [part for part in parts if named(part, later)][:1]:
+            message = f"`{part.id}` is not defined yet where CPython evaluates this annotation"
+            errors.record(error_at(part, Code.FORWARD_REFERENCE, message, future_fix()), file=file)
         if isinstance(node, ast.ClassDef):
             later.discard(node.name)
 
 
-def validate_text(tree: ast.Module) -> None:
+def validate_text(tree: ast.stmt) -> None:
     for node in walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and not utf8(node.value):
             raise error_at(node, Code.INVALID_SYNTAX, "a string cannot hold a lone surrogate; strings are UTF-8")
@@ -903,11 +870,11 @@ def caught(handler: ast.ExceptHandler) -> list[str]:
     return plain_names(names)
 
 
-def validate_exception_names(module: Module) -> None:
+def validate_exception_names(module: Module, errors: Diagnostics) -> None:
     taken = module.definitions() | set(module.constants) | set(module.values)
     for node in module.exceptions:
         if node.name in taken:
-            raise already_named(node, node.name, "exception")
+            errors.record(already_named(node, node.name, "exception"))
 
 
 def raised(s: ast.Raise) -> tuple[str, ast.expr | None]:

@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, error_at, help_only
+from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.syntax.astutil import (
     assigned_name,
     dotted_name,
@@ -66,12 +66,13 @@ class FuncRef:
 class Node:
     kind: str
     real: object
-    root: int
+    root: argparse.ArgumentParser
 
 
 @dataclass
 class Collected:
     roots: list[argparse.ArgumentParser] = field(default_factory=list)
+    makers: dict[int, ast.stmt] = field(default_factory=dict)
     types: dict[int, TypeSpec] = field(default_factory=dict)
     envs: dict[int, dict[str, Node]] = field(default_factory=dict)
     factories: dict[str, Node] = field(default_factory=dict)
@@ -132,8 +133,10 @@ def real_type(spec: TypeSpec) -> object:
 
 
 class Collector:
-    def __init__(self, tree: ast.Module) -> None:
+    def __init__(self, tree: ast.Module, errors: Diagnostics) -> None:
         self.tree = tree
+        self.errors = errors
+        self.maker: ast.stmt = ast.Pass()
         self.functions = members(tree)
         self.constants = module_constants(tree)
         self.found = Collected()
@@ -236,8 +239,9 @@ class Collector:
         kwargs.update(PLAIN)
         real = attempt(call, lambda: argparse.ArgumentParser(**kwargs))  # type: ignore
         self.found.roots.append(real)
+        self.found.makers[id(real)] = self.maker
         self.found.sites[id(real)] = call
-        return Node("parser", real, len(self.found.roots) - 1)
+        return Node("parser", real, real)
 
     def add_argument(self, base: Node, call: ast.Call) -> None:
         names = self.names(call, "add_argument")
@@ -349,6 +353,7 @@ class Collector:
         return [stmt for stmt in body if not self.setup(stmt, env, factory)]
 
     def function(self, function: Function) -> None:
+        self.maker = function
         env: dict[str, Node] = {}
         body = own_statements(function)
         kept = self.scan(body, env, function)
@@ -363,17 +368,28 @@ class Collector:
     def builds(self, function: Function) -> bool:
         return any(isinstance(n, ast.Call) and is_argparse(n.func, "ArgumentParser") for n in walk(function))
 
+    def functions_in(self, functions: list[Function]) -> None:
+        for function in functions:
+            with self.errors.within():
+                self.function(function)
+
+    def module(self, functions: list[Function]) -> None:
+        env: dict[str, Node] = {}
+        body: list[ast.stmt] = []
+        for stmt in self.tree.body:
+            self.maker, taken = stmt, False
+            with self.errors.within():
+                taken = stmt not in functions and self.setup(stmt, env, None)
+            body += [] if taken else [stmt]
+        self.tree.body = body
+        self.found.envs[id(self.tree)] = env
+
     def collect(self) -> Collected:
         functions = list(functions_by_name(self.tree.body).values())
         building = [f for f in functions if self.builds(f)]
-        for function in building:
-            self.function(function)
-        env: dict[str, Node] = {}
-        self.tree.body = [s for s in self.tree.body if s in functions or not self.setup(s, env, None)]
-        self.found.envs[id(self.tree)] = env
-        for function in functions:
-            if function not in building:
-                self.function(function)
+        self.functions_in(building)
+        self.module(functions)
+        self.functions_in([f for f in functions if f not in building])
         removed = {id(f) for f in self.found.removed}
         self.tree.body = [s for s in self.tree.body if id(s) not in removed]
         return self.found

@@ -33,7 +33,7 @@ from typethon.middle.program import (
 from typethon.middle.types import ClassT, DynT, Exceptions, FnT, Kind, Mode, NamedT, OptT, ParamT, Type, UnionT
 from typethon.resolve.resolve import Resolved
 from typethon.typeck.choices import Choices, tables_of
-from typethon.validate.syntax import Module
+from typethon.validate.module import Module
 
 Narrowed = dict[str, Type]
 Pair = tuple[str, str]

@@ -9,7 +9,16 @@ from typethon.libraries.asyncio.stream_forms import STREAM_CALLS, StreamForms
 from typethon.libraries.asyncio.stream_prelude import CLASSES, SERVERS, STREAM_NAMES, STREAMS, WAITING
 from typethon.libraries.asyncio.stream_prelude import IMPORTS as STREAM_IMPORTS
 from typethon.middle.natives import built
-from typethon.syntax.astutil import after_imports, called, is_none, named, placed, sole_arg, sole_argument
+from typethon.syntax.astutil import (
+    after_imports,
+    anchor_of,
+    called,
+    is_none,
+    named,
+    placed,
+    sole_arg,
+    sole_argument,
+)
 from typethon.syntax.import_forms import defined_names, defining_statement, unfold_imports
 from typethon.syntax.walk import Transformer
 
@@ -101,16 +110,16 @@ def check_names(tree: ast.Module, errors: Diagnostics) -> None:
 
 
 def collect_sync(tree: ast.Module, errors: Diagnostics) -> bool:
-    unfold_imports(tree, MODULE, (*RENAMED, *CALLS))
+    unfold_imports(tree, MODULE, (*RENAMED, *CALLS), errors)
     rewriter = Rewriter(tree, errors)
     rewriter.visit(tree)
     if not rewriter.used:
         return False
     check_names(tree, errors)
     errors.shown |= {made: f"{MODULE}.{name}" for name, made in SHOWN.items()}
-    errors.abort_if_errors()
+    errors.settle(tree)
     at = after_imports(tree.body)
-    anchor = tree.body[at] if at < len(tree.body) else tree.body[0]
+    anchor = anchor_of(tree.body[at:] or tree.body)
     tree.body[at:at] = built(sources(rewriter.used), anchor)
     return True
 

@@ -28,7 +28,7 @@ from typethon.syntax.astutil import (
     string_literal,
     type_names,
 )
-from typethon.syntax.walk import Transformer, copied, walk
+from typethon.syntax.walk import Transformer, copied, visit_items, walk
 
 STATEMENTS = ("add", "delete", "refresh", "add_all")
 SESSION_METHODS = ("commit", "rollback", "close", "flush", "get", "exec", *STATEMENTS)
@@ -223,7 +223,7 @@ class Sites(Transformer):
 
     def lower(self, tree: ast.Module) -> None:
         self.scopes.append(scope_for(self.ctx, [], tree.body, None))
-        self.visit(tree)
+        visit_items(tree, self.visit, self.errors)
 
     def function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.AST:
         with self.errors.within(node):

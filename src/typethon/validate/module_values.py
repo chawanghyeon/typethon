@@ -2,7 +2,7 @@ import ast
 from collections.abc import Container
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, error_at, help_only
+from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.middle.program import INIT
 from typethon.syntax.astutil import (
     assigned_value,
@@ -171,24 +171,22 @@ def late_default(func: ast.FunctionDef, values: dict[str, int], position: int) -
     return next((n for n in names if values.get(n.id, -1) >= position), None)
 
 
-def validate_order(tree: ast.Module, values: dict[str, ast.stmt], setup: list[tuple[int, ast.stmt]]) -> None:
+def validate_order(
+    tree: ast.Module, values: dict[str, ast.stmt], setup: list[tuple[int, ast.stmt]], errors: Diagnostics
+) -> None:
     defined = top_positions(tree)
     for position, node in setup:
         later = sorted(n for n in reached_names(node, tree) if defined.get(n, -1) >= position)
         built = constant(node)
         if later and built is None:
-            raise error_at(
-                node,
-                Code.FORWARD_REFERENCE,
-                f"`{later[0]}` is defined below this statement, but CPython runs it when the module loads",
-                help_only(f"define `{later[0]}` above it"),
-            )
+            message = f"`{later[0]}` is defined below this statement, but CPython runs it when the module loads"
+            errors.record(error_at(node, Code.FORWARD_REFERENCE, message, help_only(f"define `{later[0]}` above it")))
         if later and built is not None:
-            raise built_early(built[1].value, built[0], later[0])
+            errors.record(built_early(built[1].value, built[0], later[0]))
     positions = {name: defined[name] for name in values}
     for position, node in enumerate(tree.body):
         late = next(
             ((f, n) for f in functions_in(node) for n in [late_default(f, positions, position)] if n is not None), None
         )
         if late is not None:
-            raise built_early(late[1], late[0].name, late[1].id)
+            errors.record(built_early(late[1], late[0].name, late[1].id))

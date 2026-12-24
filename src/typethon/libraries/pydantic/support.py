@@ -12,6 +12,7 @@ from typethon.syntax.astutil import (
     insert_at,
     insert_located,
     relocated,
+    shared_at,
 )
 from typethon.syntax.walk import walk
 
@@ -52,24 +53,23 @@ def support_anchor(tree: ast.Module, decls: dict[str, ModelDecl], adapters: dict
 
 
 def add_support(tree: ast.Module, first: ast.stmt, used: set[str], kinds: list[ModelKind]) -> None:
-    at = tree.body.index(first)
+    at, anchor = tree.body.index(first), shared_at(first)
     made = ast.parse(VALIDATION_ERROR).body
-    tree.body[at:at] = [relocated(n, first) for n in [*made, *helper_functions(first)]]
+    tree.body[at:at] = [relocated(n, anchor) for n in [*made, *helper_functions(anchor)]]
     imports: list[ast.stmt] = [ast.ImportFrom(module, [ast.alias(name)], 0) for module, name in SUPPORT_IMPORTS]
     if "model_copy" in used:
         imports.append(ast.Import([ast.alias("copy")]))
     for kind in kinds:
-        tree.body[at:at] = support(kind.support, first)
+        tree.body[at:at] = support(kind.support, anchor)
         imports += [ast.Import([ast.alias(name)]) for name in kind.imports]
     start = insert_at(tree)
-    anchor = tree.body[start] if start < len(tree.body) else first
-    insert_located(tree, start, imports, anchor)
+    insert_located(tree, start, imports, shared_at(tree.body[start]))
 
 
 def add_secret(tree: ast.Module) -> None:
     start = insert_at(tree)
     if start < len(tree.body):
-        insert_located(tree, start, ast.parse(SECRET_STR).body, tree.body[start])
+        insert_located(tree, start, ast.parse(SECRET_STR).body, shared_at(tree.body[start]))
 
 
 def drop_annotated(tree: ast.Module) -> None:

@@ -911,22 +911,22 @@ def collect_web(
     unit.libraries = libraries
     if not finds_app(tree, unit):
         return None
+    errors.woven = True
     declare_security(tree, unit)
     if "annotations" not in unit.imports.names:
-        with errors.within():
-            validate_annotation_order(tree)
+        validate_annotation_order(tree, errors)
     expand_aliases(tree, unit)
     scanner = Scanner(unit, errors, renames or {})
     kept = scanner.run(tree)
-    errors.abort_if_errors()
+    errors.drop_failed()
     program = scanner.program(kept)
-    errors.abort_if_errors()
+    errors.drop_failed()
     with errors.within():
         lower_state(program)
-    errors.abort_if_errors()
+    errors.drop_failed()
     errors.shown.update(SHOWN | scanner.startup.names)
     errors.homes.update(dict.fromkeys(SHOWN.values(), "fastapi"))
     rewrite_program(program, errors)
     tree.body = lower_program(program, errors)
-    errors.abort_if_errors()
+    errors.drop_failed()
     return program.server

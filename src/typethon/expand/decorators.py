@@ -614,9 +614,11 @@ def expand_decorators(tree: ast.Module, errors: Diagnostics, marks: Mapping[str,
     expander = Expander(tree, errors, marks)
     if any(isinstance(s, ast.FunctionDef | ast.AsyncFunctionDef) and expander.expandable(s) for s in walk_defs(tree)):
         expander.module()
+    known = len(errors.found)
+    for problem in expander.problems:
+        errors.record(problem)
+    errors.settle_after(known, tree)
     expander.finish()
-    if expander.problems:
-        raise CompileError(*(d for p in expander.problems for d in p.diagnostics))
 
 
 def walk_defs(tree: ast.Module) -> list[ast.stmt]:

@@ -444,12 +444,13 @@ def helpers(node: ast.ClassDef, lowered: Lowered, wanted: set[str]) -> list[ast.
 
 
 def lower_enums(tree: ast.Module, errors: Diagnostics) -> None:
-    lowered: dict[str, Lowered] = {}
+    known, lowered = len(errors.found), dict[str, Lowered]()
     for node in tree.body:
-        if isinstance(node, ast.ClassDef) and candidate(node):
-            made = lower_enum(node, errors)
-            if made is not None:
+        with errors.within():
+            made = lower_enum(node, errors) if isinstance(node, ast.ClassDef) and candidate(node) else None
+            if isinstance(node, ast.ClassDef) and made is not None:
                 lowered[node.name] = made
+    errors.settle_after(known, tree)
     if not lowered:
         return
     uses = Uses({name: made.info for name, made in lowered.items()})

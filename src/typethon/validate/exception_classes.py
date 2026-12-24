@@ -3,7 +3,7 @@ from collections.abc import Container, Iterable
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.middle.special import ANY_ARGUMENTS, ARGS_FORM, ARGS_HIDDEN, ARGS_TEXT
 from typethon.syntax.astutil import decorated_by, impure, is_docstring, loaded, named, placed, string_literal
 from typethon.syntax.walk import Transformer, copied, walk
@@ -226,13 +226,16 @@ def bare_initializer(node: ast.ClassDef, hidden: tuple[str, ...]) -> ast.Functio
     return made
 
 
-def lower_exception_classes(tree: ast.Module, known: Iterable[str], executable: bool) -> Thrown:
+def lower_exception_classes(tree: ast.Module, known: Iterable[str], executable: bool, errors: Diagnostics) -> Thrown:
     spelled, thrown = annotated_names(tree), Thrown(hidden=(ARGS_TEXT,) if executable else ARGS_HIDDEN)
     for name, node in exception_bases(tree, known).items():
         base = node.bases[0]
         assert isinstance(base, ast.Name)
         if base.id in thrown.bases or name in spelled or not all(map(is_plain, node.body)):
-            thrown.declare(node, base.id)
-    if thrown.bases:
-        Constructed(thrown, reading_methods(tree)).visit(tree)
+            with errors.within():
+                thrown.declare(node, base.id)
+    constructed = Constructed(thrown, reading_methods(tree))
+    for stmt in tree.body if thrown.bases else []:
+        with errors.within():
+            constructed.visit(stmt)
     return thrown

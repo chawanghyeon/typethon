@@ -940,6 +940,7 @@ containers = ["typethon.validate"]
 layers = [
     "function_rules",
     "syntax",
+    "module",
     "generator_types",
     "entry_guard",
     "exception_classes",

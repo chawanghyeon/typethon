@@ -105,13 +105,13 @@ def one_module_each(stmt: ast.stmt) -> list[ast.stmt]:
 def expand_module_names(tree: ast.Module, errors: Diagnostics, libraries: Libraries) -> None:
     tree.body = [part for stmt in tree.body for part in one_module_each(stmt)]
     for module, names in {**CORE_MODULES, **libraries.written_out}.items():
-        unfold_imports(tree, module, names)
+        unfold_imports(tree, module, names, errors)
     imports = Imports(tree, libraries)
     if not imports.modules and not imports.aliases:
         return
     reads = Reads(imports, errors)
     reads.visit(tree)
-    errors.abort_if_errors()
+    errors.settle(tree)
     wanted = [m for m in reads.needed if not imports.gives(m)]
     body: list[ast.stmt] = []
     for stmt in tree.body:

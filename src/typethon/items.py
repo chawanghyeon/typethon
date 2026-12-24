@@ -1,13 +1,15 @@
 import ast
-import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import FILE_START, Diagnostic
+from typethon.diagnostics.errors import FILE_START, Diagnostic, Diagnostics, Span, StartOver
 from typethon.syntax.astutil import (
     assigned_value,
     called_name,
     defines,
+    identifiers,
+    is_shared,
     method_call,
     plain_names,
     read_names,
@@ -15,12 +17,13 @@ from typethon.syntax.astutil import (
     string_literal,
 )
 from typethon.syntax.imports import imported_by
+from typethon.syntax.scopes import bound_names
 from typethon.syntax.walk import walk
 from typethon.validate.exports import declares_exports
 from typethon.validate.syntax import annotations, is_main_guard
 
-IDENTIFIER = re.compile(r"[A-Za-z_]\w*")
 WEB_OBJECTS = {"FastAPI", "APIRouter"}
+Key = tuple[Code, str, Span]
 
 
 @dataclass(frozen=True)
@@ -33,9 +36,13 @@ class Item:
     kept: bool
     web: bool
     binds: bool
+    imports: bool
+
+    def spans(self, line: int, file: int | None) -> bool:
+        return file == self.file and self.first <= line <= self.last
 
     def holds(self, d: Diagnostic) -> bool:
-        return d.span.file == self.file and self.first <= d.span.line <= self.last
+        return self.spans(d.span.line, d.span.file)
 
 
 def targets_of(node: ast.stmt) -> list[ast.expr]:
@@ -52,12 +59,16 @@ def defined_by(node: ast.stmt) -> set[str]:
 
 def tokens(nodes: list[ast.expr]) -> set[str]:
     texts = [string_literal(n) for e in nodes for n in walk(e) if isinstance(n, ast.expr)]
-    return {token for text in texts if text is not None for token in IDENTIFIER.findall(text)}
+    return {token for text in texts if text is not None for token in identifiers(text)}
 
 
 def mentioned_by(node: ast.stmt) -> set[str]:
     listed = [node.value] if isinstance(node, ast.Assign | ast.AnnAssign) and declares_exports(node) else []
     return read_names(node) | tokens([*annotations(node), *(e for e in listed if e is not None)])
+
+
+def free_names(node: ast.stmt) -> set[str]:
+    return mentioned_by(node) - bound_names(node)
 
 
 def makes_web_object(node: ast.stmt) -> bool:
@@ -80,7 +91,12 @@ def item_of(node: ast.stmt) -> Item:
         is_main_guard(node) or future or web,
         web,
         isinstance(node, ast.Import | ast.ImportFrom | ast.Assign | ast.AnnAssign),
+        isinstance(node, ast.Import | ast.ImportFrom),
     )
+
+
+def key_of(d: Diagnostic) -> Key:
+    return d.code, d.message, d.span
 
 
 def writes_type(d: Diagnostic) -> bool:
@@ -88,8 +104,12 @@ def writes_type(d: Diagnostic) -> bool:
 
 
 class Items:
-    def __init__(self, tree: ast.Module) -> None:
+    def __init__(self, tree: ast.Module, errors: Diagnostics) -> None:
         self.items = [item_of(node) for node in tree.body]
+        self.errors = errors
+        self.dropped: set[int] = set()
+        self.known: set[Key] = set()
+        self.lost: set[str] = set()
 
     def owner(self, d: Diagnostic) -> int | None:
         if d.span == FILE_START:
@@ -99,25 +119,39 @@ class Items:
                 return None if item.kept else i
         return None
 
-    def follow_ups(self, found: list[Diagnostic], dropped: set[int]) -> list[Diagnostic]:
-        gone = self.gone(dropped)
-        said = {name for i in dropped for name in self.items[i].mentions}
+    def silences(self, d: Diagnostic) -> bool:
+        return bool(self.dropped) and self.owner(d) in self.dropped
+
+    def follow_ups(self, found: list[Diagnostic]) -> list[Diagnostic]:
+        gone = self.gone(self.dropped)
+        said = {name for i in self.dropped for name in self.items[i].mentions}
         webs = [item for item in self.items if item.web and (item.mentions & gone or item.defines & said)]
         owners = {self.owner(d) for d in found}
         failed = {i for i in owners if i is not None and self.items[i].binds}
         users = [self.items[i] for i in self.users_of(self.defined(failed), failed)]
         return [d for d in found if not writes_type(d) and any(item.holds(d) for item in [*webs, *users])]
 
+    def forget_follow_ups(self) -> None:
+        self.errors.forget(self.follow_ups(self.errors.localized()))
+
+    def drop_failed(self) -> None:
+        errors = self.errors
+        if all(key_of(d) in self.known for d in errors.found):
+            return
+        self.forget_follow_ups()
+        found = [errors.outside_library(d) for d in errors.found if key_of(d) not in self.known]
+        owners = {self.owner(d) for d in found}
+        if None in owners or owners <= self.dropped:
+            raise errors.failure()
+        named = {i for i, item in enumerate(self.items) if item.defines and item.defines <= errors.refused}
+        self.dropped = self.closure(self.dropped | named | {i for i in owners if i is not None})
+        self.known = {key_of(d) for d in errors.found}
+        errors.gone = self.gone(self.dropped)
+        if errors.woven:
+            raise StartOver
+
     def users_of(self, names: set[str], beside: set[int]) -> list[int]:
         return [i for i, item in enumerate(self.items) if i not in beside and item.mentions & names]
-
-    def doomed(self, found: list[Diagnostic], dropped: set[int], refused: set[str]) -> set[int] | None:
-        owners = [self.owner(d) for d in found]
-        if not owners or None in owners:
-            return None
-        named = {i for i, item in enumerate(self.items) if item.defines and item.defines <= refused}
-        grown = self.closure(dropped | named | {i for i in owners if i is not None})
-        return grown if grown != dropped else None
 
     def gone(self, dropped: set[int]) -> set[str]:
         alive = set().union(*(item.defines for i, item in enumerate(self.items) if i not in dropped))
@@ -133,3 +167,46 @@ class Items:
             if not users:
                 return dropped
             dropped = dropped | users
+
+    def homes(self, node: ast.stmt) -> set[int]:
+        file = getattr(node, "file", None)
+        return {i for i, item in enumerate(self.items) if item.spans(node.lineno, file)}
+
+    def written(self, node: ast.stmt) -> set[int]:
+        own = defined_by(node)
+        return set() if is_shared(node) else {i for i in self.homes(node) if own <= self.items[i].defines}
+
+    def is_kept(self, node: ast.stmt) -> bool:
+        library = not self.homes(node) and not is_shared(node)
+        return library or any(self.items[i].kept for i in self.written(node))
+
+    def failed(self, node: ast.stmt) -> bool:
+        written, homes = self.written(node), self.homes(node)
+        if not written and (is_shared(node) or any(self.items[i].imports for i in homes)):
+            return False
+        found = written or homes
+        return bool(found) and found <= self.dropped
+
+    def users_among(self, nodes: list[ast.stmt]) -> list[ast.stmt]:
+        lost = self.lost | self.gone({i for i in self.dropped if not self.items[i].imports})
+        return [
+            node
+            for node in nodes
+            if free_names(node) & (self.lost if self.written(node) else lost) and not self.is_kept(node)
+        ]
+
+    def rest(self, nodes: Sequence[ast.stmt]) -> list[ast.stmt]:
+        self.lost = set()
+        return self.survivors(nodes)
+
+    def survivors(self, nodes: Sequence[ast.stmt]) -> list[ast.stmt]:
+        left = list(nodes)
+        while self.dropped:
+            failed = {node for node in left if self.failed(node)} or set(self.users_among(left))
+            if not failed:
+                break
+            self.lost |= {name for node in failed if not self.written(node) for name in defined_by(node)}
+            self.dropped = self.closure(self.dropped.union(*map(self.written, failed)))
+            self.errors.gone = self.gone(self.dropped)
+            left = [node for node in left if node not in failed]
+        return left

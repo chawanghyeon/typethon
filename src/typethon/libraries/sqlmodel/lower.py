@@ -11,6 +11,7 @@ from typethon.syntax.astutil import (
     annotated_fields,
     bool_literal,
     called_name,
+    classes_in,
     imports_from,
     named,
     placed,
@@ -165,9 +166,18 @@ def lower_classes(tree: ast.Module, errors: Diagnostics) -> tuple[dict[str, Info
         if isinstance(node, ast.ClassDef) and is_model(node, infos):
             with errors.within(node):
                 lower_class(node, infos, tables)
-    with errors.within():
-        ordered(tables)
     return infos, tables
+
+
+def without_cycles(tree: ast.Module, tables: dict[str, Table], errors: Diagnostics) -> dict[str, Table]:
+    left = {node.name: tables[node.name] for node in classes_in(tree.body, tables)}
+    known = len(errors.found)
+    with errors.within():
+        ordered(left)
+    if len(errors.found) == known:
+        return left
+    errors.settle(tree)
+    return without_cycles(tree, left, errors)
 
 
 def generated(tree: ast.Module, tables: dict[str, Table], anchor: ast.stmt) -> None:
@@ -189,19 +199,21 @@ def generated(tree: ast.Module, tables: dict[str, Table], anchor: ast.stmt) -> N
 
 def lower_sqlmodel(tree: ast.Module, errors: Diagnostics) -> None:
     found = sqlmodel_imports(tree, errors)
-    errors.abort_if_errors()
+    errors.settle(tree)
+    found = [node for node in found if node in tree.body]
     if not found:
         return
     anchor = found[0]
     swap_imports(tree, found)
     infos, tables = lower_classes(tree, errors)
-    errors.abort_if_errors()
-    sites = Sites(Context(tables, set(infos), session_aliases(tree)), errors)
+    errors.settle(tree)
+    tables = without_cycles(tree, tables, errors)
+    classes = {node.name for node in classes_in(tree.body, infos)}
+    sites = Sites(Context(tables, classes, session_aliases(tree)), errors)
     sites.lower(tree)
-    errors.abort_if_errors()
+    errors.settle(tree)
+    tables = without_cycles(tree, tables, errors)
     if sites.iterators:
         at = after_imports(tree.body)
         tree.body.insert(at, relocated(ast.ImportFrom("collections.abc", [ast.alias("Iterator")], 0), anchor))
-    with errors.within():
-        generated(tree, tables, anchor)
-    errors.abort_if_errors()
+    generated(tree, tables, anchor)

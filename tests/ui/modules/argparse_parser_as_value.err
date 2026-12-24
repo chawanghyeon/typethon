@@ -4,4 +4,10 @@ error[unsupported-syntax]: `argparse.ArgumentParser` is not supported here
 4 | def run(parser: argparse.ArgumentParser) -> None:
   |                 ^^^^^^^^^^^^^^^^^^^^^^^
 
-1 error
+error[unsupported-syntax]: `parser` is read when the program is compiled, so it is used only through its methods
+  --> argparse_parser_as_value.py:10:9
+   |
+10 |     run(parser)
+   |         ^^^^^^
+
+2 errors

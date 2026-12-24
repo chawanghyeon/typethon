@@ -359,7 +359,7 @@ def lower_json(tree: ast.Module, errors: Diagnostics, wanted: bool) -> None:
     if uses_module:
         tree.body = [n for n in tree.body if not is_json_import(n)]
         JsonCalls(errors).visit(tree)
-        errors.abort_if_errors()
+        errors.settle(tree)
     if not (wanted or uses_module or imports_any(tree)):
         return
     index = after_imports(tree.body)

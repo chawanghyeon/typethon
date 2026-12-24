@@ -6,21 +6,16 @@ from pathlib import Path
 
 import pytest
 from support import cache
-from support.native import PANIC, TIMEOUT, build_extension, run_as_module, run_importing, run_native
+from support.native import PANIC, TIMEOUT, build_extension, origin_of, run_as_module, run_importing, run_native
 
 from typethon import driver
 from typethon.cli import main
 from typethon.diagnostics.errors import CompileError, render_json, render_text
-from typethon.resolve.project import Origin
 
 PROJECTS = sorted((Path(__file__).parents[1] / "run" / "projects").glob("*/main.py"))
 EXTENSIONS = [p for p in PROJECTS if not p.parent.name.startswith("shared_")]
 REJECTED = sorted((Path(__file__).parents[1] / "ui" / "projects").glob("*/main.py"))
 GUARD = '\n\nif __name__ == "__main__":\n    main()\n'
-
-
-def origin_of(path: Path) -> Origin:
-    return Origin(path, path.resolve().parent, label=path.name, prefix=Path())
 
 
 def cpython_script(path: Path) -> subprocess.CompletedProcess[str]:

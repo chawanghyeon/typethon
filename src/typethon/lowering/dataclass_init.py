@@ -53,14 +53,13 @@ def ordered_fields(cls: ast.ClassDef) -> list[ast.AnnAssign]:
     return items
 
 
-def add_initializers(classes: list[ast.ClassDef]) -> None:
-    for cls in classes:
-        if class_options(cls) is None or initializer(cls) is not None:
-            continue
-        items = ordered_fields(cls)
-        infos = [field_info(item) for item in items]
-        if post_init(cls) is not None or any(info.kw_only or info.factory is not None for info in infos):
-            cls.body.append(generated_initializer(cls, items, infos))
+def add_initializer(cls: ast.ClassDef) -> None:
+    if class_options(cls) is None or initializer(cls) is not None:
+        return
+    items = ordered_fields(cls)
+    infos = [field_info(item) for item in items]
+    if post_init(cls) is not None or any(info.kw_only or info.factory is not None for info in infos):
+        cls.body.append(generated_initializer(cls, items, infos))
 
 
 def parameter_default(item: ast.AnnAssign, info: FieldInfo) -> ast.expr | None:
@@ -118,18 +117,17 @@ def ordering_source(cls: str, names: list[str]) -> str:
     return "\n".join(lines)
 
 
-def add_orderings(classes: list[ast.ClassDef]) -> None:
-    for cls in classes:
-        options = class_options(cls)
-        if options is None or not options.order:
-            continue
-        defined = members(cls)
-        clash = next((defined[name] for name, _ in ORDERINGS if name in defined), None)
-        if clash is not None:
-            raise error_at(
-                clash,
-                Code.INVALID_CLASS_DEFINITION,
-                f"`@dataclass(order=True)` writes `{clash.name}`, and CPython raises TypeError if the class defines it",
-            )
-        names = [field_name(item) for item in cls.body if is_field(item)]
-        cls.body += source_at(ordering_source(cls.name, names), cls)
+def add_orderings(cls: ast.ClassDef) -> None:
+    options = class_options(cls)
+    if options is None or not options.order:
+        return
+    defined = members(cls)
+    clash = next((defined[name] for name, _ in ORDERINGS if name in defined), None)
+    if clash is not None:
+        raise error_at(
+            clash,
+            Code.INVALID_CLASS_DEFINITION,
+            f"`@dataclass(order=True)` writes `{clash.name}`, and CPython raises TypeError if the class defines it",
+        )
+    names = [field_name(item) for item in cls.body if is_field(item)]
+    cls.body += source_at(ordering_source(cls.name, names), cls)

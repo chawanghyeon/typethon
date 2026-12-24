@@ -1,6 +1,7 @@
 import ast
 from collections.abc import Generator
 from contextlib import contextmanager
+from dataclasses import replace
 
 from typethon.diagnostics.errors import Diagnostics
 from typethon.libraries.argparse.collect import CONSUMERS, FORMATTERS, Collected, Collector, Function, Node, fail
@@ -25,7 +26,7 @@ from typethon.syntax.astutil import (
 )
 from typethon.syntax.import_forms import imports_module, unfold_imports
 from typethon.syntax.scopes import bound_in, parameter_names
-from typethon.syntax.walk import Transformer, walk
+from typethon.syntax.walk import Transformer, visit_items, walk
 
 MEMBERS = ("ArgumentParser", "ArgumentTypeError", "Namespace", "BooleanOptionalAction", "SUPPRESS", "OPTIONAL")
 MEMBERS += ("ZERO_OR_MORE", "ONE_OR_MORE", *FORMATTERS)
@@ -86,17 +87,21 @@ class Consumers(Transformer):
         self.scopes.append((env, (stored | params) - set(env)))
         fields = self.generated.strict.get(("", node.name), {})
         first = [a.arg for a in [*node.args.posonlyargs, *node.args.args][:1]]
-        with self.holding([(name, fields) for name in first]):
-            self.generic_visit(node)
-        self.scopes.pop()
+        try:
+            with self.holding([(name, fields) for name in first]):
+                self.generic_visit(node)
+        finally:
+            self.scopes.pop()
         return node
 
     @contextmanager
     def holding(self, held: Held) -> Generator[None]:
         count = len(self.held)
         self.held += held
-        yield
-        del self.held[count:]
+        try:
+            yield
+        finally:
+            del self.held[count:]
 
     def block(self, body: list[ast.stmt], held: Held) -> None:
         with self.holding(held):
@@ -178,11 +183,11 @@ class Consumers(Transformer):
         index = self.generated.indices[id(owner.real)]
         number = placed(ast.Constant(index), node)
         if name == "parse_args":
-            if owner.real is not self.found.roots[owner.root]:
+            if owner.real is not owner.root:
                 raise fail(node, "`parse_args` of a subcommand's parser is not supported; parse the whole command line")
             given = self.arguments(node, ("args",), "parse_args")
             argv = given[0] if given else placed(ast.parse(ARGV, mode="eval").body, node)
-            return called(self.generated.parses[owner.root], [argv], node)
+            return called(self.generated.parses[self.found.roots.index(owner.root)], [argv], node)
         if name == "error":
             return called("_argp_user_error", [number, *self.arguments(node, ("message",), "error")], node)
         if name == "exit":
@@ -266,19 +271,33 @@ def without_argparse(tree: ast.Module) -> None:
     tree.body = body
 
 
+def drop_parsers(tree: ast.Module, found: Collected, errors: Diagnostics) -> None:
+    errors.settle(tree)
+    found.roots = [r for r in found.roots if errors.survivors([found.makers[id(r)]])]
+
+
+def check_parsers(tree: ast.Module, found: Collected, errors: Diagnostics) -> None:
+    drop_parsers(tree, found, errors)
+    for root in found.roots:
+        with errors.within():
+            generate(replace(found, roots=[root]), set())
+    drop_parsers(tree, found, errors)
+    first = found.roots[:1]
+    for root in found.roots[1:]:
+        with errors.within():
+            generate(replace(found, roots=[*first, root]), set())
+    drop_parsers(tree, found, errors)
+
+
 def lower_argparse(tree: ast.Module, errors: Diagnostics) -> None:
     if not imports_module(tree, "argparse"):
         return
-    with errors.within():
-        rewrite(tree)
-    errors.abort_if_errors()
-
-
-def rewrite(tree: ast.Module) -> None:
-    unfold_imports(tree, "argparse", MEMBERS)
-    found = Collector(tree).collect()
+    unfold_imports(tree, "argparse", MEMBERS, errors)
+    found = Collector(tree, errors).collect()
+    check_parsers(tree, found, errors)
     generated = generate(found, names_in(tree))
-    Consumers(tree, found, generated).visit(tree)
+    visit_items(tree, Consumers(tree, found, generated).visit, errors)
+    errors.settle(tree)
     without_argparse(tree)
     anchor = anchor_of(tree.body)
     wanted = ["sys", *(["os"] if generated.uses_prog else [])]

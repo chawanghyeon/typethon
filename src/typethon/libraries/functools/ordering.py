@@ -1,10 +1,11 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.libraries.dataclasses.functions import decorated
 from typethon.syntax.astutil import named, source_at
 from typethon.syntax.import_forms import unfold_imports
+from typethon.syntax.walk import check_items
 from typethon.validate.class_shape import members
 
 WRITTEN = {
@@ -22,7 +23,9 @@ def orders(d: ast.expr) -> bool:
     return isinstance(d, ast.Attribute) and d.attr == NAME and named(d.value, (MODULE,))
 
 
-def complete(node: ast.ClassDef) -> None:
+def complete(node: ast.stmt) -> None:
+    if not isinstance(node, ast.ClassDef) or not any(map(orders, node.decorator_list)):
+        return
     node.decorator_list = [d for d in node.decorator_list if not orders(d)]
     defined = members(node)
     if "__lt__" not in defined:
@@ -44,8 +47,6 @@ def complete(node: ast.ClassDef) -> None:
             node.body += source_at(f'def {name}(self, other: "{node.name}") -> bool:\n    {body}', node)
 
 
-def lower_total_ordering(tree: ast.Module) -> None:
-    unfold_imports(tree, MODULE, (NAME,))
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef) and any(map(orders, node.decorator_list)):
-            complete(node)
+def lower_total_ordering(tree: ast.Module, errors: Diagnostics) -> None:
+    unfold_imports(tree, MODULE, (NAME,), errors)
+    check_items(tree, complete, errors)

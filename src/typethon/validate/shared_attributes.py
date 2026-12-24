@@ -108,7 +108,7 @@ def insert_values(tree: ast.Module, classes: dict[str, dict[str, ast.stmt]], sha
     tree.body = body
 
 
-def share_assigned_attributes(tree: ast.Module) -> Shared:
+def share_assigned_attributes(tree: ast.Module, errors: Diagnostics) -> Shared:
     classes = changeable_attributes(tree)
     if not any(classes.values()):
         return {}
@@ -121,7 +121,7 @@ def share_assigned_attributes(tree: ast.Module) -> Shared:
     for scope, receiver in scopes:
         for node, owner, by_receiver in assigned_through(scope, receiver, classes):
             if by_receiver and has_subclass(tree, owner):
-                raise reject_receiver(node, owner, receiver)
+                errors.record(reject_receiver(node, owner, receiver))
             var = shared.setdefault((owner, node.attr), untaken(f"{owner}__{node.attr}", taken))
             names[id(node)] = var
             if var not in declared.setdefault(id(scope), []):
@@ -135,10 +135,7 @@ def share_assigned_attributes(tree: ast.Module) -> Shared:
 
 
 def settle_classes(tree: ast.Module, errors: Diagnostics) -> Shared:
-    shared: Shared = {}
-    with errors.within():
-        hoist_nested_classes(tree, errors)
-    with errors.within():
-        shared = share_assigned_attributes(tree)
+    hoist_nested_classes(tree, errors)
+    shared = share_assigned_attributes(tree, errors)
     errors.shown |= {name: f"{owner}.{attr}" for (owner, attr), name in shared.items()}
     return shared

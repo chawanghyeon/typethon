@@ -1,0 +1,38 @@
+error[invalid-assignment]: cannot assign str to `LIMIT` of type int
+ --> items_failing_in_each_stage.py:7:14
+  |
+7 | LIMIT: int = "ten"
+  |              ^^^^^
+
+error[invalid-class-definition]: `@total_ordering` completes the comparisons from the `__lt__` of the class
+  --> items_failing_in_each_stage.py:11:1
+   |
+11 | class Version:
+   | ^^^^^^^^^^^^^^
+   = help: define `__lt__` in `Version`
+
+error[invalid-class-definition]: the value of a member is an int or float that fits 64 bits, a str or a bool, or a tuple of them
+  --> items_failing_in_each_stage.py:18:12
+   |
+18 |     HIGH = [2]
+   |            ^^^
+
+error[invalid-type-form]: unknown type `Missing`
+  --> items_failing_in_each_stage.py:23:8
+   |
+23 |     x: Missing
+   |        ^^^^^^^
+
+error[unsupported-syntax]: typethon has `json.dumps` and `json.loads`, not `json.JSONEncoder`
+  --> items_failing_in_each_stage.py:31:12
+   |
+31 |     return json.JSONEncoder().encode(1)
+   |            ^^^^^^^^^^^^^^^^
+
+error[invalid-return-type]: `typed` must return int, got str
+  --> items_failing_in_each_stage.py:47:5
+   |
+47 |     return "a"
+   |     ^^^^^^^^^^
+
+6 errors

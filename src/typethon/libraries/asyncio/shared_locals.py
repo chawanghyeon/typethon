@@ -12,6 +12,7 @@ from typethon.middle.types import immutable
 from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import (
     after_imports,
+    anchor_of,
     assigning,
     called,
     called_name,
@@ -523,7 +524,7 @@ class Sharing:
     def declare(self) -> None:
         body = self.tree.body
         at = after_imports(body)
-        anchor = body[at] if at < len(body) else body[0]
+        anchor = anchor_of(body[at:] or body)
         if not imports_own(body):
             body[at:at] = built("from typethon import own\n", anchor)
         end = len(body) - 1 if body and entry_guard(body[-1]) else len(body)

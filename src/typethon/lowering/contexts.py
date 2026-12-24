@@ -3,7 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, error_at, help_only
+from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.lowering.unpacking import assigned
 from typethon.middle.special import RETURNS_SELF
 from typethon.middle.types import CATCH_ALL
@@ -33,7 +33,7 @@ from typethon.syntax.walk import Transformer, children, copied, walk
 from typethon.validate.class_shape import CANCELLED_EXIT, is_async_context_manager, is_context_manager
 from typethon.validate.function_rules import declare_global, declared_global
 from typethon.validate.generator_types import yields
-from typethon.validate.syntax import Module
+from typethon.validate.module import Module
 
 FAILED = "$failed"
 ENTERS = {False: "__enter__", True: "__aenter__"}
@@ -178,22 +178,21 @@ def lower_exit(method: Method) -> None:
     method.returns = placed(ast.Constant(None), method.returns)
 
 
-def collect_classes(module: Module, managers: Managers) -> None:
-    for cls in module.classes:
-        methods = functions_by_name(cls.body)
-        for asynchronous in (False, True):
-            enter, leave = methods.get(ENTERS[asynchronous]), methods.get(EXITS[asynchronous])
-            if enter is None and leave is None:
-                continue
-            if enter is None or leave is None:
-                raise error_at(
-                    enter or leave or cls,
-                    Code.INVALID_CLASS_DEFINITION,
-                    f"`{cls.name}` defines `{ENTERS[asynchronous]}` or `{EXITS[asynchronous]}` without the other",
-                )
-            cancels = asynchronous and CANCELLED_EXIT in methods
-            managers.classes[asynchronous][cls.name] = ClassManager(lower_enter(enter, cls.name), cancels)
-            lower_exit(leave)
+def collect_class(cls: ast.ClassDef, managers: Managers) -> None:
+    methods = functions_by_name(cls.body)
+    for asynchronous in (False, True):
+        enter, leave = methods.get(ENTERS[asynchronous]), methods.get(EXITS[asynchronous])
+        if enter is None and leave is None:
+            continue
+        if enter is None or leave is None:
+            raise error_at(
+                enter or leave or cls,
+                Code.INVALID_CLASS_DEFINITION,
+                f"`{cls.name}` defines `{ENTERS[asynchronous]}` or `{EXITS[asynchronous]}` without the other",
+            )
+        cancels = asynchronous and CANCELLED_EXIT in methods
+        managers.classes[asynchronous][cls.name] = ClassManager(lower_enter(enter, cls.name), cancels)
+        lower_exit(leave)
 
 
 def yield_statement(func: ast.FunctionDef, decorator: str = "contextmanager") -> ast.Expr:
@@ -274,33 +273,42 @@ def checked_async_manager(func: ast.FunctionDef) -> ast.FunctionDef:
     return func
 
 
-def collect_aiter(module: Module) -> None:
+def collect_aiter(cls: ast.ClassDef) -> None:
+    for method in [m for m in cls.body if isinstance(m, ast.FunctionDef) and m.name == "__aiter__"]:
+        plain = len(method.args.args) == 1 and not is_coroutine(method) and not yields(method)
+        if not (plain and method.returns is not None and named(unquoted(method.returns), ("Self", cls.name))):
+            raise error_at(
+                method,
+                Code.INVALID_CLASS_DEFINITION,
+                f"`__aiter__` of `{cls.name}` takes only `self` and returns `Self`, which `async for` loops over",
+                help_only("write `def __aiter__(self) -> Self:` and `return self`"),
+            )
+        cls.body.remove(method)
+
+
+def collect_function(module: Module, func: ast.FunctionDef, managers: Managers) -> set[str | None] | None:
+    if is_context_manager(func):
+        managers.generators[func.name] = lower_generator(func)
+        return managers_around(func)
+    if is_async_context_manager(func):
+        managers.inlined[func.name] = checked_async_manager(func)
+        module.funcs.remove(func)
+    elif isinstance(func.returns, ast.Name) and func.returns.id in managers.classes[False]:
+        managers.makers[func.name] = func.returns.id
+    return None
+
+
+def collect_managers(module: Module, managers: Managers, errors: Diagnostics) -> None:
     for cls in module.classes:
-        for method in [m for m in cls.body if isinstance(m, ast.FunctionDef) and m.name == "__aiter__"]:
-            plain = len(method.args.args) == 1 and not is_coroutine(method) and not yields(method)
-            if not (plain and method.returns is not None and named(unquoted(method.returns), ("Self", cls.name))):
-                raise error_at(
-                    method,
-                    Code.INVALID_CLASS_DEFINITION,
-                    f"`__aiter__` of `{cls.name}` takes only `self` and returns `Self`, which `async for` loops over",
-                    help_only("write `def __aiter__(self) -> Self:` and `return self`"),
-                )
-            cls.body.remove(method)
-
-
-def collect_managers(module: Module, managers: Managers) -> None:
-    collect_classes(module, managers)
-    collect_aiter(module)
+        with errors.within():
+            collect_class(cls, managers)
+            collect_aiter(cls)
     entered: dict[str, set[str | None]] = {}
     for func in list(module.funcs):
-        if is_context_manager(func):
-            managers.generators[func.name] = lower_generator(func)
-            entered[func.name] = managers_around(func)
-        elif is_async_context_manager(func):
-            managers.inlined[func.name] = checked_async_manager(func)
-            module.funcs.remove(func)
-        elif isinstance(func.returns, ast.Name) and func.returns.id in managers.classes[False]:
-            managers.makers[func.name] = func.returns.id
+        with errors.within():
+            around = collect_function(module, func, managers)
+            if around is not None:
+                entered[func.name] = around
     spread_swallowing(managers, entered)
 
 

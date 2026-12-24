@@ -56,7 +56,7 @@ def unalias(tree: ast.Module, expansion: Expansion) -> None:
 
 def refuse(tree: ast.Module, expansion: Expansion) -> None:
     refuse_typed_dicts(tree, expansion.typed_dicts, expansion.errors, kinds_of(expansion).roots)
-    expansion.errors.abort_if_errors()
+    expansion.errors.settle(tree)
 
 
 def take_emails(tree: ast.Module, expansion: Expansion) -> None:
