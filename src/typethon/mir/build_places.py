@@ -58,7 +58,6 @@ from typethon.mir.body import (
 from typethon.mir.build_checks import check_bounds, length_of_place
 from typethon.mir.build_scopes import end_statement, ends_with_code, made_since, release_since
 from typethon.mir.build_state import BodyBuilder, moved
-from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import method_call
 from typethon.syntax.expressions import access_path, impure, is_none
 from typethon.syntax.walk import walk
@@ -103,7 +102,7 @@ def holding_of(b: BodyBuilder, e: ast.expr) -> Local | None:
 
 
 def exception_ref(b: BodyBuilder, source: Local, at: ast.AST) -> Operand:
-    ref = b.temp(EXCEPTION, b.locals[source].text, RefKind.SHARED)
+    ref = b.temp(EXCEPTION, b.locals[source].named_by, RefKind.SHARED)
     b.push(Assign(Place(ref), Ref(Place(source), RefKind.SHARED), span_of(at)))
     if isinstance(at, ast.Name) and local_named(b, at) in b.holding:
         b.push(Keep(ref, var_place(b, at), span_of(at)))
@@ -388,7 +387,7 @@ def lookup_optional(b: BodyBuilder, e: ast.expr, held: Place, where: Span) -> No
 
 
 def looked_up(b: BodyBuilder, e: ast.expr, kind: RefKind) -> Local:
-    b.locals.append(LocalDecl(OptT(type_of(b, e)), Kind.TEMP, source_text(e), None, kind, True))
+    b.locals.append(LocalDecl(OptT(type_of(b, e)), Kind.TEMP, e, None, kind, True))
     return len(b.locals) - 1
 
 
@@ -464,7 +463,7 @@ def place_of(b: BodyBuilder, e: ast.expr) -> Place:
     if isinstance(d, TupleT):
         return base.project(Field(str(b.prog.tuple_indexes[e])))
     index = b.temp(INT, e.slice)
-    b.locals[index].element = source_text(e)
+    b.locals[index].element = e
     if isinstance(d, DictT | SetT):
         return slot_place(b, e, base, d, index)
     if isinstance(e.value, ast.Subscript) and isinstance(b.prog.types[e.value.value], ListT):
@@ -504,7 +503,7 @@ def address(b: BodyBuilder, e: ast.expr) -> Place:
         return temp_place(b, e) if wrapped else b.given[e]
     if e in b.prog.lookups:
         t, held = type_of(b, e), len(b.locals)
-        b.locals.append(LocalDecl(t, Kind.TEMP, source_text(e), None, RefKind.SHARED, lent_empty(t)))
+        b.locals.append(LocalDecl(t, Kind.TEMP, e, None, RefKind.SHARED, lent_empty(t)))
         borrow_stored(b, e, Place(held), span_of(e))
         return Place(held, (Deref(),))
     if isinstance(e, ast.IfExp) and not is_copy(type_of(b, e)):

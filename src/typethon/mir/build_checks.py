@@ -43,14 +43,15 @@ def op_name(op: ast.AST) -> str:
 
 
 def length_of_place(b: BodyBuilder, items: Place, where: Span) -> Operand:
-    length = b.temp(INT, f"len({b.locals[items.local].text})")
+    held = b.locals[items.local]
+    length = b.temp(INT, lambda: f"len({held.text})")
     b.push(Assign(Place(length), Len(items), where))
     return Copy(Place(length))
 
 
 def check_count(b: BodyBuilder, items: Place, t: Type, wanted: int, where: Span) -> None:
     given = b.ref_to(items, t, RefKind.SHARED, None, where)
-    fits = b.temp(BOOL, b.locals[items.local].text)
+    fits = b.temp(BOOL, b.locals[items.local].named_by)
     b.emit_call(Intrinsic.COUNTED, [given, Constant(wanted, INT)], Place(fits), None, where)
 
 
@@ -91,7 +92,8 @@ def check_bounds(b: BodyBuilder, items: Place, index: Index) -> None:
     where = Span(index.line, 0, index.line, 0)
     inside = Fits("Index", (Copy(Place(index.local)), length_of_place(b, items, where)))
     message = "list assignment index out of range" if index.store else "list index out of range"
-    b.assert_holds(inside, f"{b.locals[index.local].text} in range", message, where, "IndexError")
+    held = b.locals[index.local]
+    b.assert_holds(inside, lambda: f"{held.text} in range", message, where, "IndexError")
 
 
 def check_node_bounds(b: BodyBuilder, node: Statement | Terminator) -> None:

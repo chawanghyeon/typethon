@@ -201,7 +201,7 @@ class Pointing:
         decl = self.body.locals[local]
         moved = value.operand if isinstance(value, Use) else None
         ty = place_type(self.body, moved.place, self.fields) if isinstance(moved, Move) else decl.ty
-        self.body.locals.append(LocalDecl(ty, Kind.TEMP, decl.text))
+        self.body.locals.append(LocalDecl(ty, Kind.TEMP, decl.named_by))
         hidden = Place(len(self.body.locals) - 1)
         self.made[local].append(hidden.local)
         self.push(Drop(hidden, node.span))

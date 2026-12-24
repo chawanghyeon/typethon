@@ -162,8 +162,8 @@ class DropElaborator:
 
     def flag(self, path: Path) -> Local:
         if path not in self.flags:
-            source = f"whether {self.body.locals[path[0]].text} still needs a drop"
-            self.body.locals.append(LocalDecl(BOOL, Kind.TEMP, source))
+            held = self.body.locals[path[0]]
+            self.body.locals.append(LocalDecl(BOOL, Kind.TEMP, lambda: f"whether {held.text} still needs a drop"))
             self.flags[path] = len(self.body.locals) - 1
         return self.flags[path]
 

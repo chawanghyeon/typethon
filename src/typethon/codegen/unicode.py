@@ -1,7 +1,7 @@
 import re
 import sys
 import unicodedata
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from functools import cache
 from operator import gt, or_
 
@@ -65,24 +65,26 @@ def decimal_zeros() -> tuple[int, ...]:
     return tuple(c for c in digits if unicodedata.decimal(chr(c)) == 0)
 
 
-def table(name: str, values: list[int]) -> str:
-    body = ", ".join(str(v) for v in values)
-    return f"static const uint32_t {name}[{len(values)}] = {{{body}}};"
+def table(name: str, values: Iterable[int]) -> str:
+    shown = [str(v) for v in values]
+    return f"static const uint32_t {name}[{len(shown)}] = {{{', '.join(shown)}}};"
 
 
-def char_test(prop: str) -> list[str]:
+@cache
+def char_test(prop: str) -> tuple[str, ...]:
     flat = [v for pair in ranges(prop) for v in pair]
     ascii_bits = sum(1 << c for lo, hi in ranges(prop) for c in range(lo, min(hi, 127) + 1))
     low, high = ascii_bits & (2**64 - 1), ascii_bits >> 64
     test = CHAR_TESTS.get(prop, f"tt_char_{prop}")
-    return [
+    return (
         table(f"tt_{prop}_ranges", flat),
         f"static bool {test}(uint32_t c) {{ if (c < 64) return (UINT64_C({low}) >> c) & 1; "
         f"if (c < 128) return (UINT64_C({high}) >> (c - 64)) & 1; "
         f"return tt_in_ranges(c, tt_{prop}_ranges, {len(flat) // 2}); }}",
-    ]
+    )
 
 
+@cache
 def predicate(prop: str) -> str:
     test = CHAR_TESTS.get(prop, f"tt_char_{prop}")
     return "\n".join(
@@ -94,10 +96,12 @@ def predicate(prop: str) -> str:
     )
 
 
+@cache
 def to_int() -> str:
     return table("tt_decimal_zeros", list(decimal_zeros()))
 
 
+@cache
 def repr_str() -> str:
     flat = [v for pair in ranges("isprintable") for v in pair]
     return table("tt_isprintable_ranges", flat)
@@ -114,6 +118,7 @@ def c_bytes(text: str) -> str:
     return "".join(f"\\x{b:02x}" for b in text.encode())
 
 
+@cache
 def case_table(kind: str) -> str:
     changes = case_changes(kind)
     spans: list[int] = []
@@ -133,6 +138,7 @@ def case_table(kind: str) -> str:
     )
 
 
+@cache
 def recase() -> str:
     cased = [v for pair in ranges("cased") for v in pair]
     ignorable = [v for pair in ignorable_ranges() for v in pair]

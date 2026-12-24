@@ -22,6 +22,7 @@ from typethon.mir.body import (
     node_operands,
     project_type,
 )
+from typethon.syntax.astutil import source_text
 
 Lent = dict[Local, list[Place]]
 
@@ -78,7 +79,7 @@ def place_text(body: Body, place: Place, fields: Fields) -> str:
     for proj in place.projection:
         if isinstance(proj, Index):
             index = body.locals[proj.local]
-            text = index.element or f"{text}[{index.text}]"
+            text = f"{text}[{index.text}]" if index.element is None else source_text(index.element)
         elif parted(ty) and isinstance(proj, Field):
             text += f"[{proj.name}]"
         elif isinstance(ty, ClassT | DynT) and isinstance(proj, Field):

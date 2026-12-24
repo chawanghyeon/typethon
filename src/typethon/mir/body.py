@@ -1,3 +1,5 @@
+import ast
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import cast
@@ -26,6 +28,7 @@ from typethon.middle.types import (
     variant_fields,
     variant_type,
 )
+from typethon.syntax.astutil import source_text
 
 Local = int
 BlockId = int
@@ -36,18 +39,21 @@ class RefKind(Enum):
     MUT = "mut"
 
 
+Named = ast.AST | str | Callable[[], str]
+
+
 @dataclass
 class LocalDecl:
     ty: Type
     kind: Kind
-    source: str
+    origin: Named
     name: str | None = None
     ref: RefKind | None = None
     nullable: bool = False
-    element: str | None = None
+    element: ast.expr | None = None
 
     def __post_init__(self) -> None:
-        assert self.source, "every local names the expression it holds"
+        assert self.origin, "every local names the expression it holds"
 
     @property
     def owns_heap(self) -> bool:
@@ -60,6 +66,16 @@ class LocalDecl:
     @property
     def text(self) -> str:
         return self.name or self.source
+
+    @property
+    def named_by(self) -> Named:
+        return self.name or self.origin
+
+    @property
+    def source(self) -> str:
+        if not isinstance(self.origin, str):
+            self.origin = source_text(self.origin) if isinstance(self.origin, ast.AST) else self.origin()
+        return self.origin
 
 
 @dataclass(frozen=True, slots=True)

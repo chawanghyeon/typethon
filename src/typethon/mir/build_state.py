@@ -22,6 +22,7 @@ from typethon.mir.body import (
     LocalDecl,
     MissingReturn,
     Move,
+    Named,
     Operand,
     Place,
     Ref,
@@ -34,7 +35,6 @@ from typethon.mir.body import (
     Use,
     Yield,
 )
-from typethon.syntax.astutil import source_text
 
 
 def moved(place: Place, t: Type, where: Span | None = None) -> Operand:
@@ -107,16 +107,15 @@ class BodyBuilder:
             self.push(Drop(dest, where))
         self.push(Assign(dest, Use(op), where))
 
-    def temp(self, ty: Type, origin: ast.AST | str, ref: RefKind | None = None, kind: Kind = Kind.TEMP) -> Local:
-        text = origin if isinstance(origin, str) else source_text(origin)
-        self.locals.append(LocalDecl(ty, kind, text, None, ref))
+    def temp(self, ty: Type, origin: Named, ref: RefKind | None = None, kind: Kind = Kind.TEMP) -> Local:
+        self.locals.append(LocalDecl(ty, kind, origin, None, ref))
         return len(self.locals) - 1
 
     def typed_temp(self, e: ast.expr) -> Local:
         return self.temp(self.prog.types[e], e)
 
     def ref_to(self, place: Place, t: Type, kind: RefKind, call: int | None, where: Span) -> Operand:
-        ref = self.temp(t, self.locals[place.local].text, kind)
+        ref = self.temp(t, self.locals[place.local].named_by, kind)
         self.push(Assign(Place(ref), Ref(place, kind, call), where))
         return Copy(Place(ref))
 
@@ -195,7 +194,7 @@ class BodyBuilder:
         self.terminate(Assert(cond, message, target, where, self.cleanup(), error))
         self.current = target
 
-    def assert_holds(self, rv: Rvalue, origin: ast.AST | str, message: str, where: Span, error: str) -> None:
+    def assert_holds(self, rv: Rvalue, origin: Named, message: str, where: Span, error: str) -> None:
         ok = self.temp(BOOL, origin)
         self.push(Assign(Place(ok), rv, where))
         self.assert_that(Copy(Place(ok)), message, where, error)

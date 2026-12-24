@@ -36,6 +36,7 @@ class CProgram:
     link: tuple[str, ...] = ()
 
 
+@cache
 def header(name: str) -> str:
     return files("typethon").joinpath("runtime", name).read_text()
 
