@@ -1,11 +1,12 @@
 import ast
+from collections.abc import Callable
 from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.libraries.json.calls import DEFAULT, VALUE
 from typethon.middle.natives import built
-from typethon.syntax.astutil import anchor_of, write_as
+from typethon.syntax.astutil import anchor_of, placed, write_as
 from typethon.syntax.calls import method_call, sole_argument, starred, visit_arguments
 from typethon.syntax.expressions import is_held, is_none, string_literal
 from typethon.syntax.import_forms import reads_module, unfold_imports
@@ -458,6 +459,10 @@ def ttw__json_error_pos(text: str) -> int:
     return int(text.rpartition("(char ")[2][:-1])
 
 
+def ttw__json_layout(indent: int | None) -> int:
+    return -1 if indent is None else max(indent, 0)
+
+
 def ttw__json_dumps(value: JsonValue, indent: int, escape: bool, sort: bool) -> str:
     if value.objects:
         ttw__json_objects()
@@ -497,11 +502,8 @@ ERROR_ATTRIBUTES = {name: f"$json_error_{name}" for name in ("msg", "lineno", "c
 DECODER = "JSONDecoder"
 DECODING = "JsonDecoder"
 JSON_MEMBERS = ("dumps", "loads", "dump", "load", DECODE_ERROR, DECODER)
-DUMPS_OPTIONS = {"indent": (int, type(None)), "ensure_ascii": (bool,), "sort_keys": (bool,)}
-DUMPS_DEFAULTS = {"indent": None, "ensure_ascii": True, "sort_keys": False}
-DUMPS_ADVICE = (
-    "`json.dumps` takes the value, `default`, and `indent`, `ensure_ascii`, `sort_keys` and `separators` as literals"
-)
+DUMPS_FLAGS = {"ensure_ascii": True, "sort_keys": False}
+DUMPS_ADVICE = "`json.dumps` takes the value, `default`, `indent`, `ensure_ascii`, `sort_keys` and `separators`"
 DEFAULT_NAMED = "`default` of `json.dumps` is the name of a function, as `str` or one of the program"
 SEPARATORS = "`separators` is written `(',', ':')` or `(', ', ': ')`, and `(',', ': ')` with `indent`"
 COMPACT = -2
@@ -567,27 +569,28 @@ def is_json_member(e: ast.expr) -> TypeGuard[ast.Attribute]:
     return isinstance(e, ast.Attribute) and reads_module(e.value, "json")
 
 
-def option_value(options: dict[str, ast.expr], name: str) -> int | bool | None:
-    value = options.get(name)
-    if value is None:
-        return DUMPS_DEFAULTS[name]
-    held = value.value if isinstance(value, ast.Constant) else ...
-    if isinstance(held, int | None) and type(held) in DUMPS_OPTIONS[name]:
-        return held
-    raise error_at(value, Code.INVALID_ARGUMENTS, f"`{name}` of `json.dumps` is a literal; {DUMPS_ADVICE}")
+def chosen(e: ast.expr | None, made: Callable[[ast.expr | None], ast.expr], at: ast.AST) -> ast.expr:
+    if not isinstance(e, ast.IfExp):
+        return made(e)
+    return placed(ast.IfExp(e.test, chosen(e.body, made, at), chosen(e.orelse, made, at)), at)
 
 
-def dumps_layout(options: dict[str, ast.expr]) -> int:
-    indent = option_value(options, "indent")
-    given = options.get("separators")
-    pair = tuple(map(string_literal, given.elts)) if isinstance(given, ast.Tuple) else None
-    if given is None or is_none(given):
-        return SPACED if indent is None else max(int(indent), 0)
-    if indent is None and pair in ((",", ":"), (", ", ": ")):
-        return COMPACT if pair == (",", ":") else SPACED
-    if indent is not None and pair == (",", ": "):
-        return max(int(indent), 0)
-    raise error_at(given, Code.INVALID_ARGUMENTS, SEPARATORS)
+def dumps_layout(options: dict[str, ast.expr], at: ast.AST) -> ast.expr:
+    def parted(indent: ast.expr | None) -> ast.expr:
+        return chosen(options.get("separators"), lambda parts: layout_of(indent, parts, at), at)
+
+    return chosen(options.get("indent"), parted, at)
+
+
+def layout_of(indent: ast.expr | None, separators: ast.expr | None, at: ast.AST) -> ast.expr:
+    pair = tuple(map(string_literal, separators.elts)) if isinstance(separators, ast.Tuple) else None
+    plain = separators is None or is_none(separators)
+    if (indent is None or is_none(indent)) and (plain or pair in ((",", ":"), (", ", ": "))):
+        return constants_at([COMPACT if pair == (",", ":") else SPACED], at)[0]
+    if indent is not None and not is_none(indent) and (plain or pair == (",", ": ")):
+        width = indent.value if isinstance(indent, ast.Constant) else None
+        return constants_at([max(width, 0)], at)[0] if type(width) is int else called("$json_layout", [indent], at)
+    raise error_at(separators or at, Code.INVALID_ARGUMENTS, SEPARATORS)
 
 
 def dumps_options(node: ast.Call) -> dict[str, ast.expr]:
@@ -595,7 +598,7 @@ def dumps_options(node: ast.Call) -> dict[str, ast.expr]:
     for kw in node.keywords:
         if kw.arg == "default" and is_none(kw.value):
             continue
-        if kw.arg is None or kw.arg not in (*DUMPS_OPTIONS, "separators", "default"):
+        if kw.arg is None or kw.arg not in (*DUMPS_FLAGS, "indent", "separators", "default"):
             raise error_at(kw.value, Code.INVALID_ARGUMENTS, DUMPS_ADVICE)
         options[kw.arg] = kw.value
     default = options.get("default")
@@ -626,10 +629,9 @@ def dumps_call(node: ast.Call) -> ast.Call:
     if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
         raise error_at(node, Code.INVALID_ARGUMENTS, DUMPS_ADVICE)
     options = dumps_options(node)
-    settings: list[int | bool | None] = [dumps_layout(options)]
-    settings += [option_value(options, "ensure_ascii"), option_value(options, "sort_keys")]
+    flags = [options.get(name) or placed(ast.Constant(held), node) for name, held in DUMPS_FLAGS.items()]
     native = called(VALUE, [with_default(node.args[0], options.get("default"))], node)
-    return called("$json_dumps", [native, *constants_at(settings, node)], node)
+    return called("$json_dumps", [native, dumps_layout(options, node), *flags], node)
 
 
 def loads_call(node: ast.Call) -> ast.Call:

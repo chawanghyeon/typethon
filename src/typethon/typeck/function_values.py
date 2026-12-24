@@ -1,7 +1,8 @@
 import ast
+from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, error_at, help_only
+from typethon.diagnostics.errors import Applicability, CompileError, Edit, Fix, error_at, help_only, span_of
 from typethon.lowering.closures import Lifted, template
 from typethon.middle.contracts import KEEPS, contract_fix
 from typethon.middle.program import (
@@ -23,14 +24,19 @@ from typethon.middle.types import (
     DynT,
     FnT,
     IterT,
+    Kind,
     Mode,
     Type,
+    copy_call,
+    immutable,
     may_return,
     present,
     show,
 )
-from typethon.syntax.astutil import order_of, placed, source_text
+from typethon.syntax.astutil import order_of, placed, source_text, tree_text
 from typethon.syntax.new_nodes import loaded
+from typethon.syntax.rebinding import start, statement_at
+from typethon.syntax.statements import assigned_name
 from typethon.typeck.arguments import read_all
 from typethon.typeck.collect import add_param, captured_mode, signature
 from typethon.typeck.dispatch import callback_fix
@@ -93,6 +99,24 @@ def defined(cx: FnCtxt, name: str, captures: list[ast.expr]) -> Func:
     return func
 
 
+def defined_instead(cx: FnCtxt, e: FunctionValue) -> Fix | None:
+    source = cx.errors.text_at(e)
+    s = statement_at(source, start(e))
+    name = assigned_name(s) if isinstance(s, ast.Assign) else None
+    if (
+        name is None
+        or not isinstance(s, ast.Assign)
+        or not isinstance(s.value, ast.Lambda)
+        or start(s.value) != start(e)
+    ):
+        return None
+    body = ast.get_source_segment(source, s.value.body) or tree_text(s.value.body)
+    given = f"({body})" if "\n" in body else body
+    written = f"def {name}({tree_text(s.value.args)}):\n{' ' * (s.col_offset + 4)}return {given}"
+    where = replace(span_of(s), file=span_of(e).file)
+    return Fix(f"write `def {name}(...)`, whose calls give its types", Applicability.SAFE, (Edit(where, written),))
+
+
 def lambda_function(cx: FnCtxt, e: FunctionValue, expected: Type | None) -> Func:
     expected = signature_of(expected)
     if expected is None:
@@ -101,7 +125,8 @@ def lambda_function(cx: FnCtxt, e: FunctionValue, expected: Type | None) -> Func
             Code.LENT_FUNCTION,
             "a lambda takes its parameter types from the `Callable[...]` it is assigned to or passed to, or from "
             "the `key` of sorted, list.sort, min and max",
-            help_only("annotate the variable or field `Callable[...]`, or define the function with `def`"),
+            defined_instead(cx, e)
+            or help_only("annotate the variable or field `Callable[...]`, or define the function with `def`"),
         )
     node = cx.lifted[e.func].node
     a = node.args
@@ -228,6 +253,11 @@ def owned_capture(cx: FnCtxt, e: FunctionValue, name: ast.expr, p: Param) -> Non
         )
     if isinstance(p.type, FnT):
         owned_function(cx, name)
+    held = variable(cx, name)[1]
+    if held is not None and held.kind is Kind.BORROW and not immutable(p.type):
+        message = f"`{e.text}` is kept and keeps `{name.id}`, which borrows a field or a list element"
+        advice = f"copy the value where `{name.id}` is given it: `{name.id} = {copy_call(p.type, 'VALUE')}`"
+        raise error_at(e, Code.MOVE_OUT_OF_BORROW, message, help_only(advice))
     cx.enter.expr(cx, name, p.type, Mode.OWN)
 
 

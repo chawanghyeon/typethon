@@ -40,12 +40,6 @@ error[invalid-class-definition]: `msg` has a value in the class body, which ever
    |     ^^^^^^^^
    = help: take it out: `__init__` sets it (unsafe fix)
 
-error[invalid-class-definition]: a class with fields needs `@dataclass` or an `__init__` method, either of which fills them
-  --> value_set_on_one_object.py:46:1
-   |
-46 | class P:
-   | ^^^^^^^^
-
 error[invalid-class-definition]: `size` has a value in the class body, which every object shares, and a method sets it on one
   --> value_set_on_one_object.py:47:5
    |
@@ -53,4 +47,4 @@ error[invalid-class-definition]: `size` has a value in the class body, which eve
    |     ^^^^^^^^
    = help: set it in `__init__` (unsafe fix)
 
-8 errors
+7 errors

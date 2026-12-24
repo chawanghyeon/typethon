@@ -22,11 +22,13 @@ from typethon.middle.contracts import in_signature, nameable, result_error, type
 from typethon.middle.program import INIT, LAMBDA, Class, Func, NestedDef, Param, ParamKind, shown_name
 from typethon.middle.special import SPECIAL
 from typethon.middle.types import NONE, PRIMS, BoxFnT, ClosureT, CoroT, DictT, FnT, ListT, LitT, Mode, OptT, Type, show
+from typethon.syntax.astutil import stands_for
 from typethon.syntax.calls import calls_builtin
 from typethon.syntax.contracts import lends_unwritten
 from typethon.syntax.expressions import is_none, is_place
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import children, walk
+from typethon.typeck.library_objects import read_items
 from typethon.typeck.lineage import PENDING, common_base, lineage, method_named, pending, unresolved, written_class
 from typethon.typeck.never_returns import returning
 from typethon.typeck.open_types import holder, several, table_holder
@@ -179,6 +181,10 @@ def left_out_result(cx: FnCtxt, func: Func) -> Type | None:
     if gives_none(func.node):
         return NONE
     known = func.name in cx.checked and func.node not in cx.errors.broken and not func.unsettled
+    if func.node.returns is None and not known and written_here(func.name):
+        return read_items(cx, func)
+    if not isinstance(stands_for(func.node), ast.FunctionDef | ast.AsyncFunctionDef):
+        return None
     if func.node.returns is not None or func.lam or not known or lends_unwritten(func.node):
         return None
     return func.ret.result if isinstance(func.ret, CoroT) else func.ret

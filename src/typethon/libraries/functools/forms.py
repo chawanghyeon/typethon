@@ -2,10 +2,11 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
+from typethon.libraries.functools.partials import partial_call
 from typethon.middle.library import Forms, Rewriting
 from typethon.middle.natives import MADE, built
 from typethon.middle.program import public
-from typethon.syntax.arguments import only_positional
+from typethon.syntax.arguments import only_positional, positional_defaults
 from typethon.syntax.astutil import relocated, tree_text
 from typethon.syntax.contracts import hand_on_borrow
 from typethon.syntax.expressions import is_literal, literal_type_name, named
@@ -26,9 +27,21 @@ CACHE_ADVICE = {
 }
 
 
-def partial_lambda(node: ast.Call, function: ast.expr, bound: list[ast.expr], params: list[str]) -> ast.Lambda:
-    call = ast.Call(function, [*bound, *(ast.Name(p, ast.Load()) for p in params)], [])
-    return lambda_of(node, params, call)
+def partial_lambda(node: ast.Call, params: list[str]) -> ast.Lambda:
+    return lambda_of(node, params, partial_call(node, params))
+
+
+def left_over(target: ast.FunctionDef, node: ast.Call) -> int | None:
+    held = positional_defaults(target.args)
+    named_given = {kw.arg for kw in node.keywords}
+    if (
+        not only_positional(target.args)
+        or len(node.args) - 1 > len(held)
+        or not named_given <= {p.arg for p, _ in held}
+    ):
+        return None
+    needed = [p.arg not in named_given and default is None for p, default in held[len(node.args) - 1 :]]
+    return sum(needed) if needed == sorted(needed, reverse=True) else None
 
 
 def plain_parameters(node: ast.FunctionDef) -> bool:
@@ -173,17 +186,9 @@ class FunctoolsForms(Forms):
     def partial(self, node: ast.Call) -> ast.expr:
         function = node.args[0] if node.args else None
         target = self.program.functions.get(function.id) if isinstance(function, ast.Name) else None
-        bound = node.args[1:]
-        fits = target is not None and plain_parameters(target) and len(bound) <= len(target.args.args)
-        if (
-            function is None
-            or target is None
-            or node.keywords
-            or not fits
-            or not all(is_literal(b) or isinstance(b, ast.Name) for b in bound)
-        ):
+        bound = [*node.args[1:], *(kw.value for kw in node.keywords)]
+        left = None if target is None else left_over(target, node)
+        if left is None or not all(is_literal(b) or isinstance(b, ast.Name) for b in bound):
             text = "`partial` takes a function of this module, and literals or variables for its first parameters"
             return self.program.refused(node, text)
-        left = len(target.args.args) - len(bound)
-        params = [self.program.internal((MODULE, f"partial{i}"), PARTIAL) for i in range(left)]
-        return partial_lambda(node, function, bound, params)
+        return partial_lambda(node, [self.program.internal((MODULE, f"partial{i}"), PARTIAL) for i in range(left)])

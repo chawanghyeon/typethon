@@ -11,13 +11,15 @@ from typethon.diagnostics.errors import (
     help_only,
     inserted,
 )
-from typethon.syntax.astutil import tree_text
+from typethon.syntax.astutil import placed, tree_text
 from typethon.syntax.expressions import literal_type_name, named
 from typethon.syntax.statements import assigned_name, assigned_value, is_docstring
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import (
     attribute_wrapper,
+    based_on,
     class_bases,
+    field_names,
     initializer,
     is_enum,
     is_record,
@@ -127,3 +129,18 @@ def reject_class_defaults(tree: ast.Module, errors: Diagnostics) -> None:
             advice = help_only(f"set `self.{name}` in `__init__`, and leave it out of the class body")
             fix = moved_fix(errors.text_at(first), node, fields, tree) or advice
             raise error_at(first, Code.INVALID_CLASS_DEFINITION, message, fix)
+
+
+def inherited(node: ast.ClassDef, classes: list[ast.ClassDef]) -> set[str]:
+    above = [c for c in classes if c.name in class_bases(node)]
+    return {name for c in above for name in field_names(c) | inherited(c, classes)}
+
+
+def read_values_as_constants(tree: ast.Module) -> None:
+    classes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
+    for node in classes:
+        fields = inherited(node, classes)
+        for name, item in [] if based_on(node, "Protocol") else body_values(node).items():
+            if isinstance(item, ast.AnnAssign) and name not in fields:
+                held = placed(ast.Name("ClassVar", ast.Load()), item.annotation)
+                item.annotation = placed(ast.Subscript(held, item.annotation, ast.Load()), item.annotation)

@@ -7,7 +7,7 @@ from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import sole_arg, starred
 from typethon.syntax.expressions import dotted_name
 from typethon.syntax.import_forms import module_named, reads_member, reads_module, rewrites_module
-from typethon.syntax.new_nodes import assigning, called_method, lambda_of, loaded
+from typethon.syntax.new_nodes import KeptValues, called_method, lambda_of, loaded
 from typethon.syntax.walk import Transformer
 
 MODULE = "atexit"
@@ -38,7 +38,7 @@ class AtexitForms(Transformer):
     def __init__(self, functions: set[str], errors: Diagnostics) -> None:
         self.functions = functions
         self.errors = errors
-        self.count = 0
+        self.kept = KeptValues("atexit_given", errors.shown)
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.stmt | list[ast.stmt]:
         marks = [d for d in node.decorator_list if reads_member(d, MODULE, REGISTER)]
@@ -83,26 +83,15 @@ class AtexitForms(Transformer):
         if not call.args or starred(call.args) or any(k.arg is None for k in call.keywords):
             self.errors.unsupported(call, SHAPE, SHAPE_ADVICE)
             return [placed(ast.Pass(), at)]
-        steps: list[ast.stmt] = []
         function, *rest = call.args
-        given = [self.kept(a, steps) for a in rest]
-        keywords = [placed(ast.keyword(k.arg, self.kept(k.value, steps)), k) for k in call.keywords]
+        given, keywords = self.kept.arguments(rest, call.keywords)
         shown = function.id if isinstance(function, ast.Name) else source_text(function)
         if not isinstance(function, ast.Lambda) or given or keywords:
-            called = function if dotted_name(function) is not None else self.kept(function, steps)
+            called = function if dotted_name(function) is not None else self.kept.value(function)
             function = lambda_of(function, [], placed(ast.Call(called, given, keywords), call))
         named = placed(ast.Constant(shown), function)
         made = called_method(module_named(MODULE, call), REGISTER, [named, function], call)
-        return [*steps, placed(ast.Expr(made), at)]
-
-    def kept(self, value: ast.expr, steps: list[ast.stmt]) -> ast.expr:
-        if isinstance(value, ast.Name | ast.Constant):
-            return value
-        self.count += 1
-        name = f"atexit_given{self.count}"
-        self.errors.shown[name] = source_text(value)
-        steps.append(assigning(name, value, value))
-        return loaded(name, value)
+        return [*self.kept.taken(), placed(ast.Expr(made), at)]
 
 
 def lower_atexit(tree: ast.Module, given: Expansion) -> None:

@@ -1,16 +1,10 @@
-error[invalid-arguments]: `indent` of `json.dumps` is a literal; `json.dumps` takes the value, `default`, and `indent`, `ensure_ascii`, `sort_keys` and `separators` as literals
- --> json_module_calls.py:5:34
-  |
-5 |     print(json.dumps([1], indent="  "), json.loads("{}", strict=True), json.dumps([1], cls=int))
-  |                                  ^^^^
-
 error[invalid-arguments]: `json.loads` takes the text to read
  --> json_module_calls.py:5:41
   |
 5 |     print(json.dumps([1], indent="  "), json.loads("{}", strict=True), json.dumps([1], cls=int))
   |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error[invalid-arguments]: `json.dumps` takes the value, `default`, and `indent`, `ensure_ascii`, `sort_keys` and `separators` as literals
+error[invalid-arguments]: `json.dumps` takes the value, `default`, `indent`, `ensure_ascii`, `sort_keys` and `separators`
  --> json_module_calls.py:5:92
   |
 5 |     print(json.dumps([1], indent="  "), json.loads("{}", strict=True), json.dumps([1], cls=int))
@@ -29,4 +23,4 @@ error[invalid-arguments]: `default` of `json.dumps` is the name of a function, a
   |                                   ^^^^^^^^^^^^^^^^
   = help: write a `def` and give its name
 
-5 errors
+4 errors

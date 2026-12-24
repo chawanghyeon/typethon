@@ -8,6 +8,31 @@ from typethon.syntax.new_nodes import loaded
 from typethon.syntax.walk import Transformer
 from typethon.validate.class_shape import named_base
 
+KEYWORDS = {
+    "int": ("", "base"),
+    "round": ("number", "ndigits"),
+    "sum": ("", "start"),
+    "pow": ("base", "exp", "mod"),
+    "str": ("object", "encoding", "errors"),
+    "bytes": ("source", "encoding", "errors"),
+    "enumerate": ("iterable", "start"),
+}
+
+
+CODECS = {"str": "decode", "bytes": "encode"}
+
+
+def by_place(node: ast.Call) -> None:
+    names = KEYWORDS.get(node.func.id, ()) if isinstance(node.func, ast.Name) else ()
+    given = {kw.arg: kw.value for kw in node.keywords}
+    places = names[len(node.args) : len(node.args) + len(given)]
+    if given and places and set(places) == set(given):
+        node.args, node.keywords = [*node.args, *(given[name] for name in places)], []
+    turned = next((method for name, method in CODECS.items() if calls_builtin(node, name)), None)
+    if turned is not None and len(node.args) > 1 and not node.keywords:
+        node.func = placed(ast.Attribute(node.args[0], turned, ast.Load()), node.func)
+        node.args = node.args[1:]
+
 
 def super_call(at: ast.AST) -> ast.Call:
     return placed(ast.Call(loaded("super", at), [], []), at)
@@ -65,6 +90,7 @@ class OneSpelling(Transformer):
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
+        by_place(node)
         read = member_named(node, "getattr", 2)
         if read is not None:
             return placed(ast.Attribute(*read, ast.Load()), node)

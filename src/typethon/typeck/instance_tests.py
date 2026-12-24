@@ -119,9 +119,15 @@ def instance_call(cx: FnCtxt, e: ast.Call) -> Type:
     names = distinct_classes(cx, e, t, names)
     if isinstance(union, UnionT):
         return variant_test(cx, e, union, t, names)
-    if len(names) > 1:
-        raise one_class(e)
-    return class_test(cx, e, value, t, names[0])
+    return any_class_test(cx, e, t, names)
+
+
+def any_class_test(cx: FnCtxt, e: ast.Call, t: Type, names: list[str]) -> Type:
+    inner, value = t.inner if isinstance(t, OptT) else t, e.args[0]
+    held = [name for name in names if name in lineage_of(cx, inner)]
+    if len(names) > 1 and not held and isinstance(inner, DynT) and path_key(cx, value) is not None:
+        return one_by_one(cx, e)
+    return class_test(cx, e, value, t, (held or names)[0])
 
 
 def exception_instance(cx: FnCtxt, e: ast.Call, tested: ast.Name) -> Type:

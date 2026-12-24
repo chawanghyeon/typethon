@@ -12,6 +12,7 @@ from typethon.syntax.new_nodes import loaded
 from typethon.syntax.statements import is_docstring
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import initializer, type_annotations
+from typethon.validate.exception_dataclasses import write_exception_dataclasses
 
 GIVEN = "$given"
 
@@ -237,7 +238,9 @@ def bare_initializer(node: ast.ClassDef, hidden: tuple[str, ...]) -> ast.Functio
 def lower_exception_classes(tree: ast.Module, known: Iterable[str], executable: bool, errors: Diagnostics) -> Thrown:
     kept = (ARGS_TEXT,) if executable and not reads_args(tree) else ARGS_HIDDEN
     spelled, thrown = annotated_names(tree), Thrown(hidden=kept)
-    for name, node in exception_bases(tree, known).items():
+    found = exception_bases(tree, known)
+    write_exception_dataclasses(found)
+    for name, node in found.items():
         base = node.bases[0]
         assert isinstance(base, ast.Name)
         if base.id in thrown.bases or name in spelled or not all(map(is_plain, node.body)):

@@ -101,7 +101,7 @@ if __name__ == "__main__":
   of it is a copy: `part = data["a"]`, then `part["k"] = 1`, is an error.
 - A `set`, a date, `bytes`, `Decimal`, `UUID` or `Path` does not go into an `Any`: write `str(x)` or `sorted(s)`.
 - An `Any` that holds an object can be returned from a route, but reading, printing or dumping it raises `TypeError`.
-- The options of `json.dumps` are literals. `default=` is `str` or the name of a function, not a lambda.
+- `indent=` of `json.dumps` is an `int` or None, and `separators=` is written out. `default=` is `str` or the name of a function, not a lambda.
 - For a larger shape use a pydantic model and `Model.model_validate_json(text)`.
 
 ## Files
@@ -160,7 +160,7 @@ No `for row in cur`, `row_factory` or `sqlite3.Row`. Parameters with `None` come
 - `dotenv` (python-dotenv): `load_dotenv`, `dotenv_values` and `find_dotenv`. No `stream=`, `get_key` or `set_key`.
 - `argparse`: names, types and choices are literals or module constants; helpers, loops over literals, `parents=` and
   `parse_known_args` work. `args = parser.parse_args()` has typed fields; pass it as `args: argparse.Namespace`. An option
-  without a default is `T | None`. No `FileType`, `REMAINDER` or own action class.
+  without a default is `T | None`. A subclass of `ArgumentParser` may define `error`. No `FileType`, `REMAINDER` or own action class.
 - `sys.argv` is read-only: `args = list(sys.argv)`.
 - `logging`: write `logger = logging.getLogger(__name__)` at module level. In an extension module the name is a literal.
   Handlers are `StreamHandler`, `FileHandler`, `NullHandler` and `RotatingFileHandler`. No filters, `extra` or handler

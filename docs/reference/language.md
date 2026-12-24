@@ -370,6 +370,8 @@ if __name__ == "__main__":
 - `getattr(x, "name")` and `setattr(x, "name", value)` with the name written out are `x.name` and `x.name = value`.
 - A name built from literals, `float("inf")`, operators, tuples and earlier constants is a constant, and so is a default. Each name is bound once at the top
   level; `A, B = 1, 2`, `A, B, C = range(3)` and `A = B = 0` bind each name they hold.
+- `NAME: T = value` in the body of a plain class, which no method sets on `self`, is a constant as `ClassVar[T]` is.
+- `@dataclass class E(Exception)` is an exception made from its fields, as `E(code=1, text="a")`.
 - `__repr__ = __str__` in a class body gives a method a second name, and a default may name a constant of the class body above it.
 - `error = ParseError` gives a class or an exception a second name, which `raise error(...)` and `except error:` use.
 - A generator that an extension module exports gives Python an iterator with `close()`. Until it ends, the objects it was given
@@ -734,7 +736,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `errno` | the constants and `errorcode` of the system the program is compiled on |
 | `fastapi`, `starlette`, `uvicorn` | see [below](#fastapi) |
 | `fractions` | `numerator` and `denominator` are 64-bit `int`s, as every `int`. `**` takes an `int` or a `float`, and `2 ** f` is refused, as the type of its result depends on `f`. `sum` needs a start: `sum(xs, Fraction(0))`. No `from_decimal`. An extension module takes and returns Python's own `fractions.Fraction` |
-| `functools` | `cache` and `lru_cache` take a function of `int`, `str` and `bool` parameters that returns an `int`, `float`, `str` or `bool`, or one without parameters. `partial` takes a function of the module, then literals or variables. No `cached_property` |
+| `functools` | `cache` and `lru_cache` take a function of `int`, `str` and `bool` parameters that returns an `int`, `float`, `str` or `bool`, or one without parameters. `name = partial(f, a, k=b)` in a function makes a nested function; of a function of a library it takes no more arguments, and the error writes the `def` otherwise. Passed on directly, `partial` takes a function of the module and literals or variables. No `cached_property` |
 | `glob`, `pathlib` | `glob`, `rglob` and `iterdir` give a list. A `str` is not taken for a `Path`, nor a `Path` for a `str`: write `Path(text)` or `str(path)`. A `str \| Path` or `str \| os.PathLike[str]` takes both and is kept as its text, so `Path(p)`, `str(p)`, `open(p)` and `os` take it, and no `isinstance` or `repr` tells which of the two it was. `sorted` orders paths by their text |
 | `dotenv` (python-dotenv) | `load_dotenv`, `dotenv_values` and `find_dotenv`, for files in UTF-8. `dotenv_values` gives a `dict`. An extension module has no `load_dotenv`. No `stream=`, `get_key`, `set_key` or `unset_key` |
 | `gzip`, `zlib` | whole values only: no `gzip.open` |
@@ -747,7 +749,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `io` | `StringIO` and `BytesIO`. A parameter that takes a file as well is a `TextIO` or a `BinaryIO` of `typing` |
 | `ipaddress` | `ip_address`, `ip_network` and `ip_interface` give a union: test it with `isinstance(x, IPv4Address)` before reading a member that only one of them has. An `int` is 64 bits, so `int(address)` of a larger IPv6 address and `num_addresses` of a block above 2**62 addresses raise `OverflowError`: read `packed` or `prefixlen`. Only objects of one class are compared. `collapse_addresses` takes a list of one class. An interface is not an address: write `interface.ip`. An address is made from an `int`, `str` or `bytes`, not from an address: write `str(address)`. The hash of an address differs from CPython's |
 | `itertools` | takes a list, tuple, set or text. `islice` also takes an iterator, such as `count()` or a generator, where the slice is read: in a `for`, a comprehension, `list`, `sum` or `next`. `tee` is written `a, b = tee(xs)` over a list, tuple or text. `groupby` gives each group as a list. `product` takes `repeat=2` or `repeat=3`. `chain` takes up to four inputs: give more to `chain.from_iterable([...])` |
-| `json` | `dumps`, `loads` of a `str` or UTF-8 `bytes`, `dump`, `load` and `JSONDecodeError` with `msg`, `lineno`, `colno` and `pos`. Options are literals, and `default=` names a function |
+| `json` | `dumps`, `loads` of a `str` or UTF-8 `bytes`, `dump`, `load` and `JSONDecodeError` with `msg`, `lineno`, `colno` and `pos`. `indent` is an `int` or None, `separators` is written out, and `default=` names a function |
 | `logging` | `getLogger`, `basicConfig`, `Logger`, `Formatter` in the three styles, `StreamHandler` over `sys.stdout` or `sys.stderr`, `FileHandler`, `NullHandler` and `handlers.RotatingFileHandler`. A logger may be a field or a parameter. A handler keeps a copy of its formatter as it was given. A message with arguments is a literal. No filters, `extra`, `LoggerAdapter`, `filename` or `lineno` fields, or handler classes of your own: subclass `Formatter`. `exception` and `exc_info=True` write the message without the traceback, and are refused in a program that logs to stdout or to a file |
 | `math` | no `gamma` or `lgamma`. A `float` `prod` needs `start=1.0` |
 | `mimetypes` | `guess_type`, `guess_file_type`, `guess_extension`, `guess_all_extensions`, `add_type` and `MimeTypes`. The tables such as `types_map` are not there: call the functions |
@@ -794,6 +796,8 @@ destination, and a field without a default that is not required is `T | None`.
   whether one was chosen. `getattr(args, "name", default)` reads a field that some commands lack.
 - An option may have another type in another command. It is read in the function of its command, in one that only gets the
   `args` of that command, or after a test of the command.
+- A class that extends `ArgumentParser` may hold constants and its own `error(self, message)`, and `parser_class=` of
+  `add_subparsers` takes it.
 - `print(args)` also shows the fields of the commands that were not chosen.
 - Refused: `FileType`, `REMAINDER`, an action class of the program and the action `append_const`.
 

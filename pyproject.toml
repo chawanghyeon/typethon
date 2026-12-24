@@ -836,6 +836,7 @@ layers = [
     "source",
     "flow",
     "collect",
+    "subclasses",
     "values",
     "run",
 ]
@@ -1037,6 +1038,7 @@ containers = ["typethon.libraries.functools"]
 layers = [
     "library",
     "forms",
+    "partials",
     "ordering",
     "definitions",
 ]
@@ -1271,6 +1273,7 @@ layers = [
     "generator_types",
     "entry_guard",
     "exception_classes",
+    "exception_dataclasses",
     "imports",
     "markers",
     "module_values",

@@ -13,6 +13,7 @@ from typethon.diagnostics.errors import (
     inside_library,
 )
 from typethon.syntax.annotation_parts import QUOTED
+from typethon.syntax.astutil import source_text
 from typethon.syntax.expressions import named
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import is_async_context_manager, is_context_manager, type_annotations
@@ -62,7 +63,8 @@ def check_imported_names(spelled: list[ast.expr], names: set[str], given: Mappin
     homes = {**IMPORTED_NAMES, **given}
     for part in (n for e in spelled for n in walk(e)):
         missing = isinstance(part, ast.Name) and part.id in homes and part.id not in names
-        if missing and isinstance(part, ast.Name) and not inside_library(part):
+        written = missing and isinstance(part, ast.Name) and source_text(part) == part.id
+        if written and not inside_library(part):
             raise missing_import(part, homes[part.id], part.id)
 
 

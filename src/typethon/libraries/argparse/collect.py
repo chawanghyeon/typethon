@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import TypeVar
 
 from typethon.diagnostics.errors import CompileError, Diagnostics
+from typethon.libraries.argparse.subclasses import OwnParsers, class_read, own_parsers
 from typethon.libraries.argparse.values import (
     CONV_FLOAT,
     CONV_FUNC,
@@ -37,7 +38,7 @@ from typethon.syntax.walk import copied, walk
 
 PARSER_KEYS = ("prog", "usage", "description", "epilog", "formatter_class", "add_help", "allow_abbrev")
 PARSER_KEYS += ("argument_default", "parents", "conflict_handler")
-SUBPARSER_KEYS = ("title", "description", "prog", "dest", "required", "help", "metavar")
+SUBPARSER_KEYS = ("title", "description", "prog", "dest", "required", "help", "metavar", "parser_class")
 CHILD_KEYS = ("help", "aliases", "usage", "description", "epilog", "formatter_class", "add_help", "allow_abbrev")
 CHILD_KEYS += ("prog", "parents", "conflict_handler")
 ARGUMENT_KEYS = ("action", "nargs", "const", "default", "type", "choices", "required", "help", "metavar", "dest")
@@ -74,6 +75,7 @@ class Collected:
     functions: dict[str, Function] = field(default_factory=dict)
     handlers: list[ast.stmt] = field(default_factory=list)
     sites: dict[int, ast.Call] = field(default_factory=dict)
+    own: OwnParsers = field(default_factory=OwnParsers)
 
     def drop(self, roots: list[argparse.ArgumentParser]) -> None:
         gone = {id(root) for root in roots}
@@ -124,12 +126,13 @@ def is_silent(stmt: ast.stmt) -> bool:
 
 class Collector:
     def __init__(self, tree: ast.Module, errors: Diagnostics) -> None:
+        own = own_parsers(tree, errors)
         self.tree = tree
         self.errors = errors
         self.maker: ast.stmt = ast.Pass()
         self.functions = functions_by_name(tree.body)
         self.values = Values(tree, self.functions)
-        self.found = Collected(functions=self.functions)
+        self.found = Collected(functions=self.functions, own=own)
         self.env: dict[str, Node] = {}
         self.returned: Node | None = None
         self.helpers: dict[str, Function] = {}
@@ -139,10 +142,13 @@ class Collector:
     def value_of(self, key: str, node: ast.expr) -> object:
         if key == "type":
             return real_type(self.values.type_spec(node))
-        if key == "formatter_class":
-            return self.values.formatter(node)
-        if key == "parents":
-            return self.copied_parents(node)
+        read = {
+            "formatter_class": self.values.formatter,
+            "parents": self.copied_parents,
+            "parser_class": self.children_class,
+        }.get(key)
+        if read is not None:
+            return read(node)
         if key == "action" and is_argparse(node, "BooleanOptionalAction"):
             return argparse.BooleanOptionalAction
         if key in ("default", "const") and named(node, self.functions):
@@ -187,13 +193,13 @@ class Collector:
             raise fail(call, f"`{label}` is given its names as text written out")
         return texts
 
-    def new_parser(self, call: ast.Call) -> Node:
+    def new_parser(self, call: ast.Call, made: type[argparse.ArgumentParser]) -> Node:
         kwargs = self.keywords(call, PARSER_KEYS, "ArgumentParser")
         if call.args:
             raise fail(call, '`ArgumentParser` takes its options as keywords, as `prog="name"`')
         kwargs.setdefault("prog", "@@PROG@@")
         kwargs.update(PLAIN)
-        real = attempt(call, lambda: argparse.ArgumentParser(**kwargs))  # type: ignore
+        real = attempt(call, lambda: made(**kwargs))  # type: ignore
         self.found.roots.append(real)
         self.found.makers[id(real)] = self.maker
         self.found.sites[id(real)] = call
@@ -251,6 +257,14 @@ class Collector:
         options = self.keywords(call, SUBPARSER_KEYS, "add_subparsers")
         return Node("subs", attempt(call, lambda: real.add_subparsers(**options)), base.root)  # type: ignore
 
+    def children_class(self, given: ast.expr) -> type:
+        read = class_read(given)
+        base = None if read is None or read is given else self.receiver(read)
+        made = self.found.own.made(given) if base is None else type(base.real)
+        if made is None:
+            raise fail(given, "`parser_class` is `argparse.ArgumentParser` or a class of the program that extends it")
+        return made
+
     def child(self, base: Node, call: ast.Call) -> Node:
         real = base.real
         assert isinstance(real, argparse._SubParsersAction)
@@ -293,8 +307,9 @@ class Collector:
             return self.env.get(e.id)
         if not isinstance(e, ast.Call):
             return None
-        if is_argparse(e.func, "ArgumentParser"):
-            return self.new_parser(e)
+        made = self.found.own.made(e.func)
+        if made is not None:
+            return self.new_parser(e, made)
         name, method = called_name(e), method_call(e)
         if name is not None:
             return self.found.factories.get(name) or self.helped(name, e)
@@ -443,7 +458,7 @@ class Collector:
         function.returns, function.body = placed(ast.Constant(None), function), imports
 
     def builds(self, function: Function) -> bool:
-        return any(isinstance(n, ast.Call) and is_argparse(n.func, "ArgumentParser") for n in walk(function))
+        return any(isinstance(n, ast.Call) and self.found.own.made(n.func) is not None for n in walk(function))
 
     def functions_in(self, functions: list[Function]) -> None:
         for function in functions:

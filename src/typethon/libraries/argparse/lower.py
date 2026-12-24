@@ -10,6 +10,7 @@ from typethon.libraries.argparse.collect import CONSUMERS, Collected, Collector,
 from typethon.libraries.argparse.commands import Commands, Tested, words_in
 from typethon.libraries.argparse.flow import DROPPED, PARSES, Flow, own_place
 from typethon.libraries.argparse.source import Dest, Generated, Known, generate
+from typethon.libraries.argparse.subclasses import calls_base, class_read
 from typethon.libraries.argparse.values import FORMATTERS, Function, fail
 from typethon.middle.contracts import type_fix
 from typethon.middle.natives import built
@@ -23,7 +24,7 @@ from typethon.syntax.import_forms import imports_module, reads_module, unfold_im
 from typethon.syntax.imports import imports_by_name, imports_whole
 from typethon.syntax.names import read_names
 from typethon.syntax.new_nodes import called, is_present, loaded, module_import, name_import
-from typethon.syntax.scopes import bound_in, parameter_names
+from typethon.syntax.scopes import bound_in, own_parameters, parameter_names
 from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import Transformer, copied, visit_items, walk
 
@@ -39,7 +40,7 @@ NAMES = (
 )
 NAMESPACE = "argparse.Namespace"
 HELP_CALLS = {"print_help": "_argp_print_help", "print_usage": "_argp_print_usage"}
-TEXT_CALLS = {"format_help": False, "format_usage": True}
+OWN = "own"
 Wrap = Callable[[ast.expr], ast.expr]
 
 
@@ -214,13 +215,15 @@ class Consumers(Transformer):
         return list(with_defaults(written, {"status": 0, "message": None}, node).values())
 
     def consume(self, node: ast.Call, owner: Node, name: str) -> ast.expr:
-        if owner.kind != "parser" or name not in CONSUMERS:
+        if owner.kind not in ("parser", OWN) or name not in CONSUMERS or (owner.kind == OWN and name in PARSES):
             raise fail(
                 node,
                 f"`{name}` of a parser is read when the program is compiled, so it stands at the top of the function "
                 "that builds the parser, or is one of parse_args, error, exit, print_help, print_usage, "
                 "format_help, format_usage",
             )
+        if owner.kind == OWN:
+            return self.helped(node, loaded(str(owner.real), node), name)
         if id(owner.root) in self.found.parents:
             raise fail(node, "this parser only gives its arguments to others through `parents=`")
         if id(owner.real) not in self.generated.indices:
@@ -229,14 +232,39 @@ class Consumers(Transformer):
         number = placed(ast.Constant(index), node)
         if name in PARSES:
             return self.parsed(node, owner, "_argp_parse_" if name == "parse_args" else "_argp_parse_known_")
+        return self.helped(node, number, name)
+
+    def helped(self, node: ast.Call, number: ast.expr, name: str) -> ast.expr:
         if name == "error":
-            return called("_argp_user_error", [number, *self.arguments(node, ("message",), "error")], node)
+            return called("_argp_fail", [number, *self.arguments(node, ("message",), "error")], node)
         if name == "exit":
             return called("_argp_exit", self.exit_arguments(node), node)
-        if name in HELP_CALLS:
-            return called(HELP_CALLS[name], [number, *self.arguments(node, (), name)], node)
-        self.arguments(node, (), name)
-        return called("_argp_help_of", [number, placed(ast.Constant(TEXT_CALLS[name]), node)], node)
+        given = self.arguments(node, ("file",) if name in HELP_CALLS else (), name)
+        if name in HELP_CALLS and not (given and not is_none(given[0])):
+            return called(HELP_CALLS[name], [number], node)
+        text = called("_argp_help_of", [number, placed(ast.Constant("usage" in name), node)], node)
+        if name not in HELP_CALLS:
+            return text
+        return placed(ast.Call(placed(ast.Attribute(given[0], "write", ast.Load()), node), [text], []), node)
+
+    def own_parser(self, e: ast.expr) -> Node | None:
+        read = class_read(e)
+        owner = None if read is None else self.lookup(read.id)
+        return owner if owner is not None and owner.kind == OWN else None
+
+    def class_constant(self, node: ast.Attribute) -> ast.expr | None:
+        owner, read = self.own_parser(node.value), self.owner(node.value)
+        if owner is not None:
+            holder = next(name for name, made in self.found.own.errors.items() if made is self.scope)
+            if node.attr in self.found.own.constants[holder]:
+                return placed(ast.Attribute(loaded(holder, node), node.attr, node.ctx), node)
+        if node.attr != "prog" or read is None or read.kind not in ("parser", OWN):
+            return None
+        number = loaded(str(read.real), node) if read.kind == OWN else self.number(read, node)
+        return called("_argp_prog_of", [number], node)
+
+    def number(self, owner: Node, node: ast.expr) -> ast.expr:
+        return placed(ast.Constant(self.generated.indices.get(id(owner.real), 0)), node)
 
     def parsed(self, node: ast.Call, owner: Node, name: str) -> ast.expr:
         if owner.real is not owner.root:
@@ -253,6 +281,13 @@ class Consumers(Transformer):
         if owner is not None and root is not None:
             return self.field(node, name, default, self.generated.dests[root])
         if isinstance(func, ast.Attribute):
+            if (
+                calls_base(func)
+                and isinstance(self.scope, ast.FunctionDef)
+                and self.scope in self.found.own.errors.values()
+            ):
+                first = loaded(own_parameters(self.scope.args)[0].arg, node)
+                return called("_argp_usual_error", [first, *self.arguments(node, ("message",), "error")], node)
             owner = self.owner(func.value)
             if owner is not None:
                 return self.consume(node, owner, func.attr)
@@ -330,6 +365,9 @@ class Consumers(Transformer):
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         if reads_module(node.value, "argparse"):
             return self.module_name(node)
+        constant = self.class_constant(node)
+        if constant is not None:
+            return constant
         if node.attr in self.generated.dispatch and isinstance(node.ctx, ast.Load):
             raise fail(
                 node,
@@ -440,6 +478,9 @@ def lower_argparse(tree: ast.Module, errors: Diagnostics) -> None:
         return
     unfold_imports(tree, "argparse", MEMBERS, errors)
     found = Collector(tree, errors).collect()
+    for method in found.own.errors.values():
+        receiver = own_parameters(method.args)[0].arg
+        found.envs[id(method)] = {receiver: Node(OWN, receiver, ArgumentParser())}
     check_parsers(tree, found, errors)
     generated = generate(found, names_in(tree))
     visit_items(tree, Consumers(tree, found, generated, errors).visit, errors)

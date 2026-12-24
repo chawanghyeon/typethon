@@ -1,0 +1,8 @@
+error[missing-annotation]: function `Rows.__iter__` needs a return annotation
+ --> iter_result_unwritten.py:5:5
+  |
+5 |     def __iter__(self):
+  |     ^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> Iterator[str]` (safe fix)
+
+1 error

@@ -1,5 +1,6 @@
 from typethon.libraries.functools.forms import CACHE, LRU_CACHE, MODULE, PARTIAL, FunctoolsForms
 from typethon.libraries.functools.ordering import lower_total_ordering
+from typethon.libraries.functools.partials import nest_partials
 from typethon.middle.library import Library, Phase, Refusal, Stage, defined_in
 
 CACHED_PROPERTY = (
@@ -19,5 +20,8 @@ LIBRARY = Library(
     refused={"functools.cached_property": Refusal(CACHED_PROPERTY)},
     forms=FunctoolsForms,
     wrapper_mark=(MODULE, "wraps"),
-    stages=(Stage(Phase.DECORATED, lambda tree, given: lower_total_ordering(tree, given.errors)),),
+    stages=(
+        Stage(Phase.DECORATED, lambda tree, given: lower_total_ordering(tree, given.errors)),
+        Stage(Phase.DECORATED, lambda tree, given: nest_partials(tree, given.errors)),
+    ),
 )

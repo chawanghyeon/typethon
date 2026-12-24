@@ -171,7 +171,7 @@ another way.
 | `DAYS = ("Mon", "Tue")` read as `DAYS[i]` | `DAYS: tuple[str, ...] = ("Mon", "Tue")`; in a class `ClassVar[tuple[str, ...]]`; `check --fix` writes it |
 | `[1, "a"]`, `{"a": 1, "b": "x"}` | `xs: list[int \| str]`, a `@dataclass`, or `dict[str, Any]` for JSON |
 | `for row in rows: row = [0]` | `for i in range(len(rows)): rows[i] = [0]` |
-| `f = lambda x: x + 1` | a `def`, or `f: Callable[[int], int] = lambda x: x + 1` |
+| `f = lambda x: x + 1` | a `def`, which `check --fix` writes, or `f: Callable[[int], int] = lambda x: x + 1` |
 | `pairs = zip(a, b)`, `r = range(n)`, `ks = d.keys()` | `list(zip(a, b))`, `list(range(n))`, `list(d)` |
 | `if obj:` for an object; a `match` that leaves values out | a test of a field or `is not None`; the missing case or `case _:` |
 | `except:` | `except Exception:` |

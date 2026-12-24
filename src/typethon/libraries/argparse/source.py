@@ -656,6 +656,17 @@ class Builder:
             )
         return lines
 
+    def fail_source(self) -> list[str]:
+        written: dict[str, list[int]] = {}
+        for p, parser in enumerate(self.parsers):
+            name = self.found.own.error_of(parser)
+            if name is not None:
+                written.setdefault(name, []).append(p)
+        lines = ["", "def _argp_fail(parser: int, message: str) -> NoReturn:"]
+        for name, numbers in written.items():
+            lines += [f"    if {' or '.join(f'parser == {p}' for p in numbers)}:", f"        {name}(parser, message)"]
+        return [*lines, "    _argp_usual_error(parser, message)", ""]
+
     def wrapper_source(self) -> list[str]:
         lines: list[str] = []
         for (name, idx), function in self.wrappers.items():
@@ -668,9 +679,9 @@ class Builder:
                 "    try:",
                 f"        return {name}(text)",
                 "    except _argp_ArgumentTypeError as e:",
-                f"        _argp_arg_error(run, {p}, {idx}, str(e))",
+                f"        _argp_arg_error({p}, {idx}, str(e))",
                 "    except (TypeError, ValueError):",
-                f'        _argp_arg_error(run, {p}, {idx}, "invalid {name} value: " + repr(text))',
+                f'        _argp_arg_error({p}, {idx}, "invalid {name} value: " + repr(text))',
                 "",
             ]
         return lines
@@ -696,7 +707,7 @@ class Builder:
         program = ["def _argp_program() -> str:"]
         program += ["    return os.path.basename(sys.argv[0])" if uses_prog else '    return ""', ""]
         library = ERRORS + OPTIONS + VALUES + SCAN
-        later = "\n".join(program + self.wrapper_source() + self.strict_source() + glue)
+        later = "\n".join(program + self.fail_source() + self.wrapper_source() + self.strict_source() + glue)
         source = TYPES + "\n".join(tables) + library + "\n" + later
         known = [self.known[p] for p in range(len(self.parsers))]
         return Generated(known, self.commands, source, self.index, namespaces, fields, self.dispatch, uses_prog)

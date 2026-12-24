@@ -1,7 +1,7 @@
 import ast
 from collections.abc import Iterable
 
-from typethon.syntax.astutil import placed, relocated, write_as
+from typethon.syntax.astutil import placed, relocated, source_text, write_as
 from typethon.syntax.statements import only_name
 from typethon.syntax.walk import copied
 
@@ -135,3 +135,27 @@ def module_import(module: str, at: ast.AST) -> ast.Import:
 
 def yielding_item(value: ast.expr, at: ast.AST) -> ast.stmt:
     return placed(ast.Expr(placed(ast.Yield(value), at)), at)
+
+
+class KeptValues:
+    def __init__(self, prefix: str, shown: dict[str, str]) -> None:
+        self.prefix, self.shown = prefix, shown
+        self.count = 0
+        self.steps: list[ast.stmt] = []
+
+    def taken(self) -> list[ast.stmt]:
+        steps, self.steps = self.steps, []
+        return steps
+
+    def value(self, value: ast.expr) -> ast.expr:
+        if isinstance(value, ast.Name | ast.Constant):
+            return value
+        self.count += 1
+        name = f"{self.prefix}{self.count}"
+        self.shown[name] = source_text(value)
+        self.steps.append(assigning(name, value, value))
+        return loaded(name, value)
+
+    def arguments(self, args: list[ast.expr], keywords: list[ast.keyword]) -> tuple[list[ast.expr], list[ast.keyword]]:
+        given = [self.value(a) for a in args]
+        return given, [placed(ast.keyword(k.arg, self.value(k.value)), k) for k in keywords]

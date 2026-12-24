@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `partial` of a function of a library makes a function without parameters here
+  --> partial_and_lambda_values.py:15:16
+   |
+15 |         dump = partial(json.dumps, indent=2)
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: define `dump` with `def` (unsafe fix)
+
+1 error

@@ -3,6 +3,6 @@ error[lent-function]: a lambda takes its parameter types from the `Callable[...]
   |
 2 |     key = lambda s: len(s)
   |           ^^^^^^^^^^^^^^^^
-  = help: annotate the variable or field `Callable[...]`, or define the function with `def`
+  = help: write `def key(...)`, whose calls give its types (safe fix)
 
 1 error

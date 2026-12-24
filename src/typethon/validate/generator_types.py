@@ -115,11 +115,16 @@ def gives_iterator(node: ast.FunctionDef) -> bool:
     return isinstance(value, ast.Call) and named(value.func, LOOPS) and plain(value)
 
 
+def range_returned(node: ast.FunctionDef) -> bool:
+    value = given_iterator(node)
+    return isinstance(value, ast.Call) and named(value.func, ("range",))
+
+
 def yield_returned_items(tree: ast.Module) -> None:
     for node in walk(tree):
-        if not isinstance(node, ast.FunctionDef) or node.returns is None:
+        if not isinstance(node, ast.FunctionDef) or not gives_iterator(node):
             continue
-        if iterated_type(unquoted(node.returns)) is None or not gives_iterator(node):
+        if range_returned(node) if node.returns is None else iterated_type(unquoted(node.returns)) is None:
             continue
         last = node.body[-1]
         assert isinstance(last, ast.Return) and last.value is not None

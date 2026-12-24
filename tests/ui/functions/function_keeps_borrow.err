@@ -1,0 +1,8 @@
+error[move-out-of-borrow]: `one` is kept and keeps `body`, which borrows a field or a list element
+  --> function_keeps_borrow.py:20:19
+   |
+20 |             job = one
+   |                   ^^^
+   = help: copy the value where `body` is given it: `body = VALUE.copy()`
+
+1 error

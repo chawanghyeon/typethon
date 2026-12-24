@@ -10,7 +10,7 @@ from typethon.syntax.new_nodes import declaring, loaded
 from typethon.syntax.statements import assigned_value, is_docstring
 from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import Transformer, copied, own_nodes, walk
-from typethon.validate.class_defaults import reject_class_defaults
+from typethon.validate.class_defaults import read_values_as_constants, reject_class_defaults
 from typethon.validate.class_shape import attribute_wrapper, attributes_of, based_on, is_enum
 from typethon.validate.method_aliases import write_method_aliases
 from typethon.validate.nested_classes import hoist_nested_classes
@@ -186,6 +186,7 @@ def settle_classes(tree: ast.Module, errors: Diagnostics) -> Shared:
     hoist_nested_classes(tree, errors)
     write_method_aliases(tree)
     reject_class_defaults(tree, errors)
+    read_values_as_constants(tree)
     shared = share_assigned_attributes(tree, errors)
     errors.shown |= {name: f"{owner}.{attr}" for (owner, attr), name in shared.items()}
     return shared

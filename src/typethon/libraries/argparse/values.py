@@ -284,9 +284,16 @@ class Values:
         try:
             return self.literal(e)
         except CompileError:
-            hidden = self.local | set().union(*self.bound)
-            if loaded_names(e) & hidden or any(isinstance(n, ast.Lambda | ast.Await | ast.NamedExpr) for n in walk(e)):
+            local = loaded_names(e) & (self.local | set().union(*self.bound))
+            if any(isinstance(n, ast.Lambda | ast.Await | ast.NamedExpr) for n in walk(e)):
                 raise
+            if local:
+                raise fail(
+                    e,
+                    f"this default reads `{min(local)}`, a local variable, and argparse reads its options when the "
+                    "program is compiled",
+                    "leave the default out, and after `parse_args()` give the value where the field is None",
+                ) from None
             return Written(tree_text(e), text_known(e), may_be_none(e))
 
     def type_spec(self, node: ast.expr) -> TypeSpec:

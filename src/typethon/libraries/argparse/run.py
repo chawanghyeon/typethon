@@ -169,19 +169,18 @@ def _argp_text(text: str, prog: str) -> str:
     return text.replace("@@PROG@@", prog)
 
 
-def _argp_fail(run: _argp_Run, parser: int, message: str) -> NoReturn:
-    info = _argp_parsers[parser]
-    sys.stderr.write(_argp_text(info.usage, run.prog))
-    sys.stderr.write(_argp_text(info.prog, run.prog) + ": error: " + message + "\n")
+def _argp_prog_of(parser: int) -> str:
+    return _argp_text(_argp_parsers[parser].prog, _argp_program())
+
+
+def _argp_usual_error(parser: int, message: str) -> NoReturn:
+    sys.stderr.write(_argp_help_of(parser, True))
+    sys.stderr.write(_argp_prog_of(parser) + ": error: " + message + "\n")
     sys.exit(2)
 
 
-def _argp_arg_error(run: _argp_Run, parser: int, action: int, message: str) -> NoReturn:
-    _argp_fail(run, parser, "argument " + _argp_actions[action].name + ": " + message)
-
-
-def _argp_user_error(parser: int, message: str) -> NoReturn:
-    _argp_fail(_argp_Run(0, _argp_program()), parser, message)
+def _argp_arg_error(parser: int, action: int, message: str) -> NoReturn:
+    _argp_fail(parser, "argument " + _argp_actions[action].name + ": " + message)
 
 
 def _argp_exit(status: int, message: str | None) -> NoReturn:
@@ -300,7 +299,7 @@ def _argp_parse_optional(run: _argp_Run, parser: int, arg: str) -> _argp_Hit:
     found = _argp_option_tuples(info, arg)
     if len(found) > 1:
         names = ", ".join([info.words[e // 2] for e in found])
-        _argp_fail(run, parser, "ambiguous option: " + arg + " could match " + names)
+        _argp_fail(parser, "ambiguous option: " + arg + " could match " + names)
     if len(found) == 1:
         return _argp_make_hit(info, arg, found[0])
     if (_argp_is_negative_number(arg) and not info.negatives) or " " in arg:
@@ -333,7 +332,7 @@ def _argp_match_argument(run: _argp_Run, parser: int, action: int, pattern: str)
     m = _argp_Matcher(pattern)
     m.add(action)
     if not m.fit(0, 0):
-        _argp_arg_error(run, parser, action, _argp_nargs_error(_argp_actions[action].nargs))
+        _argp_arg_error(parser, action, _argp_nargs_error(_argp_actions[action].nargs))
         return 0
     return m.lengths()[0]
 
@@ -382,10 +381,10 @@ def _argp_chosen(spec: _argp_Action, text: str) -> bool:
 def _argp_check(run: _argp_Run, parser: int, action: int, text: str, choose: bool) -> None:
     spec = _argp_actions[action]
     if not _argp_converts(spec.conv, text):
-        _argp_arg_error(run, parser, action, "invalid " + spec.type_name + " value: " + repr(text))
+        _argp_arg_error(parser, action, "invalid " + spec.type_name + " value: " + repr(text))
     elif choose and not _argp_chosen(spec, text):
         shown = _argp_shown(spec, text)
-        _argp_arg_error(run, parser, action, "invalid choice: " + shown + " (choose from " + spec.choices_text + ")")
+        _argp_arg_error(parser, action, "invalid choice: " + shown + " (choose from " + spec.choices_text + ")")
 
 
 def _argp_validate(run: _argp_Run, parser: int, action: int, given: list[str]) -> None:
@@ -414,7 +413,7 @@ def _argp_exclude(run: _argp_Run, scan: inout[_argp_Scan], action: int) -> None:
             for other in g:
                 if other != action and other in scan.nondefault:
                     message = "not allowed with argument " + _argp_actions[other].name
-                    _argp_arg_error(run, scan.parser, action, message)
+                    _argp_arg_error(scan.parser, action, message)
 
 
 def _argp_subparse(run: inout[_argp_Run], scan: inout[_argp_Scan], action: int, given: list[str]) -> None:
@@ -457,7 +456,7 @@ SCAN = r"""
 def _argp_more_flags(run: _argp_Run, scan: inout[_argp_Scan], c: inout[_argp_Cluster], start: int) -> bool:
     parser = scan.parser
     if c.sep != "" or c.arg[0] == "-":
-        _argp_arg_error(run, parser, c.action, "ignored explicit argument " + repr(c.arg))
+        _argp_arg_error(parser, c.action, "ignored explicit argument " + repr(c.arg))
     c.push([])
     letter = c.option[0]
     c.option = letter + c.arg[0]
@@ -480,7 +479,7 @@ def _argp_explicit_step(run: _argp_Run, scan: inout[_argp_Scan], c: inout[_argp_
         c.stop = start + 1
         c.push([value])
         return True
-    _argp_arg_error(run, scan.parser, c.action, "ignored explicit argument " + repr(c.arg))
+    _argp_arg_error(scan.parser, c.action, "ignored explicit argument " + repr(c.arg))
     return True
 
 
@@ -552,14 +551,14 @@ def _argp_finish(run: _argp_Run, scan: _argp_Scan) -> None:
         if run.seen[action] == 0 and _argp_actions[action].required:
             missing.append(_argp_actions[action].name)
     if len(missing) > 0:
-        _argp_fail(run, scan.parser, "the following arguments are required: " + ", ".join(missing))
+        _argp_fail(scan.parser, "the following arguments are required: " + ", ".join(missing))
     for g in range(len(info.groups)):
         used = False
         for action in info.groups[g]:
             if action in scan.nondefault:
                 used = True
         if info.group_required[g] and not used:
-            _argp_fail(run, scan.parser, "one of the arguments " + info.group_names[g] + " is required")
+            _argp_fail(scan.parser, "one of the arguments " + info.group_names[g] + " is required")
 
 
 def _argp_parse_known(run: inout[_argp_Run], parser: int, argv: list[str]) -> list[str]:
@@ -585,7 +584,7 @@ def _argp_parse_known(run: inout[_argp_Run], parser: int, argv: list[str]) -> li
 def _argp_parse_args(run: inout[_argp_Run], parser: int, argv: list[str]) -> None:
     extras = _argp_parse_known(run, parser, argv)
     if len(extras) > 0:
-        _argp_fail(run, parser, "unrecognized arguments: " + " ".join(extras))
+        _argp_fail(parser, "unrecognized arguments: " + " ".join(extras))
 """
 
 SOURCE = TYPES + ERRORS + OPTIONS + VALUES + SCAN

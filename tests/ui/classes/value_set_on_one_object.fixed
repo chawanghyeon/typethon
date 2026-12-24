@@ -1,5 +1,5 @@
 from typethon import inout
-from typing import ClassVar, Self
+from typing import Self
 import sys
 
 xs = [1]
@@ -38,8 +38,8 @@ class P:
 
     def __init__(self) -> None:
         self.size: int = 0
-    level: ClassVar[int] = 3
-    LIMIT: ClassVar[int] = 10
+    level: int = 3
+    LIMIT: int = 10
 
     def grow(self: inout[Self]) -> None:
         self.size = self.size + 1

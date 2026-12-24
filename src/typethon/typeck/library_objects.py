@@ -1,7 +1,7 @@
 import ast
 
 from typethon.middle.program import DictView, Func
-from typethon.middle.types import ClassT, IterT, ListT
+from typethon.middle.types import ClassT, DictT, IterT, ListT, SetT, Type
 from typethon.syntax.calls import method_call
 from typethon.syntax.expressions import dotted_name, is_place, named
 from typethon.syntax.new_nodes import part_of
@@ -29,6 +29,14 @@ def walked_list(cx: FnCtxt, func: Func) -> str | None:
     held = None if name is None or func.owner is None else cx.classes[func.owner].fields.get(name)
     same = isinstance(held, ListT) and isinstance(func.ret, IterT) and func.ret.item == held.elem
     return name if same else None
+
+
+def read_items(cx: FnCtxt, func: Func) -> Type | None:
+    name = iterated_field(func.node) if delegates(func) else None
+    held = None if name is None or func.owner not in cx.classes else cx.classes[func.owner].fields.get(name)
+    if isinstance(held, ListT | SetT):
+        return IterT(func.name, held.elem)
+    return IterT(func.name, held.key) if isinstance(held, DictT) else None
 
 
 def held_by_library(cx: FnCtxt, e: ast.expr) -> ast.expr:
