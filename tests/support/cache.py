@@ -24,7 +24,8 @@ SOURCE = ROOT / "src" / "typethon"
 USUAL = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "typethon" / "tests"
 FOLDER = Path(os.environ.get("TYPETHON_TEST_CACHE", USUAL))
 KEPT_SECONDS = 3 * 24 * 3600
-KEPT_BYTES = 4 << 30
+KEPT_BYTES = 6 << 30
+PRUNE_SECONDS = 2 * 3600
 DATA = ROOT / "tests" / "web" / "data"
 HERE = re.compile(r"cwd|abspath|realpath|absolute|resolve|relpath|samefile")
 CASES = ("run", "ui", "web")
@@ -187,6 +188,10 @@ def settle(passed: bool) -> None:
 
 
 def prune() -> None:
+    stamp = FOLDER / "pruned"
+    if not FOLDER.is_dir() or (stamp.exists() and time.time() - stamp.stat().st_mtime < PRUNE_SECONDS):
+        return
+    stamp.touch()
     oldest, held = time.time() - KEPT_SECONDS, 0
     found = [(p.stat(), p) for p in FOLDER.rglob("*") if p.is_file()]
     for info, path in sorted(found, key=lambda item: -item[0].st_mtime):

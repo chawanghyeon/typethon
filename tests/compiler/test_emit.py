@@ -4,7 +4,8 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
-from support.native import GUARD, PROGRAMS, generated_c
+from support import cache
+from support.native import GUARD, PROGRAMS, generated_c, program_c
 
 from typethon import driver
 from typethon.codegen import emit_func
@@ -28,12 +29,14 @@ WARNINGS = ["-Werror=uninitialized", "-Werror=sometimes-uninitialized", "-Werror
 
 @pytest.mark.parametrize("path", PROGRAMS, ids=lambda p: p.stem)
 def test_no_local_is_read_before_it_is_assigned(path: Path, tmp_path: Path) -> None:
-    c_path = tmp_path / "prog.c"
-    c_path.write_text(driver.to_c(path.read_text()))
-    result = subprocess.run(
-        ["clang", "-std=c11", "-fsyntax-only", *WARNINGS, str(c_path)], check=False, capture_output=True, text=True
-    )
-    assert result.returncode == 0, result.stderr
+    c_path, code = tmp_path / "prog.c", program_c(path.read_text())
+    command = ["clang", "-std=c11", "-fsyntax-only", *WARNINGS]
+
+    def warned() -> str:
+        c_path.write_text(code)
+        return subprocess.run([*command, str(c_path)], check=False, capture_output=True, text=True).stderr
+
+    assert cache.observed("unassigned", (cache.c_compiler("clang"), command, code), warned) == ""
 
 
 STDIO_OUTPUT = re.compile(r"\b(putchar|fputs|fwrite|printf)\(|\bstdout\b")
