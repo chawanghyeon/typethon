@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 from support import cache
-from support.native import expected_file, runs_as_cpython
+from support.native import build_beside, expected_file, runs_as_cpython
 
 from typethon import driver
 from typethon.cli import FIX_ROUNDS
@@ -11,6 +11,7 @@ from typethon.diagnostics.errors import CompileError, Diagnostic, apply_fixes_to
 
 CASES = sorted((Path(__file__).parents[1] / "ui").glob("*/*.py"))
 FIXED = [path for path in CASES if path.with_suffix(".fixed").exists()]
+RUNNABLE = [path for path in FIXED if not path.stem.startswith("module_") and path.parent.name != "web"]
 
 
 def checked(path: Path, source: str) -> None:
@@ -71,8 +72,9 @@ def test_each_fix_gives_the_expected_source_and_removes_its_error(path: Path, bl
         assert not path.with_suffix(".fixed").exists()
         return
     compare(fixed, path.with_suffix(".fixed"), bless)
-    if not left and not path.stem.startswith("module_") and path.parent.name != "web":
-        runs_as_cpython(fixed, tmp_path)
+    if not left and path in RUNNABLE:
+        build_beside(path, RUNNABLE, suffix=".fixed")
+        runs_as_cpython(fixed, tmp_path, path.stem)
 
 
 @pytest.mark.parametrize("path", FIXED, ids=lambda p: p.stem)

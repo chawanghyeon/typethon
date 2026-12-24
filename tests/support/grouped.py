@@ -1,3 +1,4 @@
+import functools
 import os
 import shlex
 import subprocess
@@ -17,7 +18,7 @@ from typethon import driver
 from typethon.codegen.headers import CProgram
 from typethon.diagnostics.errors import CompileError
 
-SIZE = 16
+SIZE = 32
 PICK = "TYPETHON_TEST_MEMBER"
 PROGRAM = """#include <string.h>
 DECLARED
@@ -86,6 +87,11 @@ def refusal(flags: Iterable[str], *rest: object) -> str:
     return "" if done.returncode == 0 else done.stderr or "the C compiler failed"
 
 
+def neighbours(wanted: T, others: Sequence[T]) -> Sequence[T]:
+    at = others.index(wanted) // SIZE * SIZE
+    return others[at : at + SIZE]
+
+
 def accepted_alone(member: Member, folder: str) -> bool:
     text = Path(folder, "alone.c")
     text.write_text(member.code.text)
@@ -99,11 +105,20 @@ def dispatcher(entries: list[tuple[str, str]], module: bool) -> str:
     return (MODULE if module else PROGRAM).replace("DECLARED", "\n".join(declared)).replace("PICKED", "\n".join(picked))
 
 
+def joined_c(codes: list[str], entry: str) -> tuple[str, list[str]]:
+    return cache.computed("joined", (joining(), codes, entry), lambda: joined(codes, entry))
+
+
+@functools.cache
+def joining() -> str:
+    return cache.digest_files([Path(__file__).with_name("joined.py")], cache.ROOT)
+
+
 def link(members: list[Member], out: Path) -> None:
     module = members[0].module
     with tempfile.TemporaryDirectory() as folder, cache.replacing(out) as part:
         text, start = Path(folder, "members.c"), Path(folder, "start.c")
-        code, entries = joined([member.code.text for member in members], "PyInit_mod" if module else "main")
+        code, entries = joined_c([member.code.text for member in members], "PyInit_mod" if module else "main")
         text.write_text(code)
         picked = [member.picked for member in members]
         start.write_text(dispatcher(list(zip(picked, entries, strict=True)), module))
@@ -128,9 +143,10 @@ def build_together(wanted: T, others: Sequence[T], member: Callable[[T], Member]
     first = member(wanted)
     if settled(first):
         return
-    at = others.index(wanted) // SIZE * SIZE
-    with cache.alone(cache.place("group", cache.digest(at, first.module, first.flags)), wait=False) as first_here:
-        near = accepted(others[at : at + SIZE], member) if first_here else []
+    beside = neighbours(wanted, others)
+    place = cache.digest(others.index(beside[0]), first.module, first.flags)
+    with cache.alone(cache.place("group", place), wait=False) as first_here:
+        near = accepted(beside, member) if first_here else []
         waiting = [m for m in near if m.flags == first.flags and not settled(m)]
         if len(waiting) > 1:
             link(waiting, cache.place("group", cache.digest([m.key for m in waiting])))

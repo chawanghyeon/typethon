@@ -1,7 +1,7 @@
 import re
 from collections import Counter
 from collections.abc import Iterable
-from functools import lru_cache, partial
+from functools import lru_cache
 
 QUOTED = r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\''
 STRING = re.compile(QUOTED)
@@ -31,11 +31,25 @@ ASCII = bytes(range(128))
 
 
 def expanded(code: str) -> str:
+    macros: list[tuple[str, list[str], str]] = []
     for name, given, body in MACRO.findall(code):
         params, text = [part.strip() for part in given.split(",")], body.replace("\\\n", "\n").strip()
         if "##" in text or text.startswith("static "):
-            code = re.sub(rf"^[ \t]*{name}\((.*)\)(;?)$", partial(filled, params, text), code, flags=re.MULTILINE)
-    return code
+            macros.append((name, params, text))
+    return with_calls_filled(code, macros)
+
+
+def with_calls_filled(code: str, macros: list[tuple[str, list[str], str]]) -> str:
+    known = {name: k for k, (name, _, _) in reversed([*enumerate(macros)]) if f"{name}(" in code}
+    if not known:
+        return code
+
+    def written(call: re.Match[str]) -> str:
+        k = known[call[1]]
+        _, params, text = macros[k]
+        return with_calls_filled(filled(params, text, call), macros[k + 1 :])
+
+    return re.sub(rf"^[ \t]*({'|'.join(known)})\((.*)\)(;?)$", written, code, flags=re.MULTILINE)
 
 
 def arguments(text: str) -> list[str]:
@@ -50,11 +64,11 @@ def arguments(text: str) -> list[str]:
 
 
 def filled(params: list[str], body: str, call: re.Match[str]) -> str:
-    given = dict(zip(params, arguments(call[1]), strict=True))
+    given = dict(zip(params, arguments(call[2]), strict=True))
     text = TOKEN.sub(lambda word: given.get(word[0], word[0]), body.replace("##", " ## "))
     lines = re.sub(r"\s*##\s*", "", text).split("\n")
     margin = min(len(line) - len(line.lstrip()) for line in lines[1:] if line.strip()) if len(lines) > 1 else 0
-    return "\n".join([lines[0], *(line[margin:].rstrip() for line in lines[1:])]) + call[2]
+    return "\n".join([lines[0], *(line[margin:].rstrip() for line in lines[1:])]) + call[3]
 
 
 @lru_cache(maxsize=1 << 16)
@@ -88,6 +102,20 @@ def beside(line: str) -> list[str]:
 
 def items_of(code: str) -> list[str]:
     found: list[str] = []
+    held = ""
+    for part in code.split("\n\n"):
+        held = f"{held}\n\n{part}" if held else part
+        items, open_item = parted(held)
+        if not open_item:
+            found += items
+            held = ""
+    items, rest = parted(held)
+    return [*found, *items, *([rest] if rest else [])]
+
+
+@lru_cache(maxsize=1 << 16)
+def parted(code: str) -> tuple[tuple[str, ...], str]:
+    found: list[str] = []
     held: list[str] = []
     depth, directive = 0, False
     for line in code.split("\n"):
@@ -105,7 +133,7 @@ def items_of(code: str) -> list[str]:
         if done:
             found += beside(line) if len(held) == 1 and not directive else ["\n".join(held)]
             held = []
-    return [*found, "\n".join(held)] if held else found
+    return tuple(found), "\n".join(held)
 
 
 def named_by_directive(item: str) -> set[str]:

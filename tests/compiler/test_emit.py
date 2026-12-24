@@ -1,16 +1,18 @@
 import re
 import subprocess
 from collections import Counter
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
-from support import cache
+from support import cache, grouped
 from support.native import GUARD, PROGRAMS, ROOT, generated_c, program_c
 from support.reached import reached
 
 from typethon import driver
 from typethon.codegen import emit_func
 from typethon.codegen.headers import EXTENSION, header
+from typethon.diagnostics.errors import CompileError
 from typethon.libraries.registry import LIBRARIES
 from typethon.middle.program import Intrinsic
 from typethon.typeck.callee import LOOP_BUILTINS
@@ -30,16 +32,35 @@ def test_temporaries_are_declared_without_initializers() -> None:
 WARNINGS = ["-Werror=uninitialized", "-Werror=sometimes-uninitialized", "-Werror=conditional-uninitialized"]
 
 
+UNASSIGNED = ["clang", "-std=c11", "-fsyntax-only", *WARNINGS]
+
+
+def warned(code: str, c_path: Path) -> str:
+    def run() -> str:
+        c_path.write_text(code)
+        return subprocess.run([*UNASSIGNED, str(c_path)], check=False, capture_output=True, text=True).stderr
+
+    return cache.observed("unassigned", (cache.c_compiler("clang"), UNASSIGNED, code), run)
+
+
+def clean_beside(path: Path, c_path: Path) -> list[str]:
+    beside = grouped.neighbours(path, PROGRAMS)
+
+    def clean() -> list[str]:
+        codes: dict[str, str] = {}
+        for other in beside:
+            with suppress(CompileError):
+                codes[other.stem] = program_c(other.read_text()).text
+        return [] if warned(grouped.joined_c([*codes.values()], "main")[0], c_path) else [*codes]
+
+    sources = [other.read_text() for other in beside]
+    return cache.computed("clean", (cache.compiler(), cache.c_compiler("clang"), UNASSIGNED, sources), clean)
+
+
 @pytest.mark.parametrize("path", PROGRAMS, ids=lambda p: p.stem)
 def test_no_local_is_read_before_it_is_assigned(path: Path, tmp_path: Path) -> None:
-    c_path, code = tmp_path / "prog.c", program_c(path.read_text()).text
-    command = ["clang", "-std=c11", "-fsyntax-only", *WARNINGS]
-
-    def warned() -> str:
-        c_path.write_text(code)
-        return subprocess.run([*command, str(c_path)], check=False, capture_output=True, text=True).stderr
-
-    assert cache.observed("unassigned", (cache.c_compiler("clang"), command, code), warned) == ""
+    c_path = tmp_path / "prog.c"
+    assert path.stem in clean_beside(path, c_path) or warned(program_c(path.read_text()).text, c_path) == ""
 
 
 def test_the_functions_a_program_reaches_are_all_it_needs_to_compile(tmp_path: Path) -> None:

@@ -201,9 +201,9 @@ def program_name(name: str, sanitize: bool) -> str:
     return name if sanitize else f"{name}-release"
 
 
-def build_beside(path: Path, others: list[Path], sanitize: bool = True) -> None:
+def build_beside(path: Path, others: list[Path], sanitize: bool = True, suffix: str = ".py") -> None:
     def member(other: Path) -> grouped.Member:
-        code = program_c(other.read_text())
+        code = program_c(other.with_suffix(suffix).read_text())
         flags = sanitized(other.stem, code) if sanitize else RELEASED
         return grouped.Member(program_name(other.stem, sanitize), code, flags)
 
@@ -254,8 +254,8 @@ def run_script(code: str, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(command, input=code, check=False, capture_output=True, text=True, timeout=TIMEOUT)
 
 
-def runs_as_cpython(code: str, workdir: Path) -> int:
-    got, want = run_native(code, workdir), run_cpython(code)
+def runs_as_cpython(code: str, workdir: Path, name: str = "prog") -> int:
+    got, want = run_native(code, workdir, name), run_cpython(code)
     assert (got.returncode, got.stdout) == (PANIC[want.returncode], want.stdout)
     return want.returncode
 
