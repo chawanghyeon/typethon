@@ -2,7 +2,7 @@ import ast
 
 from typethon.diagnostics.errors import inside_library
 from typethon.middle.program import Func, Param, ParamKind, completion, public
-from typethon.middle.special import method_of
+from typethon.middle.special import ancestry, family, method_of
 from typethon.middle.typed_keys import TypedDecl
 from typethon.middle.types import (
     BoxFnT,
@@ -33,12 +33,11 @@ def record_names(cx: FnCtxt) -> set[str]:
 
 
 def ancestor_classes(cx: FnCtxt, name: str) -> list[str]:
-    base = cx.classes[name].base
-    return [] if base is None else [base, *ancestor_classes(cx, base)]
+    return ancestry(cx.classes, name)[1:]
 
 
 def lineage(cx: FnCtxt, name: str) -> list[str]:
-    return [name, *ancestor_classes(cx, name)]
+    return ancestry(cx.classes, name)
 
 
 def lineage_of(cx: FnCtxt, t: Type) -> list[str]:
@@ -49,7 +48,8 @@ def common_base(cx: FnCtxt, found: list[Type]) -> Type | None:
     classes = [t.name for t in found if isinstance(t, ClassT | DynT) and t.name in cx.classes]
     if not classes or len(classes) != len(found):
         return None
-    shared = [n for n in lineage(cx, classes[0]) if all(n in lineage(cx, c) for c in classes)]
+    offered = [n for n in lineage(cx, classes[0]) if n == classes[0] or not cx.classes[n].protocol]
+    shared = [n for n in offered if all(n in lineage(cx, c) for c in classes)]
     return DynT(shared[0]) if shared else None
 
 
@@ -167,3 +167,9 @@ def no_truth_method(cx: FnCtxt, t: Type) -> bool:
 def written_class(cx: FnCtxt, name: str) -> bool:
     made = cx.instances.get(name)
     return name in cx.classes and (made is None or all(generic_in(cx, t) for t in made.args))
+
+
+def below(cx: FnCtxt, base: str, cls: str) -> bool:
+    if cls in lineage(cx, base):
+        return False
+    return any(base in ancestor_classes(cx, name) for name in family(cx.classes, DynT(cls)))

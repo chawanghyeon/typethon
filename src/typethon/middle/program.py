@@ -761,6 +761,8 @@ class Class:
     uncompared: set[str] = field(default_factory=set)
     unshown: set[str] = field(default_factory=set)
     typed: bool = False
+    protocol: bool = False
+    protocols: set[str] = field(default_factory=set)
 
 
 def held_classes(t: Type) -> list[tuple[str, bool]]:
@@ -927,7 +929,8 @@ class Program:
         return {name: {f: t for f, t in c.fields.items() if f not in c.uncompared} for name, c in self.classes.items()}
 
     def open_classes(self) -> list[str]:
-        return [name for name in self.classes if any(c.base == name for c in self.classes.values())]
+        bases = {held.base for held in self.classes.values()}
+        return [name for name, held in self.classes.items() if held.protocol or name in bases]
 
     def boxed(self) -> set[str]:
         return boxed_classes(self.classes)

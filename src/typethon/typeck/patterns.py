@@ -7,6 +7,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Edit, Fix, Span, error_at, help_only, inserted
 from typethon.lowering.patterns import Matched
 from typethon.middle.program import Class, Enumeration
+from typethon.middle.special import ancestry
 from typethon.middle.types import (
     BOOL,
     BUILTIN_CLASSES,
@@ -37,6 +38,7 @@ from typethon.syntax.astutil import source_text, tree_text
 from typethon.typeck.conditions import narrowed_to
 from typethon.typeck.expressions import expr
 from typethon.typeck.instances import instance_named
+from typethon.typeck.lineage import class_type
 from typethon.typeck.narrowing import EXCLUDED, HELD, KIND_TYPES, TABLES, path_key
 from typethon.typeck.state import FnCtxt, Narrowed
 
@@ -78,8 +80,7 @@ class Space:
     classes: dict[str, Class]
 
     def lineage(self, name: str) -> list[str]:
-        base = self.classes[name].base
-        return [name, *([] if base is None else self.lineage(base))]
+        return ancestry(self.classes, name)
 
     def constructors(self, t: Type) -> list[Ctor] | None:
         if isinstance(t, OptT):
@@ -91,7 +92,8 @@ class Space:
         if isinstance(t, EnumT):
             return [("member", m) for m in self.enums[t.name].members]
         if isinstance(t, DynT):
-            return [("class", k) for k in self.classes if t.name in self.lineage(k)]
+            held = [k for k, c in self.classes.items() if not c.protocol]
+            return [("class", k) for k in held if t.name in self.lineage(k)]
         return single(t)
 
     def fields(self, t: Type, c: Ctor) -> list[Type]:
@@ -213,6 +215,21 @@ def kinds_left(rows: list[Row], key: str, space: Space) -> Narrowed:
     return {**gone, f"{key}{HELD}": KIND_TYPES[left[0]]} if known else gone
 
 
+def class_left(cx: FnCtxt, rows: list[Row], t: Type, subject: ast.expr, space: Space) -> Type | None:
+    base = present(t)
+    if not isinstance(base, DynT):
+        return None
+    options = [(c, Pat(c, (WILD,) * len(space.fields(base, c)))) for c in space.constructors(base) or []]
+    held = [(c, Pat(PRESENT, (p,)) if isinstance(t, OptT) else p) for c, p in options]
+    left = [str(c[1]) for c, p in held if useful(rows, [p], [t], space)]
+    shared = [name for name in space.lineage(left[0]) if all(name in space.lineage(c) for c in left)] if left else []
+    if not shared or shared[0] == base.name or (isinstance(t, OptT) and useful(rows, [Pat(ABSENT)], [t], space)):
+        return None
+    if class_type(cx, shared[0]) == DynT(shared[0]):
+        cx.downcasts.setdefault((base.name, shared[0]), subject)
+    return class_type(cx, shared[0])
+
+
 def reaching(rows: list[Row], t: Type, key: str, space: Space) -> Narrowed:
     if t == JSONV:
         return kinds_left(rows, key, space)
@@ -266,8 +283,9 @@ def check_match(cx: FnCtxt, matched: Matched) -> None:
     cx.in_tuple = 0
     key = None if matched.subject is None else path_key(cx, matched.subject)
     for case in m.cases:
-        if case is m.cases[-1] and matched.otherwise is not None and key is not None:
-            cx.otherwise[matched.otherwise] = reaching(rows, t, key, space)
+        if case is m.cases[-1] and matched.otherwise is not None and matched.subject is not None and key is not None:
+            left = class_left(cx, rows, t, matched.subject, space)
+            cx.otherwise[matched.otherwise] = reaching(rows, t, key, space) if left is None else {key: left}
         p = pattern_of(cx, case.pattern, t)
         if not useful(rows, [p], [t], space):
             raise unreachable(case)

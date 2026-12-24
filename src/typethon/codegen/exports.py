@@ -261,7 +261,7 @@ def crossing_roots(prog: Program, funcs: list[Func]) -> list[tuple[Type, ast.AST
     held = [prog.classes[name] for name in exported_names(prog, prog.class_order)]
     return [
         *((t, funcs[0].node) for t in signature_types(funcs)),
-        *((ClassT(cls.name), cls.node) for cls in held if not cls.thrown),
+        *((ClassT(cls.name), cls.node) for cls in held if not cls.thrown and not cls.protocol),
     ]
 
 
@@ -301,10 +301,17 @@ def reject_running(t: Type, node: ast.AST) -> None:
         )
 
 
+def shared_kind(prog: Program, t: Type) -> tuple[str, str] | None:
+    if isinstance(t, DynT):
+        held = "is a protocol" if prog.classes[t.name].protocol else "has subclasses"
+        return held, "an object that may be any of them"
+    return ("is a copy of a generic class", "one") if isinstance(t, ClassT) and "[" in t.name else None
+
+
 def reject_shared_shape(prog: Program, t: Type) -> None:
-    if isinstance(t, DynT) or (isinstance(t, ClassT) and "[" in t.name):
-        held = "has subclasses" if isinstance(t, DynT) else "is a copy of a generic class"
-        what = "an object that may be any of them" if isinstance(t, DynT) else "one"
+    shared = shared_kind(prog, t)
+    if shared is not None and isinstance(t, ClassT | DynT):
+        held, what = shared
         raise error_at(
             prog.classes[t.name].node,
             Code.INVALID_EXPORT,

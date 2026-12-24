@@ -8,7 +8,7 @@ from typethon.syntax.expressions import named, string_literal
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import constant, declared_alias, is_type_form, methods_of, new_type_call
-from typethon.validate.markers import protocol_misuse, protocol_parameters
+from typethon.validate.markers import protocol_parameters, protocol_tests, taking_protocols
 from typethon.validate.module import Module, forget_names
 
 ABSTRACT = ("Sequence", "Iterable")
@@ -108,14 +108,15 @@ def bind_protocols(tree: ast.Module, module: Module, errors: Diagnostics) -> Non
     markers = module.markers
     if not markers.protocols:
         return
+    kept = {"__init__", *taking_protocols(module.classes, markers.protocols)}
     owners = [c for c in module.classes if c.name not in markers.protocols]
-    for func in [*module.funcs, *methods_of(owners)]:
+    for func in [*module.funcs, *(m for m in methods_of(owners) if m.name not in kept)]:
         protocol_parameters(func, markers.protocols, module.type_vars)
-    for use in protocol_misuse(tree, markers.protocols):
+    for use in protocol_tests(tree, markers.protocols):
         with errors.within():
             raise error_at(
                 use,
                 Code.INVALID_TYPE_FORM,
-                f"`{use.id}` is a protocol: it is the type of a parameter, or a base that says a class fits it",
-                help_only("for a list of mixed classes, write an abstract base class and subclass it"),
+                f"`{use.id}` is a protocol, which has no objects of its own: `isinstance` and `match` test a class",
+                help_only("test the classes that fit it, or give the protocol a method that tells them apart"),
             )

@@ -1,0 +1,8 @@
+error[invalid-type-form]: a union cannot hold both Circle and Shape: an object of a class that fits `Shape` could be held as either
+  --> protocol_beside_class.py:17:16
+   |
+17 | def area_of(s: Circle | Shape) -> float:
+   |                ^^^^^^^^^^^^^^
+   = help: annotate `Shape`, or list the classes without the protocol
+
+1 error

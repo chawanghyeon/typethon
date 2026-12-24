@@ -1,8 +1,0 @@
-error[invalid-type-form]: `Speaker` is a protocol: it is the type of a parameter, or a base that says a class fits it
-  --> protocol_as_return.py:13:15
-   |
-13 | def make() -> Speaker:
-   |               ^^^^^^^
-   = help: for a list of mixed classes, write an abstract base class and subclass it
-
-1 error

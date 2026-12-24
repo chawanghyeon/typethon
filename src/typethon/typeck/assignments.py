@@ -6,6 +6,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only, readonly_fix, readonly_value
 from typethon.middle.natives import COPIED
 from typethon.middle.program import FIELD_LOCAL, INIT, KEY_LOCAL, FnDef, Func, Var
+from typethon.middle.special import family
 from typethon.middle.types import (
     JSONV,
     NONE,
@@ -576,15 +577,21 @@ def bind_borrow(cx: FnCtxt, target: ast.Name, value: ast.expr, t: Type) -> None:
     cx.types[target] = t
 
 
+def frozen_class(cx: FnCtxt, t: Type | None) -> str | None:
+    if not isinstance(t, ClassT | DynT):
+        return None
+    return next((n for n in [t.name, *family(cx.classes, t)] if cx.classes[n].frozen), None)
+
+
 def require_unfrozen(cx: FnCtxt, e: ast.expr) -> None:
     for node in access_path(e):
-        base = owner_type(cx, node)
-        if isinstance(base, ClassT | DynT) and cx.classes[base.name].frozen:
+        frozen = frozen_class(cx, owner_type(cx, node))
+        if frozen is not None:
             raise error_at(
                 node,
                 Code.INVALID_ASSIGNMENT,
-                f"cannot change `{source_text(node)}`: `{base.name}` is a frozen dataclass",
-                help_only(f"build a new `{base.name}` with the changed value"),
+                f"cannot change `{source_text(node)}`: `{frozen}` is a frozen dataclass",
+                help_only(f"build a new `{frozen}` with the changed value"),
             )
 
 

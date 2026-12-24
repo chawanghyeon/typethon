@@ -182,6 +182,18 @@ def changed_params(found: dict[str, Effect], how: str) -> dict[str, set[int]]:
     return {name: {int(at) for tag, at in effect.stores if tag == how} for name, effect in found.items()}
 
 
+def field_owners(prog: Program) -> dict[Slot, str]:
+    owners: dict[Slot, str] = {}
+    pairs = [(name, proto) for name, held in prog.classes.items() for proto in sorted(held.protocols)]
+    for name, proto in pairs:
+        for step in prog.classes[proto].fields:
+            slots = [(prog.chain(name)[-1], step), (proto, step)]
+            joined = {owners.get(slot, slot[0]) for slot in slots}
+            slots += [slot for slot, owner in owners.items() if slot[1] == step and owner in joined]
+            owners.update(dict.fromkeys(slots, min(joined)))
+    return owners
+
+
 class Summaries:
     def __init__(self, prog: Program, bodies: list[Body]) -> None:
         self.prog = prog
@@ -190,6 +202,7 @@ class Summaries:
         self.types = {d.text: d.ty for b in bodies for d in b.locals if d.kind is Kind.GLOBAL}
         self.shareable = {part for t in self.types.values() for part in reached_types(prog.classes, t)}
         self.fields = prog.fields()
+        self.owners = field_owners(prog)
         self.special = [name for name in prog.funcs if name.rpartition(".")[2] in SPECIAL]
         self.hooks = prog.hooks
         self.values = function_values(bodies)
@@ -435,7 +448,8 @@ class Summaries:
     def slot_of(self, owner: Type, step: Projection) -> Slot | None:
         if not isinstance(step, Field) or not isinstance(owner, ClassT | DynT):
             return None
-        return self.prog.chain(owner.name)[-1] if owner.name in self.prog.classes else owner.name, step.name
+        root = self.prog.chain(owner.name)[-1] if owner.name in self.prog.classes else owner.name
+        return self.owners.get((root, step.name), root), step.name
 
     def slots(self, body: Body, place: Place) -> list[Slot | None]:
         decl = body.locals[place.local]
@@ -621,7 +635,8 @@ class Summaries:
         owner, _, method = callee.name.rpartition(".")
         if not callee.virtual:
             return [callee.name]
-        return [f"{name}.{method}" for name in family(self.prog.classes, DynT(owner))]
+        names = [f"{name}.{method}" for name in family(self.prog.classes, DynT(owner))]
+        return [name for name in names if name in self.prog.funcs]
 
     def at(self, body: Body, node: Node) -> Effect:
         return self.union(self.callees(body, node))

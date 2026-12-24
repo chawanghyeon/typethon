@@ -27,7 +27,7 @@ from typethon.codegen.tuples import tuple_functions
 from typethon.codegen.unicode import definitions
 from typethon.codegen.unions import union_functions
 from typethon.codegen.values import drop
-from typethon.codegen.vtables import vtable_functions, vtable_instances, vtable_types
+from typethon.codegen.vtables import vtable_functions, vtable_types
 from typethon.middle.library import Emitted, Header, Libraries, Support
 from typethon.middle.program import INIT, DerivedFn, Extern, Intrinsic, Program
 from typethon.middle.special import method_of
@@ -233,14 +233,13 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     helpers += [list(dict.fromkeys(text for e in emitters for text in e.helpers))]
     tail = main_function(prog, bodies, libraries) if glue is None else glue
     statics = module_values(named.get(INIT))
-    instances = vtable_instances(prog)
     closures = boxes(prog, bodies)
     defs = used_definitions(
         [d for type_defs in helpers for d in type_defs],
-        [*top, *out, "\n".join(instances), *unicode, *statics, *models, *functions, *closures, *tail],
+        [*top, *out, *unicode, *statics, *models, *functions, *closures, *tail],
     )
     out += map(prototype, defs)
     out += [line for e in emitters for line in e.declarations()]
     out += [*thunks(prog, bodies, found.fns), *closures]
-    out += [*instances, *defs, *unicode, *statics, *models, *functions, *tail]
+    out += [*defs, *unicode, *statics, *models, *functions, *tail]
     return CProgram("\n".join([literals.definition(), *top, *out]) + "\n", included.link())

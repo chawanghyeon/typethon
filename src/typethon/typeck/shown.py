@@ -42,7 +42,8 @@ def plain_class(cx: FnCtxt, t: Type, node: ast.expr, kind: str = "repr") -> str 
             if kind == "eq" and method_named(cx, t, "__eq__") is not None:
                 one_equality(cx, t, node)
                 cx.virtual.setdefault((t.name, "__eq__"), node)
-        if isinstance(t, ClassT | DynT) and (t.name, kind) not in seen:
+        named = isinstance(t, ClassT) or (isinstance(t, DynT) and not cx.classes[t.name].protocol)
+        if named and isinstance(t, ClassT | DynT) and (t.name, kind) not in seen:
             seen.add((t.name, kind))
             if not shown_by_class(cx.funcs, cx.classes, t.name, kind):
                 return t.name

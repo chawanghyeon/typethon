@@ -16,7 +16,9 @@ from typethon.middle.types import (
     PRIMS,
     STR,
     BoxFnT,
+    ClassT,
     DictT,
+    DynT,
     EnumT,
     FnT,
     FrozenSetT,
@@ -298,6 +300,8 @@ def named_type(cx: FnCtxt, name: str) -> Type | None:
     if name == "Self" or name in cx.type_vars:
         return cx.self_type if name == "Self" else cx.type_args.get(name)
     if name in cx.classes:
+        if cx.classes[name].protocol:
+            cx.stored_protocols.add(name)
         return class_type(cx, name)
     if name in cx.enums:
         return EnumT(name)
@@ -399,7 +403,22 @@ def resolved_union(cx: FnCtxt, node: ast.expr, parts: list[ast.expr]) -> Type:
     return union_type(cx, node, merged_literals(members), nones > 0)
 
 
+def reject_beside_protocol(cx: FnCtxt, node: ast.expr, members: list[Type]) -> None:
+    objects = [m for m in members if isinstance(m, ClassT | DynT)]
+    proto = next((m for m in objects if m.name in cx.module.markers.protocols), None)
+    other = next((m for m in objects if m != proto), None)
+    if proto is not None and other is not None:
+        raise error_at(
+            node,
+            Code.INVALID_TYPE_FORM,
+            f"a union cannot hold both {show(other)} and {show(proto)}: "
+            f"an object of a class that fits `{show(proto)}` could be held as either",
+            help_only(f"annotate `{show(proto)}`, or list the classes without the protocol"),
+        )
+
+
 def union_type(cx: FnCtxt, node: ast.expr, members: list[Type], none: bool) -> Type:
+    reject_beside_protocol(cx, node, members)
     bases = {name: c.base for name, c in cx.classes.items() if c.base is not None}
     inner = members[0] if len(members) == 1 else union_of(members, node, bases)
     return OptT(inner) if none else inner

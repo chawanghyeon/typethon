@@ -105,7 +105,9 @@ def relatives(func: str, prog: Signatures) -> list[str]:
     root = owner
     while (base := prog.classes[root].base) is not None and f"{base}.{method}" in prog.funcs:
         root = base
-    return [f"{name}.{method}" for name in family(prog.classes, DynT(root)) if f"{name}.{method}" in prog.funcs]
+    roots = [root, *(p for p in sorted(prog.classes[owner].protocols) if f"{p}.{method}" in prog.funcs)]
+    names = dict.fromkeys(name for held in roots for name in family(prog.classes, DynT(held)))
+    return [f"{name}.{method}" for name in names if f"{name}.{method}" in prog.funcs]
 
 
 def written_args(prog: Signatures, func: str, name: str) -> list[ast.arg]:

@@ -1,9 +1,9 @@
-from typethon.codegen.c_names import c_function, c_name
+from typethon.codegen.c_names import c_function, c_name, table_name
 from typethon.codegen.comparisons import user_equality
 from typethon.codegen.shown import shown_functions
 from typethon.codegen.values import declared_type
 from typethon.middle.program import Func, Program
-from typethon.middle.special import method_of
+from typethon.middle.special import ancestry, method_of
 from typethon.middle.types import NONE, DynT
 from typethon.mir.body import Body
 
@@ -87,14 +87,6 @@ def boxed_classes(prog: Program) -> list[str]:
     return sorted({cls for cls, _ in prog.boxings})
 
 
-def vtable_instances(prog: Program) -> list[str]:
-    return [
-        f"static const tt_vt_{c_name(at)} tt_vi_{c_name(cls)} = {initializer(prog, cls, at)};"
-        for cls in boxed_classes(prog)
-        for at in [level(prog, cls)]
-    ]
-
-
 def thunk(cls: str, func: Func, body: Body, callee: str) -> str:
     params = parameters(body)
     names = [f"a{i}" for i in range(len(params))]
@@ -155,8 +147,35 @@ def box_functions(prog: Program, name: str) -> list[str]:
     ]
 
 
+def table_function(prog: Program, cls: str, target: str) -> str:
+    at, t = target if prog.classes[target].protocol else level(prog, cls), c_name(target)
+    held = f"static const tt_vt_{c_name(at)} v = {initializer(prog, cls, at)};"
+    return f"static const tt_vt_{t} *{table_name(cls, target)}(void) {{ {held} return (const tt_vt_{t} *)&v; }}"
+
+
+def cast_function(prog: Program, target: str) -> str:
+    t, numbers = c_name(target), prog.class_ranges()
+    held = [cls for cls in boxed_classes(prog) if target in ancestry(prog.classes, cls)]
+    start = f"static const tt_vt_{t} *tt_dyn_as_{t}(const tt_vt *vt)"
+    if not prog.classes[target].protocol and not any(prog.classes[cls].protocols for cls in held):
+        return f"{start} {{ return (const tt_vt_{t} *)vt; }}"
+    cases = " ".join(f"case {numbers[cls][0]}: return {table_name(cls, target)}();" for cls in held)
+    return f"{start} {{ switch (vt->cls) {{ {cases} default: return NULL; }} }}"
+
+
+def class_tables(prog: Program, cls: str, bodies: dict[str, Body]) -> list[str]:
+    opened = set(prog.open_classes())
+    targets = [name for name in ancestry(prog.classes, cls) if name in opened]
+    defs = [*class_thunks(cls), *(table_function(prog, cls, target) for target in targets)]
+    for f in [f for name in targets for f in slots(prog, name) if fits(prog, cls, f)]:
+        own = prog.funcs[f"{cls}.{method_name(f)}"]
+        defs.append(thunk(cls, own, bodies[own.name], c_function(own.name)))
+    return defs
+
+
 def vtable_functions(prog: Program, bodies: dict[str, Body]) -> list[str]:
-    defs = [d for n in open_order(prog) for d in box_functions(prog, n)]
+    opened = open_order(prog)
+    defs = [d for n in opened for d in [*box_functions(prog, n), cast_function(prog, n)]]
     if defs:
         defs.append(
             "static bool tt_isa(const tt_vt *vt, int64_t low, int64_t high) { "
@@ -167,11 +186,7 @@ def vtable_functions(prog: Program, bodies: dict[str, Body]) -> list[str]:
         c, t = c_name(cls), c_name(target)
         defs.append(
             f"static tt_V_{t} tt_box_{c}_as_{t}(tt_C_{c} v) {{ tt_V_{t} b = "
-            f"{{(const tt_vt_{t} *)&tt_vi_{c}, tt_alloc(sizeof v)}}; *(tt_C_{c} *)b.data = v; return b; }}"
+            f"{{{table_name(cls, target)}(), tt_alloc(sizeof v)}}; *(tt_C_{c} *)b.data = v; return b; }}"
         )
-    for cls in boxed_classes(prog):
-        defs += class_thunks(cls)
-        for f in [f for n in prog.chain(level(prog, cls)) for f in slots(prog, n) if fits(prog, cls, f)]:
-            own = prog.funcs[f"{cls}.{method_name(f)}"]
-            defs.append(thunk(cls, own, bodies[own.name], c_function(own.name)))
+    defs += [d for cls in boxed_classes(prog) for d in class_tables(prog, cls, bodies)]
     return list(dict.fromkeys(defs))

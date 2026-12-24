@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 
 from typethon.codegen import coroutines, unions
-from typethon.codegen.c_names import c_function, c_name, ctype, mangle
+from typethon.codegen.c_names import c_function, c_name, ctype, mangle, table_name
 from typethon.codegen.callables import box_value, closure_value
 from typethon.codegen.error_codes import error_code, error_test, exception_code, raised_test
 from typethon.codegen.exceptions import GROUP_CALLS, KEY_KINDS, make_call
@@ -23,7 +23,7 @@ from typethon.middle.conversions import UNICODE_METHODS
 from typethon.middle.format_spec import FormatField
 from typethon.middle.library import DerivedCall, Libraries
 from typethon.middle.program import DerivedFn, Extern, FnDef, Inline, Intrinsic, Program
-from typethon.middle.special import SHOWN_BY, runs_user_code
+from typethon.middle.special import SHOWN_BY, ancestry, runs_user_code
 from typethon.middle.types import (
     BOOL,
     BYTES,
@@ -43,7 +43,6 @@ from typethon.middle.types import (
     CoroT,
     DictT,
     DynT,
-    Exceptions,
     FnT,
     Kind,
     ListT,
@@ -424,8 +423,7 @@ class FuncEmitter:
         return f"true, &({source})" if is_boxed(view, self.boxed) else f"true, {source}"
 
     def base_member(self, view: UnionT, t: Type) -> DynT:
-        bases = {name: c.base for name, c in self.prog.classes.items() if c.base is not None}
-        lineage = ancestors(t.name, Exceptions(bases)) if isinstance(t, ClassT | DynT) else []
+        lineage = ancestry(self.prog.classes, t.name) if isinstance(t, ClassT | DynT) else []
         return next(m for m in view.members if isinstance(m, DynT) and m.name in lineage)
 
     def read_place(self, rv: Len | ClassTest) -> str:
@@ -686,11 +684,10 @@ def variant(t: UnionT, member: Type, value: str) -> str:
 
 
 def converted(target: DynT, source: Type, value: str, borrowed: bool) -> str:
-    vt = f"(const tt_vt_{c_name(target.name)} *)"
     if isinstance(source, DynT):
-        return f"{vt}({value}).vt, ({value}).data"
+        return f"tt_dyn_as_{c_name(target.name)}((const tt_vt *)({value}).vt), ({value}).data"
     assert isinstance(source, ClassT) and borrowed
-    return f"{vt}&tt_vi_{c_name(source.name)}, &({value})"
+    return f"{table_name(source.name, target.name)}(), &({value})"
 
 
 def call_value(callee: Intrinsic | FnDef | Extern | Inline, types: list[Type], args: list[str], line: int) -> str:

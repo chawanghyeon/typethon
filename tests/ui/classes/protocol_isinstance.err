@@ -1,0 +1,8 @@
+error[invalid-type-form]: `Shape` is a protocol, which has no objects of its own: `isinstance` and `match` test a class
+  --> protocol_isinstance.py:18:51
+   |
+18 |     return len([c for c in found if isinstance(c, Shape)])
+   |                                                   ^^^^^
+   = help: test the classes that fit it, or give the protocol a method that tells them apart
+
+1 error

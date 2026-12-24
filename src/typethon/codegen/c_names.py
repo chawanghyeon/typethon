@@ -92,6 +92,10 @@ def c_function(name: str) -> str:
     return f"tt_m{len(owner)}_{owner}_{method}" if owner else f"tt_fn_{name}"
 
 
+def table_name(cls: str, target: str) -> str:
+    return f"tt_vtable_{c_name(cls)}_as_{c_name(target)}"
+
+
 def ctype(t: Type) -> str:
     if isinstance(t, EnumT):
         return "int64_t"

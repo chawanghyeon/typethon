@@ -1,0 +1,8 @@
+error[subclass-as-base]: `Parrot` cannot stand in for `Speaker`: `Parrot.speak` does not take and return what `Speaker.speak` does
+  --> protocol_subclass_other_signature.py:24:21
+   |
+24 |     speakers.append(animals.pop())
+   |                     ^^^^^^^^^^^^^
+   = help: give `Parrot` each method and field that `Speaker` lists, with the same types
+
+1 error

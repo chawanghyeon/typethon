@@ -187,15 +187,17 @@ def generated_from_fields(funcs: dict[str, Func], cls: str, kind: str) -> bool:
     return method_of(funcs, cls, "__eq__" if kind == "eq" else "__repr__") is None
 
 
+def ancestry(classes: dict[str, Class], name: str) -> list[str]:
+    chain = [name]
+    while (base := classes[chain[-1]].base) is not None:
+        chain.append(base)
+    return [*chain, *sorted(classes[name].protocols)]
+
+
 def family(classes: dict[str, Class], t: ClassT | DynT) -> list[str]:
     if isinstance(t, ClassT):
         return [t.name]
-
-    def lineage(name: str) -> list[str]:
-        base = classes[name].base
-        return [name] if base is None else [name, *lineage(base)]
-
-    return [name for name in classes if t.name in lineage(name)]
+    return [name for name in classes if t.name in ancestry(classes, name)]
 
 
 def reached_types(classes: dict[str, Class], t: Type) -> Iterator[Type]:

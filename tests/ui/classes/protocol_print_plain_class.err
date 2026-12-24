@@ -1,0 +1,8 @@
+error[invalid-argument-type]: `Shape` here may hold a `Dot`, which has no `@dataclass`, so CPython prints its address and compares it by identity
+  --> protocol_print_plain_class.py:24:11
+   |
+24 |     print(shapes)
+   |           ^^^^^^
+   = help: add `@dataclass` to `Dot`
+
+1 error

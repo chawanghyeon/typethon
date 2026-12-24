@@ -41,7 +41,7 @@ from typethon.typeck.conditions import assigned, narrowed_to, narrowing, unnarro
 from typethon.typeck.constant_tests import without_test
 from typethon.typeck.exception_values import exception_test
 from typethon.typeck.instances import instance_named
-from typethon.typeck.lineage import ancestor_classes, class_type, lineage, lineage_of, method_named
+from typethon.typeck.lineage import below, class_type, lineage, lineage_of, method_named
 from typethon.typeck.method_calls import operator_call, rewrite_as
 from typethon.typeck.narrowing import held_members, path_key
 from typethon.typeck.never_returns import recover
@@ -261,7 +261,7 @@ def tested_class(cx: FnCtxt, e: ast.Call, t: Type, cls: str) -> str | None:
         return answered(cx, e, t, cls in lineage_of(cx, t), problem)
     if cls in lineage(cx, t.name):
         return answered(cx, e, t, True, f"every `{t.name}` is a `{cls}`, so the test is always True")
-    if cls in cx.classes and t.name in ancestor_classes(cx, cls):
+    if cls in cx.classes and below(cx, t.name, cls):
         return t.name
     if cls in cx.module.markers.mixins:
         problem = f"`{cls}` is a base after the first of a class, and objects stand in only for first bases"

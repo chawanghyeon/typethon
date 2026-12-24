@@ -4,14 +4,15 @@ from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.syntax.annotation_parts import named_base, unquoted
+from typethon.syntax.annotation_parts import named_base, type_names, unquoted
 from typethon.syntax.astutil import in_order, placed, tree_text
 from typethon.syntax.contracts import mode_of
 from typethon.syntax.declarations import decorated_by, field_name
 from typethon.syntax.expressions import is_none, named
 from typethon.syntax.new_nodes import assigning, loaded
+from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import copied, walk
-from typethon.validate.class_shape import changes_self, is_field, linear_order, members, type_annotations
+from typethon.validate.class_shape import changes_self, is_field, linear_order, members
 
 SETTER = "__set_"
 MARKER_BASES = ("ABC", "Protocol")
@@ -327,15 +328,27 @@ def bound_protocol(ann: ast.expr, protocols: set[str], type_vars: dict[str, ast.
     return loaded(name, inner)
 
 
+def tested_names(func: ast.FunctionDef) -> set[str]:
+    nodes = list(walk(func))
+    tests = [n for n in nodes if isinstance(n, ast.Call) and named(n.func, ("isinstance",)) and n.args]
+    values = [*(test.args[0] for test in tests), *(n.subject for n in nodes if isinstance(n, ast.Match))]
+    return {value.id for value in values if isinstance(value, ast.Name)}
+
+
 def protocol_parameters(func: ast.FunctionDef, protocols: set[str], type_vars: dict[str, ast.Assign]) -> None:
+    tested = tested_names(func)
     for arg in [*func.args.args, *func.args.kwonlyargs]:
-        if arg.annotation is not None:
+        if arg.annotation is not None and arg.arg not in tested:
             arg.annotation = bound_protocol(arg.annotation, protocols, type_vars)
 
 
-def protocol_misuse(tree: ast.Module, protocols: set[str]) -> list[ast.Name]:
-    skipped = {id(n) for c in walk(tree) if isinstance(c, ast.ClassDef) for b in c.bases for n in walk(b)}
-    skipped |= {id(c.func) for c in walk(tree) if isinstance(c, ast.Call)}
-    quoted = [unquoted(r) for r in type_annotations(tree) if isinstance(r, ast.Constant)]
-    nodes = [*(n for n in walk(tree) if id(n) not in skipped), *(n for q in quoted for n in walk(q))]
-    return in_order(n for n in nodes if named(n, protocols))
+def taking_protocols(classes: list[ast.ClassDef], protocols: set[str]) -> set[str]:
+    written = [method for c in classes if c.name in protocols for method in members(c).values()]
+    return {m.name for m in written if any(type_names(a.annotation) & protocols for a in own_parameters(m.args))}
+
+
+def protocol_tests(tree: ast.Module, protocols: set[str]) -> list[ast.Name]:
+    calls = [n for n in walk(tree) if isinstance(n, ast.Call) and named(n.func, ("isinstance",))]
+    tests = [part for call in calls for part in call.args[1:]]
+    tests += [n.cls for n in walk(tree) if isinstance(n, ast.MatchClass)]
+    return in_order(n for test in tests for n in walk(test) if named(n, protocols))

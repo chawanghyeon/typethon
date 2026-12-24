@@ -12,10 +12,10 @@ from typethon.syntax.annotation_parts import generic_name, named_base, type_argu
 from typethon.syntax.astutil import source_text
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import resolve
+from typethon.typeck.dispatch import protocol_problem
 from typethon.typeck.lineage import class_type, generic_in, made_instance
 from typethon.typeck.state import ClassInstance, FnCtxt
-from typethon.typeck.variables import require_settled
-from typethon.validate.class_shape import base_name, members
+from typethon.validate.class_shape import base_name
 from typethon.validate.dataclass_shape import class_options
 from typethon.validate.markers import PROTOCOL_BUILT, abstract_message
 
@@ -55,32 +55,6 @@ def out_of_bound(cx: FnCtxt, name: str, got: Type, limit: str) -> str:
     if problem is not None:
         return f"`{show(got)}` does not fit the protocol `{limit}`: {problem}"
     return f"`{name}` is bound to `{limit}`, but this argument is {show(got)}"
-
-
-def protocol_problem(cx: FnCtxt, t: Type, proto: str) -> str | None:
-    found = cx.classes.get(cx.bounds.get(t.name, t.name)) if isinstance(t, ClassT | DynT) else None
-    if found is None:
-        return f"`{show(t)}` is not a class, so it has no members to fit `{proto}`"
-    wanted = cx.classes[proto]
-    for field, ft in wanted.fields.items():
-        if found.fields.get(field) != ft:
-            return f"`{found.name}` has no field `{field}` of type {show(ft)}"
-    for method in members(wanted.node):
-        problem = method_problem(cx, found.name, proto, method)
-        if problem is not None:
-            return problem
-    return None
-
-
-def method_problem(cx: FnCtxt, cls: str, proto: str, name: str) -> str | None:
-    want = cx.funcs[f"{proto}.{name}"]
-    got = cx.funcs.get(f"{cls}.{name}")
-    if got is None:
-        return f"`{cls}` has no method `{name}`"
-    require_settled(cx, got, got.node)
-    if got.decorator != want.decorator or not got.stands_for(want):
-        return f"`{cls}.{name}` does not take and return what `{proto}.{name}` does"
-    return None
 
 
 def check_implements(cx: FnCtxt) -> None:
@@ -317,4 +291,5 @@ def declare_class(cx: FnCtxt, node: ast.ClassDef) -> None:
         abstract=left,
         thrown=node.name in cx.module.thrown.bases,
         typed=node.name in cx.module.typed_dicts,
+        protocol=node.name in cx.module.markers.protocols,
     )

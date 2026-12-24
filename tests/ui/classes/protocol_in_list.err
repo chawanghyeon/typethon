@@ -1,8 +1,0 @@
-error[invalid-type-form]: `Speaker` is a protocol: it is the type of a parameter, or a base that says a class fits it
-  --> protocol_in_list.py:13:21
-   |
-13 | def greet(all: list[Speaker]) -> str:
-   |                     ^^^^^^^
-   = help: for a list of mixed classes, write an abstract base class and subclass it
-
-1 error

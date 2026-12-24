@@ -37,7 +37,7 @@ from typethon.typeck.collect import (
     signature,
     written_fields,
 )
-from typethon.typeck.dispatch import check_dispatch, dispatched
+from typethon.typeck.dispatch import check_dispatch, dispatched, link_protocols
 from typethon.typeck.expressions import coerce, condition, expr
 from typethon.typeck.generics import iterable_uses
 from typethon.typeck.inferred_params import report_fields, report_pending, report_results, settle_result
@@ -78,6 +78,16 @@ def read_in_place(cx: FnCtxt, func: Func) -> bool:
     return delegates(func) and (cx.module.executable or from_library(cx, func) or walked_list(cx, func) is not None)
 
 
+def drop_uncompiled(cx: FnCtxt) -> None:
+    generic = {name for name, c in cx.instances.items() if any(generic_in(cx, arg) for arg in c.args)}
+    unstored = cx.module.markers.protocols - cx.stored_protocols
+    dropped = generic | unstored | set(cx.type_vars)
+    cx.funcs = {name: f for name, f in cx.funcs.items() if f.owner not in unstored}
+    cx.classes = {name: c for name, c in cx.classes.items() if name not in dropped}
+    for held in cx.classes.values():
+        held.protocols = held.protocols - unstored
+
+
 def checked_program(cx: FnCtxt) -> Program:
     collect_items(cx)
     cx.tried |= {f.name for f in cx.funcs.values() if read_in_place(cx, f) or library_template(cx, f)}
@@ -96,14 +106,7 @@ def checked_program(cx: FnCtxt) -> Program:
     check_exports(cx)
     walked = {f.owner: name for f in cx.funcs.values() if f.owner and (name := walked_list(cx, f)) is not None}
     cx.funcs = {name: f for name, f in cx.funcs.items() if name in cx.checked and emitted(cx, f)}
-    generic = {name for name, c in cx.instances.items() if any(generic_in(cx, arg) for arg in c.args)}
-    protocols = cx.module.markers.protocols
-    cx.funcs = {name: f for name, f in cx.funcs.items() if f.owner not in protocols}
-    cx.classes = {
-        name: c
-        for name, c in cx.classes.items()
-        if name not in cx.type_vars and name not in generic and name not in protocols
-    }
+    drop_uncompiled(cx)
     order = [name for name in class_order(cx) if name in cx.classes]
     return Program(
         classes=cx.classes,
@@ -346,6 +349,8 @@ def drop_failed(cx: FnCtxt) -> None:
     forget_lost(cx.constructed, lost)
     cx.boxings = {pair for pair in cx.boxings if pair[0] in cx.classes and pair[1] in cx.classes}
     cx.bounds = {name: bound for name, bound in cx.bounds.items() if not {name, bound} & lost}
+    for held in cx.classes.values():
+        held.protocols = held.protocols - lost
 
 
 def settle_order(cx: FnCtxt) -> None:
@@ -364,6 +369,7 @@ def collect_items(cx: FnCtxt) -> None:
         with cx.errors.within():
             declare_class(cx, node)
     cx.open_names = {c.base for c in cx.classes.values() if c.base is not None}
+    cx.open_names |= {name for name, c in cx.classes.items() if c.protocol}
     for name, node in cx.type_vars.items():
         with cx.errors.within():
             stand_in_class(cx, name, node)
@@ -387,6 +393,7 @@ def collect_items(cx: FnCtxt) -> None:
             check_main(cx)
     drop_failed(cx)
     each_class(cx, written_fields)
+    each_class(cx, link_protocols)
     each_class(cx, constructed_fields)
     for node in cx.reading_values:
         constructor_fields(cx, node)

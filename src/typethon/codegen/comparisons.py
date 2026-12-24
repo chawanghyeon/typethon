@@ -1,4 +1,4 @@
-from typethon.codegen.c_names import c_function, c_name, ctype, mangle
+from typethon.codegen.c_names import c_function, c_name, ctype, mangle, table_name
 from typethon.codegen.values import live_entry, members, variants
 from typethon.middle.program import Program
 from typethon.middle.special import method_of, reaches_itself
@@ -78,7 +78,7 @@ def user_compare(prog: Program, name: str, method: str) -> str | None:
     if not isinstance(other, DynT):
         return f"if (tt_unwinding) return false; return {c_function(f.name)}(a, b);"
     v = c_name(other.name)
-    view = f"tt_V_{v} w = {{(const tt_vt_{v} *)&tt_vi_{c_name(name)}, b}};"
+    view = f"tt_V_{v} w = {{{table_name(name, other.name)}(), b}};"
     return f"if (tt_unwinding) return false; {view} return {c_function(f.name)}(a, &w);"
 
 

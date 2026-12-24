@@ -13,7 +13,8 @@ the limits that change how a program is written.
 - `collections.abc`: no `MutableMapping`, `MutableSequence`, `Hashable`, `Collection`. Write `dict[K, V]` or `list[T]`.
 - `NamedTuple` classes have fields, `_replace`, `_asdict` and `_fields`, and no methods of their own. A `TypedDict` is a
   class whose keys are read by literal name.
-- A `Protocol` is only the type of a parameter. For a list of mixed classes, use an `ABC` base class.
+- A `Protocol` is a type anywhere: `shapes: list[Shape]` holds objects of every class with its methods and fields. Test the
+  classes with `isinstance`, not the protocol.
 - A subclass calls `super().__init__(...)`, and its methods keep the parameter and result types of the base.
 - `field(...)` takes `default`, `default_factory`, `kw_only`, `compare` and `repr`. No `InitVar`, no `IntFlag`.
 - A generic function uses `T = TypeVar("T")`. Its body may move, store, return, print and compare a `T` with `==`.

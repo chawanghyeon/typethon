@@ -1,0 +1,8 @@
+error[invalid-assignment]: cannot change `one.size`: `Dot` is a frozen dataclass
+  --> protocol_frozen_changed.py:16:5
+   |
+16 |     one.size = 2
+   |     ^^^^^^^^
+   = help: build a new `Dot` with the changed value
+
+1 error
