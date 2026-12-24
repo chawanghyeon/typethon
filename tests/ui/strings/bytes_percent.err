@@ -1,0 +1,8 @@
+error[unsupported-operator]: `%` does not format a `bytes` template
+ --> bytes_percent.py:3:11
+  |
+3 |     print(head % 3)
+  |           ^^^^^^^^
+  = help: format a `str` with the same template, and write `.encode()` after it
+
+1 error

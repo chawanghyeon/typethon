@@ -29,6 +29,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.arguments import with_defaults
 from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import is_none
 from typethon.syntax.new_nodes import loaded
 from typethon.typeck.arguments import no_keywords, typed_arguments
 from typethon.typeck.enum_calls import enum_text
@@ -167,7 +168,8 @@ def truth_held(cx: FnCtxt, e: ast.Call) -> Type:
 
 def print_arguments(cx: FnCtxt, e: ast.Call) -> Type:
     for k, given in enumerate(e.args):
-        arg = e.args[k] = args_shown(cx, given) or given
+        text = placed(ast.Constant("None"), given) if is_none(given) else given
+        arg = e.args[k] = args_shown(cx, text) or text
         t = cx.enter.expr(cx, arg, None, Mode.READ)
         spoken = enum_text(cx, arg, t)
         a = arg

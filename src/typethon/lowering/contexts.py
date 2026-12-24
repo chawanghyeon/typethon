@@ -331,7 +331,7 @@ def leaving(node: ast.AST, looped: bool) -> ast.stmt | None:
         return node
     if isinstance(node, ast.FunctionDef | ast.Lambda):
         return None
-    inside = looped or isinstance(node, ast.For | ast.While)
+    inside = looped or isinstance(node, ast.For | ast.AsyncFor | ast.While)
     return next((s for child in children(node) if (s := leaving(child, inside)) is not None), None)
 
 

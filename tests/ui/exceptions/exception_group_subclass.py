@@ -1,6 +1,9 @@
+class Failures(ExceptionGroup):
+    pass
+
+
 def main() -> None:
-    template = "{} items"
-    print(template.format(3))
+    print("ok")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,28 @@
+error[invalid-arguments]: a template read while the program runs takes one `*` or the values, and one `**` or the names
+ --> run_time_template_shape.py:4:11
+  |
+4 |     print(template.format(0, *xs))
+  |           ^^^^^^^^^^^^^^^^^^^^^^^
+  = help: put every value in one list, or in one dict
+
+error[invalid-arguments]: `*` before a value of a template takes a list or a tuple, got set[int]
+ --> run_time_template_shape.py:5:28
+  |
+5 |     print(template.format(*{1, 2}))
+  |                            ^^^^^^
+  = help: write `list({1, 2})` (unsafe fix)
+
+error[invalid-arguments]: `format_map` takes a dict with `str` keys, got list[int]
+ --> run_time_template_shape.py:6:31
+  |
+6 |     print(template.format_map(xs))
+  |                               ^^
+  = help: pass each value by its name, as `name=value`
+
+error[invalid-arguments]: `format_map` takes one dict
+ --> run_time_template_shape.py:7:11
+  |
+7 |     print(template.format_map())
+  |           ^^^^^^^^^^^^^^^^^^^^^
+
+4 errors

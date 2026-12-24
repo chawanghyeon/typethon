@@ -3,7 +3,22 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.program import Intrinsic
-from typethon.middle.types import BFILE, BOOL, BYTES, FILE, INT, NONE, STR, ListT, Mode, Type
+from typethon.middle.types import (
+    BFILE,
+    BOOL,
+    BYTES,
+    FILE,
+    GROUP_CLOSE,
+    GROUP_KEEP,
+    GROUP_OPEN,
+    GROUP_TAKE,
+    INT,
+    NONE,
+    STR,
+    ListT,
+    Mode,
+    Type,
+)
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import is_none
 from typethon.syntax.new_nodes import constants_at
@@ -29,7 +44,8 @@ FLUSHED = help_only("leave it out, and call `f.flush()` where the text must reac
 RAW_NEWLINES = ("", "\n")
 UTF8 = ("utf-8", "utf8", "u8", "utf", "utf_8")
 BUFFERS = (3, 4, 5)
-SPECIAL_CALLS = ("open", "input", "$std_stream", "$throw", "$returned", "$stopped")
+GROUP_CALLED = (GROUP_OPEN, GROUP_TAKE, GROUP_KEEP, GROUP_CLOSE)
+SPECIAL_CALLS = ("open", "input", "$std_stream", "$throw", "$returned", "$stopped", *GROUP_CALLED)
 ASKED = ("fileno", "isatty", "readable", "writable", "seekable")
 Methods = dict[str, tuple[list[Type], Type, Intrinsic]]
 MOVES: Methods = {

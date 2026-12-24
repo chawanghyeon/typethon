@@ -169,12 +169,14 @@ class Cutter:
 
     stmt_AsyncWith = stmt_With
 
-    def stmt_Try(self, s: ast.Try) -> list[ast.stmt]:
+    def stmt_Try(self, s: ast.Try | ast.TryStar) -> list[ast.stmt]:
         s.handlers = [h for h in s.handlers if h.type is None or not self.hurts(h.type)]
         for handler in s.handlers:
             handler.body = self.block(handler.body)
         self.inner(s)
         return [s] if s.handlers or s.finalbody else [*s.body, *s.orelse]
+
+    stmt_TryStar = stmt_Try
 
     def stmt_Match(self, s: ast.Match) -> list[ast.stmt]:
         return failed_stores(s) if self.hurts(s) else [s]

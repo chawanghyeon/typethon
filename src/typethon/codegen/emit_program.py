@@ -42,6 +42,7 @@ from typethon.middle.types import (
     Kind,
     Type,
     VarTupleT,
+    ancestors,
     components,
     printable,
 )
@@ -138,6 +139,12 @@ def tracking(bodies: list[Body], module: bool) -> list[str]:
     return ["#define TT_TRACK_CONTEXT 1"] if tracked else []
 
 
+def base_only(prog: Program) -> list[str]:
+    outside = [n for n in prog.exceptions if "Exception" not in ancestors(n, prog.exceptions)]
+    tests = " || ".join(f"(error) == {exception_code(prog, n)}" for n in outside)
+    return [f"#define TT_USER_BASE_ONLY(error) ({tests})"] if outside else []
+
+
 def shows_repr(prog: Program, shown: list[Type]) -> bool:
     held = [*shown, *(t for f in prog.fields().values() for t in f.values())]
     return STR in held or EXCEPTION in held
@@ -217,6 +224,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     included = Included(partial(exception_code, prog))
     top = [
         *tracking(bodies, glue is not None),
+        *base_only(prog),
         *runtime(),
         *included.texts(early_headers(prog, support, bodies)),
     ]

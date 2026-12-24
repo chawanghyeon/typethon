@@ -1,0 +1,8 @@
+error[invalid-argument-type]: a group is split here by an exception class or a tuple of them, not by a function
+ --> exception_group_predicate.py:3:26
+  |
+3 |     print(group.subgroup(lambda e: str(e) == "v") is None)
+  |                          ^^^^^^^^^^^^^^^^^^^^^^^
+  = help: test each one in a loop over `group.exceptions`
+
+1 error

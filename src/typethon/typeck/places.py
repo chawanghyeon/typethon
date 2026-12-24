@@ -10,6 +10,7 @@ from typethon.middle.types import (
     EXCEPTION,
     EXIT_CODE,
     FLOAT,
+    GROUPS,
     INT,
     NONE,
     STR,
@@ -81,8 +82,11 @@ ATTRIBUTES: dict[str, Type] = {
     "strerror": OptT(STR),
     "filename": OptT(STR),
     "code": EXIT_CODE,
+    "message": STR,
+    "exceptions": VarTupleT(EXCEPTION),
 }
 OS_ATTRIBUTES = ("errno", "strerror", "filename")
+OWNERS: dict[str, tuple[str, ...]] = {"code": ("SystemExit",), "message": GROUPS, "exceptions": GROUPS}
 RECORD_FIELDS = "_fields"
 
 
@@ -355,7 +359,7 @@ def exception_object(cx: FnCtxt, e: ast.Attribute, base: Type) -> bool:
         isinstance(base, ClassT)
         and base.name in cx.module.thrown.bases
         and e.attr in ATTRIBUTES
-        and e.attr != "code"
+        and e.attr not in OWNERS
         and (e.attr not in OS_ATTRIBUTES or "OSError" in ancestors(base.name, cx.exceptions))
         and e.attr not in cx.classes[base.name].fields
         and method_named(cx, base, e.attr) is None

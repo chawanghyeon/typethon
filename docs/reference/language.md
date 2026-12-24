@@ -287,8 +287,12 @@ if __name__ == "__main__":
 - Two exceptions are never compared. `isinstance(e, KeyError)` and `isinstance(e, (KeyError, IndexError))` test the
   class.
 - A builtin exception takes at most one argument, a text, or a key for `KeyError`.
-- Refused: a bare `except:` (write `except Exception:`), `return`, `break` or `continue` that leaves a `finally`,
-  `except*`, and `traceback`.
+- `ExceptionGroup("message", [first, second])` holds several exceptions. `except*` runs each clause with the part of the
+  group that matches, and raises the rest again. A group has `message` and `exceptions`, and `split`, `subgroup` and
+  `derive`, where `split` and `subgroup` take exception classes and not a function. A class cannot extend
+  `ExceptionGroup`.
+- Refused: a bare `except:` (write `except Exception:`), `return`, `break` or `continue` that leaves a `finally` or an
+  `except*` clause, and `traceback`.
 
 ### Module values
 
@@ -602,7 +606,11 @@ if __name__ == "__main__":
 
 ### Texts, formats and calls
 
-- The template of `"...".format(...)` and of `"..." % values` is written in the code. A format spec may hold fields, as
+- The template of `fmt.format(...)`, `fmt.format_map(d)` and `fmt % values` may be written in the code or be any `str`.
+  One that only the running program knows raises CPython's errors, and it formats no `Decimal`, `Path`, date (in
+  `format`), union or `Any`: write `str(x)`, or test the type first. Its fields `{0.name}` and `{0[key]}` raise a
+  `ValueError`; write such a template at the call. A `bytes` template is refused: format a `str`, then `.encode()`.
+  A format spec may hold fields, as
   `f"{x:{width}.{places}f}"`, or be a variable, as `format(x, spec)`, for an `int`, `float`, `bool`, `str` and a class
   with `__format__`; a `Decimal` takes a spec that is written out. An f-string takes `!s` and `!r`, and no `!a`.
 - `s.translate(str.maketrans(a, b))` is written as one call. `hash` of a text is refused.

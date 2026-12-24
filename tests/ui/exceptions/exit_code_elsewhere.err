@@ -1,4 +1,4 @@
-error[unresolved-attribute]: an exception has `args`, `__notes__`, `__cause__`, `__context__` and `__suppress_context__`, an `OSError` has `errno`, `strerror` and `filename`, and a `SystemExit` has `code`; this one has no `code`
+error[unresolved-attribute]: an exception has `args`, `__notes__`, `__cause__`, `__context__` and `__suppress_context__`, an `OSError` has `errno`, `strerror` and `filename`, a `SystemExit` has `code`, and an `ExceptionGroup` has `message` and `exceptions`; this one has no `code`
  --> exit_code_elsewhere.py:5:15
   |
 5 |         print(e.code)

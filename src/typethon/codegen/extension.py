@@ -208,7 +208,7 @@ def module_init(name: str, prog: Program, funcs: list[Func], crossing: Crossing)
             "tt_py_user_errors = tt_py_exceptions;",
             *(["tt_py_user_thrown = tt_py_raisers; tt_py_user_readers = tt_py_readers;"] if crossing.thrown else []),
             "PyObject *m = PyModule_Create(&tt_py_module);",
-            f"if (!m{types_added(prog, crossing)}{exception_types(name, prog, crossing)}) "
+            f"if (!m || !tt_py_find_group(){types_added(prog, crossing)}{exception_types(name, prog, crossing)}) "
             "{ Py_XDECREF(m); return NULL; }",
             *module_values_built(prog),
             "return m; }",

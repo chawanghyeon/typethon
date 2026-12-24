@@ -1,0 +1,8 @@
+error[invalid-except]: `except*` catches the exceptions inside a group, so it cannot name `ExceptionGroup` itself
+ --> except_star_group.py:4:13
+  |
+4 |     except* ExceptionGroup as eg:
+  |             ^^^^^^^^^^^^^^
+  = help: write `except ExceptionGroup`, or name the classes of the exceptions inside
+
+1 error

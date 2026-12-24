@@ -283,6 +283,10 @@ EXIT_CODE = OptT(UnionT((INT, STR)))
 FILE = Prim("file")
 BFILE = Prim("bfile")
 CATCH_ALL = "$any"
+BASE_GROUP = "BaseExceptionGroup"
+GROUPS = ("ExceptionGroup", BASE_GROUP)
+GROUP_OPEN, GROUP_TAKE, GROUP_KEEP, GROUP_CLOSE = "$group_open", "$group_take", "$group_keep", "$group_close"
+GROUP_MADE, GROUP_HALF = "$group_made", "$group_half"
 INFERRED = Prim("the type its body gives")
 
 PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR, "bytes": BYTES}
@@ -929,6 +933,8 @@ EXCEPTIONS: Mapping[str, tuple[str, ...]] = {
     "BytesWarning": ("Warning",),
     "ResourceWarning": ("Warning",),
     "EncodingWarning": ("Warning",),
+    "BaseExceptionGroup": ("BaseException",),
+    "ExceptionGroup": ("BaseExceptionGroup", "Exception"),
 }
 
 

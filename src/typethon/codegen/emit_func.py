@@ -4,7 +4,7 @@ from typethon.codegen import coroutines, unions
 from typethon.codegen.c_names import c_function, c_name, ctype, mangle
 from typethon.codegen.callables import box_value, closure_value
 from typethon.codegen.error_codes import error_code, error_test, exception_code, raised_test
-from typethon.codegen.exceptions import KEY_KINDS, make_call
+from typethon.codegen.exceptions import GROUP_CALLS, KEY_KINDS, make_call
 from typethon.codegen.intrinsics import (
     INTRINSICS,
     c_string,
@@ -100,6 +100,7 @@ from typethon.mir.body import (
     project_type,
 )
 
+CORE_DERIVED = {**unions.CONVERSIONS, **GROUP_CALLS}
 SYMBOLS = {
     "Add": "+",
     "Sub": "-",
@@ -517,6 +518,8 @@ class FuncEmitter:
         chained = callee.chain == "from"
         cause, given = (args[-1], len(args) - 1) if chained else ("NULL", len(args))
         raised = self.raised_call(callee.error, types[:given], args[:given], line)
+        if callee.error is None and not callee.bare:
+            raised += " tt_raised.origin = 0;"
         if not callee.chain:
             return raised
         return f"{{ bool tt_was = tt_unwinding; {raised} if (!tt_was) tt_chain_from({cause}); }}"
@@ -597,7 +600,7 @@ class FuncEmitter:
         assert isinstance(term.callee, DerivedFn)
         result = NONE if term.destination is None else self.place(term.destination)[1]
         name, given, named = term.callee.name, term.callee.given, term.callee.types
-        emit = unions.CONVERSIONS[name] if name in unions.CONVERSIONS else self.libraries.derived[name].emit
+        emit = CORE_DERIVED[name] if name in CORE_DERIVED else self.libraries.derived[name].emit
         made = emit(DerivedCall(types, result, args, term.span.line, self.prog, given, named))
         self.helpers.update(dict.fromkeys(made.helpers))
         self.derived.update(dict.fromkeys(made.definitions))

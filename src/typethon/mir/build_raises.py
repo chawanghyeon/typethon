@@ -37,6 +37,8 @@ EXCEPTION_ATTRIBUTES = {
     "strerror": Intrinsic.EXC_STRERROR,
     "filename": Intrinsic.EXC_FILENAME,
     "code": Intrinsic.EXC_CODE,
+    "message": Intrinsic.EXC_MESSAGE,
+    "exceptions": Intrinsic.EXC_PARTS,
 }
 
 
@@ -59,7 +61,7 @@ def stmt_Raise(b: BodyBuilder, s: ast.Raise) -> None:
     target = b.new_block()
     exact = s.exc is not None and named not in b.holding and not isinstance(b.prog.types.get(s.exc), DynT)
     unwind = raise_landing(b, error if exact else None)
-    b.terminate(Call(Raise(error, chain), tuple(given), None, target, b.next_call(), span_of(s), unwind))
+    b.terminate(Call(Raise(error, chain, s.exc is None), tuple(given), None, target, b.next_call(), span_of(s), unwind))
     b.current = target
     end_statement(b, s)
     b.dead_end()

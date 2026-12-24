@@ -5,8 +5,10 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.program import InstanceOf, Intrinsic, NewException
 from typethon.middle.special import family, generated_from_fields, runs_user_code
 from typethon.middle.types import (
+    BASE_GROUP,
     BOOL,
     EXCEPTION,
+    GROUPS,
     INT,
     NONE,
     STR,
@@ -24,8 +26,9 @@ from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import starred
 from typethon.syntax.expressions import is_none
 from typethon.typeck.arguments import no_keywords, typed_arguments
+from typethon.typeck.exception_groups import GROUP_METHODS, caught_as, group_method, never_one_of, new_group
 from typethon.typeck.method_calls import receive
-from typethon.typeck.places import ATTRIBUTES
+from typethon.typeck.places import ATTRIBUTES, OWNERS
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import named_variable, names_exception
 
@@ -35,6 +38,8 @@ KEY_TYPES = (INT, BOOL, STR)
 
 def new_exception(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     no_keywords(e)
+    if name in GROUPS:
+        return new_group(cx, e, name)
     if starred(e.args) or len(e.args) > 1:
         raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes at most one argument, the message")
     for given in e.args:
@@ -49,8 +54,15 @@ def new_exception(cx: FnCtxt, e: ast.Call, name: str) -> Type:
 def native_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type | None:
     if recv != EXCEPTION:
         return None
+    if name in GROUP_METHODS:
+        return group_method(cx, e, f, name)
     if name != "add_note":
-        raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"an exception has the method `add_note`, not `{name}`")
+        raise error_at(
+            f,
+            Code.UNRESOLVED_ATTRIBUTE,
+            "an exception has the method `add_note`, and an `ExceptionGroup` also `split`, `subgroup` and `derive`, "
+            f"not `{name}`",
+        )
     no_keywords(e)
     target = f.value
     key = cx.bindings.key(target) if isinstance(target, ast.Name) else None
@@ -71,12 +83,8 @@ def native_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: Ty
 
 def many_arguments(cx: FnCtxt, name: str) -> bool:
     line = ancestors(name, cx.exceptions)
-    return "UnicodeError" in line or ("OSError" in line[1:] and "TimeoutError" not in line)
-
-
-def caught_as(cx: FnCtxt, value: ast.expr) -> tuple[str, ...]:
-    handler = cx.bindings.caught_by(value)
-    return () if handler is None else cx.catches.get(handler, ())
+    os_error = "OSError" in line[1:] and "TimeoutError" not in line
+    return "UnicodeError" in line or BASE_GROUP in line or os_error
 
 
 def reject_args(cx: FnCtxt, e: ast.Attribute, base: Type) -> None:
@@ -85,28 +93,26 @@ def reject_args(cx: FnCtxt, e: ast.Attribute, base: Type) -> None:
     if isinstance(base, ClassT):
         caught = (base.name,)
     if known or (caught and all(many_arguments(cx, name) for name in caught)):
+        text = source_text(e.value)
+        whole = f"read `str({text})`, the whole message{WHOLE if known else ''}"
+        grouped = BASE_GROUP in ancestors(caught[0], cx.exceptions)
         raise error_at(
             e,
             Code.UNRESOLVED_ATTRIBUTE,
             f"`args` of `{caught[0]}` is not one text in CPython, and typethon keeps only the message",
-            help_only(f"read `str({source_text(e.value)})`, the whole message{WHOLE if known else ''}"),
+            help_only(f"read `{text}.message` and `{text}.exceptions`" if grouped else whole),
         )
-
-
-def never_exits(cx: FnCtxt, e: ast.Attribute) -> bool:
-    caught = caught_as(cx, e.value)
-    return bool(caught) and not any("SystemExit" in ancestors(name, cx.exceptions) for name in caught)
 
 
 def exception_attribute(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
     found = ATTRIBUTES.get(e.attr)
-    if found is None or (e.attr == "code" and never_exits(cx, e)):
+    if found is None or never_one_of(cx, e.value, OWNERS.get(e.attr, ())):
         raise error_at(
             e,
             Code.UNRESOLVED_ATTRIBUTE,
             "an exception has `args`, `__notes__`, `__cause__`, `__context__` and `__suppress_context__`, an "
-            "`OSError` has `errno`, `strerror` and `filename`, and a `SystemExit` has `code`; "
-            f"this one has no `{e.attr}`",
+            "`OSError` has `errno`, `strerror` and `filename`, a `SystemExit` has `code`, and an `ExceptionGroup` "
+            f"has `message` and `exceptions`; this one has no `{e.attr}`",
         )
     if e.attr == "args":
         reject_args(cx, e, base)

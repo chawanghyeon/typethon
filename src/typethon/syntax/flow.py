@@ -30,7 +30,7 @@ def stops_while(stmt: ast.While) -> bool:
     return endless(stmt) and not any(isinstance(n, ast.Break) for n in walk(stmt))
 
 
-def stops_try(stmt: ast.Try, never: Container[ast.expr]) -> bool:
+def stops_try(stmt: ast.Try | ast.TryStar, never: Container[ast.expr]) -> bool:
     if stmt.finalbody and not may_fall_off(stmt.finalbody, never):
         return True
     through = may_fall_off([*stmt.body, *stmt.orelse], never)
@@ -48,7 +48,7 @@ def stops_here(stmt: ast.stmt, never: Container[ast.expr]) -> bool:
         return stops_while(stmt)
     if isinstance(stmt, ast.Expr):
         return stmt.value in never
-    return isinstance(stmt, ast.Try) and stops_try(stmt, never)
+    return isinstance(stmt, ast.Try | ast.TryStar) and stops_try(stmt, never)
 
 
 def may_fall_off(body: list[ast.stmt], never: Container[ast.expr] = ()) -> bool:

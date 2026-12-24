@@ -1,0 +1,8 @@
+error[invalid-arguments]: `ExceptionGroup` takes its message and the list of its exceptions
+ --> exception_group_without_list.py:3:15
+  |
+3 |         raise ExceptionGroup("m")
+  |               ^^^^^^^^^^^^^^^^^^^
+  = help: write `ExceptionGroup("message", [first, second])`
+
+1 error

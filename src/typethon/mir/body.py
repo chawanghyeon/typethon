@@ -267,6 +267,7 @@ class SwitchInt(Step):
 class Raise:
     error: str | None
     chain: str = ""
+    bare: bool = False
 
 
 @dataclass(frozen=True, slots=True)

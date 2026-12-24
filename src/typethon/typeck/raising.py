@@ -4,8 +4,8 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
 from typethon.middle.program import Var
 from typethon.middle.types import (
-    CATCH_ALL,
     EXCEPTION,
+    GROUPS,
     INT,
     KEY_KINDS,
     STR,
@@ -20,11 +20,12 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import source_text
 from typethon.typeck.blocks import block, narrowed_block
 from typethon.typeck.conditions import narrow_after
+from typethon.typeck.exception_groups import known_exception, misshapen_group
 from typethon.typeck.exception_values import caught_object, kept_cause
 from typethon.typeck.expressions import expr
 from typethon.typeck.narrowing import kill_assigned
 from typethon.typeck.state import FnCtxt, Narrowed
-from typethon.typeck.variables import check_name, known_missing, named_variable
+from typethon.typeck.variables import check_name, named_variable
 from typethon.validate.raised_names import caught, raised
 
 
@@ -85,18 +86,6 @@ def caught_variable(cx: FnCtxt, handler: ast.ExceptHandler, name: str) -> Var:
     return Var(Kind.BORROW, cx.libraries.object_type(errors[0]), name)
 
 
-def known_exception(cx: FnCtxt, node: ast.AST, name: str) -> None:
-    if not cx.exceptions.holds(name) and name != CATCH_ALL:
-        known_missing(cx, name)
-        names = ", ".join(cx.exceptions.known)
-        raise error_at(
-            node,
-            Code.INVALID_RAISE,
-            f"`{name}` is not an exception typethon knows",
-            help_only(f"use one of {names} or an exception class"),
-        )
-
-
 def raise_cause(cx: FnCtxt, s: ast.Raise, cause: ast.expr) -> None:
     if isinstance(cause, ast.Constant) and cause.value is None:
         cx.causes[s] = None
@@ -110,7 +99,8 @@ def raise_cause(cx: FnCtxt, s: ast.Raise, cause: ast.expr) -> None:
 def throws(cx: FnCtxt, s: ast.Raise, exc: ast.expr) -> bool:
     plain = exc.func if isinstance(exc, ast.Call) else exc
     if isinstance(plain, ast.Name) and named_variable(cx, plain) is None and plain.id not in cx.funcs:
-        if plain.id not in cx.module.thrown.bases:
+        grouped = isinstance(exc, ast.Call) and plain.id in GROUPS
+        if plain.id not in cx.module.thrown.bases and not grouped:
             return False
     t = expr(cx, exc, None, Mode.READ if isinstance(exc, ast.Attribute | ast.Subscript) else Mode.OWN)
     if t == EXCEPTION:
@@ -156,6 +146,8 @@ def raises_again(cx: FnCtxt, exc: ast.expr) -> bool:
 def raises_builtin(cx: FnCtxt, s: ast.Raise) -> None:
     name, arg = cx.raises[s] = raised(s)
     known_exception(cx, s.exc or s, name)
+    if name in GROUPS:
+        raise misshapen_group(s.exc or s, name, Code.INVALID_RAISE)
     if arg is None:
         return
     if "KeyError" not in ancestors(name, cx.exceptions):

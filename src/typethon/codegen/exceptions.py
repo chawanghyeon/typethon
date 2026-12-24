@@ -1,10 +1,19 @@
+from collections.abc import Callable
+
 from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.error_codes import exception_code
+from typethon.middle.library import CText, DerivedCall
 from typethon.middle.program import Intrinsic, Program
 from typethon.middle.types import (
     BOOL,
     EXCEPTION,
     EXIT_CODE,
+    GROUP_CLOSE,
+    GROUP_HALF,
+    GROUP_KEEP,
+    GROUP_MADE,
+    GROUP_OPEN,
+    GROUP_TAKE,
     INT,
     STR,
     ClassT,
@@ -16,6 +25,7 @@ from typethon.middle.types import (
 
 LIST = ListT(STR)
 OPTIONAL = OptT(EXCEPTION)
+PARTS = ListT(EXCEPTION)
 FAMILIES = ("OSError", "UnicodeError")
 KEY_KINDS = {INT: "int", BOOL: "bool", STR: "str"}
 CHAIN_KEYS = "e->key == TT_INT_KEY || e->key == TT_BOOL_KEY || e->key == TT_TUPLE_KEY"
@@ -37,6 +47,8 @@ EXCEPTION_RENDERS: dict[Intrinsic, str] = {
     Intrinsic.EXC_STRERROR: "tt_exception_strerror({0}, {line})",
     Intrinsic.EXC_FILENAME: "tt_exception_filename({0}, {line})",
     Intrinsic.EXC_CODE: "tt_exception_code({0}, {line})",
+    Intrinsic.EXC_MESSAGE: "tt_exception_message({0}, {line})",
+    Intrinsic.EXC_PARTS: "tt_exception_parts({0}, {line})",
     Intrinsic.ADD_NOTE: "tt_exception_add_note({0}, {1})",
     Intrinsic.EXC_OF: "tt_exception_of_{m}({0}, {line})",
     Intrinsic.EXC_MADE: "tt_exception_made_{m}({0}, {line})",
@@ -67,6 +79,7 @@ def repr_function(prog: Program) -> str:
     return (
         f"static void tt_repr_exception(tt_exception *e) {{ {own} "
         "tt_out_text(tt_exception_class_name(e->error)); tt_out_char('('); "
+        "if (e->key == TT_GROUP_KEY) { tt_repr_group(e); return; } "
         "if (e->key == TT_STR_KEY) tt_repr_str(&e->key_str); "
         f"else if ({CHAIN_KEYS}) tt_print_str(&e->text); "
         "else if (e->key != TT_NO_ARGS) tt_repr_str(&e->text); tt_out_char(')'); }"
@@ -75,7 +88,7 @@ def repr_function(prog: Program) -> str:
 
 def args_function(prog: Program) -> str:
     m, ct = mangle(LIST), ctype(LIST)
-    odd = " || ".join([CHAIN_KEYS, "e->data", *(family_test(prog, f) for f in FAMILIES)])
+    odd = " || ".join([CHAIN_KEYS, "e->data", "e->key == TT_GROUP_KEY", *(family_test(prog, f) for f in FAMILIES)])
     return (
         f"static {ct} tt_exception_args(tt_exception *e, int line) {{ "
         f"if ({odd}) {{ char msg[192]; "
@@ -86,10 +99,11 @@ def args_function(prog: Program) -> str:
     )
 
 
-def missing_attribute(name: str, ct: str) -> str:
+def missing_attribute(name: str, ct: str, empty: str = "") -> str:
     return (
         f"char msg[96]; snprintf(msg, sizeof msg, \"'%s' object has no attribute '{name}'\", "
-        f"tt_exception_class_name(e->error)); tt_raise(TT_ATTRIBUTE_ERROR, msg, line); return ({ct}){{0}};"
+        f"tt_exception_class_name(e->error)); tt_raise(TT_ATTRIBUTE_ERROR, msg, line); "
+        f"return {empty or f'({ct}){{0}}'};"
     )
 
 
@@ -166,6 +180,28 @@ def make_functions() -> list[str]:
     return [raised, begun, text, *keys]
 
 
+def group_functions() -> list[str]:
+    ct, m, half, some = ctype(PARTS), mangle(PARTS), ctype(OPTIONAL), mangle(OPTIONAL)
+    return [
+        "static tt_str tt_exception_message(tt_exception *e, int line) { "
+        f"if (!tt_is_group(e)) {{ {missing_attribute('message', 'tt_str', 'tt_no_str()')} }} "
+        "return tt_copy_str(&e->key_str); }",
+        f"static {ct} tt_exception_parts(tt_exception *e, int line) {{ "
+        f"if (!tt_is_group(e)) {{ {missing_attribute('exceptions', ct)} }} {ct} r = tt_new_{m}(e->parts_len); "
+        f"for (int64_t i = 0; i < e->parts_len; i++) tt_push_{m}(&r, tt_copy_exception(&e->parts[i])); return r; }}",
+        "static void tt_repr_group(tt_exception *e) { tt_repr_str(&e->key_str); "
+        "tt_out_text(\", \"); tt_out_char(e->key_int ? '(' : '['); "
+        'for (int64_t i = 0; i < e->parts_len; i++) { if (i) tt_out_text(", "); '
+        "tt_repr_exception(&e->parts[i]); } if (e->key_int && e->parts_len == 1) tt_out_char(','); "
+        "tt_out_char(e->key_int ? ')' : ']'); tt_out_char(')'); }",
+        f"static {half} tt_exception_half(tt_exception *e, tt_error_set errors, bool wanted, bool split, int line) {{ "
+        f"if (!tt_is_group(e)) {{ if (split) {{ {missing_attribute('split', half)} }} "
+        f"{missing_attribute('subgroup', half)} }} "
+        "tt_exception part = {0}; tt_group_test test = {errors, NULL, 0}; "
+        f"bool found = tt_group_part(e, test, wanted, &part); return found ? tt_some_{some}(part) : ({half}){{0}}; }}",
+    ]
+
+
 def exception_functions(prog: Program) -> list[str]:
     shown = [
         "static tt_str tt_exception_str(tt_exception *e) { if (e->shown) return e->shown(e->data); "
@@ -185,6 +221,7 @@ def exception_functions(prog: Program) -> list[str]:
         *os_functions(prog),
         *link_functions(),
         *make_functions(),
+        *group_functions(),
     ]
 
 
@@ -195,3 +232,48 @@ def make_call(prog: Program, error: str, arg: str | None, key: str | None) -> st
     if key is None:
         return f"tt_make_exception({code}, {arg})"
     return f"tt_make_key_{key}({code}, {arg})"
+
+
+def error_set(prog: Program, given: tuple[int, ...]) -> str:
+    every = prog.exceptions.every()
+    wanted = {every[i] for i in given}
+    codes = [exception_code(prog, n) for n in every if wanted & set(ancestors(n, prog.exceptions))]
+    return f"(tt_error_set){{(const tt_error[]){{{', '.join(codes)}}}, {len(codes)}}}"
+
+
+def group_opened(call: DerivedCall) -> CText:
+    return CText(f"tt_group_open({call.args[0]})")
+
+
+def group_taken(call: DerivedCall) -> CText:
+    return CText(f"tt_group_take({call.args[0]}, {error_set(call.prog, call.given)}, {call.line})")
+
+
+def group_kept(call: DerivedCall) -> CText:
+    return CText(f"tt_group_keep({call.args[0]}, {call.args[1]})")
+
+
+def group_closed(call: DerivedCall) -> CText:
+    return CText(f"tt_group_close({call.args[0]}, {call.line})")
+
+
+def group_made(call: DerivedCall) -> CText:
+    message, items = call.args
+    base, as_tuple = call.given
+    return CText(f"tt_group_made({base}, {message}, ({items})->data, ({items})->len, {as_tuple}, {call.line})")
+
+
+def group_halved(call: DerivedCall) -> CText:
+    wanted, split, *named = call.given
+    errors = error_set(call.prog, tuple(named))
+    return CText(f"tt_exception_half({call.args[0]}, {errors}, {wanted}, {split}, {call.line})")
+
+
+GROUP_CALLS: dict[str, Callable[[DerivedCall], CText]] = {
+    GROUP_OPEN: group_opened,
+    GROUP_TAKE: group_taken,
+    GROUP_KEEP: group_kept,
+    GROUP_CLOSE: group_closed,
+    GROUP_MADE: group_made,
+    GROUP_HALF: group_halved,
+}

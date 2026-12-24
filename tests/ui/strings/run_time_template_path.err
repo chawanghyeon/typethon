@@ -1,0 +1,8 @@
+error[invalid-format]: the field `0.x` reads a part of a value, which only a template written at the call may do
+  --> run_time_template_path.py:12:11
+   |
+12 |     print(LINE.format(Point(1)))
+   |           ^^^^
+   = help: write the template where `format` is called, or pass the part as a value of its own
+
+1 error

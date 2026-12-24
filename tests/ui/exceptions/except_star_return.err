@@ -1,0 +1,8 @@
+error[invalid-except]: `return` cannot leave an `except*` block, as another clause may still have to run
+ --> except_star_return.py:5:9
+  |
+5 |         return -1
+  |         ^^^^^^^^^
+  = help: set a variable there and `return` after the `try`
+
+1 error

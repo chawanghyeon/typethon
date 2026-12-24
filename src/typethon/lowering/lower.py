@@ -12,6 +12,7 @@ from typethon.lowering.constructors import lower_constructor
 from typethon.lowering.contexts import Managers, collect_managers, lower_with
 from typethon.lowering.dataclass_init import add_initializer, add_orderings, prepare_dataclasses
 from typethon.lowering.declared import declare_before_assignment
+from typethon.lowering.except_groups import lower_groups
 from typethon.lowering.file_lowering import lower_files
 from typethon.lowering.inherit import declared_fields, duplicate, inherit_classes
 from typethon.lowering.iter_calls import IterRewriter
@@ -172,6 +173,7 @@ def method_templates(cls: ast.ClassDef, free: set[str]) -> dict[str, ast.Functio
 
 def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) -> Lowered:
     lowered = Lowered()
+    lower_groups(module, fresh, errors)
     for cls in module.classes:
         cls.bases = [b for b in cls.bases if generic_params(b) is None]
     lower_updates(module, errors)

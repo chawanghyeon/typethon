@@ -12,6 +12,7 @@ from typethon.syntax.calls import calls_hidden, empty_set
 from typethon.typeck.arguments import arity, no_keywords
 from typethon.typeck.attribute_calls import call_attribute
 from typethon.typeck.builtin_calls import args_as_text, pow_mod, typed_builtin
+from typethon.typeck.exception_groups import GROUP_STEPS, group_step
 from typethon.typeck.files import SPECIAL_CALLS, input_line, open_file, std_stream
 from typethon.typeck.function_values import call_expression, local_call
 from typethon.typeck.generic_constructors import construct_generic, generic_called
@@ -114,6 +115,8 @@ def builtin_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
 
 
 def special_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
+    if name in GROUP_STEPS:
+        return group_step(cx, e, name)
     if name == "open":
         return open_file(cx, e)
     if name == "input":

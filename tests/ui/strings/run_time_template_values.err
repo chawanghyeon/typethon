@@ -1,0 +1,36 @@
+error[invalid-format]: a template read while the program runs does not format a Decimal
+  --> run_time_template_values.py:21:27
+   |
+21 |     print(template.format(Decimal("1.5")))
+   |                           ^^^^^^^^^^^^^^
+   = help: give its text, `str(Decimal('1.5'))` (unsafe fix)
+
+error[invalid-format]: a template read while the program runs does not format a Path
+  --> run_time_template_values.py:22:27
+   |
+22 |     print(template.format(Path("a")))
+   |                           ^^^^^^^^^
+   = help: give its text, `str(Path('a'))` (unsafe fix)
+
+error[invalid-format]: a template read while the program runs does not format a date
+  --> run_time_template_values.py:23:27
+   |
+23 |     print(template.format(date(2024, 1, 2)))
+   |                           ^^^^^^^^^^^^^^^^
+   = help: give its text, `str(date(2024, 1, 2))` (unsafe fix)
+
+error[invalid-format]: cannot show `Plain`: CPython prints its address
+  --> run_time_template_values.py:24:27
+   |
+24 |     print(template.format(Plain()))
+   |                           ^^^^^^^
+   = help: add `@dataclass` for a repr
+
+error[invalid-format]: a template may ask for the `repr` of `Spoken`, where CPython prints its address
+  --> run_time_template_values.py:25:27
+   |
+25 |     print(template.format(Spoken()))
+   |                           ^^^^^^^^
+   = help: give its text, `str(Spoken())` (unsafe fix)
+
+5 errors

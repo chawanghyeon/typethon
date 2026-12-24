@@ -6,6 +6,7 @@ from functools import partial
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, import_fix, inside_library
 from typethon.middle.library import Libraries
+from typethon.middle.types import GROUPS
 from typethon.syntax.astutil import placed, stands_for
 from typethon.syntax.declarations import defines
 from typethon.syntax.expressions import access_path
@@ -98,7 +99,8 @@ def validate(
     )
     drop_docstrings(tree)
     separate_targets(tree)
-    module.thrown = lower_exception_classes(tree, libraries.exceptions, executable, errors)
+    known = [name for name in libraries.exceptions if name not in GROUPS]
+    module.thrown = lower_exception_classes(tree, known, executable, errors)
     names, left = register(tree, tree.body, module, errors)
     for used in reads:
         unknown = [(path, node) for path, node in used if path.partition(".")[0] not in module.imported]
@@ -226,6 +228,7 @@ SETUP_STATEMENTS = (
     ast.While,
     ast.With,
     ast.Try,
+    ast.TryStar,
     ast.Match,
     ast.Expr,
     ast.AugAssign,

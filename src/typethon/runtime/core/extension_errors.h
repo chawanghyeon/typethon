@@ -4,6 +4,8 @@
 #define PyExc_DivisionByZero PyExc_ZeroDivisionError
 #define PyExc_Overflow PyExc_ArithmeticError
 #define PyExc_ZoneInfoNotFoundError PyExc_KeyError
+static PyObject *tt_py_group;
+#define PyExc_ExceptionGroup tt_py_group
 
 static PyObject **const tt_py_errors[] = {
     [TT_ARITHMETIC_ERROR] = &PyExc_ArithmeticError,
@@ -62,6 +64,8 @@ static PyObject **const tt_py_errors[] = {
     [TT_BYTES_WARNING] = &PyExc_BytesWarning,
     [TT_RESOURCE_WARNING] = &PyExc_ResourceWarning,
     [TT_ENCODING_WARNING] = &PyExc_EncodingWarning,
+    [TT_BASE_EXCEPTION_GROUP] = &PyExc_BaseExceptionGroup,
+    [TT_EXCEPTION_GROUP] = &PyExc_ExceptionGroup,
 };
 
 static PyObject *tt_py_from_utf8(tt_str s) { return PyUnicode_DecodeUTF8(s.ptr, s.len, "replace"); }
@@ -190,6 +194,37 @@ static void tt_py_tell_os(PyOSErrorObject *e) {
     tt_py_tell_str(&tt_raised.key_str, e->filename);
 }
 
+static bool tt_py_find_group(void) {
+    PyObject *builtins = PyEval_GetBuiltins();
+    tt_py_group = builtins ? Py_XNewRef(PyDict_GetItemString(builtins, "ExceptionGroup")) : NULL;
+    return tt_py_group != NULL;
+}
+
+static void tt_py_pass_as(PyObject *value, tt_error code);
+
+static void tt_py_tell_group(PyObject *value) {
+    PyObject *message = PyObject_GetAttrString(value, "message");
+    PyObject *given = PyObject_GetAttrString(value, "exceptions");
+    int64_t n = given && PyTuple_Check(given) ? PyTuple_GET_SIZE(given) : 0;
+    tt_exception whole = tt_take();
+    whole.key = TT_GROUP_KEY;
+    tt_keep(&whole.key_str, tt_no_str(), 0);
+    if (message) tt_py_tell_str(&whole.key_str, message);
+    if (n) whole.parts = tt_group_room(n);
+    while (whole.parts_len < n) {
+        PyObject *part = PyTuple_GET_ITEM(given, whole.parts_len);
+        tt_unwinding = false;
+        tt_py_pass_as(Py_NewRef(part), tt_py_code(part));
+        tt_exception told = tt_take();
+        tt_release_link(&told.context);
+        whole.parts[whole.parts_len++] = told;
+    }
+    tt_raised = whole;
+    tt_unwinding = true;
+    Py_XDECREF(message);
+    Py_XDECREF(given);
+}
+
 static void tt_py_told(PyObject *value, tt_error code) {
     PyObject *said = code == TT_PYTHON_ERROR ? NULL : PyObject_Str(value);
     Py_ssize_t n = 0;
@@ -198,6 +233,11 @@ static void tt_py_told(PyObject *value, tt_error code) {
     PyErr_Clear();
     Py_XDECREF(said);
     if (code == TT_PYTHON_ERROR) return;
+    if (code == TT_EXCEPTION_GROUP || code == TT_BASE_EXCEPTION_GROUP) {
+        tt_py_tell_group(value);
+        PyErr_Clear();
+        return;
+    }
     PyObject *args = ((PyBaseExceptionObject *)value)->args;
     Py_ssize_t count = PyTuple_GET_SIZE(args);
     bool numbered = PyObject_TypeCheck(value, (PyTypeObject *)PyExc_OSError) && ((PyOSErrorObject *)value)->myerrno;
@@ -327,11 +367,29 @@ static PyObject *tt_py_add_exception(PyObject *m, const char *qualified, PyObjec
     return type;
 }
 
+static PyObject *tt_py_chained(tt_exception *e);
+
+static PyObject *tt_py_grouped(PyObject *type, tt_exception *e) {
+    PyObject *message = tt_py_from_utf8(e->key_str), *parts = PyList_New(0), *o = NULL;
+    bool ok = message && parts;
+    for (int64_t i = 0; ok && i < e->parts_len; i++) {
+        PyObject *part = tt_py_chained(&e->parts[i]);
+        ok = part && PyList_Append(parts, part) == 0;
+        Py_XDECREF(part);
+    }
+    if (ok && e->key_int) Py_SETREF(parts, PyList_AsTuple(parts));
+    if (ok && parts) o = PyObject_CallFunctionObjArgs(type, message, parts, NULL);
+    Py_XDECREF(message);
+    Py_XDECREF(parts);
+    return o;
+}
+
 static PyObject *tt_py_alone(tt_exception *e) {
     if (e->outside && (e->error < TT_USER || !e->data)) return Py_NewRef((PyObject *)e->outside);
     PyObject *type = e->error >= TT_USER ? tt_py_user_errors[e->error - TT_USER] : *tt_py_errors[e->error];
     if (e->error == TT_UNICODE_DECODE_ERROR || e->error == TT_UNICODE_ENCODE_ERROR) type = PyExc_UnicodeError;
     if (e->error >= TT_USER && e->data) return tt_py_user_thrown[e->error - TT_USER](type, e);
+    if (e->key == TT_GROUP_KEY) return tt_py_grouped(type, e);
     tt_settle_text(e);
     if (e->key == TT_NO_ARGS) return PyObject_CallNoArgs(type);
     PyObject *value = tt_py_raised(e), *o = value ? PyObject_CallOneArg(type, value) : NULL;

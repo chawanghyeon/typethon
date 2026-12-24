@@ -752,3 +752,60 @@ def test_an_exception_reaches_python_with_its_cause_context_and_notes(tmp_path: 
     source = f"from collections.abc import Callable\n\n\n{CAUSED}"
     got, want = both(tmp_path, source, CAUSED_CALLS)
     assert got == want
+
+
+GROUPS = """from collections.abc import Callable
+
+
+def fail(n: int) -> None:
+    raise ExceptionGroup("several", [ValueError(f"v {n}"), ExceptionGroup("inner", (KeyError("k"),))])
+
+
+def sorted_out(work: Callable[[], None]) -> list[str]:
+    seen: list[str] = []
+    try:
+        work()
+    except* ValueError as eg:
+        seen += [str(e) for e in eg.exceptions]
+    except* KeyError as eg:
+        seen.append(repr(eg))
+    return seen
+
+
+def caught(work: Callable[[], None]) -> str:
+    try:
+        work()
+    except Exception as e:
+        return f"{type(e).__name__} {e}"
+    return "nothing"
+"""
+
+GROUP_USES = """import mod
+
+
+def outer():
+    deep = ExceptionGroup("deep", [ValueError("c"), OSError("d")])
+    raise ExceptionGroup("out", [ValueError("a"), KeyError("b"), deep])
+
+
+def plain():
+    raise ValueError("alone")
+
+
+try:
+    mod.fail(3)
+except* ValueError as eg:
+    print(repr(eg))
+except* KeyError as eg:
+    print(repr(eg), eg.exceptions[0].message)
+print(mod.sorted_out(plain), mod.caught(outer), mod.caught(plain))
+try:
+    mod.sorted_out(outer)
+except ExceptionGroup as e:
+    print(repr(e))
+"""
+
+
+def test_an_exception_group_crosses_between_python_and_a_module(tmp_path: Path) -> None:
+    got, want = both(tmp_path, GROUPS, GROUP_USES)
+    assert got == want

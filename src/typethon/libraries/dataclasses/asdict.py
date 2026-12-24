@@ -5,7 +5,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at
 from typethon.middle.natives import PREFIX
 from typethon.syntax.astutil import placed
-from typethon.syntax.calls import visit_arguments
+from typethon.syntax.calls import sole_argument, visit_arguments
 from typethon.syntax.imports import Imported, drop_imports, imports_in
 from typethon.syntax.new_nodes import called
 from typethon.syntax.walk import Transformer
@@ -32,14 +32,15 @@ class AsdictCalls(Transformer):
             self.generic_visit(node)
             return node
         visit_arguments(self, node)
-        if len(node.args) != 1 or node.keywords or isinstance(node.args[0], ast.Starred):
+        given = sole_argument(node)
+        if given is None:
             message = "`asdict` takes one dataclass object, and no `dict_factory`"
             with self.errors.within():
                 raise error_at(node, Code.INVALID_ARGUMENTS, message)
             return node
         self.count += 1
         flags = [placed(ast.Constant(ASDICT_FLAGS), node), placed(ast.Constant(-1), node)]
-        return called("$json_held", [called(f"{HIDDEN}asdict", [node.args[0], *flags], node)], node)
+        return called("$json_held", [called(f"{HIDDEN}asdict", [given, *flags], node)], node)
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         if is_asdict(node) and isinstance(node.ctx, ast.Load):

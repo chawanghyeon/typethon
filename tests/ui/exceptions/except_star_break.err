@@ -1,0 +1,8 @@
+error[invalid-except]: `break` cannot leave an `except*` block, as another clause may still have to run
+ --> except_star_break.py:6:13
+  |
+6 |             break
+  |             ^^^^^
+  = help: set a variable there and `break` after the `try`
+
+1 error

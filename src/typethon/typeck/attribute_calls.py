@@ -56,6 +56,7 @@ from typethon.typeck.record_methods import RECORD_METHODS, record_method
 from typethon.typeck.reductions import keyed_call
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.tables import as_table
+from typethon.typeck.templates import template_call
 from typethon.typeck.text_methods import str_method, str_static
 from typethon.typeck.typed_dict_calls import typed_method
 from typethon.typeck.variants import variant
@@ -171,7 +172,7 @@ def bound_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
     if f.attr in (*ASYNC_ITERATOR_METHODS, *GENERATOR_METHODS):
         cx.pinned.add(f.value)
     recv = base_type(cx, f.value)
-    made = typed_method(cx, e, f, recv) or special_receiver(cx, e, f, recv)
+    made = typed_method(cx, e, f, recv) or template_call(cx, e, f, recv) or special_receiver(cx, e, f, recv)
     if made is not None:
         return made
     callee = method_named(cx, recv, f.attr)
@@ -231,13 +232,6 @@ def builtin_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Typ
         typed_arguments(cx, e, [], "`copy`")
         return recv
     owners = [kind for kind, names in METHOD_OWNERS.items() if name in names]
-    if name in ("format", "format_map") and recv == STR:
-        raise error_at(
-            f,
-            Code.INVALID_FORMAT,
-            f"`{name}` takes a literal template, which typethon checks when it compiles",
-            help_only(f"write the template where `{name}` is called, or write an f-string"),
-        )
     if name == "decode" and recv == STR:
         advice = help_only('open the file with `open(path, "rb")` to read bytes')
         raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, "a str has no method `decode`, which reads bytes", advice)

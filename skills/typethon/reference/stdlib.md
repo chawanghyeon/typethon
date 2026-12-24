@@ -56,7 +56,8 @@ if __name__ == "__main__":
 - `float` arithmetic never raises: `1.0 / 0.0` is `inf` and `math.sqrt(-1.0)` is `nan`. `1 // 0` raises.
 - `math.prod` of floats needs `start=1.0`, and `sum` of `Decimal` needs `Decimal(0)`. `Decimal` does not mix with `float`.
 - `x in floats` is rejected for a `float` x. Compare in a loop, or use `math.isclose`.
-- A `str.format` or `%` template and a `struct` format are literals. Prefer f-strings. `"%(name)s" % d` and
+- A `struct` format is a literal. A `str.format` or `%` template may be a variable; `{0.name}` and `{0[key]}` work only in
+  one written at the call. Prefer f-strings. `"%(name)s" % d` and
   `"{name}".format(**d)` read a dict held in a variable.
 - `re`: test a match with `is not None`. With a literal pattern, a group that always takes part is a `str`. A group that
   may be missing, any group of a pattern built at run time, and any group of a `re.Match` parameter is `str | None`.

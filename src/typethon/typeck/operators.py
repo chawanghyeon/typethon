@@ -56,6 +56,7 @@ from typethon.typeck.never_returns import recover
 from typethon.typeck.places import is_variable_place, reads_of, require_value
 from typethon.typeck.shown import one_equality, plain_class
 from typethon.typeck.state import FnCtxt
+from typethon.typeck.templates import percent_call
 
 ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod)
 BITS = (ast.BitAnd, ast.BitOr, ast.BitXor)
@@ -188,6 +189,8 @@ def display_hint(e: ast.expr, expected: Type | None) -> Type | None:
 def infer_BinOp(cx: FnCtxt, e: ast.BinOp, expected: Type | None, use: Mode) -> Type:
     left = cx.enter.expr(cx, e.left, display_hint(e.left, expected), Mode.READ)
     joined = distinct_operator(cx, e, left)
+    if joined is None and isinstance(e.op, ast.Mod):
+        joined = percent_call(cx, e, held_value(cx, e.left, left))
     if joined is not None:
         return joined
     method = BINARY.get(type(e.op))

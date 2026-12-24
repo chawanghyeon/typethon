@@ -405,6 +405,8 @@ class Intrinsic(Enum):
     EXC_STRERROR = "exc_strerror"
     EXC_FILENAME = "exc_filename"
     EXC_CODE = "exc_code"
+    EXC_MESSAGE = "exc_message"
+    EXC_PARTS = "exc_parts"
     EXC_HELD = "exc_held"
     UNHANDLE = "unhandle"
 

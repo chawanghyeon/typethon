@@ -1,7 +1,0 @@
-error[unsupported-syntax]: unsupported statement `TryStar`
- --> try_star.py:2:5
-  |
-2 |     try:
-  |     ^^^^
-
-1 error

@@ -37,6 +37,8 @@ typedef enum {
     TT_UNICODE_ENCODE_ERROR,
     TT_VALUE_ERROR,
     TT_ZERO_DIVISION_ERROR,
+    TT_BASE_EXCEPTION_GROUP,
+    TT_EXCEPTION_GROUP,
     TT_DECIMAL_EXCEPTION,
     TT_INVALID_OPERATION,
     TT_DIVISION_BY_ZERO,
@@ -67,6 +69,7 @@ typedef enum {
     TT_TUPLE_KEY,
     TT_ERRNO_KEY,
     TT_PATH_KEY,
+    TT_GROUP_KEY,
     TT_NO_ARGS
 } tt_key_kind;
 
@@ -90,6 +93,10 @@ struct tt_exception {
     int64_t handled;
     int64_t serial;
     void *outside;
+    tt_exception *parts;
+    int64_t parts_len;
+    int64_t mark;
+    int64_t origin;
 };
 
 static bool tt_unwinding;
@@ -152,6 +159,9 @@ static void tt_release_chain(tt_exception *e) {
     e->notes = NULL;
     e->notes_len = 0;
     e->suppress = false;
+    while (e->parts_len) tt_drop_exception(&e->parts[--e->parts_len]);
+    free(e->parts);
+    e->parts = NULL;
 }
 
 static void tt_clone_into(tt_exception *to, const tt_exception *from);
@@ -163,7 +173,7 @@ static tt_exception *tt_clone_node(const tt_exception *from) {
     return node;
 }
 
-static void tt_clone_chain(tt_exception *to, const tt_exception *from) {
+static void tt_clone_links(tt_exception *to, const tt_exception *from) {
     to->cause = from->cause ? tt_clone_node(from->cause) : NULL;
     to->context = from->context ? tt_clone_node(from->context) : NULL;
     to->suppress = from->suppress;
@@ -174,6 +184,16 @@ static void tt_clone_chain(tt_exception *to, const tt_exception *from) {
         if (!to->notes) tt_out_of_memory();
         for (int64_t i = 0; i < from->notes_len; i++) tt_keep(&to->notes[i], from->notes[i], from->line);
     }
+}
+
+static void tt_clone_chain(tt_exception *to, const tt_exception *from) {
+    tt_clone_links(to, from);
+    to->parts = NULL;
+    to->parts_len = from->parts_len;
+    if (!from->parts_len) return;
+    to->parts = malloc((size_t)from->parts_len * sizeof *to->parts);
+    if (!to->parts) tt_out_of_memory();
+    for (int64_t i = 0; i < from->parts_len; i++) tt_clone_into(&to->parts[i], &from->parts[i]);
 }
 
 static void tt_clone_into(tt_exception *to, const tt_exception *from) {
@@ -206,6 +226,8 @@ static tt_exception tt_take(void) {
     tt_raised.notes_len = 0;
     tt_raised.suppress = false;
     tt_raised.outside = NULL;
+    tt_raised.parts = NULL;
+    tt_raised.parts_len = 0;
     e.handled = 0;
     return e;
 }
@@ -342,6 +364,7 @@ static void tt_raise_bare(tt_error error, tt_str msg, int line) {
     tt_raised.key = TT_NO_KEY;
     tt_raised.serial = 0;
     tt_raised.shown = NULL;
+    tt_raised.mark = tt_raised.origin = 0;
     tt_unwinding = true;
 }
 
@@ -358,7 +381,10 @@ static void tt_reraise(const tt_exception *e) {
     tt_raised.outside = tt_outside_kept(e->outside);
     tt_raised.key = e->key;
     tt_raised.key_int = e->key_int;
-    if (e->key == TT_STR_KEY || e->key == TT_PATH_KEY) tt_keep(&tt_raised.key_str, e->key_str, e->line);
+    tt_raised.mark = e->mark;
+    tt_raised.origin = e->origin;
+    bool named = e->key == TT_STR_KEY || e->key == TT_PATH_KEY || e->key == TT_GROUP_KEY;
+    if (named) tt_keep(&tt_raised.key_str, e->key_str, e->line);
     tt_release_chain(&tt_raised);
     tt_raised.data = e->data ? e->clone(e->data) : NULL;
     tt_raised.drop = e->drop;

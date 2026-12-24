@@ -1,0 +1,8 @@
+error[invalid-class-definition]: `ExceptionGroup` cannot be a base class, as CPython builds each part of a split group through `derive`
+ --> exception_group_subclass.py:1:16
+  |
+1 | class Failures(ExceptionGroup):
+  |                ^^^^^^^^^^^^^^
+  = help: raise an `ExceptionGroup`, and put the data in a class of one of its exceptions
+
+1 error

@@ -1,0 +1,29 @@
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+
+class Plain:
+    def __init__(self) -> None:
+        self.n: int = 1
+
+
+class Spoken:
+    def __init__(self) -> None:
+        self.n: int = 1
+
+    def __str__(self) -> str:
+        return "spoken"
+
+
+def main() -> None:
+    template = "{}"
+    print(template.format(str(Decimal('1.5'))))
+    print(template.format(str(Path('a'))))
+    print(template.format(str(date(2024, 1, 2))))
+    print(template.format(Plain()))
+    print(template.format(str(Spoken())))
+
+
+if __name__ == "__main__":
+    main()

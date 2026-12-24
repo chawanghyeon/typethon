@@ -1,0 +1,8 @@
+error[invalid-format]: a template read while the program runs takes no int | str, as each of its types is formatted its own way
+ --> run_time_template_union.py:2:28
+  |
+2 |     return template.format(value)
+  |                            ^^^^^
+  = help: test `isinstance(..., int)` or `isinstance(..., str)` first, which narrows the value to that type
+
+1 error

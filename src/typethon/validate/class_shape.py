@@ -17,7 +17,7 @@ from typethon.diagnostics.errors import (
 from typethon.middle.contracts import around, type_advice
 from typethon.middle.program import Enumeration, EnumTool
 from typethon.middle.special import SPECIAL, UPDATING, Special
-from typethon.middle.types import Exceptions, show
+from typethon.middle.types import GROUPS, Exceptions, show
 from typethon.syntax.annotation_parts import generic_name, generic_params, named_base, union_parts
 from typethon.syntax.astutil import is_coroutine, placed, source_text, tree_text
 from typethon.syntax.declarations import field_name
@@ -321,6 +321,13 @@ def validate_exception(node: ast.ClassDef, known: Exceptions) -> None:
             node.bases[0],
             Code.INVALID_CLASS_DEFINITION,
             f"`{base}` is neither an exception typethon raises nor a class defined above `{node.name}`",
+        )
+    if base in GROUPS:
+        raise error_at(
+            node.bases[0],
+            Code.INVALID_CLASS_DEFINITION,
+            f"`{base}` cannot be a base class, as CPython builds each part of a split group through `derive`",
+            help_only("raise an `ExceptionGroup`, and put the data in a class of one of its exceptions"),
         )
     if node.decorator_list:
         raise error_at(

@@ -1,0 +1,7 @@
+error[unresolved-attribute]: an exception has `args`, `__notes__`, `__cause__`, `__context__` and `__suppress_context__`, an `OSError` has `errno`, `strerror` and `filename`, a `SystemExit` has `code`, and an `ExceptionGroup` has `message` and `exceptions`; this one has no `exceptions`
+ --> exception_group_attribute_elsewhere.py:5:19
+  |
+5 |         print(len(e.exceptions))
+  |                   ^^^^^^^^^^^^
+
+1 error

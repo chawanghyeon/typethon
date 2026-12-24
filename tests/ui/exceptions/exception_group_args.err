@@ -1,0 +1,8 @@
+error[unresolved-attribute]: `args` of `ExceptionGroup` is not one text in CPython, and typethon keeps only the message
+ --> exception_group_args.py:5:15
+  |
+5 |         print(eg.args)
+  |               ^^^^^^^
+  = help: read `eg.message` and `eg.exceptions`
+
+1 error
