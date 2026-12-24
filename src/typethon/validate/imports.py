@@ -5,6 +5,7 @@ import builtins
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
@@ -24,7 +25,7 @@ from typethon.middle.library import Libraries
 from typethon.middle.types import KEY_KINDS
 from typethon.syntax.astutil import tree_text
 from typethon.syntax.import_forms import defined_names
-from typethon.syntax.imports import Imported, imported_by, imports_in
+from typethon.syntax.imports import GUARD, Imported, imported_by, imports_in
 from typethon.syntax.scopes import names_inside
 from typethon.syntax.walk import walk
 
@@ -247,7 +248,10 @@ def nested_imports(tree: ast.Module) -> list[tuple[ast.Import | ast.ImportFrom, 
 
 def stands_alone(node: ast.stmt, body: list[ast.stmt]) -> bool:
     first, last = node.lineno, node.end_lineno or node.lineno
-    return not any(s is not node and s.lineno <= last and (s.end_lineno or s.lineno) >= first for s in body)
+    return not any(
+        s is not node and vars(s).get(GUARD) is not node and s.lineno <= last and (s.end_lineno or s.lineno) >= first
+        for s in body
+    )
 
 
 Meaning = tuple[str, str, bool]
@@ -267,26 +271,41 @@ def meanings_at_top(tops: Iterable[FileTop]) -> set[Meaning]:
     return given | {(local, name, False) for top in tops for _, name, local in top.names}
 
 
+def written_need(i: Imported) -> tuple[str, str]:
+    renamed = f" as {i.alias.asname}" if i.aliased else ""
+    source = "." * i.level + i.module
+    return (f"{source}{renamed}", "") if i.whole else (source, f"{i.name}{renamed}")
+
+
 @dataclass(frozen=True)
 class Surroundings:
     known: set[str]
     taken: set[str]
     imports: set[Meaning]
     tried: set[ast.AST]
+    folders: dict[int, list[Path]]
+
+    def is_known(self, i: Imported) -> bool:
+        if not i.absolute or i.module in self.known:
+            return True
+        root = i.module.partition(".")[0]
+        above = self.folders.get(vars(i.statement).get("file", -1), [])
+        return any((folder / f"{root}.py").is_file() or (folder / root).is_dir() for folder in above)
 
     def frees(self, i: Imported) -> bool:
-        plain = i.absolute and not i.aliased and i.name != "*" and i.module in self.known
+        plain = i.name != "*" and self.is_known(i)
         others = {made for made in self.imports if made[0] == i.local} - {meaning_of(i)}
         return plain and i.local not in self.taken and not others
 
     def moved(self, node: ast.Import | ast.ImportFrom, body: list[ast.stmt]) -> Fix:
         found, message = imported_by(node), "move it to the top of the file"
-        if node in self.tried or not stands_alone(node, body) or not all(map(self.frees, found)):
+        whole = vars(node).get(GUARD, node)
+        if whole is None or node in self.tried or not stands_alone(whole, body) or not all(map(self.frees, found)):
             return help_only(message)
         emptied = all(isinstance(s, ast.Import | ast.ImportFrom) for s in body)
-        edit = replaced(node, "pass") if emptied else deleted_lines(node)
+        edit = replaced(whole, "pass") if emptied else deleted_lines(whole)
         standard = all(i.module.partition(".")[0] in sys.stdlib_module_names for i in found)
-        needs = tuple((i.module, "" if i.whole else i.name) for i in found)
+        needs = tuple(map(written_need, found))
         return Fix(message, Applicability.SAFE if standard else Applicability.UNSAFE, (edit,), needs)
 
 
@@ -297,7 +316,10 @@ def validate_nested_imports(tree: ast.Module, libraries: Libraries, errors: Diag
     nodes = list(walk(tree))
     tried = {n for t in nodes if isinstance(t, ast.Try | ast.TryStar) for n in walk(t)}
     imports = {meaning_of(i) for n in nodes for i in imported_by(n)} | meanings_at_top([*errors.tops.values()])
-    around = Surroundings(provided_modules(libraries), defined_names(tree) | names_inside(tree), imports, tried)
+    folders = {file: [*Path(top.path).resolve().parents][:3] for file, top in errors.tops.items() if top.path}
+    around = Surroundings(
+        provided_modules(libraries), defined_names(tree) | names_inside(tree), imports, tried, folders
+    )
     for node, body in nested:
         with errors.within():
             raise error_at(node, Code.INVALID_IMPORT, NESTED_IMPORT, around.moved(node, body))

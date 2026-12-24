@@ -6,6 +6,7 @@ import sys
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from functools import partial
 from itertools import takewhile
 from pathlib import Path
 
@@ -233,6 +234,14 @@ class Loader:
     def is_project(self, key: str | None) -> bool:
         return key is not None and self.locate(key.partition(".")[0]) is not None
 
+    def finds(self, package: str, i: Imported) -> bool:
+        parts = package.split(".") if package else []
+        base = parts[: len(parts) - i.level + 1] if i.level else []
+        found = self.locate(".".join([*base, *filter(None, [i.module])]))
+        if found is None or i.module or found.path is None:
+            return found is not None
+        return self.locate(".".join([*base, i.name])) is not None or i.name in WORDS.findall(read(found.path))
+
     def reaches_project(self, node: ast.stmt) -> bool:
         if isinstance(node, ast.Import):
             return any(self.is_project(a.name) for a in node.names)
@@ -285,7 +294,7 @@ class Loader:
             raise error_at(node, Code.INVALID_IMPORT, f"`{key}` cannot be read: {e}") from None
         self.register(unit)
         self.parsed(unit)
-        decide(unit.tree, self.libraries, self.is_project)
+        decide(unit.tree, self.libraries, partial(self.finds, unit.package))
         write_file_names(
             unit.tree, str(location.path.resolve()) if self.executable and location.path is not None else None
         )
@@ -647,7 +656,7 @@ def by_itself(tree: ast.Module, source: str, reading: Reading) -> Joined:
     return Joined(made, errors.renames, unlisted)
 
 
-def in_project(module: str | None) -> bool:
+def alone(i: Imported) -> bool:
     return False
 
 
@@ -655,7 +664,7 @@ def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading)
     path, module = ("", SCRIPT) if origin is None else (os.path.abspath(origin.path), origin.name)
     reading.errors.tops[-1] = file_top(tree, source, path, module)
     loader = None if origin is None else Loader(origin, reading)
-    decide(tree, reading.libraries, in_project if loader is None else loader.is_project)
+    decide(tree, reading.libraries, alone if loader is None else partial(loader.finds, module.rpartition(".")[0]))
     written = str(origin.path.resolve()) if origin is not None and reading.executable else None
     write_file_names(tree, written)
     versions = {} if origin is None else dict(origin.versions)

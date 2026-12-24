@@ -10,7 +10,7 @@ from typethon.middle.library import Libraries
 from typethon.resolve.package_versions import METADATA
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import dotted_name
-from typethon.syntax.imports import Imported, imported_by
+from typethon.syntax.imports import GUARD, Imported, imported_by
 from typethon.syntax.names import is_store
 from typethon.syntax.statements import assigned_name, assigned_value, caught_classes
 from typethon.syntax.walk import Transformer, walk
@@ -50,13 +50,14 @@ def part_of(whole: object, index: ast.expr) -> object:
 
 
 class Decided(Transformer):
-    def __init__(self, tree: ast.Module, libraries: Libraries, is_project: Callable[[str | None], bool]) -> None:
+    def __init__(self, tree: ast.Module, libraries: Libraries, in_project: Callable[[Imported], bool]) -> None:
         self.libraries = libraries
-        self.is_project = is_project
+        self.in_project = in_project
         self.modules = {*provided_modules(libraries), METADATA}
         self.stored = Counter(n.id for n in walk(tree) if is_store(n))
         self.known: dict[str, bool] = {}
         self.facts = libraries.facts
+        self.ends: set[ast.stmt] = set()
 
     def run(self, tree: ast.Module) -> None:
         body: list[ast.stmt] = []
@@ -141,9 +142,9 @@ class Decided(Transformer):
         return made if isinstance(made, list) else [made]
 
     def available(self, i: Imported) -> bool:
-        if self.is_project(i.module):
+        if self.in_project(i):
             return True
-        if i.module not in self.modules:
+        if not i.absolute or i.module not in self.modules:
             return False
         standard = i.module.partition(".")[0] in sys.stdlib_module_names
         return i.whole or not standard or hasattr(import_module(i.module), i.name)
@@ -156,9 +157,19 @@ class Decided(Transformer):
         if not only or len(node.handlers) != 1 or not caught or not set(caught) <= set(MISSING):
             return node
         if all(map(self.available, imports)):
+            for s in node.body:
+                vars(s)[GUARD] = None if node.orelse or len(node.body) > 1 else node
             return [*node.body, *node.orelse]
-        return node.handlers[0].body
+        taken = node.handlers[0].body
+        self.ends |= {s for s in taken[-1:] if isinstance(s, ast.Return | ast.Raise)}
+        return taken
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.stmt:
+        self.generic_visit(node)
+        end = next((k for k, s in enumerate(node.body) if s in self.ends), len(node.body))
+        node.body = node.body[: end + 1]
+        return node
 
 
-def decide(tree: ast.Module, libraries: Libraries, is_project: Callable[[str | None], bool]) -> None:
-    Decided(tree, libraries, is_project).run(tree)
+def decide(tree: ast.Module, libraries: Libraries, in_project: Callable[[Imported], bool]) -> None:
+    Decided(tree, libraries, in_project).run(tree)

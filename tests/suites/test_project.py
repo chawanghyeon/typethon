@@ -113,3 +113,60 @@ def test_all_of_a_program_may_list_an_imported_module(tmp_path: Path) -> None:
     (tmp_path / "main.py").write_text(listed.format(names='"main", "other"'))
     [missing] = rejected(tmp_path / "main.py").diagnostics
     assert missing.message == "`other` in `__all__` is not defined at the top level of the module"
+
+
+NESTED = """def run() -> None:
+    from . import tool as t
+
+    print(t.twice(4))
+
+
+def load() -> None:
+    try:
+        from dotenv import load_dotenv
+    except ImportError:
+        return
+    print(load_dotenv("none.env"))
+
+
+def more() -> None:
+    try:
+        from .gone import twice
+    except ImportError:
+        print("gone")
+        return
+    print(twice(3))
+"""
+MOVED = """from . import tool as t
+from dotenv import load_dotenv
+def run() -> None:
+
+    print(t.twice(4))
+
+
+def load() -> None:
+    print(load_dotenv("none.env"))
+
+
+def more() -> None:
+    try:
+        from .gone import twice
+    except ImportError:
+        print("gone")
+        return
+    print(twice(3))
+"""
+
+
+def test_an_import_inside_a_function_moves_to_the_top_of_its_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("")
+    (tmp_path / "pkg" / "tool.py").write_text("def twice(n: int) -> int:\n    return 2 * n\n")
+    (tmp_path / "pkg" / "cli.py").write_text(NESTED)
+    calls = "\n".join(f"    cli.{name}()" for name in ("run", "load", "more"))
+    (tmp_path / "main.py").write_text(f"from pkg import cli\n\n\ndef main() -> None:\n{calls}\n{GUARD}")
+    assert main(["check", "--fix", "--unsafe-fixes", str(tmp_path / "main.py")]) == 0
+    assert (tmp_path / "pkg" / "cli.py").read_text() == MOVED
+    assert capsys.readouterr().err == "fixed 2 errors\n"

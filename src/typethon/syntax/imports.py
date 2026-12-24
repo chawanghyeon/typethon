@@ -3,6 +3,8 @@ from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass
 from typing import TypeGuard
 
+GUARD = "guard"
+
 
 @dataclass(frozen=True)
 class Imported:
