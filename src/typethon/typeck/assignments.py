@@ -126,15 +126,23 @@ def new_type_of(cx: FnCtxt, value: ast.expr) -> Type | None:
         return None
 
 
-def note_given(cx: FnCtxt, target: ast.Name, value: ast.expr) -> None:
+def starts_as_none(cx: FnCtxt, target: ast.Name) -> bool:
     func, name = cx.current(), cx.bindings.key(target)
     waiting = func.waiting.get(name) if func.name == INIT else awaiting(cx, target, name)
-    if waiting is not None and is_none(waiting[1]) and not is_none(value):
-        cx.given_values.setdefault(name, []).append(new_type_of(cx, value))
+    return waiting is not None and is_none(waiting[1])
+
+
+def note_given(cx: FnCtxt, target: ast.Name, given: Type | None) -> None:
+    cx.given_values.setdefault(cx.bindings.key(target), []).append(given)
+
+
+def note_value(cx: FnCtxt, target: ast.Name, value: ast.expr) -> None:
+    if starts_as_none(cx, target) and not is_none(value):
+        note_given(cx, target, new_type_of(cx, value))
 
 
 def assign_name(cx: FnCtxt, target: ast.Name, value: ast.expr, annot: Type | None) -> None:
-    note_given(cx, target, value)
+    note_value(cx, target, value)
     var = variable(cx, target)[1] or module_value(cx, target)
     if annot is not None:
         cx.choices.declared.add(cx.bindings.key(target))

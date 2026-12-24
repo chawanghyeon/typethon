@@ -1,0 +1,29 @@
+error[readonly-parameter]: cannot change read-only parameter `self`
+ --> method_to_untyped.py:9:9
+  |
+9 |         self.n -= 1
+  |         ^^^^^^
+  = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[missing-annotation]: parameter `method` needs a type annotation
+  --> method_to_untyped.py:12:29
+   |
+12 |     def get_all_pages(self, method, *args, **kwargs) -> list[Any]:
+   |                             ^^^^^^
+   = help: write its type after the name, as `method: TYPE`; the body uses it in `method(*args, cursor=cursor, **kwargs)`
+
+error[missing-annotation]: parameter `args` needs a type annotation
+  --> method_to_untyped.py:12:38
+   |
+12 |     def get_all_pages(self, method, *args, **kwargs) -> list[Any]:
+   |                                      ^^^^
+   = help: write its type after the name, as `*args: TYPE`, the type of each value it takes
+
+error[missing-annotation]: parameter `kwargs` needs a type annotation
+  --> method_to_untyped.py:12:46
+   |
+12 |     def get_all_pages(self, method, *args, **kwargs) -> list[Any]:
+   |                                              ^^^^^^
+   = help: write the type of each value its calls pass: `: bool` (safe fix)
+
+4 errors

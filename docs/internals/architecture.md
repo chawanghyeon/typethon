@@ -769,6 +769,7 @@ the modules below it.
 | `typeck/attributes.py` | a field, property, element, slice or enum member that an expression reads, and the borrow or copy it gives | `rustc_hir_typeck::expr` `check_expr_field`, `check_expr_index` |
 | `typeck/any_copies.py` | which lists, dicts and objects move into an `Any` and which `Any` moves into a typed list or dict, and the error for a typed copy of an item of an `Any` that is changed in place, or whose source is | `rustc_hir_typeck::expr_use_visitor` |
 | `typeck/callee.py` | a call expression: what stands before the parentheses, and the table from each builtin to its function | `rustc_hir_typeck::callee` |
+| `typeck/union_members.py` | a method called on a union, or a field read from one, that every member has: the call written once for each member behind an `isinstance` test | mypy `checkmember.py` `analyze_union_member_access` |
 | `typeck/attribute_calls.py` | a call through an attribute, `x.f(...)`: a function of a module, a static method, a method of a class, a method of a library's type or of a builtin type, with the table from each builtin type to its methods; and `append`, `update` or `add` on a list, dict or set made empty, which gives it its item type | `rustc_hir_typeck::method` |
 | `typeck/generic_constructors.py` | a call of a generic class that leaves out the type arguments: each is read from the type the place expects or from the arguments, and the object is made from the copy of the class for them | `rustc_hir_typeck::callee`, `rustc_infer` unification |
 | `typeck/named_calls.py` | a call of a function, class, enum, exception or `NewType` by its name: its parameters, the arguments bound to them and checked, and the object a class without `__init__` makes; `invoke`, which binds and checks the arguments, also serves the calls of methods | `rustc_hir_typeck::callee` `confirm_builtin_call` |
@@ -999,6 +1000,7 @@ The shape of modules, classes and signatures (`rustc_ast_passes`).
 | module | stage | modeled on |
 |---|---|---|
 | `validate/function_rules.py` | after `syntax.validate`: which functions may leave out the return annotation (`main` and `__init__` are given `-> None`, an extension module, a generator, a decorated, abstract or generic function keep the demand), and the `global NAME` statements of a function: checked, taken out and recorded for `resolve/resolve.py` | TypeScript return type inference, CPython `symtable` |
+| `validate/global_targets.py` | in `validate/function_rules.py`: a `global` name that a tuple, a `for` or a `with` assigns, given its value by a statement of its own after it | CPython `STORE_GLOBAL` |
 | `validate/syntax.py` | the order a module is validated in, which statements may stand at the top level and what each declares | CPython `Python/ast.c` |
 | `validate/class_kinds.py` | what a top-level class is: an enum, an exception, a named tuple, a plain or a generic class, and the base it may have | CPython `Python/ast.c` |
 | `validate/type_names.py` | the names a module gives to types: aliases, `NewType` and `TypeVar`, which functions are generic, and the protocols bound to type variables | `rustc_hir_analysis::collect` |

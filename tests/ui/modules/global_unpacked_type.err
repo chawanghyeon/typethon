@@ -1,0 +1,8 @@
+error[invalid-assignment]: cannot assign str to `low` of type int
+  --> global_unpacked_type.py:11:5
+   |
+11 |     low, high = pair()
+   |     ^^^
+   = help: a variable keeps one type; give the new value a name of its own
+
+1 error

@@ -522,8 +522,9 @@ def address(b: BodyBuilder, e: ast.expr) -> Place:
         b.locals.append(LocalDecl(t, Kind.TEMP, e, None, RefKind.SHARED, lent_empty(t)))
         borrow_stored(b, e, Place(held), span_of(e))
         return Place(held, (Deref(),))
-    if isinstance(e, ast.IfExp) and not is_copy(type_of(b, e)):
-        return Place(held_ref(b, e), (Deref(),))
+    chosen = b.prog.rewrites[e].call if e in b.prog.rewrites and not enclosed(b, e) else e
+    if isinstance(chosen, ast.IfExp) and not is_copy(type_of(b, e)):
+        return Place(held_ref(b, chosen), (Deref(),))
     widened = e in b.prog.wraps and is_copy(b.prog.types[e])
     return place_of(b, e) if is_stored(b, e) and not widened else temp_place(b, e)
 

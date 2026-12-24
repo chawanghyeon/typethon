@@ -19,6 +19,7 @@ from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import Transformer, own_nodes, walk
 from typethon.validate.class_shape import CONTEXT_METHODS, methods_of
 from typethon.validate.generator_types import yields
+from typethon.validate.global_targets import GlobalTargets
 from typethon.validate.module import Module
 from typethon.validate.syntax import nested_functions
 from typethon.validate.type_names import is_generic
@@ -175,6 +176,7 @@ def validate_globals(module: Module, errors: Diagnostics) -> None:
                     "`global` is written in a top-level function or a method",
                 )
         elif declared:
+            GlobalTargets(frozenset(declared), errors).generic_visit(func)
             for name, at in declared.items():
                 with errors.within():
                     problem = global_problem(func, name, at, module)

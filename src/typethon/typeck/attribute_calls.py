@@ -65,6 +65,7 @@ from typethon.typeck.templates import template_call
 from typethon.typeck.text_methods import str_method, str_static
 from typethon.typeck.typed_dict_calls import typed_method
 from typethon.typeck.typed_reads import typed_first
+from typethon.typeck.union_members import by_member
 from typethon.typeck.variants import variant
 
 ASYNC_ITERATOR_METHODS = ("aclose", "asend", "athrow")
@@ -179,7 +180,7 @@ def bound_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
         cx.pinned.add(f.value)
     recv = base_type(cx, f.value)
     made = typed_method(cx, e, f, recv) or template_call(cx, e, f, recv) or special_receiver(cx, e, f, recv)
-    made = made or any_call(cx, e, f, recv)
+    made = made or any_call(cx, e, f, recv) or by_member(cx, e, f.value, recv, Mode.OWN)
     if made is not None:
         return made
     callee = method_named(cx, recv, f.attr)

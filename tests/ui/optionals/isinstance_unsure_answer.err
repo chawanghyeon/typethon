@@ -5,11 +5,11 @@ error[invalid-argument-type]: this value is always Color, so the test has one an
    |                                 ^^^^^
    = help: annotate the value with a union or a class that has subclasses, or remove the test
 
-error[invalid-call]: `isinstance` takes an object and one class: a builtin type or a class the program defines
-  --> isinstance_unsure_answer.py:14:12
+error[invalid-argument-type]: this value is always datetime, so the test has one answer
+  --> isinstance_unsure_answer.py:14:23
    |
 14 |     assert isinstance(at, date)
-   |            ^^^^^^^^^^^^^^^^^^^^
-   = help: test one class at a time, and join the tests with `or`
+   |                       ^^
+   = help: leave out `isinstance(at, date)`, which is always True (safe fix)
 
 2 errors

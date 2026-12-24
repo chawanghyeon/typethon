@@ -394,7 +394,7 @@ class Diagnostics:
             return text
         names = sorted(self.shown, key=len, reverse=True)
         pattern = "|".join(map(re.escape, names))
-        return re.sub(rf"\b({pattern})\b", lambda m: self.shown[m.group(1)], text)
+        return re.sub(rf"(?<!\w)({pattern})(?!\w)", lambda m: self.shown[m.group(1)], text)
 
 
 MADE_NAME = re.compile(r"\$[a-z]*\$?[0-9]+")

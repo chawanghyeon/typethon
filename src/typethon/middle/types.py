@@ -90,6 +90,7 @@ class OpaqueRules:
     outside: tuple[str, str] | None = None
     twin: "PythonTwin | None" = None
     bases: Mapping["Type", str] = field(default_factory=dict)
+    above: tuple[str, ...] = ()
     narrowed: Mapping["Type", str] = field(default_factory=dict)
 
 
@@ -854,6 +855,8 @@ def union_member(t: UnionT, cls: str) -> int | None:
 
 
 def runtime_lineage(t: Type) -> list[str]:
+    if isinstance(t, OpaqueT):
+        return [t.name, *t.rules.above]
     tuple_kind = isinstance(t, NamedT) or bool(named_fields(t))
     return [runtime_class(t), *(["int"] if t == BOOL else ["tuple"] if tuple_kind else [])]
 
@@ -864,7 +867,7 @@ def ambiguity(a: Type, b: Type, bases: dict[str, str]) -> tuple[str, str] | None
         return f"{show(a)} appears twice in this type", "remove one"
     if len(pair) == 1:
         return f"an `isinstance` test cannot tell them apart, as both are `{runtime_class(a)}`", "keep one of them"
-    if pair == {"int", "bool"}:
+    if pair == {"int", "bool"} or (isinstance(a, OpaqueT) and isinstance(b, OpaqueT) and not opaque_number(a)):
         return None
     if library_number(a) and library_number(b):
         return "CPython takes a whole value of one as equal to the same value of the other", "convert one to the other"

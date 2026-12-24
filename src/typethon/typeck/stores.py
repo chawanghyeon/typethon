@@ -47,9 +47,11 @@ from typethon.typeck.assignments import (
     is_among,
     lendable_part,
     note_change,
+    note_given,
     require_assignable,
     require_same_target,
     slice_target,
+    starts_as_none,
     writable_place,
 )
 from typethon.typeck.expressions import expr
@@ -293,6 +295,9 @@ def unpack(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
     if len(elems) != len(target.elts):
         raise wrong_count(s, t, len(target.elts))
     for part, elem in zip(target.elts, elems, strict=True):
+        if isinstance(part, ast.Name) and starts_as_none(cx, part):
+            note_given(cx, part, elem)
+    for part, elem in zip(target.elts, elems, strict=True):
         if not isinstance(part, ast.Name):
             store_part(cx, part, elem)
             continue
@@ -325,7 +330,7 @@ def unpacked_fields(cx: FnCtxt, s: ast.Assign, t: Type) -> tuple[Type, ...]:
 
 def target_type(cx: FnCtxt, target: ast.expr) -> Type | None:
     if isinstance(target, ast.Name):
-        var = variable(cx, target)[1]
+        var = None if starts_as_none(cx, target) else variable(cx, target)[1]
         return None if var is None or var.type == NONE else var.type
     if (
         not isinstance(target, ast.Attribute | ast.Subscript)

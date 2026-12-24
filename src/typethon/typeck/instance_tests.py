@@ -15,6 +15,7 @@ from typethon.middle.types import (
     ClassT,
     ClosureT,
     DynT,
+    EitherT,
     EnumT,
     FnT,
     Mode,
@@ -94,6 +95,7 @@ def tested_classes(cx: FnCtxt, e: ast.Call) -> list[ast.Name]:
         not_type_var(cx, name)
     distinct = [name for name in cx.new_types if cx.libraries.distinct_named(name) is not None]
     known = {*cx.classes, *cx.record_nodes, *BUILTIN_CLASSES, *cx.libraries.types, *distinct}
+    known |= {name.id for name in names if cx.libraries.scoped_type(name.id, cx.module.brought) is not None}
     fits = bool(names) and len(names) == len(parts) and all(name.id in known for name in names)
     return names if fits else []
 
@@ -246,6 +248,8 @@ def same_in_cpython(cx: FnCtxt, t: Type, cls: str) -> bool:
 
 
 def answer_fix(cx: FnCtxt, e: ast.Call, t: Type, answer: bool) -> Fix:
+    if isinstance(t, EitherT):
+        return without_test(cx, e, answer)
     held = t.members if isinstance(t, UnionT) else (t,)
     pairs = [(m, name.id) for m in held for name in tested_classes(cx, e)]
     if not all(same_in_cpython(cx, m, cls) for m, cls in pairs):

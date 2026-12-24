@@ -141,6 +141,15 @@ def stay_open(b: BodyBuilder, where: Span) -> None:
         b.assert_holds(Fits("Open", ()), "open", "generator ignored GeneratorExit", where, "GeneratorExit")
 
 
+def run_call(b: BodyBuilder, e: ast.expr) -> None:
+    done = b.prog.rewrites[e].call if e in b.prog.rewrites else e
+    if isinstance(done, ast.IfExp):
+        branches(b, done, lambda branch: run_call(b, branch))
+        return
+    assert isinstance(done, ast.Call)
+    call_expr(b, done, None)
+
+
 def stmt_Expr(b: BodyBuilder, s: ast.Expr) -> None:
     if isinstance(s.value, ast.Yield):
         assert s.value.value is not None
@@ -157,9 +166,7 @@ def stmt_Expr(b: BodyBuilder, s: ast.Expr) -> None:
     elif s.value in b.prog.lookups:
         address(b, s.value)
     elif t == NONE and isinstance(s.value, ast.Call):
-        done = b.prog.rewrites[s.value].call if s.value in b.prog.rewrites else s.value
-        assert isinstance(done, ast.Call)
-        call_expr(b, done, None)
+        run_call(b, s.value)
     elif isinstance(s.value, ast.Call | ast.Await):
         temp_place(b, s.value)
     else:

@@ -139,6 +139,8 @@ def place_base(cx: FnCtxt, e: ast.Attribute | ast.Subscript) -> Type | None:
 def computed(cx: FnCtxt, e: ast.Attribute | ast.Subscript, base: Type) -> bool:
     if isinstance(base, EnumT) or base in (INT, FLOAT, EXCEPTION) or distinct_of(cx, base) is not None:
         return True
+    if isinstance(base, UnionT):
+        return isinstance(e, ast.Attribute) and isinstance(e.ctx, ast.Load)
     if isinstance(base, OpaqueT):
         rules = base.rules
         return not rules.fields or bool(rules.attributes) or reads_property(e, base)

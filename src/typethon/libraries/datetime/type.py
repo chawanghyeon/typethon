@@ -65,11 +65,13 @@ TIME = declared("time", CLOCK, replace(compared("time"), properties=ZONED))
 DATETIME = declared(
     "datetime",
     f"year month day {CLOCK} $zone",
-    replace(compared("datetime"), properties=ZONED, narrowed={DATE: "{0}.date()"}),
+    replace(compared("datetime"), properties=ZONED, narrowed={DATE: "{0}.date()"}, above=("date",)),
 )
 TIMEDELTA = declared("timedelta", "days seconds microseconds", replace(compared("timedelta"), falsy=True, unary=unary))
 TZINFO = declared("tzinfo", "$kind $value", OpaqueRules(ordered=False))
-TIMEZONE = declared("timezone", "$offset", OpaqueRules(ordered=False, bases={TZINFO: "(tt_N_tzinfo){{1, {0}.f0}}"}))
+TIMEZONE = declared(
+    "timezone", "$offset", OpaqueRules(ordered=False, bases={TZINFO: "(tt_N_tzinfo){{1, {0}.f0}}"}, above=("tzinfo",))
+)
 ISOCALENDAR = declared("IsoCalendarDate", "year week weekday", OpaqueRules(outside=OUTSIDE))
 ZONEINFO = declared(
     ZONE_CLASS,
@@ -79,6 +81,7 @@ ZONEINFO = declared(
         attributes={"key": (STR, "tt_dt_zoneinfo_key({0}, {line})")},
         holds="a `ZoneInfo` has the read-only field `key`",
         bases={TZINFO: "(tt_N_tzinfo){{2, {0}.f0}}"},
+        above=("tzinfo",),
     ),
 )
 ORDERED = {t.name: t for t in (DATE, TIME, DATETIME, TIMEDELTA)}

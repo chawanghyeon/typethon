@@ -56,6 +56,7 @@ from typethon.typeck.record_methods import class_fields, record_fields
 from typethon.typeck.returns import lent_value
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_dict_calls import typed_read
+from typethon.typeck.union_members import by_member
 from typethon.typeck.variables import is_type_call
 
 
@@ -129,6 +130,8 @@ def infer_Attribute(cx: FnCtxt, e: ast.Attribute | ast.Subscript, expected: Type
         learn_expected(cx, e, expected)
     base = base_type(cx, e.value)
     made = made_attribute(cx, e, base)
+    if made is None and isinstance(e, ast.Attribute) and isinstance(e.ctx, ast.Load) and use is not Mode.INOUT:
+        made = by_member(cx, e, e.value, base, use)
     if made is not None:
         return made
     if isinstance(e, ast.Subscript) and base in TEXTS and e not in cx.entered:

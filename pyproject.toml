@@ -1183,6 +1183,7 @@ layers = [
     "any_copies",
     "callee",
     "attribute_calls",
+    "union_members",
     "generic_constructors",
     "named_calls",
     "copying",
@@ -1250,6 +1251,7 @@ exhaustive = true
 containers = ["typethon.validate"]
 layers = [
     "function_rules",
+    "global_targets",
     "syntax",
     "class_kinds",
     "type_names",

@@ -1,0 +1,8 @@
+error[invalid-argument-type]: this value is always str | Path, so the test has one answer
+  --> path_or_text_test.py:12:19
+   |
+12 |     if isinstance(value, (str, Path)):
+   |                   ^^^^^
+   = help: leave out `isinstance(value, (str, Path))`, which is always True (safe fix)
+
+1 error

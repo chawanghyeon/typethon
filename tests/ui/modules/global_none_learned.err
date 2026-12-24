@@ -1,0 +1,22 @@
+error[missing-annotation]: `user` starts as None, so its type must say what else it holds
+ --> global_none_learned.py:1:1
+  |
+1 | user = None
+  | ^^^^
+  = help: write the type of what it holds: `: str | None` (safe fix)
+
+error[missing-annotation]: `secret` starts as None, so its type must say what else it holds
+ --> global_none_learned.py:2:1
+  |
+2 | secret = None
+  | ^^^^^^
+  = help: write the type of what it holds: `: str | None` (safe fix)
+
+error[missing-annotation]: `port` starts as None, so its type must say what else it holds
+ --> global_none_learned.py:3:1
+  |
+3 | port = None
+  | ^^^^
+  = help: write the type of what it holds: `: int | None` (safe fix)
+
+3 errors

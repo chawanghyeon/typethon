@@ -1,0 +1,29 @@
+error[missing-annotation]: `current` starts as None, so its type must say what else it holds
+  --> global_none_class.py:10:1
+   |
+10 | current = None
+   | ^^^^^^^
+   = help: write the type of what it holds: `: Store | None` (safe fix)
+
+error[missing-annotation]: `level` starts as None, so its type must say what else it holds
+  --> global_none_class.py:11:1
+   |
+11 | level = None
+   | ^^^^^
+   = help: write the type of what it holds: `: int | None` (safe fix)
+
+error[missing-annotation]: `settings` starts as None, so its type must say what else it holds
+  --> global_none_class.py:12:1
+   |
+12 | settings = None
+   | ^^^^^^^^
+   = help: write the type of what it holds: `: Any | None` (safe fix)
+
+error[missing-annotation]: `names` starts as None, so its type must say what else it holds
+  --> global_none_class.py:13:1
+   |
+13 | names = None
+   | ^^^^^
+   = help: write the type of what it holds: `: list[str] | None` (safe fix)
+
+4 errors

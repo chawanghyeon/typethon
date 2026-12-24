@@ -19,15 +19,15 @@ from typethon.diagnostics.errors import (
 )
 from typethon.lowering.lowered import Untyped
 from typethon.middle.contracts import in_signature, nameable, result_error, type_advice, type_fix
-from typethon.middle.program import LAMBDA, Class, Func, NestedDef, Param, ParamKind, shown_name
+from typethon.middle.program import INIT, LAMBDA, Class, Func, NestedDef, Param, ParamKind, shown_name
 from typethon.middle.special import SPECIAL
 from typethon.middle.types import NONE, PRIMS, BoxFnT, ClosureT, CoroT, DictT, FnT, ListT, LitT, Mode, OptT, Type, show
 from typethon.syntax.calls import calls_builtin
 from typethon.syntax.contracts import lends_unwritten
-from typethon.syntax.expressions import is_none
+from typethon.syntax.expressions import is_none, is_place
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import children, walk
-from typethon.typeck.lineage import PENDING, common_base, lineage, pending, unresolved, written_class
+from typethon.typeck.lineage import PENDING, common_base, lineage, method_named, pending, unresolved, written_class
 from typethon.typeck.never_returns import returning
 from typethon.typeck.open_types import holder, several, table_holder
 from typethon.typeck.param_evidence import literal_type, type_from_operations
@@ -95,7 +95,16 @@ def passed_type(cx: FnCtxt, p: Param, a: ast.expr, whole: ast.expr) -> Type:
     return t.value if isinstance(t, DictT) else t.elem if isinstance(t, ListT) else t
 
 
+def unread_method(cx: FnCtxt, a: ast.expr) -> bool:
+    if not isinstance(a, ast.Attribute) or not is_place(a.value):
+        return False
+    callee = method_named(cx, cx.enter.expr(cx, cx.bindings.copied(a.value), None, Mode.READ), a.attr)
+    return callee is not None and callee.decorator != "property"
+
+
 def learn_argument(cx: FnCtxt, callee: Func, p: Param, a: ast.expr, whole: ast.expr) -> list[Diagnostic]:
+    if unread_method(cx, a):
+        return []
     try:
         got = NONE if is_none(a) else passable(a, p, callee, passed_type(cx, p, a, whole))
     except CompileError as e:
@@ -127,7 +136,8 @@ def inner_statements(s: ast.stmt) -> list[ast.stmt]:
 
 
 def learn_inner(cx: FnCtxt, s: ast.stmt) -> None:
-    waiting = any(map(unresolved, cx.funcs.values())) or any(PENDING in c.fields.values() for c in cx.classes.values())
+    untyped = any(map(unresolved, cx.funcs.values())) or any(PENDING in c.fields.values() for c in cx.classes.values())
+    waiting = untyped or (INIT in cx.funcs and bool(cx.funcs[INIT].waiting))
     for inner in inner_statements(s) if waiting else []:
         cx.strict += 1
         try:
