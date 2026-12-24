@@ -23,7 +23,9 @@ file of each error. A web program of several files is a folder `tests/web/NAME/`
   compiletest keeps `NAME.32bit.stderr` beside `NAME.64bit.stderr`.
 - `tests/run/AREA/NAME.py`: a program whose native output must equal CPython's; `NAME.out` holds the output only when
   the language deliberately differs from CPython.
-- `bench/NAME.py`: a benchmark listed in `BENCHES` of `bench/run.py`, the one list both timing and the tests read;
+- `bench/NAME.py` with `bench/rust/src/bin/NAME.rs`: a benchmark and the same work in Rust, listed in `BENCHES` of `bench/run.py`,
+  the one list both timing and the tests read. The Rust side may use the crates of `bench/rust/Cargo.toml`, as `serde_json` for JSON and
+  `regex` for patterns, which typethon itself never depends on;
   its size variable stays small, `bench/run.py` raises it for timing, and the test
   suite compares its output with CPython's.
 - `tests/web/NAME.py` with `NAME.http.json`: a FastAPI program and the requests sent to it, in order, as a list of
@@ -65,6 +67,7 @@ scripts/check --quick
 scripts/check-linux
 uv run python tests/support/compare.py origin/main
 uv run python bench/run.py
+uv run python bench/run.py --write json_read regex_find
 uv run python bench/web.py --seconds 3
 uv run python tests/fuzz --count 1000
 uv run python tests/fuzz --wild --count 1000
@@ -97,8 +100,9 @@ blocks that catch an exception raised at a random point: by default they follow 
 and must compile, stay memory clean and print what CPython prints; with `--wild` they break the rules at random,
 every one the compiler accepts must stay memory clean, and every one it rejects must name only variables of the
 program and have fixes that leave code Python parses. `bench/run.py` times the same programs in typethon, Rust and
-CPython and fails if their outputs differ; the test suite also runs each benchmark at a small size against CPython,
-and the Rust version too when `rustc` is installed.
+CPython and fails if their outputs differ, or if a program takes over 1.15 times the share of the time of Rust that the table of
+`README.md` holds, which `--write` updates; names after it time those programs alone; the test suite also runs each benchmark at a small size against CPython,
+and the Rust version too when `cargo` is installed.
 `tests/support/cache.py` keeps what a test computed in `~/.cache/typethon/tests`, under a hash of everything it was
 computed from: the C of a program by the compiler's source and the program, the errors of a program by the same
 without `runtime/`, which a check never reads, an executable by its C, the flags and the C compiler, the output of a

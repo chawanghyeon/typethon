@@ -58,7 +58,8 @@ def case_of(name: str) -> Path:
     path = ROOT / name
     whole = [p / "main.py" for p in path.parents if p.parent.name == "projects"]
     served = [p / "app" / "main.py" for p in path.parents if p.parent == TESTS / "web"]
-    beside = path.with_name(f"{path.name.partition('.')[0]}.py")
+    folder = ROOT / "bench" if name.startswith("bench/") else path.parent
+    beside = folder / f"{path.name.partition('.')[0]}.py"
     return next((p for p in [*whole, *served] if p.exists()), beside)
 
 
@@ -71,7 +72,7 @@ def users_of(folder: str) -> list[Path]:
 
 def cases(changed: Iterable[str]) -> frozenset[Path]:
     given = list(changed)
-    found = {case_of(name) for name in given if re.match(r"tests/(run|ui|web)/|bench/\w+\.", name)}
+    found = {case_of(name) for name in given if re.match(r"tests/(run|ui|web)/|bench/(rust/src/bin/)?\w+\.", name)}
     for folder in {m[1] for name in given if (m := re.match(r"src/typethon/libraries/(\w+)/", name))}:
         found.update(users_of(folder))
     if any(name.startswith(("src/typethon/", "tests/support/representatives")) for name in given):

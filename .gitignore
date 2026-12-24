@@ -7,3 +7,4 @@ __pycache__/
 build/
 bench/out/
 CLAUDE.local.md
+bench/rust/target/
