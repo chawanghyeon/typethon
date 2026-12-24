@@ -1,10 +1,10 @@
 [
   {"method": "GET", "path": "/run"},
-  {"method": "GET", "path": "/log", "delay": 0.3},
+  {"method": "GET", "path": "/log", "delay": 0.3, "until": "[\"task\",\"close good\"]"},
   {"method": "GET", "path": "/save"},
-  {"method": "GET", "path": "/log", "delay": 0.3},
+  {"method": "GET", "path": "/log", "delay": 0.3, "until": "[\"close good\"]"},
   {"method": "GET", "path": "/save?kind=failed"},
-  {"method": "GET", "path": "/log", "delay": 0.3},
+  {"method": "GET", "path": "/log", "delay": 0.3, "until": "[\"close failed\"]"},
   {"method": "GET", "path": "/run?kind=failed"},
-  {"method": "GET", "path": "/log", "delay": 0.3}
+  {"method": "GET", "path": "/log", "delay": 0.3, "until": "[\"task\",\"close failed\"]"}
 ]

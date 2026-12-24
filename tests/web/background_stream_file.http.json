@@ -10,7 +10,8 @@
   "path": "/log",
   "headers": {},
   "body": "",
-  "delay": 0.3
+  "delay": 0.3,
+  "until": "[\"ann\",\"ann\",\"done\"]"
  },
  {
   "method": "GET",

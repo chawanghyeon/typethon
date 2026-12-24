@@ -1,9 +1,9 @@
 [
   {"method": "GET", "path": "/log"},
   {"method": "POST", "path": "/single/5"},
-  {"method": "GET", "path": "/log", "delay": 0.3},
+  {"method": "GET", "path": "/log", "delay": 0.3, "until": "[\"single: 5\"]"},
   {"method": "POST", "path": "/many"},
-  {"method": "GET", "path": "/log", "delay": 0.3},
+  {"method": "GET", "path": "/log", "delay": 0.3, "until": "[\"single: 5\",\"first: 1\",\"second: 2\"]"},
   {"method": "POST", "path": "/single/x"},
-  {"method": "GET", "path": "/log", "delay": 0.3}
+  {"method": "GET", "path": "/log", "delay": 0.3, "until": "[\"single: 5\",\"first: 1\",\"second: 2\"]"}
 ]

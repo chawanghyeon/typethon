@@ -24,6 +24,7 @@ HOST = "127.0.0.1"
 READY_SECONDS = 120
 STOP_SECONDS = 30
 TIMEOUT = 20
+SETTLE_SECONDS = 10
 BODY_METHODS = ("POST", "PUT", "PATCH")
 IGNORED_HEADERS = frozenset({"date", "server", "connection", "keep-alive"})
 FAILURES = ("AddressSanitizer", "runtime error", "blocks still allocated", "panic")
@@ -41,6 +42,7 @@ class Request:
     body: bytes | None
     delay: float = 0.0
     jar: bool = False
+    until: str = ""
 
 
 @dataclass(frozen=True)
@@ -104,7 +106,7 @@ def parse_request(item: dict[str, object]) -> Request:
     if kind is not None and "content-type" not in {name.lower() for name, _ in headers}:
         headers.append(("content-type", kind))
     delay, jar = float(str(item.get("delay", 0))), bool(item.get("jar", False))
-    return Request(str(item["method"]), str(item["path"]), headers, body, delay, jar)
+    return Request(str(item["method"]), str(item["path"]), headers, body, delay, jar, str(item.get("until", "")))
 
 
 def load_requests(program: Path) -> list[Request]:
@@ -136,6 +138,14 @@ def send(port: int, request: Request) -> Reply:
         return Reply(0, [], type(e).__name__.encode())
     finally:
         connection.close()
+
+
+def settled(port: int, request: Request) -> Reply:
+    reply, deadline = send(port, request), time.monotonic() + SETTLE_SECONDS
+    while request.until and reply.body != request.until.encode() and time.monotonic() < deadline:
+        time.sleep(0.1)
+        reply = send(port, replace(request, delay=0.0))
+    return reply
 
 
 def normalized(headers: list[tuple[str, str]]) -> list[tuple[str, str]]:
@@ -221,7 +231,7 @@ def replies(server: Server, requests: list[Request], given: list[str] | None = N
     for i, request in enumerate(requests):
         cookie = "; ".join(f"{name}={value}" for name, value in jar.items()) if given is None else given[i]
         asked = replace(request, headers=[*request.headers, ("cookie", cookie)]) if request.jar and cookie else request
-        reply = replace(send(server.port, asked), cookie=cookie if request.jar else "")
+        reply = replace(settled(server.port, asked), cookie=cookie if request.jar else "")
         remember(jar, reply.fresh)
         found.append(reply)
     return found

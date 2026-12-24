@@ -27,7 +27,8 @@ file of each error. A web program of several files is a folder `tests/web/NAME/`
   its size variable stays small, `bench/run.py` raises it for timing, and the test
   suite compares its output with CPython's.
 - `tests/web/NAME.py` with `NAME.http.json`: a FastAPI program and the requests sent to it, in order, as a list of
-  `{"method", "path", "headers", "body" | "body_b64" | "json" | "form", "delay"}`. `tests/server/test_web.py` builds the program
+  `{"method", "path", "headers", "body" | "body_b64" | "json" | "form", "delay", "until"}`, where a request with `until` is
+  asked again for up to 10 seconds until its body is that text, as a background task may end later on a busy machine. `tests/server/test_web.py` builds the program
   with the sanitizers and the allocation counter, starts the executable on a free port, sends the requests with
   `http.client`, does the same against CPython running the same file under FastAPI and uvicorn, together with the OpenAPI document
   and the documentation pages, and compares each

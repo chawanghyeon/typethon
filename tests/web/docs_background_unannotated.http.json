@@ -1,7 +1,7 @@
 [
   {"method": "GET", "path": "/log"},
   {"method": "POST", "path": "/send-notification/test@example.com"},
-  {"method": "GET", "path": "/log", "delay": 0.3},
+  {"method": "GET", "path": "/log", "delay": 0.3, "until": "[\"notification for test@example.com: some notification\",\"test@example.com x3 True\"]"},
   {"method": "POST", "path": "/send-notification/b@c.d"},
-  {"method": "GET", "path": "/log", "delay": 0.3}
+  {"method": "GET", "path": "/log", "delay": 0.3, "until": "[\"notification for test@example.com: some notification\",\"test@example.com x3 True\",\"notification for b@c.d: some notification\",\"b@c.d x3 True\"]"}
 ]

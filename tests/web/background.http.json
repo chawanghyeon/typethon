@@ -1,12 +1,12 @@
 [
   {"method": "GET", "path": "/notifications"},
   {"method": "POST", "path": "/send-notification/test@example.com"},
-  {"method": "GET", "path": "/notifications", "delay": 0.3},
+  {"method": "GET", "path": "/notifications", "delay": 0.3, "until": "[\"notification for test@example.com: some notification\"]"},
   {"method": "POST", "path": "/send-twice/a@b.c?q=hello"},
   {"method": "POST", "path": "/send-twice/a@b.c", "delay": 0.3},
-  {"method": "GET", "path": "/notifications", "delay": 0.3},
+  {"method": "GET", "path": "/notifications", "delay": 0.3, "until": "[\"notification for test@example.com: some notification\",\"notification for a@b.c: first\",\"notification for a@b.c: hello\",\"notification for a@b.c: first\",\"notification for a@b.c: second\"]"},
   {"method": "POST", "path": "/send-notification/%E2%82%AC"},
   {"method": "POST", "path": "/send-twice/x?q=%FF", "delay": 0.3},
-  {"method": "GET", "path": "/notifications", "delay": 0.3},
+  {"method": "GET", "path": "/notifications", "delay": 0.3, "until": "[\"notification for test@example.com: some notification\",\"notification for a@b.c: first\",\"notification for a@b.c: hello\",\"notification for a@b.c: first\",\"notification for a@b.c: second\",\"notification for \u20ac: some notification\",\"notification for x: first\",\"notification for x: \ufffd\"]"},
   {"method": "GET", "path": "/send-notification/x"}
 ]
