@@ -261,3 +261,69 @@ def test_a_module_value_no_function_changes_is_read_without_a_flag(tmp_path: Pat
     assert module_output(source, reported(["print(mod.size(1))", "mod.size(2)"]), tmp_path) == (
         "2\nIndexError list index out of range\n"
     )
+
+
+SHARES = """from __future__ import annotations
+
+from dataclasses import dataclass
+from fractions import Fraction
+
+
+@dataclass
+class Share:
+    name: str
+    part: Fraction
+
+    def __mul__(self, other: int | Fraction) -> Share:
+        return Share(self.name, self.part * other)
+
+
+def total(xs: list[Fraction]) -> Fraction:
+    return sum(xs, Fraction(0))
+
+
+def half(x: Fraction) -> Fraction:
+    return x / 2
+
+
+def maybe(x: Fraction | None = None) -> Fraction | None:
+    return None if x is None else -x
+
+
+def counted(xs: list[Fraction]) -> dict[Fraction, int]:
+    found: dict[Fraction, int] = {}
+    for x in xs:
+        found[x] = found.get(x, 0) + 1
+    return found
+"""
+
+SHARED = """from fractions import Fraction as F
+
+import mod
+
+print(mod.total([F(1, 2), F(1, 3)]), repr(mod.half(F(3, 4))), mod.maybe(), mod.maybe(F(1, 2)))
+print(mod.counted([F(1, 2), F(2, 4), F(1)]))
+share = mod.Share("a", F(1, 3))
+print(share, share * 2, share * F(1, 2), share == mod.Share("a", F(1, 3)))
+share.part = F(5)
+print(share.part, type(share.part) is F)
+"""
+
+
+def test_a_fraction_crosses_as_the_class_of_the_standard_library(tmp_path: Path) -> None:
+    got, want = both(tmp_path, SHARES, SHARED)
+    assert got == want
+    calls = ["mod.half(1)", "mod.half(F(1, 2**70))", "mod.total([F(1), 2])"]
+    text = module_output(SHARES, "from fractions import Fraction as F\n" + reported(calls), tmp_path)
+    assert text.splitlines() == [
+        "TypeError half() argument 'x' must be Fraction, not int",
+        "OverflowError int too big to convert",
+        "TypeError total() argument 'xs' item 1 must be Fraction, not int",
+    ]
+
+
+def test_the_stub_names_the_fraction_of_the_standard_library() -> None:
+    text = driver.extension_code(SHARES, "mod")[1]
+    assert text.startswith("from fractions import Fraction\n")
+    assert "class Fraction" not in text
+    assert "def half(x: Fraction) -> Fraction: ..." in text

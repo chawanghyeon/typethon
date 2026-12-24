@@ -1,3 +1,5 @@
+import re
+
 from typethon.codegen.exports import (
     Crossing,
     ThrownClass,
@@ -97,8 +99,10 @@ def imports(prog: Program, crossing: Crossing, called: list[Func], records: list
     items = [f.ret.item for f in called if isinstance(f.ret, IterT)]
     taken: list[Type] = [*(p.type for f in called for p in f.params), *(f.ret for f in called), *items]
     iterators = ["from collections.abc import Iterator"] if items else []
+    twins = {f"from {twin.module} import {twin.name}" for _, twin in crossing.twins}
     return [
         *iterators,
+        *sorted(twins),
         *dataclass_import(prog, crossing.classes),
         *(["from typing import NamedTuple"] if records else []),
         *(["from typing import NoReturn"] if any(diverges(f.ret) for f in called) else []),
@@ -116,7 +120,7 @@ def reached_functions(prog: Program, crossing: Crossing, classes: list[ClassT]) 
 def stub_source(prog: Program) -> str:
     funcs = exported(prog)
     crossing = Crossing(prog, funcs)
-    classes = [ClassT(name) for name in prog.class_order if ClassT(name) in crossing.types]
+    classes = [ClassT(name) for name in prog.class_order if ClassT(name) in crossing.classes]
     public = set(exported_names(prog, list(prog.records)))
     records = [n for n, (t, _) in prog.records.items() if n in public or t in crossing.types]
     header = imports(prog, crossing, [*funcs, *reached_functions(prog, crossing, classes)], records)
@@ -132,4 +136,7 @@ def stub_source(prog: Program) -> str:
     blocks += [class_stub(prog, t) for t in classes]
     if funcs:
         blocks.append("\n".join(signature(f, "") for f in funcs))
-    return "\n\n\n".join(blocks) + "\n"
+    source = "\n\n\n".join(blocks) + "\n"
+    for t, twin in crossing.twins:
+        source = re.sub(rf"\b{show(t)}\b", twin.name, source)
+    return source

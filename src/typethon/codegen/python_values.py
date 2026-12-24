@@ -1,6 +1,6 @@
 from typethon.codegen.c_types import ctype, drop, live_entry, mangle, prototype, variants
 from typethon.codegen.enums import text_arrays
-from typethon.codegen.exports import FROM_PYTHON, mirrored
+from typethon.codegen.exports import FROM_PYTHON, mirrored, twin_of
 from typethon.codegen.intrinsics import c_string, constant
 from typethon.middle.types import (
     BOOL,
@@ -16,6 +16,7 @@ from typethon.middle.types import (
     NamedT,
     NewT,
     OptT,
+    PythonTwin,
     SetT,
     TupleT,
     Type,
@@ -75,13 +76,34 @@ def either_to_python(t: OptT | UnionT) -> str:
     return variants(t, given, "v->tag")
 
 
+def twin_to_python(t: Type, twin: PythonTwin) -> str:
+    items = ", ".join(to_python(part, f"&v->f_{name}") for _, name, part in twin.parts)
+    return f"return tt_py_twin_made(tt_py_twin_{mangle(t)}, (PyObject *[]){{{items}}}, {len(twin.parts)});"
+
+
+def twin_from_python(t: Type, twin: PythonTwin) -> str:
+    reads = " ".join(
+        f'x = PyObject_GetAttrString(o, "{attribute}"); '
+        f"ok = x && {from_python(part, 'at', 'x', f'&out->f_{name}')}; Py_XDECREF(x); if (!ok) return 0;"
+        for attribute, name, part in twin.parts
+    )
+    return f'if (!{admits(t, "o")}) return tt_py_wrong(at, "{twin.name}", o); PyObject *x; bool ok; {reads} return 1;'
+
+
+def object_to_python(t: ClassT) -> str:
+    twin = twin_of(t)
+    if twin is not None:
+        return twin_to_python(t, twin)
+    return (
+        f"tt_py_object *o = tt_py_alloc(tt_py_type_{mangle(t)}, sizeof(tt_py_{mangle(t)})); if (!o) return NULL; "
+        f"{value_of(t, 'o')} = tt_copy_{mangle(t)}(v); "
+        "if (tt_unwinding) { Py_DECREF(o); return tt_py_raise(); } return (PyObject *)o;"
+    )
+
+
 def to_python_body(t: Type) -> str:
     if isinstance(t, ClassT):
-        return (
-            f"tt_py_object *o = tt_py_alloc(tt_py_type_{mangle(t)}, sizeof(tt_py_{mangle(t)})); if (!o) return NULL; "
-            f"{value_of(t, 'o')} = tt_copy_{mangle(t)}(v); "
-            "if (tt_unwinding) { Py_DECREF(o); return tt_py_raise(); } return (PyObject *)o;"
-        )
+        return object_to_python(t)
     if isinstance(t, OptT | UnionT):
         return either_to_python(t)
     if isinstance(t, DictT):
@@ -236,6 +258,8 @@ def lent(t: ClassT, at: str, o: str, exclusive: bool) -> str:
 
 
 def admits(t: Type, o: str) -> str:
+    if twin_of(t) is not None:
+        return f"PyObject_TypeCheck({o}, (PyTypeObject *)tt_py_twin_{mangle(t)})"
     if isinstance(t, ClassT):
         return f"Py_IS_TYPE({o}, tt_py_type_{mangle(t)})"
     if t == FLOAT:
@@ -266,13 +290,20 @@ def from_union(t: UnionT) -> str:
     return f'{tries} return tt_py_wrong(at, "{show(t)}", o);'
 
 
+def object_from_python(t: ClassT) -> str:
+    twin = twin_of(t)
+    if twin is not None:
+        return twin_from_python(t, twin)
+    return (
+        f"tt_py_object *b = {lent(t, 'at', 'o', False)}; if (!b) return 0; "
+        f"*out = tt_copy_{mangle(t)}(&{value_of(t, 'b')}); tt_py_release(b); if (!tt_unwinding) return 1; "
+        f"{drop(t, 'out')} tt_py_raise(); return 0;"
+    )
+
+
 def from_python_body(t: Type) -> str:
     if isinstance(t, ClassT):
-        return (
-            f"tt_py_object *b = {lent(t, 'at', 'o', False)}; if (!b) return 0; "
-            f"*out = tt_copy_{mangle(t)}(&{value_of(t, 'b')}); tt_py_release(b); if (!tt_unwinding) return 1; "
-            f"{drop(t, 'out')} tt_py_raise(); return 0;"
-        )
+        return object_from_python(t)
     if isinstance(t, OptT | UnionT):
         return from_either(t)
     if isinstance(t, DictT):

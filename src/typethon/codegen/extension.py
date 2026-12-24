@@ -138,13 +138,17 @@ def type_added(place: str, spec: str, public: bool) -> str:
     return f" || !({place} = tt_py_add_type(m, &{spec}, {int(public)}))"
 
 
-def types_added(prog: Program, classes: list[ClassT]) -> str:
+def types_added(prog: Program, crossing: Crossing) -> str:
+    classes = crossing.classes
+    twins = [
+        f' || !(tt_py_twin_{mangle(t)} = tt_py_twin("{twin.module}", "{twin.name}"))' for t, twin in crossing.twins
+    ]
     public = exported_names(prog, prog.class_order)
     held = [type_added(f"tt_py_type_{mangle(t)}", f"tt_py_spec_{mangle(t)}", t.name in public) for t in classes]
     iterators = [
         type_added(iterator_type(t), f"tt_py_walk_spec_{mangle(t)}", False) for t in classes if iterates(prog, t)
     ]
-    return "".join([*held, *iterators, described(prog, classes), records_made(prog)])
+    return "".join([*twins, *held, *iterators, described(prog, classes), records_made(prog)])
 
 
 def module_init(name: str, prog: Program, funcs: list[Func], crossing: Crossing) -> str:
@@ -162,7 +166,7 @@ def module_init(name: str, prog: Program, funcs: list[Func], crossing: Crossing)
             "tt_py_user_errors = tt_py_exceptions;",
             *(["tt_py_user_thrown = tt_py_raisers;"] if crossing.thrown else []),
             "PyObject *m = PyModule_Create(&tt_py_module);",
-            f"if (!m{types_added(prog, crossing.classes)}{exception_types(name, prog, crossing)}) "
+            f"if (!m{types_added(prog, crossing)}{exception_types(name, prog, crossing)}) "
             "{ Py_XDECREF(m); return NULL; }",
             *module_values_built(prog),
             "return m; }",
@@ -306,6 +310,7 @@ def extension_source(prog: Program, bodies: list[Body], name: str, libraries: Li
     glue = [header(EXTENSION), *uses.declared()]
     glue += [line for t in crossing.classes for line in object_struct(t)]
     glue += [f"static PyObject *tt_py_record_{mangle(t)};" for t, _ in prog.records.values()]
+    glue += [f"static PyObject *tt_py_twin_{mangle(t)};" for t, _ in crossing.twins]
     glue += converters(crossing.types)
     glue += [wrapper(f, by_name[f.name], uses) for f in funcs]
     for t in crossing.classes:

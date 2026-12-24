@@ -129,8 +129,16 @@ class NumberMethods:
 
 
 @dataclass(frozen=True)
+class PythonTwin:
+    module: str
+    name: str
+    parts: tuple[tuple[str, str, "Type"], ...]
+
+
+@dataclass(frozen=True)
 class ClassRules:
     handle: bool = False
+    twin: PythonTwin | None = None
     lends: bool = False
     number: NumberMethods | None = None
 

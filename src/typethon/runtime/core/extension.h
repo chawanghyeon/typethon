@@ -743,6 +743,25 @@ static PyObject *tt_py_record(PyObject *cls, PyObject *items) {
     return r;
 }
 
+static PyObject *tt_py_twin(const char *module, const char *name) {
+    PyObject *from = PyImport_ImportModule(module), *cls = from ? PyObject_GetAttrString(from, name) : NULL;
+    Py_XDECREF(from);
+    return cls;
+}
+
+static PyObject *tt_py_twin_made(PyObject *cls, PyObject **parts, Py_ssize_t n) {
+    PyObject *items = PyTuple_New(n);
+    bool ok = items != NULL;
+    for (Py_ssize_t k = 0; k < n; k++) {
+        ok = ok && parts[k];
+        if (items && parts[k]) PyTuple_SET_ITEM(items, k, parts[k]);
+        else Py_XDECREF(parts[k]);
+    }
+    if (ok) return tt_py_record(cls, items);
+    Py_XDECREF(items);
+    return NULL;
+}
+
 static bool tt_py_records(PyObject *m, const char *source, const char *const *names, PyObject **out[],
                           const int *public, size_t n) {
     PyObject *globals = PyDict_New(), *name = PyModule_GetNameObject(m), *done = NULL;

@@ -1,5 +1,5 @@
 from typethon.middle.library import Library, Picked, Variant, defined_in, internal_name
-from typethon.middle.types import FLOAT, INT, ClassRules, NumberMethods, Type
+from typethon.middle.types import FLOAT, INT, ClassRules, NumberMethods, PythonTwin, Type
 
 MODULE = "fractions"
 FRACTION = internal_name(MODULE, "Fraction")
@@ -35,10 +35,11 @@ VARIANTS = {
     f"{FRACTION}.__round__": (taking("round_to", INT, "ndigits"),),
 }
 NUMBER = NumberMethods("hash_value", "plus", "equals_int", "equals_float")
+TWIN = PythonTwin(MODULE, "Fraction", (("numerator", "top", INT), ("denominator", "bottom", INT)))
 
 LIBRARY = Library(
     MODULE,
     sources=defined_in(MODULE),
     variants=VARIANTS,
-    class_rules={FRACTION: ClassRules(handle=True, number=NUMBER)},
+    class_rules={FRACTION: ClassRules(handle=True, twin=TWIN, number=NUMBER)},
 )

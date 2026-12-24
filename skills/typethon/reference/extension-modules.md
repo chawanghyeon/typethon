@@ -64,7 +64,7 @@ if __name__ == "__main__":
 
 | crosses | does not cross (`invalid-export`) |
 |---|---|
-| `int` of 64 bits, `float`, `bool`, `str`, `bytes`, `None` | enums: pass `member.value` |
+| `int` of 64 bits, `float`, `bool`, `str`, `bytes`, `None`, `Fraction` | enums: pass `member.value` |
 | `list`, `dict`, `set`, `frozenset`, `tuple`, and `T \| None` and unions of what crosses | `Decimal`, `UUID`, dates: pass text |
 | `@dataclass` classes, classes with `__init__`, `NamedTuple` | classes with subclasses, generic functions and classes, `TypedDict`, `Any` |
 | exceptions, raised, with their fields, properties and methods | functions, generators, coroutines, an exception as a value |

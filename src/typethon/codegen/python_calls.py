@@ -2,6 +2,7 @@ import ast
 from dataclasses import dataclass
 
 from typethon.codegen.c_types import c_function, ctype, declared_type, mangle
+from typethon.codegen.exports import twin_of
 from typethon.codegen.intrinsics import c_string, number_constant
 from typethon.codegen.module_uses import ModuleUses
 from typethon.codegen.python_values import admits, dropped, from_python, lent, to_python, value_of
@@ -40,7 +41,7 @@ class Entry:
 
 
 def lends(p: Param, ref: bool) -> bool:
-    return ref and isinstance(p.type, ClassT)
+    return ref and isinstance(p.type, ClassT) and twin_of(p.type) is None
 
 
 def refilled(p: Param, held: bool) -> bool:

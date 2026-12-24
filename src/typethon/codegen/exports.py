@@ -26,6 +26,7 @@ from typethon.middle.types import (
     ListT,
     Mode,
     OpaqueT,
+    PythonTwin,
     SetT,
     TupleT,
     Type,
@@ -45,8 +46,12 @@ def mirrored(t: Type) -> bool:
 REACHED = "a function or class Python reaches cannot take, return or hold"
 
 
+def twin_of(t: Type) -> PythonTwin | None:
+    return t.rules.twin if isinstance(t, ClassT) else None
+
+
 def unwritable(t: Type) -> tuple[str, str] | None:
-    if isinstance(t, ClassT):
+    if isinstance(t, ClassT) and twin_of(t) is None:
         return None
     if type(t) not in (ListT, DictT, SetT):
         return "a call from Python cannot give the caller's variable a new value", "return the new value"
@@ -356,7 +361,11 @@ class Crossing:
 
     @property
     def classes(self) -> list[ClassT]:
-        return [t for t in self.types if isinstance(t, ClassT)]
+        return [t for t in self.types if isinstance(t, ClassT) and twin_of(t) is None]
+
+    @property
+    def twins(self) -> list[tuple[Type, PythonTwin]]:
+        return [(t, twin) for t in self.types if (twin := twin_of(t)) is not None]
 
     def visit(self, t: Type, node: ast.AST) -> None:
         check_library(t, node)
@@ -368,10 +377,15 @@ class Crossing:
             return
         reject_shared_shape(self.prog, t)
         self.entered.add(t)
-        for part in class_parts(self.prog, t) if isinstance(t, ClassT) else components(t):
+        for part in self.parts(t):
             self.visit(part, node)
         if t not in FROM_PYTHON:
             self.types.append(t)
+
+    def parts(self, t: Type) -> list[Type]:
+        if twin_of(t) is not None:
+            return []
+        return class_parts(self.prog, t) if isinstance(t, ClassT) else components(t)
 
     def crosses(self, types: Callable[[], list[Type]], node: ast.AST, required: bool) -> bool:
         entered, known = set(self.entered), len(self.types)
