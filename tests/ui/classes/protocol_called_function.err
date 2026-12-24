@@ -1,0 +1,15 @@
+error[lent-function]: the function `shout` is not a value here
+  --> protocol_called_function.py:17:43
+   |
+17 |     table: dict[str, Handler] = {"shout": shout}
+   |                                           ^^^^^
+   = help: write the type of the function in place of the protocol: `Handler = Callable[[str, int], str]` (unsafe fix)
+
+error[invalid-argument-type]: `h` does not take a function
+  --> protocol_called_function.py:19:15
+   |
+19 |     print(use(shout))
+   |               ^^^^^
+   = help: write the type of the function in place of the protocol: `Handler = Callable[[str, int], str]` (unsafe fix)
+
+2 errors

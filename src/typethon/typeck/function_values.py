@@ -15,11 +15,25 @@ from typethon.middle.program import (
     nested,
     shown_name,
 )
-from typethon.middle.types import INFERRED, NONE, BoxFnT, ClosureT, FnT, IterT, Mode, Type, may_return, present, show
+from typethon.middle.types import (
+    INFERRED,
+    NONE,
+    BoxFnT,
+    ClosureT,
+    DynT,
+    FnT,
+    IterT,
+    Mode,
+    Type,
+    may_return,
+    present,
+    show,
+)
 from typethon.syntax.astutil import order_of, placed, source_text
 from typethon.syntax.new_nodes import loaded
 from typethon.typeck.arguments import read_all
 from typethon.typeck.collect import add_param, captured_mode, signature
+from typethon.typeck.dispatch import callback_fix
 from typethon.typeck.instances import settle_names
 from typethon.typeck.lineage import unresolved
 from typethon.typeck.narrowing import narrowed_type
@@ -125,7 +139,9 @@ def infer_FunctionValue(cx: FnCtxt, e: FunctionValue, expected: Type | None, use
         func = defined(cx, e.func, e.captures) if lifted is not None else cx.funcs[e.func]
     owned = isinstance(present(expected), BoxFnT) or (expected is None and not lam)
     if not owned and not isinstance(expected, FnT):
-        raise error_at(e, Code.LENT_FUNCTION, f"the function `{e.text}` is not a value here", help_only(PASSED))
+        wanted_class = present(expected)
+        advice = callback_fix(cx, wanted_class.name if isinstance(wanted_class, DynT) else None) or help_only(PASSED)
+        raise error_at(e, Code.LENT_FUNCTION, f"the function `{e.text}` is not a value here", advice)
     func.lendable = False
     if func.lends:
         message = f"the function `{e.text}` lends its result as `borrow[...]`, which a `Callable[...]` does not say"

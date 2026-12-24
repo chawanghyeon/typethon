@@ -39,6 +39,7 @@ from typethon.syntax.walk import children, copied, walk
 from typethon.typeck.annotations import callable_type, given_none, pair, resolve, varying
 from typethon.typeck.arguments import arity, bind_call, called_result, passed_mode
 from typethon.typeck.collect import Instance, abstract_name, signature
+from typethon.typeck.dispatch import callback_fix
 from typethon.typeck.function_values import defined, lambda_return, require_concrete_function, signature_of
 from typethon.typeck.instances import DEPTH, bind_type_var, contains, resolve_copies, unfit_argument
 from typethon.typeck.library_objects import held_by_library
@@ -269,7 +270,9 @@ def known_signature(cx: FnCtxt, a: ast.expr) -> FnT | None:
 def function_argument(cx: FnCtxt, a: ast.expr, p: Param, pattern: ast.expr, bound: dict[str, Type]) -> Type:
     ann = callable_part(pattern)
     if ann is None:
-        raise error_at(a, Code.INVALID_ARGUMENT_TYPE, f"`{p.name}` does not take a function")
+        bound_to = cx.bounds.get(pattern.id) if isinstance(pattern, ast.Name) else None
+        message = f"`{p.name}` does not take a function"
+        raise error_at(a, Code.INVALID_ARGUMENT_TYPE, message, callback_fix(cx, bound_to))
     params, ret = pair(ann, SIGNATURE)
     known = known_signature(cx, a)
     if known is not None:

@@ -1,8 +1,10 @@
 import ast
+from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Fix, Note, error_at, error_in, help_only, span_of
-from typethon.middle.program import DerivedFn, Func
+from typethon.diagnostics.errors import Applicability, Fix, Note, error_at, error_in, help_only, replaced, span_of
+from typethon.middle.contracts import contract_fix
+from typethon.middle.program import DerivedFn, Func, Param, ParamKind
 from typethon.middle.special import shown_by_class
 from typethon.middle.types import (
     JSONV,
@@ -10,7 +12,9 @@ from typethon.middle.types import (
     REBASED,
     WIDENED,
     ClassT,
+    CoroT,
     DynT,
+    IterT,
     LitT,
     Mode,
     NewT,
@@ -19,6 +23,7 @@ from typethon.middle.types import (
     ParamT,
     Type,
     UnionT,
+    diverges,
     immutable,
     json_shaped,
     present,
@@ -42,6 +47,7 @@ from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import require_settled, variable
 from typethon.validate.class_shape import members
 
+CONTRACTS = {Mode.READ: "read-only", Mode.INOUT: "as `inout[...]`", Mode.OWN: "as `own[...]`"}
 STANDS_IN = "a subclass object stands in for its base only with each of the base's fields at the same type"
 
 
@@ -126,15 +132,50 @@ def protocol_problem(cx: FnCtxt, t: Type, proto: str) -> str | None:
     return None
 
 
+def comparable(t: Type) -> Type:
+    return replace(t, func="") if isinstance(t, CoroT | IterT) else t
+
+
+def said(func: Func, param: Param) -> str:
+    return f"`{func.name}` takes `{param.name}`"
+
+
+def parameter_difference(got: Func, want: Func) -> str | None:
+    if len(got.params) != len(want.params):
+        return f"`{got.name}` takes {len(got.params)} parameters, not {len(want.params)}"
+    for mine, theirs in zip(got.params, want.params, strict=True):
+        if mine is not got.params[0] and mine.type != theirs.type:
+            return f"{said(got, mine)} as {show(mine.type)}, not {show(theirs.type)}"
+        if mine.mode is not theirs.mode:
+            return f"{said(got, mine)} {CONTRACTS[mine.mode]}, and {said(want, theirs)} {CONTRACTS[theirs.mode]}"
+    return None
+
+
+def difference(got: Func, want: Func) -> str | None:
+    if got.decorator != want.decorator:
+        kinds = [f"a `@{f.decorator}`" if f.decorator else "a plain method" for f in (got, want)]
+        return f"`{got.name}` is {kinds[0]}, not {kinds[1]}"
+    if got.generator != want.generator and type(got.ret) is not type(want.ret):
+        made, other = (got, want) if got.generator else (want, got)
+        return f"`{made.name}` is a generator, and `{other.name}` is not"
+    if got.coroutine != want.coroutine:
+        made, other = (got, want) if got.coroutine else (want, got)
+        return f"`{made.name}` is `async def`, and `{other.name}` is not"
+    if comparable(got.ret) != comparable(want.ret) or diverges(want.ret) > diverges(got.ret):
+        return f"`{got.name}` returns {show(got.returned)}, not {show(want.returned)}"
+    if got.lends != want.lends:
+        lending, other = (got, want) if got.lends else (want, got)
+        return f"`{lending.name}` lends its result as `borrow[...]`, and `{other.name}` does not"
+    return parameter_difference(got, want)
+
+
 def method_problem(cx: FnCtxt, cls: str, proto: str, name: str) -> str | None:
     want = cx.funcs[f"{proto}.{name}"]
     got = cx.funcs.get(f"{cls}.{name}")
     if got is None:
         return f"`{cls}` has no method `{name}`"
     require_settled(cx, got, got.node)
-    if got.decorator != want.decorator or not got.stands_for(want):
-        return f"`{cls}.{name}` does not take and return what `{proto}.{name}` does"
-    return None
+    return difference(got, want)
 
 
 def settled_members(cx: FnCtxt, cls: str, proto: str) -> bool:
@@ -154,8 +195,41 @@ def link_protocols(cx: FnCtxt, node: ast.ClassDef) -> None:
             cx.classes[node.name].protocols.add(proto)
 
 
-def fitting_help(cls: str, proto: str) -> Fix:
-    return help_only(f"give `{cls}` each method and field that `{proto}` lists, with the same types")
+def lacking_contracts(cx: FnCtxt, cls: str, proto: str) -> list[tuple[str, Param, Mode]]:
+    found: list[tuple[str, Param, Mode]] = []
+    for name in members(cx.classes[proto].node):
+        got, want = cx.funcs.get(f"{cls}.{name}"), cx.funcs[f"{proto}.{name}"]
+        if got is None:
+            continue
+        for mine, theirs in zip(got.params, want.params, strict=False):
+            if mine.mode is theirs.mode or Mode.READ not in (mine.mode, theirs.mode):
+                continue
+            lacks = (got.name, mine, theirs.mode) if mine.mode is Mode.READ else (want.name, theirs, mine.mode)
+            found.append(lacks)
+    return found
+
+
+def callback_fix(cx: FnCtxt, proto: str | None) -> Fix | None:
+    called = None if proto is None else cx.funcs.get(f"{proto}.__call__")
+    if proto is None or called is None or proto not in cx.module.markers.protocols:
+        return None
+    taken = [p for p in called.params[1:] if p.kind is ParamKind.POSITIONAL and p.mode is Mode.READ]
+    if list(members(cx.classes[proto].node)) != ["__call__"] or len(taken) != len(called.params) - 1:
+        return help_only(f"`{proto}` stands for objects with `__call__`; take a `Callable[...]` for a function")
+    text = f"{proto} = Callable[[{', '.join(show(p.type) for p in taken)}], {show(called.ret)}]"
+    edits = (replaced(cx.classes[proto].node, text),)
+    needs = (("collections.abc", "Callable"),)
+    return Fix(f"write the type of the function in place of the protocol: `{text}`", Applicability.UNSAFE, edits, needs)
+
+
+def fitting_help(cx: FnCtxt, cls: str, proto: str) -> Fix:
+    lacking = lacking_contracts(cx, cls, proto) if cls in cx.classes else []
+    fixes = [contract_fix(cx, func, param, mode) for func, param, mode in lacking]
+    if not fixes or not all(fix.edits for fix in fixes):
+        return help_only(f"give `{cls}` each method and field that `{proto}` lists, with the same types")
+    edits = tuple(dict.fromkeys(edit for fix in fixes for edit in fix.edits))
+    needs = tuple(dict.fromkeys(need for fix in fixes for need in fix.needs))
+    return Fix("write the same contract in both", Applicability.SAFE, edits, needs)
 
 
 def require_fit(cx: FnCtxt, e: ast.expr, t: ClassT | DynT, proto: str) -> None:
@@ -164,7 +238,7 @@ def require_fit(cx: FnCtxt, e: ast.expr, t: ClassT | DynT, proto: str) -> None:
     problem = protocol_problem(cx, t, proto)
     if problem is not None:
         message = f"`{show(t)}` does not fit the protocol `{proto}`: {problem}"
-        raise error_at(e, Code.INVALID_ARGUMENT_TYPE, message, fitting_help(show(t), proto))
+        raise error_at(e, Code.INVALID_ARGUMENT_TYPE, message, fitting_help(cx, t.name, proto))
 
 
 def recorded_cast(cx: FnCtxt, e: ast.expr, t: ClassT | DynT, target: DynT) -> bool:
@@ -253,7 +327,7 @@ def check_upcasts(cx: FnCtxt, held: dict[str, set[str]]) -> None:
             problem = protocol_problem(cx, ClassT(name), target)
             if problem is not None:
                 message = f"`{name}` cannot stand in for `{target}`: {problem}"
-                raise error_at(node, Code.SUBCLASS_AS_BASE, message, fitting_help(name, target))
+                raise error_at(node, Code.SUBCLASS_AS_BASE, message, fitting_help(cx, name, target))
 
 
 def check_shown(cx: FnCtxt) -> None:

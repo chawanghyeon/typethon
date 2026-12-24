@@ -1,0 +1,22 @@
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> protocol_contract_differs.py:17:9
+   |
+17 |         self.data[key] = value
+   |         ^^^^^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> protocol_contract_differs.py:28:9
+   |
+28 |         self.lines.append(f"{key}={value}")
+   |         ^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: this keeps `store`, which the caller only lends
+  --> protocol_contract_differs.py:33:29
+   |
+33 |         self.store: Store = store
+   |                             ^^^^^
+   = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+3 errors
