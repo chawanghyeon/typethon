@@ -3,6 +3,7 @@ import importlib.metadata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 
+from typethon.middle.library import Part
 from typethon.middle.program import Program
 from typethon.middle.types import ClassT, LitT, Type, show
 
@@ -207,7 +208,7 @@ class Form:
 class Crossing:
     models: dict[str, Model] = field(default_factory=dict)
     forms: Mapping[str, Form] = field(default_factory=dict)
-    parts: Callable[[], list[str]] = list
+    parts: Callable[[], list[Part]] = list
     needed: bool = False
     drops_defaults: bool = False
     picks: bool = False

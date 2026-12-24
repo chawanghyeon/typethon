@@ -3,11 +3,12 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.decimal.type import DECIMAL
-from typethon.middle.library import CallCheck, Errors, Library, Site, one_argument
+from typethon.middle.library import CallCheck, Errors, Header, Library, Site, one_argument
 from typethon.middle.types import BOOL, FLOAT, INT, STR, Mode, Type
 from typethon.syntax.astutil import placed
 from typethon.typeck.arguments import no_keywords
 
+DECIMAL_IO = "numbers/decimal_io.h"
 ROUNDING = {
     "ROUND_HALF_EVEN": 0,
     "ROUND_HALF_UP": 1,
@@ -101,5 +102,10 @@ LIBRARY = Library(
     errors=Errors(EXCEPTIONS, after="TimeoutError"),
     functions={"Decimal": make, **{name: counting(name) for name in COUNTS}},
     methods={"Decimal.quantize": quantize, **{f"Decimal.{name}": method(name) for name in METHODS}},
-    headers={"numbers/decimal.h": ("tt_Decimal",), "numbers/decimal_io.h": ("tt_Decimal",)},
+    type_headers={DECIMAL: (DECIMAL_IO,)},
+    headers=(
+        Header("numbers/decimal.h"),
+        Header(DECIMAL_IO, needs=("numbers/decimal.h",)),
+        Header("json/decimal_json.h", needs=(DECIMAL_IO, "json/validate.h"), late=True),
+    ),
 )

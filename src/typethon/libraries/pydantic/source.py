@@ -8,6 +8,7 @@ from typing import TypeVar
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.libraries.json.crossing import HANDLERS, flag_of, flag_words, pydantic_version
+from typethon.libraries.json.support import MODELS
 from typethon.libraries.pydantic.details import NATIVES as DETAILS
 from typethon.libraries.pydantic.details import caught_context, error_context, item_loc, reason_context
 from typethon.libraries.pydantic.extra import allows, extra_parameter, extra_store
@@ -92,8 +93,8 @@ KEY = "model_key_"
 FILL_FIELD, FILL_GIVEN = "model_with_", "model_updated"
 NATIVES = {
     "model_matches": (Native((INT, STR), BOOL, "tt_model_matches"),),
-    "model_notes": (Native((), STR, "tt_model_notes"),),
-    "model_input_kind": (Native((STR,), STR, "tt_model_input_kind"),),
+    "model_notes": (Native((), STR, "tt_model_notes", (MODELS,)),),
+    "model_input_kind": (Native((STR,), STR, "tt_model_input_kind", (MODELS,)),),
     **DETAILS,
 }
 NOTES_APART = r"\x1d\x1e"

@@ -2,6 +2,7 @@ import ast
 import random
 import re
 import warnings
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -108,10 +109,10 @@ def expected(pattern: str, flags: int) -> str:
 
 def compiled_in_c(cases: list[tuple[str, int]], exe: Path) -> list[str]:
     code = driver.to_c(USES_COMPILER)
-    assert code.count("int main(") == 1
+    assert code.text.count("int main(") == 1
     rows = "\n".join(f"    show({', '.join(map(str, c_string(pattern)))}, {flags});" for pattern, flags in cases)
-    program = code.replace("int main(", "int program_main(")
-    shown = run_c(f"{program}{SHOW}int main(void) {{\n{rows}\n    return 0;\n}}\n", exe)
+    program = code.text.replace("int main(", "int program_main(")
+    shown = run_c(replace(code, text=f"{program}{SHOW}int main(void) {{\n{rows}\n    return 0;\n}}\n"), exe)
     return shown.split("\x1e")[:-1]
 
 

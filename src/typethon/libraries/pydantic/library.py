@@ -1,10 +1,11 @@
 import ast
 
 from typethon.libraries.json.forms import ANY
+from typethon.libraries.json.support import MODELS
 from typethon.libraries.pydantic.crossing import Patterns
 from typethon.libraries.pydantic.email_prelude import NATIVES as MAILBOXES
 from typethon.libraries.pydantic.email_prelude import lower_emails
-from typethon.libraries.pydantic.email_tables import EMAIL
+from typethon.libraries.pydantic.email_tables import EMAIL, EMAIL_CHECK, EMAIL_TEXT, email_classes
 from typethon.libraries.pydantic.fields import ModelKind, ModelKinds
 from typethon.libraries.pydantic.finish import finish_models
 from typethon.libraries.pydantic.imports import refuse_typed_dicts, unalias_pydantic
@@ -16,9 +17,10 @@ from typethon.libraries.pydantic.source import NATIVES as PATTERNS
 from typethon.libraries.pydantic.types import CONSTRUCTORS
 from typethon.libraries.pydantic.url_prelude import NATIVES as ADDRESSES
 from typethon.libraries.pydantic.url_prelude import lower_urls
+from typethon.libraries.pydantic.url_types import WEB_URL
 from typethon.libraries.re.matcher import matcher, reads_unicode, words_table
 from typethon.libraries.re.regex_compile import Regex
-from typethon.middle.library import Derived, Emitted, Expansion, Library, LiteralCalls, Phase, Stage, Support
+from typethon.middle.library import Derived, Emitted, Expansion, Header, Library, LiteralCalls, Phase, Stage, Support
 from typethon.middle.program import Program
 from typethon.syntax.astutil import named
 
@@ -36,7 +38,7 @@ def pattern_case(k: int, regex: Regex) -> str:
 
 
 def support(emitted: Emitted) -> Support:
-    if not isinstance(emitted.kept, Patterns) or MATCHES not in emitted.text:
+    if not isinstance(emitted.kept, Patterns) or MATCHES not in emitted.called:
         return Support()
     patterns = emitted.kept.regexes
     codes = [words_table(f"tt_model_code_{k}", regex.code) for k, regex in enumerate(patterns)]
@@ -86,6 +88,11 @@ LIBRARY = Library(
     derived={READ: Derived(read_field, read_check, runs=True)},
     functions={INPUT: given_input, OUTPUT: given_output},
     support=support,
+    headers=(
+        Header(WEB_URL, needs=(MODELS,), late=True),
+        Header(EMAIL_TEXT, needs=(WEB_URL,), before=lambda number: email_classes(), late=True),
+        Header(EMAIL_CHECK, needs=(EMAIL_TEXT,), late=True),
+    ),
     hidden={EMAIL.label: EMAIL},
     unchanging=(EMAIL.label,),
     rewritten={NAME: ()},

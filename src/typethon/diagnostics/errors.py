@@ -8,9 +8,11 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from io import StringIO
 from tokenize import OP, generate_tokens
-from typing import Protocol
+from typing import Protocol, TypeVar
 
 from typethon.diagnostics.codes import Code
+
+Statement = TypeVar("Statement", bound=ast.stmt)
 
 
 class InternalError(Exception):
@@ -289,6 +291,10 @@ class Diagnostics:
     def settle(self, tree: ast.Module) -> None:
         self.drop_failed()
         tree.body = self.survivors(tree.body)
+
+    def settled(self, tree: ast.Module, nodes: list[Statement]) -> list[Statement]:
+        self.settle(tree)
+        return [node for node in nodes if node in tree.body]
 
     def settle_after(self, known: int, tree: ast.Module) -> None:
         if len(self.found) > known:

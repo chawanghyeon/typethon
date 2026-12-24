@@ -11,8 +11,11 @@ PATH = arg("path", STR)
 FILENAME = arg("filename", STR)
 SRC = arg("src", STR)
 DST = arg("dst", STR)
-FILE_PREFIX = "tt_fs_"
 RENAME = "tt_fs_rename({0}, {1}, {line})"
+
+
+def with_files(made: Entry) -> Entry:
+    return replace(made, includes=(FILES,))
 
 
 def getenv() -> str:
@@ -84,15 +87,15 @@ TABLE = {
         arg("mode", INT, default="511"),
         arg("exist_ok", BOOL, default="False"),
     ),
-    "os.mkdir": entry(NONE, "tt_fs_mkdir({0}, {1}, {line})", PATH, arg("mode", INT, default="511")),
-    "os.rmdir": entry(NONE, "tt_fs_rmdir({0}, {line})", PATH),
-    "os.chmod": entry(NONE, "tt_fs_chmod({0}, {1}, {line})", PATH, arg("mode", INT)),
+    "os.mkdir": with_files(entry(NONE, "tt_fs_mkdir({0}, {1}, {line})", PATH, arg("mode", INT, default="511"))),
+    "os.rmdir": with_files(entry(NONE, "tt_fs_rmdir({0}, {line})", PATH)),
+    "os.chmod": with_files(entry(NONE, "tt_fs_chmod({0}, {1}, {line})", PATH, arg("mode", INT))),
     "os.remove": entry(NONE, "tt_os_remove({0}, {line})", PATH),
     "os.unlink": entry(NONE, "tt_os_remove({0}, {line})", PATH),
-    "os.rename": entry(NONE, RENAME, SRC, DST),
-    "os.replace": entry(NONE, RENAME, SRC, DST),
-    "os.symlink": entry(NONE, "tt_fs_symlink({0}, {1}, {line})", SRC, DST),
-    "os.readlink": entry(STR, "tt_fs_readlink({0}, {line})", PATH),
+    "os.rename": with_files(entry(NONE, RENAME, SRC, DST)),
+    "os.replace": with_files(entry(NONE, RENAME, SRC, DST)),
+    "os.symlink": with_files(entry(NONE, "tt_fs_symlink({0}, {1}, {line})", SRC, DST)),
+    "os.readlink": with_files(entry(STR, "tt_fs_readlink({0}, {line})", PATH)),
     "os.path.islink": entry(BOOL, "tt_path_stat({0}, S_IFLNK)", PATH),
     "os.path.join/1": entry(STR, "tt_copy_str({0})", arg("a", STR)),
     "os.path.join/2": entry(STR, "tt_path_join({0}, {1})", arg("a", STR), arg("p", STR)),
@@ -105,18 +108,12 @@ TABLE = {
     "os.path.split": replace(entry(TupleT((STR, STR)), "tt_os_split({0})", arg("p", STR)), helper=split),
     "os.path.isabs": entry(BOOL, "tt_path_isabs({0})", arg("s", STR)),
     "os.path.lexists": entry(BOOL, "tt_path_stat({0}, TT_ANY_LINK)", PATH),
-    "os.path.getsize": entry(INT, "tt_fs_size({0}, {line})", FILENAME),
-    "os.path.getatime": entry(FLOAT, "tt_fs_time({0}, 7, {line})", FILENAME),
-    "os.path.getmtime": entry(FLOAT, "tt_fs_time({0}, 9, {line})", FILENAME),
-    "os.path.getctime": entry(FLOAT, "tt_fs_time({0}, 11, {line})", FILENAME),
-    "os.path.samefile": entry(BOOL, "tt_fs_samefile({0}, {1}, {line})", arg("f1", STR), arg("f2", STR)),
+    "os.path.getsize": with_files(entry(INT, "tt_fs_size({0}, {line})", FILENAME)),
+    "os.path.getatime": with_files(entry(FLOAT, "tt_fs_time({0}, 7, {line})", FILENAME)),
+    "os.path.getmtime": with_files(entry(FLOAT, "tt_fs_time({0}, 9, {line})", FILENAME)),
+    "os.path.getctime": with_files(entry(FLOAT, "tt_fs_time({0}, 11, {line})", FILENAME)),
+    "os.path.samefile": with_files(entry(BOOL, "tt_fs_samefile({0}, {1}, {line})", arg("f1", STR), arg("f2", STR))),
 }
-
-
-def with_files(entry: Entry) -> Entry:
-    return replace(entry, includes=(FILES,)) if str(entry.c).startswith(FILE_PREFIX) else entry
-
-
 CONSTANTS: dict[str, ConstantValue] = {
     "os.sep": "/",
     "os.name": "posix",

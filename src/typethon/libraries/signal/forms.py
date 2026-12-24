@@ -9,7 +9,8 @@ from typethon.syntax.import_forms import imports_module, local_name, reads_membe
 from typethon.syntax.walk import Transformer
 
 MODULE = "signal"
-NATIVES = native_table({"signal_set": ((INT, BOOL), NONE), "signal_raise": ((INT,), NONE)})
+SIGNALS = "system/signals.h"
+NATIVES = native_table({"signal_set": ((INT, BOOL), NONE), "signal_raise": ((INT,), NONE)}, (SIGNALS,))
 NUMBERS = {s.name: s.value for s in signal.Signals}
 CHOICES = {"SIG_IGN": True, "SIG_DFL": False}
 STATEMENT = "`signal.signal` is written as a statement, with a signal and `signal.SIG_IGN` or `signal.SIG_DFL`"

@@ -21,7 +21,7 @@ INITIALIZED = re.compile(r"^    \S.* _\d+ = (NULL|\{0\});$", re.MULTILINE)
 
 def test_temporaries_are_declared_without_initializers() -> None:
     lines = "".join(f'    print({i}, f"[{{{i}:>5}}]")\n' for i in range(20))
-    code = driver.to_c("def main() -> None:\n" + lines + GUARD)
+    code = driver.to_c("def main() -> None:\n" + lines + GUARD).text
     assert INITIALIZED.findall(code) == []
 
 
@@ -30,7 +30,7 @@ WARNINGS = ["-Werror=uninitialized", "-Werror=sometimes-uninitialized", "-Werror
 
 @pytest.mark.parametrize("path", PROGRAMS, ids=lambda p: p.stem)
 def test_no_local_is_read_before_it_is_assigned(path: Path, tmp_path: Path) -> None:
-    c_path, code = tmp_path / "prog.c", program_c(path.read_text())
+    c_path, code = tmp_path / "prog.c", program_c(path.read_text()).text
     command = ["clang", "-std=c11", "-fsyntax-only", *WARNINGS]
 
     def warned() -> str:
@@ -43,7 +43,7 @@ def test_no_local_is_read_before_it_is_assigned(path: Path, tmp_path: Path) -> N
 def test_the_functions_a_program_reaches_are_all_it_needs_to_compile(tmp_path: Path) -> None:
     c_path = tmp_path / "prog.c"
     for name in ("numbers/int_float_methods", "models/json_schema_bytes", "functions/async_streams"):
-        code = program_c((ROOT / "tests" / "run" / f"{name}.py").read_text())
+        code = program_c((ROOT / "tests" / "run" / f"{name}.py").read_text()).text
         c_path.write_text(reached(code))
         subprocess.run(["clang", "-std=c11", "-fsyntax-only", "-Wno-everything", str(c_path)], check=True)
         assert reached(reached(code)) == reached(code) != code
@@ -71,7 +71,7 @@ def test_a_literal_is_filled_by_one_loop() -> None:
     words = ", ".join(repr(f"w{i}") for i in range(100))
     pairs = ", ".join(f"{i}: {i}" for i in range(100))
     lines = [f"xs = [{items}]", f"ws = [{words}]", f"d = {{{pairs}}}", "print(len(xs), len(ws), len(d))"]
-    code = driver.to_c("def main() -> None:\n" + "".join(f"    {line}\n" for line in lines) + GUARD)
+    code = driver.to_c("def main() -> None:\n" + "".join(f"    {line}\n" for line in lines) + GUARD).text
     body = code[code.index("tt_fn_main(void) {") :]
     assert (body.count("tt_push_"), body.count('tt_str_new("w'), body.count("tt_put_")) == (0, 0, 1)
 

@@ -1,12 +1,13 @@
 import ast
 
+from typethon.libraries.pydantic.email_tables import EMAIL_CHECK
 from typethon.middle.natives import Native, built
 from typethon.middle.types import INT, STR
 from typethon.syntax.astutil import anchor_of, insert_at, taken_names
 
 MODULES = ("pydantic", "pydantic.networks")
 NAMES = ("EmailStr", "NameEmail")
-NATIVES = {"email_part": (Native((STR, INT), STR, "tt_email_part"),)}
+NATIVES = {"email_part": (Native((STR, INT), STR, "tt_email_part", (EMAIL_CHECK,)),)}
 NAME_EMAIL_SOURCE = """
 class NameEmail:
     def __init__(self, name: str, email: str) -> None:

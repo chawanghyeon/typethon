@@ -2,6 +2,7 @@ import ast
 import json
 from collections.abc import Iterable
 
+from typethon.libraries.json.support import DETAILS
 from typethon.libraries.pydantic.fields import SIZED, FieldDecl, ModelDecl, core_of, decimal_text, kind_of
 from typethon.middle.natives import PREFIX, Native, built
 from typethon.middle.types import INT, STR
@@ -13,12 +14,12 @@ OWN_READS = {"errors", "error_count"}
 READS = {*OWN_READS, "json", "title"}
 INDEX_MARK = "\\x01"
 NATIVES = {
-    "model_detail": (Native((STR, STR, STR, STR, STR), STR, "tt_model_detail"),),
-    "model_caught": (Native((STR, STR), STR, "tt_model_caught"),),
-    "model_reason": (Native((STR,), STR, "tt_model_reason"),),
-    "model_errors": (Native((STR, INT, INT), STR, "tt_model_errors"),),
-    "model_failed_title": (Native((), STR, "tt_model_failed_title"),),
-    "model_failed_details": (Native((), STR, "tt_model_failed_details"),),
+    "model_detail": (Native((STR, STR, STR, STR, STR), STR, "tt_model_detail", (DETAILS,)),),
+    "model_caught": (Native((STR, STR), STR, "tt_model_caught", (DETAILS,)),),
+    "model_reason": (Native((STR,), STR, "tt_model_reason", (DETAILS,)),),
+    "model_errors": (Native((STR, INT, INT), STR, "tt_model_errors", (DETAILS,)),),
+    "model_failed_title": (Native((), STR, "tt_model_failed_title", (DETAILS,)),),
+    "model_failed_details": (Native((), STR, "tt_model_failed_details", (DETAILS,)),),
 }
 DETAILED_ERROR = """
 class ValidationError(ValueError):

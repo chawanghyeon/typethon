@@ -1,4 +1,5 @@
-from typethon.middle.library import Library
+from typethon.libraries.entries import SYSTEM
+from typethon.middle.library import Header, Library
 from typethon.middle.natives import Natives, Signatures, native_table
 from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NONE, STR
 
@@ -62,7 +63,8 @@ PROCESS_CALLS: Signatures = {
 }
 NATIVES: Natives = {
     **native_table(FILE_CALLS, (FILES,)),
-    **native_table(ZLIB_CALLS, (FILES, GZIP)),
-    **native_table(PROCESS_CALLS, (FILES, PROCESS)),
+    **native_table(ZLIB_CALLS, (GZIP,)),
+    **native_table(PROCESS_CALLS, (PROCESS,)),
 }
-LIBRARY = Library(name="filesystem", natives=NATIVES)
+HEADERS = (Header(SYSTEM), Header(FILES), Header(PROCESS, needs=(FILES,)), Header(GZIP, link=("-lz",)))
+LIBRARY = Library(name="filesystem", natives=NATIVES, headers=HEADERS)

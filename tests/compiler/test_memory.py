@@ -29,11 +29,12 @@ def c_compiler_peak(steps: int, workdir: Path) -> int:
         "import resource, sys\n"
         "from pathlib import Path\n"
         "from typethon import driver\n"
-        "out = Path(sys.argv[1])\n"
-        "driver.compile_c(sys.stdin.read(), out.with_suffix('.c'), driver.executable_flags(False, False), out)\n"
+        "from typethon.codegen.headers import CProgram\n"
+        "code, out = CProgram(sys.stdin.read()), Path(sys.argv[1])\n"
+        "driver.compile_c(code, out.with_suffix('.c'), driver.executable_flags(False, False), out)\n"
         "print(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)\n"
     )
-    out, code = workdir / f"long{steps}", program_c(long_function(steps))
+    out, code = workdir / f"long{steps}", program_c(long_function(steps)).text
 
     def peak() -> int:
         command = [sys.executable, "-c", script, str(out)]

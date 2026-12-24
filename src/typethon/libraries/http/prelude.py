@@ -7,6 +7,7 @@ from string import Template
 from typethon.middle.natives import Native, Natives
 from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NONE, STR, CoroT, Type
 
+CALLS, WAITING = "client/http_calls.h", "client/http_async.h"
 SIGNATURES: dict[str, tuple[tuple[Type, ...], Type, str]] = {
     "open_client": ((BOOL, INT, STR), INT, "open_client"),
     "close_client": ((INT,), NONE, "close_client"),
@@ -24,7 +25,8 @@ SIGNATURES: dict[str, tuple[tuple[Type, ...], Type, str]] = {
     "json_fits": ((STR,), BOOL, "json_fits"),
 }
 NATIVES: Natives = {
-    f"net_{name}": (Native(params, result, f"tt_net_{c}"),) for name, (params, result, c) in SIGNATURES.items()
+    f"net_{name}": (Native(params, result, f"tt_net_{c}", (WAITING if name == "wait" else CALLS,)),)
+    for name, (params, result, c) in SIGNATURES.items()
 }
 CODECS = {"utf-8": "utf", "iso8859-1": "latin", "ascii": "ascii"}
 GROUPS = (*CODECS.values(), "plain", "wide")

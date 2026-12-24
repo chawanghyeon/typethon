@@ -249,7 +249,8 @@ def test_a_module_value_stays_read_only_where_the_function_does_not_name_it() ->
 
 def test_a_call_that_reaches_no_changed_module_value_takes_no_flag() -> None:
     code, _ = driver.extension_code(NESTED, "mod")
-    quiet, add = (code.split(f"static PyObject *tt_py_tt_fn_{name}(")[1].split("\n}")[0] for name in ("quiet", "add"))
+    parts = [code.text.split(f"static PyObject *tt_py_tt_fn_{name}(")[1] for name in ("quiet", "add")]
+    quiet, add = (part.split("\n}")[0] for part in parts)
     assert "tt_py_take" not in quiet
     assert add.count("tt_py_used[") == 2
 
@@ -257,7 +258,7 @@ def test_a_call_that_reaches_no_changed_module_value_takes_no_flag() -> None:
 def test_a_module_value_no_function_changes_is_read_without_a_flag(tmp_path: Path) -> None:
     source = "SIZES = [1, 2]\n\n\ndef size(i: int) -> int:\n    return SIZES[i]\n"
     code, _ = driver.extension_code(source, "mod")
-    assert "tt_py_used" not in code
+    assert "tt_py_used" not in code.text
     assert module_output(source, reported(["print(mod.size(1))", "mod.size(2)"]), tmp_path) == (
         "2\nIndexError list index out of range\n"
     )

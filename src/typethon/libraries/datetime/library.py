@@ -3,11 +3,10 @@ from typethon.libraries.datetime.emit import DEFINED, defined
 from typethon.libraries.datetime.names import EXPORTS, settle
 from typethon.libraries.datetime.table import OWN
 from typethon.libraries.datetime.type import ISOCALENDAR, TZINFO, ZONE_CLASS, ZONEINFO
-from typethon.middle.library import Errors, Library
+from typethon.middle.library import Errors, Header, Library
 
 ZONE_ERROR = "ZoneInfoNotFoundError"
-MARKS = ("tt_N_date", "tt_N_time", "tt_N_IsoCalendarDate", "tt_N_ZoneInfo")
-HEADERS = ("time/zoneinfo.h", "time/datetime.h", "time/datetime_text.h")
+ZONE_TABLES, RECORDS, TEXT = "time/zoneinfo.h", "time/datetime.h", "time/datetime_text.h"
 
 DATETIME = Library(
     name="datetime",
@@ -20,7 +19,13 @@ DATETIME = Library(
     classes={name: statics(name) for name in OWN},
     derived={op: defined(op) for op in DEFINED},
     settle=settle,
-    headers=dict.fromkeys(HEADERS, MARKS),
+    type_headers=dict.fromkeys((*OWN.values(), TZINFO, ISOCALENDAR), (TEXT,)),
+    headers=(
+        Header(ZONE_TABLES),
+        Header(RECORDS, needs=(ZONE_TABLES,)),
+        Header(TEXT, needs=(RECORDS,)),
+        Header("json/datetime_json.h", needs=(TEXT, "json/validate.h"), late=True),
+    ),
 )
 ZONES = Library(
     name="zoneinfo",
@@ -28,6 +33,7 @@ ZONES = Library(
     names=frozenset((ZONE_CLASS, ZONE_ERROR)),
     scoped=True,
     types=(ZONEINFO,),
+    type_headers={ZONEINFO: (TEXT,)},
     errors=Errors({ZONE_ERROR: ("KeyError",)}, after="AttributeError"),
     functions={ZONE_CLASS: constructor(ZONE_CLASS)},
     classes={ZONE_CLASS: {}},

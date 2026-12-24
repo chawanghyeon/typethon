@@ -1,6 +1,7 @@
-from typethon.middle.natives import Native, Natives
+from typethon.middle.natives import Natives, native_table
 from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NONE, STR, Prim, Type
 
+SQLITE = "system/sqlite.h"
 H = Prim("sqlite")
 SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {
     "open": ((STR, FLOAT, STR, BOOL, BOOL), H),
@@ -18,9 +19,7 @@ SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {
     "lastrowid": ((H,), INT),
     "has_lastrowid": ((H,), BOOL),
 }
-NATIVES: Natives = {
-    f"sqlite_{name}": (Native(params, result, f"tt_sqlite_{name}"),) for name, (params, result) in SIGNATURES.items()
-}
+NATIVES: Natives = native_table({f"sqlite_{name}": given for name, given in SIGNATURES.items()}, (SQLITE,))
 HIDDEN = "$sqlite_"
 CONNECT = HIDDEN + "connect"
 SCOPE = "SqliteScope"

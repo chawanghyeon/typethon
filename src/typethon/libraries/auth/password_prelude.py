@@ -1,10 +1,11 @@
 from typethon.middle.natives import Library, Native, Natives
 from typethon.middle.types import BYTES, INT
 
+BCRYPT_HEADER, ARGON2_HEADER = "crypto/bcrypt.h", "crypto/argon2.h"
 NATIVES: Natives = {
-    "bcrypt_hash": (Native((BYTES, BYTES), BYTES, "tt_bcrypt_hash"),),
-    "bcrypt_salt": (Native((BYTES, INT, BYTES), BYTES, "tt_bcrypt_salt"),),
-    "argon2": (Native((BYTES, BYTES, BYTES, BYTES, *(INT,) * 6), BYTES, "tt_argon2_hash"),),
+    "bcrypt_hash": (Native((BYTES, BYTES), BYTES, "tt_bcrypt_hash", (BCRYPT_HEADER,)),),
+    "bcrypt_salt": (Native((BYTES, INT, BYTES), BYTES, "tt_bcrypt_salt", (BCRYPT_HEADER,)),),
+    "argon2": (Native((BYTES, BYTES, BYTES, BYTES, *(INT,) * 6), BYTES, "tt_argon2_hash", (ARGON2_HEADER,)),),
 }
 
 TOO_LONG = "password cannot be longer than 72 bytes, truncate manually if necessary (e.g. my_password[:72])"

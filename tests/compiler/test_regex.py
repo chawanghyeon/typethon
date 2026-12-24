@@ -1,9 +1,11 @@
 import random
+from dataclasses import replace
 from pathlib import Path
 
 from support.native import GUARD, SANITIZED, clean_output, run_built, run_cpython, run_native
 
 from typethon import driver
+from typethon.codegen.headers import CProgram
 
 ATOMS = ("a", "b", "[ab]", ".", "", "^", "$", r"\b")
 TIED = (*ATOMS, "(?=a)", "(?!b)", "(?<=a)", "[^a]", "(?>a|ab)", "(?:a|b)*+")
@@ -76,9 +78,9 @@ def main() -> None:
 {GUARD}"""
 
 
-def printed(code: str, exe: Path) -> list[str]:
-    assert STEPS in code
-    built = code.replace(STEPS, GIVEN_STEPS)
+def printed(code: CProgram, exe: Path) -> list[str]:
+    assert STEPS in code.text
+    built = replace(code, text=code.text.replace(STEPS, GIVEN_STEPS))
     return [clean_output(done) for done in run_built(built, SANITIZED, exe, [[str(-(1 << 40))], [str(1 << 40)]])]
 
 

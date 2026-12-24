@@ -7,6 +7,7 @@ from support.native import GUARD, run_importing
 
 from typethon import driver
 from typethon.cli import main
+from typethon.codegen.headers import CProgram
 from typethon.diagnostics.codes import Code, explanation, summary
 
 VALID = "def main() -> None:\n    print(1)\n" + GUARD
@@ -207,7 +208,7 @@ def test_c_code_the_c_compiler_rejects_is_an_internal_compiler_error(
 ) -> None:
     source = tmp_path / "prog.py"
     source.write_text(VALID)
-    monkeypatch.setattr(driver, "to_c", lambda *_: "int main(void) { return missing; }\n")
+    monkeypatch.setattr(driver, "to_c", lambda *_: CProgram("int main(void) { return missing; }\n"))
     assert main(["build", str(source)]) == 101
     err = capsys.readouterr().err
     assert err.startswith(f"typethon: internal compiler error: the C compiler rejected {tmp_path / 'prog.c'}:\n")

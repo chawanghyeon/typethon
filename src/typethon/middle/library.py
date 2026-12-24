@@ -146,19 +146,31 @@ class Derived:
 @dataclass(frozen=True)
 class Emitted:
     prog: Program
-    text: str
     functions: Collection[str]
-    asynchronous: bool
-    served: bool
+    called: Collection[str]
     asked: Sequence[object] = ()
     lent: Callable[[str, int], bool] = lambda function, argument: False
     kept: object = None
 
 
 @dataclass(frozen=True)
+class Header:
+    file: str
+    needs: tuple[str, ...] = ()
+    link: tuple[str, ...] = ()
+    before: Callable[[ErrorNumber], Sequence[str]] = lambda number: ()
+    late: bool = False
+    on_loop: bool = False
+
+
+Part = str | Header
+
+
+@dataclass(frozen=True)
 class Support:
-    parts: Sequence[str] = ()
+    parts: Sequence[Part] = ()
     unicode: frozenset[str] = frozenset()
+    headers: tuple[Header, ...] = ()
 
 
 class Picked(Enum):
@@ -204,17 +216,6 @@ class Handle:
 class Errors:
     bases: Mapping[str, tuple[str, ...]]
     after: str
-
-
-@dataclass(frozen=True)
-class NeededHeader:
-    header: str
-    calls: tuple[str, ...] = ()
-    classes: tuple[str, ...] = ()
-    on_loop: bool = True
-
-    def wanted(self, classes: Collection[str], called: Collection[str]) -> bool:
-        return any(c.startswith(self.classes) for c in classes) or any(c.startswith(self.calls) for c in called)
 
 
 def internal_name(module: str, name: str) -> str:
@@ -385,8 +386,8 @@ class Library:
     variants: Mapping[str, tuple[Variant, ...]] = field(default_factory=dict)
     support: Callable[[Emitted], Support] | None = None
     entry: Callable[[Program], list[str]] | None = None
-    headers: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
-    runtime: Callable[[ErrorNumber], list[str]] | None = None
+    headers: tuple[Header, ...] = ()
+    type_headers: Mapping[Type, tuple[str, ...]] = field(default_factory=dict)
     sources: Mapping[str, str] = field(default_factory=dict)
     host: Mapping[str, int | str] = field(default_factory=dict)
     since: Mapping[str, tuple[int, int]] = field(default_factory=dict)
@@ -399,7 +400,6 @@ class Library:
     hidden: Mapping[str, Prim] = field(default_factory=dict)
     unchanging: tuple[str, ...] = ()
     errors: Errors | None = None
-    needs: tuple[NeededHeader, ...] = ()
     main_calls: Mapping[str, str] = field(default_factory=dict)
     runs_first: tuple[str, ...] = ()
     rewritten: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
@@ -413,6 +413,10 @@ class Library:
     serves: Callable[[ast.Module], bool] | None = None
     literal_calls: Callable[[ast.Module], LiteralCalls] | None = None
     extends: Mapping[str, object] = field(default_factory=dict)
+
+    def supported(self, emitted: Emitted) -> Support:
+        kept = emitted.prog.kept.get(self.name)
+        return Support() if self.support is None else self.support(replace(emitted, kept=kept))
 
 
 @dataclass(frozen=True)
@@ -458,12 +462,29 @@ class Libraries:
         table = [part for name, bases in EXCEPTIONS.items() for part in ({name: bases}, *behind[name])]
         return {name: bases for part in table for name, bases in part.items()}
 
-    def needed(self, classes: Collection[str], called: Collection[str]) -> list[NeededHeader]:
-        return [need for library in self.known for need in library.needs if need.wanted(classes, called)]
+    @cached_property
+    def headers(self) -> Mapping[str, Header]:
+        return {header.file: header for library in self.known for header in library.headers}
+
+    @cached_property
+    def type_headers(self) -> Mapping[Type, tuple[str, ...]]:
+        return {t: files for library in self.known for t, files in library.type_headers.items()}
+
+    def with_needs(self, files: Iterable[str]) -> set[str]:
+        found, pending = set[str](), list(files)
+        while pending:
+            file = pending.pop()
+            if file not in found:
+                found.add(file)
+                pending += self.headers[file].needs
+        return found
+
+    def listed(self, part: Part) -> Part:
+        return self.headers[part.file] if isinstance(part, Header) else part
 
     @cached_property
     def main_calls(self) -> Mapping[str, str]:
-        return {mark: call for library in self.known for mark, call in library.main_calls.items()}
+        return {name: call for library in self.known for name, call in library.main_calls.items()}
 
     @cached_property
     def runs_first(self) -> tuple[str, ...]:
@@ -616,9 +637,14 @@ class Libraries:
     def variants(self) -> Mapping[str, tuple[Variant, ...]]:
         return {name: found for library in self.known for name, found in library.variants.items()}
 
-    def support(self, emitted: Emitted, kept: Mapping[str, object]) -> Support:
-        made = [lib.support(replace(emitted, kept=kept.get(lib.name))) for lib in self.known if lib.support is not None]
-        return Support([part for s in made for part in s.parts], frozenset().union(*(s.unicode for s in made)))
+    def support(self, emitted: Emitted, needed: Iterable[str]) -> Support:
+        made = [(library, library.supported(emitted)) for library in self.known]
+        placed = [part.file for _, given in made for part in given.parts if isinstance(part, Header)]
+        files = self.with_needs([*needed, *(need for file in placed for need in self.headers[file].needs)])
+        wanted = [(given.parts, [h for h in library.headers if h.file in files]) for library, given in made]
+        parts = [self.listed(part) for given, headers in wanted for part in (*given, *(h for h in headers if h.late))]
+        early = tuple(h for _, headers in wanted for h in headers if not h.late)
+        return Support(parts, frozenset().union(*(given.unicode for _, given in made)), early)
 
     @cached_property
     def task_starts(self) -> tuple[str, ...]:
@@ -663,15 +689,3 @@ class Libraries:
 
     def rewrites(self, given: Lowering) -> list[FunctionRewrite]:
         return [lib.lower(given) for lib in self.known if lib.lower is not None and lib.name in given.imported]
-
-    def headers(self, text: str) -> list[str]:
-        files = [item for library in self.known for item in library.headers.items()]
-        return [name for name, marks in files if any(mark in text for mark in marks)]
-
-    def runtime(self, used: Collection[str], number: ErrorNumber) -> list[str]:
-        return [
-            part
-            for library in self.known
-            if library.name in used and library.runtime is not None
-            for part in library.runtime(number)
-        ]

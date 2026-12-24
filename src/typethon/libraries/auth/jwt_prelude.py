@@ -1,10 +1,11 @@
 from typethon.middle.natives import Library, Native, Natives
 from typethon.middle.types import INT, Prim
 
+JWT_WHOLE, JWT_TIME = "crypto/jwt_whole.h", "crypto/jwt_time.h"
 NATIVES: Natives = {
     "jwt_seconds": (
-        Native((INT,), INT, "tt_jwt_whole"),
-        Native((Prim("datetime"),), INT, "tt_jwt_utc_seconds"),
+        Native((INT,), INT, "tt_jwt_whole", (JWT_WHOLE,)),
+        Native((Prim("datetime"),), INT, "tt_jwt_utc_seconds", (JWT_TIME,)),
     ),
 }
 

@@ -2,7 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
-from typethon.middle.library import Library, Site, one_argument
+from typethon.middle.library import Header, Library, Site, one_argument
 from typethon.middle.types import INT, STR, JsonRules, Mode, OpaqueRules, PythonTwin, Step, Type, ValueT
 from typethon.syntax.astutil import placed
 from typethon.typeck.arguments import no_keywords
@@ -54,5 +54,9 @@ LIBRARY = Library(
     types=(UUID,),
     unchanging=("UUID",),
     functions={"UUID": make, "uuid4": uuid4, "uuid5": uuid5},
-    headers={"numbers/uuid.h": ("tt_UUID",)},
+    type_headers={UUID: ("numbers/uuid.h",)},
+    headers=(
+        Header("numbers/uuid.h"),
+        Header("json/uuid_json.h", needs=("numbers/uuid.h", "json/validate.h"), late=True),
+    ),
 )

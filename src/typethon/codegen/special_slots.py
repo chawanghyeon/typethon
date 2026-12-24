@@ -87,7 +87,7 @@ class Slots:
     def __post_init__(self) -> None:
         self.name = mangle(self.type)
         self.funcs = special_methods(self.prog, self.type)
-        self.functions: list[str] = []
+        self.functions: dict[str, str] = {}
         self.table: dict[str, str] = {}
         self.wrappers = [
             wrapper(f, self.bodies[f.name], self.uses, called_by_dict(f) if name == "__call__" else special_entry(f))
@@ -115,7 +115,7 @@ class Slots:
     def slot(self, slots: str | list[str], result: str, params: str, body: str) -> None:
         names = [slots] if isinstance(slots, str) else slots
         function = f"tt_py_{names[0]}_{self.name}"
-        self.functions.append(f"static {result}{function}({params}) {{ {body} }}")
+        self.functions[function] = f"static {result}{function}({params}) {{ {body} }}"
         self.table |= dict.fromkeys(names, function)
 
     def generated(self, name: str) -> tuple[str, str]:
@@ -130,7 +130,7 @@ class Slots:
             self.shown_by_python()
             return
         show = f"tt_py_show_{self.name}"
-        self.functions.append(
+        self.functions[show] = (
             f"static void {show}(PyObject *self) {{ tt_repr_{self.name}(&{value_of(self.type, 'self')}); }}"
         )
         taken, given = self.generated("__repr__")
@@ -162,8 +162,7 @@ class Slots:
             f"PyObject *items = PyTuple_New({len(fields)}); bool ok = items && tt_py_borrow(b, false), taken = ok; "
             f"{items} if (taken) tt_py_release(b); if (!ok) Py_CLEAR(items); return items; }}"
         )
-        if source not in self.functions:
-            self.functions.append(source)
+        self.functions[name] = source
         return name
 
     def unary(self) -> None:
@@ -218,7 +217,7 @@ class Slots:
         taken, given = self.generated("__eq__")
         refused = f"if (!{taken}) return NULL; " if taken else ""
         values = f"&{value_of(self.type, 'self')}, &{value_of(self.type, 'other')}"
-        self.functions.append(
+        self.functions[same] = (
             f"static PyObject *{same}(PyObject *self, PyObject *other) {{ {refused}"
             "int c = tt_py_compared(self, other); "
             f"PyObject *r = c < 0 ? NULL : c ? tt_py_equal(self, other, tt_eq_{self.name}({values})) : {UNKNOWN}; "

@@ -26,6 +26,7 @@ MYSQL = (
 )
 CLICKHOUSE = ("clickhouse+native", "clickhouse+asynch", "clickhouse+http", "clickhouse", "clickhouses", "clickhousedb")
 MAX_LENGTH = 2083
+WEB_URL = "server/weburl.h"
 
 
 @dataclass(frozen=True)

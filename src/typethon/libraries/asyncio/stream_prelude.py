@@ -1,9 +1,10 @@
 from typethon.libraries.asyncio.prelude import SYNC_HANDLE
-from typethon.middle.natives import native_table
-from typethon.middle.types import BOOL, BYTES, INT, NONE, STR, Type
+from typethon.middle.natives import Signatures, native_table
+from typethon.middle.types import BOOL, BYTES, INT, NONE, STR
 
 H = SYNC_HANDLE
-SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {
+STREAMS_HEADER, LISTEN = "aio/streams.h", "aio/listen.h"
+WIRES: Signatures = {
     "wire_connect": ((H, STR, INT), NONE),
     "wire_is": ((H, INT), BOOL),
     "wire_check": ((H,), NONE),
@@ -19,6 +20,8 @@ SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {
     "wire_abort": ((H,), NONE),
     "wire_host": ((H, BOOL), STR),
     "wire_port": ((H, BOOL), INT),
+}
+LISTENERS: Signatures = {
     "server_listen": ((H, STR, INT, INT, INT), NONE),
     "server_is": ((H, INT), BOOL),
     "server_check": ((H,), NONE),
@@ -30,7 +33,7 @@ SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {
     "server_host": ((H, INT), STR),
     "server_port": ((H, INT), INT),
 }
-NATIVES = native_table(SIGNATURES)
+NATIVES = {**native_table(WIRES, (STREAMS_HEADER,)), **native_table(LISTENERS, (LISTEN,))}
 READER, WRITER, TRANSPORT = "AsyncioStreamReader", "AsyncioStreamWriter", "AsyncioTransport"
 SERVER, SOCKET, PORT = "AsyncioServer", "AsyncioSocket", "AsyncioPort"
 INCOMPLETE, OVERRUN = "AsyncioIncompleteReadError", "AsyncioLimitOverrunError"

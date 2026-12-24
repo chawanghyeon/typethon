@@ -1,14 +1,14 @@
 from dataclasses import dataclass
 
 from typethon.codegen.c_types import ctype
-from typethon.codegen.headers import header
 from typethon.codegen.intrinsics import c_string
 from typethon.libraries.json.crossing import Crossing, Form, Model
 from typethon.libraries.pydantic.dump_specs import definitions
-from typethon.libraries.pydantic.email_tables import EMAIL, NAME_EMAIL, email_definitions
+from typethon.libraries.pydantic.email_tables import EMAIL, EMAIL_CHECK, EMAIL_TEXT, NAME_EMAIL
 from typethon.libraries.pydantic.rewrite import Models
-from typethon.libraries.pydantic.url_types import is_url, rule_of
+from typethon.libraries.pydantic.url_types import WEB_URL, is_url, rule_of
 from typethon.libraries.re.regex_compile import Regex
+from typethon.middle.library import Header, Part
 from typethon.middle.program import Program
 from typethon.middle.types import ClassT
 
@@ -54,9 +54,9 @@ def forms(urls: list[str]) -> dict[str, Form]:
 def crossing_of(prog: Program, found: Models, models: dict[str, Model], emails: bool) -> Crossing:
     urls = [name for name in prog.classes if is_url(ClassT(name))]
 
-    def parts() -> list[str]:
-        address = [header("server/weburl.h")] if urls or emails else []
-        return [*address, *(email_definitions() if emails else []), *definitions(found.specs)]
+    def parts() -> list[Part]:
+        address = [Header(WEB_URL)] if urls or emails else []
+        return [*address, *(map(Header, (EMAIL_TEXT, EMAIL_CHECK)) if emails else ()), *definitions(found.specs)]
 
     needed, picks = bool(urls) or emails, bool(found.specs)
     return Crossing(models, forms(urls), parts, needed, found.drops_defaults, picks, keeps_details(prog))

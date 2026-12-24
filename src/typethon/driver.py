@@ -16,6 +16,7 @@ from typing import TypeVar
 
 from typethon.codegen.emit_program import generate
 from typethon.codegen.extension import extension_source
+from typethon.codegen.headers import CProgram
 from typethon.codegen.stub import stub_source
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
@@ -253,20 +254,22 @@ def checked_mir(source: str, origin: Origin | None = None) -> tuple[list[Body], 
     return build_mir(prog, errors.broken), prog.renames
 
 
-def to_c(source: str, origin: Origin | None = None) -> str:
-    def generated() -> str:
+def named_as_written(made: CProgram, renames: dict[str, str]) -> CProgram:
+    return CProgram(restored_c(made.text, renames), made.link)
+
+
+def to_c(source: str, origin: Origin | None = None) -> CProgram:
+    def generated() -> CProgram:
         prog, bodies = lower(source, origin=origin)
-        return restored_c(generate(prog, bodies, LIBRARIES), prog.renames)
+        return named_as_written(generate(prog, bodies, LIBRARIES), prog.renames)
 
     return deep(generated)
 
 
-def compile_c(code: str, c_path: Path, flags: list[str], out: Path) -> Path:
-    c_path.write_text(code)
+def compile_c(code: CProgram, c_path: Path, flags: list[str], out: Path) -> Path:
+    c_path.write_text(code.text)
     given = shlex.split(os.environ.get("CFLAGS", ""))
-    needs = {"-lsqlite3": "#include <sqlite3.h>", "-lz": "#include <zlib.h>", "-ldl": "#include <dlfcn.h>"}
-    libraries = ["-lm", *(flag for flag, include in needs.items() if include in code)]
-    command = [*c_compiler(), *flags, *given, str(c_path), "-o", str(out), *libraries]
+    command = [*c_compiler(), *flags, *given, str(c_path), "-o", str(out), "-lm", *code.link]
     result = subprocess.run(command, check=False, capture_output=True, text=True)
     if result.returncode != 0:
         raise InternalError(f"the C compiler rejected {c_path}:\n{result.stderr}")
@@ -321,9 +324,9 @@ def module_name(out: Path, name: str | None) -> str:
     return name or parts[0]
 
 
-def extension_code(source: str, name: str, origin: Origin | None = None) -> tuple[str, str]:
+def extension_code(source: str, name: str, origin: Origin | None = None) -> tuple[CProgram, str]:
     prog, bodies = deep(lambda: lower(source, executable=False, origin=module_origin(origin, name)))
-    code = restored_c(deep(lambda: extension_source(prog, bodies, name, LIBRARIES)), prog.renames)
+    code = named_as_written(deep(lambda: extension_source(prog, bodies, name, LIBRARIES)), prog.renames)
     return code, restore(stub_source(prog), prog.renames)
 
 

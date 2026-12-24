@@ -13,7 +13,7 @@ from typethon.codegen.exports import (
     initializer,
     methods,
 )
-from typethon.codegen.headers import EXTENSION, header
+from typethon.codegen.headers import EXTENSION, CProgram, header
 from typethon.codegen.intrinsics import c_string
 from typethon.codegen.module_uses import ModuleUses
 from typethon.codegen.python_calls import (
@@ -329,7 +329,7 @@ class PythonClass:
                 *(wrapper(f, self.bodies[f.name], self.uses) for f in [*self.getters, *self.calls]),
                 *self.slots.wrappers,
                 *map(getter_function, self.getters),
-                *self.slots.functions,
+                *self.slots.functions.values(),
                 f"static PyMethodDef tt_py_methods_{m}[] = {{{' '.join(self.rows())} {{NULL, NULL, 0, NULL}}}};",
                 f"static PyGetSetDef tt_py_fields_{m}[] = {{{' '.join(rows)} {{NULL, NULL, NULL, NULL, NULL}}}};",
                 f"static void tt_py_dealloc_{m}(PyObject *self) {{ "
@@ -341,7 +341,7 @@ class PythonClass:
         )
 
 
-def extension_source(prog: Program, bodies: list[Body], name: str, libraries: Libraries) -> str:
+def extension_source(prog: Program, bodies: list[Body], name: str, libraries: Libraries) -> CProgram:
     funcs = exported(prog)
     by_name, uses = {body.name: body for body in bodies}, ModuleUses(prog, bodies)
     crossing = Crossing(prog, funcs)
@@ -360,4 +360,5 @@ def extension_source(prog: Program, bodies: list[Body], name: str, libraries: Li
         glue.append(PythonClass(prog, t, by_name, uses).source())
     glue += [line for c in crossing.thrown.values() for line in raised_class(c, by_name, uses)]
     glue.append(module_init(name, prog, funcs, crossing))
-    return PRELUDE + generate(prog, bodies, libraries, glue)
+    made = generate(prog, bodies, libraries, glue)
+    return CProgram(PRELUDE + made.text, made.link)

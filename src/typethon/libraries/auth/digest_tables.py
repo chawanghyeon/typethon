@@ -2,13 +2,6 @@ import math
 from collections.abc import Iterable
 from functools import cache
 
-from typethon.codegen.headers import header
-from typethon.libraries.filesystem.library import GZIP
-from typethon.middle.library import Emitted, Support
-
-PREFIX = "tt_digest_"
-GZIP_PREFIX = "tt_gzip_"
-GZIP_LIVE = "tt_gzip_live("
 ROUND_PRIMES = 80
 IV_PRIMES = 8
 SHA256_ROUNDS = 64
@@ -57,13 +50,3 @@ def tables() -> tuple[str, ...]:
         array("tt_sha384_iv", (fraction(p, 2, 64) for p in second), 64),
         array("tt_md5_t", sines, 32),
     )
-
-
-def digest_support(emitted: Emitted) -> Support:
-    return Support([*tables(), header("crypto/digest.h")] if emitted.served or PREFIX in emitted.text else [])
-
-
-def gzip_support(emitted: Emitted) -> Support:
-    if GZIP_PREFIX not in emitted.text:
-        return Support()
-    return Support([header(GZIP), *([header("system/gzip_stream.h")] if GZIP_LIVE in emitted.text else [])])

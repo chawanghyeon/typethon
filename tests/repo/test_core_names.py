@@ -24,8 +24,7 @@ def named_by(library: Library) -> Iterator[str]:
     yield from (library.errors.bases if library.errors is not None else ())
     yield from (library.runner, *library.main_calls, *(library.wrapper_mark or ()))
     yield from (path for path in (*library.functions, *library.derived, *library.constants) if "." in path)
-    yield from (*library.headers, *(need.header for need in library.needs))
-    yield from (header for found in library.natives.values() for native in found for header in native.includes)
+    yield from (h.file for h in library.headers)
 
 
 def library_words() -> set[str]:

@@ -45,7 +45,8 @@ file of each error. A web program of several files is a folder `tests/web/NAME/`
   `tests/suites/` the folders of programs, the benchmarks and the random programs, and `tests/repo/` the repository's own
   rules. `tests/support/native.py` (building and running a program natively and under CPython),
   `tests/support/web_client.py` (starting servers and sending them requests),
-  `tests/support/http_harness.py` (the HTTP server of the runtime over a small C application), `tests/fuzz/` and
+  `tests/support/http_harness.py` (the HTTP server of the runtime over a small C application),
+  `tests/support/runtime_c.py` (the names each file of `runtime/` defines), `tests/fuzz/` and
   `tests/conftest.py` are the only helpers.
 - `tests/compiler/test_one_pass.py`: each stage runs once for every program of `tests/ui`, apart from one with a web app
   and one for which `middle/modes.py` learns a function that lends a part of a module value.
@@ -83,7 +84,10 @@ expects.
 `tests/support/compare.py COMMIT` compiles every program of `tests/run`, `tests/ui`, `tests/web` and `bench` to C with the
 compiler of that commit and with the one of the work tree, prints the lines that only one of them writes, and the CPU time
 of each: a change of structure leaves no line. The order of lines is not compared, because moving a stage reorders
-definitions. `tests/repo/test_unused.py` fails on a function, class, constant, method or field that nothing names.
+definitions. `tests/repo/test_unused.py` fails on a function, class, constant, method or field that nothing names,
+and `tests/repo/test_unused_runtime.py` on a function or macro of `runtime/` that neither the compiler nor the runtime
+reaches. `tests/repo/test_declared_headers.py` fails when the compiler decides by a C name in a text, when no library lists
+a header, and when a header or a native uses a name of a header that its `needs` or `includes` do not lead to.
 
 The program tests build with AddressSanitizer, UBSan and an allocation counter that fails the run if any block is
 still allocated at exit. `tests/fuzz` generates random programs over ints, strings, lists, dicts, a class and a class with a subclass,

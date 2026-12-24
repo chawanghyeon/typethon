@@ -1,8 +1,8 @@
 from collections.abc import Sequence
 
-from typethon.codegen.headers import header
 from typethon.codegen.unicode import ranges
 from typethon.libraries.re.regex_compile import Regex
+from typethon.middle.library import Header, Part
 
 REGEX = "text/regex.h"
 UNICODE_TABLES = "tt_re_unicode_tables"
@@ -35,5 +35,5 @@ def reads_unicode(regexes: Sequence[Regex]) -> bool:
     return any(r.unicode for r in regexes)
 
 
-def matcher(name: str, tables: bool) -> list[str]:
-    return [header(REGEX), *([unicode_definition(name)] if tables else [])]
+def matcher(name: str, tables: bool) -> list[Part]:
+    return [Header(REGEX), *([unicode_definition(name)] if tables else [])]

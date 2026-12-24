@@ -239,11 +239,6 @@ static void tt_cookies_add(const char *p, int64_t n, tt_pairs *out) {
     }
 }
 
-static void tt_cookies_parse(const char *p, int64_t n, tt_pairs *out) {
-    tt_cookies_add(p, n, out);
-    tt_pairs_last(out);
-}
-
 static bool tt_http_token(const char *p, int64_t n) {
     if (n == 0) return false;
     for (int64_t i = 0; i < n; i++) {

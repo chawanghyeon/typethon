@@ -1,10 +1,10 @@
-from typethon.libraries.signal.forms import MODULE, NATIVES, lower_signals
-from typethon.middle.library import Library, NeededHeader, Phase, Stage
+from typethon.libraries.signal.forms import MODULE, NATIVES, SIGNALS, lower_signals
+from typethon.middle.library import Header, Library, Phase, Stage
 
 LIBRARY = Library(
     MODULE,
     NATIVES,
-    needs=(NeededHeader("system/signals.h", ("tt_signal_",), on_loop=False),),
+    headers=(Header(SIGNALS),),
     stages=(Stage(Phase.DECORATED, lambda tree, given: lower_signals(tree, given.errors)),),
     packages=(MODULE,),
 )

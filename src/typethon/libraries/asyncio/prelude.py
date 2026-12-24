@@ -3,6 +3,7 @@ import re
 from typethon.middle.natives import native_table
 from typethon.middle.types import BOOL, FLOAT, INT, NONE, CoroT, Prim, Type
 
+SYNC = "aio/sync.h"
 SYNC_HANDLE = Prim("sync")
 SYNC_NODE = Prim("syncnode")
 PREFIX = "Asyncio"
@@ -34,7 +35,7 @@ SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {
     "limit_forever": ((H,), NONE),
     "limit_end": ((H,), BOOL),
 }
-NATIVES = native_table(SIGNATURES)
+NATIVES = native_table(SIGNATURES, (SYNC,))
 PUSH, POP = "sync_push", "sync_pop"
 NAMES = (
     "AsyncioT",

@@ -12,9 +12,11 @@ from support.reached import reached
 from typethon import driver
 from typethon.codegen.emit_func import Literals
 from typethon.codegen.emit_program import runtime
-from typethon.codegen.headers import header
+from typethon.codegen.headers import CProgram, Included, header
 from typethon.codegen.unicode import definitions
 from typethon.diagnostics.errors import CompileError
+from typethon.libraries.registry import LIBRARIES
+from typethon.middle.library import Part
 from typethon.resolve.project import Origin
 
 ROOT = Path(__file__).parents[2]
@@ -28,7 +30,7 @@ PANIC = {0: 0, 1: 101}
 RUN_SETTINGS = ("PYTHONHASHSEED", "TZ", "LANG", "LC_ALL", "LC_CTYPE", "COLUMNS")
 RELEASED = driver.executable_flags(sanitize=False, count_allocs=False)
 SANITIZED = [*driver.executable_flags(sanitize=True, count_allocs=True), "-O0"]
-UNBUILT: dict[Path, tuple[str, str]] = {}
+UNBUILT: dict[Path, tuple[CProgram, str]] = {}
 GUARD = '\n\nif __name__ == "__main__":\n    main()\n'
 
 
@@ -129,19 +131,25 @@ def settings() -> list[str | None]:
     return [os.environ.get(name) for name in RUN_SETTINGS]
 
 
+def built_from(code: CProgram) -> tuple[str, tuple[str, ...]]:
+    return reached(code.text), tuple(code.link)
+
+
 def run_built(
-    code: str, flags: list[str], exe: Path, given: list[list[str]], source: str = ""
+    code: CProgram, flags: list[str], exe: Path, given: list[list[str]], source: str = ""
 ) -> list[subprocess.CompletedProcess[str]]:
     def run() -> list[subprocess.CompletedProcess[str]]:
         driver.compile_c(code, exe.with_suffix(".c"), flags, exe)
         return [run_binary(exe, *args) for args in given]
 
     return cache.observed(
-        "run", (cache.toolchain(), reached(code), flags, exe.name, given, settings(), cache.surroundings(source)), run
+        "run",
+        (cache.toolchain(), built_from(code), flags, exe.name, given, settings(), cache.surroundings(source)),
+        run,
     )
 
 
-def run_c(code: str, exe: Path) -> str:
+def run_c(code: CProgram, exe: Path) -> str:
     (done,) = run_built(code, SANITIZED, exe, [[]])
     return clean_output(done)
 
@@ -155,7 +163,7 @@ def named_files(source: str, origin: Origin | None) -> str:
     return cache.digest(origin.name, origin.label, str(origin.prefix), cache.digest_files(found, origin.root))
 
 
-def program_c(source: str, origin: Origin | None = None) -> str:
+def program_c(source: str, origin: Origin | None = None) -> CProgram:
     parts = (cache.compiler(), source, named_files(source, origin))
     return cache.computed("program", parts, lambda: driver.to_c(source, origin))
 
@@ -164,7 +172,7 @@ def program_name(name: str, sanitize: bool) -> str:
     return name if sanitize else f"{name}-release"
 
 
-def link_c(code: str, flags: list[str], exe: Path) -> Path:
+def link_c(code: CProgram, flags: list[str], exe: Path) -> Path:
     parts = (cache.toolchain(), code, flags)
     cache.linked("exe", parts, exe, lambda: driver.compile_c(code, exe.with_suffix(".c"), flags, exe))
     return exe
@@ -218,7 +226,7 @@ def build_extension(source: str, workdir: Path, name: str = "mod", origin: Origi
     parts = (cache.compiler(), source, name, named_files(source, origin))
     code, stub = cache.computed("module", parts, lambda: driver.extension_code(source, name, origin))
     c_path, stub_path, _ = driver.extension_paths(out)
-    c_path.write_text(code)
+    c_path.write_text(code.text)
     stub_path.write_text(stub)
     UNBUILT[out] = code, source
     return out
@@ -238,11 +246,10 @@ def run_importing(caller: str, path: Path) -> subprocess.CompletedProcess[str]:
             [sys.executable, "-"], input=caller, env=env, check=False, capture_output=True, text=True, timeout=TIMEOUT
         )
 
-    waiting = sorted((out.name, reached(code)) for out, (code, _) in UNBUILT.items() if out.is_relative_to(path))
+    waiting = sorted((out.name, *built_from(code)) for out, (code, _) in UNBUILT.items() if out.is_relative_to(path))
     held = cache.digest(waiting, cache.digest_files((p for p in path.rglob("*") if p.suffix != ".c"), path))
-    around = cache.surroundings(
-        "".join([caller, *(p.read_text() for p in path.rglob("*.py")), *(s for _, s in UNBUILT.values())])
-    )
+    texts = [caller, *(p.read_text() for p in path.rglob("*.py")), *(source for _, source in UNBUILT.values())]
+    around = cache.surroundings("".join(texts))
     parts = (cache.host(), cache.toolchain(), driver.extension_flags(), caller, held, settings(), around)
     return cache.observed("module_run", parts, run)
 
@@ -285,8 +292,11 @@ def both(tmp_path: Path, module: str, caller: str) -> tuple[str, str]:
 
 
 def generated_c(path: Path) -> str:
-    return program_c(path.read_text()).replace(header("system/file.h"), "")
+    return program_c(path.read_text()).text.replace(header("system/file.h"), "")
 
 
-def harness_c(parts: list[str], uses: set[str]) -> str:
-    return "\n".join([Literals().definition(), *runtime(), *definitions({"isspace", *uses}), *parts])
+def harness_c(parts: list[Part], uses: set[str]) -> CProgram:
+    included = Included(lambda name: name)
+    texts = included.texts(map(LIBRARIES.listed, parts))
+    code = "\n".join([Literals().definition(), *runtime(), *definitions({"isspace", *uses}), *texts])
+    return CProgram(code, included.link())

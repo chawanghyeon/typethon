@@ -26,7 +26,8 @@ def emitted(name: str) -> tuple[str, list[str], float]:
 
     begun, path = time.process_time(), ROOT / name
     try:
-        text = driver.to_c(path.read_text(), script(path))
+        made = driver.to_c(path.read_text(), script(path))
+        text = made if isinstance(made, str) else made.text
     except CompileError as e:
         text = str(e)
     return name, sorted(set(text.splitlines())), time.process_time() - begun

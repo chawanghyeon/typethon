@@ -1,5 +1,5 @@
 from typethon.codegen.c_types import ctype, live_entry, mangle, passed, variants
-from typethon.codegen.headers import header
+from typethon.libraries.sqlite3.prelude import SQLITE
 from typethon.middle.library import CText, DerivedCall, ErrorNumber
 from typethon.middle.types import (
     BOOL,
@@ -39,9 +39,9 @@ ITEMS: dict[Type, str] = {
 }
 
 
-def runtime(number: ErrorNumber) -> list[str]:
+def error_numbers(number: ErrorNumber) -> list[str]:
     defines = [f"#define TT_SQ_{name.upper()} {number(name)}" for name in NATIVE_ERRORS]
-    return ["\n".join(defines), header("system/sqlite.h")]
+    return ["\n".join(defines)]
 
 
 def kinds(t: Type) -> int:
@@ -140,20 +140,20 @@ def pack_function(t: Type, many: bool) -> str:
 
 def pack(call: DerivedCall) -> CText:
     (t,) = call.types
-    return CText(f"tt_sq_pack_{mangle(t)}({call.args[0]}, {call.line})", (pack_function(t, False),))
+    return CText(f"tt_sq_pack_{mangle(t)}({call.args[0]}, {call.line})", (pack_function(t, False),), (SQLITE,))
 
 
 def packs(call: DerivedCall) -> CText:
     (t,) = call.types
-    return CText(f"tt_sq_packs_{mangle(t)}({call.args[0]}, {call.line})", (pack_function(t, True),))
+    return CText(f"tt_sq_packs_{mangle(t)}({call.args[0]}, {call.line})", (pack_function(t, True),), (SQLITE,))
 
 
 def one(call: DerivedCall) -> CText:
     text = f"tt_sq_one_{mangle(call.result)}(&({call.args[0]})->f_h, {call.line})"
-    return CText(text, tuple(fetch_functions(call.result)))
+    return CText(text, tuple(fetch_functions(call.result)), (SQLITE,))
 
 
 def many(call: DerivedCall) -> CText:
     size = call.args[1] if len(call.args) > 1 else "0"
     text = f"tt_sq_many_{mangle(call.result)}(&({call.args[0]})->f_h, {size}, {call.line})"
-    return CText(text, tuple(fetch_functions(call.result)))
+    return CText(text, tuple(fetch_functions(call.result)), (SQLITE,))

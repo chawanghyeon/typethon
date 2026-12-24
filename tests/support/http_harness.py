@@ -9,8 +9,9 @@ from typing import Self
 
 from support.native import SANITIZED, harness_c, link_c
 
-from typethon.codegen.headers import ASYNC, header
+from typethon.codegen.headers import ASYNC, CProgram, header
 from typethon.libraries.fastapi.library import HTTP
+from typethon.middle.library import Header
 
 APP = r"""
 typedef struct {
@@ -161,7 +162,10 @@ static void parsed_reply(tt_request *r, tt_response *w, bool cookies) {
     tt_pairs ps = {0};
     tt_str v;
     if (!cookies) tt_query_parse(r->query.ptr, r->query.len, &ps);
-    else if (tt_request_header(r, "cookie", &v)) tt_cookies_parse(v.ptr, v.len, &ps);
+    else if (tt_request_header(r, "cookie", &v)) {
+        tt_cookies_add(v.ptr, v.len, &ps);
+        tt_pairs_last(&ps);
+    }
     pairs_reply(w, &ps);
 }
 
@@ -403,8 +407,8 @@ class Running:
         return self.finish()
 
 
-def harness_source() -> str:
-    return harness_c([*(header(name) for name in (*ASYNC, *HTTP)), APP], {"repr"})
+def harness_source() -> CProgram:
+    return harness_c([*map(header, ASYNC), *map(Header, HTTP), APP], {"repr"})
 
 
 def build_harness(work: Path) -> Path:

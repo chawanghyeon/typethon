@@ -5,7 +5,6 @@ from dataclasses import dataclass, field
 
 from typethon.codegen.c_types import c_function, c_name, ctype, drop, live_entry, mangle, prototype, variants, zero
 from typethon.codegen.enums import int_table, value_table
-from typethon.codegen.headers import header
 from typethon.codegen.intrinsics import c_string, constant, number_constant
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at
@@ -36,6 +35,7 @@ from typethon.libraries.json.names import (
 from typethon.libraries.json.stages import Stages, staged
 from typethon.libraries.re.matcher import UNICODE_TABLES, code_table, unicode_definition
 from typethon.libraries.re.regex_compile import compile_regex
+from typethon.middle.library import Header, Part
 from typethon.middle.program import Enumeration
 from typethon.middle.types import (
     BOOL,
@@ -86,7 +86,8 @@ KINDS: dict[type, str] = {
     DynT: "open",
     EnumT: "enum",
 }
-PRELUDES: dict[Type, str] = {BYTES: "json/bytes_json.h"}
+BYTES_JSON = "json/bytes_json.h"
+PRELUDES: dict[Type, str] = {BYTES: BYTES_JSON}
 RAW = JSONV
 EXTRAS = DictT(STR, RAW)
 EXTRA_FIELD = "model_extra"
@@ -931,7 +932,7 @@ class Codec:
         return f'{decl} return tt_v_check_items(&c, {count}, "{what}", node, e, loc);'
 
 
-def json_functions(types: Iterable[Type], models: Mapping[str, Model], options: Options | None = None) -> list[str]:
+def json_functions(types: Iterable[Type], models: Mapping[str, Model], options: Options | None = None) -> list[Part]:
     options = options or Options()
     codec = Codec(models, options)
     for t in types:
@@ -940,5 +941,5 @@ def json_functions(types: Iterable[Type], models: Mapping[str, Model], options: 
         codec.require(t, c)
     codec.defs += [codec.subset(name, t, names) for name, t, names in options.subsets]
     defs = list(dict.fromkeys(codec.defs))
-    preludes = [header(name) for name in codec.preludes]
-    return [*([unicode_definition()] if codec.uses_unicode else []), *preludes, *map(prototype, defs), *defs]
+    categories = [unicode_definition()] if codec.uses_unicode else []
+    return [*categories, *map(Header, codec.preludes), *map(prototype, defs), *defs]

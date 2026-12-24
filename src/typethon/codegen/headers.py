@@ -1,7 +1,10 @@
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from functools import cache
 from importlib.resources import files
 from string import Template
+
+from typethon.middle.library import ErrorNumber, Header, Part
 
 RUNTIME = (
     "core/core.h",
@@ -27,8 +30,34 @@ TEMPLATES = ("objects/list.h", "objects/set.h")
 SECTION = "//// "
 
 
+@dataclass(frozen=True)
+class CProgram:
+    text: str
+    link: tuple[str, ...] = ()
+
+
 def header(name: str) -> str:
     return files("typethon").joinpath("runtime", name).read_text()
+
+
+class Included:
+    def __init__(self, number: ErrorNumber) -> None:
+        self.number = number
+        self.placed: dict[str, Header] = {}
+
+    def texts(self, parts: Iterable[Part]) -> list[str]:
+        return [text for part in parts for text in self.texts_of(part)]
+
+    def texts_of(self, part: Part) -> list[str]:
+        if isinstance(part, str):
+            return [part]
+        if part.file in self.placed:
+            return []
+        self.placed[part.file] = part
+        return [*part.before(self.number), header(part.file)]
+
+    def link(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(flag for part in self.placed.values() for flag in part.link))
 
 
 @cache

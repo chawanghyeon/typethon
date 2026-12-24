@@ -9,6 +9,7 @@ from typethon.libraries.pydantic.url_types import (
     CONSTRAINTS,
     DERIVED,
     NAMES,
+    WEB_URL,
     UrlRule,
     base_of,
     derived_name,
@@ -22,9 +23,9 @@ from typethon.syntax.walk import Transformer, walk
 
 MODULES = ("pydantic", "pydantic.networks")
 NATIVES = {
-    "url_new": (Native((STR, STR), STR, "tt_url_new"),),
-    "url_part": (Native((STR, STR, INT), STR, "tt_url_part"),),
-    "url_has": (Native((STR, STR, INT), BOOL, "tt_url_has"),),
+    "url_new": (Native((STR, STR), STR, "tt_url_new", (WEB_URL,)),),
+    "url_part": (Native((STR, STR, INT), STR, "tt_url_part", (WEB_URL,)),),
+    "url_has": (Native((STR, STR, INT), BOOL, "tt_url_has", (WEB_URL,)),),
 }
 CHECKED = """
 def ttw__url_checked(spec: str, url: str) -> str:

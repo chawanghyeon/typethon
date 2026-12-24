@@ -199,8 +199,7 @@ def generated(tree: ast.Module, tables: dict[str, Table], anchor: ast.stmt) -> N
 
 def lower_sqlmodel(tree: ast.Module, errors: Diagnostics) -> None:
     found = sqlmodel_imports(tree, errors)
-    errors.settle(tree)
-    found = [node for node in found if node in tree.body]
+    found = errors.settled(tree, found)
     if not found:
         return
     anchor = found[0]

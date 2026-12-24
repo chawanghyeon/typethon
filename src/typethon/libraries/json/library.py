@@ -1,8 +1,10 @@
 from typethon.libraries.json.any_values import CONVERSIONS, dumps, loads
 from typethon.libraries.json.calls import DEFAULT, VALUE, dumped, loaded, value_of, with_default
+from typethon.libraries.json.codec import BYTES_JSON
 from typethon.libraries.json.forms import ANY, lower_json
-from typethon.libraries.json.support import support
-from typethon.middle.library import Derived, Library, Phase, Stage
+from typethon.libraries.json.support import DETAILS, JSON, MODELS, VALIDATE, support
+from typethon.libraries.re.matcher import REGEX
+from typethon.middle.library import Derived, Header, Library, Phase, Stage
 from typethon.middle.natives import Native
 from typethon.middle.types import BOOL, INT, STR, Type
 
@@ -27,13 +29,22 @@ READS: dict[str, tuple[tuple[Type, ...], Type]] = {
 
 LIBRARY = Library(
     "json",
-    natives={f"json_{name}": (Native(params, ret, f"tt_web_{name}"),) for name, (params, ret) in READS.items()},
+    natives={
+        f"json_{name}": (Native(params, ret, f"tt_web_{name}", (MODELS,)),) for name, (params, ret) in READS.items()
+    },
     derived={
         **{name: Derived(emit, runs=True) for name, emit in CONVERSIONS.items()},
         "model_dumps": Derived(dumps, dumped, runs=True),
         "model_loads": Derived(loads, loaded, runs=True),
     },
     support=support,
+    headers=(
+        Header(JSON, late=True),
+        Header(VALIDATE, needs=(JSON, REGEX), late=True),
+        Header(MODELS, needs=(VALIDATE,), late=True),
+        Header(DETAILS, needs=(MODELS,), late=True),
+        Header(BYTES_JSON, needs=(MODELS,), late=True),
+    ),
     rewritten={"json": ()},
     functions={VALUE: value_of, DEFAULT: with_default},
     stages=(Stage(Phase.MODELS, lambda tree, given: lower_json(tree, given.errors, ANY in given.needs)),),

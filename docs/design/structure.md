@@ -329,7 +329,7 @@ C1 to C4 run together. C5 to C8 follow in this order, C6 after B8 and B10, which
 | C5 union and number conversions out of `WebSite` | `typeck/dispatch.py`, `codegen/web.py`, `codegen/models.py` | `HELD` | same C | done; `codegen/unions.py` |
 | C6 `FnCtxt`, `Entries`, `Site` and the five low modules, over today's `Checker` | `typeck/context.py`, `callee.py`, `narrow.py`, `places.py` | about 70 declarations | same C, `lint-imports` | done with F1: `typeck/state.py` holds `FnCtxt` and `Entries`, `typeck/native_calls.py` the `Site` a library's check gets |
 | C7 `Library`, `Hooks`, `registry()`, `expand/run.py`; today's calls become entries in their present order; repository tests read headers and modules from the registry | `middle/library.py`, `libraries/__init__.py`, `driver.py`, `tests/repo/test_layout.py`, `tests/repo/test_duplicates.py` | the order by hand | same C | done, in `driver.expand` without `expand/run.py`: `Library.stages`, `finish` and `serves` replace the calls by hand, in the nine phases of `Phase`; the order is below |
-| C8 `@native` and `@opaque`; headers and link flags by declaration; first users `digest`, `passwords`, `signal` | `typeck/native_calls.py`, `codegen/natives.py`, `codegen/headers.py`, `link.py` | text searches for prefixes, `codegen/digest.py`, `password.py` | same C, header order as a set | todo |
+| C8 `@native` and `@opaque`; headers and link flags by declaration; first users `digest`, `passwords`, `signal` | `typeck/native_calls.py`, `codegen/natives.py`, `codegen/headers.py`, `link.py` | text searches for prefixes, `codegen/digest.py`, `password.py` | same C, header order as a set | headers and link flags done, as data: `Library.headers` lists each `Header` with its needs and flags, a native, a type and a `CText` name the files they need, and `tests/repo/test_declared_headers.py` refuses a search for a C name and a header whose `needs` leave out one whose names it uses; `@native` and `@opaque` in typethon source are todo |
 | C9 the MIR builder as state and functions | `mir/build*.py` | seven chained classes, 23 abstract methods | same C | done; `mir/build_state.py` holds the state |
 
 The order C7 found, each read from what a stage looks for and writes:
@@ -410,7 +410,8 @@ E11 waits for question 1, since `lending` stays until lenders of module values h
 - **Declarations without logic:** `typeck/context.py`, `BuildContext`, 26 mixins, seven chained builder classes.
 - **Second answers:** copies of import tables (`asname` is read in 21 files), scope analysis (11), argument binding (10) and annotation reading (2).
 - **Dead code:** `loop_ref`, `Signature.packed`, `NATIVE_VALUES`, `MARKER`, the `URLLIB_` names, `VIEWS`, six unused abstract methods, `tt_timeout`
-  and its helpers, `tt_loop_stop`, `tt_loop_signal`, `tt_block_on_thread`, `tt_dec_copy_abs`, `tt_dec_copy_negate`, the `TT_HAS_FD_FORGET` branch.
+  and its helpers, `tt_loop_stop`, `tt_loop_signal`, `tt_block_on_thread`, `tt_dec_copy_abs`, `tt_dec_copy_negate`, the `TT_HAS_FD_FORGET` branch,
+  `TT_LIST_INDEX`, `tt_cookies_parse`, `tt_dt_put_text`.
 - **After question 4:** `stdlib/asyncio/shared_locals.py` (822 lines).
 
 No test is dropped. A program the rules forbid becomes a run case with its edit and a ui case with its error, and the PR lists both.
@@ -427,7 +428,7 @@ The new tests go in `tests/repo` unless a folder is named. Each starts as a coun
 | no library name in the core | words come from each `Library`: modules, exported names, opaque types, C prefixes; none occurs in `typeck`, `mir`, `codegen` or `middle`. Ordinary words count only as whole strings and imports. `lint-imports` forbids the core to import `libraries` |
 | one folder, one library | for each library: the registry without it loads, a program that imports it is refused, and one small program generates C, which needs no C compiler; a static check finds each C name and import that `needs` does not list |
 | no duplicate code | `tests/repo/test_duplicates.py` as today, and one owner each for `asname`, `Annotated`, stored names and argument binding |
-| no unused code | each top-level name, method and runtime function is used in `src`, with hook and table names read from the tables |
+| no unused code | each top-level name, method and runtime function is used in `src`, with hook and table names read from the tables: `test_unused` and `test_unused_runtime` |
 | a rejection has its edit | each contract code has a `.fixed` file; `--fix` twice equals once |
 | state and functions | no abstract method and no inherited class in `typeck` and `mir`, except data classes |
 | tasks, edits per 100 lines | the grading script; not a repository test; results in section 10 |

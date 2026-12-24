@@ -185,8 +185,6 @@ typedef struct {
     int64_t year, month, day, hour, minute, second, us, aware, off, fold, zone;
 } tt_dt_parts;
 
-static void tt_dt_put_text(tt_str *r, tt_text *text) { *r = tt_text_str(text); }
-
 static void tt_dt_pad(int64_t v, int width, char fill) {
     char b[24];
     int k = snprintf(b, sizeof b, "%lld", (long long)v);

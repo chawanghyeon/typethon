@@ -1,7 +1,6 @@
 from dataclasses import replace
 
 from typethon.codegen.c_types import c_function, ctype, mangle, raised_test, zero
-from typethon.codegen.headers import header
 from typethon.codegen.intrinsics import c_string
 from typethon.libraries.json.codec import Options, dropped, json_functions, read_into
 from typethon.libraries.json.crossing import (
@@ -19,7 +18,7 @@ from typethon.libraries.json.crossing import (
 from typethon.libraries.json.names import label, model_loader, writer
 from typethon.libraries.json.stages import Stages
 from typethon.libraries.re.matcher import REGEX
-from typethon.middle.library import Emitted, Support
+from typethon.middle.library import Emitted, Header, Part, Support
 from typethon.middle.program import Program
 from typethon.middle.types import JSON_VALUE, JSONV, ClassT, Type
 
@@ -189,9 +188,9 @@ def loads(t: Type, title: str) -> str:
     )
 
 
-def json_prelude(detailed: bool) -> list[str]:
+def json_prelude(detailed: bool) -> list[Part]:
     defined = [f'#define TT_PYDANTIC "{pydantic_version()}"', *(["#define TT_ERROR_DETAILS 1"] if detailed else [])]
-    return [*defined, header(JSON), header(REGEX), header(VALIDATE)]
+    return [*defined, Header(JSON), Header(REGEX), Header(VALIDATE)]
 
 
 def titled(t: Type, prog: Program, models: dict[str, Model]) -> str:
@@ -212,7 +211,7 @@ def gathered(uses: list[JsonUse]) -> JsonUse:
     )
 
 
-def crossed(emitted: Emitted, held: Crossing, use: JsonUse) -> list[str]:
+def crossed(emitted: Emitted, held: Crossing, use: JsonUse) -> list[Part]:
     prog, models = emitted.prog, known_models(emitted.prog, held.models)
     options, defs = hooks(emitted, held.models)
     options = replace(
@@ -224,8 +223,8 @@ def crossed(emitted: Emitted, held: Crossing, use: JsonUse) -> list[str]:
         forms=held.forms,
     )
     glue = [dumps(t, held.picks) for t in use.dumped] + [loads(t, titled(t, prog, models)) for t in use.loaded]
-    details = [header(DETAILS)] if held.detailed else []
-    helpers = [header(MODELS), *details, *held.parts(), rejected(prog), *defs]
+    details = [Header(DETAILS)] if held.detailed else []
+    helpers = [Header(MODELS), *details, *held.parts(), rejected(prog), *defs]
     return [*json_prelude(held.detailed), *helpers, *json_functions([*use.written, *use.read], models, options), *glue]
 
 

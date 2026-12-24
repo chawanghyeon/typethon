@@ -1,10 +1,9 @@
 import re
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
 
 from typethon.codegen.headers import instantiate
-from typethon.middle.program import LAMBDA, LOCALS, SUPER, DerivedFn, Func, Program
+from typethon.middle.program import LAMBDA, LOCALS, SUPER, Func, Program
 from typethon.middle.special import method_of, reaches_itself, runs_user_code
 from typethon.middle.types import (
     BOOL,
@@ -43,7 +42,6 @@ from typethon.middle.types import (
     dict_fields,
     embedded,
     hashable,
-    held_function,
     is_copy,
     is_record,
     library_number,
@@ -55,11 +53,7 @@ from typethon.middle.types import (
     variant_fields,
     without_none,
 )
-from typethon.mir.body import (
-    Body,
-    Call,
-    LocalDecl,
-)
+from typethon.mir.body import LocalDecl
 
 C_PRIMS = {INT: "int64_t", FLOAT: "double", BOOL: "bool"}
 HashedT = TupleT | VarTupleT | FrozenSetT | UnionT | OpaqueT | ClassT
@@ -555,53 +549,6 @@ def order_functions(t: ListT | TupleT) -> list[str]:
 
 def compare_head(t: Type) -> str:
     return f"static bool tt_cmp_{mangle(t)}({ctype(t)} *a, {ctype(t)} *b, tt_op op)"
-
-
-def contained(t: Type) -> list[Type]:
-    if isinstance(t, DictT):
-        return list(dict_fields(t).values())
-    return [ListT(t.elem)] if isinstance(t, SetT | VarTupleT) else components(held_function(t))
-
-
-@dataclass
-class Containers:
-    lists: list[ListT]
-    dicts: list[DictT]
-    sets: list[SetT]
-    opts: list[OptT]
-    tuples: list[TupleT]
-    unions: list[UnionT]
-    fns: list[BoxFnT]
-    records: list[OpaqueT]
-
-
-def collect_containers(prog: Program, bodies: list[Body]) -> Containers:
-    seen: dict[Type, None] = {}
-
-    def add(t: Type) -> None:
-        if t in seen:
-            return
-        if isinstance(t, FrozenSetT):
-            add(SetT(t.elem))
-        for inner in contained(t):
-            add(inner)
-        seen[t] = None
-
-    fields = [t for c in prog.classes.values() for t in c.fields.values()]
-    ends = [block.terminator for body in bodies for block in body.blocks]
-    named = [t for end in ends if isinstance(end, Call) and isinstance(end.callee, DerivedFn) for t in end.callee.types]
-    for t in [*fields, *(decl.ty for body in bodies for decl in body.locals), *named]:
-        add(t)
-    return Containers(
-        [t for t in seen if isinstance(t, ListT)],
-        [t for t in seen if isinstance(t, DictT)],
-        [t for t in seen if isinstance(t, SetT)],
-        [t for t in seen if isinstance(t, OptT)],
-        [t for t in seen if isinstance(t, TupleT)],
-        [t for t in seen if isinstance(t, UnionT)],
-        [t for t in seen if isinstance(t, BoxFnT)],
-        [t for t in seen if is_record(t)],
-    )
 
 
 def duplicate(t: Type, item: str) -> str:

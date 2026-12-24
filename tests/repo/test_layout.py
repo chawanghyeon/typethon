@@ -249,7 +249,8 @@ def test_no_failed_str_holds_a_null_pointer(path: Path) -> None:
 
 
 def test_no_generated_str_holds_a_null_pointer() -> None:
-    assert "return (tt_str){0}" not in driver.to_c(FAILING_STRS + '\n\nif __name__ == "__main__":\n    main()\n')
+    program = driver.to_c(FAILING_STRS + '\n\nif __name__ == "__main__":\n    main()\n')
+    assert "return (tt_str){0}" not in program.text
 
 
 LOCALE_CLASS = re.compile(r"\bis(?:alnum|alpha|digit|lower|space|upper|xdigit)\b|\bto(?:lower|upper)\b|ctype\.h")

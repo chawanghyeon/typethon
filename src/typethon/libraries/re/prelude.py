@@ -1,17 +1,18 @@
 from typethon.middle.natives import Native
 from typethon.middle.types import BYTES, INT, STR, ListT
 
+RE_MODULE, RE_RUN_TIME, REGEX_BUILD = "text/re_module.h", "text/re_run_time.h", "text/regex_build.h"
 NATIVES = {
-    "rx_scan": (Native((INT, STR, INT, INT, INT, INT), ListT(INT), "tt_rx_scan"),),
-    "rx_info": (Native((INT, INT), INT, "tt_rx_info"),),
-    "rx_text": (Native((INT, INT, INT), STR, "tt_rx_text"),),
-    "rx_group": (Native((INT, STR), INT, "tt_rx_group"),),
-    "rx_compile": (Native((STR, INT), BYTES, "tt_rx_compile"),),
-    "rx_problem": (Native((BYTES,), STR, "tt_rx_problem"),),
-    "rx_place": (Native((BYTES,), INT, "tt_rx_place"),),
-    "rx_run_made": (Native((BYTES, STR, INT, INT, INT, INT), ListT(INT), "tt_rx_run_made"),),
-    "rx_made_info": (Native((BYTES, INT), INT, "tt_rx_made_info"),),
-    "rx_made_text": (Native((BYTES, INT), STR, "tt_rx_made_text"),),
+    "rx_scan": (Native((INT, STR, INT, INT, INT, INT), ListT(INT), "tt_rx_scan", (RE_MODULE,)),),
+    "rx_info": (Native((INT, INT), INT, "tt_rx_info", (RE_MODULE,)),),
+    "rx_text": (Native((INT, INT, INT), STR, "tt_rx_text", (RE_MODULE,)),),
+    "rx_group": (Native((INT, STR), INT, "tt_rx_group", (RE_MODULE,)),),
+    "rx_compile": (Native((STR, INT), BYTES, "tt_rx_compile", (REGEX_BUILD,)),),
+    "rx_problem": (Native((BYTES,), STR, "tt_rx_problem", (REGEX_BUILD,)),),
+    "rx_place": (Native((BYTES,), INT, "tt_rx_place", (REGEX_BUILD,)),),
+    "rx_run_made": (Native((BYTES, STR, INT, INT, INT, INT), ListT(INT), "tt_rx_run_made", (RE_RUN_TIME,)),),
+    "rx_made_info": (Native((BYTES, INT), INT, "tt_rx_made_info", (RE_RUN_TIME,)),),
+    "rx_made_text": (Native((BYTES, INT), STR, "tt_rx_made_text", (RE_RUN_TIME,)),),
 }
 IMPORTS = "from collections.abc import Callable, Iterator\nfrom typing import Self\nfrom typethon import inout, own\n"
 LAST = 9223372036854775807

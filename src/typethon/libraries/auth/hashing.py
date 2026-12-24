@@ -4,6 +4,7 @@ from functools import cache
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at
+from typethon.libraries.filesystem.library import GZIP
 from typethon.middle.natives import Native, Natives, built
 from typethon.middle.types import BOOL, BYTES, INT, NONE, STR
 from typethon.syntax.astutil import after_imports, imports_by_name, loaded, loads_from, placed, string_literal
@@ -21,29 +22,30 @@ ALGORITHMS = {
 GENERIC = ("hmac", "secrets", "base64")
 CALL = "ttw__native_"
 
+DIGEST, GZIP_LIVE = "crypto/digest.h", "system/gzip_stream.h"
 NATIVES: Natives = {
-    "hash": (Native((STR, BYTES), BYTES, "tt_digest_hash"),),
-    "size": (Native((STR,), INT, "tt_digest_size"),),
-    "block": (Native((STR,), INT, "tt_digest_block"),),
-    "hmac": (Native((STR, BYTES, BYTES), BYTES, "tt_digest_hmac"),),
-    "pbkdf2": (Native((STR, BYTES, BYTES, INT, INT, BOOL), BYTES, "tt_digest_pbkdf2"),),
+    "hash": (Native((STR, BYTES), BYTES, "tt_digest_hash", (DIGEST,)),),
+    "size": (Native((STR,), INT, "tt_digest_size", (DIGEST,)),),
+    "block": (Native((STR,), INT, "tt_digest_block", (DIGEST,)),),
+    "hmac": (Native((STR, BYTES, BYTES), BYTES, "tt_digest_hmac", (DIGEST,)),),
+    "pbkdf2": (Native((STR, BYTES, BYTES, INT, INT, BOOL), BYTES, "tt_digest_pbkdf2", (DIGEST,)),),
     "equal": (
-        Native((STR, STR), BOOL, "tt_digest_equal_text"),
-        Native((BYTES, BYTES), BOOL, "tt_digest_equal_bytes"),
+        Native((STR, STR), BOOL, "tt_digest_equal_text", (DIGEST,)),
+        Native((BYTES, BYTES), BOOL, "tt_digest_equal_bytes", (DIGEST,)),
     ),
-    "random_bytes": (Native((INT,), BYTES, "tt_digest_random_bytes"),),
-    "random_below": (Native((INT,), INT, "tt_digest_random_below"),),
-    "now": (Native((), INT, "tt_digest_now"),),
-    "gzip": (Native((BYTES, INT, BOOL), BYTES, "tt_gzip_compress"),),
-    "gzip_live": (Native((INT, INT, INT, BOOL, BOOL, STR), NONE, "tt_gzip_live"),),
-    "b64_encode": (Native((BYTES, BYTES), BYTES, "tt_digest_b64_encode"),),
+    "random_bytes": (Native((INT,), BYTES, "tt_digest_random_bytes", (DIGEST,)),),
+    "random_below": (Native((INT,), INT, "tt_digest_random_below", (DIGEST,)),),
+    "now": (Native((), INT, "tt_digest_now", (DIGEST,)),),
+    "gzip": (Native((BYTES, INT, BOOL), BYTES, "tt_gzip_compress", (GZIP,)),),
+    "gzip_live": (Native((INT, INT, INT, BOOL, BOOL, STR), NONE, "tt_gzip_live", (GZIP_LIVE,)),),
+    "b64_encode": (Native((BYTES, BYTES), BYTES, "tt_digest_b64_encode", (DIGEST,)),),
     "b64_decode": (
-        Native((STR, BYTES, BOOL), BYTES, "tt_digest_b64_decode_text"),
-        Native((BYTES, BYTES, BOOL), BYTES, "tt_digest_b64_decode_bytes"),
+        Native((STR, BYTES, BOOL), BYTES, "tt_digest_b64_decode_text", (DIGEST,)),
+        Native((BYTES, BYTES, BOOL), BYTES, "tt_digest_b64_decode_bytes", (DIGEST,)),
     ),
     "unhex": (
-        Native((STR, BOOL), BYTES, "tt_digest_unhex_text"),
-        Native((BYTES, BOOL), BYTES, "tt_digest_unhex_bytes"),
+        Native((STR, BOOL), BYTES, "tt_digest_unhex_text", (DIGEST,)),
+        Native((BYTES, BOOL), BYTES, "tt_digest_unhex_bytes", (DIGEST,)),
     ),
 }
 

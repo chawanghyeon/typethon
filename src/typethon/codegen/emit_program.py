@@ -6,7 +6,6 @@ from typethon.codegen.c_types import (
     c_function,
     class_equality,
     class_functions,
-    collect_containers,
     ctype,
     drop,
     equality_functions,
@@ -28,17 +27,18 @@ from typethon.codegen.c_types import (
 )
 from typethon.codegen.callables import box_functions, box_typedefs, boxes, function_structs, thunks
 from typethon.codegen.class_numbers import number_functions
+from typethon.codegen.containers import collect_containers, mentioned, used_types
 from typethon.codegen.dicts import dict_functions
 from typethon.codegen.emit_frames import FrameEmitter, emitter, frame_structs
 from typethon.codegen.emit_func import FuncEmitter, Literals, value_name
 from typethon.codegen.enums import enum_functions
 from typethon.codegen.exceptions import TRACKED, exception_functions
-from typethon.codegen.headers import ASYNC, RUNTIME, header
+from typethon.codegen.headers import ASYNC, RUNTIME, CProgram, Included, header
 from typethon.codegen.sets import set_functions, shared_functions
 from typethon.codegen.unicode import definitions
 from typethon.codegen.vtables import vtable_functions, vtable_instances, vtable_types
-from typethon.middle.library import Emitted, Libraries, Support
-from typethon.middle.program import INIT, Extern, Intrinsic, Program
+from typethon.middle.library import Emitted, Header, Libraries, Support
+from typethon.middle.program import INIT, DerivedFn, Extern, Intrinsic, Program
 from typethon.middle.special import method_of
 from typethon.middle.types import (
     BYTES,
@@ -83,11 +83,12 @@ def run_main(prog: Program) -> str:
     return f"{c_function(INIT)}(); if (!tt_unwinding) {{ {call} tt_settle_raised(); tt_drop_values(); }}{freed}"
 
 
-def main_function(prog: Program, functions: list[str], libraries: Libraries) -> list[str]:
+def main_function(prog: Program, bodies: list[Body], libraries: Libraries) -> list[str]:
     served = libraries.entry(prog)
     if served is not None:
         return served
-    first = [call for mark, call in libraries.main_calls.items() if any(mark in text for text in functions)]
+    derived = {c.callee.name for c in calls_of(bodies) if isinstance(c.callee, DerivedFn)}
+    first = [call for name, call in libraries.main_calls.items() if name in derived]
     main = MAIN.replace("PARAMETERS", "int argc, char **argv" if first else "void")
     return [main.replace("RUN", "\n    ".join([*first, run_main(prog)]))]
 
@@ -111,14 +112,6 @@ def pow10_table() -> str:
     return f"static const uint64_t tt_pow10[{len(rows)}][2] = {{{', '.join(rows)}}};"
 
 
-def assembled(definitions: list[str], functions: list[str], libraries: Libraries, includes: list[str]) -> str:
-    text = "\n".join([*definitions, *functions])
-    native = [header(name) for name in [*libraries.headers(text), *includes]]
-    at = definitions.index(header(RUNTIME[-1])) + 1
-    definitions[at:at] = [part for part in native if part not in definitions]
-    return "\n".join([*definitions, *functions]) + "\n"
-
-
 def runtime() -> list[str]:
     out = [header(name) for name in RUNTIME]
     out.insert(RUNTIME.index("objects/format.h"), pow10_table())
@@ -129,20 +122,25 @@ def calls_of(bodies: list[Body]) -> list[Call]:
     return [b.terminator for body in bodies for b in body.blocks if isinstance(b.terminator, Call)]
 
 
-def optional_headers(prog: Program, bodies: list[Body], libraries: Libraries) -> list[str]:
-    needed = libraries.needed(prog.classes, {c.callee.name for c in calls_of(bodies) if isinstance(c.callee, Extern)})
-    after = [need.header for need in needed if need.on_loop]
-    waits = bool(after) or any(f.asynchronous for f in prog.funcs.values())
-    return [*(need.header for need in needed if not need.on_loop), *(ASYNC if waits else []), *after]
+def needed_files(prog: Program, bodies: list[Body], emitters: list[FuncEmitter], libraries: Libraries) -> list[str]:
+    named = [libraries.type_headers.get(t, ()) for t in used_types(prog, bodies, mentioned)]
+    return [file for files in (*named, *(e.includes for e in emitters)) for file in files]
+
+
+def early_headers(prog: Program, support: Support) -> list[Header]:
+    headers = [*support.headers, *(part for part in support.parts if isinstance(part, Header))]
+    waits = any(h.on_loop for h in headers) or any(f.asynchronous for f in prog.funcs.values())
+    before, after = ([h for h in support.headers if h.on_loop is on_loop] for on_loop in (False, True))
+    return [*before, *(map(Header, ASYNC) if waits else ()), *after]
 
 
 def user_equal(prog: Program) -> frozenset[str]:
     return frozenset(name for name in prog.classes if method_of(prog.funcs, name, "__eq__") is not None)
 
 
-def tracking(bodies: list[Body]) -> str:
+def tracking(bodies: list[Body]) -> list[str]:
     tracked = any(isinstance(c.callee, Intrinsic) and c.callee in TRACKED for c in calls_of(bodies))
-    return "#define TT_TRACK_CONTEXT 1\n" if tracked else ""
+    return ["#define TT_TRACK_CONTEXT 1"] if tracked else []
 
 
 def shows_repr(prog: Program, shown: list[Type]) -> bool:
@@ -151,33 +149,25 @@ def shows_repr(prog: Program, shown: list[Type]) -> bool:
 
 
 def library_support(
-    prog: Program, bodies: Mapping[str, Body], emitters: list[FuncEmitter], text: str, libraries: Libraries
+    prog: Program, bodies: Mapping[str, Body], emitters: list[FuncEmitter], libraries: Libraries
 ) -> Support:
-    waits = any(f.asynchronous for f in prog.funcs.values())
+    every = list(bodies.values())
+    called = {c.callee.name for c in calls_of(every) if isinstance(c.callee, Extern)}
     asked = [ask for e in emitters for ask in e.asked]
 
     def lent(function: str, argument: int) -> bool:
         return bodies[function].locals[argument].ref is not None
 
-    emitted = Emitted(prog, text, prog.funcs, waits, prog.serves, asked, lent)
-    return libraries.support(emitted, prog.kept)
-
-
-def included(emitters: list[FuncEmitter]) -> list[str]:
-    return list(dict.fromkeys(name for e in emitters for name in e.includes))
+    emitted = Emitted(prog, prog.funcs, called, asked, lent)
+    return libraries.support(emitted, needed_files(prog, every, emitters, libraries))
 
 
 def derived_functions(emitters: list[FuncEmitter]) -> list[str]:
     return list(dict.fromkeys(text for e in emitters for text in e.derived))
 
 
-def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list[str] | None = None) -> str:
-    out = [
-        *runtime(),
-        *libraries.runtime(prog.kept, partial(exception_code, prog)),
-        *map(header, optional_headers(prog, bodies, libraries)),
-    ]
-    out[0] = tracking(bodies) + out[0]
+def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list[str] | None = None) -> CProgram:
+    out: list[str] = []
     found = collect_containers(prog, bodies)
     lists, dicts, sets, opts, tuples = found.lists, found.dicts, found.sets, found.opts, found.tuples
     frozens = [t for t in sets if isinstance(t, FrozenSetT)]
@@ -195,8 +185,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     plain = [t for t in lists if not isinstance(t, VarTupleT)]
     fn_types, fn_structs = function_structs(prog, bodies, found.fns)
     out += [f"typedef struct {ctype(t)} {ctype(t)};" for t in [*plain, *values, *fn_types]]
-    out += [line for t in found.fns for line in box_typedefs(t)]
-    out += vt_typedefs
+    out += [*(line for t in found.fns for line in box_typedefs(t)), *vt_typedefs]
     out += [f"struct {ctype(t)} {{ {ctype(t.elem)} *data; int64_t len; int64_t cap; }};" for t in plain]
     out += vt_structs + [struct_def(prog, t) for t in values] + fn_structs
     lesser, equal = user_less(prog), user_equal(prog)
@@ -228,22 +217,23 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     out += frame_structs([e for e in emitters if isinstance(e, FrameEmitter)])
     functions = [e.run() for e in emitters]
     shown = [item for t in [*lists, *dicts, *sets, *opts, *tuples, *found.unions] for item in components(t)]
-    support = library_support(prog, named, emitters, "\n".join(functions), libraries)
+    support = library_support(prog, named, emitters, libraries)
     reprs = support.unicode | ({"repr"} if shows_repr(prog, shown) or sets else set())
-    models = [*support.parts, *derived_functions(emitters)]
+    included = Included(partial(exception_code, prog))
+    top = [*tracking(bodies), *runtime(), *included.texts(early_headers(prog, support))]
+    models = [*included.texts(support.parts), *derived_functions(emitters)]
     unicode = definitions(set().union(reprs, {"repr"} if models else (), *(e.unicode for e in emitters)))
     helpers += [list(dict.fromkeys(text for e in emitters for text in e.helpers))]
-    init = named.get(INIT)
-    tail = main_function(prog, models, libraries) if glue is None else glue
-    statics = module_values(init)
+    tail = main_function(prog, bodies, libraries) if glue is None else glue
+    statics = module_values(named.get(INIT))
     instances = vtable_instances(prog)
     closures = boxes(prog, bodies)
     defs = used_definitions(
         [d for type_defs in helpers for d in type_defs],
-        [*out, "\n".join(instances), *unicode, *statics, *models, *functions, *closures, *tail],
+        [*top, *out, "\n".join(instances), *unicode, *statics, *models, *functions, *closures, *tail],
     )
     out += map(prototype, defs)
     out += [line for e in emitters for line in e.declarations()]
     out += [*thunks(prog, bodies, found.fns), *closures]
-    out += [*instances, *defs, *unicode, *statics, *models]
-    return assembled([literals.definition(), *out], [*functions, *tail], libraries, included(emitters))
+    out += [*instances, *defs, *unicode, *statics, *models, *functions, *tail]
+    return CProgram("\n".join([literals.definition(), *top, *out]) + "\n", included.link())

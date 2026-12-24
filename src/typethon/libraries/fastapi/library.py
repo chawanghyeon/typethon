@@ -1,6 +1,8 @@
 import ast
+from collections.abc import Iterator
+from itertools import pairwise
 
-from typethon.codegen.headers import header
+from typethon.libraries.auth.hashing import DIGEST
 from typethon.libraries.fastapi.answers import EMITTERS
 from typethon.libraries.fastapi.calls import check_of, encode
 from typethon.libraries.fastapi.collect import collect_web, finds_app
@@ -8,19 +10,21 @@ from typethon.libraries.fastapi.dataclasses import routed_dataclasses
 from typethon.libraries.fastapi.files import mime_function
 from typethon.libraries.fastapi.handlers import HANDLER
 from typethon.libraries.fastapi.main import LIFESPAN, web_main
-from typethon.libraries.fastapi.natives import NATIVES
+from typethon.libraries.fastapi.natives import EVENTS, NATIVES, SEND, WEB, WEB_STREAM, WEBSOCKET
 from typethon.libraries.fastapi.origin import lower_origins
 from typethon.libraries.fastapi.params import MARKERS, unit_of
 from typethon.libraries.fastapi.testclient import drop_tests
 from typethon.libraries.fastapi.web_model import WebServer
 from typethon.libraries.json.crossing import crossing
 from typethon.libraries.json.forms import ANY
+from typethon.libraries.json.support import MODELS
 from typethon.libraries.pydantic.finish import check_schema_names
 from typethon.libraries.pydantic.rewrite import GIVEN_FIELDS
 from typethon.middle.library import (
     Derived,
     Emitted,
     Expansion,
+    Header,
     Library,
     LiteralCalls,
     Phase,
@@ -34,16 +38,22 @@ from typethon.middle.types import ClassRules
 
 NAME = "fastapi"
 HTTP = ("server/url.h", "server/http_request.h", "server/proxy.h", "server/http.h", "server/stream.h")
-WEB = ("server/form.h", "server/web.h", "server/websocket.h", "server/webstream.h", "server/sse.h", "server/web_main.h")
-SEND = "server/send.h"
+SERVER = (*HTTP, "server/form.h", WEB, WEBSOCKET, WEB_STREAM, EVENTS, "server/web_main.h")
+NEEDS = {"server/form.h": MODELS, WEBSOCKET: DIGEST, SEND: DIGEST}
 
 
 def support(emitted: Emitted) -> Support:
     server = emitted.kept
     if not isinstance(server, WebServer):
         return Support()
-    files = [header(SEND), mime_function()] if server.files else []
-    return Support([*map(header, (*HTTP, *WEB)), *files])
+    files = [Header(SEND), mime_function()] if server.files else []
+    return Support([*map(Header, SERVER), *files])
+
+
+def listed(files: tuple[str, ...]) -> Iterator[Header]:
+    for before, file in pairwise(("", *files)):
+        needs = tuple(need for need in (before, NEEDS.get(file, "")) if need)
+        yield Header(file, needs=needs, late=True, on_loop=True)
 
 
 def is_app(tree: ast.Module) -> bool:
@@ -85,6 +95,7 @@ LIBRARY = Library(
     variants={"WebHeaders.get": (Variant("WebHeaders.get_or", 1, "default"),)},
     calls_into=(HANDLER, "FastAPI"),
     support=support,
+    headers=tuple(listed((*SERVER, SEND))),
     entry=web_main,
     class_rules={"WebSocket": ClassRules(handle=True)},
     runs_first=(LIFESPAN,),

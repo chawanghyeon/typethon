@@ -3,7 +3,7 @@ from pathlib import Path
 
 from support.native import harness_c, run_c
 
-from typethon.codegen.headers import header
+from typethon.middle.library import Header
 
 LIMIT = 1 << 20
 DATA_ERROR, MEM_ERROR = -3, -4
@@ -66,7 +66,7 @@ def test_a_body_too_large_for_memory_is_an_error_and_not_an_exit(tmp_path: Path)
     fits, too_large = bytes(LIMIT // 4), bytes(LIMIT * 4)
     bodies = {"small": zlib.compress(fits), "bomb": zlib.compress(too_large), "bare": raw_deflate(fits)}
     arrays = [array(name, data) for name, data in {**bodies, "cut": bodies["small"][:-6]}.items()]
-    code = harness_c([LIMITED, header("client/http_decode.h"), *arrays, MAIN], {"repr"})
+    code = harness_c([LIMITED, Header("client/http_decode.h"), *arrays, MAIN], {"repr"})
     small, bomb, bare, cut, gzip, unframed = run_c(code, tmp_path / "memory").splitlines()
     assert small.rstrip() == f"deflate 0 {len(fits)}"
     assert bomb == f"deflate {MEM_ERROR} {len(bodies['bomb'])} {failed(MEM_ERROR, 'out of memory')}"

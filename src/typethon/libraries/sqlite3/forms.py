@@ -127,21 +127,19 @@ def check_names(tree: ast.Module, errors: Diagnostics) -> None:
             raise error_at(node, Code.NAME_CONFLICT, message, help_only("choose another name"))
 
 
-def collect_sqlite(tree: ast.Module, errors: Diagnostics, executable: bool) -> bool:
+def collect_sqlite(tree: ast.Module, errors: Diagnostics, executable: bool) -> None:
     unfold_imports(tree, MODULE, RENAMED, errors)
     found = sqlite_imports(tree)
     if not found:
-        return False
+        return
     check_imports(found, errors, executable)
     check_names(tree, errors)
-    errors.settle(tree)
-    found = [node for node in found if node in tree.body]
+    found = errors.settled(tree, found)
     if not found:
-        return False
+        return
     without_sqlite(tree)
     Rewriter(errors).visit(tree)
     Scopes(errors, tree).visit(tree)
     errors.settle(tree)
     at = after_imports(tree.body)
     tree.body[at:at] = built(IMPORTS + PRELUDE, found[0])
-    return True

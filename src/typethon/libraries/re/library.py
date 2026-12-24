@@ -1,12 +1,11 @@
 import ast
 
-from typethon.codegen.headers import header
 from typethon.codegen.intrinsics import c_string
 from typethon.codegen.unicode import table
-from typethon.libraries.re.matcher import matcher, reads_unicode, words_table
+from typethon.libraries.re.matcher import REGEX, matcher, reads_unicode, words_table
 from typethon.libraries.re.module import lower_re
 from typethon.libraries.re.patterns import Compiled
-from typethon.libraries.re.prelude import NATIVES
+from typethon.libraries.re.prelude import NATIVES, RE_MODULE, RE_RUN_TIME, REGEX_BUILD
 from typethon.libraries.re.regex_compile import (
     CASED_LIMIT,
     MAXGROUPS,
@@ -16,11 +15,9 @@ from typethon.libraries.re.regex_compile import (
     case_partners,
     cased_ranges,
 )
-from typethon.middle.library import Emitted, Expansion, Library, Phase, Picked, Stage, Support, Variant
+from typethon.middle.library import Emitted, Expansion, Header, Library, Part, Phase, Picked, Stage, Support, Variant
 
-RE_MODULE = "text/re_module.h"
-RE_RUN_TIME = "text/re_run_time.h"
-REGEX_COMPILER = ("text/regex_parse.h", "text/regex_build.h")
+REGEX_PARSE = "text/regex_parse.h"
 NAME = "re"
 TABLES = "tt_rx_unicode_tables"
 
@@ -62,17 +59,17 @@ def flat_table(name: str, pairs: list[tuple[int, int]]) -> str:
     return table(name, [value for pair in pairs for value in pair])
 
 
-def pattern_compiler() -> list[str]:
+def pattern_compiler() -> list[Part]:
     limits = f"#define TT_RP_MAXGROUPS INT64_C({MAXGROUPS})\n#define TT_RX_CASED_LIMIT {CASED_LIMIT}"
     tables = [flat_table("tt_rx_cased", cased_ranges()), flat_table("tt_rx_partners", case_partners())]
-    return [limits, *tables, *map(header, REGEX_COMPILER)]
+    return [limits, *tables, Header(REGEX_PARSE), Header(REGEX_BUILD)]
 
 
-def run_time_parts(emitted: Emitted, tables: bool) -> list[str]:
+def run_time_parts(emitted: Emitted, tables: bool) -> list[Part]:
     if RUN_TIME_PATTERN not in emitted.functions:
         return []
     more = f"#define TT_RX_MORE {TABLES if tables else 'NULL'}"
-    return [more, header(RE_RUN_TIME), *(pattern_compiler() if RUN_TIME_COMPILER in emitted.functions else [])]
+    return [more, Header(RE_RUN_TIME), *(pattern_compiler() if RUN_TIME_COMPILER in emitted.functions else [])]
 
 
 def support(emitted: Emitted) -> Support:
@@ -85,7 +82,7 @@ def support(emitted: Emitted) -> Support:
         out += program_tables(k, regex)
     entries = [program_entry(k, regex) for k, regex in enumerate(found)] or ["{0}"]
     out.append(f"static const tt_rx_prog tt_rx_progs[] = {{{', '.join(entries)}}};")
-    parts = [*out, header(RE_MODULE), *run_time_parts(emitted, tables)]
+    parts = [*out, Header(RE_MODULE), *run_time_parts(emitted, tables)]
     return Support(parts, COMPILER_USES if compiles else frozenset())
 
 
@@ -100,6 +97,13 @@ LIBRARY = Library(
     NATIVES,
     variants=VARIANTS,
     support=support,
+    headers=(
+        Header(REGEX, late=True),
+        Header(RE_MODULE, needs=(REGEX,), late=True),
+        Header(RE_RUN_TIME, needs=(RE_MODULE,), late=True),
+        Header(REGEX_PARSE, needs=(RE_RUN_TIME,), late=True),
+        Header(REGEX_BUILD, needs=(REGEX_PARSE,), late=True),
+    ),
     stages=(Stage(Phase.ENUMS, compile_patterns),),
     packages=("re",),
 )

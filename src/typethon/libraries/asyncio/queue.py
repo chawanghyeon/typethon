@@ -3,7 +3,7 @@ import ast
 from typethon.codegen.c_types import ctype, drop, mangle
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import InternalError, error_at
-from typethon.libraries.asyncio.prelude import SYNC_HANDLE
+from typethon.libraries.asyncio.prelude import SYNC, SYNC_HANDLE
 from typethon.middle.library import CText, DerivedCall, Site
 from typethon.middle.types import NONE, ListT, Mode, Type, is_copy, show
 
@@ -36,7 +36,7 @@ def push(call: DerivedCall) -> CText:
     release = () if is_copy(t) else (f"static void {dropped}(void *p) {{ {drop(t, f'({ct} *)p')} }}",)
     slot = f"*({ct} *)tt_sync_slot(h->obj, sizeof({ct}), {dropped}) = v;"
     body = f"static void tt_sync_push_{m}(tt_sync *h, {ct} v, int line) {{ {slot} }}"
-    return CText(f"tt_sync_push_{m}({', '.join(call.args)}, {call.line})", (*release, body))
+    return CText(f"tt_sync_push_{m}({', '.join(call.args)}, {call.line})", (*release, body), (SYNC,))
 
 
 def pop(call: DerivedCall) -> CText:
@@ -45,4 +45,4 @@ def pop(call: DerivedCall) -> CText:
     m, ct = mangle(witness.elem), ctype(witness.elem)
     head = f"static {ct} tt_sync_pop_{m}(tt_sync *h, const void *witness, int line)"
     body = f"{head} {{ return *({ct} *)tt_sync_take(h->obj); }}"
-    return CText(f"tt_sync_pop_{m}({', '.join(call.args)}, {call.line})", (body,))
+    return CText(f"tt_sync_pop_{m}({', '.join(call.args)}, {call.line})", (body,), (SYNC,))
