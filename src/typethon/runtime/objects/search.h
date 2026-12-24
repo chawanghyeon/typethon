@@ -18,9 +18,40 @@ typedef struct {
     bool periodic;
 } tt_needle;
 
+enum { TT_LANES = 16, TT_FEW = 16 };
+
+typedef uint8_t tt_lanes __attribute__((vector_size(TT_LANES)));
+
+static int64_t tt_lanes_hit(const uint64_t found[2], const unsigned char *at, const unsigned char *x, int64_t m) {
+    for (int half = 0; half < 2; half++)
+        for (uint64_t left = found[half]; left;) {
+            int64_t k = 8 * half + __builtin_ctzll(left) / 8;
+            if (memcmp(at + k, x, (size_t)m) == 0) return k;
+            left &= ~(UINT64_C(0xff) << (8 * (k % 8)));
+        }
+    return -1;
+}
+
+static int64_t tt_few_find(const unsigned char *x, int64_t m, const unsigned char *y, int64_t n, int64_t from) {
+    int64_t at = from;
+    for (; at + TT_LANES + m - 1 <= n; at += TT_LANES) {
+        tt_lanes head, tail;
+        uint64_t found[2];
+        memcpy(&head, y + at, TT_LANES);
+        memcpy(&tail, y + at + m - 1, TT_LANES);
+        head = (tt_lanes)(head == x[0]) & (tt_lanes)(tail == x[m - 1]);
+        memcpy(found, &head, TT_LANES);
+        int64_t k = found[0] | found[1] ? tt_lanes_hit(found, y + at, x, m) : -1;
+        if (k >= 0) return at + k;
+    }
+    for (; at <= n - m; at++)
+        if (y[at] == x[0] && memcmp(y + at, x, (size_t)m) == 0) return at;
+    return -1;
+}
+
 static tt_needle tt_needle_of(tt_str *sub) {
     tt_needle nd = {(const unsigned char *)sub->ptr, sub->len, -1, 1, true};
-    if (nd.m == 0) return nd;
+    if (nd.m <= TT_FEW) return nd;
     int64_t p, q, i = tt_max_suffix(nd.x, nd.m, false, &p), j = tt_max_suffix(nd.x, nd.m, true, &q);
     nd.ell = i > j ? i : j;
     nd.per = i > j ? p : q;
@@ -33,6 +64,7 @@ static int64_t tt_needle_find(tt_needle *nd, tt_str *s, int64_t from) {
     const unsigned char *x = nd->x, *y = (const unsigned char *)s->ptr;
     int64_t m = nd->m, n = s->len, ell = nd->ell, memory = -1;
     if (m == 0) return from <= n ? from : -1;
+    if (m <= TT_FEW) return tt_few_find(x, m, y, n, from);
     for (int64_t at = from; at <= n - m;) {
         if (memory < 0) {
             const unsigned char *hit = memchr(y + at + ell + 1, x[ell + 1], (size_t)(n - m - at + 1));
@@ -56,6 +88,10 @@ static int64_t tt_needle_find(tt_needle *nd, tt_str *s, int64_t from) {
 }
 
 static int64_t tt_str_find_from(tt_str *s, tt_str *sub, int64_t from) {
+    if (sub->len == 1 && s->len - from < TT_FEW) {
+        while (from < s->len && s->ptr[from] != sub->ptr[0]) from++;
+        return from < s->len ? from : -1;
+    }
     if (sub->len == 1) {
         const char *hit = from < s->len ? memchr(s->ptr + from, sub->ptr[0], (size_t)(s->len - from)) : NULL;
         return hit ? hit - s->ptr : -1;
@@ -127,6 +163,11 @@ static int64_t tt_str_found(int64_t k, int line) {
 
 static int64_t tt_str_count(tt_str *s, tt_str *sub) {
     if (sub->len == 0) return s->chars + 1;
+    if (sub->len == 1) {
+        int64_t found = 0;
+        for (int64_t i = 0; i < s->len; i++) found += s->ptr[i] == sub->ptr[0];
+        return found;
+    }
     tt_needle nd = tt_needle_of(sub);
     int64_t n = 0, k = 0;
     while ((k = tt_needle_find(&nd, s, k)) >= 0) {

@@ -2,7 +2,7 @@ from collections.abc import Callable
 from functools import partial
 
 from typethon.codegen.c_names import ctype, mangle
-from typethon.codegen.values import live_entry, passed, zero
+from typethon.codegen.values import live_entry, members, passed, variants, zero
 from typethon.libraries.json.crossing import JsonUse
 from typethon.libraries.json.names import checked_name, model_loader, refined, writer
 from typethon.middle.library import CText, DerivedCall
@@ -21,7 +21,9 @@ from typethon.middle.types import (
     DictT,
     ListT,
     OptT,
+    TupleT,
     Type,
+    UnionT,
 )
 
 TREE = "tt_JsonTree"
@@ -65,25 +67,54 @@ def written_whole(t: Type) -> str:
     )
 
 
+def made_each(parts: tuple[Type, ...]) -> list[str]:
+    return [text for part in parts for text in makers(part)]
+
+
+def list_maker(t: ListT) -> list[str]:
+    each = f"tt_any_push(made.block, {maker(t.elem)}(&v->data[i], objects));"
+    loop = f"for (int64_t i = 0; i < v->len && !tt_unwinding; i++) {each}"
+    return [*makers(t.elem), make_def(t, f"{TREE} made = tt_any_room(TT_JSON_LIST, v->len); {loop} return made;")]
+
+
+def dict_maker(t: DictT) -> list[str]:
+    key, value = "tt_any_text_of(&v->keys.data[i])", f"{maker(t.value)}(&v->vals.data[i], objects)"
+    each = f"if ({live_entry('&v->gone', 'i')}) tt_any_enter(made.block, {key}, {value});"
+    loop = f"for (int64_t i = 0; i < v->keys.len && !tt_unwinding; i++) {each}"
+    room = f"{TREE} made = tt_any_room(TT_JSON_OBJECT, v->used);"
+    return [*makers(t.value), make_def(t, f"{room} {loop} return made;")]
+
+
+def tuple_maker(t: TupleT) -> list[str]:
+    each = " ".join(f"tt_any_push(made.block, {maker(e)}(&v->{name}, objects));" for e, name in members(t, {}))
+    room = f"{TREE} made = tt_any_room(TT_JSON_LIST, {len(t.elems)});"
+    return [*made_each(t.elems), make_def(t, f"{room} {each} return made;")]
+
+
+def union_maker(t: UnionT) -> list[str]:
+    each = variants(t, lambda e, name: f"made = {maker(e)}(&v->{name}, objects);", "v->tag")
+    return [*made_each(t.members), make_def(t, f"{TREE} made = {{0}}; {each} return made;")]
+
+
+def held_maker(t: Type) -> list[str] | None:
+    if isinstance(t, OptT):
+        held = f"{maker(t.inner)}(tt_val_{mangle(t)}(v), objects)"
+        return [*makers(t.inner), make_def(t, f"return v->has ? {held} : ({TREE}){{0}};")]
+    if isinstance(t, ListT):
+        return list_maker(t)
+    if isinstance(t, TupleT):
+        return tuple_maker(t)
+    if isinstance(t, UnionT):
+        return union_maker(t)
+    return dict_maker(t) if isinstance(t, DictT) and t.key == STR else None
+
+
 def makers(t: Type) -> list[str]:
     if t == JSONV:
         return [make_def(t, "*objects = *objects || v->f_objects; return tt_copy_JsonTree(&v->f_tree);")]
     if t in MADE:
         return [make_def(t, f"(void)objects; return {MADE[t]};")]
-    if isinstance(t, OptT):
-        held = f"{maker(t.inner)}(tt_val_{mangle(t)}(v), objects)"
-        return [*makers(t.inner), make_def(t, f"return v->has ? {held} : ({TREE}){{0}};")]
-    if isinstance(t, ListT):
-        each = f"tt_any_push(made.block, {maker(t.elem)}(&v->data[i], objects));"
-        loop = f"for (int64_t i = 0; i < v->len && !tt_unwinding; i++) {each}"
-        return [*makers(t.elem), make_def(t, f"{TREE} made = tt_any_room(TT_JSON_LIST, v->len); {loop} return made;")]
-    if isinstance(t, DictT) and t.key == STR:
-        key, value = "tt_any_text_of(&v->keys.data[i])", f"{maker(t.value)}(&v->vals.data[i], objects)"
-        each = f"if ({live_entry('&v->gone', 'i')}) tt_any_enter(made.block, {key}, {value});"
-        loop = f"for (int64_t i = 0; i < v->keys.len && !tt_unwinding; i++) {each}"
-        room = f"{TREE} made = tt_any_room(TT_JSON_OBJECT, v->used);"
-        return [*makers(t.value), make_def(t, f"{room} {loop} return made;")]
-    return [make_def(t, written_whole(t))]
+    return held_maker(t) or [make_def(t, written_whole(t))]
 
 
 def to_any(objects: bool, call: DerivedCall) -> CText:
@@ -113,6 +144,8 @@ def whole(t: Type) -> list[Type]:
         return whole(t.inner)
     if isinstance(t, ListT):
         return whole(t.elem)
+    if isinstance(t, TupleT | UnionT):
+        return [kept for part in (t.elems if isinstance(t, TupleT) else t.members) for kept in whole(part)]
     return whole(t.value) if isinstance(t, DictT) and t.key == STR else [t]
 
 

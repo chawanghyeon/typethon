@@ -438,8 +438,8 @@ typedef struct {
 } tt_cons;
 
 static void tt_v_display(char *buf, double v) {
-    char digits[24];
-    int e = tt_shortest_digits(fabs(v), digits, sizeof digits), len = (int)strlen(digits), at = 0;
+    char digits[TT_DIGITS];
+    int len, e = tt_shortest_digits(fabs(v), digits, &len), at = 0;
     if (signbit(v)) buf[at++] = '-';
     if (e < 0) {
         at += snprintf(buf + at, 4, "0.");

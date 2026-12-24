@@ -1,7 +1,7 @@
 static tt_str tt_str_alloc(int64_t n, int64_t chars) { return (tt_str){tt_alloc((size_t)n), n, chars}; }
 
 static int64_t tt_put(char *dst, int64_t at, const char *src, int64_t n) {
-    if (n) memcpy(dst + at, src, (size_t)n);
+    tt_copy_bytes(dst + at, src, (size_t)n);
     return at + n;
 }
 
@@ -12,14 +12,16 @@ static bool tt_str_static(tt_str *s) { return (uintptr_t)s->ptr - (uintptr_t)tt_
 static tt_str tt_str_known(const char *s, int64_t n, int64_t chars) {
     if (n == 0 || (n == 1 && (unsigned char)s[0] < 0x80)) return tt_literal(n ? s[0] : 0, n, n);
     tt_str r = tt_str_alloc(n, chars);
-    if (n > 0) memcpy(r.ptr, s, (size_t)n);
+    tt_copy_bytes(r.ptr, s, (size_t)n);
     return r;
 }
 
 static tt_str tt_str_new(const char *s, int64_t n) { return tt_str_known(s, n, tt_count_chars(s, n)); }
 
 static tt_str tt_text_str(tt_text *text) {
-    tt_str r = tt_str_new(text->ptr, (int64_t)text->len);
+    int64_t n = (int64_t)text->len, chars = tt_count_chars(text->ptr, n);
+    if (n > 1) return (tt_str){tt_realloc(text->ptr, text->len), n, chars};
+    tt_str r = tt_str_known(text->ptr, n, chars);
     tt_free(text->ptr);
     return r;
 }
@@ -32,7 +34,7 @@ static void tt_check_chars(tt_str *s) {
 static void tt_check_chars(tt_str *s) { (void)s; }
 #endif
 
-__attribute__((noinline)) static void tt_drop_bytes(tt_str *s) {
+static inline void tt_drop_bytes(tt_str *s) {
     if (tt_str_static(s)) return;
     tt_forget_cursor(s->ptr);
     tt_free(s->ptr);
@@ -60,7 +62,7 @@ static bool tt_str_reserve(tt_str *s, int64_t cap) {
     return true;
 }
 
-static tt_str tt_copy_str(tt_str *s) { return tt_str_known(s->ptr, s->len, s->chars); }
+static tt_str tt_copy_str(tt_str *s) { return tt_str_static(s) ? *s : tt_str_known(s->ptr, s->len, s->chars); }
 
 static void tt_extend_str(tt_str *a, tt_str *b) {
     int64_t n = tt_size(a->len, 1, b->len);
@@ -87,14 +89,24 @@ static void tt_str_push(tt_str *acc, tt_str *piece) {
     int64_t n = tt_size(acc->len, 1, piece->len);
     bool full = acc->len == 0 || tt_str_static(acc) || tt_grown(0, acc->len, 16) < n;
     if (full && !tt_str_reserve(acc, tt_grown(0, n, 16))) return;
-    if (piece->len) memcpy(acc->ptr + acc->len, piece->ptr, (size_t)piece->len);
-    acc->len = n;
+    acc->len = tt_put(acc->ptr, acc->len, piece->ptr, piece->len);
     acc->chars += piece->chars;
 }
 
+static int tt_bytes_order(const char *a, const char *b, int64_t n) {
+    int64_t i = 0;
+    for (; i + 8 <= n && i < 32; i += 8) {
+        uint64_t x = tt_swar_load(a + i), y = tt_swar_load(b + i);
+        if (x != y) return __builtin_bswap64(x) < __builtin_bswap64(y) ? -1 : 1;
+    }
+    if (n - i >= 8) return memcmp(a + i, b + i, (size_t)(n - i));
+    for (; i < n; i++)
+        if (a[i] != b[i]) return (unsigned char)a[i] < (unsigned char)b[i] ? -1 : 1;
+    return 0;
+}
+
 static int tt_str_cmp(tt_str *a, tt_str *b) {
-    int64_t n = a->len < b->len ? a->len : b->len;
-    int c = n > 0 ? memcmp(a->ptr, b->ptr, (size_t)n) : 0;
+    int c = tt_bytes_order(a->ptr, b->ptr, a->len < b->len ? a->len : b->len);
     if (c) return c;
     return (a->len > b->len) - (a->len < b->len);
 }
@@ -108,4 +120,6 @@ static int64_t tt_str_len(tt_str *s) {
     return s->chars;
 }
 
-static bool tt_str_eq(tt_str *a, tt_str *b) { return a->len == b->len && tt_str_cmp(a, b) == 0; }
+static bool tt_str_eq(tt_str *a, tt_str *b) {
+    return a->len == b->len && (a->ptr == b->ptr || tt_bytes_order(a->ptr, b->ptr, a->len) == 0);
+}

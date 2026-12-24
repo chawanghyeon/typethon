@@ -45,3 +45,74 @@ static double tt_max_float(double a, double b) { return tt_lt_float(&a, &b) ? b 
 
 static void tt_repr_str(tt_str *s);
 static void tt_key_error_str(tt_str *k, int line);
+
+#define TT_INLINE inline __attribute__((always_inline))
+
+enum { TT_SORT_BLOCK = 16, TT_RADIX_LEAST = 256, TT_LEAD_BYTES = 8 };
+
+typedef struct {
+    uint64_t lead;
+    int64_t at;
+} tt_ranked;
+
+typedef struct {
+    void *list;
+    int level;
+    bool desc;
+} tt_order_of;
+
+static void tt_spread_by(const tt_ranked *from, tt_ranked *to, int64_t n, int shift, int64_t starts[256]) {
+    int64_t at = 0;
+    for (int b = 0; b < 256; b++) {
+        int64_t held = starts[b];
+        starts[b] = at;
+        at += held;
+    }
+    for (int64_t i = 0; i < n; i++) to[starts[from[i].lead >> shift & 0xff]++] = from[i];
+}
+
+static int64_t tt_lead_end(const tt_ranked *x, int64_t from, int64_t n) {
+    int64_t end = from + 1;
+    while (end < n && x[end].lead == x[from].lead) end++;
+    return end;
+}
+
+static bool tt_order_by_lead(tt_ranked *x, int64_t n) {
+    if (n < TT_RADIX_LEAST) return false;
+    int64_t counts[TT_LEAD_BYTES][256] = {{0}};
+    bool sorted = true;
+    for (int64_t i = 0; i < n; i++) {
+        sorted &= i == 0 || x[i - 1].lead <= x[i].lead;
+        for (int b = 0; b < TT_LEAD_BYTES; b++) counts[b][x[i].lead >> 8 * b & 0xff]++;
+    }
+    int steps = 0;
+    bool spread[TT_LEAD_BYTES];
+    for (int b = 0; b < TT_LEAD_BYTES; b++) steps += spread[b] = counts[b][x[0].lead >> 8 * b & 0xff] != n;
+    if (sorted || n >> (steps + 4) == 0) return false;
+    tt_ranked *room = tt_alloc((size_t)tt_size(0, n, sizeof(tt_ranked))), *from = x, *to = room;
+    for (int b = 0; b < TT_LEAD_BYTES; b++) {
+        if (!spread[b]) continue;
+        tt_spread_by(from, to, n, 8 * b, counts[b]);
+        tt_ranked *made = to;
+        to = from;
+        from = made;
+    }
+    if (from != x) memcpy(x, from, sizeof(tt_ranked) * (size_t)n);
+    tt_free(room);
+    return true;
+}
+
+static uint64_t tt_lead_int(int64_t x) { return (uint64_t)x ^ (UINT64_C(1) << 63); }
+
+static uint64_t tt_lead_float(double x) {
+    uint64_t bits;
+    double same = x + 0.0;
+    memcpy(&bits, &same, sizeof bits);
+    return bits >> 63 ? ~bits : bits | (UINT64_C(1) << 63);
+}
+
+static uint64_t tt_lead_str(const tt_str *s) {
+    char head[8] = {0};
+    if (s->len < 8) memcpy(head, s->ptr, (size_t)s->len);
+    return __builtin_bswap64(tt_swar_load(s->len < 8 ? head : s->ptr));
+}

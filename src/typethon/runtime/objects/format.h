@@ -32,25 +32,34 @@ static uint64_t tt_schubfach(double v, int64_t *k) {
 }
 
 static int tt_put_digits(char *out, uint64_t d, int width) {
-    char tmp[20];
-    int n = 0;
-    do {
-        tmp[n++] = (char)('0' + d % 10);
-        d /= 10;
-    } while (d || n < width);
-    for (int i = 0; i < n; i++) out[i] = tmp[n - 1 - i];
-    return n;
+    char buf[24];
+    tt_str shown = tt_int_text(buf, (int64_t)d);
+    int zeros = width > shown.len ? width - (int)shown.len : 0;
+    for (int i = 0; i < zeros; i++) out[i] = '0';
+    return (int)tt_put(out, zeros, shown.ptr, shown.len);
 }
 
-static int tt_shortest_digits(double ax, char *digits, size_t size) {
+static uint64_t tt_shortest(double ax, int64_t *k) {
+    double thousands = ax * 1000;
+    if (thousands < 1e15 && ax >= 1e-3) {
+        int64_t whole = (int64_t)(thousands + 0.5);
+        *k = -3;
+        if ((double)whole / 1000 == ax) return (uint64_t)whole;
+    }
+    return tt_schubfach(ax, k);
+}
+
+enum { TT_DIGITS = 24 };
+
+static int tt_shortest_digits(double ax, char digits[TT_DIGITS], int *count) {
     char buf[40];
     if (ax >= DBL_MIN) {
         int64_t k;
-        uint64_t d = tt_schubfach(ax, &k);
+        uint64_t d = tt_shortest(ax, &k);
+        for (; d % 10000 == 0; d /= 10000) k += 4;
         for (; d % 10 == 0; d /= 10) k++;
-        int n = tt_put_digits(digits, d, 1);
-        digits[n] = '\0';
-        return (int)k + n - 1;
+        *count = tt_put_digits(digits, d, 1);
+        return (int)k + *count - 1;
     }
     for (int p = 1;; p++) {
         snprintf(buf, sizeof buf, "%.*e", p - 1, ax);
@@ -64,25 +73,18 @@ static int tt_shortest_digits(double ax, char *digits, size_t size) {
             snprintf(buf, sizeof buf, "%llde%d", m, exponent - (p - 1));
             if (strtod(buf, NULL) != ax) continue;
         }
-        int n = snprintf(digits, size, "%lld", m);
+        int n = snprintf(digits, TT_DIGITS, "%lld", m);
         exponent += n - p;
-        while (n > 1 && digits[n - 1] == '0') digits[--n] = '\0';
+        while (n > 1 && digits[n - 1] == '0') n--;
+        *count = n;
         return exponent;
     }
 }
 
-static void tt_format_float(char *buf, size_t size, double x) {
-    if (isnan(x)) {
-        snprintf(buf, size, "nan");
-        return;
-    }
-    if (isinf(x)) {
-        snprintf(buf, size, x > 0 ? "inf" : "-inf");
-        return;
-    }
-    char digits[24];
-    int exponent = tt_shortest_digits(fabs(x), digits, sizeof digits);
-    int n = (int)strlen(digits), at = 0;
+static int tt_format_float(char *buf, size_t size, double x) {
+    if (!isfinite(x)) return snprintf(buf, size, isnan(x) ? "nan" : x > 0 ? "inf" : "-inf");
+    char digits[TT_DIGITS];
+    int n, exponent = tt_shortest_digits(fabs(x), digits, &n), at = 0;
     if (signbit(x)) buf[at++] = '-';
     if (exponent < -4 || exponent >= 16) {
         buf[at++] = digits[0];
@@ -97,17 +99,19 @@ static void tt_format_float(char *buf, size_t size, double x) {
         for (int i = 1; i < -exponent; i++) buf[at++] = '0';
         at = (int)tt_put(buf, at, digits, n);
     } else {
-        for (int i = 0; i <= exponent; i++) buf[at++] = i < n ? digits[i] : '0';
+        memcpy(buf + at, "0000000000000000", 16);
+        tt_put(buf, at, digits, n <= exponent ? n : exponent + 1);
+        at += exponent + 1;
         buf[at++] = '.';
         if (n > exponent + 1) at = (int)tt_put(buf, at, digits + exponent + 1, n - exponent - 1);
         else buf[at++] = '0';
     }
     buf[at] = '\0';
+    return at;
 }
 
 static tt_str tt_float_text(char buf[64], double x) {
-    tt_format_float(buf, 64, x);
-    return tt_ascii_view(buf, (int64_t)strlen(buf));
+    return tt_ascii_view(buf, tt_format_float(buf, 64, x));
 }
 
 static tt_str tt_str_from_int(int64_t x) {

@@ -27,7 +27,7 @@ enum { TT_CLASSES = (TT_SMALL >> TT_STEP_BITS) + 1 };
 #define TT_PAGE_SIZE ((size_t)1 << TT_PAGE_BITS)
 #define TT_HEAP_MOST ((size_t)1 << 36)
 #define TT_HEAP_LEAST ((size_t)1 << 28)
-#define TT_PAGES_KEPT 256
+#define TT_PAGES_KEPT 1024
 
 typedef struct tt_page tt_page;
 typedef void *__attribute__((may_alias)) tt_link;

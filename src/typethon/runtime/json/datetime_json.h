@@ -10,11 +10,11 @@ static void tt_dt_put_json(tt_text *out, const char *b, int k) {
 
 static int tt_dt_zone_json(char *b, size_t n, int64_t aware, int64_t off) {
     if (!aware) return 0;
-    return off == 0 && !tt_json_jsonable() ? snprintf(b, n, "Z") : tt_dt_off_text(b, n, off, ":");
+    return off == 0 && !tt_json_jsonable() ? snprintf(b, n, "Z") : tt_dt_off_text(b, off, ":");
 }
 
 static int tt_dt_json_time(char *b, size_t n, int64_t h, int64_t mi, int64_t s, int64_t us, int64_t aware, int64_t off) {
-    int k = tt_dt_clock_text(b, n, h, mi, s, us, us ? 4 : 2);
+    int k = tt_dt_clock_text(b, h, mi, s, us, us ? 4 : 2);
     return k + tt_dt_zone_json(b + k, n - (size_t)k, aware, off);
 }
 

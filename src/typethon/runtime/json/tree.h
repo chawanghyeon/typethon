@@ -295,44 +295,25 @@ static tt_JsonTree tt_tree_joined(tt_JsonTree *a, tt_JsonTree *b, tt_str *name, 
     return made;
 }
 
-static void tt_jv_escape(tt_text *o, uint32_t cp) {
-    char esc[16];
-    snprintf(esc, sizeof esc, "\\u%04x", (unsigned)cp);
-    tt_json_puts(o, esc);
-}
-
 static void tt_jv_ascii(tt_text *o, const char *p, int64_t n) {
-    char esc[16];
-    tt_text_put(o, "\"", 1);
+    tt_text_byte(o, '"');
     for (int64_t i = 0; i < n;) {
-        unsigned char c = (unsigned char)p[i];
-        int64_t k = c < 0x80 ? 1 : (int64_t)tt_json_utf8_length((const unsigned char *)p + i, n - i);
-        k = k ? k : 1;
-        if (c < 0x80) {
-            const char *named = tt_json_named(c);
-            if (named) tt_json_puts(o, named);
-            else if (c < 0x20 || c == 0x7f) tt_jv_escape(o, c);
-            else tt_text_put(o, p + i, 1);
-            i += k;
-            continue;
-        }
-        uint32_t cp = k == 2 ? c & 0x1fu : k == 3 ? c & 0x0fu : c & 0x07u;
-        for (int64_t j = 1; j < k; j++) cp = cp << 6 | ((unsigned char)p[i + j] & 0x3fu);
-        if (cp >= 0x10000) {
-            cp -= 0x10000;
-            snprintf(esc, sizeof esc, "\\u%04x\\u%04x", (unsigned)(0xd800 + (cp >> 10)), (unsigned)(0xdc00 + (cp & 0x3ff)));
-            tt_json_puts(o, esc);
-        } else {
-            tt_jv_escape(o, cp);
-        }
+        int64_t run = tt_json_run(p + i, n - i, tt_swar_fill(0x80));
+        tt_text_put(o, p + i, (size_t)run);
+        i += run;
+        if (i == n) break;
+        int64_t k = tt_utf8_width((unsigned char)p[i]);
+        uint32_t cp = tt_utf8_decode(p + i, k);
+        if (cp >= 0x10000) tt_json_put_escape(o, 0xd7c0 + (cp >> 10));
+        tt_json_put_escape(o, cp >= 0x10000 ? 0xdc00 + (cp & 0x3ff) : cp);
         i += k;
     }
-    tt_text_put(o, "\"", 1);
+    tt_text_byte(o, '"');
 }
 
 static void tt_jv_newline(tt_text *o, int64_t indent, int64_t depth) {
-    tt_text_put(o, "\n", 1);
-    for (int64_t i = 0; i < indent * depth; i++) tt_text_put(o, " ", 1);
+    tt_text_byte(o, '\n');
+    for (int64_t i = 0; i < indent * depth; i++) tt_text_byte(o, ' ');
 }
 
 typedef struct {
@@ -368,20 +349,22 @@ static void tt_jv_dump(tt_text *o, const tt_json *n, int64_t indent, int64_t dep
         return;
     }
     tt_jv_place *order = sort && !list ? tt_jv_order(n) : NULL;
-    tt_json_puts(o, list ? "[" : "{");
+    tt_text_byte(o, list ? '[' : '{');
     for (int64_t k = 0; k < n->len; k++) {
         int64_t i = order ? order[k].at : k;
         tt_json name = tt_json_name(n, i);
         tt_json item = tt_json_at(n, i);
-        if (k) tt_json_puts(o, indent == -1 ? ", " : ",");
+        if (k) tt_text_byte(o, ',');
+        if (k && indent == -1) tt_text_byte(o, ' ');
         if (indent >= 0) tt_jv_newline(o, indent, depth + 1);
         if (!list && ascii) tt_jv_ascii(o, name.ptr, name.len);
         else if (!list) tt_json_put_str(o, name.ptr, name.len);
-        if (!list) tt_json_puts(o, indent == -2 ? ":" : ": ");
+        if (!list) tt_text_byte(o, ':');
+        if (!list && indent != -2) tt_text_byte(o, ' ');
         tt_jv_dump(o, &item, indent, depth + 1, ascii, sort);
     }
     if (indent >= 0) tt_jv_newline(o, indent, depth);
-    tt_json_puts(o, list ? "]" : "}");
+    tt_text_byte(o, list ? ']' : '}');
     if (order) tt_free(order);
 }
 

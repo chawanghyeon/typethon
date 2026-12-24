@@ -1,7 +1,8 @@
 from typethon.codegen.c_names import list_names, mangle
 from typethon.codegen.folds import EMPTY, less_than
+from typethon.codegen.headers import instantiate
 from typethon.codegen.values import members
-from typethon.middle.types import FLOAT, ClassT, ListT, TupleT, Type, ordered
+from typethon.middle.types import BOOL, FLOAT, INT, TEXTS, ClassT, ListT, TupleT, Type, ordered
 
 
 def nan_test(t: Type, ptr: str) -> str | None:
@@ -16,71 +17,95 @@ def nan_test(t: Type, ptr: str) -> str | None:
     return None
 
 
-def sort_body(t: ListT, check: str) -> str:
+def is_direct(t: Type) -> bool:
+    return t in (INT, FLOAT, BOOL)
+
+
+def key_parts(t: Type) -> list[tuple[Type, str]]:
+    return [(e, f".{name}") for e, name in members(t, {})] if isinstance(t, TupleT) else [(t, "")]
+
+
+def levels_of(t: Type) -> list[tuple[Type, str]] | None:
+    parts = key_parts(t)
+    return parts if all(is_direct(e) or e in TEXTS for e, _ in parts) else None
+
+
+def lead(t: Type, place: str) -> str:
+    if t in TEXTS:
+        return f"tt_lead_str(&{place})"
+    return f"tt_lead_{'float' if t == FLOAT else 'int'}({place})"
+
+
+def tie(level: int, part: str) -> str:
+    a, b = f"&k->data[a->at]{part}", f"&k->data[b->at]{part}"
+    return f"if (o.level == {level}) return o.desc ? tt_str_cmp({b}, {a}) < 0 : tt_str_cmp({a}, {b}) < 0;"
+
+
+def whole_order(t: Type) -> dict[str, str]:
+    a, b = "k->data[a->at]", "k->data[b->at]"
+    before = f"return o.desc ? {less_than(t, b, a)} : {less_than(t, a, b)};"
+    return {"before": before, "even": "false", "leads": "return 0;", "levels": "1"}
+
+
+def order_by_levels(parts: list[tuple[Type, str]]) -> dict[str, str]:
+    ties = [tie(i, part) for i, (e, part) in enumerate(parts) if e in TEXTS]
+    leads = [f"if (level == {i}) return {lead(e, f'k->data[at]{part}')};" for i, (e, part) in enumerate(parts)]
+    before = ["if (a->lead != b->lead) return a->lead < b->lead;", *ties, "return false;"]
+    return {
+        "before": " ".join(before),
+        "even": "true",
+        "leads": " ".join([*leads, "return 0;"]),
+        "levels": str(len(parts)),
+    }
+
+
+def rank_values(t: Type) -> dict[str, str]:
+    parts = levels_of(t)
+    return whole_order(t) if parts is None else order_by_levels(parts)
+
+
+def filled(sections: list[str], values: dict[str, str]) -> list[str]:
+    return [text for section in sections for text in instantiate("objects/sort.h", section, values)]
+
+
+def sort_functions(t: ListT, refused: str) -> list[str]:
+    m, ct, e = list_names(t)
+    names = {"m": m, "ct": ct, "refused": refused, "plain": f"{m}_plain"}
+    ranked = {**names, "item": "tt_ranked", **rank_values(t.elem)}
+    if not is_direct(t.elem):
+        return filled(["sort", "ranks", "sort by rank", "sorted"], ranked)
+    before = "return o.desc ? *b < *a : *a < *b;"
+    plain = {**names, "m": names["plain"], "item": e, "before": before, "even": "true"}
+    return filled(["sort"], plain) + filled(["sort", "ranks", "numbers", "sorted"], ranked)
+
+
+def refusal(t: ListT, test: str) -> str:
     m, ct, _ = list_names(t)
-    return f"static void tt_sort_{m}({ct} *l, bool desc, int line) {{ {check}tt_order_{m}(l, NULL, desc, line); }}"
+    message = '"a sort key is nan, which has no order"'
+    return (
+        f"static bool tt_nan_{m}({ct} *k) {{ for (int64_t i = 0; i < k->len; i++) if ({test}) return true; "
+        f"return false; }}\nstatic bool tt_refused_{m}({ct} *k, int line) {{ if (!tt_nan_{m}(k)) return false; "
+        f"tt_raise(TT_VALUE_ERROR, {message}, line); return true; }}"
+    )
+
+
+def best_at(t: ListT, name: str, better: str) -> str:
+    m, ct, _ = list_names(t)
+    return (
+        f"static int64_t tt_{name}_at_{m}({ct} *k, int line) {{ if (k->len == 0) {{ "
+        f'tt_raise(TT_VALUE_ERROR, "{name}() {EMPTY}", line); return -1; }} '
+        f"int64_t b = 0; for (int64_t i = 1; i < k->len; i++) if ({better}) b = i; return b; }}"
+    )
 
 
 def order_by_functions(t: ListT, lesser: frozenset[str]) -> list[str]:
     if not (ordered(t.elem) or (isinstance(t.elem, ClassT) and t.elem.name in lesser)):
         return []
-    m, ct, e = list_names(t)
     nan = nan_test(t.elem, "&k->data[i]")
-    found = (
-        []
-        if nan is None
-        else [
-            f"static bool tt_nan_{m}({ct} *k) {{ for (int64_t i = 0; i < k->len; i++) if ({nan}) return true; "
-            "return false; }"
-        ]
-    )
-
-    def check(items: str, failed: str) -> str:
-        if nan is None:
-            return ""
-        return (
-            f'if (tt_nan_{m}({items})) {{ tt_raise(TT_VALUE_ERROR, "a sort key is nan, which has no order", line); '
-            f"return{failed}; }} "
-        )
-
-    def best(name: str, better: str) -> str:
-        return (
-            f"static int64_t tt_{name}_at_{m}({ct} *k, int line) {{ if (k->len == 0) {{ "
-            f'tt_raise(TT_VALUE_ERROR, "{name}() {EMPTY}", line); return -1; }} '
-            f"int64_t b = 0; for (int64_t i = 1; i < k->len; i++) if ({better}) b = i; return b; }}"
-        )
-
-    def before(a: str, b: str) -> str:
-        return f"(desc ? {less_than(t.elem, b, a)} : {less_than(t.elem, a, b)})"
-
-    move = "if (p) {0}; "
+    refused = "false" if nan is None else f"tt_refused_{mangle(t)}(k, line)"
     return [
-        *found,
-        f"static void tt_order_{m}({ct} *k, int64_t *p, bool desc, int line) {{ int64_t n = k->len; "
-        "for (int64_t lo = 0; lo < n; lo += 24) { int64_t hi = lo + 24 < n ? lo + 24 : n; "
-        f"for (int64_t i = lo + 1; i < hi; i++) {{ {e} x = k->data[i]; int64_t xi = p ? p[i] : 0, j = i; "
-        f"while (j > lo && {before('x', 'k->data[j - 1]')}) {{ k->data[j] = k->data[j - 1]; "
-        + move.format("p[j] = p[j - 1]")
-        + "j--; } k->data[j] = x; "
-        + move.format("p[j] = xi")
-        + "} } "
-        f"{e} *te = tt_alloc((size_t)tt_size(0, n + 1, sizeof({e}))); "
-        "int64_t *tp = p ? tt_alloc((size_t)tt_size(0, n + 1, sizeof(int64_t))) : NULL; "
-        "for (int64_t w = 24; w < n; w *= 2) for (int64_t lo = 0; lo + w < n; lo += 2 * w) { "
-        "int64_t mid = lo + w, hi = lo + 2 * w < n ? lo + 2 * w : n, i = lo, j = mid, o = lo; "
-        f"while (i < mid && j < hi) {{ int64_t s = {before('k->data[j]', 'k->data[i]')} ? j++ : i++; "
-        "te[o] = k->data[s]; " + move.format("tp[o] = p[s]") + "o++; } "
-        "while (i < mid) { te[o] = k->data[i]; " + move.format("tp[o] = p[i]") + "o++; i++; } "
-        "while (j < hi) { te[o] = k->data[j]; " + move.format("tp[o] = p[j]") + "o++; j++; } "
-        f"memcpy(&k->data[lo], &te[lo], sizeof({e}) * (size_t)(hi - lo)); "
-        + move.format("memcpy(&p[lo], &tp[lo], sizeof(int64_t) * (size_t)(hi - lo))")
-        + "} tt_free(te); tt_free(tp); }",
-        sort_body(t, check("l", "")),
-        f"static int64_t *tt_rank_{m}({ct} *k, bool desc, int line) {{ {check('k', ' NULL')}"
-        "int64_t *p = tt_alloc((size_t)tt_size(0, k->len + 1, sizeof(int64_t))); "
-        f"for (int64_t i = 0; i < k->len; i++) p[i] = i; tt_order_{m}(k, p, desc, line); return p; }}",
-        best("max", less_than(t.elem, "k->data[b]", "k->data[i]")),
-        best("min", less_than(t.elem, "k->data[i]", "k->data[b]")),
-        f"static {ct} tt_sorted_{m}({ct} *c, bool desc, int line) {{ {ct} l = tt_copy_{m}(c); "
-        f"tt_sort_{m}(&l, desc, line); return l; }}",
+        *([] if nan is None else refusal(t, nan).split("\n")),
+        *sort_functions(t, refused),
+        best_at(t, "max", less_than(t.elem, "k->data[b]", "k->data[i]")),
+        best_at(t, "min", less_than(t.elem, "k->data[i]", "k->data[b]")),
     ]

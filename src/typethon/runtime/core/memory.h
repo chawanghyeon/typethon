@@ -123,13 +123,20 @@ static int64_t tt_grown(int64_t cap, int64_t need, int64_t least) {
     return c;
 }
 
+__attribute__((noinline)) static void tt_text_grow(tt_text *t, size_t n) {
+    t->cap = (size_t)tt_grown((int64_t)t->cap, tt_size((int64_t)t->len, 1, (int64_t)n), 64);
+    t->ptr = tt_realloc(t->ptr, t->cap);
+}
+
+static inline void tt_text_byte(tt_text *t, char c) {
+    if (t->len == t->cap) tt_text_grow(t, 1);
+    t->ptr[t->len++] = c;
+}
+
 static void tt_text_put(tt_text *t, const char *p, size_t n) {
     if (n == 0) return;
-    if (t->len + n > t->cap) {
-        t->cap = (size_t)tt_grown((int64_t)t->cap, tt_size((int64_t)t->len, 1, (int64_t)n), 64);
-        t->ptr = tt_realloc(t->ptr, t->cap);
-    }
-    memcpy(t->ptr + t->len, p, n);
+    if (t->len + n > t->cap) tt_text_grow(t, n);
+    tt_copy_bytes(t->ptr + t->len, p, n);
     t->len += n;
 }
 

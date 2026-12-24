@@ -137,10 +137,27 @@ static int64_t tt_parse_int(tt_shown number, int64_t given, int line) {
     return neg ? (int64_t)(0 - v) : (int64_t)v;
 }
 
-static int64_t tt_str_to_int(tt_str *s, int64_t base, int line) { return tt_parse_int(tt_str_number(s), base, line); }
+static bool tt_plain_int(const tt_str *s, int64_t base, int64_t *value) {
+    bool negative = s->len > 0 && s->ptr[0] == '-';
+    uint64_t v = 0;
+    if (base != 10 || s->len - negative < 1 || s->len > 18) return false;
+    for (int64_t i = negative; i < s->len; i++) {
+        unsigned digit = (unsigned)(unsigned char)s->ptr[i] - '0';
+        if (digit > 9) return false;
+        v = v * 10 + digit;
+    }
+    *value = negative ? -(int64_t)v : (int64_t)v;
+    return true;
+}
+
+static int64_t tt_str_to_int(tt_str *s, int64_t base, int line) {
+    int64_t value;
+    return tt_plain_int(s, base, &value) ? value : tt_parse_int(tt_str_number(s), base, line);
+}
 
 static int64_t tt_bytes_to_int(tt_bytes *s, int64_t base, int line) {
-    return tt_parse_int(tt_bytes_number(s, line), base, line);
+    int64_t value;
+    return tt_plain_int(s, base, &value) ? value : tt_parse_int(tt_bytes_number(s, line), base, line);
 }
 
 static bool tt_ascii_word(const char *p, const char *word) {
@@ -270,12 +287,25 @@ static tt_str tt_recase(tt_str *s, tt_case_kind kind, const tt_case_map *first, 
 }
 #endif
 
+static tt_str tt_ascii_recase(tt_str *s, char first) {
+    tt_str r = tt_str_alloc(s->len, s->len);
+    for (int64_t i = 0; i < s->len; i++) {
+        unsigned char c = (unsigned char)s->ptr[i];
+        r.ptr[i] = (char)(c ^ ((unsigned char)(c - first) < 26 ? 0x20 : 0));
+    }
+    return r;
+}
+
 #ifdef TT_UNICODE_UPPER
-static tt_str tt_str_upper(tt_str *s) { return tt_recase(s, TT_CASE_ALL, &tt_upper_map, NULL); }
+static tt_str tt_str_upper(tt_str *s) {
+    return s->len == s->chars ? tt_ascii_recase(s, 'a') : tt_recase(s, TT_CASE_ALL, &tt_upper_map, NULL);
+}
 #endif
 
 #ifdef TT_UNICODE_LOWER
-static tt_str tt_str_lower(tt_str *s) { return tt_recase(s, TT_CASE_ALL, &tt_lower_map, NULL); }
+static tt_str tt_str_lower(tt_str *s) {
+    return s->len == s->chars ? tt_ascii_recase(s, 'A') : tt_recase(s, TT_CASE_ALL, &tt_lower_map, NULL);
+}
 #endif
 
 #ifdef TT_UNICODE_SWAPCASE
@@ -283,7 +313,9 @@ static tt_str tt_str_swapcase(tt_str *s) { return tt_recase(s, TT_CASE_ALL, &tt_
 #endif
 
 #ifdef TT_UNICODE_CASEFOLD
-static tt_str tt_str_casefold(tt_str *s) { return tt_recase(s, TT_CASE_ALL, &tt_casefold_map, NULL); }
+static tt_str tt_str_casefold(tt_str *s) {
+    return s->len == s->chars ? tt_ascii_recase(s, 'A') : tt_recase(s, TT_CASE_ALL, &tt_casefold_map, NULL);
+}
 #endif
 
 #ifdef TT_UNICODE_TITLE

@@ -1,25 +1,33 @@
 static const char *const tt_dt_days[7] = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
 static const char *const tt_dt_months[12] = {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"};
 
-static int tt_dt_date_text(char *b, size_t n, int64_t y, int64_t m, int64_t d) {
-    return snprintf(b, n, "%04lld-%02lld-%02lld", (long long)y, (long long)m, (long long)d);
+static int tt_dt_put(char *b, int k, const char *head, int64_t v, int width) {
+    while (*head) b[k++] = *head++;
+    k += tt_put_digits(b + k, (uint64_t)v, width);
+    b[k] = '\0';
+    return k;
 }
 
-static int tt_dt_off_text(char *b, size_t n, int64_t off, const char *colon) {
+static int tt_dt_date_text(char *b, int64_t y, int64_t m, int64_t d) {
+    int k = tt_dt_put(b, 0, "", y, 4);
+    k = tt_dt_put(b, k, "-", m, 2);
+    return tt_dt_put(b, k, "-", d, 2);
+}
+
+static int tt_dt_off_text(char *b, int64_t off, const char *colon) {
     int64_t a = off < 0 ? -off : off;
-    int k = snprintf(b, n, "%c%02lld%s%02lld", off < 0 ? '-' : '+', (long long)(a / TT_DT_US_HOUR), colon, (long long)(a / TT_DT_US_MINUTE % 60));
-    if (a / TT_DT_US_SEC % 60 || a % TT_DT_US_SEC) k += snprintf(b + k, n - (size_t)k, "%s%02lld", colon, (long long)(a / TT_DT_US_SEC % 60));
-    if (a % TT_DT_US_SEC) k += snprintf(b + k, n - (size_t)k, ".%06lld", (long long)(a % TT_DT_US_SEC));
-    return k;
+    int k = tt_dt_put(b, 0, off < 0 ? "-" : "+", a / TT_DT_US_HOUR, 2);
+    k = tt_dt_put(b, k, colon, a / TT_DT_US_MINUTE % 60, 2);
+    if (a / TT_DT_US_SEC % 60 || a % TT_DT_US_SEC) k = tt_dt_put(b, k, colon, a / TT_DT_US_SEC % 60, 2);
+    return a % TT_DT_US_SEC ? tt_dt_put(b, k, ".", a % TT_DT_US_SEC, 6) : k;
 }
 
-static int tt_dt_clock_text(char *b, size_t n, int64_t h, int64_t mi, int64_t s, int64_t us, int level) {
-    int k = snprintf(b, n, "%02lld", (long long)h);
-    if (level >= 1) k += snprintf(b + k, n - (size_t)k, ":%02lld", (long long)mi);
-    if (level >= 2) k += snprintf(b + k, n - (size_t)k, ":%02lld", (long long)s);
-    if (level == 3) k += snprintf(b + k, n - (size_t)k, ".%03lld", (long long)(us / 1000));
-    if (level == 4) k += snprintf(b + k, n - (size_t)k, ".%06lld", (long long)us);
-    return k;
+static int tt_dt_clock_text(char *b, int64_t h, int64_t mi, int64_t s, int64_t us, int level) {
+    int k = tt_dt_put(b, 0, "", h, 2);
+    if (level >= 1) k = tt_dt_put(b, k, ":", mi, 2);
+    if (level >= 2) k = tt_dt_put(b, k, ":", s, 2);
+    if (level == 3) k = tt_dt_put(b, k, ".", us / 1000, 3);
+    return level == 4 ? tt_dt_put(b, k, ".", us, 6) : k;
 }
 
 static int tt_dt_level(tt_str *spec, int64_t us, int line) {
@@ -31,36 +39,41 @@ static int tt_dt_level(tt_str *spec, int64_t us, int line) {
     return 2;
 }
 
-static int tt_dt_tz_text(char *b, size_t n, int aware, int64_t off, const char *colon) {
-    return aware ? tt_dt_off_text(b, n, off, colon) : snprintf(b, n, "%s", "");
+static int tt_dt_tz_text(char *b, int aware, int64_t off, const char *colon) {
+    b[0] = '\0';
+    return aware ? tt_dt_off_text(b, off, colon) : 0;
 }
 
-static int tt_dt_text_date(char *b, size_t n, tt_N_date d) { return tt_dt_date_text(b, n, d.f0, d.f1, d.f2); }
+static int tt_dt_text_date(char *b, size_t n, tt_N_date d) { return tt_dt_date_text(b, d.f0, d.f1, d.f2); }
 
 static int tt_dt_text_time(char *b, size_t n, tt_N_time t) {
-    int k = tt_dt_clock_text(b, n, t.f0, t.f1, t.f2, t.f3, t.f3 ? 4 : 2);
-    return k + tt_dt_tz_text(b + k, n - (size_t)k, (int)t.f5, t.f6, ":");
+    int k = tt_dt_clock_text(b, t.f0, t.f1, t.f2, t.f3, t.f3 ? 4 : 2);
+    return k + tt_dt_tz_text(b + k, (int)t.f5, t.f6, ":");
+}
+
+static int tt_dt_moment_text(char *b, tt_N_datetime a, const char *sep, int64_t n, int level) {
+    int k = (int)tt_put(b, tt_dt_date_text(b, a.f0, a.f1, a.f2), sep, n);
+    k += tt_dt_clock_text(b + k, a.f3, a.f4, a.f5, a.f6, level);
+    return k + tt_dt_tz_text(b + k, (int)a.f8, a.f9, ":");
 }
 
 static int tt_dt_text_datetime(char *b, size_t n, tt_N_datetime a) {
-    int k = tt_dt_date_text(b, n, a.f0, a.f1, a.f2);
-    k += snprintf(b + k, n - (size_t)k, " ");
-    k += tt_dt_clock_text(b + k, n - (size_t)k, a.f3, a.f4, a.f5, a.f6, a.f6 ? 4 : 2);
-    return k + tt_dt_tz_text(b + k, n - (size_t)k, (int)a.f8, a.f9, ":");
+    return tt_dt_moment_text(b, a, " ", 1, a.f6 ? 4 : 2);
 }
 
 static int tt_dt_text_timedelta(char *b, size_t n, tt_N_timedelta t) {
     int k = 0;
     if (t.f0) k = snprintf(b, n, "%lld day%s, ", (long long)t.f0, t.f0 == 1 || t.f0 == -1 ? "" : "s");
-    k += snprintf(b + k, n - (size_t)k, "%lld:%02lld:%02lld", (long long)(t.f1 / 3600), (long long)(t.f1 / 60 % 60), (long long)(t.f1 % 60));
-    if (t.f2) k += snprintf(b + k, n - (size_t)k, ".%06lld", (long long)t.f2);
-    return k;
+    k = tt_dt_put(b, k, "", t.f1 / 3600, 1);
+    k = tt_dt_put(b, k, ":", t.f1 / 60 % 60, 2);
+    k = tt_dt_put(b, k, ":", t.f1 % 60, 2);
+    return t.f2 ? tt_dt_put(b, k, ".", t.f2, 6) : k;
 }
 
 static int tt_dt_text_timezone(char *b, size_t n, tt_N_timezone z) {
     if (z.f0 == 0) return snprintf(b, n, "UTC");
     int k = snprintf(b, n, "UTC");
-    return k + tt_dt_off_text(b + k, n - (size_t)k, z.f0, ":");
+    return k + tt_dt_off_text(b + k, z.f0, ":");
 }
 
 static int tt_dt_paren(char *b, size_t n, int k) { return k + snprintf(b + k, n - (size_t)k, ")"); }
@@ -161,8 +174,8 @@ static tt_str tt_dt_date_isoformat(tt_N_date d, int line) {
 static tt_str tt_dt_time_isoformat(tt_N_time t, tt_str *spec, int line) {
     char b[64];
     int level = tt_dt_level(spec, t.f3, line);
-    int k = tt_dt_clock_text(b, sizeof b, t.f0, t.f1, t.f2, t.f3, level);
-    k += tt_dt_tz_text(b + k, sizeof b - (size_t)k, (int)t.f5, t.f6, ":");
+    int k = tt_dt_clock_text(b, t.f0, t.f1, t.f2, t.f3, level);
+    k += tt_dt_tz_text(b + k, (int)t.f5, t.f6, ":");
     return tt_str_new(b, k);
 }
 
@@ -172,13 +185,7 @@ static tt_str tt_dt_datetime_isoformat(tt_N_datetime a, tt_str *sep, tt_str *spe
         tt_raise(TT_TYPE_ERROR, "isoformat() argument 1 must be a unicode character, not str", line);
         return tt_no_str();
     }
-    int level = tt_dt_level(spec, a.f6, line);
-    int k = tt_dt_date_text(b, sizeof b, a.f0, a.f1, a.f2);
-    memcpy(b + k, sep->ptr, (size_t)sep->len);
-    k += (int)sep->len;
-    k += tt_dt_clock_text(b + k, sizeof b - (size_t)k, a.f3, a.f4, a.f5, a.f6, level);
-    k += tt_dt_tz_text(b + k, sizeof b - (size_t)k, (int)a.f8, a.f9, ":");
-    return tt_str_new(b, k);
+    return tt_str_new(b, tt_dt_moment_text(b, a, sep->ptr, sep->len, tt_dt_level(spec, a.f6, line)));
 }
 
 typedef struct {
@@ -187,9 +194,9 @@ typedef struct {
 
 static void tt_dt_pad(int64_t v, int width, char fill) {
     char b[24];
-    int k = snprintf(b, sizeof b, "%lld", (long long)v);
-    for (int i = k; i < width; i++) tt_out_char(fill);
-    tt_out_put(b, (size_t)k);
+    tt_str shown = tt_int_text(b, v);
+    for (int64_t i = shown.len; i < width; i++) tt_out_char(fill);
+    tt_out_put(shown.ptr, (size_t)shown.len);
 }
 
 static void tt_dt_clock12(const tt_dt_parts *p) { tt_dt_pad(p->hour % 12 == 0 ? 12 : p->hour % 12, 2, '0'); }
@@ -230,7 +237,7 @@ static bool tt_dt_directive(const tt_dt_parts *p, char c) {
     case 'W': tt_dt_pad((yday + 7 - wd) / 7, 2, '0'); break;
     case 'G': tt_dt_pad(tt_dt_iso_of(p->year, p->month, p->day).f0, 4, '0'); break;
     case 'V': tt_dt_pad(tt_dt_iso_of(p->year, p->month, p->day).f1, 2, '0'); break;
-    case 'z': k = tt_dt_tz_text(b, sizeof b, (int)p->aware, p->off, ""); tt_out_put(b, (size_t)k); break;
+    case 'z': k = tt_dt_tz_text(b, (int)p->aware, p->off, ""); tt_out_put(b, (size_t)k); break;
     case 'Z': k = tt_dt_zone_name(b, sizeof b, p); tt_out_put(b, (size_t)k); break;
     case 'c': tt_out_format("%.3s %.3s %2lld %02lld:%02lld:%02lld %04lld", tt_dt_days[wd], tt_dt_months[p->month - 1], (long long)p->day, (long long)p->hour, (long long)p->minute, (long long)p->second, (long long)p->year); break;
     case 'x': case 'D': tt_out_format("%02lld/%02lld/%02lld", (long long)p->month, (long long)p->day, (long long)(p->year % 100)); break;

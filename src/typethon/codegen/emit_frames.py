@@ -15,7 +15,9 @@ from typethon.mir.body import (
     BinaryOp,
     Body,
     ClassTest,
+    Drop,
     Fits,
+    Keep,
     Len,
     Resume,
     Return,
@@ -23,8 +25,26 @@ from typethon.mir.body import (
     UnaryOp,
     Use,
     Yield,
+    borrow_of,
+    nodes,
+    successors,
+    uses_of,
 )
+from typethon.mir.dataflow import Liveness, solve
 from typethon.syntax.flow import cleans_up
+
+
+def kept_in_frame(body: Body) -> set[int]:
+    every = set(range(len(body.locals)))
+    live = solve(body, Liveness(every, every))
+    kept = set(range(body.arg_count + 1)) | {i for i, d in enumerate(body.locals) if d.owns_heap}
+    for node in nodes(body):
+        borrowed = node.place if isinstance(node, Keep) else getattr(borrow_of(node), "place", None)
+        kept |= set() if borrowed is None else {borrowed.local}
+        kept |= {node.flag} if isinstance(node, Drop) and node.flag is not None else set()
+        if isinstance(node, Yield | Await):
+            kept |= {*uses_of(node), *(i for b in successors(node) for i in live[b])}
+    return kept
 
 
 class FrameEmitter(FuncEmitter):
@@ -38,9 +58,21 @@ class FrameEmitter(FuncEmitter):
         assert isinstance(func.ret, IterT | CoroT)
         self.frame = func.ret
         self.heap = type(func.ret) is IterT and func.recursive
+        self.kept = kept_in_frame(body)
 
     def slot(self, local: int) -> str:
-        return f"{generators.locals_of(self.heap)}{local}"
+        return f"{generators.locals_of(self.heap)}{local}" if local in self.kept else super().slot(local)
+
+    def held(self, framed: bool) -> list[str]:
+        first = int(isinstance(self.frame, IterT)) if framed else 1
+        return [
+            f"{self.local_type(i)} _{i}"
+            for i, d in enumerate(self.body.locals)
+            if i >= first and (i in self.kept) is framed and d.ty != NONE and d.kind is not Kind.GLOBAL
+        ]
+
+    def passing(self) -> list[str]:
+        return [f"    {declared};" for declared in self.held(framed=False)]
 
     def rvalue(self, rv: Use | BinaryOp | UnaryOp | Aggregate | Len | ClassTest | Fits) -> str:
         return f"!{self.closing}" if isinstance(rv, Fits) and rv.op == "Open" else super().rvalue(rv)
@@ -60,9 +92,7 @@ class FrameEmitter(FuncEmitter):
         return [(i, d.ty) for i, d in enumerate(self.body.locals[1 : self.body.arg_count + 1], 1) if d.owns_heap]
 
     def frame_fields(self) -> list[str]:
-        first = int(isinstance(self.frame, IterT))
-        held = [(i, d) for i, d in enumerate(self.body.locals) if i >= first]
-        return [f"{self.local_type(i)} _{i}" for i, d in held if d.ty != NONE and d.kind is not Kind.GLOBAL]
+        return self.held(framed=True)
 
     def struct(self) -> str:
         if self.heap and isinstance(self.frame, IterT):
@@ -90,7 +120,7 @@ class GeneratorEmitter(FrameEmitter):
 
     def run(self) -> str:
         t = self.iterator
-        body = [*generators.dispatch(self.body, t.item), *self.blocks()]
+        body = [*self.passing(), *generators.dispatch(self.body, t.item), *self.blocks()]
         return "\n".join(
             [self.creation(), f"{resume_prototype(t)} {{", *body, "}", drop_function(t, self.owned(), self.heap)]
         )
@@ -139,7 +169,7 @@ class CoroutineEmitter(FrameEmitter):
     def run(self) -> str:
         t, result = self.coroutine, self.result
         dispatch = coroutines.dispatch(self.body, self.leaves())
-        step = [f"{coroutines.step_prototype(t)} {{", *dispatch, *self.blocks(), "}"]
+        step = [f"{coroutines.step_prototype(t)} {{", *self.passing(), *dispatch, *self.blocks(), "}"]
         drops = coroutines.drop_function(t, self.owned(), result)
         return "\n".join([self.creation(), *step, coroutines.poll_function(t), drops, *coroutines.glue(t, result)])
 
@@ -222,6 +252,7 @@ class AsyncGeneratorEmitter(CoroutineEmitter):
         yields = len(generators.suspensions(self.body))
         step = [
             f"{async_generators.step_prototype(t)} {{",
+            *self.passing(),
             *async_generators.dispatch(self.body, self.leaves()),
             *self.blocks(),
             "}",

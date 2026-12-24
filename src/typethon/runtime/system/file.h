@@ -170,11 +170,21 @@ static bool tt_file_reading(tt_file *f, const char *binary_text, int line) {
     return false;
 }
 
+static int64_t tt_ascii_end(const char *p, int64_t n, int64_t i) {
+    for (; i + 32 <= n; i += 32) {
+        uint64_t w[4];
+        memcpy(w, p + i, sizeof w);
+        if ((w[0] | w[1] | w[2] | w[3]) & tt_swar_fill(0x80)) break;
+    }
+    while (i < n && (unsigned char)p[i] < 0x80) i++;
+    return i;
+}
+
 static bool tt_decodes(char *p, int64_t n, int line) {
     tt_bytes read = {.ptr = p, .len = n};
     int64_t end = 0;
     const char *why = "";
-    for (int64_t i = 0; i < n; i = end) {
+    for (int64_t i = tt_ascii_end(p, n, 0); i < n; i = tt_ascii_end(p, n, end)) {
         if (tt_utf8_step((const unsigned char *)p, n, i, &end, &why)) continue;
         tt_decode_error(&read, TT_UTF8_CODEC, i, end, why, line);
         return false;

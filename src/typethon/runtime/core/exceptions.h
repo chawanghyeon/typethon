@@ -379,11 +379,19 @@ static void tt_raise_key(tt_key_kind kind, int64_t k, tt_str text, int line) {
 
 static tt_str tt_ascii_view(const char *p, int64_t n) { return (tt_str){(char *)p, n, n}; }
 
+static const char tt_two_digits[201] =
+    "0001020304050607080910111213141516171819202122232425262728293031323334353637383940414243444546474849"
+    "5051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
+
 static tt_str tt_int_text(char buf[24], int64_t x) {
     char *end = buf + 24, *p = end;
     uint64_t u = x < 0 ? 0 - (uint64_t)x : (uint64_t)x;
-    do *--p = (char)('0' + u % 10);
-    while (u /= 10);
+    for (; u >= 100; u /= 100) {
+        p -= 2;
+        memcpy(p, tt_two_digits + 2 * (u % 100), 2);
+    }
+    if (u >= 10) *--p = (char)('0' + u % 10), u /= 10;
+    *--p = (char)('0' + u);
     if (x < 0) *--p = '-';
     return tt_ascii_view(p, end - p);
 }

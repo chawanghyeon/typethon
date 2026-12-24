@@ -5,21 +5,47 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.library import Site
 from typethon.middle.natives import PREFIX
 from typethon.middle.program import FunctionValue
-from typethon.middle.types import INT, JSONV, STR, TO_ANY, Mode, OptT, SetT, Type, json_native, show
+from typethon.middle.types import (
+    INT,
+    JSONV,
+    STR,
+    TO_ANY,
+    DictT,
+    ListT,
+    Mode,
+    OptT,
+    SetT,
+    TupleT,
+    Type,
+    UnionT,
+    json_native,
+    plain,
+    show,
+)
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import impure, named
 from typethon.syntax.new_nodes import called
 
-NATIVE_KINDS = "dict, list, str, int, float, bool and None values"
+NATIVE_KINDS = "dict, list, tuple, str, int, float, bool and None values"
 VALUE, DEFAULT = f"{PREFIX}json_of", f"{PREFIX}json_default"
+
+
+def writable(t: Type) -> bool:
+    if isinstance(t, TupleT | UnionT):
+        return all(map(writable, t.elems if isinstance(t, TupleT) else t.members))
+    if isinstance(t, DictT):
+        return plain(t.key) == STR and writable(t.value)
+    if isinstance(t, OptT):
+        return writable(t.inner)
+    return writable(t.elem) if isinstance(t, ListT) else json_native(t)
 
 
 def value_of(site: Site, e: ast.Call, expected: Type | None) -> Type:
     shape = JSONV if isinstance(e.args[0], ast.Dict | ast.List) else None
     site.arguments[e] = e.args[:1]
     [t] = site.args(e, [(shape, Mode.READ)], "json")
-    if not json_native(t):
-        message = f"`json.dumps` writes {NATIVE_KINDS}; CPython raises TypeError for {show(t)}"
+    if not writable(t):
+        message = f"`json.dumps` writes {NATIVE_KINDS}, not {show(t)}"
         if len(e.args) > 1:
             message = f"`json.dumps` writes {NATIVE_KINDS}, and `default` gives {show(t)}"
         raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, message)
@@ -31,7 +57,7 @@ def with_default(site: Site, e: ast.Call, expected: Type | None) -> Type:
     value, default = e.args
     again = site.bindings.copied(value)
     t = site.expr(value, None, Mode.READ)
-    if json_native(t):
+    if writable(t):
         site.arguments[e] = [value]
         site.derive(e, TO_ANY)
         return JSONV
