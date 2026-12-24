@@ -18,7 +18,7 @@ struct tt_ws {
     bool frag_open, shut;
     tt_str msg, reason;
     tt_text frag, extra;
-    tt_task *waiter;
+    tt_task *waiter, *task;
     int64_t ping_due, pong_due, close_due, timer_due;
     uint32_t ping_seq;
     unsigned char ping_data[4];
@@ -102,6 +102,10 @@ static void tt_ws_wake(tt_ws *ws) {
     if (waiting != NULL) tt_task_wake(waiting);
 }
 
+static void tt_ws_attend(tt_ws *ws) {
+    if (ws->task != NULL && ws->task != tt_current) tt_task_wake(ws->task);
+}
+
 static void tt_ws_gone(tt_ws *ws, int64_t code, const char *why, size_t n) {
     if (!ws->gone) {
         ws->gone = true;
@@ -150,6 +154,7 @@ static void tt_ws_send_frame(tt_hconn *c, tt_ws *ws, int op, const unsigned char
         ws->close_due = tt_loop_now() + TT_WS_CLOSE_NS;
     }
     tt_ws_drain(c, ws);
+    if (ws->close_sent || ws->dead || c->out_pos < (int64_t)c->out.len) tt_ws_attend(ws);
 }
 
 static void tt_ws_close_frame(tt_ws *ws, int64_t code, const char *why, size_t n) {
@@ -547,6 +552,7 @@ static int tt_ws_block(tt_hconn *c, tt_ws *ws, tt_task *self) {
 
 static int tt_ws_poll(tt_hconn *c, tt_task *self) {
     tt_ws *ws = c->ws;
+    ws->task = self;
     if (!ws->started) tt_ws_start(c, ws);
     tt_ws_clock(c, ws);
     tt_ws_pump(c);
@@ -583,6 +589,7 @@ static bool tt_poll_Awebsocket(tt_Awebsocket *f, tt_task *task) {
     tt_ws_pump(ws->conn);
     if (tt_ws_ready(ws)) return true;
     ws->waiter = task;
+    tt_ws_attend(ws);
     return false;
 }
 

@@ -14,7 +14,6 @@ from typethon.middle.types import (
     FrozenSetT,
     ListT,
     Mode,
-    OptT,
     SetT,
     TupleT,
     Type,
@@ -23,6 +22,7 @@ from typethon.middle.types import (
     hashable,
     immutable,
     lendable_type,
+    or_none,
     set_type,
     shared_items,
     show,
@@ -234,7 +234,7 @@ def dict_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: Dict
     if len(e.args) == 1:
         dict_args(cx, e, recv, 1, "`get`")
         cx.calls[e] = Intrinsic.DICT_GET
-        return OptT(recv.value)
+        return or_none(recv.value)
     dict_args(cx, e, recv, 2, "`get`")
     return recv.value
 
@@ -256,17 +256,10 @@ def get_with_default(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: DictT) -> 
 
 def dict_pop(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: DictT) -> Type:
     if defaults_to_none(e):
-        if isinstance(recv.value, OptT):
-            raise error_at(
-                e,
-                Code.INVALID_ARGUMENT_TYPE,
-                f"`pop` with None cannot tell a missing key from a stored None in {show(recv)}",
-                help_only("use `k in d` and `d.pop(k)`"),
-            )
         cx.arguments[e] = e.args[:1]
         dict_args(cx, e, recv, 1, "`pop`")
         cx.calls[e] = Intrinsic.DICT_POP_OPT
-        return OptT(recv.value)
+        return or_none(recv.value)
     given = len(e.args) == 2
     dict_args(cx, e, recv, 1 + given, "`pop`")
     cx.calls[e] = Intrinsic.DICT_POP_OR if given else Intrinsic.DICT_POP

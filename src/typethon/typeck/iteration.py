@@ -14,10 +14,10 @@ from typethon.middle.types import (
     Kind,
     ListT,
     Mode,
-    OptT,
     SetT,
     Type,
     item_type,
+    or_none,
     show,
 )
 from typethon.syntax.astutil import calls_builtin, loaded, method_call, placed, source_text, store_name
@@ -155,7 +155,7 @@ def next_item(cx: FnCtxt, e: ast.Call) -> Type:
         return t.item
     default = e.args[1]
     if given_none(cx, default):
-        return t.item if isinstance(t.item, OptT) else OptT(t.item)
+        return or_none(t.item)
     if cx.enter.expr(cx, default, t.item, Mode.OWN) != t.item:
         raise error_at(default, Code.INVALID_ARGUMENT_TYPE, f"the default of `next` must be {show(t.item)} or None")
     return t.item

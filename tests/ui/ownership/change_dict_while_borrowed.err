@@ -3,5 +3,6 @@ error[borrow-conflict]: cannot change `d` while `xs` borrows it
   |
 4 |     d["b"] = [2]
   |     ^^^^^^
+  = help: read `xs` after this statement: `xs = d['a']` (unsafe fix)
 
 1 error

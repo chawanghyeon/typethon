@@ -3,5 +3,6 @@ error[borrow-conflict]: cannot change `rows` while `first` borrows it
   |
 4 |     rows[0:2] = [[9]]
   |     ^^^^^^^^^
+  = help: finish with `first` first and read it again after this, or copy what you need of it into a local
 
 1 error

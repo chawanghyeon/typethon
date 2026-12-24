@@ -34,6 +34,7 @@ error[borrow-conflict]: cannot use `d` while `bucket` borrows it
    |
 29 |     d.pop("a")
    |     ^
+   = help: finish with `bucket` first and read it again after this, or copy what you need of it into a local
 
 error[moved-value]: `fresh` is used after it was moved
   --> dict_setdefault_shape.py:37:14
@@ -49,5 +50,6 @@ error[borrow-conflict]: cannot change `d` while looping over it
    |
 43 |         d.setdefault(k + "x", 1)
    |         ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: gather the changes in a list and make them after the loop, or loop over a copy
 
 8 errors

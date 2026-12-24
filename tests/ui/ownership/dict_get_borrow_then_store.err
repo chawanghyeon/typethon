@@ -3,5 +3,6 @@ error[borrow-conflict]: cannot change `d` while `x` borrows it
   |
 4 |     d["a"] = [9]
   |     ^^^^^^
+  = help: finish with `x` first and read it again after this, or copy what you need of it into a local
 
 1 error

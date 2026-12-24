@@ -26,10 +26,6 @@ def pop_key_type() -> None:
     d.pop(1, None)
 
 
-def pop_none_of_optionals(d: inout[dict[str, int | None]]) -> None:
-    d.pop("a", None)
-
-
 def in_loop() -> None:
     d = {"a": 1}
     for k in d:
@@ -48,7 +44,6 @@ def main() -> None:
     pop_count()
     pop_default_type()
     pop_key_type()
-    pop_none_of_optionals({})
     in_loop()
     keywords()
 

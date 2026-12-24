@@ -3,5 +3,6 @@ error[borrow-conflict]: cannot change `d` while `d['a']` waits for the value of 
    |
 11 |     d["a"] += clear(d)
    |               ^^^^^^^^
+   = help: work out the new value in a variable first
 
 1 error

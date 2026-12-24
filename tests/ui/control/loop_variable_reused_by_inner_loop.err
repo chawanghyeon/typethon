@@ -3,5 +3,6 @@ error[borrow-conflict]: cannot use `other` while `r` still refers to one of its 
   |
 5 |         for r in other:
   |         ^^^^^^^^^^^^^^^
+  = help: read what you need of `r` inside the loop
 
 1 error

@@ -3,5 +3,6 @@ error[borrow-conflict]: `stack` is borrowed by another argument of this call
    |
 14 |     print("{} {}".format(stack, stack.pop()))
    |                                 ^^^^^^^^^^^
+   = help: work out one of the two in a variable first
 
 1 error

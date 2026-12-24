@@ -3,5 +3,6 @@ error[borrow-conflict]: cannot change `accounts` while `richest` borrows it
    |
 19 |     for a in accounts:
    |              ^^^^^^^^
+   = help: finish with `richest` first and read it again after this, or copy what you need of it into a local
 
 1 error

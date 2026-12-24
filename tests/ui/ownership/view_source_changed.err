@@ -3,5 +3,6 @@ error[borrow-conflict]: cannot change `users` while the list `matching` still ho
    |
 13 |     users.append(User("c", True))
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: finish with the list `matching` first, or fill it with copies
 
 1 error

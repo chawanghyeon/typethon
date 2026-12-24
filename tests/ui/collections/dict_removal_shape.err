@@ -28,29 +28,23 @@ error[invalid-argument-type]: argument 1 of `pop` must be str, got int
 26 |     d.pop(1, None)
    |           ^
 
-error[invalid-argument-type]: `pop` with None cannot tell a missing key from a stored None in dict[str, int | None]
-  --> dict_removal_shape.py:30:5
-   |
-30 |     d.pop("a", None)
-   |     ^^^^^^^^^^^^^^^^
-   = help: use `k in d` and `d.pop(k)`
-
 error[borrow-conflict]: cannot change `d` while looping over it
-  --> dict_removal_shape.py:36:9
+  --> dict_removal_shape.py:32:9
    |
-36 |         d.pop(k, None)
+32 |         d.pop(k, None)
    |         ^^^^^^^^^^^^^^
+   = help: gather the changes in a list and make them after the loop, or loop over a copy
 
 error[unsupported-syntax]: keyword arguments are not supported
-  --> dict_removal_shape.py:41:5
+  --> dict_removal_shape.py:37:5
    |
-41 |     d.pop("a", default=1)
+37 |     d.pop("a", default=1)
    |     ^^^^^^^^^^^^^^^^^^^^^
 
 error[unsupported-syntax]: keyword arguments are not supported
-  --> dict_removal_shape.py:42:5
+  --> dict_removal_shape.py:38:5
    |
-42 |     d.clear(all=True)
+38 |     d.clear(all=True)
    |     ^^^^^^^^^^^^^^^^^
 
-9 errors
+8 errors

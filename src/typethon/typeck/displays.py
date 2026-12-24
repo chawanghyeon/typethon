@@ -36,6 +36,7 @@ from typethon.syntax.astutil import (
     named,
     placed,
     source_text,
+    stands_for,
     starred,
     store_name,
 )
@@ -46,8 +47,9 @@ from typethon.typeck.assignments import lendable_part
 from typethon.typeck.blocks import block
 from typethon.typeck.conditions import each_branch
 from typethon.typeck.iteration import iterated
+from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.narrowing import is_opened
-from typethon.typeck.open_types import stored_value
+from typethon.typeck.open_types import item_value
 from typethon.typeck.places import is_variable_place
 from typethon.typeck.reductions import reduced_item
 from typethon.typeck.state import FnCtxt
@@ -98,7 +100,21 @@ def infer_SetComp(cx: FnCtxt, e: ast.SetComp, expected: Type | None, use: Mode) 
 
 
 def infer_DictComp(cx: FnCtxt, e: ast.DictComp, expected: Type | None, use: Mode) -> Type:
-    return comprehension(cx, e, expected if isinstance(expected, DictT) else None, Gather.DICT)
+    known = expected if isinstance(expected, DictT) else None
+    table = copied_table(cx, e)
+    if table is None:
+        return comprehension(cx, e, known, Gather.DICT)
+    name = f"$c{cx.fresh()}"
+    return gathered(cx, e, (name, Steps([Collect(name, table, Gather.MERGE, e)], e), Gather.DICT), known)
+
+
+def copied_table(cx: FnCtxt, e: ast.DictComp) -> ast.expr | None:
+    made = cx.taken.get(e.value.id) if isinstance(e.value, ast.Name) else None
+    if made is None or made.how is not Taking.DICTS:
+        return None
+    given = e.generators[0].iter
+    kind, source = spread_kind(cx, given), held_by_library(cx, given)
+    return source if kind is DictT or spread_kind(cx, source) is DictT else None
 
 
 def comprehension(cx: FnCtxt, e: Comprehension, elem: Type | None, mode: Gather) -> Type:
@@ -243,7 +259,8 @@ def pour(cx: FnCtxt, s: Collect) -> None:
     lent = not shared_items(t) or is_variable_place(cx, s.value)
     cx.uses[s.value] = Mode.READ if lent else Mode.OWN
     if lent:
-        copied_items(t, s, f"`{'**' if merge else '*'}{source_text(s.value)}`")
+        marked = f"{'**' if merge else '*'}{source_text(s.value)}"
+        copied_items(t, s, f"`{marked if stands_for(s) is stands_for(s.value) else source_text(s)}`")
 
 
 def stmt_Collect(cx: FnCtxt, s: Collect) -> None:
@@ -278,7 +295,7 @@ def stmt_Collect(cx: FnCtxt, s: Collect) -> None:
 
 def collected_item(cx: FnCtxt, s: Collect, prior: Type | None) -> Type:
     lent = lent_item(cx, s, s.value) if s.mode is Gather.LIST else None
-    return stored_value(cx, s.value, prior) if lent is None else lent
+    return item_value(cx, s.value, prior) if lent is None else lent
 
 
 def lent_item(cx: FnCtxt, s: Collect, value: ast.expr) -> Type | None:
@@ -298,7 +315,7 @@ def copied_out(cx: FnCtxt, s: Collect, value: ast.expr) -> Type:
         s.parts()[-1] = made
     else:
         s.value = made
-    return stored_value(cx, made, None)
+    return item_value(cx, made, None)
 
 
 def dies_with_item(cx: FnCtxt, s: Collect, part: ast.expr) -> bool:
@@ -325,7 +342,7 @@ def collect_entry(cx: FnCtxt, s: Collect) -> None:
     assert prior is None or isinstance(prior, DictT)
     k = cx.enter.expr(cx, key, None if prior is None else prior.key, Mode.READ)
     lent = lent_item(cx, s, value)
-    t = dict_type(k, stored_value(cx, value, None if prior is None else prior.value) if lent is None else lent, key)
+    t = dict_type(k, item_value(cx, value, None if prior is None else prior.value) if lent is None else lent, key)
     if prior is not None and t != prior:
         raise error_at(s.value, Code.MISMATCHED_TYPES, f"entries must share one type, got {show(prior)} and {show(t)}")
     cx.collected[s.target] = t
@@ -338,7 +355,7 @@ def infer_Tuple(cx: FnCtxt, e: ast.Tuple, expected: Type | None, use: Mode) -> T
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, "the empty tuple is not supported")
     known = expected.elems if isinstance(expected, TupleT) and len(expected.elems) == len(e.elts) else None
     hints = known or [None] * len(e.elts)
-    return TupleT(tuple(stored_value(cx, el, hint) for el, hint in zip(e.elts, hints, strict=True)))
+    return TupleT(tuple(item_value(cx, el, hint) for el, hint in zip(e.elts, hints, strict=True)))
 
 
 def infer_List(cx: FnCtxt, e: ast.List, expected: Type | None, use: Mode) -> Type:
@@ -380,7 +397,7 @@ def infer_Dict(cx: FnCtxt, e: ast.Dict, expected: Type | None, use: Mode) -> Typ
 
 
 def literal_part(cx: FnCtxt, e: ast.expr, expected: Type | None, what: str) -> Type:
-    t = stored_value(cx, e, expected)
+    t = item_value(cx, e, expected)
     if expected is not None:
         one_type(e, t, expected, f"dict {what}")
     return t
@@ -397,7 +414,7 @@ def infer_Set(cx: FnCtxt, e: ast.Set, expected: Type | None, use: Mode) -> Type:
     if starred(e.elts):
         return spread(cx, e, elem, Gather.SET)
     for el in e.elts:
-        t = stored_value(cx, el, elem)
+        t = item_value(cx, el, elem)
         if elem is not None:
             one_type(el, t, elem, "set items")
         elem = t
@@ -417,9 +434,9 @@ def list_literal(cx: FnCtxt, e: ast.List | ast.Tuple, expected: Type | None) -> 
         return expected
     elem = expected.elem if isinstance(expected, ListT) else None
     kind = "tuple items" if isinstance(e, ast.Tuple) else "list elements"
-    start = stored_value(cx, e.elts[0], elem)
+    start = item_value(cx, e.elts[0], elem)
     first = elem if elem is not None and float_fix(e.elts[0], start, elem) is not None else start
     for el in e.elts:
-        t = start if el is e.elts[0] else stored_value(cx, el, first)
+        t = start if el is e.elts[0] else item_value(cx, el, first)
         one_type(el, t, first, kind)
     return ListT(first)

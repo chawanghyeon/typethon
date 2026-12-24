@@ -3,5 +3,6 @@ error[borrow-conflict]: cannot change `users` while the list `top` still holds i
    |
 13 |     users.append(User("c", []))
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: finish with the list `top` first, or fill it with copies
 
 1 error

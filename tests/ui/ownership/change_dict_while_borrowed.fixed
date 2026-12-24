@@ -1,0 +1,9 @@
+def main() -> None:
+    d = {"a": [1]}
+    d["b"] = [2]
+    xs = d['a']
+    print(xs)
+
+
+if __name__ == "__main__":
+    main()

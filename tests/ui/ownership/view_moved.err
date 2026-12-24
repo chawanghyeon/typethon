@@ -3,5 +3,6 @@ error[borrow-conflict]: cannot change `users` while `other` borrows it
    |
 14 |     users.clear()
    |     ^^^^^^^^^^^^^
+   = help: finish with `other` first and read it again after this, or copy what you need of it into a local
 
 1 error

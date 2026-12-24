@@ -120,6 +120,7 @@ class Destructure(Enum):
     SWAP = "swap"
     UNPACK = "unpack"
     SPLIT = "split"
+    TAKE = "take"
 
 
 class Gather(Enum):

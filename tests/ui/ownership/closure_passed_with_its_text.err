@@ -3,11 +3,13 @@ error[borrow-conflict]: `s` is borrowed by another argument of this call
    |
 27 |     print(relay(longer, s))
    |                         ^
+   = help: work out one of the two in a variable first
 
 error[borrow-conflict]: cannot use `s` while iterator `it` borrows it
   --> closure_passed_with_its_text.py:40:11
    |
 40 |     print(s)
    |           ^
+   = help: finish with `it` first, or give it a copy
 
 2 errors

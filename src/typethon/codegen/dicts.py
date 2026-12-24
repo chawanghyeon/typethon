@@ -9,7 +9,7 @@ from typethon.codegen.c_types import (
     repr_item,
     zero,
 )
-from typethon.middle.types import DictT, ListT, OptT, TupleT, dict_fields, immutable, is_copy
+from typethon.middle.types import DictT, ListT, OptT, TupleT, Type, dict_fields, immutable, is_copy, or_none
 
 EMPTY_POPITEM = "popitem(): dictionary is empty"
 EMPTY = -1
@@ -89,7 +89,7 @@ def entry_functions(t: DictT) -> list[str]:
     owned_key = key_copy(t, km)
     drop_value = dropped_value(t)
     drop_key = "" if is_copy(t.key) else drop(t.key, "&d->keys.data[e]")
-    opt, pair = ctype(OptT(t.value)), ctype(TupleT((t.key, t.value)))
+    opt, pair = ctype(or_none(t.value)), ctype(TupleT((t.key, t.value)))
     pairs = ctype(ListT(TupleT((t.key, t.value))))
     live_last = live_entry("&d->gone", "e")
     return [
@@ -124,7 +124,7 @@ def entry_functions(t: DictT) -> list[str]:
         f"static {v} tt_dpopd_{m}({ct} *d, {karg}, {v} dflt) {{ if (!tt_has_{m}(d, k)) return dflt; "
         f"{n.drop_default} return tt_dpop_{m}(d, k, 0); }}",
         f"static {opt} tt_dpopo_{m}({ct} *d, {karg}) {{ if (!tt_has_{m}(d, k)) return ({opt}){{0}}; "
-        f"return tt_some_{mangle(OptT(t.value))}(tt_dpop_{m}(d, k, 0)); }}",
+        f"return {made_optional(t.value, f'tt_dpop_{m}(d, k, 0)')}; }}",
         f"static {pair} tt_popitem_{m}({ct} *d, int line) {{ int64_t e = d->keys.len - 1; "
         f'while (e >= 0 && !{live_last}) e--; if (e < 0) {{ tt_str s = tt_ascii_view("{EMPTY_POPITEM}", '
         f"{len(EMPTY_POPITEM)}); tt_key_error_str(&s, line); {pair} none; "
@@ -152,6 +152,10 @@ def whole_functions(t: DictT) -> list[str]:
     ]
 
 
+def made_optional(t: Type, value: str) -> str:
+    return value if isinstance(t, OptT) else f"tt_some_{mangle(OptT(t))}({value})"
+
+
 def read_functions(t: DictT) -> list[str]:
     n = DictNames(t)
     m, ct, v = n.m, n.ct, n.v
@@ -162,13 +166,13 @@ def read_functions(t: DictT) -> list[str]:
         "return e < 0 ? NULL : &d->vals.data[e]; }"
     ]
     if immutable(t.value):
-        opt = ctype(OptT(t.value))
+        opt = ctype(or_none(t.value))
         found = duplicate(t.value, "d->vals.data[e]")
         defs += [
             f"static {v} tt_get_{m}({ct} *d, {karg}, {v} dflt) {{ int64_t e = tt_find_{m}(d, {kptr}); "
             f"if (e < 0) return dflt; {n.drop_default} return {found}; }}",
             f"static {opt} tt_dget_{m}({ct} *d, {karg}) {{ int64_t e = tt_find_{m}(d, {kptr}); "
-            f"return e < 0 ? ({opt}){{0}} : tt_some_{mangle(OptT(t.value))}({found}); }}",
+            f"return e < 0 ? ({opt}){{0}} : {made_optional(t.value, found)}; }}",
         ]
     defs += [
         f"static int64_t tt_nth_{m}({ct} *d, int64_t i) {{ "

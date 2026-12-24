@@ -163,6 +163,9 @@ error[moved-value]: `xs` is used after it was moved
   `item = d[k]`, `item = self.last` or `item = rows[-1]` on the next line, and it is safe.
 - `ys = xs` alone hands nothing over. Both names show one list, and a change through one shows through the other.
 - `first = rows[0]` names the item in the list. Changing `first` in place changes the list.
+- `old = box.items` keeps `box.items` from changing until the last use of `old` (`borrow-conflict`). To take the old
+  value out as a new one goes in, write `old, box.items = box.items, []`. After a call that needs `box`, read the name
+  again: `old = box.items`. The fix writes either one.
 - A field or a list element cannot be handed over, because its owner still holds it (`move-out-of-borrow`). Copy it, or
   take it out with `pop`.
 - One value cannot be an `inout` argument and a second argument of the same call (`borrow-conflict`).

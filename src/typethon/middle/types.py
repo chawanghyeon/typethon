@@ -573,6 +573,10 @@ def listed_item(t: Type, listed: bool = True) -> Type:
     return t.elem if listed and isinstance(t, ListT) else t
 
 
+def or_none(t: Type) -> OptT:
+    return t if isinstance(t, OptT) else OptT(t)
+
+
 def present(t: Type | None) -> Type | None:
     return t.inner if isinstance(t, OptT) else t
 
@@ -660,6 +664,8 @@ def is_false(t: Type) -> bool:
 
 
 def json_native(t: Type) -> bool:
+    if isinstance(t, UnionT):
+        return all(map(json_native, t.members))
     if isinstance(t, Prim):
         return plain(t) in SCALARS
     if isinstance(t, ClassT):
@@ -674,6 +680,8 @@ def json_native(t: Type) -> bool:
 def json_shaped(t: Type, records: Container[str]) -> bool:
     if isinstance(t, EnumT):
         return True
+    if isinstance(t, DynT):
+        return t.name in records
     if isinstance(t, Prim):
         return plain(t) in SCALARS or (parted(t) and all(json_shaped(part, records) for part in parts_of(t)))
     if isinstance(t, ClassT):

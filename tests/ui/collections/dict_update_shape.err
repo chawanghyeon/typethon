@@ -21,5 +21,6 @@ error[borrow-conflict]: cannot change `d` while looping over it
    |
 20 |         d.update({k + "x": 1})
    |         ^^^^^^^^^^^^^^^^^^^^^^
+   = help: gather the changes in a list and make them after the loop, or loop over a copy
 
 4 errors

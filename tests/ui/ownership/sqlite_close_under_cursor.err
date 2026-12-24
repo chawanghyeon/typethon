@@ -3,5 +3,6 @@ error[borrow-conflict]: cannot change `conn` while cursor `cur` borrows it
   |
 7 |     conn.close()
   |     ^^^^^^^^^^^^
+  = help: finish with `cur` first, or give it a copy
 
 1 error

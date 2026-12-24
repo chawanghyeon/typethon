@@ -1,8 +1,9 @@
 import ast
 
+from typethon.middle.library import Picked, Variant
 from typethon.middle.program import Func, FunctionValue
-from typethon.middle.types import BoxFnT, ClassT, ClosureT, FnT, OptT
-from typethon.syntax.astutil import keyword_values
+from typethon.middle.types import STR, OptT, present
+from typethon.syntax.astutil import int_literal, keyword_values
 from typethon.typeck.method_calls import base_type
 from typethon.typeck.method_values import plan_of
 from typethon.typeck.state import FnCtxt
@@ -11,19 +12,24 @@ from typethon.validate.class_shape import is_none
 
 
 def variant(cx: FnCtxt, e: ast.Call, callee: Func) -> Func:
-    found = cx.libraries.variants.get(callee.name)
-    if found is None:
-        return callee
-    given = e.args[found.position] if len(e.args) > found.position else keyword_values(e).get(found.parameter)
-    if given is None or not (is_text(cx, given) if found.text else is_value(cx, given)):
-        return callee
-    return cx.funcs.get(found.name, callee)
+    for other in cx.libraries.variants.get(callee.name, ()):
+        if other.name in cx.funcs and picked(cx, e, other):
+            e.args = [] if other.picked is Picked.NOTHING else e.args
+            return cx.funcs[other.name]
+    return callee
+
+
+def picked(cx: FnCtxt, e: ast.Call, other: Variant) -> bool:
+    given = e.args[other.position] if len(e.args) > other.position else keyword_values(e).get(other.parameter)
+    if other.picked is Picked.NOTHING:
+        return len(e.args) <= 1 and not e.keywords and (given is None or int_literal(given) == 0)
+    return given is not None and (is_text(cx, given) if other.picked is Picked.TEXT else is_value(cx, given))
 
 
 def is_text(cx: FnCtxt, e: ast.expr) -> bool:
     if isinstance(e, FunctionValue) or plan_of(cx, e) is not None:
         return False
-    return not isinstance(base_type(cx, e), ClassT | FnT | BoxFnT | ClosureT)
+    return present(base_type(cx, e)) == STR
 
 
 def is_value(cx: FnCtxt, e: ast.expr) -> bool:

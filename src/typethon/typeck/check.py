@@ -310,7 +310,7 @@ def constructor_fields(cx: FnCtxt, node: ast.ClassDef) -> None:
         if func.node in cx.errors.broken:
             raise CompileError()
         cx.checked.add(func.name)
-        spelled = {var.name: var.type for var in func.vars.values()}
+        spelled = {var.name: var.type for key, var in func.vars.items() if not key.startswith("$")}
         fields = {name: spelled[field_local(name)] for name in cx.constructed[node.name]}
         cx.classes[node.name].fields = fields
         for item in node.body:

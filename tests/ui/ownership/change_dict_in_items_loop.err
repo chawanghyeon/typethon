@@ -3,5 +3,6 @@ error[borrow-conflict]: cannot change `d` while looping over it
   |
 4 |         d[k] = v + 1
   |         ^^^^
+  = help: gather the changes in a list and make them after the loop, or loop over a copy
 
 1 error

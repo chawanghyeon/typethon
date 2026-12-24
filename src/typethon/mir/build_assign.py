@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Callable
 
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.program import SET_OPERATORS, Destructure, Inline, Intrinsic
@@ -71,14 +72,8 @@ def stmt_Assign(b: BodyBuilder, s: ast.Assign | ast.AnnAssign) -> None:
     target = s.targets[0] if isinstance(s, ast.Assign) else s.target
     assert s.value is not None
     kind = b.prog.destructures.get(s)
-    if kind is Destructure.SWAP:
-        swap(b, s)
-        return
-    if kind is Destructure.UNPACK:
-        unpack(b, s)
-        return
-    if kind is Destructure.SPLIT:
-        split(b, s)
+    if kind is not None:
+        DESTRUCTURES[kind](b, s)
         return
     once = b.prog.once.get(s)
     if once is not None:
@@ -175,6 +170,13 @@ def swap(b: BodyBuilder, s: ast.Assign | ast.AnnAssign) -> None:
     end_statement(b, s)
 
 
+def take(b: BodyBuilder, s: ast.Assign | ast.AnnAssign) -> None:
+    (name, _), value = tuple_targets(s)
+    assert isinstance(value, ast.Tuple)
+    assign_value(b, name, value.elts[1])
+    swap(b, s)
+
+
 def split(b: BodyBuilder, s: ast.Assign | ast.AnnAssign) -> None:
     targets, value = tuple_targets(s)
     assert isinstance(value, ast.Tuple)
@@ -197,6 +199,14 @@ def unpack(b: BodyBuilder, s: ast.Assign | ast.AnnAssign) -> None:
             part, t = wrapped_part(b, target, part, t, wrap), wrap
         store(b, target, part, t)
     end_statement(b, s)
+
+
+DESTRUCTURES: dict[Destructure, Callable[[BodyBuilder, ast.Assign | ast.AnnAssign], None]] = {
+    Destructure.SWAP: swap,
+    Destructure.UNPACK: unpack,
+    Destructure.SPLIT: split,
+    Destructure.TAKE: take,
+}
 
 
 def stmt_AugAssign(b: BodyBuilder, s: ast.AugAssign) -> None:

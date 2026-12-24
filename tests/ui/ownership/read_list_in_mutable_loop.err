@@ -3,5 +3,6 @@ error[borrow-conflict]: cannot use `rows` while a loop changes its elements
   |
 4 |         row.append(len(rows))
   |                        ^^^^
+  = help: loop over a list of the keys or positions, and read each item where it changes
 
 1 error

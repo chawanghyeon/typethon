@@ -357,9 +357,8 @@ class IterableRewriter(ItemRewriter):
                 node.args[0] = comp
                 return node
             return comp
-        if named(node.func, ("dict",)) and len(node.args) == 1 and not node.keywords:
-            by = taken_from(node, node.args[0], Taking.DICTS)
-            return placed(entries_of(node.args[0], self.fresh, self.taken, by), node)
+        if named(node.func, ("dict",)) and len(node.args) <= 1 and (node.args or node.keywords):
+            return self.table(node)
         if isinstance(node.func, ast.Attribute) and len(node.args) == 1:
             node.args[0] = self.handed(node, node.func.attr)
         if named(node.func, CONSUMERS) and node.args and self.iterated(node.args[0]):
@@ -368,6 +367,19 @@ class IterableRewriter(ItemRewriter):
             stops = named(node.func, STOPPING) and not loop_only(node.args[0])
             node.args[0] = placed(ast.GeneratorExp(items.elt, items.generators), items) if stops else items
         return node
+
+    def table(self, node: ast.Call) -> ast.expr:
+        whole = [
+            placed(entries_of(source, self.fresh, self.taken, taken_from(node, source, Taking.DICTS)), node)
+            for source in node.args
+        ]
+        if not node.keywords:
+            return whole[0]
+        if len(node.keywords) > 1 and any(kw.arg is None for kw in node.keywords):
+            advice = 'write a display, as `{**d, "key": value}`, which keeps the last value of a key given twice'
+            raise error_at(node, Code.UNSUPPORTED_SYNTAX, "`dict` takes one `**` or named keywords", help_only(advice))
+        names = [None if kw.arg is None else placed(ast.Constant(kw.arg), kw) for kw in node.keywords]
+        return placed(ast.Dict([*(None for _ in whole), *names], [*whole, *(kw.value for kw in node.keywords)]), node)
 
     def handed(self, node: ast.Call, method: str) -> ast.expr:
         arg = node.args[0]

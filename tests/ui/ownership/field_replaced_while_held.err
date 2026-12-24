@@ -1,0 +1,15 @@
+error[borrow-conflict]: cannot change `client` while `requests` borrows it
+  --> field_replaced_while_held.py:14:5
+   |
+14 |     client.queued = []
+   |     ^^^^^^^^^^^^^
+   = help: take the old value out as the new one goes in: `requests, client.queued = client.queued, []` (safe fix)
+
+error[borrow-conflict]: cannot change `client` while `held` borrows it
+  --> field_replaced_while_held.py:20:5
+   |
+20 |     client.names["a"] = ["new"]
+   |     ^^^^^^^^^^^^^^^^^
+   = help: take the old value out as the new one goes in: `held, client.names['a'] = client.names['a'], ['new']` (safe fix)
+
+2 errors

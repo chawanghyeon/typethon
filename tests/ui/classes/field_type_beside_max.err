@@ -1,0 +1,15 @@
+error[missing-annotation]: field `self.jobs` needs a type annotation
+ --> field_type_beside_max.py:8:9
+  |
+8 |         self.jobs = storage.load()
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: dict[int, str]` (safe fix)
+
+error[missing-annotation]: field `self.last` needs a type annotation
+ --> field_type_beside_max.py:9:9
+  |
+9 |         self.last = max(self.jobs)
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: int` (safe fix)
+
+2 errors

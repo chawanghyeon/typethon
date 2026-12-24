@@ -3,17 +3,20 @@ error[borrow-conflict]: cannot change `offset` while iterator `it` borrows it
    |
 20 |     offset.append(1)
    |     ^^^^^^^^^^^^^^^^
+   = help: finish with `it` first, or give it a copy
 
 error[borrow-conflict]: `xs` is borrowed by another argument of this call
   --> function_value_borrows.py:30:11
    |
 30 |     print(apply(first, xs))
    |           ^^^^^^^^^^^^^^^^
+   = help: work out one of the two in a variable first
 
 error[borrow-conflict]: `xs` is borrowed by another argument of this call
   --> function_value_borrows.py:35:11
    |
 35 |     print(apply(lambda n: n + len(xs), xs))
    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: work out one of the two in a variable first
 
 3 errors

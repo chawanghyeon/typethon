@@ -226,8 +226,9 @@ def construct(cx: FnCtxt, e: ast.Call, name: str) -> Type:
         return t
     if e in cx.assembled:
         kill_paths(cx, {path_key(cx, a) for a in e.args}, set())
-        for a in e.args:
-            cx.enter.expr(cx, a, None, Mode.OWN)
+        fields = cx.classes[name].fields
+        for field, a in zip(cx.constructed[name], e.args, strict=True):
+            fields.setdefault(field, cx.enter.expr(cx, a, None, Mode.OWN))
     else:
         cls = cx.classes[name]
         bind_arguments(cx, e, [(field, cls.defaults.get(field)) for field in cls.fields], f"`{name}`")

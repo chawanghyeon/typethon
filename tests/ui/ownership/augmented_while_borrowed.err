@@ -3,29 +3,34 @@ error[borrow-conflict]: cannot change `self` while `old` borrows it
    |
 32 |         self.table["a"].v += V("y")
    |         ^^^^^^^^^^^^^^^^^
+   = help: finish with `old` first and read it again after this, or copy what you need of it into a local
 
 error[borrow-conflict]: cannot change `rows` while `old` borrows it
   --> augmented_while_borrowed.py:39:5
    |
 39 |     rows[0].v += V("c")
    |     ^^^^^^^^^
+   = help: finish with `old` first and read it again after this, or copy what you need of it into a local
 
 error[borrow-conflict]: cannot change `shop` while `kept` borrows it
   --> augmented_while_borrowed.py:46:5
    |
 46 |     shop.rows[0].v += V("cap")
    |     ^^^^^^^^^^^^^^
+   = help: finish with `kept` first and read it again after this, or copy what you need of it into a local
 
 error[borrow-conflict]: cannot change `rows` while `v` borrows it
   --> augmented_while_borrowed.py:54:9
    |
 54 |         rows[0].v += V("!")
    |         ^^^^^^^^^
+   = help: finish with `v` first and read it again after this, or copy what you need of it into a local
 
 error[borrow-conflict]: cannot change `rows` while looping over it
   --> augmented_while_borrowed.py:61:9
    |
 61 |         rows[0].v += V("!")
    |         ^^^^^^^^^
+   = help: read what you need of `row` inside the loop
 
 5 errors

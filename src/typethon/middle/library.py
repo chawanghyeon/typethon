@@ -1,6 +1,7 @@
 import ast
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from enum import Enum
 from functools import cached_property
 from typing import Any, Protocol
 
@@ -155,12 +156,18 @@ class Support:
     unicode: frozenset[str] = frozenset()
 
 
+class Picked(Enum):
+    VALUE = "value"
+    TEXT = "text"
+    NOTHING = "nothing"
+
+
 @dataclass(frozen=True)
 class Variant:
     name: str
     position: int
     parameter: str
-    text: bool = False
+    picked: Picked = Picked.VALUE
 
 
 @dataclass(frozen=True)
@@ -306,7 +313,7 @@ class Library:
     task_starts: str = ""
     calls_into: tuple[str, str] | None = None
     lower: Callable[[Lowering], FunctionRewrite] | None = None
-    variants: Mapping[str, Variant] = field(default_factory=dict)
+    variants: Mapping[str, tuple[Variant, ...]] = field(default_factory=dict)
     support: Callable[[Emitted], Support] | None = None
     entry: Callable[[Program], list[str]] | None = None
     headers: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
@@ -446,7 +453,7 @@ class Libraries:
         return {path: found for library in self.known for path, found in library.refused.items()}
 
     @cached_property
-    def variants(self) -> Mapping[str, Variant]:
+    def variants(self) -> Mapping[str, tuple[Variant, ...]]:
         return {name: found for library in self.known for name, found in library.variants.items()}
 
     def support(self, emitted: Emitted, kept: Mapping[str, object]) -> Support:

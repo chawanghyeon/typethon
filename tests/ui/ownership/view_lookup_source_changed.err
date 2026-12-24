@@ -3,5 +3,6 @@ error[borrow-conflict]: cannot change `db` while the list `found` still holds it
    |
 13 |     db["c"] = User("c", [])
    |     ^^^^^^^
+   = help: finish with the list `found` first, or fill it with copies
 
 1 error

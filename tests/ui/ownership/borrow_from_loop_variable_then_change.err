@@ -3,5 +3,6 @@ error[borrow-conflict]: cannot change `accounts` while `richest` borrows it
    |
 16 |     accounts.append(Account("dee", 5))
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: read `richest` after this statement: `richest = accounts[0]` (unsafe fix)
 
 1 error

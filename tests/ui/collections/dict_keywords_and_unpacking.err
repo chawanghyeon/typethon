@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `dict` takes one `**` or named keywords
+ --> dict_keywords_and_unpacking.py:3:11
+  |
+3 |     print(dict(z=1, **extra))
+  |           ^^^^^^^^^^^^^^^^^^
+  = help: write a display, as `{**d, "key": value}`, which keeps the last value of a key given twice
+
+1 error

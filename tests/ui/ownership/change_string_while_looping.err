@@ -3,5 +3,6 @@ error[borrow-conflict]: cannot change `s` while looping over it
   |
 4 |         s += c
   |         ^
+  = help: gather the changes in a list and make them after the loop, or loop over a copy
 
 1 error

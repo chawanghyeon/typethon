@@ -29,6 +29,7 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import (
     access_path,
     all_leaves,
+    empty_set,
     impure,
     is_place,
     placed,
@@ -102,6 +103,9 @@ def is_field_path(e: ast.expr) -> bool:
 def stmt_Assign(cx: FnCtxt, s: ast.Assign) -> None:
     if isinstance(s.targets[0], ast.Tuple) and is_swap(cx, s):
         swap(cx, s)
+        return
+    if isinstance(s.targets[0], ast.Tuple) and takes(cx, s, s.targets[0]):
+        take(cx, s, s.targets[0])
         return
     if isinstance(s.targets[0], ast.Tuple):
         unpack(cx, s, s.targets[0])
@@ -179,6 +183,32 @@ def is_swap(cx: FnCtxt, s: ast.Assign) -> bool:
         and same_expression(target.elts[1], value.elts[0])
         and not stored_roots(target.elts) & index_names(target.elts)
     )
+
+
+def takes(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> bool:
+    if not isinstance(s.value, ast.Tuple) or len(target.elts) != 2 or len(s.value.elts) != 2:
+        return False
+    (name, place), (old, new) = target.elts, s.value.elts
+    if not isinstance(name, ast.Name) or isinstance(place, ast.Name) or not is_variable_place(cx, place):
+        return False
+    apart = same_expression(place, old) and name.id not in read_names(place) and not impure(place)
+    return apart and (empty_set(new) or not impure(new)) and not immutable(place_type(cx, place))
+
+
+def take(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
+    assert isinstance(s.value, ast.Tuple)
+    (name, place), new = target.elts, s.value.elts[1]
+    assert isinstance(name, ast.Name)
+    note_change(cx, place)
+    t = place_type(cx, place)
+    check_writable(cx, place)
+    require_assignable(new, expr(cx, new, t, Mode.OWN), t)
+    note_change(cx, name)
+    var = variable(cx, name)[1]
+    if var is not None and (var.type != t or var.kind not in (Kind.LOCAL, Kind.OWN)):
+        raise mismatch(name, t, name.id, var.type)
+    bind_local(cx, name, var, t)
+    cx.destructures[s] = Destructure.TAKE
 
 
 def splits(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> bool:

@@ -17,6 +17,7 @@ error[borrow-conflict]: cannot change `items` while `one` borrows it
    |
 36 |     items["c"] = Item("c")
    |     ^^^^^^^^^^
+   = help: finish with `one` first and read it again after this, or copy what you need of it into a local
 
 error[move-out-of-borrow]: `find` lends a value stored elsewhere, as CPython returns the stored object, so it cannot be moved
   --> lent_result_held.py:41:17

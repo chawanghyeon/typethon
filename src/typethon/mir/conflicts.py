@@ -1,5 +1,7 @@
 import ast
+from dataclasses import dataclass
 from enum import Enum
+from itertools import pairwise
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
@@ -9,8 +11,10 @@ from typethon.diagnostics.errors import (
     Fix,
     Note,
     Span,
+    deleted_lines,
     error_in,
     help_only,
+    replaced,
     span_of,
     within,
     written_after,
@@ -33,7 +37,19 @@ from typethon.mir.body import (
     written,
 )
 from typethon.mir.loans import Loan
-from typethon.syntax.astutil import IMPURE, Stored, impure, source_text
+from typethon.syntax.astutil import (
+    IMPURE,
+    Stored,
+    access_path,
+    impure,
+    is_block,
+    loaded_names,
+    named,
+    same_expression,
+    source_text,
+    stands_for,
+)
+from typethon.syntax.scopes import bound_names
 from typethon.syntax.walk import walk
 
 
@@ -45,6 +61,22 @@ class Access(Enum):
     ACTIVATE = "inout argument"
     WRITE = "write"
     MOVE = "move"
+
+
+AGAIN = {
+    Access.READ: Applicability.SAFE,
+    Access.SHARED: Applicability.SAFE,
+    Access.RESERVE: Applicability.UNSAFE,
+    Access.MUT: Applicability.UNSAFE,
+    Access.ACTIVATE: Applicability.UNSAFE,
+}
+
+
+@dataclass(frozen=True)
+class Conflict:
+    kind: Access
+    span: Span
+    movable: bool
 
 
 READS = (Access.READ, Access.SHARED, Access.RESERVE)
@@ -84,6 +116,16 @@ HELD = {
     Kind.VIEW: "cannot {verb} `{root}` while the list `{name}` still holds items borrowed from it",
     Kind.GATHER: "cannot {verb} `{root}` while the list `{name}` gathers items borrowed from it",
 }
+ADVICE = {
+    Kind.LOOP: "read what you need of `{name}` inside the loop",
+    Kind.UPDATE: "work out the new value in a variable first",
+    Kind.INDEXED: "work out the index in a variable first",
+    Kind.BORROW: "finish with `{name}` first and read it again after this, or copy what you need of it into a local",
+    Kind.VIEW: "finish with the list `{name}` first, or fill it with copies",
+    Kind.GATHER: "finish with the list `{name}` first, or fill it with copies",
+}
+REORDERING = ("insert", "pop", "popitem", "remove", "clear", "sort", "reverse")
+OTHER_ADVICE = "work out one of the two in a variable first"
 WAITING = (Kind.INDEXED, Kind.UPDATE, Kind.TEMP)
 ONE_LINE = (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Expr, ast.Return)
 SKIPPING = (ast.IfExp, ast.BoolOp, ast.Lambda, ast.ListComp, ast.GeneratorExp, ast.DictComp, ast.SetComp)
@@ -181,8 +223,80 @@ def passed_copy(body: Body, loan: Loan) -> Fix | None:
     return copy_fix(copy_call(holder.ty, holder.text), made[0], "pass a copy")
 
 
-def holder_fix(body: Body, func: ast.AST, loan: Loan, span: Span, movable: bool) -> Fix | None:
-    return key_first(body, func, loan.holder, span, movable) or passed_copy(body, loan)
+def holder_fix(body: Body, func: ast.AST, loan: Loan, conflict: Conflict) -> Fix:
+    span = conflict.span
+    first = key_first(body, func, loan.holder, span, conflict.movable) or passed_copy(body, loan)
+    return (
+        first or taken_first(func, span) or read_again(body, func, loan, conflict) or advice(body, conflict.kind, loan)
+    )
+
+
+def statement_blocks(func: ast.AST) -> list[list[ast.stmt]]:
+    return [held for n in walk(func) for _, held in ast.iter_fields(n) if is_block(held)]
+
+
+def read_again(body: Body, func: ast.AST, loan: Loan, conflict: Conflict) -> Fix | None:
+    name = body.locals[loan.holder].name
+    if body.locals[loan.holder].kind is not Kind.BORROW or name is None or conflict.kind not in AGAIN:
+        return None
+    for block in statement_blocks(func):
+        at = next((i for i, s in enumerate(block) if within(conflict.span, span_of(s))), len(block))
+        made = [i for i, s in enumerate(block[:at]) if isinstance(s, ast.Assign) and named(s.targets[0], (name,))]
+        if made and at < len(block) and isinstance(block[at], ONE_LINE) and not shares_line(func, block[at]):
+            return read_after(name, block[made[-1] : at + 1], AGAIN[conflict.kind])
+    return None
+
+
+def kept_place(e: ast.expr) -> bool:
+    path = access_path(e)
+    return len(path) > 1 and isinstance(path[0], ast.Name) and not impure(e) and same_expression(stands_for(e), e)
+
+
+def reorders(node: ast.AST) -> bool:
+    if isinstance(node, ast.Call):
+        return isinstance(node.func, ast.Attribute) and node.func.attr in REORDERING
+    return isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Slice) and not isinstance(node.ctx, ast.Load)
+
+
+def read_after(name: str, run: list[ast.stmt], sure: Applicability) -> Fix | None:
+    first, stmt = run[0], run[-1]
+    assert isinstance(first, ast.Assign)
+    place = first.value
+    held = [n for n in walk(stmt) if named(n, (name,))]
+    if not kept_place(place) or loaded_names(place) & set().union(*map(bound_names, run)):
+        return None
+    if sure is Applicability.UNSAFE and (held or any(map(reorders, walk(stmt)))):
+        return None
+    line, unused = source_text(first), all(name not in loaded_names(s) for s in run[1:-1])
+    edits = [*([deleted_lines(first)] if unused else []), *(replaced(n, source_text(place)) for n in held)]
+    edits.append(written_after(stmt, f"\n{' ' * stmt.col_offset}{line}"))
+    return Fix(f"read `{name}` after this statement: `{line}`", sure, tuple(edits))
+
+
+def taken_first(func: ast.AST, span: Span) -> Fix | None:
+    for first, then in (pair for block in statement_blocks(func) for pair in pairwise(block)):
+        if not isinstance(first, ast.Assign) or not isinstance(then, ast.Assign) or not within(span, span_of(then)):
+            continue
+        name, place = first.targets[0], then.targets[0]
+        taken = kept_place(first.value) and same_expression(first.value, place)
+        if not isinstance(name, ast.Name) or not taken or impure(then.value):
+            continue
+        value = source_text(then.value)
+        line = f"{name.id}, {source_text(place)} = {source_text(place)}, {value}"
+        message = f"take the old value out as the new one goes in: `{line}`"
+        return Fix(message, Applicability.SAFE, (replaced(first, line), deleted_lines(then)))
+    return None
+
+
+def advice(body: Body, kind: Access, loan: Loan) -> Fix:
+    holder = body.locals[loan.holder]
+    if holder.kind is Kind.ITER:
+        if kind in READS:
+            return help_only("loop over a list of the keys or positions, and read each item where it changes")
+        return help_only("gather the changes in a list and make them after the loop, or loop over a copy")
+    if holds_loans(holder.ty) and not isinstance(holder.ty, ClosureT):
+        return help_only(f"finish with `{holder.text}` first, or give it a copy")
+    return help_only(ADVICE.get(holder.kind, OTHER_ADVICE).format(name=holder.name))
 
 
 def loop_conflict(kind: Access, root: str) -> str:

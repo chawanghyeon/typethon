@@ -3,5 +3,6 @@ error[borrow-conflict]: cannot change `groups` while `found` borrows it
   |
 7 |     groups["b"] = [2]
   |     ^^^^^^^^^^^
+  = help: finish with `found` first and read it again after this, or copy what you need of it into a local
 
 1 error

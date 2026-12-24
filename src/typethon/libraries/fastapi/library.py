@@ -27,7 +27,7 @@ LIBRARY = Library(
     natives=NATIVES,
     derived={f"web_{kind}": Derived(emit, check_of(kind), runs=True) for kind, emit in EMITTERS.items()},
     functions={f"{PREFIX}web_encode": encode},
-    variants={"WebHeaders.get": Variant("WebHeaders.get_or", 1, "default")},
+    variants={"WebHeaders.get": (Variant("WebHeaders.get_or", 1, "default"),)},
     calls_into=(HANDLER, "FastAPI"),
     support=support,
     entry=web_main,

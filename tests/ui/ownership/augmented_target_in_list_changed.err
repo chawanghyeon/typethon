@@ -3,5 +3,6 @@ error[borrow-conflict]: cannot change `xs` while `xs[0].n` waits for the value o
    |
 18 |     xs[0].n += bump(xs)
    |                ^^^^^^^^
+   = help: work out the new value in a variable first
 
 1 error

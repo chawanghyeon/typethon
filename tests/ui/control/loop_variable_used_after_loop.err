@@ -3,5 +3,6 @@ error[borrow-conflict]: cannot change `xs` while `x` still refers to one of its 
   |
 5 |     xs = [["q"]]
   |     ^^
+  = help: read what you need of `x` inside the loop
 
 1 error

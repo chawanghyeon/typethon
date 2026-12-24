@@ -3,5 +3,6 @@ error[borrow-conflict]: cannot change `store` while `item` borrows it
    |
 30 |     store.rows.clear()
    |     ^^^^^^^^^^^^^^^^^^
+   = help: finish with `item` first and read it again after this, or copy what you need of it into a local
 
 1 error

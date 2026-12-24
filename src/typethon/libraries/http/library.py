@@ -15,6 +15,6 @@ def support(emitted: Emitted) -> Support:
 LIBRARY = Library(
     "http_client",
     NATIVES,
-    variants={f"{name}.get": Variant(f"{name}.get_or", 1, "default") for name in HEADERS},
+    variants={f"{name}.get": (Variant(f"{name}.get_or", 1, "default"),) for name in HEADERS},
     support=support,
 )

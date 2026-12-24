@@ -343,8 +343,36 @@ def borrow_stored(b: BodyBuilder, value: ast.expr, held: Place, where: Span) -> 
         lookup_default(b, value, held, where)
     elif isinstance(b.prog.calls[lender(b, value)], FnDef):
         b.enter.expression(b, lender(b, value), held)
+    elif isinstance(table_of(b, value).value, OptT):
+        lookup_optional(b, value, held, where)
     else:
         look_up(b, value, held, where)
+
+
+def table_of(b: BodyBuilder, e: ast.expr) -> DictT:
+    call = method_call(e)
+    assert call is not None
+    table = type_of(b, call[1].value)
+    assert isinstance(table, DictT)
+    return table
+
+
+def lookup_optional(b: BodyBuilder, e: ast.expr, held: Place, where: Span) -> None:
+    kind = lent_kind(b, held)
+    found = looked_up(b, e, kind)
+    look_up(b, e, Place(found), where)
+    stored = Place(found, (Deref(),))
+    b.diamond(
+        Copy(stored.project(Field("has"))),
+        lambda: b.push(Assign(held, Ref(stored.project(Field("val")), kind), where)),
+        lambda: b.push(Assign(held, Aggregate(b.locals[held.local].ty, ()), where)),
+        where,
+    )
+
+
+def looked_up(b: BodyBuilder, e: ast.expr, kind: RefKind) -> Local:
+    b.locals.append(LocalDecl(OptT(type_of(b, e)), Kind.TEMP, source_text(e), None, kind, True))
+    return len(b.locals) - 1
 
 
 def hold_new(b: BodyBuilder, value: ast.expr, where: Span) -> Local:
@@ -357,9 +385,8 @@ def hold_new(b: BodyBuilder, value: ast.expr, where: Span) -> Local:
 
 
 def lookup_default(b: BodyBuilder, e: ast.Call, held: Place, where: Span) -> None:
-    default, t, kind = e.args[1], b.prog.types[e], lent_kind(b, held)
-    found = len(b.locals)
-    b.locals.append(LocalDecl(OptT(t), Kind.TEMP, source_text(e), None, kind, True))
+    default, kind = e.args[1], lent_kind(b, held)
+    found = looked_up(b, e, kind)
     early = look_up(b, e, Place(found), where, b.prog.uses[default] is Mode.OWN and impure(default))
     stored = Place(found, (Deref(),))
 

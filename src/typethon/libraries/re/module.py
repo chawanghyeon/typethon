@@ -22,7 +22,6 @@ from typethon.syntax.astutil import (
     anchor_of,
     called,
     constant_list,
-    int_literal,
     own_nodes,
     placed,
     replaced_in,
@@ -34,13 +33,8 @@ from typethon.validate.class_shape import constant
 
 CLASSES = {"Pattern": "RePattern", "Match": "ReMatch", "error": "ReError", "PatternError": "ReError"}
 MODES = {"match": 0, "fullmatch": 1, "search": 2}
-NAMED = ("group", "start", "end", "span")
 STANDS_IN = "RePattern"
 SHOWN = {"RePattern": "re.Pattern", "ReMatch": "re.Match"}
-
-
-def is_zero(e: ast.expr) -> bool:
-    return int_literal(e) == 0
 
 
 def without_import(stmt: ast.stmt) -> tuple[ast.stmt | None, bool]:
@@ -151,7 +145,6 @@ class Rewriter(MatchCalls):
             read = self.match_call(node, func)
             if read is not None:
                 return read
-            self.renamed_method(node, func)
             self.run_time.calls(node, func.attr)
         for a in node.args:
             if isinstance(a, ast.Starred):
@@ -159,14 +152,6 @@ class Rewriter(MatchCalls):
         self.generic_visit(node)
         node.args = spread_tuples(node.args)
         return owned_iterator(node)
-
-    def renamed_method(self, node: ast.Call, func: ast.Attribute) -> None:
-        if node.keywords or len(node.args) > 1:
-            return
-        if func.attr == "group" and all(is_zero(a) for a in node.args):
-            func.attr, node.args = "whole", []
-        elif func.attr in NAMED and node.args and self.text_of(node.args[0]) is not None:
-            func.attr += "_named"
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         if self.is_re(node.value):

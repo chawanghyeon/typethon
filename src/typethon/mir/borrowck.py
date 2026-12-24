@@ -77,6 +77,7 @@ from typethon.mir.conflicts import (
     READS,
     STORES,
     Access,
+    Conflict,
     conflict_text,
     copy_fix,
     effect_conflict,
@@ -829,14 +830,15 @@ class BorrowChecker:
             self.wanted.refused |= {self.body.name} if ended else set()
             against = [*iterating, *blocking][0]
             shown = replace(against, holder=self.loans[against.id].holder) if self.loop_item(against) else against
-            message, fix = conflict_text(self.body, kind, shown, call), self.key_fix(place, against, span)
+            message, fix = conflict_text(self.body, kind, shown, call), self.key_fix(kind, place, against, span)
             found = error_in(span, Code.BORROW_CONFLICT, message, (), fix)
             if not self.copied_instead(blocking):
                 raise found
 
-    def key_fix(self, place: Place, loan: Loan, span: Span) -> Fix | None:
+    def key_fix(self, kind: Access, place: Place, loan: Loan, span: Span) -> Fix:
         apart = isinstance(place_type(self.body, place, self.fields), ClassT)
-        return holder_fix(self.body, self.effects.prog.funcs[self.body.name].node, loan, span, apart)
+        func = self.effects.prog.funcs[self.body.name].node
+        return holder_fix(self.body, func, loan, Conflict(kind, span, apart))
 
     def copied_instead(self, blocking: list[Loan]) -> bool:
         keepers = {keeper for loan in blocking for keeper in loan.keepers}

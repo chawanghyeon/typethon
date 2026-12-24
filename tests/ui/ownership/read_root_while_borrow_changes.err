@@ -3,5 +3,6 @@ error[borrow-conflict]: cannot use `rows` while `row` borrows it
   |
 4 |     print(len(rows))
   |               ^^^^
+  = help: read `row` after this statement: `row = rows[0]` (safe fix)
 
 1 error

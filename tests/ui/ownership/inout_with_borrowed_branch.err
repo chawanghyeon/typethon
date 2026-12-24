@@ -3,5 +3,6 @@ error[borrow-conflict]: `xs` is passed as inout and also passed again in this ca
    |
 11 |     grow(xs, xs[0] if len(xs) > 0 else other)
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: work out one of the two in a variable first
 
 1 error

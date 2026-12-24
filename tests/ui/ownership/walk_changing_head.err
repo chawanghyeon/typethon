@@ -3,11 +3,13 @@ error[borrow-conflict]: cannot use `head` while `node` borrows it
    |
 14 |         head.value += 1
    |         ^^^^^^^^^^
+   = help: finish with `node` first and read it again after this, or copy what you need of it into a local
 
 error[borrow-conflict]: cannot use `node` while `first` borrows it
   --> walk_changing_head.py:22:11
    |
 22 |     while node.after is not None:
    |           ^^^^^^^^^^^^^^^^^^^^^^
+   = help: finish with `first` first and read it again after this, or copy what you need of it into a local
 
 2 errors

@@ -5,10 +5,11 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Fix, error_at, span_of, written_after
 from typethon.middle.contracts import type_fix
 from typethon.middle.program import INIT, Var
-from typethon.middle.types import JSON_VALUE, NONE, DictT, ListT, Mode, SetT, Type, dict_type, show, stored
+from typethon.middle.types import JSON_VALUE, NONE, ClassT, DictT, ListT, Mode, SetT, Type, dict_type, show, stored
 from typethon.syntax.astutil import empty_set, source_text
 from typethon.typeck.arguments import typed_arguments
 from typethon.typeck.choices import Again
+from typethon.typeck.lineage import class_type
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import check_name
 
@@ -121,7 +122,7 @@ def fill(cx: FnCtxt, name: str, t: Type) -> None:
 
 def fill_list(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str) -> Type:
     (item,) = typed_arguments(cx, e, [(None, Mode.OWN)], "`append`")
-    fill(cx, name, ListT(stored(item, e.args[0])))
+    fill(cx, name, ListT(as_item(cx, e.args[0], stored(item, e.args[0]))))
     cx.enter.expr(cx, f.value, None, Mode.INOUT)
     return NONE
 
@@ -130,9 +131,19 @@ def stored_value(cx: FnCtxt, value: ast.expr, expected: Type | None) -> Type:
     return stored(cx.enter.expr(cx, value, expected, Mode.OWN), value)
 
 
+def item_value(cx: FnCtxt, value: ast.expr, expected: Type | None) -> Type:
+    t = stored_value(cx, value, expected)
+    return as_item(cx, value, t) if expected is None else t
+
+
+def as_item(cx: FnCtxt, value: ast.expr, t: Type) -> Type:
+    held = class_type(cx, t.name) if isinstance(t, ClassT) else t
+    return t if held == t else stored_value(cx, value, held)
+
+
 def fill_dict(cx: FnCtxt, target: ast.Subscript, name: str, value: ast.expr) -> None:
     key = cx.enter.expr(cx, target.slice, None, Mode.READ)
-    item = stored_value(cx, value, None)
+    item = item_value(cx, value, None)
     t = dict_type(key, item, target.slice)
     fill(cx, name, t)
     cx.types[target.value] = t

@@ -13,14 +13,22 @@ from typethon.libraries.re.regex_compile import (
     case_partners,
     cased_ranges,
 )
-from typethon.middle.library import Emitted, Library, Support, Variant
+from typethon.middle.library import Emitted, Library, Picked, Support, Variant
 
 TABLES = "tt_rx_unicode_tables"
+
+
+def by_name(method: str) -> Variant:
+    return Variant(f"ReMatch.{method}_named", 0, "which", Picked.TEXT)
+
+
 VARIANTS = {
-    "$re_compiled": Variant("$re_compiled_text", 0, "pattern", text=True),
-    "$re_subn_f": Variant("$re_subn_s", 1, "repl", text=True),
-    "RePattern.sub": Variant("RePattern.sub_text", 0, "repl", text=True),
-    "RePattern.subn": Variant("RePattern.subn_text", 0, "repl", text=True),
+    "$re_compiled": (Variant("$re_compiled_text", 0, "pattern", Picked.TEXT),),
+    "$re_subn_f": (Variant("$re_subn_s", 1, "repl", Picked.TEXT),),
+    "RePattern.sub": (Variant("RePattern.sub_text", 0, "repl", Picked.TEXT),),
+    "RePattern.subn": (Variant("RePattern.subn_text", 0, "repl", Picked.TEXT),),
+    "ReMatch.group": (Variant("ReMatch.whole", 0, "which", Picked.NOTHING), by_name("group")),
+    **{f"ReMatch.{name}": (by_name(name),) for name in ("start", "end", "span")},
 }
 COMPILER_USES = frozenset(("repr", "isidentifier", "isalpha"))
 

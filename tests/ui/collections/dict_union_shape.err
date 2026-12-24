@@ -63,5 +63,6 @@ error[borrow-conflict]: cannot change `d` while looping over it
    |
 52 |         d |= {k + "x": 1}
    |         ^
+   = help: gather the changes in a list and make them after the loop, or loop over a copy
 
 11 errors

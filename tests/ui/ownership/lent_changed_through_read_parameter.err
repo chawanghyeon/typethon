@@ -17,5 +17,6 @@ error[borrow-conflict]: cannot use `items` while `item` borrows it
    |
 26 |     other = items[0]
    |             ^^^^^^^^
+   = help: finish with `item` first and read it again after this, or copy what you need of it into a local
 
 3 errors

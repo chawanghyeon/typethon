@@ -3,11 +3,13 @@ error[borrow-conflict]: cannot change `xs` while iterator `it` borrows it
    |
 22 |     xs = [4]
    |     ^^
+   = help: finish with `it` first, or give it a copy
 
 error[borrow-conflict]: cannot move `xs` while iterator `it` borrows it
   --> closing_iterator_borrows.py:30:16
    |
 30 |     print(keep(xs))
    |                ^^
+   = help: finish with `it` first, or give it a copy
 
 2 errors
