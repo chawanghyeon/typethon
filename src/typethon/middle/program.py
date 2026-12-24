@@ -13,6 +13,7 @@ from typethon.middle.types import (
     NONE,
     STR,
     AsyncIterT,
+    ClassRules,
     ClassT,
     CoroT,
     DynT,
@@ -361,6 +362,12 @@ class Intrinsic(Enum):
     FILE_READLINES = "file_readlines"
     FILE_READLINES_BYTES = "file_readlines_bytes"
     FILE_READ_SOME = "file_read_some"
+    FILE_READLINE_SOME = "file_readline_some"
+    FILE_FILENO = "file_fileno"
+    FILE_ISATTY = "file_isatty"
+    FILE_READABLE = "file_readable"
+    FILE_WRITABLE = "file_writable"
+    FILE_SEEKABLE = "file_seekable"
     FILE_WRITE = "file_write"
     FILE_CLOSE = "file_close"
     FILE_FLUSH = "file_flush"
@@ -848,6 +855,7 @@ class Program:
     bound_values: dict[ast.expr, FunctionValue] = field(default_factory=dict)
     causes: dict[ast.Raise, ast.expr | None] = field(default_factory=dict)
     silent: dict[str, Fix] = field(default_factory=dict)
+    class_rules: Mapping[str, ClassRules] = field(default_factory=dict)
 
     def coroutine_cycles(self) -> set[str]:
         graph = {

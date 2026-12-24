@@ -8,7 +8,7 @@ from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import is_none
 from typethon.syntax.new_nodes import constants_at
 from typethon.typeck.arguments import bound_keywords, read_args, typed_arguments
-from typethon.typeck.method_calls import changed_in_place
+from typethon.typeck.method_calls import changed_in_place, receive
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.text_methods import handler_number
 
@@ -30,11 +30,17 @@ RAW_NEWLINES = ("", "\n")
 UTF8 = ("utf-8", "utf8", "u8", "utf", "utf_8")
 BUFFERS = (3, 4, 5)
 SPECIAL_CALLS = ("open", "input", "$std_stream", "$throw")
+ASKED = ("fileno", "isatty", "readable", "writable", "seekable")
 Methods = dict[str, tuple[list[Type], Type, Intrinsic]]
 MOVES: Methods = {
     "seek": ([INT], INT, Intrinsic.FILE_SEEK),
     "tell": ([], INT, Intrinsic.FILE_TELL),
     "truncate": ([], INT, Intrinsic.FILE_TRUNCATE),
+    "fileno": ([], INT, Intrinsic.FILE_FILENO),
+    "isatty": ([], BOOL, Intrinsic.FILE_ISATTY),
+    "readable": ([], BOOL, Intrinsic.FILE_READABLE),
+    "writable": ([], BOOL, Intrinsic.FILE_WRITABLE),
+    "seekable": ([], BOOL, Intrinsic.FILE_SEEKABLE),
 }
 MOVES_WITH_ARGUMENT: Methods = {
     "seek": ([INT, INT], INT, Intrinsic.FILE_SEEK_FROM),
@@ -60,10 +66,18 @@ BYTES_FILE_METHODS: Methods = {
     "close": ([], NONE, Intrinsic.FILE_CLOSE),
     "flush": ([], NONE, Intrinsic.FILE_FLUSH),
 }
-BYTES_FILE_WITH_ARGUMENT: Methods = {**MOVES_WITH_ARGUMENT, "read": ([INT], BYTES, Intrinsic.FILE_READ_SOME)}
-TEXT_FILE = (FILE, FILE_METHODS, MOVES_WITH_ARGUMENT)
+FILE_WITH_ARGUMENT: Methods = {
+    **MOVES_WITH_ARGUMENT,
+    "read": ([INT], STR, Intrinsic.FILE_READ_SOME),
+    "readline": ([INT], STR, Intrinsic.FILE_READLINE_SOME),
+}
+BYTES_FILE_WITH_ARGUMENT: Methods = {
+    **MOVES_WITH_ARGUMENT,
+    "read": ([INT], BYTES, Intrinsic.FILE_READ_SOME),
+    "readline": ([INT], BYTES, Intrinsic.FILE_READLINE_SOME),
+}
+TEXT_FILE = (FILE, FILE_METHODS, FILE_WITH_ARGUMENT)
 BYTES_FILE = (BFILE, BYTES_FILE_METHODS, BYTES_FILE_WITH_ARGUMENT)
-FILE_ONLY = "a file stays in the variable `open(...)` or `with` stored it in, where its methods are called"
 OWNED_BY_PYTHON = "an extension module does not own the stdin and stderr of the process, Python does"
 
 
@@ -191,7 +205,10 @@ def file_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, kind: tuple[
         raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"a file has no method `{name}`", help_only(f"use {names}"))
     if e.keywords:
         raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes no keyword arguments")
-    changed_in_place(cx, f.value, file)
+    if name in ASKED:
+        receive(cx, f.value, file, Mode.READ)
+    else:
+        changed_in_place(cx, f.value, file)
     more = name in with_argument and len(e.args) > len(methods[name][0])
     params, ret, cx.calls[e] = with_argument[name] if more else methods[name]
     return read_args(cx, e, name, (params, ret))

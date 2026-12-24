@@ -1,0 +1,35 @@
+from typethon import own
+from typethon import inout
+from typing import TextIO, Self
+import io
+import sys
+
+
+class Keep:
+    def __init__(self, stream: own[TextIO]) -> None:
+        self.stream: TextIO = stream
+
+    def put(self: inout[Self], s: str) -> None:
+        self.stream.write(s)
+
+
+def show(rows: list[str], out: inout[TextIO]) -> None:
+    for r in rows:
+        out.write(r)
+
+
+def lines(f: inout[TextIO]) -> list[str]:
+    return [line.strip() for line in f]
+
+
+def main() -> None:
+    b = io.StringIO()
+    show(["b"], b)
+    Keep(sys.stdout).put("k")
+    show(["a"], sys.stdout)
+    with open("/etc/hosts") as f:
+        print(len(lines(f)) > 0)
+
+
+if __name__ == "__main__":
+    main()

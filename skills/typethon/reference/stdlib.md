@@ -69,8 +69,7 @@ if __name__ == "__main__":
 
 ## JSON
 
-Only `json.dumps` and `json.loads`. There is no `json.load`, `json.dump` or `json.JSONDecodeError`: write
-`json.loads(f.read())` and `f.write(json.dumps(x))`, and catch `ValueError`.
+`json.dumps`, `json.loads`, `json.load(f)` and `json.dump(x, f)`. There is no `json.JSONDecodeError`: catch `ValueError`.
 
 ```python
 import json
@@ -100,11 +99,13 @@ if __name__ == "__main__":
 
 ## Files
 
-- `open` takes a literal mode without `+`. Text is UTF-8. The file stays in the variable of its `with`: it is not passed,
-  returned or stored. Read the text there and pass the text.
+- `open` takes a literal mode without `+`. Text is UTF-8.
+- A function that reads or writes a file it is given takes `out: inout[TextIO]` or `src: inout[BinaryIO]`, with the names
+  from `typing`. An open file, `sys.stdout`, `io.StringIO()` and `io.BytesIO()` all fit. A class that keeps one takes
+  `own[TextIO]`.
 - `Path` is not `str`: pass `Path(text)` where a `Path` is expected, and compare `str(path)` with a text. Print a list of
   paths as `[str(p) for p in paths]`. `iterdir` and `glob` give lists.
-- `csv` readers and writers are made over a file that `open` made in the same function, with options as keywords.
+- A `csv` writer is made over a file that a variable or a field holds. Options are keywords.
 - `os.environ` is read-only. `os.walk` and `os.scandir` are called in the `for` that reads them. No `os.system`.
 - `stat` has the mode constants, `S_ISDIR` and the others, `S_IMODE`, `S_IFMT` and `filemode`.
 - `tempfile` has `TemporaryDirectory`, `mkdtemp` and `gettempdir`.

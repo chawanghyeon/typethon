@@ -1,8 +1,0 @@
-error[invalid-argument-type]: a file stays in the variable `open(...)` or `with` stored it in, where its methods are called
- --> file_in_list.py:2:14
-  |
-2 |     files = [open("data.txt")]
-  |              ^^^^^^^^^^^^^^^^
-  = help: read or write it where it is open, and pass the text to other functions
-
-1 error

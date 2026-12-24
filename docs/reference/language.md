@@ -386,7 +386,9 @@ if __name__ == "__main__":
   variable or a field, such as a lock, as well as a call.
 - `__exit__` writes its three parameters, as `exc_type: object, exc: object, tb: object`, not `*args`.
 - `__exit__` cannot swallow the exception. A `@contextmanager` function can, with `except` around its `yield`.
-- A file stays in the variable of its `with` or `open`. It is not passed to a function, returned or stored.
+- An open file, `sys.stdout`, `io.StringIO` and `io.BytesIO` are objects like any other: `TextIO` or `BinaryIO` of
+  `typing` is the type of each. Reading or writing changes the file, so a function that is given one writes
+  `out: inout[TextIO]`, and one that keeps it writes `own[TextIO]`.
 
 ## 4. A value of unknown shape exists only at the edge
 
@@ -637,7 +639,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `configparser` | `cfg["a"]["x"] = v` is refused: write `cfg.set("a", "x", v)`. `get` takes no `fallback=None` |
 | `contextlib` | `suppress`, `nullcontext`, `closing` and `redirect_stdout` are written in a `with`. No `redirect_stderr` |
 | `copy` | `deepcopy` only. Write `xs.copy()` for a list, dict or set of values that never change. A file, connection, task, lock or queue has no copy: pass the object itself |
-| `csv` | a reader or writer is made over a file opened in the same function, over `sys.stdin` or `sys.stdout`, or over an `io.StringIO`. Options are keywords. No `dialect` or `QUOTE_NONNUMERIC` |
+| `csv` | a reader is made over a list of lines, a file or an `io.StringIO`, and a writer over one that a variable or a field holds. Options are keywords. No `dialect` or `QUOTE_NONNUMERIC` |
 | `dataclasses` | no `InitVar`: write a field |
 | `datetime`, `zoneinfo` | write `datetime.now(UTC)` for `utcnow()`. A file imports the module `datetime` or the class, not both. Zones come from the system, not from `tzdata`. A `timezone` or a `ZoneInfo` stands for a `tzinfo`; a `datetime` does not stand for a `date`: write `x.date()`. An extension module takes and returns Python's own classes |
 | `decimal`, `uuid` | no `getcontext`. An extension module takes and returns Python's own `Decimal` and `UUID` |
@@ -649,9 +651,9 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `heapq`, `bisect` | items need `<`: numbers, texts, tuples, or a class with `__lt__` |
 | `httpx`, `requests`, `urllib.request` | see [below](#http-clients) |
 | `inspect`, `pickle` | refused. Write `json` or a model's `model_dump_json` for `pickle` |
-| `io` | `StringIO` and `BytesIO` |
+| `io` | `StringIO` and `BytesIO`. A parameter that takes a file as well is a `TextIO` or a `BinaryIO` of `typing` |
 | `itertools` | takes a list, tuple, set or text, not an iterator: `islice(count(), 5)` is refused. `groupby` gives each group as a list. No `tee`. `product` takes `repeat=2` or `repeat=3`. `chain` takes up to four inputs: give more to `chain.from_iterable([...])` |
-| `json` | `dumps` and `loads`. Write `json.loads(f.read())` for `load`, and catch `ValueError` for `JSONDecodeError`. Options are literals, and `default=` names a function |
+| `json` | `dumps`, `loads`, `dump` and `load`. Catch `ValueError` for `JSONDecodeError`. Options are literals, and `default=` names a function |
 | `logging` | `logging.getLogger(...)` and `basicConfig(level=, format=, stream=sys.stdout)` with a literal format. No handlers, filters or `extra`. `exception` and `exc_info=True` write the message without the traceback, and are refused in a program that logs to stdout |
 | `math` | no `gamma` or `lgamma`. A `float` `prod` needs `start=1.0` |
 | `operator` | `itemgetter(1)` and `attrgetter("a.b")` are written in a call, as `key=itemgetter(1)` |

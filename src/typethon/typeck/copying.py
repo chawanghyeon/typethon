@@ -4,19 +4,14 @@ from collections.abc import Iterable
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, import_fix, replaced
 from typethon.middle.program import Intrinsic, Rewrite
-from typethon.middle.special import reached_types, runs_user_code
+from typethon.middle.special import uncopied
 from typethon.middle.types import (
-    BFILE,
-    COPY_RAISES,
-    FILE,
     JSONV,
     STR,
-    ClassT,
     DictT,
     ListT,
     Mode,
     SetT,
-    TaskT,
     Type,
     copy_call,
     is_copy,
@@ -60,15 +55,6 @@ def freeze_slices(cx: FnCtxt, values: Iterable[ast.expr]) -> None:
             freeze_slices(cx, (value.value,))
 
 
-def uncopied(cx: FnCtxt, t: Type) -> str:
-    parts = list(reached_types(cx.classes, t))
-    raises = any(part in (FILE, BFILE) or isinstance(part, TaskT) for part in parts)
-    if raises or runs_user_code(cx.funcs, cx.classes, t, ("__reduce__",)):
-        return COPY_RAISES
-    found = [cx.libraries.object_type(part.name).rules.uncopied for part in parts if isinstance(part, ClassT)]
-    return next(filter(None, found), "")
-
-
 def require_owned_copy(cx: FnCtxt, node: ast.AST, call: ast.Call, value: ast.expr, t: Type) -> None:
     if is_copy(t) and not cx.current().type_args:
         text = source_text(value)
@@ -77,7 +63,7 @@ def require_owned_copy(cx: FnCtxt, node: ast.AST, call: ast.Call, value: ast.exp
 
 
 def require_copied_whole(cx: FnCtxt, node: ast.AST, t: Type) -> None:
-    outcome = uncopied(cx, t)
+    outcome = uncopied(cx.funcs, cx.classes, cx.libraries.class_rules, t)
     if outcome:
         advice = help_only("pass the object itself to the code that needs it")
         raise error_at(node, Code.INVALID_COPY, f"copying {show(t)} {outcome}", advice)

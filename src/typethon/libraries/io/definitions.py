@@ -3,10 +3,274 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Self
 
-from typethon import inout
+from typethon import inout, own
+
+UNSUPPORTED = "the file has no such operation"
 
 
-class StringIO:
+class TextIO:
+    def __init__(self) -> None:
+        self.shut: bool = False
+
+    @property
+    def closed(self) -> bool:
+        return self.shut
+
+    def close(self: inout[Self]) -> None:
+        self.shut = True
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self: inout[Self], exc_type: object, exc: object, tb: object) -> None:
+        self.close()
+
+    def readable(self) -> bool:
+        return True
+
+    def writable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def isatty(self) -> bool:
+        return False
+
+    def fileno(self) -> int:
+        raise OSError("fileno")
+
+    def flush(self: inout[Self]) -> None:
+        raise OSError(UNSUPPORTED)
+
+    def tell(self: inout[Self]) -> int:
+        raise OSError(UNSUPPORTED)
+
+    def seek(self: inout[Self], offset: int, whence: int = 0) -> int:
+        raise OSError(UNSUPPORTED)
+
+    def truncate(self: inout[Self], size: int | None = None) -> int:
+        raise OSError(UNSUPPORTED)
+
+    def write(self: inout[Self], s: str) -> int:
+        raise OSError(UNSUPPORTED)
+
+    def writelines(self: inout[Self], lines: list[str]) -> None:
+        for line in lines:
+            self.write(line)
+
+    def read(self: inout[Self], size: int | None = None) -> str:
+        raise OSError(UNSUPPORTED)
+
+    def readline(self: inout[Self], size: int | None = None) -> str:
+        raise OSError(UNSUPPORTED)
+
+    def readlines(self: inout[Self]) -> list[str]:
+        return [line for line in text_lines(self)]
+
+
+def text_lines(file: inout[TextIO]) -> Iterator[str]:
+    line = file.readline()
+    while line != "":
+        yield line
+        line = file.readline()
+
+
+class BinaryIO:
+    def __init__(self) -> None:
+        self.shut: bool = False
+
+    @property
+    def closed(self) -> bool:
+        return self.shut
+
+    def close(self: inout[Self]) -> None:
+        self.shut = True
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self: inout[Self], exc_type: object, exc: object, tb: object) -> None:
+        self.close()
+
+    def readable(self) -> bool:
+        return True
+
+    def writable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def isatty(self) -> bool:
+        return False
+
+    def fileno(self) -> int:
+        raise OSError("fileno")
+
+    def flush(self: inout[Self]) -> None:
+        raise OSError(UNSUPPORTED)
+
+    def tell(self: inout[Self]) -> int:
+        raise OSError(UNSUPPORTED)
+
+    def seek(self: inout[Self], offset: int, whence: int = 0) -> int:
+        raise OSError(UNSUPPORTED)
+
+    def truncate(self: inout[Self], size: int | None = None) -> int:
+        raise OSError(UNSUPPORTED)
+
+    def write(self: inout[Self], s: bytes) -> int:
+        raise OSError(UNSUPPORTED)
+
+    def writelines(self: inout[Self], lines: list[bytes]) -> None:
+        for line in lines:
+            self.write(line)
+
+    def read(self: inout[Self], size: int | None = None) -> bytes:
+        raise OSError(UNSUPPORTED)
+
+    def readline(self: inout[Self], size: int | None = None) -> bytes:
+        raise OSError(UNSUPPORTED)
+
+    def readlines(self: inout[Self]) -> list[bytes]:
+        return [line for line in byte_lines(self)]
+
+
+def byte_lines(file: inout[BinaryIO]) -> Iterator[bytes]:
+    line = file.readline()
+    while line != b"":
+        yield line
+        line = file.readline()
+
+
+class TextIOWrapper(TextIO):
+    def __init__(self, handle: own[ttw__text_file]) -> None:
+        self.handle: ttw__text_file = handle
+        self.shut: bool = False
+
+    def __repr__(self) -> str:
+        return "<_io.TextIOWrapper>"
+
+    def close(self: inout[Self]) -> None:
+        self.shut = True
+        self.handle.close()
+
+    def readable(self) -> bool:
+        return self.handle.readable()
+
+    def writable(self) -> bool:
+        return self.handle.writable()
+
+    def seekable(self) -> bool:
+        return self.handle.seekable()
+
+    def isatty(self) -> bool:
+        return self.handle.isatty()
+
+    def fileno(self) -> int:
+        return self.handle.fileno()
+
+    def flush(self: inout[Self]) -> None:
+        self.handle.flush()
+
+    def tell(self: inout[Self]) -> int:
+        return self.handle.tell()
+
+    def seek(self: inout[Self], offset: int, whence: int = 0) -> int:
+        return self.handle.seek(offset, whence)
+
+    def truncate(self: inout[Self], size: int | None = None) -> int:
+        return self.handle.truncate() if size is None else self.handle.truncate(size)
+
+    def write(self: inout[Self], s: str) -> int:
+        return self.handle.write(s)
+
+    def read(self: inout[Self], size: int | None = None) -> str:
+        return self.handle.read() if size is None else self.handle.read(size)
+
+    def readline(self: inout[Self], size: int | None = None) -> str:
+        return self.handle.readline() if size is None else self.handle.readline(size)
+
+    def readlines(self: inout[Self]) -> list[str]:
+        return self.handle.readlines()
+
+    def __iter__(self: inout[Self]) -> Iterator[str]:
+        while True:
+            line = self.handle.readline()
+            if len(line) == 0:
+                return
+            yield line
+
+
+class BufferedFile(BinaryIO):
+    def __init__(self, handle: own[ttw__byte_file]) -> None:
+        self.handle: ttw__byte_file = handle
+        self.shut: bool = False
+
+    def __repr__(self) -> str:
+        return "<_io.BufferedFile>"
+
+    def close(self: inout[Self]) -> None:
+        self.shut = True
+        self.handle.close()
+
+    def readable(self) -> bool:
+        return self.handle.readable()
+
+    def writable(self) -> bool:
+        return self.handle.writable()
+
+    def seekable(self) -> bool:
+        return self.handle.seekable()
+
+    def isatty(self) -> bool:
+        return self.handle.isatty()
+
+    def fileno(self) -> int:
+        return self.handle.fileno()
+
+    def flush(self: inout[Self]) -> None:
+        self.handle.flush()
+
+    def tell(self: inout[Self]) -> int:
+        return self.handle.tell()
+
+    def seek(self: inout[Self], offset: int, whence: int = 0) -> int:
+        return self.handle.seek(offset, whence)
+
+    def truncate(self: inout[Self], size: int | None = None) -> int:
+        return self.handle.truncate() if size is None else self.handle.truncate(size)
+
+    def write(self: inout[Self], s: bytes) -> int:
+        return self.handle.write(s)
+
+    def read(self: inout[Self], size: int | None = None) -> bytes:
+        return self.handle.read() if size is None else self.handle.read(size)
+
+    def readline(self: inout[Self], size: int | None = None) -> bytes:
+        return self.handle.readline() if size is None else self.handle.readline(size)
+
+    def readlines(self: inout[Self]) -> list[bytes]:
+        return self.handle.readlines()
+
+    def __iter__(self: inout[Self]) -> Iterator[bytes]:
+        while True:
+            line = self.handle.readline()
+            if len(line) == 0:
+                return
+            yield line
+
+
+def text_file(handle: own[ttw__text_file]) -> TextIO:
+    return TextIOWrapper(handle)
+
+
+def byte_file(handle: own[ttw__byte_file]) -> BinaryIO:
+    return BufferedFile(handle)
+
+
+class StringIO(TextIO):
     def __init__(self, initial_value: str = "", newline: str | None = "\n") -> None:
         if newline is None or newline != "\n":
             raise NotImplementedError('typethon keeps the text of a StringIO as written, which is newline="\\n"')
@@ -25,19 +289,9 @@ class StringIO:
             self.text = self.text + "".join(self.tail)
             self.tail = []
 
-    @property
-    def closed(self) -> bool:
-        return self.shut
-
-    def close(self: inout[Self]) -> None:
-        self.shut = True
-
     def __enter__(self) -> Self:
         self.check()
         return self
-
-    def __exit__(self: inout[Self], exc_type: object, exc: object, tb: object) -> None:
-        self.close()
 
     def readable(self) -> bool:
         self.check()
@@ -55,10 +309,10 @@ class StringIO:
         self.check()
         return False
 
-    def flush(self) -> None:
+    def flush(self: inout[Self]) -> None:
         self.check()
 
-    def tell(self) -> int:
+    def tell(self: inout[Self]) -> int:
         self.check()
         return self.pos
 
@@ -158,7 +412,7 @@ class StringIO:
         return cut
 
 
-class BytesIO:
+class BytesIO(BinaryIO):
     def __init__(self, initial_bytes: bytes = b"") -> None:
         self.data: bytes = initial_bytes
         self.tail: list[bytes] = []
@@ -175,19 +429,9 @@ class BytesIO:
             self.data = self.data + b"".join(self.tail)
             self.tail = []
 
-    @property
-    def closed(self) -> bool:
-        return self.shut
-
-    def close(self: inout[Self]) -> None:
-        self.shut = True
-
     def __enter__(self) -> Self:
         self.check()
         return self
-
-    def __exit__(self: inout[Self], exc_type: object, exc: object, tb: object) -> None:
-        self.close()
 
     def readable(self) -> bool:
         self.check()
@@ -205,10 +449,10 @@ class BytesIO:
         self.check()
         return False
 
-    def flush(self) -> None:
+    def flush(self: inout[Self]) -> None:
         self.check()
 
-    def tell(self) -> int:
+    def tell(self: inout[Self]) -> int:
         self.check()
         return self.pos
 
@@ -226,18 +470,18 @@ class BytesIO:
             raise ValueError(f"invalid whence ({whence}, should be 0, 1 or 2)")
         return self.pos
 
-    def write(self: inout[Self], b: bytes) -> int:
+    def write(self: inout[Self], s: bytes) -> int:
         self.check()
-        n = len(b)
+        n = len(s)
         if n == 0:
             return 0
         if self.pos == self.size:
-            self.tail.append(b)
+            self.tail.append(s)
             self.size += n
         else:
             self.flat()
             gap = bytes(max(0, self.pos - self.size))
-            self.data = self.data[: self.pos] + gap + b + self.data[self.pos + n :]
+            self.data = self.data[: self.pos] + gap + s + self.data[self.pos + n :]
             self.size = len(self.data)
         self.pos += n
         return n
@@ -304,4 +548,4 @@ class BytesIO:
         return cut
 
 
-__all__ = ["BytesIO", "StringIO"]
+__all__ = ["BinaryIO", "BufferedFile", "BytesIO", "StringIO", "TextIO", "TextIOWrapper", "byte_file", "text_file"]

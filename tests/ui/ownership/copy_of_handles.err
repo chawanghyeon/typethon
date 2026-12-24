@@ -12,12 +12,12 @@ error[invalid-copy]: copying list[Store] raises TypeError in CPython
    |              ^^^^^^^^^^^^^^^^^^^^^^
    = help: pass the object itself to the code that needs it
 
-error[invalid-argument-type]: a file stays in the variable `open(...)` or `with` stored it in, where its methods are called
-  --> copy_of_handles.py:28:31
+error[invalid-copy]: copying TextIO raises TypeError in CPython
+  --> copy_of_handles.py:28:17
    |
 28 |         again = copy.deepcopy(f)
-   |                               ^
-   = help: read or write it where it is open, and pass the text to other functions
+   |                 ^^^^^^^^^^^^^^^^
+   = help: pass the object itself to the code that needs it
 
 error[invalid-copy]: copying asyncio.Lock makes one with a state of its own in CPython, and typethon has no such copy
   --> copy_of_handles.py:35:19

@@ -126,6 +126,7 @@ def checked_program(cx: FnCtxt) -> Program:
         exports=cx.module.exports,
         constants=cx.exported,
         exceptions=cx.exceptions,
+        class_rules=cx.libraries.class_rules,
         runs_first=(INIT, *cx.libraries.runs_first),
         thrown=cx.thrown,
         postponed=cx.module.postponed,

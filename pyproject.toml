@@ -573,6 +573,7 @@ layers = [
     "gzip",
     "heapq",
     "http",
+    "io",
     "itertools",
     "json",
     "logging",
@@ -761,6 +762,17 @@ exhaustive = true
 containers = ["typethon.libraries.urllib_parse"]
 layers = [
     "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.io has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.io"]
+layers = [
+    "library",
+    "forms",
     "definitions",
 ]
 

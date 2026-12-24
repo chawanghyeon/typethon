@@ -11,6 +11,7 @@ typedef struct {
 } tt_file;
 typedef tt_file tt_bfile;
 #define tt_drop_bfile tt_drop_file
+#define tt_copy_bfile tt_copy_file
 
 #ifndef st_mtime
 #define TT_FS_NANOS(st, which) (st).st_##which##ensec
@@ -39,6 +40,11 @@ static void tt_drop_file(tt_file *f) {
     if (f->kind == TT_FILE_DISK && f->fp) fclose(f->fp);
     tt_free(f->data);
     *f = (tt_file){0};
+}
+
+static tt_file tt_copy_file(tt_file *f) {
+    (void)f;
+    return (tt_file){0};
 }
 
 static tt_error tt_errno_kind(int e) {
@@ -262,12 +268,17 @@ static int tt_stdin_getc(void) {
     return '\n';
 }
 
-static tt_str tt_stdin_text(bool whole, int line) {
+static tt_str tt_stdin_text(bool whole, int64_t most, int line) {
     tt_text t = {0};
-    for (int c = tt_stdin_getc(); c != EOF; c = tt_stdin_getc()) {
+    int follow = 0;
+    for (int64_t n = 0; n != most;) {
+        int c = tt_stdin_getc();
+        if (c == EOF) break;
         char byte = (char)c;
         tt_text_put(&t, &byte, 1);
         if (byte == '\n' && !whole) break;
+        follow = follow ? follow - 1 : c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+        n += follow == 0;
     }
     if (tt_decodes(t.ptr, (int64_t)t.len, line)) return tt_text_str(&t);
     tt_free(t.ptr);
@@ -292,21 +303,37 @@ static bool tt_file_ready(tt_file *f, const char *binary_text, int line) {
     return tt_file_reading(f, binary_text, line) && (f->kind == TT_FILE_STDIN || tt_file_load(f, line));
 }
 
-static tt_str tt_file_take(tt_file *f, bool whole, int line) {
+static int64_t tt_file_span(tt_file *f, int64_t n, int64_t most) {
+    if (most < 0 || (f->binary && n < most)) return n;
+    if (f->binary) return most;
+    int64_t i = 0;
+    for (char *at = f->data + f->pos; i < n && most > 0; most--) {
+        i++;
+        while (i < n && (at[i] & 0xC0) == 0x80) i++;
+    }
+    return i;
+}
+
+static tt_str tt_file_take(tt_file *f, bool whole, int64_t most, int line) {
     if (!tt_file_ready(f, whole ? "read of closed file" : "readline of closed file", line)) return tt_no_str();
-    if (f->kind == TT_FILE_STDIN) return f->binary ? tt_stdin_bytes(whole, -1) : tt_stdin_text(whole, line);
+    if (most < 0) most = -1;
+    if (f->kind == TT_FILE_STDIN) return f->binary ? tt_stdin_bytes(whole, most) : tt_stdin_text(whole, most, line);
     char *at = f->data + f->pos, *end = whole ? NULL : memchr(at, '\n', (size_t)(f->len - f->pos));
-    int64_t n = end ? end - at + 1 : f->len - f->pos;
+    int64_t n = tt_file_span(f, end ? end - at + 1 : f->len - f->pos, most);
     f->pos += n;
     return f->binary ? tt_bytes_new(at, n) : tt_str_new(at, n);
 }
 
-static tt_str tt_file_read(tt_file *f, int line) { return tt_file_take(f, true, line); }
+static tt_str tt_file_read(tt_file *f, int line) { return tt_file_take(f, true, -1, line); }
 
-static tt_str tt_file_readline(tt_file *f, int line) { return tt_file_take(f, false, line); }
+static tt_str tt_file_read_some(tt_file *f, int64_t most, int line) { return tt_file_take(f, true, most, line); }
+
+static tt_str tt_file_readline(tt_file *f, int line) { return tt_file_take(f, false, -1, line); }
+
+static tt_str tt_file_readline_some(tt_file *f, int64_t most, int line) { return tt_file_take(f, false, most, line); }
 
 static tt_str tt_file_nextline(tt_file *f, int line) {
-    tt_str s = tt_file_take(f, false, line);
+    tt_str s = tt_file_take(f, false, -1, line);
     f->iterating = !f->binary && s.len > 0;
     return s;
 }
@@ -411,13 +438,27 @@ static int64_t tt_file_truncate(tt_file *f, bool here, int64_t size, int line) {
     return to;
 }
 
-static tt_bytes tt_file_read_some(tt_file *f, int64_t n, int line) {
-    if (!tt_file_ready(f, "read of closed file", line)) return tt_no_str();
-    if (f->kind == TT_FILE_STDIN) return tt_stdin_bytes(true, n < 0 ? -1 : n);
-    int64_t left = f->len - f->pos, k = n < 0 || n > left ? left : n;
-    tt_bytes r = tt_bytes_new(f->data + f->pos, k);
-    f->pos += k;
-    return r;
+static int64_t tt_file_descriptor(tt_file *f, int line) {
+    if (!tt_file_usable(f, "I/O operation on closed file", line)) return -1;
+    return f->kind == TT_FILE_DISK ? fileno(f->fp) : f->kind - TT_FILE_STDIN;
+}
+
+static bool tt_file_terminal(tt_file *f, int line) {
+    int64_t fd = tt_file_descriptor(f, line);
+    return fd >= 0 && isatty((int)fd);
+}
+
+static bool tt_file_reads(tt_file *f, int line) {
+    return tt_file_usable(f, "I/O operation on closed file", line) && f->readable;
+}
+
+static bool tt_file_writes(tt_file *f, int line) {
+    return tt_file_usable(f, "I/O operation on closed file", line) && f->writable;
+}
+
+static bool tt_file_seeks(tt_file *f, int line) {
+    int fd = (int)tt_file_descriptor(f, line);
+    return fd >= 0 && lseek(fd, 0, SEEK_CUR) >= 0;
 }
 
 static int64_t tt_file_write(tt_file *f, tt_str *s, int line) {
@@ -458,7 +499,7 @@ static void tt_file_flush(tt_file *f, int line) {
 static tt_str tt_input(tt_str *prompt, int line) {
     tt_out_put(prompt->ptr, (size_t)prompt->len);
     tt_out_flush();
-    tt_str s = tt_stdin_text(false, line);
+    tt_str s = tt_stdin_text(false, -1, line);
     if (tt_unwinding) return s;
     if (s.len == 0) {
         tt_raise(TT_E_O_F_ERROR, "EOF when reading a line", line);

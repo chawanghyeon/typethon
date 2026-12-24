@@ -165,7 +165,7 @@ def operand_of(b: BodyBuilder, e: ast.expr, call: int | None = None) -> Operand:
     view = b.prog.views.get(e)
     if view is not None:
         kind = RefKind.MUT if use is Mode.INOUT else RefKind.SHARED
-        source = place_of(b, e) if use is Mode.INOUT else address(b, e)
+        source = place_of(b, e) if use is Mode.INOUT and is_stored(b, e) else address(b, e)
         ref = b.temp(view, e, kind)
         b.push(Assign(Place(ref), Ref(source, kind, call, view), span_of(e)))
         return Copy(Place(ref))

@@ -26,7 +26,7 @@ from typethon.syntax.calls import calls_builtin
 from typethon.syntax.expressions import is_none
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import children, walk
-from typethon.typeck.lineage import PENDING, lineage, pending, unresolved, written_class
+from typethon.typeck.lineage import PENDING, common_base, lineage, pending, unresolved, written_class
 from typethon.typeck.never_returns import returning
 from typethon.typeck.open_types import several
 from typethon.typeck.param_uses import literal_type, note_passed, type_from_operations, type_from_uses, written_by_hand
@@ -196,15 +196,17 @@ def report_fields(cx: FnCtxt) -> None:
             raise error_at(first.at, Code.MISSING_ANNOTATION, message, field_fix(cx, owner, name, first))
 
 
-def held_types(passed: list[Type]) -> list[Type]:
-    return list(dict.fromkeys(t for t in passed if t != NONE))
+def held_types(cx: FnCtxt, passed: list[Type]) -> list[Type]:
+    held = list(dict.fromkeys(t for t in passed if t != NONE))
+    base = common_base(cx, held) if len(held) > 1 else None
+    return held if base is None else [base]
 
 
 def field_fix(cx: FnCtxt, owner: Class, name: str, first: Untyped) -> Fix:
     t = owner.fields[name]
     if t == PENDING:
         passed = cx.passed_types.get(span_of(first.at), [])
-        held = held_types(passed)
+        held = held_types(cx, passed)
         if len(held) != 1:
             return several(cx, held, "it is given") if held else help_only(type_advice(f"self.{name}", NONE in passed))
         t = OptT(held[0]) if NONE in passed and not isinstance(held[0], OptT) else held[0]
@@ -257,8 +259,8 @@ def param_fix(cx: FnCtxt, func: Func, arg: ast.arg) -> Fix:
         text = cx.errors.show(compared)
         return type_fix(cx.errors, param_edit(func, arg, text), "the class it compares with")
     passed = [*cx.passed_types.get(span_of(arg), []), *default_types(cx, func, arg.arg)]
-    passed += [] if held_types(passed) else overriding_types(cx, func, arg)
-    held = held_types(passed)
+    passed += [] if held_types(cx, passed) else overriding_types(cx, func, arg)
+    held = held_types(cx, passed)
     if len(held) > 1:
         return several(cx, held, "its calls pass")
     t = held[0] if held else type_from_uses(cx, func, arg.arg)

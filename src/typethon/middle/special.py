@@ -1,9 +1,27 @@
 import ast
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 
 from typethon.middle.program import Class, Func, Intrinsic
-from typethon.middle.types import BOOL, BYTES, EXCEPTION, FLOAT, INT, NEVER, NONE, STR, ClassT, DynT, Type, components
+from typethon.middle.types import (
+    BFILE,
+    BOOL,
+    BYTES,
+    COPY_RAISES,
+    EXCEPTION,
+    FILE,
+    FLOAT,
+    INT,
+    NEVER,
+    NONE,
+    STR,
+    ClassRules,
+    ClassT,
+    DynT,
+    TaskT,
+    Type,
+    components,
+)
 
 
 @dataclass(frozen=True)
@@ -170,3 +188,12 @@ def recurses(classes: dict[str, Class], t: Type) -> bool:
 
 def runs_user_code(funcs: dict[str, Func], classes: dict[str, Class], t: Type, names: tuple[str, ...]) -> bool:
     return any(method_of(funcs, name, n) is not None for name in reached_classes(classes, t) for n in names)
+
+
+def uncopied(funcs: dict[str, Func], classes: dict[str, Class], rules: Mapping[str, ClassRules], t: Type) -> str:
+    parts = list(reached_types(classes, t))
+    raises = any(part in (FILE, BFILE) or isinstance(part, TaskT) for part in parts)
+    if raises or runs_user_code(funcs, classes, t, ("__reduce__",)):
+        return COPY_RAISES
+    found = [rules.get(part.name.partition("[")[0]) for part in parts if isinstance(part, ClassT)]
+    return next((r.uncopied for r in found if r is not None and r.uncopied), "")

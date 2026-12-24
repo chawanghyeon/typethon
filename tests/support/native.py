@@ -109,6 +109,7 @@ PROGRAM_ONLY = (
     "serializer_beside_hash",
     "sqlite_",
     "sqlmodel_",
+    "standard_input_",
 )
 CALLABLE = [p for p in PROGRAMS if "asyncio.run(" not in p.read_text() and not p.stem.startswith(PROGRAM_ONLY)]
 

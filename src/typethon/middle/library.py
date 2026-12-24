@@ -396,6 +396,8 @@ class Library:
     only_as: Mapping[str, str] = field(default_factory=dict)
     forms: Callable[[Rewriting, ast.Module], Forms] | None = None
     contained: Mapping[str, str] = field(default_factory=dict)
+    walked_by: Mapping[str, str] = field(default_factory=dict)
+    imported_from: Mapping[str, str] = field(default_factory=dict)
     class_rules: Mapping[str, ClassRules] = field(default_factory=dict)
     hidden: Mapping[str, Prim] = field(default_factory=dict)
     unchanging: tuple[str, ...] = ()
@@ -439,6 +441,14 @@ class Libraries:
     @cached_property
     def contained(self) -> Mapping[str, str]:
         return {name: held for library in self.known for name, held in library.contained.items()}
+
+    @cached_property
+    def imported_from(self) -> Mapping[tuple[str, str], str]:
+        return {(x.name, name): home for x in self.known for name, home in x.imported_from.items()}
+
+    @cached_property
+    def walked_by(self) -> Mapping[str, str]:
+        return {name: walker for library in self.known for name, walker in library.walked_by.items()}
 
     @cached_property
     def class_rules(self) -> Mapping[str, ClassRules]:
@@ -639,7 +649,8 @@ class Libraries:
 
     @cached_property
     def variant_names(self) -> Mapping[str, tuple[str, ...]]:
-        return {name: tuple(v.name for v in found) for name, found in self.variants.items()}
+        found = {name: tuple(v.name for v in variants) for name, variants in self.variants.items()}
+        return {**found, **{name: (walker,) for name, walker in self.walked_by.items()}}
 
     def support(self, emitted: Emitted, needed: Iterable[str]) -> Support:
         made = [(library, library.supported(emitted)) for library in self.known]

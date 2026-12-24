@@ -8,22 +8,16 @@ from typethon.syntax.calls import method_call, starred
 from typethon.syntax.import_forms import (
     dropped_imports,
     imports_module,
-    module_named,
     module_reads,
-    put_module_before,
     reads_module,
     unfold_imports,
 )
-from typethon.syntax.imports import Imported, taken_imports
-from typethon.syntax.new_nodes import assigning, called, called_method, loaded, part_of
+from typethon.syntax.new_nodes import assigning, called, called_method, loaded
 from typethon.syntax.walk import Transformer, check_items, visit_items
 
 MODULE = "contextlib"
 FORMS = ("suppress", "nullcontext", "closing", "redirect_stdout", "redirect_stderr")
 KEPT = ("contextmanager", "asynccontextmanager", "aclosing")
-IO = "io"
-BUFFER_CLASSES = ("StringIO", "BytesIO")
-TYPING_BUFFERS = {"TextIO": "StringIO", "BinaryIO": "BytesIO"}
 REDIRECT_BEGIN = f"{PREFIX}fs_redirect_begin"
 REDIRECT_END = f"{PREFIX}fs_redirect_end"
 STDERR_ADVICE = "write the text with `print(..., file=buffer)` where it is produced"
@@ -153,27 +147,3 @@ def lower_contextlib(tree: ast.Module, errors: Diagnostics) -> None:
         start, anchor = dropped
         names = [placed(ast.alias(n), anchor) for n in sorted(forms.kept)]
         tree.body.insert(start, placed(ast.ImportFrom(MODULE, names, 0), anchor))
-
-
-class Buffers(Transformer):
-    def visit_Name(self, node: ast.Name) -> ast.expr:
-        if node.id in TYPING_BUFFERS and isinstance(node.ctx, ast.Load):
-            return part_of(module_named(IO, node), TYPING_BUFFERS[node.id], node)
-        return node
-
-
-def is_typing_buffer(i: Imported) -> bool:
-    return i.absolute and i.module == "typing" and i.name in TYPING_BUFFERS
-
-
-def lower_buffers(tree: ast.Module, errors: Diagnostics) -> None:
-    unfold_imports(tree, IO, BUFFER_CLASSES, errors)
-    taken = taken_imports(tree, is_typing_buffer)
-    if taken:
-        put_module_before(tree, taken, IO)
-        Buffers().visit(tree)
-
-
-def lower_context_forms(tree: ast.Module, errors: Diagnostics) -> None:
-    lower_buffers(tree, errors)
-    lower_contextlib(tree, errors)

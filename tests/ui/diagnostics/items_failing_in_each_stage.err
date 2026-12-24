@@ -23,7 +23,7 @@ error[invalid-type-form]: unknown type `Missing`
 23 |     x: Missing
    |        ^^^^^^^
 
-error[unsupported-syntax]: typethon has `json.dumps` and `json.loads`, not `json.JSONEncoder`
+error[unsupported-syntax]: typethon has `dumps`, `loads`, `dump` and `load` of `json`, called, not `json.JSONEncoder`
   --> items_failing_in_each_stage.py:31:12
    |
 31 |     return json.JSONEncoder().encode(1)

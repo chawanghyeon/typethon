@@ -10,6 +10,7 @@ from typethon.middle.types import (
     TEXTS,
     AsyncIterT,
     DictT,
+    DynT,
     EnumT,
     IterT,
     Kind,
@@ -26,7 +27,7 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import calls_builtin, method_call
 from typethon.syntax.comprehensions import items_written
-from typethon.syntax.new_nodes import as_list, loaded, store_name
+from typethon.syntax.new_nodes import as_list, called, loaded, store_name
 from typethon.typeck.annotations import given_none
 from typethon.typeck.library_objects import held_by_library, held_items
 from typethon.typeck.lineage import method_named
@@ -127,6 +128,10 @@ def iterated_object(cx: FnCtxt, it: ast.expr) -> Type:
         listed = items_listed(cx, it, t)
         vars(it)["iterated_by"] = listed
         return cx.enter.expr(cx, listed, None, Mode.READ)
+    walker = cx.libraries.walked_by.get(t.name) if isinstance(t, DynT) else None
+    if walker is not None:
+        vars(it)["iterated_by"] = called(walker, [it], it)
+        return iterated(cx, vars(it)["iterated_by"])
     if method_named(cx, t, "__iter__") is None:
         return t
     call, made = operator_call(cx, it, "__iter__", [it], t)

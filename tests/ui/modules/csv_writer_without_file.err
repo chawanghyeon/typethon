@@ -1,8 +1,8 @@
-error[unsupported-syntax]: `csv.writer` writes to a file made by `open(...)` in the same function
+error[unsupported-syntax]: `csv.writer` writes to a file that a variable or a field holds
  --> csv_writer_without_file.py:5:9
   |
 5 |     w = csv.writer("out.csv")
   |         ^^^^^^^^^^^^^^^^^^^^^
-  = help: open it here
+  = help: write `with open(...) as f:` first and pass `f`
 
 1 error

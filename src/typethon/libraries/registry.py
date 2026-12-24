@@ -18,6 +18,7 @@ from typethon.libraries.functools.library import LIBRARY as FUNCTOOLS
 from typethon.libraries.gzip.library import LIBRARY as GZIP
 from typethon.libraries.heapq.library import LIBRARY as HEAPQ
 from typethon.libraries.http.library import LIBRARY as HTTP
+from typethon.libraries.io.library import LIBRARY as IO
 from typethon.libraries.itertools.library import LIBRARY as ITERTOOLS
 from typethon.libraries.json.library import LIBRARY as JSON
 from typethon.libraries.logging.library import LIBRARY as LOGGING
@@ -57,6 +58,7 @@ LIBRARIES = Libraries(
         FASTAPI,
         DECIMAL,
         FILESYSTEM,
+        IO,
         MATH,
         SQLITE3,
         SQLMODEL,
@@ -85,7 +87,7 @@ LIBRARIES = Libraries(
         *source_only("textwrap"),
         CSV,
         PATHLIB,
-        *source_only("tempfile", "shutil", "calendar", "io", "fnmatch", "glob", "getpass", "platform", "zlib", "stat"),
+        *source_only("tempfile", "shutil", "calendar", "fnmatch", "glob", "getpass", "platform", "zlib", "stat"),
         GZIP,
         SUBPROCESS,
         TOMLLIB,

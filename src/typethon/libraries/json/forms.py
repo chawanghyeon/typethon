@@ -1,4 +1,5 @@
 import ast
+from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
@@ -6,9 +7,9 @@ from typethon.libraries.json.calls import DEFAULT, VALUE
 from typethon.middle.natives import built
 from typethon.syntax.astutil import anchor_of, write_as
 from typethon.syntax.calls import sole_argument, starred, visit_arguments
-from typethon.syntax.expressions import is_none, string_literal
+from typethon.syntax.expressions import is_held, is_none, string_literal
 from typethon.syntax.import_forms import reads_module, unfold_imports
-from typethon.syntax.new_nodes import called, constants_at
+from typethon.syntax.new_nodes import called, called_method, constants_at
 from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import Transformer, copied
 
@@ -223,7 +224,7 @@ def ttw__json_dumps(value: JsonValue, indent: int, escape: bool, sort: bool) -> 
 def ttw__json_merge(first: JsonValue, second: JsonValue, name: str) -> JsonValue:
     return JsonValue(ttw__native_json_joined(first.text, second.text, name))
 """
-JSON_MEMBERS = ("dumps", "loads")
+JSON_MEMBERS = ("dumps", "loads", "dump", "load")
 DUMPS_OPTIONS = {"indent": (int, type(None)), "ensure_ascii": (bool,), "sort_keys": (bool,)}
 DUMPS_DEFAULTS = {"indent": None, "ensure_ascii": True, "sort_keys": False}
 DUMPS_ADVICE = (
@@ -251,7 +252,7 @@ def imports_any(tree: ast.Module) -> bool:
     )
 
 
-def is_json_member(e: ast.expr) -> bool:
+def is_json_member(e: ast.expr) -> TypeGuard[ast.Attribute]:
     return isinstance(e, ast.Attribute) and reads_module(e.value, "json")
 
 
@@ -326,6 +327,28 @@ def loads_call(node: ast.Call) -> ast.Call:
     return called("$json_loads", node.args, node)
 
 
+def load_call(node: ast.Call) -> ast.Call:
+    file = sole_argument(node)
+    if file is None:
+        raise error_at(node, Code.INVALID_ARGUMENTS, "`json.load` takes the file to read")
+    read = called_method(file, "read", [], file)
+    write_as(read, file)
+    node.args = [read]
+    return loads_call(node)
+
+
+def dump_call(node: ast.Call) -> ast.Call:
+    if len(node.args) != 2 or not is_held(node.args[1]):
+        advice = help_only('write `with open(path, "w") as f:` and `json.dump(value, f)` in it')
+        message = "`json.dump` takes the value and a file that a variable or a field holds"
+        raise error_at(node, Code.INVALID_ARGUMENTS, message, advice)
+    file = node.args.pop()
+    return called_method(file, "write", [dumps_call(node)], node)
+
+
+CALLS = {"dumps": dumps_call, "loads": loads_call, "load": load_call}
+
+
 class JsonCalls(Transformer):
     def __init__(self, errors: Diagnostics) -> None:
         self.errors = errors
@@ -334,18 +357,28 @@ class JsonCalls(Transformer):
         self.generic_visit(node)
         if is_json_member(node):
             with self.errors.within():
-                message = f"typethon has `json.dumps` and `json.loads`, not `json.{node.attr}`"
+                message = f"typethon has `dumps`, `loads`, `dump` and `load` of `json`, called, not `json.{node.attr}`"
                 raise error_at(node, Code.UNSUPPORTED_SYNTAX, message)
+        return node
+
+    def visit_Expr(self, node: ast.Expr) -> ast.Expr:
+        call = node.value
+        if isinstance(call, ast.Call) and is_json_member(call.func) and call.func.attr == "dump":
+            visit_arguments(self, call)
+            with self.errors.within():
+                node.value = dump_call(call)
+            return node
+        self.generic_visit(node)
         return node
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         func = node.func
-        if not (isinstance(func, ast.Attribute) and is_json_member(func) and func.attr in JSON_MEMBERS):
+        if not (isinstance(func, ast.Attribute) and is_json_member(func) and func.attr in CALLS):
             self.generic_visit(node)
             return node
         visit_arguments(self, node)
         with self.errors.within():
-            return dumps_call(node) if func.attr == "dumps" else loads_call(node)
+            return CALLS[func.attr](node)
         return node
 
 

@@ -1,0 +1,23 @@
+error[readonly-parameter]: cannot change read-only parameter `out`
+ --> file_passed_read_only.py:9:9
+  |
+9 |         out.write(row + "\n")
+  |         ^^^
+  = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `src`
+  --> file_passed_read_only.py:14:17
+   |
+14 |     for line in src:
+   |                 ^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[moved-value]: `g` is used after it was moved
+  --> file_passed_read_only.py:30:11
+   |
+29 |     log = Log(g)
+   |               - moved here
+30 |     print(g.readline())
+   |           ^
+
+3 errors

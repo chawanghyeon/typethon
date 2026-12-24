@@ -44,6 +44,14 @@ def lineage_of(cx: FnCtxt, t: Type) -> list[str]:
     return lineage(cx, t.name) if isinstance(t, ClassT | DynT) else runtime_lineage(t)
 
 
+def common_base(cx: FnCtxt, found: list[Type]) -> Type | None:
+    classes = [t.name for t in found if isinstance(t, ClassT | DynT) and t.name in cx.classes]
+    if not classes or len(classes) != len(found):
+        return None
+    shared = [n for n in lineage(cx, classes[0]) if all(n in lineage(cx, c) for c in classes)]
+    return DynT(shared[0]) if shared else None
+
+
 def holds(cx: FnCtxt, base: Type | None, t: ClassT | DynT) -> bool:
     return isinstance(base, DynT) and base.name in lineage(cx, t.name)
 

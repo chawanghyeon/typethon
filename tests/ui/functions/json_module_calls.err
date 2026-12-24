@@ -16,13 +16,13 @@ error[invalid-arguments]: `json.dumps` takes the value, `default`, and `indent`,
 5 |     print(json.dumps([1], indent="  "), json.loads("{}", strict=True), json.dumps([1], cls=int))
   |                                                                                            ^^^
 
-error[unsupported-syntax]: typethon has `json.dumps` and `json.loads`, not `json.dump`
+error[unsupported-syntax]: typethon has `dumps`, `loads`, `dump` and `load` of `json`, called, not `json.dump`
  --> json_module_calls.py:6:11
   |
 6 |     print(json.dump, json.JSONDecodeError)
   |           ^^^^^^^^^
 
-error[unsupported-syntax]: typethon has `json.dumps` and `json.loads`, not `json.JSONDecodeError`
+error[unsupported-syntax]: typethon has `dumps`, `loads`, `dump` and `load` of `json`, called, not `json.JSONDecodeError`
  --> json_module_calls.py:6:22
   |
 6 |     print(json.dump, json.JSONDecodeError)

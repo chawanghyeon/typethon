@@ -15,6 +15,7 @@ from typethon.diagnostics.errors import (
 )
 from typethon.middle.contracts import KEEPS, contract_fix, lending_error
 from typethon.middle.program import FIELD_LOCAL, FnDef, Intrinsic, shown_name
+from typethon.middle.special import uncopied
 from typethon.middle.types import (
     ClassT,
     CoroT,
@@ -267,6 +268,14 @@ class BorrowChecker:
             return None
         return read_back(self.summaries.prog.funcs[self.body.name].node, stored, name)
 
+    def later_fix(self, reason: Reason, name: str, place: Place, span: Span) -> Fix | None:
+        return self.stored_fix(reason, name, span) or self.copying(Place(place.local), reason.fix)
+
+    def copying(self, place: Place, fix: Fix | None) -> Fix | None:
+        prog = self.summaries.prog
+        t = place_type(self.body, place, self.fields)
+        return None if uncopied(prog.funcs, prog.classes, prog.class_rules, t) else fix
+
     def name(self, local: Local) -> str:
         return self.body.locals[local].text
 
@@ -463,19 +472,19 @@ class BorrowChecker:
             text = f"`{name}` {reason.text}"
             if reason is UNASSIGNED and name.startswith(FIELD_LOCAL):
                 text = f"field `{name}` is not assigned on every path of `__init__`"
-            raise error_in(span, reason.code, text, notes, self.stored_fix(reason, name, span) or reason.fix)
+            raise error_in(span, reason.code, text, notes, self.later_fix(reason, name, place, span))
         for part, why in uninit.parts.items():
             if (nested(part, place) and not (written and part == place)) or (nested(place, part) and not written):
                 text = place_text(self.body, part, self.fields)
                 said = f"`{text}` {why.text}"
                 if part != place and nested(place, part):
                     said = f"`{place_text(self.body, place, self.fields)}` is used after `{text}` was moved out of it"
-                raise error_in(span, why.code, said, why.notes, why.fix)
+                raise error_in(span, why.code, said, why.notes, self.copying(part, why.fix))
 
     def copy_hint(self, op: Move) -> Fix | None:
         place = op.place
         hint = copy_call(place_type(self.body, place, self.fields), place_text(self.body, place, self.fields))
-        return copy_fix(hint, op.span, "copy it")
+        return self.copying(place, copy_fix(hint, op.span, "copy it"))
 
     def check_move(self, op: Move, span: Span) -> None:
         place, where = op.place, op.span or span
@@ -498,7 +507,9 @@ class BorrowChecker:
             raise error_in(where, Code.MOVE_OUT_OF_BORROW, "cannot move out of a field or a list element", fix=fix)
         decl = self.body.locals[place.local]
         name = self.name(place.local)
-        fix = copy_fix(copy_call(place_type(self.body, place, self.fields), name), op.span, "copy it")
+        fix = self.copying(
+            place, copy_fix(copy_call(place_type(self.body, place, self.fields), name), op.span, "copy it")
+        )
         if decl.kind is Kind.BORROW:
             self.moved_out.add(place.local)
             message = f"cannot move out of `{name}`; it borrows {lent_by(self.body, place.local)}"

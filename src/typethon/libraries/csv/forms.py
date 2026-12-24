@@ -5,7 +5,8 @@ from typethon.diagnostics.errors import Diagnostics
 from typethon.syntax.arguments import defaults_to_none
 from typethon.syntax.astutil import placed, write_as
 from typethon.syntax.calls import called_name, method_call
-from typethon.syntax.expressions import named, plain_items
+from typethon.syntax.contracts import written_contract
+from typethon.syntax.expressions import is_held, named, plain_items
 from typethon.syntax.import_forms import (
     imports_module,
     module_named,
@@ -22,6 +23,7 @@ CSV = "csv"
 STREAMS = ("stdin", "stdout", "stderr")
 READERS = ("reader", "DictReader")
 WRITERS = ("writer", "DictWriter")
+FILE_TYPES = ("TextIO", "StringIO")
 CSV_NAMES = {
     *READERS,
     *WRITERS,
@@ -55,6 +57,11 @@ def csv_call(e: ast.expr) -> str | None:
 def is_buffer(e: ast.expr | None) -> bool:
     found = e.func if isinstance(e, ast.Call) else e
     return found is not None and reads_member(found, "io", "StringIO")
+
+
+def is_file_type(ann: ast.expr | None) -> bool:
+    held = None if ann is None else written_contract(ann)[1]
+    return held is not None and any(reads_member(held, "io", name) for name in FILE_TYPES)
 
 
 def made_buffer(e: ast.expr) -> bool:
@@ -91,7 +98,7 @@ class CsvForms(Transformer):
 
     def scoped(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.AST:
         saved = (self.files, self.writers, self.readers, self.counted)
-        self.files, self.writers = {a.arg for a in node.args.args if is_buffer(a.annotation)}, {}
+        self.files, self.writers = {a.arg for a in node.args.args if is_file_type(a.annotation)}, {}
         self.readers, self.counted = set(), counted_readers(node)
         self.generic_visit(node)
         self.files, self.writers, self.readers, self.counted = saved
@@ -200,9 +207,9 @@ class CsvForms(Transformer):
             message = f"the text this `csv.{kind}` writes can be read only through a variable that holds the buffer"
             self.errors.unsupported(call.args[0], message, "write `buffer = io.StringIO()` first and pass `buffer`")
             return
-        if not call.args or not self.is_file(call.args[0]):
-            message = f"`csv.{kind}` writes to a file made by `open(...)` in the same function"
-            self.errors.unsupported(call, message, "open it here")
+        if not call.args or not is_held(call.args[0]):
+            message = f"`csv.{kind}` writes to a file that a variable or a field holds"
+            self.errors.unsupported(call, message, "write `with open(...) as f:` first and pass `f`")
             return
         self.writers[name] = CsvFile(call.args[0], kind == "DictWriter")
         call.args = call.args[1:]

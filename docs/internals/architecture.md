@@ -74,7 +74,7 @@ Within a phase the libraries run from the last line of the registry to the first
 `finish` of each record runs from the first line to the last, as `fastapi` reads the models that `pydantic` finished.
 
 A Python module written in typethon is the file `definitions.py` of its folder, which the `sources` of the record name.
-`string`, `statistics`, `textwrap`, `tempfile`, `shutil`, `calendar`, `io`, `fnmatch`, `glob`, `getpass`, `platform`, `zlib` and `stat`
+`string`, `statistics`, `textwrap`, `tempfile`, `shutil`, `calendar`, `fnmatch`, `glob`, `getpass`, `platform`, `zlib` and `stat`
 need no more than that file, so their records stand in `libraries/registry.py`; the folders of the others are below.
 
 | module | stage | modeled on |
@@ -131,7 +131,7 @@ The locks, queues, streams, processes and shared objects of `asyncio`.
 | module | stage | modeled on |
 |---|---|---|
 | `libraries/contextlib/library.py` | the stage that rewrites the forms of `contextlib` | |
-| `libraries/contextlib/forms.py` | before everything else: `with contextlib.suppress(...)`, `nullcontext`, `closing` and `redirect_stdout` into the `try` each means, and `io.StringIO`, `io.BytesIO` and `TextIO` read as the classes of the `io` library | CPython `Lib/contextlib.py`, `rustc_ast_lowering` |
+| `libraries/contextlib/forms.py` | before everything else: `with contextlib.suppress(...)`, `nullcontext`, `closing` and `redirect_stdout` into the `try` each means | CPython `Lib/contextlib.py`, `rustc_ast_lowering` |
 
 ### `libraries/dataclasses/`
 
@@ -319,6 +319,16 @@ Pydantic models rewritten as classes (pydantic).
 | module | stage | modeled on |
 |---|---|---|
 | `libraries/heapq/library.py` | what `heapq` gives the compiler: the definition `nsmallest` and `nlargest` with a key call |  |
+
+### `libraries/io/`
+
+`io`, and the files that a program passes on.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/io/library.py` | what `io` gives the compiler: the names only its source writes for the runtime's files, and the generator that a `for` over a `TextIO` or `BinaryIO` calls | |
+| `libraries/io/forms.py` | `TextIO`, `BinaryIO` and `IO[...]` of `typing` read as the classes of `io`; and `open(...)` and `sys.stdout` that are passed, returned or stored, written as `io.text_file(...)` or `io.byte_file(...)`, which put the file in an object. One whose methods alone are called in the function that opened it stays a file of the runtime | Rust `Box<dyn Write>` beside `File`, escape analysis |
+| `libraries/io/definitions.py` | the bases `TextIO` and `BinaryIO`, `StringIO` and `BytesIO`, and the two classes that hold a file of the runtime | CPython `Lib/_pyio.py` |
 
 ### `libraries/itertools/`
 

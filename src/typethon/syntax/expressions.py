@@ -37,6 +37,10 @@ def access_path(e: ast.expr) -> list[ast.expr]:
     return path
 
 
+def is_held(e: ast.expr) -> bool:
+    return isinstance(access_path(e)[0], ast.Name)
+
+
 def takes_slice(e: ast.AST) -> TypeGuard[ast.Subscript]:
     return isinstance(e, ast.Subscript) and isinstance(e.slice, ast.Slice)
 

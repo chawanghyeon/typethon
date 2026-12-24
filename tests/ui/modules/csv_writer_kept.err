@@ -5,6 +5,5 @@ error[moved-value]: `w` is used after it was moved
   |                 - moved here
 8 |         w.writerow(["a"])
   |         ^^^^^^^^^^^^^^^^^
-  = help: keep a copy: `copy.deepcopy(w)` (unsafe fix)
 
 1 error

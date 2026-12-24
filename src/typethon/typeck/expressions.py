@@ -5,11 +5,9 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.middle.program import FunctionValue, Rewrite, defaulted_get
 from typethon.middle.types import (
-    BFILE,
     BOOL,
     BYTES,
     EXCEPTION,
-    FILE,
     FLOAT,
     INT,
     JSONV,
@@ -68,7 +66,6 @@ from typethon.typeck.displays import (
     infer_Tuple,
 )
 from typethon.typeck.exception_values import exception_conversion
-from typethon.typeck.files import FILE_ONLY
 from typethon.typeck.fstrings import infer_JoinedStr
 from typethon.typeck.function_values import infer_FunctionValue, lent_function, unlent
 from typethon.typeck.lineage import method_named, no_truth_method
@@ -170,13 +167,6 @@ def expr(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
             Code.PINNED_ITERATOR,
             "an iterator can only be stored in a variable, looped over with `for` or passed to `next`",
             help_only(PINNED),
-        )
-    if t in (FILE, BFILE) and e not in cx.pinned:
-        raise error_at(
-            e,
-            Code.INVALID_ARGUMENT_TYPE,
-            FILE_ONLY,
-            help_only("read or write it where it is open, and pass the text to other functions"),
         )
     if isinstance(t, CoroT):
         unconsumed(cx, e)

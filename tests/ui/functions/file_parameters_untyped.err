@@ -1,0 +1,50 @@
+error[missing-annotation]: function `Keep.__init__` needs a return annotation
+ --> file_parameters_untyped.py:6:5
+  |
+6 |     def __init__(self, stream):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `stream` needs a type annotation
+ --> file_parameters_untyped.py:6:24
+  |
+6 |     def __init__(self, stream):
+  |                        ^^^^^^
+  = help: write the type its calls pass: `: TextIO` (safe fix)
+
+error[missing-annotation]: parameter `s` needs a type annotation
+ --> file_parameters_untyped.py:9:19
+  |
+9 |     def put(self, s):
+  |                   ^
+  = help: write its type after the name, as `s: TYPE`; the body uses it in `self.stream.write(s)`
+
+error[missing-annotation]: parameter `rows` needs a type annotation
+  --> file_parameters_untyped.py:13:10
+   |
+13 | def show(rows, out):
+   |          ^^^^
+   = help: write the type its calls pass: `: list[str]` (safe fix)
+
+error[missing-annotation]: parameter `out` needs a type annotation
+  --> file_parameters_untyped.py:13:16
+   |
+13 | def show(rows, out):
+   |                ^^^
+   = help: write the type its calls pass: `: TextIO` (safe fix)
+
+error[missing-annotation]: parameter `f` needs a type annotation
+  --> file_parameters_untyped.py:18:11
+   |
+18 | def lines(f):
+   |           ^
+   = help: write the type its calls pass: `: TextIO` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> file_parameters_untyped.py:22:1
+   |
+22 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+7 errors
