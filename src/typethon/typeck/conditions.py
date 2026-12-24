@@ -53,6 +53,12 @@ def common(parts: list[Narrowed]) -> Narrowed:
     return found
 
 
+def narrow_after(cx: FnCtxt, ends: list[Narrowed | None]) -> None:
+    reached = [end for end in ends if end is not None]
+    if reached:
+        narrow(cx, common(reached))
+
+
 def compares_once(test: ast.expr, kinds: UnionType) -> TypeGuard[ast.Compare]:
     return isinstance(test, ast.Compare) and len(test.ops) == 1 and isinstance(test.ops[0], kinds)
 

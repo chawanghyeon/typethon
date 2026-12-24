@@ -148,8 +148,10 @@ def stmt_Expr(b: BodyBuilder, s: ast.Expr) -> None:
         address(b, s.value)
     elif t == NONE and isinstance(s.value, ast.Call):
         call_expr(b, s.value, None)
-    else:
+    elif isinstance(s.value, ast.Call | ast.Await):
         temp_place(b, s.value)
+    else:
+        operand_of(b, s.value)
     end_statement(b, s)
     if isinstance(t, NeverT):
         b.dead_end()

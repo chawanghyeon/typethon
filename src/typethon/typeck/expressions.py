@@ -34,6 +34,7 @@ from typethon.middle.types import (
     immutable,
     is_copy,
     leaves_64_bits,
+    may_be_empty,
     member_for,
     member_help,
     refined_slot,
@@ -126,7 +127,11 @@ def condition(cx: FnCtxt, test: ast.expr) -> None:
     t = expr(cx, test, BOOL, Mode.READ)
     if zero_is_false(t) or sized(t) or (isinstance(t, OptT) and tests_presence(cx, t.inner)):
         cx.truthy.add(test)
-    elif not object_truth(cx, test, t) and not union_truth(cx, test, t) and t != BOOL:
+    elif object_truth(cx, test, t) or union_truth(cx, test, t) or t == BOOL:
+        return
+    elif isinstance(t, UnionT) and may_be_empty(t) and tests_presence(cx, t):
+        cx.truthy.add(test)
+    else:
         raise condition_error(test, t)
 
 
@@ -136,6 +141,8 @@ def tests_presence(cx: FnCtxt, t: Type) -> bool:
         return not enum.mixin or all(enum.values)
     if isinstance(t, ClassT | DynT):
         return no_truth_method(cx, t)
+    if isinstance(t, UnionT):
+        return all(tests_presence(cx, m) for m in t.members)
     return falsy_when_empty(t)
 
 

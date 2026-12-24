@@ -10,7 +10,7 @@ error[invalid-arguments]: typethon supports the encodings utf-8, ascii and latin
 5 |     print(text.encode("utf-16"))
   |                       ^^^^^^^^
 
-error[invalid-arguments]: typethon supports the error handlers strict, ignore and replace, not 'surrogateescape'
+error[invalid-arguments]: typethon supports the error handlers strict, ignore, replace and xmlcharrefreplace, not 'surrogateescape'
  --> bytes_codec_choice.py:6:32
   |
 6 |     print(text.encode("utf-8", "surrogateescape"))

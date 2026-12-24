@@ -65,6 +65,7 @@ SPECIAL: dict[str, Special] = {
     "__divmod__": Special(1, None),
     "__del__": Special(0, NONE),
     "__reduce__": Special(0, NEVER),
+    "__replace__": Special(None, None),
     "__rand__": Special(1, None),
     "__ror__": Special(1, None),
     "__rxor__": Special(1, None),

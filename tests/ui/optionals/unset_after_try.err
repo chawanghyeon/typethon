@@ -1,0 +1,8 @@
+error[optional-value]: this value is int | None
+ --> unset_after_try.py:7:12
+  |
+7 |     return held + 1
+  |            ^^^^^^^^
+  = help: check `is not None` first
+
+1 error

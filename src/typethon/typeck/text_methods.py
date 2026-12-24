@@ -18,6 +18,7 @@ from typethon.typeck.state import FnCtxt
 CODEC_ARGUMENTS = ("encoding", "errors")
 CODECS = {"utf-8": 0, "ascii": 1, "iso8859-1": 2}
 HANDLERS = {"strict": 0, "ignore": 1, "replace": 2}
+ENCODING_HANDLERS = {**HANDLERS, "xmlcharrefreplace": 3}
 CODEC_INTRINSICS = {"encode": Intrinsic.ENCODE, "decode": Intrinsic.DECODE}
 SPLITS = ("split", "rsplit")
 SPLIT_PARAMS = (("sep", STR), ("maxsplit", INT))
@@ -86,18 +87,19 @@ def codec_number(node: ast.expr | None) -> int:
     return CODECS[name]
 
 
-def handler_number(node: ast.expr | None) -> int:
+def handler_number(node: ast.expr | None, handlers: dict[str, int] = HANDLERS) -> int:
     if node is None:
-        return HANDLERS["strict"]
+        return handlers["strict"]
     text = literal_text(node, "`errors`")
-    if text not in HANDLERS:
+    if text not in handlers:
+        *others, last = handlers
         raise error_at(
             node,
             Code.INVALID_ARGUMENTS,
-            f"typethon supports the error handlers strict, ignore and replace, not '{text}'",
+            f"typethon supports the error handlers {', '.join(others)} and {last}, not '{text}'",
             help_only("a `str` holds Unicode text only; to keep every byte, work with the `bytes`"),
         )
-    return HANDLERS[text]
+    return handlers[text]
 
 
 def codec_call(cx: FnCtxt, e: ast.Call, name: str) -> None:
@@ -105,7 +107,8 @@ def codec_call(cx: FnCtxt, e: ast.Call, name: str) -> None:
     if len(e.args) > len(CODEC_ARGUMENTS):
         raise error_at(e, Code.INVALID_ARGUMENTS, f"{what} takes at most 2 arguments, got {len(e.args)}")
     given = bound_keywords(e, list(CODEC_ARGUMENTS), what)
-    chosen = (codec_number(given.get("encoding")), handler_number(given.get("errors")))
+    handlers = ENCODING_HANDLERS if name == "encode" else HANDLERS
+    chosen = (codec_number(given.get("encoding")), handler_number(given.get("errors"), handlers))
     cx.arguments[e] = [placed(ast.Constant(n), e) for n in chosen]
     typed_arguments(cx, e, [(INT, Mode.READ), (INT, Mode.READ)], what)
     cx.calls[e] = CODEC_INTRINSICS[name]

@@ -1,0 +1,29 @@
+error[unsupported-operator]: `is` compares with None, like `x is None`, or two members of one enum
+ --> bool_identity.py:9:8
+  |
+9 |     if w.hyphens is True:
+  |        ^^^^^^^^^^^^^^^^^
+  = help: test the bool itself: `w.hyphens` (safe fix)
+
+error[unsupported-operator]: `is` compares with None, like `x is None`, or two members of one enum
+  --> bool_identity.py:11:8
+   |
+11 |     if (a or b) is True:
+   |        ^^^^^^^^^^^^^^^^
+   = help: test the bool itself: `(a or b)` (safe fix)
+
+error[unsupported-operator]: `is` compares with None, like `x is None`, or two members of one enum
+  --> bool_identity.py:13:8
+   |
+13 |     if a is not False:
+   |        ^^^^^^^^^^^^^^
+   = help: test the bool itself: `a` (safe fix)
+
+error[unsupported-operator]: `is` compares with None, like `x is None`, or two members of one enum
+  --> bool_identity.py:15:8
+   |
+15 |     if b is False or a:
+   |        ^^^^^^^^^^
+   = help: test the bool itself: `not b` (safe fix)
+
+4 errors

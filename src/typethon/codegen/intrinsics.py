@@ -31,10 +31,11 @@ from typethon.middle.types import (
     SetT,
     TupleT,
     Type,
+    UnionT,
     VarTupleT,
-    falsy_when_empty,
     is_copy,
     library_number,
+    may_be_empty,
     parts_of,
     zero_is_false,
 )
@@ -411,9 +412,17 @@ def present_truth(t: OptT, arg: str) -> str:
     else:
         held = f"tt_val_{mangle(t)}({arg})"
         has, value = f"({arg})->has", f"*{held}" if is_copy(inner) else held
-    if not falsy_when_empty(inner):
+    if not may_be_empty(inner):
         return f"({has})"
     return f"({has} && {nonempty([inner], [value], 0)})"
+
+
+def member_truth(t: UnionT, arg: str) -> str:
+    held = f"({arg})" + ("." if is_copy(t) else "->")
+    places = [f"{'' if is_copy(m) else '&'}{held}m{i}" for i, m in enumerate(t.members)]
+    tests = [nonempty([m], [p], 0) if may_be_empty(m) else "true" for m, p in zip(t.members, places, strict=True)]
+    chosen = [f"{held}tag == {i} ? {test} : " for i, test in enumerate(tests[:-1])]
+    return f"({''.join(chosen)}{tests[-1]})"
 
 
 def nonempty(types: list[Type], args: list[str], line: int) -> str:
@@ -422,8 +431,8 @@ def nonempty(types: list[Type], args: list[str], line: int) -> str:
         return f"(({arg}) != 0)"
     if zero_is_false(t):
         return f"tt_truth_{mangle(t)}({arg})"
-    if isinstance(t, OptT):
-        return present_truth(t, arg)
+    if isinstance(t, OptT | UnionT):
+        return present_truth(t, arg) if isinstance(t, OptT) else member_truth(t, arg)
     if isinstance(t, TupleT):
         return constant(bool(t.elems))
     if isinstance(t, DictT | SetT):

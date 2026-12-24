@@ -6,6 +6,7 @@ def main() -> None:
     print(e, len(e), e.decode() == s)
     print(s.encode("utf-8"), "abc".encode("ascii"), "café".encode("latin-1"), x.encode("UTF8"))
     print("héllo".encode("ascii", errors="ignore"), "héllo".encode("ascii", "replace"))
+    print("né世🙂.".encode("ascii", "xmlcharrefreplace"), "é世".encode("latin-1", "xmlcharrefreplace"))
     print("世界x".encode("latin-1", errors="replace"), "é世".encode("latin-1", errors="ignore"))
     print(b"caf\xe9".decode("latin-1"), b"\xc3\xa9".decode("utf-8"), b"a\xffb".decode("utf-8", errors="replace"))
     print(

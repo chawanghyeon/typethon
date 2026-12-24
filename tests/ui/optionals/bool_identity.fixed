@@ -1,0 +1,20 @@
+class Wrapper:
+    def __init__(self, hyphens: bool) -> None:
+        self.hyphens: bool = hyphens
+
+
+def main() -> None:
+    w = Wrapper(True)
+    a, b = True, False
+    if w.hyphens:
+        print("on")
+    if (a or b):
+        print("either")
+    if a:
+        print("still on")
+    if not b or a:
+        print("off")
+
+
+if __name__ == "__main__":
+    main()

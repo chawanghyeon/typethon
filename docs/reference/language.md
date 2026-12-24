@@ -443,9 +443,12 @@ A value of `T | None` is tested before it is used as a `T` (`optional-value`).
 - Where the test shows that the value is None, the name fits every `T | None`: after `if x is None:`, `return x` gives
   None whatever `x` was declared as.
 - A narrowing ends at an assignment, and at a call or an `await` that may change the value. Keep the value in a local.
-- `isinstance(x, int)` narrows a union, and so does `match`.
-- A condition tests a value that can be false. An object without `__bool__` or `__len__` is refused
-  (`implicit-truthiness`).
+- `isinstance(x, int)` narrows a union, and so does `match`. What is left of the union is taken by a parameter or a
+  variable that holds each of its types: after `if isinstance(x, str): return`, an `int | str | None` goes to an
+  `int | None`.
+- After a `try`, a name is narrowed where each path that goes on has narrowed it.
+- A condition tests a value that can be false, or a union with such a type. An object without `__bool__` or `__len__`
+  is refused (`implicit-truthiness`).
 - `a or b` gives an operand as in Python, so `d["k"] or ""` of a `str | None` is a `str`. `and` outside a condition
   takes `bool`s.
 - A function that always raises or exits is annotated `-> NoReturn`, and a call of it narrows as `raise` does.

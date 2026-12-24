@@ -1,0 +1,8 @@
+error[invalid-argument-type]: `max` takes int or float or str items, got Version
+  --> largest_object.py:11:11
+   |
+11 |     print(max(versions).number)
+   |           ^^^^^^^^^^^^^
+   = help: give `key=` a function that returns a number or a text of each item, or keep the best item in a loop
+
+1 error

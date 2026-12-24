@@ -2,19 +2,19 @@ import ast
 from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at
+from typethon.diagnostics.errors import CompileError, error_at
 from typethon.middle.program import INIT, Collect, NestedDef, Steps
 from typethon.middle.types import STR, Mode
 from typethon.syntax.statements import assigned_names
 from typethon.typeck.annotations import resolve
 from typethon.typeck.assignments import assign_value
 from typethon.typeck.blocks import after_loop, check_loop, narrow_stored, narrowed_block
-from typethon.typeck.conditions import common, narrowing
+from typethon.typeck.conditions import narrow_after, narrowing
 from typethon.typeck.displays import stmt_Collect, stmt_Steps
 from typethon.typeck.expressions import condition, expr
 from typethon.typeck.function_values import stmt_NestedDef
 from typethon.typeck.loops import stmt_For
-from typethon.typeck.narrowing import kill_assigned, narrow, stable_keys
+from typethon.typeck.narrowing import doubt_stable, kill_assigned, stable_keys
 from typethon.typeck.never_returns import note_unended
 from typethon.typeck.patterns import check_match
 from typethon.typeck.raising import stmt_Raise, stmt_Try
@@ -58,9 +58,7 @@ def stmt_Expr(cx: FnCtxt, s: ast.Expr) -> None:
         expr(cx, s.value, None, Mode.READ)
         return
     cx.discarded.add(s.value)
-    if not isinstance(s.value, ast.Call | ast.Await):
-        raise error_at(s, Code.UNSUPPORTED_SYNTAX, "an expression statement must be a call")
-    expr(cx, s.value, None, Mode.OWN)
+    expr(cx, s.value, None, Mode.OWN if isinstance(s.value, ast.Call | ast.Await) else Mode.READ)
 
 
 def stmt_If(cx: FnCtxt, s: ast.If) -> None:
@@ -74,9 +72,7 @@ def stmt_If(cx: FnCtxt, s: ast.If) -> None:
     kept, cx.narrowed = cx.narrowed, before
     ends.append(narrowed_block(cx, s.orelse, {**when_false, **cx.otherwise.get(s, {})}))
     cx.narrowed = {k: t for k, t in cx.narrowed.items() if k in kept}
-    reached = [end for end in ends if end is not None]
-    if reached:
-        narrow(cx, common(reached))
+    narrow_after(cx, ends)
     note_unended(cx, s.body, ends[1])
     note_unended(cx, s.orelse, ends[0])
 
@@ -90,7 +86,12 @@ def stmt_Assert(cx: FnCtxt, s: ast.Assert) -> None:
 def stmt_While(cx: FnCtxt, s: ast.While) -> None:
     assumed = stable_keys(cx, s.body)
     kill_assigned(cx, s.body, lent=True)
-    condition(cx, s.test)
+    try:
+        condition(cx, s.test)
+    except CompileError:
+        if assumed:
+            doubt_stable(cx, s.body)
+        raise
     when_true, when_false = narrowing(cx, s.test)
     exits = check_loop(cx, s.body, when_true, assumed)
     after_loop(cx, s, narrowed_block(cx, s.orelse, when_false), exits)

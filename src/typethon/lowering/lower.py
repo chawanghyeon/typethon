@@ -33,7 +33,7 @@ from typethon.syntax.substitution import renamed
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.annotation_names import is_callable
 from typethon.validate.builtin_names import BUILTINS
-from typethon.validate.class_shape import field_names, initializer, method_decorator, methods_of
+from typethon.validate.class_shape import MATCHED, field_names, initializer, method_decorator, methods_of
 from typethon.validate.generator_types import yields
 from typethon.validate.module import Module
 from typethon.validate.type_names import is_generic
@@ -190,11 +190,13 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
     module.settle(errors)
     records = {name: declared_fields(c) for name, c in module.records.items()}
     known = {c.name: match_args(c) for c in module.classes} | records
+    for cls in module.classes:
+        cls.body = [item for item in cls.body if not (isinstance(item, ast.FunctionDef) and item.name == MATCHED)]
     classes = ClassPatterns(known, lowered.class_tests, (*BUILTIN_CLASSES, *module.libraries.types))
     defined = {f.name for f in module.funcs}
     methods = {m.name for m in methods_of(module.classes)}
-    reads = reads_among(module.classes)
     functions = [f for _, f in named_functions(module)]
+    reads = reads_among(module.classes, functions)
     given = Lowering(functions, module.imported, module.handles, module.executable, lowered.twins)
     rewrites = module.libraries.rewrites(given)
     lowered.scope = Scope(

@@ -9,6 +9,7 @@ from typethon.middle.library import Handle, Libraries
 from typethon.syntax.astutil import placed, stands_for
 from typethon.syntax.expressions import access_path, dotted_name
 from typethon.syntax.imports import imported_by
+from typethon.syntax.new_nodes import loaded
 from typethon.syntax.scopes import Comprehension, global_names
 from typethon.syntax.statements import is_docstring, stores_part
 from typethon.syntax.walk import Transformer, walk
@@ -65,7 +66,13 @@ TOP_LEVEL_SHAPE = (
 )
 
 
-class NegativeLiterals(Transformer):
+class OneSpelling(Transformer):
+    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+        self.generic_visit(node)
+        if node.attr != "__class__" or not isinstance(node.ctx, ast.Load):
+            return node
+        return placed(ast.Call(loaded("type", node), [node.value], []), node)
+
     def visit_UnaryOp(self, node: ast.UnaryOp) -> ast.expr:
         self.generic_visit(node)
         value = node.operand.value if isinstance(node.operand, ast.Constant) else None
@@ -80,6 +87,8 @@ def drop_docstrings(tree: ast.Module) -> None:
         if isinstance(node, DESCRIBED) and is_docstring(node.body[0]):
             vars(node)[DOCSTRING] = ast.get_docstring(node, clean=False)
             node.body = node.body[1:] or [placed(ast.Pass(), node.body[0])]
+        if isinstance(node, ast.ClassDef):
+            node.body = [item for item in node.body if not is_docstring(item)] or node.body
 
 
 def validate(
@@ -87,7 +96,7 @@ def validate(
 ) -> Module:
     constants = ModuleConstants(tree, libraries)
     reads = [constants.read_in(node) for node in tree.body]
-    NegativeLiterals().visit(tree)
+    OneSpelling().visit(tree)
     for node in tree.body:
         with errors.within():
             validate_text(node)

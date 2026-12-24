@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
 from typethon.middle.program import SET_OPERATORS, Intrinsic, Rewrite
 from typethon.middle.special import BINARY, REFLECTED, UNARY
 from typethon.middle.types import (
@@ -40,11 +40,11 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import placed, source_text, stands_for, write_as
 from typethon.syntax.calls import empty_set
-from typethon.syntax.expressions import is_none
+from typethon.syntax.expressions import bool_literal, is_none
 from typethon.typeck.annotations import signed_literal
 from typethon.typeck.any_values import type_test
 from typethon.typeck.conditions import unnarrowed
-from typethon.typeck.constant_tests import without_test
+from typethon.typeck.constant_tests import enclosed, without_test
 from typethon.typeck.distinct import distinct_comparison, distinct_operator
 from typethon.typeck.exception_values import reject_exception_compare
 from typethon.typeck.lineage import method_named
@@ -131,8 +131,17 @@ def repeated(seq: Type, node: ast.AST) -> Type:
 def same_type(left: Type, right: Type, numbers: frozenset[Type], node: ast.AST, message: str) -> Type:
     t = joined(left, right, numbers)
     if t is None:
-        raise error_at(node, Code.UNSUPPORTED_OPERATOR, message)
+        raise error_at(node, Code.UNSUPPORTED_OPERATOR, message, counted_fix(node, left, right))
     return t
+
+
+def counted_fix(node: ast.AST, left: Type, right: Type) -> Fix | None:
+    if not isinstance(node, ast.BinOp) or BOOL not in (left, right) or not {left, right} <= {BOOL, INT, FLOAT}:
+        return None
+    counted = [e for e, t in ((node.left, left), (node.right, right)) if t == BOOL]
+    texts = [f"int({source_text(e)})" for e in counted]
+    said = " and ".join(f"`{text}`" for text in texts)
+    return Fix(f"count a bool as a number: {said}", Applicability.SAFE, tuple(map(replaced, counted, texts)))
 
 
 def operation(node: ast.AST, symbol: str) -> str:
@@ -265,7 +274,8 @@ def combined_type(cx: FnCtxt, op: ast.operator, left: Type, right: Type, node: a
         return repeated(right if left == INT else left, node)
     if isinstance(left, TupleT) and isinstance(right, TupleT) and isinstance(op, ast.Add):
         return copied_items(TupleT(left.elems + right.elems), node)
-    left = same_type(left, right, COMBINED, node, f"unsupported operand types {show(left)} and {show(right)}")
+    message = f"unsupported operand types {show(left)} and {show(right)}"
+    left = same_type(left, right, COMBINED, node, message)
     if isinstance(left, ListT) and isinstance(op, ast.Add):
         return left if node in cx.only_read else copied_items(left, node, operation(node, "+"))
     if isinstance(left, SetT | DictT) and type(op) in (SET_OPERATORS if isinstance(left, SetT) else (ast.BitOr,)):
@@ -279,7 +289,7 @@ def combined_type(cx: FnCtxt, op: ast.operator, left: Type, right: Type, node: a
         node,
         Code.UNSUPPORTED_OPERATOR,
         f"unsupported operator for {show(left)}",
-        stands if isinstance(left, ParamT) else None,
+        stands if isinstance(left, ParamT) else counted_fix(node, left, right),
     )
 
 
@@ -477,6 +487,15 @@ def missing_or_null(cx: FnCtxt, e: ast.Compare) -> ast.expr:
     return either
 
 
+def plain_test(e: ast.Compare, tested: Type) -> Fix | None:
+    asked = bool_literal(e.comparators[0])
+    if asked is None or tested != BOOL:
+        return None
+    text = enclosed(e.left)
+    text = text if asked == isinstance(e.ops[0], ast.Is) else f"not {text}"
+    return Fix(f"test the bool itself: `{text}`", Applicability.SAFE, (replaced(e, text),))
+
+
 def none_test(cx: FnCtxt, e: ast.Compare) -> Type:
     right = e.comparators[0]
     typed = type_test(cx, e)
@@ -486,9 +505,8 @@ def none_test(cx: FnCtxt, e: ast.Compare) -> Type:
         left, other = operand_pair(cx, e.left, right)
         if isinstance(left, EnumT) and left == other:
             return BOOL
-        raise error_at(
-            e, Code.UNSUPPORTED_OPERATOR, "`is` compares with None, like `x is None`, or two members of one enum"
-        )
+        message = "`is` compares with None, like `x is None`, or two members of one enum"
+        raise error_at(e, Code.UNSUPPORTED_OPERATOR, message, plain_test(e, left))
     t = unnarrowed(cx, e.left)
     if t == JSONV:
         call, _ = operator_call(cx, e, "is_null", [e.left], t)

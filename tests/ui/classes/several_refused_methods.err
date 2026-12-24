@@ -1,0 +1,29 @@
+error[unsupported-syntax]: special method `__getstate__` is not supported
+ --> several_refused_methods.py:5:5
+  |
+5 |     def __getstate__(self) -> int:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: leave it out: typethon does not pickle objects (unsafe fix)
+
+error[unsupported-syntax]: special method `__setstate__` is not supported
+ --> several_refused_methods.py:8:5
+  |
+8 |     def __setstate__(self, state: int) -> None:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: leave it out: typethon does not pickle objects (unsafe fix)
+
+error[invalid-class-definition]: `__eq__` compares objects of `Point`, so it starts by testing the class of `other`
+  --> several_refused_methods.py:11:5
+   |
+11 |     def __eq__(self, other: object) -> bool:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: start with `if not isinstance(other, Point): return NotImplemented`
+
+error[unsupported-syntax]: special method `__lshift__` is not supported
+  --> several_refused_methods.py:14:5
+   |
+14 |     def __lshift__(self, by: int) -> int:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: give it a name, such as `shifted`, and call it where the operator stands
+
+4 errors

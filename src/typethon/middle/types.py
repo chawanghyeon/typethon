@@ -564,6 +564,10 @@ def falsy_when_empty(t: Type) -> bool:
     return zero_is_false(t) or t == BOOL or sized(t)
 
 
+def may_be_empty(t: Type) -> bool:
+    return any(map(falsy_when_empty, t.members)) if isinstance(t, UnionT) else falsy_when_empty(t)
+
+
 def is_copy(t: Type) -> bool:
     return made_of(t, (INT, FLOAT, BOOL, ValueT, EnumT, ClosureT), OptT | TupleT | UnionT)
 

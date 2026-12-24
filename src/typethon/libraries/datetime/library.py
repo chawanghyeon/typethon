@@ -19,6 +19,7 @@ DATETIME = Library(
     classes={name: statics(name) for name in OWN},
     derived={op: defined(op) for op in DEFINED},
     settle=settle,
+    constants={"datetime.MINYEAR": 1, "datetime.MAXYEAR": 9999},
     type_headers=dict.fromkeys((*OWN.values(), TZINFO, ISOCALENDAR), (TEXT,)),
     headers=(
         Header(ZONE_TABLES),

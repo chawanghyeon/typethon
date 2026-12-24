@@ -8,6 +8,7 @@ from typethon.diagnostics.errors import (
     Applicability,
     CompileError,
     Fix,
+    deleted_lines,
     error_at,
     help_only,
     written_after,
@@ -458,6 +459,9 @@ def set_through_receiver(method: ast.FunctionDef) -> set[str]:
     return {n.attr for n in stores_through(method)}
 
 
+SLOTS_KNOWN = "remove it: an object of typethon has only the fields its class sets"
+
+
 def validate_slots(node: ast.ClassDef, item: ast.Assign) -> None:
     parts = item.value.elts if isinstance(item.value, ast.Tuple | ast.List) else [item.value]
     names = {string_literal(p) for p in parts}
@@ -472,7 +476,7 @@ def validate_slots(node: ast.ClassDef, item: ast.Assign) -> None:
             item,
             Code.INVALID_CLASS_DEFINITION,
             "`__slots__` in a class with a base class is not supported yet",
-            help_only("remove it: an object of typethon has only the fields its class sets"),
+            Fix(SLOTS_KNOWN, Applicability.SAFE, (deleted_lines(item),)),
         )
     stored = field_names(node)
     for method in methods_of([node]):
@@ -487,41 +491,51 @@ def validate_slots(node: ast.ClassDef, item: ast.Assign) -> None:
         )
 
 
+def validate_class_item(node: ast.ClassDef, item: ast.stmt, init: ast.FunctionDef | None) -> None:
+    if isinstance(item, ast.Pass):
+        return
+    slots = slots_item(item)
+    if slots is not None:
+        validate_slots(node, slots)
+        return
+    if isinstance(item, ast.FunctionDef):
+        compare_own_class(node.name, item)
+        validate_method(item, len(node.body) == 1)
+        validate_post_init(node, item, init)
+        return
+    if class_attribute(item) is not None:
+        validate_attribute(node, item)
+        return
+    if isinstance(item, ast.AnnAssign) and attribute_wrapper(item.annotation) is not None:
+        raise error_at(
+            item,
+            Code.INVALID_CLASS_DEFINITION,
+            f"`{attribute_wrapper(item.annotation)}` declares a constant, so it needs a value",
+        )
+    if not is_field(item):
+        raise error_at(item, Code.INVALID_CLASS_DEFINITION, BODY_SHAPE)
+    if (init is not None or not node.decorator_list) and item.value is not None:
+        raise error_at(
+            item,
+            Code.INVALID_CLASS_DEFINITION,
+            "a value in the class body is shared by every object",
+            help_only(
+                f"assign `self.{field_name(item)}` in `__init__`, or write "
+                f"`{field_name(item)}: ClassVar[{tree_text(item.annotation)}] = ...` for a constant"
+            ),
+        )
+    field_info(item)
+
+
 def validate_class_body(node: ast.ClassDef, init: ast.FunctionDef | None) -> None:
+    failed: list[CompileError] = []
     for item in node.body:
-        if isinstance(item, ast.Pass):
-            continue
-        slots = slots_item(item)
-        if slots is not None:
-            validate_slots(node, slots)
-            continue
-        if isinstance(item, ast.FunctionDef):
-            compare_own_class(node.name, item)
-            validate_method(item, len(node.body) == 1)
-            validate_post_init(node, item, init)
-            continue
-        if class_attribute(item) is not None:
-            validate_attribute(node, item)
-            continue
-        if isinstance(item, ast.AnnAssign) and attribute_wrapper(item.annotation) is not None:
-            raise error_at(
-                item,
-                Code.INVALID_CLASS_DEFINITION,
-                f"`{attribute_wrapper(item.annotation)}` declares a constant, so it needs a value",
-            )
-        if not is_field(item):
-            raise error_at(item, Code.INVALID_CLASS_DEFINITION, BODY_SHAPE)
-        if (init is not None or not node.decorator_list) and item.value is not None:
-            raise error_at(
-                item,
-                Code.INVALID_CLASS_DEFINITION,
-                "a value in the class body is shared by every object",
-                help_only(
-                    f"assign `self.{field_name(item)}` in `__init__`, or write "
-                    f"`{field_name(item)}: ClassVar[{tree_text(item.annotation)}] = ...` for a constant"
-                ),
-            )
-        field_info(item)
+        try:
+            validate_class_item(node, item, init)
+        except CompileError as e:
+            failed.append(e)
+    if failed:
+        raise CompileError(*(d for e in failed for d in e.diagnostics), files=[f for e in failed for f in e.files])
     if any(slots_item(item) is not None for item in node.body):
         node.body = [item for item in node.body if slots_item(item) is None] or [placed(ast.Pass(), node)]
 
@@ -604,7 +618,8 @@ def attributes_of(node: ast.ClassDef) -> list[tuple[int, ast.stmt, str, Constant
 METHOD_DECORATORS = ("staticmethod", "classmethod", "property")
 CANCELLED_EXIT = "__aexit_cancelled__"
 CONTEXT_METHODS = ("__enter__", "__aenter__", *EXITS, CANCELLED_EXIT)
-KNOWN_METHODS = (*CONTEXT_METHODS, "__post_init__", "__aiter__", "__anext__")
+MATCHED = "__match_args__"
+KNOWN_METHODS = (*CONTEXT_METHODS, "__post_init__", "__aiter__", "__anext__", MATCHED)
 
 
 def is_context_manager(node: ast.FunctionDef) -> bool:

@@ -154,6 +154,7 @@ TABLE = {
     "os.path.dirname": entry(STR, "tt_path_dirname({0})", arg("p", STR)),
     "os.path.splitext": replace(entry(TupleT((STR, STR)), "tt_os_splitext({0})", arg("p", STR)), helper=splitext),
     "os.path.split": replace(entry(TupleT((STR, STR)), "tt_os_split({0})", arg("p", STR)), helper=split),
+    "os.fspath": entry(STR, "tt_copy_str({0})", PATH),
     "os.path.normcase": entry(STR, "tt_copy_str({0})", arg("s", STR)),
     "os.path.isabs": entry(BOOL, "tt_path_isabs({0})", arg("s", STR)),
     "os.path.lexists": entry(BOOL, "tt_path_stat({0}, TT_ANY_LINK)", PATH),

@@ -1,0 +1,11 @@
+def main() -> None:
+    days = [31, 28, 31]
+    leap, wide = True, False
+    print(days[1] + (int(leap and (not wide))))
+    print(int(leap) + 2)
+    print(1.5 * int(leap))
+    print(int(leap) + int(leap))
+
+
+if __name__ == "__main__":
+    main()

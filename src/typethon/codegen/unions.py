@@ -64,15 +64,16 @@ def number_held(name: str, source: Type, target: Type) -> str:
 
 def widened(name: str, source: Type, target: Type) -> str:
     held, taken = present(source), present(target)
-    assert held is not None and isinstance(taken, UnionT)
+    assert held is not None and taken is not None
+    members = taken.members if isinstance(taken, UnionT) else (taken,)
     param, value = passed(source, "v")
 
     def kept(member: Type, place: str) -> str:
-        if member not in taken.members:
+        if member not in members:
             return raised_change(target)
-        i = taken.members.index(member)
-        copied = duplicate(member, place)
-        made = f"({ctype(taken)}){{{i}, .m{i} = {copied}}}"
+        i, made = members.index(member), duplicate(member, place)
+        if taken != member:
+            made = f"({ctype(taken)}){{{i}, .m{i} = {made}}}"
         return f"return {made if taken == target else f'tt_some_{mangle(target)}({made})'};"
 
     absent, inner = "", "p"

@@ -1,0 +1,29 @@
+error[unsupported-operator]: unsupported operand types int and bool
+ --> bool_counted.py:4:11
+  |
+4 |     print(days[1] + (leap and not wide))
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: count a bool as a number: `int(leap and (not wide))` (safe fix)
+
+error[unsupported-operator]: unsupported operand types bool and int
+ --> bool_counted.py:5:11
+  |
+5 |     print(leap + 2)
+  |           ^^^^^^^^
+  = help: count a bool as a number: `int(leap)` (safe fix)
+
+error[unsupported-operator]: unsupported operand types float and bool
+ --> bool_counted.py:6:11
+  |
+6 |     print(1.5 * leap)
+  |           ^^^^^^^^^^
+  = help: count a bool as a number: `int(leap)` (safe fix)
+
+error[unsupported-operator]: unsupported operator for bool
+ --> bool_counted.py:7:11
+  |
+7 |     print(leap + leap)
+  |           ^^^^^^^^^^^
+  = help: count a bool as a number: `int(leap)` and `int(leap)` (safe fix)
+
+4 errors

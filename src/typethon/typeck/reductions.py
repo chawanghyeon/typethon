@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at
+from typethon.diagnostics.errors import error_at, help_only
 from typethon.lowering.key_arguments import NOT_A_KEY
 from typethon.middle.conversions import FOLDS, REDUCIBLE
 from typethon.middle.program import Gather, Intrinsic, Keyed
@@ -95,6 +95,9 @@ def sum_start(cx: FnCtxt, e: ast.Call, elem: Type) -> Type:
     return elem
 
 
+PICKED = "give `key=` a function that returns a number or a text of each item, or keep the best item in a loop"
+
+
 def reduced_item(node: ast.AST, name: str, t: Type) -> None:
     allowed = REDUCIBLE[name]
     if t not in allowed and not (library_number(t) and name in FOLDS):
@@ -102,6 +105,7 @@ def reduced_item(node: ast.AST, name: str, t: Type) -> None:
             node,
             Code.INVALID_ARGUMENT_TYPE,
             f"`{name}` takes {' or '.join(map(show, allowed))} items, got {show(t)}",
+            help_only(PICKED) if name in ("min", "max") else None,
         )
 
 

@@ -14,9 +14,7 @@ from typethon.syntax.new_nodes import assigning, loaded, store_name
 from typethon.syntax.scopes import bound_in
 from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import Transformer, copied, walk
-from typethon.validate.class_shape import (
-    is_field,
-)
+from typethon.validate.class_shape import MATCHED, is_field, methods_of
 from typethon.validate.dataclass_shape import is_keyword_only
 
 UNSUPPORTED_PATTERNS = {
@@ -207,6 +205,9 @@ def arm(lowering: PatternLowering, case: ast.match_case) -> tuple[ast.expr, list
 
 
 def match_args(cls: ast.ClassDef) -> list[str] | None:
+    written = next((m.body[0] for m in methods_of([cls]) if m.name == MATCHED), None)
+    if isinstance(written, ast.Return) and isinstance(written.value, ast.Tuple):
+        return [e.value for e in written.value.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
     if not cls.decorator_list:
         return None
     return [field_name(item) for item in cls.body if is_field(item) and not is_keyword_only(item)]

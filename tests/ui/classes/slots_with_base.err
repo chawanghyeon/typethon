@@ -1,0 +1,8 @@
+error[invalid-class-definition]: `__slots__` in a class with a base class is not supported yet
+ --> slots_with_base.py:9:5
+  |
+9 |     __slots__ = (
+  |     ^^^^^^^^^^^^^
+  = help: remove it: an object of typethon has only the fields its class sets (safe fix)
+
+1 error

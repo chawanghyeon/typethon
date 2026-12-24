@@ -1,4 +1,5 @@
 import ast
+from typing import NoReturn
 
 from typethon.diagnostics.errors import span_of
 from typethon.middle.natives import PREFIX
@@ -212,8 +213,12 @@ def stable_keys(cx: FnCtxt, body: list[ast.stmt]) -> Narrowed:
 def verify_stable(cx: FnCtxt, body: list[ast.stmt], stable: Narrowed, ends: list[Narrowed | None]) -> None:
     held = [end for end in ends if end is not None]
     if any(end.get(key) != t for key, t in stable.items() for end in held):
-        cx.choices.unstable.add(span_of(body[0]))
-        raise Again()
+        doubt_stable(cx, body)
+
+
+def doubt_stable(cx: FnCtxt, body: list[ast.stmt]) -> NoReturn:
+    cx.choices.unstable.add(span_of(body[0]))
+    raise Again()
 
 
 def kill_assigned(cx: FnCtxt, body: list[ast.stmt], lent: bool = False) -> None:

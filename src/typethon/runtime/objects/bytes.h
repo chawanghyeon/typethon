@@ -10,7 +10,7 @@ typedef tt_str tt_bytes;
 #define tt_bytes_zfill(s, width, line) tt_zero_fill(s, (s)->len, width, line)
 
 enum { TT_UTF8_CODEC, TT_ASCII_CODEC, TT_LATIN1_CODEC };
-enum { TT_STRICT_ERRORS, TT_IGNORE_ERRORS, TT_REPLACE_ERRORS };
+enum { TT_STRICT_ERRORS, TT_IGNORE_ERRORS, TT_REPLACE_ERRORS, TT_XML_ERRORS };
 
 static tt_bytes tt_bytes_new(const char *p, int64_t n) { return tt_str_known(p, n, n); }
 static unsigned char tt_byte_at(const tt_bytes *s, int64_t i) { return (unsigned char)s->ptr[i]; }
@@ -441,6 +441,15 @@ static void tt_encode_error(tt_str *s, int64_t codec, int64_t at, int64_t index,
     tt_raise(TT_UNICODE_ENCODE_ERROR, msg, line);
 }
 
+static void tt_encode_put(tt_text *out, tt_str *s, int64_t from, int64_t to, int64_t errors) {
+    for (int64_t b = from, w = 0; b < to && errors != TT_IGNORE_ERRORS; b += w) {
+        char shown[16] = "?";
+        uint32_t c = tt_char_at(s, b, &w);
+        if (errors == TT_XML_ERRORS) snprintf(shown, sizeof shown, "&#%u;", (unsigned)c);
+        tt_text_put(out, shown, strlen(shown));
+    }
+}
+
 static tt_bytes tt_str_encode(tt_str *s, int64_t codec, int64_t errors, int line) {
     if (codec == TT_UTF8_CODEC) return tt_bytes_new(s->ptr, s->len);
     uint32_t limit = codec == TT_ASCII_CODEC ? 0x80 : 0x100;
@@ -461,7 +470,7 @@ static tt_bytes tt_str_encode(tt_str *s, int64_t codec, int64_t errors, int line
             tt_encode_error(s, codec, b, index, count, line);
             return tt_no_str();
         }
-        for (int64_t k = 0; k < count && errors == TT_REPLACE_ERRORS; k++) tt_text_put(&out, "?", 1);
+        tt_encode_put(&out, s, b, end, errors);
         b = end;
         index += count;
     }

@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Callable, Container
+from collections.abc import Callable, Container, Iterable
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 
@@ -16,7 +16,7 @@ from typethon.syntax.names import free_attribute, read_names, without_names
 from typethon.syntax.new_nodes import assigning, called, indexed, loaded, store_name
 from typethon.syntax.scopes import Comprehension
 from typethon.syntax.substitution import Replaced
-from typethon.syntax.walk import Transformer, copied, walk
+from typethon.syntax.walk import Transformer, copied, nodes_in, walk
 from typethon.validate.class_shape import method_decorator, methods_of
 
 
@@ -42,10 +42,11 @@ def methods_run(e: ast.AST) -> list[str]:
 class Reads:
     getters: Container[str]
     operators: AbstractSet[str]
+    caught: Container[str] = ()
 
     def runs(self, e: ast.AST) -> bool:
         if isinstance(e, ast.Attribute):
-            return e.attr in self.getters
+            return e.attr in self.getters or named(e.value, self.caught)
         return not self.operators.isdisjoint(methods_run(e))
 
     def settled(self, e: ast.expr) -> bool:
@@ -55,9 +56,10 @@ class Reads:
         return simple_root(e, self.getters) is not None and self.settled(e)
 
 
-def reads_among(classes: list[ast.ClassDef]) -> Reads:
+def reads_among(classes: list[ast.ClassDef], functions: Iterable[ast.AST] = ()) -> Reads:
     getters = {m.name for m in methods_of(classes) if method_decorator(m) == "property"}
-    return Reads(getters, {m.name for c in classes for m in methods_of([c]) if m.lineno > c.lineno > 0})
+    operators = {m.name for c in classes for m in methods_of([c]) if m.lineno > c.lineno > 0}
+    return Reads(getters, operators, {n.name for n in nodes_in(functions) if isinstance(n, ast.ExceptHandler)})
 
 
 def compared(left: ast.expr, op: ast.cmpop, right: ast.expr, node: ast.AST) -> ast.expr:

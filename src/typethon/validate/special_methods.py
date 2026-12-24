@@ -26,6 +26,7 @@ NAMED_FIELDS = "give each field a name in `__init__`, or keep a `dict` in a fiel
 CHECKED_CHANGE = "write a method, or a `@property` with a setter, for the field it watches"
 DESCRIPTOR = "write a `@property` in each class that has the field"
 UNPICKLED = "leave it out: typethon does not pickle objects"
+PICKLING = ("__getstate__", "__setstate__", "__reduce_ex__", "__getnewargs__")
 COPIED_WHOLE = "leave it out: `copy.deepcopy` copies every field of an object"
 SHIFTS = ("lshift", "rshift")
 ARITHMETIC = ("add", "sub", "mul", "truediv", "floordiv", "mod", "pow", "matmul", "and", "or", "xor", *SHIFTS)
@@ -45,7 +46,7 @@ ADVICE = {
     **dict.fromkeys(("__getattr__", "__getattribute__"), NAMED_FIELDS),
     **dict.fromkeys(("__setattr__", "__delattr__"), CHECKED_CHANGE),
     **dict.fromkeys(("__get__", "__set__", "__delete__", "__set_name__"), DESCRIPTOR),
-    **dict.fromkeys(("__getstate__", "__setstate__", "__reduce_ex__", "__getnewargs__"), UNPICKLED),
+    **dict.fromkeys(PICKLING, UNPICKLED),
     **{f"__{prefix}{name}__": OPERATOR for prefix in ("", "r") for name in SHIFTS},
     **{f"__i{name}__": IN_PLACE for name in ARITHMETIC},
 }
@@ -67,6 +68,8 @@ def refused_method(method: ast.FunctionDef, alone: bool) -> CompileError:
     fix = help_only(ADVICE.get(method.name, own))
     if method.name == "__ne__" and negates_equal(method) and not alone:
         fix = Fix(OF_EQUAL, Applicability.SAFE, (deleted_lines(method),))
+    elif method.name in PICKLING and not alone:
+        fix = Fix(UNPICKLED, Applicability.UNSAFE, (deleted_lines(method),))
     return error_at(method, Code.UNSUPPORTED_SYNTAX, f"special method `{method.name}` is not supported", fix)
 
 

@@ -17,18 +17,20 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import source_text
-from typethon.typeck.blocks import block
+from typethon.typeck.blocks import block, narrowed_block
+from typethon.typeck.conditions import narrow_after
 from typethon.typeck.exception_values import caught_object, kept_cause
 from typethon.typeck.expressions import expr
 from typethon.typeck.narrowing import kill_assigned
-from typethon.typeck.state import FnCtxt
+from typethon.typeck.state import FnCtxt, Narrowed
 from typethon.typeck.variables import check_name, named_variable
 from typethon.validate.raised_names import caught, raised
 
 
 def stmt_Try(cx: FnCtxt, s: ast.Try) -> None:
     kill_assigned(cx, s.body)
-    block(cx, s.body)
+    end = block(cx, s.body)
+    ends: list[Narrowed | None] = []
     for handler in s.handlers:
         cx.catches[handler] = tuple(caught(handler))
         for name in cx.catches[handler]:
@@ -37,10 +39,12 @@ def stmt_Try(cx: FnCtxt, s: ast.Try) -> None:
             check_name(cx, handler.name, handler)
             cx.current().vars[cx.bindings.handlers[handler]] = caught_variable(cx, handler, handler.name)
         cx.handling += 1
-        block(cx, handler.body)
+        ends.append(block(cx, handler.body))
         cx.handling -= 1
         reject_shared_note(cx, handler)
-    block(cx, s.orelse)
+    done = narrowed_block(cx, s.orelse, end or {})
+    ends.append(None if end is None else done)
+    narrow_after(cx, ends)
 
 
 def reject_shared_note(cx: FnCtxt, handler: ast.ExceptHandler) -> None:

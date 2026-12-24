@@ -39,12 +39,18 @@ def recast(t: Type, target: Type | None) -> tuple[ClassT | DynT, DynT] | None:
     return None
 
 
+def picks_member(t: Type, expected: Type | None) -> bool:
+    from_union = isinstance(expected, OptT) and isinstance(present(t), UnionT)
+    return from_union or (isinstance(present(expected), UnionT) and isinstance(t, OptT | UnionT))
+
+
 def widened(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type | None:
     target = present(expected)
-    if use is Mode.INOUT or expected is None or not isinstance(t, OptT | UnionT) or not isinstance(target, UnionT):
+    if use is Mode.INOUT or expected is None or target is None or not picks_member(t, expected):
         return None
-    held, taken = held_members(cx, e, t), [*target.members, *([NONE] if isinstance(expected, OptT) else [])]
-    refined = any(isinstance(m, LitT | NewT) for m in target.members)
+    members = target.members if isinstance(target, UnionT) else (target,)
+    held, taken = held_members(cx, e, t), [*members, *([NONE] if isinstance(expected, OptT) else [])]
+    refined = any(isinstance(m, LitT | NewT) for m in members)
     if t == expected or wrapped_by(t, expected) or refined or any(m not in taken for m in held):
         return None
     lasting = any(

@@ -3,7 +3,7 @@ from collections.abc import Container
 from functools import reduce
 
 from typethon.diagnostics.errors import CompileError
-from typethon.middle.types import JSONV, OptT, Type, UnionT
+from typethon.middle.types import BOOL, JSONV, OptT, Type, UnionT
 from typethon.syntax.expressions import leaves
 from typethon.syntax.flow import endless
 from typethon.syntax.names import names_within, without_names
@@ -84,7 +84,8 @@ def poison(cx: FnCtxt, s: ast.AST) -> None:
     tests = [n for t in tested(s) for n in names_within(t)]
     stored = {cx.bindings.key(n) for n in names if isinstance(n.ctx, ast.Store)}
     filled = {cx.bindings.key(n) for n in names} & set(cx.partial)
-    narrowed = {cx.bindings.key(n) for n in tests} & set(cx.current().vars)
+    known = {name for name, var in cx.current().vars.items() if var.type != BOOL}
+    narrowed = {cx.bindings.key(n) for n in tests} & known
     cx.poisoned |= stored | filled | narrowed
     for key in filled:
         del cx.partial[key]
