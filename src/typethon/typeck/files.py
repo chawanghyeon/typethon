@@ -26,7 +26,7 @@ from typethon.typeck.arguments import bound_keywords, read_args, typed_arguments
 from typethon.typeck.distinct import read_as_base
 from typethon.typeck.method_calls import changed_in_place, receive
 from typethon.typeck.state import FnCtxt
-from typethon.typeck.text_methods import handler_number
+from typethon.typeck.text_methods import codec_number, handler_number
 
 OPENS = {
     "r": Intrinsic.OPEN_READ,
@@ -43,7 +43,6 @@ BYTES_OPENS = {
 OPEN_PARAMS = ["file", "mode", "buffering", "encoding", "errors", "newline"]
 FLUSHED = help_only("leave it out, and call `f.flush()` where the text must reach the file")
 RAW_NEWLINES = ("", "\n")
-UTF8 = ("utf-8", "utf8", "u8", "utf", "utf_8")
 BUFFERS = (3, 4, 5)
 GROUP_CALLED = (GROUP_OPEN, GROUP_TAKE, GROUP_KEEP, GROUP_CLOSE)
 SPECIAL_CALLS = ("open", "input", "$std_stream", "$throw", "$returned", "$stopped", *GROUP_CALLED)
@@ -128,8 +127,10 @@ def open_file(cx: FnCtxt, e: ast.Call) -> Type:
         reading = mode == "r"
         open_named(cx, e, [given["file"], encoding], "R" if raw and reading else mode, errors if reading else 0)
         return FILE
-    utf8_encoding(encoding)
-    if errors and mode == "r":
+    codec = codec_number(None if encoding is None or is_none(encoding) else encoding)
+    if codec:
+        open_as(cx, e, given["file"], Intrinsic.OPEN_CODED, [codec, ord("R" if raw and mode == "r" else mode), errors])
+    elif errors and mode == "r":
         open_as(cx, e, given["file"], Intrinsic.OPEN_DECODING, [raw, errors])
     else:
         open_as(cx, e, given["file"], Intrinsic.OPEN_READ_RAW if raw and mode == "r" else OPENS[mode], [])
@@ -167,19 +168,6 @@ def raw_newlines(newline: ast.expr | None) -> bool:
             help_only("leave `newline` out to read `\\r\\n` and `\\r` as `\\n`"),
         )
     return True
-
-
-def utf8_encoding(encoding: ast.expr | None) -> None:
-    if encoding is None:
-        return
-    text = encoding.value if isinstance(encoding, ast.Constant) else None
-    if not isinstance(text, str) or text.lower() not in UTF8:
-        raise error_at(
-            encoding,
-            Code.INVALID_ARGUMENT_TYPE,
-            "files are read and written as UTF-8",
-            help_only('write `encoding="utf-8"` or leave it out'),
-        )
 
 
 def open_mode(mode: ast.expr | None, e: ast.Call) -> tuple[str, bool]:

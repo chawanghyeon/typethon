@@ -1,5 +1,5 @@
 def main() -> None:
-    with open("data.txt", encoding="latin-1") as f:
+    with open("data.txt", encoding="utf-32") as f:
         print(f.read())
 
 

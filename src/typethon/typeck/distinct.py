@@ -145,6 +145,8 @@ def distinct_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type, kind:
         raise lacks(f, kind, recv, "method", f.value)
     e.func = loaded(callee.name, f)
     e.args = [f.value, *e.args]
+    if callee.name in cx.libraries.variants:
+        return cx.enter.call(cx, e)
     return cx.enter.invoke(cx, e, callee, callee.params, f"`{name}`")
 
 

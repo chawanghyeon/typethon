@@ -641,7 +641,8 @@ if __name__ == "__main__":
 - `s.translate(str.maketrans(a, b))` is written as one call. `hash` of a text is refused.
 - A `sum` of `float`s or `Decimal`s needs a start: `sum(xs, 0.0)`.
 - `x in xs` of `float`s is refused.
-- `open` takes the modes `r`, `w`, `a` and `x`, with `b` for bytes, and no `+`. Text is UTF-8.
+- `open` takes the modes `r`, `w`, `a` and `x`, with `b` for bytes, and no `+`. Text is UTF-8 unless `encoding=` names
+  utf-8-sig, utf-16, utf-16-le, utf-16-be, cp1252, latin-1 or ascii.
 - `*args: T` and `**kwargs: T` hold one type.
 - A decorator of the program is applied when the program is compiled. Its wrapper calls `func(*args, **kwargs)` and does
   not store `func`. A decorator that registers a function ends in `return func`.
@@ -653,7 +654,7 @@ if __name__ == "__main__":
 | what | CPython | typethon |
 |---|---|---|
 | `str(stop)`, `repr(stop)` and `stop.args` of the `StopIteration` of a generator that returned a value | show the value | are empty. Read `stop.value` |
-| `s.encode(name)`, `b.decode(name)`, `open(p, encoding=name)` with an encoding other than UTF-8, ASCII and Latin-1 | works | `NotImplementedError`; a file is UTF-8 only |
+| `s.encode(name)`, `b.decode(name)`, `open(p, encoding=name)` with an encoding other than utf-8, utf-8-sig, utf-16, ascii, latin-1 and cp1252 | works | an error of the compiler, or `NotImplementedError` where `name` is a variable |
 | an `int` result outside 64 bits | a larger number | `OverflowError: integer result does not fit in 64 bits`. A constant that large is `integer-overflow` |
 | `1.0 / 0.0`, `0.0 / 0.0` | `ZeroDivisionError` | `inf`, `nan` |
 | `math.sqrt(-1.0)`, `math.log(0.0)`, `math.exp(1000.0)` | `ValueError`, `OverflowError` | `nan`, `-inf`, `inf` |

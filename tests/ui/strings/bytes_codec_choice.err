@@ -4,10 +4,10 @@ error[invalid-argument-type]: argument 1 of `encode` must be str, got int
 4 |     print(text.encode(number))
   |                       ^^^^^^
 
-error[invalid-arguments]: typethon supports the encodings utf-8, ascii and latin-1, not 'utf-16'
+error[invalid-arguments]: typethon supports the encodings utf-8, utf-16, ascii, latin-1 and cp1252, not 'utf-32'
  --> bytes_codec_choice.py:5:23
   |
-5 |     print(text.encode("utf-16"))
+5 |     print(text.encode("utf-32"))
   |                       ^^^^^^^^
 
 error[invalid-arguments]: typethon supports the error handlers strict, ignore, replace and xmlcharrefreplace, not 'surrogateescape'

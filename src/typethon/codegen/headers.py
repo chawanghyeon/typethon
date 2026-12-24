@@ -29,7 +29,7 @@ RUNTIME = (
 ASYNC = ("aio/tasks.h", "aio/pool.h", "aio/loop.h", "aio/coroutines.h", "aio/sockets.h")
 EXTENSION = ("core/extension_errors.h", "core/extension.h")
 UNICODE = "objects/unicode.h"
-CODECS = "objects/codecs.h"
+CODECS, CODED = "objects/codecs.h", "objects/coded_text.h"
 TEMPLATES = ("objects/list.h", "objects/set.h", "objects/sort.h")
 SECTION = "//// "
 

@@ -30,7 +30,8 @@ def names_definition(library: Library, key: Key) -> bool:
 class Names:
     def __init__(self, tree: ast.Module, libraries: Libraries) -> None:
         self.taken = identifiers(tree)
-        self.parts = attributes_in(tree) | libraries.distinct_parts
+        named = attributes_in(tree) | libraries.distinct_parts
+        self.parts = named | libraries.variant_parts(named)
         self.same_as = libraries.same_as
         self.originals = dict(libraries.overloaded)
         self.internal: dict[Key, str] = {}

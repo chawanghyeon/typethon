@@ -5,6 +5,7 @@ from collections.abc import Callable
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.conversions import STR_CASES, STR_PREDICATES
+from typethon.middle.encoding_names import CODEC_ORDER
 from typethon.middle.program import Extern, Gather, Intrinsic
 from typethon.middle.types import BOOL, BYTES, INT, STR, ListT, Mode, TupleT, Type, VarTupleT, show
 from typethon.syntax.astutil import placed
@@ -16,10 +17,12 @@ from typethon.typeck.method_calls import receive
 from typethon.typeck.state import FnCtxt
 
 CODEC_ARGUMENTS = ("encoding", "errors")
-CODECS = {"utf-8": 0, "ascii": 1, "iso8859-1": 2}
+CODECS = {name: number for number, name in enumerate(CODEC_ORDER)}
+WIDE = CODECS["utf-8-sig"]
 HANDLERS = {"strict": 0, "ignore": 1, "replace": 2}
 ENCODING_HANDLERS = {**HANDLERS, "xmlcharrefreplace": 3}
 CODEC_INTRINSICS = {"encode": Intrinsic.ENCODE, "decode": Intrinsic.DECODE}
+CODED = {"encode": Intrinsic.ENCODE_CODED, "decode": Intrinsic.DECODE_CODED}
 NAMED_CODECS = {"encode": Intrinsic.ENCODE_NAMED, "decode": Intrinsic.DECODE_NAMED}
 SPLITS = ("split", "rsplit")
 SPLIT_PARAMS = (("sep", STR), ("maxsplit", INT))
@@ -83,7 +86,7 @@ def codec_number(node: ast.expr | None) -> int:
         raise error_at(
             node,
             Code.INVALID_ARGUMENTS,
-            f"typethon supports the encodings utf-8, ascii and latin-1, not '{text}'",
+            f"typethon supports the encodings utf-8, utf-16, ascii, latin-1 and cp1252, not '{text}'",
         )
     return CODECS[name]
 
@@ -111,7 +114,9 @@ def codec_call(cx: FnCtxt, e: ast.Call, name: str) -> None:
     handlers = ENCODING_HANDLERS if name == "encode" else HANDLERS
     encoding = given.get("encoding")
     if encoding is None or string_literal(encoding) is not None:
-        codec, kind, calls = placed(ast.Constant(codec_number(encoding)), e), INT, CODEC_INTRINSICS
+        number = codec_number(encoding)
+        codec, kind = placed(ast.Constant(number), e), INT
+        calls = CODED if number >= WIDE else CODEC_INTRINSICS
     else:
         codec, kind, calls = encoding, STR, NAMED_CODECS
     handler = placed(ast.Constant(handler_number(given.get("errors"), handlers)), e)

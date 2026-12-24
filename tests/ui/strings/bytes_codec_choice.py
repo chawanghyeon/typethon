@@ -2,7 +2,7 @@ def main() -> None:
     number = 8
     text = "abc"
     print(text.encode(number))
-    print(text.encode("utf-16"))
+    print(text.encode("utf-32"))
     print(text.encode("utf-8", "surrogateescape"))
     print(b"abc".decode("nope"))
     print(b"abc".decode(errors=1))

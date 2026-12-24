@@ -106,7 +106,8 @@ if __name__ == "__main__":
 
 ## Files
 
-- `open` takes a literal mode without `+`. Text is UTF-8.
+- `open` takes a literal mode without `+`. Text is UTF-8 unless `encoding=` names utf-8-sig,
+  utf-16, cp1252, latin-1 or ascii; `Path.read_text` and `write_text` take the same.
 - A function that reads or writes a file it is given takes `out: inout[TextIO]` or `src: inout[BinaryIO]`, with the names
   from `typing`. An open file, `sys.stdout`, `io.StringIO()` and `io.BytesIO()` all fit. A class that keeps one takes
   `own[TextIO]`.

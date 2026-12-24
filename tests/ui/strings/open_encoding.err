@@ -1,8 +1,7 @@
-error[invalid-argument-type]: files are read and written as UTF-8
+error[invalid-arguments]: typethon supports the encodings utf-8, utf-16, ascii, latin-1 and cp1252, not 'utf-32'
  --> open_encoding.py:2:36
   |
-2 |     with open("data.txt", encoding="latin-1") as f:
-  |                                    ^^^^^^^^^
-  = help: write `encoding="utf-8"` or leave it out
+2 |     with open("data.txt", encoding="utf-32") as f:
+  |                                    ^^^^^^^^
 
 1 error

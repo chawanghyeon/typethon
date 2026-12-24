@@ -693,6 +693,10 @@ class Libraries:
         found = {name: tuple(v.name for v in variants) for name, variants in self.variants.items()}
         return {**found, **{name: (walker,) for name, walker in self.walked_by.items()}}
 
+    def variant_parts(self, parts: Collection[str]) -> set[str]:
+        found = ((name.rpartition(QUALIFIER)[2], others) for name, others in self.variant_names.items())
+        return {other.rpartition(QUALIFIER)[2] for part, others in found if part in parts for other in others}
+
     def support(self, emitted: Emitted, needed: Iterable[str]) -> Support:
         made = [(library, library.supported(emitted)) for library in self.known]
         placed = [part.file for _, given in made for part in given.parts if isinstance(part, Header)]

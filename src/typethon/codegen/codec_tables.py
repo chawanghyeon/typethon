@@ -1,14 +1,14 @@
 import codecs
 from functools import cache
 
-from typethon.codegen.headers import CODECS
-from typethon.middle.encoding_names import spellings
+from typethon.codegen.headers import CODECS, CODED
+from typethon.middle.encoding_names import CODEC_ORDER, spellings
 from typethon.middle.library import Header
 from typethon.middle.program import Intrinsic
 from typethon.mir.body import Call
 
-CODEC_ORDER = ("utf-8", "ascii", "iso8859-1")
 NAMED_CODECS = (Intrinsic.ENCODE_NAMED, Intrinsic.DECODE_NAMED, Intrinsic.OPEN_ENCODED)
+CODED_CALLS = (Intrinsic.ENCODE_CODED, Intrinsic.DECODE_CODED, Intrinsic.OPEN_CODED)
 
 
 def reads_text(name: str) -> bool:
@@ -26,5 +26,6 @@ def codec_table() -> str:
 
 
 def named_codecs(calls: list[Call]) -> list[Header]:
-    used = any(call.callee in NAMED_CODECS for call in calls)
-    return [Header(CODECS, before=lambda number: [codec_table()])] if used else []
+    used = {call.callee for call in calls if isinstance(call.callee, Intrinsic)}
+    named = [Header(CODECS, before=lambda number: [codec_table()])] if used & set(NAMED_CODECS) else []
+    return [Header(CODED), *named] if used & {*NAMED_CODECS, *CODED_CALLS} else []

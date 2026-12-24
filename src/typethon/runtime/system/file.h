@@ -8,6 +8,9 @@ typedef struct {
     int64_t len, pos, errors, start, size, changed, changed_nanos;
     int kind;
     bool readable, writable, closed, loaded, raw, binary, append, plain, iterating;
+    int64_t codec;
+    tt_str (*decode)(tt_bytes *s, int64_t codec, int64_t errors, int line);
+    tt_bytes (*encode)(tt_str *s, int64_t codec, int64_t errors, int line);
 } tt_file;
 typedef tt_file tt_bfile;
 #define tt_drop_bfile tt_drop_file
@@ -205,7 +208,22 @@ static int64_t tt_universal_newlines(char *s, int64_t n) {
     return out;
 }
 
+static char *tt_file_recoded(tt_file *f, char *buf, int64_t *len, int line) {
+    tt_bytes read = {.len = *len, .ptr = buf};
+    int64_t codec = f->start && f->codec == TT_UTF8_SIG_CODEC ? TT_UTF8_CODEC : f->codec;
+    tt_str text = f->decode(&read, codec, f->errors, line);
+    if (!tt_unwinding) {
+        *len = text.len;
+        if (text.len) memcpy(buf = tt_realloc(buf, (size_t)text.len), text.ptr, (size_t)text.len);
+    }
+    tt_drop_str(&text);
+    if (!tt_unwinding) return buf;
+    tt_free(buf);
+    return NULL;
+}
+
 static char *tt_file_decoded(tt_file *f, char *buf, int64_t *len, int line) {
+    if (f->decode) return tt_file_recoded(f, buf, len, line);
     if (f->errors == TT_STRICT_ERRORS) {
         if (f->binary || tt_decodes(buf, *len, line)) return buf;
         tt_free(buf);
@@ -255,7 +273,7 @@ static bool tt_file_load(tt_file *f, int line) {
         tt_free(buf);
         return false;
     }
-    f->plain = f->binary || (f->errors == TT_STRICT_ERRORS && !memchr(buf, '\r', (size_t)len));
+    f->plain = !f->decode && (f->binary || (f->errors == TT_STRICT_ERRORS && !memchr(buf, '\r', (size_t)len)));
     buf = tt_file_decoded(f, buf, &len, line);
     if (!buf) return false;
     f->len = f->raw || f->plain ? len : tt_universal_newlines(buf, len);
@@ -475,6 +493,17 @@ static bool tt_file_seeks(tt_file *f, int line) {
     return fd >= 0 && lseek(fd, 0, SEEK_CUR) >= 0;
 }
 
+static bool tt_file_put(tt_file *f, tt_str *s, int line) {
+    if (!f->encode) return !s->len || fwrite(s->ptr, 1, (size_t)s->len, f->fp) == (size_t)s->len;
+    int64_t codec = f->codec;
+    if (codec == TT_UTF8_SIG_CODEC && ftello(f->fp) > 0) codec = TT_UTF8_CODEC;
+    if (codec == TT_UTF16_CODEC && ftello(f->fp) > 0) codec = TT_UTF16_LE_CODEC;
+    tt_bytes sent = f->encode(s, codec, f->errors, line);
+    bool put = tt_unwinding || !sent.len || fwrite(sent.ptr, 1, (size_t)sent.len, f->fp) == (size_t)sent.len;
+    tt_drop_bytes(&sent);
+    return put;
+}
+
 static int64_t tt_file_write(tt_file *f, tt_str *s, int line) {
     if (!tt_file_usable(f, "write to closed file", line)) return 0;
     if (!f->writable) {
@@ -486,7 +515,7 @@ static int64_t tt_file_write(tt_file *f, tt_str *s, int line) {
         tt_out_printed();
     } else if (f->kind == TT_FILE_STDERR) {
         tt_write_error(s->ptr, (size_t)s->len);
-    } else if (s->len && fwrite(s->ptr, 1, (size_t)s->len, f->fp) != (size_t)s->len) {
+    } else if (!tt_file_put(f, s, line)) {
         tt_raise_os(errno, NULL, line);
         return 0;
     }

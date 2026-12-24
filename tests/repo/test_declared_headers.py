@@ -6,7 +6,7 @@ from pathlib import Path
 
 from support.runtime_c import WORD, defining_files, runtime_texts
 
-from typethon.codegen.headers import ASYNC, CODECS, EXTENSION, RUNTIME, TEMPLATES, UNICODE
+from typethon.codegen.headers import ASYNC, CODECS, CODED, EXTENSION, RUNTIME, TEMPLATES, UNICODE
 from typethon.libraries.registry import LIBRARIES
 from typethon.middle.types import JSONV, ClassT
 
@@ -127,7 +127,7 @@ def held_classes() -> list[ClassT]:
 
 
 def test_every_header_is_the_core_s_or_one_library_s() -> None:
-    core = {*RUNTIME, *ASYNC, *EXTENSION, UNICODE, CODECS, *TEMPLATES}
+    core = {*RUNTIME, *ASYNC, *EXTENSION, UNICODE, CODECS, CODED, *TEMPLATES}
     crossing = {
         twin.header
         for t in (JSONV, *(t for library in LIBRARIES.known for t in library.types), *held_classes())

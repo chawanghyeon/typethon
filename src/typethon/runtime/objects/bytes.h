@@ -9,7 +9,16 @@ typedef tt_str tt_bytes;
 #define tt_bytes_join tt_str_join
 #define tt_bytes_zfill(s, width, line) tt_zero_fill(s, (s)->len, width, line)
 
-enum { TT_UTF8_CODEC, TT_ASCII_CODEC, TT_LATIN1_CODEC };
+enum {
+    TT_UTF8_CODEC,
+    TT_ASCII_CODEC,
+    TT_LATIN1_CODEC,
+    TT_UTF8_SIG_CODEC,
+    TT_UTF16_CODEC,
+    TT_UTF16_LE_CODEC,
+    TT_UTF16_BE_CODEC,
+    TT_CP1252_CODEC
+};
 enum { TT_STRICT_ERRORS, TT_IGNORE_ERRORS, TT_REPLACE_ERRORS, TT_XML_ERRORS };
 
 static tt_bytes tt_bytes_new(const char *p, int64_t n) { return tt_str_known(p, n, n); }
@@ -325,7 +334,8 @@ static tt_bytes tt_bytes_of_ints(const int64_t *v, int64_t n, int line) {
 }
 
 static const char *tt_codec_name(int64_t codec) {
-    return codec == TT_UTF8_CODEC ? "utf-8" : codec == TT_ASCII_CODEC ? "ascii" : "latin-1";
+    static const char *const names[] = {"utf-8", "ascii", "latin-1", "utf-8", "utf-16", "utf-16-le", "utf-16-be", "charmap"};
+    return names[codec];
 }
 
 static bool tt_utf8_second(unsigned char c, unsigned char d) {
@@ -429,14 +439,16 @@ static void tt_encode_error(tt_str *s, int64_t codec, int64_t at, int64_t index,
     char msg[200], escaped[16];
     int64_t w = 0;
     uint32_t c = tt_char_at(s, at, &w);
-    const char *name = tt_codec_name(codec), *range = codec == TT_ASCII_CODEC ? "128" : "256";
+    const char *name = tt_codec_name(codec), *why = "ordinal not in range(256)";
+    if (codec == TT_ASCII_CODEC) why = "ordinal not in range(128)";
+    if (codec == TT_CP1252_CODEC) why = "character maps to <undefined>";
     snprintf(escaped, sizeof escaped, c <= 0xff ? "\\x%02x" : c <= 0xffff ? "\\u%04x" : "\\U%08x", (unsigned)c);
     if (count > 1) {
-        snprintf(msg, sizeof msg, "'%s' codec can't encode characters in position %lld-%lld: ordinal not in range(%s)",
-                 name, (long long)index, (long long)(index + count - 1), range);
+        snprintf(msg, sizeof msg, "'%s' codec can't encode characters in position %lld-%lld: %s", name,
+                 (long long)index, (long long)(index + count - 1), why);
     } else {
-        snprintf(msg, sizeof msg, "'%s' codec can't encode character '%s' in position %lld: ordinal not in range(%s)",
-                 name, escaped, (long long)index, range);
+        snprintf(msg, sizeof msg, "'%s' codec can't encode character '%s' in position %lld: %s", name, escaped,
+                 (long long)index, why);
     }
     tt_raise(TT_UNICODE_ENCODE_ERROR, msg, line);
 }
@@ -448,6 +460,12 @@ static void tt_encode_put(tt_text *out, tt_str *s, int64_t from, int64_t to, int
         if (errors == TT_XML_ERRORS) snprintf(shown, sizeof shown, "&#%u;", (unsigned)c);
         tt_text_put(out, shown, strlen(shown));
     }
+}
+
+static tt_bytes tt_text_bytes(tt_text *text) {
+    tt_bytes r = tt_bytes_new(text->ptr, (int64_t)text->len);
+    tt_free(text->ptr);
+    return r;
 }
 
 static tt_bytes tt_str_encode(tt_str *s, int64_t codec, int64_t errors, int line) {
@@ -474,9 +492,7 @@ static tt_bytes tt_str_encode(tt_str *s, int64_t codec, int64_t errors, int line
         b = end;
         index += count;
     }
-    tt_bytes r = tt_bytes_new(out.ptr, (int64_t)out.len);
-    tt_free(out.ptr);
-    return r;
+    return tt_text_bytes(&out);
 }
 
 static int64_t tt_bytes_found(int64_t k, int line) {

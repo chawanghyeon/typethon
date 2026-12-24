@@ -595,8 +595,6 @@ class RawConfigParser:
             yield name
 
     def read(self: inout[Self], filenames: str | list[str], encoding: str | None = None) -> list[str]:
-        if encoding is not None and encoding.lower().replace("_", "-") not in ("utf-8", "utf8"):
-            raise ValueError("typethon reads files as UTF-8")
         names: list[str] = []
         if isinstance(filenames, str):
             names.append(filenames)
@@ -605,7 +603,7 @@ class RawConfigParser:
         done: list[str] = []
         for filename in names:
             try:
-                with open(filename) as fp:
+                with open(filename, encoding=encoding if encoding is not None else "utf-8") as fp:
                     text = fp.read()
             except OSError:
                 continue

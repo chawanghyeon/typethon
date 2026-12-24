@@ -7,14 +7,6 @@ from typethon import inout
 Path = NewType("Path", str)
 
 
-def utf8(encoding: str | None) -> None:
-    if encoding is None:
-        return
-    lowered = encoding.lower().replace("_", "-")
-    if lowered != "utf-8" and lowered != "utf8":
-        raise ValueError(f"typethon reads and writes UTF-8 only, not {encoding!r}")
-
-
 def normal(text: str) -> str:
     rooted = text.startswith("/")
     double = text.startswith("//") and not text.startswith("///")
@@ -212,22 +204,50 @@ def decoded(raw: bytes, errors: str | None) -> str:
     raise LookupError(f"unknown error handler name '{errors}'")
 
 
-def Path__read_text(p: Path, encoding: str | None = None, errors: str | None = None, newline: str | None = None) -> str:
-    utf8(encoding)
+def plain_newlines(text: str, newline: str | None) -> str:
     line_ending(newline)
-    text = decoded(ttw__native_fs_read_bytes(str(p)), errors)
     if newline is None and "\r" in text:
         return text.replace("\r\n", "\n").replace("\r", "\n")
     return text
 
 
+def Path__read_text(p: Path, encoding: str | None = None, errors: str | None = None, newline: str | None = None) -> str:
+    return plain_newlines(decoded(ttw__native_fs_read_bytes(str(p)), errors), newline)
+
+
+def Path__read_text_coded(p: Path, encoding: str | None, errors: str | None = None, newline: str | None = None) -> str:
+    raw = ttw__native_fs_read_bytes(str(p))
+    name = encoding if encoding is not None else "utf-8"
+    if errors == "ignore":
+        return plain_newlines(raw.decode(name, errors="ignore"), newline)
+    if errors == "replace":
+        return plain_newlines(raw.decode(name, errors="replace"), newline)
+    return plain_newlines(raw.decode(name), newline)
+
+
+def ended(data: str, newline: str | None) -> str:
+    end = line_ending(newline)
+    return data if end == "\n" else data.replace("\n", end)
+
+
 def Path__write_text(
     p: Path, data: str, encoding: str | None = None, errors: str | None = None, newline: str | None = None
 ) -> int:
-    utf8(encoding)
-    end = line_ending(newline)
     with open(p, "w") as f:
-        f.write(data if end == "\n" else data.replace("\n", end))
+        f.write(ended(data, newline))
+    return len(data)
+
+
+def Path__write_text_coded(
+    p: Path, data: str, encoding: str | None, errors: str | None = None, newline: str | None = None
+) -> int:
+    name, text = encoding if encoding is not None else "utf-8", ended(data, newline)
+    if errors == "ignore":
+        ttw__native_fs_write_bytes(str(p), text.encode(name, errors="ignore"))
+    elif errors == "replace":
+        ttw__native_fs_write_bytes(str(p), text.encode(name, errors="replace"))
+    else:
+        ttw__native_fs_write_bytes(str(p), text.encode(name))
     return len(data)
 
 
