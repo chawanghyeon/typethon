@@ -15,6 +15,7 @@ from typethon.middle.types import (
     NONE,
     ClassT,
     EnumT,
+    IterT,
     Kind,
     ListT,
     Mode,
@@ -57,6 +58,7 @@ from typethon.mir.build_places import (
 )
 from typethon.mir.build_state import BodyBuilder, moved
 from typethon.syntax.calls import call_args
+from typethon.syntax.expressions import named
 
 
 def holds_member(op: str, tested: Place, member: int, line: int) -> BinaryOp:
@@ -120,6 +122,8 @@ def built_apart(b: BodyBuilder, e: ast.Call, target: CallTarget, dest: Place | N
         make_exception(b, e, target, dest)
     elif target is Intrinsic.NEXT:
         next_into(b, e, dest)
+    elif target is Intrinsic.RETURNED:
+        returned_into(b, e, dest)
     elif target is Intrinsic.GATHER_OF:
         gather_into(b, e, dest)
     else:
@@ -161,6 +165,35 @@ def next_into(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
             b.push(Assign(dest, Use(value_of(b, default[0])), where))
 
     b.diamond(Copy(Place(more)), taken, ended, where)
+
+
+def returned_into(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
+    assert dest is not None
+    if named(e.func, ("$stopped",)):
+        stopped_into(b, e, dest)
+        return
+    assert b.ended is not None
+    b.emit_call(Intrinsic.RETURNED, [Copy(Place(b.ended))], dest, None, span_of(e))
+
+
+def stopped_into(b: BodyBuilder, e: ast.Call, dest: Place) -> None:
+    where, t = span_of(e), type_of(b, e)
+    ref, _ = iterator_ref(b, e.args[0], Kind.TEMP)
+    iterator = b.locals[ref].ty
+    assert isinstance(iterator, IterT)
+    result, finished = iterator.result, b.temp(BOOL, e)
+    b.emit_call(Intrinsic.FINISHED, [Copy(Place(ref))], Place(finished), None, where)
+
+    def taken() -> None:
+        value = b.temp(result, e)
+        b.emit_call(Intrinsic.RETURNED, [Copy(Place(ref))], Place(value), None, where)
+        given = moved(Place(value), result)
+        b.push(Assign(dest, Use(given) if t == result else Aggregate(t, (given,)), where))
+
+    def absent() -> None:
+        b.push(Assign(dest, Aggregate(t, ()), where))
+
+    b.diamond(Copy(Place(finished)), taken, absent, where)
 
 
 def make_exception(b: BodyBuilder, e: ast.Call, target: NewException, dest: Place | None) -> None:

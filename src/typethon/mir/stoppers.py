@@ -22,7 +22,7 @@ ENDING = help_only("end every path in a `raise` or a call that never returns, or
 
 
 def none_at_end(func: Func) -> Fix | None:
-    result = func.ret.result if isinstance(func.ret, CoroT) else func.ret
+    result = func.returned
     node = func.node
     if not isinstance(result, OptT) or node.end_lineno in (None, node.lineno):
         return None

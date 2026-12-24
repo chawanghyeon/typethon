@@ -8,11 +8,12 @@ from typethon.lowering.unpacking import ItemRewriter, JoinedLoops, Reads
 from typethon.middle.format_spec import written_repr
 from typethon.middle.program import Taken, Taking, taken_from
 from typethon.syntax.astutil import placed, source_text, write_as
-from typethon.syntax.calls import called_name, is_method, starred
+from typethon.syntax.calls import called_name, calls_builtin, is_method, starred
 from typethon.syntax.comprehensions import each_of, items_written
 from typethon.syntax.expressions import named
-from typethon.syntax.new_nodes import as_list, called, loaded, store_name, whole
-from typethon.syntax.walk import Transformer, walk
+from typethon.syntax.new_nodes import as_list, assigning, called, loaded, store_name, whole
+from typethon.syntax.statements import caught_classes
+from typethon.syntax.walk import Transformer, copied, walk
 
 LOOP_ONLY = ("range", "enumerate", "zip", "reversed")
 DICT_VIEWS = ("items", "keys", "values")
@@ -269,11 +270,108 @@ class YieldFromRewriter(Transformer):
         self.fresh = fresh
         self.taken = taken
 
-    def visit_Expr(self, node: ast.Expr) -> ast.stmt:
-        if not isinstance(node.value, ast.YieldFrom):
-            return node
-        source = node.value.value
-        by = Taken(node.value, f"yield from {source_text(source)}", source_text(source), Taking.HANDS_OUT)
+    def delegated(self, at: ast.YieldFrom, source: ast.expr, node: ast.stmt) -> ast.For:
+        by = Taken(at, f"yield from {source_text(source)}", source_text(source), Taking.HANDS_OUT)
         generator, (item,) = bound_names(source, 1, self.fresh, self.taken, by)
-        body = placed(ast.Expr(placed(ast.Yield(item), node.value)), node)
+        body = placed(ast.Expr(placed(ast.Yield(item), at)), node)
         return placed(ast.For(generator.target, source, [body], []), node)
+
+    def visit_Expr(self, node: ast.Expr) -> ast.stmt:
+        if isinstance(node.value, ast.YieldFrom):
+            return self.delegated(node.value, node.value.value, node)
+        self.generic_visit(node)
+        return node
+
+    def given(self, node: ast.Assign | ast.AnnAssign | ast.AugAssign | ast.Return) -> ast.stmt | list[ast.stmt]:
+        at = node.value
+        updates = isinstance(node, ast.AugAssign) and not isinstance(node.target, ast.Name)
+        if not isinstance(at, ast.YieldFrom) or updates:
+            self.generic_visit(node)
+            return node
+        source = at.value
+        if isinstance(source, ast.Name):
+            node.value = called("$stopped", [loaded(source.id, source)], at)
+            return [self.delegated(at, source, node), node]
+        loop = self.delegated(at, source, node)
+        assert isinstance(loop.target, ast.Name)
+        node.value = called("$returned", [loaded(loop.target.id, source)], at)
+        loop.orelse = [node]
+        return loop
+
+    visit_Assign = given
+    visit_AnnAssign = given
+    visit_AugAssign = given
+    visit_Return = given
+
+    def visit_YieldFrom(self, node: ast.YieldFrom) -> ast.expr:
+        raise error_at(
+            node,
+            Code.INVALID_GENERATOR,
+            "`yield from` stands alone, or gives its value to one name or to `return`",
+            help_only(f"write `value = {source_text(node)}` on the line before, and use `value` here"),
+        )
+
+
+def stops_itself(node: ast.AST, runs: Container[str]) -> bool:
+    if isinstance(node, ast.Raise) and node.exc is not None:
+        return called_name(node.exc) == "StopIteration" or named(node.exc, ("StopIteration",))
+    if not isinstance(node, ast.Call):
+        return False
+    return named(node.func, runs) or (isinstance(node.func, ast.Attribute) and node.func.attr in runs)
+
+
+class StopReads(Transformer):
+    def __init__(self, stop: str, held: str) -> None:
+        self.stop = stop
+        self.held = held
+        self.found: list[ast.expr] = []
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+        if node.attr != "value" or not named(node.value, (self.stop,)) or not isinstance(node.ctx, ast.Load):
+            self.generic_visit(node)
+            return node
+        self.found.append(node)
+        return loaded(self.held, node)
+
+
+class StopValues(Transformer):
+    def __init__(self, fresh: Callable[[], str], runs: Container[str]) -> None:
+        self.fresh = fresh
+        self.runs = runs
+
+    def visit_Try(self, node: ast.Try) -> ast.Try:
+        self.generic_visit(node)
+        for handler in node.handlers:
+            caught = caught_classes(handler)
+            if handler.name is not None and len(caught) == 1 and named(caught[0], ("StopIteration",)):
+                self.settle(node, handler, handler.name)
+        return node
+
+    def settle(self, node: ast.Try, handler: ast.ExceptHandler, stop: str) -> None:
+        reads = StopReads(stop, f"$r{self.fresh()}")
+        body: list[ast.stmt] = [reads.visit(s) for s in handler.body]
+        if reads.found:
+            at = reads.found[0]
+            ended = called("$stopped", [self.ended(node, at)], at)
+            handler.body = [assigning(reads.held, ended, at), *body]
+
+    def ended(self, node: ast.Try, at: ast.expr) -> ast.expr:
+        parts = [part for s in node.body for part in walk(s)]
+        other = next((part for part in parts if stops_itself(part, self.runs)), None)
+        if other is not None:
+            raise error_at(
+                at,
+                Code.INVALID_GENERATOR,
+                f"`{source_text(at)}` may come from `{source_text(other)}`, which this `try` also runs",
+                help_only("move it out of the `try`, and leave `next(it)` there"),
+            )
+        given = [p.args[0] for p in parts if isinstance(p, ast.Call) and calls_builtin(p, "next") and len(p.args) == 1]
+        names = {e.id: e for e in given if isinstance(e, ast.Name)}
+        if len(names) != 1 or not all(isinstance(e, ast.Name) for e in given):
+            raise error_at(
+                at,
+                Code.INVALID_GENERATOR,
+                f"`{source_text(at)}` is what one generator returned, and this `try` does not tell which one",
+                help_only("call `next(it)` in the `try`, with one variable that holds the generator"),
+            )
+        return copied(given[0])

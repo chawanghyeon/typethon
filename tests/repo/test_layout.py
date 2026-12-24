@@ -203,9 +203,9 @@ def test_every_doc_is_linked_from_the_readme() -> None:
     assert sorted(d for d in docs if f"]({d})" not in readme) == []
 
 
-def test_every_module_has_a_row_in_the_stage_table() -> None:
+def test_every_module_has_one_row_in_the_stage_table() -> None:
     text = (ROOT / "docs" / "internals" / "architecture.md").read_text()
-    assert [m for m in (str(p.relative_to(PACKAGE)) for p in MODULES) if f"| `{m}` |" not in text] == []
+    assert [m for m in (str(p.relative_to(PACKAGE)) for p in MODULES) if text.count(f"| `{m}` |") != 1] == []
 
 
 def call_arguments(text: str, start: int) -> str:

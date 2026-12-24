@@ -10,7 +10,6 @@ from typethon.middle.types import (
     FLOAT,
     INFERRED,
     INT,
-    NONE,
     STR,
     AsyncIterT,
     ClassRules,
@@ -290,6 +289,8 @@ class Intrinsic(Enum):
     NEXT = "next"
     CALL = "call"
     YIELDED = "yielded"
+    RETURNED = "returned"
+    FINISHED = "finished"
     LIST_SWAP = "list_swap"
     SPLIT = "split"
     REPR = "repr"
@@ -690,9 +691,7 @@ class Func:
 
     @property
     def returned(self) -> Type:
-        if isinstance(self.ret, CoroT):
-            return self.ret.result
-        return NONE if self.generator else self.ret
+        return self.ret.result if isinstance(self.ret, CoroT | IterT) else self.ret
 
     @property
     def unsettled(self) -> bool:

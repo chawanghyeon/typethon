@@ -1,10 +1,11 @@
 from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.coroutines import closed, entered
 from typethon.codegen.values import drop, zero
-from typethon.middle.types import IterT, Type
+from typethon.middle.types import NONE, IterT, Type, is_copy
 from typethon.mir.body import Body, Yield
 
 DONE = -1
+RETURNED = -2
 
 
 def suspensions(body: Body) -> list[Yield]:
@@ -36,7 +37,8 @@ def locals_of(boxed: bool) -> str:
 
 
 def handle_def(t: IterT) -> str:
-    return f"struct {ctype(t)} {{ int32_t state; TT_PARKED struct {frame_type(t)} *frame; }};"
+    result = "" if t.result == NONE else f" {ctype(t.result)} _0;"
+    return f"struct {ctype(t)} {{ int32_t state;{result} TT_PARKED struct {frame_type(t)} *frame; }};"
 
 
 def frame_def(t: IterT, fields: list[str]) -> str:
@@ -54,9 +56,16 @@ def release(boxed: bool) -> str:
     return "tt_free(g->frame); g->frame = NULL; " if boxed else ""
 
 
-def dispatch(body: Body, item: Type) -> list[str]:
+def forgotten(t: IterT) -> str:
+    if t.result == NONE:
+        return ""
+    dropped = "" if is_copy(t.result) else f"{drop(t.result, '&g->_0')} "
+    return f"if (g->state == {RETURNED}) {{ {dropped}g->state = {DONE}; }} "
+
+
+def dispatch(body: Body, t: IterT) -> list[str]:
     cases = [yield_case(k, y) for k, y in enumerate(suspensions(body), 1)]
-    ended = f"    default: return {zero(item)};"
+    ended = f"    default: {forgotten(t)}return {zero(t.item)};"
     return ["    TT_ENTER", "    switch (g->state) {", "    case 0: goto bb0;", *cases, ended, "    }"]
 
 
@@ -66,5 +75,5 @@ def drop_function(t: IterT, owned: list[tuple[int, Type]], boxed: bool) -> str:
     never = f"g->state == 0{' && g->frame' if boxed else ''}"
     return (
         f"static void tt_drop_{mangle(t)}({ctype(t)} *g) {{ if (g->state > 0) {{ {close} }} "
-        f"else if ({never}) {{ {unstarted} {release(boxed)}}} g->state = {DONE}; }}"
+        f"else if ({never}) {{ {unstarted} {release(boxed)}}} {forgotten(t)}g->state = {DONE}; }}"
     )

@@ -11,6 +11,7 @@ from typethon.middle.types import (
     AsyncIterT,
     DictT,
     EnumT,
+    IterT,
     ListT,
     Mode,
     NamedT,
@@ -60,6 +61,7 @@ from typethon.typeck.typed_dict_calls import typed_method
 from typethon.typeck.variants import variant
 
 ASYNC_ITERATOR_METHODS = ("aclose", "asend", "athrow")
+GENERATOR_METHODS = ("send", "throw", "close")
 METHODS: dict[str, Callable[..., Type]] = {
     "list": list_method,
     "str": str_method,
@@ -103,11 +105,26 @@ def class_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type | None:
     return None if static is None else invoke_static(cx, e, f, static)
 
 
+def generator_method(e: ast.Call, f: ast.Attribute) -> CompileError:
+    text = source_text(f.value)
+    if f.attr == "close" and isinstance(f.value, ast.Name):
+        fix = Fix(f"write `del {text}`", Applicability.UNSAFE, (replaced(e, f"del {text}"),))
+        return error_at(e, Code.INVALID_GENERATOR, "a generator closes when its variable ends or is deleted", fix)
+    return error_at(
+        f,
+        Code.INVALID_GENERATOR,
+        f"`{f.attr}` of a generator is not supported; `for`, `next` and `yield from` read it",
+        help_only("give the generator what it needs as a parameter"),
+    )
+
+
 def special_receiver(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Type | None:
     if isinstance(recv, TaskT):
         return task_call(cx, e, f, recv)
     if isinstance(recv, AsyncIterT):
         return async_iter_call(cx, e, f, recv)
+    if isinstance(recv, IterT):
+        raise generator_method(e, f)
     if stored_function(cx, recv, f.attr):
         return call_field(cx, e, f)
     if isinstance(recv, EnumT):
@@ -151,7 +168,7 @@ def bound_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
     filled = fill_partial(cx, e, f)
     if filled is not None:
         return filled
-    if f.attr in ASYNC_ITERATOR_METHODS:
+    if f.attr in (*ASYNC_ITERATOR_METHODS, *GENERATOR_METHODS):
         cx.pinned.add(f.value)
     recv = base_type(cx, f.value)
     made = typed_method(cx, e, f, recv) or special_receiver(cx, e, f, recv)

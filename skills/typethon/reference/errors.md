@@ -73,7 +73,7 @@ imports, classes and signatures before the others: an item that fails hides the 
 | `invalid-class-definition` | add `@dataclass` or an `__init__` that sets the fields; the message names other cases |
 | `invalid-constant` | use a literal or an earlier constant as a default; for a list use `field(default_factory=list)` or `None` |
 | `invalid-loop` | loop over a container or iterator with plain names as targets; `async for` only over an async iterator |
-| `invalid-generator` | annotate `-> Iterator[T]`; end with a bare `return` |
+| `invalid-generator` | annotate `-> Iterator[T]` and end with a bare `return`, or annotate `-> Generator[T, None, R]` and end with `return value` |
 | `invalid-raise` | raise a builtin exception the message lists, with at most one text, or a class of your own; put a bare `raise` inside `except` |
 | `invalid-except` | write `except Exception:` |
 | `invalid-pattern` | use a pattern that fits the subject's type |

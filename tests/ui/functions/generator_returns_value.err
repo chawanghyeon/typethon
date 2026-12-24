@@ -1,4 +1,4 @@
-error[invalid-generator]: generator `upto` cannot return a value; a `for` loop never sees it
+error[invalid-generator]: generator `upto` returns a value, and its annotation names none, as `Generator[T, None, R]` does
  --> generator_returns_value.py:9:12
   |
 9 |     return n

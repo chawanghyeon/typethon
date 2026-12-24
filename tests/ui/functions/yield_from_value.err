@@ -1,0 +1,22 @@
+error[invalid-generator]: `yield from` stands alone, or gives its value to one name or to `return`
+  --> yield_from_value.py:18:12
+   |
+18 |     print((yield from tick(1)) + 1)
+   |            ^^^^^^^^^^^^^^^^^^
+   = help: write `value = (yield from tick(1))` on the line before, and use `value` here
+
+error[invalid-generator]: `(yield from plain(1))` has no value, as `plain(1)` is `Iterator[int]`
+  --> yield_from_value.py:22:9
+   |
+22 |     x = yield from plain(1)
+   |         ^^^^^^^^^^^^^^^^^^^
+   = help: annotate the generator `Generator[T, None, R]` and end it with `return value`
+
+error[invalid-generator]: `(yield from numbers())` has no value, as `numbers()` is `list[int]`
+  --> yield_from_value.py:27:9
+   |
+27 |     x = yield from numbers()
+   |         ^^^^^^^^^^^^^^^^^^^^
+   = help: annotate the generator `Generator[T, None, R]` and end it with `return value`
+
+3 errors

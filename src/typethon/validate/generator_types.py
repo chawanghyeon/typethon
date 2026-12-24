@@ -15,6 +15,12 @@ from typethon.syntax.flow import has_yield
 from typethon.syntax.walk import Transformer, own_nodes
 
 GENERATOR_FORMS = {"Generator": ("Iterator", 3), "AsyncGenerator": ("AsyncIterator", 2)}
+ITERATORS = {False: "Iterator", True: "AsyncIterator"}
+GENERATORS = {False: "Generator", True: "AsyncGenerator"}
+
+
+def gives_result(form: str, parts: list[ast.expr]) -> bool:
+    return form == "Generator" and len(parts) == 3 and is_none(parts[1]) and not is_none(parts[2])
 
 
 class GeneratorTypes(Transformer):
@@ -25,28 +31,35 @@ class GeneratorTypes(Transformer):
             return node
         iterator, size = GENERATOR_FORMS[form]
         parts = subscripts(node)
-        if len(parts) not in (1, size) or not all(map(is_none, parts[1:])):
+        if gives_result(form, parts):
+            return node
+        if len(parts) not in (1, size):
             sent = ", None" * (size - 1)
-            raise error_at(
-                node,
-                Code.INVALID_TYPE_FORM,
-                "a generator here takes nothing through `send` and returns nothing",
-                help_only(f"write `{form}[T{sent}]` or `{iterator}[T]`"),
-            )
+            advice = help_only(f"write `{form}[T{sent}]` or `{iterator}[T]`")
+            raise error_at(node, Code.INVALID_TYPE_FORM, f"`{form}` takes 1 or {size} types here", advice)
+        if len(parts) > 1 and not is_none(parts[1]):
+            fix = Fix("write `None` for what it is sent", Applicability.UNSAFE, (replaced(parts[1], "None"),))
+            raise error_at(parts[1], Code.INVALID_TYPE_FORM, "a generator here takes nothing through `send`", fix)
         return placed(ast.Subscript(placed(ast.Name(iterator, ast.Load()), node.value), parts[0], ast.Load()), node)
 
 
 def iterated_type(returns: ast.expr | None, asynchronous: bool = False) -> ast.expr | None:
-    if isinstance(returns, ast.Subscript) and named(returns.value, (ITERATORS[asynchronous],)):
+    if not isinstance(returns, ast.Subscript):
+        return None
+    if named(returns.value, (ITERATORS[asynchronous],)):
         return returns.slice
-    return None
+    return subscripts(returns)[0] if named(returns.value, (GENERATORS[asynchronous],)) else None
+
+
+def result_part(returns: ast.expr) -> ast.expr | None:
+    if not isinstance(returns, ast.Subscript) or not named(returns.value, ("Generator",)):
+        return None
+    parts = subscripts(returns)
+    return parts[2] if gives_result("Generator", parts) else None
 
 
 def yields(node: ast.FunctionDef) -> bool:
     return has_yield(own_nodes(node))
-
-
-ITERATORS = {False: "Iterator", True: "AsyncIterator"}
 
 
 WIDER_ITERATORS = ("Iterable", "Generator", "AsyncIterable", "AsyncGenerator")

@@ -15,7 +15,7 @@ from typethon.lowering.declared import declare_before_assignment
 from typethon.lowering.file_lowering import lower_files
 from typethon.lowering.inherit import declared_fields, duplicate, inherit_classes
 from typethon.lowering.iter_calls import IterRewriter
-from typethon.lowering.iterables import IterableRewriter, YieldFromRewriter
+from typethon.lowering.iterables import IterableRewriter, StopValues, YieldFromRewriter
 from typethon.lowering.iterator_classes import lower_iterators
 from typethon.lowering.key_arguments import KeyRewriter
 from typethon.lowering.lowered import Lowered, Scope
@@ -116,6 +116,8 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
     lower_files(func, scope.sys_imported, fresh)
     MatchRewriter(fresh, lowered.matches, scope.classes, scope.reads).visit(func)
     YieldFromRewriter(fresh, lowered.taken).visit(func)
+    runs = (scope.defined | scope.methods | callable_names(func)) - scope.yielding
+    StopValues(fresh, runs).visit(func)
     ChoiceRewriter(fresh, scope.reads).visit(func)
     BuiltinRewriter(scope.defined | local_names(func)).visit(func)
     TemplateRewriter(lowered.lone, lowered.truncated).visit(func)

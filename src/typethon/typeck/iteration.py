@@ -246,6 +246,23 @@ def throw_item(cx: FnCtxt, e: ast.Call) -> Type:
     return NONE
 
 
+def ended_value(cx: FnCtxt, e: ast.Call, maybe: bool) -> Type:
+    source = e.args[0] if maybe else cx.delegated
+    assert source is not None
+    t = iterated(cx, source) if maybe else cx.types.get(source)
+    result = t.result if isinstance(t, IterT) else NONE
+    if result == NONE:
+        shown = "" if t is None else f", as `{source_text(source)}` is `{show(t)}`"
+        raise error_at(
+            e,
+            Code.INVALID_GENERATOR,
+            f"`{source_text(e)}` has no value{shown}",
+            help_only("annotate the generator `Generator[T, None, R]` and end it with `return value`"),
+        )
+    cx.calls[e] = Intrinsic.RETURNED
+    return or_none(result) if maybe else result
+
+
 def dict_view(cx: FnCtxt, it: ast.expr) -> tuple[ast.Call, ast.Attribute] | None:
     view = method_call(it)
     if view is None or view[1].attr not in (*DICT_VIEWS, "items"):

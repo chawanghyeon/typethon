@@ -2,7 +2,7 @@ from dataclasses import dataclass
 
 from typethon.codegen.c_names import c_function, ctype, mangle
 from typethon.codegen.exports import special_methods, walked_items
-from typethon.codegen.generators import DONE, resume_function
+from typethon.codegen.generators import resume_function
 from typethon.codegen.module_uses import ModuleUses
 from typethon.codegen.python_calls import (
     Entry,
@@ -350,7 +350,7 @@ def generator_walker(prog: Program, t: ClassT, uses: ModuleUses) -> list[str]:
         'if (w->running) PyErr_SetString(PyExc_ValueError, "generator already executing"); '
         "if (w->running || !w->owner) return NULL; w->running = true; "
         f"{ctype(item)} item = {resume_function(made)}(&w->g, false); w->running = false; "
-        f"if (tt_unwinding || w->g.state == {DONE}) {{ tt_py_walked_{m}(w); "
+        f"if (tt_unwinding || w->g.state < 0) {{ tt_py_walked_{m}(w); "
         "return tt_unwinding ? tt_py_raise() : NULL; } "
         f"PyObject *o = {to_python(item, '&item')}; {unused} return o;"
     )

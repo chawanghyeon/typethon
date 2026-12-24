@@ -630,3 +630,32 @@ except TypeError:
 def test_python_steps_through_an_object_with_a_next_method(tmp_path: Path) -> None:
     got, want = both(tmp_path, STEPPED, STEPPED_CALLS)
     assert got == want
+
+
+RESULTED = """from collections.abc import Generator, Iterator
+
+__all__ = ["words"]
+
+
+def upto(n: int) -> Generator[int, None, list[str]]:
+    yield from range(n)
+    return [str(n)]
+
+
+def words(n: int) -> list[str]:
+    found: list[str] = []
+    for _ in range(2):
+        for k in counted(n):
+            found.append(str(k))
+    return found
+
+
+def counted(n: int) -> Iterator[int]:
+    ends = yield from upto(n)
+    yield len(ends)
+"""
+
+
+def test_a_module_reads_what_a_generator_returned(tmp_path: Path) -> None:
+    got, want = both(tmp_path, RESULTED, "import mod\nprint(mod.words(3))\n")
+    assert got == want

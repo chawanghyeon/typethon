@@ -68,7 +68,7 @@ from typethon.validate.annotation_names import is_callable
 from typethon.validate.class_shape import method_decorator
 from typethon.validate.dataclass_shape import Factory, factory_expr, field_info
 from typethon.validate.entry_guard import MAIN_SHAPE, guard_wrapped
-from typethon.validate.generator_types import iterated_type, yields
+from typethon.validate.generator_types import iterated_type, result_part, yields
 from typethon.validate.type_names import ABSTRACT, is_generic
 
 KEPT = SPECIAL.keys() - {"__getitem__", "__call__"}
@@ -172,7 +172,9 @@ def return_type(cx: FnCtxt, node: ast.FunctionDef, name: str) -> Type:
     if t == NONE:
         kind = "AsyncIterator" if asynchronous else "Iterator"
         raise error_at(item, Code.INVALID_GENERATOR, f"`{name}` yields values; an `{kind}[None]` yields nothing")
-    return (AsyncIterT if asynchronous else IterT)(name, t)
+    given = None if asynchronous else result_part(unquoted(node.returns))
+    result = NONE if given is None else result_type(cx, given)
+    return AsyncIterT(name, t) if asynchronous else IterT(name, t, result)
 
 
 def method_signatures(cx: FnCtxt, node: ast.ClassDef) -> None:

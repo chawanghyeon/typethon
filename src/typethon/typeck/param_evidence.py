@@ -336,7 +336,7 @@ class Evidence:
         held = self.type_of(f.value)
         if isinstance(held, ClassT):
             method = self.cx.funcs.get(f"{held.name}.{f.attr}")
-            return None if method is None else method.returned
+            return None if method is None else NONE if method.generator else method.returned
         if held not in (STR, BYTES) or f.attr not in SHARED_METHODS:
             return None
         if f.attr in LISTED or f.attr in COUNTED:
@@ -355,7 +355,9 @@ class Evidence:
         if e.func.id in self.cx.classes and e.func.id not in self.cx.generic_classes:
             return ClassT(e.func.id)
         known = self.cx.funcs.get(e.func.id)
-        return RESULTS.get(e.func.id) if known is None else known.returned
+        if known is None:
+            return RESULTS.get(e.func.id)
+        return NONE if known.generator else known.returned
 
     def type_Subscript(self, e: ast.Subscript) -> Type | None:
         held = self.type_of(e.value)

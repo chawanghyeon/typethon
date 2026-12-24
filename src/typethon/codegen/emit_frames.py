@@ -4,7 +4,7 @@ from typethon.codegen import async_generators, coroutines, generators
 from typethon.codegen.c_names import c_function, ctype, mangle
 from typethon.codegen.emit_func import FuncEmitter, Literals
 from typethon.codegen.error_codes import raised_test
-from typethon.codegen.generators import DONE, drop_function, resume_prototype
+from typethon.codegen.generators import DONE, RETURNED, drop_function, resume_prototype
 from typethon.codegen.values import zero
 from typethon.middle.library import Libraries
 from typethon.middle.program import Program
@@ -61,10 +61,12 @@ class FrameEmitter(FuncEmitter):
         self.kept = kept_in_frame(body)
 
     def slot(self, local: int) -> str:
+        if self.heap and local == 0:
+            return "g->_0"
         return f"{generators.locals_of(self.heap)}{local}" if local in self.kept else super().slot(local)
 
     def held(self, framed: bool) -> list[str]:
-        first = int(isinstance(self.frame, IterT)) if framed else 1
+        first = int(self.heap) if framed else 1
         return [
             f"{self.local_type(i)} _{i}"
             for i, d in enumerate(self.body.locals)
@@ -120,23 +122,23 @@ class GeneratorEmitter(FrameEmitter):
 
     def run(self) -> str:
         t = self.iterator
-        body = [*self.passing(), *generators.dispatch(self.body, t.item), *self.blocks()]
+        body = [*self.passing(), *generators.dispatch(self.body, t), *self.blocks()]
         return "\n".join(
             [self.creation(), f"{resume_prototype(t)} {{", *body, "}", drop_function(t, self.owned(), self.heap)]
         )
 
-    def finished(self) -> str:
-        return f"{generators.release(self.heap)}g->state = {DONE}; return {zero(self.iterator.item)};"
+    def finished(self, state: int) -> str:
+        return f"{generators.release(self.heap)}g->state = {state}; return {zero(self.iterator.item)};"
 
     def terminator(self, term: Terminator) -> None:
         if isinstance(term, Yield):
             k = generators.yield_state(self.body, term)
             self.emit(f"TT_PARK(g) g->state = {k}; return {self.operand(term.value)};")
         elif isinstance(term, Return):
-            self.emit(self.finished())
+            self.emit(self.finished(DONE if self.iterator.result == NONE else RETURNED))
         elif isinstance(term, Resume):
             self.emit(self.iteration_raised())
-            self.emit(self.finished())
+            self.emit(self.finished(DONE))
         else:
             super().terminator(term)
 

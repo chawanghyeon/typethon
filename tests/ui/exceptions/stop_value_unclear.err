@@ -1,0 +1,22 @@
+error[invalid-generator]: `stop.value` is what one generator returned, and this `try` does not tell which one
+  --> stop_value_unclear.py:24:15
+   |
+24 |         print(stop.value)
+   |               ^^^^^^^^^^
+   = help: call `next(it)` in the `try`, with one variable that holds the generator
+
+error[invalid-generator]: `stop.value` may come from `first(next(it))`, which this `try` also runs
+  --> stop_value_unclear.py:32:15
+   |
+32 |         print(stop.value)
+   |               ^^^^^^^^^^
+   = help: move it out of the `try`, and leave `next(it)` there
+
+error[invalid-generator]: `stop.value` has no value, as `it` is `Iterator[int]`
+  --> stop_value_unclear.py:40:15
+   |
+40 |         print(stop.value)
+   |               ^^^^^^^^^^
+   = help: annotate the generator `Generator[T, None, R]` and end it with `return value`
+
+3 errors

@@ -17,7 +17,7 @@ from typethon.typeck.function_values import call_expression, local_call
 from typethon.typeck.generic_constructors import construct_generic, generic_called
 from typethon.typeck.instance_tests import callable_call, instance_call
 from typethon.typeck.instances import class_instance, require_concrete
-from typethon.typeck.iteration import iterated, next_item, throw_item, unlisted
+from typethon.typeck.iteration import ended_value, iterated, next_item, throw_item, unlisted
 from typethon.typeck.lineage import method_named
 from typethon.typeck.methods import frozenset_of, set_of, tuple_of
 from typethon.typeck.named_calls import call_named, named_value
@@ -120,6 +120,8 @@ def special_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
         return input_line(cx, e)
     if name == "$throw":
         return throw_item(cx, e)
+    if name in ("$returned", "$stopped"):
+        return ended_value(cx, e, name == "$stopped")
     return std_stream(cx, e)
 
 

@@ -321,7 +321,10 @@ def iterator_loop(b: BodyBuilder, s: ast.For) -> None:
         if len(targets) > 1 and of_any_length(t):
             b.drop_owned(item, span_of(s.target))
 
-    head = LoopHead(Copy(Place(more)), header)
+    def finish() -> None:
+        b.ended = ref
+
+    head = LoopHead(Copy(Place(more)), header, finish=finish)
     kept = [item, *owned, *([held] if held is not None else [])]
     owning_loop(b, s, partial(loop_body, b, s, head, enter), lambda: kept)
 

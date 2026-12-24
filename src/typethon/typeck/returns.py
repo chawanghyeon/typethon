@@ -1,4 +1,5 @@
 import ast
+from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
@@ -118,7 +119,7 @@ def first_yield(cx: FnCtxt, func: Func, value: ast.expr) -> None:
     if t == NONE:
         kind = "AsyncIterator" if isinstance(func.ret, AsyncIterT) else "Iterator"
         raise error_at(value, Code.INVALID_GENERATOR, f"`{func.name}` yields values; an `{kind}[None]` yields nothing")
-    func.ret = type(func.ret)(func.ret.func, t)
+    func.ret = replace(func.ret, item=t)
 
 
 def infer_lent(cx: FnCtxt, func: Func, value: ast.expr) -> None:
@@ -265,11 +266,11 @@ def stmt_Return(cx: FnCtxt, s: ast.Return) -> None:
 
 def returned_value(cx: FnCtxt, func: Func, s: ast.Return, value: ast.expr) -> None:
     ret = func.returned
-    if func.generator:
+    if func.generator and ret == NONE:
         raise error_at(
             value,
             Code.INVALID_GENERATOR,
-            f"generator `{func.name}` cannot return a value; a `for` loop never sees it",
+            f"generator `{func.name}` returns a value, and its annotation names none, as `Generator[T, None, R]` does",
             Fix("end it with a bare `return`", Applicability.SAFE, (replaced(s, "return"),)),
         )
     if ret == NONE:

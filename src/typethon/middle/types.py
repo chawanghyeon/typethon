@@ -206,6 +206,7 @@ class UnionT:
 class IterT:
     func: str
     item: "Type"
+    result: "Type" = Prim("None")
 
 
 @dataclass(frozen=True)
@@ -754,6 +755,8 @@ def shown_generic(t: SetT | IterT | FnT | ClosureT | BoxFnT | CoroT | TaskT) -> 
     if isinstance(t, CoroT | TaskT):
         head = "Coroutine[None, None, " if isinstance(t, CoroT) else "asyncio.Task["
         return f"{head}{show(t.result)}]"
+    if t.result != NONE:
+        return f"Generator[{show(t.item)}, None, {show(t.result)}]"
     return f"{'AsyncIterator' if isinstance(t, AsyncIterT) else 'Iterator'}[{show(t.item)}]"
 
 

@@ -165,6 +165,8 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.STR_LAST: "tt_str_last({0}, {1})",
     Intrinsic.NEXT: "tt_resume_{m}({0}, false)",
     Intrinsic.YIELDED: "(({0})->state > 0)",
+    Intrinsic.RETURNED: "(({0})->state = -1, ({0})->_0)",
+    Intrinsic.FINISHED: "(({0})->state == -2)",
     Intrinsic.LIST_SWAP: "tt_swap_{m}({0}, {1}, {2})",
     Intrinsic.ENCODE: "tt_str_encode({0}, {1}, {2}, {line})",
     Intrinsic.DECODE: "tt_bytes_decode({0}, {1}, {2}, {line})",

@@ -1,0 +1,47 @@
+error[invalid-type-form]: a generator here takes nothing through `send`
+ --> generator_sends.py:4:36
+  |
+4 | def echo(n: int) -> Generator[int, str, int]:
+  |                                    ^^^
+  = help: write `None` for what it is sent (unsafe fix)
+
+error[invalid-return-type]: `missing` can reach its end without returning a value
+  --> generator_sends.py:14:1
+   |
+14 | def missing(n: int) -> Generator[int, None, int]:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-return-type]: `bare` must return int
+  --> generator_sends.py:21:9
+   |
+21 |         return
+   |         ^^^^^^
+
+error[invalid-return-type]: `wrong` must return int, got str
+  --> generator_sends.py:27:5
+   |
+27 |     return "n"
+   |     ^^^^^^^^^^
+
+error[invalid-generator]: `send` of a generator is not supported; `for`, `next` and `yield from` read it
+  --> generator_sends.py:32:5
+   |
+32 |     it.send(None)
+   |     ^^^^^^^
+   = help: give the generator what it needs as a parameter
+
+error[invalid-generator]: `throw` of a generator is not supported; `for`, `next` and `yield from` read it
+  --> generator_sends.py:37:5
+   |
+37 |     it.throw(ValueError("x"))
+   |     ^^^^^^^^
+   = help: give the generator what it needs as a parameter
+
+error[invalid-generator]: a generator closes when its variable ends or is deleted
+  --> generator_sends.py:43:5
+   |
+43 |     it.close()
+   |     ^^^^^^^^^^
+   = help: write `del it` (unsafe fix)
+
+7 errors

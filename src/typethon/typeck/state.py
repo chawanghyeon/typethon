@@ -203,6 +203,7 @@ class FnCtxt:
     fresh_subscripts: set[ast.Subscript] = field(default_factory=set)
     destructures: dict[ast.Assign, Destructure] = field(default_factory=dict)
     for_loops: dict[ast.For, ForLoop] = field(default_factory=dict)
+    delegated: ast.expr | None = None
     wraps: dict[ast.expr, OptT | UnionT] = field(default_factory=dict)
     unwrapped: dict[ast.expr, Type] = field(default_factory=dict)
     absent: set[ast.expr] = field(default_factory=set)

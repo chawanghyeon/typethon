@@ -387,7 +387,10 @@ if __name__ == "__main__":
   (`pinned-iterator`).
 - `keys()`, `values()`, `items()`, `zip`, `enumerate`, `map` and `filter` are written where they are read: in a loop, a
   comprehension, or `list`, `sorted`, `sum` and their kin.
-- A generator takes no `send` and returns no value.
+- A generator annotated `Generator[T, None, R]` ends with `return value`. `x = yield from g()`, `return (yield from g())` and
+  `stop.value` of `except StopIteration as stop` read it. `x = yield from it` of a variable and `stop.value` give
+  `R | None`, as an iterator that has already ended gives None. `send`, `throw` and `x = yield v` are refused, and `del it`
+  closes a generator.
 - `next(x for x in xs if x > 2)` gives the first item, `next((...), None)` or another default where there is none, and
   `next(iter(xs))` the first of a value.
 - `it = iter(xs)` keeps an iterator in a variable, for `next(it)`, `next(it, d)` and `for x in it`. It borrows `xs`, so `xs`
@@ -608,6 +611,7 @@ if __name__ == "__main__":
 
 | what | CPython | typethon |
 |---|---|---|
+| `str(stop)`, `repr(stop)` and `stop.args` of the `StopIteration` of a generator that returned a value | show the value | are empty. Read `stop.value` |
 | an `int` result outside 64 bits | a larger number | `OverflowError: integer result does not fit in 64 bits`. A constant that large is `integer-overflow` |
 | `1.0 / 0.0`, `0.0 / 0.0` | `ZeroDivisionError` | `inf`, `nan` |
 | `math.sqrt(-1.0)`, `math.log(0.0)`, `math.exp(1000.0)` | `ValueError`, `OverflowError` | `nan`, `-inf`, `inf` |

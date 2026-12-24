@@ -107,6 +107,7 @@ def stmt_For(cx: FnCtxt, s: ast.For) -> None:
         keyed_loop(cx, s)
     else:
         check_loop(cx, s.body)
+    cx.delegated = cx.for_loops[s].source if s in cx.for_loops else None
     block(cx, s.orelse)
 
 

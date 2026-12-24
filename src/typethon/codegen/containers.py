@@ -42,7 +42,7 @@ def mentioned(t: Type) -> list[Type]:
         return [t.result, *t.parts]
     if isinstance(t, TaskT):
         return [t.result]
-    return [t.item] if isinstance(t, IterT) else contained(t)
+    return [t.item, t.result] if isinstance(t, IterT) else contained(t)
 
 
 @dataclass
