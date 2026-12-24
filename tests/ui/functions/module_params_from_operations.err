@@ -1,0 +1,148 @@
+error[missing-annotation]: parameter `level` needs a type annotation
+  --> module_params_from_operations.py:14:21
+   |
+14 |     def shift(self, level):
+   |                     ^^^^^
+   = help: write the type its body reads it as: `: int` (unsafe fix)
+
+error[missing-annotation]: parameter `node` needs a type annotation
+  --> module_params_from_operations.py:17:20
+   |
+17 |     def show(self, node, level):
+   |                    ^^^^
+   = help: write the type its body reads it as: `: Node` (unsafe fix)
+
+error[missing-annotation]: parameter `level` needs a type annotation
+  --> module_params_from_operations.py:17:26
+   |
+17 |     def show(self, node, level):
+   |                          ^^^^^
+   = help: write the type its body reads it as: `: int` (unsafe fix)
+
+error[missing-annotation]: parameter `value` needs a type annotation
+  --> module_params_from_operations.py:23:11
+   |
+23 | def clamp(value, low, high):
+   |           ^^^^^
+   = help: write the type its body reads it as: `: int` (unsafe fix)
+
+error[missing-annotation]: parameter `low` needs a type annotation
+  --> module_params_from_operations.py:23:18
+   |
+23 | def clamp(value, low, high):
+   |                  ^^^
+   = help: write the type its body reads it as: `: int` (unsafe fix)
+
+error[missing-annotation]: parameter `high` needs a type annotation
+  --> module_params_from_operations.py:23:23
+   |
+23 | def clamp(value, low, high):
+   |                       ^^^^
+   = help: write the type its body reads it as: `: int` (unsafe fix)
+
+error[missing-annotation]: parameter `red` needs a type annotation
+  --> module_params_from_operations.py:29:15
+   |
+29 | def luminance(red, green, blue):
+   |               ^^^
+   = help: write the type its body reads it as: `: float` (unsafe fix)
+
+error[missing-annotation]: parameter `green` needs a type annotation
+  --> module_params_from_operations.py:29:20
+   |
+29 | def luminance(red, green, blue):
+   |                    ^^^^^
+   = help: write the type its body reads it as: `: float` (unsafe fix)
+
+error[missing-annotation]: parameter `blue` needs a type annotation
+  --> module_params_from_operations.py:29:27
+   |
+29 | def luminance(red, green, blue):
+   |                           ^^^^
+   = help: write the type its body reads it as: `: float` (unsafe fix)
+
+error[missing-annotation]: parameter `parts` needs a type annotation
+  --> module_params_from_operations.py:33:12
+   |
+33 | def joined(parts, sep=None):
+   |            ^^^^^
+   = help: write the type its body reads it as: `: list[str]` (unsafe fix)
+
+error[missing-annotation]: parameter `sep` needs a type annotation
+  --> module_params_from_operations.py:33:19
+   |
+33 | def joined(parts, sep=None):
+   |                   ^^^
+   = help: write the type its body reads it as: `: str | None` (unsafe fix)
+
+error[missing-annotation]: parameter `sizes` needs a type annotation
+  --> module_params_from_operations.py:37:11
+   |
+37 | def total(sizes):
+   |           ^^^^^
+   = help: write the type its body reads it as: `: list[int]` (unsafe fix)
+
+error[missing-annotation]: parameter `letter` needs a type annotation
+  --> module_params_from_operations.py:44:14
+   |
+44 | def is_vowel(letter):
+   |              ^^^^^^
+   = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `out` needs a type annotation
+  --> module_params_from_operations.py:48:10
+   |
+48 | def dump(out, title):
+   |          ^^^
+   = help: write the type its body reads it as: `: TextIO` (unsafe fix)
+
+error[missing-annotation]: parameter `title` needs a type annotation
+  --> module_params_from_operations.py:48:15
+   |
+48 | def dump(out, title):
+   |               ^^^^^
+   = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `head` needs a type annotation
+  --> module_params_from_operations.py:52:12
+   |
+52 | def is_png(head):
+   |            ^^^^
+   = help: write the type its body reads it as: `: bytes` (unsafe fix)
+
+error[missing-annotation]: parameter `names` needs a type annotation
+  --> module_params_from_operations.py:56:10
+   |
+56 | def pick(names, at):
+   |          ^^^^^
+   = help: write its type after the name, as `names: TYPE`; the body uses it in `names[at + 1 :]`
+
+error[missing-annotation]: parameter `at` needs a type annotation
+  --> module_params_from_operations.py:56:17
+   |
+56 | def pick(names, at):
+   |                 ^^
+   = help: write the type its body reads it as: `: int` (unsafe fix)
+
+error[missing-annotation]: parameter `line` needs a type annotation
+  --> module_params_from_operations.py:60:11
+   |
+60 | def width(line, limit):
+   |           ^^^^
+   = help: write its type after the name, as `line: TYPE`; the body uses it in `line[:limit]`
+
+error[missing-annotation]: parameter `limit` needs a type annotation
+  --> module_params_from_operations.py:60:17
+   |
+60 | def width(line, limit):
+   |                 ^^^^^
+   = help: write the type its body reads it as: `: int` (unsafe fix)
+
+error[missing-annotation]: parameter `n` needs a type annotation
+  --> module_params_from_operations.py:64:15
+   |
+64 | def countdown(n):
+   |               ^
+   = help: write the type its body reads it as: `: int` (unsafe fix)
+
+21 errors

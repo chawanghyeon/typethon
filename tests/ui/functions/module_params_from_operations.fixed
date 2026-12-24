@@ -1,0 +1,68 @@
+from typethon import inout
+from typing import TextIO
+class Node:
+    def __init__(self, name: str) -> None:
+        self.name: str = name
+        self.children: list[Node] = []
+
+    def depth(self) -> int:
+        return 1 + max([child.depth() for child in self.children], default=0)
+
+
+class Printer:
+    def __init__(self, indent: int) -> None:
+        self.indent: int = indent
+
+    def shift(self, level: int) -> str:
+        return " " * (self.indent * level)
+
+    def show(self, node: Node, level: int) -> None:
+        print(self.shift(level) + node.name)
+        for child in node.children:
+            self.show(child, level + 1)
+
+
+def clamp(value: int, low: int, high: int) -> int:
+    if value < 0:
+        return low + 0
+    return high if value > 100 else value
+
+
+def luminance(red: float, green: float, blue: float) -> float:
+    return 0.30 * red + 0.59 * green + 0.11 * blue
+
+
+def joined(parts: list[str], sep: str | None = None) -> str:
+    return (sep or ", ").join(parts)
+
+
+def total(sizes: list[int]) -> int:
+    found = 0
+    for size in sizes:
+        found += size
+    return found
+
+
+def is_vowel(letter: str) -> bool:
+    return letter in "aeiou"
+
+
+def dump(out: inout[TextIO], title: str) -> None:
+    out.write(title + "\n")
+
+
+def is_png(head: bytes) -> bool:
+    return head.startswith(b"PNG")
+
+
+def pick(names, at: int):
+    return names[at + 1 :]
+
+
+def width(line, limit: int):
+    return line[:limit]
+
+
+def countdown(n: int) -> None:
+    if n > 0:
+        countdown(n - 1)

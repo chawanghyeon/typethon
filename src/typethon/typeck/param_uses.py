@@ -3,9 +3,9 @@ import ast
 from typethon.diagnostics.errors import Fix, help_only, span_of
 from typethon.middle.contracts import nameable, type_advice
 from typethon.middle.program import FIELD_LOCAL, INIT, Func, Param, ParamKind
-from typethon.middle.types import NONE, PRIMS, STR, EnumT, FnT, RefinedT, TupleT, Type
+from typethon.middle.types import STR, FnT, RefinedT, Type
 from typethon.syntax.astutil import tree_text
-from typethon.syntax.expressions import access_path, dotted_name, is_not, named
+from typethon.syntax.expressions import access_path, dotted_name, named
 from typethon.syntax.names import free_name
 from typethon.syntax.rebinding import outside_texts, start
 from typethon.syntax.scopes import bound_names, names_module, own_parameters
@@ -16,22 +16,7 @@ from typethon.typeck.state import FnCtxt
 
 SHOWN = 60
 TEXT_ONLY = {("open", 1), ("open", 2), ("int", 2)}
-TEXT_METHODS = set(dir(str)) - set(dir(bytes)) - set(dir(list))
-SHARED_METHODS = set(dir(str)) - set(dir(list)) - set(dir(dict))
 Handed = list[tuple[ast.expr, Type]]
-
-
-def literal_type(cx: FnCtxt, value: ast.expr | None) -> Type | None:
-    if isinstance(value, ast.Constant):
-        return NONE if value.value is None else PRIMS.get(type(value.value).__name__)
-    if isinstance(value, ast.UnaryOp):
-        return None if is_not(value) else literal_type(cx, value.operand)
-    if isinstance(value, ast.Attribute) and named(value.value, cx.enums):
-        return EnumT(value.value.id)
-    if not isinstance(value, ast.Tuple) or not value.elts:
-        return None
-    parts = [t for t in (literal_type(cx, part) for part in value.elts) if t is not None and t != NONE]
-    return TupleT(tuple(parts)) if len(parts) == len(value.elts) else None
 
 
 def receiver_of(func: Func) -> str:
@@ -119,29 +104,6 @@ def type_from_uses(cx: FnCtxt, func: Func, name: str) -> Type | None:
     given = [(a, t) for a, t in [*calls, *stored(cx, func)] if named(a, (name,)) and cx.bindings.key(a) == name]
     found = [t for _, t in given if usable(t)]
     return found[0] if found and all(t == found[0] for t in found) else None
-
-
-def is_text(e: ast.AST) -> bool:
-    return isinstance(e, ast.Constant) and isinstance(e.value, str)
-
-
-def used_as_text(n: ast.AST, name: str, methods: set[str]) -> bool:
-    if isinstance(n, ast.Compare):
-        others = n.comparators[0]
-        parts = others.elts if isinstance(others, ast.Tuple) else [others]
-        return named(n.left, (name,)) and bool(parts) and all(map(is_text, parts))
-    if not isinstance(n, ast.Call) or not isinstance(n.func, ast.Attribute) or not named(n.func.value, (name,)):
-        return False
-    called = n.func.attr
-    alone = called in TEXT_METHODS or (called in SHARED_METHODS and any(map(is_text, n.args)))
-    return alone and called not in methods
-
-
-def type_from_operations(cx: FnCtxt, func: Func, name: str) -> Type | None:
-    methods = {f.node.name for f in cx.funcs.values() if f.owner is not None}
-    nodes = list(walk(func.node))
-    stored = any(named(n, (name,)) and isinstance(n.ctx, ast.Store) for n in nodes)
-    return STR if not stored and any(used_as_text(n, name, methods) for n in nodes) else None
 
 
 def operation(source: str, parent: ast.AST | None, around: ast.AST | None, use: ast.Name) -> str:

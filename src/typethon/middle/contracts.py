@@ -35,6 +35,7 @@ MODULE_OF = {
     "Any": "typing",
     "Literal": "typing",
     "NoReturn": "typing",
+    "TextIO": "typing",
     "Callable": "collections.abc",
     "Iterator": "collections.abc",
     "AsyncIterator": "collections.abc",

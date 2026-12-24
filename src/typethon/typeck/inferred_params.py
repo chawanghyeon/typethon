@@ -30,7 +30,8 @@ from typethon.syntax.walk import children, walk
 from typethon.typeck.lineage import PENDING, common_base, lineage, pending, unresolved, written_class
 from typethon.typeck.never_returns import returning
 from typethon.typeck.open_types import several
-from typethon.typeck.param_uses import literal_type, note_passed, type_from_operations, type_from_uses, written_by_hand
+from typethon.typeck.param_evidence import literal_type, type_from_operations
+from typethon.typeck.param_uses import note_passed, type_from_uses, written_by_hand
 from typethon.typeck.state import FnCtxt
 from typethon.validate.function_rules import gives_none
 
@@ -246,10 +247,10 @@ def overriding_types(cx: FnCtxt, func: Func, arg: ast.arg) -> list[Type]:
 
 
 def from_operations(cx: FnCtxt, func: Func, arg: ast.arg, optional: bool) -> Fix:
-    t = type_from_operations(cx, func, arg.arg)
-    if t is None:
+    t = type_from_operations(cx, func, next(p for p in func.params if p.name == arg.arg))
+    if t is None or not nameable(t):
         return written_by_hand(cx, func, arg, optional)
-    text = show(OptT(t) if optional else t)
+    text = in_signature(cx.errors, func, OptT(t) if optional else t)
     found = type_fix(cx.errors, param_edit(func, arg, text), "the type its body reads it as")
     return replace(found, applicability=Applicability.UNSAFE)
 
@@ -265,7 +266,7 @@ def param_fix(cx: FnCtxt, func: Func, arg: ast.arg) -> Fix:
     if len(held) > 1:
         return several(cx, held, "its calls pass")
     t = held[0] if held else type_from_uses(cx, func, arg.arg)
-    if t is None and arg not in (func.node.args.vararg, func.node.args.kwarg):
+    if t is None:
         return from_operations(cx, func, arg, NONE in passed)
     if t is None or (NONE in passed and isinstance(t, FnT)):
         return written_by_hand(cx, func, arg, NONE in passed)

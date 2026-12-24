@@ -72,7 +72,7 @@ error[missing-annotation]: parameter `n` needs a type annotation
    |
 36 | def countdown(n):
    |               ^
-   = help: write its type after the name, as `n: TYPE`; the body uses it in `n > 0`
+   = help: write the type its body reads it as: `: int` (unsafe fix)
 
 error[missing-annotation]: parameter `code` needs a type annotation
   --> missing_types.py:42:10

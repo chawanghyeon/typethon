@@ -4,15 +4,17 @@ from collections.abc import Mapping
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, already_named, error_at, help_only
 from typethon.middle.program import INIT, UNKNOWN, Class, Func, Var, shown_name
-from typethon.middle.types import PRIMS, Kind, Type
+from typethon.middle.types import NONE, PRIMS, CoroT, IterT, Kind, Type
 from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import called_name
+from typethon.syntax.expressions import is_none
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import GENERICS
 from typethon.typeck.renames import free_of_definition, free_of_taken
 from typethon.typeck.state import FnCtxt
 from typethon.validate.builtin_names import BUILTINS
+from typethon.validate.function_rules import values_returned
 from typethon.validate.imports import CORE_MODULES, IMPORTED_NAMES
 
 RESERVED = BUILTINS | set(PRIMS) | set(GENERICS) | (set(IMPORTED_NAMES) - {"field"}) | set(CORE_MODULES)
@@ -126,6 +128,9 @@ def require_settled(cx: FnCtxt, func: Func, at: ast.AST) -> None:
         return
     if func.node in cx.errors.broken:
         raise CompileError()
+    if type(func.ret) is not IterT and all(map(is_none, values_returned(func.node))):
+        func.ret = CoroT(func.ret.func, NONE) if isinstance(func.ret, CoroT) else NONE
+        return
     message = UNSETTLED.format(name=shown_name(func.name))
     raise error_at(at, Code.MISSING_ANNOTATION, message, help_only(UNSETTLED_FIX))
 

@@ -17,7 +17,7 @@ error[missing-annotation]: parameter `left` needs a type annotation
    |
 12 | def computed(left, right=None) -> int:
    |              ^^^^
-   = help: write its type after the name, as `left: TYPE`; the body uses it in `left + 1`
+   = help: write the type its body reads it as: `: int` (unsafe fix)
 
 error[missing-annotation]: parameter `right` needs a type annotation
   --> param_type_by_hand.py:12:20
