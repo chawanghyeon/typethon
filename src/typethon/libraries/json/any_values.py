@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from dataclasses import replace
 from functools import partial
 
 from typethon.codegen.c_names import ctype, mangle
@@ -13,6 +14,7 @@ from typethon.middle.types import (
     INT,
     JSONV,
     KEEP_ANY,
+    LOOSEN_ANY,
     NONE,
     OPEN_ANY,
     STR,
@@ -238,6 +240,21 @@ def kept(call: DerivedCall) -> CText:
     )
 
 
+def with_any_items(call: DerivedCall) -> CText:
+    given, target = call.types[0], call.result
+    into = to_any(False, replace(call, args=["v"], result=JSONV))
+    back = read("to", from_any, replace(call, types=[JSONV], args=["&any"]))
+    param = passed(given, "v")[0]
+    name = f"tt_any_items_{mangle(given)}_{mangle(target)}"
+    body = (
+        f"{ctype(JSONV)} any = {into.call}; if (tt_unwinding) return {zero(target)}; "
+        f"{ctype(target)} r = {back.call}; tt_drop_{mangle(JSONV)}(&any); return r;"
+    )
+    text = f"static {ctype(target)} {name}({param}, int line) {{ {body} }}"
+    asks = (*into.asks, *back.asks)
+    return CText(f"{name}({call.args[0]}, {call.line})", (*into.definitions, *back.definitions, text), asks=asks)
+
+
 def dumps(call: DerivedCall) -> CText:
     t = call.types[0]
     asks = (JsonUse(written=(t,), dumped=(t,)),)
@@ -257,4 +274,5 @@ CONVERSIONS = {
     FROM_ANY: partial(read, "to", from_any),
     OPEN_ANY: partial(read, "open", opened),
     KEEP_ANY: kept,
+    LOOSEN_ANY: with_any_items,
 }

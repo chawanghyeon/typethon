@@ -43,6 +43,7 @@ from typethon.syntax.calls import empty_set
 from typethon.syntax.expressions import bool_literal, impure, is_none
 from typethon.syntax.new_nodes import called
 from typethon.typeck.annotations import signed_literal
+from typethon.typeck.any_lending import holds_any, read_as_lent
 from typethon.typeck.any_values import type_test
 from typethon.typeck.arguments import read_again
 from typethon.typeck.conditions import unnarrowed
@@ -307,7 +308,7 @@ def combined_type(cx: FnCtxt, op: ast.operator, left: Type, right: Type, node: a
         raise error_at(node, Code.UNSUPPORTED_OPERATOR, message, operand_first(cx, op, node, left, right))
     left = same_type(left, right, COMBINED, node, message)
     if isinstance(left, ListT) and isinstance(op, ast.Add):
-        return left if node in cx.only_read else copied_items(left, node, operation(node, "+"))
+        return joined_lists(cx, left, node)
     if isinstance(left, SetT | DictT) and type(op) in (SET_OPERATORS if isinstance(left, SetT) else (ast.BitOr,)):
         return left if isinstance(left, SetT) else merged_dicts(cx, left, node)
     if left in NUMBERS and gives_float(op, node):
@@ -323,9 +324,24 @@ def combined_type(cx: FnCtxt, op: ast.operator, left: Type, right: Type, node: a
     )
 
 
+def lend_operands(cx: FnCtxt, t: Type, node: ast.BinOp) -> None:
+    node.left = read_as_lent(cx, node.left, t, Mode.READ)
+    node.right = read_as_lent(cx, node.right, t, Mode.READ)
+
+
+def joined_lists(cx: FnCtxt, t: ListT, node: ast.AST) -> Type:
+    if node in cx.only_read:
+        return t
+    if not holds_any(t) or not isinstance(node, ast.BinOp):
+        return copied_items(t, node, operation(node, "+"))
+    lend_operands(cx, t, node)
+    return t
+
+
 def merged_dicts(cx: FnCtxt, t: DictT, node: ast.AST) -> Type:
     operands: list[ast.expr] = []
     if isinstance(node, ast.BinOp):
+        lend_operands(cx, t, node)
         operands = [node.left, node.right]
     elif isinstance(node, ast.AugAssign):
         operands = [node.value]

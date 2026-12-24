@@ -1,13 +1,20 @@
 import ast
 from dataclasses import replace
 
-from typethon.diagnostics.errors import Applicability, Fix, help_only, span_of, top_of, written_after
-from typethon.middle.types import TupleT, Type, VarTupleT, show
+from typethon.diagnostics.errors import Applicability, Fix, help_only, replaced, span_of, top_of, written_after
+from typethon.middle.contracts import type_fix
+from typethon.middle.types import ClassT, DictT, ListT, SetT, TupleT, Type, VarTupleT, members_of, present, show
 from typethon.syntax.astutil import source_text
+from typethon.syntax.calls import empty_table
+from typethon.syntax.rebinding import function_path, start
+from typethon.syntax.typed_before import assigned_once
 from typethon.syntax.walk import walk
+from typethon.typeck.lineage import library_type
 from typethon.typeck.state import FnCtxt
 
 RECORD = "a `tuple[A, B]` is a record, read by a literal index; keep its items in a list"
+
+DISPLAYED = (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp, ast.SetComp)
 
 
 def written_tuple(tree: ast.Module, name: str) -> tuple[ast.Name, bool] | None:
@@ -35,3 +42,52 @@ def as_table(cx: FnCtxt, e: ast.expr, t: Type) -> Fix | None:
     placed = replace(edit, span=replace(edit.span, file=file))
     imports = (("typing", "ClassVar"),) if shared else ()
     return Fix(f"annotate `{name}: {written}`, a tuple of any length", Applicability.SAFE, (placed,), imports)
+
+
+def written_display(function: ast.AST, name: str) -> ast.Name | None:
+    target = assigned_once(function, name)
+    made = next((s.value for s in walk(function) if isinstance(s, ast.Assign) and s.targets[0] is target), None)
+    return target if made is not None and (isinstance(made, DISPLAYED) or empty_table(made)) else None
+
+
+def declared_as(cx: FnCtxt, e: ast.expr, got: Type, wanted: Type) -> Fix | None:
+    slot = present(wanted)
+    alike = [m for m in ([] if slot is None else members_of(slot)) if type(m) is type(got)]
+    if not isinstance(e, ast.Name) or not isinstance(got, ListT | DictT | SetT) or not alike:
+        return None
+    path = function_path(ast.parse(cx.errors.text_at(e)), start(e))
+    target = written_display(path[0].parent, e.id) if path else None
+    if target is None:
+        return None
+    edit = written_after(target, f": {cx.errors.show(show(alike[0]))}")
+    placed = replace(edit, span=replace(edit.span, file=span_of(e).file))
+    return type_fix(cx.errors, placed, f"the type of `{e.id}` where it is made")
+
+
+def written_with(cx: FnCtxt, value: ast.expr) -> ast.AnnAssign | None:
+    given = [s for s in walk(ast.parse(cx.errors.text_at(value))) if isinstance(s, ast.AnnAssign)]
+    return next((s for s in given if s.value is not None and start(s.value) == start(value)), None)
+
+
+def annotated_as(cx: FnCtxt, value: ast.expr, written: str | None = None) -> Fix | None:
+    held = written_with(cx, value)
+    if held is None:
+        return None
+    place = held.annotation
+    if written is None:
+        if not isinstance(place, ast.Subscript) or not isinstance(held.value, ast.Call):
+            return None
+        place, written = place.value, source_text(held.value.func)
+    edit = replaced(place, written)
+    placed = replace(edit, span=replace(edit.span, file=span_of(value).file))
+    return Fix(f"annotate it with the class it is made of, `{written}`", Applicability.SAFE, (placed,))
+
+
+def as_builtin(cx: FnCtxt, e: ast.expr, got: Type, wanted: Type) -> Fix | None:
+    slot = present(wanted)
+    if not isinstance(got, ClassT) or not library_type(cx, got) or type(slot) not in (DictT, ListT):
+        return None
+    if (f"{got.name}.items" in cx.funcs) is not isinstance(slot, DictT):
+        return None
+    text = f"{'dict' if isinstance(slot, DictT) else 'list'}({source_text(e)})"
+    return Fix(f"copy its items out: `{text}`", Applicability.UNSAFE, (replaced(e, text),))

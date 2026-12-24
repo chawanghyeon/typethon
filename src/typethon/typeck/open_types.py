@@ -14,6 +14,7 @@ from typethon.middle.types import (
     JSON_VALUE,
     JSONV,
     NONE,
+    STR,
     ClassT,
     DictT,
     ListT,
@@ -83,6 +84,13 @@ def starts_partial(cx: FnCtxt, target: ast.Name, value: ast.expr, var: Var | Non
     return True
 
 
+def started_as_json(cx: FnCtxt, name: str, literal: ast.expr) -> Fix | None:
+    written = {ast.List: ListT(JSONV), ast.Dict: DictT(STR, JSONV)}.get(type(literal))
+    if written is None:
+        return None
+    return type_fix(cx.errors, written_after(cx.partial[name][0], f": {show(written)}"), "the type where it is made")
+
+
 def fill_by_assignment(cx: FnCtxt, target: ast.Name, value: ast.expr) -> None:
     name = cx.bindings.key(target)
     literal = cx.partial[name][1]
@@ -92,6 +100,7 @@ def fill_by_assignment(cx: FnCtxt, target: ast.Name, value: ast.expr) -> None:
             value,
             Code.INVALID_ASSIGNMENT,
             f"`{target.id}` started as `{source_text(literal)}`, so it cannot hold {show(t)}",
+            started_as_json(cx, name, literal) if t == JSONV else None,
         )
     fill(cx, name, t)
     cx.types[target] = t

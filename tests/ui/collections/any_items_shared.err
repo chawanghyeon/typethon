@@ -1,0 +1,15 @@
+error[shared-reference]: CPython shares the items of `v` with the copy made of it on line 9, so this change would show in both
+  --> any_items_shared.py:10:5
+   |
+10 |     d["a"]["b"] = 2
+   |     ^^^^^^
+   = help: copy the items there with `copy.deepcopy(v)`, or make this change first
+
+error[shared-reference]: CPython shares the items of `d` with the copy made of it on line 17, so this change would show in both
+  --> any_items_shared.py:19:5
+   |
+19 |     d["k"]["m"] = 1
+   |     ^^^^^^
+   = help: copy the items there with `copy.deepcopy(d)`, or make this change first
+
+2 errors

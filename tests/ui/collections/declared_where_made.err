@@ -1,0 +1,36 @@
+error[invalid-assignment]: `payload` started as `{}`, so it cannot hold Any
+  --> declared_where_made.py:24:19
+   |
+24 |         payload = json.loads(text)
+   |                   ^^^^^^^^^^^^^^^^
+   = help: write the type where it is made: `: dict[str, Any]` (safe fix)
+
+error[invalid-assignment]: `found` started as `[]`, so it cannot hold Any
+  --> declared_where_made.py:31:17
+   |
+31 |         found = json.loads(text)
+   |                 ^^^^^^^^^^^^^^^^
+   = help: write the type where it is made: `: list[Any]` (safe fix)
+
+error[invalid-argument-type]: argument 1 of `change` must be dict[str, Any], got dict[str, str]
+  --> declared_where_made.py:37:12
+   |
+37 |     change(d)
+   |            ^
+   = help: write the type of `d` where it is made: `: dict[str, Any]` (safe fix)
+
+error[invalid-argument-type]: argument 1 of `send` must be list[File | str] | None, got list[str]
+  --> declared_where_made.py:40:16
+   |
+40 |     print(send(files))
+   |                ^^^^^
+   = help: write the type of `files` where it is made: `: list[File | str]` (safe fix)
+
+error[invalid-argument-type]: argument 1 of `send` must be list[File | str] | None, got list[str]
+  --> declared_where_made.py:44:16
+   |
+44 |     print(send(more), load(None), load("{}"), rows("[1]"))
+   |                ^^^^
+   = help: write the type of `more` where it is made: `: list[File | str]` (safe fix)
+
+5 errors

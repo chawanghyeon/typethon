@@ -16,6 +16,8 @@ from typethon.syntax.walk import Transformer, copied, walk
 ANY = "typing.Any"
 CALLED = {
     "$json_entries",
+    "$json_lent_rows",
+    "$json_lent_table",
     "$json_table",
     *(f"JsonValue.{name}" for name in ("alias", "is_kind", "is_null", "kind", "own_copy")),
 }
@@ -360,6 +362,14 @@ def ttw__json_entries(value: JsonValue) -> dict[str, JsonValue]:
         raise TypeError(f"'{value.kind()}' object is not a mapping")
     count = ttw__native_json_size(value.tree)
     return {ttw__native_json_key(value.tree, i): ttw__json_kid(value, i) for i in range(count)}
+
+
+def ttw__json_lent_table(table: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    return {key: item.alias() for key, item in table.items()}
+
+
+def ttw__json_lent_rows(rows: list[JsonValue]) -> list[JsonValue]:
+    return [item.alias() for item in rows]
 
 
 def ttw__json_table(value: JsonValue) -> dict[str, JsonValue]:

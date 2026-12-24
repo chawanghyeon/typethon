@@ -173,7 +173,7 @@ def new_value(cx: FnCtxt, target: ast.Name, value: ast.expr, var: Var | None, an
     expected = annot or (var.type if var else None)
     t = given_value(cx, target, value, expected) if annot is None else stored_value(cx, lendable(cx, value), expected)
     if expected is not None and t != expected:
-        raise rebinding(cx, target, value, t, expected) if annot is None else misdeclared(target, value, t, annot)
+        raise rebinding(cx, target, value, t, expected) if annot is None else misdeclared(cx, target, value, t, annot)
     if var is not None and var.kind is Kind.READ and not immutable(var.type):
         raise reassigned(cx, target, var.type)
     return expected or t

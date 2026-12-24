@@ -1,0 +1,29 @@
+error[invalid-generic]: no argument says what `K` of `defaultdict` is
+ --> annotated_with_its_class.py:6:43
+  |
+6 |         self.rows: dict[str, list[int]] = defaultdict(list)
+  |                                           ^^^^^^^^^^^^^^^^^
+  = help: annotate it with the class it is made of, `defaultdict` (safe fix)
+
+error[invalid-generic]: no argument says what `K` of `defaultdict` is
+  --> annotated_with_its_class.py:10:35
+   |
+10 |     found: dict[int, list[str]] = defaultdict(list)
+   |                                   ^^^^^^^^^^^^^^^^^
+   = help: annotate it with the class it is made of, `defaultdict` (safe fix)
+
+error[invalid-generic]: no argument says what `K` of `defaultdict` is
+  --> annotated_with_its_class.py:17:28
+   |
+17 |     seen: dict[str, int] = defaultdict(int)
+   |                            ^^^^^^^^^^^^^^^^
+   = help: annotate it with the class it is made of, `defaultdict` (safe fix)
+
+error[invalid-assignment]: cannot assign deque[int] to `queue` of type list[int]
+  --> annotated_with_its_class.py:32:24
+   |
+32 |     queue: list[int] = deque([1])
+   |                        ^^^^^^^^^^
+   = help: annotate it with the class it is made of, `deque[int]` (safe fix)
+
+4 errors

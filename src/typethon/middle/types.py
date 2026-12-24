@@ -303,7 +303,7 @@ PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR, "bytes": BYTES}
 JSON_VALUE = "JsonValue"
 WIDENED, NUMBER, REBASED = "$widened", "$number", "$rebased"
 TO_ANY, TO_ANY_OBJECTS, FROM_ANY = "$to_any", "$to_any_objects", "$from_any"
-OPEN_ANY, KEEP_ANY = "$open_any", "$keep_any"
+OPEN_ANY, KEEP_ANY, LOOSEN_ANY = "$open_any", "$keep_any", "$loosen_any"
 CHANGED_KIND = "the value was given another type after an earlier test ruled that type out"
 JSON_TWIN = PythonTwin(
     "typing",
@@ -477,6 +477,11 @@ def holds_views(t: Type) -> bool:
     if isinstance(t, DictT):
         return lendable_type(t.value)
     return type(t) is TupleT and any(map(holds_views, t.elems))
+
+
+def alike_parts(a: Type, b: Type) -> list[tuple[Type, Type]] | None:
+    first, second = components(a), components(b)
+    return list(zip(first, second, strict=True)) if type(a) is type(b) and len(first) == len(second) else None
 
 
 def shared_items(t: Type) -> list[Type]:

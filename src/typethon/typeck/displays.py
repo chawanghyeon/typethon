@@ -36,6 +36,8 @@ from typethon.syntax.new_nodes import called, called_method, loaded, store_name
 from typethon.syntax.scopes import Comprehension
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import converted_fix
+from typethon.typeck.any_lending import holds_any, read_as_lent
+from typethon.typeck.any_paths import looped_any
 from typethon.typeck.assignments import lendable_part
 from typethon.typeck.blocks import block
 from typethon.typeck.conditions import each_branch
@@ -45,7 +47,7 @@ from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import base_type
 from typethon.typeck.narrowing import is_opened
 from typethon.typeck.open_types import item_value
-from typethon.typeck.places import is_variable_place
+from typethon.typeck.places import is_variable_place, variable_place
 from typethon.typeck.reductions import reduced_item
 from typethon.typeck.returns import lent_value
 from typethon.typeck.state import FnCtxt
@@ -83,7 +85,20 @@ def comprehension_loop(e: Comprehension, name: str, mode: Gather) -> ast.For:
     return outermost
 
 
+def listed_whole(cx: FnCtxt, e: ast.ListComp) -> ast.expr | None:
+    made = cx.taken.get(e.elt.id) if isinstance(e.elt, ast.Name) else None
+    if made is None or made.how is not Taking.LISTS or len(e.generators) > 1 or e.generators[0].ifs:
+        return None
+    given = e.generators[0].iter
+    known = is_place(given) and not named(given, cx.enums)
+    return given if known and holds_any(variable_place(cx, given)) else None
+
+
 def infer_ListComp(cx: FnCtxt, e: ast.ListComp, expected: Type | None, use: Mode) -> Type:
+    whole = listed_whole(cx, e)
+    if whole is not None:
+        name = f"$c{cx.fresh()}"
+        return gathered(cx, e, (name, Steps([Collect(name, whole, Gather.POUR, e)], e), Gather.LIST), None)
     return comprehension(cx, e, expected.elem if isinstance(expected, ListT) else None, Gather.LIST)
 
 
@@ -278,6 +293,7 @@ def pour(cx: FnCtxt, s: Collect) -> None:
         cx.enter.expr(cx, s.value, prior if merge else ListT(prior), Mode.OWN)
         return
     cx.collected[s.target] = elem
+    s.value = read_as_lent(cx, s.value, t)
     lent = not shared_items(t) or is_variable_place(cx, s.value)
     cx.uses[s.value] = Mode.READ if lent else Mode.OWN
     if lent:
@@ -322,7 +338,9 @@ def collected_item(cx: FnCtxt, s: Collect, prior: Type | None) -> Type:
 
 def lent_item(cx: FnCtxt, s: Collect, value: ast.expr) -> Type | None:
     parts = leaves(value)
-    if not all(p in cx.lending and lendable_part(cx, p) and not is_opened(cx, p) for p in parts):
+    if any(looped_any(cx, p) for p in parts) or not all(
+        p in cx.lending and lendable_part(cx, p) and not is_opened(cx, p) for p in parts
+    ):
         return None
     if any(dies_with_item(cx, s, p) for p in parts):
         return copied_out(cx, s, value)

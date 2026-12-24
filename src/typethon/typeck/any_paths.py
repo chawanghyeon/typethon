@@ -1,7 +1,7 @@
 import ast
 
 from typethon.middle.program import Rewrite
-from typethon.middle.types import JSON_VALUE, JSONV, ListT, Mode, OptT, Type, json_shaped, present
+from typethon.middle.types import JSON_VALUE, JSONV, Kind, ListT, Mode, OptT, Type, json_shaped, present
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import method_call
 from typethon.syntax.expressions import is_place
@@ -12,6 +12,7 @@ from typethon.typeck.lineage import record_names
 from typethon.typeck.method_calls import base_type, operator_call
 from typethon.typeck.places import variable_place
 from typethon.typeck.state import FnCtxt
+from typethon.typeck.variables import named_variable
 
 Path = list[str | None]
 WITHIN, OWN = "within_", "any_"
@@ -97,7 +98,7 @@ def any_owned(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode
     if t == OptT(JSONV) and use is not Mode.INOUT and e not in cx.hinted and wants_json(cx, expected):
         call = called(GIVEN, [read_again(cx, e)], e)
         cx.enter.expr(cx, call, None, Mode.READ)
-    elif t == JSONV and use is Mode.OWN and (method := taken_by(cx, e)) is not None:
+    elif t == JSONV and use is Mode.OWN and (method := taken_by(cx, e, expected)) is not None:
         again = read_again(cx, e)
         cx.enter.expr(cx, again, None, Mode.READ)
         call, _ = operator_call(cx, e, method, [again], JSONV)
@@ -108,8 +109,16 @@ def any_owned(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode
     return JSONV
 
 
-def taken_by(cx: FnCtxt, e: ast.expr) -> str | None:
+def looped_any(cx: FnCtxt, e: ast.expr) -> bool:
+    var = named_variable(cx, e)
+    return var is not None and var.kind is Kind.LOOP and var.type == JSONV
+
+
+def taken_by(cx: FnCtxt, e: ast.expr, expected: Type | None) -> str | None:
     if stands_in_place(cx, e):
+        return "alias"
+    if expected in (None, JSONV) and looped_any(cx, e):
+        cx.any_copied.append((e, False))
         return "alias"
     return "own_copy" if isinstance(e, ast.Subscript) and not steps_of(e) else None
 

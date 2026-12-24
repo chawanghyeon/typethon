@@ -181,7 +181,8 @@ error[moved-value]: `xs` is used after it was moved
 An expression that would put one inner list or object in two places is refused as `shared-reference`: `[[0]] * 3`,
 `rows.copy()` and `list(rows)` of a list of lists, `xs + ys`, `[*xs]` and slices of such lists, and `a = b = []`. Write
 `[[0] for _ in range(3)]`, or `copy.deepcopy(rows)` with `import copy`. `copy.deepcopy(rows[1:3])` copies the slice
-alone. A slice of a list that a call has just made, as `load()[:3]`, moves its items, because no other list holds them.
+alone. A slice of a list that a call has just made, as `load()[:3]`, moves its items, because no other list holds them,
+and so does `return dict(found)` or `return list(found)` of a local variable, which ends there.
 
 A new list of items that belong to someone else, such as `[u for u in users if u.active]`, borrows them:
 
@@ -482,6 +483,11 @@ if __name__ == "__main__":
   `shared-reference`. Change it where it is stored, `x["a"]["b"] = v`, and in a loop by position, `x["rows"][i]["b"] = v`.
 - `tags: list[str] = x["tags"]` is a copy, which CPython shares. Changing it afterwards is `shared-reference`, and the
   fix writes `copy.deepcopy(x["tags"])`. Store a changed list back: `x["tags"] = tags`.
+- `dict(d)`, `{**d}`, `d.copy()`, `list(xs)`, `xs[:3]`, `xs + ys` and `out.append(v)` of a loop variable copy a
+  `dict[str, Any]` or `list[Any]` one level deep, as CPython does. Changing what lies inside an item afterwards, as
+  `d["a"]["b"] = 1`, is `shared-reference`, or a `TypeError` when it is changed through the copy.
+- A `dict[str, str]` or `list[int]` goes where a `dict[str, Any]` or `list[Any]` is read or kept, as a copy. Where the
+  function changes its argument, the fix declares the variable `dict[str, Any]` from the start.
 - An object put into an `Any` is held as its JSON. It can be returned or written, and not read.
 - `object` is not a type here. Write the union, the class or the type variable the value has.
 

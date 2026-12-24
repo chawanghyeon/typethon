@@ -3,7 +3,7 @@ from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
-from typethon.middle.program import Func, shown_name
+from typethon.middle.program import Func, Rewrite, shown_name
 from typethon.middle.types import (
     BOOL,
     FALSE,
@@ -13,6 +13,7 @@ from typethon.middle.types import (
     DictT,
     IterT,
     Kind,
+    ListT,
     Mode,
     OptT,
     TupleT,
@@ -23,19 +24,22 @@ from typethon.middle.types import (
     immutable,
     members_of,
     present,
+    shared_items,
     show,
 )
-from typethon.syntax.astutil import placed, source_text
-from typethon.syntax.expressions import bool_literal, is_none, leaves
+from typethon.syntax.astutil import placed, source_text, stands_for
+from typethon.syntax.expressions import bool_literal, is_none, leaves, named
 from typethon.syntax.flow import may_fall_off
 from typethon.syntax.walk import own_nodes
 from typethon.typeck.annotations import converted_fix, merged_literals, union_type
 from typethon.typeck.choices import Again
 from typethon.typeck.conditions import each_branch
 from typethon.typeck.instance_tests import read_as
+from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.never_returns import refuse_return, result_without_value, returning
-from typethon.typeck.places import gathers_lent, holds_none, is_variable_place, lends
+from typethon.typeck.places import gathers_lent, holds_none, is_variable_place, lends, variable_place
 from typethon.typeck.state import FnCtxt
+from typethon.typeck.tables import as_builtin, declared_as
 from typethon.typeck.variables import is_lambda_func, named_variable
 
 VIEWED = (ast.ListComp, ast.DictComp, ast.List, ast.Subscript, ast.Call)
@@ -267,6 +271,25 @@ def stmt_Return(cx: FnCtxt, s: ast.Return) -> None:
         returned_value(cx, func, s, s.value)
 
 
+def returned_fix(cx: FnCtxt, value: ast.expr, got: Type, ret: Type) -> Fix | None:
+    return converted_fix(value, got, ret) or declared_as(cx, value, got, ret) or as_builtin(cx, value, got, ret)
+
+
+def handed_over(cx: FnCtxt, value: ast.expr, ret: Type) -> ast.expr | None:
+    call = stands_for(value)
+    loop = value.generators[0] if isinstance(value, ast.DictComp | ast.ListComp) else None
+    if loop is None or not isinstance(call, ast.Call) or not named(call.func, ("dict", "list")):
+        return None
+    source = loop.iter
+    var = named_variable(cx, source) if isinstance(source, ast.Name) else None
+    if var is None or var.kind not in (Kind.LOCAL, Kind.OWN):
+        return None
+    held = held_by_library(cx, source)
+    whole = present(ret)
+    same = isinstance(whole, DictT | ListT) and variable_place(cx, held) == whole
+    return held if same and shared_items(whole) else None
+
+
 def returned_value(cx: FnCtxt, func: Func, s: ast.Return, value: ast.expr) -> None:
     ret = func.returned
     if func.generator and ret == NONE:
@@ -295,7 +318,7 @@ def returned_value(cx: FnCtxt, func: Func, s: ast.Return, value: ast.expr) -> No
     elif t != ret and not diverges(t):
         join_return(cx, func, t, value)
         message = f"`{func.name}` must return {show(ret)}, got {show(t)}"
-        raise error_at(s, Code.INVALID_RETURN_TYPE, message, converted_fix(value, t, ret))
+        raise error_at(s, Code.INVALID_RETURN_TYPE, message, returned_fix(cx, value, t, ret))
 
 
 def gives_none(cx: FnCtxt, value: ast.expr) -> bool:
@@ -317,6 +340,11 @@ def without_value(cx: FnCtxt, value: ast.expr) -> bool:
 def owned_return(cx: FnCtxt, func: Func, value: ast.expr, ret: Type | None) -> Type:
     if func.may_borrow:
         cx.given_back |= {part for part in leaves(value) if lends(cx, part)}
+    whole = None if ret is None else handed_over(cx, value, ret)
+    if whole is not None and ret is not None:
+        cx.rewrites[value] = Rewrite(whole)
+        cx.types[value] = cx.enter.expr(cx, whole, None, Mode.OWN)
+        return cx.enter.coerce(cx, value, cx.types[value], ret, Mode.OWN)
     if ret is not None and holds_views(ret):
         return view_return(cx, func, value, ret)
     return cx.enter.expr(cx, value, ret, Mode.OWN)

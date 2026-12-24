@@ -24,8 +24,10 @@ from typethon.middle.types import (
     LitT,
     Mode,
     NeverT,
+    OpaqueT,
     OptT,
     ParamT,
+    TaskT,
     Type,
     UnionT,
     falsy_when_empty,
@@ -153,7 +155,7 @@ def tests_presence(cx: FnCtxt, t: Type) -> bool:
         return no_truth_method(cx, t)
     if isinstance(t, UnionT):
         return all(tests_presence(cx, m) for m in t.members)
-    return falsy_when_empty(t)
+    return isinstance(t, OpaqueT | FnT | BoxFnT | TaskT) or falsy_when_empty(t)
 
 
 def optional_truth(cx: FnCtxt, test: ast.expr, t: Type) -> bool:

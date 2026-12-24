@@ -10,6 +10,7 @@ from typethon.typeck.instances import instance_named, instance_of, unify_type
 from typethon.typeck.lineage import generic_in
 from typethon.typeck.named_calls import call_named, new_object
 from typethon.typeck.state import FnCtxt
+from typethon.typeck.tables import annotated_as
 
 
 def generic_called(cx: FnCtxt, e: ast.Call) -> str | None:
@@ -40,7 +41,8 @@ def construct_generic(cx: FnCtxt, e: ast.Call, name: str, expected: Type | None)
             e,
             Code.INVALID_GENERIC,
             f"no argument says what `{missing[0]}` of `{name}` is",
-            help_only(f"name the types, as `{name}[{', '.join(cx.generic_classes[name])}](...)`"),
+            annotated_as(cx, e)
+            or help_only(f"name the types, as `{name}[{', '.join(cx.generic_classes[name])}](...)`"),
         )
     inst = instance_of(cx, name, tuple(bound[p] for p in cx.generic_classes[name]), e).name
     for a, p, typed in zip(given, constructor_params(cx, inst), got, strict=True):

@@ -22,7 +22,9 @@ from typethon.syntax.method_names import method_calls_written
 from typethon.syntax.rebinding import rebound, restarted
 from typethon.syntax.scope_renames import definition_renamed, reached_by_name, renamed_everywhere
 from typethon.typeck.annotations import mismatch
+from typethon.typeck.lineage import library_type
 from typethon.typeck.state import FnCtxt
+from typethon.typeck.tables import annotated_as
 
 KEEPS_TYPE = "a variable keeps one type"
 KEEPS_VALUE = "the caller's variable does not change"
@@ -112,11 +114,12 @@ def rebinding(cx: FnCtxt, target: ast.Name, value: ast.expr, t: Type, declared: 
     return error if fix is None else error_at(value, Code.INVALID_ASSIGNMENT, str(error.diagnostics[0].message), fix)
 
 
-def misdeclared(target: ast.Name, value: ast.expr, t: Type, declared: Type) -> CompileError:
+def misdeclared(cx: FnCtxt, target: ast.Name, value: ast.expr, t: Type, declared: Type) -> CompileError:
     error = mismatch(value, t, target.id, declared)
     if error.diagnostics[0].fix is not None:
         return error
-    advice = help_only(f"annotate `{target.id}: {show(t)}`, or give it a value of type {show(declared)}")
+    made = annotated_as(cx, value, cx.errors.show(show(t))) if library_type(cx, t) else None
+    advice = made or help_only(f"annotate `{target.id}: {show(t)}`, or give it a value of type {show(declared)}")
     return error_at(value, Code.INVALID_ASSIGNMENT, error.diagnostics[0].message, advice)
 
 

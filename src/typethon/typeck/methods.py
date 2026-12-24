@@ -37,6 +37,7 @@ from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import is_method
 from typethon.syntax.expressions import named
 from typethon.syntax.new_nodes import as_list, called
+from typethon.typeck.any_lending import read_as_lent
 from typethon.typeck.arguments import arity, no_keywords, read_again, rewritten_call, typed_arguments
 from typethon.typeck.iteration import (
     DICT_VIEWS,
@@ -130,6 +131,8 @@ def poured(cx: FnCtxt, e: ast.Call, recv: ListT | DictT, name: str) -> Type:
     arity(e, e.args, 1, f"`{name}`")
     if isinstance(recv, ListT):
         extension_source(cx, e, name)
+    if is_variable_place(cx, e.args[0]):
+        e.args[0] = read_as_lent(cx, e.args[0], variable_place(cx, e.args[0]))
     lent = not shared_items(recv) or is_variable_place(cx, e.args[0])
     mode = Mode.READ if lent else Mode.OWN
     paired = False

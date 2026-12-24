@@ -1,0 +1,48 @@
+import json
+from dataclasses import dataclass
+from typing import Any
+
+from typethon import inout
+
+
+@dataclass
+class File:
+    name: str
+
+
+def send(files: list[File | str] | None = None) -> int:
+    return len(files or [])
+
+
+def change(d: inout[dict[str, Any]]) -> None:
+    d["x"] = 1
+
+
+def load(text: str | None) -> dict[str, Any]:
+    payload: dict[str, Any] = {}
+    if text:
+        payload = json.loads(text)
+    return payload
+
+
+def rows(text: str | None) -> int:
+    found: list[Any] = []
+    if text:
+        found = json.loads(text)
+    return len(found)
+
+
+def main() -> None:
+    d: dict[str, Any] = {"a": "b"}
+    change(d)
+    print(d)
+    files: list[File | str] = ["a"]
+    print(send(files))
+    more: list[File | str] = []
+    for x in "ab":
+        more.append(x)
+    print(send(more), load(None), load("{}"), rows("[1]"))
+
+
+if __name__ == "__main__":
+    main()

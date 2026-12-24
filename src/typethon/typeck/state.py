@@ -252,6 +252,7 @@ class FnCtxt:
     whole: set[ast.expr] = field(default_factory=set)
     opened_reads: set[ast.expr] = field(default_factory=set)
     shown: set[ast.expr] = field(default_factory=set)
+    any_copied: list[tuple[ast.expr, bool]] = field(default_factory=list)
     taken_in: set[ast.expr] = field(default_factory=set)
 
     def __post_init__(self, resolved: Resolved) -> None:

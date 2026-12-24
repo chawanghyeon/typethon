@@ -9,6 +9,7 @@ from typethon.middle.types import (
     FROM_ANY,
     JSON_VALUE,
     JSONV,
+    LOOSEN_ANY,
     NONE,
     STR,
     TO_ANY,
@@ -21,12 +22,15 @@ from typethon.middle.types import (
     ListT,
     Mode,
     OpaqueT,
+    OptT,
     SetT,
     TupleT,
     Type,
     VarTupleT,
+    alike_parts,
     json_native,
     json_shaped,
+    members_of,
     present,
 )
 from typethon.syntax.calls import starred
@@ -98,7 +102,21 @@ def json_conversion(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use
         return json_written(cx, e, t, expected, records)
     if t == JSONV and e not in cx.hinted and json_shaped(expected, records):
         return any_conversion(cx, e, FROM_ANY, expected)
-    return None
+    return any_conversion(cx, e, LOOSEN_ANY, expected) if holds_as_any(t, expected) else None
+
+
+def holds_as_any(t: Type, expected: Type) -> bool:
+    slot, given = present(expected), present(t)
+    if slot is None or given is None or given in members_of(slot) or (given != t and slot == expected):
+        return False
+    return json_native(t) and any(isinstance(m, ListT | DictT) and loosens(given, m) for m in members_of(slot))
+
+
+def loosens(t: Type, want: Type) -> bool:
+    if want == JSONV or t == want:
+        return True
+    held = alike_parts(t, want) if isinstance(t, ListT | DictT | OptT | TupleT) else None
+    return held is not None and all(loosens(a, b) for a, b in held)
 
 
 def json_written(cx: FnCtxt, e: ast.expr, t: Type, expected: Type, records: set[str]) -> Type | None:

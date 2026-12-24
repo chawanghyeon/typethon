@@ -6,7 +6,7 @@ from typethon.diagnostics.errors import CompileError, Note, already_named, error
 from typethon.lowering.inherit import duplicate
 from typethon.lowering.lower import lower_class, method_templates
 from typethon.middle.program import LOCALS, Class, Func
-from typethon.middle.types import NONE, ClassT, DynT, OptT, ParamT, Type, UnionT, components, show
+from typethon.middle.types import NONE, ClassT, DynT, OptT, ParamT, Type, UnionT, alike_parts, components, show
 from typethon.resolve.resolve import defined_before, inline_class_body, resolve_scopes
 from typethon.syntax.annotation_parts import generic_name, named_base, type_arguments
 from typethon.syntax.astutil import source_text
@@ -256,9 +256,7 @@ def paired_parts(cx: FnCtxt, pattern: Type, got: Type) -> list[tuple[Type, Type]
         if given is None or given.template != made.template:
             return None
         return list(zip(made.args, given.args, strict=True))
-    if type(pattern) is type(got) and len(components(pattern)) == len(components(got)):
-        return list(zip(components(pattern), components(got), strict=True))
-    return None
+    return alike_parts(pattern, got)
 
 
 def emitted(cx: FnCtxt, func: Func) -> bool:

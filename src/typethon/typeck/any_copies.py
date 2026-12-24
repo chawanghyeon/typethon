@@ -5,6 +5,7 @@ from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.middle.program import DerivedFn, Extern, Func
 from typethon.middle.types import JSON_VALUE, JSONV, NONE, DictT, Kind, ListT, Mode, Type, UnionT, immutable, present
 from typethon.syntax.astutil import order_of, source_text
+from typethon.syntax.calls import method_call
 from typethon.syntax.expressions import changes_part, is_place, leaves
 from typethon.syntax.names import is_store, plain_names
 from typethon.syntax.walk import own_nodes, walk
@@ -43,14 +44,19 @@ def reaches(changed: Path, shared: Path) -> bool:
     return 0 < len(shared) <= len(changed) and all(a == b or a is None or b is None for a, b in pairs)
 
 
+def item_steps(source: ast.expr) -> Path:
+    call = method_call(source)
+    viewed = call is not None and call[1].attr in ("values", "items")
+    return steps_of(source) if viewed else [*steps_of(source), None]
+
+
 def lent_paths(nodes: list[ast.AST]) -> dict[str, list[Path]]:
     lent: dict[str, list[Path]] = {}
     for n in nodes:
         target, value = binding(n)
-        base = [] if target is None or value is None else steps_of(value)
-        if target is None or not base:
+        if target is None or value is None or not steps_of(value):
             continue
-        given = base if isinstance(n, ast.Assign | ast.AnnAssign) else [*base, None]
+        given = steps_of(value) if isinstance(n, ast.Assign | ast.AnnAssign) else item_steps(value)
         for name in plain_names(filter(is_store, walk(target))):
             lent.setdefault(name, []).append(given)
     return lent
@@ -72,7 +78,7 @@ def takes_whole(cx: FnCtxt, e: ast.expr) -> bool:
     target = cx.value_reads.get(e)
     if target is None or not isinstance(cx.json_calls.get(e), Extern | DerivedFn) or immutable(cx.types[e]):
         return False
-    if present(target) == JSONV:
+    if present(target) == JSONV or cx.types[e] != JSONV:
         return cx.types[e] != JSONV and any(map(is_place, leaves(e)))
     return holds_table(target) and all(owned_name(cx, leaf) for leaf in leaves(e))
 
@@ -91,6 +97,7 @@ def copied_table(cx: FnCtxt, e: ast.expr) -> bool:
 def reject_changed_copies(cx: FnCtxt, func: Func) -> None:
     nodes = own_nodes(func.node)
     if JSON_VALUE in cx.classes:
+        reject_outdated(cx, nodes)
         reject_stale_parts(cx, nodes)
     copied = [n for n in nodes if isinstance(n, ast.expr) and copied_table(cx, n)]
     if not copied:
@@ -168,8 +175,37 @@ def reject_stale_parts(cx: FnCtxt, nodes: list[ast.AST]) -> None:
             raise changed_copy(target, source)
 
 
+def reject_outdated(cx: FnCtxt, nodes: list[ast.AST]) -> None:
+    held = {source: whole for source, whole in cx.any_copied if source.lineno > 0 and steps_of(source)}
+    copies = [n for n in nodes if isinstance(n, ast.expr) and n in held]
+    changes = [place for place in changed_places(cx, nodes) if steps_of(place)] if copies else []
+    lent = lent_paths(nodes) if changes else {}
+    for source in copies if changes else []:
+        first, *rest = steps_of(source)
+        paths = [[*base, *rest] for base in [[first], *lent.get(first or "", [])]]
+        for change in changes:
+            shared = any(reaches(steps_of(change), [*path, None] if held[source] else path) for path in paths)
+            if shared and follows(change, source, nodes):
+                raise shared_item(change, source)
+
+
+def follows(change: ast.expr, copy: ast.expr, nodes: list[ast.AST]) -> bool:
+    around = [n for n in nodes if isinstance(n, ast.For | ast.While) and holds(n, change)]
+    return order_of(change) > order_of(copy) or any(holds(n, copy) for n in around)
+
+
+def shared_item(change: ast.expr, source: ast.expr) -> CompileError:
+    return error_at(
+        change,
+        Code.SHARED_REFERENCE,
+        f"CPython shares the items of `{source_text(source)}` with the copy made of it on line {source.lineno}, "
+        "so this change would show in both",
+        help_only(f"copy the items there with `copy.deepcopy({source_text(source)})`, or make this change first"),
+    )
+
+
 def goes_stale(change: ast.expr, source: ast.expr, target: ast.Name, bound: ast.stmt, nodes: list[ast.AST]) -> bool:
-    shared = [*steps_of(source), None] if isinstance(bound, ast.For) else steps_of(source)
+    shared = item_steps(source) if isinstance(bound, ast.For) else steps_of(source)
     if len(steps_of(change)) < 2 or not reaches(steps_of(change), shared):
         return False
     reads = [n for n in nodes if isinstance(n, ast.Name) and n.id == target.id and isinstance(n.ctx, ast.Load)]

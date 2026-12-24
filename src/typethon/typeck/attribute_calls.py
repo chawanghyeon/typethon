@@ -29,8 +29,9 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import source_text
 from typethon.syntax.expressions import named
 from typethon.syntax.new_nodes import part_of
+from typethon.typeck.any_lending import lent_any
 from typethon.typeck.any_paths import any_call
-from typethon.typeck.arguments import no_keywords, typed_arguments
+from typethon.typeck.arguments import no_keywords, rewritten_call, typed_arguments
 from typethon.typeck.awaits import async_iter_call, task_call
 from typethon.typeck.byte_methods import BYTES_METHODS, bytes_method, bytes_static
 from typethon.typeck.copying import check_shallow_copy, copied, require_owned_copy
@@ -237,6 +238,9 @@ def builtin_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Typ
     if name == "copy":
         receive(cx, f.value, recv, Mode.READ)
         require_owned_copy(cx, f, e, f.value, recv)
+        whole = None if e.args or e.keywords else lent_any(cx, f.value, recv)
+        if isinstance(whole, ast.Call):
+            return rewritten_call(cx, e, whole)
         check_shallow_copy(e, f, recv)
         typed_arguments(cx, e, [], "`copy`")
         return recv

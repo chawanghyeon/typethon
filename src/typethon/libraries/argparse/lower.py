@@ -150,7 +150,7 @@ class Consumers(Transformer):
             e.operand = self.condition(e.operand)
             return e
         read = self.expression(e)
-        return placed(ast.Constant(False), e) if is_none(read) else read
+        return placed(ast.Constant(False), e) if is_none(read) and not is_none(e) else read
 
     def visit_Compare(self, node: ast.Compare) -> ast.expr:
         if len(node.ops) == 1 and is_none(node.comparators[0]) and self.chosen(node.left) is not None:

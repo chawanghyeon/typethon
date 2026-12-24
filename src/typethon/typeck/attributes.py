@@ -27,7 +27,8 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.expressions import int_literal, takes_slice
-from typethon.syntax.new_nodes import called_method
+from typethon.syntax.new_nodes import called, called_method
+from typethon.typeck.any_lending import LENT, holds_any
 from typethon.typeck.any_paths import any_entry
 from typethon.typeck.arguments import rewritten_call
 from typethon.typeck.distinct import distinct_attribute, distinct_of
@@ -56,6 +57,21 @@ from typethon.typeck.returns import lent_value
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_dict_calls import typed_read
 from typethon.typeck.variables import is_type_call
+
+
+def list_slice(cx: FnCtxt, e: ast.Subscript, base: ListT) -> Type:
+    index_bounds(cx, e, "list")
+    apart = takes_items(cx, e, base) or e in cx.only_read or e.value in cx.opened_reads
+    if not apart and holds_any(base):
+        return sliced_any(cx, e, base)
+    return base if apart or lends_slice(cx, e, base) else copied_items(base, e, "`xs[a:b]`")
+
+
+def sliced_any(cx: FnCtxt, e: ast.Subscript, base: Type) -> Type:
+    whole = cx.bindings.copied(e)
+    cx.only_read.add(whole)
+    cx.any_copied.append((e.value, True))
+    return rewritten_call(cx, e, called(LENT[type(base)], [whole], e))
 
 
 def tuple_slice(cx: FnCtxt, e: ast.Subscript, base: Type) -> Type:
@@ -119,10 +135,7 @@ def infer_Attribute(cx: FnCtxt, e: ast.Attribute | ast.Subscript, expected: Type
         index_bounds(cx, e, "string" if base == STR else "bytes")
         return base if isinstance(e.slice, ast.Slice) else item_type(base) or base
     if takes_slice(e) and isinstance(base, ListT):
-        index_bounds(cx, e, "list")
-        apart = lends_slice(cx, e, base) or takes_items(cx, e, base)
-        apart = apart or e in cx.only_read or e.value in cx.opened_reads
-        return base if apart else copied_items(base, e, "`xs[a:b]`")
+        return list_slice(cx, e, base)
     if takes_slice(e) and parted(base):
         return tuple_slice(cx, e, base)
     found = member_type(cx, e, base)

@@ -45,7 +45,7 @@ def read_as_base(cx: FnCtxt, args: list[ast.expr]) -> None:
 def kept_apart(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None) -> None:
     slot = present(expected)
     want = next((m for m in ([] if slot is None else members_of(slot)) if m == t), None)
-    if want is None or e.lineno < 1 or e in cx.as_base:
+    if want is None or vars(e).get("lineno", 0) < 1 or e in cx.as_base:
         return
     for got, wanted in nested_pairs(t, want):
         kind, other = distinct_of(cx, got), distinct_of(cx, wanted)
