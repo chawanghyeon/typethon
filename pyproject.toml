@@ -417,6 +417,7 @@ layers = [
     "inherit",
     "dataclass_init",
     "key_arguments",
+    "patterns",
     "stores",
     "templates",
     "unpacking",

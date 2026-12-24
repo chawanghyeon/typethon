@@ -5,7 +5,8 @@ from dataclasses import InitVar, dataclass, field
 
 from typethon.diagnostics.errors import Diagnostics, Note, Span
 from typethon.lowering.closures import Lifted
-from typethon.lowering.lower import Lowered, Matched
+from typethon.lowering.lower import Lowered
+from typethon.lowering.patterns import Matched
 from typethon.middle.format_spec import FormatField
 from typethon.middle.library import Libraries
 from typethon.middle.program import (
