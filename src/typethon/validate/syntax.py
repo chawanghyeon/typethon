@@ -129,7 +129,7 @@ def validate(
     settle_names(tree, module, names, errors)
     with errors.within():
         required = executable and not serves and any(f.name == "main" for f in module.funcs)
-        module.guard = validate_guards(tree, required, libraries.runner)
+        module.guard = validate_guards(tree, required, libraries.runner, errors)
     checks: list[Callable[[], object]] = [
         partial(validate_exception_names, module, errors),
         partial(validate_async_entry, tree, module),

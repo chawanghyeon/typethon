@@ -1,0 +1,17 @@
+import sys
+
+
+def main_(argv=None):
+    args = argv or ["a", "b"]
+    if len(args) > 5:
+        return 1
+    print(f"{main_.__name__ if False else 'ran'} {len(args)}")
+    return 0
+
+
+def main() -> None:
+    sys.exit(main_())
+
+
+if __name__ == "__main__":
+    main()

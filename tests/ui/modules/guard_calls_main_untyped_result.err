@@ -1,0 +1,8 @@
+error[invalid-entry-point]: `main` takes no parameters and returns None
+ --> guard_calls_main_untyped_result.py:3:12
+  |
+3 |     return 0
+  |            ^
+  = help: move what it runs into `main` (unsafe fix)
+
+1 error

@@ -1,0 +1,8 @@
+error[invalid-entry-point]: the `if __name__ == "__main__"` guard may only call `main()`
+  --> guard_exits_with_result.py:13:5
+   |
+13 |     sys.exit(main())
+   |     ^^^^^^^^^^^^^^^^
+   = help: move what it runs into `main` (unsafe fix)
+
+1 error

@@ -3,5 +3,6 @@ error[invalid-entry-point]: the `if __name__ == "__main__"` guard may only call 
   |
 6 |     print("start")
   |     ^^^^^^^^^^^^^^
+  = help: move what it runs into `main` (unsafe fix)
 
 1 error

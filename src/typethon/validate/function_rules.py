@@ -9,14 +9,16 @@ from typethon.diagnostics.errors import (
     error_at,
     error_in,
     help_only,
+    span_of,
     written_result,
 )
 from typethon.syntax.astutil import placed
-from typethon.syntax.expressions import named
+from typethon.syntax.expressions import is_none, named
 from typethon.syntax.names import names_of, read_as
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import Transformer, own_nodes, walk
 from typethon.validate.class_shape import CONTEXT_METHODS, methods_of
+from typethon.validate.entry_guard import MAIN_SHAPE, guard_wrapped
 from typethon.validate.generator_types import yields
 from typethon.validate.module import Module
 from typethon.validate.syntax import nested_functions
@@ -65,6 +67,13 @@ def written_return(node: ast.FunctionDef) -> Fix:
     if node.name not in CONTEXT_METHODS or not given or not all(named(value, receiver) for value in given):
         return help_only("write the type it returns after the parameters")
     return Fix("write `-> Self`", Applicability.SAFE, (written_result(node, "Self"),), (("typing", "Self"),))
+
+
+def reject_result(node: ast.FunctionDef, module: Module, errors: Diagnostics) -> None:
+    given = [value for value in values_returned(node) if not is_none(value)]
+    if module.guard and node.name == "main" and given:
+        fix = guard_wrapped(errors.text_at(node), span_of(node).file, module.libraries.runner)
+        raise error_at(given[0], Code.INVALID_ENTRY_POINT, MAIN_SHAPE, fix)
 
 
 def settle_return(node: ast.FunctionDef, module: Module, owner: ast.ClassDef | None, top: bool) -> None:
@@ -187,6 +196,8 @@ def check_function_rules(module: Module, errors: Diagnostics) -> None:
     for func, owner, top in functions_of(module):
         if func.returns is None:
             with errors.within():
+                if top:
+                    reject_result(func, module, errors)
                 settle_return(func, module, owner, top)
     validate_globals(module, errors)
     module.settle(errors)
