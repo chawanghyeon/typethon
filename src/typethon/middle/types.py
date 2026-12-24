@@ -886,6 +886,7 @@ EXCEPTIONS: Mapping[str, tuple[str, ...]] = {
     "UnicodeDecodeError": ("UnicodeError",),
     "UnicodeEncodeError": ("UnicodeError",),
     "EOFError": ("Exception",),
+    "ImportError": ("Exception",),
     "OSError": ("Exception",),
     "FileNotFoundError": ("OSError",),
     "FileExistsError": ("OSError",),

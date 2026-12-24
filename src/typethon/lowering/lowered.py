@@ -46,6 +46,7 @@ class Lowered:
     templates: dict[str, ast.FunctionDef] = field(default_factory=dict)
     class_templates: dict[str, ast.ClassDef] = field(default_factory=dict)
     lone: set[ast.expr] = field(default_factory=set)
+    truncated: set[ast.FormattedValue] = field(default_factory=set)
     scope: Scope | None = None
     scopes: set[ast.Try] = field(default_factory=set)
     twins: Twins = field(default_factory=dict)

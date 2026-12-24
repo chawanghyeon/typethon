@@ -1,0 +1,21 @@
+error[move-out-of-borrow]: cannot move out of loop variable `i`
+  --> everyday_forms.py:12:18
+   |
+12 |     return next((i for i in items if i.name == name), None)
+   |                  ^
+   = help: copy it: `copy.deepcopy(i)` (unsafe fix)
+
+error[invalid-format]: Unknown format code 'x' for object of type 'float'
+  --> everyday_forms.py:21:11
+   |
+21 |     print("%x" % f)
+   |           ^^^^^^^^
+
+error[unsupported-syntax]: `iter` is read only by `next`, as `next(iter(xs))`: an iterator over a value would borrow it while it is kept
+  --> everyday_forms.py:22:10
+   |
+22 |     it = iter(items)
+   |          ^^^^
+   = help: loop over the value, count an index, or write a generator function and keep the iterator its call gives
+
+3 errors

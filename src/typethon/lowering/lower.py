@@ -113,7 +113,7 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
     YieldFromRewriter(fresh, lowered.taken).visit(func)
     ChoiceRewriter(fresh, scope.reads).visit(func)
     BuiltinRewriter(scope.defined | local_names(func)).visit(func)
-    TemplateRewriter(lowered.lone).visit(func)
+    TemplateRewriter(lowered.lone, lowered.truncated).visit(func)
     ChainRewriter(fresh, lowered.chained).visit(func)
     StarRewriter(fresh, lowered.taken, scope.reads).visit(func)
     MapRewriter(fresh, scope.defined | local_names(func), scope.reads).visit(func)

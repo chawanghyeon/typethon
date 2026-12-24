@@ -116,6 +116,7 @@ class FnCtxt:
     unpacked: set[ast.Assign] = field(init=False)
     copies: dict[ast.FunctionDef, Note] = field(init=False)
     lone: set[ast.expr] = field(init=False)
+    truncated: set[ast.FormattedValue] = field(init=False)
     lent_tables: set[int] = field(init=False)
 
     classes: dict[str, Class] = field(default_factory=dict)
@@ -270,7 +271,7 @@ class FnCtxt:
         self.taken, self.lifted = lowered.taken, lowered.lifted
         self.chained, self.matches, self.class_tests = lowered.chained, lowered.matches, lowered.class_tests
         self.constructed, self.assembled, self.unpacked = lowered.fields, lowered.assembled, lowered.unpacked
-        self.copies, self.lone = lowered.copies, lowered.lone
+        self.copies, self.lone, self.truncated = lowered.copies, lowered.lone, lowered.truncated
 
     def current(self) -> Func:
         assert self.func is not None

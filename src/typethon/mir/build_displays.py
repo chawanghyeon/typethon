@@ -2,11 +2,22 @@ import ast
 
 from typethon.diagnostics.errors import span_of
 from typethon.middle.format_spec import AS_IS, given_arguments
-from typethon.middle.program import FOLD_ENDS, FOLDED, GATHERED, Collect, FunctionValue, Gather, Intrinsic, Steps
+from typethon.middle.program import (
+    FOLD_ENDS,
+    FOLDED,
+    GATHERED,
+    Collect,
+    FunctionValue,
+    Gather,
+    Intrinsic,
+    Steps,
+    accumulator,
+)
 from typethon.middle.types import BOOL, FLOAT, INT, STR, EnumT, Kind, Mode, OptT, TupleT, immutable, is_copy
 from typethon.mir.body import (
     Aggregate,
     Assign,
+    BinaryOp,
     Constant,
     Copy,
     Deref,
@@ -19,6 +30,7 @@ from typethon.mir.body import (
     UnaryOp,
     Use,
 )
+from typethon.mir.build_checks import take_last
 from typethon.mir.build_loops import break_loop
 from typethon.mir.build_order import in_order
 from typethon.mir.build_places import (
@@ -89,6 +101,18 @@ def fold(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
     b.emit_call(end, [total, *default], dest, None, where)
 
 
+def first_found(b: BodyBuilder, e: ast.expr) -> tuple[Local, Local]:
+    where = span_of(e)
+    found = Place(comprehend(b, e, Aggregate(accumulator(Gather.FIRST, type_of(b, e)), ())))
+    t = b.locals[found.local].ty
+    count, more, item = b.temp(INT, e), b.temp(BOOL, e), b.temp(type_of(b, e), e)
+    b.emit_call(Intrinsic.LEN, [b.ref_to(found, t, RefKind.SHARED, None, where)], Place(count), None, where)
+    b.push(Assign(Place(more), BinaryOp("Gt", Copy(Place(count)), Constant(0, INT), where.line), where))
+
+    b.diamond(Copy(Place(more)), lambda: take_last(b, found, t, item, where), lambda: None, where)
+    return item, more
+
+
 def stmt_Steps(b: BodyBuilder, s: Steps) -> None:
     build_block(b, s.body)
 
@@ -146,6 +170,8 @@ def stmt_Collect(b: BodyBuilder, s: Collect) -> None:
         found_item(b, s, local)
         return
     add_to(b, s, Place(local), steps[s.mode], s.parts())
+    if s.mode is Gather.FIRST:
+        break_loop(b)
 
 
 def join_items(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:

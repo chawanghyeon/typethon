@@ -18,6 +18,7 @@ from typethon.middle.types import (
     DynT,
     ListT,
     Mode,
+    OptT,
     Type,
     UnionT,
     plain,
@@ -27,6 +28,7 @@ from typethon.middle.types import (
     zero_is_false,
 )
 from typethon.syntax.arguments import with_defaults
+from typethon.syntax.astutil import placed
 from typethon.syntax.new_nodes import loaded
 from typethon.typeck.arguments import no_keywords, typed_arguments
 from typethon.typeck.enum_calls import enum_text
@@ -148,10 +150,18 @@ def builtin_result(cx: FnCtxt, e: ast.Call, name: str, t: Type) -> Type:
     converted = conversion(intrinsic, t)
     if converted is not None:
         return converted.result
+    if name == "bool" and isinstance(t, OptT | UnionT):
+        return truth_held(cx, e)
     if shown(intrinsic, t):
         require_shown(cx, t, e.args[0], Code.INVALID_ARGUMENT_TYPE, "repr" if intrinsic is Intrinsic.REPR else "str")
         return STR
     raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`{name}` does not take {show(t)}", held_help(cx, e.args[0], t))
+
+
+def truth_held(cx: FnCtxt, e: ast.Call) -> Type:
+    chosen = placed(ast.IfExp(e.args[0], ast.Constant(True), ast.Constant(False)), e)
+    cx.rewrites[e] = Rewrite(chosen)
+    return cx.enter.expr(cx, chosen, BOOL, Mode.READ)
 
 
 def print_arguments(cx: FnCtxt, e: ast.Call) -> Type:

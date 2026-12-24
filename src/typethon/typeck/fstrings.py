@@ -7,6 +7,7 @@ from typethon.middle.format_spec import field, wrap_field
 from typethon.middle.special import FORMAT, family, method_of
 from typethon.middle.types import (
     EXCEPTION,
+    FLOAT,
     JSONV,
     SCALARS,
     STR,
@@ -125,6 +126,9 @@ def formatted(cx: FnCtxt, v: ast.FormattedValue) -> None:
         wrap_field(v, text)
         v.conversion = ord("s")
     t = cx.enter.expr(cx, v.value, None, Mode.READ)
+    if v in cx.truncated and t == FLOAT:
+        wrap_field(v, called("int", [v.value], v.value))
+        t = cx.enter.expr(cx, v.value, None, Mode.READ)
     if v.conversion == -1 and formatted_by_type(cx, v, t):
         return formatted(cx, v)
     spoken = enum_text(cx, v.value, t)

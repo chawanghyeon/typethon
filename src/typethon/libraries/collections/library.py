@@ -5,6 +5,7 @@ from typethon.libraries.collections.forms import MODULE, CollectionsForms
 from typethon.middle.library import Library, Refusal, defined_in
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name
+from typethon.syntax.comprehensions import items_written
 from typethon.syntax.expressions import string_literal
 from typethon.syntax.statements import assigned_name
 
@@ -15,6 +16,7 @@ NAMEDTUPLE = (
 
 
 def gives_items(call: ast.Call) -> bool:
+    call.args = [items_written(a) for a in call.args]
     first = call.args[0] if call.args else None
     if isinstance(first, ast.List) and not first.elts:
         call.keywords += [placed(ast.keyword("maxlen", limit), limit) for limit in call.args[1:]]

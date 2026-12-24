@@ -39,7 +39,7 @@ from typethon.mir.body import (
 )
 from typethon.mir.build_await import gather_into
 from typethon.mir.build_checks import guard_int
-from typethon.mir.build_displays import fold, join_items
+from typethon.mir.build_displays import first_found, fold, join_items
 from typethon.mir.build_loops import advance, iterator_ref
 from typethon.mir.build_order import after_keys, argument_order, detached_from, in_order
 from typethon.mir.build_places import (
@@ -128,10 +128,13 @@ def built_apart(b: BodyBuilder, e: ast.Call, target: CallTarget, dest: Place | N
 
 def next_into(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
     where = span_of(e)
-    ref, held = iterator_ref(b, e.args[0], Kind.TEMP)
-    if held is not None:
-        b.scope.append(held)
-    item, more = advance(b, ref, e, where)
+    if isinstance(e.args[0], ast.GeneratorExp):
+        item, more = first_found(b, e.args[0])
+    else:
+        ref, held = iterator_ref(b, e.args[0], Kind.TEMP)
+        if held is not None:
+            b.scope.append(held)
+        item, more = advance(b, ref, e, where)
     t, item_type = type_of(b, e), b.locals[item].ty
     default = e.args[1:]
 

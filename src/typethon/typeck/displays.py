@@ -49,7 +49,7 @@ from typethon.typeck.variables import named_variable
 from typethon.validate.syntax import collected
 
 COLLECTED: dict[Gather, Type] = {Gather.ANY: BOOL, Gather.ALL: BOOL, Gather.JOIN: STR}
-STOPPING = (Gather.ANY, Gather.ALL)
+STOPPING = (Gather.ANY, Gather.ALL, Gather.FIRST)
 SPREAD_WHOLE: dict[type | None, Gather] = {
     ListT: Gather.POUR,
     **dict.fromkeys((SetT, FrozenSetT, DictT), Gather.UNITE),
@@ -87,7 +87,7 @@ def infer_GeneratorExp(cx: FnCtxt, e: ast.GeneratorExp, expected: Type | None, u
         raise error_at(
             e,
             Code.INVALID_CALL,
-            "a generator expression can only be passed to sum, min, max, any, all, sorted, set or join",
+            "a generator expression can only be passed to sum, min, max, any, all, sorted, set, next or join",
         )
     return comprehension(cx, e, expected.elem if isinstance(expected, ListT | SetT) else None, mode)
 

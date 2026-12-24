@@ -324,6 +324,10 @@ def is_allowed_import(node: ast.stmt, libraries: Libraries) -> bool:
 
 
 REFUSED_BUILTINS = {
+    "iter": (
+        "`iter` is read only by `next`, as `next(iter(xs))`: an iterator over a value would borrow it while it is kept",
+        "loop over the value, count an index, or write a generator function and keep the iterator its call gives",
+    ),
     "memoryview": (
         "`memoryview` is not supported: a view of a buffer would share its storage with the buffer",
         "slice the `bytes`, which copies the part",

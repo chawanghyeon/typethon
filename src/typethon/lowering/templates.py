@@ -315,7 +315,7 @@ def printf_match(m: re.Match[str], node: ast.AST) -> re.Match[str]:
     return m
 
 
-def printf(node: ast.BinOp, text: str, lone: set[ast.expr]) -> ast.JoinedStr:
+def printf(node: ast.BinOp, text: str, lone: set[ast.expr], numbers: set[ast.FormattedValue]) -> ast.JoinedStr:
     found = [printf_match(m, node) for m in PRINTF.finditer(text)]
     fields = [m for m in found if m["type"] != "%"]
     if any(m["key"] is not None for m in fields):
@@ -324,6 +324,7 @@ def printf(node: ast.BinOp, text: str, lone: set[ast.expr]) -> ast.JoinedStr:
         values = printf_values(node, sum(1 + [m["width"], m["prec"]].count("*") for m in fields), lone)
     source = iter(values)
     made = [printed(written_field(m, node, source), node) for m in fields]
+    numbers.update(v for v, m in zip(made, fields, strict=True) if m["type"] in "diu")
     built_first = isinstance(node.right, ast.Tuple | ast.Dict) and any(m["type"] not in "sr" for m in fields)
     given = iter([given_field(v, 0) for v in made] if built_first else made)
     parts: list[ast.expr] = []
@@ -335,8 +336,8 @@ def printf(node: ast.BinOp, text: str, lone: set[ast.expr]) -> ast.JoinedStr:
 
 
 class TemplateRewriter(Transformer):
-    def __init__(self, lone: set[ast.expr]) -> None:
-        self.lone = lone
+    def __init__(self, lone: set[ast.expr], truncated: set[ast.FormattedValue]) -> None:
+        self.lone, self.truncated = lone, truncated
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
@@ -352,5 +353,5 @@ class TemplateRewriter(Transformer):
     def visit_BinOp(self, node: ast.BinOp) -> ast.expr:
         self.generic_visit(node)
         if isinstance(node.op, ast.Mod) and isinstance(node.left, ast.Constant) and isinstance(node.left.value, str):
-            return printf(node, node.left.value, self.lone)
+            return printf(node, node.left.value, self.lone, self.truncated)
         return node

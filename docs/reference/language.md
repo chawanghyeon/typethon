@@ -284,7 +284,8 @@ if __name__ == "__main__":
   and raised again.
 - `except ParseError as e` reads the fields of the program's own exception class. An `Exception` that holds one does not
   give them back.
-- Two exceptions are never compared. `isinstance(e, KeyError)` tests the class.
+- Two exceptions are never compared. `isinstance(e, KeyError)` and `isinstance(e, (KeyError, IndexError))` test the
+  class.
 - A builtin exception takes at most one argument, a text, or a key for `KeyError`.
 - Refused: a bare `except:` (write `except Exception:`), `return`, `break` or `continue` that leaves a `finally`,
   `except*`, and `traceback`.
@@ -385,6 +386,8 @@ if __name__ == "__main__":
 - `keys()`, `values()`, `items()`, `zip`, `enumerate`, `map` and `filter` are written where they are read: in a loop, a
   comprehension, or `list`, `sorted`, `sum` and their kin.
 - A generator takes no `send` and returns no value.
+- `next(x for x in xs if x > 2)` gives the first item, `next((...), None)` or another default where there is none, and
+  `next(iter(xs))` the first of a value. `iter` stands nowhere else.
 - `min` and `max` without `key=` take items that have an order and never change: numbers, texts, dates and tuples of
   them. For lists or objects give `key=`, or `key=` with positions, as `min(range(len(xs)), key=lambda i: xs[i])`.
 - `x in d.values()` compares each value in place, and `x in d.keys()` looks the key up as `x in d` does.

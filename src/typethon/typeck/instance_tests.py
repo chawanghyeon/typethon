@@ -25,6 +25,7 @@ from typethon.middle.types import (
     Type,
     UnionT,
     VarTupleT,
+    ancestors,
     present,
     runtime_class,
     runtime_lineage,
@@ -45,7 +46,7 @@ from typethon.typeck.method_calls import operator_call, rewrite_as
 from typethon.typeck.narrowing import held_members, path_key
 from typethon.typeck.never_returns import recover
 from typethon.typeck.state import FnCtxt, Narrowed
-from typethon.typeck.variables import names_function, not_type_var, visible
+from typethon.typeck.variables import names_exception, names_function, not_type_var, visible
 
 NO_TEST = help_only("annotate the value with a union or a class that has subclasses, or remove the test")
 
@@ -96,8 +97,10 @@ def tested_classes(cx: FnCtxt, e: ast.Call) -> list[ast.Name]:
 
 def instance_call(cx: FnCtxt, e: ast.Call) -> Type:
     single = second_of_two(e)
-    if isinstance(single, ast.Name) and exception_test(cx, e, single):
-        return BOOL
+    if isinstance(single, ast.Name) and names_exception(cx, single.id):
+        return exception_instance(cx, e, single)
+    if exceptions_named(cx, e):
+        return one_by_one(cx, e)
     classes = tested_classes(cx, e)
     if not classes:
         raise one_class(e)
@@ -113,6 +116,33 @@ def instance_call(cx: FnCtxt, e: ast.Call) -> Type:
     if len(classes) > 1:
         raise one_class(e)
     return class_test(cx, e, value, t, names[0])
+
+
+def exception_instance(cx: FnCtxt, e: ast.Call, tested: ast.Name) -> Type:
+    if exception_test(cx, e, tested):
+        return BOOL
+    t = cx.types[e.args[0]]
+    if not isinstance(t, ClassT) or t.name not in cx.module.thrown.bases:
+        raise one_class(e)
+    held = tested.id in ancestors(t.name, cx.exceptions)
+    cx.calls[e] = InstanceOf(tested.id, always=held, never=not held)
+    return BOOL
+
+
+def exceptions_named(cx: FnCtxt, e: ast.Call) -> bool:
+    given = second_of_two(e)
+    parts = given.elts if isinstance(given, ast.Tuple) else annotation_members(given)
+    known = [isinstance(part, ast.Name) and names_exception(cx, part.id) for part in parts]
+    return len(parts) > 1 and all(known) and path_key(cx, e.args[0]) is not None
+
+
+def one_by_one(cx: FnCtxt, e: ast.Call) -> Type:
+    value, given = e.args
+    parts = given.elts if isinstance(given, ast.Tuple) else annotation_members(given)
+    tests: list[ast.expr] = [placed(ast.Call(e.func, [cx.bindings.copied(value), p], []), e) for p in parts]
+    either = placed(ast.BoolOp(ast.Or(), tests), e)
+    cx.enter.expr(cx, either, BOOL, Mode.READ)
+    return rewrite_as(cx, e, Rewrite(either))
 
 
 def optional_any_test(cx: FnCtxt, e: ast.Call, value: ast.expr) -> Type:

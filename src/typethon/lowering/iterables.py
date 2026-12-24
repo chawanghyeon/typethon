@@ -205,6 +205,7 @@ class IterableRewriter(ItemRewriter):
             if len(inner.args) == 1:
                 node.args[0] = self.fromkeys(inner, placed(ast.Constant(True), inner))
         self.generic_visit(node)
+        self.first_items(node)
         if is_fromkeys(node):
             return self.fromkeys(node, fromkeys_value(node))
         if named(node.func, ("print",)) and starred(node.args):
@@ -225,6 +226,14 @@ class IterableRewriter(ItemRewriter):
             stops = named(node.func, STOPPING) and not loop_only(node.args[0])
             node.args[0] = placed(ast.GeneratorExp(items.elt, items.generators), items) if stops else items
         return node
+
+    def first_items(self, node: ast.Call) -> None:
+        source = node.args[0] if named(node.func, ("next",)) and node.args else None
+        if not isinstance(source, ast.Call) or not named(source.func, ("iter",)) or len(source.args) != 1:
+            return
+        by = taken_from(source, source.args[0], Taking.HANDS_OUT)
+        items = items_of(source.args[0], self.fresh, self.taken, by)
+        node.args[0] = placed(ast.GeneratorExp(items.elt, items.generators), source)
 
     def table(self, node: ast.Call) -> ast.expr:
         whole = [

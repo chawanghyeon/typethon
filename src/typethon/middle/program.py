@@ -23,6 +23,7 @@ from typethon.middle.types import (
     FnT,
     IterT,
     Kind,
+    ListT,
     Mode,
     NamedT,
     OptT,
@@ -130,6 +131,7 @@ class Destructure(Enum):
 
 class Gather(Enum):
     LIST = "list"
+    FIRST = "first"
     ANY = "any"
     ALL = "all"
     JOIN = "join"
@@ -403,7 +405,12 @@ class Intrinsic(Enum):
     UNHANDLE = "unhandle"
 
 
-GATHERED = {Gather.LIST: Intrinsic.APPEND, Gather.SET: Intrinsic.SET_ADD, Gather.DICT: Intrinsic.DICT_SET}
+GATHERED = {
+    Gather.LIST: Intrinsic.APPEND,
+    Gather.FIRST: Intrinsic.APPEND,
+    Gather.SET: Intrinsic.SET_ADD,
+    Gather.DICT: Intrinsic.DICT_SET,
+}
 FOLDED = {Gather.SUM: Intrinsic.SUM_STEP, Gather.MIN: Intrinsic.MIN_STEP, Gather.MAX: Intrinsic.MAX_STEP}
 FOLD_ENDS = {Gather.SUM: Intrinsic.SUM_END, Gather.MIN: Intrinsic.MIN_END, Gather.MAX: Intrinsic.MAX_END}
 
@@ -411,6 +418,8 @@ FOLD_ENDS = {Gather.SUM: Intrinsic.SUM_END, Gather.MIN: Intrinsic.MIN_END, Gathe
 def accumulator(mode: Gather, t: Type) -> Type:
     if mode in (Gather.MIN, Gather.MAX):
         return OptT(t)
+    if mode is Gather.FIRST:
+        return ListT(t)
     return TupleT((FLOAT, FLOAT)) if mode is Gather.SUM and t == FLOAT else t
 
 

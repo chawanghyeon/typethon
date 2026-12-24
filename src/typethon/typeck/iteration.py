@@ -195,18 +195,25 @@ def iterated(cx: FnCtxt, it: ast.expr) -> Type:
 def next_item(cx: FnCtxt, e: ast.Call) -> Type:
     if e.keywords or not 1 <= len(e.args) <= 2:
         raise error_at(e, Code.INVALID_ARGUMENTS, "`next` takes an iterator and an optional default")
-    source = e.args[0]
+    item = first_of(cx, e.args[0])
+    cx.calls[e] = Intrinsic.NEXT
+    if len(e.args) == 1:
+        return item
+    default = e.args[1]
+    if given_none(cx, default):
+        return or_none(item)
+    if cx.enter.expr(cx, default, item, Mode.OWN) != item:
+        raise error_at(default, Code.INVALID_ARGUMENT_TYPE, f"the default of `next` must be {show(item)} or None")
+    return item
+
+
+def first_of(cx: FnCtxt, source: ast.expr) -> Type:
+    if isinstance(source, ast.GeneratorExp):
+        cx.generators[source] = Gather.FIRST
+        return iterated(cx, source)
     t = iterated(cx, source)
     if not isinstance(t, IterT) or isinstance(t, AsyncIterT):
         raise error_at(source, Code.INVALID_ARGUMENT_TYPE, f"`next` takes an iterator, got {show(t)}")
-    cx.calls[e] = Intrinsic.NEXT
-    if len(e.args) == 1:
-        return t.item
-    default = e.args[1]
-    if given_none(cx, default):
-        return or_none(t.item)
-    if cx.enter.expr(cx, default, t.item, Mode.OWN) != t.item:
-        raise error_at(default, Code.INVALID_ARGUMENT_TYPE, f"the default of `next` must be {show(t.item)} or None")
     return t.item
 
 

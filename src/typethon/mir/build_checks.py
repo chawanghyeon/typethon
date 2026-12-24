@@ -68,8 +68,12 @@ def list_parts(b: BodyBuilder, items: Place, t: ListT, targets: list[ast.expr], 
             b.push(Assign(Place(part), Use(moved(numbered(b, items, k, where), t.elem)), where))
         return parts
     for part in reversed(parts):
-        b.emit_call(Intrinsic.POP, [b.ref_to(items, t, RefKind.MUT, None, where)], Place(part), None, where)
+        take_last(b, items, t, part, where)
     return parts
+
+
+def take_last(b: BodyBuilder, items: Place, t: Type, into: Local, where: Span) -> None:
+    b.emit_call(Intrinsic.POP, [b.ref_to(items, t, RefKind.MUT, None, where)], Place(into), None, where)
 
 
 def guard_int(b: BodyBuilder, op: str, operands: tuple[Operand, ...], origin: ast.AST, where: Span) -> None:
