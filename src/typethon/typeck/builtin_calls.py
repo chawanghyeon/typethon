@@ -20,7 +20,6 @@ from typethon.middle.types import (
     Mode,
     Type,
     UnionT,
-    member_help,
     plain,
     printable,
     show,
@@ -35,6 +34,7 @@ from typethon.typeck.iteration import listed_argument, listed_over, loopable
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import operator_call
 from typethon.typeck.narrowing import held_members
+from typethon.typeck.none_asserts import held_help
 from typethon.typeck.shown import args_shown, require_shown
 from typethon.typeck.state import FnCtxt
 
@@ -151,7 +151,7 @@ def builtin_result(cx: FnCtxt, e: ast.Call, name: str, t: Type) -> Type:
     if shown(intrinsic, t):
         require_shown(cx, t, e.args[0], Code.INVALID_ARGUMENT_TYPE, "repr" if intrinsic is Intrinsic.REPR else "str")
         return STR
-    raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`{name}` does not take {show(t)}", member_help(t))
+    raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`{name}` does not take {show(t)}", held_help(cx, e.args[0], t))
 
 
 def print_arguments(cx: FnCtxt, e: ast.Call) -> Type:

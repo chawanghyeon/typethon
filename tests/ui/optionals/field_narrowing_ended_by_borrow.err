@@ -3,6 +3,6 @@ error[optional-value]: this value is Node | None
    |
 30 |         print(o.inner.first.label)
    |               ^^^^^^^^^^^^^^^^^^^
-   = help: check `is not None` first
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
 
 1 error

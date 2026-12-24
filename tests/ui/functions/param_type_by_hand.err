@@ -3,7 +3,7 @@ error[missing-annotation]: parameter `value` needs a type annotation
   |
 1 | def called(value) -> bool:
   |            ^^^^^
-  = help: write its type after the name, as `value: TYPE`; the body uses it in `value.upper()`
+  = help: write the type its body reads it as: `: str` (unsafe fix)
 
 error[missing-annotation]: parameter `rows` needs a type annotation
  --> param_type_by_hand.py:5:12

@@ -3,6 +3,6 @@ error[optional-value]: this value is int | None
   |
 7 |             print(v + 1)
   |                   ^^^^^
-  = help: check `is not None` first
+  = help: check `is not None` first: the program stops here when it is None (unsafe fix)
 
 1 error

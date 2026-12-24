@@ -3,7 +3,7 @@ error[optional-value]: this value is re.Match | None
   |
 8 |     print(m.group(1))
   |           ^
-  = help: check `is not None` first
+  = help: check `is not None` first: the program stops here when it is None (unsafe fix)
 
 error[unresolved-attribute]: `upper` needs a str, got str | None
   --> re_unchecked_match.py:10:35

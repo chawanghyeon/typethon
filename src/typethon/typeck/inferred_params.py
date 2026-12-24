@@ -248,7 +248,7 @@ def overriding_types(cx: FnCtxt, func: Func, arg: ast.arg) -> list[Type]:
 
 def from_operations(cx: FnCtxt, func: Func, arg: ast.arg, optional: bool) -> Fix:
     t = type_from_operations(cx, func, next(p for p in func.params if p.name == arg.arg))
-    if t is None or not nameable(t):
+    if t is None or not (nameable(t) or (isinstance(t, FnT) and not optional)):
         return written_by_hand(cx, func, arg, optional)
     text = in_signature(cx.errors, func, OptT(t) if optional else t)
     found = type_fix(cx.errors, param_edit(func, arg, text), "the type its body reads it as")

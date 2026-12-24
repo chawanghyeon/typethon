@@ -20,7 +20,6 @@ from typethon.middle.types import (
     TaskT,
     Type,
     VarTupleT,
-    member_help,
     set_type,
     show,
 )
@@ -47,6 +46,7 @@ from typethon.typeck.methods import (
     set_method,
 )
 from typethon.typeck.native_calls import library_method, library_static, module_call, module_path
+from typethon.typeck.none_asserts import held_help
 from typethon.typeck.number_methods import float_method, float_static, int_method, int_static
 from typethon.typeck.open_fields import learn_added
 from typethon.typeck.open_types import fill, fill_list, partial_kind
@@ -226,7 +226,7 @@ def builtin_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Typ
         raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, "a str has no method `decode`, which reads bytes", advice)
     if not owners:
         if isinstance(recv, OptT):
-            require_value(recv, f.value)
+            require_value(cx, recv, f.value, f.value)
         if name in cx.errors.members:
             raise CompileError()
         raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"unknown method `{name}`")
@@ -234,7 +234,7 @@ def builtin_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Typ
         f,
         Code.UNRESOLVED_ATTRIBUTE,
         f"`{name}` needs a {' or '.join(owners)}, got {show(recv)}",
-        member_help(recv) or as_table(cx, f.value, recv),
+        held_help(cx, f.value, recv) or as_table(cx, f.value, recv),
     )
 
 

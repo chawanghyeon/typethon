@@ -1,0 +1,40 @@
+from typethon import inout
+from typing import Final, Self
+
+
+class Lexer:
+    def __init__(self, text: str) -> None:
+        """Reads words."""
+        self.at: int = 0
+        self.found: list[str] = []
+        self.text: str = text
+        self.reset()
+
+    def reset(self):
+        self.at = 0
+        self.found = []
+        self.limit = len(self.text)
+
+    def add(self: inout[Self], word: str) -> None:
+        self.found.append(word)
+        self.at += 1
+
+
+class Error(Exception):
+    path: str
+
+    def __init__(self, path: str) -> None:
+        super().__init__(path)
+        self.path = path
+
+
+def main() -> None:
+    lexer = Lexer("a b")
+    lexer.add("a")
+    lexer.reset()
+    print(lexer.at, lexer.found, lexer.limit)
+    print(Error("p").path)
+
+
+if __name__ == "__main__":
+    main()

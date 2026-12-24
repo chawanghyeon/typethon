@@ -11,6 +11,7 @@ from typethon.diagnostics.errors import (
     deleted_lines,
     error_at,
     help_only,
+    replaced,
     written_after,
 )
 from typethon.middle.contracts import around, type_advice
@@ -491,6 +492,13 @@ def validate_slots(node: ast.ClassDef, item: ast.Assign) -> None:
         )
 
 
+def field_without_final(ann: ast.expr) -> Fix | None:
+    if attribute_wrapper(ann) != "Final" or not isinstance(ann, ast.Subscript):
+        return None
+    text = source_text(ann.slice)
+    return Fix(f"write `{text}` for a field that `__init__` sets", Applicability.UNSAFE, (replaced(ann, text),))
+
+
 def validate_class_item(node: ast.ClassDef, item: ast.stmt, init: ast.FunctionDef | None) -> None:
     if isinstance(item, ast.Pass):
         return
@@ -511,6 +519,7 @@ def validate_class_item(node: ast.ClassDef, item: ast.stmt, init: ast.FunctionDe
             item,
             Code.INVALID_CLASS_DEFINITION,
             f"`{attribute_wrapper(item.annotation)}` declares a constant, so it needs a value",
+            field_without_final(item.annotation),
         )
     if isinstance(item, ast.Delete):
         dropped = Fix("take it out", Applicability.UNSAFE, (deleted_lines(item),)) if len(node.body) > 1 else None

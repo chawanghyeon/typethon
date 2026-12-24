@@ -1,0 +1,36 @@
+error[readonly-parameter]: this keeps `after`, which the caller only lends
+ --> assert_not_none.py:7:35
+  |
+7 |         self.after: Node | None = after
+  |                                   ^^^^^
+  = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[optional-value]: this value is Node | None
+  --> assert_not_none.py:11:12
+   |
+11 |     return node.after.value
+   |            ^^^^^^^^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[optional-value]: this value is re.Match | None
+  --> assert_not_none.py:16:11
+   |
+16 |     print(m.group(1), m.group(2))
+   |           ^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[optional-value]: this value is re.Match | None
+  --> assert_not_none.py:17:17
+   |
+17 |     if text and m.group(2) == "2":
+   |                 ^
+   = help: check `is not None` first
+
+error[optional-value]: this value is re.Match | None
+  --> assert_not_none.py:24:14
+   |
+24 |     found = [re.match("a", w).group() for w in ["a"]]
+   |              ^^^^^^^^^^^^^^^^
+   = help: check `is not None` first
+
+5 errors

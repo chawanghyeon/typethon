@@ -1,4 +1,5 @@
 import ast
+import re
 from collections.abc import Iterator
 
 from typethon.middle.program import INIT, Func, Param, ParamKind
@@ -14,6 +15,7 @@ from typethon.middle.types import (
     ClassT,
     DictT,
     EnumT,
+    FnT,
     ListT,
     LitT,
     OptT,
@@ -32,6 +34,11 @@ from typethon.typeck.state import FnCtxt
 TEXT_METHODS = set(dir(str)) - set(dir(bytes)) - set(dir(list))
 SHARED_METHODS = set(dir(str)) - set(dir(list)) - set(dir(dict))
 FILE_METHODS = {"read", "readline", "readlines", "write", "writelines", "flush", "seek", "tell", "close"}
+LISTED = {"split", "rsplit", "splitlines"}
+COUNTED = {"find", "rfind", "index", "rindex", "count"}
+BYTES_WRITTEN = re.compile(
+    r"\b[rR]?[bB][rR]?['\"]|\b(bytes|bytearray|BytesIO|BinaryIO|encode|decode)\b|['\"]\w*b\+?['\"]"
+)
 NUMBERED = {"range", "chr", "hex", "oct", "bin"}
 COMPARED = (ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE)
 SCALARS = (STR, INT, FLOAT, BYTES)
@@ -73,11 +80,14 @@ class Evidence:
         self.params = {p.name: p for p in func.params}
         self.nodes = [n for n in walk(func.node) if isinstance(n, ast.Name)]
         self.methods = {f.node.name for f in cx.funcs.values() if f.owner is not None}
+        loops = [n for n in walk(func.node) if isinstance(n, ast.For | ast.comprehension)]
+        self.loops = {cx.bindings.key(n.target): n.iter for n in loops if isinstance(n.target, ast.Name)}
         self.assigns = [n for n in walk(func.node) if isinstance(n, ast.Assign)]
         self.asked: set[str] = set()
+        self.texts_only = BYTES_WRITTEN.search(cx.errors.text_at(func.node)) is None
 
     def uses(self, name: str) -> list[ast.Name]:
-        return [n for n in self.nodes if n.id == name and self.cx.bindings.key(n) == name]
+        return [n for n in self.nodes if self.cx.bindings.key(n) == name]
 
     def of(self, name: str) -> Type | None:
         if name in self.asked:
@@ -156,6 +166,8 @@ class Evidence:
         return t.key if isinstance(t, DictT) else INT if isinstance(t, ListT) or t in (STR, BYTES) else None
 
     def in_Call(self, e: ast.Call, use: ast.expr) -> Type | None:
+        if e.func is use:
+            return self.called_as(e)
         if use not in e.args:
             return None
         if named(e.func, NUMBERED):
@@ -165,6 +177,22 @@ class Evidence:
         if isinstance(e.func, ast.Attribute):
             return self.given_to_method(e.func)
         return None
+
+    def called_as(self, e: ast.Call) -> Type | None:
+        given = [t for t in map(self.type_of, e.args) if t is not None]
+        gives = self.result_wanted(e)
+        whole = len(given) == len(e.args) and not e.keywords
+        return FnT(tuple(given), gives) if whole and gives is not None else None
+
+    def result_wanted(self, e: ast.Call) -> Type | None:
+        around = self.parents.get(e)
+        if isinstance(around, ast.Expr):
+            return NONE
+        if getattr(around, "test", None) is e or (isinstance(around, ast.expr) and is_not(around)):
+            return BOOL
+        if isinstance(around, ast.comprehension) and e in around.ifs:
+            return BOOL
+        return self.in_Return(around, e) if isinstance(around, ast.Return) else None
 
     def given_to_method(self, f: ast.Attribute) -> Type | None:
         if f.attr in self.methods or (isinstance(f.value, ast.Name) and names_module(f.value)):
@@ -182,19 +210,28 @@ class Evidence:
         call = self.parents.get(e)
         if not isinstance(call, ast.Call) or call.func is not e or e.attr in self.methods:
             return None
-        if e.attr in SHARED_METHODS and call.args:
-            return STR if e.attr in TEXT_METHODS else self.scalar(call.args[0])
-        if e.attr in TEXT_METHODS:
-            return STR
+        if e.attr in SHARED_METHODS:
+            return self.text_type(e.attr, call)
+        if e.attr == "append" and len(call.args) == 1:
+            item = self.type_of(call.args[0])
+            return None if item is None else ListT(item)
         around = self.parents.get(call)
         if e.attr == "items" and isinstance(around, ast.For | ast.comprehension) and around.iter is call:
             entry = self.bound_type(around.target)
             return DictT(*entry.elems) if isinstance(entry, TupleT) and len(entry.elems) == 2 else None
         return self.file_type(e, use)
 
+    def text_type(self, method: str, call: ast.Call) -> Type | None:
+        if method in TEXT_METHODS:
+            return STR
+        given = self.scalar(call.args[0]) if call.args else None
+        return given if given in (STR, BYTES) else STR if self.texts_only else None
+
     def file_type(self, e: ast.Attribute, use: ast.expr) -> Type | None:
         assert isinstance(use, ast.Name)
-        called = {p.attr for n in self.uses(use.id) if isinstance(p := self.parents.get(n), ast.Attribute)}
+        called = {
+            p.attr for n in self.uses(self.cx.bindings.key(use)) if isinstance(p := self.parents.get(n), ast.Attribute)
+        }
         return ClassT("TextIO") if called <= FILE_METHODS and called - {"close"} else None
 
     def in_For(self, s: ast.For | ast.comprehension, use: ast.expr) -> Type | None:
@@ -205,7 +242,7 @@ class Evidence:
 
     def bound_type(self, target: ast.expr) -> Type | None:
         if isinstance(target, ast.Name):
-            return self.of(target.id) if is_store(target) else None
+            return self.of(self.cx.bindings.key(target)) if is_store(target) else None
         if not isinstance(target, ast.Tuple):
             return None
         parts = [t for t in map(self.bound_type, target.elts) if t is not None]
@@ -238,7 +275,22 @@ class Evidence:
     def unknown(self, e: ast.expr) -> Type | None:
         return None
 
+    def looped_type(self, key: str) -> Type | None:
+        iterated = self.loops.pop(key)
+        try:
+            held = self.type_of(iterated)
+        finally:
+            self.loops[key] = iterated
+        if isinstance(iterated, ast.Call) and named(iterated.func, ("range",)):
+            return INT
+        if isinstance(held, ListT | SetT):
+            return held.elem
+        return held.key if isinstance(held, DictT) else held or self.of(key)
+
     def type_Name(self, e: ast.Name) -> Type | None:
+        key = self.cx.bindings.key(e)
+        if key in self.loops:
+            return self.looped_type(key)
         param = self.params.get(e.id)
         if param is not None:
             return self.param_type(param)
@@ -280,7 +332,24 @@ class Evidence:
     def type_Compare(self, e: ast.Compare) -> Type | None:
         return BOOL
 
+    def method_result(self, f: ast.Attribute) -> Type | None:
+        held = self.type_of(f.value)
+        if isinstance(held, ClassT):
+            method = self.cx.funcs.get(f"{held.name}.{f.attr}")
+            return None if method is None else method.returned
+        if held not in (STR, BYTES) or f.attr not in SHARED_METHODS:
+            return None
+        if f.attr in LISTED or f.attr in COUNTED:
+            return ListT(held) if f.attr in LISTED else INT
+        return BOOL if f.attr.startswith("is") or f.attr.endswith("with") else held
+
+    def type_Tuple(self, e: ast.Tuple) -> Type | None:
+        parts = [t for t in map(self.type_of, e.elts) if t is not None]
+        return TupleT(tuple(parts)) if parts and len(parts) == len(e.elts) else None
+
     def type_Call(self, e: ast.Call) -> Type | None:
+        if isinstance(e.func, ast.Attribute):
+            return self.method_result(e.func)
         if not isinstance(e.func, ast.Name):
             return None
         if e.func.id in self.cx.classes and e.func.id not in self.cx.generic_classes:

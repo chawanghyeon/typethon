@@ -236,7 +236,7 @@ def infer_UnaryOp(cx: FnCtxt, e: ast.UnaryOp, expected: Type | None, use: Mode) 
     called = by_method(cx, e, method, [e.operand], t)
     if called is not None:
         return called
-    require_value(t, e)
+    require_value(cx, t, e, e.operand)
     step = t.rules.unary(e.op) if isinstance(t, OpaqueT) else None
     if step is not None:
         return step[0]
@@ -257,8 +257,9 @@ def binop_type(cx: FnCtxt, op: ast.operator, left: Type, right: Type, node: ast.
 
 
 def value_binop_type(cx: FnCtxt, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
-    require_value(left, node)
-    require_value(right, node)
+    pair = (node.left, node.right) if isinstance(node, ast.BinOp) else (None, None)
+    require_value(cx, left, node, pair[0])
+    require_value(cx, right, node, pair[1])
     rules = opaque_rules(left, right)
     if rules is not None and rules.advice:
         return combined_opaque(rules, op, left, right, node)

@@ -1,0 +1,21 @@
+from typethon import inout
+from collections.abc import Callable
+def kept(lines: list[str], wanted: Callable[[str], bool]) -> list[str]:
+    return [line for line in lines if wanted(line.strip())]
+
+
+def each(count: int, act: Callable[[int, str], None]) -> None:
+    for i in range(count):
+        act(i, "x")
+
+
+def options(found: inout[list[tuple[str, str]]], name: str) -> None:
+    found.append((name, name or ""))
+
+
+def words(text: str) -> list[str]:
+    return text.lower().split()
+
+
+def tabs(text: str) -> str:
+    return text.expandtabs(4)

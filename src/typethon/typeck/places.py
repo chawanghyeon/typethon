@@ -52,8 +52,10 @@ from typethon.syntax.walk import own_nodes
 from typethon.typeck.arguments import read_again, typed_argument
 from typethon.typeck.choices import Again
 from typethon.typeck.distinct import distinct_of
+from typethon.typeck.late_fields import late_field
 from typethon.typeck.lineage import PENDING, getter_of, method_named, typed_decl, unbuilt
 from typethon.typeck.narrowing import is_opened, known_none, narrowed_type
+from typethon.typeck.none_asserts import held_help
 from typethon.typeck.open_types import partial_kind
 from typethon.typeck.renames import called_in_place
 from typethon.typeck.state import FnCtxt, Narrowed
@@ -230,7 +232,7 @@ def field_type(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
             e,
             Code.UNRESOLVED_ATTRIBUTE,
             f"`{show(base)}` has no field `{e.attr}`",
-            help_only(f"assign `self.{e.attr}` in `__init__` first")
+            late_field(cx, e)
             if first
             else help_only(
                 f"`{base.name}` stands for `{limit}` or any subclass, so it has only the fields of `{limit}`"
@@ -259,7 +261,7 @@ def record_field(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
 
 
 def member_type(cx: FnCtxt, e: ast.Attribute | ast.Subscript, base: Type) -> Type:
-    require_value(base, e)
+    require_value(cx, base, e, e.value)
     if isinstance(e, ast.Subscript) and e in cx.entered:
         return entry_type(cx, e, base)
     decl = typed_decl(cx, base)
@@ -496,9 +498,10 @@ def static_owner(cx: FnCtxt, base: ast.expr) -> tuple[str | None, Var | None]:
     return (base.id if base.id in cx.classes else None), None
 
 
-def require_value(t: Type, node: ast.AST) -> None:
+def require_value(cx: FnCtxt, t: Type, node: ast.AST, held: ast.expr | None = None) -> None:
     if isinstance(t, OptT):
-        raise error_at(node, Code.OPTIONAL_VALUE, f"this value is {show(t)}", member_help(t))
+        fix = member_help(t) if held is None else held_help(cx, held, t)
+        raise error_at(node, Code.OPTIONAL_VALUE, f"this value is {show(t)}", fix)
     if isinstance(t, UnionT):
         raise error_at(node, Code.UNSUPPORTED_OPERATOR, f"this value may be any of {show(t)}", member_help(t))
 

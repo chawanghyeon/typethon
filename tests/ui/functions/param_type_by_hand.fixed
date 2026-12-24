@@ -1,4 +1,4 @@
-def called(value) -> bool:
+def called(value: str) -> bool:
     return value.upper() == "A"
 
 

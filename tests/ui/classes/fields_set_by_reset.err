@@ -1,0 +1,50 @@
+error[missing-annotation]: function `Lexer.__init__` needs a return annotation
+ --> fields_set_by_reset.py:5:5
+  |
+5 |     def __init__(self, text: str):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: field `self.text` needs a type annotation
+ --> fields_set_by_reset.py:7:9
+  |
+7 |         self.text = text
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: str` (safe fix)
+
+error[unresolved-attribute]: `Lexer` has no field `at`
+  --> fields_set_by_reset.py:11:9
+   |
+11 |         self.at = 0
+   |         ^^^^^^^
+   = help: assign `self.at` in `__init__` first (unsafe fix)
+
+error[unresolved-attribute]: `Lexer` has no field `found`
+  --> fields_set_by_reset.py:12:9
+   |
+12 |         self.found = []
+   |         ^^^^^^^^^^
+   = help: assign `self.found` in `__init__` first (unsafe fix)
+
+error[unresolved-attribute]: `Lexer` has no field `limit`
+  --> fields_set_by_reset.py:13:9
+   |
+13 |         self.limit = len(self.text)
+   |         ^^^^^^^^^^
+   = help: assign `self.limit` in `__init__` first
+
+error[invalid-class-definition]: `Final` declares a constant, so it needs a value
+  --> fields_set_by_reset.py:21:5
+   |
+21 |     path: Final[str]
+   |     ^^^^^^^^^^^^^^^^
+   = help: write `str` for a field that `__init__` sets (unsafe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> fields_set_by_reset.py:28:1
+   |
+28 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+7 errors

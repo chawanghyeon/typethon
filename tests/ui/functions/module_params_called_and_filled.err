@@ -1,0 +1,43 @@
+error[missing-annotation]: parameter `lines` needs a type annotation
+ --> module_params_called_and_filled.py:1:10
+  |
+1 | def kept(lines, wanted) -> list[str]:
+  |          ^^^^^
+  = help: write the type its body reads it as: `: list[str]` (unsafe fix)
+
+error[missing-annotation]: parameter `wanted` needs a type annotation
+ --> module_params_called_and_filled.py:1:17
+  |
+1 | def kept(lines, wanted) -> list[str]:
+  |                 ^^^^^^
+  = help: write the type its body reads it as: `: Callable[[str], bool]` (unsafe fix)
+
+error[missing-annotation]: parameter `act` needs a type annotation
+ --> module_params_called_and_filled.py:5:22
+  |
+5 | def each(count: int, act) -> None:
+  |                      ^^^
+  = help: write the type its body reads it as: `: Callable[[int, str], None]` (unsafe fix)
+
+error[missing-annotation]: parameter `found` needs a type annotation
+  --> module_params_called_and_filled.py:10:13
+   |
+10 | def options(found, name: str) -> None:
+   |             ^^^^^
+   = help: write the type its body reads it as: `: list[tuple[str, str]]` (unsafe fix)
+
+error[missing-annotation]: parameter `text` needs a type annotation
+  --> module_params_called_and_filled.py:14:11
+   |
+14 | def words(text):
+   |           ^^^^
+   = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `text` needs a type annotation
+  --> module_params_called_and_filled.py:18:10
+   |
+18 | def tabs(text):
+   |          ^^^^
+   = help: write the type its body reads it as: `: str` (unsafe fix)
+
+6 errors
