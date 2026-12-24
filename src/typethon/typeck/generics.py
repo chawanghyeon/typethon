@@ -47,7 +47,7 @@ from typethon.typeck.method_values import function_from, plan_of
 from typethon.typeck.narrowing import narrowed_type
 from typethon.typeck.places import variable_place
 from typethon.typeck.state import FnCtxt
-from typethon.typeck.variables import require_settled, visible
+from typethon.typeck.variables import known_missing, require_settled, visible
 from typethon.validate.annotation_names import is_callable
 from typethon.validate.type_names import ABSTRACT
 
@@ -251,6 +251,7 @@ def known_signature(cx: FnCtxt, a: ast.expr) -> FnT | None:
         return None if var is None else signature_of(narrowed_type(cx, a, var.type))
     if not isinstance(a, FunctionValue) or is_lambda(cx, a):
         return None
+    known_missing(cx, a.func)
     func = defined(cx, a.func, a.captures) if a.func in cx.lifted else cx.funcs[a.func]
     require_settled(cx, func, a)
     require_concrete_function(a, func)

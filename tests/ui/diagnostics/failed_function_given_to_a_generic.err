@@ -1,0 +1,13 @@
+error[invalid-type-form]: unknown type `Missing`
+ --> failed_function_given_to_a_generic.py:7:31
+  |
+7 | def parsed(text: str) -> list[Missing]:
+  |                               ^^^^^^^
+
+error[invalid-argument-type]: `len` does not take int
+  --> failed_function_given_to_a_generic.py:17:11
+   |
+17 |     print(len(3))
+   |           ^^^^^^
+
+2 errors

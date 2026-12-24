@@ -1,0 +1,7 @@
+error[invalid-argument-type]: `len` does not take int
+  --> lender_with_a_failed_body.py:21:15
+   |
+21 |         print(len(3))
+   |               ^^^^^^
+
+1 error

@@ -205,9 +205,9 @@ class Summaries:
         self.grown: dict[str, set[int]] = {}
         self.find_stores(bodies)
         self.lending = lending_params(prog)
-        lending = {name: body for name, body in self.bodies.items() if prog.funcs[name].lends}
-        self.roots = {name: lent_by_signature(prog, prog.funcs[name], self.types) for name in lending}
-        self.find_lent(lending)
+        lenders_named = {name: func for name, func in prog.funcs.items() if func.lends}
+        self.roots = {name: lent_by_signature(prog, func, self.types) for name, func in lenders_named.items()}
+        self.find_lent({name: body for name, body in self.bodies.items() if name in self.roots})
         for body in bodies:
             self.of[body.name].writes |= {name for change in self.lent_changes(body) for name in change.lent}
         self.calls = {body.name: self.called(body) for body in bodies}

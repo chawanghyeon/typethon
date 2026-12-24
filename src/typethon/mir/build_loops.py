@@ -242,7 +242,8 @@ def list_loop(b: BodyBuilder, s: ast.For) -> None:
     target = s.target
     assert isinstance(target, ast.Name)
     elem = variable(b, target)
-    viewed = method_call(loop.source) if loop.view is not None else None
+    lent = isinstance(b.prog.types.get(loop.source), DictT)
+    viewed = method_call(loop.source) if loop.view is not None and not lent else None
     iterable = loop.source if viewed is None else viewed[1].value
 
     def enter(items: list[Local], counter: Local) -> None:
