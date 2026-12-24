@@ -41,6 +41,12 @@ class LitT(RefinedT):
 @dataclass(frozen=True, eq=False)
 class NewT(RefinedT):
     label: str
+    twin: "PythonTwin | None" = None
+
+
+@dataclass(frozen=True, eq=False)
+class EitherT(NewT):
+    covers: str = ""
 
 
 @dataclass(frozen=True, eq=False)
@@ -141,6 +147,7 @@ class PythonTwin:
     shown: str = ""
     literal: str = ""
     changes: bool = False
+    text_class: str = ""
 
 
 COPY_RAISES = "raises TypeError in CPython"
@@ -673,6 +680,8 @@ def admitted(e: ast.expr, t: Type, want: RefinedT) -> Type:
         return want
     if isinstance(want, NewT):
         if isinstance(t, NewT) and t.label == want.label:
+            return want
+        if isinstance(want, EitherT):
             return want
         raise error_at(
             e,

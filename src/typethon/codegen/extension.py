@@ -2,7 +2,7 @@ import ast
 import re
 from collections.abc import Callable, Iterable
 
-from typethon.codegen.c_names import c_function, ctype, mangle
+from typethon.codegen.c_names import c_function, crossing_name, ctype, mangle
 from typethon.codegen.emit_program import generate
 from typethon.codegen.exports import (
     Crossing,
@@ -34,7 +34,7 @@ from typethon.codegen.special_slots import Slots, iterates, iterator_class, iter
 from typethon.codegen.values import drop
 from typethon.middle.library import Libraries
 from typethon.middle.program import INIT, Class, Func, Program, field_params
-from typethon.middle.types import BoxFnT, ClassT, FnT, NewT, PythonTwin, Type, diverges, refinements, show
+from typethon.middle.types import BoxFnT, ClassT, EitherT, FnT, NewT, PythonTwin, Type, diverges, refinements, show
 from typethon.mir.body import Body
 from typethon.syntax.astutil import tree_text
 from typethon.syntax.calls import called_name
@@ -145,7 +145,7 @@ def outside_imports(types: Iterable[Type], twins: list[tuple[Type, PythonTwin]],
 
 def named_outside(source: str, twins: list[tuple[Type, PythonTwin]]) -> str:
     for t, twin in twins:
-        source = re.sub(rf"\b{show(t)}\b", twin.name, source)
+        source = re.sub(rf"\b{(isinstance(t, EitherT) and t.covers) or show(t)}\b", twin.name, source)
     return source
 
 
@@ -156,7 +156,7 @@ def described(prog: Program, crossing: Crossing) -> str:
     if not classes:
         return ""
     fields = field_types(prog, classes)
-    labels = [r.label for t in fields for r in refinements(t) if isinstance(r, NewT)]
+    labels = [r.label for t in fields for r in refinements(t) if isinstance(r, NewT) and r.twin is None]
     names = [*DESCRIBING, *labels, *(twin.name for _, twin in crossing.twins)]
     lines = [
         *head,
@@ -183,7 +183,8 @@ def type_added(place: str, spec: str, public: bool) -> str:
 def types_added(prog: Program, crossing: Crossing) -> str:
     classes = crossing.classes
     twins = [
-        f' || !(tt_py_twin_{mangle(t)} = tt_py_twin("{twin.module}", "{twin.name}"))' for t, twin in crossing.twins
+        f' || !(tt_py_twin_{crossing_name(t)} = tt_py_twin("{twin.module}", "{twin.name}"))'
+        for t, twin in crossing.twins
     ]
     public = exported_names(prog, prog.class_order)
     held = [type_added(f"tt_py_type_{mangle(t)}", f"tt_py_spec_{mangle(t)}", t.name in public) for t in classes]
@@ -353,7 +354,7 @@ def extension_source(prog: Program, bodies: list[Body], name: str, libraries: Li
     glue = [*map(header, (*EXTENSION, *twins)), *uses.declared()]
     glue += [line for t in crossing.classes for line in object_struct(t)]
     glue += [f"static PyObject *tt_py_record_{mangle(t)};" for t, _ in prog.records.values()]
-    glue += [f"static PyObject *tt_py_twin_{mangle(t)};" for t, _ in crossing.twins]
+    glue += [f"static PyObject *tt_py_twin_{crossing_name(t)};" for t, _ in crossing.twins]
     heads, functions = python_functions(crossing.types)
     glue += [*heads, *converters(crossing.types), *functions]
     glue += [wrapper(f, by_name[f.name], uses) for f in funcs]

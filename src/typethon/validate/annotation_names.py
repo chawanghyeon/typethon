@@ -12,6 +12,7 @@ from typethon.diagnostics.errors import (
     import_fix,
     inside_library,
 )
+from typethon.syntax.annotation_parts import QUOTED
 from typethon.syntax.expressions import named
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import is_async_context_manager, is_context_manager, type_annotations
@@ -86,7 +87,8 @@ def validate_annotation_order(tree: ast.Module, errors: Diagnostics, file: int |
     later = {node.name for node in tree.body if isinstance(node, ast.ClassDef)}
     for node in tree.body:
         parts = [] if node.lineno < 1 else [n for e in eager_annotations(node) for n in walk(e)]
-        for part in [part for part in parts if named(part, later)][:1]:
+        quoted = {id(n) for part in parts if QUOTED in vars(part) for n in walk(part)}
+        for part in [part for part in parts if named(part, later) and id(part) not in quoted][:1]:
             message = f"`{part.id}` is not defined yet where CPython evaluates this annotation"
             errors.record(error_at(part, Code.FORWARD_REFERENCE, message, future_fix()), file=file)
         if isinstance(node, ast.ClassDef):

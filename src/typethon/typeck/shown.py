@@ -3,11 +3,10 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.special import ARGS_FORM, ARGS_TEXT, family, generated_from_fields, shown_by_class
-from typethon.middle.types import BoxFnT, ClassT, DynT, OptT, TaskT, Type, UnionT, components, show
+from typethon.middle.types import BoxFnT, ClassT, DynT, EitherT, OptT, TaskT, Type, UnionT, components, show
 from typethon.syntax.astutil import relocated
 from typethon.syntax.new_nodes import called
 from typethon.typeck.arguments import read_again
-from typethon.typeck.distinct import reject_distinct_repr
 from typethon.typeck.lineage import method_named
 from typethon.typeck.state import FnCtxt
 
@@ -27,6 +26,12 @@ def one_equality(cx: FnCtxt, t: Type, node: ast.expr) -> None:
             )
 
 
+def reject_either(t: Type, node: ast.expr) -> None:
+    if isinstance(t, EitherT):
+        message = f"typethon keeps a `{show(t)}` as its text, so it cannot tell which of the two CPython would show"
+        raise error_at(node, Code.INVALID_ARGUMENT_TYPE, message, help_only("show `str(path)`"))
+
+
 def plain_class(cx: FnCtxt, t: Type, node: ast.expr, kind: str = "repr") -> str | None:
     work, seen = [(t, kind)], set()
     while work:
@@ -35,6 +40,8 @@ def plain_class(cx: FnCtxt, t: Type, node: ast.expr, kind: str = "repr") -> str 
             if kind != "eq":
                 return show(t)
             continue
+        if kind == "repr":
+            reject_either(t, node)
         inner = "eq" if kind == "eq" else "repr"
         work += [(c, kind if isinstance(t, OptT | UnionT) else inner) for c in components(t)]
         if isinstance(t, DynT):
@@ -54,7 +61,6 @@ def plain_class(cx: FnCtxt, t: Type, node: ast.expr, kind: str = "repr") -> str 
 
 
 def require_shown(cx: FnCtxt, t: Type, node: ast.expr, code: Code, kind: str = "str") -> None:
-    reject_distinct_repr(cx, t, node, code, kind)
     name = plain_class(cx, t, node, kind)
     if name is not None:
         fix = None if name.startswith(("Callable[", "asyncio.Task[")) else help_only("add `@dataclass` for a repr")

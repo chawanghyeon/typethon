@@ -35,6 +35,7 @@ from typethon.expand.enum_lower import lower_enums
 from typethon.expand.flag_lower import lower_flags
 from typethon.expand.library_definitions import include_library
 from typethon.expand.module_names import expand_module_names
+from typethon.expand.quoted_annotations import unquote_annotations
 from typethon.expand.type_aliases import expand_type_aliases
 from typethon.expand.typed_dicts import lower_typed_dicts
 from typethon.expand.unused import drop_unused
@@ -110,6 +111,7 @@ def serves(source: str, origin: Origin | None = None) -> bool:
 
 def expand(tree: ast.Module, given: Expansion) -> None:
     errors = given.errors
+    unquote_annotations(tree)
     LIBRARIES.run(Phase.WRITTEN, tree, given)
     expand_module_names(tree, errors, LIBRARIES)
     expand_type_aliases(tree, errors, LIBRARIES)

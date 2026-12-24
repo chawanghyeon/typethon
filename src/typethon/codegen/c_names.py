@@ -15,7 +15,9 @@ from typethon.middle.types import (
     FrozenSetT,
     IterT,
     ListT,
+    LitT,
     NamedT,
+    NewT,
     OpaqueT,
     OptT,
     Prim,
@@ -27,6 +29,8 @@ from typethon.middle.types import (
     VarTupleT,
     components,
     embedded,
+    refinements,
+    show,
 )
 
 C_PRIMS = {INT: "int64_t", FLOAT: "double", BOOL: "bool"}
@@ -53,6 +57,22 @@ def mangle(t: Type) -> str:
         prefix = "Y" if isinstance(t, AsyncIterT) else "G" if isinstance(t, IterT) else "C"
         return prefix + c_function(t.func)[2:]
     return future_name(t) if isinstance(t, CoroT | TaskT) else own_name(t)
+
+
+def apart_name(t: Type) -> str:
+    return f"{mangle(t)}_as_{spelled(show(t))}"
+
+
+def crossing_name(t: Type) -> str:
+    return apart_name(t) if any(isinstance(r, LitT) or r.twin is not None for r in refinements(t)) else mangle(t)
+
+
+def shown_apart(t: Type) -> bool:
+    return any(isinstance(r, NewT) and r.twin is not None for r in refinements(t))
+
+
+def printed_name(t: Type) -> str:
+    return apart_name(t) if shown_apart(t) else mangle(t)
 
 
 def own_name(t: Prim) -> str:

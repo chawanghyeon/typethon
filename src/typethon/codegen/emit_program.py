@@ -21,7 +21,7 @@ from typethon.codegen.keys import key_functions
 from typethon.codegen.lists import list_functions
 from typethon.codegen.optionals import opt_functions
 from typethon.codegen.sets import set_functions, shared_functions
-from typethon.codegen.shown import shown_functions
+from typethon.codegen.shown import shown_as, shown_functions
 from typethon.codegen.structs import is_boxed, struct_def, struct_order
 from typethon.codegen.tuples import tuple_functions
 from typethon.codegen.unicode import definitions
@@ -37,10 +37,16 @@ from typethon.middle.types import (
     STR,
     ClassT,
     CoroT,
+    DictT,
     EnumT,
     FrozenSetT,
     Kind,
+    ListT,
+    OptT,
+    SetT,
+    TupleT,
     Type,
+    UnionT,
     VarTupleT,
     ancestors,
     components,
@@ -169,6 +175,20 @@ def derived_functions(emitters: list[FuncEmitter]) -> list[str]:
     return list(dict.fromkeys(text for e in emitters for text in e.derived))
 
 
+def functions_of(prog: Program, t: Type) -> list[str]:
+    if isinstance(t, ListT):
+        return list_functions(t)
+    if isinstance(t, DictT):
+        return dict_functions(t)
+    if isinstance(t, SetT):
+        return set_functions(t)
+    if isinstance(t, OptT):
+        return opt_functions(t, is_boxed(t, prog.boxed()))
+    if isinstance(t, UnionT):
+        return union_functions(t)
+    return tuple_functions(t, prog.class_names) if isinstance(t, TupleT) else []
+
+
 def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list[str] | None = None) -> CProgram:
     out: list[str] = []
     found = collect_containers(prog, bodies)
@@ -212,6 +232,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     enums = [EnumT(name) for name in prog.enums]
     visible = [STR, BYTES, EXCEPTION, *enums, *found.records, *lists, *values, *frozens]
     helpers += [shown_functions(t) for t in visible if printable(t)]
+    helpers += [shown_as(t, functions_of(prog, t)) for t in found.apart if printable(t)]
     helpers += [enum_functions(e) for e in prog.enums.values()]
     wrapped = class_equality(prog)
     helpers += [equality_functions(t, prog.compared(), wrapped) for t in [*values, *lists, *frozens]]

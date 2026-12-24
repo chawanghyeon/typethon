@@ -23,6 +23,7 @@ from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import is_none
 from typethon.syntax.new_nodes import constants_at
 from typethon.typeck.arguments import bound_keywords, read_args, typed_arguments
+from typethon.typeck.distinct import read_as_base
 from typethon.typeck.method_calls import changed_in_place, receive
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.text_methods import handler_number
@@ -137,6 +138,7 @@ def open_file(cx: FnCtxt, e: ast.Call) -> Type:
 
 def open_as(cx: FnCtxt, e: ast.Call, file: ast.expr, how: Intrinsic, options: list[bool | int]) -> None:
     cx.arguments[e] = [file, *constants_at(options, e)]
+    read_as_base(cx, [file])
     kinds = [BOOL if isinstance(value, bool) else INT for value in options]
     typed_arguments(cx, e, [(t, Mode.READ) for t in (STR, *kinds)], "`open`")
     cx.calls[e] = how
@@ -144,6 +146,7 @@ def open_as(cx: FnCtxt, e: ast.Call, file: ast.expr, how: Intrinsic, options: li
 
 def open_named(cx: FnCtxt, e: ast.Call, texts: list[ast.expr], mode: str, errors: int) -> None:
     cx.arguments[e] = [*texts, *constants_at([ord(mode), errors], e)]
+    read_as_base(cx, texts)
     typed_arguments(cx, e, [(t, Mode.READ) for t in (STR, STR, INT, INT)], "`open`")
     cx.calls[e] = Intrinsic.OPEN_ENCODED
 

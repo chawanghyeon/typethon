@@ -283,6 +283,20 @@ static int tt_py_literal_str(const tt_py_at *at, PyObject *o, tt_str *out, const
     return tt_py_other(at, expected, o);
 }
 
+static int tt_py_text_of(const tt_py_at *at, PyObject *o, tt_str *out) {
+    PyObject *s = PyObject_Str(o);
+    int ok = s && tt_py_str(at, s, out);
+    Py_XDECREF(s);
+    return ok;
+}
+
+static PyObject *tt_py_made_of_text(PyObject *type, const tt_str *v) {
+    PyObject *s = PyUnicode_DecodeUTF8(v->ptr, v->len, NULL);
+    PyObject *made = s ? PyObject_CallOneArg(type, s) : NULL;
+    Py_XDECREF(s);
+    return made;
+}
+
 static int tt_py_bytes(const tt_py_at *at, PyObject *o, tt_bytes *out) {
     if (!PyBytes_Check(o)) return tt_py_wrong(at, "bytes", o);
     *out = tt_bytes_new(PyBytes_AS_STRING(o), PyBytes_GET_SIZE(o));

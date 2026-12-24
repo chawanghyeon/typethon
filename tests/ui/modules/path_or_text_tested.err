@@ -1,0 +1,36 @@
+error[invalid-argument-type]: typethon keeps a `str | Path` as its text, so no test tells which of the two it was
+ --> path_or_text_tested.py:5:8
+  |
+5 |     if isinstance(path, str):
+  |        ^^^^^^^^^^^^^^^^^^^^^
+  = help: leave out `isinstance(path, str)`, as the conversion takes both (safe fix)
+
+error[invalid-argument-type]: typethon keeps a `str | Path` as its text, so no test tells which of the two it was
+  --> path_or_text_tested.py:11:12
+   |
+11 |     if not isinstance(path, Path):
+   |            ^^^^^^^^^^^^^^^^^^^^^^
+   = help: leave out `isinstance(path, Path)`, as the conversion takes both (safe fix)
+
+error[invalid-argument-type]: typethon keeps a `str | Path` as its text, so no test tells which of the two it was
+  --> path_or_text_tested.py:17:23
+   |
+17 |     p = Path(path) if isinstance(path, str) else path
+   |                       ^^^^^^^^^^^^^^^^^^^^^
+   = help: leave out `isinstance(path, str)`, as the conversion takes both (safe fix)
+
+error[invalid-argument-type]: typethon keeps a `str | Path` as its text, so no test tells which of the two it was
+  --> path_or_text_tested.py:22:17
+   |
+22 |     p = path if isinstance(path, Path) else Path(path)
+   |                 ^^^^^^^^^^^^^^^^^^^^^^
+   = help: leave out `isinstance(path, Path)`, as the conversion takes both (safe fix)
+
+error[invalid-argument-type]: typethon keeps a `str | Path` as its text, so no test tells which of the two it was
+  --> path_or_text_tested.py:45:8
+   |
+45 |     if isinstance(path, Path):
+   |        ^^^^^^^^^^^^^^^^^^^^^^
+   = help: leave out `isinstance(path, Path)`, as the conversion takes both (safe fix)
+
+5 errors

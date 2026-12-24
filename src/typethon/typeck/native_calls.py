@@ -27,7 +27,7 @@ from typethon.typeck.arguments import (
 )
 from typethon.typeck.awaits import spawned, waited
 from typethon.typeck.builtin_calls import typed_builtin
-from typethon.typeck.distinct import named_here
+from typethon.typeck.distinct import named_here, read_as_base
 from typethon.typeck.iteration import listed_over
 from typethon.typeck.method_calls import base_type, receive
 from typethon.typeck.narrowing import any_held
@@ -49,9 +49,11 @@ class LibrarySite:
         bind_arguments(self.cx, e, params, what)
 
     def expr(self, e: ast.expr, expected: Type | None, use: Mode) -> Type:
+        read_as_base(self.cx, [e])
         return self.cx.enter.expr(self.cx, e, expected, use)
 
     def typed_argument(self, a: ast.expr, t: Type | None, mode: Mode, i: int, what: str) -> Type:
+        read_as_base(self.cx, [a])
         return typed_argument(self.cx, a, (t, mode), i, what)
 
     def rounded(self, e: ast.Call, name: str) -> Type:
@@ -59,6 +61,7 @@ class LibrarySite:
         return typed_builtin(self.cx, e, name)
 
     def args(self, e: ast.Call, expected: list[tuple[Type | None, Mode]], what: str) -> list[Type]:
+        read_as_base(self.cx, self.arguments.get(e, e.args))
         return typed_arguments(self.cx, e, expected, what)
 
     def arity(self, e: ast.Call, given: list[ast.expr], count: int | tuple[int, ...], what: str) -> None:

@@ -1,0 +1,36 @@
+error[invalid-assignment]: list[Path] is not a list[str] in CPython
+  --> paths_given_as_texts.py:15:13
+   |
+15 |     print(f(ps))
+   |             ^^
+   = help: make a list[str], and convert each item
+
+error[invalid-assignment]: list[str] is not a list[Path] in CPython
+  --> paths_given_as_texts.py:16:13
+   |
+16 |     print(g(ss))
+   |             ^^
+   = help: make a list[Path], and convert each item
+
+error[invalid-assignment]: Path is not a str in CPython
+  --> paths_given_as_texts.py:17:26
+   |
+17 |     d: dict[str, int] = {Path("a"): 1}
+   |                          ^^^^^^^^^
+   = help: write `str(Path('a'))` (safe fix)
+
+error[invalid-assignment]: Path is not a str in CPython
+  --> paths_given_as_texts.py:19:27
+   |
+19 |     t: tuple[str, int] = (Path("q"), 1)
+   |                           ^^^^^^^^^
+   = help: write `str(Path('q'))` (safe fix)
+
+error[invalid-assignment]: dict[str, Path] is not a dict[str, str] in CPython
+  --> paths_given_as_texts.py:22:25
+   |
+22 |     e: dict[str, str] = o
+   |                         ^
+   = help: make a dict[str, str], and convert each item
+
+5 errors

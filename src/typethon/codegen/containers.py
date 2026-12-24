@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from typethon.codegen.c_names import printed_name, shown_apart
 from typethon.middle.program import DerivedFn, Program
 from typethon.middle.types import (
     BoxFnT,
@@ -55,30 +56,42 @@ class Containers:
     unions: list[UnionT]
     fns: list[BoxFnT]
     records: list[OpaqueT]
+    apart: list[Type]
+
+
+def as_stored(named: list[Type]) -> list[Type]:
+    plain = {t: t for t in named if not shown_apart(t)}
+    return [plain.get(t, t) for t in dict.fromkeys(named)]
 
 
 def used_types(prog: Program, bodies: list[Body], parts: Callable[[Type], list[Type]]) -> list[Type]:
-    seen: dict[Type, None] = {}
+    return as_stored(named_types(prog, bodies, parts))
+
+
+def named_types(prog: Program, bodies: list[Body], parts: Callable[[Type], list[Type]]) -> list[Type]:
+    seen: dict[str | Type, Type] = {}
 
     def add(t: Type) -> None:
-        if t in seen:
+        key = printed_name(t) if shown_apart(t) else t
+        if key in seen:
             return
         if isinstance(t, FrozenSetT):
             add(SetT(t.elem))
         for inner in parts(t):
             add(inner)
-        seen[t] = None
+        seen[key] = t
 
     fields = [t for c in prog.classes.values() for t in c.fields.values()]
     ends = [block.terminator for body in bodies for block in body.blocks]
     named = [t for end in ends if isinstance(end, Call) and isinstance(end.callee, DerivedFn) for t in end.callee.types]
     for t in [*fields, *(decl.ty for body in bodies for decl in body.locals), *named]:
         add(t)
-    return list(seen)
+    return list(seen.values())
 
 
 def collect_containers(prog: Program, bodies: list[Body]) -> Containers:
-    seen = used_types(prog, bodies, contained)
+    named = named_types(prog, bodies, contained)
+    seen = as_stored(named)
     return Containers(
         [t for t in seen if isinstance(t, ListT)],
         [t for t in seen if isinstance(t, DictT)],
@@ -88,4 +101,5 @@ def collect_containers(prog: Program, bodies: list[Body]) -> Containers:
         [t for t in seen if isinstance(t, UnionT)],
         [t for t in seen if isinstance(t, BoxFnT)],
         [t for t in seen if is_record(t)],
+        [t for t in named if shown_apart(t)],
     )

@@ -1,0 +1,22 @@
+error[invalid-argument-type]: typethon keeps a `str | Path` as its text, so it cannot tell which of the two CPython would show
+  --> path_or_text_shown_by_repr.py:12:16
+   |
+12 |     print(repr(p))
+   |                ^
+   = help: show `str(path)`
+
+error[invalid-argument-type]: typethon keeps a `str | Path` as its text, so it cannot tell which of the two CPython would show
+  --> path_or_text_shown_by_repr.py:13:11
+   |
+13 |     print([p])
+   |           ^^^
+   = help: show `str(path)`
+
+error[invalid-argument-type]: typethon keeps a `str | Path` as its text, so it cannot tell which of the two CPython would show
+  --> path_or_text_shown_by_repr.py:18:11
+   |
+18 |     print(Job("a"))
+   |           ^^^^^^^^
+   = help: show `str(path)`
+
+3 errors

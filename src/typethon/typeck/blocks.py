@@ -3,7 +3,7 @@ from collections.abc import Container
 from functools import reduce
 
 from typethon.diagnostics.errors import CompileError
-from typethon.middle.types import BOOL, JSONV, OptT, Type, UnionT
+from typethon.middle.types import BOOL, JSONV, EitherT, OptT, Type, UnionT
 from typethon.syntax.expressions import leaves
 from typethon.syntax.flow import endless
 from typethon.syntax.names import names_within, without_names
@@ -101,7 +101,7 @@ def narrow_stored(cx: FnCtxt, s: ast.Assign | ast.AnnAssign) -> None:
         narrow(cx, same_value(cx, key, value))
         return
     got = reduce(either, map(cx.types.get, leaves(value)))
-    if got is not None and got in members(declared):
+    if got is not None and (got in members(declared) or isinstance(declared, EitherT)):
         narrow(cx, {key: got, f"{key}{ASSIGNED}": got})
 
 

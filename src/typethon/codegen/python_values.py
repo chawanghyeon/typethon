@@ -1,5 +1,5 @@
 from typethon.codegen.c_definitions import prototype
-from typethon.codegen.c_names import ctype, mangle
+from typethon.codegen.c_names import crossing_name, ctype, mangle
 from typethon.codegen.callables import block_type
 from typethon.codegen.enums import text_arrays
 from typethon.codegen.exports import FROM_PYTHON, mirrored, twin_of
@@ -14,6 +14,7 @@ from typethon.middle.types import (
     BoxFnT,
     ClassT,
     DictT,
+    EitherT,
     FnT,
     FrozenSetT,
     ListT,
@@ -58,9 +59,9 @@ def value_of(t: ClassT, obj: str) -> str:
 
 
 def to_python(t: Type, v: str) -> str:
-    if t in TO_PYTHON:
+    if t in TO_PYTHON and twin_of(t) is None:
         return TO_PYTHON[t].format(v=v)
-    return f"tt_py_of_{mangle(t)}({v})"
+    return f"tt_py_of_{crossing_name(t)}({v})"
 
 
 def filled(setter: str, index: str, item: str) -> str:
@@ -82,16 +83,20 @@ def either_to_python(t: OptT | UnionT) -> str:
 
 
 def twin_to_python(t: Type, twin: PythonTwin) -> str:
+    if twin.text_class:
+        return f"return tt_py_made_of_text(tt_py_twin_{crossing_name(t)}, v);"
     if twin.header:
-        return f"return tt_py_twin_of_{mangle(t)}(v, tt_py_twin_{mangle(t)});"
+        return f"return tt_py_twin_of_{mangle(t)}(v, tt_py_twin_{crossing_name(t)});"
     items = ", ".join(to_python(part, f"&v->f_{name}") for _, name, part in twin.parts)
-    return f"return tt_py_twin_made(tt_py_twin_{mangle(t)}, (PyObject *[]){{{items}}}, {len(twin.parts)});"
+    return f"return tt_py_twin_made(tt_py_twin_{crossing_name(t)}, (PyObject *[]){{{items}}}, {len(twin.parts)});"
 
 
 def twin_from_python(t: Type, twin: PythonTwin) -> str:
     refused = f'if (!{admits(t, "o")}) return tt_py_wrong(at, "{twin.shown or twin.name}", o);'
+    if twin.text_class:
+        return f"{refused} return tt_py_text_of(at, o, out);"
     if twin.header:
-        return f"{refused} return tt_py_twin_into_{mangle(t)}(at, o, tt_py_twin_{mangle(t)}, out);"
+        return f"{refused} return tt_py_twin_into_{mangle(t)}(at, o, tt_py_twin_{crossing_name(t)}, out);"
     reads = " ".join(
         f'x = PyObject_GetAttrString(o, "{attribute}"); '
         f"ok = x && {from_python(part, 'at', 'x', f'&out->f_{name}')}; Py_XDECREF(x); if (!ok) return 0;"
@@ -160,11 +165,12 @@ def literal_from_python(t: LitT, at: str, o: str, out: str) -> str:
 def from_python(t: Type, at: str, o: str, out: str) -> str:
     if isinstance(t, LitT):
         return literal_from_python(t, at, o, out)
-    return f"{FROM_PYTHON.get(t) or 'tt_py_into_' + mangle(t)}({at}, {o}, {out})"
+    known = FROM_PYTHON.get(t) if twin_of(t) is None else None
+    return f"{known or 'tt_py_into_' + crossing_name(t)}({at}, {o}, {out})"
 
 
 def refined_header(types: list[Type]) -> list[str]:
-    found = [r for t in types for r in refinements(t)]
+    found = [r for t in types for r in refinements(t) if isinstance(r, LitT) or r.twin is None]
     names = sorted({"Literal" if isinstance(r, LitT) else "NewType" for r in found})
     made = {r.label: r.name for r in found if isinstance(r, NewT)}
     imports = [f"from typing import {', '.join(names)}"] if names else []
@@ -274,7 +280,8 @@ def lent(t: ClassT, at: str, o: str, exclusive: bool) -> str:
 def admits(t: Type, o: str) -> str:
     twin = twin_of(t)
     if twin is not None:
-        return (twin.fits or f"PyObject_TypeCheck({{o}}, (PyTypeObject *)tt_py_twin_{mangle(t)})").format(o=o)
+        fits = twin.fits or f"PyObject_TypeCheck({{o}}, (PyTypeObject *)tt_py_twin_{crossing_name(t)})"
+        return (f"(PyUnicode_Check({{o}}) || {fits})" if isinstance(t, EitherT) else fits).format(o=o)
     if isinstance(t, FnT | BoxFnT):
         return f"PyCallable_Check({o})"
     if isinstance(t, ClassT):
@@ -360,13 +367,13 @@ def local_type(t: Type) -> str:
 
 
 def reader_head(t: Type) -> str:
-    return f"static int tt_py_into_{mangle(t)}(const tt_py_at *at, PyObject *o, {local_type(t)} *out)"
+    return f"static int tt_py_into_{crossing_name(t)}(const tt_py_at *at, PyObject *o, {local_type(t)} *out)"
 
 
 def converters(types: list[Type]) -> list[str]:
     given = [t for t in types if not isinstance(t, FnT)]
     defs = [
         *(f"{reader_head(t)} {{ {from_python_body(t)} }}" for t in types),
-        *(f"static PyObject *tt_py_of_{mangle(t)}({ctype(t)} *v) {{ {to_python_body(t)} }}" for t in given),
+        *(f"static PyObject *tt_py_of_{crossing_name(t)}({ctype(t)} *v) {{ {to_python_body(t)} }}" for t in given),
     ]
     return [*map(prototype, defs), *defs]

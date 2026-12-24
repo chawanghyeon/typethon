@@ -12,12 +12,14 @@ from typethon.middle.types import (
     DynT,
     LitT,
     Mode,
+    NewT,
     OptT,
     Type,
     UnionT,
     immutable,
     is_false,
     joined_literal,
+    show,
 )
 from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import compared_pair, is_none, is_not
@@ -40,7 +42,8 @@ def either(a: Type | None, b: Type | None) -> Type | None:
         return None
     if isinstance(a, LitT) and isinstance(b, LitT):
         return joined_literal(a, b)
-    return a if a == b else None
+    apart = isinstance(a, NewT) or isinstance(b, NewT)
+    return a if a == b and not (apart and show(a) != show(b)) else None
 
 
 def common(parts: list[Narrowed]) -> Narrowed:

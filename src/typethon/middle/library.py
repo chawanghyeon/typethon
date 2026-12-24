@@ -10,7 +10,20 @@ from typethon.diagnostics.errors import CompileError, Diagnostics, Fix, error_at
 from typethon.middle.natives import Natives
 from typethon.middle.program import Bindings, Program
 from typethon.middle.typed_keys import TypedDecl
-from typethon.middle.types import EXCEPTIONS, JSONV, STR, ClassRules, ClassT, Mode, NewT, OpaqueT, Prim, Type, show
+from typethon.middle.types import (
+    EXCEPTIONS,
+    JSONV,
+    STR,
+    ClassRules,
+    ClassT,
+    Mode,
+    NewT,
+    OpaqueT,
+    Prim,
+    PythonTwin,
+    Type,
+    show,
+)
 from typethon.syntax.astutil import placed
 from typethon.syntax.imports import imports_in
 from typethon.syntax.walk import Transformer, copied
@@ -233,7 +246,7 @@ class Distinct:
     operators: Mapping[type[ast.operator], str] = field(default_factory=dict)
     refused: Mapping[str, str] = field(default_factory=dict)
     unequal: str = ""
-    unshown: tuple[str, str] | None = None
+    twin: PythonTwin | None = None
 
     @property
     def name(self) -> str:
@@ -241,11 +254,15 @@ class Distinct:
 
     @property
     def newtype(self) -> NewT:
-        return NewT(self.base.name, internal_name(self.qualified.rpartition(".")[0], self.name))
+        return NewT(self.base.name, internal_name(self.qualified.rpartition(".")[0], self.name), self.twin)
 
     @property
     def hidden(self) -> frozenset[str]:
         return frozenset((MAKE, *self.operators.values()))
+
+    @property
+    def either(self) -> "Distinct":
+        return Distinct(f"{self.base.name} | {self.name}", self.base, unequal=self.unequal)
 
 
 class Rewriting(Protocol):

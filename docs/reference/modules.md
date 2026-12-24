@@ -50,11 +50,12 @@ new value, or take a class that holds it. One object given twice to a call that 
 `merge() got the same list as 'xs' and 'ys', and it changes 'xs'; pass a copy for one of them`, and an `OrderedDict`
 raises it too, as it keeps an order of its own beside the dict's.
 
-`Decimal`, `Fraction`, `UUID`, `date`, `time`, `datetime`, `timedelta`, `timezone`, `tzinfo` and `ZoneInfo` cross as Python's own
+`Decimal`, `Fraction`, `UUID`, `Path`, `date`, `time`, `datetime`, `timedelta`, `timezone`, `tzinfo` and `ZoneInfo` cross as Python's own
 classes in both directions, alone, in a field and inside a list, dict, tuple or optional. A `datetime` takes a `timezone` or a
 `ZoneInfo` of the system's zone files, a `time` a `timezone` without a name; any other zone raises `TypeError`, as in
 `later() argument 'at' must be datetime, not datetime.datetime whose tzinfo is neither a timezone nor a ZoneInfo typethon can read`.
-A `date` parameter rejects a `datetime`, as its hours would be lost.
+A `date` parameter rejects a `datetime`, as its hours would be lost. A `Path` parameter rejects a `str` and a `str` one a
+`Path`, and `str | Path` takes both.
 
 The classes of `ipaddress` do not cross. Take and return the text, as `str(address)`, and build the object inside the module.
 

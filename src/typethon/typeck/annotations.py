@@ -1,5 +1,6 @@
 import ast
 from collections.abc import Callable
+from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
@@ -20,6 +21,7 @@ from typethon.middle.types import (
     ClassT,
     DictT,
     DynT,
+    EitherT,
     EnumT,
     FnT,
     FrozenSetT,
@@ -352,7 +354,8 @@ def new_type(cx: FnCtxt, name: str) -> NewT:
             f"`{name}` is made from {show(base)}, and typethon makes a `NewType` only from int, float, bool or str",
             help_only("make a `@dataclass` class with a field of that type"),
         )
-    return NewT(base.name, name)
+    kind = cx.libraries.distinct_named(name)
+    return NewT(base.name, name, None if kind is None else kind.twin)
 
 
 def record_type(cx: FnCtxt, name: str) -> NamedT:
@@ -420,8 +423,20 @@ def reject_beside_protocol(cx: FnCtxt, node: ast.expr, members: list[Type]) -> N
         )
 
 
+def joined_distinct(cx: FnCtxt, members: list[Type]) -> list[Type]:
+    found = next((m for m in members if isinstance(m, NewT) and cx.libraries.distinct_named(m.label)), None)
+    base = None if found is None else next((m for m in members if type(m) is Prim and m == found), None)
+    if found is None or base is None:
+        return members
+    label = f"{found.name} | {found.label}"
+    twin = found.twin and replace(found.twin, shown=f"{found.name} | {found.twin.name}")
+    either = EitherT(found.name, label, twin, found.label)
+    return [either if m is found else m for m in members if m is not base]
+
+
 def union_type(cx: FnCtxt, node: ast.expr, members: list[Type], none: bool) -> Type:
     reject_beside_protocol(cx, node, members)
+    members = joined_distinct(cx, members)
     bases = {name: c.base for name, c in cx.classes.items() if c.base is not None}
     inner = members[0] if len(members) == 1 else union_of(members, node, bases)
     return OptT(inner) if none else inner

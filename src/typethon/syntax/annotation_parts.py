@@ -9,6 +9,8 @@ from typethon.syntax.expressions import is_ellipsis, is_none, named, string_lite
 from typethon.syntax.walk import walk
 
 ANNOTATED = "Annotated"
+LITERAL = "Literal"
+QUOTED = "quoted"
 
 
 def last_name(node: ast.expr | None) -> str | None:
@@ -108,7 +110,7 @@ def displayed(e: ast.expr) -> str:
         return "NoneType"
     if is_ellipsis(e):
         return "..."
-    if isinstance(e, ast.Subscript) and not named(e.value, ("Literal",)):
+    if isinstance(e, ast.Subscript) and not named(e.value, (LITERAL,)):
         return f"{tree_text(e.value)}[{', '.join(map(displayed, subscripts(e)))}]"
     return tree_text(e)
 

@@ -17,6 +17,7 @@ from typethon.typeck.arguments import (
     typed_arguments,
 )
 from typethon.typeck.assignments import copy_borrowed
+from typethon.typeck.distinct import read_as_base
 from typethon.typeck.exception_values import new_exception
 from typethon.typeck.generics import call_generic
 from typethon.typeck.inferred_params import learn_arguments
@@ -101,6 +102,8 @@ def invoke(cx: FnCtxt, e: ast.Call, callee: Func, params: list[Param], what: str
     learn_arguments(cx, callee, params, given)
     for a, p in zip(given, params, strict=False):
         passed_mode(cx, a, p)
+    if of_library(callee):
+        read_as_base(cx, given)
     taken: list[tuple[Type | None, Mode]] = [(p.type, p.mode) for p in params]
     (typed_arguments if of_library(callee) else strict_arguments)(cx, e, taken, what)
     return called_result(cx, e, callee)

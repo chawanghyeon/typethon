@@ -715,7 +715,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `fastapi`, `starlette`, `uvicorn` | see [below](#fastapi) |
 | `fractions` | `numerator` and `denominator` are 64-bit `int`s, as every `int`. `**` takes an `int` or a `float`, and `2 ** f` is refused, as the type of its result depends on `f`. `sum` needs a start: `sum(xs, Fraction(0))`. No `from_decimal`. An extension module takes and returns Python's own `fractions.Fraction` |
 | `functools` | `cache` and `lru_cache` take a function of `int`, `str` and `bool` parameters that returns an `int`, `float`, `str` or `bool`, or one without parameters. `partial` takes a function of the module, then literals or variables. No `cached_property` |
-| `glob`, `pathlib` | `glob`, `rglob` and `iterdir` give a list. A `str` is not taken for a `Path`: write `Path(text)`. Write `str(path)` for `repr`. `sorted` orders paths by their text |
+| `glob`, `pathlib` | `glob`, `rglob` and `iterdir` give a list. A `str` is not taken for a `Path`, nor a `Path` for a `str`: write `Path(text)` or `str(path)`. A `str \| Path` or `str \| os.PathLike[str]` takes both and is kept as its text, so `Path(p)`, `str(p)`, `open(p)` and `os` take it, and no `isinstance` or `repr` tells which of the two it was. `sorted` orders paths by their text |
 | `dotenv` (python-dotenv) | `load_dotenv`, `dotenv_values` and `find_dotenv`, for files in UTF-8. `dotenv_values` gives a `dict`. An extension module has no `load_dotenv`. No `stream=`, `get_key`, `set_key` or `unset_key` |
 | `gzip`, `zlib` | whole values only: no `gzip.open` |
 | `heapq`, `bisect` | items need `<`: numbers, texts, tuples, or a class with `__lt__` |

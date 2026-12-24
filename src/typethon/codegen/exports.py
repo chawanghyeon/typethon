@@ -3,6 +3,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from functools import partial
 
+from typethon.codegen.c_names import crossing_name
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.middle.program import Func, Param, Program, public
@@ -25,6 +26,7 @@ from typethon.middle.types import (
     IterT,
     ListT,
     Mode,
+    NewT,
     OpaqueT,
     PythonTwin,
     SetT,
@@ -50,6 +52,8 @@ REACHED = "a function or class Python reaches cannot take, return or hold"
 
 
 def twin_of(t: Type) -> PythonTwin | None:
+    if isinstance(t, NewT):
+        return t.twin
     return t.rules.twin if isinstance(t, ClassT | OpaqueT) else None
 
 
@@ -362,7 +366,7 @@ class Crossing:
     def __init__(self, prog: Program, funcs: list[Func]) -> None:
         self.prog = prog
         self.types: list[Type] = []
-        self.entered: set[Type] = set()
+        self.entered: set[str] = set()
         for t, node in crossing_roots(prog, funcs):
             self.visit(t, node)
         public = exported_names(prog, list(prog.exceptions))
@@ -383,13 +387,13 @@ class Crossing:
             reject_function_given(components(held_function(t))[:-1], node, show(t))
         reject_exception_value(self.prog, t, node)
         reject_dataclass_options(self.prog, t)
-        if t in self.entered:
+        if crossing_name(t) in self.entered:
             return
         reject_shared_shape(self.prog, t)
-        self.entered.add(t)
+        self.entered.add(crossing_name(t))
         for part in self.parts(t):
             self.visit(part, node)
-        if t not in FROM_PYTHON:
+        if t not in FROM_PYTHON or twin_of(t) is not None:
             self.types.append(t)
 
     def parts(self, t: Type) -> list[Type]:

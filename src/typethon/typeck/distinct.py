@@ -1,16 +1,25 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.middle.library import QUALIFIER, Distinct
 from typethon.middle.program import Func
-from typethon.middle.types import NewT, Type, components
+from typethon.middle.types import EitherT, NewT, Type, components, members_of, present, show
+from typethon.syntax.astutil import source_text
+from typethon.syntax.calls import sole_argument
+from typethon.syntax.expressions import display_items, is_not, leaves, named, same_expression
 from typethon.syntax.new_nodes import called, loaded
+from typethon.syntax.statements import assigned_target
+from typethon.syntax.walk import parents_in
 from typethon.typeck.arguments import rewritten_call
+from typethon.typeck.constant_tests import without_test
 from typethon.typeck.state import FnCtxt
 
 
 def distinct_of(cx: FnCtxt, t: Type) -> Distinct | None:
+    if isinstance(t, EitherT):
+        kind = cx.libraries.distinct_named(t.covers)
+        return None if kind is None else kind.either
     return cx.libraries.distinct_named(t.label) if isinstance(t, NewT) else None
 
 
@@ -19,7 +28,37 @@ def named_here(cx: FnCtxt, t: Type) -> Type:
     if kind is None:
         return t
     label = next(name for name in cx.new_types if cx.libraries.distinct_named(name) is kind)
-    return NewT(kind.base.name, label)
+    return NewT(kind.base.name, label, kind.twin)
+
+
+def nested_pairs(got: Type, want: Type) -> list[tuple[Type, Type]]:
+    held = list(zip(components(got), components(want), strict=False)) if got == want else []
+    return [(got, want), *(pair for a, b in held for pair in nested_pairs(a, b))]
+
+
+def read_as_base(cx: FnCtxt, args: list[ast.expr]) -> None:
+    for leaf in (leaf for a in args for leaf in leaves(a)):
+        cx.as_base.add(leaf)
+        read_as_base(cx, display_items(leaf) or [])
+
+
+def kept_apart(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None) -> None:
+    slot = present(expected)
+    want = next((m for m in ([] if slot is None else members_of(slot)) if m == t), None)
+    if want is None or e.lineno < 1 or e in cx.as_base:
+        return
+    for got, wanted in nested_pairs(t, want):
+        kind, other = distinct_of(cx, got), distinct_of(cx, wanted)
+        if show(got) == show(wanted) or isinstance(wanted, EitherT) or (kind is None and (other is None or t is got)):
+            continue
+        raise apart(e, t, want, got if t is got else None)
+
+
+def apart(e: ast.expr, t: Type, want: Type, whole: Type | None) -> CompileError:
+    text = f"str({source_text(e)})"
+    fix = Fix(f"write `{text}`", Applicability.SAFE, (replaced(e, text),))
+    advice = fix if whole is not None else help_only(f"make a {show(want)}, and convert each item")
+    return error_at(e, Code.INVALID_ASSIGNMENT, f"{show(t)} is not a {show(want)} in CPython", advice)
 
 
 def distinct_function(cx: FnCtxt, t: Type, name: str) -> Func | None:
@@ -27,12 +66,73 @@ def distinct_function(cx: FnCtxt, t: Type, name: str) -> Func | None:
     return cx.funcs.get(f"{t.label}{QUALIFIER}{name}")
 
 
+def made_first(kind: Distinct, value: ast.expr) -> Fix:
+    made = kind.name.rpartition(" ")[2]
+    text = f"path = {made}({source_text(value)})"
+    return help_only(f"make it a `{made}` first, as `{text}`, which leaves a `{made}` as it is")
+
+
+def lacks(f: ast.Attribute, kind: Distinct, t: Type, what: str, value: ast.expr) -> CompileError:
+    message = kind.refused.get(f.attr, f"typethon's `{kind.name}` has no {what} `{f.attr}`")
+    return error_at(f, Code.UNRESOLVED_ATTRIBUTE, message, made_first(kind, value) if isinstance(t, EitherT) else None)
+
+
+def stored_by(block: list[ast.stmt], value: ast.expr) -> ast.expr | None:
+    only = block[0] if len(block) == 1 else None
+    target = assigned_target(only) if isinstance(only, ast.Assign) else None
+    same = target is not None and same_expression(target, value)
+    return only.value if same and isinstance(only, ast.Assign) else value if not block else None
+
+
+def converting(held: ast.AST | None, value: ast.expr, made: tuple[str, ...]) -> bool | None:
+    sides: list[ast.expr | None] = [None, None]
+    if isinstance(held, ast.IfExp):
+        sides = [held.body, held.orelse]
+    elif isinstance(held, ast.If):
+        sides = [stored_by(held.body, value), stored_by(held.orelse, value)]
+    for answer, (side, other) in zip((True, False), (sides, sides[::-1]), strict=True):
+        given = sole_argument(side) if isinstance(side, ast.Call) and named(side.func, made) else None
+        if given is not None and other is not None and all(same_expression(e, value) for e in (given, other)):
+            return answer
+    return None
+
+
+def undecided(cx: FnCtxt, e: ast.Call, t: EitherT) -> CompileError:
+    value, parents = e.args[0], parents_in(cx.current().node)
+    held, turned = parents.get(e), False
+    while isinstance(held, ast.expr) and is_not(held):
+        held, turned = parents.get(held), not turned
+    answer = converting(held, value, (t.name, t.covers))
+    fix = help_only("") if answer is None else without_test(cx, e, answer is not turned)
+    message = f"typethon keeps a `{t.label}` as its text, so no test tells which of the two it was"
+    if not fix.edits:
+        kind = distinct_of(cx, t)
+        assert kind is not None
+        return error_at(e, Code.INVALID_ARGUMENT_TYPE, message, made_first(kind, value))
+    said = f"leave out `{source_text(e)}`, as the conversion takes both"
+    return error_at(e, Code.INVALID_ARGUMENT_TYPE, message, Fix(said, Applicability.SAFE, fix.edits))
+
+
+def distinct_classes(cx: FnCtxt, e: ast.Call, t: Type, names: list[str]) -> list[str]:
+    member = next((m for m in members_of(present(t) or t) if distinct_of(cx, m) is not None), None)
+    if not isinstance(member, NewT):
+        return names
+    label = member.covers if isinstance(member, EitherT) else member.label
+    asked = {name for name in names if name in (member.name, label)}
+    if isinstance(member, EitherT) and len(asked) == 1:
+        raise undecided(cx, e, member)
+    if not isinstance(member, EitherT) and member.name in asked:
+        message = f"a `{label}` is not a `{member.name}` in CPython"
+        raise error_at(e, Code.INVALID_ARGUMENT_TYPE, message, help_only(f"test `{label}`"))
+    return list(dict.fromkeys(member.name if name in asked else name for name in names))
+
+
 def distinct_attribute(cx: FnCtxt, e: ast.Attribute, base: Type, kind: Distinct) -> Type | None:
     if not isinstance(e.ctx, ast.Load):
         return None
     callee = distinct_function(cx, base, e.attr) if e.attr in kind.properties else None
     if callee is None:
-        raise error_at(e, Code.UNRESOLVED_ATTRIBUTE, f"typethon's `{kind.name}` has no attribute `{e.attr}`")
+        raise lacks(e, kind, base, "attribute", e.value)
     return rewritten_call(cx, e, called(callee.name, [e.value], e))
 
 
@@ -42,8 +142,7 @@ def distinct_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type, kind:
         raise error_at(e, Code.INVALID_CALL, f"`{name}` is a property of a `{kind.name}`, read without `()`")
     callee = None if name in kind.hidden else distinct_function(cx, recv, name)
     if callee is None:
-        message = kind.refused.get(name, f"typethon's `{kind.name}` has no method `{name}`")
-        raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, message)
+        raise lacks(f, kind, recv, "method", f.value)
     e.func = loaded(callee.name, f)
     e.args = [f.value, *e.args]
     return cx.enter.invoke(cx, e, callee, callee.params, f"`{name}`")
@@ -66,17 +165,3 @@ def distinct_comparison(cx: FnCtxt, left: Type, right: Type, e: ast.Compare) -> 
         return
     message = f"a `{kind.name}` is never equal to a `{kind.base.name}` in CPython"
     raise error_at(e, Code.UNSUPPORTED_OPERATOR, message, help_only(kind.unequal))
-
-
-def distinct_shown(cx: FnCtxt, t: Type, by_repr: bool) -> Distinct | None:
-    kind = distinct_of(cx, t)
-    if kind is not None:
-        return kind if by_repr and kind.unshown is not None else None
-    return next((found for c in components(t) if (found := distinct_shown(cx, c, True)) is not None), None)
-
-
-def reject_distinct_repr(cx: FnCtxt, t: Type, node: ast.expr, code: Code, kind: str) -> None:
-    found = distinct_shown(cx, t, kind == "repr")
-    if found is not None and found.unshown is not None:
-        message, advice = found.unshown
-        raise error_at(node, code, message, help_only(advice))

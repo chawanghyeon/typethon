@@ -185,7 +185,7 @@ def keyword_entries(cx: FnCtxt, e: ast.Call, recv: DictT) -> None:
     listed = e.args and (isinstance(e.args[0], ast.List) or isinstance(variable_place(cx, e.args[0]), ListT))
     if listed:
         pairs: list[ast.expr] = [
-            placed(ast.Tuple([ast.Constant(kw.arg), kw.value], ast.Load()), kw.value) for kw in e.keywords
+            placed(ast.Tuple([placed(ast.Constant(kw.arg), kw), kw.value], ast.Load()), kw.value) for kw in e.keywords
         ]
         e.args = [placed(ast.BinOp(e.args[0], ast.Add(), placed(ast.List(pairs, ast.Load()), e)), e)]
     else:

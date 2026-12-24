@@ -1,7 +1,7 @@
 from collections.abc import Mapping
 
 from typethon.codegen import coroutines, unions
-from typethon.codegen.c_names import c_function, c_name, ctype, mangle, table_name
+from typethon.codegen.c_names import c_function, c_name, ctype, mangle, printed_name, table_name
 from typethon.codegen.callables import box_value, closure_value
 from typethon.codegen.error_codes import error_code, error_test, exception_code, raised_test
 from typethon.codegen.exceptions import GROUP_CALLS, KEY_KINDS, make_call
@@ -637,7 +637,9 @@ class FuncEmitter:
     def print_value(self, t: Type, v: str) -> str:
         if t == EXCEPTION or not self.shown_by_user(t):
             return print_call(t, v)
-        return f"{{ tt_str s = tt_str_of_{mangle(t)}({v}); if (!tt_unwinding) tt_print_str(&s); tt_drop_str(&s); }}"
+        return (
+            f"{{ tt_str s = tt_str_of_{printed_name(t)}({v}); if (!tt_unwinding) tt_print_str(&s); tt_drop_str(&s); }}"
+        )
 
     def print_values(self, term: Call, types: list[Type], args: list[str]) -> None:
         *values, sep, end = zip(term.args, types, args, strict=True)

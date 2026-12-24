@@ -197,6 +197,7 @@ class FnCtxt:
     truthy: set[ast.expr] = field(default_factory=set)
     tests: set[ast.BoolOp] = field(default_factory=set)
     hinted: set[ast.expr] = field(default_factory=set)
+    as_base: set[ast.expr] = field(default_factory=set)
     formats: dict[ast.FormattedValue, FormatField] = field(default_factory=dict)
     tuple_indexes: dict[ast.Attribute | ast.Subscript, int] = field(default_factory=dict)
     tuple_slices: dict[ast.Subscript, tuple[int, ...]] = field(default_factory=dict)

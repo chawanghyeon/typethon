@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from functools import partial
 
-from typethon.codegen.c_names import ctype, mangle
+from typethon.codegen.c_names import ctype, mangle, printed_name
 from typethon.codegen.coroutines import ASYNC_INTRINSICS
 from typethon.codegen.exceptions import EXCEPTION_RENDERS
 from typethon.codegen.values import duplicate, live_entry
@@ -231,7 +231,7 @@ def rendered(render: "Render", types: list[Type], args: list[str], line: int) ->
 
 def convert(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int) -> str:
     if shown(intrinsic, types[0]):
-        return f"tt_{intrinsic.value}_of_{mangle(types[0])}({args[0]})"
+        return f"tt_{intrinsic.value}_of_{printed_name(types[0])}({args[0]})"
     found = conversion(intrinsic, *types)
     assert found is not None
     if isinstance(found.c, FormatField):

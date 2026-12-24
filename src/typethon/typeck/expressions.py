@@ -68,6 +68,7 @@ from typethon.typeck.displays import (
     infer_SetComp,
     infer_Tuple,
 )
+from typethon.typeck.distinct import kept_apart
 from typethon.typeck.exception_values import exception_conversion
 from typethon.typeck.fstrings import infer_JoinedStr
 from typethon.typeck.function_values import infer_FunctionValue, lent_function, unlent
@@ -204,6 +205,7 @@ def expr(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         cx.never.add(e)
         return t
     t = stand_in(cx, e, t, member_target(cx, t, expected), use)
+    kept_apart(cx, e, t, expected)
     t = refined_slot(e, t, expected)
     t = json_conversion(cx, e, t, expected, use) or coerce(cx, e, t, expected, use)
     note_taken(cx, e, use)

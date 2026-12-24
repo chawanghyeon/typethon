@@ -47,7 +47,7 @@ from typethon.typeck.any_values import type_test
 from typethon.typeck.arguments import read_again
 from typethon.typeck.conditions import unnarrowed
 from typethon.typeck.constant_tests import enclosed, without_test
-from typethon.typeck.distinct import distinct_comparison, distinct_operator
+from typethon.typeck.distinct import distinct_comparison, distinct_operator, read_as_base
 from typethon.typeck.exception_values import reject_exception_compare
 from typethon.typeck.iteration import comprehension_over, dict_view, kept_view, listed_argument
 from typethon.typeck.lineage import method_named
@@ -431,6 +431,7 @@ def operand_pair(cx: FnCtxt, left: ast.expr, right: ast.expr, searched: bool = F
         return cx.enter.expr(cx, left, hint if known else None, Mode.READ), right_type
     left_type = cx.enter.expr(cx, left, None, Mode.READ)
     cx.hinted.add(right)
+    read_as_base(cx, [right])
     right_type = cx.enter.expr(cx, right, plain(left_type), Mode.READ)
     if right_type == JSONV and any_held(cx, left) is not None:
         left_type = cx.enter.expr(cx, left, right_type, Mode.READ)

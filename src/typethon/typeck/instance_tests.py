@@ -40,6 +40,7 @@ from typethon.syntax.new_nodes import conjunction, is_present
 from typethon.typeck.any_values import any_test
 from typethon.typeck.conditions import assigned, narrowed_to, narrowing, unnarrowed
 from typethon.typeck.constant_tests import without_test
+from typethon.typeck.distinct import distinct_classes
 from typethon.typeck.exception_values import caught_object, exception_test
 from typethon.typeck.instances import instance_named
 from typethon.typeck.lineage import below, class_type, lineage, lineage_of, method_named
@@ -91,7 +92,8 @@ def tested_classes(cx: FnCtxt, e: ast.Call) -> list[ast.Name]:
     names = [part for part in parts if isinstance(part, ast.Name)]
     for name in names:
         not_type_var(cx, name)
-    known = {*cx.classes, *cx.record_nodes, *BUILTIN_CLASSES, *cx.libraries.types}
+    distinct = [name for name in cx.new_types if cx.libraries.distinct_named(name) is not None]
+    known = {*cx.classes, *cx.record_nodes, *BUILTIN_CLASSES, *cx.libraries.types, *distinct}
     fits = bool(names) and len(names) == len(parts) and all(name.id in known for name in names)
     return names if fits else []
 
@@ -112,9 +114,10 @@ def instance_call(cx: FnCtxt, e: ast.Call) -> Type:
     if t == OptT(JSONV) and path_key(cx, value) is not None:
         return optional_any_test(cx, e, value)
     union, names = present(t), [instance_named(cx, n.id, t, e) or n.id for n in classes]
+    names = distinct_classes(cx, e, t, names)
     if isinstance(union, UnionT):
         return variant_test(cx, e, union, t, names)
-    if len(classes) > 1:
+    if len(names) > 1:
         raise one_class(e)
     return class_test(cx, e, value, t, names[0])
 

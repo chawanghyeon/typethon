@@ -17,7 +17,8 @@ MODULE = "os"
 WALK = "walk"
 SCANDIR = "scandir"
 LOOPED = (WALK, SCANDIR)
-NAMED = {"stat": "stat", "lstat": "stat", "stat_result": "stat", "DirEntry": SCANDIR}
+PATH_LIKE = "PathLike"
+NAMED = {"stat": "stat", "lstat": "stat", "stat_result": "stat", "DirEntry": SCANDIR, PATH_LIKE: PATH_LIKE}
 MEMBERS = (*LOOPED, *NAMED)
 IMPORTED = {*MEMBERS, *(key.split(".")[1] for key in (*TABLE, *CONSTANTS) if key.startswith(f"{MODULE}."))}
 PATH = "path"
@@ -335,6 +336,7 @@ class _os_Walk:
 """,
 }
 IMPORTS = {
+    f"from pathlib import Path as {PREFIX}{PATH_LIKE}\n": {PATH_LIKE},
     "from collections.abc import Iterator\n": {WALK},
     "from typing import Self\n": {PRUNED},
     "from typethon import inout\n": {"realpath", PRUNED},
@@ -511,7 +513,9 @@ class OsForms(Transformer):
         return node.args[0] if kind == SCANDIR and reader == "list" and len(node.args) == 1 else node
 
     def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
-        if isinstance(node.value, ast.Attribute) and node.value.attr == "DirEntry":
+        if any(reads_member(node.value, MODULE, name) for name in ("DirEntry", PATH_LIKE)):
+            if not named(node.slice, ("str",)):
+                self.errors.unsupported(node, "typethon reads a path as a text", "write `str` between the brackets")
             return self.visit(node.value)
         self.looked_up.append(node.value)
         self.generic_visit(node)
