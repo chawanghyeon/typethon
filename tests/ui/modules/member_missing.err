@@ -1,7 +1,7 @@
-error[unresolved-import]: typethon has no `time.tzset`; `time` provides `monotonic`, `monotonic_ns`, `perf_counter`, `perf_counter_ns`, `sleep`, `strftime`, `time`, `time_ns`
+error[unresolved-import]: typethon has no `time.clock_gettime`; `time` provides `asctime`, `ctime`, `gmtime`, `localtime`, `mktime`, `monotonic`, `monotonic_ns`, `perf_counter`, `perf_counter_ns`, `sleep`, `strftime`, `strptime`, `struct_time`, `time`, `time_ns`, `tzset`
  --> member_missing.py:2:1
   |
-2 | from time import monotonic, tzset
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 | from time import clock_gettime, monotonic
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 1 error

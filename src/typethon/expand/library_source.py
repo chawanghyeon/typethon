@@ -14,6 +14,7 @@ from typethon.syntax.statements import assigned_name
 from typethon.syntax.walk import walk
 
 SIBLINGS = ("__mapping", "__same")
+SHARED = "typethon.libraries."
 HOST_VALUES: Mapping[str, int | str] = {"PYTHON": PYTHON, "PYTHON_VERSION": platform.python_version()}
 
 
@@ -48,15 +49,26 @@ def read(library: Library, module: str) -> Source:
     return read_file(library.sources[module], tuple(host_values(library).items()))
 
 
-@cache
-def read_file(path: str, host: tuple[tuple[str, int | str], ...]) -> Source:
+def statements(path: str) -> list[ast.stmt]:
     tree = ast.parse(files("typethon").joinpath("libraries", path).read_text())
     for node in walk(tree):
         renamed(node)
+    out: list[ast.stmt] = []
+    for stmt in tree.body:
+        module = stmt.module if isinstance(stmt, ast.ImportFrom) else None
+        if module is not None and module.startswith(SHARED):
+            out += statements(f"{module.removeprefix(SHARED).replace('.', '/')}.py")
+        else:
+            out.append(stmt)
+    return out
+
+
+@cache
+def read_file(path: str, host: tuple[tuple[str, int | str], ...]) -> Source:
     imports: list[ast.stmt] = []
     defs: dict[str, ast.stmt] = {}
     exports: tuple[str, ...] = ()
-    for stmt in tree.body:
+    for stmt in statements(path):
         name = defined_name(stmt)
         versioned(stmt, dict(host))
         if isinstance(stmt, ast.Import | ast.ImportFrom):

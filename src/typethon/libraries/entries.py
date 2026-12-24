@@ -19,8 +19,6 @@ class Arg:
     kinds: tuple[Kind, ...]
     default: str | None = None
     mode: Mode = Mode.READ
-    literal: bool = False
-    valid: Callable[[str], str | None] | None = None
 
 
 @dataclass(frozen=True)
@@ -30,7 +28,6 @@ class Entry:
     c: str | Mapping[Type, str]
     unshared: bool = False
     executable: bool = False
-    pick: int = 0
     label: str = ""
     helper: Callable[[], str] | None = None
     includes: tuple[str, ...] = ()
@@ -41,10 +38,8 @@ def arg(
     *kinds: Kind,
     default: str | None = None,
     mode: Mode = Mode.READ,
-    literal: bool = False,
-    valid: Callable[[str], str | None] | None = None,
 ) -> Arg:
-    return Arg(name, kinds, default, mode, literal, valid)
+    return Arg(name, kinds, default, mode)
 
 
 def entry(ret: Type | str, c: str | Mapping[Type, str], *args: Arg, label: str = "") -> Entry:
@@ -63,7 +58,7 @@ def result(e: Entry, types: list[Type]) -> Type:
 
 
 def written(entry: Entry, call: DerivedCall) -> CText:
-    c = entry.c if isinstance(entry.c, str) else entry.c[call.types[entry.pick]]
+    c = entry.c if isinstance(entry.c, str) else entry.c[call.types[0]]
     listed = next((t for t in call.types if isinstance(t, ListT)), INT)
     text = c.format(*call.args, m=mangle(listed), line=call.line)
     return CText(text, () if entry.helper is None else (entry.helper(),), entry.includes)
@@ -88,17 +83,7 @@ def argument(site: Site, a: ast.expr, p: Arg, i: int, what: str) -> Type:
     if not any(isinstance(got, ListT) if isinstance(k, str) else got == k for k in p.kinds):
         wanted = " or ".join("a list" if isinstance(k, str) else show(k) for k in p.kinds)
         raise error_at(a, Code.INVALID_ARGUMENT_TYPE, f"argument {i + 1} of {what} must be {wanted}, got {show(got)}")
-    if p.literal:
-        literal_argument(a, p, what)
     return got
-
-
-def literal_argument(a: ast.expr, p: Arg, what: str) -> None:
-    if not isinstance(a, ast.Constant):
-        raise error_at(a, Code.INVALID_FORMAT, f"`{p.name}` of {what} is written out, so typethon checks it")
-    problem = p.valid(str(a.value)) if p.valid is not None else None
-    if problem is not None:
-        raise error_at(a, Code.INVALID_FORMAT, problem)
 
 
 def require_unshared(e: ast.Call, what: str, types: list[Type]) -> None:

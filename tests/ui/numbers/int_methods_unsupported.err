@@ -71,10 +71,10 @@ error[unresolved-attribute]: `str.upper` is not supported; call the method on a 
    |           ^^^^^^^^^
    = help: write `text.upper(...)`
 
-error[invalid-argument-type]: `hash` does not take str
-  --> int_methods_unsupported.py:16:11
+error[invalid-argument-type]: `hash` does not take list[int]
+  --> int_methods_unsupported.py:16:25
    |
 16 |     print(hash("text"), hash([1]))
-   |           ^^^^^^^^^^^^
+   |                         ^^^^^^^^^
 
 13 errors

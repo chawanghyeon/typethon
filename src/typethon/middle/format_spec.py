@@ -4,6 +4,7 @@ import sys
 from dataclasses import dataclass
 
 from typethon.middle.types import EXCEPTION, FLOAT, STR, OpaqueT, Type
+from typethon.syntax.new_nodes import called
 
 SPEC = re.compile(
     r"(?:(?P<fill>.)?(?P<align>[<>=^]))?(?P<sign>[-+ ])?(?P<z>z)?(?P<alt>#)?(?P<zero>0)?(?P<width>\d+)?"
@@ -130,6 +131,12 @@ def wrap_field(v: ast.FormattedValue, made: ast.expr) -> None:
     v.value = made
     if GIVEN in vars(v):
         vars(v)[GIVEN] += 1
+
+
+def written_repr(v: ast.FormattedValue) -> None:
+    if v.conversion == ord("r"):
+        wrap_field(v, called("repr", [v.value], v.value))
+        v.conversion = -1
 
 
 def inside(e: ast.expr) -> ast.expr | None:

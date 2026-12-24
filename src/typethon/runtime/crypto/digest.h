@@ -324,7 +324,7 @@ static bool tt_md_ascii(tt_str *s, bool text, int line) {
 
 static tt_bytes tt_md_failed(tt_bytes *r, const char *msg, int line) {
     tt_free(r->ptr);
-    tt_raise(TT_VALUE_ERROR, msg, line);
+    tt_raise(TT_BASE64_ERROR, msg, line);
     return tt_no_str();
 }
 
@@ -352,7 +352,7 @@ static tt_bytes tt_md_b64_decode(tt_str *s, tt_bytes *alt, bool strict, bool tex
     unsigned char value[256];
     tt_b64_values(value, alt);
     if (strict && s->len > 0 && s->ptr[0] == '=') {
-        tt_raise(TT_VALUE_ERROR, "Leading padding not allowed", line);
+        tt_raise(TT_BASE64_ERROR, "Leading padding not allowed", line);
         return tt_no_str();
     }
     tt_bytes r = tt_str_alloc(tt_size(0, s->len / 4 + 1, 3), 0);
@@ -402,11 +402,11 @@ static tt_bytes tt_md_unhex(tt_str *s, bool casefold, bool text, int line) {
     if (!tt_md_ascii(s, text, line)) return tt_no_str();
     for (int64_t i = 0; i < s->len; i++) {
         if (tt_md_nibble((unsigned char)s->ptr[i], casefold) >= 0) continue;
-        tt_raise(TT_VALUE_ERROR, "Non-base16 digit found", line);
+        tt_raise(TT_BASE64_ERROR, "Non-base16 digit found", line);
         return tt_no_str();
     }
     if (s->len % 2) {
-        tt_raise(TT_VALUE_ERROR, "Odd-length string", line);
+        tt_raise(TT_BASE64_ERROR, "Odd-length string", line);
         return tt_no_str();
     }
     tt_bytes r = tt_str_alloc(s->len / 2, s->len / 2);

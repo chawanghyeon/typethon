@@ -49,6 +49,19 @@ static PyObject **const tt_py_errors[] = {
     [TT_DIVISION_BY_ZERO] = &PyExc_DivisionByZero,
     [TT_OVERFLOW] = &PyExc_Overflow,
     [TT_ZONE_INFO_NOT_FOUND_ERROR] = &PyExc_ZoneInfoNotFoundError,
+    [TT_SYNTAX_ERROR] = &PyExc_SyntaxError,
+    [TT_WARNING] = &PyExc_Warning,
+    [TT_USER_WARNING] = &PyExc_UserWarning,
+    [TT_DEPRECATION_WARNING] = &PyExc_DeprecationWarning,
+    [TT_PENDING_DEPRECATION_WARNING] = &PyExc_PendingDeprecationWarning,
+    [TT_RUNTIME_WARNING] = &PyExc_RuntimeWarning,
+    [TT_SYNTAX_WARNING] = &PyExc_SyntaxWarning,
+    [TT_FUTURE_WARNING] = &PyExc_FutureWarning,
+    [TT_IMPORT_WARNING] = &PyExc_ImportWarning,
+    [TT_UNICODE_WARNING] = &PyExc_UnicodeWarning,
+    [TT_BYTES_WARNING] = &PyExc_BytesWarning,
+    [TT_RESOURCE_WARNING] = &PyExc_ResourceWarning,
+    [TT_ENCODING_WARNING] = &PyExc_EncodingWarning,
 };
 
 static PyObject *tt_py_from_utf8(tt_str s) { return PyUnicode_DecodeUTF8(s.ptr, s.len, "replace"); }

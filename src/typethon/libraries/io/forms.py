@@ -114,8 +114,7 @@ def stays(use: ast.AST, parents: Parents) -> bool:
 
 
 def given_to_library(keyword: ast.keyword, call: ast.AST) -> bool:
-    printed = keyword.arg == "file" and called_name(call) == "print"
-    return printed or (isinstance(call, ast.Call) and reads_member(call.func, "logging", "basicConfig"))
+    return keyword.arg == "file" and called_name(call) == "print"
 
 
 def read_whole(call: ast.Call, use: ast.AST) -> bool:

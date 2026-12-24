@@ -1,6 +1,7 @@
 import ast
 from collections import Counter
 from dataclasses import dataclass, field
+from typing import TypeAlias
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at
@@ -18,7 +19,7 @@ from typethon.libraries.re.regex_compile import (
 )
 from typethon.syntax.annotation_parts import union_parts
 from typethon.syntax.arguments import given_arguments
-from typethon.syntax.expressions import int_literal, named, string_literal
+from typethon.syntax.expressions import int_literal, named
 from typethon.syntax.names import rebound_name
 from typethon.syntax.scopes import binder_name, global_names, names_module
 from typethon.syntax.walk import walk
@@ -39,6 +40,7 @@ FLAGS = {
     "U": UNICODE,
     "UNICODE": UNICODE,
 }
+Text: TypeAlias = str | bytes
 UNSUPPORTED_FLAGS = ("L", "LOCALE", "T", "TEMPLATE", "DEBUG")
 NO_MATCHING = ("compile", "escape")
 
@@ -79,7 +81,7 @@ METHODS = {
 
 @dataclass
 class Known:
-    text: str | None = None
+    text: Text | None = None
     flags: int | None = None
     pid: int | None = None
 
@@ -105,11 +107,11 @@ class Compiled:
 
 class Registry:
     def __init__(self) -> None:
-        self.keys: dict[tuple[str, int], int] = {}
+        self.keys: dict[tuple[Text, int], int] = {}
         self.found: list[Regex] = []
         self.certain: list[frozenset[int]] = []
 
-    def pid(self, text: str, flags: int, node: ast.AST) -> int:
+    def pid(self, text: Text, flags: int, node: ast.AST) -> int:
         key = (text, flags)
         if key not in self.keys:
             self.found.append(compile_regex(text, node, flags, rust=False))
@@ -117,12 +119,25 @@ class Registry:
             self.keys[key] = len(self.found) - 1
         return self.keys[key]
 
+    def of_bytes(self, pid: int) -> bool:
+        return isinstance(self.found[pid].pattern, bytes)
+
     def groups(self, pids: frozenset[int]) -> Groups:
         return shared_groups([self.found[p] for p in pids], [self.certain[p] for p in pids])
 
 
 def fail(code: Code, node: ast.AST, message: str) -> CompileError:
     return error_at(node, code, message)
+
+
+def written_text(e: ast.expr) -> Text | None:
+    return e.value if isinstance(e, ast.Constant) and isinstance(e.value, str | bytes) else None
+
+
+def added(left: Text | None, right: Text | None) -> Text | None:
+    if isinstance(left, str) and isinstance(right, str):
+        return left + right
+    return left + right if isinstance(left, bytes) and isinstance(right, bytes) else None
 
 
 def binds(n: ast.AST) -> list[str]:
@@ -181,16 +196,15 @@ class Patterns:
     def is_re(self, e: ast.expr) -> bool:
         return named(e, ("re",)) and (names_module(e) or self.binding("re") is None)
 
-    def text_of(self, e: ast.expr) -> str | None:
-        text = string_literal(e)
+    def text_of(self, e: ast.expr) -> Text | None:
+        text = written_text(e)
         if text is not None:
             return text
         if isinstance(e, ast.Name):
             known = self.known(e.id)
             return None if known is None else known.text
         if isinstance(e, ast.BinOp) and isinstance(e.op, ast.Add):
-            left, right = self.text_of(e.left), self.text_of(e.right)
-            return None if left is None or right is None else left + right
+            return added(self.text_of(e.left), self.text_of(e.right))
         return None
 
     def flag_named(self, e: ast.Attribute) -> int | None:

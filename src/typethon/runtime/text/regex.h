@@ -477,6 +477,19 @@ static void tt_rx_read(tt_rx *m, const char *p, int64_t bytes, int64_t chars) {
     else m->wide = tt_rx_decode(p, bytes, &m->n);
 }
 
+static void tt_rx_read_bytes(tt_rx *m, const unsigned char *p, int64_t n) {
+    unsigned char high = 0;
+    for (int64_t i = 0; i < n; i++) high |= p[i];
+    m->n = n;
+    if (high < 128) {
+        m->narrow = p;
+        return;
+    }
+    uint32_t *wide = tt_alloc((size_t)tt_size(0, n, 4));
+    for (int64_t i = 0; i < n; i++) wide[i] = p[i];
+    m->wide = wide;
+}
+
 static void tt_rx_open(tt_rx *m, const tt_rx_prog *p, int64_t n) {
     tt_rx_prepare(p->code);
     tt_rx_prepare(p->linear);

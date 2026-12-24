@@ -7,6 +7,7 @@ from typethon.diagnostics.errors import CompileError, Diagnostics, error_at
 from typethon.libraries.filesystem.library import GZIP
 from typethon.middle.natives import Native, Natives, built
 from typethon.middle.types import BOOL, BYTES, INT, NONE, STR
+from typethon.middle.version import PYTHON
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import string_literal
 from typethon.syntax.imports import imports_by_name, loads_from
@@ -23,12 +24,16 @@ ALGORITHMS = {
     "sha384": (48, 128),
     "sha512": (64, 128),
 }
+BLAKES = {"blake2b": (64, 128, 16), "blake2s": (32, 64, 8)}
+HASH_CLASSES = ("HASH", "BLAKE2")
+DIGEST_SIZE_NAMED = 314
 GENERIC = ("hmac", "secrets", "base64")
 CALL = "ttw__native_"
 
-DIGEST, GZIP_LIVE = "crypto/digest.h", "system/gzip_stream.h"
+DIGEST, BLAKE, GZIP_LIVE = "crypto/digest.h", "crypto/blake2_hash.h", "system/gzip_stream.h"
 NATIVES: Natives = {
     "hash": (Native((STR, BYTES), BYTES, "tt_digest_hash", (DIGEST,)),),
+    "blake2": (Native((STR, INT, BYTES, BYTES, BYTES, BYTES), BYTES, "tt_blake2_hash", (BLAKE,)),),
     "size": (Native((STR,), INT, "tt_digest_size", (DIGEST,)),),
     "block": (Native((STR,), INT, "tt_digest_block", (DIGEST,)),),
     "hmac": (Native((STR, BYTES, BYTES), BYTES, "tt_digest_hmac", (DIGEST,)),),
@@ -78,6 +83,27 @@ class _hashlib_HASH:
     def hexdigest(self) -> str:
         raw: bytes = ttw__native_hash(self.name, self.data)
         return raw.hex()
+"""
+
+BLAKE_CLASS = """
+@dataclass
+class _hashlib_BLAKE2:
+    name: str
+    digest_size: int
+    block_size: int
+    key: bytes
+    salt: bytes
+    person: bytes
+    data: bytes
+
+    def update(self: inout[Self], data: bytes) -> None:
+        self.data += data
+
+    def digest(self) -> bytes:
+        return ttw__native_blake2(self.name, self.digest_size, self.key, self.salt, self.person, self.data)
+
+    def hexdigest(self) -> str:
+        return self.digest().hex()
 """
 
 HASH_FUNCTIONS = """
@@ -199,10 +225,37 @@ def constructor(name: str) -> str:
     return f'\n{head}\n    return _hashlib_HASH("{name}", {size}, {block}, data)\n'
 
 
+def blake_constructor(name: str) -> str:
+    size, block, salted = BLAKES[name]
+    wrong = f'f"digest_size for {name} must be between 1 and {size} bytes, here it is {{digest_size}}"'
+    outside = wrong if PYTHON >= DIGEST_SIZE_NAMED else f'"digest_size must be between 1 and {size} bytes"'
+    return f"""
+def {internal("hashlib", name)}(
+    data: bytes = b"",
+    *,
+    digest_size: int = {size},
+    key: bytes = b"",
+    salt: bytes = b"",
+    person: bytes = b"",
+    usedforsecurity: bool = True,
+) -> _hashlib_BLAKE2:
+    if digest_size < 1 or digest_size > {size}:
+        raise ValueError({outside})
+    if len(salt) > {salted}:
+        raise ValueError("maximum salt length is {salted} bytes")
+    if len(person) > {salted}:
+        raise ValueError("maximum person length is {salted} bytes")
+    if len(key) > {size}:
+        raise ValueError("maximum key length is {size} bytes")
+    return _hashlib_BLAKE2("{name}", digest_size, {block}, key, salt, person, data)
+"""
+
+
 @cache
 def source(module: str) -> str:
     if module == "hashlib":
-        return HASH_CLASS + "".join(map(constructor, ALGORITHMS)) + HASH_FUNCTIONS
+        named = [*map(constructor, ALGORITHMS), *map(blake_constructor, BLAKES)]
+        return HASH_CLASS + BLAKE_CLASS + "".join(named) + HASH_FUNCTIONS
     return {"hmac": HMAC_SOURCE, "secrets": SECRETS_SOURCE, "base64": BASE64_SOURCE}[module]
 
 
@@ -210,7 +263,8 @@ def source(module: str) -> str:
 def exports(module: str) -> frozenset[str]:
     prefix = internal(module, "")
     defined = [n.name for n in ast.parse(source(module)).body if isinstance(n, ast.FunctionDef | ast.ClassDef)]
-    return frozenset(name[len(prefix) :] for name in defined if name.startswith(prefix) and name != f"{prefix}HASH")
+    names = [name[len(prefix) :] for name in defined if name.startswith(prefix)]
+    return frozenset(name for name in names if name not in HASH_CLASSES)
 
 
 def unsupported(node: ast.AST, module: str, name: str) -> CompileError:

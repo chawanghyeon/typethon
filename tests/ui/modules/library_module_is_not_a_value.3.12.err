@@ -4,10 +4,10 @@ error[unresolved-reference]: `itertools` is a module; name what it holds, `itert
 5 |     module = itertools
   |              ^^^^^^^^^
 
-error[unresolved-import]: typethon's `itertools` has no `tee`; it provides `accumulate`, `batched`, `chain`, `combinations`, `combinations_with_replacement`, `compress`, `count`, `cycle`, `dropwhile`, `filterfalse`, `groupby`, `islice`, `pairwise`, `permutations`, `product`, `repeat`, `starmap`, `takewhile`, `zip_longest`
+error[unresolved-import]: typethon's `itertools` has no `izip`; it provides `accumulate`, `batched`, `chain`, `combinations`, `combinations_with_replacement`, `compress`, `count`, `cycle`, `dropwhile`, `filterfalse`, `groupby`, `islice`, `pairwise`, `permutations`, `product`, `repeat`, `starmap`, `takewhile`, `tee`, `zip_longest`
  --> library_module_is_not_a_value.py:6:16
   |
-6 |     print(list(itertools.tee([1])))
-  |                ^^^^^^^^^^^^^
+6 |     print(list(itertools.izip([1])))
+  |                ^^^^^^^^^^^^^^
 
 2 errors

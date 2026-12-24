@@ -17,12 +17,6 @@ error[unresolved-import]: typethon has no `os.system`; `os` provides `DirEntry`,
 16 |     print(os.system("ls"))
    |           ^^^^^^^^^
 
-error[unsupported-syntax]: `log` is a logger, which is used through its methods, as `log.info(...)`
-  --> system_unsupported_names.py:21:11
-   |
-21 |     print(log)
-   |           ^^^
-
 error[invalid-argument-type]: argument 1 of `time.sleep` must be int or float, got str
   --> system_unsupported_names.py:25:16
    |
@@ -35,4 +29,4 @@ error[unresolved-reference]: `os` is a module, so only its functions and values 
 29 |     print(os)
    |           ^^
 
-6 errors
+5 errors

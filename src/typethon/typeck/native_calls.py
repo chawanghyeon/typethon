@@ -7,6 +7,7 @@ from typethon.lowering.builtin_lowering import NATIVES as CORE
 from typethon.middle.library import ANY_METHOD
 from typethon.middle.natives import COPIED, COUNTED, PREFIX, lookup
 from typethon.middle.program import DerivedFn, Func, Inline, Intrinsic, Once
+from typethon.middle.special import generated_from_fields
 from typethon.middle.types import BOOL, INT, JSONV, Mode, OpaqueT, ParamT, Type, of_any_length, parted, parts_of, show
 from typethon.syntax.calls import calls_hidden
 from typethon.syntax.expressions import access_path, dotted_name, int_literal
@@ -146,6 +147,27 @@ class LibrarySite:
     def work_out_once(self, e: ast.Call, place: ast.expr, again: list[ast.expr]) -> None:
         if any(part in self.cx.rewrites for part in access_path(place)):
             self.cx.once[e] = Once([(place, *again)])
+
+    def shown_fields(self, name: str) -> tuple[str, ...] | None:
+        found = self.cx.classes.get(name)
+        if found is None or found.thrown or not generated_from_fields(self.cx.funcs, name, "repr"):
+            return None
+        while found is not None and not found.dataclass:
+            found = self.cx.classes.get(found.base or "")
+        return None if found is None else tuple(f for f in found.fields if f not in found.unshown)
+
+    def is_typed_dict(self, name: str) -> bool:
+        return name in self.cx.classes and self.cx.classes[name].typed
+
+    def subclasses(self, name: str) -> tuple[str, ...]:
+        return tuple(c.name for c in self.cx.classes.values() if c.base == name)
+
+    def library_class(self, name: str) -> str:
+        made = self.cx.instances.get(name)
+        return "" if made is None else self.cx.errors.shown.get(made.template, "")
+
+    def enum_mixin(self, name: str) -> str:
+        return self.cx.enums[name].mixin
 
 
 def native_call(cx: FnCtxt, e: ast.Call, expected: Type | None) -> Type:

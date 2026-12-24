@@ -6,7 +6,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.middle.special import RETURNS_SELF
 from typethon.middle.types import CATCH_ALL
-from typethon.syntax.annotation_parts import unquoted
+from typethon.syntax.annotation_parts import named_base, unquoted
 from typethon.syntax.arguments import Mismatch, MismatchKind, Parameters, bind
 from typethon.syntax.astutil import is_coroutine, placed
 from typethon.syntax.calls import called_name
@@ -283,8 +283,8 @@ def collect_function(module: Module, func: ast.FunctionDef, managers: Managers) 
     if is_async_context_manager(func):
         managers.inlined[func.name] = checked_async_manager(func)
         module.funcs.remove(func)
-    elif isinstance(func.returns, ast.Name) and func.returns.id in managers.classes[False]:
-        managers.makers[func.name] = func.returns.id
+    elif func.returns is not None and (made := named_base(func.returns)) in managers.classes[False]:
+        managers.makers[func.name] = made
     return None
 
 

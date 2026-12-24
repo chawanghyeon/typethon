@@ -100,6 +100,16 @@ class Site(Protocol):
 
     def work_out_once(self, e: ast.Call, place: ast.expr, again: list[ast.expr]) -> None: ...
 
+    def shown_fields(self, name: str) -> tuple[str, ...] | None: ...
+
+    def is_typed_dict(self, name: str) -> bool: ...
+
+    def subclasses(self, name: str) -> tuple[str, ...]: ...
+
+    def library_class(self, name: str) -> str: ...
+
+    def enum_mixin(self, name: str) -> str: ...
+
 
 @dataclass(frozen=True)
 class DerivedCall:
@@ -193,7 +203,6 @@ class Variant:
 class Lowering:
     functions: Sequence[ast.FunctionDef]
     imported: set[str]
-    handles: Mapping[str, str]
     executable: bool
     twins: Twins
 
@@ -203,13 +212,6 @@ class Refusal:
     reason: str
     advice: str | None = None
     fix: Callable[[ast.Module, ast.ImportFrom], Fix | None] | None = None
-
-
-@dataclass(frozen=True)
-class Handle:
-    kind: str
-    annotation: str
-    read: Callable[[ast.Call, bool], str]
 
 
 @dataclass(frozen=True)
@@ -349,6 +351,17 @@ class Expansion:
     makers: dict[str, str] = field(default_factory=dict)
     called: set[str] = field(default_factory=set)
 
+    def program_only(
+        self, tree: ast.Module, module: str, outside: tuple[str, str], served: tuple[str, str] | None = None
+    ) -> bool:
+        problem = served if self.executable else outside
+        if problem is None or (self.executable and not self.libraries.serves(tree)):
+            return True
+        for stmt in tree.body:
+            if isinstance(stmt, ast.Import) and any(a.name == module for a in stmt.names):
+                self.errors.unsupported(stmt, *problem)
+        return False
+
 
 @dataclass(frozen=True)
 class Stage:
@@ -379,7 +392,6 @@ class Library:
     settle: Settle | None = None
     constants: Mapping[str, ConstantValue] = field(default_factory=dict)
     facts: Mapping[str, object] = field(default_factory=dict)
-    handles: Mapping[str, Handle] = field(default_factory=dict)
     refused: Mapping[str, Refusal] = field(default_factory=dict)
     task_starts: str = ""
     calls_into: tuple[str, str] | None = None
@@ -405,6 +417,7 @@ class Library:
     errors: Errors | None = None
     main_calls: Mapping[str, str] = field(default_factory=dict)
     runs_first: tuple[str, ...] = ()
+    runs_last: tuple[str, ...] = ()
     rewritten: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     packages: tuple[str, ...] = ()
     wrapper_mark: Key | None = None
@@ -500,6 +513,10 @@ class Libraries:
     @cached_property
     def runs_first(self) -> tuple[str, ...]:
         return tuple(name for library in self.known for name in library.runs_first)
+
+    @cached_property
+    def runs_last(self) -> tuple[str, ...]:
+        return tuple(name for library in self.known for name in library.runs_last)
 
     @cached_property
     def rewritten(self) -> Mapping[str, tuple[str, ...]]:
@@ -630,16 +647,12 @@ class Libraries:
         return {path: found for library in self.known for path, found in {**library.constants, **library.facts}.items()}
 
     @cached_property
-    def handles(self) -> Mapping[str, Handle]:
-        return {path: found for library in self.known for path, found in library.handles.items()}
-
-    @cached_property
     def refused(self) -> Mapping[str, Refusal]:
         return {path: found for library in self.known for path, found in library.refused.items()}
 
     @cached_property
     def provided(self) -> Mapping[str, frozenset[str]]:
-        given = members_of((*self.functions, *self.derived, *self.constants, *self.handles))
+        given = members_of((*self.functions, *self.derived, *self.constants))
         found = {module: names for module, names in given.items() if module.partition(".")[0] in self.whole}
         return {module: frozenset(names).union(self.rewritten.get(module, ())) for module, names in found.items()}
 

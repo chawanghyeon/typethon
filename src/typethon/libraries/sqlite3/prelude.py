@@ -25,6 +25,7 @@ CONNECT = HIDDEN + "connect"
 SCOPE = "SqliteScope"
 CONNECTION = "SqliteConnection"
 CURSOR = "SqliteCursor"
+WARNING = "SqliteWarning"
 ERRORS = (
     "Error",
     "Warning",
@@ -37,11 +38,12 @@ ERRORS = (
     "ProgrammingError",
     "NotSupportedError",
 )
-NAMES = (*ERRORS, CONNECTION, CURSOR, SCOPE)
+CLASSES = {name: name for name in ERRORS} | {"Warning": WARNING}
+NAMES = (*CLASSES.values(), CONNECTION, CURSOR, SCOPE)
 IMPORTS = "from typing import Self\nfrom typethon import inout, own\n"
 
 PRELUDE = """
-class Warning(Exception):
+class SqliteWarning(Exception):
     pass
 
 

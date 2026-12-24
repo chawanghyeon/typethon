@@ -1,4 +1,4 @@
-from itertools import tee
+from itertools import izip
 
 
 def main() -> None:

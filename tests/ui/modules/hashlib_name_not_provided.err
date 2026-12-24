@@ -1,7 +1,7 @@
-error[unresolved-import]: `hashlib.blake2b` is not supported
+error[unresolved-import]: `hashlib.sha3_256` is not supported
  --> hashlib_name_not_provided.py:5:11
   |
-5 |     print(hashlib.blake2b(b"abc").hexdigest())
-  |           ^^^^^^^^^^^^^^^
+5 |     print(hashlib.sha3_256(b"abc").hexdigest())
+  |           ^^^^^^^^^^^^^^^^
 
 1 error

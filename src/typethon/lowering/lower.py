@@ -197,7 +197,7 @@ def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) 
     methods = {m.name for m in methods_of(module.classes)}
     functions = [f for _, f in named_functions(module)]
     reads = reads_among(module.classes, functions)
-    given = Lowering(functions, module.imported, module.handles, module.executable, lowered.twins)
+    given = Lowering(functions, module.imported, module.executable, lowered.twins)
     rewrites = module.libraries.rewrites(given)
     lowered.scope = Scope(
         classes,

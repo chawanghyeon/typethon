@@ -73,24 +73,54 @@ def product_thrice(xs: Sequence[T]) -> Iterator[tuple[T, T, T]]:
                 yield x, y, z
 
 
-def islice(xs: Sequence[T], stop: int | None) -> Iterator[T]:
+def islice_checked(stop: int | None) -> None:
     if stop is not None and stop < 0:
         raise ValueError("Stop argument for islice() must be None or an integer: 0 <= x <= sys.maxsize.")
+
+
+def islice(xs: Sequence[T], stop: int | None) -> Iterator[T]:
+    islice_checked(stop)
     end = len(xs) if stop is None else min(stop, len(xs))
     for i in range(end):
         yield xs[i]
 
 
-def islice_range(xs: Sequence[T], start: int | None, stop: int | None, step: int | None = None) -> Iterator[T]:
+def islice_first(stop: int | None) -> Iterator[bool]:
+    islice_checked(stop)
+    at = 0
+    while stop is None or at < stop:
+        yield True
+        at += 1
+
+
+def islice_steps(start: int | None, stop: int | None, step: int | None) -> tuple[int, int]:
     first = 0 if start is None else start
-    last = len(xs) if stop is None else stop
     by = 1 if step is None else step
-    if first < 0 or last < 0:
+    if first < 0 or (stop is not None and stop < 0):
         raise ValueError("Indices for islice() must be None or an integer: 0 <= x <= sys.maxsize.")
     if by < 1:
         raise ValueError("Step for islice() must be a positive integer or None.")
-    for i in range(first, min(last, len(xs)), by):
+    return first, by
+
+
+def islice_range(xs: Sequence[T], start: int | None, stop: int | None, step: int | None = None) -> Iterator[T]:
+    first, by = islice_steps(start, stop, step)
+    last = len(xs) if stop is None else min(stop, len(xs))
+    for i in range(first, last, by):
         yield xs[i]
+
+
+def islice_picks(start: int | None, stop: int | None, step: int | None = None) -> Iterator[bool]:
+    first, by = islice_steps(start, stop, step)
+    at = 0
+    while stop is None or at < max(first, stop):
+        yield at >= first and (at - first) % by == 0
+        at += 1
+
+
+def tee_items(xs: Iterable[T]) -> Iterator[T]:
+    for x in xs:
+        yield x
 
 
 def count(start: int = 0, step: int = 1) -> Iterator[int]:

@@ -1,8 +1,8 @@
-from decimal import Decimal, getcontext
+from decimal import Decimal, Inexact
 
 
 def main() -> None:
-    getcontext().prec = 10
+    print(Inexact)
     print(Decimal("1") / Decimal("3"))
 
 

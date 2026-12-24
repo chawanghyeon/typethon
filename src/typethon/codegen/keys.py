@@ -102,8 +102,9 @@ def key_error(t: HashedT, kptr: str) -> str:
 def key_functions(t: HashedT) -> list[str]:
     m, ct = mangle(t), ctype(t)
     karg, kptr = passed(t, "k")
+    own = f"static int64_t tt_pyhash_{m}({ct} *k) {{ int64_t h; {python_hash(t, '(*k)', 'h')} return h; }}"
     return [
-        f"static uint64_t tt_hash_{m}({ct} *k) {{ int64_t h; {python_hash(t, '(*k)', 'h')} "
-        "return tt_mix((uint64_t)h); }",
+        *([] if hashed_apart(t) else [own]),
+        f"static uint64_t tt_hash_{m}({ct} *k) {{ return tt_mix((uint64_t)tt_pyhash_{m}(k)); }}",
         f"static void tt_key_error_{m}({karg}, int line) {{ if (tt_unwinding) return; {key_error(t, kptr)} }}",
     ]

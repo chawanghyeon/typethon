@@ -4,10 +4,10 @@ from collections.abc import Callable
 from typethon.diagnostics.errors import Diagnostics
 from typethon.libraries.re.flow import MatchFlow, in_turn, loose_names
 from typethon.libraries.re.groups import Groups
-from typethon.libraries.re.patterns import Patterns, Registry
+from typethon.libraries.re.patterns import Patterns, Registry, written_text
 from typethon.syntax.astutil import placed, write_as
 from typethon.syntax.calls import call_args, method_call, starred
-from typethon.syntax.expressions import int_literal, is_none, named, string_literal, visited
+from typethon.syntax.expressions import int_literal, is_none, named, visited
 from typethon.syntax.names import plain_names
 from typethon.syntax.new_nodes import called, called_method, tuple_of
 from typethon.syntax.statements import assigned_target
@@ -78,7 +78,7 @@ class MatchCalls(Patterns, Transformer):
 
     def group_item(self, match: ast.expr, key: ast.expr, groups: Groups, node: ast.expr) -> ast.expr:
         text = self.text_of(key)
-        place = int_literal(key) if text is None else groups.places.get(text)
+        place = int_literal(key) if text is None else groups.places.get(text) if isinstance(text, str) else None
         if place is None:
             return self.reading(match, "group" if text is None else "group_named", [self.expression(key)], node)
         if place == 0:
@@ -106,7 +106,7 @@ class MatchCalls(Patterns, Transformer):
 
     def group_row(self, node: ast.Call, match: ast.Name, groups: Groups) -> ast.expr | None:
         default = next((d for d in call_args(node) if not is_none(d)), None)
-        if groups.count is None or (default is not None and string_literal(default) is None):
+        if groups.count is None or (default is not None and written_text(default) is None):
             return None
         items: list[ast.expr] = []
         for k in range(1, groups.count + 1):

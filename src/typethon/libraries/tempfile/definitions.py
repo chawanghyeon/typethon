@@ -1,5 +1,14 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
+from typing import Generic, Self, TypeVar
+
+from typethon import inout, own
+
+N = TypeVar("N")
+BLOCK = 8192
+CLOSED = "I/O operation on closed file."
+
 
 def candidate() -> str:
     for name in ["TMPDIR", "TEMP", "TMP"]:
@@ -32,12 +41,16 @@ def gettempprefix() -> str:
     return "tmp"
 
 
-def mkdtemp(suffix: str | None = None, prefix: str | None = None, dir: str | None = None) -> str:
-    base = gettempdir() if dir is None else dir
+def random_path(suffix: str | None, prefix: str | None, dir: str | None) -> str:
+    base = gettempdir() if dir is None else absolute(dir)
     head = "tmp" if prefix is None else prefix
     tail = "" if suffix is None else suffix
+    return base.rstrip("/") + "/" + head + ttw__native_fs_random_name(8) + tail
+
+
+def mkdtemp(suffix: str | None = None, prefix: str | None = None, dir: str | None = None) -> str:
     for _ in range(100):
-        path = base.rstrip("/") + "/" + head + ttw__native_fs_random_name(8) + tail
+        path = random_path(suffix, prefix, dir)
         made = True
         try:
             ttw__native_fs_mkdir(path, 448)
@@ -70,4 +83,443 @@ class TemporaryDirectory:
             ttw__native_fs_rmtree(self.name, self.ignore)
 
 
-__all__ = ["TemporaryDirectory", "gettempdir", "gettempprefix", "mkdtemp"]
+class BytesFile(Generic[N]):
+    def __init__(self, fd: int, name: own[N], path: str, mode: str) -> None:
+        self.fd: int = fd
+        self.name: N = name
+        self.path: str = path
+        self.reads: bool = "r" in mode or "+" in mode
+        self.writes: bool = "r" not in mode or "+" in mode
+        self.shut: bool = False
+        self.pos: int = 0
+        self.ahead: bytes = b""
+        self.start: int = 0
+        self.pending: list[bytes] = []
+        self.held: int = 0
+
+    @property
+    def closed(self) -> bool:
+        return self.shut
+
+    def check(self, doing: str) -> None:
+        if self.shut:
+            raise ValueError(doing)
+
+    def release(self) -> None:
+        try:
+            if self.held > 0:
+                ttw__native_fs_fd_write(self.fd, b"".join(self.pending), self.pos - self.held)
+        finally:
+            ttw__native_fs_fd_close(self.fd)
+            if self.path != "":
+                ttw__native_fs_unlink(self.path)
+
+    def close(self: inout[Self]) -> None:
+        if not self.shut:
+            self.shut = True
+            self.release()
+
+    def __enter__(self) -> Self:
+        self.check(CLOSED)
+        return self
+
+    def __exit__(self: inout[Self], exc_type: object, exc: object, tb: object) -> None:
+        self.close()
+
+    def __del__(self) -> None:
+        if not self.shut:
+            try:
+                self.release()
+            except OSError:
+                pass
+
+    def readable(self) -> bool:
+        self.check(CLOSED)
+        return self.reads
+
+    def writable(self) -> bool:
+        self.check(CLOSED)
+        return self.writes
+
+    def seekable(self) -> bool:
+        self.check(CLOSED)
+        return True
+
+    def isatty(self) -> bool:
+        self.check(CLOSED)
+        return False
+
+    def fileno(self) -> int:
+        self.check("I/O operation on closed file")
+        return self.fd
+
+    def flush(self: inout[Self]) -> None:
+        self.check("flush of closed file")
+        if self.held > 0:
+            ttw__native_fs_fd_write(self.fd, b"".join(self.pending), self.pos - self.held)
+            self.pending = []
+            self.held = 0
+
+    def write(self: inout[Self], s: bytes) -> int:
+        if not self.writes:
+            raise OSError("write")
+        self.check("write to closed file")
+        self.ahead = b""
+        self.pending.append(s)
+        self.held += len(s)
+        self.pos += len(s)
+        if self.held >= BLOCK:
+            self.flush()
+        return len(s)
+
+    def writelines(self: inout[Self], lines: list[bytes]) -> None:
+        for line in lines:
+            self.write(line)
+
+    def left(self: inout[Self]) -> int:
+        self.flush()
+        return max(0, ttw__native_fs_fd_size(self.fd) - self.pos)
+
+    def look(self: inout[Self], least: int) -> int:
+        self.flush()
+        at = self.pos - self.start
+        have = max(0, len(self.ahead) - at)
+        if have >= least:
+            return at
+        parts = [self.ahead[at:]] if have > 0 else []
+        while have < least:
+            got = ttw__native_fs_fd_read(self.fd, max(least - have, BLOCK), self.pos + have)
+            if len(got) == 0:
+                break
+            parts.append(got)
+            have += len(got)
+        self.ahead = b"".join(parts)
+        self.start = self.pos
+        return 0
+
+    def take(self: inout[Self], at: int, end: int) -> bytes:
+        out = self.ahead[at:end]
+        self.pos += len(out)
+        return out
+
+    def read(self: inout[Self], size: int | None = None) -> bytes:
+        if not self.reads:
+            raise OSError("read")
+        self.check("read of closed file")
+        most = self.left()
+        if size is not None and size < -1:
+            raise ValueError("read length must be non-negative or -1")
+        if size is not None and size >= 0:
+            most = min(size, most)
+        at = self.look(most)
+        return self.take(at, at + most)
+
+    def readline(self: inout[Self], size: int | None = None) -> bytes:
+        if not self.reads:
+            raise OSError("read")
+        self.check("readline of closed file")
+        least = 1
+        at = self.look(least)
+        found = self.ahead.find(b"\n", at)
+        while found < 0 and len(self.ahead) - at >= least:
+            least = (len(self.ahead) - at) * 2
+            at = self.look(least)
+            found = self.ahead.find(b"\n", at)
+        end = found + 1 if found >= 0 else len(self.ahead)
+        if size is not None and size >= 0:
+            end = min(end, at + size)
+        return self.take(at, end)
+
+    def readlines(self: inout[Self]) -> list[bytes]:
+        out: list[bytes] = []
+        line = self.readline()
+        while len(line) > 0:
+            out.append(line)
+            line = self.readline()
+        return out
+
+    def __iter__(self: inout[Self]) -> Iterator[bytes]:
+        line = self.readline()
+        while len(line) > 0:
+            yield line
+            line = self.readline()
+
+    def tell(self: inout[Self]) -> int:
+        self.check("I/O operation on closed file")
+        return self.pos
+
+    def back(self: inout[Self], n: int) -> None:
+        self.pos -= n
+
+    def seek(self: inout[Self], offset: int, whence: int = 0) -> int:
+        self.check("seek of closed file")
+        if whence < 0 or whence > 2:
+            raise ValueError(f"whence value {whence} unsupported")
+        self.flush()
+        to = offset
+        if whence == 1:
+            to += self.pos
+        elif whence == 2:
+            to += ttw__native_fs_fd_size(self.fd)
+        if to < 0:
+            raise OSError("[Errno 22] Invalid argument")
+        self.ahead = b""
+        self.pos = to
+        self.start = to
+        return to
+
+    def truncate(self: inout[Self], size: int | None = None) -> int:
+        self.check("truncate of closed file")
+        if not self.writes:
+            raise OSError("truncate")
+        self.flush()
+        cut = self.pos if size is None else size
+        if cut < 0:
+            raise OSError("[Errno 22] Invalid argument")
+        self.ahead = b""
+        ttw__native_fs_fd_truncate(self.fd, cut)
+        return cut
+
+
+def character_bytes(first: int) -> int:
+    if first < 0xC0:
+        return 1
+    if first < 0xE0:
+        return 2
+    return 3 if first < 0xF0 else 4
+
+
+def without_returns(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n") if "\r" in text else text
+
+
+class TextFile(Generic[N]):
+    def __init__(self, raw: own[BytesFile[N]], newline: str | None) -> None:
+        self.raw: BytesFile[N] = raw
+        self.newline: str | None = newline
+        self.looping: bool = False
+
+    @property
+    def name(self) -> N:
+        return self.raw.name
+
+    @property
+    def closed(self) -> bool:
+        return self.raw.shut
+
+    def close(self: inout[Self]) -> None:
+        self.raw.close()
+
+    def __enter__(self) -> Self:
+        self.raw.check(CLOSED)
+        return self
+
+    def __exit__(self: inout[Self], exc_type: object, exc: object, tb: object) -> None:
+        self.raw.close()
+
+    def readable(self) -> bool:
+        return self.raw.readable()
+
+    def writable(self) -> bool:
+        return self.raw.writable()
+
+    def seekable(self) -> bool:
+        return self.raw.seekable()
+
+    def isatty(self) -> bool:
+        return self.raw.isatty()
+
+    def fileno(self) -> int:
+        return self.raw.fileno()
+
+    def flush(self: inout[Self]) -> None:
+        self.raw.check(CLOSED)
+        self.looping = False
+        self.raw.flush()
+
+    def write(self: inout[Self], s: str) -> int:
+        self.raw.check(CLOSED)
+        if not self.raw.writes:
+            raise OSError("not writable")
+        self.raw.write(s.encode())
+        return len(s)
+
+    def writelines(self: inout[Self], lines: list[str]) -> None:
+        self.raw.check(CLOSED)
+        for line in lines:
+            self.write(line)
+
+    def reading(self) -> None:
+        self.raw.check(CLOSED)
+        if not self.raw.reads:
+            raise OSError("not readable")
+
+    def shown(self, data: bytes) -> str:
+        return without_returns(data.decode()) if self.newline is None else data.decode()
+
+    def span(self: inout[Self], size: int) -> int:
+        at = self.raw.look(min(size, self.raw.left()) * 4 + 1)
+        end = len(self.raw.ahead)
+        i = at
+        taken = 0
+        while taken < size and i < end:
+            first = self.raw.ahead[i]
+            pair = first == 13 and self.newline is None and self.raw.ahead[i + 1 : i + 2] == b"\n"
+            i += 2 if pair else character_bytes(first)
+            taken += 1
+        return min(i, end) - at
+
+    def read(self: inout[Self], size: int | None = None) -> str:
+        self.reading()
+        if size is None or size < 0:
+            return self.shown(self.raw.read())
+        return self.shown(self.raw.read(self.span(size)))
+
+    def whole_line(self: inout[Self]) -> bytes:
+        data = self.raw.readline()
+        cut = -1 if self.newline == "\n" else data.find(b"\r")
+        if cut < 0:
+            return data
+        end = cut + 2 if data[cut + 1 : cut + 2] == b"\n" else cut + 1
+        self.raw.back(len(data) - end)
+        return data[:end]
+
+    def readline(self: inout[Self], size: int | None = None) -> str:
+        self.reading()
+        data = self.whole_line()
+        line = self.shown(data)
+        if size is None or size < 0 or len(line) <= size:
+            return line
+        self.raw.back(len(data) - len(line[:size].encode()))
+        return line[:size]
+
+    def readlines(self: inout[Self]) -> list[str]:
+        out: list[str] = []
+        line = self.readline()
+        while line != "":
+            out.append(line)
+            line = self.readline()
+        return out
+
+    def __iter__(self: inout[Self]) -> Iterator[str]:
+        self.looping = True
+        line = self.readline()
+        while line != "":
+            yield line
+            line = self.readline()
+        self.looping = False
+
+    def tell(self: inout[Self]) -> int:
+        self.raw.check(CLOSED)
+        if self.looping:
+            raise OSError("telling position disabled by next() call")
+        return self.raw.pos
+
+    def seek(self: inout[Self], offset: int, whence: int = 0) -> int:
+        self.raw.check(CLOSED)
+        if whence < 0 or whence > 2:
+            raise ValueError(f"invalid whence ({whence}, should be 0, 1 or 2)")
+        if whence == 1 and offset != 0:
+            raise OSError("can't do nonzero cur-relative seeks")
+        if whence == 2 and offset != 0:
+            raise OSError("can't do nonzero end-relative seeks")
+        if whence == 0 and offset < 0:
+            raise ValueError(f"negative seek position {offset}")
+        self.flush()
+        return self.raw.seek(offset, whence)
+
+    def truncate(self: inout[Self], size: int | None = None) -> int:
+        self.flush()
+        return self.raw.truncate(size)
+
+
+def opened(suffix: str | None, prefix: str | None, dir: str | None) -> tuple[int, str]:
+    for _ in range(100):
+        path = random_path(suffix, prefix, dir)
+        fd = -1
+        try:
+            fd = ttw__native_fs_fd_create(path)
+        except FileExistsError:
+            pass
+        if fd >= 0:
+            return fd, path
+    raise FileExistsError("[Errno 17] No usable temporary file name found")
+
+
+def named(mode: str, suffix: str | None, prefix: str | None, dir: str | None, delete: bool) -> BytesFile[str]:
+    fd, path = opened(suffix, prefix, dir)
+    return BytesFile[str](fd, path, path if delete else "", mode)
+
+
+def unnamed(mode: str, suffix: str | None, prefix: str | None, dir: str | None) -> BytesFile[int]:
+    fd, path = opened(suffix, prefix, dir)
+    ttw__native_fs_unlink(path)
+    return BytesFile[int](fd, fd, "", mode)
+
+
+def NamedTemporaryFile(
+    mode: str = "w+b",
+    buffering: int = -1,
+    encoding: str | None = None,
+    newline: str | None = None,
+    suffix: str | None = None,
+    prefix: str | None = None,
+    dir: str | None = None,
+    delete: bool = True,
+    *,
+    errors: str | None = None,
+) -> BytesFile[str]:
+    return named(mode, suffix, prefix, dir, delete)
+
+
+def NamedTemporaryFile_text(
+    mode: str = "w+b",
+    buffering: int = -1,
+    encoding: str | None = None,
+    newline: str | None = None,
+    suffix: str | None = None,
+    prefix: str | None = None,
+    dir: str | None = None,
+    delete: bool = True,
+    *,
+    errors: str | None = None,
+) -> TextFile[str]:
+    return TextFile[str](named(mode, suffix, prefix, dir, delete), newline)
+
+
+def TemporaryFile(
+    mode: str = "w+b",
+    buffering: int = -1,
+    encoding: str | None = None,
+    newline: str | None = None,
+    suffix: str | None = None,
+    prefix: str | None = None,
+    dir: str | None = None,
+    *,
+    errors: str | None = None,
+) -> BytesFile[int]:
+    return unnamed(mode, suffix, prefix, dir)
+
+
+def TemporaryFile_text(
+    mode: str = "w+b",
+    buffering: int = -1,
+    encoding: str | None = None,
+    newline: str | None = None,
+    suffix: str | None = None,
+    prefix: str | None = None,
+    dir: str | None = None,
+    *,
+    errors: str | None = None,
+) -> TextFile[int]:
+    return TextFile[int](unnamed(mode, suffix, prefix, dir), newline)
+
+
+__all__ = [
+    "NamedTemporaryFile",
+    "TemporaryDirectory",
+    "TemporaryFile",
+    "gettempdir",
+    "gettempprefix",
+    "mkdtemp",
+]

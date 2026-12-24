@@ -12,7 +12,15 @@ from typethon.syntax.expressions import is_none
 from typethon.typeck.arguments import bound_keywords, read_args, typed_arguments
 from typethon.typeck.method_calls import receive
 from typethon.typeck.state import FnCtxt
-from typethon.typeck.text_methods import codec_call, joined_text, split_text, splitlines, text_optional, text_ranged
+from typethon.typeck.text_methods import (
+    codec_call,
+    joined_text,
+    replaced_first,
+    split_text,
+    splitlines,
+    text_optional,
+    text_ranged,
+)
 
 BYTES_SIGNATURES: dict[str, tuple[list[Type], Type]] = {
     "upper": ([], BYTES),
@@ -59,6 +67,8 @@ def bytes_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: Typ
         return read_args(cx, e, name, (params, result))
     if name in BYTES_TEXT:
         return BYTES_TEXT[name](cx, e, name, BYTES)
+    if name == "replace" and len(e.args) > 2:
+        return replaced_first(cx, e, BYTES)
     if name in BYTES_HANDLERS:
         return BYTES_HANDLERS[name](cx, e)
     cx.calls[e] = Intrinsic(name)

@@ -1,3 +1,5 @@
+from collections.abc import Mapping
+
 from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.folds import pair_extremes
 from typethon.codegen.keys import key_functions
@@ -7,16 +9,15 @@ from typethon.codegen.values import drop, owner_functions
 from typethon.middle.types import NamedT, TupleT, extreme_item, hashable, is_copy, printable
 
 
-def tuple_repr(t: TupleT) -> str:
+def tuple_repr(t: TupleT, names: Mapping[str, str]) -> str:
     if isinstance(t, NamedT):
-        return shown_fields(
-            t.name, [(n, e, f"&p->f{i}") for i, (n, e) in enumerate(zip(t.names, t.elems, strict=True))]
-        )
+        parts = [(n, e, f"&p->f{i}") for i, (n, e) in enumerate(zip(t.names, t.elems, strict=True))]
+        return shown_fields(names.get(t.name, t.name), parts)
     fields = [("", e, f"&p->f{i}") for i, e in enumerate(t.elems)]
     return shown_fields(None, fields, 'tt_out_text(",)");' if len(t.elems) == 1 else "tt_out_char(')');")
 
 
-def tuple_functions(t: TupleT) -> list[str]:
+def tuple_functions(t: TupleT, names: Mapping[str, str]) -> list[str]:
     m, ct = mangle(t), ctype(t)
     owned = [(i, e) for i, e in enumerate(t.elems) if not is_copy(e)]
     defs: list[str] = []
@@ -25,7 +26,7 @@ def tuple_functions(t: TupleT) -> list[str]:
         copies = " ".join(f"r.f{i} = tt_copy_{mangle(e)}(&p->f{i});" for i, e in owned)
         defs += owner_functions(t, drops, copies)
     if printable(t):
-        defs.append(f"static void tt_repr_{m}({ct} *p) {{ {tuple_repr(t)} }}")
+        defs.append(f"static void tt_repr_{m}({ct} *p) {{ {tuple_repr(t, names)} }}")
     if t in PARTED:
         defs += partition_functions(ct, ctype(PARTED[t]))
     if extreme_item(t):

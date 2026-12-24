@@ -67,7 +67,8 @@ def object_builtin(cx: FnCtxt, e: ast.Call, name: str, t: ClassT | DynT) -> Type
     if name in SIZED_BUILTINS:
         return sized_object(cx, e, name, t)
     number = t.rules.number if isinstance(t, ClassT) else None
-    method = number.hash if name == "hash" and number is not None else CONVERTING.get(name)
+    key = number.hash if number is not None else t.rules.key if isinstance(t, ClassT) else ""
+    method = key if name == "hash" and key else CONVERTING.get(name)
     return None if method is None else converted_object(cx, e, method, t)
 
 

@@ -269,7 +269,7 @@ static int64_t tt_dec_round_to_int(const tt_Decimal *d, int line) {
         tt_raise(TT_VALUE_ERROR, "cannot round a NaN", line);
         return 0;
     }
-    tt_Decimal r = tt_dec_integral(d, line);
+    tt_Decimal r = tt_dec_integral(d, TT_DEC_HALF_EVEN, line);
     int64_t v = tt_dec_to_int(&r, line);
     tt_drop_Decimal(&r);
     return v;
@@ -278,7 +278,7 @@ static int64_t tt_dec_round_to_int(const tt_Decimal *d, int line) {
 static tt_Decimal tt_dec_round(const tt_Decimal *d, int64_t n, int line) {
     tt_Decimal one = tt_dec_from_int(1);
     one.exp = n > TT_DEC_LIMIT ? -TT_DEC_LIMIT : n < -TT_DEC_LIMIT ? TT_DEC_LIMIT : -n;
-    return tt_dec_quantize(d, &one, TT_DEC_HALF_EVEN, line);
+    return tt_dec_quantize(d, &one, TT_DEC_MODE, line);
 }
 
 static bool tt_truth_Decimal(const tt_Decimal *d) { return d->kind != TT_DEC_FINITE || d->n != 0; }
@@ -384,8 +384,8 @@ static uint64_t tt_hash_Decimal(tt_Decimal *d) { return tt_mix((uint64_t)tt_pyha
 static void tt_dec_round_places(tt_dw *w, int64_t places) {
     if (w->c.n == 0) return;
     int64_t adjusted = tt_dw_adjusted(w);
-    tt_dw_rescale(w, adjusted + 1 - places, TT_DEC_HALF_EVEN);
-    if (tt_dw_adjusted(w) != adjusted) tt_dw_rescale(w, tt_dw_adjusted(w) + 1 - places, TT_DEC_HALF_EVEN);
+    tt_dw_rescale(w, adjusted + 1 - places, TT_DEC_MODE);
+    if (tt_dw_adjusted(w) != adjusted) tt_dw_rescale(w, tt_dw_adjusted(w) + 1 - places, TT_DEC_MODE);
 }
 
 static void tt_dec_layout(tt_text *t, const tt_dw *w, char type, int64_t prec, char sign, bool alt) {
@@ -427,7 +427,7 @@ static tt_str tt_dec_fmt(const tt_Decimal *d, char type, int64_t prec, char sign
     if (!type) type = 'G';
     if (type == '%') w.exp += 2;
     if (prec >= 0 && (type == 'e' || type == 'E')) tt_dec_round_places(&w, prec + 1);
-    else if (prec >= 0 && (type == 'f' || type == 'F' || type == '%')) tt_dw_rescale(&w, -prec, TT_DEC_HALF_EVEN);
+    else if (prec >= 0 && (type == 'f' || type == 'F' || type == '%')) tt_dw_rescale(&w, -prec, TT_DEC_MODE);
     else if (prec >= 0 && tt_bn_digits(&w.c) > prec) tt_dec_round_places(&w, prec > 0 ? prec : 1);
     if (w.c.n == 0 && w.exp > 0 && strchr("fF%", type)) w.exp = 0;
     tt_dec_layout(&t, &w, type, prec, sign, alt);

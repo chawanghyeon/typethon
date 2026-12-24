@@ -387,7 +387,7 @@ if __name__ == "__main__":
   comprehension, or `list`, `sorted`, `sum` and their kin.
 - A generator takes no `send` and returns no value.
 - `next(x for x in xs if x > 2)` gives the first item, `next((...), None)` or another default where there is none, and
-  `next(iter(xs))` the first of a value. `iter` stands nowhere else.
+  `next(iter(xs))` the first of a value. `iter` stands nowhere else, except in `islice(iter(xs), n)`.
 - `min` and `max` without `key=` take items that have an order and never change: numbers, texts, dates and tuples of
   them. For lists or objects give `key=`, or `key=` with positions, as `min(range(len(xs)), key=lambda i: xs[i])`.
 - `x in d.values()` compares each value in place, and `x in d.keys()` looks the key up as `x in d` does.
@@ -646,40 +646,52 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 |---|---|
 | `anyio` | `sleep` only. For the rest, use `asyncio` |
 | `argparse` | see [below](#argparse) |
+| `ast` | `literal_eval` only, given a text. Its result is an `Any`, as that of `json.loads`: keys are texts, and bytes, sets, complex numbers and `...` raise `ValueError`. A tuple enters a `tuple[...]` variable, and prints as a list while it is an `Any` |
 | `asyncio` | see [below](#asyncio) |
-| `base64`, `hashlib`, `hmac`, `secrets` | no `b32encode` or `blake2b`. `hashlib.new("sha3_256")` raises `NotImplementedError` |
+| `atexit` | `atexit.register(f, a, k=b)` is a statement or the decorator `@atexit.register`, and `unregister` takes a top-level function. Refused in an extension module and in a FastAPI app: use `lifespan` |
+| `base64`, `hashlib`, `hmac`, `secrets` | no `b32encode`. `blake2b` and `blake2s` take `digest_size`, `key`, `salt` and `person`, not the tree options. `hashlib.new("sha3_256")` raises `NotImplementedError` |
 | `bcrypt`, `jose`, `jwt`, `passlib`, `pwdlib` | see [below](#tokens-and-passwords) |
+| `binascii` | no `uu` or quoted-printable functions. `hexlify(data, None)` is accepted, as is leaving `sep` out |
 | `calendar` | a weekday is an `int`, so it prints `3` where CPython 3.12 prints `calendar.THURSDAY` |
+| `codecs` | `encode`, `decode`, `lookup(name).name`, `open`, the `BOM` constants and `getincrementaldecoder("utf-8")()`. `encode`, `decode` and `open` take utf-8, ascii and latin-1, written out. A file of `codecs.open` is read whole at its first read, so a byte that cannot be decoded raises there, and its `seek` takes a position only. No `getreader`, `getwriter`, `EncodedFile` or `register` |
 | `collections` | write `class P(NamedTuple)` for `namedtuple`. `ChainMap(a, b)` takes its dicts, so they are not used afterwards. A program has one `defaultdict` factory for each value type |
 | `collections.abc`, `typing` | write `list[T]` or `dict[K, V]` for `Collection`, `MutableSequence` and `MutableMapping`. Write `isinstance` for `cast`, and a union for `overload` |
 | `configparser` | `cfg["a"]["x"] = v` is refused: write `cfg.set("a", "x", v)`. `get` takes no `fallback=None` |
 | `contextlib` | `suppress`, `nullcontext`, `closing` and `redirect_stdout` are written in a `with`. No `redirect_stderr` |
-| `copy` | `deepcopy` only. Write `xs.copy()` for a list, dict or set of values that never change. A file, connection, task, lock or queue has no copy: pass the object itself |
+| `contextvars` | `ContextVar`, `Token`, `copy_context` and `Context`. A value never changes: a number, a text or a tuple of them. `ctx.run` takes a function without parameters or result, as `ctx.run(lambda: f(x))`. Refused in an extension module and in a FastAPI app: use `request.state` |
+| `copy` | `deepcopy`, and `copy` of a list, dict, set or object whose items and fields never change; the rest shares them, so write `copy.deepcopy(x)`. A file, connection, task, lock or queue has no copy: pass the object itself |
 | `csv` | a reader is made over a list of lines, a file or an `io.StringIO`, and a writer over one that a variable or a field holds. Options are keywords. No `dialect` or `QUOTE_NONNUMERIC` |
 | `dataclasses` | no `InitVar`: write a field |
 | `datetime`, `zoneinfo` | write `datetime.now(UTC)` for `utcnow()`. A file imports the module `datetime` or the class, not both. Zones come from the system, not from `tzdata`. A `timezone` or a `ZoneInfo` stands for a `tzinfo`; a `datetime` does not stand for a `date`: write `x.date()`. An extension module takes and returns Python's own classes |
-| `decimal`, `uuid` | no `getcontext`. An extension module takes and returns Python's own `Decimal` and `UUID` |
+| `decimal`, `uuid` | `getcontext()`, `setcontext`, `localcontext` and `Context` have `prec` and `rounding` only: no traps, flags or `Emax`. An `await` inside `with localcontext()` is refused. An extension module takes and returns Python's own `Decimal` and `UUID`, and has a context of its own |
+| `difflib` | the sequences are a `str` or a list, and `s.a` and `s.b` are not kept as fields. A generator given to `restore` or `ndiff` is put in a list first: `restore(list(delta), 1)`. `unified_diff` and `context_diff` take lists of lines. No `HtmlDiff` or `diff_bytes` |
+| `errno` | the constants and `errorcode` of the system the program is compiled on |
 | `fastapi`, `starlette`, `uvicorn` | see [below](#fastapi) |
 | `fractions` | `numerator` and `denominator` are 64-bit `int`s, as every `int`. `**` takes an `int` or a `float`, and `2 ** f` is refused, as the type of its result depends on `f`. `sum` needs a start: `sum(xs, Fraction(0))`. No `from_decimal`. An extension module takes and returns Python's own `fractions.Fraction` |
 | `functools` | `cache` and `lru_cache` take a function of `int`, `str` and `bool` parameters that returns an `int`, `float`, `str` or `bool`, or one without parameters. `partial` takes a function of the module, then literals or variables. No `cached_property` |
 | `glob`, `pathlib` | `glob`, `rglob` and `iterdir` give a list. A `str` is not taken for a `Path`: write `Path(text)`. Write `str(path)` for `repr`. `sorted` orders paths by their text |
 | `gzip`, `zlib` | whole values only: no `gzip.open` |
 | `heapq`, `bisect` | items need `<`: numbers, texts, tuples, or a class with `__lt__` |
+| `html`, `html.parser` | `escape` and `unescape`. An override of a handler takes `tag: str`, `attrs: list[tuple[str, str \| None]]` or `data: str`, and writes `self: inout[Self]` when it changes the parser. `HTMLParser()` does not call an overridden `reset`: set the fields of the class in `__init__`. A handler does not call `reset`, `feed` or `close`. No `html.entities` |
 | `httpx`, `requests`, `urllib.request` | see [below](#http-clients) |
 | `inspect`, `pickle` | refused. Write `json` or a model's `model_dump_json` for `pickle` |
 | `io` | `StringIO` and `BytesIO`. A parameter that takes a file as well is a `TextIO` or a `BinaryIO` of `typing` |
-| `itertools` | takes a list, tuple, set or text, not an iterator: `islice(count(), 5)` is refused. `groupby` gives each group as a list. No `tee`. `product` takes `repeat=2` or `repeat=3`. `chain` takes up to four inputs: give more to `chain.from_iterable([...])` |
+| `ipaddress` | `ip_address`, `ip_network` and `ip_interface` give a union: test it with `isinstance(x, IPv4Address)` before reading a member. An `int` is 64 bits, so `int(address)` of a larger IPv6 address and `num_addresses` of a block above 2**62 addresses raise `OverflowError`: read `packed` or `prefixlen`. Only objects of one class are compared. `collapse_addresses` takes a list of one class. An interface is not an address: write `interface.ip`. An address is made from an `int`, `str` or `bytes`, not from an address: write `str(address)`. The hash of an address differs from CPython's |
+| `itertools` | takes a list, tuple, set or text. `islice` also takes an iterator, such as `count()` or a generator, where the slice is read: in a `for`, a comprehension, `list`, `sum` or `next`. `tee` is written `a, b = tee(xs)` over a list, tuple or text. `groupby` gives each group as a list. `product` takes `repeat=2` or `repeat=3`. `chain` takes up to four inputs: give more to `chain.from_iterable([...])` |
 | `json` | `dumps`, `loads`, `dump` and `load`. Catch `ValueError` for `JSONDecodeError`. Options are literals, and `default=` names a function |
-| `logging` | `logging.getLogger(...)` and `basicConfig(level=, format=, stream=sys.stdout)` with a literal format. No handlers, filters or `extra`. `exception` and `exc_info=True` write the message without the traceback, and are refused in a program that logs to stdout |
+| `logging` | `getLogger`, `basicConfig`, `Logger`, `Formatter` in the three styles, `StreamHandler` over `sys.stdout` or `sys.stderr`, `FileHandler`, `NullHandler` and `handlers.RotatingFileHandler`. A logger may be a field or a parameter. A handler keeps a copy of its formatter as it was given. A message with arguments is a literal. No filters, `extra`, `LoggerAdapter`, `filename` or `lineno` fields, or handler classes of your own: subclass `Formatter`. `exception` and `exc_info=True` write the message without the traceback, and are refused in a program that logs to stdout or to a file |
 | `math` | no `gamma` or `lgamma`. A `float` `prod` needs `start=1.0` |
+| `mimetypes` | `guess_type`, `guess_file_type`, `guess_extension`, `guess_all_extensions`, `add_type` and `MimeTypes`. The tables such as `types_map` are not there: call the functions |
 | `operator` | `itemgetter(1)` and `attrgetter("a.b")` are written in a call, as `key=itemgetter(1)` |
 | `os`, `sys` | `os.environ` and `sys.argv` are read-only. Change a copy, as `env = dict(os.environ)`. Write `subprocess.run` for `os.system`. `os.walk` and `os.scandir` are called where they are read, and `onerror=` is refused |
 | `orjson`, `ujson` | refused, outside the `render` of a FastAPI response class |
+| `pprint` | a dict or a set is printed when its keys or items have an order: numbers, texts, `bytes`, tuples of them, or, for the keys of a dict, an `IntEnum` or a `StrEnum`. A `TypedDict` is refused. `PrettyPrinter` takes no `stream`: write `f.write(printer.pformat(x) + "\n")` |
 | `pydantic`, `pydantic_settings` | see [below](#pydantic) |
 | `queue`, `threading` | refused, as a program is one thread. Use `asyncio.Queue` and `asyncio.create_task` |
 | `random` | `seed(int)` gives CPython's numbers. Write `secrets` for `SystemRandom` |
 | `re` | see [below](#re) |
-| `shutil`, `tempfile` | `copytree` takes no `ignore`. No `NamedTemporaryFile` or `mkstemp`: use `TemporaryDirectory` or `mkdtemp` |
+| `shlex` | `split`, `join`, `quote` and the class `shlex`, which reads a `str`: write `shlex.shlex(f.read())` for a file. No `source`, `sourcehook`, `debug` or `next(lex)`. To read `lex.lineno` between tokens, call `lex.get_token()` in a `while` |
+| `shutil`, `tempfile` | `copytree` takes no `ignore`. `NamedTemporaryFile` and `TemporaryFile` take a mode written out, such as `"w+"`, and no `buffering` or `errors`. No `mkstemp` or `SpooledTemporaryFile` |
 | `signal` | `signal.signal` takes `SIG_IGN` or `SIG_DFL`. For a function, write `loop.add_signal_handler(...)` |
 | `socket` | refused. Use `asyncio.open_connection` and `asyncio.start_server` |
 | `sqlite3`, `sqlmodel` | see [sqlite3](#sqlite3) and [SQLModel](#sqlmodel) |
@@ -688,9 +700,13 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `string`, `textwrap` | `Template` takes a `dict[str, str]`. `wrap` and `fill` take `width`, the two indents and `break_long_words` |
 | `struct` | the format is a literal or a constant. No `e` or `p` |
 | `subprocess` | `text=True` is a literal, as it picks `str` or `bytes`. Output that was not captured is empty, not `None`. No `Popen` or `encoding=` |
+| `time` | a `struct_time` has its fields and `t[0]`, but no slice: write `tuple(t)[:6]`. No `timezone`, `tzname`, `altzone` or `daylight`: read `time.localtime().tm_gmtoff` and `tm_zone`. `strptime` takes the directives of CPython 3.11 |
 | `tomllib` | a date is given as its text. `inf` and `nan` raise `TOMLDecodeError` |
 | `traceback` | refused. Write `f"{type(e).__name__}: {e}"`, or read `e.__cause__` |
+| `unicodedata` | the data of the Python that compiles the program. A default is a literal `None` or a value of the result's type, as `numeric(c, -1.0)`. An alias such as `LINE FEED` is found by `lookup` only when written as a literal. No `decomposition`, `ucd_3_2_0` or `UCD` |
 | `urllib.parse` | takes `str`, not `bytes`. A result is an object with fields, and it is not unpacked |
+| `warnings` | `warn`, `simplefilter`, `filterwarnings`, `resetwarnings` and `catch_warnings` in a `with`. The category and the patterns are written out, and `stacklevel` is 1 or 2. A record has `message`, `filename` and `lineno`; its `category` is read as `w.category.__name__` or in `issubclass(w.category, C)`. Refused in an extension module |
+| `zipfile` | `ZIP_STORED` and `ZIP_DEFLATED` only, without passwords or `Path`. Close an archive that is written, or open it in a `with`. One written into a buffer stands in `with ZipFile(buffer, "w") as z:`, which fills the buffer at its end. Add a member with `write` or `writestr`, not `open(name, "w")`. A `ZipInfo` given to `writestr` is handed over |
 
 ### argparse
 
@@ -722,6 +738,7 @@ for each destination, and a field without a default that is not required is `T |
 - `m.group(1)` is a `str` when the group is part of every match, and `str | None` otherwise. Where the compiler cannot
   see the pattern, every group but 0 is `str | None`.
 - For a pattern built at run time, `findall` raises `re.error` when there is more than one group. Loop over `finditer`.
+- A `bytes` pattern works over `bytes` and is a literal or a constant. Its replacement is a `bytes` literal or a function.
 - Refused: `re.L`, a back reference with `re.I`, `m.expand`, and `re.purge`.
 
 ### sqlite3

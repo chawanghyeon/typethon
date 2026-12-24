@@ -35,7 +35,7 @@ from typethon.syntax.imports import imports_in
 ROOT = Path(__file__).parents[2]
 FOLDER = ROOT / "src" / "typethon" / "libraries"
 SOURCES = LIBRARIES.sources
-ALLOWED = ("collections.abc", "typing", "typethon", "math", "dataclasses", "enum")
+ALLOWED = ("collections.abc", "typing", "typethon", "math", "dataclasses", "enum", "sys", "os", "time", "copy")
 
 
 def definitions(name: str) -> tuple[Library, Path]:
@@ -67,7 +67,7 @@ def refused(source: str) -> str:
 
 
 def test_every_library_file_is_a_listed_module_and_every_module_has_a_file() -> None:
-    assert sorted(FOLDER.glob(f"*/{DEFINITIONS_FILE}")) == sorted(definitions(name)[1] for name in SOURCES)
+    assert sorted(FOLDER.glob(f"*/{DEFINITIONS_FILE}")) == sorted({definitions(name)[1] for name in SOURCES})
 
 
 def functions(tree: ast.Module) -> list[str]:
@@ -99,7 +99,8 @@ def test_a_file_holds_imports_and_definitions_only_and_imports_only_what_typetho
     assert [type(n).__name__ for n in tree.body if not isinstance(n, kinds)] == []
     imported = [n.module for n in tree.body if isinstance(n, ast.ImportFrom)]
     imported += [i.module for i in imports_in(tree) if i.whole]
-    assert [m for m in imported if m not in (*ALLOWED, "__future__")] == []
+    shared = "typethon.libraries."
+    assert [m for m in imported if m not in (*ALLOWED, "__future__") and not str(m).startswith(shared)] == []
 
 
 @pytest.mark.parametrize("name", SOURCES)
@@ -473,7 +474,7 @@ def test_a_partial_of_literals_is_a_lambda() -> None:
 @pytest.mark.parametrize(
     ("source", "message"),
     [
-        ("from itertools import tee\n", "typethon's `itertools` has no `tee`; it provides `accumulate`"),
+        ("from itertools import izip\n", "typethon's `itertools` has no `izip`; it provides `accumulate`"),
         ("from functools import cache\nf = cache\n", "`cache` works only as the decorator"),
         (
             "from functools import lru_cache\n\n@lru_cache(maxsize=0)\ndef f(n: int) -> int:\n    return n\n",
@@ -492,7 +493,7 @@ def test_a_partial_of_literals_is_a_lambda() -> None:
         ("from itertools import *\n", "has no `*`"),
         ("import itertools, math\n", "a statement of its own"),
         ("import itertools\nx = itertools\n", "`itertools` is a module"),
-        ("import itertools\nx = itertools.tee\n", "typethon's `itertools` has no `tee`"),
+        ("import itertools\nx = itertools.tee\n", "`tee` works only as"),
         ("from itertools import count\ncount = 1\n", "cannot be defined again"),
         ("from operator import itemgetter\nf = itemgetter\n", "which becomes a lambda"),
         ("from operator import itemgetter\nf = itemgetter(k)\n", "takes literal item numbers or keys"),

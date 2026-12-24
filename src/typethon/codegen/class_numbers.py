@@ -8,7 +8,13 @@ from typethon.middle.types import ClassT, NumberMethods
 
 def number_functions(prog: Program, libraries: Libraries) -> list[str]:
     made = [libraries.object_type(name) for name in prog.class_order]
-    return [d for t in made if t.rules.number is not None for d in functions_of(t, t.rules.number)]
+    keys = [d for t in made if t.rules.key for d in hash_functions(t, t.rules.key)]
+    return keys + [d for t in made if t.rules.number is not None for d in functions_of(t, t.rules.number)]
+
+
+def hash_functions(t: ClassT, method: str) -> list[str]:
+    call = c_function(f"{t.name}.{method}")
+    return [*key_functions(t), f"static int64_t tt_pyhash_{mangle(t)}({ctype(t)} *p) {{ return {call}(p); }}"]
 
 
 def functions_of(t: ClassT, methods: NumberMethods) -> list[str]:
@@ -18,8 +24,7 @@ def functions_of(t: ClassT, methods: NumberMethods) -> list[str]:
         return c_function(f"{t.name}.{method}")
 
     return [
-        *key_functions(t),
-        f"static int64_t tt_pyhash_{m}({ct} *p) {{ return {called(methods.hash)}(p); }}",
+        *hash_functions(t, methods.hash),
         f"static {ct} tt_add_{m}({ct} *a, {ct} *b, int line) {{ (void)line; "
         f"if (tt_unwinding) return ({ct}){{0}}; return {called(methods.add)}(a, b); }}",
         f"static void tt_sum_step_{m}({ct} *acc, {ct} *x, int line) {{ {ct} t = tt_add_{m}(acc, x, line); "

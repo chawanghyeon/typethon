@@ -42,6 +42,19 @@ typedef enum {
     TT_DIVISION_BY_ZERO,
     TT_OVERFLOW,
     TT_ZONE_INFO_NOT_FOUND_ERROR,
+    TT_SYNTAX_ERROR,
+    TT_WARNING,
+    TT_USER_WARNING,
+    TT_DEPRECATION_WARNING,
+    TT_PENDING_DEPRECATION_WARNING,
+    TT_RUNTIME_WARNING,
+    TT_SYNTAX_WARNING,
+    TT_FUTURE_WARNING,
+    TT_IMPORT_WARNING,
+    TT_UNICODE_WARNING,
+    TT_BYTES_WARNING,
+    TT_RESOURCE_WARNING,
+    TT_ENCODING_WARNING,
     TT_PYTHON_ERROR,
     TT_USER,
 } tt_error;
@@ -422,17 +435,31 @@ typedef struct {
     tt_exception raised;
 } tt_suspended;
 
-static tt_suspended tt_close_begin(void) {
+static tt_suspended tt_set_aside(tt_error now) {
     tt_suspended kept = {tt_unwinding, tt_raised};
-    tt_raised = (tt_exception){.error = TT_GENERATOR_EXIT};
+    tt_raised = (tt_exception){.error = now};
     tt_unwinding = true;
     return kept;
 }
+
+static tt_suspended tt_close_begin(void) { return tt_set_aside(TT_GENERATOR_EXIT); }
 
 static void tt_close_end(tt_suspended kept) {
     tt_drop_raised();
     tt_unwinding = kept.unwinding;
     tt_raised = kept.raised;
+}
+
+static void tt_run_at_exit(void (*run)(void)) {
+    tt_suspended kept = tt_set_aside(TT_EXCEPTION);
+    bool again = true;
+    while (again) {
+        tt_unwinding = false;
+        run();
+        again = tt_unwinding;
+        if (again) tt_drop_raised();
+    }
+    tt_close_end(kept);
 }
 
 static void tt_iteration_raised(const char *message) {

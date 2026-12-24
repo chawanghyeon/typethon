@@ -63,7 +63,7 @@ MAIN = """int main(PARAMETERS) {
 }"""
 
 
-def run_main(prog: Program) -> str:
+def run_main(prog: Program, libraries: Libraries) -> str:
     main = prog.funcs.get("main")
     call, freed = "tt_fn_main();" if main is not None else "", ""
     if main is not None and isinstance(main.ret, CoroT):
@@ -71,7 +71,9 @@ def run_main(prog: Program) -> str:
         freed = " tt_handles_free_all();"
     if INIT not in prog.funcs:
         return call + freed
-    return f"{c_function(INIT)}(); if (!tt_unwinding) {{ {call} tt_settle_raised(); tt_drop_values(); }}{freed}"
+    last = "".join(f" tt_run_at_exit({c_function(name)});" for name in libraries.runs_last if name in prog.funcs)
+    run = f"{call} tt_settle_raised();{last} tt_drop_values();"
+    return f"{c_function(INIT)}(); if (!tt_unwinding) {{ {run} }}{freed}"
 
 
 def main_function(prog: Program, bodies: list[Body], libraries: Libraries) -> list[str]:
@@ -81,7 +83,7 @@ def main_function(prog: Program, bodies: list[Body], libraries: Libraries) -> li
     derived = {c.callee.name for c in calls_of(bodies) if isinstance(c.callee, DerivedFn)}
     first = [call for name, call in libraries.main_calls.items() if name in derived]
     main = MAIN.replace("PARAMETERS", "int argc, char **argv" if first else "void")
-    return [main.replace("RUN", "\n    ".join([*first, run_main(prog)]))]
+    return [main.replace("RUN", "\n    ".join([*first, run_main(prog, libraries)]))]
 
 
 def module_values(init: Body | None) -> list[str]:
@@ -193,7 +195,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     helpers += [
         *(opt_functions(t, is_boxed(t, boxed)) for t in opts),
         *map(key_functions, found.records),
-        *map(tuple_functions, tuples),
+        *(tuple_functions(t, prog.class_names) for t in tuples),
         *map(order_functions, [*lists, *tuples]),
         *map(box_functions, found.fns),
     ]

@@ -11,6 +11,11 @@
 #ifndef TT_OS_ERROR_KIND
 #define TT_OS_ERROR_KIND TT_RUNTIME_ERROR
 #endif
+#ifndef TT_CONTEXT_COPY
+#define TT_CONTEXT_COPY() NULL
+#define TT_CONTEXT_SWAP(context) (context)
+#define TT_CONTEXT_DROP(context) ((void)(context))
+#endif
 #define TT_POOL_SIZE 4
 #define TT_NATIVE_EVENTS 128
 #define TT_MAX_WAIT_NS ((int64_t)86400 * 1000000000)
@@ -44,6 +49,7 @@ struct tt_task {
     struct tt_deadline *deadlines;
     tt_task *wait_next, *wait_prev;
     tt_task *live_next, *live_prev;
+    void *context;
     tt_exception error;
 };
 
@@ -213,6 +219,7 @@ static void tt_live_remove(tt_task *task) {
 static void tt_task_spawn(tt_task *task) {
     *task = (tt_task){
         .poll = task->poll, .drop = task->drop, .frame = task->frame, .cooperative = task->cooperative};
+    task->context = TT_CONTEXT_COPY();
     tt_live_add(task);
     if (!tt_closing) tt_ready_push(task);
 }

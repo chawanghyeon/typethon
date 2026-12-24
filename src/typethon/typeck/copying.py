@@ -8,28 +8,37 @@ from typethon.middle.special import uncopied
 from typethon.middle.types import (
     JSONV,
     STR,
+    ClassT,
     DictT,
+    DynT,
     ListT,
     Mode,
+    OptT,
     SetT,
     Type,
+    UnionT,
+    components,
     copy_call,
     is_copy,
     shared_items,
+    shares,
     show,
 )
 from typethon.syntax.astutil import source_text
 from typethon.syntax.expressions import takes_slice
 from typethon.typeck.any_conversions import freeze
 from typethon.typeck.arguments import typed_arguments
+from typethon.typeck.lineage import lineage
 from typethon.typeck.method_calls import operator_call, rewrite_as
 from typethon.typeck.state import FnCtxt
 
+COPIES = ("copy", "deepcopy")
 
-def deepcopy(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
+
+def copied(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
     if not cx.copy_module:
         raise error_at(f, Code.MISSING_IMPORT, f"`copy.{f.attr}` is used without `import copy`", import_fix("copy"))
-    if f.attr != "deepcopy":
+    if f.attr not in COPIES:
         raise error_at(
             f,
             Code.UNRESOLVED_IMPORT,
@@ -37,13 +46,30 @@ def deepcopy(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
             Fix("use `copy.deepcopy`", Applicability.UNSAFE, (replaced(f, "copy.deepcopy"),)),
         )
     freeze_slices(cx, e.args)
-    (t,) = typed_arguments(cx, e, [(None, Mode.READ)], "`copy.deepcopy`")
+    (t,) = typed_arguments(cx, e, [(None, Mode.READ)], f"`copy.{f.attr}`")
     require_owned_copy(cx, e, e, e.args[0], t)
     require_copied_whole(cx, e, t)
+    if f.attr == "copy":
+        require_unshared(e, t, shallow_items(cx, t))
     if t == JSONV:
         return rewrite_as(cx, e, Rewrite(operator_call(cx, e, "own_copy", [e.args[0]], t)[0]))
     cx.calls[e] = Intrinsic.DEEPCOPY
     return t
+
+
+def shallow_items(cx: FnCtxt, t: Type) -> list[Type]:
+    if isinstance(t, OptT | UnionT):
+        return [item for part in components(t) for item in shallow_items(cx, part)]
+    if not isinstance(t, ClassT | DynT) or t.name not in cx.classes:
+        return shared_items(t)
+    kinds = [t.name] if isinstance(t, ClassT) else [name for name in cx.classes if t.name in lineage(cx, name)]
+    return [field for name in kinds for field in cx.classes[name].fields.values() if shares(field)]
+
+
+def require_unshared(e: ast.Call, t: Type, shared: list[Type]) -> None:
+    if shared or t == JSONV:
+        fix = copy_fix(e, f"copy.deepcopy({source_text(e.args[0])})")
+        raise error_at(e, Code.SHARED_REFERENCE, f"`copy.copy` copies only the outer {show(t)} in CPython", fix)
 
 
 def freeze_slices(cx: FnCtxt, values: Iterable[ast.expr]) -> None:

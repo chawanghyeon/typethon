@@ -28,7 +28,7 @@ from typethon.syntax.expressions import named
 from typethon.typeck.arguments import no_keywords, typed_arguments
 from typethon.typeck.awaits import async_iter_call, task_call
 from typethon.typeck.byte_methods import bytes_method, bytes_static
-from typethon.typeck.copying import check_shallow_copy, deepcopy, require_owned_copy
+from typethon.typeck.copying import check_shallow_copy, copied, require_owned_copy
 from typethon.typeck.distinct import distinct_method, distinct_of
 from typethon.typeck.enum_calls import enum_method
 from typethon.typeck.exception_values import native_method
@@ -239,7 +239,7 @@ def builtin_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Typ
 
 
 MODULE_CALLS: dict[str, Callable[[FnCtxt, ast.Call, ast.Attribute], Type]] = {
-    "copy": deepcopy,
+    "copy": copied,
     "bytes": bytes_static,
     "int": int_static,
     "float": float_static,

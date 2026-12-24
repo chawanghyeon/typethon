@@ -53,7 +53,7 @@ from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import operator_call, rewrite_as, taking
 from typethon.typeck.narrowing import any_held, narrow, path_key
 from typethon.typeck.never_returns import recover
-from typethon.typeck.places import is_variable_place, require_value
+from typethon.typeck.places import is_variable_place, reads_of, require_value
 from typethon.typeck.shown import one_equality, plain_class
 from typethon.typeck.state import FnCtxt
 
@@ -337,6 +337,8 @@ def membership(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
         left = cx.enter.coerce(cx, e.left, left, item, Mode.READ)
     elif item is not None:
         left = held_value(cx, e.left, left, item)
+    if isinstance(left, OptT) and contains(right, left.inner):
+        return tested_first(cx, e, negate)
     if not contains(right, left):
         raise error_at(
             e,
@@ -346,6 +348,17 @@ def membership(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
             f"got {show(left)} in {show(right)}",
         )
     return BOOL
+
+
+def tested_first(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
+    first, again = reads_of(cx, e.left, 2)
+    absent, none = ast.Is() if negate else ast.IsNot(), placed(ast.Constant(None), e.left)
+    test = placed(ast.Compare(first, [absent], [none]), e)
+    found = placed(ast.Compare(again, e.ops, e.comparators), e)
+    call = placed(ast.BoolOp(ast.Or() if negate else ast.And(), [test, found]), e)
+    write_as(call, e)
+    cx.enter.expr(cx, call, None, Mode.READ)
+    return rewrite_as(cx, e, Rewrite(call))
 
 
 def any_equal(cx: FnCtxt, e: ast.Compare, view: ast.Call, method: ast.Attribute) -> ast.Call:

@@ -5,7 +5,7 @@ from typing import TypeGuard
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.lowering.unpacking import ItemRewriter, JoinedLoops, Reads
-from typethon.middle.format_spec import wrap_field
+from typethon.middle.format_spec import written_repr
 from typethon.middle.program import Taken, Taking, taken_from
 from typethon.syntax.astutil import placed, source_text, write_as
 from typethon.syntax.calls import called_name, is_method, starred
@@ -127,10 +127,7 @@ class IterableRewriter(ItemRewriter):
 
     def visit_FormattedValue(self, node: ast.FormattedValue) -> ast.FormattedValue:
         self.generic_visit(node)
-        if node.conversion == ord("r"):
-            call = ast.Call(func=loaded("repr", node.value), args=[node.value], keywords=[])
-            wrap_field(node, placed(call, node.value))
-            node.conversion = -1
+        written_repr(node)
         return node
 
     def fromkeys(self, node: ast.Call, value: ast.expr) -> ast.DictComp:

@@ -2,7 +2,7 @@ import hashlib
 
 
 def main() -> None:
-    print(hashlib.blake2b(b"abc").hexdigest())
+    print(hashlib.sha3_256(b"abc").hexdigest())
 
 
 if __name__ == "__main__":

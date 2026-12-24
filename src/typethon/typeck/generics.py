@@ -117,7 +117,7 @@ def binding_turn(cx: FnCtxt, patterns: dict[str, ast.expr], a: ast.expr, p: Para
     pattern = patterns.get(p.name)
     if pattern is None:
         return 0
-    if p.kind in PACKS:
+    if p.kind in PACKS or (isinstance(a, ast.List) and not a.elts):
         return 2
     if not waits(cx, a, pattern):
         return 0
@@ -138,7 +138,7 @@ def binding_argument(cx: FnCtxt, call: GenericCall, a: ast.expr, p: Param) -> Ty
         return packed_argument(cx, call, a, p)
     if waits(cx, a, pattern):
         return function_argument(cx, a, p, pattern, call.bound)
-    got = call.got[p.name] if p.name in call.got else pattern_argument(cx, a, pattern, p)
+    got = call.got[p.name] if p.name in call.got else pattern_argument(cx, a, pattern, p, call.bound)
     unify(cx, pattern, got, call.bound, a)
     return got
 
@@ -192,7 +192,7 @@ def sibling_chosen(
     pattern = generic.patterns.get(params[0].name) if params else None
     if not any(siblings.values()) or pattern is None or isinstance(given[0], FunctionValue):
         return generic, None
-    got[params[0].name] = first = pattern_argument(cx, given[0], pattern, params[0])
+    got[params[0].name] = first = pattern_argument(cx, given[0], pattern, params[0], {})
     variant = siblings[MAPPING] if isinstance(first, DictT) else None
     if of_same_class(cx, generic, first):
         variant = siblings[SAME_CLASS]
@@ -211,14 +211,21 @@ def of_same_class(cx: FnCtxt, generic: Func, got: Type) -> bool:
     return got.name == generic.owner or (made is not None and template_of(cx, got) == made)
 
 
-def pattern_argument(cx: FnCtxt, a: ast.expr, pattern: ast.expr, p: Param) -> Type:
+def pattern_argument(cx: FnCtxt, a: ast.expr, pattern: ast.expr, p: Param, bound: dict[str, Type]) -> Type:
     if given_none(cx, a):
         return NONE
-    got = lent_argument(cx, a, None, p)
+    got = lent_argument(cx, a, listed(cx, a, pattern, bound), p)
     if isinstance(a, ast.Tuple) and abstract_name(pattern) in ABSTRACT and isinstance(got, TupleT):
         if got.elems and len(set(got.elems)) == 1:
             return lent_argument(cx, a, VarTupleT(got.elems[0]), p)
     return got
+
+
+def listed(cx: FnCtxt, a: ast.expr, pattern: ast.expr, bound: dict[str, Type]) -> Type | None:
+    ann = unquoted(pattern)
+    if not isinstance(a, ast.List) or abstract_name(pattern) not in ABSTRACT or unbound(cx, ann, bound):
+        return None
+    return ListT(substituted(cx, subscripts(ann)[0], bound, a)) if isinstance(ann, ast.Subscript) else None
 
 
 def lent_argument(cx: FnCtxt, a: ast.expr, t: Type | None, p: Param) -> Type:

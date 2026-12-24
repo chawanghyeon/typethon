@@ -22,14 +22,14 @@ error[name-conflict]: typethon reads `decimal.Decimal` by the name `Decimal`, wh
 error[name-conflict]: typethon reads `dataclasses.field` by the name `field`, which this program gives to something else here
   --> module_name_conflict.py:19:11
    |
-19 |     print(dataclasses.field(), field, decimal.getcontext())
+19 |     print(dataclasses.field(), field, decimal.DefaultContext)
    |           ^^^^^^^^^^^^^^^^^
    = help: rename the program's own `field`
 
-error[unresolved-import]: typethon has no `decimal.getcontext`; `decimal` provides `Decimal`, `DecimalException`, `DivisionByZero`, `InvalidOperation`, `Overflow`, `ROUND_05UP`, `ROUND_CEILING`, `ROUND_DOWN`, `ROUND_FLOOR`, `ROUND_HALF_DOWN`, `ROUND_HALF_EVEN`, `ROUND_HALF_UP`, `ROUND_UP`
+error[unresolved-import]: typethon has no `decimal.DefaultContext`; `decimal` provides `Context`, `Decimal`, `DecimalException`, `DivisionByZero`, `InvalidOperation`, `MAX_PREC`, `Overflow`, `ROUND_05UP`, `ROUND_CEILING`, `ROUND_DOWN`, `ROUND_FLOOR`, `ROUND_HALF_DOWN`, `ROUND_HALF_EVEN`, `ROUND_HALF_UP`, `ROUND_UP`, `getcontext`, `localcontext`, `setcontext`
   --> module_name_conflict.py:19:39
    |
-19 |     print(dataclasses.field(), field, decimal.getcontext())
-   |                                       ^^^^^^^^^^^^^^^^^^
+19 |     print(dataclasses.field(), field, decimal.DefaultContext)
+   |                                       ^^^^^^^^^^^^^^^^^^^^^^
 
 5 errors

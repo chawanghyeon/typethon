@@ -386,13 +386,15 @@ def generic_Union(cx: FnCtxt, node: ast.Subscript) -> Type:
 
 def resolved_union(cx: FnCtxt, node: ast.expr, parts: list[ast.expr]) -> Type:
     nones = sum(map(is_none, parts))
+    given = 0
     members: list[Type] = []
     for part in parts:
         t = NONE if is_none(part) else resolve(cx, part)
+        given += isinstance(t, OptT) and isinstance(part, ast.Name) and part.id in cx.type_args
         nones += isinstance(t, OptT)
         t = t.inner if isinstance(t, OptT) else t
         members += t.declared() if isinstance(t, UnionT) else [] if t == NONE else [t]
-    if nones > 1:
+    if nones - given > 1:
         raise error_at(node, Code.INVALID_TYPE_FORM, "`None` appears twice in this type")
     return union_type(cx, node, merged_literals(members), nones > 0)
 

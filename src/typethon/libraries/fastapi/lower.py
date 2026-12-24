@@ -710,12 +710,14 @@ def entry_source(program: WebProgram) -> str:
     return "\n".join([*lines, *caught_lines(program, [("Exception", outer)], "    ")]) + "\n"
 
 
+def read_around(node: ast.AST) -> set[str]:
+    if isinstance(node, ast.ClassDef):
+        return set[str]().union(*map(read_around, [*node.decorator_list, *node.bases, *node.body]))
+    return loaded_names(node) - ({node.name, *bound_names(node)} if isinstance(node, Function) else set())
+
+
 def referenced(body: list[ast.stmt]) -> set[str]:
-    names: set[str] = set()
-    for stmt in body:
-        found = loaded_names(stmt)
-        names |= found - ({stmt.name, *bound_names(stmt)} if isinstance(stmt, Function) else set())
-    return names
+    return set[str]().union(*map(read_around, body))
 
 
 def replaced_functions(program: WebProgram) -> set[str]:

@@ -111,7 +111,7 @@ def opening(tree: ast.Module) -> list[ast.stmt]:
     return list(takewhile(lambda s: not reads_name(s), tree.body))
 
 
-def file_top(tree: ast.Module, text: str) -> FileTop:
+def file_top(tree: ast.Module, text: str, path: str = "", module: str = SCRIPT) -> FileTop:
     first = opening(tree)
     found = [i for s in first for i in imported_by(s) if i.absolute]
     names = tuple((i.module, i.name, i.local) for i in found if not i.whole)
@@ -121,7 +121,7 @@ def file_top(tree: ast.Module, text: str) -> FileTop:
         for s in first
         if isinstance(s, ast.ImportFrom) and s.module and not s.level and (end := s.names[-1]).name != "*"
     )
-    return FileTop(import_line(tree), names, modules, text, lists)
+    return FileTop(import_line(tree), names, modules, text, lists, path, module)
 
 
 def tagged(tree: ast.Module, file: int) -> None:
@@ -289,7 +289,7 @@ class Loader:
 
     def track(self, unit: Unit) -> None:
         tagged(unit.tree, unit.file)
-        self.errors.tops[unit.file] = file_top(unit.tree, unit.text)
+        self.errors.tops[unit.file] = file_top(unit.tree, unit.text, os.path.abspath(unit.label), unit.key)
 
     def unit_of(self, key: str, node: ast.AST) -> Unit:
         unit = self.units.get(key)
@@ -618,7 +618,8 @@ def in_project(module: str | None) -> bool:
 
 
 def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading) -> Joined:
-    reading.errors.tops[-1] = file_top(tree, source)
+    path, module = ("", SCRIPT) if origin is None else (os.path.abspath(origin.path), origin.name)
+    reading.errors.tops[-1] = file_top(tree, source, path, module)
     loader = None if origin is None else Loader(origin, reading)
     decide(tree, reading.libraries, in_project if loader is None else loader.is_project)
     if loader is None or not loader.joins(tree):

@@ -13,10 +13,13 @@ from typethon.validate.class_shape import is_none
 
 
 def variant(cx: FnCtxt, e: ast.Call, callee: Func) -> Func:
-    for other in cx.libraries.variants.get(callee.name, ()):
-        if other.name in cx.funcs and picked(cx, e, other):
+    owner, _, method = callee.name.rpartition(".")
+    template, _, arguments = owner.partition("[")
+    for other in cx.libraries.variants.get(f"{template}.{method}" if arguments else callee.name, ()):
+        name = f"{owner}.{other.name.rpartition('.')[2]}" if arguments else other.name
+        if name in cx.funcs and picked(cx, e, other):
             e.args = [] if other.picked is Picked.NOTHING else e.args
-            return cx.funcs[other.name]
+            return cx.funcs[name]
     return callee
 
 

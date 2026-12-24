@@ -1,0 +1,15 @@
+error[shared-reference]: `copy.copy` copies only the outer list[list[int]] in CPython
+  --> copy_shallow_shares.py:12:13
+   |
+12 |     again = copy.copy(rows)
+   |             ^^^^^^^^^^^^^^^
+   = help: use `copy.deepcopy(rows)` (unsafe fix)
+
+error[shared-reference]: `copy.copy` copies only the outer Cart in CPython
+  --> copy_shallow_shares.py:15:13
+   |
+15 |     other = copy.copy(cart)
+   |             ^^^^^^^^^^^^^^^
+   = help: use `copy.deepcopy(cart)` (unsafe fix)
+
+2 errors

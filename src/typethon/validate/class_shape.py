@@ -22,6 +22,7 @@ from typethon.syntax.annotation_parts import generic_name, generic_params, named
 from typethon.syntax.astutil import is_coroutine, placed, source_text, tree_text
 from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import is_none, named, string_literal
+from typethon.syntax.flow import may_fall_off
 from typethon.syntax.names import stored_attributes
 from typethon.syntax.new_nodes import loaded
 from typethon.syntax.scopes import own_parameters
@@ -698,6 +699,14 @@ def tests_class(e: ast.AST, param: str, cls: str) -> bool:
     return named(e.args[0], (param,)) and named(e.args[1], (cls,))
 
 
+def guarded_first(cls: str, param: str, body: list[ast.stmt]) -> bool:
+    first = body[0]
+    if not isinstance(first, ast.If) or first.orelse or not tests_class(first.test, param, cls):
+        return False
+    body[:] = [*first.body, *(body[1:] if may_fall_off(first.body) else [])]
+    return True
+
+
 def compare_own_class(cls: str, node: ast.FunctionDef) -> None:
     params = node.args.args
     if node.name != "__eq__" or len(params) != 2 or not named(params[1].annotation, ("object",)):
@@ -712,7 +721,7 @@ def compare_own_class(cls: str, node: ast.FunctionDef) -> None:
             rest = first.value.values[1:]
             first.value = rest[0] if len(rest) == 1 else placed(ast.BoolOp(ast.And(), rest), first.value)
             guards = True
-    if not guards:
+    if not guards and not guarded_first(cls, param, node.body):
         raise error_at(
             node,
             Code.INVALID_CLASS_DEFINITION,

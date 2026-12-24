@@ -2,7 +2,17 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, Fix, error_at, help_only
-from typethon.libraries.sqlite3.prelude import CONNECT, CONNECTION, CURSOR, ERRORS, IMPORTS, NAMES, PRELUDE, SCOPE
+from typethon.libraries.sqlite3.prelude import (
+    CLASSES,
+    CONNECT,
+    CONNECTION,
+    CURSOR,
+    IMPORTS,
+    NAMES,
+    PRELUDE,
+    SCOPE,
+    WARNING,
+)
 from typethon.middle.natives import built
 from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import placed
@@ -19,8 +29,8 @@ from typethon.syntax.statements import after_imports, assigned_target
 from typethon.syntax.walk import Transformer, walk
 
 MODULE = "sqlite3"
-RENAMED = {"connect": CONNECT, "Connection": CONNECTION, "Cursor": CURSOR, **{name: name for name in ERRORS}}
-SUPPORTED = "connect, Connection, Cursor, " + ", ".join(ERRORS)
+RENAMED = {"connect": CONNECT, "Connection": CONNECTION, "Cursor": CURSOR, **CLASSES}
+SUPPORTED = "connect, Connection, Cursor, " + ", ".join(CLASSES)
 ROW = "`sqlite3.Row` is not supported: columns have no type until a row is read as a typed tuple"
 ROW_FIX = help_only("read `rows: list[tuple[int, str]] = cur.fetchall()`")
 CONNECTING = "a connection in a `with` is bound to a name, alone"
@@ -147,6 +157,7 @@ def collect_sqlite(tree: ast.Module, errors: Diagnostics, executable: bool) -> N
     if not found:
         return
     without_sqlite(tree)
+    errors.shown[WARNING] = f"{MODULE}.Warning"
     Rewriter(errors).visit(tree)
     Scopes(errors, tree).visit(tree)
     errors.settle(tree)

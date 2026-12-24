@@ -1,7 +1,0 @@
-error[unresolved-import]: typethon has no `decimal.getcontext`; `decimal` provides `Decimal`, `DecimalException`, `DivisionByZero`, `InvalidOperation`, `Overflow`, `ROUND_05UP`, `ROUND_CEILING`, `ROUND_DOWN`, `ROUND_FLOOR`, `ROUND_HALF_DOWN`, `ROUND_HALF_EVEN`, `ROUND_HALF_UP`, `ROUND_UP`
- --> decimal_getcontext.py:1:1
-  |
-1 | from decimal import Decimal, getcontext
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-1 error

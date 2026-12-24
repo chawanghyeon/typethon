@@ -166,7 +166,7 @@ def stages(joined: Joined, errors: Diagnostics, executable: bool) -> Program:
     prog.kept = dict(given.kept)
     prog.serves = serving
     prog.stored = stores.found
-    classes = {*prog.classes, *prog.exceptions}
+    classes = {*prog.classes, *prog.exceptions, *prog.records}
     shown = {name: text.rpartition(".")[2] for name, text in errors.shown.items() if name in classes}
     prog.class_names = shown
     prog.renames = joined.renames

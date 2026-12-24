@@ -1,8 +1,17 @@
 #define TT_BN_BASE 1000000000u
 #define TT_BN_INLINE 24
-#define TT_DEC_PREC 28
 #define TT_DEC_EMAX 999999
-#define TT_DEC_ETINY (-1000026)
+#define TT_DEC_PREC (tt_dec_now->prec)
+#define TT_DEC_MODE (tt_dec_now->mode)
+#define TT_DEC_ETINY (1 - TT_DEC_EMAX - TT_DEC_PREC)
+
+typedef struct {
+    int64_t refs, prec;
+    int mode;
+} tt_dec_setting;
+
+static tt_dec_setting tt_dec_first = {2, 28, 0};
+static tt_dec_setting *tt_dec_now = &tt_dec_first;
 
 typedef struct {
     uint32_t *d;
@@ -127,6 +136,7 @@ static void tt_bn_mul(tt_bn *r, const tt_bn *a, const tt_bn *b) {
 
 static void tt_bn_shl(tt_bn *b, int64_t k) {
     if (b->n == 0 || k <= 0) return;
+    if (k > INT32_MAX) tt_out_of_memory();
     int32_t limbs = (int32_t)(k / 9);
     tt_bn_reserve(b, b->n + limbs + 1);
     if (limbs) {
@@ -381,7 +391,7 @@ static void tt_dw_cut(tt_dw *w, int64_t drop, int mode) {
     if (tt_dec_bump(mode, w->sign, rest, tt_bn_last_digit(&w->c))) tt_bn_mul_add(&w->c, 1, 1);
 }
 
-static bool tt_dw_round(tt_dw *w, int64_t prec) {
+static bool tt_dw_round(tt_dw *w, int64_t prec, int mode) {
     int64_t tiny = 1 - TT_DEC_EMAX - prec, top = TT_DEC_EMAX + 1 - prec;
     if (w->kind != TT_DEC_FINITE) return true;
     if (w->c.n == 0) {
@@ -392,7 +402,7 @@ static bool tt_dw_round(tt_dw *w, int64_t prec) {
     if (exp_min > top) return false;
     if (exp_min < tiny) exp_min = tiny;
     if (w->exp >= exp_min) return true;
-    tt_dw_cut(w, exp_min - w->exp, TT_DEC_HALF_EVEN);
+    tt_dw_cut(w, exp_min - w->exp, mode);
     w->exp = exp_min;
     if (tt_bn_digits(&w->c) > prec) {
         tt_bn_chop(&w->c, 1);
@@ -402,7 +412,7 @@ static bool tt_dw_round(tt_dw *w, int64_t prec) {
 }
 
 static bool tt_dw_fix(tt_dw *w, int line) {
-    bool ok = tt_dw_round(w, TT_DEC_PREC);
+    bool ok = tt_dw_round(w, TT_DEC_PREC, TT_DEC_MODE);
     if (!ok) tt_dec_overflow(line);
     return ok;
 }
@@ -484,7 +494,7 @@ static tt_Decimal tt_dec_addsub(const tt_Decimal *a, const tt_Decimal *b, bool n
     y.sign = bsign;
     int64_t exp = x.exp < y.exp ? x.exp : y.exp;
     if (x.c.n == 0 && y.c.n == 0) {
-        x.sign = x.sign && y.sign;
+        x.sign = TT_DEC_MODE == TT_DEC_FLOOR ? x.sign || y.sign : x.sign && y.sign;
         x.exp = exp;
     } else if (x.c.n == 0 || y.c.n == 0) {
         tt_dw *keep = x.c.n ? &x : &y;
@@ -502,7 +512,7 @@ static tt_Decimal tt_dec_addsub(const tt_Decimal *a, const tt_Decimal *b, bool n
             tt_bn_add(&x.c, &y.c);
         } else if (c == 0) {
             x.c.n = 0;
-            x.sign = 0;
+            x.sign = TT_DEC_MODE == TT_DEC_FLOOR;
         } else if (c > 0) {
             tt_bn_sub(&x.c, &y.c);
         } else {
@@ -716,11 +726,11 @@ static tt_Decimal tt_dec_mod(const tt_Decimal *a, const tt_Decimal *b, int line)
 
 static tt_Decimal tt_dec_signed(const tt_Decimal *a, int sign, int line) {
     tt_Decimal r = {0};
-    if (a->kind && tt_nan(a, &r, line)) return r;
+    if (tt_nan(a, &r, line)) return r;
     tt_dw w;
     tt_dw_init(&w);
     tt_dw_load(&w, a);
-    w.sign = w.kind == TT_DEC_FINITE && w.c.n == 0 ? 0 : sign;
+    w.sign = w.kind == TT_DEC_FINITE && w.c.n == 0 && TT_DEC_MODE != TT_DEC_FLOOR ? 0 : sign;
     return tt_dec_finish(&w, line);
 }
 
@@ -788,7 +798,7 @@ static tt_Decimal tt_dec_normalize(const tt_Decimal *a, int line) {
     return tt_dw_take(&w);
 }
 
-static tt_Decimal tt_dec_integral(const tt_Decimal *a, int line) {
+static tt_Decimal tt_dec_integral(const tt_Decimal *a, int mode, int line) {
     tt_Decimal r = {0};
     if (a->kind) {
         if (tt_nan(a, &r, line)) return r;
@@ -797,7 +807,7 @@ static tt_Decimal tt_dec_integral(const tt_Decimal *a, int line) {
     tt_dw w;
     tt_dw_init(&w);
     tt_dw_load(&w, a);
-    if (w.exp < 0) tt_dw_rescale(&w, 0, TT_DEC_HALF_EVEN);
+    if (w.exp < 0) tt_dw_rescale(&w, 0, mode);
     return tt_dw_take(&w);
 }
 
@@ -813,7 +823,7 @@ static int64_t tt_dec_adjusted(const tt_Decimal *a) {
 
 static bool tt_dw_step(tt_dw *p, const tt_dw *by, int64_t prec) {
     tt_dw_mul(p, by);
-    return tt_dw_round(p, prec);
+    return tt_dw_round(p, prec, TT_DEC_HALF_EVEN);
 }
 
 static bool tt_dw_power(tt_dw *p, const tt_dw *base, uint64_t m, int64_t prec) {
@@ -845,7 +855,7 @@ static tt_Decimal tt_dec_pow(const tt_Decimal *a, int64_t n, int line) {
     if (n < 0) {
         tt_bn_set(&p.c, 1);
         tt_dw_div(&p, &base, prec);
-        ok = tt_dw_round(&p, prec);
+        ok = tt_dw_round(&p, prec, TT_DEC_HALF_EVEN);
         tt_bn_assign(&base.c, &p.c);
         base.exp = p.exp;
     } else {
@@ -858,4 +868,81 @@ static tt_Decimal tt_dec_pow(const tt_Decimal *a, int64_t n, int line) {
     tt_dw_free(&p);
     tt_dec_overflow(line);
     return r;
+}
+
+static bool tt_bn_root(tt_bn *n, const tt_bn *c, int64_t digits) {
+    tt_bn q, rem;
+    tt_bn_init(&q);
+    tt_bn_init(&rem);
+    tt_bn_set(n, 1);
+    tt_bn_shl(n, digits);
+    for (tt_bn_divmod(&q, &rem, c, n); tt_bn_cmp(n, &q) > 0; tt_bn_divmod(&q, &rem, c, n)) {
+        tt_bn_add(n, &q);
+        tt_bn_div_small(n, 2);
+    }
+    bool exact = rem.n == 0 && tt_bn_cmp(n, &q) == 0;
+    tt_bn_free(&q);
+    tt_bn_free(&rem);
+    return exact;
+}
+
+static void tt_dw_sqrt(tt_dw *w, int64_t prec) {
+    int odd = w->exp & 1;
+    int64_t exp = (w->exp - odd) / 2, digits = tt_bn_digits(&w->c);
+    int64_t shift = prec - (odd ? digits / 2 + 1 : (digits + 1) / 2);
+    bool whole = true;
+    if (odd) tt_bn_mul_add(&w->c, 10, 0);
+    if (shift >= 0) tt_bn_shl(&w->c, 2 * shift);
+    else whole = tt_bn_chop(&w->c, -2 * shift) == 0;
+    tt_bn n;
+    tt_bn_init(&n);
+    bool exact = tt_bn_root(&n, &w->c, prec) && whole;
+    if (!exact && tt_bn_last_digit(&n) % 5 == 0) tt_bn_mul_add(&n, 1, 1);
+    if (exact && shift >= 0) tt_bn_chop(&n, shift);
+    if (exact && shift < 0) tt_bn_shl(&n, -shift);
+    tt_bn_assign(&w->c, &n);
+    tt_bn_free(&n);
+    w->exp = exact ? exp : exp - shift;
+}
+
+static tt_Decimal tt_dec_sqrt(const tt_Decimal *a, int line) {
+    tt_Decimal r = {0};
+    if (a->kind && tt_nan(a, &r, line)) return r;
+    if (a->sign && !tt_dec_is_zero(a)) {
+        tt_dec_invalid(line);
+        return r;
+    }
+    if (a->kind) return *a;
+    tt_dw w;
+    tt_dw_init(&w);
+    tt_dw_load(&w, a);
+    if (w.c.n == 0) w.exp = (w.exp - (w.exp & 1)) / 2;
+    else tt_dw_sqrt(&w, TT_DEC_PREC + 1);
+    tt_dw_round(&w, TT_DEC_PREC, TT_DEC_HALF_EVEN);
+    return tt_dw_take(&w);
+}
+
+static const char *const tt_dec_modes[8] = {
+    "ROUND_HALF_EVEN", "ROUND_HALF_UP", "ROUND_HALF_DOWN", "ROUND_DOWN",
+    "ROUND_UP",        "ROUND_CEILING", "ROUND_FLOOR",     "ROUND_05UP",
+};
+
+static int tt_dec_code(const tt_str *name, int line) {
+    for (int i = 0; i < 8; i++)
+        if (name->len == (int64_t)strlen(tt_dec_modes[i]) && !memcmp(name->ptr, tt_dec_modes[i], (size_t)name->len)) return i;
+    tt_raise(TT_TYPE_ERROR,
+             "valid values for rounding are:\n  [ROUND_CEILING, ROUND_FLOOR, ROUND_UP, ROUND_DOWN,\n"
+             "   ROUND_HALF_UP, ROUND_HALF_DOWN, ROUND_HALF_EVEN,\n   ROUND_05UP]",
+             line);
+    return -1;
+}
+
+static tt_Decimal tt_dec_quantize_by(const tt_Decimal *a, const tt_Decimal *q, const tt_str *rounding, int line) {
+    int mode = tt_dec_code(rounding, line);
+    return mode < 0 ? (tt_Decimal){0} : tt_dec_quantize(a, q, mode, line);
+}
+
+static tt_Decimal tt_dec_integral_by(const tt_Decimal *a, const tt_str *rounding, int line) {
+    int mode = tt_dec_code(rounding, line);
+    return mode < 0 ? (tt_Decimal){0} : tt_dec_integral(a, mode, line);
 }

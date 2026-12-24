@@ -10,7 +10,7 @@ from typethon.syntax.astutil import placed
 from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import impure
 from typethon.syntax.names import read_names
-from typethon.syntax.new_nodes import assigning, loaded, store_name
+from typethon.syntax.new_nodes import assigning, conjunction, loaded, store_name
 from typethon.syntax.scopes import bound_in
 from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import Transformer, copied, walk
@@ -29,12 +29,6 @@ class Matched:
     node: ast.Match
     subject: ast.expr | None
     otherwise: ast.If | None = None
-
-
-def conjunction(tests: list[ast.expr], node: ast.AST) -> ast.expr:
-    if not tests:
-        return placed(ast.Constant(True), node)
-    return tests[0] if len(tests) == 1 else placed(ast.BoolOp(ast.And(), tests), node)
 
 
 def element(at: Callable[[], ast.expr], index: int, node: ast.AST) -> ast.expr:

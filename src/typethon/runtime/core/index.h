@@ -29,7 +29,8 @@ static void tt_check_offset(tt_str *s, int64_t index, int64_t b) { (void)s, (voi
 #endif
 
 static int64_t tt_str_offset(tt_str *s, int64_t count, int64_t index) {
-    if (count == s->len) return index;
+    if (count == s->len || index == 0) return index;
+    if (index == count) return s->len;
     int64_t from = 0, b = 0;
     if (count - index < index) {
         from = count;

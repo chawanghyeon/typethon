@@ -16,7 +16,7 @@ class P:
 
 def main() -> None:
     field = 1
-    print(dataclasses.field(), field, decimal.getcontext())
+    print(dataclasses.field(), field, decimal.DefaultContext)
 
 
 if __name__ == "__main__":

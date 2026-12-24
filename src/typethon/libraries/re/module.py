@@ -13,12 +13,12 @@ from typethon.libraries.re.patterns import (
     Registry,
     fail,
 )
-from typethon.libraries.re.prelude import LAST, findall_source
+from typethon.libraries.re.prelude import LAST, bytes_source, findall_source
 from typethon.libraries.re.regex_compile import compile_template
 from typethon.libraries.re.run_time import RunTime, owned_iterator, plain_functions
 from typethon.middle.natives import built
 from typethon.syntax.astutil import anchor_of, placed
-from typethon.syntax.expressions import takes_slice
+from typethon.syntax.expressions import named, takes_slice
 from typethon.syntax.import_forms import unfold_imports, whole_names
 from typethon.syntax.new_nodes import called, constant_list
 from typethon.syntax.statements import after_imports, replaced_in
@@ -27,8 +27,8 @@ from typethon.validate.class_shape import constant
 
 CLASSES = {"Pattern": "RePattern", "Match": "ReMatch", "error": "ReError", "PatternError": "ReError"}
 MODES = {"match": 0, "fullmatch": 1, "search": 2}
-STANDS_IN = "RePattern"
-SHOWN = {"RePattern": "re.Pattern", "ReMatch": "re.Match"}
+OF_BYTES = {"Pattern": "ReBytesPattern", "Match": "ReBytesMatch"}
+SHOWN = {found[kind]: f"re.{kind}" for kind in OF_BYTES for found in (CLASSES, OF_BYTES)}
 
 
 def without_import(stmt: ast.stmt) -> tuple[ast.stmt | None, bool]:
@@ -45,7 +45,8 @@ class Rewriter(MatchCalls):
     def __init__(self, tree: ast.Module, errors: Diagnostics, registry: Registry) -> None:
         super().__init__(tree, errors, registry)
         self.rows = rows_in_turn(tree, self.turns)
-        self.widths: set[int] = set()
+        self.widths: set[tuple[int, bool]] = set()
+        self.bytes_named = False
         self.run_time = RunTime(plain_functions(tree))
 
     def static_statement(self, stmt: ast.stmt) -> bool:
@@ -53,9 +54,13 @@ class Rewriter(MatchCalls):
         known = None if found is None else self.frames[0].known.get(found[0])
         return known is not None and known.pid is not None
 
+    def of(self, pid: int, name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
+        return called(f"$reb_{name}" if self.registry.of_bytes(pid) else f"$re_{name}", args, at)
+
     def pattern_object(self, pid: int, at: ast.AST) -> ast.Call:
-        self.run_time.objects = True
-        return called(STANDS_IN, [self.number(pid, at)], at)
+        of_bytes = self.registry.of_bytes(pid)
+        self.run_time.objects = self.run_time.objects or not of_bytes
+        return called((OF_BYTES if of_bytes else CLASSES)["Pattern"], [self.number(pid, at)], at)
 
     def given(self, args: dict[str, ast.expr], key: str, default: int, at: ast.AST) -> ast.expr:
         return self.expression(args[key]) if key in args else self.number(default, at)
@@ -71,37 +76,41 @@ class Rewriter(MatchCalls):
     def make_match(self, node: ast.Call, pid: int, args: dict[str, ast.expr]) -> ast.expr:
         assert isinstance(node.func, ast.Attribute)
         mode = self.number(MODES[node.func.attr], node)
-        return called("$re_first", [*self.positioned(node, pid, args), mode], node)
+        return self.of(pid, "first", [*self.positioned(node, pid, args), mode], node)
 
     make_search = make_fullmatch = make_match
 
     def make_finditer(self, node: ast.Call, pid: int, args: dict[str, ast.expr]) -> ast.expr:
-        return called("$re_iter", self.positioned(node, pid, args), node)
+        return self.of(pid, "iter", self.positioned(node, pid, args), node)
 
     def make_findall(self, node: ast.Call, pid: int, args: dict[str, ast.expr]) -> ast.expr:
         groups = self.registry.found[pid].groups
         if groups < 2:
-            return called("$re_findall1", [*self.positioned(node, pid, args), self.number(groups, node)], node)
+            return self.of(pid, "findall1", [*self.positioned(node, pid, args), self.number(groups, node)], node)
         if node in self.rows:
-            return called("$re_findalln", self.positioned(node, pid, args), node)
-        self.widths.add(groups)
-        return called(f"$re_findall{groups}", self.positioned(node, pid, args), node)
+            return self.of(pid, "findalln", self.positioned(node, pid, args), node)
+        self.widths.add((groups, self.registry.of_bytes(pid)))
+        return self.of(pid, f"findall{groups}", self.positioned(node, pid, args), node)
 
     def make_split(self, node: ast.Call, pid: int, args: dict[str, ast.expr]) -> ast.expr:
-        name = "$re_split_all" if self.registry.groups(frozenset({pid})).all_certain else "$re_splitg"
+        name = "split_all" if self.registry.groups(frozenset({pid})).all_certain else "splitg"
         parts = [self.number(pid, node), self.expression(args["string"]), self.given(args, "maxsplit", 0, node)]
-        return called(name, parts, node)
+        return self.of(pid, name, parts, node)
 
     def make_subn(self, node: ast.Call, pid: int, args: dict[str, ast.expr]) -> ast.expr:
         repl, string = args["repl"], self.expression(args["string"])
         count = self.given(args, "count", 0, node)
         text = self.text_of(repl)
+        of_bytes = self.registry.of_bytes(pid)
         if text is None:
-            self.run_time.replaces(repl)
-            return called("$re_subn_f", [self.number(pid, node), self.expression(repl), string, count], node)
+            if not of_bytes:
+                self.run_time.replaces(repl)
+            return self.of(pid, "subn_f", [self.number(pid, node), self.expression(repl), string, count], node)
+        if isinstance(text, bytes) != of_bytes:
+            raise fail(Code.INVALID_ARGUMENT_TYPE, repl, "a pattern and its replacement are both `str` or both `bytes`")
         literals, groups = compile_template(text, self.registry.found[pid], repl)
         parts = [constant_list(literals, repl), constant_list(groups, repl)]
-        return called("$re_subn_t", [self.number(pid, node), string, *parts, count], node)
+        return self.of(pid, "subn_t", [self.number(pid, node), string, *parts, count], node)
 
     def make_sub(self, node: ast.Call, pid: int, args: dict[str, ast.expr]) -> ast.expr:
         both = self.make_subn(node, pid, args)
@@ -168,10 +177,21 @@ class Rewriter(MatchCalls):
             raise fail(Code.UNSUPPORTED_SYNTAX, node, f"`re.{name}` is not available, or is not called here")
         return placed(ast.Constant(flags), node)
 
+    def class_named(self, node: ast.Attribute, of_bytes: bool) -> ast.expr:
+        if not of_bytes:
+            return self.module_attribute(node)
+        self.bytes_named = True
+        return placed(ast.Name(OF_BYTES[node.attr], ast.Load()), node)
+
+    def source(self) -> str:
+        read = self.bytes_named or any(map(self.registry.of_bytes, range(len(self.registry.found))))
+        rows = "".join(findall_source(count, of_bytes) for count, of_bytes in sorted(self.widths))
+        return self.run_time.source() + (bytes_source() if read else "") + rows
+
     def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
         value = node.value
         if isinstance(value, ast.Attribute) and self.is_re(value.value) and value.attr in ("Pattern", "Match"):
-            return self.module_attribute(value)
+            return self.class_named(value, named(node.slice, ("bytes",)))
         groups = self.groups_known(value) if isinstance(node.ctx, ast.Load) else None
         if groups is not None and not takes_slice(node):
             return self.group_item(value, node.slice, groups, node)
@@ -233,9 +253,8 @@ def lower_re(tree: ast.Module, errors: Diagnostics) -> Compiled | None:
     for stmt in tree.body:
         if not rewriter.static_statement(stmt):
             kept += replaced_in([stmt], rewriter)
-    rows = "".join(map(findall_source, sorted(rewriter.widths)))
     at = after_imports(kept)
-    kept[at:at] = built(rewriter.run_time.source() + rows, anchor_of(kept))
+    kept[at:at] = built(rewriter.source(), anchor_of(kept))
     tree.body = kept
     errors.settle_after(known, tree)
     return Compiled(tuple(registry.found))

@@ -145,8 +145,34 @@ def is_shown_by(node: ast.AST) -> bool:
     return isinstance(node, ast.FunctionDef) and node.name in SHOWN_BY
 
 
+def stands_alone(cls: ast.ClassDef, tree: ast.Module) -> bool:
+    return not cls.bases and not any(isinstance(n, ast.ClassDef) and named_in(n.bases, cls.name) for n in tree.body)
+
+
+def named_in(bases: list[ast.expr], name: str) -> bool:
+    return any(isinstance(n, ast.Name) and n.id == name for base in bases for n in walk(base))
+
+
+def own_fields(node: ast.AST, part: ast.AST, tree: ast.Module) -> set[ast.Attribute]:
+    if not (isinstance(node, ast.ClassDef) and isinstance(part, ast.FunctionDef) and part.args.args):
+        return set()
+    if not stands_alone(node, tree):
+        return set()
+    receiver, methods = part.args.args[0].arg, {m.name for m in methods_of([node])}
+    found = [n for n in walk(part) if isinstance(n, ast.Attribute) and named(n.value, (receiver,))]
+    return {n for n in found if n.attr not in methods}
+
+
+def attributes_run(node: ast.AST, tree: ast.Module, shown: bool) -> set[str]:
+    out: set[str] = set()
+    for part in run_by(node, shown):
+        kept = own_fields(node, part, tree)
+        out |= {n.attr for n in walk(part) if isinstance(n, ast.Attribute) and n not in kept}
+    return out
+
+
 def callees(node: ast.AST, tree: ast.Module, shown: bool) -> list[ast.AST]:
-    attributes = {name for part in run_by(node, shown) for name in attributes_in(part)}
+    attributes = attributes_run(node, tree, shown)
     defined = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef | ast.ClassDef)}
     methods = methods_of([n for n in defined.values() if isinstance(n, ast.ClassDef)])
     named = {n.id for part in run_by(node, shown) for n in set(names_within(part)) - names_held(node)}

@@ -53,7 +53,6 @@ class Module:
     new_types: dict[str, ast.Call] = field(default_factory=dict)
     markers: Markers = field(default_factory=Markers)
     async_entry: bool = False
-    handles: dict[str, str] = field(default_factory=dict)
     libraries: Libraries = field(default_factory=Libraries)
     shared: Shared = field(default_factory=dict)
     makers: dict[str, str] = field(default_factory=dict)
@@ -85,7 +84,7 @@ class Module:
         self.funcs = [node for node in self.funcs if node in left or node.name == INIT]
         self.exceptions = [node for node in self.exceptions if node in left]
         self.exports = None if "__all__" in lost else self.exports
-        forget_names((self.constants, self.values, self.handles, self.aliases, self.new_types), lost)
+        forget_names((self.constants, self.values, self.aliases, self.new_types), lost)
         forget_names((self.enums, self.records, self.type_vars, self.generic_classes, self.thrown.bases), lost)
         forget_names((self.markers.abstract, self.markers.implements), lost)
         for init in [func for func in self.funcs if func.name == INIT]:

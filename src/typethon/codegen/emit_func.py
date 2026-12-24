@@ -525,7 +525,8 @@ class FuncEmitter:
         if name is None:
             return f"tt_reraise({args[0]});"
         code = self.exception_code(name)
-        if types and isinstance(types[0], ClassT | DynT) and not class_number(types[0]):
+        keyed = bool(types) and isinstance(types[0], ClassT) and (class_number(types[0]) or types[0].rules.key != "")
+        if types and isinstance(types[0], ClassT | DynT) and not keyed:
             return f"tt_throw_{mangle(types[0])}({args[0]}, {line});"
         if not args:
             return f'tt_raise({code}, "{name}", {line}); tt_raised.key = TT_NO_ARGS;'

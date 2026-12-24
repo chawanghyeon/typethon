@@ -183,19 +183,22 @@ static int64_t tt_str_count_in(tt_str *s, tt_str *sub, int64_t start, int64_t en
     return tt_str_window(s, start, end, &w, &first) ? tt_str_count(&w, sub) : 0;
 }
 
-static tt_str tt_str_replace(tt_str *s, tt_str *old, tt_str *repl) {
+static tt_str tt_str_replace_first(tt_str *s, tt_str *old, tt_str *repl, int64_t most, int line) {
+    (void)line;
     int64_t n = tt_str_count(s, old);
+    if (most >= 0 && most < n) n = most;
     tt_str r = tt_str_alloc(tt_size(s->len, n, repl->len - old->len), s->chars + n * (repl->chars - old->chars));
     tt_needle nd = tt_needle_of(old);
-    int64_t at = 0, from = 0, search = 0, k;
-    while ((k = tt_needle_find(&nd, s, search)) >= 0) {
+    int64_t at = 0, from = 0, search = 0;
+    for (; n > 0; n--) {
+        int64_t k = tt_needle_find(&nd, s, search);
         at = tt_put(r.ptr, at, s->ptr + from, k - from);
         at = tt_put(r.ptr, at, repl->ptr, repl->len);
-        from = k + old->len;
-        if (old->len) search = from;
-        else if (k == s->len) break;
-        else search = k + tt_utf8_width((unsigned char)s->ptr[k]);
+        from = search = k + old->len;
+        if (!old->len) search += k == s->len || s->len == s->chars ? 1 : tt_utf8_width((unsigned char)s->ptr[k]);
     }
     tt_put(r.ptr, at, s->ptr + from, s->len - from);
     return r;
 }
+
+static tt_str tt_str_replace(tt_str *s, tt_str *old, tt_str *repl) { return tt_str_replace_first(s, old, repl, -1, 0); }

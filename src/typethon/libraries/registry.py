@@ -1,31 +1,42 @@
 from typethon.libraries.anyio.library import LIBRARY as ANYIO
 from typethon.libraries.argparse.library import LIBRARY as ARGPARSE
+from typethon.libraries.ast.library import LIBRARY as AST
 from typethon.libraries.asyncio.library import ASYNCIO
+from typethon.libraries.atexit.library import LIBRARY as ATEXIT
 from typethon.libraries.auth.library import LIBRARIES as DIGESTS
 from typethon.libraries.auth.library import LIBRARY as AUTH
+from typethon.libraries.binascii.library import LIBRARY as BINASCII
 from typethon.libraries.bisect.library import LIBRARY as BISECT
+from typethon.libraries.codecs.library import LIBRARY as CODECS
 from typethon.libraries.collections.library import LIBRARY as COLLECTIONS
 from typethon.libraries.configparser.library import LIBRARY as CONFIGPARSER
 from typethon.libraries.contextlib.library import LIBRARY as CONTEXTLIB
+from typethon.libraries.contextvars.library import LIBRARY as CONTEXTVARS
 from typethon.libraries.csv.library import LIBRARY as CSV
 from typethon.libraries.dataclasses.library import LIBRARY as DATACLASSES
 from typethon.libraries.datetime.library import DATETIME, ZONES
 from typethon.libraries.decimal.library import LIBRARY as DECIMAL
+from typethon.libraries.difflib.library import LIBRARY as DIFFLIB
+from typethon.libraries.errno.library import LIBRARY as ERRNO
 from typethon.libraries.fastapi.library import LIBRARY as FASTAPI
 from typethon.libraries.filesystem.library import LIBRARY as FILESYSTEM
 from typethon.libraries.fractions.library import LIBRARY as FRACTIONS
 from typethon.libraries.functools.library import LIBRARY as FUNCTOOLS
 from typethon.libraries.gzip.library import LIBRARY as GZIP
 from typethon.libraries.heapq.library import LIBRARY as HEAPQ
+from typethon.libraries.html.library import HTML, HTML_PARSER
 from typethon.libraries.http.library import LIBRARY as HTTP
 from typethon.libraries.io.library import LIBRARY as IO
+from typethon.libraries.ipaddress.library import LIBRARY as IPADDRESS
 from typethon.libraries.itertools.library import LIBRARY as ITERTOOLS
 from typethon.libraries.json.library import LIBRARY as JSON
 from typethon.libraries.logging.library import LIBRARY as LOGGING
 from typethon.libraries.math.library import LIBRARY as MATH
+from typethon.libraries.mimetypes.library import LIBRARY as MIMETYPES
 from typethon.libraries.operator.library import LIBRARY as OPERATOR
 from typethon.libraries.os.library import LIBRARY as OS
 from typethon.libraries.pathlib.library import LIBRARY as PATHLIB
+from typethon.libraries.pprint.library import LIBRARY as PPRINT
 from typethon.libraries.pydantic.library import LIBRARY as PYDANTIC
 from typethon.libraries.pydantic_settings.library import LIBRARY as PYDANTIC_SETTINGS
 from typethon.libraries.random.library import LIBRARY as RANDOM
@@ -36,10 +47,14 @@ from typethon.libraries.sqlmodel.library import LIBRARY as SQLMODEL
 from typethon.libraries.struct.library import LIBRARY as STRUCT
 from typethon.libraries.subprocess.library import LIBRARY as SUBPROCESS
 from typethon.libraries.sys.library import LIBRARY as SYS
+from typethon.libraries.tempfile.library import LIBRARY as TEMPFILE
 from typethon.libraries.time.library import LIBRARY as TIME
 from typethon.libraries.tomllib.library import LIBRARY as TOMLLIB
+from typethon.libraries.unicodedata.library import LIBRARY as UNICODEDATA
 from typethon.libraries.urllib_parse.library import LIBRARY as URLLIB_PARSE
 from typethon.libraries.uuid.library import LIBRARY as UUID
+from typethon.libraries.warnings.library import LIBRARY as WARNINGS
+from typethon.libraries.zipfile.library import LIBRARY as ZIPFILE
 from typethon.middle.library import Libraries, Library, defined_in
 
 
@@ -70,6 +85,7 @@ LIBRARIES = Libraries(
         RE,
         SIGNAL,
         OS,
+        ERRNO,
         SYS,
         TIME,
         LOGGING,
@@ -87,13 +103,29 @@ LIBRARIES = Libraries(
         *source_only("textwrap"),
         CSV,
         PATHLIB,
-        *source_only("tempfile", "shutil", "calendar", "fnmatch", "glob", "getpass", "platform", "zlib", "stat"),
+        TEMPFILE,
+        *source_only("shutil", "calendar", "fnmatch", "glob", "getpass", "platform", "zlib", "stat"),
+        *source_only("shlex"),
+        HTML,
+        HTML_PARSER,
         GZIP,
+        ZIPFILE,
+        BINASCII,
+        CODECS,
         SUBPROCESS,
         TOMLLIB,
+        AST,
         CONFIGPARSER,
         URLLIB_PARSE,
+        MIMETYPES,
+        IPADDRESS,
+        UNICODEDATA,
+        ATEXIT,
+        CONTEXTVARS,
+        WARNINGS,
         STRUCT,
+        DIFFLIB,
+        PPRINT,
         ANYIO,
         CONTEXTLIB,
     )

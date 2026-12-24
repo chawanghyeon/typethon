@@ -7,13 +7,11 @@ static void tt_rx_record(const tt_rx *m, tt_L_int *out) {
 
 static int64_t tt_rx_clamp(int64_t at, int64_t n) { return at < 0 ? 0 : at > n ? n : at; }
 
-static tt_L_int tt_rx_scan_with(
-    const tt_rx_prog *p, tt_str *s, int64_t pos, int64_t endpos, int64_t mode, int64_t limit, int line
+static tt_L_int tt_rx_scan_read(
+    tt_rx m, const tt_rx_prog *p, int64_t pos, int64_t endpos, int64_t mode, int64_t limit, int line
 ) {
     tt_L_int out = tt_new_L_int(0);
     int64_t found = 0;
-    tt_rx m = {0};
-    tt_rx_read(&m, s->ptr, s->len, s->chars);
     int64_t end = tt_rx_clamp(endpos, m.n), from = tt_rx_clamp(pos, m.n);
     int status = 0;
     bool must = false, repeating = mode == 3;
@@ -36,8 +34,24 @@ static tt_L_int tt_rx_scan_with(
     return out;
 }
 
+static tt_L_int tt_rx_scan_with(
+    const tt_rx_prog *p, tt_str *s, int64_t pos, int64_t endpos, int64_t mode, int64_t limit, int line
+) {
+    tt_rx m = {0};
+    tt_rx_read(&m, s->ptr, s->len, s->chars);
+    return tt_rx_scan_read(m, p, pos, endpos, mode, limit, line);
+}
+
 static tt_L_int tt_rx_scan(int64_t id, tt_str *s, int64_t pos, int64_t endpos, int64_t mode, int64_t limit, int line) {
     return tt_rx_scan_with(tt_rx_progs + id, s, pos, endpos, mode, limit, line);
+}
+
+static tt_L_int tt_rx_scan_bytes(
+    int64_t id, tt_bytes *s, int64_t pos, int64_t endpos, int64_t mode, int64_t limit, int line
+) {
+    tt_rx m = {0};
+    tt_rx_read_bytes(&m, (const unsigned char *)s->ptr, s->len);
+    return tt_rx_scan_read(m, tt_rx_progs + id, pos, endpos, mode, limit, line);
 }
 
 static int64_t tt_rx_info(int64_t id, int64_t what, int line) {
@@ -50,6 +64,11 @@ static tt_str tt_rx_text(int64_t id, int64_t what, int64_t k, int line) {
     const tt_rx_prog *p = tt_rx_progs + id;
     if (what == 0) return tt_str_new(p->pattern, p->pattern_len);
     return tt_str_new(p->names[k], (int64_t)strlen(p->names[k]));
+}
+
+static tt_bytes tt_rx_bytes(int64_t id, int line) {
+    (void)line;
+    return tt_bytes_new(tt_rx_progs[id].pattern, tt_rx_progs[id].pattern_len);
 }
 
 static int64_t tt_rx_group(int64_t id, tt_str *name, int line) {

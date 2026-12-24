@@ -1,0 +1,7 @@
+error[unresolved-import]: typethon has no `decimal.Inexact`; `decimal` provides `Context`, `Decimal`, `DecimalException`, `DivisionByZero`, `InvalidOperation`, `MAX_PREC`, `Overflow`, `ROUND_05UP`, `ROUND_CEILING`, `ROUND_DOWN`, `ROUND_FLOOR`, `ROUND_HALF_DOWN`, `ROUND_HALF_EVEN`, `ROUND_HALF_UP`, `ROUND_UP`, `getcontext`, `localcontext`, `setcontext`
+ --> decimal_signals.py:1:1
+  |
+1 | from decimal import Decimal, Inexact
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

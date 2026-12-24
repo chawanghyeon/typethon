@@ -3,13 +3,13 @@ import re
 import sys
 import warnings
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from importlib import import_module
 from math import prod
 from types import ModuleType
-from typing import Protocol, cast
+from typing import AnyStr, Protocol, cast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at
@@ -87,7 +87,7 @@ TEMPLATE_ERRORS = (re.error, IndexError, ValueError)
 class Regex:
     code: tuple[int, ...]
     unicode: bool
-    pattern: str = ""
+    pattern: str | bytes = ""
     flags: int = 0
     groups: int = 0
     names: tuple[str, ...] = ("",)
@@ -169,7 +169,7 @@ def combined(flags: int, added: int, removed: int) -> int:
 
 
 class Emitter:
-    def __init__(self, node: ast.AST, pattern: str, rust: bool, linear: bool = False) -> None:
+    def __init__(self, node: ast.AST, pattern: str | bytes, rust: bool, linear: bool = False) -> None:
         self.node = node
         self.pattern = pattern
         self.rust = rust
@@ -434,7 +434,7 @@ class Emitter:
         self.code[jump + 1] = len(self.code)
 
 
-def parse_pattern(pattern: str, node: ast.AST, flags: int) -> Body:
+def parse_pattern(pattern: str | bytes, node: ast.AST, flags: int) -> Body:
     if flags & ~FLAG_BITS:
         raise error_at(node, Code.INVALID_CONSTANT, f"the flags of the pattern {pattern!r} are not supported")
     try:
@@ -446,6 +446,10 @@ def parse_pattern(pattern: str, node: ast.AST, flags: int) -> Body:
         raise error_at(
             node, Code.INVALID_CONSTANT, f"the pattern {pattern!r} is not a regular expression: {e}"
         ) from None
+
+
+def reading_flags(pattern: str | bytes, flags: int) -> int:
+    return flags | ASCII if isinstance(pattern, bytes) else flags
 
 
 def finished(emitter: Emitter, groups: int) -> tuple[int, ...]:
@@ -460,18 +464,18 @@ def linear_code(parsed: Body, first: Emitter) -> tuple[int, ...]:
     if first.rust or first.tied:
         return ()
     emitter = Emitter(first.node, first.pattern, False, linear=True)
-    emitter.items(parsed, parsed.state.flags)
+    emitter.items(parsed, reading_flags(first.pattern, parsed.state.flags))
     fits = 0 < emitter.states <= MAX_STATES and emitter.size() <= MAX_WORDS
     return finished(emitter, parsed.state.groups) if fits else ()
 
 
-def compile_regex(pattern: str, node: ast.AST, flags: int = 0, rust: bool = True) -> Regex:
+def compile_regex(pattern: str | bytes, node: ast.AST, flags: int = 0, rust: bool = True) -> Regex:
     parsed = parse_pattern(pattern, node, flags)
     state = parsed.state
     emitter = Emitter(node, pattern, rust)
     if rust and state.flags & ~UNICODE:
         raise emitter.unsupported("flags")
-    emitter.items(parsed, state.flags)
+    emitter.items(parsed, reading_flags(pattern, state.flags))
     names = [""] * state.groups
     for name, index in state.groupdict.items():
         names[index] = name
@@ -479,24 +483,24 @@ def compile_regex(pattern: str, node: ast.AST, flags: int = 0, rust: bool = True
     return Regex(code, emitter.unicode, pattern, state.flags, state.groups - 1, tuple(names), linear)
 
 
-def template_parts(parsed: object) -> tuple[list[str], list[int]]:
-    literals: list[str] = []
+def template_parts(parsed: object, empty: AnyStr) -> tuple[list[AnyStr], list[int]]:
+    literals: list[AnyStr] = []
     groups: list[int] = []
-    current = ""
+    current = empty
     if isinstance(parsed, tuple):
         slots, texts = parsed
         for at, text in enumerate(texts):
             if text is None:
                 literals.append(current)
-                current = ""
+                current = empty
                 groups.append(dict(slots)[at])
             else:
                 current += text
     else:
-        for part in cast(list[str | int], parsed):
+        for part in cast(list[AnyStr | int], parsed):
             if isinstance(part, int):
                 literals.append(current)
-                current = ""
+                current = empty
                 groups.append(part)
             else:
                 current += part
@@ -504,10 +508,11 @@ def template_parts(parsed: object) -> tuple[list[str], list[int]]:
     return literals, groups
 
 
-def compile_template(template: str, regex: Regex, node: ast.AST) -> tuple[list[str], list[int]]:
+def compile_template(template: str | bytes, regex: Regex, node: ast.AST) -> tuple[Sequence[str | bytes], list[int]]:
     compiled = re.compile(regex.pattern, regex.flags)
     try:
-        return template_parts(PARSER.parse_template(template, compiled))
+        parsed = PARSER.parse_template(template, compiled)
+        return template_parts(parsed, "") if isinstance(template, str) else template_parts(parsed, b"")
     except TEMPLATE_ERRORS as e:
         raise error_at(
             node, Code.INVALID_CONSTANT, f"the replacement {template!r} does not fit the pattern {regex.pattern!r}: {e}"

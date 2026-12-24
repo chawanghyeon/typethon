@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `stacklevel` is 1 or 2, written out
+  --> library_warnings_limits.py:13:5
+   |
+13 |     warnings.warn("old", stacklevel=3)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: leave it out for the line of the call, or write 2 for the line that called the function
+
+1 error

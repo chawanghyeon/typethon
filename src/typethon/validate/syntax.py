@@ -4,11 +4,11 @@ from collections.abc import Callable
 from functools import partial
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, Diagnostics, already_named, error_at, import_fix, inside_library
-from typethon.middle.library import Handle, Libraries
+from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, import_fix, inside_library
+from typethon.middle.library import Libraries
 from typethon.syntax.astutil import placed, stands_for
 from typethon.syntax.declarations import defines
-from typethon.syntax.expressions import access_path, dotted_name
+from typethon.syntax.expressions import access_path
 from typethon.syntax.imports import imported_by
 from typethon.syntax.scopes import Comprehension, global_names
 from typethon.syntax.statements import is_docstring, stores_part
@@ -253,8 +253,6 @@ def top_level(node: ast.stmt, module: Module, position: int) -> None:
         validate_type_var(node, named[0], module)
     elif declares_exports(node) and named is not None:
         module.exports = export_names(node, named[1].value, module.exports)
-    elif named is not None and (handle := handle_of(named[1].value, module.libraries)) is not None:
-        declare_handle(node, *named, handle, module)
     elif named is not None and (builds_value(named[1].value, module) or named[0] in module.rebound):
         declare_value(node, named[0], named[1], module.constants, module.values)
         module.setup.append((position, module.values[named[0]]))
@@ -286,28 +284,9 @@ def top_level_statement(node: ast.stmt, module: Module, position: int) -> None:
         module.setup.append((position, node))
 
 
-def handle_of(value: ast.expr, libraries: Libraries) -> Handle | None:
-    path = dotted_name(value.func) if isinstance(value, ast.Call) else None
-    return None if path is None else libraries.handles.get(path)
-
-
 def missing_module(node: ast.AST, path: str) -> CompileError:
     root = path.partition(".")[0]
     return error_at(node, Code.MISSING_IMPORT, f"`{path}` is used without `import {root}`", import_fix(root))
-
-
-def declare_handle(node: ast.stmt, name: str, value: Constant, handle: Handle, module: Module) -> None:
-    call = value.value
-    assert isinstance(call, ast.Call)
-    path = str(dotted_name(call.func))
-    if path.partition(".")[0] not in module.imported:
-        raise missing_module(call.func, path)
-    if name in module.constants or name in module.values or name in module.handles or name in module.definitions():
-        raise already_named(node, name, handle.kind)
-    if value.annotation is not None and dotted_name(value.annotation) != handle.annotation:
-        message = f"a {handle.kind} is annotated `{handle.annotation}` or not at all"
-        raise error_at(value.annotation, Code.INVALID_CONSTANT, message)
-    module.handles[name] = handle.read(call, module.executable)
 
 
 def settle_exports(tree: ast.Module, module: Module, gone: set[str]) -> None:

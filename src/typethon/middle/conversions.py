@@ -11,13 +11,17 @@ from typethon.middle.types import (
     INT,
     NUMBERS,
     STR,
+    FrozenSetT,
     ListT,
     OpaqueT,
     Prim,
     TupleT,
     Type,
+    VarTupleT,
     class_number,
     extreme_item,
+    hashable,
+    is_copy,
     printable,
 )
 
@@ -119,10 +123,17 @@ PAIRED = {key[0].value for key in CONVERSIONS if len(key) == 3}
 EXTREMES = (Intrinsic.MIN, Intrinsic.MAX)
 
 
+def hashed_whole(t: Type) -> bool:
+    return t in (STR, BYTES) or (isinstance(t, TupleT | VarTupleT | FrozenSetT) and hashable(t))
+
+
 def conversion(target: object, t: Type, *others: Type) -> Conversion | None:
     by_order = class_number(t) or (isinstance(t, TupleT) and extreme_item(t))
     if by_order and isinstance(target, Intrinsic) and target in EXTREMES and others == (t,):
         return Conversion(t, f"tt_{target.value}_{{name}}({{0}}, {{1}})")
+    if target is Intrinsic.HASH and hashed_whole(t):
+        whole = "tt_pyhash_{held}(&{0})" if is_copy(t) else "tt_pyhash_{held}({0})"
+        return Conversion(INT, "(int64_t)tt_hash_{held}({0})" if t in (STR, BYTES) else whole)
     if not isinstance(t, OpaqueT):
         return CONVERSIONS.get((target, t, *others)) if isinstance(target, Intrinsic) else None
     step = t.rules.conversion(target.value, others) if isinstance(target, Intrinsic) else None

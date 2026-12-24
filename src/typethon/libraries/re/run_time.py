@@ -1,7 +1,7 @@
 import ast
 from dataclasses import dataclass, field
 
-from typethon.libraries.re.prelude import ERROR, IMPORTS, PATTERN, PRELUDE
+from typethon.libraries.re.prelude import ERROR, IMPORTS, matching_source, pattern_source
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import named
 from typethon.syntax.names import rebound_name
@@ -375,8 +375,9 @@ class RunTime:
 
     def source(self) -> str:
         if not (self.compiled or self.texts or (self.objects and self.methods)):
-            return IMPORTS + ERROR + PRELUDE + PATTERN
-        return IMPORTS + LOOSE_ERROR + PRELUDE + LOOSE_PATTERN + (COMPILED if self.compiled else "")
+            return IMPORTS + ERROR + matching_source() + pattern_source()
+        loose = LOOSE_ERROR + matching_source() + LOOSE_PATTERN
+        return IMPORTS + loose + (COMPILED if self.compiled else "")
 
     def call(self, node: ast.Call, name: str, given: dict[str, ast.expr]) -> ast.expr:
         self.compiled = True

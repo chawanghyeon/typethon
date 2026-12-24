@@ -114,7 +114,7 @@ REJECTED = {
     "orjson": OWN_JSON,
     "ujson": OWN_JSON,
 }
-CORE_MODULES = {"copy": frozenset(("deepcopy",))}
+CORE_MODULES = {"copy": frozenset(("copy", "deepcopy"))}
 
 
 DEPRECATED_ALIASES = {"Dict": "dict", "List": "list", "Set": "set", "Tuple": "tuple"}

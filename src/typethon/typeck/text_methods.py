@@ -5,7 +5,7 @@ from collections.abc import Callable
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.conversions import STR_CASES, STR_PREDICATES
-from typethon.middle.program import Gather, Intrinsic
+from typethon.middle.program import Extern, Gather, Intrinsic
 from typethon.middle.types import BOOL, BYTES, INT, STR, ListT, Mode, TupleT, Type, VarTupleT, show
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import sole_argument
@@ -123,6 +123,11 @@ def is_maketrans(e: ast.Call) -> bool:
     return isinstance(e.func, ast.Attribute) and e.func.attr == "maketrans" and named(e.func.value, ("str",))
 
 
+def replaced_first(cx: FnCtxt, e: ast.Call, text: Type) -> Type:
+    cx.calls[e] = Extern("tt_str_replace_first")
+    return read_args(cx, e, "replace", ([text, text, INT], text))
+
+
 def str_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type:
     receive(cx, f.value, recv, Mode.READ)
     if name in STR_HANDLERS:
@@ -134,7 +139,8 @@ def str_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: Type)
     if name in STR_RANGED:
         return text_ranged(cx, e, name, STR)
     if name in STR_SIGNATURES:
-        return read_args(cx, e, name, STR_SIGNATURES[name])
+        first = name == "replace" and len(e.args) > 2
+        return replaced_first(cx, e, STR) if first else read_args(cx, e, name, STR_SIGNATURES[name])
     return text_optional(cx, e, name, STR)
 
 

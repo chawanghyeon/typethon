@@ -65,7 +65,7 @@ def whole_path(key: str) -> str:
 
 def read_by(f: ast.expr) -> tuple[str, ...]:
     if isinstance(f, ast.Attribute):
-        return WHOLE if f.attr == "deepcopy" else ()
+        return WHOLE if f.attr in ("copy", "deepcopy") else ()
     if not isinstance(f, ast.Name):
         return ()
     return WHOLE if f.id.startswith(PREFIX) else READS.get(f.id, ())

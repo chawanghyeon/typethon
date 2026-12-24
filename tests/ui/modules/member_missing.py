@@ -1,9 +1,9 @@
 import os
-from time import monotonic, tzset
+from time import clock_gettime, monotonic
 
 
 def main() -> None:
-    tzset()
+    clock_gettime(0)
     print(monotonic(), os.getlogin, os.cpu_affinity())
 
 

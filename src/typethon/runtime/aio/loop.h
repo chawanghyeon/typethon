@@ -3,14 +3,20 @@ static int tt_quits;
 static void (*tt_signal_turn)(void), (*tt_signal_close)(void), (*tt_wire_close_all)(void);
 static void (*tt_child_turn)(void), (*tt_child_close_all)(void);
 
+static void tt_task_swap_context(tt_task *task) { task->context = TT_CONTEXT_SWAP(task->context); }
+
 static void tt_task_drop(tt_task *task) {
     if (!task->drop) return;
     tt_task *outer = tt_current;
+    tt_task_swap_context(task);
     tt_current = task;
     tt_suspended kept = tt_close_begin();
     task->drop(task->frame);
     tt_close_end(kept);
     tt_current = outer;
+    tt_task_swap_context(task);
+    TT_CONTEXT_DROP(task->context);
+    task->context = NULL;
 }
 
 static void tt_loop_quit(tt_exception *e) {
@@ -165,15 +171,19 @@ static void tt_task_step(tt_task *task) {
         return;
     }
     tt_task *outer = tt_current;
+    tt_task_swap_context(task);
     tt_current = task;
     task->started = true;
     task->state = TT_TASK_WAITING;
     bool done = task->poll(task->frame, task);
     tt_current = outer;
+    tt_task_swap_context(task);
     if (!done) {
         if (tt_cancel_taken(task)) tt_task_interrupt(task);
         return;
     }
+    TT_CONTEXT_DROP(task->context);
+    task->context = NULL;
     tt_task_unjoin(task);
     if (task->state == TT_TASK_READY) tt_ready_discard(task, 1);
     bool cancelled = tt_ended_cancelled() || (task->cancelling && !tt_unwinding);

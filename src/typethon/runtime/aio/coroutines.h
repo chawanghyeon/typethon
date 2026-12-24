@@ -48,6 +48,7 @@ static void tt_handle_free(tt_handle *h) {
     tt_handle_count--;
     if (h->task.failed) tt_task_release(&h->task);
     h->drop(h->frame);
+    TT_CONTEXT_DROP(h->task.context);
     tt_free(h);
 }
 

@@ -50,6 +50,11 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 "{tests,examples,bench}/**/*.py" = ["PLW0602", "PLW0603"]
 "src/typethon/libraries/*/definitions.py" = ["F821", "PLW1641", "UP028"]
 "src/typethon/libraries/subprocess/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
+"tests/run/modules/library_warnings.py" = ["B028"]
+"src/typethon/libraries/difflib/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
+"src/typethon/libraries/pprint/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
+"src/typethon/libraries/tempfile/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
+"src/typethon/libraries/zipfile/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
 "tests/run/classes/computed_class_values.py" = ["RUF012", "UP031"]
 "tests/run/classes/iter_method.py" = ["UP028"]
 "tests/run/functions/empty_defaults.py" = ["B006", "UP028"]
@@ -80,7 +85,7 @@ testpaths = ["tests"]
 addopts = "--dist worksteal"
 
 [tool.ty.src]
-exclude = ["tests/ui", "tests/web", "tests/run/projects", "src/typethon/libraries/*/definitions.py"]
+exclude = ["tests/ui", "tests/web", "tests/run/projects", "src/typethon/libraries/*/definitions.py", "src/typethon/libraries/*/*/definitions.py"]
 
 [tool.importlinter]
 root_package = "typethon"
@@ -191,6 +196,80 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "typethon.libraries.ast has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.ast"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.atexit has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.atexit"]
+layers = [
+    "library",
+    "forms",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.binascii has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.binascii"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.codecs has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.codecs"]
+layers = [
+    "library",
+    "forms",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.contextvars has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.contextvars"]
+layers = [
+    "library",
+    "forms",
+    "values",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.difflib has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.difflib"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.errno has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.errno"]
+layers = [
+    "library",
+    "forms",
+]
+
+[[tool.importlinter.contracts]]
 name = "typethon.libraries.fastapi has no import cycle"
 type = "layers"
 exhaustive = true
@@ -250,6 +329,48 @@ layers = [
     "order",
     "links",
     "flat_models",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.html has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.html"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.ipaddress has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.ipaddress"]
+layers = [
+    "library",
+    "definitions",
+    "words",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.mimetypes has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.mimetypes"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.pprint has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.pprint"]
+layers = [
+    "library",
+    "nodes",
+    "definitions",
 ]
 
 [[tool.importlinter.contracts]]
@@ -351,7 +472,9 @@ exhaustive = true
 containers = ["typethon.libraries.logging"]
 layers = [
     "library",
+    "forms",
     "loggers",
+    "definitions",
 ]
 
 [[tool.importlinter.contracts]]
@@ -421,7 +544,40 @@ exhaustive = true
 containers = ["typethon.libraries.decimal"]
 layers = [
     "library",
+    "contexts",
     "type",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.tempfile has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.tempfile"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.time has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.time"]
+layers = [
+    "library",
+    "forms",
+    "source",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.unicodedata has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.unicodedata"]
+layers = [
+    "library",
+    "tables",
+    "definitions",
 ]
 
 [[tool.importlinter.contracts]]
@@ -561,15 +717,26 @@ layers = [
     "registry",
     "anyio",
     "argparse",
+    "ast",
     "asyncio",
+    "atexit",
+    "binascii",
     "bisect",
+    "codecs",
     "collections",
     "configparser",
     "contextlib",
+    "contextvars",
     "csv",
     "datetime",
+    "difflib",
+    "errno",
     "fastapi",
     "auth",
+    "html",
+    "ipaddress",
+    "mimetypes",
+    "pprint",
     "pydantic_settings",
     "pydantic",
     "fractions",
@@ -595,11 +762,15 @@ layers = [
     "struct",
     "subprocess",
     "sys",
+    "tempfile",
     "time",
     "tomllib",
+    "unicodedata",
     "urllib_parse",
     "decimal",
     "uuid",
+    "warnings",
+    "zipfile",
     "entries",
 ]
 
@@ -727,6 +898,7 @@ exhaustive = true
 containers = ["typethon.libraries.itertools"]
 layers = [
     "library",
+    "iterators",
     "definitions",
 ]
 
@@ -876,6 +1048,30 @@ layers = [
     "source",
     "query",
     "tables",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.warnings has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.warnings"]
+layers = [
+    "library",
+    "forms",
+    "callers",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.zipfile has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.zipfile"]
+layers = [
+    "library",
+    "forms",
+    "definitions",
+    "parts",
 ]
 
 [[tool.importlinter.contracts]]

@@ -473,6 +473,33 @@ static int64_t tt_fs_write_bytes(tt_str *path, tt_bytes *data, int line) {
     return data->len;
 }
 
+static int64_t tt_fs_fd_create(tt_str *path, int line) {
+    return tt_fs_open(path, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0600, line);
+}
+
+static bool tt_fs_fd_at(int64_t fd, int64_t at, int line) {
+    return tt_fs_known(lseek((int)fd, (off_t)at, SEEK_SET), line) >= 0;
+}
+
+static tt_bytes tt_fs_fd_read(int64_t fd, int64_t n, int64_t at, int line) {
+    return tt_fs_fd_at(fd, at, line) ? tt_fs_read(fd, n, line) : tt_no_str();
+}
+
+static void tt_fs_fd_write(int64_t fd, tt_bytes *data, int64_t at, int line) {
+    if (!tt_fs_fd_at(fd, at, line)) return;
+    if (!tt_fs_write_all((int)fd, data->ptr, data->len)) tt_raise_os(errno, NULL, line);
+}
+
+static int64_t tt_fs_fd_size(int64_t fd, int line) {
+    struct stat found = {0};
+    tt_fs_known(fstat((int)fd, &found), line);
+    return (int64_t)found.st_size;
+}
+
+static void tt_fs_fd_truncate(int64_t fd, int64_t n, int line) { tt_fs_known(ftruncate((int)fd, (off_t)n), line); }
+
+static void tt_fs_fd_close(int64_t fd, int line) { tt_fs_known(close((int)fd), line); }
+
 static int tt_fs_note(char *bad, const char *path, int err) {
     snprintf(bad, 4096, "%s", path);
     return err;
@@ -742,4 +769,16 @@ static tt_str tt_fs_username(int line) {
 static int64_t tt_fs_clock(int line) {
     (void)line;
     return (int64_t)time(NULL);
+}
+
+static int64_t tt_fs_local_part(int64_t secs, int64_t which, int line) {
+    time_t at = (time_t)secs;
+    struct tm held;
+    if (!localtime_r(&at, &held)) {
+        tt_raise_os(errno, NULL, line);
+        return 0;
+    }
+    int64_t day[] = {(int64_t)held.tm_year + 1900, held.tm_mon + 1, held.tm_mday};
+    int64_t clock[] = {held.tm_hour, held.tm_min, held.tm_sec};
+    return which < 3 ? day[which] : clock[which - 3];
 }

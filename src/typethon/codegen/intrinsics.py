@@ -231,7 +231,7 @@ def convert(intrinsic: Intrinsic, types: list[Type], args: list[str], line: int)
     assert found is not None
     if isinstance(found.c, FormatField):
         return format_value(found.c, types[0], args[0], line)
-    return filled(found.c, found.result, args, line)
+    return filled(found.c.replace("{held}", mangle(types[0])), found.result, args, line)
 
 
 def filled(c: str, result: Type, args: list[str], line: int) -> str:

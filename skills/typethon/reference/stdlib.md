@@ -22,7 +22,7 @@ the limits that change how a program is written.
 
 | module | limit |
 |---|---|
-| `itertools` | every function except `chain` takes a list, tuple or text, not an iterator; `chain` takes two to four inputs, or `chain.from_iterable([...])`; `product` takes two or three, or one with `repeat=2` or `repeat=3`; `accumulate(xs)` adds `int`s only, so pass a function for others; `groupby` gives lists; no `tee` |
+| `itertools` | every function except `chain` and `islice` takes a list, tuple or text, not an iterator; `chain` takes two to four inputs, or `chain.from_iterable([...])`; `product` takes two or three, or one with `repeat=2` or `repeat=3`; `accumulate(xs)` adds `int`s only, so pass a function for others; `groupby` gives lists; `a, b = tee(xs)` over a list |
 | `functools` | `cache` and `lru_cache` go on a top-level function with `int`, `str` and `bool` parameters without defaults and an `int`, `float`, `str` or `bool` result, or on one without parameters; no `cached_property` |
 | `collections` | annotate `d: defaultdict[str, list[int]] = defaultdict(list)`; `ChainMap(a, b)` takes the dicts away from their names; no `namedtuple` |
 | `heapq`, `bisect` | objects need `__lt__`; tuples such as `(cost, name)` work |
@@ -60,10 +60,11 @@ if __name__ == "__main__":
   `"{name}".format(**d)` read a dict held in a variable.
 - `re`: test a match with `is not None`. With a literal pattern, a group that always takes part is a `str`. A group that
   may be missing, any group of a pattern built at run time, and any group of a `re.Match` parameter is `str | None`.
+  A `bytes` pattern is a literal.
 - The methods of a `set` take any iterable of its item type. `isdisjoint` and `issuperset` stop early, so for the
   iterator of a generator function write `all(x not in s for x in it)` or `all(x in s for x in it)`.
 - A `set` of `str` prints in an order that changes from run to run, as in CPython. Print `sorted(s)`.
-- `hash(text)` is rejected. Use `hashlib` or `zlib.crc32`.
+- `hash(x)` takes a number, a text, `bytes` or a tuple of them. For the same number in every run, use `hashlib` or `zlib.crc32`.
 - `datetime` has no `utcnow`: write `datetime.now(UTC)` with `from datetime import UTC, datetime`.
 - `random` gives CPython's numbers after `random.seed(int)`. No `SystemRandom`: use `secrets`.
 
@@ -108,9 +109,13 @@ if __name__ == "__main__":
 - A `csv` writer is made over a file that a variable or a field holds. Options are keywords.
 - `os.environ` is read-only. `os.walk` and `os.scandir` are called in the `for` that reads them. No `os.system`.
 - `stat` has the mode constants, `S_ISDIR` and the others, `S_IMODE`, `S_IFMT` and `filemode`.
-- `tempfile` has `TemporaryDirectory`, `mkdtemp` and `gettempdir`.
+- `tempfile` has `TemporaryDirectory`, `NamedTemporaryFile`, `TemporaryFile`, `mkdtemp` and `gettempdir`.
 - `configparser`: write with `cfg.set(section, key, value)`, not `cfg["a"]["x"] = ...`.
 - `tomllib`: `load` takes a file opened with `"rb"`. Dates are texts.
+- `shlex.shlex` reads a text, not a file. `html.parser.HTMLParser` is a base class: a handler that changes the parser is
+  `def handle_data(self: inout[Self], data: str) -> None`, and its fields are set in `__init__` after `super().__init__()`.
+- `ast.literal_eval(text)` gives an `Any`, or enters a typed variable as `json.loads` does.
+- `zipfile`: open an archive in a `with`, and add members with `write` or `writestr`.
 
 ## sqlite3
 
@@ -143,10 +148,13 @@ No `for row in cur`, `row_factory` or `sqlite3.Row`. Parameters with `None` come
 - `argparse`: names, types, defaults and choices are literals. `args = parser.parse_args()` has typed fields; pass it as
   `args: argparse.Namespace`. An option without a default is `T | None`. No `parse_known_args`, `FileType` or `extend`.
 - `sys.argv` is read-only: `args = list(sys.argv)`.
-- `logging`: write `logger = logging.getLogger(__name__)` at module level. In an extension module the name is a literal. No
-  handlers, filters or `extra`.
+- `logging`: write `logger = logging.getLogger(__name__)` at module level. In an extension module the name is a literal.
+  Handlers are `StreamHandler`, `FileHandler`, `NullHandler` and `RotatingFileHandler`. No filters, `extra` or handler
+  classes of your own: subclass `Formatter`.
 - `subprocess`: no `Popen`. `text=` is a literal. Output that is not captured is empty, not `None`.
 - `signal.signal` takes `SIG_IGN` or `SIG_DFL`. For a handler use `asyncio.get_running_loop().add_signal_handler(...)`.
+- `warnings.warn` and its filters take a category written out and `stacklevel` 1 or 2. `atexit.register(f, x)` is a
+  statement or a decorator. A `ContextVar` holds a number, a text or a tuple of them.
 - An uncaught exception prints `panic at line N: ...` to stderr without a traceback, with exit code 101.
 
 ## asyncio and network

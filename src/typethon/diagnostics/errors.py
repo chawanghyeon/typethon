@@ -85,6 +85,8 @@ class FileTop:
     modules: tuple[tuple[str, str], ...] = ()
     text: str = ""
     lists: tuple[tuple[str, int, int], ...] = ()
+    path: str = ""
+    module: str = "__main__"
 
     def spelling(self, module: str, name: str) -> str | None:
         held = dict(self.modules).get(module)

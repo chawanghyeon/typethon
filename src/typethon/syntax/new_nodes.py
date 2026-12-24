@@ -65,11 +65,11 @@ def annotated_assign(node: ast.Assign, annotation: ast.expr) -> ast.AnnAssign:
     return placed(ast.AnnAssign(only_name(node), annotation, node.value, 1), node)
 
 
-def constants_at(values: Iterable[int | str | None], at: ast.AST) -> list[ast.expr]:
+def constants_at(values: Iterable[int | str | bytes | None], at: ast.AST) -> list[ast.expr]:
     return [placed(ast.Constant(v), at) for v in values]
 
 
-def constant_list(values: Iterable[int | str], at: ast.AST) -> ast.List:
+def constant_list(values: Iterable[int | str | bytes], at: ast.AST) -> ast.List:
     return placed(ast.List(constants_at(values, at), ast.Load()), at)
 
 
@@ -109,6 +109,12 @@ def written_call(name: str, args: list[ast.expr], at: ast.expr) -> ast.Call:
 
 def membership(op: ast.cmpop, found: ast.expr, at: ast.AST) -> ast.expr:
     return found if isinstance(op, ast.In) else placed(ast.UnaryOp(ast.Not(), found), at)
+
+
+def conjunction(tests: list[ast.expr], at: ast.AST) -> ast.expr:
+    if not tests:
+        return placed(ast.Constant(True), at)
+    return tests[0] if len(tests) == 1 else placed(ast.BoolOp(ast.And(), tests), at)
 
 
 def part_of(e: ast.expr, name: str, at: ast.AST) -> ast.Attribute:

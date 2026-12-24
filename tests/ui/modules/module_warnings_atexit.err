@@ -1,0 +1,22 @@
+error[unsupported-syntax]: an extension module does not end the program, so it registers no function for its end
+ --> module_warnings_atexit.py:1:1
+  |
+1 | import atexit
+  | ^^^^^^^^^^^^^
+  = help: register the function in the Python program that imports the module
+
+error[unsupported-syntax]: an extension module does not see the context that Python keeps for each task
+ --> module_warnings_atexit.py:2:1
+  |
+2 | import contextvars
+  | ^^^^^^^^^^^^^^^^^^
+  = help: keep the `ContextVar` in the Python program, and pass its value to the module
+
+error[unsupported-syntax]: Python keeps the warning filters of a program, and an extension module does not reach them
+ --> module_warnings_atexit.py:3:1
+  |
+3 | import warnings
+  | ^^^^^^^^^^^^^^^
+  = help: warn in the Python code that calls the module
+
+3 errors

@@ -56,6 +56,8 @@ classes in both directions, alone, in a field and inside a list, dict, tuple or 
 `later() argument 'at' must be datetime, not datetime.datetime whose tzinfo is neither a timezone nor a ZoneInfo typethon can read`.
 A `date` parameter rejects a `datetime`, as its hours would be lost.
 
+The classes of `ipaddress` do not cross. Take and return the text, as `str(address)`, and build the object inside the module.
+
 A `Callable[[A], R]` parameter takes any Python callable, also as `| None`, in a list or dict, and as `own[...]` to keep it in
 a field. Each call converts the arguments as results are converted, so a list or an object of the module arrives as a
 copy, and checks what comes back: `result of double() must be int, not str`. An exception the callable raises unwinds the module and
@@ -160,10 +162,14 @@ its manager and files itself. `input`, `sys.stdin` and `sys.stderr` are rejected
 process's stdin and may have replaced `sys.stderr`, and a file closed by a manager is closed before the call returns.
 
 `os`, `time`, `random` and `logging` work in a module as in a program, but they keep their own state: the module's
-`random` is seeded by its own `random.seed` and not by Python's, and its `logging` writes to the process's stderr, or to
-`sys.stdout` where `basicConfig` says so, with its own levels, and never reaches the handlers Python configured.
+`random` is seeded by its own `random.seed` and not by Python's, and its `logging` has its own tree of loggers: it
+writes to the process's stderr, to `sys.stdout` or to a file as its own handlers say, and never reaches the handlers
+Python configured. `decimal.getcontext()` in a module is the module's own context, not Python's.
 `sys.argv` and `__name__` as a logger name are rejected in a module, as Python owns them, and `sys.exit` raises
 `SystemExit` in Python, so the interpreter ends when the caller does not catch it.
+
+A module that imports `atexit`, `contextvars` or `warnings` is refused, because Python keeps the end of the program, the
+context of each task and the warning filters: register, set or warn in the Python code that calls the module.
 
 A module cannot `import sqlite3`: the program that holds the connection is a native executable linked with `-lsqlite3`, and
 an extension module is linked with nothing but Python.

@@ -16,14 +16,21 @@ from typethon.libraries.re.regex_compile import (
     cased_ranges,
 )
 from typethon.middle.library import Emitted, Expansion, Header, Library, Part, Phase, Picked, Stage, Support, Variant
+from typethon.middle.types import BYTES
 
 REGEX_PARSE = "text/regex_parse.h"
 NAME = "re"
 TABLES = "tt_rx_unicode_tables"
 
 
-def by_name(method: str) -> Variant:
-    return Variant(f"ReMatch.{method}_named", 0, "which", Picked.TEXT)
+def by_name(kind: str, method: str) -> Variant:
+    return Variant(f"{kind}.{method}_named", 0, "which", Picked.TEXT)
+
+
+def match_variants(kind: str) -> dict[str, tuple[Variant, ...]]:
+    whole = Variant(f"{kind}.whole", 0, "which", Picked.NOTHING)
+    placed = {f"{kind}.{name}": (by_name(kind, name),) for name in ("start", "end", "span")}
+    return {f"{kind}.group": (whole, by_name(kind, "group")), **placed}
 
 
 VARIANTS = {
@@ -31,8 +38,9 @@ VARIANTS = {
     "$re_subn_f": (Variant("$re_subn_s", 1, "repl", Picked.TEXT),),
     "RePattern.sub": (Variant("RePattern.sub_text", 0, "repl", Picked.TEXT),),
     "RePattern.subn": (Variant("RePattern.subn_text", 0, "repl", Picked.TEXT),),
-    "ReMatch.group": (Variant("ReMatch.whole", 0, "which", Picked.NOTHING), by_name("group")),
-    **{f"ReMatch.{name}": (by_name(name),) for name in ("start", "end", "span")},
+    "$re_escape": (Variant("$reb_escape", 0, "text", Picked.TYPE, (BYTES,)),),
+    **match_variants("ReMatch"),
+    **match_variants("ReBytesMatch"),
 }
 COMPILER_USES = frozenset(("repr", "isidentifier", "isalpha"))
 

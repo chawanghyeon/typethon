@@ -1,0 +1,27 @@
+error[invalid-arguments]: the mode of a temporary file is a text written out, so the type of what it reads is known
+  --> library_temporary_files.py:12:29
+   |
+12 |     with NamedTemporaryFile(mode) as f:
+   |                             ^^^^
+   = help: write the mode out, as `mode="w+"`
+
+error[invalid-arguments]: a temporary file is read and written as UTF-8
+  --> library_temporary_files.py:14:44
+   |
+14 |     with NamedTemporaryFile("w+", encoding="utf-16") as g:
+   |                                            ^^^^^^^^
+   = help: leave `encoding` out
+
+error[unsupported-syntax]: `tee` works only as `a, b = tee(xs)`, one name for each copy, and each copy is then read by `next` or a loop; to read `xs` twice, loop over `xs` twice
+  --> library_temporary_files.py:16:12
+   |
+16 |     both = tee(numbers())
+   |            ^^^
+
+error[unresolved-import]: `difflib.HtmlDiff` writes pages of HTML, which typethon does not have; write the lines of `ndiff` or `unified_diff`
+  --> library_temporary_files.py:17:17
+   |
+17 |     print(both, difflib.HtmlDiff())
+   |                 ^^^^^^^^^^^^^^^^
+
+4 errors

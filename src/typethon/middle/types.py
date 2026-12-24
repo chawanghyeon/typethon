@@ -153,6 +153,7 @@ class ClassRules:
     twin: PythonTwin | None = None
     lends: bool = False
     number: NumberMethods | None = None
+    key: str = ""
 
 
 @dataclass(frozen=True)
@@ -385,7 +386,9 @@ def held_function(t: Type) -> Type:
 def made_of(t: Type, leaves: tuple[Leaf, ...], through: type | UnionType) -> bool:
     if isinstance(t, through):
         return all(made_of(c, leaves, through) for c in components(t))
-    if isinstance(t, ClassT) and ((leaves is HANDLES and t.rules.handle) or (leaves is KEYS and class_number(t))):
+    if isinstance(t, ClassT) and leaves is HANDLES and t.rules.handle:
+        return True
+    if isinstance(t, ClassT) and leaves is KEYS and (class_number(t) or t.rules.key != ""):
         return True
     return any(isinstance(t, leaf) if isinstance(leaf, type) else t == leaf for leaf in leaves)
 
@@ -911,6 +914,18 @@ EXCEPTIONS: Mapping[str, tuple[str, ...]] = {
     "SystemExit": ("BaseException",),
     "TimeoutError": ("OSError",),
     "AttributeError": ("Exception",),
+    "Warning": ("Exception",),
+    "UserWarning": ("Warning",),
+    "DeprecationWarning": ("Warning",),
+    "PendingDeprecationWarning": ("Warning",),
+    "RuntimeWarning": ("Warning",),
+    "SyntaxWarning": ("Warning",),
+    "FutureWarning": ("Warning",),
+    "ImportWarning": ("Warning",),
+    "UnicodeWarning": ("Warning",),
+    "BytesWarning": ("Warning",),
+    "ResourceWarning": ("Warning",),
+    "EncodingWarning": ("Warning",),
 }
 
 
