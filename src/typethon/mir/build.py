@@ -50,7 +50,17 @@ from typethon.mir.build_exprs import (
     into_UnaryOp,
 )
 from typethon.mir.build_loops import stmt_Break, stmt_Continue, stmt_While
-from typethon.mir.build_places import address, borrow, branches, condition, operand_of, place_of, temp_place, value_of
+from typethon.mir.build_places import (
+    address,
+    borrow,
+    branches,
+    condition,
+    operand_of,
+    place_of,
+    temp_place,
+    value_of,
+    write_none,
+)
 from typethon.mir.build_raises import stmt_Raise, stmt_Try
 from typethon.mir.build_scopes import build_block, end_statement, leave_scopes, released
 from typethon.mir.build_state import BodyBuilder, Entries
@@ -195,6 +205,8 @@ def give_none(b: BodyBuilder, e: ast.expr) -> None:
         call_expr(b, e, None)
     elif e in b.prog.rewrites:
         give_none(b, b.prog.rewrites[e].call)
+    elif isinstance(e, ast.Await) and diverges(b.prog.types[e]):
+        expression(b, e, Place(b.temp(NONE, e)))
     elif isinstance(e, ast.Await):
         temp_place(b, e)
 
@@ -203,6 +215,14 @@ def stmt_Return(b: BodyBuilder, s: ast.Return) -> None:
     if b.func.returned == NONE:
         if s.value is not None:
             give_none(b, s.value)
+    elif s.value is not None and diverges(b.prog.types[s.value]):
+        give_none(b, s.value)
+        end_statement(b, s)
+        b.dead_end()
+        return
+    elif s.value in b.prog.nothing:
+        give_none(b, s.value)
+        write_none(b, s.value, Place(0), b.func.returned, span_of(s))
     elif s.value is not None and b.func.lends:
         borrow(b, s.value, Place(0), span_of(s.value))
     elif s.value is not None:
@@ -273,7 +293,7 @@ def expression(b: BodyBuilder, e: ast.expr, dest: Place) -> None:
     EXPRESSIONS[type(e)](b, e, dest)
 
 
-ENTRIES = Entries(statement, expression, assign_value)
+ENTRIES = Entries(statement, expression, assign_value, give_none)
 
 
 def build(prog: Program, broken: set[ast.AST]) -> list[Body]:

@@ -1,28 +1,30 @@
 import ast
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import replace
 
 from typethon.diagnostics.errors import Diagnostics
-from typethon.libraries.argparse.collect import CONSUMERS, FORMATTERS, Collected, Collector, Function, Node, fail
-from typethon.libraries.argparse.source import Generated, generate
+from typethon.libraries.argparse.collect import CONSUMERS, Collected, Collector, Node
+from typethon.libraries.argparse.flow import DROPPED, PARSES, Flow
+from typethon.libraries.argparse.source import Dest, Generated, generate
+from typethon.libraries.argparse.values import FORMATTERS, Function, fail
 from typethon.middle.natives import built
+from typethon.middle.program import UNKNOWN
 from typethon.syntax.arguments import with_defaults
-from typethon.syntax.astutil import anchor_of, placed
-from typethon.syntax.calls import called_name
+from typethon.syntax.astutil import anchor_of, placed, tree_text
+from typethon.syntax.calls import called_name, method_call
 from typethon.syntax.declarations import definition_names
-from typethon.syntax.expressions import string_literal, visited
+from typethon.syntax.expressions import is_none, named, string_literal, visited
 from typethon.syntax.import_forms import imports_module, reads_module, unfold_imports
 from typethon.syntax.imports import imports_by_name, imports_whole
 from typethon.syntax.names import read_names
-from typethon.syntax.new_nodes import called, loaded, module_import, name_import
+from typethon.syntax.new_nodes import called, is_present, loaded, module_import, name_import
 from typethon.syntax.scopes import bound_in, parameter_names
 from typethon.syntax.statements import after_imports
-from typethon.syntax.walk import Transformer, visit_items, walk
+from typethon.syntax.walk import Transformer, copied, visit_items, walk
 
 MEMBERS = ("ArgumentParser", "ArgumentTypeError", "Namespace", "BooleanOptionalAction", "SUPPRESS", "OPTIONAL")
-MEMBERS += ("ZERO_OR_MORE", "ONE_OR_MORE", *FORMATTERS)
-ARGV = "sys.argv[1:]"
+MEMBERS += ("ZERO_OR_MORE", "ONE_OR_MORE", "_SubParsersAction", *FORMATTERS)
 NAMES = (
     ("dataclasses", "dataclass"),
     ("typing", "NoReturn"),
@@ -31,8 +33,10 @@ NAMES = (
     ("typethon", "own"),
     ("typethon", "borrow"),
 )
+NAMESPACE = "argparse.Namespace"
 HELP_CALLS = {"print_help": "_argp_print_help", "print_usage": "_argp_print_usage"}
 TEXT_CALLS = {"format_help": False, "format_usage": True}
+Wrap = Callable[[ast.expr], ast.expr]
 
 
 def names_in(tree: ast.Module) -> set[str]:
@@ -55,6 +59,9 @@ def words_in(e: ast.AST) -> list[str]:
 class Consumers(Transformer):
     def __init__(self, tree: ast.Module, found: Collected, generated: Generated) -> None:
         self.held: Held = []
+        self.flow = Flow(tree, found)
+        self.scope: ast.AST = tree
+        self.wanted: int | None = None
         self.found = found
         self.generated = generated
         self.scopes: list[tuple[dict[str, Node], set[str]]] = [(found.envs.get(id(tree), {}), set())]
@@ -79,11 +86,36 @@ class Consumers(Transformer):
         self.scopes.append((env, (stored | params) - set(env)))
         fields = self.generated.strict.get(("", node.name), {})
         first = [a.arg for a in [*node.args.posonlyargs, *node.args.args][:1]]
+        outer, self.scope = self.scope, node
         try:
             with self.holding([(name, fields) for name in first]):
+                node.returns = None if node.returns is None else self.typed(node.returns, self.flow.gives.get(id(node)))
                 self.generic_visit(node)
         finally:
+            self.scope = outer
             self.scopes.pop()
+        return node
+
+    def typed(self, annotation: ast.expr, root: int | None) -> ast.expr:
+        outer, self.wanted = self.wanted, root
+        try:
+            return self.expression(annotation)
+        finally:
+            self.wanted = outer
+
+    def holds(self, name: str) -> int | None:
+        return self.flow.root(ast.Name(name, ast.Load()), self.scope)
+
+    def visit_arg(self, node: ast.arg) -> ast.arg:
+        if node.annotation is not None:
+            node.annotation = self.typed(node.annotation, self.holds(node.arg))
+        return node
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.stmt:
+        root = self.holds(node.target.id) if isinstance(node.target, ast.Name) else None
+        node.annotation = self.typed(node.annotation, root)
+        node.value = None if node.value is None else self.expression(node.value)
+        self.generic_visit(node.target)
         return node
 
     @contextmanager
@@ -114,16 +146,50 @@ class Consumers(Transformer):
         given, wanted = test.comparators[0], ast.Eq if string_literal(test.comparators[0]) is not None else ast.In
         return self.required(test.left, words_in(given)) if isinstance(test.ops[0], wanted) else []
 
+    def chosen(self, e: ast.expr) -> str | None:
+        owner, name, default = attribute_read(e)
+        if owner is None or name not in self.generated.dispatch or default is None or not is_none(default):
+            return None
+        root = self.flow.root(owner, self.scope)
+        known = isinstance(e, ast.Call) or (root is not None and always_given(self.generated.dests[root][name]))
+        return name if root is not None and known else None
+
+    def set_test(self, e: ast.expr, given: bool) -> ast.expr:
+        owner, name, _ = attribute_read(e)
+        assert owner is not None
+        read = placed(ast.Attribute(self.expression(owner), name, ast.Load()), e)
+        op = ast.NotEq() if given else ast.Eq()
+        return placed(ast.Compare(read, [op], [placed(ast.Constant(0), e)]), e)
+
+    def condition(self, e: ast.expr) -> ast.expr:
+        if self.chosen(e) is not None:
+            return self.set_test(e, True)
+        if isinstance(e, ast.UnaryOp) and isinstance(e.op, ast.Not):
+            e.operand = self.condition(e.operand)
+            return e
+        return self.expression(e)
+
+    def visit_Compare(self, node: ast.Compare) -> ast.expr:
+        if len(node.ops) == 1 and is_none(node.comparators[0]) and self.chosen(node.left) is not None:
+            return self.set_test(node.left, isinstance(node.ops[0], ast.IsNot | ast.NotEq))
+        self.generic_visit(node)
+        return node
+
+    def visit_While(self, node: ast.While) -> ast.stmt:
+        node.test = self.condition(node.test)
+        self.block([*node.body, *node.orelse], [])
+        return node
+
     def visit_If(self, node: ast.If) -> ast.stmt:
         held = self.tested(node.test)
-        node.test = self.expression(node.test)
+        node.test = self.condition(node.test)
         self.block(node.body, held)
         self.block(node.orelse, [])
         return node
 
     def visit_IfExp(self, node: ast.IfExp) -> ast.expr:
         held = self.tested(node.test)
-        node.test, node.orelse = self.expression(node.test), self.expression(node.orelse)
+        node.test, node.orelse = self.condition(node.test), self.expression(node.orelse)
         with self.holding(held):
             node.body = self.expression(node.body)
         return node
@@ -132,7 +198,7 @@ class Consumers(Transformer):
         with self.holding([]):
             for i, part in enumerate(node.values):
                 held = self.tested(part) if isinstance(node.op, ast.And) else []
-                node.values[i] = self.expression(part)
+                node.values[i] = self.condition(part)
                 self.held += held
         return node
 
@@ -172,47 +238,97 @@ class Consumers(Transformer):
                 "that builds the parser, or is one of parse_args, error, exit, print_help, print_usage, "
                 "format_help, format_usage",
             )
+        if id(owner.root) in self.found.parents:
+            raise fail(node, "this parser only gives its arguments to others through `parents=`")
+        if id(owner.real) not in self.generated.indices:
+            return called(UNKNOWN, [], node)
         index = self.generated.indices[id(owner.real)]
         number = placed(ast.Constant(index), node)
-        if name == "parse_args":
-            if owner.real is not owner.root:
-                raise fail(node, "`parse_args` of a subcommand's parser is not supported; parse the whole command line")
-            given = self.arguments(node, ("args",), "parse_args")
-            argv = given[0] if given else placed(ast.parse(ARGV, mode="eval").body, node)
-            return called(self.generated.parses[self.found.roots.index(owner.root)], [argv], node)
+        if name in PARSES:
+            return self.parsed(node, owner, "_argp_parse_" if name == "parse_args" else "_argp_parse_known_")
         if name == "error":
             return called("_argp_user_error", [number, *self.arguments(node, ("message",), "error")], node)
         if name == "exit":
             return called("_argp_exit", self.exit_arguments(node), node)
         if name in HELP_CALLS:
             return called(HELP_CALLS[name], [number, *self.arguments(node, (), name)], node)
-        if name in TEXT_CALLS:
-            self.arguments(node, (), name)
-            return called("_argp_help_of", [number, placed(ast.Constant(TEXT_CALLS[name]), node)], node)
-        raise fail(node, "`parse_known_args` is not supported: it gives a namespace that holds fields it does not know")
+        self.arguments(node, (), name)
+        return called("_argp_help_of", [number, placed(ast.Constant(TEXT_CALLS[name]), node)], node)
+
+    def parsed(self, node: ast.Call, owner: Node, name: str) -> ast.expr:
+        if owner.real is not owner.root:
+            raise fail(node, "`parse_args` of a subcommand's parser is not supported; parse the whole command line")
+        argv = self.arguments(node, ("args",), "parse_args") or [placed(ast.Constant(None), node)]
+        return called(f"{name}{self.found.roots.index(owner.root)}", argv, node)
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         func = node.func
+        owner, name, default = attribute_read(node)
+        root = None if owner is None else self.flow.root(owner, self.scope)
+        if root == DROPPED:
+            return called(UNKNOWN, [], node)
+        if owner is not None and root is not None:
+            return self.field(node, name, default, self.generated.dests[root])
         if isinstance(func, ast.Attribute):
             owner = self.owner(func.value)
             if owner is not None:
                 return self.consume(node, owner, func.attr)
             if func.attr in self.generated.dispatch:
-                return self.dispatched(node, func)
+                return self.dispatched(node, func, lambda call: call)
         self.generic_visit(node)
         return node
 
-    def dispatched(self, node: ast.Call, func: ast.Attribute) -> ast.expr:
-        same = (
-            isinstance(func.value, ast.Name)
-            and len(node.args) == 1
-            and not node.keywords
-            and isinstance(node.args[0], ast.Name)
-            and node.args[0].id == func.value.id
-        )
-        if not same:
-            raise fail(node, f"`{func.attr}` is called with its own namespace: `args.{func.attr}(args)`")
-        return called(self.generated.dispatch[func.attr], [self.expression(func.value)], node)
+    def field(self, node: ast.Call, name: str, default: ast.expr | None, dests: dict[str, Dest]) -> ast.expr:
+        owner, dest = self.expression(node.args[0]), dests.get(name)
+        if default is None and name in self.generated.dispatch:
+            return self.set_test(node, True)
+        if dest is None:
+            return placed(ast.Constant(False), node) if default is None else self.expression(default)
+        read = placed(ast.Attribute(owner, name, ast.Load()), node)
+        always, mixed = always_given(dest), dest.mixed()
+        if default is not None and tree_text(default) == dest.segments[0].default:
+            return read
+        if name in self.generated.dispatch or not (always or mixed):
+            raise fail(node, f"whether `{name}` was given is known by the command only", f"read `args.{name}`")
+        if always:
+            return placed(ast.Constant(True), node) if default is None else read
+        given = is_present(read, node)
+        if default is None or is_none(default):
+            return given if default is None else read
+        return placed(ast.IfExp(given, copied(read), self.expression(default)), node)
+
+    def dispatched(self, node: ast.Call, func: ast.Attribute, wrap: Wrap) -> ast.expr:
+        args, name = node.args, func.attr
+        if not args or not isinstance(func.value, ast.Name) or not named(args[0], (func.value.id,)):
+            raise fail(node, f"`{name}` is called with its own namespace: `args.{name}(args)`")
+        given = [self.expression(a) for a in args]
+        keywords = [ast.keyword(kw.arg, self.expression(kw.value)) for kw in node.keywords]
+        missing = called("_argp_not_chosen", [placed(ast.Constant(name), node)], node)
+        chain: ast.expr = missing
+        for k, function in reversed(list(enumerate(self.generated.dispatch[name], 1))):
+            call = called(function, [copied(a) for a in given], node)
+            call.keywords = [placed(ast.keyword(kw.arg, copied(kw.value)), node) for kw in keywords]
+            read = placed(ast.Attribute(copied(given[0]), name, ast.Load()), node)
+            test = placed(ast.Compare(read, [ast.Eq()], [placed(ast.Constant(k), node)]), node)
+            chain = placed(ast.IfExp(test, wrap(call), chain), node)
+        return chain
+
+    def dispatch_of(self, e: ast.expr | None) -> tuple[ast.Call, ast.Attribute] | None:
+        found = None if e is None else method_call(e)
+        return found if found is not None and found[1].attr in self.generated.dispatch else None
+
+    def visit_Await(self, node: ast.Await) -> ast.expr:
+        found = self.dispatch_of(node.value)
+        if found is not None:
+            return self.dispatched(*found, lambda call: placed(ast.Await(call), node))
+        self.generic_visit(node)
+        return node
+
+    def visit_Return(self, node: ast.Return) -> ast.stmt:
+        waited = node.value.value if isinstance(node.value, ast.Await) else node.value
+        chosen = self.dispatch_of(waited) is not None
+        node.value = None if node.value is None else self.expression(node.value)
+        return returned_by(node.value, node) if chosen and node.value is not None else node
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         if reads_module(node, "argparse") or (isinstance(node.ctx, ast.Load) and self.lookup(node.id) is not None):
@@ -243,13 +359,39 @@ class Consumers(Transformer):
     def module_name(self, node: ast.Attribute) -> ast.expr:
         if node.attr == "ArgumentTypeError":
             return loaded("_argp_ArgumentTypeError", node)
-        if node.attr == "Namespace" and len(self.generated.namespaces) == 1:
-            return loaded(self.generated.namespaces[0], node)
         if node.attr == "Namespace":
-            raise fail(
-                node, "`argparse.Namespace` is ambiguous with several parsers; annotate with the parser's own type"
-            )
+            return self.namespace(node)
         raise fail(node, f"`argparse.{node.attr}` is not supported here")
+
+    def namespace(self, node: ast.Attribute) -> ast.expr:
+        names = self.generated.namespaces
+        if self.wanted is None and len(names) > 1:
+            raise fail(
+                node,
+                "the program has several parsers, and no call shows which of them gives this `argparse.Namespace`",
+                "pass the result of `parse_args()` to this function, or remove it when nothing calls it",
+            )
+        return loaded(names[self.wanted or 0] if names and self.wanted != DROPPED else UNKNOWN, node)
+
+
+def always_given(dest: Dest) -> bool:
+    return any(not segment.chain for segment in dest.segments)
+
+
+def attribute_read(e: ast.expr) -> tuple[ast.expr | None, str, ast.expr | None]:
+    if isinstance(e, ast.Attribute):
+        return e.value, e.attr, placed(ast.Constant(None), e)
+    name = called_name(e)
+    if not isinstance(e, ast.Call) or e.keywords or len(e.args) != {"hasattr": 2, "getattr": 3}.get(name or "", -1):
+        return None, "", None
+    text = string_literal(e.args[1])
+    return (None, "", None) if text is None else (e.args[0], text, e.args[2] if name == "getattr" else None)
+
+
+def returned_by(e: ast.expr, at: ast.Return) -> ast.stmt:
+    if not isinstance(e, ast.IfExp):
+        return placed(ast.Return(e), at)
+    return placed(ast.If(e.test, [returned_by(e.body, at)], [returned_by(e.orelse, at)]), at)
 
 
 def without_argparse(tree: ast.Module) -> None:
@@ -296,4 +438,5 @@ def lower_argparse(tree: ast.Module, errors: Diagnostics) -> None:
     head: list[ast.stmt] = [module_import(m, anchor) for m in wanted if not imports_whole(tree, m)]
     head += [name_import(module, name, anchor) for module, name in NAMES if not imports_by_name(tree, name)]
     at = after_imports(tree.body)
+    errors.shown |= dict.fromkeys(generated.namespaces, NAMESPACE)
     tree.body[at:at] = [*head, *built(generated.source, anchor)]

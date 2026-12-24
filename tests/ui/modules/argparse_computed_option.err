@@ -1,7 +1,8 @@
-error[unsupported-syntax]: `add_argument` is given its names as text written out
- --> argparse_computed_option.py:7:5
+error[unsupported-syntax]: argparse reads its options when the program is compiled, so this value must be written out
+ --> argparse_computed_option.py:7:12
   |
-7 |     parser.add_argument(name, action="store_true")
-  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+7 |     name = "--" + sys.platform
+  |            ^^^^^^^^^^^^^^^^^^^
+  = help: use a literal such as `"text"`, `3` or `["a", "b"]`, or the name of a module constant
 
 1 error

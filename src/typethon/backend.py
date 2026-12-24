@@ -114,17 +114,17 @@ def rejection(m: Module, error: CompileError) -> str:
     return render_text(error.diagnostics, m.path.read_text(), m.listed, error.files)
 
 
-def build_module(m: Module, out: Path) -> Path:
+def build_module(m: Module, out: Path, versions: tuple[tuple[str, str], ...] = ()) -> Path:
     target = out / Path(*m.name.split(".")).with_name(m.path.stem + EXTENSION)
     target.parent.mkdir(parents=True, exist_ok=True)
-    origin = Origin(m.path, m.top.parent, m.name, m.listed, Path(os.path.relpath(m.top.parent)))
+    origin = Origin(m.path, m.top.parent, m.name, m.listed, Path(os.path.relpath(m.top.parent)), versions)
     driver.build_extension(m.path.read_text(), target, name=m.name, origin=origin)
     return target
 
 
-def compile_module(m: Module, out: Path) -> dict[str, bytes]:
+def compile_module(proj: Project, m: Module, out: Path) -> dict[str, bytes]:
     try:
-        target = build_module(m, out)
+        target = build_module(m, out, ((proj.name, proj.version),))
     except CompileError as e:
         print(rejection(m, e), end="", file=sys.stderr)
         raise
@@ -134,7 +134,7 @@ def compile_module(m: Module, out: Path) -> dict[str, bytes]:
 
 
 def compiled(proj: Project, out: Path) -> dict[str, bytes]:
-    return {name: data for m in proj.modules for name, data in compile_module(m, out).items()}
+    return {name: data for m in proj.modules for name, data in compile_module(proj, m, out).items()}
 
 
 def packaged(proj: Project, out: Path) -> dict[str, bytes]:
@@ -213,7 +213,7 @@ def build_editable(
     proj = project(Path.cwd())
     for m in proj.modules:
         with tempfile.TemporaryDirectory() as out:
-            for name, data in compile_module(m, Path(out)).items():
+            for name, data in compile_module(proj, m, Path(out)).items():
                 (m.top.parent / name).write_bytes(data)
     roots = dict.fromkeys(str(m.top.parent) for m in proj.modules)
     pth = {f"__editable__.{proj.stem()}.pth": "".join(f"{root}\n" for root in roots).encode()}

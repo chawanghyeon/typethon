@@ -45,10 +45,12 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import called_name, empty_set
 from typethon.syntax.expressions import access_path
+from typethon.syntax.new_nodes import conjunction, is_present
 from typethon.typeck.annotations import PINNED
 from typethon.typeck.any_conversions import any_conversion, json_conversion, json_hint, mixed_display
 from typethon.typeck.any_copies import note_shown, note_taken
 from typethon.typeck.any_values import opening, rewrap
+from typethon.typeck.arguments import read_again
 from typethon.typeck.assignments import assign_value, note_change
 from typethon.typeck.attributes import infer_Attribute
 from typethon.typeck.awaits import infer_Await, unconsumed
@@ -75,7 +77,15 @@ from typethon.typeck.narrowing import kill_paths, narrow, path_key
 from typethon.typeck.never_returns import require_ending
 from typethon.typeck.open_types import fill_expected, needs_optional
 from typethon.typeck.operators import infer_BinOp, infer_Compare, infer_UnaryOp
-from typethon.typeck.places import gives_place, holds_none, is_variable_place, kept_by_owner, lost_change, name_type
+from typethon.typeck.places import (
+    gives_place,
+    holds_none,
+    is_variable_place,
+    kept_by_owner,
+    lost_change,
+    name_type,
+    reads_of,
+)
 from typethon.typeck.returns import VIEWED
 from typethon.typeck.state import FnCtxt, Narrowed
 
@@ -125,7 +135,7 @@ def condition(cx: FnCtxt, test: ast.expr) -> None:
     t = expr(cx, test, BOOL, Mode.READ)
     if zero_is_false(t) or sized(t) or (isinstance(t, OptT) and tests_presence(cx, t.inner)):
         cx.truthy.add(test)
-    elif object_truth(cx, test, t) or union_truth(cx, test, t) or t == BOOL:
+    elif object_truth(cx, test, t) or optional_truth(cx, test, t) or union_truth(cx, test, t) or t == BOOL:
         return
     elif isinstance(t, UnionT) and may_be_empty(t) and tests_presence(cx, t):
         cx.truthy.add(test)
@@ -142,6 +152,20 @@ def tests_presence(cx: FnCtxt, t: Type) -> bool:
     if isinstance(t, UnionT):
         return all(tests_presence(cx, m) for m in t.members)
     return falsy_when_empty(t)
+
+
+def optional_truth(cx: FnCtxt, test: ast.expr, t: Type) -> bool:
+    if not isinstance(t, OptT) or no_truth_method(cx, t.inner):
+        return False
+    if isinstance(test, ast.NamedExpr):
+        first, again = read_again(cx, test), read_again(cx, test.target)
+    else:
+        first, again = reads_of(cx, test, 2)
+    present = is_present(first, test)
+    both = conjunction([present, again], test)
+    condition(cx, both)
+    cx.truths[test] = Rewrite(both)
+    return True
 
 
 def object_truth(cx: FnCtxt, test: ast.expr, t: Type) -> bool:
@@ -176,6 +200,7 @@ def expr(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
     cx.uses[e] = use
     if isinstance(t, NeverT):
         cx.never.add(e)
+        return t
     t = stand_in(cx, e, t, member_target(cx, t, expected), use)
     t = refined_slot(e, t, expected)
     t = json_conversion(cx, e, t, expected, use) or coerce(cx, e, t, expected, use)
@@ -321,9 +346,12 @@ def infer_IfExp(cx: FnCtxt, e: ast.IfExp, expected: Type | None, use: Mode) -> T
     if optional is not None:
         return optional
     body = branch_type(cx, e.body, expected, use, narrowed[0])
-    orelse = branch_type(cx, e.orelse, expected or body, use, narrowed[1])
+    wanted = expected or (None if isinstance(body, NeverT) else body)
+    orelse = branch_type(cx, e.orelse, wanted, use, narrowed[1])
     if body != orelse and orelse == OptT(body):
         return coerce(cx, e.body, body, orelse, use)
+    if isinstance(body, NeverT) or isinstance(orelse, NeverT):
+        return orelse if isinstance(body, NeverT) else body
     if body != orelse:
         raise error_at(
             e, Code.MISMATCHED_TYPES, f"both branches must have one type, got {show(body)} and {show(orelse)}"

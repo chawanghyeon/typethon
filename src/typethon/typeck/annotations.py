@@ -3,7 +3,7 @@ from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
-from typethon.middle.program import Func
+from typethon.middle.program import UNKNOWN, Func
 from typethon.middle.types import (
     BOOL,
     BYTES,
@@ -246,7 +246,7 @@ def resolve(cx: FnCtxt, node: ast.expr, allow_none: bool = False) -> Type:
             Code.INVALID_TYPE_FORM,
             "`Final` marks a module constant; a local or a field cannot be declared final",
         )
-    if isinstance(node, ast.Name) and node.id in cx.errors.gone:
+    if isinstance(node, ast.Name) and node.id in (UNKNOWN, *cx.errors.gone):
         raise CompileError()
     raise not_a_type(node)
 

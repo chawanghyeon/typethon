@@ -60,6 +60,7 @@ class Entries:
     statement: Callable[["BodyBuilder", ast.stmt], None]
     expression: Callable[["BodyBuilder", ast.expr, Place], None]
     assign_value: Callable[["BodyBuilder", ast.expr, ast.expr], None]
+    give_none: Callable[["BodyBuilder", ast.expr], None]
 
 
 @dataclass

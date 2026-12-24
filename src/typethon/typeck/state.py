@@ -207,6 +207,7 @@ class FnCtxt:
     wraps: dict[ast.expr, OptT | UnionT] = field(default_factory=dict)
     unwrapped: dict[ast.expr, Type] = field(default_factory=dict)
     absent: set[ast.expr] = field(default_factory=set)
+    nothing: set[ast.expr] = field(default_factory=set)
     otherwise: dict[ast.If, Narrowed] = field(default_factory=dict)
     never: set[ast.expr] = field(default_factory=set)
 

@@ -24,7 +24,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import impure, named
-from typethon.syntax.new_nodes import called
+from typethon.syntax.new_nodes import called, is_present
 
 NATIVE_KINDS = "dict, list, tuple, str, int, float, bool and None values"
 VALUE, DEFAULT = f"{PREFIX}json_of", f"{PREFIX}json_default"
@@ -68,7 +68,7 @@ def with_default(site: Site, e: ast.Call, expected: Type | None) -> Type:
         raise error_at(value, Code.INVALID_ARGUMENT_TYPE, message, help_only(advice))
     given = given_by(site, e, default, again, t)
     if optional:
-        test = placed(ast.Compare(site.bindings.copied(again), [ast.IsNot()], [nothing(e)]), e)
+        test = is_present(site.bindings.copied(again), e)
         given = placed(ast.IfExp(test, given, nothing(e)), e)
     return site.rewritten_call(e, called(VALUE, [given, default], e))
 

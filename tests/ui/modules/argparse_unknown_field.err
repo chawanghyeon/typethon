@@ -1,4 +1,4 @@
-error[unresolved-attribute]: `Namespace` has no field `cuont`
+error[unresolved-attribute]: `argparse.Namespace` has no field `cuont`
  --> argparse_unknown_field.py:8:11
   |
 8 |     print(args.cuont)

@@ -126,6 +126,7 @@ def checked_program(cx: FnCtxt) -> Program:
         wraps=cx.wraps,
         unwrapped=cx.unwrapped,
         absent=cx.absent,
+        nothing=cx.nothing,
         for_loops=cx.for_loops,
         truthy=cx.truthy,
         comprehensions=cx.comprehensions,

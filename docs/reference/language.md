@@ -360,6 +360,8 @@ if __name__ == "__main__":
   `missing-annotation`, and the fix writes the type the functions assign.
 - In an extension module the same holds, and a call from Python that would meet a change of it halfway raises
   `RuntimeError`.
+- `__doc__` is the docstring of its file, and in a program `__file__` is the path of the source file it was compiled from.
+- `getattr(x, "name")` and `setattr(x, "name", value)` with the name written out are `x.name` and `x.name = value`.
 - A name built from literals, `float("inf")`, operators, tuples and earlier constants is a constant, and so is a default. Each name is bound once at the top
   level; `A, B = 1, 2`, `A, B, C = range(3)` and `A = B = 0` bind each name they hold.
 - `__repr__ = __str__` in a class body gives a method a second name, and a default may name a constant of the class body above it.
@@ -707,6 +709,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `heapq`, `bisect` | items need `<`: numbers, texts, tuples, or a class with `__lt__` |
 | `html`, `html.parser` | `escape` and `unescape`. An override of a handler takes `tag: str`, `attrs: list[tuple[str, str \| None]]` or `data: str`, and writes `self: inout[Self]` when it changes the parser. `HTMLParser()` does not call an overridden `reset`: set the fields of the class in `__init__`. A handler does not call `reset`, `feed` or `close`. No `html.entities` |
 | `httpx`, `requests`, `urllib.request` | see [below](#http-clients) |
+| `importlib.metadata` | `version("NAME")` with the name written out, and `PackageNotFoundError`. It is read when the program is compiled, from the packages beside that Python; in a wheel the project's own version counts too |
 | `inspect`, `pickle` | refused. Write `json` or a model's `model_dump_json` for `pickle` |
 | `io` | `StringIO` and `BytesIO`. A parameter that takes a file as well is a `TextIO` or a `BinaryIO` of `typing` |
 | `ipaddress` | `ip_address`, `ip_network` and `ip_interface` give a union: test it with `isinstance(x, IPv4Address)` before reading a member. An `int` is 64 bits, so `int(address)` of a larger IPv6 address and `num_addresses` of a block above 2**62 addresses raise `OverflowError`: read `packed` or `prefixlen`. Only objects of one class are compared. `collapse_addresses` takes a list of one class. An interface is not an address: write `interface.ip`. An address is made from an `int`, `str` or `bytes`, not from an address: write `str(address)`. The hash of an address differs from CPython's |
@@ -743,15 +746,21 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 
 ### argparse
 
-The parser is read when the program is compiled, so every option is written out in the code. `args` has one typed field
-for each destination, and a field without a default that is not required is `T | None`.
+The parser is read when the program is compiled, so every option is known there. `args` has one typed field for each
+destination, and a field without a default that is not required is `T | None`.
 
-- A parser is built in `main`, at the top level or in a helper that ends in `return parser`. It is not passed around.
-- `args: argparse.Namespace` is the type of `args` in a signature.
+- A parser may be built by functions: one that ends in `return parser`, one that takes a parser or a group and adds to it, a
+  loop over names written out, and `parents=[shared]`. The words of an option are literals, constants of the module,
+  `__doc__`, `textwrap.dedent(...)` and f-strings of them.
+- A default may be a value that only the running program knows, as `default=os.environ.get("HOME_DIR", ".")`. A help text that
+  shows such a default is refused, because the help is formatted when the program is compiled, at 80 columns.
+- `type=` is `int`, `float`, `str`, `Path` or a function of the program from a `str` to a value.
+- `args: argparse.Namespace` is the type of `args` in a signature. `args, rest = parser.parse_known_args()` works too.
 - After `if args.command == "add":` the fields that only `add` gives are known. `parser.set_defaults(func=add)` with
-  `args.func(args)` works too.
-- `print(args)` also shows the fields of the commands that were not chosen. Help is wrapped at 80 columns.
-- Refused: `parse_known_args`, `parents=`, `FileType`, `REMAINDER`, and the actions `append_const` and `extend`.
+  `args.func(args)` calls the function of the chosen command, and `hasattr(args, "func")` or `if args.func is None:` tells
+  whether one was chosen. `getattr(args, "name", default)` reads a field that some commands lack.
+- `print(args)` also shows the fields of the commands that were not chosen.
+- Refused: `FileType`, `REMAINDER`, an action class of the program and the action `append_const`.
 
 ### asyncio
 

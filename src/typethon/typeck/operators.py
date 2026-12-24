@@ -44,6 +44,7 @@ from typethon.syntax.expressions import bool_literal, impure, is_none
 from typethon.syntax.new_nodes import called
 from typethon.typeck.annotations import signed_literal
 from typethon.typeck.any_values import type_test
+from typethon.typeck.arguments import read_again
 from typethon.typeck.conditions import unnarrowed
 from typethon.typeck.constant_tests import enclosed, without_test
 from typethon.typeck.distinct import distinct_comparison, distinct_operator
@@ -515,7 +516,7 @@ def ordering_type(cx: FnCtxt, op: ast.cmpop, left: Type, right: Type, e: ast.Com
 
 
 def missing_or_null(cx: FnCtxt, e: ast.Compare) -> ast.expr:
-    key, held = path_key(cx, e.left), cx.bindings.copied(e.left)
+    key, held = path_key(cx, e.left), read_again(cx, e.left.target if isinstance(e.left, ast.NamedExpr) else e.left)
     missing = placed(ast.Compare(e.left, [ast.Is()], e.comparators), e)
     saved = dict(cx.narrowed)
     narrow(cx, {str(key): JSONV})

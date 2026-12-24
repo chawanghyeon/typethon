@@ -13,6 +13,7 @@ from typethon.syntax.new_nodes import (
     called_method,
     conjunction,
     constants_at,
+    is_present,
     lambda_of,
     loaded,
     module_import,
@@ -183,7 +184,7 @@ class WarningForms(Transformer):
     def matched(self, pattern: str, text: ast.expr, flags: list[ast.expr]) -> ast.expr:
         self.matches = True
         found = called_method(module_named("re", text), "match", [*constants_at([pattern], text), text, *flags], text)
-        return placed(ast.Compare(found, [ast.IsNot()], constants_at([None], text)), text)
+        return is_present(found, text)
 
     def opened(self, call: ast.Call, item: ast.withitem) -> list[ast.stmt]:
         given = given_arguments(call, CATCH_PARAMS, CATCH)

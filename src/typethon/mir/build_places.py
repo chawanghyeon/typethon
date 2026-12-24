@@ -18,6 +18,7 @@ from typethon.middle.types import (
     Kind,
     ListT,
     Mode,
+    NeverT,
     OpaqueT,
     OptT,
     SetT,
@@ -236,9 +237,17 @@ def branches(b: BodyBuilder, e: ast.IfExp, build_branch: Callable[[ast.expr], No
     b.diamond(cond, lambda: build_branch(e.body), lambda: build_branch(e.orelse), span_of(e))
 
 
+def ends_here(b: BodyBuilder, e: ast.expr) -> None:
+    b.enter.give_none(b, e)
+    b.dead_end()
+
+
 def into(b: BodyBuilder, e: ast.expr, dest: Place) -> None:
     if e in b.prog.value_reads and e not in b.given:
         into_value(b, e, dest)
+        return
+    if isinstance(b.prog.types.get(e), NeverT):
+        ends_here(b, e)
         return
     wrap = b.prog.wraps.get(e)
     steps = [t for t in (wrap, *wrapping(wrap, b.prog.types[e]), b.prog.boxes.get(e)) if t is not None]
@@ -335,6 +344,8 @@ def lent_kind(b: BodyBuilder, held: Place) -> RefKind:
 def borrow(b: BodyBuilder, value: ast.expr, held: Place, where: Span) -> None:
     if isinstance(value, ast.IfExp):
         branches(b, value, lambda branch: borrow(b, branch, held, where))
+    elif isinstance(b.prog.types.get(value), NeverT):
+        ends_here(b, value)
     elif is_none(value) or value in b.prog.absent:
         write_none(b, value, held, b.locals[held.local].ty, where)
     elif b.prog.uses.get(value) is Mode.OWN:
@@ -442,6 +453,9 @@ def held_ref(b: BodyBuilder, e: ast.expr) -> Local:
 def borrow_into(b: BodyBuilder, e: ast.expr, ref: Local, call: int | None) -> None:
     if isinstance(e, ast.IfExp):
         branches(b, e, lambda branch: borrow_into(b, branch, ref, call))
+        return
+    if isinstance(b.prog.types.get(e), NeverT):
+        ends_here(b, e)
         return
     source = standing(b, e)
     b.push(Assign(Place(ref), Ref(source, RefKind.SHARED, call, b.prog.views.get(e)), span_of(e)))

@@ -845,6 +845,7 @@ class Program:
     wraps: dict[ast.expr, OptT | UnionT]
     unwrapped: dict[ast.expr, Type]
     absent: set[ast.expr]
+    nothing: set[ast.expr]
     for_loops: dict[ast.For, ForLoop]
     truthy: set[ast.expr]
     comprehensions: dict[ast.expr, tuple[str, ast.stmt, Gather]]

@@ -1,7 +1,7 @@
-error[unsupported-syntax]: `action` is one of `store`, `store_const`, `store_true`, `store_false`, `append`, `count`, `help`, `version` or `BooleanOptionalAction`
+error[unsupported-syntax]: `action` is one of `store`, `store_const`, `store_true`, `store_false`, `append`, `extend`, `count`, `help`, `version` or `BooleanOptionalAction`
  --> argparse_unsupported_action.py:6:5
   |
-6 |     parser.add_argument("--item", action="extend", nargs="+")
-  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+6 |     parser.add_argument("--item", action="append_const", const=1)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 1 error

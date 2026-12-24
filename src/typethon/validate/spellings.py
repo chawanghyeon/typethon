@@ -1,8 +1,9 @@
 import ast
+from keyword import iskeyword
 
 from typethon.syntax.astutil import placed, tree_text
 from typethon.syntax.calls import calls_builtin
-from typethon.syntax.expressions import named
+from typethon.syntax.expressions import named, string_literal
 from typethon.syntax.new_nodes import loaded
 from typethon.syntax.walk import Transformer
 from typethon.validate.class_shape import named_base
@@ -10,6 +11,13 @@ from typethon.validate.class_shape import named_base
 
 def super_call(at: ast.AST) -> ast.Call:
     return placed(ast.Call(loaded("super", at), [], []), at)
+
+
+def member_named(node: ast.expr, builtin: str, count: int) -> tuple[ast.expr, str] | None:
+    if not isinstance(node, ast.Call) or not calls_builtin(node, builtin) or len(node.args) != count or node.keywords:
+        return None
+    name = string_literal(node.args[1])
+    return (node.args[0], name) if name is not None and name.isidentifier() and not iskeyword(name) else None
 
 
 class OneSpelling(Transformer):
@@ -48,11 +56,18 @@ class OneSpelling(Transformer):
 
     def visit_Expr(self, node: ast.Expr) -> ast.stmt:
         self.generic_visit(node)
+        stored = member_named(node.value, "setattr", 3)
+        if stored is not None and isinstance(node.value, ast.Call):
+            target = placed(ast.Attribute(*stored, ast.Store()), node)
+            return placed(ast.Assign([target], node.value.args[2]), node)
         rootless = self.owner is not None and all(named(base, ("object",)) for base in self.owner.bases)
         return placed(ast.Pass(), node) if rootless and tree_text(node) == "super().__init__()" else node
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
+        read = member_named(node, "getattr", 2)
+        if read is not None:
+            return placed(ast.Attribute(*read, ast.Load()), node)
         f, own = node.func, (self.receiver or "",)
         if self.owner is None or not node.args:
             return node

@@ -26,6 +26,8 @@ from typethon.diagnostics.errors import (
 from typethon.middle.library import Libraries
 from typethon.resolve.decided import CHECKING, decide, is_type_checking
 from typethon.resolve.entry import MAIN, runs_more, with_entry
+from typethon.resolve.file_names import write_file_names
+from typethon.resolve.package_versions import Facts, write_versions
 from typethon.resolve.project_rename import Binding, Names, Renamer, Unit, own_name, replaced_builtins, unused
 from typethon.syntax.astutil import keep_written, placed
 from typethon.syntax.declarations import definition_names
@@ -74,6 +76,7 @@ class Origin:
     name: str = SCRIPT
     label: str | None = None
     prefix: Path | None = None
+    versions: tuple[tuple[str, str], ...] = ()
 
 
 def script(path: Path) -> Origin:
@@ -283,6 +286,10 @@ class Loader:
         self.register(unit)
         self.parsed(unit)
         decide(unit.tree, self.libraries, self.is_project)
+        write_file_names(
+            unit.tree, str(location.path.resolve()) if self.executable and location.path is not None else None
+        )
+        write_versions(unit.tree, Facts(unit.package, dict(self.origin.versions)), self.errors)
         return unit
 
     def parsed(self, unit: Unit) -> None:
@@ -649,6 +656,10 @@ def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading)
     reading.errors.tops[-1] = file_top(tree, source, path, module)
     loader = None if origin is None else Loader(origin, reading)
     decide(tree, reading.libraries, in_project if loader is None else loader.is_project)
+    written = str(origin.path.resolve()) if origin is not None and reading.executable else None
+    write_file_names(tree, written)
+    versions = {} if origin is None else dict(origin.versions)
+    write_versions(tree, Facts(module.rpartition(".")[0], versions), reading.errors)
     if loader is None or not loader.joins(tree):
         return by_itself(tree, source, reading)
     return loader.run(loader.seed(tree, source))

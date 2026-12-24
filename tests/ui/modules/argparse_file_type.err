@@ -3,5 +3,6 @@ error[unsupported-syntax]: `type=` takes `int`, `float`, `str`, `Path` or a func
   |
 6 |     parser.add_argument("source", type=argparse.FileType("r"))
   |                                        ^^^^^^^^^^^^^^^^^^^^^^
+  = help: write a function that takes the text and returns the value, both with their types
 
 1 error

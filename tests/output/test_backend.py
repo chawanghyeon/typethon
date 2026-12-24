@@ -120,6 +120,17 @@ def test_a_wheel_is_tagged_with_the_platform_its_module_is_built_for(
     assert name.removesuffix(".whl").split("-")[-1] == built_for(module)
 
 
+def test_a_module_reads_the_version_of_the_project_it_is_packed_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = 'from importlib.metadata import version\n\n\ndef release() -> str:\n    return version("my_proj")\n'
+    entered(tmp_path, monkeypatch, {**FILES, "src/myproj/fast.py": source, "src/myproj/__init__.py": ""})
+    name = backend.build_wheel(str(tmp_path / "dist"))
+    with zipfile.ZipFile(tmp_path / "dist" / name) as wheel:
+        wheel.extractall(tmp_path / "site")
+    assert run_importing("from myproj.fast import release\n\nprint(release())\n", tmp_path / "site").stdout == "0.1.0\n"
+
+
 def test_build_wheel_holds_the_compiled_module_its_stub_and_the_rest_of_the_package(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

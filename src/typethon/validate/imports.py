@@ -347,6 +347,25 @@ REFUSED_BUILTINS = {
         "`callable` is a function that tests a value, not a type",
         "annotate the parameter `Callable[...]`",
     ),
+    "hasattr": (
+        "`hasattr` is not supported: the fields of an object are known when the program compiles",
+        "test the class with `isinstance`, or give the field a value that says it is missing, as `None`",
+    ),
+    "getattr": (
+        "`getattr` is not supported: the fields of an object are known when the program compiles",
+        "write `x.name`, or keep the values in a dict and read `d[name]`",
+    ),
+    "setattr": (
+        "`setattr` is not supported: the fields of an object are known when the program compiles",
+        "write `x.name = value`, or keep the values in a dict and write `d[name] = value`",
+    ),
+    "delattr": ("`delattr` is not supported: an object keeps all its fields", "set the field to `None`"),
+    "dir": ("`dir` is not supported: objects hold no dict of attributes", "write the names out"),
+    "object": ("`object` is not supported as a value", "make a class of its own, or use `None` as the mark"),
+    "__file__": (
+        "`__file__` is the path of a source file, which an installed extension module no longer has",
+        "take the path as a parameter",
+    ),
     "vars": ("`vars` is not supported: objects hold no dict of attributes", "read the fields by name"),
     "globals": ("`globals` is not supported: names are resolved when the program compiles", "use the name itself"),
     "locals": ("`locals` is not supported: names are resolved when the program compiles", "use the name itself"),

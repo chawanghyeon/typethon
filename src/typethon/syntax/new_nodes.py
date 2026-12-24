@@ -111,6 +111,10 @@ def membership(op: ast.cmpop, found: ast.expr, at: ast.AST) -> ast.expr:
     return found if isinstance(op, ast.In) else placed(ast.UnaryOp(ast.Not(), found), at)
 
 
+def is_present(e: ast.expr, at: ast.AST) -> ast.expr:
+    return placed(ast.Compare(e, [ast.IsNot()], constants_at([None], at)), at)
+
+
 def conjunction(tests: list[ast.expr], at: ast.AST) -> ast.expr:
     if not tests:
         return placed(ast.Constant(True), at)

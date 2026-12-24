@@ -4,6 +4,7 @@ from typing import TypeVar
 
 from typethon.lowering.unpacking import Reads
 from typethon.syntax.astutil import placed
+from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import is_not
 from typethon.syntax.new_nodes import loaded, store_name
 from typethon.syntax.walk import Transformer, copied, walk
@@ -50,6 +51,11 @@ class ChoiceRewriter(Transformer):
     def inside(self, node: N) -> N:
         self.generic_visit(node)
         return node
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        if called_name(node) != "bool" or len(node.args) != 1 or not isinstance(node.args[0], ast.BoolOp):
+            return self.inside(node)
+        return self.visit(placed(ast.IfExp(node.args[0], ast.Constant(True), ast.Constant(False)), node))
 
     def visit_BoolOp(self, node: ast.BoolOp) -> ast.expr:
         self.generic_visit(node)

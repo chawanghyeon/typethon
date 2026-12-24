@@ -149,8 +149,11 @@ No `for row in cur`, `row_factory` or `sqlite3.Row`. Parameters with `None` come
 
 ## Programs
 
-- `argparse`: names, types, defaults and choices are literals. `args = parser.parse_args()` has typed fields; pass it as
-  `args: argparse.Namespace`. An option without a default is `T | None`. No `parse_known_args`, `FileType` or `extend`.
+- `importlib.metadata`: `version("NAME")` and `PackageNotFoundError`, read when the program is compiled. `__file__` is the
+  path of the source file, in programs only.
+- `argparse`: names, types and choices are literals or module constants; helpers, loops over literals, `parents=` and
+  `parse_known_args` work. `args = parser.parse_args()` has typed fields; pass it as `args: argparse.Namespace`. An option
+  without a default is `T | None`. No `FileType`, `REMAINDER` or own action class.
 - `sys.argv` is read-only: `args = list(sys.argv)`.
 - `logging`: write `logger = logging.getLogger(__name__)` at module level. In an extension module the name is a literal.
   Handlers are `StreamHandler`, `FileHandler`, `NullHandler` and `RotatingFileHandler`. No filters, `extra` or handler

@@ -19,6 +19,7 @@ from typethon.middle.types import (
     is_false,
     joined_literal,
 )
+from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import compared_pair, is_none, is_not
 from typethon.syntax.new_nodes import called, loaded
 from typethon.typeck.lineage import no_truth_method
@@ -73,7 +74,12 @@ def assigned(cx: FnCtxt, e: ast.expr) -> bool:
     return f"{path_key(cx, e)}{ASSIGNED}" in cx.narrowed
 
 
-def narrowing(cx: FnCtxt, test: ast.expr) -> tuple[Narrowed, Narrowed]:
+def is_truth_call(e: ast.Call) -> bool:
+    return called_name(e) == "bool" and len(e.args) == 1
+
+
+def narrowing(cx: FnCtxt, tested: ast.expr) -> tuple[Narrowed, Narrowed]:
+    test = tested.args[0] if isinstance(tested, ast.Call) and is_truth_call(tested) else tested
     if is_not(test):
         when_true, when_false = narrowing(cx, test.operand)
         return when_false, when_true

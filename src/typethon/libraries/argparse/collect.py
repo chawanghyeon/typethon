@@ -1,60 +1,54 @@
 import argparse
 import ast
+import copy
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import TypeVar
 
-from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
+from typethon.diagnostics.errors import CompileError, Diagnostics
+from typethon.libraries.argparse.values import (
+    CONV_FLOAT,
+    CONV_FUNC,
+    CONV_INT,
+    CONV_PATH,
+    CONV_STR,
+    PLAIN_SPEC,
+    FuncRef,
+    Function,
+    TypeSpec,
+    Values,
+    argparse_name,
+    fail,
+    given_mode,
+    is_argparse,
+    joins_formatters,
+)
+from typethon.syntax.arguments import Bound, Parameters, bind, fixed_parameters, keyword_defaults, positional_defaults
 from typethon.syntax.astutil import placed
-from typethon.syntax.contracts import mode_of
+from typethon.syntax.calls import called_name, method_call
 from typethon.syntax.declarations import functions_by_name
-from typethon.syntax.expressions import dotted_name, is_number, named, string_literal
-from typethon.syntax.import_forms import reads_member
-from typethon.syntax.statements import assigned_name, own_statements
-from typethon.syntax.walk import walk
-from typethon.validate.class_shape import constant, members
+from typethon.syntax.expressions import is_none, named
+from typethon.syntax.names import loaded_names
+from typethon.syntax.statements import after_imports, assigned_name, assigned_target, own_statements
+from typethon.syntax.walk import copied, walk
 
-CONV_STR, CONV_INT, CONV_FLOAT, CONV_PATH, CONV_FUNC = range(5)
-NAMED_CONVS = {"str": CONV_STR, "int": CONV_INT, "float": CONV_FLOAT}
-RETURNS = ("int", "float", "str", "bool")
 PARSER_KEYS = ("prog", "usage", "description", "epilog", "formatter_class", "add_help", "allow_abbrev")
-PARSER_KEYS += ("argument_default",)
+PARSER_KEYS += ("argument_default", "parents", "conflict_handler")
 SUBPARSER_KEYS = ("title", "description", "prog", "dest", "required", "help", "metavar")
 CHILD_KEYS = ("help", "aliases", "usage", "description", "epilog", "formatter_class", "add_help", "allow_abbrev")
+CHILD_KEYS += ("prog", "parents", "conflict_handler")
 ARGUMENT_KEYS = ("action", "nargs", "const", "default", "type", "choices", "required", "help", "metavar", "dest")
 ARGUMENT_KEYS += ("version",)
-FORMATTERS = (
-    "HelpFormatter",
-    "RawDescriptionHelpFormatter",
-    "RawTextHelpFormatter",
-    "ArgumentDefaultsHelpFormatter",
-    "MetavarTypeHelpFormatter",
-)
-ACTIONS = ("store", "store_const", "store_true", "store_false", "append", "count", "help", "version")
-CONSTANTS = ("SUPPRESS", "OPTIONAL", "ZERO_OR_MORE", "ONE_OR_MORE")
+ACTIONS = ("store", "store_const", "store_true", "store_false", "append", "extend", "count", "help", "version")
 CONSUMERS = ("parse_args", "parse_known_args", "error", "exit")
 CONSUMERS += ("print_help", "print_usage", "format_help", "format_usage")
 PARSER_METHODS = ("add_argument", "add_argument_group", "add_mutually_exclusive_group", "add_subparsers")
 PARSER_METHODS += ("set_defaults",)
+SETS_UP = (*PARSER_METHODS, "add_parser")
 DONE = object()
-Function = ast.FunctionDef | ast.AsyncFunctionDef
+SETTINGS = ("prog", "usage", "description", "epilog", "formatter_class", "allow_abbrev")
 PLAIN: dict[str, object] = {"color": False} if sys.version_info >= (3, 14) else {}
-
-
-@dataclass(frozen=True)
-class TypeSpec:
-    conv: int
-    name: str
-    ann: str
-    expr: str
-
-
-@dataclass(frozen=True)
-class FuncRef:
-    name: str
-    mode: str | None
 
 
 @dataclass
@@ -72,27 +66,11 @@ class Collected:
     envs: dict[int, dict[str, Node]] = field(default_factory=dict)
     factories: dict[str, Node] = field(default_factory=dict)
     removed: list[Function] = field(default_factory=list)
+    kept: list[object] = field(default_factory=list)
+    parents: set[int] = field(default_factory=set)
+    functions: dict[str, Function] = field(default_factory=dict)
+    handlers: list[ast.stmt] = field(default_factory=list)
     sites: dict[int, ast.Call] = field(default_factory=dict)
-
-
-PLAIN_SPEC = TypeSpec(CONV_STR, "str", "str", "str")
-
-
-def given_mode(function: ast.FunctionDef) -> str | None:
-    first = function.args.args[0].annotation if function.args.args else None
-    return None if first is None else mode_of(first)
-
-
-def fail(node: ast.AST, message: str, advice: str | None = None) -> CompileError:
-    return error_at(node, Code.UNSUPPORTED_SYNTAX, message, None if advice is None else help_only(advice))
-
-
-def is_argparse(e: ast.expr, name: str) -> bool:
-    return reads_member(e, "argparse", name)
-
-
-def module_constants(tree: ast.Module) -> dict[str, ast.expr]:
-    return {found[0]: found[1].value for stmt in tree.body if (found := constant(stmt)) is not None}
 
 
 T = TypeVar("T")
@@ -125,86 +103,51 @@ def real_type(spec: TypeSpec) -> object:
     return {CONV_STR: str, CONV_INT: int, CONV_FLOAT: float}[spec.conv]
 
 
+def sets_up(nodes: Sequence[ast.AST]) -> bool:
+    return any(isinstance(n, ast.Attribute) and n.attr in SETS_UP for node in nodes for n in walk(node))
+
+
 class Collector:
     def __init__(self, tree: ast.Module, errors: Diagnostics) -> None:
         self.tree = tree
         self.errors = errors
         self.maker: ast.stmt = ast.Pass()
-        self.functions = members(tree)
-        self.constants = module_constants(tree)
-        self.found = Collected()
-        self.depth = 0
-
-    def literal(self, e: ast.expr) -> object:
-        if isinstance(e, ast.Constant):
-            return e.value
-        if isinstance(e, ast.UnaryOp) and isinstance(e.op, ast.USub | ast.UAdd):
-            value = self.literal(e.operand)
-            if is_number(value):
-                return -value if isinstance(e.op, ast.USub) else value
-        if isinstance(e, ast.List | ast.Tuple):
-            items = [self.literal(item) for item in e.elts]
-            return items if isinstance(e, ast.List) else tuple(items)
-        if isinstance(e, ast.Name) and e.id in self.constants and self.depth < len(self.constants):
-            self.depth += 1
-            try:
-                return self.literal(self.constants[e.id])
-            finally:
-                self.depth -= 1
-        return self.special(e)
-
-    def special(self, e: ast.expr) -> object:
-        for name in CONSTANTS:
-            if is_argparse(e, name):
-                return getattr(argparse, name)
-        if isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == "range" and not e.keywords:
-            numbers = [n for n in map(self.literal, e.args) if isinstance(n, int) and not isinstance(n, bool)]
-            if 1 <= len(numbers) <= 3 and len(numbers) == len(e.args):
-                return list(range(*numbers))
-        raise fail(
-            e,
-            "argparse reads its options when the program is compiled, so this value must be written out",
-            'use a literal such as `"text"`, `3` or `["a", "b"]`, or the name of a module constant',
-        )
-
-    def type_spec(self, node: ast.expr) -> TypeSpec:
-        if isinstance(node, ast.Name) and node.id in NAMED_CONVS:
-            return TypeSpec(NAMED_CONVS[node.id], node.id, node.id, node.id)
-        path = dotted_name(node)
-        if path in ("Path", "pathlib.Path"):
-            return TypeSpec(CONV_PATH, "Path", path, path)
-        if named(node, self.functions):
-            return self.function_type(self.functions[node.id], node)
-        raise fail(
-            node,
-            "`type=` takes `int`, `float`, `str`, `Path` or a function of the program, "
-            "which is checked at compile time",
-        )
-
-    def function_type(self, function: ast.FunctionDef, at: ast.expr) -> TypeSpec:
-        given = function.args
-        result = function.returns.id if isinstance(function.returns, ast.Name) else None
-        if len(given.args) != 1 or given.defaults or given.vararg or given.kwarg or given.kwonlyargs:
-            raise fail(at, f"`{function.name}` takes one `str` parameter, as a `type=` function does")
-        if result not in RETURNS:
-            raise fail(
-                at,
-                f"`{function.name}` is a `type=` function, so its return annotation is `int`, `float`, `str` or `bool`",
-            )
-        return TypeSpec(CONV_FUNC, function.name, str(result), function.name)
+        self.functions = functions_by_name(tree.body)
+        self.values = Values(tree, self.functions)
+        self.found = Collected(functions=self.functions)
+        self.env: dict[str, Node] = {}
+        self.returned: Node | None = None
+        self.helpers: dict[str, Function] = {}
+        self.active: list[str] = []
 
     def value_of(self, key: str, node: ast.expr) -> object:
         if key == "type":
-            return real_type(self.type_spec(node))
+            return real_type(self.values.type_spec(node))
         if key == "formatter_class":
-            if isinstance(node, ast.Attribute) and is_argparse(node, node.attr) and node.attr in FORMATTERS:
-                return getattr(argparse, node.attr)
-            raise fail(node, f"`formatter_class` is one of {', '.join(f'`argparse.{n}`' for n in FORMATTERS)}")
+            return self.values.formatter(node)
+        if key == "parents":
+            return self.copied_parents(node)
         if key == "action" and is_argparse(node, "BooleanOptionalAction"):
             return argparse.BooleanOptionalAction
-        if key in ("default", "const") and isinstance(node, ast.Name) and node.id in self.functions:
+        if key in ("default", "const") and named(node, self.functions):
             return FuncRef(node.id, given_mode(self.functions[node.id]))
-        return self.literal(node)
+        return self.values.default(node) if key == "default" else self.values.literal(node)
+
+    def copied_parents(self, node: ast.expr) -> list[argparse.ArgumentParser]:
+        given = [self.receiver(item) for item in node.elts] if isinstance(node, ast.List | ast.Tuple) else [None]
+        reals = [n.real for n in given if n is not None and isinstance(n.real, argparse.ArgumentParser)]
+        if len(reals) != len(given):
+            raise fail(node, "`parents=` is a list of parsers, written out")
+        return [self.parent_copy(real) for real in reals]
+
+    def parent_copy(self, real: argparse.ArgumentParser) -> argparse.ArgumentParser:
+        found, made = self.found, copy.deepcopy(real)
+        found.parents.add(id(real))
+        found.kept.append(made)
+        for old, new in zip(real._actions, made._actions, strict=True):
+            found.types[id(new)] = found.types.get(id(old), PLAIN_SPEC)
+            found.sites[id(new)] = found.sites.get(id(old), found.sites[id(real)])
+        return made
 
     def keywords(self, call: ast.Call, allowed: tuple[str, ...], label: str) -> dict[str, object]:
         found: dict[str, object] = {}
@@ -219,10 +162,11 @@ class Collector:
         return found
 
     def names(self, call: ast.Call, label: str, wanted: int | None = None) -> list[str]:
-        given = [string_literal(a) for a in call.args]
-        if any(g is None for g in given) or (wanted is not None and len(given) != wanted):
+        given = [self.values.literal(a) for a in call.args]
+        texts = [g for g in given if isinstance(g, str)]
+        if len(texts) != len(given) or (wanted is not None and len(given) != wanted):
             raise fail(call, f"`{label}` is given its names as text written out")
-        return [g for g in given if g is not None]
+        return texts
 
     def new_parser(self, call: ast.Call) -> Node:
         kwargs = self.keywords(call, PARSER_KEYS, "ArgumentParser")
@@ -242,7 +186,7 @@ class Collector:
         spec = PLAIN_SPEC
         for kw in call.keywords:
             if kw.arg == "type":
-                spec = self.type_spec(kw.value)
+                spec = self.values.type_spec(kw.value)
         if kwargs.get("action") not in (*ACTIONS, argparse.BooleanOptionalAction, None):
             raise fail(call, f"`action` is one of {', '.join(f'`{a}`' for a in ACTIONS)} or `BooleanOptionalAction`")
         if spec.conv in (CONV_PATH, CONV_FUNC) and kwargs.get("choices") is not None:
@@ -255,10 +199,22 @@ class Collector:
     def set_defaults(self, base: Node, call: ast.Call) -> None:
         if call.args:
             raise fail(call, "`set_defaults` takes its defaults as keywords")
-        values = {kw.arg: self.value_of("default", kw.value) for kw in call.keywords if kw.arg is not None}
+        values = {kw.arg: self.kept_default(kw.value) for kw in call.keywords if kw.arg is not None}
         if len(values) != len(call.keywords):
             raise fail(call, "`set_defaults` takes its defaults written out, not `**`")
         holder(base).set_defaults(**values)
+
+    def kept_default(self, e: ast.expr) -> object:
+        if not isinstance(e, ast.Lambda):
+            return self.value_of("default", e)
+        if loaded_names(e.body) & self.values.local or len(fixed_parameters(e.args)) != 1:
+            raise fail(e, "a lambda of `set_defaults` takes the namespace and reads nothing of the function around it")
+        name, args = f"$handler{len(self.found.handlers)}", copied(e.args)
+        fixed_parameters(args)[0].annotation = placed(argparse_name("Namespace"), e)
+        made = ast.FunctionDef(name, args, [placed(ast.Return(e.body), e)], [], None, None, type_params=[])
+        self.functions[name] = placed(made, e)
+        self.found.handlers.append(self.functions[name])
+        return FuncRef(name, None)
 
     def group(self, base: Node, call: ast.Call, mutex: bool) -> Node:
         real = holder(base)
@@ -307,82 +263,176 @@ class Collector:
             raise fail(call, f"`{name}` does not fit a `{base.kind}` object of argparse")
         return None
 
-    def receiver(self, e: ast.expr, env: dict[str, Node]) -> Node | None:
+    def receiver(self, e: ast.expr) -> Node | None:
         if isinstance(e, ast.Name):
-            return env.get(e.id)
-        found = self.evaluate(e, env)
+            return self.env.get(e.id)
+        found = self.evaluate(e)
         return found if isinstance(found, Node) else None
 
-    def evaluate(self, e: ast.expr, env: dict[str, Node]) -> Node | object | None:
+    def evaluate(self, e: ast.expr) -> Node | object | None:
+        if isinstance(e, ast.Name):
+            return self.env.get(e.id)
         if not isinstance(e, ast.Call):
             return None
-        func = e.func
-        if is_argparse(func, "ArgumentParser"):
+        if is_argparse(e.func, "ArgumentParser"):
             return self.new_parser(e)
-        if isinstance(func, ast.Name) and func.id in self.found.factories:
-            return self.found.factories[func.id]
-        if isinstance(func, ast.Attribute):
-            base = self.receiver(func.value, env)
-            return None if base is None else self.method(base, func.attr, e)
-        return None
+        name, method = called_name(e), method_call(e)
+        if name is not None:
+            return self.found.factories.get(name) or self.helped(name, e)
+        base = None if method is None else self.receiver(method[1].value)
+        return None if base is None or method is None else self.method(base, method[1].attr, e)
 
-    def setup(self, stmt: ast.stmt, env: dict[str, Node], factory: Function | None) -> bool:
+    def helped(self, name: str, call: ast.Call) -> Node | object | None:
+        function = self.functions.get(name)
+        if function is None or name in self.active or function.args.vararg or not self.helps(function):
+            return None
+        defaults = {p.arg: d for p, d in [*positional_defaults(function.args), *keyword_defaults(function.args)]}
+        required = [name for name, default in defaults.items() if default is None]
+        found = bind(call, Parameters(list(defaults), len(positional_defaults(function.args)), required))
+        if not isinstance(found, Bound) or found.extra or found.keywords:
+            return None
+        nodes = {p: node for p, a in found.given.items() if (node := self.receiver(a)) is not None}
+        if not nodes:
+            return None
+        given = {**defaults, **found.given}
+        values = {p: self.passed(a) for p, a in given.items() if p not in nodes and a is not None}
+        self.helpers[name] = function
+        return self.inlined(function, nodes, values)
+
+    def helps(self, function: Function) -> bool:
+        called = [n for n in map(called_name, walk(function)) if n is not None and n != function.name]
+        return sets_up(function.body) or any(n in self.helpers for n in called)
+
+    def passed(self, e: ast.expr) -> object:
+        try:
+            return self.value_of("default", e)
+        except CompileError as error:
+            return error
+
+    def inlined(self, function: Function, nodes: dict[str, Node], values: dict[str, object]) -> Node | object:
+        before, self.env = self.env, nodes
+        returned, self.returned = self.returned, None
+        self.active.append(function.name)
+        try:
+            with self.values.inside(function), self.values.binding(values):
+                self.only_setup(own_statements(function), f"`{function.name}`")
+            return DONE if self.returned is None else self.returned
+        finally:
+            self.active.pop()
+            self.env, self.returned = before, returned
+
+    def only_setup(self, body: list[ast.stmt], label: str) -> None:
+        kept = [stmt for stmt in self.scan(body) if self.values.assigned(stmt) is None]
+        if kept:
+            raise fail(kept[0], f"{label} builds a parser, so it holds only the parser's setup")
+
+    def setup(self, stmt: ast.stmt) -> bool:
         if isinstance(stmt, ast.Assign | ast.AnnAssign):
+            if self.changed(stmt):
+                return True
             name = assigned_name(stmt)
-            made = None if name is None or stmt.value is None else self.evaluate(stmt.value, env)
+            made = None if name is None or stmt.value is None else self.evaluate(stmt.value)
             if name is not None and isinstance(made, Node):
-                env[name] = made
+                self.env[name] = made
             return isinstance(made, Node)
         if isinstance(stmt, ast.Expr):
-            return self.evaluate(stmt.value, env) is not None
-        if isinstance(stmt, ast.Return) and factory is not None and isinstance(stmt.value, ast.Name):
-            node = env.get(stmt.value.id)
-            if node is not None:
-                self.found.factories[factory.name] = node
-            return node is not None
-        return False
+            return self.evaluate(stmt.value) is not None
+        if isinstance(stmt, ast.Return):
+            return self.gives(stmt)
+        if isinstance(stmt, ast.For) and sets_up(stmt.body):
+            return self.repeated(stmt)
+        return isinstance(stmt, ast.If) and sets_up([*stmt.body, *stmt.orelse]) and self.chosen(stmt)
 
-    def scan(self, body: list[ast.stmt], env: dict[str, Node], factory: Function | None) -> list[ast.stmt]:
-        return [stmt for stmt in body if not self.setup(stmt, env, factory)]
+    def changed(self, stmt: ast.Assign | ast.AnnAssign) -> bool:
+        target = assigned_target(stmt)
+        owner = self.receiver(target.value) if isinstance(target, ast.Attribute) else None
+        if owner is None or not isinstance(target, ast.Attribute) or stmt.value is None:
+            return False
+        if owner.kind != "parser" or target.attr not in SETTINGS:
+            raise fail(stmt, f"`{target.attr}` of a parser cannot be set", "give it to the call that makes the parser")
+        setattr(owner.real, target.attr, self.value_of(target.attr, stmt.value))
+        return True
+
+    def gives(self, stmt: ast.Return) -> bool:
+        if stmt.value is None or is_none(stmt.value):
+            return bool(self.active)
+        found = self.evaluate(stmt.value)
+        self.returned = found if isinstance(found, Node) else self.returned
+        return isinstance(found, Node)
+
+    def chosen(self, stmt: ast.If) -> bool:
+        self.only_setup(stmt.body if self.values.literal(stmt.test) else stmt.orelse, "this `if`")
+        return True
+
+    def repeated(self, stmt: ast.For) -> bool:
+        for item in self.values.items(stmt.iter):
+            nodes, values = dict[str, Node](), dict[str, object]()
+            for name, part in self.values.unpacked(stmt.target, item).items():
+                node = self.receiver(part) if isinstance(part, ast.expr) else None
+                if node is not None:
+                    nodes[name] = node
+                else:
+                    values[name] = self.passed(part) if isinstance(part, ast.expr) else part
+            self.env.update(nodes)
+            with self.values.binding(values):
+                self.only_setup(stmt.body, "this loop")
+        return True
+
+    def scan(self, body: list[ast.stmt]) -> list[ast.stmt]:
+        kept: list[ast.stmt] = []
+        for stmt in body:
+            if not self.setup(stmt):
+                self.values.keep(stmt)
+                kept.append(stmt)
+        return kept
 
     def function(self, function: Function) -> None:
-        self.maker = function
-        env: dict[str, Node] = {}
+        self.maker, self.env, self.returned = function, {}, None
         body = own_statements(function)
-        kept = self.scan(body, env, function)
-        self.found.envs[id(function)] = env
-        if function.name in self.found.factories:
-            if kept:
-                raise fail(function, f"`{function.name}` builds a parser, so it holds only the parser's setup")
-            self.found.removed.append(function)
-        elif len(kept) != len(body):
-            function.body = kept or [placed(ast.Pass(), function)]
+        with self.values.inside(function):
+            kept = self.scan(body)
+            self.found.envs[id(function)] = self.env
+            if self.returned is not None:
+                self.found.factories[function.name] = self.returned
+                self.found.removed.append(function)
+                self.only_setup(kept, f"`{function.name}`")
+            elif len(kept) != len(body):
+                function.body = kept or [placed(ast.Pass(), function)]
 
     def builds(self, function: Function) -> bool:
         return any(isinstance(n, ast.Call) and is_argparse(n.func, "ArgumentParser") for n in walk(function))
 
     def functions_in(self, functions: list[Function]) -> None:
         for function in functions:
-            with self.errors.within():
-                self.function(function)
+            if function.name not in self.helpers:
+                with self.errors.within():
+                    self.function(function)
 
     def module(self, functions: list[Function]) -> None:
-        env: dict[str, Node] = {}
+        self.env = {}
         body: list[ast.stmt] = []
         for stmt in self.tree.body:
             self.maker, taken = stmt, False
             with self.errors.within():
-                taken = stmt not in functions and self.setup(stmt, env, None)
+                taken = stmt not in functions and self.setup(stmt)
             body += [] if taken else [stmt]
         self.tree.body = body
-        self.found.envs[id(self.tree)] = env
+        self.found.envs[id(self.tree)] = self.env
 
     def collect(self) -> Collected:
-        functions = list(functions_by_name(self.tree.body).values())
+        functions = list(self.functions.values())
         building = [f for f in functions if self.builds(f)]
         self.functions_in(building)
         self.module(functions)
-        self.functions_in([f for f in functions if f not in building])
-        removed = {id(f) for f in self.found.removed}
+        rest = [f for f in functions if f not in building]
+        self.functions_in([f for f in rest if f.name not in self.helpers])
+        methods = [m for node in self.tree.body if isinstance(node, ast.ClassDef) for m in node.body]
+        self.functions_in([m for m in methods if isinstance(m, Function) and self.builds(m)])
+        formatters = [n for n in self.values.classes.values() if joins_formatters(n)]
+        removed = {id(node) for node in (*self.found.removed, *self.helpers.values(), *formatters)}
         self.tree.body = [s for s in self.tree.body if id(s) not in removed]
+        at = after_imports(self.tree.body)
+        self.tree.body[at:at] = self.found.handlers
+        self.found.kept += self.found.roots
+        self.found.roots = [r for r in self.found.roots if id(r) not in self.found.parents]
         return self.found

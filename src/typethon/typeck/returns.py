@@ -18,6 +18,7 @@ from typethon.middle.types import (
     TupleT,
     Type,
     copy_call,
+    diverges,
     holds_views,
     immutable,
     members_of,
@@ -137,6 +138,8 @@ def infer_return(cx: FnCtxt, func: Func, s: ast.Return) -> None:
         open_result(cx, func, s.value)
         return
     t = owned_return(cx, func, s.value, None)
+    if diverges(t) and s.value is not func.node.body[-1]:
+        return
     if t == NONE:
         cx.bare_returns.setdefault(func.name, s)
         return
@@ -285,7 +288,11 @@ def returned_value(cx: FnCtxt, func: Func, s: ast.Return, value: ast.expr) -> No
     if part_is_none(value) and func.node.returns is None and (wider := widened_parts(cx, func, value, ret)) != ret:
         returns_as(cx, func, wider)
     t = owned_return(cx, func, value, ret)
-    if t != ret:
+    if t == NONE and not diverges(t):
+        widen_return(cx, func, ret)
+    if t == NONE and isinstance(ret, OptT):
+        cx.nothing.add(value)
+    elif t != ret and not diverges(t):
         join_return(cx, func, t, value)
         message = f"`{func.name}` must return {show(ret)}, got {show(t)}"
         raise error_at(s, Code.INVALID_RETURN_TYPE, message, converted_fix(value, t, ret))

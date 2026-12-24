@@ -1,0 +1,15 @@
+error[unsupported-syntax]: `importlib.metadata` is read when the program is compiled, for `version(NAME)` with the name written out
+ --> unknown_package_version.py:5:12
+  |
+5 |     return version(name)
+  |            ^^^^^^^^^^^^^
+  = help: write the name of the package as a text
+
+error[unresolved-reference]: no package `no-such-package-at-all` is installed beside the Python that compiles this program
+ --> unknown_package_version.py:9:11
+  |
+9 |     print(version("no-such-package-at-all"), release("ruff"))
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: install it, or catch `PackageNotFoundError` around this call
+
+2 errors

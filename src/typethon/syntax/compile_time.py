@@ -51,7 +51,11 @@ ALLOWED_NODES = (
     ast.Tuple,
     ast.List,
     ast.Load,
+    ast.Store,
     ast.Slice,
+    ast.ListComp,
+    ast.GeneratorExp,
+    ast.comprehension,
 )
 
 
@@ -74,4 +78,4 @@ def unknown_part(e: ast.expr, names: Collection[str], attributes: Collection[str
 
 def evaluated(e: ast.expr, builtins: Mapping[str, object], values: Mapping[str, object]) -> object:
     code = compile(ast.fix_missing_locations(ast.Expression(copied(e))), "<typethon>", "eval")
-    return eval(code, {"__builtins__": dict(builtins)}, dict(values))
+    return eval(code, {"__builtins__": dict(builtins), **values})

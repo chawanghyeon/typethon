@@ -7,6 +7,7 @@ from operator import eq, ge, gt, le, lt, ne
 from typing import Any
 
 from typethon.middle.library import Libraries
+from typethon.resolve.package_versions import METADATA
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import dotted_name
 from typethon.syntax.imports import Imported, imported_by
@@ -52,7 +53,7 @@ class Decided(Transformer):
     def __init__(self, tree: ast.Module, libraries: Libraries, is_project: Callable[[str | None], bool]) -> None:
         self.libraries = libraries
         self.is_project = is_project
-        self.modules = provided_modules(libraries)
+        self.modules = {*provided_modules(libraries), METADATA}
         self.stored = Counter(n.id for n in walk(tree) if is_store(n))
         self.known: dict[str, bool] = {}
         self.facts = libraries.facts

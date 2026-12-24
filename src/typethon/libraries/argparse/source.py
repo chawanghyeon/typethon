@@ -7,20 +7,21 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.errors import CompileError
-from typethon.libraries.argparse.collect import (
+from typethon.libraries.argparse.collect import Collected
+from typethon.libraries.argparse.run import ERRORS, OPTIONS, SCAN, TOKEN, TYPES, VALUES
+from typethon.libraries.argparse.values import (
     CONV_FLOAT,
     CONV_FUNC,
     CONV_INT,
     CONV_PATH,
     CONV_STR,
     PLAIN_SPEC,
-    Collected,
     FuncRef,
+    HiddenDefault,
     TypeSpec,
+    Written,
     fail,
 )
-from typethon.libraries.argparse.run import ERRORS, OPTIONS, SCAN, TOKEN, TYPES, VALUES
-from typethon.syntax.contracts import MODES
 
 KINDS: dict[type, int] = {
     argparse._StoreAction: 0,
@@ -31,6 +32,7 @@ KINDS: dict[type, int] = {
     argparse._HelpAction: 3,
     argparse._VersionAction: 4,
     argparse._AppendAction: 5,
+    argparse._ExtendAction: 5,
     argparse._SubParsersAction: 6,
     argparse.BooleanOptionalAction: 7,
 }
@@ -69,6 +71,12 @@ class Segment:
     default: str
     value: str
     seen: int | None
+    after: tuple[int, ...] = ()
+
+    def given(self) -> str:
+        return " and ".join(
+            [f"run.seen[{self.seen}] > 0", *(f"run.order[{self.seen}] > run.order[{e}]" for e in self.after)]
+        )
 
 
 @dataclass
@@ -77,11 +85,22 @@ class Dest:
     ann: str
     segments: list[Segment] = field(default_factory=list)
 
+    def needed(self) -> bool:
+        return not self.ann.endswith("None") and any(s.default == "None" for s in self.segments)
+
     def mixed(self) -> bool:
         return any(s.ann != self.ann for s in self.segments)
 
 
 Strict = dict[tuple[str, str], dict[str, str]]
+
+
+def optional(ann: str) -> str:
+    return ann if ann.endswith("| None") else f"{ann} | None"
+
+
+def maybe_none(value: object) -> bool:
+    return value is None or (isinstance(value, Written) and value.maybe)
 
 
 def widened(first: str, second: str) -> str | None:
@@ -97,8 +116,8 @@ class Generated:
     source: str
     indices: dict[int, int]
     namespaces: list[str]
-    parses: list[str]
-    dispatch: dict[str, str]
+    dests: list[dict[str, Dest]]
+    dispatch: dict[str, list[str]]
     uses_prog: bool
 
 
@@ -154,8 +173,6 @@ class Builder:
         self.chains: list[str] = []
         self.wrappers: dict[tuple[str, int], str] = {}
         self.dispatch: dict[str, list[str]] = {}
-        self.modes: dict[str, set[str | None]] = {}
-        self.dispatch_names: dict[str, str] = {}
         self.parents: dict[int, tuple[int, str, list[str]]] = {}
         self.strict: Strict = {}
 
@@ -219,14 +236,7 @@ class Builder:
     def strict_source(self) -> list[str]:
         lines: list[str] = []
         for ann in sorted({ann for fields in self.strict.values() for ann in fields.values()}):
-            lines += [
-                "",
-                f"def _argp_given_{ann}(value: {ann} | None) -> {ann}:",
-                "    if value is None:",
-                '        raise RuntimeError("an argument that this command requires is missing")',
-                "    return value",
-                "",
-            ]
+            lines += needed_source(f"_argp_given_{ann}", ann, f"{ann} | None")
         return lines
 
     def action_source(self, a: argparse.Action) -> str:
@@ -300,7 +310,9 @@ class Builder:
             with plain_terminal():
                 usage, help_text = parser.format_usage(), parser.format_help()
         except (ValueError, TypeError, KeyError) as e:
-            raise self.refuse(parser, f"the help text of this parser cannot be formatted: {e}") from None
+            advice = "write that default out, or a `formatter_class` and `help` that do not show it"
+            message = f"the help text of this parser cannot be formatted: {e}"
+            raise self.refuse(parser, message, advice if isinstance(e, HiddenDefault) else None) from None
         at = self.action_index
         groups = list(parser._mutually_exclusive_groups)
         names = [
@@ -350,21 +362,31 @@ class Builder:
     def placeholder(self, spec: TypeSpec) -> str:
         if spec.conv == CONV_PATH:
             return f'{spec.expr}("")'
-        return PLACEHOLDERS[spec.ann]
+        return PLACEHOLDERS.get(spec.ann, "None")
 
     def wanted(self, spec: TypeSpec) -> type | None:
         if spec.conv == CONV_PATH:
             return None
-        return {"int": int, "float": float, "str": str, "bool": bool}[spec.ann]
+        return {"int": int, "float": float, "str": str, "bool": bool}.get(spec.ann)
 
     def scalar(self, a: argparse.Action, spec: TypeSpec, value: object) -> str:
         if value is None or isinstance(value, FuncRef):
             raise self.refuse(a, "this default is not a value of the argument's type")
+        if isinstance(value, Written):
+            return self.written(a, spec, value)
         if isinstance(value, str):
             return self.string_value(a, spec, value)
         if type(value) is not self.wanted(spec):
             raise self.refuse(a, f"a default or constant of this argument is a `{spec.ann}`, as its `type` gives")
         return self.literal_text(a, value)
+
+    def written(self, a: argparse.Action, spec: TypeSpec, value: Written) -> str:
+        if not value.text or spec.conv == CONV_STR:
+            return f"({value.source})"
+        if not value.maybe:
+            return self.conversion(spec, f"({value.source})", a)
+        name = f"d{self.action_index[id(a)]}"
+        return f"(None if ({name} := {value.source}) is None else {self.conversion(spec, name, a)})"
 
     def string_value(self, a: argparse.Action, spec: TypeSpec, value: str) -> str:
         try:
@@ -377,9 +399,13 @@ class Builder:
         return self.conversion(spec, repr(value), a)
 
     def optional(self, ann: str, none: bool) -> str:
-        return f"{ann} | None" if none else ann
+        return optional(ann) if none else ann
 
     def listed(self, a: argparse.Action, spec: TypeSpec, value: object) -> str:
+        if isinstance(value, Written) and not value.text and not value.maybe:
+            return f"({value.source})"
+        if value in ([], ()):
+            return "[]"
         wanted = self.wanted(spec)
         if not isinstance(value, list | tuple) or wanted is None or any(type(v) is not wanted for v in value):
             raise self.refuse(a, f"the default of this argument is a list of `{spec.ann}` written out")
@@ -397,8 +423,8 @@ class Builder:
             init = self.placeholder(spec) if a.required else "None"
             if default is not None:
                 init = self.scalar(a, spec, default)
-            elif not a.required:
-                ann = f"{ann} | None"
+            if maybe_none(default) and not a.required:
+                ann = optional(ann)
             return ann, init, self.conversion(spec, f"{last}[0]", a)
         if n == -2:
             return self.single_optional(a, spec, last)
@@ -412,7 +438,8 @@ class Builder:
         default = "None" if a.default is None else self.scalar(a, spec, a.default)
         if default == "None" and a.required:
             default = self.placeholder(spec)
-        ann = self.optional(spec.ann, alt is None or default == "None")
+        absent = default == "None" or (maybe_none(a.default) and not a.required)
+        ann = self.optional(spec.ann, maybe_none(alt) or absent)
         value = f"{self.conversion(spec, f'{last}[0]', a)} if len({last}) > 0 else {alt_text}"
         return ann, default, value
 
@@ -437,12 +464,22 @@ class Builder:
             ann, value = f"list[{spec.ann}]", f"[{inner} for x in run.occ[{idx}]]"
         else:
             ann, value = f"list[list[{spec.ann}]]", f"[[{inner} for y in x] for x in run.occ[{idx}]]"
+        if n != -1 and a.default is not None:
+            raise self.refuse(a, "a default list of an `append` argument with several values is not supported")
+        return self.added(a, spec, ann, value)
+
+    def added(self, a: argparse.Action, spec: TypeSpec, ann: str, value: str) -> tuple[str, str, str]:
         if a.default is None:
             return self.optional(ann, not a.required), "None" if not a.required else "[]", value
-        if n != -1:
-            raise self.refuse(a, "a default list of an `append` argument with several values is not supported")
         listed = self.listed(a, spec, a.default)
         return ann, listed, f"{listed} + {value}" if a.default else value
+
+    def extend(self, a: argparse.Action, spec: TypeSpec) -> tuple[str, str, str]:
+        n, idx = self.shape(a)
+        if n in (-1, -2) or n < -4:
+            raise self.refuse(a, "`extend` takes a fixed number, `*` or `+` of values")
+        value = f"[{self.conversion(spec, 'y', a)} for x in run.occ[{idx}] for y in x]"
+        return self.added(a, spec, f"list[{spec.ann}]", value)
 
     def constant(self, a: argparse.Action) -> tuple[str, str, str]:
         const = a.const
@@ -452,6 +489,8 @@ class Builder:
         value = self.literal_text(a, const)
         if a.default is None:
             return f"{name} | None", "None", value
+        if isinstance(a.default, Written) and not a.default.text and not a.default.maybe:
+            return name, f"({a.default.source})", value
         if type(a.default) is not type(const):
             raise self.refuse(a, f"the default of this argument is a `{name}`, as its `const` is")
         return name, self.literal_text(a, a.default), value
@@ -486,7 +525,7 @@ class Builder:
         if kind == STORE:
             return self.store(a, spec)
         if kind == APPEND:
-            return self.append(a, spec)
+            return self.extend(a, spec) if isinstance(a, argparse._ExtendAction) else self.append(a, spec)
         if kind == CONST:
             return self.constant(a)
         if kind == COUNT:
@@ -511,9 +550,30 @@ class Builder:
                 f'with the other name and `metavar="{name}"`',
             )
         found.ann = wide
-        if any(s.parser == segment.parser for s in found.segments):
-            raise self.refuse(at, f"two arguments of one parser store into `{name}`")
         found.segments.append(segment)
+
+    def shared(self, a: argparse.Action, dests: dict[str, Dest]) -> list[Segment]:
+        owner = self.owner[self.action_index[id(a)]]
+        earlier = [s for s in dests[a.dest].segments if s.parser == owner] if a.dest in dests else []
+        kinds = {KINDS[type(self.actions[s.seen])] for s in earlier if s.seen is not None}
+        if earlier and not {KINDS[type(a)], *kinds} <= {STORE, CONST, BOOLEAN}:
+            raise self.refuse(a, f"two arguments of one parser add to `{a.dest}`")
+        return earlier
+
+    def segment_of(self, p: int, a: argparse.Action, dests: dict[str, Dest]) -> Segment:
+        idx, earlier, default = self.action_index[id(a)], self.shared(a, dests), a.default
+        first = [self.actions[s.seen] for s in earlier if s.seen is not None]
+        try:
+            a.default = first[0].default if first else default
+            ann, start, value = self.parts_of(a)
+        finally:
+            a.default = default
+        return Segment(p, ann, self.chains[p], start, value, idx, tuple(self.action_index[id(e)] for e in first))
+
+    def chosen_by(self, parser: argparse.ArgumentParser) -> set[str]:
+        root = self.root_of[self.index[id(parser)]]
+        tree = [p for p, r in zip(self.parsers, self.root_of, strict=True) if r == root]
+        return {key for p in tree for key, value in p._defaults.items() if isinstance(value, FuncRef)}
 
     def defaults_of(self, p: int, dests: dict[str, Dest]) -> None:
         parser = self.parsers[p]
@@ -525,9 +585,10 @@ class Builder:
                 functions = self.dispatch.setdefault(key, [])
                 if value.name not in functions:
                     functions.append(value.name)
-                self.modes.setdefault(key, set()).add(value.mode)
                 text, ann = str(functions.index(value.name) + 1), "int"
                 default = "0" if self.chains[p] else text
+            elif value is None and key in self.chosen_by(parser):
+                ann, text, default = "int", "0", "0"
             elif isinstance(value, bool | int | float | str):
                 text = default = self.literal_text(parser, value)
                 ann = type(value).__name__
@@ -543,9 +604,7 @@ class Builder:
             for a in parser._actions:
                 if KINDS.get(type(a)) in (HELP, VERSION) or a.dest == argparse.SUPPRESS:
                     continue
-                ann, default, value = self.parts_of(a)
-                segment = Segment(p, ann, self.chains[p], default, value, self.action_index[id(a)])
-                self.add(dests, a.dest, segment, a)
+                self.add(dests, a.dest, self.segment_of(p, a, dests), a)
             self.defaults_of(p, dests)
         self.record_strict(root, dests)
         return dests
@@ -556,9 +615,9 @@ class Builder:
             if not (first and not segment.chain):
                 inner.append(f"v{n} = {segment.value}")
         else:
-            if not (first and not segment.chain):
+            if not segment.after and not (first and not segment.chain):
                 inner.append(f"v{n} = {segment.default}")
-            inner += [f"if run.seen[{segment.seen}] > 0:", f"    v{n} = {segment.value}"]
+            inner += [f"if {segment.given()}:", f"    v{n} = {segment.value}"]
         if segment.chain:
             return [f"if {segment.chain}:", *indent(inner)]
         return inner
@@ -568,12 +627,19 @@ class Builder:
         lines += [f"    {d.name}: {d.ann}" for d in dests.values()] or ["    pass"]
         lines += ["", "", f"def _argp_build_{root}(run: _argp_Run) -> {namespace}:"]
         for n, dest in enumerate(dests.values()):
-            lines.append(f"    v{n}: {dest.ann} = {'None' if dest.mixed() else dest.segments[0].default}")
+            ann = optional(dest.ann) if dest.needed() else dest.ann
+            lines.append(f"    v{n}: {ann} = {'None' if dest.mixed() else dest.segments[0].default}")
         for n, dest in enumerate(dests.values()):
             for k, segment in enumerate(dest.segments):
                 lines += indent(self.segment_lines(n, segment, k == 0 and not dest.mixed()))
-        names = ", ".join(f"v{n}" for n in range(len(dests)))
+        names = ", ".join(
+            f"_argp_needed_{root}_{n}(v{n})" if d.needed() else f"v{n}" for n, d in enumerate(dests.values())
+        )
         lines += [f"    return {namespace}({names})", ""]
+        for n, dest in enumerate(dests.values()):
+            lines += (
+                needed_source(f"_argp_needed_{root}_{n}", dest.ann, f"own[{dest.ann} | None]") if dest.needed() else []
+            )
         return lines
 
     def wrapper_source(self) -> list[str]:
@@ -591,7 +657,6 @@ class Builder:
                 f"        _argp_arg_error(run, {p}, {idx}, str(e))",
                 "    except (TypeError, ValueError):",
                 f'        _argp_arg_error(run, {p}, {idx}, "invalid {name} value: " + repr(text))',
-                f"    return {self.placeholder(spec)}",
                 "",
             ]
         return lines
@@ -605,22 +670,21 @@ class Builder:
         tables += [f"    {self.parser_source(p)}," for p in range(len(self.parsers))] + ["]", ""]
         glue: list[str] = []
         namespaces: list[str] = []
-        parses: list[str] = []
+        fields: list[dict[str, Dest]] = []
         for root in range(len(self.found.roots)):
             namespace = self.name_for("Namespace")
-            glue += self.build_source(root, namespace, self.root_fields(root))
+            fields.append(self.root_fields(root))
+            glue += self.build_source(root, namespace, fields[-1])
             first = self.index[id(self.found.roots[root])]
             glue += self.parse_source(root, namespace, first, len(self.actions))
             namespaces.append(namespace)
-            parses.append(f"_argp_parse_{root}")
-        dispatch_lines, dispatch_names = self.dispatch_source(namespaces)
         uses_prog = TOKEN in "\n".join(tables)
         program = ["def _argp_program() -> str:"]
         program += ["    return os.path.basename(sys.argv[0])" if uses_prog else '    return ""', ""]
         library = ERRORS + OPTIONS + VALUES + SCAN
-        later = "\n".join(program + self.wrapper_source() + self.strict_source() + glue + dispatch_lines)
+        later = "\n".join(program + self.wrapper_source() + self.strict_source() + glue)
         source = TYPES + "\n".join(tables) + library + "\n" + later
-        return Generated(self.strict, source, self.index, namespaces, parses, dispatch_names, uses_prog)
+        return Generated(self.strict, source, self.index, namespaces, fields, self.dispatch, uses_prog)
 
     def name_for(self, base: str) -> str:
         name = base
@@ -632,27 +696,29 @@ class Builder:
     def parse_source(self, root: int, namespace: str, first: int, count: int) -> list[str]:
         return [
             "",
-            f"def _argp_parse_{root}(argv: list[str]) -> {namespace}:",
-            "    run = _argp_Run(" + str(count) + ", _argp_program())",
-            f"    _argp_parse_args(run, {first}, argv)",
+            f"def _argp_parse_{root}(argv: list[str] | None) -> {namespace}:",
+            f"    run = _argp_Run({count}, _argp_program())",
+            f"    _argp_parse_args(run, {first}, _argp_argv(argv))",
             f"    return _argp_build_{root}(run)",
+            "",
+            "",
+            f"def _argp_parse_known_{root}(argv: list[str] | None) -> tuple[{namespace}, list[str]]:",
+            f"    run = _argp_Run({count}, _argp_program())",
+            f"    extras = _argp_parse_known(run, {first}, _argp_argv(argv))",
+            f"    return _argp_build_{root}(run), extras",
             "",
         ]
 
-    def dispatch_source(self, namespaces: list[str]) -> tuple[list[str], dict[str, str]]:
-        lines: list[str] = []
-        names: dict[str, str] = {}
-        if self.dispatch and len(namespaces) > 1:
-            raise self.refuse(self.found.roots[1], "`set_defaults(func=...)` is supported with one parser in a program")
-        for dest, functions in self.dispatch.items():
-            names[dest] = f"_argp_call_{dest}"
-            mode = next((mode for mode in MODES if mode in self.modes[dest]), None)
-            given = namespaces[0] if mode is None else f"{mode}[{namespaces[0]}]"
-            lines += ["", f"def _argp_call_{dest}(args: {given}) -> None:"]
-            for k, function in enumerate(functions):
-                lines += [f"    if args.{dest} == {k + 1}:", f"        {function}(args)", "        return"]
-            lines += [f"    raise AttributeError(\"'Namespace' object has no attribute '{dest}'\")", ""]
-        return lines, names
+
+def needed_source(name: str, ann: str, given: str) -> list[str]:
+    return [
+        "",
+        f"def {name}(value: {given}) -> {ann}:",
+        "    if value is None:",
+        '        raise RuntimeError("an argument that this command requires is missing")',
+        "    return value",
+        "",
+    ]
 
 
 def generate(found: Collected, taken: set[str]) -> Generated:

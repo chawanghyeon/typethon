@@ -61,11 +61,14 @@ class _argp_Run:
         self.seen: list[int] = []
         self.occ: list[list[list[str]]] = []
         self.last: list[str] = []
+        self.turn: int = 0
+        self.order: list[int] = []
         for i in range(count):
             row: list[list[str]] = []
             self.seen.append(0)
             self.occ.append(row)
             self.last.append("")
+            self.order.append(0)
         self.prog: str = prog
 
 
@@ -185,6 +188,14 @@ def _argp_exit(status: int, message: str | None) -> NoReturn:
     if message is not None:
         sys.stderr.write(message)
     sys.exit(status)
+
+
+def _argp_not_chosen(name: str) -> NoReturn:
+    raise AttributeError("'Namespace' object has no attribute '" + name + "'")
+
+
+def _argp_argv(argv: list[str] | None) -> list[str]:
+    return sys.argv[1:] if argv is None else argv.copy()
 
 
 def _argp_print_help(parser: int) -> None:
@@ -425,6 +436,8 @@ def _argp_take_action(
     given = _argp_given(spec, texts)
     _argp_validate(run, scan.parser, action, given)
     run.seen[action] += 1
+    run.turn += 1
+    run.order[action] = run.turn
     if not (len(spec.options) == 0 and spec.nargs == -2 and len(given) == 0):
         _argp_exclude(run, scan, action)
     if spec.kind == 3:

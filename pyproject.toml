@@ -57,6 +57,7 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 "src/typethon/libraries/zipfile/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
 "tests/run/classes/computed_class_values.py" = ["RUF012", "UP031"]
 "tests/run/classes/iter_method.py" = ["UP028"]
+"tests/run/classes/getattr_of_literal.py" = ["B009", "B010"]
 "tests/run/functions/empty_defaults.py" = ["B006", "UP028"]
 "tests/run/control/expression_statements.py" = ["B015", "B018"]
 "tests/run/projects/decided_branches/*.py" = ["ANN001", "ANN201", "F401", "F821", "UP036"]
@@ -720,8 +721,10 @@ layers = [
     "constant_arguments",
     "consteval",
     "project",
+    "file_names",
     "entry",
     "decided",
+    "package_versions",
     "project_rename",
     "resolve",
 ]
@@ -813,7 +816,9 @@ layers = [
     "library",
     "lower",
     "source",
+    "flow",
     "collect",
+    "values",
     "run",
 ]
 

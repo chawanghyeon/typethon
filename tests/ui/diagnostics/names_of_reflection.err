@@ -1,0 +1,36 @@
+error[unsupported-syntax]: `hasattr` is not supported: the fields of an object are known when the program compiles
+ --> names_of_reflection.py:7:8
+  |
+7 |     if hasattr(p, name):
+  |        ^^^^^^^
+  = help: test the class with `isinstance`, or give the field a value that says it is missing, as `None`
+
+error[unsupported-syntax]: `setattr` is not supported: the fields of an object are known when the program compiles
+ --> names_of_reflection.py:9:5
+  |
+9 |     setattr(p, name, 1)
+  |     ^^^^^^^
+  = help: write `x.name = value`, or keep the values in a dict and write `d[name] = value`
+
+error[unsupported-syntax]: `dir` is not supported: objects hold no dict of attributes
+  --> names_of_reflection.py:10:11
+   |
+10 |     print(dir(p))
+   |           ^^^
+   = help: write the names out
+
+error[unresolved-reference]: `exit` is put there by the `site` module for the interactive interpreter
+  --> names_of_reflection.py:11:5
+   |
+11 |     exit(1)
+   |     ^^^^
+   = help: write `sys.exit` (safe fix)
+
+error[unresolved-reference]: `quit` is put there by the `site` module for the interactive interpreter
+  --> names_of_reflection.py:16:5
+   |
+16 |     quit()
+   |     ^^^^
+   = help: write `sys.exit` (safe fix)
+
+5 errors

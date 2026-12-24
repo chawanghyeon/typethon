@@ -36,6 +36,7 @@ from typethon.syntax.annotation_parts import annotation_members
 from typethon.syntax.arguments import second_of_two
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.expressions import named
+from typethon.syntax.new_nodes import conjunction, is_present
 from typethon.typeck.any_values import any_test
 from typethon.typeck.conditions import assigned, narrowed_to, narrowing, unnarrowed
 from typethon.typeck.constant_tests import without_test
@@ -147,8 +148,7 @@ def one_by_one(cx: FnCtxt, e: ast.Call) -> Type:
 
 def optional_any_test(cx: FnCtxt, e: ast.Call, value: ast.expr) -> Type:
     test = placed(ast.Call(e.func, [cx.bindings.copied(value), e.args[1]], []), e)
-    held = placed(ast.Compare(value, [ast.IsNot()], [ast.Constant(None)]), e)
-    both = placed(ast.BoolOp(ast.And(), [held, test]), e)
+    both = conjunction([is_present(value, e), test], e)
     cx.enter.expr(cx, both, BOOL, Mode.READ)
     cx.instance_tests[e] = narrowing(cx, both)
     return rewrite_as(cx, e, Rewrite(both))
