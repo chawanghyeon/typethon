@@ -1133,6 +1133,7 @@ exhaustive = true
 containers = ["typethon.syntax"]
 layers = [
     "method_names",
+    "typed_before",
     "unconditional",
     "scope_renames",
     "contracts",
@@ -1209,6 +1210,7 @@ layers = [
     "byte_methods",
     "text_methods",
     "number_methods",
+    "any_paths",
     "iteration",
     "library_objects",
     "method_calls",
@@ -1225,6 +1227,7 @@ layers = [
     "param_evidence",
     "constant_tests",
     "none_asserts",
+    "typed_reads",
     "late_fields",
     "narrowing",
     "never_returns",

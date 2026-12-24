@@ -33,7 +33,7 @@ from typethon.syntax.expressions import is_none
 from typethon.syntax.new_nodes import loaded
 from typethon.typeck.arguments import no_keywords, typed_arguments
 from typethon.typeck.enum_calls import enum_text
-from typethon.typeck.iteration import listed_argument, listed_over, loopable
+from typethon.typeck.iteration import dict_view, listed_argument, listed_over, loopable
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import operator_call
 from typethon.typeck.narrowing import held_members
@@ -105,6 +105,9 @@ def typed_builtin(cx: FnCtxt, e: ast.Call, name: str) -> Type:
         if found is None:
             raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`{name}` does not take {show(left)} and {show(right)}")
         return found.result
+    view = dict_view(cx, e.args[0]) if name == "len" and e.args else None
+    e.args = e.args if view is None else [view[1].value]
+    cx.pinned |= set(e.args) if name == "len" else set()
     t = byte_items(cx, e) if intrinsic is Intrinsic.BYTES else only_argument(cx, e, name)
     spoken = enum_text(cx, e.args[0], t) if intrinsic is Intrinsic.STR else None
     if spoken is not None:

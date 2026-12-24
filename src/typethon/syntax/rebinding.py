@@ -64,6 +64,11 @@ def path_to(node: ast.AST, place: Position) -> list[Step]:
     return []
 
 
+def statement_at(source: str, place: Position) -> ast.stmt | None:
+    path = path_to(ast.parse(source), place)
+    return path[-1].stmt if path else None
+
+
 def function_path(tree: ast.Module, place: Position) -> list[Step]:
     path = path_to(tree, place)
     inner = [i for i, step in enumerate(path) if isinstance(step.parent, ast.FunctionDef | ast.AsyncFunctionDef)]
@@ -132,9 +137,13 @@ def module_names(tree: ast.Module) -> set[str]:
     return {i.local for i in imports_in(tree)}.union(*bound)
 
 
-def unused_name(tree: ast.Module, scope: ast.AST, name: str, word: str) -> str:
+def taken_names(tree: ast.Module, scope: ast.AST) -> set[str]:
     inside = bound_names(scope) | names_inside(scope) | {n.id for n in walk(scope) if isinstance(n, ast.Name)}
-    taken = inside | module_names(tree) | set(dir(builtins))
+    return inside | module_names(tree) | set(dir(builtins))
+
+
+def unused_name(tree: ast.Module, scope: ast.AST, name: str, word: str) -> str:
+    taken = taken_names(tree, scope)
     wanted = f"{name.removesuffix('_' + word)}_{word}"
     return next(n for n in chain([wanted], (f"{wanted}_{k}" for k in count(2))) if n not in taken)
 

@@ -49,6 +49,7 @@ from typethon.syntax.new_nodes import conjunction, is_present
 from typethon.typeck.annotations import PINNED
 from typethon.typeck.any_conversions import any_conversion, json_conversion, json_hint, mixed_display
 from typethon.typeck.any_copies import note_shown, note_taken
+from typethon.typeck.any_paths import any_owned
 from typethon.typeck.any_values import opening, rewrap
 from typethon.typeck.arguments import read_again
 from typethon.typeck.assignments import assign_value, note_change
@@ -194,6 +195,7 @@ def expr(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         )
     if isinstance(t, CoroT):
         unconsumed(cx, e)
+    t = any_owned(cx, e, t, expected, use)
     if e in cx.lookups and use is Mode.OWN and e not in cx.discarded | cx.given_back:
         raise lent_moved(e, defaulted_get(e, cx.calls))
     cx.types[e] = t

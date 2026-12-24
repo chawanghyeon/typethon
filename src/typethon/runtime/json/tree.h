@@ -215,6 +215,10 @@ static void tt_tree_deep(const tt_JsonTree *tree, int line) {
         tt_json_too_deep(line);
 }
 
+static void tt_tree_no_items(const tt_json *n, int line) {
+    tt_jv_raise(TT_TYPE_ERROR, "'%s' object does not support item assignment", tt_model_kind(n), line);
+}
+
 static void tt_tree_put(tt_JsonTree *tree, const tt_JsonTree *key, const tt_JsonTree *with, int line) {
     tt_json n = tt_any_seen(tree), k = tt_any_seen(key);
     if (n.kind == TT_JSON_OBJECT) {
@@ -229,7 +233,7 @@ static void tt_tree_put(tt_JsonTree *tree, const tt_JsonTree *key, const tt_Json
         if (with) tt_any_replace(tree, at, tt_copy_JsonTree(with));
         else tt_any_remove(tree, at);
     } else if (with) {
-        tt_jv_raise(TT_TYPE_ERROR, "'%s' object does not support item assignment", tt_model_kind(&n), line);
+        tt_tree_no_items(&n, line);
     } else {
         tt_jv_raise(TT_TYPE_ERROR, "'%s' object doesn't support item deletion", tt_model_kind(&n), line);
     }
@@ -543,4 +547,89 @@ static tt_str tt_web_dumps(tt_str *json, int64_t indent, bool ascii, bool sort, 
     tt_str made = tt_jv_dumps(tt_jv(json, &doc, line), indent, ascii, sort, line);
     tt_json_free(&doc);
     return made;
+}
+
+static double tt_tree_real(tt_JsonTree *v, int line) {
+    (void)line;
+    tt_json n = tt_any_seen(v);
+    return tt_jv_real(&n);
+}
+
+static bool tt_tree_within(tt_JsonTree *v, tt_JsonTree *key, int line) {
+    (void)line;
+    tt_json k = tt_any_seen(key), n = tt_any_seen(v);
+    int64_t i = tt_jv_numeric(&k) ? tt_jv_position(&k, n.len) : 0;
+    return i >= 0 && i < n.len;
+}
+
+static void tt_tree_insert(tt_JsonTree *tree, int64_t at, tt_JsonTree *item, int line) {
+    tt_tree_append(tree, item, line);
+    tt_any_block *b = tree->block;
+    int64_t last = b->len - 1, i = at < 0 ? at + last : at;
+    i = i < 0 ? 0 : i > last ? last : i;
+    tt_JsonTree moved = b->items[last];
+    memmove(&b->items[i + 1], &b->items[i], (size_t)(last - i) * sizeof(tt_JsonTree));
+    b->items[i] = moved;
+}
+
+static const tt_JsonTree *tt_tree_entered(tt_JsonTree *tree, const tt_JsonTree *entry, int line) {
+    tt_JsonTree *key = &entry->block->items[0];
+    tt_json n = tt_any_seen(tree);
+    if (n.kind != TT_JSON_OBJECT)
+        tt_jv_raise(TT_ATTRIBUTE_ERROR, "'%s' object has no attribute 'setdefault'", tt_model_kind(&n), line);
+    else if (tt_any_find(tree->block, key) < 0)
+        tt_tree_set(tree, key, &entry->block->items[1], line);
+    return n.kind == TT_JSON_OBJECT ? key : NULL;
+}
+
+static tt_JsonTree *tt_tree_step(tt_JsonTree *tree, const tt_JsonTree *key, int line) {
+    if (key->kind == TT_JSON_LIST) key = tt_tree_entered(tree, key, line);
+    if (!key) return NULL;
+    tt_json n = tt_any_seen(tree), k = tt_any_seen(key), found = {0};
+    tt_str one = tt_no_str();
+    bool there = tt_jv_element(&n, &k, &found, &one, line);
+    tt_drop_str(&one);
+    if (!there) return NULL;
+    if (!tt_any_nested(tree)) {
+        tt_tree_no_items(&n, line);
+        return NULL;
+    }
+    if (n.kind == TT_JSON_OBJECT) {
+        tt_any_block *b = tt_any_alone(tree);
+        return &b->items[2 * tt_any_find(b, key) + 1];
+    }
+    return &tt_any_owned(tree)->items[tt_jv_position(&k, n.len)];
+}
+
+static const tt_JsonTree *tt_tree_path(const tt_JsonTree *path, int64_t *n) {
+    bool many = path->kind == TT_JSON_LIST;
+    *n = many ? path->block->len : 1;
+    return many ? path->block->items : path;
+}
+
+static tt_JsonTree tt_tree_take(tt_JsonTree *tree, tt_JsonTree *path, int line) {
+    int64_t n;
+    const tt_JsonTree *keys = tt_tree_path(path, &n);
+    for (int64_t i = 0; tree && i < n; i++) tree = tt_tree_step(tree, &keys[i], line);
+    tt_JsonTree taken = tree ? *tree : (tt_JsonTree){0};
+    if (tree) *tree = (tt_JsonTree){0};
+    return taken;
+}
+
+static void tt_tree_lay(tt_JsonTree *tree, const tt_JsonTree *keys, int64_t n, const tt_JsonTree *item, int line) {
+    if (n == 0) {
+        *tree = tt_copy_JsonTree(item);
+        return;
+    }
+    tt_JsonTree *part = tt_tree_step(tree, keys, line);
+    if (!part) return;
+    tt_tree_lay(part, keys + 1, n - 1, item, line);
+    tt_any_deepen(tree->block, part);
+}
+
+static void tt_tree_place(tt_JsonTree *tree, tt_JsonTree *path, tt_JsonTree *item, int line) {
+    int64_t depth;
+    const tt_JsonTree *first = tt_tree_path(path, &depth);
+    tt_tree_lay(tree, first, depth, item, line);
+    tt_tree_deep(tree, line);
 }

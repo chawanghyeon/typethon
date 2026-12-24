@@ -1,19 +1,36 @@
-error[invalid-arguments]: `pop` is missing argument `default`
- --> any_unsupported_changes.py:6:5
+error[readonly-parameter]: cannot change read-only parameter `data`
+ --> any_unsupported_changes.py:5:5
   |
-6 |     other.pop("k")
-  |     ^^^^^^^^^^^^^^
+5 |     data.setdefault("k", 1)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^
+  = help: declare it `inout[...]`, so the caller sees the change (safe fix)
 
-error[unresolved-attribute]: `extend` needs a list, got Any
- --> any_unsupported_changes.py:7:5
-  |
-7 |     other.extend([1])
-  |     ^^^^^^^^^^^^
+error[unresolved-attribute]: `sort` needs a list, got Any
+  --> any_unsupported_changes.py:11:5
+   |
+11 |     other["k"].sort()
+   |     ^^^^^^^^^^^^^^^
+   = help: put it in a typed list, change that and store it back: `other['k'] = items`
 
-error[unresolved-attribute]: `clear` needs a list or dict or set, got Any
- --> any_unsupported_changes.py:8:5
-  |
-8 |     other.clear()
-  |     ^^^^^^^^^^^
+error[shared-reference]: `part` is a copy of `node['a']`, which CPython shares, and this function changes one of them
+  --> any_unsupported_changes.py:15:12
+   |
+15 |     part = node["a"]
+   |            ^^^^^^^^^
+   = help: use `copy.deepcopy(node['a'])` (unsafe fix)
 
-3 errors
+error[shared-reference]: `held` is a copy of `node['c']`, which CPython shares, so this change would not reach it
+  --> any_unsupported_changes.py:22:5
+   |
+22 |     held["d"] = 2
+   |     ^^^^
+   = help: change it where it is stored, as `node['c'][...]`
+
+error[shared-reference]: `item` is a copy of an item of `node['rows']`, which CPython shares, so this change would not reach it
+  --> any_unsupported_changes.py:28:9
+   |
+28 |         item["seen"] = True
+   |         ^^^^
+   = help: loop over the positions, `for i in range(len(node['rows'])):`, and change `node['rows'][i]`
+
+5 errors

@@ -32,7 +32,8 @@ def known_missing(cx: FnCtxt, name: str) -> None:
 
 
 def visible(cx: FnCtxt, e: ast.Name) -> Var | None:
-    held = None if e in cx.defaulted else cx.current().vars.get(cx.bindings.key(e))
+    apart = e in cx.defaulted and cx.current() is not cx.funcs.get(INIT)
+    held = None if apart else cx.current().vars.get(cx.bindings.key(e))
     return held or module_value(cx, e)
 
 

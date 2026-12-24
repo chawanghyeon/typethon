@@ -7,6 +7,7 @@ from typethon.middle.types import (
     EXCEPTION,
     FLOAT,
     INT,
+    JSONV,
     STR,
     TEXTS,
     EnumT,
@@ -27,6 +28,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.expressions import int_literal, takes_slice
 from typethon.syntax.new_nodes import called_method
+from typethon.typeck.any_paths import any_entry
 from typethon.typeck.arguments import rewritten_call
 from typethon.typeck.distinct import distinct_attribute, distinct_of
 from typethon.typeck.enum_calls import enum_property
@@ -203,6 +205,8 @@ def opaque_attribute(cx: FnCtxt, e: ast.Attribute, base: OpaqueT) -> Type | None
 
 
 def item_call(cx: FnCtxt, e: ast.Subscript, base: Type) -> Type:
+    if e in cx.entered and base == JSONV:
+        return any_entry(cx, e)
     sliced = isinstance(e.slice, ast.Slice)
     name = "__getitem__"
     call, _ = sliced_call(cx, e, name, [], base) if sliced else operator_call(cx, e, name, [e.value, e.slice], base)

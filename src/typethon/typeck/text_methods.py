@@ -11,7 +11,7 @@ from typethon.syntax.astutil import placed
 from typethon.syntax.calls import sole_argument
 from typethon.syntax.expressions import is_none, named, string_literal
 from typethon.typeck.arguments import bound_keywords, read_args, typed_argument, typed_arguments
-from typethon.typeck.iteration import looped_argument
+from typethon.typeck.iteration import dict_view, listed_argument, looped_argument
 from typethon.typeck.method_calls import receive
 from typethon.typeck.state import FnCtxt
 
@@ -201,6 +201,8 @@ def joined_text(cx: FnCtxt, e: ast.Call, text: Type) -> Type:
         return STR
     if len(e.args) != 1:
         typed_arguments(cx, e, [(ListT(text), Mode.READ)], "`join`")
+    if dict_view(cx, e.args[0]) is not None:
+        e.args = [listed_argument(cx, e.args[0], "join")]
     cx.pinned.add(e.args[0])
     items = cx.enter.expr(cx, e.args[0], ListT(text), Mode.READ)
     if not isinstance(items, ListT) and text == STR:

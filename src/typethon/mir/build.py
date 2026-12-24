@@ -152,12 +152,14 @@ def stmt_Expr(b: BodyBuilder, s: ast.Expr) -> None:
         b.current = target
         return
     t = b.prog.types[s.value]
-    if s.value in b.prog.entered:
+    if s.value in b.prog.entered and s.value not in b.prog.rewrites:
         place_of(b, s.value)
     elif s.value in b.prog.lookups:
         address(b, s.value)
     elif t == NONE and isinstance(s.value, ast.Call):
-        call_expr(b, s.value, None)
+        done = b.prog.rewrites[s.value].call if s.value in b.prog.rewrites else s.value
+        assert isinstance(done, ast.Call)
+        call_expr(b, done, None)
     elif isinstance(s.value, ast.Call | ast.Await):
         temp_place(b, s.value)
     else:

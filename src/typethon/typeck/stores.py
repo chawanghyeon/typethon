@@ -36,6 +36,7 @@ from typethon.syntax.names import plain_names, read_names
 from typethon.syntax.new_nodes import called_method
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import mismatch, wrong_count
+from typethon.typeck.any_paths import any_row, item_change_within
 from typethon.typeck.arguments import read_again
 from typethon.typeck.assignments import (
     assign_value,
@@ -139,6 +140,8 @@ def set_property(cx: FnCtxt, target: ast.expr, value: ast.expr) -> bool:
     if decl is not None and base is not None and isinstance(target, ast.Subscript):
         return typed_store(cx, target, base, decl, value)
     if base is not None and item_change(cx, target, base, "__setitem__", [value]):
+        return True
+    if base is None and item_change_within(cx, target, "set", [value]):
         return True
     setter = None if base is None else property_setter(cx, target, base)
     if base is None or setter is None or not isinstance(target, ast.Attribute):
@@ -266,7 +269,7 @@ def split_parts(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
 
 
 def unpack(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
-    s.value = lent_parts(cx, s, target) or s.value
+    s.value = lent_parts(cx, s, target) or any_row(cx, s.value)
     if splits(cx, s, target):
         split_parts(cx, s, target)
         return
@@ -572,6 +575,8 @@ def deleted(cx: FnCtxt, target: ast.Subscript) -> None:
         typed_delete(cx, target, decl)
         return
     if base is not None and item_change(cx, target, base, "__delitem__", []):
+        return
+    if base is None and item_change_within(cx, target, "unset", []):
         return
     if isinstance(target.slice, ast.Slice):
         slice_target(cx, target)

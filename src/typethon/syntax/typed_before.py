@@ -1,0 +1,114 @@
+import ast
+import keyword
+import re
+
+from typethon.syntax.astutil import tree_text
+from typethon.syntax.calls import method_call
+from typethon.syntax.expressions import same_expression
+from typethon.syntax.names import untaken
+from typethon.syntax.rebinding import (
+    Step,
+    blocks,
+    end,
+    function_path,
+    mentions,
+    start,
+    statement_at,
+    taken_names,
+)
+from typethon.syntax.unconditional import always_read, held_before
+from typethon.syntax.walk import walk
+
+Placed = tuple[int, int, str]
+
+
+def is_moved_freely(e: ast.expr) -> bool:
+    call = method_call(e)
+    if call is not None:
+        plain = all(isinstance(a, ast.Constant | ast.Name) for a in call[0].args) and not call[0].keywords
+        return call[1].attr == "get" and plain and is_moved_freely(call[1].value)
+    if isinstance(e, ast.Subscript):
+        return isinstance(e.slice, ast.Constant | ast.Name | ast.UnaryOp) and is_moved_freely(e.value)
+    return isinstance(e, ast.Name) or (isinstance(e, ast.Attribute) and is_moved_freely(e.value))
+
+
+def last_key(e: ast.expr) -> str:
+    call = method_call(e)
+    key = e.slice if isinstance(e, ast.Subscript) else call[0].args[0] if call is not None and call[0].args else None
+    if isinstance(e, ast.Attribute):
+        return e.attr
+    return key.value if isinstance(key, ast.Constant) and isinstance(key.value, str) else ""
+
+
+def wanted_name(e: ast.expr, word: str) -> str:
+    if isinstance(e, ast.Name):
+        return f"{e.id}_{word}"
+    name = re.sub(r"\W+", "_", last_key(e)).strip("_").lower()
+    return name if name.isidentifier() and not keyword.iskeyword(name) else word
+
+
+def assigned_once(function: ast.AST, name: str) -> ast.Name | None:
+    stored = [n for n in mentions(function, name) if not isinstance(n.ctx, ast.Load)]
+    given = [s for s in walk(function) if isinstance(s, ast.Assign) and len(s.targets) == 1 and s.targets[0] in stored]
+    target = given[0].targets[0] if len(stored) == 1 and given else None
+    return target if isinstance(target, ast.Name) else None
+
+
+def stands_at(source: str, place: ast.expr, e: ast.expr) -> bool:
+    try:
+        found = ast.parse(ast.get_source_segment(source, place) or "", mode="eval").body
+    except SyntaxError:
+        return False
+    return same_expression(found, e)
+
+
+def is_same_line(s: ast.stmt, name: str, written: str, e: ast.expr) -> bool:
+    if not isinstance(s, ast.AnnAssign) or s.value is None or not same_expression(s.value, e):
+        return False
+    return isinstance(s.target, ast.Name) and s.target.id == name and tree_text(s.annotation) == written
+
+
+def is_reused(function: ast.AST, name: str, written: str, e: ast.expr) -> bool:
+    stored = [n for n in mentions(function, name) if not isinstance(n.ctx, ast.Load)]
+    lines = [s for s in walk(function) if isinstance(s, ast.stmt) and is_same_line(s, name, written, e)]
+    return bool(stored) and len(lines) == len(stored)
+
+
+def typed_already(path: list[Step], written: str, e: ast.expr) -> str | None:
+    step = path[-1]
+    for s in reversed(step.block[: step.index]):
+        if not isinstance(s, ast.AnnAssign) or not isinstance(s.target, ast.Name):
+            return None
+        if is_same_line(s, s.target.id, written, e):
+            return s.target.id
+    return None
+
+
+def typed_before(source: str, e: ast.expr, written: str, word: str) -> tuple[str, list[Placed]] | None:
+    tree = ast.parse(source)
+    path = function_path(tree, start(e)) if is_moved_freely(e) and stands_at(source, e, e) else []
+    if not path:
+        return None
+    function = path[0].parent
+    target = assigned_once(function, e.id) if isinstance(e, ast.Name) else None
+    if target is not None:
+        return target.id, [(*end(target), f": {written}")]
+    known = typed_already(path, written, e)
+    found = held_before(source, e)
+    if known is not None or found is None:
+        return None if known is None else (known, [])
+    held, indent = found
+    wanted = wanted_name(e, word)
+    if wanted in taken_names(tree, function) and not is_reused(function, wanted, written, e):
+        wanted = untaken(f"{wanted.removesuffix(f'_{word}')}_{word}", taken_names(tree, function))
+    line = f"{indent}{wanted}: {written} = {ast.get_source_segment(source, e)}\n"
+    return wanted, [(held.lineno, 0, line)]
+
+
+def same_reads(source: str, e: ast.expr) -> list[ast.expr]:
+    held = statement_at(source, start(e))
+    if held is None:
+        return []
+    parts = [n for part in (always_read(held) if any(blocks(held)) else [held]) for n in walk(part)]
+    same = [n for n in parts if isinstance(n, ast.expr) and same_expression(n, e)]
+    return [n for n in same if stands_at(source, n, e)]

@@ -3,7 +3,7 @@ import ast
 from typethon.diagnostics.errors import source_lines
 from typethon.syntax.astutil import tree_text
 from typethon.syntax.expressions import dotted_name
-from typethon.syntax.rebinding import Position, end, path_to, start
+from typethon.syntax.rebinding import Position, end, start, statement_at
 from typethon.syntax.walk import children
 
 LATE = (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
@@ -23,17 +23,21 @@ def always_read(node: ast.AST) -> list[ast.AST]:
 
 
 def reads_always(node: ast.AST, place: tuple[Position, Position]) -> bool:
-    if isinstance(node, ast.expr) and (start(node), end(node)) == place and dotted_name(node) is not None:
+    if isinstance(node, ast.expr) and (start(node), end(node)) == place:
         return True
     return any(reads_always(part, place) for part in always_read(node))
 
 
-def asserted_before(source: str, e: ast.expr) -> tuple[ast.stmt, str] | None:
-    path = path_to(ast.parse(source), start(e)) if dotted_name(e) is not None else []
-    held = path[-1].stmt if path else None
+def held_before(source: str, e: ast.expr) -> tuple[ast.stmt, str] | None:
+    held = statement_at(source, start(e))
     if not isinstance(held, STATEMENTS) or not reads_always(held, (start(e), end(e))):
         return None
     line = source_lines(source)[held.lineno - 1]
     before = line.encode()[: held.col_offset].decode()
     chained = isinstance(held, ast.If) and line[len(before) :].startswith("elif")
-    return None if before.strip() or chained else (held, f"{before}assert {tree_text(e)} is not None\n")
+    return None if before.strip() or chained else (held, before)
+
+
+def asserted_before(source: str, e: ast.expr) -> tuple[ast.stmt, str] | None:
+    found = held_before(source, e) if dotted_name(e) is not None else None
+    return None if found is None else (found[0], f"{found[1]}assert {tree_text(e)} is not None\n")

@@ -95,8 +95,10 @@ if __name__ == "__main__":
     main()
 ```
 
-- `data["k"]`, `len`, `in`, `get`, `==`, `print` and `isinstance(data, dict)` work on an `Any`. Arithmetic does not.
-- To change a list or dict read from an `Any`, take `copy.deepcopy(data["tags"])`.
+- `data["k"]`, `len`, `in`, `get`, `==`, `print` and `isinstance(data, dict)` work on an `Any`, and slices, unpacking, format
+  specs, `int(data["n"])` and `str(data["n"])`. Arithmetic and the methods of a text do not: write `name: str = data["name"]` first.
+- Change an `Any` where it is stored: `data["a"]["tags"].append("x")`, `data["rows"][i]["seen"] = True`. A name given to a part
+  of it is a copy: `part = data["a"]`, then `part["k"] = 1`, is an error.
 - A `set`, a date, `bytes`, `Decimal`, `UUID` or `Path` does not go into an `Any`: write `str(x)` or `sorted(s)`.
 - An `Any` that holds an object can be returned from a route, but reading, printing or dumping it raises `TypeError`.
 - The options of `json.dumps` are literals. `default=` is `str` or the name of a function, not a lambda.

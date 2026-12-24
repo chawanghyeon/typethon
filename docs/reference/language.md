@@ -468,12 +468,18 @@ if __name__ == "__main__":
 
 - The check runs when the value enters. A value of another type raises `ValueError` with pydantic's text, where CPython
   goes on.
-- `x["k"]`, `x[i]`, `k in x`, `x.get(k, default)`, `len(x)`, `==`, `print(x)` and a loop read an `Any` without a type.
+- `x["k"]`, `x[i]`, `k in x`, `x.get(k, default)`, `len(x)`, `==`, `print(x)` and a loop read an `Any` without a type,
+  as do a slice `x["k"][:3]`, `a, b = x["pair"]`, `for a, b in x["pairs"]`, `x["k"] is True`, `dict(x)` and a format spec
+  `f"{x['k']:>8}"`. `int(x["n"])`, `float(x["n"])` and `str(x["n"])` convert one.
+- Computing with one is an error. Where the operation tells the type, as `x["name"].lower()` does, the fix writes
+  `name: str = x["name"]` on the line before.
 - `isinstance(x, dict)`, `type(x) is int` and `match` tell its kind and narrow it. `list`, `str`, `int`, `float` and
   `bool` work the same way. Test `bool` before `int`. Give `x["k"]` a name before the test, because only a name or a
   field is narrowed.
-- `x["k"] = v`, `del x["k"]`, `x.update(...)`, `x.append(v)` and `x.pop(k, default)` change it. The other changing
-  methods need a typed variable.
+- `x["k"] = v`, `del x["k"]` and the methods `append`, `extend`, `insert`, `remove`, `reverse`, `pop`, `clear`, `update` and
+  `setdefault` change it, at any depth: `x["a"]["b"].append(v)`. `sort` needs a typed list, which is stored back.
+- `part = x["a"]` is a copy, which CPython shares. Changing `part["b"]`, or `x["a"]` while `part` is read later, is
+  `shared-reference`. Change it where it is stored, `x["a"]["b"] = v`, and in a loop by position, `x["rows"][i]["b"] = v`.
 - `tags: list[str] = x["tags"]` is a copy, which CPython shares. Changing it afterwards is `shared-reference`, and the
   fix writes `copy.deepcopy(x["tags"])`. Store a changed list back: `x["tags"] = tags`.
 - An object put into an `Any` is held as its JSON. It can be returned or written, and not read.

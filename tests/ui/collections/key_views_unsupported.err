@@ -8,24 +8,25 @@ error[invalid-call]: `keys()`, `values()` and `items()` can only be looped over
  --> key_views_unsupported.py:5:11
   |
 5 |     print(a.items() & a.items())
-  |           ^^^^^^^
+  |           ^^^^^^^^^
+  = help: make a set of it: `set(a.items())` (unsafe fix)
 
 error[invalid-call]: `keys()`, `values()` and `items()` can only be looped over
  --> key_views_unsupported.py:6:11
   |
 6 |     print(a.keys() + a.keys())
-  |           ^^^^^^
+  |           ^^^^^^^^
 
 error[invalid-call]: `keys()`, `values()` and `items()` can only be looped over
  --> key_views_unsupported.py:7:11
   |
 7 |     print(a.values() & a.values())
-  |           ^^^^^^^^
+  |           ^^^^^^^^^^
 
 error[invalid-call]: `keys()`, `values()` and `items()` can only be looped over
  --> key_views_unsupported.py:8:11
   |
 8 |     print(a.keys() & [1, 2])
-  |           ^^^^^^
+  |           ^^^^^^^^
 
 5 errors

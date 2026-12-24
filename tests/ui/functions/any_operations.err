@@ -3,5 +3,6 @@ error[unsupported-operator]: unsupported operand types Any and int
   |
 5 |     return x + 1
   |            ^^^^^
+  = help: put it in a typed variable first, as `x_number: int = x`, which checks the value
 
 1 error

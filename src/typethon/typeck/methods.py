@@ -38,7 +38,15 @@ from typethon.syntax.calls import is_method
 from typethon.syntax.expressions import named
 from typethon.syntax.new_nodes import as_list, called
 from typethon.typeck.arguments import arity, no_keywords, read_again, rewritten_call, typed_arguments
-from typethon.typeck.iteration import DICT_VIEWS, iterated, listed_argument, listed_over, loopable, looped_argument
+from typethon.typeck.iteration import (
+    DICT_VIEWS,
+    iterated,
+    kept_view,
+    listed_argument,
+    listed_over,
+    loopable,
+    looped_argument,
+)
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import receive
 from typethon.typeck.number_methods import FLOAT_NAMES, INT_NAMES
@@ -224,7 +232,7 @@ def updated(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: DictT) -> Type:
 
 def dict_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: DictT) -> Type:
     if name in DICT_VIEWS or name == "items":
-        raise error_at(f, Code.INVALID_CALL, "`keys()`, `values()` and `items()` can only be looped over")
+        raise kept_view([e])
     if name == "setdefault":
         arity(e, e.args, 2, "`setdefault`")
         raise error_at(

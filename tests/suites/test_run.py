@@ -603,13 +603,13 @@ def interrupted(command: list[str], signals: int) -> tuple[int, str]:
 def test_an_interrupt_cancels_main_and_awaits_its_cleanup(tmp_path: Path) -> None:
     code = INTERRUPTED.replace("{cleanup}", "0")
     got = interrupted([str(build_program(code, tmp_path))], 1)
-    assert got == (101, "ready\ncancelled\nclosed\n")
+    assert got == (-signal.SIGINT, "ready\ncancelled\nclosed\n")
     assert got[1] == interrupted([sys.executable, "-c", code], 1)[1]
 
 
 def test_a_second_interrupt_ends_a_cleanup_that_waits(tmp_path: Path) -> None:
     exe = build_program(INTERRUPTED.replace("{cleanup}", "10"), tmp_path)
-    assert interrupted([str(exe)], 2) == (101, "ready\ncancelled\n")
+    assert interrupted([str(exe)], 2) == (-signal.SIGINT, "ready\ncancelled\n")
 
 
 ENDED_AT_ONCE = """

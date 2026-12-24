@@ -49,15 +49,17 @@ from typethon.typeck.conditions import unnarrowed
 from typethon.typeck.constant_tests import enclosed, without_test
 from typethon.typeck.distinct import distinct_comparison, distinct_operator
 from typethon.typeck.exception_values import reject_exception_compare
-from typethon.typeck.iteration import comprehension_over, dict_view, listed_argument
+from typethon.typeck.iteration import comprehension_over, dict_view, kept_view, listed_argument
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import operator_call, rewrite_as, taking
 from typethon.typeck.narrowing import any_held, narrow, path_key
 from typethon.typeck.never_returns import recover
+from typethon.typeck.none_asserts import held_help
 from typethon.typeck.places import is_variable_place, reads_of, require_value
 from typethon.typeck.shown import one_equality, plain_class
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.templates import percent_call
+from typethon.typeck.typed_reads import typed_first
 
 ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod)
 BITS = (ast.BitAnd, ast.BitOr, ast.BitXor)
@@ -187,7 +189,15 @@ def display_hint(e: ast.expr, expected: Type | None) -> Type | None:
     return expected if shown and isinstance(expected, ListT | SetT | DictT) else None
 
 
+def refuse_views(cx: FnCtxt, e: ast.BinOp) -> None:
+    views = [view for view in (dict_view(cx, e.left), dict_view(cx, e.right)) if view is not None]
+    sets = len(views) == 2 and all(f.attr != "values" for _, f in views) and type(e.op) in SET_OPERATORS
+    if views:
+        raise kept_view([call for call, _ in views], "set" if sets else "")
+
+
 def infer_BinOp(cx: FnCtxt, e: ast.BinOp, expected: Type | None, use: Mode) -> Type:
+    refuse_views(cx, e)
     left = cx.enter.expr(cx, e.left, display_hint(e.left, expected), Mode.READ)
     joined = distinct_operator(cx, e, left)
     if joined is None and isinstance(e.op, ast.Mod):
@@ -248,7 +258,7 @@ def infer_UnaryOp(cx: FnCtxt, e: ast.UnaryOp, expected: Type | None, use: Mode) 
         return step[0]
     if (isinstance(e.op, ast.USub | ast.UAdd) and t in NUMBERS) or (isinstance(e.op, ast.Invert) and t == INT):
         return plain(t)
-    raise error_at(e, Code.UNSUPPORTED_OPERATOR, f"unsupported operand type {show(t)}")
+    raise error_at(e, Code.UNSUPPORTED_OPERATOR, f"unsupported operand type {show(t)}", held_help(cx, e.operand, t))
 
 
 def infer_Compare(cx: FnCtxt, e: ast.Compare, expected: Type | None, use: Mode) -> Type:
@@ -272,6 +282,17 @@ def value_binop_type(cx: FnCtxt, op: ast.operator, left: Type, right: Type, node
     return combined_type(cx, op, left, right, node)
 
 
+def operand_first(cx: FnCtxt, op: ast.operator, node: ast.AST, left: Type, right: Type) -> Fix | None:
+    if isinstance(node, ast.AugAssign):
+        return typed_first(cx, node.target if left == JSONV else node.value)
+    if not isinstance(node, ast.BinOp):
+        return None
+    known, unknown = (right, node.left) if left == JSONV else (left, node.right)
+    divided = isinstance(op, ast.Div) or known == FLOAT
+    joined_text = known == STR and isinstance(op, ast.Add)
+    return typed_first(cx, unknown, FLOAT if divided and known in (INT, FLOAT) else STR if joined_text else None)
+
+
 def combined_type(cx: FnCtxt, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
     if (
         isinstance(op, ast.Mult)
@@ -282,6 +303,8 @@ def combined_type(cx: FnCtxt, op: ast.operator, left: Type, right: Type, node: a
     if isinstance(left, TupleT) and isinstance(right, TupleT) and isinstance(op, ast.Add):
         return copied_items(TupleT(left.elems + right.elems), node)
     message = f"unsupported operand types {show(left)} and {show(right)}"
+    if JSONV in (left, right):
+        raise error_at(node, Code.UNSUPPORTED_OPERATOR, message, operand_first(cx, op, node, left, right))
     left = same_type(left, right, COMBINED, node, message)
     if isinstance(left, ListT) and isinstance(op, ast.Add):
         return left if node in cx.only_read else copied_items(left, node, operation(node, "+"))
@@ -331,6 +354,7 @@ def membership(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
         return found_by(cx, e, any_equal(cx, e, *view), negate)
     if view is not None:
         e.comparators[0] = view[1].value if view[1].attr == "keys" else listed_argument(cx, view[0], "in")
+    cx.pinned.add(e.comparators[0])
     left, right = operand_pair(cx, e.left, e.comparators[0], searched=True)
     if method_named(cx, right, "__contains__") is not None:
         return contained(cx, e, negate, right)
@@ -536,11 +560,22 @@ def plain_test(e: ast.Compare, tested: Type) -> Fix | None:
     return Fix(f"test the bool itself: `{text}`", Applicability.SAFE, (replaced(e, text),))
 
 
+def any_flag(cx: FnCtxt, e: ast.Compare, wanted: bool | None) -> Type | None:
+    if wanted is None or cx.enter.expr(cx, e.left, None, Mode.READ) != JSONV:
+        return None
+    call, _ = operator_call(cx, e, "is_flag", [e.left, e.comparators[0]], JSONV)
+    cx.rewrites[e] = Rewrite(call, negate=isinstance(e.ops[0], ast.IsNot))
+    return BOOL
+
+
 def none_test(cx: FnCtxt, e: ast.Compare) -> Type:
     right = e.comparators[0]
     typed = type_test(cx, e)
     if typed is not None:
         return typed
+    flag = any_flag(cx, e, bool_literal(right))
+    if flag is not None:
+        return flag
     if not is_none(right):
         left, other = operand_pair(cx, e.left, right)
         if isinstance(left, EnumT) and left == other:

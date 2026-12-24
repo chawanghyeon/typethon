@@ -1,20 +1,19 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, error_at
+from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.middle.program import DerivedFn, Extern, Func
-from typethon.middle.types import JSONV, NONE, DictT, Kind, ListT, Mode, Type, UnionT, immutable, present
-from typethon.syntax.astutil import source_text
-from typethon.syntax.calls import method_call
+from typethon.middle.types import JSON_VALUE, JSONV, NONE, DictT, Kind, ListT, Mode, Type, UnionT, immutable, present
+from typethon.syntax.astutil import order_of, source_text
 from typethon.syntax.expressions import changes_part, is_place, leaves
 from typethon.syntax.names import is_store, plain_names
 from typethon.syntax.walk import own_nodes, walk
+from typethon.typeck.any_paths import Path, steps_of
 from typethon.typeck.assignments import binding
 from typethon.typeck.copying import copy_fix
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import named_variable
 
-Path = list[str | None]
 OWNED = (Kind.LOCAL, Kind.OWN)
 LONGEST = 8
 
@@ -37,26 +36,6 @@ def shown_parts(e: ast.expr) -> list[ast.expr]:
 def holds_table(t: Type) -> bool:
     kept = present(t)
     return any(isinstance(m, DictT | ListT) for m in (kept.members if isinstance(kept, UnionT) else (kept,)))
-
-
-def key_step(key: ast.expr) -> str | None:
-    return source_text(key) if isinstance(key, ast.Constant) else None
-
-
-def steps_of(e: ast.expr) -> Path:
-    if isinstance(e, ast.Name):
-        return [e.id]
-    if isinstance(e, ast.Attribute):
-        outer, step = steps_of(e.value), f".{e.attr}"
-    elif isinstance(e, ast.Subscript):
-        outer, step = steps_of(e.value), key_step(e.slice)
-    else:
-        call = method_call(e)
-        if call is None or call[1].attr not in ("get", "values", "items"):
-            return []
-        args = call[0].args
-        outer, step = steps_of(call[1].value), key_step(args[0]) if args else None
-    return [*outer, step] if outer else []
 
 
 def reaches(changed: Path, shared: Path) -> bool:
@@ -111,6 +90,8 @@ def copied_table(cx: FnCtxt, e: ast.expr) -> bool:
 
 def reject_changed_copies(cx: FnCtxt, func: Func) -> None:
     nodes = own_nodes(func.node)
+    if JSON_VALUE in cx.classes:
+        reject_stale_parts(cx, nodes)
     copied = [n for n in nodes if isinstance(n, ast.expr) and copied_table(cx, n)]
     if not copied:
         return
@@ -156,3 +137,61 @@ def changed_places(cx: FnCtxt, nodes: list[ast.AST]) -> list[ast.expr]:
         elif isinstance(n, ast.AugAssign) and not immutable(cx.types.get(n.target, NONE)):
             places.append(n.target)
     return places
+
+
+def read_part(cx: FnCtxt, e: ast.expr) -> bool:
+    computed = e in cx.rewrites or isinstance(e, ast.Call)
+    return cx.types.get(e) == JSONV and computed and len(steps_of(e)) > 1
+
+
+def looped_part(cx: FnCtxt, source: ast.expr) -> bool:
+    return cx.types.get(source) == JSONV and bool(steps_of(source))
+
+
+def reject_stale_parts(cx: FnCtxt, nodes: list[ast.AST]) -> None:
+    changes = [place for place in changed_places(cx, nodes) if steps_of(place)]
+    for n in nodes if changes else []:
+        target, source = binding(n)
+        looped = isinstance(n, ast.For)
+        if (
+            not isinstance(target, ast.Name)
+            or source is None
+            or not isinstance(n, ast.For | ast.Assign | ast.AnnAssign)
+        ):
+            continue
+        if not (looped_part(cx, source) if looped else read_part(cx, source)):
+            continue
+        own = next((place for place in changes if steps_of(place)[0] == target.id), None)
+        if own is not None and cx.types.get(target) == JSONV:
+            raise changed_part(own, target, source, looped)
+        if any(goes_stale(place, source, target, n, nodes) for place in changes):
+            raise changed_copy(target, source)
+
+
+def goes_stale(change: ast.expr, source: ast.expr, target: ast.Name, bound: ast.stmt, nodes: list[ast.AST]) -> bool:
+    shared = [*steps_of(source), None] if isinstance(bound, ast.For) else steps_of(source)
+    if len(steps_of(change)) < 2 or not reaches(steps_of(change), shared):
+        return False
+    reads = [n for n in nodes if isinstance(n, ast.Name) and n.id == target.id and isinstance(n.ctx, ast.Load)]
+    around = [n for n in nodes if isinstance(n, ast.For | ast.While) and holds(n, change) and not holds(n, bound)]
+    return any(order_of(read) > order_of(change) or any(holds(n, read) for n in around) for read in reads)
+
+
+def holds(outer: ast.AST, inner: ast.AST) -> bool:
+    return any(n is inner for n in walk(outer))
+
+
+def changed_part(place: ast.expr, target: ast.Name, source: ast.expr, looped: bool) -> CompileError:
+    name, text = source_text(target), source_text(source)
+    advice = (
+        f"loop over the positions, `for i in range(len({text})):`, and change `{text}[i]`"
+        if looped
+        else f"change it where it is stored, as `{text}[...]`"
+    )
+    held = f"an item of `{text}`" if looped else f"`{text}`"
+    return error_at(
+        place,
+        Code.SHARED_REFERENCE,
+        f"`{name}` is a copy of {held}, which CPython shares, so this change would not reach it",
+        help_only(advice),
+    )

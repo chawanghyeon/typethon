@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Sequence
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
@@ -261,6 +262,13 @@ def ended_value(cx: FnCtxt, e: ast.Call, maybe: bool) -> Type:
         )
     cx.calls[e] = Intrinsic.RETURNED
     return or_none(result) if maybe else result
+
+
+def kept_view(views: Sequence[ast.expr], holder: str = "list") -> CompileError:
+    texts = [f"{holder}({source_text(view)})" for view in views]
+    edits = tuple(map(replaced, views, texts))
+    fix = Fix(f"make a {holder} of it: `{texts[0]}`", Applicability.UNSAFE, edits) if holder else None
+    return error_at(views[0], Code.INVALID_CALL, "`keys()`, `values()` and `items()` can only be looped over", fix)
 
 
 def dict_view(cx: FnCtxt, it: ast.expr) -> tuple[ast.Call, ast.Attribute] | None:

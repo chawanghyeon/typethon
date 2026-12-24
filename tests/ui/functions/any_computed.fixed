@@ -1,0 +1,44 @@
+import json
+from typing import Any
+
+
+def load() -> Any:
+    return json.loads('{"s": "Text", "n": 3, "p": [{"name": "Ab", "v": 2}], "l": ["a"]}')
+
+
+def shout(row: Any, d: dict[str, Any]) -> str:
+    name: str = row["name"]
+    title_text: str = d.get("title", "None")
+    title = title_text.strip()
+    return name.upper() + title
+
+
+def main() -> None:
+    x = load()
+    s: str = x["s"]
+    n: float = x["n"]
+    print(s.lower(), n / 2, s + "!", 1.5 * n)
+    s: str = x["s"]
+    n: float = x["n"]
+    print("a " + s, round(n / 3, 2))
+    print(x["n"] + 1)
+    print([p["name"].lower() for p in x["p"]])
+    for p in x["p"]:
+        name: str = p["name"]
+        if name.startswith("A") and name.endswith("b"):
+            name_text: str = p.get("name")
+            print(name_text.title())
+        name: str = p['name']
+        print(f"{name.upper()}")
+    for item in x["l"]:
+        item_text: str = item
+        print(item_text.upper())
+    x["n"] += 1
+    x["n"] = x["n"] - 1
+    print(shout(x["p"][0], x), -x["n"], abs(x["n"]), round(x["n"]), "%d" % x["n"])
+    print({p["name"]: p["v"] for p in x["p"]})
+    print(x["n"] * 60, x["s"] * 2, sum(x["l"]), x["s"].nope())
+
+
+if __name__ == "__main__":
+    main()

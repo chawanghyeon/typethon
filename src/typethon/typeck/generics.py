@@ -35,7 +35,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.annotation_parts import generic_name, subscripts, type_names, union_parts, unquoted
 from typethon.syntax.astutil import source_text
-from typethon.syntax.calls import is_method
+from typethon.syntax.calls import calls_builtin, is_method
 from typethon.syntax.expressions import dotted_name, is_none, named
 from typethon.syntax.walk import children, copied, walk
 from typethon.typeck.annotations import callable_type, given_none, pair, resolve, varying
@@ -44,7 +44,7 @@ from typethon.typeck.collect import Instance, abstract_name, signature
 from typethon.typeck.dispatch import callback_fix
 from typethon.typeck.function_values import defined, lambda_return, require_concrete_function, signature_of
 from typethon.typeck.instances import DEPTH, bind_type_var, contains, resolve_copies, unfit_argument
-from typethon.typeck.iteration import listed_argument
+from typethon.typeck.iteration import dict_view, listed_argument
 from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.lineage import of_library, template_of
 from typethon.typeck.method_values import function_from, plan_of
@@ -185,7 +185,7 @@ def items_read(cx: FnCtxt, generic: Func, a: ast.expr, p: Param) -> ast.expr:
     kind = abstract_name(generic.patterns.get(p.name))
     if kind != "Iterable" and (kind != "Sequence" or generic.name not in cx.errors.shown):
         return a
-    if kind == "Iterable" and of_library(generic):
+    if kind == "Iterable" and (of_library(generic) or calls_builtin(a, "range") or dict_view(cx, a) is not None):
         a = listed_argument(cx, a, cx.errors.shown.get(generic.name, generic.node.name))
     held = held_by_library(cx, a)
     return a if held is a or (kind == "Sequence" and not isinstance(variable_place(cx, held), ListT)) else held

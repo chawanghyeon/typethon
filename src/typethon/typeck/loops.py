@@ -30,6 +30,7 @@ from typethon.syntax.astutil import placed, source_text, write_as
 from typethon.syntax.calls import call_args, calls_builtin
 from typethon.syntax.expressions import is_constant, is_place, listed_items, named
 from typethon.syntax.new_nodes import called_method, loaded, store_name
+from typethon.typeck.any_paths import any_rows
 from typethon.typeck.blocks import block, check_loop, poison
 from typethon.typeck.displays import list_literal
 from typethon.typeck.expressions import expr
@@ -187,7 +188,12 @@ def tuple_elements(cx: FnCtxt, it: ast.expr, names: int, rest: Taken | None) -> 
         return enumerate_elements(cx, it, rest)
     if calls_builtin(it, "zip"):
         return zip_elements(cx, it)
-    t = iterated_object(cx, it)
+    cx.pinned.add(it)
+    listed = any_rows(cx, it)
+    if listed is not None:
+        vars(it)["iterated_by"] = listed
+        cx.pinned.add(listed)
+    t = iterated_object(cx, it) if listed is None else expr(cx, listed, None, Mode.READ)
     if isinstance(t, IterT) and not isinstance(t, AsyncIterT) and (parted(t.item) or of_any_length(t.item)):
         parts = (t.item.elem,) * names if of_any_length(t.item) else parts_of(t.item)
         return Unpacked(LoopKind.ITERATOR, [Kind.LOCAL] * len(parts), list(parts))

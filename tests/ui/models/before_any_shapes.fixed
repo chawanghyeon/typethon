@@ -36,7 +36,8 @@ class Outside(BaseModel):
     @field_validator("name", mode="before")
     @classmethod
     def typed(cls, value: Any) -> str:
-        return value.strip()
+        value_text: str = value
+        return value_text.strip()
 
 
 class Unwritten(BaseModel):

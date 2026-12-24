@@ -2,6 +2,7 @@ error[invalid-call]: `keys()`, `values()` and `items()` can only be looped over
  --> dict_view_outside_loop.py:3:10
   |
 3 |     ks = d.keys()
-  |          ^^^^^^
+  |          ^^^^^^^^
+  = help: make a list of it: `list(d.keys())` (unsafe fix)
 
 1 error

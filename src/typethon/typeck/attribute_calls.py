@@ -6,6 +6,7 @@ from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_
 from typethon.middle.program import Func, Intrinsic
 from typethon.middle.types import (
     BYTES,
+    JSONV,
     NONE,
     STR,
     AsyncIterT,
@@ -28,6 +29,7 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import source_text
 from typethon.syntax.expressions import named
 from typethon.syntax.new_nodes import part_of
+from typethon.typeck.any_paths import any_call
 from typethon.typeck.arguments import no_keywords, typed_arguments
 from typethon.typeck.awaits import async_iter_call, task_call
 from typethon.typeck.byte_methods import BYTES_METHODS, bytes_method, bytes_static
@@ -61,6 +63,7 @@ from typethon.typeck.tables import as_table
 from typethon.typeck.templates import template_call
 from typethon.typeck.text_methods import str_method, str_static
 from typethon.typeck.typed_dict_calls import typed_method
+from typethon.typeck.typed_reads import typed_first
 from typethon.typeck.variants import variant
 
 ASYNC_ITERATOR_METHODS = ("aclose", "asend", "athrow")
@@ -175,6 +178,7 @@ def bound_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
         cx.pinned.add(f.value)
     recv = base_type(cx, f.value)
     made = typed_method(cx, e, f, recv) or template_call(cx, e, f, recv) or special_receiver(cx, e, f, recv)
+    made = made or any_call(cx, e, f, recv)
     if made is not None:
         return made
     callee = method_named(cx, recv, f.attr)
@@ -250,8 +254,19 @@ def builtin_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Typ
         f,
         Code.UNRESOLVED_ATTRIBUTE,
         f"`{name}` needs a {' or '.join(owners)}, got {show(recv)}",
-        held_help(cx, f.value, recv) or as_table(cx, f.value, recv),
+        any_method_help(cx, f, owners)
+        if recv == JSONV
+        else held_help(cx, f.value, recv) or as_table(cx, f.value, recv),
     )
+
+
+def any_method_help(cx: FnCtxt, f: ast.Attribute, owners: list[str]) -> Fix | None:
+    read = source_text(f.value)
+    if owners == ["str"]:
+        return typed_first(cx, f.value, STR)
+    if "list" not in owners:
+        return None
+    return help_only(f"put it in a typed list, change that and store it back: `{read} = items`")
 
 
 MODULE_CALLS: dict[str, Callable[[FnCtxt, ast.Call, ast.Attribute], Type]] = {

@@ -31,8 +31,10 @@ from typethon.syntax.astutil import placed, source_text, stands_for
 from typethon.syntax.calls import starred
 from typethon.syntax.comprehensions import each_of, stored_pair
 from typethon.syntax.expressions import access_path, all_leaves, is_place, leaves, named
+from typethon.syntax.names import plain_names
 from typethon.syntax.new_nodes import called, called_method, loaded, store_name
 from typethon.syntax.scopes import Comprehension
+from typethon.syntax.walk import walk
 from typethon.typeck.annotations import converted_fix
 from typethon.typeck.assignments import lendable_part
 from typethon.typeck.blocks import block
@@ -45,8 +47,10 @@ from typethon.typeck.narrowing import is_opened
 from typethon.typeck.open_types import item_value
 from typethon.typeck.places import is_variable_place
 from typethon.typeck.reductions import reduced_item
+from typethon.typeck.returns import lent_value
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_dict_calls import typed_display
+from typethon.typeck.typed_reads import typed_first
 from typethon.typeck.variables import named_variable
 from typethon.validate.syntax import collected
 
@@ -131,6 +135,8 @@ def copied_table(cx: FnCtxt, e: ast.DictComp) -> ast.expr | None:
     if not turned_to_dict(cx, e):
         return None
     given = e.generators[0].iter
+    if is_place(given) and base_type(cx, given) == JSONV:
+        return called("$json_table", [given], given)
     kind, source = spread_kind(cx, given), held_by_library(cx, given)
     return source if kind is DictT or spread_kind(cx, source) is DictT else None
 
@@ -139,8 +145,8 @@ def comprehension(cx: FnCtxt, e: Comprehension, elem: Type | None, mode: Gather)
     if any(g.is_async for g in e.generators):
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, "async comprehensions are not supported")
     name = f"$c{cx.fresh()}"
-    if len(e.generators) == 1 and isinstance(e.generators[0].target, ast.Name):
-        cx.taken_once[name] = e.generators[0].target.id
+    if len(e.generators) == 1:
+        cx.taken_once[name] = set(plain_names(walk(e.generators[0].target))), e.generators[0].iter
     return lending_in(
         cx, lent_parts(cx, e, mode), lambda: gathered(cx, e, (name, comprehension_loop(e, name, mode), mode), elem)
     )
@@ -336,10 +342,14 @@ def copied_out(cx: FnCtxt, s: Collect, value: ast.expr) -> Type:
 
 def dies_with_item(cx: FnCtxt, s: Collect, part: ast.expr) -> bool:
     root = access_path(part)[0]
-    if not isinstance(root, ast.Name) or cx.taken_once.get(s.target) != root.id:
+    names, source = cx.taken_once.get(s.target, (set(), root))
+    if not isinstance(root, ast.Name) or root.id not in names:
         return False
     var = named_variable(cx, root)
-    return var is not None and var.kind is Kind.LOCAL
+    if var is None or var.kind is not Kind.LOOP:
+        return var is not None and var.kind is Kind.LOCAL
+    lent = source in cx.lookups or lent_value(cx, source)
+    return isinstance(source, ast.Call) and isinstance(cx.types.get(source), ListT) and not lent
 
 
 def lent_type(cx: FnCtxt, value: ast.expr) -> Type:
@@ -352,11 +362,17 @@ def lent_type(cx: FnCtxt, value: ast.expr) -> Type:
     return cx.types[value]
 
 
+def require_key(cx: FnCtxt, key: ast.expr, t: Type) -> None:
+    if t == JSONV:
+        raise error_at(key, Code.INVALID_KEY_TYPE, "a dict key needs a known type, got Any", typed_first(cx, key, STR))
+
+
 def collect_entry(cx: FnCtxt, s: Collect) -> None:
     key, value = s.parts()
     prior = cx.collected[s.target]
     assert prior is None or isinstance(prior, DictT)
     k = cx.enter.expr(cx, key, None if prior is None else prior.key, Mode.READ)
+    require_key(cx, key, k)
     lent = lent_item(cx, s, value)
     t = dict_type(k, item_value(cx, value, None if prior is None else prior.value) if lent is None else lent, key)
     if prior is not None and t != prior:
@@ -407,6 +423,7 @@ def infer_Dict(cx: FnCtxt, e: ast.Dict, expected: Type | None, use: Mode) -> Typ
     for k, v in zip(e.keys, e.values, strict=True):
         assert k is not None
         key_t = literal_part(cx, k, key_t, "keys")
+        require_key(cx, k, key_t)
         value_t = literal_part(cx, v, value_t, "values")
     assert key_t is not None and value_t is not None
     return dict_type(key_t, value_t, e)

@@ -231,7 +231,7 @@ class FnCtxt:
     lent_items: set[ast.expr] = field(default_factory=set)
     taken_slices: set[ast.expr] = field(default_factory=set)
     lent_gathers: set[str] = field(default_factory=set)
-    taken_once: dict[str, str] = field(default_factory=dict)
+    taken_once: dict[str, tuple[set[str], ast.expr]] = field(default_factory=dict)
 
     boxes: dict[ast.expr, DynT] = field(default_factory=dict)
     views: dict[ast.expr, OptT | DynT | UnionT | FnT] = field(default_factory=dict)
