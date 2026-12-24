@@ -5,7 +5,12 @@ from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.libraries.fastapi.collect import ROUTE_METHODS
 from typethon.libraries.fastapi.params import DEPENDS, Function, Unit, unit_of
 from typethon.libraries.pydantic.imports import MODEL_IMPORT, as_model, is_maker
-from typethon.syntax.astutil import assigned_target, dotted_name, keep_names, method_call, placed, read_names
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import method_call
+from typethon.syntax.expressions import dotted_name
+from typethon.syntax.imports import keep_names
+from typethon.syntax.names import read_names
+from typethon.syntax.statements import assigned_target
 from typethon.syntax.walk import walk
 
 STDLIB_DATACLASS = "dataclasses.dataclass"

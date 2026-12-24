@@ -1,6 +1,7 @@
 import ast
 
-from typethon.syntax.astutil import placed, store_name
+from typethon.syntax.astutil import placed
+from typethon.syntax.new_nodes import store_name
 
 
 def each_of(name: str, source: ast.expr, at: ast.AST) -> ast.comprehension:

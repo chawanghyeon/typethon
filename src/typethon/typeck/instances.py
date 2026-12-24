@@ -8,7 +8,8 @@ from typethon.lowering.lower import lower_class, method_templates
 from typethon.middle.program import LOCALS, Class, Func
 from typethon.middle.types import NONE, ClassT, DynT, OptT, ParamT, Type, UnionT, components, show
 from typethon.resolve.resolve import defined_before, inline_class_body, resolve_scopes
-from typethon.syntax.astutil import generic_name, named_base, source_text, type_arguments
+from typethon.syntax.annotation_parts import generic_name, named_base, type_arguments
+from typethon.syntax.astutil import source_text
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import resolve
 from typethon.typeck.lineage import class_type, generic_in, made_instance

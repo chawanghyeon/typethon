@@ -3,7 +3,9 @@ import ast
 from typethon.libraries.pydantic.email_tables import EMAIL_CHECK
 from typethon.middle.natives import Native, built
 from typethon.middle.types import INT, STR
-from typethon.syntax.astutil import anchor_of, insert_at, taken_names
+from typethon.syntax.astutil import anchor_of
+from typethon.syntax.imports import taken_names
+from typethon.syntax.statements import insert_at
 
 MODULES = ("pydantic", "pydantic.networks")
 NAMES = ("EmailStr", "NameEmail")

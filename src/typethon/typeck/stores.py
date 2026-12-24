@@ -28,18 +28,10 @@ from typethon.middle.types import (
     show,
     wrapped_by,
 )
-from typethon.syntax.astutil import (
-    access_path,
-    all_leaves,
-    empty_set,
-    impure,
-    is_place,
-    placed,
-    plain_names,
-    read_names,
-    same_expression,
-    source_text,
-)
+from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.calls import empty_set
+from typethon.syntax.expressions import access_path, all_leaves, impure, is_place, same_expression
+from typethon.syntax.names import plain_names, read_names
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import mismatch, wrong_count
 from typethon.typeck.arguments import read_again

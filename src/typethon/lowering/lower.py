@@ -24,7 +24,11 @@ from typethon.lowering.unpacking import JoinedLoops, NestedTargets, StarRewriter
 from typethon.middle.library import Lowering
 from typethon.middle.types import BUILTIN_CLASSES
 from typethon.resolve.resolve import local_names
-from typethon.syntax.astutil import generic_params, loaded, named, placed, starred, store_name
+from typethon.syntax.annotation_parts import generic_params
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import starred
+from typethon.syntax.expressions import named
+from typethon.syntax.new_nodes import loaded, store_name
 from typethon.syntax.substitution import renamed
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.annotation_names import is_callable

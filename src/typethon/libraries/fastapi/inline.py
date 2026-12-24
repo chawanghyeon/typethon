@@ -6,9 +6,11 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.fastapi.params import Function, signature
 from typethon.middle.natives import built, made_name
-from typethon.syntax.astutil import first_return, own_nodes, placed, replaced_in
+from typethon.syntax.astutil import placed
+from typethon.syntax.flow import first_return
 from typethon.syntax.scopes import ScopeMap, bound_names
-from typethon.syntax.walk import copied
+from typethon.syntax.statements import replaced_in
+from typethon.syntax.walk import copied, own_nodes
 
 THROUGH = ast.Try | ast.With | ast.AsyncWith
 

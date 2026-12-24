@@ -22,9 +22,10 @@ from typethon.diagnostics.errors import (
 from typethon.middle.program import Class, Func, Param, shown_name
 from typethon.middle.special import CHANGING, SPECIAL, family
 from typethon.middle.types import NONE, BoxFnT, ClosureT, CoroT, DynT, FnT, IterT, Mode, TaskT, Type, holds_loans, show
-from typethon.syntax.astutil import every_arg, is_docstring
 from typethon.syntax.branches import first_line
 from typethon.syntax.contracts import BORROW, written_contract
+from typethon.syntax.scopes import own_parameters
+from typethon.syntax.statements import is_docstring
 from typethon.syntax.walk import walk
 
 DOTTED = re.compile(r"\b([a-z_][\w.]*)\.([A-Za-z]\w*)")
@@ -96,7 +97,7 @@ def relatives(func: str, prog: Signatures) -> list[str]:
 
 def written_args(prog: Signatures, func: str, name: str) -> list[ast.arg]:
     nodes = [prog.funcs[related].node for related in relatives(func, prog)]
-    return [arg for node in nodes for arg in every_arg(node) if arg.arg == name]
+    return [arg for node in nodes for arg in own_parameters(node.args) if arg.arg == name]
 
 
 def fixed_method(prog: Signatures, func: str) -> bool:

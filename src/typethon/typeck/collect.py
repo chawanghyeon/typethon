@@ -39,18 +39,13 @@ from typethon.middle.types import (
     show,
     undecided,
 )
-from typethon.syntax.astutil import (
-    every_arg,
-    field_name,
-    is_coroutine,
-    loaded,
-    named,
-    placed,
-    tuple_of,
-    type_names,
-    unquoted,
-)
+from typethon.syntax.annotation_parts import type_names, unquoted
+from typethon.syntax.astutil import is_coroutine, placed
 from typethon.syntax.contracts import lends_result, written_contract
+from typethon.syntax.declarations import field_name
+from typethon.syntax.expressions import named
+from typethon.syntax.new_nodes import loaded, tuple_of
+from typethon.syntax.scopes import own_parameters
 from typethon.typeck.annotations import abstract_type, callable_type, constant_value, resolve, result_type
 from typethon.typeck.lineage import PENDING, can_lend, lineage
 from typethon.typeck.renames import free_of_definition
@@ -285,7 +280,7 @@ def type_parameters(cx: FnCtxt, node: ast.FunctionDef, free: set[str]) -> dict[s
             "`__init__` cannot take a type variable or an abstract collection, as each field has one type",
             help_only("list the type variable in `Generic[...]` of the class, or take a `list`"),
         )
-    used = set().union(*(type_names(arg.annotation) for arg in every_arg(node)))
+    used = set().union(*(type_names(arg.annotation) for arg in own_parameters(node.args)))
     missing = sorted(type_names(node.returns) & free - used)
     if missing:
         raise error_at(

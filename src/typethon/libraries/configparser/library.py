@@ -3,7 +3,10 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.library import Forms, Library, Rewriting, defined_in
-from typethon.syntax.astutil import assigned_call, assigned_name, call_args, is_none, placed
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import call_args
+from typethon.syntax.expressions import is_none
+from typethon.syntax.statements import assigned_call, assigned_name
 from typethon.syntax.walk import walk
 
 MODULE = "configparser"

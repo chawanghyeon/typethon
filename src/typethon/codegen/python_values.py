@@ -1,8 +1,10 @@
-from typethon.codegen.c_types import ctype, drop, live_entry, mangle, prototype, variants
+from typethon.codegen.c_definitions import prototype
+from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.callables import block_type
 from typethon.codegen.enums import text_arrays
 from typethon.codegen.exports import FROM_PYTHON, mirrored, twin_of
 from typethon.codegen.intrinsics import c_string, constant
+from typethon.codegen.values import drop, live_entry, variants
 from typethon.middle.types import (
     BOOL,
     BYTES,

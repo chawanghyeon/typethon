@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from typethon.codegen.c_types import c_function, ctype, drop, mangle
+from typethon.codegen.c_names import c_function, ctype, mangle
 from typethon.codegen.exports import special_methods, walked_items
 from typethon.codegen.generators import DONE, resume_function
 from typethon.codegen.module_uses import ModuleUses
@@ -14,6 +14,7 @@ from typethon.codegen.python_calls import (
     wrapper,
 )
 from typethon.codegen.python_values import to_python, value_of
+from typethon.codegen.values import drop
 from typethon.middle.program import Func, Program
 from typethon.middle.special import BINARY, REFLECTED, reached_classes, reached_types
 from typethon.middle.types import BoxFnT, ClassT, IterT, Mode, Type, is_copy

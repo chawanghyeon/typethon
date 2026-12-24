@@ -1,6 +1,6 @@
 from dataclasses import replace
 
-from typethon.codegen.c_types import ctype, mangle
+from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.exports import ThrownClass, written_params
 from typethon.codegen.module_uses import ModuleUses
 from typethon.codegen.python_calls import (

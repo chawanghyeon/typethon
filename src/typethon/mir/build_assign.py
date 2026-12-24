@@ -48,7 +48,7 @@ from typethon.mir.build_places import (
 )
 from typethon.mir.build_scopes import end_statement, keep_scope, shares_source
 from typethon.mir.build_state import BodyBuilder, moved
-from typethon.syntax.astutil import access_path, same_expression, takes_slice
+from typethon.syntax.expressions import access_path, same_expression, takes_slice
 
 
 def call_rewritten(b: BodyBuilder, target: ast.expr) -> None:

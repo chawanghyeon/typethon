@@ -25,10 +25,11 @@ from typethon.diagnostics.errors import (
 )
 from typethon.middle.library import Libraries
 from typethon.resolve.project_rename import Binding, Names, Renamer, Unit, own_name, replaced_builtins, unused
-from typethon.syntax.astutil import assigned_names, keep_written, placed
+from typethon.syntax.astutil import keep_written, placed
 from typethon.syntax.import_forms import module_reads
 from typethon.syntax.imports import Imported, imported_by
 from typethon.syntax.scopes import bound_in, names_inside
+from typethon.syntax.statements import assigned_names
 from typethon.syntax.walk import walk
 from typethon.validate.annotation_names import (
     annotations,

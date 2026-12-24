@@ -1,6 +1,7 @@
 from typethon.codegen import generators
-from typethon.codegen.c_types import c_function, ctype, drop, mangle
+from typethon.codegen.c_names import c_function, ctype, mangle
 from typethon.codegen.coroutines import closed, resumed, suspensions, unstarted
+from typethon.codegen.values import drop
 from typethon.middle.types import AsyncIterT, Type, is_copy
 from typethon.mir.body import Await, Body
 

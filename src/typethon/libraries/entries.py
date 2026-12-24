@@ -3,7 +3,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
 
-from typethon.codegen.c_types import mangle
+from typethon.codegen.c_names import mangle
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.library import CText, Derived, DerivedCall, Site

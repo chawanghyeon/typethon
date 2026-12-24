@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
@@ -24,7 +24,6 @@ from typethon.middle.types import (
     IterT,
     Kind,
     Mode,
-    Type,
     copy_call,
     holds_loans,
     immutable,
@@ -33,7 +32,6 @@ from typethon.mir.body import (
     Assert,
     Assign,
     Await,
-    BlockId,
     Body,
     Call,
     ClassTest,
@@ -64,7 +62,6 @@ from typethon.mir.body import (
     is_reference,
     movable,
     moves_part,
-    moves_whole,
     narrowed_whole,
     node_operands,
     place_type,
@@ -87,239 +84,22 @@ from typethon.mir.conflicts import (
     read_back,
     run_again,
 )
-from typethon.mir.dataflow import Liveness, join_reached, reverse_postorder, solve, states_after, states_before
+from typethon.mir.dataflow import Liveness, reverse_postorder, solve, states_after, states_before
 from typethon.mir.effects import (
     Effect,
     Effects,
-    Node,
     Roots,
     Running,
     passes_on,
     results,
 )
 from typethon.mir.loans import Loan, contains, inside_item, nested, overlaps, place_text, through_reference
+from typethon.mir.moves import UNASSIGNED, MaybeUninit, Reason, Unset
+from typethon.mir.reaching_loans import Keeping, Kept, ReachingLoans
 from typethon.mir.stoppers import open_end
 
-
-@dataclass(frozen=True)
-class Reason:
-    code: Code
-    text: str
-    notes: tuple[Note, ...] = ()
-    fix: Fix | None = None
-
-
-UNASSIGNED = Reason(Code.UNBOUND_VARIABLE, "is used before it is assigned")
-
-
-@dataclass(frozen=True)
-class Unset:
-    unassigned: int
-    moved: dict[Local, Reason]
-    parts: dict[Place, Reason] = field(default_factory=dict)
-
-    def reason(self, local: Local) -> Reason | None:
-        return self.moved.get(local) or (UNASSIGNED if self.unassigned >> local & 1 else None)
-
-
-Uninit = Unset | None
-
-
-def merged_unset(a: Unset, b: Unset) -> Unset:
-    known = a.unassigned | sum(1 << local for local in a.moved)
-    moved = {**{k: v for k, v in b.moved.items() if not known >> k & 1}, **a.moved}
-    return Unset(a.unassigned | (b.unassigned & ~known), moved, {**b.parts, **a.parts})
-
-
 REORDERING = (Intrinsic.SORT, Intrinsic.SORT_BY, Intrinsic.REVERSE)
-TRACKED_UNINIT = (Kind.LOCAL, Kind.LOOP, Kind.BORROW, Kind.VIEW, Kind.GATHER)
-DELETED_BY_EXCEPT = "is used after CPython deleted it on leaving the `except` block"
-
-
-MOVING = (Assign, Call, Await, Yield)
-
-
-def moved_reason(op: Move, t: Type, text: str, span: Span) -> Reason:
-    fix = copy_fix(copy_call(t, text), op.span, "keep a copy")
-    return Reason(Code.MOVED_VALUE, "is used after it was moved", (Note(op.span or span, "moved here"),), fix)
-
-
-class MaybeUninit:
-    backward = False
-
-    def __init__(self, body: Body, fields: Fields) -> None:
-        self.body = body
-        self.fields = fields
-
-    def bottom(self) -> Uninit:
-        return None
-
-    def boundary(self) -> Uninit:
-        return Unset(sum(1 << i for i, d in enumerate(self.body.locals) if d.kind in TRACKED_UNINIT), {})
-
-    def join(self, a: Uninit, b: Uninit) -> Uninit:
-        return join_reached(a, b, merged_unset)
-
-    def moved(self, ops: tuple[Operand, ...], span: Span) -> dict[Local, Reason]:
-        out: dict[Local, Reason] = {}
-        for op in ops:
-            if isinstance(op, Move) and moves_whole(self.body, op.place) and self.body.locals[op.place.local].name:
-                decl = self.body.locals[op.place.local]
-                out[op.place.local] = moved_reason(op, decl.ty, decl.name or "it", span)
-        return out
-
-    def moved_parts(self, ops: tuple[Operand, ...], span: Span) -> dict[Place, Reason]:
-        out: dict[Place, Reason] = {}
-        for op in ops:
-            if isinstance(op, Move) and moves_part(self.body, op.place, self.fields):
-                t, text = place_type(self.body, op.place, self.fields), place_text(self.body, op.place, self.fields)
-                out[op.place] = moved_reason(op, t, text, span)
-        return out
-
-    def transfer(self, state: Uninit, node: Statement | Terminator) -> Uninit:
-        return self.with_parts(self.effect(state, node, defined(node)), node, written(node))
-
-    def with_parts(self, state: Uninit, node: Statement | Terminator, target: Place | None) -> Uninit:
-        if state is None or not isinstance(node, MOVING):
-            return state
-        parts = {**state.parts, **self.moved_parts(node_operands(node), node.span)}
-        if target is not None:
-            parts = {place: reason for place, reason in parts.items() if not nested(target, place)}
-        return state if parts == state.parts else replace(state, parts=parts)
-
-    def unwind(self, state: Uninit, node: Terminator, cleanup: BlockId) -> Uninit:
-        return self.with_parts(self.effect(state, node, None), node, None)
-
-    def effect(self, state: Uninit, node: Statement | Terminator, local: Local | None) -> Uninit:
-        if state is not None and isinstance(node, Delete):
-            how = "is used after `del` removed it" if node.explicit else DELETED_BY_EXCEPT
-            reason = Reason(Code.UNBOUND_VARIABLE, how, (Note(node.span, "deleted here"),))
-            return Unset(state.unassigned, {**state.moved, node.place.local: reason}, state.parts)
-        if state is None or not isinstance(node, Assign | Call | Await):
-            return state
-        moved = self.moved(node_operands(node), node.span)
-        cleared = sum(1 << m for m in moved) | (0 if local is None else 1 << local)
-        if not moved and not (state.unassigned & cleared or local in state.moved):
-            return state
-        kept = {k: v for k, v in state.moved.items() if k != local} if local in state.moved else state.moved
-        if local is not None:
-            moved.pop(local, None)
-        return Unset(state.unassigned & ~cleared, {**kept, **moved} if moved else kept, state.parts)
-
-
-Kept = frozenset[tuple[int, Local]]
-
-
-@dataclass
-class Keeping:
-    iterators: set[Local]
-    results: set[Local]
-    activated: dict[int, int]
-    resting: dict[int, int]
-    waiting: set[Local]
-    roots: dict[str, Roots]
-    views: set[Local]
-    buffers: set[int]
-    closing: set[Local]
-    through: dict[Local | None, set[int]]
-
-
 BORROWED_ITEMS = "its items belong to the lists it borrows from"
-
-
-def let_go(node: Node) -> set[Local]:
-    if isinstance(node, Drop):
-        return set() if node.place.projection else {node.place.local}
-    return {op.place.local for op in node_operands(node) if isinstance(op, Move) and not op.place.projection}
-
-
-class ReachingLoans:
-    backward = False
-
-    def __init__(
-        self,
-        loans: dict[int, list[Loan]],
-        live_after: dict[int, frozenset[Local]],
-        live_in: list[frozenset[Local]],
-        keeping: Keeping,
-    ) -> None:
-        self.iterators, self.keepers = keeping.iterators, keeping.iterators | keeping.results
-        self.activated, self.roots, self.views = keeping.activated, keeping.roots, keeping.views
-        self.buffers, self.closing = keeping.buffers, keeping.closing
-        self.resting, self.waiting = keeping.resting, keeping.waiting
-        self.through = keeping.through
-        self.loans = loans
-        self.live_after = live_after
-        self.live_in = live_in
-
-    def iterator(self, place: Place) -> bool:
-        return place.local in self.views or (not place.projection and place.local in self.iterators)
-
-    def kept(self, node: Statement | Terminator) -> tuple[Operand, ...]:
-        operands = node_operands(node)
-        if isinstance(node, Call) and node.callee is Intrinsic.SORTED_BY:
-            return operands[1:2]
-        roots = self.roots.get(node.callee.name) if isinstance(node, Call) and isinstance(node.callee, FnDef) else None
-        return operands if roots is None else tuple(op for i, op in enumerate(operands) if i in roots.params)
-
-    def captured(self, state: Kept, node: Statement | Terminator) -> set[tuple[int, Local]]:
-        made = written(node)
-        if (
-            made is None
-            or made.projection
-            or made.local not in self.keepers
-            or not isinstance(node, Call | Await | Assign)
-        ):
-            return set()
-        lent = {
-            op.place.local
-            for op in self.kept(node)
-            if isinstance(op, Copy | Move) and (not op.place.projection or op.place.local in self.views)
-        }
-        after = self.resting if made.local in self.waiting else self.activated
-        return {
-            (after.get(held, held), made.local)
-            for held, keeper in state
-            if keeper in lent and not self.copies(held, made.local)
-        }
-
-    def copies(self, held: int, holder: Local) -> bool:
-        return holder in self.views and held in self.buffers
-
-    def bottom(self) -> Kept:
-        return frozenset()
-
-    def boundary(self) -> Kept:
-        return frozenset()
-
-    def join(self, a: Kept, b: Kept) -> Kept:
-        return a | b
-
-    def transfer(self, state: Kept, node: Statement | Terminator) -> Kept:
-        left = self.through.get(defined(node), set())
-        return frozenset(pair for pair in self.carried(state, node) if pair[0] not in left)
-
-    def carried(self, state: Kept, node: Statement | Terminator) -> Kept:
-        loans = self.loans.get(id(node), [])
-        inherited: set[tuple[int, Local]] = set()
-        for loan in loans:
-            if loan.place.projection[:1] == (Deref(),) or self.iterator(loan.place):
-                inherited |= {
-                    (held, loan.holder)
-                    for held, keeper in state
-                    if keeper == loan.place.local and not self.copies(held, loan.holder)
-                }
-        inherited |= self.captured(state, node)
-        ended = {defined(node), *(let_go(node) & self.closing)}
-        state = frozenset(pair for pair in state if pair[1] not in ended)
-        state = state | inherited
-        state = state | {(loan.id, loan.holder) for loan in loans}
-        live = self.live_after[id(node)]
-        return frozenset(pair for pair in state if pair[1] in live)
-
-    def unwind(self, state: Kept, node: Terminator, cleanup: BlockId) -> Kept:
-        live = self.live_in[cleanup]
-        return frozenset(pair for pair in self.carried(state, node) if pair[1] in live)
 
 
 class BorrowChecker:
@@ -347,7 +127,8 @@ class BorrowChecker:
         self.loans: list[Loan] = []
         by_stmt: dict[int, list[Loan]] = {}
         for block in body.blocks:
-            by_stmt[id(block.terminator)] = self.lent_globals(block.terminator)
+            if lent := self.lent_globals(block.terminator):
+                by_stmt[id(block.terminator)] = lent
             for stmt in block.statements:
                 rv = borrow_of(stmt)
                 if rv is not None and isinstance(stmt, Assign):

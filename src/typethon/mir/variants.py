@@ -21,26 +21,23 @@ from typethon.mir.body import (
     Downcast,
     Drop,
     Field,
-    Goto,
     Local,
     Move,
     Operand,
     Place,
     Projection,
     Ref,
-    Resume,
-    Return,
     Rvalue,
     SwitchInt,
     Terminator,
     UnaryOp,
-    Unreachable,
     Use,
     Yield,
     node_operands,
     node_places,
     place_type,
     project_type,
+    span_of_node,
     successors,
     written,
 )
@@ -125,11 +122,6 @@ def outside(doubts: Doubts, place: Place) -> Doubts:
 def doubted(doubts: Doubts, changed: dict[Tested, Span]) -> Doubts:
     kept = frozenset(doubt for doubt in doubts if doubt.tested not in changed)
     return kept | {Doubt(tested, span) for tested, span in changed.items()}
-
-
-def span_of_node(node: Node) -> Span:
-    assert not isinstance(node, Goto | Resume | Return | Unreachable)
-    return node.span
 
 
 def touched(node: Node) -> tuple[Place, ...]:

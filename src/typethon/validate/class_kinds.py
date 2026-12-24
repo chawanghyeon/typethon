@@ -2,14 +2,8 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, already_named, error_at
-from typethon.syntax.astutil import (
-    generic_params,
-    named_base,
-    source_text,
-    takes_type_variables,
-    type_arguments,
-    unquoted,
-)
+from typethon.syntax.annotation_parts import generic_params, named_base, takes_type_variables, type_arguments, unquoted
+from typethon.syntax.astutil import source_text
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import (
     base_name,

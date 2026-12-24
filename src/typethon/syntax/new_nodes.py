@@ -1,0 +1,123 @@
+import ast
+from collections.abc import Iterable
+
+from typethon.syntax.astutil import placed, relocated, write_as
+from typethon.syntax.statements import only_name
+from typethon.syntax.walk import copied
+
+
+def lambda_of(node: ast.AST, params: list[str], body: ast.expr) -> ast.Lambda:
+    arguments = ast.arguments([], [ast.arg(p) for p in params], None, [], [], None, [])
+    return relocated(ast.Lambda(arguments, body), node)
+
+
+def tuple_of(parts: list[ast.expr], at: ast.AST) -> ast.Tuple:
+    return placed(ast.Tuple(parts, ast.Load()), at)
+
+
+def whole(parts: list[ast.expr], at: ast.AST) -> ast.expr:
+    return parts[0] if len(parts) == 1 else tuple_of(parts, at)
+
+
+def as_list(e: ast.List | ast.Set | ast.Tuple) -> ast.List:
+    return placed(ast.List(e.elts, ast.Load()), e)
+
+
+def indexed(seq: ast.expr, index: ast.expr, node: ast.AST) -> ast.Subscript:
+    return placed(ast.Subscript(copied(seq), index, ast.Load()), node)
+
+
+def assigning(name: str, value: ast.expr, node: ast.AST) -> ast.Assign:
+    return placed(ast.Assign([store_name(name, node)], value), node)
+
+
+def store_name(name: str, node: ast.AST) -> ast.Name:
+    return placed(ast.Name(name, ast.Store()), node)
+
+
+def subscripted(name: str, item: ast.expr) -> ast.Subscript:
+    return placed(ast.Subscript(loaded(name, item), item, ast.Load()), item)
+
+
+def loaded(name: str, node: ast.AST) -> ast.Name:
+    return placed(ast.Name(name, ast.Load()), node)
+
+
+def joined_text(parts: list[str | ast.expr], at: ast.AST) -> ast.expr:
+    values: list[ast.expr] = []
+    for part in parts:
+        last = values[-1] if values else None
+        if isinstance(part, ast.expr):
+            values.append(placed(ast.FormattedValue(part, -1, None), at))
+        elif isinstance(last, ast.Constant):
+            last.value = f"{last.value}{part}"
+        else:
+            values.append(placed(ast.Constant(part), at))
+    return values[0] if len(values) == 1 and isinstance(values[0], ast.Constant) else placed(ast.JoinedStr(values), at)
+
+
+def declaring(name: str, annotation: ast.expr | None, value: ast.expr, at: ast.AST) -> ast.Assign | ast.AnnAssign:
+    made = assigning(name, value, at)
+    return made if annotation is None else annotated_assign(made, copied(annotation))
+
+
+def annotated_assign(node: ast.Assign, annotation: ast.expr) -> ast.AnnAssign:
+    return placed(ast.AnnAssign(only_name(node), annotation, node.value, 1), node)
+
+
+def constants_at(values: Iterable[int | str | None], at: ast.AST) -> list[ast.expr]:
+    return [placed(ast.Constant(v), at) for v in values]
+
+
+def constant_list(values: Iterable[int | str], at: ast.AST) -> ast.List:
+    return placed(ast.List(constants_at(values, at), ast.Load()), at)
+
+
+def called_method(base: ast.expr, name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
+    return placed(ast.Call(part_of(base, name, at), args, []), at)
+
+
+def recalled(func: ast.expr, node: ast.Call) -> ast.Call:
+    return placed(ast.Call(func, node.args, node.keywords), node)
+
+
+def minus_one(at: ast.AST) -> ast.expr:
+    return placed(ast.UnaryOp(ast.USub(), placed(ast.Constant(1), at)), at)
+
+
+def rows_listed(source: ast.expr) -> ast.expr:
+    if isinstance(source, ast.Tuple) and source.elts and all(isinstance(row, ast.Tuple) for row in source.elts):
+        return as_list(source)
+    return source
+
+
+def with_return(node: ast.stmt, value: ast.expr) -> ast.FunctionDef:
+    assert isinstance(node, ast.FunctionDef) and isinstance(node.body[0], ast.Return)
+    node.body[0].value = value
+    return node
+
+
+def called(name: str, args: list[ast.expr], at: ast.AST) -> ast.Call:
+    return placed(ast.Call(loaded(name, at), args, []), at)
+
+
+def written_call(name: str, args: list[ast.expr], at: ast.expr) -> ast.Call:
+    call = called(name, args, at)
+    write_as(call, at)
+    return call
+
+
+def membership(op: ast.cmpop, found: ast.expr, at: ast.AST) -> ast.expr:
+    return found if isinstance(op, ast.In) else placed(ast.UnaryOp(ast.Not(), found), at)
+
+
+def part_of(e: ast.expr, name: str, at: ast.AST) -> ast.Attribute:
+    return placed(ast.Attribute(e, name, ast.Load()), at)
+
+
+def name_import(module: str, name: str, at: ast.AST) -> ast.ImportFrom:
+    return placed(ast.ImportFrom(module, [ast.alias(name)], 0), at)
+
+
+def module_import(module: str, at: ast.AST) -> ast.Import:
+    return placed(ast.Import([ast.alias(module)]), at)

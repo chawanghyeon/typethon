@@ -12,7 +12,8 @@ from typethon.diagnostics.errors import (
     help_only,
     inserted,
 )
-from typethon.syntax.astutil import call_args, calls_builtin, dotted_name, named
+from typethon.syntax.calls import call_args, calls_builtin
+from typethon.syntax.expressions import dotted_name, named
 from typethon.syntax.walk import walk
 from typethon.validate.imports import end_line
 

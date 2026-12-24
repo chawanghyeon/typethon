@@ -18,8 +18,11 @@ from typethon.libraries.http.requests_prelude import (
     urllib_source,
 )
 from typethon.middle.natives import built
-from typethon.syntax.astutil import after_imports, dotted_name, named, placed, plain_names
+from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import dotted_name, named
 from typethon.syntax.import_forms import defined_names, local_name
+from typethon.syntax.names import plain_names
+from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import Transformer
 
 MODULES: dict[str, dict[str, str]] = {

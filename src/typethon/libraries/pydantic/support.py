@@ -6,14 +6,10 @@ from typethon.libraries.pydantic.source import (
     support,
 )
 from typethon.libraries.pydantic.type_adapters import Adapter
-from typethon.syntax.astutil import (
-    classes_in,
-    drop_empty_imports,
-    insert_at,
-    insert_located,
-    relocated,
-    shared_at,
-)
+from typethon.syntax.astutil import relocated, shared_at
+from typethon.syntax.declarations import classes_in
+from typethon.syntax.imports import drop_empty_imports
+from typethon.syntax.statements import insert_at, insert_located
 from typethon.syntax.walk import walk
 
 SUPPORT_IMPORTS = (

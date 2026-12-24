@@ -9,16 +9,9 @@ from typethon.libraries.asyncio.stream_forms import STREAM_CALLS, StreamForms
 from typethon.libraries.asyncio.stream_prelude import CLASSES, SERVERS, STREAM_NAMES, STREAMS, WAITING
 from typethon.libraries.asyncio.stream_prelude import IMPORTS as STREAM_IMPORTS
 from typethon.middle.natives import built
-from typethon.syntax.astutil import (
-    after_imports,
-    anchor_of,
-    called,
-    is_none,
-    part_of,
-    placed,
-    sole_arg,
-    sole_argument,
-)
+from typethon.syntax.astutil import anchor_of, placed
+from typethon.syntax.calls import sole_arg, sole_argument
+from typethon.syntax.expressions import is_none
 from typethon.syntax.import_forms import (
     defined_names,
     defining_statement,
@@ -26,6 +19,8 @@ from typethon.syntax.import_forms import (
     reads_module,
     unfold_imports,
 )
+from typethon.syntax.new_nodes import called, part_of
+from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import Transformer
 
 RENAMED = {

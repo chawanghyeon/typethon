@@ -3,7 +3,7 @@ from dataclasses import dataclass, fields
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.syntax.astutil import method_call
+from typethon.syntax.calls import method_call
 from typethon.syntax.walk import walk
 
 REQUEST_SESSION = "        self.session: WebSession = WebSession(handle)\n"

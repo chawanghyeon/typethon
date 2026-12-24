@@ -5,23 +5,12 @@ from typethon.diagnostics.errors import Diagnostics
 from typethon.libraries.re.flow import MatchFlow, in_turn, loose_names
 from typethon.libraries.re.groups import Groups
 from typethon.libraries.re.patterns import Patterns, Registry
-from typethon.syntax.astutil import (
-    assigned_target,
-    call_args,
-    called,
-    called_method,
-    int_literal,
-    is_none,
-    method_call,
-    named,
-    placed,
-    plain_names,
-    starred,
-    string_literal,
-    tuple_of,
-    visited,
-    write_as,
-)
+from typethon.syntax.astutil import placed, write_as
+from typethon.syntax.calls import call_args, method_call, starred
+from typethon.syntax.expressions import int_literal, is_none, named, string_literal, visited
+from typethon.syntax.names import plain_names
+from typethon.syntax.new_nodes import called, called_method, tuple_of
+from typethon.syntax.statements import assigned_target
 from typethon.syntax.walk import Transformer, copied, walk
 
 READS = ("group", "groups", "groupdict")

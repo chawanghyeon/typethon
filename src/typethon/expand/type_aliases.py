@@ -5,8 +5,10 @@ from collections.abc import Container
 from typethon.diagnostics.errors import Diagnostics
 from typethon.middle.library import Libraries
 from typethon.middle.types import PRIMS
-from typethon.syntax.annotation_parts import carries_metadata
-from typethon.syntax.astutil import defines, named, relocated, type_names, unquoted, write_as
+from typethon.syntax.annotation_parts import carries_metadata, type_names, unquoted
+from typethon.syntax.astutil import relocated, write_as
+from typethon.syntax.declarations import defines
+from typethon.syntax.expressions import named
 from typethon.syntax.scopes import Shadowing, global_names
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import constant, declared_alias, is_type_form

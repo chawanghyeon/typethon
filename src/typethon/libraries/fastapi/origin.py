@@ -4,7 +4,10 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at
 from typethon.libraries.fastapi.params import Unit, unit_of
 from typethon.middle.natives import built
-from typethon.syntax.astutil import after_imports, calls_within, placed, string_literal
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import calls_within
+from typethon.syntax.expressions import string_literal
+from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import walk
 
 ORIGIN = "cors_origin"

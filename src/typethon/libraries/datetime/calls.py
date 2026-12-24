@@ -18,7 +18,9 @@ from typethon.libraries.datetime.table import (
 from typethon.libraries.datetime.type import DATE, DATETIME, TIME, TIMEDELTA, TIMEZONE, TZINFO, ZONEINFO
 from typethon.middle.library import ANY_METHOD, CallCheck, Site
 from typethon.middle.types import FLOAT, INT, STR, Mode, OptT, Type, show
-from typethon.syntax.astutil import called_method, impure, is_none, placed, string_literal
+from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import impure, is_none, string_literal
+from typethon.syntax.new_nodes import called_method
 
 KIND_TYPES: dict[str, Type | None] = {
     "int": INT,

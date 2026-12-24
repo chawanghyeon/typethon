@@ -4,33 +4,17 @@ from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
-from typethon.syntax.annotation_parts import annotated_parts
-from typethon.syntax.astutil import (
-    assigned_target,
-    attributes_in,
-    bare_constant,
-    called_name,
-    called_on,
-    declaring,
-    definition_names,
-    fixed_parameters,
-    functions_by_name,
-    is_literal,
-    keyword_defaults,
-    named,
-    only_positional,
-    placed,
-    plain_names,
-    positional_defaults,
-    read_names,
-    replaced_in,
-    subscripts,
-    type_names,
-    untaken,
-    without_names,
-)
+from typethon.syntax.annotation_parts import annotated_parts, subscripts, type_names
+from typethon.syntax.arguments import fixed_parameters, keyword_defaults, only_positional, positional_defaults
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import called_name, called_on
+from typethon.syntax.declarations import definition_names, functions_by_name
+from typethon.syntax.expressions import is_literal, named
 from typethon.syntax.imports import Imported, drop_imports
+from typethon.syntax.names import attributes_in, plain_names, read_names, untaken, without_names
+from typethon.syntax.new_nodes import declaring
 from typethon.syntax.scopes import Comprehension, bound_names, global_names, names_module, parameter_names
+from typethon.syntax.statements import assigned_target, bare_constant, replaced_in
 from typethon.syntax.substitution import Replaced, scope_names
 from typethon.syntax.walk import copied, walk
 

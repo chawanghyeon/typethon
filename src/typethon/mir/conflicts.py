@@ -38,19 +38,11 @@ from typethon.mir.body import (
     written,
 )
 from typethon.mir.loans import Loan
-from typethon.syntax.astutil import (
-    IMPURE,
-    Stored,
-    access_path,
-    impure,
-    is_block,
-    loaded_names,
-    named,
-    same_expression,
-    source_text,
-    stands_for,
-)
+from typethon.syntax.astutil import source_text, stands_for
+from typethon.syntax.expressions import IMPURE, access_path, impure, named, same_expression
+from typethon.syntax.names import loaded_names
 from typethon.syntax.scopes import bound_names
+from typethon.syntax.statements import Stored, is_block
 from typethon.syntax.walk import walk
 
 

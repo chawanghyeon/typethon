@@ -8,7 +8,8 @@ from typethon.middle.natives import Native
 from typethon.middle.program import Extern, Intrinsic
 from typethon.middle.types import BOOL, BYTES, FLOAT, INT, STR, Mode, TupleT, Type, show
 from typethon.syntax.arguments import Parameters
-from typethon.syntax.astutil import placed, string_literal
+from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import string_literal
 from typethon.typeck.arguments import extern, read_all, typed_arguments
 from typethon.typeck.method_calls import receive
 from typethon.typeck.state import FnCtxt

@@ -4,14 +4,11 @@ from collections.abc import Callable
 from typethon.diagnostics.errors import Span, span_of
 from typethon.lowering.unpacking import Reads
 from typethon.middle.program import KEY_LOCAL
-from typethon.syntax.astutil import (
-    Stored,
-    access_path,
-    is_method,
-    names_of,
-    placed,
-    stores_part,
-)
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import is_method
+from typethon.syntax.expressions import access_path
+from typethon.syntax.names import names_of
+from typethon.syntax.statements import Stored, stores_part
 from typethon.syntax.walk import copied
 
 BODIES = ("body", "orelse", "finalbody")

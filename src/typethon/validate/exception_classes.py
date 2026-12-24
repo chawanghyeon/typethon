@@ -5,7 +5,11 @@ from dataclasses import dataclass, field
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.middle.special import ANY_ARGUMENTS, ARGS_FORM, ARGS_HIDDEN, ARGS_TEXT
-from typethon.syntax.astutil import decorated_by, impure, is_docstring, loaded, named, placed, string_literal
+from typethon.syntax.astutil import placed
+from typethon.syntax.declarations import decorated_by
+from typethon.syntax.expressions import impure, named, string_literal
+from typethon.syntax.new_nodes import loaded
+from typethon.syntax.statements import is_docstring
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import initializer, type_annotations
 

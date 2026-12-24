@@ -16,24 +16,14 @@ from typethon.middle.contracts import type_advice
 from typethon.middle.program import Enumeration, EnumTool
 from typethon.middle.special import SPECIAL
 from typethon.middle.types import Exceptions, show
-from typethon.syntax.astutil import (
-    assigned_name,
-    every_arg,
-    field_name,
-    generic_name,
-    generic_params,
-    is_coroutine,
-    is_none,
-    loaded,
-    named,
-    named_base,
-    placed,
-    source_text,
-    stored_attributes,
-    string_literal,
-    tree_text,
-    union_parts,
-)
+from typethon.syntax.annotation_parts import generic_name, generic_params, named_base, union_parts
+from typethon.syntax.astutil import is_coroutine, placed, source_text, tree_text
+from typethon.syntax.declarations import field_name
+from typethon.syntax.expressions import is_none, named, string_literal
+from typethon.syntax.names import stored_attributes
+from typethon.syntax.new_nodes import loaded
+from typethon.syntax.scopes import own_parameters
+from typethon.syntax.statements import assigned_name
 from typethon.syntax.walk import walk
 from typethon.validate.dataclass_shape import class_options, field_info
 from typethon.validate.special_methods import EXITS, refused_method, validate_exit
@@ -744,7 +734,7 @@ def validate_function(node: ast.FunctionDef, receiver: bool = False, inferring: 
     merge_positional_only(node)
     seen: set[str] = set()
     packed = [node.args.vararg, node.args.kwarg]
-    for i, arg in enumerate(every_arg(node)):
+    for i, arg in enumerate(own_parameters(node.args)):
         if arg.arg in seen:
             raise error_at(arg, Code.INVALID_SYNTAX, f"duplicate argument '{arg.arg}' in function definition")
         seen.add(arg.arg)

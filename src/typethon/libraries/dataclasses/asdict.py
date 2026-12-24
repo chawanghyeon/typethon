@@ -4,8 +4,10 @@ from collections.abc import Container
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at
 from typethon.middle.natives import PREFIX
-from typethon.syntax.astutil import called, placed, visit_arguments
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import visit_arguments
 from typethon.syntax.imports import Imported, drop_imports, imports_in
+from typethon.syntax.new_nodes import called
 from typethon.syntax.walk import Transformer
 
 ASDICT_FLAGS = 49

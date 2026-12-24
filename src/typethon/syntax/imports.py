@@ -1,6 +1,7 @@
 import ast
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Container, Iterable
 from dataclasses import dataclass
+from typing import TypeGuard
 
 
 @dataclass(frozen=True)
@@ -83,3 +84,39 @@ def drop_imports(tree: ast.Module, wanted: Callable[[Imported], bool]) -> list[I
     found = taken_imports(tree, wanted)
     tree.body = [stmt for stmt in tree.body if not is_emptied(stmt)]
     return found
+
+
+def loads_from(stmt: ast.AST, modules: Container[str | None]) -> TypeGuard[ast.ImportFrom]:
+    return isinstance(stmt, ast.ImportFrom) and stmt.level == 0 and stmt.module in modules
+
+
+def keep_names(node: ast.ImportFrom, wanted: Container[str]) -> list[ast.alias]:
+    node.names = [a for a in node.names if a.name in wanted]
+    return node.names
+
+
+def drop_empty_imports(tree: ast.Module) -> None:
+    tree.body = [n for n in tree.body if not (isinstance(n, ast.ImportFrom) and not n.names)]
+
+
+def taken_names(tree: ast.Module, modules: Container[str | None], names: Container[str]) -> set[str]:
+    found: set[str] = set()
+    for node in list(tree.body):
+        if isinstance(node, ast.ImportFrom) and node.module in modules:
+            found |= {a.name for a in node.names if a.name in names and a.asname is None}
+            node.names = [a for a in node.names if a.name not in names or a.asname is not None]
+            if not node.names:
+                tree.body.remove(node)
+    return found
+
+
+def imports_whole(tree: ast.Module, module: str) -> bool:
+    return any_alias(tree, ast.Import, module)
+
+
+def imports_by_name(tree: ast.Module, name: str) -> bool:
+    return any_alias(tree, ast.ImportFrom, name)
+
+
+def any_alias(tree: ast.Module, kind: type[ast.Import | ast.ImportFrom], name: str) -> bool:
+    return any(isinstance(s, kind) and any(a.name == name for a in s.names) for s in tree.body)

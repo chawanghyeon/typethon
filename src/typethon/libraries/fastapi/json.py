@@ -5,7 +5,10 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.fastapi.generators import assigned_media
 from typethon.libraries.fastapi.params import Unit
 from typethon.libraries.fastapi.web_model import INDENT, NEWLINE, NON_STR, ORJSON, SORT, TEXT_SCHEMA, UJSON
-from typethon.syntax.astutil import is_docstring, keyword_values, sole_arg, source_text, union_parts
+from typethon.syntax.annotation_parts import union_parts
+from typethon.syntax.astutil import source_text
+from typethon.syntax.calls import keyword_values, sole_arg
+from typethon.syntax.statements import is_docstring
 from typethon.syntax.walk import walk
 
 LIBRARY = {"UJSONResponse": UJSON, "ORJSONResponse": ORJSON | NON_STR}

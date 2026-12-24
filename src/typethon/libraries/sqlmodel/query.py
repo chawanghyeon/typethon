@@ -4,17 +4,9 @@ from dataclasses import dataclass, field
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only
 from typethon.libraries.sqlmodel.tables import Column, Table
-from typethon.syntax.astutil import (
-    called,
-    called_name,
-    compared_pair,
-    impure,
-    is_literal,
-    is_none,
-    method_call,
-    minus_one,
-    name_attribute,
-)
+from typethon.syntax.calls import called_name, method_call
+from typethon.syntax.expressions import compared_pair, impure, is_literal, is_none, name_attribute
+from typethon.syntax.new_nodes import called, minus_one
 
 COMPARES: dict[type[ast.cmpop], str] = {
     ast.Eq: "=",

@@ -3,7 +3,10 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import repeat
 
-from typethon.syntax.astutil import loaded, named, placed, relocated, subscripts, whole
+from typethon.syntax.annotation_parts import subscripts
+from typethon.syntax.astutil import placed, relocated
+from typethon.syntax.expressions import named
+from typethon.syntax.new_nodes import loaded, whole
 from typethon.syntax.scopes import NameMap
 from typethon.syntax.walk import Transformer, copied
 

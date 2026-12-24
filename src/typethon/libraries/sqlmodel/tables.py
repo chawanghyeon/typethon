@@ -4,7 +4,8 @@ from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.syntax.astutil import generic_name, is_none, subscripts, union_parts
+from typethon.syntax.annotation_parts import generic_name, subscripts, union_parts
+from typethon.syntax.expressions import is_none
 
 KINDS = ("int", "str", "float", "bool", "bytes")
 SQL_TYPES = {"int": "INTEGER", "str": "VARCHAR", "float": "FLOAT", "bool": "BOOLEAN", "bytes": "BLOB"}

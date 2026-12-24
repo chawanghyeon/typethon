@@ -18,32 +18,17 @@ from typethon.libraries.fastapi.stream import (
 )
 from typethon.libraries.fastapi.web_model import ModelFlags, ParamKind, RouteParam, RouteSpec
 from typethon.middle.natives import COPIED
-from typethon.syntax.astutil import (
-    OwnStatements,
-    assigned_target,
-    blank,
-    called,
-    falls_through,
-    fixed_parameters,
-    functions_by_name,
-    is_none,
-    joined_text,
-    loaded,
-    named,
-    names_of,
-    parsed_at,
-    placed,
-    plain_items,
-    replaced_in,
-    string_literal,
-    subscripted,
-    subscripts,
-    tree_text,
-    undocumented,
-    unquoted,
-)
+from typethon.syntax.annotation_parts import subscripts, unquoted
+from typethon.syntax.arguments import fixed_parameters
+from typethon.syntax.astutil import parsed_at, placed, tree_text
 from typethon.syntax.contracts import mode_of
+from typethon.syntax.declarations import functions_by_name
+from typethon.syntax.expressions import blank, is_none, named, plain_items, string_literal
+from typethon.syntax.flow import falls_through
+from typethon.syntax.names import names_of
+from typethon.syntax.new_nodes import called, joined_text, loaded, subscripted
 from typethon.syntax.scopes import bound_names, parameter_names
+from typethon.syntax.statements import OwnStatements, assigned_target, replaced_in, undocumented
 from typethon.syntax.walk import copied, walk
 
 HANDLER = "$handler"

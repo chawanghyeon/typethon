@@ -1,5 +1,6 @@
-from typethon.codegen.c_types import ctype, drop, mangle, zero
+from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.coroutines import closed, entered
+from typethon.codegen.values import drop, zero
 from typethon.middle.types import IterT, Type
 from typethon.mir.body import Body, Yield
 

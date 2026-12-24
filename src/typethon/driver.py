@@ -33,6 +33,7 @@ from typethon.diagnostics.errors import (
 from typethon.expand.decorators import expand_decorators
 from typethon.expand.enum_lower import lower_enums
 from typethon.expand.flag_lower import lower_flags
+from typethon.expand.library_definitions import include_library
 from typethon.expand.module_names import expand_module_names
 from typethon.expand.type_aliases import expand_type_aliases
 from typethon.expand.typed_dicts import lower_typed_dicts
@@ -57,9 +58,9 @@ from typethon.mir.ranges import remove_proved_checks
 from typethon.resolve.constant_arguments import fold_constant_arguments
 from typethon.resolve.project import Joined, Origin, Project, module_origin, restored_c
 from typethon.resolve.resolve import resolve_module
-from typethon.stdlib.library import include_library
-from typethon.syntax.astutil import CoroutineNodes, definition_names
+from typethon.syntax.astutil import CoroutineNodes
 from typethon.syntax.contracts import take_result_contracts
+from typethon.syntax.declarations import definition_names
 from typethon.syntax.walk import walk
 from typethon.typeck.check import check_types
 from typethon.validate.class_shape import drop_object_bases

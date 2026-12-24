@@ -18,18 +18,13 @@ from typethon.libraries.fastapi.session import (
 from typethon.libraries.fastapi.startup_options import ALL_METHODS, MADE, SAFELISTED, VARY, WILDCARD
 from typethon.libraries.fastapi.web_model import WebApp
 from typethon.middle.natives import built, indented, made_name
-from typethon.syntax.astutil import (
-    called_name,
-    functions_by_name,
-    order_of,
-    parents_in,
-    placed,
-    read_as,
-    source_text,
-    subscripted,
-)
+from typethon.syntax.astutil import order_of, placed, source_text
+from typethon.syntax.calls import called_name
 from typethon.syntax.contracts import mode_of
-from typethon.syntax.walk import Transformer, copied, walk
+from typethon.syntax.declarations import functions_by_name
+from typethon.syntax.names import read_as
+from typethon.syntax.new_nodes import subscripted
+from typethon.syntax.walk import Transformer, copied, parents_in, walk
 
 CALL = f"{V}call"
 REQUEST = "request"

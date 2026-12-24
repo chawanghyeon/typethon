@@ -3,20 +3,12 @@ from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.syntax.astutil import (
-    called_method,
-    dotted_name,
-    joined_text,
-    loaded,
-    named,
-    own_nodes,
-    placed,
-    starred,
-    store_name,
-    string_literal,
-)
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import starred
 from typethon.syntax.comprehensions import items_written
-from typethon.syntax.walk import Transformer, copied, walk
+from typethon.syntax.expressions import dotted_name, named, string_literal
+from typethon.syntax.new_nodes import called_method, joined_text, loaded, store_name
+from typethon.syntax.walk import Transformer, copied, own_nodes, walk
 
 STREAMS = {"stdin": 0, "stdout": 1, "stderr": 2, "stdin.buffer": 3, "stdout.buffer": 4, "stderr.buffer": 5}
 STREAM_CALL = "$std_stream"

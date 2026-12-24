@@ -3,7 +3,8 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.libraries.dataclasses.functions import decorated
-from typethon.syntax.astutil import named, source_at
+from typethon.syntax.astutil import source_at
+from typethon.syntax.expressions import named
 from typethon.syntax.import_forms import unfold_imports
 from typethon.syntax.walk import check_items
 from typethon.validate.class_shape import members

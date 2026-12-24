@@ -32,7 +32,8 @@ from typethon.middle.types import (
     diverges,
     embedded,
 )
-from typethon.syntax.astutil import Stored, placed, side_by_side, source_text, write_as
+from typethon.syntax.astutil import placed, side_by_side, source_text, write_as
+from typethon.syntax.statements import Stored
 from typethon.syntax.walk import copied, walk
 
 

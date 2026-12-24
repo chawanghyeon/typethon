@@ -20,7 +20,9 @@ from typethon.middle.types import (
     components,
     show,
 )
-from typethon.syntax.astutil import is_none, source_text, starred
+from typethon.syntax.astutil import source_text
+from typethon.syntax.calls import starred
+from typethon.syntax.expressions import is_none
 from typethon.typeck.arguments import no_keywords, typed_arguments
 from typethon.typeck.method_calls import receive
 from typethon.typeck.places import ATTRIBUTES

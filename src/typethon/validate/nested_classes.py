@@ -2,7 +2,9 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
-from typethon.syntax.astutil import definition_names, placed, plain_names
+from typethon.syntax.astutil import placed
+from typethon.syntax.declarations import definition_names
+from typethon.syntax.names import plain_names
 from typethon.syntax.walk import Transformer
 
 Nested = dict[tuple[str, str], str]

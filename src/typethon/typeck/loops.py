@@ -25,18 +25,10 @@ from typethon.middle.types import (
     shares,
     show,
 )
-from typethon.syntax.astutil import (
-    call_args,
-    calls_builtin,
-    is_constant,
-    listed_items,
-    loaded,
-    named,
-    placed,
-    source_text,
-    store_name,
-    write_as,
-)
+from typethon.syntax.astutil import placed, source_text, write_as
+from typethon.syntax.calls import call_args, calls_builtin
+from typethon.syntax.expressions import is_constant, listed_items, named
+from typethon.syntax.new_nodes import loaded, store_name
 from typethon.typeck.blocks import block, check_loop, poison
 from typethon.typeck.displays import list_literal
 from typethon.typeck.expressions import expr

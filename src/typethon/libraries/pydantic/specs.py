@@ -3,7 +3,8 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.libraries.pydantic.dump_specs import DumpEntry, DumpNode, DumpSpec
-from typethon.syntax.astutil import is_none, placed, string_literal
+from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import is_none, string_literal
 
 ALL = "__all__"
 DUMP_METHODS = ("model_dump", "model_dump_json")

@@ -6,7 +6,9 @@ from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
-from typethon.syntax.astutil import is_none, placed, starred
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import starred
+from typethon.syntax.expressions import is_none
 
 Given = TypeVar("Given")
 
@@ -104,3 +106,20 @@ def second_of_two(call: ast.Call) -> ast.expr | None:
 def defaults_to_none(call: ast.Call) -> bool:
     default = second_of_two(call)
     return default is not None and is_none(default)
+
+
+def only_positional(a: ast.arguments) -> bool:
+    return not (a.vararg or a.kwarg or a.kwonlyargs)
+
+
+def fixed_parameters(a: ast.arguments) -> list[ast.arg]:
+    return [*a.posonlyargs, *a.args, *a.kwonlyargs]
+
+
+def positional_defaults(a: ast.arguments) -> list[tuple[ast.arg, ast.expr | None]]:
+    given = [*a.posonlyargs, *a.args]
+    return list(zip(given, [*([None] * (len(given) - len(a.defaults))), *a.defaults], strict=True))
+
+
+def keyword_defaults(a: ast.arguments) -> list[tuple[ast.arg, ast.expr | None]]:
+    return list(zip(a.kwonlyargs, a.kw_defaults, strict=True))

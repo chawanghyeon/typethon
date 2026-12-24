@@ -5,8 +5,9 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.fastapi.params import Literals, flag, length, text_option
 from typethon.libraries.fastapi.web_model import FORM_LIMIT_KEYS, RUNTIME_DIGITS, WebApp, runtime_marker
 from typethon.libraries.pydantic.fields import WRITTEN_TABLE, text_keyed
-from typethon.syntax.astutil import is_none, own_nodes, placed
-from typethon.syntax.walk import copied
+from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import is_none
+from typethon.syntax.walk import copied, own_nodes
 
 ROUTE_HANDLER_FIX = 'write what `get_route_handler` wraps around the handler as `@app.middleware("http")`'
 DOCS_OPTIONS = (

@@ -7,21 +7,11 @@ from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.lowering.unpacking import ItemRewriter, JoinedLoops, Reads
 from typethon.middle.format_spec import wrap_field
 from typethon.middle.program import Taken, Taking, taken_from
-from typethon.syntax.astutil import (
-    as_list,
-    called,
-    called_name,
-    is_method,
-    loaded,
-    named,
-    placed,
-    source_text,
-    starred,
-    store_name,
-    whole,
-    write_as,
-)
+from typethon.syntax.astutil import placed, source_text, write_as
+from typethon.syntax.calls import called_name, is_method, starred
 from typethon.syntax.comprehensions import each_of, items_written
+from typethon.syntax.expressions import named
+from typethon.syntax.new_nodes import as_list, called, loaded, store_name, whole
 from typethon.syntax.walk import Transformer, walk
 
 LOOP_ONLY = ("range", "enumerate", "zip", "reversed")

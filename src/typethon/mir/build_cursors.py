@@ -39,7 +39,7 @@ from typethon.mir.build_loops import (
 from typethon.mir.build_places import value_of, var_place, variable
 from typethon.mir.build_scopes import end_statement
 from typethon.mir.build_state import BodyBuilder, moved
-from typethon.syntax.astutil import call_args
+from typethon.syntax.calls import call_args
 
 
 @dataclass(frozen=True)

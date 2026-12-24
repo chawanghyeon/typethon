@@ -4,19 +4,12 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.libraries.json.calls import DEFAULT, VALUE
 from typethon.middle.natives import built
-from typethon.syntax.astutil import (
-    after_imports,
-    anchor_of,
-    called,
-    constants_at,
-    is_none,
-    sole_argument,
-    starred,
-    string_literal,
-    visit_arguments,
-    write_as,
-)
+from typethon.syntax.astutil import anchor_of, write_as
+from typethon.syntax.calls import sole_argument, starred, visit_arguments
+from typethon.syntax.expressions import is_none, string_literal
 from typethon.syntax.import_forms import reads_module, unfold_imports
+from typethon.syntax.new_nodes import called, constants_at
+from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import Transformer, copied
 
 ANY = "typing.Any"

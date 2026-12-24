@@ -3,8 +3,9 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.middle.library import Lowering, member_call
-from typethon.syntax.astutil import membership, placed
+from typethon.syntax.astutil import placed
 from typethon.syntax.import_forms import member_path
+from typethon.syntax.new_nodes import membership
 from typethon.syntax.walk import Transformer, copied
 
 ENVIRON = "os.environ"

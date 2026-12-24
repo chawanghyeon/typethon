@@ -4,7 +4,9 @@ from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.syntax.astutil import loaded, named, placed
+from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import named
+from typethon.syntax.new_nodes import loaded
 from typethon.syntax.walk import copied, walk
 
 FLAGS = ("frozen", "kw_only", "slots", "order")

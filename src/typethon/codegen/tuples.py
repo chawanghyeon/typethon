@@ -1,0 +1,30 @@
+from typethon.codegen.c_names import ctype, mangle
+from typethon.codegen.keys import key_functions
+from typethon.codegen.shown import shown_fields
+from typethon.codegen.text_parts import PARTED, partition_functions
+from typethon.codegen.values import drop, owner_functions
+from typethon.middle.types import NamedT, TupleT, hashable, is_copy, printable
+
+
+def tuple_repr(t: TupleT) -> str:
+    if isinstance(t, NamedT):
+        return shown_fields(
+            t.name, [(n, e, f"&p->f{i}") for i, (n, e) in enumerate(zip(t.names, t.elems, strict=True))]
+        )
+    fields = [("", e, f"&p->f{i}") for i, e in enumerate(t.elems)]
+    return shown_fields(None, fields, 'tt_out_text(",)");' if len(t.elems) == 1 else "tt_out_char(')');")
+
+
+def tuple_functions(t: TupleT) -> list[str]:
+    m, ct = mangle(t), ctype(t)
+    owned = [(i, e) for i, e in enumerate(t.elems) if not is_copy(e)]
+    defs: list[str] = []
+    if owned:
+        drops = " ".join(drop(e, f"&p->f{i}") for i, e in reversed(owned))
+        copies = " ".join(f"r.f{i} = tt_copy_{mangle(e)}(&p->f{i});" for i, e in owned)
+        defs += owner_functions(t, drops, copies)
+    if printable(t):
+        defs.append(f"static void tt_repr_{m}({ct} *p) {{ {tuple_repr(t)} }}")
+    if t in PARTED:
+        defs += partition_functions(ct, ctype(PARTED[t]))
+    return defs + (key_functions(t) if hashable(t) else [])

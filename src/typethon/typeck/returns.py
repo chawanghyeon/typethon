@@ -22,7 +22,10 @@ from typethon.middle.types import (
     present,
     show,
 )
-from typethon.syntax.astutil import bool_literal, is_none, leaves, may_fall_off, own_nodes, placed, source_text
+from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.expressions import bool_literal, is_none, leaves
+from typethon.syntax.flow import may_fall_off
+from typethon.syntax.walk import own_nodes
 from typethon.typeck.annotations import converted_fix, merged_literals, union_type
 from typethon.typeck.choices import Again
 from typethon.typeck.conditions import each_branch

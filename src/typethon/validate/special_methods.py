@@ -13,7 +13,8 @@ from typethon.diagnostics.errors import (
     span_of,
     written_after,
 )
-from typethon.syntax.astutil import is_not, named, read_names
+from typethon.syntax.expressions import is_not, named
+from typethon.syntax.names import read_names
 
 EXITS = ("__exit__", "__aexit__")
 EXIT_NAMES = ("exc_type", "exc", "tb")

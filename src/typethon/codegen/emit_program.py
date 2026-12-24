@@ -1,41 +1,31 @@
 from collections.abc import Mapping
 from functools import partial
 
-from typethon.codegen.c_types import (
-    FOLD_DEFS,
-    c_function,
-    class_equality,
-    class_functions,
-    ctype,
-    drop,
-    equality_functions,
-    exception_code,
-    is_boxed,
-    key_functions,
-    list_functions,
-    mangle,
-    opt_functions,
-    order_functions,
-    prototype,
-    shown_functions,
-    struct_def,
-    struct_order,
-    tuple_functions,
-    union_functions,
-    used_definitions,
-    user_less,
-)
+from typethon.codegen.c_definitions import prototype, used_definitions
+from typethon.codegen.c_names import c_function, ctype, mangle
 from typethon.codegen.callables import box_functions, box_typedefs, boxes, function_structs, thunks
 from typethon.codegen.class_numbers import number_functions
+from typethon.codegen.classes import class_functions
+from typethon.codegen.comparisons import class_equality, equality_functions, order_functions, user_less
 from typethon.codegen.containers import collect_containers, mentioned, used_types
 from typethon.codegen.dicts import dict_functions
 from typethon.codegen.emit_frames import FrameEmitter, emitter, frame_structs
 from typethon.codegen.emit_func import FuncEmitter, Literals, value_name
 from typethon.codegen.enums import enum_functions
+from typethon.codegen.error_codes import exception_code
 from typethon.codegen.exceptions import TRACKED, exception_functions
+from typethon.codegen.folds import FOLD_DEFS
 from typethon.codegen.headers import ASYNC, RUNTIME, CProgram, Included, header
+from typethon.codegen.keys import key_functions
+from typethon.codegen.lists import list_functions
+from typethon.codegen.optionals import opt_functions
 from typethon.codegen.sets import set_functions, shared_functions
+from typethon.codegen.shown import shown_functions
+from typethon.codegen.structs import is_boxed, struct_def, struct_order
+from typethon.codegen.tuples import tuple_functions
 from typethon.codegen.unicode import definitions
+from typethon.codegen.unions import union_functions
+from typethon.codegen.values import drop
 from typethon.codegen.vtables import vtable_functions, vtable_instances, vtable_types
 from typethon.middle.library import Emitted, Header, Libraries, Support
 from typethon.middle.program import INIT, DerivedFn, Extern, Intrinsic, Program

@@ -2,7 +2,9 @@ import ast
 from collections.abc import Callable
 
 from typethon.lowering.unpacking import Reads
-from typethon.syntax.astutil import is_not, loaded, placed, store_name
+from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import is_not
+from typethon.syntax.new_nodes import loaded, store_name
 from typethon.syntax.walk import Transformer, copied, walk
 
 Tested = ast.If | ast.While | ast.IfExp | ast.Assert

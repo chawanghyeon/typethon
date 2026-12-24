@@ -7,26 +7,15 @@ from typethon.libraries.fastapi.names import intrinsic_call
 from typethon.libraries.fastapi.params import Function, Unit, leaf
 from typethon.libraries.fastapi.stream import collected
 from typethon.libraries.fastapi.web_model import RouteSpec, Streaming
-from typethon.syntax.astutil import (
-    called,
-    called_name,
-    fixed_parameters,
-    has_yield,
-    is_docstring,
-    is_none,
-    loaded,
-    named,
-    own_nodes,
-    parsed_at,
-    placed,
-    replaced_in,
-    store_name,
-    string_literal,
-    subscripts,
-    tree_text,
-    unquoted,
-)
-from typethon.syntax.walk import Transformer, copied
+from typethon.syntax.annotation_parts import subscripts, unquoted
+from typethon.syntax.arguments import fixed_parameters
+from typethon.syntax.astutil import parsed_at, placed, tree_text
+from typethon.syntax.calls import called_name
+from typethon.syntax.expressions import is_none, named, string_literal
+from typethon.syntax.flow import has_yield
+from typethon.syntax.new_nodes import called, loaded, store_name
+from typethon.syntax.statements import is_docstring, replaced_in
+from typethon.syntax.walk import Transformer, copied, own_nodes
 
 ITERABLES = ("Iterable", "Iterator", "Generator", "AsyncIterable", "AsyncIterator", "AsyncGenerator")
 JSONL = "application/jsonl"

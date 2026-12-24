@@ -1,8 +1,10 @@
 import ast
 
-from typethon.syntax.astutil import called, named, write_as
+from typethon.syntax.astutil import write_as
+from typethon.syntax.expressions import named
 from typethon.syntax.import_forms import imports_module
 from typethon.syntax.imports import imports_in
+from typethon.syntax.new_nodes import called
 from typethon.syntax.walk import Transformer, walk
 
 MODULE = "pathlib"

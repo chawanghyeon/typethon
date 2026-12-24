@@ -8,18 +8,11 @@ from typethon.diagnostics.errors import (
     help_only,
     replaced,
 )
-from typethon.syntax.astutil import (
-    has_yield,
-    is_coroutine,
-    is_none,
-    named,
-    own_nodes,
-    placed,
-    source_text,
-    subscripts,
-    unquoted,
-)
-from typethon.syntax.walk import Transformer
+from typethon.syntax.annotation_parts import subscripts, unquoted
+from typethon.syntax.astutil import is_coroutine, placed, source_text
+from typethon.syntax.expressions import is_none, named
+from typethon.syntax.flow import has_yield
+from typethon.syntax.walk import Transformer, own_nodes
 
 GENERATOR_FORMS = {"Generator": ("Iterator", 3), "AsyncGenerator": ("AsyncIterator", 2)}
 

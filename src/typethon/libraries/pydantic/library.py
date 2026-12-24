@@ -22,7 +22,7 @@ from typethon.libraries.re.matcher import matcher, reads_unicode, words_table
 from typethon.libraries.re.regex_compile import Regex
 from typethon.middle.library import Derived, Emitted, Expansion, Header, Library, LiteralCalls, Phase, Stage, Support
 from typethon.middle.program import Program
-from typethon.syntax.astutil import named
+from typethon.syntax.expressions import named
 
 NAME = "pydantic"
 TABLES = "tt_model_unicode_tables"

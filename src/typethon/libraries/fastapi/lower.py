@@ -51,27 +51,16 @@ from typethon.libraries.fastapi.web_model import (
 from typethon.libraries.json.crossing import ModelField
 from typethon.middle.natives import HIDDEN, built, made_name
 from typethon.middle.types import NONE, Exceptions, ancestors
-from typethon.syntax.astutil import (
-    after_imports,
-    anchor_of,
-    called_name,
-    calls_within,
-    fixed_parameters,
-    keep_names,
-    loaded,
-    loaded_names,
-    method_call,
-    nodes_in,
-    plain_names,
-    rebound_name,
-    replaced_in,
-    source_text,
-    string_literal,
-    tree_text,
-    with_return,
-)
+from typethon.syntax.arguments import fixed_parameters
+from typethon.syntax.astutil import anchor_of, source_text, tree_text
+from typethon.syntax.calls import called_name, calls_within, method_call
+from typethon.syntax.expressions import string_literal
+from typethon.syntax.imports import keep_names
+from typethon.syntax.names import loaded_names, plain_names, rebound_name
+from typethon.syntax.new_nodes import loaded, with_return
 from typethon.syntax.scopes import ScopeMap
-from typethon.syntax.walk import copied, walk
+from typethon.syntax.statements import after_imports, replaced_in
+from typethon.syntax.walk import copied, nodes_in, walk
 
 REQUEST = f"{V}request"
 RESPONSE = f"{V}sub"

@@ -1,7 +1,8 @@
 from collections.abc import Callable
 from dataclasses import replace
 
-from typethon.codegen.c_types import ctype, drop, mangle, zero
+from typethon.codegen.c_names import ctype, mangle
+from typethon.codegen.values import drop, zero
 from typethon.middle.program import Intrinsic
 from typethon.middle.types import NONE, CoroT, ListT, TupleT, Type, is_copy
 from typethon.mir.body import Await, Body

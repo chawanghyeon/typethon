@@ -2,7 +2,8 @@ import ast
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 
-from typethon.syntax.astutil import identifiers, is_shared, placed
+from typethon.syntax.astutil import is_shared, placed
+from typethon.syntax.names import identifiers
 from typethon.syntax.walk import walk
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef

@@ -68,18 +68,11 @@ from typethon.libraries.fastapi.web_model import (
 from typethon.libraries.pydantic.fields import text_keyed
 from typethon.middle.library import Libraries
 from typethon.middle.types import JSONV, Type
-from typethon.syntax.astutil import (
-    assigned_target,
-    called_statement,
-    int_literal,
-    is_none,
-    loaded,
-    method_call,
-    placed,
-    recalled,
-    sole_argument,
-    source_text,
-)
+from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.calls import method_call, sole_argument
+from typethon.syntax.expressions import int_literal, is_none
+from typethon.syntax.new_nodes import loaded, recalled
+from typethon.syntax.statements import assigned_target, called_statement
 from typethon.syntax.walk import walk
 from typethon.validate.annotation_names import validate_annotation_order
 from typethon.validate.entry_guard import is_main_guard

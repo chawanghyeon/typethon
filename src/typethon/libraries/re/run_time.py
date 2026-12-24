@@ -2,7 +2,10 @@ import ast
 from dataclasses import dataclass, field
 
 from typethon.libraries.re.prelude import ERROR, IMPORTS, PATTERN, PRELUDE
-from typethon.syntax.astutil import called, called_method, named, placed, rebound_name
+from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import named
+from typethon.syntax.names import rebound_name
+from typethon.syntax.new_nodes import called, called_method
 from typethon.syntax.walk import walk
 
 LOOSE_ERROR = r"""

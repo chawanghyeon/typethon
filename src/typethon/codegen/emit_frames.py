@@ -1,9 +1,11 @@
 from dataclasses import replace
 
 from typethon.codegen import async_generators, coroutines, generators
-from typethon.codegen.c_types import c_function, ctype, mangle, raised_test, zero
+from typethon.codegen.c_names import c_function, ctype, mangle
 from typethon.codegen.emit_func import FuncEmitter, Literals
+from typethon.codegen.error_codes import raised_test
 from typethon.codegen.generators import DONE, drop_function, resume_prototype
+from typethon.codegen.values import zero
 from typethon.middle.library import Libraries
 from typethon.middle.program import Program
 from typethon.middle.types import NONE, AsyncIterT, CoroT, IterT, Kind, Type
@@ -22,7 +24,7 @@ from typethon.mir.body import (
     Use,
     Yield,
 )
-from typethon.syntax.astutil import cleans_up
+from typethon.syntax.flow import cleans_up
 
 
 class FrameEmitter(FuncEmitter):

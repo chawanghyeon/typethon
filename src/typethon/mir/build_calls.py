@@ -55,7 +55,7 @@ from typethon.mir.build_places import (
     viewing,
 )
 from typethon.mir.build_state import BodyBuilder, moved
-from typethon.syntax.astutil import call_args
+from typethon.syntax.calls import call_args
 
 
 def holds_member(op: str, tested: Place, member: int, line: int) -> BinaryOp:

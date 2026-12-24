@@ -17,14 +17,15 @@ from typethon.resolve.resolve import (
     inline_defaults,
     resolve_constants,
 )
-from typethon.syntax.astutil import identifiers, placed
+from typethon.syntax.astutil import placed
+from typethon.syntax.names import identifiers
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import constant_type, constant_value, defaults_of, resolve
 from typethon.typeck.any_copies import reject_changed_copies
 from typethon.typeck.assignments import share_captures, share_mutability
 from typethon.typeck.awaits import closes_later
 from typethon.typeck.blocks import block
-from typethon.typeck.callee import invoke, typed_call
+from typethon.typeck.callee import typed_call
 from typethon.typeck.choices import check_until_settled
 from typethon.typeck.collect import check_main, class_fields, class_order, field_conflict, method_signatures, signature
 from typethon.typeck.dispatch import check_dispatch, dispatched
@@ -42,6 +43,7 @@ from typethon.typeck.instances import (
 )
 from typethon.typeck.library_objects import delegates, walked_list
 from typethon.typeck.lineage import from_library, generic_in, library_template, unresolved
+from typethon.typeck.named_calls import invoke
 from typethon.typeck.never_returns import ending_fixes
 from typethon.typeck.open_types import unfilled, uninferred
 from typethon.typeck.renames import free_of_definition

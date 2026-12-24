@@ -4,7 +4,8 @@ from collections.abc import Mapping
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.types import leaves_64_bits
-from typethon.syntax.astutil import DISPLAYS, display_items, placed, source_text
+from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.expressions import DISPLAYS, display_items
 from typethon.validate.constant_shape import CONSTANT_OPERATORS
 
 MAX_ITEMS = 2**20

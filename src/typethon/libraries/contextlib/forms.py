@@ -3,16 +3,8 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.middle.natives import PREFIX
-from typethon.syntax.astutil import (
-    assigned,
-    called,
-    called_method,
-    loaded,
-    method_call,
-    part_of,
-    placed,
-    starred,
-)
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import method_call, starred
 from typethon.syntax.import_forms import (
     dropped_imports,
     imports_module,
@@ -23,6 +15,7 @@ from typethon.syntax.import_forms import (
     unfold_imports,
 )
 from typethon.syntax.imports import Imported, taken_imports
+from typethon.syntax.new_nodes import assigning, called, called_method, loaded, part_of
 from typethon.syntax.walk import Transformer, check_items, visit_items
 
 MODULE = "contextlib"
@@ -113,7 +106,7 @@ class Forms(Transformer):
         if target is None and isinstance(value, ast.Name):
             return value.id, []
         name = target.id if isinstance(target, ast.Name) else self.fresh()
-        return name, [assigned(name, value, call)]
+        return name, [assigning(name, value, call)]
 
     def with_closing(self, call: ast.Call, target: ast.expr | None, inner: list[ast.stmt]) -> list[ast.stmt]:
         return self.ended(call, target, inner, "closing", ("close", []))

@@ -21,7 +21,7 @@ from typethon.middle.types import (
     json_native,
     show,
 )
-from typethon.syntax.astutil import int_literal, string_literal
+from typethon.syntax.expressions import int_literal, string_literal
 
 RESPONSE = ClassT("WebResponse")
 

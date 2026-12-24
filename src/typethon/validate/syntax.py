@@ -6,9 +6,11 @@ from functools import partial
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, already_named, error_at, import_fix, inside_library
 from typethon.middle.library import Handle, Libraries
-from typethon.syntax.astutil import access_path, dotted_name, is_docstring, placed, stands_for, stores_part
+from typethon.syntax.astutil import placed, stands_for
+from typethon.syntax.expressions import access_path, dotted_name
 from typethon.syntax.imports import imported_by
 from typethon.syntax.scopes import Comprehension, global_names
+from typethon.syntax.statements import is_docstring, stores_part
 from typethon.syntax.walk import Transformer, walk
 from typethon.validate.annotation_names import check_context_imports, validate_annotation_order, validate_imported_names
 from typethon.validate.class_kinds import declare_class

@@ -1,7 +1,9 @@
 import ast
 
 from typethon.middle.library import Libraries
-from typethon.syntax.astutil import access_path, dotted_name, is_store, placed
+from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import access_path, dotted_name
+from typethon.syntax.names import is_store
 from typethon.syntax.scopes import names_module
 from typethon.syntax.walk import Transformer, walk
 

@@ -4,20 +4,12 @@ from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.syntax.astutil import (
-    assigning,
-    decorated_by,
-    field_name,
-    in_order,
-    is_none,
-    loaded,
-    named,
-    named_base,
-    placed,
-    tree_text,
-    unquoted,
-)
+from typethon.syntax.annotation_parts import named_base, unquoted
+from typethon.syntax.astutil import in_order, placed, tree_text
 from typethon.syntax.contracts import mode_of
+from typethon.syntax.declarations import decorated_by, field_name
+from typethon.syntax.expressions import is_none, named
+from typethon.syntax.new_nodes import assigning, loaded
 from typethon.syntax.walk import copied, walk
 from typethon.validate.class_shape import changes_self, is_field, linear_order, members, type_annotations
 

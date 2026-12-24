@@ -1,6 +1,7 @@
 import ast
 
-from typethon.codegen.c_types import ctype, zero
+from typethon.codegen.c_names import ctype
+from typethon.codegen.values import zero
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced, written_after
 from typethon.libraries.json.codec import read_into
@@ -33,20 +34,11 @@ from typethon.middle.types import (
     parted,
     show,
 )
-from typethon.syntax.astutil import (
-    called,
-    generic_name,
-    is_none,
-    loaded,
-    named,
-    placed,
-    source_text,
-    subscripts,
-    tree_text,
-    unquoted,
-    write_as,
-)
+from typethon.syntax.annotation_parts import generic_name, subscripts, unquoted
+from typethon.syntax.astutil import placed, source_text, tree_text, write_as
 from typethon.syntax.contracts import INOUT, contract_of, lends_result
+from typethon.syntax.expressions import is_none, named
+from typethon.syntax.new_nodes import called, loaded
 from typethon.syntax.walk import walk
 
 INPUT, OUTPUT = f"{PREFIX}model_input", f"{PREFIX}model_output"

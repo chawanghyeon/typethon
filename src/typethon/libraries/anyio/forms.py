@@ -2,7 +2,8 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
-from typethon.syntax.astutil import named, placed
+from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import named
 from typethon.syntax.import_forms import dropped_imports, imports_module, module_reads, plain_import, reads_module
 from typethon.syntax.walk import check_items, walk
 

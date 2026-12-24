@@ -6,7 +6,9 @@ from typethon.middle.library import Site
 from typethon.middle.natives import PREFIX
 from typethon.middle.program import FunctionValue
 from typethon.middle.types import INT, JSONV, STR, TO_ANY, Mode, OptT, SetT, Type, json_native, show
-from typethon.syntax.astutil import called, impure, named, placed
+from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import impure, named
+from typethon.syntax.new_nodes import called
 
 NATIVE_KINDS = "dict, list, str, int, float, bool and None values"
 VALUE, DEFAULT = f"{PREFIX}json_of", f"{PREFIX}json_default"

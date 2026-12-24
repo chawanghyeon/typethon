@@ -4,7 +4,8 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.middle.program import Func, Intrinsic, Param, shown_name
 from typethon.middle.types import BOOL, NONE, AsyncIterT, ClassT, CoroT, ListT, Mode, TaskT, TupleT, Type, is_copy, show
-from typethon.syntax.astutil import cleans_up, source_text
+from typethon.syntax.astutil import source_text
+from typethon.syntax.flow import cleans_up
 from typethon.typeck.arguments import no_keywords, typed_argument, typed_arguments
 from typethon.typeck.method_calls import changed_in_place, receive
 from typethon.typeck.never_returns import target_function

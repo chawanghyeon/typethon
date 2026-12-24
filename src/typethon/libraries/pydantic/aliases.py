@@ -3,8 +3,10 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at
 from typethon.libraries.pydantic.fields import HOOK_NAMES
-from typethon.syntax.annotation_parts import is_annotated
-from typethon.syntax.astutil import assigned_name, called_name, named, subscripts
+from typethon.syntax.annotation_parts import is_annotated, subscripts
+from typethon.syntax.calls import called_name
+from typethon.syntax.expressions import named
+from typethon.syntax.statements import assigned_name
 from typethon.syntax.walk import copied, walk
 
 Aliases = dict[str, ast.Subscript]

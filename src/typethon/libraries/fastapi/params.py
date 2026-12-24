@@ -34,32 +34,24 @@ from typethon.middle.types import (
     members_of,
     show,
 )
-from typethon.syntax.annotation_parts import annotated_layer, carries_metadata, written_members
-from typethon.syntax.astutil import (
-    annotated_fields,
-    called_name,
-    defines,
-    has_yield,
-    is_ellipsis,
-    is_none,
-    is_number,
-    keyword_defaults,
-    keyword_values,
-    literal_type_name,
-    name_attribute,
-    own_nodes,
-    placed,
-    positional_defaults,
-    source_text,
-    starred,
-    subscripted,
+from typethon.syntax.annotation_parts import (
+    annotated_layer,
+    carries_metadata,
     subscripts,
     union_parts,
     unquoted,
-    without_names,
+    written_members,
 )
+from typethon.syntax.arguments import keyword_defaults, positional_defaults
+from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.calls import called_name, keyword_values, starred
 from typethon.syntax.contracts import contract_of
-from typethon.syntax.walk import Transformer, copied, walk
+from typethon.syntax.declarations import annotated_fields, defines
+from typethon.syntax.expressions import is_ellipsis, is_none, is_number, literal_type_name, name_attribute
+from typethon.syntax.flow import has_yield
+from typethon.syntax.names import without_names
+from typethon.syntax.new_nodes import subscripted
+from typethon.syntax.walk import Transformer, copied, own_nodes, walk
 from typethon.validate.class_shape import constant, declared_alias, initializer, is_type_form
 
 WEB_ROOTS = ("fastapi", "starlette")

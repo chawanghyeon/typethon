@@ -3,18 +3,11 @@ from collections.abc import Callable, Iterator
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.lowering.unpacking import assigned
 from typethon.middle.program import ASYNC_SOURCE
-from typethon.syntax.astutil import (
-    called,
-    called_method,
-    called_name,
-    is_block,
-    loaded,
-    placed,
-    replaced_in,
-    source_text,
-)
+from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.calls import called_name
+from typethon.syntax.new_nodes import assigning, called, called_method, loaded
+from typethon.syntax.statements import is_block, replaced_in
 from typethon.syntax.walk import Transformer, children, walk
 
 Comp = ast.ListComp | ast.SetComp | ast.DictComp
@@ -136,15 +129,15 @@ class AsyncLoops(Transformer):
         step = placed(ast.Call(loaded("anext", node), [loaded(name, node)], []), node)
         fetched = placed(ast.Assign([node.target], placed(ast.Await(step), node)), node)
         stop = placed(
-            ast.ExceptHandler(loaded("StopAsyncIteration", node), None, [assigned(more, false(node), node)]), node
+            ast.ExceptHandler(loaded("StopAsyncIteration", node), None, [assigning(more, false(node), node)]), node
         )
         guarded = placed(ast.Try([fetched], [stop], node.body, []), node)
         loop = placed(ast.While(loaded(more, node), [guarded], node.orelse), node)
-        setup = [assigned(more, placed(ast.Constant(True), node), node)]
+        setup = [assigning(more, placed(ast.Constant(True), node), node)]
         if held is not None:
             return [*setup, loop]
         done = placed(ast.Delete([placed(ast.Name(name, ast.Del()), node)]), node)
-        return [assigned(name, node.iter, node), *setup, loop, done]
+        return [assigning(name, node.iter, node), *setup, loop, done]
 
     def hoisted(self, node: ast.Assign | ast.AnnAssign | ast.Return | ast.Expr) -> ast.stmt | list[ast.stmt]:
         self.generic_visit(node)
@@ -152,7 +145,7 @@ class AsyncLoops(Transformer):
         while (comp := None if node.value is None else first_evaluated(node.value)) is not None:
             name = f"$ac{self.fresh()}"
             steps = replaced_in([comprehension_steps(comp, name)], self)
-            out += [assigned(name, empty_value(comp), comp), *steps]
+            out += [assigning(name, empty_value(comp), comp), *steps]
             node.value = swapped(node.value, comp, loaded(name, comp))
         return [*out, node] if out else node
 

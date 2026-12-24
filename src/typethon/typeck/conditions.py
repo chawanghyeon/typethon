@@ -19,7 +19,8 @@ from typethon.middle.types import (
     is_false,
     joined_literal,
 )
-from typethon.syntax.astutil import called, compared_pair, is_none, is_not, loaded
+from typethon.syntax.expressions import compared_pair, is_none, is_not
+from typethon.syntax.new_nodes import called, loaded
 from typethon.typeck.lineage import no_truth_method
 from typethon.typeck.narrowing import narrow, path_key, possible
 from typethon.typeck.state import FnCtxt, Narrowed

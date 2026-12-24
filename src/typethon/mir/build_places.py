@@ -57,7 +57,9 @@ from typethon.mir.body import (
 from typethon.mir.build_checks import check_bounds, length_of_place
 from typethon.mir.build_scopes import end_statement, ends_with_code, made_since, release_since
 from typethon.mir.build_state import BodyBuilder, moved
-from typethon.syntax.astutil import access_path, impure, is_none, method_call, source_text
+from typethon.syntax.astutil import source_text
+from typethon.syntax.calls import method_call
+from typethon.syntax.expressions import access_path, impure, is_none
 from typethon.syntax.walk import walk
 
 MEMBER = (ast.Name, ast.Attribute, ast.Subscript, ast.NamedExpr)

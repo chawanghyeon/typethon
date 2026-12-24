@@ -17,7 +17,10 @@ from typethon.middle.types import (
     required_type,
     show,
 )
-from typethon.syntax.astutil import impure, is_store, loaded, placed, source_text, write_as
+from typethon.syntax.astutil import placed, source_text, write_as
+from typethon.syntax.expressions import impure
+from typethon.syntax.names import is_store
+from typethon.syntax.new_nodes import loaded
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import record_type, union_type
 from typethon.typeck.arguments import rewritten_call

@@ -1,7 +1,8 @@
 import ast
 
 from typethon.middle.library import Forms, Library, defined_in
-from typethon.syntax.astutil import is_literal, lambda_of, string_literal
+from typethon.syntax.expressions import is_literal, string_literal
+from typethon.syntax.new_nodes import lambda_of
 from typethon.syntax.walk import copied
 
 MODULE = "operator"

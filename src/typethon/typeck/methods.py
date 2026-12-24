@@ -33,7 +33,10 @@ from typethon.middle.types import (
     wrapped_by,
 )
 from typethon.syntax.arguments import defaults_to_none
-from typethon.syntax.astutil import as_list, called, is_method, named, placed, source_text
+from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.calls import is_method
+from typethon.syntax.expressions import named
+from typethon.syntax.new_nodes import as_list, called
 from typethon.typeck.arguments import arity, no_keywords, read_again, rewritten_call, typed_arguments
 from typethon.typeck.iteration import DICT_VIEWS, iterated, listed_argument, listed_over, loopable, looped_argument
 from typethon.typeck.lineage import method_named

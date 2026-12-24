@@ -8,7 +8,8 @@ from typing import TypeVar
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.syntax.annotation_parts import last_name
-from typethon.syntax.astutil import assigned_names, assigned_target, placed, string_literal
+from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import string_literal
 from typethon.syntax.imports import imported_by
 from typethon.syntax.scopes import (
     Bound,
@@ -21,6 +22,7 @@ from typethon.syntax.scopes import (
     parameter_names,
     scope_table,
 )
+from typethon.syntax.statements import assigned_names, assigned_target
 from typethon.syntax.walk import children
 from typethon.validate.annotation_names import future_fix
 from typethon.validate.class_shape import constant

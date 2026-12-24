@@ -152,3 +152,20 @@ def check_items(tree: ast.Module, check: Callable[[ast.stmt], object], errors: D
         with errors.within():
             check(stmt)
     errors.settle_after(known, tree)
+
+
+def nodes_in(trees: Iterable[ast.AST]) -> list[ast.AST]:
+    return [n for tree in trees for n in walk(tree)]
+
+
+def own_nodes(node: ast.AST) -> list[ast.AST]:
+    found: list[ast.AST] = []
+    for child in children(node):
+        found.append(child)
+        if not isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef):
+            found += own_nodes(child)
+    return found
+
+
+def parents_in(node: ast.AST) -> dict[ast.AST, ast.AST]:
+    return {child: parent for parent in walk(node) for child in children(parent)}

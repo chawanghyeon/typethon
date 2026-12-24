@@ -4,19 +4,12 @@ from collections.abc import Container
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.middle.program import INIT
-from typethon.syntax.astutil import (
-    assigned_value,
-    attributes_in,
-    functions_in,
-    named,
-    names_within,
-    placed,
-    plain_names,
-    stands_for,
-    stored_places,
-    write_as,
-)
+from typethon.syntax.astutil import placed, stands_for, write_as
+from typethon.syntax.declarations import functions_in
+from typethon.syntax.expressions import named
+from typethon.syntax.names import attributes_in, names_within, plain_names
 from typethon.syntax.scopes import bound_in, names_module
+from typethon.syntax.statements import assigned_value, stored_places
 from typethon.syntax.walk import copied, walk
 from typethon.validate.class_shape import Constant, constant, methods_of, type_annotations
 

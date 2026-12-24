@@ -44,24 +44,11 @@ from typethon.middle.types import (
 )
 from typethon.resolve.consteval import fold
 from typethon.resolve.resolve import inline_value
-from typethon.syntax.annotation_parts import annotated_parts
-from typethon.syntax.astutil import (
-    display_items,
-    dotted_name,
-    field_name,
-    generic_name,
-    int_literal,
-    is_ellipsis,
-    is_none,
-    named,
-    parsed_at,
-    source_text,
-    subscripts,
-    tree_text,
-    union_parts,
-    unquoted,
-)
+from typethon.syntax.annotation_parts import annotated_parts, generic_name, subscripts, union_parts, unquoted
+from typethon.syntax.astutil import parsed_at, source_text, tree_text
 from typethon.syntax.contracts import BORROW, CONTRACTS
+from typethon.syntax.declarations import field_name
+from typethon.syntax.expressions import display_items, dotted_name, int_literal, is_ellipsis, is_none, named
 from typethon.syntax.rebinding import is_written
 from typethon.syntax.scopes import NameMap
 from typethon.syntax.walk import copied, walk

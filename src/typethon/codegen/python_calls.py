@@ -1,11 +1,12 @@
 import ast
 from dataclasses import dataclass
 
-from typethon.codegen.c_types import c_function, ctype, declared_type, mangle
+from typethon.codegen.c_names import c_function, ctype, mangle
 from typethon.codegen.exports import twin_of
 from typethon.codegen.intrinsics import c_string, number_constant
 from typethon.codegen.module_uses import ModuleUses
 from typethon.codegen.python_values import admits, dropped, from_python, lent, local_type, to_python, value_of
+from typethon.codegen.values import declared_type
 from typethon.middle.program import Func, Param, ParamKind, positional_params, shown_params
 from typethon.middle.special import RETURNS_SELF
 from typethon.middle.types import (
@@ -24,7 +25,8 @@ from typethon.middle.types import (
     show,
 )
 from typethon.mir.body import Body
-from typethon.syntax.astutil import is_none, tree_text
+from typethon.syntax.astutil import tree_text
+from typethon.syntax.expressions import is_none
 
 LEAVE = "return NULL;"
 PARAM_LETTERS = {ParamKind.POSITIONAL: "p", ParamKind.PACKED: "*", ParamKind.KEYWORD: "k"}

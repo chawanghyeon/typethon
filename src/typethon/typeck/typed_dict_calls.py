@@ -5,7 +5,8 @@ from typethon.diagnostics.errors import Fix, error_at, help_only
 from typethon.expand.typed_dicts import METHOD_NAMES, PICKED, display_call, key_in, known_key, setter_name
 from typethon.middle.typed_keys import KEYED, METHODS, REFUSED_METHODS, TypedDecl, TypedKey
 from typethon.middle.types import DictT, Mode, OptT, Type, present, show
-from typethon.syntax.astutil import string_literal, tests_membership, write_as
+from typethon.syntax.astutil import write_as
+from typethon.syntax.expressions import string_literal, tests_membership
 from typethon.syntax.walk import copied
 from typethon.typeck.lineage import typed_decl
 from typethon.typeck.narrowing import path_key

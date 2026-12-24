@@ -4,8 +4,11 @@ from typethon.diagnostics.errors import Diagnostics
 from typethon.libraries.random.era import ERA
 from typethon.middle.natives import built
 from typethon.middle.version import PYTHON
-from typethon.syntax.astutil import after_imports, anchor_of, imports_whole, loaded, module_import
+from typethon.syntax.astutil import anchor_of
 from typethon.syntax.import_forms import reads_module, rewrites_module
+from typethon.syntax.imports import imports_whole
+from typethon.syntax.new_nodes import loaded, module_import
+from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import Transformer
 
 CLASS = "_random_Random"

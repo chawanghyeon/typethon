@@ -1,4 +1,5 @@
-from typethon.codegen.c_types import ctype, exception_code, mangle
+from typethon.codegen.c_names import ctype, mangle
+from typethon.codegen.error_codes import exception_code
 from typethon.middle.program import Intrinsic, Program
 from typethon.middle.types import (
     BOOL,

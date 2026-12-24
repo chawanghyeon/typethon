@@ -76,7 +76,7 @@ from typethon.mir.body import (
 from typethon.mir.dataflow import solve, states_before
 from typethon.mir.drops import MaybeInit, field_path, tracked_paths
 from typethon.mir.loans import lenders, reached_from
-from typethon.syntax.astutil import suspended_tries
+from typethon.syntax.flow import suspended_tries
 
 Node = Statement | Terminator
 Slot = tuple[str, str]

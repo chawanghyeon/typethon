@@ -83,27 +83,12 @@ from typethon.libraries.pydantic.support import (
 from typethon.libraries.pydantic.type_adapters import Adapter, replace_adapters, rewrite_calls, take_adapters
 from typethon.libraries.pydantic.types import CONSTRAINED, Unconstrained
 from typethon.libraries.re.regex_compile import Regex
-from typethon.syntax.astutil import (
-    call_args,
-    called_method,
-    changes_part,
-    classes_in,
-    field_name,
-    generic_name,
-    generic_params,
-    int_literal,
-    is_method,
-    is_none,
-    keyword_items,
-    loaded,
-    named,
-    named_base,
-    placed,
-    relocated,
-    string_literal,
-    subscripts,
-    union_parts,
-)
+from typethon.syntax.annotation_parts import generic_name, generic_params, named_base, subscripts, union_parts
+from typethon.syntax.astutil import placed, relocated
+from typethon.syntax.calls import call_args, is_method, keyword_items
+from typethon.syntax.declarations import classes_in, field_name
+from typethon.syntax.expressions import changes_part, int_literal, is_none, named, string_literal
+from typethon.syntax.new_nodes import called_method, loaded
 from typethon.syntax.walk import Transformer, Visitor, copied, walk
 from typethon.validate.class_shape import constant, is_field, members, methods_of
 from typethon.validate.imports import renamed_import

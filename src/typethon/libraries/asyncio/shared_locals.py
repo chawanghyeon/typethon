@@ -10,35 +10,20 @@ from typethon.middle.natives import built
 from typethon.middle.program import KEY_LOCAL
 from typethon.middle.types import immutable
 from typethon.syntax.annotation_parts import last_name
-from typethon.syntax.astutil import (
-    after_imports,
-    anchor_of,
-    assigning,
-    called,
-    called_name,
-    calls_within,
-    defines,
-    fixed_parameters,
-    has_yield,
-    is_block,
-    is_docstring,
-    is_store,
-    loaded,
-    loaded_names,
-    minus_one,
-    named,
-    nodes_in,
-    own_nodes,
-    parents_in,
-    placed,
-    plain_names,
-    tree_text,
-)
+from typethon.syntax.arguments import fixed_parameters
+from typethon.syntax.astutil import anchor_of, placed, tree_text
+from typethon.syntax.calls import called_name, calls_within
 from typethon.syntax.contracts import INOUT, OWN, contract_of, mode_of
+from typethon.syntax.declarations import defines
+from typethon.syntax.expressions import named
+from typethon.syntax.flow import has_yield
 from typethon.syntax.import_forms import local_name
+from typethon.syntax.names import is_store, loaded_names, plain_names
+from typethon.syntax.new_nodes import assigning, called, loaded, minus_one
 from typethon.syntax.scopes import bound_in, global_names, parameter_names
+from typethon.syntax.statements import after_imports, is_block, is_docstring
 from typethon.syntax.substitution import renamed
-from typethon.syntax.walk import Transformer, children, copied, walk
+from typethon.syntax.walk import Transformer, children, copied, nodes_in, own_nodes, parents_in, walk
 from typethon.validate.class_shape import initializer
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef

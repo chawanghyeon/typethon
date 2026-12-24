@@ -5,7 +5,9 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.program import FnDef, Func, Rewrite
 from typethon.middle.typed_keys import SET
 from typethon.middle.types import ClassT, DynT, Mode, Type, plain
-from typethon.syntax.astutil import is_place, part_of, placed, write_as
+from typethon.syntax.astutil import placed, write_as
+from typethon.syntax.expressions import is_place
+from typethon.syntax.new_nodes import part_of
 from typethon.typeck.dispatch import virtual_call
 from typethon.typeck.lineage import method_named
 from typethon.typeck.places import is_variable_place, variable_place

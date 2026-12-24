@@ -6,19 +6,13 @@ from dataclasses import dataclass
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.middle.program import EnumTool
-from typethon.syntax.astutil import (
-    called_name,
-    is_class_in,
-    is_docstring,
-    loaded,
-    membership,
-    only_name,
-    placed,
-    plain_names,
-    source_at,
-    written_call,
-)
+from typethon.syntax.astutil import placed, source_at
+from typethon.syntax.calls import called_name
+from typethon.syntax.declarations import is_class_in
+from typethon.syntax.names import plain_names
+from typethon.syntax.new_nodes import loaded, membership, written_call
 from typethon.syntax.scopes import NameMap, Shadowing
+from typethon.syntax.statements import is_docstring, only_name
 from typethon.validate.class_shape import class_parts, plain_enum_kind
 
 KEPT_DUNDERS = ("__str__", "__init__")

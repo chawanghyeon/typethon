@@ -5,7 +5,7 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.library import QUALIFIER, Distinct
 from typethon.middle.program import Func
 from typethon.middle.types import NewT, Type, components
-from typethon.syntax.astutil import called, loaded
+from typethon.syntax.new_nodes import called, loaded
 from typethon.typeck.arguments import rewritten_call
 from typethon.typeck.state import FnCtxt
 

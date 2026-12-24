@@ -1,6 +1,7 @@
 import ast
 
-from typethon.codegen.c_types import ctype, drop, mangle
+from typethon.codegen.c_names import ctype, mangle
+from typethon.codegen.values import drop
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import InternalError, error_at
 from typethon.libraries.asyncio.prelude import SYNC, SYNC_HANDLE

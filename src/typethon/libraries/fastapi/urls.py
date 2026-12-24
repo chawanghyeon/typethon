@@ -6,7 +6,10 @@ from dataclasses import dataclass
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.libraries.fastapi.web_model import UrlRoute
-from typethon.syntax.astutil import called, keyword_values, placed, string_literal
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import keyword_values
+from typethon.syntax.expressions import string_literal
+from typethon.syntax.new_nodes import called
 
 URL_CALLS = ("url_for", "url_path_for")
 PARAM = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)(?::([a-zA-Z_][a-zA-Z0-9_]*))?\}")

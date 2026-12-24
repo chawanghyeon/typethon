@@ -4,20 +4,12 @@ from typethon.diagnostics.errors import help_only
 from typethon.libraries.asyncio.loop_forms import LIMIT, MODULE, LoopForms
 from typethon.libraries.asyncio.stream_prelude import PROTOCOL, READER, SERVER, WRITER
 from typethon.middle.natives import built
-from typethon.syntax.astutil import (
-    assigning,
-    called,
-    called_name,
-    dotted_name,
-    loaded,
-    part_of,
-    placed,
-    positional_defaults,
-    source_text,
-    string_literal,
-    visited,
-)
+from typethon.syntax.arguments import positional_defaults
+from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.calls import called_name
+from typethon.syntax.expressions import dotted_name, string_literal, visited
 from typethon.syntax.import_forms import reads_member, reads_module
+from typethon.syntax.new_nodes import assigning, called, loaded, part_of
 
 STREAM_CALLS = ("open_connection", "start_server")
 OPENED = {"host": None, "port": None, "limit": LIMIT}

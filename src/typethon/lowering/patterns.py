@@ -5,19 +5,12 @@ from functools import partial
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.lowering.unpacking import (
-    Reads,
-    assigned,
-    compared,
-)
-from typethon.syntax.astutil import (
-    field_name,
-    impure,
-    loaded,
-    placed,
-    read_names,
-    store_name,
-)
+from typethon.lowering.unpacking import Reads, compared
+from typethon.syntax.astutil import placed
+from typethon.syntax.declarations import field_name
+from typethon.syntax.expressions import impure
+from typethon.syntax.names import read_names
+from typethon.syntax.new_nodes import assigning, loaded, store_name
 from typethon.syntax.scopes import bound_in
 from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import Transformer, copied, walk
@@ -209,7 +202,7 @@ def arm(lowering: PatternLowering, case: ast.match_case) -> tuple[ast.expr, list
     tests, binds = lowering.lower(case.pattern, lowering.access)
     if case.guard is not None:
         tests.append(Replaced({name: value for name, value, _ in binds}).visit(case.guard))
-    stores = [assigned(name, value, node) for name, value, node in binds]
+    stores = [assigning(name, value, node) for name, value, node in binds]
     return conjunction(tests, case.pattern), [*stores, *case.body]
 
 

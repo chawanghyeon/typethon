@@ -3,7 +3,9 @@ from collections.abc import Container
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Diagnostics, Fix, already_named, error_at, help_only, replaced
-from typethon.syntax.astutil import every_arg, named, string_literal, type_names, unquoted
+from typethon.syntax.annotation_parts import type_names, unquoted
+from typethon.syntax.expressions import named, string_literal
+from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import constant, declared_alias, is_type_form, methods_of, new_type_call
 from typethon.validate.markers import protocol_misuse, protocol_parameters
@@ -98,7 +100,7 @@ def type_var_bound(node: ast.Assign) -> str | None:
 
 
 def is_generic(node: ast.FunctionDef, type_vars: Container[str]) -> bool:
-    names = set().union(*(type_names(arg.annotation) for arg in every_arg(node)))
+    names = set().union(*(type_names(arg.annotation) for arg in own_parameters(node.args)))
     return any(name in type_vars or name in ABSTRACT for name in names)
 
 

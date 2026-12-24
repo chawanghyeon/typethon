@@ -3,6 +3,7 @@ import re
 from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 
 from support.runtime_c import RUNTIME, WORD, defined_name, runtime_texts
@@ -42,11 +43,14 @@ class Written:
             return self.natives.union(*self.pieces.values())
         return self.natives | self.pieces[folder]
 
+    @cached_property
+    def patterns(self) -> list[tuple[re.Pattern[str], set[str]]]:
+        return [(re.compile(made.replace(HOLE, r"(\w*)")), self.allowed(made, at)) for made, at in self.templates]
+
     def builds(self, name: str) -> bool:
-        for template, folder in self.templates:
-            filled = re.fullmatch(template.replace(HOLE, r"(\w*)"), name)
-            parts = {part.removeprefix(MANGLED).lower() for part in filled.groups()} if filled else {HOLE}
-            if parts <= self.allowed(template, folder):
+        for pattern, allowed in self.patterns:
+            filled = pattern.fullmatch(name)
+            if filled and {part.removeprefix(MANGLED).lower() for part in filled.groups()} <= allowed:
                 return True
         return False
 

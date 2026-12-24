@@ -2,7 +2,8 @@ import ast
 from collections.abc import Callable
 
 from typethon.middle.library import Forms, Library, defined_in
-from typethon.syntax.astutil import has_keyword, int_literal
+from typethon.syntax.calls import has_keyword
+from typethon.syntax.expressions import int_literal
 
 MODULE = "itertools"
 REPEAT = "repeat"

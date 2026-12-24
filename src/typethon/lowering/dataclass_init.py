@@ -2,7 +2,9 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
-from typethon.syntax.astutil import field_name, loaded, placed, source_at
+from typethon.syntax.astutil import placed, source_at
+from typethon.syntax.declarations import field_name
+from typethon.syntax.new_nodes import loaded
 from typethon.syntax.walk import copied
 from typethon.validate.class_shape import changes_self, initializer, is_field, members
 from typethon.validate.dataclass_shape import (

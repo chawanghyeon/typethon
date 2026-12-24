@@ -3,19 +3,12 @@ from collections.abc import Callable, Container
 from typing import TypeGuard
 
 from typethon.diagnostics.errors import Diagnostics
-from typethon.syntax.astutil import (
-    access_path,
-    defines,
-    dotted_name,
-    is_store,
-    loaded,
-    module_import,
-    named,
-    part_of,
-    stands_for,
-    write_as,
-)
+from typethon.syntax.astutil import stands_for, write_as
+from typethon.syntax.declarations import defines
+from typethon.syntax.expressions import access_path, dotted_name, named
 from typethon.syntax.imports import Imported, imported_by, imports_in, is_emptied, taken_imports
+from typethon.syntax.names import is_store
+from typethon.syntax.new_nodes import loaded, module_import, part_of
 from typethon.syntax.scopes import SLOT, Function, bound_within, names_held_in, names_module
 from typethon.syntax.walk import Transformer, visit_items, walk
 

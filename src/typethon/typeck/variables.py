@@ -5,7 +5,9 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, already_named, error_at, help_only
 from typethon.middle.program import INIT, Class, Func, Var, shown_name
 from typethon.middle.types import PRIMS, Kind, Type
-from typethon.syntax.astutil import called_name, every_arg, source_text
+from typethon.syntax.astutil import source_text
+from typethon.syntax.calls import called_name
+from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import GENERICS
 from typethon.typeck.renames import free_of_definition, free_of_taken
@@ -58,7 +60,7 @@ def names_function(cx: FnCtxt, value: ast.expr) -> bool:
 
 
 def has_parameter(func: Func, name: str) -> bool:
-    return any(arg.arg == name for arg in every_arg(func.node))
+    return any(arg.arg == name for arg in own_parameters(func.node.args))
 
 
 def shadowable(name: str, func: Func | None) -> bool:

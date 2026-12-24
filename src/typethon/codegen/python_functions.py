@@ -1,6 +1,8 @@
-from typethon.codegen.c_types import ctype, mangle, prototype, zero
+from typethon.codegen.c_definitions import prototype
+from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.callables import argument_type, block_type, returned
 from typethon.codegen.python_values import from_python, local_type, to_python
+from typethon.codegen.values import zero
 from typethon.middle.types import NONE, BoxFnT, FnT, Type, diverges, is_copy
 
 

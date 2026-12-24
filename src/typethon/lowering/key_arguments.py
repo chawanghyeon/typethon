@@ -6,16 +6,10 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.lowering.unpacking import simple_root
 from typethon.middle.library import Twins
 from typethon.middle.program import Keyed
-from typethon.syntax.astutil import (
-    indexed,
-    is_literal,
-    loaded,
-    named,
-    placed,
-    same_expression,
-    sole_argument,
-    store_name,
-)
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import sole_argument
+from typethon.syntax.expressions import is_literal, named, same_expression
+from typethon.syntax.new_nodes import indexed, loaded, store_name
 from typethon.syntax.walk import Transformer, copied, walk
 
 KEYED = ("sorted", "min", "max")

@@ -7,7 +7,9 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.conversions import STR_CASES, STR_PREDICATES
 from typethon.middle.program import Gather, Intrinsic
 from typethon.middle.types import BOOL, BYTES, INT, STR, ListT, Mode, TupleT, Type, VarTupleT, show
-from typethon.syntax.astutil import is_none, named, placed, sole_argument, string_literal
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import sole_argument
+from typethon.syntax.expressions import is_none, named, string_literal
 from typethon.typeck.arguments import bound_keywords, read_args, typed_argument, typed_arguments
 from typethon.typeck.iteration import looped_argument
 from typethon.typeck.method_calls import receive

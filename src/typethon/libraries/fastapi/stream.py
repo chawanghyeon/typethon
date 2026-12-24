@@ -5,34 +5,16 @@ from dataclasses import dataclass, field
 from typethon.libraries.fastapi.names import intrinsic_call
 from typethon.libraries.fastapi.params import Function, Unit
 from typethon.syntax.arguments import Bound, Parameters, bind
-from typethon.syntax.astutil import (
-    OwnStatements,
-    assigned_name,
-    assigned_target,
-    assigning,
-    attributes_in,
-    called_name,
-    falls_through,
-    functions_by_name,
-    has_yield,
-    int_literal,
-    is_method,
-    is_place,
-    loaded,
-    named,
-    names_of,
-    own_nodes,
-    parents_in,
-    placed,
-    read_as,
-    read_names,
-    replaced_in,
-    sole_argument,
-    store_name,
-    undocumented,
-)
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import called_name, is_method, sole_argument
+from typethon.syntax.declarations import functions_by_name
+from typethon.syntax.expressions import int_literal, is_place, named
+from typethon.syntax.flow import falls_through, has_yield
+from typethon.syntax.names import attributes_in, names_of, read_as, read_names
+from typethon.syntax.new_nodes import assigning, loaded, store_name
 from typethon.syntax.scopes import bound_names
-from typethon.syntax.walk import Transformer, Visitor, copied, walk
+from typethon.syntax.statements import OwnStatements, assigned_name, assigned_target, replaced_in, undocumented
+from typethon.syntax.walk import Transformer, Visitor, copied, own_nodes, parents_in, walk
 
 COLLECTED = "$stream_response"
 HELD = "$stream_held"

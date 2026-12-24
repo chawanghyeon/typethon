@@ -5,9 +5,10 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from itertools import chain, count
 
-from typethon.syntax.astutil import defines, is_docstring
+from typethon.syntax.declarations import defines
 from typethon.syntax.imports import imports_in
 from typethon.syntax.scopes import NameMap, binder_name, bound_names, names_inside
+from typethon.syntax.statements import is_docstring
 from typethon.syntax.walk import children, copied, walk
 
 TEXT_PART = re.compile(r"\{\{|'\w*'|\"\w*\"|\.?\w+|.", re.DOTALL)

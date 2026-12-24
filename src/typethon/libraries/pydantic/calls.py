@@ -13,16 +13,11 @@ from typethon.diagnostics.errors import (
     replaced,
 )
 from typethon.libraries.pydantic.fields import ModelDecl, raw_validators
-from typethon.syntax.astutil import (
-    called,
-    called_on,
-    head_name,
-    placed,
-    string_literal,
-    subscripted_name,
-    subscripts,
-    tree_text,
-)
+from typethon.syntax.annotation_parts import named_base, subscripted_name, subscripts
+from typethon.syntax.astutil import placed, tree_text
+from typethon.syntax.calls import called_on
+from typethon.syntax.expressions import string_literal
+from typethon.syntax.new_nodes import called
 from typethon.syntax.walk import Transformer, walk
 
 RAW = "model_raw"
@@ -35,7 +30,7 @@ FIELDS_ADVICE = (
 
 
 def class_of(e: ast.expr, decls: Mapping[str, ModelDecl]) -> ModelDecl | None:
-    return decls.get(head_name(e) or "")
+    return decls.get(named_base(e) or "")
 
 
 def instance_name(e: ast.expr) -> str:

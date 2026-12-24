@@ -7,7 +7,8 @@ from typethon.lowering.keywords import matched_call
 from typethon.middle.program import CallTarget, Extern, Intrinsic
 from typethon.middle.types import BOOL, BYTES, INT, STR, Mode, TupleT, Type, show
 from typethon.syntax.arguments import Parameters
-from typethon.syntax.astutil import is_none, placed
+from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import is_none
 from typethon.typeck.arguments import bound_keywords, read_args, typed_arguments
 from typethon.typeck.method_calls import receive
 from typethon.typeck.state import FnCtxt

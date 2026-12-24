@@ -4,8 +4,11 @@ from collections.abc import Iterable
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.middle.library import Lowering, member_call
-from typethon.syntax.astutil import assigned_target, named, placed, starred, string_literal
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import starred
+from typethon.syntax.expressions import named, string_literal
 from typethon.syntax.import_forms import member_path, module_named
+from typethon.syntax.statements import assigned_target
 from typethon.syntax.walk import Transformer, walk
 
 GET_LOGGER = "logging.getLogger"

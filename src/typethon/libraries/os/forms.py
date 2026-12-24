@@ -4,24 +4,13 @@ from typethon.diagnostics.errors import Diagnostics
 from typethon.libraries.os.rewrite import ENVIRON_READ_ONLY
 from typethon.libraries.os.table import CONSTANTS, TABLE
 from typethon.middle.natives import built
-from typethon.syntax.astutil import (
-    after_imports,
-    anchor_of,
-    assigned,
-    attributes_in,
-    called,
-    called_method,
-    called_name,
-    is_constant,
-    is_none,
-    loaded,
-    named,
-    names_of,
-    placed,
-    plain_names,
-    replaced_in,
-)
+from typethon.syntax.astutil import anchor_of, placed
+from typethon.syntax.calls import called_name
+from typethon.syntax.expressions import is_constant, is_none, named
 from typethon.syntax.import_forms import imports_module, reads_member, reads_module, rewrites_module
+from typethon.syntax.names import attributes_in, names_of, plain_names
+from typethon.syntax.new_nodes import assigning, called, called_method, loaded
+from typethon.syntax.statements import after_imports, replaced_in
 from typethon.syntax.walk import Transformer
 
 MODULE = "os"
@@ -448,14 +437,14 @@ class OsForms(Transformer):
         at = node.target
         parts = ((root, "root"), (dirs, "folders"), (files, "others"))
         given: list[ast.stmt] = [
-            assigned(name, called_method(loaded(walk, at), method, [], at), at) for name, method in parts
+            assigning(name, called_method(loaded(walk, at), method, [], at), at) for name, method in parts
         ]
         made = self.renamed(node.iter, PRUNED, PRUNED)
         more = called_method(loaded(walk, at), "advance", [loaded(dirs, at)], at)
         body = [*given, *replaced_in(node.body, self)]
         return [
-            assigned(walk, made, node.iter),
-            assigned(dirs, called(NO_NAMES, [], at), at),
+            assigning(walk, made, node.iter),
+            assigning(dirs, called(NO_NAMES, [], at), at),
             placed(ast.While(more, body, replaced_in(node.orelse, self)), node),
         ]
 
@@ -476,7 +465,7 @@ class OsForms(Transformer):
                 "write `for entry in os.scandir(path):`, or keep `entries = list(os.scandir(path))`",
             )
             return node
-        return [assigned(name.id, self.read(item.context_expr), node), *replaced_in(node.body, self)]
+        return [assigning(name.id, self.read(item.context_expr), node), *replaced_in(node.body, self)]
 
     def environment(self, e: ast.expr) -> ast.expr:
         if not reads_member(e, MODULE, ENVIRON):

@@ -7,7 +7,10 @@ from typethon.diagnostics.errors import error_at
 from typethon.libraries.json.crossing import flag_masks, flag_words
 from typethon.libraries.pydantic.fields import SIZED, Config, FieldDecl, FieldOf, Fitted, ModelDecl, core_of, kind_of
 from typethon.libraries.pydantic.source import GIVEN, parsed, validated, was_marked
-from typethon.syntax.astutil import called_method, generic_name, placed, string_literal, union_parts
+from typethon.syntax.annotation_parts import generic_name, union_parts
+from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import string_literal
+from typethon.syntax.new_nodes import called_method
 from typethon.syntax.walk import copied
 from typethon.validate.dataclass_shape import flag_value
 

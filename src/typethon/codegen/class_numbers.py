@@ -1,4 +1,6 @@
-from typethon.codegen.c_types import c_function, ctype, drop, key_functions, mangle
+from typethon.codegen.c_names import c_function, ctype, mangle
+from typethon.codegen.keys import key_functions
+from typethon.codegen.values import drop
 from typethon.middle.library import Libraries
 from typethon.middle.program import Program
 from typethon.middle.types import ClassT, NumberMethods

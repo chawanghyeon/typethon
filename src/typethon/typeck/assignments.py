@@ -29,19 +29,12 @@ from typethon.middle.types import (
     shared_items,
     show,
 )
-from typethon.syntax.astutil import (
-    access_path,
-    called,
-    is_none,
-    leaves,
-    method_call,
-    named,
-    own_nodes,
-    source_text,
-    subscripted_name,
-    takes_slice,
-)
-from typethon.syntax.walk import children, walk
+from typethon.syntax.annotation_parts import subscripted_name
+from typethon.syntax.astutil import source_text
+from typethon.syntax.calls import method_call
+from typethon.syntax.expressions import access_path, is_none, leaves, named, takes_slice
+from typethon.syntax.new_nodes import called
+from typethon.syntax.walk import children, own_nodes, walk
 from typethon.typeck.annotations import unassignable
 from typethon.typeck.choices import Again
 from typethon.typeck.conditions import each_branch

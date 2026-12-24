@@ -16,8 +16,10 @@ from typethon.libraries.re.regex_compile import (
     compile_regex,
     parse_pattern,
 )
+from typethon.syntax.annotation_parts import union_parts
 from typethon.syntax.arguments import given_arguments
-from typethon.syntax.astutil import int_literal, named, rebound_name, string_literal, union_parts
+from typethon.syntax.expressions import int_literal, named, string_literal
+from typethon.syntax.names import rebound_name
 from typethon.syntax.scopes import binder_name, global_names, names_module
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import constant

@@ -33,7 +33,8 @@ from typethon.middle.types import (
 )
 from typethon.syntax.annotation_parts import annotation_members
 from typethon.syntax.arguments import second_of_two
-from typethon.syntax.astutil import named, placed, source_text
+from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.expressions import named
 from typethon.typeck.any_values import any_test
 from typethon.typeck.conditions import assigned, narrowed_to, narrowing, unnarrowed
 from typethon.typeck.constant_tests import without_test

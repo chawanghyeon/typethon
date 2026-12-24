@@ -3,7 +3,8 @@ import ast
 from typethon.middle.library import Picked, Variant
 from typethon.middle.program import Func, FunctionValue
 from typethon.middle.types import STR, OptT, plain, present
-from typethon.syntax.astutil import int_literal, keyword_values
+from typethon.syntax.calls import keyword_values
+from typethon.syntax.expressions import int_literal
 from typethon.typeck.method_calls import base_type
 from typethon.typeck.method_values import plan_of
 from typethon.typeck.state import FnCtxt

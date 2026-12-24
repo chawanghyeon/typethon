@@ -1,0 +1,103 @@
+from typethon.middle.program import LAMBDA, LOCALS, SUPER
+from typethon.middle.types import (
+    BOOL,
+    FLOAT,
+    INT,
+    AsyncIterT,
+    BoxFnT,
+    ClassT,
+    ClosureT,
+    CoroT,
+    DictT,
+    DynT,
+    EnumT,
+    FnT,
+    FrozenSetT,
+    IterT,
+    ListT,
+    NamedT,
+    OpaqueT,
+    OptT,
+    Prim,
+    SetT,
+    TaskT,
+    TupleT,
+    Type,
+    UnionT,
+    VarTupleT,
+    components,
+    embedded,
+)
+
+C_PRIMS = {INT: "int64_t", FLOAT: "double", BOOL: "bool"}
+PREFIXES: dict[type, str] = {ListT: "L_", VarTupleT: "Q_", SetT: "S_", FrozenSetT: "Z_", OptT: "O_"}
+NAMED: dict[type, str] = {ClassT: "C_", DynT: "V_", EnumT: "E_", NamedT: "N_"}
+COMPOSED: dict[type, str] = {TupleT: "T", UnionT: "U", FnT: "F", BoxFnT: "H"}
+
+
+def mangle(t: Type) -> str:
+    if isinstance(t, ListT | SetT | OptT):
+        inner = components(t)[0]
+        return PREFIXES[type(t)] + (f"Task_{mangle(inner.result)}" if isinstance(inner, TaskT) else mangle(inner))
+    if isinstance(t, DictT):
+        return f"D_{mangle(t.key)}_{mangle(t.value)}"
+    if isinstance(t, ClassT | DynT | EnumT | NamedT):
+        return NAMED[type(t)] + c_name(t.name)
+    if isinstance(t, TupleT | UnionT | FnT | BoxFnT):
+        parts = [*t.params, t.ret] if isinstance(t, FnT) else components(t) if isinstance(t, BoxFnT) else embedded(t)
+        return COMPOSED[type(t)] + "".join(f"{len(m)}{m}" for m in map(mangle, parts))
+    if isinstance(t, IterT | ClosureT):
+        prefix = "Y" if isinstance(t, AsyncIterT) else "G" if isinstance(t, IterT) else "C"
+        return prefix + c_function(t.func)[2:]
+    return future_name(t) if isinstance(t, CoroT | TaskT) else own_name(t)
+
+
+def own_name(t: Prim) -> str:
+    return (t.rules.c if isinstance(t, OpaqueT) else "") or t.name
+
+
+def future_name(t: CoroT | TaskT) -> str:
+    if isinstance(t, TaskT):
+        return "Task"
+    return t.native if t.builtin else ("B" if t.boxed else "A") + c_function(t.func)[2:]
+
+
+def spelled(text: str) -> str:
+    return "".join(c if c.isalnum() else f"_{ord(c):x}" for c in text)
+
+
+def c_name(name: str) -> str:
+    head, _, args = name.partition("[")
+    return f"{len(head)}{head}_{spelled(args)}" if args else name
+
+
+def c_function(name: str) -> str:
+    if "(" in name and LOCALS not in name:
+        head, _, args = name.partition("(")
+        owner, _, method = head.rpartition(".")
+        head = f"{len(c_name(owner))}{c_name(owner)}_{method}" if owner else head
+        return f"tt_g{len(head)}_{head}_{spelled(args)}"
+    if LOCALS in name:
+        head, *inner = name.split(LOCALS)
+        parts = [f"_0{p.removeprefix(LAMBDA)[1:]}" if p.startswith(LAMBDA) else f"_{len(p)}{p}" for p in inner]
+        return "tt_l" + c_function(head)[2:] + "".join(parts)
+    owner, _, method = name.rpartition(".")
+    owner = c_name(owner)
+    method, _, base = method.partition(SUPER)
+    if base:
+        return f"tt_s{len(owner)}_{owner}{len(base)}_{base}_{method}"
+    return f"tt_m{len(owner)}_{owner}_{method}" if owner else f"tt_fn_{name}"
+
+
+def ctype(t: Type) -> str:
+    if isinstance(t, EnumT):
+        return "int64_t"
+    if isinstance(t, VarTupleT):
+        return ctype(ListT(t.elem))
+    if isinstance(t, FrozenSetT):
+        return ctype(SetT(t.elem))
+    return C_PRIMS.get(t) or "tt_" + mangle(t)
+
+
+def list_names(t: ListT) -> tuple[str, str, str]:
+    return mangle(t), ctype(t), ctype(t.elem)

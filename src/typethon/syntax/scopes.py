@@ -90,11 +90,6 @@ def global_names(nodes: Iterable[ast.AST], kind: type[ast.Global | ast.Nonlocal]
     return {name for n in nodes if isinstance(n, kind) for name in n.names}
 
 
-def own_parameters(a: ast.arguments) -> list[ast.arg]:
-    packed = [arg for arg in (a.vararg, a.kwarg) if arg is not None]
-    return [*a.posonlyargs, *a.args, *packed, *a.kwonlyargs]
-
-
 def comprehension_items(e: Comprehension) -> list[ast.expr]:
     return [e.key, e.value] if isinstance(e, ast.DictComp) else [e.elt]
 
@@ -318,3 +313,8 @@ def hide_locals(tree: ast.AST) -> None:
         for n in walk(node):
             if isinstance(n, ast.Name) and n.id in names - given and not n.id.startswith("$"):
                 n.id = f"$_{n.id}"
+
+
+def own_parameters(a: ast.arguments) -> list[ast.arg]:
+    packed = [arg for arg in (a.vararg, a.kwarg) if arg is not None]
+    return [*a.posonlyargs, *a.args, *packed, *a.kwonlyargs]

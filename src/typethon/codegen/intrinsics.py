@@ -1,14 +1,10 @@
 from collections.abc import Callable
 from functools import partial
 
-from typethon.codegen.c_types import (
-    ctype,
-    duplicate,
-    live_entry,
-    mangle,
-)
+from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.coroutines import ASYNC_INTRINSICS
 from typethon.codegen.exceptions import EXCEPTION_RENDERS
+from typethon.codegen.values import duplicate, live_entry
 from typethon.middle.conversions import (
     CONVERSIONS,
     STR_CASES,

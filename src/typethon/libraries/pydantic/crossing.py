@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from typethon.codegen.c_types import ctype
+from typethon.codegen.c_names import ctype
 from typethon.codegen.intrinsics import c_string
 from typethon.libraries.json.crossing import Crossing, Form, Model
 from typethon.libraries.pydantic.dump_specs import definitions

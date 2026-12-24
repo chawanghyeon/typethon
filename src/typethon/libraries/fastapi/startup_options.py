@@ -5,7 +5,8 @@ from typethon.libraries.fastapi.gzip import DEFAULT_EXCLUDED
 from typethon.libraries.fastapi.params import Literals, Unit, keywords
 from typethon.libraries.fastapi.session import DEFAULT_AGE, EXPIRED
 from typethon.middle.natives import built
-from typethon.syntax.astutil import loaded, placed, source_text
+from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.new_nodes import loaded
 
 MADE = "$made"
 KEPT = "allow_origin_regex"

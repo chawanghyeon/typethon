@@ -13,8 +13,10 @@ from typethon.codegen import emit_func
 from typethon.codegen.headers import EXTENSION, header
 from typethon.libraries.registry import LIBRARIES
 from typethon.middle.program import Intrinsic
-from typethon.typeck.callee import BUILTINS, LOOP_BUILTINS, METHOD_OWNERS
+from typethon.typeck.callee import LOOP_BUILTINS
+from typethon.typeck.methods import METHOD_OWNERS
 from typethon.typeck.number_methods import FLOAT_METHODS, INT_METHODS
+from typethon.validate.builtin_names import BUILTINS
 
 INITIALIZED = re.compile(r"^    \S.* _\d+ = (NULL|\{0\});$", re.MULTILINE)
 

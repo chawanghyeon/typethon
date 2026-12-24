@@ -3,9 +3,12 @@ import ast
 from typethon.lowering.unpacking import length_of
 from typethon.middle.library import Lowering, Twins, member_call
 from typethon.syntax.arguments import Mismatch, Parameters, bind
-from typethon.syntax.astutil import called, indexed, loaded, placed, starred, string_literal
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import starred
 from typethon.syntax.comprehensions import each_of
+from typethon.syntax.expressions import string_literal
 from typethon.syntax.import_forms import member_path, module_named
+from typethon.syntax.new_nodes import called, indexed, loaded
 from typethon.syntax.walk import Transformer, copied
 
 

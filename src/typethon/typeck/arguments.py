@@ -15,8 +15,10 @@ from typethon.lowering.keywords import (
 from typethon.middle.natives import Native
 from typethon.middle.program import Extern, FnDef, Func, FunctionValue, Keyed, Param, ParamKind, Rewrite
 from typethon.middle.types import EnumT, Mode, Type, show
-from typethon.syntax.arguments import Parameters
-from typethon.syntax.astutil import fixed_parameters, is_place, loaded, placed, side_by_side, source_text, write_as
+from typethon.syntax.arguments import Parameters, fixed_parameters
+from typethon.syntax.astutil import placed, side_by_side, source_text, write_as
+from typethon.syntax.expressions import is_place
+from typethon.syntax.new_nodes import loaded
 from typethon.syntax.walk import copied, walk
 from typethon.typeck.annotations import converted_fix
 from typethon.typeck.state import FnCtxt

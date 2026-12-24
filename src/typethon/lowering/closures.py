@@ -5,7 +5,9 @@ from dataclasses import dataclass, field
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.program import LAMBDA, FunctionValue, NestedDef, nested, shown_name
-from typethon.syntax.astutil import loaded, nodes_in, order_of, own_nodes, placed, read_as, source_text
+from typethon.syntax.astutil import order_of, placed, source_text
+from typethon.syntax.names import read_as
+from typethon.syntax.new_nodes import loaded
 from typethon.syntax.scopes import (
     Bound,
     Comprehension,
@@ -19,6 +21,7 @@ from typethon.syntax.scopes import (
     scope_table,
     within,
 )
+from typethon.syntax.walk import nodes_in, own_nodes
 
 VARIABLE = (Bound.PARAMETER, Bound.STORED, Bound.LEAKED, Bound.DELETED, Bound.CAUGHT)
 LOOPS = (ast.For, ast.While, ast.AsyncFor)

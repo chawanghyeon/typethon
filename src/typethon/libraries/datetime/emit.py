@@ -1,4 +1,4 @@
-from typethon.codegen.c_types import ctype, mangle
+from typethon.codegen.c_names import ctype, mangle
 from typethon.libraries.datetime.type import TIMEDELTA, TZINFO
 from typethon.middle.library import CText, Derived, DerivedCall
 from typethon.middle.types import STR, OptT, Type

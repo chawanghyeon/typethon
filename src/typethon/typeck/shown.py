@@ -4,7 +4,8 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.special import ARGS_FORM, ARGS_TEXT, family, generated_from_fields, shown_by_class
 from typethon.middle.types import BoxFnT, ClassT, DynT, OptT, Type, UnionT, components, show
-from typethon.syntax.astutil import called, relocated
+from typethon.syntax.astutil import relocated
+from typethon.syntax.new_nodes import called
 from typethon.typeck.arguments import read_again
 from typethon.typeck.distinct import reject_distinct_repr
 from typethon.typeck.lineage import method_named

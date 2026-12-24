@@ -24,7 +24,9 @@ from typethon.middle.types import (
     parts_of,
     show,
 )
-from typethon.syntax.astutil import called, called_name, placed
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import called_name
+from typethon.syntax.new_nodes import called
 
 PACK, PACKS = "sqlite_pack", "sqlite_packs"
 ONE, ALL, MANY = "sqlite_one", "sqlite_all", "sqlite_many"

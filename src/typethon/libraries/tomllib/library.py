@@ -1,8 +1,9 @@
 import ast
 
 from typethon.middle.library import Forms, Library, defined_in
-from typethon.syntax.astutil import called_method, sole_argument
+from typethon.syntax.calls import sole_argument
 from typethon.syntax.import_forms import module_named
+from typethon.syntax.new_nodes import called_method
 
 MODULE = "tomllib"
 JSON = "json"

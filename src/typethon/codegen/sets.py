@@ -1,7 +1,11 @@
 import sys
 
-from typethon.codegen.c_types import compare_head, ctype, drop, key_functions, mangle, passed, python_hash, repr_item
+from typethon.codegen.c_names import ctype, mangle
+from typethon.codegen.comparisons import compare_head
 from typethon.codegen.headers import instantiate
+from typethon.codegen.keys import key_functions, python_hash
+from typethon.codegen.shown import repr_item
+from typethon.codegen.values import drop, passed
 from typethon.middle.program import SET_CHAINS, Intrinsic
 from typethon.middle.types import STR, FrozenSetT, ListT, SetT, is_copy
 

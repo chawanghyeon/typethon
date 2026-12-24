@@ -5,23 +5,14 @@ from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
-from typethon.syntax.astutil import (
-    after_imports,
-    anchor_of,
-    called_name,
-    decorated_by,
-    int_literal,
-    is_literal,
-    name_import,
-    named,
-    only_name,
-    placed,
-    shared_at,
-    source_at,
-    written_call,
-)
+from typethon.syntax.astutil import anchor_of, placed, shared_at, source_at
+from typethon.syntax.calls import called_name
+from typethon.syntax.declarations import decorated_by
+from typethon.syntax.expressions import int_literal, is_literal, named
 from typethon.syntax.import_forms import imports_name
+from typethon.syntax.new_nodes import name_import, written_call
 from typethon.syntax.scopes import NameMap, Shadowing
+from typethon.syntax.statements import after_imports, only_name
 from typethon.validate.class_shape import class_parts
 
 CLASHES = (

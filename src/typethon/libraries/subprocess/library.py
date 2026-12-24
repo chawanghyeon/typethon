@@ -3,7 +3,8 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.middle.library import Library, defined_in
-from typethon.syntax.astutil import bool_literal, placed, string_literal
+from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import bool_literal, string_literal
 
 
 def is_text_mode(call: ast.Call) -> bool:

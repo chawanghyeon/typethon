@@ -6,7 +6,11 @@ from typethon.libraries.json.support import DETAILS
 from typethon.libraries.pydantic.fields import SIZED, FieldDecl, ModelDecl, core_of, decimal_text, kind_of
 from typethon.middle.natives import PREFIX, Native, built
 from typethon.middle.types import INT, STR
-from typethon.syntax.astutil import attributes_in, called, called_name, loaded, named, names_within, placed
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import called_name
+from typethon.syntax.expressions import named
+from typethon.syntax.names import attributes_in, names_within
+from typethon.syntax.new_nodes import called, loaded
 from typethon.syntax.walk import Transformer, walk
 
 ERROR = "ValidationError"

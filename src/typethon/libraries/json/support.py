@@ -1,7 +1,9 @@
 from dataclasses import replace
 
-from typethon.codegen.c_types import c_function, ctype, mangle, raised_test, zero
+from typethon.codegen.c_names import c_function, ctype, mangle
+from typethon.codegen.error_codes import raised_test
 from typethon.codegen.intrinsics import c_string
+from typethon.codegen.values import zero
 from typethon.libraries.json.codec import Options, dropped, json_functions, read_into
 from typethon.libraries.json.crossing import (
     HANDLERS,

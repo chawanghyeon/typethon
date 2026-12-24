@@ -93,7 +93,6 @@ layers = [
     "driver",
     "libraries",
     "typeck",
-    "stdlib",
     "codegen",
     "lowering",
     "mir",
@@ -138,7 +137,21 @@ layers = [    "stub",
     "coroutines",
     "exceptions",
     "containers",
-    "c_types",
+    "classes",
+    "structs",
+    "lists",
+    "optionals",
+    "tuples",
+    "sorting",
+    "keys",
+    "comparisons",
+    "text_parts",
+    "folds",
+    "shown",
+    "values",
+    "error_codes",
+    "c_definitions",
+    "c_names",
     "unicode",
     "headers",
 ]
@@ -159,6 +172,10 @@ type = "layers"
 exhaustive = true
 containers = ["typethon.expand"]
 layers = [
+    "library_definitions",
+    "library_uses",
+    "library_imports",
+    "library_source",
     "typed_dicts",
     "decorators",
     "enum_lower",
@@ -481,6 +498,8 @@ layers = [
     "check_bodies",
     "module_changes",
     "borrowck",
+    "reaching_loans",
+    "moves",
     "stoppers",
     "variants",
     "build",
@@ -523,15 +542,6 @@ layers = [
     "project",
     "project_rename",
     "resolve",
-]
-
-[[tool.importlinter.contracts]]
-name = "typethon.stdlib has no import cycle"
-type = "layers"
-exhaustive = true
-containers = ["typethon.stdlib"]
-layers = [
-    "library",
 ]
 
 [[tool.importlinter.contracts]]
@@ -865,6 +875,13 @@ layers = [
     "comprehensions",
     "branches",
     "rebinding",
+    "new_nodes",
+    "flow",
+    "statements",
+    "names",
+    "declarations",
+    "calls",
+    "expressions",
     "imports",
     "astutil",
     "scopes",
@@ -891,6 +908,10 @@ layers = [
     "attributes",
     "any_copies",
     "callee",
+    "attribute_calls",
+    "generic_constructors",
+    "named_calls",
+    "copying",
     "inferred_params",
     "generics",
     "methods",
@@ -978,7 +999,6 @@ source_modules = [
 ]
 forbidden_modules = [
     "typethon.typeck",
-    "typethon.stdlib",
     "typethon.lowering",
     "typethon.resolve",
     "typethon.expand",

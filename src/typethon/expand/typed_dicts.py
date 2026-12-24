@@ -26,26 +26,13 @@ from typethon.middle.typed_keys import (
     TypedKey,
     order_code,
 )
-from typethon.syntax.annotation_parts import immutable
-from typethon.syntax.astutil import (
-    classes_in,
-    drop_empty_imports,
-    generic_name,
-    insert_at,
-    insert_located,
-    is_docstring,
-    is_none,
-    named,
-    placed,
-    relocated,
-    shared_at,
-    string_literal,
-    subscripts,
-    takes_type_variables,
-    tree_text,
-    union_parts,
-)
+from typethon.syntax.annotation_parts import generic_name, immutable, subscripts, takes_type_variables, union_parts
+from typethon.syntax.astutil import placed, relocated, shared_at, tree_text
+from typethon.syntax.declarations import classes_in
+from typethon.syntax.expressions import is_none, named, string_literal
+from typethon.syntax.imports import drop_empty_imports
 from typethon.syntax.scopes import hide_locals
+from typethon.syntax.statements import insert_at, insert_located, is_docstring
 from typethon.syntax.walk import copied, walk
 
 TYPING_NAMES = ("TypedDict", "NotRequired", "Required", "ReadOnly")

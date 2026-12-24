@@ -7,15 +7,11 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.fastapi.names import V
 from typethon.libraries.fastapi.params import Function, Unit, field_type, is_mutable, signature
 from typethon.middle.natives import HIDDEN
-from typethon.syntax.astutil import (
-    assigned_name,
-    fixed_parameters,
-    literal_type_name,
-    loaded,
-    placed,
-    subscripted,
-    tree_text,
-)
+from typethon.syntax.arguments import fixed_parameters
+from typethon.syntax.astutil import placed, tree_text
+from typethon.syntax.expressions import literal_type_name
+from typethon.syntax.new_nodes import loaded, subscripted
+from typethon.syntax.statements import assigned_name
 from typethon.syntax.walk import Transformer, walk
 
 TASKS = "WebTasks"

@@ -19,7 +19,9 @@ from typethon.middle.types import (
     show,
     stored,
 )
-from typethon.syntax.astutil import empty_set, is_none, source_text, stands_for
+from typethon.syntax.astutil import source_text, stands_for
+from typethon.syntax.calls import empty_set
+from typethon.syntax.expressions import is_none
 from typethon.typeck.arguments import typed_arguments
 from typethon.typeck.choices import Again
 from typethon.typeck.lineage import class_type

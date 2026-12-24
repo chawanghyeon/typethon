@@ -25,10 +25,11 @@ import pytest
 
 from typethon import driver
 from typethon.diagnostics.errors import CompileError, Diagnostics
+from typethon.expand.library_definitions import include_library
+from typethon.expand.library_source import host_values, provided, read
 from typethon.libraries.collections.factories import builtin_factory, specialized
 from typethon.libraries.registry import LIBRARIES
 from typethon.middle.library import DEFINITIONS_FILE, Library
-from typethon.stdlib.library import host_values, include_library, provided, read
 from typethon.syntax.imports import imports_in
 
 ROOT = Path(__file__).parents[2]

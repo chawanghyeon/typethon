@@ -7,7 +7,11 @@ from typethon.diagnostics.errors import CompileError, Diagnostics, error_at
 from typethon.libraries.filesystem.library import GZIP
 from typethon.middle.natives import Native, Natives, built
 from typethon.middle.types import BOOL, BYTES, INT, NONE, STR
-from typethon.syntax.astutil import after_imports, imports_by_name, loaded, loads_from, placed, string_literal
+from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import string_literal
+from typethon.syntax.imports import imports_by_name, loads_from
+from typethon.syntax.new_nodes import loaded
+from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import Transformer, check_items, visit_items
 
 HASH_MODULES = ("hashlib", "hmac", "secrets", "base64")

@@ -3,7 +3,9 @@ from collections.abc import Container
 from dataclasses import replace
 
 from typethon.libraries.pydantic.fields import FieldDecl, ModelDecl
-from typethon.syntax.astutil import assigned_target, generic_params, named, named_base, subscripts
+from typethon.syntax.annotation_parts import generic_params, named_base, subscripts
+from typethon.syntax.expressions import named
+from typethon.syntax.statements import assigned_target
 from typethon.syntax.walk import Transformer, copied, walk
 
 

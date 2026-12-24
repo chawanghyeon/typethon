@@ -1,0 +1,81 @@
+import ast
+from typing import TypeGuard
+
+from typethon.syntax.walk import Transformer, walk
+
+
+def has_keyword(call: ast.Call, name: str) -> bool:
+    return any(k.arg == name for k in call.keywords)
+
+
+def call_args(e: ast.Call) -> list[ast.expr]:
+    return [*e.args, *(kw.value for kw in e.keywords)]
+
+
+def keyword_items(keywords: list[ast.keyword]) -> dict[str, ast.expr] | None:
+    items = {kw.arg: kw.value for kw in keywords if kw.arg is not None}
+    return items if len(items) == len(keywords) else None
+
+
+def method_call(e: ast.expr) -> tuple[ast.Call, ast.Attribute] | None:
+    if isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute):
+        return e, e.func
+    return None
+
+
+def called_name(e: ast.AST) -> str | None:
+    return e.func.id if isinstance(e, ast.Call) and isinstance(e.func, ast.Name) else None
+
+
+def is_method(e: ast.Call, name: str) -> bool:
+    return isinstance(e.func, ast.Attribute) and e.func.attr == name
+
+
+def called_on(e: ast.AST, method: str) -> ast.expr | None:
+    if isinstance(e, ast.Call) and isinstance(e.func, ast.Attribute) and e.func.attr == method:
+        return e.func.value
+    return None
+
+
+def starred(args: list[ast.expr]) -> bool:
+    return any(isinstance(a, ast.Starred) for a in args)
+
+
+def calls_builtin(e: ast.expr, name: str) -> TypeGuard[ast.Call]:
+    return isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == name
+
+
+def empty_set(e: ast.expr, names: tuple[str, ...] = ("set", "frozenset")) -> bool:
+    return isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id in names and not call_args(e)
+
+
+def calls_hidden(e: ast.Call, prefix: str) -> bool:
+    return (called_name(e) or "").startswith(prefix)
+
+
+def sole_argument(call: ast.Call, alone: bool = True) -> ast.expr | None:
+    if len(call.args) != 1 or isinstance(call.args[0], ast.Starred) or (alone and call.keywords):
+        return None
+    return call.args[0]
+
+
+def sole_arg(node: ast.Call) -> ast.expr | None:
+    return node.args[0] if len(node.args) == 1 else None
+
+
+def keyword_values(node: ast.Call) -> dict[str, ast.expr]:
+    return {k.arg: k.value for k in node.keywords if k.arg is not None}
+
+
+def visit_arguments(visitor: Transformer, call: ast.Call) -> None:
+    call.args = [visitor.visit(a) for a in call.args]
+    for kw in call.keywords:
+        kw.value = visitor.visit(kw.value)
+
+
+def awaited_call(e: ast.expr) -> ast.Call | None:
+    return e.value if isinstance(e, ast.Await) and isinstance(e.value, ast.Call) else None
+
+
+def calls_within(node: ast.AST) -> list[ast.Call]:
+    return [n for n in walk(node) if isinstance(n, ast.Call)]

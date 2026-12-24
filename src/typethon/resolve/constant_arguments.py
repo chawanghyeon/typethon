@@ -4,10 +4,10 @@ from collections import Counter
 from typethon.diagnostics.errors import CompileError
 from typethon.middle.library import LiteralCalls
 from typethon.resolve.consteval import fold
-from typethon.syntax.astutil import is_store, own_nodes, plain_names, without_names
 from typethon.syntax.imports import imported_by
+from typethon.syntax.names import is_store, plain_names, without_names
 from typethon.syntax.substitution import Replaced
-from typethon.syntax.walk import copied, walk
+from typethon.syntax.walk import copied, own_nodes, walk
 from typethon.validate.class_shape import constant
 from typethon.validate.constant_shape import CONSTANT_OPERATORS
 from typethon.validate.syntax import declared_globals

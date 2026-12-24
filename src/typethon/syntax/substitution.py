@@ -1,7 +1,7 @@
 import ast
 from collections.abc import Mapping
 
-from typethon.syntax.astutil import placed, replaced_in
+from typethon.syntax.astutil import placed
 from typethon.syntax.scopes import (
     Bound,
     Comprehension,
@@ -12,6 +12,7 @@ from typethon.syntax.scopes import (
     parameter_names,
     scope_table,
 )
+from typethon.syntax.statements import replaced_in
 from typethon.syntax.walk import copied
 
 HIDING = (Bound.STORED, Bound.LEAKED, Bound.CAUGHT, Bound.DEFINED)

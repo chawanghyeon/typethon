@@ -2,17 +2,12 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
-from typethon.syntax.astutil import (
-    declaring,
-    decorated_by,
-    definition_names,
-    is_docstring,
-    own_nodes,
-    placed,
-    read_names,
-    untaken,
-)
-from typethon.syntax.walk import Transformer, copied, walk
+from typethon.syntax.astutil import placed
+from typethon.syntax.declarations import decorated_by, definition_names
+from typethon.syntax.names import read_names, untaken
+from typethon.syntax.new_nodes import declaring
+from typethon.syntax.statements import is_docstring
+from typethon.syntax.walk import Transformer, copied, own_nodes, walk
 from typethon.validate.class_shape import attribute_wrapper, attributes_of, based_on
 from typethon.validate.nested_classes import hoist_nested_classes
 

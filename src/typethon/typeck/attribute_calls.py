@@ -1,0 +1,243 @@
+import ast
+from collections.abc import Callable
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
+from typethon.middle.program import Func, Intrinsic
+from typethon.middle.types import (
+    BYTES,
+    NONE,
+    STR,
+    AsyncIterT,
+    DictT,
+    EnumT,
+    ListT,
+    Mode,
+    NamedT,
+    OptT,
+    Prim,
+    SetT,
+    TaskT,
+    Type,
+    VarTupleT,
+    member_help,
+    set_type,
+    show,
+)
+from typethon.syntax.astutil import source_text
+from typethon.syntax.expressions import named
+from typethon.typeck.arguments import no_keywords, typed_arguments
+from typethon.typeck.awaits import async_iter_call, task_call
+from typethon.typeck.byte_methods import bytes_method, bytes_static
+from typethon.typeck.copying import check_shallow_copy, deepcopy, require_owned_copy
+from typethon.typeck.distinct import distinct_method, distinct_of
+from typethon.typeck.enum_calls import enum_method
+from typethon.typeck.exception_values import native_method
+from typethon.typeck.files import bfile_method, file_method
+from typethon.typeck.function_values import call_field
+from typethon.typeck.lineage import method_named, stored_function
+from typethon.typeck.method_calls import base_type, invoke_static, receive, user_method
+from typethon.typeck.methods import (
+    KEYWORD_METHODS,
+    METHOD_OWNERS,
+    TUPLE_METHODS,
+    dict_method,
+    first_owned,
+    list_method,
+    set_method,
+)
+from typethon.typeck.native_calls import library_method, library_static, module_call, module_path
+from typethon.typeck.number_methods import float_method, float_static, int_method, int_static
+from typethon.typeck.open_types import fill, fill_list, partial_kind
+from typethon.typeck.places import require_value, static_owner
+from typethon.typeck.record_methods import RECORD_METHODS, record_method
+from typethon.typeck.reductions import keyed_call
+from typethon.typeck.state import FnCtxt
+from typethon.typeck.tables import as_table
+from typethon.typeck.text_methods import str_method, str_static
+from typethon.typeck.typed_dict_calls import typed_method
+from typethon.typeck.variants import variant
+
+ASYNC_ITERATOR_METHODS = ("aclose", "asend", "athrow")
+METHODS: dict[str, Callable[..., Type]] = {
+    "list": list_method,
+    "str": str_method,
+    "int": int_method,
+    "float": float_method,
+    "dict": dict_method,
+    "set": set_method,
+    "file": file_method,
+    "bfile": bfile_method,
+    "bytes": bytes_method,
+}
+
+
+def method_owner(t: Type) -> str:
+    kinds = {"dict": DictT, "list": ListT, "set": SetT}
+    return next((kind for kind, held in kinds.items() if isinstance(t, held)), t.name if isinstance(t, Prim) else "")
+
+
+def call_attribute(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
+    path = module_path(cx, f)
+    if path is not None:
+        return module_call(cx, e, f, path)
+    if named(f.value, MODULE_CALLS) and cx.bindings.key(f.value) not in cx.current().vars:
+        return MODULE_CALLS[f.value.id](cx, e, f)
+    if e in cx.keyed:
+        return keyed_call(cx, e, "sort")
+    found = class_call(cx, e, f)
+    if found is not None:
+        return found
+    t = bound_call(cx, e, f)
+    if cx.calls.get(e) is not Intrinsic.CALL:
+        cx.receivers.add(e)
+    return t
+
+
+def class_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type | None:
+    made = library_static(cx, e, f)
+    if made is not None:
+        return made
+    static = static_method(cx, f)
+    return None if static is None else invoke_static(cx, e, f, static)
+
+
+def special_receiver(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Type | None:
+    if isinstance(recv, TaskT):
+        return task_call(cx, e, f, recv)
+    if isinstance(recv, AsyncIterT):
+        return async_iter_call(cx, e, f, recv)
+    if stored_function(cx, recv, f.attr):
+        return call_field(cx, e, f)
+    if isinstance(recv, EnumT):
+        return enum_method(cx, e, f, recv)
+    if isinstance(recv, NamedT) and f.attr in RECORD_METHODS:
+        return record_method(cx, e, f, recv)
+    kind = distinct_of(cx, recv)
+    return None if kind is None else distinct_method(cx, e, f, recv, kind)
+
+
+def fill_update(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str) -> Type:
+    given = first_owned(cx, e)
+    if not isinstance(given, DictT):
+        raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, f"`update` takes a dict, got {show(given)}")
+    fill(cx, name, given)
+    return bound_call(cx, e, f)
+
+
+def fill_partial(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type | None:
+    partial = partial_kind(cx, f.value, ast.List)
+    if partial is not None and f.attr == "append":
+        no_keywords(e)
+        cx.calls[e] = Intrinsic.APPEND
+        return fill_list(cx, e, f, partial)
+    filling = partial_kind(cx, f.value, ast.Dict)
+    if filling is not None and f.attr == "update" and len(e.args) == 1 and not e.keywords:
+        return fill_update(cx, e, f, filling)
+    started = partial_kind(cx, f.value, ast.Call)
+    if started is None or f.attr != "add":
+        return None
+    no_keywords(e)
+    cx.calls[e] = Intrinsic.SET_ADD
+    (item,) = typed_arguments(cx, e, [(None, Mode.OWN)], "`add`")
+    fill(cx, started, set_type(item, e.args[0]))
+    cx.enter.expr(cx, f.value, None, Mode.INOUT)
+    return NONE
+
+
+def bound_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
+    filled = fill_partial(cx, e, f)
+    if filled is not None:
+        return filled
+    if f.attr in ASYNC_ITERATOR_METHODS:
+        cx.pinned.add(f.value)
+    recv = base_type(cx, f.value)
+    made = typed_method(cx, e, f, recv) or special_receiver(cx, e, f, recv)
+    if made is not None:
+        return made
+    callee = method_named(cx, recv, f.attr)
+    typed = library_method(cx, e, f.attr, recv, callee)
+    if typed is not None:
+        return typed
+    if callee is not None and callee.decorator == "property":
+        raise error_at(
+            e,
+            Code.INVALID_CALL,
+            f"`{f.attr}` is a property",
+            Fix("read it without `()`", Applicability.UNSAFE, (replaced(e, source_text(f)),)),
+        )
+    if callee is not None:
+        return user_method(cx, e, f, variant(cx, e, callee), recv)
+    if f.attr not in KEYWORD_METHODS and not takes_names(recv, f.attr):
+        no_keywords(e)
+    t = builtin_method(cx, e, f, recv)
+    if e not in cx.calls:
+        cx.calls[e] = Intrinsic(f.attr)
+    return t
+
+
+def takes_names(recv: Type, method: str) -> bool:
+    return (isinstance(recv, DictT) and method == "update") or (recv == BYTES and method == "hex")
+
+
+def static_method(cx: FnCtxt, f: ast.Attribute) -> Func | None:
+    owner, var = static_owner(cx, f.value)
+    callee = cx.funcs.get(f"{owner}.{f.attr}")
+    if var is None and owner is not None and (callee is None or callee.receiver):
+        raise error_at(
+            f, Code.INVALID_CALL, f"`{owner}.{f.attr}` is not a static method", help_only("call it on an instance")
+        )
+    return callee if callee is not None and not callee.receiver else None
+
+
+def builtin_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Type:
+    name = f.attr
+    native = native_method(cx, e, f, name, recv)
+    if native is not None:
+        return native
+    if isinstance(recv, VarTupleT) and name not in TUPLE_METHODS:
+        raise error_at(
+            f,
+            Code.UNRESOLVED_ATTRIBUTE,
+            f"a tuple has no method `{name}`, as it cannot be changed",
+            help_only(f"annotate list[{show(recv.elem)}] to change it in place, or build a new tuple"),
+        )
+    owner = method_owner(recv)
+    if owner in ("file", "bfile", "bytes") or name in METHOD_OWNERS.get(owner, ()):
+        return METHODS[owner](cx, e, f, name, recv)
+    if name == "copy":
+        receive(cx, f.value, recv, Mode.READ)
+        require_owned_copy(cx, f, e, f.value, recv)
+        check_shallow_copy(e, f, recv)
+        typed_arguments(cx, e, [], "`copy`")
+        return recv
+    owners = [kind for kind, names in METHOD_OWNERS.items() if name in names]
+    if name in ("format", "format_map") and recv == STR:
+        raise error_at(
+            f,
+            Code.INVALID_FORMAT,
+            f"`{name}` takes a literal template, which typethon checks when it compiles",
+            help_only(f"write the template where `{name}` is called, or write an f-string"),
+        )
+    if name == "decode" and recv == STR:
+        advice = help_only('open the file with `open(path, "rb")` to read bytes')
+        raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, "a str has no method `decode`, which reads bytes", advice)
+    if not owners:
+        if isinstance(recv, OptT):
+            require_value(recv, f.value)
+        raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"unknown method `{name}`")
+    raise error_at(
+        f,
+        Code.UNRESOLVED_ATTRIBUTE,
+        f"`{name}` needs a {' or '.join(owners)}, got {show(recv)}",
+        member_help(recv) or as_table(cx, f.value, recv),
+    )
+
+
+MODULE_CALLS: dict[str, Callable[[FnCtxt, ast.Call, ast.Attribute], Type]] = {
+    "copy": deepcopy,
+    "bytes": bytes_static,
+    "int": int_static,
+    "float": float_static,
+    "str": str_static,
+}

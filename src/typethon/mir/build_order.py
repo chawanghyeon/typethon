@@ -21,7 +21,9 @@ from typethon.mir.build_places import (
     waiting_on,
 )
 from typethon.mir.build_state import BodyBuilder
-from typethon.syntax.astutil import E, access_path, call_args, impure, is_place, leaves
+from typethon.syntax.astutil import E
+from typethon.syntax.calls import call_args
+from typethon.syntax.expressions import access_path, impure, is_place, leaves
 from typethon.syntax.walk import walk
 
 KEYED = ("__getitem__", "__delitem__")

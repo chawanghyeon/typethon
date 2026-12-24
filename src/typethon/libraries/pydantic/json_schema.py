@@ -37,8 +37,9 @@ from typethon.middle.types import (
     show,
     without_none,
 )
-from typethon.syntax.annotation_parts import name_of, parametrized, present_members, unannotated
-from typethon.syntax.astutil import call_args, subscripts, tree_text
+from typethon.syntax.annotation_parts import name_of, parametrized, present_members, subscripts, unannotated
+from typethon.syntax.astutil import tree_text
+from typethon.syntax.calls import call_args
 
 
 @dataclass(frozen=True)

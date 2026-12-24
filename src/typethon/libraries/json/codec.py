@@ -3,9 +3,11 @@ import json
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 
-from typethon.codegen.c_types import c_function, c_name, ctype, drop, live_entry, mangle, prototype, variants, zero
+from typethon.codegen.c_definitions import prototype
+from typethon.codegen.c_names import c_function, c_name, ctype, mangle
 from typethon.codegen.enums import int_table, value_table
 from typethon.codegen.intrinsics import c_string, constant, number_constant
+from typethon.codegen.values import drop, live_entry, variants, zero
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at
 from typethon.libraries.json.crossing import (
@@ -70,7 +72,7 @@ from typethon.middle.types import (
     present,
     show,
 )
-from typethon.syntax.astutil import blank, named
+from typethon.syntax.expressions import blank, named
 
 KINDS: dict[type, str] = {
     OptT: "opt",

@@ -23,7 +23,7 @@ from typethon.middle.types import (
     show,
     wrapped_by,
 )
-from typethon.syntax.astutil import leaves
+from typethon.syntax.expressions import leaves
 from typethon.typeck.lineage import ancestor_classes, conforming, holders, holds, lineage, unresolved
 from typethon.typeck.narrowing import held_members
 from typethon.typeck.places import is_variable_place

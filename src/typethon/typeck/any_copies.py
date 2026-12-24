@@ -4,19 +4,13 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at
 from typethon.middle.program import DerivedFn, Extern, Func
 from typethon.middle.types import JSONV, NONE, DictT, Kind, ListT, Mode, Type, UnionT, immutable, present
-from typethon.syntax.astutil import (
-    changes_part,
-    is_place,
-    is_store,
-    leaves,
-    method_call,
-    own_nodes,
-    plain_names,
-    source_text,
-)
-from typethon.syntax.walk import walk
+from typethon.syntax.astutil import source_text
+from typethon.syntax.calls import method_call
+from typethon.syntax.expressions import changes_part, is_place, leaves
+from typethon.syntax.names import is_store, plain_names
+from typethon.syntax.walk import own_nodes, walk
 from typethon.typeck.assignments import binding
-from typethon.typeck.callee import copy_fix
+from typethon.typeck.copying import copy_fix
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import named_variable
 

@@ -1,7 +1,8 @@
 from dataclasses import dataclass
 
-from typethon.codegen.c_types import c_function, ctype, drop, mangle
+from typethon.codegen.c_names import c_function, ctype, mangle
 from typethon.codegen.intrinsics import c_string
+from typethon.codegen.values import drop
 from typethon.libraries.fastapi.answers import HTML, JSON_TYPE, server_of
 from typethon.libraries.fastapi.openapi.document import ROOT_RAW, docs_page, openapi_bytes, redoc_page
 from typethon.libraries.fastapi.openapi.pages import oauth2_redirect_page

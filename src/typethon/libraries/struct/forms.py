@@ -8,17 +8,9 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, InternalError, error_at, help_only
 from typethon.middle.natives import built, made_name
 from typethon.syntax.arguments import given_arguments
-from typethon.syntax.astutil import (
-    after_imports,
-    assigned_name,
-    called,
-    loaded,
-    named,
-    placed,
-    sole_argument,
-    starred,
-    string_literal,
-)
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import sole_argument, starred
+from typethon.syntax.expressions import named, string_literal
 from typethon.syntax.import_forms import (
     imports_module,
     module_reads,
@@ -27,6 +19,8 @@ from typethon.syntax.import_forms import (
     reads_module,
     unfold_imports,
 )
+from typethon.syntax.new_nodes import called, loaded
+from typethon.syntax.statements import after_imports, assigned_name
 from typethon.syntax.walk import Transformer, check_items, visit_items, walk
 
 MODULE = "struct"

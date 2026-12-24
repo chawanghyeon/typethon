@@ -1,7 +1,8 @@
 from collections.abc import Callable, Iterator
 from functools import partial
 
-from typethon.codegen.c_types import ctype, mangle, passed, zero
+from typethon.codegen.c_names import ctype, mangle
+from typethon.codegen.values import passed, zero
 from typethon.diagnostics.errors import UsageError
 from typethon.libraries.fastapi.calls import RESPONSE
 from typethon.libraries.fastapi.readers import (

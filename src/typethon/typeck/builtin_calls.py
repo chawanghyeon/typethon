@@ -28,7 +28,7 @@ from typethon.middle.types import (
     zero_is_false,
 )
 from typethon.syntax.arguments import with_defaults
-from typethon.syntax.astutil import loaded
+from typethon.syntax.new_nodes import loaded
 from typethon.typeck.arguments import no_keywords, typed_arguments
 from typethon.typeck.enum_calls import enum_text
 from typethon.typeck.iteration import listed_argument, listed_over, loopable

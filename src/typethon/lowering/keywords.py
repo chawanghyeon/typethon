@@ -8,7 +8,9 @@ from typethon.middle.natives import built
 from typethon.middle.program import Param, ParamKind, Taken, Taking, positional_params, taken_from
 from typethon.middle.types import ListT, TupleT, Type
 from typethon.syntax.arguments import Bound, Mismatch, MismatchKind, Parameters, bind, missing_argument
-from typethon.syntax.astutil import after_imports, anchor_of, called, called_method, constant_list, loaded, placed
+from typethon.syntax.astutil import anchor_of, placed
+from typethon.syntax.new_nodes import called, called_method, constant_list, loaded
+from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import walk
 
 CLASH = "$clash"

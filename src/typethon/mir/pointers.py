@@ -1,9 +1,7 @@
 from collections.abc import Iterable
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
-from typing import cast
 
-from typethon.diagnostics.errors import Span
 from typethon.middle.program import FIELD_LOCAL, KEY_LOCAL
 from typethon.middle.types import NONE, Fields, Kind, OptT, holds_loans, immutable
 from typethon.mir.body import (
@@ -39,6 +37,7 @@ from typethon.mir.body import (
     node_places,
     place_type,
     rvalue_operands,
+    span_of_node,
     written,
 )
 from typethon.mir.dataflow import join_reached, solve, states_before
@@ -325,10 +324,8 @@ class Handover:
             rest = rest[1:]
         if set(rest) <= {HELD}:
             self.body.locals.append(replace(decl, kind=Kind.TEMP, name=None))
-            kept = Assign(Place(len(self.body.locals) - 1), Use(Move(Place(op.place.local), op.span)), span_in(node))
+            kept = Assign(
+                Place(len(self.body.locals) - 1), Use(Move(Place(op.place.local), op.span)), span_of_node(node)
+            )
             self.before.append(kept)
         return exchanged(node, op, Move(Place(owner, rest), op.span))
-
-
-def span_in(node: Statement | Terminator) -> Span:
-    return cast(Span, vars(node)["span"])

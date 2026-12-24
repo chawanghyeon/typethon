@@ -1,15 +1,7 @@
-from typethon.codegen.c_types import (
-    ctype,
-    drop,
-    duplicate,
-    live_entry,
-    mangle,
-    passed,
-    printable,
-    repr_item,
-    zero,
-)
-from typethon.middle.types import DictT, ListT, OptT, TupleT, Type, dict_fields, immutable, is_copy, or_none
+from typethon.codegen.c_names import ctype, mangle
+from typethon.codegen.shown import repr_item
+from typethon.codegen.values import drop, duplicate, live_entry, passed, zero
+from typethon.middle.types import DictT, ListT, OptT, TupleT, Type, dict_fields, immutable, is_copy, or_none, printable
 
 EMPTY_POPITEM = "popitem(): dictionary is empty"
 EMPTY = -1

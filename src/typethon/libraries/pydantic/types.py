@@ -3,8 +3,11 @@ from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
+from typethon.syntax.annotation_parts import generic_name, union_parts
 from typethon.syntax.arguments import with_defaults
-from typethon.syntax.astutil import called_name, generic_name, is_none, placed, source_text, union_parts
+from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.calls import called_name
+from typethon.syntax.expressions import is_none
 from typethon.syntax.walk import Transformer, walk
 
 ALIASES: dict[str, tuple[str, dict[str, int]]] = {

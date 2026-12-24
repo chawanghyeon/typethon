@@ -3,7 +3,10 @@ import ast
 from typethon.diagnostics.errors import Applicability, Edit, Fix, replaced, span_of
 from typethon.libraries.collections.forms import MODULE, CollectionsForms
 from typethon.middle.library import Library, Refusal, defined_in
-from typethon.syntax.astutil import assigned_name, called_name, placed, string_literal
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import called_name
+from typethon.syntax.expressions import string_literal
+from typethon.syntax.statements import assigned_name
 
 NAMEDTUPLE = (
     "`collections.namedtuple` is a function that makes a class from field names, and typethon needs the type of "

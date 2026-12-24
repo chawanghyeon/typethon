@@ -4,7 +4,7 @@ from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Diagnostics, Fix, error_at, import_fix
-from typethon.syntax.astutil import named
+from typethon.syntax.expressions import named
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import is_async_context_manager, is_context_manager, type_annotations
 from typethon.validate.dataclass_shape import is_field_call

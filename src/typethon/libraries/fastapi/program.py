@@ -8,10 +8,8 @@ from typethon.libraries.fastapi.lifespan import reading
 from typethon.libraries.fastapi.params import Function, Unit, cache_key, written_return
 from typethon.libraries.fastapi.tasks import Scheduled
 from typethon.libraries.fastapi.web_model import Dependency, RouteParam, RouteSpec, UrlRoute, WebApp, WebServer
-from typethon.syntax.astutil import (
-    source_text,
-    subscripts,
-)
+from typethon.syntax.annotation_parts import subscripts
+from typethon.syntax.astutil import source_text
 from typethon.validate.function_rules import GENERATOR
 
 

@@ -2,7 +2,7 @@ import ast
 import re
 from collections.abc import Callable, Iterable
 
-from typethon.codegen.c_types import c_function, ctype, drop, mangle
+from typethon.codegen.c_names import c_function, ctype, mangle
 from typethon.codegen.emit_program import generate
 from typethon.codegen.exports import (
     Crossing,
@@ -31,11 +31,13 @@ from typethon.codegen.python_functions import python_functions
 from typethon.codegen.python_values import converters, dropped, from_python, refined_header, to_python, value_of
 from typethon.codegen.raised_classes import extended, raised_class, raisers
 from typethon.codegen.special_slots import Slots, iterates, iterator_class, iterator_type
+from typethon.codegen.values import drop
 from typethon.middle.library import Libraries
 from typethon.middle.program import INIT, Class, Func, Program, field_params
 from typethon.middle.types import BoxFnT, ClassT, FnT, NewT, PythonTwin, Type, diverges, refinements, show
 from typethon.mir.body import Body
-from typethon.syntax.astutil import called_name, tree_text
+from typethon.syntax.astutil import tree_text
+from typethon.syntax.calls import called_name
 from typethon.syntax.walk import Transformer, copied
 
 DESCRIBING = ("dataclass", "field", "Callable", "Literal", "NewType", "NoReturn")

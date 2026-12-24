@@ -1,7 +1,8 @@
 from dataclasses import dataclass
 
-from typethon.codegen.c_types import ctype, mangle, zero
+from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.intrinsics import c_string
+from typethon.codegen.values import zero
 from typethon.libraries.fastapi.web_model import ParamKind, Read
 from typethon.libraries.json.codec import read_into
 from typethon.libraries.json.crossing import ModelField, crossing

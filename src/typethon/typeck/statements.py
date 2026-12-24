@@ -5,7 +5,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.middle.program import INIT, Collect, NestedDef, Steps
 from typethon.middle.types import STR, Mode
-from typethon.syntax.astutil import assigned_names
+from typethon.syntax.statements import assigned_names
 from typethon.typeck.annotations import resolve
 from typethon.typeck.assignments import assign_value
 from typethon.typeck.blocks import after_loop, check_loop, narrow_stored, narrowed_block

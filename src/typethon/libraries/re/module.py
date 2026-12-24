@@ -17,18 +17,12 @@ from typethon.libraries.re.prelude import LAST, findall_source
 from typethon.libraries.re.regex_compile import compile_template
 from typethon.libraries.re.run_time import RunTime, owned_iterator, plain_functions
 from typethon.middle.natives import built
-from typethon.syntax.astutil import (
-    after_imports,
-    anchor_of,
-    called,
-    constant_list,
-    own_nodes,
-    placed,
-    replaced_in,
-    takes_slice,
-)
+from typethon.syntax.astutil import anchor_of, placed
+from typethon.syntax.expressions import takes_slice
 from typethon.syntax.import_forms import unfold_imports, whole_names
-from typethon.syntax.walk import walk
+from typethon.syntax.new_nodes import called, constant_list
+from typethon.syntax.statements import after_imports, replaced_in
+from typethon.syntax.walk import own_nodes, walk
 from typethon.validate.class_shape import constant
 
 CLASSES = {"Pattern": "RePattern", "Match": "ReMatch", "error": "ReError", "PatternError": "ReError"}

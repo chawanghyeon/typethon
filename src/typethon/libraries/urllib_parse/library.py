@@ -1,7 +1,7 @@
 import ast
 
 from typethon.middle.library import Library, defined_in
-from typethon.syntax.astutil import is_false
+from typethon.syntax.expressions import is_false
 
 MODULE = "urllib.parse"
 

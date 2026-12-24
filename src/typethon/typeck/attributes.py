@@ -25,7 +25,8 @@ from typethon.middle.types import (
     shared_items,
     show,
 )
-from typethon.syntax.astutil import called_method, int_literal, takes_slice
+from typethon.syntax.expressions import int_literal, takes_slice
+from typethon.syntax.new_nodes import called_method
 from typethon.typeck.arguments import rewritten_call
 from typethon.typeck.distinct import distinct_attribute, distinct_of
 from typethon.typeck.enum_calls import enum_property

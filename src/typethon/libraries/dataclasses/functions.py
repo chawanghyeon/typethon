@@ -3,18 +3,13 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at
 from typethon.libraries.dataclasses.asdict import HIDDEN, from_dataclasses
-from typethon.syntax.astutil import (
-    after_imports,
-    anchor_of,
-    classes_by_name,
-    is_none,
-    named,
-    source_at,
-    tree_text,
-    union_parts,
-    visit_arguments,
-)
+from typethon.syntax.annotation_parts import union_parts
+from typethon.syntax.astutil import anchor_of, source_at, tree_text
+from typethon.syntax.calls import visit_arguments
+from typethon.syntax.declarations import classes_by_name
+from typethon.syntax.expressions import is_none, named
 from typethon.syntax.imports import drop_imports
+from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import Transformer
 
 FUNCTIONS = ("replace", "astuple", "fields", "is_dataclass")

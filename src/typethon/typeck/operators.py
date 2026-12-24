@@ -38,7 +38,9 @@ from typethon.middle.types import (
     show,
     wrapped_by,
 )
-from typethon.syntax.astutil import empty_set, is_none, placed, source_text, stands_for, write_as
+from typethon.syntax.astutil import placed, source_text, stands_for, write_as
+from typethon.syntax.calls import empty_set
+from typethon.syntax.expressions import is_none
 from typethon.typeck.annotations import signed_literal
 from typethon.typeck.any_values import type_test
 from typethon.typeck.conditions import unnarrowed

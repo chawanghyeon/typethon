@@ -4,7 +4,9 @@ from collections.abc import Container
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.libraries.pydantic.fields import DATACLASS_MODEL
-from typethon.syntax.astutil import named, placed, read_names, tree_text
+from typethon.syntax.astutil import placed, tree_text
+from typethon.syntax.expressions import named
+from typethon.syntax.names import read_names
 from typethon.syntax.walk import Transformer, walk
 
 DATACLASSES = "pydantic.dataclasses"

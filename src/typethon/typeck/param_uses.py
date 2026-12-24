@@ -4,21 +4,13 @@ from typethon.diagnostics.errors import Fix, help_only, span_of
 from typethon.middle.contracts import nameable, type_advice
 from typethon.middle.program import FIELD_LOCAL, INIT, Func, ParamKind
 from typethon.middle.types import NONE, PRIMS, STR, EnumT, RefinedT, TupleT, Type
-from typethon.syntax.astutil import (
-    access_path,
-    assigned_target,
-    assigned_value,
-    dotted_name,
-    every_arg,
-    free_name,
-    is_not,
-    named,
-    parents_in,
-    tree_text,
-)
+from typethon.syntax.astutil import tree_text
+from typethon.syntax.expressions import access_path, dotted_name, is_not, named
+from typethon.syntax.names import free_name
 from typethon.syntax.rebinding import outside_texts, start
-from typethon.syntax.scopes import bound_names, names_module
-from typethon.syntax.walk import walk
+from typethon.syntax.scopes import bound_names, names_module, own_parameters
+from typethon.syntax.statements import assigned_target, assigned_value
+from typethon.syntax.walk import parents_in, walk
 from typethon.typeck.lineage import PENDING, method_named
 from typethon.typeck.state import FnCtxt
 
@@ -41,7 +33,7 @@ def literal_type(cx: FnCtxt, value: ast.expr | None) -> Type | None:
 
 
 def receiver_of(func: Func) -> str:
-    first = every_arg(func.node)[:1]
+    first = own_parameters(func.node.args)[:1]
     return first[0].arg if first and func.receiver else ""
 
 
@@ -141,7 +133,7 @@ def first_operation(cx: FnCtxt, arg: ast.arg) -> str:
     span, source = span_of(arg), cx.errors.text_at(arg)
     functions = [n for n in walk(ast.parse(source)) if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)]
     place = (span.line, span.col)
-    function = next((f for f in functions if any(start(a) == place for a in every_arg(f))), None)
+    function = next((f for f in functions if any(start(a) == place for a in own_parameters(f.args))), None)
     if function is None:
         return ""
     parents = parents_in(function)

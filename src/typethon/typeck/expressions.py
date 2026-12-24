@@ -43,7 +43,8 @@ from typethon.middle.types import (
     wrapped_by,
     zero_is_false,
 )
-from typethon.syntax.astutil import called_name, empty_set, source_text
+from typethon.syntax.astutil import source_text
+from typethon.syntax.calls import called_name, empty_set
 from typethon.typeck.annotations import PINNED
 from typethon.typeck.any_conversions import any_conversion, json_conversion, json_hint, mixed_display
 from typethon.typeck.any_copies import note_shown, note_taken

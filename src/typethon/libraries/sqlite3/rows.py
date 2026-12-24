@@ -1,4 +1,5 @@
-from typethon.codegen.c_types import ctype, live_entry, mangle, passed, variants
+from typethon.codegen.c_names import ctype, mangle
+from typethon.codegen.values import live_entry, passed, variants
 from typethon.libraries.sqlite3.prelude import SQLITE
 from typethon.middle.library import CText, DerivedCall, ErrorNumber
 from typethon.middle.types import (

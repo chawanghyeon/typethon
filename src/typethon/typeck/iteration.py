@@ -23,16 +23,10 @@ from typethon.middle.types import (
     repeated_item,
     show,
 )
-from typethon.syntax.astutil import (
-    as_list,
-    calls_builtin,
-    loaded,
-    method_call,
-    placed,
-    source_text,
-    store_name,
-)
+from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.calls import calls_builtin, method_call
 from typethon.syntax.comprehensions import items_written
+from typethon.syntax.new_nodes import as_list, loaded, store_name
 from typethon.typeck.annotations import given_none
 from typethon.typeck.library_objects import held_by_library, held_items
 from typethon.typeck.lineage import method_named

@@ -2,7 +2,10 @@ import ast
 
 from typethon.middle.program import DictView, Func
 from typethon.middle.types import ClassT, IterT, ListT
-from typethon.syntax.astutil import is_place, method_call, named, part_of, yielded
+from typethon.syntax.calls import method_call
+from typethon.syntax.expressions import is_place, named
+from typethon.syntax.new_nodes import part_of
+from typethon.syntax.statements import yielded
 from typethon.typeck.narrowing import path_key
 from typethon.typeck.places import variable_place
 from typethon.typeck.state import FnCtxt

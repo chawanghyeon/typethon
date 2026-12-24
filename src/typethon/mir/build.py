@@ -54,7 +54,9 @@ from typethon.mir.build_places import address, borrow, branches, condition, oper
 from typethon.mir.build_raises import stmt_Raise, stmt_Try
 from typethon.mir.build_scopes import build_block, end_statement, leave_scopes, released
 from typethon.mir.build_state import BodyBuilder, Entries
-from typethon.syntax.astutil import own_nodes, source_text, true_constant
+from typethon.syntax.astutil import source_text
+from typethon.syntax.expressions import true_constant
+from typethon.syntax.walk import own_nodes
 
 CHANGEABLE = (Kind.LOOP, Kind.BORROW, Kind.GLOBAL)
 

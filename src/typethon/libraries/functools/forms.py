@@ -5,15 +5,10 @@ from typethon.diagnostics.errors import error_at
 from typethon.middle.library import Forms, Rewriting
 from typethon.middle.natives import MADE, built
 from typethon.middle.program import public
-from typethon.syntax.astutil import (
-    is_literal,
-    lambda_of,
-    literal_type_name,
-    named,
-    only_positional,
-    relocated,
-    tree_text,
-)
+from typethon.syntax.arguments import only_positional
+from typethon.syntax.astutil import relocated, tree_text
+from typethon.syntax.expressions import is_literal, literal_type_name, named
+from typethon.syntax.new_nodes import lambda_of
 from typethon.syntax.walk import copied, walk
 
 MODULE = "functools"

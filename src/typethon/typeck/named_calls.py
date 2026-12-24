@@ -1,0 +1,107 @@
+import ast
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import error_at, help_only
+from typethon.middle.library import MAKE, QUALIFIER
+from typethon.middle.program import Func, Intrinsic, Param
+from typethon.middle.types import PRIMS, EnumT, Mode, NewT, Type
+from typethon.syntax.new_nodes import loaded
+from typethon.typeck.annotations import named_type, record_type
+from typethon.typeck.arguments import (
+    bind_arguments,
+    bind_call,
+    called_result,
+    no_keywords,
+    passed_mode,
+    typed_arguments,
+)
+from typethon.typeck.assignments import copy_borrowed
+from typethon.typeck.exception_values import new_exception
+from typethon.typeck.generics import call_generic
+from typethon.typeck.inferred_params import learn_arguments
+from typethon.typeck.narrowing import kill_paths, path_key
+from typethon.typeck.native_calls import prepare_arguments
+from typethon.typeck.state import FnCtxt
+from typethon.typeck.variables import names_exception
+from typethon.typeck.variants import variant
+
+
+def qualified_name(callee: Func) -> str:
+    name = callee.node.name
+    return f"{callee.owner}.{name}" if callee.owner else name
+
+
+def named_value(cx: FnCtxt, e: ast.Call, name: str) -> Type:
+    if names_exception(cx, name):
+        return new_exception(cx, e, name)
+    if name in cx.new_types and cx.libraries.distinct_named(name) is not None:
+        return distinct_new(cx, e, name)
+    t = EnumT(name) if name in cx.enums else named_type(cx, name)
+    assert isinstance(t, EnumT | NewT)
+    if name in cx.enums and cx.enums[name].data:
+        raise error_at(
+            e,
+            Code.INVALID_CALL,
+            f"`{name}` has tuple, float or `__init__` values, so a member is looked up by name",
+            help_only(f'write `{name}["NAME"]`'),
+        )
+    no_keywords(e)
+    typed_arguments(
+        cx, e, [(cx.enums[name].value_type() if isinstance(t, EnumT) else PRIMS[t.name], Mode.READ)], f"`{name}`"
+    )
+    cx.calls[e] = t if isinstance(t, EnumT) else Intrinsic(t.name)
+    return t
+
+
+def call_named(cx: FnCtxt, e: ast.Call, name: str) -> Type:
+    callee = cx.funcs.get(name) or (None if e in cx.assembled else cx.funcs.get(f"{name}.__init__"))
+    if e in cx.only_read and (callee is None or callee.name == f"{name}.__init__"):
+        copy_borrowed(cx, e, callee)
+    if callee is not None:
+        callee = variant(cx, e, callee)
+        return invoke(cx, e, callee, callee.params, f"`{name}`")
+    return construct(cx, e, name)
+
+
+def construct(cx: FnCtxt, e: ast.Call, name: str) -> Type:
+    if name in cx.record_nodes:
+        t = record_type(cx, name)
+        bind_arguments(cx, e, list(zip(t.names, cx.record_defaults[name], strict=True)), f"`{name}`")
+        typed_arguments(cx, e, [(ft, Mode.OWN) for ft in t.elems], f"`{name}`")
+        cx.calls[e] = t
+        return t
+    if e in cx.assembled:
+        kill_paths(cx, {path_key(cx, a) for a in e.args}, set())
+        fields = cx.classes[name].fields
+        for field, a in zip(cx.constructed[name], e.args, strict=True):
+            fields.setdefault(field, cx.enter.expr(cx, a, None, Mode.OWN))
+    else:
+        cls = cx.classes[name]
+        bind_arguments(cx, e, [(field, cls.defaults.get(field)) for field in cls.fields], f"`{name}`")
+        typed_arguments(cx, e, [(t, Mode.OWN) for t in cls.fields.values()], f"`{name}`")
+    return new_object(cx, e, name)
+
+
+def new_object(cx: FnCtxt, e: ast.Call, name: str) -> Type:
+    made = cx.libraries.object_type(name)
+    cx.calls[e] = made
+    return made
+
+
+def invoke(cx: FnCtxt, e: ast.Call, callee: Func, params: list[Param], what: str) -> Type:
+    prepare_arguments(cx, e, callee)
+    if callee.patterns and callee.template is None:
+        return call_generic(cx, e, callee, params)
+    bind_call(cx, e, params, what, qualified_name(callee))
+    given = cx.arguments.get(e, e.args)
+    learn_arguments(cx, callee, params, given)
+    for a, p in zip(given, params, strict=False):
+        passed_mode(cx, a, p)
+    typed_arguments(cx, e, [(p.type, p.mode) for p in params], what)
+    return called_result(cx, e, callee)
+
+
+def distinct_new(cx: FnCtxt, e: ast.Call, name: str) -> Type:
+    callee = cx.funcs[f"{name}{QUALIFIER}{MAKE}"]
+    e.func = loaded(callee.name, e.func)
+    return call_named(cx, e, callee.name)

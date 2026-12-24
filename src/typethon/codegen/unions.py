@@ -1,6 +1,9 @@
 from collections.abc import Callable
 
-from typethon.codegen.c_types import ctype, duplicate, mangle, passed, variants, zero
+from typethon.codegen.c_names import ctype, mangle
+from typethon.codegen.keys import key_functions
+from typethon.codegen.shown import repr_item, str_item
+from typethon.codegen.values import drop, duplicate, owner_functions, passed, variants, zero
 from typethon.middle.library import CText, DerivedCall
 from typethon.middle.types import (
     BOOL,
@@ -13,8 +16,31 @@ from typethon.middle.types import (
     OpaqueT,
     Type,
     UnionT,
+    hashable,
+    is_copy,
     present,
+    printable,
 )
+
+
+def union_functions(t: UnionT) -> list[str]:
+    m, ct = mangle(t), ctype(t)
+    owned = [i for i, e in enumerate(t.members) if not is_copy(e)]
+    defs: list[str] = []
+    if owned:
+        drops = variants(t, lambda e, name: drop(e, f"&p->{name}"), "p->tag", owned)
+        copies = variants(t, lambda e, name: f"r.{name} = tt_copy_{mangle(e)}(&p->{name});", "p->tag", owned)
+        defs += owner_functions(t, drops, copies)
+    if printable(t):
+        defs += [
+            f"static void tt_{name}_{m}({ct} *p) {{ {each_variant(t, item)} }}"
+            for name, item in (("print", str_item), ("repr", repr_item))
+        ]
+    return defs + (key_functions(t) if hashable(t) else [])
+
+
+def each_variant(t: UnionT, item: Callable[[Type, str], str]) -> str:
+    return variants(t, lambda e, name: item(e, f"&p->{name}"), "p->tag")
 
 
 def raised_change(t: Type) -> str:

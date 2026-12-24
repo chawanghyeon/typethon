@@ -5,18 +5,11 @@ from dataclasses import dataclass, field
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at
 from typethon.middle.program import INIT, Bindings
-from typethon.syntax.astutil import (
-    assigned_targets,
-    assigned_value,
-    is_store,
-    names_within,
-    order_of,
-    parents_in,
-    placed,
-    read_names,
-)
+from typethon.syntax.astutil import order_of, placed
+from typethon.syntax.names import is_store, names_within, read_names
 from typethon.syntax.scopes import SLOT, Comprehension, bound_in, bound_names, own_parameters
-from typethon.syntax.walk import Transformer, children, copied, walk
+from typethon.syntax.statements import assigned_targets, assigned_value
+from typethon.syntax.walk import Transformer, children, copied, parents_in, walk
 from typethon.validate.class_shape import Constant, constant
 from typethon.validate.function_rules import declared_global
 from typethon.validate.syntax import collected

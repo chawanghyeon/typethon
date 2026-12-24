@@ -4,7 +4,8 @@ import signal
 from typethon.diagnostics.errors import Diagnostics
 from typethon.middle.natives import native_table
 from typethon.middle.types import BOOL, INT, NONE
-from typethon.syntax.astutil import called, imports_from, loaded, placed, sole_arg, visit_arguments
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import sole_arg, visit_arguments
 from typethon.syntax.import_forms import (
     imports_module,
     local_name,
@@ -13,6 +14,8 @@ from typethon.syntax.import_forms import (
     taken_aliases,
     unfold_imports,
 )
+from typethon.syntax.imports import loads_from
+from typethon.syntax.new_nodes import called, loaded
 from typethon.syntax.walk import Transformer
 
 MODULE = "signal"
@@ -31,7 +34,7 @@ HANDLER_ADVICE = (
 
 
 def frame_names(tree: ast.Module) -> set[str]:
-    aliases = [a for s in tree.body if imports_from(s, "types") for a in s.names]
+    aliases = [a for s in tree.body if loads_from(s, ("types",)) for a in s.names]
     return {local_name(a) for a in aliases if a.name == "FrameType"}
 
 
@@ -91,7 +94,7 @@ class SignalForms(Transformer):
 def lower_signals(tree: ast.Module, errors: Diagnostics) -> None:
     if not imports_module(tree, MODULE):
         return
-    unfold_imports(tree, MODULE, {a.name for s in tree.body if imports_from(s, MODULE) for a in s.names}, errors)
+    unfold_imports(tree, MODULE, {a.name for s in tree.body if loads_from(s, (MODULE,)) for a in s.names}, errors)
     SignalForms(errors, frame_names(tree)).visit(tree)
     errors.settle(tree)
     for stmt in tree.body:

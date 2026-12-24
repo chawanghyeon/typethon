@@ -2,6 +2,8 @@ import ast
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import replace
 
+from typethon.expand.library_definitions import own_copy
+from typethon.expand.library_uses import expression
 from typethon.libraries.collections.factories import (
     BUILTIN_HEADS,
     CLONE,
@@ -19,19 +21,13 @@ from typethon.libraries.collections.factories import (
     value_type,
 )
 from typethon.middle.library import Forms, Key, Rewriting, Template
-from typethon.stdlib.library import expression, own_copy
-from typethon.syntax.astutil import (
-    called,
-    classes_by_name,
-    definition_names,
-    loaded,
-    named,
-    names_within,
-    placed,
-    sole_argument,
-    tuple_of,
-)
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import sole_argument
 from typethon.syntax.comprehensions import items_written
+from typethon.syntax.declarations import classes_by_name, definition_names
+from typethon.syntax.expressions import named
+from typethon.syntax.names import names_within
+from typethon.syntax.new_nodes import called, loaded, tuple_of
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.builtin_names import BUILTINS
 

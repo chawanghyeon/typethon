@@ -8,24 +8,16 @@ from typethon.libraries.argparse.collect import CONSUMERS, FORMATTERS, Collected
 from typethon.libraries.argparse.source import Generated, generate
 from typethon.middle.natives import built
 from typethon.syntax.arguments import with_defaults
-from typethon.syntax.astutil import (
-    after_imports,
-    anchor_of,
-    called,
-    called_name,
-    definition_names,
-    imports_by_name,
-    imports_whole,
-    loaded,
-    module_import,
-    name_import,
-    placed,
-    read_names,
-    string_literal,
-    visited,
-)
+from typethon.syntax.astutil import anchor_of, placed
+from typethon.syntax.calls import called_name
+from typethon.syntax.declarations import definition_names
+from typethon.syntax.expressions import string_literal, visited
 from typethon.syntax.import_forms import imports_module, reads_module, unfold_imports
+from typethon.syntax.imports import imports_by_name, imports_whole
+from typethon.syntax.names import read_names
+from typethon.syntax.new_nodes import called, loaded, module_import, name_import
 from typethon.syntax.scopes import bound_in, parameter_names
+from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import Transformer, visit_items, walk
 
 MEMBERS = ("ArgumentParser", "ArgumentTypeError", "Namespace", "BooleanOptionalAction", "SUPPRESS", "OPTIONAL")

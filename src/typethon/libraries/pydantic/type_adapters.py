@@ -5,7 +5,10 @@ from dataclasses import dataclass, field
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at
 from typethon.libraries.pydantic.source import DUMP_FLAGS, PYTHON_FLAG, dump_mode, statements
-from typethon.syntax.astutil import called_name, loaded, named, placed, recalled, sole_argument, tree_text
+from typethon.syntax.astutil import placed, tree_text
+from typethon.syntax.calls import called_name, sole_argument
+from typethon.syntax.expressions import named
+from typethon.syntax.new_nodes import loaded, recalled
 from typethon.syntax.walk import Transformer, walk
 from typethon.validate.class_shape import constant
 

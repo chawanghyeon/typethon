@@ -8,8 +8,11 @@ from typethon.diagnostics.errors import (
     error_in,
     help_only,
 )
-from typethon.syntax.astutil import every_arg, named, names_of, own_nodes, placed, read_as
-from typethon.syntax.walk import Transformer, walk
+from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import named
+from typethon.syntax.names import names_of, read_as
+from typethon.syntax.scopes import own_parameters
+from typethon.syntax.walk import Transformer, own_nodes, walk
 from typethon.validate.class_shape import CONTEXT_METHODS, methods_of
 from typethon.validate.generator_types import yields
 from typethon.validate.module import Module
@@ -106,7 +109,7 @@ def global_problem(func: ast.FunctionDef, name: str, at: ast.Global, module: Mod
     assigned = assigned_directly(own_nodes(func))
     problems = [
         (name not in module.values, f"`{name}` is not a module value: assign it at the top level, as `{name} = ...`"),
-        (name in {a.arg for a in every_arg(func)}, f"`{name}` is a parameter and also `global`"),
+        (name in {a.arg for a in own_parameters(func.args)}, f"`{name}` is a parameter and also `global`"),
         (
             not all(plain_change(u, assigned) for u in uses),
             f"a `global` name changes only by `{name} = value` or `{name} += value`",

@@ -7,18 +7,12 @@ from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
-from typethon.syntax.astutil import (
-    assigned_name,
-    dotted_name,
-    functions_by_name,
-    is_number,
-    named,
-    own_statements,
-    placed,
-    string_literal,
-)
+from typethon.syntax.astutil import placed
 from typethon.syntax.contracts import mode_of
+from typethon.syntax.declarations import functions_by_name
+from typethon.syntax.expressions import dotted_name, is_number, named, string_literal
 from typethon.syntax.import_forms import reads_member
+from typethon.syntax.statements import assigned_name, own_statements
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import constant, members
 

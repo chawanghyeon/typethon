@@ -6,19 +6,14 @@ from typethon.diagnostics.errors import error_at, help_only, span_of
 from typethon.lowering.dataclass_init import POST_INIT, post_init
 from typethon.lowering.lowered import Lowered, Untyped
 from typethon.middle.program import FIELD_LOCAL, UNFINISHED, field_local
-from typethon.syntax.astutil import (
-    annotated_assign,
-    called_name,
-    field_name,
-    loaded,
-    named,
-    parents_in,
-    placed,
-    sole_argument,
-    stored_attributes,
-)
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import called_name, sole_argument
+from typethon.syntax.declarations import field_name
+from typethon.syntax.expressions import named
+from typethon.syntax.names import stored_attributes
+from typethon.syntax.new_nodes import annotated_assign, loaded
 from typethon.syntax.substitution import renamed
-from typethon.syntax.walk import Transformer, copied, walk
+from typethon.syntax.walk import Transformer, copied, parents_in, walk
 from typethon.validate.class_shape import INIT_RETURNS, is_field, members
 
 

@@ -1,6 +1,8 @@
 import ast
 
-from typethon.syntax.astutil import assigned_call, assigned_names, named, read_names
+from typethon.syntax.expressions import named
+from typethon.syntax.names import read_names
+from typethon.syntax.statements import assigned_call, assigned_names
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 TEST_MODULES = ("fastapi.testclient", "starlette.testclient")

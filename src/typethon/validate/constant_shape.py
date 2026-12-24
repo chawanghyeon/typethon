@@ -6,16 +6,11 @@ from typing import TypeGuard
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.program import Enumeration
-from typethon.syntax.astutil import (
-    calls_builtin,
-    display_items,
-    field_name,
-    free_name,
-    is_none,
-    named,
-    order_of,
-    source_text,
-)
+from typethon.syntax.astutil import order_of, source_text
+from typethon.syntax.calls import calls_builtin
+from typethon.syntax.declarations import field_name
+from typethon.syntax.expressions import display_items, is_none, named
+from typethon.syntax.names import free_name
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import Constant, attributes_of, is_field, methods_of
 from typethon.validate.module import Module

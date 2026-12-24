@@ -9,7 +9,7 @@ from typethon.middle.library import Library
 PACKAGE = Path(__file__).parents[2] / "src" / "typethon"
 FOLDERS = PACKAGE / "libraries"
 CORE = (
-    *("typeck", "stdlib", "codegen", "lowering", "mir", "resolve"),
+    *("typeck", "codegen", "lowering", "mir", "resolve"),
     *("expand", "validate", "middle", "syntax", "diagnostics"),
 )
 C_PREFIX = re.compile(r"\btt_[a-z0-9]+_")

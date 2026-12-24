@@ -36,20 +36,13 @@ from typethon.libraries.pydantic.fields import (
 from typethon.libraries.re.regex_compile import Regex, compile_regex
 from typethon.middle.natives import Native, indented, renamed
 from typethon.middle.types import BOOL, INT, STR
-from typethon.syntax.annotation_parts import immutable, parameter_type
-from typethon.syntax.astutil import (
-    called,
-    called_method,
-    empty_set,
-    generic_name,
-    is_docstring,
-    placed,
-    relocated,
-    subscripts,
-    tree_text,
-)
+from typethon.syntax.annotation_parts import generic_name, immutable, parameter_type, subscripts
+from typethon.syntax.astutil import placed, relocated, tree_text
+from typethon.syntax.calls import empty_set
 from typethon.syntax.contracts import OWN, mode_of
+from typethon.syntax.new_nodes import called, called_method
 from typethon.syntax.scopes import hide_locals
+from typethon.syntax.statements import is_docstring
 from typethon.syntax.walk import copied, walk
 
 HELPER_ERROR = """

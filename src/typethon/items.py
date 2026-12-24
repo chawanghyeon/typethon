@@ -4,20 +4,14 @@ from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import FILE_START, Diagnostic, Diagnostics, Span, StartOver
-from typethon.syntax.astutil import (
-    assigned_value,
-    called_name,
-    defines,
-    identifiers,
-    is_shared,
-    method_call,
-    plain_names,
-    read_names,
-    stored_places,
-    string_literal,
-)
+from typethon.syntax.astutil import is_shared
+from typethon.syntax.calls import called_name, method_call
+from typethon.syntax.declarations import defines
+from typethon.syntax.expressions import string_literal
 from typethon.syntax.imports import imported_by
+from typethon.syntax.names import identifiers, plain_names, read_names
 from typethon.syntax.scopes import bound_names
+from typethon.syntax.statements import assigned_value, stored_places
 from typethon.syntax.walk import walk
 from typethon.validate.annotation_names import annotations
 from typethon.validate.entry_guard import is_main_guard

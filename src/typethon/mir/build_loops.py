@@ -32,7 +32,8 @@ from typethon.mir.build_checks import check_count, length_of_place, list_parts, 
 from typethon.mir.build_places import condition, into, standing, value_of, var_place, variable
 from typethon.mir.build_scopes import build_block, end_statement, leave_scopes, released
 from typethon.mir.build_state import BodyBuilder, Loop, moved
-from typethon.syntax.astutil import endless, method_call
+from typethon.syntax.calls import method_call
+from typethon.syntax.flow import endless
 
 R = TypeVar("R")
 

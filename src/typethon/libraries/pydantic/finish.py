@@ -45,7 +45,9 @@ from typethon.libraries.pydantic.source import FILL_FIELD, FILL_GIVEN, effective
 from typethon.middle.program import FnDef, Func, Program
 from typethon.middle.types import ClassT, DynT, OptT, Type, UnionT, immutable
 from typethon.syntax.annotation_parts import parametrized, written_members
-from typethon.syntax.astutil import has_keyword, stands_for, stored_attributes
+from typethon.syntax.astutil import stands_for
+from typethon.syntax.calls import has_keyword
+from typethon.syntax.names import stored_attributes
 from typethon.syntax.walk import walk
 
 CHANGED_COPY = "build a changed copy with `model_copy(update={...})`"

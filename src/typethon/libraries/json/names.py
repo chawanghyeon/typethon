@@ -1,7 +1,7 @@
 import zlib
 from collections.abc import Iterable
 
-from typethon.codegen.c_types import ctype, mangle
+from typethon.codegen.c_names import ctype, mangle
 from typethon.libraries.json.crossing import Constraints
 from typethon.middle.types import (
     DictT,

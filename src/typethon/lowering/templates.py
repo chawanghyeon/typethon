@@ -7,16 +7,10 @@ from dataclasses import dataclass
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.format_spec import given_field
-from typethon.syntax.astutil import (
-    called,
-    int_literal,
-    keyword_values,
-    loaded,
-    placed,
-    sole_argument,
-    starred,
-    string_literal,
-)
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import keyword_values, sole_argument, starred
+from typethon.syntax.expressions import int_literal, string_literal
+from typethon.syntax.new_nodes import called, loaded
 from typethon.syntax.walk import Transformer, copied
 
 FIELD_PATH = re.compile(r"\.([^.\[]+)|\[([^\]]+)\]")

@@ -1,4 +1,7 @@
-from typethon.codegen.c_types import c_function, c_name, declared_type, shown_functions, user_equality
+from typethon.codegen.c_names import c_function, c_name
+from typethon.codegen.comparisons import user_equality
+from typethon.codegen.shown import shown_functions
+from typethon.codegen.values import declared_type
 from typethon.middle.program import Func, Program
 from typethon.middle.special import method_of
 from typethon.middle.types import NONE, DynT

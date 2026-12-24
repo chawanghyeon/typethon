@@ -1,7 +1,8 @@
 import ast
 
 from typethon.middle.natives import HIDDEN, PREFIX
-from typethon.syntax.astutil import loaded, placed
+from typethon.syntax.astutil import placed
+from typethon.syntax.new_nodes import loaded
 
 V = "ttw__"
 

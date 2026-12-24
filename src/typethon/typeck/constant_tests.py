@@ -1,10 +1,12 @@
 import ast
 
 from typethon.diagnostics.errors import Applicability, Edit, Fix, help_only, replaced
-from typethon.syntax.astutil import IMPURE, calls_builtin, is_not, parents_in, source_text, stands_for
+from typethon.syntax.astutil import source_text, stands_for
 from typethon.syntax.branches import removed, settled
+from typethon.syntax.calls import calls_builtin
+from typethon.syntax.expressions import IMPURE, is_not
 from typethon.syntax.rebinding import is_written
-from typethon.syntax.walk import walk
+from typethon.syntax.walk import parents_in, walk
 from typethon.typeck.state import FnCtxt
 
 LOOSE = (ast.BoolOp, ast.IfExp, ast.Lambda, ast.NamedExpr)

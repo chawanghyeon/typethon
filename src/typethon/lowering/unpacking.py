@@ -8,23 +8,12 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.natives import COUNTED
 from typethon.middle.program import Taken, Taking, taken_from
 from typethon.middle.special import BINARY, COMPARING, REFLECTED, UNARY
-from typethon.syntax.astutil import (
-    assigned,
-    bool_literal,
-    called,
-    calls_builtin,
-    free_attribute,
-    impure,
-    indexed,
-    loaded,
-    named,
-    placed,
-    read_names,
-    starred,
-    store_name,
-    without_names,
-)
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import calls_builtin, starred
 from typethon.syntax.comprehensions import stored_pair
+from typethon.syntax.expressions import bool_literal, impure, named
+from typethon.syntax.names import free_attribute, read_names, without_names
+from typethon.syntax.new_nodes import assigning, called, indexed, loaded, store_name
 from typethon.syntax.scopes import Comprehension
 from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import Transformer, copied, walk
@@ -131,7 +120,7 @@ class StarRewriter(ItemRewriter):
         steps: list[ast.stmt] = []
         if stored_names(target, self.reads.getters) & read_names(value) or not self.reads.repeatable(value):
             temp = f"$u{self.fresh()}"
-            steps.append(assigned(temp, value, node))
+            steps.append(assigning(temp, value, node))
             value = loaded(temp, node)
         after = len(target.elts) - at - 1
         if at or after:

@@ -7,7 +7,9 @@ from typethon.lowering.templates import field_of, joined, piece
 from typethon.middle.natives import PREFIX, Native, Natives
 from typethon.middle.types import BOOL, FLOAT, INT, STR
 from typethon.syntax.arguments import second_of_two
-from typethon.syntax.astutil import called, called_on, named, starred, string_literal
+from typethon.syntax.calls import called_on, starred
+from typethon.syntax.expressions import named, string_literal
+from typethon.syntax.new_nodes import called
 from typethon.syntax.walk import Transformer
 
 KEY_OPERATORS = (ast.BitAnd, ast.BitOr, ast.Sub, ast.BitXor)

@@ -5,7 +5,7 @@ from typethon.diagnostics.errors import Diagnostics, Fix, error_at, help_only
 from typethon.libraries.sqlite3.prelude import CONNECT, CONNECTION, CURSOR, ERRORS, IMPORTS, NAMES, PRELUDE, SCOPE
 from typethon.middle.natives import built
 from typethon.syntax.annotation_parts import last_name
-from typethon.syntax.astutil import after_imports, assigned_target, assigning, called, imports_from, loaded, placed
+from typethon.syntax.astutil import placed
 from typethon.syntax.import_forms import (
     defined_names,
     defining_statement,
@@ -13,6 +13,9 @@ from typethon.syntax.import_forms import (
     reads_module,
     unfold_imports,
 )
+from typethon.syntax.imports import loads_from
+from typethon.syntax.new_nodes import assigning, called, loaded
+from typethon.syntax.statements import after_imports, assigned_target
 from typethon.syntax.walk import Transformer, walk
 
 MODULE = "sqlite3"
@@ -120,7 +123,7 @@ def without_sqlite(tree: ast.Module) -> None:
         if isinstance(node, ast.Import):
             node.names = [a for a in node.names if a.name != MODULE]
         emptied = isinstance(node, ast.Import) and not node.names
-        if not emptied and not imports_from(node, MODULE):
+        if not emptied and not loads_from(node, (MODULE,)):
             kept.append(node)
     tree.body = kept
 

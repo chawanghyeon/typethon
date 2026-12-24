@@ -192,7 +192,8 @@ class Liveness:
             assigned = frozenset(local for node in block.statements if (local := defined(node)) is not None)
             found = self.known[id(block)] = (used, assigned)
         used, assigned = found
-        return used | (state - assigned)
+        after = used | (state - assigned)
+        return state if after == state else after
 
     def transfer(self, state: frozenset[Local], node: Statement | Terminator) -> frozenset[Local]:
         local = defined(node)
@@ -202,7 +203,7 @@ class Liveness:
             return state | self.returned
         if isinstance(node, Drop) and node.place.local in self.closing:
             state = state | {node.place.local}
-        return state if node.uses <= state else state | (node.uses & self.tracked)
+        return state if state.issuperset(node.uses) else state | self.tracked.intersection(node.uses)
 
     def unwind(self, state: frozenset[Local], node: Terminator, cleanup: BlockId) -> frozenset[Local]:
         return self.transfer(state, node)

@@ -3,18 +3,12 @@ from collections.abc import Callable
 
 from typethon.diagnostics.errors import WALKING
 from typethon.syntax.annotation_parts import last_name, unannotated
-from typethon.syntax.astutil import (
-    access_path,
-    assigned_target,
-    assigning,
-    called_method,
-    is_docstring,
-    loaded,
-    named,
-    names_of,
-)
 from typethon.syntax.contracts import OWN, mode_of, written_contract
+from typethon.syntax.expressions import access_path, named
+from typethon.syntax.names import names_of
+from typethon.syntax.new_nodes import assigning, called_method, loaded
 from typethon.syntax.scopes import names_module
+from typethon.syntax.statements import assigned_target, is_docstring
 from typethon.syntax.walk import walk
 
 RECEIVERS = ("self", "cls")

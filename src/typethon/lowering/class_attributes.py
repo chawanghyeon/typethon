@@ -6,7 +6,10 @@ from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, hel
 from typethon.lowering.inherit import built_fields
 from typethon.resolve.consteval import fold
 from typethon.resolve.resolve import defined_before, inline_value, resolve_constants
-from typethon.syntax.astutil import field_name, loaded, named, placed, whole, with_return
+from typethon.syntax.astutil import placed
+from typethon.syntax.declarations import field_name
+from typethon.syntax.expressions import named
+from typethon.syntax.new_nodes import loaded, whole, with_return
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import attributes_of, base_name, class_bases, initializer, is_field, methods_of
 from typethon.validate.module import Module

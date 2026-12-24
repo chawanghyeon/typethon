@@ -1,7 +1,8 @@
 import ast
 from collections.abc import Collection, Mapping
 
-from typethon.syntax.astutil import free_attribute, free_name, own_statements
+from typethon.syntax.names import free_attribute, free_name
+from typethon.syntax.statements import own_statements
 from typethon.syntax.walk import copied, walk
 
 STRING_METHODS = (

@@ -2,7 +2,7 @@ import gzip
 import inspect
 
 from typethon.middle.library import Library, defined_in
-from typethon.syntax.astutil import has_keyword
+from typethon.syntax.calls import has_keyword
 
 LIBRARY = Library(
     "gzip",

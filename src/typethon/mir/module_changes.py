@@ -6,7 +6,7 @@ from typethon.diagnostics.errors import Diagnostics, Span, error_in, top_of
 from typethon.middle.contracts import declared_change
 from typethon.middle.program import INIT, Program
 from typethon.middle.types import Kind
-from typethon.mir.body import Body, Lookup, Place, Ref, RefKind, Statement, Terminator, borrow_of, written
+from typethon.mir.body import Body, Lookup, Place, Ref, RefKind, Statement, Terminator, borrow_of, span_of_node, written
 from typethon.syntax.walk import walk
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
@@ -31,7 +31,7 @@ def module_changes(body: Body) -> Iterator[tuple[str, Span]]:
         for node in [*block.statements, block.terminator]:
             place = changed_place(node)
             if place is not None and body.locals[place.local].kind is Kind.GLOBAL:
-                yield body.locals[place.local].text, vars(node)["span"]
+                yield body.locals[place.local].text, span_of_node(node)
 
 
 class ModuleChanges:

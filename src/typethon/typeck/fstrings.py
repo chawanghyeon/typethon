@@ -22,7 +22,8 @@ from typethon.middle.types import (
     printable,
     show,
 )
-from typethon.syntax.astutil import called, called_method, placed, source_text
+from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.new_nodes import called, called_method
 from typethon.typeck.enum_calls import enum_text
 from typethon.typeck.lineage import method_named
 from typethon.typeck.operators import held_value

@@ -8,7 +8,9 @@ from typethon.middle.library import ANY_METHOD
 from typethon.middle.natives import COPIED, COUNTED, PREFIX, lookup
 from typethon.middle.program import DerivedFn, Func, Inline, Intrinsic, Once
 from typethon.middle.types import BOOL, INT, JSONV, Mode, OpaqueT, ParamT, Type, of_any_length, parted, parts_of, show
-from typethon.syntax.astutil import access_path, calls_hidden, dotted_name, int_literal, loaded
+from typethon.syntax.calls import calls_hidden
+from typethon.syntax.expressions import access_path, dotted_name, int_literal
+from typethon.syntax.new_nodes import loaded
 from typethon.syntax.scopes import names_module
 from typethon.typeck.annotations import resolve, written_type, wrong_count
 from typethon.typeck.any_conversions import freeze, json_objects, kept_alone, result_of

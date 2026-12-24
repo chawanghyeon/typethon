@@ -1,7 +1,8 @@
 from collections.abc import Callable
 from functools import partial
 
-from typethon.codegen.c_types import ctype, mangle, passed, zero
+from typethon.codegen.c_names import ctype, mangle
+from typethon.codegen.values import passed, zero
 from typethon.libraries.json.crossing import JsonUse
 from typethon.libraries.json.names import checked_name, model_loader, writer
 from typethon.middle.library import CText, DerivedCall

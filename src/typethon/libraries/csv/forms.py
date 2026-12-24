@@ -3,21 +3,9 @@ from dataclasses import dataclass
 
 from typethon.diagnostics.errors import Diagnostics
 from typethon.syntax.arguments import defaults_to_none
-from typethon.syntax.astutil import (
-    assigned_target,
-    called_method,
-    called_name,
-    loaded,
-    method_call,
-    named,
-    nodes_in,
-    part_of,
-    placed,
-    plain_items,
-    plain_names,
-    replaced_in,
-    write_as,
-)
+from typethon.syntax.astutil import placed, write_as
+from typethon.syntax.calls import called_name, method_call
+from typethon.syntax.expressions import named, plain_items
 from typethon.syntax.import_forms import (
     imports_module,
     module_named,
@@ -25,7 +13,10 @@ from typethon.syntax.import_forms import (
     reads_module,
     unfold_imports,
 )
-from typethon.syntax.walk import Transformer, copied, walk
+from typethon.syntax.names import plain_names
+from typethon.syntax.new_nodes import called_method, loaded, part_of
+from typethon.syntax.statements import assigned_target, replaced_in
+from typethon.syntax.walk import Transformer, copied, nodes_in, walk
 
 CSV = "csv"
 STREAMS = ("stdin", "stdout", "stderr")

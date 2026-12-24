@@ -42,7 +42,9 @@ from typethon.libraries.fastapi.web_model import Dependency, ParamKind, RoutePar
 from typethon.libraries.json.crossing import ModelField
 from typethon.libraries.pydantic.types import expand
 from typethon.middle.types import ClassT, OptT, Type
-from typethon.syntax.astutil import is_ellipsis, loaded, source_text
+from typethon.syntax.astutil import source_text
+from typethon.syntax.expressions import is_ellipsis
+from typethon.syntax.new_nodes import loaded
 
 
 class Classifier:

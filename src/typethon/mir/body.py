@@ -1,6 +1,5 @@
 from dataclasses import dataclass, field
 from enum import Enum
-from functools import cached_property
 from typing import cast
 
 from typethon.diagnostics.errors import Span
@@ -63,17 +62,17 @@ class LocalDecl:
         return self.name or self.source
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Deref:
     pass
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Field:
     name: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Index:
     local: Local
     line: int = field(compare=False)
@@ -81,7 +80,7 @@ class Index:
     checked: bool = field(default=True, compare=False)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Downcast:
     ty: ClassT | DynT
 
@@ -89,7 +88,7 @@ class Downcast:
 Projection = Deref | Field | Index | Downcast
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Place:
     local: Local
     projection: tuple[Projection, ...] = ()
@@ -105,18 +104,18 @@ class Place:
         return [self.local, *(p.local for p in self.projection if isinstance(p, Index))]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Copy:
     place: Place
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Move:
     place: Place
     span: Span | None = field(default=None, compare=False)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Constant:
     value: object
     ty: Type
@@ -125,12 +124,12 @@ class Constant:
 Operand = Copy | Move | Constant
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Use:
     operand: Operand
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Ref:
     place: Place
     kind: RefKind
@@ -138,7 +137,7 @@ class Ref:
     view: OptT | DynT | UnionT | FnT | None = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class BinaryOp:
     op: str
     left: Operand
@@ -146,38 +145,38 @@ class BinaryOp:
     line: int
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class UnaryOp:
     op: str
     operand: Operand
     line: int = 0
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Aggregate:
     ty: Type
     operands: tuple[Operand, ...]
     func: str | None = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Len:
     place: Place
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Fits:
     op: str
     operands: tuple[Operand, ...]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ClassTest:
     place: Place
     cls: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Lookup:
     place: Place
     key: Operand
@@ -188,43 +187,39 @@ class Lookup:
 Rvalue = Use | Ref | Lookup | BinaryOp | UnaryOp | Aggregate | Len | ClassTest | Fits
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Step:
-    @cached_property
-    def operands(self) -> tuple[Operand, ...]:
-        return operands_of(cast(Statement | Terminator, self))
+    operands: tuple[Operand, ...] = field(init=False, repr=False, compare=False)
+    uses: tuple[Local, ...] = field(init=False, repr=False, compare=False)
 
-    @cached_property
-    def places(self) -> tuple[tuple[Place, ...], Place | None]:
-        return places_of(cast(Statement | Terminator, self))
-
-    @cached_property
-    def uses(self) -> frozenset[Local]:
-        return uses_of(cast(Statement | Terminator, self))
+    def __post_init__(self) -> None:
+        node = cast(Statement | Terminator, self)
+        object.__setattr__(self, "operands", operands_of(node))
+        object.__setattr__(self, "uses", uses_of(node))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Assign(Step):
     place: Place
     rvalue: Rvalue
     span: Span
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Drop(Step):
     place: Place
     span: Span
     flag: Local | None = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Delete(Step):
     place: Place
     span: Span
     explicit: bool = False
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Keep(Step):
     holder: Local
     place: Place
@@ -234,12 +229,12 @@ class Keep(Step):
 Statement = Assign | Drop | Delete | Keep
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Goto(Step):
     target: BlockId
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SwitchInt(Step):
     discr: Operand
     then: BlockId
@@ -247,18 +242,18 @@ class SwitchInt(Step):
     span: Span
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Raise:
     error: str | None
     chain: str = ""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Make:
     error: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Catch:
     errors: tuple[str, ...]
 
@@ -266,7 +261,7 @@ class Catch:
 Callee = Intrinsic | FnDef | Native | NewException | FormatField | Raise | Make | Catch
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Call(Step):
     callee: Callee
     args: tuple[Operand, ...]
@@ -277,7 +272,7 @@ class Call(Step):
     unwind: BlockId | None = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Assert(Step):
     cond: Operand
     message: str
@@ -287,7 +282,7 @@ class Assert(Step):
     error: str = "AssertionError"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Yield(Step):
     value: Operand
     target: BlockId
@@ -295,7 +290,7 @@ class Yield(Step):
     unwind: BlockId | None = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Await(Step):
     future: Place
     timeout: Place | None
@@ -310,22 +305,22 @@ class Await(Step):
         return tuple(Copy(p) for p in (self.future, self.timeout) if p is not None)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Resume(Step):
     pass
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Return(Step):
     pass
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class MissingReturn(Step):
     span: Span
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Unreachable(Step):
     pass
 
@@ -448,10 +443,6 @@ def written(node: Statement | Terminator) -> Place | None:
 
 
 def node_places(node: Statement | Terminator) -> tuple[tuple[Place, ...], Place | None]:
-    return node.places
-
-
-def places_of(node: Statement | Terminator) -> tuple[tuple[Place, ...], Place | None]:
     reads = [p for op in node_operands(node) for p in operand_places(op)]
     if isinstance(node, Assign) and isinstance(node.rvalue, Ref | Lookup | Len | ClassTest):
         reads.append(node.rvalue.place)
@@ -611,9 +602,14 @@ def defined(stmt: Statement | Terminator) -> Local | None:
     return None if place is None else whole(place)
 
 
-def uses_of(node: Statement | Terminator) -> frozenset[Local]:
+def uses_of(node: Statement | Terminator) -> tuple[Local, ...]:
     if isinstance(node, Drop | Delete) and not node.place.projection:
-        return frozenset()
-    places, target = node.places
+        return ()
+    places, target = node_places(node)
     used = {local for p in places for local in p.locals()}
-    return frozenset(used.union(target.locals()) if target is not None and target.projection else used)
+    return tuple(used.union(target.locals()) if target is not None and target.projection else used)
+
+
+def span_of_node(node: Statement | Terminator) -> Span:
+    assert not isinstance(node, Goto | Resume | Return | Unreachable)
+    return node.span

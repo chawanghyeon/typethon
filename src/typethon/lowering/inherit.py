@@ -7,15 +7,10 @@ from typethon.diagnostics.errors import Diagnostics, Note, error_at, help_only, 
 from typethon.lowering.dataclass_init import POST_INIT
 from typethon.middle.program import inherited
 from typethon.middle.special import GENERATED, SPECIAL
-from typethon.syntax.astutil import (
-    field_name,
-    in_order,
-    loaded,
-    placed,
-    side_by_side,
-    subscripts,
-    unquoted,
-)
+from typethon.syntax.annotation_parts import subscripts, unquoted
+from typethon.syntax.astutil import in_order, placed, side_by_side
+from typethon.syntax.declarations import field_name
+from typethon.syntax.new_nodes import loaded
 from typethon.syntax.walk import Transformer, copied
 from typethon.validate.class_shape import (
     base_name,

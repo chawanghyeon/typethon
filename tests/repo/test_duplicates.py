@@ -6,7 +6,7 @@ from pathlib import Path
 from typethon.middle.library import DEFINITIONS_FILE
 from typethon.middle.program import Bindings
 from typethon.resolve.resolve import local_names
-from typethon.syntax.astutil import is_block
+from typethon.syntax.statements import is_block
 from typethon.syntax.walk import copied, walk
 
 ROOT = Path(__file__).parents[2]

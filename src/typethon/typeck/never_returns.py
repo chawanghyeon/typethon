@@ -17,7 +17,10 @@ from typethon.diagnostics.errors import (
 )
 from typethon.middle.program import INIT, FnDef, Func, shown_name
 from typethon.middle.types import NEVER, NONE, BoxFnT, ClosureT, CoroT, FnT, Type, diverges
-from typethon.syntax.astutil import is_none, may_fall_off, own_nodes, source_text
+from typethon.syntax.astutil import source_text
+from typethon.syntax.expressions import is_none
+from typethon.syntax.flow import may_fall_off
+from typethon.syntax.walk import own_nodes
 from typethon.typeck.lineage import lineage
 from typethon.typeck.state import FnCtxt, Narrowed
 

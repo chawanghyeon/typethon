@@ -31,18 +31,10 @@ from typethon.middle.types import (
     parts_of,
     show,
 )
-from typethon.syntax.astutil import (
-    dotted_name,
-    generic_name,
-    is_method,
-    is_none,
-    named,
-    source_text,
-    subscripts,
-    type_names,
-    union_parts,
-    unquoted,
-)
+from typethon.syntax.annotation_parts import generic_name, subscripts, type_names, union_parts, unquoted
+from typethon.syntax.astutil import source_text
+from typethon.syntax.calls import is_method
+from typethon.syntax.expressions import dotted_name, is_none, named
 from typethon.syntax.walk import children, copied, walk
 from typethon.typeck.annotations import callable_type, given_none, pair, resolve, varying
 from typethon.typeck.arguments import arity, bind_call, called_result, passed_mode

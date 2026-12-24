@@ -4,9 +4,11 @@ from functools import partial
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Diagnostics, Fix, error_at, help_only, replaced
 from typethon.middle.library import Libraries
-from typethon.syntax.astutil import dotted_name, loaded, name_import, placed, write_as
+from typethon.syntax.astutil import placed, write_as
+from typethon.syntax.expressions import dotted_name
 from typethon.syntax.import_forms import defined_names, mark_own_names, unfold_imports
 from typethon.syntax.imports import Imported, imports_in, is_emptied, table_of, taken_imports
+from typethon.syntax.new_nodes import loaded, name_import
 from typethon.syntax.scopes import Shadowing
 from typethon.validate.imports import (
     CORE_MODULES,

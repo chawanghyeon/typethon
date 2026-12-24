@@ -2,7 +2,8 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Diagnostics, Fix, already_named, error_at, inserted
-from typethon.syntax.astutil import caught_classes, plain_names
+from typethon.syntax.names import plain_names
+from typethon.syntax.statements import caught_classes
 from typethon.validate.module import Module
 
 

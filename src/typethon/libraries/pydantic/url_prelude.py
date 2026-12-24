@@ -17,8 +17,11 @@ from typethon.libraries.pydantic.url_types import (
 )
 from typethon.middle.natives import Native, built
 from typethon.middle.types import BOOL, INT, STR
-from typethon.syntax.annotation_parts import is_annotated
-from typethon.syntax.astutil import anchor_of, insert_at, named, named_base, placed, subscripts, taken_names
+from typethon.syntax.annotation_parts import is_annotated, named_base, subscripts
+from typethon.syntax.astutil import anchor_of, placed
+from typethon.syntax.expressions import named
+from typethon.syntax.imports import taken_names
+from typethon.syntax.statements import insert_at
 from typethon.syntax.walk import Transformer, walk
 
 MODULES = ("pydantic", "pydantic.networks")

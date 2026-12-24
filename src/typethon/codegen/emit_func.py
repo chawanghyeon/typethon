@@ -1,22 +1,9 @@
 from collections.abc import Mapping
 
 from typethon.codegen import coroutines, unions
-from typethon.codegen.c_types import (
-    c_function,
-    c_name,
-    ctype,
-    declared_type,
-    drop,
-    error_code,
-    error_test,
-    exception_code,
-    is_boxed,
-    mangle,
-    raised_test,
-    str_item,
-    zero,
-)
+from typethon.codegen.c_names import c_function, c_name, ctype, mangle
 from typethon.codegen.callables import box_value, closure_value
+from typethon.codegen.error_codes import error_code, error_test, exception_code, raised_test
 from typethon.codegen.exceptions import KEY_KINDS, make_call
 from typethon.codegen.intrinsics import (
     INTRINSICS,
@@ -28,6 +15,9 @@ from typethon.codegen.intrinsics import (
     tuple_fields,
     value_test,
 )
+from typethon.codegen.shown import str_item
+from typethon.codegen.structs import is_boxed
+from typethon.codegen.values import declared_type, drop, zero
 from typethon.diagnostics.errors import WORD, reworded
 from typethon.middle.conversions import UNICODE_METHODS
 from typethon.middle.format_spec import FormatField

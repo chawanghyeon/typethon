@@ -14,30 +14,16 @@ from typethon.libraries.fastapi.tasks import Scheduled
 from typethon.libraries.fastapi.urls import Urls, lower_url_call
 from typethon.libraries.fastapi.web_model import Dependency, ParamKind, RouteParam
 from typethon.middle.natives import built, made_name
-from typethon.syntax.arguments import given_arguments
-from typethon.syntax.astutil import (
-    awaited_call,
-    called,
-    called_method,
-    calls_within,
-    caught_classes,
-    every_arg,
-    fixed_parameters,
-    has_yield,
-    is_none,
-    loaded,
-    method_call,
-    nodes_in,
-    own_nodes,
-    placed,
-    source_text,
-    string_literal,
-    subscripted,
-    visit_arguments,
-    write_as,
-)
+from typethon.syntax.arguments import fixed_parameters, given_arguments
+from typethon.syntax.astutil import placed, source_text, write_as
+from typethon.syntax.calls import awaited_call, calls_within, method_call, visit_arguments
 from typethon.syntax.contracts import mode_of
-from typethon.syntax.walk import Transformer, walk
+from typethon.syntax.expressions import is_none, string_literal
+from typethon.syntax.flow import has_yield
+from typethon.syntax.new_nodes import called, called_method, loaded, subscripted
+from typethon.syntax.scopes import own_parameters
+from typethon.syntax.statements import caught_classes
+from typethon.syntax.walk import Transformer, nodes_in, own_nodes, walk
 from typethon.validate.exception_classes import base_initializer
 
 RESPONSE_PARAMS = {
@@ -199,7 +185,7 @@ class Names(Transformer):
             node.returns = None
         outer, responses = self.current, self.responses
         self.current = outer or node.name
-        given = every_arg(node)
+        given = own_parameters(node.args)
         self.responses = responses - {a.arg for a in given} | {a.arg for a in given if id(a) in self.unset}
         self.stack.append(node)
         self.generic_visit(node)

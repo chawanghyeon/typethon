@@ -7,20 +7,14 @@ from typethon.libraries.fastapi.lifespan import STATE, field_of
 from typethon.libraries.fastapi.names import V, w
 from typethon.libraries.fastapi.params import Function, Unit
 from typethon.libraries.fastapi.program import WebProgram, dependency_type
-from typethon.syntax.annotation_parts import plain_type, unannotated
-from typethon.syntax.astutil import (
-    assigned_target,
-    called_name,
-    fixed_parameters,
-    loaded,
-    parsed_at,
-    placed,
-    replaced_in,
-    string_literal,
-    tree_text,
-    unquoted,
-)
+from typethon.syntax.annotation_parts import plain_type, unannotated, unquoted
+from typethon.syntax.arguments import fixed_parameters
+from typethon.syntax.astutil import parsed_at, placed, tree_text
+from typethon.syntax.calls import called_name
 from typethon.syntax.contracts import contract_of
+from typethon.syntax.expressions import string_literal
+from typethon.syntax.new_nodes import loaded
+from typethon.syntax.statements import assigned_target, replaced_in
 from typethon.syntax.walk import Transformer, copied, walk
 
 CLASS = "WebState"

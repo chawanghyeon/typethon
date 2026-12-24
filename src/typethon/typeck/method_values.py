@@ -24,7 +24,8 @@ from typethon.middle.types import (
     immutable,
     present,
 )
-from typethon.syntax.astutil import loaded, order_of, part_of, placed, source_text
+from typethon.syntax.astutil import order_of, placed, source_text
+from typethon.syntax.new_nodes import loaded, part_of
 from typethon.syntax.walk import copied
 from typethon.typeck.function_values import calling, infer_FunctionValue, signature_of
 from typethon.typeck.instance_tests import read_as

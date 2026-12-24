@@ -1,0 +1,137 @@
+import ast
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from typing import TypeGuard
+
+from typethon.syntax.astutil import relocated
+from typethon.syntax.names import plain_names
+from typethon.syntax.walk import Transformer
+
+
+def called_statement(node: ast.stmt) -> ast.Call | None:
+    return node.value if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) else None
+
+
+def replaced_in(body: list[ast.stmt], visitor: Transformer) -> list[ast.stmt]:
+    out: list[ast.stmt] = []
+    for stmt in body:
+        done = visitor.visit(stmt)
+        out += done if isinstance(done, list) else [done]
+    return out
+
+
+def bare_constant(node: ast.AST) -> bool:
+    return isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+
+
+def own_statements(function: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.stmt]:
+    return [s for s in function.body if not is_docstring(s)]
+
+
+def is_docstring(node: ast.stmt) -> bool:
+    return isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+
+
+def after_imports(body: list[ast.stmt]) -> int:
+    for i, node in enumerate(body):
+        if not (is_docstring(node) or isinstance(node, ast.Import | ast.ImportFrom)):
+            return i
+    return len(body)
+
+
+def only_name(node: ast.Assign) -> ast.Name:
+    target = node.targets[0]
+    assert isinstance(target, ast.Name)
+    return target
+
+
+def assigned_call(node: ast.stmt) -> ast.Call | None:
+    if isinstance(node, ast.Assign | ast.AnnAssign) and isinstance(node.value, ast.Call):
+        return node.value
+    return None
+
+
+def assigned_targets(node: ast.Assign | ast.AnnAssign) -> list[ast.expr]:
+    return node.targets if isinstance(node, ast.Assign) else [node.target]
+
+
+def stored_places(targets: Iterable[ast.expr]) -> list[ast.expr]:
+    found: list[ast.expr] = []
+    for target in targets:
+        place = target.value if isinstance(target, ast.Starred) else target
+        found += stored_places(place.elts) if isinstance(place, ast.Tuple | ast.List) else [place]
+    return found
+
+
+def assigned_names(node: ast.Assign | ast.AnnAssign) -> list[str]:
+    return plain_names(stored_places(assigned_targets(node)))
+
+
+def assigned_target(node: ast.Assign | ast.AnnAssign) -> ast.expr | None:
+    if isinstance(node, ast.AnnAssign):
+        return node.target
+    return node.targets[0] if len(node.targets) == 1 else None
+
+
+def undocumented(body: list[ast.stmt]) -> list[ast.stmt]:
+    return body[is_docstring(body[0]) :]
+
+
+def caught_classes(handler: ast.ExceptHandler) -> list[ast.expr]:
+    if handler.type is None:
+        return []
+    return handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
+
+
+def assigned_value(node: ast.AST) -> ast.expr | None:
+    return node.value if isinstance(node, ast.Assign | ast.AnnAssign) else None
+
+
+def assigned_name(node: ast.AST) -> str | None:
+    target = assigned_target(node) if isinstance(node, ast.Assign | ast.AnnAssign) else None
+    return target.id if isinstance(target, ast.Name) else None
+
+
+class OwnStatements(Transformer):
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
+        return node
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.AST:
+        return node
+
+
+def stores_part(s: ast.Assign | ast.AnnAssign) -> bool:
+    return isinstance(assigned_target(s), ast.Attribute | ast.Subscript)
+
+
+def yielding(s: ast.AST) -> TypeGuard[ast.Expr]:
+    return isinstance(s, ast.Expr) and isinstance(s.value, ast.Yield)
+
+
+def yielded(s: ast.AST) -> ast.expr | None:
+    return s.value.value if yielding(s) and isinstance(s.value, ast.Yield) else None
+
+
+def is_block(value: object) -> TypeGuard[list[ast.stmt]]:
+    return isinstance(value, list) and bool(value) and isinstance(value[0], ast.stmt)
+
+
+@dataclass(frozen=True)
+class Stored:
+    statement: ast.stmt
+    target: ast.expr
+    keys: list[ast.expr]
+    appended: bool
+
+
+def insert_at(tree: ast.Module) -> int:
+    index = 0
+    for node in tree.body:
+        if not (is_docstring(node) or (isinstance(node, ast.ImportFrom) and node.module == "__future__")):
+            break
+        index += 1
+    return index
+
+
+def insert_located(tree: ast.Module, start: int, made: Sequence[ast.stmt], at: ast.AST) -> None:
+    tree.body[start:start] = [relocated(n, at) for n in made]

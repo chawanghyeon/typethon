@@ -7,16 +7,10 @@ from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.libraries.fastapi.params import Literals, Unit, keywords
 from typethon.libraries.fastapi.web_model import SecurityScheme
 from typethon.middle.natives import built
-from typethon.syntax.astutil import (
-    after_imports,
-    assigned_call,
-    assigned_target,
-    bare_constant,
-    named,
-    placed,
-    replaced_in,
-    starred,
-)
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import starred
+from typethon.syntax.expressions import named
+from typethon.syntax.statements import after_imports, assigned_call, assigned_target, bare_constant, replaced_in
 from typethon.syntax.walk import Transformer, copied, walk
 
 ALIASES = {

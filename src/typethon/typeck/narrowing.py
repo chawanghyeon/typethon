@@ -16,8 +16,9 @@ from typethon.middle.types import (
     UnionT,
     runtime_class,
 )
-from typethon.syntax.astutil import access_path, assigned_value, compares_identity, leaves, nodes_in
-from typethon.syntax.walk import Visitor
+from typethon.syntax.expressions import access_path, compares_identity, leaves
+from typethon.syntax.statements import assigned_value
+from typethon.syntax.walk import Visitor, nodes_in
 from typethon.typeck.choices import Again
 from typethon.typeck.never_returns import doubt
 from typethon.typeck.state import FnCtxt, Narrowed

@@ -12,19 +12,11 @@ from typethon.libraries.decimal.library import LIBRARY as DECIMAL
 from typethon.libraries.pydantic.email_tables import EMAIL
 from typethon.libraries.pydantic.types import expand, joined, nullable_member
 from typethon.libraries.uuid.library import LIBRARY as UUID
-from typethon.syntax.annotation_parts import annotated_parts
-from typethon.syntax.astutil import (
-    field_name,
-    generic_name,
-    head_name,
-    is_ellipsis,
-    is_number,
-    keyword_items,
-    named,
-    placed,
-    relocated,
-    string_literal,
-)
+from typethon.syntax.annotation_parts import annotated_parts, generic_name, named_base
+from typethon.syntax.astutil import placed, relocated
+from typethon.syntax.calls import keyword_items
+from typethon.syntax.declarations import field_name
+from typethon.syntax.expressions import is_ellipsis, is_number, named, string_literal
 from typethon.syntax.walk import copied
 from typethon.validate.dataclass_shape import FACTORY_SHAPE, flag_value
 
@@ -538,7 +530,7 @@ def type_name(core: ast.expr) -> str | None:
     kind = kind_of(core)
     if kind != "other":
         return kind
-    name = head_name(core)
+    name = named_base(core)
     return "str" if name == "EmailStr" else name
 
 

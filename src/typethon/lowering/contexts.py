@@ -4,32 +4,21 @@ from dataclasses import dataclass, field, replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
-from typethon.lowering.unpacking import assigned
 from typethon.middle.special import RETURNS_SELF
 from typethon.middle.types import CATCH_ALL
+from typethon.syntax.annotation_parts import unquoted
 from typethon.syntax.arguments import Mismatch, MismatchKind, Parameters, bind
-from typethon.syntax.astutil import (
-    called_method,
-    called_name,
-    compares_identity,
-    first_return,
-    functions_by_name,
-    is_coroutine,
-    is_false,
-    is_none,
-    loaded,
-    named,
-    names_of,
-    own_nodes,
-    placed,
-    replaced_in,
-    store_name,
-    unquoted,
-    yielding,
-)
+from typethon.syntax.astutil import is_coroutine, placed
+from typethon.syntax.calls import called_name
 from typethon.syntax.contracts import INOUT, contract_of
+from typethon.syntax.declarations import functions_by_name
+from typethon.syntax.expressions import compares_identity, is_false, is_none, named
+from typethon.syntax.flow import first_return
+from typethon.syntax.names import names_of
+from typethon.syntax.new_nodes import assigning, called_method, loaded, store_name
 from typethon.syntax.scopes import ScopeMap, bound_names
-from typethon.syntax.walk import Transformer, children, copied, walk
+from typethon.syntax.statements import replaced_in, yielding
+from typethon.syntax.walk import Transformer, children, copied, own_nodes, walk
 from typethon.validate.class_shape import CANCELLED_EXIT, is_async_context_manager, is_context_manager
 from typethon.validate.function_rules import declare_global, declared_global
 from typethon.validate.generator_types import yields
@@ -511,7 +500,7 @@ class WithRewriter(Transformer):
             stable(body, held)
         enter = self.method_call(node, held, ENTERS[asynchronous], [], asynchronous)
         entered = (
-            assigned(target.id, enter, node)
+            assigning(target.id, enter, node)
             if target is not None and not manager.alias
             else self.statement(node, enter)
         )
@@ -526,7 +515,7 @@ class WithRewriter(Transformer):
                 ast.ExceptHandler(loaded("CancelledError", node), None, [stop, self.reraise(node)]), node
             )
             handlers.insert(0, cancelled)
-        return self.scope(node, [assigned(held, call, node), entered], body, handlers, leave(False))
+        return self.scope(node, [assigning(held, call, node), entered], body, handlers, leave(False))
 
     def closed_source(self, call: ast.Call) -> ast.expr:
         if len(call.args) != 1 or call.keywords:
@@ -569,7 +558,7 @@ class WithRewriter(Transformer):
         ):
             return []
         held = target.id if target is not None else self.hidden()
-        return [assigned(held, value, node)]
+        return [assigning(held, value, node)]
 
     def surrounded(
         self, node: ast.stmt, func: ast.FunctionDef, kept: list[ast.stmt], marker: ast.Expr, inner: list[ast.stmt]
@@ -609,7 +598,7 @@ class WithRewriter(Transformer):
             return self.statement(node, self.method_call(node, held, CLOSES[asynchronous], [], asynchronous))
 
         handler = self.caught(node, [close(), self.reraise(node)])
-        return self.scope(node, [assigned(held, source, node)], body, [handler], close())
+        return self.scope(node, [assigning(held, source, node)], body, [handler], close())
 
     def generator_scope(
         self, node: ast.stmt, call: ast.Call, target: ast.Name | None, body: list[ast.stmt]
@@ -621,7 +610,7 @@ class WithRewriter(Transformer):
         self.managers.entered.add(call)
         held, error_name = self.hidden(), f"$e{self.fresh()}"
         step = placed(ast.Call(func=loaded("next", node), args=[loaded(held, node)], keywords=[]), node)
-        entered = self.statement(node, step) if target is None else assigned(target.id, step, node)
+        entered = self.statement(node, step) if target is None else assigning(target.id, step, node)
         message = placed(ast.Constant("generator didn't stop"), node)
         error = placed(ast.Call(func=loaded("RuntimeError", node), args=[message], keywords=[]), node)
         stop = placed(ast.Raise(exc=error, cause=None), node)
@@ -631,7 +620,7 @@ class WithRewriter(Transformer):
         thrown = placed(ast.Call(func=loaded("$throw", node), args=args, keywords=[]), node)
         after = [] if info.swallows else [self.reraise(node)]
         handler = self.caught(node, [self.statement(node, thrown), *after], error_name)
-        setup = [*self.kept_arguments(call), assigned(held, call, call), entered]
+        setup = [*self.kept_arguments(call), assigning(held, call, call), entered]
         return self.scope(node, setup, body, [handler], done)
 
     def kept_arguments(self, call: ast.Call) -> list[ast.stmt]:
@@ -641,7 +630,7 @@ class WithRewriter(Transformer):
             if isinstance(value, ast.Name | ast.Constant | ast.Starred):
                 return value
             name = self.hidden()
-            kept.append(assigned(name, value, value))
+            kept.append(assigning(name, value, value))
             return loaded(name, value)
 
         call.args = [keep(a) for a in call.args]

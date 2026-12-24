@@ -16,7 +16,8 @@ from typethon.middle.program import (
     shown_name,
 )
 from typethon.middle.types import INFERRED, NONE, BoxFnT, ClosureT, FnT, IterT, Mode, Type, may_return, present, show
-from typethon.syntax.astutil import loaded, order_of, placed, source_text
+from typethon.syntax.astutil import order_of, placed, source_text
+from typethon.syntax.new_nodes import loaded
 from typethon.typeck.arguments import read_all
 from typethon.typeck.collect import add_param, captured_mode, signature
 from typethon.typeck.instances import settle_names

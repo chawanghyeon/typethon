@@ -1,5 +1,5 @@
-from typethon.codegen.c_types import raise_shown
 from typethon.codegen.intrinsics import c_string, constant
+from typethon.codegen.shown import raise_shown
 from typethon.middle.program import Enumeration
 
 

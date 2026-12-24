@@ -4,7 +4,10 @@ from functools import reduce
 
 from typethon.diagnostics.errors import CompileError
 from typethon.middle.types import JSONV, OptT, Type, UnionT
-from typethon.syntax.astutil import assigned_target, endless, leaves, names_within, without_names
+from typethon.syntax.expressions import leaves
+from typethon.syntax.flow import endless
+from typethon.syntax.names import names_within, without_names
+from typethon.syntax.statements import assigned_target
 from typethon.typeck.conditions import ASSIGNED, common, either, narrowing
 from typethon.typeck.inferred_params import learn_later_calls
 from typethon.typeck.narrowing import kill_assigned, narrow, path_key, same_value, stable_keys, verify_stable

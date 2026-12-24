@@ -1,0 +1,83 @@
+import ast
+import platform
+import sys
+from collections.abc import Mapping
+from dataclasses import dataclass
+from functools import cache
+from importlib.resources import files
+
+from typethon.middle.library import QUALIFIER, Library
+from typethon.middle.natives import renamed
+from typethon.middle.version import PYTHON
+from typethon.syntax.astutil import placed
+from typethon.syntax.statements import assigned_name
+from typethon.syntax.walk import walk
+
+SIBLINGS = ("__mapping", "__same")
+HOST_VALUES: Mapping[str, int | str] = {"PYTHON": PYTHON, "PYTHON_VERSION": platform.python_version()}
+
+
+@dataclass(frozen=True)
+class Source:
+    imports: tuple[ast.stmt, ...]
+    defs: dict[str, ast.stmt]
+    exports: tuple[str, ...]
+
+
+def defined_name(stmt: ast.stmt) -> str | None:
+    if isinstance(stmt, ast.FunctionDef | ast.ClassDef):
+        return stmt.name
+    return assigned_name(stmt)
+
+
+def is_future(stmt: ast.stmt) -> bool:
+    return isinstance(stmt, ast.ImportFrom) and stmt.module == "__future__"
+
+
+def versioned(stmt: ast.stmt, host: Mapping[str, int | str]) -> None:
+    name = defined_name(stmt)
+    if name is not None and name in host and isinstance(stmt, ast.AnnAssign):
+        stmt.value = placed(ast.Constant(host[name]), stmt)
+
+
+def host_values(library: Library) -> Mapping[str, int | str]:
+    return {**HOST_VALUES, **library.host}
+
+
+def read(library: Library, module: str) -> Source:
+    return read_file(library.sources[module], tuple(host_values(library).items()))
+
+
+@cache
+def read_file(path: str, host: tuple[tuple[str, int | str], ...]) -> Source:
+    tree = ast.parse(files("typethon").joinpath("libraries", path).read_text())
+    for node in walk(tree):
+        renamed(node)
+    imports: list[ast.stmt] = []
+    defs: dict[str, ast.stmt] = {}
+    exports: tuple[str, ...] = ()
+    for stmt in tree.body:
+        name = defined_name(stmt)
+        versioned(stmt, dict(host))
+        if isinstance(stmt, ast.Import | ast.ImportFrom):
+            imports += [] if is_future(stmt) else [stmt]
+        elif isinstance(stmt, ast.Assign) and name == "__all__":
+            exports = tuple(ast.literal_eval(stmt.value))
+        elif name is not None:
+            defs[name] = stmt
+    return Source(tuple(imports), defs, exports)
+
+
+def provided(library: Library, module: str) -> tuple[str, ...]:
+    exports = [n for n in read(library, module).exports if QUALIFIER not in n]
+    named = [n for n in exports if library.since.get(n, (0, 0)) <= sys.version_info]
+    return tuple(dict.fromkeys((*named, *library.only_as)))
+
+
+def qualified(library: Library, module: str) -> tuple[str, ...]:
+    return tuple(name for name in read(library, module).exports if QUALIFIER in name)
+
+
+def sibling_of(name: str) -> tuple[str, str]:
+    suffix = next((s for s in SIBLINGS if name.endswith(s)), "")
+    return name.removesuffix(suffix), suffix

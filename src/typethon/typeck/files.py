@@ -4,7 +4,9 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.program import Intrinsic
 from typethon.middle.types import BFILE, BOOL, BYTES, FILE, INT, NONE, STR, ListT, Mode, Type
-from typethon.syntax.astutil import constants_at, is_none, placed
+from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import is_none
+from typethon.syntax.new_nodes import constants_at
 from typethon.typeck.arguments import bound_keywords, read_args, typed_arguments
 from typethon.typeck.method_calls import changed_in_place
 from typethon.typeck.state import FnCtxt

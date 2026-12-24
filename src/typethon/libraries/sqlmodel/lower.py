@@ -6,18 +6,12 @@ from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, hel
 from typethon.libraries.sqlmodel.sites import Context, Sites, session_aliases
 from typethon.libraries.sqlmodel.source import create_function, method_nodes, prelude_nodes, table_functions
 from typethon.libraries.sqlmodel.tables import SqlField, Table, build_table, ordered
-from typethon.syntax.astutil import (
-    after_imports,
-    annotated_fields,
-    bool_literal,
-    called_name,
-    classes_in,
-    imports_from,
-    named,
-    placed,
-    relocated,
-    string_literal,
-)
+from typethon.syntax.astutil import placed, relocated
+from typethon.syntax.calls import called_name
+from typethon.syntax.declarations import annotated_fields, classes_in
+from typethon.syntax.expressions import bool_literal, named, string_literal
+from typethon.syntax.imports import loads_from
+from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import walk
 
 MODULE = "sqlmodel"
@@ -43,7 +37,7 @@ def sqlmodel_imports(tree: ast.Module, errors: Diagnostics) -> list[ast.ImportFr
         if isinstance(node, ast.Import) and any(a.name == MODULE for a in node.names):
             with errors.within():
                 raise error_at(node, Code.INVALID_IMPORT, "write `from sqlmodel import Session, select`", HELP)
-        if imports_from(node, MODULE):
+        if loads_from(node, (MODULE,)):
             if node not in tree.body:
                 with errors.within():
                     raise error_at(node, Code.INVALID_IMPORT, "`sqlmodel` is imported at the top of the file")

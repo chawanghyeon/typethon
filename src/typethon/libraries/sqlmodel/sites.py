@@ -6,29 +6,15 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.libraries.sqlmodel.query import Query, compile_query
 from typethon.libraries.sqlmodel.tables import Table, function_name
-from typethon.syntax.astutil import (
-    assigned_name,
-    assigned_target,
-    assigned_value,
-    assigning,
-    called,
-    called_method,
-    called_name,
-    called_on,
-    every_arg,
-    is_literal,
-    is_store,
-    listed_items,
-    loaded,
-    named,
-    own_nodes,
-    placed,
-    plain_names,
-    sole_argument,
-    string_literal,
-    type_names,
-)
-from typethon.syntax.walk import Transformer, copied, visit_items, walk
+from typethon.syntax.annotation_parts import type_names
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import called_name, called_on, sole_argument
+from typethon.syntax.expressions import is_literal, listed_items, named, string_literal
+from typethon.syntax.names import is_store, plain_names
+from typethon.syntax.new_nodes import assigning, called, called_method, loaded
+from typethon.syntax.scopes import own_parameters
+from typethon.syntax.statements import assigned_name, assigned_target, assigned_value
+from typethon.syntax.walk import Transformer, copied, own_nodes, visit_items, walk
 
 STATEMENTS = ("add", "delete", "refresh", "add_all")
 SESSION_METHODS = ("commit", "rollback", "close", "flush", "get", "exec", *STATEMENTS)
@@ -227,7 +213,7 @@ class Sites(Transformer):
 
     def function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.AST:
         with self.errors.within(node):
-            scope = scope_for(self.ctx, every_arg(node), node.body, self.scopes[-1] if self.scopes else None)
+            scope = scope_for(self.ctx, own_parameters(node.args), node.body, self.scopes[-1] if self.scopes else None)
             check_dirty(node.body, scope)
             self.scopes.append(scope)
             try:

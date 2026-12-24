@@ -75,7 +75,7 @@ from typethon.mir.build_places import (
 )
 from typethon.mir.build_raises import EXCEPTION_ATTRIBUTES
 from typethon.mir.build_state import BodyBuilder, moved
-from typethon.syntax.astutil import compares_identity, named
+from typethon.syntax.expressions import compares_identity, named
 
 IDENTITY = {"Is": "Eq", "IsNot": "NotEq"}
 Side = tuple[Operand, Type]

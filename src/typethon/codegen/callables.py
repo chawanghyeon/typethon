@@ -1,4 +1,5 @@
-from typethon.codegen.c_types import c_function, ctype, drop, mangle
+from typethon.codegen.c_names import c_function, ctype, mangle
+from typethon.codegen.values import drop
 from typethon.middle.program import Param, Program
 from typethon.middle.types import NONE, BoxFnT, ClosureT, FnT, Mode, Type, is_copy
 from typethon.mir.body import Aggregate, Assign, Body

@@ -21,7 +21,8 @@ from typethon.lowering.lowered import Untyped
 from typethon.middle.contracts import nameable, type_advice, type_fix
 from typethon.middle.program import Class, Func, Param, shown_name
 from typethon.middle.types import NONE, PRIMS, CoroT, LitT, Mode, OptT, Type, show
-from typethon.syntax.astutil import every_arg, is_none
+from typethon.syntax.expressions import is_none
+from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import children
 from typethon.typeck.lineage import PENDING, generic_in, unresolved
 from typethon.typeck.never_returns import returning
@@ -79,7 +80,7 @@ def learn_argument(cx: FnCtxt, callee: Func, p: Param, a: ast.expr) -> list[Diag
         got = NONE if is_none(a) else passable(a, p, callee, cx.enter.expr(cx, a, None, Mode.READ))
     except CompileError as e:
         return e.diagnostics
-    where = next(span_of(arg) for arg in every_arg(callee.node) if arg.arg == p.name)
+    where = next(span_of(arg) for arg in own_parameters(callee.node.args) if arg.arg == p.name)
     cx.passed_types.setdefault(where, []).append(got)
     return []
 
@@ -116,7 +117,7 @@ def passable(a: ast.expr, p: Param, callee: Func, got: Type) -> Type:
 def report_pending(cx: FnCtxt) -> None:
     for func in [f for f in cx.funcs.values() if unresolved(f)]:
         pending = {p.name for p in func.params if p.type == PENDING}
-        for arg in [a for a in every_arg(func.node) if a.arg in pending]:
+        for arg in [a for a in own_parameters(func.node.args) if a.arg in pending]:
             message = f"parameter `{arg.arg}` needs a type annotation"
             with cx.errors.within(func.node):
                 raise error_at(arg, Code.MISSING_ANNOTATION, message, param_fix(cx, func, arg))

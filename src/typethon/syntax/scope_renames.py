@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from typethon.syntax.annotation_parts import last_name
-from typethon.syntax.astutil import calls_within
+from typethon.syntax.calls import calls_within
 from typethon.syntax.rebinding import FUNCTIONS, Position, end, mentions, outside_texts, renames, start, unused_name
 from typethon.syntax.scopes import Block, Scope, holder, own_parameters, scope_table, within
 from typethon.syntax.walk import walk

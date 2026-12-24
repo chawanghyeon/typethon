@@ -1,7 +1,7 @@
 import sys
 from collections.abc import Callable, Sequence
 
-from typethon.codegen.c_types import ctype
+from typethon.codegen.c_names import ctype
 from typethon.codegen.intrinsics import tuple_fields
 from typethon.libraries.math.table import CALLS
 from typethon.middle.library import CText, DerivedCall

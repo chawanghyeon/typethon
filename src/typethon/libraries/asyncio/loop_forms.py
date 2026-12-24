@@ -5,22 +5,14 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, Fix, error_at, help_only
 from typethon.libraries.asyncio.process_prelude import LOOP, MODES, PROCESS
 from typethon.middle.natives import built
-from typethon.syntax.arguments import by_position, given_arguments, with_defaults
-from typethon.syntax.astutil import (
-    assigned_name,
-    assigned_value,
-    assigning,
-    called,
-    functions_in,
-    loaded,
-    part_of,
-    placed,
-    positional_defaults,
-    starred,
-    visit_arguments,
-    visited,
-)
+from typethon.syntax.arguments import by_position, given_arguments, positional_defaults, with_defaults
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import starred, visit_arguments
+from typethon.syntax.declarations import functions_in
+from typethon.syntax.expressions import visited
 from typethon.syntax.import_forms import imports_module, module_named, reads_member, reads_module
+from typethon.syntax.new_nodes import assigning, called, loaded, part_of
+from typethon.syntax.statements import assigned_name, assigned_value
 from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import Transformer, walk
 

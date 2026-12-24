@@ -1,7 +1,7 @@
 import os
 from dataclasses import replace
 
-from typethon.codegen.c_types import ctype, mangle
+from typethon.codegen.c_names import ctype, mangle
 from typethon.libraries.entries import Entry, arg, entry
 from typethon.libraries.filesystem.library import FILES
 from typethon.middle.library import ConstantValue

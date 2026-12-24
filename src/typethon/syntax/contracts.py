@@ -1,7 +1,6 @@
 import ast
 
-from typethon.syntax.annotation_parts import annotated_parts
-from typethon.syntax.astutil import unquoted
+from typethon.syntax.annotation_parts import annotated_parts, unquoted
 from typethon.syntax.walk import walk
 
 INOUT = "inout"

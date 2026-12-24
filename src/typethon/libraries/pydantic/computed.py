@@ -4,7 +4,8 @@ import inspect
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.libraries.pydantic.fields import ComputedDecl, flag_setting, text_setting
-from typethon.syntax.astutil import keyword_items, tree_text
+from typethon.syntax.astutil import tree_text
+from typethon.syntax.calls import keyword_items
 
 OPTIONS = ("alias", "repr", "return_type", "title", "description")
 

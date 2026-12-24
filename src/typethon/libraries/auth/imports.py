@@ -13,18 +13,12 @@ from typethon.libraries.auth.password_prelude import LIBRARIES as PASSWORDS
 from typethon.libraries.auth.password_prelude import SHOWN as PASSWORD_NAMES
 from typethon.libraries.auth.password_prelude import SOURCES as PASSWORD_SOURCES
 from typethon.middle.natives import MADE, Library, built
-from typethon.syntax.astutil import (
-    after_imports,
-    assigned_name,
-    called,
-    called_name,
-    display_items,
-    imports_by_name,
-    int_literal,
-    placed,
-    sole_argument,
-    string_literal,
-)
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import called_name, sole_argument
+from typethon.syntax.expressions import display_items, int_literal, string_literal
+from typethon.syntax.imports import imports_by_name
+from typethon.syntax.new_nodes import called
+from typethon.syntax.statements import after_imports, assigned_name
 from typethon.syntax.walk import check_items, copied, visit_items
 
 LIBRARIES: dict[str, Library] = {**TOKENS, **PASSWORDS}

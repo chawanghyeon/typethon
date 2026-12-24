@@ -23,7 +23,8 @@ from typethon.middle.types import (
     shared_items,
     show,
 )
-from typethon.syntax.astutil import loaded, placed, source_text
+from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.new_nodes import loaded
 from typethon.typeck.iteration import iterated, listed_over, loopable, looped_argument
 from typethon.typeck.lineage import orders_by_user
 from typethon.typeck.places import gathers_lent, is_variable_place

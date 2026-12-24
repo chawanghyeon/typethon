@@ -10,12 +10,11 @@ the packages below it in this order:
 | `backend.py`, `importer.py`, `cli.py`, `serve.py`, `driver.py`, `items.py`, `manifest.py` | entry points and the driver that runs the stages | `rustc_driver`, `rustc_interface` |
 | `libraries/` | one folder per library: its typethon source, the forms it rewrites (FastAPI apps, pydantic models), the calls it types and the C it writes from their types, named in one table | `rustc_builtin_macros`, CPython `Modules/` |
 | `typeck/` | types and use modes of every expression | `rustc_hir_typeck`, Clang `lib/Sema` |
-| `stdlib/` | the definitions of a library written in typethon, added to the program that names them | `rustc_builtin_macros` |
 | `codegen/` | MIR to C | `rustc_codegen_ssa`, `mypyc/codegen` |
 | `lowering/` | desugaring before names are resolved | `rustc_ast_lowering` |
 | `mir/` | MIR, its construction, the borrow checker and the passes over it | `rustc_mir_build`, `rustc_borrowck`, `rustc_mir_transform` |
 | `resolve/` | names, constants and the files of a program | `rustc_resolve`, `rustc_const_eval` |
-| `expand/` | decorators and library forms expanded before validation | `rustc_expand` |
+| `expand/` | decorators and library forms expanded, and the definitions of a library written in typethon added to the program that names them, before validation | `rustc_expand`, `rustc_builtin_macros` |
 | `validate/` | the shape of modules, classes and signatures | `rustc_ast_passes` |
 | `middle/` | the typed program, and the types and tables the stages above share | `rustc_middle` |
 | `syntax/` | helpers over the syntax tree | `rustc_ast` |
@@ -26,7 +25,7 @@ keeps `library/` beside `compiler/`, and `runtime/` is the C the output includes
 from `Modules/`: `core/`, `objects/`, `numbers/`, `time/`, `text/`, `json/`, `system/`, `aio/` (the event loop), `server/`,
 `client/` and `crypto/`.
 
-The front end is `typeck/`, `stdlib/`, `lowering/`, `resolve/`, `expand/` and `validate/`; it fills
+The front end is `typeck/`, `lowering/`, `resolve/`, `expand/` and `validate/`; it fills
 `middle/program.py`. The middle and back end, `mir/` and `codegen/`, never import a front-end package, as
 `rustc_codegen_ssa` depends on `rustc_middle` and not on `rustc_hir_typeck`. `driver.front_end` runs the front end as
 stages, each taking the output of the one before: `syntax.validate`, `lower.lower_module`, `resolve.resolve_module`,
@@ -582,7 +581,11 @@ the modules below it.
 | `typeck/blocks.py` | a block of statements: each one checked on its own, so an error poisons the names it would have bound and the next is checked, and what is known of a variable after a branch or a loop | `rustc_hir_typeck::fn_ctxt::checks` `check_block_with_expected` |
 | `typeck/attributes.py` | a field, property, element, slice or enum member that an expression reads, and the borrow or copy it gives | `rustc_hir_typeck::expr` `check_expr_field`, `check_expr_index` |
 | `typeck/any_copies.py` | which lists, dicts and objects move into an `Any` and which `Any` moves into a typed list or dict, and the error for a typed copy of an item of an `Any` that is changed in place, or whose source is | `rustc_hir_typeck::expr_use_visitor` |
-| `typeck/callee.py` | calls of functions, constructors and methods: what the name or attribute before the parentheses is, the tables from each builtin and each owner of methods to its function, and calls of generic classes | `rustc_hir_typeck::callee` |
+| `typeck/callee.py` | a call expression: what stands before the parentheses, and the table from each builtin to its function | `rustc_hir_typeck::callee` |
+| `typeck/attribute_calls.py` | a call through an attribute, `x.f(...)`: a function of a module, a static method, a method of a class, a method of a library's type or of a builtin type, with the table from each builtin type to its methods; and `append`, `update` or `add` on a list, dict or set made empty, which gives it its item type | `rustc_hir_typeck::method` |
+| `typeck/generic_constructors.py` | a call of a generic class that leaves out the type arguments: each is read from the type the place expects or from the arguments, and the object is made from the copy of the class for them | `rustc_hir_typeck::callee`, `rustc_infer` unification |
+| `typeck/named_calls.py` | a call of a function, class, enum, exception or `NewType` by its name: its parameters, the arguments bound to them and checked, and the object a class without `__init__` makes; `invoke`, which binds and checks the arguments, also serves the calls of methods | `rustc_hir_typeck::callee` `confirm_builtin_call` |
+| `typeck/copying.py` | `copy.deepcopy(x)` and `x.copy()`: which values may be copied, and the edit for a copy that is not needed, that CPython lacks or that would share items | `rustc_hir_typeck::method`, Rust `Clone` |
 | `typeck/inferred_params.py` | the error for each type a program leaves out and the fix that writes it: a parameter from what its calls pass, its default and what `typeck/param_uses.py` finds, a result from the body, a field of `__init__` from what is stored; a function with an untyped parameter is not checked until the type is written | TypeScript `--noImplicitAny` and its quick fix "infer from usage" |
 | `typeck/generics.py` | calls of generic functions and methods: the type each argument, function value and packed `*args` or `**kwargs` gives each type variable, and the copy of the function lowered, resolved and checked for those types, so later stages see only plain functions | rustc monomorphization, `rustc_infer` unification |
 | `typeck/methods.py` | the methods of `list`, `dict` and `set`, `set`, `frozenset` and `tuple` of an iterable, and the change each method makes to its receiver | `rustc_hir_typeck::method` |
@@ -630,14 +633,6 @@ the modules below it.
 | `typeck/state.py` | `FnCtxt`, the one state of the checker: every table and every fact of the path being checked, declared once, with the current function and what `aside` puts back after another function is checked; and `Entries`, the eight calls that lead from a low module back up (an expression, a conversion, a condition, a statement, a call, an invocation, a generic class and the check of another function) | `rustc_hir_typeck::FnCtxt` |
 | `typeck/choices.py` | what the checker learns about the locals of one function while it checks it: which borrow, own or may be `None`, and which displays hold `Any`; when it learns one, what the function's check recorded is undone and that function alone is checked again | `rustc_hir_typeck` fallback, mypy `partial types` |
 
-### `stdlib/`
-
-The libraries written in typethon, added to the program (`rustc_builtin_macros`).
-
-| module | stage | modeled on |
-|---|---|---|
-| `stdlib/library.py` | the libraries written in typethon: each `from itertools import chain` or `import itertools` is replaced by the definitions of the library's `definitions.py` the program names and those they use, renamed so none meets the program's names, with every position before line one so no message points into them; a call picks the definition for its arguments by the `overloads` of the library's record, and what the library's `Forms` make of a call, an annotation or a decorated function is written in its place; a name that cannot be given is refused with its reason | rustc's `std` crate, whose items a program reaches by `use` and which compiles with it |
-
 ### `codegen/`
 
 MIR to C (`rustc_codegen_ssa`, `mypyc/codegen`).
@@ -655,7 +650,7 @@ MIR to C (`rustc_codegen_ssa`, `mypyc/codegen`).
 | `codegen/emit_frames.py` | the emitters of generators, coroutines and async generators, whose locals live in a frame | `rustc_mir_transform::coroutine` |
 | `codegen/async_generators.py` | each async generator's frame: a heap-allocated struct of its locals and the item it last yielded, one step function that resumes it at the `yield` or `await` it stopped at (yields numbered first), the `anext` and `aclose` futures that step it from the awaiting task, and the drop that closes it at once or, when a `try` around a `yield` has cleanup, in a task of its own as `loop.call_soon_threadsafe(create_task, aclose())` does | CPython `asyncgen`, `rustc_mir_transform::coroutine` |
 | `codegen/emit_func.py` | MIR → C for one function, one label per basic block | `rustc_codegen_ssa::mir` |
-| `codegen/unions.py` | the C that hands a union to a wider one and reads the number a union holds, one function per pair of types | `rustc_codegen_ssa::mir::rvalue` |
+| `codegen/unions.py` | the functions of each union type, which drop, copy and show the member it holds, and the C that hands a union to a wider one and reads the number a union holds, one function per pair of types | `rustc_codegen_ssa::mir::rvalue` |
 | `codegen/python_functions.py` | the C function behind each `Callable[...]` that Python gives the module: its arguments made Python objects, the call, the result read back and checked, and the exception Python raised taken into the runtime; and the release of a callable the module kept | PyO3 `Py<PyAny>::call1` |
 | `codegen/callables.py` | each function value's C: a struct per `Callable[...]` type that holds the call, a struct per function passed as a value that adds the variables it reads, and a thunk that calls the function with them; for an owned function value (`BoxFnT`) a counted heap block that holds those variables with its release function and, for a callable of Python, that object, the one that makes it, and the drop, copy and equality of its pointer | `rustc_codegen_ssa::meth` closure vtables, C++ lambda closure types |
 | `codegen/python_values.py` | the conversion of each type to a Python object and back | PyO3 `FromPyObject`, `IntoPyObject` |
@@ -669,7 +664,21 @@ MIR to C (`rustc_codegen_ssa`, `mypyc/codegen`).
 | `codegen/coroutines.py` | each coroutine's frame: a struct of its locals that embeds the frames it awaits, the function that polls it and resumes at the `await` it stopped at, the one that cancels it by unwinding from that `await`, and the glue that spawns, boxes and runs it, as the C of `asyncio.sleep`, `gather` and `create_task` | `rustc_mir_transform::coroutine`, Rust `Future::poll`, `Box::pin` |
 | `codegen/exceptions.py` | the C of an exception value: its `repr`, `args`, notes, the exceptions a `__cause__` and `__context__` give, the exceptions made without a raise, and the name of each exception class, with `runtime/core/exceptions.h` holding the struct and its chain | CPython `Objects/exceptions.c` |
 | `codegen/containers.py` | the list, dict, set, optional, tuple and union types a program uses, found through its variables, fields and calls | `rustc_monomorphize::collector` |
-| `codegen/c_types.py` | C structs and the helper functions each list, dict, tuple, optional and class type needs | |
+| `codegen/classes.py` | the functions of each class: the drop, which runs `__del__`, the copy, `repr` and `str`, by its own methods or from its fields, and for an exception class with fields the raise that carries its object | `rustc_codegen_ssa::mir::block` drop glue, CPython `Lib/dataclasses.py` |
+| `codegen/structs.py` | the C struct of each class, dict, set, optional, tuple and union, the order C needs them in, and which optionals hold their value behind a pointer | `rustc_middle::ty::layout` |
+| `codegen/lists.py` | the functions of each list type and `tuple[T, ...]`: the sections of `objects/list.h` its item type can have, filled in for it | CPython `Objects/listobject.c` |
+| `codegen/optionals.py` | the functions of each optional type: made from a value, read, taken, dropped, copied and shown | Rust `core::option` |
+| `codegen/tuples.py` | the functions of each tuple type: dropped, copied and shown, a named tuple with its field names | CPython `Objects/tupleobject.c`, `Objects/structseq.c` |
+| `codegen/sorting.py` | the sort of each list type that has an order: in place, as a sorted copy or as the ranks a `key=` gives, the position of its smallest and largest item, and the error for a sort key that is nan | CPython `Objects/listobject.c` `list_sort_impl` |
+| `codegen/keys.py` | what a type needs to be a dict key or a set item: CPython's hash of its value, and the `KeyError` that shows it | CPython `Objects/tupleobject.c`, `Objects/setobject.c` hashes |
+| `codegen/comparisons.py` | when two values of a type are equal and which one comes first: item by item, a number with a number of another type, and a class by its own `__eq__` and `__lt__` | CPython `Objects/object.c` `PyObject_RichCompare` |
+| `codegen/text_parts.py` | the methods of `str`, `bytes` and files that give a list or a tuple of parts: `split`, `rsplit`, `splitlines`, `partition`, `rpartition` and `readlines` | CPython `Objects/stringlib/split.h`, `partition.h` |
+| `codegen/folds.py` | `sum`, `min` and `max` of values taken one at a time, as from a generator, and the error text for no values | CPython `Python/bltinmodule.c` |
+| `codegen/shown.py` | the C that prints a value as `str` and as `repr`, the same text as a `str` value or as the text of an error, and the fields of an object between parentheses | CPython `Objects/object.c` `PyObject_Str`, `PyObject_Repr` |
+| `codegen/values.py` | the C that handles a value by its type: empty, declared, passed, copied and dropped, and the parts it holds, as the member a union has now and the entries still in a dict | `rustc_codegen_ssa::mir::operand` |
+| `codegen/error_codes.py` | the number each exception class has in C, and the test that a raised exception is one of some classes | CPython `Python/errors.c` `PyErr_GivenExceptionMatches` |
+| `codegen/c_definitions.py` | C definitions read as text: the prototype of one, and which ones the rest of the program reaches, so a helper nothing calls is left out | `rustc_monomorphize::collector` |
+| `codegen/c_names.py` | the C name of each type, class and function of the program | `rustc_symbol_mangling` |
 | `codegen/unicode.py` | Unicode property tables read from the running CPython, emitted before the C of `objects/unicode.h` that reads them | |
 | `codegen/headers.py` | the C headers of `runtime/`, one per concern, read by name in the order they are emitted, those of a library named by the library itself; `Included`, which puts each `Header` a program needs in the C once, after the tables it reads, and gathers its link flags; `CProgram`, the C with those flags; and the `objects/list.h` and `objects/set.h` templates whose `//// name` sections are instantiated per element type with `$name` values; `server/url.h` (percent decoding, query strings, cookies, route patterns) and `server/http_request.h`, `server/proxy.h`, `server/http.h` and `server/stream.h` (the parser of a request, the scheme and client a trusted proxy forwards, as uvicorn's `ProxyHeadersMiddleware` reads them, the HTTP/1.1 server on the event loop, and the head, chunks and end of an answer sent while its coroutine runs, with the watch for the client that leaves) are emitted, in that order after the loop, for a program that serves requests, before `server/form.h`, `server/web.h` and `server/webstream.h` (the futures that send the head, a chunk and the end); `text/regex.h` (the backtracking matcher of a pattern's words for `re`, which moves to the second program of a pattern when it has taken more steps than the text has states, and a matcher that follows every path at once for pydantic's `pattern`), `text/re_module.h` (the scan of a string that the `re` prelude calls), `text/re_run_time.h` (a scan with a pattern compiled at run time), and `text/regex_parse.h` and `text/regex_build.h` (the parser and the compiler of a pattern text at run time, which make the words `libraries/re/regex_compile.py` makes and give CPython's messages and positions, within limits on nesting, length and size); `server/weburl.h` parses pydantic's URL types as the `url` crate and pydantic-core do (normalization, punycode hosts, IPv4 and IPv6, pydantic-core's messages) and is emitted after `json/models.h`, only for a program that names a URL type | CPython `Include/`, `Objects/`; Cython `Utility/` |
 
@@ -708,7 +717,9 @@ MIR, its construction, the borrow checker and the passes over it (`rustc_mir_bui
 
 | module | stage | modeled on |
 |---|---|---|
-| `mir/borrowck.py` | moves, initialization, borrow conflicts; the drop of an iterator whose generator has a `finally` or a `with` to run counts as a use of what it borrows, and a call that can enter an owned closure again is refused while a variable the closure captured and changes is borrowed | `rustc_borrowck`, its drop-liveness |
+| `mir/borrowck.py` | the borrow checker: walks each body with what `mir/moves.py` and `mir/reaching_loans.py` found at each point, and reports a use of a value that is moved or not assigned, a move out of a borrow, a change through a read-only borrow and an access that conflicts with a loan; the drop of an iterator whose generator has a `finally` or a `with` to run counts as a use of what it borrows, and a call that can enter an owned closure again is refused while a variable the closure captured and changes is borrowed | `rustc_borrowck/src/lib.rs`, its drop-liveness |
+| `mir/reaching_loans.py` | which loans reach each point and which locals keep each of them: a forward dataflow where a local that takes a reference, an iterator or a lent result also keeps the loans behind it, and a loan ends when no live local keeps it | `rustc_borrowck/src/dataflow.rs` `Borrows` |
+| `mir/moves.py` | which locals may be unassigned, moved or deleted at each point and which of their parts may be moved out: a forward dataflow that keeps the reason of each, with its note and fix, for the error at a later use | `rustc_mir_dataflow::impls` `MaybeUninitializedPlaces` |
 | `mir/stoppers.py` | the borrow checker's errors that disappear when the calls of a `-> None` function that never returns end their path: the body is checked again with those calls cut, and the error gets the fix that annotates the function `-> NoReturn`; and the error for a function that can reach its end without a value | `rustc_borrowck` calls with `target: None` |
 | `mir/module_changes.py` | the functions that change a module value, in place or through a local that borrows a part of it, without `global` in the function the program wrote, and the edit that declares every one a function leaves out in one line, `global A, B`; a value the program does not name itself, as a library's table, needs none | `rustc_borrowck` `static mut` checks |
 | `mir/variants.py` | which optional, union, subclass and `Any` places may have changed since the program tested them: a forward dataflow that a test or an assignment of a known value clears and that a call, a drop, an `await` or a `yield` that may store another value sets, and the error for a use of the tested value after that | `rustc_borrowck` match guards |
@@ -755,10 +766,14 @@ Names, constants and the files of a program (`rustc_resolve`, `rustc_const_eval`
 
 ### `expand/`
 
-Decorators and library forms expanded before validation (`rustc_expand`).
+Decorators and library forms expanded before validation (`rustc_expand`), and the libraries written in typethon added to the program (`rustc_builtin_macros`).
 
 | module | stage | modeled on |
 |---|---|---|
+| `expand/library_definitions.py` | the libraries written in typethon added to the program: each `from itertools import chain` or `import itertools` is replaced by copies of the definitions the program names and those they use, renamed so none meets the program's names, with every position before line one so no message points into them | rustc's `std` crate, whose items a program reaches by `use` and which compiles with it |
+| `expand/library_uses.py` | each use of a library name in the program written as the name of its definition: a call picks the definition for its arguments by the `overloads` of the library's record, and what the library's `Forms` make of a call, an annotation or a decorated function is written in its place; and `Names`, the name each definition gets | `rustc_builtin_macros` |
+| `expand/library_imports.py` | which names of the program an import of a library written in typethon binds, and the errors for a name the library lacks and for one the program defines again | `rustc_resolve::imports` |
+| `expand/library_source.py` | the `definitions.py` of a library read once: its imports, its definitions by name, the names a program may import, and the values it takes from the running CPython | `rustc_metadata::creader` |
 | `expand/decorators.py` | before everything else: each decorator written in the program applied at compile time, the wrapper copied once per decorated function with `*args: P.args, **kwargs: P.kwargs` written as the function's own parameters and `func(*args, **kwargs)` as a direct call of the original, which is kept under a name of its own; a decorator's arguments, `nonlocal` variables and `func.__name__` become values written in place, `@functools.wraps(func)` and `ParamSpec` leave no trace, and a decorator that is only used this way is removed | C++ template instantiation, Rust `macro_rules!` expansion |
 | `expand/enum_lower.py` | before the web stages: each method, `@property`, `@staticmethod` and `@classmethod` of an enum lifted into a function `Enum__name` after the class, `Enum.NAME = OTHER` aliases, the values of an enum with tuple, float or `__init__` values as one function per field that picks the member's constant, `len(Enum)`, `Enum["NAME"]` and `m in Enum` as constants and calls; a member stays a small integer | CPython `Lib/enum.py`, `rustc_ast_lowering` |
 | `expand/flag_lower.py` | before the web stages: each `class P(Flag)` into a plain class that holds the int `value`, checks it as `Flag`'s default `STRICT` boundary does, has `|`, `&`, `^`, `~`, `in`, truth, `==`, iteration, `name`, `str` and `repr` as methods, each `P.NAME` read as `P(value)` and a loop over `P` as a list | CPython `Lib/enum.py` `Flag` |
@@ -820,20 +835,27 @@ Helpers over the syntax tree (`rustc_ast`).
 
 | module | stage | modeled on |
 |---|---|---|
-| `syntax/walk.py` | `walk`, `children`, `copied`, `Visitor` and `Transformer`: `ast.walk`, `ast.iter_child_nodes`, `copy.deepcopy`, `ast.NodeVisitor` and `ast.NodeTransformer` with the fields that hold nodes and the method of each node class looked up once per class; `Written`, the mark of a node that stands for code of the program, which a copy shares | CPython `Lib/ast.py` |
+| `syntax/walk.py` | `walk`, `children`, `copied`, `Visitor` and `Transformer`: `ast.walk`, `ast.iter_child_nodes`, `copy.deepcopy`, `ast.NodeVisitor` and `ast.NodeTransformer` with the fields that hold nodes and the method of each node class looked up once per class; the nodes of a function without those of the functions inside it, and the parent of each node; `Written`, the mark of a node that stands for code of the program, which a copy shares | CPython `Lib/ast.py` |
 | `syntax/scope_renames.py` | every use of a parameter or local in the written source, with the nested functions and comprehensions that read it and the calls that pass it by keyword, under a new name; it tells whether each such call was found | `rustc_resolve` ribs |
 | `syntax/branches.py` | an `if` or `elif` of the written source whose test has one answer, replaced by the branch that runs, and a statement taken out of its block | clippy `needless_bool` |
 | `syntax/rebinding.py` | which uses of a name in the written source read the value one assignment, `for` or `with` gives it, found in the source text because lowering has changed the tree, with the f-strings that hold it rewritten and compared as trees; no answer where a loop, a branch, a nested function or `global` reads both values; and a new name that neither the function, the module nor `builtins` has | `rustc_resolve` ribs |
 | `syntax/scopes.py` | which names a function, lambda, class or comprehension binds and how (parameter, assignment, `:=` in a comprehension, `del`, handler, `match` capture, definition, loop target), as a table of scopes built in one walk; which scope a name read in one refers to; and the visitors that rename or hide names by scope | CPython `Python/symtable.c` |
 | `syntax/contracts.py` | the contract written in an annotation, `inout[T]` or `own[T]` of a parameter and `borrow[T]` of a result, and the type inside it; the only reader of a written contract, which takes `borrow` off each result before the other stages read it | `rustc_ast::ast::BindingMode` |
-| `syntax/annotation_parts.py` | the parts of a written annotation: the name a subscript is of, the type and the metadata inside `Annotated[...]`, which only this module unwraps, the members of a union and their source text in the order written | `rustc_ast::util` |
+| `syntax/annotation_parts.py` | the parts of a written annotation: the name a subscript is of, the type and the metadata inside `Annotated[...]`, which only this module unwraps, the members of a union and their source text in the order written, the type inside a quoted annotation, and the type arguments and type variables of a generic one | `rustc_ast::util` |
 | `syntax/import_forms.py` | `from re import compile as rx` and `import re as regex` written as `re.compile` and `re` in every scope that does not define the name again, with a mark on each `re` it writes that keeps it apart from a variable of that name, and before that a mark on each name of the program that is spelled as a module it did not import whole, so `reads_module` tells a library which `random` is the module; over the table of `syntax/imports.py` | CPython `Python/compile.c` `compiler_from_import` |
-| `syntax/imports.py` | the import table: each imported name with the name it binds, the module and member it stands for and its statement, and the removal of names from their statements | `rustc_resolve::imports` |
+| `syntax/imports.py` | the import table: each imported name with the name it binds, the module and member it stands for and its statement, the removal of names from their statements, and whether a module or a name is imported | `rustc_resolve::imports` |
 | `syntax/substitution.py` | names replaced by the expressions they stand for, as the parameter of a `map` lambda, a decorator's variables, the `cls` of a class method, a capture in a `match` guard and a name of a nested comprehension target are, except where a comprehension, lambda or nested function binds the name again | `rustc_resolve` ribs |
 | `syntax/compile_time.py` | an expression of literals, `str` methods and builtins evaluated when the program is compiled, for `generate_unique_id_function` and the default a `PlainSerializer` writes in a schema | `rustc_const_eval` |
-| `syntax/arguments.py` | the one binder of a call: `bind` gives each parameter its argument, with what is left for `*args` and `**kwargs`, or says what does not fit (too many, missing, unknown name, given twice, a `**` nothing takes), and each caller words its own error; and a default written in place of each argument left out | CPython `Python/ceval.c` `initialize_locals` |
+| `syntax/arguments.py` | the parameters a function declares, with their defaults, and the one binder of a call: `bind` gives each parameter its argument, with what is left for `*args` and `**kwargs`, or says what does not fit (too many, missing, unknown name, given twice, a `**` nothing takes), and each caller words its own error; and a default written in place of each argument left out | CPython `Python/ceval.c` `initialize_locals` |
 | `syntax/comprehensions.py` | the parts of a comprehension a stage writes: a loop that binds one name to each item, and a pair of names to bind | `rustc_ast::util` |
-| `syntax/astutil.py` | shape helpers on Python AST nodes every stage reads: call arguments, access paths, structural equality, the names and parts of an annotation | `rustc_ast::util` |
+| `syntax/new_nodes.py` | the nodes the compiler writes, each placed at the code it stands for: a name read or stored, a call, an attribute, an assignment, a display of constants, an f-string and an import | `rustc_expand::build` |
+| `syntax/flow.py` | whether control passes the end of a block, the loops that never end, the first `return` of a function, and the `yield`s that stand in a `try` with handlers | `rustc_passes::liveness` |
+| `syntax/statements.py` | what a statement is and does: the names, places and value of an assignment, the call it makes, the item it yields, the classes a handler catches and the docstring of a body; the line of a module where new statements go; and a rewrite applied to each statement of a block | `rustc_ast::util` |
+| `syntax/names.py` | the names a tree reads and stores, the attributes it names, the words in a text, and a name that is not taken yet | `rustc_ast::util` |
+| `syntax/declarations.py` | the functions and classes a tree declares, by name and by decorator, and the annotated fields of a class | `rustc_ast::util` |
+| `syntax/calls.py` | what a call calls, by name or by method, and the arguments it is given, by position and by keyword | `rustc_ast::util` |
+| `syntax/expressions.py` | what one expression is, read from its shape alone: a literal and its value, a display and its items, a dotted name, an access path, a test, the branches of an `if` expression, and whether two expressions are the same | `rustc_ast::util` |
+| `syntax/astutil.py` | where a node stands and the code it stands for: `placed` puts a node the compiler made at the code it replaces, `source_text` prints that code and `tree_text` the node itself; the order of nodes in the source; and the marks a node carries, as that of a coroutine. It is the only module that calls `ast.copy_location` and `ast.unparse` | `rustc_span` |
 
 ### `diagnostics/`
 
@@ -869,7 +891,7 @@ A new module goes into the package of its stage, at its place in that package's 
    text uses, and `resolve/project_rename.py` replaces each `mod.name` and imported name with the name of the definition.
    Messages, fixes, the text literals of the generated C, the stub and the names a web route shows are written
    with the names the program has, and each diagnostic carries the file it is in (`Span.file`), which the text and
-   JSON output and `--fix` use. An entry that imports no project file skips this stage. `stdlib/library.py` then takes
+   JSON output and `--fix` use. An entry that imports no project file skips this stage. `expand/library_definitions.py` then takes
    each import of a library module out of the program and puts in its place the definitions the `definitions.py` of the
    library's folder holds for the names the program uses, with what they call. Each gets a name that starts
    with `_` and the module's name, so an extension module exports none and no name of the program meets it. Their
@@ -910,7 +932,7 @@ A new module goes into the package of its stage, at its place in that package's 
    the variables they are and a lambda's parameters by the `Callable[...]` it is passed to, `typeck/operators.py`, `typeck/callee.py` and `typeck/methods.py` type operators, calls and the methods of builtin types, `typeck/statements.py` types statements, `typeck/stores.py` records in `Program.once` the objects and keys that an augmented assignment written as `x = x + v` names twice, so the MIR works each out once, `typeck/patterns.py` checks each `match`'s patterns against its subject and finds a value no case covers or a case that can never run, `typeck/displays.py` types list, set, dict
    and tuple displays and comprehensions, `middle/conversions.py` lists each builtin
    conversion with its types and its C, and `middle/format_spec.py` parses f-string format specs. The result is the typed program in `middle/program.py`, over the type model and
-   exception hierarchy in `middle/types.py`; `syntax/astutil.py` holds the AST shape helpers every stage reads. Rejections are
+   exception hierarchy in `middle/types.py`; `syntax/` holds the helpers over the syntax tree every stage reads. Rejections are
    `CompileError`s from `diagnostics/errors.py`, each diagnostic named by a code from `diagnostics/codes.py`.
 4. `mir/build.py` lowers each function to MIR (`mir/body.py`): basic blocks of places, operands, explicit borrows and drops,
    in the shape of Rust's MIR. `mir/build_state.py` holds the blocks, locals and temporaries of the body, and every other `mir/build_*.py`
@@ -925,7 +947,8 @@ A new module goes into the package of its stage, at its place in that package's 
    `mir/copies.py` turns a move of a `str`, or of a tuple or optional of scalars and strings, into a copy where the
    moved place is borrowed, a field or an element, or is used again later by a liveness analysis; a move the borrow
    checker accepts stays a move, so no program that compiled before gains a copy.
-   `mir/borrowck.py` runs dataflow analyses over it (`mir/dataflow.py`) and rejects use after a move, changes through a
+   `mir/borrowck.py` runs dataflow analyses over it (`mir/moves.py` and `mir/reaching_loans.py`, solved by
+   `mir/dataflow.py`) and rejects use after a move, changes through a
    read-only borrow, aliasing inout arguments and changes to a list during a loop over it. `mir/ranges.py` then deletes
    each `assert` it proves: a forward dataflow over the `int` locals keeps differences `x - y <= c` between locals, the
    `len` of a list and zero, learns them from each comparison a `switchInt` branches on, from an earlier `assert` that
@@ -969,7 +992,8 @@ A new module goes into the package of its stage, at its place in that package's 
    `runtime/aio/coroutines.h` holds the handle that owns a task and its frame, and the futures of `sleep`, a task and
    `gather` over `aio/loop.h`. `codegen/callables.py` writes
    each function value as a struct that starts with the call and holds the variables its function reads, passed as
-   a pointer to that first member, as Rust passes `&dyn Fn`. `codegen/c_types.py` writes a struct and helper functions per class, list, tuple and optional type,
+   a pointer to that first member, as Rust passes `&dyn Fn`. `codegen/structs.py` writes a struct per class, tuple, optional, union, dict and set type, and `codegen/classes.py`, `codegen/lists.py`, `codegen/tuples.py`,
+   `codegen/optionals.py` and `codegen/unions.py` the functions of each type they are named after,
    `codegen/dicts.py` writes each dict type's entries in insertion order with an open-addressing index over them; a
    deleted key leaves a marked hole in the entries and a deleted slot in the index, and the entries are compacted
    when holes outnumber keys or the index grows, as CPython's `dictobject.c` leaves `DKIX_DUMMY`, so `pop` takes

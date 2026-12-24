@@ -12,8 +12,10 @@ from typethon.diagnostics.errors import (
     help_only,
     span_of,
 )
-from typethon.syntax.astutil import defines, is_store, listed_items, string_literal
+from typethon.syntax.declarations import defines
+from typethon.syntax.expressions import listed_items, string_literal
 from typethon.syntax.imports import imported_by
+from typethon.syntax.names import is_store
 from typethon.syntax.walk import walk
 from typethon.validate.class_shape import constant
 

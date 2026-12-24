@@ -10,9 +10,7 @@ from typethon.libraries.fastapi.names import V, w
 from typethon.libraries.fastapi.program import WebProgram, awaited, dependency_type, keyword_arguments
 from typethon.libraries.fastapi.web_model import Dependency
 from typethon.middle.natives import built
-from typethon.syntax.astutil import (
-    placed,
-)
+from typethon.syntax.astutil import placed
 from typethon.syntax.walk import copied, walk
 
 STARTED = f"{w('started')}()\nawait asyncio.sleep({V}paused)\n"

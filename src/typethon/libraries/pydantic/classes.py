@@ -6,7 +6,10 @@ from typethon.diagnostics.errors import Applicability, Edit, Fix, Span, error_at
 from typethon.libraries.pydantic.email_tables import NAME_EMAIL
 from typethon.libraries.pydantic.fields import FieldDecl, ModelDecl
 from typethon.libraries.pydantic.url_types import base_of
-from typethon.syntax.astutil import every_arg, field_name, named, names_within
+from typethon.syntax.declarations import field_name
+from typethon.syntax.expressions import named
+from typethon.syntax.names import names_within
+from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import walk
 
 
@@ -27,7 +30,7 @@ def body_annotations(item: ast.stmt) -> list[ast.expr]:
         return [item.annotation]
     if not isinstance(item, ast.FunctionDef):
         return []
-    given = [*(arg.annotation for arg in every_arg(item)), item.returns]
+    given = [*(arg.annotation for arg in own_parameters(item.args)), item.returns]
     return [annotation for annotation in given if annotation is not None]
 
 

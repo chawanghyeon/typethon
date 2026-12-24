@@ -24,7 +24,8 @@ from typethon.middle.types import (
     VarTupleT,
     show,
 )
-from typethon.syntax.astutil import part_of, placed
+from typethon.syntax.astutil import placed
+from typethon.syntax.new_nodes import part_of
 from typethon.syntax.walk import walk
 
 ASDICT_ADVICE = (

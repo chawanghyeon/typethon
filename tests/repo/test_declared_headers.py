@@ -21,7 +21,7 @@ PATTERN_SEARCHES = ("search", "match", "fullmatch", "findall", "finditer")
 CALLED = "called"
 CODEGEN = {"driver.py", "codegen"}
 PATTERNS_IN_CODEGEN = {
-    ("codegen/c_types.py", "IDENTIFIER.findall"): 1,
+    ("codegen/c_definitions.py", "IDENTIFIER.findall"): 1,
     ("codegen/unicode.py", "re.findall"): 1,
     ("codegen/unicode.py", "re.finditer"): 1,
 }

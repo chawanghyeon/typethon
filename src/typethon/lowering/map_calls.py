@@ -7,8 +7,11 @@ from typethon.lowering.iterables import CONSUMERS, is_fromkeys
 from typethon.lowering.key_arguments import key_function
 from typethon.lowering.unpacking import Reads
 from typethon.middle.program import SET_METHODS
-from typethon.syntax.astutil import loaded, named, placed, read_names, rows_listed, source_text, store_name
+from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.comprehensions import each_of
+from typethon.syntax.expressions import named
+from typethon.syntax.names import read_names
+from typethon.syntax.new_nodes import loaded, rows_listed, store_name
 from typethon.syntax.scopes import Comprehension
 from typethon.syntax.substitution import renamed
 from typethon.syntax.walk import Transformer

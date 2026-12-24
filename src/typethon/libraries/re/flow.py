@@ -6,21 +6,13 @@ from functools import reduce
 from typethon.diagnostics.errors import CompileError, Diagnostics
 from typethon.libraries.re.patterns import Operation, Patterns, Registry, binds
 from typethon.middle.types import without_none
-from typethon.syntax.astutil import (
-    defines,
-    every_arg,
-    is_none,
-    is_not,
-    may_fall_off,
-    named,
-    own_nodes,
-    read_names,
-    starred,
-    tests_membership,
-    without_names,
-)
-from typethon.syntax.scopes import Comprehension, binder_name, comprehension_items, global_names
-from typethon.syntax.walk import Visitor, walk
+from typethon.syntax.calls import starred
+from typethon.syntax.declarations import defines
+from typethon.syntax.expressions import is_none, is_not, named, tests_membership
+from typethon.syntax.flow import may_fall_off
+from typethon.syntax.names import read_names, without_names
+from typethon.syntax.scopes import Comprehension, binder_name, comprehension_items, global_names, own_parameters
+from typethon.syntax.walk import Visitor, own_nodes, walk
 
 FIRST = ("match", "search", "fullmatch")
 KEEPING = ("iter", "list", "reversed", "sorted", "tuple")
@@ -189,7 +181,7 @@ class MatchFlow(Patterns, Visitor):
 
     def inner(self, node: FunctionNode | ast.Lambda, known: Env, body: Iterable[ast.AST]) -> None:
         outer, saved = self.frames[-1], (self.env, self.seen, self.records)
-        params = [a.arg for a in [*node.args.posonlyargs, *every_arg(node)]]
+        params = [a.arg for a in own_parameters(node.args)]
         frame = self.enter(own_nodes(node), params)
         self.env = {
             name: shape

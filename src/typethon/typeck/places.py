@@ -43,20 +43,12 @@ from typethon.middle.types import (
     show,
     stored,
 )
-from typethon.syntax.astutil import (
-    access_path,
-    awaited_call,
-    generic_name,
-    impure,
-    int_literal,
-    is_none,
-    loaded,
-    method_call,
-    own_nodes,
-    placed,
-    source_text,
-    store_name,
-)
+from typethon.syntax.annotation_parts import generic_name
+from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.calls import awaited_call, method_call
+from typethon.syntax.expressions import access_path, impure, int_literal, is_none
+from typethon.syntax.new_nodes import loaded, store_name
+from typethon.syntax.walk import own_nodes
 from typethon.typeck.arguments import read_again, typed_argument
 from typethon.typeck.choices import Again
 from typethon.typeck.distinct import distinct_of

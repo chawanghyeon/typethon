@@ -1,7 +1,9 @@
 import ast
 from collections.abc import Iterator
 
-from typethon.syntax.astutil import annotated_assign, functions_in, placed
+from typethon.syntax.astutil import placed
+from typethon.syntax.declarations import functions_in
+from typethon.syntax.new_nodes import annotated_assign
 from typethon.syntax.walk import Transformer, children
 
 SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)

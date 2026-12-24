@@ -1,7 +1,7 @@
 import ast
 
 from typethon.middle.types import EnumT, Type
-from typethon.syntax.astutil import called, written_call
+from typethon.syntax.new_nodes import called, written_call
 from typethon.typeck.arguments import called_instead, rewritten_call
 from typethon.typeck.state import FnCtxt
 

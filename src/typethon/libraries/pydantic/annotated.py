@@ -19,17 +19,12 @@ from typethon.libraries.pydantic.raw import HOOK, JSON, OUTPUT, takes_any, tests
 from typethon.libraries.pydantic.source import parsed
 from typethon.middle.natives import COPIED
 from typethon.syntax.annotation_parts import immutable
-from typethon.syntax.astutil import (
-    called,
-    loaded,
-    named,
-    relocated,
-    replaced_in,
-    sole_argument,
-    string_literal,
-    tree_text,
-)
+from typethon.syntax.astutil import relocated, tree_text
+from typethon.syntax.calls import sole_argument
 from typethon.syntax.compile_time import STRING_METHODS, evaluated, single_return, unknown_part
+from typethon.syntax.expressions import named, string_literal
+from typethon.syntax.new_nodes import called, loaded
+from typethon.syntax.statements import replaced_in
 from typethon.syntax.walk import Transformer, copied, walk
 
 WHEN_USED = ("always", "json")

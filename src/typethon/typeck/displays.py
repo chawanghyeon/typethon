@@ -27,20 +27,11 @@ from typethon.middle.types import (
     shared_items,
     show,
 )
-from typethon.syntax.astutil import (
-    access_path,
-    all_leaves,
-    called,
-    leaves,
-    loaded,
-    named,
-    placed,
-    source_text,
-    stands_for,
-    starred,
-    store_name,
-)
+from typethon.syntax.astutil import placed, source_text, stands_for
+from typethon.syntax.calls import starred
 from typethon.syntax.comprehensions import each_of, stored_pair
+from typethon.syntax.expressions import access_path, all_leaves, leaves, named
+from typethon.syntax.new_nodes import called, loaded, store_name
 from typethon.syntax.scopes import Comprehension
 from typethon.typeck.annotations import converted_fix
 from typethon.typeck.assignments import lendable_part
