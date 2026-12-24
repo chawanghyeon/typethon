@@ -29,7 +29,7 @@ TIMEOUT = 60
 PANIC = {0: 0, 1: 101}
 RUN_SETTINGS = ("PYTHONHASHSEED", "TZ", "LANG", "LC_ALL", "LC_CTYPE", "COLUMNS")
 RELEASED = driver.executable_flags(sanitize=False, count_allocs=False)
-SANITIZED = [*driver.executable_flags(sanitize=True, count_allocs=True), "-O0"]
+SANITIZED = [*driver.executable_flags(sanitize=True, count_allocs=True), "-O0", "-g0"]
 UNBUILT: dict[Path, tuple[CProgram, str]] = {}
 GUARD = '\n\nif __name__ == "__main__":\n    main()\n'
 

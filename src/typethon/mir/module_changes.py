@@ -7,6 +7,7 @@ from typethon.middle.contracts import declared_change
 from typethon.middle.program import INIT, Program
 from typethon.middle.types import Kind
 from typethon.mir.body import Body, Lookup, Place, Ref, RefKind, Statement, Terminator, borrow_of, span_of_node, written
+from typethon.syntax.scopes import Scope, global_names, holder, scope_table
 from typethon.syntax.walk import walk
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
@@ -17,6 +18,11 @@ def outer_function(tree: ast.AST, line: int) -> Function | None:
         if isinstance(node, ast.ClassDef | Function) and node.lineno <= line <= (node.end_lineno or line):
             return node if isinstance(node, Function) else outer_function(node, line)
     return None
+
+
+def reads_module(scope: Scope, name: str) -> bool:
+    here = any(n.id == name for n in scope.reads) and holder(scope, name) is None
+    return here or any(reads_module(inner, name) for inner in scope.children)
 
 
 def changed_place(node: Statement | Terminator) -> Place | None:
@@ -46,10 +52,9 @@ class ModuleChanges:
 
     def undeclared(self, name: str, span: Span) -> Function | None:
         function = outer_function(self.tree(span.file), span.line)
-        nodes = [] if function is None else list(walk(function))
-        declared = any(isinstance(n, ast.Global) and name in n.names for n in nodes)
-        named = any(isinstance(n, ast.Name) and n.id == name for n in nodes)
-        return function if named and not declared else None
+        if function is None or name in global_names(walk(function)):
+            return None
+        return function if reads_module(scope_table(function), name) else None
 
     def found(self, bodies: list[Body]) -> dict[tuple[Function, str], Span]:
         found: dict[tuple[Function, str], Span] = {}

@@ -296,7 +296,7 @@ once before a merge to `main`, which may hold several steps.
 |---|---|---|---|---|
 | A1 land `perf/next`: fast tree walk, result caches, commit check of changed parts; link this file from `README.md`, which a repository test demands | `syntax/walk.py`, `scripts/check`, `tests/support/native.py`, 127 files; `README.md` | `ast.walk` and visitor copies | full check, cold and warm | done: C of 1,861 programs unchanged, 436 s to 355 s of CPU; full check 11 min 12 s with an empty cache, 9 s with a full one |
 | A2 comparison tool, and counters that may only fall: runs per program and the table that caused each, library names, abstract methods | `tests/support/`, `tests/repo/` | nothing | two runs on one commit are equal | done for the C: `tests/support/compare.py`; the counters are repository tests |
-| A3 baselines: tests, `bench/run.py`, `bench/web.py`, 100 tasks, time per stage and of the C compiler | this file | nothing | numbers in section 10 | todo |
+| A3 baselines: tests, `bench/run.py`, `bench/web.py`, 100 tasks, time per stage and of the C compiler | this file | nothing | numbers in section 10 | done, but the time per stage was read from profiles and not kept |
 | A4 dead code and small copies; `web/collect.is_main_guard` ignores the operator, so a test comes first (p) | about 12 modules, 6 headers | about 130 lines | same C |done: same C for all 1,864 programs with the old headers |
 
 ### Part B: fewer runs, no new rule
@@ -375,7 +375,7 @@ E11 waits for question 1, since `lending` stays until lenders of module values h
 
 | step | files | deletes | verified by | status |
 |---|---|---|---|---|
-| E1 `Signature` split from `Func`; `declare/`; the module body checked first | `middle/program.py`, `typeck/collect.py`, `check.py` | `collect_items`, 5 stops | same C, `tests/ui` | todo |
+| E1 `Signature` split from `Func`; `declare/`; the module body checked first | `middle/program.py`, `typeck/collect.py`, `check.py` | `collect_items`, 5 stops | same C, `tests/ui` | done without the new record: `typeck/collect.py` reads every signature before any body, the module body is checked first, and `test_one_pass` checks the bodies last first and gets the same errors. `Func` keeps a function's locals beside its signature, since two records read by the same 40 modules would only add a name |
 | E2 `borrow[T]` accepted and checked for parts of parameters; loans from the signature (p) | `__init__.py`, `syntax/contracts.py`, `typeck/statements.py`, `mir/borrowck.py`, `codegen/vtables.py`, an explanation page | the `$change` copies, `RefMode`, the tables `inferred`, `changing` and `fixed` | new run and ui cases; one web case for the OpenAPI document | done: a function that returns a part of a parameter without `borrow[T]` gets `move-out-of-borrow` with the edit, the loans of a written lender come from its signature, and a caller that changes the lent part needs the right to change every argument it may come from; a part of a module value waits for question 1 |
 | E3 contracts on route functions; the route edit with `response_model=None` (p) | `web/params.py`, `classify.py`, `handlers.py`, `rewrite.py` | `handler_annotation` | the fixed program's `/openapi.json` equals the original's | done for `inout` and `own`: a route parameter may carry a contract, the web stages write `inout` on every request they pass on, and a handler takes one request; a route may leave its types out, as `docs/reference/language.md` says, so no error asks for a result type and the edit with `response_model=None` is not needed |
 | E4 `global` for a change in place: error and edit (p) | `mir/module_changes.py`, `validate/function_rules.py` | the refusal beside a nested reader | `tests/ui/constants` | done: the function that makes the change writes it, also for a nested function or lambda in it, and a caller writes nothing until question 2 is answered; the refusal beside a nested reader stays only where the function gives the name a new value |
@@ -397,7 +397,7 @@ E11 waits for question 1, since `lending` stays until lenders of module values h
 | F3 language guide from the six rules; `docs/internals/architecture.md` with one row per library; "one method per kind" in `CLAUDE.md` reads "one function" (p) | `docs/`, `CLAUDE.md` | paragraphs about guessing | examples run as tests | done: 695 lines and `skills/typethon/`; the word in `CLAUDE.md` is left to its owner |
 | F4 `inout[list[T]]` for Python callers | `codegen/extension.py`, `exports.py` | its refusal | `tests/output/test_extension.py` | done: a list, dict or set whose items never change is written back into the caller's object; a list of lists is still refused, as writing it back would replace the inner lists the caller holds |
 | F5 a changed module is built when Python imports it | `importer.py`, `manifest.py` | nothing | `tests/output/test_importer.py` | done: `typethon.importer.install()` builds a module listed in `[tool.typethon] modules` when Python imports it, keyed by its sources and the compiler |
-| F6 part 2 of the plan: old tasks, 50 new tasks, 20 ordinary Python programs | outside the package | nothing | numbers in section 10 | todo |
+| F6 part 2 of the plan: old tasks, 50 new tasks, 20 ordinary Python programs | outside the package | nothing | numbers in section 10 | done |
 
 ## 7. What is deleted
 
@@ -455,13 +455,34 @@ Read by an earlier survey at the commits of 2026-12-22 and 2026-12-23.
 
 ## 10. Baseline and results
 
-Filled by A3 and at each merge: full check time, runs per program, time of `typethon check` on the tasks, `bench/run.py`, tasks solved.
-Known before the work: 29 minutes 24 seconds for the full check; 3.1 runs per program on 87 task solutions and 2.3 on 46 FastAPI examples;
-621 edits in 29,882 lines of those solutions, about 2.1 per 100 lines, not counting field types.
+Before is `b6796428`, the commit the work started from; after is `a2e1fee6`. All with four workers on the same machine.
 
-Unchecked: that generated C is stable between two runs (A2 settles it); that copying an immutable value after the borrow check needs no second check
-(B9); that one run halves the time, as the share of the C compiler is unknown (A3); how FastAPI and pydantic show `Annotated[T, "borrow"]` and `"own"`
-in OpenAPI (E2, E3).
+| measure | before | after |
+|---|---|---|
+| full check | 29 min 24 s | 168 s when the compiler changed and the C it writes did not; 270 s when the C changed too; 625 s with an empty cache |
+| failed tests | several, pushed to `main` | 0 of 12,127 |
+| `typethon check` on the 100 old tasks, those both accept | 227.9 s | 110.5 s, 0.485 of it |
+| old tasks whose output equals CPython's | 54 of 100 | 96 of 100, the edits written by `check --fix --unsafe-fixes` |
+| new tasks, solved by agents that saw the skill and the errors only | not measured | 48 of 50 after one round of errors; one of the other two differs only in the order of JSON keys, which SQLModel itself changes between runs |
+| ordinary Python programs ported | not measured | 20 of 20 print what CPython prints, with no sanitizer report: 24.3 changed lines per 100, of which `--fix` wrote 6 |
+| types `--fix` writes in those programs with every type taken out | 279 of 820 lines at `8dd8d0d4` | 531 of 820 lines |
+
+Run time of `bench/run.py`, the better of two runs of five, and requests per second of `bench/web.py --only typethon`, the better of two:
+
+| program | before | after |
+|---|---|---|
+| nbody | 0.112 s | 0.111 s |
+| sort | 0.579 s | 0.580 s |
+| words | 0.246 s | 0.253 s; 2 % slower at the median of 40 runs in turn |
+| scan | 0.653 s | 0.658 s |
+| plain JSON | 199,365 | 205,136 |
+| path and query | 182,705 | 187,783 |
+| JSON body, one model | 171,735 | 176,841 |
+| list of 100 models | 55,491 | 57,256 |
+| `await sleep(0)` | 191,532 | 194,406 |
+
+The ported programs leave out what typethon does not have: locale or gettext in three of them, old pickle formats and `__dir__` in one, and file
+objects became `io.StringIO` or `io.BytesIO` in three.
 
 ## 11. Questions for the user
 
