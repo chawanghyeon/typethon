@@ -31,6 +31,7 @@ from typethon.expand.decorators import expand_decorators
 from typethon.expand.enum_lower import lower_enums
 from typethon.expand.flag_lower import lower_flags
 from typethon.expand.module_names import expand_module_names
+from typethon.expand.type_aliases import expand_type_aliases
 from typethon.expand.typed_dicts import lower_typed_dicts
 from typethon.items import Items
 from typethon.libraries.registry import LIBRARIES
@@ -105,6 +106,7 @@ def expand(tree: ast.Module, given: Expansion) -> None:
     errors = given.errors
     LIBRARIES.run(Phase.WRITTEN, tree, given)
     expand_module_names(tree, errors, LIBRARIES)
+    expand_type_aliases(tree, errors, LIBRARIES)
     literal_calls = LIBRARIES.literal_calls(tree)
     if literal_calls is not None:
         fold_constant_arguments(tree, literal_calls)
@@ -133,6 +135,7 @@ def stages(joined: Joined, gone: set[str], errors: Diagnostics, executable: bool
     module = validate(tree, errors, LIBRARIES, executable, serving)
     module.gone = gone
     module.makers = given.makers
+    module.called = given.called
     module.typed_dicts = given.typed_dicts
     check_function_rules(module, errors)
     module.modes = modes

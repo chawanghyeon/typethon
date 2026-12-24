@@ -33,6 +33,7 @@ from typethon.libraries.json.names import (
     write_def,
     writer,
 )
+from typethon.libraries.json.stages import Stages, staged
 from typethon.libraries.re.matcher import UNICODE_TABLES, code_table, unicode_definition
 from typethon.libraries.re.regex_compile import compile_regex
 from typethon.middle.program import Enumeration
@@ -62,6 +63,7 @@ from typethon.middle.types import (
     VarTupleT,
     components,
     is_copy,
+    json_native,
     opaque_number,
     parted,
     parts_of,
@@ -236,6 +238,8 @@ class Options:
     before_hooks: Mapping[tuple[str, str], str] = field(default_factory=dict)
     computed: Mapping[tuple[str, str], str] = field(default_factory=dict)
     model_hooks: Mapping[str, str] = field(default_factory=dict)
+    stages: Mapping[tuple[str, str], Stages] = field(default_factory=dict)
+    model_stages: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     constrained: tuple[tuple[Type, Constraints], ...] = ()
     subsets: tuple[tuple[str, ClassT, frozenset[str]], ...] = ()
     drops_defaults: bool = False
@@ -254,6 +258,7 @@ class Codec:
         self.before_hooks = options.before_hooks
         self.computed = options.computed
         self.model_hooks = options.model_hooks
+        self.stages, self.model_stages = options.stages, options.model_stages
         self.drops_defaults = options.drops_defaults
         self.picks, self.forms = options.picks, options.forms
         self.at: ast.AST = options.at or ast.Pass(lineno=1, col_offset=0, end_lineno=1, end_col_offset=0)
@@ -470,8 +475,8 @@ class Codec:
         better = "(fields && t.fields && fields != t.fields ? fields < t.fields : t.degree < rank)"
         choice = member_choice(i, ct)
         return (
-            f"{{ tt_errors t = {{0}}; t.json_mode = e->json_mode; t.held = e->held; tt_loc at = {{loc, "
-            f"{c_string(label(member))[0]}, 0}}; "
+            "{ tt_errors t = {0}; t.json_mode = e->json_mode; t.held = e->held; t.objects = e->objects; "
+            f"tt_loc at = {{loc, {c_string(label(member))[0]}, 0}}; "
             f"{ctype(member)} v; if ({reader(member)}(node, &v, &t, &at)) {{ "
             f"if (t.degree == TT_EXACT && !t.fields) {{ {release} *out = {choice}; "
             f"tt_errors_drop(&t); tt_errors_drop(&fail); return true; }} "
@@ -521,7 +526,8 @@ class Codec:
         return codec(t, read, f"{tables} tt_json_put_str(out, t[*v], t_n[*v]);")
 
     def check_model(self, model: Model) -> None:
-        unhooked = [n for n, v in model.field_validators.items() if v and (model.name, n) not in self.field_hooks]
+        hooked = {*self.field_hooks, *self.stages}
+        unhooked = [n for n, v in model.field_validators.items() if v and (model.name, n) not in hooked]
         if unhooked or (model.model_validators and model.name not in self.model_hooks):
             raise self.fail(f"`{model.name}` has validators that no function was given for")
 
@@ -552,6 +558,9 @@ class Codec:
             return None if value is None else f"r.f_{f.name} = {value};"
         return f"if (!tt_unwinding) r.f_{f.name} = {value};"
 
+    def stages_of(self, model: Model, f: ModelField) -> Stages | None:
+        return self.stages.get((model.name, f.name))
+
     def field_steps(self, model: Model, f: ModelField, target: str, at: str = "&at") -> list[str]:
         def hooked(hooks: Mapping[tuple[str, str], str]) -> list[str]:
             hook = hooks.get((model.name, f.name))
@@ -563,6 +572,9 @@ class Codec:
             steps.append(f"tt_v_strip({held})" if f.type == STR else f"(!{target}.has || tt_v_strip({held}))")
         if f.checks.limited:
             steps.append(f"{checker(f.type, f.checks)}(&{target}, v, e, {at})")
+        stages = self.stages_of(model, f)
+        after = () if stages is None else stages.after
+        steps += [f"{hook}(&{target}, e, {at}, in[{stage}], &r, got)" for hook, stage in after]
         return steps + hooked(self.field_hooks)
 
     def checks(self, model: Model, f: ModelField, target: str, ok: str, at: str = "&at") -> str:
@@ -594,11 +606,17 @@ class Codec:
         seen = f"r.f_{word} |= INT64_C({bit}); " if model.tracked else ""
         seen += f"used[{i}] = at.name; " if model.extra != "ignore" else ""
         absent = f"{default} got[{i}] = true;" if default else "tt_fail(e, &at, node, TT_ET_MISSING);"
+        taken, stages = f"{call} {steps}", self.stages_of(model, f)
+        if stages is not None:
+            objects = str(not json_native(f.type)).lower()
+            wiped = f"{dropped(f.type, f'&{target}')} memset(&{target}, 0, sizeof {target}); got[{i}] = false;"
+            steps = f"{wiped} {staged(stages.before, taken, '&at', objects)}"
+            taken = staged(stages.before, taken, "&at", "e->objects")
         if default and steps and model.validate_default:
             absent += " " + self.checked_default(f, target, steps)
         return (
             f"{{ tt_json *v = tt_json_get(node, {key}, {n}); tt_loc at = {{loc, {key}, 0}}; {later}"
-            f"if (v) {{ {call} {steps} set++; {seen}"
+            f"if (v) {{ {taken} set++; {seen}"
             f"}} else {{ {absent} }} "
             f"if (!got[{i}]) ok = false; }}"
         )
@@ -626,23 +644,36 @@ class Codec:
         )
 
     def after_hook(self, model: Model, cleanup: str) -> str:
-        hook = self.model_hooks.get(model.name)
-        return f"if (!{hook}(&r, e, loc, node)) {{ {cleanup} return false; }} " if hook else ""
+        hook, node = self.model_hooks.get(model.name), "given" if model.name in self.model_stages else "node"
+        return f"if (!{hook}(&r, e, loc, {node})) {{ {cleanup} return false; }} " if hook else ""
+
+    def entered(self, t: ClassT, model: Model, read: str) -> list[str]:
+        hooks = self.model_stages.get(model.name)
+        if hooks is None:
+            return [define(read_head(t), read)]
+        inner = f"{reader(t)}_checked"
+        params = f"tt_json *node, {ctype(t)} *out, tt_errors *e, const tt_loc *loc, tt_json *given"
+        body = f"e->objects = objects; ok = {inner}(v, out, e, loc, node); e->objects = was;"
+        run = staged(hooks, body, "loc", "e->objects", "")
+        outer = f"tt_json *v = node; bool ok = false, was = e->objects; {run} return ok;"
+        return [define(f"static bool {inner}({params})", f"(void)given; {read}"), define(read_head(t), outer)]
 
     def defs_root(self, t: ClassT, model: Model) -> list[str]:
         f = model.fields[0]
         held = self.prepared(f)
         cleanup = " ".join(dropped(x.type, f"&r.f_{x.name}") for x in [f, *model.privates])
         steps = self.checks(model, f, held, "ok", "loc")
-        taken = moded(f.type, "tt_bytes_val", model.val_json_bytes, f"ok = {reader(f.type)}(node, &{held}, e, loc);")
+        taken = moded(f.type, "tt_bytes_val", model.val_json_bytes, f"ok = {reader(f.type)}(v, &{held}, e, loc);")
+        checked, stages = f"{taken} {steps}", self.stages_of(model, f)
+        if stages is not None:
+            checked = staged(stages.before, checked, "loc", "e->objects")
         read = (
-            f"{ctype(t)} r = {{0}}; tt_json *v = node; bool ok = false; "
-            f"{taken} "
-            f"{steps} if (!ok) return false; {self.private_steps(model)}{self.after_hook(model, cleanup)}"
+            f"{ctype(t)} r = {{0}}; tt_json *v = node; const bool got[1] = {{false}}; (void)got; bool ok = false; "
+            f"{checked} if (!ok) return false; {self.private_steps(model)}{self.after_hook(model, cleanup)}"
             "e->fields = tt_v_fields(e, 1); *out = r; return true;"
         )
         written = moded(f.type, "tt_bytes_ser", model.ser_json_bytes, f"{writer(f.type)}(out, &v->f_{f.name});")
-        return codec(t, read, written)
+        return [*self.entered(t, model, read), write_def(t, written)]
 
     def private_steps(self, model: Model) -> str:
         steps: list[str] = []
@@ -680,7 +711,7 @@ class Codec:
             f"{self.extra_read(len(fields)) if allowed else ''}{self.private_steps(model)}"
             f"{after}e->fields = tt_v_fields(e, set); *out = r; return true;"
         )
-        return [define(read_head(t), read), self.model_write(t, model)]
+        return [*self.entered(t, model, read), self.model_write(t, model)]
 
     def defs_open(self, t: DynT) -> list[str]:
         base = ClassT(t.name)
@@ -851,7 +882,7 @@ class Codec:
         branches = " ".join(self.tagged_branch(t, i, name) for i, names in tags for name in names)
         return (
             "if (node->kind != TT_JSON_OBJECT) "
-            "return tt_fail(e, loc, node, e->json_mode ? TT_ET_DICT : TT_ET_MODEL_ATTRIBUTES); "
+            "return tt_fail(e, loc, node, tt_v_from_text(e) ? TT_ET_DICT : TT_ET_MODEL_ATTRIBUTES); "
             f"tt_json *tag = tt_json_get(node, {quoted}, {n}); "
             f"if (!tag) return tt_fail_tag(e, loc, node, {quoted}, NULL, {expected}); "
             f"if (tag->kind == TT_JSON_STR) {{ {branches} }} "

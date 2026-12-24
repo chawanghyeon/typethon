@@ -1,0 +1,15 @@
+error[invalid-arguments]: `pet` is told apart by `kind` after its `before` validator, so a dict is read
+  --> before_any_arguments.py:52:11
+   |
+52 |     print(Owner(pet={"kind": "cat"}))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: read the model from a dict (unsafe fix)
+
+error[unsupported-syntax]: `model_construct` keeps the fields of `Order` unread, and a `before` validator that takes `Any` is what reads one
+  --> before_any_arguments.py:53:11
+   |
+53 |     print(Order.model_construct(day=None))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: call the class, which runs it (unsafe fix)
+
+2 errors

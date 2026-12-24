@@ -1,0 +1,8 @@
+error[invalid-export]: `Any` is a JSON value inside the module, and a function or class Python reaches cannot take, return or hold one yet
+  --> module_any.py:17:1
+   |
+17 | def total(items: list[Item]) -> int:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: take or return its text as a `str`, or leave this out of `__all__`
+
+1 error

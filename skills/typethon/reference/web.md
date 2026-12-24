@@ -171,7 +171,8 @@ an import cycle that CPython refuses is refused, and two models of one name in t
 - `include=` and `exclude=` are literals. `json.dumps` does not take a model: use `model_dump_json()`.
 - A field of a frozen model is not assigned. Build a copy with `model_copy(update={...})`.
 - A URL field takes `HttpUrl("https://example.com")`, a `SecretStr` field `SecretStr("...")`.
-- A `field_validator` runs `before` or `after`, a `model_validator` only `after`. There is no `strict`, no `use_enum_values`
+- A `field_validator` and a `model_validator` run `before` or `after`; a `before` one that takes `Any` gets the raw JSON
+  value, so test it with `isinstance` and return `Any` or the type it makes. There is no `strict`, no `use_enum_values`
   and no `validate_assignment` together with a `model_validator`.
 - A `TypeAdapter` is made once at module level: `NUMBERS = TypeAdapter(list[int])`.
 - Settings come from `pydantic_settings`. A nested model is given as JSON in one variable.

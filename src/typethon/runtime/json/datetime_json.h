@@ -388,8 +388,8 @@ static bool tt_dt_read_timedelta(tt_json *node, tt_N_timedelta *out, tt_errors *
         if (fabs(x) >= 86400000000000.0) why = "durations may not exceed 999,999,999 days";
         else *out = tt_dt_td_wide(node->kind == TT_JSON_INT ? (tt_dt_wide)node->i * 1000000 : (tt_dt_wide)rint(x * 1e6), 0);
     } else {
-        return tt_dt_json_type(e, "time_delta_type", loc, node, e->json_mode ? "Input should be a valid duration" : "Input should be a valid timedelta");
+        return tt_dt_json_type(e, "time_delta_type", loc, node, tt_v_from_text(e) ? "Input should be a valid duration" : "Input should be a valid timedelta");
     }
-    const char *head = e->json_mode ? "Input should be a valid duration, " : "Input should be a valid timedelta, ";
+    const char *head = tt_v_from_text(e) ? "Input should be a valid duration, " : "Input should be a valid timedelta, ";
     return !why || tt_fail_why(e, "time_delta_parsing", loc, node, head, why);
 }

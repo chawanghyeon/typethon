@@ -840,7 +840,7 @@ static tt_loc tt_loc_key(const tt_loc *up, const tt_json *key) {
 struct tt_errors {
     tt_text data;
     int64_t count;
-    bool json_mode, held, fronted;
+    bool json_mode, held, objects, fronted;
     int degree;
     int64_t fields;
 };

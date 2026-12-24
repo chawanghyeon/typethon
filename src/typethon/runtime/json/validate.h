@@ -49,6 +49,8 @@ static tt_writing tt_writing_begin(void) {
     return was;
 }
 
+static bool tt_v_from_text(const tt_errors *e) { return e->json_mode && !e->held; }
+
 static void tt_v_floor(tt_errors *e, int degree) {
     if (degree > e->degree) e->degree = degree;
 }
@@ -86,27 +88,29 @@ static const struct {
 };
 
 static bool tt_fail(tt_errors *e, const tt_loc *loc, tt_json *input, int id) {
-    const char *msg = e->json_mode && tt_etypes[id].json_msg ? tt_etypes[id].json_msg : tt_etypes[id].msg;
+    const char *msg = tt_v_from_text(e) && tt_etypes[id].json_msg ? tt_etypes[id].json_msg : tt_etypes[id].msg;
     tt_errors_add(e, tt_etypes[id].type, loc, tt_str_view(msg, (int64_t)strlen(msg)), input, tt_ascii_view("", 0));
     return false;
 }
 
-static bool tt_fail_dataclass(tt_errors *e, const tt_loc *loc, tt_json *input, const char *name) {
+static bool tt_fail_class(tt_errors *e, const tt_loc *loc, tt_json *input, const char *name, bool dataclass) {
+    const char *type = dataclass ? "dataclass_type" : "model_type";
+    const char *format = dataclass ? "Input should be a dictionary or an instance of %s" : "Input should be a valid dictionary or instance of %s";
     tt_text ctx = {0};
     tt_json_puts(&ctx, "{\"class_name\":");
     tt_json_quote(&ctx, name);
     tt_json_puts(&ctx, "}");
     tt_text_put(&ctx, "", 1);
-    if (e->json_mode) tt_errors_addf(e, "dataclass_type", loc, input, ctx.ptr, "Input should be an object");
-    else tt_errors_addf(e, "dataclass_type", loc, input, ctx.ptr, "Input should be a dictionary or an instance of %s", name);
+    if (tt_v_from_text(e)) tt_errors_addf(e, type, loc, input, ctx.ptr, "Input should be an object");
+    else tt_errors_addf(e, type, loc, input, ctx.ptr, format, name);
     tt_free(ctx.ptr);
     return false;
 }
 
 static bool tt_fail_model(tt_errors *e, const tt_loc *loc, tt_json *input, const char *name, bool dataclass) {
-    if (dataclass) return tt_fail_dataclass(e, loc, input, name);
-    if (e->json_mode) tt_errors_addf(e, "model_type", loc, input, NULL, "Input should be an object");
-    else return tt_fail(e, loc, input, TT_ET_MODEL_ATTRIBUTES);
+    if (dataclass || (e->json_mode && e->held)) return tt_fail_class(e, loc, input, name, dataclass);
+    if (!e->json_mode) return tt_fail(e, loc, input, TT_ET_MODEL_ATTRIBUTES);
+    tt_errors_addf(e, "model_type", loc, input, NULL, "Input should be an object");
     return false;
 }
 

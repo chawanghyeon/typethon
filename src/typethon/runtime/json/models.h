@@ -172,20 +172,25 @@ static void tt_model_error(tt_text *out, const tt_json *error) {
     tt_model_put(out, type);
 }
 
-static void tt_model_fail(tt_errors *e, const char *title, int line) {
-    tt_text listed = {0}, out = {0};
+static tt_text tt_model_listed(const tt_errors *e, tt_json_doc *doc) {
+    tt_text listed = {0};
     tt_json_puts(&listed, "[");
     tt_text_put(&listed, e->data.ptr, e->data.len);
     tt_json_puts(&listed, "]");
     tt_str text = tt_str_view(listed.ptr, (int64_t)listed.len);
+    if (!tt_json_parse_held(&text, doc)) doc->root = NULL;
+    return listed;
+}
+
+static void tt_model_fail(tt_errors *e, const char *title, int line) {
     tt_json_doc doc = {0};
-    bool read = tt_json_parse_held(&text, &doc);
+    tt_text listed = tt_model_listed(e, &doc), out = {0};
     tt_json_put_int(&out, e->count);
     tt_json_puts(&out, e->count == 1 ? " validation error for " : " validation errors for ");
     tt_json_puts(&out, title);
-    for (int64_t i = 0; read && i < doc.root->len; i++) tt_model_error(&out, &doc.root->items[i]);
+    for (int64_t i = 0; doc.root && i < doc.root->len; i++) tt_model_error(&out, &doc.root->items[i]);
     tt_raise_str(TT_VALUE_ERROR, tt_str_view(out.ptr, (int64_t)out.len), line);
-    tt_model_failed(title, text);
+    tt_model_failed(title, tt_str_view(listed.ptr, (int64_t)listed.len));
     tt_free(out.ptr);
     tt_free(listed.ptr);
     tt_json_free(&doc);
@@ -196,6 +201,40 @@ static tt_json *tt_jv(tt_str *json, tt_json_doc *doc, int line) {
     if (tt_json_parse_held(json, doc)) return doc->root;
     tt_raise(TT_RECURSION_ERROR, "maximum recursion depth exceeded", line);
     return &none;
+}
+
+static tt_text tt_model_noted;
+
+static void tt_model_note(tt_errors *e) {
+    tt_json_doc doc = {0};
+    tt_text listed = tt_model_listed(e, &doc);
+    for (int64_t i = 0; doc.root && i < doc.root->len; i++) {
+        tt_text line = {0};
+        tt_model_error(&line, &doc.root->items[i]);
+        if (tt_model_noted.len) tt_json_puts(&tt_model_noted, "\x1d\x1e");
+#if TT_ERROR_DETAILS
+        tt_json_put_node(&tt_model_noted, &doc.root->items[i], true);
+        tt_json_puts(&tt_model_noted, "\n");
+#endif
+        tt_text_put(&tt_model_noted, line.ptr + 1, line.len - 1);
+        tt_free(line.ptr);
+    }
+    tt_free(listed.ptr);
+    tt_json_free(&doc);
+}
+
+static tt_str tt_model_notes(int line) {
+    (void)line;
+    tt_text held = tt_model_noted;
+    tt_model_noted = (tt_text){0};
+    return held.len ? tt_text_str(&held) : tt_no_str();
+}
+
+static tt_str tt_model_input_kind(tt_str *json, int line) {
+    tt_json_doc doc = {0};
+    const char *kind = tt_model_kind(tt_jv(json, &doc, line));
+    tt_json_free(&doc);
+    return tt_str_new(kind, (int64_t)strlen(kind));
 }
 
 static tt_str tt_jv_made(tt_text *out) {

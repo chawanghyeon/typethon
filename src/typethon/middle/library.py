@@ -333,6 +333,7 @@ class Expansion:
     needs: set[str] = field(default_factory=set)
     typed_dicts: dict[str, TypedDecl] = field(default_factory=dict)
     makers: dict[str, str] = field(default_factory=dict)
+    called: set[str] = field(default_factory=set)
 
 
 @dataclass(frozen=True)

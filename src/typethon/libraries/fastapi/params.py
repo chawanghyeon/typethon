@@ -18,6 +18,7 @@ from typethon.middle.types import (
     FLOAT,
     INT,
     NONE,
+    PRIMS,
     STR,
     ClassT,
     DictT,
@@ -33,7 +34,7 @@ from typethon.middle.types import (
     members_of,
     show,
 )
-from typethon.syntax.annotation_parts import annotated_layer, written_members
+from typethon.syntax.annotation_parts import annotated_layer, carries_metadata, written_members
 from typethon.syntax.astutil import (
     annotated_fields,
     called_name,
@@ -59,7 +60,7 @@ from typethon.syntax.astutil import (
 )
 from typethon.syntax.contracts import contract_of
 from typethon.syntax.walk import Transformer, copied, walk
-from typethon.validate.class_shape import constant, declared_alias, initializer
+from typethon.validate.class_shape import constant, declared_alias, initializer, is_type_form
 
 WEB_ROOTS = ("fastapi", "starlette")
 SAME_AS = {"ORJSONResponse": "JSONResponse", "starlette.exceptions.HTTPException": "StarletteHTTPException"}
@@ -281,6 +282,10 @@ def root_of(e: ast.expr) -> str:
     return e.id if isinstance(e, ast.Name) else ""
 
 
+def names_type(value: ast.expr, unit: Unit) -> bool:
+    return is_type_form(value, {*PRIMS, *unit.defs, *unit.aliases}) and not carries_metadata(value)
+
+
 def unit_of(tree: ast.Module) -> Unit:
     unit = Unit(Imports())
     for node in tree.body:
@@ -294,6 +299,8 @@ def unit_of(tree: ast.Module) -> Unit:
             unit.aliases[alias[0]] = alias[1]
         elif (found := constant(node)) is not None:
             unit.constants[found[0]] = found[1].value
+            if isinstance(node, ast.Assign) and names_type(node.value, unit):
+                unit.aliases[found[0]] = node.value
         else:
             unit.changed |= {root_of(e) for part in walk(node) for e in changed_places(part)}
     return unit
@@ -681,7 +688,7 @@ def has_markers(value: ast.expr, unit: Unit) -> bool:
 def expand_aliases(tree: ast.Module, unit: Unit) -> None:
     marked: dict[str, ast.expr] = {
         name: value
-        for name, value in unit.constants.items()
+        for name, value in {**unit.constants, **unit.aliases}.items()
         if isinstance(value, ast.Subscript) and has_markers(value, unit)
     }
     expander = AliasExpander(marked)

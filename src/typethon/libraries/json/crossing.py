@@ -159,6 +159,9 @@ class Model:
     ser_json_bytes: str = "utf8"
     str_min_length: int | None = None
     str_max_length: int | None = None
+    raw_validators: dict[str, list[str]] = field(default_factory=dict)
+    after_stages: dict[str, list[int]] = field(default_factory=dict)
+    before_models: list[str] = field(default_factory=list)
 
     def accepted_keys(self, info: ModelField) -> list[str]:
         keys = list(info.choices) or [info.key]
@@ -170,13 +173,13 @@ class Model:
 
 
 def hook_names(m: Model) -> list[str]:
-    checked = [
-        name for table in (m.field_validators, m.before_validators) for names in table.values() for name in names
-    ]
+    tables = (m.field_validators, m.before_validators, m.raw_validators)
+    checked = [name for table in tables for names in table.values() for name in names]
     served = [f.serializer for f in m.fields if f.serializer is not None]
     served += [m.serializer] if m.serializer is not None else []
     return [
         *checked,
+        *m.before_models,
         *m.model_validators,
         *m.default_functions.values(),
         *(c.func for c in m.computed),

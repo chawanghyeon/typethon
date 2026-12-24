@@ -2,8 +2,17 @@ import ast
 from collections.abc import Mapping
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, CompileError, Diagnostics, Fix, error_at, help_only, inserted
-from typethon.libraries.pydantic.fields import ModelDecl
+from typethon.diagnostics.errors import (
+    Applicability,
+    CompileError,
+    Diagnostics,
+    Fix,
+    error_at,
+    help_only,
+    inserted,
+    replaced,
+)
+from typethon.libraries.pydantic.fields import ModelDecl, raw_validators
 from typethon.syntax.astutil import (
     called,
     called_on,
@@ -49,6 +58,13 @@ def raw_construct(node: ast.Call, decls: Mapping[str, ModelDecl]) -> ast.Call | 
     if decl.root or decl.kind is not None:
         message = "`model_construct` of a `RootModel` or a settings class is not supported"
         raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, help_only("call the class"))
+    if any(raw_validators(decl, f.name) for f in decl.fields):
+        message = (
+            f"`model_construct` keeps the fields of `{decl.name}` unread, and a `before` validator that takes `Any` "
+            "is what reads one"
+        )
+        fix = Fix("call the class, which runs it", Applicability.UNSAFE, (replaced(func, tree_text(func.value)),))
+        raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, fix)
     marked = placed(ast.keyword(RAW, placed(ast.Constant(True), node)), node)
     return placed(ast.Call(func.value, node.args, [*node.keywords, marked]), node)
 

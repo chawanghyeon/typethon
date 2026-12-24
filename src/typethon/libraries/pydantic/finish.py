@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
@@ -32,8 +33,13 @@ from typethon.libraries.pydantic.fields import (
     FieldDecl,
     ModelDecl,
     SerializerDecl,
-    validators_of,
+    Validator,
+    after_validators,
+    raw_validators,
+    stage_of,
+    typed_validators,
 )
+from typethon.libraries.pydantic.raw import before_names
 from typethon.libraries.pydantic.rewrite import Models
 from typethon.libraries.pydantic.source import FILL_FIELD, FILL_GIVEN, effective
 from typethon.middle.program import FnDef, Func, Program
@@ -101,9 +107,15 @@ def computed_info(prog: Program, owner: str, c: ComputedDecl) -> ComputedField:
     return ComputedField(c.name, func, found.ret, c.alias, c.title, c.description, found.node.returns)
 
 
-def validator_names(decl: ModelDecl, owner: str, mode: str) -> dict[str, list[str]]:
-    found = {f.name: validators_of(decl, f.name, mode) for f in decl.fields}
+def validator_names(
+    decl: ModelDecl, owner: str, chosen: Callable[[ModelDecl, str], list[Validator]]
+) -> dict[str, list[str]]:
+    found = {f.name: chosen(decl, f.name) for f in decl.fields}
     return {name: [f"{owner}.{v.name}" for v in called] for name, called in found.items() if called}
+
+
+def after_stages(decl: ModelDecl) -> dict[str, list[int]]:
+    return {f.name: [stage_of(decl, f.name, v) for v in after_validators(decl, f.name)] for f in decl.fields}
 
 
 def serialization(prog: Program, func: str, written: SerializerDecl) -> Serialization:
@@ -125,9 +137,9 @@ def model_info(prog: Program, name: str, decl: ModelDecl) -> Model:
         cls.node,
         decl.doc if name == decl.name else None,
         config.extra,
-        validator_names(decl, name, "after"),
+        validator_names(decl, name, after_validators),
         [f"{name}.{m.name}" for m in decl.model_validators],
-        validator_names(decl, name, "before"),
+        validator_names(decl, name, typed_validators),
         [computed_info(prog, name, c) for c in decl.computed],
         {f: f"{name}.{DEFAULT}{f}" for f in decl.built_defaults},
         config.populate_by_name,
@@ -146,6 +158,9 @@ def model_info(prog: Program, name: str, decl: ModelDecl) -> Model:
         ser_json_bytes=config.ser_json_bytes,
         str_min_length=config.str_min_length,
         str_max_length=config.str_max_length,
+        raw_validators=validator_names(decl, name, raw_validators),
+        after_stages=after_stages(decl),
+        before_models=[f"{name}.{made}" for made in reversed(before_names(decl))],
     )
 
 

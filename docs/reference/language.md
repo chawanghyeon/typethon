@@ -410,7 +410,7 @@ CPython runs the same source with the same output, outside the table of [differe
 | enum, dataclass, class | see below and [Classes](#classes-and-subclasses) |
 | `Decimal`, `UUID`, `Path`, `date`, `time`, `datetime`, `timedelta` | from their modules |
 | `Callable[[A], R]` | see [Closures](#closures-and-function-values) |
-| `Name: TypeAlias = ...`, `Annotated[T, ...]`, `Final`, `ClassVar`, `Self`, `NoReturn` | an alias has no type variable |
+| `Name = Literal[...]`, `Name: TypeAlias = ...`, `Annotated[T, ...]`, `Final`, `ClassVar`, `Self`, `NoReturn` | an alias has no type variable |
 
 A dict key or a set item is an `int`, `str`, `bytes`, `bool`, enum member, `Decimal`, `UUID`, date or time, or a tuple,
 `frozenset` or union of them. A `float` is not one.
@@ -697,4 +697,9 @@ out when the program is compiled, so their options are literals or constants.
 - Write `HttpUrl("...")` for a URL and `SecretStr(text)` for a secret held in a variable. A `str` is not taken for them.
 - `BaseSettings` comes from `pydantic_settings`. Refused there: `_env_file=` in the call and `env_nested_delimiter`.
 - Refused: `pydantic.v1`, `use_enum_values`, `strict`, `WrapValidator`, `WrapSerializer`, `InstanceOf`, `FilePath`,
-  `Json`, and `model_validator` in a mode other than `after`.
+  `Json`, and `model_validator` in the mode `wrap`.
+- A `field_validator` in the mode `before`, or a `BeforeValidator`, whose parameter is `Any` gets the JSON value of the
+  input, and what it returns, an `Any` or a typed value such as a `date`, is read as the type of the field. One that takes
+  the type of the field gets the value already read. A `before` `model_validator` takes `data: Any` or
+  `data: dict[str, Any]`. A date, `Decimal` or other typed object given to such a field in a call is an error that writes
+  its JSON value.

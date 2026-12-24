@@ -17,10 +17,11 @@ from typethon.libraries.json.crossing import (
     pydantic_version,
 )
 from typethon.libraries.json.names import label, model_loader, writer
+from typethon.libraries.json.stages import Stages
 from typethon.libraries.re.matcher import REGEX
 from typethon.middle.library import Emitted, Support
 from typethon.middle.program import Program
-from typethon.middle.types import JSON_VALUE, ClassT, Type
+from typethon.middle.types import JSON_VALUE, JSONV, ClassT, Type
 
 JSON = "json/json.h"
 VALIDATE = "json/validate.h"
@@ -104,13 +105,50 @@ def hooked(emitted: Emitted, models: dict[str, Model], kind: str, defs: list[str
     for name, model in models.items():
         found = model.before_validators if kind == "before" else model.field_validators
         for field, names in found.items():
+            if kind == "after" and field in model.raw_validators:
+                continue
             table[name, field] = f"tt_model_{kind}_{mangle(ClassT(name))}_{field}"
             defs.append(field_hook(emitted, model, field, names, table[name, field]))
     return table
 
 
+def raw_hook(emitted: Emitted, model: Model, field: str, name: str, hook: str) -> str:
+    ct = ctype(JSONV)
+    prelude, call = validator_call(emitted, model, field, name)
+    owner = f", {ctype(ClassT(model.name))} *self, const bool *got" if field else ""
+    params = f"tt_json *node, tt_json_doc *doc, tt_errors *e, const tt_loc *loc, bool *objects{owner}"
+    head = f"static tt_json *{hook}({params})"
+    return (
+        f"{head} {{ {'(void)self; (void)got; ' if field else ''}if (tt_unwinding) return NULL; "
+        f"tt_text text = {{0}}; tt_json_put_node(&text, node, true); {ct} given = {{0}}; "
+        "given.f_text = tt_text_str(&text); given.f_objects = *objects && node->kind != TT_JSON_NULL; "
+        f"{ct} *v = &given; {prelude}{ct} r = {call}; {dropped(JSONV, 'v') if emitted.lent(name, 1) else ''} "
+        "if (tt_unwinding) { tt_model_raised(e, loc, node); return NULL; } "
+        f"*objects = r.f_objects; tt_json *made = tt_jv(&r.f_text, doc, 0); {dropped(JSONV, '&r')} "
+        "return tt_unwinding ? NULL : made; }"
+    )
+
+
+def raw_hooks(emitted: Emitted, model: Model, field: str, names: list[str], defs: list[str]) -> tuple[str, ...]:
+    head = f"tt_model_raw_{mangle(ClassT(model.name))}_{field}"
+    made = {f"{head}_{k}": name for k, name in enumerate(names)}
+    defs += [raw_hook(emitted, model, field, name, hook) for hook, name in made.items()]
+    return tuple(made)
+
+
+def field_stages(emitted: Emitted, model: Model, field: str, defs: list[str]) -> Stages:
+    head = f"tt_model_after_{mangle(ClassT(model.name))}_{field}"
+    after: list[tuple[str, int]] = []
+    names, stages = model.field_validators.get(field, []), model.after_stages.get(field, [])
+    for k, (name, stage) in enumerate(zip(names, stages, strict=True)):
+        defs.append(field_hook(emitted, model, field, [name], f"{head}_{k}"))
+        after.append((f"{head}_{k}", stage))
+    return Stages(raw_hooks(emitted, model, field, model.raw_validators[field], defs), tuple(after))
+
+
 def hooks(emitted: Emitted, models: dict[str, Model]) -> tuple[Options, list[str]]:
     defs: list[str] = []
+    befores = {name: m for name, m in models.items() if m.before_models}
     checks = {name: f"tt_model_check_{mangle(ClassT(name))}" for name, m in models.items() if m.model_validators}
     options = Options(
         enums=emitted.prog.enums,
@@ -119,6 +157,8 @@ def hooks(emitted: Emitted, models: dict[str, Model]) -> tuple[Options, list[str
         before_hooks=hooked(emitted, models, "before", defs),
         computed={(name, c.name): c_function(c.func) for name, m in models.items() for c in m.computed},
         model_hooks=checks,
+        stages={(n, f): field_stages(emitted, m, f, defs) for n, m in models.items() for f in m.raw_validators},
+        model_stages={n: raw_hooks(emitted, m, "", m.before_models, defs) for n, m in befores.items()},
     )
     return options, [*defs, *(model_hook(emitted, checks[name], models[name]) for name in checks)]
 
@@ -138,8 +178,9 @@ def dumps(t: Type, picks: bool) -> str:
 def loads(t: Type, title: str) -> str:
     ct, shown = ctype(t), c_string(title)[0]
     return (
-        f"static {ct} {model_loader(t)}(tt_str *text, bool held, int line) {{ {ct} r = {zero(t)}; "
-        "tt_json_doc doc = {0}; tt_errors e = {0}; e.json_mode = true; e.held = held; "
+        f"static {ct} {model_loader(t)}(tt_str *text, bool held, bool objects, int line) {{ "
+        f"{ct} r = {zero(t)}; "
+        "tt_json_doc doc = {0}; tt_errors e = {0}; e.json_mode = true; e.held = held; e.objects = objects; "
         "tt_json *node = held ? tt_jv(text, &doc, line) : tt_json_parse(text, &doc) ? doc.root : NULL; "
         "if (!node) tt_errors_json_invalid(&e, &doc, NULL); "
         f"else if (!tt_unwinding) {{ {read_into(t, None, 'node, &r, &e, NULL')} }} "

@@ -22,12 +22,15 @@ from typethon.libraries.pydantic.fields import (
     FieldDecl,
     ModelDecl,
     Validator,
+    after_validators,
     core_of,
     decimal_text,
     kind_of,
+    raw_validators,
     served_by,
+    stage_of,
     type_name,
-    validators_of,
+    typed_validators,
 )
 from typethon.libraries.re.regex_compile import Regex, compile_regex
 from typethon.middle.natives import Native, indented, renamed
@@ -44,6 +47,7 @@ from typethon.syntax.astutil import (
     subscripts,
     tree_text,
 )
+from typethon.syntax.contracts import OWN, mode_of
 from typethon.syntax.scopes import hide_locals
 from typethon.syntax.walk import copied, walk
 
@@ -86,7 +90,13 @@ LENGTH_KEYS = ("min_length", "max_length")
 GIVEN = "model_given"
 KEY = "model_key_"
 FILL_FIELD, FILL_GIVEN = "model_with_", "model_updated"
-NATIVES = {"model_matches": (Native((INT, STR), BOOL, "tt_model_matches"),), **DETAILS}
+NATIVES = {
+    "model_matches": (Native((INT, STR), BOOL, "tt_model_matches"),),
+    "model_notes": (Native((), STR, "tt_model_notes"),),
+    "model_input_kind": (Native((STR,), STR, "tt_model_input_kind"),),
+    **DETAILS,
+}
+NOTES_APART = r"\x1d\x1e"
 SET_FIELD = "model_set"
 S = TypeVar("S", bound=ast.stmt)
 
@@ -109,6 +119,8 @@ def validated(node: ast.Call, name: str, parts: list[ast.expr]) -> ast.expr:
 
 
 def given_text(f: FieldDecl) -> str:
+    if f.given is not None:
+        return f.given
     core, optional = core_of(f.annotation)
     name = type_name(core)
     if name is None or name == "Literal":
@@ -311,13 +323,17 @@ def strip_lines(f: FieldDecl) -> list[str]:
     return [f"if self.{f.name} is not None:", f"    {line}"] if optional else [line]
 
 
-def validator_call(owner: str, v: Validator, f: FieldDecl) -> str:
-    given = [f"self.{f.name}", *(part for name in v.reads for part in (f"_ok_{name}", f"self.{name}"))]
+def validator_call(owner: str, v: Validator, f: FieldDecl, value: str) -> str:
+    given = [value, *(part for name in v.reads for part in (f"_ok_{name}", f"self.{name}"))]
     return f"{owner}.{v.name}({', '.join([*given, *([repr(f.name)] if v.named else [])])})"
 
 
-def validator_lines(owner: str, v: Validator, f: FieldDecl, mark: str, shown: str) -> list[str]:
-    lines = [f"if len(_errors) == {mark}:", "    try:", f"        self.{f.name} = {validator_call(owner, v, f)}"]
+def validated_field(owner: str, v: Validator, f: FieldDecl) -> str:
+    return f"self.{f.name} = {validator_call(owner, v, f, f'self.{f.name}')}"
+
+
+def validator_lines(assigned: str, f: FieldDecl, mark: str, shown: str) -> list[str]:
+    lines = [f"if len(_errors) == {mark}:", "    try:", f"        {assigned}"]
     for exception, prefix, kind in HANDLERS:
         message = f"{prefix!r} + str(_caught)"
         lines += [f"    except {exception} as _caught:", f"        {error_call(f, kind, message, shown)}"]
@@ -364,15 +380,60 @@ def unless_failed(mark: str, lines: list[str]) -> list[str]:
     return [f"if len(_errors) == {mark}:", *indented(lines)]
 
 
+def raw_input(v: Validator, stage: str) -> str:
+    annotation = v.node.args.args[1].annotation
+    return f"ttw__native_copy({stage})" if annotation is not None and mode_of(annotation) == OWN else stage
+
+
+def raw_lines(decl: ModelDecl, f: FieldDecl, index: int, source: str) -> list[str]:
+    raws, mark, stage = raw_validators(decl, f.name), f"_mark{index}", f"_raw{index}_"
+    inputs = [replace(f, given=f"ttw__native_model_input_kind({stage}{k}.text)") for k in range(len(raws) + 1)]
+    shown = [f"ttw__native_json_repr({stage}{k}.text)" for k in range(len(raws) + 1)]
+    kept, last, note = tree_text(f.annotation), len(raws), f"_note{index}"
+    lines = [f"{stage}0: JsonValue = {source}"]
+    lines += [f'{stage}{k}: JsonValue = JsonValue("null")' for k in range(1, last + 1)]
+    lines += [f"_given{index} = {shown[0]}"] if decl.model_validators else []
+    lines.append(f"{mark} = len(_errors)")
+    for k, v in enumerate(raws):
+        assigned = f"{stage}{k + 1} = {validator_call(decl.name, v, f, raw_input(v, f'{stage}{k}'))}"
+        lines += validator_lines(assigned, inputs[k], mark, shown[k])
+    read = f"ttw__native_model_read({stage}{last}, {kept}, {where_text(f)}, len(_errors) == {mark})"
+    lines += [f"_value{index}: {kept} = {read}", f"self.{f.name} = _value{index}"]
+    lines += [f"{note} = ttw__native_model_notes()", f'if {note} != "":']
+    lines.append(f'    _errors.extend({note}.split("{NOTES_APART}"))')
+    for v in typed_validators(decl, f.name):
+        lines += validator_lines(validated_field(decl.name, v, f), inputs[last], mark, shown[last])
+    strip = strip_lines(f) if wants_strip(decl, f) else []
+    for checks in filter(None, (strip, chain_lines(inputs[last], shown[last]))):
+        lines += unless_failed(mark, checks)
+    for v in after_validators(decl, f.name):
+        k = stage_of(decl, f.name, v)
+        lines += validator_lines(validated_field(decl.name, v, f), inputs[k], mark, shown[k])
+    return lines
+
+
+def default_text(decl: ModelDecl, f: FieldDecl, filled: ast.expr) -> str:
+    return tree_text(filled) if simple_default(f, filled) else f"{decl.name}.{DEFAULT}{f.name}()"
+
+
+def raw_field_lines(decl: ModelDecl, f: FieldDecl, index: int) -> list[str]:
+    lines = raw_lines(decl, f, index, f.name)
+    if f.filled is None or not keeps_default(decl, f):
+        return lines
+    shown = [f'_given{index} = ""'] if decl.model_validators else []
+    filled = ["else:", f"    self.{f.name} = {default_text(decl, f, f.filled)}"]
+    return [*shown, f"if {was_marked(GIVEN, index)}:", *indented(lines), *filled]
+
+
 def field_lines(decl: ModelDecl, f: FieldDecl, index: int) -> list[str]:
-    before, after = validators_of(decl, f.name, "before"), validators_of(decl, f.name, "after")
+    before, after = typed_validators(decl, f.name), after_validators(decl, f.name)
     mine = [*before, *after]
     strip = strip_lines(f) if wants_strip(decl, f) else []
     mark, given, current = f"_mark{index}", f"_given{index}", f"repr(self.{f.name})"
     kept = bool(before or strip or len(after) > 1 or (after and decl.model_validators))
     raw = given if kept else current
     lines = [f"{given} = {current}"] if kept else []
-    checked = [line for v in before for line in validator_lines(decl.name, v, f, mark, raw)]
+    checked = [line for v in before for line in validator_lines(validated_field(decl.name, v, f), f, mark, raw)]
     if strip and before:
         checked.append(f"_inner{index} = {current}")
     emails, limits = email_lines(f), chain_lines(f, (f"_inner{index}" if before else given) if strip else current)
@@ -382,13 +443,15 @@ def field_lines(decl: ModelDecl, f: FieldDecl, index: int) -> list[str]:
     if checks:
         checked += unless_failed(mark, checks) if before else checks
     for v in after:
-        checked += validator_lines(decl.name, v, f, mark, raw)
+        checked += validator_lines(validated_field(decl.name, v, f), f, mark, raw)
     if not checked:
         return []
     return [*lines, *([f"{mark} = len(_errors)"] if mine or ordered else []), *checked]
 
 
 def given_field_lines(decl: ModelDecl, f: FieldDecl, index: int) -> list[str]:
+    if raw_validators(decl, f.name):
+        return raw_field_lines(decl, f, index)
     lines = field_lines(decl, f, index)
     if not lines or not keeps_default(decl, f):
         return lines
@@ -463,9 +526,17 @@ def statements(lines: list[str], at: ast.AST) -> list[ast.stmt]:
     return [relocated(s, at) for s in tree.body]
 
 
+def field_parameter(decl: ModelDecl, f: FieldDecl) -> str:
+    if raw_validators(decl, f.name):
+        return f"{f.name}: own[JsonValue]"
+    return f"{f.name}: {parameter_type(f.annotation, UNCHANGING)}"
+
+
 def init_function(decl: ModelDecl, raw: bool = False) -> ast.FunctionDef:
     decl = replace(decl, fields=[replace(f, keyed=takes_keys(decl, f)) for f in decl.fields])
-    listed = [f"{f.name}: {parameter_type(f.annotation, UNCHANGING)}" for f in decl.fields]
+    listed = [field_parameter(decl, f) for f in decl.fields]
+    typed = [f for f in decl.fields if not raw_validators(decl, f.name)]
+    raw = raw and len(typed) == len(decl.fields)
     listed += [extra_parameter()] if allows(decl) else []
     words = flag_words(GIVEN, len(decl.fields)) if needs_given(decl) else []
     given = [*(f"{word}: int = -1" for word in words), *key_parameters(decl)]
@@ -474,7 +545,7 @@ def init_function(decl: ModelDecl, raw: bool = False) -> ast.FunctionDef:
         f"def __init__(self, *, {params}) -> None:\n    pass" if params else "def __init__(self) -> None:\n    pass"
     )
     function = parsed(header, decl.node, ast.FunctionDef)
-    stored = [f"self.{f.name} = {f.name}" for f in decl.fields] or ["pass"]
+    stored = [f"self.{f.name} = {f.name}" for f in typed] or ["pass"]
     stored += [extra_store()] if allows(decl) else []
     marked = zip(flag_words(SET_FIELD, len(decl.fields)), words, strict=True) if decl.tracked else []
     stored += [f"self.{word} = {passed}" for word, passed in marked]
@@ -517,10 +588,11 @@ def setter_text(decl: ModelDecl, f: FieldDecl, index: int) -> str:
     title = decl.config.title or decl.name
     reads = dict.fromkeys(name for v in decl.validators if f.name in v.fields for name in v.reads)
     checks = [f"_ok_{name} = True" for name in reads]
-    lines = field_lines(decl, replace(f, alias=None, choices=()), index)
+    named, raw = replace(f, alias=None, choices=()), bool(raw_validators(decl, f.name))
+    lines = raw_lines(decl, named, index, "ttw__native_model_output(value)") if raw else field_lines(decl, named, index)
     checks += [re.sub(rf"self\.{f.name}\b", "_new", line) for line in lines]
     head = f"def {ASSIGN_SETTER}{f.name}(self: inout[Self], value: {parameter_type(f.annotation, UNCHANGING)}) -> None:"
-    body = [f"_new: {tree_text(f.annotation)} = value", "_errors: list[str] = []", *checks]
+    body = [*([] if raw else [f"_new: {tree_text(f.annotation)} = value"]), "_errors: list[str] = []", *checks]
     body += ["if _errors:", f"    _model_failed({title!r}, _errors)", f"self.{f.name} = _new"]
     return "\n".join([head, *indented(body)])
 
@@ -528,12 +600,13 @@ def setter_text(decl: ModelDecl, f: FieldDecl, index: int) -> str:
 def setter_functions(decl: ModelDecl) -> list[str]:
     if not decl.config.validate_assignment:
         return []
-    if decl.model_validators:
+    rechecked = [*decl.before_models, *decl.model_validators]
+    if rechecked:
         message = (
             "`validate_assignment` runs the `model_validator` again after each assignment, which typethon does not"
         )
         fix = help_only("check one field in a `field_validator`, or build a new model in place of the assignment")
-        raise error_at(decl.model_validators[0], Code.INVALID_CLASS_DEFINITION, message, fix)
+        raise error_at(rechecked[0], Code.INVALID_CLASS_DEFINITION, message, fix)
     return [setter_text(decl, f, i) for i, f in enumerate(decl.fields)]
 
 

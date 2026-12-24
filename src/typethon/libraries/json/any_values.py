@@ -39,7 +39,7 @@ def to_any(objects: bool, call: DerivedCall) -> CText:
 
 
 def loaded(t: Type) -> str:
-    return f"{model_loader(t)}(&v->f_text, true, line)"
+    return f"{model_loader(t)}(&v->f_text, true, v->f_objects, line)"
 
 
 def from_any(name: str, t: Type) -> str:
@@ -78,7 +78,7 @@ def dumps(call: DerivedCall) -> CText:
 def loads(call: DerivedCall) -> CText:
     t = call.result
     [text] = call.args
-    given = f"&({text})->f_text, true" if call.types[0] == JSONV else f"{text}, false"
+    given = f"&({text})->f_text, true, ({text})->f_objects" if call.types[0] == JSONV else f"{text}, false, false"
     return CText(f"{model_loader(t)}({given}, {call.line})", asks=(JsonUse(read=(t,), loaded=(t,)),))
 
 

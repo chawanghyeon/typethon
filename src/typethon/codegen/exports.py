@@ -11,6 +11,7 @@ from typethon.middle.types import (
     EXCEPTION,
     FLOAT,
     INT,
+    JSONV,
     NONE,
     STR,
     BoxFnT,
@@ -222,6 +223,16 @@ def reject_exception_value(t: Type, node: ast.AST) -> None:
         )
 
 
+def reject_any(t: Type, node: ast.AST) -> None:
+    if t == JSONV:
+        raise error_at(
+            node,
+            Code.INVALID_EXPORT,
+            f"`Any` is a JSON value inside the module, and {REACHED} one yet",
+            help_only("take or return its text as a `str`, or leave this out of `__all__`"),
+        )
+
+
 def reject_dataclass_options(prog: Program, t: Type) -> None:
     if not isinstance(t, ClassT):
         return
@@ -253,6 +264,7 @@ def crossing(prog: Program, funcs: list[Func]) -> list[Type]:
         check_library(t, node)
         reject_function_value(t, node)
         reject_exception_value(t, node)
+        reject_any(t, node)
         reject_dataclass_options(prog, t)
         if t in entered:
             return

@@ -49,6 +49,18 @@ from typethon.libraries.pydantic.generics import (
     type_variables,
 )
 from typethon.libraries.pydantic.info import rewrite_info
+from typethon.libraries.pydantic.raw import (
+    any_method,
+    before_methods,
+    check_before,
+    check_before_models,
+    check_order,
+    check_tagged,
+    default_argument,
+    field_argument,
+    takes_any,
+    through_json,
+)
 from typethon.libraries.pydantic.source import (
     FILL_FIELD,
     FILL_GIVEN,
@@ -463,9 +475,7 @@ def read_validator(item: ast.FunctionDef, call: ast.Call | None, fields: Mapping
     if len(a.args) < 2 or len(a.args) > 3 or a.vararg or a.kwonlyargs or a.kwarg or a.defaults:
         raise error_at(item, Code.INVALID_CLASS_DEFINITION, "a validator takes `cls`, the value and `info`")
     value = a.args[1].annotation
-    if mode == "before" and isinstance(value, ast.Name) and value.id in ("Any", "object"):
-        message = "a `before` validator gets the value as the type of the field, which a typed call always passes"
-        raise error_at(value, Code.INVALID_TYPE_FORM, message)
+    raw = mode == "before" and takes_any(value)
     only_classmethod(item)
     keep_value(item, value)
     reads = rewrite_info(item, names, fields)
@@ -473,7 +483,9 @@ def read_validator(item: ast.FunctionDef, call: ast.Call | None, fields: Mapping
         raise error_at(
             a.args[2], Code.INVALID_CLASS_DEFINITION, "the third parameter of a validator is `info: ValidationInfo`"
         )
-    return Validator(item.name, tuple(names), mode, item, *(reads or ((), False)))
+    wrapper = any_method(item) if raw else None
+    name = item.name if wrapper is None else wrapper.name
+    return Validator(name, tuple(names), mode, item, *(reads or ((), False)), raw, wrapper)
 
 
 class ReturnSelf(Transformer):
@@ -484,14 +496,19 @@ class ReturnSelf(Transformer):
         return node
 
 
-def read_model_validator(item: ast.FunctionDef, call: ast.Call | None) -> None:
+def read_model_validator(item: ast.FunctionDef, call: ast.Call | None, found: "Methods") -> None:
     mode = next((string_literal(kw.value) for kw in call.keywords if kw.arg == "mode"), None) if call else None
-    if mode != "after":
-        message = (
-            'only `@model_validator(mode="after")` is supported; the other modes get the raw input, a `dict[str, Any]`'
-        )
-        fix = help_only("change one value in a `before` `field_validator`, or check the fields in an `after` one")
+    if mode not in MODEL_MODES:
+        message = "a `model_validator` runs `before` or `after` the fields are read; `wrap` calls a handler of pydantic"
+        fix = help_only('write `@model_validator(mode="before")` or `@model_validator(mode="after")`')
         raise error_at(call or item, Code.UNSUPPORTED_SYNTAX, message, fix)
+    if mode == "before":
+        check_before(item)
+        only_classmethod(item)
+        keep_value(item, item.args.args[1].annotation)
+        found.before.append(item)
+        return
+    found.models.append(item)
     if len(item.args.args) != 1 or item.args.args[0].arg != "self" or len(item.decorator_list) != 1:
         raise error_at(
             item, Code.INVALID_CLASS_DEFINITION, "an `after` model validator is a method that takes only `self`"
@@ -577,6 +594,7 @@ def read_computed(item: ast.FunctionDef, call: ast.Call | None) -> ComputedDecl:
 class Methods:
     validators: list[Validator] = field(default_factory=list)
     models: list[ast.FunctionDef] = field(default_factory=list)
+    before: list[ast.FunctionDef] = field(default_factory=list)
     computed: list[ComputedDecl] = field(default_factory=list)
     serializers: list[SerializerDecl] = field(default_factory=list)
     whole: list[SerializerDecl] = field(default_factory=list)
@@ -598,8 +616,7 @@ def classify(methods: list[ast.FunctionDef], fields: Mapping[str, FieldDecl]) ->
         if kind == "field_validator":
             found.validators.append(read_validator(item, call, fields))
         elif kind == "model_validator":
-            read_model_validator(item, call)
-            found.models.append(item)
+            read_model_validator(item, call, found)
         elif kind == "field_serializer":
             found.serializers += read_field_serializer(item, call, fields)
         elif kind == "model_serializer":
@@ -683,7 +700,7 @@ def declare(
     hooks = annotated_hooks(own_fields, functions, config)
     methods.validators = [*hooks.validators, *methods.validators]
     methods.serializers += hooks.serializers
-    node.body += hooks.methods
+    node.body += [*hooks.methods, *(v.wrapper for v in methods.validators if v.wrapper is not None)]
     own = {m.name for m in body.methods}
     if root and (methods.serializers or methods.whole):
         message = "a `RootModel` writes its `root` as it is; a serializer needs a model with fields"
@@ -693,10 +710,14 @@ def declare(
     inherited_privates = parent.privates if parent is not None else []
     decl.privates = list({p.name: p for p in [*inherited_privates, *map(parse_private, body.privates)]}.values())
     inherited = (parent.validators, parent.model_validators, parent.computed) if parent is not None else ([], [], [])
-    decl.validators = [*(v for v in inherited[0] if v.name not in own), *methods.validators]
+    decl.validators = [*(v for v in inherited[0] if v.node.name not in own), *methods.validators]
+    earlier = parent.before_models if parent is not None else []
+    decl.before_models = [*(m for m in earlier if m.name not in own), *methods.before]
     decl.model_validators = [*(m for m in inherited[1] if m.name not in own), *methods.models]
     decl.computed = [*(c for c in inherited[2] if c.name not in own), *methods.computed]
     decl.serializers, decl.whole = serializers_of(parent, own, methods)
+    check_order(decl)
+    check_before_models(decl)
     return decl
 
 
@@ -707,7 +728,8 @@ def fill_defaults(node: ast.Call, decl: ModelDecl) -> None:
         node.keywords += [placed(ast.keyword(w, placed(ast.Constant(m), node)), node) for w, m in masks.items()]
     for f in decl.fields:
         if f.name not in given and f.filled is not None:
-            node.keywords.append(placed(ast.keyword(f.name, copied(f.filled)), node))
+            filled = default_argument(decl, f, copied(f.filled), node)
+            node.keywords.append(placed(ast.keyword(f.name, filled), node))
 
 
 def widened(e: ast.expr, f: FieldDecl) -> ast.expr:
@@ -741,13 +763,14 @@ def construct(node: ast.Call, decl: ModelDecl) -> None:
     if any(kw.arg is None for kw in node.keywords):
         message = "`**` cannot unpack into a model, whose fields have their own types"
         raise error_at(next(kw.value for kw in node.keywords if kw.arg is None), Code.UNSUPPORTED_SYNTAX, message)
+    check_tagged(node, decl)
     split_extras(node, decl)
     for kw in [kw for kw in node.keywords if kw.arg != RAW]:
         if kw.arg == EXTRA_FIELD and allows(decl):
             continue
         target = keyed_field(decl, kw)
         node.keywords += key_keywords(decl, target, kw)
-        kw.arg, kw.value = target.name, fitted(kw.value, target)
+        kw.arg, kw.value = target.name, field_argument(kw.value, decl, target) or fitted(kw.value, target)
     fill_defaults(node, decl)
 
 
@@ -784,6 +807,12 @@ def spread(node: ast.Call, decl: ModelDecl) -> ast.expr:
         pending = []
     parts += keyword_display(pending, node)
     return validated(node, decl.name, parts)
+
+
+def read_whole(node: ast.Call, decl: ModelDecl) -> ast.expr:
+    if node.args and not decl.root:
+        raise positional(node, decl)
+    return through_json(node, decl)
 
 
 class Sites(Transformer):
@@ -824,6 +853,8 @@ class Sites(Transformer):
             return decl.kind.call(node, decl, partial(keyed_field, decl), widened)
         if decl is not None and any(kw.arg is None for kw in node.keywords):
             return spread(node, decl)
+        if decl is not None and decl.before_models and all(kw.arg != RAW for kw in node.keywords):
+            return read_whole(node, decl)
         if decl is not None:
             construct(node, decl)
         elif isinstance(node.func, ast.Attribute) and node.func.attr == "model_copy":
@@ -850,7 +881,8 @@ def lower_class(
     if allows(decl) and decl.base is None:
         body.append(extra_declaration(node))
     body += methods_of([node])
-    used = scan.used | {"model_validate"} if kind is not None else scan.used
+    used = scan.used | {"model_validate"} if kind is not None or decl.before_models else scan.used
+    body += before_methods(decl)
     body += [
         init_function(decl, "model_construct" in scan.used),
         *method_functions(decl, used, scan.updates, diverges, scan.mutated),
@@ -886,6 +918,10 @@ def diverging(decls: dict[str, ModelDecl], enums: set[str]) -> set[str]:
                 found.add(name)
                 grown = True
     return found
+
+
+def holds_json(decl: ModelDecl) -> bool:
+    return allows(decl) or bool(decl.before_models) or any(v.raw for v in decl.validators)
 
 
 def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool, kinds: ModelKinds) -> Models:
@@ -940,6 +976,6 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool, kinds: Mo
     attach_details(tree, detailed)
     drop_annotated(tree)
     dumped = bool(decls) and bool(scan.used & set(JSON_METHODS))
-    uses_json = detailed or bool(adapters) or bool(used) or dumped or any(map(allows, decls.values()))
+    uses_json = detailed or bool(adapters) or bool(used) or dumped or any(map(holds_json, decls.values()))
     drops, fields_set = "exclude_defaults" in scan.keywords, "model_fields_set" in scan.used
     return Models(decls, drops, uses_json, fields_set, list(sites.specs), patterns)

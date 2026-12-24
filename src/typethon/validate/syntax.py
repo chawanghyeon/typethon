@@ -199,6 +199,7 @@ class Module:
     gone: set[str] = field(default_factory=set)
     shared: Shared = field(default_factory=dict)
     makers: dict[str, str] = field(default_factory=dict)
+    called: set[str] = field(default_factory=set)
     typed_dicts: dict[str, TypedDecl] = field(default_factory=dict)
 
     def bases(self) -> Exceptions:

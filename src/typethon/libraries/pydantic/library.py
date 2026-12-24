@@ -8,6 +8,7 @@ from typethon.libraries.pydantic.email_tables import EMAIL
 from typethon.libraries.pydantic.fields import ModelKind, ModelKinds
 from typethon.libraries.pydantic.finish import finish_models
 from typethon.libraries.pydantic.imports import refuse_typed_dicts, unalias_pydantic
+from typethon.libraries.pydantic.raw import INPUT, OUTPUT, READ, given_input, given_output, read_check, read_field
 from typethon.libraries.pydantic.rewrite import GIVEN_FIELDS, Models, lower_models
 from typethon.libraries.pydantic.schemas import fill_schemas
 from typethon.libraries.pydantic.source import FILL_FIELD, FILL_GIVEN
@@ -17,7 +18,7 @@ from typethon.libraries.pydantic.url_prelude import NATIVES as ADDRESSES
 from typethon.libraries.pydantic.url_prelude import lower_urls
 from typethon.libraries.re.matcher import matcher, reads_unicode, words_table
 from typethon.libraries.re.regex_compile import Regex
-from typethon.middle.library import Emitted, Expansion, Library, LiteralCalls, Phase, Stage, Support
+from typethon.middle.library import Derived, Emitted, Expansion, Library, LiteralCalls, Phase, Stage, Support
 from typethon.middle.program import Program
 from typethon.syntax.astutil import named
 
@@ -67,6 +68,7 @@ def lower(tree: ast.Module, expansion: Expansion) -> None:
     models = lower_models(tree, expansion.errors, GIVEN_FIELDS in expansion.needs, kinds_of(expansion))
     expansion.kept[NAME] = models
     expansion.makers |= dict.fromkeys(models.decls, NAME)
+    expansion.called |= {f"{d.name}.{m}" for d in models.decls.values() for m in d.read_by_json}
     if models.uses_json:
         expansion.needs.add(ANY)
 
@@ -81,6 +83,8 @@ def finish(prog: Program, expansion: Expansion) -> None:
 LIBRARY = Library(
     NAME,
     {**ADDRESSES, **MAILBOXES, **PATTERNS},
+    derived={READ: Derived(read_field, read_check, runs=True)},
+    functions={INPUT: given_input, OUTPUT: given_output},
     support=support,
     hidden={EMAIL.label: EMAIL},
     unchanging=(EMAIL.label,),

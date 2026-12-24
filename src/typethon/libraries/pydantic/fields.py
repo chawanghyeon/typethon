@@ -151,6 +151,7 @@ class FieldDecl:
     pattern_at: int = 0
     keyed: bool = False
     detailed: bool = False
+    given: str | None = None
 
     def takes_key(self, key: str | None, by_name: bool) -> bool:
         return self.alias == key or key in self.choices or (self.name == key and (self.alias is None or by_name))
@@ -196,6 +197,8 @@ class Validator:
     node: ast.FunctionDef
     reads: tuple[str, ...] = ()
     named: bool = False
+    raw: bool = False
+    wrapper: ast.FunctionDef | None = None
 
 
 @dataclass
@@ -225,6 +228,7 @@ class ModelDecl:
     config: Config
     validators: list[Validator] = field(default_factory=list)
     model_validators: list[ast.FunctionDef] = field(default_factory=list)
+    before_models: list[ast.FunctionDef] = field(default_factory=list)
     computed: list[ComputedDecl] = field(default_factory=list)
     doc: str | None = None
     type_vars: tuple[str, ...] = ()
@@ -241,6 +245,11 @@ class ModelDecl:
     @property
     def name(self) -> str:
         return self.node.name
+
+    @property
+    def read_by_json(self) -> list[str]:
+        named = [*self.computed, *self.serializers.values(), *([] if self.whole is None else [self.whole])]
+        return [*(m.name for m in self.model_validators), *(d.name for d in named)]
 
     def by_name(self, name: str) -> FieldDecl | None:
         return next((f for f in self.fields if f.name == name), None)
@@ -494,6 +503,23 @@ def parse_private(item: ast.AnnAssign) -> FieldDecl:
 def validators_of(decl: ModelDecl, target: str, mode: str) -> list[Validator]:
     found = [v for v in decl.validators if v.mode == mode and target in v.fields]
     return found[::-1] if mode == "before" else found
+
+
+def after_validators(decl: ModelDecl, target: str) -> list[Validator]:
+    return validators_of(decl, target, "after")
+
+
+def raw_validators(decl: ModelDecl, target: str) -> list[Validator]:
+    return [v for v in validators_of(decl, target, "before") if v.raw]
+
+
+def typed_validators(decl: ModelDecl, target: str) -> list[Validator]:
+    return [v for v in validators_of(decl, target, "before") if not v.raw]
+
+
+def stage_of(decl: ModelDecl, target: str, after: Validator) -> int:
+    order = decl.validators
+    return sum(order.index(v) > order.index(after) for v in raw_validators(decl, target))
 
 
 def core_of(annotation: ast.expr) -> tuple[ast.expr, bool]:

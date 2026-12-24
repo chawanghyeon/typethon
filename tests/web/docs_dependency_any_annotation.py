@@ -15,7 +15,7 @@ class CommonQueryParams:
 
 
 @app.get("/items/")
-async def read_items(commons: Annotated[Any, Depends(CommonQueryParams)]):  # noqa: ANN401
+async def read_items(commons: Annotated[Any, Depends(CommonQueryParams)]):
     response = {}
     if commons.q:
         response.update({"q": commons.q})

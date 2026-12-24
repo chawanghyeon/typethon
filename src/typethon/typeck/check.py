@@ -193,13 +193,18 @@ def check_all(cx: FnCtxt, pending: list[Func]) -> None:
         pending = [f for f in found.values() if not unresolved(f)]
 
 
+def written_name(func: Func) -> str:
+    owner, _, method = func.name.rpartition(".")
+    return f"{owner.partition('[')[0]}.{method}"
+
+
 def special_methods(cx: FnCtxt) -> list[Func]:
     return [
         f
         for f in cx.funcs.values()
         if f.owner is not None
         and f.name not in cx.tried
-        and f.name.rpartition(".")[2] in SPECIAL
+        and (f.name.rpartition(".")[2] in SPECIAL or written_name(f) in cx.module.called)
         and f.name not in cx.checked
         and f.node not in cx.errors.broken
     ]

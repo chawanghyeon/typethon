@@ -1,0 +1,50 @@
+error[invalid-type-form]: a `before` validator gets the input as JSON holds it, which is written `Any`, not `object`
+  --> before_any_shapes.py:11:18
+   |
+11 | def whole(value: object) -> int:
+   |                  ^^^^^^
+   = help: write `Any` (unsafe fix)
+
+error[invalid-type-form]: a `before` validator gets the input as JSON holds it, which is written `Any`, not `object`
+  --> before_any_shapes.py:20:26
+   |
+20 |     def same(cls, value: object) -> Any:
+   |                          ^^^^^^
+   = help: write `Any` (unsafe fix)
+
+error[invalid-type-form]: another `before` validator of `name` takes `Any`, so one that pydantic runs before it does too
+  --> before_any_shapes.py:38:27
+   |
+38 |     def typed(cls, value: str) -> str:
+   |                           ^^^
+   = help: write `Any` (unsafe fix)
+
+error[invalid-type-form]: `data` is the JSON value the model is read from, which is written `Any`
+  --> before_any_shapes.py:47:19
+   |
+47 |     def data(cls, data) -> Any:  # noqa: ANN001
+   |                   ^^^^
+   = help: write `Any` (unsafe fix)
+
+error[invalid-type-form]: `data` is the JSON value the model is read from, which is `Any` or a `dict[str, Any]`
+  --> before_any_shapes.py:56:25
+   |
+56 |     def data(cls, data: dict[str, str]) -> dict[str, str]:
+   |                         ^^^^^^^^^^^^^^
+   = help: write `Any` (unsafe fix)
+
+error[unsupported-syntax]: a `model_validator` runs `before` or `after` the fields are read; `wrap` calls a handler of pydantic
+  --> before_any_shapes.py:63:6
+   |
+63 |     @model_validator(mode="wrap")
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `@model_validator(mode="before")` or `@model_validator(mode="after")`
+
+error[invalid-class-definition]: a `before` model validator of a pydantic dataclass gets an `ArgsKwargs` object where the class is called, which is no JSON value
+  --> before_any_shapes.py:75:5
+   |
+75 |     def data(cls, data: Any) -> Any:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the class as a `BaseModel`
+
+7 errors

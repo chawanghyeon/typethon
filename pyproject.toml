@@ -53,13 +53,13 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 "tests/run/classes/iter_method.py" = ["UP028"]
 "tests/run/strings/format_templates.py" = ["UP031", "UP032"]
 "tests/run/strings/template_arguments_first.py" = ["UP030", "UP031", "UP032"]
-"tests/run/functions/any_*.py" = ["ANN401"]
+"tests/run/{functions,optionals,models}/{any,before}_*.py" = ["ANN401"]
 "tests/run/ownership/closing_iterators_first.py" = ["UP028"]
 "tests/web/sockets_manager.py" = ["ANN201", "ANN204"]
 "tests/web/routing_encoding.py" = ["ANN201"]
 "tests/run/functions/return_inferred*.py" = ["ANN201", "ANN204", "PLR1711", "RET"]
 "tests/run/functions/params_from_calls*.py" = ["ANN001", "ANN201"]
-"tests/web/**/*.py" = ["B006", "B008", "PLR0913"]
+"tests/web/**/*.py" = ["ANN401", "B006", "B008", "PLR0913"]
 "tests/web/tutorial_*.py" = ["ANN201", "UP007", "UP045"]
 "tests/web/docs_*.py" = ["B904", "ANN001", "ANN201", "ANN202", "ANN204", "E501", "RET", "UP012", "UP028"]
 "tests/web/shop_service.py" = ["ANN201", "ANN202"]
@@ -152,6 +152,7 @@ layers = [
     "enum_lower",
     "flag_lower",
     "module_names",
+    "type_aliases",
 ]
 
 [[tool.importlinter.contracts]]
@@ -239,6 +240,7 @@ layers = [    "library",
     "info",
     "specs",
     "type_adapters",
+    "raw",
     "source",
     "details",
     "extra",
@@ -269,6 +271,7 @@ layers = [    "library",
     "support",
     "any_values",
     "codec",
+    "stages",
     "names",
     "crossing",
     "forms",

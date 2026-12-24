@@ -14,6 +14,7 @@ from typethon.syntax.astutil import (
     union_parts,
     unquoted,
 )
+from typethon.syntax.walk import walk
 
 ANNOTATED = "Annotated"
 
@@ -60,6 +61,10 @@ def unannotated(ann: ast.expr | None) -> ast.expr | None:
     while ends_annotated(ann):
         ann = annotated_layer(ann)[0]
     return ann
+
+
+def carries_metadata(ann: ast.expr) -> bool:
+    return any(isinstance(part, ast.expr) and ends_annotated(part) for part in walk(ann))
 
 
 def plain_type(ann: ast.expr) -> ast.expr:
