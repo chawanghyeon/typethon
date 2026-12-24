@@ -3,7 +3,9 @@ import sys
 import tracemalloc
 from pathlib import Path
 
+from support import cache
 from support.native import GUARD, TIMEOUT, long_function, program_c
+from support.reached import reached
 
 from typethon import driver
 
@@ -31,16 +33,15 @@ def c_compiler_peak(steps: int, workdir: Path) -> int:
         "driver.compile_c(sys.stdin.read(), out.with_suffix('.c'), driver.executable_flags(False, False), out)\n"
         "print(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)\n"
     )
-    out = workdir / f"long{steps}"
-    result = subprocess.run(
-        [sys.executable, "-c", script, str(out)],
-        input=program_c(long_function(steps)),
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=4 * TIMEOUT,
-    )
-    return int(result.stdout)
+    out, code = workdir / f"long{steps}", program_c(long_function(steps))
+
+    def peak() -> int:
+        command = [sys.executable, "-c", script, str(out)]
+        return int(
+            subprocess.run(command, input=code, capture_output=True, text=True, check=True, timeout=4 * TIMEOUT).stdout
+        )
+
+    return cache.observed("c_memory", (cache.toolchain(), script, reached(code)), peak)
 
 
 def test_compiling_a_function_twice_as_long_takes_at_most_about_twice_the_memory() -> None:

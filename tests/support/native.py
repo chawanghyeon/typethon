@@ -7,6 +7,7 @@ import sysconfig
 from pathlib import Path
 
 from support import cache
+from support.reached import reached
 
 from typethon import driver
 from typethon.codegen.emit_func import Literals
@@ -132,7 +133,7 @@ def run_built(
         return [run_binary(exe, *args) for args in given]
 
     return cache.observed(
-        "run", (cache.toolchain(), code, flags, exe.name, given, settings(), cache.surroundings(source)), run
+        "run", (cache.toolchain(), reached(code), flags, exe.name, given, settings(), cache.surroundings(source)), run
     )
 
 
@@ -233,7 +234,8 @@ def run_importing(caller: str, path: Path) -> subprocess.CompletedProcess[str]:
             [sys.executable, "-"], input=caller, env=env, check=False, capture_output=True, text=True, timeout=TIMEOUT
         )
 
-    held = cache.digest_files(path.rglob("*"), path)
+    waiting = sorted((out.name, reached(code)) for out, code in UNBUILT.items() if out.is_relative_to(path))
+    held = cache.digest(waiting, cache.digest_files((p for p in path.rglob("*") if p.suffix != ".c"), path))
     around = cache.surroundings("".join([caller, *(p.read_text() for p in path.rglob("*.py")), *UNBUILT.values()]))
     parts = (cache.host(), cache.toolchain(), driver.extension_flags(), caller, held, settings(), around)
     return cache.observed("module_run", parts, run)

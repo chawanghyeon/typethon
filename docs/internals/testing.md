@@ -96,6 +96,9 @@ and the Rust version too when `rustc` is installed.
 computed from: the C of a program by the compiler's source and the program, an executable by its C, the flags and the
 C compiler, the output of a run by the executable's inputs and the host, and a passed test by every file of the
 repository but the other cases of `tests/run`, `tests/ui` and `tests/web`. A failed test stores no output, so it runs again.
+Where a test runs what the C does, the C stands in that hash without the `static` functions the program never reaches,
+which `tests/support/reached.py` leaves out, so a change to one function of `runtime/` builds only the programs that use it.
+The whole C is still what is compiled.
 `TYPETHON_TEST_CACHE=DIR` uses another folder, and an empty one gives the time without a cache.
 `scripts/check` runs the tests in parallel with pytest-xdist and fails if `uv.lock` is out of date. Outside CI it uses
 four workers at a lower priority, so the machine stays usable; `PYTEST_XDIST_AUTO_NUM_WORKERS=12 scripts/check` uses more. GitHub Actions runs `scripts/check` on macOS

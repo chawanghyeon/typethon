@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 from support import cache
-from support.native import GUARD, PROGRAMS, generated_c, program_c
+from support.native import GUARD, PROGRAMS, ROOT, generated_c, program_c
+from support.reached import reached
 
 from typethon import driver
 from typethon.codegen import emit_func
@@ -37,6 +38,22 @@ def test_no_local_is_read_before_it_is_assigned(path: Path, tmp_path: Path) -> N
         return subprocess.run([*command, str(c_path)], check=False, capture_output=True, text=True).stderr
 
     assert cache.observed("unassigned", (cache.c_compiler("clang"), command, code), warned) == ""
+
+
+def test_the_functions_a_program_reaches_are_all_it_needs_to_compile(tmp_path: Path) -> None:
+    c_path = tmp_path / "prog.c"
+    for name in ("numbers/int_float_methods", "models/json_schema_bytes", "functions/async_streams"):
+        code = program_c((ROOT / "tests" / "run" / f"{name}.py").read_text())
+        c_path.write_text(reached(code))
+        subprocess.run(["clang", "-std=c11", "-fsyntax-only", "-Wno-everything", str(c_path)], check=True)
+        assert reached(reached(code)) == reached(code) != code
+
+
+def test_only_a_change_the_program_reaches_changes_what_it_reaches() -> None:
+    code = "static int a(void) {\n    return 1;\n}\nstatic int b(void);\nstatic int c(void) { return 2; }\n"
+    code += "static int b(void)\n{\n    return c();\n}\nint main(void) {\n    return b();\n}\n"
+    assert reached(code) == reached(code.replace("return 1", "return 3"))
+    assert reached(code) != reached(code.replace("return 2", "return 3"))
 
 
 STDIO_OUTPUT = re.compile(r"\b(putchar|fputs|fwrite|printf)\(|\bstdout\b")

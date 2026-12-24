@@ -11,6 +11,7 @@ from typing import TypeVar
 import pytest
 from support import cache
 from support.native import SANITIZED, named_files, program_c
+from support.reached import reached
 from support.web_client import (
     CLOSE,
     HOST,
@@ -82,7 +83,7 @@ def compared(
 ) -> tuple[T, T]:
     source = program.read_text()
     asked = (cache.surroundings(source), given.read_text(), CLIENT)
-    native = (cache.toolchain(), SANITIZED, program_c(source, script(program)), asked)
+    native = (cache.toolchain(), SANITIZED, reached(program_c(source, script(program))), asked)
     reference = (cache.host(), source, named_files(source, script(program)), asked)
 
     def both() -> tuple[T, T]:
