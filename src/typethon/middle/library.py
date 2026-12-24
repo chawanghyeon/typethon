@@ -637,6 +637,10 @@ class Libraries:
     def variants(self) -> Mapping[str, tuple[Variant, ...]]:
         return {name: found for library in self.known for name, found in library.variants.items()}
 
+    @cached_property
+    def variant_names(self) -> Mapping[str, tuple[str, ...]]:
+        return {name: tuple(v.name for v in found) for name, found in self.variants.items()}
+
     def support(self, emitted: Emitted, needed: Iterable[str]) -> Support:
         made = [(library, library.supported(emitted)) for library in self.known]
         placed = [part.file for _, given in made for part in given.parts if isinstance(part, Header)]

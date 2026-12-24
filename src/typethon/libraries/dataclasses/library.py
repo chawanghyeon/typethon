@@ -3,7 +3,7 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.dataclasses.asdict import HIDDEN, lower_asdict
-from typethon.libraries.dataclasses.functions import FUNCTIONS, lower_dataclass_functions
+from typethon.libraries.dataclasses.functions import FUNCTIONS, NO, YES, lower_dataclass_functions
 from typethon.libraries.json.forms import ANY
 from typethon.middle.library import Expansion, Library, Phase, Site, Stage
 from typethon.middle.natives import PREFIX
@@ -112,7 +112,7 @@ def is_dataclass(site: Site, e: ast.Call, expected: Type | None) -> Type:
     one_object(e, "is_dataclass")
     owner = owner_of(site, e.args[0])
     known = owner is not None and site.dataclass_fields(owner) is not None
-    return site.call_instead(e, "dataclass__yes" if known else "dataclass__no", [], [])
+    return site.call_instead(e, YES if known else NO, [], [])
 
 
 def astuple(site: Site, e: ast.Call, expected: Type | None) -> Type:
@@ -173,6 +173,11 @@ def write_asdict(tree: ast.Module, expansion: Expansion) -> None:
         expansion.needs.add(ANY)
 
 
+def add_functions(tree: ast.Module, expansion: Expansion) -> None:
+    lower_dataclass_functions(tree, expansion.errors)
+    expansion.called |= {YES, NO}
+
+
 LIBRARY = Library(
     "dataclasses",
     functions={
@@ -184,7 +189,7 @@ LIBRARY = Library(
     },
     rewritten={"dataclasses": FUNCTIONS},
     stages=(
-        Stage(Phase.FLAGS, lambda tree, given: lower_dataclass_functions(tree, given.errors)),
+        Stage(Phase.FLAGS, add_functions),
         Stage(Phase.MODELS, write_asdict),
     ),
 )

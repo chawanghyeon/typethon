@@ -14,6 +14,9 @@ from typethon.middle.types import ClassT
 ANSWERS = ("web_respond", "web_text", "web_empty")
 NO_ROW = "{NULL, NULL, NULL, NULL, 0, 0, NULL, false, 0, -1, false}"
 LIFESPAN = "$lifespan"
+INNER = "$inner"
+ENTRY = "$web_entry"
+REQUEST = "$make_request"
 MOUNT_REST = "/{path:path}"
 MAIN = """int main(int argc, char **argv) {
     char top;
@@ -156,10 +159,19 @@ def lifespan_job(prog: Program) -> list[str]:
 
 
 def inner_job(prog: Program) -> list[str]:
-    func = prog.funcs.get("$inner")
+    func = prog.funcs.get(INNER)
     if func is None:
         return ["static tt_task *tt_web_inner_new(void *request) { (void)request; return NULL; }"]
     return background_job(func, "inner", "request")
+
+
+def text_function(app: int, key: str) -> str:
+    return f"$text_{app}_{key}"
+
+
+def entries(server: WebServer) -> set[str]:
+    texts = {text_function(app.index, key) for app in server.apps for key in app.slots}
+    return {LIFESPAN, INNER, ENTRY, REQUEST, *texts}
 
 
 def runtime_texts(server: WebServer) -> tuple[list[str], str, str]:
@@ -169,7 +181,7 @@ def runtime_texts(server: WebServer) -> tuple[list[str], str, str]:
     lines = [f"static tt_str tt_web_info_store[{len(slots)}];"]
     before, after = " tt_web_info = tt_web_info_store;", ""
     for index, key, slot in slots:
-        before += f" tt_web_info[{slot}] = {c_function(f'$text_{index}_{key}')}(); if (tt_unwinding) tt_report();"
+        before += f" tt_web_info[{slot}] = {c_function(text_function(index, key))}(); if (tt_unwinding) tt_report();"
         before += f" tt_web_end_text(&tt_web_info[{slot}]);"
         after += f" tt_drop_str(&tt_web_info[{slot}]);"
     return lines, before, after
@@ -177,7 +189,7 @@ def runtime_texts(server: WebServer) -> tuple[list[str], str, str]:
 
 def web_main(prog: Program) -> list[str]:
     server = server_of(prog)
-    entry = prog.funcs["$web_entry"].ret
+    entry = prog.funcs[ENTRY].ret
     m, frame = mangle(entry), ctype(entry)
     lines, given = table(prog, server)
     before, after = "tt_http_sockets = &tt_ws_upgrades; tt_http_class_name = tt_exception_class_name;", ""
@@ -189,7 +201,7 @@ def web_main(prog: Program) -> list[str]:
     life = [*lifespan_job(prog), *inner_job(prog)]
     before += "" if server.raw_bodies else " tt_http_body_cap = tt_web_body_cap;"
     before += " tt_http_lifespan = tt_web_life_new;" if LIFESPAN in prog.funcs else ""
-    made = f"job->request = {c_function('$make_request')}((int64_t)(intptr_t)&job->ctx); "
+    made = f"job->request = {c_function(REQUEST)}((int64_t)(intptr_t)&job->ctx); "
     plain = "job->request.f_handle = (int64_t)(intptr_t)&job->ctx; "
     kept = server.request_state
     return [
@@ -207,7 +219,7 @@ def web_main(prog: Program) -> list[str]:
         "tt_web_job *job = tt_alloc(sizeof *job); memset(job, 0, sizeof *job); "
         "job->ctx.request = request; job->ctx.response = response; "
         f"{made if kept else plain}"
-        f"job->frame = {c_function('$web_entry')}(&job->request); "
+        f"job->frame = {c_function(ENTRY)}(&job->request); "
         "job->task.poll = tt_web_poll; job->task.drop = tt_web_done; job->task.frame = job; return &job->task; }",
         MAIN.replace("TABLE", given).replace("BEFORE", before).replace("AFTER", after),
     ]

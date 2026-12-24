@@ -20,17 +20,18 @@ from typethon.syntax.walk import Transformer
 FUNCTIONS = ("replace", "astuple", "fields", "is_dataclass")
 SIMPLE = ("int", "float", "str", "bool")
 ENUM_BASES = ("Enum", "StrEnum", "IntEnum")
-SUPPORT = """
+YES, NO = "dataclass__yes", "dataclass__no"
+SUPPORT = f"""
 class Field__:
     def __init__(self, name: str) -> None:
         self.name: str = name
 
 
-def dataclass__yes() -> bool:
+def {YES}() -> bool:
     return True
 
 
-def dataclass__no() -> bool:
+def {NO}() -> bool:
     return False
 """
 

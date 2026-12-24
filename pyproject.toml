@@ -165,6 +165,7 @@ layers = [
     "flag_lower",
     "module_names",
     "type_aliases",
+    "unused",
 ]
 
 [[tool.importlinter.contracts]]

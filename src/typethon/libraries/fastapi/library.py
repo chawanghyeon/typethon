@@ -9,7 +9,7 @@ from typethon.libraries.fastapi.collect import collect_web, finds_app
 from typethon.libraries.fastapi.dataclasses import routed_dataclasses
 from typethon.libraries.fastapi.files import mime_function
 from typethon.libraries.fastapi.handlers import HANDLER
-from typethon.libraries.fastapi.main import LIFESPAN, web_main
+from typethon.libraries.fastapi.main import LIFESPAN, entries, web_main
 from typethon.libraries.fastapi.natives import EVENTS, NATIVES, SEND, WEB, WEB_STREAM, WEBSOCKET
 from typethon.libraries.fastapi.origin import lower_origins
 from typethon.libraries.fastapi.params import MARKERS, unit_of
@@ -76,6 +76,7 @@ def collect(tree: ast.Module, expansion: Expansion) -> None:
         return
     expansion.kept[NAME] = server
     expansion.needs.add(ANY)
+    expansion.called |= entries(server)
     if any(s.flags.exclude_unset for s in server.specs):
         expansion.needs.add(GIVEN_FIELDS)
 

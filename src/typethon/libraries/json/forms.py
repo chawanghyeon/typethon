@@ -19,6 +19,7 @@ from typethon.syntax.astutil import (
 from typethon.syntax.walk import Transformer, copied
 
 ANY = "typing.Any"
+CALLED = {"$json_entries", *(f"JsonValue.{name}" for name in ("alias", "is_kind", "is_null", "kind", "own_copy"))}
 PRELUDE_IMPORTS = "from collections.abc import Iterator\nfrom typing import Self\nfrom typethon import inout, own\n"
 JSON_VALUE_SOURCE = """
 class JsonValue:
@@ -354,13 +355,14 @@ class JsonCalls(Transformer):
         return node
 
 
-def lower_json(tree: ast.Module, errors: Diagnostics, wanted: bool) -> None:
+def lower_json(tree: ast.Module, errors: Diagnostics, wanted: bool) -> bool:
     uses_module = any(is_json_import(n) for n in tree.body)
     if uses_module:
         tree.body = [n for n in tree.body if not is_json_import(n)]
         JsonCalls(errors).visit(tree)
         errors.settle(tree)
     if not (wanted or uses_module or imports_any(tree)):
-        return
+        return False
     index = after_imports(tree.body)
     tree.body[index:index] = built(PRELUDE_IMPORTS + JSON_VALUE_SOURCE, anchor_of(tree.body))
+    return True

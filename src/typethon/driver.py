@@ -36,6 +36,7 @@ from typethon.expand.flag_lower import lower_flags
 from typethon.expand.module_names import expand_module_names
 from typethon.expand.type_aliases import expand_type_aliases
 from typethon.expand.typed_dicts import lower_typed_dicts
+from typethon.expand.unused import drop_unused
 from typethon.items import Items
 from typethon.libraries.registry import LIBRARIES
 from typethon.lowering.keywords import lower_keywords
@@ -129,6 +130,7 @@ def expand(tree: ast.Module, given: Expansion) -> None:
     LIBRARIES.run(Phase.PROGRAMS, tree, given)
     CoroutineNodes().visit(tree)
     LIBRARIES.run(Phase.MODELS, tree, given)
+    drop_unused(tree, given.called, LIBRARIES.variant_names)
     lower_keywords(tree)
 
 
