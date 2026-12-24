@@ -1,0 +1,115 @@
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from support.native import TIMEOUT, clean_output, run_script, write_files
+
+from typethon import manifest
+
+FILES = {
+    "pyproject.toml": '[tool.typethon]\nmodules = ["src/myproj/fast.py", "src/myproj/missing.py"]\n',
+    "src/myproj/__init__.py": "",
+    "src/myproj/fast.py": "from .scale import scaled\n\n\ndef total(n: list[int]) -> int:\n    return scaled(sum(n))\n",
+    "src/myproj/scale.py": "def scaled(n: int) -> int:\n    return n * 2\n",
+    "src/myproj/plain.py": "def total(xs):\n    return sum(xs)\n",
+}
+INSTALL = "import sys\n\nimport typethon.importer\n\nsys.path.insert(0, sys.argv[1])\ntypethon.importer.install()\n"
+CALLER = f"""{INSTALL}
+from myproj import fast, plain, scale
+
+print(fast.total([1, 2]), fast.__name__, sys.modules["myproj.fast"] is fast)
+print([m.__file__.endswith(".py") for m in (fast, plain, scale)], "typethon.driver" in sys.modules)
+"""
+REJECTED = f"""{INSTALL}
+try:
+    import myproj.fast
+except ImportError as e:
+    print(e.name, e.path.endswith("fast.py"), e)
+typethon.importer.uninstall()
+import myproj.fast
+
+print(myproj.fast.__file__.endswith(".py"), typethon.importer.FINDER in sys.meta_path)
+"""
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    wrapper = tmp_path / "counted-cc"
+    wrapper.write_text(f'#!/bin/sh\n[ "$1" = --version ] || echo built >> "{tmp_path / "builds"}"\nexec cc "$@"\n')
+    wrapper.chmod(0o755)
+    monkeypatch.setenv("CC", str(wrapper))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    write_files(tmp_path / "proj", FILES)
+    return tmp_path / "proj"
+
+
+def builds(project: Path) -> int:
+    log = project.parent / "builds"
+    return log.read_text().count("built") if log.exists() else 0
+
+
+def cached(project: Path) -> list[str]:
+    return [p.name for p in (project.parent / "cache" / "typethon" / "modules").glob("*/*")]
+
+
+def imported(project: Path) -> tuple[list[str], int]:
+    out = clean_output(run_script(CALLER, str(project / "src")))
+    return out.splitlines(), builds(project)
+
+
+def test_a_listed_module_is_built_when_imported_and_again_only_after_a_file_of_it_changes(project: Path) -> None:
+    native = "[False, True, True]"
+    assert imported(project) == (["6 myproj.fast True", f"{native} True"], 1)
+    assert imported(project) == (["6 myproj.fast True", f"{native} False"], 1)
+    (project / "src/myproj/scale.py").write_text(FILES["src/myproj/scale.py"].replace("* 2", "* 5"))
+    assert imported(project) == (["15 myproj.fast True", f"{native} True"], 2)
+    (project / "src/myproj/plain.py").write_text(FILES["src/myproj/plain.py"] + "\n")
+    write_files(project, {"src/myproj/scale.py": FILES["src/myproj/scale.py"]})
+    assert imported(project) == (["6 myproj.fast True", f"{native} False"], 2)
+
+
+def test_processes_that_import_a_module_at_once_each_get_it_whole(project: Path) -> None:
+    command = [sys.executable, "-c", CALLER, str(project / "src")]
+    running = [subprocess.Popen(command, stdout=subprocess.PIPE, text=True) for _ in range(2)]
+    outs = [process.communicate(timeout=TIMEOUT)[0].splitlines()[0] for process in running]
+    assert outs == ["6 myproj.fast True"] * 2
+    assert cached(project) == [f"fast{manifest.EXTENSION}"]
+
+
+def test_a_module_typethon_rejects_raises_import_error_with_its_diagnostics(project: Path) -> None:
+    write_files(project, {"src/myproj/fast.py": 'def total(xs: list[int]) -> int:\n    return sum(xs) + "a"\n'})
+    out = clean_output(run_script(REJECTED, str(project / "src")))
+    assert out == (
+        "myproj.fast True typethon cannot compile `src/myproj/fast.py`:\n"
+        "error[unsupported-operator]: unsupported operand types int and str\n"
+        " --> src/myproj/fast.py:2:12\n"
+        "  |\n"
+        '2 |     return sum(xs) + "a"\n'
+        "  |            ^^^^^^^^^^^^^\n"
+        "\n"
+        "1 error\n"
+        "\n"
+        "True False\n"
+    )
+    assert (builds(project), cached(project)) == (0, [])
+
+
+def test_the_files_of_a_module_are_its_packages_and_those_its_imports_reach(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "import setup\n",
+        "app/main.py": "import os\n\nfrom . import models\nfrom .data.rows import *\n",
+        "app/models.py": "def read() -> int:\n    import app.late\n\n    return 1\n",
+        "app/late.py": "import app.main\n",
+        "app/data/rows.py": "from ... import outside\nfrom ..broken import x\n",
+        "app/broken.py": "def (\n",
+        "app/unused.py": "",
+        "other.py": "",
+        "setup.py": "",
+    }
+    write_files(tmp_path, files)
+    packages = ["app/__init__.py", "setup.py"]
+    reached = ["app/broken.py", "app/data/rows.py", "app/late.py", "app/main.py", "app/models.py"]
+    for name, others in {"app/main.py": reached, "app/unused.py": ["app/unused.py"]}.items():
+        read = manifest.files_read(manifest.found(tmp_path, name))
+        assert {p.relative_to(tmp_path).as_posix() for p in read} == {*packages, *others}

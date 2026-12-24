@@ -7,7 +7,7 @@ the packages below it in this order:
 
 | package | what it does | modeled on |
 |---|---|---|
-| `backend.py`, `cli.py`, `serve.py`, `driver.py`, `items.py` | entry points and the driver that runs the stages | `rustc_driver`, `rustc_interface` |
+| `backend.py`, `importer.py`, `cli.py`, `serve.py`, `driver.py`, `items.py`, `manifest.py` | entry points and the driver that runs the stages | `rustc_driver`, `rustc_interface` |
 | `libraries/` | one folder per library: its typethon source, the forms it rewrites (FastAPI apps, pydantic models), the calls it types and the C it writes from their types, named in one table | `rustc_builtin_macros`, CPython `Modules/` |
 | `typeck/` | types and use modes of every expression | `rustc_hir_typeck`, Clang `lib/Sema` |
 | `stdlib/` | the definitions of a library written in typethon, added to the program that names them | `rustc_builtin_macros` |
@@ -36,7 +36,7 @@ package in `pyproject.toml`.
 
 ### `src/typethon/`
 
-Entry points: the command line, the build backend, and the driver that runs the stages (rustc `rustc_driver`, `rustc_interface`).
+Entry points: the command line, the build backend, the import hook, and the driver that runs the stages (rustc `rustc_driver`, `rustc_interface`).
 
 | module | stage | modeled on |
 |---|---|---|
@@ -44,6 +44,8 @@ Entry points: the command line, the build backend, and the driver that runs the 
 | `cli.py` | command line | |
 | `driver.py` | runs the stages, and the stages each library declares at the phase each names, with one `Diagnostics` that collects each stage's errors, skips a function that failed and, when a stage fails for a class, signature, constant, route or model, runs the stages again without that item and the items that use it, calls the C compiler `CC` names | `rustc_interface`, `rustc_errors::DiagCtxt`, setuptools |
 | `items.py` | which top-level item each error belongs to and which items mention the names a failed item defined, so the driver drops a failed item and the items that use it and runs the stages again on the rest | `rustc_errors` poisoned types (`ty::Error`), `rustc_resolve` error recovery |
+| `importer.py` | the import hook: `install()` puts a finder first on `sys.meta_path`, whose loader builds a listed module, after the import system has let go of its global lock, into `~/.cache/typethon/modules`, in a folder named by its build key, and loads the extension from there | pyximport, `maturin_import_hook` |
+| `manifest.py` | the modules `[tool.typethon] modules` of a `pyproject.toml` lists, read by `backend.py` and `importer.py`; the project files each is built from; and the build key, a hash of those files, the compiler's source, the interpreter and the C compiler. It imports no compiler stage, so an import that builds nothing stays quick | `setuptools_rust`, ccache |
 | `serve.py` | `typethon serve`: runs the built server, forwards signals to it, and with `--reload` builds and restarts it when a `.py` file changes | uvicorn `Server`, `StatReload` |
 
 ### `libraries/`
@@ -959,4 +961,5 @@ A new module goes into the package of its stage, at its place in that package's 
    treat a handler as any other `async def`. `libraries/fastapi/answers.py` gives each `$native_web_...` call its C, `runtime/server/web.h` holds the state of
    one request and `runtime/server/form.h` reads forms, and `server/http.h` runs each request's coroutine inside its connection's task. The answer of a route with a dependency that ends after it is sent before that end, and when the coroutine then waits, the socket moves to a new connection, so the client's next request does not wait for it. A `return StreamingResponse(...)` in a route function is not collected: `libraries/fastapi/stream.py` writes it into the handler as `await` of the head, of each chunk and of the end, so the connection sends each chunk as the generator makes it, and `server/stream.h` reads the socket meanwhile, so a client that leaves cancels the coroutine at its next `await` as Starlette's task group does. A route that yields is written the same way by `libraries/fastapi/generators.py`; for server-sent events `server/stream.h` also sends the keep-alive comment `: ping` after `ping_every` without a chunk, a timer on the connection's task that `runtime/server/sse.h` arms. A `StreamingResponse` anywhere else, or in a program with middleware, is still collected before it is sent.
 9. `backend.py` is a PEP 517 build backend, as maturin is for PyO3: it compiles the files `[tool.typethon] modules`
-   lists and packs them with the rest of their package into a wheel, or the sources into an sdist.
+   lists and packs them with the rest of their package into a wheel, or the sources into an sdist. `importer.py` builds the same
+   files when Python imports them.

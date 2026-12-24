@@ -16,7 +16,7 @@ from collections.abc import Callable, Generator, Iterable
 from pathlib import Path
 from typing import TypeVar
 
-from typethon import driver
+from typethon import manifest
 
 T = TypeVar("T")
 ROOT = Path(__file__).parents[2]
@@ -62,7 +62,7 @@ def c_compiler(command: str) -> str:
 
 
 def toolchain() -> str:
-    command = driver.compiler()
+    command = manifest.c_compiler()
     return digest(command, os.environ.get("CFLAGS"), c_compiler(command[0]), platform.platform())
 
 

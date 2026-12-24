@@ -10,8 +10,7 @@ a generic function listed there is rejected, as it has a copy only for the types
 file needs no `main` or guard; a guard that is there does not run on import, as in CPython. A module-level list, dict, set or object is built when the module is imported, in the module's order, and an initializer that raises makes the `import` raise that exception; the module's functions read it and never change it, and it lives until the interpreter exits. Every program in
 `tests/run`, `examples` and `bench` builds as a module with `__all__ = ["main"]`, and its `main()` prints there what it
 prints as a program. A module function takes and returns `int`, `float`, `bool`, `str`, `bytes`, classes, and lists, dicts,
-sets, tuples and optionals of them, and may return `None`; an `inout` parameter of another type than a class is a compile error for
-now. A list, dict, tuple or optional argument is copied into a typethon value, as PyO3 extracts a `Vec` or a
+sets, tuples and optionals of them, and may return `None`. A list, dict, tuple or optional argument is copied into a typethon value, as PyO3 extracts a `Vec` or a
 `HashMap`, so the function never shares a Python object; a result is a new `list`, `dict` in insertion order,
 `tuple`, or `None` for an empty optional. A `set` of `int`, `bool` or tuples of them crosses slot for slot in both directions,
 reading and writing CPython's `PySetObject` table with its deleted slots and `pop` finger, so the set iterates in
@@ -36,6 +35,16 @@ Python exception type of that module built on its base, as PyO3's `create_except
 copies it, and a `bytes` result is a new `bytes`; a `UnicodeDecodeError` or `UnicodeEncodeError` raised inside the
 module reaches Python as `UnicodeError`, with the message CPython gives, because Python's two subclasses build only from
 the object and the position, which the module does not keep.
+
+An `inout` parameter may be a class or a `list`, `dict` or `set` whose items never change: numbers, texts, `bytes`, and tuples
+and optionals of them. The module works on its copy and, when the function returns or raises, writes the result into the
+same Python object, as `xs[:] = new` does, with a dict in its new order and a set slot for slot, so the caller sees each
+change made before a `raise`. The items are then new objects of the declared types, so `True` in a `list[int]` comes back
+as `1`, and code that runs during the call, such as `sys.stdout.write`, still sees the old items, which are released once every argument is written back. A list of lists or of
+objects is a compile error, because writing it back would put copies in place of the lists the caller holds; return the
+new value, or take a class that holds it. One object given twice to a call that changes it raises `TypeError`, as in
+`merge() got the same list as 'xs' and 'ys', and it changes 'xs'; pass a copy for one of them`, and an `OrderedDict`
+raises it too, as it keeps an order of its own beside the dict's.
 
 A project ships its typethon modules through `typethon.backend`, a PEP 517 build backend, as a PyO3 project ships
 through maturin:
@@ -63,6 +72,13 @@ and installs a `.pth` naming the source folder, as PEP 660 and `maturin develop`
 module, and leave the `.so` and `.pyi` it writes out of version control. The backend reads `name`, `version`,
 `description`, `readme`, `requires-python`, `dependencies` and `scripts` from `[project]` and rejects any other key,
 `dynamic` included, so a wheel never leaves out metadata the project declares.
+
+While you edit, `import typethon.importer; typethon.importer.install()` before the first import of the project, in a
+`conftest.py` for example, builds each listed module when Python imports it, as `pyximport` does. It reads
+`[tool.typethon] modules` of the `pyproject.toml` nearest to the file, keeps the extension under
+`~/.cache/typethon/modules` (`$XDG_CACHE_HOME` when set) and builds again only when a project file the module imports, the
+compiler, the interpreter, `CC` or `CFLAGS` changed; a running process keeps the module it has. A file typethon rejects
+raises `ImportError` with the errors, a module that is not listed is left to Python, and `uninstall()` removes the hook.
 
 A module may import the other files of its package (`from .schemas import Item`, `from app.routers import users`):
 the compiler reads them from the folder above the package, as CPython finds them, and joins them into the module, as

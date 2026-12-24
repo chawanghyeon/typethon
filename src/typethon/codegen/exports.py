@@ -15,14 +15,18 @@ from typethon.middle.types import (
     STR,
     BoxFnT,
     ClassT,
+    DictT,
     DynT,
     EnumT,
     FnT,
+    ListT,
     Mode,
     OpaqueT,
+    SetT,
     TupleT,
     Type,
     components,
+    immutable,
     made_of,
     show,
 )
@@ -37,7 +41,18 @@ def mirrored(t: Type) -> bool:
 REACHED = "a function or class Python reaches cannot take, return or hold"
 
 
-TAKEN = "only a class instance passes as inout, as Python sees it change, for now"
+def unwritable(t: Type) -> tuple[str, str] | None:
+    if isinstance(t, ClassT):
+        return None
+    if type(t) not in (ListT, DictT, SetT):
+        return "a call from Python cannot give the caller's variable a new value", "return the new value"
+    changing = next((show(part) for part in components(t) if not immutable(part)), None)
+    if changing is None:
+        return None
+    return (
+        f"writing it back would leave a copy in place of each {changing} the caller holds",
+        "return the changed value, or hold it in a class of the module and take `inout[...]` of that class",
+    )
 
 
 def exported(prog: Program) -> list[Func]:
@@ -71,12 +86,19 @@ def check_signature(func: Func) -> None:
                 f"`{func.name}` cannot be called from Python: `{p.name}` is positional-only, "
                 "and the module binds each argument by name as well",
             )
-        if p.mode == Mode.INOUT and not isinstance(p.type, ClassT):
-            what = f"inout {show(p.type)}"
+    check_changed(func)
+
+
+def check_changed(func: Func) -> None:
+    for p in func.params:
+        refused = unwritable(p.type) if p.mode == Mode.INOUT else None
+        if refused is not None:
+            why, advice = refused
             raise error_at(
                 func.node,
                 Code.INVALID_EXPORT,
-                f"`{func.name}` cannot be called from Python: `{p.name}` is {what}; {TAKEN}",
+                f"`{func.name}` cannot be called from Python: `{p.name}` is inout {show(p.type)}, and {why}",
+                help_only(advice),
             )
 
 

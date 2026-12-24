@@ -1,6 +1,6 @@
 # invalid-export
 
-A function an extension module exports must take arguments Python can pass: an `inout` parameter that is not a class instance cannot show its change to the Python caller, since the module converts the caller's list into a value of its own at the call.
+A function an extension module exports must take arguments Python can pass. An `inout` list, dict or set is copied into the module and written back into the caller's object after the call, so its items must be values that never change, such as numbers, texts and tuples of them: written back, a list inside a list would be a new list, and a name the caller has for the old one would miss the change. An `inout` number or text cannot reach the caller's variable at all.
 
 ## Rejected
 
@@ -8,15 +8,16 @@ A function an extension module exports must take arguments Python can pass: an `
 from typethon import inout
 
 
-def grow(xs: inout[list[int]]) -> None:
-    xs.append(1)
+def grow(rows: inout[list[list[int]]]) -> None:
+    rows.append([1])
 ```
 
 ## Accepted
 
 ```python module
-def grown(xs: list[int]) -> list[int]:
-    ys = xs.copy()
-    ys.append(1)
-    return ys
+from typethon import inout
+
+
+def grow(row: inout[list[int]]) -> None:
+    row.append(1)
 ```

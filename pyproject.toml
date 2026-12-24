@@ -86,6 +86,7 @@ type = "layers"
 exhaustive = true
 containers = ["typethon"]
 layers = [
+    "importer",
     "backend",
     "cli",
     "driver",
@@ -103,6 +104,7 @@ layers = [
     "syntax",
     "diagnostics",
     "serve",
+    "manifest",
 ]
 
 [[tool.importlinter.contracts]]

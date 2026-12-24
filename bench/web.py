@@ -91,7 +91,7 @@ def build_client() -> Path:
     exe = OUT / "web_load"
     source = HERE / "web" / "load.c"
     flags = ["-std=gnu11", "-O2", "-Wall", "-Wextra"]
-    subprocess.run([*driver.compiler(), *flags, str(source), "-o", str(exe)], check=True)
+    subprocess.run([*driver.c_compiler(), *flags, str(source), "-o", str(exe)], check=True)
     return exe
 
 

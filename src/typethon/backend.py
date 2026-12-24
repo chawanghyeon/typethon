@@ -7,7 +7,6 @@ import sys
 import sysconfig
 import tarfile
 import tempfile
-import tomllib
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +14,7 @@ from platform import machine
 
 from typethon import driver
 from typethon.diagnostics.errors import CompileError, render_text
+from typethon.manifest import EXTENSION, Module, found, listed_paths, settings
 from typethon.resolve.project import Origin
 
 READ = {"name", "version", "description", "readme", "requires-python", "dependencies", "scripts"}
@@ -37,14 +37,6 @@ EXTENSION_SUFFIXES = {".so", ".pyd"}
 
 
 @dataclass
-class Module:
-    path: Path
-    name: str
-    top: Path
-    listed: str
-
-
-@dataclass
 class Project:
     root: Path
     name: str
@@ -56,17 +48,6 @@ class Project:
 
     def stem(self) -> str:
         return f"{re.sub(r'[-_.]+', '_', self.name).lower()}-{self.version}"
-
-
-def found(root: Path, relative: str) -> Module:
-    path = root / relative
-    if path.suffix != ".py" or not path.is_file():
-        raise ValueError(f"`{relative}` in `[tool.typethon] modules` is not a Python file in the project")
-    top = path
-    while (top.parent / "__init__.py").exists():
-        top = top.parent
-    dotted = path.relative_to(top.parent).with_suffix("")
-    return Module(path, ".".join(dotted.parts), top, relative)
 
 
 def metadata(root: Path, table: dict) -> tuple[str, Path | None]:
@@ -84,13 +65,13 @@ def metadata(root: Path, table: dict) -> tuple[str, Path | None]:
 
 
 def project(root: Path) -> Project:
-    config = tomllib.loads((root / "pyproject.toml").read_text())
+    config = settings(root)
     table = config["project"]
     for key in table:
         if key not in READ:
             raise ValueError(f"typethon.backend does not read `{key}` in `[project]` yet; remove it")
     text, readme = metadata(root, table)
-    modules = [found(root, m) for m in config.get("tool", {}).get("typethon", {}).get("modules", [])]
+    modules = [found(root, m) for m in listed_paths(config)]
     return Project(root, table["name"], table["version"], text, table.get("scripts", {}), modules, readme)
 
 
@@ -129,15 +110,23 @@ def sources(proj: Project) -> list[Path]:
     return [p for p in files if not any(built_from(p, m) for m in proj.modules)]
 
 
-def compile_module(m: Module, out: Path) -> dict[str, bytes]:
-    target = out / Path(*m.name.split(".")).with_name(m.path.stem + sysconfig.get_config_var("EXT_SUFFIX"))
+def rejection(m: Module, error: CompileError) -> str:
+    return render_text(error.diagnostics, m.path.read_text(), m.listed, error.files)
+
+
+def build_module(m: Module, out: Path) -> Path:
+    target = out / Path(*m.name.split(".")).with_name(m.path.stem + EXTENSION)
     target.parent.mkdir(parents=True, exist_ok=True)
-    source = m.path.read_text()
     origin = Origin(m.path, m.top.parent, m.name, m.listed, Path(os.path.relpath(m.top.parent)))
+    driver.build_extension(m.path.read_text(), target, name=m.name, origin=origin)
+    return target
+
+
+def compile_module(m: Module, out: Path) -> dict[str, bytes]:
     try:
-        driver.build_extension(source, target, name=m.name, origin=origin)
+        target = build_module(m, out)
     except CompileError as e:
-        print(render_text(e.diagnostics, source, m.listed, e.files), end="", file=sys.stderr)
+        print(rejection(m, e), end="", file=sys.stderr)
         raise
     return {
         path.relative_to(out).as_posix(): path.read_bytes() for path in (target, target.with_name(m.path.stem + ".pyi"))

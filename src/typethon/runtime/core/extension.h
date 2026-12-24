@@ -130,6 +130,20 @@ static int tt_py_bind_dict(const tt_py_sig *sig, PyObject *args, PyObject *kw, P
     return tt_py_done(sig, ok, PyTuple_GET_SIZE(args), given);
 }
 
+static int tt_py_apart(const tt_py_sig *sig, PyObject **given, Py_ssize_t changed, Py_ssize_t other) {
+    PyObject *o = given[changed], *second = given[other];
+    Py_ssize_t packed = tt_py_packed(sig);
+    bool same = o == second;
+    if (packed >= 0 && other == packed + sig->self)
+        for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(second); i++) same = same || PyTuple_GET_ITEM(second, i) == o;
+    if (!same) return 1;
+    const char *name = changed < sig->self ? "self" : sig->names[changed - sig->self];
+    PyErr_Format(PyExc_TypeError,
+                 "%s() got the same %.200s as '%s' and '%s', and it changes '%s'; pass a copy for one of them", sig->fn,
+                 Py_TYPE(o)->tp_name, name, other < sig->self ? "self" : sig->names[other - sig->self], name);
+    return 0;
+}
+
 typedef struct tt_py_at {
     const struct tt_py_at *up;
     const char *fn, *name, *step;
@@ -164,6 +178,10 @@ static int tt_py_wrong(const tt_py_at *at, const char *expected, PyObject *o) {
 
 static int tt_py_unlike(const tt_py_at *at, const char *expected, PyObject *o, const char *why) {
     return tt_py_fail(at, expected, PyUnicode_FromFormat("%.200s %s", Py_TYPE(o)->tp_name, why));
+}
+
+static int tt_py_unordered(const tt_py_at *at, const char *expected, PyObject *o) {
+    return PyODict_Check(o) ? tt_py_wrong(at, expected, o) : 1;
 }
 
 static PyObject *tt_py_set_dummy(void) {
@@ -367,6 +385,67 @@ static PyObject *tt_py_raise(void) {
 }
 
 typedef struct {
+    PyObject *type, *value, *trace;
+} tt_py_held;
+
+static tt_py_held tt_py_hold(void) {
+    tt_py_held held = {0};
+#if PY_VERSION_HEX >= 0x030C0000
+    held.value = PyErr_GetRaisedException();
+#else
+    PyErr_Fetch(&held.type, &held.value, &held.trace);
+#endif
+    return held;
+}
+
+static void tt_py_unhold(tt_py_held held) {
+#if PY_VERSION_HEX >= 0x030C0000
+    PyErr_SetRaisedException(held.value);
+#else
+    PyErr_Restore(held.type, held.value, held.trace);
+#endif
+}
+
+static tt_py_held tt_py_caught(void) {
+    if (tt_unwinding) tt_py_raise();
+    return tt_py_hold();
+}
+
+static bool tt_py_refill_list(PyObject *o, PyObject *made, PyObject **old) {
+    *old = made ? PyList_GetSlice(o, 0, PyList_GET_SIZE(o)) : NULL;
+    bool ok = *old && PyList_SetSlice(o, 0, PyList_GET_SIZE(o), made) == 0;
+    Py_XDECREF(made);
+    return ok;
+}
+
+static bool tt_py_refill_dict(PyObject *o, PyObject *made, PyObject **old) {
+    *old = made ? PyDict_Items(o) : NULL;
+    if (*old) PyDict_Clear(o);
+    bool ok = *old && PyDict_Update(o, made) == 0;
+    Py_XDECREF(made);
+    return ok;
+}
+
+static bool tt_py_refill_set(PyObject *o, PyObject *made, PyObject **old) {
+    if (!made) return false;
+    PySetObject *a = (PySetObject *)o, *b = (PySetObject *)made, was = *a;
+    a->fill = b->fill;
+    a->used = b->used;
+    a->mask = b->mask;
+    a->finger = b->finger;
+    a->table = b->table == b->smalltable ? a->smalltable : b->table;
+    memcpy(a->smalltable, b->smalltable, sizeof was.smalltable);
+    b->fill = was.fill;
+    b->used = was.used;
+    b->mask = was.mask;
+    b->finger = was.finger;
+    b->table = was.table == a->smalltable ? b->smalltable : was.table;
+    memcpy(b->smalltable, was.smalltable, sizeof was.smalltable);
+    *old = made;
+    return true;
+}
+
+typedef struct {
     PyObject_HEAD
     Py_ssize_t borrows;
 } tt_py_object;
@@ -490,18 +569,9 @@ static bool tt_py_copy_description(PyObject *from, PyObject *type) {
 }
 
 static void tt_py_unregister(PyObject *modules, PyObject *name) {
-#if PY_VERSION_HEX >= 0x030C0000
-    PyObject *raised = PyErr_GetRaisedException();
-#else
-    PyObject *type, *raised, *trace;
-    PyErr_Fetch(&type, &raised, &trace);
-#endif
+    tt_py_held raised = tt_py_hold();
     if (PyDict_DelItem(modules, name) < 0) PyErr_Clear();
-#if PY_VERSION_HEX >= 0x030C0000
-    PyErr_SetRaisedException(raised);
-#else
-    PyErr_Restore(type, raised, trace);
-#endif
+    tt_py_unhold(raised);
 }
 
 static bool tt_py_globals(PyObject *globals, PyObject *name) {

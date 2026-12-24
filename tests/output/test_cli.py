@@ -43,7 +43,7 @@ def test_json_lists_each_error_with_columns_counted_in_characters(
 
 def test_check_module_reports_what_python_cannot_call(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     source = tmp_path / "mod.py"
-    source.write_text("from typethon import inout\n\n\ndef grow(xs: inout[list[int]]) -> None:\n    xs.append(1)\n")
+    source.write_text("from typethon import inout\n\n\ndef grow(n: inout[int]) -> None:\n    n += 1\n")
     assert main(["check", str(source)]) == 1
     assert capsys.readouterr().err.startswith("error[invalid-entry-point]: ")
     assert main(["check", "--module", str(source)]) == 1

@@ -395,8 +395,8 @@ E11 waits for question 1, since `lending` stays until lenders of module values h
 | F1 each remaining mixin to functions, lowest first, about 12 PRs | `typeck/` | `context.py` (820 lines), `Checker`, 212 abstract methods | same C, `ty check`, `lint-imports` | done in one step: 56 modules in one order, each importing only those below it |
 | F2 split files that only the line limit divided (p, one agent per file) | `callee.py`, `borrowck.py`, `c_types.py`, `validate/syntax.py`, `lower.py`, `astutil.py` | nothing | same C | todo |
 | F3 language guide from the six rules; `docs/internals/architecture.md` with one row per library; "one method per kind" in `CLAUDE.md` reads "one function" (p) | `docs/`, `CLAUDE.md` | paragraphs about guessing | examples run as tests | done: 695 lines and `skills/typethon/`; the word in `CLAUDE.md` is left to its owner |
-| F4 `inout[list[T]]` for Python callers | `codegen/extension.py`, `exports.py` | its refusal | `tests/output/test_extension.py` | todo |
-| F5 a changed module is built when Python imports it | import hook | nothing | `tests/output` | todo |
+| F4 `inout[list[T]]` for Python callers | `codegen/extension.py`, `exports.py` | its refusal | `tests/output/test_extension.py` | done: a list, dict or set whose items never change is written back into the caller's object; a list of lists is still refused, as writing it back would replace the inner lists the caller holds |
+| F5 a changed module is built when Python imports it | `importer.py`, `manifest.py` | nothing | `tests/output/test_importer.py` | done: `typethon.importer.install()` builds a module listed in `[tool.typethon] modules` when Python imports it, keyed by its sources and the compiler |
 | F6 part 2 of the plan: old tasks, 50 new tasks, 20 ordinary Python programs | outside the package | nothing | numbers in section 10 | todo |
 
 ## 7. What is deleted

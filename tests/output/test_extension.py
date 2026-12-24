@@ -1,6 +1,5 @@
 from pathlib import Path
 
-import pytest
 from support.native import (
     GUARD,
     both,
@@ -8,8 +7,6 @@ from support.native import (
     reported,
     run_importing,
 )
-
-from typethon.diagnostics.errors import CompileError
 
 MODULE = """def scale(x: float, k: int = 2) -> float:
     return x * k
@@ -205,12 +202,6 @@ def test_importing_a_program_does_not_run_its_main(tmp_path: Path) -> None:
     )
     got, want = both(tmp_path, program, "import mod\n\nprint(mod.twice(3))\nmod.main()\n")
     assert got == want == "6\nmain 8\n"
-
-
-def test_an_inout_parameter_python_cannot_pass_yet_is_a_compile_error(tmp_path: Path) -> None:
-    source = "from typethon import inout\n\n\ndef grow(xs: inout[list[int]]) -> None:\n    xs.append(1)\n"
-    with pytest.raises(CompileError, match="cannot be called from Python: `xs` is inout list"):
-        build_extension(source, tmp_path)
 
 
 ARGUMENTS = """from typethon import own

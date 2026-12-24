@@ -39,6 +39,7 @@ from typethon.lowering.lower import functions, lower_module
 from typethon.lowering.stores import Stores
 from typethon.lowering.unpacking import reads_among
 from typethon.lowering.walks import walk_parameters
+from typethon.manifest import c_compiler
 from typethon.middle.library import Expansion, Phase
 from typethon.middle.modes import Modes
 from typethon.middle.program import Fresh, Program
@@ -248,16 +249,12 @@ def to_c(source: str, origin: Origin | None = None) -> str:
     return deep(generated)
 
 
-def compiler() -> list[str]:
-    return shlex.split(os.environ.get("CC") or sysconfig.get_config_var("CC") or "cc")
-
-
 def compile_c(code: str, c_path: Path, flags: list[str], out: Path) -> Path:
     c_path.write_text(code)
     given = shlex.split(os.environ.get("CFLAGS", ""))
     needs = {"-lsqlite3": "#include <sqlite3.h>", "-lz": "#include <zlib.h>", "-ldl": "#include <dlfcn.h>"}
     libraries = ["-lm", *(flag for flag, include in needs.items() if include in code)]
-    command = [*compiler(), *flags, *given, str(c_path), "-o", str(out), *libraries]
+    command = [*c_compiler(), *flags, *given, str(c_path), "-o", str(out), *libraries]
     result = subprocess.run(command, check=False, capture_output=True, text=True)
     if result.returncode != 0:
         raise InternalError(f"the C compiler rejected {c_path}:\n{result.stderr}")

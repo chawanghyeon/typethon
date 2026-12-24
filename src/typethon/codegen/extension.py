@@ -6,6 +6,7 @@ from typethon.codegen.emit_program import generate
 from typethon.codegen.enums import text_arrays
 from typethon.codegen.exports import (
     FROM_PYTHON,
+    check_changed,
     check_signature,
     check_special,
     crossing,
@@ -51,6 +52,7 @@ from typethon.middle.types import (
     Type,
     UnionT,
     VarTupleT,
+    embedded,
     is_copy,
     refinements,
     runtime_class,
@@ -82,6 +84,10 @@ TO_PYTHON: dict[Type, str] = {
 
 def lends(p: Param, ref: bool) -> bool:
     return ref and isinstance(p.type, ClassT)
+
+
+def refilled(p: Param) -> bool:
+    return p.mode == Mode.INOUT and not isinstance(p.type, ClassT)
 
 
 def value_of(t: ClassT, obj: str) -> str:
@@ -367,6 +373,8 @@ def conversion(label: str, p: Param, k: int, ref: bool, fail: str) -> list[str]:
             f"{ctype(p.type)} *{local} = &{value_of(p.type, f'b{k}')};",
         ]
     convert = f"if (!{from_python(p.type, f'&at{k}', f'given[{k}]', '&' + local)}) {{ {fail} }}"
+    if refilled(p) and isinstance(p.type, DictT):
+        convert = f'if (!tt_py_unordered(&at{k}, "{show(p.type)}", given[{k}])) {{ {fail} }} {convert}'
     if p.default is None:
         return [f"{ctype(p.type)} {local};", at, convert]
     return [
@@ -376,16 +384,65 @@ def conversion(label: str, p: Param, k: int, ref: bool, fail: str) -> list[str]:
     ]
 
 
+def packed_at(params: list[Param]) -> int | None:
+    return next((k for k, p in enumerate(params) if p.kind is ParamKind.PACKED), None)
+
+
 def arguments(label: str, params: list[Param], refs: list[bool]) -> tuple[list[str], list[str]]:
     lines: list[str] = []
     undo: list[str] = []
-    packed = next((k for k, p in enumerate(params) if p.kind is ParamKind.PACKED), None)
+    packed = packed_at(params)
     for k, (p, ref) in enumerate(zip(params, refs, strict=True)):
         held = [f"Py_CLEAR(given[{packed}]);"] if packed is not None and k <= packed else []
         lines += conversion(label, p, k, ref, " ".join([*held, *undo, "return NULL;"]))
         lines += [f"Py_CLEAR(given[{k}]);"] if k == packed else []
         undo.append(f"tt_py_release(b{k});" if lends(p, ref) else dropped([(p.type, f"&_{k + 1}")]))
     return lines, undo
+
+
+def members(t: Type) -> list[Type]:
+    return [m for part in embedded(t) for m in members(part)] if isinstance(t, OptT | UnionT) else [t]
+
+
+def may_be_one(changed: Param, other: Param, ref: bool) -> bool:
+    if lends(changed, True) and lends(other, ref):
+        return False
+    given = other.type.elem if other.kind is ParamKind.PACKED and isinstance(other.type, ListT) else other.type
+    return runtime_class(changed.type) in map(runtime_class, members(given))
+
+
+def kept_apart(params: list[Param], refs: list[bool]) -> list[str]:
+    packed = packed_at(params)
+    fail = "return NULL;" if packed is None else f"Py_CLEAR(given[{packed}]); return NULL;"
+    return [
+        f"if ({admits(p.type, f'given[{k}]')} && !tt_py_apart(&sig, given, {k}, {j})) {{ {fail} }}"
+        for k, p in enumerate(params)
+        for j, (other, ref) in enumerate(zip(params, refs, strict=True))
+        if p.mode == Mode.INOUT and j != k and not (other.mode == Mode.INOUT and j < k) and may_be_one(p, other, ref)
+    ]
+
+
+def returned(func: Func, undo: list[str]) -> list[str]:
+    released = [u for u, p in zip(undo, func.params, strict=True) if p.mode != Mode.OWN and not refilled(p)]
+    changed = [(k, p.type) for k, p in enumerate(func.params) if refilled(p)]
+    if not changed:
+        return [*released, "if (tt_unwinding) return tt_py_raise();"]
+    writes = [
+        f"tt_py_refill_{runtime_class(t)}(given[{k}], {to_python(t, f'&_{k + 1}')}, &old[{i}])"
+        for i, (k, t) in enumerate(changed)
+    ]
+    unused = "" if func.ret == NONE else dropped([(func.ret, "&r")])
+    return [
+        *released,
+        "bool raised = tt_unwinding;",
+        "tt_py_held held = tt_py_caught();",
+        f"PyObject *old[{len(changed)}] = {{0}};",
+        f"bool written = {' && '.join(writes)};",
+        *(undo[k] for k, _ in changed),
+        f"for (int i = 0; i < {len(changed)}; i++) Py_XDECREF(old[i]);",
+        "if (raised) { tt_py_unhold(held); return NULL; }",
+        f"if (!written) {{ {unused} return NULL; }}",
+    ]
 
 
 PARAM_LETTERS = {ParamKind.POSITIONAL: "p", ParamKind.PACKED: "*", ParamKind.KEYWORD: "k"}
@@ -454,15 +511,14 @@ def wrapper(func: Func, body: Body, new: ClassT | None = None) -> str:
     ]
     refs = [body.locals[i].ref is not None for i in range(1, n + 1)]
     converted, undo = arguments(func.name, func.params, refs)
-    lines += converted
+    lines += [*kept_apart(func.params, refs), *converted]
     args = ", ".join(
         f"&_{k + 1}" if ref and not lends(p, ref) else f"_{k + 1}"
         for k, (p, ref) in enumerate(zip(func.params, refs, strict=True))
     )
     call = f"{c_function(func.name)}({args});"
     lines.append(call if func.ret == NONE else f"{ctype(func.ret)} r = {call}")
-    lines += [u for u, p in zip(undo, func.params, strict=True) if p.mode != Mode.OWN]
-    lines.append("if (tt_unwinding) return tt_py_raise();")
+    lines += returned(func, undo)
     if func.ret == NONE:
         lines.append("Py_RETURN_NONE;")
         return "\n    ".join(lines) + "\n}"
@@ -752,6 +808,9 @@ def extension_source(prog: Program, bodies: list[Body], name: str, libraries: Li
         check_signature(func)
     for t in classes:
         check_special(prog, t)
+        init = initializer(prog, t)
+        if init is not None:
+            check_changed(init)
     glue = [header(EXTENSION)]
     glue += [line for t in classes for line in object_struct(t)]
     glue += [f"static PyObject *tt_py_record_{mangle(t)};" for t, _ in prog.records.values()]

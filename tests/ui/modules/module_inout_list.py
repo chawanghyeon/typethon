@@ -1,5 +1,5 @@
 from typethon import inout
 
 
-def grow(xs: inout[list[int]]) -> None:
-    xs.append(1)
+def grow(rows: inout[list[list[int]]]) -> None:
+    rows.append([1])

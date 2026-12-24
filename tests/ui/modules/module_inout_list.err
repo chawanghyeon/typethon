@@ -1,7 +1,8 @@
-error[invalid-export]: `grow` cannot be called from Python: `xs` is inout list[int]; only a class instance passes as inout, as Python sees it change, for now
+error[invalid-export]: `grow` cannot be called from Python: `rows` is inout list[list[int]], and writing it back would leave a copy in place of each list[int] the caller holds
  --> module_inout_list.py:4:1
   |
-4 | def grow(xs: inout[list[int]]) -> None:
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+4 | def grow(rows: inout[list[list[int]]]) -> None:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: return the changed value, or hold it in a class of the module and take `inout[...]` of that class
 
 1 error
