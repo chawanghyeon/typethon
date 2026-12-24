@@ -1,15 +1,17 @@
 import ast
+import json
 from dataclasses import dataclass
 
 from typethon.codegen.c_names import c_function, ctype, mangle
 from typethon.codegen.exports import twin_of
-from typethon.codegen.intrinsics import c_string, number_constant
+from typethon.codegen.intrinsics import c_string, constant, number_constant
 from typethon.codegen.module_uses import ModuleUses
 from typethon.codegen.python_values import admits, dropped, from_python, lent, local_type, to_python, value_of
 from typethon.codegen.values import declared_type
 from typethon.middle.program import Func, Param, ParamKind, positional_params, shown_params
 from typethon.middle.special import RETURNS_SELF
 from typethon.middle.types import (
+    JSONV,
     NONE,
     ClassT,
     DictT,
@@ -29,7 +31,8 @@ from typethon.syntax.astutil import tree_text
 from typethon.syntax.expressions import is_none
 
 LEAVE = "return NULL;"
-PARAM_LETTERS = {ParamKind.POSITIONAL: "p", ParamKind.PACKED: "*", ParamKind.KEYWORD: "k"}
+PARAM_LETTERS = {ParamKind.POSITIONAL: "p", ParamKind.PACKED: "*", ParamKind.KEYWORD: "k", ParamKind.KWARGS: "&"}
+GATHERED = (ParamKind.PACKED, ParamKind.KWARGS)
 HIDDEN_LETTER = "-"
 
 
@@ -66,8 +69,9 @@ def default_value(t: Type, value: ast.expr) -> str:
         items = ", ".join(default_value(e, v) for e, v in zip(t.elems, value.elts, strict=True))
         return f"({ctype(t)}){{{items}}}"
     assert isinstance(value, ast.Constant)
-    v = value.value
-    return number_constant(t, v)
+    if t == JSONV:
+        return f"({ctype(t)}){{.f_text = {constant(json.dumps(value.value, ensure_ascii=False))}}}"
+    return number_constant(t, value.value)
 
 
 def conversion(label: str, p: Param, k: int, held: bool, fail: str) -> list[str]:
@@ -94,18 +98,16 @@ def conversion(label: str, p: Param, k: int, held: bool, fail: str) -> list[str]
     ]
 
 
-def packed_at(params: list[Param]) -> int | None:
-    return next((k for k, p in enumerate(params) if p.kind is ParamKind.PACKED), None)
+def cleared(params: list[Param], first: int = 0) -> list[str]:
+    return [f"Py_CLEAR(given[{k}]);" for k, p in enumerate(params) if k >= first and p.kind in GATHERED]
 
 
 def arguments(label: str, params: list[Param], held: list[bool], fail: str = LEAVE) -> tuple[list[str], list[str]]:
     lines: list[str] = []
     undo: list[str] = []
-    packed = packed_at(params)
     for k, (p, borrowed) in enumerate(zip(params, held, strict=True)):
-        cleared = [f"Py_CLEAR(given[{packed}]);"] if packed is not None and k <= packed else []
-        lines += conversion(label, p, k, borrowed, " ".join([*cleared, *undo, fail]))
-        lines += [f"Py_CLEAR(given[{k}]);"] if k == packed else []
+        lines += conversion(label, p, k, borrowed, " ".join([*cleared(params, k), *undo, fail]))
+        lines += [f"Py_CLEAR(given[{k}]);"] if p.kind in GATHERED else []
         undo.append(f"tt_py_release(b{k});" if borrowed else dropped([(p.type, f"&_{k + 1}")]))
     return lines, undo
 
@@ -114,16 +116,20 @@ def members(t: Type) -> list[Type]:
     return [m for part in embedded(t) for m in members(part)] if isinstance(t, OptT | UnionT) else [t]
 
 
+def each_given(p: Param) -> Type:
+    if p.kind not in GATHERED:
+        return p.type
+    return p.type.value if isinstance(p.type, DictT) else p.type.elem if isinstance(p.type, ListT) else p.type
+
+
 def may_be_one(changed: Param, other: Param, held: bool) -> bool:
     if held and isinstance(changed.type, ClassT):
         return False
-    given = other.type.elem if other.kind is ParamKind.PACKED and isinstance(other.type, ListT) else other.type
-    return runtime_class(changed.type) in map(runtime_class, members(given))
+    return runtime_class(changed.type) in map(runtime_class, members(each_given(other)))
 
 
 def kept_apart(params: list[Param], held: list[bool]) -> list[str]:
-    packed = packed_at(params)
-    fail = LEAVE if packed is None else f"Py_CLEAR(given[{packed}]); {LEAVE}"
+    fail = " ".join([*cleared(params), LEAVE])
     return [
         f"if ({admits(p.type, f'given[{k}]')} && !tt_py_apart(&sig, given, {k}, {j})) {{ {fail} }}"
         for k, p in enumerate(params)

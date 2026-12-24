@@ -8,7 +8,7 @@ from typethon.libraries.json.support import DETAILS, JSON, MODELS, VALIDATE, sup
 from typethon.libraries.re.matcher import REGEX
 from typethon.middle.library import Derived, Expansion, Header, Library, Phase, Stage
 from typethon.middle.natives import Native
-from typethon.middle.types import BOOL, INT, STR, Type
+from typethon.middle.types import BOOL, INT, JSONV, STR, Type
 
 READS: dict[str, tuple[tuple[Type, ...], Type]] = {
     "plain": ((STR,), STR),
@@ -53,6 +53,7 @@ LIBRARY = Library(
         Header(DETAILS, needs=(MODELS,), late=True),
         Header(BYTES_JSON, needs=(MODELS,), late=True),
     ),
+    type_headers={JSONV: (JSON,)},
     rewritten={"json": JSON_MEMBERS},
     functions={VALUE: value_of, DEFAULT: with_default},
     stages=(Stage(Phase.MODELS, add_json),),

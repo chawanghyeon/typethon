@@ -10,7 +10,7 @@ from typethon.diagnostics.errors import CompileError, Diagnostics, Fix, error_at
 from typethon.middle.natives import Natives
 from typethon.middle.program import Bindings, Program
 from typethon.middle.typed_keys import TypedDecl
-from typethon.middle.types import EXCEPTIONS, STR, ClassRules, ClassT, Mode, NewT, OpaqueT, Prim, Type, show
+from typethon.middle.types import EXCEPTIONS, JSONV, STR, ClassRules, ClassT, Mode, NewT, OpaqueT, Prim, Type, show
 from typethon.syntax.astutil import placed
 from typethon.syntax.imports import imports_in
 from typethon.syntax.walk import Transformer, copied
@@ -455,7 +455,7 @@ class Libraries:
         return {name: rules for library in self.known for name, rules in library.class_rules.items()}
 
     def object_type(self, name: str) -> ClassT:
-        return ClassT(name, self.class_rules.get(name.partition("[")[0], ClassRules()))
+        return JSONV if name == JSONV.name else ClassT(name, self.class_rules.get(name.partition("[")[0], ClassRules()))
 
     @cached_property
     def hidden(self) -> Mapping[str, Prim]:

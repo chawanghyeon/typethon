@@ -394,6 +394,7 @@ if __name__ == "__main__":
 
 `Any` is a JSON value from outside: a `dict` with `str` keys, a `list`, a `str`, an `int`, a `float`, a `bool` or
 `None`. It enters a typed variable, a typed parameter or a model before the program computes with it.
+An extension module copies an `Any` from Python and back, and raises `TypeError` for a tuple, a set or another object.
 
 ```python reject=unsupported-operator
 import json

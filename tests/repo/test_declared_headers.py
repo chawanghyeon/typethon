@@ -8,6 +8,7 @@ from support.runtime_c import WORD, defining_files, runtime_texts
 
 from typethon.codegen.headers import ASYNC, EXTENSION, RUNTIME, TEMPLATES, UNICODE
 from typethon.libraries.registry import LIBRARIES
+from typethon.middle.types import JSONV
 
 ROOT = Path(__file__).parents[2]
 SOURCE = ROOT / "src" / "typethon"
@@ -125,8 +126,7 @@ def test_every_header_is_the_core_s_or_one_library_s() -> None:
     core = {*RUNTIME, *ASYNC, EXTENSION, UNICODE, *TEMPLATES}
     crossing = {
         twin.header
-        for library in LIBRARIES.known
-        for t in library.types
+        for t in (JSONV, *(t for library in LIBRARIES.known for t in library.types))
         if (twin := t.rules.twin) is not None and twin.header
     }
     held = {str(path.relative_to(SOURCE / "runtime")) for path in (SOURCE / "runtime").rglob("*.h")}

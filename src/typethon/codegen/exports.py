@@ -5,7 +5,7 @@ from functools import partial
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
-from typethon.middle.program import Func, Param, ParamKind, Program, public
+from typethon.middle.program import Func, Param, Program, public
 from typethon.middle.special import ANY_ARGUMENTS, ARGS_HIDDEN, ENTERING, SHOWN_BY, SPECIAL
 from typethon.middle.types import (
     BOOL,
@@ -13,7 +13,6 @@ from typethon.middle.types import (
     EXCEPTION,
     FLOAT,
     INT,
-    JSONV,
     NONE,
     STR,
     BoxFnT,
@@ -103,12 +102,6 @@ def exported_names(prog: Program, names: list[str]) -> list[str]:
 
 def check_signature(func: Func) -> None:
     for p in func.params:
-        if p.kind is ParamKind.KWARGS:
-            raise error_at(
-                func.node,
-                Code.INVALID_EXPORT,
-                f"`{func.name}` cannot be called from Python: `**{p.name}` is not bound by the module yet",
-            )
         if p.only and not (func.receiver and p is func.params[0]):
             raise error_at(
                 func.node,
@@ -280,16 +273,6 @@ def reject_exception_value(prog: Program, t: Type, node: ast.AST) -> None:
         )
 
 
-def reject_any(t: Type, node: ast.AST) -> None:
-    if t == JSONV:
-        raise error_at(
-            node,
-            Code.INVALID_EXPORT,
-            f"`Any` is a JSON value inside the module, and {REACHED} one yet",
-            help_only("take or return its text as a `str`, or leave this out of `__all__`"),
-        )
-
-
 def reject_dataclass_options(prog: Program, t: Type) -> None:
     if not isinstance(t, ClassT):
         return
@@ -386,7 +369,6 @@ class Crossing:
         if isinstance(t, FnT | BoxFnT):
             reject_function_given(components(held_function(t))[:-1], node, show(t))
         reject_exception_value(self.prog, t, node)
-        reject_any(t, node)
         reject_dataclass_options(self.prog, t)
         if t in self.entered:
             return

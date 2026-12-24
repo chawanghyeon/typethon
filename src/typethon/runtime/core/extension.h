@@ -7,14 +7,14 @@ typedef struct {
     const char *kinds;
 } tt_py_sig;
 
-static Py_ssize_t tt_py_packed(const tt_py_sig *sig) {
-    const char *star = strchr(sig->kinds, '*');
+static Py_ssize_t tt_py_packed(const tt_py_sig *sig, char kind) {
+    const char *star = strchr(sig->kinds, kind);
     return star ? star - sig->kinds : -1;
 }
 
 static Py_ssize_t tt_py_index(const tt_py_sig *sig, PyObject *key) {
     for (Py_ssize_t i = 0; i < sig->n; i++)
-        if (!strchr("*-", sig->kinds[i]) && tt_py_name_is(key, sig->names[i])) return i;
+        if (!strchr("*&-", sig->kinds[i]) && tt_py_name_is(key, sig->names[i])) return i;
     return -1;
 }
 
@@ -71,6 +71,12 @@ static int tt_py_missing(const tt_py_sig *sig, char kind, PyObject **given) {
 
 static int tt_py_keyword(const tt_py_sig *sig, Py_ssize_t nargs, PyObject *key, PyObject *value, PyObject **given) {
     Py_ssize_t i = tt_py_index(sig, key);
+    Py_ssize_t named = tt_py_packed(sig, '&');
+    if (sig->self && tt_py_name_is(key, "self")) {
+        PyErr_Format(PyExc_TypeError, "%s() got multiple values for argument 'self'", sig->fn);
+        return 0;
+    }
+    if (i < 0 && named >= 0) return PyDict_SetItem(given[named], key, value) == 0;
     if (i < 0) {
         PyErr_Format(PyExc_TypeError, "%s() got an unexpected keyword argument '%U'", sig->fn, key);
         return 0;
@@ -85,18 +91,22 @@ static int tt_py_keyword(const tt_py_sig *sig, Py_ssize_t nargs, PyObject *key, 
 
 static int tt_py_positional(const tt_py_sig *sig, PyObject *const *args, Py_ssize_t nargs, PyObject **given) {
     for (Py_ssize_t i = 0; i < sig->n; i++) given[i] = i < nargs && i < sig->positional ? args[i] : NULL;
-    Py_ssize_t packed = tt_py_packed(sig);
+    Py_ssize_t packed = tt_py_packed(sig, '*'), named = tt_py_packed(sig, '&');
+    if (named >= 0 && !(given[named] = PyDict_New())) return 0;
     if (packed < 0) return 1;
     Py_ssize_t extra = nargs > sig->positional ? nargs - sig->positional : 0;
     PyObject *rest = PyTuple_New(extra);
-    if (!rest) return 0;
+    if (!rest) {
+        if (named >= 0) Py_CLEAR(given[named]);
+        return 0;
+    }
     for (Py_ssize_t i = 0; i < extra; i++) PyTuple_SET_ITEM(rest, i, Py_NewRef(args[sig->positional + i]));
     given[packed] = rest;
     return 1;
 }
 
 static int tt_py_bound(const tt_py_sig *sig, Py_ssize_t nargs, PyObject **given) {
-    if (nargs > sig->positional && tt_py_packed(sig) < 0) {
+    if (nargs > sig->positional && tt_py_packed(sig, '*') < 0) {
         tt_py_too_many(sig, nargs);
         return 0;
     }
@@ -105,8 +115,8 @@ static int tt_py_bound(const tt_py_sig *sig, Py_ssize_t nargs, PyObject **given)
 
 static int tt_py_done(const tt_py_sig *sig, int ok, Py_ssize_t nargs, PyObject **given) {
     ok = ok && tt_py_bound(sig, nargs, given);
-    Py_ssize_t packed = tt_py_packed(sig);
-    if (!ok && packed >= 0) Py_CLEAR(given[packed]);
+    for (Py_ssize_t i = 0; !ok && i < sig->n; i++)
+        if (sig->kinds[i] == '*' || sig->kinds[i] == '&') Py_CLEAR(given[i]);
     return ok;
 }
 
@@ -131,11 +141,12 @@ static int tt_py_bind_dict(const tt_py_sig *sig, PyObject *args, PyObject *kw, P
 }
 
 static int tt_py_apart(const tt_py_sig *sig, PyObject **given, Py_ssize_t changed, Py_ssize_t other) {
-    PyObject *o = given[changed], *second = given[other];
-    Py_ssize_t packed = tt_py_packed(sig);
+    PyObject *o = given[changed], *second = given[other], *key, *value;
+    char kind = other < sig->self ? 'P' : sig->kinds[other - sig->self];
     bool same = o == second;
-    if (packed >= 0 && other == packed + sig->self)
+    if (kind == '*')
         for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(second); i++) same = same || PyTuple_GET_ITEM(second, i) == o;
+    for (Py_ssize_t at = 0; kind == '&' && PyDict_Next(second, &at, &key, &value);) same = same || value == o;
     if (!same) return 1;
     const char *name = changed < sig->self ? "self" : sig->names[changed - sig->self];
     PyErr_Format(PyExc_TypeError,

@@ -16,7 +16,7 @@ HOLES = re.compile(rf"(?:\{{\w+\}}|{HOLE})+")
 TEMPLATE = re.compile(rf"(?:tt|TT)_\w*{HOLE}[\w{HOLE}]*")
 NATIVE = re.compile(r"(?:native_|\{PREFIX\})(\w+)")
 PLAIN = re.compile(r"[\w.$ ]+")
-MANGLED = "N_"
+MANGLED = ("N_", "C_")
 LOOSE = ""
 
 
@@ -50,7 +50,7 @@ class Written:
     def builds(self, name: str) -> bool:
         for pattern, allowed in self.patterns:
             filled = pattern.fullmatch(name)
-            if filled and {part.removeprefix(MANGLED).lower() for part in filled.groups()} <= allowed:
+            if filled and {unmangled(part) for part in filled.groups()} <= allowed:
                 return True
         return False
 
@@ -61,6 +61,10 @@ def texts_in(tree: ast.Module) -> Iterator[str]:
             yield "".join(str(v.value) if isinstance(v, ast.Constant) else HOLE for v in node.values)
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             yield node.value
+
+
+def unmangled(part: str) -> str:
+    return (part[2:] if part.startswith(MANGLED) else part).lower()
 
 
 def pieces_of(word: str) -> tuple[str, str]:

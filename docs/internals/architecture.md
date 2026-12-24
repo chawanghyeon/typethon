@@ -344,7 +344,7 @@ Pydantic models rewritten as classes (pydantic).
 
 | module | stage | modeled on |
 |---|---|---|
-| `libraries/json/library.py` | the typed C functions that read and change a JSON text | CPython `Modules/_json.c` |
+| `libraries/json/library.py` | the typed C functions that read and change a JSON text, and the headers of JSON; an `Any` crosses into Python as the values `json/python.h` reads and makes | CPython `Modules/_json.c` |
 | `libraries/json/calls.py` | the types `json.dumps` writes, and `default=` called for one that it does not | CPython `Lib/json/encoder.py` |
 | `libraries/json/forms.py` | `typing.Any` and the `json` module: the class `JsonValue` that holds a JSON text, written in typethon and added once to a program that names `Any`, imports `json`, calls `model_dump`, `model_validate` or `Model(**x)`, or serves requests, and each `json.dumps` and `json.loads` call as a call of its functions; the checker converts a typed value to it and it to a typed value with `typeck/any_conversions.py`'s `json_conversion`, `libraries/json/any_values.py` writes the C of each conversion | pydantic `JsonValue`, CPython `json` |
 | `libraries/json/codec.py` | for each type that crosses the web boundary, the C that reads it from a parsed JSON tree with pydantic's lax conversions, messages and error locations, reads it from text and writes it as JSON; a type of a library brings its own as the `JsonRules` of its rules | pydantic-core validators and serializers |

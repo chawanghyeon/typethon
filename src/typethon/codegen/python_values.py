@@ -89,7 +89,7 @@ def twin_to_python(t: Type, twin: PythonTwin) -> str:
 
 
 def twin_from_python(t: Type, twin: PythonTwin) -> str:
-    refused = f'if (!{admits(t, "o")}) return tt_py_wrong(at, "{twin.name}", o);'
+    refused = f'if (!{admits(t, "o")}) return tt_py_wrong(at, "{twin.shown or twin.name}", o);'
     if twin.header:
         return f"{refused} return tt_py_twin_into_{mangle(t)}(at, o, tt_py_twin_{mangle(t)}, out);"
     reads = " ".join(
