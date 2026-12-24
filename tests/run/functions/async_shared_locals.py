@@ -24,30 +24,36 @@ async def work(name: str, stats: inout[Stats], seen: inout[dict[str, int]]) -> N
     stats.names.append(name)
 
 
+DOUBLED: list[int] = []
+STATS = Stats()
+SEEN: dict[str, int] = {}
+TOTALS: list[int] = []
+
+
 async def queue_and_list() -> None:
+    global DOUBLED
     q: asyncio.Queue[int] = asyncio.Queue()
-    out: list[int] = []
-    task = asyncio.create_task(worker(q, out))
+    DOUBLED = []
+    task = asyncio.create_task(worker(q, DOUBLED))
     for i in range(5):
         await q.put(i)
     await q.join()
     task.cancel()
-    print(out)
+    print(DOUBLED)
 
 
 async def object_and_dict() -> None:
-    stats = Stats()
-    seen: dict[str, int] = {}
-    await asyncio.gather(work("a", stats, seen), work("b", stats, seen))
-    print(stats.done, sorted(stats.names), sorted(seen.items()))
+    global STATS, SEEN
+    await asyncio.gather(work("a", STATS, SEEN), work("b", STATS, SEEN))
+    print(STATS.done, sorted(STATS.names), sorted(SEEN.items()))
 
 
 async def shared_by_a_loop() -> None:
-    totals: list[int] = []
-    tasks = [asyncio.create_task(add(totals, i)) for i in range(4)]
+    global TOTALS
+    tasks = [asyncio.create_task(add(TOTALS, i)) for i in range(4)]
     for t in tasks:
         await t
-    print(totals)
+    print(TOTALS)
 
 
 async def add(totals: inout[list[int]], i: int) -> None:

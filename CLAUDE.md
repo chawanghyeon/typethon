@@ -16,6 +16,7 @@ trusts only what is written.** Rust draws the line at the same place. Every rule
    that the caller changes, names it in `global`. A function that only calls one of these writes nothing for it.
 3. **Each value has one owner, and is changed through one name at a time.** Handing a value over ends the use of the old
    name; to go on using both, write the copy. Numbers, texts and tuples of them never change, so they are shared freely.
+   Tasks share module values only: a local that a task reads is handed over with `own`.
 4. **A value of unknown shape exists only at the edge.** `Any` is a JSON value from outside. It enters a typed variable or
    a model, which checks it, before the program computes with it.
 5. **A rejection comes with its edit.** Every error says what to write and where, and `check --fix` writes it wherever

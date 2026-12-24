@@ -629,7 +629,6 @@ layers = [
     "library",
     "calls",
     "queue",
-    "shared_locals",
     "sync",
     "stream_forms",
     "loop_forms",

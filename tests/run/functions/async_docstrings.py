@@ -26,9 +26,12 @@ async def fill(room: inout[Room], name: str) -> None:
         await room.enter(name)
 
 
+room = Room()
+
+
 async def main() -> None:
     """Run every part."""
-    room = Room()
+    global room
     tasks = [asyncio.create_task(fill(room, name)) for name in ("a", "b")]
     for task in tasks:
         await task

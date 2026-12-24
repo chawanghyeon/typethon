@@ -26,63 +26,71 @@ class Pool:
         self.done.append(key)
         self.runs.pop(key, None)
 
-    def start(self, key: int) -> None:
-        self.runs[key] = asyncio.create_task(self.one(key))
-
     def close(self: inout[Self]) -> None:
         self.closing = True
 
-    async def fill(self, count: int) -> int:
-        workers = [asyncio.create_task(self.work(1)) for _ in range(2)]
-        for i in range(count):
-            await self.queue.put(i)
-        await self.queue.join()
-        for worker in workers:
-            worker.cancel()
-        return len(self.done)
+
+two = Pool("two")
+inside = Pool("inside")
+passed = Pool("passed")
+looped = Pool("none")
+results: list[int] = []
+
+
+def start(key: int) -> None:
+    global inside
+    inside.runs[key] = asyncio.create_task(inside.one(key))
+
+
+async def fill(count: int) -> int:
+    global inside
+    workers = [asyncio.create_task(inside.work(1)) for _ in range(2)]
+    for i in range(count):
+        await inside.queue.put(i)
+    await inside.queue.join()
+    for worker in workers:
+        worker.cancel()
+    return len(inside.done)
 
 
 async def two_tasks() -> None:
-    pool = Pool("two")
-    first = asyncio.create_task(pool.one(1))
-    second = asyncio.create_task(pool.one(2))
+    global two
+    first = asyncio.create_task(two.one(1))
+    second = asyncio.create_task(two.one(2))
     await first
     await second
-    print(pool.name, pool.done, pool.closing)
+    print(two.name, two.done, two.closing)
 
 
 async def from_inside() -> None:
-    pool = Pool("inside")
-    print(await pool.fill(5))
-    pool.start(7)
-    pool.start(8)
-    print(sorted(pool.runs))
-    while pool.runs:
+    global inside
+    print(await fill(5))
+    start(7)
+    start(8)
+    print(sorted(inside.runs))
+    while inside.runs:
         await asyncio.sleep(0)
-    pool.close()
-    print(sorted(pool.done), pool.closing)
-
-
-async def run(pool: Pool) -> None:
-    task = asyncio.create_task(pool.one(3))
-    await task
-    pool.done.append(4)
+    inside.close()
+    print(sorted(inside.done), inside.closing)
 
 
 async def through_a_function() -> None:
-    pool = Pool("passed")
-    await run(pool)
-    print(pool.done)
+    global passed
+    task = asyncio.create_task(passed.one(3))
+    await task
+    passed.done.append(4)
+    print(passed.done)
 
 
-async def add(results: inout[list[int]], n: int) -> None:
+async def add(found: inout[list[int]], n: int) -> None:
     await asyncio.sleep(0)
-    results.append(n)
+    found.append(n)
 
 
 async def made_in_a_try(fail: bool) -> None:
+    global results
     try:
-        results: list[int] = []
+        results = []
         if fail:
             raise ValueError("failed")
         await asyncio.gather(add(results, 1), add(results, 2))
@@ -93,10 +101,11 @@ async def made_in_a_try(fail: bool) -> None:
 
 
 async def made_in_a_loop() -> None:
+    global looped
     for i in range(3):
-        pool = Pool(f"loop{i}")
-        await asyncio.gather(pool.one(i), pool.one(i + 10))
-        print(pool.name, pool.done)
+        looped = Pool(f"loop{i}")
+        await asyncio.gather(looped.one(i), looped.one(i + 10))
+        print(looped.name, looped.done)
 
 
 async def main() -> None:

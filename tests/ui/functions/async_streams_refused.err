@@ -10,7 +10,7 @@ error[unsupported-syntax]: `asyncio.start_server` runs its handler as a task for
    |
 16 |     server = await asyncio.start_server(chats[0].serve, "127.0.0.1", 0)
    |                                         ^^^^^^^^^^^^^^
-   = help: pass an `async def` function, a lambda that calls one, or a method of an object that a variable holds
+   = help: pass an `async def` function, a lambda that calls one, or a method of a module value, `x.serve`
 
 error[invalid-arguments]: `asyncio.open_connection` has no parameter `ssl` to give here
   --> async_streams_refused.py:18:73

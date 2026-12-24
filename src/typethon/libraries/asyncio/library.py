@@ -3,7 +3,6 @@ from typethon.libraries.asyncio.calls import CALLS, REFUSED, STARTS
 from typethon.libraries.asyncio.prelude import HANDLES, POP, PUSH, SYNC, SYNC_HANDLE, SYNC_NODE, WAITED_ON
 from typethon.libraries.asyncio.prelude import NATIVES as WAITING
 from typethon.libraries.asyncio.process_prelude import LISTENING, SPAWNING
-from typethon.libraries.asyncio.shared_locals import share_locals
 from typethon.libraries.asyncio.stream_prelude import LISTEN, STREAMS_HEADER
 from typethon.libraries.asyncio.stream_prelude import NATIVES as STREAMING
 from typethon.libraries.asyncio.sync import BUILTIN_ERRORS, RENAMED, BuiltinErrors, collect_sync
@@ -48,6 +47,5 @@ ASYNCIO = Library(
     stages=(
         Stage(Phase.ENUMS, lambda tree, given: collect_sync(tree, given.errors)),
         Stage(Phase.PROGRAMS, lambda tree, given: BuiltinErrors().visit(tree)),
-        Stage(Phase.TYPED_DICTS, lambda tree, given: share_locals(tree, given.errors, given.libraries)),
     ),
 )

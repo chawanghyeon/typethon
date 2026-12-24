@@ -62,11 +62,13 @@ def PFX_clear() -> None:
     PFX_items.clear()
 
 
-def PFX_find(key: str) -> Item:
+def PFX_find(key: str) -> borrow[Item]:
+    global PFX_items
     return PFX_items[key]
 
 
-def PFX_maybe(key: str) -> Item | None:
+def PFX_maybe(key: str) -> borrow[Item | None]:
+    global PFX_items
     return PFX_items.get(key)
 
 
@@ -217,7 +219,7 @@ MODES_RISKY = [
 MODES_TAIL = lines("print(PFX_shout(WORD))")
 
 
-def inferred_modes(c: Ctx) -> Scenario:
+def written_contracts(c: Ctx) -> Scenario:
     return scenario(c, Parts(MODES_TOP, MODES_SAFE, MODES_RISKY, MODES_TAIL))
 
 
@@ -261,4 +263,4 @@ def conditional_borrows(c: Ctx) -> Scenario:
     return scenario(c, Parts(CONDITIONAL_TOP, CONDITIONAL_SAFE, CONDITIONAL_RISKY, CONDITIONAL_TAIL))
 
 
-VALUES: list[Callable[[Ctx], Scenario]] = [module_values, inferred_modes, conditional_borrows]
+VALUES: list[Callable[[Ctx], Scenario]] = [module_values, written_contracts, conditional_borrows]

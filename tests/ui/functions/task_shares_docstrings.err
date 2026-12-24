@@ -1,0 +1,8 @@
+error[invalid-async]: `asyncio.create_task` runs `fill` as a task of its own, which cannot borrow `room`: the caller could change it while the task waits
+  --> task_shares_docstrings.py:32:34
+   |
+32 |     tasks = [asyncio.create_task(fill(room, name)) for name in ("a", "b")]
+   |                                  ^^^^^^^^^^^^^^^^
+   = help: tasks share module values only: move `room` to the top of the file, or, when only this task uses it, take it as `room: own[Room]`
+
+1 error

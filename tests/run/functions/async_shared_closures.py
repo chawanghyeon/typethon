@@ -1,30 +1,34 @@
 import asyncio
 
-from typethon import inout
+from typethon import inout, own
+
+RESULTS: list[int] = []
+LOG: dict[int, str] = {}
+LATE: list[str] = []
+NUMS = [1, 2, 3]
 
 
 async def collect() -> None:
-    results: list[int] = []
-    log: dict[int, str] = {}
+    global RESULTS, LOG
 
     async def work(i: int) -> None:
         for _ in range(3 - i):
             await asyncio.sleep(0)
-        results.append(i)
-        log[i] = f"done {i}"
+        RESULTS.append(i)
+        LOG[i] = f"done {i}"
 
     await asyncio.gather(work(0), work(1), work(2))
-    print(results, sorted(log.items()))
+    print(RESULTS, sorted(LOG.items()))
 
 
 async def words() -> None:
     names = ["a", "b"]
 
-    async def show(prefix: str) -> None:
+    async def show(prefix: str, names: own[list[str]]) -> None:
         await asyncio.sleep(0)
         print(prefix, names)
 
-    task = asyncio.create_task(show("one"))
+    task = asyncio.create_task(show("one", names.copy()))
     names.append("c")
     await task
 
@@ -37,10 +41,11 @@ async def slow(out: inout[list[str]], done: asyncio.Event) -> None:
 
 
 async def launch(done: asyncio.Event) -> None:
-    out: list[str] = ["start"]
-    asyncio.create_task(slow(out, done))  # noqa: RUF006
-    out.append("launched")
-    print(out)
+    global LATE
+    LATE = ["start"]
+    asyncio.create_task(slow(LATE, done))  # noqa: RUF006
+    LATE.append("launched")
+    print(LATE)
 
 
 async def outlives() -> None:
@@ -57,9 +62,9 @@ async def inout_grow(xs: inout[list[int]]) -> None:
 
 
 async def twice() -> None:
-    nums = [1, 2, 3]
-    await asyncio.gather(inout_grow(nums), inout_grow(nums))
-    print(nums)
+    global NUMS
+    await asyncio.gather(inout_grow(NUMS), inout_grow(NUMS))
+    print(NUMS)
 
 
 async def main() -> None:

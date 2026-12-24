@@ -1,0 +1,29 @@
+error[invalid-async]: `asyncio.gather` runs `work` as a task of its own, which cannot borrow `log` and `results`: the caller could change it while the task waits
+  --> task_shares_closures.py:16:26
+   |
+16 |     await asyncio.gather(work(0), work(1), work(2))
+   |                          ^^^^^^^
+   = help: tasks share module values only: move `log` to the top of the file, or, when only this task uses it, take it as `log: own[dict[int, str]]`
+
+error[invalid-async]: `asyncio.create_task` runs `show` as a task of its own, which cannot borrow `names`: the caller could change it while the task waits
+  --> task_shares_closures.py:27:32
+   |
+27 |     task = asyncio.create_task(show("one"))
+   |                                ^^^^^^^^^^^
+   = help: tasks share module values only: move `names` to the top of the file, or, when only this task uses it, take it as `names: own[list[str]]`
+
+error[invalid-async]: `asyncio.create_task` runs `slow` as a task of its own, which cannot borrow `out`: the caller could change it while the task waits
+  --> task_shares_closures.py:41:25
+   |
+41 |     asyncio.create_task(slow(out, done))  # noqa: RUF006
+   |                         ^^^^^^^^^^^^^^^
+   = help: tasks share module values only: move `out` to the top of the file, or, when only this task uses it, take it as `out: own[list[str]]`
+
+error[invalid-async]: `asyncio.gather` runs `inout_grow` as a task of its own, which cannot borrow `xs`: the caller could change it while the task waits
+  --> task_shares_closures.py:61:26
+   |
+61 |     await asyncio.gather(inout_grow(nums), inout_grow(nums))
+   |                          ^^^^^^^^^^^^^^^^
+   = help: tasks share module values only: move `nums` to the top of the file, or, when only this task uses it, take it as `xs: own[list[int]]`
+
+4 errors

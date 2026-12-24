@@ -1,0 +1,22 @@
+error[invalid-async]: `asyncio.create_task` runs `asyncio.start_server` as a task of its own, which cannot borrow `self`: the caller could change it while the task waits
+  --> task_shares_streams.py:20:22
+   |
+20 |         return await asyncio.start_server(self.serve, "127.0.0.1", 0)
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: tasks share module values only: write `x = Counter(...)` at the top of the file, and start the task with it from a function
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> task_shares_streams.py:20:22
+   |
+20 |         return await asyncio.start_server(self.serve, "127.0.0.1", 0)
+   |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[unsupported-syntax]: `asyncio.start_server` runs its handler as a task for each connection, which cannot borrow what `Counter('unnamed').serve` reads
+  --> task_shares_streams.py:48:42
+   |
+48 |     unnamed = await asyncio.start_server(Counter("unnamed").serve, "127.0.0.1", 0)
+   |                                          ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: pass an `async def` function, a lambda that calls one, or a method of a module value, `x.serve`
+
+3 errors

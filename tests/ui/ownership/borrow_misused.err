@@ -44,11 +44,11 @@ error[lent-function]: the function `first` lends its result as `borrow[...]`, wh
    |                   ^^^^^
    = help: pass a function that returns `copy.deepcopy` of it
 
-error[invalid-async]: `asyncio.create_task` runs `later` as a task of its own, which cannot borrow `item`: the caller could change it while the task waits
+error[invalid-async]: `later` lends its result as `borrow[...]`, which a task cannot hold
   --> borrow_misused.py:57:32
    |
 57 |     task = asyncio.create_task(later(items[0]))
    |                                ^^^^^^^^^^^^^^^
-   = help: tasks share an object that one variable holds: make it as `x = Item(...)` in the function that starts them, and store it in no field, list or dict
+   = help: `await` it directly, or return a copy
 
 8 errors

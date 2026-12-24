@@ -16,8 +16,14 @@ class Counter:
         await writer.drain()
         writer.close()
 
-    async def listen(self) -> asyncio.Server:
-        return await asyncio.start_server(self.serve, "127.0.0.1", 0)
+
+counter = Counter("shared")
+unnamed = Counter("unnamed")
+
+
+async def listen() -> asyncio.Server:
+    global counter
+    return await asyncio.start_server(counter.serve, "127.0.0.1", 0)
 
 
 async def ask(port: int, text: str) -> str:
@@ -30,7 +36,7 @@ async def ask(port: int, text: str) -> str:
 
 
 async def main() -> None:
-    counter = Counter("local")
+    global counter, unnamed
     server = await asyncio.start_server(counter.serve, "127.0.0.1", 0)
     port: int = server.sockets[0].getsockname()[1]
     print(await ask(port, "a"))
@@ -38,17 +44,17 @@ async def main() -> None:
     server.close()
     print(counter.seen)
 
-    inside = Counter("inside")
-    listening = await inside.listen()
+    listening = await listen()
     port = listening.sockets[0].getsockname()[1]
     print(await ask(port, "c"))
     listening.close()
-    print(inside.seen)
+    print(counter.seen)
 
-    unnamed = await asyncio.start_server(Counter("unnamed").serve, "127.0.0.1", 0)
-    port = unnamed.sockets[0].getsockname()[1]
+    apart = await asyncio.start_server(unnamed.serve, "127.0.0.1", 0)
+    port = apart.sockets[0].getsockname()[1]
     print(await ask(port, "d"))
-    unnamed.close()
+    apart.close()
+    print(unnamed.seen)
 
 
 if __name__ == "__main__":

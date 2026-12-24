@@ -200,7 +200,9 @@ if __name__ == "__main__":
 - A generator is annotated `-> Iterator[T]` (`AsyncIterator[T]`) and returns no value. Its iterator stays in the variable or
   loop that made it: it is not passed, returned or stored. Pass a list instead.
 - A coroutine is awaited, or passed directly to `asyncio.create_task`, `gather` or `wait_for`.
-- A list, dict or object that the function made in a local variable can be shared by several tasks and read afterwards. A
-  task that changes it takes it as `inout[...]`.
-- If one task takes it and nothing else uses it again, the task's parameter is `own[...]`. Pass a copy of an item or field.
+- Tasks share module values only. Write `RESULTS: list[int] = []` or `pool = Pool()` at the top of the file, name it in
+  `global` where a function changes it, and pass it: `create_task(work(RESULTS))`, `create_task(pool.run())`. A task that
+  changes what it is given takes it as `inout[...]`.
+- If one task takes a local and nothing else uses it again, the task's parameter is `own[...]`. Pass a copy of an item or
+  field. A nested `async def` that runs as a task reads only numbers, texts, handles and module values of what is around it.
 - An item of a shared value is not held across an `await`. Loop with `for i in range(len(self.rows)):`, or copy first.

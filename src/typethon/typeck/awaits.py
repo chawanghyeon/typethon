@@ -1,14 +1,17 @@
 import ast
+from collections.abc import Collection
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
+from typethon.middle.contracts import contract_fix
 from typethon.middle.program import Func, Intrinsic, Param, shown_name
-from typethon.middle.types import BOOL, NONE, AsyncIterT, ClassT, CoroT, ListT, Mode, TaskT, TupleT, Type, is_copy, show
+from typethon.middle.types import BOOL, NONE, AsyncIterT, CoroT, Kind, ListT, Mode, TaskT, TupleT, Type, is_copy, show
 from typethon.syntax.astutil import source_text
 from typethon.syntax.flow import cleans_up
 from typethon.typeck.arguments import no_keywords, typed_argument, typed_arguments
 from typethon.typeck.method_calls import changed_in_place, receive
 from typethon.typeck.never_returns import target_function
+from typethon.typeck.places import named_variable
 from typethon.typeck.state import FnCtxt
 
 TASK_METHODS = {
@@ -25,14 +28,18 @@ def owned_advice(shared: Param) -> Fix:
     return help_only(f"pass `{shared.name}` as an owned value, such as `own[...]`, or a copy")
 
 
-def shared_advice(shared: Param) -> Fix:
-    if not isinstance(shared.type, ClassT):
-        return owned_advice(shared)
-    name = shared.type.name
-    return help_only(
-        f"tasks share an object that one variable holds: make it as `x = {name}(...)` in the function that starts "
-        "them, and store it in no field, list or dict"
-    )
+def shared_advice(cx: FnCtxt, callee: Func, shared: Param, given: ast.expr | None) -> Fix:
+    if shared.name == "self":
+        started = f"`x.{callee.name.rpartition('.')[2]}(...)`" if callee.receiver else "the task with it"
+        return help_only(
+            f"tasks share module values only: write `x = {show(shared.type)}(...)` at the top of the file, and start "
+            f"{started} from a function"
+        )
+    if shared.mode is Mode.READ and not shared.captured:
+        return contract_fix(cx, callee.name, shared, Mode.OWN)
+    name = given.id if isinstance(given, ast.Name) else shared.name
+    apart = f"when only this task uses it, take it as `{shared.name}: own[{show(shared.type)}]`"
+    return help_only(f"tasks share module values only: move `{name}` to the top of the file, or, {apart}")
 
 
 def frame_rule(cx: FnCtxt) -> Fix:
@@ -131,28 +138,35 @@ def spawned(cx: FnCtxt, e: ast.Call, what: str) -> list[Type]:
         t = typed_argument(cx, a, (None, Mode.OWN), i, what)
         if not isinstance(t, CoroT) or t.builtin:
             raise error_at(a, Code.INVALID_ASYNC, f"{what} takes a call of a coroutine function, not {show(t)}")
-        shares_nothing(cx, a, what)
         lent_apart(cx, a)
+        shares_nothing(cx, a, what)
         found.append(t.result)
     return found
 
 
 def shares_nothing(cx: FnCtxt, call: ast.Call, what: str) -> None:
     callee = made_by(cx, call)
-    shared = None if callee is None else shared_parameter(callee, called_on_module_value(cx, call))
-    if shared is not None:
+    given = {} if callee is None else arguments_given(cx, callee, call)
+    shared = [] if callee is None else shared_parameters(callee, {i for i, a in given.items() if module_value(cx, a)})
+    if callee is not None and shared:
+        names = " and ".join(f"`{callee.params[i].name}`" for i in shared)
         raise error_at(
             call,
             Code.INVALID_ASYNC,
-            f"{what} runs `{callee.name if callee else ''}` as a task of its own, which cannot borrow "
-            f"`{shared.name}`: the caller could change it while the task waits",
-            shared_advice(shared),
+            f"{what} runs `{shown_name(callee.name)}` as a task of its own, which cannot borrow {names}: "
+            "the caller could change it while the task waits",
+            shared_advice(cx, callee, callee.params[shared[0]], given.get(shared[0])),
         )
 
 
-def called_on_module_value(cx: FnCtxt, call: ast.Call) -> bool:
-    f = call.func
-    return isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in cx.module.values
+def arguments_given(cx: FnCtxt, callee: Func, call: ast.Call) -> dict[int, ast.expr]:
+    receiver = [call.func.value] if callee.receiver and isinstance(call.func, ast.Attribute) else []
+    return dict(enumerate([*receiver, *cx.arguments.get(call, call.args)]))
+
+
+def module_value(cx: FnCtxt, given: ast.expr) -> bool:
+    var = named_variable(cx, given)
+    return var is not None and var.kind is Kind.GLOBAL
 
 
 def task_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute, t: TaskT) -> Type:
@@ -181,14 +195,14 @@ def async_iter_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute, t: AsyncIterT) ->
 
 
 def closes_later(func: Func) -> None:
-    shared = shared_parameter(func)
-    if shared is not None and cleans_up(func.node):
+    shared = [func.params[i] for i in shared_parameters(func)]
+    if shared and cleans_up(func.node):
         raise error_at(
             func.node,
             Code.INVALID_ASYNC,
             f"`{func.name}` cleans up at a `yield`, which CPython runs later in a task of its own once the "
-            f"generator is dropped, so it cannot borrow `{shared.name}`",
-            owned_advice(shared),
+            f"generator is dropped, so it cannot borrow `{shared[0].name}`",
+            owned_advice(shared[0]),
         )
 
 
@@ -201,10 +215,6 @@ def unconsumed(cx: FnCtxt, e: ast.expr) -> None:
     raise error_at(e, Code.INVALID_ASYNC, f"`{source_text(e)}` makes a coroutine that nothing awaits", fix)
 
 
-def shared_parameter(callee: Func, static_receiver: bool = False) -> Param | None:
-    for i, p in enumerate(callee.params):
-        if static_receiver and i == 0 and p.mode is Mode.READ:
-            continue
-        if p.mode is Mode.INOUT or (p.mode is Mode.READ and not is_copy(p.type)):
-            return p
-    return None
+def shared_parameters(callee: Func, stays: Collection[int] = ()) -> list[int]:
+    params = [(i, p) for i, p in enumerate(callee.params) if i not in stays]
+    return [i for i, p in params if p.mode is Mode.INOUT or (p.mode is Mode.READ and not is_copy(p.type))]

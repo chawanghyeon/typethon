@@ -238,10 +238,35 @@ if __name__ == "__main__":
 ```
 
 `total(nums)` borrows `nums`, and the caller could change `nums` while the task waits. Declare the parameter
-`xs: own[list[int]]`.
+`xs: own[list[int]]`, which hands the list over, or make the list a module value, which tasks share:
 
-- A list, dict, set or object that a function made itself may be shared with its tasks. Two tasks may take it as an
-  `inout` parameter, and the function may read it afterwards.
+```python
+import asyncio
+
+from typethon import inout
+
+DONE: list[int] = []
+
+
+async def add(done: inout[list[int]], n: int) -> None:
+    await asyncio.sleep(0)
+    done.append(n)
+
+
+async def main() -> None:
+    global DONE
+    await asyncio.gather(add(DONE, 1), add(DONE, 2))
+    DONE.append(3)
+    print(DONE)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+- Tasks share module values only. A task takes any other list, dict, set or object as `own`, so one task uses it. This also
+  holds for the `self` of a method started as a task and for a variable that a nested `async def` reads: start
+  `pool.work()` where `pool` is a module value.
 - Locks, events, queues, streams and `WebSocket`s are handles. Every holder uses the same one.
 - An item of a shared value or of a module value is not kept across an `await`, because another task can change it there
   (`borrow-conflict`). Copy what is needed into a local first.

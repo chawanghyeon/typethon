@@ -6,7 +6,6 @@ from typethon.libraries.asyncio.stream_prelude import PROTOCOL, READER, SERVER, 
 from typethon.middle.natives import built
 from typethon.syntax.arguments import positional_defaults
 from typethon.syntax.astutil import placed, source_text
-from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import dotted_name, string_literal, visited
 from typethon.syntax.import_forms import reads_member, reads_module
 from typethon.syntax.new_nodes import assigning, called, loaded, part_of
@@ -18,7 +17,7 @@ HANDLER, LABEL = "client_connected_cb", "asyncio.start_server"
 EXTRA = ("peername", "sockname")
 HANDLED = "`asyncio.start_server` runs its handler as a task for each connection, which cannot borrow what `{}` reads"
 HANDLED_FIX = help_only(
-    "pass an `async def` function, a lambda that calls one, or a method of an object that a variable holds"
+    "pass an `async def` function, a lambda that calls one, or a method of a module value, `x.serve`"
 )
 BUILT = "`{}` is not supported: a writer here belongs to a socket or to the `stdin` of a child process"
 BUILT_FIX = help_only(
@@ -119,8 +118,7 @@ async def {start}({params}) -> {SERVER}:
         if isinstance(given, ast.Lambda) and len(given.args.args) == 2 and isinstance(given.body, ast.Call):
             first, second = given.args.args
             return self.wrapped(first.arg, second.arg, given.body)
-        if isinstance(given, ast.Attribute) and (isinstance(given.value, ast.Name) or called_name(given.value)):
-            given.value = self.kept(given.value, LABEL)
+        if isinstance(given, ast.Attribute) and isinstance(given.value, ast.Name):
             reader, writer = self.fresh("reader", LABEL), self.fresh("writer", LABEL)
             call = ast.Call(given, [loaded(reader, given), loaded(writer, given)], [])
             return self.wrapped(reader, writer, placed(call, given))

@@ -3,6 +3,6 @@ error[invalid-async]: `asyncio.create_task` runs `total` as a task of its own, w
    |
 11 |     task = asyncio.create_task(total(nums))
    |                                ^^^^^^^^^^^
-   = help: pass `xs` as an owned value, such as `own[...]`, or a copy
+   = help: declare it `own[...]`, so the caller hands it over (safe fix)
 
 1 error

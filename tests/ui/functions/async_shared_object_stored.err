@@ -3,6 +3,6 @@ error[invalid-async]: `asyncio.create_task` runs `Client.write_lines` as a task 
    |
 18 |     task = asyncio.create_task(clients["a"].write_lines())
    |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: tasks share an object that one variable holds: make it as `x = Client(...)` in the function that starts them, and store it in no field, list or dict
+   = help: tasks share module values only: write `x = Client(...)` at the top of the file, and start `x.write_lines(...)` from a function
 
 1 error
