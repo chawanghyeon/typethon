@@ -58,19 +58,24 @@ class ImplicitCopies:
     def statement(self, stmt: Statement, live: frozenset[Local]) -> Statement:
         rv = stmt.rvalue if isinstance(stmt, Assign) else None
         if isinstance(rv, Use):
-            return dataclasses.replace(stmt, rvalue=Use(self.operand(rv.operand, live)))
-        if isinstance(rv, Aggregate):
-            operands = tuple(self.operand(op, live) for op in rv.operands)
-            return dataclasses.replace(stmt, rvalue=dataclasses.replace(rv, operands=operands))
-        return stmt
+            operand = self.operand(rv.operand, live)
+            return stmt if operand is rv.operand else dataclasses.replace(stmt, rvalue=Use(operand))
+        if not isinstance(rv, Aggregate) or (operands := self.operands(rv.operands, live)) is None:
+            return stmt
+        return dataclasses.replace(stmt, rvalue=dataclasses.replace(rv, operands=operands))
+
+    def operands(self, given: tuple[Operand, ...], live: frozenset[Local]) -> tuple[Operand, ...] | None:
+        found = tuple(self.operand(op, live) for op in given)
+        return None if all(new is old for new, old in zip(found, given, strict=True)) else found
 
     def run(self) -> None:
         for b, block in enumerate(self.body.blocks):
             *live, end = states_after(self.body, self.analysis, self.live, b)
             block.statements = [self.statement(s, after) for s, after in zip(block.statements, live, strict=True)]
             term = block.terminator
-            if isinstance(term, Call):
-                block.terminator = dataclasses.replace(term, args=tuple(self.operand(op, end) for op in term.args))
+            args = self.operands(term.args, end) if isinstance(term, Call) else None
+            if args is not None:
+                block.terminator = dataclasses.replace(term, args=args)
 
 
 def implicit_copies(bodies: list[Body], fields: Fields) -> None:

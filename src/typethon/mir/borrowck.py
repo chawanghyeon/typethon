@@ -160,7 +160,7 @@ class MaybeUninit:
     def join(self, a: Uninit, b: Uninit) -> Uninit:
         return join_reached(a, b, merged_unset)
 
-    def moved(self, ops: list[Operand], span: Span) -> dict[Local, Reason]:
+    def moved(self, ops: tuple[Operand, ...], span: Span) -> dict[Local, Reason]:
         out: dict[Local, Reason] = {}
         for op in ops:
             if isinstance(op, Move) and moves_whole(self.body, op.place) and self.body.locals[op.place.local].name:
@@ -168,7 +168,7 @@ class MaybeUninit:
                 out[op.place.local] = moved_reason(op, decl.ty, decl.name or "it", span)
         return out
 
-    def moved_parts(self, ops: list[Operand], span: Span) -> dict[Place, Reason]:
+    def moved_parts(self, ops: tuple[Operand, ...], span: Span) -> dict[Place, Reason]:
         out: dict[Place, Reason] = {}
         for op in ops:
             if isinstance(op, Move) and moves_part(self.body, op.place, self.fields):
@@ -255,12 +255,12 @@ class ReachingLoans:
     def iterator(self, place: Place) -> bool:
         return place.local in self.views or (not place.projection and place.local in self.iterators)
 
-    def kept(self, node: Statement | Terminator) -> list[Operand]:
+    def kept(self, node: Statement | Terminator) -> tuple[Operand, ...]:
         operands = node_operands(node)
         if isinstance(node, Call) and node.callee is Intrinsic.SORTED_BY:
             return operands[1:2]
         roots = self.roots.get(node.callee.name) if isinstance(node, Call) and isinstance(node.callee, FnDef) else None
-        return operands if roots is None else [op for i, op in enumerate(operands) if i in roots.params]
+        return operands if roots is None else tuple(op for i, op in enumerate(operands) if i in roots.params)
 
     def captured(self, state: Kept, node: Statement | Terminator) -> set[tuple[int, Local]]:
         made = written(node)

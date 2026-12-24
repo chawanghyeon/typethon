@@ -12,7 +12,6 @@ from typethon.mir.body import (
     Statement,
     Terminator,
     defined,
-    statement_uses,
     successors,
     unwind_of,
 )
@@ -93,8 +92,9 @@ def solve(body: Body, analysis: Analysis[S]) -> list[S]:
 
 def forward_step(body: Body, analysis: Analysis[S], entry: list[S], b: BlockId) -> list[BlockId]:
     block = body.blocks[b]
-    *_, before, after = walk(analysis, block, entry[b])
     term = block.terminator
+    before = at_end(analysis, block, entry[b])
+    after = analysis.transfer(before, term)
     unwound = unwind_of(term)
     refine = getattr(analysis, "refine", None)
     changed: list[BlockId] = []
@@ -113,7 +113,8 @@ def forward_step(body: Body, analysis: Analysis[S], entry: list[S], b: BlockId) 
 def backward_step(
     body: Body, analysis: Analysis[S], live_in: list[S], b: BlockId, preds: list[list[BlockId]]
 ) -> list[BlockId]:
-    state = walk(analysis, body.blocks[b], block_end(body, analysis, live_in, b))[-1]
+    block = body.blocks[b]
+    state = at_end(analysis, block, analysis.transfer(block_end(body, analysis, live_in, b), block.terminator))
     if state == live_in[b]:
         return []
     live_in[b] = state
@@ -127,6 +128,15 @@ def block_end(body: Body, analysis: Analysis[S], live_in: list[S], b: BlockId) -
     state = analysis.bottom()
     for s in successors(term):
         state = analysis.join(state, live_in[s])
+    return state
+
+
+def at_end(analysis: Analysis[S], block: BasicBlock, state: S) -> S:
+    summary = getattr(analysis, "summary", None)
+    if summary is not None:
+        return summary(state, block)
+    for node in reversed(block.statements) if analysis.backward else block.statements:
+        state = analysis.transfer(state, node)
     return state
 
 
@@ -162,6 +172,7 @@ class Liveness:
         self.tracked = tracked
         self.returned = {0} & tracked
         self.closing = closing or set()
+        self.known: dict[int, tuple[frozenset[Local], frozenset[Local]]] = {}
 
     def bottom(self) -> frozenset[Local]:
         return frozenset()
@@ -172,14 +183,26 @@ class Liveness:
     def join(self, a: frozenset[Local], b: frozenset[Local]) -> frozenset[Local]:
         return a | b
 
+    def summary(self, state: frozenset[Local], block: BasicBlock) -> frozenset[Local]:
+        found = self.known.get(id(block))
+        if found is None:
+            used: frozenset[Local] = frozenset()
+            for node in reversed(block.statements):
+                used = self.transfer(used, node)
+            assigned = frozenset(local for node in block.statements if (local := defined(node)) is not None)
+            found = self.known[id(block)] = (used, assigned)
+        used, assigned = found
+        return used | (state - assigned)
+
     def transfer(self, state: frozenset[Local], node: Statement | Terminator) -> frozenset[Local]:
         local = defined(node)
-        if local is not None:
+        if local in state:
             state = state - {local}
         if isinstance(node, Return):
             return state | self.returned
-        closed = {node.place.local} & self.closing if isinstance(node, Drop) else set()
-        return state | closed | (set(statement_uses(node)) & self.tracked)
+        if isinstance(node, Drop) and node.place.local in self.closing:
+            state = state | {node.place.local}
+        return state if node.uses <= state else state | (node.uses & self.tracked)
 
     def unwind(self, state: frozenset[Local], node: Terminator, cleanup: BlockId) -> frozenset[Local]:
         return self.transfer(state, node)

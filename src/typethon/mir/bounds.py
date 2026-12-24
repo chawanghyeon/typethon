@@ -181,7 +181,7 @@ class Facts:
                 rows[x] = dict(rows.get(x, {}))
                 copied.add(x)
             rows[x][y] = c
-        return replace(self, rows=rows)
+        return replace(self, rows=rows) if copied else self
 
     def interval(self, x: Local, lo: int, hi: int) -> "Facts":
         items: list[Fact] = []
@@ -224,7 +224,18 @@ class Facts:
     def twins(self, x: Term) -> list[Local]:
         return [y for y in self.equal(x) if isinstance(y, int)]
 
+    def mentions(self, x: Term) -> bool:
+        if x in self.rows or x in self.conds or x in self.origins or x in self.splits:
+            return True
+        tables = [self.rows, *(rows for cases in self.splits.values() for rows in cases.values())]
+        if any(x in rows or any(x in row for row in rows.values()) for rows in tables):
+            return True
+        named = [*self.conds.values(), *self.origins.values(), *self.holds]
+        return any(x in part.terms() for part in named)
+
     def forget(self, x: Term) -> "Facts":
+        if not self.mentions(x):
+            return self
         gone = replace(self.forget_meta(x), rows=eliminated(self.rows, x))
         for twin in self.twins(x)[:1] if isinstance(x, int) else []:
             moved = {pred.renamed(x, twin) for pred in self.holds if x in pred.terms()}

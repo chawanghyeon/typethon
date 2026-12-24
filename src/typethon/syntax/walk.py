@@ -37,22 +37,32 @@ def parts_of(kind: type[ast.AST]) -> tuple[str, ...]:
     return found
 
 
-def children(node: ast.AST) -> list[ast.AST]:
-    found: list[ast.AST] = []
+def add_children(node: ast.AST, names: tuple[str, ...], found: list[ast.AST]) -> None:
     held = node.__dict__
-    for name in parts_of(node.__class__):
+    for name in names:
         value = held.get(name)
         if value.__class__ is list:
-            found += [item for item in value if isinstance(item, ast.AST)]
+            for item in value:
+                if isinstance(item, ast.AST):
+                    found.append(item)
         elif isinstance(value, ast.AST):
             found.append(value)
+
+
+def children(node: ast.AST) -> list[ast.AST]:
+    found: list[ast.AST] = []
+    add_children(node, parts_of(node.__class__), found)
     return found
 
 
 def walk(node: ast.AST) -> Iterator[ast.AST]:
     todo = [node]
     for found in todo:
-        todo += children(found)
+        names = PARTS.get(found.__class__)
+        if names is None:
+            names = parts_of(found.__class__)
+        if names:
+            add_children(found, names, todo)
         yield found
 
 

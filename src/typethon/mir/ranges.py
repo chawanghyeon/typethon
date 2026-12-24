@@ -40,7 +40,6 @@ from typethon.mir.body import (
     lent_to_change,
     node_operands,
     place_type,
-    statement_uses,
     written,
 )
 from typethon.mir.bounds import Atom, Cmp, Cond, Fact, Facts, Guard, Negation, Origin, Rows, Term, Valid
@@ -211,7 +210,7 @@ class Ranges:
         for b, block in enumerate(self.body.blocks):
             after = states_after(self.body, liveness, self.live_in, b)
             for stmt, live in zip(block.statements, after, strict=False):
-                touched = {*statement_uses(stmt), defined(stmt)}
+                touched = {*stmt.uses, defined(stmt)}
                 dead = tuple(sorted(t for t in touched if t in self.shape.tracked and t not in live))
                 if dead:
                     deaths[id(stmt)] = dead
@@ -610,5 +609,6 @@ class Ranges:
 
 def remove_proved_checks(bodies: list[Body], fields: Fields) -> None:
     for body in bodies:
-        if sum(len(block.statements) + 1 for block in body.blocks) <= MAX_NODES:
+        checked = any(isinstance(block.terminator, Assert) for block in body.blocks)
+        if checked and sum(len(block.statements) + 1 for block in body.blocks) <= MAX_NODES:
             Ranges(body, fields).run()

@@ -132,9 +132,9 @@ def span_of_node(node: Node) -> Span:
     return node.span
 
 
-def touched(node: Node) -> list[Place]:
+def touched(node: Node) -> tuple[Place, ...]:
     reads, target = node_places(node)
-    return reads if target is None else [*reads, target]
+    return reads if target is None else (*reads, target)
 
 
 class Tests:

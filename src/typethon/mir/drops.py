@@ -85,6 +85,12 @@ def set_bits(mask: int) -> list[int]:
     return bits
 
 
+def after(state: tuple[Paths, Paths], killed: Paths, born: Paths) -> tuple[Paths, Paths]:
+    if not killed | born:
+        return state
+    return (state[0] & ~killed) | born, (state[1] | killed) & ~born
+
+
 class MaybeInit:
     backward = False
 
@@ -96,6 +102,7 @@ class MaybeInit:
         for path in paths:
             self.by_local.setdefault(path[0], []).append(path)
         self.masks: dict[Path, Paths] = {}
+        self.known: dict[int, tuple[Paths, Paths]] = {}
         self.everything = (1 << len(paths)) - 1
 
     def has(self, mask: Paths, path: Path) -> bool:
@@ -131,10 +138,19 @@ class MaybeInit:
     def effect(self, state: State, node: Statement | Terminator, assigned: list[Path]) -> State:
         if state is None:
             return None
-        killed, born = self.under(moves(self.body, node)), self.under(assigned)
-        if not killed | born:
-            return state
-        return (state[0] & ~killed) | born, (state[1] | killed) & ~born
+        return after(state, self.under(moves(self.body, node)), self.under(assigned))
+
+    def summary(self, state: State, block: BasicBlock) -> State:
+        if state is None:
+            return None
+        found = self.known.get(id(block))
+        if found is None:
+            killed = born = 0
+            for node in block.statements:
+                gone, made = self.under(moves(self.body, node)), self.under(assigns(node))
+                killed, born = killed | gone, (born & ~gone) | made
+            found = self.known[id(block)] = (killed, born)
+        return after(state, *found)
 
 
 class DropElaborator:

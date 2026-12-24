@@ -1,5 +1,7 @@
 from dataclasses import dataclass, field
 from enum import Enum
+from functools import cached_property
+from typing import cast
 
 from typethon.diagnostics.errors import Span
 from typethon.middle.format_spec import FormatField
@@ -187,28 +189,43 @@ Rvalue = Use | Ref | Lookup | BinaryOp | UnaryOp | Aggregate | Len | ClassTest |
 
 
 @dataclass(frozen=True)
-class Assign:
+class Step:
+    @cached_property
+    def operands(self) -> tuple[Operand, ...]:
+        return operands_of(cast(Statement | Terminator, self))
+
+    @cached_property
+    def places(self) -> tuple[tuple[Place, ...], Place | None]:
+        return places_of(cast(Statement | Terminator, self))
+
+    @cached_property
+    def uses(self) -> frozenset[Local]:
+        return uses_of(cast(Statement | Terminator, self))
+
+
+@dataclass(frozen=True)
+class Assign(Step):
     place: Place
     rvalue: Rvalue
     span: Span
 
 
 @dataclass(frozen=True)
-class Drop:
+class Drop(Step):
     place: Place
     span: Span
     flag: Local | None = None
 
 
 @dataclass(frozen=True)
-class Delete:
+class Delete(Step):
     place: Place
     span: Span
     explicit: bool = False
 
 
 @dataclass(frozen=True)
-class Keep:
+class Keep(Step):
     holder: Local
     place: Place
     span: Span
@@ -218,12 +235,12 @@ Statement = Assign | Drop | Delete | Keep
 
 
 @dataclass(frozen=True)
-class Goto:
+class Goto(Step):
     target: BlockId
 
 
 @dataclass(frozen=True)
-class SwitchInt:
+class SwitchInt(Step):
     discr: Operand
     then: BlockId
     orelse: BlockId
@@ -250,7 +267,7 @@ Callee = Intrinsic | FnDef | Native | NewException | FormatField | Raise | Make 
 
 
 @dataclass(frozen=True)
-class Call:
+class Call(Step):
     callee: Callee
     args: tuple[Operand, ...]
     destination: Place | None
@@ -261,7 +278,7 @@ class Call:
 
 
 @dataclass(frozen=True)
-class Assert:
+class Assert(Step):
     cond: Operand
     message: str
     target: BlockId
@@ -271,7 +288,7 @@ class Assert:
 
 
 @dataclass(frozen=True)
-class Yield:
+class Yield(Step):
     value: Operand
     target: BlockId
     span: Span
@@ -279,7 +296,7 @@ class Yield:
 
 
 @dataclass(frozen=True)
-class Await:
+class Await(Step):
     future: Place
     timeout: Place | None
     destination: Place | None
@@ -294,22 +311,22 @@ class Await:
 
 
 @dataclass(frozen=True)
-class Resume:
+class Resume(Step):
     pass
 
 
 @dataclass(frozen=True)
-class Return:
+class Return(Step):
     pass
 
 
 @dataclass(frozen=True)
-class MissingReturn:
+class MissingReturn(Step):
     span: Span
 
 
 @dataclass(frozen=True)
-class Unreachable:
+class Unreachable(Step):
     pass
 
 
@@ -383,28 +400,32 @@ def operand_places(op: Operand) -> list[Place]:
     return [op.place] if isinstance(op, Copy | Move) else []
 
 
-def rvalue_operands(rv: Rvalue) -> list[Operand]:
+def rvalue_operands(rv: Rvalue) -> tuple[Operand, ...]:
     if isinstance(rv, Use):
-        return [rv.operand]
+        return (rv.operand,)
     if isinstance(rv, BinaryOp):
-        return [rv.left, rv.right]
+        return (rv.left, rv.right)
     if isinstance(rv, UnaryOp):
-        return [rv.operand]
+        return (rv.operand,)
     if isinstance(rv, Aggregate | Fits):
-        return list(rv.operands)
-    return [rv.key] if isinstance(rv, Lookup) else []
+        return rv.operands
+    return (rv.key,) if isinstance(rv, Lookup) else ()
 
 
-def node_operands(node: Statement | Terminator) -> list[Operand]:
+def node_operands(node: Statement | Terminator) -> tuple[Operand, ...]:
+    return node.operands
+
+
+def operands_of(node: Statement | Terminator) -> tuple[Operand, ...]:
     if isinstance(node, Assign):
         return rvalue_operands(node.rvalue)
     if isinstance(node, SwitchInt):
-        return [node.discr]
+        return (node.discr,)
     if isinstance(node, Call | Await):
-        return list(node.args)
+        return node.args
     if isinstance(node, Assert):
-        return [node.cond]
-    return [node.value] if isinstance(node, Yield) else []
+        return (node.cond,)
+    return (node.value,) if isinstance(node, Yield) else ()
 
 
 def borrow_of(node: Statement | Terminator) -> Ref | Lookup | None:
@@ -426,13 +447,17 @@ def written(node: Statement | Terminator) -> Place | None:
     return node.destination if isinstance(node, Call | Await) else None
 
 
-def node_places(node: Statement | Terminator) -> tuple[list[Place], Place | None]:
+def node_places(node: Statement | Terminator) -> tuple[tuple[Place, ...], Place | None]:
+    return node.places
+
+
+def places_of(node: Statement | Terminator) -> tuple[tuple[Place, ...], Place | None]:
     reads = [p for op in node_operands(node) for p in operand_places(op)]
     if isinstance(node, Assign) and isinstance(node.rvalue, Ref | Lookup | Len | ClassTest):
         reads.append(node.rvalue.place)
     if isinstance(node, Keep):
         reads.append(node.place)
-    return reads, node.place if isinstance(node, Drop | Delete) else written(node)
+    return tuple(reads), node.place if isinstance(node, Drop | Delete) else written(node)
 
 
 def indexed(place: Place) -> list[tuple[Place, Index]]:
@@ -586,11 +611,9 @@ def defined(stmt: Statement | Terminator) -> Local | None:
     return None if place is None else whole(place)
 
 
-def statement_uses(stmt: Statement | Terminator) -> list[Local]:
-    if isinstance(stmt, Drop | Delete) and not stmt.place.projection:
-        return []
-    places, target = node_places(stmt)
-    used = [local for p in places for local in p.locals()]
-    if target is not None:
-        used += target.locals() if target.projection else []
-    return used
+def uses_of(node: Statement | Terminator) -> frozenset[Local]:
+    if isinstance(node, Drop | Delete) and not node.place.projection:
+        return frozenset()
+    places, target = node.places
+    used = {local for p in places for local in p.locals()}
+    return frozenset(used.union(target.locals()) if target is not None and target.projection else used)
