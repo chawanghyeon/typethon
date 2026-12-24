@@ -55,7 +55,7 @@ from typethon.typeck.expressions import expr
 from typethon.typeck.iteration import listed_over, loopable
 from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.lineage import getter_of, library_type, method_named, typed_decl
-from typethon.typeck.method_calls import operator_call
+from typethon.typeck.method_calls import operator_call, sliced_call
 from typethon.typeck.narrowing import kill_paths, path_key
 from typethon.typeck.open_fields import learn_store
 from typethon.typeck.open_types import partial_kind
@@ -166,7 +166,8 @@ def item_change(cx: FnCtxt, target: ast.expr, base: Type, name: str, values: lis
     if not isinstance(target, ast.Subscript) or method_named(cx, base, name) is None:
         return False
     if isinstance(target.slice, ast.Slice):
-        raise error_at(target, Code.INVALID_INDEX, f"`{name}` takes one key, not a slice")
+        cx.rewrites[target] = Rewrite(sliced_call(cx, target, name, values, base)[0])
+        return True
     call = set_through(cx, target, base, name, [target.slice, *values])
     if values:
         cx.reflected.add(call)

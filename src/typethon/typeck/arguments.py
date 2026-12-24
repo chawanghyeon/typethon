@@ -14,12 +14,12 @@ from typethon.lowering.keywords import (
 )
 from typethon.middle.natives import Native
 from typethon.middle.program import Extern, FnDef, Func, FunctionValue, Keyed, Param, ParamKind, Rewrite
-from typethon.middle.types import EnumT, Mode, Type, show
+from typethon.middle.types import BYTES, ClassT, EnumT, Mode, Type, present, show
 from typethon.syntax.arguments import Parameters, fixed_parameters
 from typethon.syntax.astutil import placed, side_by_side, source_text, write_as
 from typethon.syntax.calls import calls_builtin
 from typethon.syntax.expressions import is_place
-from typethon.syntax.new_nodes import called, loaded
+from typethon.syntax.new_nodes import called, loaded, part_of
 from typethon.syntax.walk import copied, walk
 from typethon.typeck.annotations import converted_fix
 from typethon.typeck.state import FnCtxt
@@ -86,12 +86,30 @@ def packed_tuple(e: ast.Call, extra: list[ast.expr]) -> ast.expr:
 def typed_arguments(cx: FnCtxt, e: ast.Call, expected: list[tuple[Type | None, Mode]], what: str) -> list[Type]:
     given = cx.arguments.get(e, e.args)
     arity(e, given, len(expected), what)
+    found = []
+    for i, (a, (t, mode)) in enumerate(zip(given, expected, strict=True)):
+        got = cx.enter.expr(cx, a, t, mode)
+        held = got.rules.reads_as if isinstance(got, ClassT) and BYTES in (t, present(t)) else ""
+        if held and mode is not Mode.INOUT:
+            given[i] = part_of(a, held, a)
+            got = cx.enter.expr(cx, given[i], t, mode)
+        found.append(require_type(cx, given[i], got, t, (i, what)))
+    return found
+
+
+def strict_arguments(cx: FnCtxt, e: ast.Call, expected: list[tuple[Type | None, Mode]], what: str) -> list[Type]:
+    given = cx.arguments.get(e, e.args)
+    arity(e, given, len(expected), what)
     return [typed_argument(cx, a, wanted, i, what) for i, (a, wanted) in enumerate(zip(given, expected, strict=True))]
 
 
 def typed_argument(cx: FnCtxt, a: ast.expr, wanted: tuple[Type | None, Mode], i: int, what: str) -> Type:
     t, mode = wanted
-    got = cx.enter.expr(cx, a, t, mode)
+    return require_type(cx, a, cx.enter.expr(cx, a, t, mode), t, (i, what))
+
+
+def require_type(cx: FnCtxt, a: ast.expr, got: Type, t: Type | None, place: tuple[int, str]) -> Type:
+    i, what = place
     if t is not None and got != t:
         raise undelivered(cx, what.strip("`"), i, t, got) or error_at(
             a,

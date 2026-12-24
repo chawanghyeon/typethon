@@ -72,7 +72,8 @@ def reject_function_given(types: Iterable[Type], node: ast.AST, what: str) -> No
 
 
 def unwritable(t: Type) -> tuple[str, str] | None:
-    if isinstance(t, ClassT) and twin_of(t) is None:
+    twin = twin_of(t)
+    if isinstance(t, ClassT) and (twin is None or twin.changes):
         return None
     if type(t) not in (ListT, DictT, SetT):
         return "a call from Python cannot give the caller's variable a new value", "return the new value"

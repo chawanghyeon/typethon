@@ -18,7 +18,7 @@ from typethon.libraries.http.requests_prelude import (
     urllib_source,
 )
 from typethon.middle.natives import built
-from typethon.syntax.astutil import placed
+from typethon.syntax.astutil import anchor_of, placed
 from typethon.syntax.expressions import dotted_name, named
 from typethon.syntax.import_forms import defined_names, local_name
 from typethon.syntax.names import plain_names
@@ -231,5 +231,5 @@ def collect_http(tree: ast.Module, errors: Diagnostics, executable: bool) -> boo
     Rewriter(bindings, errors).visit(tree)
     errors.settle(tree)
     at = after_imports(tree.body)
-    tree.body[at:at] = built(prelude(family, bool(bindings.used & set(ASYNC_NAMES))), first)
+    tree.body[at:at] = built(prelude(family, bool(bindings.used & set(ASYNC_NAMES))), anchor_of([first]))
     return True

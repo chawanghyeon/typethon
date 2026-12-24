@@ -108,6 +108,7 @@ SPECIAL: dict[str, Special] = {
     **dict.fromkeys(UPDATING.values(), Special(1, None)),
 }
 
+SLICING = {"__getitem__": "$getitem__", "__setitem__": "$setitem__", "__delitem__": "$delitem__"}
 CHANGING = ("__call__", "__iter__", "__next__", "__getitem__", "__setitem__", "__delitem__", *UPDATING.values())
 GENERATED = ("__repr__", "__eq__")
 SHOWN_BY = ("__repr__", "__str__")

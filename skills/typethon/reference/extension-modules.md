@@ -65,7 +65,7 @@ if __name__ == "__main__":
 
 | crosses | does not cross (`invalid-export`) |
 |---|---|
-| `int` of 64 bits, `float`, `bool`, `str`, `bytes`, `None` | enums: pass `member.value` |
+| `int` of 64 bits, `float`, `bool`, `str`, `bytes`, `bytearray`, `None` | enums: pass `member.value` |
 | `list`, `dict`, `set`, `frozenset`, `tuple`, and `T \| None` and unions of what crosses | a function of the module as a result: call it inside |
 | `@dataclass` classes, classes with `__init__`, `NamedTuple` | classes with subclasses, generic functions and classes, `TypedDict` |
 | `Any`, copied: a `dict` with `str` keys, a `list`, a text, a number, a `bool` or `None` | a tuple, a set or an object where `Any` stands: `TypeError` at the call |

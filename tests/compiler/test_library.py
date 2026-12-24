@@ -2,6 +2,7 @@ import __future__
 
 import ast
 import bisect
+import builtins
 import calendar
 import collections
 import copy
@@ -119,7 +120,7 @@ def test_no_local_name_hides_a_definition_of_the_file(name: str) -> None:
 
 @pytest.mark.parametrize("name", SOURCES)
 def test_every_name_a_program_may_import_is_in_the_real_module(name: str) -> None:
-    real = importlib.import_module(name)
+    real = builtins if name in dir(builtins) else importlib.import_module(name)
     missing = [n for n in provided(SOURCES[name], name) if n not in dir(real)]
     assert missing == []
 

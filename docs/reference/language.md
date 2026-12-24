@@ -380,6 +380,8 @@ if __name__ == "__main__":
 - `round`, `divmod`, `math.floor`, `math.ceil` and `math.trunc` of an object call its `__round__`, `__divmod__`,
   `__floor__`, `__ceil__` and `__trunc__`.
 - `bytes(x)` of an object calls its `__bytes__`.
+- A `bytearray` has one owner, as a `list[int]` has. A function that changes one takes `inout[bytearray]`. A builtin or
+  a library reads one where it takes `bytes`; a function of the program that takes `bytes` is given `bytes(buf)`.
 - `x += v` calls `__iadd__` of the class of `x`, written `def __iadd__(self: inout[Self], v: int) -> Self:` with
   `return self` at every end. A class without it uses `__add__` and gives `x` the new object. So do the other operators.
 - Refused: `__hash__`, `__ne__`, which is `not` of `__eq__`, and `functools.cached_property`. The error
@@ -621,7 +623,7 @@ if __name__ == "__main__":
 - `*args: T` and `**kwargs: T` hold one type.
 - A decorator of the program is applied when the program is compiled. Its wrapper calls `func(*args, **kwargs)` and does
   not store `func`. A decorator that registers a function ends in `return func`.
-- Refused builtins: `bytearray` (build a `list[int]`, then `bytes(items)`), `memoryview` (slice the `bytes`), `id`,
+- Refused builtins: `memoryview` (slice the `bytes`), `id`,
   `slice`, `vars`, `globals`, `locals`, `eval`, `exec` and `compile`.
 
 ## Differences from CPython

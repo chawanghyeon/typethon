@@ -1,5 +1,6 @@
 import ast
 
+from typethon.lowering.iterables import loop_only
 from typethon.middle.library import Picked, Variant
 from typethon.middle.program import DEFAULTED, UNSET, Func, FunctionValue, completion, inherited
 from typethon.middle.types import STR, OptT, plain, present
@@ -28,6 +29,8 @@ def picked(cx: FnCtxt, e: ast.Call, other: Variant) -> bool:
     if other.picked is Picked.NOTHING:
         return len(e.args) <= 1 and not e.keywords and (given is None or int_literal(given) == 0)
     if given is None:
+        return False
+    if other.picked is Picked.TYPE and (loop_only(given) or isinstance(given, ast.GeneratorExp)):
         return False
     if other.picked is Picked.TYPE:
         return plain(base_type(cx, given)) in other.takes

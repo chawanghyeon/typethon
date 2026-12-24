@@ -6,7 +6,9 @@ from typethon.diagnostics.errors import CompileError, Note, error_at, help_only,
 from typethon.lowering.lower import lower_function
 from typethon.middle.program import Func, FunctionValue, Param, ParamKind
 from typethon.middle.types import (
+    BYTES,
     INFERRED,
+    INT,
     NONE,
     STR,
     BoxFnT,
@@ -42,8 +44,9 @@ from typethon.typeck.collect import Instance, abstract_name, signature
 from typethon.typeck.dispatch import callback_fix
 from typethon.typeck.function_values import defined, lambda_return, require_concrete_function, signature_of
 from typethon.typeck.instances import DEPTH, bind_type_var, contains, resolve_copies, unfit_argument
+from typethon.typeck.iteration import listed_argument
 from typethon.typeck.library_objects import held_by_library
-from typethon.typeck.lineage import template_of
+from typethon.typeck.lineage import of_library, template_of
 from typethon.typeck.method_values import function_from, plan_of
 from typethon.typeck.narrowing import narrowed_type
 from typethon.typeck.places import variable_place
@@ -56,6 +59,7 @@ MAPPING = "__mapping"
 SAME_CLASS = "__same"
 CONSUMERS = ("sorted", "set", "frozenset", "sum", "min", "max", "any", "all", "enumerate", "zip")
 SIGNATURE = "a `Callable` lists its parameter types and its return type"
+SCANNED: dict[Type, Type] = {STR: STR, BYTES: INT}
 PACKS = {ParamKind.PACKED: 0, ParamKind.KWARGS: 1}
 CONTAINERS = {"list": ListT, "set": SetT, "frozenset": FrozenSetT}
 
@@ -181,6 +185,8 @@ def items_read(cx: FnCtxt, generic: Func, a: ast.expr, p: Param) -> ast.expr:
     kind = abstract_name(generic.patterns.get(p.name))
     if kind != "Iterable" and (kind != "Sequence" or generic.name not in cx.errors.shown):
         return a
+    if kind == "Iterable" and of_library(generic):
+        a = listed_argument(cx, a, cx.errors.shown.get(generic.name, generic.node.name))
     held = held_by_library(cx, a)
     return a if held is a or (kind == "Sequence" and not isinstance(variable_place(cx, held), ListT)) else held
 
@@ -338,6 +344,10 @@ def unify_optional(cx: FnCtxt, part: ast.expr, got: Type, bound: dict[str, Type]
         unify(cx, part, got.inner if isinstance(got, OptT) else got, bound, at)
 
 
+def scanned(t: Type) -> Type | None:
+    return components(t)[0] if isinstance(t, ListT | SetT | DictT) else SCANNED.get(t)
+
+
 def unify_generic(cx: FnCtxt, ann: ast.Subscript, got: Type, bound: dict[str, Type], at: ast.expr) -> None:
     name, parts = generic_name(ann) or "", subscripts(ann)
     if name == "Optional":
@@ -346,8 +356,8 @@ def unify_generic(cx: FnCtxt, ann: ast.Subscript, got: Type, bound: dict[str, Ty
         unify(cx, parts[0], components(got)[0], bound, at)
     elif name == "Sequence" and isinstance(got, ListT):
         unify(cx, parts[0], got.elem, bound, at)
-    elif (name == "Iterable" and isinstance(got, ListT | SetT | DictT)) or (name == "Iterable" and got == STR):
-        unify(cx, parts[0], STR if got == STR else components(got)[0], bound, at)
+    elif name == "Iterable" and (item := scanned(got)) is not None:
+        unify(cx, parts[0], item, bound, at)
     elif name in ("dict", "Mapping") and isinstance(got, DictT) and len(parts) == 2:
         unify(cx, parts[0], got.key, bound, at)
         unify(cx, parts[1], got.value, bound, at)

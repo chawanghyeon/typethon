@@ -46,7 +46,7 @@ UNARY_CALLS = [
     "bool",
 ]
 BINARY_CALLS = ["min", "max", "divmod", "round"]
-VALUE_TYPE_ERRORS = ("ord() expected a character",)
+VALUE_TYPE_ERRORS = ("ord() expected a character,", "not all arguments converted", "not enough arguments for format")
 
 
 def snippets() -> list[str]:

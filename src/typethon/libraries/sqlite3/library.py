@@ -1,8 +1,16 @@
+import ast
+
 from typethon.libraries.sqlite3 import calls, rows
 from typethon.libraries.sqlite3.forms import MODULE, collect_sqlite
 from typethon.libraries.sqlite3.prelude import CONNECTION, CURSOR, NATIVES, SQLITE, H
-from typethon.middle.library import Derived, Header, Library, Phase, Stage
+from typethon.middle.library import Derived, Expansion, Header, Library, Phase, Stage
 from typethon.middle.types import COPY_RAISES, ClassRules
+
+
+def add_connections(tree: ast.Module, given: Expansion) -> None:
+    collect_sqlite(tree, given.errors, given.executable)
+    given.called.update(rows.NATIVE_ERRORS)
+
 
 SQLITE3 = Library(
     name=MODULE,
@@ -24,5 +32,5 @@ SQLITE3 = Library(
         CONNECTION: ClassRules(uncopied=COPY_RAISES),
     },
     hidden={"$sqlite_handle": H},
-    stages=(Stage(Phase.PROGRAMS, lambda tree, given: collect_sqlite(tree, given.errors, given.executable)),),
+    stages=(Stage(Phase.PROGRAMS, add_connections),),
 )

@@ -35,7 +35,7 @@ from typethon.typeck.instance_tests import type_name
 from typethon.typeck.iteration import items_listed
 from typethon.typeck.library_objects import keyed_by_loop
 from typethon.typeck.lineage import getter_of, method_named
-from typethon.typeck.method_calls import base_type, operator_call, rewrite_as
+from typethon.typeck.method_calls import base_type, operator_call, rewrite_as, sliced_call
 from typethon.typeck.method_values import function_from
 from typethon.typeck.native_calls import module_value
 from typethon.typeck.number_methods import FLOAT_METHODS, INT_METHODS
@@ -203,9 +203,9 @@ def opaque_attribute(cx: FnCtxt, e: ast.Attribute, base: OpaqueT) -> Type | None
 
 
 def item_call(cx: FnCtxt, e: ast.Subscript, base: Type) -> Type:
-    if isinstance(e.slice, ast.Slice):
-        raise error_at(e, Code.INVALID_INDEX, "`__getitem__` takes one key, not a slice")
-    call, _ = operator_call(cx, e, "__getitem__", [e.value, e.slice], base)
+    sliced = isinstance(e.slice, ast.Slice)
+    name = "__getitem__"
+    call, _ = sliced_call(cx, e, name, [], base) if sliced else operator_call(cx, e, name, [e.value, e.slice], base)
     cx.fresh_subscripts.add(e)
     return rewrite_lent(cx, e, call)
 

@@ -140,6 +140,7 @@ class PythonTwin:
     fits: str = ""
     shown: str = ""
     literal: str = ""
+    changes: bool = False
 
 
 COPY_RAISES = "raises TypeError in CPython"
@@ -154,6 +155,7 @@ class ClassRules:
     lends: bool = False
     number: NumberMethods | None = None
     key: str = ""
+    reads_as: str = ""
 
 
 @dataclass(frozen=True)

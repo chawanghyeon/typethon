@@ -8,6 +8,8 @@ from pathlib import Path
 
 from support.runtime_c import RUNTIME, WORD, defined_name, runtime_texts
 
+from typethon.libraries.registry import LIBRARIES
+
 SOURCE = RUNTIME.parent
 CONTINUES = re.compile(r"[}\s#/]|\w+:$|$")
 PASTED = re.compile(r"(tt_\w+)##")
@@ -105,6 +107,7 @@ def test_every_function_and_macro_of_the_runtime_is_used() -> None:
     written = Written()
     for path in SOURCE.rglob("*.py"):
         written.read(path)
+    written.natives.update(name.lower() for library in LIBRARIES.known for name in library.class_rules)
     places, lines = runtime_definitions()
     kept = reached(places, lines, written)
     assert [f"{place} {name}" for name, place in places.items() if name not in kept] == []

@@ -42,13 +42,9 @@ BUILTINS = {
     "format",
     "ascii",
 }
-BYTEARRAY = "`bytearray` is not supported: a buffer that changes in place would share its storage with every view of it"
 
 
 def undefined(node: ast.AST, name: str, code: Code, message: str) -> CompileError:
-    if name == "bytearray":
-        advice = "change a `list[int]` and call `bytes(items)`, or build a new `bytes`"
-        return error_at(node, Code.UNSUPPORTED_SYNTAX, BYTEARRAY, help_only(advice))
     if name in REFUSED_BUILTINS:
         reason, advice = REFUSED_BUILTINS[name]
         return error_at(node, Code.UNSUPPORTED_SYNTAX, reason, help_only(advice))

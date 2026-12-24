@@ -15,7 +15,7 @@ from typethon.libraries.sqlite3.prelude import (
 )
 from typethon.middle.natives import built
 from typethon.syntax.annotation_parts import last_name
-from typethon.syntax.astutil import placed
+from typethon.syntax.astutil import anchor_of, placed
 from typethon.syntax.import_forms import (
     defined_names,
     defining_statement,
@@ -162,4 +162,4 @@ def collect_sqlite(tree: ast.Module, errors: Diagnostics, executable: bool) -> N
     Scopes(errors, tree).visit(tree)
     errors.settle(tree)
     at = after_imports(tree.body)
-    tree.body[at:at] = built(IMPORTS + PRELUDE, found[0])
+    tree.body[at:at] = built(IMPORTS + PRELUDE, anchor_of([found[0]]))

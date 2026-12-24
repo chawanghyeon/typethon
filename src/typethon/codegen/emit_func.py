@@ -479,7 +479,7 @@ class FuncEmitter:
             self.call(term)
             if term.unwind is not None:
                 kept = None if isinstance(term.callee, Catch) else term.destination
-                self.emit(f"if (tt_unwinding) {{ {self.discard(kept)}goto bb{term.unwind}; }}")
+                self.emit(f"if (tt_unwinding) {{ {self.blamed(term)}{self.discard(kept)}goto bb{term.unwind}; }}")
             self.emit(f"goto bb{term.target};")
         elif isinstance(term, Resume):
             nothing = "NULL" if self.body.locals[0].ref is not None else zero(self.body.ret)
@@ -511,6 +511,11 @@ class FuncEmitter:
         if CATCH_ALL in errors:
             return f"{{ {taken} }}"
         return f"if ({raised_test(self.prog, errors)}) {{ {taken} }}"
+
+    def blamed(self, term: Call) -> str:
+        func = self.prog.funcs.get(term.callee.name) if isinstance(term.callee, FnDef) else None
+        raised_there = func is not None and func.node.lineno < 1 <= term.span.line
+        return f"tt_blame({term.span.line}); " if raised_there else ""
 
     def raise_call(self, callee: Raise, types: list[Type], args: list[str], line: int) -> str:
         chained = callee.chain == "from"

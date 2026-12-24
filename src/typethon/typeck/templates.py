@@ -37,7 +37,7 @@ from typethon.middle.types import (
     printable,
     show,
 )
-from typethon.syntax.astutil import source_text
+from typethon.syntax.astutil import LOCATED, source_text
 from typethon.syntax.calls import sole_argument
 from typethon.syntax.expressions import is_none, string_literal
 from typethon.syntax.new_nodes import called, constants_at
@@ -392,6 +392,8 @@ def define(uses: Uses, name: str, source: str, types: list[Type]) -> str:
     names = {made_name(alias): real for alias, real in uses.names.items()} | {node.name: name}
     node.name = name
     for n in walk(node):
+        if isinstance(n, LOCATED):
+            n.lineno = n.end_lineno = 0
         if isinstance(n, ast.Name):
             n.id = names.get(n.id, n.id)
     settle_names(cx, node)

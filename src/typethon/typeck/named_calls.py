@@ -13,12 +13,14 @@ from typethon.typeck.arguments import (
     called_result,
     no_keywords,
     passed_mode,
+    strict_arguments,
     typed_arguments,
 )
 from typethon.typeck.assignments import copy_borrowed
 from typethon.typeck.exception_values import new_exception
 from typethon.typeck.generics import call_generic
 from typethon.typeck.inferred_params import learn_arguments
+from typethon.typeck.lineage import of_library
 from typethon.typeck.narrowing import kill_paths, path_key
 from typethon.typeck.native_calls import prepare_arguments
 from typethon.typeck.open_fields import opened
@@ -99,7 +101,8 @@ def invoke(cx: FnCtxt, e: ast.Call, callee: Func, params: list[Param], what: str
     learn_arguments(cx, callee, params, given)
     for a, p in zip(given, params, strict=False):
         passed_mode(cx, a, p)
-    typed_arguments(cx, e, [(p.type, p.mode) for p in params], what)
+    taken: list[tuple[Type | None, Mode]] = [(p.type, p.mode) for p in params]
+    (typed_arguments if of_library(callee) else strict_arguments)(cx, e, taken, what)
     return called_result(cx, e, callee)
 
 

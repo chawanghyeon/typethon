@@ -13,7 +13,7 @@ from typethon.libraries.auth.password_prelude import LIBRARIES as PASSWORDS
 from typethon.libraries.auth.password_prelude import SHOWN as PASSWORD_NAMES
 from typethon.libraries.auth.password_prelude import SOURCES as PASSWORD_SOURCES
 from typethon.middle.natives import MADE, Library, built
-from typethon.syntax.astutil import placed
+from typethon.syntax.astutil import anchor_of, placed
 from typethon.syntax.calls import called_name, sole_argument
 from typethon.syntax.expressions import display_items, int_literal, string_literal
 from typethon.syntax.imports import imports_by_name
@@ -283,7 +283,7 @@ def wanted(imports: Imports, rewriter: Rewriter) -> list[str]:
 def prelude(tree: ast.Module, keys: list[str], anchor: ast.stmt) -> list[ast.stmt]:
     texts = [TYPE_IMPORT] if "jwt_time" in keys and not imports_by_name(tree, "TypeVar") else []
     texts += [OWN_IMPORT] if "pwdlib" in keys and not imports_by_name(tree, "own") else []
-    return built("\n".join([*texts, *(SOURCES[key] for key in keys)]), anchor)
+    return built("\n".join([*texts, *(SOURCES[key] for key in keys)]), anchor_of([anchor]))
 
 
 def lower_auth(tree: ast.Module, errors: Diagnostics) -> bool:

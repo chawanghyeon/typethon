@@ -9,6 +9,7 @@ from typethon.middle.types import (
     NONE,
     STR,
     AsyncIterT,
+    ClassT,
     DictT,
     EnumT,
     IterT,
@@ -26,9 +27,10 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import source_text
 from typethon.syntax.expressions import named
+from typethon.syntax.new_nodes import part_of
 from typethon.typeck.arguments import no_keywords, typed_arguments
 from typethon.typeck.awaits import async_iter_call, task_call
-from typethon.typeck.byte_methods import bytes_method, bytes_static
+from typethon.typeck.byte_methods import BYTES_METHODS, bytes_method, bytes_static
 from typethon.typeck.copying import check_shallow_copy, copied, require_owned_copy
 from typethon.typeck.distinct import distinct_method, distinct_of
 from typethon.typeck.enum_calls import enum_method
@@ -188,6 +190,9 @@ def bound_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
         )
     if callee is not None:
         return user_method(cx, e, f, variant(cx, e, callee), recv)
+    if isinstance(recv, ClassT) and recv.rules.reads_as and f.attr in BYTES_METHODS:
+        f.value, recv = part_of(f.value, recv.rules.reads_as, f.value), BYTES
+        cx.enter.expr(cx, f.value, None, Mode.READ)
     if f.attr not in KEYWORD_METHODS and not takes_names(recv, f.attr):
         no_keywords(e)
     t = builtin_method(cx, e, f, recv)

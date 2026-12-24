@@ -8,7 +8,7 @@ from typethon.libraries.filesystem.library import GZIP
 from typethon.middle.natives import Native, Natives, built
 from typethon.middle.types import BOOL, BYTES, INT, NONE, STR
 from typethon.middle.version import PYTHON
-from typethon.syntax.astutil import placed
+from typethon.syntax.astutil import anchor_of, placed
 from typethon.syntax.expressions import string_literal
 from typethon.syntax.imports import imports_by_name, loads_from
 from typethon.syntax.new_nodes import loaded
@@ -372,7 +372,7 @@ def prelude(tree: ast.Module, modules: list[str], anchor: ast.stmt) -> list[ast.
     texts = [IMPORTS[n] for n in IMPORTS if not imports_by_name(tree, n)]
     texts += [COMMON] if any(m in GENERIC for m in modules) else []
     texts += [source(m) for m in modules]
-    return built("\n".join(texts), anchor)
+    return built("\n".join(texts), anchor_of([anchor]))
 
 
 def check_import(stmt: ast.stmt) -> None:

@@ -3,7 +3,7 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.program import FnDef, Func, Rewrite
-from typethon.middle.special import RETURNS_SELF
+from typethon.middle.special import RETURNS_SELF, SLICING
 from typethon.middle.typed_keys import SET
 from typethon.middle.types import ClassT, DynT, Mode, Type, plain
 from typethon.syntax.astutil import placed, source_text, write_as
@@ -81,6 +81,14 @@ def operator_call(cx: FnCtxt, e: ast.expr, name: str, operands: list[ast.expr], 
     cx.types[call], cx.uses[call] = t, Mode.OWN
     cx.receivers.add(call)
     return call, t
+
+
+def sliced_call(cx: FnCtxt, e: ast.Subscript, name: str, values: list[ast.expr], recv: Type) -> tuple[ast.Call, Type]:
+    if method_named(cx, recv, SLICING[name]) is None or not isinstance(e.slice, ast.Slice):
+        raise error_at(e, Code.INVALID_INDEX, f"`{name}` takes one key, not a slice")
+    bounds = (e.slice.lower, e.slice.upper, e.slice.step)
+    given = [placed(ast.Constant(None), e) if bound is None else bound for bound in bounds]
+    return operator_call(cx, e, SLICING[name], [e.value, *values, *given], recv)
 
 
 def taking(cx: FnCtxt, callee: Func, t: Type) -> Func | None:

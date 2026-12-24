@@ -1,0 +1,29 @@
+error[readonly-parameter]: cannot change read-only parameter `buf`
+ --> bytearray_misused.py:9:5
+  |
+9 |     buf.append(1)
+  |     ^^^
+  = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[invalid-argument-type]: argument 1 of `size` must be bytes, got bytearray
+  --> bytearray_misused.py:18:16
+   |
+18 |     print(size(buf))
+   |                ^^^
+   = help: convert it: `bytes(buf)` (unsafe fix)
+
+error[borrow-conflict]: cannot change `buf` while looping over it
+  --> bytearray_misused.py:24:9
+   |
+24 |         buf.append(byte)
+   |         ^^^^^^^^^^^^^^^^
+   = help: gather the changes in a list and make them after the loop, or loop over a copy
+
+error[borrow-conflict]: `buf` is passed as inout and also passed again in this call
+  --> bytearray_misused.py:29:5
+   |
+29 |     both(buf, buf)
+   |     ^^^^^^^^^^^^^^
+   = help: pass a copy: `copy.deepcopy(buf)` (unsafe fix)
+
+4 errors

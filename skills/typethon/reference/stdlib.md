@@ -66,6 +66,8 @@ if __name__ == "__main__":
 - The methods of a `set` take any iterable of its item type. `isdisjoint` and `issuperset` stop early, so for the
   iterator of a generator function write `all(x not in s for x in it)` or `all(x in s for x in it)`.
 - A `set` of `str` prints in an order that changes from run to run, as in CPython. Print `sorted(s)`.
+- A `bytearray` is changed as a `list[int]` is: a function that changes one takes `inout[bytearray]`. Libraries read one in
+  place of `bytes`; give a function of your own `bytes(buf)`.
 - `hash(x)` takes a number, a text, `bytes` or a tuple of them. For the same number in every run, use `hashlib` or `zlib.crc32`.
 - `datetime` has no `utcnow`: write `datetime.now(UTC)` with `from datetime import UTC, datetime`.
 - `random` gives CPython's numbers after `random.seed(int)`. No `SystemRandom`: use `secrets`.

@@ -7,6 +7,7 @@ from typethon.libraries.auth.library import LIBRARIES as DIGESTS
 from typethon.libraries.auth.library import LIBRARY as AUTH
 from typethon.libraries.binascii.library import LIBRARY as BINASCII
 from typethon.libraries.bisect.library import LIBRARY as BISECT
+from typethon.libraries.bytearray.library import LIBRARY as BYTEARRAY
 from typethon.libraries.codecs.library import LIBRARY as CODECS
 from typethon.libraries.collections.library import LIBRARY as COLLECTIONS
 from typethon.libraries.collections_abc.library import LIBRARY as COLLECTIONS_ABC
@@ -113,6 +114,7 @@ LIBRARIES = Libraries(
         GZIP,
         ZIPFILE,
         BINASCII,
+        BYTEARRAY,
         CODECS,
         SUBPROCESS,
         TOMLLIB,

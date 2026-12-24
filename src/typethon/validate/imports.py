@@ -1,6 +1,7 @@
 import __future__
 
 import ast
+import builtins
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
@@ -184,7 +185,7 @@ def provided_plainly(i: Imported, libraries: Libraries) -> bool:
 
 def provided_modules(libraries: Libraries) -> set[str]:
     plain = {*(m for m, _ in ALLOWED_IMPORTS), *libraries.homes.values()}
-    return {*CORE_MODULES, *libraries.standing, *libraries.packages, *libraries.sources, *plain}
+    return {*CORE_MODULES, *libraries.standing, *libraries.packages, *libraries.sources, *plain} - vars(builtins).keys()
 
 
 def members_provided(module: str, libraries: Libraries) -> frozenset[str]:

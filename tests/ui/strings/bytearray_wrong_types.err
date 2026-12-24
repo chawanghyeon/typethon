@@ -1,0 +1,62 @@
+error[invalid-argument-type]: argument 1 of `append` must be int, got str
+ --> bytearray_wrong_types.py:5:16
+  |
+5 |     buf.append("a")
+  |                ^^^
+
+error[invalid-argument-type]: argument 2 of `__setitem__` must be int, got bytes
+ --> bytearray_wrong_types.py:6:14
+  |
+6 |     buf[0] = b"a"
+  |              ^^^^
+
+error[invalid-argument-type]: this argument is int, which does not fit `Iterable[int]`
+ --> bytearray_wrong_types.py:7:16
+  |
+7 |     buf[1:2] = 7
+  |                ^
+
+error[unresolved-attribute]: `sort` needs a list, got bytearray
+ --> bytearray_wrong_types.py:8:5
+  |
+8 |     buf.sort()
+  |     ^^^^^^^^
+
+error[invalid-key-type]: dict keys must be int, bool, str, bytes, a number, id, date or time of the standard library, an enum, or a tuple, frozenset or union of them, got bytearray
+ --> bytearray_wrong_types.py:9:11
+  |
+9 |     print({buf: 1})
+  |           ^^^^^^^^
+
+error[unsupported-syntax]: `memoryview` is not supported: a view of a buffer would share its storage with the buffer
+  --> bytearray_wrong_types.py:10:11
+   |
+10 |     print(memoryview(buf))
+   |           ^^^^^^^^^^
+   = help: slice the `bytes`, which copies the part
+
+error[invalid-argument-type]: argument 1 of `__contains__` must be int, got str
+  --> bytearray_wrong_types.py:11:11
+   |
+11 |     print("a" in buf)
+   |           ^^^
+
+error[invalid-arguments]: `bytearray` is missing argument `encoding`
+  --> bytearray_wrong_types.py:12:11
+   |
+12 |     print(bytearray("text"))
+   |           ^^^^^^^^^^^^^^^^^
+
+error[invalid-argument-type]: argument 1 of `append` must be int, got float (in `bytearray` called with list[float])
+  --> bytearray_wrong_types.py:13:11
+   |
+13 |     print(bytearray([1.5]))
+   |           ^^^^^^^^^^^^^^^^
+
+error[invalid-argument-type]: argument 1 of `__add__` must be bytes, got str
+  --> bytearray_wrong_types.py:14:17
+   |
+14 |     print(buf + "a", buf < "a")
+   |                 ^^^
+
+10 errors

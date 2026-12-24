@@ -228,6 +228,16 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "typethon.libraries.bytearray has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.bytearray"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
 name = "typethon.libraries.codecs has no import cycle"
 type = "layers"
 exhaustive = true
@@ -729,6 +739,7 @@ layers = [
     "atexit",
     "binascii",
     "bisect",
+    "bytearray",
     "codecs",
     "collections",
     "collections_abc",

@@ -88,6 +88,10 @@ def from_library(cx: FnCtxt, func: Func) -> bool:
     return completion(func.node) is not None or made_by_library(cx, func.owner or "")
 
 
+def of_library(func: Func) -> bool:
+    return func.node.lineno < 1
+
+
 def library_type(cx: FnCtxt, t: Type | None) -> bool:
     return isinstance(t, ClassT) and made_by_library(cx, t.name)
 

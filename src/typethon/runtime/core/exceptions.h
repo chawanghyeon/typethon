@@ -368,6 +368,10 @@ static void tt_raise_bare(tt_error error, tt_str msg, int line) {
     tt_unwinding = true;
 }
 
+static void tt_blame(int line) {
+    if (tt_raised.line <= 0) tt_raised.line = line;
+}
+
 static void tt_raise_str(tt_error error, tt_str msg, int line) {
     if (tt_unwinding) return;
     tt_raise_bare(error, msg, line);

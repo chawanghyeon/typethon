@@ -6,6 +6,7 @@ from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_
 from typethon.middle.program import Func
 from typethon.middle.types import (
     BOOL,
+    BYTES,
     EXCEPTION,
     FLOAT,
     INT,
@@ -82,7 +83,7 @@ def signed_literal(e: ast.expr) -> int | None:
 
 def narrowed_fix(node: ast.expr, how: str) -> Fix:
     text = source_text(node)
-    text = how.format(text if isinstance(node, READ_WHOLE) else f"({text})")
+    text = how.format(text if isinstance(node, READ_WHOLE) or "({})" in how else f"({text})")
     return Fix(f"convert it: `{text}`", Applicability.UNSAFE, (replaced(node, text),))
 
 
@@ -92,6 +93,8 @@ def converted_fix(node: ast.AST, got: Type, wanted: Type) -> Fix | None:
         return None
     if isinstance(got, OpaqueT) and target in got.rules.narrowed:
         return narrowed_fix(node, got.rules.narrowed[target])
+    if isinstance(got, ClassT) and got.rules.reads_as and target == BYTES:
+        return narrowed_fix(node, "bytes({})")
     if got != INT or target != FLOAT:
         return None
     whole = signed_literal(node)

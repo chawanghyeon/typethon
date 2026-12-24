@@ -108,13 +108,18 @@ def call_expr(b: BodyBuilder, e: ast.Call, dest: Place | None) -> None:
     b.emit_call(target, ops, dest, call, span_of(e))
 
 
+def folds(b: BodyBuilder, e: ast.Call) -> bool:
+    given = b.prog.arguments.get(e, e.args)
+    return bool(given) and isinstance(given[0], ast.GeneratorExp) and b.prog.comprehensions[given[0]][2] in FOLDED
+
+
 def built_apart(b: BodyBuilder, e: ast.Call, target: CallTarget, dest: Place | None) -> bool:
     if target is Intrinsic.SET_OF and isinstance(e.args[0], ast.GeneratorExp):
         assert dest is not None
         into(b, e.args[0], dest)
     elif target is Intrinsic.SORTED and isinstance(e.args[0], ast.GeneratorExp):
         sorted_apart(b, e, dest)
-    elif e.args and isinstance(e.args[0], ast.GeneratorExp) and b.prog.comprehensions[e.args[0]][2] in FOLDED:
+    elif folds(b, e):
         fold(b, e, dest)
     elif isinstance(target, InstanceOf):
         instance_test(b, e, target, dest)
