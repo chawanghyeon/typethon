@@ -11,13 +11,13 @@ static tt_L_int tt_rx_scan_with(
     const tt_rx_prog *p, tt_str *s, int64_t pos, int64_t endpos, int64_t mode, int64_t limit, int line
 ) {
     tt_L_int out = tt_new_L_int(0);
-    int64_t n = 0, found = 0;
-    uint32_t *in = tt_rx_decode(s->ptr, s->len, &n);
-    int64_t end = tt_rx_clamp(endpos, n), from = tt_rx_clamp(pos, n);
+    int64_t found = 0;
+    tt_rx m = {0};
+    tt_rx_read(&m, s->ptr, s->len, s->chars);
+    int64_t end = tt_rx_clamp(endpos, m.n), from = tt_rx_clamp(pos, m.n);
     int status = 0;
     bool must = false, repeating = mode == 3;
-    tt_rx m;
-    tt_rx_open(&m, p, in, end);
+    tt_rx_open(&m, p, end);
     while (from <= end && (repeating ? (limit == 0 || found < limit) : found == 0)) {
         status = tt_rx_search(&m, from, must, mode == 1, mode < 2);
         if (status != 1) break;
@@ -28,7 +28,6 @@ static tt_L_int tt_rx_scan_with(
         tt_rx_forget(&m, from);
     }
     tt_rx_close(&m);
-    tt_free(in);
     if (status < 0) {
         tt_free(out.data);
         tt_raise(TT_MEMORY_ERROR, "the regular expression needs too much memory", line);

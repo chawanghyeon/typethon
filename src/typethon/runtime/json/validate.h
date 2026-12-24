@@ -433,7 +433,7 @@ typedef struct {
     tt_bound gt, ge, lt, le, multiple;
     int64_t min_len, max_len;
     const char *pattern;
-    const int32_t *code;
+    int32_t *code;
     tt_re_unicode category;
 } tt_cons;
 

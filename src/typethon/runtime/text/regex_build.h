@@ -20,7 +20,7 @@ typedef struct {
 typedef struct {
     tt_rp *p;
     int32_t *code;
-    int64_t len, cap, states, loops, depth;
+    int64_t len, cap, bits, states, loops, depth;
     bool linear, tied, full;
     tt_rb_loop around[TT_RP_DEPTH + 2];
 } tt_rb;
@@ -96,7 +96,7 @@ static void tt_rb_word(tt_rb *b, int64_t word) {
 }
 
 static void tt_rb_put(tt_rb *b, int64_t word) {
-    if (b->len < TT_RB_MOST_WORDS) tt_rb_word(b, word);
+    if (b->len - b->bits < TT_RB_MOST_WORDS) tt_rb_word(b, word);
     else b->full = true;
 }
 
@@ -157,6 +157,7 @@ static void tt_rb_class(tt_rb *b, const tt_rp_node *node, int64_t flags) {
         tt_rb_put(b, node->low);
     } else {
         tt_rb_triple(b, TT_RX_SET, negated, spans.count + categories);
+        for (int k = TT_RX_BITS; k < TT_RX_ITEMS; k++, b->bits++) tt_rb_word(b, 0);
         for (int64_t k = 0; k < spans.count; k++) tt_rb_triple(b, 0, spans.at[k].low, spans.at[k].high);
         TT_RP_EACH(k, b->p, node->body)
             if (nodes[k].op == TT_RP_CATEGORY) tt_rb_triple(b, 1, nodes[k].low | (ascii ? 8 : 0), 0);
@@ -366,7 +367,7 @@ static tt_bytes tt_rx_compile(tt_str *text, int64_t flags, int line) {
     tt_rb fast = {.p = &p}, linear = {.p = &p, .linear = true};
     tt_rp_seq parsed = tt_rp_parse(&p, text->len);
     if (!p.failed) tt_rb_run(&fast, parsed);
-    if (fast.full || fast.len > TT_RB_MOST_WORDS) tt_rb_refuse(&fast, "a pattern this large is not supported");
+    if (fast.full || fast.len - fast.bits > TT_RB_MOST_WORDS) tt_rb_refuse(&fast, "a pattern this large is not supported");
     if (!p.failed && !fast.tied) tt_rb_run(&linear, parsed);
     if (linear.full || linear.states == 0) linear.len = 0;
     tt_bytes made = p.raises ? tt_no_str() : p.failed ? tt_rb_refusal(&p) : tt_rb_packed(&fast, &linear, text->len);

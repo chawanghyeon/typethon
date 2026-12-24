@@ -49,7 +49,8 @@ TYPE_FLAGS = UNICODE | ASCII
 
 MATCH, CHAR, ANY, ANY_ALL, SET, SPLIT, JMP, AT, MARK = range(9)
 REPEAT, MAX_UNTIL, MIN_UNTIL, REP1_MAX, REP1_MIN, BACKREF, COND, ASSERT, ATOMIC, END, FAIL, SEEN = range(9, 21)
-HEAD = 5
+HEAD = 10
+SET_BITS = (0, 0, 0, 0)
 EMPTY_BOUNDARY = 1
 LITERAL_ITEM, CATEGORY_ITEM = 0, 1
 CATEGORY_BASE = {
@@ -178,6 +179,7 @@ class Emitter:
         self.states = 0
         self.code: list[int] = [0] * HEAD
         self.loops = 0
+        self.sets = 0
         self.unicode = False
 
     def unsupported(self, what: str) -> CompileError:
@@ -193,9 +195,12 @@ class Emitter:
     def emit(self, *words: int) -> int:
         at = len(self.code)
         self.code.extend(words)
-        if len(self.code) > MAX_WORDS and not self.linear:
+        if self.size() > MAX_WORDS and not self.linear:
             raise self.unsupported("more than it can be compiled to")
         return at
+
+    def size(self) -> int:
+        return len(self.code) - self.sets * len(SET_BITS)
 
     def remember(self) -> int:
         at = len(self.code)
@@ -226,7 +231,8 @@ class Emitter:
     def emit_set(self, negated: bool, ranges: list[tuple[int, int]], categories: list[int]) -> None:
         found = [(LITERAL_ITEM, low, high) for low, high in ranges]
         found += [(CATEGORY_ITEM, c, 0) for c in categories]
-        self.emit(SET, int(negated), len(found), *(word for item in found for word in item))
+        self.sets += 1
+        self.emit(SET, int(negated), len(found), *SET_BITS, *(word for item in found for word in item))
 
     def op_LITERAL(self, argument: object, flags: int) -> None:
         self.single(cast(int, argument), flags, False)
@@ -446,7 +452,7 @@ def finished(emitter: Emitter, groups: int) -> tuple[int, ...]:
     emitter.emit(MATCH)
     boundary = EMPTY_BOUNDARY if emitter.rust or sys.version_info >= (3, 14) else 0
     code = emitter.code
-    code[:HEAD] = [len(code), 2 * groups, emitter.loops, boundary, (emitter.states + 7) // 8]
+    code[:5] = [len(code), 2 * groups, emitter.loops, boundary, (emitter.states + 7) // 8]
     return tuple(code)
 
 
@@ -455,7 +461,7 @@ def linear_code(parsed: Body, first: Emitter) -> tuple[int, ...]:
         return ()
     emitter = Emitter(first.node, first.pattern, False, linear=True)
     emitter.items(parsed, parsed.state.flags)
-    fits = 0 < emitter.states <= MAX_STATES and len(emitter.code) <= MAX_WORDS
+    fits = 0 < emitter.states <= MAX_STATES and emitter.size() <= MAX_WORDS
     return finished(emitter, parsed.state.groups) if fits else ()
 
 

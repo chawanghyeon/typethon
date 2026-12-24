@@ -13,7 +13,9 @@ enum {
     TT_RX_NOT_BOUNDARY, TT_RX_BOUNDARY_ASCII, TT_RX_NOT_BOUNDARY_ASCII
 };
 enum { TT_RX_ALT, TT_RX_GREEDY, TT_RX_LAZY, TT_RX_MINUNTIL, TT_RX_ATOMIC_BARRIER, TT_RX_LOOK, TT_RX_NOT };
-enum { TT_RX_HEAD = 5, TT_RX_EMPTY_BOUNDARY = 1 };
+enum { TT_RX_FIRST = 5, TT_RX_READY = 9, TT_RX_HEAD = 10, TT_RX_EMPTY_BOUNDARY = 1 };
+enum { TT_RX_ANYWHERE = 1, TT_RX_FILTERED };
+enum { TT_RX_BITS = 3, TT_RX_ITEMS = 7 };
 enum { TT_RX_FULL = -1, TT_RX_SLOW = -2 };
 #define TT_RX_MAX_FRAMES ((int64_t)1 << 22)
 #define TT_RX_MAX_UNDO ((int64_t)1 << 23)
@@ -21,7 +23,7 @@ enum { TT_RX_FULL = -1, TT_RX_SLOW = -2 };
 #define TT_RX_FREE_STEPS 4096
 
 typedef struct {
-    const int32_t *code, *linear;
+    int32_t *code, *linear;
     tt_re_unicode more;
     const char *pattern;
     int64_t pattern_len, groups, flags;
@@ -40,7 +42,8 @@ typedef struct {
 typedef struct {
     const int32_t *code, *linear;
     tt_re_unicode more;
-    const uint32_t *in;
+    const unsigned char *narrow;
+    const uint32_t *wide;
     int64_t n, nslots, barrier, left;
     int64_t *slots;
     tt_rx_frame *fr;
@@ -60,30 +63,34 @@ static bool tt_rx_category(int cat, uint32_t c, tt_re_unicode more) {
     return (cat & 1) ? !in : in;
 }
 
-static bool tt_rx_in_set(const int32_t *s, uint32_t c, tt_re_unicode more) {
+static bool tt_rx_in_items(const int32_t *op, uint32_t c, tt_re_unicode more) {
     bool hit = false;
-    for (int32_t k = 0; k < s[1] && !hit; k++) {
-        const int32_t *item = s + 2 + 3 * k;
+    for (int32_t k = 0; k < op[2] && !hit; k++) {
+        const int32_t *item = op + TT_RX_ITEMS + 3 * (int64_t)k;
         hit = item[0] == 0 ? c >= (uint32_t)item[1] && c <= (uint32_t)item[2] : tt_rx_category(item[1], c, more);
     }
-    return hit != (s[0] != 0);
+    return hit != (op[1] != 0);
 }
+
+static bool tt_rx_bit(const int32_t *bits, uint32_t c) { return ((uint32_t)bits[c >> 5] >> (c & 31)) & 1; }
 
 static bool tt_rx_one(const int32_t *item, uint32_t c, tt_re_unicode more) {
     switch (item[0]) {
     case TT_RX_CHAR: return c == (uint32_t)item[1];
     case TT_RX_ANY: return c != '\n';
     case TT_RX_ANY_ALL: return true;
-    default: return tt_rx_in_set(item + 1, c, more);
+    default: return c < 0x80 ? tt_rx_bit(item + TT_RX_BITS, c) : tt_rx_in_items(item, c, more);
     }
 }
 
 static int64_t tt_rx_words(const int32_t *item) {
-    return item[0] == TT_RX_CHAR ? 2 : item[0] == TT_RX_SET ? 3 + 3 * (int64_t)item[2] : 1;
+    return item[0] == TT_RX_CHAR ? 2 : item[0] == TT_RX_SET ? TT_RX_ITEMS + 3 * (int64_t)item[2] : 1;
 }
 
+static inline uint32_t tt_rx_char(const tt_rx *m, int64_t i) { return m->narrow ? m->narrow[i] : m->wide[i]; }
+
 static bool tt_rx_is_word(const tt_rx *m, int64_t i, bool ascii) {
-    return tt_rx_category(4 | (ascii ? 8 : 0), m->in[i], m->more);
+    return tt_rx_category(4 | (ascii ? 8 : 0), tt_rx_char(m, i), m->more);
 }
 
 static bool tt_rx_at(const tt_rx *m, int kind, int64_t pos) {
@@ -91,9 +98,9 @@ static bool tt_rx_at(const tt_rx *m, int kind, int64_t pos) {
     switch (kind) {
     case TT_RX_BEGIN: return pos == 0;
     case TT_RX_END_EXACT: return pos == n;
-    case TT_RX_END_NEWLINE: return pos == n || (pos + 1 == n && m->in[pos] == '\n');
-    case TT_RX_BEGIN_LINE: return pos == 0 || m->in[pos - 1] == '\n';
-    case TT_RX_END_LINE: return pos == n || m->in[pos] == '\n';
+    case TT_RX_END_NEWLINE: return pos == n || (pos + 1 == n && tt_rx_char(m, pos) == '\n');
+    case TT_RX_BEGIN_LINE: return pos == 0 || tt_rx_char(m, pos - 1) == '\n';
+    case TT_RX_END_LINE: return pos == n || tt_rx_char(m, pos) == '\n';
     default: break;
     }
     bool ascii = kind >= TT_RX_BOUNDARY_ASCII, plain = kind == TT_RX_BOUNDARY || kind == TT_RX_BOUNDARY_ASCII;
@@ -144,7 +151,7 @@ static bool tt_rx_retry(tt_rx *m, int64_t *pc, int64_t *pos) {
             else f->pos = *pos;
             return true;
         case TT_RX_LAZY:
-            if (f->pos >= m->n || !tt_rx_one(op + 4, m->in[f->pos], m->more)) {
+            if (f->pos >= m->n || !tt_rx_one(op + 4, tt_rx_char(m, f->pos), m->more)) {
                 m->nfr--;
                 break;
             }
@@ -195,7 +202,10 @@ static bool tt_rx_backref(const tt_rx *m, int32_t g, int64_t *pos) {
     int64_t s;
     if (!tt_rx_group_text(m, g, &s)) return false;
     int64_t len = m->slots[2 * (int64_t)g + 1] - s;
-    if (*pos + len > m->n || memcmp(m->in + s, m->in + *pos, (size_t)len * sizeof(uint32_t)) != 0) return false;
+    if (*pos + len > m->n) return false;
+    for (int64_t k = 0; k < len; k++) {
+        if (tt_rx_char(m, s + k) != tt_rx_char(m, *pos + k)) return false;
+    }
     *pos += len;
     return true;
 }
@@ -214,17 +224,27 @@ static bool tt_rx_look(tt_rx *m, const int32_t *op, int64_t *pc, int64_t *pos) {
     return true;
 }
 
+static int64_t tt_rx_count(const tt_rx *m, const int32_t *item, int64_t pos, int64_t most) {
+    int64_t count = 0;
+    if (m->narrow && item[0] == TT_RX_SET) {
+        while (count < most && tt_rx_bit(item + TT_RX_BITS, m->narrow[pos + count])) count++;
+    } else {
+        while (count < most && tt_rx_one(item, tt_rx_char(m, pos + count), m->more)) count++;
+    }
+    return count;
+}
+
 static bool tt_rx_repeat_one(tt_rx *m, const int32_t *op, int64_t *pc, int64_t *pos) {
-    int64_t low = op[1], high = op[2], len = op[3], room = m->n - *pos, count = 0;
+    int64_t low = op[1], high = op[2], len = op[3], room = m->n - *pos, count;
     const int32_t *item = op + 4;
     if (op[0] == TT_RX_REP1_MIN) {
         if (low > room) return false;
-        while (count < low && tt_rx_one(item, m->in[*pos + count], m->more)) count++;
+        count = tt_rx_count(m, item, *pos, low);
         if (count < low) return false;
         if (high < 0 || high > low) tt_rx_push(m, TT_RX_LAZY, *pc, *pos + low, high < 0 ? -1 : high - low);
     } else {
         int64_t most = high < 0 || high > room ? room : high;
-        while (count < most && tt_rx_one(item, m->in[*pos + count], m->more)) count++;
+        count = tt_rx_count(m, item, *pos, most);
         if (count < low) return false;
         if (count > low) tt_rx_push(m, TT_RX_GREEDY, *pc + 4 + len, *pos + count, *pos + low);
     }
@@ -289,7 +309,7 @@ static bool tt_rx_step(tt_rx *m, int64_t *pc, int64_t *pos) {
     case TT_RX_ANY:
     case TT_RX_ANY_ALL:
     case TT_RX_SET:
-        if (!single || !tt_rx_one(op, m->in[*pos], m->more)) return false;
+        if (!single || !tt_rx_one(op, tt_rx_char(m, *pos), m->more)) return false;
         *pos += 1, *pc += tt_rx_words(op);
         return true;
     case TT_RX_SPLIT:
@@ -346,8 +366,121 @@ static int64_t *tt_rx_slots(int64_t *old, const int32_t *code) {
     return tt_realloc(old, (size_t)tt_size(0, vars, (int64_t)sizeof(int64_t)));
 }
 
-static void tt_rx_open(tt_rx *m, const tt_rx_prog *p, const uint32_t *in, int64_t n) {
-    *m = (tt_rx){.code = p->code, .linear = p->linear, .more = p->more, .in = in, .n = n, .nslots = p->code[1]};
+typedef struct {
+    int32_t *code;
+    bool *held;
+    int32_t *todo;
+    int64_t top;
+    bool open;
+} tt_rx_starts;
+
+static void tt_rx_start_at(tt_rx_starts *t, int64_t pc) {
+    if (t->held[pc]) return;
+    t->held[pc] = true;
+    t->todo[t->top++] = (int32_t)pc;
+}
+
+static void tt_rx_start_with(tt_rx_starts *t, const int32_t *op) {
+    for (uint32_t c = 0; c < 0x80; c++) {
+        if (tt_rx_one(op, c, NULL)) t->code[TT_RX_FIRST + (c >> 5)] |= (int32_t)(1u << (c & 31));
+    }
+}
+
+static void tt_rx_start_from(tt_rx_starts *t, int64_t pc) {
+    const int32_t *op = t->code + pc;
+    switch (op[0]) {
+    case TT_RX_CHAR:
+    case TT_RX_ANY:
+    case TT_RX_ANY_ALL:
+    case TT_RX_SET: tt_rx_start_with(t, op); break;
+    case TT_RX_REP1_MAX:
+    case TT_RX_REP1_MIN:
+        tt_rx_start_with(t, op + 4);
+        if (op[1] == 0) tt_rx_start_at(t, pc + 4 + op[3]);
+        break;
+    case TT_RX_SPLIT:
+        tt_rx_start_at(t, op[1]);
+        tt_rx_start_at(t, op[2]);
+        break;
+    case TT_RX_JMP: tt_rx_start_at(t, op[1]); break;
+    case TT_RX_AT:
+    case TT_RX_MARK: tt_rx_start_at(t, pc + 2); break;
+    case TT_RX_REPEAT: tt_rx_start_at(t, op[4]); break;
+    case TT_RX_MAX_UNTIL:
+    case TT_RX_MIN_UNTIL:
+        tt_rx_start_at(t, op[4]);
+        tt_rx_start_at(t, pc + 5);
+        break;
+    case TT_RX_COND:
+        tt_rx_start_at(t, pc + 3);
+        tt_rx_start_at(t, op[2]);
+        break;
+    case TT_RX_ASSERT: tt_rx_start_at(t, op[3]); break;
+    case TT_RX_ATOMIC:
+    case TT_RX_END: tt_rx_start_at(t, pc + 1); break;
+    case TT_RX_SEEN: tt_rx_start_at(t, pc + 3 + 3 * (int64_t)op[2]); break;
+    case TT_RX_FAIL: break;
+    default: t->open = true; break;
+    }
+}
+
+static int64_t tt_rx_size(const int32_t *op) {
+    static const int8_t sizes[] = {
+        [TT_RX_MATCH] = 1, [TT_RX_SPLIT] = 3, [TT_RX_JMP] = 2, [TT_RX_AT] = 2, [TT_RX_MARK] = 2, [TT_RX_REPEAT] = 5,
+        [TT_RX_MAX_UNTIL] = 5, [TT_RX_MIN_UNTIL] = 5, [TT_RX_REP1_MAX] = 4, [TT_RX_REP1_MIN] = 4, [TT_RX_BACKREF] = 2,
+        [TT_RX_COND] = 3, [TT_RX_ASSERT] = 4, [TT_RX_ATOMIC] = 1, [TT_RX_END] = 1, [TT_RX_FAIL] = 1
+    };
+    if (op[0] >= TT_RX_CHAR && op[0] <= TT_RX_SET) return tt_rx_words(op);
+    return op[0] == TT_RX_SEEN ? 3 + 3 * (int64_t)op[2] : sizes[op[0]];
+}
+
+static void tt_rx_fill_sets(int32_t *code) {
+    for (int64_t pc = TT_RX_HEAD; pc < code[0]; pc += tt_rx_size(code + pc)) {
+        int32_t *op = code + pc;
+        if (op[0] != TT_RX_SET) continue;
+        for (uint32_t c = 0; c < 0x80; c++) {
+            if (tt_rx_in_items(op, c, NULL)) op[TT_RX_BITS + (c >> 5)] |= (int32_t)(1u << (c & 31));
+        }
+    }
+}
+
+static void tt_rx_prepare(int32_t *code) {
+    if (!code || code[TT_RX_READY]) return;
+    int64_t words = code[0];
+    tt_rx_fill_sets(code);
+    tt_rx_starts t = {.code = code, .held = tt_alloc((size_t)words)};
+    t.todo = tt_alloc((size_t)tt_size(0, words, (int64_t)sizeof(int32_t)));
+    memset(t.held, 0, (size_t)words);
+    tt_rx_start_at(&t, TT_RX_HEAD);
+    while (t.top > 0 && !t.open) tt_rx_start_from(&t, t.todo[--t.top]);
+    tt_free(t.held);
+    tt_free(t.todo);
+    code[TT_RX_READY] = t.open ? TT_RX_ANYWHERE : TT_RX_FILTERED;
+}
+
+static uint32_t *tt_rx_decode(const char *p, int64_t bytes, int64_t *n) {
+    uint32_t *out = tt_alloc((size_t)tt_size(4, bytes, 4));
+    int64_t k = 0, c = 0;
+    while (k < bytes) {
+        int64_t w = tt_utf8_width((unsigned char)p[k]);
+        if (w > bytes - k) w = bytes - k;
+        out[c++] = tt_utf8_decode(p + k, w);
+        k += w;
+    }
+    *n = c;
+    return out;
+}
+
+static void tt_rx_read(tt_rx *m, const char *p, int64_t bytes, int64_t chars) {
+    m->n = chars;
+    if (bytes == chars) m->narrow = (const unsigned char *)p;
+    else m->wide = tt_rx_decode(p, bytes, &m->n);
+}
+
+static void tt_rx_open(tt_rx *m, const tt_rx_prog *p, int64_t n) {
+    tt_rx_prepare(p->code);
+    tt_rx_prepare(p->linear);
+    m->code = p->code, m->linear = p->linear, m->more = p->more, m->n = n, m->nslots = p->code[1];
     m->left = TT_RX_FREE_STEPS + p->code[0] * (n + 1);
     m->slots = tt_rx_slots(NULL, p->code);
 }
@@ -368,30 +501,31 @@ static void tt_rx_close(tt_rx *m) {
     tt_free(m->fr);
     tt_free(m->un);
     tt_free(m->seen);
+    tt_free((void *)(uintptr_t)m->wide);
+}
+
+static int64_t tt_rx_next_start(const tt_rx *m, int64_t at) {
+    const int32_t *first = m->code + TT_RX_FIRST;
+    if (m->narrow) {
+        while (at < m->n && !tt_rx_bit(first, m->narrow[at])) at++;
+        return at;
+    }
+    while (at < m->n && m->wide[at] < 0x80 && !tt_rx_bit(first, m->wide[at])) at++;
+    return at;
 }
 
 static int tt_rx_search(tt_rx *m, int64_t from, bool must, bool all, bool anchored) {
     int64_t start = from;
+    bool filtered = m->code[TT_RX_READY] == TT_RX_FILTERED;
     while (start <= m->n) {
+        if (filtered && !anchored) start = tt_rx_next_start(m, start);
+        if (filtered && start >= m->n) return 0;
         int r = tt_rx_run(m, start, must && start == from, all);
         if (r == TT_RX_SLOW && tt_rx_switch(m)) continue;
         if (r != 0 || anchored) return r;
         start++;
     }
     return 0;
-}
-
-static uint32_t *tt_rx_decode(const char *p, int64_t bytes, int64_t *n) {
-    uint32_t *out = tt_alloc((size_t)tt_size(4, bytes, 4));
-    int64_t k = 0, c = 0;
-    while (k < bytes) {
-        int64_t w = tt_utf8_width((unsigned char)p[k]);
-        if (w > bytes - k) w = bytes - k;
-        out[c++] = tt_utf8_decode(p + k, w);
-        k += w;
-    }
-    *n = c;
-    return out;
 }
 
 typedef struct {
@@ -431,24 +565,25 @@ static bool tt_rx_advance(const tt_rx *m, tt_rx_threads *t, int64_t pos) {
     t->next = t->now, t->now = now, t->count = 0;
     for (int64_t k = 0; k < count; k++) {
         const int32_t *op = m->code + now[k];
-        if (tt_rx_one(op, m->in[pos - 1], m->more) && tt_rx_spread(m, t, now[k] + tt_rx_words(op), pos)) return true;
+        if (tt_rx_one(op, tt_rx_char(m, pos - 1), m->more) && tt_rx_spread(m, t, now[k] + tt_rx_words(op), pos)) return true;
     }
     return tt_rx_spread(m, t, TT_RX_HEAD, pos);
 }
 
-static bool tt_regex_search(const int32_t *code, tt_re_unicode more, const char *s, int64_t bytes) {
-    int64_t n = 0, words = code[0];
-    uint32_t *in = tt_rx_decode(s, bytes, &n);
-    tt_rx m = {.code = code, .more = more, .in = in, .n = n};
+static bool tt_regex_search(int32_t *code, tt_re_unicode more, const char *s, int64_t bytes) {
+    int64_t words = code[0];
+    tt_rx m = {.code = code, .more = more};
+    tt_rx_prepare(code);
+    tt_rx_read(&m, s, bytes, tt_count_chars(s, bytes));
     tt_rx_threads t = {.reached = tt_alloc((size_t)tt_size(0, words, (int64_t)sizeof(int64_t)))};
     int32_t *room = tt_alloc((size_t)tt_size(4, words, 3 * (int64_t)sizeof(int32_t)));
     t.now = room, t.next = room + words, t.todo = room + 2 * words;
     for (int64_t k = 0; k < words; k++) t.reached[k] = -1;
     bool found = tt_rx_spread(&m, &t, TT_RX_HEAD, 0);
-    for (int64_t pos = 1; pos <= n && !found; pos++) found = tt_rx_advance(&m, &t, pos);
+    for (int64_t pos = 1; pos <= m.n && !found; pos++) found = tt_rx_advance(&m, &t, pos);
     tt_free(room);
     tt_free(t.reached);
-    tt_free(in);
+    tt_free((void *)(uintptr_t)m.wide);
     return found;
 }
 
