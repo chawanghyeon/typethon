@@ -1,6 +1,6 @@
-from typethon.libraries.asyncio import queue
+from typethon.libraries.asyncio import groups, queue
 from typethon.libraries.asyncio.calls import CALLS, REFUSED, STARTS
-from typethon.libraries.asyncio.prelude import HANDLES, POP, PUSH, SYNC, SYNC_HANDLE, SYNC_NODE, WAITED_ON
+from typethon.libraries.asyncio.prelude import GROUPS, HANDLES, POP, PUSH, SYNC, SYNC_HANDLE, SYNC_NODE, WAITED_ON
 from typethon.libraries.asyncio.prelude import NATIVES as WAITING
 from typethon.libraries.asyncio.process_prelude import LISTENING, SPAWNING
 from typethon.libraries.asyncio.stream_prelude import LISTEN, STREAMS_HEADER
@@ -15,6 +15,7 @@ from typethon.middle.types import COPY_PARTS, COPY_RAISES, ClassRules, TaskT
 SIGNALS, CHILDREN = "aio/signals.h", "aio/children.h"
 HEADERS = (
     Header(SYNC, on_loop=True),
+    Header(GROUPS, needs=(SYNC,), on_loop=True),
     Header(STREAMS_HEADER, needs=(SYNC,), on_loop=True),
     Header(LISTEN, needs=(STREAMS_HEADER,), on_loop=True),
     Header(SIGNALS, needs=(SYNC,), on_loop=True),
@@ -34,7 +35,12 @@ ASYNCIO = Library(
         **native_table(LISTENING, (SIGNALS,)),
         **native_table(SPAWNING, (CHILDREN,)),
     },
-    derived={PUSH: Derived(queue.push, queue.check_push), POP: Derived(queue.pop, queue.check_pop)},
+    derived={
+        PUSH: Derived(queue.push, queue.check_push),
+        POP: Derived(queue.pop, queue.check_pop),
+        groups.HOLD: Derived(groups.hold, groups.check_hold),
+    },
+    methods={"AsyncioTaskGroup.create_task": groups.create_task},
     class_rules={
         **dict.fromkeys(HANDLES, ClassRules(handle=True, uncopied=COPY_RAISES)),
         **dict.fromkeys(WAITED_ON, ClassRules(handle=True, uncopied=COPY_PARTS)),

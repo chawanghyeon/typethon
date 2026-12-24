@@ -100,7 +100,7 @@ from typethon.mir.body import (
     project_type,
 )
 
-CORE_DERIVED = {**unions.CONVERSIONS, **GROUP_CALLS}
+CORE_DERIVED = {**unions.CONVERSIONS, **GROUP_CALLS, **coroutines.TASK_CALLS}
 SYMBOLS = {
     "Add": "+",
     "Sub": "-",

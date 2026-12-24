@@ -133,6 +133,19 @@ static bool tt_task_done_call(tt_Task *p) { return tt_task_finished(&(*p)->task)
 
 static bool tt_task_cancelled_call(tt_Task *p) { return (*p)->task.state == TT_TASK_CANCELLED; }
 
+static bool tt_task_settled(tt_Task *p, int line) {
+    tt_task *task = &(*p)->task;
+    if (!tt_task_finished(task)) tt_raise(TT_EXCEPTION, "Result is not set.", line);
+    else if (task->state == TT_TASK_CANCELLED) tt_raise(TT_CANCELLED_ERROR, "", line);
+    return !tt_unwinding;
+}
+
+static bool tt_task_ended(tt_Task *p, int line) {
+    if (!tt_task_settled(p, line)) return false;
+    tt_task_raise(&(*p)->task);
+    return !tt_unwinding;
+}
+
 static tt_Asleep tt_sleep_new(double seconds) {
     tt_Asleep s;
     tt_sleep_start(&s, seconds);

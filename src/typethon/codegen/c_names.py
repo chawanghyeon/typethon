@@ -35,17 +35,20 @@ NAMED: dict[type, str] = {ClassT: "C_", DynT: "V_", EnumT: "E_", NamedT: "N_"}
 COMPOSED: dict[type, str] = {TupleT: "T", UnionT: "U", FnT: "F", BoxFnT: "H"}
 
 
+def part_name(t: Type) -> str:
+    return f"Task_{mangle(t.result)}" if isinstance(t, TaskT) else mangle(t)
+
+
 def mangle(t: Type) -> str:
     if isinstance(t, ListT | SetT | OptT):
-        inner = components(t)[0]
-        return PREFIXES[type(t)] + (f"Task_{mangle(inner.result)}" if isinstance(inner, TaskT) else mangle(inner))
+        return PREFIXES[type(t)] + part_name(components(t)[0])
     if isinstance(t, DictT):
-        return f"D_{mangle(t.key)}_{mangle(t.value)}"
+        return f"D_{part_name(t.key)}_{part_name(t.value)}"
     if isinstance(t, ClassT | DynT | EnumT | NamedT):
         return NAMED[type(t)] + c_name(t.name)
     if isinstance(t, TupleT | UnionT | FnT | BoxFnT):
         parts = [*t.params, t.ret] if isinstance(t, FnT) else components(t) if isinstance(t, BoxFnT) else embedded(t)
-        return COMPOSED[type(t)] + "".join(f"{len(m)}{m}" for m in map(mangle, parts))
+        return COMPOSED[type(t)] + "".join(f"{len(m)}{m}" for m in map(part_name, parts))
     if isinstance(t, IterT | ClosureT):
         prefix = "Y" if isinstance(t, AsyncIterT) else "G" if isinstance(t, IterT) else "C"
         return prefix + c_function(t.func)[2:]

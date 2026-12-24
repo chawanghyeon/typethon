@@ -639,8 +639,8 @@ def attributes_of(node: ast.ClassDef) -> list[tuple[int, ast.stmt, str, Constant
 
 
 METHOD_DECORATORS = ("staticmethod", "classmethod", "property")
-CANCELLED_EXIT = "__aexit_cancelled__"
-CONTEXT_METHODS = ("__enter__", "__aenter__", *EXITS, CANCELLED_EXIT)
+CANCELLED_EXIT, RAISED_EXIT = "__aexit_cancelled__", "__aexit_raised__"
+CONTEXT_METHODS = ("__enter__", "__aenter__", *EXITS, CANCELLED_EXIT, RAISED_EXIT)
 MATCHED = "__match_args__"
 KNOWN_METHODS = (*CONTEXT_METHODS, "__post_init__", "__aiter__", "__anext__", MATCHED)
 

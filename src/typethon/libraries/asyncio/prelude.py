@@ -1,9 +1,10 @@
 import re
 
 from typethon.middle.natives import native_table
-from typethon.middle.types import BOOL, FLOAT, INT, NONE, CoroT, Prim, Type
+from typethon.middle.types import BOOL, EXCEPTION, FLOAT, INT, NONE, CoroT, Prim, Type
 
 SYNC = "aio/sync.h"
+GROUPS = "aio/groups.h"
 SYNC_HANDLE = Prim("sync")
 SYNC_NODE = Prim("syncnode")
 PREFIX = "Asyncio"
@@ -31,7 +32,17 @@ SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {
     "limit_forever": ((H,), NONE),
     "limit_end": ((H,), BOOL),
 }
-NATIVES = native_table(SIGNATURES, (SYNC,))
+GROUPED: dict[str, tuple[tuple[Type, ...], Type]] = {
+    "taskgroup_new": ((), H),
+    "taskgroup_enter": ((H,), NONE),
+    "taskgroup_exit": ((H,), NONE),
+    "taskgroup_abort": ((H,), BOOL),
+    "taskgroup_leave": ((H,), NONE),
+    "taskgroup_count": ((H,), INT),
+    "taskgroup_errors": ((H,), INT),
+    "taskgroup_error": ((H,), EXCEPTION),
+}
+NATIVES = {**native_table(SIGNATURES, (SYNC,)), **native_table(GROUPED, (GROUPS,))}
 PUSH, POP = "sync_push", "sync_pop"
 NAMES = (
     "AsyncioT",
@@ -43,6 +54,7 @@ NAMES = (
     "AsyncioCondition",
     "AsyncioQueue",
     "AsyncioTimeout",
+    "AsyncioTaskGroup",
 )
 IMPORTS = "from typing import Generic, TypeVar\nfrom typethon import own\n"
 FOREVER = 9223372036854775807
@@ -316,6 +328,63 @@ class AsyncioTimeout:
     async def __aexit_cancelled__(self) -> None:
         if ttw__native_limit_end(self.h):
             raise TimeoutError()
+
+
+class AsyncioTaskGroup:
+    def __init__(self) -> None:
+        self.h: ttw__sync_handle = ttw__native_taskgroup_new()
+
+    def create_task(self) -> None:
+        pass
+
+    async def settle(self) -> bool:
+        ttw__native_taskgroup_exit(self.h)
+        cancelled = False
+        while ttw__native_taskgroup_count(self.h) > 0:
+            node = ttw__native_sync_waiter(self.h, 0)
+            try:
+                try:
+                    await ttw__native_sync_wait(node)
+                finally:
+                    ttw__native_sync_remove(node)
+            except CancelledError:
+                if ttw__native_taskgroup_abort(self.h):
+                    cancelled = True
+        ttw__native_taskgroup_leave(self.h)
+        return cancelled
+
+    def fail(self, last: Exception | None = None) -> None:
+        found: list[Exception] = []
+        while ttw__native_taskgroup_errors(self.h) > 0:
+            found.append(ttw__native_taskgroup_error(self.h))
+        if last is not None:
+            found.append(last)
+        if len(found) > 0:
+            raise ExceptionGroup("unhandled errors in a TaskGroup", found) from None
+
+    async def __aenter__(self) -> "AsyncioTaskGroup":
+        ttw__native_taskgroup_enter(self.h)
+        return self
+
+    async def __aexit__(self, kind: object, error: object, trace: object) -> None:
+        if kind is not None:
+            ttw__native_taskgroup_abort(self.h)
+        cancelled = await self.settle()
+        if kind is not None:
+            return
+        self.fail()
+        if cancelled:
+            raise CancelledError()
+
+    async def __aexit_cancelled__(self) -> None:
+        ttw__native_taskgroup_abort(self.h)
+        await self.settle()
+        self.fail()
+
+    async def __aexit_raised__(self, error: Exception) -> None:
+        ttw__native_taskgroup_abort(self.h)
+        await self.settle()
+        self.fail(error)
 """
 
 NEEDS = {

@@ -3,8 +3,9 @@ from dataclasses import replace
 
 from typethon.codegen.c_names import ctype, mangle
 from typethon.codegen.values import drop, zero
+from typethon.middle.library import CText, DerivedCall
 from typethon.middle.program import Intrinsic
-from typethon.middle.types import NONE, CoroT, ListT, TupleT, Type, is_copy
+from typethon.middle.types import NONE, TASK_ERROR, TASK_RESULT, CoroT, ListT, TupleT, Type, immutable, is_copy
 from typethon.mir.body import Await, Body
 
 DONE = -1
@@ -179,10 +180,15 @@ def result_of(handle: str, t: Type) -> str:
     return f"*({ctype(t)} *){handle}->result"
 
 
+def shared_result(handle: str, t: Type) -> str:
+    held = f"({ctype(t)} *){handle}->result"
+    return f"*{held}" if is_copy(t) else f"tt_copy_{mangle(t)}({held})"
+
+
 def taken_join(dest: str, joined: str, result: Type, unwind: int | None) -> list[str]:
     job = f"{joined}.job"
-    if is_copy(result):
-        return [f"{dest} = {result_of(job, result)};"]
+    if immutable(result):
+        return [f"{dest} = {shared_result(job, result)};"]
     return [f"if (!tt_job_claim({job})) goto bb{unwind};", f"{dest} = {result_of(job, result)};"]
 
 
@@ -230,3 +236,29 @@ ASYNC_INTRINSICS: dict[Intrinsic, str | Callable[[list[Type], list[str], int], s
     Intrinsic.ANEXT: "tt_anext_{m}({0})",
     Intrinsic.ACLOSE: "tt_aclose_{m}({0})",
 }
+
+
+def task_result(call: DerivedCall) -> CText:
+    t, name = call.result, f"tt_task_result_{mangle(call.result)}"
+    if t == NONE:
+        return CText(f"(void)tt_task_ended({call.args[0]}, {call.line})")
+    handle, lacking = "(*t)", f"return {zero(t)};"
+    claim = "" if immutable(t) else f"if (!tt_job_claim({handle})) {lacking} "
+    read = shared_result(handle, t) if immutable(t) else result_of(handle, t)
+    made = (
+        f"static {ctype(t)} {name}(tt_Task *t, int line) "
+        f"{{ if (!tt_task_ended(t, line)) {lacking} {claim}return {read}; }}"
+    )
+    return CText(f"{name}({call.args[0]}, {call.line})", (made,))
+
+
+def task_error(call: DerivedCall) -> CText:
+    ct, m = ctype(call.result), mangle(call.result)
+    made = (
+        f"static {ct} tt_task_exception(tt_Task *t, int line) {{ if (!tt_task_settled(t, line) || !(*t)->task.failed) "
+        f"return ({ct}){{0}}; return tt_some_{m}(tt_copy_exception(&(*t)->task.error)); }}"
+    )
+    return CText(f"tt_task_exception({call.args[0]}, {call.line})", (made,))
+
+
+TASK_CALLS: dict[str, Callable[[DerivedCall], CText]] = {TASK_RESULT: task_result, TASK_ERROR: task_error}

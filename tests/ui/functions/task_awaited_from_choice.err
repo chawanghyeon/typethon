@@ -1,0 +1,8 @@
+error[invalid-async]: `await` takes a call of a coroutine function or a task
+  --> task_awaited_from_choice.py:12:18
+   |
+12 |     print(await (a if a.done() else b))
+   |                  ^^^^^^^^^^^^^^^^^^^^
+   = help: keep the task in a variable first, and await the variable
+
+1 error

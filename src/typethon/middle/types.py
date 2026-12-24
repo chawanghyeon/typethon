@@ -283,6 +283,7 @@ EXIT_CODE = OptT(UnionT((INT, STR)))
 FILE = Prim("file")
 BFILE = Prim("bfile")
 CATCH_ALL = "$any"
+TASK_RESULT, TASK_ERROR = "$task_result", "$task_error"
 BASE_GROUP = "BaseExceptionGroup"
 GROUPS = ("ExceptionGroup", BASE_GROUP)
 GROUP_OPEN, GROUP_TAKE, GROUP_KEEP, GROUP_CLOSE = "$group_open", "$group_take", "$group_keep", "$group_close"

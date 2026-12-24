@@ -757,7 +757,12 @@ for each destination, and a field without a default that is not required is `T |
 - Standard input is read as a stream with `reader = asyncio.StreamReader()` and
   `await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)`. A file in its place raises
   `ValueError`, as in CPython. `connect_write_pipe` is refused: write to `sys.stdout` and flush it.
-- Refused: `to_thread` and `run_in_executor`, `TaskGroup`, `wait`, `shield`, `as_completed`, `timeout_at`,
+- A task is kept in a field, a list or a dict, and `await job.run` or `await self.tasks[i]` waits for it. `t.result()` and
+  `t.exception()` read a task that has ended, and raise an `Exception` before that. A result that can change, such as a list,
+  is given once.
+- `async with asyncio.TaskGroup() as tg:` waits for the tasks of `tg.create_task(f(x))`, which takes no `name=` or
+  `context=`. A function that takes the group writes `tg: own[asyncio.TaskGroup]`.
+- Refused: `to_thread` and `run_in_executor`, `wait`, `shield`, `as_completed`, `timeout_at`,
   `PriorityQueue`, and `gather(return_exceptions=True)`. Write a `try` inside each task for the last one.
 
 ### re

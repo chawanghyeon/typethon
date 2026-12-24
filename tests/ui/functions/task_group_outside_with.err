@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `asyncio.TaskGroup()` stands only in `async with asyncio.TaskGroup() as tg:`, which waits for its tasks
+ --> task_group_outside_with.py:9:13
+  |
+9 |     group = asyncio.TaskGroup()
+  |             ^^^^^^^^^^^^^^^^^^^
+  = help: write `async with asyncio.TaskGroup() as tg:` around the calls of `tg.create_task`
+
+1 error

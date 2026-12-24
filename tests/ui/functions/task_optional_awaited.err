@@ -1,0 +1,15 @@
+error[invalid-async]: cannot await asyncio.Task[int] | None
+  --> task_optional_awaited.py:15:22
+   |
+15 |         return await self.run
+   |                      ^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[invalid-async]: cannot await int
+  --> task_optional_awaited.py:18:22
+   |
+18 |         return await self.count
+   |                      ^^^^^^^^^^
+   = help: a coroutine's frame lives where it is first polled, so a coroutine is only awaited, or passed to `asyncio.create_task`, `asyncio.gather` or `asyncio.wait_for`
+
+2 errors

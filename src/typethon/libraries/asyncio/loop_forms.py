@@ -42,6 +42,7 @@ class LoopForms(Transformer):
         self.errors = errors
         self.used: set[str] = set()
         self.added: list[ast.stmt] = []
+        self.entered: set[ast.expr] = set()
         self.count = 0
         self.active = imports_module(tree, MODULE)
         self.takes_input = imports_module(tree, "sys")

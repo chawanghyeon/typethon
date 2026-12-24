@@ -19,7 +19,7 @@ from typethon.syntax.new_nodes import assigning, called_method, loaded, store_na
 from typethon.syntax.scopes import ScopeMap, bound_names
 from typethon.syntax.statements import replaced_in, yielding
 from typethon.syntax.walk import Transformer, children, copied, own_nodes, walk
-from typethon.validate.class_shape import CANCELLED_EXIT, is_async_context_manager, is_context_manager
+from typethon.validate.class_shape import CANCELLED_EXIT, RAISED_EXIT, is_async_context_manager, is_context_manager
 from typethon.validate.function_rules import declare_global, declared_global
 from typethon.validate.generator_types import yields
 from typethon.validate.module import Module
@@ -43,6 +43,7 @@ ASYNC_MANAGERS = (
 class ClassManager:
     alias: bool
     cancels: bool = False
+    raises: bool = False
 
 
 @dataclass(frozen=True)
@@ -180,8 +181,8 @@ def collect_class(cls: ast.ClassDef, managers: Managers) -> None:
                 Code.INVALID_CLASS_DEFINITION,
                 f"`{cls.name}` defines `{ENTERS[asynchronous]}` or `{EXITS[asynchronous]}` without the other",
             )
-        cancels = asynchronous and CANCELLED_EXIT in methods
-        managers.classes[asynchronous][cls.name] = ClassManager(lower_enter(enter, cls.name), cancels)
+        cancels, raises = (asynchronous and name in methods for name in (CANCELLED_EXIT, RAISED_EXIT))
+        managers.classes[asynchronous][cls.name] = ClassManager(lower_enter(enter, cls.name), cancels, raises)
         lower_exit(leave)
 
 
@@ -493,6 +494,20 @@ class WithRewriter(Transformer):
         self.scopes.add(guarded)
         return [*setup, guarded]
 
+    def early_exits(self, node: ast.stmt, held: str, manager: ClassManager) -> list[ast.ExceptHandler]:
+        found: list[ast.ExceptHandler] = []
+        if manager.cancels:
+            stop = self.statement(node, self.method_call(node, held, CANCELLED_EXIT, [], True))
+            caught = ast.ExceptHandler(loaded("CancelledError", node), None, [stop, self.reraise(node)])
+            found.append(placed(caught, node))
+        if manager.raises:
+            error = f"$e{self.fresh()}"
+            call = called_method(loaded(held, node), RAISED_EXIT, [loaded(error, node)], node)
+            stop = self.statement(node, placed(ast.Await(call), node))
+            caught = ast.ExceptHandler(loaded("Exception", node), error, [stop, self.reraise(node)])
+            found.append(placed(caught, node))
+        return found
+
     def class_scope(
         self,
         node: ast.stmt,
@@ -518,13 +533,8 @@ class WithRewriter(Transformer):
         def leave(failed: bool) -> ast.stmt:
             return self.statement(node, self.method_call(node, held, EXITS[asynchronous], [failed], asynchronous))
 
-        handlers = [self.caught(node, [leave(True), self.reraise(node)])]
-        if manager.cancels:
-            stop = self.statement(node, self.method_call(node, held, CANCELLED_EXIT, [], True))
-            cancelled = placed(
-                ast.ExceptHandler(loaded("CancelledError", node), None, [stop, self.reraise(node)]), node
-            )
-            handlers.insert(0, cancelled)
+        failed = self.caught(node, [leave(True), self.reraise(node)])
+        handlers = [*self.early_exits(node, held, manager), failed]
         return self.scope(node, [assigning(held, call, node), entered], body, handlers, leave(False))
 
     def closed_source(self, call: ast.Call) -> ast.expr:

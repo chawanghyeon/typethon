@@ -5,6 +5,7 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.library import Refusal, Site
 from typethon.middle.types import FLOAT, INT, NONE, SLEEP, CoroT, ListT, Mode, TaskT, Type, show
 from typethon.syntax.calls import starred
+from typethon.syntax.expressions import is_place
 from typethon.typeck.arguments import no_keywords
 
 STARTS = "`asyncio.create_task`, `asyncio.gather` or `asyncio.wait_for`"
@@ -27,10 +28,6 @@ REFUSED = {
     "asyncio.shield": Refusal(
         "awaiting a task here always cancels it with the task that waits",
         "wait on an `asyncio.Event` that the task sets at its end, and read its result with `await` after that",
-    ),
-    "asyncio.TaskGroup": Refusal(
-        "a group of tasks is not built yet",
-        "start the tasks with `asyncio.create_task` and `await` each, or `await asyncio.gather(...)`",
     ),
 }
 
@@ -101,12 +98,12 @@ def wait_for(site: Site, e: ast.Call, expected: Type | None) -> Type:
     given = site.arguments.get(e, e.args)
     site.arity(e, given, 2, "`asyncio.wait_for`")
     coro, limit = given
-    if not isinstance(coro, ast.Call | ast.Name):
+    if not isinstance(coro, ast.Call) and not is_place(coro):
         raise error_at(
             coro,
             Code.INVALID_ASYNC,
-            "`asyncio.wait_for` takes a call of a coroutine function or the variable of a task",
-            help_only("assign the task to a variable first"),
+            "`asyncio.wait_for` takes a call of a coroutine function or a task",
+            help_only("keep the task in a variable first, and pass the variable"),
         )
     result = site.waited(coro)
     seconds = site.typed_argument(limit, None, Mode.READ, 1, "`asyncio.wait_for`")

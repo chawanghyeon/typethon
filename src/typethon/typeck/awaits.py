@@ -5,13 +5,32 @@ from dataclasses import replace
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
 from typethon.middle.contracts import contract_fix
-from typethon.middle.program import Func, Intrinsic, Param, shown_name
-from typethon.middle.types import BOOL, NONE, AsyncIterT, CoroT, Kind, ListT, Mode, TaskT, TupleT, Type, is_copy, show
+from typethon.middle.program import DerivedFn, Func, Intrinsic, Param, shown_name
+from typethon.middle.types import (
+    BOOL,
+    EXCEPTION,
+    NONE,
+    TASK_ERROR,
+    TASK_RESULT,
+    AsyncIterT,
+    CoroT,
+    Kind,
+    ListT,
+    Mode,
+    OptT,
+    TaskT,
+    TupleT,
+    Type,
+    is_copy,
+    show,
+)
 from typethon.syntax.astutil import source_text
+from typethon.syntax.expressions import is_place
 from typethon.syntax.flow import cleans_up
 from typethon.typeck.arguments import no_keywords, typed_argument, typed_arguments
 from typethon.typeck.method_calls import changed_in_place, receive
 from typethon.typeck.never_returns import target_function
+from typethon.typeck.none_asserts import held_help
 from typethon.typeck.places import named_variable
 from typethon.typeck.state import FnCtxt
 
@@ -19,6 +38,8 @@ TASK_METHODS = {
     "cancel": Intrinsic.TASK_CANCEL,
     "done": Intrinsic.TASK_DONE,
     "cancelled": Intrinsic.TASK_CANCELLED,
+    "result": DerivedFn(TASK_RESULT),
+    "exception": DerivedFn(TASK_ERROR),
 }
 FRAME = "a coroutine's frame lives where it is first polled, so a coroutine is only awaited, or passed to"
 
@@ -97,18 +118,19 @@ def lent_apart(cx: FnCtxt, call: ast.expr) -> None:
 
 
 def awaitable(cx: FnCtxt, operand: ast.expr) -> CoroT | TaskT:
-    if isinstance(operand, ast.Name):
-        t = cx.enter.expr(cx, operand, None, Mode.READ)
-    elif isinstance(operand, ast.Call):
-        t = cx.enter.expr(cx, operand, None, Mode.OWN)
-    else:
+    stored = is_place(operand)
+    if not stored and not isinstance(operand, ast.Call):
         raise error_at(
             operand,
             Code.INVALID_ASYNC,
-            "`await` takes a call of a coroutine function or a task variable",
+            "`await` takes a call of a coroutine function or a task",
+            help_only("keep the task in a variable first, and await the variable"),
         )
-    if not isinstance(t, CoroT | TaskT) or (isinstance(operand, ast.Name) and not isinstance(t, TaskT)):
-        raise error_at(operand, Code.INVALID_ASYNC, f"cannot await {show(t)}", frame_rule(cx))
+    t = cx.enter.expr(cx, operand, None, Mode.READ if stored else Mode.OWN)
+    if not isinstance(t, CoroT | TaskT) or (stored and not isinstance(t, TaskT)):
+        maybe = isinstance(t, OptT) and isinstance(t.inner, TaskT)
+        fix = held_help(cx, operand, t) if maybe else frame_rule(cx)
+        raise error_at(operand, Code.INVALID_ASYNC, f"cannot await {show(t)}", fix)
     return t
 
 
@@ -178,7 +200,7 @@ def task_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute, t: TaskT) -> Type:
     typed_arguments(cx, e, [], f"`{f.attr}`")
     receive(cx, f.value, t, Mode.READ)
     cx.calls[e] = TASK_METHODS[f.attr]
-    return BOOL
+    return {"result": t.result, "exception": OptT(EXCEPTION)}.get(f.attr, BOOL)
 
 
 def async_iter_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute, t: AsyncIterT) -> Type:

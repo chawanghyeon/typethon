@@ -33,6 +33,7 @@ RENAMED = {
     "QueueEmpty": "AsyncioQueueEmpty",
     "QueueFull": "AsyncioQueueFull",
     "timeout": "AsyncioTimeout",
+    "TaskGroup": "AsyncioTaskGroup",
     **STREAM_NAMES,
     "AbstractEventLoop": LOOP,
 }
@@ -44,6 +45,9 @@ PLAIN = {name: made for name, made in RENAMED.items() if name != "BoundedSemapho
 SHOWN = {**PLAIN, "subprocess.Process": PROCESS}
 TIMEOUT = "`asyncio.timeout` is used as `async with asyncio.timeout(seconds):`"
 TIMEOUT_FIX = help_only("write `async with asyncio.timeout(seconds):` around the awaits")
+GROUP = RENAMED["TaskGroup"]
+GROUPED = "`asyncio.TaskGroup()` stands only in `async with asyncio.TaskGroup() as tg:`, which waits for its tasks"
+GROUP_FIX = help_only("write `async with asyncio.TaskGroup() as tg:` around the calls of `tg.create_task`")
 NAME_FIX = help_only("choose another name")
 
 
@@ -76,6 +80,17 @@ class Rewriter(StreamForms):
         else:
             args = [called("float", [delay], delay)]
         return called(TIMER, args, node)
+
+    def visit_AsyncWith(self, node: ast.AsyncWith) -> ast.stmt:
+        self.entered |= {item.context_expr for item in node.items}
+        return super().visit_AsyncWith(node)
+
+    def asyncio_TaskGroup(self, node: ast.Call, f: ast.Attribute) -> ast.expr:
+        self.used.add(GROUP)
+        if node not in self.entered or node.args or node.keywords:
+            self.refuse(node, GROUPED, GROUP_FIX)
+            return node
+        return called(GROUP, [], node)
 
     def asyncio_BoundedSemaphore(self, node: ast.Call, f: ast.Attribute) -> ast.expr:
         self.used.add(BOUNDED)

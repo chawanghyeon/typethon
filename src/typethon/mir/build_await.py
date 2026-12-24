@@ -7,6 +7,7 @@ from typethon.middle.types import NONE, SLEEP, CoroT, TaskT
 from typethon.mir.body import Await, Operand, Place, RefKind
 from typethon.mir.build_places import into, operand_of, temp_place, value_of
 from typethon.mir.build_state import BodyBuilder, moved
+from typethon.syntax.expressions import is_place
 
 
 def into_Await(b: BodyBuilder, e: ast.Await, dest: Place) -> None:
@@ -43,7 +44,7 @@ def future_place(b: BodyBuilder, e: ast.expr) -> Place:
 
 
 def borrowed_task(b: BodyBuilder, e: ast.expr, t: TaskT) -> Operand:
-    if isinstance(e, ast.Name):
+    if is_place(e):
         return operand_of(b, e)
     return b.ref_to(temp_place(b, e), t, RefKind.SHARED, None, span_of(e))
 

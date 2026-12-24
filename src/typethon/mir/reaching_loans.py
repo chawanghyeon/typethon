@@ -23,6 +23,7 @@ from typethon.mir.lending import Roots
 from typethon.mir.loans import Loan
 
 Kept = frozenset[tuple[int, Local]]
+COUNTED_FUTURES = (Intrinsic.JOIN_OF, Intrinsic.GATHER_LIST)
 
 
 @dataclass
@@ -74,6 +75,8 @@ class ReachingLoans:
 
     def kept(self, node: Statement | Terminator) -> tuple[Operand, ...]:
         operands = node_operands(node)
+        if isinstance(node, Call) and node.callee in COUNTED_FUTURES:
+            return ()
         if isinstance(node, Call) and node.callee is Intrinsic.SORTED_BY:
             return operands[1:2]
         roots = self.roots.get(node.callee.name) if isinstance(node, Call) and isinstance(node.callee, FnDef) else None
