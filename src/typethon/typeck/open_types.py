@@ -1,5 +1,6 @@
 import ast
 from collections.abc import Iterable
+from dataclasses import replace
 from typing import NoReturn
 
 from typethon.diagnostics.codes import Code
@@ -7,7 +8,10 @@ from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only, 
 from typethon.middle.contracts import nameable, type_fix
 from typethon.middle.program import INIT, Var
 from typethon.middle.types import (
+    FLOAT,
+    INT,
     JSON_VALUE,
+    JSONV,
     NONE,
     ClassT,
     DictT,
@@ -16,9 +20,13 @@ from typethon.middle.types import (
     OptT,
     SetT,
     Type,
+    UnionT,
     dict_type,
+    json_shaped,
+    plain,
     show,
     stored,
+    union_of,
 )
 from typethon.syntax.astutil import source_text, stands_for
 from typethon.syntax.calls import empty_table
@@ -31,6 +39,7 @@ from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import check_name
 from typethon.validate.class_shape import constant
 
+UNPLACED = ast.Pass(lineno=0, col_offset=0, end_lineno=0, end_col_offset=0)
 PARTIALS: dict[type[ast.expr], tuple[type, str, str]] = {
     ast.List: (ListT, "append to it", "list[int] = []"),
     ast.Dict: (DictT, "set a key", "dict[str, int] = {}"),
@@ -98,7 +107,8 @@ def unfilled(cx: FnCtxt) -> None:
 def none_type(cx: FnCtxt, target: ast.Name) -> Type | None:
     name = cx.bindings.key(target)
     found = dict.fromkeys(cx.given_values.get(name, []))
-    t = next(iter(found), None) if len(found) == 1 else None
+    known = [t for t in found if t is not None]
+    t = holder(cx, known) if len(known) == len(found) else None
     return t if t is not None and nameable(t) and name not in cx.module.shared.values() else None
 
 
@@ -126,6 +136,39 @@ def uninferred(cx: FnCtxt, target: ast.Name, literal: ast.expr) -> CompileError:
     return error_at(target, Code.MISSING_ANNOTATION, message, table_fix(cx, target))
 
 
+def alternatives(t: Type) -> list[Type]:
+    if isinstance(t, OptT):
+        return [*alternatives(t.inner), NONE]
+    return [*t.declared()] if isinstance(t, UnionT) else [plain(t)]
+
+
+def holder(cx: FnCtxt, held: Iterable[Type]) -> Type | None:
+    found = dict.fromkeys(part for t in held for part in alternatives(t))
+    members = [t for t in found if t != NONE]
+    if JSONV in members:
+        members = [t for t in members if t == JSONV] if all(json_shaped(t, ()) for t in members) else []
+    bases = {name: c.base for name, c in cx.classes.items() if c.base is not None}
+    if not members or not all(map(nameable, members)) or {INT, FLOAT} <= {*members}:
+        return None
+    try:
+        joined = members[0] if len(members) == 1 else union_of(members, UNPLACED, bases)
+    except CompileError:
+        return None
+    return OptT(joined) if NONE in found else joined
+
+
+def table_holder(cx: FnCtxt, found: Iterable[Type]) -> Type | None:
+    tables = list(found)
+    kinds = {type(t) for t in tables}
+    if kinds == {ListT} or kinds == {SetT}:
+        item = holder(cx, [t.elem for t in tables if isinstance(t, ListT | SetT)])
+        return None if item is None else replace(tables[0], elem=item)
+    if kinds != {DictT}:
+        return None
+    keys, values = (holder(cx, [getattr(t, part) for t in tables]) for part in ("key", "value"))
+    return None if keys is None or values is None else DictT(keys, values)
+
+
 def several(cx: FnCtxt, held: Iterable[Type], how: str) -> Fix:
     shown = sorted(f"`{cx.errors.show(show(t))}`" for t in held)
     many = "both" if len(shown) == 2 else "all of them"
@@ -136,9 +179,10 @@ def table_fix(cx: FnCtxt, target: ast.Name) -> Fix | None:
     found = dict.fromkeys(cx.tables.get(cx.bindings.key(target), []))
     if not found or not takes_type(cx, target):
         return None
-    if len(found) > 1:
+    t = table_holder(cx, found)
+    if t is None:
         return several(cx, found, "it is given")
-    text = cx.errors.show(show(*found))
+    text = cx.errors.show(show(t))
     return type_fix(cx.errors, written_after(target, f": {text}"), "the type of what it holds")
 
 

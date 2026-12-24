@@ -29,7 +29,7 @@ from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import children, walk
 from typethon.typeck.lineage import PENDING, common_base, lineage, pending, unresolved, written_class
 from typethon.typeck.never_returns import returning
-from typethon.typeck.open_types import several
+from typethon.typeck.open_types import holder, several, table_holder
 from typethon.typeck.param_evidence import literal_type, type_from_operations
 from typethon.typeck.param_uses import note_passed, type_from_uses, written_by_hand
 from typethon.typeck.state import FnCtxt
@@ -204,11 +204,17 @@ def held_types(cx: FnCtxt, passed: list[Type]) -> list[Type]:
     return held if base is None else [base]
 
 
+def joined_types(cx: FnCtxt, passed: list[Type], stored: bool = False) -> list[Type]:
+    held = held_types(cx, passed)
+    together = (holder(cx, held) or (table_holder(cx, held) if stored else None)) if len(held) > 1 else None
+    return held if together is None else [together]
+
+
 def field_fix(cx: FnCtxt, owner: Class, name: str, first: Untyped) -> Fix:
     t = owner.fields[name]
     if t == PENDING:
         passed = cx.passed_types.get(span_of(first.at), [])
-        held = held_types(cx, passed)
+        held = joined_types(cx, passed, stored=True)
         if len(held) != 1:
             return several(cx, held, "it is given") if held else help_only(type_advice(f"self.{name}", NONE in passed))
         t = OptT(held[0]) if NONE in passed and not isinstance(held[0], OptT) else held[0]
@@ -262,7 +268,7 @@ def param_fix(cx: FnCtxt, func: Func, arg: ast.arg) -> Fix:
         return type_fix(cx.errors, param_edit(func, arg, text), "the class it compares with")
     passed = [*cx.passed_types.get(span_of(arg), []), *default_types(cx, func, arg.arg)]
     passed += [] if held_types(cx, passed) else overriding_types(cx, func, arg)
-    held = held_types(cx, passed)
+    held = joined_types(cx, passed)
     if len(held) > 1:
         return several(cx, held, "its calls pass")
     t = held[0] if held else type_from_uses(cx, func, arg.arg)

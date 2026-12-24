@@ -40,12 +40,12 @@ class Unfilled:
 
 class Mixed:
     def __init__(self) -> None:
-        self.value = None
+        self.value: int | str | None = None
 
-    def number(self):
+    def number(self: inout[Self]) -> None:
         self.value = 1
 
-    def text(self):
+    def text(self: inout[Self]) -> None:
         self.value = "one"
 
 

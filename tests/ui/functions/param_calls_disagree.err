@@ -3,6 +3,6 @@ error[missing-annotation]: parameter `x` needs a type annotation
   |
 1 | def double(x):
   |            ^
-  = help: its calls pass `int` and `str`; write the type that takes both
+  = help: write the type its calls pass: `: int | str` (safe fix)
 
 1 error

@@ -3,6 +3,6 @@ error[missing-annotation]: cannot infer the type of `items`; set a key or annota
   |
 1 | items = {}
   | ^^^^^
-  = help: it is given `dict[str, int]` and `dict[str, str]`; write the type that takes both
+  = help: write the type of what it holds: `: dict[str, int | str]` (safe fix)
 
 1 error

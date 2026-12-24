@@ -45,6 +45,6 @@ error[missing-annotation]: field `self.value` needs a type annotation
    |
 41 |         self.value = None
    |         ^^^^^^^^^^
-   = help: it is given `int` and `str`; write the type that takes both
+   = help: write the type it holds: `: int | str | None` (safe fix)
 
 7 errors

@@ -1,0 +1,20 @@
+items: dict[str, int | str] = {}
+
+
+def first() -> None:
+    global items
+    items["a"] = 1
+
+
+def second() -> None:
+    global items
+    items["b"] = "two"
+
+
+def main() -> None:
+    first()
+    second()
+
+
+if __name__ == "__main__":
+    main()

@@ -10,7 +10,7 @@ error[missing-annotation]: `MIXED` starts as None, so its type must say what els
   |
 2 | MIXED = None
   | ^^^^^
-  = help: write the type of that value before `| None`, as `current: int | None = None`
+  = help: write the type of what it holds: `: int | str | None` (safe fix)
 
 error[missing-annotation]: `NEVER` starts as None, so its type must say what else it holds
  --> none_without_type.py:3:1
