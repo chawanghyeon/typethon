@@ -28,7 +28,7 @@ PANIC = {0: 0, 1: 101}
 RUN_SETTINGS = ("PYTHONHASHSEED", "TZ", "LANG", "LC_ALL", "LC_CTYPE", "COLUMNS")
 RELEASED = driver.executable_flags(sanitize=False, count_allocs=False)
 SANITIZED = [*driver.executable_flags(sanitize=True, count_allocs=True), "-O0"]
-UNBUILT: dict[Path, str] = {}
+UNBUILT: dict[Path, tuple[str, str]] = {}
 GUARD = '\n\nif __name__ == "__main__":\n    main()\n'
 
 
@@ -220,13 +220,13 @@ def build_extension(source: str, workdir: Path, name: str = "mod", origin: Origi
     c_path, stub_path, _ = driver.extension_paths(out)
     c_path.write_text(code)
     stub_path.write_text(stub)
-    UNBUILT[out] = code
+    UNBUILT[out] = code, source
     return out
 
 
 def build_waiting(folder: Path) -> None:
     for out in [out for out in UNBUILT if out.is_relative_to(folder)]:
-        driver.compile_c(UNBUILT.pop(out), driver.extension_paths(out)[0], driver.extension_flags(), out)
+        driver.compile_c(UNBUILT.pop(out)[0], driver.extension_paths(out)[0], driver.extension_flags(), out)
 
 
 def run_importing(caller: str, path: Path) -> subprocess.CompletedProcess[str]:
@@ -238,9 +238,11 @@ def run_importing(caller: str, path: Path) -> subprocess.CompletedProcess[str]:
             [sys.executable, "-"], input=caller, env=env, check=False, capture_output=True, text=True, timeout=TIMEOUT
         )
 
-    waiting = sorted((out.name, reached(code)) for out, code in UNBUILT.items() if out.is_relative_to(path))
+    waiting = sorted((out.name, reached(code)) for out, (code, _) in UNBUILT.items() if out.is_relative_to(path))
     held = cache.digest(waiting, cache.digest_files((p for p in path.rglob("*") if p.suffix != ".c"), path))
-    around = cache.surroundings("".join([caller, *(p.read_text() for p in path.rglob("*.py")), *UNBUILT.values()]))
+    around = cache.surroundings(
+        "".join([caller, *(p.read_text() for p in path.rglob("*.py")), *(s for _, s in UNBUILT.values())])
+    )
     parts = (cache.host(), cache.toolchain(), driver.extension_flags(), caller, held, settings(), around)
     return cache.observed("module_run", parts, run)
 
