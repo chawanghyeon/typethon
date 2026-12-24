@@ -9,6 +9,7 @@ class Guard:
         self.name: str = name
 
     def __del__(self) -> None:
+        global ITEMS
         ITEMS.clear()
 
 

@@ -2,6 +2,7 @@ import ast
 from collections.abc import Callable
 
 from typethon.diagnostics.errors import WALKING
+from typethon.syntax.annotation_parts import last_name, unannotated
 from typethon.syntax.astutil import (
     access_path,
     assigned_target,
@@ -12,11 +13,12 @@ from typethon.syntax.astutil import (
     named,
     names_of,
 )
-from typethon.syntax.contracts import OWN, mode_of
+from typethon.syntax.contracts import OWN, mode_of, written_contract
 from typethon.syntax.walk import walk
 
 RECEIVERS = ("self", "cls")
 ALIAS = "alias"
+WITHOUT_FIELDS = ("list", "dict", "set", "frozenset", "bytes")
 
 
 def borrowed_parameter(arg: ast.arg) -> bool:
@@ -24,16 +26,21 @@ def borrowed_parameter(arg: ast.arg) -> bool:
     return ann is not None and arg.arg not in RECEIVERS and mode_of(ann) != OWN
 
 
-def walks_from(value: ast.expr, name: str) -> bool:
+def steps_of(arg: ast.arg) -> tuple[type[ast.expr], ...]:
+    held = None if arg.annotation is None else unannotated(written_contract(arg.annotation)[1])
+    name = last_name(held.value if isinstance(held, ast.Subscript) else held)
+    return (ast.Subscript,) if name in WITHOUT_FIELDS else (ast.Attribute, ast.Subscript)
+
+
+def walks_from(value: ast.expr, name: str, steps: tuple[type[ast.expr], ...]) -> bool:
     return any(
-        isinstance(n, ast.Attribute | ast.Subscript)
-        and isinstance(root := access_path(n)[0], ast.Name)
-        and root.id == name
+        isinstance(n, steps) and isinstance(root := access_path(n)[0], ast.Name) and root.id == name
         for n in walk(value)
     )
 
 
-def walking(func: ast.FunctionDef, name: str) -> bool:
+def walking(func: ast.FunctionDef, arg: ast.arg) -> bool:
+    name, steps = arg.arg, steps_of(arg)
     stores = [n for n in names_of(func.body, name) if not isinstance(n.ctx, ast.Load)]
     assigns = [s for s in walk(func) if isinstance(s, ast.Assign) and named(assigned_target(s), (name,))]
     shadowed = [a for a in walk(func) if isinstance(a, ast.arg) and a.arg == name]
@@ -41,13 +48,13 @@ def walking(func: ast.FunctionDef, name: str) -> bool:
         bool(stores)
         and len(assigns) == len(stores)
         and len(shadowed) == 1
-        and all(walks_from(s.value, name) for s in assigns)
+        and all(walks_from(s.value, name, steps) for s in assigns)
     )
 
 
 def walk_parameters(func: ast.FunctionDef, fresh: Callable[[], str]) -> None:
     args = [*func.args.args, *func.args.kwonlyargs]
-    for arg in [a for a in args if borrowed_parameter(a) and walking(func, a.arg)]:
+    for arg in [a for a in args if borrowed_parameter(a) and walking(func, a)]:
         local = f"{arg.arg}{WALKING}{fresh()}"
         for n in names_of(func.body, arg.arg):
             n.id = local

@@ -12,6 +12,7 @@ class Entry(BaseModel):
     @field_validator("name")
     @classmethod
     def note(cls, v: str) -> str:
+        global SEEN
         if len(SEEN) < 4:
             SEEN.append(v)
         return v

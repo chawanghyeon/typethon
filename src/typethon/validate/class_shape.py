@@ -654,10 +654,11 @@ def compare_own_class(cls: str, node: ast.FunctionDef) -> None:
     params = node.args.args
     if node.name != "__eq__" or len(params) != 2 or not named(params[1].annotation, ("object",)):
         return
-    first, param = node.body[0], params[1].arg
+    at = next((i for i, s in enumerate(node.body) if not isinstance(s, ast.Global)), 0)
+    first, param = node.body[at], params[1].arg
     guards = isinstance(first, ast.If) and isinstance(first.test, ast.UnaryOp) and isinstance(first.test.op, ast.Not)
-    if guards and len(node.body) > 1 and tests_class(first.test.operand, param, cls) and not first.orelse:
-        node.body.pop(0)
+    if guards and len(node.body) > at + 1 and tests_class(first.test.operand, param, cls) and not first.orelse:
+        node.body.pop(at)
     elif isinstance(first, ast.Return) and isinstance(first.value, ast.BoolOp) and isinstance(first.value.op, ast.And):
         if tests_class(first.value.values[0], param, cls):
             rest = first.value.values[1:]

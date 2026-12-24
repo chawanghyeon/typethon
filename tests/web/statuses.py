@@ -28,6 +28,7 @@ async def teapot() -> dict[str, str]:
 
 @app.put("/upsert/{key}")
 async def upsert(key: str, value: str, response: Response) -> dict[str, str]:
+    global registry
     if key not in registry:
         registry[key] = value
         response.status_code = status.HTTP_201_CREATED

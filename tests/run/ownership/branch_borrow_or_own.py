@@ -2,6 +2,7 @@ rows: dict[str, list[int]] = {"a": [1, 2]}
 
 
 def upsert(key: str, value: int) -> None:
+    global rows
     if key in rows:
         row = rows[key]
         row.append(value)

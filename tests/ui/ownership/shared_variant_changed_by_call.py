@@ -32,6 +32,7 @@ def logout() -> None:
 
 
 def forget() -> None:
+    global STATE
     STATE.user = None
 
 

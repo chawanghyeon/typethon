@@ -33,6 +33,8 @@ def not_found(item_id: int) -> HTTPException:
 
 @app.post("/items/", status_code=status.HTTP_201_CREATED)
 async def create_item(item: ItemIn) -> Item:
+    global counter
+    global db
     for existing in db.values():
         if existing.name == item.name:
             raise HTTPException(status_code=409, detail="Item exists")
@@ -59,6 +61,7 @@ async def read_item(item_id: int) -> Item:
 
 @app.put("/items/{item_id}")
 async def replace_item(item_id: int, item: ItemIn) -> Item:
+    global db
     if item_id not in db:
         raise not_found(item_id)
     db[item_id] = Item(id=item_id, name=item.name, price=item.price, tags=item.tags)
@@ -67,6 +70,7 @@ async def replace_item(item_id: int, item: ItemIn) -> Item:
 
 @app.patch("/items/{item_id}")
 async def patch_item(item_id: int, patch: ItemPatch) -> Item:
+    global db
     if item_id not in db:
         raise not_found(item_id)
     changes = patch.model_dump(exclude_unset=True)
@@ -78,6 +82,7 @@ async def patch_item(item_id: int, patch: ItemPatch) -> Item:
 
 @app.delete("/items/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_item(item_id: int) -> None:
+    global db
     if item_id not in db:
         raise not_found(item_id)
     del db[item_id]

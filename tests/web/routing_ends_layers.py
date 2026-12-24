@@ -11,10 +11,12 @@ log: list[str] = []
 
 
 def note(text: str) -> None:
+    global log
     log.append(text)
 
 
 def database(kind: str = "good") -> Iterator[str]:
+    global log
     yield kind
     log.append(f"close {kind}")
     if kind == "failed":
@@ -41,6 +43,7 @@ def save(db: Annotated[str, Depends(database)]) -> dict[str, str]:
 
 @app.get("/log")
 async def read_log() -> list[str]:
+    global log
     found = log.copy()
     log.clear()
     return found

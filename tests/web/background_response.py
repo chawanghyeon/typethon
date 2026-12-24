@@ -8,6 +8,7 @@ log: list[str] = []
 
 
 def record(kind: str, value: int = 0) -> None:
+    global log
     log.append(f"{kind}: {value}")
 
 

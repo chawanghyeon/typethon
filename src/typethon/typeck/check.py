@@ -134,9 +134,14 @@ def checked_program(cx: FnCtxt) -> Program:
 
 
 def calls_in(cx: FnCtxt, func: Func) -> list[ast.Call]:
-    nodes = list(walk(func.node))
-    made = [r[n].call for n in nodes if isinstance(n, ast.expr) for r in (cx.rewrites, cx.truths) if n in r]
-    return [*(n for n in nodes if isinstance(n, ast.Call)), *made]
+    found: dict[ast.AST, None] = {}
+    waiting: list[ast.AST] = [func.node]
+    while waiting:
+        fresh = [n for n in walk(waiting.pop()) if n not in found]
+        found |= dict.fromkeys(fresh)
+        nodes = [n for n in fresh if isinstance(n, ast.expr)]
+        waiting += [r[n].call for n in nodes for r in (cx.rewrites, cx.truths) if n in r]
+    return [n for n in found if isinstance(n, ast.Call)]
 
 
 def publish_values(cx: FnCtxt) -> None:

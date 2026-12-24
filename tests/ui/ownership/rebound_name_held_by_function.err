@@ -1,0 +1,15 @@
+error[invalid-assignment]: cannot assign list[str] to `names` of type set[str]
+ --> rebound_name_held_by_function.py:9:13
+  |
+9 |     names = sorted(names)
+  |             ^^^^^^^^^^^^^
+  = help: a variable keeps one type; give the new value a name of its own
+
+error[invalid-assignment]: cannot assign int to `size` of type str
+  --> rebound_name_held_by_function.py:17:16
+   |
+17 |         size = len(part)
+   |                ^^^^^^^^^
+   = help: a variable keeps one type; give the new value a name of its own
+
+2 errors

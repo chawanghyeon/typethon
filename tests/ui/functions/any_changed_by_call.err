@@ -1,18 +1,18 @@
 error[borrow-conflict]: `STATE.value` may hold another value here than when it was tested
-  --> any_changed_by_call.py:21:15
+  --> any_changed_by_call.py:22:15
    |
-20 |         reset("5")
+21 |         reset("5")
    |         ---------- it can change here
-21 |         print(STATE.value * 2)
+22 |         print(STATE.value * 2)
    |               ^^^^^^^^^^^
    = help: keep what it needs of `STATE.value` in a local before that, or test it in between
 
 error[borrow-conflict]: `STATE.value` may hold another value here than when it was tested
-  --> any_changed_by_call.py:27:15
+  --> any_changed_by_call.py:28:15
    |
-26 |         reset(2.0)
+27 |         reset(2.0)
    |         ---------- it can change here
-27 |         print(STATE.value * 3)
+28 |         print(STATE.value * 3)
    |               ^^^^^^^^^^^
    = help: keep what it needs of `STATE.value` in a local before that, or test it in between
 

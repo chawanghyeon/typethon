@@ -7,6 +7,7 @@ from typethon.diagnostics.errors import CompileError, error_at, help_only, reado
 from typethon.middle.natives import COPIED
 from typethon.middle.program import FIELD_LOCAL, INIT, KEY_LOCAL, FnDef, Func, Var
 from typethon.middle.types import (
+    JSONV,
     NONE,
     ClassT,
     DictT,
@@ -41,7 +42,7 @@ from typethon.syntax.astutil import (
     takes_slice,
 )
 from typethon.syntax.walk import children, walk
-from typethon.typeck.annotations import mismatch, unassignable
+from typethon.typeck.annotations import unassignable
 from typethon.typeck.choices import Again
 from typethon.typeck.conditions import each_branch
 from typethon.typeck.exception_values import names_owner
@@ -60,6 +61,7 @@ from typethon.typeck.places import (
     unknown,
     variable_place,
 )
+from typethon.typeck.renames import misdeclared, reassigned, rebinding, redeclared
 from typethon.typeck.returns import is_view, lendable, lent_value
 from typethon.typeck.state import FnCtxt, Narrowed
 from typethon.typeck.variables import declare, module_value, named_variable, variable, visible
@@ -102,6 +104,25 @@ def assign_value(cx: FnCtxt, target: ast.expr, value: ast.expr, annot: Type | No
     assign_place(cx, target, value)
 
 
+def given_value(cx: FnCtxt, target: ast.Name, value: ast.expr, expected: Type | None) -> Type:
+    try:
+        return stored_value(cx, lendable(cx, value), expected)
+    except CompileError:
+        if expected is None:
+            raise
+        t = new_type_of(cx, value)
+        if t is None or t == expected:
+            raise
+        raise rebinding(cx, target, value, t, expected) from None
+
+
+def new_type_of(cx: FnCtxt, value: ast.expr) -> Type | None:
+    try:
+        return stored_value(cx, lendable(cx, value), None)
+    except CompileError:
+        return None
+
+
 def assign_name(cx: FnCtxt, target: ast.Name, value: ast.expr, annot: Type | None) -> None:
     var = variable(cx, target)[1] or module_value(cx, target)
     annot = annot or learned_optional(cx, target, var)
@@ -111,7 +132,7 @@ def assign_name(cx: FnCtxt, target: ast.Name, value: ast.expr, annot: Type | Non
         fill_by_assignment(cx, target, value)
         return
     if var is not None and annot is not None and annot != var.type:
-        raise error_at(target, Code.INVALID_ASSIGNMENT, f"`{target.id}` was already declared as {show(var.type)}")
+        raise redeclared(cx, target, annot, var.type)
     if var is not None and var.kind is Kind.INOUT and isinstance(var.type, DynT):
         raise error_at(
             target,
@@ -130,13 +151,19 @@ def assign_name(cx: FnCtxt, target: ast.Name, value: ast.expr, annot: Type | Non
     note_change(cx, target)
     if isinstance(value, ast.Call):
         cx.pinned.add(value)
-    expected = annot or (var.type if var else None)
-    t = stored_value(cx, lendable(cx, value), expected)
-    if expected is not None and t != expected:
-        raise mismatch(value, t, target.id, expected)
-    bind_local(cx, target, var, expected or t, list_kind(cx, target, var, value))
+    bind_local(cx, target, var, new_value(cx, target, value, var, annot), list_kind(cx, target, var, value))
     if isinstance(value, ast.Dict) and annot is None:
         cx.displays[cx.bindings.key(target)] = value
+
+
+def new_value(cx: FnCtxt, target: ast.Name, value: ast.expr, var: Var | None, annot: Type | None) -> Type:
+    expected = annot or (var.type if var else None)
+    t = given_value(cx, target, value, expected) if annot is None else stored_value(cx, lendable(cx, value), expected)
+    if expected is not None and t != expected:
+        raise rebinding(cx, target, value, t, expected) if annot is None else misdeclared(target, value, t, annot)
+    if var is not None and var.kind is Kind.READ and not immutable(var.type):
+        raise reassigned(cx, target, var.type)
+    return expected or t
 
 
 def borrows_slot(cx: FnCtxt, target: ast.Name) -> bool:
@@ -376,11 +403,23 @@ def borrows(cx: FnCtxt, var: Var | None, value: ast.expr, annot: Type | None) ->
         return False
     if var is not None:
         return var.kind is Kind.BORROW and (annot is None or not lends(cx, value))
-    if annot is not None:
-        return False
+    return is_lent(cx, value) if annot is None else lent_as(cx, value, annot)
+
+
+def is_lent(cx: FnCtxt, value: ast.expr) -> bool:
     named = named_variable(cx, value)
     referenced = is_view(cx, value) or (named is not None and not immutable(named.type) and is_reference(cx, value))
     return borrowable(cx, value, False) or referenced or is_stored(cx, value)
+
+
+def lent_as(cx: FnCtxt, value: ast.expr, annot: Type) -> bool:
+    try:
+        t = cx.enter.expr(cx, value, None, Mode.READ) if is_lent(cx, value) else None
+    except CompileError:
+        return False
+    if t is None:
+        return False
+    return t == annot or (annot == JSONV and present(t) == JSONV)
 
 
 def is_stored(cx: FnCtxt, value: ast.expr) -> bool:
@@ -491,7 +530,7 @@ def borrow_name(cx: FnCtxt, target: ast.Name, value: ast.expr, var: Var | None) 
     declared = None if var is None else var.type
     t = borrowed_or_made(cx, target, value, declared)
     if declared is not None and t not in (declared, present(declared)):
-        raise mismatch(value, t, target.id, declared)
+        raise rebinding(cx, target, value, t, declared)
     bind_borrow(cx, target, value, declared or t)
 
 

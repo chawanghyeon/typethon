@@ -29,6 +29,7 @@ async def read_item(item_id: str):
 
 @app.put("/items/{item_id}", response_model=Item)
 async def update_item(item_id: str, item: Item):
+    global items
     update_item_encoded = jsonable_encoder(item)
     items[item_id] = copy.deepcopy(update_item_encoded)
     return update_item_encoded

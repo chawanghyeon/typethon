@@ -3,5 +3,6 @@ error[invalid-index]: a tuple index must be an int literal
   |
 4 |     print(t[i])
   |           ^^^^
+  = help: annotate `t: tuple[int, ...]`, a tuple of any length (safe fix)
 
 1 error

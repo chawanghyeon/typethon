@@ -10,6 +10,7 @@ counts: dict[str, int] = {}
 
 
 def count(method: str, path: str, status: int) -> None:
+    global counts
     key = f"{method} {path} {status}"
     counts[key] = counts.get(key, 0) + 1
 

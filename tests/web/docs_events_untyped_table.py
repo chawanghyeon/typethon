@@ -7,6 +7,7 @@ items: dict[str, dict[str, str]] = {}
 
 @app.on_event("startup")
 async def startup_event() -> None:
+    global items
     items["foo"] = {"name": "Fighters"}
     items["bar"] = {"name": "Tenders"}
 

@@ -3,12 +3,14 @@ error[invalid-assignment]: cannot assign str to `x` of type int
   |
 2 |     x: int = "a"
   |              ^^^
+  = help: annotate `x: str`, or give it a value of type int
 
 error[invalid-assignment]: cannot assign int to `y` of type str
  --> errors_in_separate_functions.py:7:14
   |
 7 |     y: str = 1
   |              ^
+  = help: annotate `y: int`, or give it a value of type str
 
 error[readonly-parameter]: cannot change read-only parameter `xs`
   --> errors_in_separate_functions.py:12:5

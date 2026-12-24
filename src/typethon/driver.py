@@ -57,7 +57,7 @@ from typethon.syntax.astutil import CoroutineNodes, definition_names
 from typethon.syntax.contracts import take_result_contracts
 from typethon.syntax.walk import walk
 from typethon.typeck.check import check_types
-from typethon.validate.function_rules import check_function_rules
+from typethon.validate.function_rules import check_function_rules, check_global_order
 from typethon.validate.syntax import validate
 
 STACK_BYTES = 1 << 30
@@ -169,6 +169,7 @@ def front_end(project: Project, errors: Diagnostics, modes: Modes | None = None)
         joined.tree.body = [node for i, node in enumerate(joined.tree.body) if i not in dropped]
         written = definition_names(walk(joined.tree))
         try:
+            check_global_order(joined.tree, errors)
             prog = stages(joined, items.gone(dropped), errors, project.executable, modes)
             prog.written = written
             errors.forget(items.follow_ups(errors.localized(), dropped))

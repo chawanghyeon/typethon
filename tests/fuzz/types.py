@@ -38,6 +38,7 @@ PFX_table = PFX_Table()
 
 
 def PFX_put(key: str, value: int) -> None:
+    global PFX_table
     PFX_table[key] = value
 
 

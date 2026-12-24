@@ -77,7 +77,7 @@ def gives_none(node: ast.FunctionDef) -> bool:
     return UNWRITTEN in vars(node)
 
 
-def declared_names(func: ast.FunctionDef) -> dict[str, ast.Global]:
+def declared_names(func: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str, ast.Global]:
     return {name: n for n in own_nodes(func) if isinstance(n, ast.Global) for name in n.names}
 
 
@@ -88,6 +88,10 @@ def plain_change(use: ast.Name, assigned: set[int]) -> bool:
 def assigned_directly(nodes: list[ast.AST]) -> set[int]:
     assigns = {id(t) for n in nodes if isinstance(n, ast.Assign) for t in n.targets}
     return assigns | {id(n.target) for n in nodes if isinstance(n, ast.AugAssign)}
+
+
+def rebinds(uses: list[ast.Name]) -> bool:
+    return any(not isinstance(use.ctx, ast.Load) for use in uses)
 
 
 def read_by_nested(func: ast.FunctionDef, name: str) -> bool:
@@ -101,14 +105,29 @@ def global_problem(func: ast.FunctionDef, name: str, at: ast.Global, module: Mod
     problems = [
         (name not in module.values, f"`{name}` is not a module value: assign it at the top level, as `{name} = ...`"),
         (name in {a.arg for a in every_arg(func)}, f"`{name}` is a parameter and also `global`"),
-        (any(u.lineno < at.lineno for u in uses), f"`{name}` is used before its `global` statement"),
         (
             not all(plain_change(u, assigned) for u in uses),
             f"a `global` name changes only by `{name} = value` or `{name} += value`",
         ),
-        (read_by_nested(func, name), f"a nested function or lambda cannot use `{name}`, which this function rebinds"),
+        (
+            rebinds(uses) and read_by_nested(func, name),
+            f"a nested function or lambda cannot use `{name}`, which this function rebinds",
+        ),
     ]
     return next((text for found, text in problems if found), None)
+
+
+def check_global_order(tree: ast.Module, errors: Diagnostics) -> None:
+    nodes = list(walk(tree))
+    if not any(isinstance(n, ast.Global) for n in nodes):
+        return
+    for func in nodes:
+        if isinstance(func, ast.FunctionDef | ast.AsyncFunctionDef):
+            body = [n for s in func.body for n in (s, *own_nodes(s))]
+            for name, at in declared_names(func).items():
+                if any(use.lineno < at.lineno for use in read_as(body, name)):
+                    message = f"`{name}` is used before its `global` statement"
+                    errors.record(error_at(at, Code.UNSUPPORTED_SYNTAX, message, help_only("move it to the top")))
 
 
 class GlobalsToPass(Transformer):
@@ -133,7 +152,7 @@ def validate_globals(module: Module, errors: Diagnostics) -> None:
                     if problem is not None:
                         raise error_at(at, Code.UNSUPPORTED_SYNTAX, problem)
             GlobalsToPass().visit(func)
-            vars(func)[GLOBALS] = frozenset(declared)
+            declare_global(func, frozenset(declared))
 
 
 def does_nothing(module: Module) -> bool:
@@ -151,6 +170,10 @@ def check_function_rules(module: Module, errors: Diagnostics) -> None:
                 settle_return(func, module, owner, top)
     validate_globals(module, errors)
     errors.abort_if_errors()
+
+
+def declare_global(func: ast.FunctionDef, names: frozenset[str]) -> None:
+    vars(func)[GLOBALS] = declared_global(func) | names
 
 
 def declared_global(func: ast.FunctionDef) -> frozenset[str]:

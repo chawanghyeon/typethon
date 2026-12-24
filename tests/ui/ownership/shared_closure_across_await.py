@@ -26,6 +26,7 @@ async def show(shown: Room) -> int:
 
 
 async def main() -> None:
+    global room
     room.add()
     print(await show(room))
 

@@ -8,6 +8,7 @@ RESULTS: list[str] = []
 
 
 async def worker(queue: asyncio.Queue[str]) -> None:
+    global RESULTS
     while True:
         item = await queue.get()
         await asyncio.sleep(0)

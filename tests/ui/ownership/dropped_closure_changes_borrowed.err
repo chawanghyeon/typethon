@@ -1,21 +1,21 @@
 error[borrow-conflict]: this call changes the module-level `ITEMS` while it is still borrowed here
-  --> dropped_closure_changes_borrowed.py:33:5
+  --> dropped_closure_changes_borrowed.py:34:5
    |
-33 |     handlers.clear()
+34 |     handlers.clear()
    |     ^^^^^^^^^^^^^^^^
    = help: copy what it needs of `ITEMS` into a local first
 
 error[borrow-conflict]: this call changes the module-level `ITEMS` while it is still borrowed here
-  --> dropped_closure_changes_borrowed.py:40:5
+  --> dropped_closure_changes_borrowed.py:41:5
    |
-40 |     handlers["a"] = plain
+41 |     handlers["a"] = plain
    |     ^^^^^^^^^^^^^
    = help: copy what it needs of `ITEMS` into a local first
 
 error[borrow-conflict]: this call changes the module-level `ITEMS` while it is still borrowed here
-  --> dropped_closure_changes_borrowed.py:48:5
+  --> dropped_closure_changes_borrowed.py:49:5
    |
-48 |     errors.clear()
+49 |     errors.clear()
    |     ^^^^^^^^^^^^^^
    = help: copy what it needs of `ITEMS` into a local first
 

@@ -19,6 +19,7 @@ def make() -> Callable[[int], int]:
 
 
 def main() -> None:
+    global HANDLERS
     HANDLERS.append(make())
     print(HANDLERS[0](2))
 

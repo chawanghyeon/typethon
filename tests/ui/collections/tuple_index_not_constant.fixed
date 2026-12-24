@@ -1,0 +1,8 @@
+def main() -> None:
+    t: tuple[int, ...] = (1, 2)
+    i = 0
+    print(t[i])
+
+
+if __name__ == "__main__":
+    main()

@@ -11,6 +11,7 @@ STATE = State()
 
 
 def reset(value: own[Any]) -> None:
+    global STATE
     STATE.value = value
 
 

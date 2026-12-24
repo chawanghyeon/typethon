@@ -17,11 +17,15 @@ names: set[str] = {"root"}
 
 
 def next_id() -> int:
+    global counter
     counter[0] += 1
     return counter[0]
 
 
 def add(name: str) -> int:
+    global db
+    global names
+    global log
     key = next_id()
     db[key] = Item(name)
     names.add(name)
@@ -30,12 +34,14 @@ def add(name: str) -> int:
 
 
 def tag(key: int, text: str) -> None:
+    global db
     if key not in db:
         raise KeyError(key)
     db[key].tags.append(text)
 
 
 def rename(key: int, name: str) -> str:
+    global db
     old = db[key].name
     db[key].name = name
     return old
@@ -51,11 +57,15 @@ def lines() -> Iterator[str]:
 
 
 def remove(key: int) -> None:
+    global db
+    global log
     del db[key]
     log.append(f"removed {key}")
 
 
 def main() -> None:
+    global db
+    global log
     first = add("one")
     second = add("two")
     tag(first, "x")

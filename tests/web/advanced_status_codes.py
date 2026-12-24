@@ -18,6 +18,7 @@ stock: dict[str, Product] = {"foo": Product(name="Fighters", size=6), "bar": Pro
 
 @app.put("/stock/{item_id}")
 async def upsert_item(item_id: str, name: Annotated[str, Body()], size: Annotated[int | None, Body()] = None):  # noqa: ANN201
+    global stock
     if item_id in stock:
         stock[item_id] = Product(name=name, size=size)
         return stock[item_id]

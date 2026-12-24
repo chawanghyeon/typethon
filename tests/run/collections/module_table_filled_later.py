@@ -4,6 +4,9 @@ seen: set[int] = set()
 
 
 def load() -> None:
+    global items
+    global names
+    global seen
     items["foo"] = {"name": "Fighters"}
     items["bar"] = {"name": "Tenders"}
     names.append("foo")
@@ -15,6 +18,8 @@ def read(key: str) -> str:
 
 
 def main() -> None:
+    global items
+    global names
     load()
     print(read("foo"), read("bar"))
     print(names, seen)

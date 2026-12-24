@@ -5,11 +5,11 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import InternalError, error_at, help_only
 from typethon.lowering.builtin_lowering import NATIVES as CORE
 from typethon.middle.library import ANY_METHOD
-from typethon.middle.natives import COPIED, PREFIX, lookup
+from typethon.middle.natives import COPIED, COUNTED, PREFIX, lookup
 from typethon.middle.program import DerivedFn, Func, Inline, Intrinsic, Once
-from typethon.middle.types import JSONV, Mode, OpaqueT, ParamT, Type, show
-from typethon.syntax.astutil import access_path, calls_hidden, dotted_name, loaded
-from typethon.typeck.annotations import resolve, written_type
+from typethon.middle.types import BOOL, INT, JSONV, Mode, OpaqueT, ParamT, Type, of_any_length, parted, parts_of, show
+from typethon.syntax.astutil import access_path, calls_hidden, dotted_name, int_literal, loaded
+from typethon.typeck.annotations import resolve, written_type, wrong_count
 from typethon.typeck.any_conversions import freeze, json_objects, kept_alone, result_of
 from typethon.typeck.arguments import (
     arity,
@@ -144,6 +144,8 @@ def native_call(cx: FnCtxt, e: ast.Call, expected: Type | None) -> Type:
     assert isinstance(e.func, ast.Name)
     if e.func.id == COPIED:
         return copied_value(cx, e)
+    if e.func.id == COUNTED:
+        return counted_parts(cx, e)
     rewritten = cx.libraries.functions.get(e.func.id)
     if rewritten is not None:
         return rewritten(LibrarySite(cx), e, expected)
@@ -163,6 +165,17 @@ def native_call(cx: FnCtxt, e: ast.Call, expected: Type | None) -> Type:
         shown = ", ".join(show(t) for t in types)
         raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"this function of the standard library does not take ({shown})")
     return named_here(cx, extern(cx, e, found))
+
+
+def counted_parts(cx: FnCtxt, e: ast.Call) -> Type:
+    t, _ = typed_arguments(cx, e, [(None, Mode.READ), (INT, Mode.READ)], "counted")
+    wanted = int_literal(e.args[1])
+    if parted(t) and len(parts_of(t)) != wanted:
+        raise wrong_count(e, t, wanted or 0)
+    if not parted(t) and not of_any_length(t):
+        raise error_at(e, Code.INVALID_ASSIGNMENT, f"cannot unpack {show(t)}")
+    cx.calls[e] = Intrinsic.COUNTED
+    return BOOL
 
 
 def copied_value(cx: FnCtxt, e: ast.Call) -> Type:

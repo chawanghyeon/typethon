@@ -74,6 +74,7 @@ async def later(room: Room, key: str) -> borrow[Item]:
 
 
 async def main() -> None:
+    global SHOP
     shelf = Shelf([Item("a"), Item("b", 4)])
     print(shelf.counted("a"), shelf.counted("b"), shelf.counted("c"), shelf)
     room = Room({"x": shelf, "y": Shelf([Item("z")])})

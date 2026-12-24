@@ -7,6 +7,7 @@ PFX_log: list[str] = []
 
 
 async def PFX_step(name: str, rounds: int) -> int:
+    global PFX_log
     for i in range(rounds):
         PFX_log.append(name + str(i))
         await asyncio.sleep(0)
@@ -14,6 +15,7 @@ async def PFX_step(name: str, rounds: int) -> int:
 
 
 async def PFX_bump(key: str, k: int) -> int:
+    global PFX_items
     item = PFX_items[key]
     item.n = (item.n + k) % 1009
     await asyncio.sleep(0)
@@ -42,6 +44,7 @@ async def PFX_risky(n: int) -> int:
 WIPE_TOP = """
 
 async def PFX_wipe() -> None:
+    global PFX_items
     await asyncio.sleep(0)
     PFX_items.clear()
 """

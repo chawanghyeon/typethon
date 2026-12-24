@@ -5,7 +5,7 @@ sizes: dict[str, int] = {}
 
 class Tagged:
     def __init__(self, name: str) -> None:
-        global made  # noqa: PLW0603
+        global made, names
         made += 1
         self.name: str = name
         self.known: int = len(names)
@@ -23,6 +23,7 @@ holder = Tagged("held")
 
 
 def main() -> None:
+    global sizes
     sizes["a"] = 1
     print(holder.name, holder.known, holder.sizes, made)
     one = Labelled("one")

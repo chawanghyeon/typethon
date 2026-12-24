@@ -1,0 +1,44 @@
+def size(text: str) -> int:
+    text_list = text.split(",")
+    return len(text_list)
+
+
+def total(lines: list[str]) -> int:
+    count = 0
+    for line in lines:
+        line = line.strip()
+        line_list = line.split(" ")
+        line_list_2 = [int(p) for p in line_list]
+        count += sum(line_list_2)
+    return count
+
+
+def ordered(names: set[str]) -> str:
+    names_list = sorted(names)
+    return ", ".join(names_list)
+
+
+def table(rows: list[str]) -> str:
+    rows_list = [r.split("=") for r in rows]
+    rows_list_dict = {k: int(v) for k, v in rows_list}
+    return f"{rows_list_dict} has {len(rows_list_dict)} rows"
+
+
+def twice(rows: list[str]) -> None:
+    rows_list = [len(r) for r in rows]
+    print(rows_list)
+
+
+def main() -> None:
+    n = "12"
+    n_int = int(n)
+    print(n_int + 1, size("a,b"), total(["1 2 ", "3"]), ordered({"b", "a"}), table(["a=1"]))
+    twice(["ab"])
+    d = {}
+    d["a"] = 1
+    d_list = list(d.items())
+    print(d_list)
+
+
+if __name__ == "__main__":
+    main()

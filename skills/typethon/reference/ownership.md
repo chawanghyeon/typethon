@@ -45,6 +45,7 @@ def bump(items: inout[list[Item]]) -> None:
 
 
 def note(text: str) -> None:
+    global LOG
     LOG.append(text)
 
 
@@ -90,8 +91,10 @@ if __name__ == "__main__":
 - The result cannot be stored in another container or object without a copy.
 
 **`global`**
-- `COUNT += 1` and `NAME = value` need it. `LOG.append(x)` and `table[k] = v` do not.
-- A nested function or lambda in a function with `global NAME` cannot use `NAME`.
+- A function that changes a module value writes it: for `COUNT += 1` and `NAME = value`, and for `LOG.append(x)` and
+  `table[k] = v`. A function that only calls such a function does not.
+- A nested function or lambda cannot use a `NAME` that the function around it gives a new value. The `global NAME` of the
+  outer function also covers a nested function that changes it in place.
 - A module value cannot be handed over: store `PRIMES.copy()`. A module value used in a loop cannot be changed by a call there.
 
 ## Handing over

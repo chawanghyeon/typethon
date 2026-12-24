@@ -5,7 +5,7 @@ from typing import TypeVar
 
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.program import DictView, Intrinsic, LoopKind
-from typethon.middle.types import BOOL, INT, DictT, IterT, Kind, SetT, Type, dict_fields, is_copy
+from typethon.middle.types import BOOL, INT, DictT, IterT, Kind, ListT, SetT, Type, dict_fields, is_copy, of_any_length
 from typethon.mir.body import (
     Assign,
     BinaryOp,
@@ -27,7 +27,7 @@ from typethon.mir.body import (
     SwitchInt,
     Use,
 )
-from typethon.mir.build_checks import length_of_place
+from typethon.mir.build_checks import check_count, length_of_place, list_parts, numbered
 from typethon.mir.build_places import condition, into, standing, value_of, var_place, variable
 from typethon.mir.build_scopes import build_block, end_statement, leave_scopes, released
 from typethon.mir.build_state import BodyBuilder, Loop, moved
@@ -298,17 +298,26 @@ def iterator_loop(b: BodyBuilder, s: ast.For) -> None:
     header = b.current = b.jump_to_new([b.current])
     item, more = advance(b, ref, source, span_of(s))
     targets = s.target.elts if isinstance(s.target, ast.Tuple) else [s.target]
+    t = b.locals[item].ty
+
+    def parts() -> list[Place]:
+        if not isinstance(s.target, ast.Tuple):
+            return [Place(item)]
+        if of_any_length(t):
+            return [Place(part) for part in list_parts(b, Place(item), t, targets, span_of(s.target))]
+        return [Place(item, (Field(str(j)),)) for j in range(len(targets))]
 
     def enter() -> None:
-        for j, target in enumerate(targets):
+        for target, part in zip(targets, parts(), strict=True):
             assert isinstance(target, ast.Name)
-            part = Place(item) if len(targets) == 1 else Place(item, (Field(str(j)),))
             b.overwrite(
                 var_place(b, target),
                 moved(part, b.prog.types[target]),
                 b.prog.types[target],
                 span_of(target),
             )
+        if len(targets) > 1 and of_any_length(t):
+            b.drop_owned(item, span_of(s.target))
 
     head = LoopHead(Copy(Place(more)), header)
     owning_loop(b, s, head, enter, lambda: [item, *owned, *([held] if held is not None else [])])
@@ -343,15 +352,24 @@ def loop_names(b: BodyBuilder, s: ast.For) -> list[Local]:
     return [variable(b, n) for n in s.target.elts if isinstance(n, ast.Name)]
 
 
+def part_of(b: BodyBuilder, row: Place, t: Type | None, k: int, where: Span) -> Place:
+    return numbered(b, row, k, where) if of_any_length(t) else row.project(Field(str(k)))
+
+
 def tuple_loop(b: BodyBuilder, s: ast.For, how: LoopKind) -> None:
     names = loop_names(b, s)
     kinds = [b.locals[n].ref for n in names]
     sources = tuple_sources(loop_source(b, s), how, kinds)
 
+    listed, where = b.prog.types.get(loop_source(b, s)), span_of(s.target)
+    held = listed.elem if isinstance(listed, ListT | SetT) else None
+
     def enter(items: list[Local], counter: Local) -> None:
         row = item_at(b, s, items[0], counter) if how is LoopKind.ROWS else None
+        if row is not None and of_any_length(held):
+            check_count(b, row, held, len(names), where)
         for j, local in enumerate(names):
-            element = item_at(b, s, items[j], counter) if row is None else row.project(Field(str(j)))
+            element = item_at(b, s, items[j], counter) if row is None else part_of(b, row, held, j, where)
             element_ref(b, local, element, span_of(s.target))
 
     sequence_loop(b, s, sources, enter)

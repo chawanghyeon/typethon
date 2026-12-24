@@ -98,6 +98,10 @@ def unassignable(node: ast.AST, got: Type, wanted: Type, place: str) -> CompileE
     return error_at(node, Code.INVALID_ASSIGNMENT, message, float_fix(node, got, wanted))
 
 
+def wrong_count(node: ast.AST, t: Type, targets: int) -> CompileError:
+    return error_at(node, Code.INVALID_ASSIGNMENT, f"cannot unpack {show(t)} into {targets} targets")
+
+
 def mismatch(node: ast.AST, got: Type, name: str, declared: Type) -> CompileError:
     return unassignable(node, got, declared, f"`{name}`")
 

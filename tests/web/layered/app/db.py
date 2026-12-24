@@ -6,6 +6,8 @@ counter: list[int] = [0]
 
 
 def add(item: own[Item]) -> Stored:
+    global counter
+    global items
     counter[0] += 1
     stored = Stored(id=counter[0], item=item)
     key = stored.id

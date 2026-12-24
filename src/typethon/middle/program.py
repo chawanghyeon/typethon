@@ -122,6 +122,7 @@ class Destructure(Enum):
     UNPACK = "unpack"
     SPLIT = "split"
     TAKE = "take"
+    ITEMS = "items"
 
 
 class Gather(Enum):
@@ -158,6 +159,7 @@ class Intrinsic(Enum):
     PRINT = "print"
     SWAP = "swap"
     LEN = "len"
+    COUNTED = "counted"
     ENUM_OF = "enum_of"
     ENUM_NAME = "enum_name"
     ENUM_VALUE = "enum_value"
@@ -479,7 +481,7 @@ def defaulted_get(e: ast.expr, calls: Mapping[ast.Call, CallTarget]) -> TypeGuar
 
 @dataclass(eq=False)
 class Rewrite:
-    call: ast.Call
+    call: ast.expr
     negate: bool = False
     nonzero: bool = False
     length: bool = False

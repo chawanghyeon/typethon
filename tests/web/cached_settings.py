@@ -23,6 +23,7 @@ visits: defaultdict[str, int] = defaultdict(int)
 
 @app.get("/info")
 async def info(settings: Annotated[Settings, Depends(get_settings)]) -> dict[str, str]:
+    global visits
     visits["info"] += 1
     return {"app_name": settings.app_name, "admin": settings.admin_email, "n": str(visits["info"])}
 

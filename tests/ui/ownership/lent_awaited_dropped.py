@@ -26,6 +26,7 @@ store = Store()
 
 
 async def main() -> None:
+    global store
     item = await store.get(1)
     await store.drop(1)
     print(item.name)

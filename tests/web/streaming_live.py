@@ -11,6 +11,7 @@ events: list[str] = []
 
 
 def note(message: str) -> None:
+    global events
     events.append(message)
 
 
@@ -21,6 +22,7 @@ async def numbers(limit: int) -> AsyncIterator[str]:
 
 
 def lines(count: int) -> Iterator[bytes]:
+    global events
     for i in range(count):
         events.append(f"line {i}")
         yield f"line {i}\n".encode()
@@ -37,6 +39,7 @@ class Feed:
 
 
 async def get_db() -> AsyncIterator[str]:
+    global events
     events.append("open db")
     try:
         yield "db"
@@ -87,6 +90,7 @@ async def length() -> StreamingResponse:
 
 @app.get("/dependency/{count}")
 async def with_dependency(count: int, db: Annotated[str, Depends(get_db)]) -> StreamingResponse:
+    global events
     events.append("handler")
     return StreamingResponse(lines(count), media_type="text/plain")
 
@@ -99,6 +103,7 @@ async def with_background(count: int, tasks: BackgroundTasks) -> StreamingRespon
 
 @app.get("/guarded/{count}")
 async def guarded(count: int) -> StreamingResponse:
+    global events
     try:
         return StreamingResponse(lines(count), media_type="text/plain")
     finally:
@@ -112,6 +117,7 @@ async def seen() -> list[str]:
 
 @app.delete("/events")
 async def clear() -> dict[str, int]:
+    global events
     count = len(events)
     events.clear()
     return {"cleared": count}

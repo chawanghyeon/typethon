@@ -34,6 +34,7 @@ stock: dict[str, int] = {}
 
 
 def put(name: str, count: int) -> None:
+    global stock
     stock[name] = count
 
 

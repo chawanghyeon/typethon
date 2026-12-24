@@ -1,0 +1,36 @@
+error[readonly-parameter]: cannot change read-only parameter `items`
+ --> rebound_parameter.py:2:5
+  |
+2 |     items = items.copy()
+  |     ^^^^^
+  = help: the caller's variable does not change; name the new value `items_new` (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `items`
+ --> rebound_parameter.py:8:5
+  |
+8 |     items = sorted(items)
+  |     ^^^^^
+  = help: the caller's variable does not change; name the new value `items_new` (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `items`
+  --> rebound_parameter.py:15:9
+   |
+15 |         items = [x + i for x in items]
+   |         ^^^^^
+   = help: the caller's variable does not change; start `items_new` from a copy of it (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `items`
+  --> rebound_parameter.py:21:9
+   |
+21 |         items = {**items, "more": 1}
+   |         ^^^^^
+   = help: the caller's variable does not change; start `items_new` from a copy of it (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `rows`
+  --> rebound_parameter.py:27:9
+   |
+27 |         rows = tree[key]
+   |         ^^^^
+   = help: give the new value a name of its own, as the caller's variable does not change
+
+5 errors

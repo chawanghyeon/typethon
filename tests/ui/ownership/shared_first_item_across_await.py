@@ -20,6 +20,7 @@ room = Room()
 
 
 async def main() -> None:
+    global room
     print(await room.first())
     room.drop()
 

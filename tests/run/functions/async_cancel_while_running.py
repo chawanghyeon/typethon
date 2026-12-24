@@ -28,6 +28,7 @@ async def waits() -> int:
 
 
 async def main() -> None:
+    global tasks
     first = asyncio.create_task(ends())
     tasks.append(first)
     second = asyncio.create_task(waits())

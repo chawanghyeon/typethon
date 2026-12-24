@@ -9,5 +9,6 @@ error[invalid-assignment]: cannot assign str to `y` of type int
   |
 6 |     y: int = "b"
   |              ^^^
+  = help: annotate `y: str`, or give it a value of type int
 
 2 errors

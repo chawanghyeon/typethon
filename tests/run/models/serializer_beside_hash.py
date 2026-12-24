@@ -10,6 +10,7 @@ class Shown(BaseModel):
 
     @field_serializer("name")
     def shown(self, v: str) -> str:
+        global SEEN
         if len(SEEN) < 8:
             SEEN.append(v)
         return v

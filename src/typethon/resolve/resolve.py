@@ -21,6 +21,12 @@ from typethon.validate.function_rules import declared_global
 from typethon.validate.syntax import collected, is_store
 
 
+def stored_names(target: ast.expr) -> list[ast.Name]:
+    if isinstance(target, ast.Tuple):
+        return [n for part in target.elts for n in stored_names(part)]
+    return [target] if isinstance(target, ast.Name) else []
+
+
 class Resolver:
     def __init__(
         self,
@@ -38,6 +44,8 @@ class Resolver:
         self.caught: set[str] = set()
         self.reads: list[ast.Name] = []
         self.globals: frozenset[str] = frozenset()
+        self.unread: set[str] = set()
+        self.dropped: set[ast.Name] = set()
 
     def visit(self, node: ast.AST) -> None:
         getattr(self, f"scope_{type(node).__name__}", self.generic)(node)
@@ -52,8 +60,15 @@ class Resolver:
     def innermost(self, name: str) -> str | None:
         return next((rib[name] for rib in reversed(self.ribs) if name in rib), None)
 
+    def scope_Tuple(self, e: ast.Tuple) -> None:
+        if isinstance(e.ctx, ast.Store):
+            stored = stored_names(e)
+            last = {n.id: n for n in stored}
+            self.dropped |= {n for n in stored if last[n.id] is not n or n.id in self.unread}
+        self.generic(e)
+
     def scope_Name(self, n: ast.Name) -> None:
-        key = vars(n).get("slot") or self.innermost(n.id)
+        key = n.id + self.fresh() if n in self.dropped else vars(n).get("slot") or self.innermost(n.id)
         if key is not None:
             self.bindings.keys[n] = key
         elif is_store(n) and n.id not in self.globals:
@@ -161,13 +176,21 @@ def parameters(func: ast.FunctionDef) -> set[str]:
     return {a.arg for a in own_parameters(func.args)}
 
 
+def never_read(func: ast.FunctionDef, shared: frozenset[str]) -> set[str]:
+    names = names_within(func)
+    changed = {id(n.target) for n in walk(func) if isinstance(n, ast.AugAssign)}
+    read = {n.id for n in names if not is_store(n) or id(n) in changed}
+    return {n.id for n in names} - read - shared - parameters(func)
+
+
 def resolve_scopes(func: ast.FunctionDef, fresh: Callable[[], str], bindings: Bindings) -> list[ast.Name]:
     shared = declared_global(func)
+    unread = never_read(func, shared)
     probe = Resolver(fresh, Bindings(), {})
-    probe.globals = shared
+    probe.globals, probe.unread = shared, unread
     probe.visit_all(func.body)
     resolver = Resolver(fresh, bindings, loop_splits(func, probe.bindings), branch_splits(func, probe.bindings, shared))
-    resolver.globals = shared
+    resolver.globals, resolver.unread = shared, unread
     resolver.visit_all(func.body)
     outside = parameters(func) | resolver.bound
     for n in resolver.reads:

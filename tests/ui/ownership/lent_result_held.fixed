@@ -16,6 +16,7 @@ def find(key: str) -> Item:
 
 
 def forget(key: str) -> None:
+    global items
     items.pop(key)
 
 
@@ -32,6 +33,7 @@ def through_a_call() -> None:
 
 
 def direct() -> None:
+    global items
     one = find("a")
     items["c"] = Item("c")
     print(one)

@@ -1,45 +1,45 @@
 error[borrow-conflict]: `SHAPE` may hold another value here than when it was tested
-  --> shared_variant_changed_by_call.py:41:15
+  --> shared_variant_changed_by_call.py:42:15
    |
-40 |         flip()
+41 |         flip()
    |         ------ it can change here
-41 |         print(SHAPE.name)
+42 |         print(SHAPE.name)
    |               ^^^^^^^^^^
    = help: keep what it needs of `SHAPE` in a local before that, or test it in between
 
 error[borrow-conflict]: `CURRENT` may hold another value here than when it was tested
-  --> shared_variant_changed_by_call.py:47:15
+  --> shared_variant_changed_by_call.py:48:15
    |
-46 |         logout()
+47 |         logout()
    |         -------- it can change here
-47 |         print(CURRENT.name)
+48 |         print(CURRENT.name)
    |               ^^^^^^^^^^^^
    = help: keep what it needs of `CURRENT` in a local before that, or test it in between
 
 error[borrow-conflict]: `STATE.user` may hold another value here than when it was tested
-  --> shared_variant_changed_by_call.py:53:15
+  --> shared_variant_changed_by_call.py:54:15
    |
-52 |         forget()
+53 |         forget()
    |         -------- it can change here
-53 |         print(STATE.user.name)
+54 |         print(STATE.user.name)
    |               ^^^^^^^^^^^^^^^
    = help: keep what it needs of `STATE.user` in a local before that, or test it in between
 
 error[borrow-conflict]: `CURRENT` may hold another value here than when it was tested
-  --> shared_variant_changed_by_call.py:60:19
+  --> shared_variant_changed_by_call.py:61:19
    |
-58 |         logout()
+59 |         logout()
    |         -------- it can change here
-60 |             print(CURRENT.name)
+61 |             print(CURRENT.name)
    |                   ^^^^^^^^^^^^
    = help: keep what it needs of `CURRENT` in a local before that, or test it in between
 
 error[borrow-conflict]: `CURRENT` may hold another value here than when it was tested
-  --> shared_variant_changed_by_call.py:67:15
+  --> shared_variant_changed_by_call.py:68:15
    |
-67 |         print(CURRENT.name)
+68 |         print(CURRENT.name)
    |               ^^^^^^^^^^^^
-68 |         logout()
+69 |         logout()
    |         -------- it can change here
    = help: keep what it needs of `CURRENT` in a local before that, or test it in between
 

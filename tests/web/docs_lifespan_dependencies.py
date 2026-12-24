@@ -8,6 +8,7 @@ runs: list[int] = [0]
 
 
 def prepare() -> None:
+    global prepared
     prepared[0] += 1
 
 
@@ -23,6 +24,7 @@ def banner(config: ConfigDep) -> str:
 
 
 def started() -> int:
+    global runs
     runs[0] += 1
     return runs[0]
 

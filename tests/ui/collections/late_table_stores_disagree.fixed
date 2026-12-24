@@ -2,6 +2,7 @@ items: dict[str, int] = {}
 
 
 def first() -> None:
+    global items
     items["a"] = 1
 
 

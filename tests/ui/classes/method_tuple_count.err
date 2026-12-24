@@ -3,5 +3,6 @@ error[unresolved-attribute]: `count` needs a list or str, got tuple[int, int, in
   |
 3 |     print(t.count(1))
   |           ^^^^^^^
+  = help: annotate `t: tuple[int, ...]`, a tuple of any length (safe fix)
 
 1 error

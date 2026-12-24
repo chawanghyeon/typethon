@@ -53,6 +53,7 @@ def login(name: str) -> None:
 
 
 def note(text: str) -> None:
+    global CALLS
     CALLS.append(text)
 
 
@@ -97,6 +98,7 @@ def loops() -> None:
 
 
 def kept_by_other_calls() -> None:
+    global STATE
     STATE.user = Named("kim")
     if STATE.user is not None:
         note(STATE.user.name)
@@ -122,6 +124,7 @@ def target_kept() -> None:
 
 
 async def forget() -> None:
+    global STATE
     STATE.user = None
 
 

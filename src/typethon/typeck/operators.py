@@ -48,7 +48,7 @@ from typethon.typeck.distinct import distinct_comparison, distinct_operator
 from typethon.typeck.exception_values import reject_exception_compare
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import operator_call, rewrite_as
-from typethon.typeck.narrowing import any_held
+from typethon.typeck.narrowing import any_held, narrow, path_key
 from typethon.typeck.places import is_variable_place, require_value
 from typethon.typeck.shown import one_equality, plain_class
 from typethon.typeck.state import FnCtxt
@@ -437,6 +437,18 @@ def ordering_type(cx: FnCtxt, op: ast.cmpop, left: Type, right: Type, e: ast.Com
     raise error_at(e, Code.UNSUPPORTED_OPERATOR, f"unsupported comparison for {show(left)}")
 
 
+def missing_or_null(cx: FnCtxt, e: ast.Compare) -> ast.expr:
+    key, held = path_key(cx, e.left), cx.bindings.copied(e.left)
+    missing = placed(ast.Compare(e.left, [ast.Is()], e.comparators), e)
+    saved = dict(cx.narrowed)
+    narrow(cx, {str(key): JSONV})
+    null, _ = operator_call(cx, e, "is_null", [held], JSONV)
+    cx.narrowed = saved
+    either = placed(ast.BoolOp(ast.Or(), [missing, null]), e)
+    cx.types[missing] = cx.types[either] = BOOL
+    return either
+
+
 def none_test(cx: FnCtxt, e: ast.Compare) -> Type:
     right = e.comparators[0]
     typed = type_test(cx, e)
@@ -453,6 +465,9 @@ def none_test(cx: FnCtxt, e: ast.Compare) -> Type:
     if t == JSONV:
         call, _ = operator_call(cx, e, "is_null", [e.left], t)
         cx.rewrites[e] = Rewrite(call, negate=isinstance(e.ops[0], ast.IsNot))
+        return BOOL
+    if t == OptT(JSONV) and path_key(cx, e.left) is not None:
+        cx.rewrites[e] = Rewrite(missing_or_null(cx, e), negate=isinstance(e.ops[0], ast.IsNot))
         return BOOL
     if not isinstance(t, OptT):
         answer = isinstance(e.ops[0], ast.IsNot)

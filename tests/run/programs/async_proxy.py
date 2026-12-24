@@ -33,6 +33,7 @@ COUNTER = Counter()
 
 
 async def pump(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, up: bool) -> None:
+    global COUNTER
     while True:
         data = await reader.read(65536)
         if not data:
@@ -69,6 +70,7 @@ async def send(port: int, name: str, size: int) -> str:
 
 
 async def main() -> None:
+    global UPSTREAM
     upstream = await asyncio.start_server(UPSTREAM.serve, "127.0.0.1", 0)
     UPSTREAM.port = upstream.sockets[0].getsockname()[1]
     proxy = await asyncio.start_server(forward, "127.0.0.1", 0)

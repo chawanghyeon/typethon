@@ -7,6 +7,7 @@ LOG: list[str] = []
 
 
 def noted(text: str) -> str:
+    global LOG
     LOG.append(f"noted {text}")
     return text
 
@@ -125,6 +126,7 @@ def reply(words: list[str]) -> Reply:
 
 
 def main() -> None:
+    global LOG
     parser = Parser(["a", "b", "c"])
     print(parser.joined(), parser.tree.nodes)
     parser.push_all()

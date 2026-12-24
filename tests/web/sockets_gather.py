@@ -9,6 +9,7 @@ CHANGED = asyncio.Event()
 
 
 def push(text: str) -> None:
+    global WAITING
     for number in list(WAITING):
         WAITING[number].append(text)
         CHANGED.set()
@@ -16,6 +17,7 @@ def push(text: str) -> None:
 
 
 async def deliver(websocket: WebSocket, number: int) -> None:
+    global WAITING
     while number in WAITING:
         if WAITING[number]:
             text = WAITING[number].pop(0)
@@ -25,6 +27,7 @@ async def deliver(websocket: WebSocket, number: int) -> None:
 
 
 async def listen(websocket: WebSocket, number: int) -> None:
+    global WAITING
     try:
         while True:
             text = await websocket.receive_text()
@@ -37,6 +40,8 @@ async def listen(websocket: WebSocket, number: int) -> None:
 
 @app.websocket("/ws")
 async def talk(websocket: WebSocket) -> None:
+    global LAST
+    global WAITING
     await websocket.accept()
     LAST[0] += 1
     number = LAST[0]

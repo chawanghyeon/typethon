@@ -157,6 +157,10 @@ def items_of(source: ast.expr, fresh: Callable[[], str], taken: dict[str, Taken]
 def entries_of(source: ast.expr, fresh: Callable[[], str], taken: dict[str, Taken], by: Taken) -> ast.DictComp:
     if isinstance(source, ast.GeneratorExp) and isinstance(source.elt, ast.Tuple) and len(source.elt.elts) == 2:
         return ast.DictComp(*source.elt.elts, source.generators)
+    if isinstance(source, ast.GeneratorExp):
+        pair = placed(ast.List([source.elt], ast.Load()), source.elt)
+        generator, (key, value) = bound_names(pair, 2, fresh, taken, by)
+        return ast.DictComp(key, value, [*source.generators, generator])
     generator, (key, value) = bound_names(source, 2, fresh, taken, by)
     return ast.DictComp(key, value, [generator])
 

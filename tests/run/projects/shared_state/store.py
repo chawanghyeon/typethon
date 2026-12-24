@@ -15,6 +15,9 @@ log: list[str] = []
 
 
 def add(name: str) -> int:
+    global counter
+    global entries
+    global log
     counter[0] += 1
     entries[counter[0]] = Entry(name)
     log.append(f"added {name}")
@@ -22,6 +25,7 @@ def add(name: str) -> int:
 
 
 def tag(key: int, text: str) -> None:
+    global entries
     if key not in entries:
         raise Missing(key)
     entries[key].tags.append(text)

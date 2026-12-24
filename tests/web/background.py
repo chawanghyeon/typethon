@@ -6,6 +6,7 @@ notifications: list[str] = []
 
 
 def write_notification(email: str, message: str = "") -> None:
+    global notifications
     notifications.append(f"notification for {email}: {message}")
 
 

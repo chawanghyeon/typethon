@@ -25,9 +25,9 @@ from typethon.middle.types import (
 )
 from typethon.syntax.annotation_parts import annotation_members
 from typethon.syntax.arguments import second_of_two
-from typethon.syntax.astutil import named, source_text
+from typethon.syntax.astutil import named, placed, source_text
 from typethon.typeck.any_values import any_test
-from typethon.typeck.conditions import assigned, narrowed_to, unnarrowed
+from typethon.typeck.conditions import assigned, narrowed_to, narrowing, unnarrowed
 from typethon.typeck.exception_values import exception_test
 from typethon.typeck.instances import instance_named
 from typethon.typeck.lineage import ancestor_classes, class_type, lineage, lineage_of, method_named
@@ -92,12 +92,23 @@ def instance_call(cx: FnCtxt, e: ast.Call) -> Type:
     t = unnarrowed(cx, value) if assigned(cx, value) else cx.enter.expr(cx, value, None, Mode.READ)
     if t == JSONV:
         return any_test(cx, e, value, classes)
+    if t == OptT(JSONV) and path_key(cx, value) is not None:
+        return optional_any_test(cx, e, value)
     union, names = present(t), [instance_named(cx, n.id, t, e) or n.id for n in classes]
     if isinstance(union, UnionT):
         return variant_test(cx, e, union, t, names)
     if len(classes) > 1:
         raise one_class(e)
     return class_test(cx, e, value, t, names[0])
+
+
+def optional_any_test(cx: FnCtxt, e: ast.Call, value: ast.expr) -> Type:
+    test = placed(ast.Call(e.func, [cx.bindings.copied(value), e.args[1]], []), e)
+    held = placed(ast.Compare(value, [ast.IsNot()], [ast.Constant(None)]), e)
+    both = placed(ast.BoolOp(ast.And(), [held, test]), e)
+    cx.enter.expr(cx, both, BOOL, Mode.READ)
+    cx.instance_tests[e] = narrowing(cx, both)
+    return rewrite_as(cx, e, Rewrite(both))
 
 
 def class_test(cx: FnCtxt, e: ast.Call, value: ast.expr, t: Type, cls: str) -> Type:

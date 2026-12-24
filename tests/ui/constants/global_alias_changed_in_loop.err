@@ -1,7 +1,7 @@
 error[borrow-conflict]: this call changes the module-level `PRIMES` while it is still borrowed here
-  --> global_alias_changed_in_loop.py:12:18
+  --> global_alias_changed_in_loop.py:13:18
    |
-12 |         print(p, grown())
+13 |         print(p, grown())
    |                  ^^^^^^^
    = help: copy what it needs of `PRIMES` into a local first
 

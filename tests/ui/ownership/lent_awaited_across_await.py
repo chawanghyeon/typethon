@@ -26,6 +26,7 @@ store = Store()
 
 
 async def remove(key: int) -> None:
+    global store
     await store.drop(key)
 
 

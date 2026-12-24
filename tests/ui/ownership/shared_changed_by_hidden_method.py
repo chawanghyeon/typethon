@@ -7,11 +7,13 @@ class Guard:
         self.name: str = name
 
     def __del__(self) -> None:
+        global ITEMS
         ITEMS.clear()
 
 
 class Noisy:
     def __str__(self) -> str:
+        global ITEMS
         ITEMS.clear()
         return "noisy"
 

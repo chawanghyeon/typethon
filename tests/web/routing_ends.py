@@ -17,22 +17,26 @@ class Counter:
 
 
 def note(text: str) -> None:
+    global log
     log.append(text)
 
 
 async def slow_note(text: str) -> None:
+    global log
     log.append(f"{text} starts")
     await asyncio.sleep(0.05)
     log.append(f"{text} ends")
 
 
 def broken_note(text: str) -> None:
+    global log
     log.append(text)
     if text == "broken task":
         raise ValueError(text)
 
 
 def database() -> Iterator[str]:
+    global log
     log.append("open")
     try:
         yield "db"
@@ -41,6 +45,7 @@ def database() -> Iterator[str]:
 
 
 async def commit(kind: str = "good") -> AsyncIterator[str]:
+    global log
     yield kind
     log.append(f"commit {kind}")
     if kind == "conflict":
@@ -50,11 +55,13 @@ async def commit(kind: str = "good") -> AsyncIterator[str]:
 
 
 def early() -> Iterator[str]:
+    global log
     yield "early"
     log.append("early end")
 
 
 def early_failure(kind: str = "good") -> Iterator[str]:
+    global log
     yield kind
     log.append("early check")
     if kind == "conflict":
@@ -67,12 +74,14 @@ def counter() -> Counter:
 
 @app.exception_handler(HTTPException)
 async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
+    global log
     log.append(f"handled {exc.status_code}")
     return JSONResponse({"error": str(exc.detail)}, status_code=exc.status_code)
 
 
 @app.get("/run")
 async def run(db: Annotated[str, Depends(database)], tasks: BackgroundTasks) -> dict[str, str]:
+    global log
     tasks.add_task(note, "task")
     log.append("handler")
     return {"db": db}
@@ -152,6 +161,7 @@ async def two_objects(
 
 @app.get("/log")
 async def read_log() -> list[str]:
+    global log
     found = log.copy()
     log.clear()
     return found

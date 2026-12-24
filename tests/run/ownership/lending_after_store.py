@@ -45,6 +45,7 @@ table: dict[int, Item] = {}
 
 
 def register(n: int, name: str) -> Item:
+    global table
     made = Item(name, n)
     key = made.n
     table[key] = made
@@ -54,6 +55,7 @@ def register(n: int, name: str) -> Item:
 
 
 def rename(n: int, name: str) -> Item | None:
+    global table
     if n not in table:
         return None
     changed = Item(name, n, ["renamed"])

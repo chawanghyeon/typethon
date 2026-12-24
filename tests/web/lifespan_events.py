@@ -8,6 +8,7 @@ state: dict[str, str] = {}
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    global state
     state["models"] = "loaded"
     state["count"] = "0"
     yield
@@ -24,6 +25,7 @@ async def read_state() -> dict[str, str]:
 
 @app.post("/bump")
 async def bump() -> dict[str, str]:
+    global state
     state["count"] = str(int(state["count"]) + 1)
     return state
 

@@ -26,6 +26,7 @@ from typethon.typeck.library_objects import held_by_library, held_items
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import base_type, operator_call
 from typethon.typeck.state import FnCtxt
+from typethon.typeck.tables import as_table
 
 DICT_VIEWS = {"keys": DictView.KEYS, "values": DictView.VALS}
 
@@ -52,6 +53,7 @@ def comprehension_over(
             source,
             Code.INVALID_ARGUMENT_TYPE,
             f"{what} takes a list, a set, a dict, a str, a `tuple[T, ...]` or a generator, got {show(t)}",
+            as_table(cx, source, t),
         )
     cx.prechecked.add(source)
     cx.uses[source] = Mode.READ
@@ -102,7 +104,9 @@ def iterated_object(cx: FnCtxt, it: ast.expr) -> Type:
     return made
 
 
-def element_loop(it: ast.expr, t: Type, rest: Taken | None = None) -> tuple[Kind, Type, LoopKind, DictView | None]:
+def element_loop(
+    cx: FnCtxt, it: ast.expr, t: Type, rest: Taken | None = None
+) -> tuple[Kind, Type, LoopKind, DictView | None]:
     if isinstance(t, AsyncIterT):
         raise error_at(
             it,
@@ -130,6 +134,7 @@ def element_loop(it: ast.expr, t: Type, rest: Taken | None = None) -> tuple[Kind
         it,
         Code.INVALID_LOOP,
         f"can only loop over a list, a set, a str, a bytes, range(...) or an iterator, got {show(t)}",
+        as_table(cx, it, t),
     )
 
 

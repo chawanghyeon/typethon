@@ -4,6 +4,7 @@ data = [1, 2, 3]
 
 
 def drop_all() -> None:
+    global data
     data.clear()
 
 
@@ -80,6 +81,7 @@ def attempt_refill(xs: inout[list[int]], n: int) -> None:
 
 
 def main() -> None:
+    global data
     attempt("last", True)
     print(len(data))
     attempt("last", False)

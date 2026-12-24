@@ -5,10 +5,12 @@ from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
+from typethon.middle.natives import COUNTED
 from typethon.middle.program import Taken, Taking, taken_from
 from typethon.middle.special import BINARY, COMPARING, REFLECTED, UNARY
 from typethon.syntax.astutil import (
     assigned,
+    called,
     free_attribute,
     impure,
     indexed,
@@ -208,6 +210,7 @@ class NestedTargets(Transformer):
                 g.target, inner = self.flat(g.target)
                 for name, part in inner:
                     names |= item_names(part, loaded(name, part))
+                    g.ifs = [*part_counts(part, loaded(name, part)), *g.ifs]
             g.ifs = [Replaced(names).visit(c) for c in g.ifs]
         parts = ("key", "value") if isinstance(node, ast.DictComp) else ("elt",)
         for part in parts if names else ():
@@ -218,6 +221,14 @@ class NestedTargets(Transformer):
     visit_SetComp = comprehension
     visit_GeneratorExp = comprehension
     visit_DictComp = comprehension
+
+
+def part_counts(target: ast.Tuple, value: ast.expr) -> list[ast.expr]:
+    held = [placed(ast.Subscript(value, number(i, p), ast.Load()), p) for i, p in enumerate(target.elts)]
+    inner = [
+        c for p, item in zip(target.elts, held, strict=True) if isinstance(p, ast.Tuple) for c in part_counts(p, item)
+    ]
+    return [called(COUNTED, [value, number(len(target.elts), target)], target), *inner]
 
 
 def item_names(target: ast.Tuple, value: ast.expr) -> dict[str, ast.expr]:

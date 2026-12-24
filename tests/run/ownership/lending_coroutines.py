@@ -46,6 +46,7 @@ async def describe(key: int) -> str:
 
 
 async def renamed(key: int, name: str) -> str:
+    global store
     item = await store.need(key)
     item.name = name
     item.tags.append("renamed")
@@ -60,6 +61,7 @@ async def copied(key: int) -> Item:
 
 
 async def main() -> None:
+    global store
     first = await store.add(1, "pen")
     print(first.name, first.price)
     first.price = 2.5

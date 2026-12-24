@@ -6,6 +6,7 @@ class Box:
         self.n: int = n
 
     def __eq__(self, other: object) -> bool:
+        global LOG
         if not isinstance(other, Box):
             return NotImplemented
         LOG.clear()

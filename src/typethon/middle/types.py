@@ -381,6 +381,10 @@ def parts_of(t: Type) -> tuple[Type, ...]:
     return t.elems if isinstance(t, TupleT) else tuple(named_fields(t).values())
 
 
+def of_any_length(t: Type | None) -> TypeGuard[ListT | VarTupleT]:
+    return isinstance(t, ListT | VarTupleT)
+
+
 def parted(t: Type) -> bool:
     return isinstance(t, TupleT) or is_record(t)
 

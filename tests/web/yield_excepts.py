@@ -12,6 +12,7 @@ class OwnerError(Exception):
 
 
 def swallows() -> Iterator[str]:
+    global log
     try:
         yield "s"
     except ValueError as e:
@@ -19,6 +20,7 @@ def swallows() -> Iterator[str]:
 
 
 async def translates(name: str = "ann") -> AsyncIterator[str]:
+    global log
     try:
         yield name
     except OwnerError as e:
@@ -28,6 +30,7 @@ async def translates(name: str = "ann") -> AsyncIterator[str]:
 
 
 def raises_again() -> Iterator[int]:
+    global log
     count = 1
     try:
         yield count

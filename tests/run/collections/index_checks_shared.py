@@ -51,10 +51,12 @@ def globals_changed() -> None:
 
 
 def drop_shared() -> None:
+    global SHARED
     SHARED.pop()
 
 
 async def shrinker() -> None:
+    global TABLE
     TABLE.shrink()
     TABLE.shrink()
 

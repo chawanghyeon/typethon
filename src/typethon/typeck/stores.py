@@ -21,6 +21,7 @@ from typethon.middle.types import (
     VarTupleT,
     immutable,
     is_copy,
+    of_any_length,
     parts_of,
     shared_items,
     show,
@@ -39,7 +40,7 @@ from typethon.syntax.astutil import (
     source_text,
 )
 from typethon.syntax.walk import walk
-from typethon.typeck.annotations import mismatch
+from typethon.typeck.annotations import mismatch, wrong_count
 from typethon.typeck.arguments import read_again
 from typethon.typeck.assignments import (
     assign_value,
@@ -241,16 +242,11 @@ def unpack(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
         cx.base_calls.add(s.value)
     cx.unpackable.add(s.value)
     t = expr(cx, s.value, None if s in cx.unpacked else expected, Mode.OWN)
-    elems = unpacked_fields(cx, s, t)
-    if isinstance(t, VarTupleT):
-        raise error_at(
-            s,
-            Code.INVALID_ASSIGNMENT,
-            f"cannot unpack {show(t)} into {len(target.elts)} targets, as its length is known only when it runs",
-            help_only("index the items, like `t[0]`, or annotate a tuple of fixed length"),
-        )
+    if of_any_length(t) and immutable(t.elem):
+        expr(cx, s.value, t, Mode.READ)
+    elems = (t.elem,) * len(target.elts) if of_any_length(t) else unpacked_fields(cx, s, t)
     if len(elems) != len(target.elts):
-        raise error_at(s, Code.INVALID_ASSIGNMENT, f"cannot unpack {show(t)} into {len(target.elts)} targets")
+        raise wrong_count(s, t, len(target.elts))
     for part, elem in zip(target.elts, elems, strict=True):
         if not isinstance(part, ast.Name):
             store_part(cx, part, elem)
@@ -260,7 +256,7 @@ def unpack(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
         if var is not None:
             unpack_over(cx, part, var, elem)
         bind_local(cx, part, var, elem)
-    cx.destructures[s] = Destructure.UNPACK
+    cx.destructures[s] = Destructure.ITEMS if of_any_length(t) else Destructure.UNPACK
 
 
 def unpack_over(cx: FnCtxt, part: ast.Name, var: Var, elem: Type) -> None:

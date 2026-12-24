@@ -1,27 +1,27 @@
 error[borrow-conflict]: `STATE.user` may hold another value here than when it was tested
-  --> shared_variant_changed_while_waiting.py:26:15
+  --> shared_variant_changed_while_waiting.py:27:15
    |
-25 |         await asyncio.sleep(0)
+26 |         await asyncio.sleep(0)
    |         ---------------------- it can change here
-26 |         print(STATE.user.name)
+27 |         print(STATE.user.name)
    |               ^^^^^^^^^^^^^^^
    = help: keep what it needs of `STATE.user` in a local before that, or test it in between
 
 error[borrow-conflict]: `state.user` may hold another value here than when it was tested
-  --> shared_variant_changed_while_waiting.py:32:15
+  --> shared_variant_changed_while_waiting.py:33:15
    |
-31 |         await asyncio.sleep(0)
+32 |         await asyncio.sleep(0)
    |         ---------------------- it can change here
-32 |         print(state.user.name)
+33 |         print(state.user.name)
    |               ^^^^^^^^^^^^^^^
    = help: keep what it needs of `state.user` in a local before that, or test it in between
 
 error[borrow-conflict]: `STATE.user` may hold another value here than when it was tested
-  --> shared_variant_changed_while_waiting.py:38:15
+  --> shared_variant_changed_while_waiting.py:39:15
    |
-37 |         yield "first"
+38 |         yield "first"
    |         ------------- it can change here
-38 |         yield STATE.user.name
+39 |         yield STATE.user.name
    |               ^^^^^^^^^^^^^^^
    = help: keep what it needs of `STATE.user` in a local before that, or test it in between
 

@@ -14,8 +14,8 @@ def main() -> None:
     errors: list[Exception] = []
     err = Failure("a")
     errors.append(err)
-    err = errors[-1]
-    print(err.name, len(errors))
+    err_exception = errors[-1]
+    print(err_exception.name, len(errors))
 
 
 if __name__ == "__main__":

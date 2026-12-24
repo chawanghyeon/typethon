@@ -8,6 +8,7 @@ log: list[str] = []
 
 
 def write_log(message: str) -> None:
+    global log
     log.append(f"log: {message}")
 
 

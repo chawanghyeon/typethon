@@ -15,6 +15,7 @@ from typethon.middle.types import (
     SetT,
     Type,
     immutable,
+    of_any_length,
     parted,
     parts_of,
     shared_copy,
@@ -104,7 +105,7 @@ def loop_var(cx: FnCtxt, target: ast.expr, kind: Kind, elem: Type) -> None:
 
 def tuple_loop(cx: FnCtxt, s: ast.For, target: ast.Tuple) -> None:
     it, backward = loop_source(s)
-    unpacked = tuple_elements(cx, it, rest_of(cx, target))
+    unpacked = tuple_elements(cx, it, len(target.elts), rest_of(cx, target))
     record_loop(cx, s, ForLoop(unpacked.how, iterator_of(it), backward, None, unpacked.parts, unpacked.strict))
     if len(unpacked.elems) != len(target.elts):
         raise error_at(
@@ -130,7 +131,7 @@ def rest_of(cx: FnCtxt, target: ast.Tuple) -> Taken | None:
     return by if by is not None and by.how is Taking.REST else None
 
 
-def tuple_elements(cx: FnCtxt, it: ast.expr, rest: Taken | None) -> Unpacked:
+def tuple_elements(cx: FnCtxt, it: ast.expr, names: int, rest: Taken | None) -> Unpacked:
     view = dict_view(cx, it)
     if view is not None and view[1].attr == "items":
         call, f = view
@@ -144,14 +145,16 @@ def tuple_elements(cx: FnCtxt, it: ast.expr, rest: Taken | None) -> Unpacked:
     if calls_builtin(it, "zip"):
         return zip_elements(cx, it)
     t = iterated_object(cx, it)
-    if isinstance(t, IterT) and not isinstance(t, AsyncIterT) and parted(t.item):
-        parts = parts_of(t.item)
+    if isinstance(t, IterT) and not isinstance(t, AsyncIterT) and (parted(t.item) or of_any_length(t.item)):
+        parts = (t.item.elem,) * names if of_any_length(t.item) else parts_of(t.item)
         return Unpacked(LoopKind.ITERATOR, [Kind.LOCAL] * len(parts), list(parts))
+    if isinstance(t, ListT) and of_any_length(t.elem):
+        return Unpacked(LoopKind.ROWS, [Kind.LOOP] * names, [t.elem.elem] * names)
     if not (isinstance(t, ListT | SetT) and parted(t.elem)):
         raise error_at(
             it,
             Code.INVALID_LOOP,
-            f"can only unpack a list or set of tuples, `items()` or `enumerate(...)`, got {show(t)}",
+            f"can only unpack a list or set of tuples, a list of lists, `items()` or `enumerate(...)`, got {show(t)}",
         )
     return Unpacked(LoopKind.ROWS, [Kind.LOOP] * len(parts_of(t.elem)), list(parts_of(t.elem)))
 
@@ -240,4 +243,4 @@ def loop_over(cx: FnCtxt, it: ast.expr, rest: Taken | None = None) -> tuple[Kind
         cx.uses[it] = Mode.READ
         assert isinstance(t, ListT)
         return Kind.LOOP, t.elem, LoopKind.ELEMENTS, None
-    return element_loop(it, iterated_object(cx, it), rest)
+    return element_loop(cx, it, iterated_object(cx, it), rest)

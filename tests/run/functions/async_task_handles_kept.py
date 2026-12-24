@@ -22,6 +22,7 @@ async def keep(task: own[asyncio.Task[str]]) -> asyncio.Task[str]:
 
 
 async def main() -> None:
+    global running
     running.append(asyncio.create_task(work()))
     asyncio.create_task(starter())  # noqa: RUF006
     await asyncio.sleep(0.01)

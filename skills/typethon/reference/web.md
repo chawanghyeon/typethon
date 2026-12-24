@@ -45,6 +45,7 @@ counter: list[int] = [0]
 
 @app.post("/items/", status_code=status.HTTP_201_CREATED)
 async def create_item(item: ItemIn) -> Item:
+    global counter, db
     counter[0] += 1
     created = Item(id=counter[0], name=item.name, price=item.price, tags=item.tags)
     key = created.id
@@ -68,6 +69,7 @@ async def read_item(item_id: int) -> Item:
 
 @app.patch("/items/{item_id}")
 async def patch_item(item_id: int, patch: ItemPatch) -> Item:
+    global db
     if item_id not in db:
         raise HTTPException(status_code=404, detail=f"Item {item_id} not found")
     changes = patch.model_dump(exclude_unset=True)

@@ -3,5 +3,6 @@ error[invalid-assignment]: cannot assign str to `best` of type int | None
    |
 13 |     best = "two"
    |            ^^^^^
+   = help: a variable keeps one type; name the new value `best_str` (safe fix)
 
 1 error

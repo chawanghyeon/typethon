@@ -38,6 +38,7 @@ def sum_all(numbers: list[int]) -> int:
 
 
 def remember(label: str) -> None:
+    global SHELF
     SHELF.add(label)
 
 

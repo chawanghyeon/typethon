@@ -22,6 +22,7 @@ def labelled(prefix: str, **labels: str) -> str:
 
 
 def note(name: str) -> None:
+    global recent
     recent.append(name)
 
 

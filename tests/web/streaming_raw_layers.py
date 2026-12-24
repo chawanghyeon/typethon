@@ -23,6 +23,7 @@ async def missing(request: Request, exc: HTTPException) -> JSONResponse:
 
 
 async def pulses(limit: int) -> AsyncIterator[str]:
+    global seen
     sent = 0
     try:
         while sent < limit:

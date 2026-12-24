@@ -24,6 +24,7 @@ outer = Outer()
 
 
 async def main() -> None:
+    global outer
     outer.renew()
     print(await outer.inner.show())
 

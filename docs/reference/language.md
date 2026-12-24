@@ -48,7 +48,7 @@ A function that does more than read a parameter says so in its signature. The wo
 | changes its own object | `self: inout[Self]`, with `from typing import Self` |
 | keeps a parameter in a field, a list, a new object or a kept function | `item: own[Item]` |
 | returns a part of what it was given | `-> borrow[Item]` |
-| gives a module value a new value | `global COUNT` |
+| changes a module value, in place or by a new value | `global COUNT`, `global LOG` |
 
 ```python reject=readonly-parameter
 def add_total(xs: list[int]) -> None:
@@ -269,7 +269,7 @@ VISITS = 0
 
 
 def visit(name: str) -> int:
-    global VISITS
+    global VISITS, STOCK
     VISITS += 1
     STOCK[name] = STOCK.get(name, 0) + 1
     return STOCK[name]
@@ -289,7 +289,9 @@ if __name__ == "__main__":
     main()
 ```
 
-- Every function reads it by name. `STOCK[name] = 1` and `LOG.append(line)` change it in place.
+- Every function reads it by name. A function that changes it, by `VISITS += 1`, `STOCK[name] = 1` or `LOG.append(line)`,
+  names it in `global` (`readonly-global`, and the fix writes the line). A function that only calls one that does writes
+  nothing.
 - A call that changes a module value is refused while the caller still uses a part of it: `for k in STOCK: visit(k)` is
   `borrow-conflict`.
 - It is never handed over. Storing it in another value is `readonly-global`, and the fix copies it.
@@ -399,7 +401,7 @@ CPython runs the same source with the same output, outside the table of [differe
 | `float` | takes no `int` value: write `1.0` or `float(n)`. Arithmetic mixes the two |
 | `bool`, `str`, `bytes` | a `str` and a `bytes` never compare or join |
 | `list[T]`, `dict[K, V]`, `set[T]`, `frozenset[T]` | one type of item. `[1, "a"]` needs the annotation `list[int \| str]` |
-| `tuple[A, B]`, `tuple[T, ...]` | the first has a fixed length and takes a literal index |
+| `tuple[A, B]`, `tuple[T, ...]` | the first has a fixed length and takes a literal index. A list and a `tuple[T, ...]` also unpack, as `k, v = line.split("=")`, with CPython's `ValueError` for another count |
 | `T \| None`, `A \| B` | a union CPython cannot tell apart, such as `list[int] \| list[str]`, is refused |
 | `Literal["a", "b"]` | texts, `int`s and `None`. A plain `str` is not taken until `==` narrows it |
 | `NewType("UserId", int)` | over `int`, `float`, `bool` or `str`. Make one with `UserId(5)` |

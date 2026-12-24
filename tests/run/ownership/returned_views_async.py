@@ -36,6 +36,7 @@ async def page(q: str | None, limit: int, offset: int) -> str:
 
 
 async def main() -> None:
+    global repo
     await repo.add(Item(1, "Pen", 30))
     await repo.add(Item(2, "cup", 10))
     await repo.add(Item(3, "pencil", 20))

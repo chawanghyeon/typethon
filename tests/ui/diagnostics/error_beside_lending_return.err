@@ -3,5 +3,6 @@ error[invalid-assignment]: cannot assign str to `first` of type int
    |
 13 |     first: int = "one"
    |                  ^^^^^
+   = help: annotate `first: str`, or give it a value of type int
 
 1 error

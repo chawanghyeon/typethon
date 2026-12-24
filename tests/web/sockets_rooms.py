@@ -38,6 +38,7 @@ async def names() -> list[str]:
 
 @app.websocket("/ws/{name}")
 async def chat(websocket: WebSocket, name: str) -> None:
+    global manager
     await manager.connect(name, websocket)
     try:
         while True:

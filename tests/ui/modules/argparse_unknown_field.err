@@ -9,5 +9,6 @@ error[invalid-assignment]: cannot assign int to `total` of type str
   |
 9 |     total: str = args.count
   |                  ^^^^^^^^^^
+  = help: annotate `total: int`, or give it a value of type str
 
 2 errors

@@ -9,6 +9,7 @@ error[invalid-assignment]: cannot assign str to `data` of type bytes
   |
 5 |         data: bytes = g.read()
   |                       ^^^^^^^^
+  = help: annotate `data: str`, or give it a value of type bytes
 
 error[invalid-argument-type]: `rb+` is not a mode of `open`: `+` modes read and write one file, which a file here does not
  --> open_binary_text.py:6:27

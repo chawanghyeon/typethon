@@ -3,6 +3,7 @@ error[invalid-assignment]: cannot assign str to `total` of type int
   |
 2 |     total: int = "zero"
   |                  ^^^^^^
+  = help: annotate `total: str`, or give it a value of type int
 
 error[unresolved-attribute]: unknown method `missing`
  --> statement_errors_together.py:4:10

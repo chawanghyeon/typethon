@@ -14,12 +14,14 @@ calls: list[str] = []
 
 @cache
 def fib(n: int) -> int:
+    global calls
     calls.append(f"fib {n}")
     return n if n < 2 else fib(n - 1) + fib(n - 2)
 
 
 @cache
 def shout(word: str, times: int) -> str:
+    global calls
     calls.append(f"shout {word}")
     return word.upper() * times
 

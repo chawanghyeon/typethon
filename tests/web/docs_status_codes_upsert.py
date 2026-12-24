@@ -14,6 +14,7 @@ async def upsert_item(
     name: Annotated[str | None, Body()] = None,
     size: Annotated[int | None, Body()] = None,
 ):
+    global items
     if item_id in items:
         item = items[item_id]
         item["name"] = name

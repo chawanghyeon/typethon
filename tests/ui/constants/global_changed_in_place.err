@@ -1,0 +1,43 @@
+error[readonly-global]: `add` changes the module value `SEEN`
+  --> global_changed_in_place.py:15:9
+   |
+15 |         SEEN.add(n)
+   |         ^^^^
+   = help: declare `global SEEN` in it (safe fix)
+
+error[readonly-global]: `fill` changes the module value `TABLE`
+  --> global_changed_in_place.py:20:5
+   |
+20 |     TABLE["k"] = [1]
+   |     ^^^^^^^^^^
+   = help: declare `global TABLE` in it (safe fix)
+
+error[readonly-global]: `through_a_name` changes the module value `TABLE`
+  --> global_changed_in_place.py:25:5
+   |
+25 |     held = TABLE[k]
+   |     ^^^^
+   = help: declare `global TABLE` in it (safe fix)
+
+error[readonly-global]: `in_a_loop` changes the module value `TABLE`
+  --> global_changed_in_place.py:30:18
+   |
+30 |     for items in TABLE.values():
+   |                  ^^^^^
+   = help: declare `global TABLE` in it (safe fix)
+
+error[readonly-global]: `in_a_nested_function` changes the module value `LOG`
+  --> global_changed_in_place.py:36:9
+   |
+36 |         LOG.append(str(n))
+   |         ^^^
+   = help: declare `global LOG` in it (safe fix)
+
+error[readonly-global]: `beside_another` changes the module value `LOG`
+  --> global_changed_in_place.py:45:5
+   |
+45 |     LOG.append("x")
+   |     ^^^
+   = help: declare `global LOG` in it (safe fix)
+
+6 errors

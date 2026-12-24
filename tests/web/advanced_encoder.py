@@ -29,6 +29,7 @@ async def read_item(item_id: str) -> Item:
 
 @app.put("/items/{item_id}", response_model=Item)
 async def update_item(item_id: str, item: Item) -> Item:
+    global items
     update_item_encoded = jsonable_encoder(item)
     items[item_id] = update_item_encoded
     return item
@@ -36,6 +37,7 @@ async def update_item(item_id: str, item: Item) -> Item:
 
 @app.put("/store/{id}")
 async def store(id: str, item: Item) -> dict[str, int]:
+    global fake_db
     fake_db[id] = jsonable_encoder(item)
     return {"stored": len(fake_db)}
 

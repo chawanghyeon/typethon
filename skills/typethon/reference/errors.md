@@ -12,7 +12,7 @@ imports, classes and signatures before the others: an item that fails hides the 
 | `move-out-of-borrow` | write `own[...]` on a kept parameter or `-> borrow[...]` on a returned part, or copy the item |
 | `invalid-inout` | pass a variable, field, element or new value; give the parameter no default; use `setdefault` instead of `get(k, [])` |
 | `invalid-return-type` | return the written type on every path; annotate a helper that always raises `-> NoReturn`; drop `borrow` where a new value is returned |
-| `readonly-global` | store a copy of the module value; in an extension module pass it as a parameter |
+| `readonly-global` | write `global NAME` in the function that changes it; store a copy of the module value; in an extension module pass it as a parameter |
 | `subclass-as-base` | call `super().__init__(...)`; give an overriding method the types and contracts of the base |
 
 ## Ownership

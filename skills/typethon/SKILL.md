@@ -26,7 +26,7 @@ self.items: dict[str, Item] = {}          # in __init__
 | changes its object | `self: inout[Self]` |
 | keeps what it is given, in a field, a container or a new object | `item: own[Item]` |
 | returns a part of what it was given | `-> borrow[Item]`, `-> borrow[Item \| None]` |
-| gives a module value a new value | `global NAME` in its body; `LOG.append(x)` needs none |
+| changes a module value: `N += 1`, `LOG.append(x)`, `D[k] = v` | `global LOG` as its first line; a caller of it writes nothing |
 
 **3. Each value has one owner, and is changed through one name at a time.** Handing a list, dict, set or object over
 ends the use of the old name. To use both, write the copy. Numbers, texts and tuples of them are shared freely.
@@ -166,11 +166,12 @@ another way.
 | store a list or object and go on using the old name | read it back: `item = rows[-1]`, `item = self.last`, or store `xs.copy()` |
 | `return [u for u in users if u.active]` of objects | `return copy.deepcopy([...])`, or return names or indices |
 | `list(rows)`, `rows.copy()`, `a + b`, `a.extend(b)`, `[[0]] * 3` of lists or objects | `copy.deepcopy(rows)`; append `copy.deepcopy(x)` of each in a loop; `[[0] for _ in range(3)]` |
-| `x = 1`, later `x = "a"`; `xs = sorted(xs)` on a parameter | a new name for the new value |
+| `x = 1`, later `x = "a"`; `xs = sorted(xs)` on a parameter | a new name for the new value; `check --fix` writes it |
+| `DAYS = ("Mon", "Tue")` read as `DAYS[i]` | `DAYS: tuple[str, ...] = ("Mon", "Tue")`; in a class `ClassVar[tuple[str, ...]]`; `check --fix` writes it |
 | `[1, "a"]`, `{"a": 1, "b": "x"}` | `xs: list[int \| str]`, a `@dataclass`, or `dict[str, Any]` for JSON |
 | `for row in rows: row = [0]` | `for i in range(len(rows)): rows[i] = [0]` |
 | `f = lambda x: x + 1` | a `def`, or `f: Callable[[int], int] = lambda x: x + 1` |
-| `pairs = zip(a, b)`, `ks = d.keys()` | `list(zip(a, b))`, `list(d)` |
+| `pairs = zip(a, b)`, `r = range(n)`, `ks = d.keys()` | `list(zip(a, b))`, `list(range(n))`, `list(d)` |
 | `if obj:` for an object; a `match` that leaves values out | a test of a field or `is not None`; the missing case or `case _:` |
 | `except:` | `except Exception:` |
 | `print(obj)`, `a == b` on a plain class | `@dataclass`, or define `__repr__` and `__eq__` |

@@ -37,6 +37,10 @@ def moved(n: int) -> int:
 
 
 def main() -> None:
+    global COUNTS
+    global GROUPS
+    global HOLDERS
+    global VALUES
     COUNTS["ab"[index(1)]] += index(3)
     COUNTS["b"] += COUNTS["b"]
     GROUPS[index(2)] += ["x"]

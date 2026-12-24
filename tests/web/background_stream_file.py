@@ -8,6 +8,7 @@ LOG: list[str] = []
 
 
 def note(message: str, times: int = 1) -> None:
+    global LOG
     for _ in range(times):
         LOG.append(message)
 

@@ -14,11 +14,13 @@ from typethon.middle.types import (
     Mode,
     SetT,
     Type,
+    immutable,
     is_copy,
+    of_any_length,
 )
 from typethon.mir.body import Assign, BinaryOp, Copy, Drop, Field, Index, Keep, Move, Operand, Place, RefKind, Use
 from typethon.mir.build_calls import call_expr
-from typethon.mir.build_checks import check_bounds, guard_int, op_name
+from typethon.mir.build_checks import check_bounds, guard_int, list_parts, op_name
 from typethon.mir.build_order import detached_from
 from typethon.mir.build_places import (
     address,
@@ -37,6 +39,7 @@ from typethon.mir.build_places import (
     read_type,
     settle,
     slice_operands,
+    standing,
     steadied,
     type_of,
     value_of,
@@ -46,6 +49,12 @@ from typethon.mir.build_places import (
 from typethon.mir.build_scopes import end_statement, keep_scope, shares_source
 from typethon.mir.build_state import BodyBuilder, moved
 from typethon.syntax.astutil import access_path, same_expression, takes_slice
+
+
+def call_rewritten(b: BodyBuilder, target: ast.expr) -> None:
+    call = b.prog.rewrites[target].call
+    assert isinstance(call, ast.Call)
+    call_expr(b, call, None)
 
 
 def tuple_targets(s: ast.Assign | ast.AnnAssign) -> tuple[list[ast.expr], ast.expr]:
@@ -79,7 +88,7 @@ def stmt_Assign(b: BodyBuilder, s: ast.Assign | ast.AnnAssign) -> None:
     if once is not None:
         settle(b, target, s.value, once)
     if target in b.prog.rewrites:
-        call_expr(b, b.prog.rewrites[target].call, None)
+        call_rewritten(b, target)
     else:
         assign_value(b, target, s.value)
     keep_scope(b, target)
@@ -126,7 +135,7 @@ def stmt_Delete(b: BodyBuilder, s: ast.Delete) -> None:
             continue
         assert isinstance(target, ast.Subscript)
         if target in b.prog.rewrites:
-            call_expr(b, b.prog.rewrites[target].call, None)
+            call_rewritten(b, target)
         else:
             delete_item(b, target, span_of(s))
     end_statement(b, s)
@@ -201,11 +210,28 @@ def unpack(b: BodyBuilder, s: ast.Assign | ast.AnnAssign) -> None:
     end_statement(b, s)
 
 
+def unpack_items(b: BodyBuilder, s: ast.Assign | ast.AnnAssign) -> None:
+    targets, value = tuple_targets(s)
+    t, where = b.prog.types[value], span_of(s)
+    assert of_any_length(t)
+    elem = t.elem
+    whole = standing(b, value) if immutable(elem) else b.result_place(None, t, value)
+    if not immutable(elem):
+        into(b, value, whole)
+    for target, part in zip(targets, list_parts(b, whole, t, targets, where), strict=True):
+        wrap = b.prog.wraps.get(target)
+        given = moved(Place(part), elem)
+        op, stored = (given, elem) if wrap is None else (wrapped_part(b, target, given, elem, wrap), wrap)
+        store(b, target, op, stored)
+    end_statement(b, s)
+
+
 DESTRUCTURES: dict[Destructure, Callable[[BodyBuilder, ast.Assign | ast.AnnAssign], None]] = {
     Destructure.SWAP: swap,
     Destructure.UNPACK: unpack,
     Destructure.SPLIT: split,
     Destructure.TAKE: take,
+    Destructure.ITEMS: unpack_items,
 }
 
 

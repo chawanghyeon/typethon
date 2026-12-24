@@ -11,6 +11,7 @@ STATE = State()
 
 
 async def turn() -> None:
+    global STATE
     STATE.items, STATE.spare = STATE.spare, STATE.items
 
 

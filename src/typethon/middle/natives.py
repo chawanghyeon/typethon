@@ -11,6 +11,7 @@ MADE = "ttw__"
 PREFIX = "$native_"
 HIDDEN = f"{MADE}native_"
 COPIED = f"{PREFIX}copy"
+COUNTED = f"{PREFIX}counted"
 RENAMED = ("id", "name", "arg")
 
 

@@ -53,6 +53,7 @@ counter = Counter()
 
 
 def get_session() -> Iterator[str]:
+    global events
     events.append("open")
     try:
         yield "session"
@@ -95,11 +96,13 @@ async def guarded() -> dict[str, str]:
 
 @app.get("/count/")
 async def count(hits: Annotated[int, Depends(counter)]) -> dict[str, int]:
+    global counter
     return {"hits": hits}
 
 
 @app.get("/session/")
 async def session(db: Annotated[str, Depends(get_session, scope="function")]) -> dict[str, str]:
+    global events
     events.append("handler")
     return {"db": db}
 

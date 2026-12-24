@@ -17,6 +17,7 @@ OUTER = Outer()
 
 
 def replace() -> None:
+    global OUTER
     OUTER.get().names = ["c"]
 
 

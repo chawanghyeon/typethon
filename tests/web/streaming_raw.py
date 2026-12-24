@@ -11,6 +11,7 @@ flow: list[str] = []
 
 
 async def ticks(limit: int) -> AsyncIterator[str]:
+    global events
     try:
         for i in range(limit):
             events.append(f"tick {i}")
@@ -27,6 +28,7 @@ async def broken() -> AsyncIterator[str]:
 
 
 async def endless() -> AsyncIterator[str]:
+    global flow
     try:
         while True:
             flow.append("x")

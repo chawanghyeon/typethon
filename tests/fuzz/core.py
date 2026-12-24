@@ -31,6 +31,9 @@ MODEL_HEADER = "from pydantic import BaseModel, Field, ValidationError\n\n\n"
 ASYNC_GUARD = '\n\nif __name__ == "__main__":\n    asyncio.run(main())\n'
 
 
+MODULE_VALUE = re.compile(r"^(PFX_\w+)(?:: [^=\n]+)? = ", re.MULTILINE)
+
+
 @dataclass(frozen=True)
 class Lines:
     text: tuple[str, ...]
@@ -112,7 +115,9 @@ def build(c: Ctx, parts: Parts) -> list[str]:
 
 def scenario(c: Ctx, parts: Parts, is_async: bool = False) -> Scenario:
     keyword = "async def" if is_async else "def"
-    run = [f"{keyword} {c.p}_run() -> None:", *("    " + line for line in build(c, parts))]
+    shared = ", ".join(MODULE_VALUE.findall(parts.top)).replace("PFX", c.p)
+    body = [*([f"global {shared}"] if shared else []), *build(c, parts)]
+    run = [f"{keyword} {c.p}_run() -> None:", *("    " + line for line in body)]
     top = (parts.top + "".join(c.extra)).replace("PFX", c.p)
     call = f"await {c.p}_run()" if is_async else f"{c.p}_run()"
     return Scenario(top + "\n\n" + "\n".join(run) + "\n", call)

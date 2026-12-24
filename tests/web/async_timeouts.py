@@ -58,5 +58,6 @@ async def parts() -> dict[str, str]:
 
 @app.get("/kept")
 async def kept() -> dict[str, int]:
+    global RUNNING
     RUNNING.append(asyncio.create_task(background()))
     return {"running": len(RUNNING)}

@@ -87,6 +87,7 @@ from typethon.typeck.open_types import fill, fill_list, partial_kind
 from typethon.typeck.places import require_value, static_owner
 from typethon.typeck.reductions import DEFAULTED, extreme, keyed_call, reduce_call
 from typethon.typeck.state import FnCtxt
+from typethon.typeck.tables import as_table
 from typethon.typeck.text_methods import str_method, str_static
 from typethon.typeck.typed_dict_calls import typed_method
 from typethon.typeck.variables import (
@@ -243,7 +244,8 @@ def new_object(cx: FnCtxt, e: ast.Call, name: str) -> Type:
 
 def builtin_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     if name in LOOP_BUILTINS:
-        advice = help_only(f"write `list({source_text(e)})` to hold the items in a list")
+        text = f"list({source_text(e)})"
+        advice = Fix(f"write `{text}` to hold the items in a list", Applicability.UNSAFE, (replaced(e, text),))
         raise error_at(e, Code.INVALID_CALL, f"{name}(...) can only be used in a for loop", advice)
     if name in SPECIAL_BUILTINS:
         return SPECIAL_BUILTINS[name](cx, e)
@@ -432,7 +434,10 @@ def builtin_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Typ
             require_value(recv, f.value)
         raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"unknown method `{name}`")
     raise error_at(
-        f, Code.UNRESOLVED_ATTRIBUTE, f"`{name}` needs a {' or '.join(owners)}, got {show(recv)}", member_help(recv)
+        f,
+        Code.UNRESOLVED_ATTRIBUTE,
+        f"`{name}` needs a {' or '.join(owners)}, got {show(recv)}",
+        member_help(recv) or as_table(cx, f.value, recv),
     )
 
 

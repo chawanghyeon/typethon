@@ -22,6 +22,7 @@ def chain(n: int) -> Node:
 
 
 def keep(n: int) -> int:
+    global KEPT
     made = chain(n)
     made.next = None
     KEPT.append(made)

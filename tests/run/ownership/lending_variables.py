@@ -52,6 +52,7 @@ def sharing() -> None:
 
 
 def main() -> None:
+    global table
     rows = [Item("x", 1), Item("y", 9), Item("z", 5)]
     best = highest(rows)
     if best is not None:

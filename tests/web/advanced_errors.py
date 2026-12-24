@@ -31,12 +31,14 @@ async def unicorn_exception_handler(request: Request, exc: UnicornException) -> 
 
 @app.exception_handler(StarletteHTTPException)
 async def custom_http_exception_handler(request: Request, exc: StarletteHTTPException) -> Response:
+    global seen
     seen.append(f"{request.method} {request.url.path} -> {exc.status_code}")
     return await http_exception_handler(request, exc)
 
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    global seen
     seen.append(f"{request.method} {request.url.path} invalid")
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

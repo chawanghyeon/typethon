@@ -27,6 +27,7 @@ async def read_item(item_id: str):
 
 @app.patch("/items/{item_id}")
 async def update_item(item_id: str, item: Item) -> Item:
+    global items
     stored_item_data = items[item_id]
     stored_item_model = Item(**stored_item_data)
     update_data = item.model_dump(exclude_unset=True)

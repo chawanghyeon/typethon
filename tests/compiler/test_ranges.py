@@ -118,6 +118,7 @@ def test_a_module_value_changed_by_a_call_keeps_its_check() -> None:
     source = (
         "data = [1, 2, 3]\n\n\n"
         "def drop_all() -> None:\n"
+        "    global data\n"
         "    data.clear()\n\n\n"
         "def f() -> int:\n"
         "    n = len(data)\n"

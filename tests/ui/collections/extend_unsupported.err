@@ -27,6 +27,6 @@ error[invalid-call]: range(...) can only be used in a for loop
    |
 13 |         ys += range(i)
    |               ^^^^^^^^
-   = help: write `list(range(i))` to hold the items in a list
+   = help: write `list(range(i))` to hold the items in a list (unsafe fix)
 
 5 errors

@@ -1,0 +1,38 @@
+def copied(items: list[int]) -> list[int]:
+    items_new = items.copy()
+    items_new.append(1)
+    return items_new
+
+
+def ordered(items: list[int]) -> str:
+    items_new = sorted(items)
+    return f"{items_new[0]} of {items_new}"
+
+
+def looped(items: list[int]) -> list[int]:
+    """Adds 0, 1 and 2 to each item."""
+    items_new = items.copy()
+    for i in range(3):
+        items_new = [x + i for x in items_new]
+    return items_new
+
+
+def either(items: dict[str, int], more: bool) -> int:
+    items_new = items.copy()
+    if more:
+        items_new = {**items_new, "more": 1}
+    return len(items_new)
+
+
+def deep(tree: dict[str, list[list[int]]], rows: list[list[int]]) -> int:
+    for key in tree:
+        rows = tree[key]
+    return len(rows)
+
+
+def main() -> None:
+    print(copied([1]), ordered([2, 1]), looped([1]), either({"a": 1}, True), deep({"a": [[1]]}, []))
+
+
+if __name__ == "__main__":
+    main()

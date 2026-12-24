@@ -3,5 +3,6 @@ error[unsupported-syntax]: `COUNT` is used before its `global` statement
   |
 6 |     global COUNT
   |     ^^^^^^^^^^^^
+  = help: move it to the top
 
 1 error

@@ -66,4 +66,5 @@ def echo(item: Item) -> borrow[Item]:
 
 @app.post("/items/{key}/lower")
 def lowered(key: Key, by: float = 0.5) -> bool:
+    global store
     return lower(store, key, by)

@@ -14,14 +14,16 @@ from typethon.diagnostics.errors import (
     Span,
     error_at,
     help_only,
+    inserted,
     inside_library,
+    replaced,
     span_of,
     written_after,
 )
 from typethon.middle.program import Class, Func, Param, shown_name
 from typethon.middle.special import CHANGING, SPECIAL, family
 from typethon.middle.types import NONE, BoxFnT, ClosureT, CoroT, DynT, FnT, IterT, Mode, TaskT, Type, holds_loans, show
-from typethon.syntax.astutil import every_arg
+from typethon.syntax.astutil import every_arg, is_docstring
 from typethon.syntax.contracts import BORROW, written_contract
 
 DOTTED = re.compile(r"\b([a-z_][\w.]*)\.([A-Za-z]\w*)")
@@ -112,3 +114,16 @@ def contract_fix(prog: Signatures, func: str, param: Param, mode: Mode) -> Fix:
     needs = [("typethon", mode.value)]
     needs += [("typing", "Self")] if receives and any(arg.annotation is None for arg in bare) else []
     return Fix(SAID[mode], Applicability.SAFE if edits else Applicability.DISPLAY, tuple(edits), tuple(needs))
+
+
+def declared_change(function: ast.FunctionDef | ast.AsyncFunctionDef, name: str, file: int | None) -> Fix:
+    body = function.body
+    first = body[is_docstring(body[0]) and len(body) > 1]
+    said = f"declare `global {name}` in it"
+    if first.lineno == function.lineno:
+        return help_only(said)
+    if isinstance(first, ast.Global):
+        edit = replaced(first, f"global {', '.join([*first.names, name])}")
+    else:
+        edit = inserted(first.lineno, f"global {name}\n{' ' * first.col_offset}", first.col_offset)
+    return Fix(said, Applicability.SAFE, (replace(edit, span=replace(edit.span, file=file)),))

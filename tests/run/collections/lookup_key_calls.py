@@ -6,21 +6,25 @@ LOG: list[str] = []
 
 
 def last() -> int:
+    global LOG
     LOG.append("last")
     return len(XS) - 1
 
 
 def named(keys: inout[list[str]]) -> str:
+    global LOG
     LOG.append("named")
     return keys.pop()
 
 
 def spare() -> list[int]:
+    global LOG
     LOG.append("spare")
     return [0]
 
 
 def add(n: int) -> int:
+    global XS
     XS.append(n)
     return 0
 

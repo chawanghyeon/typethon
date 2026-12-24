@@ -1,7 +1,7 @@
 error[borrow-conflict]: cannot change `store` while `item` borrows it
-  --> lent_awaited_dropped.py:30:11
+  --> lent_awaited_dropped.py:31:11
    |
-30 |     await store.drop(1)
+31 |     await store.drop(1)
    |           ^^^^^^^^^^^^^
    = help: finish with `item` first and read it again after this, or copy what you need of it into a local
 

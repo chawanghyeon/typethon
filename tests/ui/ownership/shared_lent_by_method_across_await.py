@@ -34,6 +34,7 @@ room = Room()
 
 
 async def main() -> None:
+    global room
     room.add("c")
     print(await room.show())
 

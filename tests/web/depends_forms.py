@@ -31,23 +31,28 @@ scale = Scale(3)
 
 
 def tick() -> int:
+    global order
     order.append("tick")
     return len(order)
 
 
 def mark_app() -> None:
+    global order
     order.append("app")
 
 
 def mark_include() -> None:
+    global order
     order.append("include")
 
 
 def mark_router() -> None:
+    global order
     order.append("router")
 
 
 def mark_route() -> None:
+    global order
     order.append("route")
 
 

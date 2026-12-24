@@ -68,6 +68,7 @@ class Fix:
 
 
 LISTED = ", "
+ANNOTATED = ": "
 
 
 @dataclass(frozen=True)
@@ -502,6 +503,10 @@ def overlaps(a: tuple[int, int], b: tuple[int, int]) -> bool:
     return a[0] < b[1] and b[0] < a[1]
 
 
+def repeats_once(content: str) -> bool:
+    return content.endswith("\n") or content.startswith((LISTED, ANNOTATED))
+
+
 def edit_range(texts: list[str], starts: list[list[int]], edit: Edit) -> tuple[int, int, int, str]:
     slot, span = file_slot(edit.span), edit.span
     begin = position(texts[slot], starts[slot], span.line, span.col)
@@ -519,7 +524,7 @@ def apply_fixes_to(texts: list[str], diagnostics: list[Diagnostic], unsafe: bool
         ranges = [edit_range(texts, starts, e) for e in d.fix.edits]
         if any(r[0] == t[0] and overlaps(r[1:3], t[1:3]) for r in ranges for t in taken):
             continue
-        taken += [r for r in ranges if r not in taken or not (r[3].endswith("\n") or r[3].startswith(LISTED))]
+        taken += [r for r in ranges if r not in taken or not repeats_once(r[3])]
         count += 1
     out = list(texts)
     for _, (slot, start, end, content) in sorted(enumerate(taken), key=lambda r: (r[1][1], r[0]), reverse=True):

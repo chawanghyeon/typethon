@@ -20,6 +20,7 @@ class Tick(BaseModel):
 
 @app.get("/lines/{limit}")
 async def lines(limit: int) -> AsyncIterable[Tick]:
+    global events
     try:
         for i in range(limit):
             events.append(f"line {i}")

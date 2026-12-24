@@ -29,17 +29,20 @@ PFX_store = PFX_Store()
 
 
 def PFX_note(msg: str) -> None:
+    global PFX_log, PFX_counts
     PFX_log.append(msg)
     PFX_counts[0] += 1
 
 
 def PFX_add(key: str, name: str, n: int) -> None:
+    global PFX_items, PFX_tags
     PFX_items[key] = Item(name, n)
     PFX_note("add " + key)
     PFX_tags.add(name)
 
 
 def PFX_bump(key: str, k: int) -> int:
+    global PFX_items, PFX_counts
     if key not in PFX_items:
         raise KeyError(key)
     item = PFX_items[key]
@@ -49,11 +52,13 @@ def PFX_bump(key: str, k: int) -> int:
 
 
 def PFX_remove(key: str) -> None:
+    global PFX_items
     del PFX_items[key]
     PFX_note("remove " + key)
 
 
 def PFX_clear() -> None:
+    global PFX_items
     PFX_items.clear()
 
 

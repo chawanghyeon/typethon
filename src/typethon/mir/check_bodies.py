@@ -10,6 +10,7 @@ from typethon.mir.body import BasicBlock, Body, Local
 from typethon.mir.borrowck import BorrowChecker
 from typethon.mir.changing import Changing
 from typethon.mir.effects import Effects, Roots
+from typethon.mir.module_changes import ModuleChanges
 from typethon.mir.pointers import Handing, Handover, Pointing, change_globals, rebind_params
 from typethon.mir.sharing import SharedValues
 from typethon.mir.stoppers import stoppers_named
@@ -107,6 +108,9 @@ def check_borrows(bodies: list[Body], prog: Program, errors: Diagnostics) -> Wan
         mark = errors.mark()
         wanted = checked_once(forms, prog, errors)
         if chosen == [(form.pointing, frozenset(form.changing)) for form in forms]:
+            changes = ModuleChanges(prog, errors)
+            for body in bodies:
+                changes.check(body)
             return wanted
         errors.undo(mark)
 

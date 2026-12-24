@@ -3,5 +3,6 @@ error[invalid-assignment]: cannot assign str to `x` of type int
   |
 3 |     x = 'a'
   |         ^^^
+  = help: a variable keeps one type; name the new value `x_str` (safe fix)
 
 1 error

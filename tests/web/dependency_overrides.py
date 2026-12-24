@@ -22,11 +22,13 @@ class FakeClock:
 
 
 def current_user(x_user: Annotated[str, Header()]) -> str:
+    global calls
     calls.append("real")
     return "real-" + x_user
 
 
 def fake_user(prefix: str = "fake") -> str:
+    global calls
     calls.append("fake")
     return prefix + "-user"
 

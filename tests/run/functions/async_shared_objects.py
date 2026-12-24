@@ -65,6 +65,8 @@ async def announce(names: list[str], what: str) -> int:
 
 
 async def worker(prefix: str, count: int) -> None:
+    global ACTIVE
+    global service
     for i in range(count):
         ACTIVE.append(f"{prefix}{i}")
         print(await service.add(f"{prefix}{i}"))
@@ -75,6 +77,7 @@ async def worker(prefix: str, count: int) -> None:
 
 
 async def collect(names: own[list[str]]) -> None:
+    global ACTIVE
     for name in names:
         await asyncio.sleep(0)
         ACTIVE.append(name + "!")

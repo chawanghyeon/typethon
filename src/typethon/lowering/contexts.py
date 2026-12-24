@@ -30,6 +30,7 @@ from typethon.syntax.contracts import INOUT, contract_of
 from typethon.syntax.scopes import ScopeMap, bound_names
 from typethon.syntax.walk import Transformer, children, copied, walk
 from typethon.validate.class_shape import CANCELLED_EXIT, is_async_context_manager, is_context_manager
+from typethon.validate.function_rules import declare_global, declared_global
 from typethon.validate.generator_types import yields
 from typethon.validate.syntax import Module
 
@@ -396,6 +397,7 @@ class WithRewriter(Transformer):
         self.scopes = scopes
         self.fresh = fresh
         self.expanding: list[str] = []
+        self.shared: frozenset[str] = frozenset()
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
         if node.decorator_list:
@@ -549,8 +551,9 @@ class WithRewriter(Transformer):
         return [*bind, *self.surrounded(node, func, kept, marker, [*arrival, *body])]
 
     def local_names(self, func: ast.FunctionDef, given: ast.expr | None, target: ast.Name | None) -> dict[str, str]:
-        scope = f"$a{self.fresh()}"
-        names = {name: f"{scope}_{name}" for name in bound_names(func)}
+        scope, shared = f"$a{self.fresh()}", declared_global(func)
+        self.shared |= shared
+        names = {name: f"{scope}_{name}" for name in bound_names(func) if name not in shared}
         if target is not None and isinstance(given, ast.Name) and given.id in names:
             names[given.id] = target.id
         return names
@@ -645,7 +648,13 @@ class WithRewriter(Transformer):
 
 
 def lower_with(func: ast.FunctionDef, managers: Managers, scopes: set[ast.Try], fresh: Callable[[], str]) -> None:
-    WithRewriter(managers, scopes, fresh).generic_visit(func)
+    rewriter, bound = WithRewriter(managers, scopes, fresh), {*bound_names(func)}
+    rewriter.generic_visit(func)
+    hidden = sorted(rewriter.shared & bound - declared_global(func))
+    if hidden:
+        message = f"`{hidden[0]}` is a local here and a module value that a manager of this function changes"
+        raise error_at(func, Code.NAME_CONFLICT, message, help_only("give the local another name"))
+    declare_global(func, rewriter.shared)
     for n in walk(func):
         if (
             isinstance(n, ast.Call)

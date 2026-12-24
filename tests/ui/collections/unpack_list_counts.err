@@ -1,0 +1,25 @@
+error[invalid-assignment]: cannot unpack tuple[int, int, int] into 2 targets
+ --> unpack_list_counts.py:3:21
+  |
+3 |     print([k for _, (k, v) in enumerate(rows)])
+  |                     ^^^^^^
+
+error[invalid-assignment]: cannot unpack int into 2 targets
+ --> unpack_list_counts.py:4:5
+  |
+4 |     first, second = 5
+  |     ^^^^^^^^^^^^^^^^^
+
+error[invalid-loop]: can only unpack a list or set of tuples, a list of lists, `items()` or `enumerate(...)`, got list[int]
+ --> unpack_list_counts.py:5:17
+  |
+5 |     for a, b in [1, 2]:
+  |                 ^^^^^^
+
+error[invalid-assignment]: cannot unpack set[str] into 2 targets
+ --> unpack_list_counts.py:7:5
+  |
+7 |     key, value = {"a", "b"}
+  |     ^^^^^^^^^^^^^^^^^^^^^^^
+
+4 errors

@@ -17,6 +17,7 @@ STATE = State(User("ann"))
 
 
 async def forget() -> None:
+    global STATE
     STATE.user = None
 
 

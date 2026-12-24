@@ -1,21 +1,21 @@
 error[borrow-conflict]: the `__del__` of an object that ends here changes the module-level `ITEMS` while it is still borrowed here
-  --> shared_changed_by_hidden_method.py:22:5
+  --> shared_changed_by_hidden_method.py:24:5
    |
-22 |     g = Guard("b")
+24 |     g = Guard("b")
    |     ^
    = help: copy what it needs of `ITEMS` into a local first
 
 error[borrow-conflict]: this call changes the module-level `ITEMS` while it is still borrowed here
-  --> shared_changed_by_hidden_method.py:33:5
+  --> shared_changed_by_hidden_method.py:35:5
    |
-33 |     release(guards)
+35 |     release(guards)
    |     ^^^^^^^^^^^^^^^
    = help: copy what it needs of `ITEMS` into a local first
 
 error[borrow-conflict]: this call changes the module-level `ITEMS` while it is still borrowed here
-  --> shared_changed_by_hidden_method.py:40:12
+  --> shared_changed_by_hidden_method.py:42:12
    |
-40 |     text = f"{n}"
+42 |     text = f"{n}"
    |            ^^^^^^
    = help: copy what it needs of `ITEMS` into a local first
 

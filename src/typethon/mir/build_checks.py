@@ -2,7 +2,8 @@ import ast
 import sys
 
 from typethon.diagnostics.errors import Span
-from typethon.middle.types import INT
+from typethon.middle.program import Intrinsic
+from typethon.middle.types import BOOL, INT, ListT, Type, immutable
 from typethon.mir.body import (
     Assign,
     BinaryOp,
@@ -11,14 +12,17 @@ from typethon.mir.body import (
     Fits,
     Index,
     Len,
+    Local,
     Operand,
     Place,
+    RefKind,
     Statement,
     Terminator,
+    Use,
     indexed,
     node_places,
 )
-from typethon.mir.build_state import BodyBuilder
+from typethon.mir.build_state import BodyBuilder, moved
 
 ZERO_DIVISION = (
     dict.fromkeys(("FloorDiv", "Mod", "Div"), "division by zero")
@@ -42,6 +46,30 @@ def length_of_place(b: BodyBuilder, items: Place, where: Span) -> Operand:
     length = b.temp(INT, f"len({b.locals[items.local].text})")
     b.push(Assign(Place(length), Len(items), where))
     return Copy(Place(length))
+
+
+def check_count(b: BodyBuilder, items: Place, t: Type, wanted: int, where: Span) -> None:
+    given = b.ref_to(items, t, RefKind.SHARED, None, where)
+    fits = b.temp(BOOL, b.locals[items.local].text)
+    b.emit_call(Intrinsic.COUNTED, [given, Constant(wanted, INT)], Place(fits), None, where)
+
+
+def numbered(b: BodyBuilder, items: Place, k: int, where: Span) -> Place:
+    index = b.temp(INT, str(k))
+    b.push(Assign(Place(index), Use(Constant(k, INT)), where))
+    return items.project(Index(index, where.line, checked=False))
+
+
+def list_parts(b: BodyBuilder, items: Place, t: ListT, targets: list[ast.expr], where: Span) -> list[Local]:
+    check_count(b, items, t, len(targets), where)
+    parts = [b.temp(t.elem, target) for target in targets]
+    if immutable(t.elem):
+        for k, part in enumerate(parts):
+            b.push(Assign(Place(part), Use(moved(numbered(b, items, k, where), t.elem)), where))
+        return parts
+    for part in reversed(parts):
+        b.emit_call(Intrinsic.POP, [b.ref_to(items, t, RefKind.MUT, None, where)], Place(part), None, where)
+    return parts
 
 
 def guard_int(b: BodyBuilder, op: str, operands: tuple[Operand, ...], origin: ast.AST, where: Span) -> None:

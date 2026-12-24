@@ -1,0 +1,50 @@
+error[invalid-assignment]: cannot assign list[str] to `text` of type str
+ --> rebound_with_another_type.py:2:12
+  |
+2 |     text = text.split(",")
+  |            ^^^^^^^^^^^^^^^
+  = help: a variable keeps one type; name the new value `text_list` (safe fix)
+
+error[invalid-assignment]: cannot assign list[str] to `line` of type str
+  --> rebound_with_another_type.py:10:16
+   |
+10 |         line = line.split(" ")
+   |                ^^^^^^^^^^^^^^^
+   = help: a variable keeps one type; name the new value `line_list` (safe fix)
+
+error[invalid-assignment]: cannot assign list[str] to `names` of type set[str]
+  --> rebound_with_another_type.py:17:13
+   |
+17 |     names = sorted(names)
+   |             ^^^^^^^^^^^^^
+   = help: a variable keeps one type; name the new value `names_list` (safe fix)
+
+error[invalid-assignment]: cannot assign list[list[str]] to `rows` of type list[str]
+  --> rebound_with_another_type.py:22:12
+   |
+22 |     rows = [r.split("=") for r in rows]
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: a variable keeps one type; name the new value `rows_list` (safe fix)
+
+error[invalid-assignment]: cannot assign list[int] to `rows` of type list[str]
+  --> rebound_with_another_type.py:28:12
+   |
+28 |     rows = [len(r) for r in rows]
+   |            ^^^^^^^^^^^^^^^^^^^^^^
+   = help: a variable keeps one type; name the new value `rows_list` (safe fix)
+
+error[invalid-assignment]: cannot assign int to `n` of type str
+  --> rebound_with_another_type.py:34:9
+   |
+34 |     n = int(n)
+   |         ^^^^^^
+   = help: a variable keeps one type; name the new value `n_int` (safe fix)
+
+error[invalid-assignment]: cannot assign list[tuple[str, int]] to `d` of type dict[str, int]
+  --> rebound_with_another_type.py:39:9
+   |
+39 |     d = list(d.items())
+   |         ^^^^^^^^^^^^^^^
+   = help: a variable keeps one type; name the new value `d_list` (safe fix)
+
+7 errors

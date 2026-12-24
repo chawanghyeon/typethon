@@ -57,6 +57,7 @@ from typethon.typeck.lineage import getter_of, method_named, typed_decl, unbuilt
 from typethon.typeck.narrowing import is_opened, narrowed_type
 from typethon.typeck.open_types import partial_hint, partial_kind
 from typethon.typeck.state import FnCtxt
+from typethon.typeck.tables import as_table
 from typethon.typeck.typed_dict_calls import typed_key
 from typethon.typeck.variables import named_variable, not_type_var, require_known, visible
 from typethon.validate.syntax import BUILTINS, undefined
@@ -283,7 +284,7 @@ def list_item(cx: FnCtxt, t: ListT, index: ast.expr) -> Type:
 def tuple_index(cx: FnCtxt, e: ast.Subscript, base: TupleT) -> int:
     i = int_literal(e.slice)
     if i is None:
-        raise error_at(e, Code.INVALID_INDEX, "a tuple index must be an int literal")
+        raise error_at(e, Code.INVALID_INDEX, "a tuple index must be an int literal", as_table(cx, e.value, base))
     if not -len(base.elems) <= i < len(base.elems):
         raise error_at(e, Code.INVALID_INDEX, f"tuple index {i} is out of range for {show(base)}")
     cx.tuple_indexes[e] = i % len(base.elems)

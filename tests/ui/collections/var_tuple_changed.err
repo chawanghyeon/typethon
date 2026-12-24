@@ -31,12 +31,6 @@ error[invalid-assignment]: cannot assign list[int] to `xs` of type tuple[int, ..
    |
 18 |     xs: tuple[int, ...] = [1, 2]
    |                           ^^^^^^
+   = help: annotate `xs: list[int]`, or give it a value of type tuple[int, ...]
 
-error[invalid-assignment]: cannot unpack tuple[int, ...] into 2 targets, as its length is known only when it runs
-  --> var_tuple_changed.py:23:5
-   |
-23 |     a, b = t
-   |     ^^^^^^^^
-   = help: index the items, like `t[0]`, or annotate a tuple of fixed length
-
-6 errors
+5 errors

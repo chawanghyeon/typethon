@@ -7,17 +7,20 @@ items: dict[str, str] = {}
 
 @app.on_event("startup")
 async def startup_event() -> None:
+    global items
     items["foo"] = "Fighters"
     items["bar"] = "Tenders"
 
 
 @app.on_event("startup")
 def second_startup() -> None:
+    global items
     items["baz"] = "second"
 
 
 @app.on_event("shutdown")
 def shutdown_event() -> None:
+    global items
     items.clear()
 
 

@@ -10,6 +10,7 @@ room = Room()
 
 
 async def fill(into: Room, name: str) -> int:
+    global room
     await asyncio.sleep(0)
     room.names.append(name)
     return len(into.names)

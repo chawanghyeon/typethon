@@ -398,6 +398,10 @@ def length(types: list[Type], args: list[str], line: int) -> str:
     return f"tt_str_len({arg})" if t == STR else f"({arg})->len"
 
 
+def counted(types: list[Type], args: list[str], line: int) -> str:
+    return "true" if isinstance(types[0], TupleT) else f"tt_counted({length(types, args, line)}, {args[1]}, {line})"
+
+
 def copied(types: list[Type], args: list[str], line: int) -> str:
     return args[0] if is_copy(types[0]) else f"tt_copy_{mangle(types[0])}({args[0]})"
 
@@ -444,6 +448,7 @@ INTRINSICS: dict[Intrinsic, Render] = {
     **ASYNC_INTRINSICS,
     **{intrinsic: partial(convert, intrinsic) for intrinsic, *_ in CONVERSIONS},
     Intrinsic.LEN: length,
+    Intrinsic.COUNTED: counted,
     Intrinsic.NONEMPTY: nonempty,
     Intrinsic.COPY: copied,
     Intrinsic.VALUE_EQ: lambda types, args, line: value_test("Eq", types[0], args),
