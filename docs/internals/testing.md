@@ -121,11 +121,13 @@ the warning names the program.
 The sanitized programs are compiled with `-O0`, which takes a quarter of the time of `-O3`. The benchmarks, the programs
 that hash passwords and the random patterns of `tests/compiler/test_regex.py` run long loops, so they are compiled with
 `SANITIZED_BUSY` of `tests/support/native.py`, which has `-O1`.
-`scripts/check` runs the tests in parallel with pytest-xdist and fails if `uv.lock` is out of date. Outside CI it uses
-four workers at a lower priority, so the machine stays usable; `PYTEST_XDIST_AUTO_NUM_WORKERS=12 scripts/check` uses more. GitHub Actions runs `scripts/check` on macOS
-with CPython 3.11 and `scripts/check-linux` on Ubuntu for every push to `main` and every pull request, as
-`.github/workflows/check.yml` declares, so a pull request shows both ends of `requires-python` before it merges. Each
-runs in four jobs, and `TYPETHON_PART=2/4` makes pytest keep every fourth test from the second on. `scripts/check-linux`
+`scripts/check` runs the tests in parallel with pytest-xdist and fails if `uv.lock` is out of date. It uses four workers at a
+lower priority, so the machine stays usable; `PYTEST_XDIST_AUTO_NUM_WORKERS=12 scripts/check` uses more. `scripts/check --quick`
+takes about a minute and is what a commit must pass: `tests/support/chosen.py` names the test modules, and pytest keeps the
+programs that `--changed=FILE` asks for: a program that changed, up to 24 programs that import a library whose folder changed,
+and, when the compiler changed, the 50 of `tests/support/representatives.txt` and the errors of all of `tests/ui`. Those 50 were picked
+one after another by how many functions of the compiler and of `runtime/` each reaches that the ones before it do not, for the
+size of its C. `scripts/check-linux`
 runs it on the working tree inside an Ubuntu 26.04 container with CPython 3.14, where macOS runs 3.11; `scripts/check-linux.Dockerfile` keeps gcc, clang, uv and the locked dependencies in
 cached image layers, so only a change to `uv.lock` reinstalls them. The suite builds with clang there as on macOS, and
 also builds each program and module with gcc without a warning and checks its output; sanitized builds stay on clang,

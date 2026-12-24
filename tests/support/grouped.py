@@ -20,6 +20,7 @@ from typethon.diagnostics.errors import CompileError
 
 SIZE = 32
 PICK = "TYPETHON_TEST_MEMBER"
+CHOSEN: set[object] = set()
 PROGRAM = """#include <string.h>
 DECLARED
 int main(int argc, char **argv) {
@@ -143,6 +144,7 @@ def build_together(wanted: T, others: Sequence[T], member: Callable[[T], Member]
     first = member(wanted)
     if settled(first):
         return
+    others = [other for other in others if not CHOSEN or other in CHOSEN or other == wanted]
     beside = neighbours(wanted, others)
     place = cache.digest(others.index(beside[0]), first.module, first.flags)
     with cache.alone(cache.place("group", place), wait=False) as first_here:

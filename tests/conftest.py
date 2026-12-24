@@ -9,7 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from support import cache
+from support import cache, chosen, grouped
 
 os.environ["CFLAGS"] = shlex.join(dict.fromkeys([*shlex.split(os.environ.get("CFLAGS", "")), "-Werror"]))
 
@@ -18,11 +18,26 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
         "--bless", action="store_true", help="rewrite tests/ui/AREA/*.err with the errors the compiler gives"
     )
+    parser.addoption("--changed", action="append", default=[], help="run what a commit of this file is checked with")
 
 
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    part, _, parts = os.environ.get("TYPETHON_PART", "1/1").partition("/")
-    items[:] = items[int(part) - 1 :: int(parts)]
+def case_given(item: pytest.Item) -> Path | None:
+    callspec = getattr(item, "callspec", None)
+    return next((v for v in callspec.params.values() if isinstance(v, Path)), None) if callspec else None
+
+
+def keep_chosen(items: list[pytest.Item], changed: list[str]) -> None:
+    grouped.CHOSEN.update(cases := chosen.cases(changed))
+    items[:] = [
+        item
+        for item in items
+        if chosen.wanted(item.nodeid.partition("::")[0], item.name.partition("[")[0], case_given(item), changed, cases)
+    ]
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if changed := config.getoption("--changed"):
+        keep_chosen(items, changed)
 
 
 @pytest.fixture

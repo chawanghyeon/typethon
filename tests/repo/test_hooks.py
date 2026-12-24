@@ -25,14 +25,14 @@ def repo(tmp_path: Path) -> Path:
     return made
 
 
-def test_the_push_check_runs_on_the_pushed_commit_alone(repo: Path, tmp_path: Path) -> None:
+def test_a_commit_is_exported_without_what_is_staged_after_it(repo: Path, tmp_path: Path) -> None:
     (repo / "kept.py").write_text("committed\n")
     git(repo, "add", "kept.py")
     git(repo, "-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-q", "--no-gpg-sign", "-m", "one")
     (repo / "kept.py").write_text("staged\n")
     git(repo, "add", "kept.py")
-    assert exported(repo, tmp_path / "pushed", "HEAD") == ["kept.py"]
-    assert (tmp_path / "pushed" / "kept.py").read_text() == "committed\n"
+    assert exported(repo, tmp_path / "commit", "HEAD") == ["kept.py"]
+    assert (tmp_path / "commit" / "kept.py").read_text() == "committed\n"
 
 
 def test_the_commit_check_runs_on_the_staged_files_alone(repo: Path, tmp_path: Path) -> None:

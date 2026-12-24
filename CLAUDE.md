@@ -36,15 +36,17 @@ lead there. While a lent result lives, every parameter and module value that can
 
 ## Commits
 
-`scripts/check --quick` must pass before every commit and `scripts/check` before every push to `main`. The pre-commit hook
-runs the first on the staged files alone, which `scripts/export-index` copies to `~/.cache/typethon/staged`, so a commit
-of part of the work tree is checked as committed, as the pre-commit framework stashes what is unstaged; the pre-push hook
-runs the second on the pushed commit. `--quick` runs the lint, type and import checks, the duplicate and layout tests,
-`tests/ui` when the compiler or a case of it changed, and the `tests/run`, `bench` and `tests/web` programs and the test
-modules that changed. Results are kept by content, so a check that already passed is not run again. Run `git config core.hooksPath .githooks` once per clone.
-`scripts/check-linux` runs it in an Ubuntu container with CPython 3.14, where macOS runs the 3.11 of `.python-version`,
-so each commit is checked on both ends of `requires-python`. colima provides `docker` on this machine; the script starts
-colima when docker is down and stops it afterward, so the 4 GiB VM does not stay running.
+`scripts/check --quick` must pass before every commit, and a commit that passed it goes to `main` at once. It takes about a
+minute on macOS with four workers and runs the lint, type and import checks, the tests of the repository's own rules, the error
+of every program of `tests/ui` when the compiler changed, the programs and test modules that changed or use a library that
+changed, and the programs of `tests/support/representatives.txt`, which `tests/support/chosen.py` picks. The pre-commit hook runs it on
+the staged files alone, which `scripts/export-index` copies to `~/.cache/typethon/staged`, so a commit of part of the work tree is
+checked as committed, as the pre-commit framework stashes what is unstaged. Run `git config core.hooksPath .githooks` once per clone.
+`scripts/check` runs everything. It runs in the background once at the end of each larger piece of work, and a failure is fixed
+before anything else is done. No hook and no server runs it. `scripts/check-linux` runs it in an Ubuntu container with CPython
+3.14, where macOS runs the 3.11 of `.python-version`, so both ends of `requires-python` are checked, once when all the work is
+done. colima provides `docker` on this machine; the script starts colima when docker is down and stops it afterward, so the
+4 GiB VM does not stay running. Results are kept by content, so a check that already passed is not run again.
 
 ## Compiler stages and tests
 
