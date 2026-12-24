@@ -3,6 +3,7 @@ error[borrow-conflict]: this gives `self.text` another value while this statemen
   |
 9 |         self.text += await fetched(more)
   |                      ^^^^^^^^^^^^^^^^^^^
+  |         --------- `Journal.grow` gives it another value here
   = help: work out the index, key or value in a local first
 
 1 error

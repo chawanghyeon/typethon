@@ -521,6 +521,7 @@ layers = [
     "pointers",
     "sharing",
     "rewrite",
+    "chains",
     "summaries",
     "lending",
     "drops",

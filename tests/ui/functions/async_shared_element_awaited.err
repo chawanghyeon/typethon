@@ -1,6 +1,8 @@
 error[borrow-conflict]: `rows` is borrowed across this `await`, where another task can change it
   --> async_shared_element_awaited.py:20:5
    |
+13 |     rows.append(Row(name))
+   |     ---- `tick` reads `rows` here
 20 |     await task
    |     ^^^^^^^^^^
    = help: copy what it needs of `rows` into a local first

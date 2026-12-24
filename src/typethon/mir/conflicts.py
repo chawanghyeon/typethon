@@ -9,7 +9,6 @@ from typethon.diagnostics.errors import (
     CompileError,
     Edit,
     Fix,
-    Note,
     Span,
     deleted_lines,
     error_in,
@@ -87,18 +86,12 @@ def copied_first(name: str) -> Fix:
     return help_only(f"copy what it needs of `{name}` into a local first")
 
 
-def run_again(func: str, name: str) -> tuple[str, tuple[Note, ...], Fix]:
-    said = f"this can run `{func}` again, which changes `{name}` while it is still borrowed here"
-    return said, (), copied_first(name)
-
-
-def effect_conflict(name: str, stmt: Statement | Terminator, act: str) -> tuple[str, tuple[Note, ...], Fix]:
-    copied = copied_first(name)
+def effect_conflict(name: str, stmt: Statement | Terminator, act: str) -> str:
     if isinstance(stmt, Await):
-        return f"`{name}` is borrowed across this `await`, where another task can change it", (), copied
+        return f"`{name}` is borrowed across this `await`, where another task can change it"
     if isinstance(stmt, Yield):
-        return f"`{name}` is borrowed across this `yield`, where the caller can change it", (), copied
-    return f"{act} the module-level `{name}` while it is still borrowed here", (), copied
+        return f"`{name}` is borrowed across this `yield`, where the caller can change it"
+    return f"{act} the module-level `{name}` while it is still borrowed here"
 
 
 HELD = {

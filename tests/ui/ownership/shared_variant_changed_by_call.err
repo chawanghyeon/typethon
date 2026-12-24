@@ -1,6 +1,8 @@
 error[borrow-conflict]: `SHAPE` may hold another value here than when it was tested
   --> shared_variant_changed_by_call.py:42:15
    |
+26 |     SHAPE = Sized(4096)
+   |     ----- `flip` gives it another value here
 41 |         flip()
    |         ------ it can change here
 42 |         print(SHAPE.name)
@@ -10,6 +12,8 @@ error[borrow-conflict]: `SHAPE` may hold another value here than when it was tes
 error[borrow-conflict]: `CURRENT` may hold another value here than when it was tested
   --> shared_variant_changed_by_call.py:48:15
    |
+31 |     CURRENT = None
+   |     ------- `logout` gives it another value here
 47 |         logout()
    |         -------- it can change here
 48 |         print(CURRENT.name)
@@ -19,6 +23,8 @@ error[borrow-conflict]: `CURRENT` may hold another value here than when it was t
 error[borrow-conflict]: `STATE.user` may hold another value here than when it was tested
   --> shared_variant_changed_by_call.py:54:15
    |
+36 |     STATE.user = None
+   |     ---------- `forget` gives it another value here
 53 |         forget()
    |         -------- it can change here
 54 |         print(STATE.user.name)
@@ -28,6 +34,8 @@ error[borrow-conflict]: `STATE.user` may hold another value here than when it wa
 error[borrow-conflict]: `CURRENT` may hold another value here than when it was tested
   --> shared_variant_changed_by_call.py:61:19
    |
+31 |     CURRENT = None
+   |     ------- `logout` gives it another value here
 59 |         logout()
    |         -------- it can change here
 61 |             print(CURRENT.name)
@@ -37,6 +45,8 @@ error[borrow-conflict]: `CURRENT` may hold another value here than when it was t
 error[borrow-conflict]: `CURRENT` may hold another value here than when it was tested
   --> shared_variant_changed_by_call.py:68:15
    |
+31 |     CURRENT = None
+   |     ------- `logout` gives it another value here
 68 |         print(CURRENT.name)
    |               ^^^^^^^^^^^^
 69 |         logout()

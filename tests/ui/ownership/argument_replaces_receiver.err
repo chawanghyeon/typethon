@@ -1,6 +1,8 @@
 error[borrow-conflict]: this gives `self.stack` another value while this statement still uses the one it holds
   --> argument_replaces_receiver.py:26:27
    |
+18 |         self.stack = []
+   |         ---------- `Desk.reset` gives it another value here
 26 |         self.stack.append(self.reset())
    |                           ^^^^^^^^^^^^
    = help: work out the index, key or value in a local first

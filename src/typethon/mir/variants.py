@@ -43,6 +43,7 @@ from typethon.mir.body import (
     successors,
     written,
 )
+from typethon.mir.chains import chain_to_store
 from typethon.mir.dataflow import join_reached, reverse_postorder, solve, states_before
 from typethon.mir.loans import carries, lenders, place_text
 from typethon.mir.summaries import Effect, Running, Summaries
@@ -343,15 +344,24 @@ class VariantChecker:
                 if state is not None and state.doubts:
                     self.check(node, state.doubts)
 
+    def changed_by(self, tested: Tested, at: Span) -> tuple[Note, ...]:
+        summaries, body = self.analysis.summaries, self.body
+        nodes_there = [n for n in nodes(body) if tested in self.analysis.disturbed_by(n) and span_of_node(n) == at]
+        start = [name for node in nodes_there for name in summaries.callees(body, node)]
+        waiting = [node for node in nodes_there if isinstance(node, Await | Yield)]
+        start += [name for node in waiting for name in summaries.running_meanwhile(body, node)]
+        return chain_to_store(summaries, start, summaries.slots(body, tested.place))
+
     def check(self, node: Node, doubts: Doubts) -> None:
         for tested, step in [found for place in touched(node) for found in self.analysis.tests.chosen_in(place)]:
             open_doubts = [d for d in doubts if d.tested == tested and not tested.settled(step, d.others)]
             if open_doubts:
                 text = place_text(self.body, tested.place, self.fields)
+                at = min((d.span for d in open_doubts), key=lambda s: (s.line, s.col))
                 raise error_in(
                     span_of_node(node),
                     Code.BORROW_CONFLICT,
                     f"`{text}` may hold another value here than when it was tested",
-                    (Note(min((d.span for d in open_doubts), key=lambda s: (s.line, s.col)), "it can change here"),),
+                    (Note(at, "it can change here"), *self.changed_by(tested, at)),
                     help_only(f"keep what it needs of `{text}` in a local before that, or test it in between"),
                 )

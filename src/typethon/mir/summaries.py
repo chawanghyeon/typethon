@@ -1,6 +1,8 @@
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
+from functools import partial
 
+from typethon.diagnostics.errors import Span
 from typethon.middle.program import (
     INIT,
     ONCE,
@@ -184,6 +186,7 @@ def changed_params(found: dict[str, Effect], how: str) -> dict[str, set[int]]:
 class Summaries:
     def __init__(self, prog: Program, bodies: list[Body]) -> None:
         self.prog = prog
+        self.bodies = {body.name: body for body in bodies}
         self.awaited: set[tuple[str, str]] = set()
         self.types = {d.text: d.ty for b in bodies for d in b.locals if d.kind is Kind.GLOBAL}
         self.shareable = {part for t in self.types.values() for part in reached_types(prog.classes, t)}
@@ -202,18 +205,19 @@ class Summaries:
         self.grown: dict[str, set[int]] = {}
         self.find_stores(bodies)
         self.lending = lending_params(prog)
-        lenders_of = {body.name: body for body in bodies if prog.funcs[body.name].lends}
-        self.roots = {name: lent_by_signature(prog, prog.funcs[name], self.types) for name in lenders_of}
-        self.find_lent(lenders_of)
+        lending = {name: body for name, body in self.bodies.items() if prog.funcs[name].lends}
+        self.roots = {name: lent_by_signature(prog, prog.funcs[name], self.types) for name in lending}
+        self.find_lent(lending)
         for body in bodies:
             self.of[body.name].writes |= {name for change in self.lent_changes(body) for name in change.lent}
         self.calls = {body.name: self.called(body) for body in bodies}
         self.settle(self.calls)
         self.changed = {written for name, e in self.of.items() if name != INIT for written in e.writes}
         self.anywhere = self.union(name for name in self.of if name not in prog.runs_first)
-        self.spawned = self.reached_calls(self.tasks(bodies))
+        self.started = self.tasks(bodies)
+        self.spawned = self.reached_calls(self.started)
         self.in_tasks = self.union(self.spawned)
-        self.captured = self.captured_params(bodies)
+        self.captured = self.captured_params()
         self.share(bodies)
 
     def find_lent(self, bodies: dict[str, Body]) -> None:
@@ -254,8 +258,15 @@ class Summaries:
             pending += called
         return found
 
+    def beside(self, body: Body) -> bool:
+        return self.prog.serves or body.name in self.spawned
+
     def meanwhile(self, body: Body) -> Effect:
-        return self.anywhere if self.prog.serves or body.name in self.spawned else self.in_tasks
+        return self.anywhere if self.beside(body) else self.in_tasks
+
+    def running_meanwhile(self, body: Body, node: Node) -> list[str]:
+        apart = isinstance(node, Await) and not self.beside(body)
+        return sorted(self.started if apart else self.of.keys() - self.prog.runs_first)
 
     def changed_meanwhile(self, body: Body, place: Place) -> bool:
         decl, others = body.locals[place.local], self.meanwhile(body)
@@ -510,25 +521,33 @@ class Summaries:
         return places_in(given)
 
     def lent_changes(self, body: Body) -> list[LentChange]:
-        found = []
+        return [LentChange(span_of_node(n), lent) for n in nodes(body) if (lent := self.lent_changed(body, n))]
+
+    def lent_changed(self, body: Body, node: Node) -> dict[str, Span]:
+        lender, dest = self.awaited_lender(body, node), written(node)
+        roots = self.rooted(node) if lender is None else self.roots.get(lender)
+        return roots.lent if roots is not None and dest is not None and changes(body, dest.local) else {}
+
+    def direct(self, body: Body) -> Iterator[tuple[Node, Effect]]:
+        touch = self.touching(body)
         for node in nodes(body):
-            lender, dest = self.awaited_lender(body, node), written(node)
-            roots = self.rooted(node) if lender is None else self.roots.get(lender)
-            if roots is not None and dest is not None and changes(body, dest.local):
-                found.append(LentChange(span_of_node(node), roots.lent))
-        return found
+            effect = Effect(set(), set(self.lent_changed(body, node)), *self.stored(body, node))
+            touch(node, effect)
+            yield node, effect
 
     def own(self, body: Body) -> Effect:
-        effect = Effect()
-        shared = {i: d.text for i, d in enumerate(body.locals) if d.kind is Kind.GLOBAL}
-        lent = {local for local in lent_on(body) if not changes(body, local)}
-        for block in body.blocks if shared else []:
-            for node in [*block.statements, block.terminator]:
-                self.touch(node, shared, effect, lent)
+        effect, touch = Effect(), self.touching(body)
+        for node in nodes(body) if any(decl.kind is Kind.GLOBAL for decl in body.locals) else []:
+            touch(node, effect)
         effect.writes = {name for name in effect.writes if not name.startswith(ONCE)}
         return effect
 
-    def touch(self, node: Node, shared: dict[int, str], effect: Effect, lent: set[int]) -> None:
+    def touching(self, body: Body) -> Callable[[Node, Effect], None]:
+        shared = {i: d.text for i, d in enumerate(body.locals) if d.kind is Kind.GLOBAL}
+        lent = {local for local in lent_on(body) if not changes(body, local)} if shared else set()
+        return partial(self.touch, shared, lent)
+
+    def touch(self, shared: dict[int, str], lent: set[int], node: Node, effect: Effect) -> None:
         for op in node_operands(node):
             if isinstance(op, Copy | Move) and op.place.local in shared:
                 effect.reads.add(shared[op.place.local])
@@ -602,16 +621,15 @@ class Summaries:
         effect.include(Effect(set(), set(), stores, empties))
         return effect
 
-    def captured_params(self, bodies: list[Body]) -> dict[str, dict[int, set[str]]]:
+    def captured_params(self) -> dict[str, dict[int, set[str]]]:
         found: dict[str, dict[int, set[str]]] = {}
         for value in self.values:
             for i, p in enumerate(self.prog.funcs[value.func].params, 1):
                 if value.owned and p.captured and p.mode is Mode.INOUT:
                     found.setdefault(value.func, {})[i] = {value.func}
-        by_name = {body.name: body for body in bodies}
         pending = list(found)
         while pending:
-            body = by_name.get(pending.pop())
+            body = self.bodies.get(pending.pop())
             pending += [] if body is None else self.passed_on(body, found)
         return found
 

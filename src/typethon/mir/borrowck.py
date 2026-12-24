@@ -67,6 +67,7 @@ from typethon.mir.body import (
     rvalue_operands,
     written,
 )
+from typethon.mir.chains import chain_to_effect, chain_to_function, chain_to_store
 from typethon.mir.conflicts import (
     CHANGES,
     NEW_NAME,
@@ -75,13 +76,13 @@ from typethon.mir.conflicts import (
     Access,
     Conflict,
     conflict_text,
+    copied_first,
     copy_fix,
     effect_conflict,
     ended_with_call,
     holder_fix,
     lent_by,
     read_back,
-    run_again,
 )
 from typethon.mir.dataflow import Liveness, reverse_postorder, solve, states_after, states_before
 from typethon.mir.lending import Roots, passes_on, results
@@ -325,9 +326,21 @@ class BorrowChecker:
             blocked = (waits and not self.outlives(stmt, loan)) or self.reaches(effect, loan, name)
             if blocked and not self.copied_instead([loan]):
                 verb = "changes" if name in effect.writes else "reads"
-                raise error_in(
-                    stmt.span, Code.BORROW_CONFLICT, *effect_conflict(name, stmt, f"{self.ending(stmt)} {verb}")
-                )
+                message = effect_conflict(name, stmt, f"{self.ending(stmt)} {verb}")
+                notes = self.called_there(stmt, name, verb)
+                raise error_in(stmt.span, Code.BORROW_CONFLICT, message, notes, copied_first(name))
+
+    def called_there(self, stmt: Statement | Terminator, name: str, verb: str) -> tuple[Note, ...]:
+        lent = self.summaries.roots[self.lender_of(stmt) or ""].lent if self.lent_to_change(stmt) else {}
+        if name in lent:
+            return (Note(lent[name], "this lends a part of it, which is changed after the call"),)
+        start = self.summaries.callees(self.body, stmt)
+        if isinstance(stmt, Await | Yield):
+            start = [*start, *self.summaries.running_meanwhile(self.body, stmt)]
+        shown = f"{verb} `{name}`"
+        return chain_to_effect(
+            self.summaries, start, shown, lambda e: name in (e.writes if verb == "changes" else e.reads | e.writes)
+        )
 
     def ending(self, stmt: Statement | Terminator) -> str:
         dropped = place_type(self.body, stmt.place, self.fields) if isinstance(stmt, Drop) else None
@@ -368,11 +381,13 @@ class BorrowChecker:
             stored = reached and self.summaries.refilled(self.body, loan.place, effect.stores)
             waited = isinstance(stmt, Await) and self.summaries.changed_meanwhile(self.body, loan.place)
             if stored or waited or any(contains(place, loan.place) for place in replaced):
-                text = place_text(self.body, loan.place, self.fields)
+                text, start = place_text(self.body, loan.place, self.fields), self.summaries.callees(self.body, stmt)
+                start += self.summaries.running_meanwhile(self.body, stmt) if waited else []
                 raise error_in(
                     stmt.span,
                     Code.BORROW_CONFLICT,
                     f"this gives `{text}` another value while this statement still uses the one it holds",
+                    chain_to_store(self.summaries, start, self.summaries.slots(self.body, loan.place)),
                     fix=help_only("work out the index, key or value in a local first"),
                 )
 
@@ -381,11 +396,15 @@ class BorrowChecker:
         held = [loan for loan in loans if loan.place.local in captured and not self.handed_over(stmt, loan)]
         if not held or not isinstance(stmt, Call | Drop):
             return
-        run = self.summaries.reached_calls(self.summaries.callees(self.body, stmt))
+        start = self.summaries.callees(self.body, stmt)
+        run = self.summaries.reached_calls(start)
         for loan in held:
             for func in [] if self.copied_instead([loan]) else sorted(captured[loan.place.local] & run):
-                again = run_again(shown_name(func), self.name(loan.place.local))
-                raise error_in(stmt.span, Code.BORROW_CONFLICT, *again)
+                name = self.name(loan.place.local)
+                again = f"this can run `{shown_name(func)}` again"
+                message = f"{again}, which changes `{name}` while it is still borrowed here"
+                notes = chain_to_function(self.summaries, start, func)
+                raise error_in(stmt.span, Code.BORROW_CONFLICT, message, notes, copied_first(name))
 
     def handed_over(self, stmt: Statement | Terminator, loan: Loan) -> bool:
         whole = set(loan.place.projection) <= {Deref()}

@@ -1,6 +1,10 @@
 error[borrow-conflict]: `node.next` may hold another value here than when it was tested
   --> tested_changed_by_passed_closure.py:25:9
    |
+14 |     return f()
+   |            --- `run` calls `cut` here
+21 |         node.next = None
+   |         --------- `cut` gives it another value here
 25 |         node.next.n = run(cut)
    |         ^^^^^^^^^^^
    |                       -------- it can change here

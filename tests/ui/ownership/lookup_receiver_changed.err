@@ -15,6 +15,8 @@ error[borrow-conflict]: cannot change `d` while its item `d['a']` waits for an i
 error[borrow-conflict]: this gives `XS` another value while this statement still uses the one it holds
   --> lookup_receiver_changed.py:42:14
    |
+19 |     XS = [9, 8]
+   |     -- `swap_in` gives it another value here
 42 |     print(XS[swap_in()])
    |              ^^^^^^^^^
    = help: work out the index, key or value in a local first
@@ -22,6 +24,8 @@ error[borrow-conflict]: this gives `XS` another value while this statement still
 error[borrow-conflict]: this gives `TABLE` another value while this statement still uses the one it holds
   --> lookup_receiver_changed.py:46:21
    |
+25 |     TABLE = {"x": [2]}
+   |     ----- `retable` gives it another value here
 46 |     print(TABLE.get(retable()))
    |                     ^^^^^^^^^
    = help: work out the index, key or value in a local first

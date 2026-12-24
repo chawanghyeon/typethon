@@ -1,6 +1,8 @@
 error[borrow-conflict]: this call changes the module-level `room` while it is still borrowed here
   --> shared_named_in_callee_across_await.py:20:17
    |
+15 |     room.names.append(name)
+   |     ---------- `fill` changes `room` here
 20 |     print(await fill(room, "a"))
    |                 ^^^^^^^^^^^^^^^
    = help: copy what it needs of `room` into a local first

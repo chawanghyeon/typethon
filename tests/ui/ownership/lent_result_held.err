@@ -8,6 +8,8 @@ error[borrow-conflict]: `items` is borrowed across this `await`, where another t
 error[borrow-conflict]: this call changes the module-level `items` while it is still borrowed here
   --> lent_result_held.py:34:5
    |
+23 |     items.pop(key)
+   |     ----- `forget` changes `items` here
 34 |     forget("a")
    |     ^^^^^^^^^^^
    = help: copy what it needs of `items` into a local first
@@ -29,6 +31,8 @@ error[move-out-of-borrow]: `find` lends a value stored elsewhere, as CPython ret
 error[borrow-conflict]: this call changes the module-level `items` while it is still borrowed here
   --> lent_result_held.py:51:9
    |
+18 |     return items[key]
+   |            ---------- this lends a part of it, which is changed after the call
 51 |     b = find("b")
    |         ^^^^^^^^^
    = help: copy what it needs of `items` into a local first

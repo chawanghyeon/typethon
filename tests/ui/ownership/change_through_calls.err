@@ -1,0 +1,14 @@
+error[borrow-conflict]: this call changes the module-level `NAMES` while it is still borrowed here
+  --> change_through_calls.py:22:9
+   |
+ 7 |         NAMES.remove(name)
+   |         ----- `forget` changes `NAMES` here
+12 |     forget(name)
+   |     ------------ `leave` calls `forget` here
+17 |         leave(name)
+   |         ----------- `visit` calls `leave` here
+22 |         visit(name)
+   |         ^^^^^^^^^^^
+   = help: copy what it needs of `NAMES` into a local first
+
+1 error

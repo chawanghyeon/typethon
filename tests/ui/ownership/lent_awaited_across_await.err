@@ -1,6 +1,8 @@
 error[borrow-conflict]: `store` is borrowed across this `await`, where another task can change it
   --> lent_awaited_across_await.py:36:5
    |
+30 |     await store.drop(key)
+   |           ----- `remove` reads `store` here
 36 |     await asyncio.sleep(0)
    |     ^^^^^^^^^^^^^^^^^^^^^^
    = help: copy what it needs of `store` into a local first

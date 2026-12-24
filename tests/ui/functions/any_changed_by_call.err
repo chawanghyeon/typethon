@@ -1,6 +1,8 @@
 error[borrow-conflict]: `STATE.value` may hold another value here than when it was tested
   --> any_changed_by_call.py:22:15
    |
+15 |     STATE.value = value
+   |     ----------- `reset` gives it another value here
 21 |         reset("5")
    |         ---------- it can change here
 22 |         print(STATE.value * 2)
@@ -10,6 +12,8 @@ error[borrow-conflict]: `STATE.value` may hold another value here than when it w
 error[borrow-conflict]: `STATE.value` may hold another value here than when it was tested
   --> any_changed_by_call.py:28:15
    |
+15 |     STATE.value = value
+   |     ----------- `reset` gives it another value here
 27 |         reset(2.0)
    |         ---------- it can change here
 28 |         print(STATE.value * 3)

@@ -1,6 +1,10 @@
 error[borrow-conflict]: this call changes the module-level `SEEN` while it is still borrowed here
   --> validator_changes_loop.py:23:17
    |
+ 9 | class Entry(BaseModel):
+   | ----------------------- `Entry.model_validate_json` calls `Entry.note` here
+17 |             SEEN.append(v)
+   |             ---- `Entry.note` changes `SEEN` here
 23 |         entry = Entry.model_validate_json(text)
    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = help: copy what it needs of `SEEN` into a local first
@@ -8,6 +12,8 @@ error[borrow-conflict]: this call changes the module-level `SEEN` while it is st
 error[borrow-conflict]: this call changes the module-level `SEEN` while it is still borrowed here
   --> validator_changes_loop.py:29:24
    |
+17 |             SEEN.append(v)
+   |             ---- `Entry.note` changes `SEEN` here
 29 |         entry: Entry = data
    |                        ^^^^
    = help: copy what it needs of `SEEN` into a local first
