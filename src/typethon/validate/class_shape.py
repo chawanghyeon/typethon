@@ -308,7 +308,34 @@ def base_name(node: ast.ClassDef) -> str:
     return name
 
 
+HELD = "keep a `{0}` in a field, with a method for each thing the program does with it"
+MIXED = f"{HELD}, or extend `{{1}}` of `collections.abc`, which writes most of them"
+VALUED = "keep the `{0}` in a field of a `@dataclass(frozen=True)`, or give it a name with `NewType`"
+BUILTIN_BASES = {
+    "dict": MIXED.format("dict", "MutableMapping[K, V]"),
+    "list": MIXED.format("list", "MutableSequence[T]"),
+    "set": MIXED.format("set", "MutableSet[T]"),
+    "frozenset": MIXED.format("frozenset", "Set[T]"),
+    "tuple": "extend `NamedTuple` and write the items as fields",
+    "type": "a class made by a metaclass is written out, or made by a function that returns an object",
+    **{name: VALUED.format(name) for name in ("str", "bytes", "int", "float", "bool", "complex")},
+}
+
+
+def refuse_builtin_base(node: ast.ClassDef) -> None:
+    for base in node.bases:
+        name = named_base(base)
+        if name in BUILTIN_BASES:
+            raise error_at(
+                base,
+                Code.INVALID_CLASS_DEFINITION,
+                f"a class cannot extend `{name}`, a builtin type whose methods are compiled in place",
+                help_only(BUILTIN_BASES[name]),
+            )
+
+
 def validate_exception(node: ast.ClassDef, known: Exceptions) -> None:
+    refuse_builtin_base(node)
     if len(node.bases) != 1 or not isinstance(node.bases[0], ast.Name):
         raise error_at(
             node,
@@ -320,7 +347,7 @@ def validate_exception(node: ast.ClassDef, known: Exceptions) -> None:
         raise error_at(
             node.bases[0],
             Code.INVALID_CLASS_DEFINITION,
-            f"`{base}` is neither an exception typethon raises nor a class defined above `{node.name}`",
+            f"`{base}` is neither a class defined above `{node.name}` nor an exception of typethon",
         )
     if base in GROUPS:
         raise error_at(

@@ -5,7 +5,7 @@ error[invalid-import]: an import stands at the top of the file: typethon joins t
   |         ^^^^^^^^^^^^^^^^
   = help: move it to the top of the file
 
-error[invalid-class-definition]: `Missing` is neither an exception typethon raises nor a class defined above `Lost`
+error[invalid-class-definition]: `Missing` is neither a class defined above `Lost` nor an exception of typethon
   --> module_failed_method_inherited.py:13:12
    |
 13 | class Lost(Missing):

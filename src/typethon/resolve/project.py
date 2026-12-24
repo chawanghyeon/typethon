@@ -30,7 +30,7 @@ from typethon.syntax.astutil import keep_written, placed
 from typethon.syntax.import_forms import module_reads
 from typethon.syntax.imports import Imported, imported_by
 from typethon.syntax.scopes import bound_in, names_inside
-from typethon.syntax.statements import assigned_names
+from typethon.syntax.statements import assigned_name, assigned_names
 from typethon.syntax.walk import walk
 from typethon.validate.annotation_names import (
     annotations,
@@ -52,6 +52,8 @@ KNOWN = sys.stdlib_module_names | {"typethon"}
 BUILTINS = set(dir(builtins))
 SCRIPT = "__main__"
 ENTRY = "the entry file"
+
+FOR_TYPES = "`if TYPE_CHECKING:` holds imports, classes, type aliases and type variables only"
 
 
 def parse(source: str) -> ast.Module:
@@ -187,6 +189,7 @@ class Loader:
         self.hoisted: list[ast.stmt] = []
         self.hoisted_keys: set[str] = set()
         self.locals: dict[str, tuple[str, ...]] = {}
+        self.misplaced: list[tuple[int, CompileError]] = []
         self.typing_imports: list[tuple[Unit, ast.Import | ast.ImportFrom]] = []
         self.callables: set[tuple[str, str | None]] = set()
         self.guard: tuple[Unit, ast.stmt] | None = None
@@ -404,9 +407,20 @@ class Loader:
             fix = import_fix("typing", "TYPE_CHECKING")
             raise error_at(node.test, Code.MISSING_IMPORT, "`TYPE_CHECKING` is used without an import", fix)
         for item in node.body:
-            if not isinstance(item, ast.Import | ast.ImportFrom):
-                raise error_at(item, Code.UNSUPPORTED_SYNTAX, "only imports may appear under `if TYPE_CHECKING:`")
-            self.typing_imports.append((unit, item))
+            if isinstance(item, ast.Import | ast.ImportFrom):
+                self.typing_imports.append((unit, item))
+            else:
+                self.typing_definition(unit, item)
+
+    def typing_definition(self, unit: Unit, item: ast.stmt) -> None:
+        name = item.name if isinstance(item, ast.ClassDef) else assigned_name(item)
+        if name is None:
+            self.misplaced.append((unit.file, error_at(item, Code.UNSUPPORTED_SYNTAX, FOR_TYPES)))
+            return
+        self.define(unit, name, item, isinstance(item, ast.ClassDef))
+        unit.namespace[name] = Binding(unit.key, name, typing_only=True)
+        unit.for_types.add(item)
+        self.emit(unit, item)
 
     def stmt_Import(self, unit: Unit, node: ast.Import, typing: bool = False) -> None:
         outside = [a for a in node.names if not self.is_project(a.name)]
@@ -563,9 +577,11 @@ class Loader:
     def rename(self, renamers: dict[str, Renamer], items: list[tuple[Unit, ast.stmt]]) -> list[ast.stmt]:
         out: list[ast.stmt] = []
         for unit, node in items:
-            renamers[unit.key].reset()
+            renamers[unit.key].reset(node in unit.for_types)
+            made = node
             with self.errors.within(file=unit.file):
-                out.append(renamers[unit.key].visit(node))
+                made = renamers[unit.key].visit(node)
+            out.append(made)
         return out
 
     def assemble(self, root: Unit) -> Joined:
@@ -578,7 +594,6 @@ class Loader:
         renamers = {u.key: Renamer(u, names) for u in self.order}
         body = self.rename(renamers, self.emitted)
         guard = self.rename(renamers, [] if self.guard is None else [self.guard])
-        self.errors.abort_if_errors()
         statements = [future_import(), *self.hoisted, *body, *self.exports_statement(root, internal), *guard]
         for rank, node in enumerate(statements):
             for part in walk(node):
@@ -595,8 +610,9 @@ class Loader:
         self.finish_typing()
         self.errors.abort_if_errors()
         self.serves = any(self.is_app(u.tree) for u in self.order)
+        for file, misplaced in self.misplaced:
+            self.errors.record(misplaced, file=file)
         self.check_units()
-        self.errors.abort_if_errors()
         return self.assemble(root)
 
 

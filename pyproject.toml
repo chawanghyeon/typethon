@@ -1122,6 +1122,7 @@ layers = [
     "arguments",
     "comprehensions",
     "branches",
+    "field_order",
     "rebinding",
     "new_nodes",
     "flow",

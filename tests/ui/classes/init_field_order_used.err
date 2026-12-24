@@ -1,0 +1,8 @@
+error[unbound-variable]: field `self.total` is first assigned after this statement, which uses the whole object
+ --> init_field_order_used.py:4:9
+  |
+4 |         doubled = self.double()
+  |         ^^^^^^^^^^^^^^^^^^^^^^^
+  = help: assign `self.total` before it
+
+1 error

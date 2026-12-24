@@ -662,7 +662,7 @@ script, or in the folder above the package when the entry is in one. All files a
   `invalid-import`, and the fix moves it up. A relative import in a script is `invalid-import`.
 - Two files may define the same name. A name that another file defines and this one does not import is `name-conflict`.
 - An import cycle is accepted where CPython accepts it. No file imports an entry that is a script.
-- A name imported under `if TYPE_CHECKING:` is used in annotations only.
+- `if TYPE_CHECKING:` holds imports, classes, type aliases and type variables, and annotations alone use their names.
 - An `if` over `sys.version_info`, `sys.platform`, `sys.implementation.name`, `os.name` or a constant set from them keeps
   the branch that runs, and the other is not checked. A `try` that only imports, with `except ImportError`, keeps its
   imports where typethon has them all, and the `except` body otherwise.

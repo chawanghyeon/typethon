@@ -172,7 +172,7 @@ def method_templates(cls: ast.ClassDef, free: set[str]) -> dict[str, ast.Functio
 
 
 def lower_module(module: Module, fresh: Callable[[], str], errors: Diagnostics) -> Lowered:
-    lowered = Lowered()
+    lowered = Lowered(errors.text_at)
     lower_groups(module, fresh, errors)
     for cls in module.classes:
         cls.bases = [b for b in cls.bases if generic_params(b) is None]

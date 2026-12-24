@@ -1,0 +1,22 @@
+error[unbound-variable]: field `self.checked` is first assigned after this statement, which uses the whole object
+ --> init_field_order.py:7:9
+  |
+7 |         self.set_url(url)
+  |         ^^^^^^^^^^^^^^^^^
+  = help: assign `self.checked`, `self.depth` before it (safe fix)
+
+error[unbound-variable]: field `self.count` is first assigned after this statement, which uses the whole object
+  --> init_field_order.py:18:9
+   |
+18 |         self.reset(first)
+   |         ^^^^^^^^^^^^^^^^^
+   = help: assign `self.count` before it (safe fix)
+
+error[unbound-variable]: field `self.started` is first assigned after this statement, which uses the whole object
+  --> init_field_order.py:28:9
+   |
+28 |         self.tick()
+   |         ^^^^^^^^^^^
+   = help: assign `self.started` before it (unsafe fix)
+
+3 errors

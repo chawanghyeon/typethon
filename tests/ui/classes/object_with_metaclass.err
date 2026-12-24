@@ -1,8 +1,9 @@
-error[invalid-class-definition]: `type` is neither an exception typethon raises nor a class defined above `Meta`
+error[invalid-class-definition]: a class cannot extend `type`, a builtin type whose methods are compiled in place
  --> object_with_metaclass.py:1:12
   |
 1 | class Meta(type):
   |            ^^^^
+  = help: a class made by a metaclass is written out, or made by a function that returns an object
 
 error[invalid-class-definition]: typethon has no metaclasses
  --> object_with_metaclass.py:5:31

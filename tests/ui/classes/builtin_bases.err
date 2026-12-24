@@ -1,0 +1,49 @@
+error[invalid-class-definition]: a class cannot extend `dict`, a builtin type whose methods are compiled in place
+ --> builtin_bases.py:1:14
+  |
+1 | class Counts(dict[str, int]):
+  |              ^^^^^^^^^^^^^^
+  = help: keep a `dict` in a field, with a method for each thing the program does with it, or extend `MutableMapping[K, V]` of `collections.abc`, which writes most of them
+
+error[invalid-class-definition]: a class cannot extend `list`, a builtin type whose methods are compiled in place
+ --> builtin_bases.py:5:12
+  |
+5 | class Rows(list):
+  |            ^^^^
+  = help: keep a `list` in a field, with a method for each thing the program does with it, or extend `MutableSequence[T]` of `collections.abc`, which writes most of them
+
+error[invalid-class-definition]: a class cannot extend `set`, a builtin type whose methods are compiled in place
+ --> builtin_bases.py:9:12
+  |
+9 | class Tags(set[str]):
+  |            ^^^^^^^^
+  = help: keep a `set` in a field, with a method for each thing the program does with it, or extend `MutableSet[T]` of `collections.abc`, which writes most of them
+
+error[invalid-class-definition]: a class cannot extend `tuple`, a builtin type whose methods are compiled in place
+  --> builtin_bases.py:13:12
+   |
+13 | class Pair(tuple[int, int]):
+   |            ^^^^^^^^^^^^^^^
+   = help: extend `NamedTuple` and write the items as fields
+
+error[invalid-class-definition]: a class cannot extend `str`, a builtin type whose methods are compiled in place
+  --> builtin_bases.py:17:12
+   |
+17 | class Name(str):
+   |            ^^^
+   = help: keep the `str` in a field of a `@dataclass(frozen=True)`, or give it a name with `NewType`
+
+error[invalid-class-definition]: a class cannot extend `type`, a builtin type whose methods are compiled in place
+  --> builtin_bases.py:21:12
+   |
+21 | class Meta(type):
+   |            ^^^^
+   = help: a class made by a metaclass is written out, or made by a function that returns an object
+
+error[invalid-class-definition]: `Missing` is neither a class defined above `Unknown` nor an exception of typethon
+  --> builtin_bases.py:25:15
+   |
+25 | class Unknown(Missing):
+   |               ^^^^^^^
+
+7 errors

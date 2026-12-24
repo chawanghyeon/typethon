@@ -128,6 +128,9 @@ class Items:
                 return None if item.kept else i
         return None
 
+    def stands_apart(self, d: Diagnostic) -> bool:
+        return d.span != FILE_START and not any(item.holds(d) for item in self.items)
+
     def keep_bodies(self) -> None:
         self.cutting = False
 
@@ -154,8 +157,12 @@ class Items:
         named = {i for i, item in enumerate(self.items) if item.defines and item.defines <= errors.refused}
         if named <= self.dropped and all(key_of(d) in self.known for d in errors.found):
             return
+        new = [errors.outside_library(d) for d in errors.found if key_of(d) not in self.known]
+        found = [d for d in new if not self.stands_apart(d)]
+        self.known |= {key_of(d) for d in new if d not in found}
         self.forget_follow_ups()
-        found = [errors.outside_library(d) for d in errors.found if key_of(d) not in self.known]
+        if not found and new:
+            return
         owners = {self.owner(d) for d in found}
         if None in owners or (owners | named) <= self.dropped:
             raise errors.failure()

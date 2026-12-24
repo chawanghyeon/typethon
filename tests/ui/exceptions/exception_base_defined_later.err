@@ -1,4 +1,4 @@
-error[invalid-class-definition]: `B` is neither an exception typethon raises nor a class defined above `A`
+error[invalid-class-definition]: `B` is neither a class defined above `A` nor an exception of typethon
  --> exception_base_defined_later.py:1:9
   |
 1 | class A(B):

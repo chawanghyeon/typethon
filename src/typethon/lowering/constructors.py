@@ -10,8 +10,10 @@ from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name, sole_argument
 from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import named
+from typethon.syntax.field_order import fields_first
 from typethon.syntax.names import stored_attributes
 from typethon.syntax.new_nodes import annotated_assign, loaded
+from typethon.syntax.rebinding import start
 from typethon.syntax.substitution import renamed
 from typethon.syntax.walk import Transformer, copied, parents_in, walk
 from typethon.validate.class_shape import INIT_RETURNS, is_field, members
@@ -112,16 +114,17 @@ def split_at_whole_use(cls: ast.ClassDef, init: ast.FunctionDef, receiver: str) 
     return tail
 
 
-def finished_tail(tail: list[ast.stmt], receiver: str, known: Container[str], at: ast.AST) -> list[ast.stmt]:
+def finished_tail(tail: list[ast.stmt], receiver: str, known: Container[str], source: str) -> list[ast.stmt]:
+    at, place = tail[-1], start(tail[0])
     made = [renamed(receiver, NEW_OBJECT).visit(s) for s in tail]
     assigned = {n.attr for s in made for n in stored_attributes(s)}
-    late = [name for name in assigned if name not in known]
+    late = sorted(name for name in assigned if name not in known)
     if late:
         raise error_at(
             tail[0],
             Code.UNBOUND_VARIABLE,
             f"field `self.{late[0]}` is first assigned after this statement, which uses the whole object",
-            help_only(f"assign `self.{late[0]}` before it"),
+            fields_first(source, place, late, span_of(tail[0]).file) or help_only(f"assign `self.{late[0]}` before it"),
         )
     for node in walk(ast.Module(made, [])):
         if isinstance(node, ast.Return) and node.value is None:
@@ -177,7 +180,7 @@ def lower_constructor(cls: ast.ClassDef, init: ast.FunctionDef, lowered: Lowered
         made = placed(
             ast.Assign([placed(ast.Name(NEW_OBJECT, ast.Store()), tail[0])], assembled.built(tail[0])), tail[0]
         )
-        init.body += [made, *finished_tail(tail, receiver, {*fields, *members(cls)}, tail[-1])]
+        init.body += [made, *finished_tail(tail, receiver, {*fields, *members(cls)}, lowered.text_at(tail[0]))]
     init.returns = loaded("Self", init.returns or init)
     init.decorator_list = [loaded("staticmethod", init)]
 

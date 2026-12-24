@@ -65,6 +65,7 @@ class Unit:
     defs: list[str] = field(default_factory=list)
     imported: set[str] = field(default_factory=set)
     exports: list[str] | None = None
+    for_types: set[ast.stmt] = field(default_factory=set)
 
 
 @dataclass
@@ -157,11 +158,12 @@ class Renamer(ComprehensionScopes):
         self.unit = unit
         self.names = names
         self.scopes: list[Frame] = []
-        self.annotating = self.quoting = False
+        self.annotating = self.quoting = self.for_types = False
         self.postponed = "annotations" in unit.imported
 
-    def reset(self) -> None:
+    def reset(self, for_types: bool = False) -> None:
         self.scopes.clear()
+        self.for_types = for_types
         self.annotating = self.quoting = False
 
     def visible(self, name: str) -> bool:
@@ -181,10 +183,10 @@ class Renamer(ComprehensionScopes):
         return self.names.internal.get((self.unit.key, name), name)
 
     def available(self, node: ast.Name, bound: Binding) -> None:
-        if not bound.typing_only or (self.annotating and self.postponed):
+        if not bound.typing_only or self.for_types or (self.annotating and self.postponed):
             return
-        message = f"`{node.id}` is imported only under `if TYPE_CHECKING:`, so CPython has no such name when this runs"
-        fix = help_only("import it outside `if TYPE_CHECKING:`")
+        message = f"`{node.id}` stands only under `if TYPE_CHECKING:`, so CPython has no such name when this runs"
+        fix = help_only("move it out of `if TYPE_CHECKING:`")
         if self.annotating:
             fix = future_fix()
             message += "; a quoted annotation or `from __future__ import annotations` reads it as a type only"
