@@ -44,7 +44,7 @@ static void tt_drop_str(tt_str *s) {
 }
 
 static tt_str tt_str_try(int64_t n, int64_t chars, int line) {
-    char *p = tt_try_realloc(NULL, (size_t)n);
+    char *p = tt_try_alloc((size_t)n);
     if (p) return (tt_str){p, n, chars};
     tt_no_memory(line);
     return tt_no_str();
@@ -63,7 +63,9 @@ static bool tt_str_reserve(tt_str *s, int64_t cap) {
 static tt_str tt_copy_str(tt_str *s) { return tt_str_known(s->ptr, s->len, s->chars); }
 
 static void tt_extend_str(tt_str *a, tt_str *b) {
-    if (!tt_str_reserve(a, tt_size(a->len, 1, b->len))) return;
+    int64_t n = tt_size(a->len, 1, b->len);
+    bool full = tt_str_static(a) || (uint64_t)n > tt_usable(a->ptr);
+    if (full && !tt_str_reserve(a, tt_grown(0, n, 16))) return;
     a->len = tt_put(a->ptr, a->len, b->ptr, b->len);
     a->chars += b->chars;
 }

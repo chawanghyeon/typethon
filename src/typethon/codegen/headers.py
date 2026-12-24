@@ -9,6 +9,7 @@ from typethon.middle.library import ErrorNumber, Header, Part
 RUNTIME = (
     "core/core.h",
     "core/exceptions.h",
+    "core/heap.h",
     "core/memory.h",
     "objects/str.h",
     "core/hash.h",

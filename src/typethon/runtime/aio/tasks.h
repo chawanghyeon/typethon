@@ -115,12 +115,13 @@ static tt_timer *tt_timers;
 static int64_t tt_timer_len, tt_timer_cap;
 static uint64_t tt_timer_seq;
 static tt_watch *tt_watches;
-static int64_t tt_watch_cap;
+static int64_t tt_watch_cap, tt_watching;
 static tt_task **tt_stops;
 static int64_t tt_stop_len, tt_stop_cap;
 static int tt_stop_count, tt_stop_signal, tt_poller = -1, tt_wake_pipe[2] = {-1, -1};
 static tt_task *tt_main;
 static volatile sig_atomic_t tt_signalled;
+static _Atomic bool tt_poked;
 static struct sigaction tt_old_int, tt_old_term, tt_old_pipe;
 
 static pthread_mutex_t tt_pool_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -486,6 +487,7 @@ static void tt_fd_fire(int fd, bool write) {
     if (!slot || !*slot) return;
     tt_task *task = *slot;
     *slot = NULL;
+    tt_watching--;
     task->regs--;
     tt_task_notify(task);
 }
@@ -519,6 +521,7 @@ static bool tt_fd_wait(int fd, bool write, tt_task *task, bool probe) {
         tt_loop_oserror(code);
         return true;
     }
+    tt_watching++;
     task->regs++;
     return false;
 }
@@ -529,6 +532,7 @@ static void tt_fd_cancel(int fd, bool write, tt_task *task) {
     tt_task **slot = tt_fd_slot(fd, write);
     if (!slot || *slot != task) return;
     *slot = NULL;
+    tt_watching--;
     task->regs--;
     tt_poller_unwatch(fd, write);
 }
@@ -538,6 +542,7 @@ static void tt_watches_purge(tt_task *task) {
         bool reads = tt_watches[fd].reader == task, writes = tt_watches[fd].writer == task;
         if (reads) tt_watches[fd].reader = NULL;
         if (writes) tt_watches[fd].writer = NULL;
+        tt_watching -= reads + writes;
         if (reads) tt_poller_unwatch((int)fd, false);
         if (writes) tt_poller_unwatch((int)fd, true);
     }
@@ -598,4 +603,5 @@ static void tt_wake_poke(void) {
     char byte = 1;
     ssize_t written = write(tt_wake_pipe[1], &byte, 1);
     (void)written;
+    tt_poked = true;
 }

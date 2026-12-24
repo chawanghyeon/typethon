@@ -21,13 +21,8 @@ static bool tt_send_stat(tt_str *path, struct stat *st, int line) {
 }
 
 static void tt_send_mtime(const struct stat *st, int64_t *sec, int64_t *nsec) {
-#ifdef __APPLE__
     *sec = (int64_t)st->st_mtime;
-    *nsec = (int64_t)st->st_mtimensec;
-#else
-    *sec = (int64_t)st->st_mtim.tv_sec;
-    *nsec = (int64_t)st->st_mtim.tv_nsec;
-#endif
+    *nsec = (int64_t)TT_FS_NANOS(*st, mtim);
 }
 
 static bool tt_send_modified(tt_str *path, struct stat *st, int64_t *sec, int64_t *nsec, int line) {

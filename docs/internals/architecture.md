@@ -1023,7 +1023,7 @@ A new module goes into the package of its stage, at its place in that package's 
    of ten slots, perturbed jumps, deleted slots reused, and growth at three fifths full, so a set of ints prints in
    CPython's order, and `codegen/unicode.py` writes the Unicode tables read from the running CPython. `codegen/headers.py` lists
    the hand-written C of the `runtime/` folder in the order it is emitted, one header per concern as CPython
-   keeps one file per object type: output and panics, exceptions, memory, `str`, hashing, indexing, `str`
+   keeps one file per object type: output and panics, exceptions, the heap (`core/heap.h`: values of up to 1024 bytes come from pages of one size, as in mimalloc), memory, `str`, hashing, indexing, `str`
    methods, arithmetic, builtins, substring search, float formatting, `bytes` and files, then `core/extension_errors.h` and `core/extension.h` for extension modules
    and `objects/unicode.h` for the Unicode tables. `aio/tasks.h`, `aio/pool.h` and `aio/loop.h`, the single-threaded event loop, and
    `aio/coroutines.h`, the coroutines that run on it, are emitted only for a program with an `async def`: tasks, a first-in first-out ready queue, timers in a binary heap, `kqueue` or `epoll`

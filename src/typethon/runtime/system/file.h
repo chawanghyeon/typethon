@@ -13,16 +13,10 @@ typedef tt_file tt_bfile;
 #define tt_drop_bfile tt_drop_file
 #define tt_copy_bfile tt_copy_file
 
-#ifndef st_mtime
-#define TT_FS_NANOS(st, which) (st).st_##which##ensec
-#elif defined(__APPLE__)
+#ifdef __APPLE__
 #define TT_FS_NANOS(st, which) (st).st_##which##espec.tv_nsec
 #else
 #define TT_FS_NANOS(st, which) (st).st_##which.tv_nsec
-#endif
-
-#if defined(__APPLE__) && !defined(ESHUTDOWN)
-#define ESHUTDOWN 58
 #endif
 
 static tt_file tt_std_stream(int64_t which) {

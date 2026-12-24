@@ -288,7 +288,7 @@ static void tt_loop_free(void) {
     tt_timers = NULL;
     tt_watches = NULL;
     tt_stops = NULL;
-    tt_timer_len = tt_timer_cap = tt_watch_cap = tt_stop_len = tt_stop_cap = 0;
+    tt_timer_len = tt_timer_cap = tt_watching = tt_watch_cap = tt_stop_len = tt_stop_cap = 0;
 }
 
 static void tt_loop_close(void) {
@@ -322,7 +322,10 @@ static void tt_wake_drain(void) {
 }
 
 static int64_t tt_loop_wait(void) {
-    int64_t n = tt_poll_wait(tt_loop_timeout());
+    int64_t wait = tt_loop_timeout();
+    bool nothing = wait == 0 && tt_watching == 0 && !tt_poked;
+    tt_poked = false;
+    int64_t n = nothing ? 0 : tt_poll_wait(wait);
     if (n < 0) {
         if (errno != EINTR) {
             tt_loop_oserror(errno);
@@ -350,7 +353,7 @@ static int64_t tt_loop_wait(void) {
 static void tt_loop_iteration(void) {
     int64_t events = tt_loop_wait();
     if (tt_unwinding) return;
-    int64_t end = tt_loop_now() + 1;
+    int64_t end = tt_timer_len > 0 ? tt_loop_now() + 1 : 0;
     int quits = tt_quits;
     for (int64_t todo = tt_ready_len; todo > 0 && tt_ready_head && tt_quits == quits; todo--) {
         tt_task_step(tt_ready_pop());

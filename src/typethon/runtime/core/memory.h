@@ -71,11 +71,15 @@ static bool tt_no_memory(int line) {
     return false;
 }
 
-static void *tt_try_realloc(void *old, size_t n) {
-    bool made = !old;
-    void *p = n > PTRDIFF_MAX ? NULL : realloc(old, n ? n : 1);
-    if (p && made) TT_COUNT(1);
+static inline void *tt_try_alloc(size_t n) {
+    void *p = n > PTRDIFF_MAX ? NULL : tt_heap_take(n);
+    if (p) TT_COUNT(1);
     return p;
+}
+
+static void *tt_try_realloc(void *old, size_t n) {
+    if (!old) return tt_try_alloc(n);
+    return n > PTRDIFF_MAX ? NULL : tt_heap_retake(old, n);
 }
 
 static void *tt_realloc(void *old, size_t n) {
@@ -84,7 +88,11 @@ static void *tt_realloc(void *old, size_t n) {
     return p;
 }
 
-static void *tt_alloc(size_t n) { return tt_realloc(NULL, n); }
+static inline void *tt_alloc(size_t n) {
+    void *p = tt_try_alloc(n);
+    if (!p) tt_out_of_memory();
+    return p;
+}
 
 static int64_t tt_size(int64_t base, int64_t count, int64_t each) {
     int64_t product = 0, total = 0;
@@ -135,9 +143,9 @@ static bool tt_size_fits(int64_t base, int64_t count, int64_t each, int line) {
     return tt_no_memory(line);
 }
 
-static void tt_free(void *p) {
+static inline void tt_free(void *p) {
     if (p) TT_COUNT(-1);
-    free(p);
+    tt_heap_give(p);
 }
 
 typedef union {
