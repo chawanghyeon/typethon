@@ -75,7 +75,7 @@ from typethon.typeck.narrowing import kill_paths, narrow, path_key
 from typethon.typeck.never_returns import require_ending
 from typethon.typeck.open_types import fill_expected, needs_optional
 from typethon.typeck.operators import infer_BinOp, infer_Compare, infer_UnaryOp
-from typethon.typeck.places import holds_none, is_variable_place, kept_by_owner, lost_change, name_type
+from typethon.typeck.places import gives_place, holds_none, is_variable_place, kept_by_owner, lost_change, name_type
 from typethon.typeck.returns import VIEWED
 from typethon.typeck.state import FnCtxt, Narrowed
 
@@ -216,7 +216,7 @@ def coerce(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -
         return lent_function(cx, e, t, expected)
     if wrapped_by(t, expected) and use is not Mode.INOUT:
         assert isinstance(expected, OptT | UnionT)
-        if (use is Mode.READ and not is_copy(t) and is_variable_place(cx, e)) or e in cx.views:
+        if (use is Mode.READ and not is_copy(t) and gives_place(cx, e)) or e in cx.views:
             cx.views[e] = expected
         else:
             cx.wraps[e] = expected

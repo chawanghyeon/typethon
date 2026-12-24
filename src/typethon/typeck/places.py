@@ -92,6 +92,10 @@ def is_variable_place(cx: FnCtxt, e: ast.expr) -> bool:
     return isinstance(e, ast.Name) or (isinstance(e, ast.Attribute | ast.Subscript) and place_base(cx, e) is not None)
 
 
+def gives_place(cx: FnCtxt, e: ast.expr) -> bool:
+    return isinstance(e, ast.NamedExpr) or is_variable_place(cx, e)
+
+
 def holds_none(cx: FnCtxt, e: ast.expr, names: Narrowed) -> bool:
     return is_none(e) or (known_none(cx, e, names) and is_variable_place(cx, e))
 

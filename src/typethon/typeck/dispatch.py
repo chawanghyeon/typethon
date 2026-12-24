@@ -26,7 +26,7 @@ from typethon.middle.types import (
 from typethon.syntax.expressions import leaves
 from typethon.typeck.lineage import ancestor_classes, conforming, holders, holds, lineage, unresolved
 from typethon.typeck.narrowing import held_members
-from typethon.typeck.places import is_variable_place
+from typethon.typeck.places import gives_place
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import variable
 
@@ -53,9 +53,7 @@ def widened(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) 
     refined = any(isinstance(m, LitT | NewT) for m in members)
     if t == expected or wrapped_by(t, expected) or refined or any(m not in taken for m in held):
         return None
-    lasting = any(
-        is_variable_place(cx, part) or part in cx.lookups or isinstance(part, ast.NamedExpr) for part in leaves(e)
-    )
+    lasting = any(gives_place(cx, part) or part in cx.lookups for part in leaves(e))
     if not all(m == NONE or immutable(m) or (not lasting and json_shaped(m, set())) for m in held):
         return None
     cx.json_calls[e], cx.value_reads[e] = DerivedFn(WIDENED), expected
@@ -126,7 +124,7 @@ def stand_in(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode)
     else:
         conform(cx, e, t.name, target.name)
         cx.boxings.add((t.name, target.name))
-    if isinstance(expected, OptT) and use is Mode.READ and is_variable_place(cx, e):
+    if isinstance(expected, OptT) and use is Mode.READ and gives_place(cx, e):
         cx.views[e] = expected
     elif use is not Mode.OWN and not isinstance(expected, OptT):
         cx.views[e] = target
