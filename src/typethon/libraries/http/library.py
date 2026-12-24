@@ -1,18 +1,29 @@
 import ast
 
-from typethon.libraries.http import httpx_prelude, requests_prelude
+from typethon.libraries.http import httpx_prelude, requests_prelude, sessions_prelude, urllib_prelude
 from typethon.libraries.http.client import collect_http
 from typethon.libraries.http.prelude import CALLS, NATIVES, WAITING
 from typethon.libraries.json.forms import ANY
 from typethon.libraries.json.support import WRITE
 from typethon.middle.library import Expansion, Header, Library, Phase, Picked, Stage, Variant
-from typethon.middle.types import COPY_PARTS, COPY_RAISES, ClassRules, ClassT
+from typethon.middle.types import BYTES, COPY_PARTS, COPY_RAISES, ClassRules, ClassT
 
-HEADERS = (httpx_prelude.HEADERS, requests_prelude.HEADERS)
-OPEN = (httpx_prelude.CLIENT, httpx_prelude.ASYNC_CLIENT, requests_prelude.URLLIB_RESPONSE)
-READ = (httpx_prelude.RESPONSE, requests_prelude.RESPONSE, *HEADERS)
+HEADERS = (httpx_prelude.HEADERS, requests_prelude.HEADERS, urllib_prelude.HEADERS)
+JARS = (sessions_prelude.REQUESTS_COOKIES, sessions_prelude.HTTPX_COOKIES, sessions_prelude.SESSION_HEADERS)
+OPEN = (httpx_prelude.CLIENT, httpx_prelude.ASYNC_CLIENT, urllib_prelude.RESPONSE)
+READ = (httpx_prelude.RESPONSE, httpx_prelude.TIMEOUT, requests_prelude.RESPONSE, sessions_prelude.COOKIE, *HEADERS)
 TLS, DECODE, COOKIES = "client/http_tls.h", "client/http_decode.h", "client/http_cookies.h"
 CLIENT = "client/http_client.h"
+
+
+def raw_bodies() -> dict[str, tuple[Variant, ...]]:
+    owners = (f"{requests_prelude.SESSION}.", requests_prelude.FUNCTION)
+    names = {owner + verb: verb for owner in owners for verb in (requests_prelude.REQUEST, *requests_prelude.VERBS)}
+    at = {verb: requests_prelude.POSITIONS.get(verb, requests_prelude.KEYWORD_ONLY) for verb in names.values()}
+    return {
+        name: (Variant(name + requests_prelude.RAW, at[verb], "data", Picked.TYPE, (BYTES,)),)
+        for name, verb in names.items()
+    }
 
 
 def collect(tree: ast.Module, expansion: Expansion) -> None:
@@ -24,8 +35,12 @@ LIBRARY = Library(
     "http_client",
     NATIVES,
     variants={
-        **{f"{name}.get": (Variant(f"{name}.get_or", 1, "default"),) for name in HEADERS},
-        "$urlopen": (Variant("$urlopen_request", 0, "url", Picked.TYPE, (ClassT(requests_prelude.URLLIB_REQUEST),)),),
+        **{f"{name}.get": (Variant(f"{name}.get_or", 1, "default"),) for name in (*HEADERS, *JARS)},
+        **raw_bodies(),
+        f"{requests_prelude.RESPONSE}.iter_lines": (
+            Variant(f"{requests_prelude.RESPONSE}.iter_texts", 0, "decode_unicode"),
+        ),
+        "$urlopen": (Variant("$urlopen_request", 0, "url", Picked.TYPE, (ClassT(urllib_prelude.REQUEST),)),),
     },
     headers=(
         Header(TLS, link=("-ldl",), late=True),
@@ -38,8 +53,14 @@ LIBRARY = Library(
     class_rules={
         **dict.fromkeys(OPEN, ClassRules(handle=True, uncopied=COPY_RAISES)),
         requests_prelude.SESSION: ClassRules(handle=True, uncopied=COPY_PARTS),
-        **dict.fromkeys(READ, ClassRules(handle=True)),
+        **dict.fromkeys((*READ, *JARS), ClassRules(handle=True)),
     },
     stages=(Stage(Phase.DECORATED, collect),),
-    packages=("httpx", "requests", "urllib.request"),
+    packages=(
+        "httpx",
+        "requests",
+        *(f"requests.{name}" for name in ("exceptions", "auth", "sessions", "models")),
+        "urllib.request",
+        "urllib.error",
+    ),
 )

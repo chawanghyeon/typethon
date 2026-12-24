@@ -1057,7 +1057,9 @@ layers = [
     "library",
     "client",
     "requests_prelude",
+    "urllib_prelude",
     "httpx_prelude",
+    "sessions_prelude",
     "prelude",
 ]
 

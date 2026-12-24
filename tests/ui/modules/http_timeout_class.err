@@ -1,8 +1,0 @@
-error[unresolved-import]: `httpx.Timeout` is not supported
- --> http_timeout_class.py:5:35
-  |
-5 |     client = httpx.Client(timeout=httpx.Timeout(5.0))
-  |                                   ^^^^^^^^^^^^^
-  = help: it has AsyncClient, Client, Response, Headers, get, post, put, patch, delete, head, options, request, HTTPStatusError, HTTPError, RequestError, TransportError, TimeoutException, ConnectTimeout, ReadTimeout, WriteTimeout, PoolTimeout, NetworkError, ConnectError, ReadError, WriteError, CloseError, ProtocolError, LocalProtocolError, RemoteProtocolError, UnsupportedProtocol, DecodingError, TooManyRedirects, InvalidURL
-
-1 error

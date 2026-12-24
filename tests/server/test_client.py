@@ -75,7 +75,7 @@ class Handler(BaseHTTPRequestHandler):
     def packed(self, times: int) -> None:
         body = b"packed"
         for _ in range(times):
-            body = gzip.compress(body)
+            body = gzip.compress(body, mtime=0)
         self.reply(200, body, {"Content-Encoding": ", ".join(["gzip"] * times)})
 
     def wide(self, size: int) -> None:
@@ -134,7 +134,7 @@ class Handler(BaseHTTPRequestHandler):
         table = {
             "/hello": lambda: self.reply(200, b"hello", {"X-Test": "yes"}),
             "/chunked": self.chunked,
-            "/gzip": lambda: self.reply(200, gzip.compress(b"zipped"), {"Content-Encoding": "gzip"}),
+            "/gzip": lambda: self.reply(200, gzip.compress(b"zipped", mtime=0), {"Content-Encoding": "gzip"}),
             "/deflate": lambda: self.reply(200, zlib.compress(b"deflated"), {"Content-Encoding": "deflate"}),
             "/redirect": lambda: self.reply(302, b"", {"Location": "/hello"}),
             "/loop": lambda: self.reply(302, b"", {"Location": "/loop"}),
@@ -722,8 +722,16 @@ def test_an_async_client_does_what_the_library_does(ports: list[str], tmp_path: 
     assert (done.returncode, done.stdout, done.stderr) == (0, GATHERS, "")
 
 
-def test_urlopen_prints_what_cpython_prints(ports: list[str], tmp_path: Path) -> None:
-    program = together({"opened": URLLIB})
-    done, want = run_binary(build_program(program, tmp_path), *ports, "opened"), run_script(program, *ports, "opened")
+def same_as_cpython(program: str, args: list[str], folder: Path) -> None:
+    done, want = run_binary(build_program(program, folder), *args), run_script(program, *args)
     assert (done.returncode, done.stdout, done.stderr) == (0, want.stdout, "")
     assert want.returncode == 0
+
+
+def test_urlopen_prints_what_cpython_prints(ports: list[str], tmp_path: Path) -> None:
+    same_as_cpython(together({"opened": URLLIB}), [*ports, "opened"], tmp_path)
+
+
+def test_the_clients_of_a_program_print_what_the_libraries_print(ports: list[str], tmp_path: Path) -> None:
+    program = (Path(__file__).parents[1] / "support" / "http_clients.py").read_text()
+    same_as_cpython(program, [f"http://{HOST}:{ports[0]}"], tmp_path)

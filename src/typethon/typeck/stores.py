@@ -132,10 +132,18 @@ def stmt_Assign(cx: FnCtxt, s: ast.Assign) -> None:
         )
 
 
+def handle_owner(cx: FnCtxt, e: ast.expr) -> Type | None:
+    held = owner_type(cx, e)
+    if held is not None or not isinstance(e, ast.Attribute | ast.Subscript) or not isinstance(e.value, ast.Attribute):
+        return held
+    read = cx.enter.expr(cx, e.value, None, Mode.READ) if is_place(e.value.value) else None
+    return read if isinstance(read, ClassT) and read.rules.handle else None
+
+
 def set_property(cx: FnCtxt, target: ast.expr, value: ast.expr) -> bool:
     if isinstance(target, ast.Subscript) and partial_kind(cx, target.value, ast.Dict) is not None:
         return False
-    base = owner_type(cx, target)
+    base = handle_owner(cx, target)
     decl = typed_decl(cx, base)
     if decl is not None and base is not None and isinstance(target, ast.Subscript):
         return typed_store(cx, target, base, decl, value)
@@ -350,7 +358,7 @@ def swap(cx: FnCtxt, s: ast.Assign) -> None:
 
 
 def set_by_method(cx: FnCtxt, target: ast.expr) -> bool:
-    base = owner_type(cx, target)
+    base = handle_owner(cx, target)
     if base is None:
         return False
     if isinstance(target, ast.Subscript):
@@ -569,7 +577,7 @@ def deleted_name(cx: FnCtxt, target: ast.Name, s: ast.Delete) -> None:
 
 
 def deleted(cx: FnCtxt, target: ast.Subscript) -> None:
-    base = owner_type(cx, target)
+    base = handle_owner(cx, target)
     decl = typed_decl(cx, base)
     if decl is not None:
         typed_delete(cx, target, decl)

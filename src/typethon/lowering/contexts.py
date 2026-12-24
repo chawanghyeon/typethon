@@ -11,7 +11,7 @@ from typethon.syntax.arguments import Mismatch, MismatchKind, Parameters, bind
 from typethon.syntax.astutil import is_coroutine, placed
 from typethon.syntax.calls import called_name
 from typethon.syntax.contracts import INOUT, contract_of
-from typethon.syntax.declarations import functions_by_name
+from typethon.syntax.declarations import decorated_by, functions_by_name
 from typethon.syntax.expressions import compares_identity, is_false, is_none, named
 from typethon.syntax.flow import first_return
 from typethon.syntax.names import names_of
@@ -59,6 +59,7 @@ class Managers:
     inlined: dict[str, ast.FunctionDef] = field(default_factory=dict)
     entered: set[ast.Call] = field(default_factory=set)
     makers: dict[str, str] = field(default_factory=dict)
+    methods: dict[str, set[str]] = field(default_factory=dict)
     refused: set[str] = field(default_factory=set)
 
 
@@ -289,6 +290,14 @@ def collect_function(module: Module, func: ast.FunctionDef, managers: Managers) 
     return None
 
 
+def collect_methods(module: Module, managers: Managers) -> None:
+    for cls in module.classes:
+        for name, method in functions_by_name(cls.body).items():
+            made = None if method.returns is None else named_base(method.returns)
+            if made in managers.classes[False] and not decorated_by(method, "property"):
+                managers.methods.setdefault(name, set()).add(made)
+
+
 def collect_managers(module: Module, managers: Managers, errors: Diagnostics) -> None:
     for cls in module.classes:
         with errors.within():
@@ -296,6 +305,7 @@ def collect_managers(module: Module, managers: Managers, errors: Diagnostics) ->
             collect_class(cls, managers)
             collect_aiter(cls)
             managers.refused.remove(cls.name)
+    collect_methods(module, managers)
     entered: dict[str, set[str | None]] = {}
     for func in list(module.funcs):
         with errors.within():
@@ -448,8 +458,8 @@ class WithRewriter(Transformer):
                     help_only("write `async with name:` and use `name` in the block"),
                 )
             return self.class_scope(node, call, target, body, True)
-        if isinstance(call, ast.Call) and name is not None:
-            if name in self.managers.classes[asynchronous] or (name in self.managers.makers and not asynchronous):
+        if isinstance(call, ast.Call):
+            if name in self.managers.classes[asynchronous] or (not asynchronous and self.maker(call) is not None):
                 return self.class_scope(node, call, target, body, asynchronous)
             if name == "open" and not asynchronous:
                 return self.closing_scope(node, call, target, body, False)
@@ -460,6 +470,10 @@ class WithRewriter(Transformer):
             if name == "aclosing" and asynchronous:
                 return self.closing_scope(node, self.closed_source(call), target, body, True)
         raise self.unknown_manager(call, name, asynchronous)
+
+    def maker(self, call: ast.Call) -> str | None:
+        made = self.managers.methods.get(call.func.attr, set()) if isinstance(call.func, ast.Attribute) else set()
+        return next(iter(made)) if len(made) == 1 else self.managers.makers.get(called_name(call) or "")
 
     def unknown_manager(self, call: ast.expr, name: str | None, asynchronous: bool) -> CompileError:
         if name in self.managers.refused:
@@ -517,7 +531,7 @@ class WithRewriter(Transformer):
         asynchronous: bool,
     ) -> list[ast.stmt]:
         name = called_name(call) if isinstance(call, ast.Call) else None
-        name = self.managers.makers.get(name or "", name)
+        name = (self.maker(call) if isinstance(call, ast.Call) else None) or name
         manager = self.managers.classes[asynchronous].get(name or "", ClassManager(False))
         alias = manager.alias and target is not None
         held = target.id if alias and target is not None else self.hidden()

@@ -20,6 +20,7 @@ enum { TT_NS_PLAIN, TT_NS_HTTPX, TT_NS_REQUESTS };
 
 #define TT_NET_HEAD_MOST (100 * 1024)
 #define TT_NET_LINKS_MOST 5
+#define TT_NET_NOTES 4
 
 #ifdef MSG_NOSIGNAL
 #define TT_NET_NOSIGNAL MSG_NOSIGNAL
@@ -50,6 +51,7 @@ struct tt_net_client {
     int refs, style;
     tt_net_cookie *cookies;
     tt_net_client *next;
+    tt_str notes[TT_NET_NOTES];
 };
 
 typedef struct tt_net_req tt_net_req;
@@ -60,7 +62,7 @@ struct tt_net_req {
     tt_net_buf body, out, in, raw;
     tt_net_frame frame;
     tt_net_head head;
-    double timeout;
+    double timeout, patience;
     int64_t max_redirects, redirects, out_sent, in_pos;
     bool async, resolved, reused, retried, keep, head_only, follow, foreign, plain;
     bool progressed;
@@ -446,18 +448,24 @@ static void tt_net_headers_out(tt_net_req *r) {
     }
 }
 
+static tt_net_buf tt_net_coded(tt_net_buf *plain) {
+    tt_net_buf coded = {NULL, 0, 0};
+    tt_net_base64(&coded, plain->ptr, plain->len);
+    tt_net_clear(plain);
+    return coded;
+}
+
 static void tt_net_login(tt_net_req *r) {
     const char *info = r->url.userinfo;
     const char *colon = info != NULL ? strchr(info, ':') : NULL;
     if (info == NULL || info[0] == 0 || strcmp(info, ":") == 0) return;
     if (colon == NULL && r->client->style == TT_NS_REQUESTS) return;
-    tt_net_buf plain = {NULL, 0, 0}, coded = {NULL, 0, 0};
+    tt_net_buf plain = {NULL, 0, 0};
     tt_net_unquote(&plain, info, colon != NULL ? colon - info : (int64_t)strlen(info));
     tt_net_put(&plain, ":", 1);
     if (colon != NULL) tt_net_unquote(&plain, colon + 1, (int64_t)strlen(colon + 1));
-    tt_net_base64(&coded, plain.ptr, plain.len);
-    r->login = tt_net_take_text(&coded);
-    tt_net_clear(&plain);
+    tt_net_buf out = tt_net_coded(&plain);
+    r->login = tt_net_take_text(&out);
 }
 
 static void tt_net_cookies_out(tt_net_req *r) {
@@ -690,7 +698,10 @@ static int tt_net_framing(tt_net_req *r, const char *blob) {
 
 static int tt_net_head_done(tt_net_req *r, int64_t end) {
     tt_net_head_clear(&r->head);
-    if (!tt_net_parse_head(r->in.ptr, end, &r->head)) return tt_net_fail(r, TT_NE_PROTOCOL, "illegal status line or header");
+    if (!tt_net_parse_head(r->in.ptr, end, &r->head)) {
+        tt_net_head_clear(&r->head);
+        return tt_net_fail(r, TT_NE_PROTOCOL, "illegal status line or header");
+    }
     tt_net_put(&r->head.headers, "", 1);
     r->in_pos = end;
     tt_net_compact(&r->in, &r->in_pos);

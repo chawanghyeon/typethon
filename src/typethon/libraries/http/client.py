@@ -1,61 +1,45 @@
 import ast
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from http import HTTPStatus
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, Fix, error_at, help_only
-from typethon.libraries.http.httpx_prelude import ASYNC_NAMES, CLASS_NAMES, SUPPORTED
-from typethon.libraries.http.httpx_prelude import NAMES as HTTPX_NAMES
-from typethon.libraries.http.httpx_prelude import source as httpx_source
+from typethon.libraries.http import httpx_prelude, requests_prelude, urllib_prelude
 from typethon.libraries.http.prelude import ASYNC_CORE, CORE, IMPORTS, decoding
-from typethon.libraries.http.requests_prelude import (
-    BESIDE,
-    EXCEPTION_NAMES,
-    REQUESTS_CLASSES,
-    REQUESTS_NAMES,
-    SHOWN,
-    URLLIB_CLASSES,
-    URLLIB_REQUEST,
-    URLLIB_SHOWN,
-    requests_source,
-    urllib_source,
-)
+from typethon.libraries.http.sessions_prelude import COOKIE, COOKIE_CLASS, SESSION_HEADERS, SESSION_HEADERS_CLASS
 from typethon.middle.natives import built
 from typethon.syntax.astutil import anchor_of, placed
 from typethon.syntax.expressions import dotted_name, named
 from typethon.syntax.import_forms import defined_names, local_name
-from typethon.syntax.names import plain_names
 from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import Transformer
 
-MODULES: dict[str, dict[str, str]] = {
-    "httpx": HTTPX_NAMES,
-    "requests": REQUESTS_NAMES,
-    "requests.exceptions": EXCEPTION_NAMES,
-    "urllib.request": {"urlopen": "$urlopen", "Request": URLLIB_REQUEST},
-    "urllib.error": {"URLError": "URLError", "HTTPError": "HTTPError"},
+CODES = {
+    "ok": 200,
+    "found": 302,
+    "server_error": 500,
+    "unavailable": 503,
+    "too_many": 429,
+    **{status.name.lower(): status.value for status in HTTPStatus},
 }
-FAMILIES = {
-    "httpx": "httpx",
-    "requests": "requests",
-    "requests.exceptions": "requests",
-    "urllib.request": "urllib",
-    "urllib.error": "urllib",
+MODULES: dict[str, Mapping[str, str | int]] = {
+    "httpx": httpx_prelude.NAMES,
+    "requests": requests_prelude.NAMES,
+    "requests.exceptions": requests_prelude.ERROR_NAMES,
+    "requests.sessions": {"Session": requests_prelude.SESSION},
+    "requests.models": {"Response": requests_prelude.RESPONSE},
+    "requests.auth": {"HTTPBasicAuth": "$requests_basic_auth"},
+    "requests.codes": CODES,
+    "urllib.request": {"urlopen": "$urlopen", "Request": urllib_prelude.REQUEST},
+    "urllib.error": {"URLError": urllib_prelude.URL_ERROR, "HTTPError": urllib_prelude.HTTP_ERROR},
 }
-CLASSES = {
-    "httpx": (*CLASS_NAMES, "HttpRaw", "HttpPrepared"),
-    "requests": (*REQUESTS_CLASSES, "HttpRaw", "HttpPrepared"),
-    "urllib": (*URLLIB_CLASSES, "HttpRaw", "HttpPrepared"),
+SHOWN = {
+    "httpx": httpx_prelude.SHOWN,
+    "requests": requests_prelude.SHOWN,
+    "urllib": urllib_prelude.SHOWN,
 }
-SUPPORTED_NAMES = {
-    "httpx": SUPPORTED,
-    "requests": ", ".join(sorted(REQUESTS_NAMES)),
-    "requests.exceptions": ", ".join(sorted(EXCEPTION_NAMES)),
-    "urllib.request": "Request, urlopen",
-    "urllib.error": "URLError, HTTPError",
-}
-ONLY_ONE = (
-    "a program uses one of `httpx`, `requests` and `urllib.request`, because they share the names of their errors"
-)
+SHARED = {COOKIE: "http.cookiejar.Cookie", SESSION_HEADERS: "Headers"}
 ISINSTANCE_ARGUMENTS = 2
 ALIAS_FIX = help_only("write `import httpx` and use `httpx.NAME`, or `from httpx import NAME`")
 
@@ -70,6 +54,10 @@ class Bindings:
 
 def known(module: str | None) -> bool:
     return module in MODULES
+
+
+def supported(module: str) -> Fix:
+    return help_only(f"it has {', '.join(sorted(MODULES[module]))}")
 
 
 def aliased(bindings: Bindings, local: str, module: str) -> None:
@@ -88,14 +76,17 @@ def plain_import(node: ast.Import, bindings: Bindings) -> None:
 
 def from_import(node: ast.ImportFrom, bindings: Bindings, errors: Diagnostics) -> None:
     module = node.module or ""
-    if node.level or not known(module):
+    inner = [alias for alias in node.names if known(f"{module}.{alias.name}")]
+    if node.level or not (known(module) or inner):
         return
     bindings.nodes.append(node)
     for alias in node.names:
-        if alias.name not in MODULES[module]:
+        if alias in inner:
+            aliased(bindings, local_name(alias), f"{module}.{alias.name}")
+        elif alias.name not in MODULES[module]:
             with errors.within():
                 message = f"`{module}.{alias.name}` is not supported"
-                raise error_at(node, Code.UNRESOLVED_IMPORT, message, help_only(f"it has {SUPPORTED_NAMES[module]}"))
+                raise error_at(node, Code.UNRESOLVED_IMPORT, message, supported(module))
         else:
             bindings.members[local_name(alias)] = (module, alias.name)
 
@@ -112,7 +103,7 @@ def collected(tree: ast.Module, errors: Diagnostics) -> Bindings:
 
 def families_of(bindings: Bindings) -> set[str]:
     modules = {*bindings.modules.values(), *(module for module, _ in bindings.members.values())}
-    return {FAMILIES[m] for m in modules}
+    return {m.partition(".")[0] for m in modules}
 
 
 def without_imports(tree: ast.Module, bindings: Bindings) -> None:
@@ -131,7 +122,7 @@ class Rewriter(Transformer):
     def __init__(self, bindings: Bindings, errors: Diagnostics) -> None:
         self.bindings = bindings
         self.errors = errors
-        self.family = "".join(families_of(bindings))
+        self.widens = "requests" in families_of(bindings)
 
     def refuse(self, node: ast.AST, message: str, fix: Fix = ALIAS_FIX) -> ast.expr:
         self.errors.unresolved(node, message, fix)
@@ -140,11 +131,12 @@ class Rewriter(Transformer):
     def target(self, node: ast.expr, module: str, name: str) -> ast.expr:
         names = MODULES[module]
         if name not in names:
-            return self.refuse(
-                node, f"`{module}.{name}` is not supported", help_only(f"it has {SUPPORTED_NAMES[module]}")
-            )
-        self.bindings.used.add(names[name])
-        return placed(ast.Name(names[name], ast.Load()), node)
+            return self.refuse(node, f"`{module}.{name}` is not supported", supported(module))
+        held = names[name]
+        if isinstance(held, int):
+            return placed(ast.Constant(held), node)
+        self.bindings.used.add(held)
+        return placed(ast.Name(held, ast.Load()), node)
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         owner = dotted_name(node.value)
@@ -158,9 +150,9 @@ class Rewriter(Transformer):
 
     def widened(self, node: ast.expr) -> list[ast.expr]:
         names = node.elts if isinstance(node, ast.Tuple) else [node]
-        held = plain_names(names)
-        found = [name for n in held for name in BESIDE.get(n, ()) if name not in held]
-        if self.family != "requests" or not found:
+        held = [(dotted_name(name) or "").removeprefix("json.") for name in names]
+        found = [name for n in held for name in requests_prelude.BESIDE.get(n, ()) if name not in held]
+        if not self.widens or not found:
             return [node]
         return [*names, *(placed(ast.Name(name, ast.Load()), node) for name in found)]
 
@@ -191,30 +183,31 @@ class Rewriter(Transformer):
         return node
 
 
-def check_names(tree: ast.Module, errors: Diagnostics, family: str, node: ast.AST) -> None:
-    for name in sorted(defined_names(tree) & set(CLASSES[family])):
+def check_names(tree: ast.Module, errors: Diagnostics, families: set[str], node: ast.AST) -> None:
+    given = {name for family in families for name in SHOWN[family]} | {*SHARED, "HttpRaw", "HttpPrepared"}
+    for name in sorted(defined_names(tree) & given):
         with errors.within():
-            message = f"`{name}` is a name that the {family} module gives this program"
+            message = f"`{name}` is a name that the HTTP client gives this program"
             raise error_at(node, Code.NAME_CONFLICT, message, help_only("choose another name"))
 
 
-def prelude(family: str, asynchronous: bool) -> str:
-    sources = {"httpx": httpx_source(asynchronous), "requests": requests_source(), "urllib": urllib_source()}
-    shared = "" if family == "urllib" else decoding()
-    return IMPORTS + CORE + (ASYNC_CORE if asynchronous else "") + shared + sources[family]
+def prelude(families: set[str], asynchronous: bool) -> str:
+    sources = {
+        "httpx": httpx_prelude.source(asynchronous),
+        "requests": requests_prelude.requests_source(),
+        "urllib": urllib_prelude.urllib_source(),
+    }
+    shared = [COOKIE_CLASS, SESSION_HEADERS_CLASS, ASYNC_CORE if asynchronous else "", decoding()]
+    return "\n".join([IMPORTS + CORE, *shared, *(sources[family] for family in sorted(families))])
 
 
 def usable(tree: ast.Module, errors: Diagnostics, executable: bool) -> Bindings:
     known, bindings = len(errors.found), collected(tree, errors)
     first = bindings.nodes[0] if bindings.nodes else tree
-    families = families_of(bindings)
     if bindings.nodes and not executable:
         message = "an HTTP client is not available in an extension module"
         errors.record(error_at(first, Code.UNRESOLVED_IMPORT, message))
-    if len(families) > 1:
-        errors.record(error_at(first, Code.UNRESOLVED_IMPORT, ONLY_ONE))
-    for family in families if len(families) == 1 else ():
-        check_names(tree, errors, family, first)
+    check_names(tree, errors, families_of(bindings), first)
     if len(errors.found) == known:
         return bindings
     errors.settle(tree)
@@ -225,15 +218,14 @@ def collect_http(tree: ast.Module, errors: Diagnostics, executable: bool) -> boo
     bindings = usable(tree, errors, executable)
     if not bindings.nodes:
         return False
-    first = bindings.nodes[0]
-    (family,) = families_of(bindings)
-    if family == "requests":
-        errors.shown |= {made: f"requests.{name}" for made, name in SHOWN.items()}
-    if family == "urllib":
-        errors.shown |= URLLIB_SHOWN
+    first, families = bindings.nodes[0], families_of(bindings)
+    for family in sorted(families):
+        errors.shown |= SHOWN[family]
+    errors.shown |= SHARED
     without_imports(tree, bindings)
     Rewriter(bindings, errors).visit(tree)
     errors.settle(tree)
     at = after_imports(tree.body)
-    tree.body[at:at] = built(prelude(family, bool(bindings.used & set(ASYNC_NAMES))), anchor_of([first]))
+    asynchronous = bool(bindings.used & set(httpx_prelude.ASYNC_NAMES))
+    tree.body[at:at] = built(prelude(families, asynchronous), anchor_of([first]))
     return True

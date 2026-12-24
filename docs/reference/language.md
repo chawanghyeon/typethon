@@ -844,11 +844,15 @@ if __name__ == "__main__":
 
 ### HTTP clients
 
-- A program uses one of `httpx`, `requests` and `urllib.request`, which has `urlopen` and `Request`. An answer is read whole into memory.
+- `httpx`, `requests` and `urllib.request` (`urlopen` and `Request`) work beside each other. An answer is read whole into memory, also with
+  `stream=True` and `client.stream(...)`.
 - `data: dict[str, int] = r.json()` checks the JSON. Without a type it is an `Any`.
-- `httpx` options are keywords, and a timeout is a number. Refused: `httpx.Timeout`, `auth=`, `files=`, `stream`, and
-  `http2`.
-- A `requests.Session` has no `headers`, `auth` or `cookies` attributes. Pass `headers=` with each call.
+- A session keeps `headers`, `cookies` and `params`, and a `requests` one also `auth`, `verify` and `max_redirects`:
+  `session.headers.update({...})` and `session.auth = ("me", "secret")` hold for every later request.
+- `auth=` takes a pair or a `BasicAuth`, `timeout=` a number, a pair in `requests` or an `httpx.Timeout`, `files=` of `requests` a
+  `dict[str, tuple[str, bytes]]` of file names and contents, and `data=` a dict, a text or `bytes`.
+- Refused: `requests.adapters`, `proxies`, `files=` and `http2` of `httpx`, and an `httpx.AsyncClient.stream`.
+- `except ValueError` catches the errors of `requests` that are also `ValueError`, as `JSONDecodeError` is.
 - An extension module cannot use them. TLS uses the OpenSSL of the system.
 
 ### Tokens and passwords

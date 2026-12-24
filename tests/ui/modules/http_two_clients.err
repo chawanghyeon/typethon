@@ -1,7 +1,0 @@
-error[unresolved-import]: a program uses one of `httpx`, `requests` and `urllib.request`, because they share the names of their errors
- --> http_two_clients.py:1:1
-  |
-1 | import httpx
-  | ^^^^^^^^^^^^
-
-1 error

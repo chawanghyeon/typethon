@@ -40,7 +40,7 @@ from typethon.syntax.new_nodes import conjunction, is_present
 from typethon.typeck.any_values import any_test
 from typethon.typeck.conditions import assigned, narrowed_to, narrowing, unnarrowed
 from typethon.typeck.constant_tests import without_test
-from typethon.typeck.exception_values import exception_test
+from typethon.typeck.exception_values import caught_object, exception_test
 from typethon.typeck.instances import instance_named
 from typethon.typeck.lineage import below, class_type, lineage, lineage_of, method_named
 from typethon.typeck.method_calls import operator_call, rewrite_as
@@ -126,7 +126,18 @@ def exception_instance(cx: FnCtxt, e: ast.Call, tested: ast.Name) -> Type:
     if not isinstance(t, ClassT) or t.name not in cx.module.thrown.bases:
         raise one_class(e)
     held = tested.id in ancestors(t.name, cx.exceptions)
-    cx.calls[e] = InstanceOf(tested.id, always=held, never=not held)
+    key = path_key(cx, e.args[0])
+    maybe = not held and t.name in ancestors(tested.id, cx.exceptions) and key in cx.bindings.handlers.values()
+    if maybe and not caught_object(cx, e.args[0]):
+        raise error_at(
+            e,
+            Code.UNSUPPORTED_SYNTAX,
+            f"`{source_text(e.args[0])}` is assigned or deleted in this handler, so its class is not known here",
+            help_only("give the new value another name"),
+        )
+    if maybe and key is not None:
+        cx.instance_tests[e] = ({key: cx.libraries.object_type(tested.id)}, {})
+    cx.calls[e] = InstanceOf(tested.id, always=held, never=not held and not maybe)
     return BOOL
 
 

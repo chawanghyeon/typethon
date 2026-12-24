@@ -48,6 +48,7 @@ from typethon.mir.build_places import (
     address,
     borrow_into,
     hold_twins,
+    holding_of,
     into,
     operand_of,
     read_type,
@@ -218,7 +219,8 @@ def instance_test(b: BodyBuilder, e: ast.Call, target: InstanceOf, dest: Place |
     if target.always and not target.optional:
         b.push(Assign(dest, Use(Constant(True, BOOL)), where))
         return
-    tested = address(b, e.args[0])
+    caught = holding_of(b, e.args[0])
+    tested = address(b, e.args[0]) if caught is None else Place(caught)
     if not target.optional:
         class_test(b, tested, target, dest, where)
         return

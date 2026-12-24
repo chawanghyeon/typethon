@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `e` is assigned or deleted in this handler, so its class is not known here
+  --> caught_name_rebound_tested.py:15:12
+   |
+15 |         if isinstance(e, Leaf):
+   |            ^^^^^^^^^^^^^^^^^^^
+   = help: give the new value another name
+
+1 error

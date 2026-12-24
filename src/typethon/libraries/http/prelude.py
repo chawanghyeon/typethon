@@ -22,6 +22,16 @@ SIGNATURES: dict[str, tuple[tuple[Type, ...], Type, str]] = {
     "headers": ((INT,), STR, "headers"),
     "body": ((INT,), BYTES, "body"),
     "url": ((INT,), STR, "final_url"),
+    "cookies": ((INT,), STR, "cookies"),
+    "connect_within": ((INT, FLOAT), NONE, "connect_within"),
+    "note": ((INT, INT, STR), NONE, "note"),
+    "noted": ((INT, INT), STR, "noted"),
+    "verify": ((INT, BOOL), NONE, "verify"),
+    "verifies": ((INT,), BOOL, "verifies"),
+    "jar": ((INT,), STR, "jar"),
+    "jar_set": ((INT, STR, STR, STR, STR), NONE, "jar_set"),
+    "jar_clear": ((INT,), NONE, "jar_clear"),
+    "basic": ((STR, STR), STR, "basic"),
     "json_fits": ((STR,), BOOL, "json_fits"),
 }
 NATIVES: Natives = {
@@ -34,6 +44,8 @@ ASCII = bytes(range(128))
 SPECIAL = {"aliases", "idna", "mbcs", "oem", "punycode", "raw_unicode_escape", "undefined", "unicode_escape"}
 
 IMPORTS = """
+import copy
+import os
 from collections.abc import Iterator
 from typing import Any, Self
 from urllib.parse import quote_plus
@@ -43,7 +55,7 @@ from typethon import own
 CORE = r"""
 class HttpRaw:
     def __init__(
-        self, error: int, text: str, status: int, reason: str, headers: str, content: bytes, url: str
+        self, error: int, text: str, status: int, reason: str, headers: str, content: bytes, url: str, cookies: str
     ) -> None:
         self.error: int = error
         self.text: str = text
@@ -52,6 +64,7 @@ class HttpRaw:
         self.headers: str = headers
         self.content: bytes = content
         self.url: str = url
+        self.cookies: str = cookies
 
 
 class HttpPrepared:
@@ -70,6 +83,7 @@ def ttw__http_raw(request: int) -> HttpRaw:
         ttw__native_net_headers(request),
         ttw__native_net_body(request),
         ttw__native_net_url(request),
+        ttw__native_net_cookies(request),
     )
     return raw
 
@@ -81,11 +95,12 @@ def ttw__http_send(
     headers: str,
     cookies: str,
     body: bytes,
-    timeout: float,
+    waits: tuple[float, float],
     follow: bool,
     redirects: int,
 ) -> HttpRaw:
-    request = ttw__native_net_start(client, method, url, headers, cookies, body, timeout, follow, redirects)
+    request = ttw__native_net_start(client, method, url, headers, cookies, body, waits[1], follow, redirects)
+    ttw__native_net_connect_within(request, waits[0])
     ttw__native_net_run(request)
     raw = ttw__http_raw(request)
     ttw__native_net_release(request)
@@ -104,14 +119,6 @@ def ttw__http_raw_pairs(blob: str) -> list[tuple[str, str]]:
         key, colon, value = line.partition(":")
         pairs.append((key.strip(), value.strip()))
     return pairs
-
-
-def ttw__http_wait(given: float | None, default: float) -> float:
-    if given is None:
-        return -1.0
-    if given == -1.0:
-        return default
-    return given
 
 
 def ttw__http_lines(blob: str) -> list[str]:
@@ -247,13 +254,13 @@ def ttw__http_unfit(json: Any | None) -> str:
     return "Out of range float values are not JSON compliant"
 
 
-def ttw__http_body(json: Any | None, data: dict[str, str] | None, content: bytes | str | None, spaced: bool) -> bytes:
+def ttw__http_body(json: Any | None, data: Any | None, content: bytes | str | None, spaced: bool) -> bytes:
     if json is not None and spaced:
         return ttw__json_dumps(json, -1, True, False).encode()
     if json is not None:
         return json.text.encode()
     if data is not None:
-        return ttw__http_query([(key, value) for key, value in data.items()]).encode()
+        return ttw__http_query(ttw__http_json_pairs(data)).encode()
     if content is None:
         return b""
     if isinstance(content, str):
@@ -261,7 +268,7 @@ def ttw__http_body(json: Any | None, data: dict[str, str] | None, content: bytes
     return content
 
 
-def ttw__http_kind(json: Any | None, data: dict[str, str] | None) -> str:
+def ttw__http_kind(json: Any | None, data: Any | None) -> str:
     if json is not None:
         return "application/json"
     if data is not None:
@@ -276,7 +283,7 @@ def ttw__http_prepare(
     headers: dict[str, str] | None,
     params: Any | None,
     json: Any | None,
-    data: dict[str, str] | None,
+    data: Any | None,
     content: bytes | str | None,
     spaced: bool,
 ) -> HttpPrepared:
@@ -296,11 +303,12 @@ async def ttw__http_asend(
     headers: str,
     cookies: str,
     body: bytes,
-    timeout: float,
+    waits: tuple[float, float],
     follow: bool,
     redirects: int,
 ) -> HttpRaw:
-    request = ttw__native_net_start(client, method, url, headers, cookies, body, timeout, follow, redirects)
+    request = ttw__native_net_start(client, method, url, headers, cookies, body, waits[1], follow, redirects)
+    ttw__native_net_connect_within(request, waits[0])
     try:
         await ttw__native_net_wait(request)
         return ttw__http_raw(request)

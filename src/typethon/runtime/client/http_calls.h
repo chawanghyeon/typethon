@@ -1,6 +1,6 @@
 static void tt_net_free_all(void);
 
-static tt_net_client *tt_net_client_of(int64_t handle) {
+static tt_net_client *tt_net_held(int64_t handle) {
     for (tt_net_client *c = tt_net_clients; c != NULL; c = c->next) {
         if ((int64_t)(intptr_t)c == handle) return c;
     }
@@ -21,6 +21,7 @@ static void tt_net_client_drop(tt_net_client *c) {
     *link = c->next;
     tt_net_flush(c);
     tt_net_cookies_free(c->cookies);
+    for (int i = 0; i < TT_NET_NOTES; i++) tt_drop_str(&c->notes[i]);
     tt_hc_tls_context_free(c->ctx);
     tt_free(c);
 }
@@ -28,7 +29,8 @@ static void tt_net_client_drop(tt_net_client *c) {
 static int64_t tt_net_open_client(bool verify, int64_t style, tt_str *cookies, int line) {
     (void)line;
     tt_net_client *c = tt_alloc(sizeof(tt_net_client));
-    *c = (tt_net_client){NULL, NULL, verify, false, 0, (int)style, NULL, tt_net_clients};
+    *c = (tt_net_client){NULL, NULL, verify, false, 0, (int)style, NULL, tt_net_clients, {{0}}};
+    for (int i = 0; i < TT_NET_NOTES; i++) c->notes[i] = tt_no_str();
     tt_net_cookies_add(&c->cookies, cookies);
     tt_net_clients = c;
     tt_on_exit(tt_net_free_all);
@@ -38,7 +40,7 @@ static int64_t tt_net_open_client(bool verify, int64_t style, tt_str *cookies, i
 
 static void tt_net_close_client(int64_t handle, int line) {
     (void)line;
-    tt_net_client *c = tt_net_client_of(handle);
+    tt_net_client *c = tt_net_held(handle);
     if (c == NULL) return;
     c->closed = true;
     tt_net_flush(c);
@@ -94,12 +96,12 @@ static int64_t tt_net_start(int64_t client, tt_str *method, tt_str *url, tt_str 
     r->method = tt_net_dup(method->ptr, method->len);
     r->headers = tt_net_dup(headers->ptr, headers->len);
     tt_net_put(&r->body, body->ptr, body->len);
-    r->timeout = timeout;
+    r->timeout = r->patience = timeout;
     r->follow = follow;
     r->max_redirects = max_redirects;
     r->next = tt_net_reqs;
     tt_net_reqs = r;
-    tt_net_client *c = tt_net_client_of(client);
+    tt_net_client *c = tt_net_held(client);
     if (c == NULL || c->closed) {
         tt_net_fail(r, TT_NE_CLOSED, "Cannot send a request, as the client has been closed.");
         return (int64_t)(intptr_t)r;
@@ -117,13 +119,21 @@ static int64_t tt_net_start(int64_t client, tt_str *method, tt_str *url, tt_str 
     return (int64_t)(intptr_t)r;
 }
 
+static double tt_net_patient(const tt_net_req *r) { return r->phase < TT_NP_SEND ? r->patience : r->timeout; }
+
+static void tt_net_connect_within(int64_t handle, double patience, int line) {
+    (void)line;
+    tt_net_of(handle)->patience = patience;
+}
+
 static void tt_net_run(int64_t handle, int line) {
     tt_net_req *r = tt_net_of(handle);
     while (!tt_interrupted(line)) {
         int want = tt_net_advance(r);
         if (want == TT_NET_DONE) return;
         struct pollfd probe = {tt_net_fd(r), want == TT_NET_WRITE ? POLLOUT : POLLIN, 0};
-        int ms = r->timeout < 0 ? -1 : r->timeout > 86400 ? 86400000 : (int)(r->timeout * 1000);
+        double most = tt_net_patient(r);
+        int ms = most < 0 ? -1 : most > 86400 ? 86400000 : (int)(most * 1000);
         int ready = poll(&probe, 1, ms);
         while (ready < 0 && errno == EINTR && !tt_interrupts) ready = poll(&probe, 1, ms);
         if (tt_interrupted(line)) return;
@@ -201,5 +211,96 @@ static tt_str tt_net_final_url(int64_t handle, int line) {
         tt_net_origin(&r->url, &out);
         tt_net_put_text(&out, r->url.target);
     }
+    return tt_net_buf_str(&out);
+}
+
+static void tt_net_note(int64_t client, int64_t slot, tt_str *text, int line) {
+    (void)line;
+    tt_net_client *c = tt_net_held(client);
+    if (c == NULL) return;
+    tt_drop_str(&c->notes[slot]);
+    c->notes[slot] = tt_copy_str(text);
+}
+
+static tt_str tt_net_noted(int64_t client, int64_t slot, int line) {
+    (void)line;
+    tt_net_client *c = tt_net_held(client);
+    return c != NULL ? tt_copy_str(&c->notes[slot]) : tt_no_str();
+}
+
+static bool tt_net_verifies(int64_t client, int line) {
+    (void)line;
+    tt_net_client *c = tt_net_held(client);
+    return c == NULL || c->verify;
+}
+
+static void tt_net_verify(int64_t client, bool verify, int line) {
+    (void)line;
+    tt_net_client *c = tt_net_held(client);
+    if (c == NULL || c->verify == verify) return;
+    tt_net_flush(c);
+    tt_hc_tls_context_free(c->ctx);
+    c->ctx = NULL;
+    c->verify = verify;
+}
+
+static tt_str tt_net_cookies_text(const tt_net_cookie *jar) {
+    tt_net_buf out = {NULL, 0, 0};
+    for (; jar != NULL; jar = jar->next) {
+        const char *parts[] = {jar->name, jar->value != NULL ? jar->value : "", jar->domain, jar->path};
+        for (int i = 0; i < 4; i++) {
+            tt_net_put_text(&out, parts[i]);
+            tt_net_put(&out, "\x01", 1);
+        }
+        char rest[40];
+        snprintf(rest, sizeof rest, "%lld\x01%d\n", (long long)jar->expires, jar->secure);
+        tt_net_put_text(&out, rest);
+    }
+    tt_str text = tt_net_latin1(out.ptr != NULL ? out.ptr : "", out.len);
+    tt_net_clear(&out);
+    return text;
+}
+
+static tt_str tt_net_jar(int64_t client, int line) {
+    (void)line;
+    tt_net_client *c = tt_net_held(client);
+    return tt_net_cookies_text(c != NULL ? c->cookies : NULL);
+}
+
+static tt_str tt_net_cookies(int64_t handle, int line) {
+    (void)line;
+    tt_net_req *r = tt_net_of(handle);
+    tt_net_cookie *given = NULL;
+    const tt_net_buf *h = &r->head.headers;
+    if (h->ptr != NULL && r->url.host != NULL) tt_net_cookies_read(&given, h->ptr, r->url.host, r->url.target);
+    tt_str text = tt_net_cookies_text(given);
+    tt_net_cookies_free(given);
+    return text;
+}
+
+static void tt_net_jar_set(int64_t client, tt_str *name, tt_str *value, tt_str *domain, tt_str *path, int line) {
+    (void)line;
+    tt_net_client *c = tt_net_held(client);
+    if (c == NULL) return;
+    char *key = tt_net_dup(name->ptr, name->len), *held = tt_net_dup(value->ptr, value->len);
+    char *site = tt_net_dup(domain->ptr, domain->len), *folder = tt_net_dup(path->ptr, path->len);
+    tt_net_cookie_put(&c->cookies, tt_net_cookie_new(key, held, site, folder), true);
+}
+
+static void tt_net_jar_clear(int64_t client, int line) {
+    (void)line;
+    tt_net_client *c = tt_net_held(client);
+    if (c == NULL) return;
+    tt_net_cookies_free(c->cookies);
+    c->cookies = NULL;
+}
+
+static tt_str tt_net_basic(tt_str *user, tt_str *password, int line) {
+    (void)line;
+    tt_net_buf plain = {NULL, 0, 0};
+    tt_net_put(&plain, user->ptr, user->len);
+    tt_net_put(&plain, ":", 1);
+    tt_net_put(&plain, password->ptr, password->len);
+    tt_net_buf out = tt_net_coded(&plain);
     return tt_net_buf_str(&out);
 }

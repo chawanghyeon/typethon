@@ -494,9 +494,11 @@ def narrowed_place(b: BodyBuilder, e: ast.Name | ast.Attribute, place: Place) ->
     declared = b.prog.unwrapped.get(e)
     if declared is None:
         return place
+    t, caught = b.prog.types[e], holding_of(b, e)
+    if caught is not None and t != declared and isinstance(t, ClassT):
+        return Place(caught, (Downcast(t),))
     if isinstance(declared, OptT):
         place, declared = place.project(Field("val")), declared.inner
-    t = b.prog.types[e]
     if isinstance(declared, UnionT) and t in declared.members:
         place, declared = place.project(Field(f"m{declared.members.index(t)}")), t
     return place if t == declared or not isinstance(t, ClassT | DynT) else place.project(Downcast(t))

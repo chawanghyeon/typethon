@@ -30,7 +30,7 @@ def picked(cx: FnCtxt, e: ast.Call, other: Variant) -> bool:
         return len(e.args) <= 1 and not e.keywords and (given is None or int_literal(given) == 0)
     if given is None:
         return False
-    if other.picked is Picked.TYPE and (loop_only(given) or isinstance(given, ast.GeneratorExp)):
+    if other.picked is Picked.TYPE and (is_none(given) or loop_only(given) or isinstance(given, ast.GeneratorExp)):
         return False
     if other.picked is Picked.TYPE:
         return plain(base_type(cx, given)) in other.takes

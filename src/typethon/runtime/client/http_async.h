@@ -20,12 +20,13 @@ static void tt_net_lookup_job(void *arg) { tt_net_lookup(arg); }
 
 static bool tt_net_ready(tt_net_req *r, tt_net_wake *w, int want, tt_task *task) {
     bool writing = want == TT_NET_WRITE;
-    if (r->timeout >= 0 && (r->progressed || !w->started)) {
+    double most = tt_net_patient(r);
+    if (most >= 0 && (r->progressed || !w->started)) {
         tt_sleep_cancel(&w->timer);
-        tt_sleep_start(&w->timer, r->timeout);
+        tt_sleep_start(&w->timer, most);
         w->started = true;
     }
-    if (r->timeout >= 0 && tt_sleep_poll(&w->timer, task)) {
+    if (most >= 0 && tt_sleep_poll(&w->timer, task)) {
         tt_net_expired(r);
         return true;
     }
