@@ -1,0 +1,20 @@
+error[mismatched-types]: tuple items must share one type, got list[int] and list[str]
+  --> generic_star_args_mixed.py:20:21
+   |
+20 |     print(held([1], ["a"]))
+   |                     ^^^^^
+
+error[invalid-generic]: no argument says what `T` is
+  --> generic_star_args_mixed.py:24:11
+   |
+24 |     print(held())
+   |           ^^^^^^
+   = help: pass a value whose type names `T`, such as a variable annotated with it
+
+error[invalid-argument-type]: `T` is str from an earlier argument, but this argument is int
+  --> generic_star_args_mixed.py:28:24
+   |
+28 |     print(total(["a"], half))
+   |                        ^^^^
+
+3 errors

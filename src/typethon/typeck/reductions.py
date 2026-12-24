@@ -24,7 +24,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import loaded, placed, source_text
-from typethon.typeck.iteration import listed_over, loopable, looped_argument
+from typethon.typeck.iteration import iterated, listed_over, loopable, looped_argument
 from typethon.typeck.lineage import orders_by_user
 from typethon.typeck.places import gathers_lent, is_variable_place
 from typethon.typeck.state import FnCtxt
@@ -45,7 +45,7 @@ def reduce_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     mode = Gather.LIST if name == "sorted" else Gather(name)
     if isinstance(e.args[0], ast.GeneratorExp):
         cx.generators[e.args[0]] = mode
-    given = cx.enter.expr(cx, e.args[0], None, Mode.READ)
+    given = iterated(cx, e.args[0])
     if not isinstance(given, ListT) and not isinstance(e.args[0], ast.GeneratorExp):
         given = cx.enter.expr(cx, looped_argument(cx, e, given, mode), None, Mode.READ)
     if name == "sorted":
@@ -167,6 +167,7 @@ def hidden_list(cx: FnCtxt, e: ast.Call, name: str, hidden: tuple[str, ast.expr]
     lending = name == "sorted" and e in cx.viewable
     if lending and isinstance(source, ast.ListComp):
         cx.viewable.add(source)
+    cx.pinned.add(source)
     t = cx.enter.expr(cx, source, None, Mode.READ if copying else Mode.OWN)
     if not isinstance(t, ListT):
         source = placed(listed_over(cx, source, t, name), source)

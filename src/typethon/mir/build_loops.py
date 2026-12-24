@@ -1,6 +1,7 @@
 import ast
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import TypeVar
 
 from typethon.diagnostics.errors import Span, span_of
@@ -206,15 +207,13 @@ def stored_items(b: BodyBuilder, items: Local) -> tuple[Projection, ...]:
     return (Deref(), Field("keys")) if isinstance(b.locals[items].ty, SetT) else (Deref(),)
 
 
-def owning_loop(
-    b: BodyBuilder, s: ast.For, head: LoopHead, enter: Callable[[], None], owned: Callable[[], list[Local]]
-) -> None:
+def owning_loop(b: BodyBuilder, s: ast.For, run: Callable[[], None], owned: Callable[[], list[Local]]) -> None:
     def release() -> None:
         for local in released(b, owned()):
             b.drop_owned(local, span_of(s))
 
     with b.leaving_with(release):
-        loop_body(b, s, head, enter)
+        run()
     release()
 
 
@@ -320,7 +319,8 @@ def iterator_loop(b: BodyBuilder, s: ast.For) -> None:
             b.drop_owned(item, span_of(s.target))
 
     head = LoopHead(Copy(Place(more)), header)
-    owning_loop(b, s, head, enter, lambda: [item, *owned, *([held] if held is not None else [])])
+    kept = [item, *owned, *([held] if held is not None else [])]
+    owning_loop(b, s, partial(loop_body, b, s, head, enter), lambda: kept)
 
 
 def consume_loop(b: BodyBuilder, s: ast.For) -> None:
@@ -344,7 +344,8 @@ def consume_loop(b: BodyBuilder, s: ast.For) -> None:
         change(Intrinsic.POP, Place(item))
         b.overwrite(var, moved(Place(item), elem), elem, where)
 
-    owning_loop(b, s, LoopHead(Copy(Place(more)), header), enter, lambda: [item, *owned, held])
+    head = LoopHead(Copy(Place(more)), header)
+    owning_loop(b, s, partial(loop_body, b, s, head, enter), lambda: [item, *owned, held])
 
 
 def loop_names(b: BodyBuilder, s: ast.For) -> list[Local]:
@@ -440,9 +441,8 @@ def iterate(b: BodyBuilder, s: ast.For, sources: Sources, enter: Callable[[list[
             length = Copy(Place(shorter))
         return length
 
-    counted_loop(b, s, Constant(0, INT), bound, lambda counter: enter(items, counter))
-    for local in released(b, sources.owned):
-        b.push(Drop(Place(local), span_of(s)))
+    run = partial(counted_loop, b, s, Constant(0, INT), bound, lambda counter: enter(items, counter))
+    owning_loop(b, s, run, lambda: sources.owned)
 
 
 def stmt_Break(b: BodyBuilder, s: ast.Break) -> None:

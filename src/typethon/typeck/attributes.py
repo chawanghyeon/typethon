@@ -37,12 +37,13 @@ from typethon.typeck.number_methods import FLOAT_METHODS, INT_METHODS
 from typethon.typeck.places import (
     enum_named,
     exception_object,
-    gathers_lent,
     is_variable_place,
+    lends,
     member_type,
     reads_property,
     slice_bounds,
 )
+from typethon.typeck.returns import lent_value
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_dict_calls import typed_read
 from typethon.typeck.variables import is_type_call
@@ -99,8 +100,9 @@ def infer_Attribute(cx: FnCtxt, e: ast.Attribute | ast.Subscript, expected: Type
         return base if isinstance(e.slice, ast.Slice) else item_type(base) or base
     if takes_slice(e) and isinstance(base, ListT):
         index_bounds(cx, e, "list")
-        apart = e in cx.only_read or e.value in cx.opened_reads
-        return base if apart or lends_slice(cx, e, base) else copied_items(base, e, "`xs[a:b]`")
+        apart = lends_slice(cx, e, base) or takes_items(cx, e, base)
+        apart = apart or e in cx.only_read or e.value in cx.opened_reads
+        return base if apart else copied_items(base, e, "`xs[a:b]`")
     if takes_slice(e) and parted(base):
         return tuple_slice(cx, e, base)
     found = member_type(cx, e, base)
@@ -113,10 +115,26 @@ def lends_slice(cx: FnCtxt, e: ast.Subscript, base: ListT) -> bool:
         return False
     if type(base) is not ListT or not shared_items(base) or not lendable_type(base.elem):
         return False
-    if not (gathers_lent(cx, e.value) or is_variable_place(cx, e.value)):
+    if not (lent_value(cx, e.value) or is_variable_place(cx, e.value)):
         return False
     cx.lent_items.add(e)
     return True
+
+
+def takes_items(cx: FnCtxt, e: ast.Subscript, base: ListT) -> bool:
+    if not shared_items(base) or not made_here(cx, e.value):
+        return False
+    cx.uses[e.value] = Mode.OWN
+    cx.taken_slices.add(e)
+    return True
+
+
+def made_here(cx: FnCtxt, value: ast.expr) -> bool:
+    if value in cx.taken_slices:
+        return True
+    if not isinstance(value, ast.Call | ast.Await | ast.ListComp) or value in cx.opened_reads:
+        return False
+    return value not in cx.lookups and not lent_value(cx, value) and not lends(cx, value)
 
 
 def named_attribute(cx: FnCtxt, e: ast.expr) -> Type | None:

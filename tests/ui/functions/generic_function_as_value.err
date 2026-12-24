@@ -1,0 +1,15 @@
+error[lent-function]: `same` is generic, so typethon compiles a copy only for the types a call passes
+  --> generic_function_as_value.py:21:18
+   |
+21 |     print(mapped(same, [1, 2]))
+   |                  ^^^^
+   = help: pass a lambda that calls `same`, or a function whose parameters name their types
+
+error[lent-function]: `same` is generic, so typethon compiles a copy only for the types a call passes
+  --> generic_function_as_value.py:25:19
+   |
+25 |     print(applied(same, 1))
+   |                   ^^^^
+   = help: pass a lambda that calls `same`, or a function whose parameters name their types
+
+2 errors

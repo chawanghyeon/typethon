@@ -39,7 +39,17 @@ from typethon.middle.types import (
     show,
     undecided,
 )
-from typethon.syntax.astutil import field_name, is_coroutine, named, type_names, unquoted
+from typethon.syntax.astutil import (
+    every_arg,
+    field_name,
+    is_coroutine,
+    loaded,
+    named,
+    placed,
+    tuple_of,
+    type_names,
+    unquoted,
+)
 from typethon.syntax.contracts import lends_result, written_contract
 from typethon.typeck.annotations import abstract_type, callable_type, constant_value, resolve, result_type
 from typethon.typeck.lineage import PENDING, can_lend, lineage
@@ -222,14 +232,34 @@ def signature(
         written = func.borrows and not undecided(func.returned)
         func.lends = written or (can_lend(cx, name, node) and cx.module.modes.lends(name))
         if generic:
-            func.patterns = {
-                arg.arg: written_contract(arg.annotation)[1]
-                for arg in [*node.args.args, *node.args.kwonlyargs]
-                if arg.annotation is not None and type_names(arg.annotation) & free.union(ABSTRACT)
-            }
+            func.patterns = written_patterns(node, free)
         return signed(cx, func, node, captured)
     finally:
         cx.type_args, cx.given, cx.self_type = outer, given, receiver
+
+
+def written_patterns(node: ast.FunctionDef, free: set[str]) -> dict[str, ast.expr]:
+    found = {
+        arg.arg: written_contract(arg.annotation)[1]
+        for arg in [*node.args.args, *node.args.kwonlyargs]
+        if arg.annotation is not None and type_names(arg.annotation) & free.union(ABSTRACT)
+    }
+    packs = ((node.args.vararg, packed_items), (node.args.kwarg, packed_keywords))
+    return found | {
+        arg.arg: made(arg.annotation)
+        for arg, made in packs
+        if arg is not None and arg.annotation is not None and type_names(arg.annotation) & free
+    }
+
+
+def packed_items(ann: ast.expr) -> ast.expr:
+    items = tuple_of([ann, placed(ast.Constant(...), ann)], ann)
+    return placed(ast.Subscript(loaded("tuple", ann), items, ast.Load()), ann)
+
+
+def packed_keywords(ann: ast.expr) -> ast.expr:
+    entry = tuple_of([loaded("str", ann), ann], ann)
+    return placed(ast.Subscript(loaded("dict", ann), entry, ast.Load()), ann)
 
 
 def written_borrow(cx: FnCtxt, func: Func, node: ast.FunctionDef) -> bool:
@@ -253,8 +283,7 @@ def type_parameters(cx: FnCtxt, node: ast.FunctionDef, free: set[str]) -> dict[s
             "`__init__` cannot take a type variable or an abstract collection, as each field has one type",
             help_only("list the type variable in `Generic[...]` of the class, or take a `list`"),
         )
-    a = node.args
-    used = set().union(*(type_names(arg.annotation) for arg in [*a.args, *a.kwonlyargs]))
+    used = set().union(*(type_names(arg.annotation) for arg in every_arg(node)))
     missing = sorted(type_names(node.returns) & free - used)
     if missing:
         raise error_at(

@@ -30,12 +30,12 @@ from typethon.middle.types import (
 from typethon.syntax.arguments import defaults_to_none
 from typethon.syntax.astutil import as_list, is_method, named, placed, source_text
 from typethon.typeck.arguments import arity, no_keywords, typed_arguments
-from typethon.typeck.iteration import DICT_VIEWS, listed_over, loopable, looped_argument
+from typethon.typeck.iteration import DICT_VIEWS, iterated, listed_over, loopable, looped_argument
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import receive
 from typethon.typeck.number_methods import FLOAT_NAMES, INT_NAMES
 from typethon.typeck.open_types import loosen
-from typethon.typeck.places import is_variable_place, lends, variable_place
+from typethon.typeck.places import callee_named, is_variable_place, lends, variable_place
 from typethon.typeck.reductions import sort_order
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.text_methods import SPLITS, STR_OPTIONAL, STR_RANGED, STR_SIGNATURES
@@ -125,6 +125,9 @@ def poured(cx: FnCtxt, e: ast.Call, recv: ListT | DictT, name: str) -> Type:
 
 def extension_source(cx: FnCtxt, e: ast.Call, name: str) -> None:
     arg = e.args[0]
+    made = callee_named(cx, arg.func) if isinstance(arg, ast.Call) else None
+    if made is not None and made.generator:
+        e.args[0] = listed_over(cx, arg, iterated(cx, arg), name)
     if not is_variable_place(cx, arg):
         return
     held = variable_place(cx, arg)
@@ -307,6 +310,7 @@ def collected_set(cx: FnCtxt, e: ast.Call, kind: type[SetT], name: str) -> Type:
         arg = e.args[0] = as_list(arg)
     if isinstance(arg, ast.GeneratorExp):
         cx.generators[arg] = Gather.SET
+    cx.pinned.add(arg)
     t = cx.enter.expr(cx, arg, None, Mode.OWN if isinstance(arg, ast.GeneratorExp) else Mode.READ)
     cx.calls[e] = Intrinsic.SET_OF
     if isinstance(t, ListT):

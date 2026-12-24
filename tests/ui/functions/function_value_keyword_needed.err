@@ -1,0 +1,14 @@
+error[lent-function]: `scaled` cannot be passed as a function value: its parameter `by` is keyword-only
+  --> function_value_keyword_needed.py:17:19
+   |
+17 |     print(applied(scaled, 1))
+   |                   ^^^^^^
+   = help: a `Callable[...]` passes each argument by position and lends it read-only
+
+error[invalid-argument-type]: `added` is Callable[[int, int], int], but this parameter takes Callable[[int], int]
+  --> function_value_keyword_needed.py:21:19
+   |
+21 |     print(applied(added, 1))
+   |                   ^^^^^
+
+2 errors

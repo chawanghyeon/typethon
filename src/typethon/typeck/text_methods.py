@@ -184,6 +184,7 @@ def joined_text(cx: FnCtxt, e: ast.Call, text: Type) -> Type:
         return STR
     if len(e.args) != 1:
         typed_arguments(cx, e, [(ListT(text), Mode.READ)], "`join`")
+    cx.pinned.add(e.args[0])
     items = cx.enter.expr(cx, e.args[0], ListT(text), Mode.READ)
     if not isinstance(items, ListT) and text == STR:
         return cx.enter.expr(cx, looped_argument(cx, e, items, Gather.JOIN), None, Mode.OWN)

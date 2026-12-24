@@ -219,6 +219,7 @@ class FnCtxt:
     lenders: set[str] = field(default_factory=set)
     lending: set[ast.expr] = field(default_factory=set)
     lent_items: set[ast.expr] = field(default_factory=set)
+    taken_slices: set[ast.expr] = field(default_factory=set)
     lent_gathers: set[str] = field(default_factory=set)
     taken_once: dict[str, str] = field(default_factory=dict)
 

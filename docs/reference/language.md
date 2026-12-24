@@ -174,7 +174,8 @@ error[moved-value]: `xs` is used after it was moved
 
 An expression that would put one inner list or object in two places is refused as `shared-reference`: `[[0]] * 3`,
 `rows.copy()` and `list(rows)` of a list of lists, `xs + ys`, `[*xs]` and slices of such lists, and `a = b = []`. Write
-`[[0] for _ in range(3)]`, or `copy.deepcopy(rows)` with `import copy`.
+`[[0] for _ in range(3)]`, or `copy.deepcopy(rows)` with `import copy`. `copy.deepcopy(rows[1:3])` copies the slice
+alone. A slice of a list that a call has just made, as `load()[:3]`, moves its items, because no other list holds them.
 
 A new list of items that belong to someone else, such as `[u for u in users if u.active]`, borrows them:
 
@@ -320,6 +321,8 @@ if __name__ == "__main__":
 - `keys()`, `values()`, `items()`, `zip`, `enumerate`, `map` and `filter` are written where they are read: in a loop, a
   comprehension, or `list`, `sorted`, `sum` and their kin.
 - A generator takes no `send` and returns no value.
+- `list`, `tuple`, `set`, `sum`, `min`, `max`, `any`, `all`, `sorted`, `join` and `extend` read a generator call where it
+  is written, as they read a generator expression.
 - `with` takes a call: of a class with `__enter__` and `__exit__`, of a function that returns one, of a
   `@contextmanager` function or of `open`. Only a `sqlite3` connection comes from a variable. `async with` takes a
   variable or a field, such as a lock, as well as a call.
@@ -467,12 +470,18 @@ if __name__ == "__main__":
 - A `TypeVar` takes no constraints. Its `bound` is a class of the program.
 - `Sequence[T]`, `Iterable[T]` and `Mapping[K, V]` are types of a parameter, and read-only. An `Iterable` is only looped
   over.
+- A function passed for a `Callable[[T], R]`, or a `Callable` parameter handed on, says what `T` and `R` are, as any
+  other argument does. A lambda takes its parameter types from the other arguments and says what `R` is.
+- The arguments of `*args: T` and `**kwargs: T` say what `T` is. A list or an object among them moves into the tuple
+  or dict the function reads.
+- A generic function is called, not passed for a `Callable`; a lambda that calls it is.
 - An annotation of a generic class names its type arguments. A bare `Stack` is refused.
 
 ### `Callable` and `TypedDict`
 
 - A function value takes its arguments by position. It is a function, a lambda, a class, a method such as `obj.save` or
   `str.upper`, or a builtin such as `len`. A generator and a coroutine are not values.
+- A function with more parameters than the `Callable` fits when each of the others has a default, as Python calls it.
 - A key of a `TypedDict` is a literal in the code: `m["name"]`, never `m[key]`.
 - A key of `NotRequired[T]` is read after `if "note" in m:` or by `m.get("note")`, and it cannot hold `None`. `del` and
   `pop` take such keys only.

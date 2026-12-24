@@ -48,7 +48,7 @@ def loopable(cx: FnCtxt, t: Type) -> bool:
 def comprehension_over(
     cx: FnCtxt, source: ast.expr, t: Type, what: str, by: Taken
 ) -> tuple[ast.Name, ast.comprehension]:
-    if not loopable(cx, t):
+    if not isinstance(t, IterT) and not loopable(cx, t):
         raise error_at(
             source,
             Code.INVALID_ARGUMENT_TYPE,
@@ -56,7 +56,7 @@ def comprehension_over(
             as_table(cx, source, t),
         )
     cx.prechecked.add(source)
-    cx.uses[source] = Mode.READ
+    cx.uses[source] = reading_use(source, t)
     name = f"$i{cx.fresh()}"
     cx.taken[name] = by
     return loaded(name, source), ast.comprehension(store_name(name, source), source, [], 0)
@@ -144,8 +144,14 @@ def iterated(cx: FnCtxt, it: ast.expr) -> Type:
     cx.pinned.add(it)
     t = cx.enter.expr(cx, it, None, Mode.READ)
     if isinstance(t, IterT):
-        cx.uses[it] = Mode.INOUT if isinstance(it, ast.Name) else Mode.OWN
+        cx.uses[it] = reading_use(it, t)
     return t
+
+
+def reading_use(it: ast.expr, t: Type) -> Mode:
+    if not isinstance(t, IterT):
+        return Mode.READ
+    return Mode.INOUT if isinstance(it, ast.Name) else Mode.OWN
 
 
 def next_item(cx: FnCtxt, e: ast.Call) -> Type:

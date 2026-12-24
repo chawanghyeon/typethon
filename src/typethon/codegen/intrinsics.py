@@ -161,6 +161,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.LIST_SLICE: "tt_slice_{m}({0}, {1}, {2})",
     Intrinsic.LIST_VIEW: "tt_view_{m}({0}, {1}, {2})",
     Intrinsic.LIST_VIEW_TAKE: "tt_view_take_{m}({0}, {1}, {2})",
+    Intrinsic.LIST_SLICE_TAKE: "tt_slice_take_{m}({0}, {1}, {2}, {3}, {4}, {line})",
     Intrinsic.STR_STEP: "tt_str_step({0}, {1}, {2}, {3}, {4}, {line})",
     Intrinsic.LIST_STEP: "tt_step_{m}({0}, {1}, {2}, {3}, {4}, {line})",
     Intrinsic.STR_NEXT: "tt_str_next({0}, {1})",

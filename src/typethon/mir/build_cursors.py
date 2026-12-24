@@ -28,6 +28,7 @@ from typethon.mir.build_loops import (
     element_ref,
     iterator_ref,
     length_of,
+    loop_body,
     loop_slot,
     loop_sources,
     next_char,
@@ -249,7 +250,8 @@ def cursor_loop(
 
     finish = None if failed is None else partial(match_lengths, b, s, cursors, failed)
     head = LoopHead(Copy(Place(more)), header, None, missed, finish)
-    owning_loop(b, s, head, enter, lambda: [local for cursor in cursors for local in cursor.owned])
+    run = partial(loop_body, b, s, head, enter)
+    owning_loop(b, s, run, lambda: [local for cursor in cursors for local in cursor.owned])
 
 
 def missed_at(b: BodyBuilder, cursor: Cursor, k: int, failed: Local | None, where: Span) -> BlockId:

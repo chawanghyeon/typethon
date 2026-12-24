@@ -136,6 +136,7 @@ def checked_program(cx: FnCtxt) -> Program:
         json_calls=cx.json_calls,
         scopes=cx.lowered.scopes,
         lent_items=cx.lent_items,
+        taken_slices=cx.taken_slices,
         bound_values=cx.bound_values,
         causes=cx.causes,
         silent=ending_fixes(cx),

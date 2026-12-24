@@ -25,7 +25,7 @@ imports, classes and signatures before the others: an item that fails hides the 
 | `borrowed-mutation` | assign through the container, `rows[i] = ...`, or use a new name |
 | `invalid-copy` | drop `.copy()` on an `int`, `float`, `bool` or `str` |
 | `pinned-iterator` | keep the iterator in the variable or loop that made it, or pass `list(...)` of it |
-| `lent-function` | annotate the variable `Callable[[...], ...]`, or write a `def`; a function with `inout` or `borrow` is called, not passed |
+| `lent-function` | annotate the variable `Callable[[...], ...]`, or write a `def`; a function with `inout` or `borrow` is called, not passed; a generic function is passed as a lambda that calls it |
 | `invalid-async` | `await` the call, or pass it directly to `create_task`, `gather` or `wait_for`; give a task's parameter `own[...]` |
 | `unbound-variable` | assign the variable before the branch or loop; in `__init__`, assign every field on every path |
 

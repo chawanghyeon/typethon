@@ -166,6 +166,19 @@ static $ct tt_step_$m($ct *l, int64_t a, int64_t b, int64_t step, int64_t given,
     }
     return r;
 }
+static $ct tt_slice_take_$m($ct l, int64_t a, int64_t b, int64_t step, int64_t given, int line) {
+    int64_t k = tt_slice_count(&a, &step, b, given, l.len, line);
+    $ct r = {0};
+    if (k && tt_resize_$m(&r, k)) {
+        int64_t stride = step < 0 ? -step : step, last = a + (k - 1) * step, low = step < 0 ? last : a;
+        for (int64_t j = 0; j < k; j++) r.data[r.len++] = l.data[a + j * step];
+        for (int64_t i = l.len; i-- > 0;)
+            if (i < low || i > low + (k - 1) * stride || (i - low) % stride) tt_drop_item_$m(&l, i);
+        l.len = 0;
+    }
+    tt_drop_$m(&l);
+    return r;
+}
 static void tt_reverse_$m($ct *l) {
     for (int64_t i = 0, j = l->len - 1; i < j; i++, j--) {
         $e t = l->data[i];

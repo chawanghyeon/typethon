@@ -58,6 +58,7 @@ from typethon.typeck.variables import named_variable
 from typethon.validate.syntax import collected
 
 COLLECTED: dict[Gather, Type] = {Gather.ANY: BOOL, Gather.ALL: BOOL, Gather.JOIN: STR}
+STOPPING = (Gather.ANY, Gather.ALL)
 SPREAD_WHOLE: dict[type | None, Gather] = {
     ListT: Gather.POUR,
     **dict.fromkeys((SetT, FrozenSetT, DictT), Gather.UNITE),
@@ -71,13 +72,18 @@ def held_any(t: Type) -> Type:
 
 def comprehension_loop(e: Comprehension, name: str, mode: Gather) -> ast.For:
     value = collected(e)
-    inner: ast.stmt = Collect(name, value, mode, value)
+    body: list[ast.stmt] = [Collect(name, value, mode, value)]
     for g in reversed(e.generators):
         for c in reversed(g.ifs):
-            inner = placed(ast.If(test=c, body=[inner], orelse=[]), c)
-        inner = placed(ast.For(target=g.target, iter=g.iter, body=[inner], orelse=[]), e)
-    assert isinstance(inner, ast.For)
-    return inner
+            body = [placed(ast.If(test=c, body=body, orelse=[]), c)]
+        loop = placed(ast.For(target=g.target, iter=g.iter, body=body, orelse=[]), e)
+        body = [loop]
+        if mode in STOPPING and g is not e.generators[0]:
+            loop.orelse.append(placed(ast.Continue(), e))
+            body.append(placed(ast.Break(), e))
+    outermost = body[0]
+    assert isinstance(outermost, ast.For)
+    return outermost
 
 
 def infer_ListComp(cx: FnCtxt, e: ast.ListComp, expected: Type | None, use: Mode) -> Type:
@@ -120,8 +126,6 @@ def copied_table(cx: FnCtxt, e: ast.DictComp) -> ast.expr | None:
 def comprehension(cx: FnCtxt, e: Comprehension, elem: Type | None, mode: Gather) -> Type:
     if any(g.is_async for g in e.generators):
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, "async comprehensions are not supported")
-    if mode in (Gather.ANY, Gather.ALL) and len(e.generators) != 1:
-        raise error_at(e, Code.INVALID_ARGUMENTS, f"`{mode.value}` takes a generator with one `for`")
     name = f"$c{cx.fresh()}"
     if len(e.generators) == 1 and isinstance(e.generators[0].target, ast.Name):
         cx.taken_once[name] = e.generators[0].target.id

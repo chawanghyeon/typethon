@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, import_fix, replaced
@@ -33,8 +33,9 @@ from typethon.middle.types import (
     shared_items,
     show,
 )
-from typethon.syntax.astutil import calls_hidden, empty_set, generic_name, loaded, placed, source_text
+from typethon.syntax.astutil import calls_hidden, empty_set, generic_name, loaded, placed, source_text, takes_slice
 from typethon.typeck.annotations import named_type, record_type
+from typethon.typeck.any_conversions import freeze
 from typethon.typeck.arguments import (
     arity,
     bind_arguments,
@@ -366,12 +367,22 @@ def deepcopy(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
             f"`copy.{f.attr}` is not supported",
             Fix("use `copy.deepcopy`", Applicability.UNSAFE, (replaced(f, "copy.deepcopy"),)),
         )
+    freeze_slices(cx, e.args)
     (t,) = typed_arguments(cx, e, [(None, Mode.READ)], "`copy.deepcopy`")
     require_owned_copy(cx, e, e, e.args[0], t)
     if t == JSONV:
         return rewrite_as(cx, e, Rewrite(operator_call(cx, e, "own_copy", [e.args[0]], t)[0]))
     cx.calls[e] = Intrinsic.DEEPCOPY
     return t
+
+
+def freeze_slices(cx: FnCtxt, values: Iterable[ast.expr]) -> None:
+    for value in values:
+        if isinstance(value, ast.IfExp):
+            freeze_slices(cx, (value.body, value.orelse))
+        elif takes_slice(value):
+            freeze(cx, value)
+            freeze_slices(cx, (value.value,))
 
 
 def static_method(cx: FnCtxt, f: ast.Attribute) -> Func | None:

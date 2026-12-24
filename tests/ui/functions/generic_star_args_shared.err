@@ -1,0 +1,8 @@
+error[move-out-of-borrow]: cannot move out of loop variable `task`
+  --> generic_star_args_shared.py:18:17
+   |
+18 |     print(held([task for task in tasks]))
+   |                 ^^^^
+   = help: copy it: `copy.deepcopy(task)` (unsafe fix)
+
+1 error

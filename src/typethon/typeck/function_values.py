@@ -2,12 +2,24 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
+from typethon.lowering.closures import Lifted, template
 from typethon.middle.contracts import KEEPS, contract_fix
-from typethon.middle.program import Func, FunctionValue, Intrinsic, NestedDef, Param, ParamKind, shown_name
+from typethon.middle.program import (
+    LAMBDA,
+    Func,
+    FunctionValue,
+    Intrinsic,
+    NestedDef,
+    Param,
+    ParamKind,
+    nested,
+    shown_name,
+)
 from typethon.middle.types import INFERRED, NONE, BoxFnT, ClosureT, FnT, IterT, Mode, Type, may_return, present, show
-from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.astutil import loaded, order_of, placed, source_text
 from typethon.typeck.arguments import read_all
 from typethon.typeck.collect import add_param, captured_mode, signature
+from typethon.typeck.instances import settle_names
 from typethon.typeck.narrowing import narrowed_type
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import require_settled, variable, visible
@@ -103,6 +115,12 @@ def infer_FunctionValue(cx: FnCtxt, e: FunctionValue, expected: Type | None, use
             raise CompileError()
         message = f"the function `{e.text}` lends its result as `borrow[...]`, which a `Callable[...]` does not say"
         raise error_at(e, Code.LENT_FUNCTION, message, help_only(COPY_RESULT))
+    wanted = signature_of(expected)
+    if wanted is not None and not lam and filled_by_call(func, func.params[len(e.captures) :], len(wanted.params)):
+        value = cx.bound_values[e] = filling(cx, e, func, len(wanted.params))
+        cx.uses[value] = Mode.READ
+        t = cx.types[value] = infer_FunctionValue(cx, value, expected, use)
+        return t
     for name, p in zip(e.captures, func.params, strict=False):
         if owned:
             owned_capture(cx, e, name, p)
@@ -110,6 +128,47 @@ def infer_FunctionValue(cx: FnCtxt, e: FunctionValue, expected: Type | None, use
             cx.enter.expr(cx, name, p.type, p.mode)
     sig = function_type(cx, e, func, func.params[len(e.captures) :])
     return BoxFnT(may_return(sig)) if owned else ClosureT(func.name, sig)
+
+
+def filled_by_call(func: Func, own: list[Param], count: int) -> bool:
+    if func.generator or func.coroutine or func.receiver:
+        return False
+    placed_params = [p for p in own if p.kind is ParamKind.POSITIONAL]
+    left = [*placed_params[count:], *(p for p in own if p.kind is ParamKind.KEYWORD)]
+    taken = count <= len(placed_params) or any(p.kind is ParamKind.PACKED for p in own)
+    direct = len(placed_params) == len(own) == count
+    read = all(p.mode is Mode.READ for p in placed_params[:count])
+    return taken and read and not direct and all(p.default is not None for p in left)
+
+
+def filling(cx: FnCtxt, e: FunctionValue, func: Func, count: int) -> FunctionValue:
+    name = nested(cx.current().name, f"{LAMBDA}${order_of(e)[0]}_{e.lineno}_{e.col_offset}_{count}")
+    if name not in cx.lifted:
+        given = [*(n.id for n in e.captures if isinstance(n, ast.Name)), *(f"$a{i}" for i in range(count))]
+        call = placed(ast.Call(loaded(func.name, e), [loaded(n, e) for n in given], []), e)
+        changes = cx.lifted[func.name].changes if func.name in cx.lifted else frozenset[str]()
+        node = calling(name, given, call, e)
+        cx.lifted[name] = Lifted(node, len(e.captures), True, changes)
+        settle_names(cx, node)
+    value = FunctionValue(name, e.captures, e, e.text, e.unstable)
+    value.changed, value.shared = e.changed, e.shared
+    return value
+
+
+def calling(name: str, params: list[str], call: ast.expr, at: ast.expr) -> ast.FunctionDef:
+    node = template()
+    node.name = name
+    node.args = ast.arguments(
+        posonlyargs=[],
+        args=[placed(ast.arg(p), at) for p in params],
+        vararg=None,
+        kwonlyargs=[],
+        kw_defaults=[],
+        kwarg=None,
+        defaults=[],
+    )
+    node.body = [placed(ast.Return(call), at)]
+    return placed(node, at)
 
 
 def owned_capture(cx: FnCtxt, e: FunctionValue, name: ast.expr, p: Param) -> None:
@@ -152,8 +211,19 @@ def owned_function(cx: FnCtxt, e: ast.expr) -> None:
     raise error_at(e, Code.READONLY_PARAMETER, message, contract_fix(cx, func.name, param, Mode.OWN))
 
 
+def require_concrete_function(e: FunctionValue, func: Func) -> None:
+    if func.patterns and func.template is None:
+        raise error_at(
+            e,
+            Code.LENT_FUNCTION,
+            f"`{e.text}` is generic, so typethon compiles a copy only for the types a call passes",
+            help_only(f"pass a lambda that calls `{e.text}`, or a function whose parameters name their types"),
+        )
+
+
 def function_type(cx: FnCtxt, e: FunctionValue, func: Func, params: list[Param]) -> FnT:
     require_settled(cx, func, e)
+    require_concrete_function(e, func)
     for p in params:
         if p.kind is not ParamKind.POSITIONAL or p.mode is not Mode.READ:
             shape = f"`{p.mode.value}`" if p.mode is not Mode.READ else "keyword-only"

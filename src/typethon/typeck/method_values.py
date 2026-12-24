@@ -4,7 +4,7 @@ from typing import Literal
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
-from typethon.lowering.closures import Lifted, template
+from typethon.lowering.closures import Lifted
 from typethon.lowering.key_arguments import METHOD_OWNERS
 from typethon.middle.program import LAMBDA, FunctionValue, nested
 from typethon.middle.types import (
@@ -26,7 +26,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import loaded, order_of, part_of, placed, source_text
 from typethon.syntax.walk import copied
-from typethon.typeck.function_values import infer_FunctionValue, signature_of
+from typethon.typeck.function_values import calling, infer_FunctionValue, signature_of
 from typethon.typeck.instance_tests import read_as
 from typethon.typeck.instances import settle_names
 from typethon.typeck.lineage import getter_of, method_named
@@ -140,20 +140,8 @@ def wrapper(e: ast.expr, plan: Plan, name: str, arity: int) -> ast.FunctionDef:
     given = [loaded(n, e) for n in names]
     passed: list[ast.expr] = [*(given if plan.way != "unbound" else given[1:])]
     call = placed(ast.Call(callee(e, plan, given), passed, []), e)
-    node = template()
     params = [*([plan.receiver.id] if plan.receiver is not None else []), *names]
-    node.name = name
-    node.args = ast.arguments(
-        posonlyargs=[],
-        args=[placed(ast.arg(p), e) for p in params],
-        vararg=None,
-        kwonlyargs=[],
-        kw_defaults=[],
-        kwarg=None,
-        defaults=[],
-    )
-    node.body = [placed(ast.Return(call), e)]
-    return placed(node, e)
+    return calling(name, params, call, e)
 
 
 def callee(e: ast.expr, plan: Plan, given: list[ast.Name]) -> ast.expr:

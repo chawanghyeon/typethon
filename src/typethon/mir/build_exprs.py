@@ -193,6 +193,10 @@ def into_Subscript(b: BodyBuilder, e: ast.Subscript, dest: Place) -> None:
         return
     hold_twins(b, e)
     call = b.next_call()
+    if isinstance(e.slice, ast.Slice) and e in b.prog.taken_slices:
+        source = value_of(b, e.value)
+        b.emit_call(Intrinsic.LIST_SLICE_TAKE, [source, *slice_operands(b, e.slice)], dest, call, span_of(e))
+        return
     t = b.prog.types[e.value]
     seq = b.temp(t, e.value, RefKind.SHARED)
     borrow_into(b, e.value, seq, call)
@@ -210,7 +214,7 @@ def into_Subscript(b: BodyBuilder, e: ast.Subscript, dest: Place) -> None:
 def lent_slice_into(b: BodyBuilder, e: ast.Subscript, dest: Place) -> None:
     part, where, call = e.slice, span_of(e), b.next_call()
     assert isinstance(part, ast.Slice)
-    if e.value in b.prog.comprehensions:
+    if e.value in b.prog.comprehensions or e.value in b.prog.lent_items:
         source, name = value_of(b, e.value), Intrinsic.LIST_VIEW_TAKE
     else:
         seq = b.temp(b.prog.types[e.value], e.value, RefKind.SHARED)
