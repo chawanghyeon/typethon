@@ -1,0 +1,43 @@
+error[unsupported-syntax]: whether Job has a `loop` is known when the program compiles: it has none
+  --> named_attributes.py:16:24
+   |
+16 |     return job.loop if hasattr(job, "loop") else False
+   |                        ^^^^^^^^^^^^^^^^^^^^
+   = help: write `False` for `hasattr(job, 'loop')`, which is always False (safe fix)
+
+error[unsupported-syntax]: whether Job has a `name` is known when the program compiles: it has one
+  --> named_attributes.py:21:11
+   |
+21 |     print(getattr(job, "name", None))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `job.name` (safe fix)
+
+error[unsupported-syntax]: whether Job has a `other` is known when the program compiles: it has none
+  --> named_attributes.py:22:11
+   |
+22 |     print(getattr(job, "other", 3))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `3` (safe fix)
+
+error[unsupported-syntax]: whether Job has a `run` is known when the program compiles: it has one
+  --> named_attributes.py:23:8
+   |
+23 |     if hasattr(job, "run"):
+   |        ^^^^^^^^^^^^^^^^^^^
+   = help: leave out `hasattr(job, 'run')`, which is always True (safe fix)
+
+error[unsupported-syntax]: whether an exception has a `code` is known when the program compiles: only `Failure` has one
+  --> named_attributes.py:32:19
+   |
+32 |             print(getattr(e, "code", None))
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: test its class: `e.code if isinstance(e, Failure) else None` (unsafe fix)
+
+error[unsupported-syntax]: whether an exception has a `code` is known when the program compiles: only `Failure` has one
+  --> named_attributes.py:33:19
+   |
+33 |             print(hasattr(e, "code"))
+   |                   ^^^^^^^^^^^^^^^^^^
+   = help: test its class: `isinstance(e, Failure)` (unsafe fix)
+
+6 errors

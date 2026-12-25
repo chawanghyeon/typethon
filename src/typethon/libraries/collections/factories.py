@@ -21,6 +21,7 @@ HEADS: dict[str, tuple[int, str, str]] = {
     "float": (0, "0.0", "float"),
     "str": (0, '""', "str"),
     "bool": (0, "False", "bool"),
+    "bytes": (0, 'b""', "bytes"),
     "list": (1, "[]", "list"),
     "set": (1, "set()", "set"),
     "dict": (2, "{}", "dict"),
@@ -30,7 +31,7 @@ HEADS: dict[str, tuple[int, str, str]] = {
 }
 LIBRARY_HEADS = ("deque", "Counter", "OrderedDict")
 TEMPLATE = "defaultdict"
-BUILTIN_HEADS = ("int", "float", "str", "bool", "list", "set", "dict")
+BUILTIN_HEADS = ("int", "float", "str", "bool", "bytes", "list", "set", "dict")
 
 
 @dataclass(frozen=True)

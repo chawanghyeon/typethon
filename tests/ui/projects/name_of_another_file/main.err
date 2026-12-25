@@ -1,0 +1,8 @@
+error[name-conflict]: `__version__` is not defined or imported in this file, but another file defines one, and the compiler joins the files into one program, where CPython would raise NameError
+ --> main.py:6:11
+  |
+6 |     print(__version__)
+  |           ^^^^^^^^^^^
+  = help: add `from version import __version__` (unsafe fix)
+
+1 error

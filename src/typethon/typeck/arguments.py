@@ -28,6 +28,7 @@ from typethon.middle.types import (
     ListT,
     Mode,
     OptT,
+    TupleT,
     Type,
     VarTupleT,
     members_of,
@@ -35,7 +36,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.arguments import Parameters, fixed_parameters
-from typethon.syntax.astutil import placed, side_by_side, source_text, write_as
+from typethon.syntax.astutil import placed, side_by_side, source_text, stands_for, write_as
 from typethon.syntax.calls import calls_builtin, named_argument
 from typethon.syntax.expressions import is_place
 from typethon.syntax.new_nodes import called, loaded, part_of
@@ -164,7 +165,19 @@ def value_fix(cx: FnCtxt, a: ast.expr, got: Type, wanted: Type) -> Fix | None:
     return Fix(f"pass its value: `{text}`", Applicability.UNSAFE, (replaced(a, text),))
 
 
+def as_list_display(a: ast.expr, got: Type, wanted: Type) -> Fix | None:
+    held = next((m for m in members_of(present(wanted) or wanted) if isinstance(m, ListT)), None)
+    if held is None or isinstance(held, VarTupleT) or not isinstance(got, TupleT) or set(got.elems) != {held.elem}:
+        return None
+    display = stands_for(a)
+    text = f"[{', '.join(map(source_text, display.elts))}]" if isinstance(display, ast.Tuple) else ""
+    made = text or f"list({source_text(a)})"
+    return Fix(f"pass a list: `{made}`", Applicability.UNSAFE, (replaced(a, made),))
+
+
 def as_sequence(a: ast.expr, got: Type, wanted: Type) -> Fix | None:
+    if isinstance(got, TupleT):
+        return as_list_display(a, got, wanted)
     if not isinstance(got, ListT):
         return None
     name, other = ("list", ListT) if isinstance(got, VarTupleT) else ("tuple", VarTupleT)

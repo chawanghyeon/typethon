@@ -21,6 +21,7 @@ from typethon.typeck.instances import class_instance, require_concrete
 from typethon.typeck.iteration import ended_value, iterated, next_item, throw_item, unlisted
 from typethon.typeck.lineage import method_named
 from typethon.typeck.methods import frozenset_of, set_of, tuple_of
+from typethon.typeck.named_attributes import refuse_named
 from typethon.typeck.named_calls import call_named, named_value
 from typethon.typeck.native_calls import library_call, native_call
 from typethon.typeck.reductions import DEFAULTED, extreme, keyed_call, reduce_call
@@ -86,6 +87,7 @@ def imported_call(cx: FnCtxt, e: ast.Call, called: ast.Name) -> Type:
         return made
     if is_type_call(cx, e):
         raise unshown_class(e)
+    refuse_named(cx, e)
     raise undefined(called, called.id, Code.UNRESOLVED_REFERENCE, f"`{called.id}` is not defined")
 
 

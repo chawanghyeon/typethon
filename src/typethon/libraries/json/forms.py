@@ -692,6 +692,11 @@ class JsonCalls(Transformer):
         if is_json_member(node) and node.attr == DECODER:
             self.errors.shown[DECODING] = f"json.{DECODER}"
             return loaded(DECODING, node)
+        if is_json_member(node) and node.attr == "loads":
+            return loaded("$json_loads", node)
+        if is_json_member(node) and node.attr == "dumps":
+            value = placed(ast.arguments([], [ast.arg("value")], None, [], [], None, []), node)
+            return placed(ast.Lambda(value, dumps_call(called("json.dumps", [loaded("value", node)], node))), node)
         if is_json_member(node):
             with self.errors.within():
                 known = "`JSONDecodeError`, `JSONDecoder`, `dumps(...)`, `loads(...)`, `dump(...)` and `load(...)`"

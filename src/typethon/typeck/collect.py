@@ -60,7 +60,7 @@ from typethon.syntax.astutil import is_coroutine, placed, source_text
 from typethon.syntax.calls import empty_table
 from typethon.syntax.contracts import lends_result, written_contract
 from typethon.syntax.declarations import field_name
-from typethon.syntax.expressions import is_none, named
+from typethon.syntax.expressions import dotted_name, is_none, named
 from typethon.syntax.new_nodes import loaded, tuple_of
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import walk
@@ -469,12 +469,16 @@ def new_at_each_call(func: Func, default: ast.expr, mode: Mode) -> ast.expr:
     )
 
 
-def passed_function(cx: FnCtxt, owner: str, default: ast.Name) -> ast.expr:
+def gives_function(cx: FnCtxt, default: ast.expr) -> bool:
+    of_library = cx.libraries.gives_function(dotted_name(default) or "", cx.module.brought)
+    return of_library or named(default, {*cx.module.definitions(), *BUILTINS})
+
+
+def passed_function(cx: FnCtxt, owner: str, default: ast.expr) -> ast.expr:
     if cx.module.executable or not exported(cx, owner):
         return default
-    message = (
-        f"`{owner}` is exported and cannot default to the function `{default.id}`, which Python callers cannot pass"
-    )
+    shown = source_text(default)
+    message = f"`{owner}` is exported and cannot default to the function `{shown}`, which Python callers cannot pass"
     raise error_at(default, Code.INVALID_CONSTANT, message, help_only("take `None` as the default and test for it"))
 
 
@@ -488,7 +492,7 @@ def default_of(cx: FnCtxt, owner: str, default: ast.expr, t: Type, name: str) ->
         return default.value
     if t in (PENDING, LOST):
         return default
-    if isinstance(present(t), FnT | BoxFnT) and named(default, {*cx.module.definitions(), *BUILTINS}):
+    if isinstance(present(t), FnT | BoxFnT) and gives_function(cx, default):
         return passed_function(cx, owner, default)
     if not named(default, cx.module.values):
         return constant_value(cx, default, t, name)

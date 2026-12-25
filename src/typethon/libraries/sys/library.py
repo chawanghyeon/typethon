@@ -44,10 +44,9 @@ TABLE = {
     "sys.exit/0": entry(NEVER, EXIT_NONE),
     "sys.exit/1": entry(NEVER, EXIT, arg("status", *EXIT)),
 }
+VERSION = {f"sys.version_info.{part}": getattr(sys.version_info, part) for part in ("major", "minor", "micro")}
 FACTS = {
     "sys.version_info": tuple(sys.version_info),
-    "sys.version_info.major": sys.version_info.major,
-    "sys.version_info.minor": sys.version_info.minor,
     "sys.implementation.name": sys.implementation.name,
 }
 EXECUTABLE = "it is the Python that runs the program, and a typethon program runs without one"
@@ -56,7 +55,7 @@ LIBRARY = Library(
     name="sys",
     module=True,
     derived=entries(TABLE),
-    constants={"sys.byteorder": sys.byteorder, "sys.maxsize": sys.maxsize, "sys.platform": sys.platform},
+    constants={"sys.byteorder": sys.byteorder, "sys.maxsize": sys.maxsize, "sys.platform": sys.platform, **VERSION},
     facts=FACTS,
     refused={"sys.executable": Refusal(EXECUTABLE, EXECUTABLE_ADVICE)},
     main_calls={ARGV: "tt_args_set(argc, argv);"},

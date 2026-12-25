@@ -3,7 +3,6 @@ import ast
 from typethon.diagnostics.errors import Applicability, Edit, Fix, help_only, replaced
 from typethon.syntax.astutil import source_text, stands_for
 from typethon.syntax.branches import removed, settled, without_condition
-from typethon.syntax.calls import calls_builtin
 from typethon.syntax.expressions import IMPURE, is_not, named
 from typethon.syntax.rebinding import is_written
 from typethon.syntax.walk import parents_in, walk
@@ -13,14 +12,14 @@ LOOSE = (ast.BoolOp, ast.IfExp, ast.Lambda, ast.NamedExpr)
 
 
 def quiet(e: ast.expr) -> bool:
-    asks = ("isinstance", "type")
+    asks = ("isinstance", "type", "hasattr")
     return all(isinstance(n, ast.Call) and named(n.func, asks) for n in walk(e) if isinstance(n, IMPURE))
 
 
 def gives_bool(e: ast.expr) -> bool:
     if isinstance(e, ast.BoolOp):
         return all(map(gives_bool, e.values))
-    return isinstance(e, ast.Compare) or is_not(e) or calls_builtin(e, "isinstance")
+    return isinstance(e, ast.Compare) or is_not(e) or (quiet(e) and isinstance(e, ast.Call))
 
 
 def enclosed(e: ast.expr) -> str:

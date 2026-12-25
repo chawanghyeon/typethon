@@ -1233,6 +1233,7 @@ layers = [
     "any_copies",
     "callee",
     "attribute_calls",
+    "named_attributes",
     "union_members",
     "generic_constructors",
     "named_calls",

@@ -15,6 +15,7 @@ from typethon.syntax.names import is_store
 from typethon.syntax.statements import assigned_name, assigned_value, caught_classes
 from typethon.syntax.walk import Transformer, walk
 from typethon.validate.imports import provided_modules
+from typethon.validate.library_constants import literal, part_of
 
 CHECKING = "TYPE_CHECKING"
 MISSING = ("ImportError", "ModuleNotFoundError")
@@ -30,23 +31,6 @@ COMPARED: dict[type[ast.cmpop], Callable[[Any, Any], bool]] = {
 
 def is_type_checking(test: ast.expr) -> bool:
     return (isinstance(test, ast.Name) and test.id == CHECKING) or dotted_name(test) == f"typing.{CHECKING}"
-
-
-def literal(e: ast.expr) -> object:
-    try:
-        return ast.literal_eval(e)
-    except ValueError:
-        return None
-
-
-def part_of(whole: object, index: ast.expr) -> object:
-    if not isinstance(whole, tuple):
-        return None
-    if isinstance(index, ast.Slice):
-        end = literal(index.upper) if index.upper is not None else None
-        return whole[:end] if index.lower is None and index.step is None and isinstance(end, int) else None
-    at = literal(index)
-    return whole[at] if isinstance(at, int) and -len(whole) <= at < len(whole) else None
 
 
 def is_given(i: Imported, modules: Container[str]) -> bool:

@@ -2,11 +2,11 @@ import ast
 import builtins
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TypeVar
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, import_fix
 from typethon.middle.types import JSON_VALUE
 from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import placed
@@ -226,8 +226,14 @@ class Renamer(ComprehensionScopes):
                 Code.NAME_CONFLICT,
                 f"`{node.id}` is not defined or imported in this file, but another file defines one, and the"
                 " compiler joins the files into one program, where CPython would raise NameError",
-                help_only(f"import `{node.id}` from the file that defines it"),
+                self.imports(node.id),
             )
+
+    def imports(self, name: str) -> Fix:
+        holders = [u.key for u in self.names.units.values() if name in u.defs and not u.root]
+        if len(holders) != 1:
+            return help_only(f"import `{name}` from the file that defines it")
+        return replace(import_fix(holders[0], name), applicability=Applicability.UNSAFE)
 
     def reach(self, head: Binding, attrs: list[str], at: ast.AST) -> tuple[int, Binding]:
         module = self.names.units[head.module]

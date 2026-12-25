@@ -35,7 +35,7 @@ MODULE = "collections"
 DEFAULTDICT = (MODULE, TEMPLATE)
 REPLACED = frozenset({TEMPLATE, "made", "FACTORY"})
 FACTORIES = (
-    "int, float, str, bool, list[T], set[T], dict[K, V], deque[T], Counter[T], OrderedDict[K, V], "
+    "int, float, str, bool, bytes, list[T], set[T], dict[K, V], deque[T], Counter[T], OrderedDict[K, V], "
     "a class that takes no arguments, or a function or lambda of this module that makes the value"
 )
 LAMBDA_ADVICE = (

@@ -10,6 +10,23 @@ from typethon.syntax.walk import Transformer, walk
 DESCRIBED = (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
 
 
+def literal(e: ast.expr) -> object:
+    try:
+        return ast.literal_eval(e)
+    except ValueError:
+        return None
+
+
+def part_of(whole: object, index: ast.expr) -> object:
+    if not isinstance(whole, tuple):
+        return None
+    if isinstance(index, ast.Slice):
+        end = literal(index.upper) if index.upper is not None else None
+        return whole[:end] if index.lower is None and index.step is None and isinstance(end, int) else None
+    at = literal(index)
+    return whole[at] if isinstance(at, int) and -len(whole) <= at < len(whole) else None
+
+
 def binds(tree: ast.AST, name: str) -> bool:
     return any(
         (isinstance(n, ast.arg) and n.arg == name)
@@ -42,6 +59,13 @@ class ModuleConstants(Transformer):
             return False
         tops = [n for n in self.tree.body if not isinstance(n, DESCRIBED) or n.name == first.id]
         return any(binds(node, first.id) for node in (*self.within, *tops))
+
+    def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
+        held = part_of(self.libraries.facts.get(dotted_name(node.value) or ""), node.slice)
+        if held is None or self.shadowed(access_path(node.value)[0]):
+            self.generic_visit(node)
+            return node
+        return placed(ast.parse(repr(held), mode="eval").body, node)
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         path = dotted_name(node) if isinstance(node.ctx, ast.Load) else None

@@ -1,0 +1,8 @@
+error[invalid-argument-type]: argument 2 of `required` must be list[Path], got tuple[Path, Path]
+  --> tuple_for_list.py:10:25
+   |
+10 |     print(required("x", (a, b), (".tex",)))
+   |                         ^^^^^^
+   = help: pass a list: `[a, b]` (unsafe fix)
+
+1 error

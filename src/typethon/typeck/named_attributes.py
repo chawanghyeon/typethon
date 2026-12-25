@@ -1,0 +1,81 @@
+import ast
+
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, replaced
+from typethon.middle.types import EXCEPTION, ClassT, DynT, Mode, Type, show
+from typethon.syntax.astutil import placed, source_text
+from typethon.syntax.calls import calls_builtin
+from typethon.syntax.expressions import string_literal
+from typethon.typeck.constant_tests import enclosed, quiet, without_test
+from typethon.typeck.exception_values import OWNERS
+from typethon.typeck.lineage import ancestor_classes, method_named
+from typethon.typeck.state import FnCtxt
+
+
+def asked_name(e: ast.Call) -> str | None:
+    counts = {"hasattr": 2, "getattr": 3}
+    asked = next((n for name, n in counts.items() if calls_builtin(e, name)), 0)
+    return string_literal(e.args[1]) if asked and len(e.args) == asked and not e.keywords else None
+
+
+def has_member(cx: FnCtxt, e: ast.Call, name: str) -> bool:
+    read = placed(ast.Attribute(e.args[0], name, ast.Load()), e.args[0])
+    try:
+        cx.enter.expr(cx, read, None, Mode.READ)
+    except CompileError as error:
+        if any(d.code != Code.UNRESOLVED_ATTRIBUTE for d in error.diagnostics):
+            raise
+        return method_named(cx, cx.enter.expr(cx, e.args[0], None, Mode.READ), name) is not None
+    return True
+
+
+def topmost(cx: FnCtxt, held: list[str]) -> list[str]:
+    return [c for c in held if not any(base in held for base in ancestor_classes(cx, c) if base != c)]
+
+
+def subclasses_with(cx: FnCtxt, t: Type, name: str) -> list[str]:
+    if t == EXCEPTION:
+        thrown = [c for c, made in cx.classes.items() if made.thrown and name in made.fields]
+        return [*(c for c in OWNERS.get(name, ()) if c != "SystemExit"), *topmost(cx, thrown)]
+    if not isinstance(t, ClassT | DynT):
+        return []
+    lower = [c for c in cx.classes if c != t.name and t.name in ancestor_classes(cx, c)]
+    return topmost(cx, [c for c in lower if name in cx.classes[c].fields or method_named(cx, DynT(c), name)])
+
+
+def tested(cx: FnCtxt, e: ast.Call, name: str, held: str) -> Fix:
+    shown, obj = cx.errors.show(held), source_text(e.args[0])
+    test = f"isinstance({obj}, {shown})"
+    text = test if len(e.args) == 2 else f"{obj}.{name} if {test} else {source_text(e.args[2])}"
+    module = shown.rpartition(".")[0]
+    imports = ((module, ""),) if module else ()
+    return Fix(f"test its class: `{text}`", Applicability.UNSAFE, (replaced(e, enclosing(e, text)),), imports)
+
+
+def enclosing(e: ast.Call, text: str) -> str:
+    return f"({text})" if len(e.args) == 3 else text
+
+
+def without_name(cx: FnCtxt, e: ast.Call, name: str, held: bool) -> Fix | None:
+    if not quiet(e.args[0]):
+        return None
+    if len(e.args) == 2:
+        return without_test(cx, e, held)
+    text = f"{source_text(e.args[0])}.{name}" if held else source_text(e.args[2])
+    return Fix(f"write `{text}`", Applicability.SAFE, (replaced(e, text if held else enclosed(e.args[2])),))
+
+
+def refuse_named(cx: FnCtxt, e: ast.Call) -> None:
+    name = asked_name(e)
+    if name is None or not name.isidentifier():
+        return
+    t = cx.enter.expr(cx, e.args[0], None, Mode.READ)
+    held = has_member(cx, e, name)
+    lower = [] if held else subclasses_with(cx, t, name)
+    if len(lower) > 1:
+        return
+    fix = tested(cx, e, name, lower[0]) if lower else without_name(cx, e, name, held)
+    what = "an exception" if t == EXCEPTION else show(t)
+    known = f"only `{cx.errors.show(lower[0])}` has one" if lower else "it has one" if held else "it has none"
+    message = f"whether {what} has a `{name}` is known when the program compiles: {known}"
+    raise error_at(e, Code.UNSUPPORTED_SYNTAX, message, fix)
