@@ -1,0 +1,40 @@
+from typing import Any
+import json
+
+
+class Client:
+    def __init__(self, base: str) -> None:
+        self.base: str = base
+
+    def fetch(self, path: str, retries: int = 2) -> None:
+        print(self.address(path, "v1"), retries)
+
+    def address(self, path: str, version: str) -> str:
+        return f"{self.base}/{version}/{path}"
+
+
+def label(name: str, *parts: str) -> str:
+    return name + ":" + ",".join(parts)
+
+
+def report(rows: list[dict[str, Any]], title: str) -> None:
+    for row in rows:
+        print(title, row["id"], row.get("name"))
+
+
+def every(path: str) -> None:
+    client = Client("http://localhost")
+    lines = path.lower().split("/")
+    for line in lines:
+        client.fetch(line)
+        print(label(line, "a", line))
+    report(json.loads('[{"id": 1, "name": "a"}]'), lines[0])
+
+
+def command(folder: str, count: int) -> None:
+    print(["git", "-C", folder, "log"], f"{count:04d}")
+
+
+if __name__ == "__main__":
+    every("One/Two")
+    command(".", 3)

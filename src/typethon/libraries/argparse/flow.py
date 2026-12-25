@@ -3,7 +3,7 @@ import ast
 from typethon.libraries.argparse.collect import Collected, Node
 from typethon.libraries.argparse.values import FuncRef, Function
 from typethon.syntax.arguments import fixed_parameters
-from typethon.syntax.calls import called_name, method_call
+from typethon.syntax.calls import called_name, called_on, method_call
 from typethon.syntax.declarations import functions_by_name
 from typethon.syntax.expressions import named, owner_read
 from typethon.syntax.statements import assigned_target
@@ -25,13 +25,18 @@ class Flow:
         self.held: dict[Place, int] = {}
         self.gives: dict[int, int] = {}
         self.roots = {id(root): i for i, root in enumerate(found.roots)}
+        self.given: set[Place] = set()
+        self.tables: dict[Place, list[Function]] = {}
         self.handled: list[tuple[Function, str, object]] = []
         self.handlers()
+        for scope in reversed(self.scopes):
+            self.keep_tables(scope)
         count = -1
         while count != len(self.held) + len(self.gives):
             count = len(self.held) + len(self.gives)
             for scope in self.scopes:
                 self.follow(scope)
+        self.others = {place for scope in self.scopes for place in self.other_values(scope)}
 
     def handlers(self) -> None:
         parsers = [*enumerate(self.found.roots), *((DROPPED, parser) for parser in self.found.dropped)]
@@ -58,6 +63,7 @@ class Flow:
     def pass_on(self, function: Function, position: int, root: int) -> None:
         name = self.parameter(function, position)
         if name is not None:
+            self.given.add((id(function), name))
             self.held.setdefault((id(function), name), root)
 
     def parser(self, e: ast.expr, scope: ast.AST) -> Node | None:
@@ -73,12 +79,29 @@ class Flow:
         if method is not None and method[1].attr in PARSES:
             node = self.parser(method[1].value, scope)
             return None if node is None else self.roots.get(id(node.real), DROPPED)
-        function = None if e is None else self.called(e)
-        return None if function is None else self.gives.get(id(function))
+        gives = [] if e is None else [self.gives.get(id(function)) for function in self.called(e, scope)]
+        return next((root for root in gives if root is not None), None)
 
-    def called(self, e: ast.expr) -> Function | None:
-        method = method_call(e)
-        return self.methods.get(method[1].attr) if method is not None else self.named.get(called_name(e) or "")
+    def called(self, e: ast.expr, scope: ast.AST) -> list[Function]:
+        return self.functions(e.func, scope) if isinstance(e, ast.Call) else []
+
+    def functions(self, e: ast.expr, scope: ast.AST) -> list[Function]:
+        if isinstance(e, ast.Name):
+            named = [self.named[e.id]] if e.id in self.named else self.tables.get((id(self.tree), e.id), [])
+            return self.tables.get((id(scope), e.id)) or named
+        if isinstance(e, ast.Attribute):
+            return [self.methods[e.attr]] if e.attr in self.methods else []
+        if isinstance(e, ast.Dict):
+            return [function for value in e.values for function in self.functions(value, scope)]
+        looked = e.value if isinstance(e, ast.Subscript) else called_on(e, "get")
+        return self.functions(looked, scope) if isinstance(looked, ast.Name | ast.Dict) else []
+
+    def keep_tables(self, scope: ast.Module | Function) -> None:
+        for node in own_nodes(scope):
+            target = assigned_target(node) if isinstance(node, ast.Assign | ast.AnnAssign) else None
+            value = node.value if isinstance(node, ast.Assign | ast.AnnAssign) else None
+            if isinstance(target, ast.Name) and value is not None and not isinstance(value, ast.Name):
+                self.tables.setdefault((id(scope), target.id), []).extend(self.functions(value, scope))
 
     def follow(self, scope: ast.Module | Function) -> None:
         for node in own_nodes(scope):
@@ -102,14 +125,36 @@ class Flow:
             self.pass_on(function, position, root)
 
     def namespaces(self, node: ast.Call, scope: ast.AST) -> list[tuple[Function, int, ast.expr]]:
-        function = self.called(node)
-        if function is None:
-            return []
-        names = [p.arg for p in fixed_parameters(function.args)]
-        skipped = 1 if method_call(node) is not None and names[:1] == ["self"] else 0
-        given = [(i + skipped, a) for i, a in enumerate(node.args)]
-        given += [(names.index(kw.arg), kw.value) for kw in node.keywords if kw.arg in names]
-        return [(function, position, value) for position, value in given if self.root(value, scope) is not None]
+        return [given for given in self.passes(node, scope) if self.root(given[2], scope) is not None]
+
+    def passes(self, node: ast.Call, scope: ast.AST) -> list[tuple[Function, int, ast.expr]]:
+        found = []
+        for function in self.called(node, scope):
+            names = [p.arg for p in fixed_parameters(function.args)]
+            skipped = 1 if method_call(node) is not None and names[:1] == ["self"] else 0
+            given = [(i + skipped, a) for i, a in enumerate(node.args)]
+            given += [(names.index(kw.arg), kw.value) for kw in node.keywords if kw.arg in names]
+            found += [(function, position, value) for position, value in given]
+        return found
+
+    def other_values(self, scope: ast.Module | Function) -> list[Place]:
+        calls = [node for node in own_nodes(scope) if isinstance(node, ast.Call)]
+        passed = [given for node in calls for given in self.passes(node, scope)]
+        others = [(f, i) for f, i, value in passed if self.root(value, scope) is None]
+        return [(id(f), name) for f, i in others if (name := self.parameter(f, i)) is not None]
+
+    def only_given(self, function: ast.AST, name: str) -> bool:
+        place = (id(function), name)
+        return place in self.given and place not in self.others
+
+    def reads_command_line(self, function: ast.AST, name: str) -> bool:
+        parses = [node for node in own_nodes(function) if isinstance(node, ast.Call) and named_first(node, name)]
+        return any(self.root(node, function) == DROPPED for node in parses)
+
+
+def named_first(call: ast.Call, name: str) -> bool:
+    parses = isinstance(call.func, ast.Attribute) and call.func.attr in PARSES
+    return parses and named(call.args[0] if call.args else None, (name,))
 
 
 def own_place(call: ast.Call, key: str) -> int | None:

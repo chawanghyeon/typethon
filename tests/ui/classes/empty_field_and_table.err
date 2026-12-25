@@ -90,7 +90,7 @@ error[missing-annotation]: field `self.log` needs a type annotation
    |
 27 |         self.log = []
    |         ^^^^^^^^
-   = help: write its type after the name, as `self.log: TYPE`
+   = help: write the type it holds: `: list[tuple[str, str]]` (safe fix)
 
 error[missing-annotation]: field `self.cache` needs a type annotation
   --> empty_field_and_table.py:28:9

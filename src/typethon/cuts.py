@@ -4,7 +4,7 @@ from dataclasses import dataclass, field, replace
 
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.program import UNKNOWN
-from typethon.syntax.astutil import placed
+from typethon.syntax.astutil import keep_whole, placed
 from typethon.syntax.expressions import named
 from typethon.syntax.flow import has_yield
 from typethon.syntax.names import is_dunder, names_within, read_names
@@ -171,6 +171,7 @@ class Cutter:
             return False
         self.mend(node)
         if any(covered(span, whole_span(node)) for span in self.stopped):
+            keep_whole(node)
             node.body = gutted(node)
             return node.name != "__init__"
         outer = self.hidden, self.building

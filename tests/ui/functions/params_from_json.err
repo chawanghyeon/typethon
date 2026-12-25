@@ -10,35 +10,35 @@ error[missing-annotation]: parameter `receiver_id` needs a type annotation
    |
 10 |     def send_text(self, receiver_id, content):
    |                         ^^^^^^^^^^^
-   = help: write its type after the name, as `receiver_id: TYPE`; the body uses it in `self._send(receiver_id, "text", {"content": content})`
+   = help: write the type its body reads it as: `: Any` (unsafe fix)
 
 error[missing-annotation]: parameter `content` needs a type annotation
   --> params_from_json.py:10:38
    |
 10 |     def send_text(self, receiver_id, content):
    |                                      ^^^^^^^
-   = help: write its type after the name, as `content: TYPE`; the body uses it in `{"content": content}`
+   = help: write the type its body reads it as: `: Any` (unsafe fix)
 
 error[missing-annotation]: parameter `receiver_id` needs a type annotation
   --> params_from_json.py:13:21
    |
 13 |     def _send(self, receiver_id, kind, content):
    |                     ^^^^^^^^^^^
-   = help: write its type after the name, as `receiver_id: TYPE`; the body uses it in `{"to": receiver_id, "type": kind, "body": content, "n": 1}`
+   = help: write the type its body reads it as: `: Any` (unsafe fix)
 
 error[missing-annotation]: parameter `kind` needs a type annotation
   --> params_from_json.py:13:34
    |
 13 |     def _send(self, receiver_id, kind, content):
    |                                  ^^^^
-   = help: write its type after the name, as `kind: TYPE`; the body uses it in `{"to": receiver_id, "type": kind, "body": content, "n": 1}`
+   = help: write the type its body reads it as: `: str` (unsafe fix)
 
 error[missing-annotation]: parameter `content` needs a type annotation
   --> params_from_json.py:13:40
    |
 13 |     def _send(self, receiver_id, kind, content):
    |                                        ^^^^^^^
-   = help: write its type after the name, as `content: TYPE`; the body uses it in `{"to": receiver_id, "type": kind, "body": content, "n": 1}`
+   = help: write the type its body reads it as: `: Any` (unsafe fix)
 
 error[missing-annotation]: parameter `body` needs a type annotation
   --> params_from_json.py:17:32

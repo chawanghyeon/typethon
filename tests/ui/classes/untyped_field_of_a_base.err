@@ -10,14 +10,14 @@ error[missing-annotation]: parameter `text` needs a type annotation
   |
 2 |     def __init__(self, text, **details):
   |                        ^^^^
-  = help: write its type after the name, as `text: TYPE`; the body uses it in `super().__init__(text)`
+  = help: write the type its body reads it as: `: str` (unsafe fix)
 
 error[missing-annotation]: parameter `details` needs a type annotation
  --> untyped_field_of_a_base.py:2:32
   |
 2 |     def __init__(self, text, **details):
   |                                ^^^^^^^
-  = help: write its type after the name, as `**details: TYPE`, the type of each value it takes
+  = help: write the type its body reads it as: `: str` (unsafe fix)
 
 error[missing-annotation]: function `Missing.__init__` needs a return annotation
  --> untyped_field_of_a_base.py:8:5

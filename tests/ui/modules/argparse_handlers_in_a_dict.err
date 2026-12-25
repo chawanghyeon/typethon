@@ -1,0 +1,22 @@
+error[missing-annotation]: parameter `args` needs a type annotation
+ --> argparse_handlers_in_a_dict.py:4:9
+  |
+4 | def add(args):
+  |         ^^^^
+  = help: write the type its calls pass: `: argparse.Namespace` (safe fix)
+
+error[missing-annotation]: parameter `args` needs a type annotation
+ --> argparse_handlers_in_a_dict.py:9:10
+  |
+9 | def show(args):
+  |          ^^^^
+  = help: write the type its calls pass: `: argparse.Namespace` (safe fix)
+
+error[missing-annotation]: parameter `args` needs a type annotation
+  --> argparse_handlers_in_a_dict.py:14:11
+   |
+14 | def label(args, width):
+   |           ^^^^
+   = help: write the type its calls pass: `: argparse.Namespace` (safe fix)
+
+3 errors

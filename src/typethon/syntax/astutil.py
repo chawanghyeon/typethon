@@ -24,6 +24,7 @@ def keep_written(tree: ast.AST, source: ast.AST) -> None:
 
 COROUTINE = "coroutine"
 SHARED = "shared"
+WHOLE = "whole"
 KEPT = ("written", "file", "rank", SHARED)
 
 
@@ -31,6 +32,18 @@ def keep_place(made: ast.AST, at: ast.AST, keys: tuple[str, ...] = KEPT) -> None
     for key in keys:
         if key in vars(at):
             vars(made)[key] = vars(at)[key]
+
+
+def keep_whole(node: ast.AST) -> None:
+    if WHOLE not in vars(node):
+        whole = type(node).__new__(type(node))
+        vars(whole).update(vars(node))
+        vars(node)[WHOLE] = whole
+
+
+def whole_function(node: ast.FunctionDef) -> ast.FunctionDef | ast.AsyncFunctionDef:
+    whole = vars(node).get(WHOLE)
+    return whole if isinstance(whole, ast.FunctionDef | ast.AsyncFunctionDef) else node
 
 
 def is_coroutine(node: ast.AST) -> bool:
@@ -42,7 +55,7 @@ class CoroutineNodes(Transformer):
         self.generic_visit(node)
         plain = ast.FunctionDef(**{name: getattr(node, name) for name in node._fields})
         vars(plain)[COROUTINE] = True
-        keep_place(plain, node)
+        keep_place(plain, node, (*KEPT, WHOLE))
         return ast.copy_location(plain, node)
 
 

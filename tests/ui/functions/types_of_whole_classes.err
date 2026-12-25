@@ -17,7 +17,7 @@ error[missing-annotation]: parameter `message` needs a type annotation
    |
 31 |     def __init__(self, message, line):
    |                        ^^^^^^^
-   = help: write its type after the name, as `message: TYPE`; the body uses it in `super().__init__(message)`
+   = help: write the type its body reads it as: `: str` (unsafe fix)
 
 error[missing-annotation]: parameter `line` needs a type annotation
   --> types_of_whole_classes.py:31:33

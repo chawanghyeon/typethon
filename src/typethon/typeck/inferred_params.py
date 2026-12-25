@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import suppress
 from dataclasses import replace
 
@@ -48,9 +48,12 @@ from typethon.middle.types import (
     ListT,
     LitT,
     Mode,
+    NewT,
     OptT,
     Type,
+    UnionT,
     json_shaped,
+    present,
     show,
 )
 from typethon.syntax.astutil import stands_for
@@ -61,7 +64,8 @@ from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import children, walk
 from typethon.typeck.bare_types import bare_parameter
-from typethon.typeck.field_evidence import field_from_uses, type_from_field
+from typethon.typeck.caller_evidence import Callers
+from typethon.typeck.field_evidence import field_of, type_from_field
 from typethon.typeck.json_evidence import type_from_json
 from typethon.typeck.library_objects import read_items
 from typethon.typeck.lineage import (
@@ -79,8 +83,8 @@ from typethon.typeck.mixed_displays import record_type
 from typethon.typeck.never_returns import returning
 from typethon.typeck.open_types import holder, several, table_holder
 from typethon.typeck.packed_keywords import unfilled
-from typethon.typeck.param_evidence import literal_type, type_from_operations
-from typethon.typeck.param_uses import note_passed, type_from_uses, written_by_hand
+from typethon.typeck.param_evidence import literal_type, plain, type_from_operations
+from typethon.typeck.param_uses import note_passed, param_place, type_from_uses, written_by_hand
 from typethon.typeck.state import FnCtxt
 from typethon.validate.function_rules import gives_none
 
@@ -224,7 +228,88 @@ def no_call_fills(cx: FnCtxt, func: Func, arg: ast.arg) -> Fix | None:
     return unfilled(cx, arg, packed[arg]) if arg in packed else None
 
 
+def passed_to(cx: FnCtxt, func: Func, arg: ast.arg) -> list[Type]:
+    passed = [*cx.passed_types.get(span_of(arg), []), *default_types(cx, func, arg.arg)]
+    return passed + ([] if held_types(cx, passed) else overriding_types(cx, func, arg))
+
+
+def known_already(callers: Callers, func: Func, arg: ast.arg) -> Type | None:
+    cx, evidence = callers.cx, callers.of(func)
+    held = joined_types(cx, passed_to(cx, func, arg))
+    if held:
+        return held[0] if len(held) == 1 else None
+    distinct = evidence.distinct_with(evidence.uses(arg.arg))
+    return distinct or type_from_uses(cx, func, arg.arg)
+
+
+def optional_with(t: Type, given: Collection[Type]) -> Type:
+    return OptT(t) if NONE in given and not isinstance(t, OptT) else t
+
+
+def from_callers(cx: FnCtxt, given: list[Type | None]) -> Type | None:
+    known = [t for t in given if t is not None]
+    held = joined_types(cx, known)
+    names = {show(present(t) or t) for t in known if t != NONE}
+    mixed = len(names) > 1 and any(isinstance(present(t), NewT) for t in known)
+    if len(held) != 1 or isinstance(present(held[0]), UnionT) or mixed:
+        return None
+    return optional_with(held[0], known)
+
+
+def from_every_caller(callers: Callers, func: Func, p: Param) -> Type | None:
+    given = callers.passed(func, p)
+    t = None if None in given else from_callers(callers.cx, given)
+    return None if present(t) == JSONV else t
+
+
+def from_body(callers: Callers, func: Func, p: Param) -> Type | None:
+    evidence = callers.of(func)
+    return type_from_operations(evidence, p) or type_from_field(evidence, p.name) or type_from_json(evidence, p)
+
+
+def from_some_caller(callers: Callers, func: Func, p: Param) -> Type | None:
+    return from_callers(callers.cx, callers.passed(func, p))
+
+
+GUESSES: tuple[Callable[[Callers, Func, Param], Type | None], ...] = (from_every_caller, from_body, from_some_caller)
+
+
+def guess_pending(cx: FnCtxt) -> None:
+    waiting = {param_place(f, p.name): (f, p) for f in cx.funcs.values() for p in f.params if waits(f, p)}
+    if not waiting:
+        return
+    callers = Callers(cx)
+    for place, (func, p) in waiting.items():
+        arg = next(a for a in own_parameters(func.node.args) if a.arg == p.name)
+        keep_guess(cx, place, known_already(callers, func, arg))
+        if held_types(cx, passed_to(cx, func, arg)):
+            cx.guessed.setdefault(place, PENDING)
+    found = True
+    while found:
+        waiting = {place: held for place, held in waiting.items() if place not in cx.guessed}
+        found = any(guess_with(callers, guess, waiting) for guess in GUESSES)
+
+
+def waits(func: Func, p: Param) -> bool:
+    return pending(p) and func.node.lineno > 0 and any(a.arg == p.name for a in own_parameters(func.node.args))
+
+
+def guess_with(
+    callers: Callers, guess: Callable[[Callers, Func, Param], Type | None], waiting: dict[Span, tuple[Func, Param]]
+) -> bool:
+    answers = {place: guess(callers, func, p) for place, (func, p) in waiting.items()}
+    for place, t in answers.items():
+        keep_guess(callers.cx, place, t)
+    return any(place in callers.cx.guessed for place in answers)
+
+
+def keep_guess(cx: FnCtxt, place: Span, t: Type | None) -> None:
+    if t is not None and (nameable(present(t) or t) or isinstance(t, FnT)):
+        cx.guessed[place] = t
+
+
 def report_pending(cx: FnCtxt) -> None:
+    guess_pending(cx)
     for func in [f for f in cx.funcs.values() if unresolved(f)]:
         names = {p.name for p in func.params if pending(p)}
         for arg in [a for a in own_parameters(func.node.args) if a.arg in names]:
@@ -295,14 +380,14 @@ def field_fix(cx: FnCtxt, owner: Class, name: str, first: Untyped) -> Fix:
     t = owner.fields[name]
     if t == PENDING:
         passed = cx.passed_types.get(span_of(first.at), [])
-        used = field_from_uses(cx, owner.node.name, name) if not held_types(cx, passed) else None
+        used = field_of(cx, owner.node.name, name) if not held_types(cx, passed) else None
         held = joined_types(cx, passed, stored=True) if used is None else [used]
         if len(held) != 1:
             if held:
                 return several(cx, held, "it is given")
             loose = loose_annotation(first.at) is not None
             return help_only(DESCRIBE if loose else type_advice(f"self.{name}", NONE in passed))
-        t = OptT(held[0]) if NONE in passed and not isinstance(held[0], OptT) else held[0]
+        t = optional_with(held[0], passed)
     elif awaits_type(t):
         return help_only(type_advice(f"self.{name}"))
     t = PRIMS[t.name] if isinstance(t, LitT) else t
@@ -351,9 +436,8 @@ def options_read(cx: FnCtxt, func: Func, name: str) -> Iterator[Type]:
 
 
 def from_operations(cx: FnCtxt, func: Func, arg: ast.arg, optional: bool) -> Fix:
-    p = next(p for p in func.params if p.name == arg.arg)
-    t = type_from_operations(cx, func, p) or type_from_field(cx, func, p.name) or type_from_json(cx, func, p)
-    t = None if t is None else described(loose_annotation(arg), t)
+    guess = plain(cx.guessed.get(span_of(arg)))
+    t = None if guess is None else described(loose_annotation(arg), guess)
     if t is None or awaits_type(t) or not (nameable(t) or (isinstance(t, FnT) and not optional)):
         return written_by_hand(cx, func, arg, optional)
     text = in_signature(cx.errors, func, OptT(t) if optional and not isinstance(t, OptT) else t)
@@ -366,15 +450,15 @@ def param_fix(cx: FnCtxt, func: Func, arg: ast.arg) -> Fix:
     if compared is not None:
         text = cx.errors.show(compared)
         return type_fix(cx.errors, param_edit(func, arg, text), "the class it compares with")
-    passed = [*cx.passed_types.get(span_of(arg), []), *default_types(cx, func, arg.arg)]
-    passed += [] if held_types(cx, passed) else overriding_types(cx, func, arg)
+    passed = passed_to(cx, func, arg)
     options = {*held_types(cx, passed), *options_read(cx, func, arg.arg)} if arg is func.node.args.kwarg else set()
     if len(options) > 1 and all(json_shaped(t, record_names(cx)) for t in options):
         return type_fix(cx.errors, param_edit(func, arg, show(JSONV)), "the type of options that differ in type")
     held = joined_types(cx, passed)
     if len(held) > 1:
         return several(cx, held, "its calls pass")
-    t = held[0] if held else type_from_uses(cx, func, arg.arg)
+    distinct = isinstance(cx.guessed.get(span_of(arg)), NewT)
+    t = held[0] if held else None if distinct else type_from_uses(cx, func, arg.arg)
     if t is None:
         return from_operations(cx, func, arg, NONE in passed)
     t = described(loose_annotation(arg), t)

@@ -1,4 +1,5 @@
 import ast
+from itertools import takewhile
 from typing import TypeGuard
 
 from typethon.syntax.walk import Transformer, walk
@@ -57,6 +58,10 @@ def called_on(e: ast.AST, method: str) -> ast.expr | None:
 
 def starred(args: list[ast.expr]) -> bool:
     return any(isinstance(a, ast.Starred) for a in args)
+
+
+def before_star(e: ast.Call) -> list[ast.expr]:
+    return list(takewhile(lambda a: not isinstance(a, ast.Starred), e.args))
 
 
 def calls_builtin(e: ast.expr, name: str) -> TypeGuard[ast.Call]:

@@ -3,14 +3,14 @@ error[missing-annotation]: parameter `args` needs a type annotation
   |
 6 | def add(args):
   |         ^^^^
-  = help: write its type after the name, as `args: TYPE`; the body uses it in `args.text`
+  = help: write the type its calls pass: `: argparse.Namespace` (safe fix)
 
 error[missing-annotation]: parameter `args` needs a type annotation
   --> argparse_untyped_commands.py:11:10
    |
 11 | def show(args):
    |          ^^^^
-   = help: write its type after the name, as `args: TYPE`; the body uses it in `args.all`
+   = help: write the type its calls pass: `: argparse.Namespace` (safe fix)
 
 error[missing-annotation]: parameter `argv` needs a type annotation
   --> argparse_untyped_commands.py:29:10

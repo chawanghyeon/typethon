@@ -16,7 +16,7 @@ from typethon.libraries.argparse.values import Function, fail
 from typethon.middle.contracts import type_fix
 from typethon.middle.natives import built
 from typethon.middle.program import UNKNOWN
-from typethon.syntax.arguments import with_defaults
+from typethon.syntax.arguments import keyword_defaults, positional_defaults, with_defaults
 from typethon.syntax.astutil import anchor_of, placed, tree_text
 from typethon.syntax.calls import called_name, method_call
 from typethon.syntax.declarations import definition_names
@@ -103,14 +103,29 @@ class Consumers(Transformer):
 
     def visit_arg(self, node: ast.arg) -> ast.arg:
         root = self.holds(node.arg)
-        if node.annotation is None and root == DROPPED:
-            fix = type_fix(self.errors, written_after(node, f": {NAMESPACE}"), "the type its calls pass")
+        given = self.given_type(node) if node.annotation is None else None
+        if given is not None:
+            fix = type_fix(self.errors, written_after(node, f": {given}"), "the type its calls pass")
             message = f"parameter `{node.arg}` needs a type annotation"
             self.errors.record(error_at(node, Code.MISSING_ANNOTATION, message, fix), self.scope)
             node.annotation = placed(ast.Name(UNKNOWN, ast.Load()), node)
         elif node.annotation is not None:
             node.annotation = self.typed(node.annotation, root)
         return node
+
+    def given_type(self, node: ast.arg) -> str | None:
+        if not isinstance(self.scope, Function):
+            return None
+        params = [*positional_defaults(self.scope.args), *keyword_defaults(self.scope.args)]
+        own = [default for param, default in params if param is node]
+        if not own:
+            return None
+        default = own[0]
+        if default is None and self.flow.only_given(self.scope, node.arg):
+            return NAMESPACE
+        if not self.flow.reads_command_line(self.scope, node.arg) or not (default is None or is_none(default)):
+            return None
+        return "list[str]" if default is None else "list[str] | None"
 
     def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.stmt:
         root = self.holds(node.target.id) if isinstance(node.target, ast.Name) else None

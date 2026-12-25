@@ -2,18 +2,18 @@ import ast
 from dataclasses import replace
 
 from typethon.diagnostics.errors import Applicability, Fix, span_of, written_after
-from typethon.middle.program import Func, Param
-from typethon.middle.types import JSON_VALUE, JSONV, STR, DictT, Type, json_native, present
+from typethon.middle.program import Param, ParamKind
+from typethon.middle.types import JSON_VALUE, JSONV, STR, DictT, ListT, Type, json_native, present
 from typethon.syntax.astutil import source_text
+from typethon.syntax.calls import calls_builtin
 from typethon.syntax.expressions import named as named_target
 from typethon.syntax.expressions import string_literal
 from typethon.syntax.rebinding import start, statement_at
-from typethon.syntax.scopes import bound_names
 from typethon.syntax.statements import assigned_target
 from typethon.syntax.walk import walk
 from typethon.typeck.lineage import PENDING
 from typethon.typeck.param_evidence import Evidence, literal_type
-from typethon.typeck.param_uses import callee_of, handed, paired
+from typethon.typeck.param_uses import handed
 from typethon.typeck.state import FnCtxt
 
 TABLE = DictT(STR, JSONV)
@@ -22,18 +22,33 @@ TABLE_METHODS = {*READ_BY_KEY, "items", "keys", "values", "copy", "update"}
 
 
 class JsonUses:
-    def __init__(self, cx: FnCtxt, func: Func) -> None:
-        self.cx, self.func = cx, func
-        self.evidence = Evidence(cx, func)
-        self.parents = self.evidence.parents
-        self.local = bound_names(func.node)
+    def __init__(self, evidence: Evidence) -> None:
+        self.cx, self.func = evidence.cx, evidence.func
+        self.evidence = evidence
+        self.parents, self.local = evidence.parents, evidence.local
         self.asked: set[str] = set()
 
     def of(self, p: Param) -> Type | None:
         uses = self.evidence.uses(p.name)
         if uses and self.table(uses):
             return TABLE
+        if any(map(self.tables, uses)):
+            return ListT(TABLE)
+        if any(map(self.tested, uses)):
+            return JSONV
         return JSONV if any(map(self.written, uses)) and all(map(self.open, uses)) else None
+
+    def tables(self, use: ast.Name) -> bool:
+        loop = self.parents.get(use)
+        target = loop.target if isinstance(loop, ast.For | ast.comprehension) and loop.iter is use else None
+        held = self.evidence.uses(self.cx.bindings.key(target)) if isinstance(target, ast.Name) else []
+        return bool(held) and self.table(held)
+
+    def tested(self, use: ast.Name) -> bool:
+        call = self.parents.get(use)
+        if not isinstance(call, ast.Call) or not calls_builtin(call, "isinstance") or call.args[0] is not use:
+            return False
+        return any(named_target(part, ("dict",)) for part in walk(call.args[1]))
 
     def table(self, uses: list[ast.Name]) -> bool:
         around = [self.parents.get(n) for n in uses]
@@ -66,7 +81,7 @@ class JsonUses:
         if isinstance(around, ast.keyword):
             around = self.parents.get(around)
         if isinstance(around, ast.Call):
-            taken = [t for a, t in handed(self.cx, self.func, around, self.local) if a is e]
+            taken = [t for a, t in handed(self.cx, self.func, around, self.local, guess=True) if a is e]
             return bool(taken) and all(present(t) in (JSONV, TABLE) and t != PENDING for t in taken)
         return self.kept(around, e) if isinstance(around, ast.Assign | ast.AnnAssign) else False
 
@@ -97,26 +112,18 @@ class JsonUses:
         return len(kinds) > 1
 
 
-def literals_passed(cx: FnCtxt, func: Func, p: Param) -> set[Type | None]:
-    found: set[Type | None] = set()
-    for caller in list(cx.funcs.values()):
-        local = bound_names(caller.node)
-        for call in [n for n in walk(caller.node) if isinstance(n, ast.Call)]:
-            if callee_of(cx, caller, call, local) is func:
-                found |= {literal_type(cx, a) for a, to in paired(func, call, call.args) if to is p}
-    return found
-
-
-def type_from_json(cx: FnCtxt, func: Func, p: Param) -> Type | None:
-    held = JsonUses(cx, func).of(p) if JSON_VALUE in cx.classes else None
-    passed = literals_passed(cx, func, p) if held == JSONV else set()
-    return next(iter(passed)) if len(passed) == 1 and None not in passed else held
+def type_from_json(evidence: Evidence, p: Param) -> Type | None:
+    if JSON_VALUE not in evidence.cx.classes:
+        return None
+    evidence.start()
+    held = JsonUses(evidence).of(p)
+    return JSONV if p.kind is ParamKind.KWARGS and held == TABLE else held
 
 
 def declared_any(cx: FnCtxt, target: ast.Name, *held: Type) -> Fix | None:
     if JSON_VALUE not in cx.classes or not all(map(json_native, held)):
         return None
-    uses = JsonUses(cx, cx.current())
+    uses = JsonUses(Evidence(cx, cx.current()))
     named = uses.evidence.uses(cx.bindings.key(target))
     read = [n for n in named if isinstance(n.ctx, ast.Load)]
     source = cx.errors.text_at(target)

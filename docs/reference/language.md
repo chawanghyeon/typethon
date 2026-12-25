@@ -30,7 +30,8 @@ error[missing-annotation]: parameter `prices` needs a type annotation
 ```
 
 - The fix takes the type of a parameter from its calls and its default. When nothing calls it, the type comes from the
-  functions it is passed on to and the typed field it is stored in.
+  functions it is passed on to and the typed field it is stored in. Where that tells nothing, `--fix --unsafe-fixes` writes
+  the type that calls from functions still without types pass, or the one its operations show, as `str` for `text.upper()`.
   A result comes from the `return`s, a field from the value stored. When the calls pass different types, you choose.
 - An annotation says what a container holds. For a bare `list`, `dict` or `Callable` of a parameter or a result, also inside
   one as `list[dict]`, the fix writes it as for a type left out: `-> dict` becomes `-> dict[str, int]`. For a variable or

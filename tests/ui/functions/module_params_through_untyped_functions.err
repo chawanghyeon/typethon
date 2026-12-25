@@ -1,0 +1,64 @@
+error[missing-annotation]: parameter `path` needs a type annotation
+ --> module_params_through_untyped_functions.py:9:12
+  |
+9 | def suffix(path):
+  |            ^^^^
+  = help: write the type its body reads it as: `: Path` (unsafe fix)
+
+error[missing-annotation]: parameter `text` needs a type annotation
+  --> module_params_through_untyped_functions.py:17:11
+   |
+17 | def twice(text, times):
+   |           ^^^^
+   = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `times` needs a type annotation
+  --> module_params_through_untyped_functions.py:17:17
+   |
+17 | def twice(text, times):
+   |                 ^^^^^
+   = help: write the type its body reads it as: `: int` (unsafe fix)
+
+error[missing-annotation]: parameter `word` needs a type annotation
+  --> module_params_through_untyped_functions.py:21:11
+   |
+21 | def shout(word):
+   |           ^^^^
+   = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `names` needs a type annotation
+  --> module_params_through_untyped_functions.py:25:11
+   |
+25 | def greet(names):
+   |           ^^^^^
+   = help: write the type its body reads it as: `: list[str]` (unsafe fix)
+
+error[missing-annotation]: parameter `folder` needs a type annotation
+  --> module_params_through_untyped_functions.py:30:12
+   |
+30 | def beside(folder):
+   |            ^^^^^^
+   = help: write the type its body reads it as: `: Path` (unsafe fix)
+
+error[missing-annotation]: parameter `point` needs a type annotation
+  --> module_params_through_untyped_functions.py:34:12
+   |
+34 | def across(point) -> None:
+   |            ^^^^^
+   = help: write its type after the name, as `point: TYPE`; the body uses it in `point.x`
+
+error[missing-annotation]: parameter `value` needs a type annotation
+  --> module_params_through_untyped_functions.py:38:12
+   |
+38 | def chosen(value, kinds: list[str]) -> str:
+   |            ^^^^^
+   = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `day` needs a type annotation
+  --> module_params_through_untyped_functions.py:42:11
+   |
+42 | def dated(day) -> str:
+   |           ^^^
+   = help: write its type after the name, as `day: TYPE`
+
+9 errors

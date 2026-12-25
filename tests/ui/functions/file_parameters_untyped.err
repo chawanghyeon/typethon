@@ -17,7 +17,7 @@ error[missing-annotation]: parameter `s` needs a type annotation
   |
 9 |     def put(self, s):
   |                   ^
-  = help: write its type after the name, as `s: TYPE`; the body uses it in `self.stream.write(s)`
+  = help: write the type its body reads it as: `: str` (unsafe fix)
 
 error[missing-annotation]: parameter `rows` needs a type annotation
   --> file_parameters_untyped.py:13:10

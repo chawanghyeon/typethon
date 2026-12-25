@@ -3,14 +3,14 @@ error[missing-annotation]: parameter `values` needs a type annotation
   |
 1 | def scale(values, factor):
   |           ^^^^^^
-  = help: write its type after the name, as `values: TYPE`; the body uses it in `for v in values`
+  = help: write the type its body reads it as: `: list[float]` (unsafe fix)
 
 error[missing-annotation]: parameter `factor` needs a type annotation
  --> params_from_calls_chain.py:1:19
   |
 1 | def scale(values, factor):
   |                   ^^^^^^
-  = help: write its type after the name, as `factor: TYPE`; the body uses it in `v * factor`
+  = help: write the type its body reads it as: `: int` (unsafe fix)
 
 error[missing-annotation]: parameter `values` needs a type annotation
  --> params_from_calls_chain.py:5:12

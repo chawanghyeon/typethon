@@ -1,0 +1,92 @@
+error[missing-annotation]: function `Client.__init__` needs a return annotation
+ --> types_from_untyped_callers.py:5:5
+  |
+5 |     def __init__(self, base):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `base` needs a type annotation
+ --> types_from_untyped_callers.py:5:24
+  |
+5 |     def __init__(self, base):
+  |                        ^^^^
+  = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `path` needs a type annotation
+ --> types_from_untyped_callers.py:8:21
+  |
+8 |     def fetch(self, path, retries=2):
+  |                     ^^^^
+  = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `retries` needs a type annotation
+ --> types_from_untyped_callers.py:8:27
+  |
+8 |     def fetch(self, path, retries=2):
+  |                           ^^^^^^^
+  = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `path` needs a type annotation
+  --> types_from_untyped_callers.py:11:23
+   |
+11 |     def address(self, path, version):
+   |                       ^^^^
+   = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `version` needs a type annotation
+  --> types_from_untyped_callers.py:11:29
+   |
+11 |     def address(self, path, version):
+   |                             ^^^^^^^
+   = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+  --> types_from_untyped_callers.py:15:11
+   |
+15 | def label(name, *parts):
+   |           ^^^^
+   = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `parts` needs a type annotation
+  --> types_from_untyped_callers.py:15:18
+   |
+15 | def label(name, *parts):
+   |                  ^^^^^
+   = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `rows` needs a type annotation
+  --> types_from_untyped_callers.py:19:12
+   |
+19 | def report(rows, title):
+   |            ^^^^
+   = help: write the type its body reads it as: `: list[dict[str, Any]]` (unsafe fix)
+
+error[missing-annotation]: parameter `title` needs a type annotation
+  --> types_from_untyped_callers.py:19:18
+   |
+19 | def report(rows, title):
+   |                  ^^^^^
+   = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `path` needs a type annotation
+  --> types_from_untyped_callers.py:24:11
+   |
+24 | def every(path):
+   |           ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `folder` needs a type annotation
+  --> types_from_untyped_callers.py:33:13
+   |
+33 | def command(folder, count):
+   |             ^^^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `count` needs a type annotation
+  --> types_from_untyped_callers.py:33:21
+   |
+33 | def command(folder, count):
+   |                     ^^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+13 errors

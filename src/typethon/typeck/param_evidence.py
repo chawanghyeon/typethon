@@ -1,9 +1,10 @@
 import ast
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import suppress
 
 from typethon.diagnostics.errors import CompileError
+from typethon.middle.library import QUALIFIER
 from typethon.middle.program import INIT, Func, Param, ParamKind
 from typethon.middle.types import (
     BOOL,
@@ -11,28 +12,39 @@ from typethon.middle.types import (
     FLOAT,
     INFERRED,
     INT,
+    JSONV,
     NONE,
     PRIMS,
     STR,
     ClassT,
+    CoroT,
     DictT,
     EnumT,
     FnT,
     ListT,
     LitT,
     Mode,
+    NewT,
     OptT,
     SetT,
     TupleT,
     Type,
+    has_error,
+    present,
+    show,
 )
-from typethon.syntax.expressions import is_not, named
+from typethon.syntax.astutil import whole_function
+from typethon.syntax.calls import called_name, method_call
+from typethon.syntax.expressions import is_none, is_not, named, string_literal
 from typethon.syntax.names import is_store
 from typethon.syntax.scopes import bound_names, names_module
 from typethon.syntax.statements import assigned_target, assigned_value
 from typethon.syntax.walk import parents_in, walk
-from typethon.typeck.lineage import PENDING, lineage
+from typethon.typeck.annotations import new_type, resolve
+from typethon.typeck.lineage import PENDING, lineage, method_named, pending
+from typethon.typeck.param_uses import each_value, guessed, handed, handed_on, receiver_of, stored_field, usable
 from typethon.typeck.state import FnCtxt
+from typethon.validate.function_rules import values_returned
 
 TEXT_METHODS = set(dir(str)) - set(dir(bytes)) - set(dir(list))
 SHARED_METHODS = set(dir(str)) - set(dir(list)) - set(dir(dict))
@@ -45,9 +57,17 @@ BYTES_WRITTEN = re.compile(
 TAKES: dict[str, Type] = {"range": INT, "chr": INT, "hex": INT, "oct": INT, "bin": INT, "ord": STR}
 BY_KEY = ("get", "pop", "setdefault")
 COPIED = ("list", "dict", "set", "sorted")
+SCOPED = (ast.Lambda, ast.comprehension, ast.NamedExpr, ast.Await, ast.Yield, ast.YieldFrom)
 COMPARED = (ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE)
 SCALARS = (STR, INT, FLOAT, BYTES)
 RESULTS: dict[str, Type] = {"len": INT, "ord": INT, "int": INT, "str": STR, "repr": STR, "chr": STR, "float": FLOAT}
+RESULTS |= {"input": STR, "bool": BOOL, "isinstance": BOOL, "hex": STR, "oct": STR, "bin": STR, "bytes": BYTES}
+TEXT_RESULTS = {"strftime", "isoformat", "hexdigest"}
+FILES: dict[Type, Type] = {ClassT("TextIO"): STR, ClassT("BinaryIO"): BYTES}
+ITEMS: dict[Type, Type] = {STR: STR, BYTES: INT, **FILES}
+FORMATS: dict[str, Type] = {**dict.fromkeys("bcdoxX", INT), "s": STR}
+BUILTIN_NAMES = {name for kind in (str, bytes, list, dict, set, int) for name in dir(kind)} | FILE_METHODS
+Source = tuple[ast.expr, bool, int | None]
 
 
 def literal_type(cx: FnCtxt, value: ast.expr | None) -> Type | None:
@@ -69,41 +89,92 @@ def is_text(e: ast.AST) -> bool:
 
 def plain(t: Type | None) -> Type | None:
     known = PRIMS[t.name] if isinstance(t, LitT) else t
-    return None if known in (PENDING, INFERRED, NONE) else known
+    return None if known is None or known in (PENDING, INFERRED, NONE) or has_error(known) else known
 
 
 def one_of(found: list[Type | None]) -> Type | None:
-    known = {t for t in found if t is not None}
-    return known.pop() if len(known) == 1 else None
+    known = {show(t): t for t in found if t is not None}
+    return next(iter(known.values())) if len(known) == 1 else None
+
+
+def only(found: list[Type | None]) -> Type | None:
+    return None if None in found else one_of(found)
 
 
 class Evidence:
-    def __init__(self, cx: FnCtxt, func: Func) -> None:
+    def __init__(self, cx: FnCtxt, func: Func, shared: dict[str, "Evidence"] | None = None) -> None:
         self.cx = cx
         self.func = func
-        self.parents = parents_in(func.node)
+        self.shared = {} if shared is None else shared
+        self.shared[func.name] = self
+        self.body = whole_function(func.node)
+        self.parents = parents_in(self.body)
         self.params = {p.name: p for p in func.params}
-        self.nodes = [n for n in walk(func.node) if isinstance(n, ast.Name)]
-        self.methods = {f.node.name for f in cx.funcs.values() if f.owner is not None}
-        loops = [n for n in walk(func.node) if isinstance(n, ast.For | ast.comprehension)]
-        self.loops = {cx.bindings.key(n.target): n.iter for n in loops if isinstance(n.target, ast.Name)}
-        self.assigns = [n for n in walk(func.node) if isinstance(n, ast.Assign)]
-        self.asked: set[str] = set()
-        self.local = bound_names(func.node)
+        inside = list(walk(self.body))
+        self.nodes = [n for n in inside if isinstance(n, ast.Name)]
+        self.calls = [n for n in inside if isinstance(n, ast.Call)]
+        self.assigns = [n for n in inside if isinstance(n, ast.Assign)]
+        self.methods = {f.node.name for f in cx.funcs.values() if f.owner is not None and f.node.lineno > 0}
+        self.declared: dict[str, ast.expr] = {}
+        self.sources: dict[str, list[Source]] = {}
+        for n in inside:
+            self.keep_source(n)
+        self.known: dict[str, Type | None] = {}
+        self.local = bound_names(self.body)
         self.texts_only = BYTES_WRITTEN.search(cx.errors.text_at(func.node)) is None
+
+    def other(self, func: Func) -> "Evidence":
+        return self.shared.get(func.name) or Evidence(self.cx, func, self.shared)
+
+    def start(self) -> None:
+        for evidence in self.shared.values():
+            evidence.known.clear()
+
+    def keep_source(self, n: ast.AST) -> None:
+        if isinstance(n, ast.Assign):
+            for target in n.targets:
+                self.bind(target, n.value, False)
+        elif isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name):
+            self.declared[self.cx.bindings.key(n.target)] = n.annotation
+        elif isinstance(n, ast.NamedExpr):
+            self.bind(n.target, n.value, False)
+        elif isinstance(n, ast.For | ast.comprehension):
+            self.bind(n.target, n.iter, True)
+        elif isinstance(n, ast.withitem) and n.optional_vars is not None:
+            self.bind(n.optional_vars, n.context_expr, False)
+
+    def bind(self, target: ast.expr, value: ast.expr, looped: bool) -> None:
+        parts = [*enumerate(target.elts)] if isinstance(target, ast.Tuple | ast.List) else [(None, target)]
+        for at, part in parts:
+            if isinstance(part, ast.Name):
+                self.sources.setdefault(self.cx.bindings.key(part), []).append((value, looped, at))
+
+    def once(self, key: str, find: Callable[[], Type | None]) -> Type | None:
+        if key not in self.known:
+            self.known[key] = None
+            self.known[key] = find()
+        return self.known[key]
 
     def uses(self, name: str) -> list[ast.Name]:
         return [n for n in self.nodes if self.cx.bindings.key(n) == name]
 
     def of(self, name: str) -> Type | None:
-        if name in self.asked:
-            return None
-        self.asked.add(name)
-        try:
-            uses = self.uses(name)
-            return one_of([t for use in uses for t in self.shown_by(use)]) or self.class_with(uses)
-        finally:
-            self.asked.discard(name)
+        return self.once(f"of {name}", lambda: self.read_as(self.uses(name)))
+
+    def read_as(self, uses: list[ast.Name]) -> Type | None:
+        kind = self.distinct_with(uses)
+        if kind is not None:
+            return kind
+        shown = [t for use in uses for t in self.shown_by(use) if t is not None]
+        return (one_of([*shown]) if shown else self.taken(uses)) or self.class_with(uses)
+
+    def taken(self, uses: Sequence[ast.expr]) -> Type | None:
+        given = [pair for call in self.calls for pair in handed(self.cx, self.func, call, self.local, guess=True)]
+        found = [present(t) for a, t in given if any(a is use for use in uses)]
+        return one_of([t for t in found if t is not None and t != JSONV and (usable(t) or isinstance(t, NewT))])
+
+    def handed_on(self, call: ast.Call, name: str) -> list[Type]:
+        return handed_on(self.cx, self.func, call, self.local, name)
 
     def shown_by(self, use: ast.expr) -> Iterator[Type | None]:
         parent = self.parents.get(use)
@@ -117,7 +188,7 @@ class Evidence:
         other = self.scalar(e.right if e.left is use else e.left)
         if isinstance(e.op, ast.Mult) and other in (STR, BYTES):
             return INT
-        if isinstance(e.op, ast.Mod) and other in (STR, BYTES):
+        if isinstance(e.op, ast.Mod | ast.Div) and other in (STR, BYTES):
             return None
         return other
 
@@ -152,18 +223,33 @@ class Evidence:
 
     def target_type(self, s: ast.Assign, use: ast.expr) -> Type | None:
         target = assigned_target(s)
-        held = None if target is None or assigned_value(s) is not use else self.type_of(target)
-        return held.inner if isinstance(held, OptT) else held
+        return present(None if target is None or assigned_value(s) is not use else self.type_of(target))
 
     def in_AugAssign(self, s: ast.AugAssign, use: ast.expr) -> Type | None:
         return self.scalar(s.value if s.target is use else s.target)
 
     def in_Return(self, s: ast.Return, use: ast.expr) -> Type | None:
-        held = plain(self.func.returned)
-        return held.inner if isinstance(held, OptT) else held
+        return present(plain(self.func.returned))
 
     def in_Slice(self, e: ast.Slice, use: ast.expr) -> Type | None:
         return INT
+
+    def in_FormattedValue(self, e: ast.FormattedValue, use: ast.expr) -> Type | None:
+        parts = e.format_spec.values if isinstance(e.format_spec, ast.JoinedStr) else []
+        spec = string_literal(parts[0]) if len(parts) == 1 and e not in self.cx.truncated else None
+        if spec is None or "%" in spec or e.conversion != -1:
+            return None
+        return FORMATS.get(spec[-1:])
+
+    def in_List(self, e: ast.List, use: ast.expr) -> Type | None:
+        others = [self.type_of(part) for part in e.elts if part is not use]
+        known = [t for t in others if t is not None]
+        return one_of([*known]) if len(known) > 1 and isinstance(e.ctx, ast.Load) else None
+
+    def in_Starred(self, e: ast.Starred, use: ast.expr) -> Type | None:
+        around = self.parents.get(e)
+        item = self.in_List(around, e) if isinstance(around, ast.List) else None
+        return None if item is None else ListT(item)
 
     def in_Subscript(self, e: ast.Subscript, use: ast.expr) -> Type | None:
         if e.slice is not use:
@@ -198,7 +284,9 @@ class Evidence:
             return BOOL
         if isinstance(around, ast.comprehension) and e in around.ifs:
             return BOOL
-        return self.in_Return(around, e) if isinstance(around, ast.Return) else None
+        if isinstance(around, ast.Return):
+            return self.in_Return(around, e)
+        return self.target_type(around, e) if isinstance(around, ast.Assign) else self.taken([e])
 
     def given_to_method(self, f: ast.Attribute) -> Type | None:
         if f.attr in self.methods or (isinstance(f.value, ast.Name) and names_module(f.value)):
@@ -207,7 +295,7 @@ class Evidence:
         if f.attr == "join" and (is_text(f.value) or held == STR):
             return ListT(STR)
         if f.attr == "write":
-            return None if held == ClassT("BinaryIO") else STR
+            return STR if held is None and self.texts_only else None if held is None else FILES.get(held)
         if f.attr in BY_KEY and isinstance(held, DictT):
             return held.key
         if f.attr in ("append", "remove") and isinstance(held, ListT):
@@ -238,10 +326,15 @@ class Evidence:
     def file_type(self, e: ast.Attribute, use: ast.expr) -> Type | None:
         if not isinstance(use, ast.Name):
             return None
-        called = {
-            p.attr for n in self.uses(self.cx.bindings.key(use)) if isinstance(p := self.parents.get(n), ast.Attribute)
-        }
-        return ClassT("TextIO") if called <= FILE_METHODS and called - {"close"} else None
+        read = [p for n in self.uses(self.cx.bindings.key(use)) if isinstance(p := self.parents.get(n), ast.Attribute)]
+        called = {p.attr for p in read}
+        if not called <= FILE_METHODS or not called - {"close"} or any(map(self.decoded, read)):
+            return None
+        return ClassT("TextIO")
+
+    def decoded(self, read: ast.Attribute) -> bool:
+        around = self.parents.get(self.parents.get(read, read))
+        return read.attr in ("read", "readline") and isinstance(around, ast.Attribute) and around.attr == "decode"
 
     def in_For(self, s: ast.For | ast.comprehension, use: ast.expr) -> Type | None:
         item = self.bound_type(s.target) if s.iter is use else None
@@ -257,14 +350,44 @@ class Evidence:
         parts = [t for t in map(self.bound_type, target.elts) if t is not None]
         return TupleT(tuple(parts)) if len(parts) == len(target.elts) else None
 
-    def class_with(self, uses: list[ast.Name]) -> Type | None:
-        cx = self.cx
-        read = {p.attr for n in uses if isinstance(p := self.parents.get(n), ast.Attribute)}
+    def read_of(self, uses: Sequence[ast.expr]) -> set[str]:
+        return {p.attr for n in uses if isinstance(p := self.parents.get(n), ast.Attribute)}
+
+    def distinct_with(self, uses: Sequence[ast.expr]) -> Type | None:
+        cx, read = self.cx, self.read_of(uses)
+        joined = any(map(self.joined, uses))
+        if read <= BUILTIN_NAMES and not joined:
+            return None
+        kinds = [(name, cx.libraries.distinct_named(name)) for name in cx.new_types]
+        kinds = [(name, kind) for name, kind in kinds if not joined or (kind is not None and ast.Div in kind.operators)]
+        fits = [name for name, kind in kinds if kind is not None and self.has_all(name, read)]
+        return new_type(cx, fits[0]) if len(fits) == 1 else None
+
+    def joined(self, use: ast.expr) -> bool:
+        e = self.parents.get(use)
+        divided = isinstance(e, ast.BinOp) and isinstance(e.op, ast.Div) and e.left is use
+        return divided and isinstance(e, ast.BinOp) and self.type_of(e.right) == STR
+
+    def has_all(self, label: str, read: set[str]) -> bool:
+        return all(f"{label}{QUALIFIER}{attribute}" in self.cx.funcs for attribute in read)
+
+    def class_with(self, uses: Sequence[ast.expr]) -> Type | None:
+        cx, read = self.cx, self.read_of(uses)
         if not read:
             return None
-        written = [name for name, c in cx.classes.items() if c.node.lineno > 0 and name not in cx.generic_classes]
-        holding = [name for name in written if read <= self.members(name)]
-        tops = [name for name in holding if not set(lineage(cx, name)[1:]) & set(holding)]
+        known = [name for name in cx.classes if name not in cx.generic_classes]
+        written = [name for name in known if cx.classes[name].node.lineno > 0]
+        if len(read) > 1 or read & self.methods:
+            found = self.widest([name for name in written if read <= self.members(name)])
+            if found is not None:
+                return found
+        if len(read) < 2 or read <= BUILTIN_NAMES:
+            return None
+        public = [name for name in known if name not in written and name in cx.errors.shown]
+        return self.widest([name for name in public if read <= self.members(name)])
+
+    def widest(self, holding: list[str]) -> Type | None:
+        tops = [name for name in holding if not set(lineage(self.cx, name)[1:]) & set(holding)]
         return ClassT(tops[0]) if len(tops) == 1 else None
 
     def members(self, name: str) -> set[str]:
@@ -278,59 +401,172 @@ class Evidence:
     def type_of(self, e: ast.expr) -> Type | None:
         if isinstance(e, ast.JoinedStr):
             return STR
+        checked = plain(self.cx.types.get(e))
+        if checked is not None:
+            return checked
         found = literal_type(self.cx, e) or getattr(self, f"type_{type(e).__name__}", self.unknown)(e)
         return plain(found)
 
     def unknown(self, e: ast.expr) -> Type | None:
         return None
 
-    def looped_type(self, key: str) -> Type | None:
-        iterated = self.loops.pop(key)
-        try:
-            held = self.type_of(iterated)
-        finally:
-            self.loops[key] = iterated
-        if isinstance(iterated, ast.Call) and named(iterated.func, ("range",)):
-            return INT
+    def item_of(self, e: ast.expr) -> Type | None:
+        items = self.items_called(e) if isinstance(e, ast.Call) else None
+        if items is not None:
+            return items
+        held = self.type_of(e)
         if isinstance(held, ListT | SetT):
             return held.elem
-        return held.key if isinstance(held, DictT) else held or self.of(key)
+        if isinstance(held, DictT):
+            return held.key
+        return None if held is None else ITEMS.get(held)
+
+    def items_called(self, e: ast.Call) -> Type | None:
+        name, method = called_name(e), method_call(e)
+        if name == "range":
+            return INT
+        if name in ("enumerate", "zip"):
+            parts = [t for t in map(self.item_of, e.args[: 1 if name == "enumerate" else None]) if t is not None]
+            elems = (*((INT,) if name == "enumerate" else ()), *parts)
+            return TupleT(elems) if parts and len(parts) == (1 if name == "enumerate" else len(e.args)) else None
+        held = None if method is None or e.args else self.type_of(method[1].value)
+        if method is None or not isinstance(held, DictT):
+            return None
+        return {"items": TupleT((held.key, held.value)), "values": held.value}.get(method[1].attr)
+
+    def source_type(self, source: Source) -> Type | None:
+        value, looped, at = source
+        held = self.item_of(value) if looped else self.type_of(value)
+        if at is None:
+            return held
+        if isinstance(held, ListT) and not looped:
+            return held.elem
+        return held.elems[at] if isinstance(held, TupleT) and at < len(held.elems) else None
 
     def type_Name(self, e: ast.Name) -> Type | None:
         key = self.cx.bindings.key(e)
-        if key in self.loops:
-            return self.looped_type(key)
         param = self.params.get(e.id)
-        if param is not None:
+        if param is not None and key == e.id:
             return self.param_type(param)
         constant = self.cx.module.constants.get(e.id)
-        if constant is not None:
+        if constant is not None and key not in self.sources:
             return literal_type(self.cx, constant.value)
-        given = [s.value for s in self.assigns if named(s.targets[0], (e.id,))]
-        if given and e.id not in self.asked:
-            self.asked.add(e.id)
-            found = one_of([self.type_of(value) for value in given])
-            self.asked.discard(e.id)
-            return found
+        var = self.func.vars.get(key)
+        held = None if var is None else plain(var.type)
+        if held is not None or key in self.sources or key in self.declared:
+            return held or self.once(f"name {key}", lambda: self.local_type(key))
         init = self.cx.funcs.get(INIT)
         return init.vars[e.id].type if init is not None and e.id in init.vars else None
 
+    def local_type(self, key: str) -> Type | None:
+        if key in self.declared:
+            with suppress(CompileError):
+                return resolve(self.cx, self.declared[key])
+        sources = self.sources.get(key, [])
+        found = one_of([self.source_type(source) for source in sources])
+        if found is None and any(looped for _, looped, _ in sources):
+            return self.of(key)
+        return found or self.filled(key)
+
+    def filled(self, key: str) -> Type | None:
+        around = [(n, self.parents.get(n)) for n in self.uses(key)]
+        read = [p for n, p in around if isinstance(p, ast.Attribute) and p.attr == "append"]
+        added = [call.args[0] for p in read if isinstance(call := self.parents.get(p), ast.Call) and call.args]
+        if added:
+            item = only([self.type_of(value) for value in added])
+            return None if item is None else ListT(item)
+        stores = [(p, self.parents.get(p)) for n, p in around if isinstance(p, ast.Subscript) and p.value is n]
+        kept = [(p.slice, s.value) for p, s in stores if isinstance(s, ast.Assign) and p in s.targets]
+        return self.table_of([k for k, _ in kept], [value for _, value in kept])
+
+    def table_of(self, keys: Sequence[ast.expr], values: Sequence[ast.expr]) -> Type | None:
+        held = [only([self.type_of(part) for part in parts]) for parts in (keys, values)]
+        return None if held[0] is None or held[1] is None else DictT(held[0], held[1])
+
     def param_type(self, param: Param) -> Type | None:
-        if param.type != PENDING:
+        if not pending(param):
             return param.type
-        return self.of(param.name) if param.kind in (ParamKind.POSITIONAL, ParamKind.KEYWORD) else None
+        t = plain(guessed(self.cx, self.func, param))
+        if param.kind in (ParamKind.POSITIONAL, ParamKind.KEYWORD):
+            return t or self.of(param.name)
+        return None if t is None else ListT(t) if param.kind is ParamKind.PACKED else DictT(STR, t)
+
+    def distinct_result(self, held: NewT, name: str) -> Type | None:
+        func = self.cx.funcs.get(f"{held.label}{QUALIFIER}{name}")
+        return None if func is None else func.returned
 
     def type_Attribute(self, e: ast.Attribute) -> Type | None:
-        held = self.type_of(e.value)
+        held = present(self.type_of(e.value))
+        if isinstance(held, NewT):
+            return self.distinct_result(held, e.attr)
         owner = self.cx.classes.get(held.name) if isinstance(held, ClassT) else None
-        return None if owner is None else owner.fields.get(e.attr)
+        if held is None or owner is None:
+            return None
+        if e.attr in owner.fields:
+            return plain(owner.fields[e.attr]) or self.field_type(owner.name, e.attr)
+        method = method_named(self.cx, held, e.attr)
+        return self.result_of(method) if method is not None and method.decorator == "property" else None
+
+    def field_type(self, owner: str, name: str) -> Type | None:
+        init = self.cx.funcs.get(f"{owner}.__init__")
+        evidence = None if init is None else self.other(init)
+        return None if evidence is None else evidence.once(f"field {name}", lambda: evidence.stored_in(name))
+
+    def stored_in(self, name: str) -> Type | None:
+        stores = [n for n in walk(self.body) if isinstance(n, ast.Assign | ast.AnnAssign)]
+        kept = [s for s in stores if stored_field(assigned_target(s), receiver_of(self.func)) == name]
+        values = [value for value in map(assigned_value, kept) if value is not None]
+        return one_of([self.type_of(value) for value in values])
+
+    def result_of(self, func: Func) -> Type | None:
+        if func.generator:
+            return None
+        return plain(func.returned) or self.other(func).once("return", self.other(func).returned_type)
+
+    def returned_type(self) -> Type | None:
+        values = values_returned(self.body)
+        found = only([self.type_of(value) for value in values if not is_none(value)])
+        return OptT(found) if found is not None and any(map(is_none, values)) else found
 
     def type_List(self, e: ast.List) -> Type | None:
         item = one_of([self.type_of(part) for part in e.elts])
         return None if item is None else ListT(item)
 
+    def type_Dict(self, e: ast.Dict) -> Type | None:
+        keys = [key for key in e.keys if key is not None]
+        return self.table_of(keys, e.values) if len(keys) == len(e.values) else None
+
+    def type_ListComp(self, e: ast.ListComp) -> Type | None:
+        item = self.type_of(e.elt)
+        return None if item is None else ListT(item)
+
+    def type_SetComp(self, e: ast.SetComp) -> Type | None:
+        item = self.type_of(e.elt)
+        return None if item is None else SetT(item)
+
+    def type_DictComp(self, e: ast.DictComp) -> Type | None:
+        return self.table_of([e.key], [e.value])
+
+    def type_Await(self, e: ast.Await) -> Type | None:
+        held = self.type_of(e.value)
+        return held.result if isinstance(held, CoroT) else held
+
+    def type_NamedExpr(self, e: ast.NamedExpr) -> Type | None:
+        return self.type_of(e.value)
+
+    def type_UnaryOp(self, e: ast.UnaryOp) -> Type | None:
+        return BOOL if is_not(e) else self.type_of(e.operand)
+
     def type_BinOp(self, e: ast.BinOp) -> Type | None:
-        return one_of([self.type_of(e.left), self.type_of(e.right)])
+        left, right = self.type_of(e.left), self.type_of(e.right)
+        if isinstance(e.op, ast.Div):
+            return FLOAT if {left, right} & {INT, FLOAT} else left
+        if left == STR and isinstance(e.op, ast.Mod):
+            return STR
+        texts = [t for t in (left, right) if t in (STR, BYTES)]
+        if isinstance(e.op, ast.Mult) and texts:
+            return texts[0]
+        return FLOAT if {left, right} == {INT, FLOAT} else one_of([left, right])
 
     def type_IfExp(self, e: ast.IfExp) -> Type | None:
         return one_of([self.type_of(e.body), self.type_of(e.orelse)])
@@ -341,16 +577,32 @@ class Evidence:
     def type_Compare(self, e: ast.Compare) -> Type | None:
         return BOOL
 
-    def method_result(self, f: ast.Attribute) -> Type | None:
-        held = self.type_of(f.value)
-        if isinstance(held, ClassT):
-            method = self.cx.funcs.get(f"{held.name}.{f.attr}")
-            return None if method is None else NONE if method.generator else method.returned
-        if held not in (STR, BYTES) or f.attr not in SHARED_METHODS:
+    def method_result(self, e: ast.Call, f: ast.Attribute) -> Type | None:
+        held = present(self.type_of(f.value))
+        method = None if held is None else method_named(self.cx, held, f.attr)
+        if isinstance(held, NewT):
+            return self.distinct_result(held, f.attr)
+        if method is not None:
+            return self.result_of(method)
+        if f.attr in TEXT_RESULTS and f.attr not in self.methods:
+            return STR
+        if held is not None and held in FILES:
+            line = FILES[held]
+            return line if f.attr in ("read", "readline") else ListT(line) if f.attr == "readlines" else None
+        if isinstance(held, DictT):
+            return held.value if f.attr in BY_KEY and e.args else held if f.attr == "copy" else None
+        return self.text_result(held, f.attr) if held is not None and held in (STR, BYTES) else None
+
+    def text_result(self, held: Type, name: str) -> Type | None:
+        if name in ("encode", "decode", "hex"):
+            return BYTES if name == "encode" else STR
+        if name not in SHARED_METHODS:
             return None
-        if f.attr in LISTED or f.attr in COUNTED:
-            return ListT(held) if f.attr in LISTED else INT
-        return BOOL if f.attr.startswith("is") or f.attr.endswith("with") else held
+        if name in LISTED or name in COUNTED:
+            return ListT(held) if name in LISTED else INT
+        if name in ("partition", "rpartition"):
+            return TupleT((held, held, held))
+        return BOOL if name.startswith("is") or name.endswith("with") else held
 
     def type_Tuple(self, e: ast.Tuple) -> Type | None:
         parts = [t for t in map(self.type_of, e.elts) if t is not None]
@@ -358,22 +610,43 @@ class Evidence:
 
     def type_Call(self, e: ast.Call) -> Type | None:
         if isinstance(e.func, ast.Attribute):
-            return self.method_result(e.func) or self.checked(e)
+            return self.method_result(e, e.func) or self.checked(e)
         if not isinstance(e.func, ast.Name):
             return None
-        if e.func.id in self.cx.classes and e.func.id not in self.cx.generic_classes:
-            return ClassT(e.func.id)
-        known = self.cx.funcs.get(e.func.id)
-        if known is None:
-            return RESULTS.get(e.func.id) or self.checked(e)
-        return NONE if known.generator else known.returned
+        name = e.func.id
+        if name in self.cx.classes and name not in self.cx.generic_classes:
+            return ClassT(name)
+        if name in self.cx.new_types:
+            return new_type(self.cx, name)
+        known = self.cx.funcs.get(name)
+        if known is not None:
+            return self.result_of(known)
+        return RESULTS.get(name) or self.builtin_result(name, e) or self.checked(e)
+
+    def builtin_result(self, name: str, e: ast.Call) -> Type | None:
+        if name == "open":
+            given = [*e.args[1:2], *(kw.value for kw in e.keywords if kw.arg == "mode")]
+            mode = string_literal(given[0]) if given else "r"
+            return None if mode is None else ClassT("BinaryIO" if "b" in mode else "TextIO")
+        if name in ("list", "sorted", "set") and e.args:
+            item = self.item_of(e.args[0])
+            return None if item is None else SetT(item) if name == "set" else ListT(item)
+        return one_of([self.type_of(a) for a in e.args]) if name in ("min", "max") and len(e.args) > 1 else None
 
     def checked(self, e: ast.Call) -> Type | None:
-        if self.local & {n.id for n in walk(e) if isinstance(n, ast.Name)}:
+        inside = [*walk(e)]
+        if self.body is not self.func.node or any(isinstance(n, SCOPED) for n in inside):
             return None
-        with suppress(CompileError):
+        if self.local & {n.id for n in inside if isinstance(n, ast.Name)}:
+            return None
+        outer = self.cx.func
+        self.cx.func = outer or self.func
+        try:
             return self.cx.enter.expr(self.cx, self.cx.bindings.copied(e), None, Mode.READ)
-        return None
+        except CompileError:
+            return None
+        finally:
+            self.cx.func = outer
 
     def type_Subscript(self, e: ast.Subscript) -> Type | None:
         held = self.type_of(e.value)
@@ -382,10 +655,10 @@ class Evidence:
         return held.elem if isinstance(held, ListT) else held.value if isinstance(held, DictT) else None
 
 
-def type_from_operations(cx: FnCtxt, func: Func, param: Param) -> Type | None:
-    t = Evidence(cx, func).of(param.name)
-    if param.kind is ParamKind.PACKED:
-        return t.elem if isinstance(t, ListT) else None
-    if param.kind is ParamKind.KWARGS:
-        return t.value if isinstance(t, DictT) else None
-    return t
+def type_from_operations(evidence: Evidence, param: Param) -> Type | None:
+    evidence.start()
+    t = evidence.of(param.name)
+    if param.kind in (ParamKind.POSITIONAL, ParamKind.KEYWORD):
+        return t
+    given = [pair for call in evidence.calls for pair in evidence.handed_on(call, param.name)]
+    return (None if t is None else each_value(param.kind, t)) or one_of([*given])

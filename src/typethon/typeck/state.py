@@ -151,6 +151,7 @@ class FnCtxt:
     bare_returns: dict[str, ast.Return] = field(default_factory=dict)
     empty_returns: dict[str, ast.expr] = field(default_factory=dict)
     passed_types: dict[Span, list[Type]] = field(default_factory=dict)
+    guessed: dict[Span, Type] = field(default_factory=dict)
     bare_given: dict[Span, list[Type | Span | None]] = field(default_factory=dict)
     widened: dict[ast.expr, Type] = field(default_factory=dict)
     tables: dict[str, list[Type]] = field(default_factory=dict)
