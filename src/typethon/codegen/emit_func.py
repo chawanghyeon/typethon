@@ -210,6 +210,9 @@ def print_call(t: Type, v: str) -> str:
     return str_item(t, "&" + v if is_copy(t) else v)
 
 
+WORDS_AFTER = r"\000" * 16
+
+
 class Literals:
     def __init__(self, renames: Mapping[str, str] | None = None) -> None:
         self.renames = dict(renames or {})
@@ -230,7 +233,7 @@ class Literals:
 
     def definition(self) -> str:
         pool = " ".join(c_string(text)[0] for text in self.offsets if text)
-        return f"static const char tt_literals[] = {pool};"
+        return f'static const char tt_literals[] = {pool} "{WORDS_AFTER}";'
 
 
 class FuncEmitter:

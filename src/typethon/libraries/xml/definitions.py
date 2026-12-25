@@ -44,6 +44,7 @@ from typethon.libraries.xml.parts.definitions import (
 PYTHON: Final = 311
 BLANKS: Final = ""
 EMPTY_TAGS: Final = "br"
+TAGS_ONLY: Final = 0
 RAW_TAGS: Final = "script style"
 PLAIN: Final = 0
 COMMENT: Final = 1
@@ -229,6 +230,8 @@ def has_names(namespaces: dict[str, str] | None) -> bool:
 
 
 def gather_text(element: Element, out: inout[list[str]]) -> None:
+    if TAGS_ONLY == 1 and element.kind != PLAIN:
+        return
     if element.text is not None and element.text != "":
         out.append(element.text)
     for child in element.held:

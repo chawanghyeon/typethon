@@ -9,7 +9,14 @@ SHARED = "xml/definitions.py"
 SAX = "xml.sax.saxutils"
 ELEMENT, TREE = internal_name(MODULE, "Element"), internal_name(MODULE, "ElementTree")
 ESCAPES = ("escape", "quoteattr", "unescape")
+
+
+def leaves_out_comments() -> bool:
+    return not list(ET.Comment("x").itertext())
+
+
 HOST = {
+    "TAGS_ONLY": int(leaves_out_comments()),
     "BLANKS": vars(ET).get("_XML_WHITESPACE", ""),
     "EMPTY_TAGS": " ".join(sorted(vars(ET)["HTML_EMPTY"])),
     "RAW_TAGS": " ".join(sorted(vars(ET).get("_CDATA_CONTENT_ELEMENTS", ("script", "style")))),

@@ -3,7 +3,7 @@ from __future__ import annotations
 import copy
 import os
 from collections.abc import Callable, Iterator
-from typing import Self
+from typing import Final, Self
 
 from typethon import borrow, inout, own
 from typethon.libraries.io.definitions import BinaryIO, BytesIO
@@ -59,6 +59,8 @@ from typethon.libraries.tarfile.parts.definitions import (
     zipped_bytes,
 )
 
+NAMES_FILE: Final = 0
+
 
 class Plan:
     def __init__(self, info: TarInfo) -> None:
@@ -103,6 +105,8 @@ def entered(base: str, name: str, links: inout[dict[str, str]]) -> str:
 def walked(base: str, rest: str, links: inout[dict[str, str]]) -> str:
     at = "/" if rest.startswith("/") else base
     for name in rest.split("/"):
+        if NAMES_FILE == 1 and ttw__native_fs_kind(at, False) not in (0, 2):
+            os.listdir(at)
         if name == "..":
             at = os.path.dirname(at)
         elif name != "" and name != ".":
