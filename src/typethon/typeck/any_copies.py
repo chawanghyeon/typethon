@@ -12,6 +12,7 @@ from typethon.syntax.walk import own_nodes, walk
 from typethon.typeck.any_paths import Path, steps_of
 from typethon.typeck.assignments import binding
 from typethon.typeck.copying import copy_fix
+from typethon.typeck.renames import in_its_place
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import named_variable
 
@@ -170,7 +171,7 @@ def reject_stale_parts(cx: FnCtxt, nodes: list[ast.AST]) -> None:
             continue
         own = next((place for place in changes if steps_of(place)[0] == target.id), None)
         if own is not None and cx.types.get(target) == JSONV:
-            raise changed_part(own, target, source, looped)
+            raise changed_part(cx, own, target, source, looped)
         if any(goes_stale(place, source, target, n, nodes) for place in changes):
             raise changed_copy(target, source)
 
@@ -217,7 +218,7 @@ def holds(outer: ast.AST, inner: ast.AST) -> bool:
     return any(n is inner for n in walk(outer))
 
 
-def changed_part(place: ast.expr, target: ast.Name, source: ast.expr, looped: bool) -> CompileError:
+def changed_part(cx: FnCtxt, place: ast.expr, target: ast.Name, source: ast.expr, looped: bool) -> CompileError:
     name, text = source_text(target), source_text(source)
     advice = (
         f"loop over the positions, `for i in range(len({text})):`, and change `{text}[i]`"
@@ -229,5 +230,5 @@ def changed_part(place: ast.expr, target: ast.Name, source: ast.expr, looped: bo
         place,
         Code.SHARED_REFERENCE,
         f"`{name}` is a copy of {held}, which CPython shares, so this change would not reach it",
-        help_only(advice),
+        (None if looped else in_its_place(cx, target)) or help_only(advice),
     )

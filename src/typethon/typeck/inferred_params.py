@@ -25,6 +25,7 @@ from typethon.middle.types import (
     JSONV,
     NONE,
     PRIMS,
+    STR,
     BoxFnT,
     ClosureT,
     CoroT,
@@ -247,7 +248,10 @@ def held_types(cx: FnCtxt, passed: list[Type]) -> list[Type]:
 
 def joined_types(cx: FnCtxt, passed: list[Type], stored: bool = False) -> list[Type]:
     held = held_types(cx, passed)
-    together = (holder(cx, held) or (table_holder(cx, held) if stored else None)) if len(held) > 1 else None
+    together = holder(cx, held) if len(held) > 1 else None
+    if len(held) > 1 and together is None:
+        table = table_holder(cx, held)
+        together = table if stored or table in (DictT(STR, JSONV), ListT(JSONV)) else None
     return held if together is None else [together]
 
 

@@ -129,7 +129,8 @@ def reduced_item(node: ast.AST, name: str, t: Type) -> None:
     if name in ("min", "max"):
         if not extreme_item(t):
             text = f"`{name}` without `key=` takes items that are {CANNOT_CHANGE}; got {show(t)}"
-            raise error_at(node, Code.INVALID_ARGUMENT_TYPE, text, help_only(PICKED))
+            fix = converted_help(node, "item") if t == JSONV else help_only(PICKED)
+            raise error_at(node, Code.INVALID_ARGUMENT_TYPE, text, fix)
         return
     allowed = REDUCIBLE[name]
     if t not in allowed and not (library_number(t) and name == "sum"):

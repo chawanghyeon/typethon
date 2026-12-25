@@ -24,7 +24,7 @@ error[shared-reference]: `held` is a copy of `node['c']`, which CPython shares, 
    |
 22 |     held["d"] = 2
    |     ^^^^
-   = help: change it where it is stored, as `node['c'][...]`
+   = help: write `node["c"]` in place of `held` (unsafe fix)
 
 error[shared-reference]: `item` is a copy of an item of `node['rows']`, which CPython shares, so this change would not reach it
   --> any_unsupported_changes.py:28:9

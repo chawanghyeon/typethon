@@ -1,0 +1,22 @@
+error[shared-reference]: `rules` is a copy of `node['p']['rules']`, which CPython shares, so this change would not reach it
+  --> any_part_changed_by_name.py:13:9
+   |
+13 |         rules.insert(at, rule)
+   |         ^^^^^
+   = help: write `node["p"]["rules"]` in place of `rules` (unsafe fix)
+
+error[shared-reference]: `tags` is a copy of `node['tags']`, which CPython shares, so this change would not reach it
+  --> any_part_changed_by_name.py:22:9
+   |
+22 |         tags.append("x")
+   |         ^^^^
+   = help: change it where it is stored, as `node['tags'][...]`
+
+error[readonly-parameter]: cannot change read-only parameter `rows`
+  --> any_part_changed_by_name.py:28:5
+   |
+28 |     first = rows[0]
+   |     ^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+3 errors

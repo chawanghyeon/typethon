@@ -1,7 +1,8 @@
-error[move-out-of-borrow]: cannot move out of a field or a list element (in `pairwise` called with list[list[int]])
+error[move-out-of-borrow]: an object that a list still holds has one owner, so this call cannot hand it out (in `pairwise` called with list[list[int]])
  --> library_error_is_reported_at_the_call.py:5:16
   |
 5 |     print(list(pairwise([[1], [2, 3]])))
   |                ^^^^^^^^^^^^^^^^^^^^^^^
+  = help: loop over the list itself, and do in the loop what this call does
 
 1 error

@@ -19,9 +19,8 @@ def shown_later(node: inout[Any]) -> None:
     print(part)
 
 
-def changed_apart(node: Any) -> None:
-    held = node["c"]
-    held["d"] = 2
+def changed_apart(node: inout[Any]) -> None:
+    node["c"]["d"] = 2
     print(node)
 
 

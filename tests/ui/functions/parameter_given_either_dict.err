@@ -1,0 +1,15 @@
+error[missing-annotation]: parameter `data` needs a type annotation
+ --> parameter_given_either_dict.py:5:10
+  |
+5 | def emit(data) -> None:
+  |          ^^^^
+  = help: write the type its calls pass: `: dict[str, Any]` (safe fix)
+
+error[missing-annotation]: parameter `data` needs a type annotation
+ --> parameter_given_either_dict.py:9:11
+  |
+9 | def shown(data) -> str:
+  |           ^^^^
+  = help: write the type its calls pass: `: int | str` (safe fix)
+
+2 errors

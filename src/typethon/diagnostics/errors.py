@@ -386,7 +386,9 @@ class Diagnostics:
         if d.span.line >= 0:
             return Diagnostic(d.code, message, d.span, notes, fix)
         if notes:
-            return Diagnostic(d.code, f"{message} ({notes[-1].message})", notes[-1].span, notes[:-1])
+            held = d.code is Code.MOVE_OUT_OF_BORROW
+            message, fix = (HELD_ITEM, help_only(LOOP_INSTEAD)) if held else (message, None)
+            return Diagnostic(d.code, f"{message} ({notes[-1].message})", notes[-1].span, notes[:-1], fix)
         return Diagnostic(d.code, message, self.library_at)
 
     def show(self, text: str) -> str:
@@ -397,6 +399,8 @@ class Diagnostics:
         return re.sub(rf"(?<!\w)({pattern})(?!\w)", lambda m: self.shown[m.group(1)], text)
 
 
+HELD_ITEM = "an object that a list still holds has one owner, so this call cannot hand it out"
+LOOP_INSTEAD = "loop over the list itself, and do in the loop what this call does"
 MADE_NAME = re.compile(r"\$[a-z]*\$?[0-9]+")
 
 

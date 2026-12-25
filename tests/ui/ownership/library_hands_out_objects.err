@@ -1,0 +1,22 @@
+error[move-out-of-borrow]: an object that a list still holds has one owner, so this call cannot hand it out (in `groupby` called with list[Car], Callable[[Car], int])
+  --> library_hands_out_objects.py:13:20
+   |
+13 |     for n, held in itertools.groupby(cars, key=lambda c: c.n):
+   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: loop over the list itself, and do in the loop what this call does
+
+error[move-out-of-borrow]: an object that a list still holds has one owner, so this call cannot hand it out (in `chain` called with list[Car], list[Car])
+  --> library_hands_out_objects.py:15:14
+   |
+15 |     for c in itertools.chain(cars, cars):
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: loop over the list itself, and do in the loop what this call does
+
+error[move-out-of-borrow]: an object that a list still holds has one owner, so this call cannot hand it out (in `islice` called with list[Car], int | None)
+  --> library_hands_out_objects.py:17:14
+   |
+17 |     for c in itertools.islice(cars, 2):
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: loop over the list itself, and do in the loop what this call does
+
+3 errors

@@ -1,0 +1,42 @@
+from typethon import inout, own
+import json
+from typing import Any
+
+
+def add(node: inout[dict[str, Any]], rule: own[dict[str, Any]]) -> int:
+    at = None
+    for i, held in enumerate(node["p"]["rules"]):
+        if held.get("k") == "last":
+            at = i
+            break
+    if at is not None:
+        node["p"]["rules"].insert(at, rule)
+    else:
+        node["p"]["rules"].append(rule)
+    return len(node["p"]["rules"])
+
+
+def moved(nodes: Any) -> None:
+    for node in nodes:
+        tags = node["tags"]
+        tags.append("x")
+        node = {"tags": []}
+        print(tags, node)
+
+
+def shifted(rows: inout[list[Any]]) -> None:
+    first = rows[0]
+    rows.insert(0, {"n": 0})
+    first["n"] = 5
+
+
+def main() -> None:
+    shifted([{"n": 1}])
+    node: dict[str, Any] = json.loads('{"p": {"rules": [{"k": "a"}, {"k": "last"}]}}')
+    print(add(node, {"k": "b"}), node)
+    print(add(node, {"k": "c"}), node)
+    moved([{"tags": ["a"]}])
+
+
+if __name__ == "__main__":
+    main()

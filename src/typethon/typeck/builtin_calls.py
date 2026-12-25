@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at
+from typethon.diagnostics.errors import Fix, error_at
 from typethon.lowering.file_lowering import PRINT_KEYWORDS, PRINT_SHAPE
 from typethon.middle.conversions import PAIRED, conversion, shown
 from typethon.middle.program import DerivedFn, Intrinsic, Rewrite
@@ -12,6 +12,7 @@ from typethon.middle.types import (
     EXCEPTION,
     FLOAT,
     INT,
+    JSONV,
     NONE,
     NUMBER,
     STR,
@@ -41,6 +42,7 @@ from typethon.typeck.narrowing import held_members
 from typethon.typeck.none_asserts import held_help
 from typethon.typeck.shown import args_shown, require_shown
 from typethon.typeck.state import FnCtxt
+from typethon.typeck.typed_reads import typed_first
 
 SIZED_BUILTINS = {"len": (Intrinsic.LEN, INT), "bool": (Intrinsic.NONEMPTY, BOOL)}
 PRINT_DEFAULTS = {"sep": " ", "end": "\n"}
@@ -93,6 +95,13 @@ def sized_object(cx: FnCtxt, e: ast.Call, name: str, t: ClassT | DynT) -> Type |
     return None
 
 
+def typed_side(cx: FnCtxt, e: ast.Call, left: Type, right: Type) -> Fix | None:
+    if (left == JSONV) is (right == JSONV):
+        return None
+    side, other = (e.args[0], right) if left == JSONV else (e.args[1], left)
+    return typed_first(cx, side, STR if other == STR else None)
+
+
 def typed_builtin(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     if name == "print":
         return print_arguments(cx, e)
@@ -104,7 +113,8 @@ def typed_builtin(cx: FnCtxt, e: ast.Call, name: str) -> Type:
             return made
         found = conversion(intrinsic, left, right)
         if found is None:
-            raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"`{name}` does not take {show(left)} and {show(right)}")
+            text = f"`{name}` does not take {show(left)} and {show(right)}"
+            raise error_at(e, Code.INVALID_ARGUMENT_TYPE, text, typed_side(cx, e, left, right))
         return found.result
     view = dict_view(cx, e.args[0]) if name == "len" and e.args else None
     e.args = e.args if view is None else [view[1].value]

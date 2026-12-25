@@ -3,7 +3,7 @@ from dataclasses import replace
 
 from typethon.diagnostics.errors import Applicability, Fix, help_only, replaced, span_of, top_of, written_after
 from typethon.middle.contracts import type_fix
-from typethon.middle.types import ClassT, DictT, ListT, SetT, TupleT, Type, VarTupleT, members_of, present, show
+from typethon.middle.types import JSONV, ClassT, DictT, ListT, SetT, TupleT, Type, VarTupleT, members_of, present, show
 from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import empty_table
 from typethon.syntax.rebinding import function_path, start
@@ -52,11 +52,13 @@ def written_display(function: ast.AST, name: str) -> ast.Name | None:
 
 def declared_as(cx: FnCtxt, e: ast.expr, got: Type, wanted: Type) -> Fix | None:
     slot = present(wanted)
-    alike = [m for m in ([] if slot is None else members_of(slot)) if type(m) is type(got)]
-    if not isinstance(e, ast.Name) or not isinstance(got, ListT | DictT | SetT) or not alike:
+    kinds = (ListT, DictT) if got == JSONV else (type(got),) if isinstance(got, ListT | DictT | SetT) else ()
+    alike = [m for m in ([] if slot is None else members_of(slot)) if type(m) in kinds]
+    if not isinstance(e, ast.Name) or len(alike) != 1:
         return None
     path = function_path(ast.parse(cx.errors.text_at(e)), start(e))
-    target = written_display(path[0].parent, e.id) if path else None
+    given = assigned_once if got == JSONV else written_display
+    target = given(path[0].parent, e.id) if path else None
     if target is None:
         return None
     edit = written_after(target, f": {cx.errors.show(show(alike[0]))}")

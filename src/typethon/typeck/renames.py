@@ -20,7 +20,7 @@ from typethon.middle.contracts import contract_fix
 from typethon.middle.types import Mode, NewT, OpaqueT, Type, class_name, copy_call, present, show
 from typethon.syntax.astutil import source_text
 from typethon.syntax.expressions import is_none
-from typethon.syntax.method_names import method_calls_written
+from typethon.syntax.method_names import method_calls_written, part_written
 from typethon.syntax.rebinding import changed_or_kept, filled_when_none, rebound, restarted
 from typethon.syntax.scope_renames import definition_renamed, reached_by_name, renamed_everywhere
 from typethon.typeck.annotations import mismatch
@@ -77,17 +77,31 @@ def reached_elsewhere(cx: FnCtxt, text: str, called: str, name: str) -> bool:
     return any(reached_by_name(top.text, called, name) for top in cx.errors.tops.values() if top.text != text)
 
 
+def written_without(file: int | None, parts: list[tuple[ast.AST, str]], dropped: ast.stmt | None) -> tuple[Edit, ...]:
+    if dropped is None:
+        return written_at(file, parts)
+    lines = deleted_lines(dropped)
+    return (*written_at(file, parts), replace(lines, span=replace(lines.span, file=file)))
+
+
 def called_in_place(cx: FnCtxt, e: ast.Attribute) -> Fix | None:
     text = cx.errors.text_at(e)
     found = method_calls_written(text, (span_of(e).line, span_of(e).col)) if text else None
     if found is None:
         return None
     called, parts, dropped = found
-    edits = written_at(span_of(e).file, parts)
-    if dropped is not None:
-        lines = deleted_lines(dropped)
-        edits = (*edits, replace(lines, span=replace(lines.span, file=span_of(e).file)))
+    edits = written_without(span_of(e).file, parts, dropped)
     return Fix(f"write `{called}(...)` at each call", Applicability.UNSAFE, edits)
+
+
+def in_its_place(cx: FnCtxt, target: ast.Name) -> Fix | None:
+    text, at = cx.errors.text_at(target), span_of(target)
+    found = part_written(text, (at.line, at.col)) if text else None
+    if found is None:
+        return None
+    path, parts, dropped = found
+    edits = written_without(at.file, parts, dropped)
+    return Fix(f"write `{path}` in place of `{target.id}`", Applicability.UNSAFE, edits)
 
 
 def free_of_taken(cx: FnCtxt, node: ast.AST, name: str) -> Fix | None:

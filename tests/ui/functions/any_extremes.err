@@ -1,0 +1,15 @@
+error[invalid-argument-type]: `max` without `key=` takes items that are int, float, bool, str, bytes, a number, id, date or time of the standard library, or a tuple of them; got Any
+ --> any_extremes.py:5:15
+  |
+5 |     top = max(n.get("position", [0, 0])[0] for n in nodes)
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: say what each item is, as `int(n.get('position', [0, 0])[0])`, which checks the value
+
+error[invalid-argument-type]: `max` does not take int and Any
+ --> any_extremes.py:6:11
+  |
+6 |     low = max(0, nodes[0]["n"])
+  |           ^^^^^^^^^^^^^^^^^^^^^
+  = help: put it in a typed variable first, as `n: int = nodes[0]['n']`, which checks the value
+
+2 errors
