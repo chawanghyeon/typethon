@@ -12,11 +12,7 @@ def width(size: tuple[int, int]) -> int:
 
 
 def reached(name: str) -> bool:
-    try:
-        socket.gethostbyname(name)
-    except socket.error:
-        return False
-    return True
+    return len(socket.getaddrinfo(name, 80)) > 0
 
 
 def main() -> None:

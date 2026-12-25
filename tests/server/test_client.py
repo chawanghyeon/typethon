@@ -140,6 +140,8 @@ class Handler(BaseHTTPRequestHandler):
             "/loop": lambda: self.reply(302, b"", {"Location": "/loop"}),
             "/conn": lambda: self.reply(200, str(self.number).encode()),
             "/missing": lambda: self.reply(404, b"nope"),
+            "/robots.txt": lambda: self.reply(200, b"User-agent: *\nDisallow: /private\nDisallow: /caf\xc3\xa9\n"),
+            "/forbidden": lambda: self.reply(403, b"no"),
             "/slow": self.slow,
             "/json": lambda: self.reply(200, b'{"a": 1, "b": [1, 2]}', {"Content-Type": "application/json"}),
             **self.safety(),
@@ -419,6 +421,39 @@ except ValueError as e:
     print(e)
 """,
     "import json\nimport urllib.error\nimport urllib.request",
+)
+
+ROBOTS = sync(
+    """
+rules = urllib.robotparser.RobotFileParser(URL + "/robots.txt")
+rules.read()
+print(rules, float(rules.mtime()) > 0.0)
+print([rules.can_fetch("bot", URL + path) for path in ["/", "/private/a", "/caf%c3%a9"]])
+for path in ["/missing", "/forbidden"]:
+    rules = urllib.robotparser.RobotFileParser(URL + path)
+    rules.read()
+    print(rules.can_fetch("bot", URL + "/private"), rules.allow_all, rules.disallow_all)
+unreached = urllib.robotparser.RobotFileParser(CLOSED)
+try:
+    unreached.read()
+except OSError:
+    print("closed")
+""",
+    "import urllib.robotparser",
+)
+PATIENT = sync(
+    """
+socket.setdefaulttimeout(0.3)
+try:
+    print(urllib.request.urlopen(URL + "/slow").read())
+except OSError:
+    print("late")
+print(urllib.request.urlopen(URL + "/slow", timeout=None).read())
+print(urllib.request.urlopen(URL + "/slow", timeout=20).read())
+socket.setdefaulttimeout(None)
+print(urllib.request.urlopen(URL + "/slow").read())
+""",
+    "import socket\nimport urllib.request",
 )
 
 
@@ -724,6 +759,13 @@ def test_an_async_client_does_what_the_library_does(ports: list[str], tmp_path: 
 
 def test_urlopen_prints_what_cpython_prints(ports: list[str], tmp_path: Path) -> None:
     same_as_cpython(together({"opened": URLLIB}), [*ports, "opened"], tmp_path)
+
+
+@pytest.mark.parametrize("case", [ROBOTS, PATIENT], ids=["robots", "patient"])
+def test_what_opens_urls_for_a_program_prints_what_cpython_prints(
+    case: tuple[str, str], ports: list[str], tmp_path: Path
+) -> None:
+    same_as_cpython(together({"opened": case}), [*ports, "opened"], tmp_path)
 
 
 def test_the_clients_of_a_program_print_what_the_libraries_print(ports: list[str], tmp_path: Path) -> None:

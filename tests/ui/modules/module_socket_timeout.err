@@ -1,0 +1,15 @@
+error[unsupported-syntax]: an extension module does not share the default timeout of the Python program that imports it
+ --> module_socket_timeout.py:5:5
+  |
+5 |     socket.setdefaulttimeout(seconds)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: give each connection its own, as `smtplib.SMTP(host, timeout=10)`
+
+error[unsupported-syntax]: an extension module does not share the default timeout of the Python program that imports it
+ --> module_socket_timeout.py:9:12
+  |
+9 |     return socket.getdefaulttimeout()
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: give each connection its own, as `smtplib.SMTP(host, timeout=10)`
+
+2 errors

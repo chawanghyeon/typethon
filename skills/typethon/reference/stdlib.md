@@ -129,6 +129,10 @@ if __name__ == "__main__":
   `email.message.Message`. Read a part with `msg.get_payload(0)`. A date in a header is `format_datetime(d)`.
 - `smtplib`: `SMTP` and `SMTP_SSL`, in a `with`. Check the server with `starttls(context=ssl.create_default_context())`;
   `ssl` has that context and its `check_hostname` and `verify_mode` only.
+- `socket` has names and addresses: `gethostbyaddr`, `gethostbyname_ex`, `getfqdn` and the errors `herror`, `gaierror` and
+  `timeout`. `setdefaulttimeout` holds for `urlopen`, `smtplib` and `http.server`, not for `requests` or `httpx`. No
+  `getaddrinfo` and no `socket.socket`.
+- `urllib.robotparser`: `RobotFileParser` with `read`, `parse`, `can_fetch`, `crawl_delay`, `request_rate` and `site_maps`.
 - `zipfile`: open an archive in a `with`, and add members with `write` or `writestr`.
 - `xml.etree.ElementTree`: `for item in root.findall("item")` may change `item`. After `part = root.find("part")` write
   `assert part is not None`. An element has one parent: `other.append(copy.deepcopy(item))`. No `iterparse` or `QName`.

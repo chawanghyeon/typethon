@@ -92,6 +92,7 @@ PROGRAM_ONLY = (
     "random_reads_once",
     "recursive_reader_of_lender",
     "replace_once",
+    "robotparser_",
     "temporary_ends_before_store",
     "typed_dict_update_once",
     "branch_borrow_or_own",
@@ -122,9 +123,11 @@ PROGRAM_ONLY = (
     "returned_view",
     "serializer_beside_hash",
     "shutil_system",
+    "socket_timeouts",
     "sqlite_",
     "sqlmodel_",
     "standard_input_",
+    "stdout_encoding",
     "stdout_reconfigured",
 )
 CALLABLE = [p for p in PROGRAMS if "asyncio.run(" not in p.read_text() and not p.stem.startswith(PROGRAM_ONLY)]

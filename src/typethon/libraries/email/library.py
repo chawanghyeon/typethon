@@ -5,7 +5,7 @@ from importlib.resources import files
 from inspect import getsource
 
 from typethon.libraries.datetime.type import DATETIME
-from typethon.libraries.email.forms import MAKERS, NO_DATE, UTILS, EmailForms, whole_imports
+from typethon.libraries.email.forms import MAKERS, NO_DATE, UTILS, EmailForms
 from typethon.libraries.socket.library import LIBRARY as SOCKET
 from typethon.middle.library import (
     DEFINITIONS_FILE,
@@ -21,8 +21,10 @@ from typethon.middle.library import (
     internal_name,
 )
 from typethon.middle.types import BYTES, INT, Mode, Type
+from typethon.syntax.import_forms import whole_imports
 
 HOME = "email.message"
+PACKAGES = ("email", "email.mime")
 SHARED = f"email/{DEFINITIONS_FILE}"
 FOLDERS = ("email/coding", "email/addresses", "email/folding", "email/bodies", "email")
 ENCODERS, ERRORS = "email.encoders", "email.errors"
@@ -151,7 +153,7 @@ def library_of(module: str) -> Library:
         imported_from={name: home for name, home in HOMES.items() if home != module},
         refused={name: refusal for name, refusal in REFUSED.items() if name.rpartition(".")[0] == module},
         forms=EmailForms,
-        stages=(Stage(Phase.WRITTEN, lambda tree, given: whole_imports(tree, frozenset(MODULES))),) if first else (),
+        stages=(Stage(Phase.WRITTEN, lambda tree, given: whole_imports(tree, PACKAGES, MODULES)),) if first else (),
     )
 
 

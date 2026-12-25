@@ -11,6 +11,7 @@ from typethon.libraries.socket.definitions import gaierror, getfqdn, gethostbyna
 from typethon.libraries.ssl.definitions import CERT_NONE, SSLCertVerificationError, SSLContext, SSLError
 
 LOWER_COMMANDS: int = 0
+OMITTED: Final = -1e308
 SMTP_PORT: Final = 25
 SMTP_SSL_PORT: Final = 465
 LONGEST_LINE: Final = 8192
@@ -243,7 +244,8 @@ class SMTP:
         self.tell("connect: to", f"{(host, port)!r} None")
         self.close()
         self.host = host
-        number = ttw__native_smtp_connect(host, port, self.timeout)
+        limit = ttw__native_fs_sock_timeout() if self.timeout == OMITTED else self.timeout
+        number = ttw__native_smtp_connect(host, port, limit)
         if number == 0:
             raise gaierror(ttw__native_fs_sock_failure())
         self.number = number
@@ -588,7 +590,7 @@ def greeted(made: own[SMTP], host: str, port: int) -> SMTP:
 
 
 def new_smtp(
-    host: str = "", port: int = 0, local_hostname: str | None = None, timeout: int | float | None = None
+    host: str = "", port: int = 0, local_hostname: str | None = None, timeout: int | float | None = OMITTED
 ) -> SMTP:
     return greeted(SMTP(local_hostname, timeout, SMTP_PORT), host, port)
 
@@ -598,7 +600,7 @@ def new_smtp_ssl(
     port: int = 0,
     local_hostname: str | None = None,
     *,
-    timeout: int | float | None = None,
+    timeout: int | float | None = OMITTED,
     context: SSLContext | None = None,
 ) -> SMTP:
     made = SMTP(local_hostname, timeout, SMTP_SSL_PORT)

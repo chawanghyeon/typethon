@@ -3,7 +3,7 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.encoding_names import names_utf8
-from typethon.middle.library import Lowering, member_call
+from typethon.middle.library import Expansion, Lowering, member_call
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import calls_builtin, keyword_items, sole_argument
 from typethon.syntax.expressions import bool_literal, impure, is_none, string_literal
@@ -37,6 +37,7 @@ TAKES = {
 READS = {**TAKES, "errors": 'only `"strict"`', "newline": "only `None`"}
 OWNED = "a stream of an extension module belongs to the Python that imports the module"
 OWNED_HELP = "call `reconfigure` in that Python code, and leave it out here"
+ENCODING_HELP = 'read it in that Python code and pass it in, or write `"utf-8"`'
 READ_HELP = "read `sys.stdin.buffer` and decode the bytes, as `sys.stdin.buffer.read().decode(...)`"
 WRITE_HELP = "write the bytes yourself, as `sys.stdout.buffer.write(text.encode(...))`"
 FLAG_HELP = {
@@ -73,11 +74,29 @@ def checked_options(call: ast.Call, stream: str) -> dict[str, ast.expr]:
 
 
 class StreamTests(Transformer):
+    def __init__(self, given: Expansion) -> None:
+        self.given = given
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+        self.generic_visit(node)
+        reads = node.attr == "encoding" and isinstance(node.ctx, ast.Load)
+        if not reads or member_path(node.value) not in STREAMS:
+            return node
+        if self.given.executable:
+            return placed(ast.Constant("utf-8"), node)
+        self.given.errors.unsupported(node, OWNED, ENCODING_HELP)
+        return node
+
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
         if not calls_builtin(node, "hasattr") or len(node.args) != 2 or string_literal(node.args[1]) != RECONFIGURE:
             return node
         return placed(ast.Constant(True), node) if member_path(node.args[0]) in STREAMS else node
+
+
+def answer_streams(tree: ast.Module, given: Expansion) -> None:
+    StreamTests(given).visit(tree)
+    given.errors.settle(tree)
 
 
 class Arguments(Transformer):

@@ -23,6 +23,10 @@ extern char **environ;
 #define TT_FS_LINK_MODES 0
 #endif
 
+#ifndef _CS_GNU_LIBC_VERSION
+#define _CS_GNU_LIBC_VERSION (-1)
+#endif
+
 static const char *const tt_fs_nul = "embedded null byte";
 
 static char *tt_fs_cstr(tt_str *s, int line) {
@@ -865,4 +869,11 @@ static int64_t tt_fs_local_part(int64_t secs, int64_t which, int line) {
     int64_t day[] = {(int64_t)held.tm_year + 1900, held.tm_mon + 1, held.tm_mday};
     int64_t clock[] = {held.tm_hour, held.tm_min, held.tm_sec};
     return which < 3 ? day[which] : clock[which - 3];
+}
+
+static tt_str tt_fs_libc(int line) {
+    (void)line;
+    char said[64];
+    size_t length = confstr(_CS_GNU_LIBC_VERSION, said, sizeof said);
+    return length > 0 && length <= sizeof said ? tt_cstr_str(said) : tt_no_str();
 }

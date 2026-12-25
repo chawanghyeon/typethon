@@ -49,11 +49,7 @@ static int tt_smtp_dial(struct addrinfo *to, double seconds, int *failed, int li
 static void tt_smtp_settle(int fd, double seconds) {
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) & ~O_NONBLOCK);
     signal(SIGPIPE, SIG_IGN);
-    if (seconds < 0) return;
-    time_t whole = (time_t)seconds;
-    struct timeval limit = {whole, (suseconds_t)((seconds - (double)whole) * 1e6)};
-    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof limit);
-    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof limit);
+    if (seconds >= 0) tt_sock_wait(fd, seconds);
 }
 
 static int64_t tt_smtp_connect(tt_str *host, int64_t port, double seconds, int line) {

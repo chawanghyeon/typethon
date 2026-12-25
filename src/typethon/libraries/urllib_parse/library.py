@@ -2,11 +2,13 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
-from typethon.middle.library import Library, defined_in
+from typethon.middle.library import Library, Phase, Stage, defined_in
 from typethon.syntax.calls import keyword_values
 from typethon.syntax.expressions import is_false, string_literal
+from typethon.syntax.import_forms import whole_imports
 
 MODULE = "urllib.parse"
+MODULES = (MODULE, "urllib.robotparser")
 HANDLERS = ("strict", "ignore", "replace")
 WITH_BYTES = "work with the bytes of `unquote_to_bytes(text)` to keep the ones that are no text"
 
@@ -34,4 +36,5 @@ LIBRARY = Library(
         "unquote": (("unquote__decoded", decoding_given),),
         "unquote_plus": (("unquote_plus__decoded", decoding_given),),
     },
+    stages=(Stage(Phase.WRITTEN, lambda tree, given: whole_imports(tree, ("urllib",), MODULES)),),
 )

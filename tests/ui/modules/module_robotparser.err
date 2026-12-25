@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `urllib.robotparser` is not available in an extension module, because its `read` sends a request
+ --> module_robotparser.py:1:1
+  |
+1 | from urllib.robotparser import RobotFileParser
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: ask `can_fetch` in the Python code that imports the module, and pass the answer to it
+
+1 error

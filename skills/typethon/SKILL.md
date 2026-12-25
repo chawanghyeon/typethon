@@ -185,7 +185,7 @@ Use `.copy()` for a list, dict or set of numbers and texts, and `copy.deepcopy(x
 |---|---|
 | `eval`, `exec`, `globals`, `vars`, `inspect.signature` | a `dict[str, Callable[...]]` of functions |
 | `threading`, `queue`, `multiprocessing`, `asyncio.to_thread` | `asyncio.create_task`, `asyncio.Queue` |
-| `pickle`, `traceback`, `socket` | `json`, `f"{type(e).__name__}: {e}"`, `asyncio.open_connection` |
+| `pickle`, `traceback`, `socket.socket` | `json`, `f"{type(e).__name__}: {e}"`, `asyncio.open_connection` |
 | numpy, pandas, any package not in the references | lists and the standard library |
 | shared nodes, parent pointers, `id(x)`, `x is y` of two objects | indices into one list, or an `int` or `str` key |
 | `it = iter(xs)` kept in a variable | `next(iter(xs))` for the first item, `next((x for x in xs if ...), None)` for the first that fits, or an index |

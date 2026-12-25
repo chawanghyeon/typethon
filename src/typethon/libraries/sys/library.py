@@ -3,7 +3,7 @@ import sys
 from dataclasses import replace
 
 from typethon.libraries.entries import Entry, arg, entries, entry, typed
-from typethon.libraries.sys.rewrite import HIDDEN, StreamTests, lower
+from typethon.libraries.sys.rewrite import HIDDEN, answer_streams, lower
 from typethon.middle.library import CallCheck, Library, Phase, Refusal, Site, Stage, visiting
 from typethon.middle.types import BOOL, EXIT_CODE, INT, NEVER, NONE, STR, ListT, OptT, Type, UnionT
 from typethon.syntax.calls import call_args, sole_argument
@@ -93,7 +93,7 @@ LIBRARY = Library(
     facts=FACTS,
     refused={"sys.executable": Refusal(EXECUTABLE, EXECUTABLE_ADVICE)},
     main_calls={ARGV: "tt_args_set(argc, argv);"},
-    stages=(Stage(Phase.NAMED, lambda tree, given: StreamTests().visit(tree)),),
+    stages=(Stage(Phase.NAMED, answer_streams),),
     lower=lambda given: visiting(lower(given)),
     rewritten={"sys": ("argv", "stderr", "stdin", "stdout")},
 )

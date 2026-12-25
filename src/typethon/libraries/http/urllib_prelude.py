@@ -147,12 +147,18 @@ def ttw__urlopen_headers(request: UrlRequest) -> str:
     return "".join([f"{ttw__http_packed(key)}: {ttw__http_packed(value)}\n" for key, value in given.items()])
 
 
-def ttw__urlopen(url: str, data: bytes | None = None, timeout: int | float | None = None) -> UrlopenResponse:
+def ttw__urlopen_limit(timeout: int | float | None) -> float:
+    if timeout is None:
+        return -1.0
+    return ttw__native_fs_sock_timeout() if timeout == -1e308 else float(timeout)
+
+
+def ttw__urlopen(url: str, data: bytes | None = None, timeout: int | float | None = -1e308) -> UrlopenResponse:
     return ttw__urlopen_request(UrlRequest(url), data, timeout)
 
 
 def ttw__urlopen_request(
-    url: UrlRequest, data: bytes | None = None, timeout: int | float | None = None
+    url: UrlRequest, data: bytes | None = None, timeout: int | float | None = -1e308
 ) -> UrlopenResponse:
     request = UrlRequest(url.full_url, url.data if data is None else data, url.headers, method=url.method)
     if ttw__url_scheme(request.full_url) not in ("http", "https"):
@@ -162,7 +168,7 @@ def ttw__urlopen_request(
     client = ttw__native_net_open_client(True, 0, "")
     for scheme in ("http", "https"):
         ttw__http_through(client, scheme, ttw__http_env_proxy(scheme, ttw__http_host(request.full_url)))
-    limit = -1.0 if timeout is None else float(timeout)
+    limit = ttw__urlopen_limit(timeout)
     raw = ttw__http_send(client, request.get_method(), request.full_url, headers, "", body, (limit, limit), True, 10)
     ttw__native_net_close_client(client)
     if raw.error != 0:

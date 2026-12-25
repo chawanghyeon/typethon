@@ -1,0 +1,8 @@
+error[unsupported-syntax]: a stream of an extension module belongs to the Python that imports the module
+ --> module_stream_encoding.py:5:12
+  |
+5 |     return sys.stdout.encoding == "ascii"
+  |            ^^^^^^^^^^^^^^^^^^^
+  = help: read it in that Python code and pass it in, or write `"utf-8"`
+
+1 error

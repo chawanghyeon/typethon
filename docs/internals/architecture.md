@@ -76,7 +76,7 @@ Within a phase the libraries run from the last line of the registry to the first
 
 A Python module written in typethon is the file `definitions.py` of its folder, which the `sources` of the record name.
 It may import from another `definitions.py` under `libraries/`, whose definitions then stand in place of the import.
-`string`, `statistics`, `textwrap`, `calendar`, `fnmatch`, `glob`, `platform`, `zlib`, `stat`, `shlex` and `webbrowser`
+`string`, `statistics`, `textwrap`, `calendar`, `fnmatch`, `glob`, `zlib`, `stat`, `shlex` and `webbrowser`
 need no more than that file, so their records stand in `libraries/registry.py`; the folders of the others are below.
 
 | module | stage | modeled on |
@@ -263,8 +263,8 @@ The classes of `collections.abc` as bases.
 
 | module | stage | modeled on |
 |---|---|---|
-| `libraries/email/library.py` | one record for each module of `email`, over the same definitions; which of CPython's versions of header folding and header checks the running one has; the definition a call picks for `bytes`, a part's number or `decode=`; and the calls that make a `datetime` | CPython `Lib/email/` |
-| `libraries/email/forms.py` | before module names are read: `from email import encoders` as `import email.encoders as encoders`; and `policy=`, `_encoder=`, `_subparts=` and a class that extends a message refused | CPython `Python/compile.c` `compiler_from_import` |
+| `libraries/email/library.py` | `from email import encoders` read as `import email.encoders as encoders` before module names are; one record for each module of `email`, over the same definitions; which of CPython's versions of header folding and header checks the running one has; the definition a call picks for `bytes`, a part's number or `decode=`; and the calls that make a `datetime` | CPython `Lib/email/` |
+| `libraries/email/forms.py` | `policy=`, `_encoder=`, `_subparts=` and a class that extends a message refused | CPython `Lib/email/message.py` |
 | `libraries/email/definitions.py` | the one message class behind `EmailMessage` and the classes of `email.mime`, the writer of its text and bytes, and `email.encoders` | CPython `Lib/email/message.py`, `generator.py`, `contentmanager.py`, `mime/` |
 | `libraries/email/bodies/definitions.py` | the options of a header such as `Content-Type`, and the encoding a body is sent in | CPython `Lib/email/message.py`, `contentmanager.py` |
 | `libraries/email/folding/definitions.py` | the parts of a header of `EmailMessage`, the text it is read as, and its lines | CPython `Lib/email/_header_value_parser.py` |
@@ -373,6 +373,14 @@ The OpenAPI document and its pages (FastAPI `openapi/`).
 | module | stage | modeled on |
 |---|---|---|
 | `libraries/mimetypes/library.py` | the tables of the running CPython's `mimetypes`, one row per line, which its definitions read when the program first asks | CPython `Lib/mimetypes.py` |
+
+### `libraries/platform/`
+
+`platform`; its functions are typethon source in `libraries/platform/definitions.py`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/platform/library.py` | whether the running CPython names the format of its own file, `Mach-O`, in `platform()` | CPython `Lib/platform.py` |
 
 ### `libraries/pprint/`
 
@@ -631,7 +639,7 @@ Pydantic models rewritten as classes (pydantic).
 | module | stage | modeled on |
 |---|---|---|
 | `libraries/sys/library.py` | the calls of `sys` with their types and C, and its constants | CPython `Python/sysmodule.c` |
-| `libraries/sys/rewrite.py` | `sys.argv` as `sys.$argv()`, and the refusal to change it; `reconfigure` of a stream with its options checked, and `hasattr(sys.stdout, "reconfigure")` as True | `rustc_ast_lowering` |
+| `libraries/sys/rewrite.py` | `sys.argv` as `sys.$argv()`, and the refusal to change it; `reconfigure` of a stream with its options checked, and `hasattr(sys.stdout, "reconfigure")` as True; `encoding` of a stream as `"utf-8"` | `rustc_ast_lowering` |
 
 ### `libraries/tarfile/`
 
@@ -685,7 +693,15 @@ Pydantic models rewritten as classes (pydantic).
 
 | module | stage | modeled on |
 |---|---|---|
-| `libraries/urllib_parse/library.py` | what `urllib.parse` gives the compiler: the definitions that `urlencode` with `doseq` and `unquote` and `unquote_plus` with an encoding or `errors` call | CPython `Lib/urllib/parse.py` |
+| `libraries/urllib_parse/library.py` | what `urllib.parse` gives the compiler: the definitions that `urlencode` with `doseq` and `unquote` and `unquote_plus` with an encoding or `errors` call; and `from urllib import parse, robotparser` read as an `import` of each | CPython `Lib/urllib/parse.py` |
+
+### `libraries/urllib_robotparser/`
+
+`urllib.robotparser`; its class is typethon source in `libraries/urllib_robotparser/definitions.py`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/urllib_robotparser/library.py` | which of CPython's two readings of the rules the running one has, and whether it keeps an empty query, found by asking it; and the import of `urllib.request` that `read` needs, put before the HTTP library reads the program, or the refusal in an extension module | CPython `Lib/urllib/robotparser.py` |
 
 ### `libraries/uuid/`
 
@@ -799,7 +815,8 @@ Pydantic models rewritten as classes (pydantic).
 
 | module | stage | modeled on |
 |---|---|---|
-| `libraries/socket/library.py` | the address families of the running CPython's system, and the sockets refused, with the streams of `asyncio` to write | CPython `Modules/socketmodule.c` |
+| `libraries/socket/library.py` | the address families of the running CPython's system and the text of its overflow error, and the sockets and `getaddrinfo` refused, with what to write | CPython `Modules/socketmodule.c` |
+| `libraries/socket/forms.py` | before the library is added: `socket.error` and `socket.timeout` as `OSError` and `TimeoutError`, and the default timeout refused in an extension module; in a program `runtime/system/sockets.h` holds it, and `urlopen`, `smtplib` and `runtime/server/blocking.h` read it | CPython `Lib/socket.py` |
 
 ### `libraries/ssl/`
 
@@ -1194,7 +1211,7 @@ Helpers over the syntax tree (`rustc_ast`).
 | `syntax/contracts.py` | the contract written in an annotation, `inout[T]` or `own[T]` of a parameter and `borrow[T]` of a result, and the type inside it; the only reader of a written contract, which takes `borrow` off each result before the other stages read it | `rustc_ast::ast::BindingMode` |
 | `syntax/loose_types.py` | an annotation that names a container without what it holds, as `list` or `list[dict]`: taken off its parameter, result, variable or field and kept beside it, so the checker infers that type as one left out and the fix writes it in its place, if it is that kind of container | TypeScript's quick fix "infer from usage" |
 | `syntax/annotation_parts.py` | the parts of a written annotation: the name a subscript is of, the type and the metadata inside `Annotated[...]`, which only this module unwraps, the members of a union and their source text in the order written, the type inside a quoted annotation, and the type arguments and type variables of a generic one | `rustc_ast::util` |
-| `syntax/import_forms.py` | `from re import compile as rx` and `import re as regex` written as `re.compile` and `re` in every scope that does not define the name again, with a mark on each `re` it writes that keeps it apart from a variable of that name, and before that a mark on each name of the program that is spelled as a module it did not import whole, so `reads_module` tells a library which `random` is the module; over the table of `syntax/imports.py` | CPython `Python/compile.c` `compiler_from_import` |
+| `syntax/import_forms.py` | `from re import compile as rx` and `import re as regex` written as `re.compile` and `re` in every scope that does not define the name again, with a mark on each `re` it writes that keeps it apart from a variable of that name, and before that a mark on each name of the program that is spelled as a module it did not import whole, so `reads_module` tells a library which `random` is the module; `from email import encoders` written as an import of the module for the packages a library names; over the table of `syntax/imports.py` | CPython `Python/compile.c` `compiler_from_import` |
 | `syntax/imports.py` | the import table: each imported name with the name it binds, the module and member it stands for and its statement, the removal of names from their statements, and whether a module or a name is imported | `rustc_resolve::imports` |
 | `syntax/substitution.py` | names replaced by the expressions they stand for, as the parameter of a `map` lambda, a decorator's variables, the `cls` of a class method, a capture in a `match` guard and a name of a nested comprehension target are, except where a comprehension, lambda or nested function binds the name again | `rustc_resolve` ribs |
 | `syntax/compile_time.py` | an expression of literals, `str` methods and builtins evaluated when the program is compiled, for `generate_unique_id_function` and the default a `PlainSerializer` writes in a schema | `rustc_const_eval` |

@@ -119,6 +119,7 @@ TABLE = {
     "os.write": with_files(entry(INT, "tt_fs_write({0}, {1}, {line})", FD, arg("data", BYTES))),
     "os.close": with_files(entry(NONE, "tt_fs_known(close((int){0}), {line})", FD)),
     "os.fsync": with_files(entry(NONE, "tt_fs_known(fsync((int){0}), {line})", FD)),
+    "os.fchmod": with_files(entry(NONE, "tt_fs_known(fchmod((int){0}, (mode_t){1}), {line})", FD, arg("mode", INT))),
     "os.isatty": entry(BOOL, "(isatty((int){0}) == 1)", FD),
     "os.access": with_files(entry(BOOL, "tt_fs_access({0}, {1}, {line})", PATH, arg("mode", INT))),
     "os.chdir": with_files(entry(NONE, "tt_fs_chdir({0}, {line})", PATH)),

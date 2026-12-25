@@ -107,7 +107,8 @@ error[invalid-export]: `grow` cannot be called from Python: `xs` is inout list[i
 
 - A function changes a module value it names in `global`, as in a program. A call that Python makes from inside another
   call, such as from `sys.stdout.write`, raises `RuntimeError` when one of them changes a value the other uses.
-- Not available: `input`, `sys.stdin`, `sys.stderr`, `sys.argv`, `sqlite3`, `httpx`, `requests`, `urllib.request`.
+- Not available: `input`, `sys.stdin`, `sys.stderr`, `sys.argv`, `sqlite3`, `httpx`, `requests`, `urllib.request`,
+  `urllib.robotparser`, `socket.setdefaulttimeout`, `sys.stdout.encoding`.
 - `random`, `logging` and `decimal` contexts keep their own state: `random.seed` in Python does not seed the module.
 - An exception reaches Python as its own class. An argument of a wrong type raises `TypeError`, and an `int` above 64 bits
   `OverflowError`. `sys.exit` raises `SystemExit`.

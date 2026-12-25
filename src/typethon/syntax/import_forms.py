@@ -3,10 +3,10 @@ from collections.abc import Callable, Container, Mapping
 from typing import TypeGuard
 
 from typethon.diagnostics.errors import Diagnostics
-from typethon.syntax.astutil import stands_for, write_as
+from typethon.syntax.astutil import placed, stands_for, write_as
 from typethon.syntax.declarations import defines
 from typethon.syntax.expressions import access_path, dotted_name, named
-from typethon.syntax.imports import Imported, imported_by, imports_in, is_emptied, taken_imports
+from typethon.syntax.imports import Imported, imported_by, imports_in, is_emptied, loads_from, taken_imports
 from typethon.syntax.names import is_store
 from typethon.syntax.new_nodes import loaded, module_import, part_of
 from typethon.syntax.scopes import SLOT, Bound, Function, bound_within, names_held_in, names_module
@@ -127,6 +127,21 @@ def taken_aliases(stmt: ast.Import | ast.ImportFrom, taken: Callable[[ast.alias]
     wanted = [a for a in stmt.names if taken(a)]
     stmt.names = [a for a in stmt.names if a not in wanted]
     return wanted
+
+
+def whole_imports(tree: ast.Module, packages: Container[str | None], modules: Container[str]) -> None:
+    tree.body = [made for stmt in tree.body for made in unfolded(stmt, packages, modules)]
+
+
+def unfolded(stmt: ast.stmt, packages: Container[str | None], modules: Container[str]) -> list[ast.stmt]:
+    if not loads_from(stmt, packages):
+        return [stmt]
+    package = stmt.module
+    taken = taken_aliases(stmt, lambda alias: f"{package}.{alias.name}" in modules)
+    made: list[ast.stmt] = [
+        placed(ast.Import([ast.alias(f"{package}.{alias.name}", local_name(alias))]), stmt) for alias in taken
+    ]
+    return [*made, stmt] if stmt.names else made
 
 
 def standing_in(module: str, stmt: ast.stmt) -> ast.Import:

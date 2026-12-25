@@ -5,6 +5,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 
 static void tt_sock_nonblock(int fd) {
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
@@ -38,8 +39,8 @@ static bool tt_sock_port_refused(int64_t port, int line) {
     return true;
 }
 
-
 static int tt_sock_unresolved;
+static int tt_sock_unknown;
 
 static tt_str tt_fs_sock_resolve(tt_str *name, int line) {
     char host[INET6_ADDRSTRLEN], *c = tt_path_cstr(name, line);
@@ -69,26 +70,44 @@ static struct hostent *tt_sock_known_as(struct sockaddr *address) {
     return gethostbyaddr(&six->sin6_addr, sizeof six->sin6_addr, AF_INET6);
 }
 
-static tt_str tt_fs_sock_names(tt_str *name, int line) {
+static void tt_sock_listed(tt_text *all, const void *list, int family) {
+    for (const char *at = list; at; at += sizeof(char *)) {
+        char *item, shown[INET6_ADDRSTRLEN] = {0};
+        memcpy(&item, at, sizeof item);
+        if (!item) return;
+        if (family) inet_ntop(family, item, shown, sizeof shown);
+        const char *text = family ? shown : item;
+        tt_text_put(all, "\n", 1);
+        tt_text_put(all, text, strlen(text));
+    }
+}
+
+static tt_str tt_fs_sock_host(tt_str *name, bool by_address, int line) {
     char *c = tt_path_cstr(name, line);
     if (!c) return tt_no_str();
-    struct addrinfo wanted = {.ai_family = AF_UNSPEC}, *found = NULL;
-    int unresolved = getaddrinfo(c, NULL, &wanted, &found);
-    tt_free(c);
-    if (unresolved) return tt_no_str();
-    struct hostent *host = tt_sock_known_as(found->ai_addr);
-    freeaddrinfo(found);
-    if (!host) return tt_no_str();
-    tt_text names = {0};
-    tt_text_put(&names, host->h_name, strlen(host->h_name));
-    for (const char *at = (const char *)host->h_aliases;; at += sizeof(char *)) {
-        char *alias;
-        memcpy(&alias, at, sizeof alias);
-        if (!alias) break;
-        tt_text_put(&names, "\n", 1);
-        tt_text_put(&names, alias, strlen(alias));
+    struct addrinfo wanted = {.ai_family = by_address ? AF_UNSPEC : AF_INET}, *found = NULL;
+    struct hostent *host = NULL;
+    tt_sock_unresolved = by_address || *c ? getaddrinfo(c, NULL, &wanted, &found) : 0;
+    if (!tt_sock_unresolved) {
+        host = by_address ? tt_sock_known_as(found->ai_addr) : gethostbyname(c);
+        tt_sock_unknown = host ? 0 : h_errno;
+        if (found) freeaddrinfo(found);
     }
-    return tt_text_str(&names);
+    tt_free(c);
+    if (!host) return tt_no_str();
+    tt_text all = {0};
+    tt_text_put(&all, host->h_name, strlen(host->h_name));
+    tt_sock_listed(&all, host->h_aliases, 0);
+    tt_text_put(&all, "\n", 1);
+    tt_sock_listed(&all, host->h_addr_list, host->h_addrtype);
+    return tt_text_str(&all);
+}
+
+static tt_str tt_fs_sock_unknown(int line) {
+    (void)line;
+    char said[200];
+    snprintf(said, sizeof said, "[Errno %d] %s", tt_sock_unknown, hstrerror(tt_sock_unknown));
+    return tt_sock_unresolved ? tt_no_str() : tt_cstr_str(said);
 }
 
 static tt_bytes tt_fs_sock_aton(tt_str *text, int line) {
@@ -119,4 +138,23 @@ static tt_str tt_fs_sock_ntop(int64_t family, tt_bytes *packed, int line) {
     if (inet_ntop((int)family, packed->ptr, host, sizeof host)) return tt_cstr_str(host);
     tt_raise_os(errno, NULL, line);
     return tt_no_str();
+}
+
+static double tt_sock_patience = -1;
+
+static void tt_fs_sock_limit(double seconds, int line) {
+    (void)line;
+    tt_sock_patience = seconds;
+}
+
+static double tt_fs_sock_timeout(int line) {
+    (void)line;
+    return tt_sock_patience;
+}
+
+static void tt_sock_wait(int fd, double seconds) {
+    struct timeval most = {(time_t)seconds, (suseconds_t)((seconds - (double)(time_t)seconds) * 1e6)};
+    if (seconds > 0 && most.tv_sec == 0 && most.tv_usec == 0) most.tv_usec = 1;
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &most, sizeof most);
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &most, sizeof most);
 }

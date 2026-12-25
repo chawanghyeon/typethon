@@ -46,6 +46,7 @@ from typethon.libraries.mimetypes.library import LIBRARY as MIMETYPES
 from typethon.libraries.operator.library import LIBRARY as OPERATOR
 from typethon.libraries.os.library import LIBRARY as OS
 from typethon.libraries.pathlib.library import LIBRARY as PATHLIB
+from typethon.libraries.platform.library import LIBRARY as PLATFORM
 from typethon.libraries.pprint.library import LIBRARY as PPRINT
 from typethon.libraries.pydantic.library import LIBRARY as PYDANTIC
 from typethon.libraries.pydantic_settings.library import LIBRARY as PYDANTIC_SETTINGS
@@ -67,6 +68,7 @@ from typethon.libraries.time.library import LIBRARY as TIME
 from typethon.libraries.tomllib.library import LIBRARY as TOMLLIB
 from typethon.libraries.unicodedata.library import LIBRARY as UNICODEDATA
 from typethon.libraries.urllib_parse.library import LIBRARY as URLLIB_PARSE
+from typethon.libraries.urllib_robotparser.library import LIBRARY as URLLIB_ROBOTPARSER
 from typethon.libraries.uuid.library import LIBRARY as UUID
 from typethon.libraries.warnings.library import LIBRARY as WARNINGS
 from typethon.libraries.xml.library import ELEMENT_TREE, SAXUTILS
@@ -122,7 +124,8 @@ LIBRARIES = Libraries(
         PATHLIB,
         TEMPFILE,
         SHUTIL,
-        *source_only("calendar", "fnmatch", "glob", "platform", "zlib", "stat"),
+        *source_only("calendar", "fnmatch", "glob", "zlib", "stat"),
+        PLATFORM,
         GETPASS,
         *source_only("shlex", "webbrowser"),
         SOCKET,
@@ -147,6 +150,7 @@ LIBRARIES = Libraries(
         AST,
         CONFIGPARSER,
         URLLIB_PARSE,
+        URLLIB_ROBOTPARSER,
         MIMETYPES,
         IPADDRESS,
         UNICODEDATA,

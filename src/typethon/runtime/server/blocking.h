@@ -84,6 +84,7 @@ static int64_t tt_httpd_accept(int64_t fd, int line) {
     }
     if (taken < 0) return -1;
     fcntl(taken, F_SETFD, FD_CLOEXEC);
+    if (tt_sock_patience > 0) tt_sock_wait(taken, tt_sock_patience);
     tt_httpd *c = tt_alloc(sizeof(tt_httpd));
     *c = (tt_httpd){.number = ++tt_httpd_count, .fd = taken, .next = tt_httpd_calls};
     c->port = tt_sock_address(&from, c->host, sizeof c->host);
@@ -105,9 +106,7 @@ static int64_t tt_httpd_peer_port(int64_t id, int line) {
 static void tt_httpd_patience(int64_t id, double seconds, int line) {
     tt_httpd *c = tt_httpd_of(id, line);
     if (c == NULL) return;
-    struct timeval most = {(time_t)seconds, (suseconds_t)((seconds - (double)(time_t)seconds) * 1e6)};
-    setsockopt(c->fd, SOL_SOCKET, SO_RCVTIMEO, &most, sizeof most);
-    setsockopt(c->fd, SOL_SOCKET, SO_SNDTIMEO, &most, sizeof most);
+    tt_sock_wait(c->fd, seconds);
 }
 
 static bool tt_httpd_stopped(int code, int line) {
