@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.middle.program import InstanceOf, Intrinsic, NewException
 from typethon.middle.special import family, generated_from_fields, runs_user_code
 from typethon.middle.types import (
@@ -38,6 +38,12 @@ WHOLE = ", or a field of the class; `print`, `str` and an f-string show the whol
 KEY_TYPES = (INT, BOOL, STR)
 
 
+def not_a_message(given: ast.expr, code: Code) -> CompileError:
+    text = f"str({source_text(given)})"
+    fix = Fix(f"write its text: `{text}`", Applicability.UNSAFE, (replaced(given, text),))
+    return error_at(given, code, "an exception message is a str", fix)
+
+
 def new_exception(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     no_keywords(e)
     if name in GROUPS:
@@ -47,7 +53,9 @@ def new_exception(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     for given in e.args:
         keyed = "KeyError" in ancestors(name, cx.exceptions)
         if cx.enter.expr(cx, given, None if keyed else STR, Mode.READ) not in (KEY_TYPES if keyed else (STR,)):
-            what = f"a `{name}` made here holds an int, bool or str" if keyed else "an exception message is a str"
+            if not keyed:
+                raise not_a_message(given, Code.INVALID_ARGUMENT_TYPE)
+            what = f"a `{name}` made here holds an int, bool or str"
             raise error_at(given, Code.INVALID_ARGUMENT_TYPE, what)
     cx.calls[e] = NewException(name)
     return EXCEPTION

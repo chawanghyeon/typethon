@@ -239,6 +239,8 @@ def file_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, kind: tuple[
         raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"a file has no method `{name}`", help_only(f"use {names}"))
     if e.keywords:
         raise error_at(e, Code.INVALID_ARGUMENTS, f"`{name}` takes no keyword arguments")
+    if isinstance(f.value, ast.Call):
+        cx.temporaries.add(f.value)
     if name in ASKED:
         receive(cx, f.value, file, Mode.READ)
     else:

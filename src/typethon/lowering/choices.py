@@ -4,7 +4,7 @@ from typing import TypeVar
 
 from typethon.lowering.unpacking import Reads
 from typethon.syntax.astutil import placed
-from typethon.syntax.calls import called_name
+from typethon.syntax.calls import called_name, starred
 from typethon.syntax.expressions import is_not
 from typethon.syntax.new_nodes import loaded, store_name
 from typethon.syntax.walk import Transformer, copied, walk
@@ -65,7 +65,8 @@ class ChoiceRewriter(Transformer):
             return node
         chosen = node.values[-1]
         for value in reversed(node.values[:-1]):
-            chosen = placed(self.choice(value, chosen), node)
+            held = display_items(value)
+            chosen = placed(self.choice(value, chosen), node) if held is None else value if held else chosen
         return chosen
 
     def choice(self, value: ast.expr, other: ast.expr) -> ast.IfExp:
@@ -96,6 +97,12 @@ def as_branches(e: ast.expr) -> ast.If | None:
 
 def reads_item(e: ast.expr) -> bool:
     return any(isinstance(n, ast.Subscript) for n in walk(e))
+
+
+def display_items(e: ast.expr) -> list[ast.expr] | None:
+    items = e.values if isinstance(e, ast.Dict) else e.elts if isinstance(e, ast.List | ast.Tuple | ast.Set) else None
+    whole = items is not None and not starred(items) and not (isinstance(e, ast.Dict) and None in e.keys)
+    return items if whole else None
 
 
 def is_test(e: ast.expr) -> bool:

@@ -1,5 +1,5 @@
 def f(xs: list[str]) -> None:
-    print(max(sorted(xs), key=len, default="x"))
+    print(max(sorted(xs), key=len, default=str(len(xs))))
 
 
 def main() -> None:

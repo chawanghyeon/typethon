@@ -21,7 +21,7 @@ from typethon.syntax.astutil import source_text
 from typethon.typeck.blocks import block, narrowed_block
 from typethon.typeck.conditions import narrow_after
 from typethon.typeck.exception_groups import known_exception, misshapen_group
-from typethon.typeck.exception_values import caught_object, kept_cause
+from typethon.typeck.exception_values import caught_object, kept_cause, not_a_message
 from typethon.typeck.expressions import expr
 from typethon.typeck.narrowing import kill_assigned
 from typethon.typeck.state import FnCtxt, Narrowed
@@ -153,7 +153,7 @@ def raises_builtin(cx: FnCtxt, s: ast.Raise) -> None:
     if "KeyError" not in ancestors(name, cx.exceptions):
         allowed = (STR, INT) if name == "SystemExit" else (STR,)
         if expr(cx, arg, STR, Mode.READ) not in allowed:
-            raise error_at(arg, Code.INVALID_RAISE, "an exception message is a str")
+            raise not_a_message(arg, Code.INVALID_RAISE)
         return
     t = expr(cx, arg, None, Mode.READ)
     if not hashable(t):

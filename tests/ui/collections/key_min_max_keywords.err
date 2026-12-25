@@ -1,7 +1,7 @@
-error[invalid-arguments]: `max` with a key and a default takes a variable, a field or a list element, and a constant or a name as the default, because the default is only read for an empty list
+error[invalid-arguments]: `max` with a key and a default takes one list, and a constant or a name as the default, because the default is only read for an empty list
  --> key_min_max_keywords.py:2:44
   |
-2 |     print(max(sorted(xs), key=len, default="x"))
-  |                                            ^^^
+2 |     print(max(sorted(xs), key=len, default=str(len(xs))))
+  |                                            ^^^^^^^^^^^^
 
 1 error

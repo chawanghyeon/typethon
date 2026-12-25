@@ -432,6 +432,8 @@ if __name__ == "__main__":
 - `min` and `max` without `key=` take items that have an order and never change: numbers, texts, dates and tuples of
   them. For lists or objects give `key=`, or `key=` with positions, as `min(range(len(xs)), key=lambda i: xs[i])`.
 - `x in d.values()` compares each value in place, and `x in d.keys()` looks the key up as `x in d` does.
+- `min` and `max` take `default=None`, which makes the result a `T | None`. Beside `key=` the default is a constant or a name.
+- A file is also used where it is opened, as `open(path).read()`; it is closed at the end of the statement.
 - `list`, `tuple`, `set`, `sum`, `min`, `max`, `any`, `all`, `sorted`, `join` and `extend` read a generator call where it
   is written, as they read a generator expression.
 - `with` takes a call: of a class with `__enter__` and `__exit__`, of a function that returns one, of a

@@ -7,12 +7,14 @@ from typethon.lowering.unpacking import simple_root
 from typethon.middle.library import Twins
 from typethon.middle.program import Keyed
 from typethon.syntax.astutil import placed
-from typethon.syntax.calls import sole_argument
-from typethon.syntax.expressions import is_literal, named, same_expression
-from typethon.syntax.new_nodes import indexed, loaded, store_name
+from typethon.syntax.calls import called_name, method_call, sole_argument
+from typethon.syntax.expressions import is_literal, is_none, named, same_expression
+from typethon.syntax.new_nodes import called, indexed, loaded, store_name
 from typethon.syntax.walk import Transformer, copied, walk
 
-KEYED = ("sorted", "min", "max")
+EXTREMES = ("min", "max")
+KEYED = ("sorted", *EXTREMES)
+ITERATORS = ("map", "filter", "zip", "enumerate", "reversed", "range", "set")
 
 
 NOT_A_KEY = "`key` takes a lambda, the name of a function or a method"
@@ -27,8 +29,8 @@ def keyed_name(node: ast.Call, callables: Container[str]) -> str | None:
         return f.id
     if not isinstance(f, ast.Attribute) or f.attr != "sort":
         return None
-    key = next((kw.value for kw in node.keywords if kw.arg == "key"), None)
-    function = isinstance(key, ast.Lambda | ast.Attribute) or named(key, callables)
+    key = keyword_of(node, "key")
+    function = key is not None and (isinstance(key.value, ast.Lambda | ast.Attribute) or named(key.value, callables))
     return "sort" if function else None
 
 
@@ -48,21 +50,35 @@ def key_function(key: ast.expr, fresh: Callable[[], str]) -> tuple[str, ast.expr
     return param, placed(call, key)
 
 
-def default_of(node: ast.Call, name: str, getters: Container[str]) -> ast.expr | None:
-    kw = next((k for k in node.keywords if k.arg == "default"), None)
-    if kw is None or name not in ("min", "max"):
+def keyword_of(node: ast.Call, name: str) -> ast.keyword | None:
+    return next((kw for kw in node.keywords if kw.arg == name), None)
+
+
+def default_of(node: ast.Call, name: str) -> ast.expr | None:
+    kw = keyword_of(node, "default")
+    if kw is None or name not in EXTREMES or (keyword_of(node, "key") is None and not is_none(kw.value)):
         return None
-    value = kw.value
-    pure = isinstance(value, ast.Name) or is_literal(value)
-    if len(node.args) != 1 or simple_root(node.args[0], getters) is None or not pure:
+    if len(node.args) != 1 or not (isinstance(kw.value, ast.Name) or is_literal(kw.value)):
         raise error_at(
-            value,
+            kw.value,
             Code.INVALID_ARGUMENTS,
-            f"`{name}` with a key and a default takes a variable, a field or a list element, and a constant or a name "
-            "as the default, because the default is only read for an empty list",
+            f"`{name}` with a key and a default takes one list, and a constant or a name as the default, because the "
+            "default is only read for an empty list",
         )
     node.keywords.remove(kw)
-    return value
+    return kw.value
+
+
+def gathers(source: ast.expr) -> bool:
+    return isinstance(source, ast.ListComp | ast.GeneratorExp) and isinstance(source.elt, ast.Name | ast.Attribute)
+
+
+def listed_items(source: ast.expr) -> ast.expr:
+    if isinstance(source, ast.GeneratorExp):
+        return placed(ast.ListComp(source.elt, source.generators), source)
+    method = method_call(source)
+    viewed = method is not None and method[1].attr in ("keys", "values", "items")
+    return called("list", [source], source) if viewed or called_name(source) in ITERATORS else source
 
 
 def sorted_root(receiver: ast.expr, param: str, body: ast.expr, getters: Container[str]) -> None:
@@ -112,10 +128,30 @@ class KeyRewriter(Transformer):
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
         name = keyed_name(node, self.callables)
-        key = next((kw for kw in node.keywords if kw.arg == "key"), None)
-        if name is None or key is None:
+        if name is None:
             return node
-        default = default_of(node, name, self.getters)
+        default = default_of(node, name)
+        return self.picked(node, name) if default is None else self.or_default(node, name, default)
+
+    def or_default(self, node: ast.Call, name: str, default: ast.expr) -> ast.expr:
+        source, apart = node.args[0], simple_root(node.args[0], self.getters) is None
+        counted = copied(source)
+        if apart:
+            held = f"$s{self.fresh()}"
+            counted = placed(ast.NamedExpr(store_name(held, source), listed_items(source)), source)
+            node.args = [loaded(held, source)]
+        chosen = self.picked(node, name, apart and not gathers(source))
+        count = called("len", [counted], node)
+        if not apart:
+            same, *bound = self.twins.pop(chosen, [(source,)])
+            self.twins[count] = [(counted, *same), *bound]
+        empty = placed(ast.Compare(left=count, ops=[ast.Eq()], comparators=[placed(ast.Constant(0), node)]), node)
+        return placed(ast.IfExp(test=empty, body=default, orelse=chosen), node)
+
+    def picked(self, node: ast.Call, name: str, apart: bool = False) -> ast.expr:
+        key = keyword_of(node, "key")
+        if key is None:
+            return node
         param, body = self.entry_key(node, key.value) or key_function(key.value, self.fresh)
         bound, hidden = bound_to(key.value, body), None
         if isinstance(node.func, ast.Attribute):
@@ -124,11 +160,12 @@ class KeyRewriter(Transformer):
             bound.insert(0, (node.func.value, items))
         elif len(node.args) != 1:
             raise error_at(node, Code.INVALID_ARGUMENTS, f"`{name}` with a key takes one list")
-        elif name != "sorted" and simple_root(node.args[0], self.getters) is not None:
+        elif name != "sorted" and not apart and simple_root(node.args[0], self.getters) is not None:
             items = copied(node.args[0])
         else:
-            hidden = (f"$s{self.fresh()}", node.args[0])
-            items = loaded(hidden[0], node.args[0])
+            given = node.args[0]
+            hidden = (f"$s{self.fresh()}", listed_items(given) if isinstance(given, ast.GeneratorExp) else given)
+            items = loaded(hidden[0], given)
         target = store_name(param, key.value)
         keys = ast.ListComp(elt=body, generators=[ast.comprehension(target, items, [], 0)])
         key.value = placed(keys, key.value)
@@ -137,12 +174,6 @@ class KeyRewriter(Transformer):
             self.twins[node] = bound
             return node
         source, node.args = node.args[0], []
-        picked = placed(ast.Subscript(value=source, slice=node, ctx=ast.Load()), node)
-        if default is None:
-            self.twins[picked] = [(source, items), *bound]
-            return picked
-        counted = copied(source)
-        count = placed(ast.Call(func=loaded("len", node), args=[counted], keywords=[]), node)
-        self.twins[count] = [(counted, items, source), *bound]
-        empty = placed(ast.Compare(left=count, ops=[ast.Eq()], comparators=[placed(ast.Constant(0), node)]), node)
-        return placed(ast.IfExp(test=empty, body=default, orelse=picked), node)
+        found = placed(ast.Subscript(value=source, slice=node, ctx=ast.Load()), node)
+        self.twins[found] = [(source, items), *bound]
+        return found

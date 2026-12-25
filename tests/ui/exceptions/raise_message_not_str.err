@@ -3,5 +3,6 @@ error[invalid-raise]: an exception message is a str
   |
 2 |     raise ValueError(5)
   |                      ^
+  = help: write its text: `str(5)` (unsafe fix)
 
 1 error
