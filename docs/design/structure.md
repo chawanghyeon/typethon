@@ -736,6 +736,10 @@ one without, and an `Any` made from a union that may hold an object, which raise
 | their `typethon check` time, summed | 65.8 s | 60.6 s |
 | 366 examples of the FastAPI documentation accepted after `--fix` | 337 | 340 |
 
+After the second round of unseen programs the counts are the same: 94, 48 and 340. The summed check times were 372 s and 67 s, with other work
+on the machine. Run in turn with the compiler of `29055671`, which gave the "now" column, on 24 files of the 100 tasks, the check takes 41.3 s of
+processor time against 40.0 s, 3.4 % more.
+
 ### Linux, once at the end
 
 The whole suite ran on Ubuntu 26.04 with CPython 3.14 and two workers: 15,873 tests passed and 393 failed. The causes, all fixed, and the
@@ -752,6 +756,16 @@ failed tests passed when they ran again:
 | 1 | the 4 GB of the machine ran out while a module was tested | nothing to fix; the test passes alone |
 
 The whole suite on macOS with CPython 3.11 afterwards: 15,223 passed, 0 failed.
+
+After the second round of unseen programs both suites ran once more. macOS: 16,189 passed, 0 failed. Linux: 17,296 passed and 16 failed, and the
+failed tests passed when they ran again:
+
+| failed | cause | done |
+|---|---|---|
+| 8 | CPython 3.13 leaves comments out of `itertext`, and names the file, not the path below it, when `tarfile` extracts there | both follow the running CPython |
+| 4 | CPython 3.12 added `typing.override` and moved the position of an f-string field | a `.3.12.err` for each |
+| 2 | gcc 15 warned about a read of eight bytes near the end of the pool of literals, on a path no text takes | sixteen zero bytes follow the pool |
+| 2 | the worker was killed, most likely as the 4 GB of the machine ran out | nothing to fix; the tests pass alone |
 
 ## 11. Questions for the user, answered
 
