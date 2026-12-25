@@ -63,6 +63,7 @@ from typethon.middle.types import (
 from typethon.mir.body import (
     Aggregate,
     Assert,
+    Assign,
     BinaryOp,
     Body,
     Call,
@@ -254,6 +255,10 @@ class FuncEmitter:
     def params(self) -> str:
         return ", ".join(f"{self.local_type(i)} _{i}" for i in range(1, self.body.arg_count + 1)) or "void"
 
+    def declared(self, local: int) -> str:
+        lasting = "static " if self.body.locals[local].kind is Kind.ABSENT else ""
+        return f"{lasting}{self.local_type(local)} _{local}"
+
     def prototype(self) -> str:
         ret = "void" if self.body.ret == NONE else self.local_type(0)
         return f"static {ret} {c_function(self.body.name)}({self.params()})"
@@ -271,7 +276,7 @@ class FuncEmitter:
         for i, decl in enumerate(self.body.locals):
             if (i == 0 and decl.ty == NONE) or 1 <= i <= self.body.arg_count or decl.kind is Kind.GLOBAL:
                 continue
-            head.append(f"    {self.local_type(i)} _{i};")
+            head.append(f"    {self.declared(i)};")
         return "\n".join(head + self.blocks() + ["}"])
 
     def emit(self, line: str) -> None:
@@ -340,8 +345,11 @@ class FuncEmitter:
         cloned = isinstance(op, Copy) and not is_copy(ty) and not is_reference(self.body, op.place)
         return f"tt_copy_{mangle(ty)}(&{text})" if cloned else text
 
+    def is_absent(self, stmt: Statement) -> bool:
+        return isinstance(stmt, Assign) and self.body.locals[stmt.place.local].kind is Kind.ABSENT
+
     def statement(self, stmt: Statement) -> None:
-        if isinstance(stmt, Delete | Keep):
+        if isinstance(stmt, Delete | Keep) or self.is_absent(stmt):
             return
         if isinstance(stmt, Drop):
             text, ty = self.place(stmt.place)

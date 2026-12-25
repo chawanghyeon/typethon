@@ -532,7 +532,8 @@ def address(b: BodyBuilder, e: ast.expr) -> Place:
 
 
 def temp_place(b: BodyBuilder, e: ast.expr) -> Place:
-    tmp, depth = b.temp(type_of(b, e), e), len(b.scope)
+    absent = is_none(e) and isinstance(type_of(b, e), OptT)
+    tmp, depth = b.temp(type_of(b, e), e, kind=Kind.ABSENT if absent else Kind.TEMP), len(b.scope)
     into(b, e, Place(tmp))
     return Place(tmp) if is_none(e) else made_since(b, depth, tmp, span_of(e))
 

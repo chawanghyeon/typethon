@@ -44,7 +44,7 @@ def kept_in_frame(body: Body) -> set[int]:
         kept |= {node.flag} if isinstance(node, Drop) and node.flag is not None else set()
         if isinstance(node, Yield | Await):
             kept |= {*uses_of(node), *(i for b in successors(node) for i in live[b])}
-    return kept
+    return {i for i in kept if body.locals[i].kind is not Kind.ABSENT}
 
 
 class FrameEmitter(FuncEmitter):
@@ -68,7 +68,7 @@ class FrameEmitter(FuncEmitter):
     def held(self, framed: bool) -> list[str]:
         first = int(self.heap) if framed else 1
         return [
-            f"{self.local_type(i)} _{i}"
+            self.declared(i)
             for i, d in enumerate(self.body.locals)
             if i >= first and (i in self.kept) is framed and d.ty != NONE and d.kind is not Kind.GLOBAL
         ]

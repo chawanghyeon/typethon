@@ -369,6 +369,7 @@ class Kind(Enum):
     NAMED = "item found by name"
     GLOBAL = "module value"
     CAUGHT = "caught exception"
+    ABSENT = "None given to a function"
 
 
 def embedded(t: Type) -> list[Type]:

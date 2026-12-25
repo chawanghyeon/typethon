@@ -272,7 +272,8 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-- Tasks share module values only. A task takes any other list, dict, set or object as `own`, so one task uses it. This also
+- Tasks share module values only. A task takes any other list, dict, set or object as `own`, so one task uses it. A parameter
+  whose `None` default is left as it is needs no `own`, so `gather(*[client.get(u) for u in urls])` works. The rule also
   holds for the `self` of a method started as a task and for a variable that a nested `async def` reads: start
   `pool.work()` where `pool` is a module value.
 - Locks, events, queues, streams and `WebSocket`s are handles. Every holder uses the same one.

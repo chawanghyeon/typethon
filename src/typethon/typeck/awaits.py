@@ -25,7 +25,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import source_text
-from typethon.syntax.expressions import is_place
+from typethon.syntax.expressions import is_none, is_place
 from typethon.syntax.flow import cleans_up
 from typethon.typeck.arguments import no_keywords, typed_argument, typed_arguments
 from typethon.typeck.method_calls import changed_in_place, receive
@@ -171,7 +171,11 @@ def spawned(cx: FnCtxt, e: ast.Call, what: str) -> list[Type]:
 def shares_nothing(cx: FnCtxt, call: ast.Call, what: str) -> None:
     callee = made_by(cx, call)
     given = {} if callee is None else arguments_given(cx, callee, call)
-    shared = [] if callee is None else shared_parameters(callee, {i for i, a in given.items() if module_value(cx, a)})
+    shared = (
+        []
+        if callee is None
+        else shared_parameters(callee, {i for i, a in given.items() if is_none(a) or module_value(cx, a)})
+    )
     if callee is not None and shared:
         names = " and ".join(f"`{callee.params[i].name}`" for i in shared)
         raise error_at(
