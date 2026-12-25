@@ -1,0 +1,35 @@
+error[missing-annotation]: parameter `items` is `list[dict]`, which does not say what `dict` holds
+ --> mixed_displays_appended.py:4:17
+  |
+4 | def rows(items: list[dict]) -> int:
+  |                 ^^^^^^^^^^
+  = help: write its type after the name, as `items: TYPE`; the body uses it in `len(items)`
+
+error[mismatched-types]: dict values must share one type, got int and str
+  --> mixed_displays_appended.py:11:34
+   |
+11 |         out.append({"a": i, "b": "x"})
+   |                                  ^^^
+   = help: annotate `out: list[dict[str, Any]]`, whose values may be of any JSON type (unsafe fix)
+
+error[mismatched-types]: dict values must share one type, got str and re.Pattern
+  --> mixed_displays_appended.py:18:46
+   |
+18 |         out.append({"word": word, "pattern": re.compile(word)})
+   |                                              ^^^^^^^^^^^^^^^^
+   = help: write a `@dataclass` class with a field for each key, as the values have different types
+
+error[optional-value]: `None` needs a `T | None` type here
+  --> mixed_displays_appended.py:25:34
+   |
+25 |         out.append({"a": i, "b": None})
+   |                                  ^^^^
+   = help: annotate `out: list[dict[str, Any]]`, whose values may be of any JSON type (unsafe fix)
+
+error[mismatched-types]: dict values must share one type, got int and str
+  --> mixed_displays_appended.py:30:31
+   |
+30 |     print(rows([{"a": 1, "b": "c"}]), made(2), gaps(2), patterns(["a"]))
+   |                               ^^^
+
+5 errors

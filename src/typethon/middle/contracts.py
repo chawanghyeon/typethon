@@ -43,12 +43,12 @@ from typethon.middle.types import (
     holds_loans,
     show,
 )
-from typethon.syntax.annotation_parts import annotation_members, present_members, unquoted
+from typethon.syntax.annotation_parts import annotation_members, present_members, subscripts, unquoted
 from typethon.syntax.astutil import source_text
 from typethon.syntax.branches import first_line
 from typethon.syntax.contracts import BORROW, written_contract
 from typethon.syntax.expressions import is_none
-from typethon.syntax.loose_types import bare_containers, container_of, loose_annotation
+from typethon.syntax.loose_types import CONTAINERS, bare_containers, container_of, loose_annotation
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.statements import is_docstring
 from typethon.syntax.walk import walk
@@ -115,13 +115,29 @@ def missing_param(arg: ast.arg, fix: Fix) -> CompileError:
 def described(annotation: ast.expr | None, t: Type) -> Type | None:
     if annotation is None:
         return t
-    held, name = t.inner if isinstance(t, OptT) else t, container_of(annotation)
-    if held == JSONV and bare_containers(unquoted(present_members(annotation)[0])):
-        held = {"dict": DictT(STR, JSONV), "list": ListT(JSONV)}.get(name or "", held)
-    if class_name(held) != ("function" if name == "Callable" else name):
-        return None
+    held = fitted(present_members(annotation)[0], t.inner if isinstance(t, OptT) else t)
     optional = isinstance(t, OptT) or any(is_none(m) for m in annotation_members(annotation))
-    return OptT(held) if optional else held
+    return OptT(held) if optional and held is not None else held
+
+
+def fitted(written: ast.expr, t: Type) -> Type | None:
+    written = unquoted(written)
+    name, parts = container_of(written), subscripts(written) if isinstance(written, ast.Subscript) else []
+    if t == JSONV and not parts:
+        return {"dict": DictT(STR, JSONV), "list": ListT(JSONV)}.get(name or "", t)
+    if name in CONTAINERS and class_name(t) != ("function" if name == "Callable" else name):
+        return None
+    return fitted_parts(name, parts, t)
+
+
+def fitted_parts(name: str | None, parts: list[ast.expr], t: Type) -> Type | None:
+    if name == "list" and type(t) is ListT and parts:
+        elem = fitted(parts[0], t.elem)
+        return None if elem is None else ListT(elem)
+    if name == "dict" and isinstance(t, DictT) and parts:
+        value = fitted(parts[-1], t.value)
+        return None if value is None else DictT(t.key, value)
+    return t
 
 
 def result_error(errors: Diagnostics, func: Func, t: Type) -> CompileError:

@@ -23,10 +23,12 @@ from typethon.middle.types import (
     TaskT,
     Type,
     VarTupleT,
+    class_name,
+    present,
     set_type,
     show,
 )
-from typethon.syntax.astutil import source_text
+from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.expressions import named
 from typethon.syntax.new_nodes import part_of
 from typethon.typeck.any_lending import lent_any
@@ -173,6 +175,19 @@ def fill_partial(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type | None:
     return NONE
 
 
+def called_object(cx: FnCtxt, e: ast.Call, held: ast.expr) -> Type:
+    f = placed(ast.Attribute(held, "__call__", ast.Load()), held)
+    e.func = f
+    return call_attribute(cx, e, f)
+
+
+def field_object(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Type | None:
+    held = present(cx.classes[class_name(recv)].fields.get(f.attr)) if class_name(recv) in cx.classes else None
+    if held is None or method_named(cx, recv, f.attr) is not None or method_named(cx, held, "__call__") is None:
+        return None
+    return called_object(cx, e, f)
+
+
 def bound_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
     learn_added(cx, e, f)
     filled = fill_partial(cx, e, f)
@@ -183,7 +198,7 @@ def bound_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
     recv = base_type(cx, f.value)
     made = typed_method(cx, e, f, recv) or template_call(cx, e, f, recv) or translated(cx, e, f, recv)
     made = made or special_receiver(cx, e, f, recv)
-    made = made or any_call(cx, e, f, recv) or by_member(cx, e, f.value, recv, Mode.OWN)
+    made = made or field_object(cx, e, f, recv) or any_call(cx, e, f, recv) or by_member(cx, e, f.value, recv, Mode.OWN)
     if made is not None:
         return made
     callee = method_named(cx, recv, f.attr)

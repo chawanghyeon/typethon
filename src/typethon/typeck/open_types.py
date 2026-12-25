@@ -69,8 +69,8 @@ def partial_hint(cx: FnCtxt, target: ast.Name, literal: ast.expr, first: bool) -
     return f"{how}{' first' if first else ''} or annotate it like `{written}`"
 
 
-def needs_optional(literal: ast.expr) -> CompileError:
-    return error_at(literal, Code.OPTIONAL_VALUE, "`None` needs a `T | None` type here")
+def needs_optional(literal: ast.expr, fix: Fix | None = None) -> CompileError:
+    return error_at(literal, Code.OPTIONAL_VALUE, "`None` needs a `T | None` type here", fix)
 
 
 def starts_partial(cx: FnCtxt, target: ast.Name, value: ast.expr, var: Var | None, annot: Type | None) -> bool:

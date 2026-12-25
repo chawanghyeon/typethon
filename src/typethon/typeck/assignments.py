@@ -32,7 +32,6 @@ from typethon.middle.types import (
 )
 from typethon.syntax.annotation_parts import subscripted_name
 from typethon.syntax.astutil import source_text
-from typethon.syntax.calls import method_call
 from typethon.syntax.expressions import access_path, is_none, leaves, named, takes_slice
 from typethon.syntax.new_nodes import called
 from typethon.syntax.walk import children, own_nodes, walk
@@ -56,13 +55,13 @@ from typethon.typeck.places import (
     called_function,
     is_variable_place,
     lends,
+    lends_default,
     name_type,
     owner_type,
     place_type,
     remember_optional,
     slice_bounds,
     unknown,
-    variable_place,
 )
 from typethon.typeck.renames import misdeclared, reassigned, rebinding, redeclared
 from typethon.typeck.returns import is_view, lendable, lent_value
@@ -526,16 +525,6 @@ def borrowed_types(cx: FnCtxt, target: ast.Name, value: ast.expr, declared: Type
 
 def borrowable(cx: FnCtxt, value: ast.expr, places: bool) -> bool:
     return lends(cx, value) or lends_default(cx, value) or (places and is_variable_place(cx, value))
-
-
-def lends_default(cx: FnCtxt, value: ast.expr) -> bool:
-    call = method_call(value)
-    if call is None or call[1].attr != "get" or len(call[0].args) != 2:
-        return False
-    if unknown(cx, access_path(call[1].value)[0]):
-        return False
-    table = variable_place(cx, call[1].value)
-    return isinstance(table, DictT) and lendable_type(table.value)
 
 
 def branch_types(cx: FnCtxt, target: ast.Name, value: ast.IfExp, declared: Type | None) -> list[Type]:

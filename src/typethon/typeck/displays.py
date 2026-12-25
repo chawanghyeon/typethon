@@ -159,6 +159,8 @@ def copied_table(cx: FnCtxt, e: ast.DictComp) -> ast.expr | None:
     if is_place(given) and base_type(cx, given) == JSONV:
         return called("$json_table", [given], given)
     kind, source = spread_kind(cx, given), held_by_library(cx, given)
+    if cx.types.get(given) == JSONV:
+        return called("$json_table", [given], given)
     return source if kind is DictT or spread_kind(cx, source) is DictT else None
 
 

@@ -52,7 +52,7 @@ from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import receive
 from typethon.typeck.number_methods import FLOAT_NAMES, INT_NAMES
 from typethon.typeck.open_types import loosen
-from typethon.typeck.places import callee_named, is_variable_place, lends, settled, variable_place
+from typethon.typeck.places import callee_named, is_variable_place, lends, lends_default, settled, variable_place
 from typethon.typeck.reductions import sort_order
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.text_methods import SPLITS, STR_OPTIONAL, STR_RANGED, STR_SIGNATURES
@@ -267,7 +267,7 @@ def get_with_default(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: DictT) -> 
             f"`get` with a default of {show(recv)} cannot tell a stored `None` from the default",
             help_only("use `k in d` and `d[k]`"),
         )
-    held = len(e.args) == 2 and (is_variable_place(cx, e.args[1]) or lends(cx, e.args[1]))
+    held = len(e.args) == 2 and any(lent(cx, e.args[1]) for lent in (is_variable_place, lends, lends_default))
     typed_arguments(cx, e, [(recv.key, Mode.READ), (recv.value, Mode.READ if held else Mode.OWN)], "`get`")
     cx.lookups.add(e)
     cx.calls[e] = Intrinsic.DICT_GET

@@ -14,7 +14,7 @@ from typethon.diagnostics.errors import (
 from typethon.syntax.annotation_parts import unquoted
 from typethon.syntax.astutil import tree_text
 from typethon.syntax.calls import called_name
-from typethon.syntax.expressions import is_none, string_literal
+from typethon.syntax.expressions import is_none, named, string_literal
 from typethon.syntax.loose_types import bare_containers, container_of
 from typethon.syntax.rebinding import end, path_to, start
 from typethon.syntax.walk import own_nodes, walk
@@ -56,7 +56,7 @@ def same_place(a: ast.expr, b: ast.AST) -> bool:
 def as_any(cx: FnCtxt, e: ast.expr) -> Fix | None:
     path = path_to(ast.parse(cx.errors.text_at(e)), start(e))
     held = path[-1].stmt if path else None
-    value = held.value if isinstance(held, ast.Assign | ast.Return) else None
+    value = kept_value(held)
     if held is None or value is None or not start(value) <= start(e) < end(value):
         return None
     written = shape(value)
@@ -65,13 +65,36 @@ def as_any(cx: FnCtxt, e: ast.expr) -> Fix | None:
     if not all(is_json(cx, n) for n in walk(value)):
         return help_only("write a `@dataclass` class with a field for each key, as the values have different types")
     scope = next(step.parent for step in reversed(path) if isinstance(step.parent, FUNCTIONS))
-    edit = annotated(held, scope, written) if isinstance(held, ast.Assign) else given_back(scope, written)
+    filled = appended(held)
+    if filled is not None:
+        held, written = made_empty(filled, scope), f"list[{written}]"
+    target = held.targets[0] if isinstance(held, ast.Assign) else None
+    edit = annotated(held, scope, written) if isinstance(held, ast.Assign) else given_back(held, scope, written)
     if edit is None:
         return None
-    place = f"{tree_text(held.targets[0])}{edit.content}" if isinstance(held, ast.Assign) else edit.content.strip()
+    place = edit.content.strip() if target is None else f"{tree_text(target)}{edit.content}"
     message = f"annotate `{place}`, whose values may be of any JSON type"
     span = replace(edit.span, file=span_of(e).file)
     return Fix(message, Applicability.UNSAFE, (replace(edit, span=span),), needs=(("typing", "Any"),))
+
+
+def appended(held: ast.stmt) -> ast.Name | None:
+    call = held.value if isinstance(held, ast.Expr) else None
+    if not isinstance(call, ast.Call) or not is_method(call, "append") or len(call.args) != 1:
+        return None
+    return call.func.value if isinstance(call.func, ast.Attribute) and isinstance(call.func.value, ast.Name) else None
+
+
+def kept_value(held: ast.stmt | None) -> ast.expr | None:
+    if held is not None and appended(held) is not None and isinstance(held, ast.Expr):
+        return held.value.args[0] if isinstance(held.value, ast.Call) else None
+    return held.value if isinstance(held, ast.Assign | ast.Return) else None
+
+
+def made_empty(name: ast.Name, scope: ast.AST) -> ast.stmt | None:
+    made = [n for n in own_nodes(scope) if isinstance(n, ast.Assign) and named(n.targets[0], (name.id,))]
+    empty = made and isinstance(made[0].value, ast.List) and not made[0].value.elts
+    return made[0] if empty and len(made) == 1 else None
 
 
 def annotated(held: ast.Assign, scope: ast.AST, written: str) -> Edit | None:
@@ -83,8 +106,8 @@ def annotated(held: ast.Assign, scope: ast.AST, written: str) -> Edit | None:
     return written_after(target, f": {written}")
 
 
-def given_back(scope: ast.AST, written: str) -> Edit | None:
-    if not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
+def given_back(held: ast.stmt | None, scope: ast.AST, written: str) -> Edit | None:
+    if held is None or not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
         return None
     given = [n.value for n in own_nodes(scope) if isinstance(n, ast.Return)]
     whole = [v for v in given if v is not None and not is_none(v)]

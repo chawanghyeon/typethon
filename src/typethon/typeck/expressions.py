@@ -79,6 +79,7 @@ from typethon.typeck.function_values import infer_FunctionValue, lent_function, 
 from typethon.typeck.lineage import method_named, no_truth_method
 from typethon.typeck.method_calls import operator_call
 from typethon.typeck.method_values import function_from
+from typethon.typeck.mixed_displays import as_any
 from typethon.typeck.narrowing import kill_paths, narrow, path_key
 from typethon.typeck.never_returns import require_ending
 from typethon.typeck.open_types import asked_early, fill_expected, needs_optional
@@ -255,7 +256,8 @@ def coerce(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -
         return lent_function(cx, e, t, expected)
     if wrapped_by(t, expected) and use is not Mode.INOUT:
         assert isinstance(expected, OptT | UnionT)
-        if (use is Mode.READ and not is_copy(t) and gives_place(cx, e)) or e in cx.views:
+        lent = gives_place(cx, e) or e in cx.lookups
+        if (use is Mode.READ and not is_copy(t) and lent) or e in cx.views:
             cx.views[e] = expected
         else:
             cx.wraps[e] = expected
@@ -295,9 +297,13 @@ def infer(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
 
 
 def infer_Constant(cx: FnCtxt, e: ast.Constant, expected: Type | None, use: Mode) -> Type:
-    if e.value is None and isinstance(expected, OptT):
+    if e.value is not None:
+        return type_of_constant(e)
+    if isinstance(expected, OptT):
         return expected
-    return NONE if e.value is None and expected in (JSONV, NONE) else type_of_constant(e)
+    if expected in (JSONV, NONE):
+        return NONE
+    raise needs_optional(e, as_any(cx, e))
 
 
 def infer_Name(cx: FnCtxt, e: ast.Name, expected: Type | None, use: Mode) -> Type:
@@ -432,8 +438,6 @@ def type_of_constant(e: ast.Constant) -> Type:
         return STR
     if isinstance(v, bytes):
         return BYTES
-    if v is None:
-        raise needs_optional(e)
     raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"unsupported literal `{source_text(e)}`")
 
 

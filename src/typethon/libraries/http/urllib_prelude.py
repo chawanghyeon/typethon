@@ -87,6 +87,11 @@ class UrlopenResponse:
         return None
 
 
+def ttw__url_scheme(url: str) -> str:
+    scheme, colon, _ = url.partition(":")
+    return "" if colon == "" or "/" in scheme else scheme.lower()
+
+
 class UrlRequest:
     def __init__(
         self,
@@ -97,6 +102,8 @@ class UrlRequest:
         unverifiable: bool = False,
         method: str | None = None,
     ) -> None:
+        if ttw__url_scheme(url) == "":
+            raise ValueError(f"unknown url type: {url!r}")
         self.full_url: str = url
         self.data: bytes | None = data
         self.headers: dict[str, str] = {}
@@ -146,6 +153,8 @@ def ttw__urlopen_request(
     url: UrlRequest, data: bytes | None = None, timeout: int | float | None = None
 ) -> UrlopenResponse:
     request = UrlRequest(url.full_url, url.data if data is None else data, url.headers, method=url.method)
+    if ttw__url_scheme(request.full_url) not in ("http", "https"):
+        raise UrllibURLError(f"unknown url type: {ttw__url_scheme(request.full_url)}")
     headers = ttw__urlopen_headers(request)
     body = b"" if request.data is None else request.data
     client = ttw__native_net_open_client(True, 0, "")

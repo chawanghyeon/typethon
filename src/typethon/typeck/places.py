@@ -37,6 +37,7 @@ from typethon.middle.types import (
     holds_loans,
     immutable,
     item_type,
+    lendable_type,
     member_help,
     named_fields,
     of_any_length,
@@ -462,6 +463,16 @@ def lends(cx: FnCtxt, value: ast.expr) -> bool:
         return False
     table = variable_place(cx, call[1].value)
     return isinstance(table, DictT) and not immutable(table.value)
+
+
+def lends_default(cx: FnCtxt, value: ast.expr) -> bool:
+    call = method_call(value)
+    if call is None or call[1].attr != "get" or len(call[0].args) != 2:
+        return False
+    if unknown(cx, access_path(call[1].value)[0]):
+        return False
+    table = variable_place(cx, call[1].value)
+    return isinstance(table, DictT) and lendable_type(table.value)
 
 
 def called_function(cx: FnCtxt, value: ast.expr) -> Func | None:

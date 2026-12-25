@@ -10,7 +10,7 @@ from typethon.syntax.annotation_parts import generic_name
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import calls_hidden, empty_set
 from typethon.typeck.arguments import arity, no_keywords
-from typethon.typeck.attribute_calls import call_attribute
+from typethon.typeck.attribute_calls import call_attribute, called_object
 from typethon.typeck.builtin_calls import args_as_text, pow_mod, typed_builtin
 from typethon.typeck.exception_groups import GROUP_STEPS, group_step
 from typethon.typeck.files import SPECIAL_CALLS, input_line, open_file, std_stream
@@ -89,9 +89,7 @@ def imported_call(cx: FnCtxt, e: ast.Call, called: ast.Name) -> Type:
 def call_object(cx: FnCtxt, e: ast.Call, held: ast.Name) -> Type:
     if method_named(cx, cx.current().vars[held.id].type, "__call__") is None:
         raise error_at(held, Code.INVALID_CALL, f"`{held.id}` is not a function")
-    f = placed(ast.Attribute(held, "__call__", ast.Load()), held)
-    e.func = f
-    return call_attribute(cx, e, f)
+    return called_object(cx, e, held)
 
 
 def builtin_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
