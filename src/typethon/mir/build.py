@@ -57,6 +57,7 @@ from typethon.mir.build_places import (
     condition,
     operand_of,
     place_of,
+    split,
     temp_place,
     value_of,
     write_none,
@@ -181,8 +182,7 @@ def stmt_If(b: BodyBuilder, s: ast.If) -> None:
         end_statement(b, s)
         build_block(b, s.body)
         return
-    cond = condition(b, s)
-    b.diamond(cond, lambda: build_block(b, s.body), lambda: build_block(b, s.orelse), span_of(s))
+    split(b, s, lambda: build_block(b, s.body), lambda: build_block(b, s.orelse))
 
 
 def always(b: BodyBuilder, e: ast.expr) -> bool:

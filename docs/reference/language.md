@@ -791,7 +791,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `pickle` | refused. Write `json` or a model's `model_dump_json` |
 | `pprint` | a dict or a set is printed when its keys or items have an order: numbers, texts, `bytes`, tuples of them, or, for the keys of a dict, an `IntEnum` or a `StrEnum`. A `TypedDict` is refused. `PrettyPrinter` takes no `stream`: write `f.write(printer.pformat(x) + "\n")` |
 | `pydantic`, `pydantic_settings` | see [below](#pydantic) |
-| `queue`, `threading` | refused, as a program is one thread. Use `asyncio.Queue` and `asyncio.create_task` |
+| `queue`, `threading` | refused, as a program is one thread. Use `asyncio.Queue` and `asyncio.create_task`; `--fix` takes the locks out of a file that starts no thread |
 | `random` | `seed(int)` gives CPython's numbers. Write `secrets` for `SystemRandom` |
 | `re` | see [below](#re) |
 | `shlex` | `split`, `join`, `quote` and the class `shlex`, which reads a `str`: write `shlex.shlex(f.read())` for a file. No `source`, `sourcehook`, `debug` or `next(lex)`. To read `lex.lineno` between tokens, call `lex.get_token()` in a `while` |

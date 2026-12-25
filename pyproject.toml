@@ -1303,6 +1303,7 @@ layers = [
     "compile_time",
     "arguments",
     "comprehensions",
+    "needless_locks",
     "branches",
     "field_order",
     "rebinding",

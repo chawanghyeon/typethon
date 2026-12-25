@@ -5,7 +5,7 @@ from typethon.middle.types import JSON_VALUE, JSONV, Kind, ListT, Mode, OptT, Ty
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import method_call
 from typethon.syntax.expressions import is_place
-from typethon.syntax.new_nodes import called
+from typethon.syntax.new_nodes import called, entries_given
 from typethon.typeck.arguments import read_again
 from typethon.typeck.iteration import kept_view
 from typethon.typeck.lineage import record_names
@@ -81,6 +81,8 @@ def any_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Type | No
         return None
     if f.attr in VIEWS and e not in cx.pinned:
         raise kept_view([e])
+    if f.attr == "update" and e.keywords:
+        e.args, e.keywords = [entries_given(e.args, e)], []
     name = POPS.get(len(e.args), "pop_or") if f.attr == "pop" else f.attr
     found = path_within(cx, f.value) if f"{JSON_VALUE}.${WITHIN}{name}" in cx.funcs else None
     method = f"${OWN}{name}" if found is None else f"${WITHIN}{name}"

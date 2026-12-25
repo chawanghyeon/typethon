@@ -37,6 +37,7 @@ from typethon.mir.body import (
     Aggregate,
     Assign,
     BinaryOp,
+    BlockId,
     Constant,
     Copy,
     Deref,
@@ -52,6 +53,7 @@ from typethon.mir.body import (
     Place,
     Ref,
     RefKind,
+    SwitchInt,
     UnaryOp,
     Use,
     indexed,
@@ -232,9 +234,55 @@ def condition(b: BodyBuilder, s: ast.If | ast.While | ast.Assert) -> Operand:
     return cond
 
 
+def binds_late(e: ast.expr) -> bool:
+    if isinstance(e, ast.UnaryOp):
+        return isinstance(e.op, ast.Not) and binds_late(e.operand)
+    later = e.values[1:] if isinstance(e, ast.BoolOp) else []
+    return any(isinstance(n, ast.NamedExpr) for part in later for n in walk(part))
+
+
+def ends_of(b: BodyBuilder, e: ast.expr) -> tuple[list[BlockId], list[BlockId]]:
+    if isinstance(e, ast.UnaryOp) and binds_late(e):
+        held, missed = ends_of(b, e.operand)
+        return missed, held
+    if isinstance(e, ast.BoolOp) and binds_late(e):
+        return ends_of_parts(b, e)
+    cond = truth_of(b, e)
+    held_block, missed_block = b.new_block(), b.new_block()
+    b.terminate(SwitchInt(cond, held_block, missed_block, span_of(e)))
+    return [held_block], [missed_block]
+
+
+def ends_of_parts(b: BodyBuilder, e: ast.BoolOp) -> tuple[list[BlockId], list[BlockId]]:
+    decided: list[BlockId] = []
+    both = isinstance(e.op, ast.And)
+    for part in e.values:
+        held, missed = ends_of(b, part)
+        going, left = (held, missed) if both else (missed, held)
+        decided += left
+        b.current = b.jump_to_new(going)
+    return ([b.current], decided) if both else (decided, [b.current])
+
+
+def split(b: BodyBuilder, s: ast.If | ast.IfExp, held: Callable[[], None], missed: Callable[[], None]) -> None:
+    whole = isinstance(s, ast.If)
+    if not binds_late(s.test):
+        cond = condition(b, s) if isinstance(s, ast.If) else truth_of(b, s.test)
+        b.diamond(cond, held, missed, span_of(s))
+        return
+    ends, scope, done = ends_of(b, s.test), b.scope, list[BlockId]()
+    for blocks, arm in zip(ends, (held, missed), strict=True):
+        b.current = b.jump_to_new(blocks)
+        if whole:
+            b.scope = [*scope]
+            end_statement(b, s)
+        arm()
+        done.append(b.current)
+    b.current = b.jump_to_new(done)
+
+
 def branches(b: BodyBuilder, e: ast.IfExp, build_branch: Callable[[ast.expr], None]) -> None:
-    cond = truth_of(b, e.test)
-    b.diamond(cond, lambda: build_branch(e.body), lambda: build_branch(e.orelse), span_of(e))
+    split(b, e, lambda: build_branch(e.body), lambda: build_branch(e.orelse))
 
 
 def ends_here(b: BodyBuilder, e: ast.expr) -> None:

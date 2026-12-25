@@ -2,10 +2,10 @@ import ast
 from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Diagnostics, error_at, help_only
+from typethon.diagnostics.errors import Applicability, Diagnostics, Fix, error_at, help_only, replaced
 from typethon.libraries.dataclasses.asdict import HIDDEN, from_dataclasses
 from typethon.syntax.annotation_parts import union_parts
-from typethon.syntax.astutil import anchor_of, placed, source_at, tree_text, write_as
+from typethon.syntax.astutil import anchor_of, placed, source_at, source_text, tree_text, write_as
 from typethon.syntax.calls import visit_arguments
 from typethon.syntax.declarations import classes_by_name
 from typethon.syntax.expressions import is_none, named
@@ -135,10 +135,19 @@ class FieldTables(Transformer):
             write_as(names, node)
             return names
         with self.errors.within():
-            advice = help_only("loop over `fields(C)` with `from dataclasses import fields`")
+            advice = self.listed(node) or help_only("loop over `fields(C)` with `from dataclasses import fields`")
             message = f"`{FIELD_TABLE}` is read only for the names of a dataclass, as `list(C.{FIELD_TABLE})`"
             raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, advice)
         return node
+
+    def listed(self, node: ast.Attribute) -> Fix | None:
+        method = self.parents[node]
+        call = self.parents.get(method)
+        if not isinstance(method, ast.Attribute) or method.attr != "values" or not isinstance(call, ast.Call):
+            return None
+        text = f"fields({source_text(node.value)})"
+        needs = (("dataclasses", "fields"),)
+        return Fix(f"write `{text}`", Applicability.UNSAFE, (replaced(call, text),), needs)
 
 
 def lower_dataclass_functions(tree: ast.Module, errors: Diagnostics) -> None:

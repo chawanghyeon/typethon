@@ -121,6 +121,9 @@ class CompileError(Exception):
     def __str__(self) -> str:
         return "\n".join(f"{d.span.line}:{d.span.col + 1}: error[{d.code}]: {d.message}" for d in self.diagnostics)
 
+    def advised(self, fix: "Fix | None") -> "CompileError":
+        return CompileError(*(replace(d, fix=d.fix or fix) for d in self.diagnostics), files=self.files)
+
 
 FILE_START = Span(1, 0, 1, 0)
 LIBRARY_LINE = 1 << 24

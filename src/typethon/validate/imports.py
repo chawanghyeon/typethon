@@ -26,6 +26,7 @@ from typethon.middle.types import KEY_KINDS
 from typethon.syntax.astutil import tree_text
 from typethon.syntax.import_forms import defined_names
 from typethon.syntax.imports import GUARD, Imported, imported_by, imports_in
+from typethon.syntax.needless_locks import THREADING, without_locks
 from typethon.syntax.scopes import names_inside
 from typethon.syntax.walk import walk
 
@@ -256,19 +257,28 @@ def unknown_member(path: str, libraries: Libraries) -> str:
     return (None if given else reason_for(module, name, libraries)) or f"`{path}` is not supported here"
 
 
-def unavailable_import(node: ast.Import | ast.ImportFrom, text: str, libraries: Libraries) -> CompileError:
+def lock_free(node: ast.stmt, errors: Diagnostics) -> Fix | None:
+    text = errors.text_at(node)
+    others = [top.text for top in errors.tops.values() if top.text != text]
+    edits = without_locks(text, others, getattr(node, "file", None))
+    message = "leave out the locks: one thread runs the program, so no other one waits for them"
+    return Fix(message, Applicability.UNSAFE, edits) if edits else None
+
+
+def unavailable_import(node: ast.Import | ast.ImportFrom, errors: Diagnostics, libraries: Libraries) -> CompileError:
     listed = provided_modules(libraries)
     left = [i for i in imported_by(node) if not provided_plainly(i, libraries)]
     refused = next((i for i in left if i.module not in listed), left[0])
     if refused.aliased and refused.module in listed:
         return renamed_import(node, refused.alias)
-    moved = moved_name(node, refused, text, libraries)
+    moved = moved_name(node, refused, errors.text_at(node), libraries)
     if moved is not None:
         return moved
     module, name = "" if refused.whole else refused.module, refused.name
     reason = reason_for(module, name, libraries)
     if reason is not None:
-        return error_at(node, Code.UNRESOLVED_IMPORT, reason)
+        fix = lock_free(node, errors) if refused.module == THREADING else None
+        return error_at(node, Code.UNRESOLVED_IMPORT, reason, fix)
     return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no module `{module or name}`", NO_MODULE)
 
 

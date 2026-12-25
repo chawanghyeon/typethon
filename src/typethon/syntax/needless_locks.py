@@ -1,0 +1,111 @@
+import ast
+from difflib import SequenceMatcher
+
+from typethon.diagnostics.errors import Edit, Span, source_lines
+from typethon.syntax.astutil import source_text
+from typethon.syntax.branches import Branches, joined, last_line
+from typethon.syntax.imports import imported_by
+from typethon.syntax.names import identifiers
+from typethon.syntax.rebinding import blocks
+from typethon.syntax.walk import walk
+
+THREADING = "threading"
+LOCKS = ("Lock", "RLock")
+
+
+def lock_names(tree: ast.Module) -> set[str]:
+    found = [i for s in tree.body if isinstance(s, ast.Import | ast.ImportFrom) for i in imported_by(s)]
+    whole = {f"{i.local}.{name}" for i in found if i.whole and i.module == THREADING for name in LOCKS}
+    return whole | {i.local for i in found if not i.whole and i.module == THREADING and i.name in LOCKS}
+
+
+def imports_threading(node: ast.stmt) -> bool:
+    return isinstance(node, ast.Import | ast.ImportFrom) and any(i.module == THREADING for i in imported_by(node))
+
+
+def imports_locks_only(node: ast.stmt) -> bool:
+    if not isinstance(node, ast.Import | ast.ImportFrom):
+        return True
+    return all(i.module == THREADING and (i.whole or i.name in LOCKS) for i in imported_by(node))
+
+
+def is_lock(e: ast.expr | None, locks: set[str]) -> bool:
+    if not isinstance(e, ast.Call):
+        return False
+    made = [k.value for k in e.keywords if k.arg == "default_factory"] or [e.func]
+    return not e.args and source_text(made[0]) in locks
+
+
+def holder(node: ast.AST, locks: set[str]) -> ast.expr | None:
+    if isinstance(node, ast.AnnAssign) and (is_lock(node.value, locks) or source_text(node.annotation) in locks):
+        return node.target
+    if isinstance(node, ast.Assign) and is_lock(node.value, locks) and len(node.targets) == 1:
+        return node.targets[0]
+    return None
+
+
+def last_name(e: ast.AST) -> str | None:
+    return e.attr if isinstance(e, ast.Attribute) else e.id if isinstance(e, ast.Name) else None
+
+
+class Locked:
+    def __init__(self, tree: ast.Module) -> None:
+        self.tree, self.locks = tree, lock_names(tree)
+        self.made = [n for n in walk(tree) if isinstance(n, ast.stmt) and holder(n, self.locks) is not None]
+        self.held = {last_name(target) for n in self.made if (target := holder(n, self.locks)) is not None}
+        self.bodies = [n for n in walk(tree) if isinstance(n, ast.With) and all(map(self.taken, n.items))]
+
+    def taken(self, item: ast.withitem) -> bool:
+        return item.optional_vars is None and last_name(item.context_expr) in self.held
+
+    def only_locks(self) -> bool:
+        gone = {n for s in self.made for n in walk(s)} | {n for w in self.bodies for i in w.items for n in walk(i)}
+        gone |= {n for s in self.tree.body if imports_threading(s) for n in walk(s)}
+        named = {*self.held, *(name.partition(".")[0] for name in self.locks)}
+        imports = [s for s in self.tree.body if imports_threading(s)]
+        if not self.made or not imports or None in self.held or not all(map(imports_locks_only, imports)):
+            return False
+        return not any(last_name(n) in named for n in walk(self.tree) if n not in gone)
+
+    def seen_in(self, texts: list[str]) -> bool:
+        shared = {name for name in self.held if name is not None and not name.startswith("_")}
+        return any(not shared.isdisjoint(identifiers(text)) for text in texts)
+
+
+def without_first(lines: list[str]) -> list[str] | None:
+    tree = ast.parse(joined(lines))
+    locked = Locked(tree)
+    if locked.bodies:
+        block = locked.bodies[0]
+        text = Branches(lines, block, False).moved_out(block.body)
+        return (
+            None if text is None else [*lines[: block.lineno - 1], *text.split("\n")[:-1], *lines[last_line(block) :]]
+        )
+    gone = next((s for s in [*locked.made, *tree.body] if s in locked.made or imports_threading(s)), None)
+    if gone is None:
+        return lines
+    alone = any(len(block) == 1 and block[0] is gone for n in walk(tree) for block in blocks(n))
+    kept = [f"{lines[gone.lineno - 1][: gone.col_offset]}pass"] if alone else []
+    before, after = [*lines[: gone.lineno - 1], *kept], lines[last_line(gone) :]
+    while before and after and not before[-1].strip() and not after[0].strip():
+        after = after[1:]
+    return [*before, *after]
+
+
+def changed_lines(old: list[str], new: list[str], file: int | None) -> tuple[Edit, ...]:
+    steps = SequenceMatcher(None, old, new, autojunk=False).get_opcodes()
+    return tuple(
+        Edit(Span(i + 1, 0, last + 1, 0, file), joined(new[k:end]))
+        for step, i, last, k, end in steps
+        if step != "equal"
+    )
+
+
+def without_locks(source: str, others: list[str], file: int | None) -> tuple[Edit, ...]:
+    lines, locked = source_lines(source.removesuffix("\n")), Locked(ast.parse(source))
+    if not locked.only_locks() or locked.seen_in(others):
+        return ()
+    old, new = lines, without_first(lines)
+    while new is not None and new != old:
+        old, new = new, without_first(new)
+    return () if new is None else changed_lines(lines, new, file)

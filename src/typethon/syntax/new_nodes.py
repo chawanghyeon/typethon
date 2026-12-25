@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 from typethon.syntax.astutil import placed, relocated, source_text, write_as
 from typethon.syntax.statements import only_name
@@ -159,3 +159,8 @@ class KeptValues:
     def arguments(self, args: list[ast.expr], keywords: list[ast.keyword]) -> tuple[list[ast.expr], list[ast.keyword]]:
         given = [self.value(a) for a in args]
         return given, [placed(ast.keyword(k.arg, self.value(k.value)), k) for k in keywords]
+
+
+def entries_given(tables: Sequence[ast.expr], call: ast.Call) -> ast.expr:
+    names = [None if k.arg is None else placed(ast.Constant(k.arg), k) for k in call.keywords]
+    return placed(ast.Dict([*(None for _ in tables), *names], [*tables, *(k.value for k in call.keywords)]), call)

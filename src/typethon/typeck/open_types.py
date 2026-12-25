@@ -25,6 +25,7 @@ from typethon.middle.types import (
     UnionT,
     dict_type,
     json_shaped,
+    or_none,
     plain,
     show,
     stored,
@@ -32,7 +33,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import source_text, stands_for
 from typethon.syntax.calls import empty_table
-from typethon.syntax.expressions import is_none
+from typethon.syntax.expressions import is_none, leaves
 from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.walk import own_nodes
 from typethon.typeck.arguments import typed_arguments
@@ -223,6 +224,17 @@ def asked_early(cx: FnCtxt, e: ast.expr) -> bool:
     return True
 
 
+def with_nones(cx: FnCtxt, name: str, t: Type) -> Type:
+    if not isinstance(t, DictT):
+        return t
+    stores = [
+        n for n in own_nodes(cx.current().node) if isinstance(n, ast.Assign) and any(map(is_none, leaves(n.value)))
+    ]
+    tables = [n.targets[0].value for n in stores if isinstance(n.targets[0], ast.Subscript)]
+    held = any(isinstance(e, ast.Name) and cx.bindings.key(e) == name for e in tables)
+    return replace(t, value=or_none(t.value)) if held else t
+
+
 def used_early(cx: FnCtxt, name: str, t: Type | None) -> None:
     e, (target, literal) = cx.early.pop(name), cx.partial[name]
     assigned = [n.targets for n in own_nodes(cx.current().node) if isinstance(n, ast.Assign)]
@@ -242,7 +254,7 @@ def fill(cx: FnCtxt, name: str, t: Type) -> None:
     if name not in cx.partial:
         learn_table(cx, name, t)
     if name in cx.early:
-        used_early(cx, name, t)
+        used_early(cx, name, with_nones(cx, name, t))
     target, literal = cx.partial.pop(name)
     cx.define_local(name, t, target.id)
     cx.types[target] = t
@@ -284,7 +296,7 @@ def as_item(cx: FnCtxt, value: ast.expr, t: Type) -> Type:
 
 def fill_dict(cx: FnCtxt, target: ast.Subscript, name: str, value: ast.expr) -> None:
     key = cx.enter.expr(cx, target.slice, None, Mode.READ)
-    if empty_table(value) and asked_early(cx, target.value):
+    if (empty_table(value) or is_none(value)) and asked_early(cx, target.value):
         raise CompileError()
     require_key(cx, target.slice, key)
     item = item_value(cx, value, None)

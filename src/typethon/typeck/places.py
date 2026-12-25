@@ -2,7 +2,7 @@ import ast
 from typing import NoReturn
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only
+from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.lowering.class_attributes import CONSTANT_ASSIGNED
 from typethon.middle.program import Enumeration, FnDef, Func, Var, shown_name
 from typethon.middle.types import (
@@ -238,7 +238,17 @@ def bounded_help(name: str, limit: str) -> Fix:
     return help_only(f"`{name}` stands for `{limit}` or any subclass, so it has only the fields of `{limit}`")
 
 
+def attribute_table(cx: FnCtxt, e: ast.Attribute, base: Type) -> CompileError:
+    text = f"asdict({source_text(e.value)})"
+    written = Fix(f"write `{text}`", Applicability.UNSAFE, (replaced(e, text),), (("dataclasses", "asdict"),))
+    known = isinstance(base, ClassT | DynT) and cx.classes[base.name].dataclass and isinstance(e.ctx, ast.Load)
+    message = f"{show(base)} holds no dict of attributes"
+    return error_at(e, Code.UNRESOLVED_ATTRIBUTE, message, written if known else help_only("read the fields by name"))
+
+
 def field_type(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
+    if e.attr == "__dict__":
+        raise attribute_table(cx, e, base)
     if isinstance(base, NamedT) or named_fields(base):
         return record_field(cx, e, base)
     if isinstance(base, EnumT):

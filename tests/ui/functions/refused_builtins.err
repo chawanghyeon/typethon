@@ -19,11 +19,11 @@ error[unsupported-syntax]: `slice` is not supported: a slice is written inside `
   |           ^^^^^
   = help: write `xs[a:b:c]`
 
-error[unsupported-syntax]: `vars` is not supported: objects hold no dict of attributes
+error[unresolved-attribute]: bytes holds no dict of attributes
   --> refused_builtins.py:10:11
    |
 10 |     print(vars(data))
-   |           ^^^^
+   |           ^^^^^^^^^^
    = help: read the fields by name
 
 error[unsupported-syntax]: `eval` is not supported: the program is compiled before it runs

@@ -87,6 +87,10 @@ def as_any(cx: FnCtxt, e: ast.expr) -> Fix | None:
     return Fix(message, Applicability.UNSAFE, (replace(edit, span=span),), needs=(("typing", "Any"),))
 
 
+def stored_as_any(cx: FnCtxt, shown: ast.expr, value: ast.expr) -> Fix | None:
+    return as_any(cx, shown) if all(is_json(cx, n) for n in walk(value)) else None
+
+
 def appended(held: ast.stmt) -> ast.Name | None:
     call = held.value if isinstance(held, ast.Expr) else None
     if not isinstance(call, ast.Call) or not is_method(call, "append") or len(call.args) != 1:

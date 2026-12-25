@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from functools import partial
 
 from typethon.diagnostics.codes import Code
@@ -488,7 +488,7 @@ def infer_Dict(cx: FnCtxt, e: ast.Dict, expected: Type | None, use: Mode) -> Typ
         return expected
     if None in e.keys:
         return spread(cx, e, expected if isinstance(expected, DictT) else None, Gather.DICT)
-    key_t = expected.key if isinstance(expected, DictT) else None
+    key_t = expected.key if isinstance(expected, DictT) else of_differing_lengths(cx, e.keys)
     value_t = expected.value if isinstance(expected, DictT) else None
     for k, v in zip(e.keys, e.values, strict=True):
         assert k is not None
@@ -497,6 +497,17 @@ def infer_Dict(cx: FnCtxt, e: ast.Dict, expected: Type | None, use: Mode) -> Typ
         value_t = literal_part(cx, v, value_t, "values")
     assert key_t is not None and value_t is not None
     return dict_type(key_t, value_t, e)
+
+
+def of_differing_lengths(cx: FnCtxt, items: Sequence[ast.expr | None]) -> Type | None:
+    tuples = [item.elts for item in items if isinstance(item, ast.Tuple)]
+    if len(tuples) != len(items) or len({len(parts) for parts in tuples}) < 2:
+        return None
+    parts = [part for held in tuples for part in held]
+    if not all(isinstance(part, ast.Constant) for part in parts):
+        return None
+    types = {cx.enter.expr(cx, part, None, Mode.READ) for part in parts}
+    return VarTupleT(types.pop()) if len(types) == 1 else None
 
 
 def literal_part(cx: FnCtxt, e: ast.expr, expected: Type | None, what: str) -> Type:
@@ -513,7 +524,7 @@ def one_type(cx: FnCtxt, e: ast.expr, t: Type, expected: Type, what: str) -> Non
 
 
 def infer_Set(cx: FnCtxt, e: ast.Set, expected: Type | None, use: Mode) -> Type:
-    elem = expected.elem if isinstance(expected, SetT) else None
+    elem = expected.elem if isinstance(expected, SetT) else of_differing_lengths(cx, e.elts)
     if starred(e.elts):
         return spread(cx, e, elem, Gather.SET)
     for el in e.elts:
@@ -535,7 +546,7 @@ def list_literal(cx: FnCtxt, e: ast.List | ast.Tuple, expected: Type | None) -> 
                 as_any(cx, e) or help_only("annotate it like `xs: list[int] = []`"),
             )
         return expected
-    elem = expected.elem if isinstance(expected, ListT) else None
+    elem = expected.elem if isinstance(expected, ListT) else of_differing_lengths(cx, e.elts)
     kind = "tuple items" if isinstance(e, ast.Tuple) else "list elements"
     start = item_value(cx, e.elts[0], elem)
     first = elem if elem is not None and converted_fix(e.elts[0], start, elem) is not None else start

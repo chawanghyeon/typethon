@@ -1,5 +1,6 @@
 import ast
 import re
+import tokenize
 
 from typethon.diagnostics.errors import Edit, Span, deleted_lines, replaced, source_lines
 from typethon.syntax.flow import has_yield, may_fall_off
@@ -7,6 +8,7 @@ from typethon.syntax.rebinding import end, path_to, start
 from typethon.syntax.scopes import bound_names
 from typethon.syntax.walk import walk
 
+TEXT_TOKENS = ("STRING", "FSTRING_MIDDLE")
 CHAINED = re.compile(r"\s*(else|elif)\b")
 
 
@@ -26,8 +28,14 @@ def joined(lines: list[str]) -> str:
     return "".join(f"{line}\n" for line in lines)
 
 
+def inside_texts(lines: list[str]) -> set[int]:
+    tokens = tokenize.generate_tokens(iter(joined(lines).splitlines(keepends=True)).__next__)
+    texts = [t for t in tokens if tokenize.tok_name[t.type] in TEXT_TOKENS]
+    return {line for t in texts for line in range(t.start[0] + 1, t.end[0] + 1)}
+
+
 class Branches:
-    def __init__(self, lines: list[str], held: ast.If, alone: bool) -> None:
+    def __init__(self, lines: list[str], held: ast.If | ast.With, alone: bool) -> None:
         self.lines, self.held, self.alone = lines, held, alone
         self.indent = lines[held.lineno - 1][: held.col_offset]
         self.follows = self.continues(held)
@@ -43,6 +51,12 @@ class Branches:
     def below(self, stmts: list[ast.stmt]) -> list[str]:
         return self.lines[first_line(stmts[0]) : last_line(stmts[-1])]
 
+    def outdented(self, stmts: list[ast.stmt], extra: int) -> list[str]:
+        lines, texts = self.written(stmts), inside_texts(self.lines)
+        first = last_line(stmts[-1]) - len(lines) + 1
+        shorter = [line[extra:] if not line[:extra].strip() else line.lstrip() for line in lines]
+        return [old if i in texts else new for i, (old, new) in enumerate(zip(lines, shorter, strict=True), first)]
+
     def written(self, stmts: list[ast.stmt]) -> list[str]:
         first = first_line(stmts[0]) - 1
         while self.lines[first - 1].strip().startswith("#") or not self.lines[first - 1].strip():
@@ -54,7 +68,7 @@ class Branches:
         if beside is not None:
             lines = [self.indent + beside, *self.below(stmts)]
         else:
-            lines = [line[extra:] if not line[:extra].strip() else line.lstrip() for line in self.written(stmts)]
+            lines = self.outdented(stmts, extra)
         text = joined(lines)
         try:
             body = ast.parse(f"if 1:\n{text}" if self.indent else text).body
@@ -72,7 +86,7 @@ class Branches:
         return joined([f"{self.indent}else: {beside}", *self.below(self.held.body)])
 
     def when_false(self) -> str | None:
-        rest = self.held.orelse
+        rest = self.held.orelse if isinstance(self.held, ast.If) else []
         if not rest:
             return f"{self.indent}pass\n" if self.alone and not self.follows else ""
         if not self.follows and not self.continues(rest[0]):

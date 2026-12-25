@@ -48,6 +48,7 @@ from typethon.typeck.choices import Again
 from typethon.typeck.conditions import each_branch
 from typethon.typeck.exception_values import names_owner
 from typethon.typeck.instance_tests import read_as
+from typethon.typeck.mixed_displays import stored_as_any
 from typethon.typeck.narrowing import is_opened, kill_paths, path_key
 from typethon.typeck.open_types import (
     awaiting,
@@ -310,11 +311,12 @@ def assign_place(cx: FnCtxt, target: ast.expr, value: ast.expr) -> None:
     note_recut(cx, target, value)
     try:
         require_assignable(value, cx.enter.expr(cx, value, place, Mode.OWN), place)
-    except CompileError:
+    except CompileError as error:
         root = subscripted_name(target)
         shown = None if root is None else cx.displays.get(cx.bindings.key(root))
         if shown is not None:
             loosen(cx, shown)
+            raise error.advised(stored_as_any(cx, shown, value)) from None
         raise
 
 

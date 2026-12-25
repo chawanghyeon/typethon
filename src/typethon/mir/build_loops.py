@@ -29,7 +29,7 @@ from typethon.mir.body import (
     Use,
 )
 from typethon.mir.build_checks import check_count, length_of_place, list_parts, numbered
-from typethon.mir.build_places import condition, into, standing, value_of, var_place, variable
+from typethon.mir.build_places import binds_late, condition, ends_of, into, standing, value_of, var_place, variable
 from typethon.mir.build_scopes import build_block, end_statement, leave_scopes, released
 from typethon.mir.build_state import BodyBuilder, Loop, moved
 from typethon.syntax.calls import method_call
@@ -56,6 +56,14 @@ class LoopHead:
 
 def stmt_While(b: BodyBuilder, s: ast.While) -> None:
     header = b.enter_new_block()
+    if binds_late(s.test):
+        (held, missed), scope = ends_of(b, s.test), b.scope
+        b.current = b.jump_to_new(missed)
+        end_statement(b, s)
+        left, b.current, b.scope = b.current, b.jump_to_new(held), scope
+        end_statement(b, s)
+        loop_body(b, s, LoopHead(Constant(True, BOOL), header, missed=(left,)), lambda: None)
+        return
     more = Constant(True, BOOL) if endless(s) else condition(b, s)
     loop_body(b, s, LoopHead(more, header), lambda: None)
 

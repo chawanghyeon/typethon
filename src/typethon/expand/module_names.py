@@ -88,7 +88,7 @@ class Reads(Shadowing):
             return deprecated_alias(node, name, fix)
         if not importable(module, name, self.imports.libraries):
             stand_in = name_import(module, name, node)
-            return unavailable_import(stand_in, self.errors.text_at(node), self.imports.libraries)
+            return unavailable_import(stand_in, self.errors, self.imports.libraries)
         other = name in self.imports.taken or (name in self.imports.given and not self.imports.gives(member))
         if not other and not any(name in found for found in self.hidden):
             return None

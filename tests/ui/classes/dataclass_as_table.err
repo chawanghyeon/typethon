@@ -1,0 +1,22 @@
+error[unresolved-attribute]: Flag holds no dict of attributes
+  --> dataclass_as_table.py:17:28
+   |
+17 |         return json.dumps([f.__dict__ for f in self.flags])
+   |                            ^^^^^^^^^^
+   = help: write `asdict(f)` (unsafe fix)
+
+error[unresolved-attribute]: Flag holds no dict of attributes
+  --> dataclass_as_table.py:20:27
+   |
+20 |         return json.dumps(vars(self.flags[0]))
+   |                           ^^^^^^^^^^^^^^^^^^^
+   = help: write `asdict(self.flags[0])` (unsafe fix)
+
+error[unsupported-syntax]: `__dataclass_fields__` is read only for the names of a dataclass, as `list(C.__dataclass_fields__)`
+  --> dataclass_as_table.py:26:28
+   |
+26 |     print({f.name for f in Flag.__dataclass_fields__.values()} == {"kind", "score", "tags"})
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `fields(Flag)` (unsafe fix)
+
+3 errors

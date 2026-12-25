@@ -11,7 +11,16 @@ from typethon.syntax.astutil import placed, source_text, write_as
 from typethon.syntax.calls import called_name, calls_builtin, is_method, starred
 from typethon.syntax.comprehensions import each_of, items_written
 from typethon.syntax.expressions import named
-from typethon.syntax.new_nodes import as_list, assigning, called, loaded, store_name, whole, yielding_item
+from typethon.syntax.new_nodes import (
+    as_list,
+    assigning,
+    called,
+    entries_given,
+    loaded,
+    store_name,
+    whole,
+    yielding_item,
+)
 from typethon.syntax.scopes import comprehension_targets
 from typethon.syntax.statements import caught_classes
 from typethon.syntax.substitution import renamed
@@ -259,8 +268,7 @@ class IterableRewriter(ItemRewriter):
         if len(node.keywords) > 1 and any(kw.arg is None for kw in node.keywords):
             advice = 'write a display, as `{**d, "key": value}`, which keeps the last value of a key given twice'
             raise error_at(node, Code.UNSUPPORTED_SYNTAX, "`dict` takes one `**` or named keywords", help_only(advice))
-        names = [None if kw.arg is None else placed(ast.Constant(kw.arg), kw) for kw in node.keywords]
-        return placed(ast.Dict([*(None for _ in whole), *names], [*whole, *(kw.value for kw in node.keywords)]), node)
+        return entries_given(whole, node)
 
     def handed(self, node: ast.Call, method: str) -> ast.expr:
         arg = node.args[0]

@@ -135,6 +135,8 @@ class OneSpelling(Transformer):
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
         by_place(node)
+        if calls_builtin(node, "vars") and len(node.args) == 1 and "vars" not in self.taken and not node.keywords:
+            return placed(ast.Attribute(node.args[0], "__dict__", ast.Load()), node)
         read = member_named(node, "getattr", 2)
         if read is not None:
             return placed(ast.Attribute(*read, ast.Load()), node)

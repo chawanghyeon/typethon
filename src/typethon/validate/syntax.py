@@ -218,7 +218,7 @@ def top_level_item(node: ast.stmt, module: Module, errors: Diagnostics, position
     if isinstance(node, ast.ImportFrom) and is_allowed_import(node, module.libraries):
         return {a.name for a in node.names}
     if isinstance(node, ast.Import | ast.ImportFrom) and imported(node) not in standing_modules(module.libraries):
-        raise unavailable_import(node, errors.text_at(node), module.libraries)
+        raise unavailable_import(node, errors, module.libraries)
     if not is_main_guard(node):
         top_level(node, module, position, errors.text_at(node))
     return set()

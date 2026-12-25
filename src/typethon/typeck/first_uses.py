@@ -4,14 +4,26 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.errors import CompileError
-from typethon.middle.types import DictT, ListT, Mode, OptT, SetT, Type, UnionT, VarTupleT, dict_type, present, set_type
+from typethon.middle.types import (
+    DictT,
+    ListT,
+    Mode,
+    OptT,
+    SetT,
+    Type,
+    UnionT,
+    VarTupleT,
+    dict_type,
+    present,
+    set_type,
+)
 from typethon.syntax.astutil import order_of
 from typethon.syntax.calls import empty_table, method_call
 from typethon.syntax.expressions import leaves, named
 from typethon.syntax.walk import Transformer, own_nodes, walk
 from typethon.typeck.choices import Again
 from typethon.typeck.instances import instance_of, unify_type
-from typethon.typeck.open_types import PARTIALS, item_value, used_early
+from typethon.typeck.open_types import PARTIALS, item_value, used_early, with_nones
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_reads import require_key
 
@@ -145,7 +157,9 @@ def look_ahead(cx: FnCtxt, name: str, kind: type) -> Type | None:
     place = named_place(cx, name)
     t = held(Uses(cx, place), place, kind)
     cx.poisoned = lost
-    return None if t is None or any(isinstance(part, OptT | UnionT) for part in vars(t).values()) else t
+    if t is None or any(isinstance(part, OptT | UnionT) for part in vars(t).values()):
+        return None
+    return with_nones(cx, name, t)
 
 
 def known_key(cx: FnCtxt, name: str) -> None:

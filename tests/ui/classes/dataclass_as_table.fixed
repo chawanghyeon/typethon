@@ -1,0 +1,30 @@
+import json
+from dataclasses import dataclass, field, asdict, fields
+
+
+@dataclass
+class Flag:
+    kind: str
+    score: float
+    tags: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Report:
+    flags: list[Flag]
+
+    def shown(self) -> str:
+        return json.dumps([asdict(f) for f in self.flags])
+
+    def first(self) -> str:
+        return json.dumps(asdict(self.flags[0]))
+
+
+def main() -> None:
+    report = Report([Flag("a", 1.5)])
+    print(report.shown(), report.first())
+    print({f.name for f in fields(Flag)} == {"kind", "score", "tags"})
+
+
+if __name__ == "__main__":
+    main()
