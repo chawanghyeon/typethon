@@ -18,7 +18,9 @@ def parsed(text: str) -> int:
     assert m is not None
     print(m.group(1), m.group(2))
     if text and m.group(2) == "2":
-        return int(m.group(2)) + int(m.group(1))
+        found = m.group(2)
+        assert found is not None
+        return int(found) + int(m.group(1))
     return 0
 
 

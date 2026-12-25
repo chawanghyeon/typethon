@@ -96,6 +96,7 @@ if __name__ == "__main__":
 
 - `data["k"]`, `len`, `in`, `get`, `==`, `print` and `isinstance(data, dict)` work on an `Any`, and slices, unpacking, format
   specs, `int(data["n"])` and `str(data["n"])`. Arithmetic and the methods of a text do not: write `name: str = data["name"]` first.
+  After `isinstance(x, (int, float))`, `x < 3` works on an `Any`; to compute, write `float(x)`.
 - Change an `Any` where it is stored: `data["a"]["tags"].append("x")`, `data["rows"][i]["seen"] = True`. A name given to a part
   of it is a copy: `part = data["a"]`, then `part["k"] = 1`, is an error.
 - A `set`, a date, `bytes`, `Decimal`, `UUID` or `Path` does not go into an `Any`: write `str(x)` or `sorted(s)`.

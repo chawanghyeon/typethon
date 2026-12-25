@@ -1,4 +1,5 @@
 import ast
+import builtins
 from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
@@ -72,6 +73,13 @@ ABSTRACT_CLASSES = {
     "MutableSequence": ("list",),
     "Iterable": (*KIND_OF_ITEMS, "dict", "set", "frozenset"),
 }
+ABSENT = ("memoryview", "complex", "type")
+JSON_CLASSES = (dict, list, tuple, str, int, float, bool)
+NOT_JSON = tuple(
+    name
+    for name, made in vars(builtins).items()
+    if isinstance(made, type) and not issubclass(made, (*JSON_CLASSES, BaseException)) and made is not object
+)
 NO_TEST = help_only("annotate the value with a union or a class that has subclasses, or remove the test")
 
 
@@ -153,6 +161,40 @@ def concrete_classes(cx: FnCtxt, e: ast.Call) -> None:
     e.args[1] = tuple_of(found, e.args[1]) if found else e.args[1]
 
 
+def never_named(cx: FnCtxt, part: ast.expr, names: tuple[str, ...]) -> str | None:
+    if not isinstance(part, ast.Name) or (part.id in cx.classes and part.id not in cx.errors.shown):
+        return None
+    spelled = cx.errors.shown.get(part.id, part.id)
+    return spelled if spelled in names else None
+
+
+def tested_type(cx: FnCtxt, value: ast.expr) -> Type:
+    return unnarrowed(cx, value) if assigned(cx, value) else cx.enter.expr(cx, value, None, Mode.READ)
+
+
+def possible_classes(cx: FnCtxt, e: ast.Call) -> None:
+    given = second_of_two(e)
+    parts = given.elts if isinstance(given, ast.Tuple) else annotation_members(given)
+    if not any(never_named(cx, part, (*ABSENT, *NOT_JSON)) for part in parts):
+        return
+    t = present(tested_type(cx, e.args[0]))
+    if t is None or isinstance(t, FnT | ClosureT | BoxFnT):
+        return
+    never = [never_named(cx, part, (*ABSENT, *NOT_JSON) if t == JSONV else ABSENT) for part in parts]
+    left = [part for part, name in zip(parts, never, strict=True) if name is None]
+    if not left:
+        raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, never_one(t, never), without_test(cx, e, False, False))
+    if len(left) < len(parts):
+        e.args[1] = tuple_of(left, e.args[1])
+
+
+def never_one(t: Type, names: list[str | None]) -> str:
+    if t != JSONV:
+        return one_answer(t)
+    held = f"an `Any` holds a JSON value and never a `{names[0]}`, so the test is always False"
+    return f"{held}; a parameter that is given one names it in a union in place of `Any`"
+
+
 def runtime_kinds(t: Type | None) -> tuple[str, ...] | None:
     members = t.members if isinstance(t, UnionT) else (t,)
     if any(m is None or isinstance(m, ClassT | DynT | OpaqueT) for m in members):
@@ -184,11 +226,12 @@ def class_instance(cx: FnCtxt, e: ast.Call) -> Type:
     if exceptions_named(cx, e):
         return one_by_one(cx, e)
     concrete_classes(cx, e)
+    possible_classes(cx, e)
     classes = tested_classes(cx, e)
     if not classes:
         raise one_class(e)
     value = e.args[0]
-    t = unnarrowed(cx, value) if assigned(cx, value) else cx.enter.expr(cx, value, None, Mode.READ)
+    t = tested_type(cx, value)
     if t == JSONV:
         return any_test(cx, e, value, classes)
     if t == OptT(JSONV) and path_key(cx, value) is not None:
@@ -346,10 +389,21 @@ def variant_test(cx: FnCtxt, e: ast.Call, union: UnionT, t: Type, classes: list[
     if never == classes:
         problem = f"this {show(union)} value is never a `{never[0]}`, so the test is always False"
         raise error_at(value, Code.INVALID_ARGUMENT_TYPE, problem, answer_fix(cx, e, union, False))
-    if never:
-        problem = f"this {show(union)} value is never a `{never[0]}`, so testing it finds nothing"
+    doubtful = next((cls for cls in never if not all(surely_never(cx, m, cls) for m in union.members)), None)
+    if doubtful is not None:
+        problem = f"this {show(union)} value is never a `{doubtful}`, so testing it finds nothing"
         hint = help_only(f"test one of {', '.join(f'`{runtime_class(m)}`' for m in union.members)}")
         raise error_at(value, Code.INVALID_ARGUMENT_TYPE, problem, hint)
+    return members_test(cx, e, union, t, [cls for cls in classes if cls not in never])
+
+
+def surely_never(cx: FnCtxt, t: Type, cls: str) -> bool:
+    inherited = isinstance(t, ClassT | DynT) and cls in cx.classes and below(cx, t.name, cls)
+    return certain(t, cls) and not inherited and same_in_cpython(cx, t, cls)
+
+
+def members_test(cx: FnCtxt, e: ast.Call, union: UnionT, t: Type, classes: list[str]) -> Type:
+    value = e.args[0]
     fits = [i for i, m in enumerate(union.members) if set(classes) & set(runtime_lineage(m))]
     held = held_members(cx, value, t)
     chosen = [i for i in fits if union.members[i] in held] or fits

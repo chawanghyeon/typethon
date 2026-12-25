@@ -24,5 +24,6 @@ error[invalid-return-type]: `first` must return str, got str | None
    |
 27 |     return ch
    |     ^^^^^^^^^
+   = help: annotate the result `str | None`, or return another value where this one is None
 
 4 errors

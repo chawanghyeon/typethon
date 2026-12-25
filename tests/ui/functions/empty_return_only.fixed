@@ -1,0 +1,21 @@
+from typing import Any
+import json
+
+
+def nothing() -> list[Any]:
+    return []
+
+
+def perhaps(found: bool) -> list[Any] | None:
+    if not found:
+        return None
+    return []
+
+
+def main() -> None:
+    print(json.dumps(nothing()))
+    print(perhaps(True), perhaps(False))
+
+
+if __name__ == "__main__":
+    main()

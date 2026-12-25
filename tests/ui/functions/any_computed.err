@@ -38,7 +38,7 @@ error[unresolved-attribute]: `lower` needs a str, got Any
    |
 20 |     print([p["name"].lower() for p in x["p"]])
    |            ^^^^^^^^^^^^^^^
-   = help: put it in a typed variable first: `name: str = p['name']`, which checks the value
+   = help: read it as `str(p['name'])`, which makes text of any value, where Python raises for one that is not text (unsafe fix)
 
 error[unresolved-attribute]: `startswith` needs a str, got Any
   --> any_computed.py:22:12

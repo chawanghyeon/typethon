@@ -1,0 +1,8 @@
+error[missing-annotation]: function `words` needs a return annotation
+ --> empty_return_beside_typed.py:1:1
+  |
+1 | def words(text: str):
+  | ^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> list[str]` (safe fix)
+
+1 error

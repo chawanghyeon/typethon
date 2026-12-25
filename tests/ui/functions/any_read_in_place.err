@@ -1,0 +1,15 @@
+error[unsupported-operator]: `row['price']` is Any, which cannot be ordered before it has a type
+ --> any_read_in_place.py:6:36
+  |
+6 |     return [row for row in rows if row["price"] <= limit]
+  |                                    ^^^^^^^^^^^^^^^^^^^^^
+  = help: read it as `float(row['price'])`, which makes a float of a whole number, and takes a text, where Python raises (unsafe fix)
+
+error[unsupported-operator]: `row['n']` is Any, which cannot be ordered before it has a type
+  --> any_read_in_place.py:12:10
+   |
+12 |     elif row["n"] > 1.5:
+   |          ^^^^^^^^^^^^^^
+   = help: read it as `float(row['n'])`, which makes a float of a whole number, and takes a text, where Python raises (unsafe fix)
+
+2 errors

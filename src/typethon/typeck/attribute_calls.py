@@ -70,7 +70,7 @@ from typethon.typeck.templates import template_call
 from typethon.typeck.text_methods import str_method
 from typethon.typeck.translations import str_static, translated
 from typethon.typeck.typed_dict_calls import typed_method
-from typethon.typeck.typed_reads import require_key, typed_first
+from typethon.typeck.typed_reads import converted_here, require_key, typed_or_converted
 from typethon.typeck.union_members import by_member
 from typethon.typeck.variants import variant
 
@@ -288,16 +288,23 @@ def builtin_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Typ
         f,
         Code.UNRESOLVED_ATTRIBUTE,
         f"`{name}` needs a {' or '.join(owners)}, got {show(recv)}",
-        any_method_help(cx, f, owners)
-        if recv == JSONV
-        else held_help(cx, f.value, recv) or as_table(cx, f.value, recv),
+        method_help(cx, f, recv, owners),
     )
+
+
+def method_help(cx: FnCtxt, f: ast.Attribute, recv: Type, owners: list[str]) -> Fix | None:
+    if recv == JSONV:
+        return any_method_help(cx, f, owners)
+    found = held_help(cx, f.value, recv) or as_table(cx, f.value, recv)
+    if owners != ["str"] or present(recv) != JSONV or (found is not None and found.edits):
+        return found
+    return converted_here(cx, f.value, STR) or found
 
 
 def any_method_help(cx: FnCtxt, f: ast.Attribute, owners: list[str]) -> Fix | None:
     read = source_text(f.value)
     if owners == ["str"]:
-        return typed_first(cx, f.value, STR)
+        return typed_or_converted(cx, f.value, STR)
     if "list" not in owners:
         return None
     return help_only(f"put it in a typed list, change that and store it back: `{read} = items`")

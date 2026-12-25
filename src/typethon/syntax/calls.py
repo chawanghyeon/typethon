@@ -12,6 +12,10 @@ def call_args(e: ast.Call) -> list[ast.expr]:
     return [*e.args, *(kw.value for kw in e.keywords)]
 
 
+def steps_of(node: ast.AST) -> list[ast.Call | ast.Await | ast.NamedExpr]:
+    return [n for n in walk(node) if isinstance(n, ast.Call | ast.Await | ast.NamedExpr)]
+
+
 def named_argument(source: str, given: ast.expr, i: int) -> str:
     at = (given.lineno, given.col_offset)
     for call in walk(ast.parse(source)) if given.lineno > 0 else ():

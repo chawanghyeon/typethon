@@ -1,0 +1,13 @@
+import re
+
+
+def main() -> None:
+    m = re.match(r"(a)?b", "b")
+    if m is not None:
+        found = m.group(1)
+        assert found is not None
+        print(found.upper())
+
+
+if __name__ == "__main__":
+    main()

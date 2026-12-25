@@ -3,13 +3,13 @@ error[unresolved-attribute]: `title` needs a str, got str | None
   |
 7 |     return m.group(2).title() + "=" + m.group(1)
   |            ^^^^^^^^^^^^^^^^
-  = help: check `is not None` first
+  = help: check `is not None` first: the program stops here when it is None (unsafe fix)
 
 error[invalid-argument-type]: `int` does not take str | None
   --> re_match_from_caller.py:11:12
    |
 11 |     return int(m[2])
    |            ^^^^^^^^^
-   = help: check `is not None` first
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
 
 2 errors

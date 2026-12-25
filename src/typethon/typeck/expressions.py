@@ -393,6 +393,8 @@ def infer_IfExp(cx: FnCtxt, e: ast.IfExp, expected: Type | None, use: Mode) -> T
     orelse = branch_type(cx, e.orelse, wanted, use, narrowed[1])
     if body != orelse and orelse == OptT(body):
         return coerce(cx, e.body, body, orelse, use)
+    if expected is not None and orelse != JSONV and body == OptT(orelse):
+        return coerce(cx, e.orelse, orelse, body, use)
     if isinstance(body, NeverT) or isinstance(orelse, NeverT):
         return orelse if isinstance(body, NeverT) else body
     if body == orelse:

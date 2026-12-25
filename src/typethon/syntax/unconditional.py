@@ -2,6 +2,7 @@ import ast
 
 from typethon.diagnostics.errors import source_lines
 from typethon.syntax.astutil import tree_text
+from typethon.syntax.calls import steps_of
 from typethon.syntax.expressions import dotted_name
 from typethon.syntax.names import untaken
 from typethon.syntax.rebinding import Position, end, function_path, start, statement_at, taken_names
@@ -46,14 +47,18 @@ def asserted_before(source: str, e: ast.expr) -> tuple[ast.stmt, str] | None:
     return None if found is None else (found[0], f"{found[1]}assert {tree_text(e)} is not None\n")
 
 
-def only_call(held: ast.stmt, e: ast.expr) -> bool:
-    calls = [n for n in walk(held) if isinstance(n, ast.Call | ast.Await)]
-    return all(start(n) >= start(e) and (end(n) <= end(e) or start(n) == start(e)) for n in calls)
+def runs_first(held: ast.stmt, e: ast.expr) -> bool:
+    return all(end(n) > start(e) for n in steps_of(held))
+
+
+def is_stored(held: ast.stmt, e: ast.expr) -> bool:
+    kept = [n for n in walk(held) if isinstance(getattr(n, "ctx", None), ast.Store | ast.Del)]
+    return any(isinstance(n, ast.expr) and (start(n), end(n)) == (start(e), end(e)) for n in kept)
 
 
 def named_before(source: str, e: ast.expr) -> tuple[ast.stmt, str, str] | None:
-    found = held_before(source, e) if isinstance(e, ast.Call) else None
-    if found is None or not only_call(found[0], e):
+    found = held_before(source, e) if isinstance(e, ast.Call | ast.Subscript | ast.Attribute) else None
+    if found is None or is_stored(found[0], e) or not runs_first(found[0], e):
         return None
     tree, (held, indent) = ast.parse(source), found
     path = function_path(tree, start(e))

@@ -29,6 +29,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import placed, source_text, stands_for
+from typethon.syntax.calls import empty_table
 from typethon.syntax.expressions import bool_literal, is_none, leaves, named
 from typethon.syntax.flow import may_fall_off
 from typethon.syntax.walk import own_nodes
@@ -139,6 +140,9 @@ def infer_return(cx: FnCtxt, func: Func, s: ast.Return) -> None:
     if s.value is None or without_value(cx, s.value):
         cx.bare_returns.setdefault(func.name, s)
         return
+    if empty_table(s.value):
+        cx.empty_returns.setdefault(func.name, s.value)
+        return
     if part_is_none(s.value) or func.name in cx.open_results:
         open_result(cx, func, s.value)
         return
@@ -150,6 +154,8 @@ def infer_return(cx: FnCtxt, func: Func, s: ast.Return) -> None:
         return
     if cx.bare_returns.pop(func.name, None) is not None:
         returns_as(cx, func, t if isinstance(t, OptT) else OptT(t))
+    if cx.empty_returns.pop(func.name, None) is not None:
+        returns_as(cx, func, t)
     func.ret = returning(func, t)
 
 
@@ -249,6 +255,10 @@ def close_end(cx: FnCtxt, func: Func) -> None:
 def close_return(cx: FnCtxt, func: Func) -> None:
     if func.returned != INFERRED or is_lambda_func(cx, func):
         return
+    empty = cx.empty_returns.pop(func.name, None)
+    if empty is not None:
+        t = cx.enter.expr(cx, empty, None, Mode.OWN)
+        returns_as(cx, func, t if cx.bare_returns.pop(func.name, None) is None else OptT(t))
     for value in [s.value for s in own_nodes(func.node) if isinstance(s, ast.Return) and s.value is not None]:
         cx.types[value] = NONE
     func.ret = result_without_value(cx, func)
@@ -274,7 +284,10 @@ def stmt_Return(cx: FnCtxt, s: ast.Return) -> None:
 
 
 def returned_fix(cx: FnCtxt, value: ast.expr, got: Type, ret: Type) -> Fix | None:
-    return converted_fix(value, got, ret) or declared_as(cx, value, got, ret) or as_builtin(cx, value, got, ret)
+    found = converted_fix(value, got, ret) or declared_as(cx, value, got, ret) or as_builtin(cx, value, got, ret)
+    if found is not None or got != OptT(ret):
+        return found
+    return help_only(f"annotate the result `{show(got)}`, or return another value where this one is None")
 
 
 def handed_over(cx: FnCtxt, value: ast.expr, ret: Type) -> ast.expr | None:

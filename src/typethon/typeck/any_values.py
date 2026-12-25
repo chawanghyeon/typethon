@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import Fix, error_at, help_only
 from typethon.middle.program import Rewrite
 from typethon.middle.types import (
     BOOL,
@@ -25,8 +25,25 @@ from typethon.syntax.astutil import placed
 from typethon.typeck.any_conversions import any_conversion
 from typethon.typeck.lineage import record_names
 from typethon.typeck.method_calls import operator_call
-from typethon.typeck.narrowing import EXCLUDED, HELD, KIND_TYPES, TABLES, any_held, kill_paths, path_key, stays_any
+from typethon.typeck.narrowing import (
+    EXCLUDED,
+    HELD,
+    KIND_TYPES,
+    NUMBER,
+    NUMERIC,
+    TABLES,
+    any_held,
+    kill_paths,
+    path_key,
+    stays_any,
+)
 from typethon.typeck.state import FnCtxt, Narrowed
+
+TESTED = "test `dict`, `list`, `tuple`, `str`, `int`, `float` or `bool`, or compare it with None"
+
+
+def in_union(name: str) -> Fix:
+    return help_only(f"write what it takes in place of `Any`, as the union `{name} | str | int`")
 
 
 def instances_of(name: str) -> str:
@@ -97,6 +114,8 @@ def kind_test(cx: FnCtxt, e: ast.expr, value: ast.expr, names: list[str], asked:
         held = {f"{key}{HELD}": KIND_TYPES[names[0]]}
     elif held:
         held[f"{key}{HELD}"] = JSONV
+    if len(names) > 1 and set(names) <= {*NUMERIC}:
+        held[f"{key}{NUMBER}"] = NONE
     cx.instance_tests[e] = (others, held) if asked.negate else (held, others)
     return BOOL
 
@@ -109,6 +128,6 @@ def any_test(cx: FnCtxt, e: ast.Call, value: ast.expr, tested: list[ast.Name]) -
                 value,
                 Code.INVALID_ARGUMENT_TYPE,
                 f"an `Any` holds a JSON value, so `isinstance` cannot tell whether it is a `{name}`",
-                help_only("test `dict`, `list`, `tuple`, `str`, `int`, `float` or `bool`, or compare it with None"),
+                in_union(name) if name in cx.classes or name in cx.enums else help_only(TESTED),
             )
     return kind_test(cx, e, value, names, Rewrite(is_kind(cx, e, value, "|".join(map(instances_of, names)))))

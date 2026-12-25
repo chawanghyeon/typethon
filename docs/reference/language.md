@@ -553,13 +553,20 @@ if __name__ == "__main__":
   as do a slice `x["k"][:3]`, `a, b = x["pair"]`, `for a, b in x["pairs"]`, `x["k"] is True`, `dict(x)` and a format spec
   `f"{x['k']:>8}"`. `int(x["n"])`, `float(x["n"])` and `str(x["n"])` convert one.
 - Computing with one is an error. Where the operation tells the type, as `x["name"].lower()` does, the fix writes
-  `name: str = x["name"]` on the line before.
+  `name: str = x["name"]` on the line before. Where no line can stand before, as in the test of a comprehension or an `elif`, it
+  writes `float(row["price"])`, `int(...)` or `str(...)` around the read, if the value beside it or the dicts the function
+  puts in the list show the type. These also take a text or make one, so review them: they are unsafe fixes.
 - `isinstance(x, Mapping)`, `MutableMapping`, `Sequence`, `MutableSequence` and `Iterable` test for the builtin types that
   fit them, for an `Any` and for a value that may be a dict or a list. `print(type(x))` and `f"{type(x)}"` show the class
   as CPython does; a class of a library is shown only by `type(x).__name__`.
 - `isinstance(x, dict)`, `type(x) is int` and `match` tell its kind and narrow it. `list`, `tuple`, `str`, `int`, `float` and
   `bool` work the same way. Test `bool` before `int`. Give `x["k"]` a name before the test, because only a name or a
   field is narrowed.
+- After `isinstance(x, (int, float))` the program may compare `x` with `<`, `<=`, `>` and `>=`. To add or multiply it, write
+  `float(x)`.
+- A JSON value is never `bytes`, `bytearray`, `memoryview`, `set` or `frozenset`: beside other classes, as in
+  `isinstance(x, (str, bytes))`, these are left out of the test, and alone they are an error, because the answer is always
+  False. A parameter that does get one, or an object of a class, names it: `x: Node | str | int`.
 - `x["k"] = v`, `del x["k"]` and the methods `append`, `extend`, `insert`, `remove`, `reverse`, `pop`, `clear`, `update` and
   `setdefault` change it, at any depth: `x["a"]["b"].append(v)`. `sort` needs a typed list, which is stored back.
 - `part = x["a"]` is a copy, which CPython shares. Changing `part["b"]`, or `x["a"]` while `part` is read later, is

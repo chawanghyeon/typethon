@@ -1,0 +1,22 @@
+error[missing-annotation]: field `self.name` needs a type annotation
+ --> any_never_that_class.py:7:9
+  |
+7 |         self.name = name
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: str` (safe fix)
+
+error[invalid-argument-type]: an `Any` holds a JSON value and never a `bytes`, so the test is always False; a parameter that is given one names it in a union in place of `Any`
+  --> any_never_that_class.py:11:23
+   |
+11 |     return isinstance(value, (bytes, bytearray, memoryview))
+   |                       ^^^^^
+   = help: write `False` for `isinstance(value, (bytes, bytearray, memoryview))`, which is always False (unsafe fix)
+
+error[invalid-argument-type]: an `Any` holds a JSON value, so `isinstance` cannot tell whether it is a `Node`
+  --> any_never_that_class.py:15:23
+   |
+15 |     return isinstance(value, Node)
+   |                       ^^^^^
+   = help: write what it takes in place of `Any`, as the union `Node | str | int`
+
+3 errors

@@ -13,6 +13,7 @@ from typethon.middle.types import (
     Mode,
     OptT,
     SetT,
+    TupleT,
     Type,
     UnionT,
     VarTupleT,
@@ -22,7 +23,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import order_of
 from typethon.syntax.calls import empty_table, method_call
-from typethon.syntax.expressions import leaves, named
+from typethon.syntax.expressions import is_none, leaves, named
 from typethon.syntax.walk import Transformer, own_nodes, walk
 from typethon.typeck.choices import Again
 from typethon.typeck.instances import instance_of, unify_type
@@ -36,6 +37,16 @@ Place = Callable[[ast.expr], bool]
 USES = (ast.Assign, ast.AugAssign, ast.Call, ast.Subscript)
 POURS = {"extend": ListT, "update": DictT}
 OF_JSON: dict[type, Type] = {ListT: ListT(JSONV), DictT: DictT(STR, JSONV)}
+
+
+def tests_of(test: ast.expr) -> list[ast.expr]:
+    return test.values if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And) else [test]
+
+
+def holds_value(test: ast.expr, name: str) -> bool:
+    if isinstance(test, ast.Compare) and isinstance(test.ops[0], ast.IsNot) and is_none(test.comparators[0]):
+        test = test.left
+    return named(test, (name,))
 
 
 @dataclass
@@ -54,6 +65,11 @@ class Uses:
     def tests(self, e: ast.expr) -> bool:
         guards = [n.test for n in own_nodes(self.cx.current().node) if isinstance(n, ast.If)]
         return isinstance(e, ast.Name) and any(named(n, (e.id,)) for test in guards for n in walk(test))
+
+    def guarded(self, e: ast.expr) -> bool:
+        ifs = [n for n in own_nodes(self.cx.current().node) if isinstance(n, ast.If)]
+        around = [n.test for n in ifs if any(part is e for s in n.body for part in walk(s))]
+        return isinstance(e, ast.Name) and any(holds_value(part, e.id) for test in around for part in tests_of(test))
 
     def twin(self, e: ast.expr) -> ast.expr:
         return self.cx.bindings.copied(e) if self.apart else e
@@ -94,6 +110,7 @@ def list_or_set(uses: Uses, n: ast.AST, place: Place) -> Type | None:
     item = uses.kept(given) if name in ("append", "add") else None
     if item is None:
         return None
+    item = present(item) or item if uses.guarded(given) else item
     return ListT(item) if name == "append" else set_type(item, given)
 
 
@@ -101,14 +118,17 @@ def poured(uses: Uses, value: ast.expr, kind: type) -> Type | None:
     held = uses.read(value)
     if held == JSONV and kind in OF_JSON:
         return OF_JSON[kind]
-    return held if isinstance(held, kind) and not isinstance(held, VarTupleT) else None
+    if isinstance(held, kind) and not isinstance(held, VarTupleT):
+        return held
+    items = held.elem if kind is DictT and isinstance(held, ListT | SetT) else None
+    return None if items is None or isinstance(items, TupleT) else set_type(items, value)
 
 
-def items_held(uses: Uses, place: Place) -> Type | None:
+def items_held(uses: Uses, place: Place, kind: type | None) -> Type | None:
     for n in uses.nodes:
         added = isinstance(n, ast.AugAssign) and isinstance(n.op, ast.Add) and place(n.target)
         found = poured(uses, n.value, ListT) if added else list_or_set(uses, n, place)
-        if found is not None:
+        if found is not None and (kind is None or isinstance(found, kind)):
             return found
     return None
 
@@ -150,7 +170,7 @@ def value_of(uses: Uses, entry: Place) -> Type | None:
 def held(uses: Uses, place: Place, kind: type | None) -> Type | None:
     found = None
     with suppress(CompileError):
-        found = items_held(uses, place)
+        found = items_held(uses, place, kind)
     if found is None and kind in (DictT, None):
         entry = entry_of(place)
         key = key_of(uses, entry)

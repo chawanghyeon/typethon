@@ -15,6 +15,7 @@ from typethon.middle.types import (
     OF_LIBRARY,
     ORDER_KINDS,
     ORDERED,
+    STR,
     Kind,
     ListT,
     Mode,
@@ -33,11 +34,13 @@ from typethon.syntax.astutil import placed, source_text, stands_for
 from typethon.syntax.calls import method_call
 from typethon.syntax.new_nodes import called, loaded
 from typethon.syntax.rebinding import end
+from typethon.typeck.item_evidence import item_type_shown, text_default
 from typethon.typeck.iteration import iterated, listed_over, loopable, looped_argument
 from typethon.typeck.lineage import orders_by_user
 from typethon.typeck.places import gathers_lent, is_variable_place
 from typethon.typeck.returns import lent_value
 from typethon.typeck.state import FnCtxt
+from typethon.typeck.typed_reads import converted_here
 
 REDUCED = {"any": Intrinsic.ANY_OF, "all": Intrinsic.ALL_OF, "min": Intrinsic.MIN_OF, "max": Intrinsic.MAX_OF}
 DEFAULTED = {"min": Intrinsic.MIN_OR, "max": Intrinsic.MAX_OR}
@@ -79,7 +82,7 @@ def reduce_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
         return sum_start(cx, e, item)
     if name in ("any", "all") and item != BOOL:
         return truths_reduced(cx, e, name, given, mode)
-    reduced_item(e, name, item)
+    reduced_item(cx, e, name, item)
     if listed:
         cx.calls[e] = REDUCED[name]
     return BOOL if name in ("any", "all") else item
@@ -119,7 +122,7 @@ def start_fix(e: ast.Call, start: str) -> Fix:
 
 
 def sum_start(cx: FnCtxt, e: ast.Call, elem: Type) -> Type:
-    reduced_item(e, "sum", elem)
+    reduced_item(cx, e, "sum", elem)
     use = Mode.OWN if isinstance(e.args[0], ast.GeneratorExp) else Mode.READ
     if len(e.args) == 2 and cx.enter.expr(cx, e.args[1], elem, use) != elem:
         raise error_at(e.args[1], Code.INVALID_ARGUMENT_TYPE, f"the start of this sum must be {show(elem)}")
@@ -138,21 +141,26 @@ PICKED = "give `key=` a function that returns a number or a text of each item, o
 CANNOT_CHANGE = f"{prim_names(ORDERED)}, {OF_LIBRARY}, or a tuple of them"
 
 
-def reduced_item(node: ast.AST, name: str, t: Type) -> None:
+def reduced_item(cx: FnCtxt, node: ast.expr, name: str, t: Type) -> None:
     if name in ("min", "max"):
         if not extreme_item(t):
             text = f"`{name}` without `key=` takes items that are {CANNOT_CHANGE}; got {show(t)}"
-            fix = converted_help(node, "item") if t == JSONV else help_only(PICKED)
+            fix = converted_help(cx, node, "item") if t == JSONV else help_only(PICKED)
             raise error_at(node, Code.INVALID_ARGUMENT_TYPE, text, fix)
         return
     allowed = REDUCIBLE[name]
     if t not in allowed and not (library_number(t) and name == "sum"):
         text = f"`{name}` takes {' or '.join(map(show, allowed))} items, got {show(t)}"
-        raise error_at(node, Code.INVALID_ARGUMENT_TYPE, text, converted_help(node, "item") if t == JSONV else None)
+        fix = converted_help(cx, node, "item") if t == JSONV else None
+        raise error_at(node, Code.INVALID_ARGUMENT_TYPE, text, fix)
 
 
-def converted_help(node: ast.AST, what: str) -> Fix:
+def converted_help(cx: FnCtxt, node: ast.expr, what: str) -> Fix:
     read = node.elt if isinstance(node, ast.ListComp | ast.GeneratorExp) else node
+    shown = item_type_shown(cx, read) or (STR if what == "key" and text_default(read) else None)
+    made = None if shown is None else converted_here(cx, read, shown)
+    if made is not None:
+        return made
     return help_only(f"say what each {what} is, as `int({source_text(read)})`, which checks the value")
 
 
@@ -212,7 +220,7 @@ def keyed_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
             keyed.keys,
             Code.INVALID_ARGUMENT_TYPE,
             f"a key must give {ORDER_KINDS}; got {show(keys.elem)}",
-            converted_help(keyed.keys, "key") if keys.elem == JSONV else None,
+            converted_help(cx, keyed.keys, "key") if keys.elem == JSONV else None,
         )
     if isinstance(e.func, ast.Attribute):
         return sort_by(cx, e, e.func.value, [keyed.keys, e.func.value, reverse])

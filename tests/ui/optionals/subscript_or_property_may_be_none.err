@@ -1,0 +1,29 @@
+error[missing-annotation]: field `self.names` needs a type annotation
+ --> subscript_or_property_may_be_none.py:6:9
+  |
+6 |         self.names = names
+  |         ^^^^^^^^^^
+  = help: write the type it holds: `: list[str]` (safe fix)
+
+error[readonly-parameter]: this keeps `names`, which the caller only lends
+ --> subscript_or_property_may_be_none.py:6:22
+  |
+6 |         self.names = names
+  |                      ^^^^^
+  = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[invalid-argument-type]: argument 1 of `upper` must be str, got str | None
+  --> subscript_or_property_may_be_none.py:20:18
+   |
+20 |     return upper(m["code"])
+   |                  ^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[invalid-argument-type]: argument 1 of `upper` must be str, got str | None
+  --> subscript_or_property_may_be_none.py:24:18
+   |
+24 |     return upper(account.first)
+   |                  ^^^^^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+4 errors

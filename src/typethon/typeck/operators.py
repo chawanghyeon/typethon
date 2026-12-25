@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
+from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.lowering.builtin_lowering import IN_RANGE
 from typethon.middle.program import SET_OPERATORS, Intrinsic, Rewrite, Taken, Taking
 from typethon.middle.shared_copies import copied_items
@@ -43,7 +43,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import placed, source_text, stands_for, write_as
 from typethon.syntax.calls import calls_builtin, empty_set, starred
-from typethon.syntax.expressions import all_leaves, bool_literal, impure, is_none
+from typethon.syntax.expressions import all_leaves, bool_literal, impure, is_none, named
 from typethon.syntax.new_nodes import called, constants_at, loaded
 from typethon.typeck.annotations import signed_literal
 from typethon.typeck.any_lending import holds_any, read_as_lent
@@ -58,7 +58,7 @@ from typethon.typeck.item_evidence import item_type_shown
 from typethon.typeck.iteration import comprehension_over, dict_view, kept_view, listed_argument
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import base_type, operator_call, rewrite_as, taking
-from typethon.typeck.narrowing import any_held, narrow, path_key
+from typethon.typeck.narrowing import NUMBER, any_held, narrow, path_key, tested_key
 from typethon.typeck.never_returns import recover
 from typethon.typeck.none_asserts import held_help
 from typethon.typeck.open_types import asked_early
@@ -67,7 +67,7 @@ from typethon.typeck.returns import lent_value
 from typethon.typeck.shown import one_equality, plain_class
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.templates import percent_call
-from typethon.typeck.typed_reads import changed_first, ordered_first, typed_first
+from typethon.typeck.typed_reads import changed_first, ordered_first, typed_first, typed_or_converted
 
 ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.FloorDiv, ast.Mod)
 BITS = (ast.BitAnd, ast.BitOr, ast.BitXor)
@@ -95,6 +95,7 @@ COMPARING: dict[type[ast.cmpop], str] = {
     ast.GtE: "__ge__",
 }
 MIRRORED: dict[type[ast.cmpop], str] = {ast.Gt: "__lt__", ast.GtE: "__le__", ast.Lt: "__gt__", ast.LtE: "__ge__"}
+Side = tuple[ast.expr, Type]
 COMBINED = frozenset((INT, FLOAT))
 COMPARED = frozenset((INT, FLOAT, BOOL))
 
@@ -297,15 +298,16 @@ def value_binop_type(cx: FnCtxt, op: ast.operator, left: Type, right: Type, node
 
 
 def operand_first(cx: FnCtxt, op: ast.operator, node: ast.AST, left: Type, right: Type) -> Fix | None:
+    joining = isinstance(op, ast.Add)
     if isinstance(node, ast.AugAssign):
-        return changed_first(cx, node) if left == JSONV else typed_first(cx, node.value)
+        kept = left if left == FLOAT or (left == STR and joining) else None
+        return changed_first(cx, node) if left == JSONV else typed_or_converted(cx, node.value, kept)
     if not isinstance(node, ast.BinOp):
         return None
     known, unknown = (right, node.left) if left == JSONV else (left, node.right)
     divided = isinstance(op, ast.Div) or known == FLOAT
-    joined_text = known == STR and isinstance(op, ast.Add)
-    wanted = FLOAT if divided and known in (INT, FLOAT) else STR if joined_text else None
-    return typed_first(cx, unknown, item_type_shown(cx, unknown) or wanted)
+    wanted = FLOAT if divided and known in (INT, FLOAT) else STR if known == STR and joining else None
+    return typed_or_converted(cx, unknown, item_type_shown(cx, unknown) or wanted)
 
 
 def combined_type(cx: FnCtxt, op: ast.operator, left: Type, right: Type, node: ast.AST) -> Type:
@@ -376,7 +378,36 @@ def merged_dicts(cx: FnCtxt, t: DictT, node: ast.AST) -> Type:
     return t
 
 
+def tested_number(cx: FnCtxt, e: ast.expr) -> bool:
+    key = tested_key(cx, e)
+    return key is not None and f"{key}{NUMBER}" in cx.narrowed and any_held(cx, e) == JSONV
+
+
+def read_twice(e: ast.expr) -> bool:
+    counted = isinstance(e, ast.Call) and named(e.func, ("int", "float", "len")) and not e.keywords
+    return not any(map(impure, e.args if counted and isinstance(e, ast.Call) else [e]))
+
+
+def compared_as(cx: FnCtxt, e: ast.Compare, key: str | None, kind: str) -> ast.expr:
+    sides = [(s, read_again(cx, s)) for s in (e.left, *e.comparators)]
+    left, *rest = [called(kind, [read], s) if path_key(cx, s) == key else read for s, read in sides]
+    return placed(ast.Compare(left, e.ops, rest), e)
+
+
+def number_compare(cx: FnCtxt, e: ast.Compare) -> Type | None:
+    sides = [e.left, *e.comparators]
+    number = next((s for s in sides if tested_number(cx, s)), None)
+    if number is None or any(type(op) not in MIRRORED for op in e.ops) or not all(map(read_twice, sides)):
+        return None
+    key, test = path_key(cx, number), called("isinstance", [read_again(cx, number), loaded("float", e)], e)
+    chosen = ast.IfExp(test, compared_as(cx, e, key, "float"), compared_as(cx, e, key, "int"))
+    return tested_as(cx, e, placed(chosen, e))
+
+
 def compare(cx: FnCtxt, e: ast.Compare) -> Type:
+    numbers = number_compare(cx, e)
+    if numbers is not None:
+        return numbers
     if len(e.ops) != 1:
         return chained_compare(cx, e)
     op, typed = e.ops[0], type_test(cx, e)
@@ -561,9 +592,10 @@ def chained_compare(cx: FnCtxt, e: ast.Compare) -> Type:
         raise error_at(
             e, Code.UNSUPPORTED_OPERATOR, "`in` and `is` cannot be chained", help_only("split the test with `and`")
         )
-    types = [cx.enter.expr(cx, x, None, Mode.READ) for x in [e.left, *e.comparators]]
-    for op, left, right in zip(e.ops, types, types[1:], strict=False):
-        ordering_type(cx, op, left, right, e)
+    sides = [(x, cx.enter.expr(cx, x, None, Mode.READ)) for x in [e.left, *e.comparators]]
+    for op, left, right in zip(e.ops, sides, sides[1:], strict=False):
+        held_sides(cx, op, left, right, e)
+        ordering_type(cx, op, left[1], right[1], e)
     return BOOL
 
 
@@ -615,9 +647,8 @@ def order_call(cx: FnCtxt, e: ast.Compare, op: ast.cmpop, t: Type, chosen: tuple
     return BOOL
 
 
-def held_sides(cx: FnCtxt, op: ast.cmpop, left: Type, right: Type, e: ast.Compare) -> None:
-    against = e.comparators[0]
-    sides = (e.left, left, against), (against, right, e.left)
+def held_sides(cx: FnCtxt, op: ast.cmpop, left: Side, right: Side, e: ast.Compare) -> None:
+    sides = (*left, right[0]), (*right, left[0])
     for side, t, other in sides if type(op) in MIRRORED else ():
         if isinstance(t, OptT):
             require_value(cx, t, side, side)
@@ -626,8 +657,22 @@ def held_sides(cx: FnCtxt, op: ast.cmpop, left: Type, right: Type, e: ast.Compar
             raise error_at(e, Code.UNSUPPORTED_OPERATOR, text, ordered_first(cx, side, other))
 
 
+def by_identity(cx: FnCtxt, plain: str, e: ast.Compare) -> CompileError:
+    written = "remove `eq=False`" if cx.classes[plain].dataclass else "add `@dataclass`"
+    text = f"`{plain}` objects compare by identity in CPython"
+    return error_at(e, Code.UNSUPPORTED_OPERATOR, text, help_only(f"{written} to compare fields"))
+
+
+def unordered(t: Type, e: ast.Compare) -> CompileError:
+    if not isinstance(t, EnumT):
+        return error_at(e, Code.UNSUPPORTED_OPERATOR, f"unsupported comparison for {show(t)}")
+    text = f"the members of `{t.name}` have no order, as in CPython"
+    return error_at(e, Code.UNSUPPORTED_OPERATOR, text, help_only("compare their `.value`s"))
+
+
 def ordering_type(cx: FnCtxt, op: ast.cmpop, left: Type, right: Type, e: ast.Compare) -> Type:
-    held_sides(cx, op, left, right, e)
+    if len(e.ops) == 1:
+        held_sides(cx, op, (e.left, left), (e.comparators[0], right), e)
     rules = opaque_rules(left, right)
     if left != right and rules is not None and rules.meets:
         if not {left, right} & {*rules.meets}:
@@ -644,30 +689,14 @@ def ordering_type(cx: FnCtxt, op: ast.cmpop, left: Type, right: Type, e: ast.Com
         return user
     plain = plain_class(cx, left, e, "eq")
     if plain is not None:
-        raise error_at(
-            e,
-            Code.UNSUPPORTED_OPERATOR,
-            f"`{plain}` objects compare by identity in CPython",
-            help_only(
-                "remove `eq=False` to compare fields"
-                if cx.classes[plain].dataclass
-                else "add `@dataclass` to compare fields"
-            ),
-        )
+        raise by_identity(cx, plain, e)
     if ordered(left) or isinstance(left, SetT) or (isinstance(op, ast.Eq | ast.NotEq) and left != NONE):
         return BOOL
     if isinstance(left, EnumT) and cx.enums[left.name].mixin:
         for side in (e.left, e.comparators[0]):
             held_value(cx, side, left)
         return BOOL
-    if isinstance(left, EnumT):
-        raise error_at(
-            e,
-            Code.UNSUPPORTED_OPERATOR,
-            f"the members of `{left.name}` have no order, as in CPython",
-            help_only("compare their `.value`s"),
-        )
-    raise error_at(e, Code.UNSUPPORTED_OPERATOR, f"unsupported comparison for {show(left)}")
+    raise unordered(left, e)
 
 
 def missing_or_null(cx: FnCtxt, e: ast.Compare) -> ast.expr:

@@ -458,6 +458,7 @@ def check_body(cx: FnCtxt, func: Func) -> None:
     cx.handling = 0
     cx.partial, cx.early, cx.displays, cx.nones, cx.unlearned, cx.unbound = {}, {}, {}, {}, {}, {}
     cx.open_results.pop(func.name, None)
+    cx.empty_returns.pop(func.name, None)
     cx.strict, cx.poisoned = 0, set()
     cx.aliases = []
     cx.narrowed = {}

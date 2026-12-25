@@ -1,0 +1,22 @@
+error[missing-annotation]: field `self.size` needs a type annotation
+ --> union_member_never_certain.py:3:9
+  |
+3 |         self.size = size
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: int` (safe fix)
+
+error[invalid-argument-type]: this float | str value is never a `int`, so testing it finds nothing
+  --> union_member_never_certain.py:11:23
+   |
+11 |     return isinstance(value, (int, str))
+   |                       ^^^^^
+   = help: test one of `float`, `str`
+
+error[invalid-argument-type]: this Shape | str value is never a `Circle`, so testing it finds nothing
+  --> union_member_never_certain.py:15:23
+   |
+15 |     return isinstance(value, (Circle, str))
+   |                       ^^^^^
+   = help: test one of `Shape`, `str`
+
+3 errors

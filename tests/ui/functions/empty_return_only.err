@@ -1,0 +1,15 @@
+error[missing-annotation]: function `nothing` needs a return annotation
+ --> empty_return_only.py:4:1
+  |
+4 | def nothing():
+  | ^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> list[Any]` (safe fix)
+
+error[missing-annotation]: function `perhaps` needs a return annotation
+ --> empty_return_only.py:8:1
+  |
+8 | def perhaps(found: bool):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> list[Any] | None` (safe fix)
+
+2 errors

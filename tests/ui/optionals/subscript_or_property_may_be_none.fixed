@@ -1,0 +1,37 @@
+from typethon import own
+import re
+
+
+class Account:
+    def __init__(self, names: own[list[str]]) -> None:
+        self.names: list[str] = names
+
+    @property
+    def first(self) -> str | None:
+        return self.names[0] if self.names else None
+
+
+def upper(text: str) -> str:
+    return text.upper()
+
+
+def code_of(text: str) -> str:
+    m = re.match(r"(?P<code>\d+)?", text)
+    assert m is not None
+    found = m["code"]
+    assert found is not None
+    return upper(found)
+
+
+def first_of(account: Account) -> str:
+    found = account.first
+    assert found is not None
+    return upper(found)
+
+
+def main() -> None:
+    print(code_of("12"), first_of(Account(["ann"])))
+
+
+if __name__ == "__main__":
+    main()

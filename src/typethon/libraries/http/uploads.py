@@ -4,7 +4,7 @@ from typethon.libraries.http.prelude import render
 from typethon.middle.library import Otherwise, Picked, Variant
 from typethon.middle.types import BYTES, STR, OptT, TupleT, Type, UnionT
 from typethon.syntax.astutil import placed
-from typethon.syntax.calls import is_method, keyword_values
+from typethon.syntax.calls import is_method, keyword_values, steps_of
 from typethon.syntax.expressions import dotted_name, is_none, named, string_literal
 from typethon.syntax.names import read_outside, typed_names
 from typethon.syntax.new_nodes import called, called_method
@@ -44,8 +44,7 @@ SIZES = (2, 3)
 
 
 def is_pure(e: ast.expr) -> bool:
-    calls = [n for n in walk(e) if isinstance(n, ast.Call | ast.Await | ast.NamedExpr)]
-    return all(isinstance(n, ast.Call) and dotted_name(n.func) in PURE_CALLS for n in calls)
+    return all(isinstance(n, ast.Call) and dotted_name(n.func) in PURE_CALLS for n in steps_of(e))
 
 
 def opened_path(e: ast.expr | None) -> ast.expr | None:

@@ -18,7 +18,7 @@ from typethon.middle.types import FLOAT, INT, JSONV, STR, DictT, ListT, OptT, Ty
 from typethon.syntax.astutil import source_text, stands_for
 from typethon.syntax.rebinding import end, start, statement_at
 from typethon.syntax.scopes import Comprehension
-from typethon.syntax.typed_before import same_reads, typed_before, wanted_name
+from typethon.syntax.typed_before import as_written, same_reads, stands_at, typed_before, wanted_name
 from typethon.syntax.walk import own_nodes
 from typethon.typeck.item_evidence import item_type_shown, type_shown
 from typethon.typeck.state import FnCtxt
@@ -34,11 +34,16 @@ OPERATOR_TEXTS: dict[type[ast.operator], str] = {
 }
 OPENED = re.compile(rb"(^|[\s(\[{=,:])\($")
 WORDS: dict[Type, str] = {STR: "text", FLOAT: "number", INT: "number", ListT(STR): "texts"}
+CONVERTERS: dict[Type, tuple[str, str]] = {
+    STR: ("str", "makes text of any value, where Python raises for one that is not text"),
+    INT: ("int", "also takes a text or a fraction, where Python may raise"),
+    FLOAT: ("float", "makes a float of a whole number, and takes a text, where Python raises"),
+}
 
 
 def ordered_first(cx: FnCtxt, e: ast.expr, other: ast.expr) -> Fix:
     shown, against = item_type_shown(cx, e), type_shown(cx, other, e)
-    return typed_first(cx, e, shown or (FLOAT if against == INT else against))
+    return typed_or_converted(cx, e, shown or (FLOAT if against == INT else against))
 
 
 def changed_first(cx: FnCtxt, s: ast.AugAssign) -> Fix:
@@ -77,16 +82,21 @@ def bare(source: str, e: ast.expr) -> Span:
     return replace(span, col=span.col - 1, end_col=span.end_col + 1)
 
 
-def typed_first(cx: FnCtxt, e: ast.expr, wanted: Type | None = None) -> Fix:
-    wanted = wanted or item_type_shown(cx, e)
-    items = None if wanted is None else looped_over(cx, e)
-    if wanted is not None and items is not None:
-        e, wanted = items, ListT(wanted)
+def whole_read(e: ast.expr, wanted: Type | None) -> ast.expr:
     made = isinstance(e, ast.IfExp) or (isinstance(e, ast.Name) and e.id.startswith("$"))
     written = stands_for(e) if made else e
     e = written if isinstance(written, ast.expr) else e
     while wanted == STR and isinstance(e, ast.Subscript) and isinstance(e.slice, ast.Slice):
         e = e.value
+    return e
+
+
+def typed_first(cx: FnCtxt, e: ast.expr, wanted: Type | None = None) -> Fix:
+    wanted = wanted or item_type_shown(cx, e)
+    items = None if wanted is None else looped_over(cx, e)
+    if wanted is not None and items is not None:
+        e, wanted = items, ListT(wanted)
+    e = whole_read(e, wanted)
     read = source_text(e)
     word = "values" if isinstance(wanted, DictT | ListT) else WORDS.get(wanted or INT, "number")
     if wanted is None:
@@ -105,6 +115,26 @@ def typed_first(cx: FnCtxt, e: ast.expr, wanted: Type | None = None) -> Fix:
         edits += [Edit(replace(bare(source, n), file=file), name) for n in reads]
     message = f"read it as a typed variable, `{name}: {show(wanted)}`, which checks the value"
     return Fix(message, Applicability.UNSAFE, tuple(edits))
+
+
+def converted_here(cx: FnCtxt, e: ast.expr, wanted: Type) -> Fix | None:
+    if wanted not in CONVERTERS:
+        return None
+    name, takes = CONVERTERS[wanted]
+    source = cx.errors.text_at(e)
+    read = as_written(ast.parse(source), whole_read(e, wanted))
+    if not stands_at(source, read, read):
+        return None
+    span = replace(bare(source, read), file=span_of(e).file)
+    message = f"read it as `{name}({source_text(read)})`, which {takes}"
+    return Fix(message, Applicability.UNSAFE, (Edit(span, f"{name}({ast.get_source_segment(source, read)})"),))
+
+
+def typed_or_converted(cx: FnCtxt, e: ast.expr, wanted: Type | None) -> Fix:
+    wanted = wanted or item_type_shown(cx, e)
+    fix = typed_first(cx, e, wanted)
+    made = None if fix.edits or wanted is None else converted_here(cx, e, wanted)
+    return made or fix
 
 
 def typed_target(cx: FnCtxt, key: ast.expr, whole: Type) -> Fix | None:
@@ -128,5 +158,7 @@ def require_key(cx: FnCtxt, key: ast.expr, t: Type, what: str = "a dict key", wh
         raise error_at(key, Code.INVALID_KEY_TYPE, f"{what} needs a known type, got {show(t)}", fix)
     var = cx.current().vars.get(cx.bindings.key(key)) if isinstance(key, ast.Name) else None
     wanted = OptT(STR) if var is not None and isinstance(var.type, OptT) else STR
-    message = f"{what} needs a known type, got {show(t)}"
-    raise error_at(key, Code.INVALID_KEY_TYPE, message, typed_first(cx, key, wanted))
+    shown = item_type_shown(cx, key)
+    fix = typed_first(cx, key, shown or wanted)
+    made = None if fix.edits or shown is None else converted_here(cx, key, shown)
+    raise error_at(key, Code.INVALID_KEY_TYPE, f"{what} needs a known type, got {show(t)}", made or fix)

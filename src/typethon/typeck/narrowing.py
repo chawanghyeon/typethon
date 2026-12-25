@@ -29,6 +29,8 @@ from typethon.typeck.state import FnCtxt, Narrowed
 HELD = ".*"
 MEMBERS = ".|"
 EXCLUDED = ".!"
+NUMBER = f"{HELD}number"
+NUMERIC = ("int", "float", "bool")
 RAISED = ".$raised"
 ONLY_NONE = UnionT((NONE,))
 KIND_TYPES: dict[str, Type] = {
@@ -124,8 +126,12 @@ class KeptReads(Visitor):
     visit_AnnAssign = visit_NamedExpr = visit_Return = visit_Assign
 
 
+def tested_key(cx: FnCtxt, e: ast.expr) -> str | None:
+    return path_key(cx, e) if cx.narrowed and isinstance(e, ast.Name | ast.Attribute) else None
+
+
 def any_held(cx: FnCtxt, e: ast.expr) -> Type | None:
-    key = path_key(cx, e) if cx.narrowed and isinstance(e, ast.Name | ast.Attribute) else None
+    key = tested_key(cx, e)
     if key is None:
         return None
     scalar = all(f"{key}{EXCLUDED}{name}" in cx.narrowed for name in TABLES)

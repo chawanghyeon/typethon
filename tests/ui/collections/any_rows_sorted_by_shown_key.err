@@ -1,0 +1,15 @@
+error[invalid-argument-type]: a key must give int, float, bool, str, bytes, a number, id, date or time of the standard library, or a list or tuple of them; got Any
+ --> any_rows_sorted_by_shown_key.py:8:19
+  |
+8 |     rows.sort(key=lambda row: row["name"])
+  |                   ^^^^^^^^^^^^^^^^^^^^^^^
+  = help: read it as `str(row['name'])`, which makes text of any value, where Python raises for one that is not text (unsafe fix)
+
+error[invalid-argument-type]: `sum` takes int or float items, got Any
+ --> any_rows_sorted_by_shown_key.py:9:15
+  |
+9 |     print(sum(row["size"] for row in rows))
+  |               ^^^^^^^^^^^
+  = help: read it as `int(row['size'])`, which also takes a text or a fraction, where Python may raise (unsafe fix)
+
+2 errors

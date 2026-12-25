@@ -22,7 +22,7 @@ def main() -> None:
     n: float = x["n"]
     print("a " + s, round(n / 3, 2))
     print(x["n"] + 1)
-    print([p["name"].lower() for p in x["p"]])
+    print([str(p["name"]).lower() for p in x["p"]])
     for p in x["p"]:
         name: str = p["name"]
         if name.startswith("A") and name.endswith("b"):
