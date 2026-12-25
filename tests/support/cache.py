@@ -23,7 +23,7 @@ ROOT = Path(__file__).parents[2]
 SOURCE = ROOT / "src" / "typethon"
 RUNTIME = SOURCE / "runtime"
 USUAL = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "typethon" / "tests"
-FOLDER = Path(os.environ.get("TYPETHON_TEST_CACHE", USUAL))
+FOLDER = Path(os.environ.get("TYPETHON_TEST_CACHE") or USUAL)
 KEPT_SECONDS = 3 * 24 * 3600
 KEPT_BYTES = 6 << 30
 PRUNE_SECONDS = 2 * 3600
@@ -205,9 +205,19 @@ def settle(passed: bool) -> None:
     PENDING.clear()
 
 
+def claim() -> None:
+    stamp = FOLDER / "pruned"
+    if stamp.exists():
+        return
+    FOLDER.mkdir(parents=True, exist_ok=True)
+    if any(FOLDER.iterdir()):
+        raise ValueError(f"TYPETHON_TEST_CACHE names {FOLDER}, which holds files the tests did not make")
+    stamp.touch()
+
+
 def prune() -> None:
     stamp = FOLDER / "pruned"
-    if not FOLDER.is_dir() or (stamp.exists() and time.time() - stamp.stat().st_mtime < PRUNE_SECONDS):
+    if time.time() - stamp.stat().st_mtime < PRUNE_SECONDS:
         return
     stamp.touch()
     oldest, held = time.time() - KEPT_SECONDS, 0

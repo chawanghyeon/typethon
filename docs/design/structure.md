@@ -660,6 +660,33 @@ The times are of whole runs of a few milliseconds to seconds, so the start of CP
 The compiler was improved with these programs afterwards. `--fix` then writes 42.5 % of the same one-answer lines, which says nothing about
 other programs, so it does not count as a result.
 
+### What must not get worse
+
+| measure | `11b41f2e` | now |
+|---|---|---|
+| 100 old tasks that print what CPython prints after `--fix --unsafe-fixes` | 94 | 94 |
+| their `typethon check` time, summed | 351 s | 323 s |
+| 50 newer tasks as they are | 48 | 48; the edit of `--fix` makes one more pass, and one exports an `async` method |
+| their `typethon check` time, summed | 65.8 s | 60.6 s |
+| 366 examples of the FastAPI documentation accepted after `--fix` | 337 | 340 |
+
+### Linux, once at the end
+
+The whole suite ran on Ubuntu 26.04 with CPython 3.14 and two workers: 15,873 tests passed and 393 failed. The causes, all fixed, and the
+failed tests passed when they ran again:
+
+| failed | cause | done |
+|---|---|---|
+| 354 | gcc 15 warned about C that part 1 had made faster: two statements on one line, and lengths whose range it could not see | each statement on its line, and `TT_KNOWN` states the range |
+| 9 | the gcc test wanted nothing on stderr from programs that write a usage or a warning there | the test compares stderr with that of CPython |
+| 18 | CPython 3.14 words the errors of unpacking, `dict`, `translate`, `literal_eval` and blake2 differently | the messages follow the running CPython, but `literal_eval` names only the kind of a node |
+| 8 | errors that quote CPython 3.12 or later, and one case that needs a file | a `.3.12.err` for each, and the case is a project |
+| 2 | Ctrl-C that comes together with the end of standard input was taken for the end | the signal is looked at first |
+| 1 | `http.server` answers a broken request line otherwise since 3.13 | it answers as the running CPython does |
+| 1 | the 4 GB of the machine ran out while a module was tested | nothing to fix; the test passes alone |
+
+The whole suite on macOS with CPython 3.11 afterwards: 15,223 passed, 0 failed.
+
 ## 11. Questions for the user, answered
 
 | # | question | answer | done in |

@@ -67,6 +67,11 @@ def pytest_runtest_call(item: pytest.Item) -> Generator[None, pluggy.Result[None
     cache.settle(outcome.excinfo is None)
 
 
+def pytest_sessionstart(session: pytest.Session) -> None:
+    if not hasattr(session.config, "workerinput"):
+        cache.claim()
+
+
 def pytest_sessionfinish(session: pytest.Session) -> None:
     if not hasattr(session.config, "workerinput"):
         cache.prune()

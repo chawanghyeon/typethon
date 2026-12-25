@@ -113,7 +113,8 @@ run by the executable's inputs and the host, and a passed test by every file of 
 Where a test runs what the C does, the C stands in that hash without the `static` functions the program never reaches,
 which `tests/support/reached.py` leaves out, so a change to one function of `runtime/` builds only the programs that use it.
 The whole C is still what is compiled.
-`TYPETHON_TEST_CACHE=DIR` uses another folder, and an empty one gives the time without a cache.
+`TYPETHON_TEST_CACHE=DIR` uses another folder, which must be new or a cache of the tests, because old
+files in it are deleted. A new one gives the time without a cache.
 `tests/support/grouped.py` links up to 32 neighbouring programs, or modules, into one file that starts the program it is
 named for, because macOS scans each new executable for a quarter of a second at its first start. `tests/support/joined.py`
 first joins their C into one text, where each definition the programs share stands once, because three quarters of the C of
