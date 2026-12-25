@@ -2,6 +2,6 @@ error[missing-annotation]: cannot infer the type of `Registry.known`; set a key 
  --> empty_class_table.py:2:5
   |
 2 |     known = {}
-  |     ^^^^^^^^^^
+  |     ^^^^^
 
 1 error

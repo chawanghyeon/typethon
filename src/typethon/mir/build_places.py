@@ -517,7 +517,7 @@ def address(b: BodyBuilder, e: ast.expr) -> Place:
     if e in b.given:
         wrapped = enclosed(b, e) and not is_stored(b, e)
         return temp_place(b, e) if wrapped else b.given[e]
-    if e in b.prog.lookups:
+    if e in b.prog.lookups and e not in b.prog.value_reads:
         t, held = type_of(b, e), len(b.locals)
         b.locals.append(LocalDecl(t, Kind.TEMP, e, None, RefKind.SHARED, lent_empty(t)))
         borrow_stored(b, e, Place(held), span_of(e))

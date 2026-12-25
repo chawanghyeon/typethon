@@ -120,6 +120,10 @@ def lent_moved(e: ast.expr, defaulted: bool = False) -> CompileError:
     return error_at(e, Code.MOVE_OUT_OF_BORROW, message, help_only(help_text))
 
 
+def copied_as_json(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None) -> bool:
+    return e in cx.discarded | cx.given_back or (present(expected) == JSONV and present(t) != JSONV)
+
+
 def condition_error(test: ast.expr, t: Type) -> CompileError:
     text = source_text(test)
     message = f"a condition must be a value that can be false, and every {show(t)} is true"
@@ -203,7 +207,7 @@ def expr(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
     if isinstance(t, CoroT):
         unconsumed(cx, e)
     t = any_owned(cx, e, t, expected, use)
-    if e in cx.lookups and use is Mode.OWN and e not in cx.discarded | cx.given_back:
+    if e in cx.lookups and use is Mode.OWN and not copied_as_json(cx, e, t, expected):
         raise lent_moved(e, defaulted_get(e, cx.calls))
     cx.types[e] = t
     cx.uses[e] = use

@@ -14,8 +14,9 @@ from typethon.diagnostics.errors import (
     written_after,
 )
 from typethon.middle.contracts import type_fix
+from typethon.middle.program import KEY_LOCAL
 from typethon.middle.types import FLOAT, INT, JSONV, STR, ListT, OptT, Type, present, show
-from typethon.syntax.astutil import source_text
+from typethon.syntax.astutil import source_text, stands_for
 from typethon.syntax.rebinding import end, start, statement_at
 from typethon.syntax.typed_before import same_reads, typed_before, wanted_name
 from typethon.typeck.item_evidence import item_type_shown, type_shown
@@ -57,6 +58,8 @@ def changed_first(cx: FnCtxt, s: ast.AugAssign) -> Fix:
 
 def typed_first(cx: FnCtxt, e: ast.expr, wanted: Type | None = None) -> Fix:
     wanted = wanted or item_type_shown(cx, e)
+    written = stands_for(e) if isinstance(e, ast.Name) and e.id.startswith(KEY_LOCAL) else e
+    e = written if isinstance(written, ast.expr) else e
     read, word = source_text(e), WORDS.get(wanted or INT, "number")
     if wanted is None:
         name = wanted_name(e, word)

@@ -1,0 +1,34 @@
+from typing import Any
+import json
+
+NOTES: dict[str, Any] = {}
+
+
+class Api:
+    store: dict[str, Any] = {}
+    hits = 0
+
+    def __init__(self, path: str) -> None:
+        self.path: str = path
+
+    def post(self, text: str) -> None:
+        global NOTES
+        data = json.loads(text)
+        id_text: str = data["id"]
+        self.store[id_text] = data
+        data = self.store[id_text]
+        NOTES[self.path] = data
+
+    def show(self) -> None:
+        Api.hits += 1
+        print(self.store, NOTES, Api.hits)
+
+
+def main() -> None:
+    a = Api("/x")
+    a.post('{"id": "a"}')
+    a.show()
+
+
+if __name__ == "__main__":
+    main()

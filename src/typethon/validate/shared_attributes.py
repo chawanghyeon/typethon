@@ -112,7 +112,10 @@ def computed_names(items: dict[str, ast.stmt]) -> list[str]:
 
 def declared_value(item: ast.stmt, var: str, value: ast.expr, at: ast.AST) -> ast.stmt:
     wrapped = item.annotation if isinstance(item, ast.AnnAssign) else None
-    return declaring(var, wrapped.slice if isinstance(wrapped, ast.Subscript) else None, value, at)
+    made = declaring(var, wrapped.slice if isinstance(wrapped, ast.Subscript) else None, value, at)
+    if isinstance(made, ast.Assign) and isinstance(item, ast.Assign):
+        placed(made.targets[0], item.targets[0])
+    return made
 
 
 def reject_receiver(node: ast.Attribute, owner: str, receiver: tuple[str, str] | None) -> CompileError:

@@ -1,0 +1,35 @@
+error[missing-annotation]: cannot infer the type of `NOTES`; set a key or annotate it like `NOTES: dict[str, int] = {}`
+ --> any_keyed_class_table.py:3:1
+  |
+3 | NOTES = {}
+  | ^^^^^
+
+error[missing-annotation]: function `Api.__init__` needs a return annotation
+  --> any_keyed_class_table.py:10:5
+   |
+10 |     def __init__(self, path):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `path` needs a type annotation
+  --> any_keyed_class_table.py:10:24
+   |
+10 |     def __init__(self, path):
+   |                        ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `text` needs a type annotation
+  --> any_keyed_class_table.py:13:20
+   |
+13 |     def post(self, text):
+   |                    ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> any_keyed_class_table.py:23:1
+   |
+23 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+5 errors

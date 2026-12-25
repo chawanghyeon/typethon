@@ -99,7 +99,8 @@ def is_variable_place(cx: FnCtxt, e: ast.expr) -> bool:
 
 
 def gives_place(cx: FnCtxt, e: ast.expr) -> bool:
-    return isinstance(e, ast.NamedExpr) or is_variable_place(cx, e)
+    made = isinstance(e, ast.Attribute | ast.Subscript) and not is_opened(cx, e)
+    return made or isinstance(e, ast.NamedExpr) or is_variable_place(cx, e)
 
 
 def holds_none(cx: FnCtxt, e: ast.expr, names: Narrowed) -> bool:

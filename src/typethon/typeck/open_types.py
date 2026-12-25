@@ -35,7 +35,7 @@ from typethon.syntax.expressions import is_none
 from typethon.syntax.walk import own_nodes
 from typethon.typeck.arguments import typed_arguments
 from typethon.typeck.choices import Again
-from typethon.typeck.lineage import class_type
+from typethon.typeck.lineage import class_type, lineage
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_reads import require_key
 from typethon.typeck.variables import check_name
@@ -287,7 +287,18 @@ def fill_dict(cx: FnCtxt, target: ast.Subscript, name: str, value: ast.expr) -> 
     cx.types[target] = item
 
 
+def read_through_object(cx: FnCtxt, e: ast.expr) -> str | None:
+    if not isinstance(e, ast.Attribute) or not isinstance(e.value, ast.Name) or not cx.module.shared:
+        return None
+    var = cx.current().vars.get(cx.bindings.key(e.value))
+    owners = lineage(cx, var.type.name) if var is not None and isinstance(var.type, ClassT) else []
+    return next((name for owner in owners if (name := cx.module.shared.get((owner, e.attr))) is not None), None)
+
+
 def partial_kind(cx: FnCtxt, e: ast.expr, kind: type[ast.expr]) -> str | None:
+    shared, init = read_through_object(cx, e), cx.funcs.get(INIT)
+    if shared is not None and init is not None and shared in init.waiting:
+        return shared if isinstance(init.waiting[shared][1], kind) else None
     if not isinstance(e, ast.Name):
         return None
     name = cx.bindings.key(e)
