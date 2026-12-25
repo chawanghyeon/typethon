@@ -123,8 +123,35 @@ static int64_t tt_float_to_int(double x, int line) {
 
 static int64_t tt_abs_int(int64_t x) { return x < 0 ? -x : x; }
 
+static uint64_t tt_ten_to(int64_t n) {
+    uint64_t power = 1;
+    for (uint64_t base = 10; n > 0; n >>= 1, base *= base)
+        if (n & 1) power *= base;
+    return power;
+}
+
+static bool tt_in_units(double ax, int64_t digits, uint64_t *units) {
+    if (digits < 0 || digits > 19 || !(ax < 1e18)) return false;
+    uint64_t bits;
+    memcpy(&bits, &ax, sizeof bits);
+    int64_t power = (int64_t)(bits >> 52), shift = 1075 - (power ? power : 1);
+    unsigned __int128 whole = (bits & ((1ULL << 52) - 1)) | (uint64_t)(power != 0) << 52;
+    whole *= tt_ten_to(digits);
+    if (shift <= 0) whole <<= -shift;
+    else if (shift >= 128) whole = 0;
+    else {
+        unsigned __int128 half = (unsigned __int128)1 << (shift - 1), rest = whole & (2 * half - 1);
+        whole >>= shift;
+        whole += rest > half || (rest == half && (whole & 1));
+    }
+    *units = (uint64_t)whole;
+    return whole < 1000000000000000000ULL;
+}
+
 static double tt_round_digits(double x, int64_t n, int line) {
     if (!isfinite(x) || x == 0 || n > 400) return x;
+    uint64_t units;
+    if (tt_in_units(fabs(x), n, &units) && units < 1ULL << 53) return copysign((double)units / (double)tt_ten_to(n), x);
     char exact[64];
     snprintf(exact, sizeof exact, "%.40e", x);
     char *digits = exact + (x < 0), *e = strchr(exact, 'e');

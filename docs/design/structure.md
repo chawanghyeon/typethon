@@ -544,6 +544,61 @@ formatters, `hashlib.blake2b`, `itertools.tee`, `islice` of an iterator, `decima
 **Errors.** `tests/compiler/test_names_in_errors.py` breaks calls in a third of the programs of `tests/run` and fails when an error shows a name
 that neither the program nor CPython has. An extension module gives Python its generators as iterators.
 
+**Speed.** `bench/run.py` grew from 4 programs to 30, each with a Rust version, and fails when a ratio is over 1.15 times the one in
+`README.md`. The time of typethon and its ratio to Rust, the same 30 programs with the compiler of `11b41f2e` and now:
+
+| program | `11b41f2e` | now |
+|---|---|---|
+| nbody | 0.113 s, 0.95x | 0.113 s, 0.96x |
+| sort | 0.587 s, 1.17x | 0.580 s, 1.23x |
+| words | 0.259 s, 1.38x | 0.148 s, 0.81x |
+| scan | 0.681 s, 1.40x | 0.407 s, 0.89x |
+| sort_key | 0.324 s, 1.90x | 0.134 s, 0.84x |
+| sort_records | 0.230 s, 1.71x | 0.066 s, 0.51x |
+| dict_text | 0.220 s, 1.11x | 0.153 s, 0.95x |
+| dict_ints | 0.132 s, 1.04x | 0.127 s, 1.05x |
+| set_ops | 0.142 s, 0.49x | 0.138 s, 0.51x |
+| objects | 0.388 s, 1.00x | 0.343 s, 0.94x |
+| text_methods | 0.755 s, 1.71x | 0.193 s, 0.45x |
+| matrix | 0.208 s, 1.71x | 0.140 s, 1.16x |
+| format_numbers | 0.424 s, 1.64x | 0.086 s, 0.35x |
+| concat | 0.874 s, 2.37x | 0.221 s, 0.61x |
+| split_join | 0.803 s, 1.88x | 0.333 s, 0.98x |
+| json_read | 1.434 s, 4.48x | 0.236 s, 0.70x |
+| json_typed | 0.430 s, 2.46x | 0.214 s, 1.27x |
+| json_write | 0.572 s, 2.97x | 0.228 s, 1.19x |
+| regex_find | 0.667 s, 3.08x | 0.154 s, 0.69x |
+| regex_sub | 0.633 s, 3.00x | 0.171 s, 0.80x |
+| file_read | 0.430 s, 1.73x | 0.239 s, 0.98x |
+| closures | 0.135 s, 1.22x | 0.140 s, 1.25x |
+| generators | 0.489 s, 1.91x | 0.331 s, 1.32x |
+| async_tasks | 1.466 s, 7.93x | 0.075 s, 0.40x |
+| datetimes | 0.550 s, 1.41x | 0.199 s, 0.50x |
+| decimals | 0.711 s, 1.94x | 0.438 s, 1.18x |
+| graph | 0.158 s, 1.50x | 0.135 s, 1.29x |
+| bytes_scan | 0.410 s, 2.25x | 0.182 s, 1.00x |
+| tree | 0.206 s, 1.30x | 0.214 s, 1.28x |
+| tokenizer | 0.544 s, 3.18x | 0.223 s, 1.28x |
+
+The slowest is 1.32 times Rust, 20 of 30 are within 1.1 times, and none is slower than CPython. What made the difference:
+
+- an `Any` holds the tree of its JSON value, where it held the text and read it again at each `d["k"]`. Reading 3,000 items took 763 ms and
+  takes 0.4 ms; 30,000 take 3 ms
+- values of up to 1,024 bytes come from pages of one size, and a text that grows keeps the room of its block
+- a sort orders by a number read from each item first
+- a pattern skips the places where no match can start
+- a float with a fixed number of digits is rounded in 128-bit integers, where `snprintf` ran three times for each one
+
+`bench/web.py --only typethon`, requests per second, the best of three runs in turn:
+
+| route | `11b41f2e` | now |
+|---|---|---|
+| plain JSON | 198,864 | 203,765 |
+| path and query | 179,418 | 193,909 |
+| JSON body, one model | 164,438 | 171,468 |
+| list of 100 models | 54,974 | 77,340 |
+| `await sleep(0)` | 194,292 | 199,698 |
+
 ## 11. Questions for the user, answered
 
 | # | question | answer | done in |

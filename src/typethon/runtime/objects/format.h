@@ -161,6 +161,7 @@ static tt_str tt_fmt_group(tt_str s, char sep, int every) {
 
 static tt_str tt_fmt_trim(tt_str s, bool keep_digit) {
     char *e = memchr(s.ptr, 'e', (size_t)s.len);
+    if (!e) e = memchr(s.ptr, 'E', (size_t)s.len);
     int64_t end = e ? e - s.ptr : s.len, cut = end;
     if (!memchr(s.ptr, '.', (size_t)end)) return s;
     while (cut > 0 && s.ptr[cut - 1] == '0') cut--;
@@ -171,7 +172,22 @@ static tt_str tt_fmt_trim(tt_str s, bool keep_digit) {
     return s;
 }
 
+static tt_str tt_fmt_units(const char *head, bool alt, int64_t digits, uint64_t units, bool negative) {
+    char buf[24];
+    int64_t len = tt_put_digits(buf, units, (int)digits + 1), at = 0;
+    bool point = digits > 0 || alt;
+    tt_str s = tt_str_alloc(tt_size(len, 1, 6), len + point + (negative || head[0]));
+    if (negative || head[0]) s.ptr[at++] = negative ? '-' : head[0];
+    at = tt_put(s.ptr, at, buf, len - digits);
+    if (point) s.ptr[at++] = '.';
+    s.len = tt_put(s.ptr, at, buf + len - digits, digits);
+    return s;
+}
+
 static tt_str tt_fmt_printf(const char *head, bool alt, int64_t digits, char conv, double x) {
+    uint64_t units;
+    if ((conv == 'f' || conv == 'F') && tt_in_units(fabs(x), digits, &units))
+        return tt_fmt_units(head, alt, digits, units, signbit(x));
     char fmt[32];
     snprintf(fmt, sizeof fmt, "%%%s%s.%lld%c", head, alt ? "#" : "", (long long)digits, conv);
     int n = snprintf(NULL, 0, fmt, x);
@@ -181,17 +197,29 @@ static tt_str tt_fmt_printf(const char *head, bool alt, int64_t digits, char con
     return s;
 }
 
-static tt_str tt_fmt_general(double v, int64_t p, const char *head, bool alt) {
-    if (p == 0) p = 1;
+static int tt_fmt_exponent(double v, int64_t p) {
+    double ax = fabs(v);
+    if (ax == 0) return 0;
+    if (ax >= 1e-4 && p < 18) {
+        uint64_t units;
+        for (int x = (int)tt_flog10_pow2(ilogb(ax)); tt_in_units(ax, p - 1 - x, &units); x++)
+            if (units < tt_ten_to(p)) return x;
+    }
     tt_str probe = tt_fmt_printf("", false, p - 1, 'e', v);
     int x = atoi(memchr(probe.ptr, 'e', (size_t)probe.len) + 1);
     tt_drop_str(&probe);
-    if (x < -4 || x >= p - 1) {
-        tt_str s = tt_fmt_printf(head, alt, p - 1, 'e', v);
+    return x;
+}
+
+static tt_str tt_fmt_general(double v, char type, int64_t p, const char *head, bool alt) {
+    if (p == 0) p = 1;
+    int x = tt_fmt_exponent(v, p);
+    if (x < -4 || x >= (type ? p : p - 1)) {
+        tt_str s = tt_fmt_printf(head, alt, p - 1, type == 'G' ? 'E' : 'e', v);
         return alt ? s : tt_fmt_trim(s, false);
     }
     tt_str s = tt_fmt_printf(head, alt, p - 1 - x, 'f', v);
-    return alt ? s : tt_fmt_trim(s, true);
+    return alt ? s : tt_fmt_trim(s, !type);
 }
 
 static tt_str tt_fmt_float(double v, char type, int64_t prec, char sign, bool alt, char sep) {
@@ -221,8 +249,8 @@ static tt_str tt_fmt_float(double v, char type, int64_t prec, char sign, bool al
             tt_put(s.ptr, 1, r.ptr, r.len);
             tt_drop_str(&r);
         }
-    } else if (!type && !isinf(v)) {
-        s = tt_fmt_general(v, prec, head, alt);
+    } else if ((!type || type == 'g' || type == 'G') && !isinf(v)) {
+        s = tt_fmt_general(v, type, prec < 0 ? 6 : prec, head, alt);
     } else {
         char conv = type == '%' || !type ? 'f' : type;
         s = tt_fmt_printf(head, alt, prec < 0 ? 6 : prec, conv, type == '%' ? v * 100.0 : v);
