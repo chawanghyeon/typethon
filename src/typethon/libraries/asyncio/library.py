@@ -7,7 +7,7 @@ from typethon.libraries.asyncio.stream_prelude import LISTEN, STREAMS_HEADER
 from typethon.libraries.asyncio.stream_prelude import NATIVES as STREAMING
 from typethon.libraries.asyncio.sync import BUILTIN_ERRORS, RENAMED, BuiltinErrors, collect_sync
 from typethon.libraries.asyncio.sync import CALLS as WRITTEN
-from typethon.libraries.filesystem.library import PROCESS
+from typethon.libraries.filesystem.library import PROCESS, SOCKETS
 from typethon.middle.library import Derived, Header, Library, Phase, Stage
 from typethon.middle.natives import native_table
 from typethon.middle.types import COPY_PARTS, COPY_RAISES, ClassRules, TaskT
@@ -16,7 +16,7 @@ SIGNALS, CHILDREN = "aio/signals.h", "aio/children.h"
 HEADERS = (
     Header(SYNC, on_loop=True),
     Header(GROUPS, needs=(SYNC,), on_loop=True),
-    Header(STREAMS_HEADER, needs=(SYNC,), on_loop=True),
+    Header(STREAMS_HEADER, needs=(SYNC, SOCKETS), on_loop=True),
     Header(LISTEN, needs=(STREAMS_HEADER,), on_loop=True),
     Header(SIGNALS, needs=(SYNC,), on_loop=True),
     Header(CHILDREN, needs=(PROCESS, STREAMS_HEADER), on_loop=True),

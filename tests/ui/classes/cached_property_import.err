@@ -3,6 +3,7 @@ error[unresolved-import]: typethon has no `functools.cached_property`: `cached_p
   |
 1 | from functools import cached_property
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `@property`, or give the field its value in `__init__`
 
 error[missing-annotation]: field `self.n` needs a type annotation
  --> cached_property_import.py:6:9

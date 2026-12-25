@@ -188,10 +188,7 @@ static void tt_server_named(void *owner) {
 }
 
 static void tt_server_listen(tt_sync *h, tt_str *host, int64_t port, int64_t backlog, int64_t flags, int line) {
-    if (port < 0 || port > 65535) {
-        tt_raise(TT_OVERFLOW_ERROR, "bind(): port must be 0-65535.", line);
-        return;
-    }
+    if (tt_sock_port_refused(port, line)) return;
     tt_server *s = tt_alloc(sizeof(tt_server));
     *s = (tt_server){.home = h->obj, .flags = flags, .next = tt_servers};
     s->names.ready = tt_server_named;
@@ -250,8 +247,7 @@ static void tt_server_finish(tt_sync *h, int line) {
 static int64_t tt_server_count(tt_sync *h, int line) { return tt_server_of(h)->closed ? 0 : tt_server_of(h)->count; }
 
 static tt_str tt_server_host(tt_sync *h, int64_t i, int line) {
-    const char *host = tt_server_of(h)->ears[i].name.host;
-    return tt_str_new(host, (int64_t)strlen(host));
+    return tt_sock_name(tt_server_of(h)->ears[i].name.host);
 }
 
 static int64_t tt_server_port(tt_sync *h, int64_t i, int line) { return tt_server_of(h)->ears[i].name.port; }

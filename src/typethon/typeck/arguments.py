@@ -17,7 +17,7 @@ from typethon.middle.program import Extern, FnDef, Func, FunctionValue, Keyed, P
 from typethon.middle.types import BYTES, ClassT, EnumT, Mode, OptT, Type, present, show
 from typethon.syntax.arguments import Parameters, fixed_parameters
 from typethon.syntax.astutil import placed, side_by_side, source_text, write_as
-from typethon.syntax.calls import calls_builtin
+from typethon.syntax.calls import calls_builtin, named_argument
 from typethon.syntax.expressions import is_place
 from typethon.syntax.new_nodes import called, loaded, part_of
 from typethon.syntax.walk import copied, walk
@@ -116,7 +116,7 @@ def require_type(cx: FnCtxt, a: ast.expr, got: Type, t: Type | None, place: tupl
         raise undelivered(cx, what.strip("`"), i, t, got) or error_at(
             a,
             Code.INVALID_ARGUMENT_TYPE,
-            f"argument {i + 1} of {what} must be {show(t)}, got {show(got)}",
+            f"{named_argument(cx.errors.text_at(a), a, i)} of {what} must be {show(t)}, got {show(got)}",
             value_fix(cx, a, got, t),
         )
     return got

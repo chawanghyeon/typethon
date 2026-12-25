@@ -1,4 +1,6 @@
 #include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -29,3 +31,11 @@ static void tt_sock_allow(int fd, int level, int option) {
     int yes = 1;
     setsockopt(fd, level, option, &yes, sizeof yes);
 }
+
+static bool tt_sock_port_refused(int64_t port, int line) {
+    if (port >= 0 && port <= 65535) return false;
+    tt_raise(TT_OVERFLOW_ERROR, "bind(): port must be 0-65535.", line);
+    return true;
+}
+
+static tt_str tt_sock_name(const char *host) { return tt_str_new(host, (int64_t)strlen(host)); }

@@ -103,6 +103,18 @@ OWN_JSON = "typethon writes JSON itself, as `JSONResponse` does"
 REJECTED = {
     "threading": "typethon runs one thread, as its borrow checker assumes; "
     "use `asyncio.create_task` for work that overlaps",
+    "concurrent": "one thread runs the program, so calls do not overlap in others; call the function in a loop, or "
+    "make it an `async def` and use `asyncio.gather` when it waits for the network",
+    "multiprocessing": "a second process gets a copy of the program's objects, which no type describes; call the "
+    "function in a loop, or start another program with `subprocess.run`",
+    "importlib": "every module of the program is known when it is compiled; write `import` at the top of the file, and "
+    "read a file beside this one through `Path(__file__).parent`",
+    "types": "it names the objects of the interpreter; write `Callable[...]`, a class or a `@dataclass` in their place",
+    "builtins": "a builtin is read by its own name",
+    "weakref": "each object has one owner, so nothing keeps it alive in secret; keep its key and look it up",
+    "gc": "each object is freed when its owner ends, so there is no collector",
+    "array": "write `list[int]` or `list[float]`, which holds its numbers side by side, or `bytearray`",
+    "ssl": "`httpx` and `requests` check certificates themselves, and `verify=False` takes the check away",
     "queue": "typethon runs one thread, so a queue between threads has no use; use `asyncio.Queue` between tasks",
     "pickle": "it writes any object of the program and reads back whatever type the file holds; "
     "write `json` (`import json`) or a model's `model_dump_json`",

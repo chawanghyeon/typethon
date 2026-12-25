@@ -4,7 +4,7 @@ from typethon.middle.natives import Natives, Signatures, native_table
 from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NONE, STR
 
 FILES = "system/fs.h"
-PROCESS = "system/process.h"
+PROCESS, SOCKETS = "system/process.h", "system/sockets.h"
 GZIP = "system/gzip.h"
 FILE_CALLS: Signatures = {
     "fs_kind": ((STR, BOOL), INT),
@@ -76,5 +76,5 @@ NATIVES: Natives = {
     **native_table(ZLIB_CALLS, (GZIP,)),
     **native_table(PROCESS_CALLS, (PROCESS,)),
 }
-HEADERS = (Header(SYSTEM), Header(FILES), Header(PROCESS, needs=(FILES,)), Header(GZIP, link=("-lz",)))
+HEADERS = (Header(SYSTEM), Header(FILES), Header(PROCESS, needs=(FILES,)), Header(SOCKETS), Header(GZIP, link=("-lz",)))
 LIBRARY = Library(name="filesystem", natives=NATIVES, headers=HEADERS)

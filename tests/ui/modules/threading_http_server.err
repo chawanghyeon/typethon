@@ -1,0 +1,8 @@
+error[unresolved-import]: `HTTPServer` of typethon answers one request at a time
+ --> threading_http_server.py:1:1
+  |
+1 | from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: use `HTTPServer`
+
+1 error

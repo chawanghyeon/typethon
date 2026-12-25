@@ -31,6 +31,7 @@ from typethon.libraries.html.library import HTML, HTML_PARSER
 from typethon.libraries.http.library import LIBRARY as HTTP
 from typethon.libraries.http.names import HTTP as HTTP_NAMES
 from typethon.libraries.http.names import HTTP_CLIENT
+from typethon.libraries.http_server.library import LIBRARY as HTTP_SERVER
 from typethon.libraries.io.library import LIBRARY as IO
 from typethon.libraries.ipaddress.library import LIBRARY as IPADDRESS
 from typethon.libraries.itertools.library import LIBRARY as ITERTOOLS
@@ -116,6 +117,7 @@ LIBRARIES = Libraries(
         HTML_PARSER,
         HTTP_NAMES,
         HTTP_CLIENT,
+        HTTP_SERVER,
         GZIP,
         ZIPFILE,
         BINASCII,

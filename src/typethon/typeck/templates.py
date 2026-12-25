@@ -1,5 +1,6 @@
 import ast
 import string
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
@@ -90,6 +91,27 @@ PRINTED_OPTIONAL = string.Template("""def ttw__printed(ttw__v, ttw__kind, ttw__p
         return ttw__native_percent_other("NoneType", ttw__kind)
     return $inner(ttw__v, ttw__kind, ttw__prec, ttw__alt)
 """)
+SHOWN_BY_KIND = string.Template("""def ttw__shown(ttw__v, ttw__how, ttw__spec) -> str:
+$tests
+""")
+PRINTED_BY_KIND = string.Template("""def ttw__printed(ttw__v, ttw__kind, ttw__prec, ttw__alt) -> str:
+$tests
+""")
+SHOWN_JSON = """    kind = "dict" if isinstance(ttw__v, dict) else "NoneType" if ttw__v is None else "list"
+    if ttw__how == 0 and ttw__spec != "":
+        raise TypeError("unsupported format string passed to " + kind + ".__format__")
+    text = str(ttw__v)
+    return ttw__native_format(ttw__native_ascii(text) if ttw__how == 97 else text, ttw__spec)"""
+PRINTED_JSON = """    text = str(ttw__v)
+    if ttw__kind == 115 or ttw__kind == 114:
+        return text
+    if ttw__kind == 97:
+        return ttw__native_ascii(text)
+    kind = "dict" if isinstance(ttw__v, dict) else "NoneType" if ttw__v is None else "list"
+    return ttw__native_percent_other(kind, ttw__kind)"""
+SHOWN_ARGUMENTS = "ttw__how, ttw__spec"
+PRINTED_ARGUMENTS = "ttw__kind, ttw__prec, ttw__alt"
+TOLD_APART = (BOOL, INT, FLOAT, STR)
 WHOLE_NUMBER = string.Template("    return ttw__native_percent_int(int($read), ttw__kind, ttw__prec, ttw__alt)")
 REAL_NUMBER = """    if ttw__kind == 100 or ttw__kind == 105 or ttw__kind == 117:
         return ttw__native_percent_int(int(ttw__v), ttw__kind, ttw__prec, ttw__alt)
@@ -238,11 +260,16 @@ def cannot_show(t: Type) -> bool:
     return t == NONE or (t not in (*SCALARS, EXCEPTION) and not isinstance(t, OpaqueT) and not printable(t))
 
 
+def told_apart(t: Type) -> bool:
+    return t in TOLD_APART or isinstance(t, ClassT | DynT | EnumT)
+
+
 def refused_kind(cx: FnCtxt, t: Type, given: Given) -> tuple[str, Fix | None] | None:
     running = "a template read while the program runs"
     if t == JSONV:
-        advice = "assign it to a variable with a type first, as `text: str = value`"
-        return f"{running} takes no `Any`, as its type decides how it is formatted", help_only(advice)
+        return None
+    if isinstance(t, UnionT) and all(told_apart(m) for m in t.members):
+        return next((found for m in t.members if (found := refused_kind(cx, m, given)) is not None), None)
     if isinstance(t, UnionT):
         return f"{running} takes no {show(t)}, as each of its types is formatted its own way", member_help(t)
     if reads_written_spec(cx, t, given.percent):
@@ -407,9 +434,23 @@ def type_text(t: Type) -> str:
     return repr(t.name if isinstance(t, OpaqueT) else class_name(t))
 
 
+def by_kind(uses: Uses, t: Type, made: Callable[[FnCtxt, Type, ast.AST], str], arguments: str) -> list[str]:
+    kinds = sorted(t.members, key=lambda m: m != BOOL) if isinstance(t, UnionT) else TOLD_APART
+    lines = []
+    for m in kinds:
+        call = f"{uses.of(made(uses.cx, plain(m), uses.at))}({MADE}v, {arguments})"
+        name = uses.of(m.name) if isinstance(m, ClassT | DynT | EnumT) else show(m)
+        last = isinstance(t, UnionT) and m == kinds[-1]
+        lines.append(f"    return {call}" if last else f"    if isinstance({MADE}v, {name}):\n        return {call}")
+    return lines
+
+
 def shown_function(cx: FnCtxt, t: Type, at: ast.AST) -> str:
     uses = Uses(cx, at)
-    if isinstance(t, OptT):
+    if t == JSONV or isinstance(t, UnionT):
+        tests = [*by_kind(uses, t, shown_function, SHOWN_ARGUMENTS), *([SHOWN_JSON] if t == JSONV else [])]
+        source = SHOWN_BY_KIND.substitute(tests="\n".join(tests))
+    elif isinstance(t, OptT):
         source = SHOWN_OPTIONAL.substitute(inner=uses.of(shown_function(cx, plain(t.inner), at)))
     else:
         by_spec = t in FORMATTED or isinstance(t, EnumT) or method_named(cx, t, FORMAT) is not None
@@ -431,7 +472,10 @@ def number_text(cx: FnCtxt, t: Type) -> str:
 
 def printed_function(cx: FnCtxt, t: Type, at: ast.AST) -> str:
     uses = Uses(cx, at)
-    if isinstance(t, OptT):
+    if t == JSONV or isinstance(t, UnionT):
+        tests = [*by_kind(uses, t, printed_function, PRINTED_ARGUMENTS), *([PRINTED_JSON] if t == JSONV else [])]
+        source = PRINTED_BY_KIND.substitute(tests="\n".join(tests))
+    elif isinstance(t, OptT):
         source = PRINTED_OPTIONAL.substitute(inner=uses.of(printed_function(cx, plain(t.inner), at)))
     else:
         source = PRINTED.substitute(number=number_text(cx, t))

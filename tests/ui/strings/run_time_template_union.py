@@ -1,4 +1,4 @@
-def label(template: str, value: int | str) -> str:
+def label(template: str, value: int | list[str]) -> str:
     return template.format(value)
 
 

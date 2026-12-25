@@ -8,6 +8,8 @@ CACHED_PROPERTY = (
     "which `self` cannot do"
 )
 
+WRITTEN_FIRST = "write `@property`, or give the field its value in `__init__`"
+
 LIBRARY = Library(
     MODULE,
     sources=defined_in(MODULE),
@@ -17,7 +19,7 @@ LIBRARY = Library(
         LRU_CACHE: "as the decorator `@lru_cache` of a function at the top of the module",
         PARTIAL: "as a call such as `partial(f, 1)` of a function of this module, which becomes a lambda",
     },
-    refused={"functools.cached_property": Refusal(CACHED_PROPERTY)},
+    refused={"functools.cached_property": Refusal(CACHED_PROPERTY, WRITTEN_FIRST)},
     forms=FunctoolsForms,
     wrapper_mark=(MODULE, "wraps"),
     stages=(

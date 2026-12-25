@@ -12,6 +12,20 @@ def call_args(e: ast.Call) -> list[ast.expr]:
     return [*e.args, *(kw.value for kw in e.keywords)]
 
 
+def named_argument(source: str, given: ast.expr, i: int) -> str:
+    at = (given.lineno, given.col_offset)
+    for call in walk(ast.parse(source)) if given.lineno > 0 else ():
+        if not isinstance(call, ast.Call):
+            continue
+        for k in call.keywords:
+            if k.arg is not None and (k.value.lineno, k.value.col_offset) == at:
+                return f"argument `{k.arg}`"
+        for n, a in enumerate(call.args):
+            if (a.lineno, a.col_offset) == at:
+                return f"argument {n + 1}"
+    return f"argument {i + 1}"
+
+
 def keyword_items(keywords: list[ast.keyword]) -> dict[str, ast.expr] | None:
     items = {kw.arg: kw.value for kw in keywords if kw.arg is not None}
     return items if len(items) == len(keywords) else None

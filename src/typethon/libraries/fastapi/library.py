@@ -15,6 +15,7 @@ from typethon.libraries.fastapi.origin import lower_origins
 from typethon.libraries.fastapi.params import MARKERS, unit_of
 from typethon.libraries.fastapi.testclient import drop_tests
 from typethon.libraries.fastapi.web_model import WebServer
+from typethon.libraries.filesystem.library import SOCKETS
 from typethon.libraries.json.crossing import crossing
 from typethon.libraries.json.forms import ANY
 from typethon.libraries.json.support import TREE
@@ -39,7 +40,7 @@ from typethon.middle.types import COPY_RAISES, ClassRules
 NAME = "fastapi"
 HTTP = ("server/url.h", "server/http_request.h", "server/proxy.h", "server/http.h", "server/stream.h")
 SERVER = (*HTTP, "server/form.h", WEB, WEBSOCKET, WEB_STREAM, EVENTS, "server/web_main.h")
-NEEDS = {"server/form.h": TREE, WEBSOCKET: DIGEST, SEND: DIGEST}
+NEEDS = {"server/http.h": SOCKETS, "server/form.h": TREE, WEBSOCKET: DIGEST, SEND: DIGEST}
 
 
 def support(emitted: Emitted) -> Support:

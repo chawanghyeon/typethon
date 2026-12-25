@@ -11,6 +11,7 @@ from support.native import SANITIZED, harness_c, link_c
 
 from typethon.codegen.headers import ASYNC, CProgram, header
 from typethon.libraries.fastapi.library import HTTP
+from typethon.libraries.filesystem.library import SOCKETS
 from typethon.middle.library import Header
 
 APP = r"""
@@ -408,7 +409,7 @@ class Running:
 
 
 def harness_source() -> CProgram:
-    return harness_c([*map(header, ASYNC), *map(Header, HTTP), APP], {"repr"})
+    return harness_c([*map(header, (*ASYNC, SOCKETS)), *map(Header, HTTP), APP], {"repr"})
 
 
 def build_harness(work: Path) -> Path:

@@ -124,7 +124,8 @@ if __name__ == "__main__":
 - `shlex.shlex` reads a text, not a file. `html.parser.HTMLParser` is a base class: a handler that changes the parser is
   `def handle_data(self: inout[Self], data: str) -> None`, and its fields are set in `__init__` after `super().__init__()`.
 - `ast.literal_eval(text)` gives an `Any`, or enters a typed variable as `json.loads` does.
-- `http.HTTPStatus`, `http.client.responses` and the exceptions of `http.client` are there; `HTTPConnection` and `http.server` are not.
+- `http.HTTPStatus`, `http.client.responses` and the exceptions of `http.client` are there; `HTTPConnection` is not.
+- `http.server` has `HTTPServer`, `BaseHTTPRequestHandler` and `SimpleHTTPRequestHandler`, one request at a time.
 - `zipfile`: open an archive in a `with`, and add members with `write` or `writestr`.
 
 ## sqlite3

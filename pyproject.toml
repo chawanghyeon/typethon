@@ -57,6 +57,10 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 "src/typethon/libraries/tempfile/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
 "src/typethon/libraries/zipfile/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
 "tests/run/classes/computed_class_values.py" = ["RUF012", "UP031"]
+"tests/support/http_servers/*.py" = ["ANN401", "RUF012", "UP031"]
+"tests/run/functions/any_shared_table.py" = ["ANN401", "RUF012"]
+"tests/run/optionals/part_of_new_object.py" = ["ANN401"]
+"tests/run/strings/run_time_template_kinds.py" = ["ANN401"]
 "tests/run/classes/iter_method.py" = ["UP028"]
 "tests/run/classes/getattr_of_literal.py" = ["B009", "B010"]
 "tests/run/functions/empty_defaults.py" = ["B006", "UP028"]
@@ -74,8 +78,6 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 "tests/web/routing_encoding.py" = ["ANN201"]
 "tests/run/functions/return_inferred*.py" = ["ANN201", "ANN204", "PLR1711", "RET"]
 "tests/run/functions/params_from_calls*.py" = ["ANN001", "ANN201"]
-"tests/run/functions/any_shared_table.py" = ["ANN401", "RUF012"]
-"tests/run/optionals/part_of_new_object.py" = ["ANN401"]
 "tests/web/**/*.py" = ["ANN401", "B006", "B008", "PLR0913"]
 "tests/web/tutorial_*.py" = ["ANN201", "UP007", "UP045"]
 "tests/web/docs_*.py" = ["B904", "ANN001", "ANN201", "ANN202", "ANN204", "E501", "RET", "UP012", "UP028"]
@@ -775,6 +777,7 @@ layers = [
     "errno",
     "fastapi",
     "auth",
+    "http_server",
     "html",
     "ipaddress",
     "mimetypes",
@@ -1071,6 +1074,17 @@ layers = [
     "httpx_prelude",
     "sessions_prelude",
     "prelude",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.http_server has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.http_server"]
+layers = [
+    "library",
+    "forms",
+    "definitions",
 ]
 
 [[tool.importlinter.contracts]]

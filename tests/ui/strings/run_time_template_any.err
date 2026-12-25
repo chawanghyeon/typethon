@@ -1,8 +1,0 @@
-error[invalid-format]: a template read while the program runs takes no `Any`, as its type decides how it is formatted
- --> run_time_template_any.py:7:22
-  |
-7 |     print(template % value)
-  |                      ^^^^^
-  = help: assign it to a variable with a type first, as `text: str = value`
-
-1 error

@@ -10,7 +10,7 @@ error[invalid-arguments]: `byteorder` must be the string literal "little" or "bi
 5 |     print(n.to_bytes(2, "middle"))
   |                         ^^^^^^^^
 
-error[invalid-argument-type]: argument 3 of `to_bytes` must be bool, got int
+error[invalid-argument-type]: argument `signed` of `to_bytes` must be bool, got int
  --> int_methods_unsupported.py:6:56
   |
 6 |     print(n.to_bytes(length=2, byteorder="big", signed=1))

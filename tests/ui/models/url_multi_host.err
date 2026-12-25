@@ -10,7 +10,7 @@ error[unresolved-attribute]: unknown method `hosts`
 11 |     print(db.hosts())
    |           ^^^^^^^^
 
-error[invalid-argument-type]: argument 1 of `Link` must be HttpUrl, got str
+error[invalid-argument-type]: argument `home` of `Link` must be HttpUrl, got str
   --> url_multi_host.py:12:21
    |
 12 |     print(Link(home="http://example.com"))

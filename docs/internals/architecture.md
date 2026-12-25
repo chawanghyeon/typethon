@@ -272,7 +272,7 @@ The C functions over files, processes and zlib that `pathlib`, `os`, `shutil`, `
 
 | module | stage | modeled on |
 |---|---|---|
-| `libraries/filesystem/library.py` | the `$native_fs_...` calls: their types, the `tt_fs_` C each becomes and the headers it needs, `system/fs.h`, `system/process.h` and `system/gzip.h`, which links `-lz`, beside `system/system.h`, which the tables of `libraries/entries.py` call | CPython `Modules/posixmodule.c`, `Modules/_posixsubprocess.c`, `Modules/zlibmodule.c` |
+| `libraries/filesystem/library.py` | the `$native_fs_...` calls: their types, the `tt_fs_` C each becomes and the headers it needs, `system/fs.h`, `system/process.h`, `system/sockets.h`, which the streams of `asyncio` and both kinds of server read, and `system/gzip.h`, which links `-lz`, beside `system/system.h`, which the tables of `libraries/entries.py` call | CPython `Modules/posixmodule.c`, `Modules/_posixsubprocess.c`, `Modules/zlibmodule.c` |
 
 ### `libraries/fastapi/`
 
@@ -448,6 +448,15 @@ Pydantic models rewritten as classes (pydantic).
 |---|---|---|
 | `libraries/html/library.py` | what `html` and `html.parser` give the compiler: one record for each module over the same definitions, with the entity table of the running CPython's `html.entities` and the texts of the references 128 to 159 | CPython `Lib/html/__init__.py`, `Lib/html/parser.py`, `Lib/html/entities.py` |
 
+### `libraries/http_server/`
+
+`http.server`; its classes are typethon source in `libraries/http_server/definitions.py`, over the blocking sockets of `runtime/server/blocking.h`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/http_server/library.py` | the record: the typed calls of `server/blocking.h`, the classes that are handles, the pages and names read from the running CPython, and `ThreadingHTTPServer` refused | CPython `Lib/http/server.py`, `Lib/socketserver.py` |
+| `libraries/http_server/forms.py` | for each class that extends a handler, the method that calls its `do_GET` and the others by the name of the request; `*args, **kwargs` that a constructor, a function or a lambda only hands on to a handler written as the three parameters they stand for, and `partial(Handler, k=v)` as such a lambda | CPython `Lib/http/server.py` `handle_one_request` |
+
 ### `libraries/io/`
 
 `io`, and the files that a program passes on.
@@ -617,8 +626,6 @@ Pydantic models rewritten as classes (pydantic).
 |---|---|---|
 | `libraries/unicodedata/library.py` | the typed C functions of `text/ucd_properties.h`, `text/ucd_numbers.h`, `text/ucd_names.h` and `text/ucd_normal.h`, the parts of the Hangul syllable names, the definition a call with a default picks, and `lookup` of a literal name written as its character | CPython `Modules/unicodedata.c` |
 | `libraries/unicodedata/tables.py` | the C tables those headers read, made from the `unicodedata` of the running CPython for a program that uses the header | CPython `Tools/unicode/makeunicodedata.py` |
-
-Row `codegen/class_numbers.py`, new second cell: for a library class that is a number, as `Fraction`: the C over its methods by which a dict, a set, `sum`, `min`, `max` and a union hash, add and compare it; and for one that is only a key, as `IPv4Address`, the hash
 
 ### `libraries/urllib_parse/`
 
@@ -865,7 +872,7 @@ MIR to C (`rustc_codegen_ssa`, `mypyc/codegen`).
 | `codegen/generators.py` | each generator's state: a struct of its locals, the function that makes it, one that resumes it at the `yield` it stopped at, and one that closes it by unwinding from that `yield`; a generator that makes its own iterator, directly or through another, keeps its locals in a heap block its iterator points to, freed when it ends, unwinds or is closed; the value a generator returned stays in its struct until it is read, the next step or the drop | `rustc_mir_transform::coroutine`, CPython `gen_close`, `Box<dyn Iterator>` |
 | `codegen/sets.py` | each set type's open-addressing table, probed, grown and copied as CPython's `setobject.c` does, so a set prints in CPython's order; a `frozenset[T]` has the C struct of `set[T]` and its own functions, as `tuple[T, ...]` has the struct of `list[T]`, and is copied as an exact clone of the table, as CPython shares the object | CPython `Objects/setobject.c` |
 | `codegen/vtables.py` | one vtable per class whose objects stand in for a base: its number, field offsets and one slot per method, nested so it starts with its base's and is cast up or down as C++ single inheritance does, and the boxes, thunks and helpers each object needs; a protocol has a vtable type of its own, each class one table per base or protocol it is held as, and `tt_dyn_as_T` finds the table of another one by the class number, as Rust upcasts a `dyn Trait` | `rustc_codegen_ssa::meth`, the Itanium C++ ABI vtable |
-| `codegen/class_numbers.py` | for a library class that is a number, as `Fraction`: the C over its methods by which a dict, a set, `sum`, `min`, `max` and a union hash, add and compare it | CPython `Objects/longobject.c` |
+| `codegen/class_numbers.py` | for a library class that is a number, as `Fraction`: the C over its methods by which a dict, a set, `sum`, `min`, `max` and a union hash, add and compare it; and for one that is only a key, as `IPv4Address`, the hash | CPython `Objects/longobject.c` |
 | `codegen/enums.py` | each enum's tables of names, texts and values, and the functions that print, look up, compare and hash its members; a `StrEnum` or `IntEnum` prints its value, and `mir/build.py` reads a member of an enum that is also a `str` or `int` through its value where one is expected | CPython `Lib/enum.py` |
 | `codegen/intrinsics.py` | the C each intrinsic call becomes, as a template or a function of its argument types, and C literals | `rustc_codegen_ssa::mir::intrinsic` |
 | `codegen/coroutines.py` | each coroutine's frame: a struct of its locals that embeds the frames it awaits, the function that polls it and resumes at the `await` it stopped at, the one that cancels it by unwinding from that `await`, and the glue that spawns, boxes and runs it, as the C of `asyncio.sleep`, `gather` and `create_task` | `rustc_mir_transform::coroutine`, Rust `Future::poll`, `Box::pin` |

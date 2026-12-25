@@ -1,9 +1,8 @@
-error[unresolved-import]: typethon has no module `types`
+error[unresolved-import]: typethon has no `types`: it names the objects of the interpreter; write `Callable[...]`, a class or a `@dataclass` in their place
  --> failed_part_keeps_the_rest.py:1:1
   |
 1 | from types import GenericAlias
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = help: `typethon explain unresolved-import` lists the modules it has
 
 error[missing-annotation]: function `Sorter.__init__` needs a return annotation
  --> failed_part_keeps_the_rest.py:7:5

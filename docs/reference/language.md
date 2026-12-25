@@ -649,7 +649,7 @@ if __name__ == "__main__":
 
 - The template of `fmt.format(...)`, `fmt.format_map(d)` and `fmt % values` may be written in the code or be any `str`.
   One that only the running program knows raises CPython's errors, and it formats no `Decimal`, `Path`, date (in
-  `format`), union or `Any`: write `str(x)`, or test the type first. Its fields `{0.name}` and `{0[key]}` raise a
+  `format`), or union with a list or dict in it: write `str(x)`, or test the type first. Its fields `{0.name}` and `{0[key]}` raise a
   `ValueError`; write such a template at the call. A `bytes` template is refused: format a `str`, then `.encode()`.
   A format spec may hold fields, as
   `f"{x:{width}.{places}f}"`, or be a variable, as `format(x, spec)`, for an `int`, `float`, `bool`, `str` and a class
@@ -745,7 +745,8 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `dotenv` (python-dotenv) | `load_dotenv`, `dotenv_values` and `find_dotenv`, for files in UTF-8. `dotenv_values` gives a `dict`. An extension module has no `load_dotenv`. No `stream=`, `get_key`, `set_key` or `unset_key` |
 | `gzip`, `zlib` | whole values only: no `gzip.open` |
 | `heapq`, `bisect` | items need `<`: numbers, texts, tuples, or a class with `__lt__` |
-| `http`, `http.client` | `HTTPStatus` with `phrase`, `description` and `is_success` and the rest, `responses` and the exceptions a program catches, as `HTTPException`. A request is sent with `urllib.request`, `requests` or `httpx`; there is no `HTTPConnection`, `http.server` or `http.cookies` |
+| `http`, `http.client` | `HTTPStatus` with `phrase`, `description` and `is_success` and the rest, `responses` and the exceptions a program catches, as `HTTPException`. A request is sent with `urllib.request`, `requests` or `httpx`; there is no `HTTPConnection` or `http.cookies` |
+| `http.server` | `HTTPServer`, `BaseHTTPRequestHandler` and `SimpleHTTPRequestHandler`. The server answers one request at a time: no `ThreadingHTTPServer`. A handler that sets one of its fields, as `self.close_connection`, writes `self: inout[Self]`, and fields of its own are set in `__init__`, whose `*args, **kwargs` are handed on to `super().__init__` |
 | `html`, `html.parser` | `escape` and `unescape`. An override of a handler takes `tag: str`, `attrs: list[tuple[str, str \| None]]` or `data: str`, and writes `self: inout[Self]` when it changes the parser. `HTMLParser()` does not call an overridden `reset`: set the fields of the class in `__init__`. A handler does not call `reset`, `feed` or `close`. No `html.entities` |
 | `httpx`, `requests`, `urllib.request` | see [below](#http-clients) |
 | `importlib.metadata` | `version("NAME")` with the name written out, and `PackageNotFoundError`. It is read when the program is compiled, from the packages beside that Python; in a wheel the project's own version counts too |
