@@ -18,7 +18,7 @@ from typethon.middle.natives import built
 from typethon.middle.program import UNKNOWN
 from typethon.syntax.arguments import keyword_defaults, positional_defaults, with_defaults
 from typethon.syntax.astutil import anchor_of, placed, tree_text
-from typethon.syntax.calls import called_name, method_call
+from typethon.syntax.calls import called_name, is_method, keyword_values, method_call
 from typethon.syntax.declarations import definition_names
 from typethon.syntax.expressions import is_none, string_literal, visited
 from typethon.syntax.import_forms import imports_module, reads_module, unfold_imports
@@ -135,7 +135,12 @@ class Consumers(Transformer):
             return PARSER if default is None else None
         if default is None and self.flow.only_given(self.scope, node.arg):
             return NAMESPACE
-        if not self.flow.reads_command_line(self.scope, node.arg) or not (default is None or is_none(default)):
+        if default is None and self.scope.name in self.found.converters:
+            return "str"
+        return self.words_type(self.scope, node.arg, default)
+
+    def words_type(self, function: Function, name: str, default: ast.expr | None) -> str | None:
+        if not self.flow.reads_command_line(function, name) or not (default is None or is_none(default)):
             return None
         return "list[str]" if default is None else "list[str] | None"
 
@@ -642,11 +647,19 @@ def check_together(found: Collected, roots: list[ArgumentParser], errors: Diagno
         found.drop(roots[-1:])
 
 
+def converters_in(tree: ast.Module) -> set[str]:
+    calls = [e for e in walk(tree) if isinstance(e, ast.Call) and is_method(e, "add_argument")]
+    given = [keyword_values(e).get("type") for e in calls]
+    return {e.id for e in given if isinstance(e, ast.Name)}
+
+
 def lower_argparse(tree: ast.Module, errors: Diagnostics) -> None:
     if not imports_module(tree, "argparse"):
         return
     unfold_imports(tree, "argparse", MEMBERS, errors)
+    converters = converters_in(tree)
     found = Collector(tree, errors).collect()
+    found.converters = converters
     for method in found.own.errors.values():
         receiver = own_parameters(method.args)[0].arg
         found.envs[id(method)] = {receiver: Node(OWN, receiver, ArgumentParser())}

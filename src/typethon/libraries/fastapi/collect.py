@@ -152,6 +152,13 @@ APP_ADVICE = help_only(
     "write the variable that holds the app, `uvicorn.run(app)`, and import it at the top of the file when another "
     'file defines it; a text such as `"main:app"` names it only while CPython runs'
 )
+APP_IN_FUNCTION = (
+    "the routes of an app are read when the program is compiled, so the app is a variable at the top level of a file"
+)
+TOP_ADVICE = help_only(
+    "write `app = FastAPI(...)` and the lines that add its routes at the top level, in place of the function that "
+    "makes it"
+)
 GUARD_ADVICE = help_only(
     "take the host and port as `--host` and `--port` of the built server or `typethon serve`, do what must happen "
     "before it answers in the `lifespan` of the app, and give other commands a program of their own"
@@ -910,8 +917,8 @@ class Scanner(Frontends):
         return lowered
 
 
-def finds_app(tree: ast.Module, unit: Unit) -> bool:
-    return any(isinstance(n, ast.Call) and unit.imports.web_name(n.func) == "FastAPI" for n in walk(tree))
+def made_apps(tree: ast.Module, unit: Unit) -> list[ast.Call]:
+    return [n for n in walk(tree) if isinstance(n, ast.Call) and unit.imports.web_name(n.func) == "FastAPI"]
 
 
 def collect_web(
@@ -919,7 +926,8 @@ def collect_web(
 ) -> WebServer | None:
     unit = unit_of(tree)
     unit.libraries = libraries
-    if not finds_app(tree, unit):
+    made = made_apps(tree, unit)
+    if not made:
         return None
     errors.woven = True
     declare_security(tree, unit)
@@ -929,6 +937,9 @@ def collect_web(
     scanner = Scanner(unit, errors, renames or {})
     kept = scanner.run(tree)
     errors.drop_failed()
+    if not scanner.apps:
+        errors.halted = True
+        raise error_at(made[0], Code.INVALID_ENTRY_POINT, APP_IN_FUNCTION, TOP_ADVICE)
     program = scanner.program(kept)
     errors.drop_failed()
     with errors.within():

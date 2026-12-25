@@ -260,6 +260,7 @@ class Diagnostics:
         self.bodies: set[Span] = set()
         self.keeper: Keeper | None = None
         self.woven = False
+        self.halted = False
         self.raised = False
         self.shown: dict[str, str] = {}
         self.forms: dict[str, str] = {}

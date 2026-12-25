@@ -1,0 +1,8 @@
+error[missing-annotation]: parameter `value` needs a type annotation
+ --> argparse_type_untyped.py:4:14
+  |
+4 | def positive(value) -> int:
+  |              ^^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+1 error

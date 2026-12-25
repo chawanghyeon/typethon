@@ -35,6 +35,8 @@ def module_method(cx: FnCtxt, name: str, method: str) -> Func | None:
 
 def callee_of(cx: FnCtxt, func: Func, e: ast.Call, local: set[str]) -> Func | None:
     f = e.func
+    if e in cx.assembled:
+        return None
     if free_name(f, local):
         return None if f.id in cx.generic_classes else cx.funcs.get(f"{f.id}.__init__" if f.id in cx.classes else f.id)
     if not isinstance(f, ast.Attribute) or not isinstance(f.value, ast.Name) or names_module(f.value):

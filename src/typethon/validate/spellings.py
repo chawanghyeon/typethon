@@ -27,6 +27,7 @@ KEYWORDS = {
 
 EXITS = ("__exit__", "__aexit__")
 OTHER_NAMES = {"IOError": "OSError", "EnvironmentError": "OSError"}
+EMPTY = {"list": "[]", "dict": "{}", "tuple": "()", "str": "''", "bytes": "b''"}
 CODECS = {"str": "decode", "bytes": "encode"}
 
 
@@ -165,6 +166,8 @@ class OneSpelling(Transformer):
         by_place(node)
         if calls_builtin(node, "vars") and len(node.args) == 1 and "vars" not in self.taken and not node.keywords:
             return placed(ast.Attribute(node.args[0], "__dict__", ast.Load()), node)
+        if not node.args and not node.keywords and isinstance(node.func, ast.Name) and node.func.id not in self.taken:
+            return placed(ast.parse(EMPTY[node.func.id], mode="eval").body, node) if node.func.id in EMPTY else node
         read = member_named(node, "getattr", 2)
         if read is not None:
             return placed(ast.Attribute(*read, ast.Load()), node)

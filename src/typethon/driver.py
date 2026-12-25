@@ -205,6 +205,8 @@ def front_end(project: Project, errors: Diagnostics) -> Program:
             return prog
         except CompileError as e:
             errors.record(e)
+            if errors.halted:
+                raise errors.failure() from None
             with suppress(StartOver):
                 errors.drop_failed()
         except StartOver:

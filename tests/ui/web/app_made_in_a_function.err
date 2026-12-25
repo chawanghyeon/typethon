@@ -1,0 +1,15 @@
+error[invalid-entry-point]: the routes of an app are read when the program is compiled, so the app is a variable at the top level of a file
+ --> app_made_in_a_function.py:6:11
+  |
+6 |     app = FastAPI(title=title)
+  |           ^^^^^^^^^^^^^^^^^^^^
+  = help: write `app = FastAPI(...)` and the lines that add its routes at the top level, in place of the function that makes it
+
+error[invalid-arguments]: `uvicorn.run` takes the `FastAPI` app of this program
+  --> app_made_in_a_function.py:16:5
+   |
+16 |     uvicorn.run(create_app("one"), port=8000)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the variable that holds the app, `uvicorn.run(app)`, and import it at the top of the file when another file defines it; a text such as `"main:app"` names it only while CPython runs
+
+2 errors

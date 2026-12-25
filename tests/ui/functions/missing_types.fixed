@@ -25,9 +25,9 @@ class Shape:
 
 
 class Failed(Exception):
-    def __init__(self, code: int | str) -> None:
+    def __init__(self, code: int) -> None:
         super().__init__(f"failed with {code}")
-        self.code: int | str = code
+        self.code: int = code
 
 
 stock: dict[str, int] = {}

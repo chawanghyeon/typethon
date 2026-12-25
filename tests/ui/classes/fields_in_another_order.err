@@ -1,0 +1,29 @@
+error[missing-annotation]: function `Client.__init__` needs a return annotation
+ --> fields_in_another_order.py:2:5
+  |
+2 |     def __init__(self, name, count, limit):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+ --> fields_in_another_order.py:2:24
+  |
+2 |     def __init__(self, name, count, limit):
+  |                        ^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `count` needs a type annotation
+ --> fields_in_another_order.py:2:30
+  |
+2 |     def __init__(self, name, count, limit):
+  |                              ^^^^^
+  = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `limit` needs a type annotation
+ --> fields_in_another_order.py:2:37
+  |
+2 |     def __init__(self, name, count, limit):
+  |                                     ^^^^^
+  = help: write the type its calls pass: `: int` (safe fix)
+
+4 errors

@@ -45,7 +45,7 @@ error[missing-annotation]: parameter `code` needs a type annotation
    |
 24 |     def __init__(self, code):
    |                        ^^^^
-   = help: write its type after the name, as `code: TYPE`
+   = help: write the type its body reads it as: `: int` (unsafe fix)
 
 error[missing-annotation]: cannot infer the type of `stock`; set a key or annotate it like `stock: dict[str, int] = {}`
   --> missing_types.py:29:1
