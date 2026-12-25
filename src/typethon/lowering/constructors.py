@@ -12,7 +12,7 @@ from typethon.syntax.calls import called_name, sole_argument
 from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import is_none, named
 from typethon.syntax.field_order import fields_first
-from typethon.syntax.names import stored_attributes
+from typethon.syntax.names import stored_attributes, typed_names
 from typethon.syntax.new_nodes import annotated_assign, loaded
 from typethon.syntax.rebinding import start
 from typethon.syntax.statements import is_docstring
@@ -139,7 +139,7 @@ def untyped_fields(
     init: ast.FunctionDef, first: dict[str, ast.Attribute], unpacked: set[ast.Assign]
 ) -> dict[str, Untyped]:
     statements = [s for s in walk(init) if isinstance(s, ast.Assign | ast.AnnAssign)]
-    typed = {s.target.id for s in statements if isinstance(s, ast.AnnAssign) and isinstance(s.target, ast.Name)}
+    typed = typed_names(statements)
     typed |= {n.id for s in unpacked for t in s.targets for n in walk(t) if isinstance(n, ast.Name)}
     alone = {span_of(s.targets[0]) for s in statements if isinstance(s, ast.Assign) and len(s.targets) == 1}
     return {name: Untyped(at, span_of(at) in alone) for name, at in first.items() if field_local(name) not in typed}

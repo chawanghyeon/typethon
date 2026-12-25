@@ -21,6 +21,7 @@ static void tt_net_client_drop(tt_net_client *c) {
     *link = c->next;
     tt_net_flush(c);
     tt_net_cookies_free(c->cookies);
+    for (int i = 0; i < 2; i++) tt_net_url_clear(&c->proxies[i]);
     for (int i = 0; i < TT_NET_NOTES; i++) tt_drop_str(&c->notes[i]);
     tt_hc_tls_context_free(c->ctx);
     tt_free(c);
@@ -29,7 +30,7 @@ static void tt_net_client_drop(tt_net_client *c) {
 static int64_t tt_net_open_client(bool verify, int64_t style, tt_str *cookies, int line) {
     (void)line;
     tt_net_client *c = tt_alloc(sizeof(tt_net_client));
-    *c = (tt_net_client){NULL, NULL, verify, false, 0, (int)style, NULL, tt_net_clients, {{0}}};
+    *c = (tt_net_client){NULL, NULL, verify, false, 0, (int)style, NULL, {{0}}, tt_net_clients, {{0}}};
     for (int i = 0; i < TT_NET_NOTES; i++) c->notes[i] = tt_no_str();
     tt_net_cookies_add(&c->cookies, cookies);
     tt_net_clients = c;
@@ -115,7 +116,7 @@ static int64_t tt_net_start(int64_t client, tt_str *method, tt_str *url, tt_str 
     int kind = tt_net_url_parse(text, url->len, &r->url, why, sizeof why, c->style);
     tt_free(text);
     if (kind != TT_NE_NONE) tt_net_fail(r, kind, why);
-    else tt_net_login(r);
+    else r->login = tt_net_userinfo(&r->url, c->style);
     return (int64_t)(intptr_t)r;
 }
 
@@ -242,6 +243,28 @@ static void tt_net_verify(int64_t client, bool verify, int line) {
     tt_hc_tls_context_free(c->ctx);
     c->ctx = NULL;
     c->verify = verify;
+}
+
+static tt_str tt_net_proxy(int64_t client, bool secure, tt_str *url, int line) {
+    (void)line;
+    tt_net_client *c = tt_net_held(client);
+    char why[200] = "";
+    if (c == NULL) return tt_no_str();
+    tt_net_url *held = &c->proxies[secure], next = {0};
+    if (url->len > 0) tt_net_url_parse(url->ptr, url->len, &next, why, sizeof why, c->style);
+    if (why[0] == 0 && next.host != NULL && next.secure) {
+        snprintf(why, sizeof why, "a proxy is reached over http://, and this one is https://%.120s", next.host);
+    }
+    if (why[0] != 0) tt_net_url_clear(&next);
+    tt_net_buf before = {NULL, 0, 0}, after = {NULL, 0, 0};
+    if (held->host != NULL) tt_net_hostport(held, &before);
+    if (next.host != NULL) tt_net_hostport(&next, &after);
+    if (before.len != after.len || (after.len > 0 && memcmp(before.ptr, after.ptr, (size_t)after.len) != 0)) tt_net_flush(c);
+    tt_net_clear(&before);
+    tt_net_clear(&after);
+    tt_net_url_clear(held);
+    *held = next;
+    return tt_str_new(why, (int64_t)strlen(why));
 }
 
 static tt_str tt_net_cookies_text(const tt_net_cookie *jar) {

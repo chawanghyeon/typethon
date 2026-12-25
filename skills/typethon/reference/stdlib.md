@@ -180,7 +180,8 @@ No `for row in cur`, `row_factory` or `sqlite3.Row`. Parameters with `None` come
   `await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)`. No `connect_write_pipe`.
 - A queue is annotated with its item type: `q: asyncio.Queue[int] = asyncio.Queue()`.
 - `httpx`, `requests` and `urllib.request` (`urlopen` and `Request`) read an answer whole. Sessions keep `headers`, `cookies`, `params` and `auth`.
-  `files=` of `requests` is a `dict[str, tuple[str, bytes]]`. No `requests.adapters`, `proxies`, `files=` of `httpx` or `AsyncClient.stream`.
+  `files=` takes a dict or a list of pairs whose files are `bytes`, `open(path, "rb")` or `(name, content[, type])`. `proxies=`,
+  `proxy=` and the `HTTP_PROXY` variables work over an `http://` proxy. No `requests.adapters` or `AsyncClient.stream`.
 - `jwt` and `jose` sign with HS256, HS384 and HS512. `passlib` hashes with bcrypt.
 - `sqlmodel` opens SQLite files. A changed object is given to `session.add` again. No `Relationship`, `echo=True`, joins or
   `group_by`.

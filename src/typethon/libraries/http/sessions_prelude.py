@@ -127,11 +127,12 @@ def ttw__http_put(blob: str, name: str, value: str) -> str:
 
 
 class HttpSessionHeaders:
-    def __init__(self, handle: int) -> None:
+    def __init__(self, handle: int, slot: int = 0) -> None:
         self.handle: int = handle
+        self.slot: int = slot
 
     def items(self) -> list[tuple[str, str]]:
-        return ttw__http_given(ttw__native_net_noted(self.handle, 0))
+        return ttw__http_given(ttw__native_net_noted(self.handle, self.slot))
 
     def keys(self) -> list[str]:
         return [name for name, value in self.items()]
@@ -162,10 +163,11 @@ class HttpSessionHeaders:
         return found
 
     def clear(self) -> None:
-        ttw__native_net_note(self.handle, 0, "")
+        ttw__native_net_note(self.handle, self.slot, "")
 
     def __setitem__(self, key: str, value: str) -> None:
-        ttw__native_net_note(self.handle, 0, ttw__http_put(ttw__native_net_noted(self.handle, 0), key, value))
+        held = ttw__native_net_noted(self.handle, self.slot)
+        ttw__native_net_note(self.handle, self.slot, ttw__http_put(held, key, value))
 
     def __getitem__(self, key: str) -> str:
         found = self.get(key)
@@ -177,9 +179,9 @@ class HttpSessionHeaders:
         if key not in self:
             raise KeyError(key.lower())
         lowered = ttw__http_packed(key).replace(":", "\x00c").lower()
-        lines = ttw__http_lines(ttw__native_net_noted(self.handle, 0))
+        lines = ttw__http_lines(ttw__native_net_noted(self.handle, self.slot))
         kept = [line + "\n" for line in lines if ttw__http_name(line) != lowered]
-        ttw__native_net_note(self.handle, 0, "".join(kept))
+        ttw__native_net_note(self.handle, self.slot, "".join(kept))
 
     def __contains__(self, key: str) -> bool:
         return self.get(key) is not None

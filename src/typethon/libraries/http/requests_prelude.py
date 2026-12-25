@@ -63,11 +63,12 @@ OPTIONS = {
     "data": "Any | None = None",
     "headers": "dict[str, str] | None = None",
     "cookies": "dict[str, str] | None = None",
-    "files": "dict[str, tuple[str, bytes]] | None = None",
+    "files": "list[HttpPart] | None = None",
     "auth": "tuple[str, str] | None = None",
     "timeout": "int | float | tuple[int | float, int | float] | None = None",
     "allow_redirects": "bool = True",
     "stream": "bool = False",
+    "proxies": "dict[str, str] | None = None",
     "verify": "bool | None = None",
     "json": "Any | None = None",
 }
@@ -215,6 +216,8 @@ def ttw__requests_raise(raw: HttpRaw, url: str, waits: tuple[float, float]) -> N
         raise RequestsContentDecodingError(raw.text)
     if raw.error == 13:
         raise RequestsSSLError(raw.text)
+    if raw.error == 14:
+        raise RequestsProxyError(raw.text)
     raise RequestsConnectionError(raw.text)
 
 
@@ -278,28 +281,15 @@ class RequestsBody:
         self.kind: str = kind
 
 
-def ttw__requests_quoted(text: str) -> str:
-    return text.replace('"', "%22").replace("\r", "%0D").replace("\n", "%0A")
-
-
-def ttw__requests_multipart(data: Any | None, files: dict[str, tuple[str, bytes]]) -> RequestsBody:
+def ttw__requests_multipart(data: Any | None, files: list[HttpPart]) -> RequestsBody:
     if isinstance(data, str):
         raise ValueError("Data must not be a string.")
-    boundary = os.urandom(16).hex()
-    body = b""
-    for name, value in ttw__requests_pairs(data):
-        head = f'--{boundary}\r\nContent-Disposition: form-data; name="{ttw__requests_quoted(name)}"\r\n\r\n'
-        body += head.encode() + value.encode() + b"\r\n"
-    for name, (file, content) in files.items():
-        head = f'--{boundary}\r\nContent-Disposition: form-data; name="{ttw__requests_quoted(name)}"; '
-        head += f'filename="{ttw__requests_quoted(file)}"\r\n\r\n'
-        body += head.encode() + content + b"\r\n"
-    body += f"--{boundary}--\r\n".encode()
-    return RequestsBody(body, f"multipart/form-data; boundary={boundary}")
+    body, kind = ttw__http_multipart(ttw__requests_pairs(data), files)
+    return RequestsBody(body, kind)
 
 
 def ttw__requests_body(
-    data: Any | None, content: bytes, files: dict[str, tuple[str, bytes]] | None, json: Any | None
+    data: Any | None, content: bytes, files: list[HttpPart] | None, json: Any | None
 ) -> RequestsBody:
     if files is not None and len(files) > 0:
         return ttw__requests_multipart(data, files)
@@ -316,6 +306,22 @@ def ttw__requests_body(
     if unfit != "":
         raise RequestsInvalidJSONError(unfit)
     return RequestsBody(ttw__json_dumps(json, -1, True, False).encode(), "application/json")
+
+
+def ttw__requests_through(client: int, url: str, proxies: dict[str, str], trusted: bool) -> None:
+    host = ttw__http_host(url)
+    for scheme in ("http", "https"):
+        given = ""
+        for key in (f"{scheme}://{host}", scheme, f"all://{host}", "all"):
+            if given == "":
+                given = proxies.get(key, "")
+        if given == "" and trusted:
+            given = ttw__http_env_proxy(scheme, host)
+        if given.startswith("socks"):
+            raise RequestsInvalidSchema("Missing dependencies for SOCKS support.")
+        problem = ttw__http_through(client, scheme, given)
+        if problem != "":
+            raise RequestsProxyError(problem)
 
 
 def ttw__requests_basic_auth(username: str, password: str) -> tuple[str, str]:
@@ -341,6 +347,11 @@ class RequestsSession:
     @property
     def headers(self) -> HttpSessionHeaders:
         return HttpSessionHeaders(self.handle)
+
+    @headers.setter
+    def headers(self, value: dict[str, str]) -> None:
+        ttw__native_net_note(self.handle, 0, "")
+        self.headers.update(value)
 
     @property
     def cookies(self) -> RequestsCookies:
@@ -385,6 +396,23 @@ class RequestsSession:
     def max_redirects(self, value: int) -> None:
         ttw__native_net_note(self.handle, 3, str(value))
 
+    @property
+    def proxies(self) -> HttpSessionHeaders:
+        return HttpSessionHeaders(self.handle, 4)
+
+    @proxies.setter
+    def proxies(self, value: dict[str, str]) -> None:
+        ttw__native_net_note(self.handle, 4, "")
+        self.proxies.update(value)
+
+    @property
+    def trust_env(self) -> bool:
+        return ttw__native_net_noted(self.handle, 5) == ""
+
+    @trust_env.setter
+    def trust_env(self, value: bool) -> None:
+        ttw__native_net_note(self.handle, 5, "" if value else "no")
+
     def send(self, method: str, url: str, content: bytes, $everything) -> RequestsResponse:
         merged = ttw__native_net_noted(self.handle, 0)
         if headers is not None:
@@ -401,6 +429,10 @@ class RequestsSession:
         jar = ttw__http_jar(cookies)
         ttw__requests_check(method_name, merged, jar)
         target = ttw__http_target(url, ttw__requests_all_params(ttw__native_net_noted(self.handle, 2), params))
+        through = dict(self.proxies.items())
+        if proxies is not None:
+            through.update(proxies)
+        ttw__requests_through(self.handle, target, through, self.trust_env)
         checked = self.verify
         ttw__native_net_verify(self.handle, checked if verify is None else verify)
         raw = ttw__http_send(

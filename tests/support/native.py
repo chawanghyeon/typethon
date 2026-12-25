@@ -259,6 +259,12 @@ def run_script(code: str, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(command, input=code, check=False, capture_output=True, text=True, timeout=TIMEOUT)
 
 
+def same_as_cpython(program: str, args: list[str], folder: Path) -> None:
+    done, want = run_binary(build_program(program, folder), *args), run_script(program, *args)
+    assert (done.returncode, done.stdout, done.stderr) == (0, want.stdout, "")
+    assert want.returncode == 0
+
+
 def runs_as_cpython(code: str, workdir: Path, name: str = "prog") -> int:
     got, want = run_native(code, workdir, name), run_cpython(code)
     assert (got.returncode, got.stdout) == (PANIC[want.returncode], want.stdout)

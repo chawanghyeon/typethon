@@ -877,9 +877,13 @@ if __name__ == "__main__":
 - `data: dict[str, int] = r.json()` checks the JSON. Without a type it is an `Any`.
 - A session keeps `headers`, `cookies` and `params`, and a `requests` one also `auth`, `verify` and `max_redirects`:
   `session.headers.update({...})` and `session.auth = ("me", "secret")` hold for every later request.
-- `auth=` takes a pair or a `BasicAuth`, `timeout=` a number, a pair in `requests` or an `httpx.Timeout`, `files=` of `requests` a
-  `dict[str, tuple[str, bytes]]` of file names and contents, and `data=` a dict, a text or `bytes`.
-- Refused: `requests.adapters`, `proxies`, `files=` and `http2` of `httpx`, and an `httpx.AsyncClient.stream`.
+- `auth=` takes a pair or a `BasicAuth`, `timeout=` a number, a pair in `requests` or an `httpx.Timeout`, and `data=` a dict,
+  a text or `bytes`.
+- `files=` of `requests` and `httpx` takes a dict or a list of pairs. Each file is `bytes`, a text, `open(path, "rb")`, a `BytesIO` or
+  `(name, content)` with its type as an optional third part.
+- `proxies=` and `session.proxies` of `requests`, `proxy=` of `httpx` and the variables `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY`
+  name an `http://` proxy. The proxy settings of macOS and Windows are not read.
+- Refused: `requests.adapters`, a SOCKS or `https://` proxy, `http2` of `httpx`, and an `httpx.AsyncClient.stream`.
 - `except ValueError` catches the errors of `requests` that are also `ValueError`, as `JSONDecodeError` is.
 - An extension module cannot use them. TLS uses the OpenSSL of the system.
 

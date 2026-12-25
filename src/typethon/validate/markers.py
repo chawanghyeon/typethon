@@ -192,7 +192,7 @@ def check_setter(item: ast.FunctionDef, getter: ast.FunctionDef) -> None:
         )
     if item.returns is not None and not is_none(item.returns):
         raise error_at(item.returns, Code.INVALID_RETURN_TYPE, "a setter returns None, as CPython ignores its result")
-    value = args.args[1].annotation
+    value = args.args[1].annotation if item.lineno > 0 else None
     if value is not None and getter.returns is not None and tree_text(value) != tree_text(getter.returns):
         raise error_at(
             value,

@@ -5,7 +5,7 @@ from http import HTTPStatus
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, Fix, error_at, help_only
-from typethon.libraries.http import httpx_prelude, requests_prelude, urllib_prelude
+from typethon.libraries.http import httpx_prelude, requests_prelude, uploads, urllib_prelude
 from typethon.libraries.http.prelude import ASYNC_CORE, CORE, IMPORTS, decoding
 from typethon.libraries.http.sessions_prelude import COOKIE, COOKIE_CLASS, SESSION_HEADERS, SESSION_HEADERS_CLASS
 from typethon.middle.natives import built
@@ -184,7 +184,7 @@ class Rewriter(Transformer):
 
 
 def check_names(tree: ast.Module, errors: Diagnostics, families: set[str], node: ast.AST) -> None:
-    given = {name for family in families for name in SHOWN[family]} | {*SHARED, "HttpRaw", "HttpPrepared"}
+    given = {name for family in families for name in SHOWN[family]} | {*SHARED, "HttpRaw", "HttpPrepared", "HttpPart"}
     for name in sorted(defined_names(tree) & given):
         with errors.within():
             message = f"`{name}` is a name that the HTTP client gives this program"
@@ -198,7 +198,7 @@ def prelude(families: set[str], asynchronous: bool) -> str:
         "urllib": urllib_prelude.urllib_source(),
     }
     shared = [COOKIE_CLASS, SESSION_HEADERS_CLASS, ASYNC_CORE if asynchronous else "", decoding()]
-    return "\n".join([IMPORTS + CORE, *shared, *(sources[family] for family in sorted(families))])
+    return "\n".join([IMPORTS + CORE, uploads.FILES_SOURCE, *shared, *(sources[family] for family in sorted(families))])
 
 
 def usable(tree: ast.Module, errors: Diagnostics, executable: bool) -> Bindings:
@@ -221,8 +221,9 @@ def collect_http(tree: ast.Module, errors: Diagnostics, executable: bool) -> boo
     first, families = bindings.nodes[0], families_of(bindings)
     for family in sorted(families):
         errors.shown |= SHOWN[family]
-    errors.shown |= SHARED
+    errors.shown |= SHARED | uploads.SHOWN
     without_imports(tree, bindings)
+    uploads.read_uploads(tree)
     Rewriter(bindings, errors).visit(tree)
     errors.settle(tree)
     at = after_imports(tree.body)

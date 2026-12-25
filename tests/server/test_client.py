@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from support.native import GUARD, build_program, run_binary, run_script
+from support.native import GUARD, build_program, run_binary, run_script, same_as_cpython
 from support.web_client import free_port
 
 HOST = "127.0.0.1"
@@ -720,12 +720,6 @@ def test_the_client_does_what_the_library_does(library: str, ports: list[str], t
 def test_an_async_client_does_what_the_library_does(ports: list[str], tmp_path: Path) -> None:
     done = run_binary(build_program(ASYNC, tmp_path), *ports)
     assert (done.returncode, done.stdout, done.stderr) == (0, GATHERS, "")
-
-
-def same_as_cpython(program: str, args: list[str], folder: Path) -> None:
-    done, want = run_binary(build_program(program, folder), *args), run_script(program, *args)
-    assert (done.returncode, done.stdout, done.stderr) == (0, want.stdout, "")
-    assert want.returncode == 0
 
 
 def test_urlopen_prints_what_cpython_prints(ports: list[str], tmp_path: Path) -> None:

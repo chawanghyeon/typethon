@@ -15,6 +15,7 @@ EXCEPTIONS = (
     ("ReadError", "NetworkError"),
     ("WriteError", "NetworkError"),
     ("CloseError", "NetworkError"),
+    ("ProxyError", "TransportError"),
     ("ProtocolError", "TransportError"),
     ("LocalProtocolError", "ProtocolError"),
     ("RemoteProtocolError", "ProtocolError"),
@@ -269,6 +270,8 @@ def ttw__httpx_raise(raw: HttpRaw) -> None:
         raise HttpxInvalidURL(raw.text)
     if raw.error == 11:
         raise HttpxDecodingError(raw.text)
+    if raw.error == 14:
+        raise HttpxProxyError(raw.text)
     raise RuntimeError(raw.text)
 
 
@@ -351,6 +354,30 @@ def ttw__httpx_params(held: str, params: Any | None) -> Any | None:
     return merged
 
 
+def ttw__httpx_form(data: Any | None, files: list[HttpPart] | None) -> tuple[bytes, str]:
+    if files is None or len(files) == 0:
+        return b"", ""
+    parts: list[HttpPart] = []
+    for part in files:
+        file, kind = part.file or "upload", part.kind
+        if kind == "" and file != "\0":
+            kind = mimetypes.guess_type(file)[0] or "application/octet-stream"
+        parts.append(HttpPart(part.name.replace("\\", "\\\\"), file.replace("\\", "\\\\"), part.content, kind))
+    return ttw__http_multipart(ttw__http_json_pairs(data), parts)
+
+
+def ttw__httpx_through(client: int, url: str, proxy: str, trusted: bool) -> None:
+    for scheme in ("http", "https"):
+        given = proxy
+        if given == "" and trusted:
+            given = ttw__http_env_proxy(scheme, ttw__http_host(url))
+        if given.startswith("socks"):
+            raise ImportError("Using SOCKS proxy, but the 'socksio' package is not installed.")
+        problem = ttw__http_through(client, scheme, given)
+        if problem != "":
+            raise HttpxProxyError(problem)
+
+
 def ttw__httpx_defaults() -> str:
     return "Accept: */*\nAccept-Encoding: gzip, deflate\nConnection: keep-alive\nUser-Agent: python-httpx/0.28.1\n"
 
@@ -374,6 +401,8 @@ class $cls:
         max_redirects: int = 20,
         cookies: dict[str, str] | None = None,
         params: Any | None = None,
+        proxy: str | None = None,
+        trust_env: bool = True,
     ) -> None:
         jar = ttw__http_jar(cookies)
         self.handle: int = ttw__native_net_open_client(verify, 1, jar)
@@ -382,6 +411,8 @@ class $cls:
         ttw__native_net_note(self.handle, 2, "" if params is None else params.text)
         self.jar: str = jar
         self.base_url: str = base_url
+        self.proxy: str = proxy or ""
+        self.trusted: bool = trust_env
         self.waits: tuple[float, float] = ttw__httpx_waits(timeout, (5.0, 5.0))
         self.follow: bool = follow_redirects
         self.max_redirects: int = max_redirects
@@ -389,6 +420,10 @@ class $cls:
     @property
     def headers(self) -> HttpSessionHeaders:
         return HttpSessionHeaders(self.handle)
+
+    @headers.setter
+    def headers(self, value: dict[str, str]) -> None:
+        ttw__native_net_note(self.handle, 0, ttw__http_merge(ttw__httpx_defaults(), value))
 
     @property
     def cookies(self) -> HttpxCookies:
@@ -404,6 +439,7 @@ class $cls:
         auth: tuple[str, str] | None = None,
         json: Any | None = None,
         data: Any | None = None,
+        files: list[HttpPart] | None = None,
         content: bytes | str | None = None,
         cookies: dict[str, str] | None = None,
         follow_redirects: bool | None = None,
@@ -415,12 +451,18 @@ class $cls:
         login = ttw__native_net_noted(self.handle, 1) if auth is None else ttw__httpx_login(auth)
         shared = ttw__native_net_noted(self.handle, 0)
         asked = ttw__httpx_params(ttw__native_net_noted(self.handle, 2), params)
-        prepared = ttw__http_prepare(self.base_url, url, shared, headers, asked, json, data, content, False)
+        form, kind = ttw__httpx_form(data, files)
+        if kind == "":
+            prepared = ttw__http_prepare(self.base_url, url, shared, headers, asked, json, data, content, False)
+        else:
+            prepared = ttw__http_prepare(self.base_url, url, shared, headers, asked, None, None, form, False)
+            prepared.headers = ttw__http_with(prepared.headers, "Content-Type", kind)
         if login != "":
             prepared.headers = ttw__http_put(prepared.headers, "Authorization", login)
         jar = ttw__http_jar(cookies)
         ttw__httpx_check(method.upper(), prepared.headers, self.jar + jar)
         waits = ttw__httpx_waits(timeout, self.waits)
+        ttw__httpx_through(self.handle, prepared.url, self.proxy, self.trusted)
         follow = ttw__http_flag(follow_redirects, self.follow)
         raw = $await ttw__http_$send(
             self.handle,
@@ -470,6 +512,7 @@ SENDING_VERB = r"""
         *,
         content: bytes | str | None = None,
         data: Any | None = None,
+        files: list[HttpPart] | None = None,
         json: Any | None = None,
         params: Any | None = None,
         headers: dict[str, str] | None = None,
@@ -486,6 +529,7 @@ SENDING_VERB = r"""
             auth=auth,
             json=json,
             data=data,
+            files=files,
             content=content,
             cookies=cookies,
             follow_redirects=follow_redirects,
@@ -526,8 +570,11 @@ def ttw__httpx_$verb(
     follow_redirects: bool = False,
     timeout: int | float | HttpxTimeout | None = 5.0,
     verify: bool = True,
+    proxy: str | None = None,
 ) -> HttpxResponse:
-    client = HttpxClient(timeout=timeout, follow_redirects=follow_redirects, verify=verify, cookies=cookies)
+    client = HttpxClient(
+        timeout=timeout, follow_redirects=follow_redirects, verify=verify, cookies=cookies, proxy=proxy
+    )
     try:
         return client.$verb(url, params=params, headers=headers, auth=auth)
     finally:
@@ -540,6 +587,7 @@ def ttw__httpx_$verb(
     *,
     content: bytes | str | None = None,
     data: Any | None = None,
+    files: list[HttpPart] | None = None,
     json: Any | None = None,
     params: Any | None = None,
     headers: dict[str, str] | None = None,
@@ -548,10 +596,15 @@ def ttw__httpx_$verb(
     follow_redirects: bool = False,
     timeout: int | float | HttpxTimeout | None = 5.0,
     verify: bool = True,
+    proxy: str | None = None,
 ) -> HttpxResponse:
-    client = HttpxClient(timeout=timeout, follow_redirects=follow_redirects, verify=verify, cookies=cookies)
+    client = HttpxClient(
+        timeout=timeout, follow_redirects=follow_redirects, verify=verify, cookies=cookies, proxy=proxy
+    )
     try:
-        return client.$verb(url, content=content, data=data, json=json, params=params, headers=headers, auth=auth)
+        return client.$verb(
+            url, content=content, data=data, files=files, json=json, params=params, headers=headers, auth=auth
+        )
     finally:
         client.close()
 """
@@ -566,16 +619,28 @@ def ttw__httpx_request(
     auth: tuple[str, str] | None = None,
     json: Any | None = None,
     data: Any | None = None,
+    files: list[HttpPart] | None = None,
     content: bytes | str | None = None,
     cookies: dict[str, str] | None = None,
     follow_redirects: bool = False,
     timeout: int | float | HttpxTimeout | None = 5.0,
     verify: bool = True,
+    proxy: str | None = None,
 ) -> HttpxResponse:
-    client = HttpxClient(timeout=timeout, follow_redirects=follow_redirects, verify=verify, cookies=cookies)
+    client = HttpxClient(
+        timeout=timeout, follow_redirects=follow_redirects, verify=verify, cookies=cookies, proxy=proxy
+    )
     try:
         return client.request(
-            method, url, params=params, headers=headers, auth=auth, json=json, data=data, content=content
+            method,
+            url,
+            params=params,
+            headers=headers,
+            auth=auth,
+            json=json,
+            data=data,
+            files=files,
+            content=content,
         )
     finally:
         client.close()
@@ -593,6 +658,7 @@ STREAM = r"""
         auth: tuple[str, str] | None = None,
         json: Any | None = None,
         data: Any | None = None,
+        files: list[HttpPart] | None = None,
         content: bytes | str | None = None,
         timeout: int | float | HttpxTimeout | None = -1.0,
         follow_redirects: bool | None = None,
@@ -605,6 +671,7 @@ STREAM = r"""
             auth=auth,
             json=json,
             data=data,
+            files=files,
             content=content,
             timeout=timeout,
             follow_redirects=follow_redirects,
@@ -653,6 +720,7 @@ def exception_classes() -> str:
 
 def source(asynchronous: bool) -> str:
     parts = [
+        "import mimetypes\n",
         headers_class(),
         cookies_class(HTTPX_COOKIES),
         RESPONSE_CLASS,

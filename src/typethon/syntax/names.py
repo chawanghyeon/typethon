@@ -70,3 +70,12 @@ def identifiers(text: str) -> list[str]:
 
 def read_names(e: ast.AST) -> set[str]:
     return {n.id for n in walk(e) if isinstance(n, ast.Name)}
+
+
+def read_outside(nodes: Iterable[ast.AST], places: Container[ast.AST]) -> set[str]:
+    read = (n for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load))
+    return {n.id for n in read if n not in places}
+
+
+def typed_names(nodes: Iterable[ast.AST]) -> set[str]:
+    return {n.target.id for n in nodes if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name)}

@@ -1063,6 +1063,7 @@ layers = [
     "names",
     "definitions",
     "client",
+    "uploads",
     "requests_prelude",
     "urllib_prelude",
     "httpx_prelude",

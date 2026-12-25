@@ -1,5 +1,5 @@
 enum { TT_NET_DONE, TT_NET_READ, TT_NET_WRITE, TT_NET_DNS, TT_NET_STEP };
-enum { TT_NP_START, TT_NP_RESOLVE, TT_NP_CONNECT, TT_NP_TLS, TT_NP_SEND, TT_NP_HEAD, TT_NP_BODY, TT_NP_DONE };
+enum { TT_NP_START, TT_NP_RESOLVE, TT_NP_CONNECT, TT_NP_TUNNEL, TT_NP_TLS, TT_NP_SEND, TT_NP_HEAD, TT_NP_BODY, TT_NP_DONE };
 enum {
     TT_NE_NONE,
     TT_NE_CONNECT,
@@ -14,13 +14,14 @@ enum {
     TT_NE_URL,
     TT_NE_DECODING,
     TT_NE_CLOSED,
-    TT_NE_TLS
+    TT_NE_TLS,
+    TT_NE_PROXY
 };
 enum { TT_NS_PLAIN, TT_NS_HTTPX, TT_NS_REQUESTS };
 
 #define TT_NET_HEAD_MOST (100 * 1024)
 #define TT_NET_LINKS_MOST 5
-#define TT_NET_NOTES 4
+#define TT_NET_NOTES 6
 
 #ifdef MSG_NOSIGNAL
 #define TT_NET_NOSIGNAL MSG_NOSIGNAL
@@ -50,6 +51,7 @@ struct tt_net_client {
     bool verify, closed;
     int refs, style;
     tt_net_cookie *cookies;
+    tt_net_url proxies[2];
     tt_net_client *next;
     tt_str notes[TT_NET_NOTES];
 };
@@ -455,17 +457,31 @@ static tt_net_buf tt_net_coded(tt_net_buf *plain) {
     return coded;
 }
 
-static void tt_net_login(tt_net_req *r) {
-    const char *info = r->url.userinfo;
+static char *tt_net_userinfo(const tt_net_url *u, int style) {
+    const char *info = u->userinfo;
     const char *colon = info != NULL ? strchr(info, ':') : NULL;
-    if (info == NULL || info[0] == 0 || strcmp(info, ":") == 0) return;
-    if (colon == NULL && r->client->style == TT_NS_REQUESTS) return;
+    if (info == NULL || info[0] == 0 || strcmp(info, ":") == 0) return NULL;
+    if (colon == NULL && style == TT_NS_REQUESTS) return NULL;
     tt_net_buf plain = {NULL, 0, 0};
     tt_net_unquote(&plain, info, colon != NULL ? colon - info : (int64_t)strlen(info));
     tt_net_put(&plain, ":", 1);
     if (colon != NULL) tt_net_unquote(&plain, colon + 1, (int64_t)strlen(colon + 1));
     tt_net_buf out = tt_net_coded(&plain);
-    r->login = tt_net_take_text(&out);
+    return tt_net_take_text(&out);
+}
+
+static const tt_net_url *tt_net_proxy_of(const tt_net_req *r) {
+    const tt_net_url *proxy = &r->client->proxies[r->url.secure];
+    return proxy->host != NULL ? proxy : NULL;
+}
+
+static void tt_net_proxy_login(tt_net_req *r, const tt_net_url *proxy) {
+    char *login = tt_net_userinfo(proxy, r->client->style);
+    if (login == NULL) return;
+    tt_net_put_text(&r->out, "Proxy-Authorization: Basic ");
+    tt_net_put_text(&r->out, login);
+    tt_net_put(&r->out, "\r\n", 2);
+    tt_free(login);
 }
 
 static void tt_net_cookies_out(tt_net_req *r) {
@@ -483,8 +499,10 @@ static void tt_net_build(tt_net_req *r) {
     const char *seen = NULL;
     int64_t size = 0;
     tt_net_buf *o = &r->out;
+    const tt_net_url *proxy = r->url.secure ? NULL : tt_net_proxy_of(r);
     tt_net_put_text(o, r->method);
     tt_net_put(o, " ", 1);
+    if (proxy != NULL) tt_net_origin(&r->url, o);
     tt_net_put_text(o, r->url.target);
     tt_net_put_text(o, " HTTP/1.1\r\n");
     if (r->foreign || !tt_net_find_header(r->headers, "host", &seen, &size)) {
@@ -492,6 +510,7 @@ static void tt_net_build(tt_net_req *r) {
         tt_net_hostport(&r->url, o);
         tt_net_put(o, "\r\n", 2);
     }
+    if (proxy != NULL) tt_net_proxy_login(r, proxy);
     tt_net_headers_out(r);
     tt_net_cookies_out(r);
     if (r->login != NULL && !r->foreign) {
@@ -516,10 +535,11 @@ static void tt_net_lookup(tt_net_req *r) {
     memset(&hints, 0, sizeof hints);
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
+    const tt_net_url *proxy = tt_net_proxy_of(r), *to = proxy != NULL ? proxy : &r->url;
     char port[16];
-    snprintf(port, sizeof port, "%d", r->url.port);
+    snprintf(port, sizeof port, "%d", to->port);
     r->addrs = NULL;
-    r->gai = getaddrinfo(r->url.host, port, &hints, &r->addrs);
+    r->gai = getaddrinfo(to->host, port, &hints, &r->addrs);
     if (r->gai != 0) r->addrs = NULL;
     r->resolved = true;
 }
@@ -533,7 +553,8 @@ static int tt_net_do_start(tt_net_req *r) {
 
 static int tt_net_do_resolve(tt_net_req *r) {
     if (!r->resolved) {
-        if (r->async && !tt_hc_is_address(r->url.host)) return TT_NET_DNS;
+        const tt_net_url *proxy = tt_net_proxy_of(r);
+        if (r->async && !tt_hc_is_address(proxy != NULL ? proxy->host : r->url.host)) return TT_NET_DNS;
         tt_net_lookup(r);
     }
     if (r->gai != 0) return tt_net_fail_gai(r);
@@ -564,7 +585,7 @@ static int tt_net_connected(tt_net_req *r) {
     freeaddrinfo(r->addrs);
     r->addrs = r->addr = NULL;
     r->resolved = false;
-    r->phase = r->url.secure ? TT_NP_TLS : TT_NP_SEND;
+    r->phase = !r->url.secure ? TT_NP_SEND : tt_net_proxy_of(r) != NULL ? TT_NP_TUNNEL : TT_NP_TLS;
     r->progressed = true;
     return TT_NET_STEP;
 }
@@ -627,8 +648,7 @@ static int tt_net_do_tls(tt_net_req *r) {
     return tt_net_fail(r, code == TT_HC_SSL_SYSCALL ? TT_NE_CONNECT : TT_NE_TLS, text);
 }
 
-static int tt_net_do_send(tt_net_req *r) {
-    if (r->out.len == 0) tt_net_build(r);
+static int tt_net_push(tt_net_req *r) {
     while (r->out_sent < r->out.len) {
         int64_t left = r->out.len - r->out_sent;
         int k = tt_net_io(r, true, r->out.ptr + r->out_sent, (int)(left < 65536 ? left : 65536));
@@ -637,8 +657,14 @@ static int tt_net_do_send(tt_net_req *r) {
         r->out_sent += k;
         r->progressed = true;
     }
-    r->phase = TT_NP_HEAD;
     return TT_NET_STEP;
+}
+
+static int tt_net_do_send(tt_net_req *r) {
+    if (r->out.len == 0) tt_net_build(r);
+    int step = tt_net_push(r);
+    if (step == TT_NET_STEP) r->phase = TT_NP_HEAD;
+    return step;
 }
 
 static int64_t tt_net_head_end(const tt_net_buf *in, int64_t from) {
@@ -715,6 +741,53 @@ static int tt_net_head_done(tt_net_req *r, int64_t end) {
         tt_net_cookies_read(&r->jar, lines, r->url.host, r->url.target);
     }
     return tt_net_framing(r, r->head.headers.ptr);
+}
+
+static void tt_net_ask_tunnel(tt_net_req *r) {
+    tt_net_buf place = {NULL, 0, 0};
+    char port[16];
+    snprintf(port, sizeof port, ":%d", r->url.port);
+    tt_net_hostport(&r->url, &place);
+    if (r->url.port == 443) tt_net_put_text(&place, port);
+    tt_net_put(&place, "", 1);
+    tt_net_put_text(&r->out, "CONNECT ");
+    tt_net_put_text(&r->out, place.ptr);
+    tt_net_put_text(&r->out, " HTTP/1.1\r\nHost: ");
+    tt_net_put_text(&r->out, place.ptr);
+    tt_net_put(&r->out, "\r\n", 2);
+    tt_net_proxy_login(r, tt_net_proxy_of(r));
+    tt_net_put(&r->out, "\r\n", 2);
+    tt_net_clear(&place);
+}
+
+static int tt_net_tunneled(tt_net_req *r, int64_t end) {
+    tt_net_head answer = {0, 0, NULL, {NULL, 0, 0}};
+    char text[300];
+    bool read = tt_net_parse_head(r->in.ptr, end, &answer);
+    int status = read ? answer.status : 0;
+    const char *lead = r->client->style == TT_NS_REQUESTS ? "Tunnel connection failed: " : "";
+    snprintf(text, sizeof text, "%s%d %.200s", lead, status, read && answer.reason != NULL ? answer.reason : "");
+    tt_net_head_clear(&answer);
+    tt_net_rewind(r);
+    if (status < 200 || status > 299) return tt_net_fail(r, TT_NE_PROXY, text);
+    r->phase = TT_NP_TLS;
+    return TT_NET_STEP;
+}
+
+static int tt_net_do_tunnel(tt_net_req *r) {
+    if (r->out.len == 0) tt_net_ask_tunnel(r);
+    int step = tt_net_push(r);
+    while (step == TT_NET_STEP) {
+        int64_t end = tt_net_head_end(&r->in, 0);
+        if (end >= 0) return tt_net_tunneled(r, end);
+        if (r->in.len > TT_NET_HEAD_MOST) return tt_net_fail(r, TT_NE_PROXY, "the answer of the proxy is too long");
+        int k = tt_net_fill(r);
+        if (TT_NW(k)) return TT_NW(k);
+        if (k <= 0) return tt_net_fail(r, TT_NE_PROXY, "the proxy closed the connection without an answer");
+        r->in.len += k;
+        r->progressed = true;
+    }
+    return step;
 }
 
 static int tt_net_do_head(tt_net_req *r) {
@@ -855,6 +928,7 @@ static int tt_net_advance(tt_net_req *r) {
             case TT_NP_START: step = tt_net_do_start(r); break;
             case TT_NP_RESOLVE: step = tt_net_do_resolve(r); break;
             case TT_NP_CONNECT: step = tt_net_do_connect(r); break;
+            case TT_NP_TUNNEL: step = tt_net_do_tunnel(r); break;
             case TT_NP_TLS: step = tt_net_do_tls(r); break;
             case TT_NP_SEND: step = tt_net_do_send(r); break;
             case TT_NP_HEAD: step = tt_net_do_head(r); break;

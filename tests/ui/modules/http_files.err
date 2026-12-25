@@ -1,0 +1,15 @@
+error[mismatched-types]: a file to send is `bytes`, a text, an open file or a `BytesIO`, got int
+ --> http_files.py:6:40
+  |
+6 |     requests.post(url, files={"count": count})
+  |                                        ^^^^^
+  = help: give its name too: `files={'file': ('name.txt', content)}`
+
+error[mismatched-types]: a file to send is `bytes`, a text, an open file or a `BytesIO`, got int
+ --> http_files.py:7:43
+  |
+7 |     httpx.post(url, files={"f": ("n.txt", count)})
+  |                                           ^^^^^
+  = help: give what it holds as `bytes`
+
+2 errors

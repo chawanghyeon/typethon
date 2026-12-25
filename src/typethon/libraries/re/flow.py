@@ -10,7 +10,7 @@ from typethon.syntax.calls import starred
 from typethon.syntax.declarations import defines
 from typethon.syntax.expressions import is_none, is_not, named, tests_membership
 from typethon.syntax.flow import may_fall_off
-from typethon.syntax.names import read_names, without_names
+from typethon.syntax.names import read_names, read_outside, without_names
 from typethon.syntax.scopes import Comprehension, binder_name, comprehension_items, global_names, own_parameters
 from typethon.syntax.walk import Visitor, own_nodes, walk
 
@@ -75,7 +75,7 @@ def loose_names(tree: ast.AST, attributes: bool) -> set[str]:
     read = {e for n in nodes for e in [*in_turn(n), *tested_values(n)]}
     if attributes:
         read |= {n.value for n in nodes if isinstance(n, ast.Attribute)}
-    return {n.id for n in nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n not in read}
+    return read_outside(nodes, read)
 
 
 class MatchFlow(Patterns, Visitor):

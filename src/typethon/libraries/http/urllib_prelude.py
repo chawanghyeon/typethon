@@ -149,6 +149,8 @@ def ttw__urlopen_request(
     headers = ttw__urlopen_headers(request)
     body = b"" if request.data is None else request.data
     client = ttw__native_net_open_client(True, 0, "")
+    for scheme in ("http", "https"):
+        ttw__http_through(client, scheme, ttw__http_env_proxy(scheme, ttw__http_host(request.full_url)))
     limit = -1.0 if timeout is None else float(timeout)
     raw = ttw__http_send(client, request.get_method(), request.full_url, headers, "", body, (limit, limit), True, 10)
     ttw__native_net_close_client(client)

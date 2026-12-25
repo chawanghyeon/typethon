@@ -24,6 +24,7 @@ SIGNATURES: dict[str, tuple[tuple[Type, ...], Type, str]] = {
     "url": ((INT,), STR, "final_url"),
     "cookies": ((INT,), STR, "cookies"),
     "connect_within": ((INT, FLOAT), NONE, "connect_within"),
+    "proxy": ((INT, BOOL, STR), STR, "proxy"),
     "note": ((INT, INT, STR), NONE, "note"),
     "noted": ((INT, INT), STR, "noted"),
     "verify": ((INT, BOOL), NONE, "verify"),
@@ -46,10 +47,12 @@ SPECIAL = {"aliases", "idna", "mbcs", "oem", "punycode", "raw_unicode_escape", "
 IMPORTS = """
 import copy
 import os
-from collections.abc import Iterator
-from typing import Any, Self
+from collections.abc import Iterator, Mapping, Sequence
+from typing import Any, Self, TypeVar
 from urllib.parse import quote_plus
-from typethon import own
+from typethon import inout, own
+
+HttpT = TypeVar("HttpT")
 """
 
 CORE = r"""
@@ -246,6 +249,28 @@ def ttw__http_target(url: str, query: str) -> str:
     if page.endswith("?"):
         joiner = ""
     return page + joiner + query + mark + fragment
+
+
+def ttw__http_host(url: str) -> str:
+    place = url.partition("://")[2].partition("/")[0].partition("?")[0]
+    return place.rpartition("@")[2].partition(":")[0].lower()
+
+
+def ttw__http_env(name: str) -> str:
+    return os.environ.get(name.lower()) or os.environ.get(name.upper()) or ""
+
+
+def ttw__http_env_proxy(scheme: str, host: str) -> str:
+    for part in ttw__http_env("no_proxy").split(","):
+        name = part.strip().lower().lstrip(".")
+        if name == "*" or (name != "" and (host == name or host.endswith("." + name))):
+            return ""
+    return ttw__http_env(scheme + "_proxy") or ttw__http_env("all_proxy")
+
+
+def ttw__http_through(client: int, scheme: str, given: str) -> str:
+    url = given if given == "" or ttw__http_absolute(given) else "http://" + given
+    return ttw__native_net_proxy(client, scheme == "https", url)
 
 
 def ttw__http_unfit(json: Any | None) -> str:

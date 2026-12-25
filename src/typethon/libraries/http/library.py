@@ -1,6 +1,6 @@
 import ast
 
-from typethon.libraries.http import httpx_prelude, requests_prelude, sessions_prelude, urllib_prelude
+from typethon.libraries.http import httpx_prelude, requests_prelude, sessions_prelude, uploads, urllib_prelude
 from typethon.libraries.http.client import collect_http
 from typethon.libraries.http.prelude import CALLS, NATIVES, WAITING
 from typethon.libraries.json.forms import ANY
@@ -14,6 +14,15 @@ OPEN = (httpx_prelude.CLIENT, httpx_prelude.ASYNC_CLIENT, urllib_prelude.RESPONS
 READ = (httpx_prelude.RESPONSE, httpx_prelude.TIMEOUT, requests_prelude.RESPONSE, sessions_prelude.COOKIE, *HEADERS)
 TLS, DECODE, COOKIES = "client/http_tls.h", "client/http_decode.h", "client/http_cookies.h"
 CLIENT = "client/http_client.h"
+
+
+def uploading() -> list[str]:
+    raw = requests_prelude.RAW
+    owners = (f"{requests_prelude.SESSION}.", requests_prelude.FUNCTION)
+    sent = [owner + verb for owner in owners for verb in (requests_prelude.REQUEST, *requests_prelude.VERBS)]
+    clients = (f"{httpx_prelude.CLIENT}.", f"{httpx_prelude.ASYNC_CLIENT}.", httpx_prelude.FUNCTION)
+    others = [owner + verb for owner in clients for verb in ("request", "stream", *httpx_prelude.SENDING)]
+    return [*sent, *(name + raw for name in sent), *others]
 
 
 def raw_bodies() -> dict[str, tuple[Variant, ...]]:
@@ -37,11 +46,14 @@ LIBRARY = Library(
     variants={
         **{f"{name}.get": (Variant(f"{name}.get_or", 1, "default"),) for name in (*HEADERS, *JARS)},
         **raw_bodies(),
+        **uploads.VARIANTS,
         f"{requests_prelude.RESPONSE}.iter_lines": (
             Variant(f"{requests_prelude.RESPONSE}.iter_texts", 0, "decode_unicode"),
         ),
         "$urlopen": (Variant("$urlopen_request", 0, "url", Picked.TYPE, (ClassT(urllib_prelude.REQUEST),)),),
     },
+    otherwise=uploads.OTHERWISE,
+    made_by=dict.fromkeys(uploading(), uploads.TAKEN),
     headers=(
         Header(TLS, link=("-ldl",), late=True),
         Header(DECODE, link=("-lz",), late=True),
