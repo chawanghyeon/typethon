@@ -120,7 +120,10 @@ def lower_class(cls: ast.ClassDef, module: Module, known: dict[str, Attributes],
                 cls.body[i] = lending_getter(name, shared, item)
                 own.types[name] = placed(copied(constant.annotation or ast.Constant(None)), item)
                 continue
-            value = fold(inline_value(copied(constant.value), scope))
+            written = inline_value(copied(constant.value), scope)
+            if any(isinstance(n, ast.Name) for n in walk(written)):
+                continue
+            value = fold(written)
             scope[name] = value
             folded[i] = name, value
             declared = constant.annotation or written_type(own.types.get(name)) or annotation_of(value, item)

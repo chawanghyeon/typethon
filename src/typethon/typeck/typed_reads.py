@@ -85,7 +85,9 @@ def bare(source: str, e: ast.expr) -> Span:
 def whole_read(e: ast.expr, wanted: Type | None) -> ast.expr:
     made = isinstance(e, ast.IfExp) or (isinstance(e, ast.Name) and e.id.startswith("$"))
     written = stands_for(e) if made else e
-    e = written if isinstance(written, ast.expr) else e
+    if written is not e and isinstance(written, ast.expr):
+        vars(written).setdefault("file", span_of(e).file)
+        e = written
     while wanted == STR and isinstance(e, ast.Subscript) and isinstance(e.slice, ast.Slice):
         e = e.value
     return e

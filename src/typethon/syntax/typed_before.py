@@ -66,6 +66,8 @@ def assigned_once(function: ast.AST, name: str) -> ast.Name | None:
 
 
 def stands_at(source: str, place: ast.expr, e: ast.expr) -> bool:
+    if place.lineno < 1:
+        return False
     try:
         found = ast.parse(ast.get_source_segment(source, place) or "", mode="eval").body
     except SyntaxError:

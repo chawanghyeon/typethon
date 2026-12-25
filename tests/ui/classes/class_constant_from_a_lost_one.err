@@ -1,0 +1,8 @@
+error[name-conflict]: `Child.name` is also a field of `Base`
+ --> class_constant_from_a_lost_one.py:7:5
+  |
+7 |     name = "child"
+  |     ^^^^^^^^^^^^^^
+  = help: rename one
+
+1 error

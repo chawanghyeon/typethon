@@ -5,6 +5,7 @@ from typing import Protocol
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
+    LOST_TYPE,
     PLAIN_WORD,
     Applicability,
     CompileError,
@@ -88,6 +89,8 @@ def nameable(t: Type) -> bool:
 
 def type_fix(errors: Diagnostics, edit: Edit, what: str) -> Fix:
     edit = replace(edit, content=errors.show(edit.content))
+    if LOST_TYPE in edit.content:
+        return help_only("fix the type it holds first, which has an error of its own")
     message = f"write {what}: `{edit.content.strip(' =')}`"
     plain = re.sub(r"'[^']*'", "", edit.content)
     dotted = [

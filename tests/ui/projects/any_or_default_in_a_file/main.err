@@ -1,0 +1,22 @@
+error[unresolved-attribute]: `lower` needs a str, got Any
+  --> tools.py:21:12
+   |
+21 |     return (payload.get("model") or "").lower()
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: read it as a typed variable, `model: str`, which checks the value (unsafe fix)
+
+error[missing-annotation]: function `Command.__init__` needs a return annotation
+  --> tools.py:25:5
+   |
+25 |     def __init__(self, args):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `args` needs a type annotation
+  --> tools.py:25:24
+   |
+25 |     def __init__(self, args):
+   |                        ^^^^
+   = help: write the type its calls pass: `: argparse.Namespace` (safe fix)
+
+3 errors

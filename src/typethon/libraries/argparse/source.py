@@ -764,7 +764,7 @@ class Builder:
         namespaces: list[str] = []
         fields: list[dict[str, Dest]] = []
         for root in range(len(self.found.roots)):
-            namespace = self.name_for("Namespace")
+            namespace = self.name_for("Namespace_")
             fields.append(self.root_fields(root))
             glue += self.build_source(root, namespace, fields[-1])
             first = self.index[id(self.found.roots[root])]
