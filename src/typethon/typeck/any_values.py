@@ -27,7 +27,6 @@ from typethon.typeck.lineage import record_names
 from typethon.typeck.method_calls import operator_call
 from typethon.typeck.narrowing import EXCLUDED, HELD, KIND_TYPES, TABLES, any_held, kill_paths, path_key, stays_any
 from typethon.typeck.state import FnCtxt, Narrowed
-from typethon.typeck.variables import is_type_call
 
 
 def instances_of(name: str) -> str:
@@ -113,14 +112,3 @@ def any_test(cx: FnCtxt, e: ast.Call, value: ast.expr, tested: list[ast.Name]) -
                 help_only("test `dict`, `list`, `tuple`, `str`, `int`, `float` or `bool`, or compare it with None"),
             )
     return kind_test(cx, e, value, names, Rewrite(is_kind(cx, e, value, "|".join(map(instances_of, names)))))
-
-
-def type_test(cx: FnCtxt, e: ast.Compare) -> Type | None:
-    call, right = e.left, e.comparators[0]
-    if not is_type_call(cx, call) or not isinstance(right, ast.Name) or right.id not in KIND_TYPES:
-        return None
-    assert isinstance(call, ast.Call)
-    if len(call.args) != 1 or call.keywords or cx.enter.expr(cx, call.args[0], None, Mode.READ) != JSONV:
-        return None
-    value, negate = call.args[0], isinstance(e.ops[0], ast.IsNot)
-    return kind_test(cx, e, value, [right.id], Rewrite(is_kind(cx, e, value, right.id), negate=negate))

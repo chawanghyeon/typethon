@@ -581,8 +581,10 @@ A value of `T | None` is tested before it is used as a `T` (`optional-value`).
 - After a `try`, a name is narrowed where each path that goes on has narrowed it.
 - A condition tests a value that can be false, or a union with such a type. An object without `__bool__` or `__len__`
   is refused (`implicit-truthiness`).
-- `a or b` gives an operand as in Python, so `d["k"] or ""` of a `str | None` is a `str`. `and` outside a condition
-  takes `bool`s.
+- `a or b` and `a and b` give an operand as in Python, so `d["k"] or ""` of a `str | None` is a `str`, and
+  `ok and "yes" or "no"` is a `str`. The operands that may come out have one type.
+- `x is True` and `x is False` test a `bool` or an `Any`. `type(x) is int` tells the member of a union.
+- A parameter or a field whose default is `None` has the type `T | None`, which the fix writes for `x: T = None`.
 - A function that always raises or exits is annotated `-> NoReturn`, and a call of it narrows as `raise` does.
 - In a `match`, every value reaches a case. A missing enum member, subclass, union member or `None` is
   `non-exhaustive-match`, and a case that can never run is `unreachable-pattern`. Mapping patterns (`{"k": v}`), starred
@@ -668,6 +670,8 @@ if __name__ == "__main__":
 - `open` takes the modes `r`, `w`, `a` and `x`, with `b` for bytes, and no `+`. Text is UTF-8 unless `encoding=` names
   utf-8-sig, utf-16, utf-16-le, utf-16-be, cp1252, latin-1 or ascii.
 - `*args: T` and `**kwargs: T` hold one type.
+- `f(**options)` fills the named parameters of `f` from a `dict[str, T]` kept in a variable or a field, with CPython's
+  `TypeError` for a key that is missing or unknown. Each value of a `dict[str, Any]` is checked for its parameter.
 - A decorator of the program is applied when the program is compiled. Its wrapper calls `func(*args, **kwargs)` and does
   not store `func`. A decorator that registers a function ends in `return func`.
 - Refused builtins: `memoryview` (slice the `bytes`), `id`,
@@ -705,8 +709,10 @@ The order of a set of texts changes from run to run, as in CPython.
 The file given to `typethon` is the entry. The files it imports are found where CPython finds them: in the folder of a
 script, or in the folder above the package when the entry is in one. All files are compiled as one program.
 
-- Every form of import works at the top of a file, relative ones inside a package. One inside a function is
-  `invalid-import`, and the fix moves it up with the `try` around an optional one. A relative import in a script is `invalid-import`.
+- Every form of import works at the top of a file and inside a function, relative ones inside a package. An import inside a
+  function is `invalid-import` where moving it would change what the program does: its file prints or computes something
+  as it loads, or a name it gives is read outside its block. The fix moves it up. A relative import in a script is
+  `invalid-import`.
 - Two files may define the same name. A name that another file defines and this one does not import is `name-conflict`.
 - An import cycle is accepted where CPython accepts it. No file imports an entry that is a script.
 - `if TYPE_CHECKING:` holds imports, classes, type aliases and type variables, and annotations alone use their names.
@@ -741,7 +747,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `copy` | `deepcopy`, and `copy` of a list, dict, set or object whose items and fields never change; the rest shares them, so write `copy.deepcopy(x)`. A file, connection, task, lock or queue has no copy: pass the object itself |
 | `csv` | a reader is made over a list of lines, a file or an `io.StringIO`, and a writer over one that a variable or a field holds. Options are keywords. No `dialect` or `QUOTE_NONNUMERIC` |
 | `dataclasses` | no `InitVar`: write a field |
-| `datetime`, `zoneinfo` | write `datetime.now(UTC)` for `utcnow()`. A file imports the module `datetime` or the class, not both. Zones come from the system, not from `tzdata`. A `timezone` or a `ZoneInfo` stands for a `tzinfo`; a `datetime` does not stand for a `date`: write `x.date()`. An extension module takes and returns Python's own classes |
+| `datetime`, `zoneinfo` | write `datetime.now(UTC)` for `utcnow()`. A file that imports both the module and the class gives one of them another name, as `import datetime as dt`. Zones come from the system, not from `tzdata`. A `timezone` or a `ZoneInfo` stands for a `tzinfo`; a `datetime` does not stand for a `date`: write `x.date()`. An extension module takes and returns Python's own classes |
 | `decimal`, `uuid` | `getcontext()`, `setcontext`, `localcontext` and `Context` have `prec` and `rounding` only: no traps, flags or `Emax`. An `await` inside `with localcontext()` is refused. An extension module takes and returns Python's own `Decimal` and `UUID`, and has a context of its own |
 | `difflib` | the sequences are a `str` or a list, and `s.a` and `s.b` are not kept as fields. A generator given to `restore` or `ndiff` is put in a list first: `restore(list(delta), 1)`. `unified_diff` and `context_diff` take lists of lines. No `HtmlDiff` or `diff_bytes` |
 | `errno` | the constants and `errorcode` of the system the program is compiled on |

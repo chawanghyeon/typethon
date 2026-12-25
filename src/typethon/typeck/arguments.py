@@ -3,20 +3,27 @@ from collections.abc import Iterable, Sequence
 from functools import partial
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, replaced
+from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.lowering.keywords import (
     Hidden,
+    Spread,
     keyword_binding,
+    loose_params,
     matched_call,
     parameters_of,
     spread_arguments,
+    spread_over,
     takes_keywords,
+    unnamed_spread,
 )
 from typethon.middle.natives import Native
 from typethon.middle.program import Extern, FnDef, Func, FunctionValue, Keyed, Param, ParamKind, Rewrite
 from typethon.middle.types import (
     BYTES,
+    JSONV,
+    STR,
     ClassT,
+    DictT,
     EnumT,
     ListT,
     Mode,
@@ -38,6 +45,7 @@ from typethon.typeck.none_asserts import held_help
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.tables import as_builtin, declared_as
 from typethon.typeck.typed_dict_calls import typed_hint
+from typethon.typeck.typed_reads import typed_first
 from typethon.typeck.variables import named_variable, require_settled
 
 
@@ -218,12 +226,46 @@ def passed_mode(cx: FnCtxt, a: ast.expr, p: Param) -> Mode:
     return p.mode
 
 
+def fill_from_keys(cx: FnCtxt, e: ast.Call, params: list[Param], what: str, name: str | None) -> None:
+    given, loose = [kw.value for kw in e.keywords if kw.arg is None], loose_params(e, params)
+    if len(given) != 1 or not loose:
+        return
+    value = given[0]
+    t = cx.enter.expr(cx, value, None, Mode.READ)
+    if not is_place(value):
+        raise unnamed_spread(value)
+    if t == JSONV:
+        message = f"an `Any` that fills the parameters of {what} is checked first"
+        raise error_at(value, Code.INVALID_ARGUMENT_TYPE, message, typed_first(cx, value, DictT(STR, JSONV)))
+    if not isinstance(t, DictT) or t.key != STR:
+        raise error_at(value, Code.INVALID_ARGUMENT_TYPE, f"`**` in a call takes a `dict` of `str` keys, got {show(t)}")
+    for p in loose:
+        if t.value != JSONV and not takes(p.type, t.value):
+            raise unfit_keys(cx, value, p, t.value, what)
+    method = name or what.strip("`")
+    owner = method.removesuffix(".__init__").removesuffix(".__new__")
+    names = (f"{owner}()", f"{method}()")
+    spread = Spread(value, partial(read_again, cx, value), partial(default_value, cx, at=e), names)
+    spread_over(e, params, loose, spread, Hidden(cx.fresh, cx.taken))
+
+
+def takes(wanted: Type, given: Type) -> bool:
+    return wanted == given or given in members_of(present(wanted) or wanted) or wanted == JSONV
+
+
+def unfit_keys(cx: FnCtxt, value: ast.expr, p: Param, given: Type, what: str) -> CompileError:
+    message = f"`{source_text(value)}` may give `{p.name}` of {what} {show(given)}, and it takes {show(p.type)}"
+    advice = help_only("declare it `dict[str, Any]`, so each value is checked for its parameter")
+    return error_at(value, Code.INVALID_ARGUMENT_TYPE, message, advice)
+
+
 def bind_call(cx: FnCtxt, e: ast.Call, params: list[Param], what: str, name: str | None = None) -> list[ast.expr]:
     spread_arguments(e, partial(starred_type, cx))
     only = set() if takes_keywords(params) else {p.name for p in params if p.only}
     by_name = next((kw for kw in e.keywords if kw.arg in only), None)
     if by_name is not None:
         raise error_at(by_name.value, Code.INVALID_ARGUMENTS, f"{what} takes `{by_name.arg}` by position only")
+    fill_from_keys(cx, e, params, what, name)
     if any(p.kind is not ParamKind.POSITIONAL for p in params):
         bind_packed(cx, e, params, what, name)
     else:

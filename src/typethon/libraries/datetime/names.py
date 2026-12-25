@@ -5,8 +5,9 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.datetime.table import CONSTANTS, OWN
 from typethon.libraries.datetime.type import TZINFO
 from typethon.syntax.astutil import placed, write_as
-from typethon.syntax.import_forms import reads_module
+from typethon.syntax.import_forms import reads_module, whole_names
 from typethon.syntax.imports import imports_in
+from typethon.syntax.scopes import names_module
 from typethon.syntax.walk import Transformer
 
 EXPORTS = frozenset((*OWN, TZINFO.name, "UTC"))
@@ -37,10 +38,13 @@ class Rewriter(Transformer):
             return self.static_call(f"{MODULE_PREFIX}timezone", "utc", node)
         return node
 
+    def is_module(self, value: ast.expr) -> bool:
+        return reads_module(value, "datetime") and ("datetime" not in self.imported or names_module(value))
+
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         self.generic_visit(node)
         value = node.value
-        if self.module and reads_module(value, "datetime") and node.attr in EXPORTS:
+        if self.module and self.is_module(value) and node.attr in EXPORTS:
             if node.attr == "UTC":
                 return self.static_call(f"{MODULE_PREFIX}timezone", "utc", node)
             return placed(ast.Name(f"{MODULE_PREFIX}{node.attr}", node.ctx), node)
@@ -51,7 +55,7 @@ class Rewriter(Transformer):
 
 
 def settle(tree: ast.Module, module: bool, imported: frozenset[str]) -> None:
-    if module and "datetime" in imported:
+    if "datetime" in imported and "datetime" in whole_names(tree):
         raise error_at(
             next(i.statement for i in imports_in(tree) if not i.whole and i.name == "datetime"),
             Code.NAME_CONFLICT,

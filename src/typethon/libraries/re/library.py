@@ -115,4 +115,5 @@ LIBRARY = Library(
     ),
     stages=(Stage(Phase.ENUMS, compile_patterns),),
     packages=("re",),
+    pure=("re.compile",),
 )

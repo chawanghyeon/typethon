@@ -1,6 +1,6 @@
 # invalid-import
 
-A name of `contextlib` or `typethon` is imported under its own name, so that every reader, and the compiler, knows what `contextmanager` or `inout` means without following an alias. A name of any other module, and one of another file of the program, may take an alias. An import stands at the top of the file, because the whole program is compiled at once; the fix moves one out of a function. The code also names an import CPython would refuse, such as a relative import outside a package or an import cycle that reaches a name before it is defined.
+A name of `contextlib` or `typethon` is imported under its own name, so that every reader, and the compiler, knows what `contextmanager` or `inout` means without following an alias. A name of any other module, and one of another file of the program, may take an alias. The whole program is compiled at once, so an import inside a function is accepted where it could stand at the top of the file: every use of its names follows it in the same block, and loading its file shows and computes nothing. The fix moves any other one to the top. The code also names an import CPython would refuse, such as a relative import outside a package or an import cycle that reaches a name before it is defined.
 
 ## Rejected
 

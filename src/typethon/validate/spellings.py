@@ -5,12 +5,12 @@ from typethon.middle.types import JSON_CONTAINERS, JSON_VALUE
 from typethon.syntax.astutil import placed, tree_text
 from typethon.syntax.calls import calls_builtin
 from typethon.syntax.declarations import definition_names
-from typethon.syntax.expressions import named, string_literal
+from typethon.syntax.expressions import display_items, is_literal, named, string_literal
 from typethon.syntax.loose_types import loosened
 from typethon.syntax.names import without_names
 from typethon.syntax.new_nodes import loaded
 from typethon.syntax.scopes import own_parameters
-from typethon.syntax.walk import Transformer
+from typethon.syntax.walk import Transformer, copied
 from typethon.validate.class_shape import named_base
 
 KEYWORDS = {
@@ -41,6 +41,21 @@ def by_place(node: ast.Call) -> None:
         node.args = node.args[1:]
 
 
+def one_by_name(item: ast.stmt) -> list[ast.stmt]:
+    if not isinstance(item, ast.Assign):
+        return [item]
+    first, values = item.targets[0], display_items(item.value) or []
+    if len(item.targets) > 1:
+        pairs = [(target, copied(item.value)) for target in item.targets]
+    elif isinstance(first, ast.Tuple) and len(first.elts) == len(values):
+        pairs = list(zip(first.elts, values, strict=True))
+    else:
+        return [item]
+    if not all(isinstance(target, ast.Name) and is_literal(value) for target, value in pairs):
+        return [item]
+    return [placed(ast.Assign([target], value), item) for target, value in pairs]
+
+
 def super_call(at: ast.AST) -> ast.Call:
     return placed(ast.Call(loaded("super", at), [], []), at)
 
@@ -62,6 +77,7 @@ class OneSpelling(Transformer):
         self.receiver: str | None = None
 
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
+        node.body = [part for item in node.body for part in one_by_name(item)]
         around, self.owner = self.owner, node
         self.generic_visit(node)
         self.owner = around

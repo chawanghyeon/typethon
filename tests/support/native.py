@@ -111,6 +111,7 @@ PROGRAM_ONLY = (
     "library_functools_operator",
     "library_warnings",
     "lookup_key_calls",
+    "module_alias_asyncio",
     "program_without_main",
     "return_inferred",
     "returned_view",

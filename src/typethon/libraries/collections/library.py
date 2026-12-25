@@ -106,4 +106,5 @@ LIBRARY = Library(
     refused={"collections.namedtuple": Refusal(NAMEDTUPLE, fix=namedtuple_fix)},
     forms=CollectionsForms,
     contained={"deque": "items", "Counter": "counts", "OrderedDict": "data", "defaultdict": "data"},
+    pure=("Counter", "OrderedDict", "defaultdict", "deque"),
 )

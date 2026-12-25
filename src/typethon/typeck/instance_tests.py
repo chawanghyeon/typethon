@@ -28,6 +28,7 @@ from typethon.middle.types import (
     VarTupleT,
     ancestors,
     class_name,
+    members_of,
     present,
     runtime_class,
     runtime_lineage,
@@ -40,7 +41,7 @@ from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.expressions import is_place, named
 from typethon.syntax.new_nodes import conjunction, is_present, joined_text, loaded, tuple_of
 from typethon.typeck.any_paths import null_as_any
-from typethon.typeck.any_values import any_test
+from typethon.typeck.any_values import any_test, is_kind, kind_test
 from typethon.typeck.arguments import read_again
 from typethon.typeck.conditions import assigned, narrowed_to, narrowing, unnarrowed
 from typethon.typeck.constant_tests import without_test
@@ -52,7 +53,15 @@ from typethon.typeck.method_calls import operator_call, rewrite_as
 from typethon.typeck.narrowing import KIND_TYPES, held_members, path_key
 from typethon.typeck.never_returns import recover
 from typethon.typeck.state import FnCtxt, Narrowed
-from typethon.typeck.variables import CLASS_PATH, names_exception, names_function, not_type_var, unshown_class, visible
+from typethon.typeck.variables import (
+    CLASS_PATH,
+    is_type_call,
+    names_exception,
+    names_function,
+    not_type_var,
+    unshown_class,
+    visible,
+)
 
 KIND_OF_ITEMS = ("list", "tuple", "str", "bytes")
 ABSTRACT_CLASSES = {
@@ -263,6 +272,33 @@ def class_test(cx: FnCtxt, e: ast.Call, value: ast.expr, t: Type, cls: str) -> T
     return BOOL
 
 
+def type_test(cx: FnCtxt, e: ast.Compare) -> Type | None:
+    call, right = e.left, e.comparators[0]
+    if not is_type_call(cx, call) or not isinstance(right, ast.Name) or right.id not in KIND_TYPES:
+        return None
+    assert isinstance(call, ast.Call)
+    if len(call.args) != 1 or call.keywords:
+        return None
+    value, negate = call.args[0], isinstance(e.ops[0], ast.IsNot)
+    t = cx.enter.expr(cx, value, None, Mode.READ)
+    if t == JSONV:
+        return kind_test(cx, e, value, [right.id], Rewrite(is_kind(cx, e, value, right.id), negate=negate))
+    held = [m for m in members_of(present(t) or t) if m != NONE]
+    if any(runtime_class(m) != right.id and right.id in runtime_lineage(m) for m in held):
+        return None
+    if len(held) > 1 or isinstance(t, OptT):
+        test = placed(ast.Call(loaded("isinstance", e), [cx.bindings.copied(value), right], []), e)
+        cx.enter.expr(cx, test, BOOL, Mode.READ)
+        when_true, when_false = narrowing(cx, test)
+        cx.instance_tests[e] = (when_false, when_true) if negate else (when_true, when_false)
+        return rewrite_as(cx, e, Rewrite(test, negate=negate))
+    answer = runtime_class(t) == right.id
+    fix = without_test(cx, e, answer != negate, certain(t, right.id)) if same_in_cpython(cx, t, right.id) else NO_TEST
+    problem = one_answer(t)
+    recover(cx, error_at(value, Code.INVALID_ARGUMENT_TYPE, problem, fix))
+    return BOOL
+
+
 def callable_call(cx: FnCtxt, e: ast.Call) -> Type:
     if len(e.args) != 1 or e.keywords:
         raise error_at(e, Code.INVALID_CALL, "`callable` takes one value")
@@ -325,6 +361,10 @@ def same_in_cpython(cx: FnCtxt, t: Type, cls: str) -> bool:
     return not record and not isinstance(t, EnumT | OpaqueT)
 
 
+def one_answer(t: Type) -> str:
+    return f"this value is always {show(t)}, so the test has one answer"
+
+
 def answer_fix(cx: FnCtxt, e: ast.Call, t: Type, answer: bool) -> Fix:
     if isinstance(t, EitherT):
         return without_test(cx, e, answer)
@@ -353,7 +393,7 @@ def tested_class(cx: FnCtxt, e: ast.Call, t: Type, cls: str) -> str | None:
             help_only(f"test `{source_text(value)} is not None and isinstance(...)`"),
         )
     if not isinstance(t, DynT):
-        problem = f"this value is always {show(t)}, so the test has one answer"
+        problem = one_answer(t)
         return answered(cx, e, t, cls in lineage_of(cx, t), problem)
     if cls in lineage(cx, t.name):
         return answered(cx, e, t, True, f"every `{t.name}` is a `{cls}`, so the test is always True")

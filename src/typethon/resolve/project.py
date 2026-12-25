@@ -26,10 +26,11 @@ from typethon.diagnostics.errors import (
 )
 from typethon.middle.library import Libraries
 from typethon.middle.types import JSON_VALUE
-from typethon.resolve.decided import CHECKING, decide, is_type_checking
+from typethon.resolve.decided import CHECKING, decide, is_given, is_type_checking
 from typethon.resolve.entry import MAIN, runs_more, with_entry
 from typethon.resolve.file_names import write_file_names
-from typethon.resolve.package_versions import Facts, write_versions
+from typethon.resolve.nested_imports import PURE_CALLS, Raising, is_quiet, raise_imports
+from typethon.resolve.package_versions import METADATA, Facts, write_versions
 from typethon.resolve.project_rename import Binding, Names, Renamer, Unit, own_name, replaced_builtins, unused
 from typethon.syntax.astutil import keep_written, placed
 from typethon.syntax.declarations import definition_names
@@ -48,7 +49,7 @@ from typethon.validate.class_shape import constant, members
 from typethon.validate.entry_guard import is_main_guard, validate_guards
 from typethon.validate.exports import declares_exports, export_names, undefined_exports
 from typethon.validate.generator_types import validate_generator
-from typethon.validate.imports import CORE_MODULES
+from typethon.validate.imports import CORE_MODULES, provided_modules
 from typethon.validate.syntax import import_line
 
 WORDS = re.compile(r"\w+")
@@ -149,6 +150,11 @@ def ancestors(key: str) -> list[str]:
     return [".".join(parts[:k]) for k in range(1, len(parts))]
 
 
+def key_of(package: str, i: Imported) -> str:
+    parts = package.split(".") if package and i.level else []
+    return ".".join([*parts[: len(parts) - i.level + 1], *filter(None, [i.module])])
+
+
 def attached(unit: Unit, name: str, existing: Binding) -> bool:
     return existing.name is None and existing.module == f"{unit.key}.{name}"
 
@@ -197,9 +203,13 @@ class Loader:
         self.emitted: list[tuple[Unit, ast.stmt]] = []
         self.hoisted: list[ast.stmt] = []
         self.hoisted_keys: set[str] = set()
+        self.apart: list[tuple[Unit, Imported]] = []
+        self.moved: dict[str, str] = {}
+        self.calm: dict[str, bool] = {}
         self.locals: dict[str, tuple[str, ...]] = {}
         self.misplaced: list[tuple[int, CompileError]] = []
         self.typing_imports: list[tuple[Unit, ast.Import | ast.ImportFrom]] = []
+        self.late_imports: list[tuple[Unit, ast.Import | ast.ImportFrom]] = []
         self.callables: set[tuple[str, str | None]] = set()
         self.guard: tuple[Unit, ast.stmt] | None = None
 
@@ -237,12 +247,43 @@ class Loader:
         return key is not None and self.locate(key.partition(".")[0]) is not None
 
     def finds(self, package: str, i: Imported) -> bool:
-        parts = package.split(".") if package else []
-        base = parts[: len(parts) - i.level + 1] if i.level else []
-        found = self.locate(".".join([*base, *filter(None, [i.module])]))
+        key = key_of(package, i)
+        found = self.locate(key)
         if found is None or i.module or found.path is None:
             return found is not None
-        return self.locate(".".join([*base, i.name])) is not None or i.name in WORDS.findall(read(found.path))
+        return self.locate(f"{key}.{i.name}") is not None or i.name in WORDS.findall(read(found.path))
+
+    def raising(self, package: str) -> Raising:
+        modules = {*provided_modules(self.libraries), METADATA}
+        return Raising(partial(is_given, modules=modules), partial(self.finds, package), partial(self.quiet, package))
+
+    def quiet(self, package: str, i: Imported) -> bool:
+        key = key_of(package, i)
+        member = f"{key}.{i.name}" if key else i.name
+        keys = [key, member] if not i.whole and self.locate(member) is not None else [key]
+        return all(self.is_calm(k) for full in keys for k in [*ancestors(full), full] if k)
+
+    def is_calm(self, key: str) -> bool:
+        if key in self.calm:
+            return self.calm[key]
+        self.calm[key] = True
+        location = self.locate(key)
+        if location is not None and location.path is not None:
+            package = key if location.folder is not None else key.rpartition(".")[0]
+            self.calm[key] = self.reads_calmly(location.path, package)
+        return self.calm[key]
+
+    def reads_calmly(self, path: Path, package: str) -> bool:
+        def calm(node: ast.Import | ast.ImportFrom) -> bool:
+            found = [i for i in imported_by(node) if self.finds(package, i)]
+            return all(self.quiet(package, i) for i in found)
+
+        try:
+            tree = parse(read(path))
+        except (CompileError, OSError, UnicodeDecodeError):
+            return False
+        pure = PURE_CALLS | self.libraries.pure
+        return all(is_main_guard(s) or is_quiet(s, pure, calm) for s in tree.body)
 
     def reaches_project(self, node: ast.stmt) -> bool:
         if isinstance(node, ast.Import):
@@ -297,6 +338,9 @@ class Loader:
         self.register(unit)
         self.parsed(unit)
         decide(unit.tree, self.libraries, partial(self.finds, unit.package))
+        raised = raise_imports(unit.tree, self.raising(unit.package))
+        unit.late = raised.late
+        self.moved.update(raised.renames)
         write_file_names(
             unit.tree, str(location.path.resolve()) if self.executable and location.path is not None else None
         )
@@ -357,6 +401,7 @@ class Loader:
         for node in unit.tree.body:
             with self.errors.within(file=unit.file):
                 getattr(self, f"stmt_{type(node).__name__}", self.stmt_Other)(unit, node)
+        self.late_imports += [(unit, node) for node in unit.late]
         unit.state = "done"
         parent_key, _, leaf = unit.key.rpartition(".")
         parent = self.units.get(parent_key)
@@ -460,18 +505,27 @@ class Loader:
             local, target = i.local, (i.bound,) if i.whole else (HOMES.get(i.module, i.module), i.name)
             unit.outside.add(local)
             if self.locals.setdefault(local, target) != target:
-                source = i.bound if i.whole else f"{i.module}.{i.name}"
-                raise error_at(
-                    node,
-                    Code.NAME_CONFLICT,
-                    f"`{local}` is imported here as `{source}`, but another file imports a different"
-                    f" `{local}`, and the compiler joins the files into one program",
-                    help_only("import it under the same name in both files, or under different names"),
-                )
+                self.set_apart(unit, node, i)
+        if not node.names:
+            return
         key = ast.dump(node)
         if key not in self.hoisted_keys:
             self.hoisted_keys.add(key)
             self.hoisted.append(node)
+
+    def set_apart(self, unit: Unit, node: ast.Import | ast.ImportFrom, i: Imported) -> None:
+        if i.whole and i.path != i.local:
+            raise error_at(
+                node,
+                Code.NAME_CONFLICT,
+                f"`{i.local}` is imported here as a module, but another file imports a different"
+                f" `{i.local}`, and the compiler joins the files into one program",
+                help_only(f"import what this file uses, `from {i.module} import NAME`"),
+            )
+        node.names.remove(i.alias)
+        alone = ast.Import([i.alias]) if i.whole else ast.ImportFrom(i.module, [i.alias], 0)
+        self.apart.append((unit, i))
+        self.hoisted.append(placed(alone, node))
 
     def stmt_ImportFrom(self, unit: Unit, node: ast.ImportFrom, typing: bool = False) -> None:
         if node.level == 0 and not self.is_project(node.module):
@@ -522,14 +576,15 @@ class Loader:
         for name in names:
             self.take(unit, module, Imported(node, ast.alias(name)), typing)
 
-    def finish_typing(self) -> None:
-        while self.typing_imports:
-            unit, node = self.typing_imports.pop(0)
+    def finish_imports(self) -> None:
+        while self.late_imports or self.typing_imports:
+            typing = not self.late_imports
+            unit, node = (self.typing_imports if typing else self.late_imports).pop(0)
             with self.errors.within(file=unit.file):
                 if isinstance(node, ast.Import):
-                    self.stmt_Import(unit, node, True)
+                    self.stmt_Import(unit, node, typing)
                 else:
-                    self.stmt_ImportFrom(unit, node, True)
+                    self.stmt_ImportFrom(unit, node, typing)
 
     def module_uses(self, unit: Unit) -> None:
         stored = set().union(*bound_in(unit.tree))
@@ -573,6 +628,9 @@ class Loader:
 
     def internal_names(self) -> dict[tuple[str, str], str]:
         taken = set(self.words)
+        for unit, i in self.apart:
+            made = unit.renamed_imports.setdefault(i.local, "") or self.fresh(unit, i.local, taken)
+            unit.renamed_imports[i.local] = i.alias.asname = made
         shared = BUILTINS | {JSON_VALUE} | set(self.locals) | ({MAIN} if self.enters else set())
         counts = Counter(name for unit in self.order for name in unit.defs)
         names: dict[tuple[str, str], str] = {}
@@ -614,6 +672,8 @@ class Loader:
         unlisted = undefined_exports(root.tree, {n for n, bound in root.namespace.items() if not bound.typing_only})
         internal = self.internal_names()
         renames = {new: key[1] for key, new in internal.items() if new != key[1]}
+        renames.update(self.moved)
+        renames.update({new: name for unit in self.order for name, new in unit.renamed_imports.items()})
         self.errors.renames = renames
         defined = {name for unit in self.order for name in unit.defs}
         names = Names(self.units, internal, defined, BUILTINS | set(self.locals), set(self.locals), set(self.words))
@@ -636,7 +696,7 @@ class Loader:
             for prefix in ancestors(root.key):
                 self.load(self.unit_of(prefix, root.tree))
         self.load(root)
-        self.finish_typing()
+        self.finish_imports()
         self.errors.abort_if_errors()
         self.serves = any(self.is_app(u.tree) for u in self.order)
         for file, misplaced in self.misplaced:
@@ -646,17 +706,18 @@ class Loader:
         return self.assemble(root)
 
 
-def by_itself(tree: ast.Module, source: str, reading: Reading) -> Joined:
+def by_itself(tree: ast.Module, source: str, reading: Reading, moved: dict[str, str]) -> Joined:
     taken, errors = set(WORDS.findall(source)), reading.errors
     enters = reading.executable and not reading.is_app(tree) and runs_more(tree, reading.libraries.runner)
     replaced = [*replaced_builtins(tree), *([MAIN] if enters and MAIN in definition_names(tree.body) else [])]
     internal = {(SCRIPT, name): own_name(name, taken) for name in replaced}
     unlisted = undefined_exports(tree)
     if not internal and not enters:
-        return Joined(tree, unlisted=unlisted)
+        errors.renames = dict(moved)
+        return Joined(tree, errors.renames, unlisted)
     unit = Unit(SCRIPT, "", source, "", -1, root=True, tree=tree)
     unit.namespace = {name: Binding(SCRIPT, name) for _, name in internal}
-    errors.renames = {made: name for (_, name), made in internal.items()}
+    errors.renames = {**moved, **{made: name for (_, name), made in internal.items()}}
     made = Renamer(unit, Names({SCRIPT: unit}, internal, set(), set())).visit(tree)
     made.body = with_entry(made.body) if enters else made.body
     return Joined(made, errors.renames, unlisted)
@@ -670,14 +731,21 @@ def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading)
     path, module = ("", SCRIPT) if origin is None else (os.path.abspath(origin.path), origin.name)
     reading.errors.tops[-1] = file_top(tree, source, path, module)
     loader = None if origin is None else Loader(origin, reading)
-    decide(tree, reading.libraries, alone if loader is None else partial(loader.finds, module.rpartition(".")[0]))
+    package = module.rpartition(".")[0]
+    decide(tree, reading.libraries, alone if loader is None else partial(loader.finds, package))
+    modules = {*provided_modules(reading.libraries), METADATA}
+    lonely = Raising(partial(is_given, modules=modules), alone, alone)
+    raised = raise_imports(tree, lonely if loader is None else loader.raising(package))
     written = str(origin.path.resolve()) if origin is not None and reading.executable else None
     write_file_names(tree, written)
     versions = {} if origin is None else dict(origin.versions)
-    write_versions(tree, Facts(module.rpartition(".")[0], versions), reading.errors)
-    if loader is None or not loader.joins(tree):
-        return by_itself(tree, source, reading)
-    return loader.run(loader.seed(tree, source))
+    write_versions(tree, Facts(package, versions), reading.errors)
+    if loader is None or not (loader.joins(tree) or raised.late):
+        return by_itself(tree, source, reading, raised.renames)
+    root = loader.seed(tree, source)
+    root.late = raised.late
+    loader.moved.update(raised.renames)
+    return loader.run(root)
 
 
 @dataclass

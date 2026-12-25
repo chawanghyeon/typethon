@@ -42,4 +42,5 @@ LIBRARY = Library(
     sources=defined_in(MODULE),
     variants=VARIANTS,
     class_rules={FRACTION: ClassRules(handle=True, twin=TWIN, number=NUMBER)},
+    pure=("Fraction",),
 )

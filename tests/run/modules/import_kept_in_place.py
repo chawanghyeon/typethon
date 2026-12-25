@@ -1,5 +1,3 @@
-import math
-import time
 def sqrt(x: float) -> float:
     return x
 
@@ -19,14 +17,16 @@ def folder() -> str:
         return ""
 
 
-def unused() -> None:
-    pass
-    pass
+def rounded() -> int:
+    import math as sqrt
+    import time
+
+    return sqrt.floor(2.5) + int(time.time() > 0)
 
 
 def main() -> None:
     print(sqrt(root()), folder() != "")
-    unused()
+    print(rounded())
 
 
 if __name__ == "__main__":

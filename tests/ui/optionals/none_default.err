@@ -1,0 +1,15 @@
+error[optional-value]: `None` needs a `T | None` type here
+ --> none_default.py:1:48
+  |
+1 | def keep(names: list[str], allowed: set[str] = None) -> list[str]:
+  |                                                ^^^^
+  = help: write `set[str] | None` (safe fix)
+
+error[optional-value]: `None` needs a `T | None` type here
+ --> none_default.py:8:69
+  |
+8 |     def __init__(self, line: str, headers: dict = None, body: str = None) -> None:
+  |                                                                     ^^^^
+  = help: write `str | None` (safe fix)
+
+2 errors

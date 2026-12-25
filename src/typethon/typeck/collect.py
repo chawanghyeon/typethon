@@ -30,6 +30,7 @@ from typethon.middle.program import (
 from typethon.middle.special import CHANGING, SPECIAL
 from typethon.middle.types import (
     INFERRED,
+    JSONV,
     LOST,
     NONE,
     STR,
@@ -43,6 +44,7 @@ from typethon.middle.types import (
     IterT,
     Kind,
     Mode,
+    OptT,
     ParamT,
     Type,
     VarTupleT,
@@ -54,16 +56,17 @@ from typethon.middle.types import (
     undecided,
 )
 from typethon.syntax.annotation_parts import type_names, unquoted
-from typethon.syntax.astutil import is_coroutine, placed
+from typethon.syntax.astutil import is_coroutine, placed, source_text
 from typethon.syntax.calls import empty_table
 from typethon.syntax.contracts import lends_result, written_contract
 from typethon.syntax.declarations import field_name
-from typethon.syntax.expressions import named
+from typethon.syntax.expressions import is_none, named
 from typethon.syntax.new_nodes import loaded, tuple_of
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import abstract_type, callable_type, constant_value, resolve, result_type
 from typethon.typeck.lineage import PENDING, can_lend, lineage, unresolved
+from typethon.typeck.open_types import needs_optional
 from typethon.typeck.renames import free_of_definition
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import declare
@@ -113,6 +116,7 @@ def class_fields(cx: FnCtxt, node: ast.ClassDef) -> None:
     for item in ordered_fields(node):
         name, info = field_name(item), field_info(item)
         cls.fields[name] = known_type(cx, item, partial(resolve, cx, item.annotation))
+        cls.fields[name] = absent_by_default(cx, item, item.annotation, info.default, cls.fields[name])
         if info.default is not None:
             cls.defaults[name] = default_of(cx, node.name, info.default, cls.fields[name], name)
         if info.factory is not None:
@@ -412,6 +416,7 @@ def parameter(cx: FnCtxt, func: Func, arg: ast.arg, default: ast.expr | None, ki
         raise error_at(
             default, Code.INVALID_INOUT, "an `inout` parameter has no default; it changes the caller's variable"
         )
+    t = absent_by_default(cx, func.node, arg.annotation and ann, default, t)
     t = packed_type(t, kind)
     keywords = kind is ParamKind.KWARGS
     taken = Mode.OWN if keywords else mode
@@ -425,6 +430,19 @@ def parameter(cx: FnCtxt, func: Func, arg: ast.arg, default: ast.expr | None, ki
     only = bool(vars(arg).get("positional_only"))
     param = Param(arg.arg, t, taken, value, kind, only=only)
     add_param(cx, func, arg, param)
+
+
+def absent_by_default(cx: FnCtxt, node: ast.AST, written: ast.expr | None, default: ast.expr | None, t: Type) -> Type:
+    if written is None or default is None or not is_none(default):
+        return t
+    if isinstance(t, OptT) or t in (JSONV, NONE, PENDING, LOST):
+        return t
+    text = f"{source_text(written)} | None"
+    if isinstance(written, ast.Constant) and isinstance(written.value, str):
+        text = repr(f"{written.value} | None").replace("'", '"')
+    fix = Fix(f"write `{text}`", Applicability.SAFE, (replaced(written, text),))
+    cx.errors.record_signature(needs_optional(default, fix), node)
+    return OptT(t)
 
 
 def unwritten(cx: FnCtxt, func: Func, arg: ast.arg) -> Type | None:

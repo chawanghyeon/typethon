@@ -138,11 +138,12 @@ def put_module_before(tree: ast.Module, taken: list[Imported], module: str) -> N
 
 def unfold_imports(tree: ast.Module, module: str, names: Container[str], errors: Diagnostics) -> None:
     defined = defined_names(tree)
+    twice = {i.name for i in imports_in(tree) if not i.whole and i.renamed and i.module == module}
 
     def reached(i: Imported) -> bool:
         if not i.absolute or i.module != module or i.path in defined:
             return False
-        return i.renamed if i.whole else i.name in names
+        return i.renamed or i.path in twice if i.whole else i.name in names
 
     taken = taken_imports(tree, reached)
     put_module_before(tree, taken, module)

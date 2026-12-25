@@ -21,4 +21,5 @@ LIBRARY = Library(
     methods={f"{LOGGER}.{name}": checked_call(name) for name in LEVELS},
     rewritten={MODULE: (*MADE, *ROOT_CALLS)},
     stages=(Stage(Phase.WRITTEN, lower_handlers), Stage(Phase.DECORATED, lower_logging)),
+    pure=("logging.getLogger",),
 )

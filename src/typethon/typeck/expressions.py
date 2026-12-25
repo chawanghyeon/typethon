@@ -29,8 +29,10 @@ from typethon.middle.types import (
     OptT,
     ParamT,
     TaskT,
+    TupleT,
     Type,
     UnionT,
+    VarTupleT,
     falsy_when_empty,
     has_error,
     immutable,
@@ -392,9 +394,19 @@ def infer_IfExp(cx: FnCtxt, e: ast.IfExp, expected: Type | None, use: Mode) -> T
         return body
     if e in cx.mixed and expected is None:
         return infer_IfExp(cx, e, either_type(cx, e, body, orelse), use)
+    wider = any_length(body, orelse)
+    if wider is not None and expected is None and isinstance(e.body if wider == orelse else e.orelse, ast.Tuple):
+        return infer_IfExp(cx, e, wider, use)
     message = f"both branches must have one type, got {show(body)} and {show(orelse)}"
     fix = converted_fix(e.orelse, orelse, body) or converted_fix(e.body, body, orelse)
     raise error_at(e, Code.MISMATCHED_TYPES, message, fix)
+
+
+def any_length(one: Type, other: Type) -> Type | None:
+    for fixed, wide in ((one, other), (other, one)):
+        if isinstance(fixed, TupleT) and isinstance(wide, VarTupleT) and set(fixed.elems) <= {wide.elem}:
+            return wide
+    return None
 
 
 def either_type(cx: FnCtxt, e: ast.expr, body: Type, orelse: Type) -> Type:

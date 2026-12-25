@@ -138,13 +138,16 @@ def more() -> None:
     print(twice(3))
 """
 MOVED = """from . import tool as t
-from dotenv import load_dotenv
 def run() -> None:
 
     print(t.twice(4))
 
 
 def load() -> None:
+    try:
+        from dotenv import load_dotenv
+    except ImportError:
+        return
     print(load_dotenv("none.env"))
 
 
@@ -163,10 +166,10 @@ def test_an_import_inside_a_function_moves_to_the_top_of_its_file(
 ) -> None:
     (tmp_path / "pkg").mkdir()
     (tmp_path / "pkg" / "__init__.py").write_text("")
-    (tmp_path / "pkg" / "tool.py").write_text("def twice(n: int) -> int:\n    return 2 * n\n")
+    (tmp_path / "pkg" / "tool.py").write_text("print('tool')\n\n\ndef twice(n: int) -> int:\n    return 2 * n\n")
     (tmp_path / "pkg" / "cli.py").write_text(NESTED)
     calls = "\n".join(f"    cli.{name}()" for name in ("run", "load", "more"))
     (tmp_path / "main.py").write_text(f"from pkg import cli\n\n\ndef main() -> None:\n{calls}\n{GUARD}")
     assert main(["check", "--fix", "--unsafe-fixes", str(tmp_path / "main.py")]) == 0
     assert (tmp_path / "pkg" / "cli.py").read_text() == MOVED
-    assert capsys.readouterr().err == "fixed 2 errors\n"
+    assert capsys.readouterr().err == "fixed 1 error\n"

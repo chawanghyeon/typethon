@@ -1,0 +1,22 @@
+from typethon import own
+def keep(names: list[str], allowed: set[str] | None = None) -> list[str]:
+    if allowed is None:
+        return names[:]
+    return [n for n in names if n in allowed]
+
+
+class Request:
+    def __init__(self, line: str, headers: own[dict[str, str] | None] = None, body: str | None = None) -> None:
+        self.line: str = line
+        self.headers: dict[str, str] = headers or {}
+        self.body: str | None = body
+
+
+def main() -> None:
+    print(keep(["a"]), keep(["a", "b"], {"b"}))
+    r = Request("a", {"b": "c"})
+    print(r.headers, r.body)
+
+
+if __name__ == "__main__":
+    main()

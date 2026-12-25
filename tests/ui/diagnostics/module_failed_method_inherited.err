@@ -1,9 +1,16 @@
-error[invalid-import]: an import stands at the top of the file: typethon joins the modules of a program when it compiles
+error[missing-annotation]: function `Base.reset` needs a return annotation
+ --> module_failed_method_inherited.py:5:5
+  |
+5 |     def reset(self):
+  |     ^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[unresolved-import]: typethon has no module `linecache`
  --> module_failed_method_inherited.py:6:9
   |
 6 |         import linecache
   |         ^^^^^^^^^^^^^^^^
-  = help: move it to the top of the file
+  = help: `typethon explain unresolved-import` lists the modules it has
 
 error[invalid-class-definition]: `Missing` is neither a class defined above `Lost` nor an exception of typethon
   --> module_failed_method_inherited.py:13:12
@@ -17,4 +24,4 @@ error[invalid-return-type]: `size` must return int, got str
 19 |     return "one"
    |     ^^^^^^^^^^^^
 
-3 errors
+4 errors

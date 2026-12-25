@@ -9,11 +9,12 @@ from typethon.middle.program import Param, ParamKind, Taken, Taking, positional_
 from typethon.middle.types import ListT, TupleT, Type
 from typethon.syntax.arguments import Bound, Mismatch, MismatchKind, Parameters, bind, missing_argument
 from typethon.syntax.astutil import anchor_of, placed
-from typethon.syntax.new_nodes import called, called_method, constant_list, loaded
+from typethon.syntax.new_nodes import called, called_method, conjunction, constant_list, loaded, store_name
 from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import walk
 
 CLASH = "$clash"
+SPREAD = "$spread"
 CLASH_SOURCE = """
 def ttw__clash(key: str, positional: list[str], named: list[str], what: str) -> bool:
     if key in positional:
@@ -21,6 +22,33 @@ def ttw__clash(key: str, positional: list[str], named: list[str], what: str) -> 
     if key in named:
         raise TypeError(f"__main__.{what} got multiple values for keyword argument '{key}'")
     return False
+
+
+def ttw__listed(names: list[str]) -> str:
+    shown = [repr(name) for name in names]
+    if len(shown) < 3:
+        return " and ".join(shown)
+    return ", ".join(shown[:-1]) + ", and " + shown[-1]
+
+
+def ttw__spread(
+    keys: list[str], given: list[list[str]], known: list[str], lacking: list[list[str]], any_key: bool, names: list[str]
+) -> bool:
+    what, method = names
+    for key in keys:
+        if key in given[1]:
+            raise TypeError(f"__main__.{what} got multiple values for keyword argument '{key}'")
+    for key in keys:
+        if key in given[0]:
+            raise TypeError(f"{method} got multiple values for argument '{key}'")
+        if not any_key and key not in known:
+            raise TypeError(f"{method} got an unexpected keyword argument '{key}'")
+    for kind, wanted in zip(["positional", "keyword-only"], lacking, strict=True):
+        left = [name for name in wanted if name not in keys]
+        if left:
+            count = f"{len(left)} required {kind} argument{'' if len(left) == 1 else 's'}"
+            raise TypeError(f"{method} missing {count}: {ttw__listed(left)}")
+    return True
 """
 
 
@@ -105,37 +133,102 @@ class Given:
 
 def checked_spread(value: ast.expr, given: Given, hidden: Hidden) -> ast.expr:
     positional, named = given.positional, given.named
-    if not positional and not named:
+    if isinstance(value, ast.DictComp) or (not positional and not named):
         return value
     if not isinstance(value, ast.Name | ast.Attribute):
-        raise error_at(
-            value,
-            Code.UNSUPPORTED_SYNTAX,
-            "a `**` argument next to other keywords or named parameters is a variable or a field",
-            help_only("assign it to a variable first"),
-        )
+        raise unnamed_spread(value)
+    names = [constant_list(positional, value), constant_list(named, value), placed(ast.Constant(given.what), value)]
+    return items_where(value, lambda key: called(CLASH, [key, *names], value), hidden)
+
+
+def unnamed_spread(value: ast.expr) -> CompileError:
+    return error_at(
+        value,
+        Code.UNSUPPORTED_SYNTAX,
+        "a `**` argument next to other keywords or named parameters is a variable or a field",
+        help_only("assign it to a variable first"),
+    )
+
+
+def items_where(value: ast.expr, left_out: Callable[[ast.expr], ast.expr], hidden: Hidden) -> ast.expr:
     key, item = f"$k{hidden.fresh()}", f"$v{hidden.fresh()}"
     hidden.taken[item] = taken_from(value, value, Taking.DICTS)
     items = placed(ast.Call(placed(ast.Attribute(value, "items", ast.Load()), value), [], []), value)
-    clash = placed(
-        ast.Call(
-            loaded(CLASH, value),
-            [
-                loaded(key, value),
-                constant_list(positional, value),
-                constant_list(named, value),
-                placed(ast.Constant(given.what), value),
-            ],
-            [],
-        ),
-        value,
+    target = placed(ast.Tuple([store_name(key, value), store_name(item, value)], ast.Store()), value)
+    kept = placed(ast.UnaryOp(ast.Not(), left_out(loaded(key, value))), value)
+    return placed(
+        ast.DictComp(loaded(key, value), loaded(item, value), [ast.comprehension(target, items, [kept], 0)]), value
     )
-    target = placed(
-        ast.Tuple([placed(ast.Name(key, ast.Store()), value), placed(ast.Name(item, ast.Store()), value)], ast.Store()),
-        value,
-    )
-    loop = ast.comprehension(target, items, [placed(ast.UnaryOp(ast.Not(), clash), value)], 0)
-    return placed(ast.DictComp(loaded(key, value), loaded(item, value), [loop]), value)
+
+
+@dataclass
+class Spread:
+    value: ast.expr
+    read: Callable[[], ast.expr]
+    default: Callable[[ast.expr], ast.expr]
+    names: tuple[str, str]
+
+
+def loose_params(e: ast.Call, params: list[Param]) -> list[Param]:
+    before = {p.name for p in positional_params(params)[: len(e.args)]}
+    given = before | {kw.arg for kw in e.keywords}
+    packed = (ParamKind.PACKED, ParamKind.KWARGS)
+    return [p for p in params if p.name not in given and p.kind not in packed and not p.only]
+
+
+def checked_keys(e: ast.Call, params: list[Param], loose: list[Param], spread: Spread, hidden: Hidden) -> ast.expr:
+    at = spread.value
+    key = f"$k{hidden.fresh()}"
+    loop = ast.comprehension(store_name(key, at), spread.read(), [], 0)
+    given = [
+        [p.name for p in positional_params(params)[: len(e.args)] if not p.only],
+        [kw.arg for kw in e.keywords if kw.arg is not None],
+    ]
+    needed = [p for p in loose if p.default is None]
+    lacking = [[p.name for p in needed if p.kind is kind] for kind in (ParamKind.POSITIONAL, ParamKind.KEYWORD)]
+    arguments = [
+        placed(ast.ListComp(loaded(key, at), [loop]), at),
+        lists_of(given, at),
+        constant_list([p.name for p in loose], at),
+        lists_of(lacking, at),
+        placed(ast.Constant(takes_keywords(params)), at),
+        constant_list(list(spread.names), at),
+    ]
+    return called(SPREAD, arguments, at)
+
+
+def item_of(spread: Spread, name: str) -> ast.expr:
+    key = placed(ast.Constant(name), spread.value)
+    return placed(ast.Subscript(spread.read(), key, ast.Load()), spread.value)
+
+
+def spread_over(e: ast.Call, params: list[Param], loose: list[Param], spread: Spread, hidden: Hidden) -> None:
+    at = spread.value
+    tests = [checked_keys(e, params, loose, spread, hidden)]
+    filled = []
+    for p in loose:
+        value = other = item_of(spread, p.name)
+        if p.default is not None:
+            other = spread.default(p.default)
+            tests.append(placed(ast.Compare(placed(ast.Constant(p.name), at), [ast.In()], [spread.read()]), at))
+        elif tests:
+            other = item_of(spread, p.name)
+        if tests:
+            value = placed(ast.IfExp(conjunction(tests, at), value, other), at)
+        filled.append(ast.keyword(p.name, value))
+        tests = []
+    if takes_keywords(params):
+        names = [p.name for p in loose]
+        filled.append(ast.keyword(None, items_where(spread.read(), lambda key: is_one_of(key, names, at), hidden)))
+    e.keywords = [*(kw for kw in e.keywords if kw.value is not at), *filled]
+
+
+def lists_of(names: list[list[str]], at: ast.AST) -> ast.expr:
+    return placed(ast.List([constant_list(held, at) for held in names], ast.Load()), at)
+
+
+def is_one_of(key: ast.expr, names: list[str], at: ast.AST) -> ast.expr:
+    return placed(ast.Compare(key, [ast.In()], [constant_list(names, at)]), at)
 
 
 def keyword_binding(e: ast.Call, params: list[Param], what: str, name: str, hidden: Hidden) -> Bound:

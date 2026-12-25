@@ -45,12 +45,12 @@ from typethon.syntax.new_nodes import called
 from typethon.typeck.annotations import signed_literal
 from typethon.typeck.any_lending import holds_any, read_as_lent
 from typethon.typeck.any_paths import null_as_any
-from typethon.typeck.any_values import type_test
 from typethon.typeck.arguments import read_again, rewritten_call
 from typethon.typeck.conditions import unnarrowed
-from typethon.typeck.constant_tests import enclosed, without_test
+from typethon.typeck.constant_tests import without_test
 from typethon.typeck.distinct import distinct_comparison, distinct_operator, read_as_base
 from typethon.typeck.exception_values import reject_exception_compare
+from typethon.typeck.instance_tests import type_test
 from typethon.typeck.item_evidence import item_type_shown
 from typethon.typeck.iteration import comprehension_over, dict_view, kept_view, listed_argument
 from typethon.typeck.lineage import method_named
@@ -195,6 +195,12 @@ def display_hint(e: ast.expr, expected: Type | None) -> Type | None:
 
 
 def refuse_views(cx: FnCtxt, e: ast.BinOp) -> None:
+    if type(e.op) in SET_OPERATORS and dict_view(cx, e.left) is None:
+        view = dict_view(cx, e.right)
+        if view is not None and view[1].attr == "keys":
+            if isinstance(cx.enter.expr(cx, e.left, None, Mode.READ), SetT):
+                e.right = called("set", [view[1].value], e.right)
+                return
     views = [view for view in (dict_view(cx, e.left), dict_view(cx, e.right)) if view is not None]
     sets = len(views) == 2 and all(f.attr != "values" for _, f in views) and type(e.op) in SET_OPERATORS
     if views:
@@ -646,17 +652,14 @@ def missing_or_null(cx: FnCtxt, e: ast.Compare) -> ast.expr:
     return either
 
 
-def plain_test(e: ast.Compare, tested: Type) -> Fix | None:
-    asked = bool_literal(e.comparators[0])
-    if asked is None or tested != BOOL:
-        return None
-    text = enclosed(e.left)
-    text = text if asked == isinstance(e.ops[0], ast.Is) else f"not {text}"
-    return Fix(f"test the bool itself: `{text}`", Applicability.SAFE, (replaced(e, text),))
-
-
-def any_flag(cx: FnCtxt, e: ast.Compare, wanted: bool | None) -> Type | None:
-    if wanted is None or cx.enter.expr(cx, e.left, None, Mode.READ) != JSONV:
+def flag_test(cx: FnCtxt, e: ast.Compare, wanted: bool | None) -> Type | None:
+    t = None if wanted is None else cx.enter.expr(cx, e.left, None, Mode.READ)
+    if t == BOOL:
+        return cx.enter.expr(cx, e.comparators[0], None, Mode.READ)
+    if t == OptT(JSONV):
+        e.left = null_as_any(cx, e.left)
+        cx.enter.expr(cx, e.left, None, Mode.READ)
+    elif t != JSONV:
         return None
     call, _ = operator_call(cx, e, "is_flag", [e.left, e.comparators[0]], JSONV)
     cx.rewrites[e] = Rewrite(call, negate=isinstance(e.ops[0], ast.IsNot))
@@ -668,7 +671,7 @@ def none_test(cx: FnCtxt, e: ast.Compare) -> Type:
     typed = type_test(cx, e)
     if typed is not None:
         return typed
-    flag = any_flag(cx, e, bool_literal(right))
+    flag = flag_test(cx, e, bool_literal(right))
     if flag is not None:
         return flag
     if not is_none(right):
@@ -676,7 +679,7 @@ def none_test(cx: FnCtxt, e: ast.Compare) -> Type:
         if isinstance(left, EnumT) and left == other:
             return BOOL
         message = "`is` compares with None, like `x is None`, or two members of one enum"
-        raise error_at(e, Code.UNSUPPORTED_OPERATOR, message, plain_test(e, left))
+        raise error_at(e, Code.UNSUPPORTED_OPERATOR, message)
     t = unnarrowed(cx, e.left)
     if t == JSONV:
         call, _ = operator_call(cx, e, "is_null", [e.left], t)

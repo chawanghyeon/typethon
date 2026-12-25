@@ -4,7 +4,7 @@ from typethon.diagnostics.errors import Applicability, Edit, Fix, help_only, rep
 from typethon.syntax.astutil import source_text, stands_for
 from typethon.syntax.branches import removed, settled, without_condition
 from typethon.syntax.calls import calls_builtin
-from typethon.syntax.expressions import IMPURE, is_not
+from typethon.syntax.expressions import IMPURE, is_not, named
 from typethon.syntax.rebinding import is_written
 from typethon.syntax.walk import parents_in, walk
 from typethon.typeck.state import FnCtxt
@@ -13,7 +13,8 @@ LOOSE = (ast.BoolOp, ast.IfExp, ast.Lambda, ast.NamedExpr)
 
 
 def quiet(e: ast.expr) -> bool:
-    return all(isinstance(n, ast.expr) and calls_builtin(n, "isinstance") for n in walk(e) if isinstance(n, IMPURE))
+    asks = ("isinstance", "type")
+    return all(isinstance(n, ast.Call) and named(n.func, asks) for n in walk(e) if isinstance(n, IMPURE))
 
 
 def gives_bool(e: ast.expr) -> bool:

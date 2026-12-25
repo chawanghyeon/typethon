@@ -1,8 +1,0 @@
-error[invalid-arguments]: the keys of `**` may fill `y` of `point`, which only they can tell
- --> keyword_arguments_unfilled.py:7:22
-  |
-7 |     print(point(1, **more))
-  |                      ^^^^
-  = help: pass `y` by name
-
-1 error

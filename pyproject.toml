@@ -57,6 +57,7 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 "src/typethon/libraries/tempfile/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
 "src/typethon/libraries/zipfile/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
 "tests/run/classes/computed_class_values.py" = ["RUF012", "UP031"]
+"tests/run/classes/class_tuple_constants.py" = ["RUF012"]
 "tests/support/http_servers/*.py" = ["ANN401", "RUF012", "UP031"]
 "tests/run/functions/any_shared_table.py" = ["ANN401", "RUF012"]
 "tests/run/optionals/part_of_new_object.py" = ["ANN401"]
@@ -763,6 +764,7 @@ layers = [
     "project",
     "file_names",
     "entry",
+    "nested_imports",
     "decided",
     "package_versions",
     "project_rename",

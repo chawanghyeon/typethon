@@ -1,7 +1,7 @@
 import ast
 import sys
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from importlib import import_module
 from operator import eq, ge, gt, le, lt, ne
 from typing import Any
@@ -47,6 +47,13 @@ def part_of(whole: object, index: ast.expr) -> object:
         return whole[:end] if index.lower is None and index.step is None and isinstance(end, int) else None
     at = literal(index)
     return whole[at] if isinstance(at, int) and -len(whole) <= at < len(whole) else None
+
+
+def is_given(i: Imported, modules: Container[str]) -> bool:
+    if not i.absolute or i.module not in modules:
+        return False
+    standard = i.module.partition(".")[0] in sys.stdlib_module_names
+    return i.whole or not standard or hasattr(import_module(i.module), i.name)
 
 
 class Decided(Transformer):
@@ -142,12 +149,7 @@ class Decided(Transformer):
         return made if isinstance(made, list) else [made]
 
     def available(self, i: Imported) -> bool:
-        if self.in_project(i):
-            return True
-        if not i.absolute or i.module not in self.modules:
-            return False
-        standard = i.module.partition(".")[0] in sys.stdlib_module_names
-        return i.whole or not standard or hasattr(import_module(i.module), i.name)
+        return self.in_project(i) or is_given(i, self.modules)
 
     def visit_Try(self, node: ast.Try) -> ast.stmt | list[ast.stmt]:
         self.generic_visit(node)

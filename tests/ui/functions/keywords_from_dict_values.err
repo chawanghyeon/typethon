@@ -1,0 +1,28 @@
+error[invalid-argument-type]: `texts` may give `size` of `show` str, and it takes int
+  --> keywords_from_dict_values.py:11:18
+   |
+11 |     print(show(**texts))
+   |                  ^^^^^
+   = help: declare it `dict[str, Any]`, so each value is checked for its parameter
+
+error[invalid-argument-type]: an `Any` that fills the parameters of `show` is checked first
+  --> keywords_from_dict_values.py:13:18
+   |
+13 |     print(show(**data))
+   |                  ^^^^
+   = help: read it as a typed variable, `data_values: dict[str, Any]`, which checks the value (unsafe fix)
+
+error[invalid-argument-type]: `**` in a call takes a `dict` of `str` keys, got dict[int, str]
+  --> keywords_from_dict_values.py:15:23
+   |
+15 |     print(show("a", **numbers))
+   |                       ^^^^^^^
+
+error[unsupported-syntax]: a `**` argument next to other keywords or named parameters is a variable or a field
+  --> keywords_from_dict_values.py:16:23
+   |
+16 |     print(show("a", **json.loads("{}")))
+   |                       ^^^^^^^^^^^^^^^^
+   = help: assign it to a variable first
+
+4 errors

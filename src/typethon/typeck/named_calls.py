@@ -3,14 +3,13 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.library import MAKE, QUALIFIER
-from typethon.middle.program import Func, Intrinsic, Param
+from typethon.middle.program import Func, Intrinsic, Param, field_params
 from typethon.middle.types import PRIMS, EnumT, Mode, NewT, Type, members_of
 from typethon.syntax.astutil import placed, source_text, stands_for
 from typethon.syntax.expressions import dotted_name
 from typethon.syntax.new_nodes import called, loaded
 from typethon.typeck.annotations import named_type, record_type
 from typethon.typeck.arguments import (
-    bind_arguments,
     bind_call,
     called_result,
     no_keywords,
@@ -98,7 +97,10 @@ def call_named(cx: FnCtxt, e: ast.Call, name: str) -> Type:
 def construct(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     if name in cx.record_nodes:
         t = record_type(cx, name)
-        bind_arguments(cx, e, list(zip(t.names, cx.record_defaults[name], strict=True)), f"`{name}`")
+        parts = zip(t.names, t.elems, cx.record_defaults[name], strict=True)
+        bind_call(
+            cx, e, [Param(part, ft, Mode.OWN, default) for part, ft, default in parts], f"`{name}`", f"{name}.__new__"
+        )
         typed_arguments(cx, e, [(ft, Mode.OWN) for ft in t.elems], f"`{name}`")
         cx.calls[e] = t
         return t
@@ -110,7 +112,7 @@ def construct(cx: FnCtxt, e: ast.Call, name: str) -> Type:
                 fields.setdefault(field, cx.enter.expr(cx, a, None, Mode.OWN))
     else:
         cls = cx.classes[name]
-        bind_arguments(cx, e, [(field, cls.defaults.get(field)) for field in cls.fields], f"`{name}`")
+        bind_call(cx, e, field_params(cls), f"`{name}`", f"{name}.__init__")
         typed_arguments(cx, e, [(t, Mode.OWN) for t in cls.fields.values()], f"`{name}`")
     return new_object(cx, e, name)
 

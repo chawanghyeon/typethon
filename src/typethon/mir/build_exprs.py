@@ -17,7 +17,6 @@ from typethon.middle.types import (
     ClassT,
     DictT,
     DynT,
-    EnumT,
     ListT,
     Mode,
     OpaqueT,
@@ -77,7 +76,7 @@ from typethon.mir.build_places import (
 )
 from typethon.mir.build_raises import EXCEPTION_ATTRIBUTES
 from typethon.mir.build_state import BodyBuilder, moved
-from typethon.syntax.expressions import compares_identity, named
+from typethon.syntax.expressions import compares_identity, is_none, named
 
 IDENTITY = {"Is": "Eq", "IsNot": "NotEq"}
 Side = tuple[Operand, Type]
@@ -265,7 +264,7 @@ def into_BinOp(b: BodyBuilder, e: ast.BinOp, dest: Place) -> None:
 
 
 def into_Compare(b: BodyBuilder, e: ast.Compare, dest: Place) -> None:
-    if compares_identity(e) and not isinstance(b.prog.types[e.left], EnumT):
+    if compares_identity(e) and is_none(e.comparators[0]):
         base = address(b, e.left)
         has = Copy(base.project(Field("has")))
         rv = Use(has) if isinstance(e.ops[0], ast.IsNot) else UnaryOp("Not", has)

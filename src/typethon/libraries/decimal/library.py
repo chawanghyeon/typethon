@@ -136,4 +136,5 @@ LIBRARY = Library(
         Header("json/decimal_json.h", needs=(DECIMAL_IO, "json/validate.h"), late=True),
     ),
     stages=(Stage(Phase.DECORATED, lambda tree, given: lower_contexts(tree, given.errors)),),
+    pure=("Decimal",),
 )

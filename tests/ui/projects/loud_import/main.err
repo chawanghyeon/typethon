@@ -1,0 +1,21 @@
+error[invalid-import]: an import stands at the top of the file: typethon joins the modules of a program when it compiles
+ --> main.py:2:5
+  |
+2 |     from loud import shout
+  |     ^^^^^^^^^^^^^^^^^^^^^^
+  = help: move it to the top of the file (unsafe fix)
+
+error[invalid-import]: an import stands at the top of the file: typethon joins the modules of a program when it compiles
+  --> main.py:10:9
+   |
+10 |         import math
+   |         ^^^^^^^^^^^
+   = help: move it to the top of the file (safe fix)
+
+error[invalid-class-definition]: a class body holds field annotations like `x: int`, methods and constants like `LIMIT = 3` or `LIMIT: ClassVar[int] = 3`
+  --> main.py:15:5
+   |
+15 |     import json
+   |     ^^^^^^^^^^^
+
+3 errors

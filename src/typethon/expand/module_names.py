@@ -109,7 +109,8 @@ def one_module_each(stmt: ast.stmt) -> list[ast.stmt]:
 def expand_module_names(tree: ast.Module, errors: Diagnostics, libraries: Libraries) -> None:
     tree.body = [part for stmt in tree.body for part in one_module_each(stmt)]
     mark_own_names(tree, {module.partition(".")[0] for module in provided_modules(libraries)})
-    for module, names in {**CORE_MODULES, **libraries.written_out}.items():
+    apart = dict.fromkeys(libraries.standing - libraries.whole, frozenset[str]())
+    for module, names in {**CORE_MODULES, **apart, **libraries.written_out}.items():
         unfold_imports(tree, module, names, errors)
     imports = Imports(tree, libraries)
     if not imports.modules and not imports.aliases:

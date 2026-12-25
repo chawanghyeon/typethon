@@ -68,6 +68,8 @@ class Unit:
     exports: list[str] | None = None
     for_types: set[ast.stmt] = field(default_factory=set)
     outside: set[str] = field(default_factory=set)
+    late: list[ast.Import | ast.ImportFrom] = field(default_factory=list)
+    renamed_imports: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -244,6 +246,9 @@ class Renamer(ComprehensionScopes):
             node.id = frame.renamed.get(node.id, node.id)
             return node
         bound = self.unit.namespace.get(node.id)
+        if bound is None and node.id in self.unit.renamed_imports:
+            node.id = self.unit.renamed_imports[node.id]
+            return node
         if bound is None:
             self.free(node)
             return node
@@ -276,7 +281,8 @@ class Renamer(ComprehensionScopes):
         first, *rest = token.split(".")
         bound = self.binding(first)
         if bound is None:
-            return token
+            apart = {} if self.visible(first) else self.unit.renamed_imports
+            return ".".join([apart.get(first, first), *rest])
         if bound.name is not None:
             return ".".join([self.names.internal[bound.definition()], *rest])
         k, found = self.reach(bound, rest, at)

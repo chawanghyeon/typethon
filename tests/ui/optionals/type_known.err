@@ -1,0 +1,15 @@
+error[invalid-argument-type]: this value is always int, so the test has one answer
+ --> type_known.py:2:32
+  |
+2 |     if n is not None and (type(n) is not int or n < 1):
+  |                                ^
+  = help: leave out `type(n) is not int`, which is always False (safe fix)
+
+error[invalid-argument-type]: this value is always str, so the test has one answer
+ --> type_known.py:4:17
+  |
+4 |     return type(s) is str
+  |                 ^
+  = help: write `True` for `type(s) is str`, which is always True (safe fix)
+
+2 errors

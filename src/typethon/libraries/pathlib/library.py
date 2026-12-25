@@ -29,4 +29,5 @@ LIBRARY = Library(
         for name, at in CODED.items()
     },
     stages=(Stage(Phase.DECORATED, lambda tree, given: lower_paths(tree)),),
+    pure=("Path", "PurePath", "pathlib.Path"),
 )

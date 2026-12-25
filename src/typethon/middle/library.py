@@ -461,6 +461,7 @@ class Library:
     serves: Callable[[ast.Module], bool] | None = None
     literal_calls: Callable[[ast.Module], LiteralCalls] | None = None
     extends: Mapping[str, object] = field(default_factory=dict)
+    pure: tuple[str, ...] = ()
 
     def supported(self, emitted: Emitted) -> Support:
         kept = emitted.prog.kept.get(self.name)
@@ -705,6 +706,10 @@ class Libraries:
     def written_out(self) -> Mapping[str, frozenset[str]]:
         refused = members_of(self.refused)
         return {module: names.union(refused.get(module, ())) for module, names in self.provided.items()}
+
+    @cached_property
+    def pure(self) -> frozenset[str]:
+        return frozenset(call for library in self.known for call in library.pure)
 
     @cached_property
     def variants(self) -> Mapping[str, tuple[Variant, ...]]:
