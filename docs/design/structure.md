@@ -660,6 +660,72 @@ The times are of whole runs of a few milliseconds to seconds, so the start of CP
 The compiler was improved with these programs afterwards. `--fix` then writes 42.5 % of the same one-answer lines, which says nothing about
 other programs, so it does not count as a result.
 
+### Twenty more unseen programs
+
+After the round above, the compiler was improved for its two unmet goals and frozen at `c830f754`. Twenty other programs were then chosen in the
+same way, with another seed. Three of the first choices, whose entry runs none of the program's own code, were replaced by the next even ones
+before any compiler result was seen.
+
+**What changed.** 1,436 of 12,614 lines, 11.4 in 100.
+
+| cause | lines | share |
+|---|---|---|
+| a feature typethon does not have | 609 | 42.4 %; the goal was at most 10 % |
+| a type that is not written | 379 | 26.4 % |
+| ownership | 214 | 14.9 % |
+| classes and attributes made at run time | 110 | 7.7 % |
+| values whose type is known only at run time | 74 | 5.2 % |
+| a test for `None`, a caller, a feature left out, no cause | 50 | 3.5 % |
+
+641 of those lines have one answer. The first `--fix` wrote 334 of them, 52.1 %, where it wrote 31.5 % in the round above, and repeating it added
+none. Run again on the ports between the rounds of porting, as a user would, it wrote 386, 60.1 %. The goal was 70 %.
+
+**Why the missing features cost so much more.** The programs changed, not only the compiler: two of them held a stand-in for a whole class,
+`urllib.robotparser` (123 lines in `api12`) and `requests.auth.HTTPDigestAuth` (88 in `web04`). Without those two features the share is 32.5 % of
+the other 1,225 lines, so the goal is missed without them too. The share of a single program goes from 0 to 81 %, 27 % in the middle. A round of
+twenty programs therefore says how often a feature is missing at all better than it says the exact share.
+
+The 58 missing features that were named cost, after those two: a coroutine function passed as a value (55), `asdict` of a dataclass with enum or
+tuple fields (53), `build_opener` and the handlers of `urllib.request` (52), an import inside a function of a file that computes values when it
+loads (30), `partial` of a library function (22), `__eq__` whose `isinstance` test has an `else` (18), pydantic's `validator` (17), a function
+nested in the one that builds an `argparse` parser (17), an `argparse` epilog made by a call (12) and `subparsers.choices` (12). Small ones that
+ordinary programs use: a `for` over a generator expression, `n in range(a, b)`, `any` of values that are not `bool`, `isinstance(x, A) or
+isinstance(x, B)`, `x is False`, `datetime.utcnow`, `json.dumps` of a dict with `int` keys and of a `TypedDict`, `urlopen(context=)` and
+`read(n)` of its response.
+
+**What they do.** All 20 build without a memory error, and print the same under CPython. The native output is the same in every run for 16. The
+others: `api02` words two connection errors otherwise, `bot10` writes its help at 80 columns whatever `COLUMNS` says, `data06` reads the version
+of a package when it is compiled, and `web06` sent a header CPython refuses, which is fixed since. The runs of `bot04` and `bot10` reach little
+more than their command line. The ports lost behaviour: `web06` can no longer refuse a redirect, which may then get the API key; `web08` ignores
+`verify_ssl=False` and always checks the certificate; `web08` and `cli06` do one after another what a thread pool did.
+
+**Bugs found and fixed.** Porting stopped at three, which were fixed after the freeze, and no other change was made for these programs: a function
+without a result type whose `return x if c else None` was taken for one that returns nothing, a union with a `Path` that did not compile beside
+one without, and an `Any` made from a union that may hold an object, which raised also for a text.
+
+| program | lines changed | in 100 | for a missing feature | times as fast as CPython |
+|---|---|---|---|---|
+| api02 spliit-client | 17 | 3.6 | 0 | 4.4 |
+| api04 stealth-scraper-benchmark | 45 | 11.3 | 27 | 3.7 |
+| api10 cloudflare-stream-downloader | 15 | 3.6 | 4 | 2.1 |
+| api12 scrapp-taxonomy | 221 | 18.4 | 180 | 4.5 |
+| bot04 tvmazetgbot | 91 | 18.3 | 21 | 2.0 |
+| bot06 purposebot-mcp | 60 | 24.3 | 31 | 3.0 |
+| bot08 robot-recovery-bench | 9 | 3.4 | 1 | 5.8 |
+| bot10 py-discord-hook | 237 | 29.5 | 102 | 10.8 |
+| cli02 specgate-cli | 50 | 5.4 | 32 | 0.9, child processes; 3.3 alone |
+| cli04 read-write-edit-tools | 17 | 3.8 | 1 | 2.7 |
+| cli06 threatpulse-cli | 94 | 6.7 | 9 | 5.0 |
+| cli08 aishwarya-task-manager-cli | 21 | 10.0 | 11 | 3.5 |
+| data02 aif-parser | 42 | 6.0 | 4 | 3.5 |
+| data04 report-volo | 82 | 19.8 | 22 | 8.3 |
+| data06 clw-csv | 11 | 4.2 | 2 | 4.7 |
+| data08 decision-log | 43 | 10.5 | 17 | 1.2, child processes; 3.3 alone |
+| web02 pc28-api | 65 | 8.1 | 31 | 4.3 |
+| web04 fronius-web-api | 143 | 24.3 | 92 | 17.3 |
+| web06 parlay-api | 60 | 5.1 | 16 | 4.5 |
+| web08 web-check-mcp | 113 | 11.2 | 6 | 4.8 |
+
 ### What must not get worse
 
 | measure | `11b41f2e` | now |
