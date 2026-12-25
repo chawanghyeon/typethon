@@ -18,7 +18,7 @@ Path = list[str | None]
 WITHIN, OWN = "within_", "any_"
 VIEWS = ("keys", "values", "items")
 POPS = {0: "pop_last", 1: "pop"}
-ROW, ROWS, SPLIT, GIVEN, KEPT = "$json_row", "$json_rows", "$json_split", "$json_given", "$json_kept"
+PARTS, ROWS, SPLIT, GIVEN, KEPT = "$json_parts", "$json_rows", "$json_split", "$json_given", "$json_kept"
 
 
 def key_step(key: ast.expr) -> str | None:
@@ -144,13 +144,14 @@ def stands_in_place(cx: FnCtxt, e: ast.expr) -> bool:
     return e in cx.lookups or (isinstance(e, ast.Subscript) and variable_place(cx, e) is not None)
 
 
-def any_rows(cx: FnCtxt, it: ast.expr) -> ast.expr | None:
+def any_rows(cx: FnCtxt, it: ast.expr, wanted: int) -> ast.expr | None:
     t = base_type(cx, it) if ROWS in cx.funcs else None
     name = ROWS if t == JSONV else SPLIT if t == ListT(JSONV) else None
-    return None if name is None else called(name, [it], it)
+    return None if name is None else called(name, [it, placed(ast.Constant(wanted), it)], it)
 
 
-def any_row(cx: FnCtxt, value: ast.expr) -> ast.expr:
-    if ROW not in cx.funcs or isinstance(value, ast.Tuple | ast.List):
+def any_parts(cx: FnCtxt, value: ast.expr, wanted: int) -> ast.expr:
+    if PARTS not in cx.funcs or isinstance(value, ast.Tuple | ast.List):
         return value
-    return called(ROW, [value], value) if base_type(cx, value) == JSONV else value
+    given = [value, placed(ast.Constant(wanted), value)]
+    return called(PARTS, given, value) if base_type(cx, value) == JSONV else value

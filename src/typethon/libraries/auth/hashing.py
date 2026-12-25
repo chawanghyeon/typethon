@@ -227,7 +227,7 @@ def constructor(name: str) -> str:
 
 def blake_constructor(name: str) -> str:
     size, block, salted = BLAKES[name]
-    wrong = f'f"digest_size for {name} must be between 1 and {size} bytes, here it is {{digest_size}}"'
+    wrong = f'f"digest_size for {name.capitalize()} must be between 1 and {size} bytes, here it is {{digest_size}}"'
     outside = wrong if PYTHON >= DIGEST_SIZE_NAMED else f'"digest_size must be between 1 and {size} bytes"'
     return f"""
 def {internal("hashlib", name)}(

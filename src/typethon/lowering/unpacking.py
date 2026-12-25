@@ -15,6 +15,7 @@ from typethon.syntax.expressions import bool_literal, impure, named
 from typethon.syntax.names import free_attribute, read_names, without_names
 from typethon.syntax.new_nodes import assigning, called, indexed, loaded, store_name
 from typethon.syntax.scopes import Comprehension
+from typethon.syntax.statements import unpack_iterator
 from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import Transformer, copied, nodes_in, walk
 from typethon.validate.class_shape import method_decorator, methods_of
@@ -119,10 +120,13 @@ class UnpackedItems(Transformer):
 
     def visit_Assign(self, node: ast.Assign) -> ast.stmt:
         value = node.value
-        if any(isinstance(t, ast.Tuple | ast.List) for t in node.targets):
-            node.value = items_written(value)
-            if mapped_call(value, self.shadowed) is not None:
-                node.value = called("list", [value], value)
+        parted = [t.elts for t in node.targets if isinstance(t, ast.Tuple | ast.List)]
+        mapped = mapped_call(value, self.shadowed) is not None
+        if parted:
+            node.value = called("list", [value], value) if mapped else items_written(value)
+        if mapped or isinstance(value, ast.GeneratorExp):
+            for targets in filter(None, parted):
+                unpack_iterator(targets)
         return node
 
 

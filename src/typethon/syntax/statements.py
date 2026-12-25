@@ -7,6 +7,8 @@ from typethon.syntax.astutil import relocated
 from typethon.syntax.names import plain_names
 from typethon.syntax.walk import Transformer
 
+FROM_ITERATOR = "from_iterator"
+
 
 def called_statement(node: ast.stmt) -> ast.Call | None:
     return node.value if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) else None
@@ -61,6 +63,14 @@ def assigned_call(node: ast.stmt) -> ast.Call | None:
 
 def assigned_targets(node: ast.Assign | ast.AnnAssign) -> list[ast.expr]:
     return node.targets if isinstance(node, ast.Assign) else [node.target]
+
+
+def unpack_iterator(targets: list[ast.expr]) -> None:
+    vars(targets[0])[FROM_ITERATOR] = True
+
+
+def unpacks_iterator(targets: list[ast.expr]) -> bool:
+    return bool(vars(targets[0]).get(FROM_ITERATOR))
 
 
 def stored_places(targets: Iterable[ast.expr]) -> list[ast.expr]:

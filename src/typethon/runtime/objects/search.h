@@ -192,6 +192,7 @@ static tt_str tt_str_replace_first(tt_str *s, tt_str *old, tt_str *repl, int64_t
     int64_t at = 0, from = 0, search = 0;
     for (; n > 0; n--) {
         int64_t k = tt_needle_find(&nd, s, search);
+        TT_KNOWN(k >= from && k <= s->len);
         at = tt_put(r.ptr, at, s->ptr + from, k - from);
         at = tt_put(r.ptr, at, repl->ptr, repl->len);
         from = search = k + old->len;

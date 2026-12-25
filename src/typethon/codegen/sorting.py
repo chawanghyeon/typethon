@@ -52,9 +52,9 @@ def order_by_levels(parts: list[tuple[Type, str]]) -> dict[str, str]:
     leads = [f"if (level == {i}) return {lead(e, f'k->data[at]{part}')};" for i, (e, part) in enumerate(parts)]
     before = ["if (a->lead != b->lead) return a->lead < b->lead;", *ties, "return false;"]
     return {
-        "before": " ".join(before),
+        "before": "\n    ".join(before),
         "even": "true",
-        "leads": " ".join([*leads, "return 0;"]),
+        "leads": "\n    ".join([*leads, "return 0;"]),
         "levels": str(len(parts)),
     }
 

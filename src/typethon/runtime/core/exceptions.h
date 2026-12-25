@@ -430,16 +430,17 @@ static const char tt_two_digits[201] =
     "5051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
 
 static tt_str tt_int_text(char buf[24], int64_t x) {
-    char *end = buf + 24, *p = end;
+    int64_t at = 24;
     uint64_t u = x < 0 ? 0 - (uint64_t)x : (uint64_t)x;
     for (; u >= 100; u /= 100) {
-        p -= 2;
-        memcpy(p, tt_two_digits + 2 * (u % 100), 2);
+        at -= 2;
+        memcpy(buf + at, tt_two_digits + 2 * (u % 100), 2);
     }
-    if (u >= 10) *--p = (char)('0' + u % 10), u /= 10;
-    *--p = (char)('0' + u);
-    if (x < 0) *--p = '-';
-    return tt_ascii_view(p, end - p);
+    if (u >= 10) buf[--at] = (char)('0' + u % 10), u /= 10;
+    buf[--at] = (char)('0' + u);
+    if (x < 0) buf[--at] = '-';
+    TT_KNOWN(at >= 4 && at < 24);
+    return tt_ascii_view(buf + at, 24 - at);
 }
 
 static tt_str tt_bool_text(bool x) { return x ? tt_ascii_view("True", 4) : tt_ascii_view("False", 5); }

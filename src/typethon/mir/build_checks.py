@@ -23,6 +23,7 @@ from typethon.mir.body import (
     node_places,
 )
 from typethon.mir.build_state import BodyBuilder, moved
+from typethon.syntax.statements import unpacks_iterator
 
 ZERO_DIVISION = (
     dict.fromkeys(("FloorDiv", "Mod", "Div"), "division by zero")
@@ -49,10 +50,11 @@ def length_of_place(b: BodyBuilder, items: Place, where: Span) -> Operand:
     return Copy(Place(length))
 
 
-def check_count(b: BodyBuilder, items: Place, t: Type, wanted: int, where: Span) -> None:
+def check_count(b: BodyBuilder, items: Place, t: Type, targets: list[ast.expr], where: Span) -> None:
     given = b.ref_to(items, t, RefKind.SHARED, None, where)
     fits = b.temp(BOOL, b.locals[items.local].named_by)
-    b.emit_call(Intrinsic.COUNTED, [given, Constant(wanted, INT)], Place(fits), None, where)
+    counts = [Constant(len(targets), INT), Constant(not unpacks_iterator(targets), BOOL)]
+    b.emit_call(Intrinsic.COUNTED, [given, *counts], Place(fits), None, where)
 
 
 def numbered(b: BodyBuilder, items: Place, k: int, where: Span) -> Place:
@@ -62,7 +64,7 @@ def numbered(b: BodyBuilder, items: Place, k: int, where: Span) -> Place:
 
 
 def list_parts(b: BodyBuilder, items: Place, t: ListT, targets: list[ast.expr], where: Span) -> list[Local]:
-    check_count(b, items, t, len(targets), where)
+    check_count(b, items, t, targets, where)
     parts = [b.temp(t.elem, target) for target in targets]
     if immutable(t.elem):
         for k, part in enumerate(parts):

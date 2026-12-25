@@ -725,7 +725,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 |---|---|
 | `anyio` | `sleep` only. For the rest, use `asyncio` |
 | `argparse` | see [below](#argparse) |
-| `ast` | `literal_eval` only, given a text. Its result is an `Any`, as that of `json.loads`: keys are texts, and bytes, sets, complex numbers and `...` raise `ValueError`. A tuple enters a `tuple[...]` variable, and prints as a list while it is an `Any` |
+| `ast` | `literal_eval` only, given a text. Its result is an `Any`, as that of `json.loads`: keys are texts, and bytes, sets, complex numbers and `...` raise `ValueError`, whose text names the kind of the node (`<ast.Name object>`) where CPython prints its address or, from 3.14, its fields. A tuple enters a `tuple[...]` variable, and prints as a list while it is an `Any` |
 | `asyncio` | see [below](#asyncio) |
 | `atexit` | `atexit.register(f, a, k=b)` is a statement or the decorator `@atexit.register`, and `unregister` takes a top-level function. Refused in an extension module and in a FastAPI app: use `lifespan` |
 | `base64`, `hashlib`, `hmac`, `secrets` | no `b32encode`. `blake2b` and `blake2s` take `digest_size`, `key`, `salt` and `person`, not the tree options. `hashlib.new("sha3_256")` raises `NotImplementedError` |

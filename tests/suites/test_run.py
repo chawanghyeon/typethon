@@ -46,8 +46,9 @@ def test_gcc_builds_each_program_and_module_without_a_warning(
     built = [run_native(path.read_text(), tmp_path, path.stem, sanitize=False)]
     if path in CALLABLE:
         built.append(run_as_module(path, tmp_path))
+    warned = run_cpython(path.read_text()).stderr if any(got.stderr for got in built) else ""
     for got in built:
-        assert (got.returncode, got.stderr, got.stdout) == (0, "", expected_output(path))
+        assert (got.returncode, got.stderr, got.stdout) == (0, warned, expected_output(path))
 
 
 @pytest.mark.parametrize("path", [p for p in PROGRAMS if p.with_suffix(".out").exists()], ids=lambda p: p.stem)

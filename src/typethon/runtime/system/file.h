@@ -301,7 +301,7 @@ static bool tt_file_load(tt_file *f, int line) {
 
 static int tt_stdin_byte(int line) {
     int c = getc(stdin);
-    while (c == EOF && ferror(stdin) && errno == EINTR && !tt_interrupted(line)) {
+    while (c == EOF && !tt_interrupted(line) && ferror(stdin) && errno == EINTR) {
         clearerr(stdin);
         c = getc(stdin);
     }
@@ -353,8 +353,9 @@ static bool tt_pipe_more(tt_file *f, bool *ended, int line) {
     ssize_t got = -1;
     while (got < 0) {
         got = read(fileno(f->fp), part, sizeof part);
-        if (got < 0 && (tt_interrupted(line) || errno != EINTR)) {
-            if (!tt_unwinding) tt_raise_os(errno, NULL, line);
+        if (got <= 0 && tt_interrupted(line)) return false;
+        if (got < 0 && errno != EINTR) {
+            tt_raise_os(errno, NULL, line);
             return false;
         }
     }

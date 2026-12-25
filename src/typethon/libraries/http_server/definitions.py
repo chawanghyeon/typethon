@@ -15,6 +15,7 @@ LISTING_STYLE: Final = ""
 LISTING_CUTS_QUERY: Final = 0
 SYSTEM: Final = ""
 SERVER: Final = ""
+HEADS_BAD_REQUESTS: Final = 0
 LONGEST: Final = 65536
 MOST_HEADERS: Final = 100
 WEEKDAYS: Final[tuple[str, ...]] = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -75,8 +76,13 @@ class SocketWriter:
 
 
 class HTTPMessage:
-    def __init__(self, held: own[list[tuple[str, str]]]) -> None:
+    def __init__(self, held: own[list[tuple[str, str]]], bare: bool = False) -> None:
         self.held: list[tuple[str, str]] = held
+        self.bare: bool = bare
+
+    def check(self, name: str) -> None:
+        if self.bare:
+            raise AttributeError(f"'dict' object has no attribute '{name}'")
 
     def find(self, name: str) -> str | None:
         wanted = name.lower()
@@ -100,11 +106,13 @@ class HTTPMessage:
         return found
 
     def get_all(self, name: str) -> list[str] | None:
+        self.check("get_all")
         wanted = name.lower()
         found = [value for key, value in self.held if key.lower() == wanted]
         return found if len(found) > 0 else None
 
     def get_content_type(self) -> str:
+        self.check("get_content_type")
         found = self.find("Content-Type")
         kind = "" if found is None else found.partition(";")[0].strip().lower()
         return kind if kind.count("/") == 1 else "text/plain"
@@ -132,6 +140,8 @@ class HTTPMessage:
         return len(self.held)
 
     def __str__(self) -> str:
+        if self.bare:
+            return "{}"
         return "".join([f"{key}: {value}\n" for key, value in self.held]) + "\n"
 
 
@@ -308,11 +318,18 @@ class BaseHTTPRequestHandler:
             self.log_error("Request timed out: %s", repr(e))
             CLOSING[0] = True
 
+    def refuse_line(self: inout[Self], message: str) -> bool:
+        if HEADS_BAD_REQUESTS == 1:
+            self.request_version = ""
+        self.send_error(HTTPStatus.BAD_REQUEST, message)
+        return False
+
     def parse_version(self: inout[Self], version: str) -> bool:
         number = version_of(version)
         if number is None:
-            self.send_error(HTTPStatus.BAD_REQUEST, f"Bad request version ({version!r})")
-            return False
+            return self.refuse_line(f"Bad request version ({version!r})")
+        if HEADS_BAD_REQUESTS == 1:
+            self.request_version = version
         if number >= (1, 1) and self.protocol_version >= "HTTP/1.1":
             CLOSING[0] = False
         if number >= (2, 0):
@@ -333,15 +350,17 @@ class BaseHTTPRequestHandler:
         if len(words) >= 3 and not self.parse_version(words[-1]):
             return False
         if not 2 <= len(words) <= 3:
-            self.send_error(HTTPStatus.BAD_REQUEST, f"Bad request syntax ({self.requestline!r})")
-            return False
-        if len(words) == 2:
-            CLOSING[0] = True
-            if words[0] != "GET":
-                self.send_error(HTTPStatus.BAD_REQUEST, f"Bad HTTP/0.9 request type ({words[0]!r})")
-                return False
+            return self.refuse_line(f"Bad request syntax ({self.requestline!r})")
+        if len(words) == 2 and words[0] != "GET":
+            return self.refuse_line(f"Bad HTTP/0.9 request type ({words[0]!r})")
         self.command = words[0]
         self.path = "/" + words[1].lstrip("/") if words[1].startswith("//") else words[1]
+        if HEADS_BAD_REQUESTS == 1 and len(words) == 2:
+            self.headers = HTTPMessage([], True)
+            return True
+        return self.read_headers()
+
+    def read_headers(self: inout[Self]) -> bool:
         try:
             self.headers = HTTPMessage(header_pairs(header_lines(self.rfile)))
         except HeadersTooLong as err:

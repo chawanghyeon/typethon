@@ -165,6 +165,7 @@ static inline tt_page *tt_page_of(const void *p) {
 static inline void tt_heap_give(void *p) {
     tt_page *page = tt_page_of(p);
     if (!page) {
+        __asm__("" : "+r"(p));
         free(p);
         return;
     }

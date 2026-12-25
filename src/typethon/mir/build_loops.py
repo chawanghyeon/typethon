@@ -366,7 +366,8 @@ def part_of(b: BodyBuilder, row: Place, t: Type | None, k: int, where: Span) -> 
 
 
 def tuple_loop(b: BodyBuilder, s: ast.For, how: LoopKind) -> None:
-    names = loop_names(b, s)
+    assert isinstance(s.target, ast.Tuple)
+    names, targets = loop_names(b, s), s.target.elts
     kinds = [b.locals[n].ref for n in names]
     sources = tuple_sources(loop_source(b, s), how, kinds)
 
@@ -376,7 +377,7 @@ def tuple_loop(b: BodyBuilder, s: ast.For, how: LoopKind) -> None:
     def enter(items: list[Local], counter: Local) -> None:
         row = item_at(b, s, items[0], counter) if how is LoopKind.ROWS else None
         if row is not None and of_any_length(held):
-            check_count(b, row, held, len(names), where)
+            check_count(b, row, held, targets, where)
         for j, local in enumerate(names):
             element = item_at(b, s, items[j], counter) if row is None else part_of(b, row, held, j, where)
             element_ref(b, local, element, span_of(s.target))

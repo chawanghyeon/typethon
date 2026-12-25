@@ -63,7 +63,15 @@ static int64_t tt_count_chars(const char *p, int64_t n) {
     return k;
 }
 
+#define TT_MOST_ITEMS ((int64_t)1 << 47)
+
+#define TT_KNOWN(fact) \
+    do { \
+        if (!(fact)) __builtin_unreachable(); \
+    } while (0)
+
 static inline void tt_copy_bytes(char *to, const char *from, size_t n) {
+    TT_KNOWN(n <= TT_MOST_ITEMS);
     if (n > 16) {
         memcpy(to, from, n);
     } else if (n >= 8) {

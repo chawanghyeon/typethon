@@ -36,7 +36,7 @@ from typethon.syntax.names import plain_names, read_names
 from typethon.syntax.new_nodes import called_method
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import mismatch, wrong_count
-from typethon.typeck.any_paths import any_row, item_change_within
+from typethon.typeck.any_paths import any_parts, item_change_within
 from typethon.typeck.arguments import read_again
 from typethon.typeck.assignments import (
     assign_value,
@@ -296,7 +296,7 @@ def unpacked_value(cx: FnCtxt, s: ast.Assign, target: ast.Tuple, expected: Tuple
 
 
 def unpack(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
-    s.value = lent_parts(cx, s, target) or any_row(cx, s.value)
+    s.value = lent_parts(cx, s, target) or any_parts(cx, s.value, len(target.elts))
     if splits(cx, s, target):
         split_parts(cx, s, target)
         return

@@ -6,6 +6,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.libraries.json.calls import DEFAULT, VALUE
 from typethon.middle.natives import built
+from typethon.middle.version import PYTHON
 from typethon.syntax.astutil import anchor_of, placed, write_as
 from typethon.syntax.calls import method_call, sole_argument, starred, visit_arguments
 from typethon.syntax.expressions import is_held, is_none, string_literal
@@ -15,6 +16,11 @@ from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import Transformer, copied, walk
 
 ANY = "typing.Any"
+NO_PAIR = (
+    '"object is not iterable"'
+    if PYTHON >= 314
+    else 'f"cannot convert dictionary update sequence element #{i} to a sequence"'
+)
 CALLED = {
     "$json_entries",
     "$json_lent_rows",
@@ -379,7 +385,7 @@ def ttw__json_table(value: JsonValue) -> dict[str, JsonValue]:
     made: dict[str, JsonValue] = {}
     for i, row in enumerate(value):
         if row.kind() not in ("list", "tuple", "dict", "str"):
-            raise TypeError(f"cannot convert dictionary update sequence element #{i} to a sequence")
+            raise TypeError(NO_PAIR)
         parts = ttw__json_row(row)
         if len(parts) != 2:
             raise ValueError(f"dictionary update sequence element #{i} has length {len(parts)}; 2 is required")
@@ -394,14 +400,21 @@ def ttw__json_row(value: JsonValue) -> list[JsonValue]:
     return [item for item in value]
 
 
-def ttw__json_rows(value: JsonValue) -> Iterator[list[JsonValue]]:
+def ttw__json_parts(value: JsonValue, wanted: int) -> list[JsonValue]:
+    parts = ttw__json_row(value)
+    if value.kind() == "str" and len(parts) > wanted:
+        raise ValueError(f"too many values to unpack (expected {wanted})")
+    return parts
+
+
+def ttw__json_rows(value: JsonValue, wanted: int) -> Iterator[list[JsonValue]]:
     for item in value:
-        yield ttw__json_row(item)
+        yield ttw__json_parts(item, wanted)
 
 
-def ttw__json_split(rows: list[JsonValue]) -> Iterator[list[JsonValue]]:
+def ttw__json_split(rows: list[JsonValue], wanted: int) -> Iterator[list[JsonValue]]:
     for row in rows:
-        yield ttw__json_row(row)
+        yield ttw__json_parts(row, wanted)
 
 
 def ttw__json_given(value: JsonValue | None) -> JsonValue:
@@ -541,7 +554,7 @@ def called_within(tree: ast.Module) -> set[str]:
         elif isinstance(n, ast.FormattedValue) and n.format_spec is not None:
             found.add("__format__")
     split = any(isinstance(t, ast.Tuple) and isinstance(t.ctx, ast.Store) for t in walk(tree))
-    helpers = {"$json_given", "$json_kept", *(("$json_row", "$json_rows", "$json_split") if split else ())}
+    helpers = {"$json_given", "$json_kept", *(("$json_parts", "$json_rows", "$json_split") if split else ())}
     return helpers | {f"JsonValue.{name}" for name in found}
 
 
@@ -551,7 +564,7 @@ def json_value_source(used: set[str]) -> str:
         for name, (params, ret, body) in WITHIN.items()
         if f"JsonValue.$within_{name}" in used
     ]
-    head, tail = JSON_VALUE_SOURCE.split(END_OF_CLASS, 1)
+    head, tail = JSON_VALUE_SOURCE.replace("NO_PAIR", NO_PAIR).split(END_OF_CLASS, 1)
     return f"{head}{''.join(changing)}{END_OF_CLASS}{tail}"
 
 

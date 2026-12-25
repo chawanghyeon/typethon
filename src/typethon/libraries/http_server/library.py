@@ -29,6 +29,7 @@ MESSAGE = internal_name(MODULE, "HTTPMessage")
 LISTING = inspect.getsource(http.server.SimpleHTTPRequestHandler.list_directory)
 STYLE = re.search(r"'(<style.*?)'", LISTING)
 HANDLER = http.server.BaseHTTPRequestHandler
+PARSING = inspect.getsource(HANDLER.parse_request)
 THREADS = Refusal("`HTTPServer` of typethon answers one request at a time", "use `HTTPServer`")
 
 LIBRARY = Library(
@@ -42,6 +43,7 @@ LIBRARY = Library(
         "ERROR_PAGE": HANDLER.error_message_format,
         "LISTING_STYLE": "" if STYLE is None else STYLE[1].replace("\\n", "\n"),
         "LISTING_CUTS_QUERY": int("split('?'" in LISTING),
+        "HEADS_BAD_REQUESTS": int("self.headers = {}" in PARSING),
         "SYSTEM": HANDLER.sys_version,
         "SERVER": HANDLER.server_version,
     },

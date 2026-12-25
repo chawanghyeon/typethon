@@ -5,7 +5,10 @@ static int64_t tt_put(char *dst, int64_t at, const char *src, int64_t n) {
     return at + n;
 }
 
-static tt_str tt_literal(int64_t at, int64_t n, int64_t chars) { return (tt_str){(char *)tt_literals + at, n, chars}; }
+static tt_str tt_literal(int64_t at, int64_t n, int64_t chars) {
+    TT_KNOWN((size_t)at < sizeof tt_literals);
+    return (tt_str){(char *)tt_literals + at, n, chars};
+}
 
 static bool tt_str_static(tt_str *s) { return (uintptr_t)s->ptr - (uintptr_t)tt_literals < sizeof tt_literals; }
 

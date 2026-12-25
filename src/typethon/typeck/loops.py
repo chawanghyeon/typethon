@@ -191,7 +191,7 @@ def tuple_elements(cx: FnCtxt, it: ast.expr, names: int, rest: Taken | None) -> 
     if calls_builtin(it, "zip"):
         return zip_elements(cx, it)
     cx.pinned.add(it)
-    listed = any_rows(cx, it)
+    listed = any_rows(cx, it, names)
     if listed is not None:
         vars(it)["iterated_by"] = listed
         cx.pinned.add(listed)

@@ -1,0 +1,21 @@
+error[unsupported-syntax]: `if TYPE_CHECKING:` holds imports, classes, type aliases and type variables only
+  --> main.py:11:5
+   |
+11 |     print("never")
+   |     ^^^^^^^^^^^^^^
+
+error[unresolved-reference]: `Names` stands only under `if TYPE_CHECKING:`, so CPython has no such name when this runs
+  --> main.py:15:12
+   |
+15 |     made = Names(names)
+   |            ^^^^^
+   = help: move it out of `if TYPE_CHECKING:`
+
+error[unresolved-reference]: `Held` stands only under `if TYPE_CHECKING:`, so CPython has no such name when this runs
+  --> main.py:20:24
+   |
+20 |     print(held(["a"]), Held())
+   |                        ^^^^
+   = help: move it out of `if TYPE_CHECKING:`
+
+3 errors

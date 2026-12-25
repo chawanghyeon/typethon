@@ -85,6 +85,7 @@ static int tt_format_float(char *buf, size_t size, double x) {
     if (!isfinite(x)) return snprintf(buf, size, isnan(x) ? "nan" : x > 0 ? "inf" : "-inf");
     char digits[TT_DIGITS];
     int n, exponent = tt_shortest_digits(fabs(x), digits, &n), at = 0;
+    TT_KNOWN(n > 0 && n < TT_DIGITS && exponent > -400 && exponent < 400);
     if (signbit(x)) buf[at++] = '-';
     if (exponent < -4 || exponent >= 16) {
         buf[at++] = digits[0];
@@ -228,6 +229,7 @@ static tt_str tt_fmt_float(double v, char type, int64_t prec, char sign, bool al
     if (isnan(v)) {
         char buf[8];
         int n = snprintf(buf, sizeof buf, "%s%s%s", head, strchr("EFG", type) && type ? "NAN" : "nan", type == '%' ? "%" : "");
+        TT_KNOWN(n > 0 && n < (int)sizeof buf);
         return tt_str_new(buf, n);
     }
     tt_str s;

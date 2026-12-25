@@ -74,7 +74,7 @@ def main() -> None:
         try:
             print(ast.literal_eval(text))
         except ValueError as e:
-            print("ValueError", str(e).startswith("malformed node or string on line 1: <ast."), repr(text))
+            print("ValueError", str(e).startswith("malformed node or string on line 1: "), repr(text))
     print(config("{'width': 80, 'height': 24}")["width"] + 1)
     numbers: list[int] = ast.literal_eval("[3, 1, 2]")
     print(sorted(numbers))

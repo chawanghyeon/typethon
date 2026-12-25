@@ -18,6 +18,7 @@ from typethon.middle.types import (
     show,
     union_of,
 )
+from typethon.middle.version import PYTHON
 from typethon.syntax.calls import sole_argument
 from typethon.syntax.expressions import is_none, named
 from typethon.syntax.new_nodes import called
@@ -32,9 +33,10 @@ KEYED = string.Template("""def ttw__table(ttw__given) -> dict[int, $value]:
         table[$read] = to
     return table
 """)
-LETTER = """def ttw__letter(key: str) -> int:
+TABLE = "translatetable" if PYTHON >= 314 else "translate table"
+LETTER = f"""def ttw__letter(key: str) -> int:
     if len(key) != 1:
-        raise ValueError("string keys in translate table must be of length 1")
+        raise ValueError("string keys in {TABLE} must be of length 1")
     return ord(key)
 """
 PAIRED = string.Template("""def ttw__table(ttw__a, ttw__b$dropped) -> dict[int, $value]:

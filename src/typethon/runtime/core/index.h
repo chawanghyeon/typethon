@@ -210,11 +210,11 @@ static bool tt_in_ranges(uint32_t c, const uint32_t *r, int64_t n) {
     return lo < n && r[2 * lo] <= c;
 }
 
-static bool tt_counted(int64_t given, int64_t wanted, int line) {
+static bool tt_counted(int64_t given, int64_t wanted, bool sized, int line) {
     if (given == wanted) return true;
     char msg[96];
     const char *few = given < wanted ? "not enough" : "too many";
-    if (given < wanted || TT_PYTHON >= 314)
+    if (given < wanted || (sized && TT_PYTHON >= 314))
         snprintf(msg, sizeof msg, "%s values to unpack (expected %lld, got %lld)", few, (long long)wanted,
                  (long long)given);
     else

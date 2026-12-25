@@ -413,7 +413,10 @@ def length(types: list[Type], args: list[str], line: int) -> str:
 
 
 def counted(types: list[Type], args: list[str], line: int) -> str:
-    return "true" if isinstance(types[0], TupleT) else f"tt_counted({length(types, args, line)}, {args[1]}, {line})"
+    if isinstance(types[0], TupleT):
+        return "true"
+    sized = "false" if types[0] == STR or isinstance(types[0], SetT) else args[2] if len(args) > 2 else "true"
+    return f"tt_counted({length(types, args, line)}, {args[1]}, {sized}, {line})"
 
 
 def copied(types: list[Type], args: list[str], line: int) -> str:
