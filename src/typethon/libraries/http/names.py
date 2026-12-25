@@ -70,7 +70,7 @@ HTTP_CLIENT = Library(
     blocking={f"{name}.{call}": WAITS for name in CONNECTIONS for call in WAITING},
     class_rules={
         **dict.fromkeys(CONNECTIONS, ClassRules(uncopied=COPY_RAISES)),
-        MESSAGE: ClassRules(handle=True),
+        MESSAGE: ClassRules(handle=True, listed="listed"),
         ANSWER: ClassRules(handle=True, uncopied=COPY_RAISES),
     },
     variants={

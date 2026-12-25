@@ -83,3 +83,7 @@ def typed_names(nodes: Iterable[ast.AST]) -> set[str]:
 
 def is_dunder(name: str) -> bool:
     return name.startswith("__") and name.endswith("__")
+
+
+def stores_among(nodes: list[ast.AST]) -> list[ast.Name | ast.Attribute]:
+    return [n for n in nodes if isinstance(n, ast.Name | ast.Attribute) and isinstance(n.ctx, ast.Store)]

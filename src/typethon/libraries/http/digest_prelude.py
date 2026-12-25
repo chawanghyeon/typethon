@@ -277,7 +277,9 @@ def ttw__requests_again(r: RequestsResponse, given: str) -> RequestsResponse:
     if not ttw__native_net_answer(r.asked, given):
         raise NotImplementedError("typethon sends a request again only while `auth` handles its answer")
     ttw__native_net_run(r.asked)
-    return ttw__requests_answer(r.asked, r.url, r.waits)
+    made = ttw__requests_answer(r.asked, r.url, r.waits)
+    $repeated
+    return made
 
 
 def ttw__requests_prepared(ask: RequestsAsk, url: str) -> RequestsPrepared:
@@ -303,9 +305,12 @@ def ttw__requests_authorized(client: int, ask: RequestsAsk, auth: RequestsAuthBa
         ttw__native_net_signed(request, headers)
         ttw__native_net_run(request)
         answer = auth.ttw__answered(ttw__requests_answer(request, ask.url, ask.waits))
+        $none_passed
         while ask.follow and ttw__native_net_hop(request):
+            $passed
             ttw__native_net_run(request)
             answer = auth.ttw__answered(ttw__requests_answer(request, ask.url, ask.waits))
+        $kept
         return answer
     finally:
         ttw__native_net_release(request)

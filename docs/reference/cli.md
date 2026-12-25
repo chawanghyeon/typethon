@@ -35,7 +35,7 @@ restarts the server when a `.py` file in the folder the program's imports start 
 and `run` make and run the same server executable, whose own command line takes `--host`, `--port`,
 `--no-access-log` and `--timeout-graceful-shutdown`, so `uvicorn.run(app, host=..., port=...)` under the `__main__`
 guard is accepted, and its `host`, `port`, `log_level` and `access_log` literals are the defaults of that command line; any other option of `uvicorn.run`,
-an import string and a `reload` are rejected, because they would be ignored. The server writes uvicorn's start-up and
+an import string and a `reload=True` are rejected, because they would be ignored, while `reload=False` and `workers=1` ask for what the server does anyway. The server writes uvicorn's start-up and
 shutdown lines to stderr, runs the app's `lifespan` or its `on_event` handlers before it accepts a connection and
 after it is told to stop with SIGINT or SIGTERM, and exits with uvicorn's code 3 when
 start-up raises or when it cannot bind its address, with the message

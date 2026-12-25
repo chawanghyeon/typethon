@@ -151,6 +151,8 @@ async def add_tag(tag: str, request: Request) -> list[str]:
 - A `StreamingResponse` is sent piece by piece when the route itself returns it.
 - `BackgroundTasks` is a route parameter. `background=` is written where the response is returned.
 - `uvicorn.run(app, ...)` in the guard takes `host`, `port`, `log_level` and `access_log` as literals and no other option.
+  `reload=False` and `workers=1` change nothing and may stay. The app is the variable, never a text such as `"main:app"`. A
+  guard that parses arguments first is refused: the built server takes `--host` and `--port` itself.
 - Functions that use `TestClient` or `pytest` are left out of the server. Run them with CPython.
 - One process serves HTTP/1.1. Put a proxy in front for TLS.
 - Not supported: `Jinja2Templates`, `run_in_threadpool`, `route_class`, `app.openapi`, `app.routes`, subclasses of `Request`,

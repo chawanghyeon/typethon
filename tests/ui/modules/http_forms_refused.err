@@ -1,0 +1,36 @@
+error[unsupported-syntax]: `httpx.BasicAuth` and `httpx.DigestAuth` are one class here, which `isinstance` cannot tell apart
+ --> http_forms_refused.py:8:12
+  |
+8 |     return isinstance(login, httpx.BasicAuth)
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: keep which of the two it is in a variable of its own
+
+error[invalid-call]: only the handler that caught a `requests.RequestException` can test its class, and not a function it was passed on to
+  --> http_forms_refused.py:12:12
+   |
+12 |     return isinstance(error, requests.exceptions.SSLError)
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: annotate the value as `Exception`, which keeps the class that was raised
+
+error[unsupported-syntax]: `asyncio.open_connection` opens a connection without TLS here
+  --> http_forms_refused.py:16:76
+   |
+16 |     reader, writer = await asyncio.open_connection("example.org", 443, ssl=True)
+   |                                                                            ^^^^
+   = help: use `httpx.AsyncClient` for HTTPS, or `context.wrap_socket(...)` of `ssl` in a program without a loop
+
+error[unresolved-import]: `httpx` is a module, and a module is no value: only `httpx.NAME`, what it holds, can be used
+  --> http_forms_refused.py:22:14
+   |
+22 |     module = httpx
+   |              ^^^^^
+   = help: import the module at the top of the file and write its name where it is used, in place of the variable, parameter or function that gives the module
+
+error[unresolved-import]: `httpx.MockTransport` is not supported
+  --> http_forms_refused.py:24:11
+   |
+24 |     print(httpx.MockTransport(None))
+   |           ^^^^^^^^^^^^^^^^^^^
+   = help: take the parameter out: a client of typethon always opens its connections itself, and a test starts a server
+
+5 errors

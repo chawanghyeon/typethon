@@ -5,7 +5,7 @@ from typethon.middle.encoding_names import names_utf8
 from typethon.middle.version import PYTHON
 from typethon.syntax.astutil import anchor_of, placed, write_as
 from typethon.syntax.calls import keyword_values
-from typethon.syntax.expressions import is_constant, is_none, named
+from typethon.syntax.expressions import is_constant, is_none, named, string_literal
 from typethon.syntax.import_forms import imports_module, module_named
 from typethon.syntax.imports import imports_in, imports_whole
 from typethon.syntax.names import plain_names
@@ -23,8 +23,9 @@ from typethon.syntax.new_nodes import (
 from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import Transformer, walk
 
-MODULE = "pathlib"
+MODULE, OPENERS = "pathlib", "urllib.request"
 OPEN, WALK = "open", "walk"
+OPEN_OPTIONS = {"mode", "buffering", "encoding", "errors", "newline"}
 MADE, PURE = "Path", "PurePath"
 SAME = {"PosixPath": MADE, "PurePosixPath": PURE}
 ENCODING, ENCODED = "encoding", {"read_text": 0, "write_text": 1}
@@ -47,8 +48,9 @@ def leave_out_utf8(node: ast.Call, at: int) -> None:
 
 
 class OpenedPaths(Transformer):
-    def __init__(self, modules: set[str]) -> None:
+    def __init__(self, modules: set[str], openers: bool) -> None:
         self.modules = modules
+        self.openers = openers
 
     def visit_Call(self, node: ast.Call) -> ast.Call:
         self.generic_visit(node)
@@ -56,6 +58,9 @@ class OpenedPaths(Transformer):
         if isinstance(f, ast.Attribute) and f.attr in ENCODED:
             leave_out_utf8(node, ENCODED[f.attr])
         if not isinstance(f, ast.Attribute) or f.attr != OPEN or named(f.value, self.modules):
+            return node
+        requested = self.openers and bool(node.args) and string_literal(node.args[0]) is None
+        if requested or not OPEN_OPTIONS.issuperset(keyword_values(node)):
             return node
         made = called(OPEN, [f.value, *node.args], node)
         made.keywords = node.keywords
@@ -173,6 +178,6 @@ def lower_paths(tree: ast.Module, errors: Diagnostics) -> None:
     name_the_system(tree)
     modules = {i.local for i in imports_in(tree) if i.whole}
     if not defines_function(tree, OPEN):
-        OpenedPaths(modules).visit(tree)
+        OpenedPaths(modules, imports_module(tree, OPENERS)).visit(tree)
     if PYTHON >= 312 and not defines_function(tree, WALK):
         walk_paths(tree, modules, errors)

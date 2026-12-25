@@ -70,9 +70,9 @@ from typethon.middle.library import Libraries
 from typethon.middle.types import JSONV, Type
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import method_call, sole_argument
-from typethon.syntax.expressions import int_literal, is_none, owner_read
+from typethon.syntax.expressions import int_literal, is_none, named, owner_read
 from typethon.syntax.new_nodes import loaded, recalled
-from typethon.syntax.statements import assigned_target, called_statement
+from typethon.syntax.statements import assigned_target, called_statement, is_docstring
 from typethon.syntax.walk import walk
 from typethon.validate.annotation_names import validate_annotation_order
 from typethon.validate.entry_guard import is_main_guard
@@ -145,6 +145,17 @@ APP_SETTINGS = (
     "form_limits",
 )
 SERVE_OPTIONS = ("host", "port", "log_level", "access_log")
+IDLE = {"reload": (False,), "workers": (None, 1)}
+NO_RELOAD = "a compiled server cannot load a changed file again, so `uvicorn.run` takes no `reload` here"
+RELOAD_ADVICE = help_only("take `reload` out, and run `typethon serve FILE --reload` while you write the program")
+APP_ADVICE = help_only(
+    "write the variable that holds the app, `uvicorn.run(app)`, and import it at the top of the file when another "
+    'file defines it; a text such as `"main:app"` names it only while CPython runs'
+)
+GUARD_ADVICE = help_only(
+    "take the host and port as `--host` and `--port` of the built server or `typethon serve`, do what must happen "
+    "before it answers in the `lifespan` of the app, and give other commands a program of their own"
+)
 QUIET_LEVELS = ("critical", "error", "warning")
 RESPONSE_CLASSES = (
     "Response",
@@ -613,29 +624,36 @@ class Scanner(Frontends):
         attach(router, Pending(d.node, template, methods, d.options, self.settings_of(d.options), d.at, d.websocket))
 
     def main_guard(self, node: ast.If) -> bool:
-        body = node.body
-        main = self.unit.defined(call.func) if (call := called_statement(body[0])) is not None else None
+        body, call = node.body, called_statement(node.body[0])
+        if call is not None and len(body) == 1 and named(call.func, self.errors.gone):
+            return True
+        main = None if call is None else self.unit.defined(call.func)
         if main is not None and len(body) == 1:
             body = main.body
             self.dropped.add(main.name)
-        calls = [called_statement(s) for s in body]
-        for call in calls:
+        for statement in (s for s in body if not is_docstring(s) and not isinstance(s, ast.Pass)):
+            call = called_statement(statement)
             if call is None or self.unit.imports.qualified(call.func) != "uvicorn.run":
                 raise error_at(
-                    node,
+                    statement,
                     Code.INVALID_ENTRY_POINT,
                     "the guard of a web program only calls `uvicorn.run(app)`, as nothing else runs when it is served",
-                    help_only("move the rest into the `lifespan` of the app"),
+                    GUARD_ADVICE,
                 )
             self.serve_options(call)
         return True
 
     def serve_options(self, call: ast.Call) -> None:
-        options = keywords(call)
+        given = keywords(call)
+        options = {k: v for k, v in given.items() if not (isinstance(v, ast.Constant) and v.value in IDLE.get(k, ()))}
+        if "reload" in options:
+            raise error_at(options["reload"], Code.UNSUPPORTED_SYNTAX, NO_RELOAD, RELOAD_ADVICE)
         reject_unknown(options, SERVE_OPTIONS, "`uvicorn.run(...)`")
         first = sole_argument(call, alone=False)
         if not isinstance(first, ast.Name) or first.id not in self.apps:
-            raise error_at(call, Code.INVALID_ARGUMENTS, "`uvicorn.run` takes the `FastAPI` app of this program")
+            raise error_at(
+                call, Code.INVALID_ARGUMENTS, "`uvicorn.run` takes the `FastAPI` app of this program", APP_ADVICE
+            )
         self.serving = first.id
         kinds = {"host": str, "port": int, "log_level": str, "access_log": bool}
         for key, value in options.items():

@@ -24,6 +24,7 @@ from typethon.middle.natives import built
 from typethon.syntax.astutil import anchor_of, placed
 from typethon.syntax.expressions import dotted_name, is_none, named, string_literal
 from typethon.syntax.import_forms import defined_names, local_name
+from typethon.syntax.names import attributes_in
 from typethon.syntax.new_nodes import called
 from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import Transformer, walk
@@ -55,6 +56,7 @@ SHOWN = {
 SHARED = {COOKIE: "http.cookiejar.Cookie", SESSION_HEADERS: "Headers"}
 HIDDEN = ("HttpRaw", "HttpPrepared", "HttpPart", "RequestsAsk", STATE)
 ISINSTANCE_ARGUMENTS = 2
+BASIC, HISTORY = httpx_prelude.BASIC_AUTH, "history"
 HOOK = re.compile(r"(http|https|ftp|file|data|unknown|default|do|proxy)_(open|request|response|error.*)")
 HOOK_ADVICE = "override `redirect_request`, or catch the `HTTPError` that `open` raises"
 VERIFYING = (*httpx_prelude.NAMES.values(), *requests_prelude.NAMES.values())
@@ -63,12 +65,28 @@ REDIRECT, FOLLOWED = "redirect_request", "Request | None"
 MESSAGE = "email.message"
 BESIDE_MESSAGE = (MESSAGE, "email.utils")
 ADVICE = {
+    **dict.fromkeys(
+        (
+            "httpx.BaseTransport",
+            "httpx.AsyncBaseTransport",
+            "httpx.MockTransport",
+            "httpx.HTTPTransport",
+            "httpx.AsyncHTTPTransport",
+        ),
+        "take the parameter out: a client of typethon always opens its connections itself, and a test starts a server",
+    ),
     "httpx.Auth": "pass the headers that `auth_flow` sets as `headers=` of the request or the client, "
     "or `auth=` a pair or `httpx.DigestAuth(username, password)`",
     "urllib.request.getproxies": 'read the proxy of the environment as `os.environ.get("https_proxy")`; '
     "`getproxies` also reads the settings of the system, which typethon does not",
 }
-ALIAS_FIX = help_only("write `import httpx` and use `httpx.NAME`, or `from httpx import NAME`")
+KEPT_MODULE = "`{0}` is a module, and a module is no value: only `{0}.NAME`, what it holds, can be used"
+ALIAS_FIX = help_only(
+    "import the module at the top of the file and write its name where it is used, in place of the variable, "
+    "parameter or function that gives the module"
+)
+ONE_LOGIN = "`httpx.BasicAuth` and `httpx.DigestAuth` are one class here, which `isinstance` cannot tell apart"
+LOGIN_ADVICE = "keep which of the two it is in a variable of its own"
 
 
 @dataclass
@@ -193,7 +211,7 @@ class Rewriter(Transformer):
             return self.target(node, self.bindings.modules[owner], node.attr)
         whole = dotted_name(node)
         if whole is not None and whole in self.bindings.modules:
-            return self.refuse(node, f"`{whole}` is a module; name what it holds")
+            return self.refuse(node, KEPT_MODULE.format(whole))
         self.generic_visit(node)
         return node
 
@@ -238,7 +256,18 @@ class Rewriter(Transformer):
                 keyword.value = called(httpx_prelude.VERIFY, [keyword.value], keyword.value)
         return node
 
+    def names_login(self, e: ast.AST, logins: tuple[str, ...]) -> bool:
+        path = dotted_name(e) if isinstance(e, ast.Name | ast.Attribute) else None
+        owner, _, name = (path or "").rpartition(".")
+        module, held = (self.bindings.modules.get(owner), name) if owner else self.bindings.members.get(name, ("", ""))
+        return module == "httpx" and held in logins
+
     def visit_Call(self, node: ast.Call) -> ast.expr:
+        tested = [n for part in node.args[1:] for n in walk(part)] if named(node.func, ("isinstance",)) else []
+        if self.names_login(node.func, (BASIC,)):
+            node.keywords.append(placed(ast.keyword("basic", placed(ast.Constant(True), node)), node))
+        elif any(self.names_login(n, (BASIC, "DigestAuth")) for n in tested):
+            self.errors.unsupported(node, ONE_LOGIN, LOGIN_ADVICE)
         self.generic_visit(node)
         if named(node.func, (urllib_prelude.BUILD,)):
             return self.gathered(node)
@@ -261,7 +290,7 @@ class Rewriter(Transformer):
             module, name = self.bindings.members[node.id]
             return self.target(node, module, name)
         if node.id in self.bindings.modules and isinstance(node.ctx, ast.Load):
-            return self.refuse(node, f"`{node.id}` is a module; name what it holds, `{node.id}.NAME`")
+            return self.refuse(node, KEPT_MODULE.format(node.id))
         return node
 
 
@@ -277,7 +306,7 @@ def prelude(families: set[str], used: set[str]) -> str:
     asynchronous = bool(used & set(httpx_prelude.ASYNC_NAMES))
     sources = {
         "httpx": httpx_prelude.source(asynchronous, httpx_prelude.VERIFY in used),
-        "requests": requests_prelude.requests_source(),
+        "requests": requests_prelude.requests_source(HISTORY in used),
         "urllib": urllib_prelude.urllib_source(used),
     }
     shared = [COOKIE_CLASS, SESSION_HEADERS_CLASS, ASYNC_CORE if asynchronous else "", decoding(), DIGEST_SOURCE]
@@ -331,6 +360,7 @@ def collect_http(tree: ast.Module, errors: Diagnostics, executable: bool) -> boo
         name_headers(tree)
     without_imports(tree, bindings)
     uploads.read_uploads(tree)
+    bindings.used |= {HISTORY} & attributes_in(tree)
     Rewriter(tree, bindings, errors).visit(tree)
     errors.settle(tree)
     at = after_imports(tree.body)

@@ -12,11 +12,12 @@ error[unsupported-syntax]: `asyncio.start_server` runs its handler as a task for
    |                                         ^^^^^^^^^^^^^^
    = help: pass an `async def` function, a lambda that calls one, or a method of a module value, `x.serve`
 
-error[invalid-arguments]: `asyncio.open_connection` has no parameter `ssl` to give here
+error[unsupported-syntax]: `asyncio.open_connection` opens a connection without TLS here
   --> async_streams_refused.py:18:73
    |
 18 |     reader, writer = await asyncio.open_connection("127.0.0.1", 80, ssl=True)
    |                                                                         ^^^^
+   = help: use `httpx.AsyncClient` for HTTPS, or `context.wrap_socket(...)` of `ssl` in a program without a loop
 
 error[unsupported-syntax]: `connect_read_pipe` takes a lambda that gives the `StreamReaderProtocol` of a reader, and `sys.stdin`
   --> async_streams_refused.py:21:11

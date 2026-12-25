@@ -2,6 +2,7 @@ import ast
 from collections.abc import Iterator
 from itertools import pairwise
 
+from typethon.diagnostics.errors import help_only
 from typethon.libraries.auth.hashing import DIGEST
 from typethon.libraries.fastapi.answers import EMITTERS
 from typethon.libraries.fastapi.calls import check_of, encode
@@ -36,8 +37,14 @@ from typethon.middle.library import (
 from typethon.middle.natives import PREFIX
 from typethon.middle.program import Program
 from typethon.middle.types import COPY_RAISES, ClassRules
+from typethon.syntax.imports import imports_in
 
-NAME = "fastapi"
+NAME, SERVED_BY = "fastapi", "uvicorn"
+NO_APP = "`uvicorn` serves only an app of this program, and no file of it that runs has `app = FastAPI(...)`"
+APP_IMPORT = help_only(
+    "import the app where the program starts, as `from package.app import app`, and write `uvicorn.run(app)` in the "
+    'guard; a text such as `"package.app:app"` does not bring that file into the program'
+)
 HTTP = ("server/url.h", "server/http_request.h", "server/proxy.h", "server/http.h", "server/stream.h")
 SERVER = (*HTTP, "server/form.h", WEB, WEBSOCKET, WEB_STREAM, EVENTS, "server/web_main.h")
 NEEDS = {"server/http.h": SOCKETS, "server/form.h": TREE, WEBSOCKET: DIGEST, SEND: DIGEST}
@@ -62,8 +69,13 @@ def is_app(tree: ast.Module) -> bool:
 
 
 def without_tests(tree: ast.Module, expansion: Expansion) -> None:
+    errors = expansion.errors
     if is_app(tree):
         drop_tests(tree)
+    elif not errors.found:
+        for found in [i for i in imports_in(tree) if i.module == SERVED_BY][:1]:
+            errors.unresolved(found.statement, NO_APP, APP_IMPORT)
+            errors.settle(tree)
 
 
 def parameter_markers(tree: ast.Module) -> LiteralCalls:

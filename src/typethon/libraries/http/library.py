@@ -66,7 +66,7 @@ LIBRARY = Library(
             Variant(f"{requests_prelude.SESSION}.keep_login", 0, "value", Picked.TYPE, LOGINS),
         ),
         f"{requests_prelude.RESPONSE}.iter_lines": (
-            Variant(f"{requests_prelude.RESPONSE}.iter_texts", 0, "decode_unicode"),
+            Variant(f"{requests_prelude.RESPONSE}.iter_texts", 1, "decode_unicode"),
         ),
         "$urlopen": (Variant("$urlopen_request", 0, "url", Picked.TYPE, (ASKED,)),),
         f"{OPENER}.open": (Variant(f"{OPENER}.open_request", 0, "fullurl", Picked.TYPE, (ASKED,)),),

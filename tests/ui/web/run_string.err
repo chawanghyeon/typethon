@@ -3,5 +3,6 @@ error[invalid-arguments]: `uvicorn.run` takes the `FastAPI` app of this program
    |
 13 |     uvicorn.run("web_run_string:app", port=8000)
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the variable that holds the app, `uvicorn.run(app)`, and import it at the top of the file when another file defines it; a text such as `"main:app"` names it only while CPython runs
 
 1 error

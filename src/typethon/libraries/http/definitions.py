@@ -137,6 +137,10 @@ class HTTPMessage:
                 return value
         return None
 
+    def listed(self, name: str) -> str:
+        found = self.find(name)
+        return "" if found is None else found
+
     def get(self, name: str, failobj: str | None = None) -> str | None:
         found = self.find(name)
         return failobj if found is None else found

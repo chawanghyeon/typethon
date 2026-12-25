@@ -6,7 +6,7 @@ from typethon.libraries.asyncio.stream_prelude import PROTOCOL, READER, SERVER, 
 from typethon.middle.natives import built
 from typethon.syntax.arguments import positional_defaults
 from typethon.syntax.astutil import placed, source_text
-from typethon.syntax.expressions import dotted_name, string_literal, visited
+from typethon.syntax.expressions import dotted_name, is_false, is_none, string_literal, visited
 from typethon.syntax.import_forms import reads_member, reads_module
 from typethon.syntax.new_nodes import assigning, called, loaded, part_of
 
@@ -14,6 +14,9 @@ STREAM_CALLS = ("open_connection", "start_server")
 OPENED = {"host": None, "port": None, "limit": LIMIT}
 LISTENED = {**OPENED, "backlog": 100, "reuse_address": True, "reuse_port": False}
 HANDLER, LABEL = "client_connected_cb", "asyncio.start_server"
+SECURED = ("ssl", "server_hostname")
+PLAIN = "`asyncio.open_connection` opens a connection without TLS here"
+PLAIN_FIX = "use `httpx.AsyncClient` for HTTPS, or `context.wrap_socket(...)` of `ssl` in a program without a loop"
 EXTRA = ("peername", "sockname")
 HANDLED = "`asyncio.start_server` runs its handler as a task for each connection, which cannot borrow what `{}` reads"
 HANDLED_FIX = help_only(
@@ -54,6 +57,12 @@ class StreamForms(LoopForms):
 
     def asyncio_open_connection(self, node: ast.Call, f: ast.Attribute) -> ast.expr:
         self.used.add(READER)
+        secured = [k for k in node.keywords if k.arg in SECURED]
+        chosen = next((k.value for k in secured if not is_none(k.value) and not is_false(k.value)), None)
+        if chosen is not None:
+            self.errors.unsupported(chosen, PLAIN, PLAIN_FIX)
+            return node
+        node.keywords = [k for k in node.keywords if k not in secured]
         given = self.given(node, OPENED, f"asyncio.{f.attr}", ("host", "port"))
         return node if given is None else called("$asyncio_open", [given[name] for name in OPENED], node)
 

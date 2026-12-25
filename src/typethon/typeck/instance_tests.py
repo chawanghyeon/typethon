@@ -80,6 +80,8 @@ NOT_JSON = tuple(
     for name, made in vars(builtins).items()
     if isinstance(made, type) and not issubclass(made, (*JSON_CLASSES, BaseException)) and made is not object
 )
+HANDLED = "only the handler that caught a `{}` can test its class, and not a function it was passed on to"
+AS_EXCEPTION = help_only("annotate the value as `Exception`, which keeps the class that was raised")
 NO_TEST = help_only("annotate the value with a union or a class that has subclasses, or remove the test")
 
 
@@ -259,6 +261,8 @@ def exception_instance(cx: FnCtxt, e: ast.Call, tested: ast.Name) -> Type:
     if exception_test(cx, e, tested):
         return BOOL
     t = cx.types[e.args[0]]
+    if isinstance(t, DynT) and t.name in cx.module.thrown.bases:
+        raise error_at(e, Code.INVALID_CALL, HANDLED.format(show(t)), AS_EXCEPTION)
     if not isinstance(t, ClassT) or t.name not in cx.module.thrown.bases:
         raise one_class(e)
     held = tested.id in ancestors(t.name, cx.exceptions)

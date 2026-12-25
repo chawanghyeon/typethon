@@ -109,6 +109,7 @@ class RequestsResponse:
         self.given: str | None = None
         self.asked: int = 0
         self.waits: tuple[float, float] = (-1.0, -1.0)
+        $history
 
     @property
     def encoding(self) -> str | None:
@@ -138,6 +139,18 @@ class RequestsResponse:
     def is_redirect(self) -> bool:
         return self.status_code in (301, 302, 303, 307, 308) and "location" in self.headers
 
+    @property
+    def is_permanent_redirect(self) -> bool:
+        return self.status_code in (301, 308) and "location" in self.headers
+
+    @property
+    def links(self) -> dict[str, dict[str, str]]:
+        found: dict[str, dict[str, str]] = {}
+        for link in ttw__requests_links(self.headers.get("link") or ""):
+            key = link.get("rel", "") or link["url"]
+            found[key] = dict(link)
+        return found
+
     def json(self) -> Any:
         try:
             return ttw__json_loads(self.text)
@@ -151,14 +164,32 @@ class RequestsResponse:
             yield self.content[start : start + size]
             start += size
 
-    def iter_lines(self) -> Iterator[bytes]:
-        for line in self.content.splitlines():
-            yield line
+    def iter_lines(self, chunk_size: int = 512) -> Iterator[bytes]:
+        pending = b""
+        for chunk in self.iter_content(chunk_size):
+            data = pending + chunk
+            lines = data.splitlines()
+            pending = b""
+            if len(lines[-1]) > 0 and lines[-1][-1] == data[-1]:
+                pending = lines.pop()
+            for line in lines:
+                yield line
+        if pending != b"":
+            yield pending
 
-    def iter_texts(self, decode_unicode: bool) -> Iterator[str]:
-        if not decode_unicode or self.encoding is None:
+    def iter_texts(self, chunk_size: int = 512, decode_unicode: bool = False) -> Iterator[str]:
+        encoding = self.encoding
+        if not decode_unicode or encoding is None:
             raise TypeError("`iter_lines` gives bytes here in CPython: leave out `decode_unicode` and decode each line")
-        for line in self.text.splitlines():
+        size = len(self.content) if chunk_size <= 0 else chunk_size
+        start, end = 0, size
+        while end < len(self.content):
+            if self.content[end - 1 : end + 1] == b"\r\n":
+                for line in ttw__http_text(self.content[start:end], encoding).splitlines():
+                    yield line
+                start = end
+            end += size
+        for line in ttw__http_text(self.content[start:], encoding).splitlines():
             yield line
 
     def close(self) -> None:
@@ -184,6 +215,39 @@ class RequestsResponse:
 """
 
 SUPPORT = r"""
+def ttw__requests_linked(text: str) -> list[str]:
+    parts: list[str] = []
+    start = 0
+    at = text.find(",")
+    while at >= 0:
+        end = at + 1
+        while text[end : end + 1] == " ":
+            end += 1
+        if text[end : end + 1] == "<":
+            parts.append(text[start:at])
+            start = end + 1
+        at = text.find(",", end)
+    parts.append(text[start:])
+    return parts
+
+
+def ttw__requests_links(given: str) -> list[dict[str, str]]:
+    links: list[dict[str, str]] = []
+    text = given.strip(" '\"")
+    if text == "":
+        return links
+    for part in ttw__requests_linked(text):
+        url, _, params = part.partition(";")
+        link = {"url": url.strip("<> '\"")}
+        for param in params.split(";"):
+            pieces = param.split("=")
+            if len(pieces) != 2:
+                break
+            link[pieces[0].strip(" '\"")] = pieces[1].strip(" '\"")
+        links.append(link)
+    return links
+
+
 def ttw__requests_header(kind: str, part: str) -> None:
     reserved = kind == "name" and (part == "" or ":" in part)
     if reserved or ttw__http_breaks(part) or part.lstrip() != part:
@@ -456,10 +520,7 @@ class RequestsSession:
     def handed(self, ask: RequestsAsk) -> RequestsResponse:
         most = self.max_redirects
         if self.handle not in REQUESTS_AUTHS:
-            raw = ttw__http_send(
-                self.handle, ask.method, ask.target, ask.headers, ask.jar, ask.content, ask.waits, ask.follow, most
-            )
-            return ttw__requests_response(raw, ask.url, ask.waits)
+            return $sent(self.handle, ask, most)
         auth = REQUESTS_AUTHS.pop(self.handle)
         try:
             return ttw__requests_authorized(self.handle, ask, auth, most)
@@ -488,6 +549,37 @@ def ttw__requests_$verb$suffix($taken) -> RequestsResponse:
     finally:
         session.close()
 """
+SENT = r"""
+def ttw__requests_sent(client: int, ask: RequestsAsk, most: int) -> RequestsResponse:
+    raw = ttw__http_send(client, ask.method, ask.target, ask.headers, ask.jar, ask.content, ask.waits, ask.follow, most)
+    return ttw__requests_response(raw, ask.url, ask.waits)
+"""
+FOLLOWED = r"""
+def ttw__requests_followed(client: int, ask: RequestsAsk, most: int) -> RequestsResponse:
+    request = ttw__native_net_start(
+        client, ask.method, ask.target, ask.headers, ask.jar, ask.content, ask.waits[1], False, most
+    )
+    try:
+        ttw__native_net_connect_within(request, ask.waits[0])
+        ttw__native_net_run(request)
+        answer = ttw__requests_answer(request, ask.url, ask.waits)
+        passed: list[RequestsResponse] = []
+        while ask.follow and ttw__native_net_hop(request):
+            passed.append(answer)
+            ttw__native_net_run(request)
+            answer = ttw__requests_answer(request, ask.url, ask.waits)
+        answer.history = passed
+        return answer
+    finally:
+        ttw__native_net_release(request)
+"""
+HISTORY = {
+    "history": "self.history: list[RequestsResponse] = []",
+    "none_passed": "passed: list[RequestsResponse] = []",
+    "passed": "passed.append(answer)",
+    "kept": "if len(passed) > 0: answer.history = passed",
+    "repeated": "made.history = [r]",
+}
 OPENED = r"""
 def ttw__requests_session() -> RequestsSession:
     return RequestsSession()
@@ -523,17 +615,20 @@ def errors() -> str:
     return "".join([ERROR_BASE, *classes])
 
 
-def requests_source() -> str:
+def requests_source(history: bool) -> str:
+    kept = HISTORY if history else dict.fromkeys(HISTORY, "")
+    sent = "ttw__requests_followed" if history else "ttw__requests_sent"
     everything = ", ".join(f"{name}: {option}" for name, option in OPTIONS.items())
     return "\n".join(
         [
             render(HEADERS_CLASS, cls=HEADERS, open="", close=""),
             cookies_class(REQUESTS_COOKIES),
             errors(),
-            RESPONSE_CLASS,
+            render(RESPONSE_CLASS, **kept),
             SUPPORT,
-            REQUESTS_SOURCE,
-            render(SESSION_CLASS, everything=everything) + verb_sources(SESSION_VERB),
+            FOLLOWED if history else SENT,
+            render(REQUESTS_SOURCE, **kept),
+            render(SESSION_CLASS, everything=everything, sent=sent) + verb_sources(SESSION_VERB),
             verb_sources(FUNCTION_VERB) + OPENED,
         ]
     )

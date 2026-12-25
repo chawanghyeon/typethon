@@ -165,6 +165,7 @@ class ClassRules:
     number: NumberMethods | None = None
     key: str = ""
     reads_as: str = ""
+    listed: str = ""
 
 
 @dataclass(frozen=True)

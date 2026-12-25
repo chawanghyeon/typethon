@@ -1,0 +1,15 @@
+error[invalid-argument-type]: `kwargs` holds `Any` values, and `files` of `request` takes list[Part] | None, which no `Any` becomes
+  --> keywords_popped.py:33:103
+   |
+33 |         return self.session.request(method, prefix + url, params=query, headers={"Accept": accept}, **kwargs)
+   |                                                                                                       ^^^^^^
+   = help: name the keywords its calls pass: `params`, `prefix` (unsafe fix)
+
+error[invalid-argument-type]: `kwargs` holds `Any` values, and `files` of `request` takes list[Part] | None, which no `Any` becomes
+  --> keywords_popped.py:47:51
+   |
+47 |         return self.session.request("GET", url, **kwargs)
+   |                                                   ^^^^^^
+   = help: name the keywords its calls pass: `timeout` (unsafe fix)
+
+2 errors

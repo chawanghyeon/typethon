@@ -20,6 +20,7 @@ from typethon.middle.types import (
     runtime_class,
 )
 from typethon.syntax.expressions import access_path, compares_identity, leaves
+from typethon.syntax.names import stores_among
 from typethon.syntax.statements import assigned_value
 from typethon.syntax.walk import Visitor, nodes_in
 from typethon.typeck.choices import Again
@@ -256,10 +257,6 @@ def kill_assigned(cx: FnCtxt, body: list[ast.stmt], lent: bool = False) -> None:
     given = [*(a for n in calls for a in n.args), *receivers, *values] if lent else []
     kill_paths(cx, changed, {path_key(cx, a) for a in given})
     narrow(cx, stable)
-
-
-def stores_among(nodes: list[ast.AST]) -> list[ast.Name | ast.Attribute]:
-    return [n for n in nodes if isinstance(n, ast.Name | ast.Attribute) and isinstance(n.ctx, ast.Store)]
 
 
 def stored_key(cx: FnCtxt, e: ast.Name | ast.Attribute) -> str | None:

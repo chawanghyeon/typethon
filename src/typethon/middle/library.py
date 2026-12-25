@@ -777,7 +777,8 @@ class Libraries:
     @cached_property
     def variant_names(self) -> Mapping[str, tuple[str, ...]]:
         found = {name: tuple(v.name for v in variants) for name, variants in self.variants.items()}
-        return {**found, **{name: (walker,) for name, walker in self.walked_by.items()}}
+        listed = {name: (f"{name}.{rules.listed}",) for name, rules in self.class_rules.items() if rules.listed}
+        return {**found, **{name: (walker,) for name, walker in self.walked_by.items()}, **listed}
 
     def variant_parts(self, parts: Collection[str]) -> set[str]:
         found = ((name.rpartition(QUALIFIER)[2], others) for name, others in self.variant_names.items())

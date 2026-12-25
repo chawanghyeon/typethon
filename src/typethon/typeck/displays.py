@@ -15,6 +15,7 @@ from typethon.middle.types import (
     INT,
     JSONV,
     STR,
+    ClassT,
     DictT,
     FrozenSetT,
     Kind,
@@ -174,7 +175,11 @@ def read_by_key(cx: FnCtxt, e: ast.DictComp) -> None:
     e.generators[0].target = store_name(key, e.key)
     e.generators[0].iter = called_method(given, "keys", [], given)
     e.key = loaded(key, e.key)
-    e.value = placed(ast.Subscript(cx.bindings.copied(given), loaded(key, e.key), ast.Load()), e.value)
+    table, listed = cx.bindings.copied(given), t.rules.listed if isinstance(t, ClassT) else ""
+    if listed:
+        e.value = called_method(table, listed, [loaded(key, e.key)], e.value)
+    else:
+        e.value = placed(ast.Subscript(table, loaded(key, e.key), ast.Load()), e.value)
 
 
 def turned_to_dict(cx: FnCtxt, e: ast.DictComp) -> bool:

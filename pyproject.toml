@@ -1347,8 +1347,9 @@ containers = ["typethon.syntax"]
 layers = [
     "method_names",
     "typed_before",
-    "unconditional",
     "handed_keywords",
+    "keyword_reads",
+    "unconditional",
     "scope_renames",
     "free_methods",
     "contracts",

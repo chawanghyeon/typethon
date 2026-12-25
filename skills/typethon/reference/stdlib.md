@@ -208,7 +208,7 @@ No `for row in cur`, `row_factory` or `sqlite3.Row`. Parameters with `None` come
   `await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)`. No `connect_write_pipe`.
 - A queue is annotated with its item type: `q: asyncio.Queue[int] = asyncio.Queue()`.
 - `httpx`, `requests` and `urllib.request` read an answer whole. Sessions keep `headers`, `cookies`, `params` and `auth`.
-  `auth=` takes a pair, `httpx.DigestAuth`, `HTTPDigestAuth` or a class that extends `requests.auth.AuthBase`. No `httpx.Auth`.
+  `auth=` takes a pair, `httpx.BasicAuth`, `httpx.DigestAuth`, `HTTPDigestAuth` or a class that extends `requests.auth.AuthBase`. No `httpx.Auth`.
   `files=` takes a dict or a list of pairs whose files are `bytes`, `open(path, "rb")` or `(name, content[, type])`. `proxies=`,
   `proxy=` and the `HTTP_PROXY` variables work over an `http://` proxy. No `requests.adapters` or `AsyncClient.stream`.
 - Turn certificate checks off with `verify=False`, or with `context=` of `urlopen`. Never drop the setting while porting. `verify="ca.pem"` is refused.

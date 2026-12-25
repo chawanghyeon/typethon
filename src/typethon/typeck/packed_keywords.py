@@ -55,10 +55,10 @@ def named_keywords(cx: FnCtxt, value: ast.expr, params: list[Param]) -> Fix | No
     found = packed_found(cx, arg) if arg is not None and named(value, (arg.arg,)) else None
     if found is None or arg is None:
         return None
-    names, known = found[1].names, {p.name: p for p in params}
+    names, known, defaults = found[1].names, {p.name: p for p in params}, found[1].written.defaults
     if not names:
         return packed_fix(*found, arg, "", f"take `**{arg.arg}` out: no call passes a keyword to it")
-    made = [declaration(known.get(name), name, always) for name, always in names.items()]
+    made = [defaults.get(name) or declaration(known.get(name), name, always) for name, always in names.items()]
     if None in made:
         return None
     declared = filter(None, made)

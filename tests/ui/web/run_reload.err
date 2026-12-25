@@ -1,0 +1,8 @@
+error[unsupported-syntax]: a compiled server cannot load a changed file again, so `uvicorn.run` takes no `reload` here
+  --> run_reload.py:13:40
+   |
+13 |     uvicorn.run(app, workers=1, reload=True)
+   |                                        ^^^^
+   = help: take `reload` out, and run `typethon serve FILE --reload` while you write the program
+
+1 error

@@ -72,6 +72,10 @@ def read() -> None:
             print(chunk)
     print([line for line in requests.get(URL + "/hello").iter_lines()])
     print([line.upper() for line in requests.get(URL + "/latin").iter_lines(decode_unicode=True)])
+    print([line for line in requests.get(URL + "/hello").iter_lines(chunk_size=2)])
+    moved = requests.get(URL + "/redirect")
+    for answer in [*moved.history, moved]:
+        print(answer.status_code, answer.is_redirect, answer.is_permanent_redirect, answer.links, len(answer.history))
     print(r.status_code == codes.ok, r.status_code == requests.codes.not_found, bool(r))
 
 
@@ -105,10 +109,21 @@ def failures() -> None:
         print(type(e).__name__, isinstance(e, ValueError), isinstance(e, OSError))
 
 
+def signed_in(login: httpx.BasicAuth | None) -> str:
+    return httpx.get(URL + "/auth/seen", auth=login).text.partition(" | ")[2]
+
+
 def others() -> None:
+    print(signed_in(httpx.BasicAuth("a", "b")), signed_in(None))
+    with requests.Session() as session:
+        print(session.headers.setdefault("Accept", "text/plain"), session.headers.setdefault("X-Kept", "1"))
+        session.headers.setdefault("X-Kept", "2")
+        print(session.headers["x-kept"])
     with urllib.request.urlopen(URL + "/json") as opened:
         print(opened.code, opened.headers.get_content_charset(), opened.headers.get_content_type(), opened.read())
         print(opened.getheader("Content-Type"), opened.getheader("nope", "-"))
+        given = dict(opened.headers)
+        print(given["Content-Type"], [name.upper() for name in given if name.startswith("Content")])
     try:
         urllib.request.urlopen(URL + "/missing")
     except urllib.error.HTTPError as e:

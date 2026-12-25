@@ -155,6 +155,11 @@ class HttpSessionHeaders:
         for name, value in headers.items():
             self[name] = value
 
+    def setdefault(self, key: str, default: str) -> str:
+        if key not in self:
+            self[key] = default
+        return self[key]
+
     def pop(self, key: str, default: str | None = None) -> str | None:
         found = self.get(key)
         if found is None:

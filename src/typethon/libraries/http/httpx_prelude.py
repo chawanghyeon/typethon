@@ -43,6 +43,7 @@ VERBS = {
 }
 SENDING = ("post", "put", "patch")
 FUNCTION = "$httpx_"
+BASIC_AUTH = "BasicAuth"
 VERIFY = "$httpx_verify"
 NAMES: dict[str, str] = {
     "AsyncClient": ASYNC_CLIENT,
@@ -51,7 +52,7 @@ NAMES: dict[str, str] = {
     "Headers": HEADERS,
     "Cookies": HTTPX_COOKIES,
     "Timeout": TIMEOUT,
-    "BasicAuth": FUNCTION + "basic_auth",
+    BASIC_AUTH: HTTPX_AUTH,
     "DigestAuth": HTTPX_AUTH,
     "request": FUNCTION + "request",
     "stream": FUNCTION + "stream",
@@ -340,10 +341,6 @@ def ttw__httpx_waits(given: int | float | HttpxTimeout | None, default: tuple[fl
         return ttw__http_limit(given.connect), ttw__http_limit(given.read)
     limit = float(given)
     return default if limit == -1.0 else (limit, limit)
-
-
-def ttw__httpx_basic_auth(username: str, password: str) -> tuple[str, str]:
-    return username, password
 
 
 def ttw__httpx_params(held: str, params: Any | None) -> Any | None:
