@@ -1,0 +1,8 @@
+error[missing-annotation]: field `self.item` needs a type annotation
+ --> generic_field_untyped.py:8:9
+  |
+8 |         self.item = item
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: T` (safe fix)
+
+1 error

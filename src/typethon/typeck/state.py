@@ -128,6 +128,7 @@ class FnCtxt:
     instances: dict[str, ClassInstance] = field(init=False)
     class_args: dict[str, dict[str, Type]] = field(init=False)
     bounds: dict[str, str] = field(default_factory=dict)
+    unsigned: list[tuple[str, Type, ast.AST]] | None = field(default_factory=list)
     depths: dict[str, int] = field(default_factory=dict)
     phases: list[Callable[["FnCtxt", ast.ClassDef], None]] = field(default_factory=list)
     phase_class: str | None = None

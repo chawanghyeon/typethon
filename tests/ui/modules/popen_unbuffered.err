@@ -1,0 +1,7 @@
+error[unsupported-syntax]: `stdin` is written in blocks; leave `bufsize` out, and call `flush()` where the program must read it
+ --> popen_unbuffered.py:5:90
+  |
+5 |     p = subprocess.Popen(["cat"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+  |                                                                                          ^
+
+1 error

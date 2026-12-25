@@ -522,6 +522,28 @@ Run time of `bench/run.py`, the median CPU time of runs in turn, and requests pe
 
 The best of three runs in turn stands for each route, and the differences are within 1 %.
 
+### Speed and missing features, from `11b41f2e` on
+
+**The language.** Each of these was refused at `11b41f2e` and now prints what CPython prints, with a program in `tests/run`:
+
+- a template that only the running program knows, `fmt % (a, b)` and `fmt.format(a, b)`, with CPython's exception for a wrong one
+- `Mapping`, `MutableMapping`, `Sequence`, `Set`, `Iterable` and `Iterator` as bases, which give the methods the class leaves out
+- `next(obj)` and `for` over a class with `__next__`, and `it = iter(xs)` kept in a local
+- `__iadd__`, `__ior__` and the other in-place operators, with `self: inout[Self]`
+- a `Protocol` as the type of a list item, a field or a result
+- a task kept in a field and awaited there, `asyncio.TaskGroup`, `ExceptionGroup` and `except*`
+- the value a generator returns, `x = yield from g()` and `stop.value`
+- `float("inf")` as a default, an alias of a whole JSON value that names itself, and an encoding name held in a variable
+
+**The library.** Added: `ast.literal_eval`, `atexit`, `binascii`, `bytearray`, `codecs`, `contextvars`, `difflib`, `dotenv`, `errno`, `html`,
+`html.parser`, `http`, `http.client`, `http.server`, `ipaddress`, `mimetypes`, `pprint`, `shlex`, `unicodedata`, `warnings`, `webbrowser` and
+`zipfile`. Filled in: `re` over `bytes`, `time` with `struct_time`, `copy.copy`, `tempfile.NamedTemporaryFile`, `logging` with handlers and
+formatters, `hashlib.blake2b`, `itertools.tee`, `islice` of an iterator, `decimal.localcontext`, `subprocess.Popen` and `requests`, `httpx` and
+`urllib.request` with files, sessions and proxies.
+
+**Errors.** `tests/compiler/test_names_in_errors.py` breaks calls in a third of the programs of `tests/run` and fails when an error shows a name
+that neither the program nor CPython has. An extension module gives Python its generators as iterators.
+
 ## 11. Questions for the user, answered
 
 | # | question | answer | done in |

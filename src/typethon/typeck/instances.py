@@ -15,7 +15,7 @@ from typethon.typeck.annotations import resolve
 from typethon.typeck.dispatch import protocol_problem
 from typethon.typeck.lineage import class_type, generic_in, made_instance
 from typethon.typeck.state import ClassInstance, FnCtxt
-from typethon.validate.class_shape import base_name
+from typethon.validate.class_shape import base_name, members
 from typethon.validate.dataclass_shape import class_options
 from typethon.validate.markers import PROTOCOL_BUILT, abstract_message
 
@@ -30,6 +30,19 @@ def contains(t: Type, part: Type) -> bool:
     return t == part or any(contains(c, part) for c in components(t))
 
 
+def within_bound(cx: FnCtxt, name: str, got: Type, at: ast.AST) -> None:
+    limit = cx.bounds.get(name)
+    if limit is not None and not descends(cx, got, limit):
+        raise error_at(at, Code.INVALID_ARGUMENT_TYPE, out_of_bound(cx, name, got, limit))
+
+
+def settle_bounds(cx: FnCtxt) -> None:
+    waiting, cx.unsigned = cx.unsigned or [], None
+    for name, got, at in waiting:
+        with cx.errors.within():
+            within_bound(cx, name, got, at)
+
+
 def bind_type_var(cx: FnCtxt, name: str, got: Type, bound: dict[str, Type], at: ast.AST) -> None:
     if got == NONE:
         raise error_at(
@@ -38,9 +51,10 @@ def bind_type_var(cx: FnCtxt, name: str, got: Type, bound: dict[str, Type], at: 
             f"`None` does not say what `{name}` is",
             help_only(f"annotate `{name} | None`"),
         )
-    limit = cx.bounds.get(name)
-    if limit is not None and not descends(cx, got, limit):
-        raise error_at(at, Code.INVALID_ARGUMENT_TYPE, out_of_bound(cx, name, got, limit))
+    if cx.unsigned is not None and cx.bounds.get(name) in cx.module.markers.protocols:
+        cx.unsigned.append((name, got, at))
+    else:
+        within_bound(cx, name, got, at)
     if name in bound and bound[name] != got:
         raise error_at(
             at,
@@ -84,9 +98,14 @@ def require_concrete(cx: FnCtxt, e: ast.Call) -> None:
         raise error_at(e, Code.INVALID_CALL, abstract_message(name, left), help_only(help_text))
 
 
+def has_members(cx: FnCtxt, t: Type, proto: str) -> bool:
+    found = cx.classes.get(t.name) if isinstance(t, ClassT | DynT) else None
+    return found is not None and set(members(cx.classes[proto].node)) <= set(members(found.node))
+
+
 def descends(cx: FnCtxt, t: Type, limit: str) -> bool:
     if limit in cx.module.markers.protocols:
-        return protocol_problem(cx, t, limit) is None
+        return has_members(cx, t, limit) if cx.unsigned is not None else protocol_problem(cx, t, limit) is None
     name = t.name if isinstance(t, ClassT | DynT) and not isinstance(t, ParamT) else None
     while name is not None and name != limit:
         name = cx.classes[name].base if name in cx.classes else None

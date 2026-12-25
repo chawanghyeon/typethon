@@ -5,9 +5,10 @@ enum { TT_FILE_NONE, TT_FILE_DISK, TT_FILE_STDIN, TT_FILE_STDOUT, TT_FILE_STDERR
 typedef struct {
     FILE *fp;
     char *data;
+    tt_text ahead;
     int64_t len, pos, errors, start, size, changed, changed_nanos;
     int kind;
-    bool readable, writable, closed, loaded, raw, binary, append, plain, iterating;
+    bool readable, writable, closed, loaded, raw, binary, append, plain, iterating, piped;
     int64_t codec;
     tt_str (*decode)(tt_bytes *s, int64_t codec, int64_t errors, int line);
     tt_bytes (*encode)(tt_str *s, int64_t codec, int64_t errors, int line);
@@ -36,6 +37,7 @@ static tt_file tt_std_stream(int64_t which) {
 static void tt_drop_file(tt_file *f) {
     if (f->kind == TT_FILE_DISK && f->fp) fclose(f->fp);
     tt_free(f->data);
+    tt_free(f->ahead.ptr);
     *f = (tt_file){0};
 }
 
@@ -346,8 +348,84 @@ static tt_bytes tt_stdin_bytes(bool whole, int64_t most, int line) {
     return r;
 }
 
-static bool tt_file_ready(tt_file *f, const char *binary_text, int line) {
-    return tt_file_reading(f, binary_text, line) && (f->kind == TT_FILE_STDIN || tt_file_load(f, line));
+static bool tt_pipe_more(tt_file *f, bool *ended, int line) {
+    char part[16384];
+    ssize_t got = -1;
+    while (got < 0) {
+        got = read(fileno(f->fp), part, sizeof part);
+        if (got < 0 && (tt_interrupted(line) || errno != EINTR)) {
+            if (!tt_unwinding) tt_raise_os(errno, NULL, line);
+            return false;
+        }
+    }
+    *ended = got == 0;
+    tt_text_put(&f->ahead, part, (size_t)got);
+    return true;
+}
+
+static int64_t tt_pipe_whole(const tt_file *f, bool ended) {
+    int64_t n = (int64_t)f->ahead.len, back = 1;
+    const char *at = f->ahead.ptr;
+    if (ended || f->binary || n == 0) return n;
+    if (f->decode) return 0;
+    if (at[n - 1] == '\r') return n - 1;
+    while (back < 4 && back < n && (at[n - back] & 0xC0) == 0x80) back++;
+    unsigned char lead = (unsigned char)at[n - back];
+    int64_t wants = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
+    return wants > back ? n - back : n;
+}
+
+static bool tt_pipe_release(tt_file *f, int64_t n, int line) {
+    char *raw = tt_alloc((size_t)tt_size(1, n, 1));
+    memcpy(raw, f->ahead.ptr, (size_t)n);
+    f->ahead.len -= (size_t)n;
+    memmove(f->ahead.ptr, f->ahead.ptr + n, f->ahead.len);
+    raw = tt_file_decoded(f, raw, &n, line);
+    if (!raw) return false;
+    if (!f->raw && !f->binary) n = tt_universal_newlines(raw, n);
+    int64_t left = f->len - f->pos;
+    char *data = tt_alloc((size_t)tt_size(left, n + 1, 1));
+    if (left) memcpy(data, f->data + f->pos, (size_t)left);
+    memcpy(data + left, raw, (size_t)n);
+    tt_free(raw);
+    tt_free(f->data);
+    f->data = data;
+    f->len = left + n;
+    f->pos = 0;
+    return true;
+}
+
+static bool tt_pipe_enough(tt_file *f, bool whole, int64_t most) {
+    int64_t left = f->len - f->pos;
+    if (left && !whole && memchr(f->data + f->pos, '\n', (size_t)left)) return true;
+    if (most < 0) return false;
+    if (f->binary || left < most) return left >= most;
+    int64_t chars = 0;
+    for (int64_t i = f->pos; i < f->len; i++) chars += (f->data[i] & 0xC0) != 0x80;
+    return chars >= most;
+}
+
+static bool tt_pipe_waits(const tt_file *f, bool whole, int64_t most) {
+    if (most >= 0 || f->ahead.len == 0) return false;
+    return whole || !(memchr(f->ahead.ptr, '\n', f->ahead.len) || memchr(f->ahead.ptr, '\r', f->ahead.len));
+}
+
+static bool tt_pipe_load(tt_file *f, bool whole, int64_t most, int line) {
+    bool ended = false;
+    while (!tt_pipe_enough(f, whole, most)) {
+        int64_t n = !ended && tt_pipe_waits(f, whole, most) ? 0 : tt_pipe_whole(f, ended);
+        if (n == 0 && ended) break;
+        if (n == 0 ? !tt_pipe_more(f, &ended, line) : !tt_pipe_release(f, n, line)) return false;
+    }
+    if (!f->data) f->data = tt_alloc(1);
+    return true;
+}
+
+static bool tt_file_ready(tt_file *f, bool whole, int64_t most, int line) {
+    if (!tt_file_reading(f, whole ? "read of closed file" : "readline of closed file", line)) return false;
+    if (f->kind == TT_FILE_STDIN) return true;
+    if (!f->loaded && !f->piped) f->piped = lseek(fileno(f->fp), 0, SEEK_CUR) < 0 && errno == ESPIPE;
+    return f->piped ? tt_pipe_load(f, whole, most, line) : tt_file_load(f, line);
 }
 
 static int64_t tt_file_span(tt_file *f, int64_t n, int64_t most) {
@@ -362,8 +440,8 @@ static int64_t tt_file_span(tt_file *f, int64_t n, int64_t most) {
 }
 
 static tt_str tt_file_take(tt_file *f, bool whole, int64_t most, int line) {
-    if (!tt_file_ready(f, whole ? "read of closed file" : "readline of closed file", line)) return tt_no_str();
     if (most < 0) most = -1;
+    if (!tt_file_ready(f, whole, most, line)) return tt_no_str();
     if (f->kind == TT_FILE_STDIN) return f->binary ? tt_stdin_bytes(whole, most, line) : tt_stdin_text(whole, most, line);
     char *at = f->data + f->pos, *end = whole ? NULL : memchr(at, '\n', (size_t)(f->len - f->pos));
     int64_t n = tt_file_span(f, end ? end - at + 1 : f->len - f->pos, most);
@@ -543,7 +621,9 @@ static void tt_file_close(tt_file *f, int line) {
     FILE *fp = f->kind == TT_FILE_DISK ? f->fp : NULL;
     f->fp = NULL;
     tt_free(f->data);
+    tt_free(f->ahead.ptr);
     f->data = NULL;
+    f->ahead = (tt_text){0};
     if (fp && fclose(fp) != 0) tt_raise_os(errno, NULL, line);
 }
 

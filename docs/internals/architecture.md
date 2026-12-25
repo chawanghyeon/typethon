@@ -76,7 +76,7 @@ Within a phase the libraries run from the last line of the registry to the first
 
 A Python module written in typethon is the file `definitions.py` of its folder, which the `sources` of the record name.
 It may import from another `definitions.py` under `libraries/`, whose definitions then stand in place of the import.
-`string`, `statistics`, `textwrap`, `shutil`, `calendar`, `fnmatch`, `glob`, `getpass`, `platform`, `zlib`, `stat` and `shlex`
+`string`, `statistics`, `textwrap`, `calendar`, `fnmatch`, `glob`, `getpass`, `platform`, `zlib`, `stat`, `shlex` and `webbrowser`
 need no more than that file, so their records stand in `libraries/registry.py`; the folders of the others are below.
 
 | module | stage | modeled on |
@@ -581,7 +581,7 @@ Pydantic models rewritten as classes (pydantic).
 
 | module | stage | modeled on |
 |---|---|---|
-| `libraries/subprocess/library.py` | what `subprocess` gives the compiler: the definition `run` and `check_output` with `text=True` call | CPython `Lib/subprocess.py` |
+| `libraries/subprocess/library.py` | what `subprocess` gives the compiler: the definition `run`, `check_output` and `Popen` with `text=True` call, and `stdin=`, `stdout=` and `stderr=` of an open file as its descriptor | CPython `Lib/subprocess.py` |
 
 ### `libraries/sys/`
 
@@ -715,6 +715,14 @@ Pydantic models rewritten as classes (pydantic).
 | `libraries/re/matcher.py` | the C text of a compiled pattern: its words as a table and the Unicode category tables its matcher reads | Rust `regex` as pydantic-core uses it |
 | `libraries/re/regex_compile.py` | a pattern parsed with CPython's own parser and compiled to the words `text/regex.h` runs: groups, back references, counted and lazy repeats, atomic groups, look-around, flags, and the template of a replacement; a pattern without back references, conditional groups, look-around or atomic parts also gets a second program whose `SEEN` words name what the rest of a match depends on (the loop counts, and whether an iteration is still empty), so the matcher tries each state at each position once; a `bytes` pattern is compiled with the ASCII classes | CPython `Lib/re/_compiler.py`, `_parser.py` |
 
+### `libraries/shutil/`
+
+`shutil`; its functions are typethon source in `libraries/shutil/definitions.py`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/shutil/library.py` | `shutil.copyfileobj(a, b)` as `b.write(a.read())` | CPython `Lib/shutil.py` |
+
 ### `libraries/signal/`
 
 `signal`.
@@ -723,6 +731,14 @@ Pydantic models rewritten as classes (pydantic).
 |---|---|---|
 | `libraries/signal/library.py` | what `signal` gives the compiler | |
 | `libraries/signal/forms.py` | `import signal`: each signal as its number, `raise_signal` and `signal.signal` with `SIG_IGN` or `SIG_DFL` as calls of `runtime/system/signals.h`, and a function as the handler refused | CPython `Lib/signal.py`, `Modules/signalmodule.c` |
+
+### `libraries/socket/`
+
+`socket`: only `gethostname`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/socket/library.py` | the sockets refused, with the streams of `asyncio` to write | CPython `Modules/socketmodule.c` |
 
 ### `libraries/sqlmodel/`
 

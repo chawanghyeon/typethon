@@ -98,7 +98,13 @@ static void tt_proc_free_list(char **list) {
     tt_free(list);
 }
 
+static int tt_proc_given[3] = {-1, -1, -1};
+
 static void tt_proc_redirect(const tt_proc_pipes *p, int64_t flags, int out_mode, int err_mode) {
+    int given[3];
+    for (int i = 0; i < 3; i++) given[i] = tt_proc_given[i] < 0 ? -1 : fcntl(tt_proc_given[i], F_DUPFD, 3);
+    for (int i = 0; i < 3; i++)
+        if (given[i] >= 0) dup2(given[i], i);
     if (p->in[0] >= 0) dup2(p->in[0], 0);
     if (flags & TT_PROC_NULL_IN) dup2(p->nul, 0);
     if (out_mode == TT_PROC_PIPE) dup2(p->out[1], 1);
@@ -167,20 +173,20 @@ static int tt_proc_millis(double deadline) {
     return left > 1e9 ? 1000000000 : (int)left + 1;
 }
 
-static void tt_proc_pump(tt_proc_pipes *p, tt_bytes *input, double deadline) {
+static int64_t tt_proc_pump(tt_proc_pipes *p, tt_bytes *input, double deadline) {
     tt_proc_reader readers[2] = {{&p->out[0], &tt_proc_out}, {&p->err[0], &tt_proc_err}};
     int64_t sent = 0;
     while (p->in[1] >= 0 || p->out[0] >= 0 || p->err[0] >= 0) {
         struct pollfd fds[3] = {{p->in[1], POLLOUT, 0}, {p->out[0], POLLIN, 0}, {p->err[0], POLLIN, 0}};
         int ready = poll(fds, 3, tt_proc_millis(deadline));
         if (ready == 0) tt_proc_state = 1;
-        if (ready == 0 || (ready < 0 && errno != EINTR)) return;
-        if (tt_interrupts) return;
+        if (ready == 0 || tt_interrupts || (ready < 0 && errno != EINTR)) return sent;
         if (ready < 0) continue;
         if (fds[0].revents) tt_proc_write_some(&p->in[1], input, &sent);
         for (int i = 0; i < 2; i++)
             if (fds[i + 1].revents) tt_proc_read_some(&readers[i]);
     }
+    return sent;
 }
 
 static int tt_proc_code(int status) { return WIFSIGNALED(status) ? -WTERMSIG(status) : WEXITSTATUS(status); }
@@ -216,17 +222,28 @@ static void tt_proc_nonblocking(tt_proc_pipes *p) {
         if (*ends[i] >= 0) fcntl(*ends[i], F_SETFL, fcntl(*ends[i], F_GETFL) | O_NONBLOCK);
 }
 
-static int64_t tt_proc_supervise(tt_proc_pipes *p, pid_t pid, tt_bytes *input, double timeout) {
+static void tt_proc_clear(void) {
+    tt_proc_out = (tt_text){0};
+    tt_proc_err = (tt_text){0};
+}
+
+static int64_t tt_proc_exchange(tt_proc_pipes *p, tt_bytes *input, double deadline) {
     void (*old)(int) = signal(SIGPIPE, SIG_IGN);
-    double deadline = timeout < 0 ? -1.0 : tt_proc_now() + timeout;
+    tt_proc_clear();
+    tt_proc_state = 0;
     tt_proc_nonblocking(p);
-    tt_proc_pump(p, input, deadline);
+    int64_t sent = tt_proc_pump(p, input, deadline);
+    signal(SIGPIPE, old);
+    return sent;
+}
+
+static int64_t tt_proc_supervise(tt_proc_pipes *p, pid_t pid, tt_bytes *input, double timeout) {
+    double deadline = timeout < 0 ? -1.0 : tt_proc_now() + timeout;
+    tt_proc_exchange(p, input, deadline);
     tt_proc_close(&p->in[1]);
     tt_proc_close(&p->out[0]);
     tt_proc_close(&p->err[0]);
-    int64_t code = tt_proc_wait(pid, deadline);
-    signal(SIGPIPE, old);
-    return code;
+    return tt_proc_wait(pid, deadline);
 }
 
 static void tt_proc_open_pipes(tt_proc_pipes *p, int64_t flags) {
@@ -276,6 +293,7 @@ static pid_t tt_proc_launch(tt_proc_pipes *p, const tt_proc_order *o, int line) 
             pid = -1;
         }
     }
+    for (int i = 0; i < 3; i++) tt_proc_given[i] = -1;
     tt_free(where);
     tt_proc_free_list(found);
     tt_proc_unsplit(&argv);
@@ -283,19 +301,22 @@ static pid_t tt_proc_launch(tt_proc_pipes *p, const tt_proc_order *o, int line) 
     return pid;
 }
 
+static pid_t tt_proc_begin(
+    tt_proc_pipes *p, tt_str *args, tt_str *env, tt_str *cwd, int64_t flags, int line) {
+    tt_proc_order order = {args, env, cwd, flags};
+    return tt_proc_launch(p, &order, line);
+}
+
 static int64_t tt_fs_proc_run(
     tt_str *args, tt_str *env, tt_str *cwd, tt_bytes *input, int64_t flags, double timeout, int line) {
     tt_proc_pipes p = {0};
-    tt_proc_order order = {args, env, cwd, flags};
-    tt_proc_out = (tt_text){0};
-    tt_proc_err = (tt_text){0};
-    tt_proc_state = 0;
-    pid_t pid = tt_proc_launch(&p, &order, line);
+    tt_proc_clear();
+    pid_t pid = tt_proc_begin(&p, args, env, cwd, flags, line);
     int64_t code = pid < 0 ? 0 : tt_proc_supervise(&p, pid, input, timeout);
     if (tt_interrupted(line)) {
         tt_free(tt_proc_out.ptr);
         tt_free(tt_proc_err.ptr);
-        tt_proc_out = tt_proc_err = (tt_text){0};
+        tt_proc_clear();
     }
     return code;
 }
@@ -321,4 +342,69 @@ static tt_bytes tt_fs_proc_out(int line) {
 static tt_bytes tt_fs_proc_err(int line) {
     (void)line;
     return tt_proc_take(&tt_proc_err);
+}
+
+static void tt_fs_proc_streams(int64_t in, int64_t out, int64_t err, int line) {
+    (void)line;
+    tt_proc_given[0] = (int)in;
+    tt_proc_given[1] = (int)out;
+    tt_proc_given[2] = (int)err;
+}
+
+static int tt_proc_ends[3];
+
+static int64_t tt_fs_proc_start(tt_str *args, tt_str *env, tt_str *cwd, int64_t flags, int line) {
+    tt_proc_pipes p = {0};
+    pid_t started = tt_proc_begin(&p, args, env, cwd, flags, line);
+    int ends[3] = {p.in[1], p.out[0], p.err[0]};
+    if (ends[0] >= 0) signal(SIGPIPE, SIG_IGN);
+    for (int i = 0; i < 3; i++) {
+        tt_proc_ends[i] = started < 0 ? -1 : ends[i];
+        if (tt_proc_ends[i] >= 0) fcntl(ends[i], F_SETFD, FD_CLOEXEC);
+    }
+    return started;
+}
+
+static int64_t tt_fs_proc_end(int64_t which, int line) {
+    (void)line;
+    return tt_proc_ends[which];
+}
+
+static int64_t tt_fs_proc_apart(int64_t fd, int line) {
+    int made = fcntl((int)fd, F_DUPFD_CLOEXEC, 3);
+    if (made < 0) tt_raise_os(errno, NULL, line);
+    return made;
+}
+
+static int64_t tt_fs_proc_talk(
+    int64_t in, int64_t out, int64_t err, tt_bytes *input, double timeout, int line) {
+    tt_proc_pipes p = {.in = {-1, (int)in}, .out = {(int)out, -1}, .err = {(int)err, -1}};
+    int64_t sent = tt_proc_exchange(&p, input, timeout < 0 ? -1.0 : tt_proc_now() + timeout);
+    for (int i = 0; i < 2; i++) {
+        int *end = i ? &p.err[0] : &p.out[0];
+        if (*end >= 0) fcntl(*end, F_SETFL, fcntl(*end, F_GETFL) & ~O_NONBLOCK);
+        tt_proc_close(end);
+    }
+    tt_interrupted(line);
+    return sent;
+}
+
+static int64_t tt_fs_proc_reap(int64_t pid, double timeout, int line) {
+    double deadline = tt_proc_now() + timeout;
+    int status = 0;
+    pid_t ended = 0;
+    tt_proc_state = 0;
+    while (ended == 0 && !tt_interrupted(line)) {
+        ended = waitpid((pid_t)pid, &status, timeout < 0 ? 0 : WNOHANG);
+        if (ended < 0 && errno == EINTR) ended = 0;
+        else if (ended == 0 && tt_proc_now() >= deadline) {
+            tt_proc_state = 1;
+            return 0;
+        } else if (ended == 0) nanosleep(&(struct timespec){0, 2000000}, NULL);
+    }
+    return ended > 0 ? tt_proc_code(status) : 0;
+}
+
+static void tt_fs_proc_signal(int64_t pid, int64_t number, int line) {
+    if (kill((pid_t)pid, (int)number) != 0 && errno != ESRCH) tt_raise_os(errno, NULL, line);
 }

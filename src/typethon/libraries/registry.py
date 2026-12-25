@@ -47,7 +47,9 @@ from typethon.libraries.pydantic.library import LIBRARY as PYDANTIC
 from typethon.libraries.pydantic_settings.library import LIBRARY as PYDANTIC_SETTINGS
 from typethon.libraries.random.library import LIBRARY as RANDOM
 from typethon.libraries.re.library import LIBRARY as RE
+from typethon.libraries.shutil.library import LIBRARY as SHUTIL
 from typethon.libraries.signal.library import LIBRARY as SIGNAL
+from typethon.libraries.socket.library import LIBRARY as SOCKET
 from typethon.libraries.sqlite3.library import SQLITE3
 from typethon.libraries.sqlmodel.library import LIBRARY as SQLMODEL
 from typethon.libraries.struct.library import LIBRARY as STRUCT
@@ -111,8 +113,10 @@ LIBRARIES = Libraries(
         CSV,
         PATHLIB,
         TEMPFILE,
-        *source_only("shutil", "calendar", "fnmatch", "glob", "getpass", "platform", "zlib", "stat"),
-        *source_only("shlex"),
+        SHUTIL,
+        *source_only("calendar", "fnmatch", "glob", "getpass", "platform", "zlib", "stat"),
+        *source_only("shlex", "webbrowser"),
+        SOCKET,
         HTML,
         HTML_PARSER,
         HTTP_NAMES,

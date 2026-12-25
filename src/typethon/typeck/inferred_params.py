@@ -228,7 +228,7 @@ def report_results(cx: FnCtxt) -> None:
 def untyped_fields(cx: FnCtxt) -> dict[Span, tuple[Class, str, Untyped]]:
     owners = [(cx.classes[c], untyped) for c, untyped in cx.lowered.untyped.items() if written_class(cx, c)]
     found = [(owner, name, first) for owner, untyped in owners for name, first in untyped.items()]
-    return {span_of(f.at): (c, n, f) for c, n, f in found if n in c.fields and not inside_library(f.at)}
+    return {span_of(f.at): (c, n, f) for c, n, f in reversed(found) if n in c.fields and not inside_library(f.at)}
 
 
 def report_fields(cx: FnCtxt) -> None:

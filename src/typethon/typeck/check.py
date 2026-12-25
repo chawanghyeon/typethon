@@ -49,6 +49,7 @@ from typethon.typeck.instances import (
     declare_class,
     emitted,
     link_base,
+    settle_bounds,
     subclass_copies,
 )
 from typethon.typeck.library_objects import delegates, walked_list
@@ -391,6 +392,7 @@ def collect_items(cx: FnCtxt) -> None:
         with cx.errors.within():
             signature(cx, node)
     each_class(cx, method_signatures)
+    settle_bounds(cx)
     if cx.module.guard and "main" not in cx.errors.gone:
         with cx.errors.within():
             check_main(cx)

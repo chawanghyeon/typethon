@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-from typing import Generic, TypeVar
+import time
+from typing import Generic, Self, TypeVar
 
-from typethon import own
+from typethon import inout, own
+from typethon.libraries.io.definitions import BinaryIO, BinaryIO__opened, TextIO, TextIO__opened
 
 T = TypeVar("T")
 PIPE = -1
@@ -108,9 +110,7 @@ def mode_of(fd: int | None) -> int:
         return 1
     if fd == DEVNULL:
         return 2
-    if fd == STDOUT:
-        return 3
-    raise ValueError("a stream is PIPE, DEVNULL, STDOUT or None")
+    return 3 if fd == STDOUT else 0
 
 
 def decoded(data: bytes) -> str:
@@ -178,6 +178,7 @@ def execute(
     pairs = settings(env)
     flags = flags_of(out_mode, err_mode, stdin, input_data is not None, env is not None, cwd is not None)
     limit = -1.0 if timeout is None else max(timeout, 0.0)
+    ttw__native_fs_proc_streams(given(stdin), given(stdout), given(stderr))
     code = ttw__native_fs_proc_run(
         packed(argv),
         packed(pairs),
@@ -193,6 +194,269 @@ def execute(
     if check and code != 0:
         raise CalledProcessError(code, raw.argv.copy(), decoded(raw.out), decoded(raw.err), shown)
     return raw
+
+
+def descriptor(stream: int | None) -> int | None:
+    return stream
+
+
+def descriptor__text(stream: TextIO | None) -> int | None:
+    return None if stream is None else stream.fileno()
+
+
+def descriptor__bytes(stream: BinaryIO | None) -> int | None:
+    return None if stream is None else stream.fileno()
+
+
+def given(stream: int | None) -> int:
+    return -1 if stream is None or stream < 0 else stream
+
+
+class Started:
+    def __init__(self, argv: own[list[str]], shown: str, pid: int) -> None:
+        self.argv: list[str] = argv
+        self.shown: str = shown
+        self.pid: int = pid
+
+
+def launched(
+    args: str | list[str],
+    stdin: int | None,
+    stdout: int | None,
+    stderr: int | None,
+    shell: bool,
+    cwd: str | None,
+    env: dict[str, str] | None,
+    start_new_session: bool,
+) -> Started:
+    argv = command(args, shell)
+    flags = flags_of(mode_of(stdout), mode_of(stderr), stdin, False, env is not None, cwd is not None)
+    pairs = settings(env)
+    ttw__native_fs_proc_streams(given(stdin), given(stdout), given(stderr))
+    session = 256 if start_new_session else 0
+    pid = ttw__native_fs_proc_start(packed(argv), packed(pairs), "" if cwd is None else cwd, flags + session)
+    return Started(argv, args if isinstance(args, str) else "", pid)
+
+
+class Stream(Protocol):
+    @property
+    def closed(self) -> bool: ...
+
+    def close(self: inout[Self]) -> None: ...
+
+    def flush(self: inout[Self]) -> None: ...
+
+    def fileno(self) -> int: ...
+
+
+S = TypeVar("S", bound=Stream)
+
+
+class Child(Generic[S]):
+    def __init__(
+        self, started: own[Started], stdin: own[S | None], stdout: own[S | None], stderr: own[S | None]
+    ) -> None:
+        self.pid: int = started.pid
+        self.argv: list[str] = started.argv
+        self.shown: str = started.shown
+        self.stdin: S | None = stdin
+        self.stdout: S | None = stdout
+        self.stderr: S | None = stderr
+        self.returncode: int | None = None
+        self.talking: bool = False
+        self.feed: int = -1
+        self.unsent: bytes = b""
+        self.read_out: bytes = b""
+        self.read_err: bytes = b""
+
+    @property
+    def args(self) -> str | list[str]:
+        if self.shown != "":
+            return self.shown
+        return self.argv.copy()
+
+    def __repr__(self) -> str:
+        shown = repr(self.shown) if self.shown != "" else repr(self.argv)
+        text = f"<Popen: returncode: {self.returncode} args: {shown}>"
+        return text if len(text) <= 80 else text[:76] + "...>"
+
+    def reaped(self: inout[Self], limit: float) -> bool:
+        if self.returncode is None:
+            code = ttw__native_fs_proc_reap(self.pid, limit)
+            if ttw__native_fs_proc_state() == 1:
+                return False
+            self.returncode = code
+        return True
+
+    def poll(self: inout[Self]) -> int | None:
+        self.reaped(0.0)
+        return self.returncode
+
+    def wait(self: inout[Self], timeout: float | None = None) -> int:
+        if not self.reaped(-1.0 if timeout is None else max(timeout, 0.0)) and timeout is not None:
+            raise TimeoutExpired(self.argv.copy(), timeout, "", "", self.shown)
+        code = self.returncode
+        return 0 if code is None else code
+
+    def send_signal(self: inout[Self], sig: int) -> None:
+        if self.poll() is None:
+            ttw__native_fs_proc_signal(self.pid, sig)
+
+    def terminate(self: inout[Self]) -> None:
+        self.send_signal(15)
+
+    def kill(self: inout[Self]) -> None:
+        self.send_signal(9)
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self: inout[Self], exc_type: object, exc: object, tb: object) -> None:
+        self.finish()
+
+    def finish(self: inout[Self]) -> None:
+        self.shut()
+        self.wait()
+
+    def shut(self: inout[Self]) -> None:
+        if self.stdout is not None:
+            self.stdout.close()
+        if self.stderr is not None:
+            self.stderr.close()
+        if self.stdin is not None:
+            self.stdin.close()
+
+    def feeding(self: inout[Self]) -> int:
+        if self.stdin is None or self.stdin.closed:
+            return -1
+        fd = -1
+        try:
+            self.stdin.flush()
+            fd = ttw__native_fs_proc_apart(self.stdin.fileno())
+            self.stdin.close()
+        except BrokenPipeError:
+            pass
+        return fd
+
+    def only_read(self, timeout: float | None) -> int:
+        if timeout is not None or self.talking or self.stdin is not None:
+            return 0
+        if self.stderr is None:
+            return 1
+        return 2 if self.stdout is None else 0
+
+    def talk(self: inout[Self], data: bytes | None, timeout: float | None) -> None:
+        if self.talking and data is not None and len(data) > 0:
+            raise ValueError("Cannot send input after starting communication")
+        if not self.talking:
+            self.unsent = b"" if data is None else data
+            self.feed = self.feeding()
+        self.talking = True
+        out = -1 if self.stdout is None or self.stdout.closed else ttw__native_fs_proc_apart(self.stdout.fileno())
+        err = -1 if self.stderr is None or self.stderr.closed else ttw__native_fs_proc_apart(self.stderr.fileno())
+        self.exchange(out, err, timeout)
+        self.shut()
+
+    def exchange(self: inout[Self], out: int, err: int, timeout: float | None) -> None:
+        start = time.monotonic()
+        sent = ttw__native_fs_proc_talk(
+            self.feed, out, err, self.unsent, -1.0 if timeout is None else max(timeout, 0.0)
+        )
+        late = ttw__native_fs_proc_state() == 1
+        self.read_out += ttw__native_fs_proc_out()
+        self.read_err += ttw__native_fs_proc_err()
+        self.feed = -1 if sent >= len(self.unsent) else self.feed
+        self.unsent = self.unsent[sent:]
+        if timeout is None:
+            self.wait()
+        elif late or not self.reaped(max(timeout - (time.monotonic() - start), 0.0)):
+            raise TimeoutExpired(self.argv.copy(), timeout, decoded(self.read_out), decoded(self.read_err), self.shown)
+
+
+def text_reader(which: int) -> TextIO | None:
+    fd = ttw__native_fs_proc_end(which)
+    return None if fd < 0 else TextIO__opened(open(fd, encoding="utf-8"))
+
+
+def text_writer() -> TextIO | None:
+    fd = ttw__native_fs_proc_end(0)
+    return None if fd < 0 else TextIO__opened(open(fd, "w", encoding="utf-8"))
+
+
+def byte_reader(which: int) -> BinaryIO | None:
+    fd = ttw__native_fs_proc_end(which)
+    return None if fd < 0 else BinaryIO__opened(open(fd, "rb"))
+
+
+def byte_writer() -> BinaryIO | None:
+    fd = ttw__native_fs_proc_end(0)
+    return None if fd < 0 else BinaryIO__opened(open(fd, "wb"))
+
+
+class Popen(Child[BinaryIO]):
+    def __init__(
+        self,
+        args: str | list[str],
+        bufsize: int = -1,
+        *,
+        stdin: int | None = None,
+        stdout: int | None = None,
+        stderr: int | None = None,
+        close_fds: bool = True,
+        shell: bool = False,
+        cwd: str | None = None,
+        env: dict[str, str] | None = None,
+        start_new_session: bool = False,
+    ) -> None:
+        started = launched(args, stdin, stdout, stderr, shell, cwd, env, start_new_session)
+        super().__init__(started, byte_writer(), byte_reader(1), byte_reader(2))
+
+    def communicate(self: inout[Self], input: bytes | None = None, timeout: float | None = None) -> tuple[bytes, bytes]:
+        only = self.only_read(timeout)
+        if only == 1 and self.stdout is not None:
+            whole = self.stdout.read()
+            self.finish()
+            return whole, b""
+        if only == 2 and self.stderr is not None:
+            whole = self.stderr.read()
+            self.finish()
+            return b"", whole
+        self.talk(input, timeout)
+        return self.read_out, self.read_err
+
+
+class PopenText(Child[TextIO]):
+    def __init__(
+        self,
+        args: str | list[str],
+        bufsize: int = -1,
+        *,
+        stdin: int | None = None,
+        stdout: int | None = None,
+        stderr: int | None = None,
+        close_fds: bool = True,
+        shell: bool = False,
+        cwd: str | None = None,
+        env: dict[str, str] | None = None,
+        universal_newlines: bool = True,
+        start_new_session: bool = False,
+        text: bool = True,
+    ) -> None:
+        started = launched(args, stdin, stdout, stderr, shell, cwd, env, start_new_session)
+        super().__init__(started, text_writer(), text_reader(1), text_reader(2))
+
+    def communicate(self: inout[Self], input: str | None = None, timeout: float | None = None) -> tuple[str, str]:
+        only = self.only_read(timeout)
+        if only == 1 and self.stdout is not None:
+            whole = self.stdout.read()
+            self.finish()
+            return whole, ""
+        if only == 2 and self.stderr is not None:
+            whole = self.stderr.read()
+            self.finish()
+            return "", whole
+        self.talk(None if input is None else input.encode("utf-8"), timeout)
+        return as_text(self.read_out), as_text(self.read_err)
 
 
 def run(
@@ -309,6 +573,7 @@ __all__ = [
     "STDOUT",
     "CalledProcessError",
     "CompletedProcess",
+    "Popen",
     "SubprocessError",
     "TimeoutExpired",
     "call",

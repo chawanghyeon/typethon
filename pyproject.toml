@@ -383,6 +383,26 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "typethon.libraries.shutil has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.shutil"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.socket has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.socket"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
 name = "typethon.libraries.mimetypes has no import cycle"
 type = "layers"
 exhaustive = true
@@ -768,6 +788,7 @@ layers = [
     "collections",
     "collections_abc",
     "configparser",
+    "webbrowser",
     "contextlib",
     "contextvars",
     "csv",
@@ -790,6 +811,7 @@ layers = [
     "gzip",
     "heapq",
     "http",
+    "subprocess",
     "io",
     "itertools",
     "json",
@@ -801,11 +823,12 @@ layers = [
     "filesystem",
     "random",
     "re",
+    "shutil",
     "signal",
+    "socket",
     "sqlmodel",
     "sqlite3",
     "struct",
-    "subprocess",
     "sys",
     "tempfile",
     "time",

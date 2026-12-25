@@ -166,7 +166,9 @@ No `for row in cur`, `row_factory` or `sqlite3.Row`. Parameters with `None` come
 - `logging`: write `logger = logging.getLogger(__name__)` at module level. In an extension module the name is a literal.
   Handlers are `StreamHandler`, `FileHandler`, `NullHandler` and `RotatingFileHandler`. No filters, `extra` or handler
   classes of your own: subclass `Formatter`.
-- `subprocess`: no `Popen`. `text=` is a literal. Output that is not captured is empty, not `None`.
+- `subprocess`: `text=` is a literal, and a field that holds a `Popen(..., text=True)` is typed `subprocess.Popen[str]`.
+  Output that is not captured is empty, not `None`. `Popen` takes no `preexec_fn`; call `p.stdin.flush()` where the
+  program must read what was written.
 - `signal.signal` takes `SIG_IGN` or `SIG_DFL`. For a handler use `asyncio.get_running_loop().add_signal_handler(...)`.
 - `warnings.warn` and its filters take a category written out and `stacklevel` 1 or 2. `atexit.register(f, x)` is a
   statement or a decorator. A `ContextVar` holds a number, a text or a tuple of them.

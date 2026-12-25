@@ -767,21 +767,22 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `random` | `seed(int)` gives CPython's numbers. Write `secrets` for `SystemRandom` |
 | `re` | see [below](#re) |
 | `shlex` | `split`, `join`, `quote` and the class `shlex`, which reads a `str`: write `shlex.shlex(f.read())` for a file. No `source`, `sourcehook`, `debug` or `next(lex)`. To read `lex.lineno` between tokens, call `lex.get_token()` in a `while` |
-| `shutil`, `tempfile` | `copytree` takes no `ignore`. `NamedTemporaryFile` and `TemporaryFile` take a mode written out, such as `"w+"`, and no `buffering` or `errors`. No `SpooledTemporaryFile` |
+| `shutil`, `tempfile` | `copytree` takes no `ignore`. `copyfileobj` reads the whole file at once. `NamedTemporaryFile` and `TemporaryFile` take a mode written out, such as `"w+"`, and no `buffering` or `errors`. No `SpooledTemporaryFile` |
 | `signal` | `signal.signal` takes `SIG_IGN` or `SIG_DFL`. For a function, write `loop.add_signal_handler(...)` |
-| `socket` | refused. Use `asyncio.open_connection` and `asyncio.start_server` |
+| `socket` | only `gethostname`. For a connection, use `asyncio.open_connection` and `asyncio.start_server` |
 | `sqlite3`, `sqlmodel` | see [sqlite3](#sqlite3) and [SQLModel](#sqlmodel) |
 | `stat` | the modes, `S_ISDIR` and the others, `S_IMODE`, `S_IFMT` and `filemode`. No flag of one system alone |
 | `statistics` | the data are `float`s, and the last digit can differ |
 | `string`, `textwrap` | `Template` takes a `dict[str, str]`. `wrap` and `fill` take `width`, the two indents and `break_long_words` |
 | `struct` | the format is a literal or a constant. No `e` or `p` |
-| `subprocess` | `text=True` is a literal, as it picks `str` or `bytes`. Output that was not captured is empty, not `None`. No `Popen` or `encoding=` |
+| `subprocess` | `text=True` is a literal, as it picks `str` or `bytes`. Output that was not captured is empty, not `None`. `Popen[str]` is a `Popen` made with `text=True`, and `Popen` or `Popen[bytes]` one without. `stdin=`, `stdout=` and `stderr=` take `PIPE`, `DEVNULL`, `STDOUT`, an open file or the stream of another `Popen`. No `preexec_fn`, and no `encoding=` but UTF-8 |
 | `time` | a `struct_time` has its fields and `t[0]`, but no slice: write `tuple(t)[:6]`. No `timezone`, `tzname`, `altzone` or `daylight`: read `time.localtime().tm_gmtoff` and `tm_zone`. `strptime` takes the directives of CPython 3.11 |
 | `tomllib` | a date is given as its text. `inf` and `nan` raise `TOMLDecodeError` |
 | `traceback` | refused. Write `f"{type(e).__name__}: {e}"`, or read `e.__cause__` |
 | `unicodedata` | the data of the Python that compiles the program. A default is a literal `None` or a value of the result's type, as `numeric(c, -1.0)`. An alias such as `LINE FEED` is found by `lookup` only when written as a literal. No `decomposition`, `ucd_3_2_0` or `UCD` |
 | `urllib.parse` | takes `str`, not `bytes`. A result is an object with fields, and it is not unpacked |
 | `warnings` | `warn`, `simplefilter`, `filterwarnings`, `resetwarnings` and `catch_warnings` in a `with`. The category and the patterns are written out, and `stacklevel` is 1 or 2. A record has `message`, `filename` and `lineno`; its `category` is read as `w.category.__name__` or in `issubclass(w.category, C)`. Refused in an extension module |
+| `webbrowser` | `open`, `open_new` and `open_new_tab` run the commands of `BROWSER`, then `open` or `xdg-open`. No `get` or `register` |
 | `zipfile` | `ZIP_STORED` and `ZIP_DEFLATED` only, without passwords or `Path`. Close an archive that is written, or open it in a `with`. One written into a buffer stands in `with ZipFile(buffer, "w") as z:`, which fills the buffer at its end. Add a member with `write` or `writestr`, not `open(name, "w")`. A `ZipInfo` given to `writestr` is handed over |
 
 ### argparse

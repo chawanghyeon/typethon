@@ -119,7 +119,6 @@ REJECTED = {
     "pickle": "it writes any object of the program and reads back whatever type the file holds; "
     "write `json` (`import json`) or a model's `model_dump_json`",
     "inspect": "a function's signature is fixed when compiling, and no typed signature describes what it reads",
-    "socket": "a socket call blocks the event loop; use `asyncio.open_connection` and `asyncio.start_server`",
     "sse_starlette": "write a route that yields, with `response_class=EventSourceResponse` of `fastapi.sse`",
     "traceback": "typethon keeps no stack frames, so there is no traceback to format or print; "
     'write `f"{type(e).__name__}: {e}"` or read `e.__cause__`',

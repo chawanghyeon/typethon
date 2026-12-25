@@ -116,7 +116,7 @@ def distinct_statements(statements: list[ast.stmt], seen: set[tuple[str | None, 
             seen |= {(module, a.name) for a in stmt.names}
             if not stmt.names:
                 continue
-        elif isinstance(stmt, ast.ClassDef):
+        elif isinstance(stmt, ast.ClassDef | ast.FunctionDef):
             if (None, stmt.name) in seen:
                 continue
             seen.add((None, stmt.name))

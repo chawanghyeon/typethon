@@ -67,6 +67,13 @@ ZLIB_CALLS: Signatures = {
 }
 PROCESS_CALLS: Signatures = {
     "fs_proc_run": ((STR, STR, STR, BYTES, INT, FLOAT), INT),
+    "fs_proc_streams": ((INT, INT, INT), NONE),
+    "fs_proc_start": ((STR, STR, STR, INT), INT),
+    "fs_proc_end": ((INT,), INT),
+    "fs_proc_apart": ((INT,), INT),
+    "fs_proc_talk": ((INT, INT, INT, BYTES, FLOAT), INT),
+    "fs_proc_reap": ((INT, FLOAT), INT),
+    "fs_proc_signal": ((INT, INT), NONE),
     "fs_proc_state": ((), INT),
     "fs_proc_out": ((), BYTES),
     "fs_proc_err": ((), BYTES),

@@ -375,6 +375,8 @@ def compare(cx: FnCtxt, e: ast.Compare) -> Type:
     if isinstance(op, ast.In | ast.NotIn):
         return membership(cx, e, isinstance(op, ast.NotIn))
     left, right = operand_pair(cx, e.left, e.comparators[0])
+    if right == JSONV and left != JSONV and isinstance(op, ast.Eq | ast.NotEq):
+        left = cx.enter.expr(cx, e.left, JSONV, Mode.READ)
     return ordering_type(cx, op, left, right, e)
 
 
