@@ -24,6 +24,7 @@ from typethon.libraries.pydantic.fields import (
     ModelDecl,
     Validator,
     after_validators,
+    checks_default,
     core_of,
     decimal_text,
     kind_of,
@@ -349,7 +350,7 @@ def is_checked(decl: ModelDecl, f: FieldDecl) -> bool:
 
 
 def keeps_default(decl: ModelDecl, f: FieldDecl) -> bool:
-    return f.filled is not None and not decl.config.validate_default and is_checked(decl, f)
+    return f.filled is not None and not checks_default(decl, f) and is_checked(decl, f)
 
 
 def needs_given(decl: ModelDecl) -> bool:
@@ -695,8 +696,9 @@ def method_functions(
     ]
     if "model_fields_set" in used and decl.tracked:
         texts.append(fields_set_text(decl))
-    if "model_copy" in used or updates:
+    if used & {"model_copy", "copy"}:
         decl.shares = tuple(f.name for f in decl.fields if shares(f, mutated))
+    if "model_copy" in used:
         texts.append("def model_copy(self, *, deep: bool = False) -> Self:\n    return copy.deepcopy(self)")
     for i, f in enumerate(decl.fields):
         if f.name in updates:

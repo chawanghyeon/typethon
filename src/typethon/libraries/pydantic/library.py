@@ -18,6 +18,7 @@ from typethon.libraries.pydantic.types import CONSTRUCTORS
 from typethon.libraries.pydantic.url_prelude import NATIVES as ADDRESSES
 from typethon.libraries.pydantic.url_prelude import lower_urls
 from typethon.libraries.pydantic.url_types import WEB_URL
+from typethon.libraries.pydantic.v1 import lower_v1
 from typethon.libraries.re.matcher import matcher, reads_unicode, words_table
 from typethon.libraries.re.regex_compile import Regex
 from typethon.middle.library import Derived, Emitted, Expansion, Header, Library, LiteralCalls, Phase, Stage, Support
@@ -54,6 +55,13 @@ def kinds_of(expansion: Expansion) -> ModelKinds:
 
 def unalias(tree: ast.Module, expansion: Expansion) -> None:
     unalias_pydantic(tree, expansion.errors, kinds_of(expansion).modules)
+
+
+def lower_older(tree: ast.Module, expansion: Expansion) -> None:
+    kinds = kinds_of(expansion)
+    if any(isinstance(node, ast.ImportFrom) and node.module in kinds.modules for node in tree.body):
+        lower_v1(tree, expansion.errors, kinds.roots)
+        expansion.errors.settle(tree)
 
 
 def refuse(tree: ast.Module, expansion: Expansion) -> None:
@@ -99,6 +107,7 @@ LIBRARY = Library(
     fills={FILL_FIELD: "the update of `{}`", FILL_GIVEN: f"`{FILL_GIVEN}{{}}`"},
     stages=(
         Stage(Phase.WRITTEN, unalias),
+        Stage(Phase.WRITTEN, lower_older),
         Stage(Phase.ENUMS, lambda tree, given: lower_urls(tree, given.errors)),
         Stage(Phase.TYPED_DICTS, refuse),
         Stage(Phase.TYPED_DICTS, take_emails),

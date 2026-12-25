@@ -18,7 +18,7 @@ from typethon.syntax.annotation_parts import (
 from typethon.syntax.astutil import placed, relocated, source_text, write_as
 from typethon.syntax.declarations import defines
 from typethon.syntax.expressions import is_none, named
-from typethon.syntax.imports import imports_by_name
+from typethon.syntax.imports import imports_by_name, imports_in
 from typethon.syntax.names import read_names
 from typethon.syntax.new_nodes import loaded, name_import, store_name
 from typethon.syntax.scopes import Shadowing, global_names
@@ -94,7 +94,8 @@ def names_classes(value: ast.expr, known: Container[str]) -> bool:
 
 def class_aliases(tree: ast.Module, given: set[str]) -> Aliases:
     times = Counter(name for stmt in tree.body for name in bound_by(stmt))
-    known = {name for name in given if name not in times}
+    imported = {i.local for i in imports_in(tree) if not i.whole and i.name == i.local}
+    known = {name for name in given if name not in times or (times[name] == 1 and name in imported)}
     once = {name for name, count in times.items() if count == 1} - global_names(walk(tree))
     functions = set[str]()
     found: Aliases = {}
@@ -260,10 +261,10 @@ def settle_recursive(tree: ast.Module, found: Aliases, errors: Diagnostics) -> A
 
 def expand_type_aliases(tree: ast.Module, errors: Diagnostics, libraries: Libraries) -> None:
     classes = {node.name for node in tree.body if isinstance(node, ast.ClassDef)}
-    found = written_aliases(tree, {*PRIMS, *libraries.types, *libraries.hidden, *classes}, errors)
+    found = written_aliases(tree, {*PRIMS, *libraries.types, *libraries.classes, *libraries.hidden, *classes}, errors)
     plain = {name: value for name, value in found.items() if name not in classes and not carries_metadata(value)}
     aliases = closed(settle_recursive(tree, plain, errors))
     for node in tree.body if aliases else []:
         with errors.within():
             write_aliases(node, AliasWriter(aliases))
-    write_classes(tree, class_aliases(tree, {*PRIMS, *libraries.exceptions}))
+    write_classes(tree, class_aliases(tree, {*PRIMS, *libraries.exceptions, *libraries.classes}))

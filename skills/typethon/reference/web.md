@@ -174,6 +174,11 @@ an import cycle that CPython refuses is refused, and two models of one name in t
 - A `field_validator` and a `model_validator` run `before` or `after`; a `before` one that takes `Any` gets the raw JSON
   value, so test it with `isinstance` and return `Any` or the type it makes. There is no `strict`, no `use_enum_values`
   and no `validate_assignment` together with a `model_validator`.
+- Code for pydantic 1 that pydantic 2 still runs compiles: `@validator`, `@root_validator(pre=True)`, `class Config:`,
+  `.dict()`, `.json()`, `.copy()`, `parse_obj`, `parse_raw`. Type the value of a `pre=True` validator as `Any`. In new code
+  write `field_validator`, `model_validator`, `model_config` and the `model_` methods.
+- A field with a default must not have the name of its type: before the class write `EntryDate = date`, then
+  `date: EntryDate | None = None`.
 - A `TypeAdapter` is made once at module level: `NUMBERS = TypeAdapter(list[int])`.
 - Settings come from `pydantic_settings`. A nested model is given as JSON in one variable.
 - Not supported: `pydantic.v1`, `Json`, `FilePath`, `Color`, `InstanceOf`, `SkipValidation`, `WrapValidator`. Write the plain

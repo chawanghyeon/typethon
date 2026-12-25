@@ -100,6 +100,10 @@ addopts = "--dist worksteal"
 [tool.ty.src]
 exclude = ["tests/ui", "tests/web", "tests/run/projects", "src/typethon/libraries/*/definitions.py", "src/typethon/libraries/*/*/definitions.py"]
 
+[[tool.ty.overrides]]
+include = ["tests/run/models/v1_*.py"]
+rules = { deprecated = "ignore" }
+
 [tool.importlinter]
 root_package = "typethon"
 
@@ -454,9 +458,11 @@ layers = [    "library",
     "crossing",
     "email_prelude",
     "imports",
+    "v1",
     "url_prelude",
     "rewrite",
     "support",
+    "v1_methods",
     "aliases",
     "annotated",
     "calls",
@@ -464,6 +470,7 @@ layers = [    "library",
     "computed",
     "generics",
     "info",
+    "scan",
     "specs",
     "type_adapters",
     "raw",
@@ -904,7 +911,9 @@ layers = [
     "flow",
     "collect",
     "subclasses",
+    "texts",
     "values",
+    "layout",
     "run",
 ]
 

@@ -99,6 +99,7 @@ class ModelField:
     enforced: Constraints | None = None
     file: bool = False
     written: ast.expr | None = None
+    validate_default: bool = False
 
     @property
     def checks(self) -> Constraints:
@@ -155,7 +156,6 @@ class Model:
     privates: list[ModelField] = field(default_factory=list)
     root: bool = False
     serializer: Serialization | None = None
-    validate_default: bool = False
     val_json_bytes: str = "utf8"
     ser_json_bytes: str = "utf8"
     str_min_length: int | None = None

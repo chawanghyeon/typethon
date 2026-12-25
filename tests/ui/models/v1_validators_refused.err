@@ -1,0 +1,36 @@
+error[unsupported-syntax]: `each_item=True` runs the validator on each item, and typethon runs it on the field
+  --> v1_validators_refused.py:17:6
+   |
+17 |     @validator("names", each_item=True)
+   |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: take the whole list and check its items in a loop
+
+error[unsupported-syntax]: `values` is no dict here
+  --> v1_validators_refused.py:28:24
+   |
+28 |         return v + len(values)
+   |                        ^^^^^^
+   = help: read one field at a time, as `values["name"]` or `"name" in values`
+
+error[invalid-class-definition]: pydantic 2 gives a `validator` no `field`, and raises `PydanticUserError` for it
+  --> v1_validators_refused.py:35:5
+   |
+35 |     def named(cls, v: int, field: Any) -> int:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write a `field_validator` with `info: ValidationInfo`, whose `info.field_name` is the field
+
+error[invalid-arguments]: pydantic 2 raises `PydanticUserError` for a `root_validator` without `skip_on_failure=True`
+  --> v1_validators_refused.py:42:6
+   |
+42 |     @root_validator
+   |      ^^^^^^^^^^^^^^
+   = help: write `skip_on_failure=True` (unsafe fix)
+
+error[unsupported-syntax]: an `after` `root_validator` works on the fields of the model, and `values` is no dict here
+  --> v1_validators_refused.py:52:21
+   |
+52 |         for name in values:
+   |                     ^^^^^^
+   = help: read and store one field at a time, as `values["name"]` or `values.get("name")`
+
+5 errors

@@ -9,7 +9,7 @@ from typethon.diagnostics.errors import Diagnostics, error_at, written_after
 from typethon.libraries.argparse.collect import CONSUMERS, Collected, Collector, Node
 from typethon.libraries.argparse.commands import Commands, Tested, words_in
 from typethon.libraries.argparse.flow import DROPPED, PARSES, Flow, own_place
-from typethon.libraries.argparse.source import Dest, Generated, Known, generate, given_name
+from typethon.libraries.argparse.source import Dest, Generated, Known, generate, given_name, present_name
 from typethon.libraries.argparse.subclasses import calls_base, class_read
 from typethon.libraries.argparse.values import FORMATTERS, Function, fail
 from typethon.middle.contracts import type_fix
@@ -134,7 +134,7 @@ class Consumers(Transformer):
         if owner is None or name not in self.generated.dispatch or default is None or not is_none(default):
             return None
         root = self.flow.root(owner, self.scope)
-        known = isinstance(e, ast.Call) or (root is not None and always_given(self.generated.dests[root][name]))
+        known = isinstance(e, ast.Call) or (root is not None and self.generated.dests[root][name].always_given())
         return name if root is not None and known else None
 
     def set_test(self, e: ast.expr, given: bool) -> ast.expr:
@@ -308,8 +308,8 @@ class Consumers(Transformer):
         if dest is None:
             return placed(ast.Constant(False), node) if default is None else self.expression(default)
         read = placed(ast.Attribute(owner, dest.name, ast.Load()), node)
-        always, mixed = always_given(dest), dest.mixed()
-        if default is not None and tree_text(default) == dest.segments[0].default:
+        always, mixed = dest.always_given(), dest.mixed()
+        if default is not None and not dest.absent() and tree_text(default) == dest.segments[0].default:
             return read
         if name in self.generated.dispatch or not (always or mixed):
             raise fail(node, f"whether `{name}` was given is known by the command only", f"read `args.{name}`")
@@ -378,14 +378,19 @@ class Consumers(Transformer):
         if root not in (None, DROPPED):
             dest = self.generated.dests[root].get(node.attr)
             self.of_one_command(node, node.attr, dest)
-            if dest is not None and dest.of_command is not None:
-                found = Known(dest.name, dest.of_command, True)
+            found = None if dest is None else self.anywhere(dest)
         self.generic_visit(node)
         if found is None:
             return node
-        node.attr = found.field
-        given = found.given and isinstance(node.ctx, ast.Load)
-        return called(given_name(found.ann), [node], node) if given else node
+        name, node.attr = node.attr, found.field
+        if not isinstance(node.ctx, ast.Load) or not (found.given or found.absent):
+            return node
+        return called(present_name(found.ann, name) if found.absent else given_name(found.ann), [node], node)
+
+    def anywhere(self, dest: Dest) -> Known | None:
+        if dest.absent():
+            return Known(dest.name, dest.plain, False, True)
+        return None if dest.of_command is None else Known(dest.name, dest.of_command, True)
 
     def known(self, owner: ast.expr, name: str) -> Known | None:
         if not isinstance(owner, ast.Name):
@@ -419,10 +424,6 @@ class Consumers(Transformer):
                 "pass the result of `parse_args()` to this function, or remove it when nothing calls it",
             )
         return loaded(names[self.wanted or 0] if names and self.wanted != DROPPED else UNKNOWN, node)
-
-
-def always_given(dest: Dest) -> bool:
-    return any(not segment.chain for segment in dest.segments)
 
 
 def attribute_read(e: ast.expr) -> tuple[ast.expr | None, str, ast.expr | None]:
@@ -490,7 +491,7 @@ def lower_argparse(tree: ast.Module, errors: Diagnostics) -> None:
     errors.settle(tree)
     without_argparse(tree)
     anchor = anchor_of(tree.body)
-    wanted = ["sys", *(["os"] if generated.uses_prog else [])]
+    wanted = ["sys", "shutil", "textwrap", *(["os"] if generated.uses_prog else [])]
     head: list[ast.stmt] = [module_import(m, anchor) for m in wanted if not imports_whole(tree, m)]
     head += [name_import(module, name, anchor) for module, name in NAMES if not imports_by_name(tree, name)]
     at = after_imports(tree.body)

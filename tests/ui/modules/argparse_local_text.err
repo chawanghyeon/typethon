@@ -1,0 +1,8 @@
+error[unsupported-syntax]: this text reads `prog`, a local variable, and the parser is read when the program is compiled
+ --> argparse_local_text.py:5:43
+  |
+5 |     parser = argparse.ArgumentParser(prog=prog)
+  |                                           ^^^^
+  = help: make the parser in the function that calls `parse_args()`, outside loops, and give it this text there
+
+1 error

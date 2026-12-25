@@ -36,10 +36,12 @@ from typethon.libraries.pydantic.fields import (
     apply_config,
     config_items,
     core_of,
+    is_v1,
     parse_field,
     parse_private,
     served_by,
     with_aliases,
+    with_defaults_checked,
 )
 from typethon.libraries.pydantic.generics import (
     generic_names,
@@ -54,6 +56,7 @@ from typethon.libraries.pydantic.raw import (
     before_methods,
     check_before,
     check_before_models,
+    check_input,
     check_order,
     check_tagged,
     default_argument,
@@ -61,6 +64,7 @@ from typethon.libraries.pydantic.raw import (
     takes_any,
     through_json,
 )
+from typethon.libraries.pydantic.scan import Scan, copies_model, keyword_methods, update_pairs, updated_with
 from typethon.libraries.pydantic.source import (
     FILL_FIELD,
     FILL_GIVEN,
@@ -73,7 +77,7 @@ from typethon.libraries.pydantic.source import (
     number_patterns,
     validated,
 )
-from typethon.libraries.pydantic.specs import DUMP_METHODS, with_spec
+from typethon.libraries.pydantic.specs import takes_spec, with_spec
 from typethon.libraries.pydantic.support import (
     add_secret,
     add_support,
@@ -82,16 +86,18 @@ from typethon.libraries.pydantic.support import (
 )
 from typethon.libraries.pydantic.type_adapters import Adapter, replace_adapters, rewrite_calls, take_adapters
 from typethon.libraries.pydantic.types import CONSTRAINED, Unconstrained
+from typethon.libraries.pydantic.v1_methods import v1_methods
 from typethon.libraries.re.regex_compile import Regex
 from typethon.syntax.annotation_parts import generic_name, generic_params, named_base, subscripts, union_parts
 from typethon.syntax.astutil import placed, relocated
-from typethon.syntax.calls import call_args, is_method, keyword_items
+from typethon.syntax.calls import keyword_items
 from typethon.syntax.declarations import classes_in, field_name
-from typethon.syntax.expressions import changes_part, int_literal, is_none, named, string_literal
-from typethon.syntax.names import is_dunder
+from typethon.syntax.expressions import int_literal, named, string_literal
+from typethon.syntax.names import is_dunder, read_names
 from typethon.syntax.new_nodes import called_method, loaded
-from typethon.syntax.walk import Transformer, Visitor, copied, walk
+from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import constant, is_field, members, methods_of
+from typethon.validate.exports import bound_by
 from typethon.validate.imports import renamed_import
 
 SUPPORTED = (
@@ -121,50 +127,15 @@ DECORATORS = ("field_validator", "model_validator", "computed_field", "field_ser
 WHEN_USED = ("always", "json")
 ENUM_BASES = ("Enum", "IntEnum", "StrEnum")
 DIVERGES = ("set", "frozenset", "tuple", "Tuple", "bytes", "datetime", "date", "time", "timedelta", "Decimal", "UUID")
-JSON_METHODS = ("model_dump", "model_validate", FILL_GIVEN, "model_json_schema", "sqlmodel_update")
-MUTATORS = (
-    "append",
-    "extend",
-    "insert",
-    "remove",
-    "pop",
-    "clear",
-    "sort",
-    "reverse",
-    "add",
-    "discard",
-    "update",
-    "setdefault",
-    "popitem",
-    "intersection_update",
-    "difference_update",
-    "symmetric_difference_update",
-)
-SAFE_CALLS = (
-    "len",
-    "print",
-    "sorted",
-    "sum",
-    "min",
-    "max",
-    "any",
-    "all",
-    "list",
-    "set",
-    "tuple",
+JSON_METHODS = (
+    "model_dump",
     "dict",
-    "str",
-    "repr",
-    "enumerate",
-    "reversed",
-    "zip",
-    "isinstance",
-    "int",
-    "float",
-    "bool",
-    "range",
+    "parse_raw",
+    "model_validate",
+    FILL_GIVEN,
+    "model_json_schema",
+    "sqlmodel_update",
 )
-SAFE_METHODS = ("join", "count", "index", "startswith", "endswith", "get", "keys", "values", "items", "copy")
 MODEL_MODES = ("before", "after")
 DISK = "looks at the disk when the value is read, so whether a model is valid would depend on the machine"
 STRICT = "reads only a value of exactly that type, where typethon reads JSON text with pydantic's lax conversions"
@@ -190,8 +161,7 @@ REASONS = {
 MOVED = {"BaseSettings": "moved to `pydantic_settings`, as `from pydantic_settings import BaseSettings`"}
 REJECTED = {
     "model_rebuild": "has nothing to rebuild; typethon resolves every annotation when it compiles",
-    "parse_obj": "is pydantic v1; call the model with typed arguments",
-    "parse_raw": "is pydantic v1; use `model_validate_json(text)`",
+    "parse_obj": "is `model_validate` of a model; write `Item.model_validate(data)` with the class",
 }
 
 
@@ -262,99 +232,6 @@ def take_imports(tree: ast.Module, errors: Diagnostics, kinds: ModelKinds) -> se
                 assert isinstance(node, ast.ImportFrom)
                 checked_import(node, alias, kinds)
     return found
-
-
-def updated_with(call: ast.Call) -> ast.expr | None:
-    return next((kw.value for kw in call.keywords if kw.arg == "update"), None)
-
-
-def update_pairs(call: ast.Call) -> list[tuple[str, ast.expr]] | None:
-    update = updated_with(call)
-    if update is None or is_none(update):
-        return []
-    pairs: list[tuple[str, ast.expr]] = []
-    if isinstance(update, ast.Dict):
-        for key, value in zip(update.keys, update.values, strict=True):
-            text = None if key is None else string_literal(key)
-            if text is not None:
-                pairs.append((text, value))
-    if not isinstance(update, ast.Dict) or len(pairs) != len(update.keys):
-        return None
-    return pairs
-
-
-def safe_callee(callee: str, decls: Container[str]) -> bool:
-    if callee.startswith("."):
-        return callee[1:] in SAFE_METHODS
-    return callee in decls or callee in SAFE_CALLS
-
-
-def reached(target: ast.expr) -> list[str]:
-    found: list[str] = []
-    node = target.value if isinstance(target, ast.Attribute) else target
-    while isinstance(node, ast.Attribute | ast.Subscript):
-        if isinstance(node, ast.Attribute):
-            found.append(node.attr)
-        node = node.value
-    return found
-
-
-def callee_of(func: ast.expr) -> str:
-    if isinstance(func, ast.Attribute):
-        return "." + func.attr
-    if isinstance(func, ast.Subscript):
-        return generic_name(func) or ""
-    return func.id if isinstance(func, ast.Name) else ""
-
-
-class Scan(Visitor):
-    def __init__(self) -> None:
-        self.used: set[str] = set()
-        self.updates: set[str] = set()
-        self.keywords: set[str] = set()
-        self.mutated: set[str] = set()
-        self.passed: list[tuple[str, str]] = []
-
-    def stored(self, targets: list[ast.expr]) -> None:
-        for target in targets:
-            for part in walk(target):
-                if changes_part(part):
-                    self.mutated.update(reached(part))
-
-    def visit_Assign(self, node: ast.Assign) -> None:
-        self.stored(node.targets)
-        self.generic_visit(node)
-
-    def visit_AugAssign(self, node: ast.AugAssign) -> None:
-        self.stored([node.target])
-        if isinstance(node.target, ast.Attribute):
-            self.mutated.add(node.target.attr)
-        self.generic_visit(node)
-
-    def visit_Delete(self, node: ast.Delete) -> None:
-        self.stored(node.targets)
-        self.generic_visit(node)
-
-    def mutating(self, decls: Container[str]) -> set[str]:
-        lent = {attr for attr, callee in self.passed if not safe_callee(callee, decls)}
-        return self.mutated | lent
-
-    def visit_Attribute(self, node: ast.Attribute) -> None:
-        self.used.add(node.attr)
-        self.generic_visit(node)
-
-    def visit_Call(self, node: ast.Call) -> None:
-        self.keywords |= {kw.arg for kw in node.keywords if kw.arg is not None}
-        if any(kw.arg is None for kw in node.keywords):
-            self.used |= {"model_validate"}
-        if isinstance(node.func, ast.Attribute) and node.func.attr in MUTATORS:
-            self.mutated.update(reached(node.func))
-        self.passed += [(a.attr, callee_of(node.func)) for a in call_args(node) if isinstance(a, ast.Attribute)]
-        if is_method(node, "model_copy"):
-            pairs = update_pairs(node)
-            self.updates |= {key for key, _ in pairs or []}
-            self.used |= {FILL_GIVEN} if pairs is None else set()
-        self.generic_visit(node)
 
 
 def model_base(node: ast.ClassDef, decls: Container[str], roots: Container[str]) -> ast.expr | None:
@@ -464,6 +341,8 @@ def read_validator(item: ast.FunctionDef, call: ast.Call | None, fields: Mapping
     value = a.args[1].annotation
     raw = mode == "before" and takes_any(value)
     only_classmethod(item)
+    if mode == "before" and not raw:
+        check_input(item, a.args[1], [fields[name] for name in names])
     keep_value(item, value)
     reads = rewrite_info(item, names, fields)
     if len(a.args) == 3 and reads is None:
@@ -697,15 +576,22 @@ def declare(
     inherited_privates = parent.privates if parent is not None else []
     decl.privates = list({p.name: p for p in [*inherited_privates, *map(parse_private, body.privates)]}.values())
     inherited = (parent.validators, parent.model_validators, parent.computed) if parent is not None else ([], [], [])
-    decl.validators = [*(v for v in inherited[0] if v.node.name not in own), *methods.validators]
+    validators = [*(v for v in inherited[0] if v.node.name not in own), *methods.validators]
+    decl.validators = sorted(validators, key=lambda v: is_v1(v.node))
+    decl.fields = with_defaults_checked(decl.fields, decl.validators)
+    decl.methods = frozenset({*fields, *own, *(parent.methods if parent is not None else ())})
     earlier = parent.before_models if parent is not None else []
-    decl.before_models = [*(m for m in earlier if m.name not in own), *methods.before]
-    decl.model_validators = [*(m for m in inherited[1] if m.name not in own), *methods.models]
+    decl.before_models = in_v1_order([*(m for m in earlier if m.name not in own), *methods.before])
+    decl.model_validators = in_v1_order([*(m for m in inherited[1] if m.name not in own), *methods.models])
     decl.computed = [*(c for c in inherited[2] if c.name not in own), *methods.computed]
     decl.serializers, decl.whole = serializers_of(parent, own, methods)
     check_order(decl)
     check_before_models(decl)
     return decl
+
+
+def in_v1_order(found: list[ast.FunctionDef]) -> list[ast.FunctionDef]:
+    return sorted(found, key=lambda item: not is_v1(item))
 
 
 def fill_defaults(node: ast.Call, decl: ModelDecl) -> None:
@@ -763,7 +649,7 @@ def construct(node: ast.Call, decl: ModelDecl) -> None:
 
 def model_copied(node: ast.Call, method: ast.Attribute) -> ast.expr:
     if node.args or any(kw.arg not in ("update", "deep") for kw in node.keywords):
-        raise error_at(node, Code.INVALID_ARGUMENTS, "`model_copy` takes the keywords `update` and `deep`")
+        raise error_at(node, Code.INVALID_ARGUMENTS, f"`{method.attr}` takes the keywords `update` and `deep`")
     kept = [kw for kw in node.keywords if kw.arg == "deep"]
     chain: ast.expr = placed(ast.Call(method, [], kept), node)
     pairs, update = update_pairs(node), updated_with(node)
@@ -803,11 +689,12 @@ def read_whole(node: ast.Call, decl: ModelDecl) -> ast.expr:
 
 
 class Sites(Transformer):
-    def __init__(self, decls: dict[str, ModelDecl], errors: Diagnostics) -> None:
+    def __init__(self, decls: dict[str, ModelDecl], errors: Diagnostics, own: Container[str]) -> None:
         self.decls = decls
         self.errors = errors
         self.current: ModelDecl | None = None
         self.specs: dict[DumpSpec, int] = {}
+        self.own = own
 
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
         outer, self.current = self.current, self.decls.get(node.name)
@@ -826,7 +713,7 @@ class Sites(Transformer):
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
-        if isinstance(node.func, ast.Attribute) and node.func.attr in DUMP_METHODS:
+        if takes_spec(node, self.own):
             with self.errors.within():
                 with_spec(node, self.specs)
         with self.errors.within():
@@ -844,7 +731,7 @@ class Sites(Transformer):
             return read_whole(node, decl)
         if decl is not None:
             construct(node, decl)
-        elif isinstance(node.func, ast.Attribute) and node.func.attr == "model_copy":
+        elif isinstance(node.func, ast.Attribute) and copies_model(node, self.own):
             return model_copied(node, node.func)
         return node
 
@@ -854,10 +741,8 @@ def plain_field(f: FieldDecl) -> ast.AnnAssign:
     return placed(ast.AnnAssign(target, f.annotation, None, 1), f.node)
 
 
-def lower_class(
-    decl: ModelDecl, scan: "Scan", diverges: bool, decls: Mapping[str, ModelDecl], kinds: ModelKinds
-) -> None:
-    node, kind = decl.node, decl.kind
+def lower_class(decl: ModelDecl, scan: Scan, diverges: bool, decls: Mapping[str, ModelDecl], kinds: ModelKinds) -> None:
+    node, kind, decl.diverges = decl.node, decl.kind, diverges
     own = [f for f in [*decl.fields, *decl.privates] if any(f.node is item for item in node.body)]
     body: list[ast.stmt] = [plain_field(f) for f in own]
     if decl.tracked:
@@ -874,6 +759,7 @@ def lower_class(
         init_function(decl, "model_construct" in scan.used),
         *method_functions(decl, used, scan.updates, diverges, scan.mutated),
     ]
+    body += v1_methods(decl, scan.used, decls)
     body += [] if kind is None else kind.methods(decl, decls)
     node.body = body
     node.bases = model_bases(node.bases, kinds.roots)
@@ -941,13 +827,14 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool, kinds: Mo
     scan.mutated = scan.mutating(decls)
     used = kinds.used(decls.values())
     plain = plain_classes(tree, decls)
+    taken = {*read_names(tree), *(name for stmt in tree.body for name in bound_by(stmt))}
     for decl in decls.values():
         with errors.within():
-            check_types(decl, plain)
+            check_types(decl, plain, taken)
     refuse_elsewhere(tree, aliases, errors)
     if "model_fields" in scan.used:
         FieldKeys(tree, decls, errors).visit(tree)
-    sites = Sites(decls, errors)
+    sites = Sites(decls, errors, keyword_methods(tree))
     sites.visit(tree)
     rewrite_calls(tree, adapters, errors)
     enums = {

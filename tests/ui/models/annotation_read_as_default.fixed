@@ -1,0 +1,18 @@
+from datetime import date
+
+from pydantic import BaseModel
+
+
+EntryDate = date
+
+
+class Entry(BaseModel):
+    date: EntryDate | None = None
+
+
+def main() -> None:
+    print(Entry())
+
+
+if __name__ == "__main__":
+    main()

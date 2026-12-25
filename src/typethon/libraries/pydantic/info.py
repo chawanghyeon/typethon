@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.json.crossing import INFO_FIELD, INFO_HELD, INFO_KNOWN
-from typethon.libraries.pydantic.fields import FieldDecl
+from typethon.libraries.pydantic.fields import V1, FieldDecl
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import named, string_literal, tests_membership
 from typethon.syntax.new_nodes import called, loaded, membership
@@ -22,8 +22,9 @@ def is_data(e: ast.expr, info: str) -> bool:
 
 
 class InfoUses(Transformer):
-    def __init__(self, info: str, readable: Sequence[str]) -> None:
+    def __init__(self, info: str, readable: Sequence[str], data: str) -> None:
         self.info = info
+        self.data = data
         self.readable = readable
         self.named = False
         self.reads: list[str] = []
@@ -40,7 +41,7 @@ class InfoUses(Transformer):
         text = string_literal(key)
         if text is None or text not in self.readable:
             earlier = ", ".join(f"`{n}`" for n in self.readable) or "none"
-            message = f"`info.data` is read by the name of a field declared before the checked one: {earlier}"
+            message = f"`{self.data}` is read by the name of a field declared before the checked one: {earlier}"
             raise error_at(key if text is None else at, Code.INVALID_ARGUMENTS, message)
         return text
 
@@ -54,7 +55,7 @@ class InfoUses(Transformer):
             self.generic_visit(node)
             return node
         if not isinstance(node.ctx, ast.Load):
-            raise error_at(node, Code.INVALID_ASSIGNMENT, "`info.data` is read, and a validator does not change it")
+            raise error_at(node, Code.INVALID_ASSIGNMENT, f"`{self.data}` is read, and a validator does not change it")
         name = self.field_of(node.slice, node)
         self.demanded.append(name)
         return self.value(name, node)
@@ -71,7 +72,8 @@ class InfoUses(Transformer):
         func = node.func
         if isinstance(func, ast.Attribute) and func.attr == "get" and is_data(func.value, self.info):
             if not node.args or len(node.args) > 2 or node.keywords:
-                raise error_at(node, Code.INVALID_ARGUMENTS, "`info.data.get` takes the name of a field and a default")
+                message = f"`{self.data}.get` takes the name of a field and a default"
+                raise error_at(node, Code.INVALID_ARGUMENTS, message)
             name = self.field_of(node.args[0], node)
             default = node.args[1] if len(node.args) == 2 else placed(ast.Constant(None), node)
             return placed(ast.IfExp(self.value(name, node, INFO_KNOWN), self.value(name, node), default), node)
@@ -87,6 +89,9 @@ class InfoUses(Transformer):
             return placed(ast.Name(INFO_FIELD, ast.Load()), node)
         if node.attr == "context":
             return placed(ast.Constant(None), node)
+        if node.attr == "data" and self.data == self.info:
+            advice = f'read one field at a time, as `{self.data}["name"]` or `"name" in {self.data}`'
+            raise error_at(node, Code.UNSUPPORTED_SYNTAX, f"`{self.data}` is no dict here", help_only(advice))
         message = f"typethon gives a validator no `info.{node.attr}`; {INFO_ADVICE}"
         raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, help_only("read the field as `self`'s value instead"))
 
@@ -119,7 +124,8 @@ def rewrite_info(
     if info is None:
         return None
     order = list(fields)
-    uses = InfoUses(info.arg, order[: min(order.index(t) for t in targets)])
+    data = info.arg if V1 in vars(info) else "info.data"
+    uses = InfoUses(info.arg, order[: min(order.index(t) for t in targets)], data)
     item.body = [made for stmt in item.body for made in uses.statement(stmt)]
     item.args.args.pop()
     for name in uses.reads:

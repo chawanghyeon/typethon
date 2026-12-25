@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Container
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
@@ -8,6 +9,7 @@ from typethon.syntax.expressions import is_none, string_literal
 
 ALL = "__all__"
 DUMP_METHODS = ("model_dump", "model_dump_json")
+V1_DUMPS = ("dict", "json")
 SPEC_KEYS = ("include", "exclude")
 SHAPE = "`include` and `exclude` are a set of field names or a dict of them, written as a literal"
 PARAMETER = "model_spec"
@@ -63,3 +65,10 @@ def with_spec(node: ast.Call, specs: dict[DumpSpec, int]) -> None:
     if given:
         index = specs.setdefault(DumpSpec(given.get("include"), given.get("exclude")), len(specs) + 1)
         node.keywords.append(placed(ast.keyword(PARAMETER, placed(ast.Constant(index), node)), node))
+
+
+def takes_spec(call: ast.Call, own: Container[str]) -> bool:
+    if not isinstance(call.func, ast.Attribute):
+        return False
+    name = call.func.attr
+    return name in DUMP_METHODS or (name in V1_DUMPS and name not in own)

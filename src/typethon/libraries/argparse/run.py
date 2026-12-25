@@ -1,11 +1,25 @@
 IMPORTS = "import sys\nfrom dataclasses import dataclass\n"
 TOKEN = "@@PROG@@"
-HANG = "@@HANG@@"
+VALUE = "@@VALUE"
+SHOWN = "@@SHOWN"
+TEXT = "@@TEXT"
 TABLES = ("_argp_actions", "_argp_parsers")
 
 TYPES = r"""
 class _argp_ArgumentTypeError(Exception):
     pass
+
+
+@dataclass
+class _argp_Part:
+    kind: int
+    text: str
+    indent: int
+    longest: int
+    head: str
+    value: int
+    options: list[str]
+    positionals: list[str]
 
 
 @dataclass
@@ -28,15 +42,14 @@ class _argp_Action:
     highs: list[int]
     words: list[str]
     targets: list[int]
-    text: str
+    parts: list[_argp_Part]
 
 
 @dataclass
 class _argp_Parser:
     prog: str
-    widths: list[int]
-    usages: list[str]
-    help: str
+    usages: int
+    parts: list[_argp_Part]
     actions: list[int]
     positionals: list[int]
     words: list[str]
@@ -168,23 +181,21 @@ class _argp_Matcher:
 
 ERRORS = r"""
 def _argp_text(text: str, prog: str) -> str:
-    return text.replace("@@PROG@@", prog)
+    return _argp_values(text.replace("@@PROG@@", prog))
 
 
 def _argp_usage(parser: int, prog: str) -> str:
     info = _argp_parsers[parser]
-    at = 0
-    while at + 1 < len(info.widths) and len(prog) > info.widths[at]:
-        at += 1
-    return _argp_text(info.usages[at].replace("@@HANG@@", " " * len(prog)), prog)
+    return _argp_page(info.parts, info.usages, prog)
 
 
 def _argp_help(parser: int, prog: str) -> str:
-    return _argp_usage(parser, prog) + _argp_text(_argp_parsers[parser].help, prog)
+    info = _argp_parsers[parser]
+    return _argp_page(info.parts, len(info.parts), prog)
 
 
 def _argp_prog_of(parser: int) -> str:
-    return _argp_text(_argp_parsers[parser].prog, _argp_program())
+    return _argp_text(_argp_parsers[parser].prog, _argp_program(parser))
 
 
 def _argp_usual_error(parser: int, message: str) -> NoReturn:
@@ -212,17 +223,17 @@ def _argp_argv(argv: list[str] | None) -> list[str]:
 
 
 def _argp_print_help(parser: int) -> None:
-    sys.stdout.write(_argp_help(parser, _argp_program()))
+    sys.stdout.write(_argp_help(parser, _argp_program(parser)))
 
 
 def _argp_print_usage(parser: int) -> None:
-    sys.stdout.write(_argp_usage(parser, _argp_program()))
+    sys.stdout.write(_argp_usage(parser, _argp_program(parser)))
 
 
 def _argp_help_of(parser: int, usage: bool) -> str:
     if usage:
-        return _argp_usage(parser, _argp_program())
-    return _argp_help(parser, _argp_program())
+        return _argp_usage(parser, _argp_program(parser))
+    return _argp_help(parser, _argp_program(parser))
 
 
 def _argp_nargs_error(nargs: int) -> str:
@@ -457,7 +468,7 @@ def _argp_take_action(
         sys.stdout.write(_argp_help(scan.parser, run.prog))
         sys.exit(0)
     if spec.kind == 4:
-        sys.stdout.write(_argp_text(spec.text, run.prog))
+        sys.stdout.write(_argp_page(spec.parts, len(spec.parts), run.prog))
         sys.exit(0)
     if spec.kind == 6:
         _argp_subparse(run, scan, action, given)

@@ -35,6 +35,7 @@ from typethon.libraries.pydantic.fields import (
     SerializerDecl,
     Validator,
     after_validators,
+    checks_default,
     raw_validators,
     stage_of,
     typed_validators,
@@ -127,8 +128,10 @@ def serialization(prog: Program, func: str, written: SerializerDecl) -> Serializ
 
 def model_info(prog: Program, name: str, decl: ModelDecl) -> Model:
     cls = prog.classes[name]
+    decl_fields = {f.name: f for f in decl.fields}
     fields = [field_info(f, cls.fields[f.name]) for f in decl.fields if f.name in cls.fields]
     for info in fields:
+        info.validate_default = checks_default(decl, decl_fields[info.name])
         written = decl.serializers.get(info.name)
         if written is not None:
             info.serializer = serialization(prog, f"{name}.{SERIALIZE}{info.name}", written)
@@ -155,7 +158,6 @@ def model_info(prog: Program, name: str, decl: ModelDecl) -> Model:
         privates=[field_info(f, cls.fields[f.name]) for f in decl.privates if f.name in cls.fields],
         root=decl.root,
         serializer=None if decl.whole is None else serialization(prog, f"{name}.{SERIALIZE}", decl.whole),
-        validate_default=config.validate_default,
         val_json_bytes=config.val_json_bytes,
         ser_json_bytes=config.ser_json_bytes,
         str_min_length=config.str_min_length,
@@ -212,25 +214,49 @@ def check_augmented(prog: Program, node: ast.Attribute, models: Models) -> None:
         raise error_at(node, Code.INVALID_ASSIGNMENT, message, help_only(f"assign `{node.attr}` its new value"))
 
 
-def deep_copied(node: ast.Call) -> Fix:
+def with_keyword(node: ast.Call, text: str) -> Edit:
     spot = span_of(node.func)
     at = Span(spot.end_line, spot.end_col + 1, spot.end_line, spot.end_col + 1, spot.file)
-    text = "deep=True, " if node.keywords else "deep=True"
-    return Fix("write `deep=True`, which copies them too", Applicability.UNSAFE, (Edit(at, text),))
+    return Edit(at, f"{text}, " if node.keywords else text)
+
+
+def deep_copied(node: ast.Call) -> Fix:
+    return Fix("write `deep=True`, which copies them too", Applicability.UNSAFE, (with_keyword(node, "deep=True"),))
+
+
+def called_method_of(prog: Program, node: ast.Call, models: Models) -> tuple[ModelDecl, str, str] | None:
+    called = prog.calls.get(node)
+    owner, _, name = called.name.rpartition(".") if isinstance(called, FnDef) else ("", "", "")
+    decl = models.decls.get(owner.partition("[")[0])
+    return None if decl is None or name in decl.methods else (decl, owner, name)
+
+
+def check_dict(node: ast.Call, written: ast.Call, decl: ModelDecl) -> None:
+    func = written.func
+    if not decl.diverges or not isinstance(func, ast.Attribute):
+        return
+    before, after = span_of(func.value), span_of(func)
+    spot = Span(before.end_line, before.end_col, after.end_line, after.end_col, after.file)
+    edits = (Edit(spot, ".model_dump"), with_keyword(written, 'mode="json"'))
+    message = f"`dict` of `{decl.name}` keeps a date, set, tuple or enum as an object, which an `Any` does not hold"
+    fix = Fix('write `model_dump(mode="json")`, which writes each as JSON', Applicability.UNSAFE, edits)
+    raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, fix)
 
 
 def check_copy(prog: Program, node: ast.Call, models: Models) -> None:
-    called, written = prog.calls.get(node), stands_for(node)
-    if not isinstance(called, FnDef) or not isinstance(written, ast.Call) or has_keyword(written, "deep"):
+    found, written = called_method_of(prog, node, models), stands_for(node)
+    if found is None or not isinstance(written, ast.Call):
         return
-    owner, _, name = called.name.rpartition(".")
-    decl = models.decls.get(owner.partition("[")[0])
-    shared = [] if decl is None else [prog.classes[owner].fields[field] for field in decl.shares]
-    if decl is not None and name == "model_copy" and not all(map(immutable, shared)):
+    decl, owner, name = found
+    if name == "dict":
+        check_dict(node, written, decl)
+    if name not in ("model_copy", "copy") or has_keyword(written, "deep"):
+        return
+    if not all(immutable(prog.classes[owner].fields[field]) for field in decl.shares):
         raise error_at(
             node,
             Code.SHARED_REFERENCE,
-            f"`model_copy` of `{decl.name}` shares its lists, dicts and objects with the copy in pydantic",
+            f"`{name}` of `{decl.name}` shares its lists, dicts and objects with the copy in pydantic",
             deep_copied(written),
         )
 

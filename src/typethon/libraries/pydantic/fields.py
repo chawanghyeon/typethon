@@ -2,7 +2,7 @@ import ast
 import copy
 import re
 from collections.abc import Callable, Container, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import TypeVar
 
@@ -41,6 +41,7 @@ FIELD_KEYS = {
     "init",
     "init_var",
     "kw_only",
+    "validate_default",
     *LIMITS,
 }
 CONFIG_KEYS = (
@@ -85,6 +86,7 @@ REFUSED_CONFIG = {
     "`Annotated` the type it must have instead",
     "revalidate_instances": "validates a model object again where it is given as a field, which typed code never needs",
     "coerce_numbers_to_str": "accepts a number where a `str` is expected, which a typed call never passes",
+    "json_encoders": "writes a type by a function; write a `field_serializer` for each field of the type",
 }
 RENAMED_CONFIG = {"validate_by_name": "populate_by_name"}
 ASSIGN_SETTER = "__set_"
@@ -112,6 +114,7 @@ SNAKE_STEPS = (
 )
 
 DATACLASS_MODEL = "pydantic_dataclass"
+V1, ALWAYS = "pydantic_v1", "pydantic_always"
 
 
 @dataclass
@@ -144,6 +147,7 @@ class FieldDecl:
     keyed: bool = False
     detailed: bool = False
     given: str | None = None
+    validate_default: bool | None = None
 
     def takes_key(self, key: str | None, by_name: bool) -> bool:
         return self.alias == key or key in self.choices or (self.name == key and (self.alias is None or by_name))
@@ -233,6 +237,8 @@ class ModelDecl:
     detailed: bool = False
     shares: tuple[str, ...] = ()
     kind: "ModelKind | None" = None
+    methods: frozenset[str] = frozenset()
+    diverges: bool = False
 
     @property
     def name(self) -> str:
@@ -442,6 +448,7 @@ def build_field(name: str, annotation: ast.expr, node: ast.AnnAssign, values: di
     decl.limits, decl.pattern = limit_settings(values), text_setting(values, "pattern")
     decl.strip, decl.discriminator = flag_setting(values, "strip_whitespace"), text_setting(values, "discriminator")
     decl.shown = flag_setting(values, "repr") if "repr" in values else True
+    decl.validate_default = flag_setting(values, "validate_default") if "validate_default" in values else None
     decl.schema_extra = schema_extra(values["json_schema_extra"]) if "json_schema_extra" in values else {}
     return decl
 
@@ -512,6 +519,19 @@ def typed_validators(decl: ModelDecl, target: str) -> list[Validator]:
 def stage_of(decl: ModelDecl, target: str, after: Validator) -> int:
     order = decl.validators
     return sum(order.index(v) > order.index(after) for v in raw_validators(decl, target))
+
+
+def is_v1(item: ast.FunctionDef) -> bool:
+    return V1 in vars(item)
+
+
+def checks_default(decl: ModelDecl, f: FieldDecl) -> bool:
+    return decl.config.validate_default if f.validate_default is None else f.validate_default
+
+
+def with_defaults_checked(fields: list[FieldDecl], validators: list[Validator]) -> list[FieldDecl]:
+    checked = {name for v in validators if vars(v.node).get(ALWAYS) for name in v.fields}
+    return [replace(f, validate_default=True) if f.name in checked else f for f in fields]
 
 
 def core_of(annotation: ast.expr) -> tuple[ast.expr, bool]:

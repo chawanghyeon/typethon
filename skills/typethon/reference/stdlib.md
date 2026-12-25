@@ -171,8 +171,9 @@ No `for row in cur`, `row_factory` or `sqlite3.Row`. Parameters with `None` come
 - `importlib.metadata`: `version("NAME")` and `PackageNotFoundError`, read when the program is compiled. `__file__` is the
   path of the source file, in programs only.
 - `dotenv` (python-dotenv): `load_dotenv`, `dotenv_values` and `find_dotenv`. No `stream=`, `get_key` or `set_key`.
-- `argparse`: names, types and choices are literals or module constants; helpers, loops over literals, `parents=` and
-  `parse_known_args` work. `args = parser.parse_args()` has typed fields; pass it as `args: argparse.Namespace`. An option
+- `argparse`: names, types and choices are literals or module constants (`sorted(SET)` for a set); helpers, nested ones too,
+  loops over literals and `subparsers.choices`, `parents=`, `default=argparse.SUPPRESS` and `parse_known_args` work. Help texts
+  and `prog=` may be worked out at run time. `args = parser.parse_args()` has typed fields; pass it as `args: argparse.Namespace`. An option
   without a default is `T | None`. A subclass of `ArgumentParser` may define `error`. No `FileType`, `REMAINDER` or own action class.
 - `sys.argv` is read-only: `args = list(sys.argv)`.
 - `logging`: write `logger = logging.getLogger(__name__)` at module level. In an extension module the name is a literal.

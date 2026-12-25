@@ -26,18 +26,4 @@ error[unsupported-syntax]: argparse reads its options when the program is compil
    |                                      ^^^^^
    = help: use a literal such as `"text"`, `3` or `["a", "b"]`, or the name of a module constant
 
-error[unsupported-syntax]: argparse reads its options when the program is compiled, so this value must be written out
-  --> argparse_unwritten_value.py:29:64
-   |
-29 |     parser.add_argument("--version", action="version", version=f"tool {version()}")
-   |                                                                ^^^^^^^^^^^^^^^^^^^
-   = help: use a literal such as `"text"`, `3` or `["a", "b"]`, or the name of a module constant
-
-error[unsupported-syntax]: argparse reads its options when the program is compiled, so this value must be written out
-  --> argparse_unwritten_value.py:31:39
-   |
-31 |     one = sub.add_parser("show", help=f"show {version()}")
-   |                                       ^^^^^^^^^^^^^^^^^^^
-   = help: use a literal such as `"text"`, `3` or `["a", "b"]`, or the name of a module constant
-
-6 errors
+4 errors

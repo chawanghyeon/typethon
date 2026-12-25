@@ -127,7 +127,7 @@ static const char *tt_model_kind(const tt_json *n) {
 
 static bool tt_model_custom(const tt_json *error) {
     const tt_json *type = tt_json_get(error, "type", 4), *ctx = tt_json_get(error, "ctx", 3);
-    return type->len == 11 && memcmp(type->ptr, "value_error", 11) == 0 && !(ctx && tt_json_get(ctx, "error", 5));
+    return type->len >= 11 && memcmp(type->ptr, "value_error", 11) == 0 && !(ctx && tt_json_get(ctx, "error", 5));
 }
 
 static void tt_model_error(tt_text *out, const tt_json *error) {

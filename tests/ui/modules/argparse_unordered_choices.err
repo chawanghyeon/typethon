@@ -1,0 +1,15 @@
+error[unsupported-syntax]: `SPORTS` is a set, whose order may differ in each run
+ --> argparse_unordered_choices.py:8:44
+  |
+8 |     parser.add_argument("--sport", choices=SPORTS)
+  |                                            ^^^^^^
+  = help: give it an order: `sorted(SPORTS)`
+
+error[unsupported-syntax]: `SPORTS` is a set, whose order may differ in each run
+ --> argparse_unordered_choices.py:9:44
+  |
+9 |     parser.add_argument("--other", choices=list(SPORTS))
+  |                                            ^^^^^^^^^^^^
+  = help: give it an order: `sorted(SPORTS)`
+
+2 errors

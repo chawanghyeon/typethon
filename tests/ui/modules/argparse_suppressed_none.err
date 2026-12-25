@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `log` may hold None, so the program could not tell whether it was given
+ --> argparse_suppressed_none.py:6:5
+  |
+6 |     parser.add_argument("--log", nargs="?", default=argparse.SUPPRESS)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: take `argparse.SUPPRESS` out and test `args.log` for None, or give every option of this name a value
+
+1 error

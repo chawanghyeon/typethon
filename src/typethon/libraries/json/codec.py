@@ -614,7 +614,7 @@ class Codec:
             wiped = f"{dropped(f.type, f'&{target}')} memset(&{target}, 0, sizeof {target}); got[{i}] = false;"
             steps = f"{wiped} {staged(stages.before, taken, '&at', objects)}"
             taken = staged(stages.before, taken, "&at", "e->objects")
-        if default and steps and model.validate_default:
+        if default and steps and f.validate_default:
             absent += " " + self.checked_default(f, target, steps)
         return (
             f"{{ tt_json *v = tt_json_get(node, {key}, {n}); tt_loc at = {{loc, {key}, 0}}; {later}"

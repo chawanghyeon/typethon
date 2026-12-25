@@ -169,7 +169,7 @@ static tt_str tt_model_detail(tt_str *loc, tt_str *message, tt_str *kind, tt_str
     tt_json_put_text(&out, message);
     tt_json_puts(&out, ",\"input\":");
     tt_model_put_input(&out, shown);
-    tt_json_puts(&out, ",\"ctx\":");
+    if (ctx->len) tt_json_puts(&out, ",\"ctx\":");
     tt_text_put(&out, ctx->ptr, (size_t)ctx->len);
     tt_json_puts(&out, "}");
     return tt_text_str(&out);

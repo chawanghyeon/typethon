@@ -1,0 +1,26 @@
+error[missing-annotation]: field `self.name` needs a type annotation
+ --> v1_methods_refused.py:8:9
+  |
+8 |         self.name = name
+  |         ^^^^^^^^^
+  = help: write the type it holds: `: str` (safe fix)
+
+error[unsupported-syntax]: `from_orm` reads the attributes of any object; call the model with the field of each, as `Item(name=row.name)`
+  --> v1_methods_refused.py:24:11
+   |
+24 |     print(Item.from_orm(Row("a")))
+   |           ^^^^^^^^^^^^^
+
+error[unsupported-syntax]: `schema_json` is the schema as text; write `json.dumps(Item.model_json_schema())`
+  --> v1_methods_refused.py:25:11
+   |
+25 |     print(Item.schema_json())
+   |           ^^^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: `parse_file` guesses the format from the file name; write `model_validate_json(Path(name).read_text())`
+  --> v1_methods_refused.py:26:11
+   |
+26 |     print(Item.parse_file("item.json"))
+   |           ^^^^^^^^^^^^^^^
+
+4 errors

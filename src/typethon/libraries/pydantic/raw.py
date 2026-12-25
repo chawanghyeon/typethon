@@ -12,10 +12,12 @@ from typethon.libraries.pydantic.fields import (
     FieldDecl,
     ModelDecl,
     Validator,
+    checks_default,
     raw_validators,
     validators_of,
 )
 from typethon.libraries.pydantic.source import parsed, validated
+from typethon.libraries.pydantic.types import expand
 from typethon.middle.library import CText, DerivedCall, Site
 from typethon.middle.natives import PREFIX
 from typethon.middle.types import (
@@ -33,12 +35,12 @@ from typethon.middle.types import (
     parted,
     show,
 )
-from typethon.syntax.annotation_parts import generic_name, subscripts, unquoted
+from typethon.syntax.annotation_parts import annotation_members, generic_name, subscripts, unquoted
 from typethon.syntax.astutil import placed, source_text, tree_text, write_as
 from typethon.syntax.contracts import INOUT, contract_of, lends_result
 from typethon.syntax.expressions import is_none, named
 from typethon.syntax.new_nodes import called, loaded
-from typethon.syntax.walk import walk
+from typethon.syntax.walk import copied, walk
 
 INPUT, OUTPUT = f"{PREFIX}model_input", f"{PREFIX}model_output"
 READ = "model_read"
@@ -72,6 +74,30 @@ def takes_any(annotation: ast.expr | None) -> bool:
         message = "a `before` validator gets the input as JSON holds it, which is written `Any`, not `object`"
         raise any_instead(held, message)
     return named(held, ("Any",))
+
+
+def written_type(annotation: ast.expr) -> set[str]:
+    plain = expand(copied(unquoted(contract_of(annotation)[1])))[0]
+    return {"str" if named(m, ("EmailStr",)) else tree_text(m) for m in annotation_members(plain)}
+
+
+def check_input(item: ast.FunctionDef, value: ast.arg, fields: list[FieldDecl]) -> None:
+    if value.annotation is None:
+        fix = Fix(ANY_FIX, Applicability.UNSAFE, (written_after(value, ": Any"),), ANY_NEEDS)
+        message = f"`{value.arg}` is the value before pydantic reads it, which is written `Any`"
+        raise error_at(value, Code.INVALID_TYPE_FORM, message, fix)
+    held, own = contract_of(value.annotation)[1], written_type(value.annotation)
+    other = next((f for f in fields if written_type(f.annotation) != own), None)
+    if other is None:
+        return
+    message = (
+        "a `before` validator gets the value before pydantic reads it, which may be any JSON value and not only "
+        f"`{tree_text(held)}`, and `{other.name}` holds `{tree_text(other.annotation)}`"
+    )
+    edits = [replaced(held, "Any")]
+    if item.returns is not None and not named(item.returns, ("Any",)):
+        edits.append(replaced(item.returns, "Any"))
+    raise error_at(held, Code.INVALID_TYPE_FORM, message, Fix(ANY_FIX, Applicability.UNSAFE, tuple(edits), ANY_NEEDS))
 
 
 def tests_kind(body: ast.Lambda) -> bool:
@@ -207,7 +233,7 @@ def check_tagged(node: ast.Call, decl: ModelDecl) -> None:
 def default_argument(decl: ModelDecl, f: FieldDecl, filled: ast.expr, at: ast.AST) -> ast.expr:
     if not raw_validators(decl, f.name) or is_none(filled):
         return filled
-    if not decl.config.validate_default:
+    if not checks_default(decl, f):
         return placed(ast.Constant(None), at)
     return called(OUTPUT, [filled], filled)
 

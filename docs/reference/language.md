@@ -882,10 +882,17 @@ The parser is read when the program is compiled, so every option is known there.
 destination, and a field without a default that is not required is `T | None`.
 
 - A parser may be built by functions: one that ends in `return parser`, one that takes a parser or a group and adds to it, a
-  loop over names written out, and `parents=[shared]`. The words of an option are literals, constants of the module,
-  `__doc__`, `textwrap.dedent(...)` and f-strings of them.
-- A default may be a value that only the running program knows, as `default=os.environ.get("HOME_DIR", ".")`. A help text that
-  shows such a default is refused, because the help is formatted when the program is compiled, at 80 columns.
+  loop over names written out, over parsers or over `subparsers.choices`, and `parents=[shared]`. A function defined inside
+  the one that builds the parser may add to it too. The words of an option are literals, constants of the module,
+  `__doc__`, `textwrap.dedent(...)` and f-strings of them, and `choices=` may be `sorted(SET)` or `list(DICT)` of a constant.
+- `prog=`, `description=`, `epilog=`, `help=` and `version=` may be a call or another value that only the running program
+  knows, and so may a default, as `default=os.environ.get("HOME_DIR", ".")`. Such a text is worked out when it is shown, and
+  such a default when the command line is read. A text that reads a local variable needs its parser in the function that
+  calls `parse_args()`.
+- Help and usage are as wide as the terminal, or as `COLUMNS` says.
+- `default=argparse.SUPPRESS` leaves the field out unless the option is given: `hasattr(args, "name")` and
+  `getattr(args, "name", other)` tell, and `args.name` raises `AttributeError`. On an option that a subcommand repeats, it
+  keeps the value of the main parser. An option whose value may itself be `None` is refused with it.
 - `type=` is `int`, `float`, `str`, `Path` or a function of the program from a `str` to a value.
 - `args: argparse.Namespace` is the type of `args` in a signature. `args, rest = parser.parse_known_args()` works too.
 - After `if args.command == "add":` the fields that only `add` gives are known. `parser.set_defaults(func=add)` with
@@ -895,7 +902,7 @@ destination, and a field without a default that is not required is `T | None`.
   `args` of that command, or after a test of the command.
 - A class that extends `ArgumentParser` may hold constants and its own `error(self, message)`, and `parser_class=` of
   `add_subparsers` takes it.
-- `print(args)` also shows the fields of the commands that were not chosen.
+- `print(args)` also shows the fields of the commands that were not chosen, and `None` for one that `SUPPRESS` left out.
 - Refused: `FileType`, `REMAINDER`, an action class of the program and the action `append_const`.
 
 ### asyncio
@@ -1051,6 +1058,17 @@ out when the program is compiled, so their options are literals or constants.
   `Json`, and `model_validator` in the mode `wrap`.
 - A `field_validator` in the mode `before`, or a `BeforeValidator`, whose parameter is `Any` gets the JSON value of the
   input, and what it returns, an `Any` or a typed value such as a `date`, is read as the type of the field. One that takes
-  the type of the field gets the value already read. A `before` `model_validator` takes `data: Any` or
+  the type of the field gets the value already read, and one that takes any other type is an error that writes `Any`. A
+  `before` `model_validator` takes `data: Any` or
   `data: dict[str, Any]`. A date, `Decimal` or other typed object given to such a field in a call is an error that writes
   its JSON value.
+- The older names that pydantic 2 keeps are read as the new ones: `validator` with `pre`, `always`, `check_fields` and
+  `allow_reuse`, `root_validator` with `pre=True` or `skip_on_failure=True`, `class Config:`, `dict`, `json`, `copy`,
+  `parse_obj`, `parse_raw`, `construct`, `schema`, `__fields__` and `update_forward_refs`. CPython also prints a
+  `DeprecationWarning` for them on stderr, which a compiled program does not. `values` of a `validator`, and of a
+  `root_validator` that runs after the fields are read, is read one field at a time, as `values["name"]`.
+- Refused with the edit: `each_item=True`, `from_orm`, `parse_file`, `schema_json`, and a setting of `Config` under a name
+  that pydantic 2 warns about and ignores, as `orm_mode` for `from_attributes`.
+- `.dict()` of a model with a date, set, tuple or enum field is an error that writes `model_dump(mode="json")`.
+- A field with a default and the name of its type, as `date: date | None = None`, hides the type in the class. The error
+  writes a second name before the class, `EntryDate = date`. Without a default, `date: date` is a field like any other.

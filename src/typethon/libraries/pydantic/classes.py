@@ -1,11 +1,21 @@
 import ast
-from collections.abc import Collection
+from collections.abc import Collection, Container
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, Edit, Fix, Span, error_at, help_only
+from typethon.diagnostics.errors import (
+    Applicability,
+    Edit,
+    Fix,
+    Span,
+    error_at,
+    help_only,
+    replaced,
+    written_before,
+)
 from typethon.libraries.pydantic.email_tables import NAME_EMAIL
-from typethon.libraries.pydantic.fields import FieldDecl, ModelDecl
+from typethon.libraries.pydantic.fields import DATACLASS_MODEL, FieldDecl, ModelDecl
 from typethon.libraries.pydantic.url_types import base_of
+from typethon.syntax.astutil import stands_for
 from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import named
 from typethon.syntax.names import names_within
@@ -34,25 +44,43 @@ def body_annotations(item: ast.stmt) -> list[ast.expr]:
     return [annotation for annotation in given if annotation is not None]
 
 
-def check_shadowed(decl: ModelDecl) -> None:
+def reads_in(annotation: ast.expr) -> list[tuple[ast.Name, bool]]:
+    parts = names_within(stands_for(annotation))
+    return [(name, name is part) for part in parts for name in names_within(stands_for(part))]
+
+
+def shadowed(decl: ModelDecl) -> list[tuple[ast.Name, bool]]:
     bound: set[str] = set()
+    found: list[tuple[ast.Name, bool]] = []
     for item in decl.node.body:
         if isinstance(item, ast.AnnAssign) and item.value is not None:
             bound.add(field_name(item))
-        for annotation in body_annotations(item):
-            for part in names_within(annotation):
-                if part.id in bound:
-                    raise error_at(
-                        part,
-                        Code.INVALID_CLASS_DEFINITION,
-                        f"the class sets `{part.id}` to the default of its field, so CPython reads that value here "
-                        "and not the type",
-                        help_only("give the type another name before the class, or give the field an `alias`"),
-                    )
+        found += [read for ann in body_annotations(item) for read in reads_in(ann) if read[0].id in bound]
+    return found
 
 
-def check_types(decl: ModelDecl, plain: set[str]) -> None:
-    check_shadowed(decl)
+def named_apart(decl: ModelDecl, name: str, parts: list[tuple[ast.Name, bool]], taken: Container[str]) -> Fix:
+    apart = f"{decl.name}{name[:1].upper()}{name[1:]}"
+    if apart in taken or vars(decl.node).get(DATACLASS_MODEL) or not all(plain for _, plain in parts):
+        return help_only("give the type another name before the class, or give the field an `alias`")
+    edits = [written_before(decl.node, f"{apart} = {name}\n\n\n"), *(replaced(part, apart) for part, _ in parts)]
+    return Fix(f"write `{apart} = {name}` before the class", Applicability.UNSAFE, tuple(edits))
+
+
+def check_shadowed(decl: ModelDecl, taken: Container[str]) -> None:
+    found = shadowed(decl)
+    if not found:
+        return
+    first = found[0][0]
+    message = (
+        f"the class sets `{first.id}` to the default of its field, so CPython reads that value here and not the type"
+    )
+    parts = [read for read in found if read[0].id == first.id]
+    raise error_at(first, Code.INVALID_CLASS_DEFINITION, message, named_apart(decl, first.id, parts, taken))
+
+
+def check_types(decl: ModelDecl, plain: set[str], taken: Container[str]) -> None:
+    check_shadowed(decl, taken)
     if decl.config.arbitrary_types_allowed or not plain:
         return
     for f in decl.fields:

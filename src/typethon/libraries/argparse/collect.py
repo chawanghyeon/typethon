@@ -8,7 +8,9 @@ from dataclasses import dataclass, field
 from typing import TypeVar
 
 from typethon.diagnostics.errors import CompileError, Diagnostics
+from typethon.libraries.argparse.run import TOKEN
 from typethon.libraries.argparse.subclasses import OwnParsers, class_read, own_parsers
+from typethon.libraries.argparse.texts import plain_terminal
 from typethon.libraries.argparse.values import (
     CONV_FLOAT,
     CONV_FUNC,
@@ -33,6 +35,8 @@ from typethon.syntax.calls import called_name, method_call
 from typethon.syntax.declarations import functions_by_name
 from typethon.syntax.expressions import is_none, named
 from typethon.syntax.names import loaded_names
+from typethon.syntax.new_nodes import called
+from typethon.syntax.scopes import bound_in
 from typethon.syntax.statements import after_imports, assigned_name, assigned_target, own_statements
 from typethon.syntax.walk import copied, walk
 
@@ -53,6 +57,12 @@ DONE = object()
 SETTINGS = {
     "parser": ("prog", "usage", "description", "epilog", "formatter_class", "allow_abbrev"),
     "subs": ("required", "dest", "metavar", "help"),
+}
+TEXTS = {
+    "ArgumentParser": ("description", "epilog"),
+    "add_parser": ("help", "description", "epilog"),
+    "add_argument": ("help", "version"),
+    "add_subparsers": ("help",),
 }
 PLAIN: dict[str, object] = {"color": False} if sys.version_info >= (3, 14) else {}
 
@@ -79,6 +89,9 @@ class Collected:
     handlers: list[ast.stmt] = field(default_factory=list)
     sites: dict[int, ast.Call] = field(default_factory=dict)
     own: OwnParsers = field(default_factory=OwnParsers)
+    written: list[Written] = field(default_factory=list)
+    progs: dict[int, Written] = field(default_factory=dict)
+    notes: int = 0
 
     def drop(self, roots: list[argparse.ArgumentParser]) -> None:
         gone = {id(root) for root in roots}
@@ -135,12 +148,21 @@ class Collector:
         self.maker: ast.stmt = ast.Pass()
         self.functions = functions_by_name(tree.body)
         self.values = Values(tree, self.functions)
-        self.found = Collected(functions=self.functions, own=own)
+        self.found = Collected(functions=self.functions, own=own, written=self.values.kept)
         self.env: dict[str, Node] = {}
+        self.nested: dict[str, Function] = {}
         self.returned: Node | None = None
         self.helpers: dict[str, Function] = {}
         self.active: list[str] = []
         self.wrong: set[int] = set()
+
+    def option(self, key: str, node: ast.expr, label: str) -> object:
+        if key == "prog" and label == "ArgumentParser":
+            return self.values.text(node)
+        if key not in TEXTS.get(label, ()):
+            return self.value_of(key, node)
+        found = self.values.text(node)
+        return found.shown() if isinstance(found, Written) else found
 
     def value_of(self, key: str, node: ast.expr) -> object:
         if key == "type":
@@ -156,7 +178,7 @@ class Collector:
             return argparse.BooleanOptionalAction
         if key in ("default", "const") and named(node, self.functions):
             return FuncRef(node.id, given_mode(self.functions[node.id]))
-        found = self.values.default(node) if key == "default" else self.values.literal(node)
+        found = self.values.default(node) if key == "default" else self.values.ordered(node)
         if key != "default" and isinstance(found, Written):
             raise self.values.unwritten(node)
         return found
@@ -186,7 +208,7 @@ class Collector:
                 raise fail(
                     kw.value, f"`{kw.arg}` of `{label}` is not supported", f"`{label}` takes {', '.join(allowed)}"
                 )
-            found[kw.arg] = self.value_of(kw.arg, kw.value)
+            found[kw.arg] = self.option(kw.arg, kw.value, label)
         return found
 
     def names(self, call: ast.Call, label: str, wanted: int | None = None) -> list[str]:
@@ -200,9 +222,12 @@ class Collector:
         kwargs = self.keywords(call, PARSER_KEYS, "ArgumentParser")
         if call.args:
             raise fail(call, '`ArgumentParser` takes its options as keywords, as `prog="name"`')
-        kwargs.setdefault("prog", "@@PROG@@")
+        prog = kwargs.get("prog")
+        kwargs["prog"] = TOKEN if prog is None or isinstance(prog, Written) else prog
         kwargs.update(PLAIN)
         real = attempt(call, lambda: made(**kwargs))  # type: ignore
+        if isinstance(prog, Written):
+            self.found.progs[id(real)] = prog
         self.found.roots.append(real)
         self.found.makers[id(real)] = self.maker
         self.found.sites[id(real)] = call
@@ -308,6 +333,9 @@ class Collector:
     def evaluate(self, e: ast.expr) -> Node | object | None:
         if isinstance(e, ast.Name):
             return self.env.get(e.id)
+        if isinstance(e, ast.Subscript):
+            held = self.commands_of(e.value)
+            return None if held is None else held.get(str(self.values.literal(e.slice)))
         if not isinstance(e, ast.Call):
             return None
         made = self.found.own.made(e.func)
@@ -319,8 +347,35 @@ class Collector:
         base = None if method is None else self.receiver(method[1].value)
         return None if base is None or method is None else self.method(base, method[1].attr, e)
 
+    def commands_of(self, e: ast.expr) -> dict[str, Node] | None:
+        base = self.receiver(e.value) if isinstance(e, ast.Attribute) and e.attr == "choices" else None
+        real = None if base is None else base.real
+        if base is None or not isinstance(real, argparse._SubParsersAction):
+            return None
+        return {name: Node("parser", child, base.root) for name, child in real._name_parser_map.items()}
+
+    def looped(self, e: ast.expr) -> list[object] | None:
+        if isinstance(e, ast.Call) and called_name(e) in ("list", "tuple") and len(e.args) == 1:
+            return self.looped(e.args[0])
+        method = method_call(e)
+        held = self.commands_of(e if method is None else method[1].value)
+        if held is None:
+            return None
+        kinds: dict[str, list[object]] = {"keys": [*held], "values": [*held.values()], "items": [*held.items()]}
+        return kinds.get("keys" if method is None else method[1].attr)
+
+    def loops_setup(self, stmt: ast.For) -> bool:
+        if sets_up(stmt.body):
+            return True
+        parts = stmt.iter.elts if isinstance(stmt.iter, ast.List | ast.Tuple) else []
+        if self.looped(stmt.iter) is None and not any(named(part, self.env) for part in parts):
+            return False
+        names = {called_name(n) for part in stmt.body for n in walk(part)}
+        return any(self.helps(f) for f in [*self.nested.values(), *self.functions.values()] if f.name in names)
+
     def helped(self, name: str, call: ast.Call) -> Node | object | None:
-        function = self.functions.get(name)
+        nested = name in self.nested
+        function = self.nested[name] if nested else self.functions.get(name)
         if function is None or name in self.active or function.args.vararg or not self.helps(function):
             return None
         defaults = {p.arg: d for p, d in [*positional_defaults(function.args), *keyword_defaults(function.args)]}
@@ -329,16 +384,17 @@ class Collector:
         if not isinstance(found, Bound) or found.extra or found.keywords:
             return None
         nodes = {p: node for p, a in found.given.items() if (node := self.receiver(a)) is not None}
-        if not nodes:
+        if not nodes and not nested:
             return None
         given = {**defaults, **found.given}
         values = {p: self.passed(a) for p, a in given.items() if p not in nodes and a is not None}
-        self.helpers[name] = function
-        return self.inlined(function, nodes, values)
+        if not nested:
+            self.helpers[name] = function
+        return self.inlined(function, nodes, values, nested)
 
     def helps(self, function: Function) -> bool:
-        called = [n for n in map(called_name, walk(function)) if n is not None and n != function.name]
-        return sets_up(function.body) or any(n in self.helpers for n in called)
+        names = [n for n in map(called_name, walk(function)) if n is not None and n != function.name]
+        return sets_up(function.body) or any(n in self.helpers or n in self.nested for n in names)
 
     def passed(self, e: ast.expr) -> object:
         try:
@@ -346,24 +402,43 @@ class Collector:
         except CompileError as error:
             return error
 
-    def inlined(self, function: Function, nodes: dict[str, Node], values: dict[str, object]) -> Node | object:
-        before, self.env = self.env, nodes
-        returned, self.returned = self.returned, None
+    def inlined(
+        self, function: Function, nodes: dict[str, Node], values: dict[str, object], nested: bool
+    ) -> Node | object:
+        before, returned = (self.env, self.nested), self.returned
+        own = set().union(*bound_in(function))
+        around = {name: node for name, node in self.env.items() if nested and name not in own}
+        self.env, self.nested, self.returned = {**around, **nodes}, dict(self.nested) if nested else {}, None
         self.active.append(function.name)
         try:
-            with self.values.inside(function), self.values.binding(values):
+            with self.values.inside(function, nested), self.values.binding(values):
                 self.only_setup(own_statements(function), f"`{function.name}`")
             return DONE if self.returned is None else self.returned
         finally:
             self.active.pop()
-            self.env, self.returned = before, returned
+            (self.env, self.nested), self.returned = before, returned
 
     def only_setup(self, body: list[ast.stmt], label: str) -> None:
-        kept = [stmt for stmt in self.scan(body) if self.values.assigned(stmt) is None and not is_silent(stmt)]
+        noting, self.values.noting = self.values.noting, False
+        try:
+            scanned = self.scan(body)
+        finally:
+            self.values.noting = noting
+        kept = [stmt for stmt in scanned if self.values.assigned(stmt) is None and not is_silent(stmt)]
         if kept:
             raise fail(kept[0], f"{label} builds a parser, so it holds only the parser's setup")
 
     def setup(self, stmt: ast.stmt) -> bool:
+        if isinstance(stmt, ast.FunctionDef):
+            if stmt.decorator_list or not self.helps(stmt):
+                return False
+            self.nested[stmt.name] = stmt
+            return True
+        if isinstance(stmt, ast.For):
+            return self.loops_setup(stmt) and self.repeated(stmt)
+        return self.sets(stmt)
+
+    def sets(self, stmt: ast.stmt) -> bool:
         if isinstance(stmt, ast.Assign | ast.AnnAssign):
             if self.changed(stmt):
                 return True
@@ -376,8 +451,6 @@ class Collector:
             return self.evaluate(stmt.value) is not None
         if isinstance(stmt, ast.Return):
             return self.gives(stmt)
-        if isinstance(stmt, ast.For) and sets_up(stmt.body):
-            return self.repeated(stmt)
         return isinstance(stmt, ast.If) and sets_up([*stmt.body, *stmt.orelse]) and self.chosen(stmt)
 
     def changed(self, stmt: ast.Assign | ast.AnnAssign) -> bool:
@@ -387,7 +460,8 @@ class Collector:
             return False
         if target.attr not in SETTINGS.get(owner.kind, ()):
             raise fail(stmt, f"`{target.attr}` of a parser cannot be set", "give it to the call that makes the parser")
-        setattr(owner.real, target.attr, self.value_of(target.attr, stmt.value))
+        label = "ArgumentParser" if owner.kind == "parser" and target.attr != "prog" else "add_subparsers"
+        setattr(owner.real, target.attr, self.option(target.attr, stmt.value, label))
         return True
 
     def gives(self, stmt: ast.Return) -> bool:
@@ -402,11 +476,12 @@ class Collector:
         return True
 
     def repeated(self, stmt: ast.For) -> bool:
-        for item in self.values.items(stmt.iter):
+        given = self.looped(stmt.iter)
+        for item in self.values.items(stmt.iter) if given is None else given:
             nodes, values = dict[str, Node](), dict[str, object]()
             for name, part in self.values.unpacked(stmt.target, item).items():
-                node = self.receiver(part) if isinstance(part, ast.expr) else None
-                if node is not None:
+                node = self.receiver(part) if isinstance(part, ast.expr) else part
+                if isinstance(node, Node):
                     nodes[name] = node
                 else:
                     values[name] = self.passed(part) if isinstance(part, ast.expr) else part
@@ -429,9 +504,10 @@ class Collector:
     def scan(self, body: list[ast.stmt]) -> list[ast.stmt]:
         kept: list[ast.stmt] = []
         for stmt in body:
-            taken = False
+            taken, first = False, len(self.values.notes)
             with self.errors.within():
                 taken = self.setup(stmt)
+                kept += [self.note(k) for k in range(first, len(self.values.notes))]
                 if not taken:
                     self.values.keep(stmt)
                     kept.append(stmt)
@@ -440,17 +516,27 @@ class Collector:
                 self.failed(stmt)
         return kept
 
+    def note(self, k: int) -> ast.stmt:
+        given = self.values.notes[k]
+        return placed(ast.Expr(called("_argp_note", [placed(ast.Constant(k), given), given], given)), given)
+
     def function(self, function: Function) -> None:
-        self.maker, self.env, self.returned = function, {}, None
-        body = own_statements(function)
+        self.maker, self.env, self.nested, self.returned = function, {}, {}, None
+        body, first = own_statements(function), len(self.values.notes)
         with self.values.inside(function):
-            kept = self.scan(body)
+            self.values.noting = True
+            try:
+                kept = self.scan(body)
+            finally:
+                self.values.noting = False
             self.found.envs[id(function)] = self.env
             if self.returned is not None:
                 self.found.factories[function.name] = self.returned
                 self.replace(function, [s for s in body if isinstance(s, ast.Import | ast.ImportFrom)])
+                if len(self.values.notes) > first:
+                    raise self.values.local_text(self.values.notes[first])
                 self.only_setup(kept, f"`{function.name}`")
-            elif len(kept) != len(body):
+            elif kept != body:
                 function.body = kept or [placed(ast.Pass(), function)]
 
     def replace(self, function: Function, imports: list[ast.stmt]) -> None:
@@ -470,7 +556,7 @@ class Collector:
                     self.function(function)
 
     def module(self, functions: list[Function]) -> None:
-        self.env = {}
+        self.env, self.nested = {}, {}
         body: list[ast.stmt] = []
         for stmt in self.tree.body:
             self.maker, taken = stmt, False
@@ -484,6 +570,10 @@ class Collector:
         self.found.envs[id(self.tree)] = self.env
 
     def collect(self) -> Collected:
+        with plain_terminal():
+            return self.collected()
+
+    def collected(self) -> Collected:
         functions = list(self.functions.values())
         building = [f for f in functions if self.builds(f)]
         self.functions_in(building)
@@ -497,6 +587,7 @@ class Collector:
         self.tree.body = [s for s in self.tree.body if id(s) not in removed]
         at = after_imports(self.tree.body)
         self.tree.body[at:at] = self.found.handlers
+        self.found.notes = len(self.values.notes)
         self.found.kept += self.found.roots
         self.found.roots = [r for r in self.found.roots if id(r) not in self.found.parents]
         self.found.drop([r for r in self.found.roots if id(self.found.makers[id(r)]) in self.wrong])

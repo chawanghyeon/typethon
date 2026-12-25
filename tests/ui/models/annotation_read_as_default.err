@@ -3,6 +3,6 @@ error[invalid-class-definition]: the class sets `date` to the default of its fie
   |
 7 |     date: date | None = None
   |           ^^^^
-  = help: give the type another name before the class, or give the field an `alias`
+  = help: write `EntryDate = date` before the class (unsafe fix)
 
 1 error
