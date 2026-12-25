@@ -10,6 +10,7 @@ from typethon.syntax.astutil import placed
 from typethon.syntax.contracts import lend_unwritten
 from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import is_none, named
+from typethon.syntax.names import read_names
 from typethon.syntax.new_nodes import loaded, whole, with_return
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import (
@@ -111,6 +112,7 @@ def lower_class(cls: ast.ClassDef, module: Module, known: dict[str, Attributes],
                 owner = next(b for b in class_bases(cls) if name in known.get(b, Attributes()).types)
                 raise conflict(item, cls.name, name, f"a class constant of `{owner}`")
     folded: dict[int, tuple[str, ast.expr]] = {}
+    names = {name for _, _, name, _ in attributes_of(cls)}
     for i, item, name, constant in attributes_of(cls):
         with errors.within():
             if name in base.uses:
@@ -121,7 +123,7 @@ def lower_class(cls: ast.ClassDef, module: Module, known: dict[str, Attributes],
                 own.types[name] = placed(copied(constant.annotation or ast.Constant(None)), item)
                 continue
             written = inline_value(copied(constant.value), scope)
-            if any(isinstance(n, ast.Name) for n in walk(written)):
+            if read_names(written) & names:
                 continue
             value = fold(written)
             scope[name] = value

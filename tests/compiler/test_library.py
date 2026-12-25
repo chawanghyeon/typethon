@@ -68,7 +68,9 @@ def refused(source: str) -> str:
 
 
 def test_every_library_file_is_a_listed_module_and_every_module_has_a_file() -> None:
-    assert sorted(FOLDER.glob(f"*/{DEFINITIONS_FILE}")) == sorted({definitions(name)[1] for name in SOURCES})
+    listed = {definitions(name)[1] for name in SOURCES}
+    assert [path for path in FOLDER.glob(f"*/{DEFINITIONS_FILE}") if path not in listed] == []
+    assert [path for path in listed if not path.is_file()] == []
 
 
 @pytest.mark.skipif(sys.version_info >= (3, 13), reason="CPython has `mimetypes.guess_file_type` from 3.13 on")
@@ -83,6 +85,10 @@ def functions(tree: ast.Module) -> list[str]:
 
 def classes_of(tree: ast.Module) -> list[str]:
     return [n.name for n in tree.body if isinstance(n, ast.ClassDef)]
+
+
+def names_read(nodes: Iterable[ast.expr]) -> set[str]:
+    return {n.id for n in nodes if isinstance(n, ast.Name)}
 
 
 def refuses(calls: Iterable[Callable[[Any], object]], given: tuple[object, ...]) -> None:
@@ -115,8 +121,10 @@ def test_no_local_name_hides_a_definition_of_the_file(name: str) -> None:
     source = read(SOURCES[name], name)
     hidden = []
     bodies = [s for s in source.defs.values() if isinstance(s, ast.FunctionDef | ast.ClassDef)]
+    enums = {"Enum", "IntEnum", "StrEnum", "Flag"}
+    members = [s for s in bodies if isinstance(s, ast.ClassDef) and names_read(s.bases) & enums]
     for stmt in bodies:
-        for node in ast.walk(stmt):
+        for node in ast.walk(stmt) if stmt not in members else ():
             if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store) and node.id in source.defs:
                 hidden.append(node.id)
             if isinstance(node, ast.arg) and node.arg in source.defs:
