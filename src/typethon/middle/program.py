@@ -284,6 +284,7 @@ class Intrinsic(Enum):
     LIST_VIEW = "list_view"
     LIST_VIEW_TAKE = "list_view_take"
     LIST_SLICE_TAKE = "list_slice_take"
+    LIST_SLICE_OUT = "list_slice_out"
     STR_STEP = "str_step"
     LIST_STEP = "list_step"
     STR_NEXT = "str_next"
@@ -890,6 +891,7 @@ class Program:
     scopes: set[ast.Try] = field(default_factory=set)
     lent_items: set[ast.expr] = field(default_factory=set)
     taken_slices: set[ast.expr] = field(default_factory=set)
+    recut: set[ast.expr] = field(default_factory=set)
     bound_values: dict[ast.expr, FunctionValue] = field(default_factory=dict)
     causes: dict[ast.Raise, ast.expr | None] = field(default_factory=dict)
     silent: dict[str, Fix] = field(default_factory=dict)

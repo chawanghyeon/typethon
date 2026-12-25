@@ -211,6 +211,7 @@ class FnCtxt:
     tuple_indexes: dict[ast.Attribute | ast.Subscript, int] = field(default_factory=dict)
     tuple_slices: dict[ast.Subscript, tuple[int, ...]] = field(default_factory=dict)
     fresh_subscripts: set[ast.Subscript] = field(default_factory=set)
+    recut: set[ast.expr] = field(default_factory=set)
     destructures: dict[ast.Assign, Destructure] = field(default_factory=dict)
     for_loops: dict[ast.For, ForLoop] = field(default_factory=dict)
     delegated: ast.expr | None = None

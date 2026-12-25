@@ -1,4 +1,4 @@
-error[invalid-type-form]: `list` does not say what it holds
+error[missing-annotation]: field `self.seen` is `list`, which does not say what `list` holds
  --> containers_without_items.py:8:11
   |
 8 |     seen: list

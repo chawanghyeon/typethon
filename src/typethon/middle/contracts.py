@@ -121,6 +121,21 @@ def described(annotation: ast.expr | None, t: Type) -> Type | None:
     return OptT(held) if optional and held is not None else held
 
 
+def typed_target(errors: Diagnostics, target: ast.expr, t: Type, what: str = "the type of what it holds") -> Fix:
+    loose = loose_annotation(target)
+    held = described(loose, t)
+    if held is None:
+        return help_only(DESCRIBE)
+    text = errors.show(show(held))
+    return type_fix(errors, written_after(target, f": {text}") if loose is None else replaced(loose, text), what)
+
+
+def missing_type(target: ast.expr, name: str, otherwise: str, fix: Fix) -> CompileError:
+    loose = loose_annotation(target)
+    message = otherwise if loose is None else f"{name} {says_little(loose)}"
+    return error_at(loose or target, Code.MISSING_ANNOTATION, message, fix)
+
+
 def fitted(written: ast.expr, t: Type) -> Type | None:
     written = unquoted(written)
     name, parts = container_of(written), subscripts(written) if isinstance(written, ast.Subscript) else []

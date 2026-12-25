@@ -1,9 +1,10 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at
+from typethon.diagnostics.errors import LOST_TYPE, error_at
 from typethon.syntax.astutil import placed, source_at
 from typethon.syntax.declarations import field_name
+from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.new_nodes import loaded
 from typethon.syntax.walk import copied
 from typethon.validate.class_shape import changes_self, initializer, is_field, members
@@ -76,7 +77,9 @@ def generated_initializer(cls: ast.ClassDef, items: list[ast.AnnAssign], infos: 
     keyword = [(item, info) for item, info in pairs if info.kw_only]
 
     def parameter(item: ast.AnnAssign) -> ast.arg:
-        owned = ast.Subscript(loaded("own", item), copied(item.annotation), ast.Load())
+        known = loose_annotation(item.target) is None
+        held = copied(item.annotation) if known else loaded(LOST_TYPE, item)
+        owned = ast.Subscript(loaded("own", item), held, ast.Load())
         return placed(ast.arg(field_name(item), placed(owned, item.annotation)), item)
 
     defaults = [parameter_default(item, info) for item, info in positional]

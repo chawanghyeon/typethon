@@ -42,6 +42,8 @@ from typethon.middle.types import (
     member_for,
     member_help,
     members_of,
+    parted,
+    parts_of,
     present,
     refined_slot,
     show,
@@ -51,7 +53,7 @@ from typethon.middle.types import (
     zero_is_false,
 )
 from typethon.syntax.astutil import source_text
-from typethon.syntax.calls import called_name, empty_set
+from typethon.syntax.calls import called_name, empty_set, empty_table
 from typethon.syntax.expressions import access_path
 from typethon.syntax.new_nodes import conjunction, is_present
 from typethon.typeck.annotations import PINNED, converted_fix, union_type
@@ -197,7 +199,8 @@ def object_truth(cx: FnCtxt, test: ast.expr, t: Type) -> bool:
 
 def given_to_lost(cx: FnCtxt, e: ast.expr, use: Mode) -> Type:
     cx.errors.broken.add(cx.current().node)
-    if isinstance(e, ast.Call | ast.Name | ast.Attribute | ast.Subscript | ast.JoinedStr):
+    read = isinstance(e, ast.Call | ast.Name | ast.Attribute | ast.Subscript | ast.JoinedStr)
+    if read and not empty_table(e):
         infer(cx, e, None, use)
     return LOST
 
@@ -379,6 +382,7 @@ def infer_IfExp(cx: FnCtxt, e: ast.IfExp, expected: Type | None, use: Mode) -> T
     narrowed = narrowing(cx, e.test)
     if e in cx.mixed:
         cx.mixed |= {e.body, e.orelse}
+    expected = expected or spread(cx, e, narrowed)
     optional = None if expected is not None else optional_branches(cx, e, use, narrowed)
     if optional is not None:
         return optional
@@ -400,6 +404,19 @@ def infer_IfExp(cx: FnCtxt, e: ast.IfExp, expected: Type | None, use: Mode) -> T
     message = f"both branches must have one type, got {show(body)} and {show(orelse)}"
     fix = converted_fix(e.orelse, orelse, body) or converted_fix(e.body, body, orelse)
     raise error_at(e, Code.MISMATCHED_TYPES, message, fix)
+
+
+def empty_tuple(e: ast.expr) -> bool:
+    return isinstance(e, ast.Tuple) and not e.elts
+
+
+def spread(cx: FnCtxt, e: ast.IfExp, narrowed: tuple[Narrowed, Narrowed]) -> Type | None:
+    other = e.orelse if empty_tuple(e.body) else e.body if empty_tuple(e.orelse) else None
+    if not isinstance(other, ast.Tuple) or not other.elts:
+        return None
+    t = branch_type(cx, other, None, Mode.READ, narrowed[0] if other is e.body else narrowed[1])
+    items = set(parts_of(t)) if parted(t) else set()
+    return VarTupleT(items.pop()) if len(items) == 1 else None
 
 
 def any_length(one: Type, other: Type) -> Type | None:

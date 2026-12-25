@@ -3,6 +3,6 @@ error[invalid-assignment]: str is not a `Path`, a type of its own over str
    |
 10 |     print(show(text))
    |                ^^^^
-   = help: write `Path(...)` around the value
+   = help: make it one: `Path(text)` (unsafe fix)
 
 1 error

@@ -12,6 +12,7 @@ from typethon.syntax.calls import called_name, sole_argument
 from typethon.syntax.declarations import decorated_by, field_name
 from typethon.syntax.expressions import is_none, named
 from typethon.syntax.field_order import fields_first
+from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.names import stored_attributes, typed_names
 from typethon.syntax.new_nodes import annotated_assign, loaded
 from typethon.syntax.rebinding import start
@@ -191,7 +192,8 @@ def lower_constructor(cls: ast.ClassDef, init: ast.FunctionDef, lowered: Lowered
     missing = [item for name, item in declared.items() if name not in fields]
     if missing:
         raise never_assigned(missing, receiver, written[0] if written else None)
-    DeclaredFields({name: item.annotation for name, item in declared.items()}).visit(init)
+    spelled = {name: item.annotation for name, item in declared.items() if loose_annotation(item.target) is None}
+    DeclaredFields(spelled).visit(init)
     lowered.fields[cls.name] = fields
     first = {name: locals_.assigned[name] for name in undeclared}
     lowered.untyped[cls.name] = untyped_fields(init, first, lowered.unpacked)

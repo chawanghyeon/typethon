@@ -20,13 +20,16 @@ from typethon.diagnostics.errors import (
 )
 from typethon.lowering.lowered import Untyped
 from typethon.middle.contracts import (
+    DESCRIBE,
     described,
     in_signature,
     missing_param,
+    missing_type,
     nameable,
     result_error,
     type_advice,
     type_fix,
+    typed_target,
 )
 from typethon.middle.program import INIT, LAMBDA, Class, Func, NestedDef, Param, ParamKind, shown_name
 from typethon.middle.special import SPECIAL
@@ -256,7 +259,7 @@ def report_fields(cx: FnCtxt) -> None:
     for owner, name, first in untyped_fields(cx).values():
         with cx.errors.within():
             message = f"field `self.{name}` needs a type annotation"
-            raise error_at(first.at, Code.MISSING_ANNOTATION, message, field_fix(cx, owner, name, first))
+            raise missing_type(first.at, f"field `self.{name}`", message, field_fix(cx, owner, name, first))
 
 
 def held_types(cx: FnCtxt, passed: list[Type]) -> list[Type]:
@@ -280,11 +283,15 @@ def field_fix(cx: FnCtxt, owner: Class, name: str, first: Untyped) -> Fix:
         passed = cx.passed_types.get(span_of(first.at), [])
         held = joined_types(cx, passed, stored=True)
         if len(held) != 1:
-            return several(cx, held, "it is given") if held else help_only(type_advice(f"self.{name}", NONE in passed))
+            if held:
+                return several(cx, held, "it is given")
+            loose = loose_annotation(first.at) is not None
+            return help_only(DESCRIBE if loose else type_advice(f"self.{name}", NONE in passed))
         t = OptT(held[0]) if NONE in passed and not isinstance(held[0], OptT) else held[0]
-    text = cx.errors.show(show(PRIMS[t.name] if isinstance(t, LitT) else t))
+    t = PRIMS[t.name] if isinstance(t, LitT) else t
     if first.alone:
-        return type_fix(cx.errors, written_after(first.at, f": {text}"), "the type it holds")
+        return typed_target(cx.errors, first.at, t, "the type it holds")
+    text = cx.errors.show(show(t))
     start = body_start(owner.node)
     edit = Edit(start, f"{name}: {text}\n{' ' * start.col}")
     return type_fix(cx.errors, edit, "the type it holds in the class body")

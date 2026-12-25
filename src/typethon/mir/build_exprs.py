@@ -205,8 +205,10 @@ def into_Subscript(b: BodyBuilder, e: ast.Subscript, dest: Place) -> None:
     hold_twins(b, e)
     call = b.next_call()
     if isinstance(e.slice, ast.Slice) and e in b.prog.taken_slices:
-        source = value_of(b, e.value)
-        b.emit_call(Intrinsic.LIST_SLICE_TAKE, [source, *slice_operands(b, e.slice)], dest, call, span_of(e))
+        kept = e in b.prog.recut
+        source = operand_of(b, e.value, call) if kept else value_of(b, e.value)
+        name = Intrinsic.LIST_SLICE_OUT if kept else Intrinsic.LIST_SLICE_TAKE
+        b.emit_call(name, [source, *slice_operands(b, e.slice)], dest, call, span_of(e))
         return
     t = b.prog.types[e.value]
     seq = b.temp(t, e.value, RefKind.SHARED)

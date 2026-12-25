@@ -764,6 +764,7 @@ layers = [
     "project",
     "file_names",
     "entry",
+    "nested_definitions",
     "nested_imports",
     "decided",
     "package_versions",

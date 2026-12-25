@@ -29,6 +29,7 @@ from typethon.middle.types import JSON_VALUE
 from typethon.resolve.decided import CHECKING, decide, is_given, is_type_checking
 from typethon.resolve.entry import MAIN, runs_more, with_entry
 from typethon.resolve.file_names import write_file_names
+from typethon.resolve.nested_definitions import raise_classes
 from typethon.resolve.nested_imports import PURE_CALLS, Raising, is_quiet, raise_imports
 from typethon.resolve.package_versions import METADATA, Facts, write_versions
 from typethon.resolve.project_rename import Binding, Names, Renamer, Unit, own_name, replaced_builtins, unused
@@ -339,6 +340,7 @@ class Loader:
         self.parsed(unit)
         decide(unit.tree, self.libraries, partial(self.finds, unit.package))
         raised = raise_imports(unit.tree, self.raising(unit.package))
+        raised.renames |= raise_classes(unit.tree, self.executable)
         unit.late = raised.late
         self.moved.update(raised.renames)
         write_file_names(
@@ -736,6 +738,7 @@ def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading)
     modules = {*provided_modules(reading.libraries), METADATA}
     lonely = Raising(partial(is_given, modules=modules), alone, alone)
     raised = raise_imports(tree, lonely if loader is None else loader.raising(package))
+    raised.renames |= raise_classes(tree, reading.executable)
     written = str(origin.path.resolve()) if origin is not None and reading.executable else None
     write_file_names(tree, written)
     versions = {} if origin is None else dict(origin.versions)

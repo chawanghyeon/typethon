@@ -3,6 +3,6 @@ error[unresolved-import]: `HTTPServer` of typethon answers one request at a time
   |
 1 | from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = help: use `HTTPServer`
+  = help: use `HTTPServer` (unsafe fix)
 
 1 error

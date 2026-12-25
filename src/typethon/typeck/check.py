@@ -58,7 +58,7 @@ from typethon.typeck.library_objects import delegates, walked_list
 from typethon.typeck.lineage import PENDING, from_library, generic_in, library_template, unresolved
 from typethon.typeck.named_calls import invoke
 from typethon.typeck.never_returns import ending_fixes
-from typethon.typeck.open_types import unfilled, uninferred
+from typethon.typeck.open_types import report_loose, unfilled, uninferred
 from typethon.typeck.places import learn_late
 from typethon.typeck.renames import free_of_definition
 from typethon.typeck.returns import close_end, close_return, end_open, settle_open
@@ -167,6 +167,7 @@ def checked_program(cx: FnCtxt) -> Program:
         scopes=cx.lowered.scopes,
         lent_items=cx.lent_items,
         taken_slices=cx.taken_slices,
+        recut=cx.recut,
         bound_values=cx.bound_values,
         causes=cx.causes,
         silent=ending_fixes(cx),
@@ -474,6 +475,7 @@ def check_body(cx: FnCtxt, func: Func) -> None:
     block(cx, func.node.body)
     report_early(cx)
     learn_late(cx)
+    report_loose(cx, func)
     if func.node not in cx.errors.broken:
         settle_open(cx, func)
         end_open(cx, func)

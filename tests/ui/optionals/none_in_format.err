@@ -1,0 +1,15 @@
+error[invalid-format]: float | None takes no format spec, as in CPython
+  --> none_in_format.py:14:11
+   |
+14 |     print(f"{result:.2f} g")
+   |           ^^^^^^^^^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[invalid-assignment]: str is not a `Path`, a type of its own over str
+  --> none_in_format.py:16:16
+   |
+16 |     print(size(where))
+   |                ^^^^^
+   = help: make it one: `Path(where)` (unsafe fix)
+
+2 errors

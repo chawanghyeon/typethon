@@ -33,7 +33,8 @@ error[missing-annotation]: parameter `prices` needs a type annotation
   functions it is passed on to and the typed field it is stored in.
   A result comes from the `return`s, a field from the value stored. When the calls pass different types, you choose.
 - An annotation says what a container holds. For a bare `list`, `dict` or `Callable` of a parameter or a result, also inside
-  one as `list[dict]`, the fix writes it as for a type left out: `-> dict` becomes `-> dict[str, int]`. In a
+  one as `list[dict]`, the fix writes it as for a type left out: `-> dict` becomes `-> dict[str, int]`. For a variable or
+  a field it is read from what the program stores there: `seen: set = set()` becomes `seen: set[str] = set()`. In a
   program that uses `Any` or `json`, a bare `dict` is `dict[str, Any]` and a bare `list` is `list[Any]`.
 - A field has its type in the class body, or at its first assignment in `__init__`: `self.items: list[str] = []`.
 - A value in the body of a plain class, as `token = re.compile("a+")` or `known = {"a": 1}`, is one value that every object
@@ -131,6 +132,8 @@ if __name__ == "__main__":
 
 - A contract goes around the whole type: `inout[list[int]]`, `own[list[int] | None]`, `borrow[Item | None]`.
 - An `inout` argument is a variable, a field, a list element or a new value. An `inout` parameter has no default.
+- A default may be a function: one of the program, a builtin or one of a library, as in `clock: Callable[[], float] =
+  time.monotonic`.
 - `xs: list[int] = []`, `{}` and `set()` are defaults of a read-only parameter, which no call can change. CPython shares
   one such value between calls, so a function that keeps it with `own` or lends it with `borrow` cannot have it.
 - A list passed to an `own` parameter belongs to the function afterwards. The caller cannot use it again.
@@ -189,7 +192,8 @@ An expression that would put one inner list or object in two places is refused a
 `[[0] for _ in range(3)]`, or `copy.deepcopy(rows)` with `import copy`, which the fix writes around each stored value, as in
 `sorted(copy.deepcopy(groups).items())`. `copy.deepcopy(rows[1:3])` copies the slice
 alone. A slice of a list that a call has just made, as `load()[:3]`, moves its items, because no other list holds them,
-and so does `return dict(found)` or `return list(found)` of a local variable, which ends there.
+and so does `return dict(found)` or `return list(found)` of a local variable, which ends there. `rows = rows[:10]` and
+`self.log = self.log[-50:]` keep a part of a list in place: the other items end there.
 
 A new list of items that belong to someone else, such as `[u for u in users if u.active]`, borrows them:
 
@@ -378,6 +382,8 @@ if __name__ == "__main__":
   level; `A, B = 1, 2`, `A, B, C = range(3)` and `A = B = 0` bind each name they hold.
 - `NAME: T = value` in the body of a plain class, which no method sets on `self`, is a constant as `ClassVar[T]` is.
 - `@dataclass class E(Exception)` is an exception made from its fields, as `E(code=1, text="a")`.
+- A class defined in a function is read as one of the file. It is refused where it reads a local of that function, where
+  it is a dataclass, whose printed name would change, and where its body makes a list, dict or object.
 - `__repr__ = __str__` in a class body gives a method a second name, and a default may name a constant of the class body above it.
 - `error = ParseError` gives a class or an exception a second name, which `raise error(...)` and `except error:` use.
 - A generator that an extension module exports gives Python an iterator with `close()`. Until it ends, the objects it was given

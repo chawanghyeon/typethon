@@ -161,6 +161,10 @@ def lends_slice(cx: FnCtxt, e: ast.Subscript, base: ListT) -> bool:
 
 
 def takes_items(cx: FnCtxt, e: ast.Subscript, base: ListT) -> bool:
+    if e in cx.recut and shared_items(base):
+        cx.enter.expr(cx, e.value, None, Mode.INOUT)
+        cx.taken_slices.add(e)
+        return True
     if not shared_items(base) or not made_here(cx, e.value):
         return False
     cx.uses[e.value] = Mode.OWN

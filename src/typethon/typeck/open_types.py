@@ -4,14 +4,15 @@ from dataclasses import replace
 from typing import NoReturn
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only, span_of, written_after
-from typethon.middle.contracts import nameable, type_fix
-from typethon.middle.program import INIT, Var
+from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only, span_of
+from typethon.middle.contracts import missing_type, nameable, typed_target
+from typethon.middle.program import INIT, Func, Var
 from typethon.middle.types import (
     FLOAT,
     INT,
     JSON_VALUE,
     JSONV,
+    LOST,
     NONE,
     STR,
     ClassT,
@@ -32,6 +33,7 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import source_text, stands_for
 from typethon.syntax.calls import empty_table
 from typethon.syntax.expressions import is_none
+from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.walk import own_nodes
 from typethon.typeck.arguments import typed_arguments
 from typethon.typeck.choices import Again
@@ -87,7 +89,7 @@ def started_as_json(cx: FnCtxt, name: str, literal: ast.expr) -> Fix | None:
     written = {ast.List: ListT(JSONV), ast.Dict: DictT(STR, JSONV)}.get(type(literal))
     if written is None:
         return None
-    return type_fix(cx.errors, written_after(cx.partial[name][0], f": {show(written)}"), "the type where it is made")
+    return typed_target(cx.errors, cx.partial[name][0], written, "the type where it is made")
 
 
 def fill_by_assignment(cx: FnCtxt, target: ast.Name, value: ast.expr) -> None:
@@ -103,6 +105,14 @@ def fill_by_assignment(cx: FnCtxt, target: ast.Name, value: ast.expr) -> None:
         )
     fill(cx, name, t)
     cx.types[target] = t
+
+
+def report_loose(cx: FnCtxt, func: Func) -> None:
+    for target in own_nodes(func.node):
+        t = cx.types.get(target) if isinstance(target, ast.Name) and loose_annotation(target) is not None else None
+        if isinstance(target, ast.Name) and t is not None and t != LOST:
+            with cx.errors.within():
+                raise missing_type(target, f"`{target.id}`", "", typed_target(cx.errors, target, t))
 
 
 def unfilled(cx: FnCtxt) -> None:
@@ -134,8 +144,7 @@ def untyped_none(cx: FnCtxt, target: ast.Name) -> CompileError:
     if t is None or not takes_type(cx, target):
         fix = help_only("write the type of that value before `| None`, as `current: int | None = None`")
     else:
-        text = cx.errors.show(show(t if isinstance(t, OptT) else OptT(t)))
-        fix = type_fix(cx.errors, written_after(target, f": {text}"), "the type of what it holds")
+        fix = typed_target(cx.errors, target, t if isinstance(t, OptT) else OptT(t))
     return error_at(target, Code.MISSING_ANNOTATION, message, fix)
 
 
@@ -192,8 +201,7 @@ def table_fix(cx: FnCtxt, target: ast.Name) -> Fix | None:
     t = table_holder(cx, found)
     if t is None:
         return several(cx, found, "it is given")
-    text = cx.errors.show(show(t))
-    return type_fix(cx.errors, written_after(target, f": {text}"), "the type of what it holds")
+    return typed_target(cx.errors, target, t)
 
 
 def learn_table(cx: FnCtxt, name: str, t: Type) -> NoReturn:
@@ -225,8 +233,7 @@ def used_early(cx: FnCtxt, name: str, t: Type | None) -> None:
     if t is None or [target] not in assigned:
         message = f"{message}; {partial_hint(cx, target, literal, True)}"
     else:
-        text = cx.errors.show(show(t))
-        fix = type_fix(cx.errors, written_after(target, f": {text}"), "the type of what it holds")
+        fix = typed_target(cx.errors, target, t)
     with cx.errors.within(cx.current().node):
         raise error_at(e, Code.MISSING_ANNOTATION, message, fix)
 

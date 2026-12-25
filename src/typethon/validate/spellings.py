@@ -95,6 +95,13 @@ class OneSpelling(Transformer):
                 arg.annotation = loosened(arg, arg.annotation, self.described)
         return node
 
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> ast.stmt:
+        self.generic_visit(node)
+        in_class = self.owner is not None and node in self.owner.body
+        if loosened(node.target, node.annotation, self.described) is not None or node.value is None or in_class:
+            return node
+        return placed(ast.Assign([node.target], node.value), node)
+
     def visit_List(self, node: ast.List) -> ast.expr:
         self.generic_visit(node)
         return placed(ast.Tuple(node.elts, node.ctx), node) if isinstance(node.ctx, ast.Store) else node

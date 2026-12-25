@@ -18,7 +18,6 @@ from typethon.middle.types import (
     OpaqueT,
     Type,
     UnionT,
-    member_help,
     parted,
     printable,
     show,
@@ -27,6 +26,7 @@ from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.new_nodes import called, called_method
 from typethon.typeck.enum_calls import enum_text
 from typethon.typeck.lineage import method_named
+from typethon.typeck.none_asserts import held_help
 from typethon.typeck.operators import held_value
 from typethon.typeck.shown import args_shown, require_shown
 from typethon.typeck.state import FnCtxt
@@ -96,7 +96,7 @@ def format_while_running(cx: FnCtxt, v: ast.FormattedValue, spec: ast.expr, t: T
     formatted(cx, v)
 
 
-def refuse_spec(t: Type, spec: ast.expr) -> CompileError:
+def refuse_spec(cx: FnCtxt, value: ast.expr, t: Type, spec: ast.expr) -> CompileError:
     if isinstance(t, UnionT):
         why = f"{show(t)} takes no format spec here, as each of its types reads a spec its own way"
     elif isinstance(t, ClassT | DynT) and t != JSONV:
@@ -108,7 +108,9 @@ def refuse_spec(t: Type, spec: ast.expr) -> CompileError:
         )
     else:
         why = f"{show(t)} takes no format spec, as in CPython"
-    return error_at(spec, Code.INVALID_FORMAT, why, member_help(t) or help_only("write `!s` to format its text"))
+    return error_at(
+        spec, Code.INVALID_FORMAT, why, held_help(cx, value, t) or help_only("write `!s` to format its text")
+    )
 
 
 def infer_JoinedStr(cx: FnCtxt, e: ast.JoinedStr, expected: Type | None, use: Mode) -> Type:
@@ -166,4 +168,4 @@ def require_formatted(cx: FnCtxt, v: ast.FormattedValue, t: Type, compound: bool
         raise error_at(v.value, Code.INVALID_FORMAT, f"an f-string field cannot show {show(t)}")
     require_shown(cx, t, v.value, Code.INVALID_FORMAT)
     if compound and spec is not None and v.conversion != ord("s") and not isinstance(t, EnumT):
-        raise refuse_spec(t, spec)
+        raise refuse_spec(cx, v.value, t, spec)

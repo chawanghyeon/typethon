@@ -170,7 +170,7 @@ def stages(joined: Joined, errors: Diagnostics, executable: bool) -> Program:
     prog.stored = stores.found
     classes = {*prog.classes, *prog.exceptions, *prog.records, *prog.enums}
     shown = {name: text.rpartition(".")[2] for name, text in errors.shown.items() if name in classes}
-    prog.class_names = shown
+    prog.class_names = {name: written for name, written in joined.renames.items() if name in classes} | shown
     prog.renames = joined.renames
     LIBRARIES.finish(prog, given)
     return prog

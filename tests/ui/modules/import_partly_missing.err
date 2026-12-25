@@ -3,7 +3,7 @@ error[unresolved-import]: `HTTPServer` of typethon answers one request at a time
   |
 2 | from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = help: use `HTTPServer`
+  = help: use `HTTPServer` (unsafe fix)
 
 error[missing-annotation]: parameter `text` needs a type annotation
  --> import_partly_missing.py:9:25

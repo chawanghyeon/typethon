@@ -10,7 +10,7 @@ def main() -> None:
     third, half = Fraction(1, 3), Fraction(1, 2)
     print(third**half)
     print(2**third)
-    print(sum([third, half], _fractions_Fraction(0)))
+    print(sum([third, half], Fraction(0)))
     print(third + Decimal("0.5"))
     print(third < "1")
     print(divmod(7, third))

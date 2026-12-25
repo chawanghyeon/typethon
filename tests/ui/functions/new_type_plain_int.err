@@ -3,6 +3,6 @@ error[invalid-assignment]: int is not a `UserId`, a type of its own over int
    |
 12 |     print(load(n))
    |                ^
-   = help: write `UserId(...)` around the value
+   = help: make it one: `UserId(n)` (unsafe fix)
 
 1 error

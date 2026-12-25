@@ -1,0 +1,15 @@
+error[unresolved-import]: `HTTPServer` of typethon answers one request at a time
+ --> class_in_function_kept.py:2:1
+  |
+2 | from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: use `HTTPServer` (unsafe fix)
+
+error[unsupported-syntax]: class `Point` is defined in a function, and CPython prints a dataclass of a function with the name of the function before `Point`
+  --> class_in_function_kept.py:15:5
+   |
+15 |     class Point:
+   |     ^^^^^^^^^^^^
+   = help: define `Point` at the top level of the file, and give its objects what they read as fields
+
+2 errors

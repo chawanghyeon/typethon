@@ -2,9 +2,10 @@ import ast
 from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at
+from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.middle.program import INIT, Collect, NestedDef, Steps
 from typethon.middle.types import STR, Mode
+from typethon.resolve.nested_definitions import KEPT
 from typethon.syntax.statements import assigned_names
 from typethon.typeck.annotations import resolve
 from typethon.typeck.assignments import assign_value
@@ -25,6 +26,8 @@ from typethon.typeck.stores import stmt_Assign, stmt_AugAssign, stmt_Delete
 
 def stmt(cx: FnCtxt, s: ast.stmt) -> None:
     handler = STATEMENTS.get(type(s))
+    if isinstance(s, ast.ClassDef):
+        raise class_in_function(cx, s)
     if handler is None:
         raise error_at(s, Code.UNSUPPORTED_SYNTAX, f"unsupported statement `{type(s).__name__}`")
     outer, cx.initializing = cx.initializing, builds_value(cx, s)
@@ -33,6 +36,14 @@ def stmt(cx: FnCtxt, s: ast.stmt) -> None:
     if isinstance(s, ast.Assign | ast.AnnAssign):
         kill_assigned(cx, [s])
         narrow_stored(cx, s)
+
+
+def class_in_function(cx: FnCtxt, s: ast.ClassDef) -> CompileError:
+    cx.poisoned.add(s.name)
+    reason = vars(s).get(KEPT, "typethon compiles each class once")
+    message = f"class `{s.name}` is defined in a function, and {reason}"
+    advice = help_only(f"define `{s.name}` at the top level of the file, and give its objects what they read as fields")
+    return error_at(s, Code.UNSUPPORTED_SYNTAX, message, advice)
 
 
 def builds_value(cx: FnCtxt, s: ast.stmt) -> bool:

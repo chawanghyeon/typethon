@@ -17,6 +17,7 @@ from typethon.diagnostics.errors import (
     replaced,
 )
 from typethon.lowering.dataclass_init import ordered_fields
+from typethon.lowering.lowered import Untyped
 from typethon.middle.program import (
     Func,
     Param,
@@ -61,6 +62,7 @@ from typethon.syntax.calls import empty_table
 from typethon.syntax.contracts import lends_result, written_contract
 from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import dotted_name, is_none, named
+from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.new_nodes import loaded, tuple_of
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import walk
@@ -115,7 +117,11 @@ def class_fields(cx: FnCtxt, node: ast.ClassDef) -> None:
     cls = cx.classes[node.name]
     for item in ordered_fields(node):
         name, info = field_name(item), field_info(item)
-        cls.fields[name] = known_type(cx, item, partial(resolve, cx, item.annotation))
+        if loose_annotation(item.target) is None:
+            cls.fields[name] = known_type(cx, item, partial(resolve, cx, item.annotation))
+        else:
+            cls.fields[name] = PENDING
+            cx.lowered.untyped.setdefault(node.name, {})[name] = Untyped(item.target, True)
         cls.fields[name] = absent_by_default(cx, item, item.annotation, info.default, cls.fields[name])
         if info.default is not None:
             cls.defaults[name] = default_of(cx, node.name, info.default, cls.fields[name], name)

@@ -30,7 +30,7 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import placed, source_text, stands_for
 from typethon.syntax.calls import method_call, starred
 from typethon.syntax.comprehensions import each_of, stored_pair
-from typethon.syntax.expressions import access_path, all_leaves, is_place, leaves, named
+from typethon.syntax.expressions import access_path, all_leaves, is_place, leaves, named, same_expression
 from typethon.syntax.names import plain_names, without_names
 from typethon.syntax.new_nodes import called, called_method, loaded, store_name
 from typethon.syntax.scopes import Comprehension
@@ -38,6 +38,7 @@ from typethon.syntax.walk import walk
 from typethon.typeck.annotations import converted_fix
 from typethon.typeck.any_lending import holds_any, read_as_lent
 from typethon.typeck.any_paths import looped_any
+from typethon.typeck.arguments import rewritten_call
 from typethon.typeck.assignments import lendable_part
 from typethon.typeck.blocks import block
 from typethon.typeck.conditions import each_branch
@@ -96,7 +97,20 @@ def listed_whole(cx: FnCtxt, e: ast.ListComp) -> ast.expr | None:
     return given if isinstance(held, ListT) and holds_any(held) else None
 
 
+def rows_of_any(cx: FnCtxt, e: ast.ListComp) -> ast.expr | None:
+    part = e.generators[0]
+    if len(e.generators) != 1 or part.ifs or not same_expression(e.elt, part.target):
+        return None
+    rows = method_call(part.iter)
+    made = rows is not None and rows[1].attr == "items" and base_type(cx, rows[1].value) == JSONV
+    return part.iter if made and isinstance(part.target, ast.Tuple) else None
+
+
 def infer_ListComp(cx: FnCtxt, e: ast.ListComp, expected: Type | None, use: Mode) -> Type:
+    rows = rows_of_any(cx, e)
+    if rows is not None:
+        cx.pinned.add(rows)
+        return rewritten_call(cx, e, rows)
     whole = listed_whole(cx, e)
     if whole is not None:
         name = f"$c{cx.fresh()}"

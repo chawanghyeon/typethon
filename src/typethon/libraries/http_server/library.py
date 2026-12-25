@@ -1,7 +1,9 @@
+import ast
 import http.server
 import inspect
 import re
 
+from typethon.diagnostics.errors import Applicability, Fix, replaced
 from typethon.libraries.filesystem.library import SOCKETS
 from typethon.libraries.http.names import HTTP
 from typethon.libraries.http_server.forms import CONNECTION, MODULE, lower_handlers, unpack_parameters
@@ -9,6 +11,7 @@ from typethon.libraries.mimetypes.library import LIBRARY as MIMETYPES
 from typethon.middle.library import Header, Library, Phase, Picked, Refusal, Stage, Variant, internal_name
 from typethon.middle.natives import Signatures, native_table
 from typethon.middle.types import BOOL, BYTES, COPY_RAISES, FLOAT, INT, NONE, STR, ClassRules
+from typethon.syntax.walk import walk
 
 HEADER = "server/blocking.h"
 SIGNATURES: Signatures = {
@@ -30,7 +33,20 @@ LISTING = inspect.getsource(http.server.SimpleHTTPRequestHandler.list_directory)
 STYLE = re.search(r"'(<style.*?)'", LISTING)
 HANDLER = http.server.BaseHTTPRequestHandler
 PARSING = inspect.getsource(HANDLER.parse_request)
-THREADS = Refusal("`HTTPServer` of typethon answers one request at a time", "use `HTTPServer`")
+THREADED = "ThreadingHTTPServer"
+
+
+def one_at_a_time(tree: ast.Module, stmt: ast.ImportFrom) -> Fix | None:
+    if any(a.name == THREADED and a.asname for a in stmt.names):
+        return None
+    names = dict.fromkeys(a.name.replace(THREADED, "HTTPServer") for a in stmt.names)
+    uses = [n for n in walk(tree) if isinstance(n, ast.Name) and n.id == THREADED]
+    line = replaced(stmt, f"from {stmt.module} import {', '.join(names)}")
+    edits = (line, *(replaced(n, "HTTPServer") for n in uses))
+    return Fix("use `HTTPServer`", Applicability.UNSAFE, edits)
+
+
+THREADS = Refusal("`HTTPServer` of typethon answers one request at a time", "use `HTTPServer`", one_at_a_time)
 
 LIBRARY = Library(
     MODULE,

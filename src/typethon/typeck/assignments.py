@@ -32,7 +32,15 @@ from typethon.middle.types import (
 )
 from typethon.syntax.annotation_parts import subscripted_name
 from typethon.syntax.astutil import source_text
-from typethon.syntax.expressions import access_path, is_none, leaves, named, takes_slice
+from typethon.syntax.expressions import (
+    access_path,
+    dotted_name,
+    is_none,
+    leaves,
+    named,
+    same_expression,
+    takes_slice,
+)
 from typethon.syntax.new_nodes import called
 from typethon.syntax.walk import children, own_nodes, walk
 from typethon.typeck.annotations import unassignable
@@ -173,6 +181,7 @@ def assign_name(cx: FnCtxt, target: ast.Name, value: ast.expr, annot: Type | Non
         return
     learn_borrow(cx, target, value)
     note_change(cx, target)
+    note_recut(cx, target, value)
     if isinstance(value, ast.Call):
         cx.pinned.add(value)
     bind_local(cx, target, var, new_value(cx, target, value, var, annot), list_kind(cx, target, var, value))
@@ -226,6 +235,14 @@ def becomes_none(cx: FnCtxt, target: ast.Name, var: Var) -> None:
 
 def learn_optional(cx: FnCtxt, target: ast.Name, value: ast.expr) -> None:
     remember_optional(cx, target, stored_value(cx, value, None))
+
+
+def note_recut(cx: FnCtxt, target: ast.expr, value: ast.expr) -> None:
+    if not takes_slice(value) or dotted_name(value.value) is None or not same_expression(value.value, target):
+        return
+    var = named_variable(cx, target) if isinstance(target, ast.Name) else None
+    if not isinstance(target, ast.Name) or (var is not None and var.kind in (Kind.LOCAL, Kind.OWN)):
+        cx.recut.add(value)
 
 
 def list_kind(cx: FnCtxt, target: ast.Name, var: Var | None, value: ast.expr) -> Kind:
@@ -290,6 +307,7 @@ def assign_place(cx: FnCtxt, target: ast.expr, value: ast.expr) -> None:
         return
     place = writable_place(cx, target)
     require_same_target(cx, target, value)
+    note_recut(cx, target, value)
     try:
         require_assignable(value, cx.enter.expr(cx, value, place, Mode.OWN), place)
     except CompileError:

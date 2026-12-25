@@ -179,6 +179,11 @@ static $ct tt_slice_take_$m($ct l, int64_t a, int64_t b, int64_t step, int64_t g
     tt_drop_$m(&l);
     return r;
 }
+static $ct tt_slice_out_$m($ct *l, int64_t a, int64_t b, int64_t step, int64_t given, int line) {
+    $ct held = step ? *l : ($ct){0};
+    if (step) *l = ($ct){0};
+    return tt_slice_take_$m(held, a, b, step, given, line);
+}
 static void tt_reverse_$m($ct *l) {
     for (int64_t i = 0, j = l->len - 1; i < j; i++, j--) {
         $e t = l->data[i];

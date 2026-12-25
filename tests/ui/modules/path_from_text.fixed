@@ -1,0 +1,14 @@
+from pathlib import Path
+
+
+def show(p: Path) -> str:
+    return p.name
+
+
+def main() -> None:
+    text = "a/b"
+    print(show(Path(text)))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,50 @@
+error[missing-annotation]: field `self.names` is `set`, which does not say what `set` holds
+ --> bare_containers_in_place.py:6:12
+  |
+6 |     names: set = field(default_factory=set)
+  |            ^^^
+  = help: write the type it holds: `set[str]` (safe fix)
+
+error[missing-annotation]: field `self.rows` is `list`, which does not say what `list` holds
+ --> bare_containers_in_place.py:7:11
+  |
+7 |     rows: list = field(default_factory=list)
+  |           ^^^^
+  = help: write the type it holds: `list[int]` (safe fix)
+
+error[missing-annotation]: field `self.items` is `list`, which does not say what `list` holds
+  --> bare_containers_in_place.py:16:21
+   |
+16 |         self.items: list = []
+   |                     ^^^^
+   = help: write the type it holds: `list[float]` (safe fix)
+
+error[missing-annotation]: field `self.index` is `dict`, which does not say what `dict` holds
+  --> bare_containers_in_place.py:17:21
+   |
+17 |         self.index: dict = {}
+   |                     ^^^^
+   = help: write the type it holds: `dict[str, float]` (safe fix)
+
+error[missing-annotation]: `groups` is `dict[str, set]`, which does not say what `set` holds
+  --> bare_containers_in_place.py:25:13
+   |
+25 |     groups: dict[str, set] = {}
+   |             ^^^^^^^^^^^^^^
+   = help: write the type of what it holds: `dict[str, set[int]]` (safe fix)
+
+error[missing-annotation]: `seen` is `set`, which does not say what `set` holds
+  --> bare_containers_in_place.py:26:11
+   |
+26 |     seen: set = set()
+   |           ^^^
+   = help: write the type of what it holds: `set[int]` (safe fix)
+
+error[missing-annotation]: `out` is `list`, which does not say what `list` holds
+  --> bare_containers_in_place.py:28:10
+   |
+28 |     out: list = []
+   |          ^^^^
+   = help: write the type of what it holds: `list[str]` (safe fix)
+
+7 errors

@@ -404,7 +404,8 @@ class Diagnostics:
         fix = d.fix
         if fix is not None:
             unseen = any(e.span.line < 0 for e in fix.edits)
-            fix = None if unseen else replace(fix, message=self.show(fix.message))
+            edits = tuple(replace(e, content=self.show(e.content)) for e in fix.edits)
+            fix = None if unseen else replace(fix, message=self.show(fix.message), edits=edits)
         if d.span.line >= 0:
             return Diagnostic(d.code, message, d.span, notes, fix)
         if notes:
@@ -418,7 +419,7 @@ class Diagnostics:
             return text
         names = sorted(self.shown, key=len, reverse=True)
         pattern = "|".join(map(re.escape, names))
-        return re.sub(rf"(?<!\w)({pattern})(?!\w)", lambda m: self.shown[m.group(1)], text)
+        return re.sub(rf"(?<![\w.])({pattern})(?!\w)", lambda m: self.shown[m.group(1)], text)
 
 
 HELD_ITEM = "an object that a list still holds has one owner, so this call cannot hand it out"

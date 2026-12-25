@@ -1,0 +1,43 @@
+from typethon import inout
+from typing import Self
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Seen:
+    names: set[str] = field(default_factory=set)
+    rows: list[int] = field(default_factory=list)
+
+    def add(self: inout[Self], name: str) -> None:
+        self.names.add(name)
+        self.rows.append(len(name))
+
+
+class Box:
+    def __init__(self) -> None:
+        self.items: list[float] = []
+        self.index: dict[str, float] = {}
+
+    def put(self: inout[Self], k: str, v: float) -> None:
+        self.items.append(v)
+        self.index[k] = v
+
+
+def main() -> None:
+    groups: dict[str, set[int]] = {}
+    seen: set[int] = set()
+    seen.add(3)
+    out: list[str] = []
+    out.append("a")
+    groups.setdefault("a", set()).add(1)
+    print(groups, seen, out)
+    s = Seen()
+    s.add("x")
+    print(s)
+    b = Box()
+    b.put("a", 1.0)
+    print(b.items)
+
+
+if __name__ == "__main__":
+    main()

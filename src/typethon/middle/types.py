@@ -6,7 +6,8 @@ from types import UnionType
 from typing import TypeGuard, TypeVar
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import LOST_TYPE, Fix, error_at, help_only
+from typethon.diagnostics.errors import LOST_TYPE, Applicability, Fix, error_at, help_only, replaced
+from typethon.syntax.astutil import source_text
 
 
 @dataclass(frozen=True)
@@ -684,6 +685,14 @@ def refused(e: ast.expr, t: Type, want: LitT) -> str:
     return f"{given} is not known to be one of the values of {show(want)}"
 
 
+def wrapped_as(e: ast.expr, t: Type, want: NewT) -> Fix:
+    if isinstance(t, NewT) or not isinstance(e, ast.Name | ast.Attribute | ast.Call | ast.Subscript | ast.Constant):
+        return help_only(f"write `{want.label}(...)` around the value")
+    text = f"{want.label}({source_text(e)})"
+    needs = () if want.twin is None else ((want.twin.module, want.twin.name),)
+    return Fix(f"make it one: `{text}`", Applicability.UNSAFE, (replaced(e, text),), needs)
+
+
 def admitted(e: ast.expr, t: Type, want: RefinedT) -> Type:
     if isinstance(want, FormatT):
         return want
@@ -696,7 +705,7 @@ def admitted(e: ast.expr, t: Type, want: RefinedT) -> Type:
             e,
             Code.INVALID_ASSIGNMENT,
             f"{show(t)} is not a `{want.label}`, a type of its own over {want.name}",
-            help_only(f"write `{want.label}(...)` around the value"),
+            wrapped_as(e, t, want),
         )
     assert isinstance(want, LitT)
     if isinstance(t, LitT) and set(t.values) <= set(want.values):
