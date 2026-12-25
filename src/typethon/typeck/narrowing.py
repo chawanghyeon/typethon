@@ -27,6 +27,7 @@ from typethon.typeck.never_returns import doubt
 from typethon.typeck.state import FnCtxt, Narrowed
 
 HELD = ".*"
+MEMBERS = ".|"
 EXCLUDED = ".!"
 RAISED = ".$raised"
 ONLY_NONE = UnionT((NONE,))
@@ -64,7 +65,7 @@ def held_members(cx: FnCtxt, value: ast.expr, t: Type) -> list[Type]:
 
 
 def whole_path(key: str) -> str:
-    return key.split(HELD)[0].split(EXCLUDED)[0]
+    return key.split(HELD)[0].split(EXCLUDED)[0].removesuffix(MEMBERS)
 
 
 def read_by(f: ast.expr) -> tuple[str, ...]:
@@ -153,7 +154,7 @@ def is_opened(cx: FnCtxt, e: ast.expr) -> bool:
 
 
 def possible(narrowed: Narrowed, key: str, t: OptT | UnionT) -> list[Type]:
-    found = narrowed.get(f"{key}.|")
+    found = narrowed.get(f"{key}{MEMBERS}")
     if isinstance(found, UnionT):
         return list(found.members)
     inner = t.inner if isinstance(t, OptT) else t
@@ -163,7 +164,7 @@ def possible(narrowed: Narrowed, key: str, t: OptT | UnionT) -> list[Type]:
 def known_none(cx: FnCtxt, e: ast.expr, names: Narrowed) -> bool:
     key = path_key(cx, e) if isinstance(e, ast.Name | ast.Attribute) else None
     held = {**cx.narrowed, **names}
-    return key is not None and key not in held and held.get(f"{key}.|") == ONLY_NONE
+    return key is not None and key not in held and held.get(f"{key}{MEMBERS}") == ONLY_NONE
 
 
 def within(key: str, roots: set[str | None], strict: bool) -> bool:

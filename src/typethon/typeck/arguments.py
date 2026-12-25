@@ -30,6 +30,7 @@ from typethon.middle.types import (
     OptT,
     TupleT,
     Type,
+    UnionT,
     VarTupleT,
     members_of,
     present,
@@ -43,6 +44,7 @@ from typethon.syntax.new_nodes import called, loaded, part_of
 from typethon.syntax.walk import copied, walk
 from typethon.typeck.annotations import converted_fix
 from typethon.typeck.bare_types import bare_result
+from typethon.typeck.narrowing import held_members
 from typethon.typeck.none_asserts import held_help
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.tables import as_builtin, declared_as
@@ -155,7 +157,8 @@ def undelivered(cx: FnCtxt, name: str, i: int, wanted: Type, got: Type) -> Compi
     return error_at(arg.annotation or arg, Code.INVALID_ARGUMENT_TYPE, message, fix)
 
 
-def value_fix(cx: FnCtxt, a: ast.expr, got: Type, wanted: Type) -> Fix | None:
+def value_fix(cx: FnCtxt, a: ast.expr, seen: Type, wanted: Type) -> Fix | None:
+    got = UnionT(tuple(held_members(cx, a, seen))) if isinstance(seen, UnionT) else seen
     if not isinstance(got, EnumT) or cx.enums[got.name].value_type() != wanted:
         converted = None if cx.uses.get(a) is Mode.INOUT else converted_fix(a, got, wanted)
         fix = bare_result(cx, a, wanted) or converted or typed_hint(cx, got, wanted)

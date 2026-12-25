@@ -1,0 +1,15 @@
+error[invalid-argument-type]: argument 1 of `half` must be float, got int | float
+ --> int_or_float_as_float.py:9:21
+  |
+9 |     return str(half(t))
+  |                     ^
+  = help: make it a float: `float(t)` (unsafe fix)
+
+error[invalid-argument-type]: argument 1 of `half` must be float, got int | float | str
+  --> int_or_float_as_float.py:14:21
+   |
+14 |         return half(t)
+   |                     ^
+   = help: make it a float: `float(t)` (unsafe fix)
+
+2 errors

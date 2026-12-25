@@ -317,7 +317,10 @@ def base_first(cx: FnCtxt, phase: Callable[[FnCtxt, ast.ClassDef], None], node: 
 def constructed_fields(cx: FnCtxt, node: ast.ClassDef) -> None:
     if node.name not in cx.constructed:
         return
-    if reads_unbuilt(cx, cx.funcs[f"{node.name}.__init__"]):
+    init = cx.funcs.get(f"{node.name}.__init__")
+    if init is None:
+        return
+    if reads_unbuilt(cx, init):
         cx.reading_values.append(node)
         return
     constructor_fields(cx, node)

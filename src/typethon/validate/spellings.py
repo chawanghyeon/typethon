@@ -68,6 +68,26 @@ def member_named(node: ast.expr, builtin: str, count: int) -> tuple[ast.expr, st
     return (node.args[0], name) if name is not None and name.isidentifier() and not iskeyword(name) else None
 
 
+def tested_name(e: ast.expr) -> str | None:
+    if not isinstance(e, ast.Call) or not calls_builtin(e, "isinstance") or len(e.args) != 2 or e.keywords:
+        return None
+    return e.args[0].id if isinstance(e.args[0], ast.Name) else None
+
+
+def tests_joined(values: list[ast.expr]) -> list[ast.expr]:
+    joined: list[ast.expr] = []
+    for value in values:
+        before = joined[-1] if joined else None
+        if isinstance(value, ast.Call) and isinstance(before, ast.Call) and tested_name(value) is not None:
+            if tested_name(value) == tested_name(before):
+                classes = [part for test in (before, value) for part in display_items(test.args[1]) or [test.args[1]]]
+                either = placed(ast.Tuple(classes, ast.Load()), before.args[1])
+                joined[-1] = placed(ast.Call(before.func, [before.args[0], either], []), before)
+                continue
+        joined.append(value)
+    return joined
+
+
 class OneSpelling(Transformer):
     def __init__(self, tree: ast.Module) -> None:
         self.single = not any(isinstance(n, ast.ClassDef) and len(n.bases) > 1 for n in tree.body)
@@ -116,6 +136,12 @@ class OneSpelling(Transformer):
         if node.attr != "__class__" or not isinstance(node.ctx, ast.Load):
             return node
         return placed(ast.Call(loaded("type", node), [node.value], []), node)
+
+    def visit_BoolOp(self, node: ast.BoolOp) -> ast.expr:
+        self.generic_visit(node)
+        if isinstance(node.op, ast.Or) and "isinstance" not in self.taken:
+            node.values = tests_joined(node.values)
+        return node if len(node.values) > 1 else node.values[0]
 
     def visit_UnaryOp(self, node: ast.UnaryOp) -> ast.expr:
         self.generic_visit(node)

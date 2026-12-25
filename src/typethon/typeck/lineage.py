@@ -159,7 +159,9 @@ def unresolved(func: Func) -> bool:
 
 def unbuilt(cx: FnCtxt, name: str) -> bool:
     init = cx.funcs.get(f"{name}.__init__")
-    return init is not None and (unresolved(init) or init.node in cx.errors.broken)
+    if init is None:
+        return name in cx.constructed
+    return unresolved(init) or init.node in cx.errors.broken
 
 
 def getter_of(cx: FnCtxt, e: ast.expr, base: Type) -> Func | None:

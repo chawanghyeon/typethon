@@ -9,6 +9,7 @@ from typethon.syntax.astutil import placed
 from typethon.syntax.import_forms import defined_names
 from typethon.syntax.imports import Imported, imported_by, imports_in
 from typethon.syntax.names import is_store
+from typethon.syntax.new_nodes import assigning, loaded
 from typethon.syntax.scopes import names_held_in, names_inside
 from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import Transformer, children, walk
@@ -21,6 +22,7 @@ class Raising:
     available: Callable[[Imported], bool]
     in_project: Callable[[Imported], bool]
     quiet: Callable[[Imported], bool]
+    is_function: Callable[[Imported], bool]
 
 
 @dataclass
@@ -91,12 +93,18 @@ class Raiser:
         found = imported_by(node)
         names = {i.local for i in found}
         uses = [n for n in walk(function) if isinstance(n, ast.Name) and n.id in names]
-        if any(n not in held or is_store(n) for n in uses) or any(i.name == "*" for i in found):
+        if any(i.name == "*" for i in found):
+            return False
+        if any(n not in held or is_store(n) for n in uses):
             return False
         inside = [self.given.in_project(i) for i in found]
         if any(inside):
             return all(inside) and all(map(self.given.quiet, found)) and node not in tried
         return node not in tried or all(map(self.given.available, found))
+
+    def is_value(self, node: Import, tried: set[ast.AST]) -> bool:
+        found = imported_by(node)
+        return node not in tried and all(self.given.is_function(i) and self.given.quiet(i) for i in found)
 
     def raise_from(self, function: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         tried = {n for t in walk(function) if isinstance(t, ast.Try | ast.TryStar) for n in walk(t)}
@@ -107,12 +115,23 @@ class Raiser:
                 after = block[block.index(node) + 1 :]
                 movable = self.movable(node, reached[ast.dump(node)], function, tried)
                 names = self.names_for(node) if movable else None
-                if names is None:
+                if names is None and not self.is_value(node, tried):
                     continue
+                changed = {k: v for k, v in (names or {}).items() if k != v}
                 for s in after:
-                    Renaming({k: v for k, v in names.items() if k != v}).visit(s)
-                block[block.index(node)] = placed(ast.Pass(), node)
+                    Renaming(changed).visit(s)
+                at = block.index(node)
+                block[at : at + 1] = self.hand_over(node) if names is None else [placed(ast.Pass(), node)]
                 self.keep(node)
+
+    def hand_over(self, node: Import) -> list[ast.stmt]:
+        left: list[ast.stmt] = []
+        for i in imported_by(node):
+            made, local = unused(i.local, self.taken), i.local
+            self.found.renames[made] = local
+            i.alias.asname = made
+            left.append(assigning(local, loaded(made, node), node))
+        return left
 
     def names_for(self, node: Import) -> dict[str, str] | None:
         found = [(i, self.renamed(i)) for i in imported_by(node)]

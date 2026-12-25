@@ -4,7 +4,7 @@ from difflib import SequenceMatcher
 from typethon.diagnostics.errors import Edit, Span, source_lines
 from typethon.syntax.astutil import source_text
 from typethon.syntax.branches import Branches, joined, last_line
-from typethon.syntax.imports import imported_by
+from typethon.syntax.imports import imported_by, imports_in
 from typethon.syntax.names import identifiers
 from typethon.syntax.rebinding import blocks
 from typethon.syntax.walk import walk
@@ -14,7 +14,7 @@ LOCKS = ("Lock", "RLock")
 
 
 def lock_names(tree: ast.Module) -> set[str]:
-    found = [i for s in tree.body if isinstance(s, ast.Import | ast.ImportFrom) for i in imported_by(s)]
+    found = imports_in(tree)
     whole = {f"{i.local}.{name}" for i in found if i.whole and i.module == THREADING for name in LOCKS}
     return whole | {i.local for i in found if not i.whole and i.module == THREADING and i.name in LOCKS}
 

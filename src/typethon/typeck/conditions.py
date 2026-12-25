@@ -29,7 +29,7 @@ from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import compared_pair, is_none, is_not
 from typethon.syntax.new_nodes import called, loaded
 from typethon.typeck.lineage import no_truth_method
-from typethon.typeck.narrowing import narrow, path_key, possible
+from typethon.typeck.narrowing import MEMBERS, narrow, path_key, possible
 from typethon.typeck.state import FnCtxt, Narrowed
 from typethon.typeck.typed_dict_calls import typed_narrowing
 
@@ -75,7 +75,7 @@ def compares_once(test: ast.expr, kinds: UnionType) -> TypeGuard[ast.Compare]:
 def narrowed_to(key: str, left: list[Type]) -> Narrowed:
     if len(left) == 1 and left != [NONE]:
         return {key: left[0]}
-    return {f"{key}.|": UnionT(tuple(left))}
+    return {f"{key}{MEMBERS}": UnionT(tuple(left))}
 
 
 def assigned(cx: FnCtxt, e: ast.expr) -> bool:

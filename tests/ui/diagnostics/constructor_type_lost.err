@@ -1,0 +1,13 @@
+error[invalid-type-form]: unknown type `Missing`
+ --> constructor_type_lost.py:5:47
+  |
+5 |     def request(self, method: str, **options: Missing) -> str: ...
+  |                                               ^^^^^^^
+
+error[unsupported-operator]: unsupported operand types int and str
+  --> constructor_type_lost.py:18:11
+   |
+18 |     print(1 + "a")
+   |           ^^^^^^^
+
+2 errors

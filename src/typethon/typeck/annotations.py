@@ -45,6 +45,7 @@ from typethon.middle.types import (
     frozenset_type,
     joined_literal,
     json_shaped,
+    members_of,
     present,
     refined_slot,
     set_type,
@@ -121,7 +122,7 @@ def converted_fix(node: ast.AST, got: Type, wanted: Type) -> Fix | None:
         return narrowed_fix(node, got.rules.narrowed[target])
     if isinstance(got, ClassT) and got.rules.reads_as and target == BYTES:
         return narrowed_fix(node, "bytes({})")
-    if got != INT or target != FLOAT:
+    if target != FLOAT or got == FLOAT or not {*members_of(got)} <= {INT, FLOAT}:
         return None
     whole = signed_literal(node)
     exact = whole is not None and abs(whole) <= EXACT_WHOLE

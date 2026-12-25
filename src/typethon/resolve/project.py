@@ -5,6 +5,7 @@ import re
 import sys
 from collections import Counter
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from functools import partial
 from itertools import takewhile
@@ -36,9 +37,9 @@ from typethon.resolve.package_versions import METADATA, Facts, write_versions
 from typethon.resolve.project_rename import Binding, Names, Renamer, Unit, own_name, replaced_builtins, unused
 from typethon.resolve.quiet_files import QuietFile
 from typethon.syntax.astutil import keep_written, placed
-from typethon.syntax.declarations import definition_names
+from typethon.syntax.declarations import definition_names, functions_by_name
 from typethon.syntax.import_forms import module_reads
-from typethon.syntax.imports import Imported, imported_by
+from typethon.syntax.imports import Imported, imported_by, imports_in
 from typethon.syntax.scopes import bound_in, names_inside
 from typethon.syntax.statements import assigned_name, assigned_names
 from typethon.syntax.walk import walk
@@ -209,6 +210,7 @@ class Loader:
         self.apart: list[tuple[Unit, Imported]] = []
         self.moved: dict[str, str] = {}
         self.calm: dict[str, bool] = {}
+        self.started: dict[str, int] = {}
         self.locals: dict[str, tuple[str, ...]] = {}
         self.misplaced: list[tuple[int, CompileError]] = []
         self.typing_imports: list[tuple[Unit, ast.Import | ast.ImportFrom]] = []
@@ -260,15 +262,41 @@ class Loader:
             return found is not None
         return self.locate(f"{key}.{i.name}") is not None or i.name in WORDS.findall(read(found.path))
 
-    def raising(self, package: str) -> Raising:
+    def raising(self, package: str, reader: str | None) -> Raising:
         modules = {*provided_modules(self.libraries), METADATA}
-        return Raising(partial(is_given, modules=modules), partial(self.finds, package), partial(self.quiet, package))
+        given, quiet = partial(is_given, modules=modules), partial(self.quiet, package, reader)
+        return Raising(given, partial(self.finds, package), quiet, partial(self.is_function, package))
 
-    def quiet(self, package: str, i: Imported) -> bool:
+    def is_function(self, package: str, i: Imported) -> bool:
+        location = None if i.whole else self.locate(key_of(package, i))
+        if location is None or location.path is None:
+            return False
+        with suppress(CompileError, OSError, UnicodeDecodeError):
+            return i.name in functions_by_name(parse(read(location.path)).body)
+        return False
+
+    def files_read(self, package: str, i: Imported) -> list[str]:
         key = key_of(package, i)
         member = f"{key}.{i.name}" if key else i.name
         keys = [key, member] if not i.whole and self.locate(member) is not None else [key]
-        return all(self.is_calm(k) for full in keys for k in [*ancestors(full), full] if k)
+        return [k for full in keys for k in [*ancestors(full), full] if k]
+
+    def start_with(self, tree: ast.Module, package: str) -> None:
+        found = imports_in(tree)
+        for key in [k for i in found if self.finds(package, i) for k in self.files_read(package, i)]:
+            if key in self.started:
+                continue
+            self.started[key] = sys.maxsize
+            location = self.locate(key)
+            if location is not None and location.path is not None:
+                with suppress(CompileError, OSError, UnicodeDecodeError):
+                    self.start_with(parse(read(location.path)), package_of(key, location))
+            self.started[key] = len(self.started)
+
+    def quiet(self, package: str, reader: str | None, i: Imported) -> bool:
+        read_by = self.started.get(reader or "", sys.maxsize)
+        files = self.files_read(package, i)
+        return all(self.started.get(key, sys.maxsize) < read_by or self.is_calm(key) for key in files)
 
     def is_calm(self, key: str) -> bool:
         if key in self.calm:
@@ -276,14 +304,13 @@ class Loader:
         self.calm[key] = True
         location = self.locate(key)
         if location is not None and location.path is not None:
-            package = key if location.folder is not None else key.rpartition(".")[0]
-            self.calm[key] = self.reads_calmly(location.path, package)
+            self.calm[key] = self.reads_calmly(location.path, package_of(key, location))
         return self.calm[key]
 
     def reads_calmly(self, path: Path, package: str) -> bool:
         def calm(node: ast.Import | ast.ImportFrom) -> bool:
             found = [i for i in imported_by(node) if self.finds(package, i)]
-            return all(self.quiet(package, i) for i in found)
+            return all(self.quiet(package, None, i) for i in found)
 
         try:
             tree = parse(read(path))
@@ -334,8 +361,7 @@ class Loader:
                 f"`{key}` is {ENTRY} itself: CPython runs it as `{SCRIPT}` and would load it again under this name",
                 help_only("move what both files need into a third file"),
             )
-        package = key if location.folder is not None else key.rpartition(".")[0]
-        unit = Unit(key, package, "", self.label_of(location), -(len(self.order) + 1))
+        unit = Unit(key, package_of(key, location), "", self.label_of(location), -(len(self.order) + 1))
         try:
             unit.text = read(location.path) if location.path is not None else ""
         except (OSError, UnicodeDecodeError) as e:
@@ -345,7 +371,7 @@ class Loader:
         self.register(unit)
         self.parsed(unit)
         decide(unit.tree, self.libraries, partial(self.finds, unit.package))
-        raised = raise_imports(unit.tree, self.raising(unit.package))
+        raised = raise_imports(unit.tree, self.raising(unit.package, unit.key))
         raised.renames |= raise_classes(unit.tree, self.executable)
         unit.late = raised.late
         self.moved.update(raised.renames)
@@ -739,6 +765,10 @@ def nowhere(key: str) -> Path | None:
     return None
 
 
+def package_of(key: str, location: Location) -> str:
+    return key if location.folder is not None else key.rpartition(".")[0]
+
+
 def alone(i: Imported) -> bool:
     return False
 
@@ -748,10 +778,12 @@ def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading)
     reading.errors.tops[-1] = file_top(tree, source, path, module)
     loader = None if origin is None else Loader(origin, reading)
     package = module.rpartition(".")[0]
+    if loader is not None:
+        loader.start_with(tree, package)
     decide(tree, reading.libraries, alone if loader is None else partial(loader.finds, package))
     modules = {*provided_modules(reading.libraries), METADATA}
-    lonely = Raising(partial(is_given, modules=modules), alone, alone)
-    raised = raise_imports(tree, lonely if loader is None else loader.raising(package))
+    lonely = Raising(partial(is_given, modules=modules), alone, alone, alone)
+    raised = raise_imports(tree, lonely if loader is None else loader.raising(package, None))
     raised.renames |= raise_classes(tree, reading.executable)
     written = str(origin.path.resolve()) if origin is not None and reading.executable else None
     write_file_names(tree, written)
