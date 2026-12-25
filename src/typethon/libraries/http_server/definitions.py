@@ -574,4 +574,4 @@ class HTTPServer:
         self.server_close()
 
 
-__all__ = ["BaseHTTPRequestHandler", "HTTPServer", "SimpleHTTPRequestHandler"]
+__all__ = ["BaseHTTPRequestHandler", "HTTPServer", "HTTPStatus", "SimpleHTTPRequestHandler"]

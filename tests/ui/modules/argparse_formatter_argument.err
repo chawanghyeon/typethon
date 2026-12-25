@@ -1,0 +1,13 @@
+error[unsupported-syntax]: a formatter takes the name of the program, `max_help_position=` and `width=`
+ --> argparse_formatter_argument.py:8:9
+  |
+8 |         super().__init__(prog, width=width)
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: a formatter takes the name of the program, `max_help_position=` and `width=`
+  --> argparse_formatter_argument.py:14:80
+   |
+14 |     named = argparse.ArgumentParser(prog="named", formatter_class=lambda prog: argparse.HelpFormatter(WIDTH))
+   |                                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+2 errors

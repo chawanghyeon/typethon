@@ -3,15 +3,16 @@ import os
 import re
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from typethon.libraries.argparse.run import SHOWN, TEXT, VALUE
-from typethon.libraries.argparse.values import Written
+from typethon.libraries.argparse.values import LAID_OUT, Written
 
 LITERAL, FILLED, KEPT_LINES, ACTION, ACTION_KEPT_LINES, USAGE = range(6)
 WIDE = 1_000_000
 USAGE_START = "usage: "
 APART = " " * 50
+PLACE = 24
 NAMED = "p"
 SHOWN_FIELDS = ("default", "type", "choices", "dest", "metavar", "const", "nargs", "required", "option_strings")
 SHOWN_FIELDS += ("version",)
@@ -31,10 +32,12 @@ class Part:
     value: int = -1
     options: tuple[str, ...] = ()
     positionals: tuple[str, ...] = ()
+    place: int = PLACE
+    width: int = 0
 
     def source(self) -> str:
         layout = (self.kind, self.text, self.indent, self.longest, self.head, self.value)
-        fields = [*layout, list(self.options), list(self.positionals)]
+        fields = [*layout, list(self.options), list(self.positionals), self.place, self.width]
         return f"_argp_Part({', '.join(map(repr, fields))})"
 
 
@@ -121,38 +124,38 @@ class Page:
         self.texts = texts
         self.parts: list[Part] = []
 
-    def mark(self, part: Part) -> str:
-        self.parts.append(part)
+    def mark(self, shown: argparse.HelpFormatter, part: Part) -> str:
+        self.parts.append(replace(part, **getattr(shown, LAID_OUT, {})))
         return f"\0{len(self.parts) - 1}\0"
 
     def usage(
         self, shown: argparse.HelpFormatter, given: str | None, actions: Sequence[argparse.Action], groups: Groups
     ) -> str:
         if given is not None:
-            return self.mark(Part(LITERAL, f"{USAGE_START}{given % {'prog': shown._prog}}\n\n"))
+            return self.mark(shown, Part(LITERAL, f"{USAGE_START}{given % {'prog': shown._prog}}\n\n"))
         line = usage_text(shown, actions, groups, USAGE_START)[len(f"{USAGE_START}{NAMED} ") :]
         if not line:
-            return self.mark(Part(USAGE, shown._prog))
+            return self.mark(shown, Part(USAGE, shown._prog))
         parts, found = usage_parts(shown, actions, groups), option_count(shown, actions, groups)
         count = len(parts) if found is None else found
         options, positionals = tuple(parts[:count]), tuple(parts[count:])
-        return self.mark(Part(USAGE, shown._prog, head=line, options=options, positionals=positionals))
+        return self.mark(shown, Part(USAGE, shown._prog, head=line, options=options, positionals=positionals))
 
     def text(self, shown: argparse.HelpFormatter, given: str) -> str:
         plain = type(shown)._fill_text is argparse.HelpFormatter._fill_text
         kind, number, fields = FILLED if plain else KEPT_LINES, run_time(given), (("prog", shown._prog),)
         if number is not None:
             value = self.texts.numbered(Template(number, "%(prog)", "", fields))
-            return self.mark(Part(kind, indent=shown._current_indent, value=value))
+            return self.mark(shown, Part(kind, indent=shown._current_indent, value=value))
         text = given % dict(fields) if "%(prog)" in given else given
-        return self.mark(Part(kind, text, shown._current_indent))
+        return self.mark(shown, Part(kind, text, shown._current_indent))
 
     def action(self, shown: argparse.HelpFormatter, action: argparse.Action) -> str:
         plain = type(shown)._split_lines is argparse.HelpFormatter._split_lines
         text, value = self.help_text(shown, action)
         head, indent = shown._format_action_invocation(action), shown._current_indent
         kind = ACTION if plain else ACTION_KEPT_LINES
-        made = self.mark(Part(kind, text, indent, shown._action_max_length, head, value))
+        made = self.mark(shown, Part(kind, text, indent, shown._action_max_length, head, value))
         return made + "".join(shown._format_action(sub) for sub in shown._iter_indented_subactions(action))
 
     def help_text(self, shown: argparse.HelpFormatter, action: argparse.Action) -> tuple[str, int]:

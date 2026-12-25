@@ -18,7 +18,7 @@ from typethon.syntax.contracts import mode_of
 from typethon.syntax.expressions import dotted_name, is_none, named, string_literal
 from typethon.syntax.import_forms import reads_member, reads_module
 from typethon.syntax.names import loaded_names, names_within
-from typethon.syntax.scopes import bound_in, scope_table
+from typethon.syntax.scopes import bound_in, parameter_names, scope_table
 from typethon.syntax.statements import undocumented
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import constant
@@ -37,6 +37,8 @@ FORMATTERS = (
     "ArgumentDefaultsHelpFormatter",
     "MetavarTypeHelpFormatter",
 )
+LAID_OUT = "laid_out"
+SIZES = {"max_help_position": "place", "width": "width"}
 CONSTANTS = ("SUPPRESS", "OPTIONAL", "ZERO_OR_MORE", "ONE_OR_MORE")
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 CALLED: dict[str, object] = {
@@ -417,14 +419,38 @@ class Values:
     def formatter(self, node: ast.expr) -> object:
         if isinstance(node, ast.Attribute) and is_argparse(node, node.attr) and node.attr in FORMATTERS:
             return getattr(argparse, node.attr)
-        made = self.classes.get(node.id) if isinstance(node, ast.Name) else None
-        if made is not None and joins_formatters(made):
-            return type(made.name, tuple(self.formatter(base) for base in made.bases), {})
+        if isinstance(node, ast.Lambda) and isinstance(node.body, ast.Call):
+            made = self.formatter(node.body.func)
+            return type("Laid", (made,), self.layout(node.body, node.args)) if isinstance(made, type) else made
+        found = self.classes.get(node.id) if isinstance(node, ast.Name) else None
+        if found is not None and joins_formatters(found):
+            started = base_call(found)
+            options = {} if started is None else self.layout(*started)
+            return type(found.name, tuple(self.formatter(base) for base in found.bases), options)
         raise fail(
             node,
-            f"`formatter_class` is one of {', '.join(f'`argparse.{n}`' for n in FORMATTERS)}, or a class that only "
-            "joins them",
+            f"`formatter_class` is one of {', '.join(f'`argparse.{n}`' for n in FORMATTERS)}, a class that only "
+            "joins them, or a lambda that calls one",
+            "write `lambda prog: argparse.HelpFormatter(prog, max_help_position=40)` for another layout",
         )
+
+    def layout(self, call: ast.Call, given: ast.arguments) -> dict[str, object]:
+        written = {str(kw.arg): kw.value for kw in call.keywords if kw.arg not in (None, "prog")}
+        own = parameter_names(given)
+        known = hands_program_on(call, given) and not any(loaded_names(size) & own for size in written.values())
+        sizes = {name: self.literal(size) for name, size in written.items()} if known else {}
+        if not known or not all(name in SIZES and type(size) is int and size > 0 for name, size in sizes.items()):
+            raise fail(call, "a formatter takes the name of the program, `max_help_position=` and `width=`")
+        return {LAID_OUT: {SIZES[name]: size for name, size in sizes.items()}}
+
+
+def hands_program_on(call: ast.Call, given: ast.arguments) -> bool:
+    passed = [a.value if isinstance(a, ast.Starred) else a for a in call.args]
+    passed += [kw.value for kw in call.keywords if kw.arg in (None, "prog")]
+    names = [e.id if isinstance(e, ast.Name) else "" for e in passed]
+    own = parameter_names(given)
+    packed = None if given.kwarg is None else given.kwarg.arg
+    return len(call.args) <= 1 and ("prog" if "prog" in own else packed) in names and own.issuperset(names)
 
 
 def once_stored(node: ast.AST) -> set[str]:
@@ -432,6 +458,21 @@ def once_stored(node: ast.AST) -> set[str]:
     return {name for name, places in sites.items() if len(places) == 1}
 
 
+def written_body(node: ast.ClassDef | ast.FunctionDef) -> list[ast.stmt]:
+    return [s for s in undocumented(node.body) if not isinstance(s, ast.Pass)]
+
+
+def base_call(node: ast.ClassDef) -> tuple[ast.Call, ast.arguments] | None:
+    body = written_body(node)
+    if len(body) != 1 or not isinstance(body[0], ast.FunctionDef) or body[0].name != "__init__":
+        return None
+    inner = written_body(body[0])
+    found = method_call(inner[0].value) if len(inner) == 1 and isinstance(inner[0], ast.Expr) else None
+    if found is None or found[1].attr != "__init__" or called_name(found[1].value) != "super":
+        return None
+    return found[0], body[0].args
+
+
 def joins_formatters(node: ast.ClassDef) -> bool:
-    body = [s for s in undocumented(node.body) if not isinstance(s, ast.Pass)]
-    return bool(node.bases) and not body and all(any(is_argparse(b, f) for f in FORMATTERS) for b in node.bases)
+    plain = not written_body(node) or base_call(node) is not None
+    return bool(node.bases) and plain and all(any(is_argparse(b, f) for f in FORMATTERS) for b in node.bases)

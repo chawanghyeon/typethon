@@ -63,7 +63,7 @@ LIBRARY = Library(
         "SERVER": HANDLER.server_version,
     },
     class_rules={internal_name(MODULE, name): ClassRules(handle=True, uncopied=COPY_RAISES) for name in HANDLES},
-    same_as={"HTTPMessage": (HTTP_CLIENT.name, "HTTPMessage")},
+    same_as={"HTTPMessage": (HTTP_CLIENT.name, "HTTPMessage"), "HTTPStatus": (HTTP.name, "HTTPStatus")},
     refused={f"{MODULE}.ThreadingHTTPServer": THREADS},
     stages=(
         Stage(Phase.NAMED, lambda tree, given: lower_handlers(tree)),

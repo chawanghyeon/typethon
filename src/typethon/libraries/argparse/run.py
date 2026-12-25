@@ -20,6 +20,8 @@ class _argp_Part:
     value: int
     options: list[str]
     positionals: list[str]
+    place: int
+    width: int
 
 
 @dataclass

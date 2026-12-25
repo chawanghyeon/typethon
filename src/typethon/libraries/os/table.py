@@ -151,7 +151,9 @@ TABLE = {
     "os.rename": with_files(entry(NONE, RENAME, SRC, DST)),
     "os.replace": with_files(entry(NONE, RENAME, SRC, DST)),
     "os.link": with_files(entry(NONE, "tt_fs_link({0}, {1}, {line})", SRC, DST)),
-    "os.symlink": with_files(entry(NONE, "tt_fs_symlink({0}, {1}, {line})", SRC, DST)),
+    "os.symlink": with_files(
+        entry(NONE, "tt_fs_symlink({0}, {1}, {line})", SRC, DST, arg("target_is_directory", BOOL, default="False"))
+    ),
     "os.readlink": with_files(entry(STR, "tt_fs_readlink({0}, {line})", PATH)),
     "os.path.islink": entry(BOOL, "tt_path_stat({0}, S_IFLNK)", PATH),
     "os.path.join/1": entry(STR, "tt_copy_str({0})", arg("a", STR)),

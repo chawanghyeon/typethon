@@ -119,7 +119,8 @@ if __name__ == "__main__":
   `path = Path(path)`, without an `isinstance` test. `iterdir` and `glob` give lists.
 - A `csv` writer is made over a file that a variable or a field holds, and is not passed on: pass the file. Options are keywords.
 - `os.environ[key] = value`, `del`, `setdefault`, `pop` and `update` change the environment of a program. An extension
-  module only reads it. `os.walk` and `os.scandir` are called in the `for` that reads them.
+  module only reads it. `os.walk` and `os.scandir` are called in the `for` that reads them. `posixpath` is `os.path`.
+- `urlencode` takes `quote_via=quote`. `calendar.timegm` takes a `struct_time`.
 - `stat` has the mode constants, `S_ISDIR` and the others, `S_IMODE`, `S_IFMT` and `filemode`.
 - `tempfile` has `TemporaryDirectory`, `NamedTemporaryFile`, `TemporaryFile`, `mkdtemp` and `gettempdir`.
 - `configparser`: write with `cfg.set(section, key, value)`, not `cfg["a"]["x"] = ...`.

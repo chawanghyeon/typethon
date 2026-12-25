@@ -586,7 +586,7 @@ Pydantic models rewritten as classes (pydantic).
 | `libraries/os/table.py` | the table of the calls of `os` with their types and C, and its constants | CPython `Modules/posixmodule.c` |
 | `libraries/os/environment.py` | in a program: `os.environ[k] = v`, `os.environ[k] += v`, `del os.environ[k]`, `setdefault`, `pop` and `update` as calls of typethon functions over `setenv` and `unsetenv` | CPython `Lib/os.py` `_Environ` |
 | `libraries/os/rewrite.py` | `os.environ[k]` and `k in os.environ` as calls, and `os.path.join` of more parts as nested calls | `rustc_ast_lowering` |
-| `libraries/os/forms.py` | `os.environ` where a copy of it is read, `os.walk`, `os.scandir`, `os.stat`, `os.lstat`, `os.DirEntry`, `os.stat_result`, `os.execv` and its kin, `os.get_terminal_size` and `os.terminal_size`: each written as the function or class of the typethon source that stands for it, added after the imports of a program that names it; a `for` over `os.walk` whose body reads the list of folders written as a `while` that hands the list back before the next step, so changing it prunes the walk; `onerror=` and a call whose items are not read on the spot refused | CPython `Lib/os.py` `walk`, `Modules/posixmodule.c` |
+| `libraries/os/forms.py` | `posixpath` read as `os.path`; `os.environ` where a copy of it is read, `os.walk`, `os.scandir`, `os.stat`, `os.lstat`, `os.DirEntry`, `os.stat_result`, `os.execv` and its kin, `os.get_terminal_size` and `os.terminal_size`: each written as the function or class of the typethon source that stands for it, added after the imports of a program that names it; a `for` over `os.walk` whose body reads the list of folders written as a `while` that hands the list back before the next step, so changing it prunes the walk; `onerror=` and a call whose items are not read on the spot refused | CPython `Lib/os.py` `walk`, `Modules/posixmodule.c` |
 
 ### `libraries/pathlib/`
 
@@ -700,7 +700,7 @@ Pydantic models rewritten as classes (pydantic).
 
 | module | stage | modeled on |
 |---|---|---|
-| `libraries/urllib_parse/library.py` | what `urllib.parse` gives the compiler: the definitions that `urlencode` with `doseq` and `unquote` and `unquote_plus` with an encoding or `errors` call; and `from urllib import parse, robotparser` read as an `import` of each | CPython `Lib/urllib/parse.py` |
+| `libraries/urllib_parse/library.py` | what `urllib.parse` gives the compiler: the definitions that `urlencode` with `doseq` or `quote_via` and `unquote` and `unquote_plus` with an encoding or `errors` call; and `from urllib import parse, robotparser` read as an `import` of each | CPython `Lib/urllib/parse.py` |
 
 ### `libraries/urllib_robotparser/`
 

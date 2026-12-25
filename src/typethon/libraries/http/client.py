@@ -64,7 +64,9 @@ MESSAGE = "email.message"
 BESIDE_MESSAGE = (MESSAGE, "email.utils")
 ADVICE = {
     "httpx.Auth": "pass the headers that `auth_flow` sets as `headers=` of the request or the client, "
-    "or `auth=` a pair or `httpx.DigestAuth(username, password)`"
+    "or `auth=` a pair or `httpx.DigestAuth(username, password)`",
+    "urllib.request.getproxies": 'read the proxy of the environment as `os.environ.get("https_proxy")`; '
+    "`getproxies` also reads the settings of the system, which typethon does not",
 }
 ALIAS_FIX = help_only("write `import httpx` and use `httpx.NAME`, or `from httpx import NAME`")
 
@@ -276,7 +278,7 @@ def prelude(families: set[str], used: set[str]) -> str:
     sources = {
         "httpx": httpx_prelude.source(asynchronous, httpx_prelude.VERIFY in used),
         "requests": requests_prelude.requests_source(),
-        "urllib": urllib_prelude.urllib_source(urllib_prelude.INSTALL in used),
+        "urllib": urllib_prelude.urllib_source(used),
     }
     shared = [COOKIE_CLASS, SESSION_HEADERS_CLASS, ASYNC_CORE if asynchronous else "", decoding(), DIGEST_SOURCE]
     chosen = [sources[family] for family in sorted(families)]

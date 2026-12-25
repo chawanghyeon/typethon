@@ -3,7 +3,7 @@ import re
 import string
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, top_of
+from typethon.diagnostics.errors import Diagnostics, error_at, help_only, top_of
 from typethon.libraries.logging.loggers import LOG_LEVELS
 from typethon.middle.library import Expansion
 from typethon.syntax.astutil import placed
@@ -16,6 +16,7 @@ from typethon.syntax.import_forms import (
     reads_member,
     reads_module,
     unfold_imports,
+    whole_imports,
 )
 from typethon.syntax.imports import imports_in
 from typethon.syntax.new_nodes import called_method, constants_at, part_of
@@ -55,26 +56,39 @@ FIELDS = {
 }
 
 
+def not_provided(errors: Diagnostics, node: ast.AST, name: str) -> None:
+    errors.unresolved(node, f"typethon has no `{HANDLERS}.{name}`", help_only(f"`{HANDLERS}` provides `{ROTATING}`"))
+
+
 def lower_handlers(tree: ast.Module, given: Expansion) -> None:
+    whole_imports(tree, (MODULE,), (HANDLERS,))
     if not imports_module(tree, HANDLERS):
         return
-    for i in imports_in(tree):
-        if not i.absolute or i.module != HANDLERS or (i.whole and i.aliased):
-            continue
+    unfold_imports(tree, HANDLERS, (), given.errors)
+    for i in [i for i in imports_in(tree) if i.absolute and i.module == HANDLERS]:
         if isinstance(i.statement, ast.Import):
             i.alias.name = MODULE
-        elif all(alias.name == ROTATING for alias in i.statement.names):
+        elif i.name == ROTATING:
             i.statement.module = MODULE
             i.alias.name, i.alias.asname = f"handlers__{ROTATING}", i.path
-    HandlerNames().visit(tree)
+        else:
+            not_provided(given.errors, i.statement, i.name)
+    HandlerNames(given.errors).visit(tree)
+    given.errors.settle(tree)
 
 
 class HandlerNames(Transformer):
+    def __init__(self, errors: Diagnostics) -> None:
+        self.errors = errors
+
     def visit_Attribute(self, node: ast.Attribute) -> ast.Attribute:
         self.generic_visit(node)
         owner = node.value
-        if node.attr == ROTATING and isinstance(owner, ast.Attribute) and reads_member(owner, MODULE, "handlers"):
-            node.value, node.attr = owner.value, f"handlers__{ROTATING}"
+        if not isinstance(owner, ast.Attribute) or not reads_member(owner, MODULE, "handlers"):
+            return node
+        if node.attr != ROTATING:
+            not_provided(self.errors, node, node.attr)
+        node.value, node.attr = owner.value, f"handlers__{ROTATING}"
         return node
 
 

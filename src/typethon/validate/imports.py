@@ -281,6 +281,8 @@ def unavailable_import(node: ast.Import | ast.ImportFrom, errors: Diagnostics, l
     if reason is not None:
         fix = lock_free(node, errors) if refused.module == THREADING else None
         return error_at(node, Code.UNRESOLVED_IMPORT, reason, fix)
+    if module in listed:
+        return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{module}.{name}`")
     return error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no module `{module or name}`", NO_MODULE)
 
 

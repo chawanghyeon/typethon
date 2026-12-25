@@ -1,10 +1,17 @@
 static void tt_net_free_all(void);
+static int64_t tt_net_opened;
 
 static tt_net_client *tt_net_held(int64_t handle) {
     for (tt_net_client *c = tt_net_clients; c != NULL; c = c->next) {
-        if ((int64_t)(intptr_t)c == handle) return c;
+        if (c->number == handle) return c;
     }
     return NULL;
+}
+
+static bool tt_net_closed(int64_t handle, int line) {
+    (void)line;
+    tt_net_client *c = tt_net_held(handle);
+    return c == NULL || c->closed;
 }
 
 static void tt_net_flush(tt_net_client *c) {
@@ -30,13 +37,14 @@ static void tt_net_client_drop(tt_net_client *c) {
 static int64_t tt_net_open_client(bool verify, int64_t style, tt_str *cookies, int line) {
     (void)line;
     tt_net_client *c = tt_alloc(sizeof(tt_net_client));
-    *c = (tt_net_client){NULL, NULL, verify, false, false, 0, (int)style, NULL, {{0}}, tt_net_clients, {{0}}};
+    int64_t number = ++tt_net_opened;
+    *c = (tt_net_client){NULL, NULL, verify, false, false, 0, (int)style, NULL, {{0}}, tt_net_clients, {{0}}, number};
     for (int i = 0; i < TT_NET_NOTES; i++) c->notes[i] = tt_no_str();
     tt_net_cookies_add(&c->cookies, cookies);
     tt_net_clients = c;
     tt_on_exit(tt_net_free_all);
     signal(SIGPIPE, SIG_IGN);
-    return (int64_t)(intptr_t)c;
+    return c->number;
 }
 
 static void tt_net_close_client(int64_t handle, int line) {

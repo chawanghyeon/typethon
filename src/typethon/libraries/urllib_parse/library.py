@@ -3,6 +3,7 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.library import Library, Phase, Stage, defined_in
+from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.calls import keyword_values
 from typethon.syntax.expressions import is_false, string_literal
 from typethon.syntax.import_forms import whole_imports
@@ -10,12 +11,26 @@ from typethon.syntax.import_forms import whole_imports
 MODULE = "urllib.parse"
 MODULES = (MODULE, "urllib.robotparser")
 HANDLERS = ("strict", "ignore", "replace")
+QUOTING = ("quote", "quote_plus")
+QUOTED = "write `quote_via=quote`, with `from urllib.parse import quote`"
+PAIRS = "give a list with one pair for each value, as `[(k, v) for k, vs in query.items() for v in vs]`"
 WITH_BYTES = "work with the bytes of `unquote_to_bytes(text)` to keep the ones that are no text"
 
 
 def sequences_given(call: ast.Call) -> bool:
     given = [k.value for k in call.keywords if k.arg == "doseq"] + call.args[1:2]
     return not all(map(is_false, given))
+
+
+def quoting_given(call: ast.Call) -> bool:
+    via = keyword_values(call).get("quote_via")
+    if via is None:
+        return False
+    if last_name(via) not in QUOTING:
+        raise error_at(via, Code.INVALID_ARGUMENTS, "`quote_via` is `quote` or `quote_plus`", help_only(QUOTED))
+    if sequences_given(call):
+        raise error_at(via, Code.INVALID_ARGUMENTS, "`urlencode` takes `quote_via` without `doseq`", help_only(PAIRS))
+    return True
 
 
 def decoding_given(call: ast.Call) -> bool:
@@ -32,7 +47,7 @@ LIBRARY = Library(
     MODULE,
     sources=defined_in(MODULE),
     overloads={
-        "urlencode": (("urlencode__doseq", sequences_given),),
+        "urlencode": (("urlencode__quoted", quoting_given), ("urlencode__doseq", sequences_given)),
         "unquote": (("unquote__decoded", decoding_given),),
         "unquote_plus": (("unquote_plus__decoded", decoding_given),),
     },

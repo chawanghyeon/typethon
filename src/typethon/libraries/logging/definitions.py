@@ -87,15 +87,20 @@ def check_level(level: int | str) -> int:
 
 
 class LogRecord:
-    def __init__(self, name: str, levelno: int, message: str) -> None:
+    def __init__(self, name: str, levelno: int, message: str, template: str | None) -> None:
         now = time.time_ns()
         self.name: str = name
         self.levelno: int = levelno
         self.levelname: str = getLevelName(levelno)
+        self.template: str = message if template is None else template
         self.message: str = message
         self.seconds: int = now // 1000000000
         self.created: float = now / 1e9
         self.msecs: float = float(now % 1000000000 // 1000000)
+
+    @property
+    def msg(self) -> str:
+        return self.template
 
     @property
     def process(self) -> int:
@@ -670,6 +675,9 @@ class Logger:
     def warning(self, msg: str) -> None:
         record_message(self, 30, msg)
 
+    def warn(self, msg: str) -> None:
+        record_message(self, 30, msg)
+
     def error(self, msg: str) -> None:
         record_message(self, 40, msg)
 
@@ -701,10 +709,10 @@ def place_of(logger: int, handler: int) -> int:
     return -1
 
 
-def record_message(logger: Logger, level: int, message: str) -> None:
+def record_message(logger: Logger, level: int, message: str, template: str | None = None) -> None:
     if not logger.isEnabledFor(level):
         return
-    record = LogRecord(logger.name, level, message)
+    record = LogRecord(logger.name, level, message, template)
     found = 0
     at = logger.number
     while at >= 0:

@@ -11,6 +11,7 @@ CALLS, WAITING = "client/http_calls.h", "client/http_async.h"
 SIGNATURES: dict[str, tuple[tuple[Type, ...], Type, str]] = {
     "open_client": ((BOOL, INT, STR), INT, "open_client"),
     "close_client": ((INT,), NONE, "close_client"),
+    "closed": ((INT,), BOOL, "closed"),
     "start": ((INT, STR, STR, STR, STR, BYTES, FLOAT, BOOL, INT), INT, "start"),
     "run": ((INT,), NONE, "run"),
     "wait": ((INT,), CoroT("$future_net", NONE, native="Anet"), "wait"),

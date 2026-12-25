@@ -8,7 +8,8 @@ from typethon.middle.natives import built
 from typethon.syntax.astutil import anchor_of, placed, source_text
 from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import is_constant, is_none, named
-from typethon.syntax.import_forms import imports_module, reads_member, reads_module, rewrites_module
+from typethon.syntax.import_forms import imports_module, local_name, reads_member, reads_module, rewrites_module
+from typethon.syntax.imports import loads_from
 from typethon.syntax.names import attributes_in, names_of, plain_names
 from typethon.syntax.new_nodes import assigning, called, called_method, entries_given, loaded
 from typethon.syntax.statements import after_imports, replaced_in
@@ -28,7 +29,7 @@ NAMED = {
 }
 MEMBERS = (*LOOPED, *NAMED)
 IMPORTED = {*MEMBERS, *(key.split(".")[1] for key in (*TABLE, *CONSTANTS) if key.startswith(f"{MODULE}."))}
-PATH = "path"
+PATH, POSIX = "path", "posixpath"
 ENVIRON = "environ"
 READERS = ("items", "keys", "values")
 COPIED = ("len", "list", "sorted")
@@ -662,6 +663,15 @@ class OsForms(Transformer):
             return node
         self.use(NAMED[node.attr])
         return loaded(f"{PREFIX}{node.attr}", node)
+
+
+def read_posixpath(tree: ast.Module) -> None:
+    for stmt in tree.body:
+        if loads_from(stmt, (POSIX,)):
+            stmt.module = f"{MODULE}.{PATH}"
+        for alias in stmt.names if isinstance(stmt, ast.Import) else []:
+            if alias.name == POSIX:
+                alias.name, alias.asname = f"{MODULE}.{PATH}", local_name(alias)
 
 
 def import_whole(tree: ast.Module) -> None:

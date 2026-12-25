@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Final
+from typing import Final, Protocol
 
 MONDAY: Final = 0
 TUESDAY: Final = 1
@@ -9,6 +9,7 @@ THURSDAY: Final = 3
 FRIDAY: Final = 4
 SATURDAY: Final = 5
 SUNDAY: Final = 6
+EPOCH: Final = 719163
 PYTHON: Final = 311
 
 day_name: list[str] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -47,19 +48,56 @@ def days_in_month(year: int, month: int) -> int:
     return 30 if month in [4, 6, 9, 11] else 31
 
 
-def weekday(year: int, month: int, day: int) -> int:
-    y = year if 1 <= year <= 9999 else 2000 + year % 400
+def check_month(month: int) -> None:
     if month < 1 or month > 12:
         raise ValueError(f"month must be in 1..12, not {month}" if PYTHON >= 314 else "month must be in 1..12")
+
+
+def days_before(year: int, month: int) -> int:
+    before = year - 1
+    days = before * 365 + before // 4 - before // 100 + before // 400
+    for m in range(1, month):
+        days += days_in_month(year, m)
+    return days
+
+
+def weekday(year: int, month: int, day: int) -> int:
+    y = year if 1 <= year <= 9999 else 2000 + year % 400
+    check_month(month)
     last = days_in_month(y, month)
     if day < 1 or day > last:
         text = f"day {day} must be in range 1..{last} for month {month} in year {y}"
         raise ValueError(text if PYTHON >= 314 else "day is out of range for month")
-    before = y - 1
-    days = before * 365 + before // 4 - before // 100 + before // 400 + day
-    for m in range(1, month):
-        days += days_in_month(y, m)
-    return (days + 6) % 7
+    return (days_before(y, month) + day + 6) % 7
+
+
+class struct_time(Protocol):
+    @property
+    def tm_year(self) -> int: ...
+
+    @property
+    def tm_mon(self) -> int: ...
+
+    @property
+    def tm_mday(self) -> int: ...
+
+    @property
+    def tm_hour(self) -> int: ...
+
+    @property
+    def tm_min(self) -> int: ...
+
+    @property
+    def tm_sec(self) -> int: ...
+
+
+def timegm(given: struct_time) -> int:
+    year = given.tm_year
+    if year < 1 or year > 9999:
+        raise ValueError(f"year must be in 1..9999, not {year}" if PYTHON >= 314 else f"year {year} is out of range")
+    check_month(given.tm_mon)
+    days = days_before(year, given.tm_mon) - EPOCH + given.tm_mday
+    return ((days * 24 + given.tm_hour) * 60 + given.tm_min) * 60 + given.tm_sec
 
 
 def monthrange(year: int, month: int) -> tuple[int, int]:
@@ -93,5 +131,6 @@ __all__ = [
     "month_name",
     "monthcalendar",
     "monthrange",
+    "timegm",
     "weekday",
 ]

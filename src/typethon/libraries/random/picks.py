@@ -4,11 +4,11 @@ from typethon.lowering.unpacking import length_of
 from typethon.middle.library import Lowering, Twins, member_call
 from typethon.syntax.arguments import Mismatch, Parameters, bind
 from typethon.syntax.astutil import placed
-from typethon.syntax.calls import starred
+from typethon.syntax.calls import called_name, starred
 from typethon.syntax.comprehensions import each_of
 from typethon.syntax.expressions import string_literal
 from typethon.syntax.import_forms import member_path, module_named
-from typethon.syntax.new_nodes import called, indexed, loaded
+from typethon.syntax.new_nodes import as_list, called, indexed, loaded
 from typethon.syntax.walk import Transformer, copied
 
 
@@ -57,11 +57,18 @@ def pick_sample(node: ast.Call, twins: Twins) -> ast.expr | None:
     return picked
 
 
+def listed(e: ast.expr, node: ast.AST) -> ast.expr:
+    if isinstance(e, ast.Tuple):
+        return as_list(e)
+    return called("list", [e], node) if called_name(e) == "range" else e
+
+
 def pick_choices(node: ast.Call, twins: Twins) -> ast.expr | None:
     found = bound_arguments(node, ("population", "weights", "k"), 2)
-    if found is None or "population" not in found or not pure_path(found["population"]):
+    if found is None or "population" not in found:
         return None
-    seq, weights = found["population"], found.get("weights")
+    given, weights = found["population"], found.get("weights")
+    seq = given if pure_path(given) else loaded("$whole", node)
     if isinstance(weights, ast.Constant) and weights.value is None:
         weights = None
     if weights is not None and not repeatable(weights):
@@ -75,7 +82,9 @@ def pick_choices(node: ast.Call, twins: Twins) -> ast.expr | None:
     count = found.get("k", placed(ast.Constant(1), node))
     span = called("range", [count], node)
     item = indexed(seq, index, node)
-    picked = placed(ast.ListComp(item, [each_of("$draw", span, node)]), node)
+    once = placed(ast.List([listed(given, node)], ast.Load()), node)
+    whole = [] if seq is given else [each_of("$whole", once, node)]
+    picked = placed(ast.ListComp(item, [*whole, each_of("$draw", span, node)]), node)
     twins[picked] = [(item.value, *counted.args), *([] if weighed is None else [(weighed,)])]
     return picked
 

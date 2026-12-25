@@ -419,22 +419,22 @@ def _time_date_of(ordinal: int) -> tuple[int, int, int]:
     return year, month, day
 
 
-def _time_week_day(year: int, week: int, weekday: int, monday: bool) -> int:
+def _time_week_day(year: int, week: int, wday: int, monday: bool) -> int:
     first = (_time_ordinal(year, 1, 1) + 6) % 7
-    day = weekday
+    day = wday
     if not monday:
         first = (first + 1) % 7
-        day = (weekday + 1) % 7
+        day = (wday + 1) % 7
     if week == 0:
         return 1 + day - first
     return 1 + (7 - first) % 7 + 7 * (week - 1) + day
 
 
-def _time_iso_day(year: int, week: int, weekday: int) -> tuple[int, int]:
+def _time_iso_day(year: int, week: int, wday: int) -> tuple[int, int]:
     first = _time_ordinal(year, 1, 1)
     shift = (first + 6) % 7
     @ISO_WEEK@
-    total = first - shift + (7 if shift > 3 else 0) + (week - 1) * 7 + weekday
+    total = first - shift + (7 if shift > 3 else 0) + (week - 1) * 7 + wday
     if total < first:
         return year - 1, total - _time_before(year - 1)
     @ISO_YEAR@
@@ -449,19 +449,19 @@ def _time_last(found: dict[str, str], kinds: str) -> str:
 
 
 def _time_check_iso(found: dict[str, str]) -> None:
-    weekday = _time_last(found, "Aawu") != ""
+    wday = _time_last(found, "Aawu") != ""
     if "G" in found:
         if "j" in found:
             raise ValueError(
                 "Day of the year directive '%j' is not compatible with ISO year directive '%G'. Use '%Y' instead."
             )
-        if "V" not in found or not weekday:
+        if "V" not in found or not wday:
             raise ValueError(
                 "ISO year directive '%G' must be used with the ISO week directive '%V' and a weekday "
                 "directive ('%A', '%a', '%w', or '%u')."
             )
     elif "V" in found:
-        if _time_last(found, "yY") == "" or not weekday:
+        if _time_last(found, "yY") == "" or not wday:
             raise ValueError(
                 "ISO week directive '%V' must be used with the ISO year directive '%G' and a weekday "
                 "directive ('%A', '%a', '%w', or '%u')."
@@ -539,31 +539,31 @@ def _time_read(found: dict[str, str]) -> _time_struct_time:
     leap = year < 0 and month == 2 and day == 29
     if year < 0:
         year = 1904 if leap else 1900
-    weekday = _time_weekday(found)
+    wday = _time_weekday(found)
     known = "j" in found
     days = int(found["j"]) if known else 0
     week = _time_last(found, "UW")
-    if not known and weekday >= 0 and week != "":
+    if not known and wday >= 0 and week != "":
         known = True
-        days = _time_week_day(year, int(found[week]), weekday, week == "W")
+        days = _time_week_day(year, int(found[week]), wday, week == "W")
         if days <= 0:
             year -= 1
             days += 366 if _time_leap(year) else 365
     elif not known and "G" in found:
         known = True
-        year, days = _time_iso_day(int(found["G"]), int(found["V"]), weekday)
+        year, days = _time_iso_day(int(found["G"]), int(found["V"]), wday)
     if known:
         year, month, day = _time_date_of(days + _time_ordinal(year, 1, 1) - 1)
     ordinal = _time_ordinal(year, month, day)
     if not known:
         days = ordinal - _time_before(year)
-    if weekday < 0:
-        weekday = (ordinal + 6) % 7
+    if wday < 0:
+        wday = (ordinal + 6) % 7
     zone = _time_daylight(found["Z"]) if "Z" in found else -1
     hour = _time_hour(found)
     minute = int(found.get("M", "0"))
     second = int(found.get("S", "0"))
-    made = _time_struct_time((1900 if leap else year, month, day, hour, minute, second, weekday, days, zone))
+    made = _time_struct_time((1900 if leap else year, month, day, hour, minute, second, wday, days, zone))
     if "Z" in found:
         made.zone = found["Z"]
     if "z" in found:

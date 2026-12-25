@@ -34,6 +34,8 @@ def selections() -> None:
     print(random.choices(words, [1, 2, 7], k=6))
     print(random.choices(words, weights=[0.5, 0.25, 0.25], k=4))
     print(random.choices(words))
+    print("".join(random.choices("ab" + "cd", k=5)), random.choices([w.upper() for w in words], k=3))
+    print(random.choices(("x", "y", "z"), k=4), random.choices(range(10, 20), k=4))
     drawn = random.choices(cards, k=3)
     print([c.rank for c in drawn])
     print(random.choice("abcdef"), random.choice(words), random.sample(words, 2))

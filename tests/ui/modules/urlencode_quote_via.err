@@ -1,0 +1,15 @@
+error[invalid-arguments]: `quote_via` is `quote` or `quote_plus`
+ --> urlencode_quote_via.py:5:43
+  |
+5 |     print(urlencode({"a": "b"}, quote_via=str.upper))
+  |                                           ^^^^^^^^^
+  = help: write `quote_via=quote`, with `from urllib.parse import quote`
+
+error[invalid-arguments]: `urlencode` takes `quote_via` without `doseq`
+ --> urlencode_quote_via.py:6:62
+  |
+6 |     print(urlencode({"a": ["b", "c"]}, doseq=True, quote_via=quote))
+  |                                                              ^^^^^
+  = help: give a list with one pair for each value, as `[(k, v) for k, vs in query.items() for v in vs]`
+
+2 errors

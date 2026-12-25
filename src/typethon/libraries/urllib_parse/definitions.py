@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import Final, TypeVar
 
 T = TypeVar("T")
@@ -235,6 +235,21 @@ def urlencode__mapping(query: dict[str, T], doseq: bool = False, safe: str = "")
     parts: list[str] = []
     for key, value in query.items():
         parts.append(quote_plus(str(key), safe) + "=" + quote_plus(str(value), safe))
+    return "&".join(parts)
+
+
+def urlencode__quoted(
+    query: Sequence[tuple[str, T]], doseq: bool = False, safe: str = "", *, quote_via: Callable[[str, str], str]
+) -> str:
+    return "&".join([quote_via(key, safe) + "=" + quote_via(str(value), safe) for key, value in query])
+
+
+def urlencode__quoted__mapping(
+    query: dict[str, T], doseq: bool = False, safe: str = "", *, quote_via: Callable[[str, str], str]
+) -> str:
+    parts: list[str] = []
+    for key, value in query.items():
+        parts.append(quote_via(str(key), safe) + "=" + quote_via(str(value), safe))
     return "&".join(parts)
 
 
@@ -701,6 +716,7 @@ __all__ = [
     "urldefrag",
     "urlencode",
     "urlencode__doseq",
+    "urlencode__quoted",
     "urljoin",
     "urlparse",
     "urlsplit",

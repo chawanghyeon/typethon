@@ -1,3 +1,4 @@
+import argparse
 import ast
 from argparse import ArgumentParser
 from collections.abc import Callable, Generator
@@ -11,7 +12,7 @@ from typethon.libraries.argparse.commands import Commands, Tested, words_in
 from typethon.libraries.argparse.flow import DROPPED, PARSES, Flow, own_place
 from typethon.libraries.argparse.source import Dest, Generated, Known, generate, given_name, present_name
 from typethon.libraries.argparse.subclasses import calls_base, class_read
-from typethon.libraries.argparse.values import FORMATTERS, Function, fail
+from typethon.libraries.argparse.values import Function, fail
 from typethon.middle.contracts import type_fix
 from typethon.middle.natives import built
 from typethon.middle.program import UNKNOWN
@@ -28,8 +29,10 @@ from typethon.syntax.scopes import bound_in, own_parameters, parameter_names
 from typethon.syntax.statements import after_imports
 from typethon.syntax.walk import Transformer, copied, visit_items, walk
 
-MEMBERS = ("ArgumentParser", "ArgumentTypeError", "Namespace", "BooleanOptionalAction", "SUPPRESS", "OPTIONAL")
-MEMBERS += ("ZERO_OR_MORE", "ONE_OR_MORE", "_SubParsersAction", *FORMATTERS)
+MEMBERS = frozenset(vars(argparse))
+ADVICE = {
+    "Action": "give the option a `type=` function that returns the value, or change the value after `parse_args()`",
+}
 NAMES = (
     ("dataclasses", "dataclass"),
     ("typing", "NoReturn"),
@@ -413,7 +416,7 @@ class Consumers(Transformer):
             return loaded("_argp_ArgumentTypeError", node)
         if node.attr == "Namespace":
             return self.namespace(node)
-        raise fail(node, f"`argparse.{node.attr}` is not supported here")
+        raise fail(node, f"`argparse.{node.attr}` is not supported here", ADVICE.get(node.attr))
 
     def namespace(self, node: ast.Attribute) -> ast.expr:
         names = self.generated.namespaces

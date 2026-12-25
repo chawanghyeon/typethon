@@ -9,9 +9,10 @@ HANDLER, REDIRECTS, PROXIES = "UrlHandler", "UrlRedirectHandler", "UrlProxyHandl
 PLAIN, SECURE, COOKIES = "UrlHTTPHandler", "UrlHTTPSHandler", "UrlCookieHandler"
 HANDLERS = (HANDLER, REDIRECTS, PROXIES, PLAIN, SECURE, COOKIES)
 URL_ERROR, HTTP_ERROR = "UrllibURLError", "UrllibHTTPError"
-BUILD, INSTALL = "$url_opener", "$url_install"
+BUILD, INSTALL, RETRIEVE = "$url_opener", "$url_install", "$urlretrieve"
 NAMES = {
     "urlopen": "$urlopen",
+    "urlretrieve": RETRIEVE,
     "Request": REQUEST,
     "build_opener": BUILD,
     "install_opener": INSTALL,
@@ -525,17 +526,36 @@ USES_INSTALLED = """
         return UrlInstalled[0].open_request(url, data, timeout)"""
 
 
-def urllib_source(installs: bool) -> str:
+MAKES_FILE = "from tempfile import mkstemp as ttw__mkstemp"
+RETRIEVING = r"""
+def ttw__urlretrieve(
+    url: str, filename: str | None = None, *, data: bytes | None = None
+) -> tuple[str, ttw__HTTPMessage]:
+    with ttw__urlopen(url, data) as answer:
+        path = filename or ""
+        if path == "":
+            made, path = ttw__mkstemp()
+            os.close(made)
+        with open(path, "wb") as out:
+            out.write(answer.read())
+        return path, answer.headers
+"""
+
+
+def urllib_source(used: set[str]) -> str:
+    installs = INSTALL in used
     version = f"{sys.version_info.major}.{sys.version_info.minor}"
     method = '"HEAD" if asked == "HEAD" else "GET"' if KEEPS_HEAD else "None"
     merged = "given[key] = value" if REDIRECTED_WINS else "given[key] = given.get(key, value)"
     return "\n".join(
         [
             IMPORTS,
+            MAKES_FILE if RETRIEVE in used else "",
             ERRORS,
             REQUESTS,
             render(HANDLING, method=method),
             render(OPENING, version=version, merged=merged, installed=USES_INSTALLED if installs else ""),
             INSTALLING if installs else "",
+            RETRIEVING if RETRIEVE in used else "",
         ]
     )

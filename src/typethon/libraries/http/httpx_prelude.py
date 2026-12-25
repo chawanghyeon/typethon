@@ -432,6 +432,10 @@ class $cls:
     def cookies(self) -> HttpxCookies:
         return HttpxCookies(self.handle, "")
 
+    @property
+    def is_closed(self) -> bool:
+        return ttw__native_net_closed(self.handle)
+
     ${async}def request(
         self,
         method: str,

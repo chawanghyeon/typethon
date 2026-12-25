@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -112,6 +113,13 @@ def others() -> None:
         urllib.request.urlopen(URL + "/missing")
     except urllib.error.HTTPError as e:
         print(e.code, e.reason, e.read())
+    path, headers = urllib.request.urlretrieve(URL + "/hello")
+    with open(path, "rb") as saved:
+        print(saved.read(), headers["X-Test"])
+    kept, _ = urllib.request.urlretrieve(URL + "/json", path)
+    with open(path, "rb") as saved:
+        print(saved.read(), kept == path)
+    os.unlink(path)
     with httpx.Client(auth=("u", "p"), params={"k": 1}, timeout=httpx.Timeout(5.0, connect=2.0)) as client:
         client.headers["X-Mine"] = "httpx"
         client.headers.update({"X-Other": "1"})
@@ -123,6 +131,8 @@ def others() -> None:
         print(r.cookies.get("entered"), dict(client.cookies))
         with client.stream("GET", URL + "/hello") as answer:
             print([line for line in answer.iter_lines()])
+        print(client.is_closed)
+    print(client.is_closed, httpx.Client().is_closed)
     print(httpx.get(URL + "/auth/seen", auth=("x", "y")).text.partition(" | ")[2], httpx.Timeout(3.0))
 
 

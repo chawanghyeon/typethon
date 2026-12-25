@@ -1,0 +1,15 @@
+error[unsupported-syntax]: `argparse.Action` is not supported here
+ --> argparse_own_action.py:4:13
+  |
+4 | class Shout(Action):
+  |             ^^^^^^
+  = help: give the option a `type=` function that returns the value, or change the value after `parse_args()`
+
+error[unsupported-syntax]: argparse reads its options when the program is compiled, so this value must be written out
+  --> argparse_own_action.py:10:40
+   |
+10 |     parser.add_argument("word", action=Shout)
+   |                                        ^^^^^
+   = help: use a literal such as `"text"`, `3` or `["a", "b"]`, or the name of a module constant
+
+2 errors

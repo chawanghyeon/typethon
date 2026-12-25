@@ -80,7 +80,7 @@ def _argp_lay_text(part: _argp_Part, text: str, width: int) -> str:
 
 
 def _argp_lay_action(part: _argp_Part, text: str, width: int) -> str:
-    place = min(part.longest + 2, min(24, max(width - 20, 4)))
+    place = min(part.longest + 2, min(part.place, max(width - 20, 4)))
     room = place - part.indent - 2
     head = " " * part.indent + part.head
     if text == "":
@@ -101,7 +101,8 @@ def _argp_words(part: _argp_Part, prog: str) -> str | None:
     return _argp_text(part.text, prog)
 
 
-def _argp_lay(part: _argp_Part, prog: str, width: int) -> str:
+def _argp_lay(part: _argp_Part, prog: str, room: int) -> str:
+    width = part.width if part.width > 0 else room
     if part.kind == 5:
         return _argp_lay_usage(part, _argp_text(part.text, prog), width)
     text = _argp_words(part, prog)

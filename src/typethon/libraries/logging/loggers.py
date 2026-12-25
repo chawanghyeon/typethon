@@ -1,19 +1,29 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at
+from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.lowering.templates import printf
 from typethon.middle.format_spec import wrap_field, written_repr
 from typethon.middle.library import CallCheck, Site, internal_name
 from typethon.middle.types import FLOAT, Type
-from typethon.syntax.astutil import placed
+from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import starred
 from typethon.syntax.expressions import string_literal
 from typethon.syntax.new_nodes import called, constants_at
+from typethon.syntax.walk import copied
 
 LOG_LEVELS = {"debug": 10, "info": 20, "warning": 30, "error": 40, "critical": 50, "fatal": 50, "exception": 40}
+LOG_LEVELS |= {"warn": 30}
 LEVELS = (*LOG_LEVELS, "log")
 RECORD = internal_name("logging", "record_message")
+WARNING = "write `warning`"
+
+
+def old_name(func: ast.Attribute) -> CompileError:
+    owner, dot, _ = source_text(func).rpartition(".")
+    message = "`warn` is the old name of `warning`, and CPython writes a `DeprecationWarning` where it is called"
+    fix = Fix(WARNING, Applicability.UNSAFE, (replaced(func, f"{owner}.warning"),)) if dot else help_only(WARNING)
+    return error_at(func, Code.UNRESOLVED_ATTRIBUTE, message, fix)
 
 
 def check_keywords(node: ast.Call, attr: str) -> None:
@@ -60,8 +70,11 @@ def message_text(site: Site, node: ast.Call, rest: list[ast.expr]) -> ast.expr:
 def checked_call(attr: str) -> CallCheck:
     def check(site: Site, e: ast.Call, expected: Type | None) -> Type:
         assert isinstance(e.func, ast.Attribute)
+        if attr == "warn":
+            raise old_name(e.func)
         check_keywords(e, attr)
         level, rest = level_and_rest(e, attr)
-        return site.call_instead(e, RECORD, [e.func.value, level, message_text(site, e, rest)], [])
+        template = [copied(rest[0])] if len(rest) > 1 else []
+        return site.call_instead(e, RECORD, [e.func.value, level, message_text(site, e, rest), *template], [])
 
     return check

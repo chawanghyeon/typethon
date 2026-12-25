@@ -817,7 +817,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `base64`, `hashlib`, `hmac`, `secrets` | no `b32encode`. `blake2b` and `blake2s` take `digest_size`, `key`, `salt` and `person`, not the tree options. `hashlib.new("sha3_256")` raises `NotImplementedError` |
 | `bcrypt`, `jose`, `jwt`, `passlib`, `pwdlib` | see [below](#tokens-and-passwords) |
 | `binascii` | no `uu` or quoted-printable functions. `hexlify(data, None)` is accepted, as is leaving `sep` out |
-| `calendar` | a weekday is an `int`, so it prints `3` where CPython 3.12 prints `calendar.THURSDAY` |
+| `calendar` | a weekday is an `int`, so it prints `3` where CPython 3.12 prints `calendar.THURSDAY`. `timegm` takes a `struct_time` |
 | `codecs` | `encode`, `decode`, `lookup(name).name`, `open`, the `BOM` constants and `getincrementaldecoder("utf-8")()`. `encode`, `decode` and `open` take utf-8, ascii and latin-1, written out. A file of `codecs.open` is read whole at its first read, so a byte that cannot be decoded raises there, and its `seek` takes a position only. No `getreader`, `getwriter`, `EncodedFile` or `register` |
 | `collections` | write `class P(NamedTuple)` for `namedtuple`. `ChainMap(a, b)` takes its dicts, so they are not used afterwards. A program has one `defaultdict` factory for each value type |
 | `collections.abc`, `typing` | a class may extend `Mapping`, `MutableMapping`, `Sequence`, `MutableSequence`, `Set`, `MutableSet`, `Iterable` or `Iterator`, and gets the methods it does not define. Such an object is annotated with its own class, not with `Mapping[K, V]`. As a parameter write `inout[dict[K, V]]` or `inout[list[T]]` for `MutableMapping` and `MutableSequence`, and `list[T]` for `Collection`. Write `isinstance` for `cast`, and a union for `overload` |
@@ -852,7 +852,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `itertools` | takes a list, tuple, set or text. `islice` also takes an iterator, such as `count()` or a generator, where the slice is read: in a `for`, a comprehension, `list`, `sum` or `next`. `tee` is written `a, b = tee(xs)` over a list, tuple or text. `groupby` gives each group as a list. `product` takes `repeat=2` or `repeat=3`. `chain` takes up to four inputs: give more to `chain.from_iterable([...])` |
 | `json` | `dumps`, `loads` of a `str` or UTF-8 `bytes`, both also as values, as `parse: Callable[[str], Any] = json.loads`, `dump`, `load`, `JSONDecoder` with `decode` and `raw_decode`, and `JSONDecodeError` with `msg`, `lineno`, `colno` and `pos`. `indent` is an `int` or None, `separators` is written out, and `default=` names a function. `dump` with `allow_nan=False` writes nothing when it raises, where CPython leaves the part before the number in the file |
 | `locale` | `getpreferredencoding`, and `setlocale` with a locale, as `setlocale(LC_ALL, "")`, which checks the name and gives it back. typethon writes numbers and dates the same way in every locale, so a program that also writes or reads the name of a day or a month, as `%a` or `%B`, is refused with it. No `format_string`, `currency`, `atof`, `strcoll` or `getlocale` |
-| `logging` | `getLogger`, `basicConfig`, `Logger`, `Formatter` in the three styles, `StreamHandler` over `sys.stdout` or `sys.stderr`, `FileHandler`, `NullHandler` and `handlers.RotatingFileHandler`. `getattr(logging, name, default)` gives the level of a name. A logger may be a field or a parameter. A handler keeps a copy of its formatter as it was given. A message with arguments is a literal. No filters, `extra`, `LoggerAdapter`, `filename` or `lineno` fields, or handler classes of your own: subclass `Formatter`. `exception` and `exc_info=True` write the message without the traceback, and are refused in a program that logs to stdout or to a file |
+| `logging` | `getLogger`, `basicConfig`, `Logger`, `Formatter` in the three styles, `StreamHandler` over `sys.stdout` or `sys.stderr`, `FileHandler`, `NullHandler` and `handlers.RotatingFileHandler`. The `msg` of a record is the message as a text before its arguments are put in, and cannot be assigned. Write `warning` for `warn`. `getattr(logging, name, default)` gives the level of a name. A logger may be a field or a parameter. A handler keeps a copy of its formatter as it was given. A message with arguments is a literal. No filters, `extra`, `LoggerAdapter`, `filename` or `lineno` fields, or handler classes of your own: subclass `Formatter`. `exception` and `exc_info=True` write the message without the traceback, and are refused in a program that logs to stdout or to a file |
 | `math` | no `gamma` or `lgamma`. A `float` `prod` needs `start=1.0` |
 | `mimetypes` | `guess_type`, `guess_file_type` where the Python that compiles the program is 3.13 or later, `guess_extension`, `guess_all_extensions`, `add_type` and `MimeTypes`. The tables such as `types_map` are not there: call the functions |
 | `operator` | `itemgetter(1)` and `attrgetter("a.b")` are written in a call, as `key=itemgetter(1)` |
@@ -882,7 +882,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `tomllib` | a date is given as its text. `inf` and `nan` raise `TOMLDecodeError` |
 | `traceback` | refused. Write `f"{type(e).__name__}: {e}"`, or read `e.__cause__` |
 | `unicodedata` | the data of the Python that compiles the program. A default is a literal `None` or a value of the result's type, as `numeric(c, -1.0)`. An alias such as `LINE FEED` is found by `lookup` only when written as a literal. No `decomposition`, `ucd_3_2_0` or `UCD` |
-| `urllib.parse` | takes `str`, not `bytes`. A result is an object with fields, and it is not unpacked. `errors` of `unquote` and `unquote_plus` is `strict`, `ignore` or `replace` |
+| `urllib.parse` | takes `str`, not `bytes`. A result is an object with fields, and it is not unpacked. `errors` of `unquote` and `unquote_plus` is `strict`, `ignore` or `replace`. `quote_via` of `urlencode` is `quote` or `quote_plus`, without `doseq` |
 | `urllib.robotparser` | `RobotFileParser` follows the rules of the Python that compiles the program: in newer releases, as 3.13.16 and 3.14.8, `*` and `$` in a path are patterns and the longest rule wins; in older ones, as 3.11 and 3.12, the first rule that fits wins. `mtime()` is an `int \| float`: write `float(rules.mtime())` to compute with it. In a file that is not UTF-8, a byte that cannot be read is kept as `%XX` where CPython keeps a surrogate. Refused in an extension module, as `read` sends a request |
 | `warnings` | `warn`, `simplefilter`, `filterwarnings`, `resetwarnings` and `catch_warnings` in a `with`. The category and the patterns are written out, and `stacklevel` is 1 or 2. A record has `message`, `filename` and `lineno`; its `category` is read as `w.category.__name__` or in `issubclass(w.category, C)`. Refused in an extension module |
 | `webbrowser` | `open`, `open_new` and `open_new_tab` run the commands of `BROWSER`, then `open` or `xdg-open`. No `get` or `register` |
@@ -903,7 +903,9 @@ destination, and a field without a default that is not required is `T | None`.
   knows, and so may a default, as `default=os.environ.get("HOME_DIR", ".")`. Such a text is worked out when it is shown, and
   such a default when the command line is read. A text that reads a local variable needs its parser in the function that
   calls `parse_args()`.
-- Help and usage are as wide as the terminal, or as `COLUMNS` says.
+- Help and usage are as wide as the terminal, or as `COLUMNS` says. `formatter_class=` is a formatter of `argparse`, a class
+  that only joins some of them, or either with another layout, as
+  `lambda prog: argparse.HelpFormatter(prog, max_help_position=40, width=100)`.
 - `default=argparse.SUPPRESS` leaves the field out unless the option is given: `hasattr(args, "name")` and
   `getattr(args, "name", other)` tell, and `args.name` raises `AttributeError`. On an option that a subcommand repeats, it
   keeps the value of the main parser. An option whose value may itself be `None` is refused with it.
@@ -1040,7 +1042,7 @@ if __name__ == "__main__":
   `(name, content)` with its type as an optional third part. A name of `None` sends no file name.
 - `proxies=` and `session.proxies` of `requests`, `proxy=` of `httpx` and the variables `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY`
   name an `http://` proxy. The proxy settings of macOS and Windows are not read.
-- `urllib.request` has `urlopen` with `context=`, `Request`, `build_opener`, `install_opener`, `ProxyHandler`, `HTTPSHandler(context=...)`,
+- `urllib.request` has `urlopen` with `context=`, `urlretrieve` without `reporthook`, `Request`, `build_opener`, `install_opener`, `ProxyHandler`, `HTTPSHandler(context=...)`,
   `HTTPCookieProcessor()` and `HTTPRedirectHandler`. The answer is an `http.client.HTTPResponse`, read whole, in parts or by line, and
   an `HTTPError` is read and closed like one.
 - A handler that refuses a redirect returns `None`, and its result is annotated all the same:

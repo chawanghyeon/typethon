@@ -54,6 +54,7 @@ struct tt_net_client {
     tt_net_url proxies[2];
     tt_net_client *next;
     tt_str notes[TT_NET_NOTES];
+    int64_t number;
 };
 
 typedef struct tt_net_req tt_net_req;

@@ -1,0 +1,15 @@
+error[unresolved-attribute]: `warn` is the old name of `warning`, and CPython writes a `DeprecationWarning` where it is called
+ --> logging_old_names.py:8:5
+  |
+8 |     log.warn("careful")
+  |     ^^^^^^^^
+  = help: write `warning` (unsafe fix)
+
+error[unresolved-import]: typethon has no `logging.handlers.TimedRotatingFileHandler`
+ --> logging_old_names.py:9:20
+  |
+9 |     log.addHandler(logging.handlers.TimedRotatingFileHandler("a.log"))
+  |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: `logging.handlers` provides `RotatingFileHandler`
+
+2 errors
