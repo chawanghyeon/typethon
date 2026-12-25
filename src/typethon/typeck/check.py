@@ -362,17 +362,6 @@ def drop_failed(cx: FnCtxt) -> None:
         held.protocols = held.protocols - lost
 
 
-def settle_order(cx: FnCtxt) -> None:
-    before = len(cx.classes)
-    with cx.errors.within():
-        class_order(cx)
-        return
-    drop_failed(cx)
-    if len(cx.classes) == before:
-        raise cx.errors.failure()
-    settle_order(cx)
-
-
 def collect_items(cx: FnCtxt) -> None:
     for node in cx.module.classes:
         with cx.errors.within():
@@ -410,7 +399,7 @@ def collect_items(cx: FnCtxt) -> None:
     drop_failed(cx)
     for name, bound in cx.bounds.items():
         cx.classes[name].fields = cx.classes[bound].fields
-    settle_order(cx)
+    class_order(cx)
 
 
 def constructor_fields(cx: FnCtxt, node: ast.ClassDef) -> None:

@@ -200,7 +200,8 @@ def object_truth(cx: FnCtxt, test: ast.expr, t: Type) -> bool:
 def given_to_lost(cx: FnCtxt, e: ast.expr, use: Mode) -> Type:
     cx.errors.broken.add(cx.current().node)
     read = isinstance(e, ast.Call | ast.Name | ast.Attribute | ast.Subscript | ast.JoinedStr)
-    if read and not empty_table(e):
+    defined = isinstance(e, ast.Name) and (e.id in cx.funcs or e.id in cx.classes)
+    if read and not defined and not empty_table(e):
         infer(cx, e, None, use)
     return LOST
 

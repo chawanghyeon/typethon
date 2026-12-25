@@ -7,6 +7,7 @@ from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, hel
 from typethon.middle.library import Libraries
 from typethon.middle.types import PRIMS
 from typethon.syntax.annotation_parts import (
+    QUOTED,
     annotation_members,
     carries_metadata,
     generic_name,
@@ -73,6 +74,8 @@ class AliasWriter(Transformer):
         before = copied(ann)
         made: ast.expr = self.visit(unquoted(ann))
         write_as(made, before)
+        if not any(named(n, self.aliases) for n in walk(before)):
+            vars(made)[QUOTED] = True
         return made
 
 

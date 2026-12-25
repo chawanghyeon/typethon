@@ -1,0 +1,14 @@
+error[invalid-type-form]: a `Callable` lists its parameter types, like `Callable[[int], str]`
+ --> library_function_default.py:7:52
+  |
+7 |     def __init__(self, base: str, opener: Callable[..., Any] = urlopen) -> None:
+  |                                                    ^^^
+
+error[unsupported-syntax]: a `with` takes a call of a class with `__enter__` and `__exit__`, of a function annotated to return one, of a `@contextmanager` function or of `open`
+  --> library_function_default.py:12:14
+   |
+12 |         with self._opener(Request(self.base), timeout=3.0) as response:
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: build the manager in the `with`
+
+2 errors

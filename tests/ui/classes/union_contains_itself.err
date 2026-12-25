@@ -1,0 +1,15 @@
+error[invalid-class-definition]: class `TripleTerm` contains itself by value
+  --> union_contains_itself.py:10:1
+   |
+10 | class TripleTerm:
+   | ^^^^^^^^^^^^^^^^^
+   = help: make the field `TripleTerm | None`, which holds it on the heap, or hold it in a list
+
+error[readonly-parameter]: cannot change read-only parameter `out`
+  --> union_contains_itself.py:29:9
+   |
+29 |         out.append(str(t))
+   |         ^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+2 errors

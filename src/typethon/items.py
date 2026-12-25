@@ -230,8 +230,11 @@ class Items:
         found = written or homes
         return bool(found) and found <= self.dropped
 
+    def lost_in_libraries(self) -> set[str]:
+        return self.lost | self.gone({i for i in self.dropped if not self.items[i].imports})
+
     def users_among(self, nodes: list[ast.stmt]) -> list[ast.stmt]:
-        lost = self.lost | self.gone({i for i in self.dropped if not self.items[i].imports})
+        lost = self.lost_in_libraries()
         return [
             node
             for node in nodes
@@ -250,9 +253,11 @@ class Items:
     def cut(self, nodes: list[ast.stmt]) -> set[ast.stmt]:
         if not self.cutting:
             return set()
-        cutter = Cutter(self.imported, self.wounds, self.stopped, self.lost | self.gone(self.dropped))
-        failed = {node for node in nodes if not self.is_kept(node) and not cut_item(cutter, node)}
-        self.errors.members |= cutter.members
+        program = {node for node in nodes if self.written(node)}
+        gone = {True: self.lost | self.gone(self.dropped), False: self.lost_in_libraries()}
+        cutters = {own: Cutter(self.imported, self.wounds, self.stopped, names) for own, names in gone.items()}
+        failed = {node for node in nodes if not self.is_kept(node) and not cut_item(cutters[node in program], node)}
+        self.errors.members |= cutters[True].members | cutters[False].members
         return failed
 
     def survivors(self, nodes: Sequence[ast.stmt]) -> list[ast.stmt]:

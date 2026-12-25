@@ -152,30 +152,33 @@ def written_fields(cx: FnCtxt, node: ast.ClassDef) -> None:
                 cls.fields[name] = resolve(cx, s.annotation)
 
 
+def holds_itself(cx: FnCtxt, name: str) -> CompileError:
+    advice = help_only(f"make the field `{name} | None`, which holds it on the heap, or hold it in a list")
+    message = f"class `{name}` contains itself by value"
+    return error_at(cx.classes[name].node, Code.INVALID_CLASS_DEFINITION, message, advice)
+
+
 def class_order(cx: FnCtxt) -> list[str]:
     order: list[str] = []
     state: dict[str, str] = {}
     boxed = boxed_classes(cx.classes)
 
     def visit(name: str) -> None:
-        if state.get(name) == "done":
-            return
-        if state.get(name) == "active":
-            raise error_at(
-                cx.classes[name].node,
-                Code.INVALID_CLASS_DEFINITION,
-                f"class `{name}` contains itself by value",
-                help_only(f"make the field `{name} | None`, which holds it on the heap, or hold it in a list"),
-            )
         state[name] = "active"
-        for target, optional in [e for t in cx.classes[name].fields.values() for e in held_classes(t)]:
-            if not (optional and target in boxed):
-                visit(target)
+        for field, t in cx.classes[name].fields.items():
+            for target in [target for target, optional in held_classes(t) if not (optional and target in boxed)]:
+                if state.get(target) == "active":
+                    cx.errors.record_signature(holds_itself(cx, target), cx.classes[target].node)
+                    cx.classes[name].fields[field] = LOST
+                    break
+                if target not in state:
+                    visit(target)
         state[name] = "done"
         order.append(name)
 
     for name in cx.classes:
-        visit(name)
+        if name not in state:
+            visit(name)
     return order
 
 
