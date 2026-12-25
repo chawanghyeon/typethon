@@ -8,7 +8,8 @@ def build(prog: str) -> argparse.ArgumentParser:
 
 
 def main() -> None:
-    print(build("p").parse_args([]).name)
+    prog = input()
+    print(build(prog).parse_args([]).name)
 
 
 if __name__ == "__main__":

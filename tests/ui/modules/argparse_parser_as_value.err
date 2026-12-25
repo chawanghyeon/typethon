@@ -1,13 +1,8 @@
-error[unsupported-syntax]: `argparse.ArgumentParser` is not supported here
- --> argparse_parser_as_value.py:4:17
-  |
-4 | def run(parser: argparse.ArgumentParser) -> None:
-  |                 ^^^^^^^^^^^^^^^^^^^^^^^
-
 error[unsupported-syntax]: `parser` is read when the program is compiled, so it is used only through its methods
-  --> argparse_parser_as_value.py:10:9
+  --> argparse_parser_as_value.py:11:16
    |
-10 |     run(parser)
-   |         ^^^^^^
+11 |     parsers = [parser]
+   |                ^^^^^^
+   = help: pass it to a function of the program: a list, a dict or an object cannot keep it
 
-2 errors
+1 error

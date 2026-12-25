@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `login` is given the namespace of another parser elsewhere, and each parser has a type of its own
+  --> argparse_two_parsers_one_function.py:14:11
+   |
+14 |     login(second.parse_args([]))
+   |           ^^^^^^^^^^^^^^^^^^^^^
+   = help: give it the values it needs, as `args.name`, or write one function for each parser
+
+1 error

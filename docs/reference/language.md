@@ -939,6 +939,11 @@ destination, and a field without a default that is not required is `T | None`.
   loop over names written out, over parsers or over `subparsers.choices`, and `parents=[shared]`. A function defined inside
   the one that builds the parser may add to it too. The words of an option are literals, constants of the module,
   `__doc__`, `textwrap.dedent(...)` and f-strings of them, and `choices=` may be `sorted(SET)` or `list(DICT)` of a constant.
+  A table of commands works, as `for name, spec in COMMANDS.items():` with `if spec["hidden"]: continue` in the loop and
+  `add_argument("--size", **OPTIONS)`: the loop and the `if` run when the program is compiled, so they read constants and
+  the arguments a function is called with.
+- A parser may be passed to a function that takes `parser: argparse.ArgumentParser` and calls `error`, `print_help` or the
+  like. `parse_args` in such a function needs every call to pass the same parser. A list, a dict or an object cannot keep one.
 - `prog=`, `description=`, `epilog=`, `help=` and `version=` may be a call or another value that only the running program
   knows, and so may a default, as `default=os.environ.get("HOME_DIR", ".")`. Such a text is worked out when it is shown, and
   such a default when the command line is read. A text that reads a local variable needs its parser in the function that
@@ -953,13 +958,17 @@ destination, and a field without a default that is not required is `T | None`.
 - `args: argparse.Namespace` is the type of `args` in a signature. `args, rest = parser.parse_known_args()` works too.
 - After `if args.command == "add":` the fields that only `add` gives are known. `parser.set_defaults(func=add)` with
   `args.func(args)` or `args.func(client, args)` calls the function of the chosen command, and `hasattr(args, "func")` or `if args.func is None:` tells
-  whether one was chosen. `getattr(args, "name", default)` reads a field that some commands lack.
+  whether one was chosen. `getattr(args, "name", default)` reads a field that some commands lack. The name may be the
+  variable of a loop over names written out, as `for name in ("a", "b"):`. A `setattr(args, name, value)` whose name
+  is a variable is refused: write `args.NAME = value`.
+- A function takes the namespace of one parser. A program with two parsers writes one function for each, or passes the values.
 - An option may have another type in another command. It is read in the function of its command, in one that only gets the
   `args` of that command, or after a test of the command.
 - A class that extends `ArgumentParser` may hold constants and its own `error(self, message)`, and `parser_class=` of
   `add_subparsers` takes it.
 - `print(args)` also shows the fields of the commands that were not chosen, and `None` for one that `SUPPRESS` left out.
-- Refused: `FileType`, `REMAINDER`, an action class of the program and the action `append_const`.
+- Refused: `FileType`, `REMAINDER`, `parse_intermixed_args`, `vars(args)`, an action class of the program and the action
+  `append_const`.
 
 ### asyncio
 

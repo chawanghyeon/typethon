@@ -1,0 +1,29 @@
+error[unsupported-syntax]: `argparse._SubParsersAction` is only the type of a parameter that takes what the program makes with argparse, or of a result that gives it
+ --> argparse_unknown_names.py:4:27
+  |
+4 | def adds_none(subparsers: argparse._SubParsersAction) -> None:
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: make it in this program and pass it to this function, or remove what nothing calls
+
+error[unsupported-syntax]: each field of `argparse.Namespace` has a type of its own, so its name must be known when the program is compiled
+ --> argparse_unknown_names.py:9:25
+  |
+9 |     print(getattr(args, name))
+  |                         ^^^^
+  = help: write `args.NAME` for each field, or read them in a loop over names written out, as `for name in ("a", "b"):`
+
+error[unsupported-syntax]: each field of `argparse.Namespace` has a type of its own, so its name must be known when the program is compiled
+  --> argparse_unknown_names.py:14:23
+   |
+14 |         setattr(args, key, "x")
+   |                       ^^^
+   = help: write `args.NAME` for each field, or read them in a loop over names written out, as `for name in ("a", "b"):`
+
+error[unsupported-syntax]: a parser has no attribute `args`
+  --> argparse_unknown_names.py:18:11
+   |
+18 |     print(parser.args)
+   |           ^^^^^^^^^^^
+   = help: the values of the command line are in the result of `parse_args()`
+
+4 errors

@@ -42,6 +42,8 @@ ALLOWED_NODES = (
     ast.GtE,
     ast.Is,
     ast.IsNot,
+    ast.In,
+    ast.NotIn,
     ast.BoolOp,
     ast.And,
     ast.Or,

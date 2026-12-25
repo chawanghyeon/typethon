@@ -2,6 +2,7 @@ import ast
 from collections.abc import Callable, Container, Iterable
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
+from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
@@ -475,3 +476,31 @@ def item_names(target: ast.Tuple, value: ast.expr) -> dict[str, ast.expr]:
             message = "a nested target of a comprehension takes names and tuples of names"
             raise error_at(part, Code.UNSUPPORTED_SYNTAX, message, help_only("write a `for` loop"))
     return names
+
+
+class SpreadCalls(Transformer):
+    def __init__(self, fresh: Callable[[], str], defined: Container[str], methods: Container[str]) -> None:
+        self.fresh = fresh
+        self.defined = defined
+        self.methods = methods
+
+    def runs(self, e: ast.expr) -> TypeGuard[ast.Call]:
+        method = method_call(e)
+        by_method = method is not None and method[1].attr in self.methods and isinstance(method[1].value, ast.Name)
+        return isinstance(e, ast.Call) and (by_method or named(e.func, self.defined))
+
+    def visit_Expr(self, node: ast.Expr | ast.Assign | ast.AnnAssign | ast.Return) -> ast.stmt | list[ast.stmt]:
+        call = node.value.value if isinstance(node.value, ast.Await) else node.value
+        if call is None or not self.runs(call):
+            return node
+        steps: list[ast.stmt] = []
+        for at, given in enumerate(call.args):
+            if isinstance(given, ast.Starred) and self.runs(given.value):
+                name = f"$t{self.fresh()}"
+                steps.append(assigning(name, given.value, given.value))
+                call.args[at] = placed(ast.Starred(loaded(name, given.value), ast.Load()), given)
+            elif not isinstance(given, ast.Constant):
+                break
+        return [*steps, node] if steps else node
+
+    visit_Assign = visit_AnnAssign = visit_Return = visit_Expr

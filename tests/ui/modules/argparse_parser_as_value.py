@@ -8,6 +8,8 @@ def run(parser: argparse.ArgumentParser) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(prog="p")
     run(parser)
+    parsers = [parser]
+    print(len(parsers))
 
 
 if __name__ == "__main__":

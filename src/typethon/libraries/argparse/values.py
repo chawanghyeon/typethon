@@ -2,24 +2,27 @@ import argparse
 import ast
 import enum
 import textwrap
-from collections.abc import Generator, Iterable
+from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from types import SimpleNamespace
+from typing import NoReturn, TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.libraries.argparse.run import SHOWN, TEXT, VALUE
 from typethon.syntax.annotation_parts import last_name
-from typethon.syntax.astutil import placed, source_text, tree_text
+from typethon.syntax.astutil import parsed_at, placed, source_text, tree_text
 from typethon.syntax.calls import called_name, method_call
 from typethon.syntax.compile_time import STRING_METHODS, evaluated, unknown_part
 from typethon.syntax.contracts import mode_of
-from typethon.syntax.expressions import dotted_name, is_none, named, string_literal
+from typethon.syntax.expressions import dotted_name, impure, is_none, named, string_literal, visited
 from typethon.syntax.import_forms import reads_member, reads_module
 from typethon.syntax.names import loaded_names, names_within
+from typethon.syntax.new_nodes import tuple_of
 from typethon.syntax.scopes import bound_in, parameter_names, scope_table
-from typethon.syntax.statements import undocumented
+from typethon.syntax.statements import assigned_name, undocumented
+from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import constant
 
@@ -43,9 +46,11 @@ CONSTANTS = ("SUPPRESS", "OPTIONAL", "ZERO_OR_MORE", "ONE_OR_MORE")
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 CALLED: dict[str, object] = {
     **{f.__name__: f for f in (str, int, float, bool, len, sorted, list, tuple, dict, range, min, max, sum)},
+    **{f.__name__: f for f in (enumerate, zip, reversed, any, all, abs, round, chr, ord)},
     "$dedent": textwrap.dedent,
 }
 READ = (*STRING_METHODS, "format", "lstrip", "rstrip", "splitlines", "keys", "values", "items", "value", "name")
+READ += ("get", "startswith", "endswith", "rsplit", "ljust", "rjust", "center")
 ENUMS = {"Enum": enum.Enum, "StrEnum": enum.Enum, "IntEnum": enum.Enum, "Flag": enum.Flag, "IntFlag": enum.Flag}
 CHANGES = ("append", "extend", "insert", "pop", "remove", "clear", "update", "setdefault", "sort", "reverse", "add")
 ORDER_FREE = ("sorted", "len", "min", "max", "sum")
@@ -82,7 +87,40 @@ class Written:
         return f"{TEXT}{self.number}@@"
 
 
+class Unread:
+    def __init__(self, written: object) -> None:
+        self.written = written
+
+    def refused(self, *_: object) -> NoReturn:
+        raise TypeError("a part of it is known to the running program only")
+
+    __bool__ = __str__ = __repr__ = __format__ = __eq__ = __hash__ = refused
+
+
 PLAIN_SPEC = TypeSpec(CONV_STR, "str", "str", "str")
+UNKNOWN_VALUE = object()
+
+
+def mapped(value: object, change: Callable[[object], object]) -> object:
+    if isinstance(value, dict):
+        return {key: mapped(item, change) for key, item in value.items()}
+    if isinstance(value, list):
+        return [mapped(item, change) for item in value]
+    return tuple(mapped(item, change) for item in value) if type(value) is tuple else change(value)
+
+
+def guarded(value: object) -> object:
+    return Unread(value) if isinstance(value, Written | CompileError) else value
+
+
+def opened(value: object) -> object:
+    return value.written if isinstance(value, Unread) else value
+
+
+def writable(value: object) -> TypeGuard[str | int | None]:
+    if isinstance(value, str):
+        return value.isprintable() and not any(mark in value for mark in "\\'\"")
+    return value is None or (isinstance(value, int) and value >= 0)
 
 
 def fail(node: ast.AST, message: str, advice: str | None = None) -> CompileError:
@@ -102,13 +140,21 @@ def given_mode(function: Function) -> str | None:
     return None if first is None else mode_of(first)
 
 
-def changes(node: ast.AST, name: str) -> bool:
+def changed_place(node: ast.AST) -> ast.expr | None:
     if isinstance(node, ast.Subscript) and not isinstance(node.ctx, ast.Load):
-        return named(node.value, (name,))
-    if isinstance(node, ast.Global):
-        return name in node.names
+        return node.value
     called = method_call(node) if isinstance(node, ast.expr) else None
-    return called is not None and called[1].attr in CHANGES and named(called[1].value, (name,))
+    return called[1].value if called is not None and called[1].attr in CHANGES else None
+
+
+def changes(node: ast.AST, name: str) -> bool:
+    return name in node.names if isinstance(node, ast.Global) else named(changed_place(node), (name,))
+
+
+def changed_members(tree: ast.Module) -> set[str]:
+    nodes = list(walk(tree))
+    stored = [n for n in nodes if isinstance(n, ast.Attribute) and not isinstance(n.ctx, ast.Load)]
+    return {place.attr for place in [*stored, *map(changed_place, nodes)] if isinstance(place, ast.Attribute)}
 
 
 def module_constants(tree: ast.Module) -> dict[str, ast.expr]:
@@ -129,10 +175,19 @@ def members_of_class(node: ast.ClassDef) -> object:
     return base(node.name, members)
 
 
-class Dedents(Transformer):
+class Plain(Transformer):
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         self.generic_visit(node)
         return placed(ast.Name("$dedent", ast.Load()), node) if reads_member(node, "textwrap", "dedent") else node
+
+    def visit_Compare(self, node: ast.Compare) -> ast.expr:
+        self.generic_visit(node)
+        for at, (op, other) in enumerate(zip(node.ops, node.comparators, strict=True)):
+            if isinstance(op, ast.In | ast.NotIn) and isinstance(other, ast.Set):
+                node.comparators[at] = tuple_of(other.elts, other)
+            elif isinstance(op, ast.Is | ast.IsNot) and is_none(other):
+                node.ops[at] = ast.Eq() if isinstance(op, ast.Is) else ast.NotEq()
+        return node
 
 
 def env_name(e: ast.expr) -> bool:
@@ -162,6 +217,14 @@ def unreadable(e: ast.expr) -> bool:
     return any(isinstance(n, ast.Lambda | ast.Await | ast.NamedExpr) or reads_module(n, "argparse") for n in parts)
 
 
+def holds_unread(found: object) -> bool:
+    if isinstance(found, dict):
+        return any(map(holds_unread, found.values()))
+    if isinstance(found, list | tuple):
+        return any(map(holds_unread, found))
+    return isinstance(found, Written | CompileError)
+
+
 def holds_value(found: object) -> bool:
     if isinstance(found, list | tuple):
         return any(map(holds_value, found))
@@ -179,7 +242,8 @@ def set_items(e: ast.expr) -> list[ast.expr] | None:
 
 def free_of_order(e: ast.expr) -> set[int]:
     calls = [n for n in walk(e) if isinstance(n, ast.Call) and called_name(n) in ORDER_FREE]
-    return {id(a) for n in calls for a in n.args}
+    compared = [n for n in walk(e) if isinstance(n, ast.Compare)]
+    return {id(a) for n in calls for a in n.args} | {id(a) for n in compared for a in n.comparators}
 
 
 def known(value: object) -> object:
@@ -193,6 +257,8 @@ class Values:
         self.functions = functions
         self.classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
         self.constants = module_constants(tree)
+        self.changed = changed_members(tree)
+        self.read: set[str] = set()
         self.bound: list[dict[str, object]] = []
         self.written: dict[str, ast.expr] = {}
         self.local: set[str] = set()
@@ -234,10 +300,24 @@ class Values:
         for name in CONSTANTS:
             if is_argparse(e, name):
                 return getattr(argparse, name)
-        return self.worked_out(e)
+        return self.member(e) if self.is_member(e) else self.worked_out(e)
+
+    def is_member(self, e: ast.expr) -> TypeGuard[ast.Attribute]:
+        if not isinstance(e, ast.Attribute) or not named(e.value, self.classes.keys() - self.local):
+            return False
+        node = self.classes[e.value.id]
+        given = [found[0] for stmt in node.body if (found := constant(stmt)) is not None]
+        return members_of_class(node) is None and given.count(e.attr) == 1 and e.attr not in self.changed
+
+    def member(self, e: ast.Attribute) -> object:
+        assert isinstance(e.value, ast.Name)
+        given = dict(found for stmt in self.classes[e.value.id].body if (found := constant(stmt)) is not None)
+        value = given[e.attr].value
+        with self.inside(value), self.binding(dict.fromkeys(given, self.unwritten(e))):
+            return self.table(value)
 
     def worked_out(self, e: ast.expr) -> object:
-        e = Dedents().visit(copied(e))
+        e = visited(Plain(), copied(e))
         values = {name: self.named(name, e) for name in sorted(self.free_names(e) - CALLED.keys())}
         self.check_order(e, values)
         if any(isinstance(v, Written) for v in values.values()) and not isinstance(e, ast.Name):
@@ -246,13 +326,20 @@ class Values:
         if unknown_part(e, {*CALLED, *values, *self.names_bound(e)}, {*READ, *members}) is not None:
             raise self.unwritten(e)
         try:
-            found = evaluated(e, CALLED, values)
+            found = evaluated(e, CALLED, {name: mapped(value, guarded) for name, value in values.items()})
+            plain = isinstance(found, str | tuple | dict | set)
+            found = list(found) if isinstance(found, Iterable) and not plain else found
         except Exception as err:
             raise fail(e, f"this value cannot be worked out: {type(err).__name__}: {err}") from None
         if holds_value(found):
             raise self.unwritten(e)
-        plain = isinstance(found, str | tuple | dict | set)
-        return list(found) if isinstance(found, Iterable) and not plain else found
+        return known(mapped(found, opened))
+
+    def condition(self, e: ast.expr) -> bool:
+        found = self.literal(e)
+        if isinstance(found, Written):
+            raise self.unwritten(e)
+        return bool(found)
 
     def check_order(self, e: ast.expr, values: dict[str, object]) -> None:
         free = free_of_order(e)
@@ -267,6 +354,8 @@ class Values:
         found = self.literal(e)
         if isinstance(found, set):
             raise self.unordered(e, source_text(e))
+        if isinstance(found, list | tuple | dict) and holds_unread(found):
+            raise self.unwritten(e)
         return found
 
     def names_bound(self, e: ast.expr) -> set[str]:
@@ -287,7 +376,11 @@ class Values:
             raise self.unwritten(at)
         self.reading.append(name)
         try:
-            return self.table(found)
+            if name in self.local:
+                return self.table(found)
+            self.read.add(name)
+            with self.inside(found):
+                return self.table(found)
         finally:
             self.reading.pop()
 
@@ -302,17 +395,30 @@ class Values:
             return None
         return found[0], found[1].value
 
+    def shown(self, e: ast.expr) -> ast.expr:
+        if not isinstance(e, ast.Name) or any(e.id in values for values in self.bound):
+            return e
+        if e.id not in self.local:
+            self.read.add(e.id)
+            return self.constants.get(e.id, e)
+        found = self.written.get(e.id, e)
+        return found if isinstance(found, ast.List | ast.Tuple) else e
+
     def items(self, e: ast.expr) -> list[ast.expr] | list[object]:
-        shown = self.constants.get(e.id, e) if isinstance(e, ast.Name) and e.id not in self.local else e
+        shown = self.shown(e)
         if isinstance(shown, ast.List | ast.Tuple):
             return shown.elts
         pairs = method_call(shown)
         table = None if pairs is None or pairs[1].attr != "items" else pairs[1].value
-        table = self.constants.get(table.id) if isinstance(table, ast.Name) else table
+        if isinstance(table, ast.Name):
+            self.read.add(table.id)
+            table = None if table.id in self.local else self.constants.get(table.id)
         if isinstance(table, ast.Dict):
             given = zip(table.keys, table.values, strict=True)
             return [placed(ast.Tuple([k, v], ast.Load()), v) for k, v in given if k is not None]
-        found = self.ordered(shown)
+        found = self.literal(shown)
+        if isinstance(found, set):
+            raise self.unordered(shown, source_text(shown))
         if not isinstance(found, Iterable):
             raise self.unwritten(shown)
         return list(found)
@@ -329,15 +435,25 @@ class Values:
         return found
 
     def table(self, e: ast.expr) -> object:
+        if isinstance(e, ast.List | ast.Tuple):
+            items = [self.entry(item) for item in e.elts]
+            return items if isinstance(e, ast.List) else tuple(items)
         if not isinstance(e, ast.Dict) or None in e.keys:
             return self.literal(e)
         return {self.literal(k): self.entry(v) for k, v in zip(e.keys, e.values, strict=True) if k is not None}
 
     def entry(self, e: ast.expr) -> object:
+        if named(e, self.functions):
+            return self.function_named(e.id)
         try:
-            return self.literal(e)
-        except CompileError:
-            return self.keep_source(tree_text(e), False, False)
+            return self.table(e)
+        except CompileError as error:
+            if unreadable(e) or self.locals_read(e):
+                return error
+            return self.keep_source(tree_text(e), text_known(e), may_be_none(e))
+
+    def function_named(self, name: str) -> FuncRef:
+        return FuncRef(name, given_mode(self.functions[name]))
 
     def unwritten(self, e: ast.expr) -> CompileError:
         return fail(
@@ -346,13 +462,23 @@ class Values:
             'use a literal such as `"text"`, `3` or `["a", "b"]`, or the name of a module constant',
         )
 
+    def only_for_parsers(self, tree: ast.Module) -> set[str]:
+        kinds = {*self.functions, *self.classes, *NAMED_CONVS, "bool"}
+        given = {name: e for name, e in self.constants.items() if name in self.read and loaded_names(e) & kinds}
+        free = {name for name, e in given.items() if isinstance(e, ast.Dict | ast.List | ast.Tuple) and not impure(e)}
+        sources = {name for written in self.kept for name in loaded_names(ast.parse(written.source))}
+        exported = [stmt for stmt in tree.body if assigned_name(stmt) == "__all__"]
+        words = {n.value for stmt in exported for n in walk(stmt) if isinstance(n, ast.Constant)}
+        return free - loaded_names(tree) - sources - words
+
     def default(self, e: ast.expr) -> object:
         try:
             return self.ordered(e)
         except CompileError:
-            local = self.locals_read(e)
             if unreadable(e):
                 raise
+            e = self.filled(e)
+            local = self.locals_read(e)
             if local:
                 raise fail(
                     e,
@@ -363,7 +489,21 @@ class Values:
             return self.keep_source(tree_text(e), text_known(e), may_be_none(e))
 
     def locals_read(self, e: ast.expr) -> set[str]:
-        return loaded_names(e) & (self.local | set().union(*self.bound))
+        local = loaded_names(e) & (self.local | set().union(*self.bound))
+        marked = {name: ast.Name(f"${name}", ast.Load()) for name in local}
+        read = loaded_names(visited(Replaced(marked), copied(e))) if local else set()
+        return {name for name in local if f"${name}" in read}
+
+    def filled(self, e: ast.expr) -> ast.expr:
+        held = {name: self.held(name, e) for name in self.locals_read(e)}
+        known = {name: ast.Constant(value) for name, value in held.items() if writable(value)}
+        return visited(Replaced(known), copied(e)) if known else e
+
+    def held(self, name: str, at: ast.expr) -> object:
+        try:
+            return self.named(name, at)
+        except CompileError:
+            return UNKNOWN_VALUE
 
     def keep_source(self, source: str, text: bool, maybe: bool) -> Written:
         self.kept.append(Written(source, text, maybe, len(self.kept)))
@@ -375,10 +515,11 @@ class Values:
         except CompileError:
             if unreadable(e):
                 raise
+            e = self.filled(e)
             return self.noted(e) if self.locals_read(e) else self.keep_source(tree_text(e), True, True)
 
     def noted(self, e: ast.expr) -> Written:
-        if not self.noting or loaded_names(e) & set().union(*self.bound):
+        if not self.noting or self.locals_read(e) & set().union(*self.bound):
             raise self.local_text(e) from None
         self.notes.append(e)
         return self.keep_source(f"_argp_notes[{len(self.notes) - 1}]", True, True)
@@ -401,12 +542,27 @@ class Values:
             return TypeSpec(CONV_FUNC, path.rpartition(".")[2], READERS[path], path)
         if named(node, self.functions):
             return self.function_type(self.functions[node.id], node)
+        found = self.held_type(node) if isinstance(node, ast.Name | ast.Subscript) else None
+        if found is not None:
+            return found
         raise fail(
             node,
             "`type=` takes `int`, `float`, `str`, `Path` or a function of the program, "
             "which is checked at compile time",
             "write a function that takes the text and returns the value, both with their types",
         )
+
+    def held_type(self, node: ast.expr) -> TypeSpec | None:
+        try:
+            found = self.literal(node)
+        except CompileError:
+            return None
+        if isinstance(found, FuncRef):
+            return self.function_type(self.functions[found.name], node)
+        if isinstance(found, Written) and found.source != tree_text(node):
+            return self.type_spec(parsed_at(found.source, node))
+        name = found.__name__ if isinstance(found, type) else ""
+        return TypeSpec(NAMED_CONVS[name], name, name, name) if name in NAMED_CONVS else None
 
     def function_type(self, function: Function, at: ast.expr) -> TypeSpec:
         given = function.args
@@ -455,7 +611,8 @@ def hands_program_on(call: ast.Call, given: ast.arguments) -> bool:
 
 def once_stored(node: ast.AST) -> set[str]:
     sites = scope_table(node).sites if isinstance(node, Function) else {}
-    return {name for name, places in sites.items() if len(places) == 1}
+    once = {name for name, places in sites.items() if len(places) == 1}
+    return {name for name in once if not any(changes(part, name) for part in walk(node))}
 
 
 def written_body(node: ast.ClassDef | ast.FunctionDef) -> list[ast.stmt]:

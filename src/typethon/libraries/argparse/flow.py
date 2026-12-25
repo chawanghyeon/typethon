@@ -3,12 +3,14 @@ import ast
 from typethon.libraries.argparse.collect import Collected, Node
 from typethon.libraries.argparse.values import FuncRef, Function
 from typethon.syntax.arguments import fixed_parameters
-from typethon.syntax.calls import called_name, called_on, method_call
+from typethon.syntax.calls import called_on, method_call
 from typethon.syntax.declarations import functions_by_name
 from typethon.syntax.expressions import named, owner_read
+from typethon.syntax.scopes import bound_names
 from typethon.syntax.statements import assigned_target
 from typethon.syntax.walk import own_nodes, walk
 
+OWN = "own"
 PARSES = ("parse_args", "parse_known_args")
 DROPPED = -1
 Place = tuple[int, str]
@@ -68,9 +70,29 @@ class Flow:
 
     def parser(self, e: ast.expr, scope: ast.AST) -> Node | None:
         if not isinstance(e, ast.Name):
-            return self.found.factories.get(called_name(e) or "")
-        envs = [self.found.envs.get(id(node), {}) for node in (scope, self.tree)]
-        return next((env[e.id] for env in envs if e.id in env), None)
+            return self.found.made_by(e)
+        own, around = [self.found.envs.get(id(node), {}) for node in (scope, self.tree)]
+        if e.id in own or e.id not in around:
+            return own.get(e.id)
+        return None if isinstance(scope, Function) and e.id in bound_names(scope) else around[e.id]
+
+    def hands(self, call: ast.Call, scope: ast.AST) -> bool:
+        changed = False
+        for function, position, value in self.passes(call, scope):
+            name, node = self.parameter(function, position), self.parser(value, scope)
+            if name is not None and node is not None and node.kind in ("parser", OWN):
+                changed = self.hand(function, name, node) or changed
+        return changed
+
+    def hand(self, function: Function, name: str, node: Node) -> bool:
+        env = self.found.envs.setdefault(id(function), {})
+        held = env.get(name)
+        same = node.kind != OWN and (held is None or held.real is node.real)
+        if held is not None and (held.kind == OWN or same):
+            return False
+        env[name] = node if same else Node(OWN, name, node.root)
+        self.found.handed.add((id(function), name))
+        return True
 
     def root(self, e: ast.expr | None, scope: ast.AST) -> int | None:
         if isinstance(e, ast.Name):
@@ -151,6 +173,14 @@ class Flow:
     def reads_command_line(self, function: ast.AST, name: str) -> bool:
         parses = [node for node in own_nodes(function) if isinstance(node, ast.Call) and named_first(node, name)]
         return any(self.root(node, function) == DROPPED for node in parses)
+
+
+def hand_parsers(tree: ast.Module, found: Collected) -> None:
+    changed = True
+    while changed:
+        flow = Flow(tree, found)
+        calls = [(n, scope) for scope in flow.scopes for n in own_nodes(scope) if isinstance(n, ast.Call)]
+        changed = any([flow.hands(call, scope) for call, scope in calls])
 
 
 def named_first(call: ast.Call, name: str) -> bool:
