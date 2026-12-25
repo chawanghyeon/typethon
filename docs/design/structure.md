@@ -757,15 +757,15 @@ failed tests passed when they ran again:
 
 The whole suite on macOS with CPython 3.11 afterwards: 15,223 passed, 0 failed.
 
-After the second round of unseen programs both suites ran once more. macOS: 16,189 passed, 0 failed. Linux: 17,296 passed and 16 failed, and the
-failed tests passed when they ran again:
+After the second round of unseen programs both suites ran once more. macOS: 16,189 passed, 0 failed. Linux: 17,296 passed and 16 failed. After the
+fixes those 16 ran again, with 61 of the same or nearby programs, and all 77 passed; the rest of the Linux suite did not run on the fixed compiler:
 
 | failed | cause | done |
 |---|---|---|
 | 8 | CPython 3.13 leaves comments out of `itertext`, and names the file, not the path below it, when `tarfile` extracts there | both follow the running CPython |
 | 4 | CPython 3.12 added `typing.override` and moved the position of an f-string field | a `.3.12.err` for each |
 | 2 | gcc 15 warned about a read of eight bytes near the end of the pool of literals, on a path no text takes | sixteen zero bytes follow the pool |
-| 2 | the worker was killed, most likely as the 4 GB of the machine ran out | nothing to fix; the tests pass alone |
+| 2 | the test worker died without a message; the cause is not known, and the second run found no sign of too little memory | nothing changed; both passed in the second run |
 
 ## 11. Questions for the user, answered
 
