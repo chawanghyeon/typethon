@@ -1,3 +1,5 @@
+from itertools import starmap
+
 from typethon.codegen.c_names import c_function, ctype, mangle
 from typethon.codegen.values import drop
 from typethon.middle.program import Param, Program
@@ -7,8 +9,9 @@ from typethon.mir.body import Aggregate, Assign, Body
 STATIC_REFS = "INT64_C(1) << 60"
 
 
-def argument_type(t: Type) -> str:
-    return ctype(t) if is_copy(t) else ctype(t) + " *"
+def argument_type(t: Type, mode: Mode = Mode.READ) -> str:
+    whole = mode is Mode.OWN or (mode is Mode.READ and is_copy(t))
+    return ctype(t) if whole else ctype(t) + " *"
 
 
 def returned(t: Type) -> str:
@@ -37,7 +40,7 @@ def field_type(p: Param) -> str:
 
 
 def header_def(t: FnT) -> str:
-    params = ", ".join([f"{ctype(t)} *", *map(argument_type, t.params)])
+    params = ", ".join([f"{ctype(t)} *", *starmap(argument_type, t.taken)])
     return f"struct {ctype(t)} {{ {returned(t.ret)} (*call)({params}); }};"
 
 
@@ -48,7 +51,7 @@ def closure_def(prog: Program, t: ClosureT) -> str:
 
 def thunk(prog: Program, t: ClosureT, held: bool = False) -> str:
     captured = captured_params(prog, t)
-    params = ", ".join([f"{ctype(t.sig)} *self", *(f"{argument_type(p)} a{i}" for i, p in enumerate(t.sig.params))])
+    params = ", ".join([f"{ctype(t.sig)} *self", *(f"{argument_type(*p)} a{i}" for i, p in enumerate(t.sig.taken))])
     fields = [f"&c->c{i}" if held and by_pointer(p) else f"c->c{i}" for i, p in enumerate(captured)]
     args = ", ".join([*fields, *(f"a{i}" for i in range(len(t.sig.params)))])
     call = f"{c_function(t.func)}({args})"

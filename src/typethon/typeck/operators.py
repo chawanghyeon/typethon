@@ -373,7 +373,7 @@ def compare(cx: FnCtxt, e: ast.Compare) -> Type:
     op = e.ops[0]
     if isinstance(op, ast.Is | ast.IsNot):
         return none_test(cx, e)
-    if isinstance(op, ast.In | ast.NotIn | ast.Eq | ast.NotEq) and base_type(cx, e.left) == OptT(JSONV):
+    if compared_whole(cx, e) and base_type(cx, e.left) == OptT(JSONV):
         e.left = null_as_any(cx, e.left)
     if isinstance(op, ast.In | ast.NotIn):
         return membership(cx, e, isinstance(op, ast.NotIn))
@@ -384,6 +384,13 @@ def compare(cx: FnCtxt, e: ast.Compare) -> Type:
     if right == JSONV and left != JSONV and isinstance(op, ast.Eq | ast.NotEq):
         left = cx.enter.expr(cx, e.left, JSONV, Mode.READ)
     return ordering_type(cx, op, left, right, e)
+
+
+def compared_whole(cx: FnCtxt, e: ast.Compare) -> bool:
+    if not isinstance(e.left, ast.Name | ast.Attribute | ast.Subscript | ast.Call):
+        return False
+    op = e.ops[0]
+    return isinstance(op, ast.Eq | ast.NotEq) or (isinstance(op, ast.In | ast.NotIn) and not item_by_item(cx, e))
 
 
 def membership(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:

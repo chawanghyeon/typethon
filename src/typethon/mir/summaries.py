@@ -121,8 +121,8 @@ class FunctionValue:
 
     def called_as(self, t: Type) -> bool:
         if isinstance(t, BoxFnT):
-            return self.owned and self.sig.params == t.sig.params
-        return isinstance(t, FnT) and self.sig.params == t.params
+            return self.owned and self.sig.taken == t.sig.taken
+        return isinstance(t, FnT) and self.sig.taken == t.taken
 
 
 def function_values(bodies: list[Body]) -> set[FunctionValue]:

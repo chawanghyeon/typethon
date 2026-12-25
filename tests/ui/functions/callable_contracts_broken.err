@@ -1,0 +1,30 @@
+error[borrow-conflict]: `xs` is passed as inout and also passed again in this call
+  --> callable_contracts_broken.py:19:5
+   |
+19 |     f(xs, xs)
+   |     ^^^^^^^^^
+   = help: pass a copy: `xs.copy()` (unsafe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `xs`
+  --> callable_contracts_broken.py:23:7
+   |
+23 |     f(xs)
+   |       ^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[moved-value]: `xs` is used after it was moved
+  --> callable_contracts_broken.py:27:22
+   |
+27 |     return f(xs) + f(xs)
+   |                      ^^
+   |              -- moved here
+   = help: keep a copy: `xs.copy()` (unsafe fix)
+
+error[invalid-argument-type]: `add` is Callable[[inout[list[int]]], None], but this parameter takes Callable[[list[int]], None]
+  --> callable_contracts_broken.py:31:10
+   |
+31 |     read(add, [1])
+   |          ^^^
+   = help: write the parameter `Callable[[inout[list[int]]], None]`
+
+4 errors

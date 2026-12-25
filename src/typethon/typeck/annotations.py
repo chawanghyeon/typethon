@@ -37,6 +37,7 @@ from typethon.middle.types import (
     Type,
     UnionT,
     VarTupleT,
+    callable_of,
     dict_type,
     diverges,
     frozenset_type,
@@ -51,7 +52,7 @@ from typethon.resolve.consteval import fold
 from typethon.resolve.resolve import inline_value
 from typethon.syntax.annotation_parts import annotated_parts, generic_name, subscripts, union_parts, unquoted
 from typethon.syntax.astutil import parsed_at, source_text, tree_text
-from typethon.syntax.contracts import BORROW, CONTRACTS
+from typethon.syntax.contracts import BORROW, CONTRACTS, contract_of
 from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import display_items, dotted_name, int_literal, is_ellipsis, is_none, named
 from typethon.syntax.loose_types import CONTAINERS
@@ -510,7 +511,9 @@ def callable_type(cx: FnCtxt, node: ast.Subscript) -> FnT:
         raise error_at(
             parts[0], Code.INVALID_TYPE_FORM, "a `Callable` lists its parameter types, like `Callable[[int], str]`"
         )
-    return FnT(tuple(resolve(cx, p) for p in parts[0].elts), result_type(cx, parts[1]))
+    given = [contract_of(unquoted(p)) for p in parts[0].elts]
+    taken = [(resolve(cx, p), Mode(mode or Mode.READ.value)) for mode, p in given]
+    return callable_of(taken, result_type(cx, parts[1]))
 
 
 def generic_dict(cx: FnCtxt, node: ast.Subscript) -> Type:

@@ -1,0 +1,8 @@
+error[invalid-export]: a function of Python only reads what the module gives it, so it cannot be Callable[[inout[list[int]]], None]
+ --> module_callable_contract.py:6:1
+  |
+6 | def call(f: Callable[[inout[list[int]]], None], xs: inout[list[int]]) -> None:
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: call it from a function of the module, or leave it out of `__all__`
+
+1 error

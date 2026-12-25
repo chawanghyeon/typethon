@@ -142,8 +142,10 @@ if __name__ == "__main__":
   sees it. A list parameter that needs a new value gives it another name.
 - An override writes the same types and the same contract as the method of its base, even when its own body changes
   nothing. A difference is `subclass-as-base` at the call that would reach it.
-- `Callable[...]` lends its arguments read-only. A function with an `inout` parameter or a `borrow` result cannot be
-  passed as one (`lent-function`).
+- `Callable[[A], R]` lends its arguments read-only. A function that changes or keeps an argument is a value of
+  `Callable[[inout[A]], R]` or `Callable[[own[A]], R]`, and one that only reads it fits there too, so a table of commands
+  holds both. A function with a `borrow` result cannot be passed as a value (`lent-function`), and Python gives a module
+  no function that changes or keeps an argument.
 
 ## 3. Each value has one owner
 

@@ -25,6 +25,7 @@ from typethon.middle.types import (
     TupleT,
     Type,
     VarTupleT,
+    callable_of,
     components,
     immutable,
     item_type,
@@ -36,6 +37,7 @@ from typethon.middle.types import (
 from typethon.syntax.annotation_parts import generic_name, subscripts, type_names, union_parts, unquoted
 from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import called_name, calls_builtin, is_method
+from typethon.syntax.contracts import contract_of
 from typethon.syntax.expressions import dotted_name, is_none, named
 from typethon.syntax.walk import children, copied, walk
 from typethon.typeck.annotations import callable_type, given_none, pair, resolve, varying
@@ -281,7 +283,7 @@ def known_signature(cx: FnCtxt, a: ast.expr) -> FnT | None:
     require_settled(cx, func, a)
     require_concrete_function(a, func)
     own = func.params[len(a.captures) :]
-    return FnT(tuple(p.type for p in own if p.kind is ParamKind.POSITIONAL), func.ret)
+    return callable_of([(p.type, p.mode) for p in own if p.kind is ParamKind.POSITIONAL], func.ret)
 
 
 def function_argument(cx: FnCtxt, a: ast.expr, p: Param, pattern: ast.expr, bound: dict[str, Type]) -> Type:
@@ -295,8 +297,9 @@ def function_argument(cx: FnCtxt, a: ast.expr, p: Param, pattern: ast.expr, boun
     if known is not None:
         unify_callable(cx, ann, known, bound, a)
     elif isinstance(params, ast.List) and unbound(cx, ret, bound):
-        given = tuple(substituted(cx, part, bound, a) for part in params.elts)
-        unify(cx, ret, result_given(cx, a, given), bound, a)
+        taken = [contract_of(unquoted(part)) for part in params.elts]
+        given = [(substituted(cx, part, bound, a), Mode(mode or Mode.READ.value)) for mode, part in taken]
+        unify(cx, ret, result_given(cx, a, callable_of(given, INFERRED)), bound, a)
     expected = taken_type(cx, pattern, p, bound, a)
     got = lent_argument(cx, a, expected, p)
     if got != expected:
@@ -306,10 +309,10 @@ def function_argument(cx: FnCtxt, a: ast.expr, p: Param, pattern: ast.expr, boun
     return got
 
 
-def result_given(cx: FnCtxt, a: ast.expr, given: tuple[Type, ...]) -> Type:
+def result_given(cx: FnCtxt, a: ast.expr, given: FnT) -> Type:
     if isinstance(a, FunctionValue):
         return lambda_return(cx, a, given)
-    made = function_from(cx, a, FnT(given, INFERRED), Mode.READ)
+    made = function_from(cx, a, given, Mode.READ)
     if not isinstance(made, ClosureT) or made.sig.ret == INFERRED:
         raise CompileError()
     return made.sig.ret
@@ -318,7 +321,8 @@ def result_given(cx: FnCtxt, a: ast.expr, given: tuple[Type, ...]) -> Type:
 def unify_callable(cx: FnCtxt, ann: ast.Subscript, got: FnT, bound: dict[str, Type], at: ast.expr) -> None:
     params, ret = pair(ann, SIGNATURE)
     taken = params.elts if isinstance(params, ast.List) else []
-    for part, t in [*zip(taken, got.params, strict=False), (ret, got.ret)]:
+    parts = [contract_of(unquoted(part))[1] for part in taken]
+    for part, t in [*zip(parts, got.params, strict=False), (ret, got.ret)]:
         if type_names(part) & set(cx.type_vars):
             unify(cx, part, t, bound, at)
 

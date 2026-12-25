@@ -599,6 +599,67 @@ The slowest is 1.32 times Rust, 20 of 30 are within 1.1 times, and none is slowe
 | list of 100 models | 54,974 | 77,340 |
 | `await sleep(0)` | 194,292 | 199,698 |
 
+### Twenty unseen programs
+
+**How they were chosen.** Names of PyPI were drawn at random with a fixed seed for each of five kinds: command-line tools, data processing,
+bots, small web servers and scripts that call an API. A package stayed when its licence is MIT, BSD, Apache, ISC, Unlicense or CC0, it was
+uploaded since 2022, it has an entry point and 200 to 2,000 lines in at most 14 files, and it needs only libraries typethon knows. The odd ones
+of each list served to improve the compiler, and the first four even ones of each kind were opened only after the compiler was frozen at
+`f651344e`. One package without a working entry point was replaced by the next even one. Agents that knew only the skill ported them, and other
+agents gave each changed line its cause.
+
+**What changed.** 1,736 of 14,037 lines, 12.4 in 100. `--fix` wrote 413 lines, of which 263 are still in the ports.
+
+| cause | lines | share |
+|---|---|---|
+| a type that is not written | 540 | 31.1 % |
+| classes and attributes made at run time | 402 | 23.2 % |
+| ownership | 262 | 15.1 % |
+| a feature typethon does not have | 197 | 11.3 %; the goal was at most 10 % |
+| values whose type is known only at run time | 186 | 10.7 % |
+| code that needs no replacement | 91 | 5.2 % |
+| no cause, a feature left out, a caller, sharing | 58 | 3.3 % |
+
+836 of those lines have one answer and `--fix` wrote 263 of them, 31.5 %. The goal was 70 %. Of the 551 that
+the first `--fix` output does not hold word for word, 224 write only a type, 103 only a contract or a copy, 70 both, and 154 have other causes.
+
+The missing features that cost the most lines: a function value that changes or keeps its argument (55, added since), `signal.signal` with a
+function (14), `C(**d)` of a dict (13), a method of an object as a decorator (12), `getpass.getpass` (12), an import inside a function (14),
+`smtplib` (8) and `__name__` of a function value (8).
+
+**What they do.** All 20 build without a memory error and print the same under CPython. The native output is the same for 18: `cli04` does not
+read `REQUESTS_CA_BUNDLE`, and one message of `data04` for a wrong JSON input has other words. Two are ported in part, as a child `python3` runs
+what is left: `bot08` (`importlib`, `inspect`, threads) and `data02` (`unittest`, a replaced `sys.stdout`). Left out elsewhere: `smtplib` and
+traceback logging in `bot02`, a watcher thread and `ThreadingHTTPServer` in `web08`.
+
+| program | lines changed | in 100 | times as fast as CPython |
+|---|---|---|---|
+| api02 arkforge-trustlayer-client | 46 | 6.1 | 9.5 |
+| api04 jaguardb-http-client | 79 | 5.4 | 9.4 |
+| api06 downloads-sorter | 34 | 6.8 | 4.2 |
+| api08 jisho-scraper | 83 | 25.5 | 12.3 |
+| bot02 bot-chassis | 269 | 24.2 | 6.3 |
+| bot04 shopbot-shield | 148 | 23.0 | 3.1 |
+| bot08 dogbot | 178 | 54.3 | 1.6 |
+| bot10 telegram-stars-tracker | 183 | 10.0 | 5.9 |
+| cli02 qc-lab-tools | 33 | 1.7 | 2.2 |
+| cli04 oauth-cli-tool | 19 | 6.6 | 7.8 |
+| cli06 startagent-cli | 29 | 2.4 | 4.7 |
+| cli08 intent-hub-cli | 9 | 3.5 | 10.5 |
+| data02 json-test-runner | 244 | 69.7 | 1.0, the child process |
+| data04 chronically-needs-csv | 9 | 3.8 | 2.3 |
+| data06 csv-fix | 32 | 11.6 | 3.1 |
+| data08 csv2md | 28 | 10.3 | 2.9 |
+| web02 itf-tennis-api | 53 | 23.9 | 4.8 |
+| web04 pritunl-webclient | 38 | 10.2 | 17.2 |
+| web06 war-dashboard-data | 4 | 1.2 | 4.4 |
+| web08 ai-office-dashboard | 218 | 16.6 | 5.1 |
+
+The times are of whole runs of a few milliseconds to seconds, so the start of CPython is part of them.
+
+The compiler was improved with these programs afterwards. `--fix` then writes 42.5 % of the same one-answer lines, which says nothing about
+other programs, so it does not count as a result.
+
 ## 11. Questions for the user, answered
 
 | # | question | answer | done in |

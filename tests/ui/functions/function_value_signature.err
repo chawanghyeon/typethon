@@ -4,12 +4,12 @@ error[invalid-argument-type]: `label` is Callable[[str], int], but this paramete
 23 |     print(apply(label, 1))
    |                 ^^^^^
 
-error[lent-function]: `bump` cannot be passed as a function value: its parameter `n` is `inout`
+error[invalid-argument-type]: `bump` is Callable[[inout[int]], int], but this parameter takes Callable[[int], int]
   --> function_value_signature.py:27:17
    |
 27 |     print(apply(bump, 1))
    |                 ^^^^
-   = help: a `Callable[...]` passes each argument by position and lends it read-only
+   = help: write the parameter `Callable[[inout[int]], int]`
 
 error[lent-function]: `counted` is a generator, which cannot be passed as a function value
   --> function_value_signature.py:31:17

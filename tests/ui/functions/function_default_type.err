@@ -3,5 +3,6 @@ error[invalid-argument-type]: `later` is Callable[[int], int], but this paramete
    |
 17 |     print(wrong(), keep())
    |           ^^^^^^^
+   = help: write the parameter `Callable[[int], int]`
 
 1 error

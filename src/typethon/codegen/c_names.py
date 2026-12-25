@@ -16,6 +16,7 @@ from typethon.middle.types import (
     IterT,
     ListT,
     LitT,
+    Mode,
     NamedT,
     NewT,
     OpaqueT,
@@ -43,6 +44,11 @@ def part_name(t: Type) -> str:
     return f"Task_{mangle(t.result)}" if isinstance(t, TaskT) else mangle(t)
 
 
+def signature_names(sig: FnT) -> list[str]:
+    given = [part_name(t) if mode is Mode.READ else f"{mode.value}_{part_name(t)}" for t, mode in sig.taken]
+    return [*given, part_name(sig.ret)]
+
+
 def mangle(t: Type) -> str:
     if isinstance(t, ListT | SetT | OptT):
         return PREFIXES[type(t)] + part_name(components(t)[0])
@@ -51,8 +57,9 @@ def mangle(t: Type) -> str:
     if isinstance(t, ClassT | DynT | EnumT | NamedT):
         return NAMED[type(t)] + c_name(t.name)
     if isinstance(t, TupleT | UnionT | FnT | BoxFnT):
-        parts = [*t.params, t.ret] if isinstance(t, FnT) else components(t) if isinstance(t, BoxFnT) else embedded(t)
-        return COMPOSED[type(t)] + "".join(f"{len(m)}{m}" for m in map(part_name, parts))
+        held = t.sig if isinstance(t, BoxFnT) else t
+        parts = signature_names(held) if isinstance(held, FnT) else map(part_name, embedded(held))
+        return COMPOSED[type(t)] + "".join(f"{len(m)}{m}" for m in parts)
     if isinstance(t, IterT | ClosureT):
         prefix = "Y" if isinstance(t, AsyncIterT) else "G" if isinstance(t, IterT) else "C"
         return prefix + c_function(t.func)[2:]

@@ -64,6 +64,12 @@ def function_given(t: Type) -> Type | None:
     return next(filter(None, map(function_given, components(t))), None)
 
 
+def reject_contracts(sig: FnT, node: ast.AST) -> None:
+    if sig.changing:
+        message = f"a function of Python only reads what the module gives it, so it cannot be {show(sig)}"
+        raise error_at(node, Code.INVALID_EXPORT, message, KEPT_INSIDE)
+
+
 def reject_function_given(types: Iterable[Type], node: ast.AST, what: str) -> None:
     found = next(filter(None, map(function_given, types)), None)
     if found is not None:
@@ -401,6 +407,7 @@ class Crossing:
     def visit(self, t: Type, node: ast.AST) -> None:
         reject_running(t, node)
         if isinstance(t, FnT | BoxFnT):
+            reject_contracts(t.sig if isinstance(t, BoxFnT) else t, node)
             reject_function_given(components(held_function(t))[:-1], node, show(t))
         reject_exception_value(self.prog, t, node)
         reject_dataclass_options(self.prog, t)

@@ -27,6 +27,7 @@ from typethon.middle.types import (
     Kind,
     Mode,
     Type,
+    callable_of,
     copy_call,
     immutable,
     may_return,
@@ -37,7 +38,7 @@ from typethon.syntax.astutil import order_of, placed, source_text, tree_text
 from typethon.syntax.new_nodes import loaded
 from typethon.syntax.rebinding import start, statement_at
 from typethon.syntax.statements import assigned_name
-from typethon.typeck.arguments import read_all
+from typethon.typeck.arguments import typed_arguments
 from typethon.typeck.collect import add_param, captured_mode, signature
 from typethon.typeck.dispatch import callback_fix
 from typethon.typeck.instances import settle_names
@@ -139,14 +140,14 @@ def lambda_function(cx: FnCtxt, e: FunctionValue, expected: Type | None) -> Func
     func = Func(e.func, [], expected.ret, node, lam=True)
     captured = [captured_type(cx, n, e.func) for n in e.captures]
     for i, (arg, t) in enumerate(zip(a.args, [*captured, *expected.params], strict=True)):
-        mode = captured_mode(cx, func, arg.arg) if i < len(captured) else Mode.READ
+        mode = captured_mode(cx, func, arg.arg) if i < len(captured) else expected.modes[i - len(captured)]
         add_param(cx, func, arg, Param(arg.arg, t, mode, captured=i < len(captured)))
     cx.funcs[e.func] = func
     return func
 
 
-def lambda_return(cx: FnCtxt, e: FunctionValue, params: tuple[Type, ...]) -> Type:
-    func = lambda_function(cx, e, FnT(params, INFERRED))
+def lambda_return(cx: FnCtxt, e: FunctionValue, given: FnT) -> Type:
+    func = lambda_function(cx, e, given)
     cx.enter.check_aside(cx, func)
     if func.ret == INFERRED:
         raise CompileError()
@@ -175,7 +176,7 @@ def infer_FunctionValue(cx: FnCtxt, e: FunctionValue, expected: Type | None, use
     if unresolved(func):
         note_taken(cx, func, func.params[len(e.captures) :], wanted or FnT((), NONE))
         raise CompileError()
-    if wanted is not None and not lam and filled_by_call(func, func.params[len(e.captures) :], len(wanted.params)):
+    if wanted is not None and not lam and filled_by_call(func, func.params[len(e.captures) :], wanted.modes):
         value = cx.bound_values[e] = filling(cx, e, func, len(wanted.params))
         cx.uses[value] = Mode.READ
         t = cx.types[value] = infer_FunctionValue(cx, value, expected, use)
@@ -189,15 +190,17 @@ def infer_FunctionValue(cx: FnCtxt, e: FunctionValue, expected: Type | None, use
     return BoxFnT(may_return(sig)) if owned else ClosureT(func.name, sig)
 
 
-def filled_by_call(func: Func, own: list[Param], count: int) -> bool:
+def filled_by_call(func: Func, own: list[Param], modes: list[Mode]) -> bool:
     if func.generator or func.coroutine or func.receiver:
         return False
+    count = len(modes)
     placed_params = [p for p in own if p.kind is ParamKind.POSITIONAL]
     left = [*placed_params[count:], *(p for p in own if p.kind is ParamKind.KEYWORD)]
     taken = count <= len(placed_params) or any(p.kind is ParamKind.PACKED for p in own)
-    direct = len(placed_params) == len(own) == count
-    read = all(p.mode is Mode.READ for p in placed_params[:count])
-    return taken and read and not direct and all(p.default is not None for p in left)
+    pairs = list(zip([p.mode for p in placed_params], modes, strict=False))
+    direct = len(placed_params) == len(own) == count and all(mine is given for mine, given in pairs)
+    fits = all(mine in (Mode.READ, given) for mine, given in pairs)
+    return taken and fits and not direct and all(p.default is not None for p in left)
 
 
 def filling(cx: FnCtxt, e: FunctionValue, func: Func, count: int) -> FunctionValue:
@@ -289,18 +292,17 @@ def function_type(cx: FnCtxt, e: FunctionValue, func: Func, params: list[Param])
     require_settled(cx, func, e)
     require_concrete_function(e, func)
     for p in params:
-        if p.kind is not ParamKind.POSITIONAL or p.mode is not Mode.READ:
-            shape = f"`{p.mode.value}`" if p.mode is not Mode.READ else "keyword-only"
+        if p.kind is not ParamKind.POSITIONAL:
             raise error_at(
                 e,
                 Code.LENT_FUNCTION,
-                f"`{e.text}` cannot be passed as a function value: its parameter `{p.name}` is {shape}",
-                help_only("a `Callable[...]` passes each argument by position and lends it read-only"),
+                f"`{e.text}` cannot be passed as a function value: its parameter `{p.name}` is keyword-only",
+                help_only("a `Callable[...]` passes each argument by position"),
             )
     if func.generator or func.coroutine or func.receiver:
         what = "a generator" if func.generator else "a coroutine" if func.coroutine else "a method"
         raise error_at(e, Code.LENT_FUNCTION, f"`{e.text}` is {what}, which cannot be passed as a function value")
-    return FnT(tuple(p.type for p in params), func.ret)
+    return callable_of([(p.type, p.mode) for p in params], func.ret)
 
 
 def lent_function(cx: FnCtxt, e: ast.expr, t: ClosureT | BoxFnT, expected: FnT) -> FnT:
@@ -310,6 +312,7 @@ def lent_function(cx: FnCtxt, e: ast.expr, t: ClosureT | BoxFnT, expected: FnT) 
             Code.INVALID_ARGUMENT_TYPE,
             f"`{e.id if isinstance(e, ast.Name) else source_text(e)}` is {show(t)}, "
             f"but this parameter takes {show(expected)}",
+            help_only(f"write the parameter `{show(t.sig)}`") if t.sig.params == expected.params else None,
         )
     cx.views[e] = expected
     return expected
@@ -332,7 +335,7 @@ def call_value(cx: FnCtxt, e: ast.Call, t: FnT | BoxFnT, typed: bool = False) ->
         raise error_at(e, Code.INVALID_ARGUMENTS, f"{what} takes its arguments by position")
     if e in cx.arguments and cx.arguments[e][:1] == [e.func]:
         del cx.arguments[e]
-    read_all(cx, e, sig.params, what)
+    typed_arguments(cx, e, [*sig.taken], what)
     if not typed:
         cx.enter.expr(cx, e.func, t, Mode.READ)
     cx.arguments[e] = [e.func, *e.args]

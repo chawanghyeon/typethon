@@ -1,6 +1,6 @@
 import ast
 from collections.abc import Callable, Container, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from types import UnionType
 from typing import TypeGuard, TypeVar
@@ -247,6 +247,15 @@ class TaskT:
 class FnT:
     params: tuple["Type", ...]
     ret: "Type"
+    changing: tuple["Mode | None", ...] = ()
+
+    @property
+    def modes(self) -> list["Mode"]:
+        return [mode or Mode.READ for mode in self.changing or [None] * len(self.params)]
+
+    @property
+    def taken(self) -> list[tuple["Type", "Mode"]]:
+        return list(zip(self.params, self.modes, strict=True))
 
 
 @dataclass(frozen=True)
@@ -624,7 +633,12 @@ def diverges(t: Type | None) -> bool:
 
 
 def may_return(sig: FnT) -> FnT:
-    return FnT(sig.params, NONE) if diverges(sig) else sig
+    return replace(sig, ret=NONE) if diverges(sig) else sig
+
+
+def callable_of(params: list[tuple[Type, Mode]], ret: Type) -> FnT:
+    changing = tuple(None if mode is Mode.READ else mode for _, mode in params)
+    return FnT(tuple(t for t, _ in params), ret, changing if any(changing) else ())
 
 
 def shown_name(t: Named) -> str:
@@ -752,7 +766,8 @@ def shown_generic(t: SetT | IterT | FnT | ClosureT | BoxFnT | CoroT | TaskT) -> 
     if isinstance(t, ClosureT | BoxFnT):
         t = t.sig
     if isinstance(t, FnT):
-        return f"Callable[[{', '.join(map(show, t.params))}], {show(t.ret)}]"
+        params = [show(p) if mode is Mode.READ else f"{mode.value}[{show(p)}]" for p, mode in t.taken]
+        return f"Callable[[{', '.join(params)}], {show(t.ret)}]"
     if isinstance(t, SetT):
         return f"{'frozenset' if isinstance(t, FrozenSetT) else 'set'}[{show(t.elem)}]"
     if isinstance(t, CoroT | TaskT):
