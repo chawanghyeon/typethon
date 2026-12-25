@@ -44,6 +44,7 @@ class ClassManager:
     alias: bool
     cancels: bool = False
     raises: bool = False
+    gives_other: bool = False
 
 
 @dataclass(frozen=True)
@@ -183,7 +184,9 @@ def collect_class(cls: ast.ClassDef, managers: Managers) -> None:
                 f"`{cls.name}` defines `{ENTERS[asynchronous]}` or `{EXITS[asynchronous]}` without the other",
             )
         cancels, raises = (asynchronous and name in methods for name in (CANCELLED_EXIT, RAISED_EXIT))
-        managers.classes[asynchronous][cls.name] = ClassManager(lower_enter(enter, cls.name), cancels, raises)
+        given = enter.returns is not None and not is_none(enter.returns)
+        alias = lower_enter(enter, cls.name)
+        managers.classes[asynchronous][cls.name] = ClassManager(alias, cancels, raises, given and not alias)
         lower_exit(leave)
 
 
@@ -476,11 +479,11 @@ class WithRewriter(Transformer):
         if target is not None and not isinstance(target, ast.Name):
             raise error_at(target, Code.UNSUPPORTED_SYNTAX, "`as` takes one plain name")
         if asynchronous and isinstance(call, ast.Name | ast.Attribute):
-            if target is not None:
+            if target is not None and any(m.gives_other for m in self.managers.classes[True].values()):
                 raise error_at(
                     target,
                     Code.UNSUPPORTED_SYNTAX,
-                    "an `async with` of a variable or field takes no `as`: the name stands for the object itself",
+                    "an `async with` of a variable or field takes no `as` where an `__aenter__` returns another object",
                     help_only("write `async with name:` and use `name` in the block"),
                 )
             return self.class_scope(node, call, target, body, True)
@@ -562,7 +565,8 @@ class WithRewriter(Transformer):
         body: list[ast.stmt],
         asynchronous: bool,
     ) -> list[ast.stmt]:
-        manager = self.managers.classes[asynchronous].get(self.class_name(call), ClassManager(False))
+        unknown = ClassManager(isinstance(call, ast.Name | ast.Attribute))
+        manager = self.managers.classes[asynchronous].get(self.class_name(call), unknown)
         alias = manager.alias and target is not None
         held = target.id if alias and target is not None else self.hidden()
         if alias:

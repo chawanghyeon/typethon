@@ -433,7 +433,7 @@ if __name__ == "__main__":
 - `with` takes a call: of a class with `__enter__` and `__exit__`, of a function that returns one, of a
   `@contextmanager` function or of `open`. It also takes a variable or a parameter that holds an object with those two
   methods, an open file or a `sqlite3` connection. `async with` takes a variable or a field, such as a lock, as well as a
-  call.
+  call, with or without `as`.
 - `__exit__` writes its three parameters, as `exc_type: object, exc: object, tb: object`, not `*args`.
 - `__exit__` cannot swallow the exception. A `@contextmanager` function can, with `except` around its `yield`.
 - An open file, `sys.stdout`, `io.StringIO` and `io.BytesIO` are objects like any other: `TextIO` or `BinaryIO` of
@@ -481,6 +481,9 @@ if __name__ == "__main__":
   `f"{x['k']:>8}"`. `int(x["n"])`, `float(x["n"])` and `str(x["n"])` convert one.
 - Computing with one is an error. Where the operation tells the type, as `x["name"].lower()` does, the fix writes
   `name: str = x["name"]` on the line before.
+- `isinstance(x, Mapping)`, `MutableMapping`, `Sequence`, `MutableSequence` and `Iterable` test for the builtin types that
+  fit them, for an `Any` and for a value that may be a dict or a list. `print(type(x))` and `f"{type(x)}"` show the class
+  as CPython does; a class of a library is shown only by `type(x).__name__`.
 - `isinstance(x, dict)`, `type(x) is int` and `match` tell its kind and narrow it. `list`, `tuple`, `str`, `int`, `float` and
   `bool` work the same way. Test `bool` before `int`. Give `x["k"]` a name before the test, because only a name or a
   field is narrowed.

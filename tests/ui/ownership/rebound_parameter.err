@@ -31,6 +31,6 @@ error[readonly-parameter]: cannot change read-only parameter `rows`
    |
 27 |         rows = tree[key]
    |         ^^^^
-   = help: give the new value a name of its own, as the caller's variable does not change
+   = help: the caller's variable does not change; start `rows_new` from it (safe fix)
 
 5 errors

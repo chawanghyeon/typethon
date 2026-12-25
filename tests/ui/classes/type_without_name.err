@@ -1,15 +1,8 @@
-error[invalid-call]: `type(x)` is only supported as `type(x).__name__`
+error[invalid-call]: `type(x)` is only supported as `type(x).__name__` and where a class of the program or a builtin is shown
  --> type_without_name.py:2:12
   |
 2 |     return type(a) == type(b)
   |            ^^^^^^^
-  = help: compare `type(x).__name__` with a name, or test a class with `isinstance(x, C)`
-
-error[invalid-call]: `type(x)` is only supported as `type(x).__name__`
- --> type_without_name.py:6:16
-  |
-6 |     return str(type(a))
-  |                ^^^^^^^
   = help: compare `type(x).__name__` with a name, or test a class with `isinstance(x, C)`
 
 error[invalid-call]: `type` takes one value, as in `type(x).__name__`
@@ -24,4 +17,4 @@ error[invalid-call]: `type` takes a value, and this call returns None
 18 |     return type(nothing()).__name__
    |                 ^^^^^^^^^
 
-4 errors
+3 errors

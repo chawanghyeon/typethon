@@ -18,7 +18,7 @@ Path = list[str | None]
 WITHIN, OWN = "within_", "any_"
 VIEWS = ("keys", "values", "items")
 POPS = {0: "pop_last", 1: "pop"}
-ROW, ROWS, SPLIT, GIVEN = "$json_row", "$json_rows", "$json_split", "$json_given"
+ROW, ROWS, SPLIT, GIVEN, KEPT = "$json_row", "$json_rows", "$json_split", "$json_given", "$json_kept"
 
 
 def key_step(key: ast.expr) -> str | None:
@@ -98,6 +98,9 @@ def any_owned(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode
     if t == OptT(JSONV) and use is not Mode.INOUT and e not in cx.hinted and wants_json(cx, expected):
         call = called(GIVEN, [read_again(cx, e)], e)
         cx.enter.expr(cx, call, None, Mode.READ)
+    elif t == OptT(JSONV) and use is Mode.OWN and e in cx.lookups:
+        call = called(KEPT, [read_again(cx, e), placed(ast.Constant(not of_new_value(cx, e)), e)], e)
+        cx.enter.expr(cx, call, None, Mode.READ)
     elif t == JSONV and use is Mode.OWN and (method := taken_by(cx, e, expected)) is not None:
         again = read_again(cx, e)
         cx.enter.expr(cx, again, None, Mode.READ)
@@ -106,7 +109,12 @@ def any_owned(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode
         return t
     cx.lookups.discard(e)
     cx.rewrites[e] = Rewrite(call)
-    return JSONV
+    return cx.types[call]
+
+
+def of_new_value(cx: FnCtxt, e: ast.expr) -> bool:
+    call = method_call(e)
+    return call is not None and isinstance(call[1].value, ast.Call) and call[1].value not in cx.lookups
 
 
 def looped_any(cx: FnCtxt, e: ast.expr) -> bool:

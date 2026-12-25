@@ -826,6 +826,7 @@ the modules below it.
 | `typeck/none_asserts.py` | the edit for a `T | None` read as a `T`: `assert x is not None` on the line before, by `syntax/unconditional.py` | |
 | `typeck/mixed_displays.py` | the edit for a dict or list display whose values have different types: `x: dict[str, Any]` at the assignment that keeps it | |
 | `typeck/typed_reads.py` | the edit for an `Any` that the program computes with: a typed variable that checks it first, by `syntax/typed_before.py` where the operation tells the type, as `.lower()` tells `str` | |
+| `typeck/item_evidence.py` | the type an item of a dict of `Any` shows in the function that made the dict: its value in the display and every value the function gives it, as `total` in `{"total": 0}` and `d["total"] += len(xs)` | |
 | `typeck/late_fields.py` | the edit for a field that a method such as `reset` sets first: the same assignment in `__init__`, where the value names nothing of that method | |
 | `typeck/narrowing.py` | the names and paths narrowed to one type where the program stands, the values an `Any` was tested to hold, and which assignments and calls end that | mypy `binder.py` |
 | `typeck/never_returns.py` | functions that never return: a call that ends its path, an unannotated function inferred as one, the refusal of a `return` in one and of a function that may return where a parameter takes `Callable[..., NoReturn]`, and the fix `-> NoReturn` for a `-> None` function whose every path raises or exits | mypy `NoReturn`, pyright `isAfterNodeReachable`, Rust `!` |

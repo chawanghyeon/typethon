@@ -408,6 +408,12 @@ def ttw__json_given(value: JsonValue | None) -> JsonValue:
     return JsonValue(ttw__native_json_tree("null")) if value is None else value.alias()
 
 
+def ttw__json_kept(value: JsonValue | None, shared: bool) -> JsonValue | None:
+    if value is None:
+        return None
+    return value.alias() if shared else value.own_copy()
+
+
 def ttw__json_loads(text: str) -> JsonValue:
     return JsonValue(ttw__native_json_read(text))
 
@@ -535,7 +541,7 @@ def called_within(tree: ast.Module) -> set[str]:
         elif isinstance(n, ast.FormattedValue) and n.format_spec is not None:
             found.add("__format__")
     split = any(isinstance(t, ast.Tuple) and isinstance(t.ctx, ast.Store) for t in walk(tree))
-    helpers = {"$json_given", *(("$json_row", "$json_rows", "$json_split") if split else ())}
+    helpers = {"$json_given", "$json_kept", *(("$json_row", "$json_rows", "$json_split") if split else ())}
     return helpers | {f"JsonValue.{name}" for name in found}
 
 

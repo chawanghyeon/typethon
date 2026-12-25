@@ -4,11 +4,12 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.special import ARGS_FORM, ARGS_TEXT, family, generated_from_fields, shown_by_class
 from typethon.middle.types import BoxFnT, ClassT, DynT, EitherT, OptT, TaskT, Type, UnionT, components, show
-from typethon.syntax.astutil import relocated
-from typethon.syntax.new_nodes import called
+from typethon.syntax.astutil import placed, relocated
+from typethon.syntax.new_nodes import called, joined_text
 from typethon.typeck.arguments import read_again
 from typethon.typeck.lineage import method_named
 from typethon.typeck.state import FnCtxt
+from typethon.typeck.variables import CLASS_PATH, is_type_call
 
 
 def one_equality(cx: FnCtxt, t: Type, node: ast.expr) -> None:
@@ -68,6 +69,8 @@ def require_shown(cx: FnCtxt, t: Type, node: ast.expr, code: Code, kind: str = "
 
 
 def args_shown(cx: FnCtxt, e: ast.expr) -> ast.expr | None:
+    if is_type_call(cx, e):
+        return joined_text(["<class '", placed(ast.Attribute(e, CLASS_PATH, ast.Load()), e), "'>"], e)
     if not isinstance(e, ast.Attribute) or e.attr != "args" or not isinstance(e.value, ast.Name):
         return None
     var = cx.current().vars.get(cx.bindings.key(e.value))

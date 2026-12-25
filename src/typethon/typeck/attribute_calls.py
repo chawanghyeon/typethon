@@ -65,7 +65,7 @@ from typethon.typeck.templates import template_call
 from typethon.typeck.text_methods import str_method
 from typethon.typeck.translations import str_static, translated
 from typethon.typeck.typed_dict_calls import typed_method
-from typethon.typeck.typed_reads import typed_first
+from typethon.typeck.typed_reads import require_key, typed_first
 from typethon.typeck.union_members import by_member
 from typethon.typeck.variants import variant
 
@@ -167,6 +167,7 @@ def fill_partial(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type | None:
     no_keywords(e)
     cx.calls[e] = Intrinsic.SET_ADD
     (item,) = typed_arguments(cx, e, [(None, Mode.OWN)], "`add`")
+    require_key(cx, e.args[0], item, "a set item")
     fill(cx, started, set_type(item, e.args[0]))
     cx.enter.expr(cx, f.value, None, Mode.INOUT)
     return NONE

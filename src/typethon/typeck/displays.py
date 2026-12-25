@@ -54,7 +54,7 @@ from typethon.typeck.reductions import reduced_item
 from typethon.typeck.returns import lent_value
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_dict_calls import typed_display
-from typethon.typeck.typed_reads import typed_first
+from typethon.typeck.typed_reads import require_key
 from typethon.typeck.variables import named_variable
 from typethon.validate.syntax import collected
 
@@ -412,11 +412,6 @@ def lent_type(cx: FnCtxt, value: ast.expr) -> Type:
         raise error_at(value, Code.MISMATCHED_TYPES, "both branches must have one type")
     cx.types[value], cx.uses[value] = next(iter(found)), Mode.READ
     return cx.types[value]
-
-
-def require_key(cx: FnCtxt, key: ast.expr, t: Type) -> None:
-    if t == JSONV:
-        raise error_at(key, Code.INVALID_KEY_TYPE, "a dict key needs a known type, got Any", typed_first(cx, key, STR))
 
 
 def collect_entry(cx: FnCtxt, s: Collect) -> None:

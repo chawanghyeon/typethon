@@ -1,0 +1,8 @@
+error[unsupported-syntax]: an `async with` of a variable or field takes no `as` where an `__aenter__` returns another object
+  --> async_with_field_as.py:17:36
+   |
+17 |         async with self.session as number:
+   |                                    ^^^^^^
+   = help: write `async with name:` and use `name` in the block
+
+1 error

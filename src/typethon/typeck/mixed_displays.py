@@ -1,6 +1,6 @@
 import ast
 
-from typethon.diagnostics.errors import Applicability, Edit, Fix, Span, span_of
+from typethon.diagnostics.errors import Applicability, Edit, Fix, Span, help_only, span_of
 from typethon.syntax.astutil import tree_text
 from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import string_literal
@@ -51,8 +51,10 @@ def as_any(cx: FnCtxt, e: ast.expr) -> Fix | None:
     ):
         return None
     target, written = held.targets[0], shape(held.value)
-    if written is None or not all(is_json(cx, n) for n in walk(held.value)):
+    if written is None:
         return None
+    if not all(is_json(cx, n) for n in walk(held.value)):
+        return help_only("write a `@dataclass` class with a field for each key, as the values have different types")
     scope = next(step.parent for step in reversed(path) if isinstance(step.parent, FUNCTIONS))
     stored = [start(n) for n in walk(scope) if isinstance(n, ast.expr) and same_place(target, n)]
     if not isinstance(target, ast.Name | ast.Attribute) or min(stored, default=None) != start(target):

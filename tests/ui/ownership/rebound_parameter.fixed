@@ -25,9 +25,10 @@ def either(items: dict[str, int], more: bool) -> int:
 
 
 def deep(tree: dict[str, list[list[int]]], rows: list[list[int]]) -> int:
+    rows_new = rows
     for key in tree:
-        rows = tree[key]
-    return len(rows)
+        rows_new = tree[key]
+    return len(rows_new)
 
 
 def main() -> None:

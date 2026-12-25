@@ -53,13 +53,17 @@ def written_at(file: int | None, parts: list[tuple[ast.AST, str]]) -> tuple[Edit
 
 def started_from(cx: FnCtxt, target: ast.Name, t: Type) -> Fix | None:
     span, name = span_of(target), source_text(target)
-    text, copy = top_of(cx.errors.tops, span.file).text, copy_call(t, name)
-    found = restarted(text, (span.line, span.col), name, NEW) if text and copy == f"{name}.copy()" else None
+    text, place = top_of(cx.errors.tops, span.file).text, (span.line, span.col)
+    copied = copy_call(t, name) == f"{name}.copy()"
+    if not text or (not copied and changed_or_kept(text, place, name)):
+        return None
+    copy = f"{name}.copy()" if copied else name
+    found = restarted(text, place, name, NEW)
     if found is None:
         return None
     (new, parts), (line, col) = found
     first = replace(inserted(line, f"{new} = {copy}\n{' ' * col}", col), span=Span(line, col, line, col, span.file))
-    said = f"{KEEPS_VALUE}; start `{new}` from a copy of it"
+    said = f"{KEEPS_VALUE}; start `{new}` from {'a copy of it' if copied else 'it'}"
     return Fix(said, Applicability.SAFE, (first, *written_at(span.file, parts)))
 
 

@@ -4,15 +4,16 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.errors import CompileError
-from typethon.middle.types import DictT, ListT, Mode, OptT, SetT, Type, UnionT, VarTupleT, dict_type, set_type
+from typethon.middle.types import DictT, ListT, Mode, OptT, SetT, Type, UnionT, VarTupleT, dict_type, present, set_type
 from typethon.syntax.astutil import order_of
 from typethon.syntax.calls import empty_table, method_call
-from typethon.syntax.expressions import leaves
+from typethon.syntax.expressions import leaves, named
 from typethon.syntax.walk import Transformer, own_nodes, walk
 from typethon.typeck.choices import Again
 from typethon.typeck.instances import instance_of, unify_type
 from typethon.typeck.open_types import PARTIALS, item_value, used_early
 from typethon.typeck.state import FnCtxt
+from typethon.typeck.typed_reads import require_key
 
 Place = Callable[[ast.expr], bool]
 USES = (ast.Assign, ast.AugAssign, ast.Call, ast.Subscript)
@@ -30,6 +31,10 @@ class Uses:
 
     def names(self, e: ast.expr) -> bool:
         return any(isinstance(n, ast.expr) and self.root(n) for n in walk(e))
+
+    def tests(self, e: ast.expr) -> bool:
+        guards = [n.test for n in own_nodes(self.cx.current().node) if isinstance(n, ast.If)]
+        return isinstance(e, ast.Name) and any(named(n, (e.id,)) for test in guards for n in walk(test))
 
     def read(self, e: ast.expr) -> Type | None:
         with suppress(CompileError):
@@ -91,7 +96,7 @@ def key_of(uses: Uses, entry: Place) -> tuple[Type, ast.expr] | None:
             key = n.slice.elts[0] if entered and isinstance(n.slice, ast.Tuple) else n.slice
             t = uses.read(key)
             if t is not None:
-                return t, key
+                return present(t) or t if uses.tests(key) else t, key
     return None
 
 
@@ -119,7 +124,9 @@ def value_of(uses: Uses, entry: Place) -> Type | None:
 
 
 def held(uses: Uses, place: Place, kind: type | None) -> Type | None:
-    found = items_held(uses, place)
+    found = None
+    with suppress(CompileError):
+        found = items_held(uses, place)
     if found is None and kind in (DictT, None):
         entry = entry_of(place)
         key = key_of(uses, entry)
@@ -141,8 +148,18 @@ def look_ahead(cx: FnCtxt, name: str, kind: type) -> Type | None:
     return None if t is None or any(isinstance(part, OptT | UnionT) for part in vars(t).values()) else t
 
 
+def known_key(cx: FnCtxt, name: str) -> None:
+    lost, cx.poisoned = cx.poisoned, set()
+    place = named_place(cx, name)
+    key = key_of(Uses(cx, place), entry_of(place))
+    cx.poisoned = lost
+    if key is not None:
+        require_key(cx, key[1], key[0])
+
+
 def report_early(cx: FnCtxt) -> None:
     for name in list(cx.early):
+        known_key(cx, name)
         used_early(cx, name, look_ahead(cx, name, PARTIALS[type(cx.partial[name][1])][0]))
     for n in own_nodes(cx.current().node) if cx.unbound else ():
         if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call) and n.value in cx.unbound:

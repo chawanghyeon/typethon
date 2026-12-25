@@ -1,0 +1,15 @@
+error[readonly-parameter]: cannot change read-only parameter `settings`
+  --> rebound_class_parameter.py:16:9
+   |
+16 |         settings = Settings("plain", 0)
+   |         ^^^^^^^^
+   = help: the caller's variable does not change; start `settings_new` from it (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `value`
+  --> rebound_class_parameter.py:22:9
+   |
+22 |         value = {"text": value}
+   |         ^^^^^
+   = help: the caller's variable does not change; start `value_new` from it (safe fix)
+
+2 errors

@@ -37,6 +37,7 @@ from typethon.typeck.arguments import typed_arguments
 from typethon.typeck.choices import Again
 from typethon.typeck.lineage import class_type
 from typethon.typeck.state import FnCtxt
+from typethon.typeck.typed_reads import require_key
 from typethon.typeck.variables import check_name
 from typethon.validate.class_shape import constant
 
@@ -278,6 +279,7 @@ def fill_dict(cx: FnCtxt, target: ast.Subscript, name: str, value: ast.expr) -> 
     key = cx.enter.expr(cx, target.slice, None, Mode.READ)
     if empty_table(value) and asked_early(cx, target.value):
         raise CompileError()
+    require_key(cx, target.slice, key)
     item = item_value(cx, value, None)
     t = dict_type(key, item, target.slice)
     fill(cx, name, t)

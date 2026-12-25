@@ -1,0 +1,8 @@
+error[mismatched-types]: dict values must share one type, got str and float
+ --> mixed_table_of_objects.py:4:30
+  |
+4 |     {"vendor": "a", "price": 0.5, "patterns": [re.compile("x+")]},
+  |                              ^^^
+  = help: write a `@dataclass` class with a field for each key, as the values have different types
+
+1 error

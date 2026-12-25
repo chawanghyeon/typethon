@@ -55,6 +55,18 @@ def module_value(cx: FnCtxt, e: ast.Name) -> Var | None:
     return func.vars[e.id]
 
 
+CLASS_PATH = "$path"
+
+
+def unshown_class(e: ast.expr) -> CompileError:
+    return error_at(
+        e,
+        Code.INVALID_CALL,
+        "`type(x)` is only supported as `type(x).__name__` and where a class of the program or a builtin is shown",
+        help_only("compare `type(x).__name__` with a name, or test a class with `isinstance(x, C)`"),
+    )
+
+
 def is_type_call(cx: FnCtxt, e: ast.expr) -> bool:
     if not (isinstance(e, ast.Call) and isinstance(e.func, ast.Name) and e.func.id == "type"):
         return False

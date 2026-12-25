@@ -1,0 +1,48 @@
+from typing import Any
+
+
+def analysed(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    found: dict[str, Any] = {"total": 0, "names": [], "ratio": 0.0, "note": ""}
+    for row in rows:
+        total: int = found["total"]
+        found["total"] = total + 1
+        note: str = found["note"]
+        found["note"] = note + "-"
+        found["names"].append(row["name"])
+        score: float = row["score"]
+        if score > 3:
+            total: int = found["total"]
+            found["ratio"] = total / len(rows)
+    total: int = found["total"]
+    if total >= 2:
+        total: int = found["total"]
+        found["total"] = total - (len(rows) - 1)
+    return found
+
+
+def best(rows: list[dict[str, Any]]) -> dict[str, int]:
+    seen = {}
+    for row in rows:
+        name = row.get("name")
+        if not name:
+            continue
+        if name not in seen or len(rows) > seen[name]:
+            seen[name] = 1
+    return seen
+
+
+def names(rows: list[dict[str, Any]]) -> int:
+    known = set()
+    for row in rows:
+        name: str = row["name"]
+        known.add(name)
+    return len(known)
+
+
+def main() -> None:
+    rows: list[dict[str, Any]] = [{"name": "x", "score": 2}, {"name": "y", "score": 5.5}]
+    print(analysed(rows), best(rows), names(rows))
+
+
+if __name__ == "__main__":
+    main()

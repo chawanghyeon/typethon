@@ -58,7 +58,7 @@ from typethon.typeck.returns import lent_value
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_dict_calls import typed_read
 from typethon.typeck.union_members import by_member
-from typethon.typeck.variables import is_type_call
+from typethon.typeck.variables import CLASS_PATH, is_type_call
 
 
 def list_slice(cx: FnCtxt, e: ast.Subscript, base: ListT) -> Type:
@@ -177,7 +177,7 @@ def made_here(cx: FnCtxt, value: ast.expr) -> bool:
 def named_attribute(cx: FnCtxt, e: ast.expr) -> Type | None:
     if not isinstance(e, ast.Attribute):
         return None
-    if e.attr == "__name__" and is_type_call(cx, e.value):
+    if e.attr in ("__name__", CLASS_PATH) and is_type_call(cx, e.value):
         return type_name(cx, e)
     enum = enum_named(cx, e)
     return class_fields(cx, e) if enum is None else enum_member(cx, e, enum)

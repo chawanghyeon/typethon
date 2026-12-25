@@ -1,7 +1,7 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only, inside_library
+from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only, inside_library, span_of, top_of
 from typethon.middle.program import UNFINISHED, InstanceOf, Rewrite
 from typethon.middle.types import (
     BOOL,
@@ -27,6 +27,7 @@ from typethon.middle.types import (
     UnionT,
     VarTupleT,
     ancestors,
+    class_name,
     present,
     runtime_class,
     runtime_lineage,
@@ -36,9 +37,10 @@ from typethon.middle.types import (
 from typethon.syntax.annotation_parts import annotation_members
 from typethon.syntax.arguments import second_of_two
 from typethon.syntax.astutil import placed, source_text
-from typethon.syntax.expressions import named
-from typethon.syntax.new_nodes import conjunction, is_present
+from typethon.syntax.expressions import is_place, named
+from typethon.syntax.new_nodes import conjunction, is_present, joined_text, loaded, tuple_of
 from typethon.typeck.any_values import any_test
+from typethon.typeck.arguments import read_again
 from typethon.typeck.conditions import assigned, narrowed_to, narrowing, unnarrowed
 from typethon.typeck.constant_tests import without_test
 from typethon.typeck.distinct import distinct_classes
@@ -46,11 +48,19 @@ from typethon.typeck.exception_values import caught_object, exception_test
 from typethon.typeck.instances import instance_named
 from typethon.typeck.lineage import below, class_type, lineage, lineage_of, method_named
 from typethon.typeck.method_calls import operator_call, rewrite_as
-from typethon.typeck.narrowing import held_members, path_key
+from typethon.typeck.narrowing import KIND_TYPES, held_members, path_key
 from typethon.typeck.never_returns import recover
 from typethon.typeck.state import FnCtxt, Narrowed
-from typethon.typeck.variables import names_exception, names_function, not_type_var, visible
+from typethon.typeck.variables import CLASS_PATH, names_exception, names_function, not_type_var, unshown_class, visible
 
+KIND_OF_ITEMS = ("list", "tuple", "str", "bytes")
+ABSTRACT_CLASSES = {
+    "Mapping": ("dict",),
+    "MutableMapping": ("dict",),
+    "Sequence": KIND_OF_ITEMS,
+    "MutableSequence": ("list",),
+    "Iterable": (*KIND_OF_ITEMS, "dict", "set", "frozenset"),
+}
 NO_TEST = help_only("annotate the value with a union or a class that has subclasses, or remove the test")
 
 
@@ -68,9 +78,37 @@ def type_name(cx: FnCtxt, e: ast.Attribute) -> Type:
         t = cx.enter.expr(cx, value, None, Mode.READ)
         if t == NONE:
             raise error_at(value, Code.INVALID_CALL, "`type` takes a value, and this call returns None")
+        if e.attr == CLASS_PATH:
+            return class_path(cx, e, t)
         if t == JSONV:
             return rewrite_as(cx, e, Rewrite(operator_call(cx, e, "kind", [value], t)[0]))
     return STR
+
+
+def class_path(cx: FnCtxt, e: ast.Attribute, t: Type) -> Type:
+    held = present(t)
+    members = held.members if isinstance(held, UnionT) else [held]
+    modules = {module_of(cx, m) for m in members}
+    call = e.value
+    assert isinstance(call, ast.Call)
+    if len(modules) > 1 or None in modules or (isinstance(t, OptT) and modules != {""} and not is_place(call.args[0])):
+        raise unshown_class(e)
+    name = placed(ast.Attribute(call, "__name__", ast.Load()), e)
+    before = "".join(f"{module}." for module in modules if module)
+    parts: list[str | ast.expr] = [before] if before else []
+    if before and isinstance(t, OptT):
+        texts = placed(ast.Constant(before), e), placed(ast.Constant(""), e)
+        parts = [placed(ast.IfExp(is_present(read_again(cx, call.args[0]), e), *texts), e)]
+    made = joined_text([*parts, name], e)
+    cx.enter.expr(cx, made, STR, Mode.READ)
+    return rewrite_as(cx, e, Rewrite(made))
+
+
+def module_of(cx: FnCtxt, t: Type | None) -> str | None:
+    if t is None or t == JSONV or isinstance(t, NewT) or class_name(t) in BUILTIN_CLASSES:
+        return ""
+    node = cx.classes[t.name].node if isinstance(t, ClassT | DynT) and t.name in cx.classes else None
+    return None if node is None or inside_library(node) else top_of(cx.errors.tops, span_of(node).file).module
 
 
 def read_as(cx: FnCtxt, value: ast.expr, t: Type) -> Type:
@@ -85,6 +123,30 @@ def one_class(e: ast.Call) -> CompileError:
         "`isinstance` takes an object and one class: a builtin type or a class the program defines",
         help_only("test one class at a time, and join the tests with `or`"),
     )
+
+
+def concrete_classes(cx: FnCtxt, e: ast.Call) -> None:
+    given = second_of_two(e)
+    parts = given.elts if isinstance(given, ast.Tuple) else annotation_members(given)
+    abstract = [p for p in parts if named(p, tuple(ABSTRACT_CLASSES))]
+    if not abstract or any(p.id in cx.classes for p in abstract if isinstance(p, ast.Name)):
+        return
+    t = present(cx.enter.expr(cx, e.args[0], None, Mode.READ))
+    held = tuple(KIND_TYPES) if t == JSONV else runtime_kinds(t)
+    if held is None:
+        return
+    found: list[ast.expr] = []
+    for part in parts:
+        kinds = ABSTRACT_CLASSES.get(part.id, ()) if isinstance(part, ast.Name) else ()
+        found += [loaded(kind, part) for kind in kinds if kind in held or len(kinds) == 1] if kinds else [part]
+    e.args[1] = tuple_of(found, e.args[1]) if found else e.args[1]
+
+
+def runtime_kinds(t: Type | None) -> tuple[str, ...] | None:
+    members = t.members if isinstance(t, UnionT) else (t,)
+    if any(m is None or isinstance(m, ClassT | DynT | OpaqueT) for m in members):
+        return None
+    return tuple(name for m in members if m is not None for name in runtime_lineage(m))
 
 
 def tested_classes(cx: FnCtxt, e: ast.Call) -> list[ast.Name]:
@@ -106,6 +168,7 @@ def instance_call(cx: FnCtxt, e: ast.Call) -> Type:
         return exception_instance(cx, e, single)
     if exceptions_named(cx, e):
         return one_by_one(cx, e)
+    concrete_classes(cx, e)
     classes = tested_classes(cx, e)
     if not classes:
         raise one_class(e)

@@ -25,6 +25,7 @@ from typethon.diagnostics.errors import (
     syntax_span,
 )
 from typethon.middle.library import Libraries
+from typethon.middle.types import JSON_VALUE
 from typethon.resolve.decided import CHECKING, decide, is_type_checking
 from typethon.resolve.entry import MAIN, runs_more, with_entry
 from typethon.resolve.file_names import write_file_names
@@ -569,7 +570,7 @@ class Loader:
 
     def internal_names(self) -> dict[tuple[str, str], str]:
         taken = set(self.words)
-        shared = BUILTINS | set(self.locals) | ({MAIN} if self.enters else set())
+        shared = BUILTINS | {JSON_VALUE} | set(self.locals) | ({MAIN} if self.enters else set())
         counts = Counter(name for unit in self.order for name in unit.defs)
         names: dict[tuple[str, str], str] = {}
         inside = {unit.key: names_inside(unit.tree) for unit in self.order}

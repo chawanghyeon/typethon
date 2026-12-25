@@ -114,7 +114,7 @@ def new_type_call(node: ast.stmt) -> tuple[str, ast.Call] | None:
 
 def is_type_form(value: ast.expr, known: Container[str]) -> bool:
     if isinstance(value, ast.Name):
-        return value.id in known
+        return value.id in known or value.id == "Any"
     parts = union_parts(value)
     if parts is not None:
         return not all(map(is_none, parts)) and all(is_none(p) or is_type_form(p, known) for p in parts)

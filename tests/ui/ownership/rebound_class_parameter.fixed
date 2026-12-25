@@ -1,0 +1,34 @@
+from dataclasses import dataclass
+from typing import Any
+
+
+@dataclass
+class Settings:
+    name: str
+    size: int
+
+
+DEFAULT = Settings("default", 1)
+
+
+def shown(settings: Settings, plain: bool) -> str:
+    settings_new = settings
+    if plain:
+        settings_new = Settings("plain", 0)
+    return f"{settings_new.name} {settings_new.size}"
+
+
+def read(value: Any) -> str:
+    value_new = value
+    if isinstance(value_new, str):
+        value_new = {"text": value_new}
+    return f"{value_new['text']}"
+
+
+def main() -> None:
+    print(shown(DEFAULT, True), shown(DEFAULT, False))
+    print(read("a"), read({"text": "b"}))
+
+
+if __name__ == "__main__":
+    main()

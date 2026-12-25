@@ -3,7 +3,7 @@ error[unsupported-operator]: `score` is Any, which cannot be ordered before it h
   |
 9 |     return "good" if score >= 90 else "bad"
   |                      ^^^^^^^^^^^
-  = help: put it in a typed variable first, as `score_number: int = score`, which checks the value
+  = help: read it as a typed variable, `score_number: float`, which checks the value (unsafe fix)
 
 error[invalid-argument-type]: a key must give int, float, bool, str, bytes, a number, id, date or time of the standard library, or a list or tuple of them; got Any
   --> any_needs_type.py:13:26

@@ -32,6 +32,7 @@ from typethon.typeck.variables import (
     names_value,
     not_type_var,
     require_known,
+    unshown_class,
 )
 from typethon.validate.builtin_names import BUILTINS, undefined
 
@@ -81,12 +82,7 @@ def imported_call(cx: FnCtxt, e: ast.Call, called: ast.Name) -> Type:
     if made is not None:
         return made
     if is_type_call(cx, e):
-        raise error_at(
-            e,
-            Code.INVALID_CALL,
-            "`type(x)` is only supported as `type(x).__name__`",
-            help_only("compare `type(x).__name__` with a name, or test a class with `isinstance(x, C)`"),
-        )
+        raise unshown_class(e)
     raise undefined(called, called.id, Code.UNRESOLVED_REFERENCE, f"`{called.id}` is not defined")
 
 
