@@ -1,0 +1,15 @@
+error[invalid-return-type]: `rows` must return list[dict[str, Any]], got list[Any]
+ --> checked_items.py:8:5
+  |
+8 |     return data
+  |     ^^^^^^^^^^^
+  = help: check each item: `[item for item in data]` (unsafe fix)
+
+error[invalid-argument-type]: argument 1 of `sent` must be dict[str, str], got dict[str, Any]
+  --> checked_items.py:20:34
+   |
+20 |     print(rows([{"a": 1}]), sent(heads()))
+   |                                  ^^^^^^^
+   = help: check each item: `{key: value for key, value in heads().items()}` (unsafe fix)
+
+2 errors

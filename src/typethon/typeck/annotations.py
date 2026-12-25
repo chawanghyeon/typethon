@@ -18,8 +18,10 @@ from typethon.middle.types import (
     NEVER,
     NONE,
     PRIMS,
+    STR,
     BoxFnT,
     ClassT,
+    DictT,
     DynT,
     EitherT,
     EnumT,
@@ -42,6 +44,7 @@ from typethon.middle.types import (
     diverges,
     frozenset_type,
     joined_literal,
+    json_shaped,
     present,
     refined_slot,
     set_type,
@@ -90,10 +93,23 @@ def narrowed_fix(node: ast.expr, how: str) -> Fix:
     return Fix(f"convert it: `{text}`", Applicability.UNSAFE, (replaced(node, text),))
 
 
+def each_checked(node: ast.expr, got: Type, wanted: Type) -> Fix | None:
+    if type(got) is not type(wanted) or got not in (ListT(JSONV), DictT(STR, JSONV)) or not json_shaped(wanted, ()):
+        return None
+    text = source_text(node)
+    whole = isinstance(node, READ_WHOLE)
+    pairs = f"{text}.items()" if whole else f"({text}).items()"
+    copied = f"[item for item in {text}]" if type(got) is ListT else f"{{key: value for key, value in {pairs}}}"
+    return Fix(f"check each item: `{copied}`", Applicability.UNSAFE, (replaced(node, copied),))
+
+
 def converted_fix(node: ast.AST, got: Type, wanted: Type) -> Fix | None:
     target = present(wanted)
     if not isinstance(node, ast.expr) or target is None:
         return None
+    checked = each_checked(node, got, target)
+    if checked is not None:
+        return checked
     if isinstance(got, OpaqueT) and target in got.rules.narrowed:
         return narrowed_fix(node, got.rules.narrowed[target])
     if isinstance(got, ClassT) and got.rules.reads_as and target == BYTES:

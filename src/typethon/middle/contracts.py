@@ -88,11 +88,19 @@ def type_fix(errors: Diagnostics, edit: Edit, what: str) -> Fix:
     edit = replace(edit, content=errors.show(edit.content))
     message = f"write {what}: `{edit.content.strip(' =')}`"
     plain = re.sub(r"'[^']*'", "", edit.content)
-    homes = {**MODULE_OF, **errors.origins, **errors.homes, **{name: module for module, name in DOTTED.findall(plain)}}
-    used = dict.fromkeys(PLAIN_WORD.findall(DOTTED.sub(r"\2", plain)))
-    needs = tuple((homes[name], name) for name in used if name in homes)
-    edit = replace(edit, content=DOTTED.sub(r"\2", edit.content))
-    return Fix(message, Applicability.SAFE, (edit,), needs)
+    dotted = [
+        (module, name) for module, name in DOTTED.findall(plain) if f"{module}.{name}" not in errors.shown.values()
+    ]
+    homes = {**MODULE_OF, **errors.origins, **errors.homes, **{name: module for module, name in dotted}}
+    whole = tuple((module, "") for module, name in DOTTED.findall(plain) if (module, name) not in dotted)
+    short = {f"{module}.{name}": name for module, name in dotted}
+
+    def named(text: str) -> str:
+        return DOTTED.sub(lambda m: short.get(m.group(), m.group()), text)
+
+    used = dict.fromkeys(PLAIN_WORD.findall(named(plain)))
+    needs = (*dict.fromkeys(whole), *((homes[name], name) for name in used if name in homes))
+    return Fix(message, Applicability.SAFE, (replace(edit, content=named(edit.content)),), needs)
 
 
 def in_signature(errors: Diagnostics, func: Func, t: Type) -> str:

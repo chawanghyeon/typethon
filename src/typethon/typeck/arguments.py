@@ -157,10 +157,11 @@ def undelivered(cx: FnCtxt, name: str, i: int, wanted: Type, got: Type) -> Compi
 
 def value_fix(cx: FnCtxt, a: ast.expr, got: Type, wanted: Type) -> Fix | None:
     if not isinstance(got, EnumT) or cx.enums[got.name].value_type() != wanted:
-        fix = converted_fix(a, got, wanted) or typed_hint(cx, got, wanted)
+        converted = None if cx.uses.get(a) is Mode.INOUT else converted_fix(a, got, wanted)
+        fix = bare_result(cx, a, wanted) or converted or typed_hint(cx, got, wanted)
         held = held_help(cx, a, got) if isinstance(got, OptT) and got.inner == wanted else None
         other = as_builtin(cx, a, got, wanted) or as_sequence(a, got, wanted)
-        return fix or held or bare_result(cx, a, wanted) or declared_as(cx, a, got, wanted) or other
+        return fix or held or declared_as(cx, a, got, wanted) or other
     text = f"{source_text(a)}.value"
     return Fix(f"pass its value: `{text}`", Applicability.UNSAFE, (replaced(a, text),))
 
