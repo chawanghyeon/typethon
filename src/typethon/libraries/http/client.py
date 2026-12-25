@@ -16,6 +16,7 @@ from typethon.diagnostics.errors import (
     written_result,
 )
 from typethon.libraries.http import httpx_prelude, requests_prelude, uploads, urllib_prelude
+from typethon.libraries.http.digest_prelude import DIGEST_SOURCE, PREPARED, REQUESTS_AUTH, STATE
 from typethon.libraries.http.prelude import ASYNC_CORE, CORE, IMPORTS, decoding
 from typethon.libraries.http.sessions_prelude import COOKIE, COOKIE_CLASS, SESSION_HEADERS, SESSION_HEADERS_CLASS
 from typethon.middle.contracts import missing_result
@@ -40,8 +41,8 @@ MODULES: dict[str, Mapping[str, str | int]] = {
     "requests": requests_prelude.NAMES,
     "requests.exceptions": requests_prelude.ERROR_NAMES,
     "requests.sessions": {"Session": requests_prelude.SESSION},
-    "requests.models": {"Response": requests_prelude.RESPONSE},
-    "requests.auth": {"HTTPBasicAuth": "$requests_basic_auth"},
+    "requests.models": {"Response": requests_prelude.RESPONSE, "PreparedRequest": PREPARED},
+    "requests.auth": REQUESTS_AUTH,
     "requests.codes": CODES,
     "urllib.request": urllib_prelude.NAMES,
     "urllib.error": {"URLError": urllib_prelude.URL_ERROR, "HTTPError": urllib_prelude.HTTP_ERROR},
@@ -52,6 +53,7 @@ SHOWN = {
     "urllib": urllib_prelude.SHOWN,
 }
 SHARED = {COOKIE: "http.cookiejar.Cookie", SESSION_HEADERS: "Headers"}
+HIDDEN = ("HttpRaw", "HttpPrepared", "HttpPart", "RequestsAsk", STATE)
 ISINSTANCE_ARGUMENTS = 2
 HOOK = re.compile(r"(http|https|ftp|file|data|unknown|default|do|proxy)_(open|request|response|error.*)")
 HOOK_ADVICE = "override `redirect_request`, or catch the `HTTPError` that `open` raises"
@@ -60,6 +62,10 @@ TRUSTED = "leave `verify` out, and add the certificate to those of the system"
 REDIRECT, FOLLOWED = "redirect_request", "Request | None"
 MESSAGE = "email.message"
 BESIDE_MESSAGE = (MESSAGE, "email.utils")
+ADVICE = {
+    "httpx.Auth": "pass the headers that `auth_flow` sets as `headers=` of the request or the client, "
+    "or `auth=` a pair or `httpx.DigestAuth(username, password)`"
+}
 ALIAS_FIX = help_only("write `import httpx` and use `httpx.NAME`, or `from httpx import NAME`")
 
 
@@ -75,8 +81,9 @@ def known(module: str | None) -> bool:
     return module in MODULES
 
 
-def supported(module: str) -> Fix:
-    return help_only(f"it has {', '.join(sorted(MODULES[module]))}")
+def supported(module: str, name: str) -> Fix:
+    advice = ADVICE.get(f"{module}.{name}")
+    return help_only(advice or f"it has {', '.join(sorted(MODULES[module]))}")
 
 
 def aliased(bindings: Bindings, local: str, module: str) -> None:
@@ -105,7 +112,7 @@ def from_import(node: ast.ImportFrom, bindings: Bindings, errors: Diagnostics) -
         elif alias.name not in MODULES[module]:
             with errors.within():
                 message = f"`{module}.{alias.name}` is not supported"
-                raise error_at(node, Code.UNRESOLVED_IMPORT, message, supported(module))
+                raise error_at(node, Code.UNRESOLVED_IMPORT, message, supported(module, alias.name))
         else:
             bindings.members[local_name(alias)] = (module, alias.name)
 
@@ -171,7 +178,7 @@ class Rewriter(Transformer):
     def target(self, node: ast.expr, module: str, name: str) -> ast.expr:
         names = MODULES[module]
         if name not in names:
-            return self.refuse(node, f"`{module}.{name}` is not supported", supported(module))
+            return self.refuse(node, f"`{module}.{name}` is not supported", supported(module, name))
         held = names[name]
         if isinstance(held, int):
             return placed(ast.Constant(held), node)
@@ -257,8 +264,7 @@ class Rewriter(Transformer):
 
 
 def check_names(tree: ast.Module, errors: Diagnostics, families: set[str], node: ast.AST) -> None:
-    given = {name for family in families for name in SHOWN[family]} | {*SHARED, urllib_prelude.INSTALLED}
-    given |= {"HttpRaw", "HttpPrepared", "HttpPart"}
+    given = {name for family in families for name in SHOWN[family]} | {*SHARED, *HIDDEN, urllib_prelude.INSTALLED}
     for name in sorted(defined_names(tree) & given):
         with errors.within():
             message = f"`{name}` is a name that the HTTP client gives this program"
@@ -272,8 +278,9 @@ def prelude(families: set[str], used: set[str]) -> str:
         "requests": requests_prelude.requests_source(),
         "urllib": urllib_prelude.urllib_source(urllib_prelude.INSTALL in used),
     }
-    shared = [COOKIE_CLASS, SESSION_HEADERS_CLASS, ASYNC_CORE if asynchronous else "", decoding()]
-    return "\n".join([IMPORTS + CORE, uploads.FILES_SOURCE, *shared, *(sources[family] for family in sorted(families))])
+    shared = [COOKIE_CLASS, SESSION_HEADERS_CLASS, ASYNC_CORE if asynchronous else "", decoding(), DIGEST_SOURCE]
+    chosen = [sources[family] for family in sorted(families)]
+    return "\n".join([IMPORTS + CORE, uploads.files_source(), *shared, *chosen])
 
 
 def usable(tree: ast.Module, errors: Diagnostics, executable: bool) -> Bindings:

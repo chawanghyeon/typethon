@@ -1025,10 +1025,15 @@ if __name__ == "__main__":
 - `data: dict[str, int] = r.json()` checks the JSON. Without a type it is an `Any`.
 - A session keeps `headers`, `cookies` and `params`, and a `requests` one also `auth`, `verify` and `max_redirects`:
   `session.headers.update({...})` and `session.auth = ("me", "secret")` hold for every later request.
-- `auth=` takes a pair or a `BasicAuth`, `timeout=` a number, a pair in `requests` or an `httpx.Timeout`, and `data=` a dict,
-  a text or `bytes`.
+- `auth=` takes a pair, a `BasicAuth` or `DigestAuth` of `httpx`, or an `HTTPBasicAuth`, `HTTPProxyAuth` or
+  `HTTPDigestAuth` of `requests.auth`.
+  A class of your own extends `requests.auth.AuthBase` with
+  `def __call__(self, r: requests.PreparedRequest) -> requests.PreparedRequest`, which sets `r.headers[...]` and returns `r`, or extends
+  `HTTPDigestAuth` and replaces `build_digest_header(self, method: str, url: str) -> str | None`. `session.auth = login` takes the
+  object over, and `session.auth` reads back a pair only. Only the headers that `__call__` sets are sent, and `r.headers` shows no `Cookie`.
+- `timeout=` takes a number, a pair in `requests` or an `httpx.Timeout`, and `data=` a dict, a text or `bytes`.
 - `files=` of `requests` and `httpx` takes a dict or a list of pairs. Each file is `bytes`, a text, `open(path, "rb")`, a `BytesIO` or
-  `(name, content)` with its type as an optional third part.
+  `(name, content)` with its type as an optional third part. A name of `None` sends no file name.
 - `proxies=` and `session.proxies` of `requests`, `proxy=` of `httpx` and the variables `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY`
   name an `http://` proxy. The proxy settings of macOS and Windows are not read.
 - `urllib.request` has `urlopen` with `context=`, `Request`, `build_opener`, `install_opener`, `ProxyHandler`, `HTTPSHandler(context=...)`,
@@ -1042,7 +1047,8 @@ if __name__ == "__main__":
 - Certificates are checked unless the program says otherwise, with `verify=False` in `requests` and `httpx`, `session.verify = False`, or a
   context whose `check_hostname` and `verify_mode` are turned off in `httpx` and `urllib.request`. A file of certificates,
   as `verify="ca.pem"`, is refused: add it to those of the system.
-- Refused: `requests.adapters`, a SOCKS or `https://` proxy, `http2` of `httpx`, and an `httpx.AsyncClient.stream`.
+- Refused: `httpx.Auth` with its `auth_flow`, `requests.adapters`, a SOCKS or `https://` proxy, `http2` of `httpx`, and an
+  `httpx.AsyncClient.stream`.
 - `except ValueError` catches the errors of `requests` that are also `ValueError`, as `JSONDecodeError` is.
 - An extension module cannot use them. TLS uses the OpenSSL of the system.
 

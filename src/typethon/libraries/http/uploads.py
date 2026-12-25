@@ -1,7 +1,8 @@
 import ast
 
+from typethon.libraries.http.prelude import render
 from typethon.middle.library import Otherwise, Picked, Variant
-from typethon.middle.types import BYTES, STR, TupleT, Type
+from typethon.middle.types import BYTES, STR, OptT, TupleT, Type, UnionT
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import is_method, keyword_values
 from typethon.syntax.expressions import dotted_name, is_none, named, string_literal
@@ -11,18 +12,21 @@ from typethon.syntax.statements import assigned_name, assigned_target, assigned_
 from typethon.syntax.walk import Transformer, copied, walk
 
 PARTS, ITEM, CONTENT = "$http_parts", "$http_item", "$http_content"
-OPENED, BASENAME = "$http_opened", "$http_base"
+OPENED, BASENAME, FILE = "$http_opened", "$http_base", "$http_file"
 FILES, NAMELESS = "files", "\0"
 TAKEN = {FILES: (PARTS, f"{PARTS}__mapping", f"{PARTS}__maybe")}
-SHOWN = dict.fromkeys((*TAKEN[FILES], ITEM, CONTENT), FILES)
-CONTENTS: dict[str, Type] = {"bytes": BYTES, "text": STR}
-ITEMS: dict[str, Type] = {
-    **CONTENTS,
-    "pair": TupleT((STR, BYTES)),
-    "typed": TupleT((STR, BYTES, STR)),
-    "text_pair": TupleT((STR, STR)),
-    "typed_text": TupleT((STR, STR, STR)),
+SHOWN = dict.fromkeys((*TAKEN[FILES], ITEM, CONTENT, FILE), FILES)
+EITHER = UnionT((BYTES, STR))
+CONTENTS: dict[str, Type] = {"bytes": BYTES, "text": STR, "either": EITHER}
+FILE_NAMES: dict[str, Type] = {"named": STR, "maybe": OptT(STR)}
+WRITTEN: dict[Type, str] = {STR: "str", BYTES: "bytes", EITHER: "bytes | str", OptT(STR): "str | None"}
+SHAPES = {
+    f"{name}_{held}{kind}": (file, content, *([STR] if kind else []))
+    for name, file in FILE_NAMES.items()
+    for held, content in CONTENTS.items()
+    for kind in ("", "_typed")
 }
+ITEMS: dict[str, Type] = {**CONTENTS, **{name: TupleT(shape) for name, shape in SHAPES.items()}}
 VARIANTS: dict[str, tuple[Variant, ...]] = {
     owner: tuple(Variant(f"{owner}_{name}", 0, "value", Picked.TYPE, (t,)) for name, t in types.items())
     for owner, types in ((ITEM, ITEMS), (CONTENT, CONTENTS))
@@ -105,6 +109,8 @@ class Uploads(Transformer):
 
     def item(self, parts: list[ast.expr], at: ast.expr) -> ast.expr:
         name = placed(ast.Constant(NAMELESS), at) if is_none(parts[0]) else parts[0]
+        if string_literal(name) is None:
+            name = called(FILE, [name], name)
         kind = parts[2:] or [placed(ast.Constant(""), at)]
         return placed(ast.Tuple([name, self.content(parts[1]), *kind], ast.Load()), at)
 
@@ -163,6 +169,10 @@ def read_uploads(tree: ast.Module) -> None:
     Uploads([n for s in tree.body if not isinstance(s, DEFINED) for n in walk(s)]).visit(tree)
 
 
+SHAPE_SOURCE = r"""
+def ttw__http_item_$name(value: tuple[$types]) -> tuple[str, bytes, str]:
+    return ttw__http_file(value[0]), ttw__http_content_either(value[1]), $kind
+"""
 FILES_SOURCE = r"""
 class HttpPart:
     def __init__(self, name: str, file: str, content: bytes, kind: str) -> None:
@@ -184,20 +194,12 @@ def ttw__http_item_text(value: str) -> tuple[str, bytes, str]:
     return "", value.encode(), ""
 
 
-def ttw__http_item_pair(value: tuple[str, bytes]) -> tuple[str, bytes, str]:
-    return value[0], value[1], ""
+def ttw__http_item_either(value: bytes | str) -> tuple[str, bytes, str]:
+    return "", ttw__http_content_either(value), ""
 
 
-def ttw__http_item_typed(value: tuple[str, bytes, str]) -> tuple[str, bytes, str]:
-    return value
-
-
-def ttw__http_item_text_pair(value: tuple[str, str]) -> tuple[str, bytes, str]:
-    return value[0], value[1].encode(), ""
-
-
-def ttw__http_item_typed_text(value: tuple[str, str, str]) -> tuple[str, bytes, str]:
-    return value[0], value[1].encode(), value[2]
+def ttw__http_file(name: str | None) -> str:
+    return "\0" if name is None else name
 
 
 def ttw__http_parts(files: Sequence[tuple[str, HttpT]]) -> list[HttpPart]:
@@ -232,6 +234,12 @@ def ttw__http_content_text(value: str) -> bytes:
     return value.encode()
 
 
+def ttw__http_content_either(value: bytes | str) -> bytes:
+    if isinstance(value, str):
+        return value.encode()
+    return value
+
+
 def ttw__http_base(path: str) -> str:
     return os.path.basename(path)
 
@@ -261,3 +269,16 @@ def ttw__http_multipart(fields: list[tuple[str, str]], parts: list[HttpPart]) ->
     body += f"--{boundary}--\r\n".encode()
     return body, f"multipart/form-data; boundary={boundary}"
 """
+
+
+def files_source() -> str:
+    shapes = [
+        render(
+            SHAPE_SOURCE,
+            name=name,
+            types=", ".join(WRITTEN[t] for t in shape),
+            kind="value[2]" if name.endswith("_typed") else '""',
+        )
+        for name, shape in SHAPES.items()
+    ]
+    return FILES_SOURCE + "\n".join(shapes)

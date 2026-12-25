@@ -6,27 +6,37 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.lowering.iterables import loop_only
 from typethon.middle.library import Otherwise, Picked, Variant
 from typethon.middle.program import DEFAULTED, UNSET, Func, FunctionValue, completion, inherited
-from typethon.middle.types import STR, ClassT, OptT, plain, present, show
+from typethon.middle.types import JSONV, STR, ClassT, DynT, OptT, plain, present, show
 from typethon.syntax.calls import called_name, keyword_values
 from typethon.syntax.expressions import int_literal
 from typethon.syntax.new_nodes import called
-from typethon.typeck.method_calls import base_type
+from typethon.typeck.method_calls import base_type, library_name
 from typethon.typeck.method_values import plan_of
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import named_variable
 from typethon.validate.class_shape import is_none
 
 
-def make_arguments(e: ast.Call, makers: Mapping[str, tuple[str, ...]]) -> None:
+def is_made(cx: FnCtxt, callee: Func, k: ast.keyword) -> bool:
+    want = present(next((p.type for p in callee.params if p.name == k.arg), None))
+    if not isinstance(want, ClassT | DynT) or isinstance(k.value, ast.Tuple):
+        return False
+    got = present(base_type(cx, k.value))
+    return isinstance(got, ClassT | DynT) and got != JSONV
+
+
+def make_arguments(cx: FnCtxt, e: ast.Call, callee: Func, makers: Mapping[str, tuple[str, ...]]) -> None:
     for k in e.keywords:
         maker = makers.get(k.arg or "", ("",))[0]
-        if maker and not is_none(k.value) and called_name(k.value) != maker:
+        if not maker or is_none(k.value) or called_name(k.value) == maker:
+            continue
+        if not is_made(cx, callee, k):
             k.value = called(maker, [k.value], k.value)
 
 
 def variant(cx: FnCtxt, e: ast.Call, callee: Func) -> Func:
     if e.lineno > 0:
-        make_arguments(e, cx.libraries.makers_of(callee.name))
+        make_arguments(cx, e, callee, cx.libraries.makers_of(library_name(cx, callee)))
     for name, other in cx.libraries.variants_of(callee.name):
         if name in cx.funcs and picked(cx, e, other):
             e.args = [] if other.picked is Picked.NOTHING else e.args

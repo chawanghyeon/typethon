@@ -1,3 +1,4 @@
+from typethon.libraries.http.digest_prelude import AUTHS, PREPARED, REQUESTS_AUTH, REQUESTS_SOURCE
 from typethon.libraries.http.httpx_prelude import HEADERS_CLASS
 from typethon.libraries.http.prelude import render
 from typethon.libraries.http.sessions_prelude import REQUESTS_COOKIES, cookies_class
@@ -43,6 +44,7 @@ RESPONSE, SESSION, HEADERS = "RequestsResponse", "RequestsSession", "RequestsHea
 FUNCTION = "$requests_"
 NAMES: dict[str, str] = {
     "Response": RESPONSE,
+    "PreparedRequest": PREPARED,
     "Session": SESSION,
     "request": FUNCTION + "request",
     "session": FUNCTION + "session",
@@ -52,9 +54,12 @@ NAMES: dict[str, str] = {
 SHOWN = {
     RESPONSE: "requests.Response",
     SESSION: "requests.Session",
+    PREPARED: "requests.PreparedRequest",
+    AUTHS: "requests.auth",
     HEADERS: "requests.structures.CaseInsensitiveDict",
     REQUESTS_COOKIES: "requests.cookies.RequestsCookieJar",
     **{made: f"requests.{name}" for name, made in ERROR_NAMES.items()},
+    **{made: f"requests.auth.{name}" for name, made in REQUESTS_AUTH.items()},
 }
 POSITIONS = {"post": 1, "put": 1, "patch": 1}
 KEYWORD_ONLY = 99
@@ -64,7 +69,7 @@ OPTIONS = {
     "headers": "dict[str, str] | None = None",
     "cookies": "dict[str, str] | None = None",
     "files": "list[HttpPart] | None = None",
-    "auth": "tuple[str, str] | None = None",
+    "auth": "RequestsAuthBase | None = None",
     "timeout": "int | float | tuple[int | float, int | float] | None = None",
     "allow_redirects": "bool = True",
     "stream": "bool = False",
@@ -102,6 +107,8 @@ class RequestsResponse:
         self.url: str = url
         self.cookies: RequestsCookies = cookies
         self.given: str | None = None
+        self.asked: int = 0
+        self.waits: tuple[float, float] = (-1.0, -1.0)
 
     @property
     def encoding(self) -> str | None:
@@ -277,9 +284,10 @@ def ttw__requests_waits(
 
 
 class RequestsBody:
-    def __init__(self, content: bytes, kind: str) -> None:
+    def __init__(self, content: bytes, kind: str, readable: bool = False) -> None:
         self.content: bytes = content
         self.kind: str = kind
+        self.readable: bool = readable
 
 
 def ttw__requests_multipart(data: Any | None, files: list[HttpPart]) -> RequestsBody:
@@ -297,10 +305,10 @@ def ttw__requests_body(
     if len(content) > 0:
         return RequestsBody(content, "")
     if isinstance(data, str) and data != "":
-        return RequestsBody(str(data).encode(), "")
+        return RequestsBody(str(data).encode(), "", True)
     if data is not None and not isinstance(data, str) and len(data) > 0:
         form = ttw__http_query(ttw__requests_pairs(data))
-        return RequestsBody(form.encode(), "application/x-www-form-urlencoded")
+        return RequestsBody(form.encode(), "application/x-www-form-urlencoded", True)
     if json is None:
         return RequestsBody(b"", "")
     unfit = ttw__http_unfit(json)
@@ -325,16 +333,6 @@ def ttw__requests_through(client: int, url: str, proxies: dict[str, str], truste
             raise RequestsProxyError(problem)
 
 
-def ttw__requests_basic_auth(username: str, password: str) -> tuple[str, str]:
-    return username, password
-
-
-def ttw__requests_login(auth: tuple[str, str] | None) -> str:
-    if auth is None:
-        return ""
-    return "Basic " + ttw__native_net_basic(auth[0], auth[1])
-
-
 def ttw__requests_defaults() -> str:
     return "User-Agent: python-requests/2.32.3\nAccept-Encoding: gzip, deflate\nAccept: */*\nConnection: keep-alive\n"
 """
@@ -343,6 +341,7 @@ SESSION_CLASS = r"""
 class RequestsSession:
     def __init__(self) -> None:
         self.handle: int = ttw__native_net_open_client(True, 2, "")
+        ttw__requests_forget(self.handle)
         ttw__native_net_note(self.handle, 0, ttw__requests_defaults())
 
     @property
@@ -360,6 +359,8 @@ class RequestsSession:
 
     @property
     def auth(self) -> tuple[str, str] | None:
+        if self.handle in REQUESTS_AUTHS:
+            raise TypeError("`session.auth` holds an object here: keep it in a variable of its own to read it")
         held = ttw__native_net_noted(self.handle, 1)
         if held == "":
             return None
@@ -367,7 +368,13 @@ class RequestsSession:
         return ttw__http_unpacked(user), ttw__http_unpacked(password)
 
     @auth.setter
-    def auth(self, value: tuple[str, str] | None) -> None:
+    def auth(self, value: own[RequestsAuthBase | None]) -> None:
+        self.keep_login(None)
+        if value is not None:
+            REQUESTS_AUTHS[self.handle] = value
+
+    def keep_login(self, value: tuple[str, str] | None) -> None:
+        ttw__requests_forget(self.handle)
         held = "" if value is None else ttw__http_packed(value[0]) + "\n" + ttw__http_packed(value[1])
         ttw__native_net_note(self.handle, 1, held)
 
@@ -422,9 +429,9 @@ class RequestsSession:
         body = ttw__requests_body(data, content, files, json)
         if body.kind != "":
             merged = ttw__http_with(merged, "Content-Type", body.kind)
-        login = ttw__requests_login(self.auth if auth is None else auth)
-        if login != "":
-            merged = ttw__http_put(merged, "Authorization", login)
+        pair = None if auth is not None or self.handle in REQUESTS_AUTHS else self.auth
+        if pair is not None:
+            merged = ttw__http_put(merged, "Authorization", ttw__requests_basic(pair[0], pair[1]))
         waits = ttw__requests_waits(timeout)
         method_name = method.upper()
         jar = ttw__http_jar(cookies)
@@ -436,20 +443,38 @@ class RequestsSession:
         ttw__requests_through(self.handle, target, through, self.trust_env)
         checked = self.verify
         ttw__native_net_verify(self.handle, checked if verify is None else verify)
-        raw = ttw__http_send(
-            self.handle, method_name, target, merged, jar, body.content, waits, allow_redirects, self.max_redirects
+        ask = RequestsAsk(
+            method_name, url, target, merged, jar, body.content, body.readable, waits, allow_redirects
         )
-        ttw__native_net_verify(self.handle, checked)
-        return ttw__requests_response(raw, url, waits)
+        try:
+            if auth is not None:
+                return ttw__requests_authorized(self.handle, ask, auth, self.max_redirects)
+            return self.handed(ask)
+        finally:
+            ttw__native_net_verify(self.handle, checked)
+
+    def handed(self, ask: RequestsAsk) -> RequestsResponse:
+        most = self.max_redirects
+        if self.handle not in REQUESTS_AUTHS:
+            raw = ttw__http_send(
+                self.handle, ask.method, ask.target, ask.headers, ask.jar, ask.content, ask.waits, ask.follow, most
+            )
+            return ttw__requests_response(raw, ask.url, ask.waits)
+        auth = REQUESTS_AUTHS.pop(self.handle)
+        try:
+            return ttw__requests_authorized(self.handle, ask, auth, most)
+        finally:
+            REQUESTS_AUTHS[self.handle] = auth
 
     def close(self) -> None:
+        ttw__requests_forget(self.handle)
         ttw__native_net_close_client(self.handle)
 
     def __enter__(self) -> Self:
         return self
 
     def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
-        ttw__native_net_close_client(self.handle)
+        self.close()
 """
 SESSION_VERB = r"""
     def $verb$suffix(self, $taken) -> RequestsResponse:
@@ -507,6 +532,7 @@ def requests_source() -> str:
             errors(),
             RESPONSE_CLASS,
             SUPPORT,
+            REQUESTS_SOURCE,
             render(SESSION_CLASS, everything=everything) + verb_sources(SESSION_VERB),
             verb_sources(FUNCTION_VERB) + OPENED,
         ]

@@ -57,9 +57,11 @@ static void tt_net_free_req(tt_net_req *r) {
     tt_free(r->headers);
     tt_net_cookies_free(r->jar);
     tt_free(r->login);
+    tt_free(r->answer);
     tt_free(r->error_text);
     tt_free(r->extra);
     tt_net_clear(&r->body);
+    tt_net_clear(&r->kept);
     tt_net_clear(&r->out);
     tt_net_clear(&r->in);
     tt_net_clear(&r->raw);
@@ -338,6 +340,59 @@ static void tt_net_jar_clear(int64_t client, int line) {
     if (c == NULL) return;
     tt_net_cookies_free(c->cookies);
     c->cookies = NULL;
+}
+
+static void tt_net_signed(int64_t handle, tt_str *headers, int line) {
+    (void)line;
+    tt_net_req *r = tt_net_of(handle);
+    tt_free(r->headers);
+    tt_free(r->login);
+    r->headers = tt_net_latin(headers).ptr;
+    r->login = NULL;
+}
+
+static tt_net_req *tt_net_known(int64_t handle) {
+    tt_net_req *r = tt_net_reqs;
+    while (r != NULL && (int64_t)(intptr_t)r != handle) r = r->next;
+    return r;
+}
+
+static bool tt_net_answer(int64_t handle, tt_str *login, int line) {
+    (void)line;
+    tt_net_req *r = tt_net_known(handle);
+    if (r == NULL || r->phase != TT_NP_DONE || r->error != TT_NE_NONE) return false;
+    tt_free(r->answer);
+    r->answer = login->len > 0 ? tt_net_latin(login).ptr : NULL;
+    tt_net_reset(r);
+    r->reused = r->retried = false;
+    r->phase = TT_NP_START;
+    return true;
+}
+
+static bool tt_net_hop(int64_t handle, int line) {
+    (void)line;
+    tt_net_req *r = tt_net_of(handle);
+    const char *loc = NULL;
+    int64_t n = 0;
+    r->follow = true;
+    bool leads = r->error == TT_NE_NONE && r->head.headers.ptr != NULL && tt_net_redirecting(r, &loc, &n);
+    r->follow = false;
+    if (leads) tt_net_redirect(r, loc, n);
+    return leads;
+}
+
+static tt_str tt_net_method(int64_t handle, int line) {
+    (void)line;
+    tt_net_req *r = tt_net_known(handle);
+    return tt_net_cstr(r != NULL ? r->method : NULL);
+}
+
+static tt_str tt_net_code(tt_bytes *login, int line) {
+    (void)line;
+    tt_net_buf plain = {NULL, 0, 0};
+    tt_net_put(&plain, login->ptr, login->len);
+    tt_net_buf out = tt_net_coded(&plain);
+    return tt_net_buf_str(&out);
 }
 
 static tt_str tt_net_basic(tt_str *user, tt_str *password, int line) {

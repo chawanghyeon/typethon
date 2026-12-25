@@ -1,3 +1,4 @@
+from typethon.libraries.http.digest_prelude import HTTPX_AUTH, HTTPX_SOURCE
 from typethon.libraries.http.prelude import render
 from typethon.libraries.http.sessions_prelude import HTTPX_COOKIES, cookies_class
 
@@ -51,6 +52,7 @@ NAMES: dict[str, str] = {
     "Cookies": HTTPX_COOKIES,
     "Timeout": TIMEOUT,
     "BasicAuth": FUNCTION + "basic_auth",
+    "DigestAuth": HTTPX_AUTH,
     "request": FUNCTION + "request",
     "stream": FUNCTION + "stream",
     **{name: PREFIX + name for name in (STATUS_ERROR, *(name for name, _ in EXCEPTIONS))},
@@ -344,10 +346,6 @@ def ttw__httpx_basic_auth(username: str, password: str) -> tuple[str, str]:
     return username, password
 
 
-def ttw__httpx_login(auth: tuple[str, str] | None) -> str:
-    return "" if auth is None else "Basic " + ttw__native_net_basic(auth[0], auth[1])
-
-
 def ttw__httpx_params(held: str, params: Any | None) -> Any | None:
     if held == "":
         return copy.deepcopy(params)
@@ -399,7 +397,7 @@ class $cls:
         base_url: str = "",
         timeout: int | float | HttpxTimeout | None = 5.0,
         headers: dict[str, str] | None = None,
-        auth: tuple[str, str] | None = None,
+        auth: HttpxDigestAuth | None = None,
         follow_redirects: bool = False,
         verify: tuple[bool, bool] = (True, True),
         max_redirects: int = 20,
@@ -412,9 +410,9 @@ class $cls:
         self.handle: int = ttw__native_net_open_client(verify[0], 1, jar)
         ttw__native_net_names(self.handle, verify[1])
         ttw__native_net_note(self.handle, 0, ttw__http_merge(ttw__httpx_defaults(), headers))
-        ttw__native_net_note(self.handle, 1, ttw__httpx_login(auth))
         ttw__native_net_note(self.handle, 2, "" if params is None else params.text)
         self.jar: str = jar
+        self.signer: HttpxDigestAuth | None = auth
         self.base_url: str = base_url
         self.proxy: str = proxy or ""
         self.trusted: bool = trust_env
@@ -441,7 +439,7 @@ class $cls:
         *,
         params: Any | None = None,
         headers: dict[str, str] | None = None,
-        auth: tuple[str, str] | None = None,
+        auth: HttpxDigestAuth | None = None,
         json: Any | None = None,
         data: Any | None = None,
         files: list[HttpPart] | None = None,
@@ -453,7 +451,6 @@ class $cls:
         unfit = ttw__http_unfit(json)
         if unfit != "":
             raise ValueError(unfit)
-        login = ttw__native_net_noted(self.handle, 1) if auth is None else ttw__httpx_login(auth)
         shared = ttw__native_net_noted(self.handle, 0)
         asked = ttw__httpx_params(ttw__native_net_noted(self.handle, 2), params)
         form, kind = ttw__httpx_form(data, files)
@@ -462,16 +459,30 @@ class $cls:
         else:
             prepared = ttw__http_prepare(self.base_url, url, shared, headers, asked, None, None, form, False)
             prepared.headers = ttw__http_with(prepared.headers, "Content-Type", kind)
+        signer: HttpxDigestAuth | None = self.signer if auth is None else auth
+        name = method.upper()
+        login = "" if signer is None else signer.first(self.handle, name, prepared.url)
         if login != "":
             prepared.headers = ttw__http_put(prepared.headers, "Authorization", login)
         jar = ttw__http_jar(cookies)
-        ttw__httpx_check(method.upper(), prepared.headers, self.jar + jar)
+        ttw__httpx_check(name, prepared.headers, self.jar + jar)
         waits = ttw__httpx_waits(timeout, self.waits)
         ttw__httpx_through(self.handle, prepared.url, self.proxy, self.trusted)
         follow = ttw__http_flag(follow_redirects, self.follow)
-        raw = $await ttw__http_$send(
+        raw = $await self.sent(name, prepared, jar, waits, follow)
+        login = "" if signer is None else signer.again(self.handle, name, prepared.url, raw)
+        if login != "":
+            prepared.headers = ttw__http_put(prepared.headers, "Authorization", login)
+            ttw__httpx_check(name, prepared.headers, self.jar + jar)
+            raw = $await self.sent(name, prepared, jar, waits, follow)
+        return ttw__httpx_response(raw)
+
+    ${async}def sent(
+        self, method: str, prepared: HttpPrepared, jar: str, waits: tuple[float, float], follow: bool
+    ) -> HttpRaw:
+        return $await ttw__http_$send(
             self.handle,
-            method.upper(),
+            method,
             prepared.url,
             prepared.headers,
             jar,
@@ -480,7 +491,6 @@ class $cls:
             follow,
             self.max_redirects,
         )
-        return ttw__httpx_response(raw)
 
 $verbs
 $context
@@ -493,7 +503,7 @@ BODYLESS_VERB = r"""
         *,
         params: Any | None = None,
         headers: dict[str, str] | None = None,
-        auth: tuple[str, str] | None = None,
+        auth: HttpxDigestAuth | None = None,
         cookies: dict[str, str] | None = None,
         follow_redirects: bool | None = None,
         timeout: int | float | HttpxTimeout | None = -1.0,
@@ -521,7 +531,7 @@ SENDING_VERB = r"""
         json: Any | None = None,
         params: Any | None = None,
         headers: dict[str, str] | None = None,
-        auth: tuple[str, str] | None = None,
+        auth: HttpxDigestAuth | None = None,
         cookies: dict[str, str] | None = None,
         follow_redirects: bool | None = None,
         timeout: int | float | HttpxTimeout | None = -1.0,
@@ -570,7 +580,7 @@ def ttw__httpx_$verb(
     *,
     params: Any | None = None,
     headers: dict[str, str] | None = None,
-    auth: tuple[str, str] | None = None,
+    auth: HttpxDigestAuth | None = None,
     cookies: dict[str, str] | None = None,
     follow_redirects: bool = False,
     timeout: int | float | HttpxTimeout | None = 5.0,
@@ -596,7 +606,7 @@ def ttw__httpx_$verb(
     json: Any | None = None,
     params: Any | None = None,
     headers: dict[str, str] | None = None,
-    auth: tuple[str, str] | None = None,
+    auth: HttpxDigestAuth | None = None,
     cookies: dict[str, str] | None = None,
     follow_redirects: bool = False,
     timeout: int | float | HttpxTimeout | None = 5.0,
@@ -621,7 +631,7 @@ def ttw__httpx_request(
     *,
     params: Any | None = None,
     headers: dict[str, str] | None = None,
-    auth: tuple[str, str] | None = None,
+    auth: HttpxDigestAuth | None = None,
     json: Any | None = None,
     data: Any | None = None,
     files: list[HttpPart] | None = None,
@@ -660,7 +670,7 @@ STREAM = r"""
         *,
         params: Any | None = None,
         headers: dict[str, str] | None = None,
-        auth: tuple[str, str] | None = None,
+        auth: HttpxDigestAuth | None = None,
         json: Any | None = None,
         data: Any | None = None,
         files: list[HttpPart] | None = None,
@@ -745,6 +755,7 @@ def source(asynchronous: bool, checked: bool) -> str:
         exception_classes(),
         STATUS_CLASS,
         RAISING,
+        HTTPX_SOURCE,
         client_class(False),
     ]
     if asynchronous:

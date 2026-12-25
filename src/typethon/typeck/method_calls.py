@@ -6,10 +6,10 @@ from typethon.middle.program import SUPER, FnDef, Func, Rewrite
 from typethon.middle.special import RETURNS_SELF, SLICING
 from typethon.middle.types import ClassT, DynT, Mode, Type, plain
 from typethon.syntax.astutil import placed, source_text, stands_for, write_as
-from typethon.syntax.expressions import is_place
+from typethon.syntax.expressions import is_none, is_place
 from typethon.syntax.new_nodes import part_of
 from typethon.typeck.dispatch import virtual_call
-from typethon.typeck.lineage import method_named
+from typethon.typeck.lineage import ancestor_classes, method_named, of_library
 from typethon.typeck.narrowing import forget, narrow
 from typethon.typeck.places import is_variable_place, variable_place
 from typethon.typeck.state import FnCtxt
@@ -82,8 +82,9 @@ def operator_call(cx: FnCtxt, e: ast.expr, name: str, operands: list[ast.expr], 
     callee = method_named(cx, recv, name)
     assert callee is not None and isinstance(recv, ClassT | DynT)
     base, *args = operands
-    if args and callee.name in cx.libraries.variants:
+    if args and not is_none(args[0]) and library_name(cx, callee) in cx.libraries.variants:
         callee = taking(cx, callee, base_type(cx, args[0])) or callee
+        name = callee.name.rpartition(".")[2]
     f = part_of(base, name, base)
     call = placed(ast.Call(f, args, []), e)
     write_as(call, e)
@@ -101,9 +102,20 @@ def sliced_call(cx: FnCtxt, e: ast.Subscript, name: str, values: list[ast.expr],
     return operator_call(cx, e, SLICING[name], [e.value, *values, *given], recv)
 
 
+def library_name(cx: FnCtxt, callee: Func) -> str:
+    owner, _, method = callee.name.rpartition(".")
+    bases = ancestor_classes(cx, owner) if of_library(callee) and owner in cx.classes else []
+    known = (f"{base}.{method}" for base in bases)
+    return next((name for name in known if cx.libraries.chosen_by_type(name)), callee.name)
+
+
 def taking(cx: FnCtxt, callee: Func, t: Type) -> Func | None:
-    others = cx.libraries.variants.get(callee.name, ())
-    return next((cx.funcs[other.name] for other in others if plain(t) in other.takes), None)
+    others = cx.libraries.variants.get(library_name(cx, callee), ())
+    owner = callee.name.rpartition(".")[0]
+    name = next((other.name for other in others if plain(t) in other.takes), None)
+    if name is None:
+        return None
+    return cx.funcs[f"{owner}.{name.rpartition('.')[2]}" if owner else name]
 
 
 def base_type(cx: FnCtxt, base: ast.expr) -> Type:

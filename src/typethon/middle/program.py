@@ -746,7 +746,7 @@ class Func:
     def dispatchable(self) -> bool:
         method = self.name.rpartition(".")[2]
         plain = (
-            SUPER not in method
+            SUPER not in method[1:]
             and method != "__init__"
             and not self.generator
             and not self.coroutine

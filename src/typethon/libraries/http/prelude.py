@@ -34,6 +34,11 @@ SIGNATURES: dict[str, tuple[tuple[Type, ...], Type, str]] = {
     "jar_set": ((INT, STR, STR, STR, STR), NONE, "jar_set"),
     "jar_clear": ((INT,), NONE, "jar_clear"),
     "basic": ((STR, STR), STR, "basic"),
+    "code": ((BYTES,), STR, "code"),
+    "signed": ((INT, STR), NONE, "signed"),
+    "answer": ((INT, STR), BOOL, "answer"),
+    "hop": ((INT,), BOOL, "hop"),
+    "method": ((INT,), STR, "method"),
     "json_fits": ((STR,), BOOL, "json_fits"),
 }
 NATIVES: Natives = {

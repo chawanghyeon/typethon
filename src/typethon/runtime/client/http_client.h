@@ -60,8 +60,8 @@ typedef struct tt_net_req tt_net_req;
 struct tt_net_req {
     tt_net_client *client;
     tt_net_url url;
-    char *method, *headers, *login, *error_text;
-    tt_net_buf body, out, in, raw;
+    char *method, *headers, *login, *answer, *error_text;
+    tt_net_buf body, out, in, raw, kept;
     tt_net_frame frame;
     tt_net_head head;
     double timeout, patience;
@@ -432,7 +432,9 @@ static bool tt_net_line_skipped(const tt_net_req *r, const char *line, size_t si
     if (tt_net_line_is(line, size, "content-length:")) return true;
     if (r->foreign && tt_net_line_is(line, size, "host:")) return true;
     if (r->redirects > 0 && tt_net_line_is(line, size, "cookie:")) return true;
-    if ((r->foreign || r->login != NULL) && tt_net_line_is(line, size, "authorization:")) return true;
+    bool moved = r->redirects > 0 && r->client->style == TT_NS_REQUESTS;
+    if (moved && tt_net_line_is(line, size, "proxy-authorization:")) return true;
+    if ((r->foreign || r->login != NULL || r->answer != NULL) && tt_net_line_is(line, size, "authorization:")) return true;
     return r->plain && (tt_net_line_is(line, size, "content-type:") || tt_net_line_is(line, size, "transfer-encoding:"));
 }
 
@@ -489,10 +491,16 @@ static void tt_net_cookies_out(tt_net_req *r) {
     int64_t size = 0;
     if (r->client->style == TT_NS_PLAIN) return;
     if (r->redirects == 0 && tt_net_find_header(r->headers, "cookie", &seen, &size)) return;
+    if (r->kept.len > 0) {
+        tt_net_put(&r->out, r->kept.ptr, r->kept.len);
+        return;
+    }
     bool first = r->redirects == 0 || r->client->style == TT_NS_REQUESTS;
     tt_net_cookie *all = tt_net_cookies_copy(first ? r->jar : r->client->cookies);
     tt_net_cookies_keep(&all, r->url.host, r->url.target, r->url.secure);
+    int64_t start = r->out.len;
     tt_net_cookies_write(all, &r->out);
+    if (r->client->style == TT_NS_REQUESTS) tt_net_put(&r->kept, r->out.ptr + start, r->out.len - start);
 }
 
 static void tt_net_build(tt_net_req *r) {
@@ -516,6 +524,11 @@ static void tt_net_build(tt_net_req *r) {
     if (r->login != NULL && !r->foreign) {
         tt_net_put_text(o, "Authorization: Basic ");
         tt_net_put_text(o, r->login);
+        tt_net_put(o, "\r\n", 2);
+    }
+    if (r->answer != NULL) {
+        tt_net_put_text(o, "Authorization: ");
+        tt_net_put_text(o, r->answer);
         tt_net_put(o, "\r\n", 2);
     }
     bool sends = strcmp(r->method, "POST") == 0 || strcmp(r->method, "PUT") == 0 || strcmp(r->method, "PATCH") == 0;
@@ -852,6 +865,9 @@ static int tt_net_redirect(tt_net_req *r, const char *loc, int64_t n) {
         r->plain = true;
     }
     tt_net_conn_done(r);
+    tt_free(r->answer);
+    r->answer = NULL;
+    tt_net_clear(&r->kept);
     tt_net_url_clear(&r->url);
     r->url = next;
     tt_net_reset(r);

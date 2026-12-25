@@ -1169,6 +1169,7 @@ layers = [
     "requests_prelude",
     "urllib_prelude",
     "httpx_prelude",
+    "digest_prelude",
     "sessions_prelude",
     "prelude",
 ]

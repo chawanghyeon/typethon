@@ -1,14 +1,17 @@
 import ast
+from itertools import product
 
 from typethon.libraries.http import httpx_prelude, requests_prelude, sessions_prelude, uploads, urllib_prelude
 from typethon.libraries.http.client import collect_http
+from typethon.libraries.http.digest_prelude import HTTPX_AUTH, HTTPX_MAKER, KEPT, PREPARED, REQUESTS_MAKER, STATE
 from typethon.libraries.http.prelude import CALLS, NATIVES, WAITING
 from typethon.libraries.json.forms import ANY
 from typethon.libraries.json.support import WRITE
 from typethon.libraries.ssl.library import CONTEXT
 from typethon.libraries.ssl.library import LIBRARY as SSL
 from typethon.middle.library import Expansion, Header, Library, Phase, Picked, Stage, Variant, internal_name
-from typethon.middle.types import BYTES, COPY_PARTS, COPY_RAISES, ClassRules, ClassT
+from typethon.middle.types import BYTES, COPY_PARTS, COPY_RAISES, JSONV, STR, ClassRules, ClassT, OptT, TupleT
+from typethon.validate.markers import SETTER
 
 HEADERS = (httpx_prelude.HEADERS, requests_prelude.HEADERS)
 JARS = (sessions_prelude.REQUESTS_COOKIES, sessions_prelude.HTTPX_COOKIES, sessions_prelude.SESSION_HEADERS)
@@ -18,15 +21,23 @@ TLS, DECODE, COOKIES = "client/http_tls.h", "client/http_decode.h", "client/http
 CLIENT = "client/http_client.h"
 OPENER, ASKED = urllib_prelude.OPENER, ClassT(urllib_prelude.REQUEST)
 SSL_CONTEXT = internal_name(SSL.name, CONTEXT)
+PAIRS = tuple(TupleT(pair) for pair in product((STR, OptT(STR), JSONV), repeat=2))
+LOGINS = (*PAIRS, *(OptT(pair) for pair in PAIRS), JSONV)
 
 
-def uploading() -> list[str]:
-    raw = requests_prelude.RAW
+def made_by() -> dict[str, dict[str, tuple[str, ...]]]:
     owners = (f"{requests_prelude.SESSION}.", requests_prelude.FUNCTION)
     sent = [owner + verb for owner in owners for verb in (requests_prelude.REQUEST, *requests_prelude.VERBS)]
-    clients = (f"{httpx_prelude.CLIENT}.", f"{httpx_prelude.ASYNC_CLIENT}.", httpx_prelude.FUNCTION)
-    others = [owner + verb for owner in clients for verb in ("request", "stream", *httpx_prelude.SENDING)]
-    return [*sent, *(name + raw for name in sent), *others]
+    clients = (httpx_prelude.CLIENT, httpx_prelude.ASYNC_CLIENT)
+    callers = (*(f"{name}." for name in clients), httpx_prelude.FUNCTION)
+    others = [owner + verb for owner in callers for verb in ("request", "stream", *httpx_prelude.VERBS)]
+    raw = [name + requests_prelude.RAW for name in sent]
+    made = [name + method for name in clients for method in ("", ".__init__")]
+    return {
+        name: {**uploads.TAKEN, "auth": (maker,)}
+        for names, maker in (((*sent, *raw), REQUESTS_MAKER), ((*others, *made), HTTPX_MAKER))
+        for name in names
+    }
 
 
 def raw_bodies() -> dict[str, tuple[Variant, ...]]:
@@ -42,6 +53,7 @@ def raw_bodies() -> dict[str, tuple[Variant, ...]]:
 def collect(tree: ast.Module, expansion: Expansion) -> None:
     if collect_http(tree, expansion.errors, expansion.executable):
         expansion.needs.add(ANY)
+        expansion.called |= KEPT
 
 
 LIBRARY = Library(
@@ -51,6 +63,9 @@ LIBRARY = Library(
         **{f"{name}.get": (Variant(f"{name}.get_or", 1, "default"),) for name in (*HEADERS, *JARS)},
         **raw_bodies(),
         **uploads.VARIANTS,
+        f"{requests_prelude.SESSION}.{SETTER}auth": (
+            Variant(f"{requests_prelude.SESSION}.keep_login", 0, "value", Picked.TYPE, LOGINS),
+        ),
         f"{requests_prelude.RESPONSE}.iter_lines": (
             Variant(f"{requests_prelude.RESPONSE}.iter_texts", 0, "decode_unicode"),
         ),
@@ -61,7 +76,7 @@ LIBRARY = Library(
         ),
     },
     otherwise=uploads.OTHERWISE,
-    made_by=dict.fromkeys(uploading(), uploads.TAKEN),
+    made_by=made_by(),
     headers=(
         Header(TLS, link=("-ldl",), late=True),
         Header(DECODE, link=("-lz",), late=True),
@@ -73,7 +88,7 @@ LIBRARY = Library(
     class_rules={
         **dict.fromkeys(OPEN, ClassRules(handle=True, uncopied=COPY_RAISES)),
         requests_prelude.SESSION: ClassRules(handle=True, uncopied=COPY_PARTS),
-        **dict.fromkeys((*READ, *JARS), ClassRules(handle=True)),
+        **dict.fromkeys((*READ, *JARS, STATE, PREPARED, HTTPX_AUTH), ClassRules(handle=True)),
     },
     stages=(Stage(Phase.DECORATED, collect),),
     packages=(

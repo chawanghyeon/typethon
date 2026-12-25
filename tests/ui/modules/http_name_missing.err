@@ -10,13 +10,13 @@ error[unresolved-import]: `httpx.HTTPTransport` is not supported
   |
 9 |     print(httpx.HTTPTransport(retries=3), requests.packages)
   |           ^^^^^^^^^^^^^^^^^^^
-  = help: it has AsyncClient, BasicAuth, Client, CloseError, ConnectError, ConnectTimeout, Cookies, DecodingError, HTTPError, HTTPStatusError, Headers, InvalidURL, LocalProtocolError, NetworkError, PoolTimeout, ProtocolError, ProxyError, ReadError, ReadTimeout, RemoteProtocolError, RequestError, Response, Timeout, TimeoutException, TooManyRedirects, TransportError, UnsupportedProtocol, WriteError, WriteTimeout, delete, get, head, options, patch, post, put, request, stream
+  = help: it has AsyncClient, BasicAuth, Client, CloseError, ConnectError, ConnectTimeout, Cookies, DecodingError, DigestAuth, HTTPError, HTTPStatusError, Headers, InvalidURL, LocalProtocolError, NetworkError, PoolTimeout, ProtocolError, ProxyError, ReadError, ReadTimeout, RemoteProtocolError, RequestError, Response, Timeout, TimeoutException, TooManyRedirects, TransportError, UnsupportedProtocol, WriteError, WriteTimeout, delete, get, head, options, patch, post, put, request, stream
 
 error[unresolved-import]: `requests.packages` is not supported
  --> http_name_missing.py:9:43
   |
 9 |     print(httpx.HTTPTransport(retries=3), requests.packages)
   |                                           ^^^^^^^^^^^^^^^^^
-  = help: it has ChunkedEncodingError, ConnectTimeout, ConnectionError, ContentDecodingError, HTTPError, InvalidHeader, InvalidJSONError, InvalidSchema, InvalidURL, JSONDecodeError, MissingSchema, ProxyError, ReadTimeout, RequestException, Response, RetryError, SSLError, Session, Timeout, TooManyRedirects, URLRequired, delete, get, head, options, patch, post, put, request, session
+  = help: it has ChunkedEncodingError, ConnectTimeout, ConnectionError, ContentDecodingError, HTTPError, InvalidHeader, InvalidJSONError, InvalidSchema, InvalidURL, JSONDecodeError, MissingSchema, PreparedRequest, ProxyError, ReadTimeout, RequestException, Response, RetryError, SSLError, Session, Timeout, TooManyRedirects, URLRequired, delete, get, head, options, patch, post, put, request, session
 
 3 errors

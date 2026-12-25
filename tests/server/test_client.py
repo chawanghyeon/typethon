@@ -1,7 +1,9 @@
 import base64
 import gzip
+import hashlib
 import importlib.util
 import json
+import re
 import socket
 import threading
 import time
@@ -21,6 +23,9 @@ PLAIN = f"https://127.0.0.1:{sys.argv[3]}/"
 """
 SLOW_SECONDS = 1.5
 PAST = "Thu, 01 Jan 1970 00:00:00 GMT"
+HASHES = {"MD5": "md5", "SHA": "sha1", "SHA-256": "sha256", "SHA-512": "sha512"}
+FIELD = re.compile(r'(\w+)=(?:"([^"]*)"|([^\s,]+))')
+REALM = "a, realm"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -87,6 +92,33 @@ class Handler(BaseHTTPRequestHandler):
     def seen(self, *names: str) -> None:
         self.reply(200, " | ".join(self.headers.get(name, "-") for name in names).encode())
 
+    def signed(self, method: str, given: dict[str, str]) -> bool:
+        kind = given["algorithm"].upper()
+        if kind.endswith("-SESS") and "cnonce" not in given:
+            return False
+
+        def digest(text: str) -> str:
+            return hashlib.new(HASHES[kind.removesuffix("-SESS")], text.encode()).hexdigest()
+
+        first, nonce = digest(f"me:{REALM}:pw"), given["nonce"]
+        if kind.endswith("-SESS"):
+            first = digest(f"{first}:{nonce}:{given['cnonce']}")
+        middle = f"{nonce}:{given['nc']}:{given['cnonce']}:auth" if "qop" in given else nonce
+        whole = digest(f"{first}:{middle}:{digest(f'{method}:{self.path}')}")
+        return given["uri"] == self.path and given["realm"] == REALM and given["response"] == whole
+
+    def digest(self, method: str, body: bytes) -> None:
+        _, _, kind, qop, _ = self.path.split("/", 4)
+        written = self.headers.get("Authorization", "")
+        given = {name: quoted or bare for name, quoted, bare in FIELD.findall(written)}
+        if written.startswith("Digest ") and self.signed(method, given):
+            seen = [given.get("nc", "-"), given.get("opaque", "-"), self.headers.get("Cookie", "-"), body.decode()]
+            self.reply(200, " | ".join(seen).encode())
+            return
+        asks = f'Digest realm="{REALM}", nonce="n0", opaque="kept", algorithm={kind}'
+        asks += ', qop="auth,auth-int"' if qop == "auth" else ""
+        self.reply(401, b"asked", {"WWW-Authenticate": asks, "Set-Cookie": "step=1; Path=/digest"})
+
     def safety(self) -> dict[str, Callable[[], None]]:
         elsewhere = f"http://localhost:{self.connection.getsockname()[1]}/cookies"
         return {
@@ -101,6 +133,9 @@ class Handler(BaseHTTPRequestHandler):
             "/a/b?next=/x/y": lambda: self.reply(302, b"", {"Location": "c"}),
             "/auth/hop": lambda: self.reply(302, b"", {"Location": "seen"}),
             "/auth/seen": lambda: self.seen("Host", "Authorization"),
+            "/auth/move": lambda: self.reply(302, b"", {"Location": "token"}),
+            "/auth/token": lambda: self.seen("X-Token", "Authorization", "Proxy-Authorization"),
+            "/digest/hop": lambda: self.reply(302, b"", {"Location": "MD5/auth/z"}),
             "/latin": lambda: self.written("caf\xe9".encode("latin-1"), "text/html"),
             "/korean": lambda: self.written("\ud55c\uae00".encode("euc-kr"), "text/plain; charset=euc-kr"),
             "/korean/plain": lambda: self.written(b"plain", "text/plain; charset=EUC-KR"),
@@ -149,6 +184,12 @@ class Handler(BaseHTTPRequestHandler):
         }
         if path in table:
             table[path]()
+            return
+        if path.startswith("/digest/"):
+            self.digest(method, body)
+            return
+        if path == "/parts":
+            self.reply(200, repr(body).encode())
             return
         echo = {
             "method": method,
@@ -885,6 +926,11 @@ def test_what_opens_urls_for_a_program_prints_what_cpython_prints(
 
 def test_openers_print_what_cpython_prints(ports: list[str], tmp_path: Path) -> None:
     same_as_cpython(f"{OPENER_IMPORTS}\n{URLS}\n{OPENERS}{GUARD}", ports, tmp_path)
+
+
+def test_the_logins_of_a_program_reach_the_server_as_the_libraries_send_them(ports: list[str], tmp_path: Path) -> None:
+    program = (Path(__file__).parents[1] / "support" / "http_logins.py").read_text()
+    same_as_cpython(program, [f"http://{HOST}:{ports[0]}"], tmp_path)
 
 
 def test_the_clients_of_a_program_print_what_the_libraries_print(ports: list[str], tmp_path: Path) -> None:
