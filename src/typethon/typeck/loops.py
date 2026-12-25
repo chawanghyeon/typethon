@@ -53,6 +53,7 @@ from typethon.typeck.never_returns import recover
 from typethon.typeck.places import called_function
 from typethon.typeck.renames import named_by_type
 from typethon.typeck.state import FnCtxt
+from typethon.typeck.turned_rows import turns_rows
 from typethon.typeck.variables import declare, variable
 
 GATHERED_INTO = {Taking.LISTS: ListT, Taking.DICTS: DictT, Taking.REST: ListT}
@@ -188,7 +189,7 @@ def tuple_elements(cx: FnCtxt, it: ast.expr, names: int, rest: Taken | None) -> 
         return Unpacked(LoopKind.ITEMS, [Kind.LOOP, Kind.LOOP], [t.key, t.value])
     if calls_builtin(it, "enumerate"):
         return enumerate_elements(cx, it, rest)
-    if calls_builtin(it, "zip"):
+    if calls_builtin(it, "zip") and not turns_rows(it):
         return zip_elements(cx, it)
     cx.pinned.add(it)
     listed = any_rows(cx, it, names)
@@ -214,7 +215,7 @@ def enumerate_elements(cx: FnCtxt, it: ast.Call, rest: Taken | None) -> Unpacked
     args = call_args(it)
     if not 1 <= len(args) <= 2 or len(it.args) < 1 or any(kw.arg != "start" for kw in it.keywords):
         raise error_at(it, Code.INVALID_ARGUMENTS, "`enumerate` takes an iterable and an optional int start")
-    if calls_builtin(args[0], "zip"):
+    if calls_builtin(args[0], "zip") and not turns_rows(args[0]):
         inner = zip_elements(cx, args[0])
     else:
         part, kind, elem = loop_part(cx, args[0], "enumerate", rest)
@@ -242,7 +243,7 @@ def loop_part(cx: FnCtxt, it: ast.expr, what: str, rest: Taken | None = None) ->
     view = dict_view(cx, it)
     if view is not None and view[1].attr == "items":
         raise error_at(it, Code.INVALID_ARGUMENT_TYPE, f"`{what}` does not take `items()`; loop over it directly")
-    if isinstance(it, ast.Call) and named(it.func, ("zip", "enumerate")):
+    if isinstance(it, ast.Call) and named(it.func, ("zip", "enumerate")) and not turns_rows(it):
         raise unlisted(it, f"`{what}` reads the items of `{source_text(it.func)}(...)` from a list")
     kind, elem, how, shown = loop_over(cx, it, rest)
     if how not in PARTS:

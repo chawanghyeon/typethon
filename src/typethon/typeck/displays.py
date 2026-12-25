@@ -10,6 +10,8 @@ from typethon.middle.program import FOLDED, GATHERED, Collect, Gather, Rewrite, 
 from typethon.middle.shared_copies import copied_items
 from typethon.middle.types import (
     BOOL,
+    FLOAT,
+    INT,
     JSONV,
     STR,
     DictT,
@@ -42,6 +44,7 @@ from typethon.typeck.arguments import rewritten_call
 from typethon.typeck.assignments import lendable_part
 from typethon.typeck.blocks import block
 from typethon.typeck.conditions import each_branch
+from typethon.typeck.float_starts import as_floats
 from typethon.typeck.iteration import iterated
 from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.lineage import method_named
@@ -516,14 +519,16 @@ def of_differing_lengths(cx: FnCtxt, items: Sequence[ast.expr | None]) -> Type |
 def literal_part(cx: FnCtxt, e: ast.expr, expected: Type | None, what: str) -> Type:
     t = item_value(cx, e, expected)
     if expected is not None:
-        one_type(cx, e, t, expected, f"dict {what}")
+        one_type(cx, [e], e, (expected, t), f"dict {what}")
     return t
 
 
-def one_type(cx: FnCtxt, e: ast.expr, t: Type, expected: Type, what: str) -> None:
+def one_type(cx: FnCtxt, items: Sequence[ast.expr], e: ast.expr, kinds: tuple[Type, Type], what: str) -> None:
+    expected, t = kinds
     if t != expected:
         message = f"{what} must share one type, got {show(expected)} and {show(t)}"
-        raise error_at(e, Code.MISMATCHED_TYPES, message, converted_fix(e, t, expected) or as_any(cx, e))
+        fix = as_floats(cx, items) if {*kinds} == {INT, FLOAT} else converted_fix(e, t, expected)
+        raise error_at(e, Code.MISMATCHED_TYPES, message, fix or as_any(cx, e))
 
 
 def infer_Set(cx: FnCtxt, e: ast.Set, expected: Type | None, use: Mode) -> Type:
@@ -533,7 +538,7 @@ def infer_Set(cx: FnCtxt, e: ast.Set, expected: Type | None, use: Mode) -> Type:
     for el in e.elts:
         t = item_value(cx, el, elem)
         if elem is not None:
-            one_type(cx, el, t, elem, "set items")
+            one_type(cx, e.elts, el, (elem, t), "set items")
         elem = t
     assert elem is not None
     return set_type(elem, e)
@@ -555,5 +560,5 @@ def list_literal(cx: FnCtxt, e: ast.List | ast.Tuple, expected: Type | None) -> 
     first = elem if elem is not None and converted_fix(e.elts[0], start, elem) is not None else start
     for el in e.elts:
         t = start if el is e.elts[0] else item_value(cx, el, first)
-        one_type(cx, el, t, first, kind)
+        one_type(cx, e.elts, el, (first, t), kind)
     return ListT(first)

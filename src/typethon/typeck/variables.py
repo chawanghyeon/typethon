@@ -3,6 +3,7 @@ from collections.abc import Mapping
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, already_named, error_at, help_only
+from typethon.middle.contracts import result_error
 from typethon.middle.program import INIT, UNKNOWN, Class, Func, Var, shown_name
 from typethon.middle.types import LOST, NONE, PRIMS, CoroT, IterT, Kind, Type
 from typethon.syntax.astutil import source_text
@@ -11,6 +12,7 @@ from typethon.syntax.expressions import is_none
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import GENERICS
+from typethon.typeck.param_evidence import Evidence, one_of
 from typethon.typeck.renames import free_of_definition, free_of_taken
 from typethon.typeck.state import FnCtxt
 from typethon.validate.builtin_names import BUILTINS
@@ -145,8 +147,11 @@ def require_settled(cx: FnCtxt, func: Func, at: ast.AST) -> None:
     if type(func.ret) is not IterT and all(map(is_none, values_returned(func.node))):
         func.ret = CoroT(func.ret.func, NONE) if isinstance(func.ret, CoroT) else NONE
         return
+    evidence = Evidence(cx, func)
+    shown = one_of([evidence.type_of(value) for value in values_returned(func.node)])
+    fix = None if shown is None else result_error(cx.errors, func, shown).diagnostics[0].fix
     message = UNSETTLED.format(name=shown_name(func.name))
-    raise error_at(at, Code.MISSING_ANNOTATION, message, help_only(UNSETTLED_FIX))
+    raise error_at(at, Code.MISSING_ANNOTATION, message, fix or help_only(UNSETTLED_FIX))
 
 
 def reads_unbuilt(cx: FnCtxt, func: Func) -> bool:

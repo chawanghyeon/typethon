@@ -1,7 +1,9 @@
 import ast
 import re
 from collections.abc import Iterator
+from contextlib import suppress
 
+from typethon.diagnostics.errors import CompileError
 from typethon.middle.program import INIT, Func, Param, ParamKind
 from typethon.middle.types import (
     BOOL,
@@ -18,6 +20,7 @@ from typethon.middle.types import (
     FnT,
     ListT,
     LitT,
+    Mode,
     OptT,
     SetT,
     TupleT,
@@ -25,7 +28,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.expressions import is_not, named
 from typethon.syntax.names import is_store
-from typethon.syntax.scopes import names_module
+from typethon.syntax.scopes import bound_names, names_module
 from typethon.syntax.statements import assigned_target, assigned_value
 from typethon.syntax.walk import parents_in, walk
 from typethon.typeck.lineage import PENDING, lineage
@@ -86,6 +89,7 @@ class Evidence:
         self.loops = {cx.bindings.key(n.target): n.iter for n in loops if isinstance(n.target, ast.Name)}
         self.assigns = [n for n in walk(func.node) if isinstance(n, ast.Assign)]
         self.asked: set[str] = set()
+        self.local = bound_names(func.node)
         self.texts_only = BYTES_WRITTEN.search(cx.errors.text_at(func.node)) is None
 
     def uses(self, name: str) -> list[ast.Name]:
@@ -232,7 +236,8 @@ class Evidence:
         return given if given in (STR, BYTES) else STR if self.texts_only else None
 
     def file_type(self, e: ast.Attribute, use: ast.expr) -> Type | None:
-        assert isinstance(use, ast.Name)
+        if not isinstance(use, ast.Name):
+            return None
         called = {
             p.attr for n in self.uses(self.cx.bindings.key(use)) if isinstance(p := self.parents.get(n), ast.Attribute)
         }
@@ -353,15 +358,22 @@ class Evidence:
 
     def type_Call(self, e: ast.Call) -> Type | None:
         if isinstance(e.func, ast.Attribute):
-            return self.method_result(e.func)
+            return self.method_result(e.func) or self.checked(e)
         if not isinstance(e.func, ast.Name):
             return None
         if e.func.id in self.cx.classes and e.func.id not in self.cx.generic_classes:
             return ClassT(e.func.id)
         known = self.cx.funcs.get(e.func.id)
         if known is None:
-            return RESULTS.get(e.func.id)
+            return RESULTS.get(e.func.id) or self.checked(e)
         return NONE if known.generator else known.returned
+
+    def checked(self, e: ast.Call) -> Type | None:
+        if self.local & {n.id for n in walk(e) if isinstance(n, ast.Name)}:
+            return None
+        with suppress(CompileError):
+            return self.cx.enter.expr(self.cx, self.cx.bindings.copied(e), None, Mode.READ)
+        return None
 
     def type_Subscript(self, e: ast.Subscript) -> Type | None:
         held = self.type_of(e.value)

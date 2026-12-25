@@ -1,0 +1,15 @@
+def human(size: int) -> str:
+    size_new = float(size)
+    for unit in ["B", "KB", "MB", "GB"]:
+        if size_new < 1024:
+            return "%.1f %s" % (size_new, unit)
+        size_new /= 1024.0
+    return "%.1f TB" % size_new
+
+
+def main() -> None:
+    print(human(5000), human(3))
+
+
+if __name__ == "__main__":
+    main()

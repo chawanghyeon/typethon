@@ -355,19 +355,11 @@ def writer__header(w: Writer) -> str:
     return writer__row(w, w.fieldnames)
 
 
-def writer__cell(x: T) -> str:
-    return str(x)
+def writer__cell(x: T | None) -> str:
+    return "" if x is None else str(x)
 
 
-def writer__cells(row: list[T]) -> list[str]:
-    return [writer__cell(x) for x in row]
-
-
-def writer__table(rows: list[list[T]]) -> list[list[str]]:
-    return [writer__cells(row) for row in rows]
-
-
-def writer__dict(w: Writer, row: dict[str, T]) -> str:
+def writer__dict(w: Writer, row: dict[str, str]) -> str:
     if not w.ignore_extras:
         extra = [key for key in row if key not in w.fieldnames]
         if len(extra) > 0:
@@ -375,13 +367,13 @@ def writer__dict(w: Writer, row: dict[str, T]) -> str:
     items: list[str] = []
     for name in w.fieldnames:
         if name in row:
-            items.append(writer__cell(row[name]))
+            items.append(row[name])
         else:
             items.append(w.restval)
     return writer__row(w, items)
 
 
-def writer__dicts(w: Writer, rows: list[dict[str, T]]) -> str:
+def writer__dicts(w: Writer, rows: list[dict[str, str]]) -> str:
     out: list[str] = []
     for row in rows:
         out.append(writer__dict(w, row))
@@ -400,11 +392,9 @@ __all__ = [
     "reader__numbered",
     "writer",
     "writer__cell",
-    "writer__cells",
     "writer__dict",
     "writer__dicts",
     "writer__header",
     "writer__row",
     "writer__rows",
-    "writer__table",
 ]

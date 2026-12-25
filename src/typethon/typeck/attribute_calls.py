@@ -38,7 +38,7 @@ from typethon.typeck.awaits import async_iter_call, task_call
 from typethon.typeck.byte_methods import BYTES_METHODS, bytes_method, bytes_static
 from typethon.typeck.copying import check_shallow_copy, copied, require_owned_copy
 from typethon.typeck.distinct import distinct_method, distinct_of
-from typethon.typeck.enum_calls import enum_method
+from typethon.typeck.enum_calls import lifted_method
 from typethon.typeck.exception_values import native_method, reads_tested
 from typethon.typeck.files import bfile_method, file_method
 from typethon.typeck.function_values import call_field
@@ -138,10 +138,10 @@ def special_receiver(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> T
         raise generator_method(e, f)
     if stored_function(cx, recv, f.attr):
         return call_field(cx, e, f)
-    if isinstance(recv, EnumT):
-        return enum_method(cx, e, f, recv)
     if isinstance(recv, NamedT) and f.attr in RECORD_METHODS:
         return record_method(cx, e, f, recv)
+    if isinstance(recv, EnumT | NamedT):
+        return lifted_method(cx, e, f, recv)
     kind = distinct_of(cx, recv)
     return None if kind is None else distinct_method(cx, e, f, recv, kind)
 

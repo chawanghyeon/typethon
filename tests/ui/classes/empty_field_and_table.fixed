@@ -1,0 +1,62 @@
+from __future__ import annotations
+import copy
+from typethon import inout
+from typing import Self
+class Command:
+    registry: dict[str, Command] = {}
+
+    def __init__(self, name: str, help: str = "") -> None:
+        self.name: str = name
+        self.help: str = help
+        Command.registry[name] = copy.deepcopy(self)
+
+
+HANDLERS: dict[str, int] = {}
+SEEN: list[str] = []
+COUNTS: dict[str, int] = {}
+
+
+def register(name: str) -> None:
+    global HANDLERS, SEEN, COUNTS
+    HANDLERS[name] = len(name)
+    SEEN.append(name)
+    COUNTS[name] = COUNTS.get(name, 0) + 1
+
+
+class Bot:
+    def __init__(self) -> None:
+        self.users: dict[str, int] = {}
+        self.groups: dict[str, list[str]] = {}
+        self.tags: dict[str, list[str]] = {}
+        self.seen: set[str] = set()
+        self.log: list[tuple[str, str]] = []
+        self.cache: dict[str, str] = {}
+        self.last: str | None = None
+
+    def handle(self: inout[Self], user: str, text: str) -> str:
+        self.users[user] = self.users.get(user, 0) + 1
+        self.groups.setdefault(user, []).append(text)
+        if user not in self.tags:
+            self.tags[user] = []
+        self.tags[user].append(text)
+        self.seen.add(user)
+        self.log.append((user, text))
+        self.last = text
+        if text in self.cache:
+            return self.cache[text]
+        self.cache[text] = text.upper()
+        return self.cache[text]
+
+
+def main() -> None:
+    register("a")
+    c = Command("start", "x")
+    print(sorted(Command.registry), HANDLERS, SEEN, COUNTS)
+    b = Bot()
+    print(b.handle("u", "hello"), b.handle("u", "hello"))
+    print(b.users, b.groups, b.tags, b.seen, b.log, b.last)
+    print(c.name)
+
+
+if __name__ == "__main__":
+    main()

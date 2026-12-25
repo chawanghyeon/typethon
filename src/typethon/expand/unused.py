@@ -3,7 +3,7 @@ from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 
 from typethon.syntax.astutil import is_shared, placed
-from typethon.syntax.names import identifiers
+from typethon.syntax.names import identifiers, is_dunder
 from typethon.syntax.walk import walk
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
@@ -33,12 +33,8 @@ def names_in(nodes: Iterable[ast.AST]) -> set[str]:
     return found
 
 
-def is_special(name: str) -> bool:
-    return name.startswith("__") and name.endswith("__")
-
-
 def own_methods(node: ast.ClassDef) -> list[Function]:
-    return [m for m in node.body if isinstance(m, Function) and not is_special(m.name)]
+    return [m for m in node.body if isinstance(m, Function) and not is_dunder(m.name)]
 
 
 def parts_of(node: Definition) -> list[Part]:

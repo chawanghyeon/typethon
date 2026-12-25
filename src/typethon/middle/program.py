@@ -801,7 +801,7 @@ def boxed_classes(classes: dict[str, Class]) -> set[str]:
 
 
 @dataclass(frozen=True)
-class EnumTool:
+class ClassTools:
     methods: dict[str, str] = field(default_factory=dict)
     properties: dict[str, str] = field(default_factory=dict)
     aliases: dict[str, str] = field(default_factory=dict)
@@ -818,7 +818,7 @@ class Enumeration:
     node: ast.ClassDef = field(compare=False, repr=False)
     mixin: str = ""
     prints_value: bool = False
-    tools: EnumTool = field(default_factory=EnumTool, compare=False, repr=False)
+    tools: ClassTools = field(default_factory=ClassTools, compare=False, repr=False)
     doc: str | None = field(default=None, compare=False, repr=False)
 
     def value_type(self) -> Type:
@@ -881,6 +881,7 @@ class Program:
     enums: dict[str, Enumeration] = field(default_factory=dict)
     members: dict[ast.Attribute, int] = field(default_factory=dict)
     records: dict[str, tuple[NamedT, list[ast.expr | None]]] = field(default_factory=dict)
+    lifted_records: dict[str, ast.ClassDef] = field(default_factory=dict)
     copies: dict[ast.FunctionDef, Note] = field(default_factory=dict)
     rewrites: dict[ast.expr, Rewrite] = field(default_factory=dict)
     truths: dict[ast.expr, Rewrite] = field(default_factory=dict)

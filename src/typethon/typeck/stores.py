@@ -8,6 +8,8 @@ from typethon.middle.program import INIT, Destructure, Func, Once, Rewrite, Var
 from typethon.middle.special import BINARY, UPDATING
 from typethon.middle.typed_keys import DEL, PUT, TypedDecl
 from typethon.middle.types import (
+    FLOAT,
+    INT,
     NONE,
     TEXTS,
     ClassT,
@@ -77,8 +79,9 @@ from typethon.typeck.places import (
     remember_optional,
     stored_type,
 )
-from typethon.typeck.renames import rebinding
+from typethon.typeck.renames import rebinding, turned_float
 from typethon.typeck.state import FnCtxt
+from typethon.typeck.turned_rows import named_columns
 from typethon.typeck.typed_dict_calls import literal_key, removable, typed_field, writable
 from typethon.typeck.variables import named_variable, variable
 from typethon.validate.markers import SETTER
@@ -303,14 +306,15 @@ def unpacked_value(cx: FnCtxt, s: ast.Assign, target: ast.Tuple, expected: Tuple
 
 
 def unpack(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
+    if s in cx.unpacked:
+        cx.base_calls.add(s.value)
+    s.value = named_columns(cx, s.value, len(target.elts))
     s.value = lent_parts(cx, s, target) or any_parts(cx, s.value, len(target.elts))
     if splits(cx, s, target):
         split_parts(cx, s, target)
         return
     known = [target_type(cx, e) for e in target.elts]
     expected = TupleT(tuple(t for t in known if t is not None)) if None not in known else None
-    if s in cx.unpacked:
-        cx.base_calls.add(s.value)
     cx.unpackable.add(s.value)
     t = unpacked_value(cx, s, target, None if s in cx.unpacked else expected)
     if t in TEXTS:
@@ -589,7 +593,9 @@ def stmt_AugAssign(cx: FnCtxt, s: ast.AugAssign) -> None:
         return
     result = target if taken and value == target else binop_type(cx, s.op, target, value, s)
     if result != target:
-        raise error_at(s, Code.INVALID_ASSIGNMENT, f"this would change the type from {show(target)} to {show(result)}")
+        fix = turned_float(cx, s.target) if (target, result) == (INT, FLOAT) else None
+        message = f"this would change the type from {show(target)} to {show(result)}"
+        raise error_at(s, Code.INVALID_ASSIGNMENT, message, fix)
 
 
 def stmt_Delete(cx: FnCtxt, s: ast.Delete) -> None:

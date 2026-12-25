@@ -3,6 +3,8 @@ from collections import Counter
 from collections.abc import Iterable
 from functools import lru_cache
 
+from typethon.diagnostics.errors import arguments_in
+
 QUOTED = r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\''
 STRING = re.compile(QUOTED)
 MARK = re.compile(rf"{QUOTED}|[{{}};]")
@@ -52,19 +54,8 @@ def with_calls_filled(code: str, macros: list[tuple[str, list[str], str]]) -> st
     return re.sub(rf"^[ \t]*({'|'.join(known)})\((.*)\)(;?)$", written, code, flags=re.MULTILINE)
 
 
-def arguments(text: str) -> list[str]:
-    parts, depth = [""], 0
-    for c in text:
-        depth += (c == "(") - (c == ")")
-        if c == "," and depth == 0:
-            parts.append("")
-        else:
-            parts[-1] += c
-    return [part.strip() for part in parts]
-
-
 def filled(params: list[str], body: str, call: re.Match[str]) -> str:
-    given = dict(zip(params, arguments(call[2]), strict=True))
+    given = dict(zip(params, arguments_in(call[2], "(", ")"), strict=True))
     text = TOKEN.sub(lambda word: given.get(word[0], word[0]), body.replace("##", " ## "))
     lines = re.sub(r"\s*##\s*", "", text).split("\n")
     margin = min(len(line) - len(line.lstrip()) for line in lines[1:] if line.strip()) if len(lines) > 1 else 0

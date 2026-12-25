@@ -41,7 +41,7 @@ from typethon.typeck.collect import (
 )
 from typethon.typeck.dispatch import check_dispatch, dispatched, link_protocols
 from typethon.typeck.expressions import coerce, condition, expr
-from typethon.typeck.first_uses import report_early
+from typethon.typeck.first_uses import learn_outside, report_early
 from typethon.typeck.generics import iterable_uses
 from typethon.typeck.inferred_params import report_fields, report_pending, report_results, settle_result
 from typethon.typeck.instances import (
@@ -56,6 +56,7 @@ from typethon.typeck.instances import (
 )
 from typethon.typeck.library_objects import delegates, walked_list
 from typethon.typeck.lineage import PENDING, from_library, generic_in, library_template, unresolved
+from typethon.typeck.loops import iterator_of
 from typethon.typeck.named_calls import invoke
 from typethon.typeck.never_returns import ending_fixes
 from typethon.typeck.open_types import report_loose, unfilled, uninferred
@@ -66,6 +67,7 @@ from typethon.typeck.state import Entries, FnCtxt
 from typethon.typeck.statements import stmt
 from typethon.typeck.stores import twins_once
 from typethon.typeck.variables import RESERVED, UNSHADOWED, reads_unbuilt
+from typethon.validate.class_shape import lifts_methods
 from typethon.validate.module import Module
 from typethon.validate.syntax import frozen_displays
 from typethon.validate.type_names import type_var_bound
@@ -155,6 +157,7 @@ def checked_program(cx: FnCtxt) -> Program:
         lookups=cx.lookups,
         boxings={(c, t) for c, t in cx.boxings if c in cx.classes and t in cx.classes},
         records={name: (t, cx.record_defaults[name]) for name, t in cx.records.items()},
+        lifted_records={name: node for name, node in cx.record_nodes.items() if lifts_methods(node)},
         copies=cx.copies,
         rewrites=cx.rewrites,
         truths=cx.truths,
@@ -182,6 +185,7 @@ def calls_in(cx: FnCtxt, func: Func) -> list[ast.Call]:
         found |= dict.fromkeys(fresh)
         nodes = [n for n in fresh if isinstance(n, ast.expr)]
         waiting += [r[n].call for n in nodes for r in (cx.rewrites, cx.truths) if n in r]
+        waiting += [iterator_of(n) for n in nodes if iterator_of(n) is not n]
     return [n for n in found if isinstance(n, ast.Call)]
 
 
@@ -266,7 +270,7 @@ def called_copies(cx: FnCtxt) -> list[Func]:
 def trial(cx: FnCtxt, func: Func) -> None:
     errors, before, funcs = cx.errors, (set(cx.checked), set(cx.followed)), dict(cx.funcs)
     cx.errors = Diagnostics()
-    cx.errors.shown = errors.shown
+    cx.errors.shown, cx.errors.forms = errors.shown, errors.forms
     outer, cx.trying = cx.trying, True
     check_all(cx, [func])
     cx.trying = outer
@@ -463,6 +467,7 @@ def check_body(cx: FnCtxt, func: Func) -> None:
     close_end(cx, func)
     block(cx, func.node.body)
     report_early(cx)
+    learn_outside(cx)
     learn_late(cx)
     report_loose(cx, func)
     if func.node not in cx.errors.broken:

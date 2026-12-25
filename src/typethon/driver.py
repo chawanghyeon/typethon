@@ -36,6 +36,7 @@ from typethon.expand.flag_lower import lower_flags
 from typethon.expand.library_definitions import include_library
 from typethon.expand.module_names import expand_module_names
 from typethon.expand.quoted_annotations import unquote_annotations
+from typethon.expand.record_lower import lower_records
 from typethon.expand.type_aliases import expand_type_aliases
 from typethon.expand.typed_dicts import lower_typed_dicts
 from typethon.expand.unused import drop_unused
@@ -126,6 +127,7 @@ def expand(tree: ast.Module, given: Expansion) -> None:
     lower_flags(tree, errors)
     LIBRARIES.run(Phase.FLAGS, tree, given)
     lower_enums(tree, errors)
+    lower_records(tree, errors)
     LIBRARIES.run(Phase.ENUMS, tree, given)
     given.typed_dicts = lower_typed_dicts(tree, errors, LIBRARIES.unchanging)
     LIBRARIES.run(Phase.TYPED_DICTS, tree, given)

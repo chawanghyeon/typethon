@@ -5,9 +5,9 @@ from typethon.syntax.astutil import tree_text
 from typethon.syntax.expressions import dotted_name
 from typethon.syntax.names import untaken
 from typethon.syntax.rebinding import Position, end, function_path, start, statement_at, taken_names
+from typethon.syntax.scopes import Comprehension
 from typethon.syntax.walk import children, walk
 
-LATE = (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 STATEMENTS = (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.Expr, ast.Return, ast.If, ast.For, ast.Raise, ast.With)
 
 
@@ -18,7 +18,9 @@ def always_read(node: ast.AST) -> list[ast.AST]:
         return [node.test]
     if isinstance(node, ast.With):
         return [node.items[0].context_expr]
-    if isinstance(node, LATE):
+    if isinstance(node, Comprehension):
+        return [node.generators[0].iter]
+    if isinstance(node, ast.Lambda):
         return []
     return [part for part in children(node) if isinstance(part, ast.expr | ast.keyword)]
 

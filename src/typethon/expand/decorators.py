@@ -12,7 +12,7 @@ from typethon.syntax.declarations import definition_names, functions_by_name
 from typethon.syntax.expressions import is_literal, named
 from typethon.syntax.imports import Imported, drop_imports
 from typethon.syntax.names import attributes_in, plain_names, read_names, untaken, without_names
-from typethon.syntax.new_nodes import declaring
+from typethon.syntax.new_nodes import declaring, loaded
 from typethon.syntax.scopes import Comprehension, bound_names, global_names, names_module, parameter_names
 from typethon.syntax.statements import assigned_target, bare_constant, replaced_in
 from typethon.syntax.substitution import Replaced, scope_names
@@ -156,6 +156,8 @@ class Rewrite(Replaced):
         for arg in args:
             if isinstance(arg, ast.Starred) and named(arg.value, (self.plan.varargs,)):
                 out += [placed(ast.Name(n, ast.Load()), arg) for n in self.plan.positional]
+                own = self.shape.args.vararg
+                out += [] if own is None else [placed(ast.Starred(loaded(own.arg, arg), ast.Load()), arg)]
             else:
                 out.append(self.visit(arg))
         return out
@@ -165,6 +167,8 @@ class Rewrite(Replaced):
         for k in keywords:
             if k.arg is None and named(k.value, (self.plan.kwargs,)):
                 out += [placed(ast.keyword(n, placed(ast.Name(n, ast.Load()), k)), k) for n in self.plan.keywords]
+                own = self.shape.args.kwarg
+                out += [] if own is None else [placed(ast.keyword(None, loaded(own.arg, k)), k)]
             else:
                 out.append(self.visit(k))
         return out
@@ -437,7 +441,7 @@ class Expander:
         plan.kwargs = a.kwarg.arg if a.kwarg else ""
         plan.types = self.bound_types(level, shape)
         if a.vararg or a.kwarg:
-            names = {p.arg for p in [*shape.positional(), *shape.args.kwonlyargs]}
+            names = parameter_names(shape.args)
             written = {p.arg for p in fixed_parameters(a)} | {plan.varargs, plan.kwargs}
             clashes = (local_names(wrapper, kept) & names) - written
             plan.renames = {name: self.fresh(name) for name in sorted(clashes)}
@@ -445,8 +449,9 @@ class Expander:
 
     def signature(self, wrapper: Function, shape: Shape, level: Level, plan: Plan) -> ast.arguments:
         a = copied(wrapper.args)
-        if shape.args.vararg or shape.args.kwarg:
-            self.refuse(wrapper, "the decorated function takes `*args` or `**kwargs` of its own", SIGNATURE)
+        star, stars = shape.args.vararg, shape.args.kwarg
+        if (star is not None and a.vararg is None) or (stars is not None and a.kwarg is None):
+            self.refuse(wrapper, "the decorated function takes `*args` or `**kwargs`, and this one does not", SIGNATURE)
         fixed, defaults = [arg for arg, _ in positional_defaults(a)], [d for _, d in positional_defaults(a)]
         if a.vararg is not None:
             skip = self.skipped(level, wrapper, len(fixed))
@@ -462,7 +467,13 @@ class Expander:
             self.refuse(wrapper, "the decorated function takes keyword-only parameters, which `**kwargs` carries")
         given = [d for d in defaults if d is not None]
         return ast.arguments(
-            [], fixed, None, kwonly, kw_defaults, None, given if given == defaults[-len(given) :] else []
+            [],
+            fixed,
+            copied(star) if a.vararg is not None else None,
+            kwonly,
+            kw_defaults,
+            copied(stars) if a.kwarg is not None else None,
+            given if given == defaults[-len(given) :] else [],
         )
 
     def skipped(self, level: Level, wrapper: Function, fixed: int) -> int:

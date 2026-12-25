@@ -154,11 +154,18 @@ def lambda_return(cx: FnCtxt, e: FunctionValue, given: FnT) -> Type:
     return func.ret
 
 
+def without_parameters(cx: FnCtxt, e: FunctionValue) -> Type | None:
+    if len(cx.lifted[e.func].node.args.args) > len(e.captures):
+        return None
+    return BoxFnT(may_return(FnT((), lambda_return(cx, e, FnT((), INFERRED)))))
+
+
 def infer_FunctionValue(cx: FnCtxt, e: FunctionValue, expected: Type | None, use: Mode) -> Type:
     lifted = cx.lifted.get(e.func)
     lam = lifted is not None and lifted.lam
     known_missing(cx, e.func)
     if lam:
+        expected = expected or without_parameters(cx, e)
         func = cx.funcs.get(e.func) or lambda_function(cx, e, expected)
         cx.enter.check_aside(cx, func)
     else:

@@ -7,7 +7,7 @@ from typethon.middle.program import INIT
 from typethon.syntax.astutil import in_library, placed, stands_for, write_as
 from typethon.syntax.declarations import functions_in
 from typethon.syntax.expressions import named
-from typethon.syntax.names import attributes_in, names_within, plain_names
+from typethon.syntax.names import attributes_in, is_dunder, names_within, plain_names
 from typethon.syntax.scopes import bound_in, names_module
 from typethon.syntax.statements import assigned_value, paired, stored_places
 from typethon.syntax.walk import copied, walk
@@ -96,7 +96,7 @@ def top_positions(tree: ast.Module) -> dict[str, int]:
 
 
 def is_special(node: ast.AST) -> bool:
-    return isinstance(node, ast.FunctionDef) and node.name.startswith("__") and node.name.endswith("__")
+    return isinstance(node, ast.FunctionDef) and is_dunder(node.name)
 
 
 def run_by(node: ast.AST, shown: bool = True) -> list[ast.AST]:

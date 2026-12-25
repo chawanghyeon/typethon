@@ -3,5 +3,6 @@ error[invalid-assignment]: this would change the type from int to float
   |
 3 |     n += 0.5
   |     ^^^^^^^^
+  = help: start it as a float: `1.0` (unsafe fix)
 
 1 error

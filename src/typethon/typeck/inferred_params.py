@@ -34,6 +34,8 @@ from typethon.middle.contracts import (
 from typethon.middle.program import INIT, LAMBDA, Class, Func, NestedDef, Param, ParamKind, shown_name
 from typethon.middle.special import SPECIAL
 from typethon.middle.types import (
+    FLOAT,
+    INT,
     JSONV,
     NONE,
     PRIMS,
@@ -59,6 +61,7 @@ from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import children, walk
 from typethon.typeck.bare_types import bare_parameter
+from typethon.typeck.field_evidence import field_from_uses, type_from_field
 from typethon.typeck.json_evidence import type_from_json
 from typethon.typeck.library_objects import read_items
 from typethon.typeck.lineage import (
@@ -145,8 +148,10 @@ def passed_type(cx: FnCtxt, p: Param, a: ast.expr, whole: ast.expr) -> Type:
 def unread_method(cx: FnCtxt, a: ast.expr) -> bool:
     if not isinstance(a, ast.Attribute) or not is_place(a.value):
         return False
-    callee = method_named(cx, cx.enter.expr(cx, cx.bindings.copied(a.value), None, Mode.READ), a.attr)
-    return callee is not None and callee.decorator != "property"
+    with suppress(CompileError):
+        callee = method_named(cx, cx.enter.expr(cx, cx.bindings.copied(a.value), None, Mode.READ), a.attr)
+        return callee is not None and callee.decorator != "property"
+    return False
 
 
 def learn_argument(cx: FnCtxt, callee: Func, p: Param, a: ast.expr, whole: ast.expr) -> list[Diagnostic]:
@@ -264,6 +269,8 @@ def report_fields(cx: FnCtxt) -> None:
 
 def held_types(cx: FnCtxt, passed: list[Type]) -> list[Type]:
     held = list(dict.fromkeys(t for t in passed if t != NONE))
+    if {*held} == {INT, FLOAT}:
+        return [FLOAT]
     base = common_base(cx, held) if len(held) > 1 else None
     return held if base is None else [base]
 
@@ -281,7 +288,8 @@ def field_fix(cx: FnCtxt, owner: Class, name: str, first: Untyped) -> Fix:
     t = owner.fields[name]
     if t == PENDING:
         passed = cx.passed_types.get(span_of(first.at), [])
-        held = joined_types(cx, passed, stored=True)
+        used = field_from_uses(cx, owner.node.name, name) if not held_types(cx, passed) else None
+        held = joined_types(cx, passed, stored=True) if used is None else [used]
         if len(held) != 1:
             if held:
                 return several(cx, held, "it is given")
@@ -335,7 +343,7 @@ def options_read(cx: FnCtxt, func: Func, name: str) -> Iterator[Type]:
 
 def from_operations(cx: FnCtxt, func: Func, arg: ast.arg, optional: bool) -> Fix:
     p = next(p for p in func.params if p.name == arg.arg)
-    t = type_from_operations(cx, func, p) or type_from_json(cx, func, p)
+    t = type_from_operations(cx, func, p) or type_from_field(cx, func, p.name) or type_from_json(cx, func, p)
     t = None if t is None else described(loose_annotation(arg), t)
     if t is None or not (nameable(t) or (isinstance(t, FnT) and not optional)):
         return written_by_hand(cx, func, arg, optional)

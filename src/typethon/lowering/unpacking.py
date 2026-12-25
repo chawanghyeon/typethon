@@ -11,10 +11,10 @@ from typethon.middle.special import BINARY, COMPARING, REFLECTED, UNARY
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import call_args, calls_builtin, empty_table, method_call, starred
 from typethon.syntax.comprehensions import items_written, stored_pair
-from typethon.syntax.expressions import bool_literal, impure, named, string_literal
+from typethon.syntax.expressions import bool_literal, impure, int_literal, named, string_literal
 from typethon.syntax.names import free_attribute, read_names, without_names
 from typethon.syntax.new_nodes import assigning, called, called_method, indexed, loaded, store_name
-from typethon.syntax.scopes import Comprehension
+from typethon.syntax.scopes import Comprehension, parameter_names
 from typethon.syntax.statements import paired, unpack_iterator
 from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import Transformer, copied, nodes_in, walk
@@ -291,14 +291,61 @@ def joined_call(source: ast.Call, part: ast.expr) -> ast.Call | None:
 ITEM_VIEWS = ("keys", "values")
 
 
+def reads_items(e: ast.expr, reads: Reads) -> bool:
+    call = method_call(e)
+    return call is not None and call[1].attr == "items" and not call_args(call[0]) and "items" not in reads.operators
+
+
 def paired_items(target: ast.expr, part: ast.expr, reads: Reads) -> ast.expr:
     call = method_call(part)
-    if call is None or call[1].attr != "items" or call_args(call[0]) or "items" in reads.operators:
+    if call is None or not reads_items(part, reads) or not reads.repeatable(call[1].value):
         return part
-    if not isinstance(target, ast.Tuple) or len(target.elts) != 2 or not reads.repeatable(call[1].value):
+    if not isinstance(target, ast.Name) and not (isinstance(target, ast.Tuple) and len(target.elts) == 2):
         return part
     views: list[ast.expr] = [called_method(copied(call[1].value), name, [], part) for name in ITEM_VIEWS]
     return called("zip", views, part)
+
+
+def mentions(name: str, nodes: Iterable[ast.AST]) -> set[ast.AST]:
+    parts = (n for node in nodes for n in walk(node))
+    return {n for n in parts if named(n, (name,)) or (isinstance(n, ast.arg) and n.arg == name)}
+
+
+def bound_apart(name: str, function: ast.AST) -> set[ast.AST]:
+    loops = [n for n in walk(function) if isinstance(n, ast.For) and mentions(name, [n.target])]
+    lambdas = [n for n in walk(function) if isinstance(n, ast.Lambda) and name in parameter_names(n.args)]
+    makers = [n for n in walk(function) if isinstance(n, ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp)]
+    held = [n for n in makers if any(mentions(name, [g.target]) for g in n.generators)]
+    before = [*(n.iter for n in loops), *(n.generators[0].iter for n in held)]
+    return mentions(name, [*loops, *lambdas, *held]) - mentions(name, before)
+
+
+class ItemReads(Transformer):
+    def __init__(self, name: str, items: list[ast.expr]) -> None:
+        self.name = name
+        self.items = items
+
+    def at(self, node: ast.AST) -> int | None:
+        if not isinstance(node, ast.Subscript) or not named(node.value, (self.name,)):
+            return None
+        k = int_literal(node.slice)
+        return k if k in range(len(self.items)) and isinstance(node.ctx, ast.Load) else None
+
+    def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
+        k = self.at(node)
+        if k is not None:
+            return placed(copied(self.items[k]), node)
+        self.generic_visit(node)
+        return node
+
+    def only_reads(self, nodes: list[ast.AST]) -> bool:
+        reads = sum(self.at(n) is not None for node in nodes for n in walk(node))
+        return reads == len(mentions(self.name, nodes))
+
+
+def pair_reads(target: ast.expr, value: ast.expr) -> ItemReads | None:
+    whole = isinstance(target, ast.Name) and isinstance(value, ast.Tuple)
+    return ItemReads(target.id, value.elts) if whole else None
 
 
 class JoinedLoops(Transformer):
@@ -306,6 +353,11 @@ class JoinedLoops(Transformer):
         self.fresh = fresh
         self.taken = taken
         self.reads = reads
+        self.function: ast.AST | None = None
+
+    def rewrite(self, function: ast.AST) -> None:
+        self.function = function
+        self.visit(function)
 
     def held(self, target: ast.expr, parts: list[ast.expr], made: list[ast.Assign]) -> list[ast.expr]:
         names = [f"$j{self.fresh()}" for _ in parts]
@@ -333,7 +385,12 @@ class JoinedLoops(Transformer):
         return flat
 
     def joined(self, target: ast.expr, source: ast.expr) -> tuple[ast.Tuple, list[ast.Assign]] | None:
-        if not isinstance(source, ast.Call) or not named(source.func, ("zip", "enumerate")):
+        if not isinstance(source, ast.Call):
+            return None
+        made: list[ast.Assign] = []
+        if isinstance(target, ast.Name) and self.reads is not NO_READS and reads_items(source, self.reads):
+            return placed(ast.Tuple(self.held(target, [source, source], made), ast.Store()), target), made
+        if not named(source.func, ("zip", "enumerate")):
             return None
         if isinstance(target, ast.Tuple):
             pairs = zip(target.elts[named(source.func, ("enumerate",)) :], source.args, strict=False)
@@ -342,7 +399,6 @@ class JoinedLoops(Transformer):
         plain = isinstance(target, ast.Tuple) and all(joined_call(source, part) is None for part in source.args)
         if plain or not source.args or starred(source.args):
             return None
-        made: list[ast.Assign] = []
         flat = self.spread(target, source, made)
         return placed(ast.Tuple(flat, ast.Store()), target), made[::-1]
 
@@ -351,8 +407,18 @@ class JoinedLoops(Transformer):
         found = self.joined(node.target, node.iter)
         if found is not None:
             node.target, made = found
-            node.body = [*made, *node.body]
+            node.body = [*(s for s in made if not self.apart(s, node)), *node.body]
         return node
+
+    def apart(self, s: ast.Assign, loop: ast.For) -> bool:
+        items = pair_reads(s.targets[0], s.value)
+        if items is None or self.function is None or not items.only_reads([*loop.body]):
+            return False
+        within = mentions(items.name, loop.body)
+        if mentions(items.name, [self.function]) - within - bound_apart(items.name, self.function):
+            return False
+        loop.body = [items.visit(step) for step in loop.body]
+        return True
 
     def generators(self, g: ast.comprehension) -> list[ast.comprehension]:
         found = None if g.is_async else self.joined(g.target, g.iter)
@@ -366,8 +432,25 @@ class JoinedLoops(Transformer):
 
     def comprehension(self, node: Comprehension) -> ast.expr:
         self.generic_visit(node)
+        written = {*node.generators}
         node.generators = [loop for g in node.generators for loop in self.generators(g)]
+        for loop in [g for g in node.generators[1:] if g not in written and isinstance(g.iter, ast.List)]:
+            self.take_apart(node, loop)
         return node
+
+    def take_apart(self, node: Comprehension, loop: ast.comprehension) -> None:
+        assert isinstance(loop.iter, ast.List)
+        items = pair_reads(loop.target, loop.iter.elts[0])
+        if items is None:
+            return
+        at = node.generators.index(loop)
+        rest = [*node.generators[:at], *node.generators[at + 1 :]]
+        results = [node.key, node.value] if isinstance(node, ast.DictComp) else [node.elt]
+        if mentions(items.name, node.generators[:at]) or not items.only_reads([*results, *loop.ifs, *rest]):
+            return
+        rest[at - 1].ifs = [*rest[at - 1].ifs, *loop.ifs]
+        node.generators = rest
+        items.generic_visit(node)
 
     visit_ListComp = visit_SetComp = visit_DictComp = visit_GeneratorExp = comprehension
 

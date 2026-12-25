@@ -1,0 +1,15 @@
+error[missing-annotation]: function `group` needs a return annotation
+ --> defaultdict_result_type.py:5:1
+  |
+5 | def group(paths: list[str]):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> defaultdict[str, list[str]]` (safe fix)
+
+error[missing-annotation]: function `plain` needs a return annotation
+  --> defaultdict_result_type.py:13:1
+   |
+13 | def plain(paths: list[str]):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> defaultdict[str, list[str]]` (safe fix)
+
+2 errors

@@ -1,0 +1,34 @@
+from typing import Any
+def rate(a: int, b: int) -> float:
+    if b == 0:
+        return 0.0
+    return a / b
+
+
+def pick(xs: list[float]) -> float:
+    return xs[0] if xs else 0.0
+
+
+def show(x: float) -> None:
+    print(x)
+
+
+def main() -> None:
+    n = 3
+    show(5.0)
+    show(float(n))
+    print(rate(1, 2), pick([]))
+    y: float = 0.0
+    y += 1
+    print(y, max(0.0, y), min(float(n), y), max(y, 100.0))
+    xs = [1.0, 2.5]
+    d: dict[str, Any] = {"a": 0, "b": 1.5}
+    r = 0.0 if n else 1.5
+    print(xs, d, r, sum(xs, 0.0), n * 1.5 or 0)
+    zs: list[float] = [1.0, 2.0]
+    zs.append(3.0)
+    print(zs)
+
+
+if __name__ == "__main__":
+    main()

@@ -130,7 +130,7 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
     declare_before_assignment(func)
     if "iter" not in scope.defined | local_names(func):
         IterRewriter(fresh, lowered.taken, scope.yielding, scope.reads).visit(func)
-    JoinedLoops(fresh, lowered.taken, scope.reads).visit(func)
+    JoinedLoops(fresh, lowered.taken, scope.reads).rewrite(func)
     NestedTargets(fresh).visit(func)
     lower_with(func, scope.managers, lowered.scopes, fresh)
     lower_async_loops(func, fresh)

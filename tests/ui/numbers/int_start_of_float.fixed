@@ -1,0 +1,72 @@
+from typethon import inout
+from typing import Self
+import random
+
+
+def human(size: int) -> str:
+    size_new = float(size)
+    for unit in ["B", "KB", "MB", "GB"]:
+        if size_new < 1024:
+            return "%.1f %s" % (size_new, unit)
+        size_new /= 1024.0
+    return "%.1f TB" % size_new
+
+
+def average(xs: list[float]) -> float:
+    total = 0.0
+    for x in xs:
+        total += x
+    return total / len(xs) if xs else 0.0
+
+
+def half(n: int) -> float:
+    n_new = float(n)
+    n_new /= 2
+    return n_new
+
+
+class Acc:
+    def __init__(self) -> None:
+        self.total: float = 0.0
+        self.n: int = 0
+
+    def add(self: inout[Self], v: float) -> None:
+        self.total += v
+        self.n += 1
+
+    def mean(self) -> float:
+        return self.total / self.n
+
+
+def backoff(n: int, base: float = 1.0, cap: int = 30) -> float:
+    return min(float(cap), base * 2 ** n)
+
+
+def clamp(v: float, lo: int = 0, hi: int = 1) -> float:
+    return max(float(lo), min(float(hi), v))
+
+
+def main() -> None:
+    print(human(5000), human(3))
+    print(average([1.5, 2.5]), half(3))
+    a = Acc()
+    a.add(2.5)
+    print(a.mean(), a.total)
+    print(backoff(3), backoff(9), clamp(0.5))
+    best = 0.0
+    for v in [0.5, 1.5]:
+        if v > best:
+            best = v
+    print(best)
+    start = 0
+    start_float = start + 0.5
+    print(start_float)
+    low = None
+    for v in [3.0, 1.0]:
+        if low is None or v < low:
+            low = v
+    print(low)
+
+
+if __name__ == "__main__":
+    main()

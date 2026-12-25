@@ -26,6 +26,7 @@ from typethon.middle.types import (
     IterT,
     ListT,
     Mode,
+    NamedT,
     NewT,
     OpaqueT,
     PythonTwin,
@@ -346,6 +347,13 @@ def reject_shared_shape(prog: Program, t: Type) -> None:
             f"`{t.name}` {held}, and {REACHED} {what} yet",
             help_only("list in `__all__` only the functions and classes that do not"),
         )
+    if isinstance(t, NamedT) and t.name in prog.lifted_records:
+        raise error_at(
+            prog.lifted_records[t.name],
+            Code.INVALID_EXPORT,
+            f"`{t.name}` is a NamedTuple with methods, and Python would get one without them",
+            help_only("use a `@dataclass` class for a value with methods"),
+        )
     if isinstance(t, EnumT):
         raise error_at(
             prog.enums[t.name].node,
@@ -392,6 +400,8 @@ class Crossing:
         self.entered: set[str] = set()
         for t, node in crossing_roots(prog, funcs):
             self.visit(t, node)
+        for name in exported_names(prog, list(prog.records)):
+            reject_shared_shape(prog, prog.records[name][0])
         public = exported_names(prog, list(prog.exceptions))
         found = [name for name in prog.exceptions if name in prog.classes and prog.classes[name].thrown]
         self.thrown = {name: self.exception(ClassT(name), name in public) for name in found}

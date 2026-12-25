@@ -10,9 +10,9 @@ the limits that change how a program is written.
 ## Types and classes
 
 - `typing`: no `cast`, `overload`, `assert_never`. `NoReturn` is written on a helper that always raises or exits.
-- `collections.abc`: no `MutableMapping`, `MutableSequence`, `Hashable`, `Collection`. Write `dict[K, V]` or `list[T]`.
-- `NamedTuple` classes have fields, `_replace`, `_asdict` and `_fields`, and no methods of their own. A `TypedDict` is a
-  class whose keys are read by literal name.
+- `collections.abc`: `MutableMapping` and `MutableSequence` are bases of a class, not types: write `dict[K, V]` or `list[T]`.
+  No `Hashable`, `Collection`.
+- `NamedTuple` classes have fields, methods, `__str__`, `_replace`, `_asdict` and `_fields`. A `TypedDict` is a class whose keys are read by literal name.
 - A `Protocol` is a type anywhere: `shapes: list[Shape]` holds objects of every class with its methods and fields. Test the
   classes with `isinstance`, not the protocol.
 - A subclass calls `super().__init__(...)`, and its methods keep the parameter and result types of the base.

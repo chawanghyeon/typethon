@@ -21,13 +21,14 @@ from typethon.libraries.collections.factories import (
     value_type,
 )
 from typethon.middle.library import Forms, Key, Rewriting, Template
-from typethon.syntax.astutil import placed
+from typethon.syntax.astutil import placed, tree_text
 from typethon.syntax.calls import sole_argument
 from typethon.syntax.comprehensions import items_written
 from typethon.syntax.declarations import classes_by_name, definition_names
 from typethon.syntax.expressions import named
 from typethon.syntax.names import names_within
 from typethon.syntax.new_nodes import called, loaded, tuple_of
+from typethon.syntax.scopes import NameMap
 from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.builtin_names import BUILTINS
 
@@ -161,7 +162,8 @@ class CollectionsForms(Forms):
 
     def clone(self, factory: Factory) -> str:
         self.factories[CLONE + factory.key] = factory
-        return self.program.copy_of(DEFAULTDICT, CLONE + factory.key)
+        value = NameMap({name: f"{{{k}}}" for k, name in enumerate(factory.free, 1)}).visit(copied(factory.view))
+        return self.program.copy_of(DEFAULTDICT, CLONE + factory.key, f"{TEMPLATE}[{{0}}, {tree_text(value)}]")
 
     def head_of(self, e: ast.expr) -> str | None:
         imported = self.program.target(e)

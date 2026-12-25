@@ -418,7 +418,9 @@ if __name__ == "__main__":
 - An iterator stays in the variable or the loop that its call made. It is not stored, returned or passed
   (`pinned-iterator`).
 - `keys()`, `values()`, `items()`, `zip`, `enumerate`, `map` and `filter` are written where they are read: in a loop, a
-  comprehension, `yield from`, or `list`, `sorted`, `sum` and their kin. `for i, (k, v) in enumerate(d.items())` is one loop.
+  comprehension, `yield from`, or `list`, `sorted`, `sum` and their kin. `for i, (k, v) in enumerate(d.items())` is one loop, and
+  `for p in d.items()` reads `p[0]` and `p[1]` in place. `zip(*rows)` turns rows of values that never change into columns, and
+  `a, b = zip(*pairs)` gives each column its type.
 - A generator annotated `Generator[T, None, R]` ends with `return value`. `x = yield from g()`, `return (yield from g())` and
   `stop.value` of `except StopIteration as stop` read it. `x = yield from it` of a variable and `stop.value` give
   `R | None`, as an iterator that has already ended gives None. `send`, `throw` and `x = yield v` are refused, and `del it`
@@ -554,11 +556,11 @@ CPython runs the same source with the same output, outside the table of [differe
 | `float` | takes no `int` value: write `1.0` or `float(n)`. Arithmetic mixes the two |
 | `bool`, `str`, `bytes` | a `str` and a `bytes` never compare or join |
 | `list[T]`, `dict[K, V]`, `set[T]`, `frozenset[T]` | one type of item. `[1, "a"]` needs the annotation `list[int \| str]`, and `{"id": 1, "name": "x"}` `dict[str, Any]`, which the fix writes |
-| `tuple[A, B]`, `tuple[T, ...]` | the first has a fixed length and takes a literal index; a loop, `zip`, `sum`, `max` and `in` read it when its items have one type. A list and a `tuple[T, ...]` also unpack, as `k, v = line.split("=")`, with CPython's `ValueError` for another count |
+| `tuple[A, B]`, `tuple[T, ...]` | the first has a fixed length and takes a literal index; a loop, `zip`, `enumerate` and `list` read it, each item as a union when the items are values of several types that never change, and `sum`, `max` and `in` when they have one type. A list and a `tuple[T, ...]` also unpack, as `k, v = line.split("=")`, with CPython's `ValueError` for another count |
 | `T \| None`, `A \| B` | a union CPython cannot tell apart, such as `list[int] \| list[str]`, is refused |
 | `Literal["a", "b"]` | texts, `int`s and `None`. A plain `str` is not taken until `==` narrows it |
 | `NewType("UserId", int)` | over `int`, `float`, `bool` or `str`. Make one with `UserId(5)` |
-| `class P(NamedTuple)` | fields only: no methods of its own. It has `_replace(name=value)`, `_fields` and `_asdict()`, whose variable is annotated `dict[str, A \| B]` when the fields have several types. The error writes that type |
+| `class P(NamedTuple)` | fields, methods, `@property`, `@staticmethod`, `@classmethod` and `__str__`; for another special method write a `@dataclass`. One with methods is not exported by an extension module. It has `_replace(name=value)`, `_fields` and `_asdict()`, whose variable is annotated `dict[str, A \| B]` when the fields have several types. The error writes that type |
 | `class M(TypedDict)` | keys are written in the code |
 | enum, dataclass, class | see below and [Classes](#classes-and-subclasses) |
 | `Decimal`, `UUID`, `Path`, `date`, `time`, `datetime`, `timedelta` | from their modules |
@@ -684,7 +686,7 @@ if __name__ == "__main__":
 - `f(**options)` fills the named parameters of `f` from a `dict[str, T]` kept in a variable or a field, with CPython's
   `TypeError` for a key that is missing or unknown. Each value of a `dict[str, Any]` is checked for its parameter.
 - A decorator of the program is applied when the program is compiled. Its wrapper calls `func(*args, **kwargs)` and does
-  not store `func`. A decorator that registers a function ends in `return func`.
+  not store `func`; the function may have `*args` and `**kwargs` of its own. A decorator that registers a function ends in `return func`.
 - Refused builtins: `memoryview` (slice the `bytes`), `id`,
   `slice`, `vars`, `globals`, `locals`, `eval`, `exec` and `compile`.
 
@@ -756,7 +758,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `contextlib` | `suppress`, `nullcontext`, `closing` and `redirect_stdout` are written in a `with`. No `redirect_stderr` |
 | `contextvars` | `ContextVar`, `Token`, `copy_context` and `Context`. A value never changes: a number, a text or a tuple of them. `ctx.run` takes a function without parameters or result, as `ctx.run(lambda: f(x))`. Refused in an extension module and in a FastAPI app: use `request.state` |
 | `copy` | `deepcopy`, and `copy` of a list, dict, set or object whose items and fields never change; the rest shares them, so write `copy.deepcopy(x)`. A file, connection, task, lock or queue has no copy: pass the object itself |
-| `csv` | a reader is made over a list of lines, a file or an `io.StringIO`, and a writer over one that a variable or a field holds. A writer is not passed on or kept: give the other function the file, as `out: inout[TextIO]`, and write `w = csv.writer(out)` there. Options are keywords. No `dialect` or `QUOTE_NONNUMERIC` |
+| `csv` | a reader is made over a list of lines, a file or an `io.StringIO`, and a writer over one that a variable or a field holds. A writer is not passed on or kept: give the other function the file, as `out: inout[TextIO]`, and write `w = csv.writer(out)` there. A row is a list, a tuple, a named tuple, an `Any` or a view of a dict, and a `None` in it is written empty; a `DictWriter` also takes a `TypedDict`. Options are keywords. No `dialect` or `QUOTE_NONNUMERIC` |
 | `dataclasses` | no `InitVar`: write a field |
 | `datetime`, `zoneinfo` | write `datetime.now(UTC)` for `utcnow()`. A file that imports both the module and the class gives one of them another name, as `import datetime as dt`. Zones come from the system, not from `tzdata`. A `timezone` or a `ZoneInfo` stands for a `tzinfo`; a `datetime` does not stand for a `date`: write `x.date()`. An extension module takes and returns Python's own classes. `strftime` takes `%-d`, `%-m`, `%-H`, `%-I`, `%-M`, `%-S`, `%-j` and `%-y`; `strptime` does not |
 | `decimal`, `uuid` | `getcontext()`, `setcontext`, `localcontext` and `Context` have `prec` and `rounding` only: no traps, flags or `Emax`. An `await` inside `with localcontext()` is refused. An extension module takes and returns Python's own `Decimal` and `UUID`, and has a context of its own |

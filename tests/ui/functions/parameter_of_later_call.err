@@ -1,0 +1,22 @@
+error[missing-annotation]: parameter `fn` needs a type annotation
+  --> parameter_of_later_call.py:21:25
+   |
+21 |     def on_change(self, fn):
+   |                         ^^
+   = help: write its type after the name, as `fn: TYPE`; the body uses it in `self.listeners.append(fn)`
+
+error[missing-annotation]: parameter `text` needs a type annotation
+  --> parameter_of_later_call.py:24:22
+   |
+24 |     def search(self, text=None, status=None):
+   |                      ^^^^
+   = help: write the type its calls pass: `: str | None` (safe fix)
+
+error[missing-annotation]: parameter `status` needs a type annotation
+  --> parameter_of_later_call.py:24:33
+   |
+24 |     def search(self, text=None, status=None):
+   |                                 ^^^^^^
+   = help: write the type its calls pass: `: Status | None` (safe fix)
+
+3 errors

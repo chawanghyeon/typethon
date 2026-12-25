@@ -3,6 +3,6 @@ error[missing-annotation]: `depth` is used before a `return` of its own gives it
   |
 3 |         return depth(n - 1) + 1
   |                ^^^^^^^^^^^^
-  = help: write its return type after the parameters, or give it a `return` that does not use it first
+  = help: write the type it returns: `-> int` (safe fix)
 
 1 error

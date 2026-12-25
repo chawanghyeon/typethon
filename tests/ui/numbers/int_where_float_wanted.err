@@ -1,0 +1,71 @@
+error[invalid-return-type]: `rate` must return float, got int
+ --> int_where_float_wanted.py:3:9
+  |
+3 |         return 0
+  |         ^^^^^^^^
+  = help: make it a float: `0.0` (unsafe fix)
+
+error[mismatched-types]: both branches must have one type, got float and int
+ --> int_where_float_wanted.py:8:12
+  |
+8 |     return xs[0] if xs else 0
+  |            ^^^^^^^^^^^^^^^^^^
+  = help: make it a float: `0.0` (unsafe fix)
+
+error[invalid-argument-type]: argument 1 of `show` must be float, got int
+  --> int_where_float_wanted.py:17:10
+   |
+17 |     show(5)
+   |          ^
+   = help: make it a float: `5.0` (unsafe fix)
+
+error[invalid-argument-type]: argument 1 of `show` must be float, got int
+  --> int_where_float_wanted.py:18:10
+   |
+18 |     show(n)
+   |          ^
+   = help: make it a float: `float(n)` (unsafe fix)
+
+error[invalid-assignment]: cannot assign int to `y` of type float
+  --> int_where_float_wanted.py:20:16
+   |
+20 |     y: float = 0
+   |                ^
+   = help: make it a float: `0.0` (unsafe fix)
+
+error[mismatched-types]: list elements must share one type, got int and float
+  --> int_where_float_wanted.py:23:14
+   |
+23 |     xs = [1, 2.5]
+   |              ^^^
+   = help: make it a float: `1.0` (unsafe fix)
+
+error[mismatched-types]: dict values must share one type, got int and float
+  --> int_where_float_wanted.py:24:23
+   |
+24 |     d = {"a": 0, "b": 1.5}
+   |                       ^^^
+   = help: annotate `d: dict[str, Any]`, whose values may be of any JSON type (unsafe fix)
+
+error[mismatched-types]: both branches must have one type, got int and float
+  --> int_where_float_wanted.py:25:9
+   |
+25 |     r = 0 if n else 1.5
+   |         ^^^^^^^^^^^^^^^
+   = help: make it a float: `0.0` (unsafe fix)
+
+error[mismatched-types]: list elements must share one type, got float and int
+  --> int_where_float_wanted.py:27:24
+   |
+27 |     zs: list[float] = [1, 2]
+   |                        ^
+   = help: make each a float: `1.0`, `2.0` (unsafe fix)
+
+error[invalid-argument-type]: argument 1 of `append` must be float, got int
+  --> int_where_float_wanted.py:28:15
+   |
+28 |     zs.append(3)
+   |               ^
+   = help: make it a float: `3.0` (unsafe fix)
+
+10 errors

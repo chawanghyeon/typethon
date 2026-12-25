@@ -1,0 +1,8 @@
+error[invalid-assignment]: this would change the type from int to float
+ --> size_turned_float.py:5:9
+  |
+5 |         size /= 1024.0
+  |         ^^^^^^^^^^^^^^
+  = help: the caller's variable does not change; start `size_new` from it (unsafe fix)
+
+1 error

@@ -156,7 +156,7 @@ def computed(cx: FnCtxt, e: ast.Attribute | ast.Subscript, base: Type) -> bool:
         rules = base.rules
         return not rules.fields or bool(rules.attributes) or reads_property(e, base)
     if isinstance(base, NamedT):
-        return isinstance(e, ast.Attribute) and e.attr == RECORD_FIELDS
+        return isinstance(e, ast.Attribute) and e.attr not in base.names
     thrown = isinstance(e, ast.Attribute) and exception_object(cx, e, base)
     return thrown or getter_of(cx, e, base) is not None
 

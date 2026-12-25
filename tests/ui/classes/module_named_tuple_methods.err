@@ -1,0 +1,8 @@
+error[invalid-export]: `Shape` is a NamedTuple with methods, and Python would get one without them
+ --> module_named_tuple_methods.py:4:1
+  |
+4 | class Shape(NamedTuple):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: use a `@dataclass` class for a value with methods
+
+1 error

@@ -262,6 +262,7 @@ class Diagnostics:
         self.woven = False
         self.raised = False
         self.shown: dict[str, str] = {}
+        self.forms: dict[str, str] = {}
         self.library_at = FILE_START
         self.files: list[SourceFile] = []
         self.renames: dict[str, str] = {}
@@ -422,7 +423,37 @@ class Diagnostics:
             return text
         names = sorted(self.shown, key=len, reverse=True)
         pattern = "|".join(map(re.escape, names))
-        return re.sub(rf"(?<![\w.])({pattern})(?!\w)", lambda m: self.shown[m.group(1)], text)
+        whole = with_arguments(text, self.forms)
+        return re.sub(rf"(?<![\w.])({pattern})(?!\w)", lambda m: self.shown[m.group(1)], whole)
+
+
+def closing(text: str, start: int) -> int:
+    depth = 0
+    for i in range(start, len(text)):
+        depth += (text[i] == "[") - (text[i] == "]")
+        if depth == 0:
+            return i
+    return len(text)
+
+
+def arguments_in(text: str, opens: str = "[", closes: str = "]") -> list[str]:
+    depth, parts = 0, [""]
+    for c in text:
+        depth += (c == opens) - (c == closes)
+        if c == "," and depth == 0:
+            parts.append("")
+        else:
+            parts[-1] += c
+    return [part.strip() for part in parts]
+
+
+def with_arguments(text: str, forms: dict[str, str]) -> str:
+    for name, form in forms.items():
+        while (start := text.find(f"{name}[")) >= 0:
+            end = closing(text, start + len(name))
+            held = arguments_in(text[start + len(name) + 1 : end])
+            text = f"{text[:start]}{form.format(*held)}{text[end + 1 :]}"
+    return text
 
 
 HELD_ITEM = "an object that a list still holds has one owner, so this call cannot hand it out"

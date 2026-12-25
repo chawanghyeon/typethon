@@ -32,7 +32,7 @@ from typethon.typeck.any_lending import LENT, holds_any
 from typethon.typeck.any_paths import any_entry
 from typethon.typeck.arguments import rewritten_call
 from typethon.typeck.distinct import distinct_attribute, distinct_of
-from typethon.typeck.enum_calls import enum_property
+from typethon.typeck.enum_calls import lifted_property
 from typethon.typeck.exception_values import exception_attribute, reads_tested
 from typethon.typeck.instance_tests import type_name
 from typethon.typeck.iteration import items_listed
@@ -208,7 +208,7 @@ def value_attribute(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type | None:
     if isinstance(base, OpaqueT):
         return opaque_attribute(cx, e, base)
     if isinstance(base, NamedT):
-        return record_fields(cx, e, base)
+        return lifted_property(cx, e, base) or record_fields(cx, e, base)
     if base == EXCEPTION or exception_object(cx, e, base):
         return exception_attribute(cx, e, base)
     return enum_attribute(cx, e, base) if isinstance(base, EnumT) else number_attribute(cx, e, base)
@@ -255,7 +255,7 @@ def enum_member(cx: FnCtxt, e: ast.Attribute, enum: Enumeration) -> Type:
 
 
 def enum_attribute(cx: FnCtxt, e: ast.Attribute, base: EnumT) -> Type:
-    made = enum_property(cx, e, base)
+    made = lifted_property(cx, e, base)
     if made is not None:
         return made
     if e.attr not in ("name", "value"):

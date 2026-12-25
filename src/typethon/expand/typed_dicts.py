@@ -46,6 +46,7 @@ SUPPORT = (
     ("typing", "Self"),
 )
 Raw = tuple[str, ast.expr, bool, bool]
+PLAIN_MEMBERS = {"str", "int", "float", "bool", "bytes", "None"}
 METHOD_NAMES = {"keys": KEYS, "values": VALUES, "items": ITEMS, "copy": COPY, "update": UPDATE}
 PICKED = {("get", False): GET, ("get", True): GET_OR, ("pop", False): POP, ("pop", True): POP_OR}
 SHAPE = "a TypedDict body holds only keys like `name: str`"
@@ -238,8 +239,11 @@ class Writer:
         return text if key.plain else f"own[{text}]"
 
     def uniform(self) -> str | None:
-        found = set(self.types.values())
-        return found.pop() if len(found) == 1 and self.decl.plain else None
+        found = [*dict.fromkeys(self.types.values())]
+        if len(found) == 1 or not self.decl.plain:
+            return found[0] if self.decl.plain else None
+        members = [*dict.fromkeys(name for text in found for name in text.split(" | "))]
+        return " | ".join(members) if PLAIN_MEMBERS.issuperset(members) else None
 
     def texts(self, displays: list[ast.Dict]) -> list[str]:
         setters = setters_of(self.decl, displays).items()

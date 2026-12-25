@@ -1,0 +1,130 @@
+error[missing-annotation]: cannot infer the type of `Command.registry`; set a key or annotate it like `registry: ClassVar[dict[str, int]] = {}`
+ --> empty_field_and_table.py:2:5
+  |
+2 |     registry = {}
+  |     ^^^^^^^^
+
+error[missing-annotation]: function `Command.__init__` needs a return annotation
+ --> empty_field_and_table.py:4:5
+  |
+4 |     def __init__(self, name, help=""):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+ --> empty_field_and_table.py:4:24
+  |
+4 |     def __init__(self, name, help=""):
+  |                        ^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `help` needs a type annotation
+ --> empty_field_and_table.py:4:30
+  |
+4 |     def __init__(self, name, help=""):
+  |                              ^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: cannot infer the type of `HANDLERS`; set a key or annotate it like `HANDLERS: dict[str, int] = {}`
+  --> empty_field_and_table.py:10:1
+   |
+10 | HANDLERS = {}
+   | ^^^^^^^^
+
+error[missing-annotation]: cannot infer the type of `SEEN`; append to it or annotate it like `SEEN: list[int] = []`
+  --> empty_field_and_table.py:11:1
+   |
+11 | SEEN = []
+   | ^^^^
+
+error[missing-annotation]: cannot infer the type of `COUNTS`; set a key or annotate it like `COUNTS: dict[str, int] = {}`
+  --> empty_field_and_table.py:12:1
+   |
+12 | COUNTS = {}
+   | ^^^^^^
+
+error[missing-annotation]: parameter `name` needs a type annotation
+  --> empty_field_and_table.py:15:14
+   |
+15 | def register(name):
+   |              ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: function `Bot.__init__` needs a return annotation
+  --> empty_field_and_table.py:22:5
+   |
+22 |     def __init__(self):
+   |     ^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: field `self.users` needs a type annotation
+  --> empty_field_and_table.py:23:9
+   |
+23 |         self.users = {}
+   |         ^^^^^^^^^^
+   = help: write its type after the name, as `self.users: TYPE`
+
+error[missing-annotation]: field `self.groups` needs a type annotation
+  --> empty_field_and_table.py:24:9
+   |
+24 |         self.groups = {}
+   |         ^^^^^^^^^^^
+   = help: write its type after the name, as `self.groups: TYPE`
+
+error[missing-annotation]: field `self.tags` needs a type annotation
+  --> empty_field_and_table.py:25:9
+   |
+25 |         self.tags = {}
+   |         ^^^^^^^^^
+   = help: write its type after the name, as `self.tags: TYPE`
+
+error[missing-annotation]: field `self.seen` needs a type annotation
+  --> empty_field_and_table.py:26:9
+   |
+26 |         self.seen = set()
+   |         ^^^^^^^^^
+   = help: write its type after the name, as `self.seen: TYPE`
+
+error[missing-annotation]: field `self.log` needs a type annotation
+  --> empty_field_and_table.py:27:9
+   |
+27 |         self.log = []
+   |         ^^^^^^^^
+   = help: write its type after the name, as `self.log: TYPE`
+
+error[missing-annotation]: field `self.cache` needs a type annotation
+  --> empty_field_and_table.py:28:9
+   |
+28 |         self.cache = {}
+   |         ^^^^^^^^^^
+   = help: write its type after the name, as `self.cache: TYPE`
+
+error[missing-annotation]: field `self.last` needs a type annotation
+  --> empty_field_and_table.py:29:9
+   |
+29 |         self.last = None
+   |         ^^^^^^^^^
+   = help: write its type after the name, as `self.last: TYPE | None`
+
+error[missing-annotation]: parameter `user` needs a type annotation
+  --> empty_field_and_table.py:31:22
+   |
+31 |     def handle(self, user, text):
+   |                      ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `text` needs a type annotation
+  --> empty_field_and_table.py:31:28
+   |
+31 |     def handle(self, user, text):
+   |                            ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> empty_field_and_table.py:46:1
+   |
+46 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+19 errors

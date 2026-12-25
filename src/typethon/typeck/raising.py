@@ -24,6 +24,7 @@ from typethon.typeck.exception_groups import known_exception, misshapen_group
 from typethon.typeck.exception_values import caught_object, kept_cause, not_a_message
 from typethon.typeck.expressions import expr
 from typethon.typeck.narrowing import kill_assigned
+from typethon.typeck.none_asserts import held_help
 from typethon.typeck.state import FnCtxt, Narrowed
 from typethon.typeck.variables import check_name, named_variable
 from typethon.validate.raised_names import caught, raised
@@ -107,7 +108,7 @@ def throws(cx: FnCtxt, s: ast.Raise, exc: ast.expr) -> bool:
         cx.uses[exc] = Mode.READ
         return True
     if not isinstance(t, ClassT | DynT) or t.name not in cx.module.thrown.bases:
-        raise error_at(exc, Code.INVALID_RAISE, f"`raise` takes an exception, got {show(t)}")
+        raise error_at(exc, Code.INVALID_RAISE, f"`raise` takes an exception, got {show(t)}", held_help(cx, exc, t))
     if isinstance(exc, ast.Attribute | ast.Subscript):
         text = f"copy.deepcopy({source_text(exc)})"
         raise error_at(

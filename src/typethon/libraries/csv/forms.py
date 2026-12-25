@@ -1,13 +1,14 @@
 import ast
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 from typethon.diagnostics.errors import Diagnostics
 from typethon.syntax.arguments import defaults_to_none
 from typethon.syntax.astutil import placed, write_as
 from typethon.syntax.calls import call_args, called_name, called_on, method_call, sole_argument, visit_arguments
+from typethon.syntax.comprehensions import each_of, items_written
 from typethon.syntax.contracts import written_contract
-from typethon.syntax.expressions import is_held, named, plain_items
+from typethon.syntax.expressions import is_held, is_none, named, plain_items
 from typethon.syntax.import_forms import (
     imports_module,
     module_named,
@@ -16,7 +17,7 @@ from typethon.syntax.import_forms import (
     unfold_imports,
 )
 from typethon.syntax.names import plain_names
-from typethon.syntax.new_nodes import as_list, called_method, part_of, written_call
+from typethon.syntax.new_nodes import as_list, called_method, loaded, part_of, store_name, written_call
 from typethon.syntax.scopes import names_held_in
 from typethon.syntax.statements import assigned_target, replaced_in
 from typethon.syntax.walk import Transformer, copied, nodes_in, walk
@@ -44,6 +45,7 @@ KEPT_ADVICE = "give the other function the file, as `out: inout[TextIO]`, and wr
 CALLED_ADVICE = "write `w.writerow(row)`, and `w.writerows(rows)` as a statement of its own"
 TAKEN = {"writerow": "one row", MANY_ROWS: "the rows", "writeheader": "no argument"}
 NO_HEADER = "`csv.writer` has no `writeheader`"
+KEY, CELL, ROW, DICT = "$csv_key", "$csv_cell", "$csv_row", "$csv_dict"
 HEADER_ADVICE = "write the names with `w.writerow([...])`, or make the writer with `csv.DictWriter`"
 
 
@@ -130,6 +132,10 @@ def file_fields(tree: ast.Module) -> set[str]:
 
 def file_makers(tree: ast.Module) -> set[str]:
     return {s.name for s in tree.body if isinstance(s, ast.FunctionDef) and is_file_type(s.returns)}
+
+
+def cell(e: ast.expr) -> ast.expr:
+    return placed(ast.Constant(""), e) if is_none(e) else csv_function("cell", [e], e)
 
 
 class CsvForms(Transformer):
@@ -358,18 +364,31 @@ class CsvForms(Transformer):
     def formatted(self, call: ast.Call, method: str, writer: ast.expr, keyed: bool) -> ast.expr | None:
         if method == "writeheader":
             return csv_function("header", [writer], call) if keyed else None
-        given = call.args[0]
+        given = items_written(call.args[0])
         if method == "writerow":
-            made = given if keyed else self.cells(given)
+            made = self.each_cell(given, True) if keyed else self.cells(given)
             return csv_function("dict" if keyed else "row", [writer, made], call)
-        made = given if keyed else csv_function("table", [given], call)
+        made = self.each(given, DICT if keyed else ROW, lambda row: self.each_cell(row, keyed))
         return csv_function("dicts" if keyed else "rows", [writer, made], call)
 
     def cells(self, row: ast.expr) -> ast.expr:
         items = plain_items(row)
         if items is not None:
-            return placed(ast.List([csv_function("cell", [e], e) for e in items], ast.Load()), row)
-        return csv_function("cells", [row], row)
+            return placed(ast.List([cell(e) for e in items], ast.Load()), row)
+        return self.each_cell(row, False)
+
+    def each_cell(self, row: ast.expr, keyed: bool) -> ast.expr:
+        if not keyed:
+            return self.each(row, CELL, cell)
+        if isinstance(row, ast.Dict) and None not in row.keys:
+            row.values = [*map(cell, row.values)]
+            return row
+        pair = placed(ast.Tuple([store_name(KEY, row), store_name(CELL, row)], ast.Store()), row)
+        loop = ast.comprehension(pair, called_method(row, "items", [], row), [], 0)
+        return placed(ast.DictComp(loaded(KEY, row), cell(loaded(CELL, row)), [loop]), row)
+
+    def each(self, rows: ast.expr, name: str, made: Callable[[ast.expr], ast.expr]) -> ast.expr:
+        return placed(ast.ListComp(made(loaded(name, rows)), [each_of(name, rows, rows)]), rows)
 
     def refuse_kept(self, tree: ast.Module) -> None:
         for n in walk(tree):

@@ -1,8 +1,28 @@
-error[invalid-call]: `zip` takes each list by name, not `*rows`
+error[unsupported-syntax]: `zip(*rows, strict=True)` takes rows that are tuples of one length
  --> zip_of_rows.py:3:16
   |
-3 |     print(list(zip(*rows)))
-  |                ^^^^^^^^^^
-  = help: write `[[row[i] for row in rows] for i in range(len(rows[0]))]` to turn rows into columns
+3 |     print(list(zip(*rows, strict=True)))
+  |                ^^^^^^^^^^^^^^^^^^^^^^^
+  = help: compare the lengths of the lists first, and leave out `strict=True`
 
-1 error
+error[invalid-call]: `zip` takes each list by name, or all of them as the rows of one list, `zip(*rows)`
+ --> zip_of_rows.py:4:16
+  |
+4 |     print(list(zip(rows, *rows)))
+  |                ^^^^^^^^^^^^^^^^
+
+error[mismatched-types]: the columns of `zip(*[(1, 'a')])` have different types, as a row is tuple[int, str]
+ --> zip_of_rows.py:5:16
+  |
+5 |     print(list(zip(*[(1, "a")])))
+  |                ^^^^^^^^^^^^^^^^
+  = help: give each column a name: `a, b = zip(*rows)`
+
+error[shared-reference]: each list[int] of `[[[1]], [[2]]]` would be in a row and in a column in CPython
+ --> zip_of_rows.py:6:20
+  |
+6 |     print(list(zip(*[[[1]], [[2]]])))
+  |                    ^^^^^^^^^^^^^^^
+  = help: loop over the positions, `for i in range(len(rows[0])):`, and read `row[i]` of each row
+
+4 errors

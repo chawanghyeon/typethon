@@ -18,11 +18,16 @@ from typethon.middle.types import (
     Kind,
     ListT,
     Mode,
+    OptT,
     SetT,
     TupleT,
     Type,
+    immutable,
     item_type,
+    members_of,
     or_none,
+    plain,
+    present,
     repeated_item,
     show,
 )
@@ -31,7 +36,7 @@ from typethon.syntax.calls import calls_builtin, method_call
 from typethon.syntax.comprehensions import items_written
 from typethon.syntax.new_nodes import as_list, called, called_method, loaded, part_of, store_name
 from typethon.syntax.walk import copied
-from typethon.typeck.annotations import given_none
+from typethon.typeck.annotations import given_none, union_type
 from typethon.typeck.library_objects import held_by_library, held_items
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import base_type, operator_call, user_method
@@ -125,6 +130,17 @@ def walked(cx: FnCtxt, it: ast.expr, t: Type | None) -> ast.Call | None:
     return None if walker is None else called(walker, [it], it)
 
 
+def any_item(cx: FnCtxt, it: ast.expr, t: TupleT) -> Type | None:
+    item = repeated_item(t)
+    if item is not None or not t.elems or not all(map(immutable, t.elems)):
+        return item
+    held = [plain(m) for part in t.elems for m in members_of(present(part) or part) if m != NONE]
+    try:
+        return union_type(cx, it, list(dict.fromkeys(held)), any(isinstance(part, OptT) for part in t.elems))
+    except CompileError:
+        return None
+
+
 def iterated_object(cx: FnCtxt, it: ast.expr) -> Type:
     vars(it).pop("iterated_by", None)
     held = held_items(cx, it)
@@ -132,10 +148,10 @@ def iterated_object(cx: FnCtxt, it: ast.expr) -> Type:
         vars(it)["iterated_by"] = held
         return iterated(cx, held)
     t = iterated(cx, it)
-    if isinstance(t, TupleT) and repeated_item(t) is not None:
+    if isinstance(t, TupleT) and (item := any_item(cx, it, t)) is not None:
         listed = items_listed(cx, it, t)
         vars(it)["iterated_by"] = listed
-        return cx.enter.expr(cx, listed, None, Mode.READ)
+        return cx.enter.expr(cx, listed, ListT(item), Mode.READ)
     steps = walked(cx, it, t)
     if steps is not None:
         vars(it)["iterated_by"] = steps

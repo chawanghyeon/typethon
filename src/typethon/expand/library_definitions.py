@@ -102,6 +102,7 @@ def include_library(tree: ast.Module, errors: Diagnostics, libraries: Libraries,
         if not any(isinstance(s, ast.Import) and s.names[0].name == module for s in tree.body):
             tree.body.insert(0, placed(ast.Import([ast.alias(module)]), imports.first(wanted_by)))
     errors.shown.update(names.shown())
+    errors.forms.update(names.forms)
     for module, name in names.internal:
         shown = names.display(name)
         errors.homes[shown] = libraries.imported_from.get((module, shown), module)

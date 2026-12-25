@@ -17,13 +17,14 @@ from typethon.diagnostics.errors import (
     top_of,
 )
 from typethon.middle.contracts import contract_fix
-from typethon.middle.types import Mode, NewT, OpaqueT, Type, class_name, copy_call, present, show
+from typethon.middle.types import FLOAT, INT, Mode, NewT, OpaqueT, Type, class_name, copy_call, present, show
 from typethon.syntax.astutil import source_text
 from typethon.syntax.expressions import is_none
 from typethon.syntax.method_names import method_calls_written, part_written
 from typethon.syntax.rebinding import changed_or_kept, filled_when_none, rebound, restarted
 from typethon.syntax.scope_renames import definition_renamed, reached_by_name, renamed_everywhere
 from typethon.typeck.annotations import mismatch
+from typethon.typeck.float_starts import starts_as_float
 from typethon.typeck.json_evidence import declared_any
 from typethon.typeck.lineage import library_type
 from typethon.typeck.state import FnCtxt
@@ -52,20 +53,20 @@ def written_at(file: int | None, parts: list[tuple[ast.AST, str]]) -> tuple[Edit
     return tuple(replace(e, span=replace(e.span, file=file)) for e in edits)
 
 
-def started_from(cx: FnCtxt, target: ast.Name, t: Type) -> Fix | None:
+def started_from(cx: FnCtxt, target: ast.Name, t: Type, first_value: str | None = None) -> Fix | None:
     span, name = span_of(target), source_text(target)
     text, place = top_of(cx.errors.tops, span.file).text, (span.line, span.col)
     copied = copy_call(t, name) == f"{name}.copy()"
-    if not text or (not copied and changed_or_kept(text, place, name)):
+    if not text or (not copied and first_value is None and changed_or_kept(text, place, name)):
         return None
-    copy = f"{name}.copy()" if copied else name
+    copy = first_value or (f"{name}.copy()" if copied else name)
     found = restarted(text, place, name, NEW)
     if found is None:
         return None
     (new, parts), (line, col) = found
-    first = replace(inserted(line, f"{new} = {copy}\n{' ' * col}", col), span=Span(line, col, line, col, span.file))
+    before = replace(inserted(line, f"{new} = {copy}\n{' ' * col}", col), span=Span(line, col, line, col, span.file))
     said = f"{KEEPS_VALUE}; start `{new}` from {'a copy of it' if copied else 'it'}"
-    return Fix(said, Applicability.SAFE, (first, *written_at(span.file, parts)))
+    return Fix(said, Applicability.SAFE, (before, *written_at(span.file, parts)))
 
 
 def named_by_type(cx: FnCtxt, target: ast.Name, t: Type, otherwise: Fix = OTHER_NAME) -> Fix:
@@ -154,8 +155,17 @@ def rebinding(cx: FnCtxt, target: ast.Name, given: ast.expr | None, t: Type, dec
     error = mismatch(value, t, target.id, declared)
     if error.diagnostics[0].fix is not None and given is not None and not isinstance(t, OpaqueT | NewT):
         return error
-    fix = named_by_type(cx, target, t, declared_any(cx, target, t, declared) or OTHER_NAME)
+    fix = turned_float(cx, target) if (declared, t) == (INT, FLOAT) else None
+    fix = named_by_type(cx, target, t, fix or declared_any(cx, target, t, declared) or OTHER_NAME)
     return error_at(value, Code.INVALID_ASSIGNMENT, error.diagnostics[0].message, fix)
+
+
+def turned_float(cx: FnCtxt, target: ast.expr) -> Fix | None:
+    func = cx.func
+    if func is None or not isinstance(target, ast.Name) or target.id not in {p.name for p in func.params}:
+        return starts_as_float(cx, target)
+    fix = started_from(cx, target, INT, f"float({source_text(target)})")
+    return None if fix is None else replace(fix, applicability=Applicability.UNSAFE)
 
 
 def misdeclared(cx: FnCtxt, target: ast.Name, value: ast.expr, t: Type, declared: Type) -> CompileError:

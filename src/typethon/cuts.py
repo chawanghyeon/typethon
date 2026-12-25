@@ -7,7 +7,7 @@ from typethon.middle.program import UNKNOWN
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import named
 from typethon.syntax.flow import has_yield
-from typethon.syntax.names import names_within, read_names
+from typethon.syntax.names import is_dunder, names_within, read_names
 from typethon.syntax.new_nodes import called, loaded
 from typethon.syntax.scopes import bound_names, own_parameters
 from typethon.syntax.statements import assigned_value, is_block
@@ -33,7 +33,7 @@ def whole_span(node: ast.AST) -> Span:
 
 
 def is_special(s: ast.stmt) -> bool:
-    return isinstance(s, FunctionNode) and s.name.startswith("__") and s.name.endswith("__")
+    return isinstance(s, FunctionNode) and is_dunder(s.name)
 
 
 def can_go(node: ast.ClassDef, s: ast.stmt, imported: Set[str]) -> bool:

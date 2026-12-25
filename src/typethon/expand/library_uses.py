@@ -36,6 +36,7 @@ class Names:
         self.originals = dict(libraries.overloaded)
         self.internal: dict[Key, str] = {}
         self.written: dict[str, str] = {}
+        self.forms: dict[str, str] = {}
 
     def display(self, name: str) -> str:
         base = sibling_of(name)[0]
@@ -95,10 +96,12 @@ class Rewriter(Transformer):
         self.used.setdefault(key[0], set()).add(key[1])
         return loaded(self.names(key), node)
 
-    def copy_of(self, key: Key, copy: str) -> str:
+    def copy_of(self, key: Key, copy: str, shown: str) -> str:
         self.names.originals[copy] = key[1]
         self.used.setdefault(key[0], set()).add(copy)
-        return self.names((key[0], copy))
+        made = self.names((key[0], copy))
+        self.names.forms[made] = shown
+        return made
 
     def require(self, module: str, wanted_by: str) -> None:
         self.required[module] = wanted_by

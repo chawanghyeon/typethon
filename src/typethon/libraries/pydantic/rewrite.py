@@ -88,6 +88,7 @@ from typethon.syntax.astutil import placed, relocated
 from typethon.syntax.calls import call_args, is_method, keyword_items
 from typethon.syntax.declarations import classes_in, field_name
 from typethon.syntax.expressions import changes_part, int_literal, is_none, named, string_literal
+from typethon.syntax.names import is_dunder
 from typethon.syntax.new_nodes import called_method, loaded
 from typethon.syntax.walk import Transformer, Visitor, copied, walk
 from typethon.validate.class_shape import constant, is_field, members, methods_of
@@ -380,7 +381,7 @@ def class_settings(node: ast.ClassDef) -> dict[str, ast.expr]:
 
 def is_private(item: ast.AnnAssign) -> bool:
     name = field_name(item)
-    if name.startswith("__") and name.endswith("__"):
+    if is_dunder(name):
         raise error_at(item, Code.INVALID_CLASS_DEFINITION, f"`{name}` is not a field of a model")
     return name.startswith("_")
 

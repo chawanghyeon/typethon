@@ -4,7 +4,10 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.errors import CompileError
+from typethon.middle.program import INIT
 from typethon.middle.types import (
+    JSONV,
+    STR,
     DictT,
     ListT,
     Mode,
@@ -23,19 +26,23 @@ from typethon.syntax.expressions import leaves, named
 from typethon.syntax.walk import Transformer, own_nodes, walk
 from typethon.typeck.choices import Again
 from typethon.typeck.instances import instance_of, unify_type
-from typethon.typeck.open_types import PARTIALS, item_value, used_early, with_nones
+from typethon.typeck.lineage import PENDING
+from typethon.typeck.open_fields import field_start, learn, pending_field
+from typethon.typeck.open_types import PARTIALS, awaiting, item_value, used_early, with_nones
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_reads import require_key
 
 Place = Callable[[ast.expr], bool]
 USES = (ast.Assign, ast.AugAssign, ast.Call, ast.Subscript)
 POURS = {"extend": ListT, "update": DictT}
+OF_JSON: dict[type, Type] = {ListT: ListT(JSONV), DictT: DictT(STR, JSONV)}
 
 
 @dataclass
 class Uses:
     cx: FnCtxt
     root: Place
+    apart: bool = False
     nodes: list[ast.AST] = field(init=False)
 
     def __post_init__(self) -> None:
@@ -48,14 +55,17 @@ class Uses:
         guards = [n.test for n in own_nodes(self.cx.current().node) if isinstance(n, ast.If)]
         return isinstance(e, ast.Name) and any(named(n, (e.id,)) for test in guards for n in walk(test))
 
+    def twin(self, e: ast.expr) -> ast.expr:
+        return self.cx.bindings.copied(e) if self.apart else e
+
     def read(self, e: ast.expr) -> Type | None:
         with suppress(CompileError):
-            return self.cx.enter.expr(self.cx, e, None, Mode.READ)
+            return self.cx.enter.expr(self.cx, self.twin(e), None, Mode.READ)
         return None
 
     def kept(self, e: ast.expr) -> Type | None:
         with suppress(CompileError):
-            return item_value(self.cx, e, None)
+            return item_value(self.cx, self.twin(e), None)
         return None
 
 
@@ -89,6 +99,8 @@ def list_or_set(uses: Uses, n: ast.AST, place: Place) -> Type | None:
 
 def poured(uses: Uses, value: ast.expr, kind: type) -> Type | None:
     held = uses.read(value)
+    if held == JSONV and kind in OF_JSON:
+        return OF_JSON[kind]
     return held if isinstance(held, kind) and not isinstance(held, VarTupleT) else None
 
 
@@ -178,6 +190,56 @@ def report_early(cx: FnCtxt) -> None:
     for n in own_nodes(cx.current().node) if cx.unbound else ():
         if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call) and n.value in cx.unbound:
             learn_object(cx, n.targets[0], n.value)
+
+
+def ahead(cx: FnCtxt, place: Place, literal: ast.expr | None) -> Type | None:
+    if literal is not None and type(literal) not in PARTIALS:
+        return None
+    lost, cx.poisoned = cx.poisoned, set()
+    t = held(Uses(cx, place, apart=True), place, None if literal is None else PARTIALS[type(literal)][0])
+    cx.poisoned = lost
+    return t
+
+
+def field_named(cx: FnCtxt, e: ast.Attribute) -> tuple[str, str] | None:
+    if all(c.fields.get(e.attr) != PENDING for c in cx.classes.values()):
+        return None
+    with suppress(CompileError):
+        return pending_field(cx, cx.bindings.copied(e))
+    return None
+
+
+def field_place(cx: FnCtxt, field: tuple[str, str]) -> Place:
+    return lambda e: isinstance(e, ast.Attribute) and e.attr == field[1] and field_named(cx, e) == field
+
+
+def learn_field(cx: FnCtxt, e: ast.Attribute) -> None:
+    field = field_named(cx, e)
+    where = None if field is None else field_start(cx, *field)
+    if field is None or where is None or where in cx.passed_types:
+        return
+    t = ahead(cx, field_place(cx, field), cx.started.get(where))
+    if t is not None:
+        learn(cx, *field, t)
+
+
+def learn_module_table(cx: FnCtxt, e: ast.Name) -> None:
+    name = cx.bindings.key(e)
+    waiting = None if name in cx.tables else awaiting(cx, e, name)
+    t = None if waiting is None else ahead(cx, named_place(cx, name), waiting[1])
+    if t is not None:
+        cx.tables[name] = [t]
+
+
+def learn_outside(cx: FnCtxt) -> None:
+    init = cx.funcs.get(INIT)
+    fields = any(PENDING in c.fields.values() for c in cx.classes.values())
+    for n in own_nodes(cx.current().node) if fields or (init is not None and init.waiting) else ():
+        with suppress(CompileError):
+            if isinstance(n, ast.Attribute):
+                learn_field(cx, n)
+            elif isinstance(n, ast.Name):
+                learn_module_table(cx, n)
 
 
 def learn_object(cx: FnCtxt, target: ast.expr, made: ast.Call) -> None:

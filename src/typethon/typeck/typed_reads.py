@@ -18,7 +18,9 @@ from typethon.middle.program import KEY_LOCAL
 from typethon.middle.types import FLOAT, INT, JSONV, STR, DictT, ListT, OptT, Type, present, show
 from typethon.syntax.astutil import source_text, stands_for
 from typethon.syntax.rebinding import end, start, statement_at
+from typethon.syntax.scopes import Comprehension
 from typethon.syntax.typed_before import same_reads, typed_before, wanted_name
+from typethon.syntax.walk import own_nodes
 from typethon.typeck.item_evidence import item_type_shown, type_shown
 from typethon.typeck.state import FnCtxt
 
@@ -56,10 +58,26 @@ def changed_first(cx: FnCtxt, s: ast.AugAssign) -> Fix:
     return replace(fix, edits=(*fix.edits[:-1], changed))
 
 
+def looped_over(cx: FnCtxt, e: ast.expr) -> ast.expr | None:
+    if not isinstance(e, ast.Name):
+        return None
+    made = [n for n in own_nodes(cx.current().node) if isinstance(n, Comprehension)]
+    for source in [n.generators[0] for n in made]:
+        target = source.target
+        if isinstance(target, ast.Name) and cx.bindings.key(target) == cx.bindings.key(e):
+            return source.iter if cx.types.get(source.iter) == JSONV else None
+    return None
+
+
 def typed_first(cx: FnCtxt, e: ast.expr, wanted: Type | None = None) -> Fix:
     wanted = wanted or item_type_shown(cx, e)
+    items = None if wanted is None else looped_over(cx, e)
+    if wanted is not None and items is not None:
+        e, wanted = items, ListT(wanted)
     written = stands_for(e) if isinstance(e, ast.Name) and e.id.startswith(KEY_LOCAL) else e
     e = written if isinstance(written, ast.expr) else e
+    while wanted == STR and isinstance(e, ast.Subscript) and isinstance(e.slice, ast.Slice):
+        e = e.value
     read = source_text(e)
     word = "values" if isinstance(wanted, DictT | ListT) else WORDS.get(wanted or INT, "number")
     if wanted is None:

@@ -189,9 +189,12 @@ def spread_item(t: Type, p: Param) -> Type | None:
 
 
 def items_read(cx: FnCtxt, generic: Func, a: ast.expr, p: Param) -> ast.expr:
+    pattern = generic.patterns.get(p.name)
+    if pattern is not None and waits(cx, a, pattern):
+        return a
     if of_library(generic) and walked(cx, a, variable_place(cx, a)) is not None:
         return listed_argument(cx, a, cx.errors.shown.get(generic.name, generic.node.name))
-    kind = abstract_name(generic.patterns.get(p.name))
+    kind = abstract_name(pattern)
     if kind != "Iterable" and (kind != "Sequence" or generic.name not in cx.errors.shown):
         return a
     if kind == "Iterable" and (of_library(generic) or calls_builtin(a, "range") or dict_view(cx, a) is not None):

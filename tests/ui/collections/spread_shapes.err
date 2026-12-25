@@ -28,11 +28,4 @@ error[unsupported-syntax]: a tuple target takes one `*name`
 18 |     a, *b, *c = xs
    |        ^^
 
-error[invalid-assignment]: `*rest` takes the rest of a list, a `tuple[T, ...]` or a str, and a tuple[int, str, int] has a type for each of its items
-  --> spread_shapes.py:23:12
-   |
-23 |     first, *rest = t
-   |            ^^^^^
-   = help: give each item a name of its own, or hold the items in a list
-
-6 errors
+5 errors

@@ -1,0 +1,8 @@
+error[unresolved-attribute]: `upper` needs a str, got Any
+  --> any_items_in_comprehension.py:19:12
+   |
+19 |     print([n.upper() for n in data.get("names", [])])
+   |            ^^^^^^^
+   = help: read it as a typed variable, `names: list[str]`, which checks the value (unsafe fix)
+
+1 error

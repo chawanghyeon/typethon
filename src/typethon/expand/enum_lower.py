@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
-from typethon.middle.program import EnumTool
+from typethon.middle.program import ClassTools
 from typethon.syntax.astutil import placed, source_at
 from typethon.syntax.calls import called_name
 from typethon.syntax.declarations import is_class_in
@@ -60,13 +60,13 @@ def refusal(item: ast.FunctionDef, owner: str) -> CompileError:
     )
 
 
-def method_kind(item: ast.FunctionDef) -> str:
+def method_kind(item: ast.FunctionDef, what: str) -> str:
     kinds = [name for name in plain_names(item.decorator_list) if name in DECORATORS]
     if len(kinds) != len(item.decorator_list) or len(kinds) > 1:
         raise error_at(
             item.decorator_list[0],
             Code.INVALID_CLASS_DEFINITION,
-            "a method of an enum takes no decorator but `@property`, `@staticmethod` or `@classmethod`",
+            f"a method of {what} takes no decorator but `@property`, `@staticmethod` or `@classmethod`",
         )
     return kinds[0] if kinds else "method"
 
@@ -95,6 +95,7 @@ def lifted(owner: ast.ClassDef, item: ast.FunctionDef, kind: str) -> ast.Functio
         receiver.annotation = receiver.annotation or loaded(owner.name, receiver)
         Sunders(receiver.arg).visit(item)
     item.decorator_list = []
+    NameMap({"Self": owner.name}).visit(item)
     item.name = f"{owner.name}__{item.name}"
     return item
 
@@ -305,19 +306,23 @@ def lift_methods(node: ast.ClassDef, methods: list[ast.FunctionDef], taken: list
             raise refusal(item, node.name)
         names_taken(node, taken, item)
         taken.append(item.name)
-        kind, original = method_kind(item), item.name
-        made = lifted(node, item, kind)
-        errors.shown[made.name] = f"{node.name}.{original}"
-        lifts.functions.append(made)
-        if kind == "property":
-            lifts.properties[original] = made.name
-        else:
-            lifts.statics[original] = made.name
-        if kind == "method":
-            lifts.methods[original] = made.name
-        if original == "__str__":
-            lifts.text = made.name
+        lift(node, item, method_kind(item, "an enum"), lifts, errors)
     return lifts
+
+
+def lift(node: ast.ClassDef, item: ast.FunctionDef, kind: str, lifts: Lifts, errors: Diagnostics) -> None:
+    original = item.name
+    made = lifted(node, item, kind)
+    errors.shown[made.name] = f"{node.name}.{original}"
+    lifts.functions.append(made)
+    if kind == "property":
+        lifts.properties[original] = made.name
+    else:
+        lifts.statics[original] = made.name
+    if kind == "method":
+        lifts.methods[original] = made.name
+    if original == "__str__":
+        lifts.text = made.name
 
 
 def refuse_text(node: ast.ClassDef, lifts: Lifts) -> None:
@@ -345,8 +350,8 @@ def lower_enum(node: ast.ClassDef, errors: Diagnostics) -> Lowered | None:
     if inits or any(not plain_value(m.value) for m in kept):
         shown = data_enum(node, kept, names, inits, lifts)
     node.body = [*node.body[: is_docstring(node.body[0])], *kept]
-    tool = EnumTool(lifts.methods, lifts.properties, aliases, lifts.text, lifts.properties.get("value", ""), shown)
-    vars(node)["enum_tool"] = tool
+    tool = ClassTools(lifts.methods, lifts.properties, aliases, lifts.text, lifts.properties.get("value", ""), shown)
+    vars(node)["class_tools"] = tool
     return Lowered(Info(node.name, len(names), aliases, lifts.statics), lifts.functions)
 
 
@@ -371,19 +376,14 @@ def data_enum(
     return data.shown
 
 
-class Uses(Shadowing):
+class Statics(Shadowing):
     def __init__(self, infos: dict[str, Info]) -> None:
         super().__init__()
         self.infos = infos
-        self.needs: dict[str, set[str]] = {}
 
     def active(self, e: ast.expr) -> Info | None:
         name = self.visible(e, self.infos)
         return None if name is None else self.infos[name]
-
-    def need(self, info: Info, helper: str, node: ast.expr, args: list[ast.expr]) -> ast.Call:
-        self.needs.setdefault(info.name, set()).add(helper)
-        return written_call(f"{info.name}__{helper}", args, node)
 
     def read_from(self, node: ast.Attribute | ast.Subscript) -> Info | None:
         self.generic_visit(node)
@@ -398,6 +398,16 @@ class Uses(Shadowing):
         elif node.attr in info.statics:
             return loaded(info.statics[node.attr], node)
         return node
+
+
+class Uses(Statics):
+    def __init__(self, infos: dict[str, Info]) -> None:
+        super().__init__(infos)
+        self.needs: dict[str, set[str]] = {}
+
+    def need(self, info: Info, helper: str, node: ast.expr, args: list[ast.expr]) -> ast.Call:
+        self.needs.setdefault(info.name, set()).add(helper)
+        return written_call(f"{info.name}__{helper}", args, node)
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)

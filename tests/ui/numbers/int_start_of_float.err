@@ -1,0 +1,120 @@
+error[missing-annotation]: parameter `size` needs a type annotation
+ --> int_start_of_float.py:4:11
+  |
+4 | def human(size):
+  |           ^^^^
+  = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `xs` needs a type annotation
+  --> int_start_of_float.py:12:13
+   |
+12 | def average(xs):
+   |             ^^
+   = help: write the type its calls pass: `: list[float]` (safe fix)
+
+error[missing-annotation]: parameter `n` needs a type annotation
+  --> int_start_of_float.py:19:10
+   |
+19 | def half(n):
+   |          ^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: function `Acc.__init__` needs a return annotation
+  --> int_start_of_float.py:25:5
+   |
+25 |     def __init__(self):
+   |     ^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: field `self.total` needs a type annotation
+  --> int_start_of_float.py:26:9
+   |
+26 |         self.total = 0
+   |         ^^^^^^^^^^
+   = help: write the type it holds: `: int` (safe fix)
+
+error[missing-annotation]: field `self.n` needs a type annotation
+  --> int_start_of_float.py:27:9
+   |
+27 |         self.n = 0
+   |         ^^^^^^
+   = help: write the type it holds: `: int` (safe fix)
+
+error[missing-annotation]: parameter `v` needs a type annotation
+  --> int_start_of_float.py:29:19
+   |
+29 |     def add(self, v):
+   |                   ^
+   = help: write the type its calls pass: `: float` (safe fix)
+
+error[missing-annotation]: function `Acc.mean` needs a return annotation
+  --> int_start_of_float.py:33:5
+   |
+33 |     def mean(self):
+   |     ^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> float` (safe fix)
+
+error[missing-annotation]: parameter `n` needs a type annotation
+  --> int_start_of_float.py:37:13
+   |
+37 | def backoff(n, base=1.0, cap=30):
+   |             ^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `base` needs a type annotation
+  --> int_start_of_float.py:37:16
+   |
+37 | def backoff(n, base=1.0, cap=30):
+   |                ^^^^
+   = help: write the type its calls pass: `: float` (safe fix)
+
+error[missing-annotation]: parameter `cap` needs a type annotation
+  --> int_start_of_float.py:37:26
+   |
+37 | def backoff(n, base=1.0, cap=30):
+   |                          ^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `v` needs a type annotation
+  --> int_start_of_float.py:41:11
+   |
+41 | def clamp(v, lo=0, hi=1):
+   |           ^
+   = help: write the type its calls pass: `: float` (safe fix)
+
+error[missing-annotation]: parameter `lo` needs a type annotation
+  --> int_start_of_float.py:41:14
+   |
+41 | def clamp(v, lo=0, hi=1):
+   |              ^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `hi` needs a type annotation
+  --> int_start_of_float.py:41:20
+   |
+41 | def clamp(v, lo=0, hi=1):
+   |                    ^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> int_start_of_float.py:45:1
+   |
+45 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[invalid-assignment]: cannot assign float to `best` of type int
+  --> int_start_of_float.py:55:20
+   |
+55 |             best = v
+   |                    ^
+   = help: start it as a float: `0.0` (unsafe fix)
+
+error[invalid-assignment]: cannot assign float to `start` of type int
+  --> int_start_of_float.py:58:13
+   |
+58 |     start = start + 0.5
+   |             ^^^^^^^^^^^
+   = help: a variable keeps one type; name the new value `start_float` (safe fix)
+
+17 errors

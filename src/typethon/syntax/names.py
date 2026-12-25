@@ -79,3 +79,7 @@ def read_outside(nodes: Iterable[ast.AST], places: Container[ast.AST]) -> set[st
 
 def typed_names(nodes: Iterable[ast.AST]) -> set[str]:
     return {n.target.id for n in nodes if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name)}
+
+
+def is_dunder(name: str) -> bool:
+    return name.startswith("__") and name.endswith("__")

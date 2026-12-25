@@ -1,0 +1,57 @@
+error[missing-annotation]: function `Settings.__init__` needs a return annotation
+ --> parameter_kept_in_field.py:6:5
+  |
+6 |     def __init__(self, path=None, scale=1.0):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `path` needs a type annotation
+ --> parameter_kept_in_field.py:6:24
+  |
+6 |     def __init__(self, path=None, scale=1.0):
+  |                        ^^^^
+  = help: write the type its body reads it as: `: str | None` (unsafe fix)
+
+error[missing-annotation]: parameter `scale` needs a type annotation
+ --> parameter_kept_in_field.py:6:35
+  |
+6 |     def __init__(self, path=None, scale=1.0):
+  |                                   ^^^^^
+  = help: write the type its calls pass: `: float` (safe fix)
+
+error[missing-annotation]: parameter `n` needs a type annotation
+  --> parameter_kept_in_field.py:16:22
+   |
+16 |     def scaled(self, n):
+   |                      ^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: function `Tree.__init__` needs a return annotation
+  --> parameter_kept_in_field.py:21:5
+   |
+21 |     def __init__(self, weight):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `weight` needs a type annotation
+  --> parameter_kept_in_field.py:21:24
+   |
+21 |     def __init__(self, weight):
+   |                        ^^^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: parameter `times` needs a type annotation
+  --> parameter_kept_in_field.py:29:16
+   |
+29 | def last_error(times):
+   |                ^^^^^
+   = help: write the type its calls pass: `: int` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> parameter_kept_in_field.py:39:1
+   |
+39 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+8 errors

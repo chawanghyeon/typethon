@@ -34,7 +34,8 @@ from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import is_none
 from typethon.syntax.new_nodes import loaded
 from typethon.typeck.arguments import no_keywords, typed_arguments
-from typethon.typeck.enum_calls import enum_text
+from typethon.typeck.enum_calls import lifted_text
+from typethon.typeck.float_starts import all_floats
 from typethon.typeck.iteration import dict_view, listed_argument, listed_over, loopable
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import operator_call
@@ -114,13 +115,14 @@ def typed_builtin(cx: FnCtxt, e: ast.Call, name: str) -> Type:
         found = conversion(intrinsic, left, right)
         if found is None:
             text = f"`{name}` does not take {show(left)} and {show(right)}"
-            raise error_at(e, Code.INVALID_ARGUMENT_TYPE, text, typed_side(cx, e, left, right))
+            fix = all_floats(cx, e, name) if {left, right} == {INT, FLOAT} else typed_side(cx, e, left, right)
+            raise error_at(e, Code.INVALID_ARGUMENT_TYPE, text, fix)
         return found.result
     view = dict_view(cx, e.args[0]) if name == "len" and e.args else None
     e.args = e.args if view is None else [view[1].value]
     cx.pinned |= set(e.args) if name == "len" else set()
     t = byte_items(cx, e) if intrinsic is Intrinsic.BYTES else only_argument(cx, e, name)
-    spoken = enum_text(cx, e.args[0], t) if intrinsic is Intrinsic.STR else None
+    spoken = lifted_text(cx, e.args[0], t) if intrinsic is Intrinsic.STR else None
     if spoken is not None:
         e.args[0] = spoken
         return typed_builtin(cx, e, name)
@@ -187,7 +189,7 @@ def print_arguments(cx: FnCtxt, e: ast.Call) -> Type:
         arg = e.args[k] = args_shown(cx, text) or text
         cx.mixed.add(arg)
         t = cx.enter.expr(cx, arg, None, Mode.READ)
-        spoken = enum_text(cx, arg, t)
+        spoken = lifted_text(cx, arg, t)
         a = arg
         if spoken is not None:
             a = e.args[k] = spoken

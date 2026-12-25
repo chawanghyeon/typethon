@@ -15,7 +15,7 @@ from typethon.diagnostics.errors import (
     written_after,
 )
 from typethon.middle.contracts import DESCRIBE, around, missing_param, type_advice
-from typethon.middle.program import Enumeration, EnumTool
+from typethon.middle.program import ClassTools, Enumeration
 from typethon.middle.special import SPECIAL, UPDATING, Special
 from typethon.middle.types import GROUPS, Exceptions, show
 from typethon.syntax.annotation_parts import generic_name, generic_params, named_base, union_parts
@@ -131,6 +131,15 @@ def final_type(annotation: ast.expr) -> ast.expr | None:
     return annotation
 
 
+def class_tools(node: ast.ClassDef) -> ClassTools:
+    tools = vars(node).get("class_tools")
+    return tools if isinstance(tools, ClassTools) else ClassTools()
+
+
+def lifts_methods(node: ast.ClassDef) -> bool:
+    return class_tools(node) != ClassTools()
+
+
 def is_record(node: ast.ClassDef) -> bool:
     return based_on(node, "NamedTuple")
 
@@ -143,8 +152,7 @@ def validate_record(node: ast.ClassDef) -> ast.ClassDef:
             raise error_at(
                 item,
                 Code.UNSUPPORTED_SYNTAX,
-                "a NamedTuple holds only fields like `x: int`; methods are not supported yet",
-                help_only("use a `@dataclass` class for a value with methods"),
+                "a NamedTuple holds only fields like `x: int` and methods",
             )
         if item.value is not None:
             defaulted = item
@@ -265,7 +273,6 @@ def validate_enum(node: ast.ClassDef) -> Enumeration:
                 f"`{names[i]}` has the value of `{first}`, which CPython makes another name for `{first}`",
                 help_only("give each member its own value"),
             )
-    tool = vars(node).get("enum_tool")
     return Enumeration(
         node.name,
         tuple(names),
@@ -273,7 +280,7 @@ def validate_enum(node: ast.ClassDef) -> Enumeration:
         node,
         kind.mixin,
         kind.prints_value,
-        tool if isinstance(tool, EnumTool) else EnumTool(),
+        class_tools(node),
         written_doc(node),
     )
 

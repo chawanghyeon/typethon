@@ -2,8 +2,8 @@ import ast
 import keyword
 import re
 
-from typethon.syntax.astutil import tree_text
-from typethon.syntax.calls import method_call
+from typethon.syntax.astutil import source_text, tree_text
+from typethon.syntax.calls import empty_table, method_call
 from typethon.syntax.expressions import same_expression
 from typethon.syntax.names import untaken
 from typethon.syntax.rebinding import (
@@ -12,6 +12,7 @@ from typethon.syntax.rebinding import (
     end,
     function_path,
     mentions,
+    outside_texts,
     start,
     statement_at,
     taken_names,
@@ -25,7 +26,9 @@ Placed = tuple[int, int, str]
 def is_moved_freely(e: ast.expr) -> bool:
     call = method_call(e)
     if call is not None:
-        plain = all(isinstance(a, ast.Constant | ast.Name) for a in call[0].args) and not call[0].keywords
+        plain = (
+            all(isinstance(a, ast.Constant | ast.Name) or empty_table(a) for a in call[0].args) and not call[0].keywords
+        )
         return call[1].attr == "get" and plain and is_moved_freely(call[1].value)
     if isinstance(e, ast.Subscript):
         return isinstance(e.slice, ast.Constant | ast.Name | ast.UnaryOp) and is_moved_freely(e.value)
@@ -84,8 +87,14 @@ def typed_already(path: list[Step], written: str, e: ast.expr) -> str | None:
     return None
 
 
+def as_written(tree: ast.Module, e: ast.expr) -> ast.expr:
+    found = (n for n in outside_texts(tree) if type(n) is type(e) and isinstance(n, ast.expr) and start(n) == start(e))
+    return next((n for n in found if end(n) == end(e) and tree_text(n) == source_text(e)), e)
+
+
 def typed_before(source: str, e: ast.expr, written: str, word: str) -> tuple[str, list[Placed]] | None:
     tree = ast.parse(source)
+    e = as_written(tree, e)
     path = function_path(tree, start(e)) if is_moved_freely(e) and stands_at(source, e, e) else []
     if not path:
         return None

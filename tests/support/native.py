@@ -115,6 +115,7 @@ PROGRAM_ONLY = (
     "http_error_fields",
     "lookup_key_calls",
     "module_alias_asyncio",
+    "named_tuple_with_methods",
     "os_process_more",
     "program_without_main",
     "return_inferred",
