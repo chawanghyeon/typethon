@@ -3,7 +3,7 @@ import builtins
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from itertools import chain, count
+from itertools import chain, count, pairwise
 
 from typethon.syntax.astutil import source_text
 from typethon.syntax.declarations import defines
@@ -15,6 +15,7 @@ from typethon.syntax.walk import children, copied, walk
 
 TEXT_PART = re.compile(r"\{\{|'\w*'|\"\w*\"|\.?\w+|.", re.DOTALL)
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+SEQUENTIAL = (ast.Try, ast.TryStar, ast.For, ast.AsyncFor, ast.While)
 Position = tuple[int, int]
 CHANGING_METHODS = frozenset(
     "add append clear discard extend insert pop popitem remove reverse setdefault sort update".split()
@@ -155,11 +156,17 @@ def unused_name(tree: ast.Module, scope: ast.AST, name: str, word: str) -> str:
 
 def bound_before_use(stmts: list[ast.stmt], name: str) -> bool:
     for s in stmts:
-        if isinstance(s, ast.For | ast.AsyncFor) and mentions(s.target, name):
-            if any(mentions(part, name) for part in [s.iter, *s.orelse]):
-                return False
-        elif mentions(s, name):
-            return binds_first([s], name)
+        if binds_first([s], name):
+            return True
+        inner = list(blocks(s))
+        given = mentions(s.target, name) if isinstance(s, ast.For | ast.AsyncFor) else []
+        read = (
+            set(mentions(s, name)) - set(given) - {n for block in inner for part in block for n in mentions(part, name)}
+        )
+        if read or not all(bound_before_use(block, name) for block in ([] if given else inner)):
+            return False
+        if given and any(mentions(part, name) for part in getattr(s, "orelse", [])):
+            return False
     return True
 
 
@@ -191,6 +198,14 @@ def bound_at(step: Step, name: str) -> Bound | None:
     return Bound(named[0], tail) if len(targets) == len(named) == 1 else None
 
 
+def read_later(path: list[Step], left: list[ast.Name], name: str) -> bool:
+    for step, inner in pairwise(path):
+        beside = {n for part in inner.block for n in mentions(part, name)}
+        if isinstance(step.stmt, SEQUENTIAL) and any(n in mentions(step.stmt, name) and n not in beside for n in left):
+            return True
+    return not all(bound_before_use(step.block[step.index + 1 :], name) for step in path[:-1])
+
+
 def moved_names(path: list[Step], name: str) -> list[ast.AST] | None:
     last, function = path[-1], path[0].parent
     bound = bound_at(last, name)
@@ -200,7 +215,7 @@ def moved_names(path: list[Step], name: str) -> list[ast.AST] | None:
     after = [n for n in mentions(function, name) if start(n) > end(bound.target)]
     kept = {n for s in [last.stmt, *bound.later] for n in mentions(s, name)}
     left = [n for n in after if n not in moved and n not in kept]
-    if left or any(carried_around(step.parent, moved, name) for step in path):
+    if (left and read_later(path, left, name)) or any(carried_around(step.parent, moved, name) for step in path):
         return None
     return [bound.target, *written_in(bound.scope, name)]
 

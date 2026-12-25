@@ -1,0 +1,25 @@
+from typethon import inout
+from typing import Self
+class Api:
+    def __init__(self, name: str | None = None) -> None:
+        self._name: str | None = name
+        self._pw: str | None = name
+        self.n: int = 0
+
+    def login(self: inout[Self], name: str, pw: str) -> None:
+        self.n += len(name) + len(pw)
+
+    def again(self: inout[Self]) -> None:
+        assert self._name is not None
+        assert self._pw is not None
+        self.login(self._name, self._pw)
+
+
+def main() -> None:
+    a = Api("x")
+    a.again()
+    print(a.n)
+
+
+if __name__ == "__main__":
+    main()

@@ -429,13 +429,14 @@ def found_among(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
     if isinstance(left, OptT) and contains(right, left.inner):
         return tested_first(cx, e, negate)
     if not contains(right, left):
+        of_left = isinstance(left, OptT) and not isinstance(e.left, ast.Constant)
         raise error_at(
             e,
             Code.UNSUPPORTED_OPERATOR,
             "`in` takes a dict key, a substring, an int, str or bool in a list or tuple, "
             "or an int among floats or a float among ints; "
             f"got {show(left)} in {show(right)}",
-            held_help(cx, e.comparators[0], right),
+            held_help(cx, *((e.left, left) if of_left else (e.comparators[0], right))),
         )
     return BOOL
 

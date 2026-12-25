@@ -9,6 +9,7 @@ from typethon.middle.special import BINARY, UPDATING
 from typethon.middle.typed_keys import DEL, PUT, TypedDecl
 from typethon.middle.types import (
     NONE,
+    TEXTS,
     ClassT,
     DictT,
     DynT,
@@ -22,6 +23,7 @@ from typethon.middle.types import (
     VarTupleT,
     immutable,
     is_copy,
+    lendable_type,
     of_any_length,
     parted,
     parts_of,
@@ -259,9 +261,14 @@ def is_part(cx: FnCtxt, e: ast.expr, first: ast.expr) -> bool:
     return not impure(e.value) and is_variable_place(cx, e.value) and parted(place_type(cx, e.value))
 
 
+def only_read(cx: FnCtxt, value: ast.expr) -> bool:
+    var = variable(cx, value)[1] if isinstance(value, ast.Name) else None
+    return var is not None and var.kind is Kind.READ and lendable_type(var.type)
+
+
 def lent_parts(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> ast.Tuple | None:
     value = s.value
-    if not is_place(value) or impure(value) or not lendable_part(cx, value):
+    if not is_place(value) or impure(value) or not (lendable_part(cx, value) or only_read(cx, value)):
         return None
     t = place_type(cx, value)
     if not isinstance(t, TupleT) or len(parts_of(t)) != len(target.elts):
@@ -306,11 +313,19 @@ def unpack(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
         cx.base_calls.add(s.value)
     cx.unpackable.add(s.value)
     t = unpacked_value(cx, s, target, None if s in cx.unpacked else expected)
+    if t in TEXTS:
+        s.value = listed_over(cx, s.value, t, "list")
+        return unpack(cx, s, target)
     if of_any_length(t) and immutable(t.elem):
         expr(cx, s.value, t, Mode.READ)
     elems = (t.elem,) * len(target.elts) if of_any_length(t) else unpacked_fields(cx, s, t)
     if len(elems) != len(target.elts):
         raise wrong_count(s, t, len(target.elts))
+    bind_parts(cx, target, elems)
+    cx.destructures[s] = Destructure.ITEMS if of_any_length(t) else Destructure.UNPACK
+
+
+def bind_parts(cx: FnCtxt, target: ast.Tuple, elems: tuple[Type, ...]) -> None:
     for part, elem in zip(target.elts, elems, strict=True):
         if isinstance(part, ast.Name) and starts_as_none(cx, part):
             note_given(cx, part, elem)
@@ -323,7 +338,6 @@ def unpack(cx: FnCtxt, s: ast.Assign, target: ast.Tuple) -> None:
         if var is not None:
             unpack_over(cx, part, var, elem)
         bind_local(cx, part, var, elem)
-    cx.destructures[s] = Destructure.ITEMS if of_any_length(t) else Destructure.UNPACK
 
 
 def unpack_over(cx: FnCtxt, part: ast.Name, var: Var, elem: Type) -> None:

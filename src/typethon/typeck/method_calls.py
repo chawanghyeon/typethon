@@ -10,6 +10,7 @@ from typethon.syntax.expressions import is_place
 from typethon.syntax.new_nodes import part_of
 from typethon.typeck.dispatch import virtual_call
 from typethon.typeck.lineage import method_named
+from typethon.typeck.narrowing import forget, narrow
 from typethon.typeck.places import is_variable_place, variable_place
 from typethon.typeck.state import FnCtxt
 
@@ -65,9 +66,13 @@ def user_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, callee: Func, recv: T
         virtual_call(cx, e, f, callee, recv)
     if isinstance(f.value, ast.Call):
         cx.temporaries.add(f.value)
+    known = dict(cx.narrowed)
     receive(cx, f.value, recv, receiver.mode)
+    ended = {key: t for key, t in known.items() if key not in cx.narrowed}
+    narrow(cx, ended)
     shown = cx.libraries.named_method(written_method(e, f))
     ret = cx.enter.invoke(cx, e, callee, params, shown)
+    forget(cx, ended)
     if isinstance(recv, DynT):
         cx.calls[e] = FnDef(callee.name, virtual=True)
     return ret

@@ -1,0 +1,8 @@
+error[invalid-assignment]: cannot assign list[dict[str, Any]] to `result` of type dict[str, Any]
+  --> any_written_as_json.py:18:22
+   |
+18 |             result = rows(2)
+   |                      ^^^^^^^
+   = help: annotate `result: Any`, as its values are only written as JSON (unsafe fix)
+
+1 error

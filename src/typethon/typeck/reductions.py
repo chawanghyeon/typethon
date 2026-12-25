@@ -72,6 +72,9 @@ def reduce_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
         return copied_items(ListT(given.elem), e, "`sorted`") if still_held(cx, source) else ListT(given.elem)
     listed = not isinstance(e.args[0], ast.GeneratorExp)
     item = listed_item(given, listed)
+    if name == "sum" and item == BOOL:
+        looped_argument(cx, e, given, mode)
+        return reduce_call(cx, e, name)
     if name == "sum":
         return sum_start(cx, e, item)
     reduced_item(e, name, item)

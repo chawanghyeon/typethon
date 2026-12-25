@@ -6,18 +6,19 @@ from dataclasses import dataclass, field
 from typethon.resolve.project_rename import unused
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import calls_within
-from typethon.syntax.expressions import dotted_name
+from typethon.syntax.expressions import dotted_name, string_literal
 from typethon.syntax.import_forms import defined_names
 from typethon.syntax.imports import Imported, imported_by, imports_in
 from typethon.syntax.names import is_store
 from typethon.syntax.scopes import names_held_in, names_inside
-from typethon.syntax.statements import after_imports, assigned_value
+from typethon.syntax.statements import after_imports, assigned_target, assigned_value
 from typethon.syntax.walk import Transformer, children, walk
 
 Import = ast.Import | ast.ImportFrom
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 PURE_CALLS = {
     *("bool", "bytes", "dict", "float", "frozenset", "int", "len", "list", "range", "set", "sorted", "str", "tuple"),
+    *("enumerate", "map", "max", "min", "sum", "zip"),
     *("NewType", "TypeVar", "field"),
 }
 
@@ -149,6 +150,12 @@ class Raiser:
 def raise_imports(tree: ast.Module, given: Raising) -> Raised:
     nested = any(isinstance(n, Import) for f in walk(tree) if isinstance(f, FUNCTIONS) for n in walk(f))
     return Raiser(tree, given).run() if nested else Raised()
+
+
+def text_calls(body: list[ast.stmt]) -> set[str]:
+    given = [(assigned_target(s), s.value) for s in body if isinstance(s, ast.Assign)]
+    names = [t.id for t, value in given if isinstance(t, ast.Name) and string_literal(value) is not None]
+    return {f"{name}.{method}" for name in names for method in dir(str)}
 
 
 def is_quiet(node: ast.stmt, pure: Container[str], imports: Callable[[Import], bool]) -> bool:

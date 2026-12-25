@@ -418,7 +418,7 @@ if __name__ == "__main__":
 - An iterator stays in the variable or the loop that its call made. It is not stored, returned or passed
   (`pinned-iterator`).
 - `keys()`, `values()`, `items()`, `zip`, `enumerate`, `map` and `filter` are written where they are read: in a loop, a
-  comprehension, `yield from`, or `list`, `sorted`, `sum` and their kin.
+  comprehension, `yield from`, or `list`, `sorted`, `sum` and their kin. `for i, (k, v) in enumerate(d.items())` is one loop.
 - A generator annotated `Generator[T, None, R]` ends with `return value`. `x = yield from g()`, `return (yield from g())` and
   `stop.value` of `except StopIteration as stop` read it. `x = yield from it` of a variable and `stop.value` give
   `R | None`, as an iterator that has already ended gives None. `send`, `throw` and `x = yield v` are refused, and `del it`
@@ -514,7 +514,8 @@ if __name__ == "__main__":
   `d["a"]["b"] = 1`, is `shared-reference`, or a `TypeError` when it is changed through the copy.
 - A `dict[str, str]` or `list[int]` goes where a `dict[str, Any]` or `list[Any]` is read or kept, as a copy. Where the
   function changes its argument, the fix declares the variable `dict[str, Any]` from the start.
-- An object put into an `Any` is held as its JSON. It can be returned or written, and not read.
+- An object put into an `Any` is held as its JSON. It can be returned or written, and not read. A `Path`, `Decimal`, `UUID` or
+  other value that JSON lacks does not go into one: write `str(p)`.
 - `object` is not a type here. Write the union, the class or the type variable the value has.
 
 ## 5. A rejection comes with its edit
@@ -673,7 +674,7 @@ if __name__ == "__main__":
   with `__format__`; a `Decimal` takes a spec that is written out. An f-string takes `!s` and `!r`, and no `!a`.
 - `str.maketrans` gives a `dict` from the numbers of characters, and `translate` takes one whose values are `int`, `str`
   or `None`. `hash` of a text is refused.
-- A `sum` of `float`s or `Decimal`s needs a start: `sum(xs, 0.0)`.
+- A `sum` of `float`s or `Decimal`s needs a start: `sum(xs, 0.0)`. One of tests counts them: `sum(x > 3 for x in xs)`.
 - `x in xs` of `float`s is refused.
 - `open` takes the modes `r`, `w`, `a` and `x`, with `b` for bytes and `+` to read and write one file, written out. Text is
   UTF-8 unless `encoding=` names utf-8-sig, utf-16, utf-16-le, utf-16-be, cp1252, latin-1 or ascii. `newline=` is `None`,

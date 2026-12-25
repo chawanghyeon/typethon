@@ -1,0 +1,22 @@
+error[invalid-assignment]: an `Any` holds a JSON value, and a `Path` is not one
+ --> path_in_any.py:6:31
+  |
+6 |     d: dict[str, Any] = {"p": Path("a")}
+  |                               ^^^^^^^^^
+  = help: write `str(Path('a'))` (unsafe fix)
+
+error[invalid-assignment]: an `Any` holds a JSON value, and a `Path` is not one
+ --> path_in_any.py:8:14
+  |
+8 |     x: Any = Path("b")
+  |              ^^^^^^^^^
+  = help: write `str(Path('b'))` (unsafe fix)
+
+error[invalid-assignment]: an `Any` holds a JSON value, and a `Path` is not one
+  --> path_in_any.py:10:14
+   |
+10 |     d["q"] = Path("c")
+   |              ^^^^^^^^^
+   = help: write `str(Path('c'))` (unsafe fix)
+
+3 errors

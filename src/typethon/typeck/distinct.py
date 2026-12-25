@@ -4,7 +4,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
 from typethon.middle.library import QUALIFIER, Distinct
 from typethon.middle.program import Func
-from typethon.middle.types import EitherT, NewT, Type, components, members_of, present, show
+from typethon.middle.types import JSONV, EitherT, NewT, Type, components, members_of, present, show
 from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import sole_argument
 from typethon.syntax.expressions import display_items, is_not, leaves, named, same_expression
@@ -42,8 +42,23 @@ def read_as_base(cx: FnCtxt, args: list[ast.expr]) -> None:
         read_as_base(cx, display_items(leaf) or [])
 
 
+def outside_any(cx: FnCtxt, e: ast.expr, t: Type) -> CompileError | None:
+    kind = distinct_of(cx, t)
+    if kind is None:
+        held = [outside_any(cx, e, part) for part in components(t)]
+        return next((error for error in held if error is not None), None)
+    text = f"str({source_text(e)})"
+    whole = present(cx.types[e]) is t
+    fix = Fix(f"write `{text}`", Applicability.UNSAFE, (replaced(e, text),)) if whole else help_only("give its text")
+    message = f"an `Any` holds a JSON value, and a `{kind.name}` is not one"
+    return error_at(e, Code.INVALID_ASSIGNMENT, message, fix)
+
+
 def kept_apart(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None) -> None:
     slot = present(expected)
+    refused = outside_any(cx, e, t) if slot == JSONV and vars(e).get("lineno", 0) > 0 else None
+    if refused is not None:
+        raise refused
     want = next((m for m in ([] if slot is None else members_of(slot)) if m == t), None)
     if want is None or vars(e).get("lineno", 0) < 1 or e in cx.as_base:
         return

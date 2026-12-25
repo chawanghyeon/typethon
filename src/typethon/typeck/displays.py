@@ -367,6 +367,9 @@ def stmt_Collect(cx: FnCtxt, s: Collect) -> None:
         return
     if s.mode in FOLDED:
         t = cx.enter.expr(cx, s.value, None, Mode.READ)
+        if s.mode is Gather.SUM and t == BOOL:
+            s.value = called("int", [s.value], s.value)
+            t = cx.enter.expr(cx, s.value, None, Mode.READ)
         reduced_item(s.value, s.mode.value, t)
         cx.collected[s.target] = t
         return

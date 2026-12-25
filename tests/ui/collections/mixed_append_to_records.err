@@ -1,0 +1,8 @@
+error[mismatched-types]: dict values must share one type, got str and bool
+  --> mixed_append_to_records.py:11:66
+   |
+11 |         out.append({"text": rot(text), "via": "ROT13", "strict": True})
+   |                                                                  ^^^^
+   = help: annotate `out: list[dict[str, Any]]`, whose values may be of any JSON type (unsafe fix)
+
+1 error

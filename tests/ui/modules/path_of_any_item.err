@@ -1,0 +1,29 @@
+error[missing-annotation]: parameter `path` needs a type annotation
+ --> path_of_any_item.py:7:10
+  |
+7 | def save(path, data, mode=None) -> None:
+  |          ^^^^
+  = help: write the type its calls pass: `: Path` (safe fix)
+
+error[missing-annotation]: parameter `data` needs a type annotation
+ --> path_of_any_item.py:7:16
+  |
+7 | def save(path, data, mode=None) -> None:
+  |                ^^^^
+  = help: write the type its calls pass: `: dict[str, int]` (safe fix)
+
+error[missing-annotation]: parameter `mode` needs a type annotation
+ --> path_of_any_item.py:7:22
+  |
+7 | def save(path, data, mode=None) -> None:
+  |                      ^^^^
+  = help: write the type its calls pass: `: int | None` (safe fix)
+
+error[missing-annotation]: parameter `paths` needs a type annotation
+  --> path_of_any_item.py:13:12
+   |
+13 | def remove(paths) -> int:
+   |            ^^^^^
+   = help: write the type its calls pass: `: Any` (safe fix)
+
+4 errors

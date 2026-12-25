@@ -38,9 +38,14 @@ def shape(e: ast.expr) -> str | None:
     return f"dict[str, {RECORD}]" if len(e.values) > 1 and all(map(is_record, e.values)) else RECORD
 
 
+def holds_json(cx: FnCtxt, value: ast.expr) -> bool:
+    called = {n.func for n in walk(value) if isinstance(n, ast.Call)}
+    return all(n in called or is_json(cx, n) for n in walk(value))
+
+
 def record_type(cx: FnCtxt, e: ast.expr) -> Type | None:
     written = shape(e)
-    if written is None or not all(is_json(cx, n) for n in walk(e)):
+    if written is None or not holds_json(cx, e):
         return None
     record = DictT(STR, JSONV)
     return record if written == RECORD else DictT(STR, record) if isinstance(e, ast.Dict) else ListT(record)
@@ -71,12 +76,12 @@ def as_any(cx: FnCtxt, e: ast.expr) -> Fix | None:
     written = shape(value)
     if written is None:
         return None
-    if not all(is_json(cx, n) for n in walk(value)):
+    if not holds_json(cx, value):
         return help_only("write a `@dataclass` class with a field for each key, as the values have different types")
     scope = next(step.parent for step in reversed(path) if isinstance(step.parent, FUNCTIONS))
     filled = appended(held)
     if filled is not None:
-        held, written = made_empty(filled, scope), f"list[{written}]"
+        held, written = made_as_list(filled, scope), f"list[{written}]"
     target = held.targets[0] if isinstance(held, ast.Assign) else None
     edit = annotated(held, scope, written) if isinstance(held, ast.Assign) else given_back(held, scope, written)
     if edit is None:
@@ -88,7 +93,7 @@ def as_any(cx: FnCtxt, e: ast.expr) -> Fix | None:
 
 
 def stored_as_any(cx: FnCtxt, shown: ast.expr, value: ast.expr) -> Fix | None:
-    return as_any(cx, shown) if all(is_json(cx, n) for n in walk(value)) else None
+    return as_any(cx, shown) if holds_json(cx, value) else None
 
 
 def appended(held: ast.stmt) -> ast.Name | None:
@@ -104,10 +109,10 @@ def kept_value(held: ast.stmt | None) -> ast.expr | None:
     return held.value if isinstance(held, ast.Assign | ast.Return) else None
 
 
-def made_empty(name: ast.Name, scope: ast.AST) -> ast.stmt | None:
+def made_as_list(name: ast.Name, scope: ast.AST) -> ast.stmt | None:
     made = [n for n in own_nodes(scope) if isinstance(n, ast.Assign) and named(n.targets[0], (name.id,))]
-    empty = made and isinstance(made[0].value, ast.List) and not made[0].value.elts
-    return made[0] if empty and len(made) == 1 else None
+    held = made and isinstance(made[0].value, ast.List) and all(map(is_record, made[0].value.elts))
+    return made[0] if held and len(made) == 1 else None
 
 
 def annotated(held: ast.Assign, scope: ast.AST, written: str) -> Edit | None:

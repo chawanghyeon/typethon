@@ -30,7 +30,7 @@ from typethon.resolve.decided import CHECKING, decide, is_given, is_type_checkin
 from typethon.resolve.entry import MAIN, runs_more, with_entry
 from typethon.resolve.file_names import write_file_names
 from typethon.resolve.nested_definitions import raise_classes
-from typethon.resolve.nested_imports import PURE_CALLS, Raising, is_quiet, raise_imports
+from typethon.resolve.nested_imports import PURE_CALLS, Raising, is_quiet, raise_imports, text_calls
 from typethon.resolve.package_files import Folders, write_package_files
 from typethon.resolve.package_versions import METADATA, Facts, write_versions
 from typethon.resolve.project_rename import Binding, Names, Renamer, Unit, own_name, replaced_builtins, unused
@@ -288,7 +288,7 @@ class Loader:
             tree = parse(read(path))
         except (CompileError, OSError, UnicodeDecodeError):
             return False
-        pure = PURE_CALLS | self.libraries.pure
+        pure = PURE_CALLS | self.libraries.pure | text_calls(tree.body)
         return all(is_main_guard(s) or is_quiet(s, pure, calm) for s in tree.body)
 
     def reaches_project(self, node: ast.stmt) -> bool:

@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Iterable
 from typing import NoReturn
 
 from typethon.diagnostics.errors import CompileError, span_of
@@ -206,10 +207,14 @@ def narrow(cx: FnCtxt, names: Narrowed) -> None:
     cx.narrowed.update(names)
 
 
+def forget(cx: FnCtxt, names: Iterable[str]) -> None:
+    for key in names:
+        cx.narrowed.pop(key, None)
+
+
 def kill_paths(cx: FnCtxt, changed: set[str | None], lent: set[str | None]) -> None:
     keys = {k for k in cx.narrowed if within(k, changed, False) or within(k, lent, True)}
-    for key in keys:
-        del cx.narrowed[key]
+    forget(cx, keys)
     cx.unended = {at: name for at, name in cx.unended.items() if not within(at[1], changed, False)}
     if cx.killed:
         cx.killed[-1] |= keys

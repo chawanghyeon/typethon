@@ -1,8 +1,13 @@
 import ast
+from dataclasses import replace
 
+from typethon.diagnostics.errors import Applicability, Fix, span_of, written_after
 from typethon.middle.program import Func, Param
-from typethon.middle.types import JSON_VALUE, JSONV, STR, DictT, Type, present
+from typethon.middle.types import JSON_VALUE, JSONV, STR, DictT, Type, json_native, present
+from typethon.syntax.astutil import source_text
+from typethon.syntax.expressions import named as named_target
 from typethon.syntax.expressions import string_literal
+from typethon.syntax.rebinding import start, statement_at
 from typethon.syntax.scopes import bound_names
 from typethon.syntax.statements import assigned_target
 from typethon.syntax.walk import walk
@@ -106,3 +111,22 @@ def type_from_json(cx: FnCtxt, func: Func, p: Param) -> Type | None:
     held = JsonUses(cx, func).of(p) if JSON_VALUE in cx.classes else None
     passed = literals_passed(cx, func, p) if held == JSONV else set()
     return next(iter(passed)) if len(passed) == 1 and None not in passed else held
+
+
+def declared_any(cx: FnCtxt, target: ast.Name, *held: Type) -> Fix | None:
+    if JSON_VALUE not in cx.classes or not all(map(json_native, held)):
+        return None
+    uses = JsonUses(cx, cx.current())
+    named = uses.evidence.uses(cx.bindings.key(target))
+    read = [n for n in named if isinstance(n.ctx, ast.Load)]
+    source = cx.errors.text_at(target)
+    first = min((n for n in named if n not in read), key=start, default=target)
+    given = statement_at(source, start(first))
+    if not read or not all(map(uses.written, read)) or not isinstance(given, ast.Assign) or len(given.targets) > 1:
+        return None
+    if not named_target(given.targets[0], (source_text(target),)):
+        return None
+    edit = written_after(given.targets[0], ": Any")
+    place = replace(edit, span=replace(edit.span, file=span_of(target).file))
+    message = f"annotate `{source_text(target)}: Any`, as its values are only written as JSON"
+    return Fix(message, Applicability.UNSAFE, (place,), needs=(("typing", "Any"),))

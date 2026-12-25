@@ -24,6 +24,7 @@ from typethon.syntax.method_names import method_calls_written, part_written
 from typethon.syntax.rebinding import changed_or_kept, filled_when_none, rebound, restarted
 from typethon.syntax.scope_renames import definition_renamed, reached_by_name, renamed_everywhere
 from typethon.typeck.annotations import mismatch
+from typethon.typeck.json_evidence import declared_any
 from typethon.typeck.lineage import library_type
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.tables import annotated_as
@@ -153,7 +154,8 @@ def rebinding(cx: FnCtxt, target: ast.Name, given: ast.expr | None, t: Type, dec
     error = mismatch(value, t, target.id, declared)
     if error.diagnostics[0].fix is not None and given is not None and not isinstance(t, OpaqueT | NewT):
         return error
-    return error_at(value, Code.INVALID_ASSIGNMENT, error.diagnostics[0].message, named_by_type(cx, target, t))
+    fix = named_by_type(cx, target, t, declared_any(cx, target, t, declared) or OTHER_NAME)
+    return error_at(value, Code.INVALID_ASSIGNMENT, error.diagnostics[0].message, fix)
 
 
 def misdeclared(cx: FnCtxt, target: ast.Name, value: ast.expr, t: Type, declared: Type) -> CompileError:

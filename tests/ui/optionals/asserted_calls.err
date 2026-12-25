@@ -1,0 +1,28 @@
+error[optional-value]: this value is re.Match | None
+ --> asserted_calls.py:5:12
+  |
+5 |     return re.search("a(b+)", text).group(1)
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[optional-value]: this value is re.Match | None
+  --> asserted_calls.py:10:18
+   |
+10 |         self.v = re.search(
+   |                  ^^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[unsupported-operator]: `in` takes a dict key, a substring, an int, str or bool in a list or tuple, or an int among floats or a float among ints; got str | None in str | None
+  --> asserted_calls.py:22:12
+   |
+22 |     return ch in "uU"
+   |            ^^^^^^^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[invalid-return-type]: `first` must return str, got str | None
+  --> asserted_calls.py:27:5
+   |
+27 |     return ch
+   |     ^^^^^^^^^
+
+4 errors

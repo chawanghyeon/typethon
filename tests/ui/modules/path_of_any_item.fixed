@@ -1,0 +1,29 @@
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+
+def save(path: Path, data: dict[str, int], mode: int | None = None) -> None:
+    path.write_text(json.dumps(data))
+    if mode is not None:
+        os.chmod(path, mode)
+
+
+def remove(paths: Any) -> int:
+    n = 0
+    for p in paths:
+        p_path = Path(p)
+        if p_path.is_dir():
+            n += 1
+    return n
+
+
+def main() -> None:
+    save(Path("/tmp/typethon_a2.json"), {"a": 1}, 0o600)
+    d: Any = json.loads('{"p": ["/tmp"]}')
+    print(remove(d["p"]))
+
+
+if __name__ == "__main__":
+    main()
