@@ -1,6 +1,7 @@
 import ast
 from keyword import iskeyword
 
+from typethon.middle.types import JSON_CONTAINERS, JSON_VALUE
 from typethon.syntax.astutil import placed, tree_text
 from typethon.syntax.calls import calls_builtin
 from typethon.syntax.declarations import definition_names
@@ -55,6 +56,7 @@ class OneSpelling(Transformer):
     def __init__(self, tree: ast.Module) -> None:
         self.single = not any(isinstance(n, ast.ClassDef) and len(n.bases) > 1 for n in tree.body)
         self.taken = definition_names(tree.body)
+        self.described = {*self.taken, *(JSON_CONTAINERS if JSON_VALUE in self.taken else ())}
         self.other_names = without_names(OTHER_NAMES, self.taken)
         self.owner: ast.ClassDef | None = None
         self.receiver: str | None = None
@@ -72,9 +74,9 @@ class OneSpelling(Transformer):
         self.generic_visit(node)
         self.receiver = around
         if node.name not in EXITS:
-            node.returns = loosened(node, node.returns, self.taken)
+            node.returns = loosened(node, node.returns, self.described)
             for arg in own_parameters(node.args):
-                arg.annotation = loosened(arg, arg.annotation, self.taken)
+                arg.annotation = loosened(arg, arg.annotation, self.described)
         return node
 
     def visit_List(self, node: ast.List) -> ast.expr:

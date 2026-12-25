@@ -1,4 +1,7 @@
 import json
+import shutil
+import subprocess
+import sys
 import sysconfig
 from pathlib import Path
 
@@ -213,3 +216,31 @@ def test_c_code_the_c_compiler_rejects_is_an_internal_compiler_error(
     err = capsys.readouterr().err
     assert err.startswith(f"typethon: internal compiler error: the C compiler rejected {tmp_path / 'prog.c'}:\n")
     assert "missing" in err
+
+
+WIDE_USAGE = """import argparse
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("search_keyword")
+    parser.add_argument("--number", type=int, default=20)
+    parser.add_argument("--first", metavar="PATH")
+    parser.add_argument("--second", metavar="PATH")
+    print(parser.parse_args().search_keyword)
+"""
+
+
+def test_usage_wraps_for_the_name_of_the_executable(tmp_path: Path) -> None:
+    source, built = tmp_path / "source.py", tmp_path / "built"
+    source.write_text(WIDE_USAGE + GUARD)
+    driver.build(WIDE_USAGE + GUARD, built)
+    for name in ["p", "main.py", "a_long_name_of_a_program", "n" * 55]:
+        texts: list[str] = []
+        for start, kept in (([], built), ([sys.executable], source)):
+            named = tmp_path / f"of_{kept.stem}" / name
+            named.parent.mkdir(exist_ok=True)
+            shutil.copy(kept, named)
+            shown = subprocess.check_output([*start, str(named), "--help"], text=True, env={"COLUMNS": "80"})
+            texts.append(shown)
+        assert texts[0] == texts[1] != ""

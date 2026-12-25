@@ -9,7 +9,7 @@ from typethon.diagnostics.errors import Diagnostics, error_at, written_after
 from typethon.libraries.argparse.collect import CONSUMERS, Collected, Collector, Node
 from typethon.libraries.argparse.commands import Commands, Tested, words_in
 from typethon.libraries.argparse.flow import DROPPED, PARSES, Flow, own_place
-from typethon.libraries.argparse.source import Dest, Generated, Known, generate
+from typethon.libraries.argparse.source import Dest, Generated, Known, generate, given_name
 from typethon.libraries.argparse.subclasses import calls_base, class_read
 from typethon.libraries.argparse.values import FORMATTERS, Function, fail
 from typethon.middle.contracts import type_fix
@@ -376,13 +376,16 @@ class Consumers(Transformer):
         found = self.known(node.value, node.attr)
         root = None if found is not None else self.flow.root(node.value, self.scope)
         if root not in (None, DROPPED):
-            self.of_one_command(node, node.attr, self.generated.dests[root].get(node.attr))
+            dest = self.generated.dests[root].get(node.attr)
+            self.of_one_command(node, node.attr, dest)
+            if dest is not None and dest.of_command is not None:
+                found = Known(dest.name, dest.of_command, True)
         self.generic_visit(node)
         if found is None:
             return node
         node.attr = found.field
         given = found.given and isinstance(node.ctx, ast.Load)
-        return called(f"_argp_given_{found.ann}", [node], node) if given else node
+        return called(given_name(found.ann), [node], node) if given else node
 
     def known(self, owner: ast.expr, name: str) -> Known | None:
         if not isinstance(owner, ast.Name):

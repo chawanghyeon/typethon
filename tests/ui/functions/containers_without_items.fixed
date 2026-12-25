@@ -21,7 +21,7 @@ def found(n: int) -> dict[str, Any] | None:
     return {"n": n, "ok": True}
 
 
-def names(xs: list[str]) -> list[str]:
+def names(xs: list[str]) -> list:
     return [x.upper() for x in xs]
 
 

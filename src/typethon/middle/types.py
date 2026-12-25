@@ -315,6 +315,7 @@ JSON_TWIN = PythonTwin(
     literal="{{.f_tree = tt_py_json_constant({text})}}",
 )
 JSONV = ClassT(JSON_VALUE, ClassRules(twin=JSON_TWIN))
+JSON_CONTAINERS: dict[str, Type] = {"dict": DictT(STR, JSONV), "list": ListT(JSONV)}
 FALSE = LitT("bool", (False,))
 SCALARS = (INT, FLOAT, BOOL, STR)
 TEXTS = (STR, BYTES)

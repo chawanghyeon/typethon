@@ -24,9 +24,9 @@ from typethon.diagnostics.errors import (
 from typethon.middle.program import Class, Func, Param, shown_name
 from typethon.middle.special import CHANGING, SPECIAL, family
 from typethon.middle.types import (
+    JSON_CONTAINERS,
     JSONV,
     NONE,
-    STR,
     BoxFnT,
     ClosureT,
     CoroT,
@@ -124,7 +124,7 @@ def fitted(written: ast.expr, t: Type) -> Type | None:
     written = unquoted(written)
     name, parts = container_of(written), subscripts(written) if isinstance(written, ast.Subscript) else []
     if t == JSONV and not parts:
-        return {"dict": DictT(STR, JSONV), "list": ListT(JSONV)}.get(name or "", t)
+        return JSON_CONTAINERS.get(name or "", t)
     if name in CONTAINERS and class_name(t) != ("function" if name == "Callable" else name):
         return None
     return fitted_parts(name, parts, t)

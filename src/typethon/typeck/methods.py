@@ -38,7 +38,7 @@ from typethon.syntax.calls import is_method
 from typethon.syntax.expressions import named
 from typethon.syntax.new_nodes import as_list, called
 from typethon.typeck.any_lending import read_as_lent
-from typethon.typeck.arguments import arity, no_keywords, read_again, rewritten_call, typed_arguments
+from typethon.typeck.arguments import arity, no_keywords, read_again, rewritten_call, typed_argument, typed_arguments
 from typethon.typeck.iteration import (
     DICT_VIEWS,
     iterated,
@@ -269,6 +269,10 @@ def get_with_default(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: DictT) -> 
         )
     held = len(e.args) == 2 and any(lent(cx, e.args[1]) for lent in (is_variable_place, lends, lends_default))
     typed_arguments(cx, e, [(recv.key, Mode.READ), (recv.value, Mode.READ if held else Mode.OWN)], "`get`")
+    if held and (e.args[1] in cx.json_calls or e.args[1] in cx.wraps):
+        cx.uses[e.args[1]] = Mode.OWN
+    elif held and cx.views.pop(e.args[1], None) is not None:
+        typed_argument(cx, e.args[1], (recv.value, Mode.OWN), 1, "`get`")
     cx.lookups.add(e)
     cx.calls[e] = Intrinsic.DICT_GET
     return recv.value

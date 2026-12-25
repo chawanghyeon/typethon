@@ -12,15 +12,14 @@ from typethon.middle.types import (
     EXCEPTION,
     FLOAT,
     INT,
+    JSON_CONTAINERS,
     JSON_VALUE,
     JSONV,
     NEVER,
     NONE,
     PRIMS,
-    STR,
     BoxFnT,
     ClassT,
-    DictT,
     DynT,
     EitherT,
     EnumT,
@@ -66,7 +65,6 @@ from typethon.validate.class_shape import final_type, is_field
 from typethon.validate.constant_shape import is_frozen_call, validate_constant_shape
 from typethon.validate.imports import NO_RETURN, UNTYPED, misplaced_no_return, untyped_error
 
-BARE_CONTAINERS: dict[str, Type] = {"dict": DictT(STR, JSONV), "list": ListT(JSONV)}
 CONTRACT_PLACE = ("the whole type of a parameter", "the whole result of a function")
 PINNED = "an iterator stays in the variable or loop its generator call made, so it never moves once it has started"
 EXACT_WHOLE = 2**53
@@ -322,8 +320,8 @@ def named_type(cx: FnCtxt, name: str) -> Type | None:
 def declared_type(cx: FnCtxt, name: str) -> Type | None:
     if name == "Any" and JSON_VALUE in cx.classes:
         return JSONV
-    if name in BARE_CONTAINERS and JSON_VALUE in cx.classes:
-        return BARE_CONTAINERS[name]
+    if name in JSON_CONTAINERS and JSON_VALUE in cx.classes:
+        return JSON_CONTAINERS[name]
     if name in cx.type_aliases:
         return alias_type(cx, name)
     if name in cx.new_types:

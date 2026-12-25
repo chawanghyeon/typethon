@@ -2,13 +2,14 @@ import argparse
 import ast
 import keyword
 import os
+import re
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.errors import CompileError
 from typethon.libraries.argparse.collect import Collected
-from typethon.libraries.argparse.run import ERRORS, OPTIONS, SCAN, TOKEN, TYPES, VALUES
+from typethon.libraries.argparse.run import ERRORS, HANG, OPTIONS, SCAN, TOKEN, TYPES, VALUES
 from typethon.libraries.argparse.values import (
     CONV_FLOAT,
     CONV_FUNC,
@@ -43,6 +44,7 @@ PLACEHOLDERS = {"int": "0", "float": "0.0", "str": '""', "bool": "False"}
 SCALARS = (int, float, str)
 ANY = -1
 ONE = (("-", 0, ANY), ("A", 1, 1), ("-", 0, ANY))
+LONGEST_NAME = 60
 POSITIONAL_TOKENS = {
     -1: ONE,
     -2: (("-", 0, ANY), ("A", 0, 1), ("-", 0, ANY)),
@@ -85,6 +87,11 @@ class Dest:
     ann: str
     segments: list[Segment] = field(default_factory=list)
     others: list["Dest"] = field(default_factory=list)
+    of_command: str | None = None
+
+    def hide(self) -> None:
+        if self.needed() and any(s.chain and s.default == "None" for s in self.segments):
+            self.of_command, self.ann = self.ann, optional(self.ann)
 
     def needed(self) -> bool:
         return not self.ann.endswith("None") and any(s.default == "None" for s in self.segments)
@@ -102,6 +109,10 @@ class Known:
 
 def optional(ann: str) -> str:
     return ann if ann.endswith("| None") else f"{ann} | None"
+
+
+def given_name(ann: str) -> str:
+    return "_argp_given_" + re.sub(r"\W+", "_", ann)
 
 
 def maybe_none(value: object) -> bool:
@@ -160,6 +171,33 @@ def tokens_of(a: argparse.Action) -> tuple[tuple[str, int, int], ...]:
 
 def text_list(items: Sequence[object]) -> str:
     return "[" + ", ".join(repr(i) for i in items) + "]"
+
+
+def usage_for(parser: argparse.ArgumentParser, width: int) -> str:
+    named = parser.prog
+    parser.prog = named.replace(TOKEN, "\0" * width)
+    around = len("usage: ") + len(parser.prog) + 1
+    try:
+        lines = parser.format_usage().split("\n")
+    finally:
+        parser.prog = named
+    hung = [HANG + line[width:] if line.startswith(" " * around) else line for line in lines]
+    return "\n".join(hung).replace("\0" * width, TOKEN)
+
+
+def usages_by_width(parser: argparse.ArgumentParser) -> list[tuple[int, str]]:
+    if TOKEN not in parser.prog:
+        return [(LONGEST_NAME, parser.format_usage())]
+    longest = usage_for(parser, LONGEST_NAME)
+    if longest.count("\n") == 1:
+        return [(LONGEST_NAME, longest)]
+    found: list[tuple[int, str]] = []
+    for width in range(1, LONGEST_NAME + 1):
+        text = usage_for(parser, width)
+        if found and found[-1][1] == text:
+            found.pop()
+        found.append((width, text))
+    return found
 
 
 def indent(lines: list[str], by: int = 4) -> list[str]:
@@ -244,10 +282,12 @@ class Builder:
             for word in words:
                 self.commands.setdefault((command, word), set()).add(p)
 
-    def strict_source(self) -> list[str]:
+    def strict_source(self, fields: list[dict[str, Dest]]) -> list[str]:
         lines: list[str] = []
-        for ann in sorted({known.ann for fields in self.known.values() for known in fields.values() if known.given}):
-            lines += needed_source(f"_argp_given_{ann}", ann, f"{ann} | None")
+        given = {known.ann for found in self.known.values() for known in found.values() if known.given}
+        held = [part for dests in fields for dest in dests.values() for part in [dest, *dest.others]]
+        for ann in sorted(given | {dest.of_command for dest in held if dest.of_command is not None}):
+            lines += needed_source(given_name(ann), f"borrow[{ann}]", f"{ann} | None")
         return lines
 
     def action_source(self, a: argparse.Action) -> str:
@@ -319,7 +359,8 @@ class Builder:
         parser = self.parsers[p]
         try:
             with plain_terminal():
-                usage, help_text = parser.format_usage(), parser.format_help()
+                usages, help_text = usages_by_width(parser), parser.format_help()
+                help_text = help_text.removeprefix(parser.format_usage())
         except (ValueError, TypeError, KeyError) as e:
             advice = "write that default out, or a `formatter_class` and `help` that do not show it"
             message = f"the help text of this parser cannot be formatted: {e}"
@@ -334,7 +375,8 @@ class Builder:
         options = list(parser._option_string_actions.items())
         parts = [
             repr(parser.prog),
-            repr(usage),
+            text_list([width for width, _ in usages]),
+            text_list([text for _, text in usages]),
             repr(help_text),
             text_list([at[id(a)] for a in parser._actions]),
             text_list(positionals),
@@ -621,6 +663,9 @@ class Builder:
                     continue
                 self.add(dests, a.dest, self.segment_of(p, a, dests), a)
             self.defaults_of(p, dests)
+        for dest in dests.values():
+            for part in [dest, *dest.others]:
+                part.hide()
         self.record_strict(root, dests)
         return dests
 
@@ -707,7 +752,7 @@ class Builder:
         program = ["def _argp_program() -> str:"]
         program += ["    return os.path.basename(sys.argv[0])" if uses_prog else '    return ""', ""]
         library = ERRORS + OPTIONS + VALUES + SCAN
-        later = "\n".join(program + self.fail_source() + self.wrapper_source() + self.strict_source() + glue)
+        later = "\n".join(program + self.fail_source() + self.wrapper_source() + self.strict_source(fields) + glue)
         source = TYPES + "\n".join(tables) + library + "\n" + later
         known = [self.known[p] for p in range(len(self.parsers))]
         return Generated(known, self.commands, source, self.index, namespaces, fields, self.dispatch, uses_prog)

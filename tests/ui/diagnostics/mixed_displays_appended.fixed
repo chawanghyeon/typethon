@@ -2,11 +2,11 @@ from typing import Any
 import re
 
 
-def rows(items: list[dict[str, Any]]) -> int:
+def rows(items: list[dict]) -> int:
     return len(items)
 
 
-def made(n: int) -> list[dict[str, Any]]:
+def made(n: int) -> list[dict]:
     out: list[dict[str, Any]] = []
     for i in range(n):
         out.append({"a": i, "b": "x"})
