@@ -1,0 +1,15 @@
+error[unresolved-import]: a compiled function or class keeps no docstring, so there is no `inspect.getdoc`
+ --> inspect_signature.py:6:11
+  |
+6 |     print(inspect.getdoc(main))
+  |           ^^^^^^^^^^^^^^
+  = help: keep the text in a constant, and write `inspect.cleandoc(TEXT)` or `inspect.cleandoc(__doc__ or "")` with it
+
+error[unresolved-import]: a function's signature is fixed when compiling, and no typed signature describes what `inspect.signature` reads
+ --> inspect_signature.py:7:11
+  |
+7 |     print(inspect.signature(main))
+  |           ^^^^^^^^^^^^^^^^^
+  = help: write what the function takes in its own code
+
+2 errors

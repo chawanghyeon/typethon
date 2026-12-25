@@ -1,8 +1,8 @@
-error[unresolved-attribute]: typethon's `Path` has no method `owner`
+error[unresolved-attribute]: typethon's `Path` has no method `with_segments`
  --> path_without_owner.py:6:11
   |
-6 |     print(p.owner())
-  |           ^^^^^^^
+6 |     print(p.with_segments("b"))
+  |           ^^^^^^^^^^^^^^^
 
 error[invalid-call]: `suffix` is a property of a `Path`, read without `()`
  --> path_without_owner.py:7:11

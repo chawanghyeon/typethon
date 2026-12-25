@@ -1,0 +1,8 @@
+error[invalid-call]: a stream of an extension module belongs to the Python that imports the module
+ --> module_stream_reconfigured.py:5:5
+  |
+5 |     sys.stdout.reconfigure(line_buffering=True)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: call `reconfigure` in that Python code, and leave it out here
+
+1 error

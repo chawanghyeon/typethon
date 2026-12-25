@@ -1,9 +1,10 @@
 import mimetypes
 import urllib.parse
 
-from typethon.middle.library import Library, defined_in
+from typethon.middle.library import Library, Refusal, defined_in
 
 TABLES = vars(mimetypes)
+FILE_TYPE = "guess_file_type"
 
 
 def rows(name: str) -> str:
@@ -21,5 +22,11 @@ LIBRARY = Library(
         "KNOWN_FILES": "\n".join(map(str, mimetypes.knownfiles)),
         "PARAMETER_SCHEMES": "\n".join(filter(None, urllib.parse.uses_params)),
     },
-    since={"guess_file_type": (3, 13)},
+    since={FILE_TYPE: (3, 13)},
+    refused={
+        f"mimetypes.{FILE_TYPE}": Refusal(
+            f"`mimetypes.{FILE_TYPE}` is new in Python 3.13, and an older Python compiles this program",
+            "write `mimetypes.guess_type(path)`, which takes a path too, or compile with Python 3.13",
+        )
+    },
 )

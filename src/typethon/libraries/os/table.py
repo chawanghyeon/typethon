@@ -3,7 +3,7 @@ from dataclasses import replace
 
 from typethon.codegen.c_names import ctype, mangle
 from typethon.libraries.entries import Entry, arg, entry
-from typethon.libraries.filesystem.library import FILES
+from typethon.libraries.filesystem.library import FILES, PROCESS
 from typethon.middle.library import ConstantValue
 from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NEVER, NONE, STR, ListT, OptT, TupleT
 
@@ -19,6 +19,10 @@ RENAME = "tt_fs_rename({0}, {1}, {line})"
 
 def with_files(made: Entry) -> Entry:
     return replace(made, includes=(FILES,))
+
+
+def with_process(made: Entry) -> Entry:
+    return replace(made, includes=(PROCESS,))
 
 
 def getenv() -> str:
@@ -102,6 +106,9 @@ TABLE = {
     },
     "os.setsid": with_files(entry(NONE, "tt_fs_known(setsid(), {line})")),
     "os.umask": entry(INT, "(int64_t)umask((mode_t){0})", arg("mask", INT)),
+    "os.system": with_process(entry(INT, "tt_proc_system({0}, {line})", arg("command", STR))),
+    "os.nice": with_process(entry(INT, "tt_proc_nice({0}, {line})", arg("increment", INT))),
+    "os.waitstatus_to_exitcode": with_process(entry(INT, "tt_proc_exit_code({0}, {line})", arg("status", INT))),
     "os.cpu_count": replace(entry(OptT(INT), "tt_os_cpu_count()"), helper=cpu_count),
     "os.urandom": entry(BYTES, "tt_random_bytes({0}, {line})", arg("size", INT)),
     "os.strerror": entry(STR, "tt_cstr_str(strerror((int){0}))", arg("code", INT)),
@@ -137,6 +144,7 @@ TABLE = {
     "os.mkdir": with_files(entry(NONE, "tt_fs_mkdir({0}, {1}, {line})", PATH, arg("mode", INT, default="511"))),
     "os.rmdir": with_files(entry(NONE, "tt_fs_rmdir({0}, {line})", PATH)),
     "os.chmod": with_files(entry(NONE, "tt_fs_chmod({0}, {1}, {line})", PATH, arg("mode", INT))),
+    "os.chown": with_files(entry(NONE, "tt_fs_chown({0}, {1}, {2}, {line})", PATH, arg("uid", INT), arg("gid", INT))),
     "os.remove": entry(NONE, "tt_os_remove({0}, {line})", PATH),
     "os.unlink": entry(NONE, "tt_os_remove({0}, {line})", PATH),
     "os.rename": with_files(entry(NONE, RENAME, SRC, DST)),

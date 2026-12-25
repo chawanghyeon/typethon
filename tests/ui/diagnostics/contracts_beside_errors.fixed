@@ -1,7 +1,7 @@
 from typethon import inout
 from typing import Self
 from typethon import own
-import smtplib
+import nntplib
 
 
 class Outbox:
@@ -10,23 +10,23 @@ class Outbox:
         self.sent: list[str] = []
 
     def mail(self: inout[Self], text: str) -> None:
-        smtplib.SMTP("localhost").sendmail(self.name, [], text)
+        nntplib.SMTP("localhost").sendmail(self.name, [], text)
         self.sent.append(text)
 
     def renamed(self: inout[Self], name: str) -> None:
-        if smtplib.valid(name):
+        if nntplib.valid(name):
             self.name = name
 
 
 class Batch:
     def __init__(self, names: own[list[str]]) -> None:
         self.names: list[str] = names
-        self.server: str = smtplib.host()
+        self.server: str = nntplib.host()
 
 
 def merged(into: inout[list[str]], more: list[str]) -> None:
     into += more
-    print(smtplib.host())
+    print(nntplib.host())
 
 
 def main() -> None:

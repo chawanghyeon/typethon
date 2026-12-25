@@ -126,7 +126,7 @@ def part_of(e: ast.expr, name: str, at: ast.AST) -> ast.Attribute:
 
 
 def name_import(module: str, name: str, at: ast.AST) -> ast.ImportFrom:
-    return placed(ast.ImportFrom(module, [ast.alias(name)], 0), at)
+    return placed(ast.ImportFrom(module, [placed(ast.alias(name), at)], 0), at)
 
 
 def module_import(module: str, at: ast.AST) -> ast.Import:

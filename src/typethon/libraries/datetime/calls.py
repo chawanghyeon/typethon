@@ -47,9 +47,10 @@ def unsupported_directive(text: str, allowed: frozenset[str]) -> str | None:
     i = 0
     while i < len(text) - 1:
         if text[i] == "%":
-            if text[i + 1] not in allowed:
-                return text[i + 1]
-            i += 1
+            directive = text[i + 1 : i + (3 if text[i + 1] == "-" else 2)]
+            if directive not in allowed:
+                return directive
+            i += len(directive)
         i += 1
     return None
 

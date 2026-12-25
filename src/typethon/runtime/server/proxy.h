@@ -65,7 +65,7 @@ static void tt_proxy_add(tt_str entry) {
 static void tt_proxy_begin(void) {
     const char *given = getenv("FORWARDED_ALLOW_IPS");
     if (given == NULL) given = "127.0.0.1,::1";
-    tt_str all = tt_str_new(given, (int64_t)strlen(given));
+    tt_str all = tt_cstr_str(given);
     int64_t most = 1, start = 0;
     for (int64_t i = 0; i < all.len; i++) most += all.ptr[i] == ',';
     tt_proxies.always = strcmp(given, "*") == 0;

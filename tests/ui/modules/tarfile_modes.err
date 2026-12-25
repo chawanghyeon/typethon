@@ -1,0 +1,22 @@
+error[unsupported-syntax]: `tarfile` packs with gzip or not at all here, so it has no mode `r:bz2`
+ --> tarfile_modes.py:5:10
+  |
+5 |     with tarfile.open("a.tar.bz2", "r:bz2") as tar:
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `"r:gz"` or `"w:gz"`
+
+error[unsupported-syntax]: `tarfile` has no stream mode `r|gz`
+ --> tarfile_modes.py:7:10
+  |
+7 |     with tarfile.open("a.tar.gz", "r|gz") as tar:
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `"r:gz"`, which holds it in memory
+
+error[unsupported-syntax]: `tarfile` does not add to an archive that exists
+ --> tarfile_modes.py:9:10
+  |
+9 |     with tarfile.open("a.tar", "a") as tar:
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write a new archive with mode `"w"`
+
+3 errors

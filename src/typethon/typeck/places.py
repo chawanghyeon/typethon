@@ -480,9 +480,12 @@ def called_function(cx: FnCtxt, value: ast.expr) -> Func | None:
     if not isinstance(value, ast.Call):
         return reader(cx, value) if isinstance(value, ast.Attribute | ast.Subscript) else None
     callee = callee_named(cx, value.func)
-    if callee is None or not callee.patterns or callee.template is not None:
+    if callee is None or callee.template is not None:
         return callee
-    if not callee.borrows:
+    others = [cx.funcs[name] for name, _ in cx.libraries.variants_of(callee.name) if name in cx.funcs]
+    if not callee.patterns and not any(f.lends for f in others):
+        return callee
+    if callee.patterns and not callee.borrows:
         return None
     cx.enter.expr(cx, value, None, Mode.READ)
     target = cx.calls[value]

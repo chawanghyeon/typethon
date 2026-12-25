@@ -1,7 +1,14 @@
-error[invalid-argument-type]: `r+` is not a mode of `open`: `+` modes read and write one file, which a file here does not
+error[invalid-argument-type]: `r+w` is not a mode of `open`: unknown mode
  --> open_update_mode.py:2:27
   |
-2 |     with open("data.txt", "r+") as f:
-  |                           ^^^^
+2 |     with open("data.txt", "r+w") as f:
+  |                           ^^^^^
 
-1 error
+error[invalid-arguments]: `open` takes `newline=""` or `newline="\n"`, which read and write the text as it is
+ --> open_update_mode.py:4:41
+  |
+4 |     with open("data.txt", "r+", newline="\r\n" if len("a") == 1 else None) as g:
+  |                                         ^^^^^^
+  = help: leave `newline` out to read `\r\n` and `\r` as `\n`
+
+2 errors

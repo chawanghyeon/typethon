@@ -82,11 +82,4 @@ error[invalid-argument-type]: `sorted` orders items that are int, float, bool, s
    |                        ^^^^^^^^^^^^^^^^^^^^^^
    = help: the keys differ, so CPython compares only them: `key=lambda item: item[0]` (safe fix)
 
-error[invalid-argument-type]: argument 1 of `subprocess.run` must be list[str] | str, got tuple[str, ...]
-  --> containers_without_items.py:60:26
-   |
-60 |     print(subprocess.run(command, capture_output=True, text=True).stdout)
-   |                          ^^^^^^^
-   = help: pass a `list` of its items: `list(command)` (unsafe fix)
-
-13 errors
+12 errors

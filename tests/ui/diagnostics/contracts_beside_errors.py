@@ -1,4 +1,4 @@
-import smtplib
+import nntplib
 
 
 class Outbox:
@@ -7,23 +7,23 @@ class Outbox:
         self.sent: list[str] = []
 
     def mail(self, text: str) -> None:
-        smtplib.SMTP("localhost").sendmail(self.name, [], text)
+        nntplib.SMTP("localhost").sendmail(self.name, [], text)
         self.sent.append(text)
 
     def renamed(self, name: str) -> None:
-        if smtplib.valid(name):
+        if nntplib.valid(name):
             self.name = name
 
 
 class Batch:
     def __init__(self, names: list[str]) -> None:
         self.names: list[str] = names
-        self.server: str = smtplib.host()
+        self.server: str = nntplib.host()
 
 
 def merged(into: list[str], more: list[str]) -> None:
     into += more
-    print(smtplib.host())
+    print(nntplib.host())
 
 
 def main() -> None:

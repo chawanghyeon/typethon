@@ -99,6 +99,16 @@ def expand(template: str, values: dict[str, str], strict: bool) -> str:
     return "".join(out)
 
 
+def placeholders(template: str) -> list[tuple[str, str]]:
+    found: list[tuple[str, str]] = []
+    at = template.find("$")
+    while at >= 0:
+        kind, name, end = parse(template, at)
+        found.append((kind, name))
+        at = template.find("$", end)
+    return found
+
+
 class Template:
     def __init__(self, template: str) -> None:
         self.template: str = template
@@ -108,6 +118,16 @@ class Template:
 
     def safe_substitute(self, mapping: dict[str, str] | None = None, **kwds: str) -> str:
         return expand(self.template, merge_values(mapping, kwds), False)
+
+    def get_identifiers(self) -> list[str]:
+        ids: list[str] = []
+        for kind, name in placeholders(self.template):
+            if kind == "named" and name not in ids:
+                ids.append(name)
+        return ids
+
+    def is_valid(self) -> bool:
+        return all(kind != "invalid" for kind, _ in placeholders(self.template))
 
 
 __all__ = [

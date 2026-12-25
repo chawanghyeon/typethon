@@ -84,7 +84,7 @@ static int64_t tt_fs_zlib_used(int line) {
 
 static tt_str tt_fs_zlib_message(int line) {
     (void)line;
-    return tt_str_new(tt_zlib_message, (int64_t)strlen(tt_zlib_message));
+    return tt_cstr_str(tt_zlib_message);
 }
 
 static int64_t tt_checksum(uLong (*sum)(uLong, const Bytef *, uInt), tt_bytes *data, int64_t value) {

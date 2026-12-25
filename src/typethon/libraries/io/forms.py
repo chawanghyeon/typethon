@@ -31,7 +31,8 @@ STANDS_FOR = {
     "BufferedWriter": BYTES,
 }
 KNOWN = ("StringIO", "BytesIO", *STANDS_FOR)
-PLAIN = {"write", "writelines", "read", "readline", "readlines", "close", "flush", "seek", "tell", "truncate"}
+MOVED = ("close", "flush", "seek", "tell", "truncate", "reconfigure")
+PLAIN = {"write", "writelines", "read", "readline", "readlines", *MOVED}
 READERS = {("json", "load"): 0, ("json", "dump"): 1, ("tomllib", "load"): 0}
 Parents = dict[ast.AST, ast.AST]
 

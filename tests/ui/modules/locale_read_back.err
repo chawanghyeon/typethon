@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `locale.setlocale` without a locale reads one that typethon does not keep
+ --> locale_read_back.py:5:11
+  |
+5 |     print(locale.setlocale(locale.LC_ALL))
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: give the locale, `locale.setlocale(locale.LC_ALL, "")`, and keep the name it returns
+
+1 error

@@ -2,7 +2,7 @@ from textwrap import wrap
 
 
 def main() -> None:
-    print(wrap("a b c", 3, expand_tabs=False))
+    print(wrap("a b c", 3, expand_tab=False))
 
 
 if __name__ == "__main__":

@@ -18,7 +18,13 @@ WALK = "walk"
 SCANDIR = "scandir"
 LOOPED = (WALK, SCANDIR)
 PATH_LIKE = "PathLike"
-NAMED = {"stat": "stat", "lstat": "stat", "stat_result": "stat", "DirEntry": SCANDIR, PATH_LIKE: PATH_LIKE}
+EXEC, TERMINAL, SIZE = "exec", "terminal", "terminal_size"
+WITH_ENVIRONMENT = ("execve", "execvpe")
+NAMED = {
+    **{"stat": "stat", "lstat": "stat", "stat_result": "stat", "DirEntry": SCANDIR, PATH_LIKE: PATH_LIKE},
+    **dict.fromkeys(("execv", "execvp", *WITH_ENVIRONMENT), EXEC),
+    **dict.fromkeys((SIZE, f"get_{SIZE}"), TERMINAL),
+}
 MEMBERS = (*LOOPED, *NAMED)
 IMPORTED = {*MEMBERS, *(key.split(".")[1] for key in (*TABLE, *CONSTANTS) if key.startswith(f"{MODULE}."))}
 PATH = "path"
@@ -334,11 +340,68 @@ class _os_Walk:
     def others(self) -> list[str]:
         return self.files[:]
 """,
+    EXEC: """
+def _os_words(args: list[str] | tuple[str, ...], subject: str) -> list[str]:
+    words = list(args) if isinstance(args, tuple) else args.copy()
+    if len(words) == 0:
+        raise ValueError(subject + " must not be empty")
+    if words[0] == "":
+        raise ValueError(subject + " first element cannot be empty")
+    return words
+
+
+def _os_pairs(env: dict[str, str]) -> list[str]:
+    pairs: list[str] = []
+    for key, value in env.items():
+        if key == "" or "=" in key[1:]:
+            raise ValueError("illegal environment variable name")
+        pairs.append(key + "=" + value)
+    return pairs
+
+
+def _os_packed(items: list[str]) -> str:
+    for item in items:
+        if "\\x00" in item:
+            raise ValueError("embedded null byte")
+    return "\\x00".join(items)
+
+
+def _os_replaced(file: str, words: list[str], pairs: list[str], flags: int) -> NoReturn:
+    ttw__native_fs_proc_replace(file, _os_packed(words), _os_packed(pairs), flags)
+
+
+def _os_execv(path: str, argv: list[str] | tuple[str, ...]) -> NoReturn:
+    _os_replaced(path, _os_words(argv, "execv() arg 2"), [], 0)
+
+
+def _os_execvp(file: str, args: list[str] | tuple[str, ...]) -> NoReturn:
+    _os_replaced(file, _os_words(args, "execv() arg 2"), [], 512)
+
+
+def _os_execve(path: str, argv: list[str] | tuple[str, ...], env: dict[str, str]) -> NoReturn:
+    _os_replaced(path, _os_words(argv, "execve: argv"), _os_pairs(env), 1)
+
+
+def _os_execvpe(file: str, args: list[str] | tuple[str, ...], env: dict[str, str]) -> NoReturn:
+    _os_replaced(file, _os_words(args, "execve: argv"), _os_pairs(env), 513)
+""",
+    TERMINAL: """
+class _os_terminal_size(NamedTuple):
+    columns: int
+    lines: int
+
+
+def _os_get_terminal_size(fd: int = 1) -> _os_terminal_size:
+    size = ttw__native_fs_terminal(fd)
+    return _os_terminal_size(size // 65536, size % 65536)
+""",
 }
 IMPORTS = {
     f"from pathlib import Path as {PREFIX}{PATH_LIKE}\n": {PATH_LIKE},
     "from collections.abc import Iterator\n": {WALK},
     "from typing import Self\n": {PRUNED},
+    "from typing import NoReturn\n": {EXEC},
+    "from typing import NamedTuple\n": {TERMINAL},
     "from typethon import inout\n": {"realpath", PRUNED},
 }
 TOPDOWN = "`topdown` is written out as `True` or `False` where the loop reads the list of folders"
@@ -501,9 +564,24 @@ class OsForms(Transformer):
             kw.value = self.environment(kw.value) if kw.arg == "env" else kw.value
         return None
 
-    def visit_Call(self, node: ast.Call) -> ast.expr:
+    def spread_size(self, node: ast.Call) -> None:
+        pair = node.args[0] if len(node.args) == 1 else None
+        if isinstance(pair, ast.Tuple) and len(pair.elts) == 2:
+            node.args = pair.elts
+            return
+        message = "`os.terminal_size` is given its two numbers written out"
+        self.errors.unsupported(node, message, "write `os.terminal_size((columns, lines))`")
+
+    def arrange(self, node: ast.Call) -> None:
         if reads_member(node.func, MODULE, "fdopen"):
             node.func = loaded("open", node.func)
+        if reads_member(node.func, MODULE, SIZE):
+            self.spread_size(node)
+        if any(reads_member(node.func, MODULE, name) for name in WITH_ENVIRONMENT):
+            node.args = [self.environment(arg) for arg in node.args]
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        self.arrange(node)
         copied = self.read_environment(node)
         if copied is not None:
             return copied

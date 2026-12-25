@@ -1,0 +1,29 @@
+error[unsupported-syntax]: an archive that is written into a buffer stands in a `with`, which puts it there at its end
+ --> tarfile_buffers.py:7:11
+  |
+7 |     tar = tarfile.open(fileobj=buffer, mode="w:gz")
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `with tarfile.open(fileobj=buffer, mode="w:gz") as tar:` with a buffer that a variable holds
+
+error[unsupported-syntax]: the mode of an archive in a buffer is written out
+  --> tarfile_buffers.py:10:10
+   |
+10 |     with tarfile.open(fileobj=buffer, mode=mode) as made:
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the mode out, as `mode="r:gz"`, so it is known which way the buffer goes
+
+error[unsupported-syntax]: `buffer` holds the archive only after the `with` ends, so its block does not use `buffer`
+  --> tarfile_buffers.py:19:19
+   |
+19 |         print(len(buffer.getvalue()))
+   |                   ^^^^^^
+   = help: read `buffer` after the `with`
+
+error[unsupported-syntax]: `TarFile` takes the name of a file here
+  --> tarfile_buffers.py:20:12
+   |
+20 |     held = tarfile.TarFile(fileobj=buffer)
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `tarfile.open(fileobj=..., mode=...)` for a buffer
+
+4 errors

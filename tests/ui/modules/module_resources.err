@@ -1,0 +1,8 @@
+error[unsupported-syntax]: an extension module does not know the folder its source stood in
+ --> module_resources.py:5:12
+  |
+5 |     return files("app").joinpath("a.txt").read_text()
+  |            ^^^^^^^^^^^^
+  = help: take the folder as a parameter
+
+1 error

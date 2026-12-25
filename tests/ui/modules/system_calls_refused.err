@@ -1,0 +1,22 @@
+error[invalid-arguments]: `getpass.getpass` shows nothing while the password is typed
+ --> system_calls_refused.py:7:52
+  |
+7 |     return getpass.getpass("Password: ", echo_char="*")
+  |                                                    ^^^
+  = help: leave `echo_char` out
+
+error[unsupported-syntax]: `os.terminal_size` is given its two numbers written out
+  --> system_calls_refused.py:11:12
+   |
+11 |     return os.terminal_size(size).columns
+   |            ^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `os.terminal_size((columns, lines))`
+
+error[unresolved-import]: `socket.error` is another name of `OSError`
+  --> system_calls_refused.py:17:12
+   |
+17 |     except socket.error:
+   |            ^^^^^^^^^^^^
+   = help: write `OSError`
+
+3 errors

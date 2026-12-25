@@ -7,7 +7,7 @@ def apply(f: Callable[[int], int]) -> int:
 
 
 def main() -> None:
-    print(apply(lambda x: x + 1))
+    print(apply(lambda x: x + 1), inspect.signature(apply))
 
 
 if __name__ == "__main__":

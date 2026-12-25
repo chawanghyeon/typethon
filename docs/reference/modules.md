@@ -58,6 +58,7 @@ A `date` parameter rejects a `datetime`, as its hours would be lost. A `Path` pa
 `Path`, and `str | Path` takes both.
 
 The classes of `ipaddress` do not cross. Take and return the text, as `str(address)`, and build the object inside the module.
+An element of `xml.etree.ElementTree` does not cross either: take the document as a `str` or `bytes` and return `ET.tostring(root)`.
 
 A `Callable[[A], R]` parameter takes any Python callable, also as `| None`, in a list or dict, and as `own[...]` to keep it in
 a field. Each call converts the arguments as results are converted, so a list or an object of the module arrives as a

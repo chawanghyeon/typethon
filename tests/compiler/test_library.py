@@ -71,6 +71,12 @@ def test_every_library_file_is_a_listed_module_and_every_module_has_a_file() -> 
     assert sorted(FOLDER.glob(f"*/{DEFINITIONS_FILE}")) == sorted({definitions(name)[1] for name in SOURCES})
 
 
+@pytest.mark.skipif(sys.version_info >= (3, 13), reason="CPython has `mimetypes.guess_file_type` from 3.13 on")
+def test_a_name_of_a_newer_python_says_what_to_write() -> None:
+    message = "`mimetypes.guess_file_type` is new in Python 3.13"
+    assert message in refused('import mimetypes\n\nprint(mimetypes.guess_file_type("a.txt"))\n')
+
+
 def functions(tree: ast.Module) -> list[str]:
     return [n.name for n in tree.body if isinstance(n, ast.FunctionDef)]
 

@@ -453,6 +453,7 @@ class Library:
     rewritten: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     packages: tuple[str, ...] = ()
     wrapper_mark: Key | None = None
+    folder_class: str = ""
     generics: Mapping[str, Callable[[Type], Type]] = field(default_factory=dict)
     runner: str = ""
     fills: Mapping[str, str] = field(default_factory=dict)
@@ -463,6 +464,7 @@ class Library:
     extends: Mapping[str, object] = field(default_factory=dict)
     pure: tuple[str, ...] = ()
     writes_json: tuple[str, ...] = ()
+    whole_names: tuple[str, ...] = ()
 
     def supported(self, emitted: Emitted) -> Support:
         kept = emitted.prog.kept.get(self.name)
@@ -476,6 +478,10 @@ class Libraries:
     @cached_property
     def sources(self) -> Mapping[str, Library]:
         return {module: library for library in self.known for module in library.sources}
+
+    @cached_property
+    def whole_names(self) -> frozenset[str]:
+        return frozenset(name for library in self.known for name in library.whole_names)
 
     @cached_property
     def same_as(self) -> Mapping[Key, Key]:
@@ -568,6 +574,10 @@ class Libraries:
     @cached_property
     def packages(self) -> frozenset[str]:
         return frozenset((*self.rewritten, *(name for library in self.known for name in library.packages)))
+
+    @cached_property
+    def folder_class(self) -> Key:
+        return next((library.name, library.folder_class) for library in self.known if library.folder_class)
 
     @cached_property
     def wrapper_marks(self) -> Mapping[str, str]:

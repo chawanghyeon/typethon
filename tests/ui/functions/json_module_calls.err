@@ -4,7 +4,7 @@ error[invalid-arguments]: `json.loads` takes the text to read
 5 |     print(json.dumps([1], indent="  "), json.loads("{}", strict=True), json.dumps([1], cls=int))
   |                                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error[invalid-arguments]: `json.dumps` takes the value, `default`, `indent`, `ensure_ascii`, `sort_keys` and `separators`
+error[invalid-arguments]: `json.dumps` takes the value, `default`, `indent`, `ensure_ascii`, `sort_keys`, `separators` and `allow_nan`
  --> json_module_calls.py:5:92
   |
 5 |     print(json.dumps([1], indent="  "), json.loads("{}", strict=True), json.dumps([1], cls=int))

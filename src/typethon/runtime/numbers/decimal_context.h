@@ -52,7 +52,7 @@ static int64_t tt_decctx_prec(tt_decimal_context *c, int line) { return c->held-
 
 static tt_str tt_decctx_rounding(tt_decimal_context *c, int line) {
     const char *mode = tt_dec_modes[c->held->mode];
-    return tt_str_new(mode, (int64_t)strlen(mode));
+    return tt_cstr_str(mode);
 }
 
 static tt_Decimal tt_decctx_fixed(tt_Decimal *a, int line) {

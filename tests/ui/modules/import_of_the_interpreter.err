@@ -22,11 +22,11 @@ error[unresolved-import]: typethon has no `multiprocessing`: a second process ge
 4 | import multiprocessing
   | ^^^^^^^^^^^^^^^^^^^^^^
 
-error[unresolved-import]: typethon has no `ssl`: `httpx` and `requests` check certificates themselves, and `verify=False` takes the check away
+error[unresolved-import]: typethon has no `pickle`: it writes any object of the program and reads back whatever type the file holds; write `json` (`import json`) or a model's `model_dump_json`
  --> import_of_the_interpreter.py:5:1
   |
-5 | import ssl
-  | ^^^^^^^^^^
+5 | import pickle
+  | ^^^^^^^^^^^^^
 
 error[unresolved-import]: typethon has no `types`: it names the objects of the interpreter; write `Callable[...]`, a class or a `@dataclass` in their place
  --> import_of_the_interpreter.py:6:1
@@ -53,10 +53,4 @@ error[unresolved-import]: typethon has no `functools.cached_property`: `cached_p
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   = help: write `@property`, or give the field its value in `__init__`
 
-error[unresolved-import]: typethon has no `importlib`: every module of the program is known when it is compiled; write `import` at the top of the file, and read a file beside this one through `Path(__file__).parent`
-  --> import_of_the_interpreter.py:10:1
-   |
-10 | from importlib import resources
-   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-10 errors
+9 errors

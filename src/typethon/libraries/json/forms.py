@@ -9,7 +9,7 @@ from typethon.middle.natives import built
 from typethon.middle.version import PYTHON
 from typethon.syntax.astutil import anchor_of, placed, write_as
 from typethon.syntax.calls import method_call, sole_argument, starred, visit_arguments
-from typethon.syntax.expressions import is_held, is_none, string_literal
+from typethon.syntax.expressions import bool_literal, is_held, is_none, string_literal
 from typethon.syntax.import_forms import reads_module, unfold_imports
 from typethon.syntax.new_nodes import called, called_method, constants_at, loaded
 from typethon.syntax.statements import after_imports
@@ -488,6 +488,15 @@ def ttw__json_dumps(value: JsonValue, indent: int, escape: bool, sort: bool) -> 
     return ttw__native_json_dumps(value.tree, indent, escape, sort)
 
 
+def ttw__json_dumps_checked(
+    value: JsonValue, indent: int, escape: bool, sort: bool, allow_nan: bool, shown: bool
+) -> str:
+    text = ttw__json_dumps(value, indent, escape, sort)
+    if not allow_nan:
+        ttw__native_json_finite(value.tree, sort, shown or indent >= 0)
+    return text
+
+
 def ttw__json_merge(first: JsonValue, second: JsonValue, name: str) -> JsonValue:
     return JsonValue(ttw__native_json_joined(first.tree, second.tree, name))
 """
@@ -522,7 +531,9 @@ DECODER = "JSONDecoder"
 DECODING = "JsonDecoder"
 JSON_MEMBERS = ("dumps", "loads", "dump", "load", DECODE_ERROR, DECODER)
 DUMPS_FLAGS = {"ensure_ascii": True, "sort_keys": False}
-DUMPS_ADVICE = "`json.dumps` takes the value, `default`, `indent`, `ensure_ascii`, `sort_keys` and `separators`"
+DUMPS_ADVICE = (
+    "`json.dumps` takes the value, `default`, `indent`, `ensure_ascii`, `sort_keys`, `separators` and `allow_nan`"
+)
 DEFAULT_NAMED = "`default` of `json.dumps` is the name of a function, as `str` or one of the program"
 SEPARATORS = "`separators` is written `(',', ':')` or `(', ', ': ')`, and `(',', ': ')` with `indent`"
 COMPACT = -2
@@ -617,7 +628,7 @@ def dumps_options(node: ast.Call) -> dict[str, ast.expr]:
     for kw in node.keywords:
         if kw.arg == "default" and is_none(kw.value):
             continue
-        if kw.arg is None or kw.arg not in (*DUMPS_FLAGS, "indent", "separators", "default"):
+        if kw.arg is None or kw.arg not in (*DUMPS_FLAGS, "indent", "separators", "default", "allow_nan"):
             raise error_at(kw.value, Code.INVALID_ARGUMENTS, DUMPS_ADVICE)
         options[kw.arg] = kw.value
     default = options.get("default")
@@ -644,13 +655,17 @@ def with_default(e: ast.expr, default: ast.expr | None) -> ast.expr:
     return e
 
 
-def dumps_call(node: ast.Call) -> ast.Call:
+def dumps_call(node: ast.Call, names_number: bool = PYTHON >= 312) -> ast.Call:
     if len(node.args) != 1 or isinstance(node.args[0], ast.Starred):
         raise error_at(node, Code.INVALID_ARGUMENTS, DUMPS_ADVICE)
     options = dumps_options(node)
     flags = [options.get(name) or placed(ast.Constant(held), node) for name, held in DUMPS_FLAGS.items()]
     native = called(VALUE, [with_default(node.args[0], options.get("default"))], node)
-    return called("$json_dumps", [native, dumps_layout(options, node), *flags], node)
+    given = [native, dumps_layout(options, node), *flags]
+    allowed = options.get("allow_nan")
+    if allowed is None or bool_literal(allowed):
+        return called("$json_dumps", given, node)
+    return called("$json_dumps_checked", [*given, allowed, placed(ast.Constant(names_number), node)], node)
 
 
 def loads_call(node: ast.Call) -> ast.Call:
@@ -675,7 +690,7 @@ def dump_call(node: ast.Call) -> ast.Call:
         message = "`json.dump` takes the value and a file that a variable or a field holds"
         raise error_at(node, Code.INVALID_ARGUMENTS, message, advice)
     file = node.args.pop()
-    return called_method(file, "write", [dumps_call(node)], node)
+    return called_method(file, "write", [dumps_call(node, names_number=True)], node)
 
 
 CALLS = {"dumps": dumps_call, "loads": loads_call, "load": load_call}

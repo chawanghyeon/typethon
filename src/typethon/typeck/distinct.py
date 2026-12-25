@@ -51,6 +51,8 @@ def kept_apart(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None) -> None:
         kind, other = distinct_of(cx, got), distinct_of(cx, wanted)
         if show(got) == show(wanted) or isinstance(wanted, EitherT) or (kind is None and (other is None or t is got)):
             continue
+        if kind is not None and other is not None:
+            raise made_apart(e, kind, other, whole=t is got)
         raise apart(e, t, want, got if t is got else None)
 
 
@@ -59,6 +61,17 @@ def apart(e: ast.expr, t: Type, want: Type, whole: Type | None) -> CompileError:
     fix = Fix(f"write `{text}`", Applicability.SAFE, (replaced(e, text),))
     advice = fix if whole is not None else help_only(f"make a {show(want)}, and convert each item")
     return error_at(e, Code.INVALID_ASSIGNMENT, f"{show(t)} is not a {show(want)} in CPython", advice)
+
+
+def own_types(one: str, other: str) -> str:
+    return f"typethon keeps a `{one}` and a `{other}` as types of their own"
+
+
+def made_apart(e: ast.expr, kind: Distinct, other: Distinct, *, whole: bool) -> CompileError:
+    text = f"{other.name}({source_text(e)})"
+    fix = Fix(f"write `{text}`", Applicability.SAFE, (replaced(e, text),))
+    advice = fix if whole else help_only("convert each item")
+    return error_at(e, Code.INVALID_ASSIGNMENT, own_types(kind.name, other.name), advice)
 
 
 def distinct_function(cx: FnCtxt, t: Type, name: str) -> Func | None:
@@ -118,6 +131,10 @@ def distinct_classes(cx: FnCtxt, e: ast.Call, t: Type, names: list[str]) -> list
     if not isinstance(member, NewT):
         return names
     label = member.covers if isinstance(member, EitherT) else member.label
+    other = next((name for name in names if name != label and cx.libraries.distinct_named(name) is not None), None)
+    if other is not None:
+        message = own_types(label, other)
+        raise error_at(e, Code.INVALID_ARGUMENT_TYPE, message, help_only(f"test `{label}`"))
     asked = {name for name in names if name in (member.name, label)}
     if isinstance(member, EitherT) and len(asked) == 1:
         raise undecided(cx, e, member)
@@ -140,7 +157,7 @@ def distinct_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type, kind:
     name = f.attr
     if name in kind.properties:
         raise error_at(e, Code.INVALID_CALL, f"`{name}` is a property of a `{kind.name}`, read without `()`")
-    callee = None if name in kind.hidden else distinct_function(cx, recv, name)
+    callee = None if name in kind.hidden or name in kind.refused else distinct_function(cx, recv, name)
     if callee is None:
         raise lacks(f, kind, recv, "method", f.value)
     e.func = loaded(callee.name, f)

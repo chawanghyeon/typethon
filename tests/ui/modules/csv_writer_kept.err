@@ -1,9 +1,8 @@
-error[moved-value]: `w` is used after it was moved
- --> csv_writer_kept.py:8:9
+error[unsupported-syntax]: a `csv` writer stays in the function that makes it
+ --> csv_writer_kept.py:7:17
   |
 7 |         rows = [w]
-  |                 - moved here
-8 |         w.writerow(["a"])
-  |         ^^^^^^^^^^^^^^^^^
+  |                 ^
+  = help: give the other function the file, as `out: inout[TextIO]`, and write `w = csv.writer(out)` there
 
 1 error

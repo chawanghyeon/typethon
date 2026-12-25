@@ -1,0 +1,15 @@
+error[unresolved-import]: typethon's ElementTree reads a whole document at once
+ --> xml_iterparse.py:5:23
+  |
+5 |     for _, element in ET.iterparse("big.xml"):
+  |                       ^^^^^^^^^^^^
+  = help: write `root = ET.parse(path).getroot()` and loop over `root.iter(tag)`
+
+error[unresolved-import]: typethon's ElementTree has names that are texts
+ --> xml_iterparse.py:7:11
+  |
+7 |     print(ET.QName("urn:x", "a"))
+  |           ^^^^^^^^
+  = help: write the name as a text, `{uri}name`
+
+2 errors

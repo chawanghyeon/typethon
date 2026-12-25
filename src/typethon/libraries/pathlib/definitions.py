@@ -3,81 +3,34 @@ from __future__ import annotations
 from typing import NewType
 
 from typethon import inout
+from typethon.libraries.pathlib.patterns.definitions import has_wild, wild
+from typethon.libraries.pathlib.texts.definitions import (
+    PYTHON,
+    base_text,
+    child,
+    join_all,
+    join_text,
+    matches,
+    matches_whole,
+    name_of,
+    normal,
+    parent_text,
+    parent_texts,
+    pieces,
+    relative_from,
+    relative_text,
+    root_of,
+    stem_of,
+    suffix_of,
+    suffixes_of,
+    uri_of,
+    with_name_text,
+    with_stem_text,
+    with_suffix_text,
+)
 
 Path = NewType("Path", str)
-
-
-def normal(text: str) -> str:
-    rooted = text.startswith("/")
-    double = text.startswith("//") and not text.startswith("///")
-    parts: list[str] = []
-    for part in text.split("/"):
-        if part != "" and part != ".":
-            parts.append(part)
-    body = "/".join(parts)
-    if not rooted:
-        return body if body != "" else "."
-    return "//" + body if double else "/" + body
-
-
-def join_text(acc: str, part: str) -> str:
-    if part.startswith("/") or acc == "":
-        return part
-    if acc.endswith("/"):
-        return acc + part
-    return acc + "/" + part
-
-
-def join_all(first: str, parts: tuple[str, ...]) -> str:
-    acc = first
-    for part in parts:
-        acc = join_text(acc, part)
-    return acc
-
-
-def child(base: str, name: str) -> str:
-    return name if base == "." else join_text(base, name)
-
-
-def root_of(text: str) -> str:
-    if not text.startswith("/"):
-        return ""
-    if text.startswith("//") and not text.startswith("///"):
-        return "//"
-    return "/"
-
-
-def parent_text(text: str) -> str:
-    i = text.rfind("/")
-    if i < 0:
-        return "."
-    if text[:i].strip("/") == "":
-        return text[: i + 1]
-    return text[:i]
-
-
-def name_of(text: str) -> str:
-    return "" if text == "." else text.rpartition("/")[2]
-
-
-def suffix_of(name: str) -> str:
-    i = name.rfind(".")
-    if 0 < i and i < len(name) - 1:
-        return name[i:]
-    return ""
-
-
-def pieces(text: str) -> list[str]:
-    out: list[str] = []
-    if text == ".":
-        return out
-    root = root_of(text)
-    if root != "":
-        out.append(root)
-    for part in text.split("/"):
-        if part != "":
-            out.append(part)
-    return out
+PurePath = NewType("PurePath", str)
 
 
 def Path__make(*parts: str) -> Path:
@@ -101,37 +54,19 @@ def Path__suffix(p: Path) -> str:
 
 
 def Path__suffixes(p: Path) -> list[str]:
-    name = name_of(str(p))
-    out: list[str] = []
-    if name.endswith("."):
-        return out
-    bits = name.lstrip(".").split(".")
-    for i in range(1, len(bits)):
-        out.append("." + bits[i])
-    return out
+    return suffixes_of(name_of(str(p)))
 
 
 def Path__stem(p: Path) -> str:
-    name = name_of(str(p))
-    i = name.rfind(".")
-    if 0 < i and i < len(name) - 1:
-        return name[:i]
-    return name
+    return stem_of(name_of(str(p)))
 
 
 def Path__parent(p: Path) -> Path:
     return ttw__native_fs_raw(parent_text(str(p)))
 
 
-def Path__parents(p: Path) -> list[Path]:
-    text = str(p)
-    out: list[Path] = []
-    up = parent_text(text)
-    while up != text:
-        out.append(ttw__native_fs_raw(up))
-        text = up
-        up = parent_text(text)
-    return out
+def Path__parents(p: Path) -> tuple[Path, ...]:
+    return tuple([ttw__native_fs_raw(up) for up in parent_texts(str(p))])
 
 
 def Path__parts(p: Path) -> tuple[str, ...]:
@@ -158,20 +93,73 @@ def Path__is_absolute(p: Path) -> bool:
     return str(p).startswith("/")
 
 
-def Path__exists(p: Path) -> bool:
-    return ttw__native_fs_kind(str(p), True) != 0
+def Path__as_uri(p: Path) -> str:
+    single, several = "relative path can't be expressed as a file URI", "relative paths can't be expressed as file URIs"
+    return uri_of(str(p), several if PYTHON >= 314 else single)
 
 
-def Path__is_file(p: Path) -> bool:
-    return ttw__native_fs_kind(str(p), True) == 1
+def quiet_kind(path: str, follow: bool) -> int:
+    try:
+        return ttw__native_fs_kind(path, follow)
+    except OSError:
+        return 0
 
 
-def Path__is_dir(p: Path) -> bool:
-    return ttw__native_fs_kind(str(p), True) == 2
+def kind_at(path: str, follow: bool) -> int:
+    return quiet_kind(path, follow) if PYTHON >= 314 else ttw__native_fs_kind(path, follow)
+
+
+def Path__exists(p: Path, *, follow_symlinks: bool = True) -> bool:
+    return kind_at(str(p), follow_symlinks) != 0
+
+
+def Path__is_file(p: Path, *, follow_symlinks: bool = True) -> bool:
+    return kind_at(str(p), follow_symlinks) == 1
+
+
+def Path__is_dir(p: Path, *, follow_symlinks: bool = True) -> bool:
+    return kind_at(str(p), follow_symlinks) == 2
 
 
 def Path__is_symlink(p: Path) -> bool:
-    return ttw__native_fs_kind(str(p), False) == 3
+    return kind_at(str(p), False) == 3
+
+
+def Path__is_junction(p: Path) -> bool:
+    return False
+
+
+def has_type(path: str, wanted: int) -> bool:
+    if kind_at(path, True) != 4:
+        return False
+    ttw__native_fs_stat(path, True)
+    return (ttw__native_fs_stat_part(0) & 0o170000) == wanted
+
+
+def Path__is_socket(p: Path) -> bool:
+    return has_type(str(p), 0o140000)
+
+
+def Path__is_fifo(p: Path) -> bool:
+    return has_type(str(p), 0o010000)
+
+
+def Path__is_block_device(p: Path) -> bool:
+    return has_type(str(p), 0o060000)
+
+
+def Path__is_char_device(p: Path) -> bool:
+    return has_type(str(p), 0o020000)
+
+
+def Path__is_mount(p: Path) -> bool:
+    text = str(p)
+    if kind_at(text, PYTHON < 312) != 2:
+        return False
+    ttw__native_fs_stat(text, True)
+    inode, device = ttw__native_fs_stat_part(1), ttw__native_fs_stat_part(2)
+    ttw__native_fs_stat(join_text(text, "..") if PYTHON >= 312 else parent_text(text), True)
+    return device != ttw__native_fs_stat_part(2) or inode == ttw__native_fs_stat_part(1)
 
 
 def Path__samefile(p: Path, other: str) -> bool:
@@ -184,6 +172,23 @@ def Path__stat(p: Path, *, follow_symlinks: bool = True) -> _os_stat_result:
 
 def Path__lstat(p: Path) -> _os_stat_result:
     return _os_stat_result(str(p), False)
+
+
+def account(path: str, follow: bool, group: bool) -> str:
+    ttw__native_fs_stat(path, follow)
+    number = ttw__native_fs_stat_part(5 if group else 4)
+    name = ttw__native_fs_account(number, group)
+    if name == "":
+        raise KeyError(f"getgrgid(): gid not found: {number}" if group else f"getpwuid(): uid not found: {number}")
+    return name
+
+
+def Path__owner(p: Path, *, follow_symlinks: bool = True) -> str:
+    return account(str(p), follow_symlinks, False)
+
+
+def Path__group(p: Path, *, follow_symlinks: bool = True) -> str:
+    return account(str(p), follow_symlinks, True)
 
 
 def line_ending(newline: str | None) -> str:
@@ -289,16 +294,27 @@ def Path__touch(p: Path, mode: int = 438, exist_ok: bool = True) -> None:
     ttw__native_fs_touch(str(p), exist_ok, mode)
 
 
-def Path__chmod(p: Path, mode: int) -> None:
-    ttw__native_fs_chmod(str(p), mode)
+def Path__chmod(p: Path, mode: int, *, follow_symlinks: bool = True) -> None:
+    if follow_symlinks:
+        ttw__native_fs_chmod(str(p), mode)
+    else:
+        Path__lchmod(p, mode)
 
 
-def Path__symlink_to(p: Path, target: str) -> None:
+def Path__lchmod(p: Path, mode: int) -> None:
+    ttw__native_fs_lchmod(str(p), mode)
+
+
+def Path__symlink_to(p: Path, target: str, target_is_directory: bool = False) -> None:
     ttw__native_fs_symlink(target, str(p))
 
 
+def Path__hardlink_to(p: Path, target: str) -> None:
+    ttw__native_fs_link(target, str(p))
+
+
 def Path__readlink(p: Path) -> Path:
-    return ttw__native_fs_raw(ttw__native_fs_readlink(str(p)))
+    return ttw__native_fs_raw(normal(ttw__native_fs_readlink(str(p))))
 
 
 def Path__rename(p: Path, target: str) -> Path:
@@ -334,82 +350,13 @@ def Path__iterdir(p: Path) -> list[Path]:
     return out
 
 
-def one(c: str, pat: str, j: int) -> int:
-    ch = pat[j]
-    if ch == "?":
-        return j + 1
-    if ch == "[":
-        end = class_end(pat, j)
-        if end < 0:
-            return j + 1 if c == "[" else -1
-        return end + 1 if in_class(c, pat, j + 1, end) else -1
-    return j + 1 if c == ch else -1
-
-
-def class_end(pat: str, j: int) -> int:
-    k = j + 1
-    if k < len(pat) and pat[k] == "!":
-        k += 1
-    if k < len(pat) and pat[k] == "]":
-        k += 1
-    while k < len(pat) and pat[k] != "]":
-        k += 1
-    return k if k < len(pat) else -1
-
-
-def in_class(c: str, pat: str, start: int, end: int) -> bool:
-    k = start
-    negate = pat[k] == "!"
-    if negate:
-        k += 1
-    found = False
-    while k < end:
-        if k + 2 < end and pat[k + 1] == "-":
-            if pat[k] <= c and c <= pat[k + 2]:
-                found = True
-            k += 3
-        else:
-            if pat[k] == c:
-                found = True
-            k += 1
-    return found != negate
-
-
-def wild(name: str, pat: str) -> bool:
-    i = 0
-    j = 0
-    star = -1
-    mark = 0
-    while i < len(name):
-        if j < len(pat) and pat[j] == "*":
-            star = j
-            mark = i
-            j += 1
-            continue
-        step = one(name[i], pat, j) if j < len(pat) else -1
-        if step >= 0:
-            i += 1
-            j = step
-        elif star >= 0:
-            mark += 1
-            i = mark
-            j = star + 1
-        else:
-            return False
-    while j < len(pat) and pat[j] == "*":
-        j += 1
-    return j == len(pat)
-
-
-def has_wild(seg: str) -> bool:
-    return "*" in seg or "?" in seg or "[" in seg
-
-
 def glob_segments(pattern: str) -> list[str]:
     if pattern.startswith("/"):
         raise NotImplementedError("Non-relative patterns are unsupported")
     segs: list[str] = []
     for part in pattern.split("/"):
+        if PYTHON < 313 and "**" in part and part != "**":
+            raise ValueError("Invalid pattern: '**' can only be an entire path component")
         if part != "" and part != ".":
             segs.append(part)
     if len(segs) == 0:
@@ -422,10 +369,13 @@ def glob_star(base: str, segs: list[str], idx: int, seen: inout[set[tuple[str, i
         return
     seen.add((base, idx))
     glob_walk(base, segs, idx + 1, seen, out)
+    files = PYTHON >= 313 and idx + 1 == len(segs)
     for name in quiet_listing(base):
         sub = child(base, name)
-        if ttw__native_fs_kind(sub, False) == 2:
+        if quiet_kind(sub, False) == 2:
             glob_walk(sub, segs, idx, seen, out)
+        elif files:
+            out.append(sub)
 
 
 def glob_wild(base: str, segs: list[str], idx: int, seen: inout[set[tuple[str, int]]], out: inout[list[str]]) -> None:
@@ -436,16 +386,17 @@ def glob_wild(base: str, segs: list[str], idx: int, seen: inout[set[tuple[str, i
         sub = child(base, name)
         if last:
             out.append(sub)
-        elif ttw__native_fs_kind(sub, True) == 2:
+        elif quiet_kind(sub, True) == 2:
             glob_walk(sub, segs, idx + 1, seen, out)
 
 
 def glob_fixed(base: str, segs: list[str], idx: int, seen: inout[set[tuple[str, int]]], out: inout[list[str]]) -> None:
     sub = child(base, segs[idx])
-    found = ttw__native_fs_kind(sub, True)
-    if idx + 1 == len(segs) and found != 0:
+    last = idx + 1 == len(segs)
+    found = quiet_kind(sub, not last or PYTHON < 313)
+    if last and found != 0:
         out.append(sub)
-    elif idx + 1 < len(segs) and found == 2:
+    elif not last and found == 2:
         glob_walk(sub, segs, idx + 1, seen, out)
 
 
@@ -465,12 +416,12 @@ def Path__glob(p: Path, pattern: str) -> list[Path]:
     base = str(p)
     found: list[str] = []
     seen: set[tuple[str, int]] = set()
-    if ttw__native_fs_kind(base, True) == 2:
+    if quiet_kind(base, True) == 2:
         glob_walk(base, segs, 0, seen, found)
     out: list[Path] = []
     dirs_only = pattern.endswith("/")
     for text in found:
-        if not dirs_only or ttw__native_fs_kind(text, True) == 2:
+        if not dirs_only or quiet_kind(text, True) == 2:
             out.append(ttw__native_fs_raw(text))
     return out
 
@@ -585,66 +536,143 @@ def Path__home() -> Path:
     return Path__expanduser(ttw__native_fs_raw("~"))
 
 
+def Path__path_walk_root(p: Path) -> str:
+    return str(p)
+
+
+def Path__path_walk_links(p: Path, dirs: inout[list[str]], files: inout[list[str]]) -> None:
+    links = [name for name in dirs if quiet_kind(join_text(str(p), name), False) == 3]
+    for name in links:
+        dirs.remove(name)
+        files.append(name)
+
+
+def Path__path_walk_item(p: Path, dirs: list[str], files: list[str], follow: bool) -> tuple[Path, list[str], list[str]]:
+    folders = dirs[:]
+    others = files[:]
+    if not follow:
+        Path__path_walk_links(p, folders, others)
+    return p, folders, others
+
+
 def Path__with_name(p: Path, name: str) -> Path:
-    text = str(p)
-    if name_of(text) == "":
-        raise ValueError(f"PosixPath({text!r}) has an empty name")
-    if name == "" or "/" in name or name == ".":
-        raise ValueError(f"Invalid name {name!r}")
-    return ttw__native_fs_raw(normal(join_text(parent_text(text), name)))
+    return ttw__native_fs_raw(with_name_text(str(p), name, "PosixPath"))
 
 
 def Path__with_stem(p: Path, stem: str) -> Path:
-    return Path__with_name(p, stem + suffix_of(name_of(str(p))))
+    return ttw__native_fs_raw(with_stem_text(str(p), stem, "PosixPath"))
 
 
 def Path__with_suffix(p: Path, suffix: str) -> Path:
-    text = str(p)
-    if "/" in suffix or (suffix != "" and not suffix.startswith(".")) or suffix == ".":
-        raise ValueError(f"Invalid suffix {suffix!r}")
-    name = name_of(text)
-    if name == "":
-        raise ValueError(f"PosixPath({text!r}) has an empty name")
-    stem = name[: len(name) - len(suffix_of(name))]
-    return ttw__native_fs_raw(normal(join_text(parent_text(text), stem + suffix)))
+    return ttw__native_fs_raw(with_suffix_text(str(p), suffix, "PosixPath"))
 
 
-def relative_text(text: str, other: str) -> str | None:
-    a = pieces(text)
-    b = pieces(other)
-    if text.startswith("/") != other.startswith("/") or len(b) > len(a):
-        return None
-    for i in range(len(b)):
-        if a[i] != b[i]:
-            return None
-    out = ""
-    for i in range(len(b), len(a)):
-        out = join_text(out, a[i])
-    return normal(out)
+def Path__relative_to(p: Path, other: str, *others: str, walk_up: bool = False) -> Path:
+    return ttw__native_fs_raw(relative_from(str(p), base_text("relative_to", other, others), walk_up))
 
 
-def Path__relative_to(p: Path, other: str) -> Path:
-    found = relative_text(str(p), normal(other))
-    if found is None:
-        raise ValueError(f"{str(p)!r} is not in the subpath of {normal(other)!r}")
-    return ttw__native_fs_raw(found)
-
-
-def Path__is_relative_to(p: Path, other: str) -> bool:
-    return relative_text(str(p), normal(other)) is not None
+def Path__is_relative_to(p: Path, other: str, *others: str) -> bool:
+    return relative_text(str(p), base_text("is_relative_to", other, others)) is not None
 
 
 def Path__match(p: Path, pattern: str) -> bool:
-    pats = pieces(normal(pattern))
-    parts = pieces(str(p))
-    if len(pats) == 0:
-        raise ValueError("empty pattern")
-    if len(pats) > len(parts) or (pattern.startswith("/") and len(pats) != len(parts)):
-        return False
-    for i in range(len(pats)):
-        if not wild(parts[len(parts) - 1 - i], pats[len(pats) - 1 - i]):
-            return False
-    return True
+    return matches(str(p), pattern)
 
 
-__all__ = ["Path", "Path__cwd", "Path__home"]
+def Path__full_match(p: Path, pattern: str) -> bool:
+    return matches_whole(str(p), pattern)
+
+
+def PurePath__make(*parts: str) -> PurePath:
+    return ttw__native_pure_raw(normal(join_all("", parts)))
+
+
+def PurePath__divide(p: PurePath, other: str) -> PurePath:
+    return ttw__native_pure_raw(normal(join_text(str(p), other)))
+
+
+def PurePath__joinpath(p: PurePath, *others: str) -> PurePath:
+    return ttw__native_pure_raw(normal(join_all(str(p), others)))
+
+
+def PurePath__name(p: PurePath) -> str:
+    return name_of(str(p))
+
+
+def PurePath__suffix(p: PurePath) -> str:
+    return suffix_of(name_of(str(p)))
+
+
+def PurePath__suffixes(p: PurePath) -> list[str]:
+    return suffixes_of(name_of(str(p)))
+
+
+def PurePath__stem(p: PurePath) -> str:
+    return stem_of(name_of(str(p)))
+
+
+def PurePath__parent(p: PurePath) -> PurePath:
+    return ttw__native_pure_raw(parent_text(str(p)))
+
+
+def PurePath__parents(p: PurePath) -> tuple[PurePath, ...]:
+    return tuple([ttw__native_pure_raw(up) for up in parent_texts(str(p))])
+
+
+def PurePath__parts(p: PurePath) -> tuple[str, ...]:
+    return tuple(pieces(str(p)))
+
+
+def PurePath__anchor(p: PurePath) -> str:
+    return root_of(str(p))
+
+
+def PurePath__drive(p: PurePath) -> str:
+    return ""
+
+
+def PurePath__root(p: PurePath) -> str:
+    return root_of(str(p))
+
+
+def PurePath__as_posix(p: PurePath) -> str:
+    return str(p)
+
+
+def PurePath__is_absolute(p: PurePath) -> bool:
+    return str(p).startswith("/")
+
+
+def PurePath__as_uri(p: PurePath) -> str:
+    return uri_of(str(p), "relative path can't be expressed as a file URI")
+
+
+def PurePath__with_name(p: PurePath, name: str) -> PurePath:
+    return ttw__native_pure_raw(with_name_text(str(p), name, "PurePosixPath"))
+
+
+def PurePath__with_stem(p: PurePath, stem: str) -> PurePath:
+    return ttw__native_pure_raw(with_stem_text(str(p), stem, "PurePosixPath"))
+
+
+def PurePath__with_suffix(p: PurePath, suffix: str) -> PurePath:
+    return ttw__native_pure_raw(with_suffix_text(str(p), suffix, "PurePosixPath"))
+
+
+def PurePath__relative_to(p: PurePath, other: str, *others: str, walk_up: bool = False) -> PurePath:
+    return ttw__native_pure_raw(relative_from(str(p), base_text("relative_to", other, others), walk_up))
+
+
+def PurePath__is_relative_to(p: PurePath, other: str, *others: str) -> bool:
+    return relative_text(str(p), base_text("is_relative_to", other, others)) is not None
+
+
+def PurePath__match(p: PurePath, pattern: str) -> bool:
+    return matches(str(p), pattern)
+
+
+def PurePath__full_match(p: PurePath, pattern: str) -> bool:
+    return matches_whole(str(p), pattern)
+
+
+__all__ = ["Path", "Path__cwd", "Path__home", "PurePath"]

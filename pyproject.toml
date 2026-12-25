@@ -55,7 +55,12 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 "src/typethon/libraries/difflib/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
 "src/typethon/libraries/pprint/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
 "src/typethon/libraries/tempfile/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
+"src/typethon/libraries/shutil/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
 "src/typethon/libraries/zipfile/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
+"src/typethon/libraries/tarfile/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
+"src/typethon/libraries/xml/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
+"src/typethon/libraries/email/**/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
+"src/typethon/libraries/smtplib/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
 "tests/run/classes/computed_class_values.py" = ["RUF012", "UP031"]
 "tests/run/classes/class_tuple_constants.py" = ["RUF012"]
 "tests/support/http_servers/*.py" = ["ANN401", "RUF012", "UP031"]
@@ -394,6 +399,16 @@ layers = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "typethon.libraries.getpass has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.getpass"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
 name = "typethon.libraries.socket has no import cycle"
 type = "layers"
 exhaustive = true
@@ -514,6 +529,8 @@ layers = [
     "library",
     "forms",
     "definitions",
+    "texts",
+    "patterns",
 ]
 
 [[tool.importlinter.contracts]]
@@ -767,6 +784,7 @@ layers = [
     "nested_definitions",
     "nested_imports",
     "decided",
+    "package_files",
     "package_versions",
     "project_rename",
     "resolve",
@@ -795,6 +813,9 @@ layers = [
     "contextlib",
     "contextvars",
     "csv",
+    "smtplib",
+    "ssl",
+    "email",
     "datetime",
     "difflib",
     "dotenv",
@@ -805,15 +826,20 @@ layers = [
     "html",
     "ipaddress",
     "mimetypes",
+    "inspect",
+    "locale",
     "pprint",
+    "xml",
     "pydantic_settings",
     "pydantic",
     "fractions",
     "functools",
     "dataclasses",
+    "getpass",
     "gzip",
     "heapq",
     "http",
+    "tarfile",
     "subprocess",
     "io",
     "itertools",
@@ -822,11 +848,11 @@ layers = [
     "math",
     "operator",
     "os",
+    "shutil",
     "pathlib",
     "filesystem",
     "random",
     "re",
-    "shutil",
     "signal",
     "socket",
     "sqlmodel",
@@ -1164,6 +1190,87 @@ layers = [
     "forms",
     "callers",
     "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.tarfile has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.tarfile"]
+layers = [
+    "library",
+    "forms",
+    "definitions",
+    "parts",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.inspect has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.inspect"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.locale has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.locale"]
+layers = [
+    "library",
+    "forms",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.email has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.email"]
+layers = [
+    "library",
+    "forms",
+    "definitions",
+    "bodies",
+    "folding",
+    "addresses",
+    "coding",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.smtplib has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.smtplib"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.ssl has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.ssl"]
+layers = [
+    "library",
+    "definitions",
+]
+
+[[tool.importlinter.contracts]]
+name = "typethon.libraries.xml has no import cycle"
+type = "layers"
+exhaustive = true
+containers = ["typethon.libraries.xml"]
+layers = [
+    "library",
+    "forms",
+    "holders",
+    "definitions",
+    "parts",
 ]
 
 [[tool.importlinter.contracts]]

@@ -1,0 +1,8 @@
+error[unresolved-import]: typethon compiles for Linux and macOS
+ --> pathlib_of_windows.py:1:1
+  |
+1 | from pathlib import PureWindowsPath
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `PurePath`, whose paths are those of the system
+
+1 error

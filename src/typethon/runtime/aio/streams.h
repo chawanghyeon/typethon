@@ -599,7 +599,7 @@ static void tt_wire_abort(tt_sync *h, int line) { tt_wire_sever(tt_wire_of(h)); 
 
 static tt_str tt_wire_host(tt_sync *h, bool peer, int line) {
     tt_endpoint *e = peer ? &tt_wire_of(h)->peer : &tt_wire_of(h)->own;
-    return tt_str_new(e->host, (int64_t)strlen(e->host));
+    return tt_cstr_str(e->host);
 }
 
 static int64_t tt_wire_port(tt_sync *h, bool peer, int line) {

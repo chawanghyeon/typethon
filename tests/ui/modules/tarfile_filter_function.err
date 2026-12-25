@@ -1,0 +1,8 @@
+error[unresolved-import]: a filter of `tarfile` is named by the text of `filter=`
+ --> tarfile_filter_function.py:5:13
+  |
+5 |     check = tarfile.data_filter
+  |             ^^^^^^^^^^^^^^^^^^^
+  = help: write `extractall(path, filter="data")`, or `"tar"` or `"fully_trusted"`; `members=` takes a list
+
+1 error

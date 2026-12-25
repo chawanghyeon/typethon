@@ -13,6 +13,10 @@ class TextIO:
         self.shut: bool = False
 
     @property
+    def name(self) -> str:
+        raise AttributeError("'_io.StringIO' object has no attribute 'name'")
+
+    @property
     def closed(self) -> bool:
         return self.shut
 
@@ -79,6 +83,10 @@ def text_lines(file: inout[TextIO]) -> Iterator[str]:
 class BinaryIO:
     def __init__(self) -> None:
         self.shut: bool = False
+
+    @property
+    def name(self) -> str:
+        raise AttributeError("'_io.BytesIO' object has no attribute 'name'")
 
     @property
     def closed(self) -> bool:
@@ -152,6 +160,10 @@ class TextIOWrapper(TextIO):
     def __repr__(self) -> str:
         return "<_io.TextIOWrapper>"
 
+    @property
+    def name(self) -> str:
+        return self.handle.ttw__name()
+
     def close(self: inout[Self]) -> None:
         self.shut = True
         self.handle.close()
@@ -210,6 +222,10 @@ class BufferedReader(BinaryIO):
 
     def __repr__(self) -> str:
         return "<_io.BufferedReader>"
+
+    @property
+    def name(self) -> str:
+        return self.handle.ttw__name()
 
     def close(self: inout[Self]) -> None:
         self.shut = True

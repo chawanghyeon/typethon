@@ -60,7 +60,7 @@ def order(groups: dict[str, dict[str, int]]) -> None:
 
 
 def echo(command: tuple[str, ...]) -> None:
-    print(subprocess.run(list(command), capture_output=True, text=True).stdout)
+    print(subprocess.run(command, capture_output=True, text=True).stdout)
 
 
 def main() -> None:

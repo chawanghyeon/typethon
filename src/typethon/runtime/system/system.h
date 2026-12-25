@@ -12,7 +12,6 @@ static void tt_args_set(int argc, char **argv) {
     tt_args_values = argv;
 }
 
-static tt_str tt_cstr_str(const char *s) { return tt_str_new(s, (int64_t)strlen(s)); }
 
 static const char *tt_env_lookup(tt_str *k) {
     if (memchr(k->ptr, 0, (size_t)k->len)) return NULL;
@@ -142,6 +141,11 @@ static void tt_os_exit(int64_t status, int line) {
     if (tt_unwinding) return;
     if (status == (int64_t)(int)status) _exit((int)status);
     tt_raise(TT_OVERFLOW_ERROR, TT_NOT_C_INT, line);
+}
+
+static void tt_sys_by_line(bool on) {
+    tt_out_flush();
+    tt_out_by_line = on;
 }
 
 static void tt_sys_exit_none(int line) {

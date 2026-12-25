@@ -106,7 +106,7 @@ if __name__ == "__main__":
 
 ## Files
 
-- `open` takes a literal mode without `+`. Text is UTF-8 unless `encoding=` names utf-8-sig,
+- `open` takes a literal mode, also with `+`. Text is UTF-8 unless `encoding=` names utf-8-sig,
   utf-16, cp1252, latin-1 or ascii; `Path.read_text` and `write_text` take the same.
 - A function that reads or writes a file it is given takes `out: inout[TextIO]` or `src: inout[BinaryIO]`, with the names
   from `typing`. An open file, `sys.stdout`, `io.StringIO()` and `io.BytesIO()` all fit. A class that keeps one takes
@@ -114,9 +114,9 @@ if __name__ == "__main__":
 - `Path` is not `str`: pass `Path(text)` where a `Path` is expected and `str(path)` where a `str` is, and compare
   `str(path)` with a text. A parameter of type `str | Path` or `str | os.PathLike[str]` takes both: start with
   `path = Path(path)`, without an `isinstance` test. `iterdir` and `glob` give lists.
-- A `csv` writer is made over a file that a variable or a field holds. Options are keywords.
+- A `csv` writer is made over a file that a variable or a field holds, and is not passed on: pass the file. Options are keywords.
 - `os.environ[key] = value`, `del`, `setdefault`, `pop` and `update` change the environment of a program. An extension
-  module only reads it. `os.walk` and `os.scandir` are called in the `for` that reads them. No `os.system`.
+  module only reads it. `os.walk` and `os.scandir` are called in the `for` that reads them.
 - `stat` has the mode constants, `S_ISDIR` and the others, `S_IMODE`, `S_IFMT` and `filemode`.
 - `tempfile` has `TemporaryDirectory`, `NamedTemporaryFile`, `TemporaryFile`, `mkdtemp` and `gettempdir`.
 - `configparser`: write with `cfg.set(section, key, value)`, not `cfg["a"]["x"] = ...`.
@@ -126,7 +126,16 @@ if __name__ == "__main__":
 - `ast.literal_eval(text)` gives an `Any`, or enters a typed variable as `json.loads` does.
 - `http.HTTPStatus`, `http.client.responses` and the exceptions of `http.client` are there; `HTTPConnection` is not.
 - `http.server` has `HTTPServer`, `BaseHTTPRequestHandler` and `SimpleHTTPRequestHandler`, one request at a time.
+- `email` writes messages and does not read them: `EmailMessage` and the `email.mime` classes, all of the type
+  `email.message.Message`. Read a part with `msg.get_payload(0)`. A date in a header is `format_datetime(d)`.
+- `smtplib`: `SMTP` and `SMTP_SSL`, in a `with`. Check the server with `starttls(context=ssl.create_default_context())`;
+  `ssl` has that context and its `check_hostname` and `verify_mode` only.
 - `zipfile`: open an archive in a `with`, and add members with `write` or `writestr`.
+- `xml.etree.ElementTree`: `for item in root.findall("item")` may change `item`. After `part = root.find("part")` write
+  `assert part is not None`. An element has one parent: `other.append(copy.deepcopy(item))`. No `iterparse` or `QName`.
+- `locale.setlocale` changes nothing typethon prints. `inspect` has `cleandoc` only.
+- `tarfile`: plain and gzip archives, opened in a `with`. A `filter=` of `add` is
+  `def f(info: own[tarfile.TarInfo]) -> tarfile.TarInfo | None`, and that of `extractall` is a text such as `"data"`.
 
 ## sqlite3
 

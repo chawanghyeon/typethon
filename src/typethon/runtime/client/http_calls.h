@@ -264,7 +264,7 @@ static tt_str tt_net_proxy(int64_t client, bool secure, tt_str *url, int line) {
     tt_net_clear(&after);
     tt_net_url_clear(held);
     *held = next;
-    return tt_str_new(why, (int64_t)strlen(why));
+    return tt_cstr_str(why);
 }
 
 static tt_str tt_net_cookies_text(const tt_net_cookie *jar) {

@@ -7,6 +7,7 @@ from typethon.middle.library import Library, Phase, Stage, visiting
 LIBRARY = Library(
     name=MODULE,
     module=True,
+    whole_names=(f"{MODULE}.terminal_size",),
     derived=entries(TABLE),
     constants=CONSTANTS,
     lower=lambda given: visiting(lower(given)),

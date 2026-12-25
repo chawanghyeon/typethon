@@ -247,7 +247,7 @@ static void tt_server_finish(tt_sync *h, int line) {
 static int64_t tt_server_count(tt_sync *h, int line) { return tt_server_of(h)->closed ? 0 : tt_server_of(h)->count; }
 
 static tt_str tt_server_host(tt_sync *h, int64_t i, int line) {
-    return tt_sock_name(tt_server_of(h)->ears[i].name.host);
+    return tt_cstr_str(tt_server_of(h)->ears[i].name.host);
 }
 
 static int64_t tt_server_port(tt_sync *h, int64_t i, int line) { return tt_server_of(h)->ears[i].name.port; }

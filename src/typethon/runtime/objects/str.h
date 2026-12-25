@@ -21,6 +21,8 @@ static tt_str tt_str_known(const char *s, int64_t n, int64_t chars) {
 
 static tt_str tt_str_new(const char *s, int64_t n) { return tt_str_known(s, n, tt_count_chars(s, n)); }
 
+static tt_str tt_cstr_str(const char *s) { return tt_str_new(s, (int64_t)strlen(s)); }
+
 static tt_str tt_text_str(tt_text *text) {
     int64_t n = (int64_t)text->len, chars = tt_count_chars(text->ptr, n);
     if (n > 1) return (tt_str){tt_realloc(text->ptr, text->len), n, chars};

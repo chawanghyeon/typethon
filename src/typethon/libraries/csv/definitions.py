@@ -26,6 +26,7 @@ class Dialect:
         doublequote: bool,
         skipinitialspace: bool,
         lineterminator: str,
+        strict: bool = False,
     ) -> None:
         if len(delimiter) != 1:
             raise TypeError('"delimiter" must be a 1-character string')
@@ -41,6 +42,7 @@ class Dialect:
         self.doublequote: bool = doublequote
         self.skipinitialspace: bool = skipinitialspace
         self.lineterminator: str = lineterminator
+        self.strict: bool = strict
 
 
 def stop(line: str, start: int, d: Dialect) -> int:
@@ -56,7 +58,7 @@ class Rows:
         self.dialect: Dialect = dialect
         self.rows: list[list[str]] = []
         self.ends: list[int] = []
-        self.bad: list[int] = []
+        self.bad: dict[int, str] = {}
         self.count: int = 0
         self.held: list[str] = []
         self.inside: bool = False
@@ -74,6 +76,10 @@ class Rows:
                 mark = i
             else:
                 end = stop(line, i + 1, self.dialect)
+                if self.dialect.strict and self.dialect.doublequote and end > i + 1:
+                    reason = f"'{self.dialect.delimiter}' expected after '{self.dialect.quotechar}'"
+                    self.refuse(reason)
+                    return -1
                 self.held.append(line[mark:i])
                 self.held.append(line[i + 1 : end])
                 self.close()
@@ -81,6 +87,11 @@ class Rows:
         self.held.append(line[mark:n])
         self.inside = True
         return -1
+
+    def refuse(self: inout[Self], reason: str) -> None:
+        self.bad[len(self.rows) - 1] = reason
+        self.held = []
+        self.inside = False
 
     def close(self: inout[Self]) -> None:
         self.rows[-1].append("".join(self.held))
@@ -111,14 +122,16 @@ class Rows:
         while 0 <= i < len(line) and line[i] == self.dialect.delimiter:
             i = self.field(line, i + 1)
         if i >= 0 and line[i:].strip("\r\n") != "":
-            self.bad.append(len(self.rows) - 1)
+            self.refuse("new-line character seen in unquoted field - do you need to open the file with newline=''?")
 
 
 def rows_of(lines: list[str], dialect: own[Dialect]) -> Rows:
     rows = Rows(dialect)
     for line in lines:
         rows.add(line)
-    if rows.inside:
+    if rows.inside and rows.dialect.strict:
+        rows.refuse("unexpected end of data")
+    elif rows.inside:
         rows.close()
     rows.rows.reverse()
     return rows
@@ -140,7 +153,7 @@ class Reader:
         self.line_num = self.found.ends[self.at]
         self.at += 1
         if self.at - 1 in self.found.bad:
-            raise Error("new-line character seen in unquoted field - do you need to open the file with newline=''?")
+            raise Error(self.found.bad[self.at - 1])
         return row
 
     def step(self: inout[Self]) -> list[str] | None:
@@ -160,8 +173,9 @@ def reader__numbered(  # noqa: PLR0913
     quoting: int = 0,
     doublequote: bool = True,
     skipinitialspace: bool = False,
+    strict: bool = False,
 ) -> Reader:
-    return Reader(lines, Dialect(delimiter, quotechar, quoting, doublequote, skipinitialspace, "\r\n"))
+    return Reader(lines, Dialect(delimiter, quotechar, quoting, doublequote, skipinitialspace, "\r\n", strict))
 
 
 def reader(  # noqa: PLR0913
@@ -171,8 +185,9 @@ def reader(  # noqa: PLR0913
     quoting: int = 0,
     doublequote: bool = True,
     skipinitialspace: bool = False,
+    strict: bool = False,
 ) -> Iterator[list[str]]:
-    d = Dialect(delimiter, quotechar, quoting, doublequote, skipinitialspace, "\r\n")
+    d = Dialect(delimiter, quotechar, quoting, doublequote, skipinitialspace, "\r\n", strict)
     found = Reader(lines, d)
     while found.more():
         yield found.following()
@@ -189,8 +204,9 @@ class DictReader:
         quoting: int = 0,
         doublequote: bool = True,
         skipinitialspace: bool = False,
+        strict: bool = False,
     ) -> None:
-        d = Dialect(delimiter, quotechar, quoting, doublequote, skipinitialspace, "\r\n")
+        d = Dialect(delimiter, quotechar, quoting, doublequote, skipinitialspace, "\r\n", strict)
         self.reader: Reader = Reader(lines, d)
         self.names: list[str] = []
         self.line_num: int = 0

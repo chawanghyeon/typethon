@@ -207,6 +207,7 @@ typedef struct {
 } tt_text;
 
 static tt_text *tt_out_into;
+static bool tt_out_by_line;
 static void tt_text_put(tt_text *t, const char *p, size_t n);
 
 static void tt_out_put(const char *p, size_t n) {
@@ -214,6 +215,7 @@ static void tt_out_put(const char *p, size_t n) {
         tt_text_put(tt_out_into, p, n);
         return;
     }
+    bool ends_line = tt_out_by_line && n > 0 && (memchr(p, '\n', n) || memchr(p, '\r', n));
     while (n > 0) {
         if (tt_out_len == sizeof tt_out_buf) tt_out_flush();
         size_t room = sizeof tt_out_buf - tt_out_len, k = n < room ? n : room;
@@ -222,6 +224,7 @@ static void tt_out_put(const char *p, size_t n) {
         p += k;
         n -= k;
     }
+    if (ends_line) tt_out_flush();
 }
 
 static void tt_out_char(int c) {

@@ -1,7 +1,7 @@
-error[invalid-arguments]: `wrap` has no parameter `expand_tabs`
- --> library_wrap_option_missing.py:5:40
+error[invalid-arguments]: `wrap` has no parameter `expand_tab`
+ --> library_wrap_option_missing.py:5:39
   |
-5 |     print(wrap("a b c", 3, expand_tabs=False))
-  |                                        ^^^^^
+5 |     print(wrap("a b c", 3, expand_tab=False))
+  |                                       ^^^^^
 
 1 error

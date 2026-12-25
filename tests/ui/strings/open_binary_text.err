@@ -11,16 +11,10 @@ error[invalid-assignment]: cannot assign str to `data` of type bytes
   |                       ^^^^^^^^
   = help: annotate `data: str`, or give it a value of type bytes
 
-error[invalid-argument-type]: `rb+` is not a mode of `open`: `+` modes read and write one file, which a file here does not
- --> open_binary_text.py:6:27
-  |
-6 |     with open("data.bin", "rb+") as h:
-  |                           ^^^^^
-
 error[invalid-argument-type]: `rbt` is not a mode of `open`: a file is text or binary, not both
  --> open_binary_text.py:8:27
   |
 8 |     with open("data.bin", "rbt") as k:
   |                           ^^^^^
 
-4 errors
+3 errors

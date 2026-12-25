@@ -40,13 +40,15 @@ BYTES_OPENS = {
     "a": Intrinsic.OPEN_APPEND_BYTES,
     "x": Intrinsic.OPEN_CREATE_BYTES,
 }
+UPDATES = {"r": "u", "w": "o", "a": "e", "x": "c"}
+WRITES = ("w", "a", "x")
 OPEN_PARAMS = ["file", "mode", "buffering", "encoding", "errors", "newline"]
 FLUSHED = help_only("leave it out, and call `f.flush()` where the text must reach the file")
 RAW_NEWLINES = ("", "\n")
 BUFFERS = (3, 4, 5)
 GROUP_CALLED = (GROUP_OPEN, GROUP_TAKE, GROUP_KEEP, GROUP_CLOSE)
 SPECIAL_CALLS = ("open", "input", "$std_stream", "$throw", "$returned", "$stopped", *GROUP_CALLED)
-ASKED = ("fileno", "isatty", "readable", "writable", "seekable")
+ASKED = ("fileno", "isatty", "readable", "writable", "seekable", "$name")
 Methods = dict[str, tuple[list[Type], Type, Intrinsic]]
 MOVES: Methods = {
     "seek": ([INT], INT, Intrinsic.FILE_SEEK),
@@ -57,6 +59,7 @@ MOVES: Methods = {
     "readable": ([], BOOL, Intrinsic.FILE_READABLE),
     "writable": ([], BOOL, Intrinsic.FILE_WRITABLE),
     "seekable": ([], BOOL, Intrinsic.FILE_SEEKABLE),
+    "$name": ([], STR, Intrinsic.FILE_NAME),
 }
 MOVES_WITH_ARGUMENT: Methods = {
     "seek": ([INT, INT], INT, Intrinsic.FILE_SEEK_FROM),
@@ -121,22 +124,34 @@ def open_file(cx: FnCtxt, e: ast.Call) -> Type:
         return open_descriptor(cx, e, given, mode, binary)
     if binary:
         binary_arguments(given)
-        open_as(cx, e, given["file"], BYTES_OPENS[mode], [])
+        updates = [] if mode in BYTES_OPENS else constants_at([ord(mode)], e)
+        open_as(cx, e, [given["file"]], BYTES_OPENS.get(mode, Intrinsic.OPEN_UPDATE_BYTES), updates)
         return BFILE
-    raw, errors = raw_newlines(given.get("newline")), error_handler(given.get("errors"))
-    encoding = given.get("encoding")
+    open_text(cx, e, given, mode)
+    return FILE
+
+
+def open_text(cx: FnCtxt, e: ast.Call, given: dict[str, ast.expr], mode: str) -> None:
+    letter, errors = mode_letter(mode, given.get("newline"), e), error_handler(given.get("errors"))
+    file, encoding, handler = given["file"], given.get("encoding"), constants_at([errors], e)
     if encoding is not None and not isinstance(encoding, ast.Constant):
-        reading = mode == "r"
-        open_named(cx, e, [given["file"], encoding], "R" if raw and reading else mode, errors if reading else 0)
-        return FILE
+        open_as(cx, e, [file, encoding], Intrinsic.OPEN_ENCODED, [letter, *handler])
+        return
     codec = codec_number(None if encoding is None or is_none(encoding) else encoding)
     if codec:
-        open_as(cx, e, given["file"], Intrinsic.OPEN_CODED, [codec, ord("R" if raw and mode == "r" else mode), errors])
-    elif errors and mode == "r":
-        open_as(cx, e, given["file"], Intrinsic.OPEN_DECODING, [raw, errors])
+        open_as(cx, e, [file], Intrinsic.OPEN_CODED, [*constants_at([codec], e), letter, *handler])
+    elif mode not in OPENS or not isinstance(letter, ast.Constant) or (errors and mode == "r"):
+        open_as(cx, e, [file], Intrinsic.OPEN_DECODING, [letter, *handler])
     else:
-        open_as(cx, e, given["file"], Intrinsic.OPEN_READ_RAW if raw and mode == "r" else OPENS[mode], [])
-    return FILE
+        open_as(cx, e, [file], Intrinsic.OPEN_READ_RAW if letter.value == ord("R") else OPENS[mode], [])
+
+
+def mode_letter(mode: str, newline: ast.expr | None, e: ast.Call) -> ast.expr:
+    if isinstance(newline, ast.IfExp):
+        body, orelse = mode_letter(mode, newline.body, e), mode_letter(mode, newline.orelse, e)
+        return placed(ast.IfExp(newline.test, body, orelse), newline)
+    raw = raw_newlines(newline) and mode not in WRITES
+    return constants_at([ord(mode.upper() if raw else mode)], e)[0]
 
 
 def open_descriptor(cx: FnCtxt, e: ast.Call, given: dict[str, ast.expr], mode: str, binary: bool) -> Type:
@@ -146,26 +161,18 @@ def open_descriptor(cx: FnCtxt, e: ast.Call, given: dict[str, ast.expr], mode: s
     if errors or (encoding is not None and not is_none(encoding) and codec_number(encoding)):
         message = "a file made from a descriptor reads and writes UTF-8 and takes no `errors`"
         raise error_at(e, Code.INVALID_ARGUMENTS, message, help_only("open the file by its path"))
-    raw = not binary and raw_newlines(given.get("newline"))
-    cx.arguments[e] = [given["file"], *constants_at([ord("R" if raw and mode == "r" else mode), binary], e)]
+    letter = mode_letter(mode, given.get("newline"), e)
+    cx.arguments[e] = [given["file"], letter, *constants_at([binary], e)]
     typed_arguments(cx, e, [(t, Mode.READ) for t in (INT, INT, BOOL)], "`open`")
     cx.calls[e] = Intrinsic.OPEN_DESCRIPTOR
     return BFILE if binary else FILE
 
 
-def open_as(cx: FnCtxt, e: ast.Call, file: ast.expr, how: Intrinsic, options: list[bool | int]) -> None:
-    cx.arguments[e] = [file, *constants_at(options, e)]
-    read_as_base(cx, [file])
-    kinds = [BOOL if isinstance(value, bool) else INT for value in options]
-    typed_arguments(cx, e, [(t, Mode.READ) for t in (STR, *kinds)], "`open`")
-    cx.calls[e] = how
-
-
-def open_named(cx: FnCtxt, e: ast.Call, texts: list[ast.expr], mode: str, errors: int) -> None:
-    cx.arguments[e] = [*texts, *constants_at([ord(mode), errors], e)]
+def open_as(cx: FnCtxt, e: ast.Call, texts: list[ast.expr], how: Intrinsic, options: list[ast.expr]) -> None:
+    cx.arguments[e] = [*texts, *options]
     read_as_base(cx, texts)
-    typed_arguments(cx, e, [(t, Mode.READ) for t in (STR, STR, INT, INT)], "`open`")
-    cx.calls[e] = Intrinsic.OPEN_ENCODED
+    typed_arguments(cx, e, [*[(STR, Mode.READ)] * len(texts), *[(INT, Mode.READ)] * len(options)], "`open`")
+    cx.calls[e] = how
 
 
 def error_handler(errors: ast.expr | None) -> int:
@@ -192,14 +199,12 @@ def open_mode(mode: ast.expr | None, e: ast.Call) -> tuple[str, bool]:
     text = mode.value if isinstance(mode, ast.Constant) else None
     if not isinstance(text, str):
         raise error_at(mode, Code.INVALID_ARGUMENT_TYPE, "the mode of `open` is a string literal")
-    binary = text.count("b") == 1
-    plain = text.replace("b", "") if binary else text.removesuffix("t")
-    if plain not in OPENS:
-        reason = "`+` modes read and write one file, which a file here does not" if "+" in text else "unknown mode"
-        if binary and "t" in text:
-            reason = "a file is text or binary, not both"
+    kinds, binary, updates = [c for c in text if c in OPENS], "b" in text, "+" in text
+    both = binary and "t" in text
+    if both or len(kinds) != 1 or sorted(text) != sorted({*text} & {*kinds, "b", "t", "+"}):
+        reason = "a file is text or binary, not both" if both else "unknown mode"
         raise error_at(mode, Code.INVALID_ARGUMENT_TYPE, f"`{text}` is not a mode of `open`: {reason}")
-    return plain, binary
+    return UPDATES[kinds[0]] if updates else kinds[0], binary
 
 
 def input_line(cx: FnCtxt, e: ast.Call) -> Type:

@@ -252,14 +252,32 @@ static bool tt_dt_directive(const tt_dt_parts *p, char c) {
     return true;
 }
 
+static bool tt_dt_unpadded(const tt_dt_parts *p, char c) {
+    struct tm at = {.tm_sec = (int)p->second, .tm_min = (int)p->minute, .tm_hour = (int)p->hour, .tm_mday = (int)p->day};
+    char how[] = {'%', '-', c, 0}, b[16];
+    if (!c || !strchr("dmyHIMSj", c)) return false;
+    at.tm_mon = (int)p->month - 1;
+    at.tm_year = (int)p->year - 1900;
+    at.tm_yday = (int)tt_dt_yday(p);
+    size_t n = strftime(b, sizeof b, how, &at);
+    tt_out_put(b, n);
+    return true;
+}
+
 static tt_str tt_dt_strftime_parts(tt_dt_parts parts, tt_str *fmt, int line) {
     const tt_dt_parts *p = &parts;
     tt_text text = {0};
     tt_text *was = tt_capture(&text);
     bool ok = true;
     for (int64_t i = 0; i < fmt->len && ok; i++) {
-        if (fmt->ptr[i] != '%' || i + 1 == fmt->len) tt_out_char((unsigned char)fmt->ptr[i]);
-        else ok = tt_dt_directive(p, fmt->ptr[++i]);
+        if (fmt->ptr[i] != '%' || i + 1 == fmt->len) {
+            tt_out_char((unsigned char)fmt->ptr[i]);
+        } else if (fmt->ptr[i + 1] == '-' && i + 2 < fmt->len) {
+            i += 2;
+            ok = tt_dt_unpadded(p, fmt->ptr[i]);
+        } else {
+            ok = tt_dt_directive(p, fmt->ptr[++i]);
+        }
     }
     tt_capture(was);
     if (!ok) {

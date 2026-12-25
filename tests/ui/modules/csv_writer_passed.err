@@ -1,0 +1,28 @@
+error[unresolved-attribute]: unknown method `writerow`
+ --> csv_writer_passed.py:7:5
+  |
+7 |     w.writerow(row)
+  |     ^^^^^^^^^^
+
+error[unsupported-syntax]: a `csv` writer stays in the function that makes it
+  --> csv_writer_passed.py:10:14
+   |
+10 | def typed(w: csv.DictWriter) -> None:
+   |              ^^^^^^^^^^^^^^
+   = help: give the other function the file, as `out: inout[TextIO]`, and write `w = csv.writer(out)` there
+
+error[unsupported-syntax]: a `csv` writer stays in the function that makes it
+  --> csv_writer_passed.py:16:9
+   |
+16 |     put(w, ["a"])
+   |         ^
+   = help: give the other function the file, as `out: inout[TextIO]`, and write `w = csv.writer(out)` there
+
+error[unsupported-syntax]: `writerow` of a `csv` writer is called where it stands, with one row
+  --> csv_writer_passed.py:17:13
+   |
+17 |     write = w.writerow
+   |             ^^^^^^^^^^
+   = help: write `w.writerow(row)`, and `w.writerows(rows)` as a statement of its own
+
+4 errors

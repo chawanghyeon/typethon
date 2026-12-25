@@ -5,6 +5,7 @@
 
 enum { TT_PROC_INHERIT, TT_PROC_PIPE, TT_PROC_NULL, TT_PROC_MERGE };
 enum { TT_PROC_ENV = 1, TT_PROC_CWD = 2, TT_PROC_INPUT = 4, TT_PROC_NULL_IN = 128, TT_PROC_SESSION = 256 };
+enum { TT_PROC_SEARCH = 512 };
 
 static tt_text tt_proc_out, tt_proc_err;
 static int64_t tt_proc_state;
@@ -56,7 +57,7 @@ static void tt_proc_unsplit(tt_proc_list *list) {
 }
 
 static const char *tt_proc_search_path(char **env, bool has_env) {
-    const char *fallback = "/usr/bin:/bin";
+    const char *fallback = "/bin:/usr/bin";
     if (!has_env) return getenv("PATH") ? getenv("PATH") : fallback;
     for (char **e = env; *e; e++)
         if (strncmp(*e, "PATH=", 5) == 0) return *e + 5;
@@ -407,4 +408,63 @@ static int64_t tt_fs_proc_reap(int64_t pid, double timeout, int line) {
 
 static void tt_fs_proc_signal(int64_t pid, int64_t number, int line) {
     if (kill((pid_t)pid, (int)number) != 0 && errno != ESRCH) tt_raise_os(errno, NULL, line);
+}
+
+static void tt_fs_proc_replace(tt_str *file, tt_str *args, tt_str *env, int64_t flags, int line) {
+    char *given[2] = {tt_fs_cstr(file, line), NULL};
+    if (!given[0]) return;
+    bool own_env = flags & TT_PROC_ENV, absent = true;
+    tt_proc_list words = tt_proc_split(args, true), pairs = {NULL, NULL};
+    if (own_env) pairs = tt_proc_split(env, false);
+    char **tried = given, *failed = given[0];
+    if (flags & TT_PROC_SEARCH) tried = tt_proc_candidates(given[0], tt_proc_search_path(pairs.v, own_env));
+    int err = 0;
+    tt_out_flush();
+    for (char **c = tried; *c; c++) {
+        execve(*c, words.v, own_env ? pairs.v : TT_PROC_ENVIRON);
+        if (!absent) continue;
+        err = errno;
+        failed = *c;
+        absent = err == ENOENT || err == ENOTDIR;
+    }
+    tt_str where = tt_str_view(failed, (int64_t)strlen(failed));
+    tt_raise_os(err, own_env ? &where : NULL, line);
+    if (tried != given) tt_proc_free_list(tried);
+    tt_free(given[0]);
+    tt_proc_unsplit(&words);
+    if (own_env) tt_proc_unsplit(&pairs);
+}
+
+static bool tt_proc_not_int(int64_t n, int line) {
+    bool wide = n != (int64_t)(int)n;
+    if (wide) tt_raise(TT_OVERFLOW_ERROR, TT_NOT_C_INT, line);
+    return wide;
+}
+
+static int64_t tt_proc_system(tt_str *command, int line) {
+    char *c = tt_fs_cstr(command, line);
+    if (!c) return -1;
+    tt_out_flush();
+    int status = system(c);
+    tt_free(c);
+    return status;
+}
+
+static int64_t tt_proc_nice(int64_t increment, int line) {
+    if (tt_proc_not_int(increment, line)) return 0;
+    errno = 0;
+    int now = nice((int)increment);
+    if (now == -1 && errno != 0) tt_raise_os(errno, NULL, line);
+    return now;
+}
+
+static int64_t tt_proc_exit_code(int64_t given, int line) {
+    if (tt_proc_not_int(given, line)) return 0;
+    int status = (int)given;
+    if (WIFEXITED(status) || WIFSIGNALED(status)) return tt_proc_code(status);
+    char said[64];
+    if (WIFSTOPPED(status)) snprintf(said, sizeof said, "process stopped by delivery of signal %d", WSTOPSIG(status));
+    else snprintf(said, sizeof said, "invalid wait status: %d", status);
+    tt_raise(TT_VALUE_ERROR, said, line);
+    return 0;
 }

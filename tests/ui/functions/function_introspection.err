@@ -1,7 +1,8 @@
-error[unresolved-import]: typethon has no `inspect`: a function's signature is fixed when compiling, and no typed signature describes what it reads
- --> function_introspection.py:1:1
-  |
-1 | import inspect
-  | ^^^^^^^^^^^^^^
+error[unresolved-import]: a function's signature is fixed when compiling, and no typed signature describes what `inspect.signature` reads
+  --> function_introspection.py:10:35
+   |
+10 |     print(apply(lambda x: x + 1), inspect.signature(apply))
+   |                                   ^^^^^^^^^^^^^^^^^
+   = help: write what the function takes in its own code
 
 1 error

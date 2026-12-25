@@ -344,7 +344,7 @@ static void tt_response_header(tt_response *r, const char *name, tt_str value) {
         int64_t grown = r->headers == NULL ? 8 : cap * 2;
         r->headers = tt_realloc(r->headers, (size_t)tt_size(0, grown, (int64_t)sizeof(tt_header)));
     }
-    r->headers[r->header_count++] = (tt_header){tt_str_new(name, (int64_t)strlen(name)), value};
+    r->headers[r->header_count++] = (tt_header){tt_cstr_str(name), value};
 }
 
 static void tt_http_headers_drop(tt_header *headers, int64_t count) {

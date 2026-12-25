@@ -55,7 +55,7 @@ static tt_str tt_web_mime_of(tt_str *name, int line) {
     }
     if (!tt_mime_lower(buf + d, n - d, ext, sizeof ext)) return tt_no_str();
     const char *found = tt_mime_find(tt_mime_type_keys, tt_mime_type_values, TT_MIME_TYPES, ext);
-    return found == NULL ? tt_no_str() : tt_str_new(found, (int64_t)strlen(found));
+    return found == NULL ? tt_no_str() : tt_cstr_str(found);
 }
 """
 

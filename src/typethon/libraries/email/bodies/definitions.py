@@ -1,0 +1,189 @@
+from __future__ import annotations
+
+from typing import Final
+
+from typethon.libraries.email.addresses.definitions import quote, unquote
+from typethon.libraries.email.coding.definitions import (
+    BASE64,
+    BODY_WIDTH,
+    HEADER_WIDTH,
+    base64_body,
+    base64_length,
+    quoted_body,
+)
+from typethon.libraries.email.folding.definitions import option_texts, percent_bytes, percent_decoded
+
+DIGITS: Final = 1000000000
+
+
+def spare_boundary() -> str:
+    first, second = ttw__native_random_below(DIGITS), ttw__native_random_below(DIGITS)
+    return f"{'=' * 15}{first:010d}{second:09d}=="
+
+
+def escaped_bytes(text: str) -> bytes:
+    if text.isascii():
+        return text.encode("ascii")
+    out: list[str] = []
+    for letter in text:
+        code = ord(letter)
+        if code < 256:
+            out.append(letter)
+        else:
+            out.append(f"\\u{code:04x}" if code < 65536 else f"\\U{code:08x}")
+    return "".join(out).encode("latin-1")
+
+
+def one_ended(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def with_marked_from(text: str) -> str:
+    marked = text.replace("\nFrom ", "\n>From ")
+    return ">" + marked if marked.startswith("From ") else marked
+
+
+def has_bare_line(line: str) -> bool:
+    at = line.find("\n")
+    while at >= 0:
+        if at + 1 < len(line) and line[at + 1] not in " \t":
+            return True
+        at = line.find("\n", at + 1)
+    return False
+
+
+def option_text(name: str, value: str) -> str:
+    if value == "":
+        return name
+    if not value.isascii():
+        return f"{name}*=utf-8''{percent_bytes(value.encode('utf-8'))}"
+    return f'{name}="{quote(value)}"'
+
+
+def coded_option(name: str, lead: str, value: str) -> str:
+    charset = lead.partition("'")[0]
+    data = value.encode("utf-8" if charset == "" else charset)
+    return f"{name}*={lead}'{percent_bytes(data)}"
+
+
+class Option:
+    def __init__(self, name: str, value: str, lead: str) -> None:
+        self.name: str = name
+        self.value: str = value
+        self.lead: str = lead
+
+    def shown(self) -> str:
+        if self.lead != "":
+            return coded_option(self.name, self.lead, self.value)
+        return option_text(self.name, self.value)
+
+
+def read_option(text: str) -> Option:
+    name, _, value = text.partition("=")
+    key = name.strip().lower()
+    given = unquote(value.strip())
+    if key.endswith("*") and given.count("'") > 1:
+        lead = given[: given.find("'", given.find("'") + 1)]
+        return Option(key[: len(key) - 1], percent_decoded(given), lead)
+    return Option(key, given, "")
+
+
+def header_options(text: str) -> list[Option]:
+    texts = option_texts(text)
+    out = [Option(texts[0], "", "")]
+    for option in texts[1:]:
+        if option != "":
+            out.append(read_option(option))
+    return out
+
+
+def header_value(value: str | None, params: dict[str, str | tuple[str, str, str] | None]) -> str:
+    out: list[str] = []
+    if value is not None:
+        out.append(value)
+    for key, given in params.items():
+        name = key.replace("_", "-")
+        if given is None:
+            out.append(name)
+        elif isinstance(given, str):
+            out.append(option_text(name, given))
+        else:
+            charset, language, text = given
+            out.append(coded_option(name, f"{charset}'{language}", text))
+    return "; ".join(out)
+
+
+def changed_option(given: str, param: str, value: str) -> str:
+    out: list[str] = []
+    wanted = param.lower()
+    known = False
+    for option in header_options(given):
+        if option.name.lower() == wanted:
+            out.append(option_text(param, value))
+            known = known or option.value != ""
+        else:
+            out.append(option.shown())
+    return "; ".join(out) if known else f"{given}; {option_text(param, value)}"
+
+
+def with_boundary(value: str, boundary: str) -> str:
+    out: list[str] = []
+    known = False
+    for option in header_options(value):
+        if option.name == "boundary":
+            out.append(f'boundary="{boundary}"')
+            known = True
+        else:
+            out.append(option.shown())
+    if not known:
+        out.append(f'boundary="{boundary}"')
+    return "; ".join(out)
+
+
+def coded_body(data: bytes, kind: int) -> str:
+    return base64_body(data) if kind == BASE64 else quoted_body(data, BODY_WIDTH)
+
+
+def body_of(lines: list[bytes]) -> bytes:
+    return b"\n".join(lines) + b"\n"
+
+
+def sniffed(lines: list[bytes]) -> tuple[str, str | bytes]:
+    longest = 0
+    for line in lines:
+        longest = max(longest, len(line))
+    data = body_of(lines)
+    if longest <= HEADER_WIDTH:
+        if data.isascii():
+            return ("7bit", data.decode("ascii"))
+        return ("8bit", data)
+    sample = body_of(lines[:10])
+    if len(quoted_body(sample, HEADER_WIDTH)) > base64_length(len(sample)) + 1:
+        return ("base64", base64_body(data))
+    return ("quoted-printable", quoted_body(data, HEADER_WIDTH))
+
+
+def coded_text(text: str, charset: str, cte: str | None) -> tuple[str, str | bytes]:
+    lines = text.encode(charset).splitlines()
+    if cte is None:
+        return sniffed(lines)
+    data = body_of(lines)
+    if cte == "7bit":
+        return (cte, data.decode("ascii"))
+    if cte == "8bit":
+        return (cte, data)
+    if cte == "quoted-printable":
+        return (cte, quoted_body(data, HEADER_WIDTH))
+    if cte == "base64":
+        return (cte, base64_body(data))
+    raise ValueError(f"Unknown content transfer encoding {cte}")
+
+
+def coded_data(data: bytes, cte: str) -> str | bytes:
+    if cte == "base64":
+        return base64_body(data)
+    if cte == "7bit":
+        return data.decode("ascii")
+    if cte == "8bit" or cte == "binary":
+        return data
+    raise NotImplementedError(f"typethon sends bytes as base64, 7bit, 8bit or binary, not {cte}")

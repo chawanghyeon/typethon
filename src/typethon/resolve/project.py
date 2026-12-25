@@ -31,6 +31,7 @@ from typethon.resolve.entry import MAIN, runs_more, with_entry
 from typethon.resolve.file_names import write_file_names
 from typethon.resolve.nested_definitions import raise_classes
 from typethon.resolve.nested_imports import PURE_CALLS, Raising, is_quiet, raise_imports
+from typethon.resolve.package_files import Folders, write_package_files
 from typethon.resolve.package_versions import METADATA, Facts, write_versions
 from typethon.resolve.project_rename import Binding, Names, Renamer, Unit, own_name, replaced_builtins, unused
 from typethon.syntax.astutil import keep_written, placed
@@ -244,6 +245,10 @@ class Loader:
             self.found[key] = self.search(key)
         return self.found[key]
 
+    def folder(self, key: str) -> Path | None:
+        location = self.locate(key)
+        return None if location is None else location.folder
+
     def is_project(self, key: str | None) -> bool:
         return key is not None and self.locate(key.partition(".")[0]) is not None
 
@@ -347,6 +352,9 @@ class Loader:
             unit.tree, str(location.path.resolve()) if self.executable and location.path is not None else None
         )
         write_versions(unit.tree, Facts(unit.package, dict(self.origin.versions)), self.errors)
+        write_package_files(
+            unit.tree, Folders(unit.package, self.executable, self.folder, self.libraries.folder_class), self.errors
+        )
         return unit
 
     def parsed(self, unit: Unit) -> None:
@@ -725,6 +733,10 @@ def by_itself(tree: ast.Module, source: str, reading: Reading, moved: dict[str, 
     return Joined(made, errors.renames, unlisted)
 
 
+def nowhere(key: str) -> Path | None:
+    return None
+
+
 def alone(i: Imported) -> bool:
     return False
 
@@ -743,6 +755,9 @@ def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading)
     write_file_names(tree, written)
     versions = {} if origin is None else dict(origin.versions)
     write_versions(tree, Facts(package, versions), reading.errors)
+    folder = nowhere if loader is None else loader.folder
+    folders = Folders(package, reading.executable, folder, reading.libraries.folder_class)
+    write_package_files(tree, folders, reading.errors)
     if loader is None or not (loader.joins(tree) or raised.late):
         return by_itself(tree, source, reading, raised.renames)
     root = loader.seed(tree, source)

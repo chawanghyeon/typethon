@@ -26,18 +26,18 @@ error[unsupported-syntax]: `dir` is not supported: objects hold no dict of attri
    |           ^^^
    = help: write the names out
 
-error[unresolved-reference]: `exit` is put there by the `site` module for the interactive interpreter
+error[missing-import]: `sys.exit` is used without `import sys`
   --> names_of_reflection.py:11:5
    |
-11 |     exit(1)
-   |     ^^^^
-   = help: write `sys.exit` (safe fix)
+11 |     sys.exit(1)
+   |     ^^^^^^^^
+   = help: add `import sys` (safe fix)
 
-error[unresolved-reference]: `quit` is put there by the `site` module for the interactive interpreter
+error[missing-import]: `sys.exit` is used without `import sys`
   --> names_of_reflection.py:16:5
    |
-16 |     quit()
-   |     ^^^^
-   = help: write `sys.exit` (safe fix)
+16 |     sys.exit()
+   |     ^^^^^^^^
+   = help: add `import sys` (safe fix)
 
 6 errors

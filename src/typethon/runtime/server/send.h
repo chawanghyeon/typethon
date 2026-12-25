@@ -183,5 +183,5 @@ static tt_str tt_web_static_lookup(tt_str *directory, tt_str *raw, bool follow, 
     snprintf(base, sizeof base, "%s", joined);
     size_t k = strlen(base);
     bool inside = strcmp(full, base) == 0 || (strncmp(full, base, k) == 0 && (full[k] == '/' || base[k - 1] == '/'));
-    return inside ? tt_str_new(full, (int64_t)strlen(full)) : tt_no_str();
+    return inside ? tt_cstr_str(full) : tt_no_str();
 }

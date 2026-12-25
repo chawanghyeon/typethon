@@ -1,7 +1,7 @@
-error[unresolved-import]: typethon has no module `smtplib`
+error[unresolved-import]: typethon has no module `nntplib`
  --> unknown_annotations.py:1:1
   |
-1 | import smtplib
+1 | import nntplib
   | ^^^^^^^^^^^^^^
   = help: `typethon explain unresolved-import` lists the modules it has
 

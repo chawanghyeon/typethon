@@ -1,0 +1,10 @@
+error[moved-value]: `shared` is used after it was moved
+ --> xml_two_parents.py:8:19
+  |
+7 |     first.append(shared)
+  |                  ------ moved here
+8 |     second.append(shared)
+  |                   ^^^^^^
+  = help: go on with the stored one: `shared = first[-1]` (safe fix)
+
+1 error

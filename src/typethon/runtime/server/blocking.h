@@ -63,7 +63,7 @@ static int tt_httpd_bound(int64_t fd, char *host, size_t size, int line) {
 static tt_str tt_httpd_host(int64_t fd, int line) {
     char host[INET6_ADDRSTRLEN] = "";
     tt_httpd_bound(fd, host, sizeof host, line);
-    return tt_sock_name(host);
+    return tt_cstr_str(host);
 }
 
 static int64_t tt_httpd_port(int64_t fd, int line) {
@@ -94,7 +94,7 @@ static int64_t tt_httpd_accept(int64_t fd, int line) {
 
 static tt_str tt_httpd_peer_host(int64_t id, int line) {
     tt_httpd *c = tt_httpd_of(id, line);
-    return c == NULL ? tt_str_new("", 0) : tt_sock_name(c->host);
+    return c == NULL ? tt_str_new("", 0) : tt_cstr_str(c->host);
 }
 
 static int64_t tt_httpd_peer_port(int64_t id, int line) {

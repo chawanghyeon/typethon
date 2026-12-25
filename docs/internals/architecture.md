@@ -76,7 +76,7 @@ Within a phase the libraries run from the last line of the registry to the first
 
 A Python module written in typethon is the file `definitions.py` of its folder, which the `sources` of the record name.
 It may import from another `definitions.py` under `libraries/`, whose definitions then stand in place of the import.
-`string`, `statistics`, `textwrap`, `calendar`, `fnmatch`, `glob`, `getpass`, `platform`, `zlib`, `stat`, `shlex` and `webbrowser`
+`string`, `statistics`, `textwrap`, `calendar`, `fnmatch`, `glob`, `platform`, `zlib`, `stat`, `shlex` and `webbrowser`
 need no more than that file, so their records stand in `libraries/registry.py`; the folders of the others are below.
 
 | module | stage | modeled on |
@@ -257,6 +257,20 @@ The classes of `collections.abc` as bases.
 | `libraries/dotenv/library.py` | the stage, and the functions refused with what to write | python-dotenv `main.py` |
 | `libraries/dotenv/forms.py` | before the library is added: the folder of the file that calls `find_dotenv`, `load_dotenv` or `dotenv_values`, where the search starts, given to the call; `load_dotenv` refused in an extension module | python-dotenv `main.py` `find_dotenv` |
 
+### `libraries/email/`
+
+`email` and its modules, which share one set of definitions.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/email/library.py` | one record for each module of `email`, over the same definitions; which of CPython's versions of header folding and header checks the running one has; the definition a call picks for `bytes`, a part's number or `decode=`; and the calls that make a `datetime` | CPython `Lib/email/` |
+| `libraries/email/forms.py` | before module names are read: `from email import encoders` as `import email.encoders as encoders`; and `policy=`, `_encoder=`, `_subparts=` and a class that extends a message refused | CPython `Python/compile.c` `compiler_from_import` |
+| `libraries/email/definitions.py` | the one message class behind `EmailMessage` and the classes of `email.mime`, the writer of its text and bytes, and `email.encoders` | CPython `Lib/email/message.py`, `generator.py`, `contentmanager.py`, `mime/` |
+| `libraries/email/bodies/definitions.py` | the options of a header such as `Content-Type`, and the encoding a body is sent in | CPython `Lib/email/message.py`, `contentmanager.py` |
+| `libraries/email/folding/definitions.py` | the parts of a header of `EmailMessage`, the text it is read as, and its lines | CPython `Lib/email/_header_value_parser.py` |
+| `libraries/email/addresses/definitions.py` | `email.utils`: addresses, dates and message identifiers | CPython `Lib/email/utils.py`, `_parseaddr.py` |
+| `libraries/email/coding/definitions.py` | charsets, base64 and quoted-printable, `Header` and the exceptions | CPython `Lib/email/header.py`, `charset.py`, `quoprimime.py` |
+
 ### `libraries/errno/`
 
 `errno`.
@@ -272,7 +286,7 @@ The C functions over files, processes and zlib that `pathlib`, `os`, `shutil`, `
 
 | module | stage | modeled on |
 |---|---|---|
-| `libraries/filesystem/library.py` | the `$native_fs_...` calls: their types, the `tt_fs_` C each becomes and the headers it needs, `system/fs.h`, `system/process.h`, `system/sockets.h`, which the streams of `asyncio` and both kinds of server read, and `system/gzip.h`, which links `-lz`, beside `system/system.h`, which the tables of `libraries/entries.py` call | CPython `Modules/posixmodule.c`, `Modules/_posixsubprocess.c`, `Modules/zlibmodule.c` |
+| `libraries/filesystem/library.py` | the `$native_fs_...` calls: their types, the `tt_fs_` C each becomes and the headers it needs, `system/fs.h`, `system/process.h`, `system/sockets.h`, which `socket`, the streams of `asyncio` and both kinds of server read, and `system/gzip.h`, which links `-lz`, beside `system/system.h`, which the tables of `libraries/entries.py` call | CPython `Modules/posixmodule.c`, `Modules/_posixsubprocess.c`, `Modules/zlibmodule.c` |
 
 ### `libraries/fastapi/`
 
@@ -424,6 +438,14 @@ Pydantic models rewritten as classes (pydantic).
 | `libraries/functools/forms.py` | a `partial` of literals or variables that is passed on as a lambda, and a `@cache` or `@lru_cache` function as a wrapper over a table of its results and the function itself | Rust `macro_rules!` expansion |
 | `libraries/functools/ordering.py` | `@total_ordering` as the `__le__`, `__gt__` and `__ge__` that `functools` builds from `__lt__` and `==` | CPython `Lib/functools.py` |
 
+### `libraries/getpass/`
+
+`getpass`; its functions are typethon source in `libraries/getpass/definitions.py`, over the terminal calls of `runtime/system/fs.h`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/getpass/library.py` | what `getpass` gives the compiler: the definition a `getpass` with `stream=` calls, the file classes it shares with `io`, and `echo_char` refused | CPython `Lib/getpass.py` |
+
 ### `libraries/gzip/`
 
 `gzip`.
@@ -456,6 +478,14 @@ Pydantic models rewritten as classes (pydantic).
 |---|---|---|
 | `libraries/http_server/library.py` | the record: the typed calls of `server/blocking.h`, the classes that are handles, the pages and names read from the running CPython, and `ThreadingHTTPServer` refused with the edit that writes `HTTPServer` | CPython `Lib/http/server.py`, `Lib/socketserver.py` |
 | `libraries/http_server/forms.py` | for each class that extends a handler, the method that calls its `do_GET` and the others by the name of the request; `*args, **kwargs` that a constructor, a function or a lambda only hands on to a handler written as the three parameters they stand for, and `partial(Handler, k=v)` as such a lambda | CPython `Lib/http/server.py` `handle_one_request` |
+
+### `libraries/inspect/`
+
+`inspect`; `cleandoc` is typethon source in `libraries/inspect/definitions.py`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/inspect/library.py` | the names refused, each with its reason and what to write | CPython `Lib/inspect.py` |
 
 ### `libraries/io/`
 
@@ -491,6 +521,15 @@ Pydantic models rewritten as classes (pydantic).
 | `libraries/json/support.py` | what a program that crosses JSON gets beside its functions, from the `JsonUse` each call left: the C of its classes' readers and writers, the functions that run their validators, the text of a `ValidationError`, and one function per type read from or written as a text | pydantic-core `SchemaValidator`, `SchemaSerializer` |
 | `libraries/json/any_values.py` | the C of the conversions between a typed value and the tree of an `Any`, one function per type, and of a model read from or written as a text | |
 | `libraries/json/crossing.py` | how a class crosses JSON, as data: its fields with their keys, limits, defaults and functions, which `libraries/pydantic/finish.py` fills for a model and `support.py` for a plain class; `Form`, the C that reads and writes a class of its own form such as a URL; and `JsonUse`, what a call asks to be read or written | pydantic-core `core_schema` |
+
+### `libraries/locale/`
+
+`locale`; its functions are typethon source in `libraries/locale/definitions.py`, over `system/locale.h`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/locale/library.py` | the numbers of the categories from the running CPython, the two typed C functions, and the names refused with what to write | CPython `Lib/locale.py`, `Modules/_localemodule.c` |
+| `libraries/locale/forms.py` | before the library is added: `setlocale` refused where CPython would then print another text than typethon, which is where the program writes or reads the name of a day or a month, and in an extension module | |
 
 ### `libraries/logging/`
 
@@ -532,16 +571,18 @@ Pydantic models rewritten as classes (pydantic).
 | `libraries/os/table.py` | the table of the calls of `os` with their types and C, and its constants | CPython `Modules/posixmodule.c` |
 | `libraries/os/environment.py` | in a program: `os.environ[k] = v`, `os.environ[k] += v`, `del os.environ[k]`, `setdefault`, `pop` and `update` as calls of typethon functions over `setenv` and `unsetenv` | CPython `Lib/os.py` `_Environ` |
 | `libraries/os/rewrite.py` | `os.environ[k]` and `k in os.environ` as calls, and `os.path.join` of more parts as nested calls | `rustc_ast_lowering` |
-| `libraries/os/forms.py` | `os.environ` where a copy of it is read, `os.walk`, `os.scandir`, `os.stat`, `os.lstat`, `os.DirEntry` and `os.stat_result`: each written as the function or class of the typethon source that stands for it, added after the imports of a program that names it; a `for` over `os.walk` whose body reads the list of folders written as a `while` that hands the list back before the next step, so changing it prunes the walk; `onerror=` and a call whose items are not read on the spot refused | CPython `Lib/os.py` `walk`, `Modules/posixmodule.c` |
+| `libraries/os/forms.py` | `os.environ` where a copy of it is read, `os.walk`, `os.scandir`, `os.stat`, `os.lstat`, `os.DirEntry`, `os.stat_result`, `os.execv` and its kin, `os.get_terminal_size` and `os.terminal_size`: each written as the function or class of the typethon source that stands for it, added after the imports of a program that names it; a `for` over `os.walk` whose body reads the list of folders written as a `while` that hands the list back before the next step, so changing it prunes the walk; `onerror=` and a call whose items are not read on the spot refused | CPython `Lib/os.py` `walk`, `Modules/posixmodule.c` |
 
 ### `libraries/pathlib/`
 
-`pathlib`; its functions are typethon source in `libraries/pathlib/definitions.py`.
+`pathlib`; the methods of `Path` and `PurePath` are typethon source in `libraries/pathlib/definitions.py`.
 
 | module | stage | modeled on |
 |---|---|---|
-| `libraries/pathlib/library.py` | `Path` as a distinct type over `str`: its properties, its `/`, what it refuses and why, and the call that makes one of a text already normal | CPython `Lib/pathlib.py` |
-| `libraries/pathlib/forms.py` | before everything else: `p.open(...)` into `open(p, ...)` | `rustc_ast_lowering` |
+| `libraries/pathlib/library.py` | `Path` and `PurePath` as distinct types over `str`: their properties, their `/`, what they refuse and why, and the calls that make one of a text already normal | CPython `Lib/pathlib.py` |
+| `libraries/pathlib/forms.py` | before everything else: `p.open(...)` into `open(p, ...)`, a loop over `p.walk()` into one over `os.walk` whose folders are paths, and `PosixPath` and `PurePosixPath` read as `Path` and `PurePath` | `rustc_ast_lowering` |
+| `libraries/pathlib/texts/definitions.py` | the text of a path taken apart, joined, compared with a base and matched, with the messages of the running CPython | CPython `Lib/pathlib.py`, `Lib/posixpath.py` |
+| `libraries/pathlib/patterns/definitions.py` | one name matched with a pattern of `*`, `?` and `[...]`, which `ignore_patterns` of `shutil` also reads | CPython `Lib/fnmatch.py` |
 
 ### `libraries/random/`
 
@@ -590,7 +631,18 @@ Pydantic models rewritten as classes (pydantic).
 | module | stage | modeled on |
 |---|---|---|
 | `libraries/sys/library.py` | the calls of `sys` with their types and C, and its constants | CPython `Python/sysmodule.c` |
-| `libraries/sys/rewrite.py` | `sys.argv` as `sys.$argv()`, and the refusal to change it | `rustc_ast_lowering` |
+| `libraries/sys/rewrite.py` | `sys.argv` as `sys.$argv()`, and the refusal to change it; `reconfigure` of a stream with its options checked, and `hasattr(sys.stdout, "reconfigure")` as True | `rustc_ast_lowering` |
+
+### `libraries/tarfile/`
+
+`tarfile`; its classes are typethon source in `libraries/tarfile/definitions.py`, over the zlib and file calls of `libraries/filesystem/library.py`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/tarfile/library.py` | what `tarfile` gives the compiler: the files it shares with `io`, the definition a call picks when it is given a `TarInfo` in place of a name or a file beside one, and the filter functions refused with the text to write | CPython `Lib/tarfile.py` |
+| `libraries/tarfile/definitions.py` | `TarFile`, which reads every member when it opens and writes the archive when it closes, the extraction filters, `open` and `is_tarfile` | CPython `Lib/tarfile.py` |
+| `libraries/tarfile/parts/definitions.py` | the exceptions, `TarInfo`, and the headers of a member read and written as the bytes of an archive: ustar, GNU long names, pax and gzip | CPython `Lib/tarfile.py` `TarInfo`, `Lib/gzip.py` |
+| `libraries/tarfile/forms.py` | before decorators are applied: `open(fileobj=...)` and `is_tarfile(buffer)` as the functions that read a buffer, `with open(fileobj=buffer, mode="w") as tar` as a `try` whose `finally` writes the archive into the buffer, `TarFile.open` as `open`, `filter=tarfile.data_filter` as its text, and the modes refused | CPython `Lib/tarfile.py`, `rustc_ast_lowering` |
 
 ### `libraries/tempfile/`
 
@@ -633,7 +685,7 @@ Pydantic models rewritten as classes (pydantic).
 
 | module | stage | modeled on |
 |---|---|---|
-| `libraries/urllib_parse/library.py` | what `urllib.parse` gives the compiler: the definition `urlencode` with `doseq` calls | CPython `Lib/urllib/parse.py` |
+| `libraries/urllib_parse/library.py` | what `urllib.parse` gives the compiler: the definitions that `urlencode` with `doseq` and `unquote` and `unquote_plus` with an encoding or `errors` call | CPython `Lib/urllib/parse.py` |
 
 ### `libraries/uuid/`
 
@@ -721,7 +773,7 @@ Pydantic models rewritten as classes (pydantic).
 
 | module | stage | modeled on |
 |---|---|---|
-| `libraries/shutil/library.py` | `shutil.copyfileobj(a, b)` as `b.write(a.read())` | CPython `Lib/shutil.py` |
+| `libraries/shutil/library.py` | `shutil.copyfileobj(a, b)` as `b.write(a.read())`, the refusals of an archive that is not a zip and of the handlers of `rmtree`, and the names its archives share with `zipfile` | CPython `Lib/shutil.py` |
 
 ### `libraries/signal/`
 
@@ -732,13 +784,30 @@ Pydantic models rewritten as classes (pydantic).
 | `libraries/signal/library.py` | what `signal` gives the compiler | |
 | `libraries/signal/forms.py` | `import signal`: each signal as its number, `raise_signal` and `signal.signal` with `SIG_IGN` or `SIG_DFL` as calls of `runtime/system/signals.h`, and a function as the handler refused | CPython `Lib/signal.py`, `Modules/signalmodule.c` |
 
-### `libraries/socket/`
+### `libraries/smtplib/`
 
-`socket`: only `gethostname`.
+`smtplib`.
 
 | module | stage | modeled on |
 |---|---|---|
-| `libraries/socket/library.py` | the sockets refused, with the streams of `asyncio` to write | CPython `Modules/socketmodule.c` |
+| `libraries/smtplib/library.py` | the typed calls of `runtime/client/smtp.h`, which connects a blocking socket, reads its lines and starts TLS with `client/http_tls.h`; the maker that `SMTP` and `SMTP_SSL` call; and `sendmail` of one address | CPython `Lib/smtplib.py` |
+| `libraries/smtplib/definitions.py` | the commands of SMTP, the logins, `sendmail`, `send_message` and the exceptions | CPython `Lib/smtplib.py` |
+
+### `libraries/socket/`
+
+`socket`: the names and addresses of hosts, which are typethon source in `libraries/socket/definitions.py`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/socket/library.py` | the address families of the running CPython's system, and the sockets refused, with the streams of `asyncio` to write | CPython `Modules/socketmodule.c` |
+
+### `libraries/ssl/`
+
+`ssl`: the context that `smtplib` takes, which is typethon source in `libraries/ssl/definitions.py`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/ssl/library.py` | the names of `ssl` refused with what to write | CPython `Lib/ssl.py` |
 
 ### `libraries/sqlmodel/`
 
@@ -762,6 +831,18 @@ Pydantic models rewritten as classes (pydantic).
 | `libraries/warnings/library.py` | the stage, and the classes of its source that are shared freely | |
 | `libraries/warnings/forms.py` | before the library is added: each `warnings.warn` with its category made and its file, line, source line and module written out, each filter as a function that tests a warning, `catch_warnings(action=...)` as its filter, and `w.category` of a record read from its message | CPython `Lib/warnings.py`, `Python/_warnings.c` |
 | `libraries/warnings/callers.py` | the functions that warn with `stacklevel=2`: each takes the place of its call as a hidden keyword that every call of it passes, and one whose callers cannot all be found is refused | Rust `#[track_caller]` |
+
+### `libraries/xml/`
+
+`xml.etree.ElementTree` and `xml.sax.saxutils`, whose functions and classes are typethon source in the one file `libraries/xml/definitions.py`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/xml/library.py` | what the two modules give the compiler: one record for each over the same definitions, the HTML tags and white space of the running CPython, and the definition a call picks for `bytes`, a tree or a default | CPython `Lib/xml/etree/ElementTree.py`, `Lib/xml/sax/saxutils.py` |
+| `libraries/xml/forms.py` | before decorators are applied: each `iter`, `iterfind`, `findall` and `list(element)` as a list of positions and `at_spot`, which lends the element at one of them, so a loop may change the tree; `remove` by the number of the element; `parse` and `write` of an open file as its `read` and `write` | `rustc_ast_lowering` |
+| `libraries/xml/holders.py` | which names, fields and results of a program hold an element, a list of them or an open file, read from annotations and assignments | `rustc_mir_dataflow` |
+| `libraries/xml/definitions.py` | `Element`, `ElementTree`, the search along a path, the builder of a tree and the writers of XML, HTML and text | CPython `Lib/xml/etree/ElementTree.py`, `ElementPath.py` |
+| `libraries/xml/parts/definitions.py` | the grammar: tags, references, comments, the XML declaration and the document type, with the errors and positions of expat, and the steps of a path | expat `xmlparse.c`, `xmltok_impl.c`, CPython `Lib/xml/etree/ElementPath.py` |
 
 ### `libraries/zipfile/`
 
@@ -1008,6 +1089,7 @@ Names, constants and the files of a program (`rustc_resolve`, `rustc_const_eval`
 | `resolve/decided.py` | the branches whose answer is known when a file is compiled, as each file is read: an `if` over `sys.version_info`, `sys.platform`, `sys.implementation.name`, `os.name` or a constant set from them keeps the branch that runs, a `try` that only imports keeps the imports typethon has or the body of its `except ImportError`, and the `else` of `if TYPE_CHECKING:` stands in its place | mypy `reachability.py` |
 | `resolve/file_names.py` | `__doc__` read as the docstring of its file and, in a program, `__file__` as its path, before the files are joined | CPython `Python/compile.c`, Rust `file!` |
 | `resolve/package_versions.py` | `importlib.metadata.version(NAME)` read as the version installed beside the Python that compiles the program, or that of the project a wheel is built from, and a `try` around it as the branch that runs | Rust `env!("CARGO_PKG_VERSION")` |
+| `resolve/package_files.py` | `importlib.resources.files(PACKAGE)` read as the `Path` of the folder the package stands in when the program is compiled, and the other names of `importlib.resources` refused | Rust `include_str!` with `env!("CARGO_MANIFEST_DIR")` |
 | `resolve/entry.py` | a guard that holds more than `main()`, as `sys.exit(main())`, or whose `main` has parameters or a result: its statements become the `main` of the compiler, which the later stages know, and the `main` of the program gets another name | `rustc_builtin_macros` test harness `main` |
 | `resolve/project_rename.py` | the walk over each file's statements that replaces a name imported from another file, and `mod.name` of an imported module, with the name of the definition, and gives a definition whose name another file also uses a name no source text uses, with the names each function, class and comprehension binds read from `syntax/scopes.py`; a local variable named like an import of another file gets such a name; in the entry file, or a program of one file, a function, class or value named like a builtin gets such a name too, unless the name is a type or an exception, or the module reads it before the definition | `rustc_resolve` |
 | `resolve/resolve.py` | which variable each name refers to: one walk over a stack of comprehension, handler, loop and branch scopes; a name used only inside one `if`, assigned first in each branch, is a variable of its own in each; a name of a tuple target that nothing reads, or that the same target stores again, as `_` in `for _, _, x in rows`, is one of its own at each place | `rustc_resolve` |

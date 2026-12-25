@@ -1,0 +1,15 @@
+error[unsupported-syntax]: typethon walks the elements below an element that a variable holds, and `root.find('b')` is not one
+ --> xml_unnamed_element.py:6:14
+  |
+6 |     for c in root.find("b").findall("c"):
+  |              ^^^^^^^^^^^^^^
+  = help: write `parent = root.find('b')` on the line before, with `assert parent is not None` after a `find`, and use `parent`
+
+error[unsupported-syntax]: typethon walks the elements below an element that a variable holds, and `ET.fromstring('<a/>')` is not one
+ --> xml_unnamed_element.py:8:27
+  |
+8 |     print([c.tag for c in ET.fromstring("<a/>").iter()])
+  |                           ^^^^^^^^^^^^^^^^^^^^^
+  = help: write `parent = ET.fromstring('<a/>')` on the line before, with `assert parent is not None` after a `find`, and use `parent`
+
+2 errors

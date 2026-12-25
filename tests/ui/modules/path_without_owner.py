@@ -3,7 +3,7 @@ from pathlib import Path
 
 def main() -> None:
     p = Path("a")
-    print(p.owner())
+    print(p.with_segments("b"))
     print(p.suffix())
 
 

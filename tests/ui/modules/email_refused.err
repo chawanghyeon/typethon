@@ -1,0 +1,48 @@
+error[unresolved-import]: typethon has no reader of encoded headers
+ --> email_refused.py:2:1
+  |
+2 | from email.header import decode_header
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: keep the text that you gave to the header
+
+error[unresolved-import]: typethon has no module `email.headerregistry`
+ --> email_refused.py:3:1
+  |
+3 | from email.headerregistry import Address
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: `typethon explain unresolved-import` lists the modules it has
+
+error[unresolved-import]: typethon has no `email.message.MIMEPart`
+ --> email_refused.py:4:1
+  |
+4 | from email.message import EmailMessage, Message, MIMEPart
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: use `EmailMessage`
+
+error[unresolved-import]: typethon has no module `email.policy`
+ --> email_refused.py:8:1
+  |
+8 | from email.policy import SMTP
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: `typethon explain unresolved-import` lists the modules it has
+
+error[unresolved-import]: typethon has no `email.utils.localtime`
+ --> email_refused.py:9:1
+  |
+9 | from email.utils import localtime
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `datetime.now().astimezone()` of `datetime`
+
+error[unsupported-syntax]: call `attach` for each part; leave out `_subparts=`
+  --> email_refused.py:25:35
+   |
+25 |     print(MIMEMultipart(_subparts=[MIMEText("a")]), MIMEApplication(b"a", _encoder=print))
+   |                                   ^^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: typethon encodes the bytes as base64; leave out `_encoder=`
+  --> email_refused.py:25:84
+   |
+25 |     print(MIMEMultipart(_subparts=[MIMEText("a")]), MIMEApplication(b"a", _encoder=print))
+   |                                                                                    ^^^^^
+
+7 errors

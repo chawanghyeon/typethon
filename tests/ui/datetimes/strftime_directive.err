@@ -3,6 +3,6 @@ error[invalid-format]: typethon does not support the directive `%q`, whose text 
   |
 5 |     print(date(2024, 1, 1).strftime("%q"))
   |                                     ^^^^
-  = help: use one of %% %A %B %D %F %G %H %I %M %R %S %T %U %V %W %X %Y %Z %a %b %c %d %e %f %h %j %m %n %p %t %u %w %x %y %z
+  = help: use one of %% %-H %-I %-M %-S %-d %-j %-m %-y %A %B %D %F %G %H %I %M %R %S %T %U %V %W %X %Y %Z %a %b %c %d %e %f %h %j %m %n %p %t %u %w %x %y %z
 
 1 error

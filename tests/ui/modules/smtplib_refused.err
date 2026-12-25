@@ -1,0 +1,47 @@
+error[unsupported-syntax]: `SMTP` cannot be extended; write a function that takes one
+ --> smtplib_refused.py:5:14
+  |
+5 | class Client(smtplib.SMTP):
+  |              ^^^^^^^^^^^^
+
+error[unresolved-import]: typethon has no `smtplib.LMTP`
+  --> smtplib_refused.py:10:11
+   |
+10 |     print(smtplib.LMTP("localhost"), Client("localhost"))
+   |           ^^^^^^^^^^^^
+   = help: use `smtplib.SMTP`
+
+error[unsupported-syntax]: typethon trusts the certificates of the system; write `ssl.create_default_context()`
+  --> smtplib_refused.py:11:15
+   |
+11 |     context = ssl.create_default_context(cafile="a.pem")
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[unsupported-syntax]: a context of typethon starts with the checks on; write `ssl.create_default_context()`
+  --> smtplib_refused.py:12:35
+   |
+12 |     print(context.check_hostname, ssl.SSLContext(), ssl._create_unverified_context())
+   |                                   ^^^^^^^^^^^^^^^^
+
+error[unresolved-import]: typethon has no hidden context of `ssl`
+  --> smtplib_refused.py:12:53
+   |
+12 |     print(context.check_hostname, ssl.SSLContext(), ssl._create_unverified_context())
+   |                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `context = ssl.create_default_context()`, `context.check_hostname = False` and `context.verify_mode = ssl.CERT_NONE`, which takes the check of the server away
+
+error[unresolved-import]: typethon connects with TLS 1.2 or later
+  --> smtplib_refused.py:13:11
+   |
+13 |     print(ssl.PROTOCOL_TLS_CLIENT, ssl.wrap_socket)
+   |           ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `ssl.create_default_context()`
+
+error[unresolved-import]: typethon has no sockets of its own
+  --> smtplib_refused.py:13:36
+   |
+13 |     print(ssl.PROTOCOL_TLS_CLIENT, ssl.wrap_socket)
+   |                                    ^^^^^^^^^^^^^^^
+   = help: use `httpx`, `requests` or `smtplib`
+
+7 errors

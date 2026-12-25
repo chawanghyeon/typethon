@@ -49,8 +49,8 @@ static tt_file tt_file_open_encoded(tt_str *path, tt_str *name, int64_t mode, in
     if (!f.fp) return f;
     int64_t codec = tt_codec_named(name, line);
     if (codec < 0) {
-        fclose(f.fp);
-        return (tt_file){0};
+        tt_drop_file(&f);
+        return f;
     }
     return tt_file_coded(f, codec, errors);
 }

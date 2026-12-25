@@ -1,0 +1,28 @@
+error[invalid-arguments]: `encoding` of `sys.stdout.reconfigure` is only `"utf-8"`, written out
+ --> stream_options_refused.py:5:37
+  |
+5 |     sys.stdout.reconfigure(encoding="latin-1")
+  |                                     ^^^^^^^^^
+  = help: write the bytes yourself, as `sys.stdout.buffer.write(text.encode(...))`
+
+error[invalid-arguments]: `errors` of `sys.stderr.reconfigure` is a name of CPython's error handlers, written out
+  --> stream_options_refused.py:10:35
+   |
+10 |     sys.stderr.reconfigure(errors="mine")
+   |                                   ^^^^^^
+   = help: write the bytes yourself, as `sys.stdout.buffer.write(text.encode(...))`
+
+error[invalid-arguments]: `errors` of `sys.stdin.reconfigure` is only `"strict"`, written out
+  --> stream_options_refused.py:14:34
+   |
+14 |     sys.stdin.reconfigure(errors="replace")
+   |                                  ^^^^^^^^^
+   = help: read `sys.stdin.buffer` and decode the bytes, as `sys.stdin.buffer.read().decode(...)`
+
+error[invalid-arguments]: `reconfigure` takes the keywords `encoding`, `errors`, `newline`, `line_buffering`, `write_through`, once each
+  --> stream_options_refused.py:18:5
+   |
+18 |     sys.stdout.reconfigure(buffering=1)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+4 errors

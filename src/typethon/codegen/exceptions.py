@@ -206,7 +206,7 @@ def exception_functions(prog: Program) -> list[str]:
     shown = [
         "static tt_str tt_exception_str(tt_exception *e) { if (e->shown) return e->shown(e->data); "
         'return e->key == TT_NO_ARGS ? tt_str_new("", 0) : tt_copy_str(&e->text); }',
-        "static tt_str tt_str_cstr(const char *s) { return tt_str_new(s, (int64_t)strlen(s)); }",
+        "static tt_str tt_str_cstr(const char *s) { return tt_cstr_str(s); }",
         "static void tt_print_exception(tt_exception *e) { if (tt_unwinding) return; "
         "tt_str text = tt_exception_str(e); if (!tt_unwinding) tt_print_str(&text); tt_drop_str(&text); }",
         "static bool tt_eq_exception(tt_exception *a, tt_exception *b) { return a == b; }",

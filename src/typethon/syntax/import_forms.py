@@ -1,5 +1,5 @@
 import ast
-from collections.abc import Callable, Container
+from collections.abc import Callable, Container, Mapping
 from typing import TypeGuard
 
 from typethon.diagnostics.errors import Diagnostics
@@ -39,6 +39,14 @@ def reads_module(e: ast.AST, module: str) -> TypeGuard[ast.Name]:
 
 def member_path(e: ast.expr) -> str:
     return "" if OWN in vars(access_path(e)[0]) else dotted_name(e) or ""
+
+
+def imported_path(e: ast.expr, imported: Mapping[str, str]) -> str | None:
+    path = dotted_name(e)
+    if path is None:
+        return None
+    owner, _, last = path.rpartition(".")
+    return imported.get(path) or (f"{imported[owner]}.{last}" if owner in imported else None)
 
 
 def plain_import(stmt: ast.stmt, module: str) -> bool:

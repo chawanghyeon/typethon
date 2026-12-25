@@ -1,7 +1,7 @@
 from typethon.libraries.entries import SYSTEM
 from typethon.middle.library import Header, Library
 from typethon.middle.natives import Natives, Signatures, native_table
-from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NONE, STR
+from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NEVER, NONE, STR
 
 FILES = "system/fs.h"
 PROCESS, SOCKETS = "system/process.h", "system/sockets.h"
@@ -13,7 +13,6 @@ FILE_CALLS: Signatures = {
     "fs_size": ((STR,), INT),
     "fs_same": ((STR, STR), BOOL),
     "fs_samefile": ((STR, STR), BOOL),
-    "fs_executable": ((STR,), BOOL),
     "fs_getcwd": ((), STR),
     "fs_env": ((STR,), STR),
     "fs_warn": ((STR,), NONE),
@@ -27,8 +26,16 @@ FILE_CALLS: Signatures = {
     "fs_rmdir": ((STR,), NONE),
     "fs_unlink": ((STR,), NONE),
     "fs_chmod": ((STR, INT), NONE),
+    "fs_lchmod": ((STR, INT), NONE),
+    "fs_chown": ((STR, INT, INT), NONE),
+    "fs_account": ((INT, BOOL), STR),
+    "fs_account_id": ((STR, BOOL), INT),
+    "fs_space": ((STR,), NONE),
+    "fs_terminal": ((INT,), INT),
+    "fs_access": ((STR, INT), BOOL),
     "fs_rename": ((STR, STR), NONE),
     "fs_symlink": ((STR, STR), NONE),
+    "fs_link": ((STR, STR), NONE),
     "fs_touch": ((STR, BOOL, INT), NONE),
     "fs_scan": ((STR,), INT),
     "fs_scan_name": ((INT,), STR),
@@ -36,9 +43,7 @@ FILE_CALLS: Signatures = {
     "fs_read_bytes": ((STR,), BYTES),
     "fs_write_bytes": ((STR, BYTES), INT),
     "fs_copyfile": ((STR, STR), NONE),
-    "fs_copystat": ((STR, STR), NONE),
-    "fs_copymode": ((STR, STR), NONE),
-    "fs_copytree": ((STR, STR, BOOL), NONE),
+    "fs_copystat": ((STR, STR, BOOL, BOOL), NONE),
     "fs_rmtree": ((STR, BOOL), NONE),
     "fs_random_name": ((INT,), STR),
     "fs_fd_create": ((STR,), INT),
@@ -51,6 +56,11 @@ FILE_CALLS: Signatures = {
     "fs_bits_float": ((INT, INT), FLOAT),
     "fs_uname": ((INT,), STR),
     "fs_username": ((), STR),
+    "fs_tty_open": ((), INT),
+    "fs_tty_hush": ((INT,), BOOL),
+    "fs_tty_say": ((INT, STR), NONE),
+    "fs_tty_line": ((INT,), STR),
+    "fs_tty_restore": ((INT,), NONE),
     "fs_clock": ((), INT),
     "fs_local_part": ((INT, INT), INT),
     "fs_redirect_begin": ((), NONE),
@@ -74,14 +84,24 @@ PROCESS_CALLS: Signatures = {
     "fs_proc_talk": ((INT, INT, INT, BYTES, FLOAT), INT),
     "fs_proc_reap": ((INT, FLOAT), INT),
     "fs_proc_signal": ((INT, INT), NONE),
+    "fs_proc_replace": ((STR, STR, STR, INT), NEVER),
     "fs_proc_state": ((), INT),
     "fs_proc_out": ((), BYTES),
     "fs_proc_err": ((), BYTES),
+}
+SOCKET_CALLS: Signatures = {
+    "fs_sock_resolve": ((STR,), STR),
+    "fs_sock_failure": ((), STR),
+    "fs_sock_names": ((STR,), STR),
+    "fs_sock_aton": ((STR,), BYTES),
+    "fs_sock_pton": ((INT, STR), BYTES),
+    "fs_sock_ntop": ((INT, BYTES), STR),
 }
 NATIVES: Natives = {
     **native_table(FILE_CALLS, (FILES,)),
     **native_table(ZLIB_CALLS, (GZIP,)),
     **native_table(PROCESS_CALLS, (PROCESS,)),
+    **native_table(SOCKET_CALLS, (SOCKETS,)),
 }
 HEADERS = (Header(SYSTEM), Header(FILES), Header(PROCESS, needs=(FILES,)), Header(SOCKETS), Header(GZIP, link=("-lz",)))
 LIBRARY = Library(name="filesystem", natives=NATIVES, headers=HEADERS)

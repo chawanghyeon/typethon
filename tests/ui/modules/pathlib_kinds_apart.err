@@ -1,0 +1,27 @@
+error[invalid-assignment]: typethon keeps a `Path` and a `PurePath` as types of their own
+  --> pathlib_kinds_apart.py:10:17
+   |
+10 |     print(shown(p))
+   |                 ^
+   = help: write `PurePath(p)` (safe fix)
+
+error[invalid-argument-type]: typethon keeps a `Path` and a `PurePath` as types of their own
+  --> pathlib_kinds_apart.py:11:11
+   |
+11 |     print(isinstance(p, PurePath))
+   |           ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: test `Path`
+
+error[unresolved-attribute]: typethon's `Path` has no method `copy`; write `shutil.copy2(path, target)`
+  --> pathlib_kinds_apart.py:12:5
+   |
+12 |     p.copy("c")
+   |     ^^^^^^
+
+error[unresolved-attribute]: typethon's `Path` has no method `move`; write `shutil.move(path, target)`
+  --> pathlib_kinds_apart.py:13:5
+   |
+13 |     p.move("d")
+   |     ^^^^^^
+
+4 errors

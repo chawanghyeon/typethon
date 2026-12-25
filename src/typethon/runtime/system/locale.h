@@ -1,0 +1,34 @@
+#include <langinfo.h>
+#include <locale.h>
+
+static tt_str tt_fs_locale_name(const char *name) { return name ? tt_cstr_str(name) : tt_no_str(); }
+
+static char *tt_fs_locale_held(int64_t category) {
+    const char *now = setlocale((int)category, NULL);
+    if (!now) return NULL;
+    size_t size = strlen(now) + 1;
+    return memcpy(tt_alloc(size), now, size);
+}
+
+static tt_str tt_fs_locale_set(int64_t category, tt_str *name, int line) {
+    char *wanted = tt_fs_cstr(name, line);
+    if (!wanted) return tt_no_str();
+    char *before = tt_fs_locale_held(category);
+    tt_str chosen = tt_fs_locale_name(before ? setlocale((int)category, wanted) : NULL);
+    if (before) setlocale((int)category, before);
+    tt_free(before);
+    tt_free(wanted);
+    return chosen;
+}
+
+static tt_str tt_fs_locale_codeset(int line) {
+    (void)line;
+    char *before = tt_fs_locale_held(LC_CTYPE);
+    const char *now = setlocale(LC_CTYPE, "");
+    bool plain = !now || !strcmp(now, "C") || !strcmp(now, "POSIX");
+    const char *named = plain ? "" : nl_langinfo(CODESET);
+    tt_str codeset = tt_fs_locale_name(*named ? named : "utf-8");
+    if (before) setlocale(LC_CTYPE, before);
+    tt_free(before);
+    return codeset;
+}

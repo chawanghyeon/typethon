@@ -1,0 +1,43 @@
+error[unsupported-syntax]: typethon finds the folder of a package when the program is compiled
+ --> resources_not_supported.py:6:12
+  |
+6 |     return files(package).joinpath("a.txt").read_text()
+  |            ^^^^^^^^^^^^^^
+  = help: write the name of the package as a text, or `files(__package__)`
+
+error[unsupported-syntax]: `no_such_package` is not a package of this program
+  --> resources_not_supported.py:10:24
+   |
+10 |     print(text("app"), files("no_such_package"))
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: name a folder beside the program, or read `Path(__file__).parent`
+
+error[unsupported-syntax]: typethon has `files` of `importlib.resources`, which gives the folder of a package as a `Path`
+  --> resources_not_supported.py:11:11
+   |
+11 |     print(resources.read_text("app", "a.txt"))
+   |           ^^^^^^^^^^^^^^^^^^^
+   = help: write `files(PACKAGE).joinpath(NAME)` and read that `Path`
+
+error[unsupported-syntax]: typethon has `files` of `importlib.resources`, which gives the folder of a package as a `Path`
+  --> resources_not_supported.py:12:10
+   |
+12 |     with as_file(files("json") / "a.txt") as path:
+   |          ^^^^^^^
+   = help: write `files(PACKAGE).joinpath(NAME)` and read that `Path`
+
+error[unsupported-syntax]: a `with` takes a call of a class with `__enter__` and `__exit__`, of a function annotated to return one, of a `@contextmanager` function or of `open`
+  --> resources_not_supported.py:12:10
+   |
+12 |     with as_file(files("json") / "a.txt") as path:
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: build the manager in the `with`
+
+error[unsupported-syntax]: `json` is not a package of this program
+  --> resources_not_supported.py:12:18
+   |
+12 |     with as_file(files("json") / "a.txt") as path:
+   |                  ^^^^^^^^^^^^^
+   = help: name a folder beside the program, or read `Path(__file__).parent`
+
+6 errors

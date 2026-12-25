@@ -1,0 +1,19 @@
+error[unsupported-syntax]: `make_archive` takes the format `"zip"`, written out; for a tar file write `with tarfile.open(name, "w:gz") as tar: tar.add(folder, arcname=".")`
+ --> shutil_not_supported.py:9:32
+  |
+9 |     shutil.make_archive("out", "gztar", "tree")
+  |                                ^^^^^^^
+
+error[unsupported-syntax]: `unpack_archive` takes the format `"zip"`, written out; for a tar file write `with tarfile.open(name) as tar: tar.extractall(folder)`
+  --> shutil_not_supported.py:10:56
+   |
+10 |     shutil.unpack_archive("out.tar.gz", "back", format="gztar")
+   |                                                        ^^^^^^^
+
+error[unsupported-syntax]: `rmtree` calls no function for an error: write `ignore_errors=True`, or a `try` around the call with `except OSError`
+  --> shutil_not_supported.py:11:35
+   |
+11 |     shutil.rmtree("back", onerror=report)
+   |                                   ^^^^^^
+
+3 errors

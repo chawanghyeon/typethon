@@ -183,7 +183,7 @@ Use `.copy()` for a list, dict or set of numbers and texts, and `copy.deepcopy(x
 
 | in Python | in its place |
 |---|---|
-| `eval`, `exec`, `globals`, `vars`, `inspect` | a `dict[str, Callable[...]]` of functions |
+| `eval`, `exec`, `globals`, `vars`, `inspect.signature` | a `dict[str, Callable[...]]` of functions |
 | `threading`, `queue`, `multiprocessing`, `asyncio.to_thread` | `asyncio.create_task`, `asyncio.Queue` |
 | `pickle`, `traceback`, `socket` | `json`, `f"{type(e).__name__}: {e}"`, `asyncio.open_connection` |
 | numpy, pandas, any package not in the references | lists and the standard library |

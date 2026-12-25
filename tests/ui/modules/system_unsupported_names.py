@@ -13,7 +13,7 @@ def argv() -> None:
 
 
 def unknown() -> None:
-    print(os.system("ls"))
+    print(os.getlogin())
 
 
 def logger() -> None:

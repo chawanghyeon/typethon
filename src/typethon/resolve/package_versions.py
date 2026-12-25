@@ -9,6 +9,7 @@ from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, hel
 from typethon.middle.program import UNKNOWN
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import dotted_name, string_literal
+from typethon.syntax.import_forms import imported_path
 from typethon.syntax.imports import Imported, drop_imports, imports_in
 from typethon.syntax.names import read_names
 from typethon.syntax.statements import caught_classes
@@ -52,11 +53,7 @@ class Versions(Transformer):
         self.absent = False
 
     def named(self, e: ast.expr) -> str | None:
-        path = dotted_name(e)
-        if path is None:
-            return None
-        owner, _, last = path.rpartition(".")
-        return self.local.get(path) or (f"{self.local[owner]}.{last}" if owner in self.local else None)
+        return imported_path(e, self.local)
 
     def package(self, e: ast.expr) -> str | None:
         return self.facts.package if isinstance(e, ast.Name) and e.id == "__package__" else string_literal(e)

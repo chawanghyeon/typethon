@@ -372,6 +372,32 @@ static void tt_jv_dump(tt_text *o, const tt_json *n, int64_t indent, int64_t dep
     if (order) tt_free(order);
 }
 
+static bool tt_jv_finite(const tt_json *n, bool sort, double *found) {
+    if (n->kind == TT_JSON_FLOAT) {
+        *found = n->f;
+        return isfinite(n->f);
+    }
+    if (n->kind != TT_JSON_LIST && n->kind != TT_JSON_OBJECT) return true;
+    tt_jv_place *order = sort && n->kind == TT_JSON_OBJECT ? tt_jv_order(n) : NULL;
+    bool finite = true;
+    for (int64_t k = 0; finite && k < n->len; k++) {
+        tt_json item = tt_json_at(n, order ? order[k].at : k);
+        finite = tt_jv_finite(&item, sort, found);
+    }
+    if (order) tt_free(order);
+    return finite;
+}
+
+static void tt_tree_finite(tt_JsonTree *tree, bool sort, bool shown, int line) {
+    tt_json n = tt_any_seen(tree);
+    double found = 0.0;
+    if (tt_jv_finite(&n, sort, &found)) return;
+    char number[64];
+    tt_format_float(number, sizeof number, found);
+    tt_jv_raise(TT_VALUE_ERROR, shown ? "Out of range float values are not JSON compliant: %s"
+                                      : "Out of range float values are not JSON compliant", number, line);
+}
+
 static tt_str tt_jv_dumps(const tt_json *n, int64_t indent, bool ascii, bool sort, int line) {
     tt_text out = {0};
     if (TT_ERROR_DETAILS && tt_jv_holds_kept(n))
@@ -510,7 +536,7 @@ static tt_str tt_tree_kind(tt_JsonTree *v, int line) {
     (void)line;
     tt_json n = tt_any_seen(v);
     const char *kind = tt_model_kind(&n);
-    return tt_str_new(kind, (int64_t)strlen(kind));
+    return tt_cstr_str(kind);
 }
 
 static bool tt_tree_is(tt_JsonTree *v, tt_str *kinds, int line) {

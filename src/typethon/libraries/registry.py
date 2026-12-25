@@ -20,11 +20,13 @@ from typethon.libraries.datetime.library import DATETIME, ZONES
 from typethon.libraries.decimal.library import LIBRARY as DECIMAL
 from typethon.libraries.difflib.library import LIBRARY as DIFFLIB
 from typethon.libraries.dotenv.library import LIBRARY as DOTENV
+from typethon.libraries.email.library import LIBRARIES as EMAIL
 from typethon.libraries.errno.library import LIBRARY as ERRNO
 from typethon.libraries.fastapi.library import LIBRARY as FASTAPI
 from typethon.libraries.filesystem.library import LIBRARY as FILESYSTEM
 from typethon.libraries.fractions.library import LIBRARY as FRACTIONS
 from typethon.libraries.functools.library import LIBRARY as FUNCTOOLS
+from typethon.libraries.getpass.library import LIBRARY as GETPASS
 from typethon.libraries.gzip.library import LIBRARY as GZIP
 from typethon.libraries.heapq.library import LIBRARY as HEAPQ
 from typethon.libraries.html.library import HTML, HTML_PARSER
@@ -32,10 +34,12 @@ from typethon.libraries.http.library import LIBRARY as HTTP
 from typethon.libraries.http.names import HTTP as HTTP_NAMES
 from typethon.libraries.http.names import HTTP_CLIENT
 from typethon.libraries.http_server.library import LIBRARY as HTTP_SERVER
+from typethon.libraries.inspect.library import LIBRARY as INSPECT
 from typethon.libraries.io.library import LIBRARY as IO
 from typethon.libraries.ipaddress.library import LIBRARY as IPADDRESS
 from typethon.libraries.itertools.library import LIBRARY as ITERTOOLS
 from typethon.libraries.json.library import LIBRARY as JSON
+from typethon.libraries.locale.library import LIBRARY as LOCALE
 from typethon.libraries.logging.library import LIBRARY as LOGGING
 from typethon.libraries.math.library import LIBRARY as MATH
 from typethon.libraries.mimetypes.library import LIBRARY as MIMETYPES
@@ -49,12 +53,15 @@ from typethon.libraries.random.library import LIBRARY as RANDOM
 from typethon.libraries.re.library import LIBRARY as RE
 from typethon.libraries.shutil.library import LIBRARY as SHUTIL
 from typethon.libraries.signal.library import LIBRARY as SIGNAL
+from typethon.libraries.smtplib.library import LIBRARY as SMTPLIB
 from typethon.libraries.socket.library import LIBRARY as SOCKET
 from typethon.libraries.sqlite3.library import SQLITE3
 from typethon.libraries.sqlmodel.library import LIBRARY as SQLMODEL
+from typethon.libraries.ssl.library import LIBRARY as SSL
 from typethon.libraries.struct.library import LIBRARY as STRUCT
 from typethon.libraries.subprocess.library import LIBRARY as SUBPROCESS
 from typethon.libraries.sys.library import LIBRARY as SYS
+from typethon.libraries.tarfile.library import LIBRARY as TARFILE
 from typethon.libraries.tempfile.library import LIBRARY as TEMPFILE
 from typethon.libraries.time.library import LIBRARY as TIME
 from typethon.libraries.tomllib.library import LIBRARY as TOMLLIB
@@ -62,6 +69,7 @@ from typethon.libraries.unicodedata.library import LIBRARY as UNICODEDATA
 from typethon.libraries.urllib_parse.library import LIBRARY as URLLIB_PARSE
 from typethon.libraries.uuid.library import LIBRARY as UUID
 from typethon.libraries.warnings.library import LIBRARY as WARNINGS
+from typethon.libraries.xml.library import ELEMENT_TREE, SAXUTILS
 from typethon.libraries.zipfile.library import LIBRARY as ZIPFILE
 from typethon.middle.library import Libraries, Library, defined_in
 
@@ -114,9 +122,13 @@ LIBRARIES = Libraries(
         PATHLIB,
         TEMPFILE,
         SHUTIL,
-        *source_only("calendar", "fnmatch", "glob", "getpass", "platform", "zlib", "stat"),
+        *source_only("calendar", "fnmatch", "glob", "platform", "zlib", "stat"),
+        GETPASS,
         *source_only("shlex", "webbrowser"),
         SOCKET,
+        SSL,
+        *EMAIL,
+        SMTPLIB,
         HTML,
         HTML_PARSER,
         HTTP_NAMES,
@@ -124,6 +136,9 @@ LIBRARIES = Libraries(
         HTTP_SERVER,
         GZIP,
         ZIPFILE,
+        TARFILE,
+        ELEMENT_TREE,
+        SAXUTILS,
         BINASCII,
         BYTEARRAY,
         CODECS,
@@ -142,6 +157,8 @@ LIBRARIES = Libraries(
         DIFFLIB,
         DOTENV,
         PPRINT,
+        INSPECT,
+        LOCALE,
         ANYIO,
         CONTEXTLIB,
     )

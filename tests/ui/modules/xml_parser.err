@@ -1,0 +1,8 @@
+error[unsupported-syntax]: typethon's ElementTree reads with one parser of its own
+ --> xml_parser.py:5:12
+  |
+5 |     root = ET.fromstring("<a/>", None)
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: leave out the parser
+
+1 error

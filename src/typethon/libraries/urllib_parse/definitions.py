@@ -144,6 +144,48 @@ def unquote_plus(string: str) -> str:
     return unquote(string.replace("+", " "))
 
 
+def decoded(data: bytes, encoding: str, errors: str) -> str:
+    if errors == "strict":
+        return data.decode(encoding)
+    if errors == "ignore":
+        return data.decode(encoding, errors="ignore")
+    if errors == "replace":
+        return data.decode(encoding, errors="replace")
+    try:
+        return data.decode(encoding)
+    except UnicodeDecodeError:
+        if errors in ("backslashreplace", "surrogateescape", "surrogatepass", "xmlcharrefreplace", "namereplace"):
+            raise NotImplementedError(f"typethon decodes with strict, ignore or replace, not '{errors}'") from None
+        raise LookupError(f"unknown error handler name '{errors}'") from None
+
+
+def run_end(string: str, start: int) -> int:
+    ascii_run = string[start] < "\x80"
+    i = start
+    while i < len(string) and (string[i] < "\x80") == ascii_run:
+        i += 1
+    return i
+
+
+def unquote__decoded(string: str, encoding: str | None = "utf-8", errors: str | None = "replace") -> str:
+    if "%" not in string:
+        return string
+    codec = "utf-8" if encoding is None else encoding
+    handler = "replace" if errors is None else errors
+    out: list[str] = []
+    start = 0
+    while start < len(string):
+        end = run_end(string, start)
+        part = string[start:end]
+        out.append(decoded(unquote_to_bytes(part), codec, handler) if part[0] < "\x80" else part)
+        start = end
+    return "".join(out)
+
+
+def unquote_plus__decoded(string: str, encoding: str | None = "utf-8", errors: str | None = "replace") -> str:
+    return unquote__decoded(string.replace("+", " "), encoding, errors)
+
+
 def parse_qsl(
     qs: str,
     keep_blank_values: bool = False,
@@ -652,7 +694,9 @@ __all__ = [
     "quote_from_bytes",
     "quote_plus",
     "unquote",
+    "unquote__decoded",
     "unquote_plus",
+    "unquote_plus__decoded",
     "unquote_to_bytes",
     "urldefrag",
     "urlencode",

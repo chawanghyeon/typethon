@@ -57,6 +57,7 @@ TREE_OF: dict[str, tuple[tuple[Type, ...], Type, str]] = {
     "real": ((JSON_TREE,), FLOAT, "real"),
     "append": ((JSON_TREE, JSON_TREE), NONE, "append"),
     "dumps": ((JSON_TREE, INT, BOOL, BOOL), STR, "dumps"),
+    "finite": ((JSON_TREE, BOOL, BOOL), NONE, "finite"),
 }
 
 

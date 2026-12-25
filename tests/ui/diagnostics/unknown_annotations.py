@@ -1,33 +1,33 @@
-import smtplib
+import nntplib
 from collections.abc import Iterator
 
 
 class Post:
-    server: smtplib.SMTP
+    server: nntplib.SMTP
 
-    def __init__(self, server: smtplib.SMTP, name: str) -> None:
+    def __init__(self, server: nntplib.SMTP, name: str) -> None:
         self.server = server
         self.name: str = name
         self.sent: list[str] = []
 
-    def send(self, text: str) -> smtplib.SMTPRecipient:
+    def send(self, text: str) -> nntplib.SMTPRecipient:
         self.sent.append(text)
         return self.server.send(text)
 
-    def lines(self, hosts: dict[str, smtplib.SMTP]) -> Iterator[smtplib.SMTP]:
+    def lines(self, hosts: dict[str, nntplib.SMTP]) -> Iterator[nntplib.SMTP]:
         for host in hosts:
             print(host + 1)
             yield hosts[host]
 
 
-def total(sizes: list[int], server: smtplib.SMTP) -> int:
-    found: list[smtplib.SMTP] = [server]
+def total(sizes: list[int], server: nntplib.SMTP) -> int:
+    found: list[nntplib.SMTP] = [server]
     print(found, server.port + 1)
     return sum(sizes) + "a"
 
 
 def main() -> None:
-    post = Post(smtplib.SMTP("localhost"), "a")
+    post = Post(nntplib.SMTP("localhost"), "a")
     post.send("b")
     count = total([1], post.server)
     print(count.nope, post.name + 1, [line for line in post.lines({})])

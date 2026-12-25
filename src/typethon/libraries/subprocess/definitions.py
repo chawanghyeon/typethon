@@ -68,18 +68,24 @@ class TimeoutExpired(SubprocessError):
 
 
 class CompletedProcess(Generic[T]):
-    def __init__(self, args: own[list[str]], returncode: int, stdout: own[T], stderr: own[T]) -> None:
+    def __init__(
+        self, args: own[list[str]], returncode: int, stdout: own[T], stderr: own[T], tupled: bool = False
+    ) -> None:
         self.args: list[str] = args
         self.returncode: int = returncode
         self.stdout: T = stdout
         self.stderr: T = stderr
+        self.tupled: bool = tupled
+
+    def written(self) -> str:
+        return str(tuple(self.args)) if self.tupled else str(self.args)
 
     def check_returncode(self) -> None:
         if self.returncode != 0:
-            raise CalledProcessError(self.returncode, self.args.copy())
+            raise CalledProcessError(self.returncode, self.args.copy(), "", "", self.written())
 
     def __repr__(self) -> str:
-        parts = [f"args={self.args!r}", f"returncode={self.returncode!r}"]
+        parts = [f"args={self.written()}", f"returncode={self.returncode!r}"]
         if len(self.stdout) > 0:
             parts.append(f"stdout={self.stdout!r}")
         if len(self.stderr) > 0:
@@ -95,12 +101,25 @@ class Raw:
         self.err: bytes = err
 
 
-def command(args: str | list[str], shell: bool) -> list[str]:
+def words_of(args: str | list[str] | tuple[str, ...]) -> list[str]:
     if isinstance(args, str):
-        return ["/bin/sh", "-c", args] if shell else [args]
-    if len(args) == 0:
+        return [args]
+    if isinstance(args, tuple):
+        return list(args)
+    return args.copy()
+
+
+def command(args: str | list[str] | tuple[str, ...], shell: bool) -> list[str]:
+    words = words_of(args)
+    if len(words) == 0:
         raise IndexError("list index out of range")
-    return ["/bin/sh", "-c", *args] if shell else args.copy()
+    return ["/bin/sh", "-c", *words] if shell else words
+
+
+def spelled(args: str | list[str] | tuple[str, ...]) -> str:
+    if isinstance(args, str):
+        return args
+    return str(args) if isinstance(args, tuple) else ""
 
 
 def mode_of(fd: int | None) -> int:
@@ -153,7 +172,7 @@ def packed(items: list[str]) -> str:
 
 
 def execute(
-    args: str | list[str],
+    args: str | list[str] | tuple[str, ...],
     stdin: int | None,
     input_data: bytes | None,
     stdout: int | None,
@@ -188,7 +207,7 @@ def execute(
         limit,
     )
     raw = Raw(argv, code, ttw__native_fs_proc_out(), ttw__native_fs_proc_err())
-    shown = args if isinstance(args, str) else ""
+    shown = spelled(args)
     if ttw__native_fs_proc_state() == 1:
         raise TimeoutExpired(raw.argv.copy(), limit, decoded(raw.out), decoded(raw.err), shown)
     if check and code != 0:
@@ -213,14 +232,15 @@ def given(stream: int | None) -> int:
 
 
 class Started:
-    def __init__(self, argv: own[list[str]], shown: str, pid: int) -> None:
+    def __init__(self, argv: own[list[str]], shown: str, tupled: bool, pid: int) -> None:
         self.argv: list[str] = argv
         self.shown: str = shown
+        self.tupled: bool = tupled
         self.pid: int = pid
 
 
 def launched(
-    args: str | list[str],
+    args: str | list[str] | tuple[str, ...],
     stdin: int | None,
     stdout: int | None,
     stderr: int | None,
@@ -235,7 +255,7 @@ def launched(
     ttw__native_fs_proc_streams(given(stdin), given(stdout), given(stderr))
     session = 256 if start_new_session else 0
     pid = ttw__native_fs_proc_start(packed(argv), packed(pairs), "" if cwd is None else cwd, flags + session)
-    return Started(argv, args if isinstance(args, str) else "", pid)
+    return Started(argv, spelled(args), isinstance(args, tuple), pid)
 
 
 class Stream(Protocol):
@@ -259,6 +279,7 @@ class Child(Generic[S]):
         self.pid: int = started.pid
         self.argv: list[str] = started.argv
         self.shown: str = started.shown
+        self.tupled: bool = started.tupled
         self.stdin: S | None = stdin
         self.stdout: S | None = stdout
         self.stderr: S | None = stderr
@@ -271,12 +292,12 @@ class Child(Generic[S]):
 
     @property
     def args(self) -> str | list[str]:
-        if self.shown != "":
+        if self.shown != "" and not self.tupled:
             return self.shown
         return self.argv.copy()
 
     def __repr__(self) -> str:
-        shown = repr(self.shown) if self.shown != "" else repr(self.argv)
+        shown = self.shown if self.tupled else repr(self.shown) if self.shown != "" else repr(self.argv)
         text = f"<Popen: returncode: {self.returncode} args: {shown}>"
         return text if len(text) <= 80 else text[:76] + "...>"
 
@@ -396,7 +417,7 @@ def byte_writer() -> BinaryIO | None:
 class Popen(Child[BinaryIO]):
     def __init__(
         self,
-        args: str | list[str],
+        args: str | list[str] | tuple[str, ...],
         bufsize: int = -1,
         *,
         stdin: int | None = None,
@@ -428,7 +449,7 @@ class Popen(Child[BinaryIO]):
 class PopenText(Child[TextIO]):
     def __init__(
         self,
-        args: str | list[str],
+        args: str | list[str] | tuple[str, ...],
         bufsize: int = -1,
         *,
         stdin: int | None = None,
@@ -460,7 +481,7 @@ class PopenText(Child[TextIO]):
 
 
 def run(
-    args: str | list[str],
+    args: str | list[str] | tuple[str, ...],
     *,
     stdin: int | None = None,
     input: bytes | None = None,
@@ -474,11 +495,11 @@ def run(
     env: dict[str, str] | None = None,
 ) -> CompletedProcess[bytes]:
     raw = execute(args, stdin, input, stdout, stderr, capture_output, shell, cwd, timeout, check, env)
-    return CompletedProcess(raw.argv, raw.code, raw.out, raw.err)
+    return CompletedProcess(raw.argv, raw.code, raw.out, raw.err, isinstance(args, tuple))
 
 
 def run_text(
-    args: str | list[str],
+    args: str | list[str] | tuple[str, ...],
     *,
     stdin: int | None = None,
     input: str | None = None,
@@ -495,11 +516,11 @@ def run_text(
 ) -> CompletedProcess[str]:
     data = None if input is None else input.encode("utf-8")
     raw = execute(args, stdin, data, stdout, stderr, capture_output, shell, cwd, timeout, check, env)
-    return CompletedProcess(raw.argv, raw.code, as_text(raw.out), as_text(raw.err))
+    return CompletedProcess(raw.argv, raw.code, as_text(raw.out), as_text(raw.err), isinstance(args, tuple))
 
 
 def check_output(
-    args: str | list[str],
+    args: str | list[str] | tuple[str, ...],
     *,
     stdin: int | None = None,
     input: bytes | None = None,
@@ -513,7 +534,7 @@ def check_output(
 
 
 def check_output_text(
-    args: str | list[str],
+    args: str | list[str] | tuple[str, ...],
     *,
     stdin: int | None = None,
     input: str | None = None,
@@ -530,7 +551,7 @@ def check_output_text(
 
 
 def call(
-    args: str | list[str],
+    args: str | list[str] | tuple[str, ...],
     *,
     stdin: int | None = None,
     stdout: int | None = None,
@@ -544,7 +565,7 @@ def call(
 
 
 def check_call(
-    args: str | list[str],
+    args: str | list[str] | tuple[str, ...],
     *,
     stdin: int | None = None,
     stdout: int | None = None,

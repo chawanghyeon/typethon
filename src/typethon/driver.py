@@ -169,11 +169,15 @@ def stages(joined: Joined, errors: Diagnostics, executable: bool) -> Program:
     prog.serves = serving
     prog.stored = stores.found
     classes = {*prog.classes, *prog.exceptions, *prog.records, *prog.enums}
-    shown = {name: text.rpartition(".")[2] for name, text in errors.shown.items() if name in classes}
+    shown = {name: named_in_python(text) for name, text in errors.shown.items() if name in classes}
     prog.class_names = {name: written for name, written in joined.renames.items() if name in classes} | shown
     prog.renames = joined.renames
     LIBRARIES.finish(prog, given)
     return prog
+
+
+def named_in_python(text: str) -> str:
+    return text if text in LIBRARIES.whole_names else text.rpartition(".")[2]
 
 
 def front_end(project: Project, errors: Diagnostics) -> Program:

@@ -1,0 +1,8 @@
+error[unsupported-syntax]: after this call CPython writes the names of days and months in the language of the locale, and typethon always in English; this program writes or reads such a name
+ --> locale_day_names.py:6:5
+  |
+6 |     locale.setlocale(locale.LC_ALL, "")
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: take the call out, or write dates with numbers, as `%Y-%m-%d %H:%M:%S` does
+
+1 error

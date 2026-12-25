@@ -28,7 +28,8 @@ CONSTANTS = {
 }
 KEEP = -(2**62)
 ZONE_PARTS = ("tzkind", "tzkept", "tzvalue")
-FORMAT_DIRECTIVES = frozenset("aAwuWUdebBhmyYHIpMSfjzZGVcxXDTRFnt%")
+UNPADDED = frozenset(f"-{c}" for c in "dmyHIMSj")
+FORMAT_DIRECTIVES = UNPADDED.union("aAwuWUdebBhmyYHIpMSfjzZGVcxXDTRFnt%")
 STRPTIME_DIRECTIVES = frozenset("YymdHIMSjpbBaAfz%")
 
 

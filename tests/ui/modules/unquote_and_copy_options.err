@@ -1,0 +1,14 @@
+error[unsupported-syntax]: `length` of `copyfileobj` is a number or a variable: write `size = ...` on the line before
+  --> unquote_and_copy_options.py:11:51
+   |
+11 |         shutil.copyfileobj(source, target, length=size())
+   |                                                   ^^^^^^
+
+error[invalid-arguments]: `errors` of `unquote` is strict, ignore or replace, not 'surrogateescape'
+  --> unquote_and_copy_options.py:12:33
+   |
+12 |     print(unquote("%FF", errors="surrogateescape"))
+   |                                 ^^^^^^^^^^^^^^^^^
+   = help: work with the bytes of `unquote_to_bytes(text)` to keep the ones that are no text
+
+2 errors

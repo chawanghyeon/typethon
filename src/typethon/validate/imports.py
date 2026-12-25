@@ -114,11 +114,9 @@ REJECTED = {
     "weakref": "each object has one owner, so nothing keeps it alive in secret; keep its key and look it up",
     "gc": "each object is freed when its owner ends, so there is no collector",
     "array": "write `list[int]` or `list[float]`, which holds its numbers side by side, or `bytearray`",
-    "ssl": "`httpx` and `requests` check certificates themselves, and `verify=False` takes the check away",
     "queue": "typethon runs one thread, so a queue between threads has no use; use `asyncio.Queue` between tasks",
     "pickle": "it writes any object of the program and reads back whatever type the file holds; "
     "write `json` (`import json`) or a model's `model_dump_json`",
-    "inspect": "a function's signature is fixed when compiling, and no typed signature describes what it reads",
     "sse_starlette": "write a route that yields, with `response_class=EventSourceResponse` of `fastapi.sse`",
     "traceback": "typethon keeps no stack frames, so there is no traceback to format or print; "
     'write `f"{type(e).__name__}: {e}"` or read `e.__cause__`',

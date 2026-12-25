@@ -25,7 +25,7 @@ static int64_t tt_tm_part(int64_t i, int line) {
 
 static tt_str tt_tm_zone(int line) {
     const char *zone = tt_tm_now.TT_TM_ZONE;
-    return zone ? tt_str_new(zone, (int64_t)strlen(zone)) : tt_no_str();
+    return zone ? tt_cstr_str(zone) : tt_no_str();
 }
 
 static void tt_tm_put(int64_t i, int64_t v, int line) {
