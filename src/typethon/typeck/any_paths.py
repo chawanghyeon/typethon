@@ -94,9 +94,13 @@ def any_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Type | No
     return t
 
 
+def null_as_any(cx: FnCtxt, e: ast.expr) -> ast.expr:
+    return called(GIVEN, [read_again(cx, e)], e)
+
+
 def any_owned(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type:
     if t == OptT(JSONV) and use is not Mode.INOUT and e not in cx.hinted and wants_json(cx, expected):
-        call = called(GIVEN, [read_again(cx, e)], e)
+        call = null_as_any(cx, e)
         cx.enter.expr(cx, call, None, Mode.READ)
     elif t == OptT(JSONV) and use is Mode.OWN and e in cx.lookups:
         call = called(KEPT, [read_again(cx, e), placed(ast.Constant(not of_new_value(cx, e)), e)], e)

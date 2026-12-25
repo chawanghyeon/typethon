@@ -24,6 +24,11 @@ from typethon.validate.class_shape import constant
 
 CONV_STR, CONV_INT, CONV_FLOAT, CONV_PATH, CONV_FUNC = range(5)
 NAMED_CONVS = {"str": CONV_STR, "int": CONV_INT, "float": CONV_FLOAT}
+READERS = {
+    **{f"{home}{name}.fromisoformat": f"{home}{name}" for home in ("", "datetime.") for name in ("date", "datetime")},
+    "Decimal": "Decimal",
+    "decimal.Decimal": "decimal.Decimal",
+}
 FORMATTERS = (
     "HelpFormatter",
     "RawDescriptionHelpFormatter",
@@ -302,6 +307,8 @@ class Values:
         path = dotted_name(node)
         if path in ("Path", "pathlib.Path"):
             return TypeSpec(CONV_PATH, "Path", path, path)
+        if path in READERS:
+            return TypeSpec(CONV_FUNC, path.rpartition(".")[2], READERS[path], path)
         if named(node, self.functions):
             return self.function_type(self.functions[node.id], node)
         raise fail(

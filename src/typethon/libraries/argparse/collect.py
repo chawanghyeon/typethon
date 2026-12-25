@@ -50,7 +50,10 @@ PARSER_METHODS = ("add_argument", "add_argument_group", "add_mutually_exclusive_
 PARSER_METHODS += ("set_defaults",)
 SETS_UP = (*PARSER_METHODS, "add_parser")
 DONE = object()
-SETTINGS = ("prog", "usage", "description", "epilog", "formatter_class", "allow_abbrev")
+SETTINGS = {
+    "parser": ("prog", "usage", "description", "epilog", "formatter_class", "allow_abbrev"),
+    "subs": ("required", "dest", "metavar", "help"),
+}
 PLAIN: dict[str, object] = {"color": False} if sys.version_info >= (3, 14) else {}
 
 
@@ -382,7 +385,7 @@ class Collector:
         owner = self.receiver(target.value) if isinstance(target, ast.Attribute) else None
         if owner is None or not isinstance(target, ast.Attribute) or stmt.value is None:
             return False
-        if owner.kind != "parser" or target.attr not in SETTINGS:
+        if target.attr not in SETTINGS.get(owner.kind, ()):
             raise fail(stmt, f"`{target.attr}` of a parser cannot be set", "give it to the call that makes the parser")
         setattr(owner.real, target.attr, self.value_of(target.attr, stmt.value))
         return True

@@ -11,9 +11,11 @@ from typethon.diagnostics.errors import (
     help_only,
     written_result,
 )
+from typethon.middle.contracts import DESCRIBE, missing_result
 from typethon.middle.special import UPDATING
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import named
+from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.names import names_of, read_as
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import Transformer, own_nodes, walk
@@ -71,6 +73,8 @@ def values_returned(node: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.ex
 def written_return(node: ast.FunctionDef) -> Fix:
     receiver, given = [a.arg for a in node.args.args[:1]], values_returned(node)
     giving = node.name in (*CONTEXT_METHODS, *UPDATING.values())
+    if loose_annotation(node) is not None:
+        return help_only(DESCRIBE)
     if not giving or not given or not all(named(value, receiver) for value in given):
         return help_only("write the type it returns after the parameters")
     return Fix("write `-> Self`", Applicability.SAFE, (written_result(node, "Self"),), (("typing", "Self"),))
@@ -79,7 +83,7 @@ def written_return(node: ast.FunctionDef) -> Fix:
 def settle_return(node: ast.FunctionDef, module: Module, owner: ast.ClassDef | None, top: bool) -> None:
     reason = return_reason(node, module, owner)
     left_out = reason in (DECORATED, ENTER, GENERIC) and not values_returned(node) and not yields(node)
-    if left_out or made_none(node, owner, top):
+    if loose_annotation(node) is None and (left_out or made_none(node, owner, top)):
         node.returns = placed(ast.Constant(None), node)
         vars(node)[UNWRITTEN] = True
         return
@@ -88,12 +92,8 @@ def settle_return(node: ast.FunctionDef, module: Module, owner: ast.ClassDef | N
             n.value = placed(ast.Constant(None), n)
     if reason is not None:
         like = "Self" if reason == UPDATED else "None"
-        raise error_at(
-            node,
-            Code.MISSING_ANNOTATION,
-            f"function `{node.name}` needs a return annotation like `-> {like}`: {reason}",
-            written_return(node),
-        )
+        message = f"function `{node.name}` needs a return annotation like `-> {like}`: {reason}"
+        raise missing_result(node, message, written_return(node))
 
 
 def functions_of(module: Module) -> list[tuple[ast.FunctionDef, ast.ClassDef | None, bool]]:

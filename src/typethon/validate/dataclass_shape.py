@@ -5,7 +5,7 @@ from typing import TypeGuard
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.syntax.astutil import placed
-from typethon.syntax.expressions import named
+from typethon.syntax.expressions import dotted_name, named
 from typethon.syntax.new_nodes import loaded
 from typethon.syntax.walk import copied, walk
 
@@ -123,6 +123,8 @@ def field_info(item: ast.AnnAssign) -> FieldInfo:
 def factory_expr(factory: ast.expr) -> ast.expr:
     if isinstance(factory, ast.Name):
         return placed(named_factory(factory), factory)
+    if dotted_name(factory) is not None:
+        return placed(ast.Call(copied(factory), [], []), factory)
     if isinstance(factory, ast.Lambda) and not factory.args.args and not factory.args.kwonlyargs:
         unfit = next((n for n in walk(factory.body) if isinstance(n, UNFIT)), None)
         if unfit is not None:

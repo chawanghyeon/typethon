@@ -92,8 +92,8 @@ def listed_whole(cx: FnCtxt, e: ast.ListComp) -> ast.expr | None:
     if made is None or made.how is not Taking.LISTS or len(e.generators) > 1 or e.generators[0].ifs:
         return None
     given = e.generators[0].iter
-    known = is_place(given) and not named(given, cx.enums)
-    return given if known and holds_any(variable_place(cx, given)) else None
+    held = variable_place(cx, given) if is_place(given) and not named(given, cx.enums) else None
+    return given if isinstance(held, ListT) and holds_any(held) else None
 
 
 def infer_ListComp(cx: FnCtxt, e: ast.ListComp, expected: Type | None, use: Mode) -> Type:

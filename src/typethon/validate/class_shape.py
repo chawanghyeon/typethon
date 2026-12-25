@@ -14,7 +14,7 @@ from typethon.diagnostics.errors import (
     replaced,
     written_after,
 )
-from typethon.middle.contracts import around, type_advice
+from typethon.middle.contracts import DESCRIBE, around, missing_param, type_advice
 from typethon.middle.program import Enumeration, EnumTool
 from typethon.middle.special import SPECIAL, UPDATING, Special
 from typethon.middle.types import GROUPS, Exceptions, show
@@ -23,6 +23,7 @@ from typethon.syntax.astutil import is_coroutine, placed, source_text, tree_text
 from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import is_none, named, string_literal
 from typethon.syntax.flow import may_fall_off
+from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.names import stored_attributes
 from typethon.syntax.new_nodes import loaded
 from typethon.syntax.scopes import own_parameters
@@ -803,8 +804,8 @@ def only_type(node: ast.FunctionDef, arg: ast.arg) -> Fix | None:
 def untyped(node: ast.FunctionDef, arg: ast.arg, receiver: bool) -> CompileError:
     stars = "*" if arg is node.args.vararg else "**" if arg is node.args.kwarg else ""
     advice = type_advice(f"{stars}{arg.arg}") + (", the type of each value it takes" if stars else "")
-    fix = (only_type(node, arg) if receiver else None) or help_only(advice)
-    return error_at(arg, Code.MISSING_ANNOTATION, f"parameter `{arg.arg}` needs a type annotation", fix)
+    written = None if loose_annotation(arg) is None else help_only(DESCRIBE)
+    return missing_param(arg, written or (only_type(node, arg) if receiver else None) or help_only(advice))
 
 
 def validate_function(node: ast.FunctionDef, receiver: bool = False, inferring: bool = False) -> None:

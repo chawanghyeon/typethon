@@ -4,6 +4,7 @@ from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
+from typethon.middle.contracts import DESCRIBE
 from typethon.middle.program import UNKNOWN, Func
 from typethon.middle.types import (
     BOOL,
@@ -54,6 +55,7 @@ from typethon.syntax.astutil import parsed_at, source_text, tree_text
 from typethon.syntax.contracts import BORROW, CONTRACTS
 from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import display_items, dotted_name, int_literal, is_ellipsis, is_none, named
+from typethon.syntax.loose_types import CONTAINERS
 from typethon.syntax.rebinding import is_written
 from typethon.syntax.scopes import NameMap
 from typethon.syntax.walk import copied, walk
@@ -172,6 +174,8 @@ def not_a_type(node: ast.expr) -> CompileError:
         return misplaced_no_return(node, node.id)
     if isinstance(node, ast.Name) and node.id in UNTYPED:
         return untyped_error(node, node.id, Code.INVALID_TYPE_FORM)
+    if isinstance(node, ast.Name) and node.id in CONTAINERS:
+        return error_at(node, Code.INVALID_TYPE_FORM, f"`{node.id}` does not say what it holds", help_only(DESCRIBE))
     if generic_name(node) in CONTRACTS:
         message = f"`{generic_name(node)}[...]` is written around {CONTRACT_PLACE[generic_name(node) == BORROW]}"
         return error_at(node, Code.INVALID_TYPE_FORM, message)

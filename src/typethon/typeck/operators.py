@@ -44,6 +44,7 @@ from typethon.syntax.expressions import all_leaves, bool_literal, impure, is_non
 from typethon.syntax.new_nodes import called
 from typethon.typeck.annotations import signed_literal
 from typethon.typeck.any_lending import holds_any, read_as_lent
+from typethon.typeck.any_paths import null_as_any
 from typethon.typeck.any_values import type_test
 from typethon.typeck.arguments import read_again, rewritten_call
 from typethon.typeck.conditions import unnarrowed
@@ -372,9 +373,14 @@ def compare(cx: FnCtxt, e: ast.Compare) -> Type:
     op = e.ops[0]
     if isinstance(op, ast.Is | ast.IsNot):
         return none_test(cx, e)
+    if isinstance(op, ast.In | ast.NotIn | ast.Eq | ast.NotEq) and base_type(cx, e.left) == OptT(JSONV):
+        e.left = null_as_any(cx, e.left)
     if isinstance(op, ast.In | ast.NotIn):
         return membership(cx, e, isinstance(op, ast.NotIn))
     left, right = operand_pair(cx, e.left, e.comparators[0])
+    if right == OptT(JSONV) and left != right and isinstance(op, ast.Eq | ast.NotEq):
+        e.comparators[0] = null_as_any(cx, e.comparators[0])
+        right = cx.enter.expr(cx, e.comparators[0], None, Mode.READ)
     if right == JSONV and left != JSONV and isinstance(op, ast.Eq | ast.NotEq):
         left = cx.enter.expr(cx, e.left, JSONV, Mode.READ)
     return ordering_type(cx, op, left, right, e)
@@ -383,7 +389,8 @@ def compare(cx: FnCtxt, e: ast.Compare) -> Type:
 def membership(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
     view = dict_view(cx, e.comparators[0])
     if view is not None and view[1].attr == "values" and not impure(e.left):
-        return found_by(cx, e, any_equal(cx, e, *view), negate)
+        held = cx.enter.expr(cx, view[1].value, None, Mode.READ)
+        return found_by(cx, e, any_equal(cx, e, view[0], held), negate)
     if view is not None:
         e.comparators[0] = view[1].value if view[1].attr == "keys" else listed_argument(cx, view[0], "in")
     return each_compared(cx, e, negate) if item_by_item(cx, e) else found_among(cx, e, negate)
@@ -399,6 +406,8 @@ def found_among(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
         return contained(cx, e, negate, right)
     if isinstance(right, ListT) and right.elem == left and method_named(cx, left, "__eq__") is not None:
         return search_call(cx, e, negate)
+    if right == ListT(JSONV) and not impure(e.left):
+        return found_by(cx, e, any_equal(cx, e, e.comparators[0], right), negate)
     item = sought(right)
     if wrapped_by(left, item):
         left = cx.enter.coerce(cx, e.left, left, item, Mode.READ)
@@ -455,9 +464,9 @@ def tested_first(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
     return tested_as(cx, e, call)
 
 
-def any_equal(cx: FnCtxt, e: ast.Compare, view: ast.Call, method: ast.Attribute) -> ast.Call:
-    taken = Taken(view, "in", source_text(view), Taking.READS)
-    item, loop = comprehension_over(cx, view, cx.enter.expr(cx, method.value, None, Mode.READ), "`in`", taken)
+def any_equal(cx: FnCtxt, e: ast.Compare, source: ast.expr, held: Type) -> ast.Call:
+    taken = Taken(source, "in", source_text(source), Taking.READS)
+    item, loop = comprehension_over(cx, source, held, "`in`", taken)
     equal = placed(ast.Compare(item, [ast.Eq()], [e.left]), e)
     call = called("any", [placed(ast.GeneratorExp(equal, [loop]), e)], e)
     write_as(call, e)

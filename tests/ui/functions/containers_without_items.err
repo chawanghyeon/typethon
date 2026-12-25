@@ -1,0 +1,92 @@
+error[invalid-type-form]: `list` does not say what it holds
+ --> containers_without_items.py:8:11
+  |
+8 |     seen: list
+  |           ^^^^
+  = help: write what it holds, as `list[str]`, `dict[str, int]` or `Callable[[int], str]`
+
+error[mismatched-types]: dict values must share one type, got int and str
+  --> containers_without_items.py:12:29
+   |
+12 |     return {"n": n, "name": "a"}
+   |                             ^^^
+   = help: annotate `dict[str, Any]`, whose values may be of any JSON type (unsafe fix)
+
+error[mismatched-types]: dict values must share one type, got int and bool
+  --> containers_without_items.py:18:27
+   |
+18 |     return {"n": n, "ok": True}
+   |                           ^^^^
+   = help: annotate `dict[str, Any] | None`, whose values may be of any JSON type (unsafe fix)
+
+error[missing-annotation]: parameter `xs` is `list`, which does not say what `list` holds
+  --> containers_without_items.py:21:15
+   |
+21 | def names(xs: list) -> list:
+   |               ^^^^
+   = help: write the type its calls pass: `list[str]` (safe fix)
+
+error[missing-annotation]: parameter `used` is `set`, which does not say what `set` holds
+  --> containers_without_items.py:25:16
+   |
+25 | def pick(used: set, n: int) -> int:
+   |                ^^^
+   = help: write the type its calls pass: `set[int]` (safe fix)
+
+error[missing-annotation]: parameter `table` is `list[dict]`, which does not say what `dict` holds
+  --> containers_without_items.py:30:17
+   |
+30 | def rows(table: list[dict]) -> int:
+   |                 ^^^^^^^^^^
+   = help: write the type its calls pass: `list[dict[str, int]]` (safe fix)
+
+error[missing-annotation]: parameter `xs` is `list`, which does not say what `list` holds
+  --> containers_without_items.py:34:14
+   |
+34 | def last(xs: list = None) -> int:
+   |              ^^^^
+   = help: write the type its calls pass: `list[int] | None` (safe fix)
+
+error[missing-annotation]: parameter `f` is `Callable`, which does not say what `Callable` holds
+  --> containers_without_items.py:38:12
+   |
+38 | def run(f: Callable, n: int) -> int:
+   |            ^^^^^^^^
+   = help: write the type its body reads it as: `Callable[[int], int]` (unsafe fix)
+
+error[missing-annotation]: the result is `tuple`, which does not say what `tuple` holds
+  --> containers_without_items.py:42:15
+   |
+42 | def pair() -> tuple:
+   |               ^^^^^
+   = help: write the type it returns: `tuple[int, str]` (safe fix)
+
+error[missing-annotation]: parameter `xs` is `list`, which does not say what `list` holds
+  --> containers_without_items.py:46:15
+   |
+46 | def wrong(xs: list) -> int:
+   |               ^^^^
+   = help: write its type after the name, as `xs: TYPE`; the body uses it in `len(xs)`
+
+error[missing-annotation]: parameter `xs` is `dict`, which does not say what `dict` holds
+  --> containers_without_items.py:50:17
+   |
+50 | def unknown(xs: dict) -> None:
+   |                 ^^^^
+   = help: write its type after the name, as `xs: TYPE`
+
+error[invalid-argument-type]: `sorted` orders items that are int, float, bool, str, bytes, a number, id, date or time of the standard library, or a list or tuple of them, and objects of a class with `__lt__`; got list[tuple[str, dict[str, int]]]
+  --> containers_without_items.py:55:24
+   |
+55 |     for name, group in sorted(groups.items()):
+   |                        ^^^^^^^^^^^^^^^^^^^^^^
+   = help: the keys differ, so CPython compares only them: `key=lambda item: item[0]` (safe fix)
+
+error[invalid-argument-type]: argument 1 of `subprocess.run` must be list[str] | str, got tuple[str, ...]
+  --> containers_without_items.py:60:26
+   |
+60 |     print(subprocess.run(command, capture_output=True, text=True).stdout)
+   |                          ^^^^^^^
+   = help: pass a `list` of its items: `list(command)` (unsafe fix)
+
+13 errors

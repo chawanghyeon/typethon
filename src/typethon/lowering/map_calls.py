@@ -5,7 +5,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.lowering.iterables import CONSUMERS, is_fromkeys
 from typethon.lowering.key_arguments import key_function
-from typethon.lowering.unpacking import Reads
+from typethon.lowering.unpacking import Reads, mapped_call
 from typethon.middle.program import SET_METHODS
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.comprehensions import each_of
@@ -16,7 +16,6 @@ from typethon.syntax.scopes import Comprehension
 from typethon.syntax.substitution import renamed
 from typethon.syntax.walk import Transformer
 
-MAPPED = ("map", "filter")
 READS_ITEMS = (*CONSUMERS, "list", "tuple", "dict")
 READING_METHODS = ("join", "extend", *SET_METHODS)
 
@@ -26,11 +25,6 @@ class MapRewriter(Transformer):
         self.fresh = fresh
         self.reads = reads
         self.shadowed = shadowed
-
-    def mapped(self, e: ast.expr) -> ast.Call | None:
-        if isinstance(e, ast.Call) and named(e.func, MAPPED) and e.func.id not in self.shadowed:
-            return e
-        return None
 
     def is_map(self, call: ast.Call) -> bool:
         return named(call.func, ("map",))
@@ -63,7 +57,7 @@ class MapRewriter(Transformer):
         return placed(ast.GeneratorExp(loaded(param, call) if picks else body, [loop]), call)
 
     def generated(self, e: ast.expr) -> ast.expr:
-        call = self.mapped(e)
+        call = mapped_call(e, self.shadowed)
         return e if call is None else self.generator(call)
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
@@ -72,7 +66,7 @@ class MapRewriter(Transformer):
         elif node.args and (named(node.func, READS_ITEMS) or is_fromkeys(node)):
             node.args[0] = self.generated(node.args[0])
         self.generic_visit(node)
-        if self.mapped(node) is not None:
+        if mapped_call(node, self.shadowed) is not None:
             raise error_at(
                 node,
                 Code.INVALID_CALL,
@@ -84,7 +78,7 @@ class MapRewriter(Transformer):
 
     def mapped_source(self, loop: ast.For | ast.comprehension) -> ast.Call | None:
         loop.iter = rows_listed(loop.iter)
-        return self.mapped(loop.iter)
+        return mapped_call(loop.iter, self.shadowed)
 
     def visit_For(self, node: ast.For) -> ast.stmt:
         call = self.mapped_source(node)

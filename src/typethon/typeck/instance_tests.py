@@ -39,6 +39,7 @@ from typethon.syntax.arguments import second_of_two
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.expressions import is_place, named
 from typethon.syntax.new_nodes import conjunction, is_present, joined_text, loaded, tuple_of
+from typethon.typeck.any_paths import null_as_any
 from typethon.typeck.any_values import any_test
 from typethon.typeck.arguments import read_again
 from typethon.typeck.conditions import assigned, narrowed_to, narrowing, unnarrowed
@@ -166,6 +167,10 @@ def instance_call(cx: FnCtxt, e: ast.Call) -> Type:
     single = second_of_two(e)
     if isinstance(single, ast.Name) and names_exception(cx, single.id):
         return exception_instance(cx, e, single)
+    return class_instance(cx, e)
+
+
+def class_instance(cx: FnCtxt, e: ast.Call) -> Type:
     if exceptions_named(cx, e):
         return one_by_one(cx, e)
     concrete_classes(cx, e)
@@ -178,6 +183,10 @@ def instance_call(cx: FnCtxt, e: ast.Call) -> Type:
         return any_test(cx, e, value, classes)
     if t == OptT(JSONV) and path_key(cx, value) is not None:
         return optional_any_test(cx, e, value)
+    if t == OptT(JSONV):
+        e.args[0] = null_as_any(cx, value)
+        cx.enter.expr(cx, e.args[0], None, Mode.READ)
+        return any_test(cx, e, e.args[0], classes)
     union, names = present(t), [instance_named(cx, n.id, t, e) or n.id for n in classes]
     names = distinct_classes(cx, e, t, names)
     if isinstance(union, UnionT):

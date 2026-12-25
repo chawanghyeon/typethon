@@ -1186,6 +1186,7 @@ layers = [
     "unconditional",
     "scope_renames",
     "contracts",
+    "loose_types",
     "annotation_parts",
     "import_forms",
     "substitution",

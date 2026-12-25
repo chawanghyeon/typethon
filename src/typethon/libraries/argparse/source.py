@@ -677,7 +677,7 @@ class Builder:
                 "",
                 f"def {function}(run: _argp_Run, text: str) -> {spec.ann}:",
                 "    try:",
-                f"        return {name}(text)",
+                f"        return {spec.expr}(text)",
                 "    except _argp_ArgumentTypeError as e:",
                 f"        _argp_arg_error({p}, {idx}, str(e))",
                 "    except (TypeError, ValueError):",

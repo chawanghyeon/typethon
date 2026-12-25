@@ -3,8 +3,12 @@ from keyword import iskeyword
 
 from typethon.syntax.astutil import placed, tree_text
 from typethon.syntax.calls import calls_builtin
+from typethon.syntax.declarations import definition_names
 from typethon.syntax.expressions import named, string_literal
+from typethon.syntax.loose_types import loosened
+from typethon.syntax.names import without_names
 from typethon.syntax.new_nodes import loaded
+from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import Transformer
 from typethon.validate.class_shape import named_base
 
@@ -19,6 +23,8 @@ KEYWORDS = {
 }
 
 
+EXITS = ("__exit__", "__aexit__")
+OTHER_NAMES = {"IOError": "OSError", "EnvironmentError": "OSError"}
 CODECS = {"str": "decode", "bytes": "encode"}
 
 
@@ -48,6 +54,8 @@ def member_named(node: ast.expr, builtin: str, count: int) -> tuple[ast.expr, st
 class OneSpelling(Transformer):
     def __init__(self, tree: ast.Module) -> None:
         self.single = not any(isinstance(n, ast.ClassDef) and len(n.bases) > 1 for n in tree.body)
+        self.taken = definition_names(tree.body)
+        self.other_names = without_names(OTHER_NAMES, self.taken)
         self.owner: ast.ClassDef | None = None
         self.receiver: str | None = None
 
@@ -63,7 +71,18 @@ class OneSpelling(Transformer):
             self.receiver = node.args.args[0].arg if node.args.args else None
         self.generic_visit(node)
         self.receiver = around
+        if node.name not in EXITS:
+            node.returns = loosened(node, node.returns, self.taken)
+            for arg in own_parameters(node.args):
+                arg.annotation = loosened(arg, arg.annotation, self.taken)
         return node
+
+    def visit_List(self, node: ast.List) -> ast.expr:
+        self.generic_visit(node)
+        return placed(ast.Tuple(node.elts, node.ctx), node) if isinstance(node.ctx, ast.Store) else node
+
+    def visit_Name(self, node: ast.Name) -> ast.expr:
+        return loaded(self.other_names[node.id], node) if node.id in self.other_names else node
 
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         self.generic_visit(node)

@@ -10,7 +10,7 @@ from typethon.middle.program import Taken, Taking, taken_from
 from typethon.middle.special import BINARY, COMPARING, REFLECTED, UNARY
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import calls_builtin, starred
-from typethon.syntax.comprehensions import stored_pair
+from typethon.syntax.comprehensions import items_written, stored_pair
 from typethon.syntax.expressions import bool_literal, impure, named
 from typethon.syntax.names import free_attribute, read_names, without_names
 from typethon.syntax.new_nodes import assigning, called, indexed, loaded, store_name
@@ -102,6 +102,28 @@ class ItemRewriter(Transformer):
         self.fresh = fresh
         self.reads = reads
         self.taken = taken
+
+
+MAPPED = ("map", "filter")
+
+
+def mapped_call(e: ast.expr, shadowed: Container[str]) -> ast.Call | None:
+    if isinstance(e, ast.Call) and named(e.func, MAPPED) and e.func.id not in shadowed:
+        return e
+    return None
+
+
+class UnpackedItems(Transformer):
+    def __init__(self, shadowed: Container[str]) -> None:
+        self.shadowed = shadowed
+
+    def visit_Assign(self, node: ast.Assign) -> ast.stmt:
+        value = node.value
+        if any(isinstance(t, ast.Tuple | ast.List) for t in node.targets):
+            node.value = items_written(value)
+            if mapped_call(value, self.shadowed) is not None:
+                node.value = called("list", [value], value)
+        return node
 
 
 class StarRewriter(ItemRewriter):

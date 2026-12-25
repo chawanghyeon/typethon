@@ -16,6 +16,7 @@ from typethon.diagnostics.errors import (
     help_only,
     inserted,
     inside_library,
+    replaced,
     span_of,
     written_after,
     written_result,
@@ -23,23 +24,31 @@ from typethon.diagnostics.errors import (
 from typethon.middle.program import Class, Func, Param, shown_name
 from typethon.middle.special import CHANGING, SPECIAL, family
 from typethon.middle.types import (
+    JSONV,
     NONE,
+    STR,
     BoxFnT,
     ClosureT,
     CoroT,
+    DictT,
     DynT,
     FnT,
     IterT,
+    ListT,
     Mode,
     OptT,
     TaskT,
     Type,
+    class_name,
     holds_loans,
     show,
 )
+from typethon.syntax.annotation_parts import annotation_members, present_members, unquoted
+from typethon.syntax.astutil import source_text
 from typethon.syntax.branches import first_line
 from typethon.syntax.contracts import BORROW, written_contract
 from typethon.syntax.expressions import is_none
+from typethon.syntax.loose_types import bare_containers, container_of, loose_annotation
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.statements import is_docstring
 from typethon.syntax.walk import walk
@@ -89,10 +98,47 @@ def in_signature(errors: Diagnostics, func: Func, t: Type) -> str:
     return text if func.owner is None else text.replace(f"{errors.show(func.owner)}.", "")
 
 
+DESCRIBE = "write what it holds, as `list[str]`, `dict[str, int]` or `Callable[[int], str]`"
+
+
+def says_little(annotation: ast.expr) -> str:
+    bare = bare_containers(unquoted(annotation))[0].id
+    return f"is `{source_text(annotation)}`, which does not say what `{bare}` holds"
+
+
+def missing_param(arg: ast.arg, fix: Fix) -> CompileError:
+    loose = loose_annotation(arg)
+    says = "needs a type annotation" if loose is None else says_little(loose)
+    return error_at(loose or arg, Code.MISSING_ANNOTATION, f"parameter `{arg.arg}` {says}", fix)
+
+
+def described(annotation: ast.expr | None, t: Type) -> Type | None:
+    if annotation is None:
+        return t
+    held, name = t.inner if isinstance(t, OptT) else t, container_of(annotation)
+    if held == JSONV and bare_containers(unquoted(present_members(annotation)[0])):
+        held = {"dict": DictT(STR, JSONV), "list": ListT(JSONV)}.get(name or "", held)
+    if class_name(held) != ("function" if name == "Callable" else name):
+        return None
+    optional = isinstance(t, OptT) or any(is_none(m) for m in annotation_members(annotation))
+    return OptT(held) if optional else held
+
+
 def result_error(errors: Diagnostics, func: Func, t: Type) -> CompileError:
-    fix = type_fix(errors, written_result(func.node, in_signature(errors, func, t)), "the type it returns")
-    message = f"function `{shown_name(func.name)}` needs a return annotation"
-    return error_at(func.node, Code.MISSING_ANNOTATION, message, fix)
+    loose, held = loose_annotation(func.node), described(loose_annotation(func.node), t)
+    if held is None:
+        fix = help_only(DESCRIBE)
+    else:
+        text = in_signature(errors, func, held)
+        edit = written_result(func.node, text) if loose is None else replaced(loose, text)
+        fix = type_fix(errors, edit, "the type it returns")
+    return missing_result(func.node, f"function `{shown_name(func.name)}` needs a return annotation", fix)
+
+
+def missing_result(node: ast.AST, message: str, fix: Fix) -> CompileError:
+    loose = loose_annotation(node)
+    text = message if loose is None else f"the result {says_little(loose)}"
+    return error_at(loose or node, Code.MISSING_ANNOTATION, text, fix)
 
 
 def around(written: ast.expr, contract: str) -> tuple[Edit, ...]:

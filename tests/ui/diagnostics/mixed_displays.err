@@ -31,6 +31,7 @@ error[mismatched-types]: dict values must share one type, got str and int
    |
 21 |     return {"kind": kind, "n": 1}
    |                                ^
+   = help: annotate `-> dict[str, Any]`, whose values may be of any JSON type (unsafe fix)
 
 error[missing-annotation]: parameter `info` needs a type annotation
   --> mixed_displays.py:24:11

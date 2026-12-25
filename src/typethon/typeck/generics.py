@@ -44,7 +44,7 @@ from typethon.typeck.collect import Instance, abstract_name, signature
 from typethon.typeck.dispatch import callback_fix
 from typethon.typeck.function_values import defined, lambda_return, require_concrete_function, signature_of
 from typethon.typeck.instances import DEPTH, bind_type_var, contains, resolve_copies, unfit_argument
-from typethon.typeck.iteration import dict_view, listed_argument
+from typethon.typeck.iteration import dict_view, listed_argument, walked
 from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.lineage import of_library, template_of
 from typethon.typeck.method_values import function_from, plan_of
@@ -186,6 +186,8 @@ def spread_item(t: Type, p: Param) -> Type | None:
 
 
 def items_read(cx: FnCtxt, generic: Func, a: ast.expr, p: Param) -> ast.expr:
+    if of_library(generic) and walked(cx, a, variable_place(cx, a)) is not None:
+        return listed_argument(cx, a, cx.errors.shown.get(generic.name, generic.node.name))
     kind = abstract_name(generic.patterns.get(p.name))
     if kind != "Iterable" and (kind != "Sequence" or generic.name not in cx.errors.shown):
         return a

@@ -18,6 +18,7 @@ from typethon.middle.types import (
     Kind,
     ListT,
     Mode,
+    TupleT,
     Type,
     extreme_item,
     lendable_type,
@@ -143,6 +144,18 @@ def converted_help(node: ast.AST, what: str) -> Fix:
     return help_only(f"say what each {what} is, as `int({source_text(read)})`, which checks the value")
 
 
+def by_first(e: ast.Call, items: Type) -> Fix | None:
+    pair = items.elem if isinstance(items, ListT) else None
+    listed = e.args[0]
+    method = method_call(listed.generators[0].iter if isinstance(listed, ast.ListComp) else listed)
+    if method is None or method[1].attr != "items" or any(kw.arg == "key" for kw in e.keywords):
+        return None
+    if not isinstance(pair, TupleT) or not ordered(pair.elems[0]):
+        return None
+    advice = "the keys differ, so CPython compares only them: `key=lambda item: item[0]`"
+    return Fix(advice, Applicability.SAFE, (written_after(method[0], ", key=lambda item: item[0]"),))
+
+
 def sort_order(cx: FnCtxt, e: ast.Call, items: Type, what: str, operands: list[ast.expr]) -> None:
     by_user = isinstance(items, ListT) and orders_by_user(cx, items.elem)
     if not isinstance(items, ListT) or not (ordered(items.elem) or by_user):
@@ -150,6 +163,7 @@ def sort_order(cx: FnCtxt, e: ast.Call, items: Type, what: str, operands: list[a
             e,
             Code.INVALID_ARGUMENT_TYPE,
             f"`{what}` orders items that are {ORDER_KINDS}, and objects of a class with `__lt__`; got {show(items)}",
+            by_first(e, items) if what == "sorted" else None,
         )
     cx.arguments[e] = [*operands, sort_keywords(cx, e, what)]
 

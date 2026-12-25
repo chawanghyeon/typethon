@@ -14,7 +14,19 @@ from typethon.lowering.keywords import (
 )
 from typethon.middle.natives import Native
 from typethon.middle.program import Extern, FnDef, Func, FunctionValue, Keyed, Param, ParamKind, Rewrite
-from typethon.middle.types import BYTES, ClassT, EnumT, Mode, OptT, Type, present, show
+from typethon.middle.types import (
+    BYTES,
+    ClassT,
+    EnumT,
+    ListT,
+    Mode,
+    OptT,
+    Type,
+    VarTupleT,
+    members_of,
+    present,
+    show,
+)
 from typethon.syntax.arguments import Parameters, fixed_parameters
 from typethon.syntax.astutil import placed, side_by_side, source_text, write_as
 from typethon.syntax.calls import calls_builtin, named_argument
@@ -137,9 +149,20 @@ def value_fix(cx: FnCtxt, a: ast.expr, got: Type, wanted: Type) -> Fix | None:
     if not isinstance(got, EnumT) or cx.enums[got.name].value_type() != wanted:
         fix = converted_fix(a, got, wanted) or typed_hint(cx, got, wanted)
         held = held_help(cx, a, got) if isinstance(got, OptT) and got.inner == wanted else None
-        return fix or held or declared_as(cx, a, got, wanted) or as_builtin(cx, a, got, wanted)
+        other = as_builtin(cx, a, got, wanted) or as_sequence(a, got, wanted)
+        return fix or held or declared_as(cx, a, got, wanted) or other
     text = f"{source_text(a)}.value"
     return Fix(f"pass its value: `{text}`", Applicability.UNSAFE, (replaced(a, text),))
+
+
+def as_sequence(a: ast.expr, got: Type, wanted: Type) -> Fix | None:
+    if not isinstance(got, ListT):
+        return None
+    name, other = ("list", ListT) if isinstance(got, VarTupleT) else ("tuple", VarTupleT)
+    if not any(type(m) is other and m == other(got.elem) for m in members_of(present(wanted) or wanted)):
+        return None
+    text = f"{name}({source_text(a)})"
+    return Fix(f"pass a `{name}` of its items: `{text}`", Applicability.UNSAFE, (replaced(a, text),))
 
 
 def arity(e: ast.Call, given: list[ast.expr], count: int | tuple[int, ...], what: str) -> None:

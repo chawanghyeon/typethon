@@ -23,7 +23,7 @@ from typethon.lowering.lowered import Lowered, Scope
 from typethon.lowering.map_calls import MapRewriter
 from typethon.lowering.patterns import ClassPatterns, MatchRewriter, match_args
 from typethon.lowering.templates import TemplateRewriter
-from typethon.lowering.unpacking import JoinedLoops, NestedTargets, StarRewriter, reads_among
+from typethon.lowering.unpacking import JoinedLoops, NestedTargets, StarRewriter, UnpackedItems, reads_among
 from typethon.lowering.updates import lower_updates
 from typethon.middle.library import Lowering
 from typethon.middle.program import completion
@@ -143,6 +143,7 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
     BuiltinRewriter(scope.defined | local_names(func)).visit(func)
     TemplateRewriter(lowered.lone, lowered.truncated).visit(func)
     ChainRewriter(fresh, lowered.chained).visit(func)
+    UnpackedItems(scope.defined | local_names(func)).visit(func)
     StarRewriter(fresh, lowered.taken, scope.reads).visit(func)
     MapRewriter(fresh, scope.defined | local_names(func), scope.reads).visit(func)
     IterableRewriter(fresh, lowered.taken, scope.yielding, scope.reads).visit(func)

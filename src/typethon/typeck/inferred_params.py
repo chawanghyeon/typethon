@@ -14,11 +14,20 @@ from typethon.diagnostics.errors import (
     error_at,
     help_only,
     inside_library,
+    replaced,
     span_of,
     written_after,
 )
 from typethon.lowering.lowered import Untyped
-from typethon.middle.contracts import in_signature, nameable, result_error, type_advice, type_fix
+from typethon.middle.contracts import (
+    described,
+    in_signature,
+    missing_param,
+    nameable,
+    result_error,
+    type_advice,
+    type_fix,
+)
 from typethon.middle.program import INIT, LAMBDA, Class, Func, NestedDef, Param, ParamKind, shown_name
 from typethon.middle.special import SPECIAL
 from typethon.middle.types import (
@@ -43,6 +52,7 @@ from typethon.syntax.astutil import stands_for
 from typethon.syntax.calls import calls_builtin, method_call
 from typethon.syntax.contracts import lends_unwritten
 from typethon.syntax.expressions import is_none, is_place, named
+from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import children, walk
 from typethon.typeck.library_objects import read_items
@@ -88,6 +98,9 @@ def written_here(name: str) -> bool:
 
 
 def param_edit(func: Func, arg: ast.arg, text: str) -> Edit:
+    loose = loose_annotation(arg)
+    if loose is not None:
+        return replaced(loose, text)
     after = written_after(arg, f": {text}")
     default = next((p.default for p in func.params if p.name == arg.arg), None)
     if default is None or (default.lineno, default.col_offset) != (after.span.line, after.span.col + 1):
@@ -193,9 +206,8 @@ def report_pending(cx: FnCtxt) -> None:
     for func in [f for f in cx.funcs.values() if unresolved(f)]:
         names = {p.name for p in func.params if pending(p)}
         for arg in [a for a in own_parameters(func.node.args) if a.arg in names]:
-            message = f"parameter `{arg.arg}` needs a type annotation"
             with cx.errors.within(func.node):
-                raise error_at(arg, Code.MISSING_ANNOTATION, message, param_fix(cx, func, arg))
+                raise missing_param(arg, param_fix(cx, func, arg))
 
 
 def settle_result(cx: FnCtxt, func: Func) -> None:
@@ -309,6 +321,7 @@ def options_read(cx: FnCtxt, func: Func, name: str) -> Iterator[Type]:
 
 def from_operations(cx: FnCtxt, func: Func, arg: ast.arg, optional: bool) -> Fix:
     t = type_from_operations(cx, func, next(p for p in func.params if p.name == arg.arg))
+    t = None if t is None else described(loose_annotation(arg), t)
     if t is None or not (nameable(t) or (isinstance(t, FnT) and not optional)):
         return written_by_hand(cx, func, arg, optional)
     text = in_signature(cx.errors, func, OptT(t) if optional else t)
@@ -332,6 +345,7 @@ def param_fix(cx: FnCtxt, func: Func, arg: ast.arg) -> Fix:
     t = held[0] if held else type_from_uses(cx, func, arg.arg)
     if t is None:
         return from_operations(cx, func, arg, NONE in passed)
+    t = described(loose_annotation(arg), t)
     if t is None or (NONE in passed and isinstance(t, FnT)):
         return written_by_hand(cx, func, arg, NONE in passed)
     text = in_signature(cx.errors, func, OptT(t) if NONE in passed and not isinstance(t, OptT) else t)

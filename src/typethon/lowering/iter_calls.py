@@ -7,8 +7,8 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.lowering.async_loops import false
 from typethon.lowering.closures import template
 from typethon.lowering.iterables import bound_names, loop_only, width
-from typethon.lowering.map_calls import MAPPED, READS_ITEMS
-from typethon.lowering.unpacking import ItemRewriter, Reads
+from typethon.lowering.map_calls import READS_ITEMS
+from typethon.lowering.unpacking import MAPPED, ItemRewriter, Reads
 from typethon.middle.program import LAMBDA, Taken, Taking, taken_from
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import starred

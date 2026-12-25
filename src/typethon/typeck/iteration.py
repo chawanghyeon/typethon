@@ -35,7 +35,7 @@ from typethon.typeck.annotations import given_none
 from typethon.typeck.library_objects import held_by_library, held_items
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import base_type, operator_call, user_method
-from typethon.typeck.places import reads_of
+from typethon.typeck.places import reads_of, variable_place
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.tables import as_table
 
@@ -95,7 +95,7 @@ def listed_over(cx: FnCtxt, source: ast.expr, t: Type, name: str) -> ast.ListCom
 def listed_argument(cx: FnCtxt, source: ast.expr, name: str) -> ast.expr:
     if isinstance(source, ast.Tuple) and source.elts:
         return as_list(source)
-    if loop_only(source):
+    if loop_only(source) or walked(cx, source, variable_place(cx, source)) is not None:
         by = Taken(source, name, source_text(source), Taking.HANDS_OUT)
         return items_of(source, cx.fresh, cx.taken, by)
     return items_written(source)
@@ -120,6 +120,11 @@ def counted_over(cx: FnCtxt, it: ast.expr) -> tuple[Kind, Type, LoopKind, DictVi
     return Kind.LOCAL, INT, LoopKind.RANGE, None
 
 
+def walked(cx: FnCtxt, it: ast.expr, t: Type | None) -> ast.Call | None:
+    walker = cx.libraries.walked_by.get(t.name) if isinstance(t, DynT) else None
+    return None if walker is None else called(walker, [it], it)
+
+
 def iterated_object(cx: FnCtxt, it: ast.expr) -> Type:
     vars(it).pop("iterated_by", None)
     held = held_items(cx, it)
@@ -131,10 +136,10 @@ def iterated_object(cx: FnCtxt, it: ast.expr) -> Type:
         listed = items_listed(cx, it, t)
         vars(it)["iterated_by"] = listed
         return cx.enter.expr(cx, listed, None, Mode.READ)
-    walker = cx.libraries.walked_by.get(t.name) if isinstance(t, DynT) else None
-    if walker is not None:
-        vars(it)["iterated_by"] = called(walker, [it], it)
-        return iterated(cx, vars(it)["iterated_by"])
+    steps = walked(cx, it, t)
+    if steps is not None:
+        vars(it)["iterated_by"] = steps
+        return iterated(cx, steps)
     if method_named(cx, t, "__iter__") is None:
         return t
     call, made = operator_call(cx, it, "__iter__", [it], t)
@@ -309,4 +314,8 @@ def item_left(cx: FnCtxt, e: ast.Call, t: Type) -> Type:
             )
         e.args[0] = called_method(source, ITEMS, [], source)
         t = iterated(cx, e.args[0])
+    lines = walked(cx, source, t)
+    if lines is not None:
+        e.args[0] = lines
+        t = iterated(cx, lines)
     return item_given(source, t)
