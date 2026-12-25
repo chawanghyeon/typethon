@@ -1,0 +1,8 @@
+error[unsupported-syntax]: class `Handler` is defined in a function, and `Handler` reads the local `greeting` of the function that defines it
+ --> handler_reads_local.py:5:5
+  |
+5 |     class Handler(BaseHTTPRequestHandler):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: define `Handler` at the top level of the file, and give its objects what they read as fields
+
+1 error

@@ -4,7 +4,7 @@ from collections.abc import Container
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.middle.program import INIT
-from typethon.syntax.astutil import placed, stands_for, write_as
+from typethon.syntax.astutil import in_library, placed, stands_for, write_as
 from typethon.syntax.declarations import functions_in
 from typethon.syntax.expressions import named
 from typethon.syntax.names import attributes_in, names_within, plain_names
@@ -170,7 +170,10 @@ def attributes_run(node: ast.AST, tree: ast.Module, shown: bool) -> set[str]:
 def callees(node: ast.AST, tree: ast.Module, shown: bool) -> list[ast.AST]:
     attributes = attributes_run(node, tree, shown)
     defined = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef | ast.ClassDef)}
-    methods = methods_of([n for n in defined.values() if isinstance(n, ast.ClassDef)])
+    classes = [n for n in defined.values() if isinstance(n, ast.ClassDef)]
+    if in_library(node):
+        classes = [c for c in classes if c.bases or in_library(c)]
+    methods = methods_of(classes)
     named = {n.id for part in run_by(node, shown) for n in set(names_within(part)) - names_held(node)}
     run = named & reads_of(node, shown)
     kept = [n for n in tree.body if run.intersection(built_names(n))]

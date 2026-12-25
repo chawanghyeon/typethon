@@ -556,6 +556,8 @@ def called_within(tree: ast.Module) -> set[str]:
             found |= {f"$within_{chosen}"} if is_part(call[1].value) else set()
         elif call is not None and call[1].attr == "count":
             found.add("$any_count")
+        elif call is not None and call[1].attr == "items":
+            found |= {"keys", "values"}
         elif isinstance(n, ast.Subscript) and is_part(n.value) and not isinstance(n.ctx, ast.Load):
             found.add("$within_set" if isinstance(n.ctx, ast.Store) else "$within_unset")
         elif isinstance(n, ast.Subscript) and isinstance(n.slice, ast.Slice):

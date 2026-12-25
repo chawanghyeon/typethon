@@ -9,11 +9,11 @@ from typethon.middle.natives import COUNTED
 from typethon.middle.program import Taken, Taking, taken_from
 from typethon.middle.special import BINARY, COMPARING, REFLECTED, UNARY
 from typethon.syntax.astutil import placed
-from typethon.syntax.calls import calls_builtin, starred
+from typethon.syntax.calls import call_args, calls_builtin, method_call, starred
 from typethon.syntax.comprehensions import items_written, stored_pair
 from typethon.syntax.expressions import bool_literal, impure, named
 from typethon.syntax.names import free_attribute, read_names, without_names
-from typethon.syntax.new_nodes import assigning, called, indexed, loaded, store_name
+from typethon.syntax.new_nodes import assigning, called, called_method, indexed, loaded, store_name
 from typethon.syntax.scopes import Comprehension
 from typethon.syntax.statements import unpack_iterator
 from typethon.syntax.substitution import Replaced
@@ -55,6 +55,9 @@ class Reads:
 
     def repeatable(self, e: ast.expr) -> bool:
         return simple_root(e, self.getters) is not None and self.settled(e)
+
+
+NO_READS = Reads((), frozenset())
 
 
 def reads_among(classes: list[ast.ClassDef], functions: Iterable[ast.AST] = ()) -> Reads:
@@ -264,10 +267,24 @@ def joined_call(source: ast.Call, part: ast.expr) -> ast.Call | None:
     return part if named(source.func, ("enumerate",)) or not (strict(source) or strict(part)) else None
 
 
+ITEM_VIEWS = ("keys", "values")
+
+
+def paired_items(target: ast.expr, part: ast.expr, reads: Reads) -> ast.expr:
+    call = method_call(part)
+    if call is None or call[1].attr != "items" or call_args(call[0]) or "items" in reads.operators:
+        return part
+    if not isinstance(target, ast.Tuple) or len(target.elts) != 2 or not reads.repeatable(call[1].value):
+        return part
+    views: list[ast.expr] = [called_method(copied(call[1].value), name, [], part) for name in ITEM_VIEWS]
+    return called("zip", views, part)
+
+
 class JoinedLoops(Transformer):
-    def __init__(self, fresh: Callable[[], str], taken: dict[str, Taken]) -> None:
+    def __init__(self, fresh: Callable[[], str], taken: dict[str, Taken], reads: Reads = NO_READS) -> None:
         self.fresh = fresh
         self.taken = taken
+        self.reads = reads
 
     def held(self, target: ast.expr, parts: list[ast.expr], made: list[ast.Assign]) -> list[ast.expr]:
         names = [f"$j{self.fresh()}" for _ in parts]
@@ -297,6 +314,10 @@ class JoinedLoops(Transformer):
     def joined(self, target: ast.expr, source: ast.expr) -> tuple[ast.Tuple, list[ast.Assign]] | None:
         if not isinstance(source, ast.Call) or not named(source.func, ("zip", "enumerate")):
             return None
+        if isinstance(target, ast.Tuple):
+            pairs = zip(target.elts[named(source.func, ("enumerate",)) :], source.args, strict=False)
+            for at, (each, part) in enumerate(pairs):
+                source.args[at] = paired_items(each, part, self.reads)
         plain = isinstance(target, ast.Tuple) and all(joined_call(source, part) is None for part in source.args)
         if plain or not source.args or starred(source.args):
             return None

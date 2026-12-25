@@ -1,3 +1,4 @@
+import ast
 from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
@@ -480,6 +481,8 @@ class BorrowChecker:
                 raise error_in(span, why.code, said, why.notes, self.copying(part, why.fix))
 
     def copy_hint(self, op: Move) -> Fix | None:
+        if isinstance(getattr(op.written, "ctx", None), ast.Store):
+            return help_only("give the names it unpacks into here names of their own")
         text = place_text(self.body, op.place, self.fields) if op.written is None else source_text(op.written)
         hint = copy_call(place_type(self.body, op.place, self.fields), text)
         return self.copying(op.place, copy_fix(hint, op.span, "copy it"))

@@ -110,6 +110,10 @@ def is_shared(node: ast.AST) -> bool:
     return bool(vars(node).get(SHARED))
 
 
+def in_library(node: ast.AST) -> bool:
+    return getattr(node, "lineno", 1) < 0
+
+
 def anchor_of(body: list[ast.stmt]) -> ast.stmt:
     made = shared_at(body[0] if body else ast.Pass(lineno=1, col_offset=0, end_lineno=1, end_col_offset=0))
     made.lineno = made.end_lineno = 0

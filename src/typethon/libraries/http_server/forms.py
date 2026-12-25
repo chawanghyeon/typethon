@@ -61,6 +61,11 @@ class Handlers(Transformer):
         self.known = known
         self.inside = False
 
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.FunctionDef:
+        if not any(isinstance(s, ast.ClassDef) for s in node.body):
+            self.generic_visit(node)
+        return node
+
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
         self.inside = any(dotted_name(base) in self.known for base in node.bases)
         if self.inside:

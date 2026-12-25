@@ -1,4 +1,4 @@
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 
@@ -44,6 +44,7 @@ from typethon.mir.rewrite import Node, exchanged, reads_through, renamed, throug
 
 OWNERS = (Kind.LOCAL, Kind.TEMP, Kind.OWN)
 HELD = Field("val")
+ELSEWHERE = -1
 
 
 def handed(node: Statement | Terminator) -> Place | None:
@@ -244,8 +245,9 @@ Exact = Pairs | None
 class Pointed:
     backward = False
 
-    def __init__(self, body: Body) -> None:
+    def __init__(self, body: Body, some: bool = False) -> None:
         self.body = body
+        self.some = some
 
     def bottom(self) -> Exact:
         return None
@@ -254,38 +256,64 @@ class Pointed:
         return frozenset()
 
     def join(self, a: Exact, b: Exact) -> Exact:
-        return join_reached(a, b, Pairs.intersection)
+        return join_reached(a, b, Pairs.union if self.some else Pairs.intersection)
 
     def transfer(self, state: Exact, node: Statement | Terminator) -> Exact:
         local = node.defined
-        if not state and (local is None or self.body.locals[local].ref is None):
+        if local is None or self.body.locals[local].ref is None:
             return state
         kept = frozenset(pair for pair in state or () if pair[0] != local)
-        owner = self.owner(state or frozenset(), node)
-        return kept if owner is None or local is None else kept | {(local, owner)}
+        return kept | {(local, owner) for owner in self.owners(state or frozenset(), node)}
 
-    def owner(self, state: AbstractSet[tuple[Local, Local]], node: Statement | Terminator) -> Local | None:
+    def owners(self, state: Pairs, node: Statement | Terminator) -> set[Local]:
         borrowed = borrow_of(node)
+        elsewhere = {ELSEWHERE} if self.some else set()
         if not isinstance(borrowed, Ref):
-            return None
+            return elsewhere
         place = borrowed.place
         if place.projection == (Deref(),):
-            return dict(state).get(place.local)
+            return {owner for local, owner in state if local == place.local}
         decl = self.body.locals[place.local]
-        return place.local if not place.projection and decl.ref is None and decl.kind in OWNERS else None
+        owned = not place.projection and decl.ref is None and decl.kind in OWNERS
+        return {place.local} if owned else elsewhere
 
     def unwind(self, state: Exact, node: Terminator, cleanup: BlockId) -> Exact:
         return state
 
 
 class Handover:
-    def __init__(self, body: Body) -> None:
+    def __init__(self, body: Body, made: Mapping[Local, list[Local]]) -> None:
         self.body = body
+        self.made = made
         self.before: list[Statement] = []
 
+    def nodes(self) -> list[Statement | Terminator]:
+        return [node for block in self.body.blocks for node in [*block.statements, block.terminator]]
+
+    def unite(self) -> None:
+        analysis = Pointed(self.body, some=True)
+        entry = solve(self.body, analysis)
+        same: dict[Local, Local] = {}
+        for b, block in enumerate(self.body.blocks):
+            states = states_before(self.body, analysis, entry, b)
+            for node, state in zip([*block.statements, block.terminator], states, strict=True):
+                for op in self.moved(node):
+                    owners = sorted({owner for local, owner in state or () if local == op.place.local})
+                    if self.one_kind(op.place.local, owners):
+                        same |= dict.fromkeys(owners[1:], same.get(owners[0], owners[0]))
+        for block in self.body.blocks if same else []:
+            block.statements = [renamed(node, same) for node in block.statements]
+            block.terminator = renamed(block.terminator, same)
+
+    def one_kind(self, local: Local, owners: list[Local]) -> bool:
+        hidden = self.made.get(local, [])
+        return len(owners) > 1 and {*owners} <= {*hidden} and len({self.body.locals[o].ty for o in owners}) == 1
+
     def run(self) -> None:
-        if not any(self.moved(node) for block in self.body.blocks for node in [*block.statements, block.terminator]):
+        if not any(map(self.moved, self.nodes())):
             return
+        if any(len(owners) > 1 for owners in self.made.values()):
+            self.unite()
         analysis = Pointed(self.body)
         entry = solve(self.body, analysis)
         for b, block in enumerate(self.body.blocks):

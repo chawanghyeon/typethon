@@ -29,10 +29,13 @@ class BodyForm:
     def formed(self) -> SharedValues:
         self.body.blocks[:] = [BasicBlock(b.statements, b.terminator) for b in self.blocks]
         self.body.locals[:] = self.decls
+        made: dict[Local, list[Local]] = {}
         if self.pointing:
-            Pointing(self.body, self.fields, self.pointing).run()
+            pointing = Pointing(self.body, self.fields, self.pointing)
+            pointing.run()
             change_globals(self.body)
-        Handover(self.body).run()
+            made = pointing.made
+        Handover(self.body, made).run()
         if self.roots:
             Changing(self.body, self.roots).run()
         return SharedValues(self.body)

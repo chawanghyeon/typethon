@@ -85,6 +85,7 @@ def nameable(t: Type) -> bool:
 
 
 def type_fix(errors: Diagnostics, edit: Edit, what: str) -> Fix:
+    edit = replace(edit, content=errors.show(edit.content))
     message = f"write {what}: `{edit.content.strip(' =')}`"
     plain = re.sub(r"'[^']*'", "", edit.content)
     homes = {**MODULE_OF, **errors.origins, **errors.homes, **{name: module for module, name in DOTTED.findall(plain)}}
