@@ -202,5 +202,5 @@ static void tt_smtp_close(int64_t id, int line) {
 
 static void tt_smtp_say(tt_str *text, int line) {
     (void)line;
-    fwrite(text->ptr, 1, (size_t)text->len, stderr);
+    fprintf(stderr, "%.*s", (int)text->len, text->ptr);
 }
