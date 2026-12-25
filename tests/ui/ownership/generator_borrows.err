@@ -10,7 +10,7 @@ error[borrow-conflict]: `[1, 2]` is dropped at the end of its statement while it
    |
 19 |     it = evens([1, 2])
    |     ^^^^^^^^^^^^^^^^^^
-   = help: finish with `it` first, or give it a copy
+   = help: give it a name on the line before: `it_items = [1, 2]` (safe fix)
 
 error[borrow-conflict]: cannot change `xs` while iterator `it` borrows it
   --> generator_borrows.py:26:5

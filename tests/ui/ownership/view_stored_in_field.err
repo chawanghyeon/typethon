@@ -3,6 +3,6 @@ error[move-out-of-borrow]: cannot move out of `matching`; its items belong to th
    |
 18 |     team = Team(matching)
    |                 ^^^^^^^^
-   = help: keep it in this function, or collect `copy.deepcopy` of each item
+   = help: copy it: `copy.deepcopy(matching)` (unsafe fix)
 
 1 error

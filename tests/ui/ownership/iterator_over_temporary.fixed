@@ -1,0 +1,21 @@
+import itertools
+from collections.abc import Iterator
+
+
+def halves(xs: list[int]) -> Iterator[int]:
+    for x in xs:
+        yield x // 2
+
+
+def main() -> None:
+    orders_items = list(range(3))
+    orders = itertools.permutations(orders_items)
+    print(next(orders))
+    print(next(orders))
+    half_items = [4, 6]
+    half = halves(half_items)
+    print(next(half), next(orders), next(half))
+
+
+if __name__ == "__main__":
+    main()

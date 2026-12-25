@@ -3,6 +3,6 @@ error[move-out-of-borrow]: cannot move out of inout parameter `xs`
    |
 18 |     ys = [xs]
    |           ^^
-   = help: copy it: `xs.copy()` (unsafe fix)
+   = help: declare it `own[...]`, so the caller hands it over (unsafe fix)
 
 1 error

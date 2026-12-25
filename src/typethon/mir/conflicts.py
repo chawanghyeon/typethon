@@ -2,6 +2,7 @@ import ast
 from dataclasses import dataclass
 from enum import Enum
 from itertools import pairwise
+from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
@@ -19,7 +20,7 @@ from typethon.diagnostics.errors import (
     written_after,
 )
 from typethon.middle.program import KEY_LOCAL
-from typethon.middle.types import BoxFnT, ClassT, ClosureT, CoroT, FnT, Kind, copy_call, holds_loans
+from typethon.middle.types import BoxFnT, ClassT, ClosureT, CoroT, FnT, IterT, Kind, copy_call, holds_loans
 from typethon.mir.body import (
     Assign,
     Await,
@@ -37,7 +38,7 @@ from typethon.mir.body import (
 )
 from typethon.mir.loans import Loan
 from typethon.syntax.astutil import source_text, stands_for
-from typethon.syntax.expressions import IMPURE, access_path, impure, named, same_expression
+from typethon.syntax.expressions import IMPURE, access_path, impure, named, same_expression, takes_slice
 from typethon.syntax.names import loaded_names
 from typethon.syntax.scopes import bound_names
 from typethon.syntax.statements import Stored, is_block
@@ -215,14 +216,20 @@ def holder_fix(body: Body, func: ast.AST, loan: Loan, conflict: Conflict) -> Fix
     return first or read_again(body, func, loan, conflict) or advice(body, conflict.kind, loan)
 
 
+def gives_new(e: ast.AST) -> TypeGuard[ast.expr]:
+    return isinstance(e, ast.expr) and (takes_slice(e) or not isinstance(e, ast.Name | ast.Attribute | ast.Subscript))
+
+
 def owner_first(body: Body, func: ast.AST, loan: Loan, span: Span) -> Fix | None:
-    owner = body.locals[loan.place.local]
-    if owner.kind is not Kind.TEMP or body.locals[loan.holder].kind is not Kind.BORROW:
+    owner, holder = body.locals[loan.place.local], body.locals[loan.holder]
+    if owner.kind is not Kind.TEMP or not (holder.kind is Kind.BORROW or isinstance(holder.ty, IterT)):
         return None
+    base = f"{holder.name}_items" if isinstance(holder.ty, IterT) and holder.name else "whole"
     for stmt in (n for n in walk(func) if isinstance(n, ast.Assign) and within(span, span_of(n))):
-        parts = [n for n in walk(stmt.value) if isinstance(n, ast.Call) and n is not stmt.value]
+        parts = [n for n in walk(stmt.value) if gives_new(n) and span_of(n) != span_of(stmt.value)]
         made = [n for n in parts if source_text(n) == owner.text]
-        edits = moved_before(func, stmt, made[0], name := unused_names(func, 1, "whole")[0]) if len(made) == 1 else ()
+        alone = len({span_of(n) for n in made}) == 1
+        edits = moved_before(func, stmt, made[0], name := unused_names(func, 1, base)[0]) if alone else ()
         if edits:
             return Fix(f"give it a name on the line before: `{name} = {owner.text}`", Applicability.SAFE, edits)
     return None

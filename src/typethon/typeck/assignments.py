@@ -46,6 +46,7 @@ from typethon.syntax.walk import children, own_nodes, walk
 from typethon.typeck.annotations import unassignable
 from typethon.typeck.choices import Again
 from typethon.typeck.conditions import each_branch
+from typethon.typeck.copying import copied_value
 from typethon.typeck.exception_values import names_owner
 from typethon.typeck.instance_tests import read_as
 from typethon.typeck.mixed_displays import stored_as_any
@@ -72,7 +73,7 @@ from typethon.typeck.places import (
     slice_bounds,
     unknown,
 )
-from typethon.typeck.renames import misdeclared, reassigned, rebinding, redeclared
+from typethon.typeck.renames import NEW, misdeclared, reassigned, rebinding, redeclared, rename
 from typethon.typeck.returns import is_view, lendable, lent_value
 from typethon.typeck.state import FnCtxt, Narrowed
 from typethon.typeck.variables import declare, module_value, named_variable, variable, visible
@@ -249,7 +250,7 @@ def note_recut(cx: FnCtxt, target: ast.expr, value: ast.expr) -> None:
 def list_kind(cx: FnCtxt, target: ast.Name, var: Var | None, value: ast.expr) -> Kind:
     lent = lent_value(cx, value)
     if var is not None and (var.kind is Kind.VIEW) != lent:
-        raise item_ownership(target, lent)
+        raise item_ownership(cx, target, value, lent)
     return Kind.VIEW if lent else Kind.LOCAL
 
 
@@ -287,10 +288,14 @@ def immovable(cx: FnCtxt, value: ast.expr) -> bool:
     return not names_owner(cx, path[0]) or indexed
 
 
-def item_ownership(target: ast.Name, lent: bool) -> CompileError:
+def item_ownership(cx: FnCtxt, target: ast.Name, value: ast.expr, lent: bool) -> CompileError:
     held = "borrows its items" if lent else "owns its items"
     text = f"`{target.id}` holds a list that {'owns' if lent else 'borrows'} its items, and this one {held}"
-    return error_at(target, Code.BORROWED_MUTATION, text, help_only("give the new list another name"))
+    named_apart = rename(cx, target, NEW, "the two lists cannot share a name")
+    copied = copied_value(cx, value, cx.types[value]) if lent else None
+    return error_at(
+        target, Code.BORROWED_MUTATION, text, named_apart or copied or help_only("give the new list another name")
+    )
 
 
 def bind_local(cx: FnCtxt, target: ast.Name, var: Var | None, t: Type, kind: Kind = Kind.LOCAL) -> None:
@@ -587,11 +592,15 @@ def borrow_name(cx: FnCtxt, target: ast.Name, value: ast.expr, var: Var | None) 
 
 def borrowed_or_made(cx: FnCtxt, target: ast.Name, value: ast.expr, declared: Type | None) -> Type:
     if declared is not None and isinstance(value, ast.IfExp):
+        name = cx.bindings.key(target)
+        if name not in cx.choices.owning | cx.choices.borrowing:
+            cx.choices.borrowing.add(name)
+            raise Again()
         raise error_at(
             target,
             Code.BORROWED_MUTATION,
             f"`{target.id}` borrows {STORED}",
-            help_only("give the new value another name"),
+            rename(cx, target, NEW, f"it borrows {STORED}") or help_only("give the new value another name"),
         )
     if declared is not None and made_here(cx, value):
         return stored_value(cx, value, present(declared))

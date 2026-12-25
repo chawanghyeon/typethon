@@ -1,0 +1,22 @@
+error[unbound-variable]: field `self.names` is first assigned after this statement, which uses the whole object
+ --> init_calls_free_method.py:4:9
+  |
+4 |         self.names: list[str] = self.read_names(root, 2)
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `@staticmethod` on `label`, `read_names`, which reads nothing of the object (unsafe fix)
+
+error[unbound-variable]: field `self.limit` is first assigned after this statement, which uses the whole object
+  --> init_calls_free_method.py:19:9
+   |
+19 |         self.limit: int = self.pick(
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `@staticmethod` on `pick`, which reads nothing of the object (unsafe fix)
+
+error[unbound-variable]: field `self.last` is first assigned after this statement, which uses the whole object
+  --> init_calls_free_method.py:34:9
+   |
+34 |         self.total: int = self.plus(2)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: assign `self.last` before it
+
+3 errors

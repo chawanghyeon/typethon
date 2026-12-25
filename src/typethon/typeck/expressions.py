@@ -66,6 +66,7 @@ from typethon.typeck.attributes import infer_Attribute
 from typethon.typeck.awaits import infer_Await, unconsumed
 from typethon.typeck.callee import infer_Call
 from typethon.typeck.conditions import narrowing, union_truth
+from typethon.typeck.copying import copied_value
 from typethon.typeck.dispatch import member_target, moved_whole, rebased, stand_in, widened
 from typethon.typeck.displays import (
     infer_Dict,
@@ -115,16 +116,15 @@ def displayed(e: ast.expr, expected: Type | None) -> Type | None:
     return member_for(DISPLAYS.get(type(e), called_name(e) or "set"), expected)
 
 
-def lent_moved(e: ast.expr, defaulted: bool = False) -> CompileError:
+def lent_moved(cx: FnCtxt, e: ast.expr, t: Type) -> CompileError:
     text = source_text(e.func if isinstance(e, ast.Call) else e)
-    if defaulted:
+    if defaulted_get(e, cx.calls):
         message = f"`{text}` with a default gives the stored value or a default made here, so it cannot be moved"
-        help_text = "bind it to a name and read it, copy it with `copy.deepcopy(...)`, or use `setdefault`"
     else:
         message = f"`{text}` lends a value stored elsewhere, as CPython returns the stored object, "
         message += "so it cannot be moved"
-        help_text = "bind it to a new name, or copy it with `copy.deepcopy(...)`"
-    return error_at(e, Code.MOVE_OUT_OF_BORROW, message, help_only(help_text))
+    fix = copied_value(cx, e, t) or help_only("bind it to a new name and read it")
+    return error_at(e, Code.MOVE_OUT_OF_BORROW, message, fix)
 
 
 def copied_as_json(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None) -> bool:
@@ -228,7 +228,7 @@ def expr(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
         unconsumed(cx, e)
     t = any_owned(cx, e, t, expected, use)
     if e in cx.lookups and use is Mode.OWN and not copied_as_json(cx, e, t, expected):
-        raise lent_moved(e, defaulted_get(e, cx.calls))
+        raise lent_moved(cx, e, t)
     cx.types[e] = t
     cx.uses[e] = use
     if isinstance(t, NeverT):

@@ -508,7 +508,7 @@ class BorrowChecker:
                 where,
                 Code.MOVE_OUT_OF_BORROW,
                 f"cannot move out of `{root.text}`; {BORROWED_ITEMS}",
-                fix=help_only("keep it in this function, or collect `copy.deepcopy` of each item"),
+                fix=self.copy_hint(op) or help_only("keep it in this function"),
             )
         if movable(self.body, place) or moves_part(self.body, place, self.fields):
             return
@@ -518,7 +518,7 @@ class BorrowChecker:
             raise error_in(where, Code.MOVE_OUT_OF_BORROW, "cannot move out of a field or a list element", fix=fix)
         decl = self.body.locals[place.local]
         name = self.name(place.local)
-        fix = self.copy_hint(op)
+        fix = self.owned_instead(place.local) or self.copy_hint(op)
         if decl.kind is Kind.BORROW:
             self.moved_out.add(place.local)
             message = f"cannot move out of `{name}`; it borrows {lent_by(self.body, place.local)}"
@@ -571,6 +571,14 @@ class BorrowChecker:
     def contract(self, local: Local, mode: Mode) -> Fix:
         param = self.summaries.prog.funcs[self.body.name].params[local - 1]
         return contract_fix(self.summaries.prog, self.body.name, param, mode)
+
+    def owned_instead(self, local: Local) -> Fix | None:
+        func, decl = self.summaries.prog.funcs[self.body.name], self.body.locals[local]
+        param = func.params[local - 1] if decl.kind is Kind.INOUT and local <= len(func.params) else None
+        if param is None or param.captured or func.lam or (func.receiver and local == 1):
+            return None
+        fix = self.contract(local, Mode.OWN)
+        return fix if fix.edits else None
 
     def lent_unwritten(self, op: Move, span: Span) -> bool:
         func, root = self.summaries.prog.funcs[self.body.name], self.body.locals[op.place.local]

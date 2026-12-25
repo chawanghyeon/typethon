@@ -3,6 +3,6 @@ error[move-out-of-borrow]: `self.rows.get` with a default gives the stored value
   |
 9 |         return self.rows.get(key, [])
   |                ^^^^^^^^^^^^^^^^^^^^^^
-  = help: bind it to a name and read it, copy it with `copy.deepcopy(...)`, or use `setdefault`
+  = help: use `self.rows.get(key, []).copy()` (unsafe fix)
 
 1 error

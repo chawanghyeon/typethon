@@ -1,0 +1,29 @@
+error[borrowed-mutation]: `found` holds a list that owns its items, and this one borrows its items
+  --> view_name_kept.py:18:13
+   |
+18 |             found = [r for r in self.rows if r.size > limit]
+   |             ^^^^^
+   = help: use `copy.deepcopy([r for r in self.rows if r.size > limit])` (unsafe fix)
+
+error[move-out-of-borrow]: `self.groups.get` with a default gives the stored value or a default made here, so it cannot be moved
+  --> view_name_kept.py:22:16
+   |
+22 |         return self.groups.get(key, [])
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: use `copy.deepcopy(self.groups.get(key, []))` (unsafe fix)
+
+error[borrowed-mutation]: `rows` holds a list that owns its items, and this one borrows its items
+  --> view_name_kept.py:27:9
+   |
+27 |         rows = [r for r in self.rows if r.size > 2]
+   |         ^^^^
+   = help: the two lists cannot share a name; name the new value `rows_new` (safe fix)
+
+error[move-out-of-borrow]: cannot move out of `matching`; its items belong to the lists it borrows from
+  --> view_name_kept.py:39:24
+   |
+39 |         kept[str(i)] = matching
+   |                        ^^^^^^^^
+   = help: copy it: `copy.deepcopy(matching)` (unsafe fix)
+
+4 errors

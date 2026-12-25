@@ -3,6 +3,6 @@ error[borrowed-mutation]: `found` holds a list that borrows its items, and this 
    |
 13 |     found = [User("c", True)]
    |     ^^^^^
-   = help: give the new list another name
+   = help: the two lists cannot share a name; name the new value `found_new` (safe fix)
 
 1 error

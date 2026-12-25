@@ -200,7 +200,10 @@ and so does `return dict(found)` or `return list(found)` of a local variable, wh
 
 A new list of items that belong to someone else, such as `[u for u in users if u.active]`, borrows them:
 
-- It stays in the function that made it. Returning it is `move-out-of-borrow`, and the fix copies the items (unsafe).
+- It stays in the function that made it. Returning it, storing it or handing it over is `move-out-of-borrow`, and the fix
+  copies the items (unsafe).
+- One name holds lists of one kind: a list that owns its items and one that borrows them get two names, or the second
+  is copied (`borrowed-mutation`).
 - `users` cannot change until the last use of the new list.
 - The new list takes no new items. `sort` and `reverse` work.
 

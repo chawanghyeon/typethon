@@ -100,6 +100,14 @@ def copy_fix(call: ast.expr, hint: str) -> Fix:
     return Fix(f"use `{hint}`", Applicability.UNSAFE, (replaced(call, hint),), needs)
 
 
+def copied_value(cx: FnCtxt, e: ast.expr, t: Type) -> Fix | None:
+    if uncopied(cx.funcs, cx.classes, cx.libraries.class_rules, t):
+        return None
+    text = source_text(e)
+    apart = isinstance(e, ast.Await | ast.IfExp) and copy_call(t, text).startswith(text)
+    return copy_fix(e, copy_call(t, f"({text})" if apart else text))
+
+
 def check_shallow_copy(call: ast.Call, f: ast.Attribute, t: Type) -> None:
     fix = copy_fix(call, copy_call(t, source_text(f.value)))
     if t == STR:

@@ -46,8 +46,8 @@ from typethon.middle.types import (
 from typethon.syntax.annotation_parts import annotation_members, present_members, subscripts, unquoted
 from typethon.syntax.astutil import source_text
 from typethon.syntax.branches import first_line
-from typethon.syntax.contracts import BORROW, written_contract
-from typethon.syntax.expressions import is_none
+from typethon.syntax.contracts import BORROW, INOUT, OWN, written_contract
+from typethon.syntax.expressions import is_none, named
 from typethon.syntax.loose_types import CONTAINERS, bare_containers, container_of, loose_annotation
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.statements import is_docstring
@@ -224,6 +224,18 @@ def fixed_method(prog: Signatures, func: str) -> bool:
     return prog.funcs[func].owner is not None and method in SPECIAL and method not in CHANGING
 
 
+def without_contract(args: list[ast.arg]) -> list[ast.arg]:
+    return [arg for arg in args if arg.annotation is None or written_contract(arg.annotation)[0] is None]
+
+
+def contract_edits(args: list[ast.arg], mode: Mode, held: str) -> list[Edit]:
+    edits = [edit for arg in without_contract(args) for edit in wrapped(arg, mode.value, held)]
+    if mode is Mode.OWN:
+        written = [arg.annotation.value for arg in args if isinstance(arg.annotation, ast.Subscript)]
+        edits += [replaced(name, OWN) for name in written if named(name, (INOUT,))]
+    return list(dict.fromkeys(edits))
+
+
 def contract_fix(prog: Signatures, func: str, param: Param, mode: Mode) -> Fix:
     if fixed_method(prog, func):
         return help_only(f"CPython calls `{func.rpartition('.')[2]}` with objects others hold; work on a copy")
@@ -236,11 +248,12 @@ def contract_fix(prog: Signatures, func: str, param: Param, mode: Mode) -> Fix:
     receives = prog.funcs[func].receiver and prog.funcs[func].params[0] is param
     held = "Self" if receives else show(param.type)
     args = [arg for arg in written_args(prog, func, param.name) if not inside_library(arg)]
-    bare = [arg for arg in args if arg.annotation is None or written_contract(arg.annotation)[0] is None]
-    edits = dict.fromkeys(edit for arg in bare for edit in wrapped(arg, mode.value, held))
+    edits = contract_edits(args, mode, held)
     needs = [("typethon", mode.value)]
-    needs += [("typing", "Self")] if receives and any(arg.annotation is None for arg in bare) else []
-    return Fix(SAID[mode], Applicability.SAFE if edits else Applicability.DISPLAY, tuple(edits), tuple(needs))
+    needs += [("typing", "Self")] if receives and any(arg.annotation is None for arg in args) else []
+    turned = any(edit.content == OWN for edit in edits)
+    safe = Applicability.UNSAFE if turned else Applicability.SAFE
+    return Fix(SAID[mode], safe if edits else Applicability.DISPLAY, tuple(edits), tuple(needs))
 
 
 def declaring(body: list[ast.stmt], names: list[str]) -> ast.Global | None:

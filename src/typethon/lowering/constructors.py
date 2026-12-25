@@ -12,6 +12,7 @@ from typethon.syntax.calls import called_name, sole_argument
 from typethon.syntax.declarations import decorated_by, field_name
 from typethon.syntax.expressions import is_none, named
 from typethon.syntax.field_order import fields_first
+from typethon.syntax.free_methods import without_object
 from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.names import stored_attributes, typed_names
 from typethon.syntax.new_nodes import annotated_assign, loaded
@@ -130,11 +131,13 @@ def finished_tail(tail: list[ast.stmt], receiver: str, known: Container[str], so
     assigned = {n.attr for s in made for n in stored_attributes(s)}
     late = sorted(name for name in assigned if name not in known)
     if late:
+        file = span_of(tail[0]).file
+        fix = fields_first(source, place, late, file) or without_object(source, place, file)
         raise error_at(
             tail[0],
             Code.UNBOUND_VARIABLE,
             f"field `self.{late[0]}` is first assigned after this statement, which uses the whole object",
-            fields_first(source, place, late, span_of(tail[0]).file) or help_only(f"assign `self.{late[0]}` before it"),
+            fix or help_only(f"assign `self.{late[0]}` before it"),
         )
     for node in walk(ast.Module(made, [])):
         if isinstance(node, ast.Return) and node.value is None:

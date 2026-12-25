@@ -3,6 +3,6 @@ error[move-out-of-borrow]: `groups.get` with a default gives the stored value or
   |
 7 |     rows.append(groups.get("a", []))
   |                 ^^^^^^^^^^^^^^^^^^^
-  = help: bind it to a name and read it, copy it with `copy.deepcopy(...)`, or use `setdefault`
+  = help: use `groups.get('a', []).copy()` (unsafe fix)
 
 1 error

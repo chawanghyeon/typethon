@@ -3,6 +3,6 @@ error[borrowed-mutation]: `found` holds a list that owns its items, and this one
    |
 13 |     found = [u for u in users if u.active]
    |     ^^^^^
-   = help: give the new list another name
+   = help: the two lists cannot share a name; name the new value `found_new` (safe fix)
 
 1 error

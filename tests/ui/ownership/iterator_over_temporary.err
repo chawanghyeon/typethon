@@ -1,0 +1,8 @@
+error[borrow-conflict]: `list(range(3))` is dropped at the end of its statement while iterator `orders` still borrows it
+  --> iterator_over_temporary.py:11:5
+   |
+11 |     orders = itertools.permutations(list(range(3)))
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: give it a name on the line before: `orders_items = list(range(3))` (safe fix)
+
+1 error

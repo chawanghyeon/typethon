@@ -7,7 +7,7 @@ from typethon.syntax.contracts import OWN, mode_of, written_contract
 from typethon.syntax.expressions import access_path, named
 from typethon.syntax.names import names_of
 from typethon.syntax.new_nodes import assigning, called_method, loaded
-from typethon.syntax.scopes import names_module
+from typethon.syntax.scopes import names_module, parameters_named
 from typethon.syntax.statements import assigned_target, is_docstring
 from typethon.syntax.walk import walk
 
@@ -38,11 +38,10 @@ def walking(func: ast.FunctionDef, arg: ast.arg) -> bool:
     name, steps = arg.arg, steps_of(arg)
     stores = [n for n in names_of(func.body, name) if not isinstance(n.ctx, ast.Load)]
     assigns = [s for s in walk(func) if isinstance(s, ast.Assign) and named(assigned_target(s), (name,))]
-    shadowed = [a for a in walk(func) if isinstance(a, ast.arg) and a.arg == name]
     return (
         bool(stores)
         and len(assigns) == len(stores)
-        and len(shadowed) == 1
+        and len(parameters_named(func, name)) == 1
         and all(walks_from(s.value, name, steps) for s in assigns)
     )
 

@@ -14,8 +14,8 @@ def both(xs: inout[list[int]], ys: list[int]) -> None:
     pass
 def look(xs: list[int]) -> int:
     return len(xs)
-def f(xs: inout[list[int]]) -> list[int]:
-    ys = [xs.copy()]
+def f(xs: own[list[int]]) -> list[int]:
+    ys = [xs]
     return ys[0].copy()
 def main() -> None:
     pass

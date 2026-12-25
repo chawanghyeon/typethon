@@ -1,0 +1,15 @@
+error[move-out-of-borrow]: cannot move out of inout parameter `item`
+  --> kept_and_changed.py:18:27
+   |
+18 |         self.items.append(item)
+   |                           ^^^^
+   = help: declare it `own[...]`, so the caller hands it over (unsafe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `item`
+  --> kept_and_changed.py:21:9
+   |
+21 |         item.uses += 10
+   |         ^^^^^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+2 errors

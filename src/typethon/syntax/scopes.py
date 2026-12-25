@@ -315,6 +315,10 @@ def hide_locals(tree: ast.AST) -> None:
                 n.id = f"$_{n.id}"
 
 
+def parameters_named(node: ast.AST, name: str) -> list[ast.arg]:
+    return [n for n in walk(node) if isinstance(n, ast.arg) and n.arg == name]
+
+
 def own_parameters(a: ast.arguments) -> list[ast.arg]:
     packed = [arg for arg in (a.vararg, a.kwarg) if arg is not None]
     return [*a.posonlyargs, *a.args, *packed, *a.kwonlyargs]
