@@ -176,7 +176,9 @@ static tt_str tt_model_detail(tt_str *loc, tt_str *message, tt_str *kind, tt_str
 }
 
 static void tt_model_serialize(tt_text *out, const tt_json *n, int line) {
-    if (n->kind == TT_JSON_KEPT && n->len < 2) {
+    if (tt_json_typed(n)) {
+        tt_json_put_as(out, n, false, false);
+    } else if (n->kind == TT_JSON_KEPT && n->len < 2) {
         tt_jv_kept(line);
     } else if (n->kind == TT_JSON_KEPT) {
         tt_json_put_node(out, &n->items[1], false);
@@ -184,7 +186,7 @@ static void tt_model_serialize(tt_text *out, const tt_json *n, int line) {
         tt_json_puts(out, "{");
         for (int64_t i = 0; i < n->len; i++) {
             if (i) tt_json_puts(out, ",");
-            tt_json_put_str(out, n->names[i].ptr, n->names[i].len);
+            tt_json_put_name(out, &n->names[i], false, false);
             tt_json_puts(out, ":");
             tt_model_serialize(out, &n->items[i], line);
         }

@@ -500,10 +500,13 @@ name = "typethon.libraries.json has no import cycle"
 type = "layers"
 exhaustive = true
 containers = ["typethon.libraries.json"]
-layers = [    "library",
+layers = [
+    "library",
     "support",
     "any_values",
+    "trees",
     "codec",
+    "typed_dicts",
     "stages",
     "names",
     "crossing",
@@ -735,6 +738,7 @@ layers = [
     "version",
     "typed_keys",
     "shared_copies",
+    "json_keys",
     "types",
 ]
 
@@ -1122,6 +1126,7 @@ exhaustive = true
 containers = ["typethon.libraries.dataclasses"]
 layers = [
     "library",
+    "values",
     "functions",
     "asdict",
 ]

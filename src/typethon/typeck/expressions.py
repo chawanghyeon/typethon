@@ -303,7 +303,7 @@ def infer(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
     if handler is None:
         raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"unsupported expression `{source_text(e)}`")
     if isinstance(e, ast.List | ast.Dict | ast.Set | ast.Tuple) or empty_set(e):
-        expected = displayed(e, json_hint(e, expected))
+        expected = displayed(e, json_hint(cx, e, expected))
     if isinstance(e, ast.ListComp | ast.DictComp | ast.SetComp):
         expected = member_for(COMPREHENSIONS[type(e)], expected)
     if expected is None and isinstance(e, ast.List | ast.Dict):

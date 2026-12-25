@@ -92,7 +92,7 @@ def type_name(cx: FnCtxt, e: ast.Attribute) -> Type:
         if e.attr == CLASS_PATH:
             return class_path(cx, e, t)
         if t == JSONV:
-            return rewrite_as(cx, e, Rewrite(operator_call(cx, e, "kind", [value], t)[0]))
+            return rewrite_as(cx, e, Rewrite(operator_call(cx, e, "type_name", [value], t)[0]))
     return STR
 
 
@@ -291,7 +291,8 @@ def type_test(cx: FnCtxt, e: ast.Compare) -> Type | None:
     names = [name.id for name in tested]
     t = cx.enter.expr(cx, value, None, Mode.READ)
     if t == JSONV:
-        return kind_test(cx, e, value, names, Rewrite(is_kind(cx, e, value, "|".join(names)), negate=negate))
+        kinds = f"type {'|'.join(names)}"
+        return kind_test(cx, e, value, names, Rewrite(is_kind(cx, e, value, kinds), negate=negate))
     held = [m for m in members_of(present(t) or t) if m != NONE]
     if any(runtime_class(m) not in names and set(names) & set(runtime_lineage(m)) for m in held):
         return None

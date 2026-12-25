@@ -99,6 +99,10 @@ if __name__ == "__main__":
 - Change an `Any` where it is stored: `data["a"]["tags"].append("x")`, `data["rows"][i]["seen"] = True`. A name given to a part
   of it is a copy: `part = data["a"]`, then `part["k"] = 1`, is an error.
 - A `set`, a date, `bytes`, `Decimal`, `UUID` or `Path` does not go into an `Any`: write `str(x)` or `sorted(s)`.
+- `json.dumps` and `json.dump` take a dict with `int`, `bool` or `None` keys and a `TypedDict`. `rows: list[Row] = json.load(f)`
+  reads a `TypedDict` and raises `ValueError` for a missing key, an unknown key or a value of another type.
+- `asdict(x)` keeps an enum, a date, `Decimal`, `UUID`, `Path` or tuple as it is: write `json.dumps(asdict(x), default=str)`, or
+  `d["kind"] = x.kind.value` before `json.dumps(d)`. A `set` or `bytes` field is refused: write the dict out.
 - An `Any` that holds an object can be returned from a route, but reading, printing or dumping it raises `TypeError`.
 - `indent=` of `json.dumps` is an `int` or None, and `separators=` is written out. `default=` is `str` or the name of a function, not a lambda.
 - For a larger shape use a pydantic model and `Model.model_validate_json(text)`.

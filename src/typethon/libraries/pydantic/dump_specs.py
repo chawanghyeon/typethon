@@ -62,7 +62,7 @@ static void tt_dump_json(tt_text *out, const tt_json *n) {
         tt_json name = list ? (tt_json){.ptr = "__all__", .len = 7} : tt_json_name(n, i), item = tt_json_at(n, i);
         bool shown = tt_dump_step(name.ptr, name.len);
         if (shown && !first) tt_json_puts(out, ",");
-        if (shown && !list) tt_json_put_str(out, name.ptr, name.len);
+        if (shown && !list) tt_json_put_name(out, &name, tt_json_python_floats, false);
         if (shown && !list) tt_json_puts(out, ":");
         if (shown) tt_dump_json(out, &item);
         first = first && !shown;

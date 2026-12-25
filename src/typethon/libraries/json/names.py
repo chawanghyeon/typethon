@@ -2,6 +2,8 @@ import zlib
 from collections.abc import Iterable
 
 from typethon.codegen.c_names import ctype, mangle
+from typethon.codegen.intrinsics import c_string
+from typethon.codegen.values import drop
 from typethon.libraries.json.crossing import Constraints
 from typethon.middle.types import (
     DictT,
@@ -9,6 +11,7 @@ from typethon.middle.types import (
     FrozenSetT,
     ListT,
     LitT,
+    NamedT,
     OpaqueRules,
     OpaqueT,
     OptT,
@@ -16,6 +19,7 @@ from typethon.middle.types import (
     Type,
     VarTupleT,
     formats,
+    is_copy,
     parted,
     parts_of,
     refinements,
@@ -76,8 +80,30 @@ def write_def(t: Type, body: str) -> str:
     return f"static void {writer(t)}(tt_text *out, {ctype(t)} *v) {{ {body} }}"
 
 
+def opening(t: Type) -> str:
+    if not isinstance(t, EnumT | NamedT | OpaqueT):
+        return ""
+    return f"node = tt_json_opened(node, {c_string(t.name)[0]}); "
+
+
 def codec(t: Type, read: str, write: str) -> list[str]:
-    return [define(read_head(t), read), write_def(t, write)]
+    return [define(read_head(t), f"{opening(t)}{read}"), write_def(t, write)]
+
+
+def dropped(t: Type, ptr: str) -> str:
+    return "" if is_copy(t) else drop(t, ptr)
+
+
+def released(held: list[tuple[Type, str]]) -> str:
+    return " ".join(f"if (got[{i}]) {drop(t, ptr)}" for i, (t, ptr) in enumerate(held) if not is_copy(t))
+
+
+def put(text: str) -> str:
+    literal, n = c_string(text)
+    return f"tt_text_put(out, {literal}, {n});"
+
+
+OPEN, CLOSE, COMMA = put("{"), put("}"), put(",")
 
 
 def text_def(t: Type) -> str:

@@ -1,0 +1,8 @@
+error[invalid-argument-type]: `asdict` of Note: the dict it gives is an `Any`, which does not hold a value of type set[str]
+  --> asdict_set_field.py:11:18
+   |
+11 |     print(asdict(Note("a", {"x"})))
+   |                  ^^^^^^^^^^^^^^^^
+   = help: pass a dataclass whose fields are numbers, texts, enums, dates, `Decimal`, `UUID`, `Path`, tuples, lists, dicts and such dataclasses, or write the dict out, as `{"name": x.name, "tags": sorted(x.tags)}`
+
+1 error

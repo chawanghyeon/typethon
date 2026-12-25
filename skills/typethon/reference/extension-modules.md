@@ -68,7 +68,7 @@ if __name__ == "__main__":
 | `int` of 64 bits, `float`, `bool`, `str`, `bytes`, `bytearray`, `None` | enums: pass `member.value` |
 | `list`, `dict`, `set`, `frozenset`, `tuple`, and `T \| None` and unions of what crosses | a function of the module as a result: call it inside |
 | `@dataclass` classes, classes with `__init__`, `NamedTuple` without methods | classes with subclasses, generic functions and classes, `TypedDict` |
-| `Any`, copied: a `dict` with `str` keys, a `list`, a `tuple`, a text, a number, a `bool` or `None` | a set or an object where `Any` stands: `TypeError` at the call |
+| `Any`, copied: a `dict` with `str`, `int`, `bool` or `None` keys, a `list`, a `tuple`, a text, a number, a `bool` or `None` | a set or an object where `Any` stands: `TypeError` at the call |
 | exceptions, raised, with their fields, properties and methods | coroutines, async generators, an exception as a value |
 | `Fraction`, `Decimal`, `UUID`, `date`, `time`, `datetime`, `timedelta`, `timezone`, `ZoneInfo`, as Python's own classes | a `datetime` for a `date`: pass `x.date()` |
 | any Python callable, for a `Callable[[A], R]` parameter | `async` callables |

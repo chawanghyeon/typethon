@@ -503,7 +503,7 @@ if __name__ == "__main__":
 
 ## 4. A value of unknown shape exists only at the edge
 
-`Any` is a JSON value from outside: a `dict` with `str` keys, a `list`, a `str`, an `int`, a `float`, a `bool` or
+`Any` is a JSON value from outside: a `dict`, a `list`, a `str`, an `int`, a `float`, a `bool` or
 `None`. A program may also put a tuple of these in one, which stays a tuple. It enters a typed variable, a typed parameter or a model before the program computes with it.
 An extension module copies an `Any` from Python and back, and raises `TypeError` for a set or another object.
 
@@ -561,6 +561,16 @@ if __name__ == "__main__":
   function changes its argument, the fix declares the variable `dict[str, Any]` from the start.
 - An object put into an `Any` is held as its JSON. It can be returned or written, and not read. A `Path`, `Decimal`, `UUID` or
   other value that JSON lacks does not go into one: write `str(p)`.
+- A dict whose keys are `int`, `bool` or `None` goes into an `Any` and into `json.dumps`, which writes each key as text, as
+  CPython does. Inside an `Any`, write `for key in d:` and `d[key]`: `d.keys()` and `d.items()` give texts, and raise `TypeError`
+  for another key. It is not read back: the keys of `x: dict[str, T] = json.loads(t)` are texts.
+- A `TypedDict` goes into an `Any` and into `json.dumps` with its keys in the order they were set. `row: Row = json.loads(t)`
+  checks it: a missing key, a key the class lacks or a value of another type raises `ValueError`, where CPython checks nothing.
+- `asdict(x)` is an `Any` that keeps each enum, date, `Decimal`, `UUID`, `Path` and tuple as CPython's dict does. They are
+  printed and compared, read by a typed variable, as `kind: Kind = d["kind"]`, and written by `json.dumps(d, default=str)`;
+  without `default=`, `json.dumps` raises CPython's `TypeError` for one that JSON lacks. A field that holds a `set`,
+  `bytes`, an object that is no dataclass or a subclass of a base is refused. A `datetime` or `time` with a named time zone or
+  `fold=1` is not read back from the dict, which raises `ValueError`, and neither is a `Path`: write `Path(str(d["path"]))`.
 - `object` is not a type here. Write the union, the class or the type variable the value has.
 
 ## 5. A rejection comes with its edit

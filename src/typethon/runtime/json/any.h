@@ -34,6 +34,8 @@ struct tt_any_block {
 };
 
 enum { TT_ANY_NEAR = 13, TT_ANY_FAR = 255, TT_ANY_SCANNED = 8, TT_ANY_TUPLE = 1 };
+enum { TT_KEPT_REPR, TT_KEPT_STR, TT_KEPT_JSON, TT_KEPT_NAME, TT_KEPT_TRAITS, TT_KEPT_CLASS, TT_KEPT_PARTS };
+enum { TT_KEPT_WRITES = 1, TT_KEPT_STANDS = 2, TT_KEPT_LOOSE = 4, TT_KEPT_FALSY = 8 };
 
 static bool tt_any_nested(const tt_JsonTree *v) { return v->kind >= TT_JSON_LIST && v->kind <= TT_JSON_KEPT; }
 
@@ -97,17 +99,23 @@ static void tt_drop_JsonTree(tt_JsonTree *v) {
 
 static bool tt_any_same_text(const tt_JsonTree *a, const tt_JsonTree *b) {
     if (a->size != TT_ANY_FAR || b->size != TT_ANY_FAR) return a->head == b->head && a->i == b->i;
-    return a->text->len == b->text->len && memcmp(a->text->data, b->text->data, (size_t)a->text->len) == 0;
+    if (a->kind != b->kind || a->text->len != b->text->len) return false;
+    return memcmp(a->text->data, b->text->data, (size_t)a->text->len) == 0;
 }
 
 static int32_t *tt_any_index(const tt_any_block *b) { return (int32_t *)(void *)(b->items + 2 * b->cap); }
 
-static int64_t tt_any_slot(const tt_any_block *b, const tt_JsonTree *key, int64_t *empty) {
-    int64_t n;
-    const char *p = tt_any_chars(key, &n);
+static uint64_t tt_any_hash(const tt_JsonTree *key) {
+    int64_t n = (int64_t)sizeof key->i;
+    const char *p = (const char *)&key->i;
+    if (key->kind == TT_JSON_STR || key->size == TT_ANY_FAR) p = tt_any_chars(key, &n);
     tt_str text = {(char *)p, n, 0};
+    return tt_hash_str(&text);
+}
+
+static int64_t tt_any_slot(const tt_any_block *b, const tt_JsonTree *key, int64_t *empty) {
     const int32_t *index = tt_any_index(b);
-    int64_t at = (int64_t)(tt_hash_str(&text) & (uint64_t)(b->slots - 1));
+    int64_t at = (int64_t)(tt_any_hash(key) & (uint64_t)(b->slots - 1));
     for (; index[at] != -1; at = (at + 1) & (b->slots - 1))
         if (index[at] >= 0 && tt_any_same_text(&b->items[2 * (int64_t)index[at]], key)) return at;
     if (empty) *empty = at;
@@ -122,6 +130,25 @@ static int64_t tt_any_find(const tt_any_block *b, const tt_JsonTree *key) {
     for (int64_t i = 0; i < b->len; i++)
         if (tt_any_same_text(&b->items[2 * i], key)) return i;
     return -1;
+}
+
+static int64_t tt_any_number(const tt_any_block *b, int64_t i) {
+    tt_JsonTree whole = tt_any_int(i), truth = tt_any_bool(i == 1);
+    int64_t at = tt_any_find(b, &whole);
+    return at < 0 && (i == 0 || i == 1) ? tt_any_find(b, &truth) : at;
+}
+
+static int64_t tt_any_find_key(const tt_any_block *b, const tt_JsonTree *key) {
+    if (key->kind == TT_JSON_KEPT && key->block->len == TT_KEPT_PARTS) {
+        const tt_JsonTree *parts = key->block->items;
+        return parts[TT_KEPT_TRAITS].i & TT_KEPT_WRITES ? tt_any_find_key(b, &parts[TT_KEPT_JSON]) : -1;
+    }
+    if (key->kind == TT_JSON_FLOAT) {
+        bool whole = key->f == floor(key->f) && fabs(key->f) < 9.0e18;
+        return whole ? tt_any_number(b, (int64_t)key->f) : -1;
+    }
+    bool number = (key->kind == TT_JSON_BOOL || key->kind == TT_JSON_INT) && key->size != TT_ANY_FAR;
+    return number ? tt_any_number(b, key->i) : tt_any_find(b, key);
 }
 
 static tt_any_block *tt_any_sized(tt_any_block *old, int64_t cap, int64_t width) {
@@ -285,7 +312,7 @@ static tt_json tt_json_name(const tt_json *n, int64_t i) {
 }
 
 static bool tt_json_named_as(const tt_json *name, const char *key, int64_t n) {
-    return name->len == n && memcmp(name->ptr, key, (size_t)n) == 0;
+    return name->kind == TT_JSON_STR && name->len == n && memcmp(name->ptr, key, (size_t)n) == 0;
 }
 
 static bool tt_json_find(const tt_json *obj, const char *key, int64_t n, tt_json *found) {
@@ -300,6 +327,14 @@ static bool tt_json_find(const tt_json *obj, const char *key, int64_t n, tt_json
     }
     if (at >= 0 && found) *found = tt_json_at(obj, at);
     return at >= 0;
+}
+
+static bool tt_json_typed(const tt_json *n) { return n->kind == TT_JSON_KEPT && n->len == TT_KEPT_PARTS; }
+
+static int64_t tt_json_traits(const tt_json *n) {
+    if (!tt_json_typed(n)) return 0;
+    tt_json traits = tt_json_at(n, TT_KEPT_TRAITS);
+    return traits.i;
 }
 
 static tt_json *tt_json_get(const tt_json *obj, const char *key, int64_t n) {
@@ -347,4 +382,15 @@ static tt_JsonTree tt_any_of(const tt_json *n) {
     tt_JsonTree made = object ? tt_any_keyed(items, n->len) : tt_any_listed(n->kind, items, n->len);
     tt_free(items);
     return made;
+}
+
+static tt_json tt_json_class(const tt_json *n) { return tt_json_at(n, TT_KEPT_NAME); }
+
+static bool tt_json_entry(const tt_json *obj, const tt_json *key, tt_json *found) {
+    tt_JsonTree name = tt_any_of(key);
+    int64_t at = tt_any_find_key(obj->block, &name);
+    tt_drop_JsonTree(&name);
+    if (at < 0) return false;
+    if (found) *found = tt_json_at(obj, at);
+    return true;
 }

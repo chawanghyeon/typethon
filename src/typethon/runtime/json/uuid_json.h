@@ -82,6 +82,7 @@ static void tt_json_write_UUID(tt_text *out, tt_UUID *v) {
 }
 
 static bool tt_json_read_UUID(tt_json *node, tt_UUID *out, tt_errors *e, const tt_loc *loc) {
+    node = tt_json_opened(node, "UUID");
     if (node->kind == TT_JSON_UUID) {
         *out = tt_uuid_from_digits(node->ptr, node->len);
         return true;

@@ -737,7 +737,7 @@ def json_native(t: Type) -> bool:
 
 
 def json_shaped(t: Type, records: Container[str]) -> bool:
-    if isinstance(t, EnumT):
+    if isinstance(t, EnumT) or (isinstance(t, OpaqueT) and t.rules.json is not None):
         return True
     if isinstance(t, DynT):
         return t.name in records

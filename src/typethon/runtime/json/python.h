@@ -41,6 +41,13 @@ static int tt_py_json_list(const tt_py_at *at, PyObject *o, tt_JsonTree *out) {
     return 1;
 }
 
+static int tt_py_json_key(const tt_py_at *at, PyObject *o, tt_JsonTree *out) {
+    if (PyBool_Check(o) || o == Py_None) *out = o == Py_None ? (tt_JsonTree){0} : tt_any_bool(o == Py_True);
+    else if (PyLong_Check(o)) return tt_py_json_int(o, out);
+    else return tt_py_json_str(at, o, out);
+    return 1;
+}
+
 static int tt_py_json_dict(const tt_py_at *at, PyObject *o, tt_JsonTree *out) {
     Py_ssize_t pos = 0;
     PyObject *k, *x;
@@ -48,7 +55,7 @@ static int tt_py_json_dict(const tt_py_at *at, PyObject *o, tt_JsonTree *out) {
     while (PyDict_Next(o, &pos, &k, &x)) {
         tt_py_at key = {.up = at, .step = "key", .key = k}, in = {.up = at, .step = "value of key", .key = k};
         tt_JsonTree name = {0}, item = {0};
-        if (!tt_py_json_str(&key, k, &name)) return 0;
+        if (!tt_py_json_key(&key, k, &name)) return 0;
         int ok = tt_py_json_tree(&in, x, &item);
         tt_any_set(out, &name, item);
         tt_drop_JsonTree(&name);
@@ -110,7 +117,7 @@ static PyObject *tt_py_json_members(const tt_json *n) {
     PyObject *r = PyDict_New();
     for (int64_t i = 0; r && i < n->len; i++) {
         tt_json name = tt_json_name(n, i), item = tt_json_at(n, i);
-        PyObject *k = tt_py_json_text(&name), *x = k ? tt_py_json_of(&item) : NULL;
+        PyObject *k = tt_py_json_of(&name), *x = k ? tt_py_json_of(&item) : NULL;
         if (!x || PyDict_SetItem(r, k, x) < 0) Py_CLEAR(r);
         Py_XDECREF(k);
         Py_XDECREF(x);
@@ -118,7 +125,13 @@ static PyObject *tt_py_json_members(const tt_json *n) {
     return r;
 }
 
+static PyObject *tt_py_json_refused(void) {
+    PyErr_SetString(PyExc_TypeError, "an object of the module inside an `Any` cannot be given to Python");
+    return NULL;
+}
+
 static PyObject *tt_py_json_of(const tt_json *n) {
+    if (n->kind == TT_JSON_KEPT) return tt_py_json_refused();
     if (n->kind == TT_JSON_NULL) return Py_NewRef(Py_None);
     if (n->kind == TT_JSON_BOOL) return PyBool_FromLong(n->b);
     if (n->kind == TT_JSON_INT || n->kind == TT_JSON_FLOAT) return tt_py_json_number(n);
@@ -132,7 +145,5 @@ static PyObject *tt_py_json_of(const tt_json *n) {
 static PyObject *tt_py_twin_of_C_JsonValue(tt_C_JsonValue *v, PyObject *cls) {
     (void)cls;
     tt_json n = tt_any_seen(&v->f_tree);
-    if (!v->f_objects) return tt_py_json_of(&n);
-    PyErr_SetString(PyExc_TypeError, "an object of the module inside an `Any` cannot be given to Python");
-    return NULL;
+    return v->f_objects ? tt_py_json_refused() : tt_py_json_of(&n);
 }

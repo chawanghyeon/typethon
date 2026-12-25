@@ -160,6 +160,17 @@ static void tt_json_put_real(tt_text *o, double v, bool python, bool held) {
 
 static void tt_json_put_as(tt_text *o, const tt_json *n, bool python, bool held);
 
+static void tt_json_put_name(tt_text *o, const tt_json *name, bool python, bool held) {
+    if (name->kind == TT_JSON_STR) {
+        tt_json_put_str(o, name->ptr, name->len);
+        return;
+    }
+    bool whole = held || tt_json_keep;
+    tt_text_byte(o, whole ? '@' : '"');
+    tt_json_put_as(o, name, python, held);
+    if (!whole) tt_text_byte(o, '"');
+}
+
 static void tt_json_put_items(tt_text *o, const tt_json *n, bool python, bool held) {
     bool list = n->kind != TT_JSON_OBJECT;
     if (n->kind == TT_JSON_KEPT) tt_text_byte(o, '@');
@@ -168,13 +179,34 @@ static void tt_json_put_items(tt_text *o, const tt_json *n, bool python, bool he
         if (i) tt_text_byte(o, ',');
         if (!list) {
             tt_json name = tt_json_name(n, i);
-            tt_json_put_str(o, name.ptr, name.len);
+            tt_json_put_name(o, &name, python, held);
             tt_text_byte(o, ':');
         }
         tt_json item = tt_json_at(n, i);
         tt_json_put_as(o, &item, python, held);
     }
     tt_text_byte(o, list ? ']' : '}');
+}
+
+static void tt_json_unwritten(const tt_json *n, int line) {
+    char msg[200];
+    tt_json name = tt_json_class(n);
+    snprintf(msg, sizeof msg, "Object of type %.*s is not JSON serializable", (int)name.len, name.ptr);
+    tt_raise(TT_TYPE_ERROR, msg, line);
+}
+
+static void tt_json_put_kept(tt_text *o, const tt_json *n, bool python, bool held) {
+    if (held || tt_json_keep) {
+        tt_json_put_items(o, n, python, held);
+        return;
+    }
+    if (!tt_json_typed(n)) {
+        tt_json_refuse_kept();
+        return;
+    }
+    tt_json plain = tt_json_at(n, TT_KEPT_JSON);
+    if (plain.kind == TT_JSON_NULL) tt_json_unwritten(n, 0);
+    else tt_json_put_as(o, &plain, python, held);
 }
 
 static void tt_json_put_as(tt_text *o, const tt_json *n, bool python, bool held) {
@@ -185,7 +217,7 @@ static void tt_json_put_as(tt_text *o, const tt_json *n, bool python, bool held)
     else if (n->kind == TT_JSON_FLOAT) tt_json_put_real(o, n->f, python, held);
     else if (n->kind == TT_JSON_STR) tt_json_put_str(o, n->ptr, n->len);
     else if (n->kind == TT_JSON_UUID) tt_json_put_uuid(o, n);
-    else if (n->kind == TT_JSON_KEPT && !held && !tt_json_keep) tt_json_refuse_kept();
+    else if (n->kind == TT_JSON_KEPT) tt_json_put_kept(o, n, python, held);
     else tt_json_put_items(o, n, python, held);
 }
 
@@ -216,6 +248,9 @@ static bool tt_json_same_text(const tt_json *a, const tt_json *b) {
 }
 
 static tt_loc tt_loc_key(const tt_loc *up, const tt_json *key) {
+    if (key->kind == TT_JSON_INT && !key->big) return (tt_loc){up, NULL, key->i};
+    const char *named = key->kind == TT_JSON_NULL ? "None" : key->b ? "True" : "False";
+    if (key->kind == TT_JSON_NULL || key->kind == TT_JSON_BOOL) return (tt_loc){up, named, (int64_t)strlen(named)};
     return (tt_loc){up, key->len ? key->ptr : "", key->len};
 }
 

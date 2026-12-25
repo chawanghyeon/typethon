@@ -382,12 +382,13 @@ static bool tt_jp_ended(tt_jp *p, int python_code) {
 }
 
 static int64_t tt_json_key_hash(const tt_json *k) {
-    tt_str s = tt_str_view(k->ptr, k->len);
+    tt_str s = tt_str_view(k->len ? k->ptr : "", k->len);
     return (int64_t)(tt_hash_str(&s) >> 1);
 }
 
 static bool tt_json_same_key(const tt_json *a, const tt_json *b) {
-    return a->len == b->len && memcmp(a->ptr, b->ptr, (size_t)a->len) == 0;
+    if (a->kind != b->kind || a->len != b->len) return false;
+    return a->len ? memcmp(a->ptr, b->ptr, (size_t)a->len) == 0 : a->i == b->i;
 }
 
 static int64_t tt_jp_find_key(tt_json *k, int64_t m, const tt_json *key, int64_t *slots, int64_t size, int64_t *at) {
@@ -486,11 +487,15 @@ static bool tt_jp_items(tt_jp *p, tt_json *out) {
     return true;
 }
 
+enum { TT_DEPTH_JITER = 200, TT_DEPTH_PYTHON = 1000, TT_DEPTH_HELD = 2000 };
+
 static bool tt_jp_member(tt_jp *p) {
-    if (p->i >= p->n || p->s[p->i] != '"')
+    bool other = p->limit == TT_DEPTH_HELD && p->i < p->n && p->s[p->i] == '@';
+    if (!other && (p->i >= p->n || p->s[p->i] != '"'))
         return tt_jp_fail(p, p->i >= p->n ? TT_JE_EOF_OBJECT : TT_JE_KEY, TT_JE_PY_KEY, p->i);
     tt_json key = {0}, value = {0};
-    if (!tt_jp_string(p, &key)) return false;
+    p->i += other;
+    if (!(other ? tt_jp_value(p, &key) : tt_jp_string(p, &key))) return false;
     if (p->hold) tt_jp_tree(p, &key);
     tt_jp_space(p);
     if (p->i >= p->n || p->s[p->i] != ':')
@@ -543,8 +548,6 @@ static bool tt_jp_nested(tt_jp *p, tt_json *out, bool list) {
     p->depth--;
     return ok;
 }
-
-enum { TT_DEPTH_JITER = 200, TT_DEPTH_PYTHON = 1000, TT_DEPTH_HELD = 2000 };
 
 static bool tt_jp_kept(tt_jp *p, tt_json *out) {
     p->i++;
@@ -631,6 +634,10 @@ static bool tt_json_parse_held(tt_str *text, tt_json_doc *doc) {
 
 static void tt_json_spread(tt_json_doc *d, tt_json *to, const tt_JsonTree *v) {
     *to = tt_any_seen(v);
+    if (tt_json_traits(to) & TT_KEPT_STANDS) {
+        tt_json_spread(d, to, &to->block->items[TT_KEPT_JSON]);
+        return;
+    }
     if (!to->held) return;
     tt_any_block *b = to->block;
     bool object = to->kind == TT_JSON_OBJECT;
@@ -644,6 +651,12 @@ static void tt_json_spread(tt_json_doc *d, tt_json *to, const tt_JsonTree *v) {
     to->held = false;
     to->items = items;
     to->names = names;
+}
+
+static tt_json *tt_json_opened(tt_json *node, const char *name) {
+    if (!tt_json_typed(node)) return node;
+    bool same = tt_json_named_as(&node->items[TT_KEPT_CLASS], name, (int64_t)strlen(name));
+    return same ? &node->items[TT_KEPT_JSON] : node;
 }
 
 static tt_json *tt_json_of_tree(const tt_JsonTree *v, tt_json_doc *d) {

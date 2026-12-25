@@ -3,6 +3,7 @@ from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, InternalError
+from typethon.middle.json_keys import json_key, json_written_as
 from typethon.middle.program import DerivedFn
 from typethon.middle.types import (
     BYTES,
@@ -30,9 +31,11 @@ from typethon.middle.types import (
     json_native,
     json_shaped,
     members_of,
+    plain,
     present,
 )
 from typethon.syntax.calls import starred
+from typethon.syntax.expressions import string_literal
 from typethon.typeck.distinct import distinct_of
 from typethon.typeck.lineage import record_names
 from typethon.typeck.open_types import loosen, loosened
@@ -83,12 +86,21 @@ def mixed_display(cx: FnCtxt, e: ast.expr, infer: Callable[[Type | None], Type])
         raise
 
 
-def json_hint(e: ast.expr, expected: Type | None) -> Type | None:
+def json_hint(cx: FnCtxt, e: ast.expr, expected: Type | None) -> Type | None:
     if present(expected) != JSONV:
         return expected
     if isinstance(e, ast.Tuple):
         return TupleT((JSONV,) * len(e.elts)) if e.elts and not starred(e.elts) else VarTupleT(JSONV)
+    if isinstance(e, ast.Dict) and e.keys and e.keys[0] is not None and not isinstance(e.keys[0], ast.JoinedStr):
+        return DictT(display_key(cx, e.keys[0]), JSONV)
     return JSON_DISPLAYS.get(type(e), expected)
+
+
+def display_key(cx: FnCtxt, key: ast.expr) -> Type:
+    if string_literal(key) is not None:
+        return STR
+    t = cx.enter.expr(cx, cx.bindings.copied(key), None, Mode.READ)
+    return plain(t) if json_key(t) else STR
 
 
 def json_conversion(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use: Mode) -> Type | None:
@@ -97,10 +109,9 @@ def json_conversion(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use
     if t == JSONV and present(expected) == JSONV:
         return None
     cx.widened[e] = t
-    records = record_names(cx)
     if present(expected) == JSONV:
-        return json_written(cx, e, t, expected, records)
-    if t == JSONV and e not in cx.hinted and json_shaped(expected, records):
+        return json_written(cx, e, t, expected)
+    if t == JSONV and e not in cx.hinted and json_shaped(expected, record_names(cx)):
         return any_conversion(cx, e, FROM_ANY, expected)
     return any_conversion(cx, e, LOOSEN_ANY, expected) if holds_as_any(t, expected) else None
 
@@ -119,9 +130,10 @@ def loosens(t: Type, want: Type) -> bool:
     return held is not None and all(loosens(a, b) for a, b in held)
 
 
-def json_written(cx: FnCtxt, e: ast.expr, t: Type, expected: Type, records: set[str]) -> Type | None:
+def json_written(cx: FnCtxt, e: ast.expr, t: Type, expected: Type) -> Type | None:
     nothing = t == NONE and isinstance(e, ast.Constant) and expected == JSONV
-    if not (nothing or json_native(t) or json_shaped(t, records)):
+    records = {name for name, c in cx.classes.items() if c.dataclass}
+    if not (nothing or json_written_as(t, records)):
         return None
     return any_conversion(cx, e, TO_ANY, expected)
 

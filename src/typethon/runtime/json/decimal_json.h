@@ -125,6 +125,7 @@ static void tt_json_write_Decimal(tt_text *out, tt_Decimal *v) {
 }
 
 static bool tt_json_read_Decimal(tt_json *node, tt_Decimal *out, tt_errors *e, const tt_loc *loc) {
+    node = tt_json_opened(node, "Decimal");
     char buf[400];
     tt_str text = tt_json_text(node);
     if (node->kind == TT_JSON_INT && !node->big) {

@@ -4,13 +4,11 @@ from collections.abc import Container
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at
 from typethon.middle.natives import PREFIX
-from typethon.syntax.astutil import placed
 from typethon.syntax.calls import sole_argument, visit_arguments
 from typethon.syntax.imports import Imported, drop_imports, imports_in
 from typethon.syntax.new_nodes import called
 from typethon.syntax.walk import Transformer
 
-ASDICT_FLAGS = 49
 HIDDEN = f"{PREFIX}dataclass_"
 
 
@@ -39,8 +37,7 @@ class AsdictCalls(Transformer):
                 raise error_at(node, Code.INVALID_ARGUMENTS, message)
             return node
         self.count += 1
-        flags = [placed(ast.Constant(ASDICT_FLAGS), node), placed(ast.Constant(-1), node)]
-        return called("$json_held", [called(f"{HIDDEN}asdict", [given, *flags], node)], node)
+        return called(f"{HIDDEN}asdict", [given], node)
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         if is_asdict(node) and isinstance(node.ctx, ast.Load):

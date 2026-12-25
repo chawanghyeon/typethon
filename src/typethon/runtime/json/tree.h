@@ -16,7 +16,38 @@ static bool tt_jv_numbers(const tt_json *a, const tt_json *b) { return tt_jv_num
 
 static int64_t tt_jv_shorter(const tt_json *a, const tt_json *b) { return a->len < b->len ? a->len : b->len; }
 
-static bool tt_jv_same(const tt_json *a, const tt_json *b) {
+static const char *tt_jv_class(const tt_json *n) {
+    if (!tt_json_typed(n)) return tt_model_kind(n);
+    return tt_json_class(n).ptr;
+}
+
+static tt_json tt_jv_opened(const tt_json *n) {
+    return tt_json_traits(n) & TT_KEPT_WRITES ? tt_json_at(n, TT_KEPT_JSON) : *n;
+}
+
+static void tt_jv_closed(const tt_json *n, int line) {
+    const char *format = "a %s inside an `Any` is kept as its text: read it into a variable of its own type first";
+    tt_jv_raise(TT_TYPE_ERROR, format, tt_jv_class(n), line);
+}
+
+static bool tt_jv_same_kept(const tt_json *a, const tt_json *b, int line) {
+    if (!tt_json_typed(a) || !tt_json_typed(b)) {
+        const tt_json *kept = tt_json_typed(a) ? a : b, *other = kept == a ? b : a;
+        if (tt_json_traits(kept) & TT_KEPT_FALSY && tt_jv_numeric(other)) tt_jv_closed(kept, line);
+        return false;
+    }
+    tt_json name = tt_json_class(a), named = tt_json_class(b);
+    if (!tt_json_same_text(&name, &named)) return false;
+    tt_json shown = tt_json_at(a, TT_KEPT_REPR), other = tt_json_at(b, TT_KEPT_REPR);
+    if (tt_json_same_text(&shown, &other)) return true;
+    if (tt_json_traits(a) & TT_KEPT_LOOSE) tt_jv_closed(a, line);
+    return false;
+}
+
+static bool tt_jv_same(const tt_json *left, const tt_json *right, int line) {
+    tt_json x = tt_jv_opened(left), y = tt_jv_opened(right);
+    const tt_json *a = &x, *b = &y;
+    if (tt_json_typed(a) || tt_json_typed(b)) return tt_jv_same_kept(a, b, line);
     if (tt_jv_numbers(a, b)) {
         if (a->big || b->big) return a->big && b->big && tt_json_same_text(a, b);
         if (tt_jv_whole(a) && tt_jv_whole(b)) return tt_jv_int(a) == tt_jv_int(b);
@@ -32,9 +63,9 @@ static bool tt_jv_same(const tt_json *a, const tt_json *b) {
             other = tt_json_at(b, i);
         } else {
             tt_json name = tt_json_name(a, i);
-            if (!tt_json_find(b, name.ptr, name.len, &other)) return false;
+            if (!tt_json_entry(b, &name, &other)) return false;
         }
-        if (!tt_jv_same(&one, &other)) return false;
+        if (!tt_jv_same(&one, &other, line)) return false;
     }
     return true;
 }
@@ -45,7 +76,13 @@ static bool tt_jv_before(const tt_json *a, const tt_json *b) {
     return c < 0 || (c == 0 && a->len < b->len);
 }
 
-static bool tt_jv_less(const tt_json *a, const tt_json *b, int line) {
+static bool tt_jv_less(const tt_json *left, const tt_json *right, int line) {
+    tt_json p = tt_jv_opened(left), q = tt_jv_opened(right);
+    const tt_json *a = &p, *b = &q;
+    if (tt_json_typed(a) || tt_json_typed(b)) {
+        tt_jv_closed(tt_json_typed(a) ? a : b, line);
+        return false;
+    }
     if (tt_jv_numbers(a, b)) {
         if (tt_jv_whole(a) && tt_jv_whole(b)) return tt_jv_int(a) < tt_jv_int(b);
         return tt_jv_real(a) < tt_jv_real(b);
@@ -55,12 +92,12 @@ static bool tt_jv_less(const tt_json *a, const tt_json *b, int line) {
         int64_t n = tt_jv_shorter(a, b);
         for (int64_t i = 0; i < n; i++) {
             tt_json x = tt_json_at(a, i), y = tt_json_at(b, i);
-            if (!tt_jv_same(&x, &y)) return tt_jv_less(&x, &y, line);
+            if (!tt_jv_same(&x, &y, line)) return tt_jv_less(&x, &y, line);
         }
         return a->len < b->len;
     }
     char msg[120];
-    snprintf(msg, sizeof msg, "'<' not supported between instances of '%s' and '%s'", tt_model_kind(a), tt_model_kind(b));
+    snprintf(msg, sizeof msg, "'<' not supported between instances of '%s' and '%s'", tt_jv_class(left), tt_jv_class(right));
     tt_raise(TT_TYPE_ERROR, msg, line);
     return false;
 }
@@ -119,27 +156,29 @@ static tt_str tt_jv_plain(const tt_json *n, int line) {
     return tt_jv_made(&out);
 }
 
-static int64_t tt_jv_size(const tt_json *n, int line) {
-    if (n->kind == TT_JSON_STR) return tt_count_chars(n->ptr, n->len);
-    if (n->kind == TT_JSON_LIST || n->kind == TT_JSON_OBJECT) return n->len;
-    tt_jv_raise(TT_TYPE_ERROR, "object of type '%s' has no len()", tt_model_kind(n), line);
+static int64_t tt_jv_size(const tt_json *given, int line) {
+    tt_json open = tt_jv_opened(given);
+    if (open.kind == TT_JSON_STR) return tt_count_chars(open.ptr, open.len);
+    if (open.kind == TT_JSON_LIST || open.kind == TT_JSON_OBJECT) return open.len;
+    tt_jv_raise(TT_TYPE_ERROR, "object of type '%s' has no len()", tt_jv_class(given), line);
     return 0;
 }
 
-static bool tt_jv_element(const tt_json *n, const tt_json *k, tt_json *found, tt_str *one, int line) {
-    char msg[120];
+static bool tt_jv_element(const tt_json *of, const tt_json *key, tt_json *found, tt_str *one, int line) {
+    char msg[200];
+    tt_json whole = tt_jv_opened(of), index = tt_jv_opened(key), *n = &whole, *k = &index;
     if (n->kind == TT_JSON_OBJECT) {
-        if (k->kind == TT_JSON_STR && tt_json_find(n, k->ptr, k->len, found)) return true;
-        tt_jv_key_error(k, line);
+        if (tt_json_entry(n, k, found)) return true;
+        tt_jv_key_error(key, line);
         return false;
     }
     if (n->kind != TT_JSON_LIST && n->kind != TT_JSON_STR) {
-        tt_jv_raise(TT_TYPE_ERROR, "'%s' object is not subscriptable", tt_model_kind(n), line);
+        tt_jv_raise(TT_TYPE_ERROR, "'%s' object is not subscriptable", tt_jv_class(of), line);
         return false;
     }
-    const char *what = n->kind == TT_JSON_LIST ? tt_model_kind(n) : "string";
+    const char *what = n->kind == TT_JSON_LIST ? tt_jv_class(n) : "string";
     if (k->kind != TT_JSON_INT && k->kind != TT_JSON_BOOL) {
-        snprintf(msg, sizeof msg, "%s indices must be integers or slices, not %s", what, tt_model_kind(k));
+        snprintf(msg, sizeof msg, "%s indices must be integers or slices, not %s", what, tt_jv_class(key));
         tt_raise(TT_TYPE_ERROR, msg, line);
         return false;
     }
@@ -153,55 +192,59 @@ static bool tt_jv_element(const tt_json *n, const tt_json *k, tt_json *found, tt
         *found = tt_json_at(n, i);
         return true;
     }
-    tt_str whole = tt_str_view(n->ptr, n->len);
-    *one = tt_str_slice(&whole, i, i + 1);
+    tt_str letters = tt_str_view(n->ptr, n->len);
+    *one = tt_str_slice(&letters, i, i + 1);
     *found = (tt_json){.kind = TT_JSON_STR, .ptr = one->ptr, .len = one->len};
     return true;
 }
 
-static bool tt_jv_has(const tt_json *n, const tt_json *k, int line) {
+static bool tt_jv_has(const tt_json *in, const tt_json *key, int line) {
     bool found = false;
-    if (n->kind == TT_JSON_OBJECT) return k->kind == TT_JSON_STR && tt_json_find(n, k->ptr, k->len, NULL);
+    tt_json all = tt_jv_opened(in), item = tt_jv_opened(key), *n = &all, *k = &item;
+    if (n->kind == TT_JSON_OBJECT) return tt_json_entry(n, k, NULL);
     if (n->kind == TT_JSON_LIST) {
         for (int64_t i = 0; !found && i < n->len; i++) {
-            tt_json item = tt_json_at(n, i);
-            found = tt_jv_same(&item, k);
+            tt_json one = tt_json_at(n, i);
+            found = tt_jv_same(&one, k, line);
         }
     } else if (n->kind == TT_JSON_STR && k->kind == TT_JSON_STR) {
         tt_str whole = tt_str_view(n->ptr, n->len), part = tt_str_view(k->ptr, k->len);
         found = tt_str_find_from(&whole, &part, 0) >= 0;
     } else if (n->kind == TT_JSON_STR) {
-        tt_jv_raise(TT_TYPE_ERROR, "'in <string>' requires string as left operand, not %s", tt_model_kind(k), line);
+        tt_jv_raise(TT_TYPE_ERROR, "'in <string>' requires string as left operand, not %s", tt_jv_class(key), line);
     } else {
-        tt_jv_raise(TT_TYPE_ERROR, "argument of type '%s' is not iterable", tt_model_kind(n), line);
+        tt_jv_raise(TT_TYPE_ERROR, "argument of type '%s' is not iterable", tt_jv_class(n), line);
     }
     return found;
 }
 
 static bool tt_jv_get(const tt_json *n, tt_str *key, tt_json *found, int line) {
     if (n->kind == TT_JSON_OBJECT) return tt_json_find(n, key->ptr, key->len, found);
-    tt_jv_raise(TT_TYPE_ERROR, "'%s' object has no attribute 'get'", tt_model_kind(n), line);
+    tt_jv_raise(TT_TYPE_ERROR, "'%s' object has no attribute 'get'", tt_jv_class(n), line);
     return false;
 }
 
 static tt_str tt_jv_key(const tt_json *n, int64_t i, int line) {
     if (n->kind != TT_JSON_OBJECT) {
-        tt_jv_raise(TT_TYPE_ERROR, "'%s' object has no attribute 'keys'", tt_model_kind(n), line);
+        tt_jv_raise(TT_TYPE_ERROR, "'%s' object has no attribute 'keys'", tt_jv_class(n), line);
         return tt_no_str();
     }
     tt_json name = tt_json_name(n, i);
-    return tt_str_new(name.ptr, name.len);
+    if (name.kind == TT_JSON_STR) return tt_str_new(name.ptr, name.len);
+    const char *format = "the keys of an `Any` are read as str, and this one is %s: write `for key in d:` and `d[key]`";
+    tt_jv_raise(TT_TYPE_ERROR, format, tt_jv_class(&name), line);
+    return tt_no_str();
 }
 
 static tt_json tt_jv_value(const tt_json *n, int64_t i, int line) {
     if (n->kind == TT_JSON_OBJECT) return tt_json_at(n, i);
-    tt_jv_raise(TT_TYPE_ERROR, "'%s' object has no attribute 'values'", tt_model_kind(n), line);
+    tt_jv_raise(TT_TYPE_ERROR, "'%s' object has no attribute 'values'", tt_jv_class(n), line);
     return (tt_json){0};
 }
 
 static int64_t tt_jv_slot(const tt_json *n, const tt_json *k, int line) {
     if (!tt_jv_numeric(k) || k->kind == TT_JSON_FLOAT) {
-        tt_jv_raise(TT_TYPE_ERROR, "list indices must be integers or slices, not %s", tt_model_kind(k), line);
+        tt_jv_raise(TT_TYPE_ERROR, "list indices must be integers or slices, not %s", tt_jv_class(k), line);
         return -1;
     }
     int64_t i = tt_jv_position(k, n->len);
@@ -216,17 +259,31 @@ static void tt_tree_deep(const tt_JsonTree *tree, int line) {
 }
 
 static void tt_tree_no_items(const tt_json *n, int line) {
-    tt_jv_raise(TT_TYPE_ERROR, "'%s' object does not support item assignment", tt_model_kind(n), line);
+    tt_jv_raise(TT_TYPE_ERROR, "'%s' object does not support item assignment", tt_jv_class(n), line);
+}
+
+static void tt_tree_entry(tt_JsonTree *tree, const tt_JsonTree *key, const tt_JsonTree *with, int line) {
+    tt_json k = tt_any_seen(key);
+    int64_t at = tt_any_find_key(tree->block, key);
+    if (at < 0 && !with) {
+        tt_jv_key_error(&k, line);
+        return;
+    }
+    bool plain = k.kind != TT_JSON_FLOAT && k.kind <= TT_JSON_STR;
+    if (at < 0 && !plain) {
+        tt_jv_raise(TT_TYPE_ERROR, "a dict in an `Any` has str, int, bool and None keys, not %s", tt_jv_class(&k), line);
+        return;
+    }
+    tt_JsonTree name = tt_copy_JsonTree(at < 0 ? key : &tree->block->items[2 * at]);
+    if (with) tt_any_set(tree, &name, tt_copy_JsonTree(with));
+    else tt_any_unset(tree, &name);
+    tt_drop_JsonTree(&name);
 }
 
 static void tt_tree_put(tt_JsonTree *tree, const tt_JsonTree *key, const tt_JsonTree *with, int line) {
     tt_json n = tt_any_seen(tree), k = tt_any_seen(key);
     if (n.kind == TT_JSON_OBJECT) {
-        bool named = k.kind == TT_JSON_STR && tt_any_find(tree->block, key) >= 0;
-        if (!with && !named) tt_jv_key_error(&k, line);
-        else if (k.kind != TT_JSON_STR) tt_jv_raise(TT_TYPE_ERROR, "an Any object has str keys, not %s", tt_model_kind(&k), line);
-        else if (with) tt_any_set(tree, key, tt_copy_JsonTree(with));
-        else tt_any_unset(tree, key);
+        tt_tree_entry(tree, key, with, line);
     } else if (n.kind == TT_JSON_LIST && !n.tuple) {
         int64_t at = tt_jv_slot(&n, &k, line);
         if (at < 0) return;
@@ -235,7 +292,7 @@ static void tt_tree_put(tt_JsonTree *tree, const tt_JsonTree *key, const tt_Json
     } else if (with) {
         tt_tree_no_items(&n, line);
     } else {
-        tt_jv_raise(TT_TYPE_ERROR, "'%s' object doesn't support item deletion", tt_model_kind(&n), line);
+        tt_jv_raise(TT_TYPE_ERROR, "'%s' object doesn't support item deletion", tt_jv_class(&n), line);
     }
 }
 
@@ -249,16 +306,16 @@ static void tt_tree_unset(tt_JsonTree *tree, tt_JsonTree *key, int line) { tt_tr
 static void tt_tree_update(tt_JsonTree *tree, tt_JsonTree *with, int line) {
     tt_json n = tt_any_seen(tree), v = tt_any_seen(with);
     if (n.kind != TT_JSON_OBJECT) {
-        tt_jv_raise(TT_ATTRIBUTE_ERROR, "'%s' object has no attribute 'update'", tt_model_kind(&n), line);
+        tt_jv_raise(TT_ATTRIBUTE_ERROR, "'%s' object has no attribute 'update'", tt_jv_class(&n), line);
         return;
     }
     if (v.kind != TT_JSON_OBJECT) {
-        tt_jv_raise(TT_TYPE_ERROR, "update() takes an object here, not %s", tt_model_kind(&v), line);
+        tt_jv_raise(TT_TYPE_ERROR, "update() takes an object here, not %s", tt_jv_class(&v), line);
         return;
     }
     tt_JsonTree given = tt_copy_JsonTree(with);
     for (int64_t i = 0; i < given.block->len; i++)
-        tt_any_set(tree, &given.block->items[2 * i], tt_copy_JsonTree(&given.block->items[2 * i + 1]));
+        tt_tree_entry(tree, &given.block->items[2 * i], &given.block->items[2 * i + 1], line);
     tt_drop_JsonTree(&given);
     tt_tree_deep(tree, line);
 }
@@ -266,7 +323,7 @@ static void tt_tree_update(tt_JsonTree *tree, tt_JsonTree *with, int line) {
 static void tt_tree_append(tt_JsonTree *tree, tt_JsonTree *item, int line) {
     tt_json n = tt_any_seen(tree);
     if (n.kind == TT_JSON_LIST && !n.tuple) tt_any_append(tree, tt_copy_JsonTree(item));
-    else tt_jv_raise(TT_ATTRIBUTE_ERROR, "'%s' object has no attribute 'append'", tt_model_kind(&n), line);
+    else tt_jv_raise(TT_ATTRIBUTE_ERROR, "'%s' object has no attribute 'append'", tt_jv_class(&n), line);
     tt_tree_deep(tree, line);
 }
 
@@ -277,13 +334,13 @@ static tt_JsonTree tt_tree_joined(tt_JsonTree *a, tt_JsonTree *b, tt_str *name, 
     tt_text msg = {0};
     for (int64_t i = 0; !bad && !msg.len && i < y.len; i++) {
         tt_json twice = tt_json_name(&y, i);
-        if (!tt_json_find(&x, twice.ptr, twice.len, NULL)) continue;
+        if (twice.kind != TT_JSON_STR || !tt_json_find(&x, twice.ptr, twice.len, NULL)) continue;
         tt_json_puts(&msg, "() got multiple values for keyword argument '");
         tt_model_put(&msg, &twice);
         tt_json_puts(&msg, "'");
     }
     if (bad) tt_json_puts(&msg, "() argument after ** must be a mapping, not ");
-    if (bad) tt_json_puts(&msg, tt_model_kind(bad));
+    if (bad) tt_json_puts(&msg, tt_jv_class(bad));
     if (msg.len) {
         tt_text whole = {0};
         tt_json_puts(&whole, "__main__.");
@@ -327,24 +384,44 @@ typedef struct {
 
 static int tt_jv_compare(const void *a, const void *b) {
     const tt_json *x = &((const tt_jv_place *)a)->name, *y = &((const tt_jv_place *)b)->name;
-    return tt_jv_before(x, y) ? -1 : tt_jv_before(y, x);
+    return tt_jv_less(x, y, 0) ? -1 : tt_jv_less(y, x, 0);
 }
 
-static tt_jv_place *tt_jv_order(const tt_json *n) {
+static tt_jv_place *tt_jv_order(const tt_json *n, int line) {
+    bool sorted = true;
     tt_jv_place *order = tt_alloc((size_t)tt_size(0, n->len, (int64_t)sizeof *order));
     for (int64_t i = 0; i < n->len; i++) order[i] = (tt_jv_place){tt_json_name(n, i), i};
-    qsort(order, (size_t)n->len, sizeof *order, tt_jv_compare);
+    for (int64_t i = 1; !tt_unwinding && i < n->len; i++)
+        if (tt_jv_less(&order[i].name, &order[i - 1].name, line)) sorted = false;
+    if (!tt_unwinding && !sorted) qsort(order, (size_t)n->len, sizeof *order, tt_jv_compare);
     return order;
 }
 
-static void tt_jv_dump(tt_text *o, const tt_json *n, int64_t indent, int64_t depth, bool ascii, bool sort) {
-    if (n->kind == TT_JSON_STR) {
-        if (ascii) tt_jv_ascii(o, n->ptr, n->len);
-        else tt_json_put_str(o, n->ptr, n->len);
-        return;
-    }
+static void tt_jv_dump_one(tt_text *o, const tt_json *n, bool ascii, int line) {
+    if (n->kind == TT_JSON_STR && ascii) tt_jv_ascii(o, n->ptr, n->len);
+    else if (tt_json_typed(n)) tt_json_unwritten(n, line);
+    else if (n->kind != TT_JSON_KEPT) tt_json_put_node(o, n, true);
+    else tt_raise(TT_TYPE_ERROR, "an object of a validation error is not JSON serializable", line);
+}
+
+static void tt_jv_dump_name(tt_text *o, const tt_json *name, bool ascii, int line) {
+    bool text = name->kind == TT_JSON_STR;
+    if (!text) tt_text_byte(o, '"');
+    tt_jv_dump_one(o, name, ascii, line);
+    if (!text) tt_text_byte(o, '"');
+}
+
+typedef struct {
+    int64_t indent;
+    bool ascii, sort;
+    int line;
+} tt_jv_style;
+
+static void tt_jv_dump(tt_text *o, const tt_json *given, int64_t depth, const tt_jv_style *how) {
+    tt_json open = tt_jv_opened(given), *n = &open;
+    int64_t indent = how->indent;
     if (n->kind != TT_JSON_LIST && n->kind != TT_JSON_OBJECT) {
-        tt_json_put_node(o, n, true);
+        tt_jv_dump_one(o, n, how->ascii, how->line);
         return;
     }
     bool list = n->kind == TT_JSON_LIST;
@@ -352,33 +429,33 @@ static void tt_jv_dump(tt_text *o, const tt_json *n, int64_t indent, int64_t dep
         tt_json_puts(o, list ? "[]" : "{}");
         return;
     }
-    tt_jv_place *order = sort && !list ? tt_jv_order(n) : NULL;
+    tt_jv_place *order = how->sort && !list ? tt_jv_order(n, how->line) : NULL;
     tt_text_byte(o, list ? '[' : '{');
-    for (int64_t k = 0; k < n->len; k++) {
+    for (int64_t k = 0; !tt_unwinding && k < n->len; k++) {
         int64_t i = order ? order[k].at : k;
         tt_json name = tt_json_name(n, i);
         tt_json item = tt_json_at(n, i);
         if (k) tt_text_byte(o, ',');
         if (k && indent == -1) tt_text_byte(o, ' ');
         if (indent >= 0) tt_jv_newline(o, indent, depth + 1);
-        if (!list && ascii) tt_jv_ascii(o, name.ptr, name.len);
-        else if (!list) tt_json_put_str(o, name.ptr, name.len);
+        if (!list) tt_jv_dump_name(o, &name, how->ascii, how->line);
         if (!list) tt_text_byte(o, ':');
         if (!list && indent != -2) tt_text_byte(o, ' ');
-        tt_jv_dump(o, &item, indent, depth + 1, ascii, sort);
+        tt_jv_dump(o, &item, depth + 1, how);
     }
     if (indent >= 0) tt_jv_newline(o, indent, depth);
     tt_text_byte(o, list ? ']' : '}');
     if (order) tt_free(order);
 }
 
-static bool tt_jv_finite(const tt_json *n, bool sort, double *found) {
+static bool tt_jv_finite(const tt_json *of, bool sort, double *found) {
+    tt_json open = tt_jv_opened(of), *n = &open;
     if (n->kind == TT_JSON_FLOAT) {
         *found = n->f;
         return isfinite(n->f);
     }
     if (n->kind != TT_JSON_LIST && n->kind != TT_JSON_OBJECT) return true;
-    tt_jv_place *order = sort && n->kind == TT_JSON_OBJECT ? tt_jv_order(n) : NULL;
+    tt_jv_place *order = sort && n->kind == TT_JSON_OBJECT ? tt_jv_order(n, 0) : NULL;
     bool finite = true;
     for (int64_t k = 0; finite && k < n->len; k++) {
         tt_json item = tt_json_at(n, order ? order[k].at : k);
@@ -400,9 +477,8 @@ static void tt_tree_finite(tt_JsonTree *tree, bool sort, bool shown, int line) {
 
 static tt_str tt_jv_dumps(const tt_json *n, int64_t indent, bool ascii, bool sort, int line) {
     tt_text out = {0};
-    if (TT_ERROR_DETAILS && tt_jv_holds_kept(n))
-        tt_raise(TT_TYPE_ERROR, "an object of a validation error is not JSON serializable", line);
-    else tt_jv_dump(&out, n, indent, 0, ascii, sort);
+    tt_jv_style how = {indent, ascii, sort, line};
+    tt_jv_dump(&out, n, 0, &how);
     return tt_jv_made(&out);
 }
 
@@ -459,6 +535,12 @@ static tt_JsonTree tt_tree_tuple(tt_JsonTree *list, int line) {
     return tt_any_tupled(tt_copy_JsonTree(list));
 }
 
+static bool tt_tree_zoned(const tt_JsonTree *shown) {
+    int64_t n;
+    const char *text = tt_any_chars(shown, &n);
+    return memchr(text, '\'', (size_t)n) || strstr(text, "fold=1");
+}
+
 static tt_JsonTree tt_tree_errors(tt_str *text, int line) {
     tt_JsonTree made = tt_tree_of(text, line), loc = tt_any_string(TT_JSON_STR, "loc", 3);
     for (int64_t i = 0; made.kind == TT_JSON_LIST && i < made.block->len; i++) {
@@ -476,15 +558,16 @@ static int64_t tt_tree_size(tt_JsonTree *v, int line) {
 
 static bool tt_tree_truthy(tt_JsonTree *v, int line) {
     tt_json n = tt_any_seen(v);
+    tt_json open = tt_jv_opened(&n);
+    if (tt_json_traits(&n) & TT_KEPT_FALSY) tt_jv_closed(&n, line);
     tt_jv_opaque(&n, line);
-    return tt_jv_truth(&n);
+    return tt_jv_truth(&open);
 }
 
 static bool tt_tree_alike(tt_JsonTree *a, tt_JsonTree *b, int line) {
-    (void)line;
     tt_json x = tt_any_seen(a);
     tt_json y = tt_any_seen(b);
-    return tt_jv_same(&x, &y);
+    return tt_jv_same(&x, &y, line);
 }
 
 static bool tt_tree_less(tt_JsonTree *a, tt_JsonTree *b, int line) {
@@ -522,6 +605,12 @@ static tt_str tt_tree_key(tt_JsonTree *v, int64_t i, int line) {
     return tt_jv_key(&n, i, line);
 }
 
+static tt_JsonTree tt_tree_name(tt_JsonTree *v, int64_t i, int line) {
+    (void)line;
+    tt_json n = tt_any_seen(v), name = tt_json_name(&n, i);
+    return tt_any_of(&name);
+}
+
 static tt_JsonTree tt_tree_value(tt_JsonTree *v, int64_t i, int line) {
     tt_json n = tt_any_seen(v), found = tt_jv_value(&n, i, line);
     return tt_any_of(&found);
@@ -532,23 +621,37 @@ static tt_JsonTree tt_tree_at(tt_JsonTree *v, int64_t i, int line) {
     return tt_tree_item(v, &at, line);
 }
 
-static tt_str tt_tree_kind(tt_JsonTree *v, int line) {
+static tt_str tt_tree_class(tt_JsonTree *v, int line) {
     (void)line;
     tt_json n = tt_any_seen(v);
-    const char *kind = tt_model_kind(&n);
-    return tt_cstr_str(kind);
+    return tt_cstr_str(tt_jv_class(&n));
+}
+
+static tt_str tt_tree_kind(tt_JsonTree *v, int line) {
+    tt_json n = tt_any_seen(v);
+    if (!tt_json_typed(&n)) return tt_tree_class(v, line);
+    if (tt_json_traits(&n) & TT_KEPT_STANDS) return tt_tree_class(&v->block->items[TT_KEPT_JSON], line);
+    tt_jv_closed(&n, line);
+    return tt_no_str();
 }
 
 static bool tt_tree_is(tt_JsonTree *v, tt_str *kinds, int line) {
-    tt_str name = tt_tree_kind(v, line);
+    tt_json n = tt_any_seen(v);
+    bool exact = kinds->len > 5 && memcmp(kinds->ptr, "type ", 5) == 0;
+    bool typed = tt_json_typed(&n);
+    int64_t traits = tt_json_traits(&n);
+    if (typed && (exact || !(traits & TT_KEPT_WRITES))) return false;
+    tt_str name = tt_tree_class(typed ? &v->block->items[TT_KEPT_JSON] : v, line);
     bool found = tt_str_find_from(kinds, &name, 0) >= 0;
     tt_drop_str(&name);
+    if (found && typed && !(traits & TT_KEPT_STANDS)) tt_jv_closed(&n, line);
     return found;
 }
 
 static bool tt_tree_opaque(tt_JsonTree *v, int line) {
     (void)line;
-    return v->kind == TT_JSON_KEPT;
+    tt_json n = tt_any_seen(v);
+    return n.kind == TT_JSON_KEPT && !tt_json_typed(&n);
 }
 
 static bool tt_tree_nested(tt_JsonTree *v, int line) {
@@ -559,6 +662,30 @@ static bool tt_tree_nested(tt_JsonTree *v, int line) {
 static bool tt_tree_null(tt_JsonTree *v, int line) {
     (void)line;
     return v->kind == TT_JSON_NULL;
+}
+
+static void tt_tree_open(tt_JsonTree *v, bool texts, int line) {
+    tt_json n = tt_any_seen(v);
+    bool writes = tt_json_traits(&n) & TT_KEPT_WRITES;
+    if (tt_json_typed(&n) && !writes && !texts) {
+        const char *format = "`default` is not called for a %s that `asdict` gave: write `default=str`, or put the text in the dict first";
+        tt_jv_raise(TT_TYPE_ERROR, format, tt_jv_class(&n), line);
+        return;
+    }
+    if (tt_json_typed(&n)) tt_any_put(v, tt_copy_JsonTree(&v->block->items[writes ? TT_KEPT_JSON : TT_KEPT_STR]));
+    if (!tt_any_nested(v)) return;
+    bool object = v->kind == TT_JSON_OBJECT;
+    tt_any_block *b = tt_any_owned(v);
+    for (int64_t i = 0; !tt_unwinding && i < b->len; i++) tt_tree_open(&b->items[object ? 2 * i + 1 : i], texts, line);
+}
+
+static tt_JsonTree tt_tree_texts(tt_JsonTree *v, bool texts, int line) {
+    tt_json n = tt_any_seen(v);
+    tt_JsonTree made = tt_copy_JsonTree(v);
+    if (tt_jv_holds_kept(&n)) tt_tree_open(&made, texts, line);
+    if (!tt_unwinding) return made;
+    tt_drop_JsonTree(&made);
+    return (tt_JsonTree){0};
 }
 
 static tt_str tt_tree_dumps(tt_JsonTree *v, int64_t indent, bool ascii, bool sort, int line) {
@@ -592,8 +719,8 @@ static tt_str tt_web_dumps(tt_str *json, int64_t indent, bool ascii, bool sort, 
 
 static double tt_tree_real(tt_JsonTree *v, int line) {
     (void)line;
-    tt_json n = tt_any_seen(v);
-    return tt_jv_real(&n);
+    tt_json n = tt_any_seen(v), open = tt_jv_opened(&n);
+    return tt_jv_real(&open);
 }
 
 static bool tt_tree_within(tt_JsonTree *v, tt_JsonTree *key, int line) {
@@ -617,8 +744,8 @@ static const tt_JsonTree *tt_tree_entered(tt_JsonTree *tree, const tt_JsonTree *
     tt_JsonTree *key = &entry->block->items[0];
     tt_json n = tt_any_seen(tree);
     if (n.kind != TT_JSON_OBJECT)
-        tt_jv_raise(TT_ATTRIBUTE_ERROR, "'%s' object has no attribute 'setdefault'", tt_model_kind(&n), line);
-    else if (tt_any_find(tree->block, key) < 0)
+        tt_jv_raise(TT_ATTRIBUTE_ERROR, "'%s' object has no attribute 'setdefault'", tt_jv_class(&n), line);
+    else if (tt_any_find_key(tree->block, key) < 0)
         tt_tree_set(tree, key, &entry->block->items[1], line);
     return n.kind == TT_JSON_OBJECT ? key : NULL;
 }
@@ -637,7 +764,7 @@ static tt_JsonTree *tt_tree_step(tt_JsonTree *tree, const tt_JsonTree *key, int 
     }
     if (n.kind == TT_JSON_OBJECT) {
         tt_any_block *b = tt_any_alone(tree);
-        return &b->items[2 * tt_any_find(b, key) + 1];
+        return &b->items[2 * tt_any_find_key(b, key) + 1];
     }
     return &tt_any_owned(tree)->items[tt_jv_position(&k, n.len)];
 }

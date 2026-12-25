@@ -2,6 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
+from typethon.middle.json_keys import json_key
 from typethon.middle.library import Site
 from typethon.middle.natives import PREFIX
 from typethon.middle.program import FunctionValue
@@ -10,6 +11,7 @@ from typethon.middle.types import (
     JSONV,
     STR,
     TO_ANY,
+    ClassT,
     DictT,
     ListT,
     Mode,
@@ -18,8 +20,8 @@ from typethon.middle.types import (
     TupleT,
     Type,
     UnionT,
+    components,
     json_native,
-    plain,
     show,
 )
 from typethon.syntax.astutil import placed
@@ -30,21 +32,22 @@ NATIVE_KINDS = "dict, list, tuple, str, int, float, bool and None values"
 VALUE, DEFAULT = f"{PREFIX}json_of", f"{PREFIX}json_default"
 
 
-def writable(t: Type) -> bool:
-    if isinstance(t, TupleT | UnionT):
-        return all(map(writable, t.elems if isinstance(t, TupleT) else t.members))
+def writable(site: Site, t: Type, seen: tuple[str, ...] = ()) -> bool:
+    if isinstance(t, ClassT) and site.is_typed_dict(t.name):
+        held = (site.dataclass_fields(t.name) or {}).values()
+        return t.name in seen or all(writable(site, part, (*seen, t.name)) for part in held)
     if isinstance(t, DictT):
-        return plain(t.key) == STR and writable(t.value)
-    if isinstance(t, OptT):
-        return writable(t.inner)
-    return writable(t.elem) if isinstance(t, ListT) else json_native(t)
+        return json_key(t.key) and writable(site, t.value, seen)
+    if isinstance(t, ListT | OptT | TupleT | UnionT):
+        return all(writable(site, part, seen) for part in components(t))
+    return json_native(t)
 
 
 def value_of(site: Site, e: ast.Call, expected: Type | None) -> Type:
     shape = JSONV if isinstance(e.args[0], ast.Dict | ast.List) else None
     site.arguments[e] = e.args[:1] = [site.held_by_library(e.args[0])]
     [t] = site.args(e, [(shape, Mode.READ)], "json")
-    if not writable(t):
+    if not writable(site, t):
         message = f"`json.dumps` writes {NATIVE_KINDS}, not {show(t)}"
         if len(e.args) > 1:
             message = f"`json.dumps` writes {NATIVE_KINDS}, and `default` gives {show(t)}"
@@ -57,7 +60,7 @@ def with_default(site: Site, e: ast.Call, expected: Type | None) -> Type:
     value, default = e.args
     again = site.bindings.copied(value)
     t = site.expr(value, None, Mode.READ)
-    if writable(t):
+    if writable(site, t):
         site.arguments[e] = [value]
         site.derive(e, TO_ANY)
         return JSONV

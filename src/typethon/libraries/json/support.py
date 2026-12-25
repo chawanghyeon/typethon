@@ -22,6 +22,7 @@ from typethon.libraries.json.stages import Stages
 from typethon.libraries.re.matcher import REGEX
 from typethon.middle.library import Emitted, Header, Part, Support
 from typethon.middle.program import Program
+from typethon.middle.typed_keys import ORDER
 from typethon.middle.types import JSON_VALUE, JSONV, ClassT, Type
 
 JSON = "json/json.h"
@@ -36,9 +37,11 @@ Hooks = dict[tuple[str, str], str]
 def plain_model(prog: Program, name: str) -> Model:
     cls = prog.classes[name]
     fields = [
-        ModelField(f, t, cls.node, None, cls.defaults.get(f), cls.factories.get(f)) for f, t in cls.fields.items()
+        ModelField(f, t, cls.node, None, cls.defaults.get(f), cls.factories.get(f))
+        for f, t in cls.fields.items()
+        if not (cls.typed and f == ORDER)
     ]
-    return Model(name, fields, cls.node, dataclass=True)
+    return Model(name, fields, cls.node, dataclass=True, typed=cls.typed)
 
 
 def known_models(prog: Program, models: dict[str, Model]) -> dict[str, Model]:

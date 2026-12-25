@@ -1,12 +1,14 @@
 import ast
+from collections.abc import Iterable
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.dataclasses.asdict import HIDDEN, lower_asdict
 from typethon.libraries.dataclasses.functions import FUNCTIONS, NO, YES, lower_dataclass_functions
+from typethon.libraries.dataclasses.values import as_dict
 from typethon.libraries.json.forms import ANY
-from typethon.middle.library import Expansion, Library, Phase, Site, Stage
-from typethon.middle.natives import PREFIX
+from typethon.middle.json_keys import json_key
+from typethon.middle.library import Derived, Expansion, Library, Phase, Site, Stage
 from typethon.middle.types import (
     BOOL,
     FLOAT,
@@ -20,9 +22,13 @@ from typethon.middle.types import (
     EnumT,
     ListT,
     Mode,
+    NamedT,
+    OpaqueT,
     OptT,
+    TupleT,
     Type,
-    VarTupleT,
+    UnionT,
+    components,
     show,
 )
 from typethon.syntax.astutil import placed
@@ -30,23 +36,30 @@ from typethon.syntax.new_nodes import part_of
 from typethon.syntax.walk import walk
 
 ASDICT_ADVICE = (
-    "pass a dataclass whose fields are `int`, `float`, `bool`, `str`, optionals, lists, dicts with `str` keys "
-    "and such dataclasses"
+    "pass a dataclass whose fields are numbers, texts, enums, dates, `Decimal`, `UUID`, `Path`, tuples, lists, "
+    'dicts and such dataclasses, or write the dict out, as `{"name": x.name, "tags": sorted(x.tags)}`'
 )
 
 
-def written_otherwise(t: Type) -> str:
-    return f"a value of type {show(t)} would be written differently from CPython's `asdict`"
+def not_held(t: Type) -> str:
+    return f"the dict it gives is an `Any`, which does not hold a value of type {show(t)}"
 
 
-def container_problem(t: Type, site: Site, seen: tuple[str, ...]) -> str | None:
-    if isinstance(t, VarTupleT):
-        return "a tuple stays a tuple in CPython's `asdict`"
-    if isinstance(t, DictT) and t.key != STR:
-        return "a dict key that is not a `str` would be written as text"
-    assert isinstance(t, OptT | ListT | DictT)
-    inner = t.inner if isinstance(t, OptT) else t.elem if isinstance(t, ListT) else t.value
-    return asdict_problem(inner, site, seen)
+def first_problem(parts: Iterable[Type], site: Site, seen: tuple[str, ...]) -> str | None:
+    found = (asdict_problem(part, site, seen) for part in parts)
+    return next((p for p in found if p is not None), None)
+
+
+def record_problem(t: NamedT, site: Site) -> str | None:
+    if site.is_function(f"{t.name}____str__"):
+        return f"`{t.name}` has a `__str__` of its own, which the dict does not keep"
+    if any(map(holds_object, t.elems)):
+        return f"`{t.name}` holds an object, which CPython's `asdict` makes a dict inside the named tuple"
+    return first_problem(t.elems, site, ())
+
+
+def holds_object(t: Type) -> bool:
+    return (isinstance(t, ClassT | DynT) and t != JSONV) or any(map(holds_object, components(t)))
 
 
 def class_problem(t: ClassT, site: Site, seen: tuple[str, ...]) -> str | None:
@@ -54,31 +67,30 @@ def class_problem(t: ClassT, site: Site, seen: tuple[str, ...]) -> str | None:
         return f"`{t.name}` is a pydantic model, and `asdict` raises TypeError for it; use `model_dump()`"
     fields = site.dataclass_fields(t.name)
     if fields is None:
-        return written_otherwise(t)
-    if t.name in seen:
-        return None
-    found = (asdict_problem(ft, site, (*seen, t.name)) for ft in fields.values())
-    return next((p for p in found if p is not None), None)
+        return not_held(t)
+    return None if t.name in seen else first_problem(fields.values(), site, (*seen, t.name))
 
 
 def asdict_problem(t: Type, site: Site, seen: tuple[str, ...] = ()) -> str | None:
-    if t in (INT, JSONV, FLOAT, BOOL, STR, NONE):
+    if t in (INT, JSONV, FLOAT, BOOL, STR, NONE) or isinstance(t, EnumT | OpaqueT):
         return None
-    if isinstance(t, OptT | ListT | DictT):
-        return container_problem(t, site, seen)
+    if isinstance(t, NamedT):
+        return record_problem(t, site)
     if isinstance(t, ClassT):
         return class_problem(t, site, seen)
-    return written_otherwise(t)
+    if isinstance(t, OptT | ListT | TupleT | UnionT) or (isinstance(t, DictT) and json_key(t.key)):
+        return first_problem(components(t), site, seen)
+    return not_held(t)
 
 
 def asdict(site: Site, e: ast.Call, expected: Type | None) -> Type:
-    given = e.args[0]
-    text = site.call_instead(e, f"{PREFIX}model_dumps", e.args, [])
-    t = site.types[given]
+    [t] = site.args(e, [(None, Mode.READ)], "`asdict`")
     problem = asdict_problem(t, site) if isinstance(t, ClassT) else "it takes a dataclass object"
     if problem is not None:
-        raise error_at(given, Code.INVALID_ARGUMENT_TYPE, f"`asdict` of {show(t)}: {problem}", help_only(ASDICT_ADVICE))
-    return text
+        message = f"`asdict` of {show(t)}: {problem}"
+        raise error_at(e.args[0], Code.INVALID_ARGUMENT_TYPE, message, help_only(ASDICT_ADVICE))
+    site.derive(e, "as_dict")
+    return JSONV
 
 
 def copyable(t: Type) -> bool:
@@ -189,6 +201,7 @@ LIBRARY = Library(
         f"{HIDDEN}is_dataclass": is_dataclass,
         f"{HIDDEN}asdict": asdict,
     },
+    derived={"as_dict": Derived(as_dict, runs=True)},
     rewritten={"dataclasses": FUNCTIONS},
     stages=(
         Stage(Phase.FLAGS, add_functions),

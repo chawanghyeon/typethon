@@ -204,9 +204,10 @@ The classes of `collections.abc` as bases.
 
 | module | stage | modeled on |
 |---|---|---|
-| `libraries/dataclasses/library.py` | the hidden calls of `replace`, `astuple`, `fields`, `is_dataclass` and `asdict`: `replace` as the constructor call with the old field read for each field not given, the others as calls of the functions `libraries/dataclasses/functions.py` wrote, and the check that the fields `asdict` writes are ones CPython's `asdict` and the JSON writer agree on | CPython `Lib/dataclasses.py` |
+| `libraries/dataclasses/library.py` | the hidden calls of `replace`, `astuple`, `fields`, `is_dataclass` and `asdict`: `replace` as the constructor call with the old field read for each field not given, the others as calls of the functions `libraries/dataclasses/functions.py` wrote, and the check that an `Any` holds each field `asdict` gives | CPython `Lib/dataclasses.py` |
 | `libraries/dataclasses/functions.py` | `replace`, `astuple`, `fields` and `is_dataclass` of `dataclasses`: each call becomes a hidden call the checker resolves by the class of its argument, with the functions `C__astuple` and `C__fields` written for each dataclass | CPython `Lib/dataclasses.py` |
-| `libraries/dataclasses/asdict.py` | `asdict(obj)` as the `JsonValue` that `pydantic_dumps` writes | CPython `Lib/dataclasses.py` `asdict` |
+| `libraries/dataclasses/values.py` | the C that makes the tree of `asdict(obj)`: a dataclass as an object, and an enum, a date, a `Decimal`, a `UUID`, a `Path` or a named tuple as a kept value, which holds its `repr`, its `str`, its JSON and its class | CPython `Lib/dataclasses.py` `_asdict_inner` |
+| `libraries/dataclasses/asdict.py` | each `asdict(obj)` as a hidden call | CPython `Lib/dataclasses.py` `asdict` |
 
 ### `libraries/csv/`
 
@@ -531,7 +532,9 @@ Pydantic models rewritten as classes (pydantic).
 | `libraries/json/stages.py` | the C that runs the `before` validators of a field or a model that take `Any`, each over the JSON tree the one before it returned, around the C that reads the last tree | pydantic-core `validators/function.rs` |
 | `libraries/json/names.py` | the name and the C signature of the functions that read, check and write each type as JSON, and the label pydantic gives a type in the location of an error | pydantic-core `Validator::get_name` |
 | `libraries/json/support.py` | what a program that crosses JSON gets beside its functions, from the `JsonUse` each call left: the C of its classes' readers and writers, the functions that run their validators, the text of a `ValidationError`, and one function per type read from or written as a text | pydantic-core `SchemaValidator`, `SchemaSerializer` |
-| `libraries/json/any_values.py` | the C of the conversions between a typed value and the tree of an `Any`, one function per type, and of a model read from or written as a text | |
+| `libraries/json/any_values.py` | the C of the conversions between a typed value and the tree of an `Any`, and of a model read from or written as a text | |
+| `libraries/json/trees.py` | the C that makes the tree of an `Any` from a typed value, one function per type | |
+| `libraries/json/typed_dicts.py` | the C that reads and writes a `TypedDict` as JSON, with its keys in the order they were set | CPython `Modules/_json.c` |
 | `libraries/json/crossing.py` | how a class crosses JSON, as data: its fields with their keys, limits, defaults and functions, which `libraries/pydantic/finish.py` fills for a model and `support.py` for a plain class; `Form`, the C that reads and writes a class of its own form such as a URL; and `JsonUse`, what a call asks to be read or written | pydantic-core `core_schema` |
 
 ### `libraries/locale/`
@@ -1200,6 +1203,7 @@ The typed program and the types and tables every later stage reads (`rustc_middl
 | `middle/version.py` | the version of the running CPython as one number | |
 | `middle/typed_keys.py` | the keys of a TypedDict and the names of the methods `expand/typed_dicts.py` writes for them | |
 | `middle/shared_copies.py` | the error for an operation that puts the same objects in two containers in CPython, and its edit, `copy.deepcopy` around each stored value the operation takes | |
+| `middle/json_keys.py` | which types are a key of a JSON object, and which types an `Any` is made from | CPython `Modules/_json.c` `encoder_encode_key_value` |
 | `middle/types.py` | type model and the exception hierarchy; `LitT` and `NewT` are `Prim`s that compare equal to their base, so every stage below the checker sees `str` or `int`, `NeverT`, the result of a function that never returns, compares equal to `None` in the same way, and `refined_slot` is where the checker keeps the values and the distinct type; an `OpaqueT` is a type a library declares, whose `OpaqueRules` give its operators, comparisons, conversions, attributes, format spec, JSON, the base types a value stands for and the class of Python it crosses as (`PythonTwin`) as data; a `ClassT` carries the `ClassRules` its library gave it and a `CoroT` the C future it is, and `Exceptions` joins the exceptions of the language and the libraries with those of the program | TypeScript literal types, mypy `NewType` |
 
 ### `syntax/`

@@ -9,7 +9,7 @@ from typethon.middle.natives import built
 from typethon.middle.version import PYTHON
 from typethon.syntax.astutil import anchor_of, placed, write_as
 from typethon.syntax.calls import method_call, sole_argument, starred, visit_arguments
-from typethon.syntax.expressions import bool_literal, is_held, is_none, string_literal
+from typethon.syntax.expressions import bool_literal, is_held, is_none, named, string_literal
 from typethon.syntax.import_forms import reads_module, unfold_imports
 from typethon.syntax.new_nodes import called, called_method, constants_at, loaded
 from typethon.syntax.statements import after_imports
@@ -26,7 +26,7 @@ CALLED = {
     "$json_lent_rows",
     "$json_lent_table",
     "$json_table",
-    *(f"JsonValue.{name}" for name in ("alias", "is_kind", "is_null", "kind", "own_copy")),
+    *(f"JsonValue.{name}" for name in ("alias", "is_kind", "is_null", "kind", "own_copy", "type_name")),
 }
 PRELUDE_IMPORTS = "from collections.abc import Iterator\nfrom typing import Self\nfrom typethon import inout, own\n"
 JSON_VALUE_SOURCE = """
@@ -102,6 +102,11 @@ class JsonValue:
             ttw__json_objects()
         return ttw__native_json_kind(self.tree)
 
+    def type_name(self) -> str:
+        if self.objects or ttw__native_json_opaque(self.tree):
+            ttw__json_objects()
+        return ttw__native_json_class(self.tree)
+
     def is_kind(self, kinds: str) -> bool:
         if self.objects or ttw__native_json_opaque(self.tree):
             ttw__json_objects()
@@ -128,7 +133,7 @@ class JsonValue:
         keyed = ttw__native_json_is(self.tree, "dict")
         for i in range(ttw__native_json_size(self.tree)):
             if keyed:
-                yield ttw__native_json_of(ttw__native_json_key(self.tree, i))
+                yield ttw__json_child(ttw__native_json_name(self.tree, i))
             else:
                 yield ttw__json_child(ttw__native_json_at(self.tree, i))
 
@@ -291,9 +296,9 @@ class JsonValue:
         raise TypeError(f"float() argument must be a string or a real number, not '{kind}'")
 
     def __format__(self, spec: str) -> str:
-        kind = self.kind()
         if spec == "":
             return str(self)
+        kind = self.kind()
         if kind == "str":
             return format(ttw__native_json_plain(self.tree), spec)
         if kind == "int":
@@ -488,6 +493,10 @@ def ttw__json_dumps(value: JsonValue, indent: int, escape: bool, sort: bool) -> 
     return ttw__native_json_dumps(value.tree, indent, escape, sort)
 
 
+def ttw__json_texts(value: JsonValue, texts: bool) -> JsonValue:
+    return JsonValue(ttw__native_json_texts(value.tree, texts), value.objects)
+
+
 def ttw__json_dumps_checked(
     value: JsonValue, indent: int, escape: bool, sort: bool, allow_nan: bool, shown: bool
 ) -> str:
@@ -662,7 +671,11 @@ def dumps_call(node: ast.Call, names_number: bool = PYTHON >= 312) -> ast.Call:
         raise error_at(node, Code.INVALID_ARGUMENTS, DUMPS_ADVICE)
     options = dumps_options(node)
     flags = [options.get(name) or placed(ast.Constant(held), node) for name, held in DUMPS_FLAGS.items()]
-    native = called(VALUE, [with_default(node.args[0], options.get("default"))], node)
+    default = options.get("default")
+    native = called(VALUE, [with_default(node.args[0], default)], node)
+    if default is not None:
+        texts = placed(ast.Constant(named(default, ("str",))), node)
+        native = called("$json_texts", [native, texts], node)
     given = [native, dumps_layout(options, node), *flags]
     allowed = options.get("allow_nan")
     if allowed is None or bool_literal(allowed):

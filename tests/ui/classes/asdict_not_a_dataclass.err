@@ -3,6 +3,6 @@ error[invalid-argument-type]: `asdict` of list[int]: it takes a dataclass object
   |
 5 |     print(asdict([1, 2]))
   |                  ^^^^^^
-  = help: pass a dataclass whose fields are `int`, `float`, `bool`, `str`, optionals, lists, dicts with `str` keys and such dataclasses
+  = help: pass a dataclass whose fields are numbers, texts, enums, dates, `Decimal`, `UUID`, `Path`, tuples, lists, dicts and such dataclasses, or write the dict out, as `{"name": x.name, "tags": sorted(x.tags)}`
 
 1 error

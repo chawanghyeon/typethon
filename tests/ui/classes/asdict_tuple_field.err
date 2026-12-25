@@ -1,8 +1,8 @@
-error[invalid-argument-type]: `asdict` of Point: a value of type tuple[int, int] would be written differently from CPython's `asdict`
-  --> asdict_tuple_field.py:10:18
+error[invalid-argument-type]: `asdict` of Map: `Pin` holds an object, which CPython's `asdict` makes a dict inside the named tuple
+  --> asdict_tuple_field.py:22:18
    |
-10 |     print(asdict(Point((1, 2))))
-   |                  ^^^^^^^^^^^^^
-   = help: pass a dataclass whose fields are `int`, `float`, `bool`, `str`, optionals, lists, dicts with `str` keys and such dataclasses
+22 |     print(asdict(Map(Pin("a", Point((1, 2))))))
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: pass a dataclass whose fields are numbers, texts, enums, dates, `Decimal`, `UUID`, `Path`, tuples, lists, dicts and such dataclasses, or write the dict out, as `{"name": x.name, "tags": sorted(x.tags)}`
 
 1 error

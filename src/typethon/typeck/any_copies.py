@@ -3,7 +3,19 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.middle.program import DerivedFn, Extern, Func
-from typethon.middle.types import JSON_VALUE, JSONV, NONE, DictT, Kind, ListT, Mode, Type, UnionT, immutable, present
+from typethon.middle.types import (
+    JSON_VALUE,
+    JSONV,
+    NONE,
+    DictT,
+    Kind,
+    ListT,
+    Mode,
+    Type,
+    immutable,
+    members_of,
+    present,
+)
 from typethon.syntax.astutil import order_of, source_text
 from typethon.syntax.calls import method_call
 from typethon.syntax.expressions import changes_part, is_place, leaves
@@ -12,6 +24,7 @@ from typethon.syntax.walk import own_nodes, walk
 from typethon.typeck.any_paths import Path, steps_of
 from typethon.typeck.assignments import binding
 from typethon.typeck.copying import copy_fix
+from typethon.typeck.lineage import typed_decl
 from typethon.typeck.renames import in_its_place
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import named_variable
@@ -35,9 +48,8 @@ def shown_parts(e: ast.expr) -> list[ast.expr]:
     return [e, *(part for held in inner for part in shown_parts(held))]
 
 
-def holds_table(t: Type) -> bool:
-    kept = present(t)
-    return any(isinstance(m, DictT | ListT) for m in (kept.members if isinstance(kept, UnionT) else (kept,)))
+def holds_table(cx: FnCtxt, t: Type) -> bool:
+    return any(isinstance(m, DictT | ListT) or typed_decl(cx, m) is not None for m in members_of(present(t) or t))
 
 
 def reaches(changed: Path, shared: Path) -> bool:
@@ -81,7 +93,7 @@ def takes_whole(cx: FnCtxt, e: ast.expr) -> bool:
         return False
     if present(target) == JSONV or cx.types[e] != JSONV:
         return cx.types[e] != JSONV and any(map(is_place, leaves(e)))
-    return holds_table(target) and all(owned_name(cx, leaf) for leaf in leaves(e))
+    return holds_table(cx, target) and all(owned_name(cx, leaf) for leaf in leaves(e))
 
 
 def owned_name(cx: FnCtxt, e: ast.expr) -> bool:
@@ -92,7 +104,7 @@ def owned_name(cx: FnCtxt, e: ast.expr) -> bool:
 def copied_table(cx: FnCtxt, e: ast.expr) -> bool:
     target = cx.value_reads.get(e)
     read = isinstance(cx.json_calls.get(e), Extern | DerivedFn) and e not in cx.taken_in
-    return read and target is not None and target != JSONV and holds_table(target)
+    return read and target is not None and target != JSONV and holds_table(cx, target)
 
 
 def reject_changed_copies(cx: FnCtxt, func: Func) -> None:

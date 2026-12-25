@@ -28,10 +28,10 @@ from typethon.libraries.fastapi.web_model import (
     RouteSpec,
     WebServer,
 )
-from typethon.libraries.json.any_values import writing
 from typethon.libraries.json.codec import dropped, read_into
 from typethon.libraries.json.crossing import JsonUse, crossing
 from typethon.libraries.json.names import writer
+from typethon.libraries.json.trees import writing
 from typethon.middle.library import CText, DerivedCall
 from typethon.middle.program import Program
 from typethon.middle.types import FLOAT, JSONV, NONE, STR, ClassT, DictT, Type, components, show

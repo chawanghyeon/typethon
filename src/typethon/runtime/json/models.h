@@ -125,6 +125,15 @@ static const char *tt_model_kind(const tt_json *n) {
     return n->tuple ? "tuple" : names[n->kind];
 }
 
+static void tt_model_put_kind(tt_text *out, const tt_json *n) {
+    if (!tt_json_typed(n)) {
+        tt_json_puts(out, tt_model_kind(n));
+        return;
+    }
+    tt_json name = tt_json_class(n);
+    tt_model_put(out, &name);
+}
+
 static bool tt_model_custom(const tt_json *error) {
     const tt_json *type = tt_json_get(error, "type", 4), *ctx = tt_json_get(error, "ctx", 3);
     return type->len >= 11 && memcmp(type->ptr, "value_error", 11) == 0 && !(ctx && tt_json_get(ctx, "error", 5));
@@ -158,7 +167,7 @@ static void tt_model_error(tt_text *out, const tt_json *error) {
     }
     tt_drop_str(&shown);
     tt_json_puts(out, ", input_type=");
-    tt_json_puts(out, tt_model_kind(input));
+    tt_model_put_kind(out, input);
     tt_json_puts(out, "]");
     if (tt_model_custom(error)) return;
     tt_json_puts(out, "\n    For further information visit https://errors.pydantic.dev/" TT_PYDANTIC "/v/");

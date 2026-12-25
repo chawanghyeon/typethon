@@ -163,6 +163,7 @@ class Model:
     raw_validators: dict[str, list[str]] = field(default_factory=dict)
     after_stages: dict[str, list[int]] = field(default_factory=dict)
     before_models: list[str] = field(default_factory=list)
+    typed: bool = False
 
     def accepted_keys(self, info: ModelField) -> list[str]:
         keys = list(info.choices) or [info.key]

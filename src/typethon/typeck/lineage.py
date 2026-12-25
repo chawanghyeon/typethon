@@ -5,15 +5,18 @@ from typethon.middle.program import Func, Param, ParamKind, completion, public
 from typethon.middle.special import ancestry, family, method_of
 from typethon.middle.typed_keys import TypedDecl
 from typethon.middle.types import (
+    STR,
     BoxFnT,
     ClassT,
     ClosureT,
+    DictT,
     DynT,
     FnT,
     ParamT,
     Prim,
     Type,
     components,
+    plain,
     present,
     runtime_lineage,
 )
@@ -29,7 +32,17 @@ def typed_decl(cx: FnCtxt, t: Type | None) -> TypedDecl | None:
 
 
 def record_names(cx: FnCtxt) -> set[str]:
-    return {name for name, c in cx.classes.items() if c.dataclass and not c.typed}
+    return {name for name, c in cx.classes.items() if c.dataclass and not (c.typed and other_keys(cx, ClassT(name)))}
+
+
+def other_keys(cx: FnCtxt, t: Type, seen: tuple[str, ...] = ()) -> bool:
+    if isinstance(t, ClassT):
+        cls = cx.classes[t.name]
+        inside = cls.typed and t.name not in seen
+        return inside and any(other_keys(cx, held, (*seen, t.name)) for held in cls.fields.values())
+    if isinstance(t, DictT) and plain(t.key) != STR:
+        return True
+    return any(other_keys(cx, part, seen) for part in components(t))
 
 
 def ancestor_classes(cx: FnCtxt, name: str) -> list[str]:

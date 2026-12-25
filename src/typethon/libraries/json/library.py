@@ -34,6 +34,7 @@ TREE_OF: dict[str, tuple[tuple[Type, ...], Type, str]] = {
     "opaque": ((JSON_TREE,), BOOL, "opaque"),
     "null": ((JSON_TREE,), BOOL, "null"),
     "kind": ((JSON_TREE,), STR, "kind"),
+    "class": ((JSON_TREE,), STR, "class"),
     "is": ((JSON_TREE, STR), BOOL, "is"),
     "same": ((JSON_TREE,), JSON_TREE, "same"),
     "alike": ((JSON_TREE, JSON_TREE), BOOL, "alike"),
@@ -43,6 +44,7 @@ TREE_OF: dict[str, tuple[tuple[Type, ...], Type, str]] = {
     "item": ((JSON_TREE, JSON_TREE), JSON_TREE, "item"),
     "at": ((JSON_TREE, INT), JSON_TREE, "at"),
     "key": ((JSON_TREE, INT), STR, "key"),
+    "name": ((JSON_TREE, INT), JSON_TREE, "name"),
     "value": ((JSON_TREE, INT), JSON_TREE, "value"),
     "find": ((JSON_TREE, STR), JSON_TREE, "find"),
     "get": ((JSON_TREE, STR, JSON_TREE), JSON_TREE, "get"),
@@ -57,6 +59,7 @@ TREE_OF: dict[str, tuple[tuple[Type, ...], Type, str]] = {
     "real": ((JSON_TREE,), FLOAT, "real"),
     "append": ((JSON_TREE, JSON_TREE), NONE, "append"),
     "dumps": ((JSON_TREE, INT, BOOL, BOOL), STR, "dumps"),
+    "texts": ((JSON_TREE, BOOL), JSON_TREE, "texts"),
     "finite": ((JSON_TREE, BOOL, BOOL), NONE, "finite"),
 }
 

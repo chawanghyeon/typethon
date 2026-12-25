@@ -7,7 +7,7 @@ from typethon.codegen.c_definitions import prototype
 from typethon.codegen.c_names import c_function, c_name, ctype, mangle
 from typethon.codegen.enums import int_table, value_table
 from typethon.codegen.intrinsics import c_string, constant, number_constant
-from typethon.codegen.values import drop, live_entry, variants, zero
+from typethon.codegen.values import live_entry, variants, zero
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at
 from typethon.libraries.json.crossing import (
@@ -21,13 +21,19 @@ from typethon.libraries.json.crossing import (
     flag_words,
 )
 from typethon.libraries.json.names import (
+    CLOSE,
+    COMMA,
+    OPEN,
     checker,
     codec,
     define,
+    dropped,
     expected_text,
     label,
+    put,
     read_head,
     reader,
+    released,
     text_def,
     text_reader,
     texts_reader,
@@ -35,6 +41,7 @@ from typethon.libraries.json.names import (
     writer,
 )
 from typethon.libraries.json.stages import Stages, staged
+from typethon.libraries.json.typed_dicts import typed_codec
 from typethon.libraries.re.matcher import UNICODE_TABLES, code_table, unicode_definition
 from typethon.libraries.re.regex_compile import compile_regex
 from typethon.middle.library import Header, Part
@@ -137,23 +144,7 @@ def moded(t: Type, var: str, encoding: str, call: str) -> str:
     return f"{{ int64_t was = {var}; {var} = {int(encoding == 'base64')}; {call} {var} = was; }}"
 
 
-def dropped(t: Type, ptr: str) -> str:
-    return "" if is_copy(t) else drop(t, ptr)
-
-
-def released(held: list[tuple[Type, str]]) -> str:
-    return " ".join(f"if (got[{i}]) {drop(t, ptr)}" for i, (t, ptr) in enumerate(held) if not is_copy(t))
-
-
-def put(text: str) -> str:
-    literal, n = c_string(text)
-    return f"tt_text_put(out, {literal}, {n});"
-
-
-OPEN, CLOSE, COMMA, COLON, QUOTE = put("{"), put("}"), put(","), put(":"), put('"')
-LIST_OPEN, LIST_CLOSE = put("["), put("]")
-
-
+COLON, QUOTE, LIST_OPEN, LIST_CLOSE = put(":"), put('"'), put("["), put("]")
 FILTERS_HELD = "const tt_dump_node *inc0 = tt_dump_inc, *exc0 = tt_dump_exc;"
 FILTERS_BACK = "tt_dump_inc = inc0; tt_dump_exc = exc0;"
 EACH_ITEM = '"__all__", 7'
@@ -687,6 +678,8 @@ class Codec:
     def defs_model(self, t: ClassT) -> list[str]:
         model = self.model(t)
         self.at = model.node
+        if model.typed:
+            return typed_codec(t, model)
         self.check_model(model)
         if model.root:
             return self.defs_root(t, model)
