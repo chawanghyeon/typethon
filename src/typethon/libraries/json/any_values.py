@@ -19,7 +19,6 @@ from typethon.middle.types import (
     OPEN_ANY,
     STR,
     TO_ANY,
-    TO_ANY_OBJECTS,
     DictT,
     ListT,
     OptT,
@@ -61,10 +60,9 @@ def make_def(t: Type, body: str) -> str:
 
 
 def written_whole(t: Type) -> str:
-    options = "tt_json_python_floats = tt_json_keep = true; tt_json_objects = false;"
-    noted = "*objects = *objects || tt_json_objects;"
+    options = "tt_json_python_floats = tt_json_keep = true;"
     return (
-        f"tt_text out = {{0}}; {writing(f'{options} {writer(t)}(&out, v); {noted}')} "
+        f"tt_text out = {{0}}; {writing(f'{options} {writer(t)}(&out, v);')} *objects = true; "
         f"tt_str text = tt_jv_made(&out); {TREE} made = {{0}}; if (!tt_unwinding) made = tt_tree_of(&text, 0); "
         "tt_drop_str(&text); return made;"
     )
@@ -121,9 +119,9 @@ def makers(t: Type) -> list[str]:
     return held_maker(t) or [make_def(t, written_whole(t))]
 
 
-def to_any(objects: bool, call: DerivedCall) -> CText:
+def to_any(call: DerivedCall) -> CText:
     t, target = call.types[0] if call.types else NONE, call.result
-    name = f"tt_any_of_{mangle(t)}{'_objects' if objects else ''}{'' if target == JSONV else '_opt'}"
+    name = f"tt_any_of_{mangle(t)}{'' if target == JSONV else '_opt'}"
     kept = "r" if target == JSONV else f"tt_some_{mangle(target)}(r)"
     param, value = ("", "") if t == NONE else passed(t, "v")
     made = (
@@ -134,7 +132,7 @@ def to_any(objects: bool, call: DerivedCall) -> CText:
     failed = f"if (tt_unwinding) {{ tt_drop_JsonTree(&made); return {zero(target)}; }}"
     result = f"{ctype(JSONV)} r = {{.f_tree = made, .f_objects = objects}}; return {kept};"
     head = f"static {ctype(target)} {name}({param + ', ' if param else ''}int line)"
-    text = f"{head} {{ (void)line; bool objects = {str(objects).lower()}; {made} {failed} {result} }}"
+    text = f"{head} {{ (void)line; bool objects = false; {made} {failed} {result} }}"
     written = tuple(whole(t)) if t != NONE else ()
     helpers = () if t == NONE else tuple(dict.fromkeys(makers(t)))
     call_text = f"{name}({', '.join([*call.args, str(call.line)])})"
@@ -242,7 +240,7 @@ def kept(call: DerivedCall) -> CText:
 
 def with_any_items(call: DerivedCall) -> CText:
     given, target = call.types[0], call.result
-    into = to_any(False, replace(call, args=["v"], result=JSONV))
+    into = to_any(replace(call, args=["v"], result=JSONV))
     back = read("to", from_any, replace(call, types=[JSONV], args=["&any"]))
     param = passed(given, "v")[0]
     name = f"tt_any_items_{mangle(given)}_{mangle(target)}"
@@ -269,8 +267,7 @@ def loads(call: DerivedCall) -> CText:
 
 
 CONVERSIONS = {
-    TO_ANY: partial(to_any, False),
-    TO_ANY_OBJECTS: partial(to_any, True),
+    TO_ANY: to_any,
     FROM_ANY: partial(read, "to", from_any),
     OPEN_ANY: partial(read, "open", opened),
     KEEP_ANY: kept,

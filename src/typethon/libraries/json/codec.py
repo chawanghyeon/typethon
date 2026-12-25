@@ -336,7 +336,7 @@ class Codec:
         write = "tt_json_put_tree(out, &v->f_tree, tt_json_python_floats);"
         if self.picks:
             write = f"if (tt_dump_inc || tt_dump_exc) tt_dump_raw(out, &v->f_tree); else {write}"
-        return [*codec(t, read, f"tt_json_objects = tt_json_objects || v->f_objects; {write}"), text_def(t)]
+        return [*codec(t, read, write), text_def(t)]
 
     def each_item(self, items: str) -> str:
         if not self.picks:

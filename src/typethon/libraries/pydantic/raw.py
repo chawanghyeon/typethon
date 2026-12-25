@@ -23,7 +23,6 @@ from typethon.middle.types import (
     JSONV,
     STR,
     TO_ANY,
-    TO_ANY_OBJECTS,
     ClassT,
     EnumT,
     Mode,
@@ -254,7 +253,8 @@ def one_value(site: Site, e: ast.Call) -> Type:
 
 
 def given_output(site: Site, e: ast.Call, expected: Type | None) -> Type:
-    site.derive(e, TO_ANY if json_native(one_value(site, e)) else TO_ANY_OBJECTS)
+    one_value(site, e)
+    site.derive(e, TO_ANY)
     return JSONV
 
 

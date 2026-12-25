@@ -18,7 +18,6 @@ static void tt_json_unfit(tt_text *out, int line) {
     tt_json_refused(line);
 }
 
-static bool tt_json_objects;
 static int64_t tt_dump_flags;
 
 typedef struct tt_dump_node tt_dump_node;
@@ -26,7 +25,7 @@ static const tt_dump_node *tt_dump_inc, *tt_dump_exc;
 
 typedef struct {
     int64_t flags, style;
-    bool python, objects, keep, bad;
+    bool python, keep, bad;
     int in_model;
     const tt_dump_node *inc, *exc;
 } tt_writing;
@@ -35,7 +34,6 @@ static void tt_writing_set(const tt_writing *w) {
     tt_dump_flags = w->flags;
     tt_json_style = w->style;
     tt_json_python_floats = w->python;
-    tt_json_objects = w->objects;
     tt_json_keep = w->keep;
     tt_json_bad_float = w->bad;
     tt_json_in_model = w->in_model;
@@ -44,7 +42,7 @@ static void tt_writing_set(const tt_writing *w) {
 }
 
 static tt_writing tt_writing_begin(void) {
-    tt_writing was = {tt_dump_flags, tt_json_style, tt_json_python_floats, tt_json_objects, tt_json_keep, tt_json_bad_float, tt_json_in_model, tt_dump_inc, tt_dump_exc};
+    tt_writing was = {tt_dump_flags, tt_json_style, tt_json_python_floats, tt_json_keep, tt_json_bad_float, tt_json_in_model, tt_dump_inc, tt_dump_exc};
     tt_writing_set(&(tt_writing){0});
     return was;
 }

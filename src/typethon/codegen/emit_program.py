@@ -2,7 +2,7 @@ from collections.abc import Mapping
 from functools import partial
 
 from typethon.codegen.c_definitions import prototype, used_definitions
-from typethon.codegen.c_names import c_function, ctype, mangle
+from typethon.codegen.c_names import c_function, ctype, mangle, shown_apart
 from typethon.codegen.callables import box_functions, box_typedefs, boxes, function_structs, thunks
 from typethon.codegen.class_numbers import number_functions
 from typethon.codegen.classes import class_functions
@@ -231,7 +231,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     helpers += [*map(union_functions, found.unions), FOLD_DEFS]
     enums = [EnumT(name) for name in prog.enums]
     visible = [STR, BYTES, EXCEPTION, *enums, *found.records, *lists, *values, *frozens]
-    helpers += [shown_functions(t) for t in visible if printable(t)]
+    helpers += [shown_functions(t) for t in visible if printable(t) and not shown_apart(t)]
     helpers += [shown_as(t, functions_of(prog, t)) for t in found.apart if printable(t)]
     helpers += [enum_functions(e, prog.class_names.get(e.name, e.name)) for e in prog.enums.values()]
     wrapped = class_equality(prog)

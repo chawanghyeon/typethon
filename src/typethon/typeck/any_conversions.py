@@ -13,7 +13,6 @@ from typethon.middle.types import (
     NONE,
     STR,
     TO_ANY,
-    TO_ANY_OBJECTS,
     ClassT,
     CoroT,
     DictT,
@@ -122,10 +121,9 @@ def loosens(t: Type, want: Type) -> bool:
 
 def json_written(cx: FnCtxt, e: ast.expr, t: Type, expected: Type, records: set[str]) -> Type | None:
     nothing = t == NONE and isinstance(e, ast.Constant) and expected == JSONV
-    objects = not (nothing or json_native(t))
-    if objects and not json_shaped(t, records):
+    if not (nothing or json_native(t) or json_shaped(t, records)):
         return None
-    return any_conversion(cx, e, TO_ANY_OBJECTS if objects else TO_ANY, expected)
+    return any_conversion(cx, e, TO_ANY, expected)
 
 
 def any_conversion(cx: FnCtxt, e: ast.expr, conversion: str, target: Type) -> Type:
