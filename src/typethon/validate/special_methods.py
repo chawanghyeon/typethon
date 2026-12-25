@@ -4,22 +4,22 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
     Applicability,
     CompileError,
-    Edit,
     Fix,
-    Span,
     deleted_lines,
     error_at,
     help_only,
-    span_of,
     written_after,
 )
-from typethon.syntax.expressions import is_not, named
+from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import int_literal, named
 from typethon.syntax.names import read_names
+from typethon.syntax.new_nodes import loaded, tuple_of
+from typethon.syntax.statements import replaced_in
+from typethon.syntax.walk import Transformer, copied
 
 EXITS = ("__exit__", "__aexit__")
 EXIT_NAMES = ("exc_type", "exc", "tb")
 TAKE_THREE = help_only("take `exc_type: object, exc: object, tb: object`")
-OF_EQUAL = "leave it out: `!=` is `==` turned around, as in CPython"
 OPERATOR = "give it a name, such as `shifted`, and call it where the operator stands"
 NAMED_FIELDS = "give each field a name in `__init__`, or keep a `dict` in a field and read it with a method"
 CHECKED_CHANGE = "write a method, or a `@property` with a setter, for the field it watches"
@@ -31,7 +31,6 @@ UNSEEN = "leave it out: no function of typethon calls it"
 INSPECTED = ("__dir__", "__sizeof__")
 SHIFTS = ("lshift", "rshift")
 ADVICE = {
-    "__ne__": OF_EQUAL,
     "__hash__": "leave it out, and use a tuple of the fields that tell two objects apart as the dict key or set item",
     "__missing__": "use `collections.defaultdict`, or test `key in d` before the read",
     "__index__": "write `__int__`, and call `int(x)` where a number is needed",
@@ -50,23 +49,10 @@ ADVICE = {
 }
 
 
-def negates_equal(method: ast.FunctionDef) -> bool:
-    first, params = method.body[0], method.args.args
-    value = first.value if isinstance(first, ast.Return) and len(method.body) == 1 else None
-    if value is None or not is_not(value) or len(params) != 2 or method.decorator_list:
-        return False
-    test = value.operand
-    if not isinstance(test, ast.Compare) or len(test.ops) != 1 or not isinstance(test.ops[0], ast.Eq):
-        return False
-    return named(test.left, (params[0].arg,)) and named(test.comparators[0], (params[1].arg,))
-
-
 def refused_method(method: ast.FunctionDef, alone: bool) -> CompileError:
     own = f"give it a name without underscores, such as `{method.name.strip('_')}`, and call it by that name"
     fix = help_only(ADVICE.get(method.name, own))
-    if method.name == "__ne__" and negates_equal(method) and not alone:
-        fix = Fix(OF_EQUAL, Applicability.SAFE, (deleted_lines(method),))
-    elif method.name in (*PICKLING, *INSPECTED) and not alone:
+    if method.name in (*PICKLING, *INSPECTED) and not alone:
         fix = Fix(ADVICE[method.name], Applicability.UNSAFE, (deleted_lines(method),))
     return error_at(method, Code.UNSUPPORTED_SYNTAX, f"special method `{method.name}` is not supported", fix)
 
@@ -77,23 +63,56 @@ def exit_names(method: ast.FunctionDef) -> list[str]:
     return given[len(method.args.args) - 1 :]
 
 
-def packed_exit(method: ast.FunctionDef, packed: ast.arg) -> Fix:
-    span, text = span_of(packed), ", ".join(f"{name}: object" for name in exit_names(method))
-    if any(packed.arg in read_names(s) for s in method.body):
-        return help_only(f"write `{text}` in place of `*{packed.arg}`, and test one with `is None`")
-    whole = Span(span.line, span.col - 1, span.end_line, span.end_col, span.file)
-    return Fix(f"write `{text}`", Applicability.SAFE, (Edit(whole, text),))
+class ExitArguments(Transformer):
+    def __init__(self, packed: str, names: list[str]) -> None:
+        self.packed = packed
+        self.names = names
+
+    def parts(self, at: ast.AST) -> list[ast.expr]:
+        return [loaded(name, at) for name in self.names]
+
+    def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
+        k = int_literal(node.slice) if named(node.value, (self.packed,)) else None
+        if k is not None and -len(self.names) <= k < len(self.names):
+            return self.parts(node)[k]
+        self.generic_visit(node)
+        return node
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        node.args = [
+            part
+            for a in node.args
+            for part in (self.parts(a) if isinstance(a, ast.Starred) and named(a.value, (self.packed,)) else [a])
+        ]
+        self.generic_visit(node)
+        return node
+
+    def visit_Name(self, node: ast.Name) -> ast.expr:
+        read = node.id == self.packed and isinstance(node.ctx, ast.Load)
+        return tuple_of(self.parts(node), node) if read else node
+
+
+def unpacked_exit(method: ast.FunctionDef, packed: ast.arg) -> None:
+    if packed.annotation is None:
+        text = f"*{packed.arg}: object"
+        fix = Fix(f"write `{text}`", Applicability.SAFE, (written_after(packed, ": object"),))
+        raise error_at(packed, Code.MISSING_ANNOTATION, f"parameter `*{packed.arg}` needs a type annotation", fix)
+    names = exit_names(method)
+    method.args.args += [placed(ast.arg(name, copied(packed.annotation)), packed) for name in names]
+    method.args.vararg = None
+    method.body = replaced_in(method.body, ExitArguments(packed.arg, names))
 
 
 def validate_exit(method: ast.FunctionDef) -> None:
     a = method.args
+    if a.vararg is not None and 0 < len(a.args) < 4 and not (a.kwarg or a.kwonlyargs or a.defaults):
+        unpacked_exit(method, a.vararg)
     if len(a.args) != 4 or a.vararg or a.kwarg or a.kwonlyargs or a.defaults:
-        fits = a.vararg is not None and 0 < len(a.args) < 4 and not (a.kwarg or a.kwonlyargs or a.defaults)
         raise error_at(
             method,
             Code.INVALID_ARGUMENTS,
             f"`{method.name}` takes `self` and the three arguments CPython passes: type, value and traceback",
-            packed_exit(method, a.vararg) if fits and a.vararg else TAKE_THREE,
+            TAKE_THREE,
         )
     untyped = [arg for arg in a.args[1:] if arg.annotation is None]
     if untyped:

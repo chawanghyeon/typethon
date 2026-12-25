@@ -53,7 +53,7 @@ LOOKED_UP = {
     "__ceil__",
     "__trunc__",
 }
-ORDERS = {"__lt__": "Py_LT", "__le__": "Py_LE", "__gt__": "Py_GT", "__ge__": "Py_GE"}
+ORDERS = {"__ne__": "Py_NE", "__lt__": "Py_LT", "__le__": "Py_LE", "__gt__": "Py_GT", "__ge__": "Py_GE"}
 UPDATING_SLOTS = {
     "__iadd__": "nb_inplace_add",
     "__isub__": "nb_inplace_subtract",
@@ -256,7 +256,9 @@ class Slots:
 
     def compared(self) -> None:
         equal = self.equal()
-        cases = [f"case Py_EQ: return {equal}; case Py_NE: return tt_py_unequal({equal});"] if equal else []
+        cases = [f"case Py_EQ: return {equal};"] if equal else []
+        if equal and "__ne__" not in self.funcs:
+            cases.append(f"case Py_NE: return tt_py_unequal({equal});")
         cases += [
             f"case {op}: return {self.asked(name, '&other', 1)};" for name, op in ORDERS.items() if name in self.funcs
         ]

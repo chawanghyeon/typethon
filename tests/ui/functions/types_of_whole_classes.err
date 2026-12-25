@@ -1,9 +1,9 @@
-error[invalid-arguments]: `__exit__` takes `self` and the three arguments CPython passes: type, value and traceback
-  --> types_of_whole_classes.py:26:5
+error[missing-annotation]: parameter `*args` needs a type annotation
+  --> types_of_whole_classes.py:26:25
    |
 26 |     def __exit__(self, *args):
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: write `exc_type: object, exc: object, tb: object` (safe fix)
+   |                         ^^^^
+   = help: write `*args: object` (safe fix)
 
 error[missing-annotation]: function `ParseError.__init__` needs a return annotation
   --> types_of_whole_classes.py:31:5

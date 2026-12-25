@@ -688,6 +688,8 @@ static tt_N_datetime tt_dt_at_utc(int64_t utc, int64_t mode, int64_t value, int 
 
 static tt_N_datetime tt_dt_datetime_now(int64_t mode, int64_t value, int line) { return tt_dt_at_utc(tt_dt_now_us(), mode, value, line); }
 
+static tt_N_datetime tt_dt_datetime_utcnow(int line) { return tt_dt_from_epoch_us(tt_dt_now_us(), 0, 0, line); }
+
 static tt_N_datetime tt_dt_datetime_today(int line) { return tt_dt_datetime_now(0, 0, line); }
 
 static tt_N_date tt_dt_date_today(int line) {
@@ -703,7 +705,7 @@ static bool tt_dt_stamp_ok(double whole, bool local, int line) {
     return false;
 }
 
-static tt_N_datetime tt_dt_datetime_fromtimestamp(double ts, int64_t mode, int64_t value, int line) {
+static bool tt_dt_stamp_us(double ts, bool local, int64_t *utc, int line) {
     double whole, us = rint(modf(ts, &whole) * 1e6);
     if (us >= 1e6) {
         whole += 1;
@@ -712,8 +714,19 @@ static tt_N_datetime tt_dt_datetime_fromtimestamp(double ts, int64_t mode, int64
         whole -= 1;
         us += 1e6;
     }
-    if (!tt_dt_stamp_ok(whole, mode == 0, line)) return tt_dt_nodatetime();
-    return tt_dt_at_utc((int64_t)whole * TT_DT_US_SEC + (int64_t)us, mode, value, line);
+    if (!tt_dt_stamp_ok(whole, local, line)) return false;
+    *utc = (int64_t)whole * TT_DT_US_SEC + (int64_t)us;
+    return true;
+}
+
+static tt_N_datetime tt_dt_datetime_fromtimestamp(double ts, int64_t mode, int64_t value, int line) {
+    int64_t utc;
+    return tt_dt_stamp_us(ts, mode == 0, &utc, line) ? tt_dt_at_utc(utc, mode, value, line) : tt_dt_nodatetime();
+}
+
+static tt_N_datetime tt_dt_datetime_utcfromtimestamp(double ts, int line) {
+    int64_t utc;
+    return tt_dt_stamp_us(ts, false, &utc, line) ? tt_dt_from_epoch_us(utc, 0, 0, line) : tt_dt_nodatetime();
 }
 
 static tt_N_date tt_dt_date_fromtimestamp(double ts, int line) {

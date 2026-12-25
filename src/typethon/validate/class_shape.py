@@ -22,7 +22,6 @@ from typethon.syntax.annotation_parts import generic_name, generic_params, named
 from typethon.syntax.astutil import is_coroutine, placed, source_text, tree_text
 from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import is_none, named, string_literal
-from typethon.syntax.flow import may_fall_off
 from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.names import stored_attributes
 from typethon.syntax.new_nodes import loaded
@@ -30,6 +29,7 @@ from typethon.syntax.scopes import own_parameters
 from typethon.syntax.statements import assigned_name
 from typethon.syntax.walk import walk
 from typethon.validate.dataclass_shape import class_options, field_info
+from typethon.validate.own_class import compare_own_class
 from typethon.validate.special_methods import EXITS, refused_method, validate_exit
 
 
@@ -733,44 +733,6 @@ def validate_method(node: ast.FunctionDef, alone: bool) -> None:
     if kind == "property" and len(args) > 1:
         raise error_at(args[1], Code.INVALID_CLASS_DEFINITION, f"property `{node.name}` takes only `self`")
     validate_function(node, first is not None, SPECIAL.get(node.name, WRITTEN).takes is None)
-
-
-def tests_class(e: ast.AST, param: str, cls: str) -> bool:
-    if not (isinstance(e, ast.Call) and named(e.func, ("isinstance",)) and len(e.args) == 2):
-        return False
-    return named(e.args[0], (param,)) and named(e.args[1], (cls,))
-
-
-def guarded_first(cls: str, param: str, body: list[ast.stmt]) -> bool:
-    first = body[0]
-    if not isinstance(first, ast.If) or first.orelse or not tests_class(first.test, param, cls):
-        return False
-    body[:] = [*first.body, *(body[1:] if may_fall_off(first.body) else [])]
-    return True
-
-
-def compare_own_class(cls: str, node: ast.FunctionDef) -> None:
-    params = node.args.args
-    if node.name != "__eq__" or len(params) != 2 or not named(params[1].annotation, ("object",)):
-        return
-    at = next((i for i, s in enumerate(node.body) if not isinstance(s, ast.Global)), 0)
-    first, param = node.body[at], params[1].arg
-    guards = isinstance(first, ast.If) and isinstance(first.test, ast.UnaryOp) and isinstance(first.test.op, ast.Not)
-    if guards and len(node.body) > at + 1 and tests_class(first.test.operand, param, cls) and not first.orelse:
-        node.body.pop(at)
-    elif isinstance(first, ast.Return) and isinstance(first.value, ast.BoolOp) and isinstance(first.value.op, ast.And):
-        if tests_class(first.value.values[0], param, cls):
-            rest = first.value.values[1:]
-            first.value = rest[0] if len(rest) == 1 else placed(ast.BoolOp(ast.And(), rest), first.value)
-            guards = True
-    if not guards and not guarded_first(cls, param, node.body):
-        raise error_at(
-            node,
-            Code.INVALID_CLASS_DEFINITION,
-            f"`__eq__` compares objects of `{cls}`, so it starts by testing the class of `{param}`",
-            help_only(f"start with `if not isinstance({param}, {cls}): return NotImplemented`"),
-        )
-    params[1].annotation = placed(ast.Constant(cls), node)
 
 
 def validate_special(node: ast.FunctionDef) -> None:

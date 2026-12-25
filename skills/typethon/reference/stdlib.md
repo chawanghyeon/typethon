@@ -69,7 +69,6 @@ if __name__ == "__main__":
 - A `bytearray` is changed as a `list[int]` is: a function that changes one takes `inout[bytearray]`. Libraries read one in
   place of `bytes`; give a function of your own `bytes(buf)`.
 - `hash(x)` takes a number, a text, `bytes` or a tuple of them. For the same number in every run, use `hashlib` or `zlib.crc32`.
-- `datetime` has no `utcnow`: write `datetime.now(UTC)` with `from datetime import UTC, datetime`.
 - `random` gives CPython's numbers after `random.seed(int)`. No `SystemRandom`: use `secrets`.
 
 ## JSON

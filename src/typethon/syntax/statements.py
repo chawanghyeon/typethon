@@ -153,3 +153,7 @@ def insert_at(tree: ast.Module) -> int:
 
 def insert_located(tree: ast.Module, start: int, made: Sequence[ast.stmt], at: ast.AST) -> None:
     tree.body[start:start] = [relocated(n, at) for n in made]
+
+
+def only_returned(body: list[ast.stmt]) -> ast.expr | None:
+    return body[0].value if len(body) == 1 and isinstance(body[0], ast.Return) else None

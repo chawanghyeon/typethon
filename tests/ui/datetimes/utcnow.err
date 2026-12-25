@@ -1,8 +1,0 @@
-error[unresolved-attribute]: `datetime.utcnow()` returns a datetime without a time zone, which CPython deprecates since 3.12
- --> utcnow.py:5:11
-  |
-5 |     print(datetime.utcnow().year)
-  |           ^^^^^^^^^^^^^^^
-  = help: write `datetime.now(timezone.utc)`
-
-1 error

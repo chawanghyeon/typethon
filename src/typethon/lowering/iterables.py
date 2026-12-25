@@ -304,13 +304,17 @@ class YieldedLoops(Transformer):
         generator, loads = bound_names(source, width(source), self.fresh, self.taken, by)
         return self.loop(generator, [yielding_item(whole(loads, source), source)])
 
-    def nested(self, source: ast.GeneratorExp) -> ast.stmt:
+    def apart(self, source: ast.GeneratorExp) -> ast.GeneratorExp:
         first = source.generators[0].iter
         for name in comprehension_targets(source):
-            apart = renamed(name, f"$v{self.fresh()}")
-            source.elt = apart.visit(source.elt)
-            source.generators = [apart.visit(generator) for generator in source.generators]
+            other = renamed(name, f"$v{self.fresh()}")
+            source.elt = other.visit(source.elt)
+            source.generators = [other.visit(generator) for generator in source.generators]
         source.generators[0].iter = first
+        return source
+
+    def nested(self, source: ast.GeneratorExp) -> ast.stmt:
+        self.apart(source)
         body: list[ast.stmt] = [yielding_item(source.elt, source)]
         for generator in reversed(source.generators):
             for test in reversed(generator.ifs):

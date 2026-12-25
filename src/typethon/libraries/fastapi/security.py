@@ -10,7 +10,14 @@ from typethon.middle.natives import built
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import starred
 from typethon.syntax.expressions import named
-from typethon.syntax.statements import after_imports, assigned_call, assigned_target, bare_constant, replaced_in
+from typethon.syntax.statements import (
+    after_imports,
+    assigned_call,
+    assigned_target,
+    bare_constant,
+    only_returned,
+    replaced_in,
+)
 from typethon.syntax.walk import Transformer, copied, walk
 
 ALIASES = {
@@ -409,10 +416,9 @@ def written_override(node: ast.ClassDef, unit: Unit) -> ast.expr | None:
 
 
 def override_value(node: ast.FunctionDef, unit: Unit) -> ast.expr:
-    steps = [n for n in node.body if not bare_constant(n)]
     names = [a.arg for a in node.args.args]
     plain = len(names) == 1 and not (node.decorator_list or node.args.kwonlyargs or node.args.vararg)
-    value = steps[0].value if len(steps) == 1 and isinstance(steps[0], ast.Return) else None
+    value = only_returned([n for n in node.body if not bare_constant(n)])
     if not plain or not isinstance(value, ast.Call) or unit.imports.web_name(value.func) not in EXCEPTIONS:
         raise refused_subclass(node, f"returns, from `{OVERRIDDEN}(self)`, one `HTTPException(...)` it writes out")
     if any(isinstance(n, ast.Name) and n.id == names[0] for n in walk(value)):

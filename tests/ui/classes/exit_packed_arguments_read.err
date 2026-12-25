@@ -1,8 +1,0 @@
-error[invalid-arguments]: `__exit__` takes `self` and the three arguments CPython passes: type, value and traceback
- --> exit_packed_arguments_read.py:9:5
-  |
-9 |     def __exit__(self, *args: object) -> None:
-  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = help: write `exc_type: object, exc: object, tb: object` in place of `*args`, and test one with `is None`
-
-1 error

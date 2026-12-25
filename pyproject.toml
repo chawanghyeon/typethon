@@ -684,6 +684,7 @@ layers = [
     "lowered",
     "iterator_classes",
     "iter_calls",
+    "generator_loops",
     "map_calls",
     "iterables",
     "async_loops",
@@ -1446,6 +1447,7 @@ layers = [
     "spellings",
     "class_shape",
     "dataclass_shape",
+    "own_class",
     "special_methods",
     "nested_classes",
 ]

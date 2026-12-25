@@ -49,8 +49,8 @@ def signature(func: Func, indent: str) -> str:
 
 def special_signature(func: Func) -> str:
     owner, _, name = func.name.rpartition(".")
-    if name == "__eq__":
-        return "    def __eq__(self, other: object) -> bool: ..."
+    if name in ("__eq__", "__ne__"):
+        return f"    def {name}(self, other: object) -> bool: ..."
     if name == "__exit__":
         return f"    def __exit__({EXIT}) -> None: ..."
     if RETURNS_SELF in vars(func.node):

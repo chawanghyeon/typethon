@@ -410,7 +410,9 @@ if __name__ == "__main__":
   a library reads one where it takes `bytes`; a function of the program that takes `bytes` is given `bytes(buf)`.
 - `x += v` calls `__iadd__` of the class of `x`, written `def __iadd__(self: inout[Self], v: int) -> Self:` with
   `return self` at every end. A class without it uses `__add__` and gives `x` the new object. So do the other operators.
-- Refused: `__hash__`, `__ne__`, which is `not` of `__eq__`, and `functools.cached_property`. The error
+- `__eq__(self, other: object)` tests the class of `other` once or more, in any form: `if isinstance(other, C):` with or without an
+  `else`, or `return isinstance(other, C) and ...`. Without `__ne__`, `!=` is `not` of `==`.
+- Refused: `__hash__` and `functools.cached_property`. The error
   says what to write instead.
 
 ### Generators and `with`
@@ -447,12 +449,12 @@ if __name__ == "__main__":
 - `min` and `max` take `default=None`, which makes the result a `T | None`. Beside `key=` the default is a constant or a name.
 - A file is also used where it is opened, as `open(path).read()`; it is closed at the end of the statement.
 - `list`, `tuple`, `set`, `sum`, `min`, `max`, `any`, `all`, `sorted`, `join` and `extend` read a generator call where it
-  is written, as they read a generator expression.
+  is written, as they read a generator expression, which a `for` loop reads too.
 - `with` takes a call: of a class with `__enter__` and `__exit__`, of a function that returns one, of a
   `@contextmanager` function or of `open`. It also takes a variable or a parameter that holds an object with those two
   methods, an open file or a `sqlite3` connection. `async with` takes a variable or a field, such as a lock, as well as a
   call, with or without `as`.
-- `__exit__` writes its three parameters, as `exc_type: object, exc: object, tb: object`, not `*args`.
+- `__exit__` has the three parameters `exc_type: object, exc: object, tb: object`, or `*args: object` for all of them.
 - `__exit__` cannot swallow the exception. A `@contextmanager` function can, with `except` around its `yield`.
 - An open file, `sys.stdout`, `io.StringIO` and `io.BytesIO` are objects like any other: `TextIO` or `BinaryIO` of
   `typing` is the type of each. Reading or writing changes the file, so a function that is given one writes
@@ -595,7 +597,9 @@ A value of `T | None` is tested before it is used as a `T` (`optional-value`).
   is refused (`implicit-truthiness`).
 - `a or b` and `a and b` give an operand as in Python, so `d["k"] or ""` of a `str | None` is a `str`, and
   `ok and "yes" or "no"` is a `str`. The operands that may come out have one type.
-- `x is True` and `x is False` test a `bool` or an `Any`. `type(x) is int` tells the member of a union.
+- `x is True` and `x is False` test a `bool`, a `bool | None`, a union with `bool` or an `Any`. `type(x) is int` and
+  `type(x) in (int, str)` tell the member of a union. `n in range(a, b)` tests an `int`, and `any(xs)` and `all(xs)` take
+  whatever a condition takes.
 - A parameter or a field whose default is `None` has the type `T | None`, which the fix writes for `x: T = None`.
 - A function that always raises or exits is annotated `-> NoReturn`, and a call of it narrows as `raise` does.
 - In a `match`, every value reaches a case. A missing enum member, subclass, union member or `None` is
@@ -761,7 +765,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `copy` | `deepcopy`, and `copy` of a list, dict, set or object whose items and fields never change; the rest shares them, so write `copy.deepcopy(x)`. A file, connection, task, lock or queue has no copy: pass the object itself |
 | `csv` | a reader is made over a list of lines, a file or an `io.StringIO`, and a writer over one that a variable or a field holds. A writer is not passed on or kept: give the other function the file, as `out: inout[TextIO]`, and write `w = csv.writer(out)` there. A row is a list, a tuple, a named tuple, an `Any` or a view of a dict, and a `None` in it is written empty; a `DictWriter` also takes a `TypedDict`. Options are keywords. No `dialect` or `QUOTE_NONNUMERIC` |
 | `dataclasses` | no `InitVar`: write a field |
-| `datetime`, `zoneinfo` | write `datetime.now(UTC)` for `utcnow()`. A file that imports both the module and the class gives one of them another name, as `import datetime as dt`. Zones come from the system, not from `tzdata`. A `timezone` or a `ZoneInfo` stands for a `tzinfo`; a `datetime` does not stand for a `date`: write `x.date()`. An extension module takes and returns Python's own classes. `strftime` takes `%-d`, `%-m`, `%-H`, `%-I`, `%-M`, `%-S`, `%-j` and `%-y`; `strptime` does not |
+| `datetime`, `zoneinfo` | `utcnow()` and `utcfromtimestamp()` give a value without a zone, and never print the warning CPython 3.12 added. A file that imports both the module and the class gives one of them another name, as `import datetime as dt`. Zones come from the system, not from `tzdata`. A `timezone` or a `ZoneInfo` stands for a `tzinfo`; a `datetime` does not stand for a `date`: write `x.date()`. An extension module takes and returns Python's own classes. `strftime` takes `%-d`, `%-m`, `%-H`, `%-I`, `%-M`, `%-S`, `%-j` and `%-y`; `strptime` does not |
 | `decimal`, `uuid` | `getcontext()`, `setcontext`, `localcontext` and `Context` have `prec` and `rounding` only: no traps, flags or `Emax`. An `await` inside `with localcontext()` is refused. An extension module takes and returns Python's own `Decimal` and `UUID`, and has a context of its own |
 | `difflib` | the sequences are a `str` or a list, and `s.a` and `s.b` are not kept as fields. A generator given to `restore` or `ndiff` is put in a list first: `restore(list(delta), 1)`. `unified_diff` and `context_diff` take lists of lines. No `HtmlDiff` or `diff_bytes` |
 | `email` | writes messages: `EmailMessage`, the classes of `email.mime`, `email.header.Header`, `email.encoders` and the functions of `email.utils`. No reader: no `email.parser`, `message_from_string` or `decode_header`, and no `policy=`, `localtime`, `walk` or `iter_attachments`. Every message is one type, so a function that takes any of them takes `email.message.Message`; a program does not extend it. A part is read as `msg.get_payload(0)`, bytes as `get_payload(decode=True)`, and `get_content` gives the text of a text part. `set_content` and `add_attachment` take a `str` or `bytes`, not a message. A header is a `str` or a `Header`: write `format_datetime(d)` for a date and `formataddr((name, address))` for an address. A list of addresses with a group or a comment raises `NotImplementedError`. A boundary that is not given is written but not added to `msg["Content-Type"]`. The charsets are UTF-8, ASCII, Latin-1 and cp1252 |

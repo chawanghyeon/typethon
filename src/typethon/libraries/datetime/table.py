@@ -87,6 +87,8 @@ STATICS = signatures(
         "datetime.today": ("", DATETIME),
         "datetime.fromisoformat": ("date_string:str", DATETIME),
         "datetime.fromtimestamp": ("timestamp:number tz:tz=None", DATETIME),
+        "datetime.utcnow": ("", DATETIME),
+        "datetime.utcfromtimestamp": ("timestamp:number", DATETIME),
         "datetime.fromordinal": ("n:int", DATETIME),
         "datetime.strptime": ("date_string:str format:str", DATETIME),
         "datetime.combine": ("date:date time:time tzinfo:keeptz", DATETIME),
@@ -94,17 +96,6 @@ STATICS = signatures(
         **{f"{name}.{attr}": ("", OWN[name]) for name, attr in CONSTANTS},
     }
 )
-
-REJECTED = {
-    "datetime.utcnow": (
-        "`datetime.utcnow()` returns a datetime without a time zone, which CPython deprecates since 3.12"
-    ),
-    "datetime.utcfromtimestamp": "`datetime.utcfromtimestamp()` returns a datetime without a time zone",
-}
-ADVICE = {
-    "datetime.utcnow": "write `datetime.now(timezone.utc)`",
-    "datetime.utcfromtimestamp": "write `datetime.fromtimestamp(ts, timezone.utc)`",
-}
 
 METHODS = signatures(
     {

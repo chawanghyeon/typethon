@@ -14,6 +14,7 @@ from typethon.lowering.dataclass_init import add_initializer, add_orderings, pre
 from typethon.lowering.declared import declare_before_assignment
 from typethon.lowering.except_groups import lower_groups
 from typethon.lowering.file_lowering import lower_files
+from typethon.lowering.generator_loops import GeneratorLoops
 from typethon.lowering.inherit import declared_fields, duplicate, inherit_classes
 from typethon.lowering.iter_calls import IterRewriter
 from typethon.lowering.iterables import IterableRewriter, StopValues, YieldedLoops, YieldFromRewriter
@@ -127,6 +128,7 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
         rewrite(func, local_names(func))
     PowCalls().visit(func)
     YieldedLoops(fresh, lowered.taken).visit(func)
+    GeneratorLoops(fresh, lowered.taken).visit(func)
     declare_before_assignment(func)
     if "iter" not in scope.defined | local_names(func):
         IterRewriter(fresh, lowered.taken, scope.yielding, scope.reads).visit(func)

@@ -12,6 +12,7 @@ from typethon.syntax.new_nodes import loaded
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import Transformer, copied
 from typethon.validate.class_shape import named_base
+from typethon.validate.own_class import says_not_equal
 
 KEYWORDS = {
     "int": ("", "base"),
@@ -77,7 +78,8 @@ class OneSpelling(Transformer):
         self.receiver: str | None = None
 
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
-        node.body = [part for item in node.body for part in one_by_name(item)]
+        kept = [item for item in node.body if not says_not_equal(node, item)] or node.body
+        node.body = [part for item in kept for part in one_by_name(item)]
         around, self.owner = self.owner, node
         self.generic_visit(node)
         self.owner = around

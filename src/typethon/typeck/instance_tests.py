@@ -39,7 +39,7 @@ from typethon.middle.types import (
 from typethon.syntax.annotation_parts import annotation_members
 from typethon.syntax.arguments import second_of_two
 from typethon.syntax.astutil import placed, source_text
-from typethon.syntax.expressions import is_place, named
+from typethon.syntax.expressions import display_items, is_place, named
 from typethon.syntax.new_nodes import conjunction, is_present, joined_text, loaded, tuple_of
 from typethon.typeck.any_paths import null_as_any
 from typethon.typeck.any_values import any_test, is_kind, kind_test
@@ -273,32 +273,48 @@ def class_test(cx: FnCtxt, e: ast.Call, value: ast.expr, t: Type, cls: str) -> T
     return BOOL
 
 
+def types_named(e: ast.Compare) -> list[ast.Name]:
+    right = e.comparators[0]
+    many = isinstance(e.ops[0], ast.In | ast.NotIn) and isinstance(right, ast.Tuple | ast.List | ast.Set)
+    parts = display_items(right) if many else [right] if isinstance(e.ops[0], ast.Is | ast.IsNot) else []
+    names = [part for part in parts if isinstance(part, ast.Name) and part.id in KIND_TYPES]
+    return names if len(names) == len(parts) else []
+
+
 def type_test(cx: FnCtxt, e: ast.Compare) -> Type | None:
-    call, right = e.left, e.comparators[0]
-    if not is_type_call(cx, call) or not isinstance(right, ast.Name) or right.id not in KIND_TYPES:
+    call, tested = e.left, types_named(e)
+    if not is_type_call(cx, call) or not tested or not isinstance(call, ast.Call):
         return None
-    assert isinstance(call, ast.Call)
     if len(call.args) != 1 or call.keywords:
         return None
-    value, negate = call.args[0], isinstance(e.ops[0], ast.IsNot)
+    value, negate = call.args[0], isinstance(e.ops[0], ast.IsNot | ast.NotIn)
+    names = [name.id for name in tested]
     t = cx.enter.expr(cx, value, None, Mode.READ)
     if t == JSONV:
-        return kind_test(cx, e, value, [right.id], Rewrite(is_kind(cx, e, value, right.id), negate=negate))
+        return kind_test(cx, e, value, names, Rewrite(is_kind(cx, e, value, "|".join(names)), negate=negate))
     held = [m for m in members_of(present(t) or t) if m != NONE]
-    if any(runtime_class(m) != right.id and right.id in runtime_lineage(m) for m in held):
+    if any(runtime_class(m) not in names and set(names) & set(runtime_lineage(m)) for m in held):
         return None
     if len(held) > 1 or isinstance(t, OptT):
-        test = placed(ast.Call(loaded("isinstance", e), [cx.bindings.copied(value), right], []), e)
-        cx.enter.expr(cx, test, BOOL, Mode.READ)
-        when_true, when_false = narrowing(cx, test)
-        cx.instance_tests[e] = (when_false, when_true) if negate else (when_true, when_false)
-        asked = cx.rewrites.get(test, Rewrite(test))
-        return rewrite_as(cx, e, replace(asked, negate=asked.negate != negate))
-    answer = runtime_class(t) == right.id
-    fix = without_test(cx, e, answer != negate, certain(t, right.id)) if same_in_cpython(cx, t, right.id) else NO_TEST
-    problem = one_answer(t)
-    recover(cx, error_at(value, Code.INVALID_ARGUMENT_TYPE, problem, fix))
+        return member_type_test(cx, e, value, [n for n in tested if n.id in map(runtime_class, held)], negate)
+    answer = runtime_class(t) in names
+    same = all(same_in_cpython(cx, t, name) for name in names)
+    fix = without_test(cx, e, answer != negate, all(certain(t, name) for name in names)) if same else NO_TEST
+    recover(cx, error_at(value, Code.INVALID_ARGUMENT_TYPE, one_answer(t), fix))
     return BOOL
+
+
+def member_type_test(cx: FnCtxt, e: ast.Compare, value: ast.expr, held: list[ast.Name], negate: bool) -> Type:
+    classes = tuple_of([*held], e) if len(held) != 1 else held[0]
+    if not held:
+        problem = f"this {show(cx.types[value])} value has none of these types, so the test has one answer"
+        raise error_at(value, Code.INVALID_ARGUMENT_TYPE, problem, NO_TEST)
+    test = placed(ast.Call(loaded("isinstance", e), [cx.bindings.copied(value), classes], []), e)
+    cx.enter.expr(cx, test, BOOL, Mode.READ)
+    when_true, when_false = narrowing(cx, test)
+    cx.instance_tests[e] = (when_false, when_true) if negate else (when_true, when_false)
+    asked = cx.rewrites.get(test, Rewrite(test))
+    return rewrite_as(cx, e, replace(asked, negate=asked.negate != negate))
 
 
 def callable_call(cx: FnCtxt, e: ast.Call) -> Type:

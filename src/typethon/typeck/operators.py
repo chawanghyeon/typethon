@@ -2,6 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
+from typethon.lowering.builtin_lowering import IN_RANGE
 from typethon.middle.program import SET_OPERATORS, Intrinsic, Rewrite, Taken, Taking
 from typethon.middle.shared_copies import copied_items
 from typethon.middle.special import BINARY, REFLECTED, UNARY
@@ -26,6 +27,7 @@ from typethon.middle.types import (
     SetT,
     TupleT,
     Type,
+    UnionT,
     VarTupleT,
     combined_by,
     hashable,
@@ -34,19 +36,20 @@ from typethon.middle.types import (
     parted,
     parts_of,
     plain,
+    present,
     shared_items,
     show,
     wrapped_by,
 )
 from typethon.syntax.astutil import placed, source_text, stands_for, write_as
-from typethon.syntax.calls import empty_set
+from typethon.syntax.calls import calls_builtin, empty_set, starred
 from typethon.syntax.expressions import all_leaves, bool_literal, impure, is_none
-from typethon.syntax.new_nodes import called
+from typethon.syntax.new_nodes import called, constants_at, loaded
 from typethon.typeck.annotations import signed_literal
 from typethon.typeck.any_lending import holds_any, read_as_lent
 from typethon.typeck.any_paths import null_as_any
 from typethon.typeck.arguments import read_again, rewritten_call
-from typethon.typeck.conditions import unnarrowed
+from typethon.typeck.conditions import narrowing, unnarrowed
 from typethon.typeck.constant_tests import without_test
 from typethon.typeck.distinct import distinct_comparison, distinct_operator, read_as_base
 from typethon.typeck.exception_values import reject_exception_compare
@@ -376,7 +379,9 @@ def merged_dicts(cx: FnCtxt, t: DictT, node: ast.AST) -> Type:
 def compare(cx: FnCtxt, e: ast.Compare) -> Type:
     if len(e.ops) != 1:
         return chained_compare(cx, e)
-    op = e.ops[0]
+    op, typed = e.ops[0], type_test(cx, e)
+    if typed is not None:
+        return typed
     if isinstance(op, ast.Is | ast.IsNot):
         return none_test(cx, e)
     if compared_whole(cx, e) and base_type(cx, e.left) == OptT(JSONV):
@@ -400,6 +405,9 @@ def compared_whole(cx: FnCtxt, e: ast.Compare) -> bool:
 
 
 def membership(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
+    counted = range_test(cx, e, negate)
+    if counted is not None:
+        return counted
     view = dict_view(cx, e.comparators[0])
     if view is not None and view[1].attr == "values" and not impure(e.left):
         held = cx.enter.expr(cx, view[1].value, None, Mode.READ)
@@ -407,6 +415,25 @@ def membership(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
     if view is not None:
         e.comparators[0] = view[1].value if view[1].attr == "keys" else listed_argument(cx, view[0], "in")
     return each_compared(cx, e, negate) if item_by_item(cx, e) else found_among(cx, e, negate)
+
+
+def range_test(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type | None:
+    given = e.comparators[0]
+    if not calls_builtin(given, "range") or not 1 <= len(given.args) <= 3 or starred(given.args) or given.keywords:
+        return None
+    if isinstance(base_type(cx, e.left), OptT):
+        return tested_first(cx, e, negate)
+    bounds = [*constants_at((0,), given), *given.args] if len(given.args) == 1 else [*given.args]
+    steps = constants_at((1,), given) if len(bounds) == 2 else []
+    call = called(IN_RANGE, [e.left, *bounds, *steps], e)
+    write_as(call, e)
+    for part in (e.left, *given.args):
+        t = held_value(cx, part, cx.enter.expr(cx, part, INT, Mode.READ), INT)
+        if t != INT:
+            message = f"`in range(...)` compares int values, got {show(t)}"
+            raise error_at(part, Code.UNSUPPORTED_OPERATOR, message, typed_first(cx, part, INT))
+    cx.enter.expr(cx, call, BOOL, Mode.READ)
+    return found_by(cx, e, call, negate)
 
 
 def found_among(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
@@ -541,6 +568,8 @@ def chained_compare(cx: FnCtxt, e: ast.Compare) -> Type:
 
 
 def order_method(cx: FnCtxt, op: ast.cmpop, t: Type) -> tuple[str | None, bool]:
+    if isinstance(op, ast.NotEq) and method_named(cx, t, "__ne__") is not None:
+        return "__ne__", False
     choices = ((COMPARING.get(type(op)), False), (MIRRORED.get(type(op)), True))
     return next((c for c in choices if c[0] is not None and method_named(cx, t, c[0])), (None, False))
 
@@ -582,7 +611,7 @@ def order_call(cx: FnCtxt, e: ast.Compare, op: ast.cmpop, t: Type, chosen: tuple
     call, _ = operator_call(cx, e, name, [first, second], t)
     if swapped:
         cx.reflected.add(call)
-    cx.rewrites[e] = Rewrite(call, negate=isinstance(op, ast.NotEq))
+    cx.rewrites[e] = Rewrite(call, negate=isinstance(op, ast.NotEq) and name == "__eq__")
     return BOOL
 
 
@@ -667,12 +696,27 @@ def flag_test(cx: FnCtxt, e: ast.Compare, wanted: bool | None) -> Type | None:
     return BOOL
 
 
+def flag_among(cx: FnCtxt, e: ast.Compare, wanted: bool | None) -> Type | None:
+    t = None if wanted is None else base_type(cx, e.left)
+    held = present(t)
+    negate = isinstance(e.ops[0], ast.IsNot)
+    if isinstance(t, OptT) and held == BOOL:
+        tested_first(cx, e, negate)
+    elif isinstance(held, UnionT) and BOOL in held.members:
+        first, again = reads_of(cx, e.left, 2)
+        kind = called("isinstance", [first, loaded("bool", e.left)], e)
+        same = placed(ast.Compare(again, e.ops, e.comparators), e)
+        kind = placed(ast.UnaryOp(ast.Not(), kind), e) if negate else kind
+        tested_as(cx, e, placed(ast.BoolOp(ast.Or() if negate else ast.And(), [kind, same]), e))
+    else:
+        return None
+    cx.instance_tests[e] = narrowing(cx, cx.rewrites[e].call)
+    return BOOL
+
+
 def none_test(cx: FnCtxt, e: ast.Compare) -> Type:
     right = e.comparators[0]
-    typed = type_test(cx, e)
-    if typed is not None:
-        return typed
-    flag = flag_test(cx, e, bool_literal(right))
+    flag = flag_test(cx, e, bool_literal(right)) or flag_among(cx, e, bool_literal(right))
     if flag is not None:
         return flag
     if not is_none(right):

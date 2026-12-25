@@ -6,7 +6,7 @@ class Timer:
         print("start", self.name)
         return self
 
-    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
+    def __exit__(self, *args: object) -> None:
         print("stop", self.name)
 
 
@@ -18,7 +18,7 @@ class Scope:
         print("in", self.depth)
         return self
 
-    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
+    def __exit__(self, exc_type: object, *rest: object) -> None:
         print("failed" if exc_type is not None else "left")
 
 

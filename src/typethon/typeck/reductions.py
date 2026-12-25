@@ -31,7 +31,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import placed, source_text, stands_for
 from typethon.syntax.calls import method_call
-from typethon.syntax.new_nodes import loaded
+from typethon.syntax.new_nodes import called, loaded
 from typethon.syntax.rebinding import end
 from typethon.typeck.iteration import iterated, listed_over, loopable, looped_argument
 from typethon.typeck.lineage import orders_by_user
@@ -77,10 +77,19 @@ def reduce_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
         return reduce_call(cx, e, name)
     if name == "sum":
         return sum_start(cx, e, item)
+    if name in ("any", "all") and item != BOOL:
+        return truths_reduced(cx, e, name, given, mode)
     reduced_item(e, name, item)
     if listed:
         cx.calls[e] = REDUCED[name]
     return BOOL if name in ("any", "all") else item
+
+
+def truths_reduced(cx: FnCtxt, e: ast.Call, name: str, given: Type, mode: Gather) -> Type:
+    source = e.args[0]
+    made = source if isinstance(source, ast.GeneratorExp) else looped_argument(cx, e, given, mode)
+    made.elt = called("bool", [made.elt], made.elt)
+    return reduce_call(cx, e, name)
 
 
 def extreme(cx: FnCtxt, e: ast.Call, name: str) -> Type:

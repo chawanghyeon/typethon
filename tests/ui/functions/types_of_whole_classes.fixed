@@ -26,7 +26,7 @@ class Span:
     def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
+    def __exit__(self, *args: object) -> None:
         print("left")
 
 

@@ -56,6 +56,7 @@ SPECIAL: dict[str, Special] = {
     "__len__": Special(0, INT),
     "__bool__": Special(0, BOOL),
     "__eq__": Special(1, BOOL, same_class=True),
+    "__ne__": Special(1, BOOL, same_class=True),
     "__lt__": Special(1, BOOL, same_class=True),
     "__le__": Special(1, BOOL, same_class=True),
     "__gt__": Special(1, BOOL, same_class=True),
@@ -146,11 +147,10 @@ BINARY: dict[type[ast.operator], str] = {
 }
 UNARY: dict[type[ast.unaryop], str] = {ast.USub: "__neg__", ast.UAdd: "__pos__", ast.Invert: "__invert__"}
 REFLECTED = {op: name.replace("__", "__r", 1) for op, name in BINARY.items()}
-EQUAL = ("__eq__",)
 CONTAINED = ("__contains__",)
 COMPARING: dict[type[ast.cmpop], tuple[str, ...]] = {
-    ast.Eq: EQUAL,
-    ast.NotEq: EQUAL,
+    ast.Eq: ("__eq__",),
+    ast.NotEq: ("__ne__", "__eq__"),
     ast.Lt: ("__lt__", "__gt__"),
     ast.Gt: ("__lt__", "__gt__"),
     ast.LtE: ("__le__", "__ge__"),

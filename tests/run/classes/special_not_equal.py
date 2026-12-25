@@ -1,10 +1,12 @@
-class Version:
+class Version:  # noqa: PLW1641
     def __init__(self, parts: tuple[int, ...]) -> None:
         self.parts: tuple[int, ...] = parts
 
-    def __eq__(self, other: "Version") -> bool:
+    def __eq__(self, other: "Version") -> bool:  # type: ignore
         return self.parts == other.parts
 
+    def __ne__(self, other: "Version") -> bool:  # type: ignore
+        return not self == other
 
     def __lt__(self, other: "Version") -> bool:
         return self.parts < other.parts

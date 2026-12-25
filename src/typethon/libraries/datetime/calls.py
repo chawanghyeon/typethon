@@ -4,12 +4,10 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.datetime.emit import DEFINED, c_name
 from typethon.libraries.datetime.table import (
-    ADVICE,
     CONSTRUCTORS,
     FORMAT_DIRECTIVES,
     KEEP,
     METHODS,
-    REJECTED,
     STATICS,
     STRPTIME_DIRECTIVES,
     Param,
@@ -203,13 +201,6 @@ def method(sig: Signature, op: str, name: str) -> CallCheck:
     return check
 
 
-def rejected(op: str) -> CallCheck:
-    def check(site: Site, e: ast.Call, expected: Type | None) -> Type:
-        raise error_at(e.func, Code.UNRESOLVED_ATTRIBUTE, REJECTED[op], help_only(ADVICE[op]))
-
-    return check
-
-
 def unknown(owner: str) -> CallCheck:
     def check(site: Site, e: ast.Call, expected: Type | None) -> Type:
         assert isinstance(e.func, ast.Attribute)
@@ -220,7 +211,7 @@ def unknown(owner: str) -> CallCheck:
 
 
 def statics(owner: str) -> dict[str, CallCheck]:
-    given = {op: called(sig, op, f"`{op}`") for op, sig in STATICS.items()} | {op: rejected(op) for op in REJECTED}
+    given = {op: called(sig, op, f"`{op}`") for op, sig in STATICS.items()}
     return {op.partition(".")[2]: check for op, check in given.items() if op.partition(".")[0] == owner}
 
 

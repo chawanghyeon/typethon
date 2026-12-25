@@ -40,6 +40,13 @@ static bool tt_fits_usub(int64_t a) { return a != INT64_MIN; }
 
 static bool tt_fits_lshift(int64_t a, int64_t n) { return a == 0 || (n < 64 && ((int64_t)((uint64_t)a << n) >> n) == a); }
 
+static bool tt_in_range(int64_t x, int64_t start, int64_t stop, int64_t step, int line) {
+    if (step == 0) tt_raise(TT_VALUE_ERROR, "range() arg 3 must not be zero", line);
+    if (step == 0 || (step > 0 ? x < start || x >= stop : x > start || x <= stop)) return false;
+    if (step > 0) return ((uint64_t)x - (uint64_t)start) % (uint64_t)step == 0;
+    return ((uint64_t)start - (uint64_t)x) % (0 - (uint64_t)step) == 0;
+}
+
 static int64_t tt_range_len(int64_t start, int64_t stop, int64_t step) {
     uint64_t n = 0;
     if (step > 0 && start < stop) n = ((uint64_t)stop - (uint64_t)start - 1) / (uint64_t)step + 1;

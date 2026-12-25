@@ -16,8 +16,10 @@ KEY_OPERATORS = (ast.BitAnd, ast.BitOr, ast.Sub, ast.BitXor)
 KEY_COMPARISONS = (ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.Eq, ast.NotEq)
 ASCII_NATIVE = f"{PREFIX}ascii"
 FORMAT_NATIVE = f"{PREFIX}format"
+IN_RANGE = f"{PREFIX}in_range"
 NATIVES: Natives = {
     "ascii": (Native((STR,), STR, "tt_str_ascii"),),
+    "in_range": (Native((INT, INT, INT, INT), BOOL, "tt_in_range"),),
     "format": (
         Native((INT, STR), STR, "tt_spec_int"),
         Native((FLOAT, STR), STR, "tt_spec_float"),

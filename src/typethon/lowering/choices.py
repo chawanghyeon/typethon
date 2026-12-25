@@ -6,7 +6,7 @@ from typethon.lowering.unpacking import Reads
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name, starred
 from typethon.syntax.expressions import is_not
-from typethon.syntax.new_nodes import conjunction, loaded, store_name
+from typethon.syntax.new_nodes import called, conjunction, loaded, store_name
 from typethon.syntax.walk import Transformer, copied, walk
 
 N = TypeVar("N", bound=ast.AST)
@@ -56,6 +56,9 @@ class ChoiceRewriter(Transformer):
     def visit_Call(self, node: ast.Call) -> ast.expr:
         if isinstance(node.func, ast.IfExp):
             return self.visit(placed(called_by_choice(node, node.func), node))
+        made = tested_items(node)
+        if made is not None:
+            made.elt = called("bool", [made.elt], made.elt)
         if called_name(node) != "bool" or len(node.args) != 1 or not isinstance(node.args[0], ast.BoolOp):
             return self.inside(node)
         return self.visit(placed(ast.IfExp(node.args[0], ast.Constant(True), ast.Constant(False)), node))
@@ -109,6 +112,13 @@ class ChoiceRewriter(Transformer):
             return ast.IfExp(value, copied(value), other)
         temp = f"$t{self.fresh()}"
         return ast.IfExp(placed(ast.NamedExpr(store_name(temp, value), value), value), loaded(temp, value), other)
+
+
+def tested_items(node: ast.Call) -> ast.GeneratorExp | ast.ListComp | None:
+    made = node.args[0] if called_name(node) in ("any", "all") and len(node.args) == 1 else None
+    if isinstance(made, ast.GeneratorExp | ast.ListComp) and isinstance(made.elt, ast.BoolOp):
+        return made
+    return None
 
 
 def called_by_choice(node: ast.Call, chosen: ast.IfExp) -> ast.IfExp:
