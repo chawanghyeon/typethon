@@ -15,7 +15,6 @@ from typethon.middle.types import (
     OF_LIBRARY,
     ORDER_KINDS,
     ORDERED,
-    STR,
     Kind,
     ListT,
     Mode,
@@ -32,15 +31,16 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import placed, source_text, stands_for
 from typethon.syntax.calls import method_call
+from typethon.syntax.expressions import named
 from typethon.syntax.new_nodes import called, loaded
 from typethon.syntax.rebinding import end
-from typethon.typeck.item_evidence import item_type_shown, text_default
+from typethon.typeck.item_evidence import item_type_shown, items_shown, number_default
 from typethon.typeck.iteration import iterated, listed_over, loopable, looped_argument
 from typethon.typeck.lineage import orders_by_user
 from typethon.typeck.places import gathers_lent, is_variable_place
 from typethon.typeck.returns import lent_value
 from typethon.typeck.state import FnCtxt
-from typethon.typeck.typed_reads import converted_here
+from typethon.typeck.typed_reads import converted_here, typed_first
 
 REDUCED = {"any": Intrinsic.ANY_OF, "all": Intrinsic.ALL_OF, "min": Intrinsic.MIN_OF, "max": Intrinsic.MAX_OF}
 DEFAULTED = {"min": Intrinsic.MIN_OR, "max": Intrinsic.MAX_OR}
@@ -151,17 +151,55 @@ def reduced_item(cx: FnCtxt, node: ast.expr, name: str, t: Type) -> None:
     allowed = REDUCIBLE[name]
     if t not in allowed and not (library_number(t) and name == "sum"):
         text = f"`{name}` takes {' or '.join(map(show, allowed))} items, got {show(t)}"
-        fix = converted_help(cx, node, "item") if t == JSONV else None
+        fix = converted_help(cx, node, "number") if t == JSONV else None
         raise error_at(node, Code.INVALID_ARGUMENT_TYPE, text, fix)
 
 
 def converted_help(cx: FnCtxt, node: ast.expr, what: str) -> Fix:
-    read = node.elt if isinstance(node, ast.ListComp | ast.GeneratorExp) else node
-    shown = item_type_shown(cx, read) or (STR if what == "key" and text_default(read) else None)
-    made = None if shown is None else converted_here(cx, read, shown)
+    whole = isinstance(node, ast.Call) and named(node.func, ("sum", "min", "max"))
+    source = node.args[0] if isinstance(node, ast.Call) and whole else node
+    made_here = isinstance(source, ast.ListComp | ast.GeneratorExp)
+    if whole and not made_here:
+        return typed_items(cx, source)
+    read = source.elt if isinstance(source, ast.ListComp | ast.GeneratorExp) else source
+    made = read_as_shown(cx, read, what)
     if made is not None:
         return made
     return help_only(f"say what each {what} is, as `int({source_text(read)})`, which checks the value")
+
+
+def read_as_shown(cx: FnCtxt, read: ast.expr, what: str) -> Fix | None:
+    shown = item_type_shown(cx, read)
+    if what == "item":
+        return None if shown is None else converted_here(cx, read, shown)
+    if shown is None and what == "key" and number_default(cx, read):
+        shown = FLOAT
+    return None if shown is None else converted_here(cx, read, INT if shown == BOOL else shown)
+
+
+def typed_items(cx: FnCtxt, items: ast.expr) -> Fix:
+    shown = items_shown(cx, items)
+    if shown is not None:
+        return typed_first(cx, items, ListT(shown))
+    typed = "values: list[float]" if not isinstance(items, ast.Name) else f"{source_text(items)}: list[float]"
+    return help_only(f"keep the list in a typed variable, as `{typed}`, which checks each item")
+
+
+def key_help(cx: FnCtxt, keys: ast.ListComp, elem: Type) -> Fix | None:
+    if elem == JSONV:
+        return converted_help(cx, keys, "key")
+    parts = keys.elt.elts if isinstance(keys.elt, ast.Tuple) else []
+    unknown = [part for part in parts if cx.types.get(part) == JSONV]
+    if not unknown:
+        return None
+    made = [fix for part in unknown if (fix := read_as_shown(cx, part, "key")) is not None]
+    if len(made) != len(unknown):
+        texts = " and ".join(f"`{source_text(part)}`" for part in unknown)
+        return help_only(f"say what {texts} of the key is, with `int(...)`, `float(...)` or `str(...)` around it")
+    if len(made) == 1:
+        return made[0]
+    edits = tuple(edit for fix in made for edit in fix.edits)
+    return Fix("; ".join(fix.message for fix in made), Applicability.UNSAFE, edits)
 
 
 def by_first(e: ast.Call, items: Type) -> Fix | None:
@@ -220,7 +258,7 @@ def keyed_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
             keyed.keys,
             Code.INVALID_ARGUMENT_TYPE,
             f"a key must give {ORDER_KINDS}; got {show(keys.elem)}",
-            converted_help(cx, keyed.keys, "key") if keys.elem == JSONV else None,
+            key_help(cx, keyed.keys, keys.elem),
         )
     if isinstance(e.func, ast.Attribute):
         return sort_by(cx, e, e.func.value, [keyed.keys, e.func.value, reverse])

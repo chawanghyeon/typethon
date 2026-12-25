@@ -1,0 +1,15 @@
+error[invalid-argument-type]: argument 1 of `os.path.join` must be str, got str | None
+ --> library_argument_none.py:6:25
+  |
+6 |     return os.path.join(os.getenv("HOME"), "cache")
+  |                         ^^^^^^^^^^^^^^^^^
+  = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+error[invalid-argument-type]: argument 1 of `math.sqrt` must be float, got float | None
+  --> library_argument_none.py:10:22
+   |
+10 |     return math.sqrt(size)
+   |                      ^^^^
+   = help: check `is not None` first: the program stops here when it is None (unsafe fix)
+
+2 errors

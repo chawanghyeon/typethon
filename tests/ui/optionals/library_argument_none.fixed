@@ -1,0 +1,21 @@
+import math
+import os
+
+
+def cache_folder() -> str:
+    found = os.getenv("HOME")
+    assert found is not None
+    return os.path.join(found, "cache")
+
+
+def root_of(size: float | None) -> float:
+    assert size is not None
+    return math.sqrt(size)
+
+
+def main() -> None:
+    print(cache_folder().endswith("cache"), root_of(9.0))
+
+
+if __name__ == "__main__":
+    main()

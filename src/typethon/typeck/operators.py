@@ -151,9 +151,14 @@ def same_type(left: Type, right: Type, numbers: frozenset[Type], node: ast.AST, 
 
 
 def counted_fix(node: ast.AST, left: Type, right: Type) -> Fix | None:
-    if not isinstance(node, ast.BinOp) or BOOL not in (left, right) or not {left, right} <= {BOOL, INT, FLOAT}:
+    if BOOL not in (left, right) or not {left, right} <= {BOOL, INT, FLOAT}:
         return None
-    counted = [e for e, t in ((node.left, left), (node.right, right)) if t == BOOL]
+    if isinstance(node, ast.BinOp):
+        counted = [e for e, t in ((node.left, left), (node.right, right)) if t == BOOL]
+    elif isinstance(node, ast.AugAssign) and left != BOOL:
+        counted = [node.value]
+    else:
+        return None
     texts = [f"int({source_text(e)})" for e in counted]
     said = " and ".join(f"`{text}`" for text in texts)
     return Fix(f"count a bool as a number: {said}", Applicability.SAFE, tuple(map(replaced, counted, texts)))
@@ -211,6 +216,10 @@ def refuse_views(cx: FnCtxt, e: ast.BinOp) -> None:
         raise kept_view([call for call, _ in views], "set" if sets else "")
 
 
+def holds_any_items(t: Type) -> bool:
+    return type(t) is ListT and (holds_any(t) or holds_any(t.elem))
+
+
 def infer_BinOp(cx: FnCtxt, e: ast.BinOp, expected: Type | None, use: Mode) -> Type:
     refuse_views(cx, e)
     left = cx.enter.expr(cx, e.left, display_hint(e.left, expected), Mode.READ)
@@ -225,6 +234,8 @@ def infer_BinOp(cx: FnCtxt, e: ast.BinOp, expected: Type | None, use: Mode) -> T
         return called
     hint = left if isinstance(left, ListT | SetT | DictT) else display_hint(e.right, expected)
     right = cx.enter.expr(cx, e.right, hint, Mode.READ)
+    if isinstance(e.op, ast.Add) and isinstance(e.left, ast.List) and left != right and holds_any_items(right):
+        left = cx.enter.expr(cx, e.left, right, Mode.READ)
     left, right = held_value(cx, e.left, left), held_value(cx, e.right, right)
     if reflected_method(cx, e, left, right):
         return reflected_binop(cx, e, right)
@@ -752,8 +763,23 @@ def same_member(cx: FnCtxt, e: ast.Compare, right: ast.expr) -> Type:
         e,
         Code.UNSUPPORTED_OPERATOR,
         "`is` compares with None, like `x is None`, or two members of one enum",
-        help_only("compare the values with `==`, or a field that tells two objects apart, like `a.id == b.id`"),
+        equal_instead(e, left, other),
     )
+
+
+PLAIN_OPERANDS = (ast.Name, ast.Attribute, ast.Subscript, ast.Call, ast.Constant)
+
+
+def equal_instead(e: ast.Compare, left: Type, right: Type) -> Fix:
+    written = stands_for(e)
+    parts = [written.left, *written.comparators] if isinstance(written, ast.Compare) else []
+    plain_pair = len(parts) == 2 and all(isinstance(part, PLAIN_OPERANDS) for part in parts)
+    if left != right or left not in (*NUMBERS, *TEXTS, BOOL) or not plain_pair:
+        return help_only("compare the values with `==`, or a field that tells two objects apart, like `a.id == b.id`")
+    symbol = "!=" if isinstance(e.ops[0], ast.IsNot) else "=="
+    text = f"{source_text(parts[0])} {symbol} {source_text(parts[1])}"
+    message = f"compare the values: `{text}`, which is also true of two equal values that Python keeps apart"
+    return Fix(message, Applicability.UNSAFE, (replaced(e, text),))
 
 
 def none_test(cx: FnCtxt, e: ast.Compare) -> Type:

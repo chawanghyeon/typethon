@@ -38,6 +38,7 @@ from typethon.typeck.choices import Again
 from typethon.typeck.conditions import each_branch
 from typethon.typeck.instance_tests import read_as
 from typethon.typeck.library_objects import held_by_library
+from typethon.typeck.mixed_displays import as_any
 from typethon.typeck.never_returns import refuse_return, result_without_value, returning
 from typethon.typeck.places import gathers_lent, holds_none, is_variable_place, lends, variable_place
 from typethon.typeck.state import FnCtxt
@@ -226,7 +227,14 @@ def join_return(cx: FnCtxt, func: Func, got: Type, value: ast.expr) -> None:
     parts = [part for t in (have, got) if t is not None for part in members_of(t.inner if isinstance(t, OptT) else t)]
     if only_false(func):
         parts = [FALSE if part == BOOL else part for part in parts]
-    returns_as(cx, func, union_type(cx, value, merged_literals(list(dict.fromkeys(parts))), none))
+    try:
+        whole = union_type(cx, value, merged_literals(list(dict.fromkeys(parts))), none)
+    except CompileError as error:
+        fix = as_any(cx, value)
+        if fix is None:
+            raise
+        raise CompileError(*(replace(d, fix=fix) for d in error.diagnostics), files=error.files) from None
+    returns_as(cx, func, whole)
 
 
 def only_false(func: Func) -> bool:

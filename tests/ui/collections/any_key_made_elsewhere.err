@@ -1,0 +1,29 @@
+error[invalid-argument-type]: a key must give int, float, bool, str, bytes, a number, id, date or time of the standard library, or a list or tuple of them; got Any
+ --> any_key_made_elsewhere.py:9:31
+  |
+9 |     ranked = sorted(rows, key=lambda row: row["weight"], reverse=True)
+  |                               ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: read it as `float(row['weight'])`, which makes a float of a whole number, and takes a text, where Python raises (unsafe fix)
+
+error[invalid-argument-type]: `sum` takes int or float items, got Any
+  --> any_key_made_elsewhere.py:11:15
+   |
+11 |     print(sum(row["weight"] for row in rows))
+   |               ^^^^^^^^^^^^^
+   = help: read it as `float(row['weight'])`, which makes a float of a whole number, and takes a text, where Python raises (unsafe fix)
+
+error[invalid-argument-type]: a key must give int, float, bool, str, bytes, a number, id, date or time of the standard library, or a list or tuple of them; got Any
+  --> any_key_made_elsewhere.py:15:30
+   |
+15 |     return sorted(posts, key=lambda post: post["created"] or "")
+   |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: read it as `str(post['created'] or '')`, which makes text of any value, where Python raises for one that is not text (unsafe fix)
+
+error[invalid-argument-type]: a key must give int, float, bool, str, bytes, a number, id, date or time of the standard library, or a list or tuple of them; got tuple[Any, Any]
+  --> any_key_made_elsewhere.py:19:30
+   |
+19 |     return sorted(posts, key=lambda post: (post.get("likes", 0), post.get("title", "")))
+   |                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: read it as `int(post.get('likes', 0))`, which also takes a text or a fraction, where Python may raise; read it as `str(post.get('title', ''))`, which makes text of any value, where Python raises for one that is not text (unsafe fix)
+
+4 errors

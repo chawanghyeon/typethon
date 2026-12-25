@@ -10,7 +10,7 @@ from typethon.middle.program import Extern, Gather, Intrinsic
 from typethon.middle.types import BOOL, BYTES, INT, JSONV, STR, ListT, Mode, TupleT, Type, VarTupleT, show
 from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import is_none, string_literal
-from typethon.typeck.arguments import bound_keywords, read_args, typed_argument, typed_arguments
+from typethon.typeck.arguments import bound_keywords, read_args, typed_argument, typed_arguments, value_fix
 from typethon.typeck.iteration import dict_view, listed_argument, looped_argument
 from typethon.typeck.method_calls import receive
 from typethon.typeck.state import FnCtxt
@@ -202,7 +202,8 @@ def affix(cx: FnCtxt, a: ast.expr, several: bool, what: str, text: Type) -> None
     if t != text and not (several and t == tuples):
         one = "a str" if text == STR else show(text)
         options = f"{one} or a `{show(tuples)}`" if several else one
-        raise error_at(a, Code.INVALID_ARGUMENT_TYPE, f"argument 1 of {what} must be {options}, got {show(t)}")
+        message = f"argument 1 of {what} must be {options}, got {show(t)}"
+        raise error_at(a, Code.INVALID_ARGUMENT_TYPE, message, value_fix(cx, a, t, text))
 
 
 def split_text(cx: FnCtxt, e: ast.Call, name: str, text: Type) -> Type:

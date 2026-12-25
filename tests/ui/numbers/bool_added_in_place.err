@@ -1,0 +1,8 @@
+error[unsupported-operator]: unsupported operand types int and bool
+ --> bool_added_in_place.py:4:9
+  |
+4 |         depth += char == "<"
+  |         ^^^^^^^^^^^^^^^^^^^^
+  = help: count a bool as a number: `int(char == '<')` (safe fix)
+
+1 error

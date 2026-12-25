@@ -4,7 +4,7 @@ from collections.abc import Callable
 from functools import partial
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, import_fix, inside_library
+from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only, import_fix, inside_library
 from typethon.middle.library import Libraries
 from typethon.middle.types import GROUPS
 from typethon.syntax.astutil import placed, stands_for
@@ -303,10 +303,17 @@ def settle_exports(tree: ast.Module, module: Module, gone: set[str]) -> None:
     validate_exports(tree, module.exports or [], {*module.definitions(), *module.bases(), *module.constants, *gone})
 
 
+NO_SURROGATE = (
+    "leave out a test that looks for one, as no `str` here holds one and the test is always False; "
+    "in a text, write the replacement character `\\ufffd`"
+)
+
+
 def validate_text(tree: ast.stmt) -> None:
     for node in walk(tree):
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and not utf8(node.value):
-            raise error_at(node, Code.INVALID_SYNTAX, "a string cannot hold a lone surrogate; strings are UTF-8")
+            message = "a string cannot hold a lone surrogate; strings are UTF-8"
+            raise error_at(node, Code.INVALID_SYNTAX, message, help_only(NO_SURROGATE))
 
 
 def utf8(text: str) -> bool:

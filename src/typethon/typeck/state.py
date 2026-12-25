@@ -85,6 +85,12 @@ class Entries:
 
 
 @dataclass
+class KeyUses:
+    stored: dict[str, list[tuple[Func, ast.expr]]] = field(default_factory=dict)
+    read: dict[str, list[tuple[Func, ast.expr]]] = field(default_factory=dict)
+
+
+@dataclass
 class FnCtxt:
     module: Module
     lowered: Lowered
@@ -160,6 +166,7 @@ class FnCtxt:
     given_values: dict[str, list[Type | None]] = field(default_factory=dict)
     exported: dict[str, tuple[Type, ast.expr]] = field(default_factory=dict)
     looking: set[str] = field(default_factory=set)
+    key_uses: KeyUses | None = None
 
     func: Func | None = None
     self_type: ClassT | None = None

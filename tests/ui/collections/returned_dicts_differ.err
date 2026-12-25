@@ -1,0 +1,8 @@
+error[mismatched-types]: dict values must share one type, got str and bool
+ --> returned_dicts_differ.py:4:24
+  |
+4 |     return {"success": True}
+  |                        ^^^^
+  = help: annotate `-> dict[str, Any]`, whose values may be of any JSON type (unsafe fix)
+
+1 error

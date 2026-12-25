@@ -3,5 +3,6 @@ error[invalid-syntax]: a string cannot hold a lone surrogate; strings are UTF-8
   |
 2 |     s = "\ud800"
   |         ^^^^^^^^
+  = help: leave out a test that looks for one, as no `str` here holds one and the test is always False; in a text, write the replacement character `\ufffd`
 
 1 error

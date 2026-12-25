@@ -15,12 +15,12 @@ from typethon.diagnostics.errors import (
 )
 from typethon.middle.contracts import type_fix
 from typethon.middle.types import FLOAT, INT, JSONV, STR, DictT, ListT, OptT, Type, present, show
-from typethon.syntax.astutil import source_text, stands_for
+from typethon.syntax.astutil import source_text
 from typethon.syntax.rebinding import end, start, statement_at
 from typethon.syntax.scopes import Comprehension
 from typethon.syntax.typed_before import as_written, same_reads, stands_at, typed_before, wanted_name
 from typethon.syntax.walk import own_nodes
-from typethon.typeck.item_evidence import item_type_shown, type_shown
+from typethon.typeck.item_evidence import item_type_shown, read_written, same_variable, type_shown
 from typethon.typeck.state import FnCtxt
 
 OPERATOR_TEXTS: dict[type[ast.operator], str] = {
@@ -31,6 +31,11 @@ OPERATOR_TEXTS: dict[type[ast.operator], str] = {
     ast.FloorDiv: "//",
     ast.Mod: "%",
     ast.Pow: "**",
+    ast.BitOr: "|",
+    ast.BitAnd: "&",
+    ast.BitXor: "^",
+    ast.LShift: "<<",
+    ast.RShift: ">>",
 }
 OPENED = re.compile(rb"(^|[\s(\[{=,:])\($")
 WORDS: dict[Type, str] = {STR: "text", FLOAT: "number", INT: "number", ListT(STR): "texts"}
@@ -51,16 +56,16 @@ def changed_first(cx: FnCtxt, s: ast.AugAssign) -> Fix:
     known = type_shown(cx, value, target)
     joined = known == FLOAT or (known == STR and isinstance(s.op, ast.Add))
     wanted = item_type_shown(cx, target) or (known if joined else None)
-    fix = typed_first(cx, target, wanted)
-    if not fix.edits or not isinstance(target, ast.Subscript):
-        return fix
-    source = cx.errors.text_at(s)
-    place, given = ast.get_source_segment(source, target), ast.get_source_segment(source, value)
-    name = fix.edits[-1].content
-    text = f"({given})" if isinstance(value, ast.BinOp | ast.BoolOp | ast.IfExp) else given
-    whole = Span(target.lineno, target.col_offset, *end(value), span_of(s).file)
-    changed = Edit(whole, f"{place} = {name} {OPERATOR_TEXTS[type(s.op)]} {text}")
-    return replace(fix, edits=(*fix.edits[:-1], changed))
+    return typed_first(cx, target, wanted)
+
+
+def kept_back(source: str, e: ast.expr, name: str, file: int | None) -> Edit | None:
+    s = statement_at(source, start(e))
+    if not isinstance(s, ast.AugAssign) or start(s.target) != start(e) or end(s.target) != end(e):
+        return None
+    place, given = ast.get_source_segment(source, s.target), ast.get_source_segment(source, s.value)
+    text = f"({given})" if isinstance(s.value, ast.BinOp | ast.BoolOp | ast.IfExp) else given
+    return Edit(Span(*start(s), *end(s), file), f"{place} = {name} {OPERATOR_TEXTS[type(s.op)]} {text}")
 
 
 def looped_over(cx: FnCtxt, e: ast.expr) -> ast.expr | None:
@@ -68,8 +73,7 @@ def looped_over(cx: FnCtxt, e: ast.expr) -> ast.expr | None:
         return None
     made = [n for n in own_nodes(cx.current().node) if isinstance(n, Comprehension)]
     for source in [n.generators[0] for n in made]:
-        target = source.target
-        if isinstance(target, ast.Name) and cx.bindings.key(target) == cx.bindings.key(e):
+        if same_variable(cx, source.target, e):
             return source.iter if cx.types.get(source.iter) == JSONV else None
     return None
 
@@ -83,9 +87,8 @@ def bare(source: str, e: ast.expr) -> Span:
 
 
 def whole_read(e: ast.expr, wanted: Type | None) -> ast.expr:
-    made = isinstance(e, ast.IfExp) or (isinstance(e, ast.Name) and e.id.startswith("$"))
-    written = stands_for(e) if made else e
-    if written is not e and isinstance(written, ast.expr):
+    written = read_written(e)
+    if written is not e:
         vars(written).setdefault("file", span_of(e).file)
         e = written
     while wanted == STR and isinstance(e, ast.Subscript) and isinstance(e.slice, ast.Slice):
@@ -114,7 +117,8 @@ def typed_first(cx: FnCtxt, e: ast.expr, wanted: Type | None = None) -> Fix:
     edits = [Edit(Span(line, column, line, column, file), text) for line, column, text in lines]
     if not isinstance(e, ast.Name) or e.id != name:
         reads = same_reads(source, e) if wanted == STR else [e]
-        edits += [Edit(replace(bare(source, n), file=file), name) for n in reads]
+        back = kept_back(source, e, name, file)
+        edits += [Edit(replace(bare(source, n), file=file), name) for n in reads] if back is None else [back]
     message = f"read it as a typed variable, `{name}: {show(wanted)}`, which checks the value"
     return Fix(message, Applicability.UNSAFE, tuple(edits))
 

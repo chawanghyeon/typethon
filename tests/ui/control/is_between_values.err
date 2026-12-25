@@ -1,0 +1,29 @@
+error[missing-annotation]: field `self.row` needs a type annotation
+ --> is_between_values.py:3:9
+  |
+3 |         self.row = row
+  |         ^^^^^^^^
+  = help: write the type it holds: `: int` (safe fix)
+
+error[unsupported-operator]: `is` compares with None, like `x is None`, or two members of one enum
+ --> is_between_values.py:7:12
+  |
+7 |     return first is second
+  |            ^^^^^^^^^^^^^^^
+  = help: compare the values: `first == second`, which is also true of two equal values that Python keeps apart (unsafe fix)
+
+error[unsupported-operator]: `is` compares with None, like `x is None`, or two members of one enum
+  --> is_between_values.py:11:12
+   |
+11 |     return count is not limit
+   |            ^^^^^^^^^^^^^^^^^^
+   = help: compare the values: `count != limit`, which is also true of two equal values that Python keeps apart (unsafe fix)
+
+error[unsupported-operator]: `is` compares with None, like `x is None`, or two members of one enum
+  --> is_between_values.py:15:12
+   |
+15 |     return first is second
+   |            ^^^^^^^^^^^^^^^
+   = help: compare the values with `==`, or a field that tells two objects apart, like `a.id == b.id`
+
+4 errors

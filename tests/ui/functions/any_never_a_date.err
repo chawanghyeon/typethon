@@ -1,0 +1,8 @@
+error[invalid-argument-type]: an `Any` holds a JSON value, so `isinstance` cannot tell whether it is a `datetime`
+ --> any_never_a_date.py:6:19
+  |
+6 |     if isinstance(value, (datetime, date)):
+  |                   ^^^^^
+  = help: write what it takes in place of `Any`, as the union `datetime | date | str | int`
+
+1 error

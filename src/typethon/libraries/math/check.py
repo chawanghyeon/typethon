@@ -4,7 +4,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at
 from typethon.libraries.math.table import ARITIES, CALLS
 from typethon.middle.library import Site
-from typethon.middle.types import FLOAT, INT, ListT, Mode, NamedT, TupleT, Type, show
+from typethon.middle.types import FLOAT, INT, ListT, Mode, NamedT, OptT, TupleT, Type, show
 from typethon.syntax.astutil import placed
 from typethon.syntax.walk import copied
 from typethon.typeck.arguments import no_keywords
@@ -40,6 +40,8 @@ def number(site: Site, a: ast.expr, floats: bool, i: int, what: str) -> None:
         site.typed_argument(a, INT, Mode.READ, i, what)
         return
     got = site.expr(a, None, Mode.READ)
+    if isinstance(got, OptT) and got.inner in (INT, FLOAT):
+        got = site.typed_argument(a, got.inner, Mode.READ, i, what)
     if got not in (INT, FLOAT):
         message = f"argument {i + 1} of {what} must be int or float, got {show(got)}"
         raise error_at(a, Code.INVALID_ARGUMENT_TYPE, message)

@@ -44,7 +44,9 @@ def shape(e: ast.expr) -> str | None:
     values = record_values(e)
     if values is None:
         return None
-    return f"dict[str, {RECORD}]" if len(values) > 1 and all(map(is_record, values)) else RECORD
+    spread = isinstance(e, ast.Dict) and None in e.keys
+    nested = len(values) > 1 and not spread and all(map(is_record, values))
+    return f"dict[str, {RECORD}]" if nested else RECORD
 
 
 def holds_json(cx: FnCtxt, value: ast.expr) -> bool:
@@ -133,12 +135,21 @@ def annotated(held: ast.Assign, scope: ast.AST, written: str) -> Edit | None:
     return written_after(target, f": {written}")
 
 
+def shape_given(value: ast.expr, scope: ast.AST) -> str | None:
+    if not isinstance(value, ast.Name):
+        return shape(value)
+    stored = [n for n in own_nodes(scope) if named(n, (value.id,)) and isinstance(n.ctx, ast.Store)]
+    made = [n for n in own_nodes(scope) if isinstance(n, ast.Assign) and n.targets[0] in stored]
+    shapes = {shape(n.value) for n in made if len(n.targets) == 1}
+    return shapes.pop() if len(made) == len(stored) and len(shapes) == 1 else None
+
+
 def given_back(held: ast.stmt | None, scope: ast.AST, written: str) -> Edit | None:
     if held is None or not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
         return None
     given = [n.value for n in own_nodes(scope) if isinstance(n, ast.Return)]
     whole = [v for v in given if v is not None and not is_none(v)]
-    if any(shape(v) != written for v in whole):
+    if any(shape_given(v, scope) != written for v in whole):
         return None
     result = written if len(whole) == len(given) else f"{written} | None"
     if scope.returns is None:

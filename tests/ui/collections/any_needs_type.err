@@ -10,7 +10,7 @@ error[invalid-argument-type]: a key must give int, float, bool, str, bytes, a nu
    |
 13 |     best = max(rows, key=lambda r: r["n"])
    |                          ^^^^^^^^^^^^^^^^
-   = help: say what each key is, as `int(r['n'])`, which checks the value
+   = help: read it as `int(r['n'])`, which also takes a text or a fraction, where Python may raise (unsafe fix)
 
 error[borrowed-mutation]: cannot change `page`; it borrows a field or a list element
   --> any_needs_type.py:19:5

@@ -31,7 +31,7 @@ error[unsupported-operator]: unsupported operand types Any and int
    |
 19 |     print(x["n"] + 1)
    |           ^^^^^^^^^^
-   = help: put it in a typed variable first, as `n: int = x['n']`, which checks the value
+   = help: read it as a typed variable, `n: int`, which checks the value (unsafe fix)
 
 error[unresolved-attribute]: `lower` needs a str, got Any
   --> any_computed.py:20:12
@@ -73,34 +73,34 @@ error[unsupported-operator]: unsupported operand types Any and int
    |
 27 |     x["n"] += 1
    |     ^^^^^^^^^^^
-   = help: put it in a typed variable first, as `n: int = x['n']`, which checks the value
+   = help: read it as a typed variable, `n: int`, which checks the value (unsafe fix)
 
 error[unsupported-operator]: unsupported operand types Any and int
   --> any_computed.py:28:14
    |
 28 |     x["n"] = x["n"] - 1
    |              ^^^^^^^^^^
-   = help: put it in a typed variable first, as `n: int = x['n']`, which checks the value
+   = help: read it as a typed variable, `n: int`, which checks the value (unsafe fix)
 
 error[unsupported-operator]: unsupported operand type Any
   --> any_computed.py:29:32
    |
 29 |     print(shout(x["p"][0], x), -x["n"], abs(x["n"]), round(x["n"]), "%d" % x["n"])
    |                                ^^^^^^^
-   = help: put it in a typed variable first, as `n: int = x['n']`, which checks the value
+   = help: read it as a typed variable, `n: int`, which checks the value (unsafe fix)
 
 error[invalid-key-type]: a dict key needs a known type, got Any
   --> any_computed.py:30:12
    |
 30 |     print({p["name"]: p["v"] for p in x["p"]})
    |            ^^^^^^^^^
-   = help: put it in a typed variable first: `name: str = p['name']`, which checks the value
+   = help: read it as `str(p['name'])`, which makes text of any value, where Python raises for one that is not text (unsafe fix)
 
 error[unsupported-operator]: unsupported operand types Any and int
   --> any_computed.py:31:11
    |
 31 |     print(x["n"] * 60, x["s"] * 2, sum(x["l"]), x["s"].nope())
    |           ^^^^^^^^^^^
-   = help: put it in a typed variable first, as `n: int = x['n']`, which checks the value
+   = help: read it as a typed variable, `n: int`, which checks the value (unsafe fix)
 
 15 errors

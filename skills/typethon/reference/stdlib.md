@@ -105,7 +105,7 @@ if __name__ == "__main__":
 - `asdict(x)` keeps an enum, a date, `Decimal`, `UUID`, `Path` or tuple as it is: write `json.dumps(asdict(x), default=str)`, or
   `d["kind"] = x.kind.value` before `json.dumps(d)`. A `set` or `bytes` field is refused: write the dict out.
 - An `Any` that holds an object can be returned from a route, but reading, printing or dumping it raises `TypeError`.
-- `indent=` of `json.dumps` is an `int` or None, and `separators=` is written out. `default=` is `str` or the name of a function, not a lambda.
+- `indent=` of `json.dumps` is an `int` or None, and `separators=` is written out, or picked by an `if` expression; with the same test in `indent=` the two go together. `default=` is `str` or the name of a function, not a lambda.
 - For a larger shape use a pydantic model and `Model.model_validate_json(text)`.
 
 ## Files

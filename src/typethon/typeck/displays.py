@@ -1,9 +1,10 @@
 import ast
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from functools import partial
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only
 from typethon.lowering.iterables import loop_only
 from typethon.middle.natives import COPIED
 from typethon.middle.program import FOLDED, GATHERED, Collect, Gather, Rewrite, Steps, Taking, accumulator, taken_from
@@ -19,6 +20,7 @@ from typethon.middle.types import (
     Kind,
     ListT,
     Mode,
+    OptT,
     SetT,
     TupleT,
     Type,
@@ -32,7 +34,15 @@ from typethon.middle.types import (
 from typethon.syntax.astutil import placed, source_text, stands_for
 from typethon.syntax.calls import method_call, starred
 from typethon.syntax.comprehensions import each_of, stored_pair
-from typethon.syntax.expressions import access_path, all_leaves, is_place, leaves, named, same_expression
+from typethon.syntax.expressions import (
+    access_path,
+    all_leaves,
+    is_place,
+    leaves,
+    named,
+    same_expression,
+    string_literal,
+)
 from typethon.syntax.names import plain_names, without_names
 from typethon.syntax.new_nodes import called, called_method, loaded, store_name
 from typethon.syntax.scopes import Comprehension
@@ -46,7 +56,7 @@ from typethon.typeck.blocks import block
 from typethon.typeck.conditions import each_branch
 from typethon.typeck.float_starts import as_floats
 from typethon.typeck.iteration import iterated
-from typethon.typeck.joins import item_joined
+from typethon.typeck.joins import item_joined, optional_of
 from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import base_type
@@ -338,9 +348,9 @@ def pour(cx: FnCtxt, s: Collect) -> None:
         what = "`**` takes a dict" if merge else "`*` takes a list"
         raise error_at(s, Code.INVALID_ARGUMENT_TYPE, f"{what}, got {show(t)}")
     if prior is not None and elem != prior:
-        if held_any(prior) != JSONV:
+        if not fits_by_entry(prior, elem):
             message = f"items must share one type, got {show(prior)} and {show(elem)}"
-            raise error_at(s, Code.MISMATCHED_TYPES, message)
+            raise error_at(s, Code.MISMATCHED_TYPES, message, any_entries(cx, s.value, prior, elem) if merge else None)
         s.value = entry_by_entry(cx, s) if merge else item_by_item(cx, s)
         cx.enter.expr(cx, s.value, prior if merge else ListT(prior), Mode.OWN)
         return
@@ -451,7 +461,8 @@ def collect_entry(cx: FnCtxt, s: Collect) -> None:
     require_key(cx, key, k, whole=DictT(STR, held))
     t = dict_type(k, held, key)
     if prior is not None and t != prior:
-        raise error_at(s.value, Code.MISMATCHED_TYPES, f"entries must share one type, got {show(prior)} and {show(t)}")
+        message = f"entries must share one type, got {show(prior)} and {show(t)}"
+        raise error_at(s.value, Code.MISMATCHED_TYPES, message, any_entries(cx, value, prior, t))
     cx.collected[s.target] = t
 
 
@@ -495,7 +506,7 @@ def infer_Dict(cx: FnCtxt, e: ast.Dict, expected: Type | None, use: Mode) -> Typ
             )
         return expected
     if None in e.keys:
-        return spread(cx, e, expected if isinstance(expected, DictT) else None, Gather.DICT)
+        return spread_entries(cx, e, expected if isinstance(expected, DictT) else None)
     key_t = expected.key if isinstance(expected, DictT) else of_differing_lengths(cx, e.keys)
     value_t = expected.value if isinstance(expected, DictT) else None
     for k, v in zip(e.keys, e.values, strict=True):
@@ -511,6 +522,43 @@ def infer_Dict(cx: FnCtxt, e: ast.Dict, expected: Type | None, use: Mode) -> Typ
         value_t = t
     assert key_t is not None and value_t is not None
     return dict_type(key_t, value_t, e)
+
+
+def spread_entries(cx: FnCtxt, e: ast.Dict, expected: DictT | None) -> Type:
+    try:
+        return spread(cx, e, expected, Gather.DICT)
+    except CompileError:
+        wider = optional_entries(cx, e) if expected is None else None
+        if wider is None:
+            raise
+    return spread(cx, e, wider, Gather.DICT)
+
+
+def optional_entries(cx: FnCtxt, e: ast.Dict) -> DictT | None:
+    if any(k is not None and string_literal(k) is None for k in e.keys):
+        return None
+    found: list[Type] = []
+    with suppress(CompileError):
+        for k, v in zip(e.keys, e.values, strict=True):
+            t = iterated(cx, v) if k is None else DictT(STR, item_value(cx, v, None))
+            if not isinstance(t, DictT) or t.key != STR:
+                return None
+            found.append(t.value)
+    values = list(dict.fromkeys(found))
+    wider = optional_of(values[0], values[1]) if len(found) == len(e.keys) and len(values) == 2 else None
+    return None if wider is None else DictT(STR, wider)
+
+
+def any_entries(cx: FnCtxt, e: ast.expr, prior: Type, given: Type) -> Fix | None:
+    by_text = all(isinstance(t, DictT) and t.key == STR for t in (prior, given))
+    return as_any(cx, e) if by_text else None
+
+
+def fits_by_entry(prior: Type, given: Type) -> bool:
+    if held_any(prior) == JSONV:
+        return True
+    tables = isinstance(prior, DictT) and isinstance(given, DictT) and prior.key == given.key
+    return tables and held_any(prior) == OptT(held_any(given))
 
 
 def of_differing_lengths(cx: FnCtxt, items: Sequence[ast.expr | None]) -> Type | None:

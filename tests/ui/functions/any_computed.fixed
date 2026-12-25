@@ -16,12 +16,13 @@ def shout(row: Any, d: dict[str, Any]) -> str:
 def main() -> None:
     x = load()
     s: str = x["s"]
-    n: float = x["n"]
+    n: int = x["n"]
     print(s.lower(), n / 2, s + "!", 1.5 * n)
     s: str = x["s"]
-    n: float = x["n"]
+    n: int = x["n"]
     print("a " + s, round(n / 3, 2))
-    print(x["n"] + 1)
+    n: int = x["n"]
+    print(n + 1)
     print([str(p["name"]).lower() for p in x["p"]])
     for p in x["p"]:
         name: str = p["name"]
@@ -33,11 +34,15 @@ def main() -> None:
     for item in x["l"]:
         item_text: str = item
         print(item_text.upper())
-    x["n"] += 1
-    x["n"] = x["n"] - 1
-    print(shout(x["p"][0], x), -x["n"], abs(x["n"]), round(x["n"]), "%d" % x["n"])
-    print({p["name"]: p["v"] for p in x["p"]})
-    print(x["n"] * 60, x["s"] * 2, sum(x["l"]), x["s"].nope())
+    n: int = x["n"]
+    x["n"] = n + 1
+    n: int = x["n"]
+    x["n"] = n - 1
+    n: int = x["n"]
+    print(shout(x["p"][0], x), -n, abs(n), round(n), "%d" % x["n"])
+    print({str(p["name"]): p["v"] for p in x["p"]})
+    n: int = x["n"]
+    print(n * 60, x["s"] * 2, sum(x["l"]), x["s"].nope())
 
 
 if __name__ == "__main__":

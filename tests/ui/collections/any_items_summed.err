@@ -1,0 +1,8 @@
+error[invalid-argument-type]: `sum` takes int or float items, got Any
+ --> any_items_summed.py:6:12
+  |
+6 |     return sum(prices, 0.0)
+  |            ^^^^^^^^^^^^^^^^
+  = help: read it as a typed variable, `prices: list[float]`, which checks the value (unsafe fix)
+
+1 error

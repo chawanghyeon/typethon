@@ -10,6 +10,6 @@ error[invalid-argument-type]: `max` does not take int and Any
   |
 6 |     low = max(0, nodes[0]["n"])
   |           ^^^^^^^^^^^^^^^^^^^^^
-  = help: put it in a typed variable first, as `n: int = nodes[0]['n']`, which checks the value
+  = help: read it as a typed variable, `n_number: int`, which checks the value (unsafe fix)
 
 2 errors

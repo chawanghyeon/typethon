@@ -2,29 +2,73 @@ import ast
 from typing import TypeGuard
 
 from typethon.middle.types import FLOAT, INT, NONE, STR, Type
-from typethon.syntax.astutil import placed
+from typethon.syntax.astutil import placed, stands_for
 from typethon.syntax.calls import calls_builtin, method_call
 from typethon.syntax.expressions import literal_type_name, same_expression
 from typethon.syntax.walk import own_nodes
+from typethon.typeck.key_evidence import NAMED, assigned_pairs, joined, key_read, type_under_key
 from typethon.typeck.state import FnCtxt
 
-NAMED: dict[str, Type] = {"int": INT, "float": FLOAT, "str": STR}
 MADE: dict[str, Type] = {**NAMED, "len": INT}
 PICKED = ("max", "min", "abs")
 
 
+def read_written(e: ast.expr) -> ast.expr:
+    made = isinstance(e, ast.IfExp) or (isinstance(e, ast.Name) and e.id.startswith("$"))
+    written = stands_for(e) if made else e
+    return written if isinstance(written, ast.expr) else e
+
+
 def item_type_shown(cx: FnCtxt, e: ast.expr) -> Type | None:
-    return kept_type_shown(cx, e) or row_type_shown(cx, e) if reads_key(e) else None
+    e = read_written(e)
+    if isinstance(e, ast.Name):
+        return name_type_shown(cx, e)
+    read, default = with_default(e)
+    given, key = NAMED.get(literal_type_name(default) or ""), key_read(read)
+    if given == STR or key is None:
+        return given if given == STR else None
+    held = kept_type_shown(cx, read) or row_type_shown(cx, read) if reads_key(read) else None
+    held = held or type_under_key(cx, key, absent=isinstance(e, ast.BoolOp))
+    return held if default is None or held is None else joined({held, given or NONE})
+
+
+def with_default(e: ast.expr) -> tuple[ast.expr, ast.expr | None]:
+    if isinstance(e, ast.BoolOp):
+        return (e.values[0], e.values[1]) if isinstance(e.op, ast.Or) and len(e.values) == 2 else (e, None)
+    call = method_call(e)
+    given = call[0].args if call is not None and call[1].attr == "get" else []
+    return e, given[1] if len(given) == 2 else None
+
+
+def number_default(cx: FnCtxt, e: ast.expr) -> bool:
+    read, default = with_default(read_written(e))
+    key = key_read(read)
+    unknown = key is None or type_under_key(cx, key, absent=True) is None
+    return unknown and literal_type_name(default) in ("int", "float")
+
+
+def same_variable(cx: FnCtxt, target: ast.AST, e: ast.Name) -> bool:
+    return isinstance(target, ast.Name) and cx.bindings.key(target) == cx.bindings.key(e)
+
+
+def values_given(cx: FnCtxt, e: ast.Name) -> list[ast.expr]:
+    pairs = [pair for n in own_nodes(cx.current().node) for pair in assigned_pairs(n)]
+    return [v for t, v in pairs if same_variable(cx, t, e)]
+
+
+def name_type_shown(cx: FnCtxt, e: ast.Name) -> Type | None:
+    given = values_given(cx, e)
+    read = {item_type_shown(cx, v) or type_shown(cx, v, e) or NONE for v in given if not isinstance(v, ast.Name)}
+    return joined(read | {type_shown(cx, v, e) or NONE for v in given if isinstance(v, ast.Name)})
+
+
+def items_shown(cx: FnCtxt, e: ast.expr) -> Type | None:
+    given = values_given(cx, e) if isinstance(e, ast.Name) else [e]
+    return joined({item_type_shown(cx, v.elt) or NONE if isinstance(v, ast.ListComp) else NONE for v in given})
 
 
 def reads_key(e: ast.expr) -> TypeGuard[ast.Subscript]:
     return isinstance(e, ast.Subscript) and literal_type_name(e.slice) == "str"
-
-
-def text_default(e: ast.expr) -> bool:
-    call = method_call(e)
-    given = call[0].args if call is not None and call[1].attr == "get" else []
-    return len(given) == 2 and literal_type_name(given[1]) == "str"
 
 
 def kept_type_shown(cx: FnCtxt, e: ast.Subscript) -> Type | None:
@@ -101,12 +145,6 @@ def item_of(value: ast.expr, key: ast.expr) -> ast.expr | None:
     if not isinstance(value, ast.Dict):
         return None
     return next((v for k, v in zip(value.keys, value.values, strict=True) if same_expression(k, key)), None)
-
-
-def joined(found: set[Type]) -> Type | None:
-    if found == {INT, FLOAT}:
-        return FLOAT
-    return found.pop() if len(found) == 1 and found <= {INT, FLOAT, STR} else None
 
 
 def type_shown(cx: FnCtxt, value: ast.expr, place: ast.expr) -> Type | None:

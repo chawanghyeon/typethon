@@ -130,4 +130,4 @@ def same_reads(source: str, e: ast.expr) -> list[ast.expr]:
         return []
     parts = [n for part in (always_read(held) if any(blocks(held)) else [held]) for n in walk(part)]
     same = [n for n in parts if isinstance(n, ast.expr) and same_expression(n, e)]
-    return [n for n in same if stands_at(source, n, e)]
+    return [n for n in same if stands_at(source, n, e) and isinstance(getattr(n, "ctx", ast.Load()), ast.Load)]

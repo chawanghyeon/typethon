@@ -9,7 +9,15 @@ from typethon.middle.natives import built
 from typethon.middle.version import PYTHON
 from typethon.syntax.astutil import anchor_of, placed, write_as
 from typethon.syntax.calls import method_call, sole_argument, starred, visit_arguments
-from typethon.syntax.expressions import bool_literal, is_held, is_none, named, string_literal
+from typethon.syntax.expressions import (
+    bool_literal,
+    impure,
+    is_held,
+    is_none,
+    named,
+    same_expression,
+    string_literal,
+)
 from typethon.syntax.import_forms import reads_module, unfold_imports
 from typethon.syntax.new_nodes import called, called_method, constants_at, loaded
 from typethon.syntax.statements import after_imports
@@ -617,10 +625,17 @@ def chosen(e: ast.expr | None, made: Callable[[ast.expr | None], ast.expr], at: 
 
 
 def dumps_layout(options: dict[str, ast.expr], at: ast.AST) -> ast.expr:
-    def parted(indent: ast.expr | None) -> ast.expr:
-        return chosen(options.get("separators"), lambda parts: layout_of(indent, parts, at), at)
+    indent, separators = options.get("indent"), options.get("separators")
+    if isinstance(indent, ast.IfExp) and isinstance(separators, ast.IfExp) and not impure(indent.test):
+        if same_expression(indent.test, separators.test):
+            body = dumps_layout({"indent": indent.body, "separators": separators.body}, at)
+            orelse = dumps_layout({"indent": indent.orelse, "separators": separators.orelse}, at)
+            return placed(ast.IfExp(indent.test, body, orelse), at)
 
-    return chosen(options.get("indent"), parted, at)
+    def parted(indent: ast.expr | None) -> ast.expr:
+        return chosen(separators, lambda parts: layout_of(indent, parts, at), at)
+
+    return chosen(indent, parted, at)
 
 
 def layout_of(indent: ast.expr | None, separators: ast.expr | None, at: ast.AST) -> ast.expr:

@@ -14,6 +14,8 @@ from typethon.middle.types import (
     DictT,
     ListT,
     Mode,
+    NewT,
+    OpaqueT,
     OptT,
     Type,
     UnionT,
@@ -22,6 +24,7 @@ from typethon.middle.types import (
     runtime_class,
 )
 from typethon.syntax.astutil import placed
+from typethon.typeck.annotations import declared_type
 from typethon.typeck.any_conversions import any_conversion
 from typethon.typeck.lineage import record_names
 from typethon.typeck.method_calls import operator_call
@@ -44,6 +47,10 @@ TESTED = "test `dict`, `list`, `tuple`, `str`, `int`, `float` or `bool`, or comp
 
 def in_union(name: str) -> Fix:
     return help_only(f"write what it takes in place of `Any`, as the union `{name} | str | int`")
+
+
+def holds_type(cx: FnCtxt, name: str) -> bool:
+    return name in cx.classes or name in cx.enums or isinstance(declared_type(cx, name), NewT | OpaqueT)
 
 
 def instances_of(name: str) -> str:
@@ -122,12 +129,13 @@ def kind_test(cx: FnCtxt, e: ast.expr, value: ast.expr, names: list[str], asked:
 
 def any_test(cx: FnCtxt, e: ast.Call, value: ast.expr, tested: list[ast.Name]) -> Type:
     names = [name.id for name in tested]
+    others = " | ".join(name for name in names if name not in KIND_TYPES and holds_type(cx, name))
     for name in names:
         if name not in KIND_TYPES:
             raise error_at(
                 value,
                 Code.INVALID_ARGUMENT_TYPE,
                 f"an `Any` holds a JSON value, so `isinstance` cannot tell whether it is a `{name}`",
-                in_union(name) if name in cx.classes or name in cx.enums else help_only(TESTED),
+                in_union(others) if others else help_only(TESTED),
             )
     return kind_test(cx, e, value, names, Rewrite(is_kind(cx, e, value, "|".join(map(instances_of, names)))))
