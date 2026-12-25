@@ -1,0 +1,15 @@
+error[invalid-import]: an import stands at the top of the file: typethon joins the modules of a program when it compiles
+ --> main.py:2:5
+  |
+2 |     from config import LIMIT
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: move it to the top of the file (unsafe fix)
+
+error[invalid-import]: an import stands at the top of the file: typethon joins the modules of a program when it compiles
+ --> main.py:8:5
+  |
+8 |     from counted import TOTAL
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: move it to the top of the file (unsafe fix)
+
+2 errors

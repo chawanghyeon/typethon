@@ -1,25 +1,35 @@
 import ast
+from dataclasses import dataclass
+from typing import Any
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, Diagnostics, Fix, error_at, help_only, replaced
+from typethon.diagnostics.errors import Applicability, CompileError, Diagnostics, Fix, error_at, help_only, replaced
+from typethon.libraries.functools.uses import Function, Uses
+from typethon.middle.natives import MADE
+from typethon.middle.program import public
 from typethon.syntax.arguments import only_positional
 from typethon.syntax.astutil import placed, relocated, tree_text, write_as
-from typethon.syntax.declarations import functions_by_name
-from typethon.syntax.expressions import named
+from typethon.syntax.calls import calls_within, starred
+from typethon.syntax.expressions import impure
 from typethon.syntax.import_forms import imports_module, reads_member, unfold_imports
-from typethon.syntax.names import untaken
-from typethon.syntax.new_nodes import KeptValues, loaded
-from typethon.syntax.scopes import bound_in, scope_table
-from typethon.syntax.statements import assigned_name, assigned_value
-from typethon.syntax.walk import Transformer, copied, own_nodes, walk
+from typethon.syntax.names import read_names, untaken
+from typethon.syntax.new_nodes import KeptValues, lambda_of, loaded, part_of
+from typethon.syntax.scopes import Bound, Scope
+from typethon.syntax.walk import Transformer, copied, visited
 
 MODULE, PARTIAL = "functools", "partial"
 VALUE = "$partial"
-Function = ast.FunctionDef | ast.AsyncFunctionDef
+UNKNOWN = (
+    "`{name}` is `partial` of a function whose parameters are not known here, "
+    "and a place that uses it does not say how many arguments it gives"
+)
+Swaps = dict[ast.AST, ast.AST | list[ast.stmt]]
 
 
-def is_partial(e: ast.expr | None) -> bool:
-    return isinstance(e, ast.Call) and reads_member(e.func, MODULE, PARTIAL) and bool(e.args)
+def is_partial(e: ast.AST) -> bool:
+    if not isinstance(e, ast.Call) or not reads_member(e.func, MODULE, PARTIAL):
+        return False
+    return bool(e.args) and not isinstance(e.args[0], ast.Starred)
 
 
 def partial_call(node: ast.Call, params: list[str]) -> ast.Call:
@@ -27,84 +37,197 @@ def partial_call(node: ast.Call, params: list[str]) -> ast.Call:
     return ast.Call(node.args[0], given, node.keywords)
 
 
-def stored_once(function: Function) -> set[str]:
-    return {name for name, places in scope_table(function).sites.items() if len(places) == 1}
+def written_out(call: ast.Call) -> bool:
+    return not starred(call.args) and all(k.arg is not None for k in call.keywords)
 
 
-class Partials(Transformer):
-    def __init__(self, tree: ast.Module, errors: Diagnostics) -> None:
+@dataclass
+class Meant:
+    function: ast.expr
+    args: list[ast.expr]
+    keywords: list[ast.keyword]
+
+    def called(self, args: list[ast.expr], keywords: list[ast.keyword], at: ast.AST) -> ast.Call:
+        given = {k.arg: k for k in keywords}
+        bound = [given.pop(k.arg, None) or copied(k) for k in self.keywords]
+        rest = [k for k in keywords if k not in bound]
+        return placed(ast.Call(copied(self.function), [*map(copied, self.args), *args], [*bound, *rest]), at)
+
+
+class Swapping(Transformer):
+    def __init__(self, swaps: Swaps) -> None:
+        self.swaps = swaps
+
+    def visit(self, node: ast.AST) -> Any:  # noqa: ANN401
+        made = self.swaps.pop(node, None)
+        if made is None:
+            return super().visit(node)
+        if not isinstance(made, list):
+            return self.visit(made)
+        steps: list[ast.AST] = [*made]
+        return visited(steps, self.visit)
+
+
+class Partials:
+    def __init__(self, tree: ast.Module, errors: Diagnostics, executable: bool) -> None:
         self.errors = errors
-        self.functions = functions_by_name(tree.body)
-        self.methods: dict[str, Function] = {}
-        self.around: list[Function] = []
-        self.kept = KeptValues(VALUE, errors.shown)
+        self.executable = executable
+        self.uses = Uses(tree)
+        self.inside = KeptValues(VALUE, errors.shown)
+        self.outside = KeptValues(f"{MADE}{PARTIAL}", errors.shown)
+        self.partials = [c for c in calls_within(tree) if is_partial(c)]
+        self.swaps: Swaps = {}
 
-    def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
-        self.methods = functions_by_name(node.body)
-        self.generic_visit(node)
-        self.methods = {}
-        return node
+    def run(self) -> Swaps:
+        settled: set[ast.AST] = set()
+        for scope, name, statements in self.uses.assigned(is_partial):
+            done = True
+            with self.errors.within():
+                done = self.assigned(scope, name, statements)
+            settled |= {s.value for s in statements} if done else set()
+        for call in self.partials:
+            if call not in settled:
+                self.passed(call)
+        return self.swaps
 
-    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.stmt:
-        return self.function(node)
+    def kept_at(self, node: ast.AST) -> KeptValues:
+        return self.outside if self.uses.function_around(node) is None else self.inside
 
-    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> ast.stmt:
-        return self.function(node)
+    def bound(self, e: ast.expr) -> ast.expr:
+        return e if self.uses.is_steady(e) else self.kept_at(e).held(e)
 
-    def function(self, node: Function) -> Function:
-        self.around.append(node)
-        self.generic_visit(node)
-        self.around.pop()
-        return node
+    def positional(self, e: ast.expr) -> ast.expr:
+        if not isinstance(e, ast.Starred):
+            return self.bound(e)
+        items = placed(ast.List([e], ast.Load()), e)
+        return placed(ast.Starred(self.kept_at(e).held(items), ast.Load()), e)
 
-    def visit_Assign(self, node: ast.Assign) -> ast.stmt | list[ast.stmt]:
-        name, value = assigned_name(node), assigned_value(node)
-        if name is None or not self.around or not isinstance(value, ast.Call) or not is_partial(value):
-            return node
-        function = self.around[-1]
-        if name not in stored_once(function) or name in bound_in(function)[1]:
-            return node
-        with self.errors.within():
-            return self.nested(node, name, value)
-        return []
+    def keyword(self, k: ast.keyword) -> ast.keyword:
+        if k.arg is not None:
+            return placed(ast.keyword(k.arg, self.bound(k.value)), k)
+        table = placed(ast.Dict([None], [k.value]), k.value)
+        return placed(ast.keyword(None, self.kept_at(k).held(table)), k)
 
-    def function_of(self, e: ast.expr) -> tuple[Function | None, int]:
-        if isinstance(e, ast.Attribute) and self.around[0].args.args and self.methods:
-            receiver = self.around[0].args.args[0].arg
-            return self.methods.get(e.attr) if named(e.value, (receiver,)) else None, 1
-        return self.functions.get(e.id) if isinstance(e, ast.Name) else None, 0
+    def is_named(self, function: ast.expr) -> bool:
+        if isinstance(function, ast.Name):
+            return self.uses.is_steady(function)
+        owner = function.value if isinstance(function, ast.Attribute) else None
+        return owner is not None and (self.uses.is_module(owner) or self.uses.definition(owner) is not None)
 
-    def target(self, e: ast.expr) -> tuple[list[ast.arg], list[ast.expr]] | None:
-        found, skipped = self.function_of(e)
-        if found is None or not only_positional(found.args) or found.decorator_list:
-            return None
-        return found.args.args[skipped:], found.args.defaults
+    def owner(self, function: ast.expr) -> ast.expr:
+        if not isinstance(function, ast.Attribute) or function.attr in self.uses.stored or self.is_named(function):
+            return function
+        return function.value
 
-    def nested(self, node: ast.Assign, name: str, call: ast.Call) -> list[ast.stmt]:
-        params = self.left(node, name, call)
+    def meaning(self, call: ast.Call) -> Meant:
         function = call.args[0]
-        if isinstance(function, ast.Attribute):
-            function.value = self.kept.value(function.value)
-        bound, keywords = self.kept.arguments(call.args[1:], call.keywords)
-        given = [loaded(p.arg, node) for p in params.args]
-        named_given = [placed(ast.keyword(p.arg, loaded(p.arg, node)), node) for p in params.kwonlyargs]
-        made = placed(ast.Call(function, [*bound, *given], [*keywords, *named_given]), call)
-        definition = self.definition(name, params, call.args[0], made)
-        write_as(placed(definition, node), node)
-        return [*self.kept.taken(), definition]
+        owner = self.owner(function)
+        if isinstance(function, ast.Attribute) and owner is not function:
+            function = part_of(self.bound(owner), function.attr, function)
+        elif not self.is_named(function):
+            function = self.bound(function)
+        return Meant(function, [self.positional(a) for a in call.args[1:]], [self.keyword(k) for k in call.keywords])
 
-    def definition(self, name: str, params: ast.arguments, function: ast.expr, made: ast.Call) -> Function:
-        if not isinstance(self.function_of(function)[0], ast.AsyncFunctionDef):
-            body: list[ast.stmt] = [placed(ast.Return(made), made)]
-            return ast.FunctionDef(name, params, body, [], None, None, type_params=[])
-        body = [placed(ast.Return(placed(ast.Await(made), made)), made)]
-        return ast.AsyncFunctionDef(name, params, body, [], None, None, type_params=[])
+    def worked_out(self, call: ast.Call) -> list[ast.expr]:
+        function = call.args[0]
+        given = [] if self.is_named(function) else [self.owner(function)]
+        return [*given, *call.args[1:], *(k.value for k in call.keywords)]
 
-    def left(self, node: ast.Assign, name: str, call: ast.Call) -> ast.arguments:
-        found = self.target(call.args[0])
-        if found is None:
-            return self.unknown(node, name, call)
-        args, defaults = found
+    def fits(self, call: ast.Call, statement: ast.stmt, read: ast.Name) -> bool:
+        given = self.uses.given(read)
+        if given is None or not self.uses.follows(statement, read):
+            return False
+        if isinstance(given, ast.Call) and call.keywords:
+            names = {k.arg for k in call.keywords}
+            again = any(k.arg in names for k in given.keywords)
+            if any(k.arg is None for k in given.keywords) or (again and any(impure(k.value) for k in given.keywords)):
+                return False
+        steady = [e for e in self.worked_out(call) if self.uses.is_steady(e)]
+        named = call.args[:1] if self.is_named(call.args[0]) else []
+        return all(self.uses.means_the_same(e, read) for e in [*named, *steady])
+
+    def assigned(self, scope: Scope, name: str, statements: list[ast.Assign]) -> bool:
+        reads, sites = self.uses.reads_of(scope, name), scope.sites[name]
+        top = isinstance(scope.node, ast.Module)
+        offered = top and not self.executable and public(name)
+        if reads is not None and len(sites) == 1 and not offered and self.inlined(name, statements[0], reads):
+            return True
+        if name in scope.names(Bound.PARAMETER):
+            return False
+        if len(sites) == 1 and self.defined(name, statements[0], top):
+            return True
+        if any(self.uses.signature(self.partial_of(s).args[0]) is not None for s in statements):
+            return False
+        return self.without_arguments(name, statements, reads or [], top)
+
+    def partial_of(self, statement: ast.Assign) -> ast.Call:
+        assert isinstance(statement.value, ast.Call)
+        return statement.value
+
+    def inlined(self, name: str, statement: ast.Assign, reads: list[ast.Name]) -> bool:
+        call = self.partial_of(statement)
+        if not written_out(call) or not all(self.fits(call, statement, read) for read in reads):
+            return False
+        kept, meant = self.kept_at(statement), self.meaning(call)
+        alone = isinstance(self.uses.parents[statement], ast.Module)
+        nothing: list[ast.stmt] = [] if alone else [placed(ast.Pass(), statement)]
+        self.swaps[statement] = kept.taken() or nothing
+        for read in reads:
+            given = self.uses.given(read)
+            if isinstance(given, ast.Call):
+                made = meant.called(given.args, given.keywords, given)
+                write_as(made, given)
+                self.swaps[given] = made
+            elif given is not None:
+                self.swaps[read] = self.function_of(meant, given, name, read)
+        return True
+
+    def function_of(self, meant: Meant, count: int, shown: str, at: ast.expr) -> ast.Lambda:
+        params = [f"{VALUE}_{i}" for i in range(count)]
+        self.errors.shown |= dict.fromkeys(params, shown)
+        made = lambda_of(at, params, meant.called([loaded(p, at) for p in params], [], at))
+        write_as(made, at)
+        return made
+
+    def passed(self, call: ast.Call) -> None:
+        count = self.uses.arity(call)
+        if count is None or not written_out(call) or self.uses.in_class_body(call):
+            return
+        moved = not all(map(self.uses.is_steady, self.worked_out(call)))
+        before = self.uses.hoisted_before(call) if moved else None
+        if moved and (before is None or before in self.swaps):
+            return
+        kept, meant = self.kept_at(call), self.meaning(call)
+        self.swaps[call] = self.function_of(meant, count, PARTIAL, call)
+        if before is not None:
+            self.swaps[before] = [*kept.taken(), before]
+
+    def defined(self, name: str, statement: ast.Assign, top: bool) -> bool:
+        call = self.partial_of(statement)
+        function, skipped = self.uses.signature(call.args[0]) or (None, 0)
+        if not isinstance(function, Function) or not only_positional(function.args) or not written_out(call):
+            return False
+        params = self.left(statement, call, (function.args.args[skipped:], function.args.defaults))
+        self.swaps[statement] = self.definition(name, params, statement, function, top)
+        return True
+
+    def definition(
+        self, name: str, params: ast.arguments, statement: ast.Assign, target: Function | None, top: bool
+    ) -> list[ast.stmt]:
+        kept, meant = self.kept_at(statement), self.meaning(self.partial_of(statement))
+        given: list[ast.expr] = [loaded(p.arg, statement) for p in params.args]
+        named_given = [placed(ast.keyword(p.arg, loaded(p.arg, statement)), statement) for p in params.kwonlyargs]
+        made = meant.called(given, named_given, statement.value)
+        waits = isinstance(target, ast.AsyncFunctionDef)
+        body: list[ast.stmt] = [placed(ast.Return(placed(ast.Await(made), made) if waits else made), statement)]
+        returns, contract = (None, None) if target is None or not top else (copied(target.returns), target.type_comment)
+        kind = ast.AsyncFunctionDef if waits else ast.FunctionDef
+        node = kind(name, params, body, [], returns, contract, type_params=[])
+        write_as(placed(node, statement), statement)
+        return [*kept.taken(), node]
+
+    def left(self, node: ast.Assign, call: ast.Call, target: tuple[list[ast.arg], list[ast.expr]]) -> ast.arguments:
+        args, defaults = target
         given = {kw.arg for kw in call.keywords}
         filled = [None] * (len(args) - len(defaults)) + list(defaults)
         rest = list(zip(args, filled, strict=True))[len(call.args) - 1 :]
@@ -116,25 +239,40 @@ class Partials(Transformer):
         )
         return relocated(copied(made), node)
 
-    def unknown(self, node: ast.Assign, name: str, call: ast.Call) -> ast.arguments:
-        calls = [c for c in own_nodes(self.around[-1]) if isinstance(c, ast.Call) and named(c.func, (name,))]
+    def without_arguments(self, name: str, statements: list[ast.Assign], reads: list[ast.Name], top: bool) -> bool:
+        places = [self.uses.given(read) for read in reads]
+        calls = [g for g in places if isinstance(g, ast.Call)]
+        if top or any(c.args or c.keywords for c in calls) or any(isinstance(g, int) and g for g in places):
+            raise self.unknown(name, statements, calls)
+        if len(statements) == 1:
+            nothing = ast.arguments([], [], None, [], [], None, [])
+            self.swaps[statements[0]] = self.definition(name, nothing, statements[0], None, top)
+            return True
+        for statement in statements:
+            kept, meant = self.kept_at(statement), self.meaning(self.partial_of(statement))
+            value = self.function_of(meant, 0, name, statement.value)
+            self.swaps[statement] = [*kept.taken(), placed(ast.Assign(statement.targets, value), statement)]
+        return True
+
+    def unknown(self, name: str, statements: list[ast.Assign], calls: list[ast.Call]) -> CompileError:
+        statement, call = statements[0], self.partial_of(statements[0])
+        text = UNKNOWN.format(name=name)
         counts = {len(c.args) for c in calls}
-        if counts <= {0} and not any(c.keywords for c in calls):
-            return ast.arguments([], [], None, [], [], None, [])
-        text = "`partial` of a function of a library makes a function without parameters here"
-        advice = help_only(f"define it: `def {name}(...)` that returns the call with what it is given")
-        if len(counts) != 1 or any(c.keywords for c in calls):
-            raise error_at(call, Code.UNSUPPORTED_SYNTAX, text, advice)
-        taken = {*bound_in(self.around[-1])[0], *(n.id for n in walk(call) if isinstance(n, ast.Name))}
+        if len(statements) != 1 or len(counts) != 1 or any(c.keywords for c in calls):
+            advice = f"define it: `def {name}(...)` that returns the call with what it is given"
+            return error_at(call, Code.UNSUPPORTED_SYNTAX, text, help_only(advice))
+        taken = {name, *read_names(call)}
         params = [untaken("value", taken) for _ in range(counts.pop())]
         made = tree_text(partial_call(call, params))
-        written = f"def {name}({', '.join(params)}):\n{' ' * node.col_offset}    return {made}"
-        fix = Fix(f"define `{name}` with `def`", Applicability.UNSAFE, (replaced(node, written),))
-        raise error_at(call, Code.UNSUPPORTED_SYNTAX, text, fix)
+        written = f"def {name}({', '.join(params)}):\n{' ' * statement.col_offset}    return {made}"
+        fix = Fix(f"define `{name}` with `def`", Applicability.UNSAFE, (replaced(statement, written),))
+        return error_at(call, Code.UNSUPPORTED_SYNTAX, text, fix)
 
 
-def nest_partials(tree: ast.Module, errors: Diagnostics) -> None:
+def nest_partials(tree: ast.Module, errors: Diagnostics, executable: bool) -> None:
     if not imports_module(tree, MODULE):
         return
     unfold_imports(tree, MODULE, (PARTIAL,), errors)
-    Partials(tree, errors).visit(tree)
+    swaps = Partials(tree, errors, executable).run()
+    errors.settle(tree)
+    Swapping(swaps).visit(tree)

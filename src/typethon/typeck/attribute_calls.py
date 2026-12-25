@@ -58,6 +58,7 @@ from typethon.typeck.none_asserts import held_help
 from typethon.typeck.number_methods import float_method, float_static, int_method, int_static
 from typethon.typeck.open_fields import learn_added
 from typethon.typeck.open_types import fill, fill_list, partial_kind
+from typethon.typeck.other_defaults import get_or_other
 from typethon.typeck.places import require_value, static_owner
 from typethon.typeck.record_methods import RECORD_METHODS, record_method
 from typethon.typeck.reductions import keyed_call
@@ -198,6 +199,7 @@ def bound_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
     reads_tested(cx, f)
     recv = base_type(cx, f.value)
     made = typed_method(cx, e, f, recv) or template_call(cx, e, f, recv) or translated(cx, e, f, recv)
+    made = made or get_or_other(cx, e, f, recv)
     made = made or special_receiver(cx, e, f, recv)
     made = made or field_object(cx, e, f, recv) or any_call(cx, e, f, recv) or by_member(cx, e, f.value, recv, Mode.OWN)
     if made is not None:

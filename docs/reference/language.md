@@ -628,7 +628,8 @@ A value of `T | None` is tested before it is used as a `T` (`optional-value`).
   exception. `int(x)`, `float(x)` and `sys.exit(x)` take a union whose members each fit.
 - The branches of `a if c else b`, `and` and `or` may have different types where the value is only shown or converted, as
   in `print(n or "none")`.
-- `isinstance(x, Kind)` tests an enum too, and `Kind(x)` takes a `Kind | str`.
+- `isinstance(x, Kind)` tests an enum too, and `Kind(x)` takes a `Kind | str`. A mark such as `MISSING = object()` is
+  written as an enum of one member: `x: str | Mark = Mark.MISSING`, tested with `isinstance(x, Mark)`.
 - A method or a field that every member of a union has is called or read without a test: `shape.area()` of a
   `Circle | Square`, `at.isoformat()` of a `date | datetime`.
 - `isinstance(x, int)` narrows a union, and so does `match`. What is left of the union is taken by a parameter or a
@@ -640,7 +641,8 @@ A value of `T | None` is tested before it is used as a `T` (`optional-value`).
 - `a or b` and `a and b` give an operand as in Python, so `d["k"] or ""` of a `str | None` is a `str`, and
   `ok and "yes" or "no"` is a `str`. The operands that may come out have one type.
 - The branches of `a if c else b` may have different types: `x if ok else None` is a `T | None`, `Dog() if big else Cat()`
-  their base `Animal`, and `1 if ok else "none"` an `int | str`. An empty `[]` beside `xs` has the type of `xs`. The items
+  their base `Animal`, and `1 if ok else "none"` an `int | str`. `fields.get("n", 60)` of a `dict[str, str]` is an
+  `int | str` in the same way, and `query.get("k", [None])[0]` a `str | None`. An empty `[]` beside `xs` has the type of `xs`. The items
   of a list display and the values of a dict display join in the first two ways, without a union.
 - `x is True` and `x is False` test a `bool`, a `bool | None`, a union with `bool` or an `Any`. `type(x) is int` and
   `type(x) in (int, str)` tell the member of a union. `n in range(a, b)` tests an `int`, and `any(xs)` and `all(xs)` take
@@ -773,9 +775,10 @@ The file given to `typethon` is the entry. The files it imports are found where 
 script, or in the folder above the package when the entry is in one. All files are compiled as one program.
 
 - Every form of import works at the top of a file and inside a function, relative ones inside a package. An import inside a
-  function is `invalid-import` where moving it would change what the program does: its file prints or computes something
-  as it loads, or a name it gives is read outside its block. The fix moves it up. A relative import in a script is
-  `invalid-import`.
+  function is `invalid-import` where moving it would change what the program does: its file prints as it loads, reads
+  `os.environ`, `sys.argv`, a file or the clock, or calls what may do so, or a name it gives is read outside its block.
+  Constants, tables, `Path(__file__).parent`, `re.compile(...)` and calls of quiet functions and classes of that same file are
+  fine. The fix moves the import up. A relative import in a script is `invalid-import`.
 - Two files may define the same name. A name that another file defines and this one does not import is `name-conflict`.
 - An import cycle is accepted where CPython accepts it. No file imports an entry that is a script.
 - `if TYPE_CHECKING:` holds imports, classes, type aliases and type variables, and annotations alone use their names.
@@ -817,7 +820,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `errno` | the constants and `errorcode` of the system the program is compiled on |
 | `fastapi`, `starlette`, `uvicorn` | see [below](#fastapi) |
 | `fractions` | `numerator` and `denominator` are 64-bit `int`s, as every `int`. `**` takes an `int` or a `float`, and `2 ** f` is refused, as the type of its result depends on `f`. `sum` needs a start: `sum(xs, Fraction(0))`. No `from_decimal`. An extension module takes and returns Python's own `fractions.Fraction` |
-| `functools` | `cache` and `lru_cache` take a function of `int`, `str` and `bool` parameters that returns an `int`, `float`, `str` or `bool`, or one without parameters. `name = partial(f, a, k=b)` in a function makes a nested function; of a function of a library it takes no more arguments, and the error writes the `def` otherwise. Passed on directly, `partial` takes a function of the module and literals or variables. No `cached_property` |
+| `functools` | `cache` and `lru_cache` take a function of `int`, `str` and `bool` parameters that returns an `int`, `float`, `str` or `bool`, or one without parameters. `name = partial(f, a, k=b)` takes any function, one of a library or a builtin too, where `name` is called or passed on after that line. Given its value in several branches, a `partial` of a function of a library takes no more arguments, and the error says which `def` to write otherwise. Passed on directly, it stands where the number of arguments is known, as `key=`, `map`, `reduce` or a `Callable[[int], str]`. No `func`, `args` or `keywords` of it. No `cached_property` |
 | `getpass` | `getpass`, `getuser` and `GetPassWarning`. Without a terminal, `getpass` writes the warning to stderr itself, so the filters of `warnings` do not reach it. No `echo_char` |
 | `glob`, `pathlib` | `glob`, `rglob` and `iterdir` give a list. A `str` is not taken for a `Path`, nor a `Path` for a `str`: write `Path(text)` or `str(path)`. A `str \| Path` or `str \| os.PathLike[str]` takes both and is kept as its text, so `Path(p)`, `str(p)`, `open(p)` and `os` take it, and no `isinstance` or `repr` tells which of the two it was. `sorted` orders paths by their text. `PurePath` and `PurePosixPath` are one type, apart from `Path`: write `PurePath(path)`. `walk`, from Python 3.12, is written `for root, dirs, files in path.walk():`, without `on_error`. No `copy` or `move`: write `shutil.copy2` or `shutil.move`. No `PureWindowsPath`, `with_segments` or `from_uri` |
 | `dotenv` (python-dotenv) | `load_dotenv`, `dotenv_values` and `find_dotenv`, for files in UTF-8. `dotenv_values` gives a `dict`. An extension module has no `load_dotenv`. No `stream=`, `get_key`, `set_key` or `unset_key` |
@@ -839,7 +842,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `math` | no `gamma` or `lgamma`. A `float` `prod` needs `start=1.0` |
 | `mimetypes` | `guess_type`, `guess_file_type` where the Python that compiles the program is 3.13 or later, `guess_extension`, `guess_all_extensions`, `add_type` and `MimeTypes`. The tables such as `types_map` are not there: call the functions |
 | `operator` | `itemgetter(1)` and `attrgetter("a.b")` are written in a call, as `key=itemgetter(1)` |
-| `os`, `sys` | `os.environ` is changed by `os.environ[key] = value`, `del`, `setdefault`, `pop` and `update` in a program, and is read-only in an extension module. `sys.argv` is read-only and there is no `sys.executable`. `encoding` of `sys.stdout`, `sys.stderr` and `sys.stdin` is `"utf-8"`, and is refused in an extension module. `reconfigure` of `sys.stdout`, `sys.stderr` and `sys.stdin` takes `encoding="utf-8"`, `errors`, `newline`, `line_buffering` and `write_through`, and is refused in an extension module. `os.system` and the four `os.exec` functions `execv`, `execve`, `execvp` and `execvpe` write out what the program printed before they start; the others, as `execl`, are not there. `os.terminal_size((80, 24))` is given its two numbers written out. `os.walk` and `os.scandir` are called where they are read, and `onerror=` is refused |
+| `os`, `sys` | `os.environ` is copied where it is a value: `dict(os.environ, A="1")`, `found.update(os.environ)`; a name holds `dict(os.environ)`. It is changed by `os.environ[key] = value`, `del`, `setdefault`, `pop` and `update` in a program, and is read-only in an extension module. `sys.argv` is read-only and there is no `sys.executable`. `encoding` of `sys.stdout`, `sys.stderr` and `sys.stdin` is `"utf-8"`, and is refused in an extension module. `reconfigure` of `sys.stdout`, `sys.stderr` and `sys.stdin` takes `encoding="utf-8"`, `errors`, `newline`, `line_buffering` and `write_through`, and is refused in an extension module. `os.system` and the four `os.exec` functions `execv`, `execve`, `execvp` and `execvpe` write out what the program printed before they start; the others, as `execl`, are not there. `os.terminal_size((80, 24))` is given its two numbers written out. `os.walk` and `os.scandir` are called where they are read, and `onerror=` is refused |
 | `orjson`, `ujson` | refused, outside the `render` of a FastAPI response class |
 | `pickle` | refused. Write `json` or a model's `model_dump_json` |
 | `platform` | `system`, `node`, `release`, `version`, `machine`, `platform`, `python_version` and `python_implementation`. `platform()` knows macOS and a Linux with glibc, and raises `OSError` elsewhere |

@@ -790,6 +790,7 @@ layers = [
     "entry",
     "nested_definitions",
     "nested_imports",
+    "quiet_files",
     "decided",
     "package_files",
     "package_versions",
@@ -1125,6 +1126,7 @@ layers = [
     "library",
     "forms",
     "partials",
+    "uses",
     "ordering",
     "definitions",
 ]
@@ -1372,6 +1374,7 @@ layers = [
     "callee",
     "attribute_calls",
     "named_attributes",
+    "other_defaults",
     "union_members",
     "generic_constructors",
     "named_calls",

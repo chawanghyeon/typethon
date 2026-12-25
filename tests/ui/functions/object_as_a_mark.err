@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `object` is not supported as a value: a mark such as `MISSING = object()` has no type a signature could name
+ --> object_as_a_mark.py:1:11
+  |
+1 | MISSING = object()
+  |           ^^^^^^
+  = help: write the mark as `class Mark(Enum):` with the member `MISSING = "missing"`, take `T | Mark = Mark.MISSING` and test `isinstance(x, Mark)`, or use `None` as the mark
+
+1 error

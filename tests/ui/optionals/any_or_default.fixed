@@ -1,0 +1,32 @@
+import json
+from typing import Any
+
+BASE = "http://x"
+
+
+def url(config: dict[str, Any]) -> str:
+    base_url: str = config.get("base_url") or BASE
+    return base_url.rstrip("/")
+
+
+def model(payload: Any) -> str:
+    model_text: str = payload.get("model") or ""
+    name = model_text.lower()
+    kind: str = payload.get("kind") or payload.get("type") or "x"
+    if kind.startswith("x"):
+        return name + "!"
+    return name
+
+
+def level(args: dict[str, Any]) -> str:
+    log_level: str = args.get("log_level", args.get("ll", "INFO"))
+    return log_level.upper()
+
+
+def main() -> None:
+    print(url({}), url({"base_url": "http://b/"}))
+    print(model(json.loads('{"model": "GPT", "kind": "xx"}')), model({}), level({"ll": "debug"}))
+
+
+if __name__ == "__main__":
+    main()

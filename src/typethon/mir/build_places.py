@@ -571,7 +571,8 @@ def address(b: BodyBuilder, e: ast.expr) -> Place:
         borrow_stored(b, e, Place(held), span_of(e))
         return Place(held, (Deref(),))
     chosen = b.prog.rewrites[e].call if e in b.prog.rewrites and not enclosed(b, e) else e
-    if isinstance(chosen, ast.IfExp) and not is_copy(type_of(b, e)):
+    lent = b.prog.uses.get(chosen) is not Mode.OWN
+    if isinstance(chosen, ast.IfExp) and lent and not is_copy(type_of(b, e)):
         return Place(held_ref(b, chosen), (Deref(),))
     if chosen is not e and is_stored(b, chosen) and not is_copy(type_of(b, e)):
         return place_of(b, chosen)

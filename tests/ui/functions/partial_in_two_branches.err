@@ -1,0 +1,8 @@
+error[unsupported-syntax]: `dump` is `partial` of a function whose parameters are not known here, and a place that uses it does not say how many arguments it gives
+ --> partial_in_two_branches.py:7:16
+  |
+7 |         dump = partial(json.dumps, indent=4)
+  |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: define it: `def dump(...)` that returns the call with what it is given
+
+1 error

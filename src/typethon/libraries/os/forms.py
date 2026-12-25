@@ -1,15 +1,16 @@
 import ast
 
-from typethon.diagnostics.errors import Diagnostics
+from typethon.diagnostics.codes import Code
+from typethon.diagnostics.errors import Applicability, Diagnostics, Fix, error_at, replaced
 from typethon.libraries.os.environment import ENVIRON_READ_ONLY, ENVIRON_WRITES, lower_writes
 from typethon.libraries.os.table import CONSTANTS, TABLE
 from typethon.middle.natives import built
-from typethon.syntax.astutil import anchor_of, placed
+from typethon.syntax.astutil import anchor_of, placed, source_text
 from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import is_constant, is_none, named
 from typethon.syntax.import_forms import imports_module, reads_member, reads_module, rewrites_module
 from typethon.syntax.names import attributes_in, names_of, plain_names
-from typethon.syntax.new_nodes import assigning, called, called_method, loaded
+from typethon.syntax.new_nodes import assigning, called, called_method, entries_given, loaded
 from typethon.syntax.statements import after_imports, replaced_in
 from typethon.syntax.walk import Transformer
 
@@ -38,15 +39,18 @@ PATH_FUNCTIONS = (
 )
 PREFIX = "_os_"
 PRUNED = "Walk"
+AT_START = "environ_at_start"
 NO_NAMES = f"{PREFIX}no_names"
 SHOWN = {
     f"{PREFIX}{ENVIRON}": "os.environ",
+    f"{PREFIX}{AT_START}": "os.environ",
     **{f"{PREFIX}{name}": f"os.{name}" for name in MEMBERS},
     **{f"{PREFIX}{PATH}_{name}": f"os.{PATH}.{name}" for name in PATH_FUNCTIONS},
     f"{PREFIX}{PRUNED}": "os.walk",
 }
 CONSUMERS = ("list", "next", "sorted")
 NEEDS = {
+    AT_START: (ENVIRON,),
     SCANDIR: ("stat",),
     WALK: ("names",),
     PRUNED: ("names",),
@@ -63,6 +67,9 @@ def _os_environ() -> dict[str, str]:
         if given == "=" and name not in found:
             found[name] = value
     return found
+""",
+    AT_START: """
+_os_environ_at_start: dict[str, str] = _os_environ()
 """,
     "normpath": """
 def _os_path_normpath(path: str) -> str:
@@ -550,12 +557,31 @@ class OsForms(Transformer):
         self.generic_visit(node)
         return node
 
+    def with_names(self, copy: ast.expr, node: ast.Call) -> ast.expr:
+        if not node.keywords:
+            return copy
+        return self.visit(entries_given([copy], node))
+
+    def visit_arguments(self, node: ast.arguments) -> ast.arguments:
+        self.generic_visit(node)
+        node.defaults = [self.once(e) for e in node.defaults]
+        node.kw_defaults = [None if e is None else self.once(e) for e in node.kw_defaults]
+        return node
+
+    def once(self, e: ast.expr) -> ast.expr:
+        if called_name(e) != f"{PREFIX}{ENVIRON}":
+            return e
+        self.use(AT_START)
+        return loaded(f"{PREFIX}{AT_START}", e)
+
     def read_environment(self, node: ast.Call) -> ast.expr | None:
         func = node.func
         if isinstance(func, ast.Attribute) and func.attr == "copy" and reads_member(func.value, MODULE, ENVIRON):
             return self.environment(func.value)
         if named(func, ("dict",)) and len(node.args) == 1 and reads_member(node.args[0], MODULE, ENVIRON):
-            return self.environment(node.args[0]) if not node.keywords else None
+            return self.with_names(self.environment(node.args[0]), node)
+        if isinstance(func, ast.Attribute) and func.attr == "update":
+            node.args = [self.environment(arg) for arg in node.args]
         if isinstance(func, ast.Attribute) and func.attr in READERS:
             func.value = self.environment(func.value)
         if called_name(node) in COPIED and node.args:
@@ -606,9 +632,15 @@ class OsForms(Transformer):
         self.generic_visit(node)
         return node
 
+    def kept(self, node: ast.Attribute) -> None:
+        fix = Fix(ENVIRON_ADVICE, Applicability.UNSAFE, (replaced(node, f"dict({source_text(node)})"),))
+        with self.errors.within():
+            message = "`os.environ` is not a value a name can hold in typethon"
+            raise error_at(node, Code.UNSUPPORTED_SYNTAX, message, fix)
+
     def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
         if reads_member(node, MODULE, ENVIRON) and not any(node is e for e in self.looked_up):
-            self.errors.unsupported(node, "`os.environ` is not a value a name can hold in typethon", ENVIRON_ADVICE)
+            self.kept(node)
             return node
         if node.attr == "get":
             self.looked_up.append(node.value)

@@ -5,7 +5,7 @@ from typing import TypeVar
 from typethon.lowering.unpacking import Reads
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name, starred
-from typethon.syntax.expressions import is_not
+from typethon.syntax.expressions import int_literal, is_not
 from typethon.syntax.new_nodes import called, conjunction, loaded, store_name
 from typethon.syntax.walk import Transformer, copied, walk
 
@@ -48,6 +48,17 @@ class ChoiceRewriter(Transformer):
 
     def visit_UnaryOp(self, node: ast.UnaryOp) -> ast.expr:
         return self.tested(node) if isinstance(node.op, ast.Not) else self.inside(node)
+
+    def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
+        self.generic_visit(node)
+        chosen = node.value
+        first = isinstance(chosen, ast.IfExp) and isinstance(node.ctx, ast.Load) and int_literal(node.slice) == 0
+        if not first or not isinstance(chosen, ast.IfExp) or not isinstance(chosen.orelse, ast.List):
+            return node
+        if len(chosen.orelse.elts) != 1 or not isinstance(chosen.orelse.elts[0], ast.Constant):
+            return node
+        body = placed(ast.Subscript(chosen.body, node.slice, ast.Load()), node)
+        return placed(ast.IfExp(chosen.test, body, chosen.orelse.elts[0]), node)
 
     def inside(self, node: N) -> N:
         self.generic_visit(node)

@@ -490,7 +490,7 @@ def test_a_partial_of_literals_is_a_lambda() -> None:
         ("from functools import cache\n\n@cache\ndef f(x: float) -> float:\n    return x\n", "a cached function takes"),
         (
             "from functools import partial\n\ndef f(a: int) -> int:\n    return a\n\ng = partial(f, n + 1)\n",
-            "takes a function of this module",
+            "write a lambda or a `def` that makes the call",
         ),
         ("from collections import namedtuple\n", "`collections.namedtuple` is a function that makes a class"),
         ("from collections import defaultdict\nd = defaultdict(lambda x: 1)\n", "`defaultdict` takes one factory"),

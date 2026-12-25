@@ -44,6 +44,7 @@ from typethon.typeck.narrowing import require_known_path
 from typethon.typeck.native_calls import module_value
 from typethon.typeck.number_methods import FLOAT_METHODS, INT_METHODS
 from typethon.typeck.open_fields import learn_expected
+from typethon.typeck.other_defaults import first_or_none
 from typethon.typeck.places import (
     called_on_object,
     enum_named,
@@ -120,9 +121,7 @@ def subscripted(cx: FnCtxt, e: ast.Subscript) -> ast.expr:
 
 
 def infer_Attribute(cx: FnCtxt, e: ast.Attribute | ast.Subscript, expected: Type | None, use: Mode) -> Type:
-    named = named_attribute(cx, e)
-    if named is None:
-        named = function_from(cx, e, expected, use)
+    named = named_attribute(cx, e) or function_from(cx, e, expected, use) or first_or_none(cx, e, use)
     if named is not None:
         return named
     module_value(cx, e)

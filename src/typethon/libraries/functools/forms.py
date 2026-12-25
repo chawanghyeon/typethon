@@ -191,6 +191,10 @@ class FunctoolsForms(Forms):
         bound = [*node.args[1:], *(kw.value for kw in node.keywords)]
         left = None if target is None else left_over(target, node)
         if left is None or not all(is_literal(b) or isinstance(b, ast.Name) for b in bound):
-            text = "`partial` takes a function of this module, and literals or variables for its first parameters"
+            text = (
+                "`partial` stands where its place says how many arguments it is given, as `key=`, `map` or a parameter "
+                "`Callable[[int], str]` does, and where its bound values can be kept on the line before; "
+                "write a lambda or a `def` that makes the call"
+            )
             return self.program.refused(node, text)
         return partial_lambda(node, [self.program.internal((MODULE, f"partial{i}"), PARTIAL) for i in range(left)])

@@ -148,8 +148,9 @@ class KeptValues:
         return steps
 
     def value(self, value: ast.expr) -> ast.expr:
-        if isinstance(value, ast.Name | ast.Constant):
-            return value
+        return value if isinstance(value, ast.Name | ast.Constant) else self.held(value)
+
+    def held(self, value: ast.expr) -> ast.expr:
         self.count += 1
         name = f"{self.prefix}{self.count}"
         self.shown[name] = source_text(value)

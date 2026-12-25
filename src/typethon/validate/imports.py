@@ -428,7 +428,11 @@ REFUSED_BUILTINS = {
     ),
     "delattr": ("`delattr` is not supported: an object keeps all its fields", "set the field to `None`"),
     "dir": ("`dir` is not supported: objects hold no dict of attributes", "write the names out"),
-    "object": ("`object` is not supported as a value", "make a class of its own, or use `None` as the mark"),
+    "object": (
+        "`object` is not supported as a value: a mark such as `MISSING = object()` has no type a signature could name",
+        'write the mark as `class Mark(Enum):` with the member `MISSING = "missing"`, take `T | Mark = Mark.MISSING` '
+        "and test `isinstance(x, Mark)`, or use `None` as the mark",
+    ),
     "__file__": (
         "`__file__` is the path of a source file, which an installed extension module no longer has",
         "take the path as a parameter",

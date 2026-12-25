@@ -286,6 +286,8 @@ def owned_capture(cx: FnCtxt, e: FunctionValue, func: Func, name: ast.expr, p: P
     if held is not None and held.kind is Kind.BORROW and not immutable(p.type):
         message = f"`{e.text}` is kept and keeps `{name.id}`, which borrows a field or a list element"
         advice = f"copy the value where `{name.id}` is given it: `{name.id} = {copy_call(p.type, 'VALUE')}`"
+        if name.id.startswith("$"):
+            advice = f"give the function a copy: `{copy_call(p.type, name.id)}`"
         raise error_at(e, Code.MOVE_OUT_OF_BORROW, message, help_only(advice))
     cx.enter.expr(cx, name, p.type, Mode.OWN)
 

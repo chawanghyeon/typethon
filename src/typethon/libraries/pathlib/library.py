@@ -7,6 +7,7 @@ from typethon.middle.natives import Native
 from typethon.middle.types import STR, NewT, OptT, PythonTwin
 from typethon.middle.version import PYTHON
 
+UNREAD = ("as_posix", "joinpath", "with_name", "with_stem", "with_suffix")
 PARTS = ("name", "stem", "suffix", "suffixes", "parent", "parents", "parts", "anchor", "drive", "root")
 OPENED = "`open` of a Path is written `with p.open(...) as f:` or `f = p.open(...)`, where a file is made"
 WALKED = "`walk` of a Path is written `for root, dirs, files in path.walk():`, or as `os.walk(path)` elsewhere"
@@ -66,6 +67,9 @@ LIBRARY = Library(
         for name, at in CODED.items()
     },
     stages=(Stage(Phase.DECORATED, lambda tree, given: lower_paths(tree, given.errors)),),
-    pure=("Path", "PurePath", "pathlib.Path"),
+    pure=(
+        *("Path", "PurePath", f"{MODULE}.Path"),
+        *(f"{MODULE}.{kind}.{name}" for kind in ("Path", PURE) for name in UNREAD),
+    ),
     folder_class="Path",
 )

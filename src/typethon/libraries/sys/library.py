@@ -96,4 +96,5 @@ LIBRARY = Library(
     stages=(Stage(Phase.NAMED, answer_streams),),
     lower=lambda given: visiting(lower(given)),
     rewritten={"sys": ("argv", "stderr", "stdin", "stdout")},
+    outside=("sys.argv", "sys.stdin"),
 )

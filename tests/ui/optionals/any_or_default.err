@@ -1,0 +1,29 @@
+error[unresolved-attribute]: `rstrip` needs a str, got Any
+ --> any_or_default.py:8:12
+  |
+8 |     return (config.get("base_url") or BASE).rstrip("/")
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: read it as a typed variable, `base_url: str`, which checks the value (unsafe fix)
+
+error[unresolved-attribute]: `lower` needs a str, got Any
+  --> any_or_default.py:12:12
+   |
+12 |     name = (payload.get("model") or "").lower()
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: read it as a typed variable, `model_text: str`, which checks the value (unsafe fix)
+
+error[unresolved-attribute]: `startswith` needs a str, got Any
+  --> any_or_default.py:13:8
+   |
+13 |     if (payload.get("kind") or payload.get("type") or "x").startswith("x"):
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: read it as a typed variable, `kind: str`, which checks the value (unsafe fix)
+
+error[unresolved-attribute]: `upper` needs a str, got Any
+  --> any_or_default.py:19:12
+   |
+19 |     return args.get("log_level", args.get("ll", "INFO")).upper()
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: read it as a typed variable, `log_level: str`, which checks the value (unsafe fix)
+
+4 errors

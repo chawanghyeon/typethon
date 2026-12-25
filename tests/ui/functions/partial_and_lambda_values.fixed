@@ -13,8 +13,7 @@ class Hook:
         def double(x: int) -> int:
             return self.scale(x, by=3)  # noqa: E731
         print(double(2))
-        def dump(value: dict[str, int]) -> str:
-            return json.dumps(value, indent=2)
+        dump = partial(json.dumps, indent=2)
         print(dump(self.data))
 
 

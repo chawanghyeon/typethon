@@ -189,6 +189,7 @@ Use `.copy()` for a list, dict or set of numbers and texts, and `copy.deepcopy(x
 | numpy, pandas, any package not in the references | lists and the standard library |
 | shared nodes, parent pointers, `id(x)`, `x is y` of two objects | indices into one list, or an `int` or `str` key |
 | `it = iter(xs)` kept in a variable | `next(iter(xs))` for the first item, `next((x for x in xs if ...), None)` for the first that fits, or an index |
+| `MISSING = object()` as a mark | `class Mark(Enum): MISSING = "missing"`, `x: str \| Mark = Mark.MISSING`, `isinstance(x, Mark)`; or `None` |
 | `object` as a type outside `__eq__` and `__exit__`, `cast`, `overload` | a union with `isinstance`, or a `TypeVar` |
 | `namedtuple(...)`, `cached_property`, `__hash__` | `class P(NamedTuple)`, a field set in `__init__`, a tuple key |
 | float or object as dict key or set item | `int`, `str`, `bool`, `bytes`, enum, `Decimal`, `UUID`, date, or a tuple or `T \| None` of them |

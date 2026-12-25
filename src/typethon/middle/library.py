@@ -463,6 +463,7 @@ class Library:
     literal_calls: Callable[[ast.Module], LiteralCalls] | None = None
     extends: Mapping[str, object] = field(default_factory=dict)
     pure: tuple[str, ...] = ()
+    outside: tuple[str, ...] = ()
     writes_json: tuple[str, ...] = ()
     whole_names: tuple[str, ...] = ()
 
@@ -725,6 +726,10 @@ class Libraries:
     @cached_property
     def pure(self) -> frozenset[str]:
         return frozenset(call for library in self.known for call in library.pure)
+
+    @cached_property
+    def outside(self) -> frozenset[str]:
+        return frozenset(read for library in self.known for read in library.outside)
 
     @cached_property
     def variants(self) -> Mapping[str, tuple[Variant, ...]]:

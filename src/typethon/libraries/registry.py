@@ -114,7 +114,6 @@ LIBRARIES = Libraries(
         BISECT,
         HEAPQ,
         OPERATOR,
-        FUNCTOOLS,
         *source_only("statistics"),
         FRACTIONS,
         COLLECTIONS,
@@ -165,5 +164,6 @@ LIBRARIES = Libraries(
         LOCALE,
         ANYIO,
         CONTEXTLIB,
+        FUNCTOOLS,
     )
 )

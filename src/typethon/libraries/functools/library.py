@@ -17,13 +17,14 @@ LIBRARY = Library(
     only_as={
         CACHE: "as the decorator `@cache` of a function at the top of the module",
         LRU_CACHE: "as the decorator `@lru_cache` of a function at the top of the module",
-        PARTIAL: "as a call such as `partial(f, 1)` of a function of this module, which becomes a lambda",
+        PARTIAL: "as a call such as `partial(f, 1)`, which becomes the function it means",
     },
     refused={"functools.cached_property": Refusal(CACHED_PROPERTY, WRITTEN_FIRST)},
     forms=FunctoolsForms,
+    pure=(f"{MODULE}.{PARTIAL}",),
     wrapper_mark=(MODULE, "wraps"),
     stages=(
         Stage(Phase.DECORATED, lambda tree, given: lower_total_ordering(tree, given.errors)),
-        Stage(Phase.DECORATED, lambda tree, given: nest_partials(tree, given.errors)),
+        Stage(Phase.DECORATED, lambda tree, given: nest_partials(tree, given.errors, given.executable)),
     ),
 )

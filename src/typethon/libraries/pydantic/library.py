@@ -106,4 +106,5 @@ LIBRARY = Library(
     ),
     finish=finish,
     literal_calls=lambda tree: LiteralCalls(lambda func: named(func, TAKERS), SCHEMA_DISPLAYS),
+    pure=(f"{NAME}.Field",),
 )

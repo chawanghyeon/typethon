@@ -1,4 +1,5 @@
 import ast
+import re
 from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
@@ -9,7 +10,6 @@ from typethon.diagnostics.errors import (
     Span,
     error_at,
     help_only,
-    replaced,
     span_of,
     written_after,
 )
@@ -32,6 +32,7 @@ OPERATOR_TEXTS: dict[type[ast.operator], str] = {
     ast.Mod: "%",
     ast.Pow: "**",
 }
+OPENED = re.compile(rb"(^|[\s(\[{=,:])\($")
 WORDS: dict[Type, str] = {STR: "text", FLOAT: "number", INT: "number", ListT(STR): "texts"}
 
 
@@ -68,12 +69,21 @@ def looped_over(cx: FnCtxt, e: ast.expr) -> ast.expr | None:
     return None
 
 
+def bare(source: str, e: ast.expr) -> Span:
+    span, lines = span_of(e), source.encode().split(b"\n")
+    before, after = lines[span.line - 1][: span.col], lines[span.end_line - 1][span.end_col :]
+    if not isinstance(e, ast.BoolOp) or not OPENED.search(before) or not after.startswith(b")"):
+        return span
+    return replace(span, col=span.col - 1, end_col=span.end_col + 1)
+
+
 def typed_first(cx: FnCtxt, e: ast.expr, wanted: Type | None = None) -> Fix:
     wanted = wanted or item_type_shown(cx, e)
     items = None if wanted is None else looped_over(cx, e)
     if wanted is not None and items is not None:
         e, wanted = items, ListT(wanted)
-    written = stands_for(e) if isinstance(e, ast.Name) and e.id.startswith("$") else e
+    made = isinstance(e, ast.IfExp) or (isinstance(e, ast.Name) and e.id.startswith("$"))
+    written = stands_for(e) if made else e
     e = written if isinstance(written, ast.expr) else e
     while wanted == STR and isinstance(e, ast.Subscript) and isinstance(e.slice, ast.Slice):
         e = e.value
@@ -92,7 +102,7 @@ def typed_first(cx: FnCtxt, e: ast.expr, wanted: Type | None = None) -> Fix:
     edits = [Edit(Span(line, column, line, column, file), text) for line, column, text in lines]
     if not isinstance(e, ast.Name) or e.id != name:
         reads = same_reads(source, e) if wanted == STR else [e]
-        edits += [replace(edit, span=replace(edit.span, file=file)) for edit in (replaced(n, name) for n in reads)]
+        edits += [Edit(replace(bare(source, n), file=file), name) for n in reads]
     message = f"read it as a typed variable, `{name}: {show(wanted)}`, which checks the value"
     return Fix(message, Applicability.UNSAFE, tuple(edits))
 

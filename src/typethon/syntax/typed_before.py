@@ -26,16 +26,24 @@ Placed = tuple[int, int, str]
 def is_moved_freely(e: ast.expr) -> bool:
     call = method_call(e)
     if call is not None:
-        plain = (
-            all(isinstance(a, ast.Constant | ast.Name) or empty_table(a) for a in call[0].args) and not call[0].keywords
-        )
-        return call[1].attr == "get" and plain and is_moved_freely(call[1].value)
+        given = [*call[0].args, *call[0].keywords]
+        return call[1].attr == "get" and is_moved_freely(call[1].value) and all(map(is_plain, given))
     if isinstance(e, ast.Subscript):
         return isinstance(e.slice, ast.Constant | ast.Name | ast.UnaryOp) and is_moved_freely(e.value)
+    if isinstance(e, ast.BoolOp):
+        return isinstance(e.op, ast.Or) and all(map(is_plain, e.values))
     return isinstance(e, ast.Name) or (isinstance(e, ast.Attribute) and is_moved_freely(e.value))
 
 
+def is_plain(e: ast.expr | ast.keyword) -> bool:
+    if isinstance(e, ast.keyword):
+        return False
+    return isinstance(e, ast.Constant) or empty_table(e) or is_moved_freely(e)
+
+
 def last_key(e: ast.expr) -> str:
+    if isinstance(e, ast.BoolOp):
+        return last_key(e.values[0])
     call = method_call(e)
     key = e.slice if isinstance(e, ast.Subscript) else call[0].args[0] if call is not None and call[0].args else None
     if isinstance(e, ast.Attribute):
