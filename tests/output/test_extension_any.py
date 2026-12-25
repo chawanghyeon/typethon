@@ -53,7 +53,7 @@ print(mod.visit([1, "a"], lambda v: {"got": v}))
 deep = []
 for _ in range(300):
     deep = [deep]
-print(mod.same(deep) == deep)
+print(mod.same(deep) == deep, mod.same({1: 2, None: 3, "a": [{False: 1}]}))
 for _ in range(2000):
     mod.same(held)
 """
@@ -61,13 +61,13 @@ for _ in range(2000):
 WRONG = [
     "mod.same((1, {2}))",
     "mod.same([1, {'a': {1}}])",
-    "mod.same({1: 2})",
+    "mod.same({1.5: 2})",
     "mod.visit([1], lambda v: object())",
     "mod.same('\\ud800')",
 ]
 REFUSED = """TypeError same() argument 'value' item 1 must be a JSON value, not set
 TypeError same() argument 'value' item 1 value of key 'a' must be a JSON value, not set
-TypeError same() argument 'value' key 1 must be str, not int
+TypeError same() argument 'value' key 1.5 must be str, not float
 TypeError result of <lambda>() must be a JSON value, not object
 UnicodeEncodeError 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed
 """

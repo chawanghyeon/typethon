@@ -77,7 +77,7 @@ def take_def(t: Type, body: str) -> str:
 
 
 def filled(t: Type, elem: Type, kind: str, each: str) -> str:
-    start = f"{ctype(t)} r = {zero(t)}; tt_any_block *b = v->block; {ctype(elem)} x;"
+    start = f"{ctype(t)} r = {zero(t)}; tt_any_block *b = v->block; {ctype(elem)} x = {zero(elem)};"
     done = f"if (!ok) {{ tt_drop_{mangle(t)}(&r); return false; }} *out = r; return true;"
     loop = f"bool ok = true; for (int64_t i = 0; ok && i < b->len; i++) {{ {each} }}"
     return f"if (v->kind != {kind}) return false; {start} {loop} {done}"

@@ -589,9 +589,7 @@ if __name__ == "__main__":
 
 
 def interrupted(command: list[str], signals: int) -> tuple[int, str]:
-    kept = signal.signal(signal.SIGINT, signal.default_int_handler)
     proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-    signal.signal(signal.SIGINT, kept)
     assert proc.stdout is not None
     ready = proc.stdout.readline()
     for _ in range(signals):
