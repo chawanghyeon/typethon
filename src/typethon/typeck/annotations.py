@@ -4,6 +4,7 @@ from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_at, help_only, replaced
+from typethon.middle.callables import callable_of, future_of_call
 from typethon.middle.contracts import DESCRIBE
 from typethon.middle.program import UNKNOWN, Func
 from typethon.middle.types import (
@@ -39,7 +40,6 @@ from typethon.middle.types import (
     Type,
     UnionT,
     VarTupleT,
-    callable_of,
     dict_type,
     diverges,
     frozenset_type,
@@ -53,7 +53,14 @@ from typethon.middle.types import (
 )
 from typethon.resolve.consteval import fold
 from typethon.resolve.resolve import inline_value
-from typethon.syntax.annotation_parts import annotated_parts, generic_name, subscripts, union_parts, unquoted
+from typethon.syntax.annotation_parts import (
+    annotated_parts,
+    awaited_part,
+    generic_name,
+    subscripts,
+    union_parts,
+    unquoted,
+)
 from typethon.syntax.astutil import parsed_at, source_text, tree_text
 from typethon.syntax.contracts import BORROW, CONTRACTS, contract_of
 from typethon.syntax.declarations import field_name
@@ -529,7 +536,27 @@ def callable_type(cx: FnCtxt, node: ast.Subscript) -> FnT:
         )
     given = [contract_of(unquoted(p)) for p in parts[0].elts]
     taken = [(resolve(cx, p), Mode(mode or Mode.READ.value)) for mode, p in given]
-    return callable_of(taken, result_type(cx, parts[1]))
+    return callable_of(taken, called_result_type(cx, parts[1]))
+
+
+def called_result_type(cx: FnCtxt, node: ast.expr) -> Type:
+    waited = awaited_part(node)
+    return result_type(cx, node) if waited is None else future_of_call(result_type(cx, waited))
+
+
+def generic_Awaitable(cx: FnCtxt, node: ast.Subscript) -> Type:
+    waited = awaited_part(node)
+    assert waited is not None
+    raise error_at(
+        node,
+        Code.INVALID_TYPE_FORM,
+        f"`{source_text(node.value)}[...]` is only the result of a `Callable[...]`, as a coroutine is awaited or "
+        "started as a task where a call makes it",
+        help_only(
+            f"pass the function, as `Callable[[], Awaitable[{source_text(waited)}]]`, or `await` first and pass the "
+            f"`{source_text(waited)}`; a function that gives one is an `async def` with `-> {source_text(waited)}`"
+        ),
+    )
 
 
 def generic_dict(cx: FnCtxt, node: ast.Subscript) -> Type:
@@ -550,6 +577,8 @@ GENERICS: dict[str, Callable[..., Type]] = {
     "Iterator": generic_Iterator,
     "AsyncIterator": generic_AsyncIterator,
     "Callable": generic_Callable,
+    "Awaitable": generic_Awaitable,
+    "Coroutine": generic_Awaitable,
     "Literal": generic_Literal,
     "Sequence": generic_Sequence,
     "Iterable": generic_Sequence,

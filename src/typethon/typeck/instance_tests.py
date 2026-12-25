@@ -296,7 +296,8 @@ def type_test(cx: FnCtxt, e: ast.Compare) -> Type | None:
     if any(runtime_class(m) not in names and set(names) & set(runtime_lineage(m)) for m in held):
         return None
     if len(held) > 1 or isinstance(t, OptT):
-        return member_type_test(cx, e, value, [n for n in tested if n.id in map(runtime_class, held)], negate)
+        met = tested if JSONV in held else [n for n in tested if n.id in map(runtime_class, held)]
+        return member_type_test(cx, e, value, met, negate)
     answer = runtime_class(t) in names
     same = all(same_in_cpython(cx, t, name) for name in names)
     fix = without_test(cx, e, answer != negate, all(certain(t, name) for name in names)) if same else NO_TEST

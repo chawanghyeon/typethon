@@ -3,7 +3,7 @@ from collections.abc import Container
 from typing import TypeGuard
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at
+from typethon.diagnostics.errors import error_at, help_only
 from typethon.syntax.astutil import parsed_at, tree_text
 from typethon.syntax.expressions import is_ellipsis, is_none, named, string_literal
 from typethon.syntax.walk import walk
@@ -11,6 +11,7 @@ from typethon.syntax.walk import walk
 ANNOTATED = "Annotated"
 LITERAL = "Literal"
 QUOTED = "quoted"
+AWAITED = {"Awaitable": 1, "Coroutine": 3}
 
 
 def last_name(node: ast.expr | None) -> str | None:
@@ -163,6 +164,21 @@ def type_names(annotation: ast.expr | None) -> set[str]:
 
 def subscripts(node: ast.Subscript) -> list[ast.expr]:
     return node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+
+
+def awaited_part(annotation: ast.expr) -> ast.expr | None:
+    ann = unquoted(annotation)
+    if not isinstance(ann, ast.Subscript) or generic_name(ann) not in AWAITED:
+        return None
+    parts, count = subscripts(ann), AWAITED[generic_name(ann) or ""]
+    if len(parts) == count:
+        return parts[-1]
+    raise error_at(
+        ann,
+        Code.INVALID_TYPE_FORM,
+        f"`{generic_name(ann)}` takes {count} type argument(s)",
+        help_only("write `Awaitable[T]`, or `Coroutine[Any, Any, T]`, where `T` is what `await` gives"),
+    )
 
 
 def named_base(base: ast.expr) -> str | None:

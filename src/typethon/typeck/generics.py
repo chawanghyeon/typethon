@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Note, error_at, help_only, inside_library, span_of
 from typethon.lowering.lower import lower_function
+from typethon.middle.callables import callable_of, future_of_call, value_result
 from typethon.middle.program import Func, FunctionValue, Param, ParamKind
 from typethon.middle.types import (
     BYTES,
@@ -14,6 +15,7 @@ from typethon.middle.types import (
     BoxFnT,
     ClassT,
     ClosureT,
+    CoroT,
     DictT,
     DynT,
     FnT,
@@ -25,7 +27,6 @@ from typethon.middle.types import (
     TupleT,
     Type,
     VarTupleT,
-    callable_of,
     components,
     immutable,
     item_type,
@@ -35,7 +36,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.resolve.resolve import defined_before, inline_defaults
-from typethon.syntax.annotation_parts import generic_name, subscripts, type_names, union_parts, unquoted
+from typethon.syntax.annotation_parts import awaited_part, generic_name, subscripts, type_names, union_parts, unquoted
 from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import called_name, calls_builtin, is_method
 from typethon.syntax.contracts import contract_of
@@ -291,7 +292,7 @@ def known_signature(cx: FnCtxt, a: ast.expr) -> FnT | None:
     require_settled(cx, func, a)
     require_concrete_function(a, func)
     own = func.params[len(a.captures) :]
-    return callable_of([(p.type, p.mode) for p in own if p.kind is ParamKind.POSITIONAL], func.ret)
+    return callable_of([(p.type, p.mode) for p in own if p.kind is ParamKind.POSITIONAL], value_result(func.ret))
 
 
 def function_argument(cx: FnCtxt, a: ast.expr, p: Param, pattern: ast.expr, bound: dict[str, Type]) -> Type:
@@ -307,7 +308,8 @@ def function_argument(cx: FnCtxt, a: ast.expr, p: Param, pattern: ast.expr, boun
     elif isinstance(params, ast.List) and unbound(cx, ret, bound):
         taken = [contract_of(unquoted(part)) for part in params.elts]
         given = [(substituted(cx, part, bound, a), Mode(mode or Mode.READ.value)) for mode, part in taken]
-        unify(cx, ret, result_given(cx, a, callable_of(given, INFERRED)), bound, a)
+        open_result = INFERRED if awaited_part(ret) is None else future_of_call(INFERRED)
+        unify(cx, ret, result_given(cx, a, callable_of(given, open_result)), bound, a)
     expected = taken_type(cx, pattern, p, bound, a)
     got = lent_argument(cx, a, expected, p)
     if got != expected:
@@ -321,7 +323,7 @@ def result_given(cx: FnCtxt, a: ast.expr, given: FnT) -> Type:
     if isinstance(a, FunctionValue):
         return lambda_return(cx, a, given)
     made = function_from(cx, a, given, Mode.READ)
-    if not isinstance(made, ClosureT) or made.sig.ret == INFERRED:
+    if not isinstance(made, ClosureT) or made.sig.ret in (INFERRED, future_of_call(INFERRED)):
         raise CompileError()
     return made.sig.ret
 
@@ -341,6 +343,8 @@ def unify(cx: FnCtxt, pattern: ast.expr, got: Type, bound: dict[str, Type], at: 
         bind_type_var(cx, ann.id, got, bound, at)
     elif union_parts(ann) is not None:
         unify_optional(cx, optional_part(ann, union_parts(ann) or []), got, bound, at)
+    elif isinstance(got, CoroT) and (waited := awaited_part(ann)) is not None:
+        unify(cx, waited, got.result, bound, at)
     elif isinstance(ann, ast.Subscript) and generic_name(ann) is not None:
         unify_generic(cx, ann, got, bound, at)
     elif not (type_names(ann) & set(cx.type_vars) or library_generic(cx, ann)):

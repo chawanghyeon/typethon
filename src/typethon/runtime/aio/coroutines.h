@@ -22,10 +22,13 @@ struct tt_handle {
     void *result;
     void (*drop)(void *);
     tt_handle *prev, *next;
+    void *owner;
+    void (*leave)(void *);
     _Alignas(max_align_t) char frame[];
 };
 
 typedef tt_handle *tt_Task;
+typedef tt_handle *tt_Acall;
 typedef tt_sleep tt_Asleep;
 typedef struct {
     tt_handle *job;
@@ -41,13 +44,20 @@ typedef struct {
 static tt_handle *tt_handles;
 static int64_t tt_handle_count, tt_handle_limit = 64;
 
+static void tt_handle_end(tt_handle *h) {
+    h->drop(h->frame);
+    void (*leave)(void *) = h->leave;
+    h->leave = NULL;
+    if (leave) leave(h->owner);
+}
+
 static void tt_handle_free(tt_handle *h) {
     if (h->prev) h->prev->next = h->next;
     else tt_handles = h->next;
     if (h->next) h->next->prev = h->prev;
     tt_handle_count--;
     if (h->task.failed) tt_task_release(&h->task);
-    h->drop(h->frame);
+    tt_handle_end(h);
     TT_CONTEXT_DROP(h->task.context);
     tt_free(h);
 }
@@ -70,7 +80,7 @@ static void tt_handles_sweep(void) {
 
 static void tt_handles_free_all(void) {
     for (tt_handle *h = tt_handles; h; h = h->next) h->refs++;
-    for (tt_handle *h = tt_handles; h; h = h->next) h->drop(h->frame);
+    for (tt_handle *h = tt_handles; h; h = h->next) tt_handle_end(h);
     while (tt_handles) tt_handle_free(tt_handles);
     tt_handle_limit = 64;
 }
@@ -83,6 +93,8 @@ static tt_handle *tt_handle_new(size_t size, bool (*poll)(void *, tt_task *), vo
     h->result = NULL;
     h->drop = drop;
     h->prev = NULL;
+    h->owner = NULL;
+    h->leave = NULL;
     h->next = tt_handles;
     if (tt_handles) tt_handles->prev = h;
     tt_handles = h;
@@ -144,6 +156,21 @@ static bool tt_task_ended(tt_Task *p, int line) {
     if (!tt_task_settled(p, line)) return false;
     tt_task_raise(&(*p)->task);
     return !tt_unwinding;
+}
+
+static bool tt_poll_Acall(tt_Acall *f, tt_task *task) { return (*f)->task.poll((*f)->frame, task); }
+
+static void tt_drop_Acall(tt_Acall *f) {
+    tt_handle *h = *f;
+    if (!h) return;
+    *f = NULL;
+    h->drop(h->frame);
+    if (--h->refs == 0) tt_handle_free(h);
+}
+
+static tt_Task tt_spawn_Acall(tt_Acall h) {
+    tt_task_spawn(&h->task);
+    return h;
 }
 
 static tt_Asleep tt_sleep_new(double seconds) {

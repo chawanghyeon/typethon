@@ -88,6 +88,8 @@ TYPE_FORMS = (
     "Literal",
     "Annotated",
     "Callable",
+    "Awaitable",
+    "Coroutine",
     "Sequence",
     "Iterable",
     "Iterator",

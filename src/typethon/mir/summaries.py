@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from functools import partial
 
 from typethon.diagnostics.errors import Span
+from typethon.middle.callables import called_future
 from typethon.middle.program import (
     INIT,
     ONCE,
@@ -89,6 +90,7 @@ from typethon.syntax.flow import suspended_tries
 Slot = tuple[str, str]
 PARAMETER, GROWN = "$parameter", "$grown"
 Running = Call | Drop | Await | Yield
+Made = tuple[str, list[Param], tuple[Operand, ...]]
 RUNNABLE = FnT | ClosureT | IterT | CoroT
 QUIET = Inline | NewException | Raise | Make | Catch
 
@@ -271,7 +273,7 @@ class Summaries:
         ]
         given = [body.locals[local].ty for body, node in spawns for local in places_in(node.args)]
         closed_later = {name for name, func in self.prog.funcs.items() if isinstance(func.ret, AsyncIterT)}
-        return closed_later | {t.func for t in given if isinstance(t, CoroT)}
+        return closed_later.union(self.resumed([t for t in given if isinstance(t, CoroT)]))
 
     def reached_calls(self, start: Iterable[str]) -> set[str]:
         found = set(start)
@@ -483,27 +485,32 @@ class Summaries:
                     pending.append(node.place.local)
         return found
 
-    def made_coroutine(self, node: Node) -> Func | None:
-        func = self.prog.funcs[node.callee.name] if isinstance(node, Call) and isinstance(node.callee, FnDef) else None
-        return func if func is not None and func.coroutine else None
+    def coroutine_calls(self, body: Body, node: Node) -> list[Made]:
+        rv = node.rvalue if isinstance(node, Assign) else None
+        found: list[Made] = []
+        if isinstance(rv, Aggregate) and rv.func is not None:
+            found = [(rv.func, self.captures(rv.func), rv.operands)]
+        elif isinstance(node, Call) and isinstance(node.callee, FnDef):
+            found = [(node.callee.name, self.prog.funcs[node.callee.name].params, node.args)]
+        elif isinstance(node, Call) and node.callee is Intrinsic.CALL and isinstance(node.args[0], Copy | Move):
+            names = self.called_through(place_type(body, node.args[0].place, self.fields))
+            found = [(name, self.prog.funcs[name].params[len(self.captures(name)) :], node.args[1:]) for name in names]
+        return [made for made in found if self.prog.funcs[made[0]].coroutine]
 
     def share(self, bodies: list[Body]) -> None:
-        making = [(body, made) for body in bodies if (made := [n for n in nodes(body) if self.made_coroutine(n)])]
+        making = [(body, [made for n in nodes(body) for made in self.coroutine_calls(body, n)]) for body in bodies]
         held = -1
         while held < len(self.awaited):
             held = len(self.awaited)
             for body, made in making:
-                shared = self.shared_in(body)
-                self.awaited |= {slot for node in made for slot in self.shares(body, node, shared)}
+                shared = self.shared_in(body) if made else {}
+                self.awaited |= {slot for call in made for slot in self.shares(body, call, shared)}
 
-    def shares(self, body: Body, node: Node, shared: dict[int, str]) -> set[tuple[str, str]]:
-        func = self.made_coroutine(node)
-        given = zip(node_operands(node), [] if func is None else func.params, strict=False)
-        return {
-            (func.name, p.name)
-            for op, p in given
-            if func is not None and isinstance(op, Copy) and op.place.local in shared and is_reference(body, op.place)
-        }
+    def shares(self, body: Body, made: Made, shared: dict[int, str]) -> set[tuple[str, str]]:
+        name, params, given = made
+        pairs = zip(given, params, strict=False)
+        lent = [(op.place, p) for op, p in pairs if isinstance(op, Copy) and p.mode is not Mode.OWN]
+        return {(name, p.name) for place, p in lent if place.local in shared and is_reference(body, place)}
 
     def shared_in(self, body: Body) -> dict[int, str]:
         params = self.prog.funcs[body.name].params
@@ -620,7 +627,9 @@ class Summaries:
         return [*self.resumed(types), *stored, *shown, *ended, *(self.hooks if hooked else [])]
 
     def resumed(self, types: list[Type]) -> list[str]:
-        found = [t.func for t in types if isinstance(t, IterT | CoroT | ClosureT)]
+        waiting = [t for t in types if called_future(t) is not None]
+        found = [t.func for t in types if isinstance(t, IterT | CoroT | ClosureT) and t not in waiting]
+        found += [value.func for value in self.values if value.sig.ret in waiting]
         return [*found, *(func for t in types if isinstance(t, FnT) for func in self.called_through(t))]
 
     def showing(self, types: list[Type]) -> list[str]:

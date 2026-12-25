@@ -18,6 +18,7 @@ from typethon.middle.contracts import CHANGED, KEEPS, contract_fix, lending_erro
 from typethon.middle.program import FIELD_LOCAL, FnDef, Intrinsic, shown_name
 from typethon.middle.special import uncopied
 from typethon.middle.types import (
+    BoxFnT,
     ClassT,
     CoroT,
     Fields,
@@ -167,6 +168,7 @@ class BorrowChecker:
                 {loan.id for loan in self.loans if loan.place.local in self.views},
                 self.closing | refs,
                 self.through_references(),
+                self.counted_calls(),
             ),
         )
         self.reach = solve(body, self.loan_analysis)
@@ -177,6 +179,14 @@ class BorrowChecker:
             if loan.place.projection[:1] == (Deref(),):
                 found.setdefault(loan.place.local, set()).add(loan.id)
         return found
+
+    def counted_calls(self) -> set[int]:
+        calls = [block.terminator for block in self.body.blocks]
+        return {id(c) for c in calls if isinstance(c, Call) and c.callee is Intrinsic.CALL and self.boxed_callee(c)}
+
+    def boxed_callee(self, node: Call) -> bool:
+        callee = node.args[0]
+        return isinstance(callee, Copy | Move) and isinstance(self.body.locals[callee.place.local].ty, BoxFnT)
 
     def lender_of(self, node: Statement | Terminator) -> str | None:
         if isinstance(node, Await):

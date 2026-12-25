@@ -2,6 +2,7 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
+from typethon.middle.callables import called_future
 from typethon.middle.library import Refusal, Site
 from typethon.middle.types import FLOAT, INT, NONE, SLEEP, CoroT, ListT, Mode, TaskT, Type, show
 from typethon.syntax.calls import starred
@@ -14,6 +15,7 @@ THREADS = (
     "belong to the event loop",
     "call the function in the coroutine, or make it an `async def` and `await` it",
 )
+RUN_VALUE = "write an `async def main()` that awaits the call, and `asyncio.run(main())`"
 REFUSED = {
     "asyncio.to_thread": Refusal(*THREADS),
     "asyncio.run_in_executor": Refusal(*THREADS),
@@ -46,6 +48,9 @@ def run(site: Site, e: ast.Call, expected: Type | None) -> Type:
         message = "`asyncio.run` takes a call of a coroutine function"
         raise error_at(e.args[0], Code.INVALID_ASYNC, message, help_only("write `asyncio.run(main())`"))
     result = site.waited(e.args[0])
+    if called_future(site.types.get(e.args[0])) is not None:
+        message = "`asyncio.run` takes a call of a coroutine function by its name, not one through a variable or field"
+        raise error_at(e.args[0], Code.INVALID_ASYNC, message, help_only(RUN_VALUE))
     site.arguments[e] = [e.args[0]]
     site.intrinsic(e, "run_loop")
     return result

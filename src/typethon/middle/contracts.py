@@ -62,6 +62,8 @@ MODULE_OF = {
     "NoReturn": "typing",
     "TextIO": "typing",
     "Callable": "collections.abc",
+    "Awaitable": "collections.abc",
+    "Coroutine": "collections.abc",
     "Iterator": "collections.abc",
     "AsyncIterator": "collections.abc",
 }

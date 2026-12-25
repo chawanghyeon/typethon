@@ -1,0 +1,8 @@
+error[invalid-async]: `asyncio.run` takes a call of a coroutine function by its name, not one through a variable or field
+  --> coroutine_value_run.py:10:24
+   |
+10 |     return asyncio.run(f())
+   |                        ^^^
+   = help: write an `async def main()` that awaits the call, and `asyncio.run(main())`
+
+1 error

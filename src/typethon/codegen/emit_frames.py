@@ -6,6 +6,7 @@ from typethon.codegen.emit_func import FuncEmitter, Literals
 from typethon.codegen.error_codes import raised_test
 from typethon.codegen.generators import DONE, RETURNED, drop_function, resume_prototype
 from typethon.codegen.values import zero
+from typethon.middle.callables import called_future
 from typethon.middle.library import Libraries
 from typethon.middle.program import Program
 from typethon.middle.types import NONE, AsyncIterT, CoroT, IterT, Kind, Type
@@ -205,8 +206,11 @@ class CoroutineEmitter(FrameEmitter):
         if term.destination is None:
             return [] if t.builtin else [f"({pointer})->state = {coroutines.TAKEN};"]
         dest, result = self.place(term.destination)
-        if not t.builtin:
-            return [f"{dest} = ({pointer})->_0;", f"({pointer})->state = {coroutines.TAKEN};"]
+        held = called_future(t) is not None
+        if held or not t.builtin:
+            value = coroutines.result_of(fut, result) if held else f"({pointer})->_0"
+            state = f"*(int32_t *){fut}->frame" if held else f"({pointer})->state"
+            return [f"{dest} = {value};", f"{state} = {coroutines.TAKEN};"]
         if t.func == "$future_join":
             return coroutines.taken_join(dest, fut, result, term.unwind)
         if t.func == "$future_gather_list":

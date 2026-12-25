@@ -10,6 +10,7 @@ from typethon.middle.types import (
     INFERRED,
     NONE,
     AsyncIterT,
+    CoroT,
     DictT,
     IterT,
     Kind,
@@ -260,8 +261,9 @@ def stmt_Return(cx: FnCtxt, s: ast.Return) -> None:
         infer_lent(cx, func, s.value)
     elif func.returned == INFERRED and not is_lambda_func(cx, func):
         infer_return(cx, func, s)
-    elif func.ret == INFERRED and s.value is not None:
-        func.ret = cx.enter.expr(cx, s.value, None, Mode.OWN)
+    elif func.returned == INFERRED and s.value is not None:
+        given = cx.enter.expr(cx, s.value, None, Mode.OWN)
+        func.ret = replace(func.ret, result=given) if isinstance(func.ret, CoroT) else given
     elif s.value is None:
         if func.returned != NONE:
             message = f"`{func.name}` must return {show(func.returned)}"

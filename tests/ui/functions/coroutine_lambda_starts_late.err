@@ -1,0 +1,15 @@
+error[invalid-async]: CPython works out `next_number()` when the lambda is called, and typethon when its coroutine is awaited
+  --> coroutine_lambda_starts_late.py:19:37
+   |
+19 |     print(await call(lambda: double(next_number())))
+   |                                     ^^^^^^^^^^^^^
+   = help: write an `async def` that awaits it, and pass that function
+
+error[invalid-async]: a lambda that gives a coroutine is a call of an `async def`
+  --> coroutine_lambda_starts_late.py:20:30
+   |
+20 |     print(await call(lambda: 3))
+   |                              ^
+   = help: write an `async def` that awaits it, and pass that function
+
+2 errors

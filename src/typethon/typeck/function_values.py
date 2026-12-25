@@ -4,6 +4,7 @@ from dataclasses import replace
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, CompileError, Edit, Fix, error_at, help_only, span_of
 from typethon.lowering.closures import Lifted, template
+from typethon.middle.callables import callable_of, called_future, gives_future, value_result
 from typethon.middle.contracts import KEEPS, contract_fix
 from typethon.middle.program import (
     LAMBDA,
@@ -21,13 +22,13 @@ from typethon.middle.types import (
     NONE,
     BoxFnT,
     ClosureT,
+    CoroT,
     DynT,
     FnT,
     IterT,
     Kind,
     Mode,
     Type,
-    callable_of,
     copy_call,
     immutable,
     may_return,
@@ -40,6 +41,7 @@ from typethon.syntax.rebinding import start, statement_at
 from typethon.syntax.statements import assigned_name
 from typethon.typeck.arguments import typed_arguments
 from typethon.typeck.collect import add_param, captured_mode, signature
+from typethon.typeck.coroutine_values import awaited_body, check_starts_late
 from typethon.typeck.dispatch import callback_fix
 from typethon.typeck.instances import settle_names
 from typethon.typeck.lineage import unresolved
@@ -135,9 +137,12 @@ def lambda_function(cx: FnCtxt, e: FunctionValue, expected: Type | None) -> Func
     if len(own) != len(expected.params) or a.defaults or a.kwonlyargs or a.vararg or a.kwarg:
         raise error_at(e, Code.INVALID_ARGUMENT_TYPE, f"this lambda must take {len(expected.params)} parameter(s)")
     given = node.body[0].value if isinstance(node.body[0], ast.Return) else None
-    if expected.ret == NONE and isinstance(given, ast.Call | ast.Await):
+    waited, ret = called_future(expected.ret), expected.ret
+    if waited is not None:
+        node.body, ret = awaited_body(node, waited.result), CoroT(e.func, waited.result)
+    elif ret == NONE and isinstance(given, ast.Call | ast.Await):
         node.body = [placed(ast.Expr(given), node.body[0])]
-    func = Func(e.func, [], expected.ret, node, lam=True)
+    func = Func(e.func, [], ret, node, lam=True)
     captured = [captured_type(cx, n, e.func) for n in e.captures]
     for i, (arg, t) in enumerate(zip(a.args, [*captured, *expected.params], strict=True)):
         mode = captured_mode(cx, func, arg.arg) if i < len(captured) else expected.modes[i - len(captured)]
@@ -148,10 +153,15 @@ def lambda_function(cx: FnCtxt, e: FunctionValue, expected: Type | None) -> Func
 
 def lambda_return(cx: FnCtxt, e: FunctionValue, given: FnT) -> Type:
     func = lambda_function(cx, e, given)
-    cx.enter.check_aside(cx, func)
-    if func.ret == INFERRED:
+    check_lambda(cx, func)
+    if func.returned == INFERRED:
         raise CompileError()
-    return func.ret
+    return value_result(func.ret)
+
+
+def check_lambda(cx: FnCtxt, func: Func) -> None:
+    cx.enter.check_aside(cx, func)
+    check_starts_late(cx, func)
 
 
 def without_parameters(cx: FnCtxt, e: FunctionValue) -> Type | None:
@@ -167,7 +177,7 @@ def infer_FunctionValue(cx: FnCtxt, e: FunctionValue, expected: Type | None, use
     if lam:
         expected = expected or without_parameters(cx, e)
         func = cx.funcs.get(e.func) or lambda_function(cx, e, expected)
-        cx.enter.check_aside(cx, func)
+        check_lambda(cx, func)
     else:
         func = defined(cx, e.func, e.captures) if lifted is not None else cx.funcs[e.func]
     owned = isinstance(present(expected), BoxFnT) or (expected is None and not lam)
@@ -183,28 +193,29 @@ def infer_FunctionValue(cx: FnCtxt, e: FunctionValue, expected: Type | None, use
     if unresolved(func):
         note_taken(cx, func, func.params[len(e.captures) :], wanted or FnT((), NONE))
         raise CompileError()
-    if wanted is not None and not lam and filled_by_call(func, func.params[len(e.captures) :], wanted.modes):
+    if wanted is not None and not lam and filled_by_call(func, func.params[len(e.captures) :], wanted):
         value = cx.bound_values[e] = filling(cx, e, func, len(wanted.params))
         cx.uses[value] = Mode.READ
         t = cx.types[value] = infer_FunctionValue(cx, value, expected, use)
         return t
     for name, p in zip(e.captures, func.params, strict=False):
         if owned:
-            owned_capture(cx, e, name, p)
+            owned_capture(cx, e, func, name, p)
         else:
-            cx.enter.expr(cx, name, p.type, p.mode)
+            cx.enter.expr(cx, name, p.type, Mode.READ if p.mode is Mode.OWN else p.mode)
     sig = function_type(cx, e, func, func.params[len(e.captures) :])
     return BoxFnT(may_return(sig)) if owned else ClosureT(func.name, sig)
 
 
-def filled_by_call(func: Func, own: list[Param], modes: list[Mode]) -> bool:
-    if func.generator or func.coroutine or func.receiver:
+def filled_by_call(func: Func, own: list[Param], wanted: FnT) -> bool:
+    if func.generator or func.receiver or func.coroutine != gives_future(wanted):
         return False
-    count = len(modes)
+    count = len(wanted.params)
     placed_params = [p for p in own if p.kind is ParamKind.POSITIONAL]
     left = [*placed_params[count:], *(p for p in own if p.kind is ParamKind.KEYWORD)]
     taken = count <= len(placed_params) or any(p.kind is ParamKind.PACKED for p in own)
-    pairs = list(zip([p.mode for p in placed_params], modes, strict=False))
+    takes = callable_of([(p.type, p.mode) for p in placed_params], value_result(func.ret))
+    pairs = list(zip(takes.modes, wanted.modes, strict=False))
     direct = len(placed_params) == len(own) == count and all(mine is given for mine, given in pairs)
     fits = all(mine in (Mode.READ, given) for mine, given in pairs)
     return taken and fits and not direct and all(p.default is not None for p in left)
@@ -240,7 +251,7 @@ def calling(name: str, params: list[str], call: ast.expr, at: ast.expr) -> ast.F
     return placed(node, at)
 
 
-def owned_capture(cx: FnCtxt, e: FunctionValue, name: ast.expr, p: Param) -> None:
+def owned_capture(cx: FnCtxt, e: FunctionValue, func: Func, name: ast.expr, p: Param) -> None:
     assert isinstance(name, ast.Name)
     if name.id in e.shared and p.mode is Mode.INOUT:
         raise error_at(
@@ -252,6 +263,14 @@ def owned_capture(cx: FnCtxt, e: FunctionValue, name: ast.expr, p: Param) -> Non
                 f"use `{name.id}` only before `{e.text}` is made, and make `{e.text}` once outside any loop, "
                 f"or call `{e.text}` only where it is written"
             ),
+        )
+    if func.coroutine and p.mode is Mode.INOUT:
+        raise error_at(
+            name,
+            Code.SHARED_REFERENCE,
+            f"`{e.text}` is kept and changes `{name.id}`, and two of its coroutines that wait at once would both "
+            f"hold `{name.id}` to change it",
+            help_only(f"move `{name.id}` to the top of the file, as tasks share module values only"),
         )
     if name.id in e.unstable and name.id in e.shared:
         raise error_at(
@@ -306,10 +325,10 @@ def function_type(cx: FnCtxt, e: FunctionValue, func: Func, params: list[Param])
                 f"`{e.text}` cannot be passed as a function value: its parameter `{p.name}` is keyword-only",
                 help_only("a `Callable[...]` passes each argument by position"),
             )
-    if func.generator or func.coroutine or func.receiver:
-        what = "a generator" if func.generator else "a coroutine" if func.coroutine else "a method"
+    if func.generator or func.receiver:
+        what = "a generator" if func.generator else "a method"
         raise error_at(e, Code.LENT_FUNCTION, f"`{e.text}` is {what}, which cannot be passed as a function value")
-    return callable_of([(p.type, p.mode) for p in params], func.ret)
+    return callable_of([(p.type, p.mode) for p in params], value_result(func.ret))
 
 
 def lent_function(cx: FnCtxt, e: ast.expr, t: ClosureT | BoxFnT, expected: FnT) -> FnT:

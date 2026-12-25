@@ -28,6 +28,7 @@ from typethon.codegen.unicode import definitions
 from typethon.codegen.unions import union_functions
 from typethon.codegen.values import drop
 from typethon.codegen.vtables import vtable_functions, vtable_types
+from typethon.middle.callables import called_future
 from typethon.middle.library import Emitted, Header, Libraries, Support
 from typethon.middle.program import INIT, DerivedFn, Extern, Intrinsic, Program
 from typethon.middle.special import method_of
@@ -132,6 +133,7 @@ def needed_files(prog: Program, bodies: list[Body], emitters: list[FuncEmitter],
 def early_headers(prog: Program, support: Support, bodies: list[Body]) -> list[Header]:
     headers = [*support.headers, *(part for part in support.parts if isinstance(part, Header))]
     waits = any(h.on_loop for h in headers) or any(f.asynchronous for f in prog.funcs.values())
+    waits = waits or any(map(called_future, used_types(prog, bodies, mentioned)))
     before, after = ([h for h in support.headers if h.on_loop is on_loop] for on_loop in (False, True))
     return [*named_codecs(calls_of(bodies)), *before, *(map(Header, ASYNC) if waits else ()), *after]
 
@@ -255,13 +257,13 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     helpers += [list(dict.fromkeys(text for e in emitters for text in e.helpers))]
     tail = main_function(prog, bodies, libraries) if glue is None else glue
     statics = module_values(named.get(INIT))
-    closures = boxes(prog, bodies)
+    closures = [*thunks(prog, bodies, found.fns), *boxes(prog, bodies)]
     defs = used_definitions(
         [d for type_defs in helpers for d in type_defs],
         [*top, *out, *unicode, *statics, *models, *functions, *closures, *tail],
     )
     out += map(prototype, defs)
     out += [line for e in emitters for line in e.declarations()]
-    out += [*thunks(prog, bodies, found.fns), *closures]
+    out += closures
     out += [*defs, *unicode, *statics, *models, *functions, *tail]
     return CProgram("\n".join([literals.definition(), *top, *out]) + "\n", included.link())

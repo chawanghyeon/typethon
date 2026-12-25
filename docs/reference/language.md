@@ -293,6 +293,46 @@ if __name__ == "__main__":
   (`borrow-conflict`). Copy what is needed into a local first.
 - The result of a task that is a list, a text or an object is taken by one `await`. A second one raises `RuntimeError`.
 
+An `async def` is a value of `Callable[[A], Awaitable[T]]`, also written `Callable[[A], Coroutine[Any, Any, T]]`:
+
+```python
+import asyncio
+from collections.abc import Awaitable, Callable
+from typing import TypeVar
+
+T = TypeVar("T")
+
+
+async def retry(f: Callable[[], Awaitable[T]], times: int) -> T:
+    for attempt in range(times):
+        try:
+            return await f()
+        except ConnectionError:
+            print("again", attempt)
+    raise TimeoutError("gave up")
+
+
+async def fetch(name: str) -> str:
+    await asyncio.sleep(0)
+    return name.upper()
+
+
+async def main() -> None:
+    print(await retry(lambda: fetch("ab"), 3))
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+- `Awaitable[T]` stands nowhere else. Pass the function, not the coroutine it makes.
+- A function that starts `f()` as a task, with `create_task` or `gather`, takes `f` as `own[Callable[...]]`, because the task
+  may outlive a function that was only lent. A list or an object it gives to `f` is `own` inside the `Callable`:
+  `Callable[[own[list[str]]], Awaitable[None]]`.
+- An `async def` that is returned or stored may read the variables around it, but not change them.
+- A lambda is one call of an `async def`, whose arguments are plain values or functions: `lambda: fetch(url)`. For
+  `lambda: fetch(next_url())` write an `async def`, because CPython runs `next_url()` before the coroutine is awaited.
+
 ### Exceptions
 
 - An exception frees what each function on its way out owns. `finally` and `with` run as in Python.
@@ -568,6 +608,7 @@ CPython runs the same source with the same output, outside the table of [differe
 | enum, dataclass, class | see below and [Classes](#classes-and-subclasses) |
 | `Decimal`, `UUID`, `Path`, `date`, `time`, `datetime`, `timedelta` | from their modules |
 | `Callable[[A], R]` | see [Closures](#closures-and-function-values) |
+| `Awaitable[T]`, `Coroutine[Any, Any, T]` | only as the result of a `Callable`, see [Tasks](#tasks-and-async) |
 | `Name = Literal[...]`, `Name: TypeAlias = ...`, `Annotated[T, ...]`, `Final`, `ClassVar`, `Self`, `NoReturn` | an alias has no type variable. One that names itself is accepted for a whole JSON value, `Json = dict[str, "Json"] \| list["Json"] \| str \| int \| float \| bool \| None`, and read as `Any` |
 
 A dict key or a set item is an `int`, `str`, `bytes`, `bool`, enum member, `Decimal`, `UUID`, date or time, or a tuple,
@@ -652,7 +693,7 @@ if __name__ == "__main__":
 ### `Callable` and `TypedDict`
 
 - A function value takes its arguments by position. It is a function, a lambda, a class, a method such as `obj.save` or
-  `str.upper`, or a builtin such as `len`. A generator and a coroutine are not values.
+  `str.upper`, or a builtin such as `len`. A generator is not a value.
 - A `Callable` parameter may default to a function or a builtin defined above it, as `log: Callable[[str], None] = print`. A
   function that an extension module exports has no such default.
 - A function with more parameters than the `Callable` fits when each of the others has a default, as Python calls it.

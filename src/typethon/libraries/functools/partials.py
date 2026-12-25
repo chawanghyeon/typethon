@@ -68,12 +68,14 @@ class Partials(Transformer):
             return self.nested(node, name, value)
         return []
 
-    def target(self, e: ast.expr) -> tuple[list[ast.arg], list[ast.expr]] | None:
-        found = self.functions.get(e.id) if isinstance(e, ast.Name) else None
-        skipped = 0
+    def function_of(self, e: ast.expr) -> tuple[Function | None, int]:
         if isinstance(e, ast.Attribute) and self.around[0].args.args and self.methods:
             receiver = self.around[0].args.args[0].arg
-            found, skipped = self.methods.get(e.attr) if named(e.value, (receiver,)) else None, 1
+            return self.methods.get(e.attr) if named(e.value, (receiver,)) else None, 1
+        return self.functions.get(e.id) if isinstance(e, ast.Name) else None, 0
+
+    def target(self, e: ast.expr) -> tuple[list[ast.arg], list[ast.expr]] | None:
+        found, skipped = self.function_of(e)
         if found is None or not only_positional(found.args) or found.decorator_list:
             return None
         return found.args.args[skipped:], found.args.defaults
@@ -87,10 +89,16 @@ class Partials(Transformer):
         given = [loaded(p.arg, node) for p in params.args]
         named_given = [placed(ast.keyword(p.arg, loaded(p.arg, node)), node) for p in params.kwonlyargs]
         made = placed(ast.Call(function, [*bound, *given], [*keywords, *named_given]), call)
-        body: list[ast.stmt] = [placed(ast.Return(made), node)]
-        definition = ast.FunctionDef(name, params, body, [], None, None, type_params=[])
+        definition = self.definition(name, params, call.args[0], made)
         write_as(placed(definition, node), node)
         return [*self.kept.taken(), definition]
+
+    def definition(self, name: str, params: ast.arguments, function: ast.expr, made: ast.Call) -> Function:
+        if not isinstance(self.function_of(function)[0], ast.AsyncFunctionDef):
+            body: list[ast.stmt] = [placed(ast.Return(made), made)]
+            return ast.FunctionDef(name, params, body, [], None, None, type_params=[])
+        body = [placed(ast.Return(placed(ast.Await(made), made)), made)]
+        return ast.AsyncFunctionDef(name, params, body, [], None, None, type_params=[])
 
     def left(self, node: ast.Assign, name: str, call: ast.Call) -> ast.arguments:
         found = self.target(call.args[0])

@@ -1,0 +1,8 @@
+error[shared-reference]: `add` is kept and changes `seen`, and two of its coroutines that wait at once would both hold `seen` to change it
+  --> coroutine_value_changes_capture.py:13:12
+   |
+13 |     return add
+   |            ^^^
+   = help: move `seen` to the top of the file, as tasks share module values only
+
+1 error

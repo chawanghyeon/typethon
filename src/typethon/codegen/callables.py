@@ -2,6 +2,7 @@ from itertools import starmap
 
 from typethon.codegen.c_names import c_function, ctype, mangle
 from typethon.codegen.values import drop
+from typethon.middle.callables import gives_future
 from typethon.middle.program import Param, Program
 from typethon.middle.types import NONE, BoxFnT, ClosureT, FnT, Mode, Type, is_copy
 from typethon.mir.body import Aggregate, Assign, Body
@@ -49,15 +50,35 @@ def closure_def(prog: Program, t: ClosureT) -> str:
     return f"struct {ctype(t)} {{ {ctype(t.sig)} head;{fields} }};"
 
 
+def thunk_arguments(prog: Program, t: ClosureT, held: bool) -> str:
+    captured = captured_params(prog, t)
+    given = [(p, f"&c->c{i}" if held and by_pointer(p) else f"c->c{i}") for i, p in enumerate(captured)]
+    own = prog.funcs[t.func].params[len(captured) :]
+    lent = [Mode.READ] * len(captured) + t.sig.modes
+    given += [(p, f"a{i}") for i, p in enumerate(own)]
+    pairs = zip(given, lent, strict=True)
+    copied = [p.mode is Mode.OWN and mode is not Mode.OWN and not is_copy(p.type) for (p, _), mode in pairs]
+    texts = [f"tt_copy_{mangle(p.type)}({at})" if copy else at for (p, at), copy in zip(given, copied, strict=True)]
+    return ", ".join(texts)
+
+
+def future_made(prog: Program, t: ClosureT, call: str, counted: bool) -> str:
+    made = f"tt_new_{mangle(prog.funcs[t.func].ret)}({call})"
+    if not counted:
+        return f"return {made};"
+    kept = f"c->q.refs++; h->owner = c; h->leave = tt_leave_{mangle(BoxFnT(t.sig))};"
+    return f"tt_handle *h = {made}; {kept} return h;"
+
+
 def thunk(prog: Program, t: ClosureT, held: bool = False) -> str:
     captured = captured_params(prog, t)
     params = ", ".join([f"{ctype(t.sig)} *self", *(f"{argument_type(*p)} a{i}" for i, p in enumerate(t.sig.taken))])
-    fields = [f"&c->c{i}" if held and by_pointer(p) else f"c->c{i}" for i, p in enumerate(captured)]
-    args = ", ".join([*fields, *(f"a{i}" for i in range(len(t.sig.params)))])
-    call = f"{c_function(t.func)}({args})"
+    call = f"{c_function(t.func)}({thunk_arguments(prog, t, held)})"
     owner = block_name(t) if held else ctype(t)
     opened = f"{owner} *c = ({owner} *)self; " if captured else "(void)self; "
     body = f"{call};" if t.sig.ret == NONE else f"return {call};"
+    if gives_future(t.sig):
+        body = future_made(prog, t, call, held and bool(captured))
     return f"static {returned(t.sig.ret)} {thunk_name(t, held)}({params}) {{ {opened}{body} }}"
 
 
@@ -132,7 +153,9 @@ def block_functions(prog: Program, t: ClosureT) -> list[str]:
 
 def box_functions(t: BoxFnT) -> list[str]:
     m, ct, q = mangle(t), ctype(t), block_type(t)
+    leave = [f"static void tt_leave_{m}(void *p) {{ {ct} q = p; tt_drop_{m}(&q); }}"] if gives_future(t) else []
     return [
+        *leave,
         f"static void tt_drop_{m}({ct} *p) {{ {q} *q = *p; if (q && --q->refs == 0) q->release(q); }}",
         f"static {ct} tt_copy_{m}({ct} *p) {{ if (*p) (*p)->refs++; return *p; }}",
         f"static bool tt_eq_{m}({ct} *a, {ct} *b) {{ "

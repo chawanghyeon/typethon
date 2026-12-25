@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
-from typethon.syntax.annotation_parts import annotated_parts, subscripts, type_names
+from typethon.syntax.annotation_parts import annotated_parts, awaited_part, subscripts, type_names
 from typethon.syntax.arguments import fixed_parameters, keyword_defaults, only_positional, positional_defaults
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name, called_on
@@ -20,7 +20,7 @@ from typethon.syntax.walk import copied, walk
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 TYPE_FORMS = ("TypeVar", "ParamSpec")
-DROPPED_IMPORTS = {"typing": ("ParamSpec", "Concatenate", "Callable")}
+DROPPED_IMPORTS = {"typing": ("ParamSpec", "Concatenate", "Callable", "Awaitable", "Coroutine")}
 SIGNATURE = "its parameters stand for the parameters of the function it decorates"
 SHAPE = "a decorator is a function whose last statement returns the function it defines, as `return wrapper`"
 ONLY_CALLED = (
@@ -489,8 +489,9 @@ class Expander:
             return {}
         parts = subscripts(given)
         found: dict[str, ast.expr] = {}
-        if len(parts) == 2 and isinstance(parts[1], ast.Name) and parts[1].id in self.typevars:
-            found[parts[1].id] = copied(shape.returns) or ast.Constant(None)
+        ret = (awaited_part(parts[1]) or parts[1]) if len(parts) == 2 else None
+        if isinstance(ret, ast.Name) and ret.id in self.typevars:
+            found[ret.id] = copied(shape.returns) or ast.Constant(None)
         if isinstance(parts[0], ast.List):
             for item, arg in zip(parts[0].elts, shape.positional(), strict=False):
                 if isinstance(item, ast.Name) and item.id in self.typevars and arg.annotation is not None:

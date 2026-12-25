@@ -1,5 +1,5 @@
 import asyncio
-from typing import Awaitable, Self
+from typing import SupportsInt, Self
 
 
 class A:

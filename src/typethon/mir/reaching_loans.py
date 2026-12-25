@@ -38,6 +38,7 @@ class Keeping:
     buffers: set[int]
     closing: set[Local]
     through: dict[Local | None, set[int]]
+    counted: set[int]
 
 
 def let_go(node: Node) -> set[Local]:
@@ -65,7 +66,7 @@ class ReachingLoans:
         self.activated, self.roots, self.views = keeping.activated, keeping.roots, keeping.views
         self.buffers, self.closing = keeping.buffers, keeping.closing
         self.resting, self.waiting = keeping.resting, keeping.waiting
-        self.through = keeping.through
+        self.through, self.counted = keeping.through, keeping.counted
         self.loans = loans
         self.live_after = live_after
         self.live_in = live_in
@@ -77,6 +78,8 @@ class ReachingLoans:
         operands = node_operands(node)
         if isinstance(node, Call) and node.callee in COUNTED_FUTURES:
             return ()
+        if id(node) in self.counted:
+            return operands[1:]
         if isinstance(node, Call) and node.callee is Intrinsic.SORTED_BY:
             return operands[1:2]
         roots = self.roots.get(node.callee.name) if isinstance(node, Call) and isinstance(node.callee, FnDef) else None

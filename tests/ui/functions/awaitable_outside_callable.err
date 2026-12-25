@@ -1,0 +1,8 @@
+error[invalid-type-form]: `Awaitable[...]` is only the result of a `Callable[...]`, as a coroutine is awaited or started as a task where a call makes it
+ --> awaitable_outside_callable.py:9:28
+  |
+9 | async def total(jobs: list[Awaitable[int]]) -> int:
+  |                            ^^^^^^^^^^^^^^
+  = help: pass the function, as `Callable[[], Awaitable[int]]`, or `await` first and pass the `int`; a function that gives one is an `async def` with `-> int`
+
+1 error

@@ -1,7 +1,7 @@
-error[unresolved-import]: typethon has no `typing.Awaitable`; `typing` provides `Annotated`, `Any`, `ClassVar`, `Final`, `Generic`, `Literal`, `NamedTuple`, `Never`, `NewType`, `NoReturn`, `Optional`, `Protocol`, `Self`, `TypeAlias`, `TypeVar`, `Union`
+error[unresolved-import]: typethon has no `typing.SupportsInt`; `typing` provides `Annotated`, `Any`, `ClassVar`, `Final`, `Generic`, `Literal`, `NamedTuple`, `Never`, `NewType`, `NoReturn`, `Optional`, `Protocol`, `Self`, `TypeAlias`, `TypeVar`, `Union`
  --> lost_import_beside_library.py:2:1
   |
-2 | from typing import Awaitable, Self
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 | from typing import SupportsInt, Self
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 1 error

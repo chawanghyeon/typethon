@@ -1,0 +1,8 @@
+error[invalid-async]: CPython works out `SETTINGS.url` when the lambda is called, and typethon when its coroutine is awaited
+  --> coroutine_lambda_reads_module_field.py:23:36
+   |
+23 |     print(await call(lambda: fetch(SETTINGS.url)))
+   |                                    ^^^^^^^^^^^^
+   = help: write an `async def` that awaits it, and pass that function
+
+1 error

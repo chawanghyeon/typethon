@@ -1,3 +1,4 @@
+from typethon.middle.callables import called_future
 from typethon.middle.program import LAMBDA, LOCALS, SUPER
 from typethon.middle.types import (
     BOOL,
@@ -41,6 +42,8 @@ COMPOSED: dict[type, str] = {TupleT: "T", UnionT: "U", FnT: "F", BoxFnT: "H"}
 
 
 def part_name(t: Type) -> str:
+    if called_future(t) is not None:
+        return f"Acall_{part_name(components(t)[0])}"
     return f"Task_{mangle(t.result)}" if isinstance(t, TaskT) else mangle(t)
 
 

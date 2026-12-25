@@ -298,6 +298,7 @@ BYTES = Prim("bytes")
 NONE = Prim("None")
 NEVER = NeverT("None")
 SLEEP = CoroT("$future_sleep", NONE, native="Asleep")
+CALL_FUTURE = "$future_call"
 EXCEPTION = Prim("exception")
 EXIT_CODE = OptT(UnionT((INT, STR)))
 FILE = Prim("file")
@@ -405,7 +406,7 @@ def components(t: Type) -> list[Type]:
         return [t.key, t.value]
     if isinstance(t, BoxFnT):
         return [*t.sig.params, t.sig.ret]
-    return embedded(t)
+    return [t.result] if isinstance(t, CoroT) and t.func == CALL_FUTURE else embedded(t)
 
 
 def has_error(t: Type) -> bool:
@@ -645,11 +646,6 @@ def may_return(sig: FnT) -> FnT:
     return replace(sig, ret=NONE) if diverges(sig) else sig
 
 
-def callable_of(params: list[tuple[Type, Mode]], ret: Type) -> FnT:
-    changing = tuple(None if mode is Mode.READ else mode for _, mode in params)
-    return FnT(tuple(t for t, _ in params), ret, changing if any(changing) else ())
-
-
 def shown_name(t: Named) -> str:
     if isinstance(t, LitT):
         return f"Literal[{', '.join(map(repr, t.values))}]"
@@ -788,7 +784,8 @@ def shown_generic(t: SetT | IterT | FnT | ClosureT | BoxFnT | CoroT | TaskT) -> 
     if isinstance(t, SetT):
         return f"{'frozenset' if isinstance(t, FrozenSetT) else 'set'}[{show(t.elem)}]"
     if isinstance(t, CoroT | TaskT):
-        head = "Coroutine[None, None, " if isinstance(t, CoroT) else "asyncio.Task["
+        made = ("Awaitable[" if t.func == CALL_FUTURE else "Coroutine[None, None, ") if isinstance(t, CoroT) else ""
+        head = made or "asyncio.Task["
         return f"{head}{show(t.result)}]"
     if t.result != NONE:
         return f"Generator[{show(t.item)}, None, {show(t.result)}]"

@@ -715,9 +715,11 @@ name = "typethon.middle has no import cycle"
 type = "layers"
 exhaustive = true
 containers = ["typethon.middle"]
-layers = [    "conversions",
+layers = [
+    "conversions",
     "contracts",
     "special",
+    "callables",
     "library",
     "program",
     "natives",
@@ -1396,6 +1398,7 @@ layers = [
     "collect",
     "instances",
     "native_calls",
+    "coroutine_values",
     "awaits",
     "builtin_calls",
     "enum_calls",

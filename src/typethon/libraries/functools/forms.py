@@ -9,6 +9,7 @@ from typethon.middle.program import public
 from typethon.syntax.arguments import only_positional, positional_defaults
 from typethon.syntax.astutil import relocated, tree_text
 from typethon.syntax.contracts import hand_on_borrow
+from typethon.syntax.declarations import functions_by_name
 from typethon.syntax.expressions import is_literal, literal_type_name, named
 from typethon.syntax.new_nodes import lambda_of
 from typethon.syntax.walk import copied, walk
@@ -31,7 +32,7 @@ def partial_lambda(node: ast.Call, params: list[str]) -> ast.Lambda:
     return lambda_of(node, params, partial_call(node, params))
 
 
-def left_over(target: ast.FunctionDef, node: ast.Call) -> int | None:
+def left_over(target: ast.FunctionDef | ast.AsyncFunctionDef, node: ast.Call) -> int | None:
     held = positional_defaults(target.args)
     named_given = {kw.arg for kw in node.keywords}
     if (
@@ -146,6 +147,7 @@ class FunctoolsForms(Forms):
     def __init__(self, program: Rewriting, tree: ast.Module) -> None:
         super().__init__(program, tree)
         self.listed = listed_names(tree)
+        self.defined = functions_by_name(tree.body)
 
     def offered(self, name: str) -> bool:
         return public(name) if self.listed is None else name in self.listed
@@ -185,7 +187,7 @@ class FunctoolsForms(Forms):
 
     def partial(self, node: ast.Call) -> ast.expr:
         function = node.args[0] if node.args else None
-        target = self.program.functions.get(function.id) if isinstance(function, ast.Name) else None
+        target = self.defined.get(function.id) if isinstance(function, ast.Name) else None
         bound = [*node.args[1:], *(kw.value for kw in node.keywords)]
         left = None if target is None else left_over(target, node)
         if left is None or not all(is_literal(b) or isinstance(b, ast.Name) for b in bound):

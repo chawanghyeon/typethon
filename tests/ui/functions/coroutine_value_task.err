@@ -1,0 +1,15 @@
+error[invalid-async]: `asyncio.create_task` runs `f` as a task of its own, which may outlive the function lent to it
+  --> coroutine_value_task.py:15:32
+   |
+15 |     task = asyncio.create_task(f())
+   |                                ^
+   = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[invalid-async]: `asyncio.create_task` runs `self.f` as a task of its own, which cannot borrow `words`: the caller could change it while the task waits
+  --> coroutine_value_task.py:25:43
+   |
+25 |         task = asyncio.create_task(self.f(words))
+   |                                           ^^^^^
+   = help: write `own[list[str]]` in the `Callable[[...], Awaitable[...]]`, and hand the value over
+
+2 errors

@@ -4,6 +4,7 @@ from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
+from typethon.middle.callables import called_future
 from typethon.middle.contracts import contract_fix
 from typethon.middle.program import DerivedFn, Func, Intrinsic, Param, shown_name
 from typethon.middle.types import (
@@ -14,7 +15,9 @@ from typethon.middle.types import (
     TASK_ERROR,
     TASK_RESULT,
     AsyncIterT,
+    BoxFnT,
     CoroT,
+    FnT,
     Kind,
     ListT,
     Mode,
@@ -22,7 +25,9 @@ from typethon.middle.types import (
     TaskT,
     TupleT,
     Type,
+    immutable,
     is_copy,
+    present,
     show,
 )
 from typethon.syntax.astutil import source_text
@@ -167,10 +172,11 @@ def spawned(cx: FnCtxt, e: ast.Call, what: str) -> list[Type]:
             raise error_at(a, Code.INVALID_ASYNC, f"{what} takes a call of a coroutine function", frame_rule(cx))
         cx.consumed.add(a)
         t = typed_argument(cx, a, (None, Mode.OWN), i, what)
-        if not isinstance(t, CoroT) or t.builtin:
+        if not isinstance(t, CoroT) or (t.builtin and called_future(t) is None):
             raise error_at(a, Code.INVALID_ASYNC, f"{what} takes a call of a coroutine function, not {show(t)}")
         lent_apart(cx, a)
         shares_nothing(cx, a, what)
+        value_shares_nothing(cx, a, what)
         found.append(t.result)
     return found
 
@@ -193,6 +199,36 @@ def shares_nothing(cx: FnCtxt, call: ast.Call, what: str) -> None:
             "the caller could change it while the task waits",
             shared_advice(cx, callee, callee.params[shared[0]], given.get(shared[0])),
         )
+
+
+def value_shares_nothing(cx: FnCtxt, call: ast.Call, what: str) -> None:
+    if called_future(cx.types.get(call)) is None:
+        return
+    callee, *given = cx.arguments[call]
+    sig = present(cx.types[callee])
+    if isinstance(sig, FnT):
+        text = f"{what} runs `{source_text(callee)}` as a task of its own, which may outlive the function lent to it"
+        raise error_at(callee, Code.INVALID_ASYNC, text, owned_callee(cx, callee))
+    assert isinstance(sig, BoxFnT)
+    for a, (t, mode) in zip(given, sig.sig.taken, strict=True):
+        copied = is_none(a) or (mode is Mode.READ and (immutable(t) or module_value(cx, a)))
+        if mode is not Mode.OWN and not copied:
+            raise error_at(
+                a,
+                Code.INVALID_ASYNC,
+                f"{what} runs `{source_text(callee)}` as a task of its own, which cannot borrow `{source_text(a)}`: "
+                "the caller could change it while the task waits",
+                help_only(f"write `own[{show(t)}]` in the `Callable[[...], Awaitable[...]]`, and hand the value over"),
+            )
+
+
+def owned_callee(cx: FnCtxt, callee: ast.expr) -> Fix:
+    func = cx.current()
+    name = callee.id if isinstance(callee, ast.Name) else None
+    param = next((p for p in func.params if p.name == name and not p.captured), None)
+    if param is None or param.name in func.patterns:
+        return help_only("take it as `own[Callable[...]]`")
+    return contract_fix(cx, func.name, param, Mode.OWN)
 
 
 def arguments_given(cx: FnCtxt, callee: Func, call: ast.Call) -> dict[int, ast.expr]:
@@ -246,7 +282,9 @@ def unconsumed(cx: FnCtxt, e: ast.expr) -> None:
     if e in cx.consumed:
         return
     fix = frame_rule(cx)
-    if cx.current().asynchronous:
+    if cx.current().lam:
+        fix = help_only("write `Callable[[...], Awaitable[T]]` where the type of this lambda is declared")
+    elif cx.current().asynchronous:
         fix = Fix("await it", Applicability.UNSAFE, (replaced(e, f"await {source_text(e)}"),))
     raise error_at(e, Code.INVALID_ASYNC, f"`{source_text(e)}` makes a coroutine that nothing awaits", fix)
 

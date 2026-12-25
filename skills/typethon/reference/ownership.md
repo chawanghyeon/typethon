@@ -175,7 +175,7 @@ list has nodes with several owners. Keep all nodes in one `list[Node]` or `dict[
 
 ## Functions as values
 
-A generator, a coroutine, and a function with an `inout` parameter or a `borrow` result cannot be passed or stored as a
+A generator and a function with a `borrow` result cannot be passed or stored as a
 `Callable`. A lambda or nested function that is returned or stored copies the texts and numbers it reads, and the lists
 and objects it reads are handed over to it. One that reads a loop variable is rejected, so make it in a function:
 
@@ -204,6 +204,8 @@ if __name__ == "__main__":
   which `x = yield from g()` reads. Its iterator stays in the variable or
   loop that made it: it is not passed, returned or stored. Pass a list instead.
 - A coroutine is awaited, or passed directly to `asyncio.create_task`, `gather` or `wait_for`.
+- A function that takes an `async def` writes `Callable[[A], Awaitable[T]]`, and `await f(x)` calls it. One that starts it as a
+  task, or keeps it, takes `own[Callable[[A], Awaitable[T]]]`.
 - Tasks share module values only. Write `RESULTS: list[int] = []` or `pool = Pool()` at the top of the file, name it in
   `global` where a function changes it, and pass it: `create_task(work(RESULTS))`, `create_task(pool.run())`. A task that
   changes what it is given takes it as `inout[...]`.
