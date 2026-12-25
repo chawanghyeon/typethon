@@ -1,0 +1,15 @@
+error[invalid-key-type]: a dict key needs a known type, got Any | None
+ --> any_keyed_comprehension.py:5:14
+  |
+5 |     table = {r.get("name"): r for r in rows}
+  |              ^^^^^^^^^^^^^
+  = help: write the type, which checks each key: `: dict[str, dict[str, Any]]` (unsafe fix)
+
+error[invalid-key-type]: a set item needs a known type, got Any
+ --> any_keyed_comprehension.py:6:14
+  |
+6 |     names = {r["name"] for r in rows}
+  |              ^^^^^^^^^
+  = help: write the type, which checks each key: `: set[str]` (unsafe fix)
+
+2 errors

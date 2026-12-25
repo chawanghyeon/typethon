@@ -2,10 +2,21 @@ import ast
 from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Applicability, Edit, Fix, Span, error_at, help_only, replaced, span_of
+from typethon.diagnostics.errors import (
+    Applicability,
+    Edit,
+    Fix,
+    Span,
+    error_at,
+    help_only,
+    replaced,
+    span_of,
+    written_after,
+)
+from typethon.middle.contracts import type_fix
 from typethon.middle.types import FLOAT, INT, JSONV, STR, ListT, OptT, Type, present, show
 from typethon.syntax.astutil import source_text
-from typethon.syntax.rebinding import end
+from typethon.syntax.rebinding import end, start, statement_at
 from typethon.syntax.typed_before import same_reads, typed_before, wanted_name
 from typethon.typeck.item_evidence import item_type_shown, type_shown
 from typethon.typeck.state import FnCtxt
@@ -65,9 +76,25 @@ def typed_first(cx: FnCtxt, e: ast.expr, wanted: Type | None = None) -> Fix:
     return Fix(message, Applicability.UNSAFE, tuple(edits))
 
 
-def require_key(cx: FnCtxt, key: ast.expr, t: Type, what: str = "a dict key") -> None:
+def typed_target(cx: FnCtxt, key: ast.expr, whole: Type) -> Fix | None:
+    held = statement_at(cx.errors.text_at(key), start(key))
+    if not isinstance(held, ast.Assign) or not isinstance(held.targets[0], ast.Name) or len(held.targets) != 1:
+        return None
+    part = held.value.key if isinstance(held.value, ast.DictComp) else getattr(held.value, "elt", None)
+    if part is None or start(part) != start(key) or end(part) != end(key):
+        return None
+    edit = written_after(held.targets[0], f": {cx.errors.show(show(whole))}")
+    placed = replace(edit, span=replace(edit.span, file=span_of(key).file))
+    found = type_fix(cx.errors, placed, "the type, which checks each key")
+    return replace(found, applicability=Applicability.UNSAFE)
+
+
+def require_key(cx: FnCtxt, key: ast.expr, t: Type, what: str = "a dict key", whole: Type | None = None) -> None:
     if present(t) != JSONV:
         return
+    fix = None if whole is None else typed_target(cx, key, whole)
+    if fix is not None:
+        raise error_at(key, Code.INVALID_KEY_TYPE, f"{what} needs a known type, got {show(t)}", fix)
     var = cx.current().vars.get(cx.bindings.key(key)) if isinstance(key, ast.Name) else None
     wanted = OptT(STR) if var is not None and isinstance(var.type, OptT) else STR
     message = f"{what} needs a known type, got {show(t)}"

@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.lowering.iterables import one_for_all
-from typethon.middle.program import DictView, ForLoop, LoopKind, Taken, Taking
+from typethon.middle.program import DictView, ForLoop, Intrinsic, LoopKind, Taken, Taking
 from typethon.middle.shared_copies import shared_copy
 from typethon.middle.special import BACKWARD
 from typethon.middle.types import (
@@ -279,7 +279,7 @@ def loop_element(cx: FnCtxt, s: ast.For) -> tuple[Kind, Type]:
 def fresh_list(cx: FnCtxt, it: ast.expr) -> bool:
     if type(cx.types.get(it)) is not ListT:
         return False
-    if it in cx.opened_reads:
+    if it in cx.opened_reads or cx.calls.get(it) is Intrinsic.DEEPCOPY:
         return True
     if isinstance(it, ast.List | ast.Tuple | ast.ListComp):
         return it not in cx.comprehensions or cx.comprehensions[it][0] not in cx.lent_gathers

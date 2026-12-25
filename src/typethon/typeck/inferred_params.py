@@ -21,15 +21,40 @@ from typethon.lowering.lowered import Untyped
 from typethon.middle.contracts import in_signature, nameable, result_error, type_advice, type_fix
 from typethon.middle.program import INIT, LAMBDA, Class, Func, NestedDef, Param, ParamKind, shown_name
 from typethon.middle.special import SPECIAL
-from typethon.middle.types import NONE, PRIMS, BoxFnT, ClosureT, CoroT, DictT, FnT, ListT, LitT, Mode, OptT, Type, show
+from typethon.middle.types import (
+    JSONV,
+    NONE,
+    PRIMS,
+    BoxFnT,
+    ClosureT,
+    CoroT,
+    DictT,
+    FnT,
+    ListT,
+    LitT,
+    Mode,
+    OptT,
+    Type,
+    json_shaped,
+    show,
+)
 from typethon.syntax.astutil import stands_for
-from typethon.syntax.calls import calls_builtin
+from typethon.syntax.calls import calls_builtin, method_call
 from typethon.syntax.contracts import lends_unwritten
-from typethon.syntax.expressions import is_none, is_place
+from typethon.syntax.expressions import is_none, is_place, named
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import children, walk
 from typethon.typeck.library_objects import read_items
-from typethon.typeck.lineage import PENDING, common_base, lineage, method_named, pending, unresolved, written_class
+from typethon.typeck.lineage import (
+    PENDING,
+    common_base,
+    lineage,
+    method_named,
+    pending,
+    record_names,
+    unresolved,
+    written_class,
+)
 from typethon.typeck.never_returns import returning
 from typethon.typeck.open_types import holder, several, table_holder
 from typethon.typeck.param_evidence import literal_type, type_from_operations
@@ -268,6 +293,16 @@ def overriding_types(cx: FnCtxt, func: Func, arg: ast.arg) -> list[Type]:
     return found
 
 
+def options_read(cx: FnCtxt, func: Func, name: str) -> Iterator[Type]:
+    for n in walk(func.node):
+        call = method_call(n) if isinstance(n, ast.Call) else None
+        if call is not None and call[1].attr in ("get", "pop") and named(call[1].value, (name,)):
+            default = call[0].args[1] if len(call[0].args) > 1 else None
+            t = JSONV if isinstance(default, ast.List | ast.Dict) else literal_type(cx, default)
+            if t not in (None, NONE):
+                yield t
+
+
 def from_operations(cx: FnCtxt, func: Func, arg: ast.arg, optional: bool) -> Fix:
     t = type_from_operations(cx, func, next(p for p in func.params if p.name == arg.arg))
     if t is None or not (nameable(t) or (isinstance(t, FnT) and not optional)):
@@ -284,6 +319,9 @@ def param_fix(cx: FnCtxt, func: Func, arg: ast.arg) -> Fix:
         return type_fix(cx.errors, param_edit(func, arg, text), "the class it compares with")
     passed = [*cx.passed_types.get(span_of(arg), []), *default_types(cx, func, arg.arg)]
     passed += [] if held_types(cx, passed) else overriding_types(cx, func, arg)
+    options = {*held_types(cx, passed), *options_read(cx, func, arg.arg)} if arg is func.node.args.kwarg else set()
+    if len(options) > 1 and all(json_shaped(t, record_names(cx)) for t in options):
+        return type_fix(cx.errors, param_edit(func, arg, show(JSONV)), "the type of options that differ in type")
     held = joined_types(cx, passed)
     if len(held) > 1:
         return several(cx, held, "its calls pass")

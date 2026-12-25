@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import Final, TypeVar
 
 T = TypeVar("T")
@@ -185,7 +185,11 @@ def parse_qs(
     return result
 
 
-def urlencode(query: dict[str, T], doseq: bool = False, safe: str = "") -> str:
+def urlencode(query: Sequence[tuple[str, T]], doseq: bool = False, safe: str = "") -> str:
+    return "&".join([quote_plus(key, safe) + "=" + quote_plus(str(value), safe) for key, value in query])
+
+
+def urlencode__mapping(query: dict[str, T], doseq: bool = False, safe: str = "") -> str:
     parts: list[str] = []
     for key, value in query.items():
         parts.append(quote_plus(str(key), safe) + "=" + quote_plus(str(value), safe))

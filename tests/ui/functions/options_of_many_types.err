@@ -1,0 +1,15 @@
+error[missing-annotation]: parameter `kwargs` needs a type annotation
+ --> options_of_many_types.py:2:36
+  |
+2 |     def __init__(self, url: str, **kwargs) -> None:
+  |                                    ^^^^^^
+  = help: write the type of options that differ in type: `: Any` (safe fix)
+
+error[missing-annotation]: parameter `sizes` needs a type annotation
+ --> options_of_many_types.py:9:14
+  |
+9 | def scaled(**sizes) -> int:
+  |              ^^^^^
+  = help: write the type of each value its calls pass: `: int` (safe fix)
+
+2 errors

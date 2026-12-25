@@ -1,0 +1,20 @@
+from typing import Any
+class Hook:
+    def __init__(self, url: str, **kwargs: Any) -> None:
+        self.url: str = url
+        self.timeout: Any | None = kwargs.get("timeout")
+        self.wait: Any = kwargs.get("wait", True)
+        self.embeds: Any = kwargs.get("embeds", [])
+
+
+def scaled(**sizes: int) -> int:
+    return sizes.get("a", 1) + sizes.get("b", 2)
+
+
+def main() -> None:
+    h = Hook("u", timeout=3.5, name="x")
+    print(h.url, h.timeout, h.wait, h.embeds, scaled(a=4))
+
+
+if __name__ == "__main__":
+    main()
