@@ -400,7 +400,7 @@ print(request.get_method(), request.headers, request.full_url == URL + "/echo", 
 with urllib.request.urlopen(request, timeout=5.0) as r:
     print(json.loads(r.read()))
 request = urllib.request.Request(URL + "/echo", method="PUT")
-request.add_header("X-Mine", "you")
+request.add_header("X-Mine", "you é")
 with urllib.request.urlopen(request, data=b"raw") as r:
     print(json.load(r))
 for path in ["/gzip", "/missing"]:

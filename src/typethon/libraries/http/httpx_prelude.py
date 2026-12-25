@@ -280,6 +280,9 @@ def ttw__httpx_check(method: str, headers: str, cookies: str) -> None:
     if cookies != "" and not ttw__http_has(headers, "cookie"):
         pairs.append(("Cookie", ttw__http_cookie(cookies)))
     for name, value in pairs:
+        name.encode("ascii")
+        value.encode("ascii")
+    for name, value in pairs:
         if not ttw__http_token(name):
             raise HttpxLocalProtocolError(f"Illegal header name {name.encode()!r}")
         if ttw__http_breaks(value) or "\f" in value or "\v" in value or value.strip(" \t") != value:

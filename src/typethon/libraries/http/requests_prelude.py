@@ -193,6 +193,7 @@ def ttw__requests_check(method: str, headers: str, cookies: str) -> None:
     for letter in method:
         if not ttw__http_token(letter):
             raise ValueError(f"Method cannot contain non-token characters {method!r} (found at least {letter!r})")
+    ttw__http_fits(headers, cookies)
     if ttw__http_breaks(cookies.replace("\n", "")):
         raise ValueError(f"Invalid header value {ttw__http_cookie(cookies).encode()!r}")
 

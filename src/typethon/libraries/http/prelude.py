@@ -165,6 +165,13 @@ def ttw__http_token(text: str) -> bool:
     return text != ""
 
 
+def ttw__http_fits(headers: str, cookies: str) -> None:
+    for name, value in ttw__http_given(headers):
+        name.encode("ascii")
+        value.encode("latin-1")
+    ttw__http_cookie(cookies).encode("latin-1")
+
+
 def ttw__http_breaks(text: str) -> bool:
     return "\n" in text or "\r" in text or "\x00" in text
 

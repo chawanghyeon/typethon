@@ -88,6 +88,18 @@ static void tt_net_release(int64_t handle, int line) {
     tt_net_free_req(r);
 }
 
+static tt_str tt_net_latin(const tt_str *text) {
+    char *made = tt_net_dup(text->ptr, text->len);
+    int64_t n = 0;
+    for (int64_t i = 0; i < text->len; i++) {
+        unsigned char c = (unsigned char)text->ptr[i];
+        bool pair = (c == 0xC2 || c == 0xC3) && i + 1 < text->len;
+        made[n++] = pair ? (char)((c & 3) << 6 | (text->ptr[++i] & 0x3F)) : (char)c;
+    }
+    made[n] = '\0';
+    return (tt_str){.ptr = made, .len = n};
+}
+
 static int64_t tt_net_start(int64_t client, tt_str *method, tt_str *url, tt_str *headers, tt_str *cookies,
                             tt_bytes *body, double timeout, bool follow, int64_t max_redirects, int line) {
     (void)line;
@@ -95,7 +107,7 @@ static int64_t tt_net_start(int64_t client, tt_str *method, tt_str *url, tt_str 
     memset(r, 0, sizeof *r);
     r->fd = -1;
     r->method = tt_net_dup(method->ptr, method->len);
-    r->headers = tt_net_dup(headers->ptr, headers->len);
+    r->headers = tt_net_latin(headers).ptr;
     tt_net_put(&r->body, body->ptr, body->len);
     r->timeout = r->patience = timeout;
     r->follow = follow;
@@ -110,7 +122,9 @@ static int64_t tt_net_start(int64_t client, tt_str *method, tt_str *url, tt_str 
     r->client = c;
     c->refs++;
     r->jar = tt_net_cookies_copy(c->cookies);
-    tt_net_cookies_add(&r->jar, cookies);
+    tt_str given = tt_net_latin(cookies);
+    tt_net_cookies_add(&r->jar, &given);
+    tt_free(given.ptr);
     char why[200];
     char *text = tt_net_dup(url->ptr, url->len);
     int kind = tt_net_url_parse(text, url->len, &r->url, why, sizeof why, c->style);

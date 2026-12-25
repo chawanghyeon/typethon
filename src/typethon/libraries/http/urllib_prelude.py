@@ -138,6 +138,8 @@ def ttw__urlopen_headers(request: UrlRequest) -> str:
     if request.data is not None:
         given["Content-Type"] = "application/x-www-form-urlencoded"
     for key, value in request.headers.items():
+        key.title().encode("ascii")
+        value.encode("latin-1")
         if ttw__http_breaks(value):
             raise ValueError(f"Invalid header value {value.encode()!r}")
         given[key.title()] = value
