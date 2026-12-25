@@ -1,19 +1,25 @@
 import ast
 from collections.abc import Container
+from contextlib import suppress
 from functools import reduce
 
 from typethon.diagnostics.errors import CompileError
-from typethon.middle.types import JSONV, DynT, EitherT, EnumT, LitT, OptT, Type, UnionT
+from typethon.middle.program import Func
+from typethon.middle.types import JSONV, NONE, DynT, EitherT, EnumT, Kind, LitT, OptT, Type, UnionT, has_error
 from typethon.syntax.expressions import leaves
 from typethon.syntax.flow import endless
 from typethon.syntax.names import names_within, without_names
 from typethon.syntax.statements import assigned_target
 from typethon.syntax.walk import walk
+from typethon.typeck.annotations import resolve
+from typethon.typeck.assignments import same_kind
 from typethon.typeck.conditions import ASSIGNED, common, either, narrowing
 from typethon.typeck.inferred_params import learn_inner, learn_later_calls
+from typethon.typeck.lineage import method_named
 from typethon.typeck.narrowing import kill_assigned, narrow, path_key, same_value, stable_keys, verify_stable
 from typethon.typeck.never_returns import recover
 from typethon.typeck.state import FnCtxt, LoopExits, Narrowed
+from typethon.typeck.variables import declare
 
 
 def check_loop(
@@ -109,9 +115,47 @@ def attempt(cx: FnCtxt, s: ast.stmt) -> None:
         poison(cx, s)
 
 
+def callee_named(cx: FnCtxt, e: ast.expr) -> Func | None:
+    if isinstance(e, ast.Name):
+        return cx.funcs.get(e.id)
+    owner = cx.types.get(e.value) if isinstance(e, ast.Attribute) else None
+    return method_named(cx, owner, e.attr) if isinstance(e, ast.Attribute) and owner is not None else None
+
+
+def result_type_of(cx: FnCtxt, value: ast.expr | None) -> Type | None:
+    call = value.value if isinstance(value, ast.Await) else value
+    if not isinstance(call, ast.Call):
+        return None
+    if isinstance(call.func, ast.Name) and call.func.id in cx.classes and call.func.id not in cx.generic_classes:
+        return cx.libraries.object_type(call.func.id)
+    callee = callee_named(cx, call.func)
+    if callee is None or callee.patterns or callee.unsettled or callee.lends or callee.generator:
+        return None
+    return callee.returned if callee.coroutine == isinstance(value, ast.Await) else None
+
+
+def known_type(cx: FnCtxt, s: ast.AST) -> Type | None:
+    if isinstance(s, ast.AnnAssign):
+        with suppress(CompileError):
+            return resolve(cx, s.annotation) if s.value is not None and s.value not in cx.types else None
+    return result_type_of(cx, s.value) if isinstance(s, ast.Assign) and s.value not in cx.types else None
+
+
+def declared_anyway(cx: FnCtxt, s: ast.AST) -> set[str]:
+    target = assigned_target(s) if isinstance(s, ast.Assign | ast.AnnAssign) else None
+    t = known_type(cx, s) if isinstance(target, ast.Name) else None
+    if not isinstance(target, ast.Name) or t is None or t == NONE or has_error(t):
+        return set()
+    key = cx.bindings.key(target)
+    var = cx.current().vars.get(key)
+    if var is None:
+        declare(cx, cx.current(), target, Kind.LOCAL, t)
+    return {key} if var is None or same_kind(t, var.type) else set()
+
+
 def poison(cx: FnCtxt, s: ast.AST) -> None:
     names = names_within(s)
-    stored = {cx.bindings.key(n) for n in names if isinstance(n.ctx, ast.Store)}
+    stored = {cx.bindings.key(n) for n in names if isinstance(n.ctx, ast.Store)} - declared_anyway(cx, s)
     filled = {cx.bindings.key(n) for n in names} & set(cx.partial) - set(cx.early)
     cx.poisoned |= (stored | filled).union(*(tested_keys(cx, test) for test in tested(s)))
     for key in filled:

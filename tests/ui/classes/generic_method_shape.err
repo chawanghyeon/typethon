@@ -5,6 +5,13 @@ error[invalid-generic]: `__init__` cannot take a type variable or an abstract co
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = help: list the type variable in `Generic[...]` of the class, or take a `list`
 
+error[missing-annotation]: field `self.size` needs a type annotation
+  --> generic_method_shape.py:16:9
+   |
+16 |         self.size = 0
+   |         ^^^^^^^^^
+   = help: write the type it holds: `: int` (safe fix)
+
 error[invalid-generic]: `T` is a type variable, so it appears only in a function whose parameters use it or a class that lists it in `Generic[...]`
   --> generic_method_shape.py:18:23
    |
@@ -17,4 +24,4 @@ error[invalid-generic]: a `Sequence` parameter is read-only; it is not `inout`
 26 |     def fill(self: inout[Self], items: inout[Sequence[int]]) -> None:
    |                                              ^^^^^^^^^^^^^
 
-3 errors
+4 errors

@@ -216,6 +216,8 @@ def check_once(cx: FnCtxt, func: Func) -> None:
         return
     with cx.errors.within(func.node, cx.copies.get(func.node)):
         check_until_settled(cx, func, partial(check_body, cx))
+    if func.node in cx.errors.hurt:
+        cx.errors.broken.add(func.node)
 
 
 def check_aside(cx: FnCtxt, func: Func) -> None:

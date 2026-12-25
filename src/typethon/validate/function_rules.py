@@ -180,7 +180,7 @@ def validate_globals(module: Module, errors: Diagnostics) -> None:
             for name, at in declared.items():
                 with errors.within():
                     problem = global_problem(func, name, at, module)
-                    if problem is not None:
+                    if problem is not None and name not in errors.gone:
                         raise error_at(at, Code.UNSUPPORTED_SYNTAX, problem)
             GlobalsToPass().visit(func)
             declare_global(func, frozenset(declared))

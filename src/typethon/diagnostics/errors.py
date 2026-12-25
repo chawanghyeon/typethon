@@ -43,6 +43,9 @@ class SourceFile:
     text: str
 
 
+LOST_TYPE = "a type that has an error"
+
+
 class Applicability(StrEnum):
     SAFE = "safe"
     UNSAFE = "unsafe"
@@ -245,6 +248,7 @@ class Diagnostics:
     def __init__(self) -> None:
         self.found: list[Diagnostic] = []
         self.broken: set[ast.AST] = set()
+        self.hurt: set[ast.AST] = set()
         self.refused: set[str] = set()
         self.gone: set[str] = set()
         self.standing: set[str] = set()
@@ -297,6 +301,12 @@ class Diagnostics:
         if node is not None:
             self.broken.add(node)
 
+    def record_signature(self, e: CompileError, node: ast.AST) -> None:
+        known = len(self.found)
+        self.record(e)
+        self.bodies |= {self.outside_library(d).span for d in self.found[known:]}
+        self.hurt.add(node)
+
     @contextmanager
     def within(self, node: ast.AST | None = None, note: Note | None = None, file: int | None = None) -> Generator[None]:
         try:
@@ -306,8 +316,15 @@ class Diagnostics:
             self.record(e, node, note, file)
             self.stopped |= {self.outside_library(d).span for d in self.found[known:]}
 
+    @contextmanager
+    def defining(self, name: str) -> Generator[None]:
+        with self.within():
+            yield
+            return
+        self.refused.add(name)
+
     def silenced(self, d: Diagnostic) -> bool:
-        return self.keeper is not None and self.keeper.silences(self.outside_library(d))
+        return LOST_TYPE in d.message or (self.keeper is not None and self.keeper.silences(self.outside_library(d)))
 
     def drop_failed(self) -> None:
         if not self.raised:

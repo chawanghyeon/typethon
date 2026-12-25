@@ -11,6 +11,7 @@ from typethon.middle.types import (
     FLOAT,
     INT,
     JSONV,
+    LOST,
     NONE,
     STR,
     BoxFnT,
@@ -31,6 +32,7 @@ from typethon.middle.types import (
     Type,
     UnionT,
     falsy_when_empty,
+    has_error,
     immutable,
     is_copy,
     leaves_64_bits,
@@ -191,14 +193,25 @@ def object_truth(cx: FnCtxt, test: ast.expr, t: Type) -> bool:
     return False
 
 
+def given_to_lost(cx: FnCtxt, e: ast.expr, use: Mode) -> Type:
+    cx.errors.broken.add(cx.current().node)
+    if isinstance(e, ast.Call | ast.Name | ast.Attribute | ast.Subscript | ast.JoinedStr):
+        infer(cx, e, None, use)
+    return LOST
+
+
 def expr(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
+    if expected == LOST:
+        return given_to_lost(cx, e, use)
     if use is Mode.INOUT and isinstance(expected, OptT | UnionT | LitT):
         kill_paths(cx, {path_key(cx, e)}, set())
     if use is Mode.READ and isinstance(e, VIEWED):
         cx.viewable.add(e)
     note_shown(cx, e, use)
     t = absent_as(cx, e, infer(cx, e, cx.declared.get(e) if expected is None else expected, use), expected, use)
-    if isinstance(t, IterT) and e not in cx.pinned:
+    if cx.errors.found and has_error(t):
+        raise CompileError()
+    if isinstance(t, IterT) and e not in cx.pinned and t.item != LOST:
         raise error_at(
             e,
             Code.PINNED_ITERATOR,

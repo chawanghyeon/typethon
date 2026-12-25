@@ -9,6 +9,7 @@ from typethon.middle.program import DerivedFn, Func, Intrinsic, Param, shown_nam
 from typethon.middle.types import (
     BOOL,
     EXCEPTION,
+    LOST,
     NONE,
     TASK_ERROR,
     TASK_RESULT,
@@ -252,4 +253,6 @@ def unconsumed(cx: FnCtxt, e: ast.expr) -> None:
 
 def shared_parameters(callee: Func, stays: Collection[int] = ()) -> list[int]:
     params = [(i, p) for i, p in enumerate(callee.params) if i not in stays]
-    return [i for i, p in params if p.mode is Mode.INOUT or (p.mode is Mode.READ and not is_copy(p.type))]
+    return [
+        i for i, p in params if p.mode is Mode.INOUT or (p.mode is Mode.READ and not is_copy(p.type) and p.type != LOST)
+    ]

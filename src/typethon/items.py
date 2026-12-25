@@ -95,7 +95,7 @@ def item_of(node: ast.stmt, imported: set[str]) -> Item:
         isinstance(node, ast.Import | ast.ImportFrom | ast.Assign | ast.AnnAssign),
         isinstance(node, ast.Import | ast.ImportFrom),
         tuple(held_parts(node, imported)),
-        frozenset(name for part in needed for name in read_names(part)) | tokens(annotations(node)),
+        frozenset(name for part in needed for name in read_names(part) | tokens(annotations(part))),
     )
 
 

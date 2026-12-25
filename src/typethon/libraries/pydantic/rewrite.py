@@ -931,7 +931,7 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool, kinds: Mo
     open_bounds(tree, kinds.roots)
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and model_base(node, decls, kinds.roots) is not None:
-            with errors.within():
+            with errors.defining(node.name):
                 substitute_aliases(node, aliases)
                 decls[node.name] = declare(node, decls, functions, variables, kinds)
                 decls[node.name].tracked = (
@@ -955,7 +955,7 @@ def lower_models(tree: ast.Module, errors: Diagnostics, tracked: bool, kinds: Mo
     unlike, patterns = diverging(decls, enums), number_patterns(decls.values(), errors)
     detailed = mark_detailed(tree, decls.values())
     for decl in decls.values():
-        with errors.within():
+        with errors.defining(decl.name):
             lower_class(decl, scan, decl.name in unlike, decls, kinds)
     decls, adapters = settled(tree, decls, adapters, errors)
     if imported & set(CONSTRAINED):

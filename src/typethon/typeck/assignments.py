@@ -612,6 +612,8 @@ def note_contract(cx: FnCtxt, e: ast.expr, root: ast.Name, var: Var | None) -> N
     name = cx.bindings.key(root)
     if var is not None and var.kind is Kind.CAPTURE:
         cx.choices.changes.add(name)
+    if any(isinstance(n, ast.Attribute) and n.attr in cx.module.attributes for n in walk(e)):
+        return
     grown = var is not None and e in cx.grown and isinstance(var.type, ListT | DictT | SetT)
     if var is not None and var.kind is Kind.READ and (grown or not rebinds(cx, e)):
         cx.current().changed.setdefault(name, root)

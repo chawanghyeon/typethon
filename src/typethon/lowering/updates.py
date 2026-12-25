@@ -14,6 +14,7 @@ from typethon.diagnostics.errors import (
     span_of,
     written_after,
 )
+from typethon.middle.program import UNKNOWN
 from typethon.middle.special import BINARY, RETURNS_SELF, UPDATING
 from typethon.syntax.annotation_parts import named_base, unquoted
 from typethon.syntax.astutil import placed, source_text
@@ -53,7 +54,7 @@ def check_receiver(method: ast.FunctionDef, receiver: ast.arg) -> None:
 def check_result(method: ast.FunctionDef, cls: ast.ClassDef, receiver: str) -> None:
     assert method.returns is not None
     result = unquoted(method.returns)
-    if named(result, ("Self",)) or named_base(result) == cls.name:
+    if named(result, ("Self", UNKNOWN)) or named_base(result) == cls.name:
         return
     annotated = replaced(method.returns, "Self")
     if not is_none(result):

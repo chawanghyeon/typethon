@@ -6,7 +6,7 @@ from types import UnionType
 from typing import TypeGuard, TypeVar
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Fix, error_at, help_only
+from typethon.diagnostics.errors import LOST_TYPE, Fix, error_at, help_only
 
 
 @dataclass(frozen=True)
@@ -308,6 +308,7 @@ GROUPS = ("ExceptionGroup", BASE_GROUP)
 GROUP_OPEN, GROUP_TAKE, GROUP_KEEP, GROUP_CLOSE = "$group_open", "$group_take", "$group_keep", "$group_close"
 GROUP_MADE, GROUP_HALF = "$group_made", "$group_half"
 INFERRED = Prim("the type its body gives")
+LOST = Prim(LOST_TYPE)
 
 PRIMS = {"int": INT, "float": FLOAT, "bool": BOOL, "str": STR, "bytes": BYTES}
 JSON_VALUE = "JsonValue"
@@ -404,6 +405,13 @@ def components(t: Type) -> list[Type]:
     if isinstance(t, BoxFnT):
         return [*t.sig.params, t.sig.ret]
     return embedded(t)
+
+
+def has_error(t: Type) -> bool:
+    if isinstance(t, FnT | ClosureT):
+        sig = t.sig if isinstance(t, ClosureT) else t
+        return any(map(has_error, [*sig.params, sig.ret]))
+    return t == LOST or any(map(has_error, components(t)))
 
 
 def held_function(t: Type) -> Type:

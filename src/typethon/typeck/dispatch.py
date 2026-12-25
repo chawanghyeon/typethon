@@ -24,6 +24,7 @@ from typethon.middle.types import (
     Type,
     UnionT,
     diverges,
+    has_error,
     immutable,
     json_shaped,
     present,
@@ -347,6 +348,10 @@ def check_shown(cx: FnCtxt) -> None:
             )
 
 
+def undecided_types(func: Func) -> bool:
+    return unresolved(func) or any(map(has_error, [func.returned, *(p.type for p in func.params)]))
+
+
 def check_dispatch(cx: FnCtxt) -> None:
     held = holders(cx)
     for (base, cls), node in cx.downcasts.items():
@@ -358,7 +363,7 @@ def check_dispatch(cx: FnCtxt) -> None:
         want = cx.funcs[f"{base}.{m}"]
         for name in sorted(conforming(cx, base)):
             got = cx.funcs.get(f"{name}.{m}")
-            if got is not None and not got.stands_for(want) and not (unresolved(got) or unresolved(want)):
+            if got is not None and not got.stands_for(want) and not any(map(undecided_types, (got, want))):
                 note = Note(span_of(got.node), f"`{name}.{m}` is declared here")
                 message = (
                     f"`{name}.{m}` takes or returns other types than `{base}.{m}`, "

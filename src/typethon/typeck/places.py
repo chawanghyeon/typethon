@@ -14,6 +14,7 @@ from typethon.middle.types import (
     GROUPS,
     INT,
     JSONV,
+    LOST,
     NONE,
     STR,
     TEXTS,
@@ -260,7 +261,7 @@ def field_type(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
             f"`{show(base)}` has no field `{e.attr}`",
             late_field(cx, e) if first else bounded_help(show(base), limit) if limit else called_in_place(cx, e),
         )
-    if fields[e.attr] == PENDING:
+    if fields[e.attr] in (PENDING, LOST):
         raise CompileError()
     return fields[e.attr]
 

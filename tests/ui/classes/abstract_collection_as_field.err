@@ -5,6 +5,13 @@ error[invalid-generic]: `Sequence[...]` is only the type of a parameter of a top
   |           ^^^^^^^^^^^^^
   = help: write `list[int]` (safe fix)
 
+error[invalid-generic]: `Mapping[...]` is only the type of a parameter of a top-level function or a method
+ --> abstract_collection_as_field.py:8:12
+  |
+8 |     names: Mapping[str, Mapping[str, int]]
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `dict[str, dict[str, int]]` (safe fix)
+
 error[invalid-generic]: `Sequence[...]` is only the type of a parameter of a top-level function or a method
   --> abstract_collection_as_field.py:11:56
    |
@@ -19,4 +26,4 @@ error[invalid-generic]: `Iterable[...]` is only the type of a parameter of a top
    |                     ^^^^^^^^^^^^^
    = help: write `list[int]` (safe fix)
 
-3 errors
+4 errors

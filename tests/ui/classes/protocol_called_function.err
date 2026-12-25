@@ -5,6 +5,12 @@ error[lent-function]: the function `shout` is not a value here
    |                                           ^^^^^
    = help: write the type of the function in place of the protocol: `Handler = Callable[[str, int], str]` (unsafe fix)
 
+error[invalid-call]: `table['shout']` is Handler, which is not a function
+  --> protocol_called_function.py:18:11
+   |
+18 |     print(table["shout"]("a", 1))
+   |           ^^^^^^^^^^^^^^^^^^^^^^
+
 error[invalid-argument-type]: `h` does not take a function
   --> protocol_called_function.py:19:15
    |
@@ -12,4 +18,4 @@ error[invalid-argument-type]: `h` does not take a function
    |               ^^^^^
    = help: write the type of the function in place of the protocol: `Handler = Callable[[str, int], str]` (unsafe fix)
 
-2 errors
+3 errors

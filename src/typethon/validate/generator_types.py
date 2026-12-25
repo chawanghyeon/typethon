@@ -9,6 +9,7 @@ from typethon.diagnostics.errors import (
     help_only,
     replaced,
 )
+from typethon.middle.program import UNKNOWN
 from typethon.syntax.annotation_parts import subscripts, unquoted
 from typethon.syntax.astutil import is_coroutine, placed, source_text
 from typethon.syntax.expressions import is_none, named
@@ -148,7 +149,7 @@ OTHER_ENDS = (returns_itself, placeholder_body, gives_iterator)
 
 def validate_generator(node: ast.FunctionDef, names: set[str]) -> None:
     returns = node.returns
-    if returns is None:
+    if returns is None or named(returns, (UNKNOWN,)):
         return
     asynchronous = is_coroutine(node)
     iterator = ITERATORS[asynchronous]

@@ -5,16 +5,20 @@ from dataclasses import dataclass, field, replace
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.program import UNKNOWN
 from typethon.syntax.astutil import placed
+from typethon.syntax.expressions import named
 from typethon.syntax.flow import has_yield
 from typethon.syntax.names import names_within, read_names
-from typethon.syntax.new_nodes import called
-from typethon.syntax.scopes import bound_names
+from typethon.syntax.new_nodes import called, loaded
+from typethon.syntax.scopes import bound_names, own_parameters
 from typethon.syntax.statements import assigned_value, is_block
-from typethon.syntax.walk import children, own_nodes
+from typethon.syntax.walk import Transformer, children, own_nodes
+from typethon.validate.generator_types import iterated_type
 
 FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
+Annotated = ast.arg | FunctionNode | ast.AnnAssign
 Loop = ast.For | ast.AsyncFor
 Around = ast.With | ast.AsyncWith
+PLAIN = {"staticmethod", "classmethod", "property", "abstractmethod", "override"}
 
 
 def covered(span: Span, held: Span) -> bool:
@@ -26,10 +30,6 @@ def whole_span(node: ast.AST) -> Span:
     own = span_of(node)
     first = min([own, *map(span_of, getattr(node, "decorator_list", []))], key=lambda s: (s.line, s.col))
     return replace(own, line=first.line, col=first.col - (first is not own))
-
-
-def signature_parts(node: ast.stmt) -> list[ast.AST]:
-    return [part for part in children(node) if not isinstance(part, ast.stmt)]
 
 
 def is_special(s: ast.stmt) -> bool:
@@ -44,14 +44,55 @@ def can_go(node: ast.ClassDef, s: ast.stmt, imported: Set[str]) -> bool:
     return not node.bases and not node.decorator_list and assigned_value(s) is not None
 
 
+def sets_property(decorator: ast.expr) -> bool:
+    return isinstance(decorator, ast.Attribute) and decorator.attr == "setter"
+
+
+def type_parts(e: ast.expr) -> list[ast.expr]:
+    if isinstance(e, ast.Subscript):
+        return type_parts(e.slice) if isinstance(e.slice, ast.Tuple) else [e.slice]
+    if isinstance(e, ast.BinOp):
+        return [e.left, e.right]
+    return e.elts if isinstance(e, ast.Tuple | ast.List) else []
+
+
+def annotated_parts(node: ast.stmt) -> list[Annotated]:
+    if isinstance(node, ast.AnnAssign):
+        return [node]
+    if not isinstance(node, FunctionNode) or any(
+        not named(d, PLAIN) and not sets_property(d) for d in node.decorator_list
+    ):
+        return []
+    return [*(a for a in own_parameters(node.args) if a.annotation), *([node] if node.returns else [])]
+
+
+def annotation_of(part: Annotated) -> ast.expr:
+    written = part.returns if isinstance(part, FunctionNode) else part.annotation
+    assert written is not None
+    return written
+
+
+def annotation_spans(node: ast.stmt) -> list[Span]:
+    return [whole_span(annotation_of(part)) for part in annotated_parts(node)]
+
+
+def signature_parts(node: ast.stmt) -> list[ast.AST]:
+    if isinstance(node, FunctionNode) and annotated_parts(node):
+        return [*node.decorator_list, *node.args.defaults, *(d for d in node.args.kw_defaults if d is not None)]
+    if isinstance(node, ast.AnnAssign):
+        return [] if node.value is None else [node.value]
+    return [part for part in children(node) if not isinstance(part, ast.stmt)]
+
+
 def held_parts(node: ast.stmt, imported: Set[str]) -> list[Span]:
     if isinstance(node, FunctionNode):
-        return [whole_span(s) for s in node.body]
+        return [*map(whole_span, node.body), *annotation_spans(node)]
     if not isinstance(node, ast.ClassDef) or any(read_names(base) & imported for base in node.bases):
         return []
-    specials = [s for s in node.body if is_special(s)]
-    going = [whole_span(s) for s in node.body if can_go(node, s, imported)]
-    return [*going, *(part for s in specials for part in held_parts(s, imported))]
+    kept = [s for s in node.body if not can_go(node, s, imported)]
+    inner = [part for s in kept if is_special(s) for part in held_parts(s, imported)]
+    fields = [part for s in kept if isinstance(s, ast.AnnAssign) for part in annotation_spans(s)]
+    return [*(whole_span(s) for s in node.body if s not in kept), *inner, *fields]
 
 
 def needed_parts(node: ast.stmt, imported: Set[str]) -> list[ast.AST]:
@@ -59,9 +100,13 @@ def needed_parts(node: ast.stmt, imported: Set[str]) -> list[ast.AST]:
         return signature_parts(node)
     if not isinstance(node, ast.ClassDef):
         return [node]
+    if any(read_names(base) & imported for base in node.bases):
+        return [node]
     kept = [s for s in node.body if not can_go(node, s, imported)]
-    parts = [part for s in kept for part in (signature_parts(s) if is_special(s) else [s])]
-    return [*signature_parts(node), *parts]
+    return [
+        *signature_parts(node),
+        *(p for s in kept for p in (signature_parts(s) if is_special(s) or isinstance(s, ast.AnnAssign) else [s])),
+    ]
 
 
 def unknown(node: ast.AST) -> ast.Call:
@@ -74,9 +119,20 @@ def failed_stores(s: ast.stmt) -> list[ast.stmt]:
 
 
 def gutted(node: FunctionNode) -> list[ast.stmt]:
-    if has_yield(list(own_nodes(node))):
+    iterates = (
+        node.returns is not None and iterated_type(node.returns, isinstance(node, ast.AsyncFunctionDef)) is not None
+    )
+    if iterates or has_yield(list(own_nodes(node))):
         return [placed(ast.Expr(placed(ast.Yield(unknown(node.body[0])), node.body[0])), node.body[0])]
     return [placed(ast.Return(unknown(node.body[0])), node.body[0])]
+
+
+class Lost(Transformer):
+    def __init__(self, types: set[ast.expr]) -> None:
+        self.types = types
+
+    def visit(self, node: ast.AST) -> ast.AST:
+        return loaded(UNKNOWN, node) if node in self.types else self.generic_visit(node)
 
 
 @dataclass
@@ -99,9 +155,21 @@ class Cutter:
         lost = any(not any(covered(span, body) for body in bodies) for span in own)
         return lost or any(map(self.hurts, signature_parts(node)))
 
+    def unknown_types(self, e: ast.expr) -> list[ast.expr]:
+        if not self.hurts(e) and not any(covered(span, whole_span(e)) for span in self.stopped):
+            return []
+        return [found for part in type_parts(e) for found in self.unknown_types(part)] or [e]
+
+    def mend(self, node: ast.stmt) -> None:
+        for part in annotated_parts(node):
+            written = annotation_of(part)
+            lost = Lost(set(self.unknown_types(written))).visit(written)
+            setattr(part, "returns" if isinstance(part, FunctionNode) else "annotation", lost)
+
     def function(self, node: FunctionNode) -> bool:
         if self.heads_hurt(node):
             return False
+        self.mend(node)
         if any(covered(span, whole_span(node)) for span in self.stopped):
             node.body = gutted(node)
             return node.name != "__init__"
@@ -126,10 +194,17 @@ class Cutter:
             return [s]
         if isinstance(s, ast.Global | ast.Nonlocal):
             return [s]
-        if isinstance(s, ast.Assign) and self.building and not any(map(self.hurts, s.targets)):
+        if self.keeps_targets(s):
+            assert isinstance(s, ast.Assign | ast.AnnAssign)
+            self.mend(s)
             s.value = unknown(s)
             return [s]
         return failed_stores(s)
+
+    def keeps_targets(self, s: ast.stmt) -> bool:
+        if isinstance(s, ast.AnnAssign):
+            return s.value is not None and not self.hurts(s.target)
+        return isinstance(s, ast.Assign) and self.building and not any(map(self.hurts, s.targets))
 
     def inner(self, s: ast.stmt) -> list[ast.stmt]:
         for name, value in ast.iter_fields(s):
@@ -202,6 +277,9 @@ def cut_class(cutter: Cutter, node: ast.ClassDef) -> bool:
     lost = lost_members(cutter, node)
     cutter.members.update(*map(member_names, lost))
     node.body = [s for s in node.body if s not in lost] or [placed(ast.Pass(), node)]
+    for s in node.body:
+        if isinstance(s, ast.AnnAssign):
+            cutter.mend(s)
     return all([cutter.function(s) for s in node.body if isinstance(s, FunctionNode)])
 
 

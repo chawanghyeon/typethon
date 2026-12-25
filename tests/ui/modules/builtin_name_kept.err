@@ -5,4 +5,10 @@ error[name-conflict]: `list` is already a name
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
   = help: name it `list_` (safe fix)
 
-1 error
+error[invalid-loop]: can only loop over a list, a set, a str, a bytes, range(...) or an iterator, got Row
+  --> builtin_name_kept.py:15:16
+   |
+15 |     print(list(row), f"{list(row)}")
+   |                ^^^
+
+2 errors

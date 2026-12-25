@@ -1,6 +1,8 @@
 import ast
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
+from functools import partial
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import (
@@ -28,6 +30,7 @@ from typethon.middle.program import (
 from typethon.middle.special import CHANGING, SPECIAL
 from typethon.middle.types import (
     INFERRED,
+    LOST,
     NONE,
     STR,
     AsyncIterT,
@@ -97,11 +100,19 @@ def check_main(cx: FnCtxt) -> None:
         raise error_at(main.node, Code.INVALID_ENTRY_POINT, f"`main` is `async def`, so the guard {how}")
 
 
+def known_type(cx: FnCtxt, node: ast.AST, read: Callable[[], Type]) -> Type:
+    try:
+        return read()
+    except CompileError as e:
+        cx.errors.record_signature(e, node)
+        return LOST
+
+
 def class_fields(cx: FnCtxt, node: ast.ClassDef) -> None:
     cls = cx.classes[node.name]
     for item in ordered_fields(node):
         name, info = field_name(item), field_info(item)
-        cls.fields[name] = resolve(cx, item.annotation)
+        cls.fields[name] = known_type(cx, item, partial(resolve, cx, item.annotation))
         if info.default is not None:
             cls.defaults[name] = default_of(cx, node.name, info.default, cls.fields[name], name)
         if info.factory is not None:
@@ -123,8 +134,12 @@ def written_fields(cx: FnCtxt, node: ast.ClassDef) -> None:
     cls.fields |= {name: base[name] for name in names.values() if name in base and name not in cls.fields}
     for s in walk(init.node):
         if isinstance(s, ast.AnnAssign) and isinstance(s.target, ast.Name) and s.target.id in names:
+            name = names[s.target.id]
+            if name in cls.fields:
+                continue
+            cls.fields[name] = LOST
             with suppress(CompileError):
-                cls.fields.setdefault(names[s.target.id], resolve(cx, s.annotation))
+                cls.fields[name] = resolve(cx, s.annotation)
 
 
 def class_order(cx: FnCtxt) -> list[str]:
@@ -155,22 +170,20 @@ def class_order(cx: FnCtxt) -> list[str]:
 
 
 def return_type(cx: FnCtxt, node: ast.FunctionDef, name: str) -> Type:
-    if node.returns is None and yields(node):
-        return (AsyncIterT if is_coroutine(node) else IterT)(name, INFERRED)
-    if node.returns is None:
-        return CoroT(name, INFERRED) if is_coroutine(node) else INFERRED
     asynchronous = is_coroutine(node)
-    if asynchronous and not yields(node):
-        return CoroT(name, result_type(cx, node.returns))
+    iterator = AsyncIterT if asynchronous else IterT
+    if node.returns is None:
+        return iterator(name, INFERRED) if yields(node) else CoroT(name, INFERRED) if asynchronous else INFERRED
     item = iterated_type(unquoted(node.returns), asynchronous)
-    if item is None:
-        return result_type(cx, node.returns)
-    t = resolve(cx, item, allow_none=True)
+    if item is None or (asynchronous and not yields(node)):
+        ret = known_type(cx, node, partial(result_type, cx, node.returns))
+        return iterator(name, ret) if yields(node) else CoroT(name, ret) if asynchronous else ret
+    t = known_type(cx, node, partial(resolve, cx, item, allow_none=True))
     if t == NONE:
         kind = "AsyncIterator" if asynchronous else "Iterator"
         raise error_at(item, Code.INVALID_GENERATOR, f"`{name}` yields values; an `{kind}[None]` yields nothing")
     given = None if asynchronous else result_part(unquoted(node.returns))
-    result = NONE if given is None else result_type(cx, given)
+    result = NONE if given is None else known_type(cx, node, partial(result_type, cx, given))
     return AsyncIterT(name, t) if asynchronous else IterT(name, t, result)
 
 
@@ -193,13 +206,13 @@ def special_signature(cx: FnCtxt, func: Func, node: ast.FunctionDef) -> None:
     for param in [] if name in CHANGING else func.params:
         if param.mode is not Mode.READ:
             raise error_at(node, Code.INVALID_CLASS_DEFINITION, f"`{name}` takes `{param.name}` as read only")
-    if special.result is not None and func.ret != special.result:
+    if special.result is not None and func.ret not in (special.result, LOST):
         raise error_at(
             node.returns or node,
             Code.INVALID_RETURN_TYPE,
             f"`{name}` returns {show(special.result)}, as CPython requires",
         )
-    if special.takes is not None and func.params[1].type != special.takes:
+    if special.takes is not None and func.params[1].type not in (special.takes, LOST):
         param, taken = node.args.args[1], show(special.takes)
         raise error_at(
             param,
@@ -208,6 +221,7 @@ def special_signature(cx: FnCtxt, func: Func, node: ast.FunctionDef) -> None:
             Fix(f"annotate it as `{taken}`", Applicability.SAFE, (replaced(param.annotation or param, taken),)),
         )
     other = func.params[1].type if special.same_class and not unresolved(func) else None
+    other = None if other == LOST else other
     owners = lineage(cx, func.owner) if func.owner is not None else []
     if isinstance(other, DynT) and func.owner is not None:
         cx.boxings.add((func.owner, other.name))
@@ -345,9 +359,7 @@ def captured_mode(cx: FnCtxt, func: Func, name: str) -> Mode:
     return Mode.INOUT if lifted is not None and name in lifted.changes else Mode.READ
 
 
-def parameter(cx: FnCtxt, func: Func, arg: ast.arg, default: ast.expr | None, kind: ParamKind) -> None:
-    written, ann = written_contract(arg.annotation) if arg.annotation is not None else (None, None)
-    mode = Mode.READ if written is None else Mode(written)
+def check_contract(arg: ast.arg, ann: ast.expr | None, mode: Mode, kind: ParamKind) -> None:
     if mode is not Mode.READ:
         if kind is ParamKind.PACKED:
             raise error_at(
@@ -363,23 +375,31 @@ def parameter(cx: FnCtxt, func: Func, arg: ast.arg, default: ast.expr | None, ki
             )
         if is_callable(ann) and mode is Mode.INOUT:
             raise error_at(ann, Code.LENT_FUNCTION, "a function value is never changed; it is not `inout`")
+
+
+def packed_type(t: Type, kind: ParamKind) -> Type:
+    if t == LOST or kind not in (ParamKind.PACKED, ParamKind.KWARGS):
+        return t
+    return VarTupleT(t) if kind is ParamKind.PACKED else DictT(STR, t)
+
+
+def parameter(cx: FnCtxt, func: Func, arg: ast.arg, default: ast.expr | None, kind: ParamKind) -> None:
+    written, ann = written_contract(arg.annotation) if arg.annotation is not None else (None, None)
+    mode = Mode.READ if written is None else Mode(written)
+    check_contract(arg, ann, mode, kind)
     abstract = abstract_name(ann)
     if isinstance(ann, ast.Subscript) and abstract is not None:
         if mode is not Mode.READ:
             raise error_at(
                 ann, Code.INVALID_GENERIC, f"a `{abstract}` parameter is read-only; it is not `{mode.value}`"
             )
-        t = abstract_type(cx, func, arg, ann, abstract)
+        t = known_type(cx, func.node, partial(abstract_type, cx, func, arg, ann, abstract))
+    elif is_callable(ann):
+        t = known_type(cx, func.node, partial(parameter_function, cx, func, arg, ann, mode))
     else:
-        t = (
-            parameter_function(cx, func, arg, ann, mode)
-            if is_callable(ann)
-            else resolve(cx, ann)
-            if ann is not None
-            else unwritten(cx, func, arg)
-        )
+        t = unwritten(cx, func, arg) if ann is None else known_type(cx, func.node, partial(resolve, cx, ann))
     assert t is not None
-    if func.receiver and not func.params and t != cx.self_type:
+    if func.receiver and not func.params and t not in (cx.self_type, LOST):
         raise error_at(
             arg,
             Code.INVALID_TYPE_FORM,
@@ -392,7 +412,7 @@ def parameter(cx: FnCtxt, func: Func, arg: ast.arg, default: ast.expr | None, ki
         raise error_at(
             default, Code.INVALID_INOUT, "an `inout` parameter has no default; it changes the caller's variable"
         )
-    t = VarTupleT(t) if kind is ParamKind.PACKED else DictT(STR, t) if kind is ParamKind.KWARGS else t
+    t = packed_type(t, kind)
     keywords = kind is ParamKind.KWARGS
     taken = Mode.OWN if keywords else mode
     value = (
@@ -448,7 +468,7 @@ def exported(cx: FnCtxt, owner: str) -> bool:
 def default_of(cx: FnCtxt, owner: str, default: ast.expr, t: Type, name: str) -> ast.expr:
     if isinstance(default, Factory):
         return default.value
-    if t == PENDING:
+    if t in (PENDING, LOST):
         return default
     if isinstance(present(t), FnT | BoxFnT) and named(default, {*cx.module.definitions(), *BUILTINS}):
         return passed_function(cx, owner, default)

@@ -205,7 +205,7 @@ def accepted(source: str, executable: bool = True, origin: Origin | None = None)
     errors = Diagnostics()
     with written_names_only(source):
         prog = front_end(Project(source, origin, LIBRARIES, executable), errors)
-        bodies = build_mir(prog, errors.broken)
+        bodies = build_mir(prog, errors.broken | errors.hurt)
         implicit_copies(bodies, prog.fields())
         check_borrows(bodies, prog, errors)
         errors.finish()
@@ -242,7 +242,7 @@ def checked_mir(source: str, origin: Origin | None = None) -> tuple[list[Body], 
     with written_names_only(source):
         prog = front_end(Project(source, origin, LIBRARIES), errors)
         errors.finish()
-    return build_mir(prog, errors.broken), prog.renames
+    return build_mir(prog, errors.broken | errors.hurt), prog.renames
 
 
 def named_as_written(made: CProgram, renames: dict[str, str]) -> CProgram:

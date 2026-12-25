@@ -24,14 +24,14 @@ error[missing-annotation]: parameter `prefix` needs a type annotation
    |
 17 |     def named(self, prefix, note=None):
    |                     ^^^^^^
-   = help: write its type after the name, as `prefix: TYPE`; the body uses it in `prefix + self.label`
+   = help: write the type its calls pass: `: str` (safe fix)
 
 error[missing-annotation]: parameter `note` needs a type annotation
   --> missing_types.py:17:29
    |
 17 |     def named(self, prefix, note=None):
    |                             ^^^^
-   = help: write its type after the name, as `note: TYPE | None`; the body uses it in `note is None`
+   = help: write the type its calls pass: `: str | None` (safe fix)
 
 error[missing-annotation]: function `Failed.__init__` needs a return annotation
   --> missing_types.py:24:5

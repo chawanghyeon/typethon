@@ -10,6 +10,12 @@ error[invalid-argument-type]: argument 1 of `parser.parse_args` must be list[str
 18 |     args = parser.parse_args(7)
    |                              ^
 
+error[invalid-argument-type]: argument 1 of `json.loads` must be str, got float
+  --> library_names_shown.py:19:30
+   |
+19 |     print(args.x, json.loads(2.5), re.compile("a" + args.x, 2.5), re.search("a", [1.5]))
+   |                              ^^^
+
 error[invalid-argument-type]: argument 1 of `update` must be Pair, got str
   --> library_names_shown.py:21:14
    |
@@ -34,4 +40,4 @@ error[invalid-argument-type]: argument 2 of `re.sub` must be Callable[[re.Match]
 26 |     print(re.sub("a", 3, "b"), re.compile("a").nope, re.compile("a").match(4))
    |                       ^
 
-6 errors
+7 errors

@@ -71,6 +71,7 @@ def call_name(cx: FnCtxt, e: ast.Call, name: str) -> Type:
         return call_named(cx, e, name)
     if names_value(cx, name):
         return named_value(cx, e, name)
+    known_missing(cx, name)
     if e in cx.keyed or name in COLLECTING:
         return keyed_call(cx, e, name) if e in cx.keyed else COLLECTING[name](cx, e)
     if name in SPECIAL_CALLS:

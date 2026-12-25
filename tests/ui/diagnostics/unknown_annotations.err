@@ -1,0 +1,27 @@
+error[unresolved-import]: typethon has no module `smtplib`
+ --> unknown_annotations.py:1:1
+  |
+1 | import smtplib
+  | ^^^^^^^^^^^^^^
+  = help: `typethon explain unresolved-import` lists the modules it has
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> unknown_annotations.py:14:9
+   |
+14 |         self.sent.append(text)
+   |         ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[unsupported-operator]: unsupported operand types int and str
+  --> unknown_annotations.py:26:12
+   |
+26 |     return sum(sizes) + "a"
+   |            ^^^^^^^^^^^^^^^^
+
+error[unresolved-attribute]: int has no fields
+  --> unknown_annotations.py:33:11
+   |
+33 |     print(count.nope, post.name + 1, [line for line in post.lines({})])
+   |           ^^^^^^^^^^
+
+4 errors
