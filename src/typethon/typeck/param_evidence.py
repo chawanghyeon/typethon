@@ -640,7 +640,7 @@ class Evidence:
         return FLOAT if {left, right} == {INT, FLOAT} else one_of([left, right])
 
     def type_IfExp(self, e: ast.IfExp) -> Type | None:
-        return one_of([self.type_of(e.body), self.type_of(e.orelse)])
+        return only([t for t in map(self.type_of, (e.body, e.orelse)) if t is not None])
 
     def type_BoolOp(self, e: ast.BoolOp) -> Type | None:
         return self.one_type(e.values)

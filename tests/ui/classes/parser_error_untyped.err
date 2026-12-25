@@ -1,0 +1,8 @@
+error[missing-annotation]: parameter `message` needs a type annotation
+ --> parser_error_untyped.py:6:21
+  |
+6 |     def error(self, message):
+  |                     ^^^^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+1 error

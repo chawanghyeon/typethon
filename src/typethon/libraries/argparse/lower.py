@@ -135,9 +135,12 @@ class Consumers(Transformer):
             return PARSER if default is None else None
         if default is None and self.flow.only_given(self.scope, node.arg):
             return NAMESPACE
-        if default is None and self.scope.name in self.found.converters:
+        if default is None and (self.scope.name in self.found.converters or self.is_error(self.scope, node)):
             return "str"
         return self.words_type(self.scope, node.arg, default)
+
+    def is_error(self, function: Function, param: ast.arg) -> bool:
+        return function in self.found.own.errors.values() and own_parameters(function.args)[0] is not param
 
     def words_type(self, function: Function, name: str, default: ast.expr | None) -> str | None:
         if not self.flow.reads_command_line(function, name) or not (default is None or is_none(default)):
