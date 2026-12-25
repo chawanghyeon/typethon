@@ -46,6 +46,7 @@ from typethon.typeck.blocks import block
 from typethon.typeck.conditions import each_branch
 from typethon.typeck.float_starts import as_floats
 from typethon.typeck.iteration import iterated
+from typethon.typeck.joins import item_joined
 from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import base_type
@@ -500,7 +501,13 @@ def infer_Dict(cx: FnCtxt, e: ast.Dict, expected: Type | None, use: Mode) -> Typ
         assert k is not None
         key_t = literal_part(cx, k, key_t, "keys")
         require_key(cx, k, key_t)
-        value_t = literal_part(cx, v, value_t, "values")
+        t = item_value(cx, v, value_t)
+        wider = None if value_t is None or expected is not None else item_joined(cx, value_t, t)
+        if wider is not None:
+            return infer_Dict(cx, e, DictT(key_t, wider), use)
+        if value_t is not None:
+            one_type(cx, [v], v, (value_t, t), "dict values")
+        value_t = t
     assert key_t is not None and value_t is not None
     return dict_type(key_t, value_t, e)
 
@@ -560,5 +567,8 @@ def list_literal(cx: FnCtxt, e: ast.List | ast.Tuple, expected: Type | None) -> 
     first = elem if elem is not None and converted_fix(e.elts[0], start, elem) is not None else start
     for el in e.elts:
         t = start if el is e.elts[0] else item_value(cx, el, first)
+        wider = item_joined(cx, first, t) if expected is None else None
+        if wider is not None:
+            return list_literal(cx, e, ListT(wider))
         one_type(cx, e.elts, el, (first, t), kind)
     return ListT(first)

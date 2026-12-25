@@ -145,6 +145,7 @@ if __name__ == "__main__":
   a local variable or of an `own` parameter is `borrow-conflict`.
 - A number or a text parameter may be given a new value inside the function without a contract, because the caller never
   sees it. A list parameter that needs a new value gives it another name.
+- A parameter or a local may have the name of an import, as `def f(html: str)` beside `import html`.
 - An override writes the same types and the same contract as the method of its base, even when its own body changes
   nothing. A difference is `subclass-as-base` at the call that would reach it.
 - `Callable[[A], R]` lends its arguments read-only. A function that changes or keeps an argument is a value of
@@ -597,6 +598,9 @@ A value of `T | None` is tested before it is used as a `T` (`optional-value`).
   is refused (`implicit-truthiness`).
 - `a or b` and `a and b` give an operand as in Python, so `d["k"] or ""` of a `str | None` is a `str`, and
   `ok and "yes" or "no"` is a `str`. The operands that may come out have one type.
+- The branches of `a if c else b` may have different types: `x if ok else None` is a `T | None`, `Dog() if big else Cat()`
+  their base `Animal`, and `1 if ok else "none"` an `int | str`. An empty `[]` beside `xs` has the type of `xs`. The items
+  of a list display and the values of a dict display join in the first two ways, without a union.
 - `x is True` and `x is False` test a `bool`, a `bool | None`, a union with `bool` or an `Any`. `type(x) is int` and
   `type(x) in (int, str)` tell the member of a union. `n in range(a, b)` tests an `int`, and `any(xs)` and `all(xs)` take
   whatever a condition takes.

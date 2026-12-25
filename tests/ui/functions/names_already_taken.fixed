@@ -20,9 +20,9 @@ def joined(type: str, count: int) -> str:
 
 
 def elapsed(start: int) -> int:
-    time_ = 5
-    time_ += start
-    return time_
+    time = 5
+    time += start
+    return time
 
 
 def words(text: str) -> list[str]:

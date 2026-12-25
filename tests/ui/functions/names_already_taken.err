@@ -5,13 +5,6 @@ error[name-conflict]: `list` is already a name
   |                    ^^^^^^^^^^^^^^^
   = help: name it `list_` (safe fix)
 
-error[name-conflict]: `time` is already a name
-  --> names_already_taken.py:22:5
-   |
-22 |     time = 5
-   |     ^^^^
-   = help: name it `time_` (safe fix)
-
 error[name-conflict]: `str` is already a name
   --> names_already_taken.py:28:5
    |
@@ -26,4 +19,4 @@ error[name-conflict]: `str` is already a name
    |             ^^^^^^^^^^
    = help: name it `str_` (unsafe fix)
 
-4 errors
+3 errors

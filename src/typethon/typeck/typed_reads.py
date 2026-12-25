@@ -14,7 +14,6 @@ from typethon.diagnostics.errors import (
     written_after,
 )
 from typethon.middle.contracts import type_fix
-from typethon.middle.program import KEY_LOCAL
 from typethon.middle.types import FLOAT, INT, JSONV, STR, DictT, ListT, OptT, Type, present, show
 from typethon.syntax.astutil import source_text, stands_for
 from typethon.syntax.rebinding import end, start, statement_at
@@ -74,7 +73,7 @@ def typed_first(cx: FnCtxt, e: ast.expr, wanted: Type | None = None) -> Fix:
     items = None if wanted is None else looped_over(cx, e)
     if wanted is not None and items is not None:
         e, wanted = items, ListT(wanted)
-    written = stands_for(e) if isinstance(e, ast.Name) and e.id.startswith(KEY_LOCAL) else e
+    written = stands_for(e) if isinstance(e, ast.Name) and e.id.startswith("$") else e
     e = written if isinstance(written, ast.expr) else e
     while wanted == STR and isinstance(e, ast.Subscript) and isinstance(e.slice, ast.Slice):
         e = e.value

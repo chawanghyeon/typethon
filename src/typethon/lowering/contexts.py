@@ -426,6 +426,10 @@ def binder_names(s: ast.AST) -> list[str]:
     return [s.target.id] if isinstance(s, ast.AnnAssign | ast.For) and isinstance(s.target, ast.Name) else []
 
 
+def stays_bound(body: list[ast.stmt], name: str) -> bool:
+    return not any(name in binder_names(n) for s in body for n in walk(s))
+
+
 class WithRewriter(Transformer):
     def __init__(
         self, managers: Managers, scopes: set[ast.Try], fresh: Callable[[], str], kept: dict[str, str]
@@ -568,7 +572,8 @@ class WithRewriter(Transformer):
         unknown = ClassManager(isinstance(call, ast.Name | ast.Attribute))
         manager = self.managers.classes[asynchronous].get(self.class_name(call), unknown)
         alias = manager.alias and target is not None
-        held = target.id if alias and target is not None else self.hidden()
+        named = not asynchronous and isinstance(call, ast.Name) and stays_bound(body, call.id)
+        held = target.id if alias and target is not None else call.id if named else self.hidden()
         if alias:
             stable(body, held)
         enter = self.method_call(node, held, ENTERS[asynchronous], [], asynchronous)
@@ -583,7 +588,8 @@ class WithRewriter(Transformer):
 
         failed = self.caught(node, [leave(True), self.reraise(node)])
         handlers = [*self.early_exits(node, held, manager), failed]
-        return self.scope(node, [assigning(held, call, node), entered], body, handlers, leave(False))
+        setup = [entered] if named else [assigning(held, call, node), entered]
+        return self.scope(node, setup, body, handlers, leave(False))
 
     def class_name(self, call: ast.expr) -> str:
         if isinstance(call, ast.Call):

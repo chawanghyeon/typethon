@@ -1,8 +1,9 @@
 from itertools import count
 
+count = 3
+
 
 def main() -> None:
-    count = 3
     print(count)
 
 

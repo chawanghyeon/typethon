@@ -269,7 +269,8 @@ def get_with_default(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: DictT) -> 
         )
     held = len(e.args) == 2 and any(lent(cx, e.args[1]) for lent in (is_variable_place, lends, lends_default))
     typed_arguments(cx, e, [(recv.key, Mode.READ), (recv.value, Mode.READ if held else Mode.OWN)], "`get`")
-    if held and (e.args[1] in cx.json_calls or e.args[1] in cx.wraps):
+    rewritten = held and isinstance(e.args[1], ast.Call) and e.args[1] in cx.rewrites
+    if rewritten or (held and (e.args[1] in cx.json_calls or e.args[1] in cx.wraps)):
         cx.uses[e.args[1]] = Mode.OWN
     elif held and cx.views.pop(e.args[1], None) is not None:
         typed_argument(cx, e.args[1], (recv.value, Mode.OWN), 1, "`get`")

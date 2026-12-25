@@ -51,7 +51,7 @@ def module_value(cx: FnCtxt, e: ast.Name) -> Var | None:
     if built is None and e.id in init.waiting:
         raise CompileError()
     if built is None:
-        assert init.node in cx.errors.broken
+        assert init.node in cx.errors.broken or cx.errors.found
         raise CompileError()
     func.vars[e.id] = Var(Kind.GLOBAL, built.type, e.id)
     return func.vars[e.id]

@@ -41,7 +41,6 @@ from typethon.middle.types import (
     may_be_empty,
     member_for,
     member_help,
-    members_of,
     parted,
     parts_of,
     present,
@@ -54,9 +53,9 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import called_name, empty_set, empty_table
-from typethon.syntax.expressions import access_path
+from typethon.syntax.expressions import access_path, is_none
 from typethon.syntax.new_nodes import conjunction, is_present
-from typethon.typeck.annotations import PINNED, converted_fix, union_type
+from typethon.typeck.annotations import PINNED, converted_fix
 from typethon.typeck.any_conversions import any_conversion, json_conversion, json_hint, mixed_display
 from typethon.typeck.any_copies import note_shown, note_taken
 from typethon.typeck.any_paths import any_owned
@@ -82,6 +81,7 @@ from typethon.typeck.distinct import kept_apart
 from typethon.typeck.exception_values import exception_conversion
 from typethon.typeck.fstrings import infer_JoinedStr
 from typethon.typeck.function_values import infer_FunctionValue, lent_function, unlent
+from typethon.typeck.joins import branches_joined, either_type
 from typethon.typeck.lineage import method_named, no_truth_method
 from typethon.typeck.method_calls import operator_call
 from typethon.typeck.method_values import function_from
@@ -383,7 +383,7 @@ def infer_IfExp(cx: FnCtxt, e: ast.IfExp, expected: Type | None, use: Mode) -> T
     narrowed = narrowing(cx, e.test)
     if e in cx.mixed:
         cx.mixed |= {e.body, e.orelse}
-    expected = expected or spread(cx, e, narrowed)
+    expected = expected or spread(cx, e, narrowed) or beside_empty(cx, e, use, narrowed)
     optional = None if expected is not None else optional_branches(cx, e, use, narrowed)
     if optional is not None:
         return optional
@@ -397,11 +397,9 @@ def infer_IfExp(cx: FnCtxt, e: ast.IfExp, expected: Type | None, use: Mode) -> T
         return orelse if isinstance(body, NeverT) else body
     if body == orelse:
         return body
-    if e in cx.mixed and expected is None:
-        return infer_IfExp(cx, e, either_type(cx, e, body, orelse), use)
-    wider = any_length(body, orelse)
-    if wider is not None and expected is None and isinstance(e.body if wider == orelse else e.orelse, ast.Tuple):
-        return infer_IfExp(cx, e, wider, use)
+    joined = one_of_both(cx, e, body, orelse) if expected is None else None
+    if joined is not None:
+        return infer_IfExp(cx, e, joined, use)
     message = f"both branches must have one type, got {show(body)} and {show(orelse)}"
     fix = converted_fix(e.orelse, orelse, body) or converted_fix(e.body, body, orelse)
     raise error_at(e, Code.MISMATCHED_TYPES, message, fix)
@@ -420,17 +418,26 @@ def spread(cx: FnCtxt, e: ast.IfExp, narrowed: tuple[Narrowed, Narrowed]) -> Typ
     return VarTupleT(items.pop()) if len(items) == 1 else None
 
 
+def one_of_both(cx: FnCtxt, e: ast.IfExp, body: Type, orelse: Type) -> Type | None:
+    if e in cx.mixed:
+        return either_type(cx, e, body, orelse)
+    wider = any_length(body, orelse)
+    if wider is not None and isinstance(e.body if wider == orelse else e.orelse, ast.Tuple):
+        return wider
+    return branches_joined(cx, e, body, orelse)
+
+
+def beside_empty(cx: FnCtxt, e: ast.IfExp, use: Mode, narrowed: tuple[Narrowed, Narrowed]) -> Type | None:
+    if not empty_table(e.body) or empty_table(e.orelse) or is_none(e.orelse):
+        return None
+    return stored(branch_type(cx, e.orelse, None, use, narrowed[1]), e.orelse)
+
+
 def any_length(one: Type, other: Type) -> Type | None:
     for fixed, wide in ((one, other), (other, one)):
         if isinstance(fixed, TupleT) and isinstance(wide, VarTupleT) and set(fixed.elems) <= {wide.elem}:
             return wide
     return None
-
-
-def either_type(cx: FnCtxt, e: ast.expr, body: Type, orelse: Type) -> Type:
-    members = [m for t in (body, orelse) for m in members_of(present(t) or t) if m != NONE]
-    absent = any(t == NONE or isinstance(t, OptT) for t in (body, orelse))
-    return union_type(cx, e, list(dict.fromkeys(members)), absent)
 
 
 def optional_branches(cx: FnCtxt, e: ast.IfExp, use: Mode, narrowed: tuple[Narrowed, Narrowed]) -> Type | None:
