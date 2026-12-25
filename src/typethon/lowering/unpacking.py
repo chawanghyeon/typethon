@@ -9,13 +9,13 @@ from typethon.middle.natives import COUNTED
 from typethon.middle.program import Taken, Taking, taken_from
 from typethon.middle.special import BINARY, COMPARING, REFLECTED, UNARY
 from typethon.syntax.astutil import placed
-from typethon.syntax.calls import call_args, calls_builtin, method_call, starred
+from typethon.syntax.calls import call_args, calls_builtin, empty_table, method_call, starred
 from typethon.syntax.comprehensions import items_written, stored_pair
-from typethon.syntax.expressions import bool_literal, impure, named
+from typethon.syntax.expressions import bool_literal, impure, named, string_literal
 from typethon.syntax.names import free_attribute, read_names, without_names
 from typethon.syntax.new_nodes import assigning, called, called_method, indexed, loaded, store_name
 from typethon.syntax.scopes import Comprehension
-from typethon.syntax.statements import unpack_iterator
+from typethon.syntax.statements import paired, unpack_iterator
 from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import Transformer, copied, nodes_in, walk
 from typethon.validate.class_shape import method_decorator, methods_of
@@ -190,6 +190,14 @@ def has_nested(target: ast.Tuple) -> bool:
     return any(isinstance(part, ast.Tuple) for part in target.elts)
 
 
+def keyed_targets(target: ast.Tuple, value: ast.expr) -> list[tuple[ast.expr, ast.expr]] | None:
+    pairs = paired(target, value)
+    keyed = [t.value for t in target.elts if isinstance(t, ast.Subscript) and string_literal(t.slice) is not None]
+    if pairs is None or len(keyed) != len(target.elts) or not all(isinstance(e, ast.Name) for e in keyed):
+        return None
+    return None if read_names(value) & {e.id for e in keyed if isinstance(e, ast.Name)} else pairs
+
+
 class NestedTargets(Transformer):
     def __init__(self, fresh: Callable[[], str]) -> None:
         self.fresh = fresh
@@ -220,9 +228,22 @@ class NestedTargets(Transformer):
             return node
         if calls_builtin(node.value, "range"):
             node.value = called("list", [node.value], node.value)
-        if not has_nested(target):
-            return node
-        return self.steps(target, node.value, node)
+        pairs = keyed_targets(target, node.value)
+        if pairs is not None:
+            return self.kept_apart(pairs)
+        return self.steps(target, node.value, node) if has_nested(target) else node
+
+    def kept_apart(self, pairs: list[tuple[ast.expr, ast.expr]]) -> list[ast.stmt]:
+        kept: list[ast.stmt] = []
+        stores: list[ast.stmt] = []
+        for place, value in pairs:
+            held = value
+            if not (isinstance(value, ast.Constant | ast.Name) or empty_table(value)):
+                name = f"$n{self.fresh()}"
+                kept.append(assigning(name, value, value))
+                held = loaded(name, value)
+            stores.append(placed(ast.Assign([place], held), place))
+        return [*kept, *stores]
 
     def visit_For(self, node: ast.For) -> ast.stmt:
         self.generic_visit(node)

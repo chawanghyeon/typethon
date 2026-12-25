@@ -12,6 +12,7 @@ from typethon.middle.types import (
     STR,
     DictT,
     ListT,
+    LitT,
     OptT,
     Type,
     UnionT,
@@ -26,6 +27,7 @@ from typethon.typeck.state import FnCtxt, Narrowed
 
 HELD = ".*"
 EXCLUDED = ".!"
+RAISED = ".$raised"
 ONLY_NONE = UnionT((NONE,))
 KIND_TYPES: dict[str, Type] = {
     "dict": DictT(STR, JSONV),
@@ -189,6 +191,10 @@ def narrowed_type(cx: FnCtxt, e: ast.Name | ast.Attribute, t: Type) -> Type:
     key = path_key(cx, e)
     if key is None:
         return t
+    tested = cx.narrowed.get(f"{key}{RAISED}")
+    if e in cx.tested_objects and isinstance(tested, LitT):
+        cx.unwrapped[e] = t
+        return cx.libraries.object_type(str(tested.values[0]))
     if key not in cx.narrowed:
         doubt(cx, e, key)
         return t

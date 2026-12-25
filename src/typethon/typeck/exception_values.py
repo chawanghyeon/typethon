@@ -16,7 +16,9 @@ from typethon.middle.types import (
     ClassT,
     DynT,
     Kind,
+    LitT,
     Mode,
+    OptT,
     Type,
     ancestors,
     components,
@@ -28,8 +30,9 @@ from typethon.syntax.expressions import is_none
 from typethon.syntax.new_nodes import called
 from typethon.typeck.arguments import no_keywords, rewritten_call, typed_arguments
 from typethon.typeck.exception_groups import GROUP_METHODS, caught_as, group_method, never_one_of, new_group
+from typethon.typeck.lineage import method_named
 from typethon.typeck.method_calls import receive
-from typethon.typeck.narrowing import narrowed_type
+from typethon.typeck.narrowing import RAISED, narrowed_type, path_key
 from typethon.typeck.places import ATTRIBUTES, OWNERS
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import named_variable, names_exception
@@ -122,6 +125,16 @@ def library_attribute(cx: FnCtxt, e: ast.Attribute) -> Type | None:
     return rewritten_call(cx, e, called(reader, [called("str", [e.value], e)], e))
 
 
+def reads_tested(cx: FnCtxt, e: ast.Attribute) -> None:
+    tested = cx.narrowed.get(f"{path_key(cx, e.value)}{RAISED}")
+    if not isinstance(tested, LitT) or len(tested.values) > 1:
+        return
+    name = str(tested.values[0])
+    thrown = name in cx.module.thrown.bases and name in cx.classes
+    if thrown and (e.attr in cx.classes[name].fields or method_named(cx, ClassT(name), e.attr) is not None):
+        cx.tested_objects.add(e.value)
+
+
 ONCE_SET = ("errno", "strerror", "filename", "code")
 
 
@@ -175,9 +188,14 @@ def kept_cause(cx: FnCtxt, cause: ast.expr) -> None:
 def exception_test(cx: FnCtxt, e: ast.Call, tested: ast.Name) -> bool:
     if e.keywords or len(e.args) != 2 or not names_exception(cx, tested.id):
         return False
-    if cx.enter.expr(cx, e.args[0], None, Mode.READ) != EXCEPTION:
+    t = cx.enter.expr(cx, e.args[0], None, Mode.READ)
+    if EXCEPTION not in (t, t.inner if isinstance(t, OptT) else None):
         return False
-    cx.calls[e] = InstanceOf(tested.id)
+    cx.calls[e] = InstanceOf(tested.id, optional=isinstance(t, OptT))
+    key = path_key(cx, e.args[0])
+    held = {} if key is None else {f"{key}{RAISED}": LitT("str", (tested.id,))}
+    present = {key: EXCEPTION} if key is not None and isinstance(t, OptT) else {}
+    cx.instance_tests[e] = ({**held, **present}, {})
     return True
 
 

@@ -134,8 +134,10 @@ if __name__ == "__main__":
 - An `inout` argument is a variable, a field, a list element or a new value. An `inout` parameter has no default.
 - A default may be a function: one of the program, a builtin or one of a library, as in `clock: Callable[[], float] =
   time.monotonic`.
-- `xs: list[int] = []`, `{}` and `set()` are defaults of a read-only parameter, which no call can change. CPython shares
-  one such value between calls, so a function that keeps it with `own` or lends it with `borrow` cannot have it.
+- `xs: list[int] = []`, `{}`, `set()` and one with items, as `names: list[str] = ["a", "b"]`, are defaults of a read-only
+  parameter, which no call can change. A parameter of type `Sequence[T]` or `Iterable[T]` may have a tuple, as
+  `keys: Iterable[str] = ()`. CPython shares one such value between calls, so a function that keeps it with `own` or lends
+  it with `borrow` cannot have it.
 - A list passed to an `own` parameter belongs to the function afterwards. The caller cannot use it again.
 - While a lent result is in use, the caller cannot change what it passed in, except through that result. It may change
   the result where it may change the arguments.
@@ -295,8 +297,8 @@ if __name__ == "__main__":
 - An exception frees what each function on its way out owns. `finally` and `with` run as in Python.
 - A caught exception is a value with a class, a message, notes and a cause. It can be stored as an `Exception`, returned
   and raised again.
-- `except ParseError as e` reads the fields of the program's own exception class. An `Exception` that holds one does not
-  give them back.
+- `except ParseError as e` reads the fields of the program's own exception class. Of a variable of type `Exception`,
+  `isinstance(e, ParseError)` tests the class, and the fields can be read where the test is true.
 - Two exceptions are never compared. `isinstance(e, KeyError)` and `isinstance(e, (KeyError, IndexError))` test the
   class.
 - A builtin exception takes at most one argument, a text, or a key for `KeyError`.
@@ -376,7 +378,7 @@ if __name__ == "__main__":
   `missing-annotation`, and the fix writes the type the functions assign.
 - In an extension module the same holds, and a call from Python that would meet a change of it halfway raises
   `RuntimeError`.
-- `__doc__` is the docstring of its file, and in a program `__file__` is the path of the source file it was compiled from.
+- `__doc__` is the docstring of its file, `f.__doc__` that of a function or class of the same file, and in a program `__file__` is the path of the source file it was compiled from.
 - `getattr(x, "name")` and `setattr(x, "name", value)` with the name written out are `x.name` and `x.name = value`.
 - A name built from literals, `float("inf")`, operators, tuples and earlier constants is a constant, and so is a default. Each name is bound once at the top
   level; `A, B = 1, 2`, `A, B, C = range(3)` and `A = B = 0` bind each name they hold.

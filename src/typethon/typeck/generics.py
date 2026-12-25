@@ -34,6 +34,7 @@ from typethon.middle.types import (
     parts_of,
     show,
 )
+from typethon.resolve.resolve import defined_before, inline_defaults
 from typethon.syntax.annotation_parts import generic_name, subscripts, type_names, union_parts, unquoted
 from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import called_name, calls_builtin, is_method
@@ -243,9 +244,13 @@ def pattern_argument(cx: FnCtxt, a: ast.expr, pattern: ast.expr, p: Param, bound
 
 def listed(cx: FnCtxt, a: ast.expr, pattern: ast.expr, bound: dict[str, Type]) -> Type | None:
     ann = unquoted(pattern)
-    if not isinstance(a, ast.List) or abstract_name(pattern) not in ABSTRACT or unbound(cx, ann, bound):
+    empty = isinstance(a, ast.Tuple) and not a.elts
+    if not (isinstance(a, ast.List) or empty) or abstract_name(pattern) not in ABSTRACT or unbound(cx, ann, bound):
         return None
-    return ListT(substituted(cx, subscripts(ann)[0], bound, a)) if isinstance(ann, ast.Subscript) else None
+    if not isinstance(ann, ast.Subscript):
+        return None
+    item = substituted(cx, subscripts(ann)[0], bound, a)
+    return VarTupleT(item) if empty else ListT(item)
 
 
 def lent_argument(cx: FnCtxt, a: ast.expr, t: Type | None, p: Param) -> Type:
@@ -457,6 +462,7 @@ def instantiate(cx: FnCtxt, generic: Func, bound: dict[str, Type], types: dict[s
     with cx.errors.within(node, note):
         lower_function(node, name, cx.lowered.scope, cx.lowered, cx.fresh)
         resolve_copies(cx, [node], before, note)
+    inline_defaults(node, defined_before(cx.constant_values, cx.module.constants, generic.node))
     given = {name: t for name, t in types.items() if abstract_name(generic.patterns.get(name)) in ABSTRACT}
     func = signature(cx, node, generic.owner, (), Instance(bound, given))
     func.template = generic.name

@@ -51,9 +51,9 @@ def pending_field(cx: FnCtxt, e: ast.expr) -> tuple[str, str] | None:
     return base.name, e.attr
 
 
-def learn_expected(cx: FnCtxt, e: ast.expr, expected: Type) -> None:
-    field = None if expected == BOOL else pending_field(cx, e)
-    if field is not None:
+def learn_expected(cx: FnCtxt, e: ast.expr, expected: Type | None) -> None:
+    field = None if expected is None or expected == BOOL else pending_field(cx, e)
+    if field is not None and expected is not None:
         learn(cx, *field, expected)
         raise CompileError()
 

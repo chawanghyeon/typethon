@@ -403,7 +403,8 @@ def parameter(cx: FnCtxt, func: Func, arg: ast.arg, default: ast.expr | None, ki
             raise error_at(
                 ann, Code.INVALID_GENERIC, f"a `{abstract}` parameter is read-only; it is not `{mode.value}`"
             )
-        t = known_type(cx, func.node, partial(abstract_type, cx, func, arg, ann, abstract))
+        tupled = isinstance(default, ast.Tuple)
+        t = known_type(cx, func.node, partial(abstract_type, cx, func, arg, ann, "Sequence" if tupled else abstract))
     elif is_callable(ann):
         t = known_type(cx, func.node, partial(parameter_function, cx, func, arg, ann, mode))
     else:
@@ -427,10 +428,10 @@ def parameter(cx: FnCtxt, func: Func, arg: ast.arg, default: ast.expr | None, ki
     keywords = kind is ParamKind.KWARGS
     taken = Mode.OWN if keywords else mode
     value = (
-        None
-        if default is None
+        default
+        if default is None or arg.arg in cx.given
         else new_at_each_call(func, default, mode)
-        if empty_table(default)
+        if empty_table(default) or (mode is Mode.OWN and isinstance(default, ast.List | ast.Dict | ast.Set))
         else default_of(cx, func.name, default, t, arg.arg)
     )
     only = bool(vars(arg).get("positional_only"))

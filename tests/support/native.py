@@ -112,6 +112,7 @@ PROGRAM_ONLY = (
     "library_functools_operator",
     "library_locale",
     "library_warnings",
+    "http_error_fields",
     "lookup_key_calls",
     "module_alias_asyncio",
     "os_process_more",

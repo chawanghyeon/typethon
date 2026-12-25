@@ -39,7 +39,7 @@ from typethon.typeck.byte_methods import BYTES_METHODS, bytes_method, bytes_stat
 from typethon.typeck.copying import check_shallow_copy, copied, require_owned_copy
 from typethon.typeck.distinct import distinct_method, distinct_of
 from typethon.typeck.enum_calls import enum_method
-from typethon.typeck.exception_values import native_method
+from typethon.typeck.exception_values import native_method, reads_tested
 from typethon.typeck.files import bfile_method, file_method
 from typethon.typeck.function_values import call_field
 from typethon.typeck.lineage import method_named, stored_function
@@ -195,6 +195,7 @@ def bound_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
         return filled
     if f.attr in (*ASYNC_ITERATOR_METHODS, *GENERATOR_METHODS):
         cx.pinned.add(f.value)
+    reads_tested(cx, f)
     recv = base_type(cx, f.value)
     made = typed_method(cx, e, f, recv) or template_call(cx, e, f, recv) or translated(cx, e, f, recv)
     made = made or special_receiver(cx, e, f, recv)

@@ -262,6 +262,7 @@ class FnCtxt:
     scanned: set[ast.AST] = field(default_factory=set)
     whole: set[ast.expr] = field(default_factory=set)
     opened_reads: set[ast.expr] = field(default_factory=set)
+    tested_objects: set[ast.expr] = field(default_factory=set)
     shown: set[ast.expr] = field(default_factory=set)
     any_copied: list[tuple[ast.expr, bool]] = field(default_factory=list)
     taken_in: set[ast.expr] = field(default_factory=set)

@@ -33,7 +33,7 @@ from typethon.typeck.any_paths import any_entry
 from typethon.typeck.arguments import rewritten_call
 from typethon.typeck.distinct import distinct_attribute, distinct_of
 from typethon.typeck.enum_calls import enum_property
-from typethon.typeck.exception_values import exception_attribute
+from typethon.typeck.exception_values import exception_attribute, reads_tested
 from typethon.typeck.instance_tests import type_name
 from typethon.typeck.iteration import items_listed
 from typethon.typeck.library_objects import keyed_by_loop
@@ -127,10 +127,11 @@ def infer_Attribute(cx: FnCtxt, e: ast.Attribute | ast.Subscript, expected: Type
         return named
     module_value(cx, e)
     require_known_path(cx, e)
-    if isinstance(e, ast.Subscript):
-        e.value = subscripted(cx, e)
-    elif expected is not None:
+    if isinstance(e, ast.Attribute):
+        reads_tested(cx, e)
         learn_expected(cx, e, expected)
+    else:
+        e.value = subscripted(cx, e)
     base = base_type(cx, e.value)
     made = made_attribute(cx, e, base)
     if made is None and isinstance(e, ast.Attribute) and isinstance(e.ctx, ast.Load) and use is not Mode.INOUT:

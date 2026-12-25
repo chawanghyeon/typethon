@@ -17,6 +17,7 @@ from typethon.middle.types import (
     NONE,
     STR,
     ListT,
+    LitT,
     Mode,
     OptT,
     Type,
@@ -29,6 +30,7 @@ from typethon.syntax.calls import starred
 from typethon.syntax.new_nodes import called, called_method, part_of, tuple_of
 from typethon.typeck.arguments import arity, no_keywords, typed_arguments
 from typethon.typeck.method_calls import receive, rewrite_as
+from typethon.typeck.narrowing import RAISED, path_key
 from typethon.typeck.places import reads_of
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.variables import known_missing
@@ -57,6 +59,9 @@ def known_exception(cx: FnCtxt, node: ast.AST, name: str) -> None:
 
 
 def caught_as(cx: FnCtxt, value: ast.expr) -> tuple[str, ...]:
+    tested = cx.narrowed.get(f"{path_key(cx, value)}{RAISED}")
+    if isinstance(tested, LitT):
+        return tuple(map(str, tested.values))
     handler = cx.bindings.caught_by(value)
     return () if handler is None else cx.catches.get(handler, ())
 

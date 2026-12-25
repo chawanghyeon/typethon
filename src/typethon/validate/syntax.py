@@ -26,6 +26,7 @@ from typethon.validate.class_shape import (
     validate_function,
 )
 from typethon.validate.constant_shape import builds_value, fold_float_texts, validate_constant
+from typethon.validate.default_values import keep_default_values
 from typethon.validate.entry_guard import GUARD, is_main_guard, run_target, validate_guards
 from typethon.validate.exception_classes import lower_exception_classes
 from typethon.validate.exports import declares_exports, export_names, validate_exports
@@ -88,6 +89,7 @@ def validate(
     for node in tree.body:
         with errors.within():
             validate_text(node)
+    keep_default_values(tree, errors)
     module = Module(
         [],
         [],

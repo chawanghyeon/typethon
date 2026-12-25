@@ -12,10 +12,4 @@ error[invalid-constant]: CPython makes this value once and every call shares it,
   |                          ^^
   = help: take the value from each caller, or `None` as the default and make the value in the function
 
-error[invalid-constant]: a default value is built from literals, operators, tuples and earlier module constants
-  --> default_list.py:12:28
-   |
-12 | def filled(xs: list[int] = [1]) -> int:
-   |                            ^^^
-
-3 errors
+2 errors

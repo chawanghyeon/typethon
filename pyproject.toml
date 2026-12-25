@@ -1419,6 +1419,7 @@ layers = [
     "global_targets",
     "syntax",
     "class_kinds",
+    "default_values",
     "type_names",
     "constant_shape",
     "annotation_names",
