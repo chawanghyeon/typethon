@@ -419,8 +419,8 @@ OF_BYTES = {
 }
 
 
-def matching_source() -> str:
-    return Template(MATCHING).substitute(OF_TEXT) + ESCAPE
+def matching_source(more: str = "") -> str:
+    return Template(MATCHING).substitute({**OF_TEXT, "names": NAMES + more}) + ESCAPE
 
 
 def pattern_source() -> str:

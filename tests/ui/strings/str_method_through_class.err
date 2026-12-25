@@ -1,0 +1,8 @@
+error[unresolved-attribute]: `str.__str__` gives the `str` it is given
+ --> str_method_through_class.py:2:12
+  |
+2 |     return str.__str__(name).upper()
+  |            ^^^^^^^^^^^
+  = help: write `name` (unsafe fix)
+
+1 error

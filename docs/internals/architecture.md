@@ -76,7 +76,7 @@ Within a phase the libraries run from the last line of the registry to the first
 
 A Python module written in typethon is the file `definitions.py` of its folder, which the `sources` of the record name.
 It may import from another `definitions.py` under `libraries/`, whose definitions then stand in place of the import.
-`string`, `statistics`, `textwrap`, `calendar`, `fnmatch`, `glob`, `zlib`, `stat`, `shlex` and `webbrowser`
+`string`, `statistics`, `textwrap`, `calendar`, `fnmatch`, `glob`, `zlib`, `stat`, `keyword`, `shlex` and `webbrowser`
 need no more than that file, so their records stand in `libraries/registry.py`; the folders of the others are below.
 
 | module | stage | modeled on |
@@ -177,7 +177,7 @@ The classes of `collections.abc` as bases.
 
 | module | stage | modeled on |
 |---|---|---|
-| `libraries/configparser/library.py` | `interpolation=None` of a parser as `expands=False`, and `cfg.write(f)` of a variable that holds a parser as `f.write(cfg.format_ini())` | CPython `Lib/configparser.py` |
+| `libraries/configparser/library.py` | `interpolation=None` of a parser as `expands=False`, `cfg.write(f)` of a variable that holds a parser as `f.write(cfg.format_ini())`, and the file classes that `read_file` shares with `io` | CPython `Lib/configparser.py` |
 
 ### `libraries/contextlib/`
 
@@ -186,7 +186,7 @@ The classes of `collections.abc` as bases.
 | module | stage | modeled on |
 |---|---|---|
 | `libraries/contextlib/library.py` | the stage that rewrites the forms of `contextlib` | |
-| `libraries/contextlib/forms.py` | before everything else: `with contextlib.suppress(...)`, `nullcontext`, `closing` and `redirect_stdout` into the `try` each means | CPython `Lib/contextlib.py`, `rustc_ast_lowering` |
+| `libraries/contextlib/forms.py` | before everything else: `with contextlib.suppress(...)`, `nullcontext`, `closing` and `redirect_stdout` into the `try` each means; and `AbstractContextManager` and `AbstractAsyncContextManager` refused with what to write | CPython `Lib/contextlib.py`, `rustc_ast_lowering` |
 
 ### `libraries/contextvars/`
 
@@ -629,7 +629,7 @@ Pydantic models rewritten as classes (pydantic).
 | module | stage | modeled on |
 |---|---|---|
 | `libraries/struct/library.py` | the stage that rewrites the calls of `struct` | |
-| `libraries/struct/forms.py` | `struct.pack`, `unpack`, `unpack_from`, `iter_unpack`, `calcsize` and `Struct` with a format written out: the layout worked out at compile time with CPython's `struct`, and one typed function per format that reads and writes the bytes | CPython `Modules/_struct.c` |
+| `libraries/struct/forms.py` | `struct.pack`, `pack_into`, `unpack`, `unpack_from`, `iter_unpack`, `calcsize` and `Struct` with a format written out: the layout worked out at compile time with CPython's `struct`, and one typed function per format that reads and writes the bytes | CPython `Modules/_struct.c` |
 
 ### `libraries/subprocess/`
 
@@ -1154,8 +1154,10 @@ Decorators and library forms expanded before validation (`rustc_expand`), and th
 | `expand/flag_lower.py` | before the web stages: each `class P(Flag)` into a plain class that holds the int `value`, checks it as `Flag`'s default `STRICT` boundary does, has `|`, `&`, `^`, `~`, `in`, truth, `==`, iteration, `name`, `str` and `repr` as methods, each `P.NAME` read as `P(value)` and a loop over `P` as a list | CPython `Lib/enum.py` `Flag` |
 | `expand/quoted_annotations.py` | first of all: a quoted annotation that names a module or an imported name, as `"datetime.date"`, written without its quotes, with a mark that keeps the check of CPython's order of evaluation off it | CPython `Lib/typing.py` `ForwardRef` |
 | `expand/shadowed_imports.py` | after `expand/quoted_annotations.py`: an import whose name a function, a class or a comprehension also gives to a value of its own, as the parameter `html` beside `import html`, imported under a name nothing uses, which each read of the module takes | `rustc_resolve` ribs |
+| `expand/tracebacks.py` | after `expand/shadowed_imports.py`: the `TracebackType` of the third parameter of `__exit__` and `__aexit__` read as `object`, its import taken out, and the type refused anywhere else | |
 | `expand/module_names.py` | before everything else: `import uuid`, `import typing as t` and `from datetime import datetime as dt` read as the names later stages know: each `uuid.uuid4` and `dt` in the program becomes the name `uuid4` or `datetime`, imported by `from`, and a name the program also defines is refused; `from time import sleep` of a library called through its module becomes `time.sleep`, and `import a, b` one import each | CPython `Python/compile.c` `compiler_from_import` |
 | `expand/type_aliases.py` | after `expand/module_names.py`: a type alias of the module, `Kind = Literal["a", "b"]` or `Ids: TypeAlias = list[int]`, written out in each annotation that names it, so the library stages read the type itself; an alias of an `Annotated` stays, as its metadata belongs to a library; an alias of a whole JSON value that names itself is read as `Any`, and any other that does is refused; then a second name of a class, an exception, a builtin type, a tuple of them or a function, `error = ParseError`, `NUMBERS = (int, float)` or `_strip = strip`, read as what it names wherever it is used, and where the name it stands for is taken there, the function defined a second time | `rustc_hir_analysis` type alias expansion |
+| `expand/unreached.py` | after `expand/type_aliases.py`: a last `case _:` that only calls `assert_never` of `typing` taken out, so the check of a `match` finds the value that no case covers, and the call refused anywhere else | mypy `assert_never` |
 | `expand/typed_dicts.py` | before `collect_web`: each `class M(TypedDict)` into a `@dataclass(kw_only=True)` class with one field per key, a `NotRequired` key as `T | None`, a hidden `ttd_order` that holds which keys are present in the order they were set, and the methods that print, compare, count, iterate, read, set and remove them as a dict does; each site `Modes.keyed` names rewritten into a field, a call of one of those methods or a call of the class, and an `update` whose values are not free to work out late into a call of a method made for its keys | mypy `typeddict.py`, CPython `dict` |
 | `expand/unused.py` | last of the stages before validation: the functions, classes and methods that a library added and nothing names, found by following names from the program's code, taken out, so no later stage works on them; `Expansion.called` holds the names that only the checker or the C of a library uses, and `Library.variants` the ones an argument picks | rustc's collection of mono items, `gcc -ffunction-sections` with `--gc-sections` |
 

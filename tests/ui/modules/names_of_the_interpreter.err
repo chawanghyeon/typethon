@@ -1,0 +1,32 @@
+error[unresolved-import]: typethon has no `optparse`: write `argparse`, whose `add_argument` takes what `add_option` does; `parse_args` gives one namespace
+ --> names_of_the_interpreter.py:1:1
+  |
+1 | import optparse
+  | ^^^^^^^^^^^^^^^
+
+error[unresolved-import]: typethon has no `select`: give a socket a deadline with `settimeout`, or wait for several at once with `asyncio`
+ --> names_of_the_interpreter.py:2:1
+  |
+2 | import select
+  | ^^^^^^^^^^^^^
+
+error[unresolved-import]: typethon has no `importlib.metadata.Distribution`: a program carries no installed packages; `importlib.metadata.version` is read when it is compiled, so write anything else as a constant
+ --> names_of_the_interpreter.py:4:1
+  |
+4 | from importlib.metadata import Distribution, entry_points
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[unresolved-import]: typethon has no `types.MappingProxyType`: keep the dict itself; a parameter written `Mapping[K, V]` or `dict[K, V]` is read-only already
+ --> names_of_the_interpreter.py:5:1
+  |
+5 | from types import MappingProxyType, NoneType, SimpleNamespace
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[unresolved-import]: `sys.path` is not supported here: every module of a typethon program is found when it is compiled, so no list of folders is searched later
+ --> names_of_the_interpreter.py:9:5
+  |
+9 |     sys.path.insert(0, "lib")
+  |     ^^^^^^^^^^^^^^^
+  = help: leave the line out: a file beside this one is imported by its name; for the folder of this file, write `Path(__file__).parent`
+
+5 errors

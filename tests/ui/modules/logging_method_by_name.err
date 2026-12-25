@@ -1,0 +1,8 @@
+error[unsupported-syntax]: a method is known when the program is compiled, so a logger's level is a number, not a method name
+ --> logging_method_by_name.py:9:9
+  |
+9 |         getattr(self.logger, level.lower())(message)
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `logger.log(logging.getLevelNamesMapping()[level.upper()], message)`
+
+1 error

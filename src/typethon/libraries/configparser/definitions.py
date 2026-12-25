@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from typing import Final, Self
 
 from typethon import inout, own
+from typethon.libraries.io.definitions import TextIO
 
 DEFAULTSECT: Final = "DEFAULT"
 MAX_INTERPOLATION_DEPTH: Final = 10
@@ -217,6 +218,13 @@ def lines_of(text: str) -> list[str]:
     if parts[-1] != "":
         lines.append(parts[-1])
     return lines
+
+
+def name_of(f: TextIO) -> str:
+    try:
+        return f.name
+    except AttributeError:
+        return "<???>"
 
 
 def indent_of(line: str) -> int:
@@ -610,6 +618,10 @@ class RawConfigParser:
             self.parse(lines_of(text), filename)
             done.append(filename)
         return done
+
+    def read_file(self: inout[Self], f: inout[TextIO], source: str | None = None) -> None:
+        shown = name_of(f) if source is None else source
+        self.parse(lines_of(f.read()), shown)
 
     def read_string(self: inout[Self], string: str, source: str = "<string>") -> None:
         self.parse(lines_of(string), source)

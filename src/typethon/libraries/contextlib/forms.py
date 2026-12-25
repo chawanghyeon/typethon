@@ -18,6 +18,12 @@ from typethon.syntax.walk import Transformer, check_items, visit_items
 MODULE = "contextlib"
 FORMS = ("suppress", "nullcontext", "closing", "redirect_stdout", "redirect_stderr")
 KEPT = ("contextmanager", "asynccontextmanager", "aclosing")
+ABSTRACT = ("AbstractContextManager", "AbstractAsyncContextManager")
+ANY_MANAGER = "a `with` calls the methods of one class, which is known when the program is compiled"
+MANAGER_FIX = help_only(
+    "leave it out of the bases of a class that has `__enter__` and `__exit__`; as a result, name that class, or write "
+    "the function with `@contextmanager` and `-> Iterator[T]`, or `@asynccontextmanager` and `-> AsyncIterator[T]`"
+)
 REDIRECT_BEGIN = f"{PREFIX}fs_redirect_begin"
 REDIRECT_END = f"{PREFIX}fs_redirect_end"
 STDERR_ADVICE = "write the text with `print(..., file=buffer)` where it is produced"
@@ -132,13 +138,15 @@ def check_reads(stmt: ast.stmt) -> None:
         found = f"contextlib.{node.attr}"
         if node.attr in FORMS:
             raise error_at(node, Code.UNSUPPORTED_SYNTAX, f"`{found}` {ONLY_WITH}")
+        if node.attr in ABSTRACT:
+            raise error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`: {ANY_MANAGER}", MANAGER_FIX)
         raise error_at(node, Code.UNRESOLVED_IMPORT, f"typethon has no `{found}`")
 
 
 def lower_contextlib(tree: ast.Module, errors: Diagnostics) -> None:
     if not imports_module(tree, MODULE):
         return
-    unfold_imports(tree, MODULE, FORMS, errors)
+    unfold_imports(tree, MODULE, (*FORMS, *ABSTRACT), errors)
     forms = Forms()
     visit_items(tree, forms.visit, errors)
     check_items(tree, check_reads, errors)

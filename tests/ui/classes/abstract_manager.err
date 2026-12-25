@@ -1,0 +1,15 @@
+error[unresolved-import]: typethon has no `contextlib.AbstractContextManager`: a `with` calls the methods of one class, which is known when the program is compiled
+ --> abstract_manager.py:5:12
+  |
+5 | class Held(contextlib.AbstractContextManager):
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: leave it out of the bases of a class that has `__enter__` and `__exit__`; as a result, name that class, or write the function with `@contextmanager` and `-> Iterator[T]`, or `@asynccontextmanager` and `-> AsyncIterator[T]`
+
+error[unresolved-import]: typethon has no `contextlib.AbstractAsyncContextManager`: a `with` calls the methods of one class, which is known when the program is compiled
+  --> abstract_manager.py:13:15
+   |
+13 | def lock() -> AbstractAsyncContextManager[None]:
+   |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: leave it out of the bases of a class that has `__enter__` and `__exit__`; as a result, name that class, or write the function with `@contextmanager` and `-> Iterator[T]`, or `@asynccontextmanager` and `-> AsyncIterator[T]`
+
+2 errors

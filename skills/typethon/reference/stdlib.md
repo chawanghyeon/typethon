@@ -9,7 +9,7 @@ the limits that change how a program is written.
 
 ## Types and classes
 
-- `typing`: no `cast`, `overload`, `assert_never`. `NoReturn` is written on a helper that always raises or exits.
+- `typing`: no `cast`, `overload`. `assert_never(x)` only in the last `case _:` of a `match`. `NoReturn` is written on a helper that always raises or exits.
 - `collections.abc`: `MutableMapping` and `MutableSequence` are bases of a class, not types: write `dict[K, V]` or `list[T]`.
   No `Hashable`, `Collection`.
 - `NamedTuple` classes have fields, methods, `__str__`, `_replace`, `_asdict` and `_fields`. A `TypedDict` is a class whose keys are read by literal name.
@@ -190,8 +190,9 @@ No `for row in cur`, `row_factory` or `sqlite3.Row`. Parameters with `None` come
 - `logging`: write `logger = logging.getLogger(__name__)` at module level. In an extension module the name is a literal.
   Handlers are `StreamHandler`, `FileHandler`, `NullHandler` and `RotatingFileHandler`. No filters, `extra` or handler
   classes of your own: subclass `Formatter`.
-- `subprocess`: `text=` is a literal, and a field that holds a `Popen(..., text=True)` is typed `subprocess.Popen[str]`.
-  Output that is not captured is empty, not `None`. `Popen` takes no `preexec_fn`; call `p.stdin.flush()` where the
+- `subprocess`: `errors=` works in `run` and `check_output` only. `text=` is a literal, and a field that holds a
+  `Popen(..., text=True)` is typed `subprocess.Popen[str]`. Output that is not captured is empty, not `None`. No
+  `executable=`, and `Popen` takes no `preexec_fn`; call `p.stdin.flush()` where the
   program must read what was written.
 - `signal.signal` takes `SIG_IGN` or `SIG_DFL`. For a handler use `asyncio.get_running_loop().add_signal_handler(...)`.
 - `warnings.warn` and its filters take a category written out and `stacklevel` 1 or 2. `atexit.register(f, x)` is a

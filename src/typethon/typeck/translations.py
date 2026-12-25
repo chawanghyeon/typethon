@@ -2,7 +2,7 @@ import ast
 import string
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, replaced
 from typethon.middle.program import Intrinsic
 from typethon.middle.types import (
     INT,
@@ -19,6 +19,7 @@ from typethon.middle.types import (
     union_of,
 )
 from typethon.middle.version import PYTHON
+from typethon.syntax.astutil import source_text, stands_for
 from typethon.syntax.calls import sole_argument
 from typethon.syntax.expressions import is_none, named
 from typethon.syntax.new_nodes import called
@@ -137,6 +138,11 @@ def put_cases(t: Type) -> str:
 def str_static(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
     if f.attr == "maketrans":
         return maketrans(cx, e)
+    if f.attr == "__str__" and len(e.args) == 1 and not e.keywords:
+        text = source_text(e.args[0])
+        kept = text if isinstance(stands_for(e.args[0]), ast.Name | ast.Attribute | ast.Call) else f"({text})"
+        fix = Fix(f"write `{kept}`", Applicability.UNSAFE, (replaced(e, kept),))
+        raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, "`str.__str__` gives the `str` it is given", fix)
     raise error_at(
         f,
         Code.UNRESOLVED_ATTRIBUTE,

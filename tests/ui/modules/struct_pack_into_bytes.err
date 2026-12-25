@@ -1,0 +1,7 @@
+error[invalid-argument-type]: argument 2 of `struct.pack_into` must be bytearray, got bytes
+ --> struct_pack_into_bytes.py:6:29
+  |
+6 |     struct.pack_into("<HH", header, 0, 1, 2)
+  |                             ^^^^^^
+
+1 error

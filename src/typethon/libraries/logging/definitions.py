@@ -60,9 +60,14 @@ def Handler__level_named(name: str) -> int:
     raise AttributeError(f"module 'logging' has no attribute {name!r}")
 
 
-def Handler__level_or(name: str, other: int) -> int:
+def Handler__level_if_known(name: str) -> int | None:
     known = name in LEVEL_ATTRIBUTES or name in OTHER_ATTRIBUTES.split()
-    return Handler__level_named(name) if known else other
+    return Handler__level_named(name) if known else None
+
+
+def Handler__level_or(name: str, other: int) -> int:
+    found = Handler__level_if_known(name)
+    return other if found is None else found
 
 
 def getLevelNamesMapping() -> dict[str, int]:
@@ -830,6 +835,7 @@ __all__ = [
     "WARNING",
     "Formatter",
     "Handler",
+    "Handler__level_if_known",
     "Handler__level_named",
     "Handler__level_or",
     "Handler__on_file",

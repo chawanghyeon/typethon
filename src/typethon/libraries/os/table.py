@@ -71,6 +71,17 @@ def split() -> str:
     )
 
 
+def pipe() -> str:
+    pair = ctype(TupleT((INT, INT)))
+    return (
+        f"static {pair} tt_os_pipe(int line) {{\n"
+        "    int fds[2] = {-1, -1};\n"
+        "    if (tt_fs_known(pipe(fds), line) == 0)\n"
+        "        for (int i = 0; i < 2; i++) fcntl(fds[i], F_SETFD, FD_CLOEXEC);\n"
+        f"    return ({pair}){{fds[0], fds[1]}};\n}}"
+    )
+
+
 def cpu_count() -> str:
     optional = ctype(OptT(INT))
     return (
@@ -118,6 +129,17 @@ TABLE = {
     "os.read": with_files(entry(BYTES, "tt_fs_read({0}, {1}, {line})", FD, arg("length", INT))),
     "os.write": with_files(entry(INT, "tt_fs_write({0}, {1}, {line})", FD, arg("data", BYTES))),
     "os.close": with_files(entry(NONE, "tt_fs_known(close((int){0}), {line})", FD)),
+    "os.dup": with_files(entry(INT, "tt_fs_known(fcntl((int){0}, F_DUPFD_CLOEXEC, 0), {line})", FD)),
+    "os.dup2": with_files(
+        entry(
+            INT,
+            "tt_fs_dup2({0}, {1}, {2}, {line})",
+            FD,
+            arg("fd2", INT),
+            arg("inheritable", BOOL, default="True"),
+        )
+    ),
+    "os.pipe": replace(entry(TupleT((INT, INT)), "tt_os_pipe({line})"), helper=pipe, includes=(FILES,)),
     "os.fsync": with_files(entry(NONE, "tt_fs_known(fsync((int){0}), {line})", FD)),
     "os.fchmod": with_files(entry(NONE, "tt_fs_known(fchmod((int){0}, (mode_t){1}), {line})", FD, arg("mode", INT))),
     "os.isatty": entry(BOOL, "(isatty((int){0}) == 1)", FD),

@@ -13,7 +13,9 @@ CORE = (
     *("expand", "validate", "middle", "syntax", "diagnostics"),
 )
 C_PREFIX = re.compile(r"\btt_[a-z0-9]+_")
-ALSO_A_WORD_OF_THE_LANGUAGE_OR_OF_A_MESSAGE = {"contextlib", "dataclasses", "errno", "random", "string", "sys"}
+ALSO_A_WORD_OF_THE_LANGUAGE_OR_OF_A_MESSAGE = {
+    *("contextlib", "dataclasses", "errno", "keyword", "random", "string", "sys")
+}
 PREFIX_THE_EVENT_LOOP_ALSO_DEFINES = {"tt_limit_"}
 
 

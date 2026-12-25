@@ -84,6 +84,11 @@ FACTS = {
 }
 EXECUTABLE = "it is the Python that runs the program, and a typethon program runs without one"
 EXECUTABLE_ADVICE = 'to start a Python program, name the Python it needs, as `subprocess.run(["python3", "tool.py"])`'
+SEARCHED = "every module of a typethon program is found when it is compiled, so no list of folders is searched later"
+SEARCHED_ADVICE = (
+    "leave the line out: a file beside this one is imported by its name; "
+    "for the folder of this file, write `Path(__file__).parent`"
+)
 LIBRARY = Library(
     name="sys",
     module=True,
@@ -91,7 +96,10 @@ LIBRARY = Library(
     functions={name: left_by(name) for name in LEAVING},
     constants={"sys.byteorder": sys.byteorder, "sys.maxsize": sys.maxsize, "sys.platform": sys.platform, **VERSION},
     facts=FACTS,
-    refused={"sys.executable": Refusal(EXECUTABLE, EXECUTABLE_ADVICE)},
+    refused={
+        "sys.executable": Refusal(EXECUTABLE, EXECUTABLE_ADVICE),
+        "sys.path": Refusal(SEARCHED, SEARCHED_ADVICE),
+    },
     main_calls={ARGV: "tt_args_set(argc, argv);"},
     stages=(Stage(Phase.NAMED, answer_streams),),
     lower=lambda given: visiting(lower(given)),

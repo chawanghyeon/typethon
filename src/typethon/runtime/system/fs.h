@@ -17,10 +17,12 @@
 #include <crt_externs.h>
 #define TT_PROC_ENVIRON (*_NSGetEnviron())
 #define TT_FS_LINK_MODES 1
+#define TT_FS_BORN(st) (int64_t)st.st_birthtimespec.tv_sec, (int64_t)st.st_birthtimespec.tv_nsec
 #else
 extern char **environ;
 #define TT_PROC_ENVIRON environ
 #define TT_FS_LINK_MODES 0
+#define TT_FS_BORN(st) 0, 0
 #endif
 
 #ifndef _CS_GNU_LIBC_VERSION
@@ -78,7 +80,7 @@ static int64_t tt_fs_kind(tt_str *path, bool follow, int line) {
     return 4;
 }
 
-static int64_t tt_fs_stat_parts[13];
+static int64_t tt_fs_stat_parts[15];
 
 static void tt_fs_stat(tt_str *path, bool follow, int line) {
     char *c = tt_fs_cstr(path, line);
@@ -94,7 +96,7 @@ static void tt_fs_stat(tt_str *path, bool follow, int line) {
     int64_t parts[] = {(int64_t)st.st_mode,  (int64_t)st.st_ino,        (int64_t)st.st_dev,   (int64_t)st.st_nlink,
                        (int64_t)st.st_uid,   (int64_t)st.st_gid,        (int64_t)st.st_size,  (int64_t)st.st_atime,
                        TT_FS_NANOS(st, atim), (int64_t)st.st_mtime,     TT_FS_NANOS(st, mtim), (int64_t)st.st_ctime,
-                       TT_FS_NANOS(st, ctim)};
+                       TT_FS_NANOS(st, ctim),   TT_FS_BORN(st)};
     memcpy(tt_fs_stat_parts, parts, sizeof parts);
 }
 
@@ -406,6 +408,12 @@ static void tt_fs_utime(tt_str *path, bool given, double seen, double changed, i
 static int64_t tt_fs_known(int64_t result, int line) {
     if (result < 0) tt_raise_os(errno, NULL, line);
     return result;
+}
+
+static int64_t tt_fs_dup2(int64_t fd, int64_t to, bool inheritable, int line) {
+    int made = dup2((int)fd, (int)to);
+    if (made >= 0 && !inheritable && fcntl(made, F_SETFD, FD_CLOEXEC) < 0) made = -1;
+    return tt_fs_known(made, line);
 }
 
 static int64_t tt_fs_open(tt_str *path, int64_t flags, int64_t mode, int line) {

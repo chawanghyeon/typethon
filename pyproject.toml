@@ -216,8 +216,10 @@ layers = [
     "flag_lower",
     "quoted_annotations",
     "shadowed_imports",
+    "tracebacks",
     "module_names",
     "type_aliases",
+    "unreached",
     "unused",
 ]
 

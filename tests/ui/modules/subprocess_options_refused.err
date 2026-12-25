@@ -1,0 +1,19 @@
+error[unsupported-syntax]: `executable=` runs another program than the one the first argument names; name that one first, as `["/bin/bash", "-c", command]` without `shell=True`
+ --> subprocess_options_refused.py:5:52
+  |
+5 |     subprocess.run(command, shell=True, executable="/bin/bash")
+  |                                                    ^^^^^^^^^^^
+
+error[unsupported-syntax]: a pipe of `Popen` is read as UTF-8 and takes no `errors`; write `errors=` in a call of `subprocess.run`, or read bytes without `text=True` and decode them with `data.decode("utf-8", "replace")`
+ --> subprocess_options_refused.py:9:77
+  |
+9 |     p = subprocess.Popen(command, stdout=subprocess.PIPE, text=True, errors="replace")
+  |                                                                             ^^^^^^^^^
+
+error[invalid-arguments]: `errors` is one of `"strict"`, `"ignore"`, `"replace"`, written out
+  --> subprocess_options_refused.py:14:63
+   |
+14 |     return subprocess.check_output(command, text=True, errors="surrogateescape")
+   |                                                               ^^^^^^^^^^^^^^^^^
+
+3 errors

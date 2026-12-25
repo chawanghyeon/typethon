@@ -10,6 +10,6 @@ error[unresolved-import]: typethon has no `logging.handlers.TimedRotatingFileHan
   |
 9 |     log.addHandler(logging.handlers.TimedRotatingFileHandler("a.log"))
   |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = help: `logging.handlers` provides `RotatingFileHandler`
+  = help: a file is rotated by its size: write `RotatingFileHandler(path, maxBytes=1000000, backupCount=7)`
 
 2 errors

@@ -1,0 +1,15 @@
+error[unsupported-syntax]: `assert_never(x)` stands alone in the last `case _:` of a `match`, where the compiler checks that the cases before it cover every value
+  --> assert_never_after_tests.py:11:13
+   |
+11 |             assert_never(kind)
+   |             ^^^^^^^^^^^^^^^^^^
+   = help: write the tests as a `match` that ends in it, or raise where it stands (unsafe fix)
+
+error[unsupported-syntax]: `assert_never(x)` stands alone in the last `case _:` of a `match`, where the compiler checks that the cases before it cover every value
+  --> assert_never_after_tests.py:17:9
+   |
+17 |         assert_never(kind)
+   |         ^^^^^^^^^^^^^^^^^^
+   = help: write the tests as a `match` that ends in it, or raise where it stands (unsafe fix)
+
+2 errors

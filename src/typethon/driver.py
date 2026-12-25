@@ -39,8 +39,10 @@ from typethon.expand.module_names import expand_module_names
 from typethon.expand.quoted_annotations import unquote_annotations
 from typethon.expand.record_lower import lower_records
 from typethon.expand.shadowed_imports import name_imports_apart
+from typethon.expand.tracebacks import read_tracebacks
 from typethon.expand.type_aliases import expand_type_aliases
 from typethon.expand.typed_dicts import lower_typed_dicts
+from typethon.expand.unreached import check_unreached
 from typethon.expand.unused import drop_unused
 from typethon.items import Items
 from typethon.libraries.registry import LIBRARIES
@@ -116,9 +118,11 @@ def expand(tree: ast.Module, given: Expansion) -> None:
     errors = given.errors
     unquote_annotations(tree)
     name_imports_apart(tree, errors, LIBRARIES.sources)
+    read_tracebacks(tree, errors)
     LIBRARIES.run(Phase.WRITTEN, tree, given)
     expand_module_names(tree, errors, LIBRARIES)
     expand_type_aliases(tree, errors, LIBRARIES)
+    check_unreached(tree, errors)
     literal_calls = LIBRARIES.literal_calls(tree)
     if literal_calls is not None:
         fold_constant_arguments(tree, literal_calls)

@@ -163,7 +163,8 @@ def attributes_run(node: ast.AST, tree: ast.Module, shown: bool) -> set[str]:
     out: set[str] = set()
     for part in run_by(node, shown):
         kept = own_fields(node, part, tree)
-        out |= {n.attr for n in walk(part) if isinstance(n, ast.Attribute) and n not in kept}
+        named = [n for n in walk(part) if isinstance(n, ast.Attribute) and n not in kept]
+        out |= {n.attr for n in named if not isinstance(n.value, ast.Constant | ast.JoinedStr)}
     return out
 
 

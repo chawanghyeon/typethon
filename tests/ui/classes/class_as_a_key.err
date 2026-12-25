@@ -1,4 +1,4 @@
-error[unresolved-import]: typethon has no `types.NoneType`: test `x is None`, beside `isinstance(x, (...))` without it when other types are tested too
+error[unresolved-import]: typethon has no `types.NoneType`: write `None` in an annotation, and test `x is None` beside any `isinstance`
  --> class_as_a_key.py:1:1
   |
 1 | from types import NoneType

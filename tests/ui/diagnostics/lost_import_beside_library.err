@@ -1,4 +1,4 @@
-error[unresolved-import]: typethon has no `typing.SupportsInt`; `typing` provides `Annotated`, `Any`, `ClassVar`, `Final`, `Generic`, `Literal`, `NamedTuple`, `Never`, `NewType`, `NoReturn`, `Optional`, `Protocol`, `Self`, `TypeAlias`, `TypeVar`, `Union`
+error[unresolved-import]: typethon has no `typing.SupportsInt`; `typing` provides `Annotated`, `Any`, `BinaryIO`, `ClassVar`, `Final`, `Generic`, `IO`, `Literal`, `NamedTuple`, `Never`, `NewType`, `NoReturn`, `Optional`, `Protocol`, `Self`, `TextIO`, `TypeAlias`, `TypeVar`, `Union`, `assert_never`
  --> lost_import_beside_library.py:2:1
   |
 2 | from typing import SupportsInt, Self

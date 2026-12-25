@@ -136,8 +136,14 @@ def decoded(data: bytes) -> str:
     return data.decode("utf-8", "replace")
 
 
-def as_text(data: bytes) -> str:
-    return data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+def read_as(data: bytes, errors: str) -> str:
+    if errors == "replace":
+        return decoded(data)
+    return data.decode("utf-8", "ignore") if errors == "ignore" else data.decode("utf-8")
+
+
+def as_text(data: bytes, errors: str = "strict") -> str:
+    return read_as(data, errors).replace("\r\n", "\n").replace("\r", "\n")
 
 
 def flags_of(out_mode: int, err_mode: int, stdin: int | None, has_input: bool, has_env: bool, has_cwd: bool) -> int:
@@ -513,10 +519,12 @@ def run_text(
     env: dict[str, str] | None = None,
     text: bool = True,
     universal_newlines: bool = True,
+    errors: str = "strict",
 ) -> CompletedProcess[str]:
     data = None if input is None else input.encode("utf-8")
     raw = execute(args, stdin, data, stdout, stderr, capture_output, shell, cwd, timeout, check, env)
-    return CompletedProcess(raw.argv, raw.code, as_text(raw.out), as_text(raw.err), isinstance(args, tuple))
+    out, err = as_text(raw.out, errors), as_text(raw.err, errors)
+    return CompletedProcess(raw.argv, raw.code, out, err, isinstance(args, tuple))
 
 
 def check_output(
@@ -545,9 +553,10 @@ def check_output_text(
     env: dict[str, str] | None = None,
     text: bool = True,
     universal_newlines: bool = True,
+    errors: str = "strict",
 ) -> str:
     data = None if input is None else input.encode("utf-8")
-    return as_text(execute(args, stdin, data, PIPE, stderr, False, shell, cwd, timeout, True, env).out)
+    return as_text(execute(args, stdin, data, PIPE, stderr, False, shell, cwd, timeout, True, env).out, errors)
 
 
 def call(

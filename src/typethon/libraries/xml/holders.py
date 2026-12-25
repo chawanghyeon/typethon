@@ -152,7 +152,7 @@ class Holders:
             return True
         if last_name(e.func) == "deepcopy" and e.args:
             return self.gives_element(e.args[0])
-        reads = isinstance(e.func, ast.Attribute) and e.func.attr in ("getroot", "find")
+        reads = isinstance(e.func, ast.Attribute) and e.func.attr in ("getroot", "find", "makeelement")
         return reads and isinstance(e.func, ast.Attribute) and self.gives_element(e.func.value)
 
     def gives_list(self, e: ast.expr) -> bool:

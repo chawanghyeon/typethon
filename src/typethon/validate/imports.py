@@ -82,14 +82,23 @@ ALLOWED_IMPORTS = {
 UNSUPPORTED_IMPORTS = {
     ("typing", "cast"): "`cast` claims a type nobody checked; narrow with `isinstance` or `is None`, or convert it",
     ("typing", "overload"): "write one function with a union parameter, or one function for each signature",
-    ("typing", "assert_never"): "a `match` that leaves a value uncovered is already an error",
     ("typing", "assert_type"): "`ty check` and mypy read it, and the compiler already checks every type",
     ("typing", "reveal_type"): "the compiler prints no types of a correct program",
     ("collections.abc", "Collection"): "write the `list[T]`, `set[T]` or `dict[K, V]` the function takes",
     ("collections.abc", "Hashable"): f"write the type the key has: {KEY_KINDS}",
     ("dataclasses", "InitVar"): "an `InitVar` is a parameter of `__init__` that is no field; write a field instead",
-    ("types", "NoneType"): "test `x is None`, beside `isinstance(x, (...))` without it when other types are tested too",
+    (
+        "types",
+        "NoneType",
+    ): "write `None` in an annotation, and test `x is None` beside any `isinstance`",
     ("enum", "IntFlag"): "an `IntFlag` also acts as an int in `|`, comparisons and `str`; use `Flag`",
+    ("types", "MappingProxyType"): "keep the dict itself; a parameter written `Mapping[K, V]` or `dict[K, V]` is "
+    "read-only already",
+    ("types", "SimpleNamespace"): "its fields have no types; write a `@dataclass` that names them",
+    ("importlib.metadata", "entry_points"): "it finds plugins that are installed when the program runs; import the "
+    "modules by name and keep their functions in a dict",
+    ("importlib.metadata", "Distribution"): "a program carries no installed packages; `importlib.metadata.version` "
+    "is read when it is compiled, so write anything else as a constant",
 }
 
 
@@ -99,6 +108,10 @@ LOWERED_IMPORTS = {
     ("collections.abc", "MutableSet"),
     ("collections.abc", "Set"),
     ("enum", "Flag"),
+    ("typing", "BinaryIO"),
+    ("typing", "IO"),
+    ("typing", "TextIO"),
+    ("typing", "assert_never"),
 }
 IMPORTED_NAMES = {name: module for module, name in ALLOWED_IMPORTS if module != "__future__"}
 
@@ -128,6 +141,8 @@ REJECTED = {
     "a2wsgi": "it runs a WSGI app inside another, and typethon serves one program",
     "strawberry": "it builds a GraphQL schema when the program runs",
     "opentelemetry": "it sends spans and metrics to a collector when the program runs",
+    "optparse": "write `argparse`, whose `add_argument` takes what `add_option` does; `parse_args` gives one namespace",
+    "select": "give a socket a deadline with `settimeout`, or wait for several at once with `asyncio`",
     "orjson": OWN_JSON,
     "ujson": OWN_JSON,
 }
@@ -141,6 +156,7 @@ DEPRECATED_ALIASES = {
     "Set": "set",
     "Text": "str",
     "Tuple": "tuple",
+    "Type": "type",
 }
 ABSTRACT_SET = ("collections.abc", "Set")
 

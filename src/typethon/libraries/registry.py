@@ -123,7 +123,7 @@ LIBRARIES = Libraries(
         PATHLIB,
         TEMPFILE,
         SHUTIL,
-        *source_only("calendar", "fnmatch", "glob", "zlib", "stat"),
+        *source_only("calendar", "fnmatch", "glob", "zlib", "stat", "keyword"),
         PLATFORM,
         GETPASS,
         *source_only("shlex", "webbrowser"),

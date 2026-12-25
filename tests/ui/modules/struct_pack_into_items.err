@@ -1,0 +1,7 @@
+error[invalid-arguments]: struct.error: pack_into expected 2 items for packing (got 1)
+ --> struct_pack_into_items.py:6:5
+  |
+6 |     struct.pack_into("<HH", header, 0, 1)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+1 error

@@ -42,6 +42,16 @@ class ReError(Exception):
         self.lineno: int | None = ttw__re_lineno(pattern, pos)
         self.colno: int | None = ttw__re_colno(pattern, pos)
 """
+EXPAND = """
+    def expand(self, template: str) -> str:
+        parts = ReTemplate(template)
+        parts.parse([""] + [self.name_of(k) for k in range(1, len(self.spans) // 2)])
+        out = [str(parts.lits[0])]
+        for k in range(len(parts.refs)):
+            out.append(self.texts[parts.refs[k]])
+            out.append(parts.lits[k + 1])
+        return "".join(out)
+"""
 LOOSE_PATTERN = r"""
 
 class RePattern:
@@ -72,13 +82,11 @@ class RePattern:
             return ttw__native_rx_info(self.pid, 1)
         return ttw__native_rx_made_info(self.made, 1)
 
-    def position(self, name: str) -> int:
-        if self.pid >= 0:
-            return ttw__native_rx_group(self.pid, name)
+    def names(self) -> list[str]:
+        out = [""]
         for k in range(1, self.groups + 1):
-            if ttw__native_rx_made_text(self.made, k) == name:
-                return k
-        return -1
+            out.append(ttw__native_rx_text(self.pid, 1, k) if self.pid >= 0 else ttw__native_rx_made_text(self.made, k))
+        return out
 
     def found(self, string: str, spans: list[int], at: int) -> ReMatch:
         if self.pid >= 0:
@@ -169,7 +177,10 @@ class RePattern:
 
     def subn_text(self, repl: str, string: str, count: int = 0) -> tuple[str, int]:
         parts = ReTemplate(repl)
-        parts.parse(self)
+        names: list[str] = []
+        if "\\" in repl:
+            names = self.names()
+        parts.parse(names)
         spans = self.scan(string, 0, 9223372036854775807, 3, count)
         return ttw__re_filled(string, spans, 2 * self.groups + 3, parts.lits, parts.refs)
 
@@ -206,8 +217,8 @@ class ReTemplate:
         self.held = []
         self.refs.append(group)
 
-    def checked(self, pattern: RePattern, group: int, pos: int) -> int:
-        if group > pattern.groups:
+    def checked(self, names: list[str], group: int, pos: int) -> int:
+        if group >= len(names):
             raise self.fault(f"invalid group reference {group}", pos)
         return group
 
@@ -227,7 +238,7 @@ class ReTemplate:
             raise self.fault("missing >, unterminated name", start)
         return "".join(self.chars[start:end])
 
-    def group(self: inout[Self], pattern: RePattern) -> int:
+    def group(self: inout[Self], names: list[str]) -> int:
         if not self.ahead("<"):
             raise self.fault("missing <", self.at)
         self.at += 1
@@ -237,17 +248,16 @@ class ReTemplate:
             digits = name.lstrip("0")
             if len(digits) > 9:
                 raise self.fault(f"invalid group reference {digits}", start)
-            return self.checked(pattern, int("0" + digits), start)
+            return self.checked(names, int("0" + digits), start)
         if not name.isidentifier():
             raise self.fault(f"bad character in group name {name!r}", start)
-        found = pattern.position(name)
-        if found < 0:
+        if name not in names:
             if self.cut():
                 raise self.fault("", start)
             raise IndexError(f"unknown group name {name!r}")
-        return found
+        return names.index(name)
 
-    def numbered(self: inout[Self], pattern: RePattern, first: str, start: int) -> None:
+    def numbered(self: inout[Self], names: list[str], first: str, start: int) -> None:
         group = int(first)
         if self.ahead("0123456789"):
             second = self.taken()
@@ -260,17 +270,17 @@ class ReTemplate:
                 self.held.append(chr(code))
                 return
             group = 10 * group + int(second)
-        known = self.checked(pattern, group, start + 1)
+        known = self.checked(names, group, start + 1)
         self.refer(known)
 
-    def escape(self: inout[Self], pattern: RePattern) -> None:
+    def escape(self: inout[Self], names: list[str]) -> None:
         start = self.at
         if self.cut():
             raise self.fault("", start)
         self.at += 1
         c = self.taken()
         if c == "g":
-            group = self.group(pattern)
+            group = self.group(names)
             self.refer(group)
         elif c == "0":
             code = 0
@@ -279,7 +289,7 @@ class ReTemplate:
                 code = 8 * code + int(digit)
             self.held.append(chr(code))
         elif c in "123456789":
-            self.numbered(pattern, c, start)
+            self.numbered(names, c, start)
         else:
             k = "abfnrtv\\".find(c)
             if k >= 0:
@@ -289,14 +299,14 @@ class ReTemplate:
             else:
                 self.held.append("\\" + c)
 
-    def parse(self: inout[Self], pattern: RePattern) -> None:
+    def parse(self: inout[Self], names: list[str]) -> None:
         if "\\" not in self.text:
             self.lits.append(self.text)
             return
         self.chars = [c for c in self.text]
         while self.at < len(self.chars):
             if self.chars[self.at] == "\\":
-                self.escape(pattern)
+                self.escape(names)
             else:
                 c = self.taken()
                 self.held.append(c)
@@ -372,11 +382,12 @@ class RunTime:
     def calls(self, node: ast.Call, method: str) -> None:
         if method in ("findall", "sub", "subn") or (method == "split" and node.args):
             self.methods.add(method)
+        self.texts = self.texts or method == "expand"
 
     def source(self) -> str:
         if not (self.compiled or self.texts or (self.objects and self.methods)):
             return IMPORTS + ERROR + matching_source() + pattern_source()
-        loose = LOOSE_ERROR + matching_source() + LOOSE_PATTERN
+        loose = LOOSE_ERROR + matching_source(EXPAND) + LOOSE_PATTERN
         return IMPORTS + loose + (COMPILED if self.compiled else "")
 
     def call(self, node: ast.Call, name: str, given: dict[str, ast.expr]) -> ast.expr:

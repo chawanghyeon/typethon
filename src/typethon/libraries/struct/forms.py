@@ -13,18 +13,20 @@ from typethon.syntax.calls import sole_argument, starred
 from typethon.syntax.expressions import named, string_literal
 from typethon.syntax.import_forms import (
     imports_module,
+    imports_name,
     module_reads,
     plain_import,
     reads_member,
     reads_module,
     unfold_imports,
 )
-from typethon.syntax.new_nodes import called, loaded
+from typethon.syntax.new_nodes import called, loaded, name_import
 from typethon.syntax.statements import after_imports, assigned_name
 from typethon.syntax.walk import Transformer, check_items, visit_items, walk
 
 MODULE = "struct"
-NAMES = ("pack", "unpack", "unpack_from", "iter_unpack", "calcsize", "Struct", "error")
+BUFFER = "bytearray"
+NAMES = ("pack", "pack_into", "unpack", "unpack_from", "iter_unpack", "calcsize", "Struct", "error")
 ERROR = "_struct_error"
 SHOWN = "struct.error"
 MODES = "@=<>!"
@@ -35,13 +37,27 @@ UNSUPPORTED_CODES = {"e": "half-precision floats", "p": "Pascal strings"}
 KINDS = {"int": "int", "float": "float", "bool": "bool", "char": "bytes", "bytes": "bytes"}
 PARAMETERS = {
     "pack": ("format",),
+    "pack_into": ("format",),
     "unpack": ("format", "buffer"),
     "unpack_from": ("format", "buffer", "offset"),
     "iter_unpack": ("format", "buffer"),
     "calcsize": ("format",),
 }
-OBJECT_PARAMETERS = {"pack": (), "unpack": ("buffer",), "unpack_from": ("buffer", "offset"), "iter_unpack": ("buffer",)}
+OBJECT_PARAMETERS = {
+    "pack": (),
+    "pack_into": (),
+    "unpack": ("buffer",),
+    "unpack_from": ("buffer", "offset"),
+    "iter_unpack": ("buffer",),
+}
+PLACES = {"pack": 0, "pack_into": 2}
 DEPENDS = {"int": ("bytes",), "float": ("bytes",), "real": ("read",)}
+ACTUAL = "at offset {start} (actual buffer size is {len(data)})"
+STARTED = (
+    "    start = offset + len(data) if offset < 0 else offset",
+    "    if start < 0:",
+    '        raise _struct_error(f"offset {offset} out of range for {len(data)}-byte buffer")',
+)
 ITEM = re.compile(r"(\d*)(.)", re.DOTALL)
 
 HELPERS = {
@@ -191,8 +207,29 @@ def piece(f: Field, k: int, layout: Layout) -> str:
     return f"ttw__struct_text(a{k}, {f.count})"
 
 
+def value_params(layout: Layout) -> str:
+    return ", ".join(f"a{k}: {KINDS[f.kind]}" for k, f in enumerate(layout.fields))
+
+
+def into_source(name: str, layout: Layout) -> str:
+    size = layout.size
+    needed = f"pack_into requires a buffer of at least {{start + {size}}} bytes for packing {size} bytes"
+    lines = [
+        f"def {name}(data: inout[bytearray], offset: int, {value_params(layout)}) -> None:",
+        f"    if offset < 0 and offset + {size} > 0:",
+        f'        raise _struct_error(f"no space to pack {size} bytes at offset {{offset}}")',
+        *STARTED,
+        f"    if len(data) - start < {size}:",
+        f'        raise _struct_error(f"{needed} {ACTUAL}")',
+        f"    data[start : start + {size}] = bytes({size})",
+    ]
+    for k, f in enumerate(layout.fields):
+        lines.append(f"    data[start + {f.offset} : start + {f.offset + f.width}] = {piece(f, k, layout)}")
+    return "\n".join(lines) + "\n"
+
+
 def pack_source(name: str, layout: Layout) -> str:
-    params = ", ".join(f"a{k}: {KINDS[f.kind]}" for k, f in enumerate(layout.fields))
+    params = value_params(layout)
     parts: list[str] = []
     cursor = 0
     for k, f in enumerate(layout.fields):
@@ -237,14 +274,11 @@ def unpack_source(name: str, layout: Layout) -> str:
 def from_source(name: str, layout: Layout) -> str:
     size = layout.size
     head = f"unpack_from requires a buffer of at least {{start + {size}}} bytes for unpacking {size} bytes"
-    short = f'f"{head} at offset {{start}} (actual buffer size is {{len(data)}})"'
     lines = [
         f"def {name}(data: bytes, offset: int) -> {tuple_type(layout)}:",
-        "    start = offset + len(data) if offset < 0 else offset",
-        "    if start < 0:",
-        '        raise _struct_error(f"offset {offset} out of range for {len(data)}-byte buffer")',
+        *STARTED,
         f"    if len(data) - start < {size}:",
-        f"        raise _struct_error({short})",
+        f'        raise _struct_error(f"{head} {ACTUAL}")',
         f"    return {values(layout, 'start')}",
     ]
     return "\n".join(lines) + "\n"
@@ -264,7 +298,13 @@ def iter_source(name: str, layout: Layout) -> str:
     return "\n".join(lines) + "\n"
 
 
-SOURCES = {"pack": pack_source, "unpack": unpack_source, "unpack_from": from_source, "iter_unpack": iter_source}
+SOURCES = {
+    "pack": pack_source,
+    "pack_into": into_source,
+    "unpack": unpack_source,
+    "unpack_from": from_source,
+    "iter_unpack": iter_source,
+}
 
 
 def format_text(e: ast.expr, constants: dict[str, str]) -> str | None:
@@ -276,14 +316,21 @@ def values_of(node: ast.Call, method: str, params: tuple[str, ...]) -> list[ast.
     return [given[k] for k in params if k in given]
 
 
+def packed(node: ast.Call, method: str, layout: Layout, args: list[ast.expr]) -> list[ast.expr]:
+    if node.keywords or starred(args):
+        raise error_at(node, Code.INVALID_ARGUMENTS, f"`struct.{method}` takes its values written out, one by one")
+    given = len(args) - PLACES[method]
+    if given < 0:
+        raise error_at(node, Code.INVALID_ARGUMENTS, f"`{method}` takes a `bytearray`, an offset and the values")
+    if given != len(layout.fields):
+        message = f"struct.error: {method} expected {len(layout.fields)} items for packing (got {given})"
+        raise error_at(node, Code.INVALID_ARGUMENTS, message)
+    return args
+
+
 def counted(node: ast.Call, method: str, layout: Layout, args: list[ast.expr]) -> list[ast.expr]:
-    if method == "pack":
-        if node.keywords or starred(args):
-            raise error_at(node, Code.INVALID_ARGUMENTS, "`struct.pack` takes its values written out, one by one")
-        if len(args) != len(layout.fields):
-            message = f"struct.error: pack expected {len(layout.fields)} items for packing (got {len(args)})"
-            raise error_at(node, Code.INVALID_ARGUMENTS, message)
-        return args
+    if method in PLACES:
+        return packed(node, method, layout, args)
     if not args:
         raise error_at(node, Code.INVALID_ARGUMENTS, f"`{method}` takes the bytes to read")
     if not layout.fields:
@@ -313,7 +360,7 @@ class Structs(Transformer):
         if text is None:
             message = f"`struct.{method}` takes a format written out as a text"
             raise error_at(node, Code.INVALID_ARGUMENTS, message, help_only("write the format as a string literal"))
-        if method == "pack":
+        if method in PLACES:
             return method, text, node.args[1:]
         return method, text, values_of(node, method, PARAMETERS[method])[1:]
 
@@ -326,7 +373,7 @@ class Structs(Transformer):
             return self.module_call(node, f.attr)
         if holder.id not in self.objects or f.attr not in OBJECT_PARAMETERS:
             return None
-        args = node.args if f.attr == "pack" else values_of(node, f.attr, OBJECT_PARAMETERS[f.attr])
+        args = node.args if f.attr in PLACES else values_of(node, f.attr, OBJECT_PARAMETERS[f.attr])
         return f.attr, self.objects[holder.id], args
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
@@ -399,7 +446,8 @@ def prelude(sources: list[str]) -> str:
         if name not in wanted:
             wanted.add(name)
             work += DEPENDS.get(name, ())
-    return "\n".join(HELPERS[name] for name in HELPERS if name in wanted) + "\n" + text
+    head = "from typethon import inout\n" if "inout[" in text else ""
+    return head + "\n".join(HELPERS[name] for name in HELPERS if name in wanted) + "\n" + text
 
 
 def leftovers(stmt: ast.stmt, objects: dict[str, str]) -> None:
@@ -410,6 +458,11 @@ def leftovers(stmt: ast.stmt, objects: dict[str, str]) -> None:
         if named(node, objects):
             message = f"`{node.id}` is a `struct.Struct`, used through its `pack`, `unpack`, `size` and the like"
             raise error_at(node, Code.UNSUPPORTED_SYNTAX, message)
+
+
+def buffer_import(tree: ast.Module, structs: Structs, at: ast.stmt) -> list[ast.stmt]:
+    fills = any(method == "pack_into" for method, _ in structs.made)
+    return [name_import(BUFFER, BUFFER, at)] if fills and not imports_name(tree, BUFFER, BUFFER) else []
 
 
 def lower_struct(tree: ast.Module, errors: Diagnostics) -> None:
@@ -427,5 +480,6 @@ def lower_struct(tree: ast.Module, errors: Diagnostics) -> None:
     check_items(tree, lambda stmt: leftovers(stmt, objects), errors)
     if structs.sources:
         start = after_imports(tree.body)
-        tree.body[start:start] = built(prelude(structs.sources), anchor_of([anchor]))
+        made = built(prelude(structs.sources), anchor_of([anchor]))
+        tree.body[start:start] = [*buffer_import(tree, structs, anchor), *made]
         errors.shown[ERROR] = SHOWN

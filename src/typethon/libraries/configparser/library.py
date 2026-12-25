@@ -61,4 +61,9 @@ class ConfigparserForms(Forms):
         return self.program.visit(placed(ast.Call(write, [text], []), node))
 
 
-LIBRARY = Library(MODULE, sources=defined_in(MODULE), forms=ConfigparserForms)
+LIBRARY = Library(
+    MODULE,
+    sources=defined_in(MODULE),
+    forms=ConfigparserForms,
+    same_as={name: ("io", name) for name in ("TextIO", "TextIOWrapper", "text_lines")},
+)

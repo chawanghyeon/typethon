@@ -16,10 +16,11 @@ error[invalid-format]: not all arguments converted during string formatting
 19 |     logger.info("one %s", 1, 2)
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-error[invalid-arguments]: `info` takes no keyword but `exc_info=True`
+error[invalid-arguments]: `extra` adds fields to one record, and every log record of typethon has the same fields
   --> logging_formats.py:23:31
    |
 23 |     logger.info("kept", extra=1)
    |                               ^
+   = help: write the value into the message, as `logger.info("%s changed=%s", name, changed)`
 
 4 errors

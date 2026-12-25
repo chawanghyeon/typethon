@@ -5,7 +5,7 @@ from typethon.diagnostics.errors import Applicability, CompileError, Fix, error_
 from typethon.lowering.templates import printf
 from typethon.middle.format_spec import wrap_field, written_repr
 from typethon.middle.library import CallCheck, Site, internal_name
-from typethon.middle.types import FLOAT, Type
+from typethon.middle.types import EXCEPTION, FLOAT, Type, present
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import starred
 from typethon.syntax.expressions import string_literal
@@ -17,6 +17,8 @@ LOG_LEVELS |= {"warn": 30}
 LEVELS = (*LOG_LEVELS, "log")
 RECORD = internal_name("logging", "record_message")
 WARNING = "write `warning`"
+FIXED_FIELDS = "`extra` adds fields to one record, and every log record of typethon has the same fields"
+IN_MESSAGE = 'write the value into the message, as `logger.info("%s changed=%s", name, changed)`'
 
 
 def old_name(func: ast.Attribute) -> CompileError:
@@ -26,9 +28,17 @@ def old_name(func: ast.Attribute) -> CompileError:
     return error_at(func, Code.UNRESOLVED_ATTRIBUTE, message, fix)
 
 
-def check_keywords(node: ast.Call, attr: str) -> None:
+def tells_exception(site: Site, given: ast.expr) -> bool:
+    if isinstance(given, ast.Constant):
+        return given.value is None or type(given.value) is bool
+    return isinstance(given, ast.Name | ast.Attribute) and present(site.base_type(given)) == EXCEPTION
+
+
+def check_keywords(site: Site, node: ast.Call, attr: str) -> None:
     for kw in node.keywords:
-        if kw.arg != "exc_info" or not isinstance(kw.value, ast.Constant) or type(kw.value.value) is not bool:
+        if kw.arg == "extra":
+            raise error_at(kw.value, Code.INVALID_ARGUMENTS, FIXED_FIELDS, help_only(IN_MESSAGE))
+        if kw.arg != "exc_info" or not tells_exception(site, kw.value):
             raise error_at(kw.value, Code.INVALID_ARGUMENTS, f"`{attr}` takes no keyword but `exc_info=True`")
 
 
@@ -72,7 +82,7 @@ def checked_call(attr: str) -> CallCheck:
         assert isinstance(e.func, ast.Attribute)
         if attr == "warn":
             raise old_name(e.func)
-        check_keywords(e, attr)
+        check_keywords(site, e, attr)
         level, rest = level_and_rest(e, attr)
         template = [copied(rest[0])] if len(rest) > 1 else []
         return site.call_instead(e, RECORD, [e.func.value, level, message_text(site, e, rest), *template], [])

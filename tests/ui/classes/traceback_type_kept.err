@@ -1,0 +1,15 @@
+error[unsupported-syntax]: typethon keeps no stack frames, so a traceback is a value nothing gives: `TracebackType` is only the type of the last parameter of `__exit__` and `__aexit__`
+ --> traceback_type_kept.py:4:19
+  |
+4 | def last_line(tb: TracebackType) -> int:
+  |                   ^^^^^^^^^^^^^
+  = help: keep the exception itself, as `error: Exception`
+
+error[unsupported-syntax]: typethon keeps no stack frames, so a traceback is a value nothing gives: `TracebackType` is only the type of the last parameter of `__exit__` and `__aexit__`
+  --> traceback_type_kept.py:12:24
+   |
+12 |     def told(self, tb: TracebackType | None) -> bool:
+   |                        ^^^^^^^^^^^^^
+   = help: keep the exception itself, as `error: Exception`
+
+2 errors

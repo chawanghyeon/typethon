@@ -1,4 +1,5 @@
 import ast
+import os
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Diagnostics, Fix, error_at, replaced
@@ -49,6 +50,13 @@ SHOWN = {
     **{f"{PREFIX}{PATH}_{name}": f"os.{PATH}.{name}" for name in PATH_FUNCTIONS},
     f"{PREFIX}{PRUNED}": "os.walk",
 }
+BIRTH = "st_birthtime"
+KEPT_BIRTH = f"        self.{BIRTH}: float = _os_seconds(ttw__native_fs_stat_part(13), ttw__native_fs_stat_part(14))\n"
+NO_BIRTH = f"""
+    @property
+    def {BIRTH}(self) -> float:
+        raise AttributeError("'os.stat_result' object has no attribute '{BIRTH}'")
+"""
 CONSUMERS = ("list", "next", "sorted")
 NEEDS = {
     AT_START: (ENVIRON,),
@@ -227,7 +235,9 @@ class _os_stat_result:
         self.st_atime_ns: int = ttw__native_fs_stat_part(7) * 1000000000 + ttw__native_fs_stat_part(8)
         self.st_mtime_ns: int = ttw__native_fs_stat_part(9) * 1000000000 + ttw__native_fs_stat_part(10)
         self.st_ctime_ns: int = ttw__native_fs_stat_part(11) * 1000000000 + ttw__native_fs_stat_part(12)
-
+"""
+    + (KEPT_BIRTH if hasattr(os.stat_result, BIRTH) else NO_BIRTH)
+    + """
 
 def _os_stat(path: str, *, follow_symlinks: bool = True) -> _os_stat_result:
     return _os_stat_result(path, follow_symlinks)

@@ -83,6 +83,9 @@ class Element:
         self.kind: int = PLAIN
         self.number: int = next_number()
 
+    def makeelement(self, tag: str, attrib: dict[str, str]) -> Element:
+        return Element(tag, attrib)
+
     def __len__(self) -> int:
         return len(self.held)
 

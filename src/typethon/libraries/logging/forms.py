@@ -8,7 +8,7 @@ from typethon.libraries.logging.loggers import LOG_LEVELS
 from typethon.middle.library import Expansion
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import calls_builtin, keyword_values
-from typethon.syntax.expressions import is_none, named, string_literal
+from typethon.syntax.expressions import dotted_name, is_none, named, string_literal
 from typethon.syntax.import_forms import (
     imports_module,
     member_path,
@@ -20,6 +20,7 @@ from typethon.syntax.import_forms import (
 )
 from typethon.syntax.imports import imports_in
 from typethon.syntax.new_nodes import called_method, constants_at, part_of
+from typethon.syntax.statements import assigned_targets
 from typethon.syntax.walk import Transformer, walk
 
 MODULE, HANDLERS, ROTATING = "logging", "logging.handlers", "RotatingFileHandler"
@@ -47,6 +48,9 @@ SUBCLASSED = "loggers share a handler, so no class of the program can be one: it
 SUBCLASS_ADVICE = "write a subclass of `logging.Formatter`, whose `format` receives each record"
 TESTED = "typethon has one handler type, so `isinstance` cannot tell a file handler from a stream handler"
 TEST_ADVICE = "keep the handler in a variable of its own where it is made"
+BY_SIZE = f"a file is rotated by its size: write `{ROTATING}(path, maxBytes=1000000, backupCount=7)`"
+METHOD_BY_NAME = "a method is known when the program is compiled, so a logger's level is a number, not a method name"
+LEVEL_BY_NAME = "write `logger.log(logging.getLevelNamesMapping()[level.upper()], message)`"
 FIELD = re.compile(r"%(?:%|\((?P<name>\w+)\)[#0 +-]*\d*(?:\.\d+)?(?P<kind>\w))")
 NUMBERS = "srdiueEfFgG"
 FIELDS = {
@@ -57,7 +61,8 @@ FIELDS = {
 
 
 def not_provided(errors: Diagnostics, node: ast.AST, name: str) -> None:
-    errors.unresolved(node, f"typethon has no `{HANDLERS}.{name}`", help_only(f"`{HANDLERS}` provides `{ROTATING}`"))
+    advice = BY_SIZE if name == "TimedRotatingFileHandler" else f"`{HANDLERS}` provides `{ROTATING}`"
+    errors.unresolved(node, f"typethon has no `{HANDLERS}.{name}`", help_only(advice))
 
 
 def lower_handlers(tree: ast.Module, given: Expansion) -> None:
@@ -113,6 +118,13 @@ def outputs(tree: ast.Module) -> tuple[bool, bool]:
     return to_stdout, to_file
 
 
+def logger_names(s: ast.AST) -> list[str]:
+    if not isinstance(s, ast.Assign | ast.AnnAssign):
+        return []
+    made = isinstance(s.value, ast.Call) and member(s.value.func) == GET_LOGGER
+    return [dotted_name(t) or "" for t in assigned_targets(s)] if made else []
+
+
 def format_error(text: str) -> str | None:
     if "%" in FIELD.sub("", text):
         return "a log format holds only `%(name)s` fields and `%%`"
@@ -145,6 +157,7 @@ class LoggingForms(Transformer):
         self.served = given.libraries.serves(tree)
         self.to_stdout, self.to_file = outputs(tree)
         self.own = {n.name for n in walk(tree) if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef)}
+        self.loggers = {name for n in walk(tree) for name in logger_names(n)}
 
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
         for base in node.bases:
@@ -160,11 +173,11 @@ class LoggingForms(Transformer):
     def visit_Call(self, node: ast.Call) -> ast.expr:
         name = member(node.func)
         self.check_traceback(node)
+        self.check_method(node.func)
         if calls_builtin(node, "isinstance") and len(node.args) == 2:
             self.check_test(node.args[1])
         if calls_builtin(node, "getattr") and len(node.args) in (2, 3) and reads_module(node.args[0], MODULE):
-            node.func = self.on_handler("level_named" if len(node.args) == 2 else "level_or", node)
-            del node.args[0]
+            self.read_level(node)
         if name in CONSTRUCTED:
             self.errors.unsupported(node, *CONSTRUCTED[name])
         if name in ("StreamHandler", CONFIG):
@@ -180,6 +193,19 @@ class LoggingForms(Transformer):
             node.func = part_of(root, name, node.func)
         self.generic_visit(node)
         return node
+
+    def read_level(self, node: ast.Call) -> None:
+        _, *rest = node.args
+        optional = len(rest) == 2 and is_none(rest[1])
+        reader = "level_named" if len(rest) == 1 else "level_if_known" if optional else "level_or"
+        node.func = self.on_handler(reader, node)
+        node.args = rest[:1] if optional else rest
+
+    def check_method(self, func: ast.expr) -> None:
+        if not isinstance(func, ast.Call) or not calls_builtin(func, "getattr") or len(func.args) != 2:
+            return
+        if dotted_name(func.args[0]) in self.loggers and string_literal(func.args[1]) is None:
+            self.errors.unsupported(func, METHOD_BY_NAME, LEVEL_BY_NAME)
 
     def on_handler(self, name: str, node: ast.Call) -> ast.Attribute:
         return part_of(part_of(module_named(MODULE, node), "Handler", node), name, node)

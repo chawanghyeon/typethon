@@ -1,0 +1,10 @@
+def label(name: str) -> str:
+    return name.upper()
+
+
+def main() -> None:
+    print(label("a"))
+
+
+if __name__ == "__main__":
+    main()
