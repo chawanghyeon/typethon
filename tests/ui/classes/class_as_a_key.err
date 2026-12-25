@@ -1,0 +1,14 @@
+error[unresolved-import]: typethon has no `types.NoneType`: test `x is None`, beside `isinstance(x, (...))` without it when other types are tested too
+ --> class_as_a_key.py:1:1
+  |
+1 | from types import NoneType
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[invalid-type-form]: `type[ValueError]` is a class kept as a value
+ --> class_as_a_key.py:3:14
+  |
+3 | COUNTS: dict[type[ValueError], int] = {}
+  |              ^^^^^^^^^^^^^^^^
+  = help: test the value where it is raised, and write one `raise ValueError(...)` for each class; a dict that only counts or looks up classes has `type(e).__name__` as its key
+
+2 errors

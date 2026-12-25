@@ -75,7 +75,7 @@ if __name__ == "__main__":
 
 **`inout`**
 - The argument is a variable, a field, an element, or a new value that only the call holds, such as `drain([1, 2])`.
-- The parameter has no default, and one value is not passed twice in a call that changes it.
+- The parameter has no default, except `sys.stdin`, `sys.stdout` or `sys.stderr`, and one value is not passed twice in a call that changes it.
 - Do not write `inout[int]` or `inout[str]`: CPython does not change the caller's number or text. Return the new value.
 - A function that returns the parameter itself writes `-> borrow[T]`.
 - To add to a list in a dict, write `d.setdefault(k, []).append(v)`. `d.get(k, []).append(v)` is rejected.

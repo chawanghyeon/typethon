@@ -196,7 +196,7 @@ def infer_FunctionValue(cx: FnCtxt, e: FunctionValue, expected: Type | None, use
         note_taken(cx, func, func.params[len(e.captures) :], wanted or FnT((), NONE))
         raise CompileError()
     if wanted is not None and not lam and filled_by_call(func, func.params[len(e.captures) :], wanted):
-        value = cx.bound_values[e] = filling(cx, e, func, len(wanted.params))
+        value = cx.bound_values[e] = filling(cx, e, func, wanted)
         cx.uses[value] = Mode.READ
         t = cx.types[value] = infer_FunctionValue(cx, value, expected, use)
         return t
@@ -223,8 +223,9 @@ def filled_by_call(func: Func, own: list[Param], wanted: FnT) -> bool:
     return taken and fits and not direct and all(p.default is not None for p in left)
 
 
-def filling(cx: FnCtxt, e: FunctionValue, func: Func, count: int) -> FunctionValue:
-    name = nested(cx.current().name, f"{LAMBDA}${order_of(e)[0]}_{e.lineno}_{e.col_offset}_{count}")
+def filling(cx: FnCtxt, e: FunctionValue, func: Func, wanted: FnT) -> FunctionValue:
+    count, taken = len(wanted.params), "".join(mode.value[0] for mode in wanted.modes)
+    name = nested(cx.current().name, f"{LAMBDA}${order_of(e)[0]}_{e.lineno}_{e.col_offset}_{count}{taken}")
     if name not in cx.lifted:
         given = [*(n.id for n in e.captures if isinstance(n, ast.Name)), *(f"$a{i}" for i in range(count))]
         call = placed(ast.Call(loaded(func.name, e), [loaded(n, e) for n in given], []), e)

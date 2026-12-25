@@ -30,6 +30,7 @@ from typethon.diagnostics.errors import (
     restore,
     written_names_only,
 )
+from typethon.expand.chosen_callees import write_chosen_calls
 from typethon.expand.decorators import expand_decorators
 from typethon.expand.enum_lower import lower_enums
 from typethon.expand.flag_lower import lower_flags
@@ -123,6 +124,7 @@ def expand(tree: ast.Module, given: Expansion) -> None:
         fold_constant_arguments(tree, literal_calls)
     LIBRARIES.run(Phase.NAMED, tree, given)
     expand_decorators(tree, errors, LIBRARIES.wrapper_marks)
+    write_chosen_calls(tree)
     LIBRARIES.run(Phase.DECORATED, tree, given)
     include_library(tree, errors, LIBRARIES, given.executable)
     LIBRARIES.run(Phase.INCLUDED, tree, given)

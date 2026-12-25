@@ -1,0 +1,36 @@
+error[missing-annotation]: parameter `out` needs a type annotation
+ --> untyped_computed_defaults.py:5:23
+  |
+5 | def report(text: str, out=sys.stdout) -> None:
+  |                       ^^^
+  = help: write the type its calls pass: `: TextIO` (safe fix)
+
+error[missing-annotation]: parameter `log` needs a type annotation
+ --> untyped_computed_defaults.py:9:23
+  |
+9 | def logged(text: str, log=print) -> None:
+  |                       ^^^
+  = help: write the type its body reads it as: `: Callable[[str], None]` (unsafe fix)
+
+error[missing-annotation]: parameter `sleep` needs a type annotation
+  --> untyped_computed_defaults.py:14:35
+   |
+14 |     def __init__(self, name: str, sleep=time.sleep) -> None:
+   |                                   ^^^^^
+   = help: write its type after the name, as `sleep: TYPE`
+
+error[lent-function]: `print` is kept as a value only where its type is written
+  --> untyped_computed_defaults.py:25:5
+   |
+25 |     logged("two")
+   |     ^^^^^^^^^^^^^
+   = help: annotate where it goes, as `f: Callable[[str], int] = int` or `dict[str, Callable[[str], int]]`
+
+error[lent-function]: `time.sleep` is not a value a name can hold
+  --> untyped_computed_defaults.py:26:11
+   |
+26 |     print(Client("three").wait())
+   |           ^^^^^^^^^^^^^^^
+   = help: call it, or pass a lambda that calls it, as `lambda x: time.sleep(x)`
+
+5 errors

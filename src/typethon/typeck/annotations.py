@@ -195,7 +195,8 @@ def varying(parts: list[ast.expr]) -> bool:
 def class_as_type(cx: FnCtxt, node: ast.Subscript) -> Fix:
     made = source_text(node.slice)
     if isinstance(node.slice, ast.Name) and cx.exceptions.holds(made):
-        return help_only(f"test the value where it is raised, and write one `raise {made}(...)` for each class")
+        raised = f"test the value where it is raised, and write one `raise {made}(...)` for each class"
+        return help_only(f"{raised}; a dict that only counts or looks up classes has `type(e).__name__` as its key")
     return help_only(f"write `Callable[[...], {made}]` with the types `{made}(...)` takes, and pass the class itself")
 
 

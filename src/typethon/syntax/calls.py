@@ -4,6 +4,8 @@ from typing import TypeGuard
 
 from typethon.syntax.walk import Transformer, walk
 
+STREAM_CALL = "$std_stream"
+
 
 def has_keyword(call: ast.Call, name: str) -> bool:
     return any(k.arg == name for k in call.keywords)
@@ -82,6 +84,10 @@ def empty_table(e: ast.expr) -> bool:
 
 def calls_hidden(e: ast.Call, prefix: str) -> bool:
     return (called_name(e) or "").startswith(prefix)
+
+
+def gives_stream(e: ast.AST | None) -> TypeGuard[ast.Call]:
+    return isinstance(e, ast.Call) and len(e.args) == 1 and called_name(e.args[0]) == STREAM_CALL
 
 
 def sole_argument(call: ast.Call, alone: bool = True) -> ast.expr | None:

@@ -132,9 +132,13 @@ if __name__ == "__main__":
 ```
 
 - A contract goes around the whole type: `inout[list[int]]`, `own[list[int] | None]`, `borrow[Item | None]`.
-- An `inout` argument is a variable, a field, a list element or a new value. An `inout` parameter has no default.
+- An `inout` argument is a variable, a field, a list element or a new value. An `inout` parameter has no default,
+  except `sys.stdin`, `sys.stdout` and `sys.stderr`, as in `out: inout[TextIO] = sys.stdout`.
 - A default may be a function: one of the program, a builtin or one of a library, as in `clock: Callable[[], float] =
   time.monotonic`.
+- A default may be any value that names only what is defined above it, as `root: Path = Path("data")` or
+  `warn: Callable[[str], None] = lambda text: None`. It is made once, when the module loads. So is the default of a field
+  of a `@dataclass`, unless its value can change: that one is written `field(default_factory=lambda: ...)`.
 - `xs: list[int] = []`, `{}`, `set()` and one with items, as `names: list[str] = ["a", "b"]`, are defaults of a read-only
   parameter, which no call can change. A parameter of type `Sequence[T]` or `Iterable[T]` may have a tuple, as
   `keys: Iterable[str] = ()`. CPython shares one such value between calls, so a function that keeps it with `own` or lends
@@ -426,7 +430,7 @@ if __name__ == "__main__":
 - `__doc__` is the docstring of its file, `f.__doc__` that of a function or class of the same file, and in a program `__file__` is the path of the source file it was compiled from
   and `__name__` the name CPython gives that file.
 - `getattr(x, "name")` and `setattr(x, "name", value)` with the name written out are `x.name` and `x.name = value`.
-- A name built from literals, `float("inf")`, operators, tuples and earlier constants is a constant, and so is a default. Each name is bound once at the top
+- A name built from literals, `float("inf")`, operators, tuples and earlier constants is a constant. Each name is bound once at the top
   level; `A, B = 1, 2`, `A, B, C = range(3)` and `A = B = 0` bind each name they hold.
 - `NAME: T = value` in the body of a plain class, which no method sets on `self`, is a constant as `ClassVar[T]` is.
   It may hold None, as `sampler: str | None = None`. A subclass that writes `sampler = None` or `sampler = "a"` keeps the type of its base. In a
@@ -738,6 +742,11 @@ if __name__ == "__main__":
   `str.upper`, or a builtin such as `len`. A generator is not a value.
 - A `Callable` parameter may default to a function or a builtin defined above it, as `log: Callable[[str], None] = print`. A
   function that an extension module exports has no such default.
+- A function that only reads a parameter fits a `Callable` that has `inout` or `own` there. A dict or list of functions that
+  differ only in that has the type with `inout` or `own`.
+- `cls = A if test else B` needs no annotation when the function only calls `cls` after that line, in the same block. Every
+  call, also in a `raise`, then picks the function or class again by the test, which is worked out once. Any other use needs a
+  `Callable[...]`.
 - A function with more parameters than the `Callable` fits when each of the others has a default, as Python calls it.
 - A key of a `TypedDict` is a literal in the code: `m["name"]`, never `m[key]`.
 - A key of `NotRequired[T]` is read after `if "note" in m:` or by `m.get("note")`, and it cannot hold `None`. `del` and

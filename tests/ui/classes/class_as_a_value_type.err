@@ -10,7 +10,7 @@ error[invalid-type-form]: `type[ValueError]` is a class kept as a value
    |
 10 | def fail(kind: type[ValueError]) -> None:
    |                ^^^^^^^^^^^^^^^^
-   = help: test the value where it is raised, and write one `raise ValueError(...)` for each class
+   = help: test the value where it is raised, and write one `raise ValueError(...)` for each class; a dict that only counts or looks up classes has `type(e).__name__` as its key
 
 error[unresolved-reference]: `ValueError` is not defined
   --> class_as_a_value_type.py:16:10

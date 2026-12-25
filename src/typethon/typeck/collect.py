@@ -58,7 +58,7 @@ from typethon.middle.types import (
 )
 from typethon.syntax.annotation_parts import type_names, unquoted
 from typethon.syntax.astutil import is_coroutine, placed, source_text
-from typethon.syntax.calls import empty_table
+from typethon.syntax.calls import empty_table, gives_stream
 from typethon.syntax.contracts import lends_result, written_contract
 from typethon.syntax.declarations import field_name
 from typethon.syntax.expressions import dotted_name, is_none, named
@@ -422,24 +422,26 @@ def parameter(cx: FnCtxt, func: Func, arg: ast.arg, default: ast.expr | None, ki
             if ann and func.owner
             else None,
         )
-    if default is not None and mode == Mode.INOUT:
-        raise error_at(
-            default, Code.INVALID_INOUT, "an `inout` parameter has no default; it changes the caller's variable"
-        )
+    if default is not None and mode == Mode.INOUT and not gives_stream(default):
+        message = "an `inout` parameter has no default; it changes the caller's variable"
+        raise error_at(default, Code.INVALID_INOUT, message)
     t = absent_by_default(cx, func.node, arg.annotation and ann, default, t)
     t = packed_type(t, kind)
     keywords = kind is ParamKind.KWARGS
     taken = Mode.OWN if keywords else mode
-    value = (
-        default
-        if default is None or arg.arg in cx.given
-        else new_at_each_call(func, default, mode)
-        if empty_table(default) or (mode is Mode.OWN and isinstance(default, ast.List | ast.Dict | ast.Set))
-        else default_of(cx, func.name, default, t, arg.arg)
-    )
+    value = default
+    if default is not None and arg.arg not in cx.given:
+        value = parameter_default(cx, func, arg.arg, default, (t, mode))
     only = bool(vars(arg).get("positional_only"))
     param = Param(arg.arg, t, taken, value, kind, only=only)
     add_param(cx, func, arg, param)
+
+
+def parameter_default(cx: FnCtxt, func: Func, name: str, default: ast.expr, taken: tuple[Type, Mode]) -> ast.expr:
+    t, mode = taken
+    displayed = empty_table(default) or (mode is Mode.OWN and isinstance(default, ast.List | ast.Dict | ast.Set))
+    held = mode is Mode.OWN and named(default, cx.module.values) and t not in (PENDING, LOST) and not immutable(t)
+    return new_at_each_call(func, default, mode) if displayed or held else default_of(cx, func.name, default, t, name)
 
 
 def absent_by_default(cx: FnCtxt, node: ast.AST, written: ast.expr | None, default: ast.expr | None, t: Type) -> Type:
@@ -497,6 +499,23 @@ def exported(cx: FnCtxt, owner: str) -> bool:
     return public(owner) and (exports is None or owner in exports)
 
 
+def shared_field(cx: FnCtxt, owner: str, default: ast.Name) -> CompileError:
+    made = cx.errors.shown.get(default.id)
+    message = f"every `{owner}` would share the one `{default.id}`, and CPython rejects a list, dict or set here"
+    new = f"{default.id}.copy()" if made is None else made
+    advice = help_only(f"write `field(default_factory=lambda: {new})`")
+    return error_at(default, Code.INVALID_CONSTANT, message, advice)
+
+
+def kept_from_callers(cx: FnCtxt, owner: str, default: ast.expr) -> ast.expr:
+    if cx.module.executable or not exported(cx, owner):
+        return default
+    message = f"`{owner}` is exported and cannot default to the module-level value `{source_text(default)}`, which "
+    message += "Python callers cannot pass"
+    advice = help_only(f"list in `__all__` only what Python calls, without `{owner}`")
+    raise error_at(default, Code.INVALID_CONSTANT, message, advice)
+
+
 def default_of(cx: FnCtxt, owner: str, default: ast.expr, t: Type, name: str) -> ast.expr:
     if isinstance(default, Factory):
         return default.value
@@ -504,24 +523,13 @@ def default_of(cx: FnCtxt, owner: str, default: ast.expr, t: Type, name: str) ->
         return default
     if isinstance(present(t), FnT | BoxFnT) and gives_function(cx, default):
         return passed_function(cx, owner, default)
+    if gives_stream(default):
+        return kept_from_callers(cx, owner, default)
     if not named(default, cx.module.values):
         return constant_value(cx, default, t, name)
     if owner in cx.classes and not immutable(t):
-        raise error_at(
-            default,
-            Code.INVALID_CONSTANT,
-            f"every `{owner}` would share the one `{default.id}`, and CPython rejects a list, dict or set here",
-            help_only(f"write `field(default_factory=lambda: {default.id}.copy())`"),
-        )
-    if not cx.module.executable and exported(cx, owner):
-        raise error_at(
-            default,
-            Code.INVALID_CONSTANT,
-            f"`{owner}` is exported and cannot default to the module-level value `{default.id}`, which Python "
-            "callers cannot pass",
-            help_only(f"list in `__all__` only what Python calls, without `{owner}`"),
-        )
-    return default
+        raise shared_field(cx, owner, default)
+    return kept_from_callers(cx, owner, default)
 
 
 def add_param(cx: FnCtxt, func: Func, arg: ast.arg, param: Param) -> None:

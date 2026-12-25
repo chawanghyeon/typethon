@@ -47,6 +47,7 @@ from typethon.middle.types import (
 from typethon.syntax.annotation_parts import annotation_members, present_members, subscripts, unquoted
 from typethon.syntax.astutil import source_text
 from typethon.syntax.branches import first_line
+from typethon.syntax.calls import gives_stream
 from typethon.syntax.contracts import BORROW, INOUT, OWN, written_contract
 from typethon.syntax.expressions import is_none, named
 from typethon.syntax.loose_types import CONTAINERS, bare_containers, container_of, loose_annotation
@@ -242,7 +243,7 @@ def contract_edits(args: list[ast.arg], mode: Mode, held: str) -> list[Edit]:
 def contract_fix(prog: Signatures, func: str, param: Param, mode: Mode) -> Fix:
     if fixed_method(prog, func):
         return help_only(f"CPython calls `{func.rpartition('.')[2]}` with objects others hold; work on a copy")
-    if mode is Mode.INOUT and param.default is not None:
+    if mode is Mode.INOUT and param.default is not None and not gives_stream(param.default):
         if isinstance(param.type, OptT) and is_none(param.default):
             return contract_fix(prog, func, param, Mode.OWN)
         return help_only("an `inout[...]` parameter has no default; take the value from every caller")

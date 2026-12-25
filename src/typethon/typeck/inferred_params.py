@@ -39,6 +39,7 @@ from typethon.middle.types import (
     INT,
     JSON_VALUE,
     JSONV,
+    LOST,
     NONE,
     PRIMS,
     STR,
@@ -68,7 +69,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import stands_for
-from typethon.syntax.calls import calls_builtin, method_call
+from typethon.syntax.calls import called_name, calls_builtin, gives_stream, method_call
 from typethon.syntax.contracts import lends_unwritten
 from typethon.syntax.expressions import is_none, is_place, named
 from typethon.syntax.loose_types import loose_annotation
@@ -76,6 +77,7 @@ from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import children, walk
 from typethon.typeck.bare_types import bare_parameter
 from typethon.typeck.caller_evidence import Callers
+from typethon.typeck.collect import gives_function
 from typethon.typeck.field_evidence import field_of, type_from_field
 from typethon.typeck.json_evidence import tested_any, type_from_json
 from typethon.typeck.library_objects import read_items
@@ -142,9 +144,25 @@ def body_start(cls: ast.ClassDef) -> Span:
     return Span(line, col, line, col, span_of(first).file)
 
 
+def default_type(cx: FnCtxt, default: ast.expr | None) -> Type | None:
+    if gives_stream(default):
+        opener = cx.funcs.get(called_name(default) or "")
+        return None if opener is None else opener.ret
+    if named(default, cx.module.values) and INIT in cx.funcs:
+        var = cx.funcs[INIT].vars.get(default.id)
+        t = None if var is None else plain(var.type)
+        return t.sig if isinstance(t, BoxFnT) else t
+    return literal_type(cx, default)
+
+
 def default_types(cx: FnCtxt, func: Func, name: str) -> list[Type]:
-    held = [literal_type(cx, p.default) for p in func.params if p.name == name]
+    held = [default_type(cx, p.default) for p in func.params if p.name == name]
     return [t for t in held if t is not None]
+
+
+def called_by_default(cx: FnCtxt, p: Param, t: Type | None) -> Type | None:
+    misfit = p.default is not None and gives_function(cx, p.default) and not isinstance(present(t), FnT | BoxFnT)
+    return None if misfit else t
 
 
 def given_values(p: Param, a: ast.expr) -> list[ast.expr]:
@@ -361,7 +379,7 @@ def guess_pending(cx: FnCtxt) -> None:
     callers = Callers(cx)
     for place, (func, p) in waiting.items():
         arg = next(a for a in own_parameters(func.node.args) if a.arg == p.name)
-        keep_guess(cx, place, known_already(callers, func, p, arg))
+        keep_guess(cx, place, called_by_default(cx, p, known_already(callers, func, p, arg)))
         if held_types(cx, passed_to(cx, func, arg)):
             cx.guessed.setdefault(place, PENDING)
     found = True
@@ -377,7 +395,7 @@ def waits(func: Func, p: Param) -> bool:
 def guess_with(
     callers: Callers, guess: Callable[[Callers, Func, Param], Type | None], waiting: dict[Span, tuple[Func, Param]]
 ) -> bool:
-    answers = {place: guess(callers, func, p) for place, (func, p) in waiting.items()}
+    answers = {place: called_by_default(callers.cx, p, guess(callers, f, p)) for place, (f, p) in waiting.items()}
     for place, t in answers.items():
         keep_guess(callers.cx, place, t)
     return any(place in callers.cx.guessed for place in answers)
@@ -427,7 +445,8 @@ def report_results(cx: FnCtxt) -> None:
 def untyped_fields(cx: FnCtxt) -> dict[Span, tuple[Class, str, Untyped]]:
     owners = [(cx.classes[c], untyped) for c, untyped in cx.lowered.untyped.items() if written_class(cx, c)]
     found = [(owner, name, first) for owner, untyped in owners for name, first in untyped.items()]
-    return {span_of(f.at): (c, n, f) for c, n, f in reversed(found) if n in c.fields and not inside_library(f.at)}
+    known = [(c, n, f) for c, n, f in reversed(found) if c.fields.get(n, LOST) != LOST and not inside_library(f.at)]
+    return {span_of(f.at): (c, n, f) for c, n, f in known}
 
 
 def report_fields(cx: FnCtxt) -> None:

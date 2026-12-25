@@ -4,14 +4,13 @@ from collections.abc import Callable
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.syntax.astutil import placed
-from typethon.syntax.calls import starred
+from typethon.syntax.calls import STREAM_CALL, starred
 from typethon.syntax.comprehensions import items_written
 from typethon.syntax.expressions import dotted_name, named, string_literal
 from typethon.syntax.new_nodes import called_method, joined_text, loaded, store_name
 from typethon.syntax.walk import Transformer, copied, own_nodes, walk
 
 STREAMS = {"stdin": 0, "stdout": 1, "stderr": 2, "stdin.buffer": 3, "stdout.buffer": 4, "stderr.buffer": 5}
-STREAM_CALL = "$std_stream"
 PRINT_KEYWORDS = ("sep", "end", "file", "flush")
 READ_AGAIN = (ast.Name, ast.Attribute, ast.Constant, ast.UnaryOp, ast.BoolOp, ast.Compare)
 READ_PARTS = (*READ_AGAIN, ast.expr_context, ast.boolop, ast.cmpop, ast.unaryop)

@@ -88,6 +88,7 @@ UNSUPPORTED_IMPORTS = {
     ("collections.abc", "Collection"): "write the `list[T]`, `set[T]` or `dict[K, V]` the function takes",
     ("collections.abc", "Hashable"): f"write the type the key has: {KEY_KINDS}",
     ("dataclasses", "InitVar"): "an `InitVar` is a parameter of `__init__` that is no field; write a field instead",
+    ("types", "NoneType"): "test `x is None`, beside `isinstance(x, (...))` without it when other types are tested too",
     ("enum", "IntFlag"): "an `IntFlag` also acts as an int in `|`, comparisons and `str`; use `Flag`",
 }
 
@@ -239,12 +240,11 @@ def moved_name(node: ast.stmt, i: Imported, text: str, libraries: Libraries) -> 
 
 
 def reason_for(module: str, name: str, libraries: Libraries) -> str | None:
-    root = (module or name).partition(".")[0]
-    if root in REJECTED:
-        return f"typethon has no `{root}`: {REJECTED[root]}"
-    found = f"{module}.{name}"
+    root, found = (module or name).partition(".")[0], f"{module}.{name}"
     if (module, name) in UNSUPPORTED_IMPORTS:
         return f"typethon has no `{found}`: {UNSUPPORTED_IMPORTS[module, name]}"
+    if root in REJECTED:
+        return f"typethon has no `{root}`: {REJECTED[root]}"
     given = {(m, n) for n, m in libraries.imports.items()} | ALLOWED_IMPORTS | lowered_imports(libraries)
     names = {n for m, n in given if m == module} | members_provided(module, libraries)
     if name in names:

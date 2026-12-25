@@ -1,10 +1,10 @@
 import ast
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import error_at, help_only
+from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.middle.library import MAKE, QUALIFIER
 from typethon.middle.program import Func, Intrinsic, Param, field_params
-from typethon.middle.types import PRIMS, EnumT, Mode, NewT, Type, members_of
+from typethon.middle.types import LOST, PRIMS, EnumT, Mode, NewT, Type, members_of
 from typethon.syntax.astutil import placed, source_text, stands_for
 from typethon.syntax.expressions import dotted_name
 from typethon.syntax.new_nodes import called, loaded
@@ -106,16 +106,27 @@ def construct(cx: FnCtxt, e: ast.Call, name: str) -> Type:
         cx.calls[e] = t
         return t
     if e in cx.assembled:
-        kill_paths(cx, {path_key(cx, a) for a in e.args}, set())
-        fields = cx.classes[name].fields
-        for field, a in zip(cx.constructed[name], e.args, strict=True):
-            if not opened(cx, name, field, a):
-                fields.setdefault(field, cx.enter.expr(cx, a, None, Mode.OWN))
+        assemble(cx, e, name)
     else:
         cls = cx.classes[name]
         bind_call(cx, e, field_params(cls), f"`{name}`", f"{name}.__init__")
         typed_arguments(cx, e, [(t, Mode.OWN) for t in cls.fields.values()], f"`{name}`")
     return new_object(cx, e, name)
+
+
+def assemble(cx: FnCtxt, e: ast.Call, name: str) -> None:
+    kill_paths(cx, {path_key(cx, a) for a in e.args}, set())
+    fields, failed = cx.classes[name].fields, list[CompileError]()
+    for field, a in zip(cx.constructed[name], e.args, strict=True):
+        try:
+            if not opened(cx, name, field, a):
+                t = cx.enter.expr(cx, a, None, Mode.OWN)
+                fields[field] = t if fields.get(field, LOST) == LOST else fields[field]
+        except CompileError as error:
+            fields.setdefault(field, LOST)
+            failed.append(error)
+    if failed:
+        raise CompileError(*(d for error in failed for d in error.diagnostics))
 
 
 def new_object(cx: FnCtxt, e: ast.Call, name: str) -> Type:

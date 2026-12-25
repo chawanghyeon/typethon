@@ -1,6 +1,19 @@
 import ast
 
-from typethon.middle.types import JSONV, NONE, ClassT, DynT, OptT, Type, equal_number, members_of, present
+from typethon.middle.callables import callable_of
+from typethon.middle.types import (
+    JSONV,
+    NONE,
+    BoxFnT,
+    ClassT,
+    DynT,
+    Mode,
+    OptT,
+    Type,
+    equal_number,
+    members_of,
+    present,
+)
 from typethon.typeck.annotations import converted_fix, union_type
 from typethon.typeck.lineage import common_base
 from typethon.typeck.state import FnCtxt
@@ -21,8 +34,20 @@ def based(cx: FnCtxt, one: Type, other: Type) -> Type | None:
     return OptT(base) if base is not None and any(isinstance(t, OptT) for t in (one, other)) else base
 
 
+def widest_contract(one: Type, other: Type) -> Type | None:
+    if not isinstance(one, BoxFnT) or not isinstance(other, BoxFnT):
+        return None
+    if (one.sig.params, one.sig.ret) != (other.sig.params, other.sig.ret):
+        return None
+    pairs = list(zip(one.sig.modes, other.sig.modes, strict=True))
+    if any(mine is not given and Mode.READ not in (mine, given) for mine, given in pairs):
+        return None
+    modes = [given if mine is Mode.READ else mine for mine, given in pairs]
+    return BoxFnT(callable_of(list(zip(one.sig.params, modes, strict=True)), one.sig.ret))
+
+
 def item_joined(cx: FnCtxt, one: Type, other: Type) -> Type | None:
-    return None if one == other else optional_of(one, other) or based(cx, one, other)
+    return None if one == other else optional_of(one, other) or based(cx, one, other) or widest_contract(one, other)
 
 
 def either_type(cx: FnCtxt, e: ast.expr, body: Type, orelse: Type) -> Type:

@@ -95,8 +95,9 @@ def names_classes(value: ast.expr, known: Container[str]) -> bool:
 
 def class_aliases(tree: ast.Module, given: set[str]) -> Aliases:
     times = Counter(name for stmt in tree.body for name in bound_by(stmt))
-    imported = {i.local for i in imports_in(tree) if not i.whole and i.name == i.local}
-    known = {name for name in given if name not in times or (times[name] == 1 and name in imported)}
+    imports = Counter((i.local, i.module) for i in imports_in(tree) if not i.whole and i.name == i.local)
+    imported = {name for (name, _), count in imports.items() if count == times[name]}
+    known = {name for name in given if name not in times or name in imported}
     once = {name for name, count in times.items() if count == 1} - global_names(walk(tree))
     functions = set[str]()
     found: Aliases = {}

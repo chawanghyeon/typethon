@@ -1,6 +1,6 @@
 # invalid-inout
 
-The argument of a parameter written `inout[...]` is what the function changes: a variable, a field, a list element, or a new value that only the call holds. Such a parameter has no default, because CPython would keep the changes of one call for the next, and the result of `get` with a default is refused, because the change is lost when the key is missing.
+The argument of a parameter written `inout[...]` is what the function changes: a variable, a field, a list element, or a new value that only the call holds. Such a parameter has no default other than `sys.stdin`, `sys.stdout` and `sys.stderr`, because CPython would keep the changes of one call for the next, and the result of `get` with a default is refused, because the change is lost when the key is missing.
 
 ## Rejected
 

@@ -209,6 +209,7 @@ layers = [
     "library_imports",
     "library_source",
     "typed_dicts",
+    "chosen_callees",
     "decorators",
     "record_lower",
     "enum_lower",

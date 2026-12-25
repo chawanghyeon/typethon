@@ -1,0 +1,15 @@
+error[invalid-constant]: CPython makes this value once and every call shares it, so a function that keeps it has no such default
+  --> shared_computed_default.py:11:49
+   |
+11 | def keep(boxes: own[list[Box]], box: own[Box] = Box(1)) -> int:
+   |                                                 ^^^^^^
+   = help: take the value from each caller, or `None` as the default and make the value in the function
+
+error[invalid-constant]: every `Shelf` would share the one `Box(2)`, and CPython rejects a list, dict or set here
+  --> shared_computed_default.py:18:16
+   |
+18 |     box: Box = Box(2)
+   |                ^^^^^^
+   = help: write `field(default_factory=lambda: Box(2))`
+
+2 errors

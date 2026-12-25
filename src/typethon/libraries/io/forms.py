@@ -2,8 +2,8 @@ import ast
 from collections.abc import Iterable
 
 from typethon.diagnostics.errors import Diagnostics
-from typethon.lowering.file_lowering import STREAM_CALL, STREAMS, opens_file
-from typethon.syntax.calls import called_name, is_method, keyword_values
+from typethon.lowering.file_lowering import STREAMS, opens_file
+from typethon.syntax.calls import STREAM_CALL, called_name, is_method, keyword_values
 from typethon.syntax.expressions import string_literal
 from typethon.syntax.import_forms import (
     imports_module,
