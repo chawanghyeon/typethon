@@ -222,6 +222,7 @@ class FnCtxt:
     consumed: set[ast.expr] = field(default_factory=set)
     unpackable: set[ast.expr] = field(default_factory=set)
     discarded: set[ast.expr] = field(default_factory=set)
+    grown: set[ast.expr] = field(default_factory=set)
 
     raises: dict[ast.Raise, tuple[str, ast.expr | None]] = field(default_factory=dict)
     thrown: dict[ast.Raise, str] = field(default_factory=dict)

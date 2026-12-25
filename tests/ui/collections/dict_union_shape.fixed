@@ -1,5 +1,5 @@
-from typethon import inout
 import copy
+from typethon import inout
 from dataclasses import dataclass
 
 

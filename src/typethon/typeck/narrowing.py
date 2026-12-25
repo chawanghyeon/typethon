@@ -1,7 +1,7 @@
 import ast
 from typing import NoReturn
 
-from typethon.diagnostics.errors import span_of
+from typethon.diagnostics.errors import CompileError, span_of
 from typethon.middle.natives import PREFIX
 from typethon.middle.types import (
     BOOL,
@@ -178,6 +178,11 @@ def path_key(cx: FnCtxt, e: ast.expr) -> str | None:
         base = path_key(cx, e.value)
         return None if base is None else f"{base}.{e.attr}"
     return None
+
+
+def require_known_path(cx: FnCtxt, e: ast.expr) -> None:
+    if cx.poisoned and path_key(cx, e) in cx.poisoned:
+        raise CompileError()
 
 
 def narrowed_type(cx: FnCtxt, e: ast.Name | ast.Attribute, t: Type) -> Type:

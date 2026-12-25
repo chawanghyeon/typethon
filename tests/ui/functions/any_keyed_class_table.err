@@ -4,6 +4,12 @@ error[missing-annotation]: cannot infer the type of `NOTES`; set a key or annota
 3 | NOTES = {}
   | ^^^^^
 
+error[missing-annotation]: cannot infer the type of `Api.store`; set a key or annotate it like `store: ClassVar[dict[str, int]] = {}`
+ --> any_keyed_class_table.py:7:5
+  |
+7 |     store = {}
+  |     ^^^^^
+
 error[missing-annotation]: function `Api.__init__` needs a return annotation
   --> any_keyed_class_table.py:10:5
    |
@@ -32,4 +38,4 @@ error[missing-annotation]: function `main` needs a return annotation
    | ^^^^^^^^^^^
    = help: write the type it returns: `-> None` (safe fix)
 
-5 errors
+6 errors

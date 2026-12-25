@@ -40,6 +40,7 @@ from typethon.typeck.library_objects import keyed_by_loop
 from typethon.typeck.lineage import getter_of, method_named
 from typethon.typeck.method_calls import base_type, operator_call, rewrite_as, sliced_call
 from typethon.typeck.method_values import function_from
+from typethon.typeck.narrowing import require_known_path
 from typethon.typeck.native_calls import module_value
 from typethon.typeck.number_methods import FLOAT_METHODS, INT_METHODS
 from typethon.typeck.open_fields import learn_expected
@@ -125,6 +126,7 @@ def infer_Attribute(cx: FnCtxt, e: ast.Attribute | ast.Subscript, expected: Type
     if named is not None:
         return named
     module_value(cx, e)
+    require_known_path(cx, e)
     if isinstance(e, ast.Subscript):
         e.value = subscripted(cx, e)
     elif expected is not None:

@@ -26,12 +26,26 @@ error[shared-reference]: `|` puts the same list[int] objects in both dicts in CP
    |     ^^^^^^^^^^^^
    = help: copy what it holds first: `copy.deepcopy(more)` (unsafe fix)
 
+error[readonly-parameter]: cannot change read-only parameter `rows`
+  --> dict_union_shape.py:25:5
+   |
+25 |     rows |= more
+   |     ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
 error[shared-reference]: `|` puts the same Item objects in both dicts in CPython
   --> dict_union_shape.py:30:5
    |
 30 |     items |= more
    |     ^^^^^^^^^^^^^
    = help: copy what it holds first: `copy.deepcopy(more)` (unsafe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `items`
+  --> dict_union_shape.py:30:5
+   |
+30 |     items |= more
+   |     ^^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
 
 error[mismatched-types]: dict keys must share one type, got str and int
   --> dict_union_shape.py:36:16
@@ -70,4 +84,4 @@ error[borrow-conflict]: cannot change `d` while looping over it
    |         ^
    = help: gather the changes in a list and make them after the loop, or loop over a copy
 
-11 errors
+13 errors

@@ -47,4 +47,11 @@ error[invalid-class-definition]: `size` has a value in the class body, which eve
    |     ^^^^^^^^
    = help: set it in `__init__` (unsafe fix)
 
-7 errors
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> value_set_on_one_object.py:52:9
+   |
+52 |         self.size = self.size + 1
+   |         ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+8 errors

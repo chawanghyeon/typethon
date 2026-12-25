@@ -19,6 +19,13 @@ error[shared-reference]: `part` is a copy of `node['a']`, which CPython shares, 
    |            ^^^^^^^^^
    = help: use `copy.deepcopy(node['a'])` (unsafe fix)
 
+error[readonly-parameter]: cannot change read-only parameter `node`
+  --> any_unsupported_changes.py:16:5
+   |
+16 |     node["a"]["b"] = 1
+   |     ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
 error[shared-reference]: `held` is a copy of `node['c']`, which CPython shares, so this change would not reach it
   --> any_unsupported_changes.py:22:5
    |
@@ -33,4 +40,4 @@ error[shared-reference]: `item` is a copy of an item of `node['rows']`, which CP
    |         ^^^^
    = help: loop over the positions, `for i in range(len(node['rows'])):`, and change `node['rows'][i]`
 
-5 errors
+6 errors

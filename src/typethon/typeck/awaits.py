@@ -25,7 +25,7 @@ from typethon.middle.types import (
     show,
 )
 from typethon.syntax.astutil import source_text
-from typethon.syntax.expressions import is_none, is_place
+from typethon.syntax.expressions import access_path, is_none, is_place
 from typethon.syntax.flow import cleans_up
 from typethon.typeck.arguments import no_keywords, typed_argument, typed_arguments
 from typethon.typeck.method_calls import changed_in_place, receive
@@ -63,6 +63,12 @@ def shared_advice(cx: FnCtxt, callee: Func, shared: Param, given: ast.expr | Non
     if shared.mode is Mode.READ and not shared.captured:
         return replace(contract_fix(cx, callee.name, shared, Mode.OWN), instead=advice)
     return help_only(advice)
+
+
+def forget_changes(cx: FnCtxt, given: list[ast.expr]) -> None:
+    for root in [access_path(e)[0] for e in given]:
+        if isinstance(root, ast.Name):
+            cx.current().changed.pop(cx.bindings.key(root), None)
 
 
 def frame_rule(cx: FnCtxt) -> Fix:
@@ -178,6 +184,7 @@ def shares_nothing(cx: FnCtxt, call: ast.Call, what: str) -> None:
     )
     if callee is not None and shared:
         names = " and ".join(f"`{callee.params[i].name}`" for i in shared)
+        forget_changes(cx, [*given.values(), *([call.func.value] if isinstance(call.func, ast.Attribute) else [])])
         raise error_at(
             call,
             Code.INVALID_ASYNC,

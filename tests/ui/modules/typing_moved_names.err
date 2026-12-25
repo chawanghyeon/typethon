@@ -5,4 +5,32 @@ error[deprecated-alias]: `typing.AbstractSet` is deprecated since Python 3.9 (PE
   | ^^^^^^^^^^^^^^^^^^^^
   = help: write `from collections.abc import Set` (safe fix)
 
-1 error
+error[deprecated-alias]: `typing.Deque` is deprecated since Python 3.9 (PEP 585)
+  --> typing_moved_names.py:19:45
+   |
+19 | def counted(a: MutableMapping[str, int], b: t.Deque[int], names: AbstractSet[str]) -> Counter[str]:
+   |                                             ^^^^^^^
+   = help: write `from collections import deque` (safe fix)
+
+error[deprecated-alias]: `typing.Counter` is deprecated since Python 3.9 (PEP 585)
+  --> typing_moved_names.py:20:27
+   |
+20 |     found: Counter[str] = t.Counter()
+   |                           ^^^^^^^^^
+   = help: write `from collections import Counter` (safe fix)
+
+error[deprecated-alias]: `typing.Deque` is deprecated since Python 3.9 (PEP 585)
+  --> typing_moved_names.py:28:16
+   |
+28 |     print(kept(t.Deque([1]), DefaultDict(int), "x", None), counted({"a": 1}, t.Deque([2, 3]), {"a"}))
+   |                ^^^^^^^
+   = help: write `from collections import deque` (safe fix)
+
+error[deprecated-alias]: `typing.Deque` is deprecated since Python 3.9 (PEP 585)
+  --> typing_moved_names.py:28:78
+   |
+28 |     print(kept(t.Deque([1]), DefaultDict(int), "x", None), counted({"a": 1}, t.Deque([2, 3]), {"a"}))
+   |                                                                              ^^^^^^^
+   = help: write `from collections import deque` (safe fix)
+
+5 errors

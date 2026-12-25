@@ -12,4 +12,25 @@ error[unresolved-attribute]: `re.Pattern` has no field `match`
   |         ^^^^^^^^^^^^^^^^^^^^^^^^
   = help: write `SPACE.match(...)` at each call (unsafe fix)
 
-2 errors
+error[unresolved-attribute]: list[str] has no fields
+  --> method_kept_in_variable.py:14:16
+   |
+14 |         push = out.append
+   |                ^^^^^^^^^^
+   = help: write `out.append(...)` at each call (unsafe fix)
+
+error[unresolved-attribute]: `Lexer` has no field `word`
+  --> method_kept_in_variable.py:15:16
+   |
+15 |         read = self.word
+   |                ^^^^^^^^^
+   = help: write `self.word(...)` at each call (unsafe fix)
+
+error[unresolved-attribute]: `TextIO` has no field `write`
+  --> method_kept_in_variable.py:16:17
+   |
+16 |         write = sys.stdout.write
+   |                 ^^^^^^^^^^^^^^^^
+   = help: write `sys.stdout.write(...)` at each call (unsafe fix)
+
+5 errors

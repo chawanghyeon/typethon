@@ -33,6 +33,13 @@ error[invalid-async]: `asyncio.create_task` runs `Pool.one` as a task of its own
    |                                ^^^^^^^^^^^
    = help: tasks share module values only: write `x = Pool(...)` at the top of the file, and start `x.one(...)` from a function
 
+error[readonly-parameter]: cannot change read-only parameter `pool`
+  --> task_shares_methods.py:69:5
+   |
+69 |     pool.done.append(4)
+   |     ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
 error[invalid-async]: `asyncio.gather` runs `add` as a task of its own, which cannot borrow `results`: the caller could change it while the task waits
   --> task_shares_methods.py:88:30
    |
@@ -47,4 +54,4 @@ error[invalid-async]: `asyncio.gather` runs `Pool.one` as a task of its own, whi
    |                              ^^^^^^^^^^^
    = help: tasks share module values only: write `x = Pool(...)` at the top of the file, and start `x.one(...)` from a function
 
-7 errors
+8 errors

@@ -26,6 +26,7 @@ from typethon.typeck.any_copies import reject_changed_copies
 from typethon.typeck.assignments import share_captures, share_mutability
 from typethon.typeck.awaits import closes_later
 from typethon.typeck.blocks import block
+from typethon.typeck.broken_bodies import report_contracts
 from typethon.typeck.callee import typed_call
 from typethon.typeck.choices import check_until_settled
 from typethon.typeck.collect import (
@@ -551,6 +552,8 @@ def report_unsettled(cx: FnCtxt) -> None:
     report_pending(cx)
     report_results(cx)
     report_fields(cx)
+    for func in [f for f in cx.funcs.values() if f.name in cx.checked]:
+        report_contracts(cx, func)
 
 
 ENTRIES = Entries(

@@ -10,7 +10,7 @@ class Lexer:
         self.text: str = text
         self.reset()
 
-    def reset(self):
+    def reset(self: inout[Self]):
         self.at = 0
         self.found = []
         self.limit = len(self.text)

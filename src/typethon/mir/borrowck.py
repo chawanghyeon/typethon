@@ -13,7 +13,7 @@ from typethon.diagnostics.errors import (
     span_of,
     within,
 )
-from typethon.middle.contracts import KEEPS, contract_fix, lending_error
+from typethon.middle.contracts import CHANGED, KEEPS, contract_fix, lending_error
 from typethon.middle.program import FIELD_LOCAL, FnDef, Intrinsic, shown_name
 from typethon.middle.special import uncopied
 from typethon.middle.types import (
@@ -530,7 +530,7 @@ class BorrowChecker:
             raise error_in(span, Code.READONLY_GLOBAL, readonly_value(name, "changed"), fix=readonly_fix(name))
         if decl.kind is Kind.READ:
             fix = NEW_NAME if rebinds else self.contract(place.local, Mode.INOUT)
-            raise error_in(span, Code.READONLY_PARAMETER, f"cannot change read-only parameter `{name}`", fix=fix)
+            raise error_in(span, Code.READONLY_PARAMETER, CHANGED.format(name=name), fix=fix)
         if decl.kind is Kind.CAPTURE:
             raise error_in(
                 span,

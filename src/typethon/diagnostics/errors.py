@@ -280,6 +280,10 @@ class Diagnostics:
     def text_at(self, node: ast.AST) -> str:
         return top_of(self.tops, getattr(node, "file", None)).text
 
+    def words_on(self, span: Span) -> set[str]:
+        lines = top_of(self.tops, span.file).text.split("\n")
+        return {word for line in lines[span.line - 1 : span.end_line] for word in WORD.findall(line)}
+
     def record(
         self, e: CompileError, node: ast.AST | None = None, note: Note | None = None, file: int | None = None
     ) -> None:

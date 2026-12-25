@@ -11,6 +11,7 @@ from typethon.diagnostics.errors import (
     written_after,
     written_result,
 )
+from typethon.middle.types import JSONV, STR, DictT, ListT, Type
 from typethon.syntax.annotation_parts import unquoted
 from typethon.syntax.astutil import tree_text
 from typethon.syntax.calls import called_name
@@ -35,6 +36,14 @@ def shape(e: ast.expr) -> str | None:
     if not isinstance(e, ast.Dict) or not is_record(e):
         return None
     return f"dict[str, {RECORD}]" if len(e.values) > 1 and all(map(is_record, e.values)) else RECORD
+
+
+def record_type(cx: FnCtxt, e: ast.expr) -> Type | None:
+    written = shape(e)
+    if written is None or not all(is_json(cx, n) for n in walk(e)):
+        return None
+    record = DictT(STR, JSONV)
+    return record if written == RECORD else DictT(STR, record) if isinstance(e, ast.Dict) else ListT(record)
 
 
 def is_json(cx: FnCtxt, e: ast.AST) -> bool:

@@ -1,3 +1,10 @@
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> method_value_errors.py:12:9
+   |
+12 |         self.handlers["a"] = self.on_a
+   |         ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
 error[lent-function]: `self.on_a` would keep `self` for later, but `Bot.install` only borrows it, and CPython shares the object
   --> method_value_errors.py:12:30
    |
@@ -24,4 +31,4 @@ error[unresolved-attribute]: `Bot` has no field `on_a`
    |         ^^^^^^^^
    = help: write `bot.on_a(...)` at each call (unsafe fix)
 
-4 errors
+5 errors

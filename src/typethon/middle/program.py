@@ -680,6 +680,7 @@ class Func:
     node: ast.FunctionDef
     vars: dict[str, Var] = field(default_factory=dict)
     mutable_borrows: set[str] = field(default_factory=set)
+    changed: dict[str, ast.expr] = field(default_factory=dict)
     lent: set[str] = field(default_factory=set)
     lends: bool = False
     borrows: bool = False

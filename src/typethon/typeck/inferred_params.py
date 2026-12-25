@@ -66,6 +66,7 @@ from typethon.typeck.lineage import (
     unresolved,
     written_class,
 )
+from typethon.typeck.mixed_displays import record_type
 from typethon.typeck.never_returns import returning
 from typethon.typeck.open_types import holder, several, table_holder
 from typethon.typeck.param_evidence import literal_type, type_from_operations
@@ -149,7 +150,10 @@ def learn_argument(cx: FnCtxt, callee: Func, p: Param, a: ast.expr, whole: ast.e
     try:
         got = NONE if is_none(a) else passable(a, p, callee, passed_type(cx, p, a, whole))
     except CompileError as e:
-        return e.diagnostics
+        record = record_type(cx, a)
+        if record is None:
+            return e.diagnostics
+        got = record
     note_passed(cx, callee, p.name, got)
     return []
 

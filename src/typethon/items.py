@@ -145,9 +145,15 @@ class Items:
         said = {name for i in self.dropped for name in self.items[i].mentions}
         webs = [item for item in self.items if item.web and (item.mentions & gone or item.defines & said)]
         owners = {self.owner(d) for d in found}
-        failed = {i for i in owners if i is not None and self.items[i].binds}
-        users = [self.items[i] for i in self.users_of(self.defined(failed), failed)]
-        return [d for d in found if not writes_type(d) and any(item.holds(d) for item in [*webs, *users])]
+        lost = self.defined({i for i in owners if i is not None and self.items[i].binds})
+        return [
+            d for d in found if (any(item.holds(d) for item in webs) and not writes_type(d)) or self.repeats(d, lost)
+        ]
+
+    def repeats(self, d: Diagnostic, lost: set[str]) -> bool:
+        owner = self.owner(d)
+        apart = owner is None or self.items[owner].binds or (d.fix is not None and bool(d.fix.edits))
+        return not apart and not lost.isdisjoint(self.errors.words_on(d.span))
 
     def forget_follow_ups(self) -> None:
         self.errors.forget(self.follow_ups(self.errors.localized()))

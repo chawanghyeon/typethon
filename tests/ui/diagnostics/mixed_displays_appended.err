@@ -3,7 +3,7 @@ error[missing-annotation]: parameter `items` is `list[dict]`, which does not say
   |
 4 | def rows(items: list[dict]) -> int:
   |                 ^^^^^^^^^^
-  = help: write its type after the name, as `items: TYPE`; the body uses it in `len(items)`
+  = help: write the type its calls pass: `list[dict[str, Any]]` (safe fix)
 
 error[mismatched-types]: dict values must share one type, got int and str
   --> mixed_displays_appended.py:11:34
@@ -26,10 +26,4 @@ error[optional-value]: `None` needs a `T | None` type here
    |                                  ^^^^
    = help: annotate `out: list[dict[str, Any]]`, whose values may be of any JSON type (unsafe fix)
 
-error[mismatched-types]: dict values must share one type, got int and str
-  --> mixed_displays_appended.py:30:31
-   |
-30 |     print(rows([{"a": 1, "b": "c"}]), made(2), gaps(2), patterns(["a"]))
-   |                               ^^^
-
-5 errors
+4 errors

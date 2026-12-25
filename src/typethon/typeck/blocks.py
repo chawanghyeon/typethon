@@ -3,11 +3,12 @@ from collections.abc import Container
 from functools import reduce
 
 from typethon.diagnostics.errors import CompileError
-from typethon.middle.types import BOOL, JSONV, EitherT, OptT, Type, UnionT
+from typethon.middle.types import JSONV, DynT, EitherT, EnumT, LitT, OptT, Type, UnionT
 from typethon.syntax.expressions import leaves
 from typethon.syntax.flow import endless
 from typethon.syntax.names import names_within, without_names
 from typethon.syntax.statements import assigned_target
+from typethon.syntax.walk import walk
 from typethon.typeck.conditions import ASSIGNED, common, either, narrowing
 from typethon.typeck.inferred_params import learn_inner, learn_later_calls
 from typethon.typeck.narrowing import kill_assigned, narrow, path_key, same_value, stable_keys, verify_stable
@@ -49,6 +50,34 @@ def tested(s: ast.AST) -> list[ast.expr]:
     return [s.test] if isinstance(s, ast.If | ast.While | ast.Assert) else []
 
 
+def told_apart(t: Type | None) -> bool:
+    return t is None or t == JSONV or isinstance(t, OptT | UnionT | EitherT | DynT | LitT | EnumT)
+
+
+def tested_keys(cx: FnCtxt, test: ast.expr) -> set[str]:
+    nodes, found = list(walk(test)), set[str]()
+    read = {n.value for n in nodes if isinstance(n, ast.Attribute | ast.Subscript)}
+    for n in nodes:
+        key = path_key(cx, n) if isinstance(n, ast.Name | ast.Attribute) else None
+        var = None if key is None else cx.current().vars.get(key)
+        t = cx.types.get(n) if var is None else var.type
+        if key is not None and told_apart(t) and not (t == JSONV and n in read):
+            found.add(key)
+    return found
+
+
+def decided(cx: FnCtxt, s: ast.If | ast.While) -> tuple[Narrowed, Narrowed]:
+    try:
+        cx.enter.condition(cx, s.test)
+        return narrowing(cx, s.test)
+    except CompileError as e:
+        recover(cx, e)
+    learn_later_calls(cx, s)
+    poison(cx, s.test)
+    cx.poisoned |= tested_keys(cx, s.test)
+    return {}, {}
+
+
 def block(cx: FnCtxt, body: list[ast.stmt]) -> Narrowed | None:
     saved = dict(cx.narrowed)
     cx.killed.append(set())
@@ -82,12 +111,9 @@ def attempt(cx: FnCtxt, s: ast.stmt) -> None:
 
 def poison(cx: FnCtxt, s: ast.AST) -> None:
     names = names_within(s)
-    tests = [n for t in tested(s) for n in names_within(t)]
     stored = {cx.bindings.key(n) for n in names if isinstance(n.ctx, ast.Store)}
     filled = {cx.bindings.key(n) for n in names} & set(cx.partial) - set(cx.early)
-    known = {name for name, var in cx.current().vars.items() if var.type != BOOL}
-    narrowed = {cx.bindings.key(n) for n in tests} & known
-    cx.poisoned |= stored | filled | narrowed
+    cx.poisoned |= (stored | filled).union(*(tested_keys(cx, test) for test in tested(s)))
     for key in filled:
         del cx.partial[key]
 

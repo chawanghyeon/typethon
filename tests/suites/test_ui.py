@@ -1,3 +1,4 @@
+import ast
 from collections import Counter
 from pathlib import Path
 
@@ -45,8 +46,15 @@ def remaining(path: Path, source: str) -> list[Diagnostic]:
     return remembered(path, source) or []
 
 
-def counted(found: list[Diagnostic]) -> Counter[tuple[str, str]]:
-    return Counter((d.code, d.message) for d in found)
+def function_at(tree: ast.Module, line: int) -> str:
+    nodes = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)]
+    around = [n for n in nodes if n.lineno <= line <= (n.end_lineno or line)]
+    return ".".join(n.name for n in sorted(around, key=lambda n: n.lineno))
+
+
+def counted(found: list[Diagnostic], source: str) -> Counter[tuple[str, str, str]]:
+    tree = ast.parse(source)
+    return Counter((d.code, d.message, function_at(tree, d.span.line)) for d in found)
 
 
 def compare(got: str, expected: Path, bless: bool) -> None:
@@ -66,12 +74,14 @@ def test_each_fix_gives_the_expected_source_and_removes_its_error(path: Path, bl
     source, found = path.read_text(), rejected(path, path.read_text())
     fixed, left = source, found
     for _ in range(FIX_ROUNDS):
-        (fixed,), count = apply_fixes_to([fixed], left, unsafe=True)
+        old = fixed
+        (fixed,), count = apply_fixes_to([old], left, unsafe=True)
         if not count:
             break
         given, left = left, remaining(path, fixed)
-        before, after = counted(given), counted(left)
-        assert not [key for key in counted([d for d in given if d.fix and d.fix.edits]) if after[key] >= before[key]]
+        before, after = counted(given, old), counted(left, fixed)
+        mended = counted([d for d in given if d.fix and d.fix.edits], old)
+        assert not [key for key in mended if after[key] >= before[key]]
     assert not count
     if fixed == source:
         assert not path.with_suffix(".fixed").exists()

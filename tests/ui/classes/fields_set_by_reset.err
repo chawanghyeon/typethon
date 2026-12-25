@@ -19,6 +19,13 @@ error[unresolved-attribute]: `Lexer` has no field `at`
    |         ^^^^^^^
    = help: assign `self.at` in `__init__` first (unsafe fix)
 
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> fields_set_by_reset.py:11:9
+   |
+11 |         self.at = 0
+   |         ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
 error[unresolved-attribute]: `Lexer` has no field `found`
   --> fields_set_by_reset.py:12:9
    |
@@ -47,4 +54,4 @@ error[missing-annotation]: function `main` needs a return annotation
    | ^^^^^^^^^^^
    = help: write the type it returns: `-> None` (safe fix)
 
-7 errors
+8 errors

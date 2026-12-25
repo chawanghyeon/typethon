@@ -38,6 +38,6 @@ error[missing-annotation]: parameter `info` needs a type annotation
    |
 24 | def shown(info) -> str:
    |           ^^^^
-   = help: write its type after the name, as `info: TYPE`; the body uses it in `info["name"]`
+   = help: write the type its calls pass: `: dict[str, Any]` (safe fix)
 
 6 errors

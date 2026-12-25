@@ -555,6 +555,7 @@ def stmt_AugAssign(cx: FnCtxt, s: ast.AugAssign) -> None:
     if set_by_method(cx, s.target) or operator_augmented(cx, s):
         augmented_assignment(cx, s)
         return
+    cx.grown.add(s.target)
     note_change(cx, s.target)
     target = place_type(cx, s.target)
     check_writable(cx, s.target)

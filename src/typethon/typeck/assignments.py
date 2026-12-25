@@ -608,6 +608,15 @@ def require_unfrozen(cx: FnCtxt, e: ast.expr) -> None:
             )
 
 
+def note_contract(cx: FnCtxt, e: ast.expr, root: ast.Name, var: Var | None) -> None:
+    name = cx.bindings.key(root)
+    if var is not None and var.kind is Kind.CAPTURE:
+        cx.choices.changes.add(name)
+    grown = var is not None and e in cx.grown and isinstance(var.type, ListT | DictT | SetT)
+    if var is not None and var.kind is Kind.READ and (grown or not rebinds(cx, e)):
+        cx.current().changed.setdefault(name, root)
+
+
 def note_change(cx: FnCtxt, e: ast.expr) -> None:
     kill_paths(cx, set(), {path_key(cx, e)})
     root = access_path(e)[0]
@@ -622,8 +631,7 @@ def note_change(cx: FnCtxt, e: ast.expr) -> None:
         return
     if changes_module_value(cx, e, root):
         raise error_at(e, Code.READONLY_GLOBAL, readonly_value(root.id, "changed"), readonly_fix(root.id))
-    if var is not None and var.kind is Kind.CAPTURE:
-        cx.choices.changes.add(name)
+    note_contract(cx, e, root, var)
     if var is None or var.kind not in (Kind.LOOP, Kind.BORROW):
         return
     if rebinds(cx, e) and var.kind is Kind.LOOP:

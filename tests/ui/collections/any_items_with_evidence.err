@@ -1,16 +1,9 @@
-error[unsupported-operator]: unsupported operand types Any and Any
- --> any_items_with_evidence.py:7:9
+error[missing-annotation]: cannot infer the type of `[]`
+ --> any_items_with_evidence.py:5:35
   |
-7 |         found["total"] += 1
-  |         ^^^^^^^^^^^^^^^^^^^
-  = help: read it as a typed variable, `total: int`, which checks the value (unsafe fix)
-
-error[unsupported-operator]: unsupported operand types Any and Any
- --> any_items_with_evidence.py:8:9
-  |
-8 |         found["note"] += "-"
-  |         ^^^^^^^^^^^^^^^^^^^^
-  = help: read it as a typed variable, `note: str`, which checks the value (unsafe fix)
+5 |     found = {"total": 0, "names": [], "ratio": 0.0, "note": ""}
+  |                                   ^^
+  = help: annotate `found: dict[str, Any]`, whose values may be of any JSON type (unsafe fix)
 
 error[unsupported-operator]: `row['score']` is Any, which cannot be ordered before it has a type
   --> any_items_with_evidence.py:10:12
@@ -19,13 +12,6 @@ error[unsupported-operator]: `row['score']` is Any, which cannot be ordered befo
    |            ^^^^^^^^^^^^^^^^
    = help: read it as a typed variable, `score: float`, which checks the value (unsafe fix)
 
-error[unsupported-operator]: `found['total']` is Any, which cannot be ordered before it has a type
-  --> any_items_with_evidence.py:12:8
-   |
-12 |     if found["total"] >= 2:
-   |        ^^^^^^^^^^^^^^^^^^^
-   = help: read it as a typed variable, `total: int`, which checks the value (unsafe fix)
-
 error[invalid-key-type]: a set item needs a known type, got Any
   --> any_items_with_evidence.py:32:19
    |
@@ -33,4 +19,4 @@ error[invalid-key-type]: a set item needs a known type, got Any
    |                   ^^^^
    = help: read it as a typed variable, `name: str`, which checks the value (unsafe fix)
 
-5 errors
+3 errors

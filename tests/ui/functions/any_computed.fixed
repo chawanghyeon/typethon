@@ -26,8 +26,8 @@ def main() -> None:
     for p in x["p"]:
         name: str = p["name"]
         if name.startswith("A") and name.endswith("b"):
-            name_text: str = p.get("name")
-            print(name_text.title())
+            name: str = p.get("name")
+            print(name.title())
         name: str = p['name']
         print(f"{name.upper()}")
     for item in x["l"]:

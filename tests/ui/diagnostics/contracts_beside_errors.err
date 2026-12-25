@@ -1,0 +1,36 @@
+error[unresolved-import]: typethon has no module `smtplib`
+ --> contracts_beside_errors.py:1:1
+  |
+1 | import smtplib
+  | ^^^^^^^^^^^^^^
+  = help: `typethon explain unresolved-import` lists the modules it has
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> contracts_beside_errors.py:11:9
+   |
+11 |         self.sent.append(text)
+   |         ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> contracts_beside_errors.py:15:13
+   |
+15 |             self.name = name
+   |             ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[readonly-parameter]: this keeps `names`, which the caller only lends
+  --> contracts_beside_errors.py:20:33
+   |
+20 |         self.names: list[str] = names
+   |                                 ^^^^^
+   = help: declare it `own[...]`, so the caller hands it over (safe fix)
+
+error[readonly-parameter]: cannot change read-only parameter `into`
+  --> contracts_beside_errors.py:25:5
+   |
+25 |     into += more
+   |     ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+5 errors

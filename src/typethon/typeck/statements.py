@@ -2,14 +2,14 @@ import ast
 from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import CompileError, error_at
+from typethon.diagnostics.errors import error_at
 from typethon.middle.program import INIT, Collect, NestedDef, Steps
 from typethon.middle.types import STR, Mode
 from typethon.syntax.statements import assigned_names
 from typethon.typeck.annotations import resolve
 from typethon.typeck.assignments import assign_value
-from typethon.typeck.blocks import after_loop, check_loop, narrow_stored, narrowed_block
-from typethon.typeck.conditions import narrow_after, narrowing
+from typethon.typeck.blocks import after_loop, check_loop, decided, narrow_stored, narrowed_block
+from typethon.typeck.conditions import narrow_after
 from typethon.typeck.displays import stmt_Collect, stmt_Steps
 from typethon.typeck.expressions import condition, expr
 from typethon.typeck.function_values import stmt_NestedDef
@@ -65,8 +65,7 @@ def stmt_If(cx: FnCtxt, s: ast.If) -> None:
     matched = cx.matches.get(s)
     if matched is not None:
         check_match(cx, matched)
-    condition(cx, s.test)
-    when_true, when_false = narrowing(cx, s.test)
+    when_true, when_false = decided(cx, s)
     before = dict(cx.narrowed)
     ends = [narrowed_block(cx, s.body, when_true)]
     kept, cx.narrowed = cx.narrowed, before
@@ -86,13 +85,10 @@ def stmt_Assert(cx: FnCtxt, s: ast.Assert) -> None:
 def stmt_While(cx: FnCtxt, s: ast.While) -> None:
     assumed = stable_keys(cx, s.body)
     kill_assigned(cx, s.body, lent=True)
-    try:
-        condition(cx, s.test)
-    except CompileError:
-        if assumed:
-            doubt_stable(cx, s.body)
-        raise
-    when_true, when_false = narrowing(cx, s.test)
+    known = cx.errors.mark().found
+    when_true, when_false = decided(cx, s)
+    if assumed and cx.errors.mark().found > known:
+        doubt_stable(cx, s.body)
     exits = check_loop(cx, s.body, when_true, assumed)
     after_loop(cx, s, narrowed_block(cx, s.orelse, when_false), exits)
 

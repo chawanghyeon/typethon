@@ -47,6 +47,20 @@ error[unresolved-attribute]: `startswith` needs a str, got Any
    |            ^^^^^^^^^^^^^^^^^^^^
    = help: read it as a typed variable, `name: str`, which checks the value (unsafe fix)
 
+error[unresolved-attribute]: `title` needs a str, got Any
+  --> any_computed.py:23:19
+   |
+23 |             print(p.get("name").title())
+   |                   ^^^^^^^^^^^^^^^^^^^
+   = help: read it as a typed variable, `name: str`, which checks the value (unsafe fix)
+
+error[unresolved-attribute]: `upper` needs a str, got Any
+  --> any_computed.py:24:18
+   |
+24 |         print(f"{p['name'].upper()}")
+   |                  ^^^^^^^^^^^^^^^
+   = help: read it as a typed variable, `name: str`, which checks the value (unsafe fix)
+
 error[unresolved-attribute]: `upper` needs a str, got Any
   --> any_computed.py:26:15
    |
@@ -89,4 +103,4 @@ error[unsupported-operator]: unsupported operand types Any and int
    |           ^^^^^^^^^^^
    = help: put it in a typed variable first, as `n: int = x['n']`, which checks the value
 
-13 errors
+15 errors

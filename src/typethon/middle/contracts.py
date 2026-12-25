@@ -54,6 +54,7 @@ from typethon.syntax.statements import is_docstring
 from typethon.syntax.walk import walk
 
 DOTTED = re.compile(r"\b([a-z_][\w.]*)\.([A-Za-z]\w*)")
+CHANGED = "cannot change read-only parameter `{name}`"
 KEEPS = "this keeps `{name}`, which the caller only lends"
 MODULE_OF = {
     "Any": "typing",

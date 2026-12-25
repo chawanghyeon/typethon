@@ -2,7 +2,7 @@ from typing import Any
 import re
 
 
-def rows(items: list[dict]) -> int:
+def rows(items: list[dict[str, Any]]) -> int:
     return len(items)
 
 

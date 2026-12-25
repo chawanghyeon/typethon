@@ -5,6 +5,13 @@ error[unsupported-syntax]: `hasattr` is not supported: the fields of an object a
   |        ^^^^^^^
   = help: test the class with `isinstance`, or give the field a value that says it is missing, as `None`
 
+error[unsupported-syntax]: `getattr` is not supported: the fields of an object are known when the program compiles
+ --> names_of_reflection.py:8:16
+  |
+8 |         return getattr(p, name)
+  |                ^^^^^^^
+  = help: write `x.name`, or keep the values in a dict and read `d[name]`
+
 error[unsupported-syntax]: `setattr` is not supported: the fields of an object are known when the program compiles
  --> names_of_reflection.py:9:5
   |
@@ -33,4 +40,4 @@ error[unresolved-reference]: `quit` is put there by the `site` module for the in
    |     ^^^^
    = help: write `sys.exit` (safe fix)
 
-5 errors
+6 errors

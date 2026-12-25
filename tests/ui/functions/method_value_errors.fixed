@@ -1,3 +1,5 @@
+from typethon import inout
+from typing import Self
 from collections.abc import Callable
 
 
@@ -8,7 +10,7 @@ class Bot:
     def on_a(self, text: str) -> str:
         return text + "a"
 
-    def install(self) -> None:
+    def install(self: inout[Self]) -> None:
         self.handlers["a"] = self.on_a
 
 
