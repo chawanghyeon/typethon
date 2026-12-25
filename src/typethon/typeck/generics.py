@@ -113,7 +113,7 @@ def call_generic(cx: FnCtxt, e: ast.Call, generic: Func, params: list[Param]) ->
         got[p.name] = binding_argument(cx, call, a, p)
     types = {p.name: instance_type(cx, call, a, p) for a, p in pairs}
     for a, p in pairs:
-        if types[p.name] != got[p.name] and is_none(a):
+        if types[p.name] != got[p.name] and (is_none(a) or isinstance(a, ast.IfExp)):
             lent_argument(cx, a, types[p.name], p)
         elif types[p.name] != got[p.name]:
             cx.enter.coerce(cx, a, got[p.name], types[p.name], p.mode)
