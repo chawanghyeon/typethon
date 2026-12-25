@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Note, error_at, help_only, inside_library, span_of
+from typethon.lowering.iterables import require_unread
 from typethon.lowering.lower import lower_function
 from typethon.middle.callables import callable_of, future_of_call, value_result
 from typethon.middle.program import Func, FunctionValue, Param, ParamKind
@@ -39,6 +40,7 @@ from typethon.resolve.resolve import defined_before, inline_defaults
 from typethon.syntax.annotation_parts import awaited_part, generic_name, subscripts, type_names, union_parts, unquoted
 from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import called_name, calls_builtin, is_method
+from typethon.syntax.comprehensions import items_written
 from typethon.syntax.contracts import contract_of
 from typethon.syntax.expressions import dotted_name, is_none, named
 from typethon.syntax.walk import children, copied, walk
@@ -100,9 +102,17 @@ class GenericCall:
     got: dict[str, Type]
 
 
+def unread_receiver(e: ast.Call, generic: Func, given: list[ast.expr]) -> None:
+    if not isinstance(e.func, ast.Attribute) or not (of_library(generic) and generic.receiver):
+        return
+    for a in given if generic.params[0].mode is Mode.INOUT else ():
+        require_unread(e.func.value, a)
+
+
 def call_generic(cx: FnCtxt, e: ast.Call, generic: Func, params: list[Param]) -> Type:
     what = f"`{generic.name}`"
     given = given_arguments(cx, e, params, generic.name)
+    unread_receiver(e, generic, given)
     got: dict[str, Type] = {}
     generic, done = sibling_chosen(cx, e, generic, params, got)
     if done is not None:
@@ -212,6 +222,7 @@ def sibling_chosen(
     pattern = generic.patterns.get(params[0].name) if params else None
     if not any(siblings.values()) or pattern is None or isinstance(given[0], FunctionValue):
         return generic, None
+    given[0] = items_written(given[0]) if of_library(generic) else given[0]
     first = pattern_argument(cx, given[0], pattern, params[0], {})
     if siblings[MAPPING] is not None and not of_same_class(cx, generic, first):
         held = held_by_library(cx, given[0])

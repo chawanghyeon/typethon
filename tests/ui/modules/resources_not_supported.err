@@ -26,13 +26,6 @@ error[unsupported-syntax]: typethon has `files` of `importlib.resources`, which 
    |          ^^^^^^^
    = help: write `files(PACKAGE).joinpath(NAME)` and read that `Path`
 
-error[unsupported-syntax]: a `with` takes a call of a class with `__enter__` and `__exit__`, of a function annotated to return one, of a `@contextmanager` function or of `open`
-  --> resources_not_supported.py:12:10
-   |
-12 |     with as_file(files("json") / "a.txt") as path:
-   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: build the manager in the `with`
-
 error[unsupported-syntax]: `json` is not a package of this program
   --> resources_not_supported.py:12:18
    |
@@ -40,4 +33,4 @@ error[unsupported-syntax]: `json` is not a package of this program
    |                  ^^^^^^^^^^^^^
    = help: name a folder beside the program, or read `Path(__file__).parent`
 
-6 errors
+5 errors

@@ -175,7 +175,7 @@ No `for row in cur`, `row_factory` or `sqlite3.Row`. Parameters with `None` come
 ## Programs
 
 - `importlib.metadata`: `version("NAME")` and `PackageNotFoundError`, read when the program is compiled. `__file__` is the
-  path of the source file, in programs only.
+  path of the source file and `__name__` its module name, in programs only.
 - `dotenv` (python-dotenv): `load_dotenv`, `dotenv_values` and `find_dotenv`. No `stream=`, `get_key` or `set_key`.
 - `argparse`: names, types and choices are literals or module constants (`sorted(SET)` for a set); helpers, nested ones too,
   loops over literals and `subparsers.choices`, `parents=`, `default=argparse.SUPPRESS` and `parse_known_args` work. Help texts

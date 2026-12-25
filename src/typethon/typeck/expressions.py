@@ -65,7 +65,7 @@ from typethon.typeck.assignments import assign_value, note_change
 from typethon.typeck.attributes import infer_Attribute
 from typethon.typeck.awaits import infer_Await, unconsumed
 from typethon.typeck.callee import infer_Call
-from typethon.typeck.conditions import narrowing, union_truth
+from typethon.typeck.conditions import each_branch, narrowing, union_truth
 from typethon.typeck.copying import copied_value
 from typethon.typeck.dispatch import member_target, moved_whole, rebased, stand_in, widened
 from typethon.typeck.displays import (
@@ -82,7 +82,7 @@ from typethon.typeck.distinct import kept_apart
 from typethon.typeck.exception_values import exception_conversion
 from typethon.typeck.fstrings import infer_JoinedStr
 from typethon.typeck.function_values import infer_FunctionValue, lent_function, unlent
-from typethon.typeck.joins import branches_joined, either_type
+from typethon.typeck.joins import branches_joined, either_type, item_joined
 from typethon.typeck.lineage import method_named, no_truth_method
 from typethon.typeck.method_calls import operator_call
 from typethon.typeck.method_values import function_from
@@ -383,7 +383,7 @@ def infer_IfExp(cx: FnCtxt, e: ast.IfExp, expected: Type | None, use: Mode) -> T
     narrowed = narrowing(cx, e.test)
     if e in cx.mixed:
         cx.mixed |= {e.body, e.orelse}
-    expected = expected or spread(cx, e, narrowed) or beside_empty(cx, e, use, narrowed)
+    expected = expected or spread(cx, e, narrowed) or beside_empty(cx, e, use, narrowed) or tuple_branches(cx, e)
     optional = None if expected is not None else optional_branches(cx, e, use, narrowed)
     if optional is not None:
         return optional
@@ -416,6 +416,31 @@ def spread(cx: FnCtxt, e: ast.IfExp, narrowed: tuple[Narrowed, Narrowed]) -> Typ
     t = branch_type(cx, other, None, Mode.READ, narrowed[0] if other is e.body else narrowed[1])
     items = set(parts_of(t)) if parted(t) else set()
     return VarTupleT(items.pop()) if len(items) == 1 else None
+
+
+def tuple_branches(cx: FnCtxt, e: ast.IfExp) -> Type | None:
+    rows = [branch.elts for branch in (e.body, e.orelse) if isinstance(branch, ast.Tuple)]
+    items = [item for row in rows for item in row]
+    if len(rows) != 2 or len(rows[0]) != len(rows[1]) or not any(map(is_none, items)):
+        return None
+    if any(isinstance(item, ast.Starred) or empty_table(item) for item in items):
+        return None
+
+    def types_of(branch: ast.expr) -> list[Type]:
+        held = branch.elts if isinstance(branch, ast.Tuple) else []
+        return [NONE if is_none(item) else stored(expr(cx, item, None, Mode.READ), item) for item in held]
+
+    body, orelse = each_branch(cx, e, types_of)
+    joined = [slot_type(cx, one, other) for one, other in zip(body, orelse, strict=True)]
+    known = [t for t in joined if t is not None]
+    return TupleT(tuple(known)) if len(known) == len(joined) else None
+
+
+def slot_type(cx: FnCtxt, one: Type, other: Type) -> Type | None:
+    if NONE in (one, other):
+        held = other if one == NONE else one
+        return None if held == NONE else held if isinstance(held, OptT) else OptT(held)
+    return one if one == other else item_joined(cx, one, other)
 
 
 def one_of_both(cx: FnCtxt, e: ast.IfExp, body: Type, orelse: Type) -> Type | None:

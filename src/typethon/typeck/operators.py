@@ -714,17 +714,26 @@ def flag_among(cx: FnCtxt, e: ast.Compare, wanted: bool | None) -> Type | None:
     return BOOL
 
 
+def same_member(cx: FnCtxt, e: ast.Compare, right: ast.expr) -> Type:
+    left, other = operand_pair(cx, e.left, right)
+    member = present(left)
+    if isinstance(member, EnumT) and member == present(other):
+        return ordering_type(cx, ast.Eq(), left, other, e)
+    raise error_at(
+        e,
+        Code.UNSUPPORTED_OPERATOR,
+        "`is` compares with None, like `x is None`, or two members of one enum",
+        help_only("compare the values with `==`, or a field that tells two objects apart, like `a.id == b.id`"),
+    )
+
+
 def none_test(cx: FnCtxt, e: ast.Compare) -> Type:
     right = e.comparators[0]
     flag = flag_test(cx, e, bool_literal(right)) or flag_among(cx, e, bool_literal(right))
     if flag is not None:
         return flag
     if not is_none(right):
-        left, other = operand_pair(cx, e.left, right)
-        if isinstance(left, EnumT) and left == other:
-            return BOOL
-        message = "`is` compares with None, like `x is None`, or two members of one enum"
-        raise error_at(e, Code.UNSUPPORTED_OPERATOR, message)
+        return same_member(cx, e, right)
     t = unnarrowed(cx, e.left)
     if t == JSONV:
         call, _ = operator_call(cx, e, "is_null", [e.left], t)

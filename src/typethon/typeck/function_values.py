@@ -70,7 +70,8 @@ def captured_type(cx: FnCtxt, name: ast.expr, inner: str) -> Type:
     if cx.bindings.key(name) in cx.partial:
         cx.early.setdefault(cx.bindings.key(name), name)
         raise CompileError()
-    user = "iter" if reads_iter(cx, inner) else shown_name(inner)
+    shown = source_text(name) if reads_iter(cx, inner) else shown_name(inner)
+    user = "iter" if shown.startswith("iter(") else shown
     if var is None:
         raise error_at(
             name,
@@ -78,11 +79,12 @@ def captured_type(cx: FnCtxt, name: ast.expr, inner: str) -> Type:
             f"`{user}` uses `{name.id}`, which has no value yet here",
             help_only(f"assign `{name.id}` before calling or passing `{user}`"),
         )
-    if isinstance(var.type, IterT) and reads_iter(cx, inner):
-        message = f"`{source_text(name)}` gives the same iterator back, which stays in its own variable"
+    if isinstance(var.type, IterT) and user != shown:
+        message = f"`{shown}` gives the same iterator back, which stays in its own variable"
         raise error_at(name, Code.PINNED_ITERATOR, message, help_only("go on with the first name"))
     if isinstance(var.type, IterT):
-        raise error_at(name, Code.PINNED_ITERATOR, f"`{user}` cannot use the iterator `{name.id}`")
+        advice = help_only(f"loop over `{name.id}` itself, or make a list of its items first")
+        raise error_at(name, Code.PINNED_ITERATOR, f"`{user}` cannot use the iterator `{name.id}`", advice)
     return var.type
 
 

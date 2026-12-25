@@ -1,0 +1,8 @@
+error[pinned-iterator]: `(n + 1 for n in doubled)` cannot use the iterator `doubled`
+ --> generator_over_iterator.py:3:13
+  |
+3 |     moved = (n + 1 for n in doubled)
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: loop over `doubled` itself, or make a list of its items first
+
+1 error

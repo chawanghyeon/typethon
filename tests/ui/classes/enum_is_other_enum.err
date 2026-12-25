@@ -3,5 +3,6 @@ error[unsupported-operator]: `is` compares with None, like `x is None`, or two m
    |
 12 |     print(Level.LOW is Size.LOW)
    |           ^^^^^^^^^^^^^^^^^^^^^
+   = help: compare the values with `==`, or a field that tells two objects apart, like `a.id == b.id`
 
 1 error

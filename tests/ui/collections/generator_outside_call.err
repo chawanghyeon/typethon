@@ -1,7 +1,8 @@
-error[invalid-call]: a generator expression can only be passed to sum, min, max, any, all, sorted, set, next or join
- --> generator_outside_call.py:2:9
+error[pinned-iterator]: an iterator can only be stored in a variable, looped over with `for` or passed to `next`
+ --> generator_outside_call.py:3:11
   |
-2 |     g = (x for x in range(3))
-  |         ^^^^^^^^^^^^^^^^^^^^^
+3 |     print(g)
+  |           ^
+  = help: an iterator stays in the variable or loop its generator call made, so it never moves once it has started
 
 1 error

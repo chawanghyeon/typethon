@@ -29,7 +29,7 @@ from typethon.middle.library import Libraries
 from typethon.middle.types import JSON_VALUE
 from typethon.resolve.decided import CHECKING, decide, is_given, is_type_checking
 from typethon.resolve.entry import MAIN, runs_more, with_entry
-from typethon.resolve.file_names import write_file_names
+from typethon.resolve.file_names import SCRIPT, entry_name, write_file_names
 from typethon.resolve.nested_definitions import raise_classes
 from typethon.resolve.nested_imports import Raising, raise_imports
 from typethon.resolve.package_files import Folders, write_package_files
@@ -61,7 +61,6 @@ C_LITERAL = re.compile(r"'(?:\\.|[^'\\])'|\"(?:\\.|[^\"\\])*\"")
 ESCAPED_WORD = re.compile(r"\\.|\w+")
 KNOWN = sys.stdlib_module_names | {"typethon"}
 BUILTINS = set(dir(builtins))
-SCRIPT = "__main__"
 ENTRY = "the entry file"
 
 HOMES = {"typing": "collections.abc"}
@@ -375,13 +374,12 @@ class Loader:
         raised.renames |= raise_classes(unit.tree, self.executable)
         unit.late = raised.late
         self.moved.update(raised.renames)
-        write_file_names(
-            unit.tree, str(location.path.resolve()) if self.executable and location.path is not None else None
-        )
-        write_versions(unit.tree, Facts(unit.package, dict(self.origin.versions)), self.errors)
         write_package_files(
             unit.tree, Folders(unit.package, self.executable, self.folder, self.libraries.folder_class), self.errors
         )
+        written = str(location.path.resolve()) if self.executable and location.path is not None else None
+        write_file_names(unit.tree, written, key if self.executable else None)
+        write_versions(unit.tree, Facts(unit.package, dict(self.origin.versions)), self.errors)
         return unit
 
     def parsed(self, unit: Unit) -> None:
@@ -785,13 +783,13 @@ def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading)
     lonely = Raising(partial(is_given, modules=modules), alone, alone, alone)
     raised = raise_imports(tree, lonely if loader is None else loader.raising(package, None))
     raised.renames |= raise_classes(tree, reading.executable)
-    written = str(origin.path.resolve()) if origin is not None and reading.executable else None
-    write_file_names(tree, written)
-    versions = {} if origin is None else dict(origin.versions)
-    write_versions(tree, Facts(package, versions), reading.errors)
     folder = nowhere if loader is None else loader.folder
     folders = Folders(package, reading.executable, folder, reading.libraries.folder_class)
     write_package_files(tree, folders, reading.errors)
+    written = str(origin.path.resolve()) if origin is not None and reading.executable else None
+    write_file_names(tree, written, entry_name(tree, module, reading.is_app(tree)) if reading.executable else None)
+    versions = {} if origin is None else dict(origin.versions)
+    write_versions(tree, Facts(package, versions), reading.errors)
     if loader is None or not (loader.joins(tree) or raised.late):
         return by_itself(tree, source, reading, raised.renames)
     root = loader.seed(tree, source)

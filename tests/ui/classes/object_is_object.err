@@ -1,0 +1,8 @@
+error[unsupported-operator]: `is` compares with None, like `x is None`, or two members of one enum
+ --> object_is_object.py:7:12
+  |
+7 |     return a is b
+  |            ^^^^^^
+  = help: compare the values with `==`, or a field that tells two objects apart, like `a.id == b.id`
+
+1 error

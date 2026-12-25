@@ -3,9 +3,18 @@ import ast
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.syntax.astutil import placed
-from typethon.syntax.declarations import definition_names
+from typethon.syntax.declarations import (
+    classes_by_name,
+    decorated_by,
+    defines,
+    definition_names,
+    functions_by_name,
+)
+from typethon.syntax.expressions import named
 from typethon.syntax.names import plain_names
-from typethon.syntax.walk import Transformer
+from typethon.syntax.scopes import Shadowing
+from typethon.syntax.statements import assigned_names
+from typethon.syntax.walk import Transformer, walk
 
 Nested = dict[tuple[str, str], str]
 
@@ -45,6 +54,45 @@ class Hoisted(Transformer):
         return node
 
 
+class ReceiverReads(Shadowing):
+    def __init__(self, receiver: str, inner: set[str]) -> None:
+        super().__init__()
+        self.receiver = receiver
+        self.inner = inner
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+        self.generic_visit(node)
+        if node.attr not in self.inner or self.visible(node.value, (self.receiver,)) is None:
+            return node
+        return placed(ast.Name(node.attr, node.ctx), node)
+
+
+def fixed_names(tree: ast.Module, found: Nested) -> Nested:
+    given = {n.attr for n in walk(tree) if isinstance(n, ast.Attribute) and not isinstance(n.ctx, ast.Load)}
+    for cls in classes_by_name(tree.body).values():
+        for item in cls.body:
+            given |= {item.name} if defines(item) else set()
+            given |= set(assigned_names(item)) if isinstance(item, ast.Assign | ast.AnnAssign) else set()
+    return {pair: name for pair, name in found.items() if name not in given}
+
+
+def nested_in(cls: ast.ClassDef, classes: dict[str, ast.ClassDef], found: Nested) -> set[str]:
+    bases = [classes[b.id] for b in cls.bases if named(b, classes) and b.id != cls.name]
+    return {inner for outer, inner in found if outer == cls.name}.union(
+        *(nested_in(base, {n: c for n, c in classes.items() if n != cls.name}, found) for base in bases)
+    )
+
+
+def read_through_objects(tree: ast.Module, found: Nested) -> None:
+    fixed, classes = fixed_names(tree, found), classes_by_name(tree.body)
+    for cls in classes.values():
+        inner = nested_in(cls, classes, fixed)
+        for method in functions_by_name(cls.body).values() if inner else ():
+            if method.args.args and not decorated_by(method, "staticmethod"):
+                reads = ReceiverReads(method.args.args[0].arg, inner)
+                method.body = [reads.visit(s) for s in method.body]
+
+
 def hoist_nested_classes(tree: ast.Module, errors: Diagnostics) -> None:
     while True:
         found: Nested = {}
@@ -72,3 +120,4 @@ def hoist_nested_classes(tree: ast.Module, errors: Diagnostics) -> None:
         tree.body = body
         errors.shown |= {inner: f"{errors.show(outer)}.{inner}" for outer, inner in found}
         Hoisted(found).visit(tree)
+        read_through_objects(tree, found)

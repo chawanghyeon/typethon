@@ -192,6 +192,24 @@ def varying(parts: list[ast.expr]) -> bool:
     return len(parts) == 2 and is_ellipsis(parts[1])
 
 
+def class_as_type(cx: FnCtxt, node: ast.Subscript) -> Fix:
+    made = source_text(node.slice)
+    if isinstance(node.slice, ast.Name) and cx.exceptions.holds(made):
+        return help_only(f"test the value where it is raised, and write one `raise {made}(...)` for each class")
+    return help_only(f"write `Callable[[...], {made}]` with the types `{made}(...)` takes, and pass the class itself")
+
+
+def no_stored_type(cx: FnCtxt, node: ast.expr) -> CompileError | None:
+    if is_none(node):
+        message = "`None` alone is no type for a value that is stored"
+        advice = "name the type it may also have, as `str | None`, in each part of a tuple"
+        return error_at(node, Code.INVALID_TYPE_FORM, message, help_only(advice))
+    if isinstance(node, ast.Subscript) and named(node.value, ("type",)):
+        message = f"`{source_text(node)}` is a class kept as a value"
+        return error_at(node, Code.INVALID_TYPE_FORM, message, class_as_type(cx, node))
+    return None
+
+
 def not_a_type(node: ast.expr) -> CompileError:
     if isinstance(node, ast.Name) and node.id in NO_RETURN:
         return misplaced_no_return(node, node.id)
@@ -277,7 +295,7 @@ def resolve(cx: FnCtxt, node: ast.expr, allow_none: bool = False) -> Type:
         )
     if isinstance(node, ast.Name) and node.id in (UNKNOWN, *cx.errors.gone):
         raise CompileError()
-    raise not_a_type(node)
+    raise no_stored_type(cx, node) or not_a_type(node)
 
 
 def result_type(cx: FnCtxt, node: ast.expr) -> Type:

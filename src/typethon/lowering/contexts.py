@@ -4,10 +4,11 @@ from dataclasses import dataclass, field, replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
+from typethon.middle.program import UNKNOWN
 from typethon.middle.special import RETURNS_SELF
 from typethon.middle.types import CATCH_ALL
-from typethon.syntax.annotation_parts import named_base, unquoted
-from typethon.syntax.arguments import Mismatch, MismatchKind, Parameters, bind
+from typethon.syntax.annotation_parts import named_base, subscripts, unquoted
+from typethon.syntax.arguments import Mismatch, MismatchKind, Parameters, bind, fixed_parameters
 from typethon.syntax.astutil import is_coroutine, placed
 from typethon.syntax.calls import called_name
 from typethon.syntax.contracts import INOUT, contract_of
@@ -19,6 +20,7 @@ from typethon.syntax.new_nodes import assigning, called_method, loaded, store_na
 from typethon.syntax.scopes import ScopeMap, bound_names
 from typethon.syntax.statements import replaced_in, yielding
 from typethon.syntax.walk import Transformer, children, copied, own_nodes, walk
+from typethon.validate.annotation_names import is_callable
 from typethon.validate.class_shape import CANCELLED_EXIT, RAISED_EXIT, is_async_context_manager, is_context_manager
 from typethon.validate.function_rules import declare_global, declared_global
 from typethon.validate.generator_types import yields
@@ -288,9 +290,16 @@ def collect_function(module: Module, func: ast.FunctionDef, managers: Managers) 
     if is_async_context_manager(func):
         managers.inlined[func.name] = checked_async_manager(func)
         module.funcs.remove(func)
-    elif func.returns is not None and (made := named_base(func.returns)) in managers.classes[False]:
+    elif (made := result_class(func)) in managers.classes[False]:
         managers.makers[func.name] = made
     return None
+
+
+def result_class(func: ast.FunctionDef) -> str | None:
+    if func.returns is not None:
+        return named_base(func.returns)
+    made = {called_name(n.value) for n in own_nodes(func) if isinstance(n, ast.Return) and n.value is not None}
+    return made.pop() if len(made) == 1 else None
 
 
 def collect_methods(module: Module, managers: Managers) -> None:
@@ -317,6 +326,8 @@ def collect_managers(module: Module, managers: Managers, errors: Diagnostics) ->
             managers.refused.remove(func.name)
             if around is not None:
                 entered[func.name] = around
+    lost = {UNKNOWN, *errors.gone, *managers.refused}
+    managers.refused |= lost | {func.name for func in module.funcs if result_class(func) in lost}
     spread_swallowing(managers, entered)
 
 
@@ -403,12 +414,25 @@ def yields_nothing(target: ast.Name, name: str) -> CompileError:
 
 
 def kept_managers(func: ast.FunctionDef, managers: Managers) -> dict[str, str]:
-    known = {"open", *managers.classes[False]}
+    known = {"open", *managers.classes[False], *managers.refused}
     kept = {a.arg: {named_base(contract_of(a.annotation)[1])} for a in func.args.args if a.annotation is not None}
     for s in walk(func):
         for name in binder_names(s):
-            kept.setdefault(name, set()).add(class_made(managers, s.value) if isinstance(s, ast.Assign) else None)
+            kept.setdefault(name, set()).add(class_given(managers, s))
     return {name: made for name, found in kept.items() for made in found if len(found) == 1 and made in known}
+
+
+def class_given(managers: Managers, s: ast.AST) -> str | None:
+    if isinstance(s, ast.AnnAssign):
+        return named_base(s.annotation)
+    return class_made(managers, s.value) if isinstance(s, ast.Assign) else None
+
+
+def called_parameters(func: ast.FunctionDef, managers: Managers) -> dict[str, str]:
+    stored = {name for s in walk(func) for name in binder_names(s)}
+    given = {a.arg: contract_of(a.annotation)[1] for a in fixed_parameters(func.args) if a.annotation is not None}
+    made = {name: named_base(subscripts(ann)[-1]) for name, ann in given.items() if is_callable(ann)}
+    return {name: cls for name, cls in made.items() if cls in managers.classes[False] and name not in stored}
 
 
 def class_made(managers: Managers, e: ast.expr) -> str | None:
@@ -436,6 +460,7 @@ class WithRewriter(Transformer):
     ) -> None:
         self.managers = managers
         self.kept = kept
+        self.makers: dict[str, str] = {}
         self.scopes = scopes
         self.fresh = fresh
         self.expanding: list[str] = []
@@ -501,17 +526,21 @@ class WithRewriter(Transformer):
                     help_only("write `async with name:` and use `name` in the block"),
                 )
             return self.class_scope(node, call, target, body, True)
-        if isinstance(call, ast.Name) and call.id in self.kept and target is None:
-            opened = self.kept[call.id] == "open"
-            return (self.closing_scope if opened else self.class_scope)(node, call, None, body, False)
+        opened = isinstance(call, ast.Name) and self.kept.get(call.id) == "open"
+        if opened and target is None:
+            return self.closing_scope(node, call, None, body, False)
+        if isinstance(call, ast.Name) and self.class_name(call) in self.managers.classes[False]:
+            return self.class_scope(node, call, target, body, False)
         if not isinstance(call, ast.Call):
-            raise self.unknown_manager(call, None, asynchronous)
+            raise self.unknown_manager(call, self.class_name(call), asynchronous)
         return self.manage_call(node, call, target, body, asynchronous)
 
     def manage_call(
         self, node: ast.stmt, call: ast.Call, target: ast.Name | None, body: list[ast.stmt], asynchronous: bool
     ) -> list[ast.stmt]:
         name = called_name(call)
+        if name in self.makers and not asynchronous:
+            return self.class_scope(node, call, target, body, False)
         if name in self.managers.classes[asynchronous] or (not asynchronous and maker(self.managers, call) is not None):
             return self.class_scope(node, call, target, body, asynchronous)
         if name == "open" and not asynchronous:
@@ -582,7 +611,7 @@ class WithRewriter(Transformer):
         unknown = ClassManager(isinstance(call, ast.Name | ast.Attribute))
         manager = self.managers.classes[asynchronous].get(self.class_name(call), unknown)
         alias = manager.alias and target is not None
-        named = not asynchronous and isinstance(call, ast.Name) and stays_bound(body, call.id)
+        named = not asynchronous and not alias and isinstance(call, ast.Name) and stays_bound(body, call.id)
         held = target.id if alias and target is not None else call.id if named else self.hidden()
         if alias:
             stable(body, held)
@@ -603,7 +632,7 @@ class WithRewriter(Transformer):
 
     def class_name(self, call: ast.expr) -> str:
         if isinstance(call, ast.Call):
-            return class_made(self.managers, call) or ""
+            return self.makers.get(called_name(call) or "") or class_made(self.managers, call) or ""
         return self.kept.get(call.id, "") if isinstance(call, ast.Name) else ""
 
     def closed_source(self, call: ast.Call) -> ast.expr:
@@ -732,6 +761,7 @@ class WithRewriter(Transformer):
 
 def lower_with(func: ast.FunctionDef, managers: Managers, scopes: set[ast.Try], fresh: Callable[[], str]) -> None:
     rewriter, bound = WithRewriter(managers, scopes, fresh, kept_managers(func, managers)), {*bound_names(func)}
+    rewriter.makers = called_parameters(func, managers)
     rewriter.generic_visit(func)
     hidden = sorted(rewriter.shared & bound - declared_global(func))
     if hidden:

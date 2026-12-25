@@ -30,7 +30,8 @@ UNBUILT_FIX = help_only("write its return type after the parameters")
 
 
 def known_missing(cx: FnCtxt, name: str) -> None:
-    if name == UNKNOWN or name in cx.errors.gone:
+    unsigned = cx.errors.found and name not in cx.funcs and any(func.name == name for func in cx.module.funcs)
+    if name == UNKNOWN or name in cx.errors.gone or unsigned:
         raise CompileError()
 
 

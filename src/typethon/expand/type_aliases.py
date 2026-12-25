@@ -5,7 +5,7 @@ from collections.abc import Container
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.middle.library import Libraries
-from typethon.middle.types import PRIMS
+from typethon.middle.types import BUILTIN_CLASSES, PRIMS
 from typethon.syntax.annotation_parts import (
     QUOTED,
     annotation_members,
@@ -28,6 +28,7 @@ from typethon.validate.class_shape import TYPE_STATEMENT, constant, declared_ali
 from typethon.validate.exports import bound_by
 
 Aliases = dict[str, ast.expr]
+ABSTRACT_BASES = ("Mapping", "MutableMapping", "Sequence", "MutableSequence", "Iterable")
 JSON_PARTS = {
     "dict": 'dict[str, "{}"]',
     "list": 'list["{}"]',
@@ -100,17 +101,21 @@ def class_aliases(tree: ast.Module, given: set[str]) -> Aliases:
     functions = set[str]()
     found: Aliases = {}
     for stmt in tree.body:
-        assigned = constant(stmt) if isinstance(stmt, ast.Assign) else None
+        assigned = constant(stmt) if declared_alias(stmt) is None else None
         if defines(stmt) and stmt.name in once:
             (known if isinstance(stmt, ast.ClassDef) else functions).add(stmt.name)
         elif assigned is None or assigned[0] not in once:
             continue
-        elif named(assigned[1].value, functions):
+        elif named(assigned[1].value, functions) and isinstance(stmt, ast.Assign):
             functions.add(assigned[0])
             found[assigned[0]] = assigned[1].value
         elif names_classes(assigned[1].value, {*known, *found}):
             found[assigned[0]] = assigned[1].value
     return found
+
+
+def flat_parts(e: ast.Tuple) -> list[ast.expr]:
+    return [kept for part in e.elts for kept in (flat_parts(part) if isinstance(part, ast.Tuple) else [part])]
 
 
 class ClassWriter(Shadowing):
@@ -129,6 +134,13 @@ class ClassWriter(Shadowing):
         made: ast.expr = relocated(self.visit(copied(self.aliases[name])), node)
         write_as(made, node)
         return made
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        self.generic_visit(node)
+        tested = node.args[1] if named(node.func, ("isinstance",)) and len(node.args) == 2 else None
+        if isinstance(tested, ast.Tuple):
+            tested.elts = flat_parts(tested)
+        return node
 
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
         node.bases = [self.visit(base) for base in node.bases]
@@ -153,7 +165,8 @@ def write_classes(tree: ast.Module, aliases: Aliases) -> None:
     }
     kept: list[ast.stmt] = []
     for stmt in tree.body:
-        name = next(iter(dropped.intersection(bound_by(stmt))), None) if isinstance(stmt, ast.Assign) else None
+        named_here = set(bound_by(stmt)) & (set(aliases) if isinstance(stmt, ast.AnnAssign) else dropped)
+        name = None if defines(stmt) else next(iter(named_here), None)
         if name is None:
             kept.append(stmt)
         elif name in writer.apart and (func := plain.get(source_text(aliases[name]))) is not None:
@@ -267,4 +280,5 @@ def expand_type_aliases(tree: ast.Module, errors: Diagnostics, libraries: Librar
     for node in tree.body if aliases else []:
         with errors.within():
             write_aliases(node, AliasWriter(aliases))
-    write_classes(tree, class_aliases(tree, {*PRIMS, *libraries.exceptions, *libraries.classes}))
+    tested = {*BUILTIN_CLASSES, *ABSTRACT_BASES, *libraries.exceptions, *libraries.classes}
+    write_classes(tree, class_aliases(tree, tested))

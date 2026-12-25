@@ -26,16 +26,25 @@ FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Module)
 NOT_JSON = (ast.Set, ast.SetComp, ast.Lambda, ast.GeneratorExp, ast.Await)
 
 
+def record_values(e: ast.expr) -> list[ast.expr] | None:
+    if isinstance(e, ast.Dict):
+        return e.values if all(k is None or string_literal(k) is not None for k in e.keys) else None
+    if isinstance(e, ast.Call) and called_name(e) == "dict" and e.keywords and not e.args:
+        return [k.value for k in e.keywords]
+    return None
+
+
 def is_record(e: ast.expr) -> bool:
-    return isinstance(e, ast.Dict) and all(k is None or string_literal(k) is not None for k in e.keys)
+    return record_values(e) is not None
 
 
 def shape(e: ast.expr) -> str | None:
     if isinstance(e, ast.List):
         return f"list[{RECORD}]" if e.elts and all(map(is_record, e.elts)) else None
-    if not isinstance(e, ast.Dict) or not is_record(e):
+    values = record_values(e)
+    if values is None:
         return None
-    return f"dict[str, {RECORD}]" if len(e.values) > 1 and all(map(is_record, e.values)) else RECORD
+    return f"dict[str, {RECORD}]" if len(values) > 1 and all(map(is_record, values)) else RECORD
 
 
 def holds_json(cx: FnCtxt, value: ast.expr) -> bool:
@@ -48,7 +57,7 @@ def record_type(cx: FnCtxt, e: ast.expr) -> Type | None:
     if written is None or not holds_json(cx, e):
         return None
     record = DictT(STR, JSONV)
-    return record if written == RECORD else DictT(STR, record) if isinstance(e, ast.Dict) else ListT(record)
+    return record if written == RECORD else ListT(record) if isinstance(e, ast.List) else DictT(STR, record)
 
 
 def is_json(cx: FnCtxt, e: ast.AST) -> bool:

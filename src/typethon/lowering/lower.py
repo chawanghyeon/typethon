@@ -15,6 +15,7 @@ from typethon.lowering.declared import declare_before_assignment
 from typethon.lowering.except_groups import lower_groups
 from typethon.lowering.file_lowering import lower_files
 from typethon.lowering.generator_loops import GeneratorLoops
+from typethon.lowering.generator_values import GeneratorValues
 from typethon.lowering.inherit import declared_fields, duplicate, inherit_classes
 from typethon.lowering.iter_calls import IterRewriter
 from typethon.lowering.iterables import IterableRewriter, StopValues, YieldedLoops, YieldFromRewriter
@@ -64,6 +65,9 @@ class ChainRewriter(Transformer):
         return [placed(s, node) for s in [value, *stores]]
 
 
+NEW_VALUES = (ast.Call, ast.BinOp, ast.JoinedStr, ast.Compare)
+
+
 def is_open(e: ast.expr) -> bool:
     return empty_table(e) or is_none(e)
 
@@ -71,11 +75,23 @@ def is_open(e: ast.expr) -> bool:
 def apart(node: ast.Assign) -> ast.stmt | list[ast.stmt]:
     pairs = paired(node.targets[0], node.value) or []
     names = {t.id for t, _ in pairs if isinstance(t, ast.Name)}
-    plain = len(names) == len(pairs) and not loaded_names(node.value) & names
-    calls = any(isinstance(n, ast.Call) for _, v in pairs if not is_open(v) for n in walk(v))
-    if not plain or calls or not any(is_open(v) for _, v in pairs):
+    if len(names) != len(pairs) or not any(is_open(v) for _, v in pairs):
         return node
-    return [placed(ast.Assign([target], value), node) for target, value in pairs]
+    given = [(t, v) for t, v in pairs if not is_open(v)]
+    if any(loaded_names(v) & names and not isinstance(v, NEW_VALUES) for _, v in given):
+        return node
+    alone = not loaded_names(node.value) & names and not any(isinstance(n, ast.Call) for _, v in given for n in walk(v))
+    first = [] if alone or not given else [together(given, node)]
+    left = pairs if alone else [(t, v) for t, v in pairs if is_open(v)]
+    return [*first, *(placed(ast.Assign([target], value), node) for target, value in left)]
+
+
+def together(pairs: list[tuple[ast.expr, ast.expr]], node: ast.Assign) -> ast.stmt:
+    targets, values = [t for t, _ in pairs], [v for _, v in pairs]
+    if len(pairs) == 1:
+        return placed(ast.Assign(targets, values[0]), node)
+    target = placed(ast.Tuple(targets, ast.Store()), node.targets[0])
+    return placed(ast.Assign([target], placed(ast.Tuple(values, ast.Load()), node.value)), node)
 
 
 def lower_methods(module: Module, errors: Diagnostics) -> None:
@@ -130,6 +146,7 @@ def lower_function(func: ast.FunctionDef, name: str, scope: Scope, lowered: Lowe
     YieldedLoops(fresh, lowered.taken).visit(func)
     GeneratorLoops(fresh, lowered.taken).visit(func)
     declare_before_assignment(func)
+    GeneratorValues(fresh, lowered, scope).visit(func)
     if "iter" not in scope.defined | local_names(func):
         IterRewriter(fresh, lowered.taken, scope.yielding, scope.reads).visit(func)
     JoinedLoops(fresh, lowered.taken, scope.reads).rewrite(func)

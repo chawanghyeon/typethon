@@ -13,7 +13,7 @@ from typethon.cli import main
 from typethon.diagnostics.errors import CompileError, render_json, render_text
 
 PROJECTS = sorted((Path(__file__).parents[1] / "run" / "projects").glob("*/main.py"))
-EXTENSIONS = [p for p in PROJECTS if not p.parent.name.startswith(("shared_", "all_", "file_"))]
+EXTENSIONS = [p for p in PROJECTS if not p.parent.name.startswith(("shared_", "all_", "file_", "module_"))]
 REJECTED = sorted((Path(__file__).parents[1] / "ui" / "projects").glob("*/main.py"))
 GUARD = '\n\nif __name__ == "__main__":\n    main()\n'
 

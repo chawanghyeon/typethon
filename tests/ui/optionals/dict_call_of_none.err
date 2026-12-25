@@ -1,0 +1,8 @@
+error[optional-value]: `None` needs a `T | None` type here
+ --> dict_call_of_none.py:2:24
+  |
+2 |     result = dict(name=None, version=None)
+  |                        ^^^^
+  = help: annotate `result: dict[str, Any]`, whose values may be of any JSON type (unsafe fix)
+
+1 error

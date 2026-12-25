@@ -1,0 +1,7 @@
+error[invalid-except]: `except` takes an exception class or a tuple of them, as in `except (KeyError, IndexError):`
+ --> except_nested_tuple.py:7:13
+  |
+7 |     except (BAD_INPUT, IndexError):
+  |             ^^^^^^^^^
+
+1 error

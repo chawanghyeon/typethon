@@ -1,0 +1,15 @@
+error[invalid-argument-type]: this reads `out` while its items are added to `out` one by one
+ --> extend_reads_itself.py:6:15
+  |
+6 |     out.extend(n for n in second if n not in out)
+  |               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write a `for` loop that adds each item, or a list `[...]` to work all of them out first
+
+error[invalid-argument-type]: this reads `seen` while its items are added to `seen` one by one
+  --> extend_reads_itself.py:12:16
+   |
+12 |     seen.update(word for word in words if word not in seen)
+   |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write a `for` loop that adds each item, or a list `[...]` to work all of them out first
+
+2 errors

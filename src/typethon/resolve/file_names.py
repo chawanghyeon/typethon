@@ -8,8 +8,10 @@ from typethon.syntax.names import attributes_in, names_within
 from typethon.syntax.scopes import binding
 from typethon.syntax.statements import is_docstring
 from typethon.syntax.walk import Transformer, walk
+from typethon.validate.entry_guard import is_main_guard, tests_name
 
-DOC, FILE = "__doc__", "__file__"
+DOC, FILE, NAME = "__doc__", "__file__", "__name__"
+SCRIPT = "__main__"
 
 
 def text_of(body: list[ast.stmt]) -> str | None:
@@ -40,13 +42,26 @@ class FileNames(Transformer):
         node.body = [self.visit(s) if isinstance(s, ast.FunctionDef | ast.AsyncFunctionDef) else s for s in node.body]
         return node
 
+    def visit_If(self, node: ast.If) -> ast.stmt:
+        node.test = node.test if tests_name(node) else self.visit(node.test)
+        node.body = [self.visit(s) for s in node.body]
+        node.orelse = [self.visit(s) for s in node.orelse]
+        return node
+
     def visit_Name(self, node: ast.Name) -> ast.expr:
         return placed(ast.Constant(self.values[node.id]), node) if node.id in self.values else node
 
 
-def write_file_names(tree: ast.Module, path: str | None) -> None:
+def entry_name(tree: ast.Module, module: str, served: bool) -> str | None:
+    if served:
+        return "main" if module == SCRIPT else module
+    return SCRIPT if any(map(is_main_guard, tree.body)) else None
+
+
+def write_file_names(tree: ast.Module, path: str | None, module: str | None) -> None:
     read = {name.id for name in names_within(tree)}
-    values: dict[str, str | None] = {} if path is None or FILE not in read else {FILE: path}
+    given = {FILE: path, NAME: module}
+    values: dict[str, str | None] = {name: text for name, text in given.items() if text is not None and name in read}
     if DOC in read:
         values[DOC] = text_of(tree.body)
     if values:

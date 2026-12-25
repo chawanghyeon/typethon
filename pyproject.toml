@@ -693,6 +693,7 @@ containers = ["typethon.lowering"]
 layers = [
     "keywords",
     "lower",
+    "generator_values",
     "constructors",
     "lowered",
     "iterator_classes",

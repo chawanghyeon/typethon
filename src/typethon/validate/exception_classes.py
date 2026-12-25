@@ -1,4 +1,5 @@
 import ast
+import builtins
 from collections.abc import Container, Iterable
 from dataclasses import dataclass, field
 
@@ -6,7 +7,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
 from typethon.middle.special import ANY_ARGUMENTS, ARGS_FORM, ARGS_HIDDEN, ARGS_TEXT
 from typethon.syntax.astutil import placed
-from typethon.syntax.declarations import decorated_by
+from typethon.syntax.declarations import decorated_by, functions_by_name
 from typethon.syntax.expressions import impure, named, string_literal
 from typethon.syntax.new_nodes import loaded
 from typethon.syntax.statements import is_docstring
@@ -235,10 +236,42 @@ def bare_initializer(node: ast.ClassDef, hidden: tuple[str, ...]) -> ast.Functio
     return made
 
 
+class KeptText(Transformer):
+    def __init__(self, receiver: str) -> None:
+        self.receiver = receiver
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:
+        self.generic_visit(node)
+        method = node.func
+        if not isinstance(method, ast.Attribute) or method.attr != "__str__" or node.args or node.keywords:
+            return node
+        above = method.value
+        if not isinstance(above, ast.Call) or not named(above.func, ("super",)) or above.args:
+            return node
+        return placed(ast.Attribute(loaded(self.receiver, node), ARGS_TEXT, ast.Load()), node)
+
+
+def shows_arguments(node: ast.ClassDef, found: dict[str, ast.ClassDef]) -> bool:
+    base = node.bases[0]
+    assert isinstance(base, ast.Name)
+    if base.id in found:
+        return "__str__" not in functions_by_name(found[base.id].body) and shows_arguments(found[base.id], found)
+    known = getattr(builtins, base.id, None)
+    return isinstance(known, type) and known.__str__ is BaseException.__str__
+
+
+def write_kept_texts(found: dict[str, ast.ClassDef]) -> None:
+    for node in found.values():
+        for name, method in functions_by_name(node.body).items() if shows_arguments(node, found) else ():
+            if name != "__init__" and method.args.args and not decorated_by(method, "staticmethod"):
+                KeptText(method.args.args[0].arg).visit(method)
+
+
 def lower_exception_classes(tree: ast.Module, known: Iterable[str], executable: bool, errors: Diagnostics) -> Thrown:
     kept = (ARGS_TEXT,) if executable and not reads_args(tree) else ARGS_HIDDEN
     spelled, thrown = annotated_names(tree), Thrown(hidden=kept)
     found = exception_bases(tree, known)
+    write_kept_texts(found)
     write_exception_dataclasses(found)
     for name, node in found.items():
         base = node.bases[0]

@@ -129,6 +129,7 @@ def infer_GeneratorExp(cx: FnCtxt, e: ast.GeneratorExp, expected: Type | None, u
             e,
             Code.INVALID_CALL,
             "a generator expression can only be passed to sum, min, max, any, all, sorted, set, next or join",
+            help_only(f"make the items first, `[{source_text(e)[1:-1]}]`"),
         )
     return comprehension(cx, e, expected.elem if isinstance(expected, ListT | SetT) else None, mode)
 

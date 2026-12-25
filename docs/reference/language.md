@@ -422,7 +422,8 @@ if __name__ == "__main__":
   `missing-annotation`, and the fix writes the type the functions assign.
 - In an extension module the same holds, and a call from Python that would meet a change of it halfway raises
   `RuntimeError`.
-- `__doc__` is the docstring of its file, `f.__doc__` that of a function or class of the same file, and in a program `__file__` is the path of the source file it was compiled from.
+- `__doc__` is the docstring of its file, `f.__doc__` that of a function or class of the same file, and in a program `__file__` is the path of the source file it was compiled from
+  and `__name__` the name CPython gives that file.
 - `getattr(x, "name")` and `setattr(x, "name", value)` with the name written out are `x.name` and `x.name = value`.
 - A name built from literals, `float("inf")`, operators, tuples and earlier constants is a constant, and so is a default. Each name is bound once at the top
   level; `A, B = 1, 2`, `A, B, C = range(3)` and `A = B = 0` bind each name they hold.
@@ -436,6 +437,8 @@ if __name__ == "__main__":
   it is a dataclass, whose printed name would change, and where its body makes a list, dict or object.
 - `__repr__ = __str__` in a class body gives a method a second name, and a default may name a constant of the class body above it.
 - `error = ParseError` gives a class or an exception a second name, which `raise error(...)` and `except error:` use.
+  `NUMBERS = (int, float)` names several, for `isinstance(x, NUMBERS)` and `except`; a tuple inside a tuple is for `isinstance` only.
+- A class in a class body is read as `Outer.Inner`, and in the methods of `Outer` and its subclasses as `self.Inner`.
 - A generator that an extension module exports gives Python an iterator with `close()`. Until it ends, the objects it was given
   and the module values it reads stay borrowed, so a call that would change one raises `RuntimeError`.
 - `__all__` of a program that runs lists any name of the file, imported names and modules too. In an extension module
@@ -477,6 +480,8 @@ if __name__ == "__main__":
   closes a generator.
 - `next(x for x in xs if x > 2)` gives the first item, `next((...), None)` or another default where there is none, and
   `next(iter(xs))` the first of a value.
+- `found = (f(x) for x in xs)` keeps a generator expression in a variable, which one loop or `next` reads. A function that
+  takes an `Iterable[T]` is given `[f(x) for x in xs]`. A generator given to `xs.extend` or `counts.update` does not read `xs` or `counts` itself.
 - `it = iter(xs)` keeps an iterator in a variable, for `next(it)`, `next(it, d)` and `for x in it`. It borrows `xs`, so `xs`
   does not change while `it` is still used. Items that are objects are not handed out. `for x in iter(f, last)` calls `f()`
   until it gives `last`.
@@ -500,8 +505,8 @@ if __name__ == "__main__":
   is written, as they read a generator expression, which a `for` loop reads too.
 - `with` takes a call: of a class with `__enter__` and `__exit__`, of a function that returns one, of a
   `@contextmanager` function or of `open`. It also takes a variable or a parameter that holds an object with those two
-  methods, an open file or a `sqlite3` connection. `async with` takes a variable or a field, such as a lock, as well as a
-  call, with or without `as`.
+  methods, an open file or a `sqlite3` connection, and a call of a parameter `Callable[..., C]` whose `C` has them.
+  `async with` takes a variable or a field, such as a lock, as well as a call, with or without `as`.
 - `__exit__` has the three parameters `exc_type: object, exc: object, tb: object`, or `*args: object` for all of them.
 - `__exit__` cannot swallow the exception. A `@contextmanager` function can, with `except` around its `yield`.
 - An open file, `sys.stdout`, `io.StringIO` and `io.BytesIO` are objects like any other: `TextIO` or `BinaryIO` of
@@ -664,6 +669,9 @@ A value of `T | None` is tested before it is used as a `T` (`optional-value`).
 - `x is True` and `x is False` test a `bool`, a `bool | None`, a union with `bool` or an `Any`. `type(x) is int` and
   `type(x) in (int, str)` tell the member of a union. `n in range(a, b)` tests an `int`, and `any(xs)` and `all(xs)` take
   whatever a condition takes.
+- `x is y` compares with `None` or two members of one enum. Objects are compared by `==` or a field.
+- `None` alone and `type[C]` are no types of a value: write `str | None` in each part of a tuple, and `Callable[[str], C]`
+  for a class that is passed to be called.
 - A parameter or a field whose default is `None` has the type `T | None`, which the fix writes for `x: T = None`.
 - A function that always raises or exits is annotated `-> NoReturn`, and a call of it narrows as `raise` does.
 - In a `match`, every value reaches a case. A missing enum member, subclass, union member or `None` is

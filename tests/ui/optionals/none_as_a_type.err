@@ -1,0 +1,8 @@
+error[invalid-type-form]: `None` alone is no type for a value that is stored
+ --> none_as_a_type.py:1:49
+  |
+1 | def split(text: str) -> tuple[str, str] | tuple[None, None]:
+  |                                                 ^^^^
+  = help: name the type it may also have, as `str | None`, in each part of a tuple
+
+1 error

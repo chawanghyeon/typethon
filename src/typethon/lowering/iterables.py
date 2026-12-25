@@ -10,7 +10,7 @@ from typethon.middle.program import Taken, Taking, taken_from
 from typethon.syntax.astutil import placed, source_text, write_as
 from typethon.syntax.calls import called_name, calls_builtin, is_method, starred
 from typethon.syntax.comprehensions import each_of, items_written
-from typethon.syntax.expressions import named
+from typethon.syntax.expressions import named, same_expression
 from typethon.syntax.new_nodes import (
     as_list,
     assigning,
@@ -118,6 +118,16 @@ def entries_of(source: ast.expr, fresh: Callable[[], str], taken: dict[str, Take
         return ast.DictComp(key, value, [*source.generators, generator])
     generator, (key, value) = bound_names(source, 2, fresh, taken, by)
     return ast.DictComp(key, value, JoinedLoops(fresh, taken).generators(generator))
+
+
+def require_unread(receiver: ast.expr, given: ast.expr) -> None:
+    if isinstance(given, ast.GeneratorExp) and any(same_expression(n, receiver) for n in walk(given)):
+        raise error_at(
+            given,
+            Code.INVALID_ARGUMENT_TYPE,
+            f"this reads `{source_text(receiver)}` while its items are added to `{source_text(receiver)}` one by one",
+            help_only("write a `for` loop that adds each item, or a list `[...]` to work all of them out first"),
+        )
 
 
 def text_of(value: ast.expr, node: ast.AST) -> ast.expr:
@@ -280,6 +290,8 @@ class IterableRewriter(ItemRewriter):
         arg = node.args[0]
         if self.iterated(arg):
             return placed(items_of(arg, self.fresh, self.taken, taken_from(node, arg, Taking.HANDS_OUT)), arg)
+        assert isinstance(node.func, ast.Attribute)
+        require_unread(node.func.value, arg)
         return items_written(arg)
 
     def listed_items(self, node: ast.Call) -> ast.ListComp:
