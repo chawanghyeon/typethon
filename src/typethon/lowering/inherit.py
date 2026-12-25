@@ -297,9 +297,9 @@ def require_mixable(cls: ast.ClassDef, base: ast.ClassDef, order: list[ast.Class
                 Code.INVALID_CLASS_DEFINITION,
                 f"`{parent.name}` has an `__init__`, which `{cls.name}` would have to run besides the one of "
                 f"`{base.name}`",
-                help_only(f"give `{parent.name}` its fields with `@dataclass`, or make it the first base"),
+                help_only(f"keep a `{parent.name}` in a field of `{cls.name}`, or make each of them a `@dataclass`"),
             )
-        if not cls.decorator_list and any(is_field(i) for i in parent.body):
+        if not pristine.classes[cls.name].decorator_list and any(is_field(i) for i in parent.body):
             raise error_at(
                 cls.bases[1],
                 Code.INVALID_CLASS_DEFINITION,
@@ -352,6 +352,18 @@ class Flattening:
             self.copies[copied] = inherited_note(self.cls, owner)
 
 
+def builds_fields(name: str, classes: dict[str, ast.ClassDef]) -> bool:
+    held = [classes[name], *linear_order(classes[name], classes)]
+    return any(k.decorator_list or initializer(k) is not None for k in held)
+
+
+def builder_first(cls: ast.ClassDef, classes: dict[str, ast.ClassDef]) -> None:
+    named = class_bases(cls)
+    at = next((i for i, name in enumerate(named) if builds_fields(name, classes)), 0)
+    if not cls.decorator_list:
+        cls.bases = [cls.bases[at], *cls.bases[:at], *cls.bases[at + 1 :]]
+
+
 def inherit_several(
     cls: ast.ClassDef, base: ast.ClassDef, pristine: Pristine, unpacked: set[ast.Assign], copies: Copies
 ) -> None:
@@ -381,6 +393,8 @@ def inherit_classes(module: Module, unpacked: set[ast.Assign], copies: Copies, e
     several = any(len(cls.bases) > 1 for cls in module.classes)
     pristine = Pristine(module, {cls.name: copied(cls) for cls in module.classes} if several else {})
     for cls in module.classes:
+        if len(cls.bases) > 1:
+            builder_first(cls, pristine.classes)
         if cls.bases:
             base = classes[base_name(cls)]
             with errors.within():

@@ -37,6 +37,7 @@ from typethon.syntax.comprehensions import each_of, stored_pair
 from typethon.syntax.expressions import (
     access_path,
     all_leaves,
+    dotted_name,
     is_place,
     leaves,
     named,
@@ -210,9 +211,11 @@ def copy_from_dying(cx: FnCtxt, e: Comprehension) -> None:
     if given is None or given[1].attr not in ("items", "values") or not isinstance(given[1].value, ast.Call):
         return
     names = {*plain_names(walk(e.generators[0].target))}
+    copied_whole = dotted_name(given[1].value.func) == "copy.deepcopy"
     given[1].value = held_by_library(cx, given[1].value)
     held = base_type(cx, given[1].value)
-    if not isinstance(held, DictT) or not shared_items(held) or is_variable_place(cx, given[1].value):
+    shared = isinstance(held, DictT) and bool(shared_items(held))
+    if not (shared or (copied_whole and held == JSONV)) or is_variable_place(cx, given[1].value):
         return
     if isinstance(e, ast.DictComp):
         e.value = with_copies(e.value, names)

@@ -1,6 +1,11 @@
+from abc import ABC
+from abc import abstractmethod
 from typethon import inout
 from typing import Self
-class Getter:
+class Getter(ABC):
+    @abstractmethod
+    def request(self, url: str) -> str: ...
+
     def url(self, key: str) -> str:
         return self.path + "/" + key
 

@@ -3,6 +3,6 @@ error[invalid-class-definition]: `Counted` has an `__init__`, which `Both` would
    |
 17 | class Both(Base, Counted):
    |                  ^^^^^^^
-   = help: give `Counted` its fields with `@dataclass`, or make it the first base
+   = help: keep a `Counted` in a field of `Both`, or make each of them a `@dataclass`
 
 1 error

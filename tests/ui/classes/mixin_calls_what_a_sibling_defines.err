@@ -1,0 +1,22 @@
+error[unresolved-attribute]: unknown method `request`
+ --> mixin_calls_what_a_sibling_defines.py:3:16
+  |
+3 |         return self.request("GET", self.path + name)
+  |                ^^^^^^^^^^^^
+  = help: declare it in `Reads` as an `@abstractmethod`, as the classes that extend `Reads` define it (safe fix)
+
+error[unresolved-attribute]: unknown method `send`
+ --> mixin_calls_what_a_sibling_defines.py:8:16
+  |
+8 |         return self.send(name)
+  |                ^^^^^^^^^
+  = help: `Other`, which extends `Writes`, defines `send`; declare it in `Writes` too, as an `@abstractmethod` of a class that extends `ABC`
+
+error[unresolved-attribute]: unknown method `size`
+  --> mixin_calls_what_a_sibling_defines.py:13:16
+   |
+13 |         return self.size() + 1
+   |                ^^^^^^^^^
+   = help: list `Base`, which defines `size`, before `Counts` in the bases of `Counted`, and declare `size` in `Counts` as an `@abstractmethod`
+
+3 errors

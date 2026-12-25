@@ -87,6 +87,7 @@ from typethon.typeck.lineage import method_named, no_truth_method
 from typethon.typeck.method_calls import operator_call
 from typethon.typeck.method_values import function_from
 from typethon.typeck.mixed_displays import as_any
+from typethon.typeck.mixins import stub_fix
 from typethon.typeck.narrowing import kill_paths, narrow, path_key
 from typethon.typeck.never_returns import require_ending
 from typethon.typeck.open_types import asked_early, fill_expected, needs_optional
@@ -317,7 +318,7 @@ def infer(cx: FnCtxt, e: ast.expr, expected: Type | None, use: Mode) -> Type:
 
 def infer_Constant(cx: FnCtxt, e: ast.Constant, expected: Type | None, use: Mode) -> Type:
     if e.value is not None:
-        return type_of_constant(e)
+        return type_of_constant(cx, e)
     if isinstance(expected, OptT):
         return expected
     if expected in (JSONV, NONE):
@@ -501,7 +502,7 @@ def infer_Lambda(cx: FnCtxt, e: ast.Lambda, expected: Type | None, use: Mode) ->
     )
 
 
-def type_of_constant(e: ast.Constant) -> Type:
+def type_of_constant(cx: FnCtxt, e: ast.Constant) -> Type:
     v = e.value
     if isinstance(v, bool):
         return BOOL
@@ -515,7 +516,7 @@ def type_of_constant(e: ast.Constant) -> Type:
         return STR
     if isinstance(v, bytes):
         return BYTES
-    raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"unsupported literal `{source_text(e)}`")
+    raise error_at(e, Code.UNSUPPORTED_SYNTAX, f"unsupported literal `{source_text(e)}`", stub_fix(cx, e))
 
 
 EXPRESSIONS: dict[type[ast.expr], Callable[..., Type]] = {

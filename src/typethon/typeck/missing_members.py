@@ -1,12 +1,21 @@
 import ast
 
 from typethon.diagnostics.errors import Fix, help_only
+from typethon.middle.types import ClassT, DynT, Type
 from typethon.typeck.lineage import extending, made_by_library
+from typethon.typeck.mixins import below, declared_abstract, hidden_by
 from typethon.typeck.state import FnCtxt
 
 
 def set_below(cx: FnCtxt, owner: str, name: str) -> Fix | None:
-    for cls in extending(cx, owner):
+    hidden = hidden_by(cx, owner, name)
+    if hidden is not None:
+        cls, own = hidden
+        return help_only(
+            f"list `{own}`, which defines `{name}`, before `{owner}` in the bases of `{cls}`, "
+            f"and declare `{name}` in `{owner}` as an `@abstractmethod`"
+        )
+    for cls in dict.fromkeys([*extending(cx, owner), *below(cx, owner)]):
         who = f"`{cls}`, which extends `{owner}`,"
         if f"{cls}.{name}" in cx.funcs:
             how = f"declare it in `{owner}` too, as an `@abstractmethod` of a class that extends `ABC`"
@@ -16,10 +25,23 @@ def set_below(cx: FnCtxt, owner: str, name: str) -> Fix | None:
     return None
 
 
+def missing_method(cx: FnCtxt, t: Type, name: str) -> Fix | None:
+    if not isinstance(t, ClassT | DynT):
+        return None
+    return declared_abstract(cx, t.name, name, False) or set_below(cx, t.name, name)
+
+
+def field_lost(cx: FnCtxt, t: Type, name: str) -> bool:
+    if not cx.errors.found or not isinstance(t, ClassT | DynT) or t.name not in cx.classes:
+        return False
+    return name in cx.constructed.get(t.name, ()) and name not in cx.classes[t.name].fields
+
+
 def missing_field(cx: FnCtxt, e: ast.Attribute, owner: str) -> Fix | None:
     if isinstance(e.ctx, ast.Load) and f"{owner}.{e.attr}" in cx.funcs:
         return help_only(f"`{e.attr}` is a method; call it, or annotate where it goes, as `f: Callable[[], int]`")
-    found = set_below(cx, owner, e.attr)
+    made = declared_abstract(cx, owner, e.attr, True) if isinstance(e.ctx, ast.Load) else None
+    found = made or set_below(cx, owner, e.attr)
     if found is not None or isinstance(e.ctx, ast.Load):
         return found
     if cx.classes[owner].dataclass or made_by_library(cx, owner):

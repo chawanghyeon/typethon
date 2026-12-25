@@ -122,13 +122,17 @@ def fields_renamed(text: str, name: str, new: str) -> str:
     return out
 
 
-def text_renamed(source: str, node: ast.JoinedStr, name: str, new: str) -> str | None:
-    text = fields_renamed(ast.get_source_segment(source, node) or "", name, new)
+def reads_as(text: str, wanted: ast.expr) -> bool:
     try:
         made = ast.parse(f"({text})", mode="eval").body
     except SyntaxError:
-        return None
-    return text if ast.dump(made) == ast.dump(renamed(node, name, new)) else None
+        return False
+    return ast.dump(made) == ast.dump(wanted)
+
+
+def text_renamed(source: str, node: ast.JoinedStr, name: str, new: str) -> str | None:
+    text = fields_renamed(ast.get_source_segment(source, node) or "", name, new)
+    return text if reads_as(text, renamed(node, name, new)) else None
 
 
 def outside_texts(node: ast.AST) -> Iterator[ast.AST]:

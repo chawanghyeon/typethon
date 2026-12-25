@@ -12,7 +12,6 @@ from typethon.middle.types import (
     AsyncIterT,
     ClassT,
     DictT,
-    DynT,
     EnumT,
     IterT,
     ListT,
@@ -54,7 +53,7 @@ from typethon.typeck.methods import (
     list_method,
     set_method,
 )
-from typethon.typeck.missing_members import set_below
+from typethon.typeck.missing_members import field_lost, missing_method
 from typethon.typeck.native_calls import library_method, library_static, module_call, module_path
 from typethon.typeck.none_asserts import held_help
 from typethon.typeck.number_methods import float_method, float_static, int_method, int_static
@@ -280,10 +279,9 @@ def builtin_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Typ
     if not owners:
         if isinstance(recv, OptT):
             require_value(cx, recv, f.value, f.value)
-        if name in cx.errors.members:
+        if name in cx.errors.members or field_lost(cx, recv, name):
             raise CompileError()
-        advice = set_below(cx, recv.name, name) if isinstance(recv, ClassT | DynT) else None
-        raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"unknown method `{name}`", advice)
+        raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"unknown method `{name}`", missing_method(cx, recv, name))
     raise error_at(
         f,
         Code.UNRESOLVED_ATTRIBUTE,

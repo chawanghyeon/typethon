@@ -52,7 +52,7 @@ imports, classes and signatures before the others: an item that fails hides the 
 |---|---|
 | `invalid-arguments` | match the signature the message names; many library options are literals or keywords |
 | `invalid-call` | read `zip`, `range`, `keys()` or a generator expression where it is written, or wrap it in `list(...)` |
-| `unresolved-attribute` | check the spelling and the type; a class has only the fields its `__init__` or body declares, not those a subclass sets |
+| `unresolved-attribute` | check the spelling and the type; a class has only the fields its `__init__` or body declares, not those a subclass sets; a mixin declares the method its subclasses define as an `@abstractmethod`, which `--fix` writes |
 | `unresolved-reference` | define or import the name; a comprehension variable and a caught exception end with their block |
 | `unresolved-import` | use what the message names in its place, or see [stdlib.md](stdlib.md) |
 | `missing-import` | run `--fix` |

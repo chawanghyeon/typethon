@@ -1463,6 +1463,7 @@ layers = [
     "mixed_displays",
     "late_fields",
     "missing_members",
+    "mixins",
     "narrowing",
     "never_returns",
     "tables",

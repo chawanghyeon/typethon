@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Container
 from dataclasses import dataclass, field
 
 from typethon.diagnostics.codes import Code
@@ -8,7 +9,7 @@ from typethon.resolve.consteval import fold
 from typethon.resolve.resolve import defined_before, inline_defaults, inline_value, resolve_constants
 from typethon.syntax.astutil import placed
 from typethon.syntax.contracts import lend_unwritten
-from typethon.syntax.declarations import field_name
+from typethon.syntax.declarations import decorated_by, field_name
 from typethon.syntax.expressions import is_none, named
 from typethon.syntax.names import read_names
 from typethon.syntax.new_nodes import loaded, whole, with_return
@@ -16,7 +17,6 @@ from typethon.syntax.walk import Transformer, copied, walk
 from typethon.validate.class_shape import (
     Constant,
     attributes_of,
-    base_name,
     class_bases,
     initializer,
     is_field,
@@ -75,8 +75,14 @@ def written_type(inherited: ast.expr | None) -> ast.expr | None:
     return None if inherited is None or is_none(inherited) else inherited
 
 
-def own_uses(cls: ast.ClassDef) -> dict[str, str]:
-    uses = {m.name: f"a method of `{cls.name}`" for m in methods_of([cls])}
+def promised_types(cls: ast.ClassDef, module: Module) -> dict[str, ast.expr | None]:
+    abstract, generic = module.markers.abstract.get(cls.name, ()), cls.name in module.generic_classes
+    promised = [m for m in methods_of([cls]) if m.name in abstract and decorated_by(m, "property")]
+    return {m.name: None if generic else m.returns for m in promised}
+
+
+def own_uses(cls: ast.ClassDef, promised: Container[str]) -> dict[str, str]:
+    uses = {m.name: f"a method of `{cls.name}`" for m in methods_of([cls]) if m.name not in promised}
     if cls.decorator_list or initializer(cls) is not None:
         uses |= {name: f"a field of `{cls.name}`" for name in built_fields(cls)}
     return uses
@@ -90,13 +96,15 @@ def conflict(item: ast.stmt, owner: str, name: str, other: str) -> CompileError:
 class Attributes:
     uses: dict[str, str] = field(default_factory=dict)
     types: dict[str, ast.expr] = field(default_factory=dict)
+    promised: dict[str, ast.expr | None] = field(default_factory=dict)
 
 
 def inherited_attributes(cls: ast.ClassDef, known: dict[str, Attributes]) -> Attributes:
     merged = Attributes()
     for name in reversed(class_bases(cls)):
         found = known.get(name, Attributes())
-        merged = Attributes(merged.uses | found.uses, merged.types | found.types)
+        promised = merged.promised | found.promised
+        merged = Attributes(merged.uses | found.uses, merged.types | found.types, promised)
     return merged
 
 
@@ -104,7 +112,9 @@ def lower_class(cls: ast.ClassDef, module: Module, known: dict[str, Attributes],
     values = resolve_constants({name: c.value for name, c in module.constants.items()})
     scope = defined_before(values, module.constants, cls)
     base = inherited_attributes(cls, known)
-    own = known[cls.name] = Attributes(base.uses | own_uses(cls), dict(base.types))
+    promised = promised_types(cls, module)
+    uses = base.uses | own_uses(cls, promised)
+    own = known[cls.name] = Attributes(uses, dict(base.types), base.promised | promised)
     for item in cls.body:
         name = item.name if isinstance(item, ast.FunctionDef) else field_name(item) if is_field(item) else ""
         with errors.within():
@@ -128,7 +138,8 @@ def lower_class(cls: ast.ClassDef, module: Module, known: dict[str, Attributes],
             value = fold(written)
             scope[name] = value
             folded[i] = name, value
-            declared = constant.annotation or written_type(own.types.get(name)) or annotation_of(value, item)
+            above = written_type(own.types.get(name)) or own.promised.get(name)
+            declared = constant.annotation or above or annotation_of(value, item)
             own.types[name] = declared
             returned = value if shared is None else loaded(shared, item)
             cls.body[i] = getter(name, returned, placed(copied(declared), item), item)
@@ -138,7 +149,7 @@ def lower_class(cls: ast.ClassDef, module: Module, known: dict[str, Attributes],
 
 
 def descendants(cls: ast.ClassDef, classes: list[ast.ClassDef]) -> list[ast.ClassDef]:
-    found = [c for c in classes if c.bases and base_name(c) == cls.name]
+    found = [c for c in classes if cls.name in class_bases(c)]
     return found + [d for c in found for d in descendants(c, classes)]
 
 

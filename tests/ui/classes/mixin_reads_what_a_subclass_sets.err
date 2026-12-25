@@ -10,7 +10,7 @@ error[unresolved-attribute]: unknown method `request`
   |
 6 |         return self.request(self.url(key))
   |                ^^^^^^^^^^^^
-  = help: `Cities`, which extends `Getter`, defines `request`; declare it in `Getter` too, as an `@abstractmethod` of a class that extends `ABC`
+  = help: declare it in `Getter` as an `@abstractmethod`, as the classes that extend `Getter` define it (safe fix)
 
 error[unresolved-attribute]: `Settings` has no field `name`
   --> mixin_reads_what_a_subclass_sets.py:19:9

@@ -9,10 +9,10 @@ from typethon.syntax.calls import called_name
 from typethon.syntax.declarations import classes_by_name, decorated_by, definition_names, functions_by_name
 from typethon.syntax.expressions import named
 from typethon.syntax.names import is_dunder, names_within, read_names, stored_attributes
-from typethon.syntax.rebinding import Position, end, mentions, outside_texts, path_to, start
+from typethon.syntax.rebinding import Position, end, mentions, outside_texts, path_to, reads_as, start
 from typethon.syntax.scopes import bound_names
 from typethon.syntax.statements import assigned_name, assigned_value
-from typethon.syntax.walk import parents_in, walk
+from typethon.syntax.walk import Transformer, copied, parents_in, walk
 
 Method = ast.FunctionDef | ast.AsyncFunctionDef
 Reads = dict[str, list[ast.Attribute]]
@@ -27,6 +27,7 @@ class Site:
     stmt: ast.stmt
     receiver: str
     ready: frozenset[str]
+    source: str
 
     @property
     def methods(self) -> dict[str, Method]:
@@ -41,7 +42,7 @@ def site_of(source: str, place: Position) -> Site | None:
             receiver = init.args.args[0].arg
             stored = [n for s in inner.block[: inner.index] for n in stored_attributes(s)]
             ready = frozenset(n.attr for n in stored if named(n.value, (receiver,)))
-            return Site(tree, cls, inner.stmt, receiver, ready)
+            return Site(tree, cls, inner.stmt, receiver, ready, source)
     return None
 
 
@@ -73,10 +74,9 @@ def shares_class(method: Method) -> bool:
 
 def receiver_reads(method: Method) -> list[ast.Attribute] | None:
     receiver, parents = method.args.args[0], parents_in(method)
-    outside = {n for s in method.body for n in outside_texts(s)}
     names = mentions(method, receiver.arg)
     held = [parents[n] for n in names]
-    plain = [n for n in held if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Load) and n in outside]
+    plain = [n for n in held if isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Load)]
     again = any(isinstance(n, ast.arg) and n.arg == receiver.arg and n is not receiver for n in walk(method))
     return None if again or len(plain) < len(names) else plain
 
@@ -160,11 +160,45 @@ def argument_edit(lines: list[str], call: ast.Call, taken: list[str], receiver: 
     return Edit(Span(line, col + 1, line, col + 1), f"{text}, " if call.args or call.keywords else text)
 
 
-def method_edits(site: Site, lines: list[str], name: str, reads: list[ast.Attribute], taken: list[str]) -> list[Edit]:
+class FreedReads(Transformer):
+    def __init__(self, receiver: str, turned: dict[str, str]) -> None:
+        self.receiver = receiver
+        self.turned = turned
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:
+        if named(node.value, (self.receiver,)):
+            return ast.parse(self.turned[node.attr], mode="eval").body
+        self.generic_visit(node)
+        return node
+
+
+def text_freed(source: str, node: ast.JoinedStr, receiver: str, turned: dict[str, str]) -> str | None:
+    read = re.compile(rf"(?<![\w.]){re.escape(receiver)}\.(\w+)")
+    text = read.sub(lambda m: turned.get(m.group(1), m.group()), ast.get_source_segment(source, node) or "")
+    return text if reads_as(text, FreedReads(receiver, turned).visit(copied(node))) else None
+
+
+def body_edits(site: Site, method: Method, reads: list[ast.Attribute], taken: list[str]) -> list[Edit] | None:
+    receiver, parts = method.args.args[0].arg, [n for s in method.body for n in outside_texts(s)]
+    turned = {n.attr: n.attr if n.attr in taken else f"{site.cls.name}.{n.attr}" for n in reads}
+    texts = [n for n in parts if isinstance(n, ast.JoinedStr) and mentions(n, receiver)]
+    made = [(n, text) for n in texts if (text := text_freed(site.source, n, receiver, turned)) is not None]
+    if len(made) < len(texts):
+        return None
+    outside = set(parts)
+    plain = [edit_at(n, n.attr) if n.attr in taken else edit_at(n.value, site.cls.name) for n in reads if n in outside]
+    return [*plain, *(edit_at(n, text) for n, text in made)]
+
+
+def method_edits(
+    site: Site, lines: list[str], name: str, reads: list[ast.Attribute], taken: list[str]
+) -> list[Edit] | None:
     method = site.methods[name]
+    turned = body_edits(site, method, reads, taken)
+    if turned is None:
+        return None
     line, col = start(method)
     marked = Edit(Span(line, col, line, col), f"{MARK}\n{lines[line - 1][:col]}")
-    turned = [edit_at(n, n.attr) if n.attr in taken else edit_at(n.value, site.cls.name) for n in reads]
     return [marked, receiver_edit(lines, method, taken), *turned]
 
 
@@ -174,7 +208,9 @@ def one_method(site: Site, lines: list[str], name: str, call: ast.Call) -> tuple
     if found is None or taken is None:
         return None
     own = [method_edits(site, lines, m, reads, taken if m == name else []) for m, reads in found.items()]
-    edits = [e for each in own for e in each]
+    if None in own:
+        return None
+    edits = [e for each in own for e in each or ()]
     if taken:
         given_first = argument_edit(lines, call, taken, site.receiver)
         if given_first is None:

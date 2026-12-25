@@ -12,7 +12,7 @@ from typethon.syntax.expressions import is_none, named
 from typethon.syntax.new_nodes import assigning, loaded
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import copied, walk
-from typethon.validate.class_shape import changes_self, is_field, linear_order, members
+from typethon.validate.class_shape import attributes_of, changes_self, is_field, linear_order, members
 
 SETTER = "__set_"
 MARKER_BASES = ("ABC", "Protocol")
@@ -29,6 +29,7 @@ class Markers:
     implements: dict[str, list[ast.expr]] = field(default_factory=dict)
     erased: list[ast.expr] = field(default_factory=list)
     mixins: set[str] = field(default_factory=set)
+    orders: dict[str, list[str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -104,8 +105,12 @@ def inherited_names(mro: list[ast.ClassDef]) -> set[str]:
     return {name for cls in mro for name in members(cls)}
 
 
+def constant_names(cls: ast.ClassDef) -> set[str]:
+    return {name for _, _, name, _ in attributes_of(cls)}
+
+
 def defining_class(mro: list[ast.ClassDef], name: str) -> str | None:
-    return next((cls.name for cls in mro if name in members(cls)), None)
+    return next((cls.name for cls in mro if name in members(cls) or name in constant_names(cls)), None)
 
 
 def abstract_left(mro: list[ast.ClassDef], own: Own, markers: Markers) -> set[str]:
@@ -233,7 +238,7 @@ def require_abstractable(item: ast.FunctionDef, protocol: bool) -> None:
 
 
 def marked_methods(node: ast.ClassDef, derived: bool, protocol: bool, inherited: set[str], markers: Markers) -> Own:
-    own = Own()
+    own = Own(concrete=constant_names(node))
     for item in [i for i in node.body if isinstance(i, ast.FunctionDef)]:
         abstract, override = read_decorators(item, markers)
         rename_setter(node, item)
@@ -297,6 +302,7 @@ def erase_markers(node: ast.ClassDef, known: dict[str, ast.ClassDef], markers: M
     else:
         strip_protocol_bases(node, markers)
     mro = linear_order(node, known)
+    markers.orders[node.name] = [cls.name for cls in mro]
     derived = mark is not None or any(cls.name in markers.abstract for cls in mro)
     inherited = inherited_names(mro)
     own = marked_methods(node, derived, protocol, inherited, markers)

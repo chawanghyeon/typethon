@@ -1,0 +1,8 @@
+error[unbound-variable]: field `self.family` is first assigned after this statement, which uses the whole object
+ --> init_calls_method_with_text.py:6:9
+  |
+6 |         self.version, self.family = self.detect()
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: make `detect` a `@staticmethod` that takes `path` (unsafe fix)
+
+1 error

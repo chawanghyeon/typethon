@@ -453,7 +453,13 @@ if __name__ == "__main__":
   or a set item.
 - A `list[Shape]` holds objects of any subclass, and a call reaches the subclass's method. The subclass has every field
   of the base at the same type.
-- `isinstance` narrows a variable to the subclass. With several bases, an object stands in only for the first.
+- `isinstance` narrows a variable to the subclass. With several bases, an object stands in only for the one that has an `__init__` or is a
+  `@dataclass`, wherever it is listed, or for the first where none does; an object of a `@dataclass` with several bases always stands in
+  for the first. Two bases that both build fields are refused, unless the class and both bases are each a `@dataclass`.
+- A mixin whose methods call `self.request(...)` that only its subclasses define declares it: the mixin extends `ABC` and holds
+  `request` as an `@abstractmethod`. `check --fix` writes that where every class that extends the mixin has the method with one signature.
+  List the class that defines it before the mixin, because the first base with the name is the one that runs.
+- `path = "users"` in a subclass gives the value of a `@property` that its base marks with `@abstractmethod`.
 - `__format__(self, spec: str) -> str` is what an f-string field, `format(x, spec)` and a `str.format` field call.
 - `round`, `divmod`, `math.floor`, `math.ceil` and `math.trunc` of an object call its `__round__`, `__divmod__`,
   `__floor__`, `__ceil__` and `__trunc__`.

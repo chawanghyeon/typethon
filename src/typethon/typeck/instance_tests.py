@@ -474,7 +474,7 @@ def tested_class(cx: FnCtxt, e: ast.Call, t: Type, cls: str) -> str | None:
     if cls in cx.classes and below(cx, t.name, cls):
         return t.name
     if cls in cx.module.markers.mixins:
-        problem = f"`{cls}` is a base after the first of a class, and objects stand in only for first bases"
-        hint = help_only(f"test the first base of the class that extends `{cls}`")
+        problem = f"`{cls}` is one of several bases, and an object stands in only for the one that builds its fields"
+        hint = help_only(f"test the base with the `__init__`, or the first one, of the class that extends `{cls}`")
         raise error_at(value, Code.INVALID_ARGUMENT_TYPE, problem, hint)
     return answered(cx, e, t, False, f"a `{t.name}` is never a `{cls}`, so the test is always False")

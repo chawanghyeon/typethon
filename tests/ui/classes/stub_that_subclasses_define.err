@@ -1,0 +1,8 @@
+error[unsupported-syntax]: unsupported literal `...`
+ --> stub_that_subclasses_define.py:2:30
+  |
+2 |     def area(self) -> float: ...
+  |                              ^^^
+  = help: declare it in `Shape` as an `@abstractmethod`, as the classes that extend `Shape` define it (safe fix)
+
+1 error
