@@ -1,0 +1,22 @@
+error[missing-annotation]: parameter `kwargs` needs a type annotation
+  --> keywords_handed_on.py:18:31
+   |
+18 |     def get(self, url: str, **kwargs) -> str:
+   |                               ^^^^^^
+   = help: take `**kwargs` out: no call fills it (unsafe fix)
+
+error[missing-annotation]: parameter `kwargs` needs a type annotation
+  --> keywords_handed_on.py:21:45
+   |
+21 |     def send(self, method: str, url: str, **kwargs) -> str:
+   |                                             ^^^^^^
+   = help: take `**kwargs` out: no call fills it (unsafe fix)
+
+error[invalid-argument-type]: `kwargs` holds `Any` values, and `files` of `request` takes list[Part] | None, which no `Any` becomes
+  --> keywords_handed_on.py:30:51
+   |
+30 |         return self.session.request("GET", url, **kwargs)
+   |                                                   ^^^^^^
+   = help: name the keywords its calls pass: `timeout` (unsafe fix)
+
+3 errors

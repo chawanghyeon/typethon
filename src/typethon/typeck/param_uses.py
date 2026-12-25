@@ -11,7 +11,7 @@ from typethon.syntax.rebinding import outside_texts, start
 from typethon.syntax.scopes import bound_names, names_module, own_parameters
 from typethon.syntax.statements import assigned_target, assigned_value
 from typethon.syntax.walk import parents_in, walk
-from typethon.typeck.lineage import PENDING, method_named, pending
+from typethon.typeck.lineage import awaits_type, method_named, pending
 from typethon.typeck.state import FnCtxt
 
 SHOWN = 60
@@ -96,7 +96,7 @@ def stored(cx: FnCtxt, func: Func) -> Handed:
 
 
 def usable(t: Type) -> bool:
-    return not (t == PENDING or isinstance(t, RefinedT) or not nameable(t))
+    return not (awaits_type(t) or isinstance(t, RefinedT) or not nameable(t))
 
 
 def type_from_uses(cx: FnCtxt, func: Func, name: str) -> Type | None:

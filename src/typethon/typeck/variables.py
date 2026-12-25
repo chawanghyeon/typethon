@@ -12,6 +12,7 @@ from typethon.syntax.expressions import is_none
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import walk
 from typethon.typeck.annotations import GENERICS
+from typethon.typeck.lineage import PENDING
 from typethon.typeck.param_evidence import Evidence, one_of
 from typethon.typeck.renames import free_of_definition, free_of_taken
 from typethon.typeck.state import FnCtxt
@@ -186,5 +187,5 @@ def variable(cx: FnCtxt, target: ast.Name) -> tuple[Func, Var | None]:
 def require_known(cx: FnCtxt, e: ast.Name) -> None:
     key = cx.bindings.key(e)
     held = cx.current().vars.get(key)
-    if key in cx.poisoned or (held is not None and held.type == LOST):
+    if key in cx.poisoned or (held is not None and held.type in (LOST, PENDING)):
         raise CompileError()

@@ -59,6 +59,7 @@ from typethon.typeck.choices import Again
 from typethon.typeck.distinct import distinct_of
 from typethon.typeck.late_fields import late_field
 from typethon.typeck.lineage import PENDING, getter_of, method_named, typed_decl, unbuilt
+from typethon.typeck.missing_members import missing_field
 from typethon.typeck.narrowing import is_opened, known_none, narrowed_type
 from typethon.typeck.none_asserts import held_help
 from typethon.typeck.open_types import partial_kind
@@ -246,6 +247,13 @@ def attribute_table(cx: FnCtxt, e: ast.Attribute, base: Type) -> CompileError:
     return error_at(e, Code.UNRESOLVED_ATTRIBUTE, message, written if known else help_only("read the fields by name"))
 
 
+def unknown_field(cx: FnCtxt, e: ast.Attribute, base: ClassT | DynT) -> Fix | None:
+    limit = cx.bounds.get(base.name)
+    if limit:
+        return bounded_help(show(base), limit)
+    return called_in_place(cx, e) or missing_field(cx, e, base.name)
+
+
 def field_type(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
     if e.attr == "__dict__":
         raise attribute_table(cx, e, base)
@@ -264,12 +272,11 @@ def field_type(cx: FnCtxt, e: ast.Attribute, base: Type) -> Type:
         raise CompileError()
     if e.attr not in fields:
         first = isinstance(e.ctx, ast.Store) and base.name in cx.constructed
-        limit = cx.bounds.get(base.name)
         raise error_at(
             e,
             Code.UNRESOLVED_ATTRIBUTE,
             f"`{show(base)}` has no field `{e.attr}`",
-            late_field(cx, e) if first else bounded_help(show(base), limit) if limit else called_in_place(cx, e),
+            late_field(cx, e) if first else unknown_field(cx, e, base),
         )
     if fields[e.attr] in (PENDING, LOST):
         raise CompileError()

@@ -4,14 +4,14 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.syntax.astutil import placed
 from typethon.syntax.declarations import decorated_by, definition_names
-from typethon.syntax.expressions import named
+from typethon.syntax.expressions import is_none, named
 from typethon.syntax.names import read_names, untaken
 from typethon.syntax.new_nodes import declaring, loaded
 from typethon.syntax.statements import assigned_value, is_docstring
 from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import Transformer, copied, own_nodes, walk
 from typethon.validate.class_defaults import read_values_as_constants, reject_class_defaults
-from typethon.validate.class_shape import attribute_wrapper, attributes_of, based_on, is_enum
+from typethon.validate.class_shape import attribute_wrapper, attributes_of, based_on, is_enum, is_record
 from typethon.validate.method_aliases import write_method_aliases
 from typethon.validate.nested_classes import hoist_nested_classes
 
@@ -96,9 +96,19 @@ def plain_class(node: ast.ClassDef) -> bool:
     return kept and not is_enum(node)
 
 
+def holds_none(value: ast.expr | None) -> bool:
+    return isinstance(value, ast.Constant | ast.Tuple) and any(map(is_none, walk(value)))
+
+
+def takes_none(node: ast.ClassDef) -> bool:
+    return not (is_enum(node) or is_record(node) or based_on(node, "Protocol"))
+
+
 def computed_attributes(tree: ast.Module, classes: dict[str, dict[str, ast.stmt]]) -> list[tuple[str, str]]:
-    held = {node.name: classes[node.name] for node in tree.body if isinstance(node, ast.ClassDef) and plain_class(node)}
-    return [(owner, name) for owner, items in held.items() for name in computed_names(items)]
+    held = [node for node in tree.body if isinstance(node, ast.ClassDef)]
+    built = [(node.name, name) for node in held if plain_class(node) for name in computed_names(classes[node.name])]
+    items = [(node.name, name, item) for node in held if takes_none(node) for name, item in classes[node.name].items()]
+    return [*built, *((owner, name) for owner, name, item in items if holds_none(assigned_value(item)))]
 
 
 def computed_names(items: dict[str, ast.stmt]) -> list[str]:

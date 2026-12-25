@@ -67,9 +67,7 @@ def new_exception(cx: FnCtxt, e: ast.Call, name: str) -> Type:
 def native_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: Type) -> Type | None:
     if recv != EXCEPTION:
         return None
-    if name in GROUP_METHODS:
-        return group_method(cx, e, f, name)
-    if name != "add_note":
+    if name not in ("add_note", *GROUP_METHODS):
         raise error_at(
             f,
             Code.UNRESOLVED_ATTRIBUTE,
@@ -77,6 +75,8 @@ def native_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: Ty
             f"not `{name}`",
         )
     no_keywords(e)
+    if name in GROUP_METHODS:
+        return group_method(cx, e, f, name)
     target = f.value
     key = cx.bindings.key(target) if isinstance(target, ast.Name) else None
     if key is None or key not in cx.bindings.handlers.values():

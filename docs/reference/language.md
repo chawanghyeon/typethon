@@ -427,6 +427,10 @@ if __name__ == "__main__":
 - A name built from literals, `float("inf")`, operators, tuples and earlier constants is a constant, and so is a default. Each name is bound once at the top
   level; `A, B = 1, 2`, `A, B, C = range(3)` and `A = B = 0` bind each name they hold.
 - `NAME: T = value` in the body of a plain class, which no method sets on `self`, is a constant as `ClassVar[T]` is.
+  It may hold None, as `sampler: str | None = None`. A subclass that writes `sampler = None` or `sampler = "a"` keeps the type of its base. In a
+  `@dataclass` it is written `ClassVar[str | None]`, as one without `ClassVar` is a field there.
+- A method that `__init__` calls before every field is set is a `@staticmethod` that takes what it reads. `check --fix` writes that where the
+  method reads no field, or only fields that are set before the call.
 - `@dataclass class E(Exception)` is an exception made from its fields, as `E(code=1, text="a")`.
 - A class defined in a function is read as one of the file. It is refused where it reads a local of that function, where
   it is a dataclass, whose printed name would change, and where its body makes a list, dict or object.
@@ -750,6 +754,9 @@ if __name__ == "__main__":
 - `*args: T` and `**kwargs: T` hold one type.
 - `f(**options)` fills the named parameters of `f` from a `dict[str, T]` kept in a variable or a field, with CPython's
   `TypeError` for a key that is missing or unknown. Each value of a `dict[str, Any]` is checked for its parameter.
+- `**kwargs` of `Any` values cannot fill a parameter whose type no `Any` becomes, as an object. Name the keywords in place of `**kwargs`;
+  `check --fix --unsafe-fixes` writes them where every call of the function is found, and takes out a `*args` or `**kwargs` without a type
+  that no call fills.
 - A decorator of the program is applied when the program is compiled. Its wrapper calls `func(*args, **kwargs)` and does
   not store `func`; the function may have `*args` and `**kwargs` of its own. A decorator that registers a function ends in `return func`.
 - Refused builtins: `memoryview` (slice the `bytes`), `id`,

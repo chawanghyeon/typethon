@@ -1,0 +1,78 @@
+error[missing-annotation]: function `Failure.__init__` needs a return annotation
+ --> untyped_field_of_a_base.py:2:5
+  |
+2 |     def __init__(self, text, **details):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `text` needs a type annotation
+ --> untyped_field_of_a_base.py:2:24
+  |
+2 |     def __init__(self, text, **details):
+  |                        ^^^^
+  = help: write its type after the name, as `text: TYPE`; the body uses it in `super().__init__(text)`
+
+error[missing-annotation]: parameter `details` needs a type annotation
+ --> untyped_field_of_a_base.py:2:32
+  |
+2 |     def __init__(self, text, **details):
+  |                                ^^^^^^^
+  = help: write its type after the name, as `**details: TYPE`, the type of each value it takes
+
+error[missing-annotation]: function `Missing.__init__` needs a return annotation
+ --> untyped_field_of_a_base.py:8:5
+  |
+8 |     def __init__(self, text, key):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `text` needs a type annotation
+ --> untyped_field_of_a_base.py:8:24
+  |
+8 |     def __init__(self, text, key):
+  |                        ^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: parameter `key` needs a type annotation
+ --> untyped_field_of_a_base.py:8:30
+  |
+8 |     def __init__(self, text, key):
+  |                              ^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: function `Shape.__init__` needs a return annotation
+  --> untyped_field_of_a_base.py:13:5
+   |
+13 |     def __init__(self):
+   |     ^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: field `self.name` needs a type annotation
+  --> untyped_field_of_a_base.py:14:9
+   |
+14 |         self.name = None
+   |         ^^^^^^^^^
+   = help: write its type after the name, as `self.name: TYPE | None`
+
+error[missing-annotation]: function `Square.__init__` needs a return annotation
+  --> untyped_field_of_a_base.py:18:5
+   |
+18 |     def __init__(self, name):
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+error[missing-annotation]: parameter `name` needs a type annotation
+  --> untyped_field_of_a_base.py:18:24
+   |
+18 |     def __init__(self, name):
+   |                        ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> untyped_field_of_a_base.py:23:1
+   |
+23 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+11 errors

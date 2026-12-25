@@ -46,6 +46,7 @@ from typethon.typeck.annotations import converted_fix
 from typethon.typeck.bare_types import bare_result
 from typethon.typeck.narrowing import held_members
 from typethon.typeck.none_asserts import held_help
+from typethon.typeck.packed_keywords import unmade, unmade_keyword
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.tables import as_builtin, declared_as
 from typethon.typeck.typed_dict_calls import typed_hint
@@ -258,6 +259,8 @@ def fill_from_keys(cx: FnCtxt, e: ast.Call, params: list[Param], what: str, name
     if not isinstance(t, DictT) or t.key != STR:
         raise error_at(value, Code.INVALID_ARGUMENT_TYPE, f"`**` in a call takes a `dict` of `str` keys, got {show(t)}")
     for p in loose:
+        if unmade(cx, t, p):
+            raise unmade_keyword(cx, value, p, params, what)
         if t.value != JSONV and not takes(p.type, t.value):
             raise unfit_keys(cx, value, p, t.value, what)
     method = name or what.strip("`")

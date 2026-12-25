@@ -61,7 +61,8 @@ def validate_constant_value(
 ) -> None:
     none = next((part for part in walk(value.value) if is_none(part)), None)
     if none is not None:
-        raise error_at(none, Code.INVALID_CONSTANT, f"{what} cannot be None")
+        advice = help_only("write its type as `ClassVar[str | None]`") if what == "a class constant" else None
+        raise error_at(none, Code.INVALID_CONSTANT, f"{what} cannot be None", advice)
     validate_constant_shape(value.value, known, what, earlier, enums)
 
 

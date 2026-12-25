@@ -4,11 +4,12 @@ error[invalid-constant]: a class constant is built from literals, operators, tup
 12 |     ONE = make()
    |           ^^^^^^
 
-error[invalid-constant]: a class constant cannot be None
-  --> class_constant_not_constant.py:18:11
+error[missing-annotation]: `B.TWO` starts as None, so its type must say what else it holds
+  --> class_constant_not_constant.py:18:5
    |
 18 |     TWO = None
-   |           ^^^^
+   |     ^^^
+   = help: write its type, as `B.TWO: ClassVar[int | None] = None`
 
 error[invalid-constant]: a class constant is built from literals, operators, tuples and constants defined earlier
   --> class_constant_not_constant.py:24:13

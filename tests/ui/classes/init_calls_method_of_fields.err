@@ -1,0 +1,8 @@
+error[unbound-variable]: field `self.parts` is first assigned after this statement, which uses the whole object
+ --> init_calls_method_of_fields.py:4:9
+  |
+4 |         self.parts: list[str] = self.split("/")
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: assign `self.parts` before it, with an empty value where there is none yet, or make `split` a `@staticmethod` that takes the fields it reads
+
+1 error

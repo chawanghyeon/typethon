@@ -12,6 +12,7 @@ from typethon.middle.types import (
     AsyncIterT,
     ClassT,
     DictT,
+    DynT,
     EnumT,
     IterT,
     ListT,
@@ -53,6 +54,7 @@ from typethon.typeck.methods import (
     list_method,
     set_method,
 )
+from typethon.typeck.missing_members import set_below
 from typethon.typeck.native_calls import library_method, library_static, module_call, module_path
 from typethon.typeck.none_asserts import held_help
 from typethon.typeck.number_methods import float_method, float_static, int_method, int_static
@@ -220,8 +222,6 @@ def bound_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
     if isinstance(recv, ClassT) and recv.rules.reads_as and f.attr in BYTES_METHODS:
         f.value, recv = part_of(f.value, recv.rules.reads_as, f.value), BYTES
         cx.enter.expr(cx, f.value, None, Mode.READ)
-    if f.attr not in KEYWORD_METHODS and not takes_names(recv, f.attr):
-        no_keywords(e)
     t = builtin_method(cx, e, f, recv)
     if e not in cx.calls:
         cx.calls[e] = Intrinsic(f.attr)
@@ -230,6 +230,11 @@ def bound_call(cx: FnCtxt, e: ast.Call, f: ast.Attribute) -> Type:
 
 def takes_names(recv: Type, method: str) -> bool:
     return (isinstance(recv, DictT) and method == "update") or (recv == BYTES and method == "hex")
+
+
+def takes_keywords(e: ast.Call, name: str, recv: Type) -> None:
+    if name not in KEYWORD_METHODS and not takes_names(recv, name):
+        no_keywords(e)
 
 
 def static_method(cx: FnCtxt, f: ast.Attribute) -> Func | None:
@@ -256,8 +261,10 @@ def builtin_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Typ
         )
     owner = method_owner(recv)
     if owner in ("file", "bfile", "bytes") or name in METHOD_OWNERS.get(owner, ()):
+        takes_keywords(e, name, recv)
         return METHODS[owner](cx, e, f, name, recv)
     if name == "copy":
+        no_keywords(e)
         receive(cx, f.value, recv, Mode.READ)
         require_owned_copy(cx, f, e, f.value, recv)
         whole = None if e.args or e.keywords else lent_any(cx, f.value, recv)
@@ -275,7 +282,8 @@ def builtin_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, recv: Type) -> Typ
             require_value(cx, recv, f.value, f.value)
         if name in cx.errors.members:
             raise CompileError()
-        raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"unknown method `{name}`")
+        advice = set_below(cx, recv.name, name) if isinstance(recv, ClassT | DynT) else None
+        raise error_at(f, Code.UNRESOLVED_ATTRIBUTE, f"unknown method `{name}`", advice)
     raise error_at(
         f,
         Code.UNRESOLVED_ATTRIBUTE,

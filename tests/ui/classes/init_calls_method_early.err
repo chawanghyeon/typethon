@@ -1,0 +1,15 @@
+error[unbound-variable]: field `self.cards` is first assigned after this statement, which uses the whole object
+ --> init_calls_method_early.py:5:9
+  |
+5 |         self.cards: list[int] = self.parse(text)
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: make `parse` a `@staticmethod` (unsafe fix)
+
+error[unbound-variable]: field `self.data` is first assigned after this statement, which uses the whole object
+  --> init_calls_method_early.py:17:9
+   |
+17 |         self.data: list[str] = self.load(path)
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: make `load` a `@staticmethod` (safe fix)
+
+2 errors

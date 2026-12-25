@@ -10,11 +10,11 @@ class Client:
         self.n -= 1
         return {"data": [self.n, cursor], "nextCursor": "x" if self.n > 0 else None}
 
-    def get_all_pages(self, method, *args, **kwargs: bool) -> list[Any]:
+    def get_all_pages(self, method, **kwargs: bool) -> list[Any]:
         items = []
         cursor = None
         while True:
-            response = method(*args, cursor=cursor, **kwargs)
+            response = method(cursor=cursor, **kwargs)
             items.extend(response.get("data", []))
             cursor = response.get("nextCursor")
             if not cursor:

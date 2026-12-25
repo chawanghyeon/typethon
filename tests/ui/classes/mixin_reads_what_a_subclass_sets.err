@@ -1,0 +1,36 @@
+error[unresolved-attribute]: `Getter` has no field `path`
+ --> mixin_reads_what_a_subclass_sets.py:3:16
+  |
+3 |         return self.path + "/" + key
+  |                ^^^^^^^^^
+  = help: `Cities`, which extends `Getter`, sets `path`; assign `self.path` in the `__init__` of `Getter` too
+
+error[unresolved-attribute]: unknown method `request`
+ --> mixin_reads_what_a_subclass_sets.py:6:16
+  |
+6 |         return self.request(self.url(key))
+  |                ^^^^^^^^^^^^
+  = help: `Cities`, which extends `Getter`, defines `request`; declare it in `Getter` too, as an `@abstractmethod` of a class that extends `ABC`
+
+error[unresolved-attribute]: `Settings` has no field `name`
+  --> mixin_reads_what_a_subclass_sets.py:19:9
+   |
+19 |         self.name = name
+   |         ^^^^^^^^^
+   = help: give `Settings` an `__init__` that assigns `self.name` first
+
+error[readonly-parameter]: cannot change read-only parameter `self`
+  --> mixin_reads_what_a_subclass_sets.py:19:9
+   |
+19 |         self.name = name
+   |         ^^^^
+   = help: declare it `inout[...]`, so the caller sees the change (safe fix)
+
+error[unresolved-attribute]: `Report` has no field `rows`
+  --> mixin_reads_what_a_subclass_sets.py:27:25
+   |
+27 |         made = {"rows": self.rows}
+   |                         ^^^^^^^^^
+   = help: `rows` is a method; call it, or annotate where it goes, as `f: Callable[[], int]`
+
+5 errors

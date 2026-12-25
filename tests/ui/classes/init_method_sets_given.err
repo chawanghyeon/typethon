@@ -1,0 +1,8 @@
+error[unbound-variable]: field `self.token` is first assigned after this statement, which uses the whole object
+ --> init_method_sets_given.py:8:9
+  |
+8 |         self.set_credentials(user, tries)
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: assign `self.token` before it (safe fix)
+
+1 error

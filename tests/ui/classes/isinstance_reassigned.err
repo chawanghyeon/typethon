@@ -3,5 +3,6 @@ error[unresolved-attribute]: `Shape` has no field `radius`
    |
 23 |         print(s.radius)
    |               ^^^^^^^^
+   = help: `Circle`, which extends `Shape`, sets `radius`; assign `self.radius` in the `__init__` of `Shape` too
 
 1 error

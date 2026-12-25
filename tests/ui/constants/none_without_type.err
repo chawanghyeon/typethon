@@ -17,6 +17,6 @@ error[missing-annotation]: `NEVER` starts as None, so its type must say what els
   |
 3 | NEVER = None
   | ^^^^^
-  = help: write the type of that value before `| None`, as `current: int | None = None`
+  = help: write the type of that value before `| None`, as `NEVER: int | None = None`
 
 3 errors

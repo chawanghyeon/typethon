@@ -1,0 +1,17 @@
+class Computed:
+    def __init__(self) -> None:
+        self.base: int = 2
+        doubled = self.double(self.base)
+        self.total: int = doubled + 1
+
+    @staticmethod
+    def double(base: int) -> int:
+        return base * 2
+
+
+def main() -> None:
+    print(Computed().total)
+
+
+if __name__ == "__main__":
+    main()

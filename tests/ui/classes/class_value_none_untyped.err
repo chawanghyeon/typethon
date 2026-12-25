@@ -1,0 +1,22 @@
+error[missing-annotation]: `Detector.platform` starts as None, so its type must say what else it holds
+ --> class_value_none_untyped.py:2:5
+  |
+2 |     platform = None
+  |     ^^^^^^^^
+  = help: write the type of what it holds: `: str | None` (safe fix)
+
+error[missing-annotation]: `Detector.mode` starts as None, so its type must say what else it holds
+ --> class_value_none_untyped.py:3:5
+  |
+3 |     mode = None
+  |     ^^^^
+  = help: write the type of that value before `| None`, as `Detector.mode: int | None = None`
+
+error[missing-annotation]: `Local.platform` starts as None, so its type must say what else it holds
+  --> class_value_none_untyped.py:14:5
+   |
+14 |     platform = None
+   |     ^^^^^^^^
+   = help: write the type of that value before `| None`, as `Local.platform: int | None = None`
+
+3 errors

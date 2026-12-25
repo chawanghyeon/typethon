@@ -26,6 +26,10 @@ from typethon.typeck.state import ClassInstance, FnCtxt
 PENDING = Prim("the type its calls pass")
 
 
+def awaits_type(t: Type) -> bool:
+    return t == PENDING or any(map(awaits_type, components(t)))
+
+
 def typed_decl(cx: FnCtxt, t: Type | None) -> TypedDecl | None:
     found = present(t)
     return cx.module.typed_dicts.get(found.name) if isinstance(found, ClassT) else None
@@ -107,6 +111,10 @@ def of_library(func: Func) -> bool:
 
 def library_type(cx: FnCtxt, t: Type | None) -> bool:
     return isinstance(t, ClassT) and made_by_library(cx, t.name)
+
+
+def extending(cx: FnCtxt, owner: str) -> list[str]:
+    return [c for c in cx.classes if c != owner and owner in lineage(cx, c)]
 
 
 def made_by_library(cx: FnCtxt, name: str) -> bool:

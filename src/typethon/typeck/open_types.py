@@ -33,12 +33,15 @@ from typethon.middle.types import (
 )
 from typethon.syntax.astutil import source_text, stands_for
 from typethon.syntax.calls import empty_table
-from typethon.syntax.expressions import is_none, leaves
+from typethon.syntax.expressions import is_none, leaves, named
 from typethon.syntax.loose_types import loose_annotation
+from typethon.syntax.names import identifiers
+from typethon.syntax.statements import assigned_value, only_returned
 from typethon.syntax.walk import own_nodes
 from typethon.typeck.arguments import typed_arguments
 from typethon.typeck.choices import Again
-from typethon.typeck.lineage import class_type, lineage
+from typethon.typeck.lineage import class_type, extending, lineage
+from typethon.typeck.param_evidence import literal_type
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.typed_reads import require_key
 from typethon.typeck.variables import check_name
@@ -125,12 +128,28 @@ def unfilled(cx: FnCtxt) -> None:
         cx.current().waiting[name] = (target, literal)
 
 
+def value_behind(cx: FnCtxt, value: ast.expr) -> ast.expr:
+    held = cx.module.values.get(value.id) if isinstance(value, ast.Name) else None
+    return value if held is None else assigned_value(held) or value
+
+
+def overriding_values(cx: FnCtxt, name: str) -> list[ast.expr]:
+    found = next((held for held, var in cx.module.shared.items() if var == name), None)
+    if found is None:
+        return []
+    owner, attr = found
+    getters = [getter for c in extending(cx, owner) if (getter := cx.funcs.get(f"{c}.{attr}")) is not None]
+    values = [value for g in getters if (value := only_returned(g.node.body)) is not None]
+    return [v for v in values if not named(v, (name,)) and not is_none(value_behind(cx, v))]
+
+
 def none_type(cx: FnCtxt, target: ast.Name) -> Type | None:
     name = cx.bindings.key(target)
-    found = dict.fromkeys(cx.given_values.get(name, []))
+    others = [literal_type(cx, value) for value in overriding_values(cx, name)]
+    found = dict.fromkeys([*cx.given_values.get(name, []), *others])
     known = [t for t in found if t is not None]
     t = holder(cx, known) if len(known) == len(found) else None
-    return t if t is not None and nameable(t) and name not in cx.module.shared.values() else None
+    return t if t is not None and nameable(t) else None
 
 
 def takes_type(cx: FnCtxt, target: ast.Name) -> bool:
@@ -139,13 +158,29 @@ def takes_type(cx: FnCtxt, target: ast.Name) -> bool:
     return isinstance(written, ast.Assign) and constant(written) is not None
 
 
+def quoted_class(cx: FnCtxt, target: ast.Name, t: Type, fix: Fix) -> Fix:
+    in_class = cx.bindings.key(target) in cx.module.shared.values()
+    if not in_class or not fix.edits or cx.classes.keys().isdisjoint(identifiers(show(t))):
+        return fix
+    edit = fix.edits[0]
+    return replace(fix, edits=(replace(edit, content=f': "{edit.content.removeprefix(": ")}"'),))
+
+
+def in_dataclass(cx: FnCtxt, target: ast.Name) -> bool:
+    name = cx.bindings.key(target)
+    return any(var == name and cx.classes[c].dataclass for (c, _), var in cx.module.shared.items() if c in cx.classes)
+
+
 def untyped_none(cx: FnCtxt, target: ast.Name) -> CompileError:
     message = f"`{target.id}` starts as None, so its type must say what else it holds"
     t = none_type(cx, target)
-    if t is None or not takes_type(cx, target):
-        fix = help_only("write the type of that value before `| None`, as `current: int | None = None`")
+    if in_dataclass(cx, target):
+        fix = help_only(f"write its type, as `{target.id}: ClassVar[int | None] = None`")
+    elif t is None or not takes_type(cx, target):
+        fix = help_only(f"write the type of that value before `| None`, as `{target.id}: int | None = None`")
     else:
-        fix = typed_target(cx.errors, target, t if isinstance(t, OptT) else OptT(t))
+        found = typed_target(cx.errors, target, t if isinstance(t, OptT) else OptT(t))
+        fix = quoted_class(cx, target, t, found)
     return error_at(target, Code.MISSING_ANNOTATION, message, fix)
 
 

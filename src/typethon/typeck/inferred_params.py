@@ -66,6 +66,7 @@ from typethon.typeck.json_evidence import type_from_json
 from typethon.typeck.library_objects import read_items
 from typethon.typeck.lineage import (
     PENDING,
+    awaits_type,
     common_base,
     lineage,
     method_named,
@@ -77,6 +78,7 @@ from typethon.typeck.lineage import (
 from typethon.typeck.mixed_displays import record_type
 from typethon.typeck.never_returns import returning
 from typethon.typeck.open_types import holder, several, table_holder
+from typethon.typeck.packed_keywords import unfilled
 from typethon.typeck.param_evidence import literal_type, type_from_operations
 from typethon.typeck.param_uses import note_passed, type_from_uses, written_by_hand
 from typethon.typeck.state import FnCtxt
@@ -217,12 +219,17 @@ def passable(a: ast.expr, p: Param, callee: Func, got: Type) -> Type:
     return t
 
 
+def no_call_fills(cx: FnCtxt, func: Func, arg: ast.arg) -> Fix | None:
+    packed = {func.node.args.vararg: "*", func.node.args.kwarg: "**"}
+    return unfilled(cx, arg, packed[arg]) if arg in packed else None
+
+
 def report_pending(cx: FnCtxt) -> None:
     for func in [f for f in cx.funcs.values() if unresolved(f)]:
         names = {p.name for p in func.params if pending(p)}
         for arg in [a for a in own_parameters(func.node.args) if a.arg in names]:
             with cx.errors.within(func.node):
-                raise missing_param(arg, param_fix(cx, func, arg))
+                raise missing_param(arg, no_call_fills(cx, func, arg) or param_fix(cx, func, arg))
 
 
 def settle_result(cx: FnCtxt, func: Func) -> None:
@@ -268,7 +275,7 @@ def report_fields(cx: FnCtxt) -> None:
 
 
 def held_types(cx: FnCtxt, passed: list[Type]) -> list[Type]:
-    held = list(dict.fromkeys(t for t in passed if t != NONE))
+    held = list(dict.fromkeys(t for t in passed if t != NONE and not awaits_type(t)))
     if {*held} == {INT, FLOAT}:
         return [FLOAT]
     base = common_base(cx, held) if len(held) > 1 else None
@@ -296,6 +303,8 @@ def field_fix(cx: FnCtxt, owner: Class, name: str, first: Untyped) -> Fix:
             loose = loose_annotation(first.at) is not None
             return help_only(DESCRIBE if loose else type_advice(f"self.{name}", NONE in passed))
         t = OptT(held[0]) if NONE in passed and not isinstance(held[0], OptT) else held[0]
+    elif awaits_type(t):
+        return help_only(type_advice(f"self.{name}"))
     t = PRIMS[t.name] if isinstance(t, LitT) else t
     if first.alone:
         return typed_target(cx.errors, first.at, t, "the type it holds")
@@ -345,7 +354,7 @@ def from_operations(cx: FnCtxt, func: Func, arg: ast.arg, optional: bool) -> Fix
     p = next(p for p in func.params if p.name == arg.arg)
     t = type_from_operations(cx, func, p) or type_from_field(cx, func, p.name) or type_from_json(cx, func, p)
     t = None if t is None else described(loose_annotation(arg), t)
-    if t is None or not (nameable(t) or (isinstance(t, FnT) and not optional)):
+    if t is None or awaits_type(t) or not (nameable(t) or (isinstance(t, FnT) and not optional)):
         return written_by_hand(cx, func, arg, optional)
     text = in_signature(cx.errors, func, OptT(t) if optional and not isinstance(t, OptT) else t)
     found = type_fix(cx.errors, param_edit(func, arg, text), "the type its body reads it as")

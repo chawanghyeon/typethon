@@ -9,15 +9,24 @@ from typethon.resolve.resolve import defined_before, inline_defaults, inline_val
 from typethon.syntax.astutil import placed
 from typethon.syntax.contracts import lend_unwritten
 from typethon.syntax.declarations import field_name
-from typethon.syntax.expressions import named
+from typethon.syntax.expressions import is_none, named
 from typethon.syntax.new_nodes import loaded, whole, with_return
 from typethon.syntax.walk import Transformer, copied, walk
-from typethon.validate.class_shape import attributes_of, base_name, class_bases, initializer, is_field, methods_of
+from typethon.validate.class_shape import (
+    Constant,
+    attributes_of,
+    base_name,
+    class_bases,
+    initializer,
+    is_field,
+    methods_of,
+)
 from typethon.validate.module import Module
-from typethon.validate.shared_attributes import computes
+from typethon.validate.shared_attributes import computes, holds_none
 
 CONSTANT_ASSIGNED = "`{name}` is a class constant, and no code assigns it"
 GETTER = "@property\ndef name(self) -> None:\n    return None"
+NEVER_CHANGED = ("str", "int", "float", "bool", "bytes", "Optional")
 
 
 def annotation_of(value: ast.expr, at: ast.AST) -> ast.expr:
@@ -52,6 +61,17 @@ def lending_getter(name: str, shared: str, item: ast.stmt) -> ast.FunctionDef:
     made = getter(name, loaded(shared, item), placed(ast.Constant(None), item), item)
     lend_unwritten(made)
     return made
+
+
+def lends_value(constant: Constant) -> bool:
+    if constant.annotation is None or computes(constant.value):
+        return True
+    parts = [n for n in walk(constant.annotation) if isinstance(n, ast.Name | ast.Attribute | ast.Constant)]
+    return holds_none(constant.value) and not all(is_none(n) or named(n, NEVER_CHANGED) for n in parts)
+
+
+def written_type(inherited: ast.expr | None) -> ast.expr | None:
+    return None if inherited is None or is_none(inherited) else inherited
 
 
 def own_uses(cls: ast.ClassDef) -> dict[str, str]:
@@ -96,14 +116,14 @@ def lower_class(cls: ast.ClassDef, module: Module, known: dict[str, Attributes],
             if name in base.uses:
                 raise conflict(item, cls.name, name, base.uses[name])
             shared = module.shared.get((cls.name, name))
-            if shared is not None and (constant.annotation is None or computes(constant.value)):
+            if shared is not None and lends_value(constant):
                 cls.body[i] = lending_getter(name, shared, item)
-                own.types[name] = placed(ast.Constant(None), item)
+                own.types[name] = placed(copied(constant.annotation or ast.Constant(None)), item)
                 continue
             value = fold(inline_value(copied(constant.value), scope))
             scope[name] = value
             folded[i] = name, value
-            declared = constant.annotation or own.types.get(name) or annotation_of(value, item)
+            declared = constant.annotation or written_type(own.types.get(name)) or annotation_of(value, item)
             own.types[name] = declared
             returned = value if shared is None else loaded(shared, item)
             cls.body[i] = getter(name, returned, placed(copied(declared), item), item)

@@ -17,7 +17,7 @@ error[missing-annotation]: parameter `args` needs a type annotation
    |
 12 |     def get_all_pages(self, method, *args, **kwargs) -> list[Any]:
    |                                      ^^^^
-   = help: write its type after the name, as `*args: TYPE`, the type of each value it takes
+   = help: take `*args` out: no call fills it (unsafe fix)
 
 error[missing-annotation]: parameter `kwargs` needs a type annotation
   --> method_to_untyped.py:12:46

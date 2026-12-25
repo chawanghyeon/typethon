@@ -2,6 +2,7 @@ import ast
 from contextlib import suppress
 
 from typethon.diagnostics.errors import CompileError, Span, span_of
+from typethon.middle.program import FIELD_LOCAL
 from typethon.middle.types import BOOL, NONE, PRIMS, ClassT, DictT, ListT, LitT, Mode, Type, dict_type, set_type
 from typethon.syntax.calls import empty_table
 from typethon.syntax.expressions import is_none
@@ -18,7 +19,17 @@ def field_start(cx: FnCtxt, cls: str, field: str) -> Span:
     return span_of(next(fields[field].at for fields in declared if field in fields))
 
 
+def inherited_field(cx: FnCtxt, e: ast.expr) -> tuple[str, str] | None:
+    if not isinstance(e, ast.Name) or not e.id.startswith(FIELD_LOCAL):
+        return None
+    held, owner = cx.current().vars.get(cx.bindings.key(e)), cx.current().owner
+    return None if held is None or held.type != PENDING or owner is None else (owner, e.id.removeprefix(FIELD_LOCAL))
+
+
 def opened(cx: FnCtxt, cls: str, field: str, value: ast.expr) -> bool:
+    if inherited_field(cx, value) is not None:
+        cx.classes[cls].fields[field] = PENDING
+        return True
     if not isinstance(value, ast.Name) or field not in cx.lowered.untyped.get(cx.classes[cls].node.name, {}):
         return False
     key = cx.bindings.key(value)
@@ -43,6 +54,8 @@ def learn(cx: FnCtxt, cls: str, field: str, t: Type) -> None:
 
 
 def pending_field(cx: FnCtxt, e: ast.expr) -> tuple[str, str] | None:
+    if isinstance(e, ast.Name):
+        return inherited_field(cx, e)
     if not isinstance(e, ast.Attribute) or not any(PENDING in c.fields.values() for c in cx.classes.values()):
         return None
     base = variable_place(cx, e.value)

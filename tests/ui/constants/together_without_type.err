@@ -15,34 +15,34 @@ error[missing-annotation]: `OPEN` starts as None, so its type must say what else
   |
 4 | OPEN, CLOSE = None, None
   | ^^^^
-  = help: write the type of that value before `| None`, as `current: int | None = None`
+  = help: write the type of that value before `| None`, as `OPEN: int | None = None`
 
 error[missing-annotation]: `CLOSE` starts as None, so its type must say what else it holds
  --> together_without_type.py:4:7
   |
 4 | OPEN, CLOSE = None, None
   |       ^^^^^
-  = help: write the type of that value before `| None`, as `current: int | None = None`
+  = help: write the type of that value before `| None`, as `CLOSE: int | None = None`
 
 error[missing-annotation]: `START` starts as None, so its type must say what else it holds
  --> together_without_type.py:5:1
   |
 5 | START = STOP = None
   | ^^^^^
-  = help: write the type of that value before `| None`, as `current: int | None = None`
+  = help: write the type of that value before `| None`, as `START: int | None = None`
 
 error[missing-annotation]: `STOP` starts as None, so its type must say what else it holds
  --> together_without_type.py:5:9
   |
 5 | START = STOP = None
   |         ^^^^
-  = help: write the type of that value before `| None`, as `current: int | None = None`
+  = help: write the type of that value before `| None`, as `STOP: int | None = None`
 
 error[missing-annotation]: `LIMIT` starts as None, so its type must say what else it holds
  --> together_without_type.py:6:1
   |
 6 | LIMIT: Final = None
   | ^^^^^
-  = help: write the type of that value before `| None`, as `current: int | None = None`
+  = help: write the type of that value before `| None`, as `LIMIT: int | None = None`
 
 7 errors

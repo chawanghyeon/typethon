@@ -1,0 +1,22 @@
+error[missing-annotation]: parameter `args` needs a type annotation
+ --> packed_never_filled.py:2:39
+  |
+2 |     def value(self, data: list[int], *args, **kwargs) -> int:
+  |                                       ^^^^
+  = help: take `*args` out: no call fills it (unsafe fix)
+
+error[missing-annotation]: parameter `kwargs` needs a type annotation
+ --> packed_never_filled.py:2:47
+  |
+2 |     def value(self, data: list[int], *args, **kwargs) -> int:
+  |                                               ^^^^^^
+  = help: take `**kwargs` out: no call fills it (unsafe fix)
+
+error[missing-annotation]: parameter `args` needs a type annotation
+ --> packed_never_filled.py:6:21
+  |
+6 | def scaled(x: int, *args, factor: int = 2) -> int:
+  |                     ^^^^
+  = help: take `*args` out: no call fills it (unsafe fix)
+
+3 errors

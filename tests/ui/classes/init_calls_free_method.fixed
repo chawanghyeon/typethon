@@ -25,7 +25,6 @@ class Fixed:
 
     @staticmethod
     def pick(
-        
         n: int,
     ) -> int:
         return n * 2
@@ -34,11 +33,12 @@ class Fixed:
 class Bound:
     def __init__(self) -> None:
         self.base: int = 1
-        self.total: int = self.plus(2)
+        self.total: int = self.plus(self.base, 2)
         self.last: int = 0
 
-    def plus(self, n: int) -> int:
-        return self.base + n
+    @staticmethod
+    def plus(base: int, n: int) -> int:
+        return base + n
 
 
 def main() -> None:

@@ -1,0 +1,32 @@
+class Failure(Exception):
+    def __init__(self, text: str, **details: str) -> None:
+        super().__init__(text)
+        self.details: dict[str, str] = details
+
+
+class Missing(Failure):
+    def __init__(self, text: str, key: str) -> None:
+        super().__init__(text, key=key)
+
+
+class Shape:
+    def __init__(self) -> None:
+        self.name: str | None = None
+
+
+class Square(Shape):
+    def __init__(self, name: str) -> None:
+        super().__init__()
+        self.name = name
+
+
+def main() -> None:
+    print(Square("a").name)
+    try:
+        raise Missing("no", "k")
+    except Missing as e:
+        print(e)
+
+
+if __name__ == "__main__":
+    main()

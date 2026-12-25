@@ -1,0 +1,8 @@
+error[invalid-class-definition]: `count` has a value in the class body, which every object shares, and a method sets it on one
+  --> value_set_on_one_object_below.py:12:5
+   |
+12 |     count = 0
+   |     ^^^^^^^^^
+   = help: set it in `__init__` (unsafe fix)
+
+1 error

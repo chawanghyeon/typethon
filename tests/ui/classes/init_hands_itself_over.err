@@ -1,0 +1,8 @@
+error[unbound-variable]: field `self.agents` is first assigned after this statement, which uses the whole object
+  --> init_hands_itself_over.py:13:9
+   |
+13 |         self.agents: Agents = Agents(named(self))
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: assign `self.agents` before it, or hand over the fields that are needed in place of the whole object
+
+1 error

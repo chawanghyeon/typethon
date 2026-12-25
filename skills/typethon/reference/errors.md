@@ -27,7 +27,7 @@ imports, classes and signatures before the others: an item that fails hides the 
 | `pinned-iterator` | keep the iterator in the variable or loop that made it, or pass `list(...)` of it |
 | `lent-function` | annotate the variable `Callable[[...], ...]`, or write a `def`; a function that changes or keeps its argument fits `Callable[[inout[T]], R]` or `Callable[[own[T]], R]`, and one with a `borrow` result is called, not passed; a generic function is passed as a lambda that calls it |
 | `invalid-async` | `await` the call, or pass it directly to `create_task`, `gather` or `wait_for`; give a task's parameter `own[...]`, or make what tasks share a module value |
-| `unbound-variable` | assign the variable before the branch or loop; in `__init__`, assign every field on every path |
+| `unbound-variable` | assign the variable before the branch or loop; in `__init__`, assign every field on every path; make a method it calls too early a `@staticmethod` |
 
 ## Types
 
@@ -52,7 +52,7 @@ imports, classes and signatures before the others: an item that fails hides the 
 |---|---|
 | `invalid-arguments` | match the signature the message names; many library options are literals or keywords |
 | `invalid-call` | read `zip`, `range`, `keys()` or a generator expression where it is written, or wrap it in `list(...)` |
-| `unresolved-attribute` | check the spelling and the type; a class has only the fields its `__init__` or body declares |
+| `unresolved-attribute` | check the spelling and the type; a class has only the fields its `__init__` or body declares, not those a subclass sets |
 | `unresolved-reference` | define or import the name; a comprehension variable and a caught exception end with their block |
 | `unresolved-import` | use what the message names in its place, or see [stdlib.md](stdlib.md) |
 | `missing-import` | run `--fix` |

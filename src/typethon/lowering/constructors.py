@@ -12,11 +12,11 @@ from typethon.syntax.calls import called_name, sole_argument
 from typethon.syntax.declarations import decorated_by, field_name
 from typethon.syntax.expressions import is_none, named
 from typethon.syntax.field_order import fields_first
-from typethon.syntax.free_methods import without_object
+from typethon.syntax.free_methods import start_before, without_receiver
 from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.names import stored_attributes, typed_names
 from typethon.syntax.new_nodes import annotated_assign, loaded
-from typethon.syntax.rebinding import start
+from typethon.syntax.rebinding import Position, start
 from typethon.syntax.statements import is_docstring
 from typethon.syntax.substitution import renamed
 from typethon.syntax.walk import Transformer, copied, parents_in, walk
@@ -125,19 +125,22 @@ def split_at_whole_use(cls: ast.ClassDef, init: ast.FunctionDef, receiver: str) 
     return tail
 
 
+def before_whole_use(source: str, place: Position, late: list[str], file: int | None) -> Fix:
+    found = fields_first(source, place, late, file) or without_receiver(source, place, file)
+    return found or start_before(source, place, late[0])
+
+
 def finished_tail(tail: list[ast.stmt], receiver: str, known: Container[str], source: str) -> list[ast.stmt]:
     at, place = tail[-1], start(tail[0])
     made = [renamed(receiver, NEW_OBJECT).visit(s) for s in tail]
     assigned = {n.attr for s in made for n in stored_attributes(s)}
     late = sorted(name for name in assigned if name not in known)
     if late:
-        file = span_of(tail[0]).file
-        fix = fields_first(source, place, late, file) or without_object(source, place, file)
         raise error_at(
             tail[0],
             Code.UNBOUND_VARIABLE,
             f"field `self.{late[0]}` is first assigned after this statement, which uses the whole object",
-            fix or help_only(f"assign `self.{late[0]}` before it"),
+            before_whole_use(source, place, late, span_of(tail[0]).file),
         )
     for node in walk(ast.Module(made, [])):
         if isinstance(node, ast.Return) and node.value is None:

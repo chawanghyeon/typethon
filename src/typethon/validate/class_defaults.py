@@ -11,10 +11,13 @@ from typethon.diagnostics.errors import (
     help_only,
     inserted,
 )
+from typethon.syntax.annotation_parts import name_of
 from typethon.syntax.astutil import placed, tree_text
-from typethon.syntax.expressions import literal_type_name, named
+from typethon.syntax.declarations import classes_by_name
+from typethon.syntax.expressions import is_none, literal_type_name, named
+from typethon.syntax.new_nodes import annotated_assign
 from typethon.syntax.statements import assigned_name, assigned_value, is_docstring
-from typethon.syntax.walk import walk
+from typethon.syntax.walk import copied, walk
 from typethon.validate.class_shape import (
     attribute_wrapper,
     based_on,
@@ -85,14 +88,21 @@ def start_of(init: ast.FunctionDef) -> ast.stmt:
     return init.body[at] if calls and at < len(init.body) else first
 
 
-def written_init(source: str, node: ast.ClassDef, moved: Defaults) -> Edit | None:
+def bare(node: ast.ClassDef, tree: ast.Module) -> bool:
+    classes = classes_by_name(tree.body[: tree.body.index(node)] if node in tree.body else [])
+    above = [classes.get(name_of(b)) for b in node.bases]
+    return all(c is not None and initializer(c) is None and not c.decorator_list and bare(c, tree) for c in above)
+
+
+def written_init(source: str, node: ast.ClassDef, moved: Defaults, tree: ast.Module) -> Edit | None:
     init = initializer(node)
     if init is None:
-        if node.bases:
+        if not bare(node, tree):
             return None
         last = max(moved.values(), key=lambda s: s.lineno)
         indent = " " * last.col_offset
-        body = "".join(f"{indent}    {first_value(source, name, s, 'self')}\n" for name, s in moved.items())
+        first = f"{indent}    super().__init__()\n" if node.bases else ""
+        body = first + "".join(f"{indent}    {first_value(source, name, s, 'self')}\n" for name, s in moved.items())
         return inserted((last.end_lineno or last.lineno) + 1, NO_INIT.format(indent=indent, body=body))
     before, receiver = start_of(init), init.args.args[0].arg
     lines = [f"{first_value(source, name, s, receiver)}\n{' ' * before.col_offset}" for name, s in moved.items()]
@@ -105,7 +115,7 @@ def moved_fix(source: str, node: ast.ClassDef, fields: Defaults, tree: ast.Modul
     moved = {name: item for name, item in fields.items() if name not in kept}
     if reads(tree, node.name) & set(fields):
         return None
-    made = written_init(source, node, moved) if moved else None
+    made = written_init(source, node, moved, tree) if moved else None
     if moved and made is None:
         return None
     gone = tuple(deleted_lines(item) for item in fields.values())
@@ -136,6 +146,25 @@ def inherited(node: ast.ClassDef, classes: list[ast.ClassDef]) -> set[str]:
     return {name for c in above for name in field_names(c) | inherited(c, classes)}
 
 
+def written_above(node: ast.ClassDef, name: str, classes: list[ast.ClassDef]) -> ast.expr | None:
+    for above in [c for c in classes if c.name in class_bases(node)]:
+        item = next((i for i in above.body if isinstance(i, ast.AnnAssign) and named(i.target, (name,))), None)
+        if item is not None and attribute_wrapper(item.annotation) is not None:
+            return item.annotation
+        found = written_above(above, name, classes)
+        if found is not None:
+            return found
+    return None
+
+
+def type_empty_values(node: ast.ClassDef, classes: list[ast.ClassDef]) -> None:
+    for i, item in enumerate(node.body):
+        name = assigned_name(item)
+        if name is not None and isinstance(item, ast.Assign) and is_none(item.value):
+            annotation = written_above(node, name, classes)
+            node.body[i] = item if annotation is None else annotated_assign(item, copied(annotation))
+
+
 def read_values_as_constants(tree: ast.Module) -> None:
     classes = [node for node in tree.body if isinstance(node, ast.ClassDef)]
     for node in classes:
@@ -144,3 +173,5 @@ def read_values_as_constants(tree: ast.Module) -> None:
             if isinstance(item, ast.AnnAssign) and name not in fields:
                 held = placed(ast.Name("ClassVar", ast.Load()), item.annotation)
                 item.annotation = placed(ast.Subscript(held, item.annotation, ast.Load()), item.annotation)
+    for node in classes:
+        type_empty_values(node, classes)
