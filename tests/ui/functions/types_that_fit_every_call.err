@@ -1,0 +1,57 @@
+error[missing-annotation]: parameter `value` needs a type annotation
+ --> types_that_fit_every_call.py:4:12
+  |
+4 | def render(value, compact):
+  |            ^^^^^
+  = help: write the type its calls pass: `: dict[str, int] | str` (safe fix)
+
+error[missing-annotation]: parameter `compact` needs a type annotation
+ --> types_that_fit_every_call.py:4:19
+  |
+4 | def render(value, compact):
+  |                   ^^^^^^^
+  = help: write the type its calls pass: `: bool` (safe fix)
+
+error[missing-annotation]: parameter `value` needs a type annotation
+ --> types_that_fit_every_call.py:9:11
+  |
+9 | def shown(value):
+  |           ^^^^^
+  = help: write the type its calls pass: `: Any` (safe fix)
+
+error[missing-annotation]: parameter `row` needs a type annotation
+  --> types_that_fit_every_call.py:15:10
+   |
+15 | def both(row):
+   |          ^^^
+   = help: write the type its calls pass: `: dict[str, int]` (safe fix)
+
+error[missing-annotation]: parameter `names` needs a type annotation
+  --> types_that_fit_every_call.py:19:13
+   |
+19 | def longest(names):
+   |             ^^^^^
+   = help: write the type its body reads it as: `: set[str]` (unsafe fix)
+
+error[missing-annotation]: parameter `names` needs a type annotation
+  --> types_that_fit_every_call.py:26:14
+   |
+26 | def distinct(names):
+   |              ^^^^^
+   = help: write the type its calls pass: `: list[str]` (safe fix)
+
+error[missing-annotation]: parameter `error` needs a type annotation
+  --> types_that_fit_every_call.py:30:12
+   |
+30 | def report(error):
+   |            ^^^^^
+   = help: write the type its body reads it as: `: Exception` (unsafe fix)
+
+error[missing-annotation]: parameter `text` needs a type annotation
+  --> types_that_fit_every_call.py:34:12
+   |
+34 | def number(text):
+   |            ^^^^
+   = help: write the type its calls pass: `: str` (safe fix)
+
+8 errors

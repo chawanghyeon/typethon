@@ -131,7 +131,8 @@ class Flow:
         found = []
         for function in self.called(node, scope):
             names = [p.arg for p in fixed_parameters(function.args)]
-            skipped = 1 if method_call(node) is not None and names[:1] == ["self"] else 0
+            bound = method_call(node) is not None and names[:1] in (["self"], ["cls"])
+            skipped = 1 if bound else 0
             given = [(i + skipped, a) for i, a in enumerate(node.args)]
             given += [(names.index(kw.arg), kw.value) for kw in node.keywords if kw.arg in names]
             found += [(function, position, value) for position, value in given]

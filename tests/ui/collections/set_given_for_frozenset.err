@@ -1,0 +1,8 @@
+error[invalid-argument-type]: argument 1 of `total` must be frozenset[int], got set[int]
+ --> set_given_for_frozenset.py:6:17
+  |
+6 |     print(total({1, 2}))
+  |                 ^^^^^^
+  = help: pass a `frozenset` of its items: `frozenset({1, 2})` (unsafe fix)
+
+1 error

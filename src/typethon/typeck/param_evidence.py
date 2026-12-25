@@ -9,6 +9,7 @@ from typethon.middle.program import INIT, Func, Param, ParamKind
 from typethon.middle.types import (
     BOOL,
     BYTES,
+    EXCEPTION,
     FLOAT,
     INFERRED,
     INT,
@@ -25,11 +26,13 @@ from typethon.middle.types import (
     LitT,
     Mode,
     NewT,
-    OptT,
     SetT,
     TupleT,
     Type,
+    UnionT,
     has_error,
+    json_native,
+    or_none,
     present,
     show,
 )
@@ -38,11 +41,22 @@ from typethon.syntax.calls import called_name, method_call
 from typethon.syntax.expressions import is_none, is_not, named, string_literal
 from typethon.syntax.names import is_store
 from typethon.syntax.scopes import bound_names, names_module
-from typethon.syntax.statements import assigned_target, assigned_value
+from typethon.syntax.statements import assigned_target, assigned_value, caught_classes
 from typethon.syntax.walk import parents_in, walk
 from typethon.typeck.annotations import new_type, resolve
 from typethon.typeck.lineage import PENDING, lineage, method_named, pending
-from typethon.typeck.param_uses import each_value, guessed, handed, handed_on, receiver_of, stored_field, usable
+from typethon.typeck.mixed_displays import record_type
+from typethon.typeck.param_uses import (
+    each_value,
+    guessed,
+    handed,
+    handed_on,
+    library_result,
+    other_kinds,
+    receiver_of,
+    stored_field,
+    usable,
+)
 from typethon.typeck.state import FnCtxt
 from typethon.validate.function_rules import values_returned
 
@@ -64,7 +78,8 @@ RESULTS: dict[str, Type] = {"len": INT, "ord": INT, "int": INT, "str": STR, "rep
 RESULTS |= {"input": STR, "bool": BOOL, "isinstance": BOOL, "hex": STR, "oct": STR, "bin": STR, "bytes": BYTES}
 TEXT_RESULTS = {"strftime", "isoformat", "hexdigest"}
 FILES: dict[Type, Type] = {ClassT("TextIO"): STR, ClassT("BinaryIO"): BYTES}
-ITEMS: dict[Type, Type] = {STR: STR, BYTES: INT, **FILES}
+ITEMS: dict[Type, Type] = {STR: STR, BYTES: INT, JSONV: JSONV, **FILES}
+TABLE = DictT(STR, JSONV)
 FORMATS: dict[str, Type] = {**dict.fromkeys("bcdoxX", INT), "s": STR}
 BUILTIN_NAMES = {name for kind in (str, bytes, list, dict, set, int) for name in dir(kind)} | FILE_METHODS
 Source = tuple[ast.expr, bool, int | None]
@@ -94,11 +109,17 @@ def plain(t: Type | None) -> Type | None:
 
 def one_of(found: list[Type | None]) -> Type | None:
     known = {show(t): t for t in found if t is not None}
-    return next(iter(known.values())) if len(known) == 1 else None
+    typed = [t for t in known.values() if t != JSONV] or [*known.values()]
+    return typed[0] if len(typed) == 1 else None
 
 
 def only(found: list[Type | None]) -> Type | None:
-    return None if None in found else one_of(found)
+    if any(t is None for t in found):
+        return None
+    known = [t for t in found if t is not None]
+    if JSONV in known:
+        return JSONV if all(map(json_native, known)) else None
+    return one_of([*known])
 
 
 class Evidence:
@@ -117,6 +138,7 @@ class Evidence:
         self.methods = {f.node.name for f in cx.funcs.values() if f.owner is not None and f.node.lineno > 0}
         self.declared: dict[str, ast.expr] = {}
         self.sources: dict[str, list[Source]] = {}
+        self.caught: dict[str, ast.ExceptHandler] = {}
         for n in inside:
             self.keep_source(n)
         self.known: dict[str, Type | None] = {}
@@ -142,6 +164,8 @@ class Evidence:
             self.bind(n.target, n.iter, True)
         elif isinstance(n, ast.withitem) and n.optional_vars is not None:
             self.bind(n.optional_vars, n.context_expr, False)
+        elif isinstance(n, ast.ExceptHandler) and n.name is not None:
+            self.caught[self.cx.bindings.handlers.get(n, n.name)] = n
 
     def bind(self, target: ast.expr, value: ast.expr, looped: bool) -> None:
         parts = [*enumerate(target.elts)] if isinstance(target, ast.Tuple | ast.List) else [(None, target)]
@@ -166,12 +190,15 @@ class Evidence:
         if kind is not None:
             return kind
         shown = [t for use in uses for t in self.shown_by(use) if t is not None]
-        return (one_of([*shown]) if shown else self.taken(uses)) or self.class_with(uses)
+        typed = [t for t in shown if t != JSONV]
+        found = (one_of([*typed]) if typed else self.taken(uses)) or self.class_with(uses)
+        return found or (JSONV if shown and not typed else None)
 
     def taken(self, uses: Sequence[ast.expr]) -> Type | None:
         given = [pair for call in self.calls for pair in handed(self.cx, self.func, call, self.local, guess=True)]
         found = [present(t) for a, t in given if any(a is use for use in uses)]
-        return one_of([t for t in found if t is not None and t != JSONV and (usable(t) or isinstance(t, NewT))])
+        exact = [t for t in found if t is not None and t != JSONV and not isinstance(t, UnionT)]
+        return one_of([t for t in exact if usable(t) or isinstance(t, NewT)])
 
     def handed_on(self, call: ast.Call, name: str) -> list[Type]:
         return handed_on(self.cx, self.func, call, self.local, name)
@@ -206,7 +233,7 @@ class Evidence:
         if is_text(held):
             return STR
         if isinstance(held, ast.Tuple | ast.List | ast.Set):
-            return one_of([self.type_of(part) for part in held.elts])
+            return self.one_type(held.elts)
         t = self.type_of(held)
         return t.key if isinstance(t, DictT) else t.elem if isinstance(t, ListT | SetT) else None
 
@@ -308,6 +335,8 @@ class Evidence:
             return None
         if e.attr in SHARED_METHODS:
             return self.text_type(e.attr, call)
+        if e.attr == "decode":
+            return BYTES if all(map(is_text, call.args)) else None
         if e.attr == "append" and len(call.args) == 1:
             item = self.type_of(call.args[0])
             return None if item is None else ListT(item)
@@ -321,7 +350,18 @@ class Evidence:
         if method in TEXT_METHODS:
             return STR
         given = self.scalar(call.args[0]) if call.args else None
-        return given if given in (STR, BYTES) else STR if self.texts_only else None
+        if given in (STR, BYTES):
+            return given
+        return STR if self.texts_only else self.passed_along(method, call)
+
+    def passed_along(self, method: str, call: ast.Call) -> Type | None:
+        if self.text_result(STR, method) != STR:
+            return None
+        around = self.parents.get(call)
+        target = assigned_target(around) if isinstance(around, ast.Assign) else None
+        kept = self.of(self.cx.bindings.key(target)) if isinstance(target, ast.Name) else None
+        asked = one_of([*self.shown_by(call), kept]) or self.taken([call])
+        return next((t for t in (STR, BYTES) if t == asked), None)
 
     def file_type(self, e: ast.Attribute, use: ast.expr) -> Type | None:
         if not isinstance(use, ast.Name):
@@ -419,6 +459,8 @@ class Evidence:
             return held.elem
         if isinstance(held, DictT):
             return held.key
+        if isinstance(held, TupleT):
+            return only([*held.elems])
         return None if held is None else ITEMS.get(held)
 
     def items_called(self, e: ast.Call) -> Type | None:
@@ -430,6 +472,7 @@ class Evidence:
             elems = (*((INT,) if name == "enumerate" else ()), *parts)
             return TupleT(elems) if parts and len(parts) == (1 if name == "enumerate" else len(e.args)) else None
         held = None if method is None or e.args else self.type_of(method[1].value)
+        held = TABLE if held == JSONV else held
         if method is None or not isinstance(held, DictT):
             return None
         return {"items": TupleT((held.key, held.value)), "values": held.value}.get(method[1].attr)
@@ -437,7 +480,7 @@ class Evidence:
     def source_type(self, source: Source) -> Type | None:
         value, looped, at = source
         held = self.item_of(value) if looped else self.type_of(value)
-        if at is None:
+        if at is None or held == JSONV:
             return held
         if isinstance(held, ListT) and not looped:
             return held.elem
@@ -455,8 +498,15 @@ class Evidence:
         held = None if var is None else plain(var.type)
         if held is not None or key in self.sources or key in self.declared:
             return held or self.once(f"name {key}", lambda: self.local_type(key))
+        if key in self.caught:
+            return self.exception_type(self.caught[key])
         init = self.cx.funcs.get(INIT)
         return init.vars[e.id].type if init is not None and e.id in init.vars else None
+
+    def exception_type(self, handler: ast.ExceptHandler) -> Type:
+        names = [kind.id for kind in caught_classes(handler) if named(kind, self.cx.module.thrown.bases)]
+        whole = len(names) == len(caught_classes(handler)) == 1
+        return self.cx.libraries.object_type(names[0]) if whole else EXCEPTION
 
     def local_type(self, key: str) -> Type | None:
         if key in self.declared:
@@ -464,8 +514,8 @@ class Evidence:
                 return resolve(self.cx, self.declared[key])
         sources = self.sources.get(key, [])
         found = one_of([self.source_type(source) for source in sources])
-        if found is None and any(looped for _, looped, _ in sources):
-            return self.of(key)
+        if found in (None, JSONV) and any(looped for _, looped, _ in sources):
+            return self.of(key) or found
         return found or self.filled(key)
 
     def filled(self, key: str) -> Type | None:
@@ -516,7 +566,7 @@ class Evidence:
         stores = [n for n in walk(self.body) if isinstance(n, ast.Assign | ast.AnnAssign)]
         kept = [s for s in stores if stored_field(assigned_target(s), receiver_of(self.func)) == name]
         values = [value for value in map(assigned_value, kept) if value is not None]
-        return one_of([self.type_of(value) for value in values])
+        return self.one_type(values)
 
     def result_of(self, func: Func) -> Type | None:
         if func.generator:
@@ -524,17 +574,38 @@ class Evidence:
         return plain(func.returned) or self.other(func).once("return", self.other(func).returned_type)
 
     def returned_type(self) -> Type | None:
-        values = values_returned(self.body)
-        found = only([self.type_of(value) for value in values if not is_none(value)])
-        return OptT(found) if found is not None and any(map(is_none, values)) else found
+        return self.either([*values_returned(self.body)])
+
+    def either(self, values: Sequence[ast.expr]) -> Type | None:
+        given = [value for value in values if not is_none(value)]
+        found = only([self.type_of(value) for value in given]) or self.by_parts(given)
+        return or_none(found) if found is not None and len(given) < len(values) else found
+
+    def by_parts(self, values: Sequence[ast.expr]) -> Type | None:
+        rows = [value.elts for value in values if isinstance(value, ast.Tuple)]
+        if len(rows) < len(values) or len({len(row) for row in rows}) != 1:
+            return None
+        parts = [self.either(column) for column in zip(*rows, strict=True)]
+        known = [t for t in parts if t is not None]
+        return TupleT(tuple(known)) if known and len(known) == len(parts) else None
+
+    def one_type(self, parts: Sequence[ast.expr]) -> Type | None:
+        return one_of([self.type_of(part) for part in parts])
 
     def type_List(self, e: ast.List) -> Type | None:
-        item = one_of([self.type_of(part) for part in e.elts])
+        item = self.one_type(e.elts)
         return None if item is None else ListT(item)
 
     def type_Dict(self, e: ast.Dict) -> Type | None:
         keys = [key for key in e.keys if key is not None]
-        return self.table_of(keys, e.values) if len(keys) == len(e.values) else None
+        table = self.table_of(keys, e.values) if len(keys) == len(e.values) else None
+        kinds = {show(t): t for t in map(self.type_of, e.values) if t is not None}
+        mixed = len(kinds) > 1 and all(json_native(t) and not isinstance(t, NewT) for t in kinds.values())
+        return table or (record_type(self.cx, e) if mixed else None)
+
+    def type_Set(self, e: ast.Set) -> Type | None:
+        item = self.one_type(e.elts)
+        return None if item is None else SetT(item)
 
     def type_ListComp(self, e: ast.ListComp) -> Type | None:
         item = self.type_of(e.elt)
@@ -572,7 +643,7 @@ class Evidence:
         return one_of([self.type_of(e.body), self.type_of(e.orelse)])
 
     def type_BoolOp(self, e: ast.BoolOp) -> Type | None:
-        return one_of([self.type_of(value) for value in e.values])
+        return self.one_type(e.values)
 
     def type_Compare(self, e: ast.Compare) -> Type | None:
         return BOOL
@@ -589,8 +660,9 @@ class Evidence:
         if held is not None and held in FILES:
             line = FILES[held]
             return line if f.attr in ("read", "readline") else ListT(line) if f.attr == "readlines" else None
-        if isinstance(held, DictT):
-            return held.value if f.attr in BY_KEY and e.args else held if f.attr == "copy" else None
+        table = TABLE if held == JSONV and f.attr in BY_KEY else held
+        if isinstance(table, DictT):
+            return table.value if f.attr in BY_KEY and e.args else table if f.attr == "copy" else None
         return self.text_result(held, f.attr) if held is not None and held in (STR, BYTES) else None
 
     def text_result(self, held: Type, name: str) -> Type | None:
@@ -610,7 +682,7 @@ class Evidence:
 
     def type_Call(self, e: ast.Call) -> Type | None:
         if isinstance(e.func, ast.Attribute):
-            return self.method_result(e, e.func) or self.checked(e)
+            return self.method_result(e, e.func) or self.checked(e) or library_result(self.cx, e, self.local)
         if not isinstance(e.func, ast.Name):
             return None
         name = e.func.id
@@ -650,8 +722,11 @@ class Evidence:
 
     def type_Subscript(self, e: ast.Subscript) -> Type | None:
         held = self.type_of(e.value)
-        if held == STR or isinstance(e.slice, ast.Slice):
+        if held in (STR, JSONV) or isinstance(e.slice, ast.Slice):
             return held
+        if isinstance(held, TupleT):
+            at = e.slice.value if isinstance(e.slice, ast.Constant) else None
+            return held.elems[at] if isinstance(at, int) and at < len(held.elems) else None
         return held.elem if isinstance(held, ListT) else held.value if isinstance(held, DictT) else None
 
 
@@ -659,6 +734,6 @@ def type_from_operations(evidence: Evidence, param: Param) -> Type | None:
     evidence.start()
     t = evidence.of(param.name)
     if param.kind in (ParamKind.POSITIONAL, ParamKind.KEYWORD):
-        return t
+        return None if t is None or other_kinds(evidence.body, param.name, t) else t
     given = [pair for call in evidence.calls for pair in evidence.handed_on(call, param.name)]
     return (None if t is None else each_value(param.kind, t)) or one_of([*given])

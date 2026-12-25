@@ -17,5 +17,6 @@ error[invalid-argument-type]: argument 1 of `total` must be frozenset[int], got 
   |
 8 |     print(total({1, 2}), a, b)
   |                 ^^^^^^
+  = help: pass a `frozenset` of its items: `frozenset({1, 2})` (unsafe fix)
 
 3 errors

@@ -2,10 +2,11 @@ import ast
 
 from typethon.diagnostics.errors import Fix, Span, help_only, span_of
 from typethon.middle.contracts import nameable, type_advice
+from typethon.middle.library import Derived
 from typethon.middle.program import FIELD_LOCAL, INIT, Func, Param, ParamKind
-from typethon.middle.types import JSONV, STR, DictT, FnT, ListT, RefinedT, Type
+from typethon.middle.types import JSONV, STR, DictT, FnT, ListT, RefinedT, Type, members_of, present, show
 from typethon.syntax.astutil import tree_text, whole_function
-from typethon.syntax.calls import before_star
+from typethon.syntax.calls import before_star, calls_builtin
 from typethon.syntax.expressions import access_path, dotted_name, named
 from typethon.syntax.names import free_name
 from typethon.syntax.rebinding import outside_texts, start
@@ -17,6 +18,7 @@ from typethon.typeck.state import FnCtxt
 
 SHOWN = 60
 TEXT_ONLY = {("open", 1), ("open", 2), ("int", 2)}
+BUILTIN_KINDS = ("str", "bytes", "int", "float", "bool", "list", "dict", "tuple", "set")
 Handed = list[tuple[ast.expr, Type]]
 
 
@@ -51,17 +53,45 @@ def paired(callee: Func, e: ast.Call, args: list[ast.expr]) -> list[tuple[ast.ex
 
 
 def handed_to_library(cx: FnCtxt, e: ast.Call, args: list[ast.expr], local: set[str]) -> Handed:
-    path = dotted_name(e.func)
-    first = access_path(e.func)[0]
-    if path is None or (named(first, local) and not names_module(first)) or path in cx.funcs:
+    path = library_path(cx, e, local)
+    if path is None:
         return []
     if (path, len(e.args)) in TEXT_ONLY:
         return [(a, STR) for a in args[:1]]
     if path in cx.libraries.writes_json:
         return [(a, JSONV) for a in args[:1]]
-    derived = cx.libraries.derived
-    found = derived.get(f"{path}/{len(e.args)}") or derived.get(path)
+    found = library_entry(cx, e, path)
     return [] if found is None else [(a, t) for a, t in zip(args, found.takes, strict=False) if t is not None]
+
+
+def library_path(cx: FnCtxt, e: ast.Call, local: set[str]) -> str | None:
+    path = dotted_name(e.func)
+    first = access_path(e.func)[0]
+    return None if (named(first, local) and not names_module(first)) or path in cx.funcs else path
+
+
+def library_entry(cx: FnCtxt, e: ast.Call, path: str) -> Derived | None:
+    derived = cx.libraries.derived
+    return derived.get(f"{path}/{len(e.args)}") or derived.get(path)
+
+
+def library_result(cx: FnCtxt, e: ast.Call, local: set[str]) -> Type | None:
+    path = library_path(cx, e, local)
+    found = None if path is None else library_entry(cx, e, path)
+    return None if found is None else found.gives
+
+
+def kind_name(name: str) -> str:
+    return "number" if name in ("int", "float", "bool") else name
+
+
+def other_kinds(body: ast.AST, name: str, held: Type) -> bool:
+    if present(held) == JSONV:
+        return False
+    tests = [n for n in walk(body) if isinstance(n, ast.expr) and calls_builtin(n, "isinstance") and len(n.args) == 2]
+    asked = [part for n in tests if named(n.args[0], (name,)) for part in walk(n.args[1]) if named(part, BUILTIN_KINDS)]
+    held_kinds = {kind_name(show(t).partition("[")[0]) for t in members_of(present(held) or held)}
+    return any(isinstance(part, ast.Name) and kind_name(part.id) not in held_kinds for part in asked)
 
 
 def param_place(func: Func, name: str) -> Span:
@@ -137,7 +167,7 @@ def type_from_uses(cx: FnCtxt, func: Func, name: str) -> Type | None:
     found = [t for _, t in given if usable(t)]
     held = found[0] if found and all(t == found[0] for t in found) else None
     kind = next((p.kind for p in func.params if p.name == name), ParamKind.POSITIONAL)
-    return None if held is None else each_value(kind, held)
+    return None if held is None or other_kinds(body, name, held) else each_value(kind, held)
 
 
 def operation(source: str, parent: ast.AST | None, around: ast.AST | None, use: ast.Name) -> str:

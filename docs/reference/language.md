@@ -680,6 +680,7 @@ A value of `T | None` is tested before it is used as a `T` (`optional-value`).
 - `x is y` compares with `None` or two members of one enum. Objects are compared by `==` or a field.
 - `None` alone and `type[C]` are no types of a value: write `str | None` in each part of a tuple, and `Callable[[str], C]`
   for a class that is passed to be called.
+- `month, year = None, None` after a branch that gave both a `str` makes each a `str | None`, as `month = None` does.
 - A parameter or a field whose default is `None` has the type `T | None`, which the fix writes for `x: T = None`.
 - A function that always raises or exits is annotated `-> NoReturn`, and a call of it narrows as `raise` does.
 - In a `match`, every value reaches a case. A missing enum member, subclass, union member or `None` is

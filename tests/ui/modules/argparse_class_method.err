@@ -1,0 +1,8 @@
+error[missing-annotation]: parameter `args` needs a type annotation
+ --> argparse_class_method.py:6:18
+  |
+6 |     def add(cls, args) -> None:
+  |                  ^^^^
+  = help: write the type its calls pass: `: argparse.Namespace` (safe fix)
+
+1 error

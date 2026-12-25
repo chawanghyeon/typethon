@@ -49,6 +49,7 @@ from typethon.typeck.assignments import (
     check_writable,
     gives_another,
     is_among,
+    learned_type,
     lendable_part,
     new_type_of,
     note_change,
@@ -338,6 +339,9 @@ def bind_parts(cx: FnCtxt, target: ast.Tuple, elems: tuple[Type, ...]) -> None:
             store_part(cx, part, elem)
             continue
         note_change(cx, part)
+        optional = learned_type(cx, part, variable(cx, part)[1])
+        if isinstance(optional, OptT) and wrapped_by(elem, optional):
+            bind_local(cx, part, None, optional)
         var = variable(cx, part)[1]
         if var is not None:
             unpack_over(cx, part, var, elem)

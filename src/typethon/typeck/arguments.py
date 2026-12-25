@@ -25,13 +25,16 @@ from typethon.middle.types import (
     ClassT,
     DictT,
     EnumT,
+    FrozenSetT,
     ListT,
     Mode,
     OptT,
+    SetT,
     TupleT,
     Type,
     UnionT,
     VarTupleT,
+    components,
     members_of,
     present,
     show,
@@ -52,6 +55,12 @@ from typethon.typeck.tables import as_builtin, declared_as
 from typethon.typeck.typed_dict_calls import typed_hint
 from typethon.typeck.typed_reads import typed_first
 from typethon.typeck.variables import named_variable, require_settled
+
+OTHER_FORMS: dict[type, tuple[str, type | None]] = {
+    ListT: ("tuple", VarTupleT),
+    VarTupleT: ("list", ListT),
+    SetT: ("frozenset", FrozenSetT),
+}
 
 
 def extern(cx: FnCtxt, e: ast.Call, found: Native) -> Type:
@@ -183,10 +192,9 @@ def as_list_display(a: ast.expr, got: Type, wanted: Type) -> Fix | None:
 def as_sequence(a: ast.expr, got: Type, wanted: Type) -> Fix | None:
     if isinstance(got, TupleT):
         return as_list_display(a, got, wanted)
-    if not isinstance(got, ListT):
-        return None
-    name, other = ("list", ListT) if isinstance(got, VarTupleT) else ("tuple", VarTupleT)
-    if not any(type(m) is other and m == other(got.elem) for m in members_of(present(wanted) or wanted)):
+    name, other = OTHER_FORMS.get(type(got), ("", None))
+    held = [m for m in members_of(present(wanted) or wanted) if type(m) is other]
+    if not any(components(m) == components(got) for m in held):
         return None
     text = f"{name}({source_text(a)})"
     return Fix(f"pass a `{name}` of its items: `{text}`", Applicability.UNSAFE, (replaced(a, text),))

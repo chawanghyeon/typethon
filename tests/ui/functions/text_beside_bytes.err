@@ -1,0 +1,15 @@
+error[missing-annotation]: parameter `line` needs a type annotation
+ --> text_beside_bytes.py:1:12
+  |
+1 | def titled(line):
+  |            ^^^^
+  = help: write the type its body reads it as: `: str` (unsafe fix)
+
+error[missing-annotation]: parameter `raw` needs a type annotation
+ --> text_beside_bytes.py:6:10
+  |
+6 | def read(raw):
+  |          ^^^
+  = help: write the type its body reads it as: `: bytes` (unsafe fix)
+
+2 errors

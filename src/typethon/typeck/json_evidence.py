@@ -3,7 +3,7 @@ from dataclasses import replace
 
 from typethon.diagnostics.errors import Applicability, Fix, span_of, written_after
 from typethon.middle.program import Param, ParamKind
-from typethon.middle.types import JSON_VALUE, JSONV, STR, DictT, ListT, Type, json_native, present
+from typethon.middle.types import JSON_VALUE, JSONV, ListT, Type, json_native, present
 from typethon.syntax.astutil import source_text
 from typethon.syntax.calls import calls_builtin
 from typethon.syntax.expressions import named as named_target
@@ -12,11 +12,10 @@ from typethon.syntax.rebinding import start, statement_at
 from typethon.syntax.statements import assigned_target
 from typethon.syntax.walk import walk
 from typethon.typeck.lineage import PENDING
-from typethon.typeck.param_evidence import Evidence, literal_type
-from typethon.typeck.param_uses import handed
+from typethon.typeck.param_evidence import TABLE, Evidence, literal_type
+from typethon.typeck.param_uses import handed, other_kinds
 from typethon.typeck.state import FnCtxt
 
-TABLE = DictT(STR, JSONV)
 READ_BY_KEY = ("get", "pop", "setdefault")
 TABLE_METHODS = {*READ_BY_KEY, "items", "keys", "values", "copy", "update"}
 
@@ -110,6 +109,15 @@ class JsonUses:
             literal_type(self.cx, v) or type(v) for v in e.values if isinstance(v, ast.Constant | ast.Dict | ast.List)
         }
         return len(kinds) > 1
+
+
+def tested_any(evidence: Evidence, p: Param) -> Type | None:
+    if JSON_VALUE not in evidence.cx.classes:
+        return None
+    found, uses = JsonUses(evidence), evidence.uses(p.name)
+    if not any(map(found.tested, uses)):
+        return None
+    return JSONV if other_kinds(evidence.body, p.name, TABLE) or not found.table(uses) else None
 
 
 def type_from_json(evidence: Evidence, p: Param) -> Type | None:

@@ -108,7 +108,8 @@ def only_type(a: Arg) -> Type | None:
 
 
 def derived(key: str, entry: Entry) -> Derived:
-    return Derived(partial(written, entry), partial(typed, key, entry), takes=tuple(map(only_type, entry.args)))
+    takes, gives = tuple(map(only_type, entry.args)), None if isinstance(entry.ret, str) else entry.ret
+    return Derived(partial(written, entry), partial(typed, key, entry), takes=takes, gives=gives)
 
 
 def entries(table: Mapping[str, Entry], *includes: str) -> dict[str, Derived]:

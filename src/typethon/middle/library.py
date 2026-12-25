@@ -169,6 +169,7 @@ class Derived:
     check: CallCheck | None = None
     runs: bool = False
     takes: tuple[Type | None, ...] = ()
+    gives: Type | None = None
 
 
 @dataclass(frozen=True)

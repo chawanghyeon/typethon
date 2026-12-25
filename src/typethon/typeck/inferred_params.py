@@ -34,25 +34,36 @@ from typethon.middle.contracts import (
 from typethon.middle.program import INIT, LAMBDA, Class, Func, NestedDef, Param, ParamKind, shown_name
 from typethon.middle.special import SPECIAL
 from typethon.middle.types import (
+    EXCEPTION,
     FLOAT,
     INT,
+    JSON_VALUE,
     JSONV,
     NONE,
     PRIMS,
     STR,
     BoxFnT,
+    ClassT,
     ClosureT,
     CoroT,
     DictT,
+    DynT,
+    EnumT,
     FnT,
     ListT,
     LitT,
     Mode,
     NewT,
     OptT,
+    SetT,
+    TupleT,
     Type,
     UnionT,
+    VarTupleT,
+    components,
+    json_native,
     json_shaped,
+    members_of,
     present,
     show,
 )
@@ -66,7 +77,7 @@ from typethon.syntax.walk import children, walk
 from typethon.typeck.bare_types import bare_parameter
 from typethon.typeck.caller_evidence import Callers
 from typethon.typeck.field_evidence import field_of, type_from_field
-from typethon.typeck.json_evidence import type_from_json
+from typethon.typeck.json_evidence import tested_any, type_from_json
 from typethon.typeck.library_objects import read_items
 from typethon.typeck.lineage import (
     PENDING,
@@ -233,13 +244,70 @@ def passed_to(cx: FnCtxt, func: Func, arg: ast.arg) -> list[Type]:
     return passed + ([] if held_types(cx, passed) else overriding_types(cx, func, arg))
 
 
-def known_already(callers: Callers, func: Func, arg: ast.arg) -> Type | None:
+def known_already(callers: Callers, func: Func, p: Param, arg: ast.arg) -> Type | None:
     cx, evidence = callers.cx, callers.of(func)
     held = joined_types(cx, passed_to(cx, func, arg))
     if held:
-        return held[0] if len(held) == 1 else None
+        return widened(callers, func, p, held[0]) if len(held) == 1 else None
     distinct = evidence.distinct_with(evidence.uses(arg.arg))
-    return distinct or type_from_uses(cx, func, arg.arg)
+    if distinct is not None:
+        return distinct
+    asked = type_from_uses(cx, func, arg.arg)
+    return None if asked is None or isinstance(present(asked), UnionT) else agreed(callers, func, p, asked)
+
+
+def related(cx: FnCtxt, base: Type, name: str) -> bool:
+    if not isinstance(base, ClassT | DynT):
+        return name in cx.module.thrown.bases
+    if base.name not in cx.classes or name not in cx.classes or cx.classes[base.name].protocol:
+        return True
+    return base.name in lineage(cx, name)
+
+
+def fits(cx: FnCtxt, wanted: Type, given: Type) -> bool:
+    t, got = present(wanted) or wanted, present(given) or given
+    if t == got or (t, got) == (FLOAT, INT) or got == JSONV or isinstance(t, FnT) or isinstance(got, EnumT):
+        return True
+    if t == JSONV:
+        return json_shaped(got, record_names(cx))
+    if isinstance(t, UnionT) or isinstance(got, UnionT):
+        return all(any(fits(cx, member, part) for member in members_of(t)) for part in members_of(got))
+    if isinstance(got, ClassT | DynT) and (t == EXCEPTION or isinstance(t, ClassT | DynT)):
+        return related(cx, t, got.name)
+    if isinstance(t, VarTupleT) and type(got) is TupleT:
+        return all(fits(cx, t.elem, part) for part in got.elems)
+    inside, held = components(t), components(got)
+    same = type(t) is type(got) and 0 < len(inside) == len(held)
+    return same and all(fits(cx, a, b) for a, b in zip(inside, held, strict=True))
+
+
+def misfits(callers: Callers, func: Func, p: Param, t: Type) -> list[Type]:
+    given = [present(got) or got for got in callers.passed(func, p) if got is not None and got != NONE]
+    return [got for got in given if not awaits_type(got) and not fits(callers.cx, t, got)]
+
+
+def widened(callers: Callers, func: Func, p: Param, t: Type) -> Type:
+    cx, given = callers.cx, [t, *misfits(callers, func, p, t)]
+    held = joined_types(cx, given)
+    return json_mix(cx, given) or (held[0] if len(held) == 1 else PENDING)
+
+
+def agreed(callers: Callers, func: Func, p: Param, t: Type) -> Type:
+    cx, others = callers.cx, misfits(callers, func, p, t)
+    if not others:
+        return t
+    given = from_callers(cx, [*callers.passed(func, p)])
+    looped = type(t) is ListT and isinstance(present(given), SetT | DictT | VarTupleT)
+    if given is not None and (looped or fits(cx, given, t)):
+        return given
+    return json_mix(cx, [t, *others]) or PENDING
+
+
+def json_mix(cx: FnCtxt, held: list[Type]) -> Type | None:
+    kinds = {ListT if isinstance(t, ListT | TupleT) else type(t) for t in held}
+    mixed = len(kinds) > 1 and any(isinstance(t, DictT | ListT) for t in held)
+    plain_json = all(json_native(t) and not isinstance(t, NewT) for t in held)
+    return JSONV if mixed and JSON_VALUE in cx.classes and plain_json else None
 
 
 def optional_with(t: Type, given: Collection[Type]) -> Type:
@@ -264,14 +332,26 @@ def from_every_caller(callers: Callers, func: Func, p: Param) -> Type | None:
 
 def from_body(callers: Callers, func: Func, p: Param) -> Type | None:
     evidence = callers.of(func)
-    return type_from_operations(evidence, p) or type_from_field(evidence, p.name) or type_from_json(evidence, p)
+    shown = tested_any(evidence, p) or type_from_operations(evidence, p)
+    t = shown or type_from_field(evidence, p.name) or type_from_json(evidence, p)
+    return None if t is None else agreed(callers, func, p, t)
 
 
 def from_some_caller(callers: Callers, func: Func, p: Param) -> Type | None:
     return from_callers(callers.cx, callers.passed(func, p))
 
 
-GUESSES: tuple[Callable[[Callers, Func, Param], Type | None], ...] = (from_every_caller, from_body, from_some_caller)
+def from_wide_use(callers: Callers, func: Func, p: Param) -> Type | None:
+    asked = type_from_uses(callers.cx, func, p.name)
+    return None if asked is None else agreed(callers, func, p, asked)
+
+
+GUESSES: tuple[Callable[[Callers, Func, Param], Type | None], ...] = (
+    from_every_caller,
+    from_body,
+    from_some_caller,
+    from_wide_use,
+)
 
 
 def guess_pending(cx: FnCtxt) -> None:
@@ -281,7 +361,7 @@ def guess_pending(cx: FnCtxt) -> None:
     callers = Callers(cx)
     for place, (func, p) in waiting.items():
         arg = next(a for a in own_parameters(func.node.args) if a.arg == p.name)
-        keep_guess(cx, place, known_already(callers, func, arg))
+        keep_guess(cx, place, known_already(callers, func, p, arg))
         if held_types(cx, passed_to(cx, func, arg)):
             cx.guessed.setdefault(place, PENDING)
     found = True
@@ -372,7 +452,8 @@ def joined_types(cx: FnCtxt, passed: list[Type], stored: bool = False) -> list[T
     together = holder(cx, held) if len(held) > 1 else None
     if len(held) > 1 and together is None:
         table = table_holder(cx, held)
-        together = table if stored or table in (DictT(STR, JSONV), ListT(JSONV)) else None
+        whole = stored or table in (DictT(STR, JSONV), ListT(JSONV))
+        together = table if whole else json_mix(cx, held)
     return held if together is None else [together]
 
 
@@ -457,9 +538,9 @@ def param_fix(cx: FnCtxt, func: Func, arg: ast.arg) -> Fix:
     held = joined_types(cx, passed)
     if len(held) > 1:
         return several(cx, held, "its calls pass")
-    distinct = isinstance(cx.guessed.get(span_of(arg)), NewT)
-    t = held[0] if held else None if distinct else type_from_uses(cx, func, arg.arg)
-    if t is None:
+    told = cx.guessed.get(span_of(arg))
+    t = held[0] if held else None if isinstance(told, NewT) else type_from_uses(cx, func, arg.arg)
+    if t is None or (told is not None and told != t):
         return from_operations(cx, func, arg, NONE in passed)
     t = described(loose_annotation(arg), t)
     if t is None or (NONE in passed and isinstance(t, FnT)):
