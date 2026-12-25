@@ -25,6 +25,7 @@ from typethon.typeck.annotations import constant_type, constant_value, defaults_
 from typethon.typeck.any_copies import reject_changed_copies
 from typethon.typeck.assignments import share_captures, share_mutability
 from typethon.typeck.awaits import closes_later
+from typethon.typeck.bare_types import report_bare
 from typethon.typeck.blocks import block
 from typethon.typeck.broken_bodies import report_contracts
 from typethon.typeck.callee import typed_call
@@ -552,6 +553,7 @@ def report_unsettled(cx: FnCtxt) -> None:
         with cx.errors.within(init.node if init else None):
             raise uninferred(cx, target, literal)
     report_pending(cx)
+    report_bare(cx)
     report_results(cx)
     report_fields(cx)
     for func in [f for f in cx.funcs.values() if f.name in cx.checked]:

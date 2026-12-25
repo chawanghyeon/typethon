@@ -5,6 +5,6 @@ error[moved-value]: `xs` is used after it was moved
    |          -- moved here
 21 |     grow(xs)
    |          ^^
-   = help: keep a copy: `xs.copy()` (unsafe fix)
+   = help: keep a copy: `ys.copy()` (unsafe fix)
 
 1 error

@@ -17,7 +17,7 @@ def third(xs: inout[list[int]]) -> None:
 def main() -> None:
     zs = [1]
     total = zs
-    rows = [zs.copy()]
+    rows = [total.copy()]
     print(zs, rows, first(), second())
 
 

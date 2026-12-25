@@ -1,4 +1,5 @@
 import ast
+from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Fix, error_at, help_only, inside_library, span_of, top_of
@@ -291,7 +292,8 @@ def type_test(cx: FnCtxt, e: ast.Compare) -> Type | None:
         cx.enter.expr(cx, test, BOOL, Mode.READ)
         when_true, when_false = narrowing(cx, test)
         cx.instance_tests[e] = (when_false, when_true) if negate else (when_true, when_false)
-        return rewrite_as(cx, e, Rewrite(test, negate=negate))
+        asked = cx.rewrites.get(test, Rewrite(test))
+        return rewrite_as(cx, e, replace(asked, negate=asked.negate != negate))
     answer = runtime_class(t) == right.id
     fix = without_test(cx, e, answer != negate, certain(t, right.id)) if same_in_cpython(cx, t, right.id) else NO_TEST
     problem = one_answer(t)

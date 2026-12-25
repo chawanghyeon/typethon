@@ -18,6 +18,7 @@ from typethon.syntax.astutil import placed, relocated, source_text, write_as
 from typethon.syntax.declarations import defines
 from typethon.syntax.expressions import is_none, named
 from typethon.syntax.imports import imports_by_name
+from typethon.syntax.names import read_names
 from typethon.syntax.new_nodes import loaded, name_import, store_name
 from typethon.syntax.scopes import Shadowing, global_names
 from typethon.syntax.statements import after_imports
@@ -92,12 +93,18 @@ def class_aliases(tree: ast.Module, given: set[str]) -> Aliases:
     times = Counter(name for stmt in tree.body for name in bound_by(stmt))
     known = {name for name in given if name not in times}
     once = {name for name, count in times.items() if count == 1} - global_names(walk(tree))
+    functions = set[str]()
     found: Aliases = {}
     for stmt in tree.body:
         assigned = constant(stmt) if isinstance(stmt, ast.Assign) else None
-        if isinstance(stmt, ast.ClassDef) and stmt.name in once:
-            known.add(stmt.name)
-        elif assigned is not None and assigned[0] in once and names_classes(assigned[1].value, {*known, *found}):
+        if defines(stmt) and stmt.name in once:
+            (known if isinstance(stmt, ast.ClassDef) else functions).add(stmt.name)
+        elif assigned is None or assigned[0] not in once:
+            continue
+        elif named(assigned[1].value, functions):
+            functions.add(assigned[0])
+            found[assigned[0]] = assigned[1].value
+        elif names_classes(assigned[1].value, {*known, *found}):
             found[assigned[0]] = assigned[1].value
     return found
 
@@ -106,10 +113,14 @@ class ClassWriter(Shadowing):
     def __init__(self, aliases: Aliases) -> None:
         super().__init__()
         self.aliases = aliases
+        self.apart = set[str]()
 
     def visit_Name(self, node: ast.Name) -> ast.expr:
         name = self.visible(node, self.aliases) if isinstance(node.ctx, ast.Load) else None
         if name is None:
+            return node
+        if any(read_names(self.aliases[name]) & held for held in self.hidden):
+            self.apart.add(name)
             return node
         made: ast.expr = relocated(self.visit(copied(self.aliases[name])), node)
         write_as(made, node)
@@ -130,9 +141,26 @@ class ClassWriter(Shadowing):
 def write_classes(tree: ast.Module, aliases: Aliases) -> None:
     if not aliases:
         return
-    ClassWriter(aliases).visit(tree)
+    writer = ClassWriter(aliases)
+    writer.visit(tree)
     dropped = {name for name, value in aliases.items() if not named(value, PRIMS)}
-    tree.body = [s for s in tree.body if not (isinstance(s, ast.Assign) and dropped.intersection(bound_by(s)))]
+    plain = {
+        s.name: s for s in tree.body if isinstance(s, ast.FunctionDef | ast.AsyncFunctionDef) and not s.decorator_list
+    }
+    kept: list[ast.stmt] = []
+    for stmt in tree.body:
+        name = next(iter(dropped.intersection(bound_by(stmt))), None) if isinstance(stmt, ast.Assign) else None
+        if name is None:
+            kept.append(stmt)
+        elif name in writer.apart and (func := plain.get(source_text(aliases[name]))) is not None:
+            kept.append(second_function(func, name))
+    tree.body = kept
+
+
+def second_function(func: ast.FunctionDef | ast.AsyncFunctionDef, name: str) -> ast.stmt:
+    made = copied(func)
+    made.name = name
+    return made
 
 
 def names_in(value: ast.expr) -> set[str]:

@@ -94,5 +94,6 @@ LIBRARY = Library(
     rewritten={"json": JSON_MEMBERS},
     fills={"$within_": "`{}`", "$any_": "`{}`"},
     functions={VALUE: value_of, DEFAULT: with_default},
+    writes_json=(VALUE,),
     stages=(Stage(Phase.MODELS, add_json),),
 )

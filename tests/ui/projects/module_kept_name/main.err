@@ -1,0 +1,22 @@
+error[missing-annotation]: function `load` needs a return annotation
+ --> main.py:4:1
+  |
+4 | def load(have: dict[str, list[str]]):
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write the type it returns: `-> dict[str, list[str]]` (safe fix)
+
+error[readonly-global]: `A` is a module-level value built once before `main()` runs and is read-only, so it cannot be moved out
+ --> main.py:6:22
+  |
+6 |         return {"a": _pool.A, "b": _pool.B}
+  |                      ^^^^^^^
+  = help: copy it: `_pool.A.copy()` (unsafe fix)
+
+error[missing-annotation]: function `show` needs a return annotation
+  --> main.py:10:1
+   |
+10 | def show(have: dict[str, list[str]]):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> list[str]` (safe fix)
+
+3 errors

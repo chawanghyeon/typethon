@@ -25,6 +25,7 @@ from typethon.mir.body import (
 from typethon.mir.conflicts import copy_fix
 from typethon.mir.dataflow import join_reached
 from typethon.mir.loans import nested, place_text
+from typethon.syntax.astutil import source_text
 
 
 @dataclass(frozen=True)
@@ -65,6 +66,7 @@ MOVING = (Assign, Call, Await, Yield)
 
 
 def moved_reason(op: Move, t: Type, text: str, span: Span) -> Reason:
+    text = text if op.written is None else source_text(op.written)
     fix = copy_fix(copy_call(t, text), op.span, "keep a copy")
     return Reason(Code.MOVED_VALUE, "is used after it was moved", (Note(op.span or span, "moved here"),), fix)
 

@@ -55,6 +55,8 @@ from typethon.syntax.expressions import is_none, is_place, named
 from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import children, walk
+from typethon.typeck.bare_types import bare_parameter
+from typethon.typeck.json_evidence import type_from_json
 from typethon.typeck.library_objects import read_items
 from typethon.typeck.lineage import (
     PENDING,
@@ -167,7 +169,8 @@ def learn_arguments(cx: FnCtxt, callee: Func, params: list[Param], given: list[a
 
 
 def learn_later_calls(cx: FnCtxt, s: ast.stmt) -> None:
-    names = {part for f in cx.funcs.values() if unresolved(f) for part in (f.node.name, f.owner)}
+    waiting = [f for f in cx.funcs.values() if unresolved(f) or any(bare_parameter(cx, f, p) for p in f.params)]
+    names = {part for f in waiting for part in (f.node.name, f.owner)}
     for call in header_calls(s) if names else []:
         f = call.func
         if (f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else None) in names:
@@ -324,11 +327,12 @@ def options_read(cx: FnCtxt, func: Func, name: str) -> Iterator[Type]:
 
 
 def from_operations(cx: FnCtxt, func: Func, arg: ast.arg, optional: bool) -> Fix:
-    t = type_from_operations(cx, func, next(p for p in func.params if p.name == arg.arg))
+    p = next(p for p in func.params if p.name == arg.arg)
+    t = type_from_operations(cx, func, p) or type_from_json(cx, func, p)
     t = None if t is None else described(loose_annotation(arg), t)
     if t is None or not (nameable(t) or (isinstance(t, FnT) and not optional)):
         return written_by_hand(cx, func, arg, optional)
-    text = in_signature(cx.errors, func, OptT(t) if optional else t)
+    text = in_signature(cx.errors, func, OptT(t) if optional and not isinstance(t, OptT) else t)
     found = type_fix(cx.errors, param_edit(func, arg, text), "the type its body reads it as")
     return replace(found, applicability=Applicability.UNSAFE)
 

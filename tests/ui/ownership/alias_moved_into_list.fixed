@@ -4,7 +4,7 @@ def main() -> None:
         for i in range(n):
             xs = [i]
         ys = xs
-        print([xs.copy()])
+        print([ys.copy()])
 
 
 if __name__ == "__main__":

@@ -95,6 +95,7 @@ from typethon.mir.summaries import (
     Running,
     Summaries,
 )
+from typethon.syntax.astutil import source_text
 
 REORDERING = (Intrinsic.SORT, Intrinsic.SORT_BY, Intrinsic.REVERSE)
 LENT_KINDS = (Kind.GLOBAL, Kind.BORROW, Kind.LOOP, Kind.READ, Kind.INOUT)
@@ -479,9 +480,9 @@ class BorrowChecker:
                 raise error_in(span, why.code, said, why.notes, self.copying(part, why.fix))
 
     def copy_hint(self, op: Move) -> Fix | None:
-        place = op.place
-        hint = copy_call(place_type(self.body, place, self.fields), place_text(self.body, place, self.fields))
-        return self.copying(place, copy_fix(hint, op.span, "copy it"))
+        text = place_text(self.body, op.place, self.fields) if op.written is None else source_text(op.written)
+        hint = copy_call(place_type(self.body, op.place, self.fields), text)
+        return self.copying(op.place, copy_fix(hint, op.span, "copy it"))
 
     def check_move(self, op: Move, span: Span) -> None:
         place, where = op.place, op.span or span
@@ -504,9 +505,7 @@ class BorrowChecker:
             raise error_in(where, Code.MOVE_OUT_OF_BORROW, "cannot move out of a field or a list element", fix=fix)
         decl = self.body.locals[place.local]
         name = self.name(place.local)
-        fix = self.copying(
-            place, copy_fix(copy_call(place_type(self.body, place, self.fields), name), op.span, "copy it")
-        )
+        fix = self.copy_hint(op)
         if decl.kind is Kind.BORROW:
             self.moved_out.add(place.local)
             message = f"cannot move out of `{name}`; it borrows {lent_by(self.body, place.local)}"

@@ -1,0 +1,28 @@
+from typethon import own
+import json
+from typing import Any
+
+
+class Client:
+    def __init__(self, base: str, scopes: own[list[str] | None] = None) -> None:
+        self.base: str = base
+        self.scopes: list[str] = scopes or ["a"]
+
+    def send_text(self, receiver_id: own[Any], content: own[Any]) -> Any:
+        return self._send(receiver_id, "text", {"content": content})
+
+    def _send(self, receiver_id: own[Any], kind: str, content: own[Any]) -> Any:
+        payload = {"to": receiver_id, "type": kind, "body": content, "n": 1}
+        return self._post("/messages", payload)
+
+    def _post(self, path: str, body: Any) -> Any:
+        return json.loads(json.dumps(body))
+
+
+def main() -> None:
+    c = Client("x")
+    print(c.base)
+
+
+if __name__ == "__main__":
+    main()

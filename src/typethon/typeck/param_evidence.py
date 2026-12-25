@@ -39,7 +39,9 @@ COUNTED = {"find", "rfind", "index", "rindex", "count"}
 BYTES_WRITTEN = re.compile(
     r"\b[rR]?[bB][rR]?['\"]|\b(bytes|bytearray|BytesIO|BinaryIO|encode|decode)\b|['\"]\w*b\+?['\"]"
 )
-NUMBERED = {"range", "chr", "hex", "oct", "bin"}
+TAKES: dict[str, Type] = {"range": INT, "chr": INT, "hex": INT, "oct": INT, "bin": INT, "ord": STR}
+BY_KEY = ("get", "pop", "setdefault")
+COPIED = ("list", "dict", "set", "sorted")
 COMPARED = (ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt, ast.GtE)
 SCALARS = (STR, INT, FLOAT, BYTES)
 RESULTS: dict[str, Type] = {"len": INT, "ord": INT, "int": INT, "str": STR, "repr": STR, "chr": STR, "float": FLOAT}
@@ -99,7 +101,7 @@ class Evidence:
         finally:
             self.asked.discard(name)
 
-    def shown_by(self, use: ast.Name) -> Iterator[Type | None]:
+    def shown_by(self, use: ast.expr) -> Iterator[Type | None]:
         parent = self.parents.get(use)
         if parent is not None:
             yield getattr(self, f"in_{type(parent).__name__}", self.nowhere)(parent, use)
@@ -170,10 +172,10 @@ class Evidence:
             return self.called_as(e)
         if use not in e.args:
             return None
-        if named(e.func, NUMBERED):
-            return INT
-        if named(e.func, ("ord",)):
-            return STR
+        if isinstance(e.func, ast.Name) and e.func.id in TAKES:
+            return TAKES[e.func.id]
+        if named(e.func, COPIED):
+            return one_of(list(self.shown_by(e)))
         if isinstance(e.func, ast.Attribute):
             return self.given_to_method(e.func)
         return None
@@ -202,6 +204,8 @@ class Evidence:
             return ListT(STR)
         if f.attr == "write":
             return None if held == ClassT("BinaryIO") else STR
+        if f.attr in BY_KEY and isinstance(held, DictT):
+            return held.key
         if f.attr in ("append", "remove") and isinstance(held, ListT):
             return held.elem
         return held.elem if f.attr == "add" and isinstance(held, SetT) else None

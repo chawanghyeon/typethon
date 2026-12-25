@@ -1,0 +1,22 @@
+error[missing-annotation]: parameter `args` is `list`, which does not say what `list` holds, so its items are `Any`
+ --> bare_containers.py:4:16
+  |
+4 | def flag(args: list) -> str:
+  |                ^^^^
+  = help: write the type its calls pass: `list[str]` (safe fix)
+
+error[missing-annotation]: parameter `args` is `list`, which does not say what `list` holds, so its items are `Any`
+ --> bare_containers.py:8:15
+  |
+8 | def pay(args: list) -> None:
+  |               ^^^^
+  = help: write the type its calls pass: `list[str]` (safe fix)
+
+error[invalid-argument-type]: argument 1 of `send` must be dict[str, str], got dict[str, Any]
+  --> bare_containers.py:28:10
+   |
+28 |     send(headers("a"), body("a"))
+   |          ^^^^^^^^^^^^
+   = help: write the type it returns: `dict[str, str]` (safe fix)
+
+3 errors

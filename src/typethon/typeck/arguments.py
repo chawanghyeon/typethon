@@ -41,6 +41,7 @@ from typethon.syntax.expressions import is_place
 from typethon.syntax.new_nodes import called, loaded, part_of
 from typethon.syntax.walk import copied, walk
 from typethon.typeck.annotations import converted_fix
+from typethon.typeck.bare_types import bare_result
 from typethon.typeck.none_asserts import held_help
 from typethon.typeck.state import FnCtxt
 from typethon.typeck.tables import as_builtin, declared_as
@@ -158,7 +159,7 @@ def value_fix(cx: FnCtxt, a: ast.expr, got: Type, wanted: Type) -> Fix | None:
         fix = converted_fix(a, got, wanted) or typed_hint(cx, got, wanted)
         held = held_help(cx, a, got) if isinstance(got, OptT) and got.inner == wanted else None
         other = as_builtin(cx, a, got, wanted) or as_sequence(a, got, wanted)
-        return fix or held or declared_as(cx, a, got, wanted) or other
+        return fix or held or bare_result(cx, a, wanted) or declared_as(cx, a, got, wanted) or other
     text = f"{source_text(a)}.value"
     return Fix(f"pass its value: `{text}`", Applicability.UNSAFE, (replaced(a, text),))
 

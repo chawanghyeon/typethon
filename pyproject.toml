@@ -1280,6 +1280,8 @@ layers = [
     "arguments",
     "variables",
     "typed_dict_calls",
+    "bare_types",
+    "json_evidence",
     "param_uses",
     "param_evidence",
     "constant_tests",

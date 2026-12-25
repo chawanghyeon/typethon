@@ -26,6 +26,6 @@ error[moved-value]: `zs` is used after it was moved
    |             ----- moved here
 20 |     print(zs, rows, first(), second())
    |           ^^
-   = help: keep a copy: `zs.copy()` (unsafe fix)
+   = help: keep a copy: `total.copy()` (unsafe fix)
 
 4 errors

@@ -323,7 +323,9 @@ class Handover:
         if set(rest) <= {HELD}:
             self.body.locals.append(replace(decl, kind=Kind.TEMP, name=None))
             kept = Assign(
-                Place(len(self.body.locals) - 1), Use(Move(Place(op.place.local), op.span)), span_of_node(node)
+                Place(len(self.body.locals) - 1),
+                Use(Move(Place(op.place.local), op.span, op.written)),
+                span_of_node(node),
             )
             self.before.append(kept)
-        return exchanged(node, op, Move(Place(owner, rest), op.span))
+        return exchanged(node, op, Move(Place(owner, rest), op.span, op.written))

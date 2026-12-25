@@ -45,6 +45,15 @@ def blocks_of(node: ast.AST) -> Iterator[list[ast.stmt]]:
             yield from blocks_of(part)
 
 
+def reached_by(blocks: list[list[ast.stmt]]) -> dict[str, set[ast.AST]]:
+    found: dict[str, set[ast.AST]] = {}
+    for block in blocks:
+        for i, node in enumerate(block):
+            if isinstance(node, Import):
+                found.setdefault(ast.dump(node), set()).update(n for s in block[i + 1 :] for n in walk(s))
+    return found
+
+
 def meaning(i: Imported) -> tuple[bool, int, str]:
     return i.whole, i.level, i.bound
 
@@ -84,9 +93,8 @@ class Raiser:
         self.found.renames[made] = i.local
         return made
 
-    def movable(self, node: Import, after: list[ast.stmt], function: ast.AST, tried: set[ast.AST]) -> bool:
+    def movable(self, node: Import, held: set[ast.AST], function: ast.AST, tried: set[ast.AST]) -> bool:
         found = imported_by(node)
-        held = {n for s in after for n in walk(s)}
         names = {i.local for i in found}
         uses = [n for n in walk(function) if isinstance(n, ast.Name) and n.id in names]
         if any(n not in held or is_store(n) for n in uses) or any(i.name == "*" for i in found):
@@ -98,10 +106,13 @@ class Raiser:
 
     def raise_from(self, function: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         tried = {n for t in walk(function) if isinstance(t, ast.Try | ast.TryStar) for n in walk(t)}
-        for block in list(blocks_of(function)):
+        blocks = list(blocks_of(function))
+        reached = reached_by(blocks)
+        for block in blocks:
             for node in [s for s in block if isinstance(s, Import)]:
                 after = block[block.index(node) + 1 :]
-                names = self.names_for(node) if self.movable(node, after, function, tried) else None
+                movable = self.movable(node, reached[ast.dump(node)], function, tried)
+                names = self.names_for(node) if movable else None
                 if names is None:
                     continue
                 for s in after:

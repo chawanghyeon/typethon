@@ -97,6 +97,7 @@ def json_conversion(cx: FnCtxt, e: ast.expr, t: Type, expected: Type | None, use
         return None
     if t == JSONV and present(expected) == JSONV:
         return None
+    cx.widened[e] = t
     records = record_names(cx)
     if present(expected) == JSONV:
         return json_written(cx, e, t, expected, records)

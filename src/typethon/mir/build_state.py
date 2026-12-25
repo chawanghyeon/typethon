@@ -3,7 +3,7 @@ from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
-from typethon.diagnostics.errors import Span
+from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.program import Func, Program
 from typethon.middle.types import BOOL, Kind, Type, is_copy
 from typethon.mir.body import (
@@ -37,8 +37,10 @@ from typethon.mir.body import (
 )
 
 
-def moved(place: Place, t: Type, where: Span | None = None) -> Operand:
-    return Copy(place) if is_copy(t) else Move(place, where)
+def moved(place: Place, t: Type, at: ast.expr | None = None) -> Operand:
+    if is_copy(t):
+        return Copy(place)
+    return Move(place) if at is None else Move(place, span_of(at), at)
 
 
 @dataclass

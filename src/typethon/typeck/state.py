@@ -150,6 +150,8 @@ class FnCtxt:
     doubted: dict[Span, str] = field(default_factory=dict)
     bare_returns: dict[str, ast.Return] = field(default_factory=dict)
     passed_types: dict[Span, list[Type]] = field(default_factory=dict)
+    bare_given: dict[Span, list[Type | Span | None]] = field(default_factory=dict)
+    widened: dict[ast.expr, Type] = field(default_factory=dict)
     tables: dict[str, list[Type]] = field(default_factory=dict)
     started: dict[Span, ast.expr] = field(default_factory=dict)
     open_results: dict[str, tuple[Type, ...]] = field(default_factory=dict)

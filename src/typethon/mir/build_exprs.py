@@ -120,7 +120,7 @@ def into_Name(b: BodyBuilder, e: ast.expr, dest: Place) -> None:
     if outlives_owner(b, place, t):
         copy_out(b, place, t, dest, span_of(e))
         return
-    op = moved(place, t, span_of(e))
+    op = moved(place, t, e)
     b.push(Assign(dest, Use(op), span_of(e)))
 
 
@@ -239,7 +239,7 @@ def tuple_slice_into(b: BodyBuilder, e: ast.Subscript, dest: Place) -> None:
     whole = address(b, e.value)
     t = b.prog.types[e.value]
     parts, kept = parts_of(t), b.prog.tuple_slices[e]
-    aggregate(b, e, [moved(whole.project(Field(str(i))), parts[i], span_of(e)) for i in kept], dest)
+    aggregate(b, e, [moved(whole.project(Field(str(i))), parts[i], e) for i in kept], dest)
 
 
 def into_BinOp(b: BodyBuilder, e: ast.BinOp, dest: Place) -> None:

@@ -3,7 +3,7 @@ import ast
 from typethon.diagnostics.errors import Fix, help_only, span_of
 from typethon.middle.contracts import nameable, type_advice
 from typethon.middle.program import FIELD_LOCAL, INIT, Func, Param, ParamKind
-from typethon.middle.types import STR, FnT, RefinedT, Type
+from typethon.middle.types import JSONV, STR, FnT, RefinedT, Type
 from typethon.syntax.astutil import tree_text
 from typethon.syntax.expressions import access_path, dotted_name, named
 from typethon.syntax.names import free_name
@@ -41,13 +41,12 @@ def callee_of(cx: FnCtxt, func: Func, e: ast.Call, local: set[str]) -> Func | No
     return None if f.value.id in local else module_method(cx, f.value.id, f.attr)
 
 
-def handed_to_function(callee: Func, e: ast.Call, args: list[ast.expr]) -> Handed:
+def paired(callee: Func, e: ast.Call, args: list[ast.expr]) -> list[tuple[ast.expr, Param]]:
     params = callee.params[1:] if callee.receiver else callee.params
     by_position = [p for p in params if p.kind is ParamKind.POSITIONAL]
     by_name = {p.name: p for p in params if p.kind in (ParamKind.POSITIONAL, ParamKind.KEYWORD)}
     given = [*zip(args, by_position, strict=False)]
-    given += [(kw.value, by_name[kw.arg]) for kw in e.keywords if kw.arg in by_name]
-    return [(a, p.type) for a, p in given]
+    return [*given, *((kw.value, by_name[kw.arg]) for kw in e.keywords if kw.arg in by_name)]
 
 
 def handed_to_library(cx: FnCtxt, e: ast.Call, args: list[ast.expr], local: set[str]) -> Handed:
@@ -57,6 +56,8 @@ def handed_to_library(cx: FnCtxt, e: ast.Call, args: list[ast.expr], local: set[
         return []
     if (path, len(e.args)) in TEXT_ONLY:
         return [(a, STR) for a in args[:1]]
+    if path in cx.libraries.writes_json:
+        return [(a, JSONV) for a in args[:1]]
     derived = cx.libraries.derived
     found = derived.get(f"{path}/{len(e.args)}") or derived.get(path)
     return [] if found is None else [(a, t) for a, t in zip(args, found.takes, strict=False) if t is not None]
@@ -69,7 +70,7 @@ def handed(cx: FnCtxt, func: Func, e: ast.Call, local: set[str]) -> Handed:
         return handed_to_library(cx, e, e.args[:star], local)
     if callee.patterns or callee.template is not None:
         return []
-    return handed_to_function(callee, e, e.args[:star])
+    return [(a, p.type) for a, p in paired(callee, e, e.args[:star])]
 
 
 def stored_field(target: ast.expr | None, receiver: str) -> str | None:

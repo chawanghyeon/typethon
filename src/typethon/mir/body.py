@@ -129,6 +129,7 @@ class Copy:
 class Move:
     place: Place
     span: Span | None = field(default=None, compare=False)
+    written: ast.expr | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
