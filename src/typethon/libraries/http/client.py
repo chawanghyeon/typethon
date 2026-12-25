@@ -1,19 +1,31 @@
 import ast
-from collections.abc import Mapping
+import re
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from http import HTTPStatus
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Diagnostics, Fix, error_at, help_only
+from typethon.diagnostics.errors import (
+    Applicability,
+    CompileError,
+    Diagnostics,
+    Fix,
+    error_at,
+    help_only,
+    replaced,
+    written_result,
+)
 from typethon.libraries.http import httpx_prelude, requests_prelude, uploads, urllib_prelude
 from typethon.libraries.http.prelude import ASYNC_CORE, CORE, IMPORTS, decoding
 from typethon.libraries.http.sessions_prelude import COOKIE, COOKIE_CLASS, SESSION_HEADERS, SESSION_HEADERS_CLASS
+from typethon.middle.contracts import missing_result
 from typethon.middle.natives import built
 from typethon.syntax.astutil import anchor_of, placed
-from typethon.syntax.expressions import dotted_name, named
+from typethon.syntax.expressions import dotted_name, is_none, named, string_literal
 from typethon.syntax.import_forms import defined_names, local_name
+from typethon.syntax.new_nodes import called
 from typethon.syntax.statements import after_imports
-from typethon.syntax.walk import Transformer
+from typethon.syntax.walk import Transformer, walk
 
 CODES = {
     "ok": 200,
@@ -31,7 +43,7 @@ MODULES: dict[str, Mapping[str, str | int]] = {
     "requests.models": {"Response": requests_prelude.RESPONSE},
     "requests.auth": {"HTTPBasicAuth": "$requests_basic_auth"},
     "requests.codes": CODES,
-    "urllib.request": {"urlopen": "$urlopen", "Request": urllib_prelude.REQUEST},
+    "urllib.request": urllib_prelude.NAMES,
     "urllib.error": {"URLError": urllib_prelude.URL_ERROR, "HTTPError": urllib_prelude.HTTP_ERROR},
 }
 SHOWN = {
@@ -41,6 +53,13 @@ SHOWN = {
 }
 SHARED = {COOKIE: "http.cookiejar.Cookie", SESSION_HEADERS: "Headers"}
 ISINSTANCE_ARGUMENTS = 2
+HOOK = re.compile(r"(http|https|ftp|file|data|unknown|default|do|proxy)_(open|request|response|error.*)")
+HOOK_ADVICE = "override `redirect_request`, or catch the `HTTPError` that `open` raises"
+VERIFYING = (*httpx_prelude.NAMES.values(), *requests_prelude.NAMES.values())
+TRUSTED = "leave `verify` out, and add the certificate to those of the system"
+REDIRECT, FOLLOWED = "redirect_request", "Request | None"
+MESSAGE = "email.message"
+BESIDE_MESSAGE = (MESSAGE, "email.utils")
 ALIAS_FIX = help_only("write `import httpx` and use `httpx.NAME`, or `from httpx import NAME`")
 
 
@@ -118,11 +137,32 @@ def without_imports(tree: ast.Module, bindings: Bindings) -> None:
     tree.body = kept
 
 
+def hooks(cls: ast.ClassDef) -> Iterator[tuple[ast.stmt, str]]:
+    for item in cls.body:
+        targets = item.targets if isinstance(item, ast.Assign) else []
+        names = [item.name] if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef) else map(dotted_name, targets)
+        yield from ((item, name) for name in names if name is not None and HOOK.fullmatch(name))
+
+
+def unanswered(cls: ast.ClassDef) -> list[ast.FunctionDef]:
+    given = [m for m in cls.body if isinstance(m, ast.FunctionDef) and m.name == REDIRECT]
+    return [m for m in given if m.returns is None or is_none(m.returns)]
+
+
+def unfollowed(node: ast.FunctionDef) -> CompileError:
+    edit = written_result(node, FOLLOWED) if node.returns is None else replaced(node.returns, FOLLOWED)
+    message = f"`{REDIRECT}` gives the opener a `Request` to follow or `None`, and its result says so"
+    fix = Fix(f"write `-> {FOLLOWED}`", Applicability.SAFE, (edit,), (("urllib.request", "Request"),))
+    return missing_result(node, message, fix)
+
+
 class Rewriter(Transformer):
-    def __init__(self, bindings: Bindings, errors: Diagnostics) -> None:
+    def __init__(self, tree: ast.Module, bindings: Bindings, errors: Diagnostics) -> None:
         self.bindings = bindings
         self.errors = errors
         self.widens = "requests" in families_of(bindings)
+        self.handlers = set(urllib_prelude.HANDLERS)
+        self.classes = self.handlers | {s.name for s in tree.body if isinstance(s, ast.ClassDef)}
 
     def refuse(self, node: ast.AST, message: str, fix: Fix = ALIAS_FIX) -> ast.expr:
         self.errors.unresolved(node, message, fix)
@@ -163,8 +203,41 @@ class Rewriter(Transformer):
             node.type = placed(ast.Tuple(kinds, ast.Load()), kinds[0])
         return node
 
+    def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
+        self.generic_visit(node)
+        if any(named(base, self.handlers) for base in node.bases):
+            self.handlers.add(node.name)
+            for item, name in hooks(node):
+                message = f"an opener of typethon calls only `redirect_request` of a handler, and never `{name}`"
+                self.errors.unsupported(item, message, HOOK_ADVICE)
+            for method in unanswered(node):
+                self.errors.record(unfollowed(method))
+        return node
+
+    def gathered(self, node: ast.Call) -> ast.Call:
+        made = [placed(ast.Call(a, [], []), a) if named(a, self.classes) else a for a in node.args]
+        node.args = [placed(ast.List(made, ast.Load()), node)]
+        return node
+
+    def verified(self, node: ast.Call, checks: bool) -> ast.Call:
+        for keyword in [k for k in node.keywords if k.arg == "verify"]:
+            if string_literal(keyword.value) is not None:
+                message = "typethon trusts the certificates of the system, and reads no other file of them"
+                self.errors.unsupported(keyword.value, message, TRUSTED)
+            elif checks:
+                self.bindings.used.add(httpx_prelude.VERIFY)
+                keyword.value = called(httpx_prelude.VERIFY, [keyword.value], keyword.value)
+        return node
+
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
+        if named(node.func, (urllib_prelude.BUILD,)):
+            return self.gathered(node)
+        if named(node.func, VERIFYING):
+            return self.verified(node, node.func.id in httpx_prelude.NAMES.values())
+        return self.tested(node)
+
+    def tested(self, node: ast.Call) -> ast.expr:
         if not named(node.func, ("isinstance",)) or len(node.args) != ISINSTANCE_ARGUMENTS:
             return node
         value, kind = node.args
@@ -184,18 +257,20 @@ class Rewriter(Transformer):
 
 
 def check_names(tree: ast.Module, errors: Diagnostics, families: set[str], node: ast.AST) -> None:
-    given = {name for family in families for name in SHOWN[family]} | {*SHARED, "HttpRaw", "HttpPrepared", "HttpPart"}
+    given = {name for family in families for name in SHOWN[family]} | {*SHARED, urllib_prelude.INSTALLED}
+    given |= {"HttpRaw", "HttpPrepared", "HttpPart"}
     for name in sorted(defined_names(tree) & given):
         with errors.within():
             message = f"`{name}` is a name that the HTTP client gives this program"
             raise error_at(node, Code.NAME_CONFLICT, message, help_only("choose another name"))
 
 
-def prelude(families: set[str], asynchronous: bool) -> str:
+def prelude(families: set[str], used: set[str]) -> str:
+    asynchronous = bool(used & set(httpx_prelude.ASYNC_NAMES))
     sources = {
-        "httpx": httpx_prelude.source(asynchronous),
+        "httpx": httpx_prelude.source(asynchronous, httpx_prelude.VERIFY in used),
         "requests": requests_prelude.requests_source(),
-        "urllib": urllib_prelude.urllib_source(),
+        "urllib": urllib_prelude.urllib_source(urllib_prelude.INSTALL in used),
     }
     shared = [COOKIE_CLASS, SESSION_HEADERS_CLASS, ASYNC_CORE if asynchronous else "", decoding()]
     return "\n".join([IMPORTS + CORE, uploads.FILES_SOURCE, *shared, *(sources[family] for family in sorted(families))])
@@ -214,6 +289,27 @@ def usable(tree: ast.Module, errors: Diagnostics, executable: bool) -> Bindings:
     return usable(tree, errors, executable)
 
 
+def reads_email(tree: ast.Module) -> bool:
+    plain = [alias.name for s in tree.body if isinstance(s, ast.Import) for alias in s.names]
+    given = [s.module or "" for s in tree.body if isinstance(s, ast.ImportFrom) and s.module not in BESIDE_MESSAGE]
+    return any(name.partition(".")[0] == "email" for name in [*plain, *given])
+
+
+def name_headers(tree: ast.Module) -> None:
+    given = [s for s in tree.body if isinstance(s, ast.ImportFrom) and s.module == MESSAGE]
+    aliases = [alias for s in given for alias in s.names]
+    names = {local_name(alias) for alias in aliases}
+    used = [n.func for n in walk(tree) if isinstance(n, ast.Call)]
+    used += [base for n in walk(tree) if isinstance(n, ast.ClassDef) for base in n.bases]
+    only_named = all(alias.name == "Message" for alias in aliases) and not any(named(e, names) for e in used)
+    if not only_named or reads_email(tree):
+        return
+    for alias in aliases:
+        alias.name, alias.asname = "HTTPMessage", local_name(alias)
+    for statement in given:
+        statement.module = "http.client"
+
+
 def collect_http(tree: ast.Module, errors: Diagnostics, executable: bool) -> bool:
     bindings = usable(tree, errors, executable)
     if not bindings.nodes:
@@ -221,12 +317,13 @@ def collect_http(tree: ast.Module, errors: Diagnostics, executable: bool) -> boo
     first, families = bindings.nodes[0], families_of(bindings)
     for family in sorted(families):
         errors.shown |= SHOWN[family]
-    errors.shown |= SHARED | uploads.SHOWN
+    errors.shown |= SHARED | uploads.SHOWN | {httpx_prelude.VERIFY: "verify"}
+    if "urllib" in families:
+        name_headers(tree)
     without_imports(tree, bindings)
     uploads.read_uploads(tree)
-    Rewriter(bindings, errors).visit(tree)
+    Rewriter(tree, bindings, errors).visit(tree)
     errors.settle(tree)
     at = after_imports(tree.body)
-    asynchronous = bool(bindings.used & set(httpx_prelude.ASYNC_NAMES))
-    tree.body[at:at] = built(prelude(families, asynchronous), anchor_of([first]))
+    tree.body[at:at] = built(prelude(families, bindings.used), anchor_of([first]))
     return True

@@ -5,15 +5,19 @@ from typethon.libraries.http.client import collect_http
 from typethon.libraries.http.prelude import CALLS, NATIVES, WAITING
 from typethon.libraries.json.forms import ANY
 from typethon.libraries.json.support import WRITE
-from typethon.middle.library import Expansion, Header, Library, Phase, Picked, Stage, Variant
+from typethon.libraries.ssl.library import CONTEXT
+from typethon.libraries.ssl.library import LIBRARY as SSL
+from typethon.middle.library import Expansion, Header, Library, Phase, Picked, Stage, Variant, internal_name
 from typethon.middle.types import BYTES, COPY_PARTS, COPY_RAISES, ClassRules, ClassT
 
-HEADERS = (httpx_prelude.HEADERS, requests_prelude.HEADERS, urllib_prelude.HEADERS)
+HEADERS = (httpx_prelude.HEADERS, requests_prelude.HEADERS)
 JARS = (sessions_prelude.REQUESTS_COOKIES, sessions_prelude.HTTPX_COOKIES, sessions_prelude.SESSION_HEADERS)
-OPEN = (httpx_prelude.CLIENT, httpx_prelude.ASYNC_CLIENT, urllib_prelude.RESPONSE)
+OPEN = (httpx_prelude.CLIENT, httpx_prelude.ASYNC_CLIENT)
 READ = (httpx_prelude.RESPONSE, httpx_prelude.TIMEOUT, requests_prelude.RESPONSE, sessions_prelude.COOKIE, *HEADERS)
 TLS, DECODE, COOKIES = "client/http_tls.h", "client/http_decode.h", "client/http_cookies.h"
 CLIENT = "client/http_client.h"
+OPENER, ASKED = urllib_prelude.OPENER, ClassT(urllib_prelude.REQUEST)
+SSL_CONTEXT = internal_name(SSL.name, CONTEXT)
 
 
 def uploading() -> list[str]:
@@ -50,7 +54,11 @@ LIBRARY = Library(
         f"{requests_prelude.RESPONSE}.iter_lines": (
             Variant(f"{requests_prelude.RESPONSE}.iter_texts", 0, "decode_unicode"),
         ),
-        "$urlopen": (Variant("$urlopen_request", 0, "url", Picked.TYPE, (ClassT(urllib_prelude.REQUEST),)),),
+        "$urlopen": (Variant("$urlopen_request", 0, "url", Picked.TYPE, (ASKED,)),),
+        f"{OPENER}.open": (Variant(f"{OPENER}.open_request", 0, "fullurl", Picked.TYPE, (ASKED,)),),
+        httpx_prelude.VERIFY: (
+            Variant(f"{httpx_prelude.VERIFY}_context", 0, "verify", Picked.TYPE, (ClassT(SSL_CONTEXT),)),
+        ),
     },
     otherwise=uploads.OTHERWISE,
     made_by=dict.fromkeys(uploading(), uploads.TAKEN),

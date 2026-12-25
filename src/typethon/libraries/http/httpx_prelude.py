@@ -42,6 +42,7 @@ VERBS = {
 }
 SENDING = ("post", "put", "patch")
 FUNCTION = "$httpx_"
+VERIFY = "$httpx_verify"
 NAMES: dict[str, str] = {
     "AsyncClient": ASYNC_CLIENT,
     "Client": CLIENT,
@@ -400,7 +401,7 @@ class $cls:
         headers: dict[str, str] | None = None,
         auth: tuple[str, str] | None = None,
         follow_redirects: bool = False,
-        verify: bool = True,
+        verify: tuple[bool, bool] = (True, True),
         max_redirects: int = 20,
         cookies: dict[str, str] | None = None,
         params: Any | None = None,
@@ -408,7 +409,8 @@ class $cls:
         trust_env: bool = True,
     ) -> None:
         jar = ttw__http_jar(cookies)
-        self.handle: int = ttw__native_net_open_client(verify, 1, jar)
+        self.handle: int = ttw__native_net_open_client(verify[0], 1, jar)
+        ttw__native_net_names(self.handle, verify[1])
         ttw__native_net_note(self.handle, 0, ttw__http_merge(ttw__httpx_defaults(), headers))
         ttw__native_net_note(self.handle, 1, ttw__httpx_login(auth))
         ttw__native_net_note(self.handle, 2, "" if params is None else params.text)
@@ -572,7 +574,7 @@ def ttw__httpx_$verb(
     cookies: dict[str, str] | None = None,
     follow_redirects: bool = False,
     timeout: int | float | HttpxTimeout | None = 5.0,
-    verify: bool = True,
+    verify: tuple[bool, bool] = (True, True),
     proxy: str | None = None,
 ) -> HttpxResponse:
     client = HttpxClient(
@@ -598,7 +600,7 @@ def ttw__httpx_$verb(
     cookies: dict[str, str] | None = None,
     follow_redirects: bool = False,
     timeout: int | float | HttpxTimeout | None = 5.0,
-    verify: bool = True,
+    verify: tuple[bool, bool] = (True, True),
     proxy: str | None = None,
 ) -> HttpxResponse:
     client = HttpxClient(
@@ -627,7 +629,7 @@ def ttw__httpx_request(
     cookies: dict[str, str] | None = None,
     follow_redirects: bool = False,
     timeout: int | float | HttpxTimeout | None = 5.0,
-    verify: bool = True,
+    verify: tuple[bool, bool] = (True, True),
     proxy: str | None = None,
 ) -> HttpxResponse:
     client = HttpxClient(
@@ -682,6 +684,19 @@ STREAM = r"""
 """
 
 
+VERIFYING = r"""
+from ssl import SSLContext as ttw__SSLContext
+
+
+def ttw__httpx_verify(verify: bool) -> tuple[bool, bool]:
+    return verify, True
+
+
+def ttw__httpx_verify_context(verify: ttw__SSLContext) -> tuple[bool, bool]:
+    return verify.verify_mode != 0, verify.check_hostname
+"""
+
+
 def waits(asynchronous: bool) -> dict[str, str]:
     return {"async": "async " if asynchronous else "", "await": "await " if asynchronous else ""}
 
@@ -721,7 +736,7 @@ def exception_classes() -> str:
     )
 
 
-def source(asynchronous: bool) -> str:
+def source(asynchronous: bool, checked: bool) -> str:
     parts = [
         "import mimetypes\n",
         headers_class(),
@@ -734,4 +749,6 @@ def source(asynchronous: bool) -> str:
     ]
     if asynchronous:
         parts.append(client_class(True))
+    if checked:
+        parts.append(VERIFYING)
     return "\n".join([*parts, functions()])

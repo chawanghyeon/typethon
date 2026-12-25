@@ -127,12 +127,13 @@ if __name__ == "__main__":
 - `shlex.shlex` reads a text, not a file. `html.parser.HTMLParser` is a base class: a handler that changes the parser is
   `def handle_data(self: inout[Self], data: str) -> None`, and its fields are set in `__init__` after `super().__init__()`.
 - `ast.literal_eval(text)` gives an `Any`, or enters a typed variable as `json.loads` does.
-- `http.HTTPStatus`, `http.client.responses` and the exceptions of `http.client` are there; `HTTPConnection` is not.
+- `http.HTTPStatus`, `http.client.responses`, `HTTPResponse`, `HTTPMessage` and the exceptions of `http.client` are there;
+  `HTTPConnection` is not.
 - `http.server` has `HTTPServer`, `BaseHTTPRequestHandler` and `SimpleHTTPRequestHandler`, one request at a time.
 - `email` writes messages and does not read them: `EmailMessage` and the `email.mime` classes, all of the type
   `email.message.Message`. Read a part with `msg.get_payload(0)`. A date in a header is `format_datetime(d)`.
 - `smtplib`: `SMTP` and `SMTP_SSL`, in a `with`. Check the server with `starttls(context=ssl.create_default_context())`;
-  `ssl` has that context and its `check_hostname` and `verify_mode` only.
+  `ssl` has that context, `_create_unverified_context()`, and `check_hostname` and `verify_mode` only.
 - `socket` has names and addresses: `gethostbyaddr`, `gethostbyname_ex`, `getfqdn` and the errors `herror`, `gaierror` and
   `timeout`. `setdefaulttimeout` holds for `urlopen`, `smtplib` and `http.server`, not for `requests` or `httpx`. No
   `getaddrinfo` and no `socket.socket`.
@@ -199,9 +200,13 @@ No `for row in cur`, `row_factory` or `sqlite3.Row`. Parameters with `None` come
 - Standard input as a stream: `reader = asyncio.StreamReader()`, then
   `await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin)`. No `connect_write_pipe`.
 - A queue is annotated with its item type: `q: asyncio.Queue[int] = asyncio.Queue()`.
-- `httpx`, `requests` and `urllib.request` (`urlopen` and `Request`) read an answer whole. Sessions keep `headers`, `cookies`, `params` and `auth`.
+- `httpx`, `requests` and `urllib.request` read an answer whole. Sessions keep `headers`, `cookies`, `params` and `auth`.
   `files=` takes a dict or a list of pairs whose files are `bytes`, `open(path, "rb")` or `(name, content[, type])`. `proxies=`,
   `proxy=` and the `HTTP_PROXY` variables work over an `http://` proxy. No `requests.adapters` or `AsyncClient.stream`.
+- Turn certificate checks off with `verify=False`, or with `context=` of `urlopen`. Never drop the setting while porting. `verify="ca.pem"` is refused.
+- Refuse redirects in `urllib.request` with `build_opener(NoRedirect)`, where `NoRedirect(HTTPRedirectHandler)` overrides
+  `redirect_request(self, req: Request, fp: HTTPResponse, code: int, msg: str, headers: HTTPMessage, newurl: str) -> Request | None`
+  and returns `None`; then `open` raises the `HTTPError`. Other methods of a handler are refused.
 - `jwt` and `jose` sign with HS256, HS384 and HS512. `passlib` hashes with bcrypt.
 - `sqlmodel` opens SQLite files. A changed object is given to `session.add` again. No `Relationship`, `echo=True`, joins or
   `group_by`.

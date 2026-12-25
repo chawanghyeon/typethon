@@ -1,0 +1,15 @@
+error[unsupported-syntax]: typethon trusts the certificates of the system, and reads no other file of them
+  --> certificates_not_read.py:11:55
+   |
+11 |     print(requests.get("https://127.0.0.1:9/", verify="ca.pem").status_code)
+   |                                                       ^^^^^^^^
+   = help: leave `verify` out, and add the certificate to those of the system
+
+error[unsupported-syntax]: typethon trusts the certificates of the system, and reads no other file of them
+  --> certificates_not_read.py:12:52
+   |
+12 |     print(httpx.get("https://127.0.0.1:9/", verify="ca.pem").status_code)
+   |                                                    ^^^^^^^^
+   = help: leave `verify` out, and add the certificate to those of the system
+
+2 errors

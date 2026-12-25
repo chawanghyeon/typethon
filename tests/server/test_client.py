@@ -457,6 +457,121 @@ print(urllib.request.urlopen(URL + "/slow").read())
 )
 
 
+OPENERS = """
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: HTTPResponse,
+        code: int,
+        msg: str,
+        headers: HTTPMessage,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        return None
+
+
+class Marked(urllib.request.HTTPRedirectHandler):
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: HTTPResponse,
+        code: int,
+        msg: str,
+        headers: HTTPMessage,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        following = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if following is None:
+            return None
+        print(code, msg, headers.get("Location"), following.get_method(), following.unverifiable)
+        return urllib.request.Request(newurl.replace("/hello", "/echo"), headers={"X-Mine": "marked"})
+
+
+class Twice(urllib.request.HTTPRedirectHandler):
+    max_repeats = 2
+
+
+def refused(opener: urllib.request.OpenerDirector, path: str) -> None:
+    try:
+        with opener.open(URL + path, timeout=30) as r:
+            print(r.status, r.read())
+    except urllib.error.HTTPError as e:
+        print(repr(e), e, e.code, e.status, e.reason, e.url == URL + path, e.geturl() == e.url, e.headers["Location"])
+
+
+def chunks(r: HTTPResponse) -> list[bytes]:
+    found: list[bytes] = []
+    while True:
+        chunk = r.read(2)
+        if not chunk:
+            return found
+        found.append(chunk)
+
+
+def main() -> None:
+    refused(urllib.request.build_opener(NoRedirect), "/redirect")
+    refused(urllib.request.build_opener(NoRedirect()), "/redirect")
+    refused(urllib.request.build_opener(), "/redirect")
+    refused(urllib.request.build_opener(Twice), "/loop")
+    refused(urllib.request.build_opener(urllib.request.ProxyHandler({})), "/loop")
+    with urllib.request.build_opener(Marked).open(URL + "/redirect") as r:
+        print(json.loads(r.read())["mine"], r.url == URL + "/echo")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor())
+    opener.addheaders = [("User-agent", "mine"), ("X-Mine", "standing")]
+    print(opener.open(URL + "/enter").read(), opener.open(URL + "/cookies").read())
+    print(json.load(opener.open(urllib.request.Request(URL + "/echo", data=b"x=1"), timeout=5))["mine"])
+    with urllib.request.urlopen(URL + "/hello") as r:
+        print(r.length, chunks(r), r.length, r.read(), r.getheader("x-test"), r.getheader("nope", "-"), r.closed)
+        print(r.info().get("X-Test"), r.headers.get_content_charset(), r.headers.get("nope", "none"))
+    print(r.closed, r.readlines(), [line for line in r])
+    both = urllib.request.Request(URL + "/echo", headers={"X-Mine": "sent"}, method="")
+    both.add_unredirected_header("X-Mine", "once")
+    print(both.get_method(), json.load(urllib.request.urlopen(both))["mine"])
+    with urllib.request.urlopen(URL + "/chunked") as r:
+        print(r.length, r.readline(), [line for line in r])
+    for line in urllib.request.urlopen(URL + "/korean"):
+        print(len(line))
+    print(urllib.request.urlopen(URL + "/korean").headers.get_content_charset())
+    try:
+        urllib.request.urlopen(URL + "/missing")
+    except urllib.error.HTTPError as e:
+        with e:
+            print(e.read(2), e.read(), e.fp is None, e.closed)
+        print(e.closed)
+    try:
+        urllib.request.urlopen(URL + "/missing")
+    except urllib.error.HTTPError as e:
+        print(e.info().get_content_type(), e.read())
+        e.close()
+    try:
+        urllib.request.urlopen(URL + "/slow", timeout=0.2)
+    except TimeoutError as e:
+        print("late", e)
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    print(urllib.request.urlopen(URL + "/hello", context=context).read())
+    secure = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context))
+    print(secure.open(URL + "/hello").read())
+    installed = urllib.request.build_opener(NoRedirect)
+    installed.addheaders = [("X-Mine", "installed")]
+    urllib.request.install_opener(installed)
+    print(json.load(urllib.request.urlopen(URL + "/echo"))["mine"])
+    try:
+        urllib.request.urlopen(URL + "/redirect")
+    except urllib.error.HTTPError as e:
+        print(e)
+"""
+OPENER_IMPORTS = """import json
+import ssl
+import sys
+import urllib.error
+import urllib.request
+from http.client import HTTPMessage, HTTPResponse
+"""
+
+
 def basic(login: str) -> str:
     return "Basic " + base64.b64encode(login.encode()).decode()
 
@@ -766,6 +881,10 @@ def test_what_opens_urls_for_a_program_prints_what_cpython_prints(
     case: tuple[str, str], ports: list[str], tmp_path: Path
 ) -> None:
     same_as_cpython(together({"opened": case}), [*ports, "opened"], tmp_path)
+
+
+def test_openers_print_what_cpython_prints(ports: list[str], tmp_path: Path) -> None:
+    same_as_cpython(f"{OPENER_IMPORTS}\n{URLS}\n{OPENERS}{GUARD}", ports, tmp_path)
 
 
 def test_the_clients_of_a_program_print_what_the_libraries_print(ports: list[str], tmp_path: Path) -> None:

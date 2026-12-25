@@ -101,7 +101,7 @@ addopts = "--dist worksteal"
 exclude = ["tests/ui", "tests/web", "tests/run/projects", "src/typethon/libraries/*/definitions.py", "src/typethon/libraries/*/*/definitions.py"]
 
 [[tool.ty.overrides]]
-include = ["tests/run/models/v1_*.py"]
+include = ["tests/run/models/v1_*.py", "tests/run/modules/urllib_openers.py"]
 rules = { deprecated = "ignore" }
 
 [tool.importlinter]
@@ -835,7 +835,6 @@ layers = [
     "contextvars",
     "csv",
     "smtplib",
-    "ssl",
     "email",
     "datetime",
     "difflib",
@@ -860,6 +859,7 @@ layers = [
     "gzip",
     "heapq",
     "http",
+    "ssl",
     "tarfile",
     "subprocess",
     "io",

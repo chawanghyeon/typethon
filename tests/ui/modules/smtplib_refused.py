@@ -9,7 +9,7 @@ class Client(smtplib.SMTP):
 def main() -> None:
     print(smtplib.LMTP("localhost"), Client("localhost"))
     context = ssl.create_default_context(cafile="a.pem")
-    print(context.check_hostname, ssl.SSLContext(), ssl._create_unverified_context())
+    print(context.check_hostname, ssl.SSLContext())
     print(ssl.PROTOCOL_TLS_CLIENT, ssl.wrap_socket)
 
 

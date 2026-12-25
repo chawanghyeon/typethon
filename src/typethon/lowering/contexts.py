@@ -447,6 +447,16 @@ class WithRewriter(Transformer):
         self.generic_visit(node)
         return node
 
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.ExceptHandler:
+        caught = None if node.type is None else named_base(node.type)
+        if node.name is None or caught not in self.managers.classes[False]:
+            self.generic_visit(node)
+            return node
+        outside, self.kept = self.kept, {**self.kept, node.name: caught}
+        self.generic_visit(node)
+        self.kept = outside
+        return node
+
     def visit_Try(self, node: ast.Try) -> ast.Try:
         self.generic_visit(node)
         if not node.finalbody:

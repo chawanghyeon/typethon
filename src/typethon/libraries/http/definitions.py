@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
 from enum import IntEnum
-from typing import Final
+from typing import Final, Self
+
+from typethon import inout, own
 
 TEXTS: Final = ""
 
@@ -118,6 +121,217 @@ def phrases() -> dict[int, str]:
 responses: dict[int, str] = phrases()
 
 
+class HTTPMessage:
+    def __init__(self, held: own[list[tuple[str, str]] | None] = None, bare: bool = False) -> None:
+        self.held: list[tuple[str, str]] = [] if held is None else held
+        self.bare: bool = bare
+
+    def check(self, name: str) -> None:
+        if self.bare:
+            raise AttributeError(f"'dict' object has no attribute '{name}'")
+
+    def find(self, name: str) -> str | None:
+        wanted = name.lower()
+        for key, value in self.held:
+            if key.lower() == wanted:
+                return value
+        return None
+
+    def get(self, name: str, failobj: str | None = None) -> str | None:
+        found = self.find(name)
+        return failobj if found is None else found
+
+    def get__text(self, name: str, failobj: str) -> str:
+        found = self.find(name)
+        return failobj if found is None else found
+
+    def get__number(self, name: str, failobj: int) -> str | int:
+        found = self.find(name)
+        if found is None:
+            return failobj
+        return found
+
+    def get_all(self, name: str) -> list[str] | None:
+        self.check("get_all")
+        wanted = name.lower()
+        found = [value for key, value in self.held if key.lower() == wanted]
+        return found if len(found) > 0 else None
+
+    def get_all__list(self, name: str, failobj: list[str]) -> list[str]:
+        found = self.get_all(name)
+        return list(failobj) if found is None else found
+
+    def get_content_type(self) -> str:
+        self.check("get_content_type")
+        found = self.find("Content-Type")
+        kind = "" if found is None else found.partition(";")[0].strip().lower()
+        return kind if kind.count("/") == 1 else "text/plain"
+
+    def get_content_charset(self, failobj: str | None = None) -> str | None:
+        found = self.charset()
+        return failobj if found == "" else found
+
+    def get_content_charset__text(self, failobj: str) -> str:
+        found = self.charset()
+        return failobj if found == "" else found
+
+    def charset(self) -> str:
+        self.check("get_content_charset")
+        found = self.find("Content-Type")
+        for part in (found or "").split(";")[1:]:
+            key, equals, value = part.partition("=")
+            if key.strip().lower() == "charset" and equals == "=":
+                return value.strip().strip('"').lower()
+        return ""
+
+    def keys(self) -> list[str]:
+        return [key for key, _ in self.held]
+
+    def values(self) -> list[str]:
+        return [value for _, value in self.held]
+
+    def items(self) -> list[tuple[str, str]]:
+        return [(key, value) for key, value in self.held]
+
+    def __getitem__(self, name: str) -> str | None:
+        return self.find(name)
+
+    def __contains__(self, name: str) -> bool:
+        return self.find(name) is not None
+
+    def __iter__(self) -> Iterator[str]:
+        for key, _ in self.held:
+            yield key
+
+    def __len__(self) -> int:
+        return len(self.held)
+
+    def __str__(self) -> str:
+        if self.bare:
+            return "{}"
+        return "".join([f"{key}: {value}\n" for key, value in self.held]) + "\n"
+
+
+class AnswerBody:
+    def __init__(self, content: own[bytes]) -> None:
+        self.content: bytes = content
+        self.place: int = 0
+        self.shut: bool = False
+
+    def left(self) -> int:
+        return len(self.content) - self.place
+
+    def line_size(self, limit: int) -> int:
+        end = self.content.find(b"\n", self.place)
+        size = self.left() if end < 0 else end + 1 - self.place
+        return size if limit < 0 else min(size, limit)
+
+    def step(self: inout[Self], act: str, size: int) -> bytes:
+        if act == "close":
+            self.shut = True
+        if act == "look" or self.shut:
+            return b""
+        most = self.line_size(size) if act == "line" else size
+        count = self.left() if most < 0 else min(most, self.left())
+        if self.place == 0 and count == len(self.content):
+            whole, self.content = self.content, b""
+            return whole
+        start = self.place
+        self.place += count
+        return self.content[start : self.place]
+
+
+def answer_steps(content: own[bytes]) -> Callable[[str, int], tuple[bytes, int, bool]]:
+    body = AnswerBody(content)
+
+    def step(act: str, size: int) -> tuple[bytes, int, bool]:
+        taken = body.step(act, size)
+        return taken, body.left(), body.shut
+
+    return step
+
+
+class HTTPResponse:
+    def __init__(  # noqa: PLR0913
+        self, status: int, reason: str, headers: HTTPMessage, content: own[bytes], url: str, sized: bool
+    ) -> None:
+        self.status: int = status
+        self.reason: str = reason
+        self.headers: HTTPMessage = headers
+        self.url: str = url
+        self.sized: bool = sized
+        self.steps: Callable[[str, int], tuple[bytes, int, bool]] = answer_steps(content)
+
+    def read(self, amt: int | None = None) -> bytes:
+        taken, _, _ = self.steps("read", -1 if amt is None else amt)
+        return taken
+
+    def readline(self, limit: int = -1) -> bytes:
+        taken, _, _ = self.steps("line", limit)
+        return taken
+
+    def readlines(self) -> list[bytes]:
+        return [line for line in self]
+
+    def __iter__(self) -> Iterator[bytes]:
+        line = self.readline()
+        while line != b"":
+            yield line
+            line = self.readline()
+
+    @property
+    def length(self) -> int | None:
+        _, left, _ = self.steps("look", 0)
+        return left if self.sized else None
+
+    @property
+    def closed(self) -> bool:
+        _, _, shut = self.steps("look", 0)
+        return shut
+
+    @property
+    def code(self) -> int:
+        return self.status
+
+    @property
+    def msg(self) -> str:
+        return self.reason
+
+    def readable(self) -> bool:
+        return True
+
+    def getheader(self, name: str, default: str | None = None) -> str | None:
+        found = self.headers.get_all(name)
+        return default if found is None else ", ".join(found)
+
+    def getheader__text(self, name: str, default: str) -> str:
+        found = self.getheader(name)
+        return default if found is None else found
+
+    def getheaders(self) -> list[tuple[str, str]]:
+        return self.headers.items()
+
+    def getcode(self) -> int:
+        return self.status
+
+    def geturl(self) -> str:
+        return self.url
+
+    def info(self) -> HTTPMessage:
+        return self.headers
+
+    def close(self) -> None:
+        self.steps("close", 0)
+
+    def __enter__(self) -> Self:
+        if self.closed:
+            raise ValueError("I/O operation on closed file.")
+        return self
+
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
+        self.close()
+
+
 class HTTPException(Exception):
     pass
 
@@ -150,14 +364,21 @@ class BadStatusLine(HTTPException):
     pass
 
 
+class RemoteDisconnected(ConnectionResetError):
+    pass
+
+
 __all__ = [
     "BadStatusLine",
     "CannotSendRequest",
     "HTTPException",
+    "HTTPMessage",
+    "HTTPResponse",
     "HTTPStatus",
     "ImproperConnectionState",
     "InvalidURL",
     "NotConnected",
+    "RemoteDisconnected",
     "ResponseNotReady",
     "UnknownProtocol",
     "responses",

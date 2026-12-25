@@ -1,0 +1,8 @@
+error[missing-annotation]: `redirect_request` gives the opener a `Request` to follow or `None`, and its result says so
+ --> urllib_redirect_result.py:5:5
+  |
+5 |     def redirect_request(self, req, fp, code, msg, headers, newurl):
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `-> Request | None` (safe fix)
+
+1 error

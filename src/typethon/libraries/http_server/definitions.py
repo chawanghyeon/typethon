@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator
 from typing import Any, ClassVar, Final, Self
 
 from typethon import inout, own
-from typethon.libraries.http.definitions import HTTPException, HTTPStatus
+from typethon.libraries.http.definitions import HTTPException, HTTPMessage, HTTPStatus
 from typethon.libraries.mimetypes.definitions import guess_type
 from typethon.libraries.urllib_parse.definitions import quote, unquote, urlsplit
 
@@ -73,76 +73,6 @@ class SocketWriter:
 
     def flush(self) -> None:
         return
-
-
-class HTTPMessage:
-    def __init__(self, held: own[list[tuple[str, str]]], bare: bool = False) -> None:
-        self.held: list[tuple[str, str]] = held
-        self.bare: bool = bare
-
-    def check(self, name: str) -> None:
-        if self.bare:
-            raise AttributeError(f"'dict' object has no attribute '{name}'")
-
-    def find(self, name: str) -> str | None:
-        wanted = name.lower()
-        for key, value in self.held:
-            if key.lower() == wanted:
-                return value
-        return None
-
-    def get(self, name: str, failobj: str | None = None) -> str | None:
-        found = self.find(name)
-        return failobj if found is None else found
-
-    def get__text(self, name: str, failobj: str) -> str:
-        found = self.find(name)
-        return failobj if found is None else found
-
-    def get__number(self, name: str, failobj: int) -> str | int:
-        found = self.find(name)
-        if found is None:
-            return failobj
-        return found
-
-    def get_all(self, name: str) -> list[str] | None:
-        self.check("get_all")
-        wanted = name.lower()
-        found = [value for key, value in self.held if key.lower() == wanted]
-        return found if len(found) > 0 else None
-
-    def get_content_type(self) -> str:
-        self.check("get_content_type")
-        found = self.find("Content-Type")
-        kind = "" if found is None else found.partition(";")[0].strip().lower()
-        return kind if kind.count("/") == 1 else "text/plain"
-
-    def keys(self) -> list[str]:
-        return [key for key, _ in self.held]
-
-    def values(self) -> list[str]:
-        return [value for _, value in self.held]
-
-    def items(self) -> list[tuple[str, str]]:
-        return [(key, value) for key, value in self.held]
-
-    def __getitem__(self, name: str) -> str | None:
-        return self.find(name)
-
-    def __contains__(self, name: str) -> bool:
-        return self.find(name) is not None
-
-    def __iter__(self) -> Iterator[str]:
-        for key, _ in self.held:
-            yield key
-
-    def __len__(self) -> int:
-        return len(self.held)
-
-    def __str__(self) -> str:
-        if self.bare:
-            return "{}"
-        return "".join([f"{key}: {value}\n" for key, value in self.held]) + "\n"
 
 
 class HeadersTooLong(HTTPException):

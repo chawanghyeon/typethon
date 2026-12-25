@@ -1,0 +1,20 @@
+from http.client import HTTPResponse
+from http.client import HTTPMessage
+import urllib.request
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req: urllib.request.Request, fp: HTTPResponse, code: int, msg: str, headers: HTTPMessage, newurl: str) -> urllib.request.Request | None:
+        return None
+
+
+def main() -> None:
+    opener = urllib.request.build_opener(NoRedirect)
+    try:
+        print(opener.open("gopher://a/b").status)
+    except OSError as error:
+        print(error)
+
+
+if __name__ == "__main__":
+    main()

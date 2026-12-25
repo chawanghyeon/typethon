@@ -47,6 +47,13 @@ def create_default_context() -> SSLContext:
     return SSLContext()
 
 
+def unverified_context() -> SSLContext:
+    context = SSLContext()
+    context.check_hostname = False
+    context.verify_mode = CERT_NONE
+    return context
+
+
 __all__ = [
     "CERT_NONE",
     "CERT_OPTIONAL",

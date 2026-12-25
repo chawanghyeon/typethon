@@ -20,15 +20,8 @@ error[unsupported-syntax]: typethon trusts the certificates of the system; write
 error[unsupported-syntax]: a context of typethon starts with the checks on; write `ssl.create_default_context()`
   --> smtplib_refused.py:12:35
    |
-12 |     print(context.check_hostname, ssl.SSLContext(), ssl._create_unverified_context())
+12 |     print(context.check_hostname, ssl.SSLContext())
    |                                   ^^^^^^^^^^^^^^^^
-
-error[unresolved-import]: typethon has no hidden context of `ssl`
-  --> smtplib_refused.py:12:53
-   |
-12 |     print(context.check_hostname, ssl.SSLContext(), ssl._create_unverified_context())
-   |                                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-   = help: write `context = ssl.create_default_context()`, `context.check_hostname = False` and `context.verify_mode = ssl.CERT_NONE`, which takes the check of the server away
 
 error[unresolved-import]: typethon connects with TLS 1.2 or later
   --> smtplib_refused.py:13:11
@@ -42,6 +35,6 @@ error[unresolved-import]: typethon has no sockets of its own
    |
 13 |     print(ssl.PROTOCOL_TLS_CLIENT, ssl.wrap_socket)
    |                                    ^^^^^^^^^^^^^^^
-   = help: use `httpx`, `requests` or `smtplib`
+   = help: use `httpx`, `requests`, `urllib.request` or `smtplib`
 
-7 errors
+6 errors

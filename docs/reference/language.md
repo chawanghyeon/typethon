@@ -836,7 +836,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `dotenv` (python-dotenv) | `load_dotenv`, `dotenv_values` and `find_dotenv`, for files in UTF-8. `dotenv_values` gives a `dict`. An extension module has no `load_dotenv`. No `stream=`, `get_key`, `set_key` or `unset_key` |
 | `gzip`, `zlib` | whole values only: no `gzip.open` |
 | `heapq`, `bisect` | items need `<`: numbers, texts, tuples, or a class with `__lt__` |
-| `http`, `http.client` | `HTTPStatus` with `phrase`, `description` and `is_success` and the rest, `responses` and the exceptions a program catches, as `HTTPException`. A request is sent with `urllib.request`, `requests` or `httpx`; there is no `HTTPConnection` or `http.cookies` |
+| `http`, `http.client` | `HTTPStatus` with `phrase`, `description` and `is_success` and the rest, `responses`, `HTTPResponse` and `HTTPMessage` as the types of an answer and its headers, and the exceptions a program catches, as `HTTPException`. A request is sent with `urllib.request`, `requests` or `httpx`; there is no `HTTPConnection` or `http.cookies` |
 | `http.server` | `HTTPServer`, `BaseHTTPRequestHandler` and `SimpleHTTPRequestHandler`. The server answers one request at a time: no `ThreadingHTTPServer`. A handler that sets one of its fields, as `self.close_connection`, writes `self: inout[Self]`, and fields of its own are set in `__init__`, whose `*args, **kwargs` are handed on to `super().__init__` |
 | `html`, `html.parser` | `escape` and `unescape`. An override of a handler takes `tag: str`, `attrs: list[tuple[str, str \| None]]` or `data: str`, and writes `self: inout[Self]` when it changes the parser. `HTMLParser()` does not call an overridden `reset`: set the fields of the class in `__init__`. A handler does not call `reset`, `feed` or `close`. No `html.entities` |
 | `httpx`, `requests`, `urllib.request` | see [below](#http-clients) |
@@ -867,7 +867,7 @@ A module or a name that is not provided is `unresolved-import`, and the error li
 | `smtplib` | `SMTP` and `SMTP_SSL` are one type, `smtplib.SMTP`, which a program does not extend. `login` tries `CRAM-MD5`, `PLAIN` and `LOGIN`. Receivers are a `str` or a `list[str]`, and options are lists. Without `context=` the certificate of the server is not checked, as in CPython: write `starttls(context=ssl.create_default_context())`. The `args` of an exception hold its text; read `smtp_code`, `smtp_error`, `sender` and `recipients`. No `LMTP`, `auth`, `source_address=`, `keyfile=` or `set_debuglevel(2)`. TLS uses the OpenSSL of the system |
 | `socket` | names and addresses only: `gethostname`, `getfqdn`, `gethostbyname`, `gethostbyname_ex`, `gethostbyaddr`, `inet_aton`, `inet_ntoa`, `inet_pton`, `inet_ntop`, `AF_INET`, `AF_INET6`, and `gaierror` and `herror`, whose `errno` is `None`. `socket.error` is `OSError` and `socket.timeout` is `TimeoutError`. `setdefaulttimeout` holds for `urllib.request.urlopen`, for `smtplib` and for the connections that `http.server` accepts, where no `timeout=` is given; `requests`, `httpx` and `asyncio` do not read it, as in CPython, and neither does the search for the name of a host. `handle_request` of `http.server` waits for a request without a limit, where CPython gives up after the default timeout. It takes `None` or more than 0 seconds, and is refused in an extension module. No `getaddrinfo`: write `gethostbyname_ex(name)[2]`. For a connection, use `asyncio.open_connection` and `asyncio.start_server` |
 | `sqlite3`, `sqlmodel` | see [sqlite3](#sqlite3) and [SQLModel](#sqlmodel) |
-| `ssl` | `create_default_context()` without arguments, `check_hostname`, `verify_mode`, the `CERT_` constants, `SSLError` and `SSLCertVerificationError`, for `smtplib`. No own certificates and no `wrap_socket` |
+| `ssl` | `create_default_context()` without arguments, `_create_unverified_context()`, `check_hostname`, `verify_mode`, the `CERT_` constants, `SSLError` and `SSLCertVerificationError`, for `smtplib`, `urllib.request` and the `verify=` of `httpx`. No own certificates, no `wrap_socket`, and no `_create_default_https_context`: give the context to each request |
 | `stat` | the modes, `S_ISDIR` and the others, `S_IMODE`, `S_IFMT` and `filemode`. No flag of one system alone |
 | `statistics` | the data are `float`s, and the last digit can differ |
 | `string`, `textwrap` | `Template` takes a `dict[str, str]`, and is not a base class. `TextWrapper` has the options of CPython, `wrap` and `fill`. `shorten` has no `expand_tabs`, `replace_whitespace` or `tabsize`, which change nothing there |
@@ -1020,7 +1020,7 @@ if __name__ == "__main__":
 
 ### HTTP clients
 
-- `httpx`, `requests` and `urllib.request` (`urlopen` and `Request`) work beside each other. An answer is read whole into memory, also with
+- `httpx`, `requests` and `urllib.request` work beside each other. An answer is read whole into memory, also with
   `stream=True` and `client.stream(...)`.
 - `data: dict[str, int] = r.json()` checks the JSON. Without a type it is an `Any`.
 - A session keeps `headers`, `cookies` and `params`, and a `requests` one also `auth`, `verify` and `max_redirects`:
@@ -1031,6 +1031,17 @@ if __name__ == "__main__":
   `(name, content)` with its type as an optional third part.
 - `proxies=` and `session.proxies` of `requests`, `proxy=` of `httpx` and the variables `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY`
   name an `http://` proxy. The proxy settings of macOS and Windows are not read.
+- `urllib.request` has `urlopen` with `context=`, `Request`, `build_opener`, `install_opener`, `ProxyHandler`, `HTTPSHandler(context=...)`,
+  `HTTPCookieProcessor()` and `HTTPRedirectHandler`. The answer is an `http.client.HTTPResponse`, read whole, in parts or by line, and
+  an `HTTPError` is read and closed like one.
+- A handler that refuses a redirect returns `None`, and its result is annotated all the same:
+  `def redirect_request(self, req: Request, fp: HTTPResponse, code: int, msg: str, headers: HTTPMessage, newurl: str) -> Request | None`.
+  It is the one method of a handler that a program overrides; `http_error_302`, `http_open` and the like are refused.
+- `urlopen` opens `http` and `https` only: a `file:`, `ftp:` or `data:` URL raises `URLError`. The whole answer is read by `open`, so a
+  timeout in the middle of a body is raised there and not by `read`.
+- Certificates are checked unless the program says otherwise, with `verify=False` in `requests` and `httpx`, `session.verify = False`, or a
+  context whose `check_hostname` and `verify_mode` are turned off in `httpx` and `urllib.request`. A file of certificates,
+  as `verify="ca.pem"`, is refused: add it to those of the system.
 - Refused: `requests.adapters`, a SOCKS or `https://` proxy, `http2` of `httpx`, and an `httpx.AsyncClient.stream`.
 - `except ValueError` catches the errors of `requests` that are also `ValueError`, as `JSONDecodeError` is.
 - An extension module cannot use them. TLS uses the OpenSSL of the system.

@@ -30,7 +30,7 @@ static void tt_net_client_drop(tt_net_client *c) {
 static int64_t tt_net_open_client(bool verify, int64_t style, tt_str *cookies, int line) {
     (void)line;
     tt_net_client *c = tt_alloc(sizeof(tt_net_client));
-    *c = (tt_net_client){NULL, NULL, verify, false, 0, (int)style, NULL, {{0}}, tt_net_clients, {{0}}};
+    *c = (tt_net_client){NULL, NULL, verify, false, false, 0, (int)style, NULL, {{0}}, tt_net_clients, {{0}}};
     for (int i = 0; i < TT_NET_NOTES; i++) c->notes[i] = tt_no_str();
     tt_net_cookies_add(&c->cookies, cookies);
     tt_net_clients = c;
@@ -257,6 +257,14 @@ static void tt_net_verify(int64_t client, bool verify, int line) {
     tt_hc_tls_context_free(c->ctx);
     c->ctx = NULL;
     c->verify = verify;
+}
+
+static void tt_net_names(int64_t client, bool names, int line) {
+    (void)line;
+    tt_net_client *c = tt_net_held(client);
+    if (c == NULL || c->nameless == !names) return;
+    tt_net_flush(c);
+    c->nameless = !names;
 }
 
 static tt_str tt_net_proxy(int64_t client, bool secure, tt_str *url, int line) {

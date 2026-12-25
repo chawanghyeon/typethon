@@ -29,6 +29,7 @@ SIGNATURES: dict[str, tuple[tuple[Type, ...], Type, str]] = {
     "noted": ((INT, INT), STR, "noted"),
     "verify": ((INT, BOOL), NONE, "verify"),
     "verifies": ((INT,), BOOL, "verifies"),
+    "names": ((INT, BOOL), NONE, "names"),
     "jar": ((INT,), STR, "jar"),
     "jar_set": ((INT, STR, STR, STR, STR), NONE, "jar_set"),
     "jar_clear": ((INT,), NONE, "jar_clear"),

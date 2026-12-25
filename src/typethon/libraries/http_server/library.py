@@ -5,10 +5,10 @@ import re
 
 from typethon.diagnostics.errors import Applicability, Fix, replaced
 from typethon.libraries.filesystem.library import SOCKETS
-from typethon.libraries.http.names import HTTP
+from typethon.libraries.http.names import HTTP, HTTP_CLIENT
 from typethon.libraries.http_server.forms import CONNECTION, MODULE, lower_handlers, unpack_parameters
 from typethon.libraries.mimetypes.library import LIBRARY as MIMETYPES
-from typethon.middle.library import Header, Library, Phase, Picked, Refusal, Stage, Variant, internal_name
+from typethon.middle.library import Header, Library, Phase, Refusal, Stage, internal_name
 from typethon.middle.natives import Signatures, native_table
 from typethon.middle.types import BOOL, BYTES, COPY_RAISES, FLOAT, INT, NONE, STR, ClassRules
 from typethon.syntax.walk import walk
@@ -28,7 +28,6 @@ SIGNATURES: Signatures = {
     "httpd_close": ((INT,), NONE),
 }
 HANDLES = (CONNECTION, "SocketReader", "SocketWriter", "HTTPServer")
-MESSAGE = internal_name(MODULE, "HTTPMessage")
 LISTING = inspect.getsource(http.server.SimpleHTTPRequestHandler.list_directory)
 STYLE = re.search(r"'(<style.*?)'", LISTING)
 HANDLER = http.server.BaseHTTPRequestHandler
@@ -64,12 +63,7 @@ LIBRARY = Library(
         "SERVER": HANDLER.server_version,
     },
     class_rules={internal_name(MODULE, name): ClassRules(handle=True, uncopied=COPY_RAISES) for name in HANDLES},
-    variants={
-        f"{MESSAGE}.get": (
-            Variant(f"{MESSAGE}.get__text", 1, "failobj", Picked.TEXT),
-            Variant(f"{MESSAGE}.get__number", 1, "failobj", Picked.TYPE, (INT,)),
-        )
-    },
+    same_as={"HTTPMessage": (HTTP_CLIENT.name, "HTTPMessage")},
     refused={f"{MODULE}.ThreadingHTTPServer": THREADS},
     stages=(
         Stage(Phase.NAMED, lambda tree, given: lower_handlers(tree)),

@@ -17,7 +17,7 @@ enum {
     TT_NE_TLS,
     TT_NE_PROXY
 };
-enum { TT_NS_PLAIN, TT_NS_HTTPX, TT_NS_REQUESTS };
+enum { TT_NS_PLAIN, TT_NS_HTTPX, TT_NS_REQUESTS, TT_NS_URLLIB };
 
 #define TT_NET_HEAD_MOST (100 * 1024)
 #define TT_NET_LINKS_MOST 5
@@ -48,7 +48,7 @@ typedef struct tt_net_client tt_net_client;
 struct tt_net_client {
     tt_net_conn *idle;
     void *ctx;
-    bool verify, closed;
+    bool verify, closed, nameless;
     int refs, style;
     tt_net_cookie *cookies;
     tt_net_url proxies[2];
@@ -461,7 +461,7 @@ static char *tt_net_userinfo(const tt_net_url *u, int style) {
     const char *info = u->userinfo;
     const char *colon = info != NULL ? strchr(info, ':') : NULL;
     if (info == NULL || info[0] == 0 || strcmp(info, ":") == 0) return NULL;
-    if (colon == NULL && style == TT_NS_REQUESTS) return NULL;
+    if (colon == NULL && style != TT_NS_HTTPX) return NULL;
     tt_net_buf plain = {NULL, 0, 0};
     tt_net_unquote(&plain, info, colon != NULL ? colon - info : (int64_t)strlen(info));
     tt_net_put(&plain, ":", 1);
@@ -631,7 +631,7 @@ static int tt_net_do_tls(tt_net_req *r) {
     if (c->ssl == NULL) {
         if (client->ctx == NULL) client->ctx = tt_hc_tls_context(client->verify, text, sizeof text);
         if (client->ctx == NULL) return tt_net_fail(r, TT_NE_CONNECT, text);
-        c->ssl = tt_hc_tls_session(client->ctx, c->fd, r->url.host, client->verify);
+        c->ssl = tt_hc_tls_session(client->ctx, c->fd, r->url.host, client->verify && !client->nameless);
         if (c->ssl == NULL) return tt_net_fail(r, TT_NE_CONNECT, "[SSL] the TLS session could not be created");
     }
     tt_hc_tls.err_clear();
@@ -765,7 +765,7 @@ static int tt_net_tunneled(tt_net_req *r, int64_t end) {
     char text[300];
     bool read = tt_net_parse_head(r->in.ptr, end, &answer);
     int status = read ? answer.status : 0;
-    const char *lead = r->client->style == TT_NS_REQUESTS ? "Tunnel connection failed: " : "";
+    const char *lead = r->client->style == TT_NS_HTTPX ? "" : "Tunnel connection failed: ";
     snprintf(text, sizeof text, "%s%d %.200s", lead, status, read && answer.reason != NULL ? answer.reason : "");
     tt_net_head_clear(&answer);
     tt_net_rewind(r);
@@ -878,7 +878,7 @@ static int tt_net_finish(tt_net_req *r) {
     int64_t n = 0, size = 0;
     if (tt_net_redirecting(r, &loc, &n)) return tt_net_redirect(r, loc, n);
     char why[200];
-    bool decodes = r->client->style != TT_NS_PLAIN;
+    bool decodes = r->client->style == TT_NS_HTTPX || r->client->style == TT_NS_REQUESTS;
     if (decodes && tt_net_find_header(r->head.headers.ptr, "content-encoding", &coding, &size)) {
         if (tt_net_chained(r, coding, size, why, sizeof why)) return tt_net_undecoded(r, why);
         if (tt_net_decode(coding, size, &r->raw, why, sizeof why) != Z_OK) return tt_net_undecoded(r, why);

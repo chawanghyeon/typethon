@@ -1,0 +1,15 @@
+error[unsupported-syntax]: an opener of typethon calls only `redirect_request` of a handler, and never `http_error_302`
+ --> urllib_handler_hooks.py:6:5
+  |
+6 |     def http_error_302(
+  |     ^^^^^^^^^^^^^^^^^^^
+  = help: override `redirect_request`, or catch the `HTTPError` that `open` raises
+
+error[unsupported-syntax]: an opener of typethon calls only `redirect_request` of a handler, and never `http_request`
+  --> urllib_handler_hooks.py:13:5
+   |
+13 |     def http_request(self, req: urllib.request.Request) -> None:
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: override `redirect_request`, or catch the `HTTPError` that `open` raises
+
+2 errors
