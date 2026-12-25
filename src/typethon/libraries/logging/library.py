@@ -1,3 +1,4 @@
+import logging
 import sys
 
 from typethon.libraries.entries import SYSTEM
@@ -11,7 +12,10 @@ LOGGER, HANDLER = internal_name(MODULE, "Logger"), internal_name(MODULE, "Handle
 LIBRARY = Library(
     MODULE,
     sources=defined_in(MODULE),
-    host={"KEEPS_EMPTY": int(sys.version_info >= (3, 12, 3))},
+    host={
+        "KEEPS_EMPTY": int(sys.version_info >= (3, 12, 3)),
+        "OTHER_ATTRIBUTES": " ".join(sorted(vars(logging))),
+    },
     natives=native_table({"log_write": ((STR, BOOL), NONE), "time_stamp": ((STR, INT), STR)}, (SYSTEM,)),
     class_rules={name: ClassRules(handle=True, uncopied=COPY_RAISES) for name in (LOGGER, HANDLER)},
     methods={f"{LOGGER}.{name}": checked_call(name) for name in LEVELS},

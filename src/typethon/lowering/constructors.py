@@ -9,7 +9,7 @@ from typethon.middle.program import FIELD_LOCAL, UNFINISHED, field_local
 from typethon.syntax.annotation_parts import annotation_members, last_name
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import called_name, sole_argument
-from typethon.syntax.declarations import field_name
+from typethon.syntax.declarations import decorated_by, field_name
 from typethon.syntax.expressions import is_none, named
 from typethon.syntax.field_order import fields_first
 from typethon.syntax.names import stored_attributes, typed_names
@@ -95,6 +95,13 @@ class Assembled(Transformer):
         ]
 
 
+def through_class(cls: ast.ClassDef, init: ast.FunctionDef, receiver: str) -> None:
+    free = {name for name, method in members(cls).items() if decorated_by(method, "staticmethod")}
+    for node in walk(init):
+        if isinstance(node, ast.Attribute) and node.attr in free and named(node.value, (receiver,)):
+            node.value = loaded(cls.name, node.value)
+
+
 def uses_whole(stmt: ast.stmt, receiver: str, methods: Container[str]) -> bool:
     parents = parents_in(stmt)
     for node in walk(stmt):
@@ -163,6 +170,7 @@ def never_assigned(missing: list[ast.AnnAssign], receiver: str, first: ast.stmt 
 
 def lower_constructor(cls: ast.ClassDef, init: ast.FunctionDef, lowered: Lowered) -> None:
     receiver, written = init.args.args.pop(0).arg, init.body[is_docstring(init.body[0]) :]
+    through_class(cls, init, receiver)
     tail = split_at_whole_use(cls, init, receiver)
     locals_ = FieldLocals(receiver)
     locals_.visit(init)

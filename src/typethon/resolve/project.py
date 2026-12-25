@@ -59,6 +59,7 @@ BUILTINS = set(dir(builtins))
 SCRIPT = "__main__"
 ENTRY = "the entry file"
 
+HOMES = {"typing": "collections.abc"}
 FOR_TYPES = "`if TYPE_CHECKING:` holds imports, classes, type aliases and type variables only"
 
 
@@ -456,12 +457,14 @@ class Loader:
         if isinstance(node, ast.ImportFrom) and node.module == "__future__":
             return
         for i in imported_by(node):
-            local, target = i.local, (i.bound,) if i.whole else (i.module, i.name)
+            local, target = i.local, (i.bound,) if i.whole else (HOMES.get(i.module, i.module), i.name)
+            unit.outside.add(local)
             if self.locals.setdefault(local, target) != target:
+                source = i.bound if i.whole else f"{i.module}.{i.name}"
                 raise error_at(
                     node,
                     Code.NAME_CONFLICT,
-                    f"`{local}` is imported here as `{'.'.join(target)}`, but another file imports a different"
+                    f"`{local}` is imported here as `{source}`, but another file imports a different"
                     f" `{local}`, and the compiler joins the files into one program",
                     help_only("import it under the same name in both files, or under different names"),
                 )
@@ -613,9 +616,11 @@ class Loader:
         renames = {new: key[1] for key, new in internal.items() if new != key[1]}
         self.errors.renames = renames
         defined = {name for unit in self.order for name in unit.defs}
-        names = Names(self.units, internal, defined, BUILTINS | set(self.locals))
+        names = Names(self.units, internal, defined, BUILTINS | set(self.locals), set(self.locals), set(self.words))
         renamers = {u.key: Renamer(u, names) for u in self.order}
         body = self.rename(renamers, self.emitted)
+        for renamer in renamers.values():
+            renames.update(renamer.moved)
         guard = self.rename(renamers, [] if self.guard is None else [self.guard])
         statements = [future_import(), *self.hoisted, *body, *self.exports_statement(root, internal), *guard]
         statements = with_entry(statements) if self.enters else statements

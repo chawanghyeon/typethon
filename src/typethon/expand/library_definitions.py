@@ -82,6 +82,7 @@ def include_library(tree: ast.Module, errors: Diagnostics, libraries: Libraries,
     imports = collect_imports(tree, problems, libraries)
     if not imports.statements:
         return
+    errors.standing |= set(imports.names) if problems else set()
     problems += redefined(tree, imports)
     names = Names(tree, libraries)
     rewriter = Rewriter(imports, names, tree, libraries, executable)

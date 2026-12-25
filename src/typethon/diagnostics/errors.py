@@ -247,6 +247,7 @@ class Diagnostics:
         self.broken: set[ast.AST] = set()
         self.refused: set[str] = set()
         self.gone: set[str] = set()
+        self.standing: set[str] = set()
         self.members: set[str] = set()
         self.stopped: set[Span] = set()
         self.bodies: set[Span] = set()

@@ -192,7 +192,7 @@ class Items:
 
     def gone(self, dropped: set[int]) -> set[str]:
         alive = set().union(*(item.defines for i, item in enumerate(self.items) if i not in dropped))
-        return self.defined(dropped) - alive
+        return self.defined(dropped) - alive - self.errors.standing
 
     def defined(self, items: set[int]) -> set[str]:
         return {name for i in items for name in self.items[i].defines}

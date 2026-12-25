@@ -18,6 +18,7 @@ NOTSET: Final = 0
 BASIC_FORMAT: Final = "%(levelname)s:%(name)s:%(message)s"
 STAMP: Final = "%Y-%m-%d %H:%M:%S"
 KEEPS_EMPTY: Final = 1
+OTHER_ATTRIBUTES: Final = "Logger info"
 TEXT_FIELDS: Final = ("message", "asctime", "levelname", "name", "processName", "threadName")
 INT_FIELDS: Final = ("levelno", "process")
 FLOAT_FIELDS: Final = ("created", "msecs")
@@ -29,6 +30,16 @@ LEVEL_NAMES: dict[int, str] = {
     10: "DEBUG",
     0: "NOTSET",
 }
+LEVEL_ATTRIBUTES: dict[str, int] = {
+    "CRITICAL": 50,
+    "FATAL": 50,
+    "ERROR": 40,
+    "WARN": 30,
+    "WARNING": 30,
+    "INFO": 20,
+    "DEBUG": 10,
+    "NOTSET": 0,
+}
 LEVEL_NUMBERS: dict[str, int] = {
     "CRITICAL": 50,
     "FATAL": 50,
@@ -39,6 +50,19 @@ LEVEL_NUMBERS: dict[str, int] = {
     "DEBUG": 10,
     "NOTSET": 0,
 }
+
+
+def Handler__level_named(name: str) -> int:
+    if name in LEVEL_ATTRIBUTES:
+        return LEVEL_ATTRIBUTES[name]
+    if name in OTHER_ATTRIBUTES.split():
+        raise TypeError(f"Level not an integer or a valid string: logging.{name}")
+    raise AttributeError(f"module 'logging' has no attribute {name!r}")
+
+
+def Handler__level_or(name: str, other: int) -> int:
+    known = name in LEVEL_ATTRIBUTES or name in OTHER_ATTRIBUTES.split()
+    return Handler__level_named(name) if known else other
 
 
 def getLevelNamesMapping() -> dict[str, int]:
@@ -798,6 +822,8 @@ __all__ = [
     "WARNING",
     "Formatter",
     "Handler",
+    "Handler__level_named",
+    "Handler__level_or",
     "Handler__on_file",
     "Handler__on_nothing",
     "Handler__on_rotating",

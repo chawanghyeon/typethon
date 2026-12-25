@@ -24,7 +24,7 @@ from typethon.syntax.scopes import (
     scope_table,
 )
 from typethon.syntax.statements import assigned_names, assigned_target
-from typethon.syntax.walk import children
+from typethon.syntax.walk import children, walk
 from typethon.validate.annotation_names import future_fix
 from typethon.validate.class_shape import constant
 from typethon.validate.exports import declares_exports
@@ -67,6 +67,7 @@ class Unit:
     imported: set[str] = field(default_factory=set)
     exports: list[str] | None = None
     for_types: set[ast.stmt] = field(default_factory=set)
+    outside: set[str] = field(default_factory=set)
 
 
 @dataclass
@@ -75,12 +76,15 @@ class Names:
     internal: dict[tuple[str, str], str]
     defined: set[str]
     shared: set[str]
+    imported: set[str] = field(default_factory=set)
+    taken: set[str] = field(default_factory=set)
 
 
 @dataclass
 class Frame:
     names: set[str]
     of_class: bool = False
+    renamed: dict[str, str] = field(default_factory=dict)
 
 
 def replaceable(name: str) -> bool:
@@ -146,6 +150,13 @@ def body_names(node: Function | ast.ClassDef) -> set[str]:
     return (scope.names(*HIDING) | rebound) - global_names(scope.outer.values())
 
 
+def plain_locals(node: Function) -> set[str]:
+    scope = scope_table(node)
+    otherwise = scope.names(*(kind for kind in Bound if kind is not Bound.STORED)) | set(scope.outer)
+    handed = {name for n in walk(node) if isinstance(n, ast.Nonlocal) for name in n.names}
+    return scope.names(Bound.STORED) - otherwise - handed
+
+
 def dotted(node: ast.Attribute) -> tuple[ast.Name, list[ast.Attribute]] | None:
     attrs: list[ast.Attribute] = []
     inner: ast.expr = node
@@ -160,6 +171,7 @@ class Renamer(ComprehensionScopes):
         super().__init__()
         self.unit = unit
         self.names = names
+        self.moved: dict[str, str] = {}
         self.scopes: list[Frame] = []
         self.annotating = self.quoting = self.for_types = False
         self.postponed = "annotations" in unit.imported
@@ -169,15 +181,24 @@ class Renamer(ComprehensionScopes):
         self.for_types = for_types
         self.annotating = self.quoting = False
 
-    def visible(self, name: str) -> bool:
+    def frame(self, name: str) -> Frame | None:
         crossed = False
         for scope in reversed(self.scopes):
             if scope.of_class and crossed:
                 continue
             if name in scope.names:
-                return True
+                return scope
             crossed = crossed or not scope.of_class
-        return False
+        return None
+
+    def visible(self, name: str) -> bool:
+        return self.frame(name) is not None
+
+    def moved_locals(self, node: Function) -> dict[str, str]:
+        clashing = plain_locals(node) & (self.names.imported - self.unit.outside)
+        made = {name: own_name(name, self.names.taken) for name in sorted(clashing)}
+        self.moved.update({new: name for name, new in made.items()})
+        return made
 
     def binding(self, name: str) -> Binding | None:
         return None if self.visible(name) else self.unit.namespace.get(name)
@@ -218,7 +239,11 @@ class Renamer(ComprehensionScopes):
         raise error_at(at, Code.UNSUPPORTED_SYNTAX, f"`{module.key}` is a module, which cannot be used as a value")
 
     def visit_Name(self, node: ast.Name) -> ast.Name:
-        bound = self.binding(node.id)
+        frame = self.frame(node.id)
+        if frame is not None:
+            node.id = frame.renamed.get(node.id, node.id)
+            return node
+        bound = self.unit.namespace.get(node.id)
         if bound is None:
             self.free(node)
             return node
@@ -348,7 +373,8 @@ class Renamer(ComprehensionScopes):
         node.args = self.visit(node.args)
         if node.returns is not None:
             node.returns = self.annotation(node.returns)
-        node.body = self.inside(node.body, Frame(body_names(node) | parameter_names(node.args)))
+        names = body_names(node) | parameter_names(node.args)
+        node.body = self.inside(node.body, Frame(names, renamed=self.moved_locals(node)))
         return node
 
     visit_AsyncFunctionDef = visit_FunctionDef

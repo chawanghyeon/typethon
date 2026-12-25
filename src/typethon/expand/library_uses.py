@@ -170,7 +170,8 @@ class Rewriter(Transformer):
         for forms in self.forms.values():
             forms.after_annotation()
         node.value = None if value is None else expression(self.visit(value))
-        node.target = self.visit(node.target)
+        if not isinstance(node.target, ast.Name):
+            node.target = self.visit(node.target)
         return node
 
     def visit_Call(self, node: ast.Call) -> ast.expr:

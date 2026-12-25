@@ -29,6 +29,7 @@ from typethon.typeck.awaits import spawned, waited
 from typethon.typeck.builtin_calls import typed_builtin
 from typethon.typeck.distinct import named_here, read_as_base
 from typethon.typeck.iteration import listed_over
+from typethon.typeck.library_objects import held_by_library
 from typethon.typeck.method_calls import base_type, receive
 from typethon.typeck.narrowing import any_held
 from typethon.typeck.places import is_variable_place
@@ -110,6 +111,9 @@ class LibrarySite:
 
     def rewritten_call(self, e: ast.expr, call: ast.Call) -> Type:
         return rewritten_call(self.cx, e, call)
+
+    def held_by_library(self, e: ast.expr) -> ast.expr:
+        return held_by_library(self.cx, e)
 
     def listed_over(self, source: ast.expr, t: Type, name: str) -> ast.ListComp:
         return listed_over(self.cx, source, t, name)

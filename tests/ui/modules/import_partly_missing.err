@@ -1,0 +1,22 @@
+error[unresolved-import]: `HTTPServer` of typethon answers one request at a time
+ --> import_partly_missing.py:2:1
+  |
+2 | from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: use `HTTPServer`
+
+error[missing-annotation]: parameter `text` needs a type annotation
+ --> import_partly_missing.py:9:25
+  |
+9 |     def send_text(self, text):
+  |                         ^^^^
+  = help: write the type its calls pass: `: str` (safe fix)
+
+error[missing-annotation]: function `main` needs a return annotation
+  --> import_partly_missing.py:16:1
+   |
+16 | def main():
+   | ^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+3 errors

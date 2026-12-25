@@ -8,7 +8,7 @@ from typethon.middle.program import Intrinsic
 from typethon.middle.types import AsyncIterT, CoroT, FrozenSetT, Mode, SetT, Type, show
 from typethon.syntax.annotation_parts import generic_name
 from typethon.syntax.astutil import placed
-from typethon.syntax.calls import calls_hidden, empty_set
+from typethon.syntax.calls import calls_hidden, empty_set, starred
 from typethon.typeck.arguments import arity, no_keywords
 from typethon.typeck.attribute_calls import call_attribute, called_object
 from typethon.typeck.builtin_calls import args_as_text, pow_mod, typed_builtin
@@ -43,6 +43,8 @@ COLLECTING: dict[str, Callable[[FnCtxt, ast.Call], Type]] = {
     "frozenset": frozenset_of,
     "tuple": tuple_of,
 }
+
+TURNED = "write `[[row[i] for row in rows] for i in range(len(rows[0]))]` to turn rows into columns"
 
 
 def typed_call(cx: FnCtxt, e: ast.Call) -> Type:
@@ -94,6 +96,8 @@ def call_object(cx: FnCtxt, e: ast.Call, held: ast.Name) -> Type:
 
 def builtin_call(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     if name in LOOP_BUILTINS:
+        if name == "zip" and starred(e.args):
+            raise error_at(e, Code.INVALID_CALL, "`zip` takes each list by name, not `*rows`", help_only(TURNED))
         raise unlisted(e, f"{name}(...) can only be used in a for loop")
     if name in SPECIAL_BUILTINS:
         return SPECIAL_BUILTINS[name](cx, e)

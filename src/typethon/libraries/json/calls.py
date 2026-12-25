@@ -42,7 +42,7 @@ def writable(t: Type) -> bool:
 
 def value_of(site: Site, e: ast.Call, expected: Type | None) -> Type:
     shape = JSONV if isinstance(e.args[0], ast.Dict | ast.List) else None
-    site.arguments[e] = e.args[:1]
+    site.arguments[e] = e.args[:1] = [site.held_by_library(e.args[0])]
     [t] = site.args(e, [(shape, Mode.READ)], "json")
     if not writable(t):
         message = f"`json.dumps` writes {NATIVE_KINDS}, not {show(t)}"

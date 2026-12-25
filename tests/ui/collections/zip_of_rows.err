@@ -1,0 +1,8 @@
+error[invalid-call]: `zip` takes each list by name, not `*rows`
+ --> zip_of_rows.py:3:16
+  |
+3 |     print(list(zip(*rows)))
+  |                ^^^^^^^^^^
+  = help: write `[[row[i] for row in rows] for i in range(len(rows[0]))]` to turn rows into columns
+
+1 error

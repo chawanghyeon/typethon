@@ -9,7 +9,14 @@ from typethon.middle.library import Expansion
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import calls_builtin, keyword_values
 from typethon.syntax.expressions import is_none, named, string_literal
-from typethon.syntax.import_forms import imports_module, member_path, module_named, reads_member, unfold_imports
+from typethon.syntax.import_forms import (
+    imports_module,
+    member_path,
+    module_named,
+    reads_member,
+    reads_module,
+    unfold_imports,
+)
 from typethon.syntax.imports import imports_in
 from typethon.syntax.new_nodes import called_method, constants_at, part_of
 from typethon.syntax.walk import Transformer, walk
@@ -141,6 +148,9 @@ class LoggingForms(Transformer):
         self.check_traceback(node)
         if calls_builtin(node, "isinstance") and len(node.args) == 2:
             self.check_test(node.args[1])
+        if calls_builtin(node, "getattr") and len(node.args) in (2, 3) and reads_module(node.args[0], MODULE):
+            node.func = self.on_handler("level_named" if len(node.args) == 2 else "level_or", node)
+            del node.args[0]
         if name in CONSTRUCTED:
             self.errors.unsupported(node, *CONSTRUCTED[name])
         if name in ("StreamHandler", CONFIG):
@@ -150,12 +160,15 @@ class LoggingForms(Transformer):
         if name == GET_LOGGER and node.args:
             node.args[0] = self.module_name(node.args[0])
         if name in MADE:
-            node.func = part_of(part_of(module_named(MODULE, node), "Handler", node), MADE[name], node)
+            node.func = self.on_handler(MADE[name], node)
         elif name in ROOT_CALLS:
             root = called_method(part_of(module_named(MODULE, node), "Logger", node), "prepared", [], node)
             node.func = part_of(root, name, node.func)
         self.generic_visit(node)
         return node
+
+    def on_handler(self, name: str, node: ast.Call) -> ast.Attribute:
+        return part_of(part_of(module_named(MODULE, node), "Handler", node), name, node)
 
     def check_test(self, kinds: ast.expr) -> None:
         if any(isinstance(n, ast.Attribute) and member(n) in MADE for n in walk(kinds)):

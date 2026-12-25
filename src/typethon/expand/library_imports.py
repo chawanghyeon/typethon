@@ -69,8 +69,11 @@ def collect_imports(tree: ast.Module, problems: list[CompileError], libraries: L
 
 def bindings(tree: ast.Module) -> dict[str, ast.AST]:
     found: dict[str, ast.AST] = {}
+    fields = {
+        s.target for c in walk(tree) if isinstance(c, ast.ClassDef) for s in c.body if isinstance(s, ast.AnnAssign)
+    }
     for node in walk(tree):
-        if is_store(node):
+        if is_store(node) and node not in fields:
             found.setdefault(node.id, node)
         elif isinstance(node, ast.arg):
             found.setdefault(node.arg, node)
