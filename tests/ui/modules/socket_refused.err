@@ -1,0 +1,56 @@
+error[unresolved-import]: a socket that `context.wrap_socket(sock, server_hostname=host)` gives is a `socket.socket` in typethon
+ --> socket_refused.py:7:19
+  |
+7 | def secured(sock: ssl.SSLSocket) -> None:
+  |                   ^^^^^^^^^^^^^
+  = help: write `socket.socket`
+
+error[unresolved-import]: `ssl.wrap_socket` checks nothing about the server, and Python 3.12 took it away
+ --> socket_refused.py:8:11
+  |
+8 |     print(ssl.wrap_socket)
+  |           ^^^^^^^^^^^^^^^
+  = help: write `context.wrap_socket(sock, server_hostname=host)`
+
+error[invalid-async]: a socket call blocks the event loop
+  --> socket_refused.py:12:10
+   |
+12 |     with socket.create_connection((host, 80)) as sock:
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: use `asyncio.open_connection` and `asyncio.start_server`
+
+error[invalid-async]: a socket call blocks the event loop
+  --> socket_refused.py:13:9
+   |
+13 |         sock.sendall(b"hello")
+   |         ^^^^^^^^^^^^^^^^^^^^^^
+   = help: use `asyncio.open_connection` and `asyncio.start_server`
+
+error[invalid-async]: a socket call blocks the event loop
+  --> socket_refused.py:14:16
+   |
+14 |         return sock.recv(10)
+   |                ^^^^^^^^^^^^^
+   = help: use `asyncio.open_connection` and `asyncio.start_server`
+
+error[invalid-async]: a request of `http.client` blocks the event loop
+  --> socket_refused.py:19:5
+   |
+19 |     conn.request("GET", "/")
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: use `httpx.AsyncClient`
+
+error[invalid-async]: a request of `http.client` blocks the event loop
+  --> socket_refused.py:20:12
+   |
+20 |     return conn.getresponse().status
+   |            ^^^^^^^^^^^^^^^^^^
+   = help: use `httpx.AsyncClient`
+
+error[unsupported-syntax]: `getaddrinfo` works only as a call that names its family, as `socket.getaddrinfo(host, port, socket.AF_INET)`, because an address of `AF_INET` has two parts and one of `AF_INET6` four
+  --> socket_refused.py:25:11
+   |
+25 |     print(socket.getaddrinfo("localhost", 80))
+   |           ^^^^^^^^^^^^^^^^^^
+
+8 errors

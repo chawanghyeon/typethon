@@ -63,6 +63,7 @@ class Managers:
     entered: set[ast.Call] = field(default_factory=set)
     makers: dict[str, str] = field(default_factory=dict)
     methods: dict[str, set[str]] = field(default_factory=dict)
+    parts: dict[str, set[tuple[str | None, ...]]] = field(default_factory=dict)
     refused: set[str] = field(default_factory=set)
 
 
@@ -302,6 +303,13 @@ def result_class(func: ast.FunctionDef) -> str | None:
     return made.pop() if len(made) == 1 else None
 
 
+def collect_parts(module: Module, managers: Managers) -> None:
+    methods = [f for cls in module.classes for f in functions_by_name(cls.body).values()]
+    for func in [*methods, *module.funcs]:
+        if isinstance(func.returns, ast.Subscript) and named_base(func.returns) == "tuple":
+            managers.parts.setdefault(func.name, set()).add(tuple(map(named_base, subscripts(func.returns))))
+
+
 def collect_methods(module: Module, managers: Managers) -> None:
     for cls in module.classes:
         for name, method in functions_by_name(cls.body).items():
@@ -318,6 +326,7 @@ def collect_managers(module: Module, managers: Managers, errors: Diagnostics) ->
             collect_aiter(cls)
             managers.refused.remove(cls.name)
     collect_methods(module, managers)
+    collect_parts(module, managers)
     entered: dict[str, set[str | None]] = {}
     for func in list(module.funcs):
         with errors.within():
@@ -417,9 +426,22 @@ def kept_managers(func: ast.FunctionDef, managers: Managers) -> dict[str, str]:
     known = {"open", *managers.classes[False], *managers.refused}
     kept = {a.arg: {named_base(contract_of(a.annotation)[1])} for a in func.args.args if a.annotation is not None}
     for s in walk(func):
+        given = parts_given(managers, s)
         for name in binder_names(s):
-            kept.setdefault(name, set()).add(class_given(managers, s))
+            kept.setdefault(name, set()).add(given.get(name) if given else class_given(managers, s))
     return {name: made for name, found in kept.items() for made in found if len(found) == 1 and made in known}
+
+
+def parts_given(managers: Managers, s: ast.AST) -> dict[str, str | None]:
+    if not isinstance(s, ast.Assign) or not isinstance(s.targets[0], ast.Tuple) or not isinstance(s.value, ast.Call):
+        return {}
+    func = s.value.func
+    known = managers.parts.get(func.attr if isinstance(func, ast.Attribute) else called_name(s.value) or "", set())
+    targets = s.targets[0].elts
+    if len(known) != 1 or len(s.targets) != 1:
+        return {}
+    pairs = zip(targets, next(iter(known)), strict=False)
+    return {t.id: made for t, made in pairs if isinstance(t, ast.Name)}
 
 
 def class_given(managers: Managers, s: ast.AST) -> str | None:

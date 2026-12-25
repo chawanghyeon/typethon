@@ -948,6 +948,7 @@ EXCEPTIONS: Mapping[str, tuple[str, ...]] = {
     "ConnectionRefusedError": ("ConnectionError",),
     "ConnectionResetError": ("ConnectionError",),
     "ProcessLookupError": ("OSError",),
+    "BlockingIOError": ("OSError",),
     "CancelledError": ("BaseException",),
     "SystemExit": ("BaseException",),
     "KeyboardInterrupt": ("BaseException",),

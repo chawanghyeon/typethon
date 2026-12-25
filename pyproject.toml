@@ -62,6 +62,9 @@ select = ["E", "F", "I", "UP", "B", "ANN", "RUF", "PLW", "FURB", "C901", "PLR091
 "src/typethon/libraries/xml/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
 "src/typethon/libraries/email/**/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
 "src/typethon/libraries/smtplib/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
+"src/typethon/libraries/socket/definitions.py" = ["F821", "PLW1641", "UP028", "PLR0913"]
+"src/typethon/libraries/http/**/definitions.py" = ["B006", "F821", "PLW1641", "UP028", "PLR0913"]
+"tests/run/modules/socket_errors.py" = ["UP024", "UP041"]
 "tests/run/classes/computed_class_values.py" = ["RUF012", "UP031"]
 "tests/run/classes/class_tuple_constants.py" = ["RUF012"]
 "tests/support/http_servers/*.py" = ["ANN401", "RUF012", "UP031"]
@@ -872,11 +875,11 @@ layers = [
     "os",
     "shutil",
     "pathlib",
+    "socket",
     "filesystem",
     "random",
     "re",
     "signal",
-    "socket",
     "sqlmodel",
     "sqlite3",
     "struct",
@@ -1164,6 +1167,7 @@ containers = ["typethon.libraries.http"]
 layers = [
     "library",
     "names",
+    "connections",
     "definitions",
     "client",
     "uploads",

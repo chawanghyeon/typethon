@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator
 from typing import Any, ClassVar, Final, Self
 
 from typethon import inout, own
-from typethon.libraries.http.definitions import HTTPException, HTTPMessage, HTTPStatus
+from typethon.libraries.http.definitions import HTTPException, HTTPMessage, HTTPStatus, header_pairs
 from typethon.libraries.mimetypes.definitions import guess_type
 from typethon.libraries.urllib_parse.definitions import quote, unquote, urlsplit
 
@@ -92,26 +92,6 @@ def header_lines(rfile: SocketReader) -> list[str]:
         if line in (b"\r\n", b"\n", b""):
             return found
         found.append(line.decode("latin-1"))
-
-
-def is_header_name(text: str) -> bool:
-    return text != "" and all("!" <= c <= "~" for c in text)
-
-
-def header_pairs(lines: list[str]) -> list[tuple[str, str]]:
-    found: list[tuple[str, str]] = []
-    for line in lines:
-        if line[0] in " \t":
-            if len(found) == 0:
-                continue
-            key, value = found[-1]
-            found[-1] = (key, value + line)
-            continue
-        name, colon, rest = line.partition(":")
-        if colon == "" or not is_header_name(name):
-            break
-        found.append((name, rest.lstrip(" \t")))
-    return [(name, text.rstrip("\r\n")) for name, text in found]
 
 
 def broken_time(seconds: int, local: bool) -> list[int]:

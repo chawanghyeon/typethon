@@ -124,7 +124,14 @@ def new_object(cx: FnCtxt, e: ast.Call, name: str) -> Type:
     return made
 
 
+def refuse_blocking(cx: FnCtxt, e: ast.Call, callee: Func) -> None:
+    refusal = cx.libraries.blocking.get(callee.name)
+    if refusal is not None and cx.current().asynchronous:
+        raise error_at(e, Code.INVALID_ASYNC, refusal.reason, help_only(refusal.advice or ""))
+
+
 def invoke(cx: FnCtxt, e: ast.Call, callee: Func, params: list[Param], what: str) -> Type:
+    refuse_blocking(cx, e, callee)
     prepare_arguments(cx, e, callee)
     if callee.patterns and callee.template is None:
         return call_generic(cx, e, callee, params)

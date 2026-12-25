@@ -80,6 +80,9 @@ static tt_error tt_errno_kind(int e) {
     case EPIPE:
     case ESHUTDOWN: return TT_BROKEN_PIPE_ERROR;
     case ESRCH: return TT_PROCESS_LOOKUP_ERROR;
+    case EAGAIN:
+    case EALREADY:
+    case EINPROGRESS: return TT_BLOCKING_I_O_ERROR;
     case ETIMEDOUT: return TT_TIMEOUT_ERROR;
     default: return TT_O_S_ERROR;
     }

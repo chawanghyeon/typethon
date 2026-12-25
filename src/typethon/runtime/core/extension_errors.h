@@ -37,6 +37,7 @@ static PyObject **const tt_py_errors[] = {
     [TT_OVERFLOW_ERROR] = &PyExc_OverflowError,
     [TT_PERMISSION_ERROR] = &PyExc_PermissionError,
     [TT_PROCESS_LOOKUP_ERROR] = &PyExc_ProcessLookupError,
+    [TT_BLOCKING_I_O_ERROR] = &PyExc_BlockingIOError,
     [TT_RECURSION_ERROR] = &PyExc_RecursionError,
     [TT_RUNTIME_ERROR] = &PyExc_RuntimeError,
     [TT_STOP_ASYNC_ITERATION] = &PyExc_StopAsyncIteration,

@@ -36,6 +36,12 @@ def is_future(stmt: ast.stmt) -> bool:
 
 
 def versioned(stmt: ast.stmt, host: Mapping[str, int | str]) -> None:
+    if isinstance(stmt, ast.ClassDef):
+        for part in stmt.body:
+            name = f"{stmt.name}.{assigned_name(part)}"
+            if name in host and isinstance(part, ast.Assign):
+                part.value = placed(ast.Constant(host[name]), part)
+        return
     name = defined_name(stmt)
     if name is not None and name in host and isinstance(stmt, ast.AnnAssign):
         stmt.value = placed(ast.Constant(host[name]), stmt)

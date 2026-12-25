@@ -212,6 +212,26 @@ class HTTPMessage:
         return "".join([f"{key}: {value}\n" for key, value in self.held]) + "\n"
 
 
+def is_header_name(text: str) -> bool:
+    return text != "" and all("!" <= c <= "~" for c in text)
+
+
+def header_pairs(lines: list[str]) -> list[tuple[str, str]]:
+    found: list[tuple[str, str]] = []
+    for line in lines:
+        if line[0] in " \t":
+            if len(found) == 0:
+                continue
+            key, value = found[-1]
+            found[-1] = (key, value + line)
+            continue
+        name, colon, rest = line.partition(":")
+        if colon == "" or not is_header_name(name):
+            break
+        found.append((name, rest.lstrip(" \t")))
+    return [(name, text.rstrip("\r\n")) for name, text in found]
+
+
 class AnswerBody:
     def __init__(self, content: own[bytes]) -> None:
         self.content: bytes = content
@@ -252,13 +272,13 @@ def answer_steps(content: own[bytes]) -> Callable[[str, int], tuple[bytes, int, 
 
 
 class HTTPResponse:
-    def __init__(  # noqa: PLR0913
+    def __init__(
         self, status: int, reason: str, headers: HTTPMessage, content: own[bytes], url: str, sized: bool
     ) -> None:
         self.status: int = status
         self.reason: str = reason
         self.headers: HTTPMessage = headers
-        self.url: str = url
+        self.address: str = url
         self.sized: bool = sized
         self.steps: Callable[[str, int], tuple[bytes, int, bool]] = answer_steps(content)
 
@@ -295,7 +315,15 @@ class HTTPResponse:
 
     @property
     def msg(self) -> str:
+        if self.address == "":
+            raise AttributeError("`msg` holds the headers of this answer; write `headers`")
         return self.reason
+
+    @property
+    def url(self) -> str:
+        if self.address == "":
+            raise AttributeError("'HTTPResponse' object has no attribute 'url'")
+        return self.address
 
     def readable(self) -> bool:
         return True

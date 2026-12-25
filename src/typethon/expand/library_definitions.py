@@ -26,9 +26,13 @@ class Renamer(NameMap):
 
     def visit_ClassDef(self, node: ast.ClassDef) -> ast.ClassDef:
         self.rename(node)
+        targets = [t for s in node.body if isinstance(s, ast.Assign) for t in s.targets if isinstance(t, ast.Name)]
+        members = [(target, target.id) for target in targets]
         self.nested += 1
         self.generic_visit(node)
         self.nested -= 1
+        for target, name in members:
+            target.id = name
         return node
 
     def visit_Call(self, node: ast.Call) -> ast.Call:

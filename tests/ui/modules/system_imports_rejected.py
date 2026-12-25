@@ -1,6 +1,5 @@
 import pickle
 import queue
-from socket import create_connection
 import threading
 
 

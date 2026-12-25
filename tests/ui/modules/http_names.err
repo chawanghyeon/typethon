@@ -4,10 +4,10 @@ error[unresolved-import]: typethon's `http` has no `cookies`; it provides `HTTPS
 1 | from http import cookies
   | ^^^^^^^^^^^^^^^^^^^^^^^^
 
-error[unresolved-import]: typethon's `http.client` has no `HTTPConnection`; it provides `BadStatusLine`, `CannotSendRequest`, `HTTPException`, `HTTPMessage`, `HTTPResponse`, `ImproperConnectionState`, `InvalidURL`, `NotConnected`, `RemoteDisconnected`, `ResponseNotReady`, `UnknownProtocol`, `responses`
+error[unresolved-import]: typethon's `http.client` has no `parse_headers`; it provides `BadStatusLine`, `CannotSendRequest`, `HTTPConnection`, `HTTPException`, `HTTPMessage`, `HTTPResponse`, `HTTPSConnection`, `HTTPS_PORT`, `HTTP_PORT`, `ImproperConnectionState`, `IncompleteRead`, `InvalidURL`, `LineTooLong`, `NotConnected`, `RemoteDisconnected`, `ResponseNotReady`, `UnknownProtocol`, `responses`
  --> http_names.py:2:1
   |
-2 | from http.client import HTTPConnection
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 | from http.client import parse_headers
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 2 errors

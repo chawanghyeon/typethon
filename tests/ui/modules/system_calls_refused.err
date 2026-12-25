@@ -12,11 +12,10 @@ error[unsupported-syntax]: `os.terminal_size` is given its two numbers written o
    |            ^^^^^^^^^^^^^^^^^^^^^^
    = help: write `os.terminal_size((columns, lines))`
 
-error[unresolved-import]: typethon has no `socket.getaddrinfo`, whose addresses are tuples of several shapes
+error[unsupported-syntax]: `getaddrinfo` works only as a call that names its family, as `socket.getaddrinfo(host, port, socket.AF_INET)`, because an address of `AF_INET` has two parts and one of `AF_INET6` four
   --> system_calls_refused.py:15:16
    |
 15 |     return len(socket.getaddrinfo(name, 80)) > 0
    |                ^^^^^^^^^^^^^^^^^^
-   = help: write `socket.gethostbyname_ex(name)[2]` for the IPv4 addresses of a name
 
 3 errors

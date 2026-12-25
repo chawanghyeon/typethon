@@ -1,10 +1,14 @@
 import ast
 
-from typethon.middle.library import Forms, Library, Refusal, defined_in, internal_name
+from typethon.libraries.socket.library import LIBRARY as SOCKET
+from typethon.libraries.socket.library import WAITS
+from typethon.middle.library import Forms, Library, Refusal, defined_in, internal_name, shared_from
 from typethon.middle.types import COPY_RAISES, ClassRules
 
 MODULE = "ssl"
 CONTEXT = "SSLContext"
+SSL_CONTEXT = internal_name(MODULE, CONTEXT)
+WRAPPED = "context.wrap_socket(sock, server_hostname=host)"
 UNVERIFIED, MADE = "_create_unverified_context", "unverified_context"
 DEFAULT = "write `ssl.create_default_context()`"
 VERSIONS = Refusal("typethon connects with TLS 1.2 or later", DEFAULT)
@@ -35,8 +39,10 @@ class SslForms(Forms):
 LIBRARY = Library(
     MODULE,
     sources=defined_in(MODULE),
+    host=SOCKET.host,
+    same_as=shared_from(SOCKET.name),
     forms=SslForms,
-    class_rules={internal_name(MODULE, CONTEXT): ClassRules(uncopied=COPY_RAISES)},
+    class_rules={SSL_CONTEXT: ClassRules(uncopied=COPY_RAISES)},
     only_as={UNVERIFIED: f"as a call such as `ssl.{UNVERIFIED}()`"},
     refused={
         f"{MODULE}._create_stdlib_context": UNCHECKED,
@@ -44,7 +50,12 @@ LIBRARY = Library(
         **{f"{MODULE}.{name}": VERSIONS for name in ("PROTOCOL_TLS", "PROTOCOL_TLS_CLIENT", "TLSVersion")},
         f"{MODULE}.PROTOCOL_TLS_SERVER": Refusal("typethon has no TLS server", "put the server behind a proxy"),
         f"{MODULE}.wrap_socket": Refusal(
-            "typethon has no sockets of its own", "use `httpx`, `requests`, `urllib.request` or `smtplib`"
+            "`ssl.wrap_socket` checks nothing about the server, and Python 3.12 took it away",
+            f"write `{WRAPPED}`",
+        ),
+        f"{MODULE}.SSLSocket": Refusal(
+            f"a socket that `{WRAPPED}` gives is a `socket.socket` in typethon", "write `socket.socket`"
         ),
     },
+    blocking={f"{SSL_CONTEXT}.wrap_socket": WAITS},
 )

@@ -7,9 +7,9 @@ from typethon.libraries.http.digest_prelude import HTTPX_AUTH, HTTPX_MAKER, KEPT
 from typethon.libraries.http.prelude import CALLS, NATIVES, WAITING
 from typethon.libraries.json.forms import ANY
 from typethon.libraries.json.support import WRITE
-from typethon.libraries.ssl.library import CONTEXT
-from typethon.libraries.ssl.library import LIBRARY as SSL
-from typethon.middle.library import Expansion, Header, Library, Phase, Picked, Stage, Variant, internal_name
+from typethon.libraries.socket.library import TLS
+from typethon.libraries.ssl.library import SSL_CONTEXT
+from typethon.middle.library import Expansion, Header, Library, Phase, Picked, Stage, Variant
 from typethon.middle.types import BYTES, COPY_PARTS, COPY_RAISES, JSONV, STR, ClassRules, ClassT, OptT, TupleT
 from typethon.validate.markers import SETTER
 
@@ -17,10 +17,9 @@ HEADERS = (httpx_prelude.HEADERS, requests_prelude.HEADERS)
 JARS = (sessions_prelude.REQUESTS_COOKIES, sessions_prelude.HTTPX_COOKIES, sessions_prelude.SESSION_HEADERS)
 OPEN = (httpx_prelude.CLIENT, httpx_prelude.ASYNC_CLIENT)
 READ = (httpx_prelude.RESPONSE, httpx_prelude.TIMEOUT, requests_prelude.RESPONSE, sessions_prelude.COOKIE, *HEADERS)
-TLS, DECODE, COOKIES = "client/http_tls.h", "client/http_decode.h", "client/http_cookies.h"
+DECODE, COOKIES = "client/http_decode.h", "client/http_cookies.h"
 CLIENT = "client/http_client.h"
 OPENER, ASKED = urllib_prelude.OPENER, ClassT(urllib_prelude.REQUEST)
-SSL_CONTEXT = internal_name(SSL.name, CONTEXT)
 PAIRS = tuple(TupleT(pair) for pair in product((STR, OptT(STR), JSONV), repeat=2))
 LOGINS = (*PAIRS, *(OptT(pair) for pair in PAIRS), JSONV)
 

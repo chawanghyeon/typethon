@@ -8,7 +8,7 @@ from typethon.libraries.email.bodies.definitions import one_ended
 from typethon.libraries.email.coding.definitions import base64_word
 from typethon.libraries.email.definitions import Message, sent_bytes
 from typethon.libraries.socket.definitions import gaierror, getfqdn, gethostbyname, gethostname
-from typethon.libraries.ssl.definitions import CERT_NONE, SSLCertVerificationError, SSLContext, SSLError
+from typethon.libraries.ssl.definitions import CERT_NONE, SSLContext, handshake
 
 LOWER_COMMANDS: int = 0
 OMITTED: Final = -1e308
@@ -211,7 +211,7 @@ class SMTP:
             self.close()
 
     def __del__(self) -> None:
-        ttw__native_smtp_close(self.number)
+        ttw__native_socket_close(self.number)
 
     def set_debuglevel(self: inout[Self], debuglevel: int) -> None:
         if debuglevel > 1:
@@ -220,7 +220,7 @@ class SMTP:
 
     def tell(self, label: str, text: str) -> None:
         if self.debuglevel > 0:
-            ttw__native_smtp_say(f"{label} {text}\n")
+            ttw__native_fs_warn(f"{label} {text}")
 
     def connect(self: inout[Self], host: str = "localhost", port: int = 0) -> tuple[int, bytes]:
         name = host
@@ -245,7 +245,7 @@ class SMTP:
         self.close()
         self.host = host
         limit = ttw__native_fs_sock_timeout() if self.timeout == OMITTED else self.timeout
-        number = ttw__native_smtp_connect(host, port, limit)
+        number = ttw__native_socket_dial(host, port, limit)
         if number == 0:
             raise gaierror(ttw__native_fs_sock_failure())
         self.number = number
@@ -254,16 +254,10 @@ class SMTP:
 
     def secure(self: inout[Self]) -> None:
         try:
-            text = ttw__native_smtp_secure(self.number, self.host, self.checks_chain, self.checks_name)
+            handshake(self.number, self.host, self.checks_chain, self.checks_name)
         except OSError:
             self.close()
             raise
-        if text == "":
-            return
-        self.close()
-        if "CERTIFICATE_VERIFY_FAILED" in text:
-            raise SSLCertVerificationError(text)
-        raise SSLError(text)
 
     def trust(self: inout[Self], context: SSLContext | None) -> None:
         self.checks_chain = context is not None and context.mode != CERT_NONE
@@ -276,7 +270,7 @@ class SMTP:
             raise SMTPServerDisconnected("please run connect() first")
         data = s.encode(self.command_encoding) if isinstance(s, str) else s
         try:
-            ttw__native_smtp_write(self.number, data)
+            ttw__native_socket_send(self.number, data, 0, True)
         except OSError:
             self.close()
             raise SMTPServerDisconnected("Server not connected") from None
@@ -290,7 +284,7 @@ class SMTP:
 
     def reply_line(self: inout[Self]) -> bytes:
         try:
-            line = ttw__native_smtp_line(self.number, LONGEST_LINE + 1)
+            line = ttw__native_socket_take(self.number, LONGEST_LINE + 1, True)
         except OSError as e:
             reason = str(e)
             self.close()
@@ -567,7 +561,7 @@ class SMTP:
     def close(self: inout[Self]) -> None:
         number = self.number
         self.number = 0
-        ttw__native_smtp_close(number)
+        ttw__native_socket_close(number)
 
     def quit(self: inout[Self]) -> tuple[int, bytes]:
         answer = self.docmd("quit")

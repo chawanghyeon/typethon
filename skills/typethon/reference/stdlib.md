@@ -129,16 +129,19 @@ if __name__ == "__main__":
 - `shlex.shlex` reads a text, not a file. `html.parser.HTMLParser` is a base class: a handler that changes the parser is
   `def handle_data(self: inout[Self], data: str) -> None`, and its fields are set in `__init__` after `super().__init__()`.
 - `ast.literal_eval(text)` gives an `Any`, or enters a typed variable as `json.loads` does.
-- `http.HTTPStatus`, `http.client.responses`, `HTTPResponse`, `HTTPMessage` and the exceptions of `http.client` are there;
-  `HTTPConnection` is not.
+- `http.HTTPStatus`, `http.client.responses`, `HTTPResponse`, `HTTPMessage` and the exceptions of `http.client` are there,
+  and `HTTPConnection` and `HTTPSConnection` with `request`, `getresponse` and `close`, outside `async def`.
 - `http.server` has `HTTPServer`, `BaseHTTPRequestHandler` and `SimpleHTTPRequestHandler`, one request at a time.
 - `email` writes messages and does not read them: `EmailMessage` and the `email.mime` classes, all of the type
   `email.message.Message`. Read a part with `msg.get_payload(0)`. A date in a header is `format_datetime(d)`.
 - `smtplib`: `SMTP` and `SMTP_SSL`, in a `with`. Check the server with `starttls(context=ssl.create_default_context())`;
-  `ssl` has that context, `_create_unverified_context()`, and `check_hostname` and `verify_mode` only.
-- `socket` has names and addresses: `gethostbyaddr`, `gethostbyname_ex`, `getfqdn` and the errors `herror`, `gaierror` and
-  `timeout`. `setdefaulttimeout` holds for `urlopen`, `smtplib` and `http.server`, not for `requests` or `httpx`. No
-  `getaddrinfo` and no `socket.socket`.
+  `ssl` has that context, `_create_unverified_context()`, and `check_hostname`, `verify_mode` and `wrap_socket` of a
+  connected socket, which gives a `socket.socket`.
+- `socket.socket` blocks, so its calls stand outside `async def`. A field is `sock: socket.socket | None`. There is no
+  `makefile`, `recv_into` or `select`, and an address is `(host, port)` of `AF_INET`. `getaddrinfo` names its family:
+  `socket.getaddrinfo(host, port, socket.AF_INET)`. `create_connection`, `create_server`, `gethostbyaddr`,
+  `gethostbyname_ex`, `getfqdn` and the errors `herror`, `gaierror` and `timeout` are there. `setdefaulttimeout` holds for
+  sockets, `http.client`, `urlopen`, `smtplib` and `http.server`, not for `requests` or `httpx`.
 - `urllib.robotparser`: `RobotFileParser` with `read`, `parse`, `can_fetch`, `crawl_delay`, `request_rate` and `site_maps`.
 - `zipfile`: open an archive in a `with`, and add members with `write` or `writestr`.
 - `xml.etree.ElementTree`: `for item in root.findall("item")` may change `item`. After `part = root.find("part")` write

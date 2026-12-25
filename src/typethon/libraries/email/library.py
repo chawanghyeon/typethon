@@ -1,7 +1,5 @@
 import ast
-import re
 from email import _header_value_parser, _policybase, contentmanager, errors
-from importlib.resources import files
 from inspect import getsource
 
 from typethon.libraries.datetime.type import DATETIME
@@ -19,6 +17,8 @@ from typethon.middle.library import (
     Stage,
     Variant,
     internal_name,
+    shared_from,
+    written_names,
 )
 from typethon.middle.types import BYTES, INT, Mode, Type
 from typethon.syntax.import_forms import whole_imports
@@ -63,7 +63,6 @@ PROVIDED = {
 }
 HOMES = {name: module for module, names in PROVIDED.items() for name in names}
 MODULES = ("email", *PROVIDED)
-DEFINED = re.compile(r"(?m)^(?:def|class) (\w+)")
 PARSER = getsource(_header_value_parser)
 HOST: dict[str, int | str] = {
     **SOCKET.host,
@@ -128,14 +127,9 @@ FUNCTIONS = {
 }
 
 
-def defined_names(*folders: str) -> list[str]:
-    folder = files("typethon").joinpath("libraries")
-    return [name for path in folders for name in DEFINED.findall(folder.joinpath(path, DEFINITIONS_FILE).read_text())]
-
-
 SAME: dict[str, Key] = {
-    **{name: (HOME, "Message" if name in MAKERS else name) for name in defined_names(*FOLDERS)},
-    **{name: (SOCKET.name, name) for name in defined_names(SOCKET.name)},
+    **{name: (HOME, "Message" if name in MAKERS else name) for name in written_names(*FOLDERS)},
+    **shared_from(SOCKET.name),
 }
 
 

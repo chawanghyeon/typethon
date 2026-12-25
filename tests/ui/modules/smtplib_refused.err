@@ -30,11 +30,11 @@ error[unresolved-import]: typethon connects with TLS 1.2 or later
    |           ^^^^^^^^^^^^^^^^^^^^^^^
    = help: write `ssl.create_default_context()`
 
-error[unresolved-import]: typethon has no sockets of its own
+error[unresolved-import]: `ssl.wrap_socket` checks nothing about the server, and Python 3.12 took it away
   --> smtplib_refused.py:13:36
    |
 13 |     print(ssl.PROTOCOL_TLS_CLIENT, ssl.wrap_socket)
    |                                    ^^^^^^^^^^^^^^^
-   = help: use `httpx`, `requests`, `urllib.request` or `smtplib`
+   = help: write `context.wrap_socket(sock, server_hostname=host)`
 
 6 errors

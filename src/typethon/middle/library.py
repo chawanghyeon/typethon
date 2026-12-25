@@ -1,8 +1,10 @@
 import ast
+import re
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import Enum, auto
 from functools import cached_property
+from importlib.resources import files
 from typing import Any, Protocol
 
 from typethon.diagnostics.codes import Code
@@ -37,6 +39,7 @@ Overloads = tuple[tuple[str, Callable[[ast.Call], bool]], ...]
 QUALIFIER = "__"
 MAKE = "make"
 DEFINITIONS_FILE = "definitions.py"
+DEFINED = re.compile(r"(?m)^(?:def|class) (\w+)")
 
 
 class Site(Protocol):
@@ -331,6 +334,15 @@ def defined_in(module: str) -> Mapping[str, str]:
     return {module: f"{module.replace('.', '_')}/{DEFINITIONS_FILE}"}
 
 
+def written_names(*folders: str) -> list[str]:
+    folder = files("typethon").joinpath("libraries")
+    return [name for path in folders for name in DEFINED.findall(folder.joinpath(path, DEFINITIONS_FILE).read_text())]
+
+
+def shared_from(*modules: str) -> dict[str, Key]:
+    return {name: (module, name) for module in modules for name in written_names(module)}
+
+
 def members_of(paths: Iterable[str]) -> dict[str, set[str]]:
     found: dict[str, set[str]] = {}
     for path in paths:
@@ -466,6 +478,7 @@ class Library:
     outside: tuple[str, ...] = ()
     writes_json: tuple[str, ...] = ()
     whole_names: tuple[str, ...] = ()
+    blocking: Mapping[str, Refusal] = field(default_factory=dict)
 
     def supported(self, emitted: Emitted) -> Support:
         kept = emitted.prog.kept.get(self.name)
@@ -483,6 +496,10 @@ class Libraries:
     @cached_property
     def whole_names(self) -> frozenset[str]:
         return frozenset(name for library in self.known for name in library.whole_names)
+
+    @cached_property
+    def blocking(self) -> Mapping[str, Refusal]:
+        return {name: refusal for library in self.known for name, refusal in library.blocking.items()}
 
     @cached_property
     def same_as(self) -> Mapping[Key, Key]:

@@ -10,8 +10,8 @@ from typethon.middle.library import Libraries
 from typethon.resolve.package_files import RESOURCES
 from typethon.resolve.package_versions import METADATA
 from typethon.syntax.astutil import placed
-from typethon.syntax.expressions import dotted_name
-from typethon.syntax.imports import GUARD, Imported, imported_by
+from typethon.syntax.expressions import dotted_name, named, string_literal
+from typethon.syntax.imports import GUARD, Imported, imported_by, imports_in
 from typethon.syntax.names import is_store
 from typethon.syntax.statements import assigned_name, assigned_value, caught_classes
 from typethon.syntax.walk import Transformer, walk
@@ -47,6 +47,9 @@ class Decided(Transformer):
         self.in_project = in_project
         self.modules = {*provided_modules(libraries), METADATA, RESOURCES}
         self.stored = Counter(n.id for n in walk(tree) if is_store(n))
+        own = {*self.stored, *(n.arg for n in walk(tree) if isinstance(n, ast.arg))}
+        whole = [i for i in imports_in(tree) if i.whole and i.local not in own and not in_project(i)]
+        self.whole = {i.path: i.module for i in whole if is_given(i, self.modules)}
         self.known: dict[str, bool] = {}
         self.facts = libraries.facts
         self.ends: set[ast.stmt] = set()
@@ -86,6 +89,14 @@ class Decided(Transformer):
         given = literal(e.args[0]) if len(e.args) == 1 and not e.keywords else None
         return held.startswith(given) if isinstance(held, str) and isinstance(given, str) else None
 
+    def held_by_module(self, e: ast.Call) -> bool | None:
+        if len(e.args) != 2 or e.keywords:
+            return None
+        module, name = self.whole.get(dotted_name(e.args[0]) or ""), string_literal(e.args[1])
+        if module is None or name is None or module.partition(".")[0] not in sys.stdlib_module_names:
+            return None
+        return hasattr(import_module(module), name)
+
     def answer(self, e: ast.expr) -> bool | None:
         if isinstance(e, ast.UnaryOp) and isinstance(e.op, ast.Not):
             inner = self.answer(e.operand)
@@ -95,7 +106,7 @@ class Decided(Transformer):
         if isinstance(e, ast.Compare):
             return self.compared(e)
         if isinstance(e, ast.Call):
-            return self.tested_text(e)
+            return self.held_by_module(e) if named(e.func, ("hasattr",)) else self.tested_text(e)
         return self.known.get(e.id) if isinstance(e, ast.Name) else None
 
     def joined(self, answers: list[bool | None], ends: bool) -> bool | None:

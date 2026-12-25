@@ -1,7 +1,16 @@
+import ast
 from http import HTTPStatus
 
-from typethon.middle.library import Library, Picked, Variant, internal_name
+from typethon.libraries.socket.library import LIBRARY as SOCKET
+from typethon.libraries.ssl.library import LIBRARY as SSL
+from typethon.middle.library import Library, Phase, Picked, Refusal, Stage, Variant, internal_name, shared_from
 from typethon.middle.types import COPY_RAISES, INT, ClassRules
+from typethon.syntax.astutil import placed
+from typethon.syntax.import_forms import imported_path
+from typethon.syntax.imports import imports_in, loads_from
+from typethon.syntax.new_nodes import loaded
+from typethon.syntax.statements import caught_classes
+from typethon.syntax.walk import Transformer, copied
 
 DEFINITIONS = "http/definitions.py"
 STATUS, CLIENT = "http", "http.client"
@@ -20,14 +29,47 @@ CLIENT_NAMES = (
     "responses",
 )
 MESSAGE, ANSWER = internal_name(CLIENT, "HTTPMessage"), internal_name(CLIENT, "HTTPResponse")
+CONNECTIONS = tuple(internal_name(CLIENT, name) for name in ("HTTPConnection", "HTTPSConnection"))
+WAITS = Refusal("a request of `http.client` blocks the event loop", "use `httpx.AsyncClient`")
+WAITING = ("connect", "getresponse", "request", "send")
+BASES = {f"{CLIENT}.{name}" for name in ("BadStatusLine", "HTTPException")}
+GONE = "RemoteDisconnected"
+HIDDEN = f"ttw__{GONE}"
 HOST = {"TEXTS": "\n".join(f"{s.value}\t{s.phrase}\t{s.description}" for s in HTTPStatus)}
+
+
+class Disconnections(Transformer):
+    def __init__(self, tree: ast.Module) -> None:
+        self.imported = {i.path: i.qualified for i in imports_in(tree)}
+        self.source = next((s for s in tree.body if loads_from(s, (CLIENT,))), None)
+
+    def missed(self, caught: ast.expr) -> ast.expr:
+        if isinstance(caught, ast.Attribute):
+            return placed(ast.Attribute(copied(caught.value), GONE, ast.Load()), caught)
+        if self.source is not None and all(a.asname != HIDDEN for a in self.source.names):
+            self.source.names.append(placed(ast.alias(GONE, HIDDEN), self.source))
+        return loaded(HIDDEN, caught)
+
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> ast.ExceptHandler:
+        self.generic_visit(node)
+        kinds = caught_classes(node)
+        wide = next((k for k in kinds if imported_path(k, self.imported) in BASES), None)
+        if wide is not None and f"{CLIENT}.{GONE}" not in [imported_path(k, self.imported) for k in kinds]:
+            node.type = placed(ast.Tuple([*kinds, self.missed(wide)], ast.Load()), wide)
+        return node
+
+
 HTTP = Library(STATUS, sources={STATUS: DEFINITIONS}, host=HOST, imported_from=dict.fromkeys(CLIENT_NAMES, CLIENT))
 HTTP_CLIENT = Library(
     CLIENT,
-    sources={CLIENT: DEFINITIONS},
-    host=HOST,
+    sources={CLIENT: "http/connections/definitions.py"},
+    host={**HOST, **SOCKET.host},
+    same_as=shared_from(SOCKET.name, SSL.name),
     imported_from={"HTTPStatus": STATUS},
+    stages=(Stage(Phase.DECORATED, lambda tree, given: Disconnections(tree).visit(tree)),),
+    blocking={f"{name}.{call}": WAITS for name in CONNECTIONS for call in WAITING},
     class_rules={
+        **dict.fromkeys(CONNECTIONS, ClassRules(uncopied=COPY_RAISES)),
         MESSAGE: ClassRules(handle=True),
         ANSWER: ClassRules(handle=True, uncopied=COPY_RAISES),
     },

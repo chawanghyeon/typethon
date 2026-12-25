@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import socket
 import sys
 import typing
 from typing import TYPE_CHECKING
@@ -65,7 +66,16 @@ def scaled(value: Decimal) -> str:
     return str(value)
 
 
+def reuse() -> str:
+    if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+        return f"exclusive {socket.SO_EXCLUSIVEADDRUSE}"
+    if hasattr(socket, "SO_REUSEADDR") and not hasattr(socket, "SO_NO_SUCH_NAME"):
+        return "reuse"
+    return "none"
+
+
 def main() -> None:
+    print(reuse())
     print(tau > 6.2, FAST, speedup(2), text("a"), PY3, MODERN)
     print(sys.implementation.name == "cpython", sys.platform in ("darwin", "linux"))
 

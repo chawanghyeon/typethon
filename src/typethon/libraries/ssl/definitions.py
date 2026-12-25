@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Final, Self
 
 from typethon import inout
+from typethon.libraries.socket.definitions import SOCK_STREAM, socket
 
 CERT_NONE: Final = 0
 CERT_OPTIONAL: Final = 1
@@ -41,6 +42,31 @@ class SSLContext:
         if value == CERT_NONE and self.names:
             raise ValueError("Cannot set verify_mode to CERT_NONE when check_hostname is enabled.")
         self.mode = value
+
+    def wrap_socket(self, sock: socket, *, server_hostname: str | None = None) -> socket:
+        if sock.kind != SOCK_STREAM:
+            raise NotImplementedError("only stream sockets are supported")
+        host = "" if server_hostname is None else server_hostname
+        if self.names and host == "":
+            raise ValueError("check_hostname requires server_hostname")
+        try:
+            ttw__native_socket_where(sock.number, True)
+        except OSError:
+            raise NotImplementedError("typethon wraps a connected socket; connect it before `wrap_socket`") from None
+        wrapped = socket(number=ttw__native_socket_share(sock.number))
+        sock.close()
+        if wrapped.gettimeout() == 0.0:
+            raise ValueError("do_handshake_on_connect should not be specified for non-blocking sockets")
+        handshake(wrapped.number, host, self.mode != CERT_NONE, self.names)
+        return wrapped
+
+
+def handshake(number: int, host: str, chain: bool, names: bool) -> None:
+    text = ttw__native_socket_secure(number, host, chain, names)
+    if "CERTIFICATE_VERIFY_FAILED" in text:
+        raise SSLCertVerificationError(text)
+    if text != "":
+        raise SSLError(text)
 
 
 def create_default_context() -> SSLContext:
