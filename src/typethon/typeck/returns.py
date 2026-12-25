@@ -148,7 +148,7 @@ def infer_return(cx: FnCtxt, func: Func, s: ast.Return) -> None:
         cx.bare_returns.setdefault(func.name, s)
         return
     if cx.bare_returns.pop(func.name, None) is not None:
-        widen_return(cx, func, t)
+        returns_as(cx, func, t if isinstance(t, OptT) else OptT(t))
     func.ret = returning(func, t)
 
 
@@ -334,7 +334,7 @@ def gives_none(cx: FnCtxt, value: ast.expr) -> bool:
 
 def without_value(cx: FnCtxt, value: ast.expr) -> bool:
     called = isinstance(value, ast.IfExp) and all(isinstance(v, CALLED) or is_none(v) for v in leaves(value))
-    return gives_none(cx, value) if called else holds_none(cx, value, {})
+    return gives_none(cx, value) if called else all(holds_none(cx, part, {}) for part in leaves(value))
 
 
 def owned_return(cx: FnCtxt, func: Func, value: ast.expr, ret: Type | None) -> Type:

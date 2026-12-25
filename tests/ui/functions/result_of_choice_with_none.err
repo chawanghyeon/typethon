@@ -1,0 +1,43 @@
+error[missing-annotation]: function `Span.length` needs a return annotation
+  --> result_of_choice_with_none.py:10:5
+   |
+10 |     def length(self):
+   |     ^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> int | None` (safe fix)
+
+error[missing-annotation]: function `less` needs a return annotation
+  --> result_of_choice_with_none.py:14:1
+   |
+14 | def less(a: int | None, b: int | None):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> int | None` (safe fix)
+
+error[missing-annotation]: function `above` needs a return annotation
+  --> result_of_choice_with_none.py:18:1
+   |
+18 | def above(a: int, least: int):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> int | None` (safe fix)
+
+error[missing-annotation]: function `named` needs a return annotation
+  --> result_of_choice_with_none.py:22:1
+   |
+22 | def named(a: int, names: list[str]):
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> str | None` (safe fix)
+
+error[missing-annotation]: function `early` needs a return annotation
+  --> result_of_choice_with_none.py:26:1
+   |
+26 | def early(a: int):
+   | ^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> int | None` (safe fix)
+
+error[missing-annotation]: function `nothing` needs a return annotation
+  --> result_of_choice_with_none.py:32:1
+   |
+32 | def nothing(a: int):
+   | ^^^^^^^^^^^^^^^^^^^^
+   = help: write the type it returns: `-> None` (safe fix)
+
+6 errors
