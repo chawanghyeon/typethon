@@ -443,13 +443,15 @@ static void tt_sqlite_execute(tt_sqlite *h, tt_str *sql, tt_bytes *params, bool 
 
 static void tt_sqlite_script(tt_sqlite *h, tt_str *script, int line) {
     tt_sq_cursor *c = tt_sq_cursor_of(h);
-    if (!tt_sq_usable(c, line)) return;
+    char *text = tt_text_cstr(script, line);
+    if (text == NULL || !tt_sq_usable(c, line)) {
+        tt_free(text);
+        return;
+    }
     tt_sq_free_rows(c);
     c->rowcount = -1;
     sqlite3 *db = c->conn->db;
-    if (!sqlite3_get_autocommit(db) && !tt_sq_exec(db, "COMMIT", line)) return;
-    char *text = tt_text_cstr(script, line);
-    if (text == NULL) return;
+    if (!sqlite3_get_autocommit(db)) tt_sq_exec(db, "COMMIT", line);
     const char *at = text;
     while (*at && !tt_unwinding) {
         sqlite3_stmt *st = NULL;
