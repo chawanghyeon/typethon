@@ -13,12 +13,16 @@ NO_ELEMENT: Final = 3
 INVALID: Final = 4
 UNCLOSED: Final = 5
 DUPLICATE: Final = 8
+PARAMETER: Final = 10
 UNDEFINED: Final = 11
 BAD_NUMBER: Final = 14
+BINARY: Final = 15
+OUTSIDE: Final = 16
 MISPLACED: Final = 17
 UNCLOSED_CDATA: Final = 20
 UNDECLARED: Final = 28
 BAD_DECLARATION: Final = 30
+PUBLIC_ID: Final = 32
 SYNTAX: Final = 2
 JUNK: Final = 9
 MISMATCHED: Final = 7
@@ -31,13 +35,68 @@ MESSAGES: dict[int, str] = {
     7: "mismatched tag",
     8: "duplicate attribute",
     9: "junk after document element",
+    10: "illegal parameter entity reference",
     11: "undefined entity",
     14: "reference to invalid character number",
+    15: "reference to binary entity",
+    16: "reference to external entity in attribute",
     17: "XML or text declaration not at start of entity",
     20: "unclosed CDATA section",
     27: "unbound prefix",
     28: "must not undeclare prefix",
     30: "XML declaration not well-formed",
+    32: "illegal character(s) in public id",
+}
+CHECKS_VERSION: int = 0
+NAMED: Final = "(name)"
+PREFIXED: Final = "(prefixed name)"
+COUNTED: Final = "(counted name)"
+WORD: Final = "(word)"
+LITERAL: Final = "(literal)"
+REFERENCE: Final = "(reference)"
+ELEMENT: Final = "(element)"
+SKIPPED: Final = "(skipped)"
+DECLARED: Final = "<?xml"
+PUBLIC_MARKS: Final = "\n -'()+,./:=?;!*#@$_%"
+STEPS: dict[str, dict[str, str]] = {
+    "doctype": {NAMED: "typed", PREFIXED: "typed"},
+    "typed": {"[": "subset", ">": "end", "SYSTEM": "type system", "PUBLIC": "type public"},
+    "type public": {LITERAL: "type system"},
+    "type system": {LITERAL: "type found"},
+    "type found": {"[": "subset", ">": "end"},
+    "subset": {
+        SKIPPED: "subset",
+        REFERENCE: "subset",
+        "]": "subset read",
+        "<!ENTITY": "entity",
+        "<!ELEMENT": "element",
+        "<!NOTATION": "notation",
+        "<!ATTLIST": "attributes",
+    },
+    "subset read": {">": "end"},
+    "close": {">": "subset"},
+    "entity": {"%": "parameter", NAMED: "entity named"},
+    "entity named": {LITERAL: "close", "SYSTEM": "entity system", "PUBLIC": "entity public"},
+    "entity public": {LITERAL: "entity system"},
+    "entity system": {LITERAL: "entity found"},
+    "entity found": {">": "subset", "NDATA": "entity data"},
+    "entity data": {NAMED: "close"},
+    "parameter": {NAMED: "parameter named"},
+    "parameter named": {LITERAL: "close", "SYSTEM": "parameter system", "PUBLIC": "parameter public"},
+    "parameter public": {LITERAL: "parameter system"},
+    "parameter system": {LITERAL: "close"},
+    "notation": {NAMED: "notation named"},
+    "notation named": {"SYSTEM": "parameter system", "PUBLIC": "notation public"},
+    "notation public": {LITERAL: "notation found"},
+    "notation found": {LITERAL: "close", ">": "subset"},
+    "element": {NAMED: "element named", PREFIXED: "element named"},
+    "element named": {"EMPTY": "close", "ANY": "close", "(": "model"},
+    "model": {"#PCDATA": "mixed", "(": "item", NAMED: "after", PREFIXED: "after", COUNTED: "after"},
+    "mixed": {")": "close", ")*": "close", "|": "mixed item"},
+    "mixed item": {NAMED: "mixed after", PREFIXED: "mixed after"},
+    "mixed after": {")*": "close", "|": "mixed item"},
+    "item": {"(": "item", NAMED: "after", PREFIXED: "after", COUNTED: "after"},
+    "after": {")": "after", ")*": "after", ")?": "after", ")+": "after", ",": "item", "|": "item"},
 }
 PREDEFINED: dict[str, str] = {"amp": "&", "lt": "<", "gt": ">", "quot": '"', "apos": "'"}
 
@@ -294,26 +353,6 @@ def numbered(text: str, amp: int, end: int) -> str:
     return chr(code)
 
 
-def stray(text: str, start: int, code: int) -> NoReturn:
-    if text[start] == "<":
-        if start + 1 >= len(text):
-            fail(text, start, UNCLOSED)
-        if text[start + 1] not in "!?" and not starts_name(text[start + 1]):
-            fail(text, start + 1, INVALID)
-        fail(text, start, code)
-    end = start
-    while end < len(text) and (text[end] == ":" or in_name(text[end])):
-        end += 1
-    marked = text[start] in "\"'[](),|>#%"
-    if not marked and end < len(text) and (end == start or text[end] not in " \t\n>),|[%"):
-        fail(text, end, INVALID)
-    fail(text, start, code)
-
-
-def opens_element(text: str, at: int) -> bool:
-    return text.startswith("<", at) and at + 1 < len(text) and starts_name(text[at + 1])
-
-
 class Declaration:
     def __init__(self, text: str, start: int) -> None:
         self.text: str = text
@@ -366,6 +405,8 @@ def declaration_end(text: str, start: int) -> int:
         held.refuse(held.at)
     if held.name != "version":
         held.refuse(held.name_at)
+    if CHECKS_VERSION == 1 and not (held.value[:2] == "1." and held.value[2:].isdigit()):
+        held.refuse(held.at - len(held.value) - 1)
     more = held.step()
     if more and held.name == "encoding":
         if held.value == "" or not (held.value[0].isascii() and held.value[0].isalpha()):
@@ -386,104 +427,205 @@ class Prolog:
         self.end: int = 0
         self.external: bool = False
         self.entities: dict[str, str] = {}
+        self.outside: dict[str, int] = {}
 
 
-def literal_end(text: str, at: int, start: int) -> int:
-    if text[at] not in "\"'":
-        fail(text, at, SYNTAX)
+def literal_end(text: str, at: int) -> int:
     close = text.find(text[at], at + 1)
+    check_characters(text, at + 1, close if close >= 0 else len(text))
     if close < 0:
-        fail(text, start, UNCLOSED)
-    return close + 1
+        fail(text, at, UNCLOSED)
+    return followed(text, close + 1, " \t\n>%[")
 
 
-def external_end(text: str, at: int, start: int) -> int:
-    count = 2 if text.startswith("PUBLIC", at) else 1
-    end = at + 6
-    for _ in range(count):
-        end = literal_end(text, next_part(text, end, start), start)
-    return end
+def followed(text: str, at: int, wanted: str) -> int:
+    if at < len(text) and text[at] not in wanted:
+        fail(text, at, INVALID)
+    return at
 
 
-def declared_end(text: str, start: int) -> int:
-    end = start
-    while text[end] != ">":
-        if text[end] in "\"'":
-            end = literal_end(text, end, start)
-        else:
-            end += 1
-        if end >= len(text):
-            fail(text, start, UNCLOSED)
-    return end + 1
+def declaration_token(text: str, at: int) -> tuple[str, int]:
+    if text.startswith("-", at + 2):
+        return SKIPPED, comment_end(text, at)
+    if text.startswith("[", at + 2):
+        return "<![", at + 3
+    end = at + 2
+    while end < len(text) and text[end].isascii() and (text[end].isalpha() or text[end] == "_"):
+        end += 1
+    if end >= len(text) or (text[end] == "%" and end + 1 >= len(text)):
+        fail(text, at, UNCLOSED)
+    if end == at + 2 or text[end] not in " \t\n%" or (text[end] == "%" and text[end + 1] in " \t\n%"):
+        fail(text, end, INVALID)
+    return text[at:end], end
 
 
-def entity_text(text: str) -> str:
+def opening_token(text: str, at: int) -> tuple[str, int]:
+    if at + 1 >= len(text):
+        fail(text, at, UNCLOSED)
+    if text[at + 1] == "!":
+        return declaration_token(text, at)
+    if text[at + 1] == "?":
+        return DECLARED if is_declaration(text, at) else SKIPPED, instruction_end(text, at)
+    if not starts_name(text[at + 1]):
+        fail(text, at + 1, INVALID)
+    return ELEMENT, at
+
+
+def percent_token(text: str, at: int) -> tuple[str, int]:
+    if text[at + 1 : at + 2] in (" ", "\t", "\n", "%"):
+        return "%", at + 1
+    end = name_end(text, at + 1, at)
+    required(text, end, at, ";")
+    return REFERENCE, end + 1
+
+
+def closing_token(text: str, at: int) -> tuple[str, int]:
+    if text[at] == "]":
+        if text[at + 1 :] == "]":
+            fail(text, at, UNCLOSED)
+        return ("]]>", at + 3) if text.startswith("]]>", at) else ("]", at + 1)
+    if text[at + 1 : at + 2] in ("*", "?", "+"):
+        return text[at : at + 2], at + 2
+    return ")", followed(text, at + 1, " \t\n,|>)")
+
+
+def word_token(text: str, at: int) -> tuple[str, int]:
+    if text[at] != ":" and not in_name(text[at]):
+        fail(text, at, INVALID)
+    kind = NAMED if starts_name(text[at]) else WORD
+    end = at + 1
+    while end < len(text) and (text[end] == ":" or in_name(text[end])):
+        if text[end] == ":":
+            named = kind == NAMED and end + 1 < len(text) and in_name(text[end + 1])
+            kind = PREFIXED if named else WORD
+        end += 1
+    if kind != WORD and text[end : end + 1] in ("*", "?", "+"):
+        return COUNTED, end + 1
+    return kind, followed(text, end, " \t\n>),|[%")
+
+
+def prolog_token(text: str, at: int) -> tuple[str, int]:
+    ch = text[at]
+    if ch in ",[|>(":
+        return ch, at + 1
+    if ch in "\"'":
+        return LITERAL, literal_end(text, at)
+    if ch == "#":
+        end = followed(text, name_end(text, at + 1, at), " \t\n)>%|")
+        return text[at:end], end
+    if ch == "<":
+        return opening_token(text, at)
+    if ch == "%":
+        return percent_token(text, at)
+    return closing_token(text, at) if ch in ")]" else word_token(text, at)
+
+
+def refuse_token(text: str, at: int, symbol: str) -> NoReturn:
+    fail(text, at, MISPLACED if symbol == DECLARED else PARAMETER if symbol == REFERENCE else SYNTAX)
+
+
+def check_public_id(text: str, start: int, end: int) -> None:
+    for i in range(start, end):
+        if not (text[i].isascii() and (text[i].isalnum() or text[i] in PUBLIC_MARKS)):
+            fail(text, i, PUBLIC_ID)
+
+
+def refuse_percent(text: str, at: int, end: int) -> NoReturn:
+    stop = at + 1
+    while stop < end and in_name(text[stop]) and starts_name(text[at + 1]):
+        stop += 1
+    named = stop > at + 1 and stop < end and text[stop] == ";"
+    fail(text, at if named or stop == end else stop, PARAMETER if named else INVALID)
+
+
+def entity_text(text: str, start: int, end: int) -> str:
     parts: list[str] = []
-    at = 0
-    amp = text.find("&#")
-    while amp >= 0:
-        end = reference_end(text, amp, amp)
-        parts.append(text[at:amp])
-        parts.append(numbered(text, amp, end))
-        at = end
-        amp = text.find("&#", at)
-    parts.append(text[at:])
+    at = start
+    while at < end:
+        stop = at + 1
+        if text[at] == "%":
+            refuse_percent(text, at, end)
+        if text[at] == "&":
+            stop += 1 if text[stop] == "#" else 0
+            while stop < end and in_name(text[stop]):
+                stop += 1
+            if stop == end:
+                fail(text, at, INVALID)
+            stop = reference_end(text, at, at)
+        parts.append(numbered(text, at, stop) if text.startswith("&#", at) else text[at:stop])
+        at = stop
     return "".join(parts)
 
 
-def read_entity(text: str, start: int, found: inout[Prolog]) -> int:
-    at = next_part(text, start + 8, start)
-    if text[at] == "%":
-        found.external = True
-        return declared_end(text, start)
-    end = name_end(text, at, start)
-    name = text[at:end]
-    value_at = next_part(text, end, start)
-    if text[value_at] in "\"'":
-        close = literal_end(text, value_at, start)
-        if name not in found.entities:
-            found.entities[name] = entity_text(text[value_at + 1 : close - 1])
-    else:
-        found.external = True
-    return declared_end(text, start)
+class Doctype:
+    def __init__(self, text: str) -> None:
+        self.text: str = text
+        self.state: str = "doctype"
+        self.name: str = ""
+        self.joined: list[str] = []
+        self.kept: bool = True
 
+    def ttw__group(self: inout[Self], at: int, symbol: str) -> None:
+        if symbol == "(":
+            self.joined.append("")
+        elif symbol in (",", "|"):
+            if self.joined[-1] not in ("", symbol):
+                fail(self.text, at, SYNTAX)
+            self.joined[-1] = symbol
+        elif symbol[:1] == ")":
+            self.joined.pop()
+            if len(self.joined) == 0:
+                self.state = "close"
 
-def read_subset(text: str, start: int, found: inout[Prolog]) -> int:
-    at = next_part(text, start, start)
-    while text[at] != "]":
-        if text.startswith("<!--", at):
-            end = comment_end(text, at)
-        elif text.startswith("<?", at):
-            end = other_instruction_end(text, at)
-        elif text.startswith("<!ENTITY", at):
-            end = read_entity(text, at, found)
-        elif text.startswith("<!ATTLIST", at):
+    def ttw__literal(self: inout[Self], at: int, end: int, found: inout[Prolog]) -> None:
+        if self.state.endswith("public"):
+            check_public_id(self.text, at + 1, end - 1)
+        elif self.state == "parameter named" and self.kept:
+            entity_text(self.text, at + 1, end - 1)
+        elif self.state == "entity named" and self.kept:
+            value = entity_text(self.text, at + 1, end - 1)
+            if self.name not in found.entities and self.name not in found.outside:
+                found.entities[self.name] = value
+        elif self.state == "entity system" and self.kept:
+            if self.name not in found.entities and self.name not in found.outside:
+                found.outside[self.name] = OUTSIDE
+
+    def ttw__note(self: inout[Self], at: int, symbol: str, end: int, found: inout[Prolog]) -> None:
+        if symbol == LITERAL:
+            self.ttw__literal(at, end, found)
+        elif self.state == "entity":
+            self.name = self.text[at:end]
+        elif symbol == "NDATA" and self.name in found.outside:
+            found.outside[self.name] = BINARY
+        elif symbol == REFERENCE:
+            self.kept = False
+        found.external = found.external or symbol == REFERENCE or self.state == "type system"
+
+    def follow(self: inout[Self], at: int, symbol: str, end: int, found: inout[Prolog]) -> None:
+        steps = STEPS[self.state]
+        word = self.text[at:end] if symbol == NAMED else symbol
+        step = word if word in steps else symbol
+        if step not in steps:
+            refuse_token(self.text, at, symbol)
+        self.ttw__note(at, step, end, found)
+        self.state = steps[step]
+        if self.state == "attributes":
             raise NotImplementedError("typethon's ElementTree does not read the `ATTLIST` of a document type")
-        elif text.startswith(("<!ELEMENT", "<!NOTATION"), at):
-            end = declared_end(text, at)
-        elif text.startswith("%", at):
-            end = name_end(text, at + 1, at) + 1
-            found.external = True
-        else:
-            fail(text, at, SYNTAX)
-        at = next_part(text, end, at)
-    return at + 1
+        if self.state in ("model", "item", "after", "mixed", "close"):
+            self.ttw__group(at, step)
 
 
 def read_doctype(text: str, start: int, found: inout[Prolog]) -> None:
-    at = next_part(text, start + 9, start)
-    if at == start + 9:
-        fail(text, start, SYNTAX)
-    end = qualified_end(text, at, start)
-    at = next_part(text, end, start)
-    if text.startswith(("SYSTEM", "PUBLIC"), at):
-        found.external = True
-        at = next_part(text, external_end(text, at, start), start)
-    if text[at] == "[":
-        at = next_part(text, read_subset(text, at + 1, found), start)
-    if text[at] != ">":
-        fail(text, at, SYNTAX)
-    found.end = at + 1
+    held = Doctype(text)
+    at = start
+    while held.state != "end":
+        at = spaces_end(text, at)
+        if at >= len(text):
+            fail(text, at, NO_ELEMENT)
+        symbol, end = prolog_token(text, at)
+        held.follow(at, symbol, end, found)
+        at = end
+    found.end = at
 
 
 def read_prolog(text: str) -> Prolog:
@@ -495,29 +637,23 @@ def read_prolog(text: str) -> Prolog:
         at = spaces_end(text, found.end)
         if at >= len(text):
             fail(text, len(text), NO_ELEMENT)
-        found.end = at
-        if text.startswith("<!-", at):
-            found.end = comment_end(text, at)
-        elif text.startswith("<?", at):
-            found.end = other_instruction_end(text, at)
-        elif text.startswith("<!DOCTYPE", at) and not typed:
-            read_doctype(text, at, found)
-            typed = True
-        elif opens_element(text, at):
+        symbol, end = prolog_token(text, at)
+        found.end = end
+        if symbol == ELEMENT:
             return found
-        else:
-            stray(text, at, SYNTAX)
+        if symbol == "<!DOCTYPE" and not typed:
+            read_doctype(text, end, found)
+            typed = True
+        elif symbol != SKIPPED:
+            refuse_token(text, at, symbol)
 
 
 def check_epilogue(text: str, start: int) -> None:
     at = spaces_end(text, start)
     while at < len(text):
-        if text.startswith("<!-", at):
-            end = comment_end(text, at)
-        elif text.startswith("<?", at) and not is_declaration(text, at):
-            end = instruction_end(text, at)
-        else:
-            stray(text, at, JUNK)
+        symbol, end = prolog_token(text, at)
+        if symbol != SKIPPED:
+            fail(text, at, JUNK)
         at = spaces_end(text, end)
 
 

@@ -15,7 +15,16 @@ def leaves_out_comments() -> bool:
     return not list(ET.Comment("x").itertext())
 
 
+def reads(text: str) -> bool:
+    try:
+        ET.fromstring(text)
+    except ET.ParseError:
+        return False
+    return True
+
+
 HOST = {
+    "CHECKS_VERSION": int(not reads('<?xml version="2.0"?><a/>')),
     "TAGS_ONLY": int(leaves_out_comments()),
     "BLANKS": vars(ET).get("_XML_WHITESPACE", ""),
     "EMPTY_TAGS": " ".join(sorted(vars(ET)["HTML_EMPTY"])),

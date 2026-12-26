@@ -5,6 +5,7 @@ from typing import Final, Self
 
 from typethon import borrow, inout, own
 from typethon.libraries.xml.parts.definitions import (
+    BINARY,
     DUPLICATE,
     INVALID,
     NO_ELEMENT,
@@ -429,7 +430,10 @@ class Builder:
                     f"typethon's ElementTree does not expand the entity `{name}`, which holds markup"
                 )
             return held
-        if not self.prolog.external:
+        outside = self.prolog.outside.get(name, 0)
+        if outside != 0 and (in_value or outside == BINARY):
+            fail(self.source, amp, outside)
+        if outside == 0 and not self.prolog.external:
             fail(self.source, amp, UNDEFINED)
         if not in_value:
             fail_saying(self.source, amp, UNDEFINED, f"undefined entity &{name};")
