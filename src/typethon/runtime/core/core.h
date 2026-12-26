@@ -278,10 +278,16 @@ static void tt_check_allocs(void) {
 }
 #endif
 
+static void tt_err_line(tt_str said) {
+    fwrite(said.ptr, 1, (size_t)said.len, stderr);
+    fputc('\n', stderr);
+}
+
 static void tt_panic_str(tt_str msg, int line) {
     tt_out_flush();
-    if (line > 0) fprintf(stderr, "panic at line %d: %.*s\n", line, (int)msg.len, msg.ptr);
-    else fprintf(stderr, "panic: %.*s\n", (int)msg.len, msg.ptr);
+    if (line > 0) fprintf(stderr, "panic at line %d: ", line);
+    else fprintf(stderr, "panic: ");
+    tt_err_line(msg);
     tt_panic_exit();
 }
 

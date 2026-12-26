@@ -463,6 +463,13 @@ def test_an_exit_in_a_task_gives_its_code(tmp_path: Path) -> None:
     assert (got.returncode, got.stdout) == (3, "stopping\nmain cleans up\n")
 
 
+def test_the_text_of_an_exit_reaches_stderr_whole(tmp_path: Path) -> None:
+    source = 'import sys\n\n\ndef main() -> None:\n    sys.exit("a\\0b\\u00e9")\n\n\n'
+    source += 'if __name__ == "__main__":\n    main()\n'
+    got, wanted = run_native(source, tmp_path), run_cpython(source)
+    assert (got.returncode, got.stderr) == (wanted.returncode, wanted.stderr) == (1, "a\0b\u00e9\n")
+
+
 COPIES_BYTES = """
 import sys
 

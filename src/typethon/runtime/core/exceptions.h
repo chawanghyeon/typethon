@@ -530,7 +530,7 @@ static _Noreturn void tt_system_exit(void) {
     if (tt_raised.key == TT_INT_KEY) code = (int)(tt_raised.key_int & 0xFF);
     if (tt_raised.key == TT_NO_KEY) {
         code = 1;
-        fprintf(stderr, "%.*s\n", (int)tt_raised.text.len, tt_raised.text.ptr);
+        tt_err_line(tt_str_view(tt_raised.text.ptr, (int64_t)tt_raised.text.len));
     }
     exit(code);
 }

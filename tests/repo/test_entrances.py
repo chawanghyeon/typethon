@@ -183,7 +183,7 @@ WAITING = {
     *("sqlite3_exec", "sqlite3_open_v2", "sqlite3_step"),
 }
 ON_LOOP = ("aio/", "server/http.h", "server/http_request.h", "server/stream.h", "server/websocket.h")
-SAID = {"tt_out_failed", "tt_out_write", "tt_panic_exit", "tt_write_error"}
+SAID = {"tt_err_line", "tt_out_failed", "tt_out_write", "tt_panic_exit", "tt_write_error"}
 KEPT = re.compile(r"(?:->|\.)\w+ = \*?(\w+)(?:->obj)?[;,}]")
 
 

@@ -165,7 +165,7 @@ static tt_str tt_fs_env(tt_str *name, int line) {
 
 static void tt_fs_warn(tt_str *text, int line) {
     (void)line;
-    fprintf(stderr, "%.*s\n", (int)text->len, text->ptr);
+    tt_err_line(*text);
 }
 
 static void tt_fs_setenv(tt_str *name, tt_str *value, int line) {

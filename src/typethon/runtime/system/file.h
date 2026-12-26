@@ -89,22 +89,9 @@ static tt_error tt_errno_kind(int e) {
 }
 
 static void tt_path_repr(tt_text *t, tt_str *path) {
-    bool has_single = memchr(path->ptr, '\'', (size_t)path->len) != NULL;
-    bool has_double = memchr(path->ptr, '"', (size_t)path->len) != NULL;
-    char quote = has_single && !has_double ? '"' : '\'';
-    tt_text_put(t, &quote, 1);
-    for (int64_t i = 0; i < path->len; i++) {
-        unsigned char c = (unsigned char)path->ptr[i];
-        char spelled[8] = {0};
-        if (c == '\\' || c == (unsigned char)quote) snprintf(spelled, sizeof spelled, "\\%c", (char)c);
-        else if (c == '\n') snprintf(spelled, sizeof spelled, "\\n");
-        else if (c == '\r') snprintf(spelled, sizeof spelled, "\\r");
-        else if (c == '\t') snprintf(spelled, sizeof spelled, "\\t");
-        else if (c < 32 || c == 127) snprintf(spelled, sizeof spelled, "\\x%02x", c);
-        if (spelled[0]) tt_text_put(t, spelled, strlen(spelled));
-        else tt_text_put(t, path->ptr + i, 1);
-    }
-    tt_text_put(t, &quote, 1);
+    tt_text *was = tt_capture(t);
+    tt_repr_str(path);
+    tt_capture(was);
 }
 
 static void tt_raise_os_paths(int e, tt_str *path, tt_str *second, int line) {
