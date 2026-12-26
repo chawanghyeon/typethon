@@ -958,7 +958,8 @@ static bool tt_web_answered(void *request, int line) {
     return tt_web_of(request)->answered;
 }
 
-static void tt_web_started(int line) {
+static tt_Asleep tt_web_served(int line) {
     (void)line;
     tt_http_ready = true;
+    return (tt_Asleep){.due = TT_PAUSED};
 }

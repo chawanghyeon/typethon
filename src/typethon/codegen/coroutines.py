@@ -217,7 +217,7 @@ def taken_gather_list(dest: str, gathered: str, target: Type, unwind: int | None
 
 
 def sleep_of(types: list[Type], args: list[str], line: int) -> str:
-    return f"tt_sleep_new((double)({args[0]}))"
+    return f"tt_sleep_new((double)({args[0]}), {line})"
 
 
 def gather_of(types: list[Type], args: list[str], line: int) -> str:

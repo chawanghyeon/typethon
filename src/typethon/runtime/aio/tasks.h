@@ -347,10 +347,10 @@ static void tt_timers_purge(tt_task *task) {
 static bool tt_resumed;
 
 static void tt_sleep_start(tt_sleep *s, double seconds) {
-    *s = (tt_sleep){.due = isnan(seconds) ? TT_PAUSED : 0};
-    if (!(seconds > 0)) return;
+    *s = (tt_sleep){0};
+    if (seconds <= 0) return;
     double ns = seconds * 1e9;
-    int64_t delay = ns >= 4e18 ? (int64_t)4e18 : ns < 1 ? 1 : (int64_t)ns;
+    int64_t delay = ns >= 4e18 ? (int64_t)4e18 : ns >= 1 ? (int64_t)ns : 1;
     s->due = tt_loop_now() + delay;
 }
 

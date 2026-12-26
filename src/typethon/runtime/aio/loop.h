@@ -139,12 +139,11 @@ static bool tt_deadline_fire(void *frame, tt_task *self) {
     return true;
 }
 
-static tt_deadline *tt_deadline_start(double seconds, tt_task *owner) {
+static tt_deadline *tt_deadline_start(tt_sleep timer, tt_task *owner) {
     tt_deadline *d = tt_alloc(sizeof(tt_deadline));
-    *d = (tt_deadline){.owner = owner, .outer = owner->deadlines, .cancels = owner->cancels};
+    *d = (tt_deadline){.timer = timer, .owner = owner, .outer = owner->deadlines, .cancels = owner->cancels};
     d->alarm = (tt_task){.poll = tt_deadline_fire, .frame = d, .state = TT_TASK_WAITING, .alarm = true};
     owner->deadlines = d;
-    tt_sleep_start(&d->timer, seconds);
     if (d->timer.due != TT_PAUSED) tt_sleep_poll(&d->timer, &d->alarm);
     return d;
 }

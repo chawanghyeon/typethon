@@ -173,8 +173,9 @@ static tt_Task tt_spawn_Acall(tt_Acall h) {
     return h;
 }
 
-static tt_Asleep tt_sleep_new(double seconds) {
+static tt_Asleep tt_sleep_new(double seconds, int line) {
     tt_Asleep s;
+    if (TT_PYTHON >= 313 && isnan(seconds)) tt_raise(TT_VALUE_ERROR, "Invalid delay: NaN (not a number)", line);
     tt_sleep_start(&s, seconds);
     return s;
 }

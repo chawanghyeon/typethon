@@ -1,5 +1,4 @@
 import ast
-import math
 from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
@@ -10,10 +9,9 @@ from typethon.libraries.fastapi.names import V, w
 from typethon.libraries.fastapi.program import WebProgram, awaited, dependency_type, keyword_arguments
 from typethon.libraries.fastapi.web_model import Dependency
 from typethon.middle.natives import built
-from typethon.syntax.astutil import placed
-from typethon.syntax.walk import copied, walk
+from typethon.syntax.walk import copied
 
-STARTED = f"{w('started')}()\nawait asyncio.sleep({V}paused)\n"
+SERVED = f"await {w('served')}()"
 
 
 def lifespan_function(program: WebProgram, anchor: ast.AST) -> list[ast.stmt]:
@@ -27,7 +25,7 @@ def lifespan_function(program: WebProgram, anchor: ast.AST) -> list[ast.stmt]:
         def inner() -> list[ast.stmt]:
             return [
                 *event_calls(program, app.startup, anchor),
-                *paused(anchor),
+                *built(SERVED, anchor),
                 *event_calls(program, app.shutdown, anchor),
             ]
 
@@ -39,7 +37,7 @@ def lifespan_function(program: WebProgram, anchor: ast.AST) -> list[ast.stmt]:
         raise error_at(node, Code.UNSUPPORTED_SYNTAX, "a lifespan that yields state is not supported yet")
 
     def wrapped() -> list[ast.stmt]:
-        return expanded(node, Expansion(f"{V}life", {}, "", "None"), lambda: paused(anchor))
+        return expanded(node, Expansion(f"{V}life", {}, "", "None"), lambda: built(SERVED, anchor))
 
     func.body = [*program.starting, *started_dependencies(program, 0, anchor, wrapped)]
     return [func]
@@ -73,15 +71,6 @@ def started_dependencies(
         return [*save, *following()]
 
     return expanded(node, Expansion(scope, values, var, returns), later)
-
-
-def paused(at: ast.AST) -> list[ast.stmt]:
-    stmts = built(STARTED, at)
-    for stmt in stmts:
-        for n in walk(stmt):
-            if isinstance(n, ast.Call) and n.args and isinstance(n.args[0], ast.Name) and n.args[0].id == "$paused":
-                n.args = [placed(ast.Constant(math.nan), n)]
-    return stmts
 
 
 def event_calls(program: WebProgram, names: list[str], at: ast.AST) -> list[ast.stmt]:

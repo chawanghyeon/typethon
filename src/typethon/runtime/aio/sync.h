@@ -217,12 +217,18 @@ static void *tt_sync_take(tt_syncobj *o) {
     return item;
 }
 
-static void tt_limit_start(tt_sync *h, double seconds, int line) {
+static void tt_limit_enter(tt_sync *h, tt_sleep timer, int line) {
     if (h->obj->deadline) tt_raise(TT_RUNTIME_ERROR, "Timeout has already been entered", line);
-    else h->obj->deadline = tt_deadline_start(seconds, tt_current);
+    else h->obj->deadline = tt_deadline_start(timer, tt_current);
 }
 
-static void tt_limit_forever(tt_sync *h, int line) { tt_limit_start(h, NAN, line); }
+static void tt_limit_start(tt_sync *h, double seconds, int line) {
+    tt_sleep timer;
+    tt_sleep_start(&timer, seconds);
+    tt_limit_enter(h, timer, line);
+}
+
+static void tt_limit_forever(tt_sync *h, int line) { tt_limit_enter(h, (tt_sleep){.due = TT_PAUSED}, line); }
 
 static bool tt_limit_end(tt_sync *h, int line) {
     tt_deadline *d = h->obj->deadline;

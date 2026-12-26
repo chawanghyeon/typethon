@@ -1,6 +1,6 @@
 from typethon.middle.limits import AS_INT, AS_SYSTEM, Waits
 from typethon.middle.natives import Natives, Signatures, native_table
-from typethon.middle.types import BOOL, BYTES, EXCEPTION, INT, NONE, STR, ClassT, CoroT
+from typethon.middle.types import BOOL, BYTES, EXCEPTION, INT, NONE, SLEEP, STR, ClassT, CoroT
 
 REQUEST = ClassT("WebRequest")
 STREAM = CoroT("$future_stream", NONE, native="Astream")
@@ -31,7 +31,7 @@ SIGNATURES: dict[str, Signatures] = {
         "answered": ((REQUEST,), BOOL),
         "touch": ((ClassT("WebSession"),), NONE),
         "touched": ((REQUEST,), BOOL),
-        "started": ((), NONE),
+        "served": ((), SLEEP),
         "date": ((INT,), STR),
         "quote_text": ((STR,), STR),
         "reply_status": ((REQUEST,), INT),
