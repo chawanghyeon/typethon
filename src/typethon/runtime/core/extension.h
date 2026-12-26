@@ -285,8 +285,17 @@ static bool tt_py_normal_path(const char *p, Py_ssize_t n) {
     return true;
 }
 
+static PyObject *tt_py_twin(const char *module, const char *name) {
+    PyObject *from = PyImport_ImportModule(module), *cls = from ? PyObject_GetAttrString(from, name) : NULL;
+    Py_XDECREF(from);
+    return cls;
+}
+
 static int tt_py_path_of(const tt_py_at *at, PyObject *o, tt_str *out) {
+    static PyObject *windows;
     if (PyUnicode_Check(o)) return tt_py_str(at, o, out);
+    if (!windows && !(windows = tt_py_twin("pathlib", "PureWindowsPath"))) return 0;
+    if (PyObject_TypeCheck(o, (PyTypeObject *)windows)) return tt_py_wrong(at, "PurePosixPath", o);
     PyObject *s = PyObject_Str(o);
     Py_ssize_t n;
     const char *p = s ? PyUnicode_AsUTF8AndSize(s, &n) : NULL;
@@ -576,12 +585,6 @@ static PyObject *tt_py_record(PyObject *cls, PyObject *items) {
     PyObject *r = PyObject_CallObject(cls, items);
     Py_DECREF(items);
     return r;
-}
-
-static PyObject *tt_py_twin(const char *module, const char *name) {
-    PyObject *from = PyImport_ImportModule(module), *cls = from ? PyObject_GetAttrString(from, name) : NULL;
-    Py_XDECREF(from);
-    return cls;
 }
 
 static PyObject *tt_py_read(PyObject *cls, tt_str text) {

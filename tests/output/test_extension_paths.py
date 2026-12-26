@@ -8,7 +8,7 @@ MODULE = """from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Literal
 
 
@@ -29,6 +29,10 @@ def named(path: str | Path, deep: bool = False) -> str:
 
 def stem(path: str | os.PathLike[str] | None = None) -> str | None:
     return None if path is None else Path(path).stem
+
+
+def above(path: PurePath) -> PurePath:
+    return path.parent
 
 
 def names(paths: list[Path], texts: list[str]) -> list[str]:
@@ -70,6 +74,7 @@ WRONG = [
     "mod.names([], [__import__('pathlib').Path('b')])",
     "mod.named(3)",
     "mod.modes(['q'], [])",
+    "mod.above(__import__('pathlib').PureWindowsPath('C:/work'))",
 ]
 ERRORS = [
     "TypeError parent() argument 'path' must be Path, not str",
@@ -77,6 +82,7 @@ ERRORS = [
     "TypeError names() argument 'texts' item 0 must be str, not PosixPath",
     "TypeError named() argument 'path' must be str | Path, not int",
     "ValueError modes() argument 'given' item 0 must be Literal['r', 'w'], not 'q'",
+    "TypeError above() argument 'path' must be PurePosixPath, not PureWindowsPath",
 ]
 
 
