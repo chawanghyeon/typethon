@@ -60,7 +60,7 @@ static void tt_dt_day_fail(int64_t y, int64_t m, int64_t d, int64_t last, int li
 }
 
 static void tt_dt_out_of_range(int line) { tt_raise(TT_OVERFLOW_ERROR, "date value out of range", line); }
-static void tt_dt_too_big(int line) { tt_raise(TT_OVERFLOW_ERROR, "timedelta result is out of range", line); }
+static void tt_dt_too_big(int line) { tt_raise(TT_OVERFLOW_ERROR, "Python int too large to convert to C int", line); }
 static void tt_dt_zero_div(int line) { tt_raise(TT_ZERO_DIVISION_ERROR, "division by zero", line); }
 static void tt_dt_zero_mod(int line) { tt_raise(TT_ZERO_DIVISION_ERROR, TT_PYTHON >= 314 ? "division by zero" : "integer division or modulo by zero", line); }
 static tt_N_datetime tt_dt_nodatetime(void) { return (tt_N_datetime){1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0}; }
@@ -161,7 +161,7 @@ static tt_dt_wide tt_dt_td_us(tt_N_timedelta t) {
 static tt_N_timedelta tt_dt_td_wide(tt_dt_wide us, int line) {
     tt_dt_wide days = tt_dt_wdiv(us, TT_DT_US_DAY), rest = us - days * TT_DT_US_DAY;
     if (days < INT32_MIN || days > INT32_MAX) {
-        tt_raise(TT_OVERFLOW_ERROR, "Python int too large to convert to C int", line);
+        tt_dt_too_big(line);
         return (tt_N_timedelta){0, 0, 0};
     }
     if (days < -999999999 || days > 999999999) {
@@ -231,7 +231,7 @@ static bool tt_dt_accum(tt_dt_wide *sum, double *left, double num, double factor
     }
     double whole, frac = modf(num, &whole);
     if (fabs(whole) >= 1e24) {
-        tt_raise(TT_OVERFLOW_ERROR, "timedelta value out of range", line);
+        tt_dt_too_big(line);
         return false;
     }
     *sum += (tt_dt_wide)whole * (tt_dt_wide)factor;
@@ -554,7 +554,7 @@ static tt_N_timedelta tt_dt_mul_timedelta_float(tt_N_timedelta a, double f, int 
         }
         return tt_dt_td_wide(r, line);
     }
-    return tt_dt_td_wide(-e >= 120 ? 0 : tt_dt_wround(r, (tt_dt_wide)1 << -e), line);
+    return tt_dt_td_wide(-e > 120 ? 0 : tt_dt_wround(r, (tt_dt_wide)1 << -e), line);
 }
 
 static tt_N_timedelta tt_dt_mul_float_timedelta(double f, tt_N_timedelta a, int line) { return tt_dt_mul_timedelta_float(a, f, line); }
@@ -567,6 +567,19 @@ static tt_N_timedelta tt_dt_truediv_timedelta_int(tt_N_timedelta a, int64_t n, i
     return tt_dt_td_wide(tt_dt_wround(tt_dt_td_us(a), n), line);
 }
 
+static bool tt_dt_scaled_down(tt_dt_wide n, int64_t mant, int shift, tt_dt_wide *out) {
+    tt_dt_wide top = n < 0 ? -n : n, m = mant < 0 ? -(tt_dt_wide)mant : mant, q = top / m, rest = top % m;
+    for (int k = 0; k < shift; k++) {
+        rest *= 2;
+        q = 2 * q + (rest >= m);
+        if (rest >= m) rest -= m;
+        if (q > (tt_dt_wide)1 << 80) return false;
+    }
+    q += rest * 2 > m || (rest * 2 == m && (q & 1));
+    *out = (n < 0) != (mant < 0) ? -q : q;
+    return true;
+}
+
 static tt_N_timedelta tt_dt_truediv_timedelta_float(tt_N_timedelta a, double f, int line) {
     int64_t mant;
     int e;
@@ -575,13 +588,20 @@ static tt_N_timedelta tt_dt_truediv_timedelta_float(tt_N_timedelta a, double f, 
         return a;
     }
     if (!tt_dt_ratio(f, &mant, &e, line)) return a;
-    if (e < 0 && e > -60) return tt_dt_td_wide(tt_dt_wround(tt_dt_td_us(a) * ((tt_dt_wide)1 << -e), mant), line);
-    double q = rint((double)tt_dt_td_us(a) / f);
-    if (!(fabs(q) < 1e24)) {
-        tt_dt_too_big(line);
-        return a;
-    }
-    return tt_dt_td_wide((tt_dt_wide)q, line);
+    tt_dt_wide us = tt_dt_td_us(a);
+    if (e >= 0) return tt_dt_td_wide(e > 60 ? 0 : tt_dt_wround(us, mant * ((tt_dt_wide)1 << e)), line);
+    if (tt_dt_scaled_down(us, mant, -e, &us)) return tt_dt_td_wide(us, line);
+    tt_dt_too_big(line);
+    return a;
+}
+
+static double tt_dt_quotient(tt_dt_wide a, tt_dt_wide b) {
+    unsigned __int128 top = (unsigned __int128)(a < 0 ? -a : a), low = (unsigned __int128)(b < 0 ? -b : b);
+    int shift = 0;
+    if (top == 0) return b < 0 ? -0.0 : 0.0;
+    for (; !(top >> 126); shift++) top <<= 1;
+    double q = ldexp((double)(top / low | (top % low != 0)), -shift);
+    return (a < 0) != (b < 0) ? -q : q;
 }
 
 static double tt_dt_truediv_timedelta_timedelta(tt_N_timedelta a, tt_N_timedelta b, int line) {
@@ -589,7 +609,7 @@ static double tt_dt_truediv_timedelta_timedelta(tt_N_timedelta a, tt_N_timedelta
         tt_dt_zero_div(line);
         return 0.0;
     }
-    return (double)tt_dt_td_us(a) / (double)tt_dt_td_us(b);
+    return tt_dt_quotient(tt_dt_td_us(a), tt_dt_td_us(b));
 }
 
 static tt_N_timedelta tt_dt_floordiv_timedelta_int(tt_N_timedelta a, int64_t n, int line) {
@@ -616,7 +636,7 @@ static tt_N_timedelta tt_dt_mod_timedelta_timedelta(tt_N_timedelta a, tt_N_timed
     return tt_dt_td_wide(tt_dt_wmod(tt_dt_td_us(a), tt_dt_td_us(b)), line);
 }
 
-static double tt_dt_timedelta_total_seconds(tt_N_timedelta a, int line) { return (double)tt_dt_td_us(a) / 1e6; }
+static double tt_dt_timedelta_total_seconds(tt_N_timedelta a, int line) { return tt_dt_quotient(tt_dt_td_us(a), TT_DT_US_SEC); }
 
 static int64_t tt_dt_now_us(void) {
     struct timespec ts;
@@ -742,7 +762,7 @@ static tt_N_date tt_dt_date_fromtimestamp(double ts, int line) {
 }
 
 static double tt_dt_datetime_timestamp(tt_N_datetime a, int line) {
-    if (a.f8) return (double)tt_dt_utc_us(&a, line) / 1e6;
+    if (a.f8) return tt_dt_quotient(tt_dt_utc_us(&a, line), TT_DT_US_SEC);
     int64_t wall = tt_dt_wall_secs(&a);
     return (double)tt_dt_mktime(wall, a.f7, line) + (double)a.f6 / 1e6;
 }
