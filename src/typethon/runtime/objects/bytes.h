@@ -250,7 +250,6 @@ static void tt_key_error_bytes(tt_bytes *k, int line) {
     tt_text *was = tt_capture(&text);
     tt_repr_bytes(k);
     tt_raise_shown_key(&text, was, line);
-    tt_raised.key = TT_TUPLE_KEY;
 }
 
 static tt_str tt_bytes_hex_grouped(tt_bytes *s, char sep, int64_t per) {
@@ -365,6 +364,7 @@ static void tt_decode_put(tt_text *out, const char *p, int64_t n, int64_t codec)
 static void tt_decode_error(tt_bytes *s, int64_t codec, int64_t from, int64_t to, const char *why, int line) {
     char msg[160];
     const char *name = tt_codec_name(codec);
+    if (tt_unwinding) return;
     if (to == from + 1) {
         snprintf(msg, sizeof msg, "'%s' codec can't decode byte 0x%02x in position %lld: %s", name,
                  (unsigned)(unsigned char)s->ptr[from], (long long)from, why);
@@ -373,6 +373,7 @@ static void tt_decode_error(tt_bytes *s, int64_t codec, int64_t from, int64_t to
                  (long long)(to - 1), why);
     }
     tt_raise(TT_UNICODE_DECODE_ERROR, msg, line);
+    TT_GIVE("(sy#nns)", name, s->ptr, s->len, from, to, why);
 }
 
 static bool tt_decode_into(tt_text *out, tt_bytes *s, int64_t codec, int64_t errors, int line) {
@@ -410,6 +411,7 @@ static int64_t tt_encode_run(tt_str *s, int64_t b, uint32_t limit, int64_t *end)
 }
 
 static void tt_encode_error(tt_str *s, int64_t codec, int64_t at, int64_t index, int64_t count, int line) {
+    if (tt_unwinding) return;
     char msg[200], escaped[16];
     int64_t w = 0;
     uint32_t c = tt_char_at(s, at, &w);
@@ -425,6 +427,7 @@ static void tt_encode_error(tt_str *s, int64_t codec, int64_t at, int64_t index,
                  (long long)index, why);
     }
     tt_raise(TT_UNICODE_ENCODE_ERROR, msg, line);
+    TT_GIVE("(ss#nns)", name, s->ptr, s->len, index, index + count, why);
 }
 
 static void tt_encode_put(tt_text *out, tt_str *s, int64_t from, int64_t to, int64_t errors) {

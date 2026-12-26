@@ -464,13 +464,8 @@ def ttw__json_kept(value: JsonValue | None, shared: bool) -> JsonValue | None:
 
 def ttw__json_loads(text: str) -> JsonValue:
     if text.startswith("\\ufeff"):
-        raise JSONDecodeError("Unexpected UTF-8 BOM (decode using utf-8-sig): " + ttw__json_place(text, 0))
+        ttw__native_json_refuse("Unexpected UTF-8 BOM (decode using utf-8-sig)", text, 0)
     return JsonValue(ttw__native_json_read(text))
-
-
-def ttw__json_place(text: str, at: int) -> str:
-    line = text.count("\\n", 0, at) + 1
-    return f"line {line} column {at - text.rfind(chr(10), 0, at)} (char {at})"
 
 
 class JsonDecoder:
@@ -482,7 +477,7 @@ class JsonDecoder:
 
     def raw_decode(self, s: str, idx: int = 0) -> tuple[JsonValue, int]:
         if s[idx : idx + 1] in ("", " ", "\\n", "\\r", "\\t"):
-            raise JSONDecodeError("Expecting value: " + ttw__json_place(s, idx))
+            ttw__native_json_refuse("Expecting value", s, idx)
         rest = s[idx:].rstrip(" \\n\\r\\t")
         try:
             return JsonValue(ttw__native_json_read(rest)), idx + len(rest)
@@ -490,7 +485,7 @@ class JsonDecoder:
             text = str(err)
         at = ttw__json_error_pos(text)
         if ttw__json_error_msg(text) != "Extra data":
-            raise JSONDecodeError(ttw__json_error_msg(text) + ": " + ttw__json_place(s, idx + at))
+            ttw__native_json_refuse(ttw__json_error_msg(text), s, idx + at)
         value = rest[:at].rstrip(" \\n\\r\\t")
         return JsonValue(ttw__native_json_read(value)), idx + len(value)
 

@@ -939,6 +939,7 @@ class Program:
     written: set[str] = field(default_factory=set)
     renames: dict[str, str] = field(default_factory=dict)
     class_names: dict[str, str] = field(default_factory=dict)
+    sources: dict[str, str] = field(default_factory=dict)
 
     def notes(self) -> dict[str, Note]:
         return {name: self.copies[f.node] for name, f in self.funcs.items() if f.node in self.copies}

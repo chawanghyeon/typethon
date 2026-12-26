@@ -359,9 +359,12 @@ static tt_Decimal tt_dec_from_int(int64_t v) {
 }
 
 static void tt_dec_signal(tt_error e, const char *what, int line) {
+    if (tt_unwinding) return;
     char text[96];
     snprintf(text, sizeof text, "[<class 'decimal.%s'>]", what);
     tt_raise(e, text, line);
+    tt_raised.key = TT_TUPLE_KEY;
+    TT_GIVE("([N])", tt_py_attribute("decimal", what, true));
 }
 
 static void tt_dec_invalid(int line) { tt_dec_signal(TT_INVALID_OPERATION, "InvalidOperation", line); }

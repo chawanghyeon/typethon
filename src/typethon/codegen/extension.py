@@ -29,10 +29,11 @@ from typethon.codegen.python_calls import (
     text_signature,
     wrapper,
 )
+from typethon.codegen.python_errors import adopted, error_homes, exception_types, key_makers, lost_keys
 from typethon.codegen.python_functions import python_functions
 from typethon.codegen.python_iterators import walker_added
 from typethon.codegen.python_values import converters, dropped, from_python, refined_header, to_python, value_of
-from typethon.codegen.raised_classes import extended, raised_class, raisers
+from typethon.codegen.raised_classes import raised_class, raisers
 from typethon.codegen.special_slots import Slots, iterates, iterator_class
 from typethon.codegen.values import drop
 from typethon.middle.library import Libraries
@@ -57,17 +58,6 @@ from typethon.syntax.walk import Transformer, copied
 
 DESCRIBING = ("dataclass", "field", "Callable", "Literal", "NewType", "NoReturn")
 PRELUDE = "#define PY_SSIZE_T_CLEAN\n#include <Python.h>\n#define TT_MODULE\n"
-
-
-def exception_types(name: str, prog: Program, crossing: Crossing) -> str:
-    bases, public = prog.exceptions, exported_names(prog, list(prog.exceptions))
-    order = list(bases)
-    return "".join(
-        f' || !(tt_py_exceptions[{k}] = tt_py_add_exception(m, "{name}.{e}", '
-        f"{f'tt_py_exceptions[{order.index(b)}]' if b in bases else f'PyExc_{b}'}, {int(e in public)}))"
-        f"{extended(crossing.thrown, e, f'tt_py_exceptions[{k}]')}"
-        for k, (e, b) in enumerate(bases.items())
-    )
 
 
 def field_default(cls: Class, name: str, value: Callable[[ast.expr], str]) -> str:
@@ -216,13 +206,15 @@ def module_init(name: str, prog: Program, funcs: list[Func], crossing: Crossing)
             "static struct PyModuleDef tt_py_module = {",
             f'PyModuleDef_HEAD_INIT, .m_name = "{name}", .m_size = 0, .m_methods = tt_py_methods}};',
             f"static PyObject *tt_py_exceptions[{len(prog.exceptions) + 1}];",
+            adopted(prog),
             *raisers(prog, crossing.thrown),
             f"PyMODINIT_FUNC PyInit_{name.rpartition('.')[2]}(void) {{",
             "static PyObject *made;",
             f'if (!tt_py_only_interpreter("{name}")) return NULL;',
             "if (made) return Py_NewRef(made);",
             "tt_out_sink = tt_py_write; tt_same_origin = tt_py_same_callable;",
-            "tt_py_user_errors = tt_py_exceptions;",
+            "tt_py_user_errors = tt_py_exceptions; tt_py_adopted = tt_py_from_library;",
+            "tt_py_homes = tt_py_error_homes; tt_py_keys = tt_py_lost_keys;",
             *(["tt_py_user_thrown = tt_py_raisers; tt_py_user_readers = tt_py_readers;"] if crossing.thrown else []),
             "PyObject *m = PyModule_Create(&tt_py_module);",
             f"if (!m || !tt_py_find_group(){types_added(prog, crossing, funcs)}"
@@ -380,6 +372,7 @@ def extension_source(prog: Program, bodies: list[Body], name: str, libraries: Li
     crossing = Crossing(prog, funcs)
     for func in funcs:
         check_signature(func)
+    lost = lost_keys(prog, bodies, crossing)
     twins = dict.fromkeys(twin.header for _, twin in crossing.twins if twin.header)
     glue = [*map(header, (*EXTENSION, *twins)), *uses.declared()]
     glue += [line for t in crossing.classes for line in object_struct(t)]
@@ -392,6 +385,7 @@ def extension_source(prog: Program, bodies: list[Body], name: str, libraries: Li
         glue += iterator_class(prog, t, uses) if iterates(prog, t) else []
         glue.append(PythonClass(prog, t, by_name, uses).source())
     glue += [line for c in crossing.thrown.values() for line in raised_class(c, by_name, uses)]
+    glue += [error_homes(libraries), *key_makers(lost)]
     glue.append(module_init(name, prog, funcs, crossing))
     made = generate(prog, bodies, libraries, glue)
     return CProgram(PRELUDE + made.text, made.link)

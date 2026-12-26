@@ -188,6 +188,10 @@ def stages(joined: Joined, errors: Diagnostics, project: Project) -> Program:
     shown = {name: named_in_python(text) for name, text in errors.shown.items() if name in classes}
     prog.class_names = {name: written for name, written in joined.renames.items() if name in classes} | shown
     prog.renames = joined.renames
+    given_names = {name: text for name, text in errors.shown.items() if "." in text} | errors.sources
+    given_names |= {name: f"{module}.{name}" for name, module in LIBRARIES.error_homes.items()}
+    known = {*prog.exceptions, *prog.exceptions.values()}
+    prog.sources = {name: text for name, text in given_names.items() if name in known}
     LIBRARIES.finish(prog, given)
     return prog
 

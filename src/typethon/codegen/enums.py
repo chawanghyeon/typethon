@@ -1,4 +1,5 @@
 from typethon.codegen.intrinsics import c_string, constant
+from typethon.codegen.keys import key_shown
 from typethon.codegen.shown import raise_shown
 from typethon.middle.program import Enumeration
 
@@ -63,5 +64,5 @@ def enum_functions(e: Enumeration, name: str) -> list[str]:
         f"static uint64_t tt_hash_{m}(int64_t *k) {{ return tt_hash_int(k); }}",
         f"static int64_t tt_pyhash_{m}(int64_t *k) {{ return tt_pyhash_int({hashed}); }}",
         f"static void tt_key_error_{m}(int64_t k, int line) {{ if (tt_unwinding) return; "
-        f"{raise_shown('TT_KEY_ERROR', f'tt_repr_{m}(k);', 'tt_raised.key = TT_TUPLE_KEY;')} }}",
+        f"{key_shown(f'tt_repr_{m}(k);')} }}",
     ]

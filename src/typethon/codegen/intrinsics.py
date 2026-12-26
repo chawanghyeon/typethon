@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from functools import partial
 
-from typethon.codegen.c_names import ctype, mangle, printed_name
+from typethon.codegen.c_names import ctype, mangle, printed_name, shown_apart
 from typethon.codegen.coroutines import ASYNC_INTRINSICS
 from typethon.codegen.error_codes import error_code
 from typethon.codegen.exceptions import EXCEPTION_RENDERS
@@ -22,6 +22,7 @@ from typethon.middle.types import (
     FLOAT,
     INT,
     INT_MIN,
+    NONE,
     NUMBERS,
     STR,
     TEXTS,
@@ -100,7 +101,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.LIST_REMOVE: "tt_remove_{m}({0}, {1}, {line})",
     Intrinsic.GET: "tt_get_{m}({0}, {1}, {2})",
     Intrinsic.DICT_GET: "tt_dget_{m}({0}, {1})",
-    Intrinsic.DICT_POP: "tt_dpop_{m}({0}, {1}, {line})",
+    Intrinsic.DICT_POP: "tt_dpop_{key}({0}, {1}, {line})",
     Intrinsic.DICT_POP_OR: "tt_dpopd_{m}({0}, {1}, {2})",
     Intrinsic.DICT_POP_OPT: "tt_dpopo_{m}({0}, {1})",
     Intrinsic.POPITEM: "tt_popitem_{m}({0}, {line})",
@@ -110,7 +111,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.ABSORB_PAIRS: "tt_absorb_pairs_{m}({0}, {1})",
     Intrinsic.SET_ADD: "tt_add_{m}({0}, {1})",
     Intrinsic.DISCARD: "tt_discard_{m}({0}, {1})",
-    Intrinsic.SET_REMOVE: "tt_remove_{m}({0}, {1}, {line})",
+    Intrinsic.SET_REMOVE: "tt_remove_{key}({0}, {1}, {line})",
     Intrinsic.SET_LIVE: "(({0})->live[{1}] == 1)",
     Intrinsic.DICT_LIVE: live_entry("{0}", "{1}"),
     Intrinsic.FROZEN_SET: "tt_frozen_{m}({0})",
@@ -151,7 +152,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.CLASS_NAME: "tt_class_name((const tt_vt *)({0})->vt)",
     Intrinsic.ENUM_VALUE: "tt_evalue_{m}({0})",
     Intrinsic.DICT_SET: "tt_set_{m}({0}, {1}, {2})",
-    Intrinsic.DICT_INDEX: "tt_index_{m}({0}, {1}, {line})",
+    Intrinsic.DICT_INDEX: "tt_index_{key}({0}, {1}, {line})",
     Intrinsic.SETDEFAULT: "tt_enter_{m}({0}, {1}, {2})",
     Intrinsic.NTH: "tt_nth_{m}({0}, {1})",
     Intrinsic.REPEAT: "tt_repeat_{m}({0}, {1}, {line})",
@@ -257,9 +258,14 @@ def by_receiver(template: str, types: list[Type], args: list[str], line: int) ->
     return rendered(template.replace("tt_str_", "tt_bytes_") if types[0] == BYTES else template, types, args, line)
 
 
+def raising_name(t: Type) -> str:
+    key = t.key if isinstance(t, DictT) else t.elem if isinstance(t, SetT) else NONE
+    return printed_name(t) if shown_apart(key) else mangle(t)
+
+
 def rendered(render: "Render", types: list[Type], args: list[str], line: int) -> str:
     if isinstance(render, str):
-        return render.format(*args, m=mangle(types[0]), line=line)
+        return render.format(*args, m=mangle(types[0]), key=raising_name(types[0]), line=line)
     return render(types, args, line)
 
 

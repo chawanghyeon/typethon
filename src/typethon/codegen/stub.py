@@ -5,6 +5,7 @@ from typethon.codegen.exports import (
     exported_names,
     field_types,
     initializer,
+    made_outside,
     methods,
     named_outside,
     special_methods,
@@ -82,15 +83,26 @@ def exception_body(thrown: ThrownClass) -> list[str]:
 def shown_exceptions(prog: Program) -> list[str]:
     wanted = set(exported_names(prog, list(prog.exceptions)))
     for name in reversed(prog.exceptions):
-        if name in wanted and prog.exceptions[name] in prog.exceptions:
-            wanted.add(prog.exceptions[name])
+        base = prog.exceptions[name]
+        if name in wanted and base in prog.exceptions and made_outside(prog, base) is None:
+            wanted.add(base)
     return [name for name in prog.exceptions if name in wanted]
+
+
+def shown_base(prog: Program, name: str) -> str:
+    source = made_outside(prog, prog.exceptions[name])
+    return prog.exceptions[name] if source is None else ".".join(source)
+
+
+def base_imports(prog: Program) -> list[str]:
+    found = [made_outside(prog, prog.exceptions[name]) for name in shown_exceptions(prog)]
+    return sorted({f"import {source[0]}" for source in found if source is not None})
 
 
 def exception_stubs(prog: Program, thrown: dict[str, ThrownClass]) -> list[str]:
     bodies = {name: exception_body(thrown[name]) if name in thrown else [] for name in shown_exceptions(prog)}
     return [
-        "\n".join([f"class {name}({prog.exceptions[name]}):{'' if body else ' ...'}", *body])
+        "\n".join([f"class {name}({shown_base(prog, name)}):{'' if body else ' ...'}", *body])
         for name, body in bodies.items()
     ]
 
@@ -106,6 +118,7 @@ def imports(prog: Program, crossing: Crossing, called: list[Func], records: list
     taken: list[Type] = [*(p.type for f in called for p in f.params), *(f.ret for f in called), *items]
     held = [t for t, _ in prog.constants.values()]
     lines = [
+        *base_imports(prog),
         *outside_imports(crossing.types, crossing.twins, iterators),
         *dataclass_import(prog, crossing.classes),
         *(["from typing import NamedTuple"] if records else []),

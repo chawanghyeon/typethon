@@ -50,6 +50,7 @@ static void tt_key_error_UUID(tt_UUID k, int line) {
     tt_text *was = tt_capture(&t);
     tt_repr_UUID(&k);
     tt_raise_shown_key(&t, was, line);
+    TT_GIVE_KEY(tt_key_error_UUID, &k);
 }
 
 static bool tt_eq_UUID(tt_UUID *a, tt_UUID *b) { return memcmp(a->b, b->b, 16) == 0; }

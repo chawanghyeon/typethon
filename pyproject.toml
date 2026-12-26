@@ -149,6 +149,7 @@ exhaustive = true
 containers = ["typethon.codegen"]
 layers = [    "stub",
     "extension",
+    "python_errors",
     "raised_classes",
     "special_slots",
     "python_calls",

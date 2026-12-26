@@ -118,7 +118,7 @@ LIBRARY = Library(
     names=frozenset(("Decimal", *EXCEPTIONS, *ROUNDING)),
     types=(DECIMAL,),
     unchanging=("Decimal",),
-    errors=Errors(EXCEPTIONS, after="TimeoutError"),
+    errors=Errors(EXCEPTIONS, after="TimeoutError", homes=dict.fromkeys(EXCEPTIONS, "decimal")),
     functions={"Decimal": make, **{name: counting(name) for name in COUNTS}},
     methods={
         **{f"Decimal.{name}": method(name) for name in METHODS},

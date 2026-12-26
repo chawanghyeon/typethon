@@ -108,6 +108,7 @@ static void tt_key_error_Decimal(tt_Decimal *k, int line) {
     tt_text *was = tt_capture(&t);
     tt_repr_Decimal(k);
     tt_raise_shown_key(&t, was, line);
+    TT_GIVE_KEY(tt_key_error_Decimal, k);
 }
 
 static bool tt_dec_word(const char *p, int64_t n, const char *word) {

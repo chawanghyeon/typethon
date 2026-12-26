@@ -36,7 +36,7 @@ ZONES = Library(
     scoped=True,
     types=(ZONEINFO,),
     type_headers={ZONEINFO: (TEXT,)},
-    errors=Errors({ZONE_ERROR: ("KeyError",)}, after="AttributeError"),
+    errors=Errors({ZONE_ERROR: ("KeyError",)}, after="AttributeError", homes={ZONE_ERROR: "zoneinfo"}),
     functions={ZONE_CLASS: constructor(ZONE_CLASS)},
     classes={ZONE_CLASS: {}},
 )

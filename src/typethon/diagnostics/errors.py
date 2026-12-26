@@ -270,6 +270,7 @@ class Diagnostics:
         self.tops: dict[int, FileTop] = {}
         self.homes: dict[str, str] = {}
         self.origins: dict[str, str] = {}
+        self.sources: dict[str, str] = {}
         self.modules: frozenset[str] = frozenset()
 
     def spelled_twice(self) -> dict[str, str]:

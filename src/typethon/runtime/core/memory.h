@@ -278,4 +278,5 @@ static void tt_raise_named(tt_error error, const char *why, tt_str *name, int li
 static void tt_raise_shown_key(tt_text *key, tt_text *was, int line) {
     tt_capture(was);
     tt_raise_text(TT_KEY_ERROR, key, key->len, line);
+    tt_raised.key = TT_TUPLE_KEY;
 }

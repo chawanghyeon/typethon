@@ -28,17 +28,20 @@ soft limit (`c_stack_soft_limit`), so the interpreter keeps the stack it needs t
 that deep raises it too. A list, dict or string that cannot grow raises `MemoryError`, while any other allocation the
 system refuses still ends the Python process. An `int` result outside 64 bits raises
 `OverflowError` where CPython would give a larger integer. A `KeyError` carries the missing key itself, as CPython's
-`dict` does, so `e.args[0]` is the key, a tuple key included, and a program's panic message is its `repr`. A `raise` reaches Python as the
+`dict` does, so `e.args[0]` is the key, a tuple key included, and a program's panic message is its `repr`; a key that stays inside the module,
+as a member of an enum, arrives as a text that shows it. An exception of Python or of a library, as `json.JSONDecodeError` or
+`subprocess.CalledProcessError`, arrives as an object of that very class with the `args` and fields CPython gives it, and `except` in the
+module catches it by the same class. A `raise` reaches Python as the
 exception it names, with the message as its only argument or with none, and each exception class of the module is a
 Python exception type of that module built on its base, as PyO3's `create_exception!` makes one, so
 `except ValueError` catches a `ParseError` and `mod.ParseError` names it. Its `__cause__`, `__context__`,
 `__suppress_context__` and notes arrive with it, so a traceback in Python shows the whole chain. An exception class with fields arrives with
 its fields, properties, public methods, text and `args`, and Python builds one with `mod.ParseError(...)` and subclasses it; a
-method reads the fields from the Python object at each call. An exception class whose name Python cannot reach brings
-the fields that cross. A `bytes` argument takes a `bytes` and
-copies it, and a `bytes` result is a new `bytes`; a `UnicodeDecodeError` or `UnicodeEncodeError` raised inside the
-module reaches Python as `UnicodeError`, with the message CPython gives, because Python's two subclasses build only from
-the object and the position, which the module does not keep.
+method reads the fields from the Python object at each call. What the module adds to an exception that came from Python, a note, a
+cause or a context, stands on that object, and an `ExceptionGroup` is split by its own `derive`. An exception class whose name Python cannot reach brings
+the fields that cross. An exception with a field that stays inside the module is caught again with that field when it comes back through a
+callable; one that Python made itself, which has no such field, raises `TypeError` there. A `bytes` argument takes a `bytes` and
+copies it, and a `bytes` result is a new `bytes`.
 
 An `inout` parameter may be a class or a `list`, `dict` or `set` whose items never change: numbers, texts, `bytes`, and tuples
 and optionals of them. The module works on its copy and, when the function returns or raises, writes what changed into the

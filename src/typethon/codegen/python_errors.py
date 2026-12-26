@@ -1,0 +1,65 @@
+import ast
+from functools import partial
+
+from typethon.codegen.c_names import crossing_name, ctype, printed_name, shown_apart
+from typethon.codegen.containers import contained, named_types
+from typethon.codegen.error_codes import error_code
+from typethon.codegen.exports import Crossing, exported_names, made_outside
+from typethon.codegen.keys import HashedT
+from typethon.codegen.raised_classes import extended
+from typethon.middle.library import Libraries
+from typethon.middle.program import Program
+from typethon.middle.types import ClassT, DictT, OptT, SetT, Type, UnionT, components, hashable
+from typethon.mir.body import Body
+
+NOWHERE = ast.Pass(lineno=1, col_offset=0, end_lineno=1, end_col_offset=0)
+
+
+def error_homes(libraries: Libraries) -> str:
+    rows = [f'{{{error_code(name)}, "{module}", "{name}"}}, ' for name, module in libraries.error_homes.items()]
+    return f"static const tt_py_home tt_py_error_homes[] = {{{''.join(rows)}{{TT_PYTHON_ERROR, NULL, NULL}}}};"
+
+
+def adopted(prog: Program) -> str:
+    flags = "".join(f"{str(made_outside(prog, name) is not None).lower()}, " for name in prog.exceptions)
+    return f"static const bool tt_py_from_library[] = {{{flags}false}};"
+
+
+def exception_types(name: str, prog: Program, crossing: Crossing) -> str:
+    bases, public = prog.exceptions, exported_names(prog, list(prog.exceptions))
+    order = list(bases)
+    parts: list[str] = []
+    for k, (e, b) in enumerate(bases.items()):
+        place, source = f"tt_py_exceptions[{k}]", made_outside(prog, e)
+        base = f"tt_py_exceptions[{order.index(b)}]" if b in bases else f"tt_py_error_type({error_code(b)}, true)"
+        made = f'!({place} = tt_py_add_exception(m, "{name}.{e}", {base}, {int(e in public)}))'
+        made += extended(crossing.thrown, e, place)
+        found = f'!({place} = tt_py_attribute("{source[0]}", "{source[1]}", true)) && ' if source else ""
+        parts.append(f" || ({found}({made}))")
+    return "".join(parts)
+
+
+def single(t: Type) -> list[Type]:
+    return [part for inner in components(t) for part in single(inner)] if isinstance(t, OptT | UnionT) else [t]
+
+
+def classes_in(t: Type) -> list[ClassT]:
+    return [*([t] if isinstance(t, ClassT) else []), *(c for part in components(t) for c in classes_in(part))]
+
+
+def lost_keys(prog: Program, bodies: list[Body], crossing: Crossing) -> list[Type]:
+    held = [t for t in named_types(prog, bodies, contained) if isinstance(t, DictT | SetT)]
+    keys = [k for t in held for k in single(t.key if isinstance(t, DictT) else t.elem)]
+    apart = {printed_name(k): k for k in keys if hashable(k) and (isinstance(k, HashedT) or shown_apart(k))}
+    known = [k for k in apart.values() if set(map(crossing_name, classes_in(k))) <= crossing.entered]
+    return [k for k in known if crossing.crosses(partial(list, [k]), NOWHERE, False)]
+
+
+def key_makers(keys: list[Type]) -> list[str]:
+    named = {printed_name(k): k for k in keys}
+    makers = [
+        f"static PyObject *tt_py_key_{name}(void *key) {{ return tt_py_of_{crossing_name(k)}(({ctype(k)} *)key); }}"
+        for name, k in named.items()
+    ]
+    rows = "".join(f"{{(void (*)(void))tt_key_error_{name}, tt_py_key_{name}}}, " for name in named)
+    return [*makers, f"static const tt_py_key tt_py_lost_keys[] = {{{rows}{{NULL, NULL}}}};"]

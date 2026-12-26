@@ -8,7 +8,7 @@ from typethon.libraries.asyncio.stream_prelude import NATIVES as STREAMING
 from typethon.libraries.asyncio.sync import BUILTIN_ERRORS, RENAMED, BuiltinErrors, collect_sync
 from typethon.libraries.asyncio.sync import CALLS as WRITTEN
 from typethon.libraries.filesystem.library import PROCESS, SOCKETS
-from typethon.middle.library import Derived, Header, Library, Phase, Stage
+from typethon.middle.library import Derived, Errors, Header, Library, Phase, Stage
 from typethon.middle.natives import native_table
 from typethon.middle.types import COPY_PARTS, COPY_RAISES, ClassRules, TaskT
 
@@ -48,6 +48,7 @@ ASYNCIO = Library(
     hidden={"$sync_handle": SYNC_HANDLE, "$sync_node": SYNC_NODE},
     type_headers={SYNC_HANDLE: (SYNC,), SYNC_NODE: (SYNC,)},
     headers=HEADERS,
+    errors=Errors({}, homes={"CancelledError": "asyncio"}),
     generics={"asyncio.Task": TaskT},
     runner="asyncio.run",
     stages=(

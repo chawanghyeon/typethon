@@ -557,7 +557,7 @@ class FuncEmitter:
             return f'tt_raise({code}, "{name}", {line}); tt_raised.key = TT_NO_ARGS;'
         if "KeyError" not in ancestors(name, self.prog.exceptions) and types[0] != INT:
             return f"tt_raise_str({code}, *{args[0]}, {line});"
-        return f"tt_key_error_{mangle(types[0])}({args[0]}, {line}); tt_raised.error = {code};"
+        return f"tt_key_error_{printed_name(types[0])}({args[0]}, {line}); tt_raised.error = {code};"
 
     def made_exception(self, name: str, types: list[Type], args: list[str]) -> str:
         key = KEY_KINDS.get(types[0]) if types and "KeyError" in ancestors(name, self.prog.exceptions) else None

@@ -118,6 +118,7 @@ static void tt_jv_key_error(const tt_json *k, int line) {
     tt_model_repr(&shown, k);
     tt_str text = tt_text_str(&shown);
     tt_raise_str(TT_KEY_ERROR, text, line);
+    if (!tt_unwinding) tt_raised.key = TT_TUPLE_KEY;
     tt_drop_str(&text);
 }
 
@@ -506,6 +507,18 @@ static tt_str tt_jv_dumps(const tt_json *n, int64_t indent, bool ascii, bool sor
     return tt_jv_made(&out);
 }
 
+typedef struct {
+    int64_t row, column, at;
+} tt_json_spot;
+
+static void tt_json_said(tt_str *why, tt_str *text, tt_json_spot spot, int line) {
+    if (tt_unwinding) return;
+    (void)text;
+    tt_raise_said(TT_J_S_O_N_DECODE_ERROR, line, "%.*s: line %lld column %lld (char %lld)", (int)why->len, why->ptr,
+                  (long long)spot.row, (long long)spot.column, (long long)spot.at);
+    TT_GIVE("(s#s#n)", why->ptr, why->len, text->ptr, text->len, spot.at);
+}
+
 static void tt_json_refuse(const tt_json_doc *doc, int line) {
     if (doc->code == TT_JE_DEPTH) {
         const char *kind = doc->text[doc->at] == '[' ? "array" : "object";
@@ -513,16 +526,23 @@ static void tt_json_refuse(const tt_json_doc *doc, int line) {
         return;
     }
     int64_t row, column;
-    char tail[96];
     tt_text out = {0};
     tt_json_describe(doc, &out);
     tt_json_python_place(doc, &row, &column);
-    long long at = (long long)tt_json_error_chars(doc);
-    snprintf(tail, sizeof tail, ": line %lld column %lld (char %lld)", (long long)row, (long long)column, at);
-    tt_json_puts(&out, tail);
-    tt_str why = tt_text_str(&out);
-    tt_raise_str(TT_J_S_O_N_DECODE_ERROR, why, line);
+    tt_str why = tt_text_str(&out), text = {(char *)doc->text, doc->text_len, -1};
+    tt_json_said(&why, &text, (tt_json_spot){row, column, tt_json_error_chars(doc)}, line);
     tt_drop_str(&why);
+}
+
+static void tt_tree_refuse(tt_str *why, tt_str *text, int64_t at, int line) {
+    tt_json_spot spot = {1, 1, at};
+    for (int64_t i = 0, seen = 0; i < text->len; i++) {
+        if (((unsigned char)text->ptr[i] & 0xC0) == 0x80) continue;
+        if (seen++ == at) break;
+        spot.column = text->ptr[i] == '\n' ? 1 : spot.column + 1;
+        spot.row += text->ptr[i] == '\n';
+    }
+    tt_json_said(why, text, spot, line);
 }
 
 static tt_JsonTree tt_tree_of(tt_str *text, int line) {

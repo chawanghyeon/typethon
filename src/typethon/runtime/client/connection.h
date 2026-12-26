@@ -243,6 +243,7 @@ static void tt_socket_refused(int code, tt_str *why, int line) {
     tt_raise_text(tt_errno_kind(code), &said, said.len, line);
     tt_raised.key = TT_ERRNO_KEY;
     tt_raised.key_int = code;
+    TT_GIVE("(is#)", code, why->ptr, why->len);
 }
 
 static int64_t tt_socket_dial(tt_str *host, int64_t port, double seconds, int line) {

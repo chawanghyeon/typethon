@@ -17,7 +17,7 @@ from typethon.codegen.error_codes import exception_code
 from typethon.codegen.exceptions import TRACKED, exception_functions
 from typethon.codegen.folds import FOLD_DEFS
 from typethon.codegen.headers import ASYNC, RUNTIME, CProgram, Included, header
-from typethon.codegen.keys import key_functions
+from typethon.codegen.keys import key_functions, raised_apart
 from typethon.codegen.lists import list_functions
 from typethon.codegen.optionals import opt_functions
 from typethon.codegen.sets import set_functions, shared_functions
@@ -229,6 +229,7 @@ def generate(prog: Program, bodies: list[Body], libraries: Libraries, glue: list
     visible = [STR, BYTES, EXCEPTION, *enums, *found.records, *lists, *values, *frozens]
     helpers += [shown_functions(t) for t in visible if printable(t) and not shown_apart(t)]
     helpers += [shown_as(t, functions_of(prog, t)) for t in found.apart if printable(t)]
+    helpers += [raised_apart(t, functions_of(prog, t)) for t in found.apart]
     helpers += [enum_functions(e, prog.class_names.get(e.name, e.name)) for e in prog.enums.values()]
     wrapped = class_equality(prog)
     helpers += [equality_functions(t, prog.compared(), wrapped) for t in [*values, *lists, *frozens]]

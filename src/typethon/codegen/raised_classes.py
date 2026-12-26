@@ -15,7 +15,7 @@ from typethon.codegen.python_values import dropped, from_python, reader_head, to
 from typethon.codegen.special_slots import special_entry, special_row
 from typethon.middle.program import Func, Program
 from typethon.middle.special import ARGS_FORM, ARGS_HIDDEN, ARGS_TEXT
-from typethon.middle.types import STR, Type
+from typethon.middle.types import BYTES, STR, Type
 from typethon.mir.body import Body
 
 
@@ -34,18 +34,24 @@ def filler(c: ThrownClass) -> str:
     )
 
 
-def reader(c: ThrownClass) -> str:
+def reading(c: ThrownClass, name: str, ft: Type, out: str, undo: str) -> str:
     texts = {ARGS_TEXT: "((PyTypeObject *)PyExc_BaseException)->tp_str(o)", ARGS_FORM: "PyUnicode_New(0, 0)"}
+    empty = {STR: "PyUnicode_New(0, 0)", BYTES: "PyBytes_FromStringAndSize(NULL, 0)"}.get(ft, "") if c.adopted else ""
+    read = f'tt_py_given(o, "{name}", {empty})' if empty else f'PyObject_GetAttrString(o, "{name}")'
+    value = texts.get(name) or read
+    return (
+        f'PyObject *x_{name} = {value}; const tt_py_at in_{name} = {{.name = "{c.type.name}.{name}"}}; '
+        f"if (!x_{name} || !{from_python(ft, f'&in_{name}', f'x_{name}', out)}) "
+        f"{{ Py_XDECREF(x_{name}); {undo} return 0; }} Py_DECREF(x_{name});"
+    )
+
+
+def reader(c: ThrownClass) -> str:
     read: list[tuple[Type, str]] = []
     steps: list[str] = []
     for name, ft in [*((name, STR) for name in ARGS_HIDDEN), *c.fields.items()]:
-        k, out, undo = len(read), f"&out->f_{name}", dropped(read)
-        value = texts.get(name) or f'PyObject_GetAttrString(o, "{name}")'
-        steps.append(
-            f'PyObject *x{k} = {value}; const tt_py_at in{k} = {{.name = "{c.type.name}.{name}"}}; '
-            f"if (!x{k} || !{from_python(ft, f'&in{k}', f'x{k}', out)}) {{ Py_XDECREF(x{k}); {undo} return 0; }} "
-            f"Py_DECREF(x{k});"
-        )
+        out = f"&out->f_{name}"
+        steps.append(reading(c, name, ft, out, dropped(read)))
         read.append((ft, out))
     return f"{reader_head(c.type)} {{ {' '.join(steps)} return 1; }}"
 
@@ -60,18 +66,27 @@ def raiser(c: ThrownClass, uses: ModuleUses) -> str:
     m = mangle(c.type)
     settle = settled(c.kept_text, uses) if c.kept_text else ""
     text = "e->text, tt_no_str()" if c.kept_text else said("v")
+    names = "".join(f'"{name}", ' for name in c.given)
+    args = f" && tt_py_told_args(o, (const char *const[]){{{names}NULL}}, e->text)" if names else ""
+    kept = args if c.whole else " && (e->outside || tt_py_keep_raised(o, e))"
     made = f"e->outside ? Py_NewRef((PyObject *)e->outside) : tt_py_instance(type, {text})"
     return (
         f"static PyObject *tt_py_thrown_{m}(PyObject *type, tt_exception *e) {{ "
         f"{ctype(c.type)} *v = ({ctype(c.type)} *)e->data; {settle} PyObject *o = {made}; "
-        f"if (o && !tt_py_fill_{m}(o, v)) Py_CLEAR(o); return o; }}"
+        f"if (o && !(tt_py_fill_{m}(o, v){kept})) Py_CLEAR(o); return o; }}"
     )
 
 
 def catcher(c: ThrownClass) -> str:
-    m = mangle(c.type)
-    read = f"{ctype(c.type)} v; if (!tt_py_into_{m}(NULL, o, &v)) return false; tt_throw_{m}(v, 0); return true;"
-    return f"static bool tt_py_catch_{m}(PyObject *o) {{ {read if c.whole else '(void)o; return false;'} }}"
+    m, ct = mangle(c.type), ctype(c.type)
+    read = f"{ct} v; if (!tt_py_into_{m}(NULL, o, &v)) return false; tt_throw_{m}(v, 0); return true;"
+    fresh = " ".join(
+        f"{ctype(ft)} v_{name}; {reading(c, name, ft, f'&v_{name}', 'tt_drop_raised();')} "
+        f"{dropped([(ft, f'&v->f_{name}')])} v->f_{name} = v_{name};"
+        for name, ft in c.fields.items()
+    )
+    kept = f'{ct} *v = tt_py_raise_kept(o, "{c.type.name}"); if (!v) return false; {fresh} return true;'
+    return f"static bool tt_py_catch_{m}(PyObject *o) {{ {read if c.whole else kept} }}"
 
 
 def initializing(c: ThrownClass, init: Func, body: Body, uses: ModuleUses) -> list[str]:

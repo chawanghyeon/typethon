@@ -1,4 +1,5 @@
-from typethon.codegen.c_names import ctype, mangle
+from typethon.codegen.c_definitions import defined_name
+from typethon.codegen.c_names import ctype, mangle, printed_name, shown_apart
 from typethon.codegen.shown import raise_shown, repr_item
 from typethon.codegen.values import passed, variants
 from typethon.middle.types import (
@@ -6,14 +7,17 @@ from typethon.middle.types import (
     INT,
     TEXTS,
     ClassT,
+    DictT,
     EnumT,
     FrozenSetT,
     OpaqueT,
     OptT,
+    SetT,
     TupleT,
     Type,
     UnionT,
     VarTupleT,
+    hashable,
     is_copy,
 )
 
@@ -81,30 +85,52 @@ def frozenset_hash(value: str, out: str, depth: int) -> str:
     )
 
 
-def key_shown(shown: str) -> str:
-    return raise_shown("TT_KEY_ERROR", shown, "tt_raised.key = TT_TUPLE_KEY;")
+def key_shown(shown: str, after: str = "") -> str:
+    return raise_shown("TT_KEY_ERROR", shown, f"tt_raised.key = TT_TUPLE_KEY; {after}")
 
 
-def key_error(t: HashedT, kptr: str) -> str:
+def key_error(t: Type, kptr: str) -> str:
     k = f"(*{kptr})"
 
     def raised(e: Type, name: str) -> str:
-        return f"tt_key_error_{mangle(e)}({'' if is_copy(e) else '&'}{k}.{name}, line);"
+        return f"tt_key_error_{printed_name(e)}({'' if is_copy(e) else '&'}{k}.{name}, line);"
 
     if isinstance(t, OptT):
         missing = key_shown('tt_out_text("None");')
         return f"if ({k}.has) {{ {raised(t.inner, 'val')} }} else {{ {missing} }}"
     if not isinstance(t, UnionT):
-        return key_shown(repr_item(t, kptr))
+        return key_shown(repr_item(t, kptr), f"TT_GIVE_KEY(tt_key_error_{printed_name(t)}, {kptr});")
     return variants(t, raised, f"{k}.tag")
+
+
+def key_raiser(t: Type) -> str:
+    karg, kptr = passed(t, "k")
+    return (
+        f"static void tt_key_error_{printed_name(t)}({karg}, int line) "
+        f"{{ if (tt_unwinding) return; {key_error(t, kptr)} }}"
+    )
+
+
+def raised_apart(t: Type, made: list[str]) -> list[str]:
+    if isinstance(t, DictT | SetT):
+        key = t.key if isinstance(t, DictT) else t.elem
+        known = {f"tt_{name}_{mangle(t)}": f"tt_{name}_{printed_name(t)}" for name in ("index", "dpop", "remove")}
+        renamed = [
+            d.replace(f" {name}(", f" {known[name]}(", 1).replace(
+                f"tt_key_error_{mangle(key)}(", f"tt_key_error_{printed_name(key)}("
+            )
+            for d in made
+            if (name := defined_name(d)) in known
+        ]
+        return renamed if shown_apart(key) else []
+    return [key_raiser(t)] if hashable(t) else []
 
 
 def key_functions(t: HashedT) -> list[str]:
     m, ct = mangle(t), ctype(t)
-    karg, kptr = passed(t, "k")
     own = f"static int64_t tt_pyhash_{m}({ct} *k) {{ int64_t h; {python_hash(t, '(*k)', 'h')} return h; }}"
     return [
         *([] if hashed_apart(t) else [own]),
         f"static uint64_t tt_hash_{m}({ct} *k) {{ return tt_mix((uint64_t)tt_pyhash_{m}(k)); }}",
-        f"static void tt_key_error_{m}({karg}, int line) {{ if (tt_unwinding) return; {key_error(t, kptr)} }}",
+        *([] if shown_apart(t) else [key_raiser(t)]),
     ]

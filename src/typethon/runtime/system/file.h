@@ -112,6 +112,9 @@ static void tt_raise_os_paths(int e, tt_str *path, tt_str *second, int line) {
     tt_raised.key = path ? TT_PATH_KEY : TT_ERRNO_KEY;
     tt_raised.key_int = e;
     if (path) tt_keep(&tt_raised.key_str, *path, line);
+    if (second) TT_GIVE("(iss#Os#)", e, strerror(e), path->ptr, path->len, Py_None, second->ptr, second->len);
+    else if (path) TT_GIVE("(iss#)", e, strerror(e), path->ptr, path->len);
+    else TT_GIVE("(is)", e, strerror(e));
 }
 
 static void tt_raise_os(int e, tt_str *path, int line) { tt_raise_os_paths(e, path, NULL, line); }

@@ -107,9 +107,10 @@ def include_library(tree: ast.Module, errors: Diagnostics, libraries: Libraries,
             tree.body.insert(0, placed(ast.Import([ast.alias(module)]), imports.first(wanted_by)))
     errors.shown.update(names.shown())
     errors.forms.update(names.forms)
-    for module, name in names.internal:
+    for (module, name), internal in names.internal.items():
         shown = names.display(name)
         errors.homes[shown] = libraries.imported_from.get((module, shown), module)
+        errors.sources[internal] = f"{errors.homes[shown]}.{shown}"
     errors.library_at = span_of(imports.statements[0][0])
 
 

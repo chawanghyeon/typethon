@@ -97,6 +97,7 @@ struct tt_exception {
     int64_t handled;
     int64_t serial;
     void *outside;
+    void *given;
     tt_exception *parts;
     int64_t parts_len;
     int64_t mark;
@@ -125,14 +126,29 @@ static void tt_keep(tt_str *into, tt_str from, int line) {
 static void tt_release_chain(tt_exception *e);
 
 #ifdef TT_MODULE
+typedef struct {
+    void (*raised)(void);
+    PyObject *(*made)(void *key);
+} tt_py_key;
+
+static const tt_py_key *tt_py_keys;
+
+static PyObject *tt_py_attribute(const char *module, const char *name, bool load);
 static void tt_py_let_go(PyObject *o);
+static void tt_py_give_key(void (*raised)(void), void *key);
+static void tt_py_linked(void *o, tt_exception *link, bool cause);
+static void tt_py_noting(void *o, tt_str *note);
 static void *tt_outside_kept(void *o) { return Py_XNewRef((PyObject *)o); }
 static void tt_outside_left(void *o) {
     if (o) tt_py_let_go((PyObject *)o);
 }
+#define TT_LINKED(link, cause) (tt_raised.outside ? tt_py_linked(tt_raised.outside, link, cause) : (void)0)
+#define TT_NOTING(e, note) ((e)->outside ? tt_py_noting((e)->outside, note) : (void)0)
 #else
 static void *tt_outside_kept(void *o) { return o; }
 static void tt_outside_left(void *o) { (void)o; }
+#define TT_LINKED(link, cause) ((void)0)
+#define TT_NOTING(e, note) ((void)0)
 #endif
 
 static void tt_drop_exception(tt_exception *e) {
@@ -144,6 +160,7 @@ static void tt_drop_exception(tt_exception *e) {
     if (e->data) e->drop(e->data);
     tt_release_chain(e);
     tt_outside_left(e->outside);
+    tt_outside_left(e->given);
 }
 
 static void tt_release_link(tt_exception **link) {
@@ -208,6 +225,7 @@ static void tt_clone_into(tt_exception *to, const tt_exception *from) {
     to->data = from->data ? from->clone(from->data) : NULL;
     to->handled = 0;
     to->outside = tt_outside_kept(from->outside);
+    to->given = tt_outside_kept(from->given);
     bool whole = tt_copies_objects;
     tt_copies_objects = false;
     tt_clone_chain(to, from);
@@ -230,6 +248,7 @@ static tt_exception tt_take(void) {
     tt_raised.notes_len = 0;
     tt_raised.suppress = false;
     tt_raised.outside = NULL;
+    tt_raised.given = NULL;
     tt_raised.parts = NULL;
     tt_raised.parts_len = 0;
     e.handled = 0;
@@ -321,6 +340,7 @@ static void tt_attach_context(void) {
     tt_exception *at = tt_raised.context;
     while (at->context && (!serial || at->context->serial != serial)) at = at->context;
     tt_release_link(&at->context);
+    TT_LINKED(tt_raised.context, false);
 }
 
 typedef struct {
@@ -399,6 +419,7 @@ static void tt_reraise(const tt_exception *e) {
     tt_raise_bare(e->error, e->text, e->line);
     tt_raised.serial = e->serial;
     tt_raised.outside = tt_outside_kept(e->outside);
+    tt_raised.given = tt_outside_kept(e->given);
     tt_raised.key = e->key;
     tt_raised.key_int = e->key_int;
     tt_raised.mark = e->mark;
@@ -418,15 +439,21 @@ static void tt_chain_from(const tt_exception *cause) {
     tt_release_link(&tt_raised.cause);
     tt_raised.cause = cause ? tt_clone_node(cause) : NULL;
     tt_raised.suppress = true;
+    TT_LINKED(tt_raised.cause, true);
 }
 
-static void tt_exception_add_note(tt_exception *e, tt_str *note) {
+static void tt_keep_note(tt_exception *e, tt_str *note) {
     tt_str *grown = realloc(e->notes, (size_t)(e->notes_len + 1) * sizeof *grown);
     if (!grown) tt_out_of_memory();
     e->notes = grown;
     e->notes[e->notes_len] = (tt_str){0};
     tt_keep(&e->notes[e->notes_len], *note, e->line);
     e->notes_len++;
+}
+
+static void tt_exception_add_note(tt_exception *e, tt_str *note) {
+    tt_keep_note(e, note);
+    TT_NOTING(e, note);
 }
 
 static void tt_raise_key(tt_key_kind kind, int64_t k, tt_str text, int line) {
@@ -466,6 +493,20 @@ static void tt_key_error_int(int64_t k, int line) {
 static void tt_key_error_bool(bool k, int line) {
     tt_raise_key(TT_BOOL_KEY, k, tt_bool_text(k), line);
 }
+
+#ifdef TT_MODULE
+static void tt_give(PyObject *args) {
+    if (!args) PyErr_Clear();
+    void *old = tt_raised.given;
+    tt_raised.given = args;
+    tt_outside_left(old);
+}
+#define TT_GIVE(...) tt_give(Py_BuildValue(__VA_ARGS__))
+#define TT_GIVE_KEY(raised, key) tt_py_give_key((void (*)(void))(raised), key)
+#else
+#define TT_GIVE(...) ((void)0)
+#define TT_GIVE_KEY(raised, key) ((void)0)
+#endif
 
 static tt_text *tt_capture(tt_text *into) {
     tt_text *was = tt_out_into;

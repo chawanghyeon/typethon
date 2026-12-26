@@ -104,6 +104,7 @@ static bool tt_group_part(const tt_exception *e, tt_group_test test, bool wanted
     }
     *into = tt_group_of(e->key_str, parts, n, e->line);
     tt_clone_links(into, e);
+    into->given = tt_outside_kept(e->outside ? e->outside : e->given);
     into->suppress = true;
     into->origin = e->origin;
     return true;

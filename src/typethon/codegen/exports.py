@@ -1,4 +1,6 @@
 import ast
+import importlib
+import inspect
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -436,6 +438,28 @@ class ThrownClass:
     init: Func | None = None
     methods: list[Func] = field(default_factory=list)
     kept_text: Func | None = None
+    adopted: bool = False
+    given: list[str] = field(default_factory=list)
+
+
+def made_outside(prog: Program, name: str) -> tuple[str, str] | None:
+    module, dot, own = prog.sources.get(name, "").rpartition(".")
+    return (module, own) if dot else None
+
+
+def constructor_names(module: str, name: str) -> list[str]:
+    try:
+        made = getattr(importlib.import_module(module), name)
+        params = inspect.signature(made).parameters.values()
+    except (AttributeError, ImportError, ValueError):
+        return []
+    return [p.name for p in params if p.default is p.empty and p.kind is p.POSITIONAL_OR_KEYWORD]
+
+
+def given_fields(names: list[str], fields: list[str]) -> list[str]:
+    if set(names) <= set(fields):
+        return names
+    return fields if len(names) == len(fields) else []
 
 
 class Crossing:
@@ -503,6 +527,10 @@ class Crossing:
         held = {name: partial(held_type, t, ft, cls.node) for name, ft in given.items()}
         fields = {name: ft for name, ft in given.items() if self.crosses(held[name], cls.node, public)}
         found = ThrownClass(t, fields, len(fields) == len(kept))
+        source = made_outside(self.prog, t.name)
+        if source is not None:
+            names = constructor_names(*source)
+            found.adopted, found.given = True, given_fields(names, list(fields))
         if not found.whole:
             found.kept_text = self.prog.funcs.get(f"{t.name}.__str__")
             return found
