@@ -485,6 +485,7 @@ class Library:
     packages: tuple[str, ...] = ()
     wrapper_mark: Key | None = None
     folder_class: str = ""
+    versioned: bool = False
     generics: Mapping[str, Callable[[Type], Type]] = field(default_factory=dict)
     runner: str = ""
     fills: Mapping[str, str] = field(default_factory=dict)
@@ -624,6 +625,10 @@ class Libraries:
     @cached_property
     def packages(self) -> frozenset[str]:
         return frozenset((*self.rewritten, *(name for library in self.known for name in library.packages)))
+
+    @cached_property
+    def versioned(self) -> str:
+        return next((library.name for library in self.known if library.versioned), "")
 
     @cached_property
     def folder_class(self) -> Key:

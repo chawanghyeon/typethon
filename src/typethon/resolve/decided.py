@@ -11,7 +11,6 @@ from typethon.diagnostics.errors import Applicability, Diagnostics, Fix, help_on
 from typethon.manifest import installed
 from typethon.middle.library import Libraries
 from typethon.resolve.package_files import RESOURCES
-from typethon.resolve.package_versions import METADATA
 from typethon.syntax.astutil import placed
 from typethon.syntax.branches import handled
 from typethon.syntax.expressions import dotted_name, named, string_literal
@@ -71,7 +70,7 @@ class Decided(Transformer):
         libraries, in_project = place.libraries, place.in_project
         self.place = place
         self.in_project = in_project
-        self.modules = {*provided_modules(libraries), METADATA, RESOURCES}
+        self.modules = {*provided_modules(libraries), RESOURCES}
         self.stored = Counter(n.id for n in walk(tree) if is_store(n))
         own = {*self.stored, *(n.arg for n in walk(tree) if isinstance(n, ast.arg))}
         whole = [i for i in imports_in(tree) if i.whole and i.local not in own and not in_project(i)]

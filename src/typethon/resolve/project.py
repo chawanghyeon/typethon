@@ -32,7 +32,7 @@ from typethon.resolve.file_names import SCRIPT, entry_name, write_file_names
 from typethon.resolve.nested_definitions import raise_classes
 from typethon.resolve.nested_imports import Raising, raise_imports
 from typethon.resolve.package_files import Folders, write_package_files
-from typethon.resolve.package_versions import METADATA, Facts, write_versions
+from typethon.resolve.package_versions import Facts, write_versions
 from typethon.resolve.project_rename import Binding, Names, Renamer, Unit, own_name, replaced_builtins, unused
 from typethon.resolve.quiet_files import QuietFile
 from typethon.syntax.astutil import keep_written, placed
@@ -82,7 +82,7 @@ class Origin:
     name: str = SCRIPT
     label: str | None = None
     prefix: Path | None = None
-    versions: tuple[tuple[str, str], ...] = ()
+    packed: bool = False
 
 
 def script(path: Path) -> Origin:
@@ -261,11 +261,10 @@ class Loader:
         return self.locate(f"{key}.{i.name}") is not None or i.name in WORDS.findall(read(found.path))
 
     def place(self, package: str) -> Place:
-        packed = bool(self.origin.versions)
-        return Place(self.libraries, self.errors, partial(self.finds, package), packed)
+        return Place(self.libraries, self.errors, partial(self.finds, package), self.origin.packed)
 
     def raising(self, package: str, reader: str | None) -> Raising:
-        modules = {*provided_modules(self.libraries), METADATA}
+        modules = provided_modules(self.libraries)
         given, quiet = partial(is_given, modules=modules), partial(self.quiet, package, reader)
         return Raising(given, partial(self.finds, package), quiet, partial(self.is_function, package))
 
@@ -382,7 +381,7 @@ class Loader:
         )
         written = str(location.path.resolve()) if self.executable and location.path is not None else None
         write_file_names(unit.tree, written, key if self.executable else None)
-        write_versions(unit.tree, Facts(unit.package, dict(self.origin.versions)), self.errors)
+        write_versions(unit.tree, Facts(self.libraries.versioned, unit.package, self.executable), self.errors)
         return unit
 
     def parsed(self, unit: Unit) -> None:
@@ -794,7 +793,7 @@ def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading)
     if loader is not None:
         loader.start_with(tree, package)
     decide(tree, Place(reading.libraries, reading.errors, alone) if loader is None else loader.place(package))
-    modules = {*provided_modules(reading.libraries), METADATA}
+    modules = provided_modules(reading.libraries)
     lonely = Raising(partial(is_given, modules=modules), alone, alone, alone)
     raised = raise_imports(tree, lonely if loader is None else loader.raising(package, None))
     raised.renames |= raise_classes(tree, reading.executable)
@@ -803,8 +802,7 @@ def join(tree: ast.Module, source: str, origin: Origin | None, reading: Reading)
     write_package_files(tree, folders, reading.errors)
     written = str(origin.path.resolve()) if origin is not None and reading.executable else None
     write_file_names(tree, written, entry_name(tree, module, reading.is_app(tree)) if reading.executable else None)
-    versions = {} if origin is None else dict(origin.versions)
-    write_versions(tree, Facts(package, versions), reading.errors)
+    write_versions(tree, Facts(reading.libraries.versioned, package, reading.executable), reading.errors)
     if loader is None or not (loader.joins(tree) or raised.late):
         return by_itself(tree, source, reading, raised.renames)
     root = loader.seed(tree, source)

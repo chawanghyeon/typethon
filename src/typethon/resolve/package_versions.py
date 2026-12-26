@@ -1,6 +1,4 @@
 import ast
-import re
-from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 
@@ -8,40 +6,37 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only
 from typethon.middle.program import UNKNOWN
 from typethon.syntax.astutil import placed
-from typethon.syntax.expressions import dotted_name, string_literal
+from typethon.syntax.calls import sole_argument
+from typethon.syntax.expressions import dotted_name, is_none, string_literal
 from typethon.syntax.import_forms import imported_path
 from typethon.syntax.imports import Imported, drop_imports, imports_in
 from typethon.syntax.names import read_names
-from typethon.syntax.statements import caught_classes
+from typethon.syntax.new_nodes import called, declaring
+from typethon.syntax.statements import assigned_name, assigned_value, caught_classes
 from typethon.syntax.walk import Transformer, walk
 
-METADATA = "importlib.metadata"
 VERSION = "version"
+READER = "$version_"
 MISSING = "PackageNotFoundError"
 CATCHES = (MISSING, "ModuleNotFoundError", "ImportError", "Exception")
-SEPARATORS = re.compile(r"[-_.]+")
 READ = "`importlib.metadata` is read when the program is compiled, for `version(NAME)` with the name written out"
 
 
-def path_of(i: Imported) -> str | None:
+def path_of(i: Imported, module: str) -> str | None:
     if i.whole:
-        return METADATA if i.module == METADATA else None
-    return i.qualified if i.qualified in (METADATA, f"{METADATA}.{VERSION}", f"{METADATA}.{MISSING}") else None
-
-
-def normal(name: str) -> str:
-    return SEPARATORS.sub("-", name).lower()
+        return module if i.module == module else None
+    return i.qualified if i.qualified in (module, f"{module}.{VERSION}", f"{module}.{MISSING}") else None
 
 
 @dataclass(frozen=True)
 class Facts:
+    module: str
     package: str
-    own: Mapping[str, str]
+    compiled: bool = True
 
     def found(self, name: str) -> str | None:
-        own = {normal(given): text for given, text in self.own.items()}
         try:
-            return own.get(normal(name)) or version(name)
+            return version(name)
         except (PackageNotFoundError, ValueError):
             return None
 
@@ -49,20 +44,23 @@ class Facts:
 class Versions(Transformer):
     def __init__(self, tree: ast.Module, facts: Facts) -> None:
         self.facts = facts
-        self.local = {i.path: path for i in imports_in(tree) if (path := path_of(i)) is not None}
+        self.local = {i.path: path for i in imports_in(tree) if (path := path_of(i, facts.module)) is not None}
         self.absent = False
 
     def named(self, e: ast.expr) -> str | None:
         return imported_path(e, self.local)
 
-    def package(self, e: ast.expr) -> str | None:
-        return self.facts.package if isinstance(e, ast.Name) and e.id == "__package__" else string_literal(e)
+    def reads(self, node: ast.Call) -> bool:
+        return self.named(node.func) == f"{self.facts.module}.{VERSION}"
+
+    def visit_Name(self, node: ast.Name) -> ast.expr:
+        return placed(ast.Constant(self.facts.package), node) if node.id == "__package__" else node
 
     def visit_Call(self, node: ast.Call) -> ast.expr:
         self.generic_visit(node)
-        if self.named(node.func) != f"{METADATA}.{VERSION}":
+        if not self.reads(node) or not self.facts.compiled:
             return node
-        name = self.package(node.args[0]) if len(node.args) == 1 and not node.keywords else None
+        name = string_literal(sole_argument(node) or node.func)
         if name is None:
             advice = help_only("write the name of the package as a text")
             vars(node)[MISSING] = error_at(node, Code.UNSUPPORTED_SYNTAX, READ, advice)
@@ -77,7 +75,7 @@ class Versions(Transformer):
         names = [self.named(e) or dotted_name(e) or "" for e in caught_classes(handler)]
         if handler.name is not None:
             return False
-        return not names or any(n.removeprefix(f"{METADATA}.") in CATCHES for n in names)
+        return not names or any(n.removeprefix(f"{self.facts.module}.") in CATCHES for n in names)
 
     def visit_Try(self, node: ast.Try) -> ast.stmt | list[ast.stmt]:
         before, self.absent = self.absent, False
@@ -127,11 +125,47 @@ class Refusals(Transformer):
         return placed(ast.Name(UNKNOWN, ast.Load()), node)
 
 
+def assigned_alone(block: list[ast.stmt], name: str | None) -> ast.expr | None:
+    found = assigned_name(block[0]) if len(block) == 1 else None
+    return assigned_value(block[0]) if found is not None and name in (None, found) else None
+
+
+def read_once(node: ast.Try) -> list[ast.stmt]:
+    name = assigned_name(node.body[0])
+    blocks = [node.body, *(h.body for h in node.handlers)]
+    values = [value for block in blocks if (value := assigned_alone(block, name)) is not None]
+    if name is None or len(values) != len(blocks) or node.orelse or node.finalbody:
+        return [node]
+    for block, value in zip(blocks, values, strict=True):
+        block[:] = [placed(ast.Return(value), block[0])]
+    text = placed(ast.Name("str", ast.Load()), node)
+    returns = placed(ast.BinOp(text, ast.BitOr(), placed(ast.Constant(None), node)), node)
+    reader = ast.FunctionDef(
+        READER + name,
+        ast.arguments([], [], None, [], [], None, []),
+        [node],
+        [],
+        returns if any(map(is_none, values)) else text,
+    )
+    return [placed(reader, node), declaring(name, None, called(READER + name, [], node), node)]
+
+
+def read_while_loading(tree: ast.Module, versions: Versions) -> None:
+    body: list[ast.stmt] = []
+    for s in tree.body:
+        reads = isinstance(s, ast.Try) and any(isinstance(n, ast.Call) and versions.reads(n) for n in walk(s))
+        body += read_once(s) if reads and isinstance(s, ast.Try) else [s]
+    tree.body = body
+
+
 def write_versions(tree: ast.Module, facts: Facts, errors: Diagnostics) -> None:
     versions = Versions(tree, facts)
     if not versions.local:
         return
     tree.body = [made for s in tree.body for made in versions.each(s)]
+    if not facts.compiled:
+        read_while_loading(tree, versions)
+        return
     Refusals(errors).visit(tree)
     used = read_names(tree)
-    drop_imports(tree, lambda i: path_of(i) is not None and i.local not in used)
+    drop_imports(tree, lambda i: path_of(i, facts.module) is not None and i.local not in used)

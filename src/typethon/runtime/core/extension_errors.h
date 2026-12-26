@@ -15,6 +15,7 @@ static PyObject **const tt_py_errors[] = {
     [TT_CONNECTION_RESET_ERROR] = &PyExc_ConnectionResetError,
     [TT_E_O_F_ERROR] = &PyExc_EOFError,
     [TT_IMPORT_ERROR] = &PyExc_ImportError,
+    [TT_MODULE_NOT_FOUND_ERROR] = &PyExc_ModuleNotFoundError,
     [TT_EXCEPTION] = &PyExc_Exception,
     [TT_FILE_EXISTS_ERROR] = &PyExc_FileExistsError,
     [TT_FILE_NOT_FOUND_ERROR] = &PyExc_FileNotFoundError,

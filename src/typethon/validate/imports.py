@@ -95,10 +95,6 @@ UNSUPPORTED_IMPORTS = {
     ("types", "MappingProxyType"): "keep the dict itself; a parameter written `Mapping[K, V]` or `dict[K, V]` is "
     "read-only already",
     ("types", "SimpleNamespace"): "its fields have no types; write a `@dataclass` that names them",
-    ("importlib.metadata", "entry_points"): "it finds plugins that are installed when the program runs; import the "
-    "modules by name and keep their functions in a dict",
-    ("importlib.metadata", "Distribution"): "a program carries no installed packages; `importlib.metadata.version` "
-    "is read when it is compiled, so write anything else as a constant",
 }
 
 

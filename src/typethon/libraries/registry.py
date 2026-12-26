@@ -33,6 +33,7 @@ from typethon.libraries.http.library import LIBRARY as HTTP
 from typethon.libraries.http.names import HTTP as HTTP_NAMES
 from typethon.libraries.http.names import HTTP_CLIENT
 from typethon.libraries.http_server.library import LIBRARY as HTTP_SERVER
+from typethon.libraries.importlib_metadata.library import LIBRARY as IMPORTLIB_METADATA
 from typethon.libraries.inspect.library import LIBRARY as INSPECT
 from typethon.libraries.io.library import LIBRARY as IO
 from typethon.libraries.ipaddress.library import LIBRARY as IPADDRESS
@@ -160,6 +161,7 @@ LIBRARIES = Libraries(
         DOTENV,
         PPRINT,
         INSPECT,
+        IMPORTLIB_METADATA,
         LOCALE,
         ANYIO,
         CONTEXTLIB,

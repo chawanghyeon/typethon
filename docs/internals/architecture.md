@@ -485,6 +485,14 @@ Pydantic models rewritten as classes (pydantic).
 | `libraries/http_server/library.py` | the record: the typed calls of `server/blocking.h`, the classes that are handles, the pages and names read from the running CPython, and `ThreadingHTTPServer` refused with the edit that writes `HTTPServer` | CPython `Lib/http/server.py`, `Lib/socketserver.py` |
 | `libraries/http_server/forms.py` | for each class that extends a handler, the method that calls its `do_GET` and the others by the name of the request; `*args, **kwargs` that a constructor, a function or a lambda only hands on to a handler written as the three parameters they stand for, and `partial(Handler, k=v)` as such a lambda | CPython `Lib/http/server.py` `handle_one_request` |
 
+### `libraries/importlib_metadata/`
+
+`importlib.metadata` in an extension module; its class and function are typethon source in `libraries/importlib_metadata/definitions.py`.
+
+| module | stage | modeled on |
+|---|---|---|
+| `libraries/importlib_metadata/library.py` | the call of `system/package_version.h` that asks `importlib.metadata` of the running Python; a program has its versions written in by `resolve/package_versions.py` before | CPython `Lib/importlib/metadata/__init__.py` |
+
 ### `libraries/inspect/`
 
 `inspect`; `cleandoc` is typethon source in `libraries/inspect/definitions.py`.
@@ -1128,7 +1136,7 @@ Names, constants and the files of a program (`rustc_resolve`, `rustc_const_eval`
 | `resolve/nested_definitions.py` | a class defined in a function, as each file is read after `resolve/nested_imports.py`: moved before the function, or after the last definition its body names, when it reads no local, is no dataclass and makes no value; any other stays, with the reason in a mark that the checker's error states | Rust items inside a function |
 | `resolve/decided.py` | the branches whose answer is known when a file is compiled, as each file is read: an `if` over `sys.version_info`, `sys.platform`, `sys.implementation.name`, `os.name`, `hasattr` of an imported standard module or a constant set from the first four keeps the branch that runs, a `try` that only imports keeps the imports typethon has or the body of its `except ImportError`, and is refused where the import is installed and typethon lacks it, and the `else` of `if TYPE_CHECKING:` stands in its place, and a slice or an item of `sys.version_info` | mypy `reachability.py` |
 | `resolve/file_names.py` | `__doc__` read as the docstring of its file, `NAME.__doc__` as that of a function or class of the file, and, in a program, `__file__` as its path and `__name__` as its module name, before the files are joined | CPython `Python/compile.c`, Rust `file!` |
-| `resolve/package_versions.py` | `importlib.metadata.version(NAME)` read as the version installed beside the Python that compiles the program, or that of the project a wheel is built from, and a `try` around it as the branch that runs | Rust `env!("CARGO_PKG_VERSION")` |
+| `resolve/package_versions.py` | in a program, `importlib.metadata.version(NAME)` read as the version installed beside the Python that compiles it, and a `try` around it as the branch that runs; in an extension module, a `try` of the top level that reads one as a function whose result the name is given | Rust `env!("CARGO_PKG_VERSION")` |
 | `resolve/package_files.py` | `importlib.resources.files(PACKAGE)` read as the `Path` of the folder the package stands in when the program is compiled, and the other names of `importlib.resources` refused | Rust `include_str!` with `env!("CARGO_MANIFEST_DIR")` |
 | `resolve/entry.py` | a guard that holds more than `main()`, as `sys.exit(main())`, or whose `main` has parameters or a result: its statements become the `main` of the compiler, which the later stages know, and the `main` of the program gets another name | `rustc_builtin_macros` test harness `main` |
 | `resolve/project_rename.py` | the walk over each file's statements that replaces a name imported from another file, and `mod.name` of an imported module, with the name of the definition, and gives a definition whose name another file also uses a name no source text uses, with the names each function, class and comprehension binds read from `syntax/scopes.py`; a local variable named like an import of another file gets such a name; in the entry file, or a program of one file, a function, class or value named like a builtin gets such a name too, unless the name is a type or an exception, or the module reads it before the definition; two files may import different things under one name, and `import datetime as dt` may stand beside the class of that name | `rustc_resolve` |

@@ -114,17 +114,17 @@ def rejection(m: Module, error: CompileError) -> str:
     return render_text(error.diagnostics, m.path.read_text(), m.listed, error.files)
 
 
-def build_module(m: Module, out: Path, versions: tuple[tuple[str, str], ...] = ()) -> Path:
+def build_module(m: Module, out: Path, packed: bool = False) -> Path:
     target = out / Path(*m.name.split(".")).with_name(m.path.stem + EXTENSION)
     target.parent.mkdir(parents=True, exist_ok=True)
-    origin = Origin(m.path, m.top.parent, m.name, m.listed, Path(os.path.relpath(m.top.parent)), versions)
+    origin = Origin(m.path, m.top.parent, m.name, m.listed, Path(os.path.relpath(m.top.parent)), packed)
     driver.build_extension(m.path.read_text(), target, name=m.name, origin=origin)
     return target
 
 
 def compile_module(proj: Project, m: Module, out: Path) -> dict[str, bytes]:
     try:
-        target = build_module(m, out, ((proj.name, proj.version),))
+        target = build_module(m, out, packed=True)
     except CompileError as e:
         print(rejection(m, e), end="", file=sys.stderr)
         raise
