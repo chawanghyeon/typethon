@@ -3,12 +3,11 @@ from __future__ import annotations
 from typing import Final, NoReturn, Self
 
 from typethon import inout
+from typethon.libraries.xml.names.definitions import in_name, starts_name
 
 DIGITS: Final = "0123456789"
 HEX_DIGITS: Final = "0123456789abcdefABCDEF"
 SPACES: Final = " \t\n"
-PATH_STOPS: Final = "/[]()@!="
-PATH_MARKS: Final = "/.*:[]()@="
 NO_ELEMENT: Final = 3
 INVALID: Final = 4
 UNCLOSED: Final = 5
@@ -23,6 +22,14 @@ UNCLOSED_CDATA: Final = 20
 UNDECLARED: Final = 28
 BAD_DECLARATION: Final = 30
 PUBLIC_ID: Final = 32
+RESERVED_XML: Final = 38
+RESERVED_XMLNS: Final = 39
+RESERVED_NAME: Final = 40
+AMPLIFIED: Final = 43
+AMPLIFIED_FROM: Final = 8388608
+AMPLIFIED_MOST: Final = 100
+XML_SPACE: Final = "http://www.w3.org/XML/1998/namespace"
+XMLNS_SPACE: Final = "http://www.w3.org/2000/xmlns/"
 SYNTAX: Final = 2
 JUNK: Final = 9
 MISMATCHED: Final = 7
@@ -46,6 +53,10 @@ MESSAGES: dict[int, str] = {
     28: "must not undeclare prefix",
     30: "XML declaration not well-formed",
     32: "illegal character(s) in public id",
+    38: "reserved prefix (xml) must not be undeclared or bound to another namespace name",
+    39: "reserved prefix (xmlns) must not be declared or undeclared",
+    40: "prefix must not be bound to one of the reserved namespace names",
+    43: "limit on input amplification factor (from DTD and entities) breached",
 }
 CHECKS_VERSION: int = 0
 NAMED: Final = "(name)"
@@ -134,14 +145,6 @@ def check_characters(text: str, start: int, end: int) -> None:
     for i in range(start, end):
         if is_bad(text[i]):
             fail(text, i, INVALID)
-
-
-def starts_name(ch: str) -> bool:
-    return ch.isidentifier()
-
-
-def in_name(ch: str) -> bool:
-    return ch.isalnum() or ch in "_-." or (not ch.isascii() and ("a" + ch).isidentifier())
 
 
 def name_end(text: str, at: int, start: int) -> int:
@@ -399,7 +402,7 @@ class Declaration:
         return True
 
 
-def declaration_end(text: str, start: int) -> int:
+def read_declaration(text: str, start: int, found: inout[Prolog]) -> None:
     held = Declaration(text, start)
     if not held.step():
         held.refuse(held.at)
@@ -417,17 +420,31 @@ def declaration_end(text: str, start: int) -> int:
             held.refuse(held.name_at)
         if held.value not in ("yes", "no"):
             held.refuse(held.at - len(held.value) - 1)
+        found.standalone = held.value == "yes"
         if held.step():
             held.refuse(held.name_at)
-    return held.end + 2
+    found.end = held.end + 2
 
 
 class Prolog:
     def __init__(self) -> None:
         self.end: int = 0
         self.external: bool = False
+        self.standalone: bool = False
         self.entities: dict[str, str] = {}
         self.outside: dict[str, int] = {}
+
+
+def binding_problem(prefix: str, uri: str) -> int:
+    if uri == "" and prefix != "":
+        return UNDECLARED
+    if prefix == "xmlns":
+        return RESERVED_XMLNS
+    if "}" in uri:
+        return SYNTAX
+    if (prefix == "xml") != (uri == XML_SPACE):
+        return RESERVED_XML if prefix == "xml" else RESERVED_NAME
+    return RESERVED_NAME if uri == XMLNS_SPACE else 0
 
 
 def literal_end(text: str, at: int) -> int:
@@ -598,7 +615,7 @@ class Doctype:
         elif symbol == "NDATA" and self.name in found.outside:
             found.outside[self.name] = BINARY
         elif symbol == REFERENCE:
-            self.kept = False
+            self.kept = found.standalone
         found.external = found.external or symbol == REFERENCE or self.state == "type system"
 
     def follow(self: inout[Self], at: int, symbol: str, end: int, found: inout[Prolog]) -> None:
@@ -631,7 +648,9 @@ def read_doctype(text: str, start: int, found: inout[Prolog]) -> None:
 def read_prolog(text: str) -> Prolog:
     found = Prolog()
     first = 1 if text.startswith("\ufeff") else 0
-    found.end = declaration_end(text, first) if is_declaration(text, first) else first
+    found.end = first
+    if is_declaration(text, first):
+        read_declaration(text, first, found)
     typed = False
     while True:
         at = spaces_end(text, found.end)
@@ -712,194 +731,6 @@ def one_line_end(text: str) -> str:
     if "\r" not in text:
         return text
     return text.replace("\r\n", "\n").replace("\r", "\n")
-
-
-def is_plain_path(path: str) -> bool:
-    if path == "" or (len(path) >= 3 and path.startswith(("{*}", "{}"))):
-        return False
-    outside = True
-    for ch in path:
-        if ch in "{}":
-            outside = ch == "}"
-        elif outside and ch in "/*[@.":
-            return False
-    return True
-
-
-def bare_tag_end(path: str, at: int) -> int:
-    end = at
-    if path[at] == "{":
-        close = path.find("}", at)
-        after = path[close + 1 : close + 2]
-        if close > at + 1 and after != "" and after not in PATH_STOPS and not after.isspace():
-            end = close + 1
-    while end < len(path) and path[end] not in PATH_STOPS and not path[end].isspace():
-        end += 1
-    return end
-
-
-def path_token(path: str, at: int) -> tuple[str, str, int]:
-    ch = path[at]
-    if ch in "\"'":
-        close = path.find(ch, at + 1)
-        if close >= 0:
-            return path[at : close + 1], "", close + 1
-    if path.startswith(("::", "//", "..", "()", "!="), at):
-        return path[at : at + 2], "", at + 2
-    if ch in PATH_MARKS or ch == "!":
-        return ch, "", at + 1
-    if ch.isspace():
-        end = at
-        while end < len(path) and path[end].isspace():
-            end += 1
-        return "", "", end
-    end = bare_tag_end(path, at)
-    return "", path[at:end], end
-
-
-def qualified_tag(tag: str, namespaces: dict[str, str], is_key: bool) -> str:
-    if ":" in tag:
-        prefix, _, name = tag.partition(":")
-        if prefix not in namespaces:
-            raise SyntaxError(f"prefix {prefix!r} not found in prefix map")
-        return "{" + namespaces[prefix] + "}" + name
-    default = namespaces.get("", "")
-    return tag if default == "" or is_key else "{" + default + "}" + tag
-
-
-def path_tokens(path: str, namespaces: dict[str, str]) -> list[tuple[str, str]]:
-    tokens: list[tuple[str, str]] = []
-    is_key = False
-    at = 0
-    while at < len(path):
-        op, tag, at = path_token(path, at)
-        if op == "!":
-            continue
-        if tag != "" and not tag.startswith("{"):
-            tokens.append(("", qualified_tag(tag, namespaces, is_key)))
-            is_key = False
-        else:
-            tokens.append((op, tag))
-            is_key = op == "@"
-    return tokens
-
-
-class Step:
-    def __init__(self, kind: str, tag: str = "", value: str = "", negated: bool = False, index: int = 0) -> None:
-        self.kind: str = kind
-        self.tag: str = tag
-        self.value: str = value
-        self.negated: bool = negated
-        self.index: int = index
-
-
-def is_index(text: str) -> bool:
-    return text.removeprefix("-").isdecimal()
-
-
-def offset_from_last(text: str) -> int:
-    try:
-        index = int(text) - 1
-    except ValueError:
-        raise SyntaxError("unsupported expression") from None
-    if index > -2:
-        raise SyntaxError("XPath offset from last() must be negative")
-    return index
-
-
-def index_step(signature: str, given: list[str]) -> Step:
-    if signature == "-":
-        index = int(given[0]) - 1
-        if index < 0:
-            raise SyntaxError("XPath position >= 1 expected")
-        return Step("index", index=index)
-    if given[0] != "last":
-        raise SyntaxError("unsupported function")
-    return Step("index", index=offset_from_last(given[2]) if signature == "-()-" else -1)
-
-
-def predicate_step(signature: str, given: list[str]) -> Step:
-    negated = "!=" in signature
-    if signature == "@-":
-        return Step("key", given[1])
-    if signature in ("@-='", "@-!='"):
-        return Step("key-value", given[1], given[-1], negated)
-    if signature == "-" and not is_index(given[0]):
-        return Step("child", given[0])
-    if signature in (".='", ".!='") or (signature in ("-='", "-!='") and not is_index(given[0])):
-        return Step("text", given[0], given[-1], negated)
-    if signature in ("-", "-()", "-()-"):
-        return index_step(signature, given)
-    raise SyntaxError("invalid predicate")
-
-
-def read_predicate(tokens: list[tuple[str, str]], start: int, steps: inout[list[Step]]) -> int:
-    signature = ""
-    given: list[str] = []
-    at = start
-    while at < len(tokens) and tokens[at][0] != "]":
-        op, tag = tokens[at]
-        at += 1
-        if op == "" and tag == "":
-            continue
-        if op.startswith(("'", '"')):
-            signature += "'"
-            given.append(op[1:-1])
-        else:
-            signature += op if op != "" else "-"
-            given.append(tag)
-    if at == len(tokens):
-        raise SyntaxError("invalid path")
-    steps.append(predicate_step(signature, given))
-    return at + 1
-
-
-def bare_tag(tag: str) -> str:
-    return tag if tag == "{}*" else tag.removeprefix("{}")
-
-
-def read_step(tokens: list[tuple[str, str]], at: int, steps: inout[list[Step]]) -> int:
-    op, tag = tokens[at]
-    if op == "[":
-        return read_predicate(tokens, at + 1, steps)
-    if op == "//":
-        if at + 1 == len(tokens):
-            raise SyntaxError("invalid path")
-        following, name = tokens[at + 1]
-        if following not in ("*", ""):
-            raise SyntaxError("invalid descendant")
-        steps.append(Step("//", "*" if following == "*" else bare_tag(name)))
-        return at + 2
-    if op not in ("", "*", ".", ".."):
-        raise KeyError(op)
-    steps.append(Step("/" if op == "" else op, bare_tag(tag)))
-    return at + 1
-
-
-def path_steps(path: str, namespaces: dict[str, str]) -> list[Step]:
-    full = path + "*" if path.endswith("/") else path
-    if full.startswith("/"):
-        raise SyntaxError("cannot use absolute path on element")
-    tokens = path_tokens(full, namespaces)
-    steps: list[Step] = []
-    at = 0
-    while at < len(tokens):
-        at = read_step(tokens, at, steps)
-        if at < len(tokens) and tokens[at][0] == "/":
-            at += 1
-    return steps
-
-
-def fits(tag: str, pattern: str) -> bool:
-    if pattern == "{*}*":
-        return tag != ""
-    if pattern == "{}*":
-        return tag != "" and not tag.startswith("{")
-    if pattern.startswith("{*}"):
-        return tag == pattern[3:] or tag.endswith(pattern[2:])
-    if pattern.endswith("}*"):
-        return tag.startswith(pattern[:-1])
-    return tag == pattern
 
 
 def escaped_text(text: str) -> str:

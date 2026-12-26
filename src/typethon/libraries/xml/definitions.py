@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Final, Self
 
 from typethon import borrow, inout, own
 from typethon.libraries.xml.parts.definitions import (
+    AMPLIFIED,
+    AMPLIFIED_FROM,
+    AMPLIFIED_MOST,
     BINARY,
     DUPLICATE,
     INVALID,
@@ -12,13 +15,13 @@ from typethon.libraries.xml.parts.definitions import (
     PREDEFINED,
     UNBOUND,
     UNCLOSED,
-    UNDECLARED,
     UNDEFINED,
+    XML_SPACE,
     Attribute,
     ParseError,
     Prolog,
-    Step,
     Tag,
+    binding_problem,
     check_epilogue,
     closing_end,
     comment_end,
@@ -28,12 +31,9 @@ from typethon.libraries.xml.parts.definitions import (
     escaped_value,
     fail,
     fail_saying,
-    fits,
-    is_plain_path,
     numbered,
     one_line_end,
     other_instruction_end,
-    path_steps,
     read_prolog,
     read_tag,
     reference_end,
@@ -41,6 +41,7 @@ from typethon.libraries.xml.parts.definitions import (
     section_end,
     section_start,
 )
+from typethon.libraries.xml.paths.definitions import Spots, Step, fits, is_plain_path, path_steps
 
 PYTHON: Final = 311
 BLANKS: Final = ""
@@ -50,7 +51,6 @@ RAW_TAGS: Final = "script style"
 PLAIN: Final = 0
 COMMENT: Final = 1
 INSTRUCTION: Final = 2
-XML_SPACE: Final = "http://www.w3.org/XML/1998/namespace"
 NUMBERS: list[int] = [0]
 PREFIXES: dict[str, str] = {
     "http://www.w3.org/XML/1998/namespace": "xml",
@@ -182,27 +182,31 @@ class Element:
             return default
         return found.text if found.text is not None else ""
 
-    def ttw__spots_in(self, tag: str | None = None) -> list[list[int]]:
-        out: list[list[int]] = []
-        spot: list[int] = []
-        gather(self, None if tag == "*" else tag, spot, out)
+    def ttw__spots_in(self, tag: str | None = None) -> Spots:
+        out = Spots(False)
+        wanted = None if tag == "*" else tag
+        if wanted is None or self.tag == wanted:
+            out.found.append(0)
+        gather_below(self, wanted, 0, out)
         return out
 
-    def ttw__spots_of(self, path: str, namespaces: dict[str, str] | None = None) -> list[list[int]]:
+    def ttw__spots_of(self, path: str, namespaces: dict[str, str] | None = None) -> Spots:
+        out = Spots(True)
         if is_plain_path(path) and not has_names(namespaces):
-            return [
-                [i, self.ttw__held[i].ttw__number] for i in range(len(self.ttw__held)) if self.ttw__held[i].tag == path
-            ]
+            for i in range(len(self.ttw__held)):
+                if self.ttw__held[i].tag == path:
+                    out.found.append(out.node(0, i, self.ttw__held[i].ttw__number))
+            return out
         names: dict[str, str] = {}
         if namespaces is not None:
             for prefix in namespaces:
                 names[prefix] = namespaces[prefix]
         if path == "":
-            return []
-        spots: list[list[int]] = [[]]
+            return out
+        out.found.append(0)
         for step in path_steps(path, names):
-            spots = taken_step(self, step, spots)
-        return spots
+            take_step(self, step, out)
+        return out
 
     def ttw__spots_here(self) -> list[list[int]]:
         return [[i, self.ttw__held[i].ttw__number] for i in range(len(self.ttw__held))]
@@ -225,7 +229,7 @@ class Element:
             return self
         return self.ttw__held[self.ttw__place_of(spot, at)].ttw__at_spot(spot, at + 2)
 
-    def ttw__first_of(self, spots: list[list[int]]) -> borrow[Element | None]:
+    def ttw__first_of(self, spots: Spots) -> borrow[Element | None]:
         if len(spots) == 0:
             return None
         return self.ttw__at_spot(spots[0])
@@ -246,57 +250,33 @@ def gather_text(element: Element, out: inout[list[str]]) -> None:
             out.append(child.tail)
 
 
-def gather(element: Element, tag: str | None, spot: inout[list[int]], out: inout[list[list[int]]]) -> None:
-    if tag is None or element.tag == tag:
-        out.append(spot.copy())
-    gather_below(element, tag, spot, out)
-
-
-def gather_below(element: Element, tag: str | None, spot: inout[list[int]], out: inout[list[list[int]]]) -> None:
+def gather_below(element: Element, tag: str | None, at: int, out: inout[Spots]) -> None:
     for i in range(len(element.ttw__held)):
-        spot.append(i)
-        spot.append(element.ttw__held[i].ttw__number)
-        gather(element.ttw__held[i], tag, spot, out)
-        spot.pop()
-        spot.pop()
+        node = out.node(at, i, element.ttw__held[i].ttw__number)
+        if tag is None or element.ttw__held[i].tag == tag:
+            out.found.append(node)
+        gather_below(element.ttw__held[i], tag, node, out)
 
 
-def key_of(spot: list[int]) -> str:
-    return " ".join([str(n) for n in spot])
-
-
-def children_at(root: Element, step: Step, spots: list[list[int]]) -> list[list[int]]:
-    out: list[list[int]] = []
-    for spot in spots:
-        element = root.ttw__at_spot(spot)
+def take_children(root: Element, step: Step, spots: inout[Spots]) -> None:
+    for at in spots.taken():
+        element = root.ttw__at_spot(spots.path(at))
         for i in range(len(element.ttw__held)):
             if step.kind == "*" or fits(element.ttw__held[i].tag, step.tag):
-                out.append([*spot, i, element.ttw__held[i].ttw__number])
-    return out
+                spots.found.append(spots.node(at, i, element.ttw__held[i].ttw__number))
 
 
-def descendants_at(root: Element, step: Step, spots: list[list[int]]) -> list[list[int]]:
-    found: list[list[int]] = []
-    for spot in spots:
-        start = spot.copy()
-        gather_below(root.ttw__at_spot(spot), None, start, found)
-    if step.tag == "*":
-        return found
-    return [spot.copy() for spot in found if fits(root.ttw__at_spot(spot).tag, step.tag)]
+def take_descendants(root: Element, step: Step, spots: inout[Spots]) -> None:
+    for at in spots.taken():
+        gather_below(root.ttw__at_spot(spots.path(at)), None, at, spots)
+    if step.tag != "*":
+        keep_where(root, spots, lambda element: fits(element.tag, step.tag))
 
 
-def parents_at(spots: list[list[int]]) -> list[list[int]]:
-    seen: set[str] = set()
-    out: list[list[int]] = []
-    for spot in spots:
-        if len(spot) == 0:
-            continue
-        parent = spot[:-2]
-        key = key_of(parent)
-        if key not in seen:
-            seen.add(key)
-            out.append(parent)
-    return out
+def keep_where(root: Element, spots: inout[Spots], wanted: Callable[[Element], bool]) -> None:
+    for at in spots.taken():
+        if wanted(root.ttw__at_spot(spots.path(at))):
+            spots.found.append(at)
 
 
 def number_at(parent: Element, tag: str, index: int) -> int:
@@ -305,20 +285,17 @@ def number_at(parent: Element, tag: str, index: int) -> int:
     return numbers[at] if 0 <= at and at < len(numbers) else 0
 
 
-def indexed_at(root: Element, step: Step, spots: list[list[int]]) -> list[list[int]]:
-    known: dict[str, int] = {}
-    out: list[list[int]] = []
-    for spot in spots:
-        if len(spot) == 0:
+def take_index(root: Element, step: Step, spots: inout[Spots]) -> None:
+    known: dict[tuple[int, str], int] = {}
+    for at in spots.taken():
+        if at == 0:
             continue
-        tag = root.ttw__at_spot(spot).tag
-        parent = spot[:-2]
-        key = key_of(parent) + "|" + tag
-        if key not in known:
-            known[key] = number_at(root.ttw__at_spot(parent), tag, step.index)
-        if known[key] == spot[-1]:
-            out.append(spot.copy())
-    return out
+        tag = root.ttw__at_spot(spots.path(at)).tag
+        parent = spots.parent(at)
+        if (parent, tag) not in known:
+            known[(parent, tag)] = number_at(root.ttw__at_spot(spots.path(parent)), tag, step.index)
+        if known[(parent, tag)] == spots.number(at):
+            spots.found.append(at)
 
 
 def whole_text(element: Element) -> str:
@@ -341,16 +318,17 @@ def meets(element: Element, step: Step) -> bool:
     )
 
 
-def taken_step(root: Element, step: Step, spots: list[list[int]]) -> list[list[int]]:
+def take_step(root: Element, step: Step, spots: inout[Spots]) -> None:
     if step.kind == "/" or step.kind == "*":
-        return children_at(root, step, spots)
-    if step.kind == "//":
-        return descendants_at(root, step, spots)
-    if step.kind == "..":
-        return parents_at(spots)
-    if step.kind == "index":
-        return indexed_at(root, step, spots)
-    return [spot.copy() for spot in spots if step.kind == "." or meets(root.ttw__at_spot(spot), step)]
+        take_children(root, step, spots)
+    elif step.kind == "//":
+        take_descendants(root, step, spots)
+    elif step.kind == "..":
+        spots.take_parents()
+    elif step.kind == "index":
+        take_index(root, step, spots)
+    elif step.kind != ".":
+        keep_where(root, spots, lambda element: meets(element, step))
 
 
 def SubElement(parent: inout[Element], tag: str, attrib: dict[str, str] | None = None, **extra: str) -> borrow[Element]:
@@ -379,6 +357,10 @@ def PI(target: str, text: str | None = None) -> Element:
     return ProcessingInstruction(target, text)
 
 
+def spaced(text: str) -> str:
+    return text.replace("\n", " ").replace("\t", " ").replace("\r", " ")
+
+
 class Builder:
     def __init__(self, text: str, prolog: own[Prolog]) -> None:
         self.source: str = text
@@ -386,7 +368,9 @@ class Builder:
         self.open: list[Element] = []
         self.names: list[str] = []
         self.data: list[str] = []
-        self.bound: list[tuple[str, str]] = [("xml", XML_SPACE)]
+        self.bound: list[str] = ["xml"]
+        self.uris: dict[str, list[str]] = {"xml": [XML_SPACE]}
+        self.expanded_size: int = 0
         self.marks: list[int] = []
         self.roots: list[Element] = []
 
@@ -402,10 +386,21 @@ class Builder:
             top.ttw__held[-1].tail = text
 
     def uri_of(self, prefix: str) -> str | None:
-        for i in range(len(self.bound) - 1, -1, -1):
-            if self.bound[i][0] == prefix:
-                return self.bound[i][1]
-        return None
+        if prefix not in self.uris or len(self.uris[prefix]) == 0:
+            return None
+        return self.uris[prefix][-1]
+
+    def bind(self: inout[Self], prefix: str, uri: str, start: int) -> None:
+        problem = binding_problem(prefix, uri)
+        if problem != 0:
+            fail(self.source, start, problem)
+        self.bound.append(prefix)
+        self.uris.setdefault(prefix, []).append(uri)
+
+    def unbind(self: inout[Self]) -> None:
+        kept = self.marks.pop()
+        while len(self.bound) > kept:
+            self.uris[self.bound.pop()].pop()
 
     def expanded(self, name: str, start: int, is_key: bool) -> str:
         prefix, colon, local = name.partition(":")
@@ -417,42 +412,49 @@ class Builder:
             fail(self.source, start, UNBOUND)
         return "{" + uri + "}" + local
 
-    def entity(self, amp: int, end: int, in_value: bool) -> str:
+    def held_entity(self: inout[Self], name: str, amp: int, start: int, in_value: bool) -> str:
+        held = self.prolog.entities[name]
+        if "<" in held or "&" in held:
+            raise NotImplementedError(f"typethon's ElementTree does not expand the entity `{name}`, which holds markup")
+        if not in_value and "]]>" in held:
+            fail(self.source, amp, INVALID)
+        self.expanded_size += len(held)
+        size = self.expanded_size + amp
+        if size >= AMPLIFIED_FROM and size > AMPLIFIED_MOST * amp:
+            fail(self.source, start, AMPLIFIED)
+        return spaced(held) if in_value else held
+
+    def entity(self: inout[Self], amp: int, end: int, start: int, in_value: bool) -> str:
         if self.source[amp + 1] == "#":
             return numbered(self.source, amp, end)
         name = self.source[amp + 1 : end - 1]
         if name in PREDEFINED:
             return PREDEFINED[name]
         if name in self.prolog.entities:
-            held = self.prolog.entities[name]
-            if "<" in held or "&" in held:
-                raise NotImplementedError(
-                    f"typethon's ElementTree does not expand the entity `{name}`, which holds markup"
-                )
-            return held
+            return self.held_entity(name, amp, start, in_value)
         outside = self.prolog.outside.get(name, 0)
         if outside != 0 and (in_value or outside == BINARY):
             fail(self.source, amp, outside)
-        if outside == 0 and not self.prolog.external:
-            fail(self.source, amp, UNDEFINED)
+        if outside == 0 and (self.prolog.standalone or not self.prolog.external):
+            fail(self.source, start, UNDEFINED)
         if not in_value:
             fail_saying(self.source, amp, UNDEFINED, f"undefined entity &{name};")
         return ""
 
-    def value_of(self, attribute: Attribute) -> str:
-        spaced = attribute.value.replace("\n", " ").replace("\t", " ")
-        amp = spaced.find("&")
-        if amp < 0:
-            return spaced
+    def value_of(self: inout[Self], attribute: Attribute, start: int) -> str:
+        if "&" not in attribute.value:
+            return spaced(attribute.value)
         parts: list[str] = []
-        at = 0
-        while amp >= 0:
-            parts.append(spaced[at:amp])
-            end = spaced.find(";", amp) + 1
-            parts.append(self.entity(attribute.value_at + amp, attribute.value_at + end, True))
-            at = end
-            amp = spaced.find("&", at)
-        parts.append(spaced[at:])
+        at = attribute.value_at
+        end = at + len(attribute.value)
+        while at < end:
+            amp = self.source.find("&", at, end)
+            stop = end if amp < 0 else amp
+            parts.append(spaced(self.source[at:stop]))
+            at = stop
+            if amp >= 0:
+                at = self.source.find(";", amp) + 1
+                parts.append(self.entity(amp, at, start, True))
         return "".join(parts)
 
     def read_values(self: inout[Self], tag: Tag, start: int) -> list[tuple[str, str]]:
@@ -462,13 +464,9 @@ class Builder:
             if attribute.name in seen:
                 fail(self.source, attribute.at, DUPLICATE)
             seen.add(attribute.name)
-            value = self.value_of(attribute)
-            if attribute.name == "xmlns":
-                self.bound.append(("", value))
-            elif attribute.name.startswith("xmlns:"):
-                if value == "":
-                    fail(self.source, start, UNDECLARED)
-                self.bound.append((attribute.name[6:], value))
+            value = self.value_of(attribute, start)
+            if attribute.name == "xmlns" or attribute.name.startswith("xmlns:"):
+                self.bind(attribute.name[6:], value, start)
             else:
                 kept.append((attribute.name, value))
         return kept
@@ -494,9 +492,7 @@ class Builder:
     def close(self: inout[Self]) -> None:
         self.flush()
         self.names.pop()
-        kept = self.marks.pop()
-        while len(self.bound) > kept:
-            self.bound.pop()
+        self.unbind()
         done = self.open.pop()
         if len(self.open) == 0:
             self.roots.append(done)
@@ -531,7 +527,7 @@ class Builder:
             return self.markup(at)
         if self.source[at] == "&":
             end = reference_end(self.source, at, at)
-            self.data.append(self.entity(at, end, False))
+            self.data.append(self.entity(at, end, at, False))
             return end
         end = run_end(self.source, at)
         self.data.append(self.source[at:end])
@@ -600,16 +596,16 @@ class ElementTree:
     def ttw__findtext_or(self, path: str, default: str, namespaces: dict[str, str] | None = None) -> str:
         return self.ttw__held_root.ttw__findtext_or(rooted(path), default, namespaces)
 
-    def ttw__spots_in(self, tag: str | None = None) -> list[list[int]]:
+    def ttw__spots_in(self, tag: str | None = None) -> Spots:
         return self.ttw__held_root.ttw__spots_in(tag)
 
-    def ttw__spots_of(self, path: str, namespaces: dict[str, str] | None = None) -> list[list[int]]:
+    def ttw__spots_of(self, path: str, namespaces: dict[str, str] | None = None) -> Spots:
         return self.ttw__held_root.ttw__spots_of(rooted(path), namespaces)
 
     def ttw__at_spot(self, spot: list[int]) -> borrow[Element]:
         return self.ttw__held_root.ttw__at_spot(spot)
 
-    def ttw__first_of(self, spots: list[list[int]]) -> borrow[Element | None]:
+    def ttw__first_of(self, spots: Spots) -> borrow[Element | None]:
         return self.ttw__held_root.ttw__first_of(spots)
 
     def ttw__written_text(

@@ -865,7 +865,9 @@ Pydantic models rewritten as classes (pydantic).
 | `libraries/xml/forms.py` | before decorators are applied: each `iter`, `iterfind`, `findall` and `list(element)` as a list of positions and `at_spot`, which lends the element at one of them, so a loop may change the tree; `remove` by the number of the element; `parse` and `write` of an open file as its `read` and `write` | `rustc_ast_lowering` |
 | `libraries/xml/holders.py` | which names, fields and results of a program hold an element, a list of them or an open file, read from annotations and assignments | `rustc_mir_dataflow` |
 | `libraries/xml/definitions.py` | `Element`, `ElementTree`, the search along a path, the builder of a tree and the writers of XML, HTML and text | CPython `Lib/xml/etree/ElementTree.py`, `ElementPath.py` |
-| `libraries/xml/parts/definitions.py` | the grammar: tags, references, comments, the XML declaration and the document type, with the errors and positions of expat, and the steps of a path | expat `xmlparse.c`, `xmltok_impl.c`, CPython `Lib/xml/etree/ElementPath.py` |
+| `libraries/xml/parts/definitions.py` | the grammar: tags, references, comments, the XML declaration and the document type, with the errors and positions of expat | expat `xmlparse.c`, `xmltok_impl.c` |
+| `libraries/xml/names/definitions.py` | the characters that may start a name and stand in one | expat `nametab.h` |
+| `libraries/xml/paths/definitions.py` | the steps of a path, and `Spots`, the elements found: each as its parent and its place there, so a deep tree takes memory by its size | CPython `Lib/xml/etree/ElementPath.py` |
 
 ### `libraries/zipfile/`
 

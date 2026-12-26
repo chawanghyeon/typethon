@@ -827,7 +827,6 @@ layers = [
     "ast",
     "asyncio",
     "atexit",
-    "bisect",
     "bytearray",
     "codecs",
     "collections",
@@ -852,6 +851,7 @@ layers = [
     "locale",
     "pprint",
     "xml",
+    "bisect",
     "pydantic_settings",
     "pydantic",
     "fractions",
@@ -1322,6 +1322,8 @@ layers = [
     "holders",
     "definitions",
     "parts",
+    "names",
+    "paths",
 ]
 
 [[tool.importlinter.contracts]]
