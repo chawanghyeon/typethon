@@ -15,7 +15,7 @@ def through_pipe(data: bytes) -> bytes:
     os.close(target)
     os.write(copy, data)
     os.close(copy)
-    found = os.read(source, 100)
+    found = os.read(source, 2**62)
     os.close(source)
     return found
 

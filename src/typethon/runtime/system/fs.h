@@ -418,10 +418,11 @@ static tt_bytes tt_fs_read(int fd, int64_t n, int line) {
         tt_raise_os(EINVAL, NULL, line);
         return tt_no_str();
     }
+    n = (int64_t)tt_io_most(n);
     tt_bytes held = tt_str_try(n, n, line);
     if (tt_unwinding) return held;
     ssize_t got;
-    do got = read(fd, held.ptr, tt_io_most(n));
+    do got = read(fd, held.ptr, (size_t)n);
     while (got < 0 && errno == EINTR);
     int err = errno;
     tt_bytes out = got < 0 ? tt_no_str() : tt_bytes_new(held.ptr, got);
