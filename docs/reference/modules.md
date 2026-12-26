@@ -74,8 +74,9 @@ copy. A change of that copy would not reach the module, so it raises `RuntimeErr
 module lends it while the callable runs, and for a list, dict, set or `bytearray` when the callable returns, as in `list.sort() changed what the
 module gave it, which is a copy; return the changed value instead`. In the same way a list, dict or set that the caller passed to be read
 must not change while the module reads its copy: a function that calls a callable raises `Python code changed each() argument 'xs' during the call,
-which reads a copy of it; change it before or after the call`, and a generator raises it when it ends. What comes back is
-checked: `result of double() must be int, not str`. An exception the callable raises unwinds the module and
+which reads a copy of it; change it before or after the call`, and a generator raises it when it ends. What comes back must have
+exactly the type written in the `Callable`, as its class is of code the module did not write: a `bool` for an `int`, an `int` for a `float` and
+an object of a subclass raise `result of double() must be int, not bool; write int(...) around it, or change the type in the Callable`. An exception the callable raises unwinds the module and
 reaches the caller as the same object with its traceback. `except ValueError` in the module catches it when its class is a
 `ValueError`, and an exception class of the module catches its own; `KeyboardInterrupt` and other classes that are not an
 `Exception` pass through. While the callable runs, the module values and objects the call uses keep their borrows, so

@@ -79,6 +79,7 @@ shown(e.moved, lambda n: setattr(e, "step", 50))
 print(e.step)
 """
 
+REFUSED = "TypeError result of abs() must be None, not int; change what it returns, or the type in the Callable None"
 WHY = "during the call, which changes it too; change it before or after the call"
 
 
@@ -95,13 +96,13 @@ def test_an_object_that_python_changes_during_a_call_is_not_overwritten(tmp_path
         "[7, 1] {'a': 2, 'b': 2} set() bytearray(b'ab\\x01')",
         f"failed RuntimeError Python code changed failed() argument 'xs' {WHY} ValueError('own')",
         "[7, 1, 1] {'a': 2, 'b': 2}",
-        "pushed TypeError result of abs() must be None, not int None",
+        f"pushed {REFUSED}",
         "pushed None",
-        "counted TypeError result of abs() must be None, not int None",
+        f"counted {REFUSED}",
         "counted None",
-        "marked TypeError result of abs() must be None, not int None",
+        f"marked {REFUSED}",
         "marked None",
-        "grown TypeError result of abs() must be None, not int None",
+        f"grown {REFUSED}",
         "grown None",
         "[7, 1, 1, 9] {'a': 2, 'b': 2, 'mine': 1} {'mine'} bytearray(b'ab\\x01\\x03\\x03')",
         "moved None",

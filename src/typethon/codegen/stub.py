@@ -6,6 +6,7 @@ from typethon.codegen.exports import (
     field_types,
     initializer,
     methods,
+    named_outside,
     special_methods,
     written_params,
 )
@@ -13,7 +14,6 @@ from typethon.codegen.extension import (
     class_body,
     dataclass_import,
     dataclass_source,
-    named_outside,
     outside_imports,
     record_sources,
 )
@@ -143,4 +143,4 @@ def stub_source(prog: Program) -> str:
     blocks += [class_stub(prog, t) for t in classes]
     if funcs:
         blocks.append("\n".join(signature(f, "") for f in funcs))
-    return named_outside("\n\n\n".join(blocks) + "\n", crossing.twins)
+    return named_outside("\n\n\n".join(blocks) + "\n", crossing.types)

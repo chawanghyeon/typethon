@@ -1,4 +1,5 @@
 import ast
+import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from functools import partial
@@ -22,6 +23,7 @@ from typethon.middle.types import (
     CoroT,
     DictT,
     DynT,
+    EitherT,
     EnumT,
     FnT,
     IterT,
@@ -59,6 +61,19 @@ def twin_of(t: Type) -> PythonTwin | None:
     if isinstance(t, NewT):
         return t.twin
     return t.rules.twin if isinstance(t, ClassT | OpaqueT) else None
+
+
+def named_outside(text: str, types: Iterable[Type]) -> str:
+    for t in types:
+        twin = twin_of(t)
+        if twin is not None:
+            text = re.sub(rf"\b{(isinstance(t, EitherT) and t.covers) or show(t)}\b", twin.name, text)
+        text = named_outside(text, components(held_function(t)))
+    return text
+
+
+def outside_name(t: Type) -> str:
+    return named_outside(show(t), [t])
 
 
 def function_given(t: Type) -> Type | None:

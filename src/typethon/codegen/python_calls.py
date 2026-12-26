@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from typethon.codegen.c_names import c_function, ctype, mangle
-from typethon.codegen.exports import changing, holds_changing, mirrored, twin_of
+from typethon.codegen.exports import changing, holds_changing, mirrored, outside_name, twin_of
 from typethon.codegen.intrinsics import c_string, constant, number_constant
 from typethon.codegen.module_uses import ModuleUses
 from typethon.codegen.python_iterators import Kept, Walker
@@ -29,7 +29,6 @@ from typethon.middle.types import (
     UnionT,
     embedded,
     runtime_class,
-    show,
 )
 from typethon.mir.body import Body
 from typethon.syntax.astutil import tree_text
@@ -106,7 +105,7 @@ def conversion(label: str, p: Param, k: int, held: bool, fail: str) -> list[str]
         ]
     convert = f"if (!{from_python(p.type, f'&at{k}', f'given[{k}]', '&' + local)}) {{ {fail} }}"
     if refilled(p, held) and isinstance(p.type, DictT):
-        convert = f'if (!tt_py_unordered(&at{k}, "{show(p.type)}", given[{k}])) {{ {fail} }} {convert}'
+        convert = f'if (!tt_py_unordered(&at{k}, "{outside_name(p.type)}", given[{k}])) {{ {fail} }} {convert}'
     if refilled(p, held):
         at += f" PyObject *was{k} = {snapshot(p, k)}; if (!was{k}) {{ {fail} }}"
         convert = convert.replace(fail, f"Py_DECREF(was{k}); {fail}")

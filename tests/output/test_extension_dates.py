@@ -182,7 +182,8 @@ def test_a_zone_typethon_cannot_hold_or_a_value_of_another_class_is_a_type_error
         "TypeError later() argument 'at' must be datetime, not datetime.date",
         "TypeError total() argument 'prices' item 1 must be Decimal, not int",
         "TypeError same_id() argument 'u' must be UUID, not str",
-        "TypeError result of <lambda>() must be Decimal, not float",
+        "TypeError result of <lambda>() must be Decimal, not float; write Decimal(...) around it, or change the type "
+        "in the Callable",
     ]
 
 

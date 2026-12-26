@@ -149,6 +149,7 @@ class PythonTwin:
     literal: str = ""
     changes: bool = False
     text_class: str = ""
+    base: bool = False
 
 
 COPY_RAISES = "raises TypeError in CPython"
@@ -325,6 +326,7 @@ JSON_TWIN = PythonTwin(
     fits="tt_py_is_json({o})",
     shown="a JSON value",
     literal="{{.f_$tree = tt_py_json_constant({text})}}",
+    base=True,
 )
 JSONV = ClassT(JSON_VALUE, ClassRules(twin=JSON_TWIN))
 JSON_CONTAINERS: dict[str, Type] = {"dict": DictT(STR, JSONV), "list": ListT(JSONV)}

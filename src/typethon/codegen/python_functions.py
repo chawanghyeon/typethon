@@ -1,5 +1,5 @@
 from typethon.codegen.c_definitions import prototype
-from typethon.codegen.c_names import ctype, mangle
+from typethon.codegen.c_names import crossing_name, ctype
 from typethon.codegen.callables import argument_type, block_type, returned
 from typethon.codegen.exports import changing, holds_changing
 from typethon.codegen.python_values import from_python, local_type, to_python
@@ -26,17 +26,17 @@ def called_function(t: FnT | BoxFnT) -> str:
     checked = "if (!tt_py_left_alone(origin, held)) Py_CLEAR(o); " if watched else ""
     failed = "return;" if sig.ret == NONE else f"return {zero(sig.ret)};"
     return (
-        f"static {returned(sig.ret)} tt_py_call_{mangle(t)}({ctype(sig)} *self{params}) {{ "
+        f"static {returned(sig.ret)} tt_py_call_{crossing_name(t)}({ctype(sig)} *self{params}) {{ "
         f"PyObject *origin = (({owner} *)self)->origin, *given[{max(len(items), 1)}] = {{NULL}}; "
         f"bool ok = {ready}; {watched}PyObject *o = tt_py_called(origin, given, {len(items)}, ok); {checked}"
-        f"const tt_py_at at = {{.key = origin}}; {read_result(sig.ret)} "
+        f"const tt_py_at at = {{.key = origin, .exact = true}}; {read_result(sig.ret)} "
         f"Py_XDECREF(o); tt_py_pass(); {failed} }}"
     )
 
 
 def freed_function(t: BoxFnT) -> str:
     return (
-        f"static void tt_py_free_{mangle(t)}(void *p) {{ {block_type(t)} *b = p; PyObject *o = b->origin; "
+        f"static void tt_py_free_{crossing_name(t)}(void *p) {{ {block_type(t)} *b = p; PyObject *o = b->origin; "
         "tt_free(b); tt_py_let_go(o); }"
     )
 

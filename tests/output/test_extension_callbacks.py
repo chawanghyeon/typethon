@@ -201,18 +201,19 @@ def test_a_callback_that_returns_another_type_raises_a_type_error_naming_it(tmp_
         "mod.Button(None)",
         "mod.caught(double)",
     ]
+    edit = "around it, or change the type in the Callable"
     assert module_output(CALLBACKS, WRONG + reported(calls), tmp_path).splitlines() == [
-        "TypeError result of double() must be int, not str",
-        "TypeError result of Caller() must be int, not NoneType",
+        f"TypeError result of double() must be int, not str; write int(...) {edit}",
+        "TypeError result of Caller() must be int, not NoneType; change what it returns, or the type in the Callable",
         "OverflowError int too big to convert",
-        "TypeError result of double() must be None, not str",
-        "TypeError result of <lambda>() must be str | None, not int",
+        "TypeError result of double() must be None, not str; change what it returns, or the type in the Callable",
+        f"TypeError result of <lambda>() must be str | None, not int; write str(...) {edit}",
         "TypeError <lambda>() takes 0 positional arguments but 1 was given",
         "TypeError mapped() argument 'f' must be Callable[[int], int], not int",
         "TypeError maybe() argument 'f' must be Callable[[str], str] | None, not int",
         "TypeError through() argument 'fs' item 1 must be Callable[[int], int], not int",
         "TypeError Button.__init__() argument 'on' must be Callable[[str, int], str], not NoneType",
-        "TypeError result of double() must be int, not str",
+        f"TypeError result of double() must be int, not str; write int(...) {edit}",
     ]
 
 

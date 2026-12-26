@@ -40,7 +40,8 @@ def conversions(own: str) -> Callable[[str, tuple[Type, ...]], Step | None]:
 
 def declared(name: str, fields: str, rules: OpaqueRules) -> ValueT:
     parts = dict.fromkeys(fields.split(), INT)
-    twin = PythonTwin(MODULES.get(name, "datetime"), name, header="time/datetime_python.h", fits=FITS.get(name, ""))
+    header, fits = "time/datetime_python.h", FITS.get(name, "")
+    twin = PythonTwin(MODULES.get(name, "datetime"), name, header=header, fits=fits, base=name == "tzinfo")
     crossing = None if rules.outside else twin
     own = replace(rules, c=f"N_{name}", fields=parts, binary=binary, formatter="strftime", twin=crossing)
     return ValueT(name, own)

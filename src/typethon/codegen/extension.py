@@ -1,5 +1,4 @@
 import ast
-import re
 from collections.abc import Callable, Iterable
 
 from typethon.codegen.c_names import c_function, crossing_name, ctype, mangle
@@ -13,6 +12,7 @@ from typethon.codegen.exports import (
     field_types,
     initializer,
     methods,
+    named_outside,
     shown_fields,
 )
 from typethon.codegen.headers import EXTENSION, CProgram, header
@@ -41,7 +41,6 @@ from typethon.middle.types import (
     NONE,
     BoxFnT,
     ClassT,
-    EitherT,
     FnT,
     IterT,
     NewT,
@@ -161,12 +160,6 @@ def outside_imports(
     ]
 
 
-def named_outside(source: str, twins: list[tuple[Type, PythonTwin]]) -> str:
-    for t, twin in twins:
-        source = re.sub(rf"\b{(isinstance(t, EitherT) and t.covers) or show(t)}\b", twin.name, source)
-    return source
-
-
 def described(prog: Program, crossing: Crossing) -> str:
     classes = crossing.classes
     head = ["from __future__ import annotations"] if prog.postponed else []
@@ -182,7 +175,7 @@ def described(prog: Program, crossing: Crossing) -> str:
         *outside_imports(crossing.types, crossing.twins),
         *dataclass_import(prog, classes),
         *refined_header(fields),
-        *(named_outside(dataclass_source(prog, t, tree_text, []), crossing.twins) for t in classes),
+        *(named_outside(dataclass_source(prog, t, tree_text, []), crossing.types) for t in classes),
     ]
     types = ", ".join(f"tt_py_type_{mangle(t)}" for t in classes)
     return f" || !tt_py_describe(m, {c_string(chr(10).join(lines))[0]}, (PyTypeObject *[]){{{types}}}, {len(classes)})"

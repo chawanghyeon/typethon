@@ -70,6 +70,9 @@ static int tt_py_json_dict(const tt_py_at *at, PyObject *o, tt_JsonTree *out) {
 static int tt_py_json_tree(const tt_py_at *at, PyObject *o, tt_JsonTree *out) {
     *out = (tt_JsonTree){0};
     if (o == Py_None) return 1;
+    bool plain = PyLong_CheckExact(o) || PyFloat_CheckExact(o) || PyBool_Check(o) || PyUnicode_CheckExact(o);
+    plain = plain || PyList_CheckExact(o) || PyDict_CheckExact(o) || PyTuple_CheckExact(o);
+    if (!plain && tt_py_strict(at)) return tt_py_wrong(at, "a JSON value", o);
     if (PyBool_Check(o)) *out = tt_any_bool(o == Py_True);
     else if (PyFloat_Check(o)) *out = tt_any_float(PyFloat_AS_DOUBLE(o));
     if (PyBool_Check(o) || PyFloat_Check(o)) return 1;

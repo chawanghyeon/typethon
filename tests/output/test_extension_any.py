@@ -68,7 +68,7 @@ WRONG = [
 REFUSED = """TypeError same() argument 'value' item 1 must be a JSON value, not set
 TypeError same() argument 'value' item 1 value of key 'a' must be a JSON value, not set
 TypeError same() argument 'value' key 1.5 must be str, not float
-TypeError result of <lambda>() must be a JSON value, not object
+TypeError result of <lambda>() must be a JSON value, not object; change what it returns, or the type in the Callable
 UnicodeEncodeError 'utf-8' codec can't encode character '\\ud800' in position 0: surrogates not allowed
 """
 

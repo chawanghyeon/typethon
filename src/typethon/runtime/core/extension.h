@@ -165,7 +165,7 @@ typedef struct tt_py_at {
     const char *fn, *name, *step;
     Py_ssize_t item;
     PyObject *key;
-    bool or_none;
+    bool or_none, exact;
 } tt_py_at;
 
 static PyObject *tt_py_name_of(PyObject *called) {
@@ -194,10 +194,31 @@ static PyObject *tt_py_where(const tt_py_at *at) {
     return r;
 }
 
+static const tt_py_at *tt_py_root(const tt_py_at *at) {
+    while (at->up) at = at->up;
+    return at;
+}
+
+static bool tt_py_strict(const tt_py_at *at) { return tt_py_root(at)->exact; }
+
+static PyObject *tt_py_edit(const tt_py_at *at, const char *expected, PyObject *got) {
+    static const char *const makers[] = {"int",   "float", "str",     "bytes", "list",    "dict",     "set",
+                                         "tuple", "bool",  "Decimal", "Path",  "PurePath", "Fraction", "frozenset"};
+    if (!tt_py_strict(at)) return PyUnicode_FromString("");
+    bool made = strstr(expected, " | ") == NULL && PyUnicode_CompareWithASCIIString(got, "NoneType") != 0;
+    size_t n = strcspn(expected, "[");
+    for (size_t i = 0; made && i < sizeof makers / sizeof *makers; i++)
+        if (strlen(makers[i]) == n && memcmp(makers[i], expected, n) == 0)
+            return PyUnicode_FromFormat("; write %s(...) around it, or change the type in the Callable", makers[i]);
+    return PyUnicode_FromString("; change what it returns, or the type in the Callable");
+}
+
 static int tt_py_fail(const tt_py_at *at, const char *expected, PyObject *got) {
-    PyObject *where = tt_py_where(at);
-    if (where && got)
-        PyErr_Format(PyExc_TypeError, "%U must be %s%s, not %U", where, expected, at->or_none ? " | None" : "", got);
+    PyObject *where = tt_py_where(at), *edit = where && got ? tt_py_edit(at, expected, got) : NULL;
+    if (edit)
+        PyErr_Format(PyExc_TypeError, "%U must be %s%s, not %U%U", where, expected, at->or_none ? " | None" : "", got,
+                     edit);
+    Py_XDECREF(edit);
     Py_XDECREF(where);
     Py_XDECREF(got);
     return 0;
@@ -221,8 +242,10 @@ static int tt_py_tuple_of(const tt_py_at *at, const char *expected, PyObject *o,
     return tt_py_fail(at, expected, PyUnicode_FromFormat("tuple of length %zd", PyTuple_GET_SIZE(o)));
 }
 
+#define TT_PY_KIND(KIND, at, o) (KIND##_CheckExact(o) || (KIND##_Check(o) && !tt_py_strict(at)))
+
 static int tt_py_int(const tt_py_at *at, PyObject *o, int64_t *out) {
-    if (!PyLong_Check(o)) return tt_py_wrong(at, "int", o);
+    if (!TT_PY_KIND(PyLong, at, o)) return tt_py_wrong(at, "int", o);
     long long v = PyLong_AsLongLong(o);
     if (v == -1 && PyErr_Occurred()) return 0;
     *out = v;
@@ -230,7 +253,7 @@ static int tt_py_int(const tt_py_at *at, PyObject *o, int64_t *out) {
 }
 
 static int tt_py_float(const tt_py_at *at, PyObject *o, double *out) {
-    if (!PyFloat_Check(o) && !PyLong_Check(o)) return tt_py_wrong(at, "float", o);
+    if (!TT_PY_KIND(PyFloat, at, o) && (!PyLong_Check(o) || tt_py_strict(at))) return tt_py_wrong(at, "float", o);
     double v = PyFloat_Check(o) ? PyFloat_AS_DOUBLE(o) : PyLong_AsDouble(o);
     if (v == -1.0 && PyErr_Occurred()) return 0;
     *out = v;
@@ -244,7 +267,7 @@ static int tt_py_bool(const tt_py_at *at, PyObject *o, bool *out) {
 }
 
 static int tt_py_str(const tt_py_at *at, PyObject *o, tt_str *out) {
-    if (!PyUnicode_Check(o)) return tt_py_wrong(at, "str", o);
+    if (!TT_PY_KIND(PyUnicode, at, o)) return tt_py_wrong(at, "str", o);
     Py_ssize_t n;
     const char *p = PyUnicode_AsUTF8AndSize(o, &n);
     if (!p) return 0;
@@ -270,7 +293,7 @@ static int tt_py_literal_int(const tt_py_at *at, PyObject *o, int64_t *out, cons
 
 static int tt_py_literal_str(const tt_py_at *at, PyObject *o, tt_str *out, const char *expected,
                              const char *const *values, const int64_t *sizes, int n) {
-    if (!PyUnicode_Check(o)) return tt_py_wrong(at, expected, o);
+    if (!TT_PY_KIND(PyUnicode, at, o)) return tt_py_wrong(at, expected, o);
     Py_ssize_t size;
     const char *p = PyUnicode_AsUTF8AndSize(o, &size);
     if (!p) return 0;
@@ -311,6 +334,10 @@ static int tt_py_path_of(const tt_py_at *at, PyObject *o, tt_str *out) {
     return ok;
 }
 
+static bool tt_py_is_text_class(PyObject *o, PyObject *cls, const char *made) {
+    return PyObject_TypeCheck(o, (PyTypeObject *)cls) && strcmp(Py_TYPE(o)->tp_name, made) == 0;
+}
+
 static PyObject *tt_py_made_of_text(PyObject *type, const tt_str *v) {
     PyObject *s = PyUnicode_DecodeUTF8(v->ptr, v->len, NULL);
     PyObject *made = s ? PyObject_CallOneArg(type, s) : NULL;
@@ -319,7 +346,7 @@ static PyObject *tt_py_made_of_text(PyObject *type, const tt_str *v) {
 }
 
 static int tt_py_bytes(const tt_py_at *at, PyObject *o, tt_bytes *out) {
-    if (!PyBytes_Check(o)) return tt_py_wrong(at, "bytes", o);
+    if (!TT_PY_KIND(PyBytes, at, o)) return tt_py_wrong(at, "bytes", o);
     *out = tt_bytes_new(PyBytes_AS_STRING(o), PyBytes_GET_SIZE(o));
     return 1;
 }

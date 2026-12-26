@@ -2,7 +2,7 @@ from typethon.codegen.c_definitions import prototype
 from typethon.codegen.c_names import crossing_name, ctype, mangle
 from typethon.codegen.callables import block_type
 from typethon.codegen.enums import text_arrays
-from typethon.codegen.exports import FROM_PYTHON, mirrored, twin_of
+from typethon.codegen.exports import FROM_PYTHON, mirrored, outside_name, twin_of
 from typethon.codegen.intrinsics import c_string, constant
 from typethon.codegen.values import drop, live_entry, variants
 from typethon.middle.types import (
@@ -10,6 +10,7 @@ from typethon.middle.types import (
     BYTES,
     FLOAT,
     INT,
+    JSONV,
     STR,
     BoxFnT,
     ClassT,
@@ -31,7 +32,6 @@ from typethon.middle.types import (
     is_copy,
     refinements,
     runtime_class,
-    show,
 )
 
 PY_CHECKS = {
@@ -91,8 +91,12 @@ def twin_to_python(t: Type, twin: PythonTwin) -> str:
     return f"return tt_py_twin_of_{mangle(t)}(v, tt_py_twin_{crossing_name(t)});"
 
 
+def twin_shown(t: Type, twin: PythonTwin) -> str:
+    return outside_name(t) if isinstance(t, EitherT) else twin.shown or twin.name
+
+
 def twin_from_python(t: Type, twin: PythonTwin) -> str:
-    refused = f'if (!{admits(t, "o")}) return tt_py_wrong(at, "{twin.shown or twin.name}", o);'
+    refused = f'if (!{admits(t, "o")}) return tt_py_wrong(at, "{twin_shown(t, twin)}", o);'
     made = f"tt_py_twin_into_{mangle(t)}(at, o, tt_py_twin_{crossing_name(t)}, out)"
     return f"{refused} return {'tt_py_path_of(at, o, out)' if twin.text_class else made};"
 
@@ -143,7 +147,7 @@ def sequence_api(t: ListT) -> str:
 
 
 def literal_from_python(t: LitT, at: str, o: str, out: str) -> str:
-    shown = c_string(show(t))[0]
+    shown = c_string(outside_name(t))[0]
     if t.name == "int":
         numbers = ", ".join(constant(v) for v in t.values)
         return f"tt_py_literal_int({at}, {o}, {out}, {shown}, (const int64_t[]){{{numbers}}}, {len(t.values)})"
@@ -174,7 +178,7 @@ def dropped(owned: list[tuple[Type, str]]) -> str:
 
 
 def from_tuple(t: TupleT) -> str:
-    out = [f'if (!tt_py_tuple_of(at, "{show(t)}", o, {len(t.elems)})) return 0;']
+    out = [f'if (!tt_py_tuple_of(at, "{outside_name(t)}", o, {len(t.elems)})) return 0;']
     if isinstance(t, NamedT):
         out.insert(0, f'if (!{admits(t, "o")}) return tt_py_wrong(at, "{t.name}", o);')
     for k, e in enumerate(t.elems):
@@ -193,7 +197,7 @@ def from_dict(t: DictT) -> str:
     key, value = from_python(t.key, "&kat", "w.key", "&key"), from_python(t.value, "&vat", "w.item", "&val")
     twin = unlike(t.key, "&kat", "w.key", "equal to another key")
     return (
-        f'if (!PyDict_Check(o)) return tt_py_wrong(at, "{show(t)}", o); '
+        f'if (!PyDict_Check(o)) return tt_py_wrong(at, "{outside_name(t)}", o); '
         f"{ctype(t)} r = ({ctype(t)}){{0}}; tt_py_walk w = tt_py_walk_of(o); "
         f"while (tt_py_next_pair(&w)) {{ {ctype(t.key)} key; {ctype(t.value)} val; "
         'tt_py_at kat = {.up = at, .step = "key", .key = w.key}, '
@@ -230,7 +234,7 @@ def mirrored_set(t: SetT) -> str:
 
 
 def unlike(t: Type, at: str, o: str, why: str) -> str:
-    return f'tt_py_unlike({at}, "{show(t)}", {o}, "{why}")'
+    return f'tt_py_unlike({at}, "{outside_name(t)}", {o}, "{why}")'
 
 
 def from_mirrored_set(t: SetT) -> str:
@@ -255,7 +259,7 @@ def from_mirrored_set(t: SetT) -> str:
 def from_set(t: SetT) -> str:
     m, item = mangle(t), from_python(t.elem, "&in", "x", "&v")
     check = PY_CHECKS[runtime_class(t)].format("o")
-    wrong = f'if (!{check}) return tt_py_wrong(at, "{show(t)}", o); '
+    wrong = f'if (!{check}) return tt_py_wrong(at, "{outside_name(t)}", o); '
     each = (
         f"{ctype(t)} r = ({ctype(t)}){{0}}; PyObject *it = PyObject_GetIter(o), *x; if (!it) return 0; "
         f"for (Py_ssize_t i = 0; (x = PyIter_Next(it)); i++) {{ {ctype(t.elem)} v; "
@@ -290,6 +294,20 @@ def admits(t: Type, o: str) -> str:
     return PY_CHECKS[runtime_class(t)].format(o)
 
 
+def exactly(t: Type, o: str) -> str:
+    twin, kind = twin_of(t), runtime_class(t)
+    if twin is not None and twin.text_class:
+        path = f'tt_py_is_text_class({o}, tt_py_twin_{crossing_name(t)}, "{twin.text_class}")'
+        return f"(PyUnicode_CheckExact({o}) || {path})" if isinstance(t, EitherT) else path
+    if twin is not None and not twin.base:
+        return f"Py_IS_TYPE({o}, (PyTypeObject *)tt_py_twin_{crossing_name(t)})"
+    if isinstance(t, NamedT):
+        return f"Py_IS_TYPE({o}, (PyTypeObject *)tt_py_record_{mangle(t)})"
+    if twin is not None or kind == "bool" or kind not in PY_CHECKS:
+        return "PyFloat_CheckExact(o)" if t == FLOAT else admits(t, o)
+    return PY_CHECKS[kind].format(o).replace("_Check", "_CheckExact")
+
+
 def from_either(t: OptT | UnionT) -> str:
     if isinstance(t, UnionT):
         return from_union(t)
@@ -302,13 +320,18 @@ def from_either(t: OptT | UnionT) -> str:
 
 
 def from_union(t: UnionT) -> str:
-    order = sorted(range(len(t.members)), key=lambda i: (isinstance(t.members[i], BoxFnT), t.members[i] != BOOL))
-    tries = " ".join(
-        f"if ({admits(e, 'o')}) {{ {ctype(e)} v; if (!{from_python(e, 'at', 'o', '&v')}) return 0; "
-        f"*out = ({ctype(t)}){{{i}, .m{i} = v}}; return 1; }}"
-        for i, e in ((i, t.members[i]) for i in order)
-    )
-    return f'{tries} return tt_py_wrong(at, "{show(t)}", o);'
+    def tried(i: int, holds: str) -> str:
+        e = t.members[i]
+        read = from_python(e, "at", "o", "&v")
+        return (
+            f"if ({holds}) {{ {ctype(e)} v; if (!{read}) return 0; *out = ({ctype(t)}){{{i}, .m{i} = v}}; return 1; }}"
+        )
+
+    order = sorted(range(len(t.members)), key=lambda i: (isinstance(t.members[i], BoxFnT), t.members[i] == FLOAT))
+    exact = [tried(i, exactly(t.members[i], "o")) for i in order]
+    loose = [tried(i, f"!strict && {admits(t.members[i], 'o')}") for i in order]
+    wrong = f'return tt_py_wrong(at, "{outside_name(t)}", o);'
+    return " ".join([*exact, "bool strict = tt_py_strict(at);", *loose, wrong])
 
 
 def object_from_python(t: ClassT) -> str:
@@ -320,11 +343,11 @@ def object_from_python(t: ClassT) -> str:
 
 
 def function_from_python(t: FnT | BoxFnT) -> str:
-    m, q = mangle(t), "" if isinstance(t, FnT) else block_type(t)
-    lent = f"*out = ({local_type(t)}){{{{tt_py_call_{m}}}, o}};"
-    held = f"({q}){{{{tt_py_call_{m}}}, 1, tt_py_free_{m}, Py_NewRef(o)}}"
+    q = "" if isinstance(t, FnT) else block_type(t)
+    lent = f"*out = ({local_type(t)}){{{{tt_py_call_{crossing_name(t)}}}, o}};"
+    held = f"({q}){{{{tt_py_call_{crossing_name(t)}}}, 1, tt_py_free_{crossing_name(t)}, Py_NewRef(o)}}"
     kept = f"{q} *b = tt_alloc(sizeof({q})); *b = {held}; *out = b;"
-    wrong = f"return tt_py_wrong(at, {c_string(show(t))[0]}, o);"
+    wrong = f"return tt_py_wrong(at, {c_string(outside_name(t))[0]}, o);"
     return f"if (!{admits(t, 'o')}) {wrong} {kept if q else lent} return 1;"
 
 
@@ -351,7 +374,7 @@ def holder_from_python(t: Type) -> str:
     assert isinstance(t, ListT)
     m, item = mangle(t), from_python(t.elem, "&in", "w.item", "&r.data[r.len]")
     return (
-        f'if (!{sequence_api(t)}_Check(o)) return tt_py_wrong(at, "{show(t)}", o); '
+        f'if (!{sequence_api(t)}_Check(o)) return tt_py_wrong(at, "{outside_name(t)}", o); '
         f"tt_py_walk w = tt_py_walk_of(o); {ctype(t)} r = tt_new_{m}(w.size); "
         "while (tt_py_next_item(&w)) { tt_py_at in = {.up = at, .item = r.len}; "
         f"if ({item}) r.len++; else tt_py_walk_stop(&w); }} {ended(m)}"
@@ -359,7 +382,15 @@ def holder_from_python(t: Type) -> str:
 
 
 def local_type(t: Type) -> str:
-    return f"tt_py_lent_{mangle(t)}" if isinstance(t, FnT) else ctype(t)
+    return f"tt_py_lent_{crossing_name(t)}" if isinstance(t, FnT) else ctype(t)
+
+
+def strictly(t: Type) -> str:
+    if isinstance(t, OptT | UnionT | FnT | BoxFnT) or t == JSONV:
+        return ""
+    twin = twin_of(t)
+    shown = twin_shown(t, twin) if twin else outside_name(t)
+    return f'if (!{exactly(t, "o")} && tt_py_strict(at)) return tt_py_wrong(at, "{shown}", o); '
 
 
 def reader_head(t: Type) -> str:
@@ -369,7 +400,7 @@ def reader_head(t: Type) -> str:
 def converters(types: list[Type]) -> list[str]:
     given = [t for t in types if not isinstance(t, FnT)]
     defs = [
-        *(f"{reader_head(t)} {{ {from_python_body(t)} }}" for t in types),
+        *(f"{reader_head(t)} {{ {strictly(t)}{from_python_body(t)} }}" for t in types),
         *(f"static PyObject *tt_py_of_{crossing_name(t)}({ctype(t)} *v) {{ {to_python_body(t)} }}" for t in given),
     ]
     return [*map(prototype, defs), *defs]
