@@ -165,7 +165,7 @@ class BaseHTTPRequestHandler:
     default_request_version: ClassVar[str] = "HTTP/0.9"
     error_message_format: ClassVar[str] = ERROR_PAGE
     error_content_type: ClassVar[str] = "text/html;charset=utf-8"
-    timeout: ClassVar[float] = 0.0
+    timeout: ClassVar[float | None] = None
 
     def __init__(self, request: Connection, client_address: tuple[str, int], server: HTTPServer) -> None:
         self.request: Connection = request
@@ -191,8 +191,9 @@ class BaseHTTPRequestHandler:
 
     def setup(self: inout[Self]) -> None:
         PENDING.clear()
-        if self.timeout > 0.0:
-            self.connection.settimeout(self.timeout)
+        patience = self.timeout
+        if patience is not None:
+            self.connection.settimeout(patience)
 
     def finish(self: inout[Self]) -> None:
         self.wfile.flush()

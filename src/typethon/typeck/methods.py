@@ -115,6 +115,7 @@ def list_method(cx: FnCtxt, e: ast.Call, f: ast.Attribute, name: str, recv: List
         typed_arguments(cx, e, [(INT, Mode.READ), (recv.elem, Mode.OWN)], "`insert`")
         return NONE
     if name in ("reverse", "sort", "clear"):
+        cx.arguments.pop(e, None)
         typed_arguments(cx, e, [], f"`{name}`")
         if name == "sort":
             sort_order(cx, e, recv, "sort", [])

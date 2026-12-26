@@ -1110,10 +1110,12 @@ if __name__ == "__main__":
   timeout in the middle of a body is raised there and not by `read`.
 - Certificates are checked unless the program says otherwise, with `verify=False` in `requests` and `httpx`, `session.verify = False`, or a
   context whose `check_hostname` and `verify_mode` are turned off in `httpx` and `urllib.request`. A file of certificates,
-  as `verify="ca.pem"`, is refused: add it to those of the system.
+  as `verify="ca.pem"`, is refused: add it to those of the system, or name it in `REQUESTS_CA_BUNDLE` or `CURL_CA_BUNDLE`,
+  which `requests` reads as in CPython, or in `SSL_CERT_FILE` for all of them.
 - Refused: `httpx.Auth` with its `auth_flow`, a transport of `httpx`, `requests.adapters`, a `PreparedRequest` made by hand,
   `elapsed`, `ssl=` of `asyncio.open_connection`, a SOCKS or `https://` proxy, `http2` of `httpx`, and an
   `httpx.AsyncClient.stream`.
+- The text of a failed connection in `requests` is its cause alone, without the `HTTPSConnectionPool(host=...)` around it.
 - `except ValueError` catches the errors of `requests` that are also `ValueError`, as `JSONDecodeError` is.
 - An extension module cannot use them. TLS uses the OpenSSL of the system.
 

@@ -126,6 +126,9 @@ def contains(container: Type, item: Type) -> bool:
     return parted(container) and all(found_by_equality(e, item) for e in parts_of(container))
 
 
+JSON_KEYS: dict[Type, str] = {STR: "$key_text", INT: "$key_int"}
+
+
 def sought(container: Type) -> Type | None:
     if isinstance(container, DictT):
         return container.key
@@ -456,7 +459,10 @@ def membership(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
         return found_by(cx, e, any_equal(cx, e, view[0], held), negate)
     if view is not None:
         e.comparators[0] = view[1].value if view[1].attr == "keys" else listed_argument(cx, view[0], "in")
-    return each_compared(cx, e, negate) if item_by_item(cx, e) else found_among(cx, e, negate)
+    if item_by_item(cx, e):
+        return each_compared(cx, e, negate)
+    key = json_key(cx, e)
+    return found_among(cx, e, negate) if key is None else tested_first(cx, e, key, negate)
 
 
 def range_test(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type | None:
@@ -464,7 +470,7 @@ def range_test(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type | None:
     if not calls_builtin(given, "range") or not 1 <= len(given.args) <= 3 or starred(given.args) or given.keywords:
         return None
     if isinstance(base_type(cx, e.left), OptT):
-        return tested_first(cx, e, negate)
+        return tested_first(cx, e, e.left, negate)
     bounds = [*constants_at((0,), given), *given.args] if len(given.args) == 1 else [*given.args]
     steps = constants_at((1,), given) if len(bounds) == 2 else []
     call = called(IN_RANGE, [e.left, *bounds, *steps], e)
@@ -496,7 +502,7 @@ def found_among(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
     elif item is not None:
         left = held_value(cx, e.left, left, item)
     if isinstance(left, OptT) and contains(right, left.inner):
-        return tested_first(cx, e, negate)
+        return tested_first(cx, e, e.left, negate)
     if not contains(right, left):
         of_left = isinstance(left, OptT) and not isinstance(e.left, ast.Constant)
         raise error_at(
@@ -508,6 +514,15 @@ def found_among(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
             held_help(cx, *((e.left, left) if of_left else (e.comparators[0], right))),
         )
     return BOOL
+
+
+def json_key(cx: FnCtxt, e: ast.Compare) -> ast.Call | None:
+    if asked_early(cx, e.comparators[0]) or cx.enter.expr(cx, e.left, None, Mode.READ) != JSONV:
+        return None
+    held = cx.enter.expr(cx, e.comparators[0], None, Mode.READ)
+    kept = plain(held.key if isinstance(held, DictT) else held.elem) if isinstance(held, DictT | SetT) else None
+    method = JSON_KEYS.get(kept) if kept is not None else None
+    return None if method is None else operator_call(cx, e, method, [e.left], JSONV)[0]
 
 
 def tested_as(cx: FnCtxt, e: ast.Compare, test: ast.expr) -> Type:
@@ -538,8 +553,8 @@ def each_compared(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
     return tested_as(cx, e, call)
 
 
-def tested_first(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
-    first, again = reads_of(cx, e.left, 2)
+def tested_first(cx: FnCtxt, e: ast.Compare, sought_for: ast.expr, negate: bool) -> Type:
+    first, again = reads_of(cx, sought_for, 2)
     absent, none = ast.Is() if negate else ast.IsNot(), placed(ast.Constant(None), e.left)
     test = placed(ast.Compare(first, [absent], [none]), e)
     found = placed(ast.Compare(again, e.ops, e.comparators), e)
@@ -741,7 +756,7 @@ def flag_among(cx: FnCtxt, e: ast.Compare, wanted: bool | None) -> Type | None:
     held = present(t)
     negate = isinstance(e.ops[0], ast.IsNot)
     if isinstance(t, OptT) and held == BOOL:
-        tested_first(cx, e, negate)
+        tested_first(cx, e, e.left, negate)
     elif isinstance(held, UnionT) and BOOL in held.members:
         first, again = reads_of(cx, e.left, 2)
         kind = called("isinstance", [first, loaded("bool", e.left)], e)

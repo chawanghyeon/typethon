@@ -31,6 +31,7 @@ static void tt_net_client_drop(tt_net_client *c) {
     for (int i = 0; i < 2; i++) tt_net_url_clear(&c->proxies[i]);
     for (int i = 0; i < TT_NET_NOTES; i++) tt_drop_str(&c->notes[i]);
     tt_hc_tls_context_free(c->ctx);
+    tt_free(c->trusted);
     tt_free(c);
 }
 
@@ -38,7 +39,7 @@ static int64_t tt_net_open_client(bool verify, int64_t style, tt_str *cookies, i
     (void)line;
     tt_net_client *c = tt_alloc(sizeof(tt_net_client));
     int64_t number = ++tt_net_opened;
-    *c = (tt_net_client){NULL, NULL, verify, false, false, 0, (int)style, NULL, {{0}}, tt_net_clients, {{0}}, number};
+    *c = (tt_net_client){NULL, NULL, verify, false, false, 0, (int)style, NULL, {{0}}, tt_net_clients, {{0}}, number, NULL};
     for (int i = 0; i < TT_NET_NOTES; i++) c->notes[i] = tt_no_str();
     tt_net_cookies_add(&c->cookies, cookies);
     tt_net_clients = c;
@@ -267,6 +268,21 @@ static void tt_net_verify(int64_t client, bool verify, int line) {
     tt_hc_tls_context_free(c->ctx);
     c->ctx = NULL;
     c->verify = verify;
+}
+
+static void tt_net_trust(int64_t client, tt_str *place, int line) {
+    tt_net_client *c = tt_net_held(client);
+    if (c == NULL || (c->trusted == NULL && place->len == 0)) return;
+    char *next = place->len == 0 ? NULL : tt_path_cstr(place, line);
+    if (next != NULL && c->trusted != NULL && strcmp(next, c->trusted) == 0) {
+        tt_free(next);
+        return;
+    }
+    tt_net_flush(c);
+    tt_hc_tls_context_free(c->ctx);
+    tt_free(c->trusted);
+    c->ctx = NULL;
+    c->trusted = next;
 }
 
 static void tt_net_names(int64_t client, bool names, int line) {

@@ -718,6 +718,8 @@ try:
 except ValueError as e:
     print(e)
 print(requests.get(URL + "/hel\\tlo").json()["path"])
+for tail in ("/a%2fb", "/%41%7e", "/50% off", "/x?q=100%", "/%zz", "/a%2f%?b=%20"):
+    print(requests.get(URL + tail, params={"p": "1%"}).json()["path"])
 """,
             "import requests",
         ),
@@ -727,7 +729,9 @@ print(requests.get(URL + "/hel\\tlo").json()["path"])
         "Invalid leading whitespace, reserved character(s), or return character(s) in header name: 'X\\nMine'\n"
         "Invalid header value b'a=1\\nX-Admin: yes'\n"
         "Method cannot contain non-token characters 'GET\\n' (found at least '\\n')\n"
-        "/hel%09lo\n",
+        "/hel%09lo\n"
+        "/a%2Fb?p=1%25\n/A~?p=1%25\n/50%25%20off?p=1%25\n/x?q=100%25&p=1%25\n/%25zz?p=1%25\n"
+        "/a%252F%25?b=%20&p=1%25\n",
     ),
     "one_post": (
         sync(

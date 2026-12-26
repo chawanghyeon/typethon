@@ -55,6 +55,7 @@ struct tt_net_client {
     tt_net_client *next;
     tt_str notes[TT_NET_NOTES];
     int64_t number;
+    char *trusted;
 };
 
 typedef struct tt_net_req tt_net_req;
@@ -643,8 +644,8 @@ static int tt_net_do_tls(tt_net_req *r) {
     tt_net_client *client = r->client;
     char text[300];
     if (c->ssl == NULL) {
-        if (client->ctx == NULL) client->ctx = tt_hc_tls_context(client->verify, text, sizeof text);
-        if (client->ctx == NULL) return tt_net_fail(r, TT_NE_CONNECT, text);
+        if (client->ctx == NULL) client->ctx = tt_hc_tls_context(client->verify, client->trusted, text, sizeof text);
+        if (client->ctx == NULL) return tt_net_fail(r, client->trusted != NULL ? TT_NE_TLS : TT_NE_CONNECT, text);
         c->ssl = tt_hc_tls_session(client->ctx, c->fd, r->url.host, client->verify && !client->nameless);
         if (c->ssl == NULL) return tt_net_fail(r, TT_NE_CONNECT, "[SSL] the TLS session could not be created");
     }

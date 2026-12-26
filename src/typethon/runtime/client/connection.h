@@ -452,7 +452,7 @@ static tt_str tt_socket_secure(int64_t id, tt_str *host, bool chain, bool named,
     if (s->ssl != NULL) tt_hc_tls.ssl_free(s->ssl);
     s->ssl = NULL;
     tt_hc_tls_context_free(s->ctx);
-    s->ctx = tt_hc_tls_context(chain, why, sizeof why);
+    s->ctx = tt_hc_tls_context(chain, NULL, why, sizeof why);
     if (s->ctx != NULL) s->ssl = tt_hc_tls_session(s->ctx, s->fd, name, named);
     tt_free(name);
     if (s->ctx != NULL && s->ssl == NULL) snprintf(why, sizeof why, "[SSL] the session was not made");

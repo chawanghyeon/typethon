@@ -262,6 +262,22 @@ class JsonValue:
     def is_flag(self, wanted: bool) -> bool:
         return self.is_kind("bool") and ttw__native_json_truthy(self.tree) == wanted
 
+    def ttw__key_kind(self) -> str:
+        kind = self.kind()
+        if kind in ("dict", "list"):
+            raise TypeError(f"unhashable type: '{kind}'")
+        return kind
+
+    def ttw__key_text(self) -> str | None:
+        return ttw__native_json_plain(self.tree) if self.ttw__key_kind() == "str" else None
+
+    def ttw__key_int(self) -> int | None:
+        kind = self.ttw__key_kind()
+        if kind == "float":
+            real = ttw__native_json_real(self.tree)
+            return int(real) if real.is_integer() and abs(real) < 9e18 else None
+        return int(self) if kind in ("int", "bool") else None
+
     def ttw__any_count(self, item: "JsonValue") -> int:
         kind = self.kind()
         if kind == "str":
@@ -581,6 +597,8 @@ def called_within(tree: ast.Module) -> set[str]:
             found.add("$getitem__")
         elif isinstance(n, ast.Compare) and any(isinstance(op, ast.Is | ast.IsNot) for op in n.ops):
             found.add("is_flag")
+        elif isinstance(n, ast.Compare) and any(isinstance(op, ast.In | ast.NotIn) for op in n.ops):
+            found |= {"$key_kind", "$key_text", "$key_int"}
         elif isinstance(n, ast.FormattedValue) and n.format_spec is not None:
             found.add("__format__")
     split = any(isinstance(t, ast.Tuple) and isinstance(t.ctx, ast.Store) for t in walk(tree))

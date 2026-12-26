@@ -93,7 +93,7 @@ static bool tt_hc_tls_load(void) {
     return tt_hc_tls.lib != NULL;
 }
 
-static void *tt_hc_tls_context(bool verify, char *why, size_t room) {
+static void *tt_hc_tls_context(bool verify, const char *trusted, char *why, size_t room) {
     if (!tt_hc_tls_load()) {
         snprintf(why, room, "https needs OpenSSL, and its libssl library could not be loaded");
         return NULL;
@@ -107,7 +107,16 @@ static void *tt_hc_tls_context(bool verify, char *why, size_t room) {
     tt_hc_tls.ctx_ctrl(ctx, 123, 0x0303, NULL);
     tt_hc_tls.ctx_verify(ctx, verify ? 1 : 0, NULL);
     if (!verify) return ctx;
+    if (trusted != NULL) {
+        struct stat s;
+        bool folder = stat(trusted, &s) == 0 && S_ISDIR(s.st_mode);
+        if (tt_hc_tls.ctx_file(ctx, folder ? NULL : trusted, folder ? trusted : NULL)) return ctx;
+        snprintf(why, room, "[X509: NO_CERTIFICATE_OR_CRL_FOUND] no certificate or crl found (_ssl.c:4149)");
+        tt_hc_tls.ctx_free(ctx);
+        return NULL;
+    }
     tt_hc_tls.ctx_paths(ctx);
+    if (getenv("SSL_CERT_FILE") != NULL || getenv("SSL_CERT_DIR") != NULL) return ctx;
     for (int i = 0; tt_hc_tls_bundles[i] != NULL; i++) {
         if (access(tt_hc_tls_bundles[i], R_OK) == 0) tt_hc_tls.ctx_file(ctx, tt_hc_tls_bundles[i], NULL);
     }

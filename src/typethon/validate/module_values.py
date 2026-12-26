@@ -141,20 +141,29 @@ def is_shown_by(node: ast.AST) -> bool:
     return isinstance(node, ast.FunctionDef) and node.name in SHOWN_BY
 
 
-def stands_alone(cls: ast.ClassDef, tree: ast.Module) -> bool:
-    return not cls.bases and not any(isinstance(n, ast.ClassDef) and named_in(n.bases, cls.name) for n in tree.body)
-
-
 def named_in(bases: list[ast.expr], name: str) -> bool:
     return any(isinstance(n, ast.Name) and n.id == name for base in bases for n in walk(base))
 
 
-def own_fields(node: ast.AST, part: ast.AST, tree: ast.Module) -> set[ast.Attribute]:
-    if not (isinstance(node, ast.ClassDef) and isinstance(part, ast.FunctionDef) and part.args.args):
+def family_of(cls: ast.ClassDef, tree: ast.Module) -> list[ast.ClassDef]:
+    classes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
+    family, pending = [cls], [cls]
+    while pending:
+        c = pending.pop()
+        near = [n for n in classes if named_in(c.bases, n.name) or named_in(n.bases, c.name)]
+        fresh = [n for n in near if n not in family]
+        family += fresh
+        pending += fresh
+    return family
+
+
+def own_fields(part: ast.AST, tree: ast.Module) -> set[ast.Attribute]:
+    if not (isinstance(part, ast.FunctionDef) and part.args.args):
         return set()
-    if not stands_alone(node, tree):
+    owner = next((n for n in tree.body if isinstance(n, ast.ClassDef) and part in n.body), None)
+    if owner is None:
         return set()
-    receiver, methods = part.args.args[0].arg, {m.name for m in methods_of([node])}
+    receiver, methods = part.args.args[0].arg, {m.name for m in methods_of(family_of(owner, tree))}
     found = [n for n in walk(part) if isinstance(n, ast.Attribute) and named(n.value, (receiver,))]
     return {n for n in found if n.attr not in methods}
 
@@ -162,7 +171,7 @@ def own_fields(node: ast.AST, part: ast.AST, tree: ast.Module) -> set[ast.Attrib
 def attributes_run(node: ast.AST, tree: ast.Module, shown: bool) -> set[str]:
     out: set[str] = set()
     for part in run_by(node, shown):
-        kept = own_fields(node, part, tree)
+        kept = own_fields(part, tree)
         named = [n for n in walk(part) if isinstance(n, ast.Attribute) and n not in kept]
         out |= {n.attr for n in named if not isinstance(n.value, ast.Constant | ast.JoinedStr)}
     return out

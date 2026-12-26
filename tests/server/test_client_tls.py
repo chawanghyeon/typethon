@@ -31,6 +31,9 @@ class Server(ThreadingHTTPServer):
         pass
 
 
+SUPPORT = Path(__file__).parents[1] / "support"
+
+
 @pytest.fixture
 def secure_port(tmp_path: Path) -> Iterator[int]:
     if which("openssl") is None:
@@ -47,7 +50,23 @@ def secure_port(tmp_path: Path) -> Iterator[int]:
 
 
 def test_a_certificate_nobody_signed_is_refused_as_cpython_refuses_it(secure_port: int, tmp_path: Path) -> None:
-    program = (Path(__file__).parents[1] / "support" / "tls_clients.py").read_text()
+    program = (SUPPORT / "tls_clients.py").read_text()
     done, real = run_binary(build_program(program, tmp_path), str(secure_port)), run_script(program, str(secure_port))
     assert done.stdout.count("refused True") == 2
     assert (done.returncode, done.stdout, done.stderr) == (0, real.stdout, "")
+
+
+def test_requests_trusts_the_certificates_that_the_environment_names(
+    secure_port: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    program = (SUPPORT / "ca_clients.py").read_text()
+    built = build_program(program, tmp_path)
+    monkeypatch.setenv("PYTHONWARNINGS", "ignore")
+    seen = []
+    for place in ("cert.pem", "", "key.pem", "missing.pem"):
+        monkeypatch.setenv("REQUESTS_CA_BUNDLE", str(tmp_path / place))
+        done, real = run_binary(built, str(secure_port)), run_script(program, str(secure_port))
+        assert (done.returncode, done.stdout, done.stderr) == (0, real.stdout, "")
+        seen.append(done.stdout.splitlines()[0])
+    assert seen[:3] == ["200", "SSLError", "SSLError"]
+    assert "invalid path" in seen[3]

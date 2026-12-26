@@ -278,7 +278,7 @@ def ttw__requests_raise(raw: HttpRaw, url: str, waits: tuple[float, float]) -> N
         raise RequestsReadTimeout(f"Read timed out. (read timeout={waits[1]})")
     if raw.error == 8:
         raise RequestsTooManyRedirects(raw.text)
-    if raw.error == 9 and raw.text.startswith("Request URL is missing"):
+    if raw.error == 9 and raw.text.startswith("Request URL is missing") and ":" not in url:
         raise RequestsMissingSchema(f"Invalid URL '{url}': No scheme supplied. Perhaps you meant https://{url}?")
     if raw.error == 9:
         raise RequestsInvalidSchema(f"No connection adapters were found for '{url}'")
@@ -393,8 +393,45 @@ def ttw__requests_through(client: int, url: str, proxies: dict[str, str], truste
         if given.startswith("socks"):
             raise RequestsInvalidSchema("Missing dependencies for SOCKS support.")
         problem = ttw__http_through(client, scheme, given)
+        if problem == "No host given in the URL":
+            raise RequestsInvalidURL("Please check proxy URL. It is malformed and could be missing the host.")
         if problem != "":
             raise RequestsProxyError(problem)
+
+
+def ttw__requests_trusted() -> str:
+    return os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("CURL_CA_BUNDLE") or ""
+
+
+def ttw__requests_hex(part: str) -> bool:
+    return len(part) > 1 and part[0] in "0123456789abcdefABCDEF" and part[1] in "0123456789abcdefABCDEF"
+
+
+def ttw__requests_unreserved(part: str) -> str:
+    if not ttw__requests_hex(part):
+        return "%" + part
+    letter = chr(int(part[:2], 16))
+    plain = letter.isascii() and (letter.isalnum() or letter in "-._~")
+    return (letter if plain else "%" + part[:2].upper()) + part[2:]
+
+
+def ttw__requests_escaped(part: str) -> str:
+    pieces = part.split("%")
+    if all(ttw__requests_hex(p) for p in pieces[1:]):
+        return pieces[0] + "".join(ttw__requests_unreserved(p) for p in pieces[1:])
+    return "%25".join(pieces[:1] + [p[:2].upper() + p[2:] if ttw__requests_hex(p) else p for p in pieces[1:]])
+
+
+def ttw__requests_quoted(url: str) -> str:
+    if "%" not in url:
+        return url
+    place, slash, rest = url.partition("://")[2].partition("/")
+    if slash == "" or "?" in place:
+        return url
+    page, mark, fragment = rest.partition("#")
+    path, asks, query = page.partition("?")
+    start = url[: len(url) - len(rest)]
+    return start + ttw__requests_escaped(path) + asks + ttw__requests_escaped(query) + mark + fragment
 
 
 def ttw__requests_defaults() -> str:
@@ -500,13 +537,18 @@ class RequestsSession:
         method_name = method.upper()
         jar = ttw__http_jar(cookies)
         ttw__requests_check(method_name, merged, jar)
-        target = ttw__http_target(url, ttw__requests_all_params(ttw__native_net_noted(self.handle, 2), params))
+        asked = ttw__requests_all_params(ttw__native_net_noted(self.handle, 2), params)
+        target = ttw__http_target(ttw__requests_quoted(url), asked)
         through = dict(self.proxies.items())
         if proxies is not None:
             through.update(proxies)
         ttw__requests_through(self.handle, target, through, self.trust_env)
         checked = self.verify
-        ttw__native_net_verify(self.handle, checked if verify is None else verify)
+        place = ttw__requests_trusted() if self.trust_env and (verify is None or verify) else ""
+        if place != "" and target.lower().startswith("https") and not os.path.exists(place):
+            raise OSError(f"Could not find a suitable TLS CA certificate bundle, invalid path: {place}")
+        ttw__native_net_trust(self.handle, place)
+        ttw__native_net_verify(self.handle, place != "" or (checked if verify is None else verify))
         ask = RequestsAsk(
             method_name, url, target, merged, jar, body.content, body.readable, waits, allow_redirects
         )

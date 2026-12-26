@@ -116,6 +116,7 @@ PROGRAM_ONLY = (
     "library_warnings",
     "http_error_fields",
     "http_verify_setting",
+    "requests_malformed",
     "lookup_key_calls",
     "module_alias_asyncio",
     "named_tuple_with_methods",
