@@ -362,9 +362,9 @@ static int tt_dt_hms(const char *p, const char *end, int64_t *v) {
     return *p != '\0';
 }
 
-static bool tt_dt_parse_time(const char *s, int n, int64_t *v, int64_t *aware, int64_t *off) {
-    int zone = n;
-    for (int i = 0; i < n; i++)
+static bool tt_dt_parse_time(const char *s, int64_t n, int64_t *v, int64_t *aware, int64_t *off) {
+    int64_t zone = n;
+    for (int64_t i = 0; i < n; i++)
         if (s[i] == '+' || s[i] == '-' || s[i] == 'Z') {
             zone = i;
             break;
@@ -377,12 +377,13 @@ static bool tt_dt_parse_time(const char *s, int n, int64_t *v, int64_t *aware, i
     if (s[zone] == 'Z') return zone + 1 == n;
     int64_t t[4];
     if (tt_dt_hms(s + zone + 1, s + n, t) != 0) return false;
-    *off = (t[0] * 3600 + t[1] * 60 + t[2]) * TT_DT_US_SEC + t[3];
+    int64_t seconds = t[0] * 3600 + t[1] * 60 + t[2];
+    *off = seconds * TT_DT_US_SEC + (seconds == 0 && TT_PYTHON < 313 ? 0 : t[3]);
     if (s[zone] == '-') *off = -*off;
     return true;
 }
 
-static int tt_dt_split(const char *s, int n) {
+static int tt_dt_split(const char *s, int64_t n) {
     if (n == 7) return 7;
     if (s[4] == '-') {
         if (s[5] != 'W') return 10;
@@ -395,11 +396,11 @@ static int tt_dt_split(const char *s, int n) {
     return i < 9 ? i : i % 2 == 0 ? 7 : 8;
 }
 
-static bool tt_dt_iso_text(tt_str *s, char *b, size_t size) {
-    if (s->len >= (int64_t)size) return false;
+static char *tt_dt_iso_text(tt_str *s) {
+    char *b = tt_alloc((size_t)tt_size(1, s->len, 1));
     memcpy(b, s->ptr, (size_t)s->len);
     b[s->len] = '\0';
-    return true;
+    return b;
 }
 
 static void tt_dt_refuse(tt_text *t, int line) { tt_raise_text(TT_VALUE_ERROR, t, t->len, line); }
@@ -412,11 +413,12 @@ static void tt_dt_invalid(tt_str *s, int line) {
 }
 
 static tt_N_date tt_dt_date_fromisoformat(tt_str *s, int line) {
-    char b[64];
+    char *b = tt_dt_iso_text(s);
     int64_t y = 0, m = 0, d = 0;
-    bool read = tt_dt_iso_text(s, b, sizeof b);
-    int digits = read && s->len == 10 && b[4] != '-' ? 8 : (int)s->len;
-    if (!read || !tt_dt_parse_date(b, digits, &y, &m, &d)) {
+    int digits = s->len > 10 ? 0 : s->len == 10 && b[4] != '-' ? 8 : (int)s->len;
+    bool read = tt_dt_parse_date(b, digits, &y, &m, &d);
+    tt_free(b);
+    if (!read) {
         tt_dt_invalid(s, line);
         return (tt_N_date){1, 1, 1};
     }
@@ -424,10 +426,11 @@ static tt_N_date tt_dt_date_fromisoformat(tt_str *s, int line) {
 }
 
 static tt_N_time tt_dt_time_fromisoformat(tt_str *s, int line) {
-    char b[64];
-    int64_t v[4], aware, off;
-    const char *p = b + (s->len > 0 && s->ptr[0] == 'T');
-    if (!tt_dt_iso_text(s, b, sizeof b) || !tt_dt_parse_time(p, (int)(s->len - (p - b)), v, &aware, &off)) {
+    char *b = tt_dt_iso_text(s);
+    int64_t v[4], aware, off, marked = b[0] == 'T';
+    bool read = tt_dt_parse_time(b + marked, s->len - marked, v, &aware, &off);
+    tt_free(b);
+    if (!read) {
         tt_dt_invalid(s, line);
         return (tt_N_time){0, 0, 0, 0, 0, 0, 0};
     }
@@ -436,13 +439,13 @@ static tt_N_time tt_dt_time_fromisoformat(tt_str *s, int line) {
 }
 
 static tt_N_datetime tt_dt_datetime_fromisoformat(tt_str *s, int line) {
-    char b[128];
-    int64_t y = 0, m = 0, d = 0, v[4] = {0, 0, 0, 0}, aware = 0, off = 0;
-    int n = (int)s->len, cut;
-    bool ok = tt_dt_iso_text(s, b, sizeof b) && n >= 7;
-    cut = ok ? tt_dt_split(b, n) : 0;
-    ok = ok && cut <= n && tt_dt_parse_date(b, cut, &y, &m, &d);
-    if (ok && n > cut) ok = tt_dt_parse_time(b + cut + 1, n - cut - 1, v, &aware, &off);
+    char *b = tt_dt_iso_text(s);
+    int64_t y = 0, m = 0, d = 0, v[4] = {0, 0, 0, 0}, aware = 0, off = 0, n = s->len;
+    int cut = n >= 7 ? tt_dt_split(b, n) : 0;
+    bool ok = cut > 0 && cut <= n && tt_dt_parse_date(b, cut, &y, &m, &d);
+    int64_t clock = ok && n > cut ? cut + tt_utf8_width((unsigned char)b[cut]) : n;
+    if (ok && n > cut) ok = tt_dt_parse_time(b + clock, n - clock, v, &aware, &off);
+    tt_free(b);
     if (!ok) {
         tt_dt_invalid(s, line);
         return tt_dt_nodatetime();
