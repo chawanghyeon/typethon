@@ -45,21 +45,11 @@ def getenv() -> str:
 def listdir() -> str:
     return (
         "static tt_L_str tt_os_listdir(tt_str *path, int line) {\n"
-        "    tt_L_str r = tt_new_L_str(0);\n"
-        "    char *c = tt_path_cstr(path, line);\n"
-        "    if (!c) return r;\n"
-        "    DIR *d = opendir(c);\n"
-        "    int err = errno;\n"
-        "    tt_free(c);\n"
-        "    if (!d) {\n"
-        "        tt_raise_os(err, path, line);\n"
-        "        return r;\n"
-        "    }\n"
-        "    struct dirent *e;\n"
-        "    while (!tt_unwinding && (e = readdir(d)))\n"
-        '        if (strcmp(e->d_name, ".") && strcmp(e->d_name, ".."))\n'
-        "            tt_push_L_str(&r, tt_outside_cstr(e->d_name, line));\n"
-        "    closedir(d);\n"
+        "    int64_t n = tt_fs_scan(path, line);\n"
+        "    tt_L_str r = tt_new_L_str(tt_unwinding ? 0 : n);\n"
+        "    for (int64_t i = 0; i < n && !tt_unwinding; i++)\n"
+        "        tt_push_L_str(&r, tt_fs_scan_name(i, line));\n"
+        "    tt_fs_scan_free(line);\n"
         "    return r;\n}"
     )
 
@@ -164,7 +154,9 @@ TABLE = {
     "os.killpg": entry(NONE, "tt_os_killpg({0}, {1}, {line})", GROUP_ID, GROUP_SIGNAL),
     "os.getcwd": entry(STR, "tt_os_getcwd({line})"),
     "os.listdir": replace(
-        entry(ListT(STR), "tt_os_listdir({0}, {line})", passed("path", default='"."')), helper=listdir, waits=True
+        with_files(entry(ListT(STR), "tt_os_listdir({0}, {line})", passed("path", default='"."'))),
+        helper=listdir,
+        waits=True,
     ),
     "os.makedirs": entry(
         NONE,

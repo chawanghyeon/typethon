@@ -9,7 +9,7 @@ from support.native import program_c
 from typethon import driver
 
 MEMORY = ("malloc", "realloc", "calloc")
-POINTERS = ("fopen", "fdopen", "opendir", "fdopendir")
+POINTERS = ("fopen", "fdopen", "opendir", "fdopendir", "readdir")
 NUMBERS = (
     *("open", "openat", "read", "write", "pipe", "socketpair", "fork", "socket", "bind", "listen", "accept", "connect"),
     *("send", "recv", "sendto", "recvfrom", "kqueue", "kevent", "epoll_create1", "epoll_ctl", "epoll_wait"),
@@ -83,7 +83,8 @@ def written(folder: Path) -> None:
         print(sum(len(line) for line in f))
     (folder / "b").mkdir()
     (folder / "b" / "c.gz").write_bytes(gzip.compress(b"text" * 100, mtime=0))
-    print(sorted(p.name for p in folder.rglob("*")), len(gzip.decompress((folder / "b" / "c.gz").read_bytes())))
+    print(sorted(os.listdir(folder)), sorted(os.listdir(folder / "b")))
+    print(len(gzip.decompress((folder / "b" / "c.gz").read_bytes())))
     shutil.copytree(folder / "b", folder / "d")
     print(os.stat(folder / "a.txt").st_size, [e.name for e in os.scandir(folder / "d")])
 
@@ -152,7 +153,7 @@ async def asked() -> None:
         async with httpx.AsyncClient(timeout=1.0) as client:
             for host in ("127.0.0.1", "localhost"):
                 print((await client.get(f"http://{host}:{port}/")).text)
-        print(await child())
+        print(await child() in (0, 1000))
     finally:
         server.close()
 

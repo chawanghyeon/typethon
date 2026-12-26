@@ -34,7 +34,8 @@ static bool tt_fs_dots(const char *name) { return !strcmp(name, ".") || !strcmp(
 
 static struct dirent *tt_fs_next(DIR *d) {
     struct dirent *entry;
-    while ((entry = readdir(d)) && tt_fs_dots(entry->d_name)) {}
+    do errno = 0;
+    while ((entry = readdir(d)) && tt_fs_dots(entry->d_name));
     return entry;
 }
 
@@ -482,8 +483,9 @@ static int tt_fs_list_read(tt_fs_list *list, const char *path) {
         memcpy(copy, entry->d_name, n + 1);
         list->names[list->count++] = copy;
     }
+    int err = errno;
     closedir(d);
-    return 0;
+    return err;
 }
 
 static void tt_fs_scan_free(int line) { tt_fs_list_free(&tt_fs_scanned); }
@@ -494,6 +496,7 @@ static int64_t tt_fs_scan(tt_str *path, int line) {
     if (!c) return 0;
     int err = tt_fs_list_read(&tt_fs_scanned, c);
     tt_free(c);
+    if (err) tt_fs_scan_free(line);
     if (err) tt_raise_os(err, path, line);
     return tt_fs_scanned.count;
 }
@@ -676,7 +679,7 @@ static int tt_fs_empty(DIR *d, const tt_fs_spot *at, tt_fs_removal *r) {
     tt_text names = {0};
     for (struct dirent *entry = tt_fs_next(d); entry; entry = tt_fs_next(d))
         tt_text_put(&names, entry->d_name, strlen(entry->d_name) + 1);
-    int err = 0;
+    int err = errno;
     for (size_t k = 0; k < names.len && !err; k += strlen(names.ptr + k) + 1)
         err = tt_fs_remove_at(dirfd(d), &(tt_fs_spot){at, names.ptr + k}, r);
     tt_free(names.ptr);
