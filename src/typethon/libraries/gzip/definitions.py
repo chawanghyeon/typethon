@@ -43,27 +43,55 @@ def stamped(data: bytes, compresslevel: int, stamp: int) -> bytes:
     return raw[:4] + when + raw[8:9] + system + raw[10:]
 
 
+def number(data: bytes) -> int:
+    return sum(byte << (8 * at) for at, byte in enumerate(data))
+
+
+def reach(data: bytes, at: int) -> int:
+    if at > len(data):
+        raise EOFError("Compressed file ended before the end-of-stream marker was reached")
+    return at
+
+
+def text_end(data: bytes, at: int) -> int:
+    end = data.find(b"\x00", at)
+    return len(data) if end < 0 else end + 1
+
+
+def header_end(data: bytes) -> int:
+    if data[:2] != b"\x1f\x8b":
+        raise BadGzipFile(f"Not a gzipped file ({data[:2]!r})")
+    at = reach(data, 10)
+    if data[2] != 8:
+        raise BadGzipFile("Unknown compression method")
+    flags = data[3]
+    if flags & 4 != 0:
+        at = reach(data, at + 2)
+        at = reach(data, at + number(data[at - 2 : at]))
+    if flags & 8 != 0:
+        at = text_end(data, at)
+    if flags & 16 != 0:
+        at = text_end(data, at)
+    return reach(data, at + 2) if flags & 2 != 0 else at
+
+
 def decompress(data: bytes) -> bytes:
     out: list[bytes] = []
     rest = data
     while len(rest) > 0:
-        if rest[:2] != b"\x1f\x8b":
-            raise BadGzipFile(f"Not a gzipped file ({rest[:2]!r})")
-        chunk = ttw__native_fs_zlib_inflate(rest, 31)
+        packed = rest[header_end(rest) :]
+        chunk = ttw__native_fs_zlib_inflate(packed, -15)
         status = ttw__native_fs_zlib_status()
-        if status == -5:
-            raise EOFError("Compressed file ended before the end-of-stream marker was reached")
-        message = ttw__native_fs_zlib_message()
-        if message == "incorrect data check":
+        if status != 0 and status != -5:
+            raise error(f"Error {status} while decompressing data: {ttw__native_fs_zlib_message()}")
+        tail = packed[ttw__native_fs_zlib_used() :]
+        reach(tail, 8 if status == 0 else len(tail) + 1)
+        if number(tail[:4]) != ttw__native_fs_zlib_crc32(chunk, 0):
             raise BadGzipFile("CRC check failed")
-        if message == "incorrect length check":
+        if number(tail[4:8]) != len(chunk) & 0xFFFFFFFF:
             raise BadGzipFile("Incorrect length of data produced")
-        if message == "unknown compression method":
-            raise BadGzipFile("Unknown compression method")
-        if status != 0:
-            raise error(f"Error {status} while decompressing data: {message}")
         out.append(chunk)
-        rest = rest[ttw__native_fs_zlib_used() :].lstrip(b"\x00")
+        rest = tail[8:].lstrip(b"\x00")
     return b"".join(out)
 
 
