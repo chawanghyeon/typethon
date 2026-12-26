@@ -43,7 +43,7 @@ error[missing-annotation]: parameter `prices` needs a type annotation
   Python does not see one that is computed, only one of numbers, texts and tuples.
 - `main` and `__init__` write `-> None`. A lambda needs no types where a `Callable[...]` is expected.
 - A generator that yields `T` is annotated `-> Iterator[T]`, and an async one `-> AsyncIterator[T]`.
-- An empty `[]`, `{}`, `set()` or `defaultdict(list)` of a function takes its type from what the function stores in it
+- An empty `[]`, `list()`, `{}`, `dict()`, `set()` or `defaultdict(list)` of a function takes its type from what the function stores in it
   later, also below a key: `groups.setdefault(name, []).append(3)` makes `groups` a `dict[str, list[int]]`. Where nothing
   is stored, and at the top level of a file, write the type: `xs: list[int] = []`.
 - A FastAPI route function may leave types out. A parameter without one has the type of its default, or is a `str`.
@@ -530,6 +530,9 @@ if __name__ == "__main__":
 
 `Any` is a JSON value from outside: a `dict`, a `list`, a `str`, an `int`, a `float`, a `bool` or
 `None`. A program may also put a tuple of these in one, which stays a tuple. It enters a typed variable, a typed parameter or a model before the program computes with it.
+Beside a value of another type, in `"" if x is None else data["n"]`, `x or data["n"]`, a list, a dict or the results of a
+function whose result type is not written, it stays an `Any`, and the other value becomes one. Where the other type is
+written, or a method or operator has fixed it, as in `["s"] + data["rows"]`, it is checked against that type instead.
 An extension module copies an `Any` from Python and back, and raises `TypeError` for a set or another object.
 
 ```python reject=unsupported-operator

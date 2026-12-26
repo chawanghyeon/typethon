@@ -40,7 +40,7 @@ item = table[key]             # go on with the stored one
 ```
 
 **4. A value of unknown shape exists only at the edge.** `Any` is a JSON value. Give each part a typed variable, or read
-the text into a pydantic model, before you compute with it.
+the text into a pydantic model, before you compute with it. `"" if x is None else data["n"]` is an `Any` too.
 
 ```text
 data: Any = json.loads(text)

@@ -726,6 +726,46 @@ one without, and an `Any` made from a union that may hold an object, which raise
 | web06 parlay-api | 60 | 5.1 | 16 | 4.5 |
 | web08 web-check-mcp | 113 | 11.2 | 6 | 4.8 |
 
+### What blocks 144 programs, counted
+
+The 58 missing features of the round above came from one program each, so filling that list would not help the next twenty. From
+`ee12ecb9` on, the errors were counted over many programs first, and the features and fixes that several of them need were made first.
+
+**How the programs were chosen.** Pure wheels of PyPI uploaded since 2022 with a licence that allows use, an entry point, 200 to 2,000 lines in at
+most 14 files, and imports that typethon knows, picked at random with a fixed seed from the names that look like a command line tool, a data
+tool, a bot, a web server or an API client. 174 were found: every bot name there is was tried and only 14 fit. None was run; only the output of
+`check` and `check --fix` was read. 20 of them and 10 reserves, picked by another seed, were locked before the first compile: `spade-client`,
+`temuploader`, `vac-client`, `pwhl-client`, `telegram-messager`, `gh2discord`, `kicad-bot`, `DingtalkChatbot`, `dotguard-cli`,
+`ic-test-socket-engineering-tools`, `writefreely-cli`, `was-cli`, `json2toon`, `json-glance`, `seclog-lite`, `donelogger`, `prompt-mcp-server`,
+`webhook-replay`, `tria-hr-api` and `qblox-remote-server`. The other 144 are the programs the compiler was improved with, so their numbers
+show where the work went, not that the goals are met.
+
+**What was left after `--fix --unsafe-fixes`, as programs and errors.** An error can hide another, so the count was repeated.
+
+| error | first count | after two rounds |
+|---|---|---|
+| one answer, or several: a parameter without a type | 31, 310 | 20, 143 |
+| a method typethon does not have, or a wrong receiver type | 13, 61 | 7, 185; two programs hold most of them |
+| an attribute the class does not declare | 13, 23 | 6, 15 |
+| a value `argparse` needs when the program is compiled | 11, 16 | 2, 2 |
+| a module typethon does not have | 10, 10 | 0, 0 |
+| a name its module lacks | 22, 53 | 10, 28 |
+| `getattr` and `setattr` by a computed name | 9, 11 | 5, 5 |
+| a value that may be `None` | 9, 11 | 2, 2 |
+| a blocking socket call | 8, 20 | 0, 0 |
+| an `Any` used where a `str` is needed, or ordered | 15, 27 | 0, 0 |
+| the type of a variable that cannot be told | 9, 20 | 9, 20 |
+| a use of the object before `__init__` has set every field | 7, 7 | 3, 3 |
+
+Between the first count and the second the errors of the 135 programs that compile in both fell from 1,497 to 1,120, and between the second and
+the third those of 142 from 1,249 to 1,087. Most parameters that are still without a type have several answers, as one that is only
+tested with `not x` or shown with `%s`, and the rest wait for another error of the program.
+
+**What `--fix` no longer hides.** `verify=False` and a refused redirect, which two ports of the round above lost, work as in CPython or are an
+error. An option of `requests`, `httpx` or `urllib.request` that typethon cannot keep is refused by name. Four edits or conversions that changed
+what a program does without a word were found on the way and fixed: a type written from the wrong call, a test of a value that is always `None`
+taken out with the wrong branch, an `Any` that was read as the type of the value beside it, and a client that answered for a closed one.
+
 ### What must not get worse
 
 | measure | `11b41f2e` | now |
