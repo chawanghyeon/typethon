@@ -517,7 +517,9 @@ def found_among(cx: FnCtxt, e: ast.Compare, negate: bool) -> Type:
 
 
 def json_key(cx: FnCtxt, e: ast.Compare) -> ast.Call | None:
-    if asked_early(cx, e.comparators[0]) or cx.enter.expr(cx, e.left, None, Mode.READ) != JSONV:
+    if asked_early(cx, e.comparators[0]) or not compared_whole(cx, e):
+        return None
+    if cx.enter.expr(cx, e.left, None, Mode.READ) != JSONV:
         return None
     held = cx.enter.expr(cx, e.comparators[0], None, Mode.READ)
     kept = plain(held.key if isinstance(held, DictT) else held.elem) if isinstance(held, DictT | SetT) else None

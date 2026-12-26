@@ -766,6 +766,76 @@ error. An option of `requests`, `httpx` or `urllib.request` that typethon cannot
 what a program does without a word were found on the way and fixed: a type written from the wrong call, a test of a value that is always `None`
 taken out with the wrong branch, an `Any` that was read as the type of the value beside it, and a client that answered for a closed one.
 
+### Twenty programs that stayed locked
+
+The 20 of the 174 programs below that were set aside by lot were not opened or compiled until the compiler was frozen at `6a1730d7`. One of the twenty, `api03`, only printed its usage, and the next in the list took its place before
+any was compiled. The features and fixes above were made from the other programs, so only this section says how a program that nobody looked at fares.
+
+**What changed.** 2,661 of 18,965 lines, 14.0 in 100; 12.0 for the program in the middle.
+
+| cause | lines | share |
+|---|---|---|
+| a feature typethon does not have | 915 | 34.4 %; the goal was at most 10 % |
+| a type that is not written | 686 | 25.8 % |
+| refused on purpose, 209 of them in `web04`, mostly the bodies of `with self._lock:` | 523 | 19.7 % |
+| ownership | 415 | 15.6 % |
+| values whose type is known only at run time | 52 | 2.0 % |
+| a caller, needless code, no cause | 70 | 2.6 % |
+
+A missing feature changed 4.8 lines in 100, as in the round before; for the program in the middle it is 1.8 in 100 and 22 % of its changed lines.
+So the goal is missed, and the measure of 100 lines did not move: half of the programs meet few missing features, and three (`web04`, `api01`,
+`apir1`) hold 626 of the 915 lines.
+
+1,265 lines have one answer. The first `--fix` wrote 408 of them, 32.3 %, and repeating it added none; run again between the rounds of porting it wrote
+482, 37.8 %. The goal was 70 %. `web04` holds 223 of the 1,265 and got none: two errors about where the app is made stop the program before its other
+errors are looked for, and most of its lines are the bodies of `with self._lock:`, which move to the left when the lock goes. `api04` and `data04` got none
+either. Without `web04` the first run wrote 39.2 %.
+
+**The features that cost most.** An app made in a function, `create_app()` (181 lines), `choices=` of `argparse` known only at run time (135),
+`json.loads` with `object_pairs_hook`, `parse_float` and `parse_constant` (78), the `idna` codec (65), an `int` above 64 bits (49), a parser kept in the
+namespace by `set_defaults(parser=p)` (41), a logging handler asked for its file and formatter (39), `None == x` as a test of `None` (32),
+`xml.dom.minidom` (29), `parents=` of `argparse` from a parameter (35), an `argparse.Action` class (29) and `argparse.FileType` (15). 59 were named, 56 of them in one
+program only and three in two, so filling a list from some programs does not empty the list of the next ones.
+
+**What they do.** All 20 pass, build without a memory error and print the same under CPython. The native output of the frozen compiler was the same in
+every run for 13. With the errors fixed that these runs showed, it is the same for 17. The other three,
+`api04`, `bot04` and `web03`, word the error of a failed connection of `requests` without its `HTTPSConnectionPool(...)`, and `web03` ends with code 101
+and another layout where nothing catches an exception.
+
+The ports lost behaviour. Safety: `api01` no longer shows its client certificate; `web02` answers one request at a time and keeps the default
+backlog, so a slow sender holds up the others; `cli04` no longer locks its history file; the lock of the `LeaseManager` of `web04` is gone, and nothing but the one
+thread protects it; `apir1` stops with `OverflowError` at an integer above 64 bits and reads domains by a looser rule than the `idna` codec. `web01`
+looks for changed files only when a line arrives.
+
+**Bugs found and fixed.** Porting stopped at five, whose fixes were put into the frozen compiler: a condition over an item of a dict that may be `None` recursed
+without end, a dict of `Any` made twice did not compile, `difflib` beside `subprocess` was refused, the field of a file was taken for a method of a
+request handler, and the `timeout` of a handler could not be `None`. The runs showed four more, fixed on `main` only: an `Any` looked up in a set stopped the program,
+`2**63 - 1` as a module constant did too, `urlopen` accepted a space in a URL, and `requests` sent a stray percent sign as it was and ignored
+`REQUESTS_CA_BUNDLE`.
+
+| program | lines changed | in 100 | for a missing feature | times as fast as CPython |
+|---|---|---|---|---|
+| api01 spade-client | 484 | 33.6 | 240 | 10.3 |
+| api02 temuploader | 63 | 6.7 | 3 | 1.2, network calls |
+| api04 pwhl-client | 16 | 4.1 | 6 | 11.2 |
+| apir1 aifeed | 360 | 19.2 | 190 | 3.4 |
+| bot01 telegram-messager | 62 | 18.6 | 31 | 11.7 |
+| bot02 gh2discord | 82 | 10.0 | 7 | 4.9 |
+| bot03 kicad-bot | 31 | 2.6 | 19 | 3.9 |
+| bot04 DingtalkChatbot | 109 | 14.1 | 15 | 10.0 |
+| cli01 dotguard-cli | 25 | 2.5 | 3 | 4.6 |
+| cli02 ic-test-socket-engineering-tools | 3 | 0.2 | 0 | 3.4 |
+| cli03 writefreely-cli | 128 | 11.4 | 45 | 4.4 |
+| cli04 was-cli | 80 | 10.0 | 17 | 3.8 |
+| data01 json2toon | 44 | 3.4 | 3 | 3.8 |
+| data02 json-glance | 138 | 17.2 | 12 | 3.9 |
+| data03 seclog-lite | 47 | 12.6 | 11 | 3.2 |
+| data04 donelogger | 119 | 53.1 | 46 | 1.1, pauses |
+| web01 prompt-mcp-server | 137 | 12.9 | 2 | 2.0, child processes |
+| web02 webhook-replay | 204 | 12.9 | 68 | 5.4 |
+| web03 tria-hr-api | 31 | 8.2 | 1 | 10.9 |
+| web04 qblox-remote-server | 498 | 63.6 | 196 | 1.0, starts uvicorn |
+
 ### What must not get worse
 
 | measure | `11b41f2e` | now |
