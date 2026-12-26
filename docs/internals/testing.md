@@ -50,7 +50,8 @@ file of each error. A web program of several files is a folder `tests/web/NAME/`
   `tests/support/sanitized_module.py` (an extension module built with the sanitizers and a Python that loads them),
   `tests/support/web_client.py` (starting servers and sending them requests),
   `tests/support/grouped.py` (one executable for several programs), `tests/support/joined.py` (their C as one text), `tests/support/http_harness.py` (the HTTP server of the runtime over a small C application),
-  `tests/support/runtime_c.py` (the names each file of `runtime/` defines), `tests/fuzz/` and
+  `tests/support/runtime_c.py` (the names each file of `runtime/` defines),
+  `tests/support/c_calls.py` (the functions of `runtime/`, their parameters, and which of them reach a given C call), `tests/fuzz/` and
   `tests/conftest.py` are the only helpers.
 - `tests/compiler/test_names_in_errors.py`: breaks a call, an attribute or the use of a result in a third of the programs of `tests/run`,
   and fails when the error shows a name that neither the program nor CPython has, such as a class the compiler wrote.

@@ -2,19 +2,19 @@ import os
 from dataclasses import replace
 
 from typethon.codegen.c_names import ctype, mangle
-from typethon.libraries.entries import Entry, arg, entry
+from typethon.libraries.entries import Entry, arg, entry, passed, waiting
 from typethon.libraries.filesystem.library import FILES, PROCESS
 from typethon.middle.library import ConstantValue
 from typethon.middle.limits import C_INT, GROUP, SIGNED, USER
 from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NEVER, NONE, STR, ListT, OptT, TupleT
 
-KEY = arg("key", STR)
+KEY = passed("key")
 GETENV = "tt_os_getenv({0}, {line})"
 GETENV_OR = "tt_os_getenv_or({0}, {1}, {line})"
-PATH = arg("path", STR)
-FILENAME = arg("filename", STR)
-SRC = arg("src", STR)
-DST = arg("dst", STR)
+PATH = passed("path")
+FILENAME = passed("filename")
+SRC = passed("src")
+DST = passed("dst")
 FD = arg("fd", INT, limit=C_INT)
 MODE = arg("mode", INT, limit=C_INT)
 NEW_MODE = arg("mode", INT, default="511", limit=C_INT)
@@ -126,17 +126,17 @@ TABLE = {
     },
     "os.setsid": with_files(entry(NONE, "tt_fs_known(setsid(), {line})")),
     "os.umask": entry(INT, "(int64_t)umask({0})", arg("mask", INT, limit=C_INT)),
-    "os.system": with_process(entry(INT, "tt_proc_system({0}, {line})", arg("command", STR))),
+    "os.system": waiting(with_process(entry(INT, "tt_proc_system({0}, {line})", passed("command")))),
     "os.nice": with_process(entry(INT, "tt_proc_nice({0}, {line})", arg("increment", INT, limit=C_INT))),
     "os.waitstatus_to_exitcode": with_process(entry(INT, "tt_proc_exit_code({0}, {line})", STATUS)),
     "os.cpu_count": replace(entry(OptT(INT), "tt_os_cpu_count()"), helper=cpu_count),
     "os.urandom": entry(BYTES, "tt_random_bytes({0}, {line})", arg("size", INT)),
     "os.strerror": entry(STR, "tt_outside_said(strerror({0}))", arg("code", INT, limit=C_INT)),
-    "os.open": with_files(
-        entry(INT, "tt_fs_open({0}, {1}, {2}, {line})", PATH, arg("flags", INT, limit=C_INT), NEW_MODE)
+    "os.open": waiting(
+        with_files(entry(INT, "tt_fs_open({0}, {1}, {2}, {line})", PATH, arg("flags", INT, limit=C_INT), NEW_MODE))
     ),
-    "os.read": with_files(entry(BYTES, "tt_fs_read({0}, {1}, {line})", FD, arg("length", INT))),
-    "os.write": with_files(entry(INT, "tt_fs_write({0}, {1}, {line})", FD, arg("data", BYTES))),
+    "os.read": waiting(with_files(entry(BYTES, "tt_fs_read({0}, {1}, {line})", FD, arg("length", INT)))),
+    "os.write": waiting(with_files(entry(INT, "tt_fs_write({0}, {1}, {line})", FD, arg("data", BYTES)))),
     "os.close": with_files(entry(NONE, "tt_fs_known(close({0}), {line})", FD)),
     "os.dup": with_files(entry(INT, "tt_fs_known(fcntl({0}, F_DUPFD_CLOEXEC, 0), {line})", FD)),
     "os.dup2": with_files(
@@ -149,7 +149,7 @@ TABLE = {
         )
     ),
     "os.pipe": replace(entry(TupleT((INT, INT)), "tt_os_pipe({line})"), helper=pipe, includes=(FILES,)),
-    "os.fsync": with_files(entry(NONE, "tt_fs_fsync({0}, {line})", FD)),
+    "os.fsync": waiting(with_files(entry(NONE, "tt_fs_fsync({0}, {line})", FD))),
     "os.fchmod": with_files(entry(NONE, "tt_fs_known(fchmod({0}, {1}), {line})", FD, MODE)),
     "os.isatty": entry(BOOL, "(isatty({0}) == 1)", FD),
     "os.access": with_files(entry(BOOL, "tt_fs_access({0}, {1}, {line})", PATH, MODE)),
@@ -164,12 +164,12 @@ TABLE = {
     "os.killpg": entry(NONE, "tt_os_killpg({0}, {1}, {line})", GROUP_ID, GROUP_SIGNAL),
     "os.getcwd": entry(STR, "tt_os_getcwd({line})"),
     "os.listdir": replace(
-        entry(ListT(STR), "tt_os_listdir({0}, {line})", arg("path", STR, default='"."')), helper=listdir
+        entry(ListT(STR), "tt_os_listdir({0}, {line})", passed("path", default='"."')), helper=listdir, waits=True
     ),
     "os.makedirs": entry(
         NONE,
         "tt_os_makedirs({0}, {1}, {2}, {line})",
-        arg("name", STR),
+        passed("name"),
         NEW_MODE,
         arg("exist_ok", BOOL, default="False"),
     ),
@@ -196,7 +196,7 @@ TABLE = {
     "os.path.dirname": entry(STR, "tt_path_dirname({0})", arg("p", STR)),
     "os.path.splitext": replace(entry(TupleT((STR, STR)), "tt_os_splitext({0})", arg("p", STR)), helper=splitext),
     "os.path.split": replace(entry(TupleT((STR, STR)), "tt_os_split({0})", arg("p", STR)), helper=split),
-    "os.fspath": entry(STR, "tt_copy_str({0})", PATH),
+    "os.fspath": entry(STR, "tt_copy_str({0})", arg("path", STR)),
     "os.path.normcase": entry(STR, "tt_copy_str({0})", arg("s", STR)),
     "os.path.isabs": entry(BOOL, "tt_path_isabs({0})", arg("s", STR)),
     "os.path.lexists": entry(BOOL, "tt_path_stat({0}, TT_ANY_LINK)", PATH),
@@ -204,7 +204,7 @@ TABLE = {
     "os.path.getatime": with_files(entry(FLOAT, "tt_fs_time({0}, 7, {line})", FILENAME)),
     "os.path.getmtime": with_files(entry(FLOAT, "tt_fs_time({0}, 9, {line})", FILENAME)),
     "os.path.getctime": with_files(entry(FLOAT, "tt_fs_time({0}, 11, {line})", FILENAME)),
-    "os.path.samefile": with_files(entry(BOOL, "tt_fs_samefile({0}, {1}, {line})", arg("f1", STR), arg("f2", STR))),
+    "os.path.samefile": with_files(entry(BOOL, "tt_fs_samefile({0}, {1}, {line})", passed("f1"), passed("f2"))),
 }
 PLATFORM = (
     *("F_OK", "R_OK", "W_OK", "X_OK"),

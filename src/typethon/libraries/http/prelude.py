@@ -4,17 +4,17 @@ from encodings.aliases import aliases
 from pkgutil import iter_modules
 from string import Template
 
-from typethon.middle.limits import AS_INT, Param
+from typethon.middle.limits import AS_INT, AS_SYSTEM, Param, Result, Waits
 from typethon.middle.natives import Natives, native
-from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NONE, STR, CoroT, Type
+from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NONE, STR, CoroT
 
 CALLS, WAITING = "client/http_calls.h", "client/http_async.h"
-SIGNATURES: dict[str, tuple[tuple[Param, ...], Type, str]] = {
+SIGNATURES: dict[str, tuple[tuple[Param, ...], Result, str]] = {
     "open_client": ((BOOL, AS_INT, STR), INT, "open_client"),
     "close_client": ((INT,), NONE, "close_client"),
     "closed": ((INT,), BOOL, "closed"),
     "start": ((INT, STR, STR, STR, STR, BYTES, FLOAT, BOOL, INT), INT, "start"),
-    "run": ((INT,), NONE, "run"),
+    "run": ((INT,), Waits(NONE), "run"),
     "wait": ((INT,), CoroT("$future_net", NONE, native="Anet"), "wait"),
     "release": ((INT,), NONE, "release"),
     "error": ((INT,), INT, "error"),
@@ -30,7 +30,7 @@ SIGNATURES: dict[str, tuple[tuple[Param, ...], Type, str]] = {
     "note": ((INT, INT, STR), NONE, "note"),
     "noted": ((INT, INT), STR, "noted"),
     "verify": ((INT, BOOL), NONE, "verify"),
-    "trust": ((INT, STR), NONE, "trust"),
+    "trust": ((INT, AS_SYSTEM), NONE, "trust"),
     "verifies": ((INT,), BOOL, "verifies"),
     "names": ((INT, BOOL), NONE, "names"),
     "jar": ((INT,), STR, "jar"),

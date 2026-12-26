@@ -17,7 +17,7 @@ from typethon.middle.library import (
     defined_in,
     internal_name,
 )
-from typethon.middle.limits import AS_INT, AS_SIGNED, AS_WORD, C_INT, Limited, port_of
+from typethon.middle.limits import AS_INT, AS_SIGNED, AS_SYSTEM, AS_WORD, C_INT, Limited, Waits, port_of
 from typethon.middle.natives import Signatures, native_table
 from typethon.middle.types import BOOL, BYTES, COPY_RAISES, FLOAT, INT, NONE, STR, ClassRules, TupleT
 from typethon.syntax.calls import keyword_values
@@ -29,20 +29,20 @@ NO_BUFFER = "a bytes-like object is required, not 'int'"
 OPTION = Limited(INT, replace(C_INT, below=NO_BUFFER, above=NO_BUFFER, error="TypeError"))
 SIGNATURES: Signatures = {
     "socket_open": ((AS_INT, AS_INT, AS_INT), INT),
-    "socket_dial": ((STR, INT, FLOAT), INT),
-    "socket_connect": ((INT, STR, port_of("connect"), AS_WORD, AS_WORD), INT),
+    "socket_dial": ((AS_SYSTEM, INT, FLOAT), Waits(INT)),
+    "socket_connect": ((INT, AS_SYSTEM, port_of("connect"), AS_WORD, AS_WORD), Waits(INT)),
     "socket_fail": ((AS_INT,), NONE),
     "socket_refused": ((AS_INT, STR), NONE),
-    "socket_bind": ((INT, STR, port_of("bind"), AS_WORD, AS_WORD), INT),
+    "socket_bind": ((INT, AS_SYSTEM, port_of("bind"), AS_WORD, AS_WORD), Waits(INT)),
     "socket_listen": ((INT, AS_SIGNED), NONE),
-    "socket_accept": ((INT,), INT),
+    "socket_accept": ((INT,), Waits(INT)),
     "socket_where": ((INT, BOOL), NONE),
     "socket_host": ((INT,), STR),
     "socket_port": ((INT,), INT),
-    "socket_recv": ((INT, INT, AS_SIGNED), BYTES),
-    "socket_take": ((INT, INT, BOOL), BYTES),
-    "socket_send": ((INT, BYTES, AS_SIGNED, BOOL), INT),
-    "socket_post": ((INT, BYTES, AS_SIGNED, STR, port_of("sendto")), INT),
+    "socket_recv": ((INT, INT, AS_SIGNED), Waits(BYTES)),
+    "socket_take": ((INT, INT, BOOL), Waits(BYTES)),
+    "socket_send": ((INT, BYTES, AS_SIGNED, BOOL), Waits(INT)),
+    "socket_post": ((INT, BYTES, AS_SIGNED, AS_SYSTEM, port_of("sendto")), Waits(INT)),
     "socket_limit": ((INT, FLOAT), NONE),
     "socket_patience": ((INT,), FLOAT),
     "socket_option": ((INT, AS_SIGNED, AS_SIGNED, OPTION), NONE),
@@ -52,8 +52,8 @@ SIGNATURES: Signatures = {
     "socket_fd": ((INT,), INT),
     "socket_share": ((INT,), INT),
     "socket_close": ((INT,), NONE),
-    "socket_secure": ((INT, STR, BOOL, BOOL), STR),
-    "socket_lookup": ((STR, BOOL, STR, AS_SIGNED, AS_SIGNED, AS_SIGNED, AS_SIGNED), STR),
+    "socket_secure": ((INT, AS_SYSTEM, BOOL, BOOL), Waits(STR)),
+    "socket_lookup": ((AS_SYSTEM, BOOL, AS_SYSTEM, AS_SIGNED, AS_SIGNED, AS_SIGNED, AS_SIGNED), Waits(STR)),
 }
 SOCKET = internal_name(MODULE, "socket")
 FOUR = TupleT((STR, INT, INT, INT))

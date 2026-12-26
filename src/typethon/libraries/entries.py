@@ -9,7 +9,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
 from typethon.middle.library import CText, Derived, DerivedCall, Site
 from typethon.middle.limits import Limit
-from typethon.middle.types import INT, EnumT, ListT, Mode, OptT, Type, shares, show
+from typethon.middle.types import INT, STR, EnumT, ListT, Mode, OptT, Type, shares, show
 
 LISTED = "list"
 Kind = Type | str
@@ -22,6 +22,7 @@ class Arg:
     default: str | None = None
     mode: Mode = Mode.READ
     limit: Limit | None = None
+    passed: bool = False
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,7 @@ class Entry:
     label: str = ""
     helper: Callable[[], str] | None = None
     includes: tuple[str, ...] = ()
+    waits: bool = False
 
 
 def arg(
@@ -44,6 +46,14 @@ def arg(
     limit: Limit | None = None,
 ) -> Arg:
     return Arg(name, kinds, default, mode, limit)
+
+
+def passed(name: str, default: str | None = None) -> Arg:
+    return Arg(name, (STR,), default, passed=True)
+
+
+def waiting(made: Entry) -> Entry:
+    return replace(made, waits=True)
 
 
 def entry(ret: Type | str, c: str | Mapping[Type, str], *args: Arg, label: str = "") -> Entry:

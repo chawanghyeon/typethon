@@ -1,5 +1,5 @@
 from typethon.libraries.asyncio.prelude import SYNC_HANDLE
-from typethon.middle.limits import AS_INT
+from typethon.middle.limits import AS_INT, Kept, Waits
 from typethon.middle.natives import Signatures
 from typethon.middle.types import BOOL, FLOAT, INT, NONE, STR
 
@@ -12,7 +12,7 @@ LISTENING: Signatures = {
     "heard_clock": ((), FLOAT),
 }
 SPAWNING: Signatures = {
-    "child_start": ((H, STR, STR, STR, INT), NONE),
+    "child_start": ((Kept(H), STR, STR, STR, INT), Waits(NONE)),
     "child_pipe": ((H, INT, H), BOOL),
     "child_done": ((H,), BOOL),
     "child_code": ((H,), INT),

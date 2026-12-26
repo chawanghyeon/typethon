@@ -1,12 +1,12 @@
 from typethon.libraries.asyncio.prelude import SYNC_HANDLE
-from typethon.middle.limits import AS_SIGNED, port_of
+from typethon.middle.limits import AS_SIGNED, AS_SYSTEM, Kept, port_of
 from typethon.middle.natives import Signatures, native_table
 from typethon.middle.types import BOOL, BYTES, INT, NONE, STR
 
 H = SYNC_HANDLE
 STREAMS_HEADER, LISTEN = "aio/streams.h", "aio/listen.h"
 WIRES: Signatures = {
-    "wire_connect": ((H, STR, port_of("connect")), NONE),
+    "wire_connect": ((H, AS_SYSTEM, port_of("connect")), NONE),
     "wire_idle": ((H,), NONE),
     "wire_input": ((H,), NONE),
     "wire_is": ((H, INT), BOOL),
@@ -25,7 +25,7 @@ WIRES: Signatures = {
     "wire_port": ((H, BOOL), INT),
 }
 LISTENERS: Signatures = {
-    "server_listen": ((H, STR, port_of("bind"), AS_SIGNED, INT), NONE),
+    "server_listen": ((Kept(H), AS_SYSTEM, port_of("bind"), AS_SIGNED, INT), NONE),
     "server_is": ((H, INT), BOOL),
     "server_check": ((H,), NONE),
     "server_take": ((H, H), BOOL),

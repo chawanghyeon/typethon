@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from typethon.middle.types import INT, Type
+from typethon.middle.types import INT, STR, Type
 
 
 @dataclass(frozen=True)
@@ -19,7 +19,24 @@ class Limited:
     limit: Limit
 
 
-Param = Type | Limited
+@dataclass(frozen=True)
+class Passed:
+    type: Type
+
+
+@dataclass(frozen=True)
+class Kept:
+    type: Type
+
+
+@dataclass(frozen=True)
+class Waits:
+    type: Type
+
+
+Param = Type | Limited | Passed | Kept
+Result = Type | Waits
+AS_SYSTEM = Passed(STR)
 LEAST, MOST, WORDS = -(2**31), 2**31 - 1, 2**32 - 1
 TOO_LARGE = "Python int too large to convert to C int"
 NO_USER, NO_GROUP = "uid is less than minimum", "gid is less than minimum"

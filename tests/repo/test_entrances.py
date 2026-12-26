@@ -1,7 +1,9 @@
 import re
 from collections.abc import Iterator
-from functools import cache
 from pathlib import Path
+
+from support.c_calls import Function, callers, calls, handed_on, runtime_functions
+from support.c_calls import functions as c_functions
 
 from typethon.libraries.entries import Entry
 from typethon.libraries.registry import LIBRARIES
@@ -30,7 +32,6 @@ FIXED = {
     "tt_tree_class",
     "tt_web_mime_of",
 }
-WHOLE = re.compile(r"^(?:static |inline )+[\w ]+?[ *]+(\w+)\(([^;{}]*?)\) \{(.*?)(?:^\}|\}$)", re.MULTILINE | re.DOTALL)
 NARROW = r"int|unsigned|unsigned int|u?int(?:8|16|32)_t|char|short|pid_t|mode_t|uid_t|gid_t|uInt|socklen_t"
 CUT = re.compile(rf"\((?:{NARROW})\)")
 NARROWING = re.compile(rf"{CUT.pattern}\{{\d\}}")
@@ -39,10 +40,14 @@ WHOLE_NUMBER = rf"\((?:{NARROW}|u?int64_t|time_t|long|suseconds_t|size_t|long lo
 ROUNDED = {
     "tt_cmp_if",
     "tt_dec_from_float",
+    "tt_dt_ratio",
     "tt_dt_sp_stamp",
     "tt_dt_stamp_ok",
+    "tt_dt_stamp_us",
     "tt_float_to_int",
+    "tt_fs_instant",
     "tt_near_int",
+    "tt_pyhash_float",
     "tt_ratio",
     "tt_rng_sample",
     "tt_shortest",
@@ -53,12 +58,14 @@ ROUNDED = {
 }
 NARROWED = {
     "tt_any_string",
+    "tt_bcrypt_salt",
     "tt_bytearray_push",
     "tt_bytearray_store",
     "tt_bytes_has_byte",
     "tt_file_open_encoded",
     "tt_file_open_fd",
     "tt_fmt_units",
+    "tt_fs_bits_float",
     "tt_heard_restore",
     "tt_ldexp",
     "tt_net_span",
@@ -68,6 +75,7 @@ NARROWED = {
     "tt_rb_set",
     "tt_rb_span_add",
     "tt_rb_word",
+    "tt_rng_getrandbits",
     "tt_rx_push",
     "tt_rx_spread",
     "tt_rx_start_at",
@@ -100,19 +108,6 @@ def test_only_text_written_in_the_source_is_taken_unchecked() -> None:
     assert callers == FIXED, "text that comes from outside goes through runtime/system/outside.h"
 
 
-def parameters(text: str) -> tuple[str, ...]:
-    names = [part.strip() for part in text.replace("\n", " ").split(",")]
-    return tuple(re.sub(r"\s*\b\w+$", "", name) for name in names)
-
-
-def prototypes() -> dict[str, tuple[tuple[str, ...], str]]:
-    found = {}
-    for path in sorted((SOURCE / "runtime").rglob("*.h")):
-        for name, params, body in WHOLE.findall(path.read_text()):
-            found[name] = parameters(params), params + "\n" + body
-    return found
-
-
 def declared() -> Iterator[tuple[str, int, str | None]]:
     for overloads in LIBRARIES.natives.values():
         for native in overloads:
@@ -123,11 +118,11 @@ def declared() -> Iterator[tuple[str, int, str | None]]:
 
 
 def test_an_integer_is_declared_with_the_type_and_range_of_its_c_parameter() -> None:
-    known = prototypes()
+    known = runtime_functions()
     wrong = [
-        f"{c}: parameter {i + 1} is `{known[c][0][i]}` in C and `{limit or 'int64_t'}` in the table"
+        f"{c}: parameter {i + 1} is `{known[c].params[i]}` in C and `{limit or 'int64_t'}` in the table"
         for c, i, limit in declared()
-        if c in known and known[c][0][i] != (limit or "int64_t")
+        if c in known and known[c].params[i] != (limit or "int64_t")
     ]
     assert wrong == [], "declare the range with a `Limited` type of middle/limits.py"
 
@@ -141,7 +136,7 @@ def entry_tables() -> Iterator[tuple[str, Entry]]:
 
 
 def unlimited(entry: Entry) -> Iterator[str]:
-    known = prototypes_once()
+    known = runtime_functions()
     for text in [entry.c] if isinstance(entry.c, str) else [c for kind, c in entry.c.items() if kind == INT]:
         if NARROWING.search(text):
             yield text
@@ -151,14 +146,9 @@ def unlimited(entry: Entry) -> Iterator[str]:
                 if spot is None or INT not in entry.args[int(spot[1])].kinds:
                     continue
                 limit = entry.args[int(spot[1])].limit
-                takes = known[name][0][i] if name in known else "int"
+                takes = known[name].params[i] if name in known else "int"
                 if takes not in (limit.c if limit else "int64_t", "double"):
                     yield text
-
-
-@cache
-def prototypes_once() -> dict[str, tuple[tuple[str, ...], str]]:
-    return prototypes()
 
 
 def test_a_call_written_in_a_table_names_the_range_of_each_integer() -> None:
@@ -168,18 +158,100 @@ def test_a_call_written_in_a_table_names_the_range_of_each_integer() -> None:
 
 def test_an_integer_is_cut_only_where_it_is_declared() -> None:
     cut = set()
-    for name, (_, text) in prototypes().items():
-        params, body = text.split("\n", 1)
-        wide = "|".join(re.findall(r"\bint64_t (\w+)", params))
-        if wide and re.search(rf"{CUT.pattern}(?:{wide})\b(?!\()", body):
+    for name, f in runtime_functions().items():
+        wide = "|".join(given for given, kind in zip(f.names, f.params, strict=True) if kind == "int64_t")
+        if wide and re.search(rf"{CUT.pattern}(?:{wide})\b(?!\()", f.body):
             cut.add(name)
     assert cut == NARROWED, "take the parameter as its C type and declare its range in the table of the library"
 
 
 def test_a_float_becomes_an_integer_only_where_its_range_is_known() -> None:
     cut = set()
-    for name, (_, text) in prototypes().items():
+    for name, f in runtime_functions().items():
+        text = ", ".join(map(" ".join, zip(f.params, f.names, strict=True))) + f.body
         floats = "|".join({"floor", "ceil", "rint", "trunc", "ldexp", *re.findall(r"\bdouble (\w+)", text)})
         if re.search(rf"{WHOLE_NUMBER}\(*(?:{floats})\b", text):
             cut.add(name)
     assert cut == ROUNDED, "use `tt_near_int`, or refuse a value out of range as `tt_seconds_refused` does"
+
+
+TAKERS = {"tt_cstr", "tt_known_cstr", "tt_path_cstr", "tt_text_cstr", "tt_host_cstr"}
+WAITING = {
+    *("accept", "connect", "recv", "recvfrom", "send", "sendto", "poll", "epoll_wait", "kevent", "nanosleep"),
+    *("open", "openat", "opendir", "read", "write", "fsync", "fopen", "fread", "fwrite", "fgets", "fflush", "fclose"),
+    *("getaddrinfo", "getline", "gethostbyaddr", "gethostbyname", "system", "waitpid"),
+    *("sqlite3_exec", "sqlite3_open_v2", "sqlite3_step"),
+}
+ON_LOOP = ("aio/", "server/http.h", "server/http_request.h", "server/stream.h", "server/websocket.h")
+SAID = {"tt_out_failed", "tt_out_write", "tt_panic_exit", "tt_write_error"}
+KEPT = re.compile(r"(?:->|\.)\w+ = \*?(\w+)(?:->obj)?[;,}]")
+
+
+def entry_calls() -> Iterator[tuple[str, Entry, str, list[str]]]:
+    for key, entry in entry_tables():
+        for text in [entry.c] if isinstance(entry.c, str) else entry.c.values():
+            yield from ((key, entry, name, given) for name, given in calls(text))
+
+
+def everything() -> dict[str, Function]:
+    known = dict(runtime_functions())
+    for _, entry in entry_tables():
+        known |= {} if entry.helper is None else c_functions(entry.helper())
+    return known
+
+
+def test_a_text_that_goes_to_the_system_is_declared() -> None:
+    known = everything()
+    taken = handed_on(known, TAKERS)
+    wrong = [
+        f"{name}: argument {i + 1}"
+        for name, overloads in LIBRARIES.natives.items()
+        for native in overloads
+        for i in range(len(native.params))
+        if ((native.c, i) in taken) != (i in native.passed)
+    ]
+    declared = {(key, i) for key, entry in entry_tables() for i, a in enumerate(entry.args) if a.passed}
+    found = {
+        (key, int(part[1:-1]))
+        for key, _, name, given in entry_calls()
+        for i, part in enumerate(given)
+        if (name, i) in taken and re.fullmatch(r"\{\d\}", part)
+    }
+    wrong += [f"{key}: argument {i + 1}" for key, i in sorted(declared ^ found)]
+    assert wrong == [], "write `AS_SYSTEM` or `passed(...)` for a text the C hands on to the system, and only there"
+
+
+def test_a_call_that_waits_is_declared() -> None:
+    known = everything()
+    start = {
+        name
+        for name, f in known.items()
+        if not f.file.startswith(ON_LOOP) and any(called in WAITING for called, _ in calls(f.body))
+    }
+    waiting = callers(known, start, SAID)
+    wrong = [
+        name
+        for name, overloads in LIBRARIES.natives.items()
+        for native in overloads
+        if native.waits != (native.c in waiting)
+    ]
+    held = {key for key, _, name, _ in entry_calls() if name in waiting | WAITING}
+    wrong += sorted(held ^ {key for key, entry in entry_tables() if entry.waits})
+    assert wrong == [], "write `waits` for a call whose C may wait for the system, and only there"
+
+
+def kept_by(f: Function) -> set[int]:
+    held = {found[1] for found in KEPT.finditer(f.body)} & set(f.names)
+    return {i for i, name in enumerate(f.names) if name in held and "*" in f.params[i]}
+
+
+def test_an_argument_that_the_c_keeps_is_declared() -> None:
+    known = everything()
+    wrong = [
+        name
+        for name, overloads in LIBRARIES.natives.items()
+        for native in overloads
+        if native.c in known and kept_by(known[native.c]) != native.kept
+    ]
+    wrong += [f"{key}: {name}" for key, _, name, _ in entry_calls() if name in known and kept_by(known[name])]
+    assert wrong == [], "write `Kept(...)` for a counted handle the C keeps, and copy anything else that it keeps"

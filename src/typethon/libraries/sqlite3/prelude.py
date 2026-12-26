@@ -1,16 +1,17 @@
-from typethon.middle.natives import Natives, native_table
-from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NONE, STR, Prim, Type
+from typethon.middle.limits import AS_SYSTEM, Waits
+from typethon.middle.natives import Natives, Signatures, native_table
+from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NONE, STR, Prim
 
 SQLITE = "system/sqlite.h"
 H = Prim("sqlite")
-SIGNATURES: dict[str, tuple[tuple[Type, ...], Type]] = {
-    "open": ((STR, FLOAT, STR, BOOL, BOOL), H),
+SIGNATURES: Signatures = {
+    "open": ((AS_SYSTEM, FLOAT, STR, BOOL, BOOL), Waits(H)),
     "cursor": ((H,), H),
     "share": ((H,), H),
-    "execute": ((H, STR, BYTES, BOOL), NONE),
-    "script": ((H, STR), NONE),
-    "commit": ((H,), NONE),
-    "rollback": ((H,), NONE),
+    "execute": ((H, STR, BYTES, BOOL), Waits(NONE)),
+    "script": ((H, AS_SYSTEM), Waits(NONE)),
+    "commit": ((H,), Waits(NONE)),
+    "rollback": ((H,), Waits(NONE)),
     "close": ((H,), NONE),
     "close_cursor": ((H,), NONE),
     "in_transaction": ((H,), BOOL),

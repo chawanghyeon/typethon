@@ -1,4 +1,4 @@
-from typethon.middle.limits import AS_INT
+from typethon.middle.limits import AS_INT, AS_SYSTEM, Waits
 from typethon.middle.natives import Natives, Signatures, native_table
 from typethon.middle.types import BOOL, BYTES, EXCEPTION, INT, NONE, STR, ClassT, CoroT
 
@@ -76,10 +76,10 @@ SIGNATURES: dict[str, Signatures] = {
     },
     SEND: {
         "quote_path": ((STR,), STR),
-        "file_size": ((STR,), INT),
-        "file_etag": ((STR,), STR),
-        "file_date": ((STR,), STR),
-        "file_range": ((STR, INT, INT), BYTES),
+        "file_size": ((AS_SYSTEM,), INT),
+        "file_etag": ((AS_SYSTEM,), STR),
+        "file_date": ((AS_SYSTEM,), STR),
+        "file_range": ((AS_SYSTEM, INT, INT), Waits(BYTES)),
         "mime_of": ((STR,), STR),
         "random_hex": ((INT,), STR),
         "static_lookup": ((STR, STR, BOOL), STR),

@@ -446,7 +446,7 @@ def closing(text: str, start: int) -> int:
 def arguments_in(text: str, opens: str = "[", closes: str = "]") -> list[str]:
     depth, parts = 0, [""]
     for c in text:
-        depth += (c == opens) - (c == closes)
+        depth += (c in opens) - (c in closes)
         if c == "," and depth == 0:
             parts.append("")
         else:
