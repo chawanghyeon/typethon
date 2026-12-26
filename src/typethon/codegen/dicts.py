@@ -83,7 +83,7 @@ def entry_functions(t: DictT) -> list[str]:
     drop_key = "" if is_copy(t.key) else drop(t.key, "&d->keys.data[e]")
     opt, pair = ctype(or_none(t.value)), ctype(TupleT((t.key, t.value)))
     pairs = ctype(ListT(TupleT((t.key, t.value))))
-    live_last = live_entry("&d->gone", "e")
+    lp, live_last = mangle(ListT(TupleT((t.key, t.value)))), live_entry("&d->gone", "e")
     return [
         f"static void tt_put_{m}({ct} *d, {k} k, {v} v) {{ int64_t e = tt_find_{m}(d, &k); "
         f"if (e >= 0) {{ {n.drop_key} {drop_value} d->vals.data[e] = v; return; }} "
@@ -104,7 +104,7 @@ def entry_functions(t: DictT) -> list[str]:
         f"static void tt_extend_pairs_{m}({ct} *d, {pairs} *o) {{ for (int64_t i = 0; i < o->len; i++) "
         f"tt_put_{m}(d, {duplicate(t.key, 'o->data[i].f0')}, {duplicate(t.value, 'o->data[i].f1')}); }}",
         f"static void tt_absorb_pairs_{m}({ct} *d, {pairs} o) {{ for (int64_t i = 0; i < o.len; i++) "
-        f"tt_put_{m}(d, o.data[i].f0, o.data[i].f1); tt_free(o.data); }}",
+        f"tt_put_{m}(d, o.data[i].f0, o.data[i].f1); tt_free(tt_block_{lp}(&o)); }}",
         f"static bool tt_has_{m}({ct} *d, {karg}) {{ return tt_find_{m}(d, {kptr}) >= 0; }}",
         f"static void tt_unlink_{m}({ct} *d, int64_t h) {{ int64_t e = d->slots[h]; d->slots[h] = {DELETED}; "
         f"if (!d->gone.len && !tt_reserve_{lb}(&d->gone, d->keys.len)) tt_out_of_memory(); "
