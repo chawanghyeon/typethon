@@ -1,4 +1,5 @@
 import ast
+import re
 from collections.abc import Callable
 
 from typethon.diagnostics.codes import Code
@@ -30,6 +31,7 @@ MODES = {"match": 0, "fullmatch": 1, "search": 2}
 PID = "$pid"
 OF_BYTES = {"Pattern": "ReBytesPattern", "Match": "ReBytesMatch"}
 SHOWN = {found[kind]: f"re.{kind}" for kind in OF_BYTES for found in (CLASSES, OF_BYTES)}
+SHOWN["ReError"] = f"re.{re.error.__name__}"
 
 
 def without_import(stmt: ast.stmt) -> tuple[ast.stmt | None, bool]:

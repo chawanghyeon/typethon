@@ -47,11 +47,12 @@ def class_shown(prog: Program, name: str) -> list[str]:
     t, m, ct = ClassT(name), mangle(ClassT(name)), ctype(ClassT(name))
     user_repr, user_str = method_of(prog.funcs, name, "__repr__"), method_of(prog.funcs, name, "__str__")
     fields = [(fn, ft, f"&p->f_{fn}") for fn, ft in c.fields.items() if fn not in c.unshown]
+    written = prog.class_names.get(name, name.partition("[")[0])
     if c.thrown:
-        shown = f'tt_out_text("{name}("); tt_repr_str(&p->f_$args_text); tt_out_text(")");'
+        shown = f'tt_out_text("{written}("); tt_repr_str(&p->f_$args_text); tt_out_text(")");'
         text = "tt_print_str(&p->f_$args_text);"
     else:
-        shown, text = shown_fields(name.partition("[")[0], fields), f"tt_repr_{mangle(t)}(p);"
+        shown, text = shown_fields(written, fields), f"tt_repr_{mangle(t)}(p);"
     shown = user_text(user_repr.name) if user_repr else shown
     text = user_text(user_str.name) if user_str else text
     guard = "if (tt_too_deep()) return; " if reaches_itself(prog.classes, name) else ""
