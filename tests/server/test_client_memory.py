@@ -15,7 +15,7 @@ static void inflated(const char *coding, const unsigned char *body, int64_t size
     char why[200] = "";
     tt_net_buf raw = {NULL, 0, 0};
     tt_net_put(&raw, (const char *)body, size);
-    int rc = tt_net_decode(coding, (int64_t)strlen(coding), &raw, why, sizeof why);
+    int rc = tt_net_decode(coding, (int64_t)strlen(coding), false, &raw, why, sizeof why);
     printf("%s %d %lld %s\\n", coding, rc, (long long)raw.len, why);
     tt_net_clear(&raw);
 }
@@ -71,6 +71,6 @@ def test_a_body_too_large_for_memory_is_an_error_and_not_an_exit(tmp_path: Path)
     assert small.rstrip() == f"deflate 0 {len(fits)}"
     assert bomb == f"deflate {MEM_ERROR} {len(bodies['bomb'])} {failed(MEM_ERROR, 'out of memory')}"
     assert bare.startswith(f"deflate 0 {len(fits)}")
-    assert cut.split()[:2] != ["deflate", "0"]
+    assert cut.split()[:2] == ["deflate", "0"]
     assert gzip == f"gzip {DATA_ERROR} {len(bodies['small'])} {failed(DATA_ERROR, 'incorrect header check')}"
     assert unframed == "1 1"

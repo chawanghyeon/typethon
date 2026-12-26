@@ -77,6 +77,10 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(b"hello")
         self.close_connection = True
 
+    def members(self, last: bytes, cut: int) -> None:
+        parts = gzip.compress(b"one ", mtime=0) + gzip.compress(b"two", mtime=0) + last
+        self.reply(200, parts[: len(parts) - cut], {"Content-Encoding": "gzip"})
+
     def packed(self, times: int) -> None:
         body = b"packed"
         for _ in range(times):
@@ -149,6 +153,10 @@ class Handler(BaseHTTPRequestHandler):
             "/length/letters": lambda: self.framed("5x"),
             "/length/empty": lambda: self.framed(""),
             "/length/return": lambda: self.framed("5", "a=1\rX-Admin: yes"),
+            "/members": lambda: self.members(b"", 0),
+            "/members/spoiled": lambda: self.members(b"junk", 0),
+            "/members/cut": lambda: self.members(b"", 9),
+            "/cut": lambda: self.reply(200, zlib.compress(b"deflated")[:-4], {"Content-Encoding": "deflate"}),
             "/packed/5": lambda: self.packed(5),
             "/packed/6": lambda: self.packed(6),
             "/wide": lambda: self.wide(40_000),

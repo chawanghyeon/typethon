@@ -129,27 +129,35 @@ static int tt_net_inflate_step(z_stream *z, int64_t *left, tt_net_buf *out) {
     return rc;
 }
 
-static int tt_net_inflate(const tt_net_buf *in, int window, tt_net_buf *out, char *why, size_t room) {
+static int tt_net_inflate(const tt_net_buf *in, int window, bool members, tt_net_buf *out, char *why, size_t room) {
     z_stream z;
     memset(&z, 0, sizeof z);
     int64_t left = in->len;
     int rc = inflateInit2(&z, window);
     z.next_in = (Bytef *)in->ptr;
-    while (rc == Z_OK) rc = tt_net_inflate_step(&z, &left, out);
-    if (rc != Z_STREAM_END) tt_net_inflate_text(&z, rc, why, room);
+    bool later = false;
+    while (rc == Z_OK) {
+        rc = tt_net_inflate_step(&z, &left, out);
+        if (!members || rc != Z_STREAM_END || left + (int64_t)z.avail_in == 0) continue;
+        later = true;
+        rc = inflateReset(&z);
+    }
+    bool ended = rc == Z_STREAM_END || (rc == Z_BUF_ERROR && left + (int64_t)z.avail_in == 0);
+    if (later && rc == Z_DATA_ERROR) ended = true;
+    if (!ended) tt_net_inflate_text(&z, rc, why, room);
     inflateEnd(&z);
-    return rc == Z_STREAM_END ? Z_OK : rc;
+    return ended ? Z_OK : rc;
 }
 
-static int tt_net_decode_one(const char *name, int64_t n, tt_net_buf *body, char *why, size_t room) {
+static int tt_net_decode_one(const char *name, int64_t n, bool members, tt_net_buf *body, char *why, size_t room) {
     bool gzip = tt_net_has_word(name, n, "gzip");
     bool deflate = tt_net_has_word(name, n, "deflate");
     if (!gzip && !deflate) return Z_OK;
     tt_net_buf out = {NULL, 0, 0};
-    int rc = tt_net_inflate(body, gzip ? 31 : 15, &out, why, room);
+    int rc = tt_net_inflate(body, gzip ? 31 : 15, gzip && members, &out, why, room);
     if (rc != Z_OK && rc != Z_MEM_ERROR && deflate) {
         out.len = 0;
-        rc = tt_net_inflate(body, -15, &out, why, room);
+        rc = tt_net_inflate(body, -15, false, &out, why, room);
     }
     if (rc == Z_OK) {
         tt_net_clear(body);
@@ -160,13 +168,13 @@ static int tt_net_decode_one(const char *name, int64_t n, tt_net_buf *body, char
     return rc;
 }
 
-static int tt_net_decode(const char *list, int64_t n, tt_net_buf *body, char *why, size_t room) {
+static int tt_net_decode(const char *list, int64_t n, bool members, tt_net_buf *body, char *why, size_t room) {
     int64_t end = n;
     int rc = Z_OK;
     while (end > 0 && rc == Z_OK && body->len > 0) {
         int64_t start = end;
         while (start > 0 && list[start - 1] != ',') start--;
-        rc = tt_net_decode_one(list + start, end - start, body, why, room);
+        rc = tt_net_decode_one(list + start, end - start, members, body, why, room);
         end = start > 0 ? start - 1 : 0;
     }
     return rc;

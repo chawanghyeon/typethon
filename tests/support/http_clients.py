@@ -151,8 +151,13 @@ def others() -> None:
     print(httpx.get(URL + "/auth/seen", auth=("x", "y")).text.partition(" | ")[2], httpx.Timeout(3.0))
 
 
+def compressed() -> None:
+    for path in ("/members", "/members/spoiled", "/members/cut", "/cut"):
+        print(httpx.get(URL + path).content, requests.get(URL + path).content)
+
+
 def main() -> None:
-    steps: list[Callable[[], None]] = [sessions, sent, read, failures, others]
+    steps: list[Callable[[], None]] = [sessions, sent, read, failures, others, compressed]
     for step in steps:
         step()
 

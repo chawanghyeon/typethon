@@ -930,7 +930,7 @@ static int tt_net_finish(tt_net_req *r) {
     bool decodes = r->client->style == TT_NS_HTTPX || r->client->style == TT_NS_REQUESTS;
     if (decodes && tt_net_find_header(r->head.headers.ptr, "content-encoding", &coding, &size)) {
         if (tt_net_chained(r, coding, size, why, sizeof why)) return tt_net_undecoded(r, why);
-        if (tt_net_decode(coding, size, &r->raw, why, sizeof why) != Z_OK) return tt_net_undecoded(r, why);
+        if (tt_net_decode(coding, size, r->client->style == TT_NS_REQUESTS, &r->raw, why, sizeof why) != Z_OK) return tt_net_undecoded(r, why);
     }
     tt_net_conn_done(r);
     r->phase = TT_NP_DONE;
