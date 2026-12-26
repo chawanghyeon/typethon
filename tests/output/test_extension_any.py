@@ -73,6 +73,39 @@ UnicodeEncodeError 'utf-8' codec can't encode character '\\ud800' in position 0:
 """
 
 
+APART = """import mod
+
+
+class Apart(str):
+    __hash__ = object.__hash__
+
+    def __eq__(self, other):
+        return self is other
+
+
+class Odd(int):
+    __hash__ = int.__hash__
+
+    def __eq__(self, other):
+        return self is other
+
+
+for given in ({Apart("a"): 1, Apart("a"): 2}, {"in": {Odd(7): "x", Odd(7): "y"}}):
+    try:
+        print(mod.same(given))
+    except TypeError as e:
+        print(e)
+"""
+MERGED = """same() argument 'value' key 'a' must be str, not Apart equal to another key
+same() argument 'value' value of key 'in' key 7 must be int, not Odd equal to another key
+"""
+
+
+def test_keys_that_would_become_one_key_of_a_json_value_are_refused(tmp_path: Path) -> None:
+    got, _ = both(tmp_path, MODULE, APART)
+    assert got == MERGED
+
+
 def test_a_json_value_crosses_into_python_and_back(tmp_path: Path) -> None:
     got, want = both(tmp_path, MODULE, CALLS)
     assert got == want

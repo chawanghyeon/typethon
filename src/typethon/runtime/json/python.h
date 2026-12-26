@@ -59,6 +59,8 @@ static int tt_py_json_dict(const tt_py_at *at, PyObject *o, tt_JsonTree *out) {
         int ok = tt_py_json_key(&key, w.key, &name) && tt_py_json_tree(&in, w.item, &item);
         if (ok) tt_any_set(out, &name, item);
         else tt_drop_JsonTree(&item);
+        const char *kind = PyUnicode_Check(w.key) ? "str" : "int";
+        if (ok && out->block->len != w.at) ok = tt_py_unlike(&key, kind, w.key, "equal to another key");
         tt_drop_JsonTree(&name);
         if (!ok) tt_py_walk_stop(&w);
     }
