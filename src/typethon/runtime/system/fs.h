@@ -198,9 +198,8 @@ static tt_str tt_fs_expanduser(tt_str *text, int line) {
             home = pw ? pw->pw_dir : NULL;
         }
     } else {
-        char *name = tt_alloc((size_t)tt_size(i, 1, 1));
-        memcpy(name, text->ptr + 1, (size_t)i - 1);
-        name[i - 1] = 0;
+        char *name = tt_path_cstr(&(tt_str){.ptr = text->ptr + 1, .len = i - 1}, line);
+        if (name == NULL) return tt_no_str();
         struct passwd *pw = getpwnam(name);
         tt_free(name);
         home = pw ? pw->pw_dir : NULL;

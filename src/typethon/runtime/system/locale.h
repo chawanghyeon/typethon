@@ -13,7 +13,7 @@ static char *tt_fs_locale_held(int category) {
 }
 
 static tt_str tt_fs_locale_set(int category, tt_str *name, int line) {
-    char *wanted = tt_path_cstr(name, line);
+    char *wanted = tt_text_cstr(name, line);
     if (!wanted) return tt_no_str();
     char *before = tt_fs_locale_held(category);
     tt_str chosen = tt_fs_locale_name(before ? setlocale(category, wanted) : NULL, line);

@@ -27,7 +27,8 @@ static int64_t tt_httpd_failed(int fd, int code, int line) {
 
 static int64_t tt_httpd_listen(tt_str *host, uint16_t port, int backlog, int line) {
     struct addrinfo wanted = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM, .ai_flags = AI_PASSIVE}, *found = NULL;
-    char service[8], *name = tt_cstr(host);
+    char service[8], *name = tt_host_cstr(host, line);
+    if (name == NULL) return -1;
     snprintf(service, sizeof service, "%d", port);
     int code = getaddrinfo(host->len ? name : NULL, service, &wanted, &found);
     tt_free(name);

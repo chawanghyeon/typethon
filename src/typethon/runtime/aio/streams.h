@@ -137,14 +137,18 @@ static void tt_lookup_run(void *arg) {
     if (l->code != 0) l->found = NULL;
 }
 
+static char *tt_lookup_of(tt_str *host, int line) {
+    return host->len > 0 ? tt_text_cstr(host, line) : NULL;
+}
+
 static bool tt_lookup_done(void *frame, tt_task *self) {
     tt_lookup *l = frame;
     l->ready(l->owner);
     return true;
 }
 
-static void tt_lookup_start(tt_lookup *l, tt_str *host, int64_t port, int flags) {
-    l->host = host->len > 0 ? tt_cstr(host) : NULL;
+static void tt_lookup_start(tt_lookup *l, char *host, int64_t port, int flags) {
+    l->host = host;
     snprintf(l->service, sizeof l->service, "%lld", (long long)port);
     l->alarm = tt_alarm(tt_lookup_done, l);
     l->flags = l->host ? flags | AI_NUMERICHOST : flags;
@@ -458,12 +462,14 @@ static void tt_dial_named(void *owner) {
 }
 
 static void tt_wire_connect(tt_sync *h, tt_str *host, uint16_t port, int line) {
+    char *name = tt_lookup_of(host, line);
+    if (tt_unwinding) return;
     tt_wire *w = tt_wire_new(h->obj);
     tt_dial *d = tt_alloc(sizeof(tt_dial));
     *d = (tt_dial){.wire = w, .fd = -1, .same = true, .names = {.ready = tt_dial_named, .owner = d}};
     d->alarm = tt_alarm(tt_dial_ready, d);
     w->dial = d;
-    tt_lookup_start(&d->names, host, port, 0);
+    tt_lookup_start(&d->names, name, port, 0);
 }
 
 static void tt_wire_idle(tt_sync *h, int line) { tt_wire_new(h->obj)->reads = true; }

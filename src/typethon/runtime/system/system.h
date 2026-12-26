@@ -14,8 +14,8 @@ static void tt_args_set(int argc, char **argv) {
 
 
 static const char *tt_env_lookup(tt_str *k) {
-    if (memchr(k->ptr, 0, (size_t)k->len)) return NULL;
-    char *name = tt_cstr(k);
+    char *name = tt_known_cstr(k);
+    if (name == NULL) return NULL;
     const char *v = getenv(name);
     tt_free(name);
     return v;
@@ -85,8 +85,8 @@ static int64_t tt_path_ext_at(tt_str *p) {
 enum { TT_ANY_LINK = -1 };
 
 static bool tt_path_stat(tt_str *p, int kind) {
-    if (memchr(p->ptr, 0, (size_t)p->len)) return false;
-    char *c = tt_cstr(p);
+    char *c = tt_known_cstr(p);
+    if (c == NULL) return false;
     struct stat st;
     int r = kind == S_IFLNK || kind == TT_ANY_LINK ? lstat(c, &st) : stat(c, &st);
     bool found = r == 0 && (kind <= 0 || (st.st_mode & S_IFMT) == (mode_t)kind);
@@ -176,7 +176,7 @@ static void tt_time_sleep(double secs, int line) {
 }
 
 static tt_str tt_time_format(tt_str *format, const struct tm *parts, int line) {
-    char *f = tt_path_cstr(format, line);
+    char *f = tt_text_cstr(format, line);
     if (!f) return tt_no_str();
     for (size_t cap = 256;; cap *= 2) {
         char *buf = tt_alloc(cap);

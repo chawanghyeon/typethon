@@ -178,7 +178,7 @@ static int tt_socket_placed(tt_socket_place *p, tt_socket *s, tt_str *host, uint
     int family = s->family;
     p->at.ss_family = (sa_family_t)family;
     if (family == AF_UNIX) return tt_socket_path(p, host, line);
-    char *name = tt_path_cstr(host, line);
+    char *name = tt_host_cstr(host, line);
     if (name == NULL) return -1;
     const char *sought = *name == 0 ? NULL : strcmp(name, "<broadcast>") == 0 ? "255.255.255.255" : name;
     struct addrinfo asked = {.ai_family = family, .ai_socktype = SOCK_DGRAM, .ai_flags = AI_PASSIVE}, *found = NULL;
@@ -236,7 +236,7 @@ static void tt_socket_refused(int code, tt_str *why, int line) {
 
 static int64_t tt_socket_dial(tt_str *host, int64_t port, double seconds, int line) {
     struct addrinfo asked = {.ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM}, *found = NULL;
-    char service[24], *name = tt_path_cstr(host, line);
+    char service[24], *name = tt_text_cstr(host, line);
     if (name == NULL) return -1;
     snprintf(service, sizeof service, "%lld", (long long)port);
     tt_sock_unresolved = getaddrinfo(name, service, &asked, &found);
@@ -446,7 +446,7 @@ static int tt_socket_greet(tt_socket *s, char *why, size_t room, int line) {
 static tt_str tt_socket_secure(int64_t id, tt_str *host, bool chain, bool named, int line) {
     char why[300] = "";
     tt_socket *s = tt_socket_of(id, line);
-    char *name = s == NULL ? NULL : tt_path_cstr(host, line);
+    char *name = s == NULL ? NULL : tt_unbroken_cstr(host, TT_TYPE_ERROR, TT_BROKEN_ARGUMENT, line);
     if (name == NULL) return tt_no_str();
     s->at = s->len = 0;
     if (s->ssl != NULL) tt_hc_tls.ssl_free(s->ssl);
@@ -479,7 +479,7 @@ static tt_str tt_socket_lookup(tt_str *host, bool given, tt_str *service, int fa
     struct addrinfo asked = {.ai_family = family, .ai_socktype = kind}, *found = NULL;
     asked.ai_protocol = proto;
     asked.ai_flags = flags;
-    char *name = tt_path_cstr(host, line), *port = name == NULL ? NULL : tt_path_cstr(service, line);
+    char *name = tt_text_cstr(host, line), *port = name == NULL ? NULL : tt_text_cstr(service, line);
     if (port != NULL) tt_sock_unresolved = getaddrinfo(given ? name : NULL, *port ? port : NULL, &asked, &found);
     tt_free(name);
     tt_free(port);

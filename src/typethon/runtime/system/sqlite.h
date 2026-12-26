@@ -154,7 +154,8 @@ static const char *tt_sq_begin_text(tt_str *level) {
 static tt_sqlite tt_sqlite_open(tt_str *path, double timeout, tt_str *level, bool implicit, bool uri, int line) {
     tt_sqlite none = {NULL};
     sqlite3 *db = NULL;
-    char *name = tt_sq_copy(path->ptr, path->len);
+    char *name = tt_path_cstr(path, line);
+    if (name == NULL) return none;
     int flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | (uri ? SQLITE_OPEN_URI : 0);
     int rc = sqlite3_open_v2(name, &db, flags, NULL);
     tt_free(name);
@@ -447,11 +448,8 @@ static void tt_sqlite_script(tt_sqlite *h, tt_str *script, int line) {
     c->rowcount = -1;
     sqlite3 *db = c->conn->db;
     if (!sqlite3_get_autocommit(db) && !tt_sq_exec(db, "COMMIT", line)) return;
-    if (script->len && memchr(script->ptr, 0, (size_t)script->len)) {
-        tt_raise(TT_SQ_PROGRAMMINGERROR, "the script contains a null character", line);
-        return;
-    }
-    char *text = tt_sq_copy(script->ptr, script->len);
+    char *text = tt_text_cstr(script, line);
+    if (text == NULL) return;
     const char *at = text;
     while (*at && !tt_unwinding) {
         sqlite3_stmt *st = NULL;

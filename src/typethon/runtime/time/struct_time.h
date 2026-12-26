@@ -44,7 +44,7 @@ static double tt_tm_make(int line) {
 }
 
 static tt_str tt_tm_format(tt_str *format, tt_str *zone, int64_t offset, bool known, int line) {
-    char *name = known ? tt_cstr(zone) : NULL;
+    char *name = known ? tt_known_cstr(zone) : NULL;
     struct tm given = tt_tm_now;
     given.TT_TM_ZONE = name;
     given.TT_TM_OFFSET = (long)offset;

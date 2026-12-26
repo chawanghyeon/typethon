@@ -189,6 +189,8 @@ static void tt_server_named(void *owner) {
 }
 
 static void tt_server_listen(tt_sync *h, tt_str *host, uint16_t port, int backlog, int64_t flags, int line) {
+    char *name = tt_lookup_of(host, line);
+    if (tt_unwinding) return;
     tt_server *s = tt_alloc(sizeof(tt_server));
     *s = (tt_server){.home = h->obj, .flags = flags, .next = tt_servers};
     s->names.ready = tt_server_named;
@@ -199,7 +201,7 @@ static void tt_server_listen(tt_sync *h, tt_str *host, uint16_t port, int backlo
     h->obj->extra = s;
     h->obj->drop_extra = tt_server_drop;
     tt_wire_close_all = tt_servers_cut;
-    tt_lookup_start(&s->names, host, port, AI_PASSIVE);
+    tt_lookup_start(&s->names, name, port, AI_PASSIVE);
 }
 
 static void tt_server_left(tt_syncobj *home) {

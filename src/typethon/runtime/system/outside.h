@@ -34,10 +34,24 @@ static char *tt_cstr(tt_str *s) {
     return name;
 }
 
+static char *tt_known_cstr(tt_str *s) { return memchr(s->ptr, 0, (size_t)s->len) ? NULL : tt_cstr(s); }
+
+#define TT_BROKEN_ARGUMENT "argument must be encoded string without null bytes, not str"
+
+static char *tt_unbroken_cstr(tt_str *s, int error, const char *said, int line) {
+    char *whole = tt_known_cstr(s);
+    if (whole == NULL) tt_raise(error, said, line);
+    return whole;
+}
+
 static char *tt_path_cstr(tt_str *path, int line) {
-    if (memchr(path->ptr, 0, (size_t)path->len)) {
-        tt_raise(TT_VALUE_ERROR, "embedded null byte", line);
-        return NULL;
-    }
-    return tt_cstr(path);
+    return tt_unbroken_cstr(path, TT_VALUE_ERROR, "embedded null byte", line);
+}
+
+static char *tt_text_cstr(tt_str *text, int line) {
+    return tt_unbroken_cstr(text, TT_VALUE_ERROR, "embedded null character", line);
+}
+
+static char *tt_host_cstr(tt_str *host, int line) {
+    return tt_unbroken_cstr(host, TT_TYPE_ERROR, "host name must not contain null character", line);
 }

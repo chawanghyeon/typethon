@@ -36,8 +36,15 @@ static void tt_sock_allow(int fd, int level, int option) {
 static int tt_sock_unresolved;
 static int tt_sock_unknown;
 
+static char *tt_sock_sought(tt_str *name, const char *call, int line) {
+    char *whole = tt_known_cstr(name);
+    if (whole == NULL)
+        tt_raise_said(TT_TYPE_ERROR, line, "%s() argument 1 must be encoded string without null bytes, not str", call);
+    return whole;
+}
+
 static tt_str tt_fs_sock_resolve(tt_str *name, int line) {
-    char host[INET6_ADDRSTRLEN], *c = tt_path_cstr(name, line);
+    char host[INET6_ADDRSTRLEN], *c = tt_sock_sought(name, "gethostbyname", line);
     if (!c) return tt_no_str();
     struct addrinfo wanted = {.ai_family = AF_INET}, *found = NULL;
     tt_sock_unresolved = getaddrinfo(c, NULL, &wanted, &found);
@@ -77,7 +84,7 @@ static void tt_sock_listed(tt_text *all, const void *list, int family) {
 }
 
 static tt_str tt_fs_sock_host(tt_str *name, bool by_address, int line) {
-    char *c = tt_path_cstr(name, line);
+    char *c = tt_sock_sought(name, by_address ? "gethostbyaddr" : "gethostbyname_ex", line);
     if (!c) return tt_no_str();
     struct addrinfo wanted = {.ai_family = by_address ? AF_UNSPEC : AF_INET}, *found = NULL;
     struct hostent *host = NULL;
