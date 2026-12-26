@@ -7,7 +7,7 @@ the packages below it in this order:
 
 | package | what it does | modeled on |
 |---|---|---|
-| `backend.py`, `importer.py`, `cli.py`, `serve.py`, `driver.py`, `items.py`, `cuts.py`, `manifest.py` | entry points and the driver that runs the stages | `rustc_driver`, `rustc_interface` |
+| `backend.py`, `importer.py`, `start.py`, `cli.py`, `serve.py`, `driver.py`, `items.py`, `cuts.py`, `manifest.py` | entry points and the driver that runs the stages | `rustc_driver`, `rustc_interface` |
 | `libraries/` | one folder per library: its typethon source, the forms it rewrites (FastAPI apps, pydantic models), the calls it types and the C it writes from their types, named in one table | `rustc_builtin_macros`, CPython `Modules/` |
 | `typeck/` | types and use modes of every expression | `rustc_hir_typeck`, Clang `lib/Sema` |
 | `codegen/` | MIR to C | `rustc_codegen_ssa`, `mypyc/codegen` |
@@ -40,6 +40,7 @@ Entry points: the command line, the build backend, the import hook, and the driv
 | module | stage | modeled on |
 |---|---|---|
 | `backend.py` | the PEP 517 build backend: wheels and sdists of a project with typethon modules | maturin |
+| `start.py` | the `typethon` command: has Python look for unused objects less often, as a compiler ends soon, before it loads `cli.py` | `rustc`'s arenas, freed at the end |
 | `cli.py` | command line | |
 | `driver.py` | runs the stages, and the stages each library declares at the phase each names, once for a program, with one `Diagnostics` that collects each stage's errors and from which a stage takes the items that are left; only a program with a web app, whose routes, dependencies and state are written together into shared functions, starts again without the items that failed, and so does one where a stage raised instead of recording; calls the C compiler `CC` names with the link flags of the `CProgram` | `rustc_interface`, `rustc_errors::DiagCtxt`, setuptools |
 | `cuts.py` | what is left of an item after an error inside it: a statement that failed, or that reads a name that was lost, binds its names to an unknown value, which the checker skips without an error; an annotation that failed, or that names a lost name, becomes an unknown type, so the body and the callers are still checked; a function body or a class member that a stage gave up in the middle of is taken out, while its signature, the rest of the class and the callers stay, and `syntax/astutil.py` keeps the whole function beside it for the types that a body shows | `rustc_errors` poisoned types (`ty::Error`), `rustc_ast` `ExprKind::Err` |

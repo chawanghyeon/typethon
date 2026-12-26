@@ -33,10 +33,10 @@ def runs(monkeypatch: pytest.MonkeyPatch) -> Runs:
     counted, stages, front_end, check_borrows = Runs(), driver.stages, driver.front_end, driver.check_borrows
     check_forms = check_bodies.check_forms
 
-    def staged(joined: Joined, errors: Diagnostics, executable: bool) -> Program:
+    def staged(joined: Joined, errors: Diagnostics, project: Project) -> Program:
         counted.stages += 1
         try:
-            return stages(joined, errors, executable)
+            return stages(joined, errors, project)
         finally:
             counted.woven = counted.woven or errors.woven
 

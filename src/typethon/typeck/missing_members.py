@@ -2,7 +2,7 @@ import ast
 
 from typethon.diagnostics.errors import Fix, help_only
 from typethon.middle.types import LOST, ClassT, DynT, Type
-from typethon.typeck.lineage import extending, made_by_library
+from typethon.typeck.lineage import extending, made_by_library, unresolved
 from typethon.typeck.mixins import below, declared_abstract, hidden_by
 from typethon.typeck.state import FnCtxt
 
@@ -32,9 +32,10 @@ def missing_method(cx: FnCtxt, t: Type, name: str) -> Fix | None:
 
 
 def field_lost(cx: FnCtxt, t: Type, name: str) -> bool:
-    if not cx.errors.found or not isinstance(t, ClassT | DynT) or t.name not in cx.classes:
+    owner = cx.classes.get(t.name) if isinstance(t, ClassT | DynT) else None
+    if owner is None or name not in cx.constructed.get(owner.name, ()) or owner.fields.get(name, LOST) != LOST:
         return False
-    return name in cx.constructed.get(t.name, ()) and cx.classes[t.name].fields.get(name, LOST) == LOST
+    return bool(cx.errors.found) or unresolved(cx.funcs[f"{owner.name}.__init__"])
 
 
 def missing_field(cx: FnCtxt, e: ast.Attribute, owner: str) -> Fix | None:

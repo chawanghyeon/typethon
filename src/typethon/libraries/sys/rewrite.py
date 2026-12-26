@@ -7,7 +7,7 @@ from typethon.middle.library import Expansion, Lowering, member_call
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import calls_builtin, keyword_items, sole_argument
 from typethon.syntax.expressions import bool_literal, impure, is_none, string_literal
-from typethon.syntax.import_forms import member_path
+from typethon.syntax.import_forms import imports_module, member_path
 from typethon.syntax.walk import Transformer
 
 ARGV, EXIT = "sys.argv", "sys.exit"
@@ -95,6 +95,8 @@ class StreamTests(Transformer):
 
 
 def answer_streams(tree: ast.Module, given: Expansion) -> None:
+    if not imports_module(tree, "sys"):
+        return
     StreamTests(given).visit(tree)
     given.errors.settle(tree)
 

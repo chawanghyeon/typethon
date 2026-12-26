@@ -146,8 +146,9 @@ def expand(tree: ast.Module, given: Expansion) -> None:
     lower_keywords(tree)
 
 
-def stages(joined: Joined, errors: Diagnostics, executable: bool) -> Program:
-    tree, given = joined.tree, Expansion(errors, LIBRARIES, executable, joined.renames)
+def stages(joined: Joined, errors: Diagnostics, project: Project) -> Program:
+    executable = project.executable
+    tree, given = joined.tree, Expansion(errors, LIBRARIES, executable, project.runs, joined.renames)
     errors.woven, written = False, definition_names(walk(tree))
     check_global_order(tree, errors)
     if executable and any(map(declares_exports, tree.body)):
@@ -200,7 +201,7 @@ def front_end(project: Project, errors: Diagnostics) -> Program:
     while True:
         before = items.failures()
         try:
-            prog = stages(joined, errors, project.executable)
+            prog = stages(joined, errors, project)
             items.forget_follow_ups()
             return prog
         except CompileError as e:
@@ -217,10 +218,10 @@ def front_end(project: Project, errors: Diagnostics) -> Program:
         joined.tree.body = items.rest(joined.tree.body)
 
 
-def accepted(source: str, executable: bool = True, origin: Origin | None = None) -> tuple[Program, list[Body]]:
+def accepted(project: Project) -> tuple[Program, list[Body]]:
     errors = Diagnostics()
-    with written_names_only(source):
-        prog = front_end(Project(source, origin, LIBRARIES, executable), errors)
+    with written_names_only(project.text):
+        prog = front_end(project, errors)
         bodies = build_mir(prog, errors.broken | errors.hurt)
         implicit_copies(bodies, prog.fields())
         check_borrows(bodies, prog, errors)
@@ -229,14 +230,14 @@ def accepted(source: str, executable: bool = True, origin: Origin | None = None)
 
 
 def lower(source: str, executable: bool = True, origin: Origin | None = None) -> tuple[Program, list[Body]]:
-    prog, bodies = accepted(source, executable, origin)
+    prog, bodies = accepted(Project(source, origin, LIBRARIES, executable))
     remove_proved_checks(bodies, prog.fields())
     elaborate_drops(bodies, prog.fields())
     return prog, bodies
 
 
 def check(source: str, origin: Origin | None = None) -> Program:
-    return deep(lambda: accepted(source, origin=origin))[0]
+    return deep(lambda: accepted(Project(source, origin, LIBRARIES, runs=False)))[0]
 
 
 def check_module(source: str, origin: Origin | None = None) -> Program:

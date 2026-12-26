@@ -804,6 +804,7 @@ class Project:
     origin: Origin | None
     libraries: Libraries
     executable: bool = True
+    runs: bool = True
 
     def joined(self, errors: Diagnostics) -> Joined:
         reading = Reading(errors, self.libraries.serves, self.executable, self.libraries)

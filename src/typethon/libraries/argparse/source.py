@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 from typethon.diagnostics.errors import CompileError
 from typethon.libraries.argparse.collect import Collected
-from typethon.libraries.argparse.layout import LAYOUT
+from typethon.libraries.argparse.layout import EXPANDING, LAYOUT, UNLAID
 from typethon.libraries.argparse.run import ERRORS, OPTIONS, SCAN, TOKEN, TYPES, VALUES
 from typethon.libraries.argparse.texts import Part, Texts
 from typethon.libraries.argparse.values import (
@@ -181,9 +181,10 @@ def indent(lines: list[str], by: int = 4) -> list[str]:
 
 
 class Builder:
-    def __init__(self, found: Collected, taken: set[str]) -> None:
+    def __init__(self, found: Collected, taken: set[str], runs: bool) -> None:
         self.found = found
         self.taken = taken
+        self.runs = runs
         self.parsers: list[argparse.ArgumentParser] = []
         self.index: dict[int, int] = {}
         self.root_of: list[int] = []
@@ -774,7 +775,7 @@ class Builder:
         texts = self.texts.source(table, {given.number for given in self.progs()})
         uses_prog = TOKEN in table + texts
         program = [*self.program_source(uses_prog), *note_source(self.found.notes), texts]
-        library = LAYOUT + ERRORS + OPTIONS + VALUES + SCAN
+        library = EXPANDING + (LAYOUT if self.runs else UNLAID) + ERRORS + OPTIONS + VALUES + SCAN
         later = "\n".join(program + self.fail_source() + self.wrapper_source() + self.strict_source(fields) + glue)
         source = TYPES + table + library + "\n" + later
         known = [self.known[p] for p in range(len(self.parsers))]
@@ -844,5 +845,5 @@ def note_source(count: int) -> list[str]:
     ]
 
 
-def generate(found: Collected, taken: set[str]) -> Generated:
-    return Builder(found, taken).build()
+def generate(found: Collected, taken: set[str], runs: bool) -> Generated:
+    return Builder(found, taken, runs).build()

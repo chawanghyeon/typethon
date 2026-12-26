@@ -644,7 +644,7 @@ def check_parsers(tree: ast.Module, found: Collected, errors: Diagnostics) -> No
 def check_together(found: Collected, roots: list[ArgumentParser], errors: Diagnostics) -> None:
     fits = False
     with errors.within():
-        generate(replace(found, roots=roots), set())
+        generate(replace(found, roots=roots), set(), runs=False)
         fits = True
     if not fits:
         found.drop(roots[-1:])
@@ -656,7 +656,7 @@ def converters_in(tree: ast.Module) -> set[str]:
     return {e.id for e in given if isinstance(e, ast.Name)}
 
 
-def lower_argparse(tree: ast.Module, errors: Diagnostics) -> None:
+def lower_argparse(tree: ast.Module, errors: Diagnostics, runs: bool) -> None:
     if not imports_module(tree, "argparse"):
         return
     unfold_imports(tree, "argparse", MEMBERS, errors)
@@ -668,12 +668,12 @@ def lower_argparse(tree: ast.Module, errors: Diagnostics) -> None:
         found.envs[id(method)] = {receiver: Node(OWN, receiver, ArgumentParser())}
     check_parsers(tree, found, errors)
     hand_parsers(tree, found)
-    generated = generate(found, names_in(tree))
+    generated = generate(found, names_in(tree), runs)
     visit_items(tree, Consumers(tree, found, generated, errors).visit, errors)
     errors.settle(tree)
     without_argparse(tree)
     anchor = anchor_of(tree.body)
-    wanted = ["sys", "shutil", "textwrap", *(["os"] if generated.uses_prog else [])]
+    wanted = ["sys", *(("shutil", "textwrap") if runs else ()), *(["os"] if generated.uses_prog else [])]
     head: list[ast.stmt] = [module_import(m, anchor) for m in wanted if not imports_whole(tree, m)]
     head += [name_import(module, name, anchor) for module, name in NAMES if not imports_by_name(tree, name)]
     at = after_imports(tree.body)

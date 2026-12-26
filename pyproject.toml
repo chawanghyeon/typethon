@@ -7,7 +7,7 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.scripts]
-typethon = "typethon.cli:main"
+typethon = "typethon.start:main"
 
 [build-system]
 requires = ["hatchling"]
@@ -118,6 +118,7 @@ containers = ["typethon"]
 layers = [
     "importer",
     "backend",
+    "start",
     "cli",
     "driver",
     "libraries",

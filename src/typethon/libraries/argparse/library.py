@@ -3,6 +3,6 @@ from typethon.middle.library import Library, Phase, Stage
 
 LIBRARY = Library(
     "argparse",
-    stages=(Stage(Phase.DECORATED, lambda tree, given: lower_argparse(tree, given.errors)),),
+    stages=(Stage(Phase.DECORATED, lambda tree, given: lower_argparse(tree, given.errors, given.runs)),),
     packages=("argparse",),
 )

@@ -1,18 +1,4 @@
-LAYOUT = r"""
-def _argp_spaced(text: str) -> str:
-    out: list[str] = []
-    gap = False
-    for ch in text:
-        if ch in " \t\n\r\f\v":
-            gap = True
-        else:
-            if gap:
-                out.append(" ")
-            gap = False
-            out.append(ch)
-    return "".join(out).strip()
-
-
+EXPANDING = r"""
 def _argp_expand(text: str, names: list[str], values: list[str]) -> str:
     out: list[str] = []
     rest = text
@@ -32,6 +18,21 @@ def _argp_expand(text: str, names: list[str], values: list[str]) -> str:
             rest = rest[end + 2 :]
     out.append(rest)
     return "".join(out)
+"""
+
+LAYOUT = r"""
+def _argp_spaced(text: str) -> str:
+    out: list[str] = []
+    gap = False
+    for ch in text:
+        if ch in " \t\n\r\f\v":
+            gap = True
+        else:
+            if gap:
+                out.append(" ")
+            gap = False
+            out.append(ch)
+    return "".join(out).strip()
 
 
 def _argp_usage_lines(parts: list[str], edge: int, start: int, width: int) -> list[str]:
@@ -123,4 +124,9 @@ def _argp_page(parts: list[_argp_Part], count: int, prog: str) -> str:
     while "\n\n\n" in page:
         page = page.replace("\n\n\n", "\n\n")
     return page.strip("\n") + "\n"
+"""
+
+UNLAID = """
+def _argp_page(parts: list[_argp_Part], count: int, prog: str) -> str:
+    return prog
 """

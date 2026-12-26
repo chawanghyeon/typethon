@@ -378,6 +378,7 @@ class Expansion:
     errors: Diagnostics
     libraries: "Libraries"
     executable: bool = True
+    runs: bool = True
     renames: dict[str, str] = field(default_factory=dict)
     kept: dict[str, object] = field(default_factory=dict)
     needs: set[str] = field(default_factory=set)
