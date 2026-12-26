@@ -823,6 +823,7 @@ if __name__ == "__main__":
 | a `sqlite3` row that does not fit the type written for it | the row as it is | `sqlite3.DataError` |
 | a second `await` of a task that gave a list, text or object | the same object | `RuntimeError` |
 | a NUL in the host name of `socket.create_connection` or `socket.getaddrinfo` | looks up the part before it | `ValueError: embedded null character`, as every other text that goes to the system raises what CPython raises for a NUL |
+| a NUL in a header name, a header value or a cookie that `requests` or `urllib` sends, and a header value of `urllib` folded over two lines | sends it | the exception that a line break in it raises |
 | a lone surrogate in a `str` | allowed | refused in a literal, and `chr(0xD800)` raises `ValueError` |
 | text of the system that is not UTF-8, as an argument, an environment variable, a file name, a link or a user name | a `str` with lone surrogates | `UnicodeDecodeError` where the program reads it. In the message of an exception each broken part is `\ufffd` |
 | a set, object or copy that does not fit in memory | `MemoryError` | the process ends. A list, dict or text raises `MemoryError` |

@@ -15,7 +15,8 @@ enum {
     TT_NE_DECODING,
     TT_NE_CLOSED,
     TT_NE_TLS,
-    TT_NE_PROXY
+    TT_NE_PROXY,
+    TT_NE_HEADER
 };
 enum { TT_NS_PLAIN, TT_NS_HTTPX, TT_NS_REQUESTS, TT_NS_URLLIB };
 
@@ -488,6 +489,19 @@ static void tt_net_proxy_login(tt_net_req *r, const tt_net_url *proxy) {
     tt_free(login);
 }
 
+static void tt_net_cookies_check(tt_net_req *r, int64_t start) {
+    const char *said = r->out.ptr + start + strlen("Cookie: ");
+    int64_t n = r->out.len - start - (int64_t)strlen("Cookie: \r\n");
+    if (n <= 0) return;
+    bool strict = r->client->style == TT_NS_HTTPX;
+    bool refused = strict && (strchr(" \t", said[0]) || strchr(" \t", said[n - 1]));
+    for (int64_t i = 0; i < n; i++) refused = refused || strchr(strict ? "\r\n\v\f" : "\r\n", said[i]) != NULL;
+    if (!refused) return;
+    char *line = tt_net_dup(said, n);
+    tt_net_fail(r, TT_NE_HEADER, line);
+    tt_free(line);
+}
+
 static void tt_net_cookies_out(tt_net_req *r) {
     const char *seen = NULL;
     int64_t size = 0;
@@ -502,6 +516,7 @@ static void tt_net_cookies_out(tt_net_req *r) {
     tt_net_cookies_keep(&all, r->url.host, r->url.target, r->url.secure);
     int64_t start = r->out.len;
     tt_net_cookies_write(all, &r->out);
+    tt_net_cookies_check(r, start);
     if (r->client->style == TT_NS_REQUESTS) tt_net_put(&r->kept, r->out.ptr + start, r->out.len - start);
 }
 
@@ -677,6 +692,7 @@ static int tt_net_push(tt_net_req *r) {
 
 static int tt_net_do_send(tt_net_req *r) {
     if (r->out.len == 0) tt_net_build(r);
+    if (r->error != TT_NE_NONE) return TT_NET_DONE;
     int step = tt_net_push(r);
     if (step == TT_NET_STEP) r->phase = TT_NP_HEAD;
     return step;

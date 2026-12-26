@@ -44,11 +44,10 @@ def with_marked_from(text: str) -> str:
 
 
 def has_bare_line(line: str) -> bool:
-    at = line.find("\n")
-    while at >= 0:
-        if at + 1 < len(line) and line[at + 1] not in " \t":
+    for at in range(len(line) - 1):
+        after = line[at + 1]
+        if (line[at] == "\n" and after not in " \t") or (line[at] == "\r" and after not in " \t\n"):
             return True
-        at = line.find("\n", at + 1)
     return False
 
 

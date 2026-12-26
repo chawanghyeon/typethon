@@ -314,7 +314,7 @@ def host_line(url: str, host: str, port: int, usual: int) -> bytes:
             shown = f"{shown}:{port}"
     if not shown.isascii():
         raise NotImplementedError("typethon names a host in ASCII only; write the host in its `xn--` form")
-    return f"Host: {shown}".encode("ascii")
+    return field("Host", shown)
 
 
 def is_field_name(name: bytes) -> bool:

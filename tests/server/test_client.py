@@ -976,3 +976,8 @@ def test_the_logins_of_a_program_reach_the_server_as_the_libraries_send_them(por
 def test_the_clients_of_a_program_print_what_the_libraries_print(ports: list[str], tmp_path: Path) -> None:
     program = (Path(__file__).parents[1] / "support" / "http_clients.py").read_text()
     same_as_cpython(program, [f"http://{HOST}:{ports[0]}"], tmp_path)
+
+
+def test_no_client_sends_a_line_that_a_program_put_in_a_header(ports: list[str], tmp_path: Path) -> None:
+    program = (Path(__file__).parents[1] / "support" / "http_lines.py").read_text()
+    same_as_cpython(program, [f"http://{HOST}:{ports[0]}"], tmp_path)

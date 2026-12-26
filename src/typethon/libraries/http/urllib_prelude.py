@@ -377,6 +377,21 @@ class UrlOpener:
                 ttw__native_net_close_client(client)
 
 
+def ttw__url_method(method: str) -> None:
+    for c in method:
+        if c < " ":
+            raise ValueError(f"method can't contain control characters. {method!r} (found at least {c!r})")
+
+
+def ttw__url_header(name: str, value: str) -> None:
+    key = name.encode("ascii")
+    if name == "" or name[0] in " \t\v\f" or ":" in name or ttw__http_breaks(name):
+        raise ValueError(f"Invalid header name {key!r}")
+    said = value.encode("latin-1")
+    if ttw__http_breaks(value):
+        raise ValueError(f"Invalid header value {said!r}")
+
+
 def ttw__url_headers(standing: list[tuple[str, str]], request: UrlRequest) -> str:
     given = dict(request.unredirected_hdrs)
     if request.data is not None and not request.has_header("Content-type"):
@@ -389,10 +404,7 @@ def ttw__url_headers(standing: list[tuple[str, str]], request: UrlRequest) -> st
         $merged
     sent = {"Accept-Encoding": "identity"}
     for key, value in given.items():
-        key.title().encode("ascii")
-        value.encode("latin-1")
-        if ttw__http_breaks(value):
-            raise ValueError(f"Invalid header value {value.encode()!r}")
+        ttw__url_header(key.title(), value)
         sent[key.title()] = value
     sent["Connection"] = "close"
     return "".join([f"{ttw__http_packed(key)}: {ttw__http_packed(value)}\n" for key, value in sent.items()])
@@ -451,10 +463,11 @@ def ttw__url_send(opener: UrlOpener, request: UrlRequest, client: int, limit: fl
         raise UrllibURLError("no host given")
     place = request.host
     ttw__url_plain(place[: place.rfind(":")] if place.rfind(":") > place.rfind("]") else place)
+    asked = request.get_method()
+    ttw__url_method(asked)
     ttw__url_plain(request.selector)
     headers = ttw__url_headers(opener.addheaders, request)
     ttw__url_through(opener.handlers, client, scheme, request.host)
-    asked = request.get_method()
     f"{asked} {request.selector} HTTP/1.1".encode("ascii")
     body = b"" if request.data is None else request.data
     raw = ttw__http_send(client, asked, request.full_url, headers, "", body, (limit, limit), False, 0)

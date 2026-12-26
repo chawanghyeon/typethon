@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import Cookie, FastAPI, Header, Response
+from fastapi import Cookie, FastAPI, Header, HTTPException, Response
 from pydantic import BaseModel
 
 app = FastAPI()
@@ -58,3 +58,26 @@ async def late(response: Response, after: int) -> dict[str, str]:
     except OSError as e:
         return {"system": str(e)}
     return {"message": "set"}
+
+
+@app.post("/cookie")
+async def cookie(response: Response, key: str, value: str = "x", path: str = "/", domain: str = "") -> dict[str, str]:
+    try:
+        response.set_cookie(key, value, path=path, domain=domain)
+    except Exception as e:
+        return {"refused": str(e)}
+    return {"message": "set"}
+
+
+@app.get("/same-site")
+async def same_site(response: Response, given: str) -> dict[str, str]:
+    try:
+        response.set_cookie("a", "b", expires="", samesite=given)
+    except AssertionError as e:
+        return {"refused": str(e)}
+    return {"message": "set"}
+
+
+@app.get("/named")
+async def named(name: str) -> dict[str, str]:
+    raise HTTPException(status_code=404, detail="gone", headers={name: "v"})

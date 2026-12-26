@@ -32,6 +32,7 @@ LAYERED = Path(__file__).parents[1] / "web" / "streaming_raw_layers.py"
 
 YIELDING = Path(__file__).parents[1] / "web" / "streaming_yield.py"
 ZIPPED = Path(__file__).parents[1] / "web" / "streaming_gzip_events.py"
+HEADERS = Path(__file__).parents[1] / "web" / "headers_cookies.py"
 SOCKETS = Path(__file__).parents[1] / "web" / "sockets_echo.py"
 LIMITED = Path(__file__).parents[1] / "web" / "docs_request_body_limits.py"
 GET = b"GET %s HTTP/%s\r\nHost: x\r\n\r\n"
@@ -379,3 +380,12 @@ def test_the_error_log_names_the_class_and_the_line_of_an_exception(raw_exe: Pat
     assert cut_short(server, b"/broken", b"6\r\nfirst\n\r\n")
     line = PROGRAM.read_text().splitlines().index('    raise ValueError("boom")') + 1
     assert f"ERROR:    Exception in ASGI application: ValueError: boom (line {line})\n" in server.stop()[1]
+
+
+@pytest.mark.parametrize("name", [b"X%00Y", b"X%0D%0AY", b"X%20Y", b""])
+def test_a_header_whose_name_is_no_token_is_never_sent(tmp_path_factory: pytest.TempPathFactory, name: bytes) -> None:
+    for server in native_server(HEADERS, tmp_path_factory.mktemp("headers")):
+        with asked(server.port, b"/named?name=" + name, b"1.0") as sock:
+            head = read_remaining(sock).partition(b"\r\n\r\n")[0].lower()
+        assert head.startswith(b"http/1.1 500 ") or head.startswith(b"http/1.0 500 ")
+        assert b"\nx" not in head

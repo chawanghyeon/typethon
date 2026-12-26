@@ -128,11 +128,7 @@ static bool tt_web_bare(int status) { return status < 200 || status == 204 || st
 static void tt_web_header_text(tt_web_ctx *c, tt_str *name, tt_str *value) {
     tt_text key = {0};
     tt_http_lower(&key, name->ptr, name->len);
-    tt_text_put(&key, "", 1);
-    tt_bytes sent = tt_str_encode(value, TT_LATIN1_CODEC, TT_REPLACE_ERRORS, 0);
-    tt_web_header(c, key.ptr, sent.ptr, sent.len);
-    tt_drop_bytes(&sent);
-    tt_free(key.ptr);
+    tt_response_named(c->response, tt_text_take(&key), tt_str_encode(value, TT_LATIN1_CODEC, TT_REPLACE_ERRORS, 0));
 }
 
 static void tt_json_restyle(tt_text *out, int line) {

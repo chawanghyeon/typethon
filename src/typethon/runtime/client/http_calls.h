@@ -201,7 +201,9 @@ static int64_t tt_net_status(int64_t handle, int line) {
 
 static tt_str tt_net_error_text(int64_t handle, int line) {
     (void)line;
-    const char *said = tt_net_of(handle)->error_text;
+    const tt_net_req *r = tt_net_of(handle);
+    const char *said = r->error_text;
+    if (r->error == TT_NE_HEADER) return tt_net_latin1(said, (int64_t)strlen(said));
     return tt_outside_said(said ? said : "");
 }
 
@@ -317,12 +319,20 @@ static tt_str tt_net_proxy(int64_t client, bool secure, tt_str *url, int line) {
     return tt_outside_said(why);
 }
 
+static void tt_net_put_packed(tt_net_buf *out, const char *part) {
+    for (const char *c = part; *c; c++) {
+        if (*c == '\n') tt_net_put(out, "\0n", 2);
+        else if (*c == '\x01') tt_net_put(out, "\0" "1", 2);
+        else tt_net_put(out, c, 1);
+    }
+}
+
 static tt_str tt_net_cookies_text(const tt_net_cookie *jar) {
     tt_net_buf out = {NULL, 0, 0};
     for (; jar != NULL; jar = jar->next) {
         const char *parts[] = {jar->name, jar->value != NULL ? jar->value : "", jar->domain, jar->path};
         for (int i = 0; i < 4; i++) {
-            tt_net_put_text(&out, parts[i]);
+            tt_net_put_packed(&out, parts[i]);
             tt_net_put(&out, "\x01", 1);
         }
         char rest[40];
@@ -352,12 +362,18 @@ static tt_str tt_net_cookies(int64_t handle, int line) {
 }
 
 static void tt_net_jar_set(int64_t client, tt_str *name, tt_str *value, tt_str *domain, tt_str *path, int line) {
-    (void)line;
     tt_net_client *c = tt_net_held(client);
     if (c == NULL) return;
-    char *key = tt_net_dup(name->ptr, name->len), *held = tt_net_dup(value->ptr, value->len);
-    char *site = tt_net_dup(domain->ptr, domain->len), *folder = tt_net_dup(path->ptr, path->len);
-    tt_net_cookie_put(&c->cookies, tt_net_cookie_new(key, held, site, folder), true);
+    tt_str *given[4] = {name, value, domain, path};
+    char *held[4];
+    for (int i = 0; i < 4; i++) {
+        if (memchr(given[i]->ptr, 0, (size_t)given[i]->len)) {
+            tt_raise(TT_VALUE_ERROR, "embedded null character", line);
+            return;
+        }
+    }
+    for (int i = 0; i < 4; i++) held[i] = tt_net_latin(given[i]).ptr;
+    tt_net_cookie_put(&c->cookies, tt_net_cookie_new(held[0], held[1], held[2], held[3]), true);
 }
 
 static void tt_net_jar_clear(int64_t client, int line) {

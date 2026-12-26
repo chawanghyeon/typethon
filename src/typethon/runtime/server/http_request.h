@@ -337,14 +337,18 @@ static bool tt_request_header(tt_request *r, const char *lower_name, tt_str *val
     return false;
 }
 
-static void tt_response_header(tt_response *r, const char *name, tt_bytes value) {
+static void tt_response_named(tt_response *r, tt_str name, tt_bytes value) {
     int64_t cap = 8;
     while (cap < r->header_count) cap *= 2;
     if (r->headers == NULL || r->header_count == cap) {
         int64_t grown = r->headers == NULL ? 8 : cap * 2;
         r->headers = tt_realloc(r->headers, (size_t)tt_size(0, grown, (int64_t)sizeof(tt_header)));
     }
-    r->headers[r->header_count++] = (tt_header){tt_fixed_str(name), value};
+    r->headers[r->header_count++] = (tt_header){name, value};
+}
+
+static void tt_response_header(tt_response *r, const char *name, tt_bytes value) {
+    tt_response_named(r, tt_fixed_str(name), value);
 }
 
 static void tt_http_headers_drop(tt_header *headers, int64_t count) {

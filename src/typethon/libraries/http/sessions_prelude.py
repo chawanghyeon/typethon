@@ -20,7 +20,7 @@ class HttpCookie:
 def ttw__http_cookies_of(blob: str) -> list[HttpCookie]:
     cookies: list[HttpCookie] = []
     for line in ttw__http_lines(blob):
-        name, value, domain, path, expires, secure = line.split("\x01")
+        name, value, domain, path, expires, secure = [ttw__http_unpacked(part) for part in line.split("\x01")]
         ends = None if expires == "-1" else int(expires)
         cookies.append(HttpCookie(name, value, domain, path, ends, secure == "1"))
     return cookies
@@ -46,6 +46,8 @@ class $cls:
         return default if found is None else found
 
     def set(self, name: str, value: str, domain: str = "", path: str = "/") -> None:
+        for part in (name, value, domain, path):
+            part.encode("$codec")
         ttw__native_net_jar_set(self.handle, name, value, domain, path)
 
     def update(self, cookies: dict[str, str]) -> None:
@@ -204,4 +206,5 @@ class HttpSessionHeaders:
 
 
 def cookies_class(cls: str) -> str:
-    return render(COOKIES_CLASS, cls=cls, more=REQUESTS_MORE if cls == REQUESTS_COOKIES else HTTPX_MORE)
+    more, codec = (REQUESTS_MORE, "latin-1") if cls == REQUESTS_COOKIES else (HTTPX_MORE, "ascii")
+    return render(COOKIES_CLASS, cls=cls, more=more, codec=codec)

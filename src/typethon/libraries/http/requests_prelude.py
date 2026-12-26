@@ -290,6 +290,8 @@ def ttw__requests_raise(raw: HttpRaw, url: str, waits: tuple[float, float]) -> N
         raise RequestsSSLError(raw.text)
     if raw.error == 14:
         raise RequestsProxyError(raw.text)
+    if raw.error == 15:
+        raise ValueError(f"Invalid header value {raw.text.encode('latin-1')!r}")
     raise RequestsConnectionError(raw.text)
 
 

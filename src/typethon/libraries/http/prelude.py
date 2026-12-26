@@ -155,7 +155,7 @@ def ttw__http_packed(text: str) -> str:
 
 
 def ttw__http_unpacked(text: str) -> str:
-    return text.replace("\x00c", ":").replace("\x00n", "\n").replace("\x000", "\x00")
+    return text.replace("\x00c", ":").replace("\x00n", "\n").replace("\x001", "\x01").replace("\x000", "\x00")
 
 
 def ttw__http_jar(cookies: dict[str, str] | None) -> str:

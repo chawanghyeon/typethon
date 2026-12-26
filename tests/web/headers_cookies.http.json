@@ -29,5 +29,20 @@
   {"method": "GET", "path": "/login"},
   {"method": "POST", "path": "/late?after=9223372036854775807"},
   {"method": "POST", "path": "/late?after=4611686018427387904"},
-  {"method": "POST", "path": "/late?after=-9223372036854775808"}
+  {"method": "POST", "path": "/late?after=-9223372036854775808"},
+  {"method": "POST", "path": "/cookie?key=a"},
+  {"method": "POST", "path": "/cookie?key=a%20b"},
+  {"method": "POST", "path": "/cookie?key=a%3B%20Domain=evil.com"},
+  {"method": "POST", "path": "/cookie?key=Path"},
+  {"method": "POST", "path": "/cookie?key="},
+  {"method": "POST", "path": "/cookie?key=a%0D%0AX:1"},
+  {"method": "POST", "path": "/cookie?key=a&value=b%0D%0AX:%201"},
+  {"method": "POST", "path": "/cookie?key=a&value=b%7F"},
+  {"method": "POST", "path": "/cookie?key=a&value=%22q%22"},
+  {"method": "POST", "path": "/cookie?key=a&path=/%0Ax"},
+  {"method": "POST", "path": "/cookie?key=a&path="},
+  {"method": "POST", "path": "/cookie?key=a&domain=d%00"},
+  {"method": "GET", "path": "/same-site?given=Lax"},
+  {"method": "GET", "path": "/same-site?given=lax%0A"},
+  {"method": "GET", "path": "/named?name=X-A"}
 ]

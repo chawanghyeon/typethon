@@ -270,6 +270,33 @@ def ttw__cookie_text(value: str) -> str:
     return '"' + "".join(out) + '"'
 
 
+class WebCookieError(Exception):
+    pass
+
+
+def ttw__cookie_controls(text: str) -> bool:
+    return any(c < " " or c == "\x7f" for c in text)
+
+
+def ttw__cookie_part(key: str, value: str) -> str:
+    coded = ttw__cookie_text(value)
+    if key.lower() in ("comment", "domain", "expires", "httponly", "max-age", "path", "samesite", "secure", "version"):
+        raise WebCookieError(f"Attempt to set a reserved key {key!r}")
+    if key == "" or not all(c.isascii() and (c.isalnum() or c in "!#$%&'*+-.^_`|~:") for c in key):
+        raise WebCookieError(f"Illegal key {key!r}")
+    if ttw__cookie_controls(value):
+        raise WebCookieError(f"Control characters are not allowed in cookies {key!r} {value!r} {coded!r}")
+    return f"{key}={coded}"
+
+
+def ttw__cookie_option(name: str, value: str | None) -> str:
+    if value is None or value == "":
+        return ""
+    if ttw__cookie_controls(value):
+        raise WebCookieError(f"Control characters are not allowed in cookies {name.lower()!r} {value!r}")
+    return f"; {name}={value}"
+
+
 class WebResponse:
     def __init__(self, body: own[bytes], status_code: int | None, media_type: str | None) -> None:
         self.body: bytes = body
@@ -302,20 +329,20 @@ class WebResponse:
         samesite: str | None = "lax",
         partitioned: bool = False,
     ) -> None:
-        text = f"{key}={ttw__cookie_text(value)}"
-        if domain is not None:
-            text += f"; Domain={domain}"
-        if expires is not None:
-            text += f"; expires={expires if isinstance(expires, str) else ttw__native_web_date(expires)}"
+        text = ttw__cookie_part(key, value)
+        ends = None if expires is None else expires if isinstance(expires, str) else ttw__native_web_date(expires)
+        until, under = ttw__cookie_option("expires", ends), ttw__cookie_option("Path", path)
+        text += ttw__cookie_option("Domain", domain) + until
         if httponly:
             text += "; HttpOnly"
         if max_age is not None:
             text += f"; Max-Age={max_age}"
         if partitioned:
             text += "; Partitioned"
-        if path is not None:
-            text += f"; Path={path}"
+        text += under
         if samesite is not None:
+            if samesite.lower() not in ("strict", "lax", "none"):
+                raise AssertionError("samesite must be either 'strict', 'lax' or 'none'")
             text += f"; SameSite={samesite}"
         if secure:
             text += "; Secure"

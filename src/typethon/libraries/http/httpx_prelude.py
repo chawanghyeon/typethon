@@ -276,6 +276,8 @@ def ttw__httpx_raise(raw: HttpRaw) -> None:
         raise HttpxDecodingError(raw.text)
     if raw.error == 14:
         raise HttpxProxyError(raw.text)
+    if raw.error == 15:
+        raise HttpxLocalProtocolError(f"Illegal header value {raw.text.encode('latin-1')!r}")
     raise RuntimeError(raw.text)
 
 
