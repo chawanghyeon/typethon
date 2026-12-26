@@ -288,6 +288,7 @@ static tt_str tt_bytes_hex_by_bytes(tt_bytes *s, tt_bytes *sep, int64_t per, int
 static tt_bytes tt_bytes_fromhex(tt_str *s, int line) {
     tt_bytes r = tt_str_alloc(tt_size(0, s->len / 2, 1), 0);
     int64_t n = 0, i = 0;
+    while (i < s->len && s->chars < s->len && (unsigned char)s->ptr[i] < 0x80) i++;
     while (i < s->len) {
         if (tt_bytes_space((unsigned char)s->ptr[i])) {
             i++;
