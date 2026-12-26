@@ -5,7 +5,6 @@ from typethon.libraries.asyncio.library import ASYNCIO
 from typethon.libraries.atexit.library import LIBRARY as ATEXIT
 from typethon.libraries.auth.library import LIBRARIES as DIGESTS
 from typethon.libraries.auth.library import LIBRARY as AUTH
-from typethon.libraries.binascii.library import LIBRARY as BINASCII
 from typethon.libraries.bisect.library import LIBRARY as BISECT
 from typethon.libraries.bytearray.library import LIBRARY as BYTEARRAY
 from typethon.libraries.codecs.library import LIBRARY as CODECS
@@ -141,7 +140,7 @@ LIBRARIES = Libraries(
         TARFILE,
         ELEMENT_TREE,
         SAXUTILS,
-        BINASCII,
+        *source_only("binascii"),
         BYTEARRAY,
         CODECS,
         SUBPROCESS,

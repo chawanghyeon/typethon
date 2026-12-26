@@ -1,3 +1,4 @@
+import binascii
 import math
 from collections.abc import Iterable
 from functools import cache
@@ -36,12 +37,26 @@ def array(name: str, values: Iterable[int], bits: int) -> str:
     return f"static const uint{bits}_t {name}[] = {{{body}}};"
 
 
+def refuses_excess_padding() -> bool:
+    try:
+        binascii.a2b_base64(b"abcd=", strict_mode=True)
+    except binascii.Error:
+        return True
+    return False
+
+
+def base64_reading() -> tuple[str, ...]:
+    reads_on = binascii.a2b_base64(b"YQ==Yg==") != b"a"
+    return (f"#define TT_B64_EXCESS {refuses_excess_padding():d}", f"#define TT_B64_READS_ON {reads_on:d}")
+
+
 @cache
 def tables() -> tuple[str, ...]:
     found = primes(ROUND_PRIMES)
     first, second = found[:IV_PRIMES], found[IV_PRIMES : 2 * IV_PRIMES]
     sines = (int(abs(math.sin(i + 1)) * 2**32) for i in range(MD5_ROUNDS))
     return (
+        *base64_reading(),
         array("tt_sha256_k", (fraction(p, 3, 32) for p in found[:SHA256_ROUNDS]), 32),
         array("tt_sha256_iv", (fraction(p, 2, 32) for p in first), 32),
         array("tt_sha224_iv", (fraction(p, 2, 64) & 0xFFFFFFFF for p in second), 32),

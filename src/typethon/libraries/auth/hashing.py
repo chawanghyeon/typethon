@@ -5,11 +5,13 @@ from functools import cache
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import CompileError, Diagnostics, error_at
 from typethon.libraries.filesystem.library import GZIP
+from typethon.middle.library import internal_name
 from typethon.middle.limits import AS_INT, MOST, Limit, Limited
 from typethon.middle.natives import Native, Natives, built, native
 from typethon.middle.types import BOOL, BYTES, INT, INT_MIN, NONE, STR
 from typethon.middle.version import PYTHON
 from typethon.syntax.astutil import anchor_of, placed
+from typethon.syntax.declarations import defines
 from typethon.syntax.expressions import string_literal
 from typethon.syntax.imports import imports_by_name, loads_from
 from typethon.syntax.new_nodes import loaded
@@ -31,6 +33,7 @@ DIGEST_SIZE_NAMED = 314
 GENERIC = ("hmac", "secrets", "base64")
 CALL = "ttw__native_"
 
+BASE64_ERROR = internal_name("binascii", "Error")
 DIGEST, BLAKE, GZIP_LIVE = "crypto/digest.h", "crypto/blake2_hash.h", "system/gzip_stream.h"
 MANY_ROUNDS, LONG_KEY = "iteration value is too great.", "key length is too great."
 ROUNDS = Limited(INT, Limit("int64_t", INT_MIN, MOST, MANY_ROUNDS, MANY_ROUNDS))
@@ -392,6 +395,8 @@ class Rewriter(ImportedNames):
 
 def prelude(tree: ast.Module, modules: list[str], anchor: ast.stmt) -> list[ast.stmt]:
     texts = [IMPORTS[n] for n in IMPORTS if not imports_by_name(tree, n)]
+    if "base64" in modules and not any(defines(s) and s.name == BASE64_ERROR for s in tree.body):
+        texts.append(f"class {BASE64_ERROR}(ValueError):\n    pass\n")
     texts += [COMMON] if any(m in GENERIC for m in modules) else []
     texts += [source(m) for m in modules]
     return built("\n".join(texts), anchor_of([anchor]))
@@ -414,6 +419,7 @@ def expand_imports(tree: ast.Module, errors: Diagnostics) -> None:
         for stmt in tree.body
         if not any(stmt is r for r in imports.removed) or (isinstance(stmt, ast.Import) and stmt.names)
     ]
+    errors.shown[BASE64_ERROR] = "binascii.Error"
     errors.shown |= {internal(m, name): f"{m}.{name}" for m in imports.used() for name in given_names(m)}
     visit_items(tree, Rewriter(imports.names, imports.modules).visit, errors)
     start = after_imports(tree.body)

@@ -320,12 +320,6 @@ static bool tt_md_ascii(tt_str *s, bool text, int line) {
     return false;
 }
 
-static tt_bytes tt_md_failed(tt_bytes *r, const char *msg, int line) {
-    tt_free(r->ptr);
-    tt_raise(TT_BASE64_ERROR, msg, line);
-    return tt_no_str();
-}
-
 static void tt_b64_values(unsigned char *value, tt_bytes *alt) {
     memset(value, 0xff, 256);
     for (int i = 0; i < 64; i++) value[(unsigned char)(i < 62 ? tt_b64_digits[i] : i == 62 ? '+' : '/')] = (unsigned char)i;
@@ -333,54 +327,89 @@ static void tt_b64_values(unsigned char *value, tt_bytes *alt) {
     value[(unsigned char)alt->ptr[1]] = 63;
 }
 
-static tt_bytes tt_md_decoded(tt_bytes *r, int64_t out, int quad, int line) {
-    if (quad == 0) {
-        r->len = r->chars = out;
-        return *r;
+static tt_bytes tt_b64_uneven(int64_t count, int line) {
+    char said[160];
+    snprintf(said, sizeof said, "Invalid base64-encoded string: number of data characters (%lld) cannot be 1 more than a multiple of 4",
+             (long long)count);
+    tt_raise(TT_BASE64_ERROR, said, line);
+    return tt_no_str();
+}
+
+static const char *tt_b64_wrong_padding(int64_t count, int64_t pads, bool followed) {
+    int64_t quad = count % 4;
+    if (count == 0) return "Leading padding not allowed";
+    if (quad == 0 && TT_B64_EXCESS) return "Excess padding not allowed";
+    if (quad < 2) return NULL;
+    if (TT_B64_READS_ON) return quad + pads > 4 ? "Excess padding not allowed" : NULL;
+    return quad + pads > 4 || (quad + pads == 4 && followed) ? "Excess data after padding" : NULL;
+}
+
+static const char *tt_b64_wrong_tail(int64_t count, int64_t pads, bool digit) {
+    if (!digit) return "Only base64 data is allowed";
+    return TT_B64_READS_ON && count % 4 + pads == 4 ? "Excess data after padding" : "Discontinuous padding not allowed";
+}
+
+typedef struct {
+    int64_t count;
+    int64_t pads;
+    int64_t end;
+    bool uneven;
+    const char *wrong;
+} tt_b64_shape;
+
+static bool tt_b64_digit(const tt_str *s, int64_t i, const unsigned char *value) {
+    return value[(unsigned char)s->ptr[i]] < 64;
+}
+
+static tt_b64_shape tt_b64_strict(const tt_str *s, const unsigned char *value) {
+    tt_b64_shape r = {0};
+    while (r.end < s->len && tt_b64_digit(s, r.end, value)) r.end++;
+    r.count = r.end;
+    while (r.end + r.pads < s->len && s->ptr[r.end + r.pads] == '=') r.pads++;
+    bool followed = r.end + r.pads < s->len;
+    if (r.pads > 0) r.wrong = tt_b64_wrong_padding(r.count, r.pads, followed);
+    r.uneven = r.pads > 0 && r.count % 4 == 1 && TT_B64_READS_ON;
+    if (r.wrong == NULL && !r.uneven && followed) r.wrong = tt_b64_wrong_tail(r.count, r.pads, tt_b64_digit(s, r.end + r.pads, value));
+    return r;
+}
+
+static tt_b64_shape tt_b64_loose(const tt_str *s, const unsigned char *value) {
+    tt_b64_shape r = {0};
+    for (; r.end < s->len; r.end++) {
+        bool digit = tt_b64_digit(s, r.end, value), pad = s->ptr[r.end] == '=';
+        r.count += digit;
+        r.pads = digit ? 0 : r.pads + pad;
+        if (pad && !TT_B64_READS_ON && r.count % 4 > 1 && r.count % 4 + r.pads >= 4) break;
     }
-    if (quad != 1) return tt_md_failed(r, "Incorrect padding", line);
-    char msg[160];
-    snprintf(msg, sizeof msg, "Invalid base64-encoded string: number of data characters (%lld) cannot be 1 more than a multiple of 4",
-             (long long)(out / 3 * 4 + 1));
-    return tt_md_failed(r, msg, line);
+    return r;
 }
 
 static tt_bytes tt_md_b64_decode(tt_str *s, tt_bytes *alt, bool strict, bool text, int line) {
     if (!tt_md_ascii(s, text, line) || !tt_b64_altchars(alt, line)) return tt_no_str();
     unsigned char value[256];
     tt_b64_values(value, alt);
-    if (strict && s->len > 0 && s->ptr[0] == '=') {
-        tt_raise(TT_BASE64_ERROR, "Leading padding not allowed", line);
+    tt_b64_shape shape = strict ? tt_b64_strict(s, value) : tt_b64_loose(s, value);
+    int64_t quad = shape.count % 4, out = 0;
+    if (shape.uneven || (shape.wrong == NULL && quad == 1)) return tt_b64_uneven(shape.count, line);
+    if (shape.wrong == NULL && quad > 1 && quad + shape.pads < 4) shape.wrong = "Incorrect padding";
+    if (shape.wrong != NULL) {
+        tt_raise(TT_BASE64_ERROR, shape.wrong, line);
         return tt_no_str();
     }
-    tt_bytes r = tt_str_alloc(tt_size(0, s->len / 4 + 1, 3), 0);
-    int quad = 0, pads = 0;
-    uint32_t left = 0;
-    int64_t out = 0;
-    bool started = false;
-    for (int64_t i = 0; i < s->len; i++) {
-        unsigned char c = (unsigned char)s->ptr[i], v = value[c];
-        if (c == '=') {
-            started = true;
-            if (strict && quad == 0) return tt_md_failed(&r, "Excess padding not allowed", line);
-            if (quad >= 2 && quad + ++pads >= 4) {
-                if (strict && i + 1 < s->len) return tt_md_failed(&r, "Excess data after padding", line);
-                return tt_md_decoded(&r, out, 0, line);
-            }
-        } else if (v >= 64) {
-            if (strict) return tt_md_failed(&r, "Only base64 data is allowed", line);
-        } else if (strict && started) {
-            return tt_md_failed(&r, "Discontinuous padding not allowed", line);
-        } else {
-            pads = 0;
-            if (quad == 1) r.ptr[out++] = (char)((left << 2) | (v >> 4));
-            if (quad == 2) r.ptr[out++] = (char)((left << 4) | (v >> 2));
-            if (quad == 3) r.ptr[out++] = (char)((left << 6) | v);
-            left = quad == 0 ? v : quad == 1 ? (v & 15u) : quad == 2 ? (v & 3u) : 0;
-            quad = (quad + 1) % 4;
-        }
+    int64_t n = shape.count / 4 * 3 + (quad > 1 ? quad - 1 : 0);
+    tt_bytes r = tt_str_alloc(n, n);
+    uint32_t held = 0;
+    int bits = 0;
+    for (int64_t i = 0; i < shape.end && out < n; i++) {
+        unsigned char v = value[(unsigned char)s->ptr[i]];
+        if (v >= 64) continue;
+        held = (held << 6 | v) & 0xffffff;
+        bits += 6;
+        if (bits < 8) continue;
+        bits -= 8;
+        r.ptr[out++] = (char)(held >> bits);
     }
-    return tt_md_decoded(&r, out, quad, line);
+    return r;
 }
 
 static tt_bytes tt_digest_b64_decode_text(tt_str *s, tt_bytes *alt, bool strict, int line) {

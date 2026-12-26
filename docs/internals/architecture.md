@@ -77,8 +77,8 @@ Within a phase the libraries run from the last line of the registry to the first
 
 A Python module written in typethon is the file `definitions.py` of its folder, which the `sources` of the record name.
 It may import from another `definitions.py` under `libraries/`, whose definitions then stand in place of the import.
-`string`, `statistics`, `textwrap`, `calendar`, `fnmatch`, `glob`, `zlib`, `stat`, `keyword`, `shlex` and `webbrowser`
-need no more than that file, so their records stand in `libraries/registry.py`; the folders of the others are below.
+`string`, `statistics`, `binascii`, `textwrap`, `calendar`, `fnmatch`, `glob`, `zlib`, `stat`, `keyword`, `shlex` and
+`webbrowser` need no more than that file, so their records stand in `libraries/registry.py`; the folders of the others are below.
 
 | module | stage | modeled on |
 |---|---|---|
@@ -118,14 +118,6 @@ The locks, queues, streams, processes and shared objects of `asyncio`.
 |---|---|---|
 | `libraries/atexit/library.py` | the stage, and the function that `main` of the C runs last (`runs_last`) | CPython `Modules/atexitmodule.c` |
 | `libraries/atexit/forms.py` | before the library is added: each `atexit.register(f, a, k=b)` and `@atexit.register` as a function value that calls `f` with the arguments worked out there, and its name for `atexit.unregister`; both refused in an extension module and in a served app | CPython `Modules/atexitmodule.c` |
-
-### `libraries/binascii/`
-
-`binascii`; its functions are typethon source in `libraries/binascii/definitions.py`.
-
-| module | stage | modeled on |
-|---|---|---|
-| `libraries/binascii/library.py` | what `binascii` gives the compiler: how the running CPython's `a2b_base64` treats padding after a complete group, and whether it reads on after the first padded group, both found by calling it | CPython `Modules/binascii.c` |
 
 ### `libraries/bisect/`
 
@@ -758,7 +750,7 @@ Pydantic models rewritten as classes (pydantic).
 | `libraries/auth/jwt_prelude.py` | the typethon source of PyJWT and python-jose over the natives of `crypto/digest.h`: the compact signed token with PyJWT's separators and key order, `decode` with the order of PyJWT's checks (segments, header, signature, payload, `require`, `iat`, `nbf`, `exp`, `iss`, `aud`, `sub`, `jti`), its messages and its exception classes, and the `jwt_seconds` native that makes a `datetime` whole seconds | PyJWT `api_jws.py`, `api_jwt.py`, `exceptions.py`, python-jose `jwt.py` |
 | `libraries/auth/password_prelude.py` | the typethon source of `bcrypt`, `pwdlib` (`PasswordHash`, `Argon2Hasher`, `BcryptHasher`) and `passlib.context.CryptContext`: the `$2b$` and `$argon2id$` strings, their parsing and the constant-time comparison, over the natives of `crypto/bcrypt.h` and `crypto/argon2.h` | bcrypt, pwdlib `password_hash.py`, passlib `context.py`, argon2-cffi |
 | `libraries/auth/password_tables.py` | the tables `crypto/bcrypt.h` and `crypto/argon2.h` read, computed when a program needs them: the 1042 words of the Blowfish P-array and S-boxes, which are the hexadecimal digits of pi by Machin's formula, and BLAKE2b's initial words from the square roots of the first primes; `libraries/auth/library.py` lists each header with its table before it | OpenBSD `bcrypt.c`, `blowfish.c`, RFC 9106, RFC 7693 |
-| `libraries/auth/digest_tables.py` | the tables `crypto/digest.h` reads, the SHA and MD5 constants computed from the first primes and from sines, which `libraries/auth/library.py` places before the header; it also lists `system/gzip_stream.h`, the deflater of a live answer behind the function pointers of `tt_deflate` | CPython `Modules/_hashopenssl.c`, `Modules/zlibmodule.c` |
+| `libraries/auth/digest_tables.py` | the tables `crypto/digest.h` reads, the SHA and MD5 constants computed from the first primes and from sines and how the running CPython's `a2b_base64` treats padding, found by calling it, which `libraries/auth/library.py` places before the header; it also lists `system/gzip_stream.h`, the deflater of a live answer behind the function pointers of `tt_deflate` | CPython `Modules/_hashopenssl.c`, `Modules/zlibmodule.c` |
 
 ### `libraries/http/`
 

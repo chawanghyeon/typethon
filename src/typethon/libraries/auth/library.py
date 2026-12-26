@@ -1,7 +1,7 @@
 import ast
 
 from typethon.libraries.auth.digest_tables import tables
-from typethon.libraries.auth.hashing import BLAKE, DIGEST, GZIP_LIVE, HASH_MODULES, expand_imports
+from typethon.libraries.auth.hashing import BASE64_ERROR, BLAKE, DIGEST, GZIP_LIVE, HASH_MODULES, expand_imports
 from typethon.libraries.auth.hashing import NATIVES as DIGESTS
 from typethon.libraries.auth.imports import SHOWN, SOURCES, lower_auth, provided
 from typethon.libraries.auth.jwt_prelude import JWT_TIME, JWT_WHOLE
@@ -11,7 +11,7 @@ from typethon.libraries.auth.password_prelude import NATIVES as PASSWORDS
 from typethon.libraries.auth.password_tables import blake_table, blowfish_table
 from typethon.libraries.filesystem.library import GZIP
 from typethon.libraries.json.forms import ANY
-from typethon.middle.library import ErrorNumber, Expansion, Header, Library, Phase, Stage, internal_name
+from typethon.middle.library import ErrorNumber, Expansion, Header, Library, Phase, Stage
 
 BLAKE_CORE = "crypto/blake2.h"
 
@@ -21,7 +21,9 @@ def add_tokens(tree: ast.Module, expansion: Expansion) -> None:
         expansion.needs.add(ANY)
 
 
-BASE64_ERROR = internal_name("binascii", "Error")
+def add_digests(tree: ast.Module, expansion: Expansion) -> None:
+    expand_imports(tree, expansion.errors)
+    expansion.called.add(BASE64_ERROR)
 
 
 def base64_error(number: ErrorNumber) -> str:
@@ -55,7 +57,7 @@ LIBRARIES = (
             Header(BLAKE, needs=(DIGEST, BLAKE_CORE)),
         ),
         rewritten=dict.fromkeys(HASH_MODULES, ()),
-        stages=(Stage(Phase.INCLUDED, lambda tree, given: expand_imports(tree, given.errors)),),
+        stages=(Stage(Phase.INCLUDED, add_digests),),
     ),
     Library("gzip", headers=(Header(GZIP_LIVE, needs=(GZIP, "server/web.h"), late=True),)),
     Library(
