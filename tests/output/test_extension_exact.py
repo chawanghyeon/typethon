@@ -158,3 +158,29 @@ def test_a_union_holds_the_member_that_is_the_class_of_the_value(tmp_path: Path)
         "TypeError paths() argument 'ps' must be list[Path], not int",
         "TypeError paths() argument 'ps' item 0 must be Path, not str",
     ]
+
+
+ORDERED = """
+class Odd(OrderedDict):
+    def __iter__(self):
+        return iter(["other"])
+
+
+for made in (OrderedDict, Odd):
+    d = made(a=1, b=2, c=3, d=4)
+    d.move_to_end("a")
+    del d["c"]
+    d["c"] = 5
+    d.move_to_end("c", last=False)
+    print(mod.keys(d), mod.tree([d]), mod.keys(made()))
+"""
+
+
+def test_an_ordered_dict_is_read_in_its_own_order(tmp_path: Path) -> None:
+    assert (
+        module_output(TYPES, RETURNED + ORDERED, tmp_path).splitlines()
+        == [
+            "['c', 'b', 'd', 'a'] [{'c': 5, 'b': 2, 'd': 4, 'a': 1}] []",
+        ]
+        * 2
+    )

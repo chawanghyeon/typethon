@@ -1,5 +1,5 @@
 typedef struct {
-    PyObject *from, *key, *item;
+    PyObject *from, *key, *item, *ordered;
     Py_ssize_t size, at, pos;
     bool failed;
 } tt_py_walk;
@@ -12,11 +12,12 @@ static void tt_py_walk_stop(tt_py_walk *w) {
     w->failed = true;
     Py_CLEAR(w->key);
     Py_CLEAR(w->item);
+    Py_CLEAR(w->ordered);
 }
 
 static bool tt_py_walk_broken(tt_py_walk *w, const char *said) {
-    PyErr_SetString(PyExc_RuntimeError, said);
-    w->failed = true;
+    if (!PyErr_Occurred()) PyErr_SetString(PyExc_RuntimeError, said);
+    tt_py_walk_stop(w);
     return false;
 }
 
@@ -31,6 +32,17 @@ static bool tt_py_next_item(tt_py_walk *w) {
     return true;
 }
 
+static bool tt_py_next_ordered(tt_py_walk *w) {
+    if (!w->ordered) w->ordered = PyODict_Type.tp_iter(w->from);
+    w->key = w->ordered ? PyIter_Next(w->ordered) : NULL;
+    w->item = w->key ? Py_XNewRef(PyDict_GetItemWithError(w->from, w->key)) : NULL;
+    if (PyErr_Occurred() || (w->key != NULL) != (w->at < w->size) || (w->key && !w->item))
+        return tt_py_walk_broken(w, "dictionary keys changed during iteration");
+    if (!w->key) Py_CLEAR(w->ordered);
+    w->at += w->key != NULL;
+    return w->key != NULL;
+}
+
 static bool tt_py_next_pair(tt_py_walk *w) {
     PyObject *key, *item;
     if (w->failed) return false;
@@ -38,6 +50,7 @@ static bool tt_py_next_pair(tt_py_walk *w) {
     Py_CLEAR(w->item);
     if (PyDict_GET_SIZE(w->from) != w->size)
         return tt_py_walk_broken(w, "dictionary changed size during iteration");
+    if (PyODict_Check(w->from)) return tt_py_next_ordered(w);
     bool more = PyDict_Next(w->from, &w->pos, &key, &item);
     if (more != (w->at < w->size)) return tt_py_walk_broken(w, "dictionary keys changed during iteration");
     if (!more) return false;
