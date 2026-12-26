@@ -94,6 +94,7 @@ class BodyBuilder:
     cycles: set[str] | None = None
     behind: set[Local] = field(default_factory=set)
     ended: Local | None = None
+    delegated: set[ast.stmt] = field(default_factory=set)
 
     def push(self, stmt: Statement) -> None:
         self.blocks[self.current].statements.append(stmt)

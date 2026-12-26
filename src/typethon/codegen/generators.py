@@ -17,11 +17,14 @@ def resume_function(t: IterT) -> str:
 
 
 def resume_prototype(t: IterT) -> str:
-    return f"static {ctype(t.item)} {resume_function(t)}({ctype(t)} *g, bool closing)"
+    return f"static {ctype(t.item)} {resume_function(t)}({ctype(t)} *g, int closing)"
 
 
 def yield_case(k: int, y: Yield) -> str:
-    return entered(k, y.unwind, f"goto bb{y.target};")
+    given, left = (
+        ("given = tt_raised.error == TT_GENERATOR_EXIT ? 1 : 2; ", y.target) if y.delegated else ("", y.unwind)
+    )
+    return entered(k, f"{{ TT_GIVEN(closing) {given}closing &= 1; goto bb{left}; }}", f"goto bb{y.target};")
 
 
 def yield_state(body: Body, term: Yield) -> int:
@@ -66,7 +69,8 @@ def forgotten(t: IterT) -> str:
 def dispatch(body: Body, t: IterT) -> list[str]:
     cases = [yield_case(k, y) for k, y in enumerate(suspensions(body), 1)]
     ended = f"    default: {forgotten(t)}return {zero(t.item)};"
-    return ["    TT_ENTER", "    switch (g->state) {", "    case 0: goto bb0;", *cases, ended, "    }"]
+    given = ["    int given = 0;"] if any(y.delegated for y in suspensions(body)) else []
+    return ["    TT_ENTER", *given, "    switch (g->state) {", "    case 0: goto bb0;", *cases, ended, "    }"]
 
 
 def drop_function(t: IterT, owned: list[tuple[int, Type]], boxed: bool) -> str:

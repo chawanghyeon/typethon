@@ -154,9 +154,12 @@ operand of a type the method does not take is left to the other operand, as `Not
 gives borrows the object until it ends or is deleted, so the object cannot change meanwhile. A class with `__del__` is
 rejected, because it would run for every copy.
 
-A generator function gives Python an iterator with `close`. What the function borrowed stays borrowed until the iterator ends, is
-closed or is dropped. An exception raised in a `finally` while it closes reaches the caller of `close`, and goes to
-`sys.unraisablehook` when the iterator is dropped, as in CPython. A step or a `close` made while a step runs, also from the
+A generator function gives Python an iterator with `send`, `throw` and `close`, which is an instance of
+`collections.abc.Generator`. `throw` raises the exception at the `yield` where the function stands, also inside a generator
+that it reads with `yield from`, and gives the next item when the function catches it. What is sent has no reader, as `yield`
+gives no value in typethon, so `send(x)` steps the function as `next` does. What the function borrowed stays borrowed until the
+iterator ends, is closed or is dropped. An exception raised in a `finally` while it closes reaches the caller of `close`, and goes
+to `sys.unraisablehook` when the iterator is dropped, as in CPython. A step or a `close` made while a step runs, also from the
 Python code that makes the item, raises `ValueError: generator already executing`.
 
 A `NamedTuple` crosses as a Python `NamedTuple`: when the module is imported, `typing.NamedTuple` builds a class with

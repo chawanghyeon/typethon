@@ -6,6 +6,7 @@ from typing import TypeVar
 
 from typethon.diagnostics.errors import Span, span_of
 from typethon.middle.program import DictView, Intrinsic, LoopKind
+from typethon.middle.special import DELEGATES
 from typethon.middle.types import BOOL, INT, DictT, IterT, Kind, ListT, SetT, Type, dict_fields, is_copy, of_any_length
 from typethon.mir.body import (
     Assign,
@@ -287,11 +288,13 @@ def iterator_ref(b: BodyBuilder, source: ast.expr, kind: Kind) -> tuple[Local, L
     return ref, held
 
 
-def advance(b: BodyBuilder, ref: Local, origin: ast.expr, where: Span) -> tuple[Local, Local]:
+def advance(
+    b: BodyBuilder, ref: Local, origin: ast.expr, where: Span, step: Intrinsic = Intrinsic.NEXT
+) -> tuple[Local, Local]:
     t = b.locals[ref].ty
     assert isinstance(t, IterT)
     item, more = b.temp(t.item, origin), b.temp(BOOL, origin)
-    b.emit_call(Intrinsic.NEXT, [Copy(Place(ref))], Place(item), None, where)
+    b.emit_call(step, [Copy(Place(ref))], Place(item), None, where)
     b.emit_call(Intrinsic.YIELDED, [Copy(Place(ref))], Place(more), None, where)
     return item, more
 
@@ -308,7 +311,9 @@ def iterator_loop(b: BodyBuilder, s: ast.For) -> None:
     source = loop_source(b, s)
     (ref, held), owned = loop_owned(b, s, lambda: iterator_ref(b, source, Kind.ITER))
     header = b.current = b.jump_to_new([b.current])
-    item, more = advance(b, ref, source, span_of(s))
+    delegates = DELEGATES in vars(s)
+    b.delegated |= {s.body[0]} if delegates else set()
+    item, more = advance(b, ref, source, span_of(s), Intrinsic.DELEGATED if delegates else Intrinsic.NEXT)
     targets = s.target.elts if isinstance(s.target, ast.Tuple) else [s.target]
     t = b.locals[item].ty
 

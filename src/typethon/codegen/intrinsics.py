@@ -178,6 +178,7 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.STR_NEXT: "tt_str_next({0}, {1})",
     Intrinsic.STR_LAST: "tt_str_last({0}, {1})",
     Intrinsic.NEXT: "tt_resume_{m}({0}, false)",
+    Intrinsic.DELEGATED: "tt_resume_{m}({0}, given)",
     Intrinsic.YIELDED: "(({0})->state > 0)",
     Intrinsic.RETURNED: "(({0})->state = -1, ({0})->_0)",
     Intrinsic.FINISHED: "(({0})->state == -2)",

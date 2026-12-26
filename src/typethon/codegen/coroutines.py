@@ -64,13 +64,13 @@ def cancelled(a: Await) -> str:
     return f"tt_raise_empty(TT_CANCELLED_ERROR, {a.span.line});"
 
 
-def entered(k: int, unwind: int | None, following: str) -> str:
-    return f"    case {k}: TT_UNPARK(g) if (closing) goto bb{unwind}; {following}"
+def entered(k: int, leaving: str, following: str) -> str:
+    return f"    case {k}: TT_UNPARK(g) if (closing) {leaving} {following}"
 
 
 def resumed(k: int, block: int, a: Await, leaf: bool) -> str:
     stop = f"if (tt_cancel_taken(task)) {{ {cancelled(a)} goto bb{a.unwind}; }} "
-    return entered(k, a.unwind, f"{stop if leaf else ''}goto bb{block};")
+    return entered(k, f"goto bb{a.unwind};", f"{stop if leaf else ''}goto bb{block};")
 
 
 def dispatch(body: Body, leaves: set[int]) -> list[str]:

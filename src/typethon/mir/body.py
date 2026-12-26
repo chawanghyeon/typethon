@@ -311,6 +311,7 @@ class Yield(Step):
     target: BlockId
     span: Span
     unwind: BlockId | None = None
+    delegated: bool = False
 
 
 @dataclass(frozen=True, slots=True)

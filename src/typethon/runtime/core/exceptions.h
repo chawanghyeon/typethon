@@ -371,6 +371,8 @@ static void tt_unpark(tt_parked *parked) {
 #define TT_ENTER int64_t tt_base = tt_handled_len; (void)tt_base;
 #define TT_PARK(g) (g)->parked = tt_park(tt_base);
 #define TT_UNPARK(g) tt_unpark(&(g)->parked);
+#define TT_GIVEN(how) if ((how) == 2) tt_py_given_context();
+static void tt_py_given_context(void);
 #else
 static void tt_identify(tt_exception *e) { (void)e; }
 static void tt_unhandle(int64_t id) { (void)id; }
@@ -380,6 +382,7 @@ static void tt_attach_context(void) {}
 #define TT_ENTER
 #define TT_PARK(g)
 #define TT_UNPARK(g)
+#define TT_GIVEN(how)
 #endif
 
 static void tt_raise_bare(tt_error error, tt_str msg, int line) {
@@ -571,6 +574,8 @@ static void tt_iteration_raised(const char *message) {
     tt_drop_exception(&raised);
 }
 
+#define TT_EXIT_IGNORED "generator ignored GeneratorExit"
+
 static void tt_exit_ignored(const char *message) {
     if (!tt_unwinding || tt_raised.error != TT_GENERATOR_EXIT || !tt_raised.text.len) return;
     int line = tt_raised.line;
@@ -581,6 +586,16 @@ static void tt_exit_ignored(const char *message) {
 static void tt_generator_exit_end(const char *ignored) {
     tt_exit_ignored(ignored);
     if (tt_unwinding && tt_raised.error == TT_GENERATOR_EXIT) tt_drop_raised();
+}
+
+static void tt_close_given(tt_suspended kept) {
+    tt_generator_exit_end(TT_EXIT_IGNORED);
+    if (tt_unwinding) {
+        tt_drop_exception(&kept.raised);
+        return;
+    }
+    tt_unwinding = true;
+    tt_raised = kept.raised;
 }
 
 static _Noreturn void tt_system_exit(void) {

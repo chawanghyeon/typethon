@@ -519,7 +519,68 @@ static bool tt_py_resting(bool running) {
     return !running;
 }
 
-static const char tt_py_ignored[] = "generator ignored GeneratorExit";
+static bool tt_py_begins(PyObject *given) {
+    if (given == Py_None) return true;
+    PyErr_SetString(PyExc_TypeError, "can't send non-None value to a just-started generator");
+    return false;
+}
+
+static PyObject *tt_py_ended(PyObject *made) {
+    if (!made && !PyErr_Occurred()) PyErr_SetNone(PyExc_StopIteration);
+    return made;
+}
+
+static PyObject *tt_py_error_of(PyObject *kind, PyObject *value) {
+    if (PyExceptionInstance_Check(kind)) {
+        if (value == Py_None) {
+            PyErr_Restore(Py_NewRef((PyObject *)Py_TYPE(kind)), Py_NewRef(kind), PyException_GetTraceback(kind));
+            return tt_py_fetched();
+        }
+        PyErr_SetString(PyExc_TypeError, "instance exception may not have a separate value");
+        return NULL;
+    }
+    if (PyExceptionClass_Check(kind)) {
+        PyErr_Restore(Py_NewRef(kind), Py_NewRef(value), NULL);
+        return tt_py_fetched();
+    }
+    PyErr_Format(PyExc_TypeError, "exceptions must be classes or instances deriving from BaseException, not %s",
+                 Py_TYPE(kind)->tp_name);
+    return NULL;
+}
+
+static PyObject *tt_py_error_given(PyObject *const *given, Py_ssize_t n) {
+    if (n < 1 || n > 3) {
+        const char *bound = n < 1 ? "at least 1 argument" : "at most 3 arguments";
+        PyErr_Format(PyExc_TypeError, "throw expected %s, got %zd", bound, n);
+        return NULL;
+    }
+#if PY_VERSION_HEX >= 0x030C0000
+    if (n > 1 && PyErr_WarnEx(PyExc_DeprecationWarning,
+                              "the (type, exc, tb) signature of generator.throw() is deprecated, "
+                              "use the single-arg signature instead.",
+                              1) < 0) {
+        return NULL;
+    }
+#endif
+    PyObject *trace = n > 2 ? given[2] : Py_None;
+    if (trace != Py_None && !PyTraceBack_Check(trace)) {
+        PyErr_SetString(PyExc_TypeError, "throw() third argument must be a traceback object");
+        return NULL;
+    }
+    PyObject *value = tt_py_error_of(given[0], n > 1 ? given[1] : Py_None);
+    if (value && trace != Py_None) PyException_SetTraceback(value, trace);
+    return value;
+}
+
+static void tt_py_throw_in(PyObject *value, bool begun) {
+    tt_error code = PyErr_GivenExceptionMatches(value, PyExc_GeneratorExit) ? TT_GENERATOR_EXIT : tt_py_code(value, true);
+    tt_py_pass_as(value, code);
+#if PY_VERSION_HEX < 0x030C0000
+    if (!begun && tt_raised.error == TT_STOP_ITERATION) tt_iteration_raised("generator raised StopIteration");
+#else
+    (void)begun;
+#endif
+}
 
 static PyObject *tt_py_returned(PyObject *last) {
     if (last && last != Py_None) {

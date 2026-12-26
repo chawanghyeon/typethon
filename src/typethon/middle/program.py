@@ -291,6 +291,7 @@ class Intrinsic(Enum):
     STR_NEXT = "str_next"
     STR_LAST = "str_last"
     NEXT = "next"
+    DELEGATED = "delegated"
     CALL = "call"
     YIELDED = "yielded"
     RETURNED = "returned"

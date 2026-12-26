@@ -15,36 +15,62 @@ def handed(t: Type, place: str) -> str:
     return f"made = {to_python(t, place)}; {unused}"
 
 
-def stepped(made: IterT, m: str, unread: str) -> str:
+def resumed(made: IterT, m: str, unread: str) -> str:
     last = (
         "" if made.result == NONE else f"else if (done) {{ {handed(made.result, '&w->g._0')} w->g.state = {DONE}; }} "
     )
     return (
-        "if (!tt_py_resting(w->running) || !w->owner) return NULL; w->running = true; PyObject *made = NULL; "
-        f"{ctype(made.item)} item = {resume_function(made)}(&w->g, false); bool done = tt_unwinding || w->g.state < 0; "
+        f"static PyObject *tt_py_resumed_{m}(tt_py_walk_{m} *w, int how) {{ w->running = true; PyObject *made = NULL; "
+        f"{ctype(made.item)} item = {resume_function(made)}(&w->g, how); bool done = tt_unwinding || w->g.state < 0; "
         "if (tt_unwinding) tt_py_raise(); "
         f"{last}else if (!done) {{ {handed(made.item, '&item')} }} w->running = false; "
         f"if (!done) return made; {unread}tt_py_held held = tt_py_hold(); "
-        f"tt_py_walked_{m}(w); tt_py_unhold(held); return tt_py_returned(made);"
+        f"tt_py_walked_{m}(w); tt_py_unhold(held); return tt_py_returned(made); }}"
     )
+
+
+def stepped(m: str) -> str:
+    return f"return tt_py_resting(w->running) && w->owner ? tt_py_resumed_{m}(w, 0) : NULL;"
 
 
 def shut(made: IterT) -> str:
     return (
         f"if (w->g.state > 0) {{ tt_close_begin(); {resume_function(made)}(&w->g, true); "
-        f"tt_generator_exit_end(tt_py_ignored); }} else tt_drop_{mangle(made)}(&w->g); "
+        f"tt_generator_exit_end(TT_EXIT_IGNORED); }} else tt_drop_{mangle(made)}(&w->g); "
         "if (tt_unwinding) tt_py_raise(); "
+    )
+
+
+def sent(m: str) -> str:
+    return (
+        f"static PyObject *tt_py_send_{m}(PyObject *self, PyObject *given) {{ {walked_object(m)} "
+        "if (w->owner && w->g.state == 0 && !tt_py_begins(given)) return NULL; "
+        f"return tt_py_ended(tt_py_step_{m}(self)); }}"
+    )
+
+
+def thrown(made: IterT, m: str) -> str:
+    return (
+        f"static PyObject *tt_py_throw_{m}(PyObject *self, PyObject *const *given, Py_ssize_t n) {{ "
+        f"{walked_object(m)} PyObject *value = tt_py_error_given(given, n); if (!value) return NULL; "
+        "if (!tt_py_resting(w->running)) { Py_DECREF(value); return NULL; } "
+        "if (!w->owner) { tt_py_again(value); Py_DECREF(value); return NULL; } "
+        f"bool begun = w->g.state != 0; if (!begun) {{ w->running = true; tt_drop_{mangle(made)}(&w->g); }} "
+        f"tt_py_throw_in(value, begun); return tt_py_ended(tt_py_resumed_{m}(w, 2)); }}"
     )
 
 
 def closing(made: IterT, m: str) -> list[str]:
     return [
+        sent(m),
+        thrown(made, m),
         f"static PyObject *tt_py_close_{m}(PyObject *self, PyObject *unused) {{ (void)unused; {walked_object(m)} "
         f"if (!tt_py_resting(w->running)) return NULL; if (!w->owner) return Py_NewRef(Py_None); w->running = true; "
         f"{shut(made)}w->running = false; tt_py_held held = tt_py_hold(); tt_py_walked_{m}(w); tt_py_unhold(held); "
         "return PyErr_Occurred() ? NULL : Py_NewRef(Py_None); }",
         f"static PyMethodDef tt_py_walk_methods_{m}[] = "
-        f'{{{{"close", tt_py_close_{m}, METH_NOARGS, NULL}}, {{NULL, NULL, 0, NULL}}}};',
+        f'{{{{"close", tt_py_close_{m}, METH_NOARGS, NULL}}, {{"send", tt_py_send_{m}, METH_O, NULL}}, '
+        f'{{"throw", (PyCFunction)(void (*)(void))tt_py_throw_{m}, METH_FASTCALL, NULL}}, {{NULL, NULL, 0, NULL}}}};',
     ]
 
 
@@ -72,7 +98,8 @@ def walker_steps(m: str, step: str, leave: str, methods: str = "") -> list[str]:
 
 def generator_steps(made: IterT, m: str, unread: str = "") -> list[str]:
     methods = f"{{Py_tp_methods, (void *)tt_py_walk_methods_{m}}}, "
-    return [*closing(made, m), *walker_steps(m, stepped(made, m, unread), left(made), methods)]
+    step, *rest = walker_steps(m, stepped(m), left(made), methods)
+    return [resumed(made, m, unread), step, *closing(made, m), *rest]
 
 
 @dataclass(frozen=True)

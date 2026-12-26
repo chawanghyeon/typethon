@@ -7,6 +7,7 @@ from typethon.diagnostics.errors import CompileError, error_at, help_only
 from typethon.lowering.unpacking import ItemRewriter, JoinedLoops, Reads
 from typethon.middle.format_spec import written_repr
 from typethon.middle.program import Taken, Taking, taken_from
+from typethon.middle.special import DELEGATES
 from typethon.syntax.astutil import placed, source_text, write_as
 from typethon.syntax.calls import called_name, calls_builtin, is_method, starred
 from typethon.syntax.comprehensions import each_of, items_written
@@ -347,7 +348,9 @@ class YieldFromRewriter(Transformer):
         by = Taken(at, f"yield from {source_text(source)}", source_text(source), Taking.HANDS_OUT)
         generator, (item,) = bound_names(source, 1, self.fresh, self.taken, by)
         body = placed(ast.Expr(placed(ast.Yield(item), at)), node)
-        return placed(ast.For(generator.target, source, [body], []), node)
+        loop = placed(ast.For(generator.target, source, [body], []), node)
+        vars(loop)[DELEGATES] = True
+        return loop
 
     def visit_Expr(self, node: ast.Expr) -> ast.stmt:
         if isinstance(node.value, ast.YieldFrom):

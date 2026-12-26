@@ -4,17 +4,18 @@ from typethon.codegen import async_generators, coroutines, generators
 from typethon.codegen.c_names import c_function, ctype, mangle
 from typethon.codegen.emit_func import FuncEmitter, Literals
 from typethon.codegen.error_codes import raised_test
-from typethon.codegen.generators import DONE, RETURNED, drop_function, resume_prototype
+from typethon.codegen.generators import DONE, RETURNED, drop_function, resume_function, resume_prototype
 from typethon.codegen.values import zero
 from typethon.middle.callables import called_future
 from typethon.middle.library import Libraries
-from typethon.middle.program import Program
+from typethon.middle.program import Intrinsic, Program
 from typethon.middle.types import NONE, AsyncIterT, CoroT, IterT, Kind, Type
 from typethon.mir.body import (
     Aggregate,
     Await,
     BinaryOp,
     Body,
+    Call,
     ClassTest,
     Drop,
     Fits,
@@ -142,6 +143,18 @@ class GeneratorEmitter(FrameEmitter):
             self.emit(self.finished(DONE))
         else:
             super().terminator(term)
+
+    def call(self, term: Call) -> None:
+        if term.callee is not Intrinsic.DELEGATED:
+            super().call(term)
+            return
+        (source,) = term.args
+        given = self.operand_type(source)
+        assert isinstance(given, IterT)
+        shut = f"(void){resume_function(given)}({self.operand(source)}, 1)"
+        self.emit(f"if (given == 1) {{ tt_suspended kept = tt_close_begin(); {shut}; tt_close_given(kept); }} else")
+        super().call(term)
+        self.emit("given = 0;")
 
 
 class CoroutineEmitter(FrameEmitter):

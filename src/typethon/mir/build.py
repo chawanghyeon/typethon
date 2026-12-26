@@ -158,7 +158,7 @@ def stmt_Expr(b: BodyBuilder, s: ast.Expr) -> None:
         end_statement(b, s)
         stay_open(b, span_of(s))
         target = b.new_block()
-        b.terminate(Yield(value, target, span_of(s), b.cleanup()))
+        b.terminate(Yield(value, target, span_of(s), b.cleanup(), s in b.delegated))
         b.current = target
         return
     t = b.prog.types[s.value]

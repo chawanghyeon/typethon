@@ -393,11 +393,20 @@ static tt_exception tt_py_read_part(PyObject *value) {
     return tt_take();
 }
 
+static void tt_py_tell_context(void) {
+    if (tt_raised.context) tt_py_follow(tt_raised.outside, tt_raised.context);
+}
+
 static void tt_py_pass_as(PyObject *value, tt_error code) {
     if (tt_py_tell(value, code) == TT_PYTHON_ERROR) return;
-    if (tt_raised.context) tt_py_follow(tt_raised.outside, tt_raised.context);
+    tt_py_tell_context();
     tt_py_read_links(tt_raised.outside);
     tt_py_read_notes(tt_raised.outside);
+}
+
+static void tt_py_given_context(void) {
+    tt_attach_context();
+    tt_py_tell_context();
 }
 
 static void tt_py_pass(void) {
