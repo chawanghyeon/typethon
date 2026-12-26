@@ -357,6 +357,9 @@ static int tt_net_io(tt_net_req *r, bool write, char *buf, int n) {
     if (why == TT_HC_SSL_WANT_READ) return -1;
     if (why == TT_HC_SSL_WANT_WRITE) return -3;
     if (why == TT_HC_SSL_ZERO_RETURN || (why == TT_HC_SSL_SYSCALL && k == 0)) return 0;
+    char said[200] = "x";
+    if (why == TT_HC_SSL_FAILED) tt_hc_tls_failed(said, sizeof said);
+    if (!write && said[0] == 0) return 0;
     r->sys = why == TT_HC_SSL_SYSCALL ? errno : EIO;
     return -2;
 }

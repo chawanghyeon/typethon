@@ -129,6 +129,18 @@ static void tt_socket_clear(tt_socket *s) {
     if (s->ssl != NULL) tt_hc_tls.err_clear();
 }
 
+#ifndef TT_SSL_ERROR
+#define TT_SSL_ERROR TT_O_S_ERROR
+#endif
+
+static int tt_socket_ended(tt_socket *s, int line) {
+    char why[300] = "";
+    if (s->ssl != NULL) tt_hc_tls_failed(why, sizeof why);
+    if (why[0] == 0) return 0;
+    tt_raise(TT_SSL_ERROR, why, line);
+    return -1;
+}
+
 static int tt_socket_get(tt_socket *s, char *into, int room, int flags, int line) {
     double until = tt_socket_until(s);
     for (;;) {
@@ -139,7 +151,7 @@ static int tt_socket_get(tt_socket *s, char *into, int room, int flags, int line
                       : (int)recvfrom(s->fd, into, (size_t)room, flags, (struct sockaddr *)&s->seen, &size);
         if (got > 0 || (got == 0 && s->ssl == NULL)) return got;
         int again = tt_socket_again(s, got, POLLIN, until, "The read operation timed out", line);
-        if (again <= 0) return again;
+        if (again <= 0) return again < 0 ? again : tt_socket_ended(s, line);
     }
 }
 
@@ -154,7 +166,7 @@ static int tt_socket_put(tt_socket *s, const char *from, int64_t left, int flags
                                   : (int)send(s->fd, from, (size_t)n, flags);
         if (took > 0 || (took == 0 && s->ssl == NULL)) return took;
         int again = tt_socket_again(s, took, POLLOUT, until, "The write operation timed out", line);
-        if (again == 0) tt_raise_os(EPIPE, NULL, line);
+        if (again == 0 && tt_socket_ended(s, line) == 0) tt_raise_os(EPIPE, NULL, line);
         if (again <= 0) return -1;
     }
 }

@@ -7,6 +7,7 @@ from dataclasses import replace
 from typethon.libraries.filesystem.library import SOCKETS
 from typethon.libraries.socket.forms import MODULE, name_errors
 from typethon.middle.library import (
+    ErrorNumber,
     Header,
     Library,
     Phase,
@@ -26,6 +27,14 @@ TLS = "client/http_tls.h"
 HEADER = "client/connection.h"
 NO_BUFFER = "a bytes-like object is required, not 'int'"
 OPTION = Limited(INT, replace(C_INT, below=NO_BUFFER, above=NO_BUFFER, error="TypeError"))
+TLS_ERROR = internal_name("ssl", "SSLError")
+
+
+def tls_error(number: ErrorNumber) -> list[str]:
+    known = number(TLS_ERROR)
+    return [f"#define TT_SSL_ERROR {known}"] if known.startswith("(") else []
+
+
 SIGNATURES: Signatures = {
     "socket_open": ((AS_INT, AS_INT, AS_INT), INT),
     "socket_dial": ((AS_SYSTEM, INT, FLOAT), Waits(INT)),
@@ -97,7 +106,7 @@ LIBRARY = Library(
     MODULE,
     sources=defined_in(MODULE),
     natives=native_table(SIGNATURES, (HEADER,)),
-    headers=(Header(HEADER, needs=(SOCKETS, TLS), late=True),),
+    headers=(Header(HEADER, needs=(SOCKETS, TLS), before=tls_error, late=True),),
     host={
         **{name: int(value) for name, value in vars(socket).items() if name.isupper() and isinstance(value, int)},
         "AddressFamily.AF_INET6": int(socket.AF_INET6),

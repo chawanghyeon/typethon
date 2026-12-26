@@ -36,12 +36,13 @@ typedef struct {
     unsigned long (*err_get)(void);
     void (*err_clear)(void);
     void (*err_text)(unsigned long, char *, size_t);
+    const char *(*err_reason)(unsigned long);
     int (*init)(unsigned long long, const void *);
 } tt_hc_tls_api;
 
 static tt_hc_tls_api tt_hc_tls;
 
-enum { TT_HC_SSL_WANT_READ = 2, TT_HC_SSL_WANT_WRITE = 3, TT_HC_SSL_SYSCALL = 5, TT_HC_SSL_ZERO_RETURN = 6 };
+enum { TT_HC_SSL_FAILED = 1, TT_HC_SSL_WANT_READ = 2, TT_HC_SSL_WANT_WRITE = 3, TT_HC_SSL_SYSCALL = 5, TT_HC_SSL_ZERO_RETURN = 6 };
 
 static const char *const tt_hc_tls_libraries[] = {
 #ifdef __APPLE__
@@ -75,6 +76,7 @@ static bool tt_hc_tls_symbols(void) {
            TT_HC_SYM(param_ip, "X509_VERIFY_PARAM_set1_ip_asc") &&
            TT_HC_SYM(ssl_verified, "SSL_get_verify_result") &&
            TT_HC_SYM(verify_text, "X509_verify_cert_error_string") && TT_HC_SYM(err_get, "ERR_get_error") &&
+           TT_HC_SYM(err_reason, "ERR_reason_error_string") &&
            TT_HC_SYM(err_clear, "ERR_clear_error") && TT_HC_SYM(err_text, "ERR_error_string_n") &&
            TT_HC_SYM(init, "OPENSSL_init_ssl");
 }
@@ -145,18 +147,32 @@ static void *tt_hc_tls_session(void *ctx, int fd, const char *host, bool verify)
     return NULL;
 }
 
+
+static void tt_hc_tls_said(unsigned long code, char *out, size_t room) {
+    const char *why = tt_hc_tls.err_reason(code);
+    char detail[160], name[80] = "";
+    if (why == NULL) tt_hc_tls.err_text(code, detail, sizeof detail);
+    for (size_t i = 0; why != NULL && i + 1 < sizeof name && why[i] != 0; i++)
+        name[i] = (char)(why[i] == ' ' ? '_' : why[i] >= 'a' && why[i] <= 'z' ? why[i] - 32 : why[i]);
+    if (why == NULL) snprintf(out, room, "[SSL] %s (_ssl.c:1006)", detail);
+    else snprintf(out, room, "[SSL: %s] %s (_ssl.c:1006)", name, why);
+}
+
+static void tt_hc_tls_failed(char *out, size_t room) {
+    unsigned long code = tt_hc_tls.err_get();
+    if (code != 0) tt_hc_tls_said(code, out, room);
+    if (strstr(out, "unexpected eof while reading") != NULL) out[0] = 0;
+}
+
 static void tt_hc_tls_describe(void *ssl, char *out, size_t room) {
     long checked = tt_hc_tls.ssl_verified(ssl);
-    unsigned long code = tt_hc_tls.err_get();
-    char detail[160];
-    if (checked != 0) {
+    snprintf(out, room, "[SSL] the TLS handshake failed (_ssl.c:1006)");
+    if (checked == 0) {
+        unsigned long failed = tt_hc_tls.err_get();
+        if (failed != 0) tt_hc_tls_said(failed, out, room);
+    } else {
         const char *why = tt_hc_tls.verify_text(checked);
         snprintf(out, room, "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: %s (_ssl.c:1006)", why);
-    } else if (code != 0) {
-        tt_hc_tls.err_text(code, detail, sizeof detail);
-        snprintf(out, room, "[SSL] %s (_ssl.c:1006)", detail);
-    } else {
-        snprintf(out, room, "[SSL] the TLS handshake failed (_ssl.c:1006)");
     }
 }
 
