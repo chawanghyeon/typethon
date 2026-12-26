@@ -1,6 +1,6 @@
 import ast
 import json
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from typethon.codegen.c_names import c_function, ctype, mangle
@@ -8,7 +8,7 @@ from typethon.codegen.exports import changing, holds_changing, mirrored, outside
 from typethon.codegen.intrinsics import c_string, constant, number_constant
 from typethon.codegen.module_uses import ModuleUses
 from typethon.codegen.python_iterators import Kept, Walker
-from typethon.codegen.python_values import admits, dropped, from_python, lent, local_type, to_python, value_of
+from typethon.codegen.python_values import dropped, from_python, lent, local_type, to_python, value_of
 from typethon.codegen.values import declared_type, zero
 from typethon.middle.program import Func, Param, ParamKind, positional_params, shown_params
 from typethon.middle.special import RETURNS_SELF
@@ -26,8 +26,6 @@ from typethon.middle.types import (
     SetT,
     TupleT,
     Type,
-    UnionT,
-    embedded,
     runtime_class,
 )
 from typethon.mir.body import Body
@@ -91,9 +89,8 @@ def default_value(t: Type, value: ast.expr) -> str:
     return number_constant(t, value.value)
 
 
-def conversion(label: str, p: Param, k: int, held: bool, fail: str) -> list[str]:
+def conversion(at: str, p: Param, k: int, held: bool, fail: str) -> list[str]:
     local = f"_{k + 1}"
-    at = f'const tt_py_at at{k} = {{.fn = "{label}", .name = "{p.name}"}};'
     if held:
         assert isinstance(p.type, ClassT)
         borrow = lent(p.type, f"&at{k}", f"given[{k}]", p.mode == Mode.INOUT)
@@ -118,8 +115,8 @@ def conversion(label: str, p: Param, k: int, held: bool, fail: str) -> list[str]
     ]
 
 
-def cleared(params: list[Param], first: int = 0) -> list[str]:
-    return [f"Py_CLEAR(given[{k}]);" for k, p in enumerate(params) if k >= first and p.kind in GATHERED]
+def cleared(params: list[Param], done: Collection[int]) -> list[str]:
+    return [f"Py_CLEAR(given[{k}]);" for k, p in enumerate(params) if k not in done and p.kind in GATHERED]
 
 
 def watching(func: Func, held: list[bool], uses: ModuleUses) -> list[int]:
@@ -132,24 +129,23 @@ def watching(func: Func, held: list[bool], uses: ModuleUses) -> list[int]:
 def arguments(
     label: str, params: list[Param], held: list[bool], fail: str = LEAVE, watched: Sequence[int] = ()
 ) -> tuple[list[str], list[str]]:
-    lines: list[str] = []
-    undo: list[str] = []
-    for k, (p, borrowed) in enumerate(zip(params, held, strict=True)):
+    lines = changed_objects(params)
+    beside = ", .changed = changed" if lines else ""
+    undo: dict[int, str] = {}
+    for k in sorted(range(len(params)), key=lambda k: params[k].mode != Mode.INOUT):
+        p, borrowed = params[k], held[k]
+        failed = " ".join([*cleared(params, undo), *undo.values(), fail])
         if k in watched:
-            failed = " ".join([*cleared(params, k), *undo, fail])
             deep = str(holds_changing(p.type)).lower()
             lines.append(f"PyObject *w{k} = tt_py_watched(&given[{k}], 1, {deep}); if (!w{k}) {{ {failed} }}")
-            undo.append(f"tt_py_unwatch(w{k});")
-        lines += conversion(label, p, k, borrowed, " ".join([*cleared(params, k), *undo, fail]))
+            failed = f"tt_py_unwatch(w{k}); {failed}"
+        at = f'const tt_py_at at{k} = {{.fn = "{label}", .name = "{p.name}"{beside}}};'
+        lines += conversion(at, p, k, borrowed, failed)
         lines += [f"Py_CLEAR(given[{k}]);"] if p.kind in GATHERED else []
         undone = f"tt_py_release(b{k});" if borrowed else dropped([(p.type, f"&_{k + 1}")])
         undone = f"{undone} Py_DECREF(was{k});" if refilled(p, borrowed) else undone
-        undo.append(f"{undone} {undo.pop()}" if k in watched else undone)
-    return lines, undo
-
-
-def members(t: Type) -> list[Type]:
-    return [m for part in embedded(t) for m in members(part)] if isinstance(t, OptT | UnionT) else [t]
+        undo[k] = f"{undone} tt_py_unwatch(w{k});" if k in watched else undone
+    return lines, [undo[k] for k in range(len(params))]
 
 
 def each_given(p: Param) -> Type:
@@ -158,23 +154,10 @@ def each_given(p: Param) -> Type:
     return p.type.value if isinstance(p.type, DictT) else p.type.elem if isinstance(p.type, ListT) else p.type
 
 
-def may_be_one(changed: Param, other: Param, held: bool) -> bool:
-    if held and isinstance(changed.type, ClassT):
-        return False
-    return runtime_class(changed.type) in map(runtime_class, members(each_given(other)))
-
-
-def kept_apart(params: list[Param], held: list[bool]) -> list[str]:
-    fail = " ".join([*cleared(params), LEAVE])
-    return [
-        f"if ({admits(p.type, f'given[{k}]')} && !tt_py_apart(&sig, given, {k}, {j})) {{ {fail} }}"
-        for k, p in enumerate(params)
-        for j, (other, borrowed) in enumerate(zip(params, held, strict=True))
-        if p.mode == Mode.INOUT
-        and j != k
-        and not (other.mode == Mode.INOUT and j < k)
-        and may_be_one(p, other, borrowed)
-    ]
+def changed_objects(params: list[Param]) -> list[str]:
+    named = [f'{{given[{k}], "{p.name}"}}' for k, p in enumerate(params) if p.mode == Mode.INOUT]
+    beside = len(named) > 1 or any(p.mode != Mode.INOUT and changing(each_given(p)) for p in params)
+    return [f"const tt_py_changed changed[] = {{{', '.join(named)}, {{NULL, NULL}}}};"] if named and beside else []
 
 
 @dataclass(frozen=True)
@@ -340,7 +323,6 @@ def wrapper(func: Func, body: Body, uses: ModuleUses, entry: Entry | None = None
         *binding(func.name, func.params[self:], self, n, tuple(p.name for p in func.params if hidden(p.name))),
         "given[0] = self;" if self else "",
         entry.bind,
-        *kept_apart(func.params, held),
         *converted,
         f"if (!{taken}) {{ {' '.join([*undo, LEAVE])} }}" if taken else "",
         *(iterator.begun(undo, given) if iterator else called),

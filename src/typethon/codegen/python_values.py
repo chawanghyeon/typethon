@@ -198,7 +198,7 @@ def from_dict(t: DictT) -> str:
     twin = unlike(t.key, "&kat", "w.key", "equal to another key")
     return (
         f'if (!PyDict_Check(o)) return tt_py_wrong(at, "{outside_name(t)}", o); '
-        f"{ctype(t)} r = ({ctype(t)}){{0}}; tt_py_walk w = tt_py_walk_of(o); "
+        f"{ctype(t)} r = ({ctype(t)}){{0}}; tt_py_walk w = tt_py_walk_in(at, o); "
         f"while (tt_py_next_pair(&w)) {{ {ctype(t.key)} key; {ctype(t.value)} val; "
         'tt_py_at kat = {.up = at, .step = "key", .key = w.key}, '
         'vat = {.up = at, .step = "value of key", .key = w.key}; '
@@ -259,7 +259,7 @@ def from_mirrored_set(t: SetT) -> str:
 def from_set(t: SetT) -> str:
     m, item = mangle(t), from_python(t.elem, "&in", "x", "&v")
     check = PY_CHECKS[runtime_class(t)].format("o")
-    wrong = f'if (!{check}) return tt_py_wrong(at, "{outside_name(t)}", o); '
+    wrong = f'if (!{check}) return tt_py_wrong(at, "{outside_name(t)}", o); if (!tt_py_apart(at, o)) return 0; '
     each = (
         f"{ctype(t)} r = ({ctype(t)}){{0}}; PyObject *it = PyObject_GetIter(o), *x; if (!it) return 0; "
         f"for (Py_ssize_t i = 0; (x = PyIter_Next(it)); i++) {{ {ctype(t.elem)} v; "
@@ -375,7 +375,7 @@ def holder_from_python(t: Type) -> str:
     m, item = mangle(t), from_python(t.elem, "&in", "w.item", "&r.data[r.len]")
     return (
         f'if (!{sequence_api(t)}_Check(o)) return tt_py_wrong(at, "{outside_name(t)}", o); '
-        f"tt_py_walk w = tt_py_walk_of(o); {ctype(t)} r = tt_new_{m}(w.size); "
+        f"tt_py_walk w = tt_py_walk_in(at, o); {ctype(t)} r = tt_new_{m}(w.size); "
         "while (tt_py_next_item(&w)) { tt_py_at in = {.up = at, .item = r.len}; "
         f"if ({item}) r.len++; else tt_py_walk_stop(&w); }} {ended(m)}"
     )

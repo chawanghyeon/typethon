@@ -85,7 +85,8 @@ def test_wrong_keywords_raise_the_errors_cpython_raises(tmp_path: Path) -> None:
 REFUSED = """TypeError Machine.labels() argument 'fields' value of key 'b' must be str, not int
 TypeError Machine.total() argument 'more' value of key 'a' must be int, not str
 TypeError Machine.send() argument 'data' value of key 'x' must be a JSON value, not object
-TypeError store() got the same Machine as 'into' and 'others', and it changes 'into'; pass a copy for one of them
+RuntimeError store() argument 'others' value of key 'other' is the same Machine as 'into', which store() changes; \
+pass a copy for one of them
 """
 
 

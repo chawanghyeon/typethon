@@ -144,21 +144,10 @@ static int tt_py_bind_dict(const tt_py_sig *sig, PyObject *args, PyObject *kw, P
     return tt_py_done(sig, ok, PyTuple_GET_SIZE(args), given);
 }
 
-static int tt_py_apart(const tt_py_sig *sig, PyObject **given, Py_ssize_t changed, Py_ssize_t other) {
-    PyObject *o = given[changed], *second = given[other];
-    char kind = other < sig->self ? 'P' : sig->kinds[other - sig->self];
-    bool same = o == second;
-    if (kind == '*')
-        for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(second); i++) same = same || PyTuple_GET_ITEM(second, i) == o;
-    tt_py_walk w = kind == '&' ? tt_py_walk_of(second) : (tt_py_walk){0};
-    while (kind == '&' && tt_py_next_pair(&w)) same = same || w.item == o;
-    if (!same) return 1;
-    const char *name = changed < sig->self ? "self" : sig->names[changed - sig->self];
-    PyErr_Format(PyExc_TypeError,
-                 "%s() got the same %.200s as '%s' and '%s', and it changes '%s'; pass a copy for one of them", sig->fn,
-                 Py_TYPE(o)->tp_name, name, other < sig->self ? "self" : sig->names[other - sig->self], name);
-    return 0;
-}
+typedef struct {
+    PyObject *o;
+    const char *name;
+} tt_py_changed;
 
 typedef struct tt_py_at {
     const struct tt_py_at *up;
@@ -166,6 +155,7 @@ typedef struct tt_py_at {
     Py_ssize_t item;
     PyObject *key;
     bool or_none, exact;
+    const tt_py_changed *changed;
 } tt_py_at;
 
 static PyObject *tt_py_name_of(PyObject *called) {
@@ -230,6 +220,25 @@ static int tt_py_wrong(const tt_py_at *at, const char *expected, PyObject *o) {
 
 static int tt_py_unlike(const tt_py_at *at, const char *expected, PyObject *o, const char *why) {
     return tt_py_fail(at, expected, PyUnicode_FromFormat("%.200s %s", Py_TYPE(o)->tp_name, why));
+}
+
+static int tt_py_apart(const tt_py_at *at, PyObject *o) {
+    const tt_py_at *root = tt_py_root(at);
+    const tt_py_changed *c = root->changed;
+    while (c && c->name && c->o != o && strcmp(c->name, root->name) != 0) c++;
+    if (!c || !c->name || strcmp(c->name, root->name) == 0) return 1;
+    PyObject *where = tt_py_where(at);
+    if (where)
+        PyErr_Format(PyExc_RuntimeError, "%U is the same %.200s as '%s', which %s() changes; pass a copy for one of them",
+                     where, Py_TYPE(o)->tp_name, c->name, root->fn);
+    Py_XDECREF(where);
+    return 0;
+}
+
+static tt_py_walk tt_py_walk_in(const tt_py_at *at, PyObject *o) {
+    tt_py_walk w = tt_py_walk_of(o);
+    w.failed = !tt_py_apart(at, o);
+    return w;
 }
 
 static int tt_py_unordered(const tt_py_at *at, const char *expected, PyObject *o) {
@@ -419,7 +428,7 @@ static tt_py_object *tt_py_lend(const tt_py_at *at, PyObject *o, PyTypeObject *t
         tt_py_wrong(at, name, o);
         return NULL;
     }
-    return tt_py_borrow((tt_py_object *)o, exclusive) ? (tt_py_object *)o : NULL;
+    return tt_py_apart(at, o) && tt_py_borrow((tt_py_object *)o, exclusive) ? (tt_py_object *)o : NULL;
 }
 
 static void tt_py_memory(void *o) { PyObject_Free(o); }

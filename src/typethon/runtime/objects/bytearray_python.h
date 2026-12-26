@@ -5,8 +5,8 @@ static PyObject *tt_py_twin_of_C__bytearray_bytearray(tt_C__bytearray_bytearray 
 
 static int tt_py_twin_into_C__bytearray_bytearray(const tt_py_at *at, PyObject *o, PyObject *cls,
                                                   tt_C__bytearray_bytearray *out) {
-    (void)at;
     (void)cls;
+    if (!tt_py_apart(at, o)) return 0;
     out->f_$data = tt_bytes_new(PyByteArray_AS_STRING(o), (int64_t)PyByteArray_GET_SIZE(o));
     return 1;
 }

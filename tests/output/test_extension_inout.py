@@ -199,7 +199,7 @@ print(xs, ys, d, s, box)
 """
 
 
-def test_one_object_given_twice_to_a_call_that_changes_it_raises_type_error(tmp_path: Path) -> None:
+def test_one_object_given_twice_to_a_call_that_changes_it_raises_runtime_error(tmp_path: Path) -> None:
     build_extension(TWICE, tmp_path)
     given = "from collections import OrderedDict\nimport mod\n"
     given += "xs, ys, d, s, box = [1], [5], {'a': 1}, {1}, mod.Box(3)\n"
@@ -215,17 +215,106 @@ def test_one_object_given_twice_to_a_call_that_changes_it_raises_type_error(tmp_
         "mod.extend(OrderedDict(a=1), None)",
     ]
     out = clean_output(run_importing(given + reported(calls) + TWICE_CALLS, tmp_path)).splitlines()
+    ends = "changes; pass a copy for one of them"
     assert out == [
-        "TypeError merge() got the same list as 'xs' and 'ys', and it changes 'xs'; pass a copy for one of them",
-        "TypeError merge() got the same list as 'xs' and 'ys', and it changes 'xs'; pass a copy for one of them",
-        "TypeError swap() got the same list as 'xs' and 'ys', and it changes 'xs'; pass a copy for one of them",
-        "TypeError gather() got the same list as 'xs' and 'rest', and it changes 'xs'; pass a copy for one of them",
-        "TypeError extend() got the same dict as 'd' and 'more', and it changes 'd'; pass a copy for one of them",
-        "TypeError unite() got the same set as 's' and 'more', and it changes 's'; pass a copy for one of them",
-        "TypeError absorb() got the same Box as 'box' and 'other', and it changes 'box'; pass a copy for one of them",
+        f"RuntimeError merge() argument 'ys' is the same list as 'xs', which merge() {ends}",
+        f"RuntimeError merge() argument 'ys' is the same list as 'xs', which merge() {ends}",
+        f"RuntimeError swap() argument 'ys' is the same list as 'xs', which swap() {ends}",
+        f"RuntimeError gather() argument 'rest' item 1 is the same list as 'xs', which gather() {ends}",
+        f"RuntimeError extend() argument 'more' is the same dict as 'd', which extend() {ends}",
+        f"RuntimeError unite() argument 'more' is the same set as 's', which unite() {ends}",
+        f"RuntimeError absorb() argument 'other' is the same Box as 'box', which absorb() {ends}",
         "TypeError merge() argument 'xs' must be list[int], not int",
         "TypeError extend() argument 'd' must be dict[str, int], not collections.OrderedDict",
         "[5, 1, 1, 0, 1] [1] {'a': 1, 'b': 2} {1, 2} Box(n=7)",
+    ]
+
+
+INSIDE = """from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Self
+
+from typethon import inout, own
+
+
+@dataclass
+class Box:
+    n: int
+
+    def take(self: inout[Self], others: list[Box], by: dict[str, Box]) -> None:
+        self.n += len(others) + len(by)
+
+
+def lists(rows: list[list[int]], xs: inout[list[int]]) -> None:
+    xs.append(len(rows))
+
+
+def deep(rows: dict[str, tuple[int, list[int] | None]], xs: inout[list[int]]) -> None:
+    xs.append(len(rows))
+
+
+def loose(data: Any, d: inout[dict[str, int]], s: inout[set[int]], b: inout[bytearray]) -> None:
+    d["n"] = 1
+    s.add(1)
+    b.append(1)
+
+
+def sets(groups: list[set[int]], s: inout[set[int]]) -> None:
+    s.add(len(groups))
+
+
+def raw(parts: list[bytearray], b: inout[bytearray]) -> None:
+    b.append(len(parts))
+
+
+def boxes(others: list[Box], box: inout[Box]) -> None:
+    box.n += len(others)
+
+
+def named(xs: inout[list[int]], **rows: list[int]) -> None:
+    xs.append(len(rows))
+
+
+def kept(rows: own[list[list[int]]], xs: inout[list[int]]) -> None:
+    xs.append(len(rows))
+
+"""
+
+
+def test_an_object_that_a_call_changes_raises_inside_another_argument(tmp_path: Path) -> None:
+    build_extension(INSIDE, tmp_path)
+    given = "import mod\nxs, d, s, b, box = [1], {'a': 1}, {5}, bytearray(b'x'), mod.Box(3)\n"
+    calls = [
+        "mod.lists([[2], xs], xs)",
+        "mod.lists([xs[:]], xs)",
+        "mod.deep({'k': (1, xs)}, xs)",
+        "mod.loose({'a': [1, d]}, d, s, b)",
+        "mod.loose([(1, 2), {'a': [d.copy()]}], d, s, b)",
+        "mod.sets([s], s)",
+        "mod.raw([bytearray(), b], b)",
+        "mod.boxes([mod.Box(1), box], box)",
+        "box.take([], {'me': box})",
+        "box.take([mod.Box(1)], {'me': mod.Box(2)})",
+        "mod.named(xs, a=[], b=xs)",
+        "mod.kept([xs], xs)",
+        "mod.lists([1], xs)",
+    ]
+    shown = "\nprint(xs, d, s, b, box)\n"
+    out = clean_output(run_importing(given + reported(calls) + shown, tmp_path)).splitlines()
+    ends = "changes; pass a copy for one of them"
+    assert out == [
+        f"RuntimeError lists() argument 'rows' item 1 is the same list as 'xs', which lists() {ends}",
+        f"RuntimeError deep() argument 'rows' value of key 'k' item 1 is the same list as 'xs', which deep() {ends}",
+        f"RuntimeError loose() argument 'data' value of key 'a' item 1 is the same dict as 'd', which loose() {ends}",
+        f"RuntimeError sets() argument 'groups' item 0 is the same set as 's', which sets() {ends}",
+        f"RuntimeError raw() argument 'parts' item 1 is the same bytearray as 'b', which raw() {ends}",
+        f"RuntimeError boxes() argument 'others' item 1 is the same Box as 'box', which boxes() {ends}",
+        f"RuntimeError Box.take() argument 'by' value of key 'me' is the same Box as 'self', which Box.take() {ends}",
+        f"RuntimeError named() argument 'rows' value of key 'b' is the same list as 'xs', which named() {ends}",
+        f"RuntimeError kept() argument 'rows' item 0 is the same list as 'xs', which kept() {ends}",
+        "TypeError lists() argument 'rows' item 0 must be list[int], not int",
+        "[1, 1] {'a': 1, 'n': 1} {1, 5} bytearray(b'x\\x01') Box(n=5)",
     ]
 
 

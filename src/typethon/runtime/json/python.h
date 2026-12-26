@@ -30,7 +30,7 @@ static int tt_py_json_str(const tt_py_at *at, PyObject *o, tt_JsonTree *out) {
 static int tt_py_json_list(const tt_py_at *at, PyObject *o, tt_JsonTree *out) {
     bool tuple = PyTuple_Check(o);
     *out = tt_any_room(TT_JSON_LIST, 0);
-    tt_py_walk w = tt_py_walk_of(o);
+    tt_py_walk w = tt_py_walk_in(at, o);
     while (tt_py_next_item(&w)) {
         tt_py_at in = {.up = at, .item = w.at - 1};
         tt_JsonTree item = {0};
@@ -51,7 +51,7 @@ static int tt_py_json_key(const tt_py_at *at, PyObject *o, tt_JsonTree *out) {
 }
 
 static int tt_py_json_dict(const tt_py_at *at, PyObject *o, tt_JsonTree *out) {
-    tt_py_walk w = tt_py_walk_of(o);
+    tt_py_walk w = tt_py_walk_in(at, o);
     *out = tt_any_room(TT_JSON_OBJECT, 0);
     while (tt_py_next_pair(&w)) {
         tt_py_at key = {.up = at, .step = "key", .key = w.key}, in = {.up = at, .step = "value of key", .key = w.key};

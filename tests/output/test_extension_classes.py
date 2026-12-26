@@ -268,7 +268,7 @@ def test_an_instance_lent_to_a_call_is_not_lent_again_or_changed_from_python(tmp
     taken = "b = mod.taken(a)\nprint(a, b, a is b)\n"
     got = run_importing(reported(["a = mod.Item('a')", *TYPED_FUNCTION_CALLS]) + taken, tmp_path)
     assert got.stdout.splitlines() == [
-        "RuntimeError Already mutably borrowed",
+        "RuntimeError moved() argument 'b' is the same Item as 'a', which moved() changes; pass a copy for one of them",
         "TypeError total() argument 's' must be Shelf, not int",
         "TypeError total() argument 's' must be Shelf, not Item",
         "TypeError counts() argument 'items' item 1 must be Item, not int",

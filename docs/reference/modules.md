@@ -49,9 +49,9 @@ that did is a new object of the declared type, so `True` in a `list[int]` comes 
 so the call writes nothing and raises `RuntimeError`, as in `Python code changed grow() argument 'xs' during the call, which changes it too; change
 it before or after the call`. A list of lists or of
 objects is a compile error, because writing it back would put copies in place of the lists the caller holds; return the
-new value, or take a class that holds it. One object given twice to a call that changes it raises `TypeError`, as in
-`merge() got the same list as 'xs' and 'ys', and it changes 'xs'; pass a copy for one of them`, and an `OrderedDict`
-raises it too, as it keeps an order of its own beside the dict's.
+new value, or take a class that holds it. One object given twice to a call that changes it, also inside another argument, raises `RuntimeError`, as in
+`merge() argument 'rows' item 1 is the same list as 'xs', which merge() changes; pass a copy for one of them`. An `OrderedDict`
+raises `TypeError`, as it keeps an order of its own beside the dict's.
 
 `Decimal`, `Fraction`, `UUID`, `Path`, `date`, `time`, `datetime`, `timedelta`, `timezone`, `tzinfo` and `ZoneInfo` cross as Python's own
 classes in both directions, alone, in a field and inside a list, dict, tuple or optional. A `datetime` takes a `timezone` or a
