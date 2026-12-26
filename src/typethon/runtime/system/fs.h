@@ -443,7 +443,7 @@ static void tt_fs_touch(tt_str *path, bool exist_ok, int mode, int line) {
         tt_free(c);
         return;
     }
-    int fd = open(c, O_CREAT | O_WRONLY | (exist_ok ? 0 : O_EXCL), mode);
+    int fd = open(c, O_CREAT | O_WRONLY | O_CLOEXEC | (exist_ok ? 0 : O_EXCL), mode);
     int err = errno;
     tt_free(c);
     if (fd < 0) {
@@ -608,9 +608,9 @@ static void tt_fs_report(int err, tt_text *bad, int line) {
 static int tt_fs_copy_data(const char *from, const char *to, tt_text *bad) {
     struct stat st;
     if (stat(from, &st) == 0 && S_ISDIR(st.st_mode)) return tt_fs_note(bad, from, EISDIR);
-    int in = open(from, O_RDONLY);
+    int in = open(from, O_RDONLY | O_CLOEXEC);
     if (in < 0) return tt_fs_note(bad, from, errno);
-    int out = open(to, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    int out = open(to, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
     if (out < 0) {
         int err = errno;
         close(in);

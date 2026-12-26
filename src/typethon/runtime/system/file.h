@@ -43,7 +43,7 @@ static int tt_file_sent(tt_file *f) {
     while (sent < f->ahead.len && !why) {
         ssize_t n = write(fd, f->ahead.ptr + sent, tt_io_most(f->ahead.len - sent));
         if (n > 0) sent += (size_t)n;
-        else if (errno != EINTR) why = errno;
+        else if (n == 0 || errno != EINTR) why = n == 0 ? EIO : errno;
     }
     if (f->ahead.len) f->start = lseek(fd, 0, SEEK_CUR);
     f->ahead.len = 0;
@@ -317,7 +317,7 @@ static bool tt_file_load(tt_file *f, int line) {
     char *buf = NULL;
     ssize_t got = 1;
     tt_file_look(f);
-    while (got > 0) {
+    while (got > 0 || (got < 0 && errno == EINTR && !tt_interrupted(line))) {
         if (len == cap) {
             cap = tt_grown(cap, len + 1, 4096);
             buf = tt_realloc(buf, (size_t)cap);
@@ -326,7 +326,7 @@ static bool tt_file_load(tt_file *f, int line) {
         if (got > 0) len += got;
     }
     if (got < 0) {
-        tt_raise_os(errno, NULL, line);
+        if (!tt_unwinding) tt_raise_os(errno, NULL, line);
         tt_free(buf);
         return false;
     }

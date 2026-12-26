@@ -143,10 +143,7 @@ static void tt_proc_exec(const tt_proc_pipes *p, int64_t flags, const char *cwd,
     _exit(127);
 }
 
-static void tt_proc_pipe_pair(int pair[2], bool wanted) {
-    pair[0] = pair[1] = -1;
-    if (wanted && pipe(pair) != 0) tt_out_of_memory();
-}
+static bool tt_proc_pipe_pair(int pair[2], bool wanted) { return !wanted || pipe(pair) == 0; }
 
 static void tt_proc_close(int *fd) {
     if (*fd >= 0) close(*fd);
@@ -247,13 +244,20 @@ static int64_t tt_proc_supervise(tt_proc_pipes *p, pid_t pid, tt_bytes *input, d
     return tt_proc_wait(pid, deadline);
 }
 
-static void tt_proc_open_pipes(tt_proc_pipes *p, int64_t flags) {
-    tt_proc_pipe_pair(p->in, flags & TT_PROC_INPUT);
-    tt_proc_pipe_pair(p->out, ((flags >> 3) & 3) == TT_PROC_PIPE);
-    tt_proc_pipe_pair(p->err, ((flags >> 5) & 3) == TT_PROC_PIPE);
-    tt_proc_pipe_pair(p->report, true);
-    p->nul = open("/dev/null", O_RDWR);
+static bool tt_proc_nulls(int64_t flags) {
+    return (flags & TT_PROC_NULL_IN) || ((flags >> 3) & 3) == TT_PROC_NULL || ((flags >> 5) & 3) == TT_PROC_NULL;
+}
+
+static bool tt_proc_open_pipes(tt_proc_pipes *p, int64_t flags) {
+    *p = (tt_proc_pipes){.in = {-1, -1}, .out = {-1, -1}, .err = {-1, -1}, .report = {-1, -1}, .nul = -1};
+    bool piped = tt_proc_pipe_pair(p->in, flags & TT_PROC_INPUT) &&
+                 tt_proc_pipe_pair(p->out, ((flags >> 3) & 3) == TT_PROC_PIPE) &&
+                 tt_proc_pipe_pair(p->err, ((flags >> 5) & 3) == TT_PROC_PIPE) && tt_proc_pipe_pair(p->report, true);
+    if (!piped) return false;
     fcntl(p->report[1], F_SETFD, FD_CLOEXEC);
+    if (!tt_proc_nulls(flags)) return true;
+    p->nul = open("/dev/null", O_RDWR);
+    return p->nul >= 0;
 }
 
 static void tt_proc_close_parent_ends(tt_proc_pipes *p) {
@@ -261,7 +265,7 @@ static void tt_proc_close_parent_ends(tt_proc_pipes *p) {
     tt_proc_close(&p->in[0]);
     tt_proc_close(&p->out[1]);
     tt_proc_close(&p->err[1]);
-    close(p->nul);
+    tt_proc_close(&p->nul);
 }
 
 static pid_t tt_proc_launch(tt_proc_pipes *p, const tt_proc_order *o, int line) {
@@ -272,9 +276,9 @@ static pid_t tt_proc_launch(tt_proc_pipes *p, const tt_proc_order *o, int line) 
     char *where = moves ? tt_path_cstr(o->cwd, line) : NULL;
     pid_t pid = -1;
     if (!moves || where) {
-        tt_proc_open_pipes(p, o->flags);
-        tt_out_flush();
-        pid = fork();
+        bool piped = tt_proc_open_pipes(p, o->flags);
+        if (piped) tt_out_flush();
+        if (piped) pid = fork();
         if (pid == 0) tt_proc_exec(p, o->flags, where, argv.v, has_env ? envp.v : TT_PROC_ENVIRON, found);
         int err = errno, bad[2] = {0, 0};
         tt_proc_close_parent_ends(p);
@@ -287,7 +291,8 @@ static pid_t tt_proc_launch(tt_proc_pipes *p, const tt_proc_order *o, int line) 
         if (pid < 0 || got > 0) {
             if (pid > 0) waitpid(pid, NULL, 0);
             tt_str program = tt_outside_cstr(argv.v[0], line);
-            tt_raise_os(pid < 0 ? err : bad[0], bad[1] == 'c' ? o->cwd : &program, line);
+            if (pid < 0) tt_raise_os(err, NULL, line);
+            else tt_raise_os(bad[0], bad[1] == 'c' ? o->cwd : &program, line);
             tt_drop_str(&program);
             tt_proc_close(&p->in[1]);
             tt_proc_close(&p->out[0]);

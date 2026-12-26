@@ -142,8 +142,10 @@ static size_t tt_out_start, tt_out_len;
 static _Noreturn void tt_panic_exit(void) { _exit(101); }
 
 static void tt_write_error(const char *msg, size_t n) {
-    ssize_t written = write(2, msg, n);
-    (void)written;
+    for (ssize_t written = 1; n > 0 && (written > 0 || (written < 0 && errno == EINTR));) {
+        written = write(2, msg, tt_io_most(n));
+        if (written > 0) msg += written, n -= (size_t)written;
+    }
 }
 
 static _Noreturn void tt_out_failed(int error) {
