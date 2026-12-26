@@ -9,16 +9,22 @@ from typethon.syntax.expressions import DISPLAYS, display_items
 from typethon.validate.constant_shape import CONSTANT_OPERATORS
 
 MAX_ITEMS = 2**20
-SHIFT_LIMIT = 64
+MAX_BITS = 4096
 
 
 def wide(node: ast.AST) -> Exception:
     return error_at(node, Code.INTEGER_OVERFLOW, "integer result does not fit in 64 bits")
 
 
-def checked(value: object, node: ast.AST) -> object:
+def held(value: object, node: ast.AST) -> object:
     if leaves_64_bits(value):
         raise wide(node)
+    return value
+
+
+def checked(value: object, node: ast.AST) -> object:
+    if isinstance(value, complex):
+        raise error_at(node, Code.INVALID_CONSTANT, "this constant is a complex number, which typethon does not have")
     if isinstance(value, str | bytes | tuple) and len(value) > MAX_ITEMS:
         raise too_long(len(value), node)
     return value
@@ -37,6 +43,14 @@ def repeated_size(left: object, right: object) -> int:
     if isinstance(seq, str | bytes | tuple) and isinstance(count, int):
         return len(seq) * max(count, 0)
     return 0
+
+
+def bits_needed(op: ast.operator, left: object, right: object) -> int:
+    if not isinstance(left, int) or not isinstance(right, int) or abs(left) < (2 if isinstance(op, ast.Pow) else 1):
+        return 0
+    if isinstance(op, ast.Pow):
+        return left.bit_length() * right
+    return left.bit_length() + right if isinstance(op, ast.LShift) else 0
 
 
 class Evaluator:
@@ -64,7 +78,7 @@ class Evaluator:
         return self.members.get(e, e)
 
     def value_Tuple(self, e: ast.Tuple) -> object:
-        return tuple(self.value(x) for x in e.elts)
+        return tuple(held(self.value(x), x) for x in e.elts)
 
     def value_UnaryOp(self, e: ast.UnaryOp) -> object:
         return checked(CONSTANT_OPERATORS[type(e.op)](self.operand(e.operand)), e)
@@ -73,11 +87,11 @@ class Evaluator:
         left, right = self.operand(e.left), self.operand(e.right)
         if isinstance(e.op, ast.Mult) and repeated_size(left, right) > MAX_ITEMS:
             raise too_long(repeated_size(left, right), e)
-        if isinstance(e.op, ast.LShift) and left and isinstance(right, int) and right >= SHIFT_LIMIT:
+        if bits_needed(e.op, left, right) > MAX_BITS:
             raise wide(e)
         try:
             result = CONSTANT_OPERATORS[type(e.op)](left, right)
-        except (ZeroDivisionError, ValueError) as err:
+        except (ArithmeticError, ValueError) as err:
             raise error_at(
                 e, Code.INVALID_CONSTANT, f"evaluating this constant raises {type(err).__name__} in CPython: {err}"
             ) from None
@@ -106,4 +120,4 @@ def fold(e: ast.expr, members: Mapping[ast.expr, object] | None = None) -> ast.e
     known = members or {}
     if isinstance(e, ast.Call):
         return placed(ast.Call(e.func, [folded_display(a, known) for a in e.args], []), e)
-    return literal(Evaluator(known).value(e), e)
+    return literal(held(Evaluator(known).value(e), e), e)

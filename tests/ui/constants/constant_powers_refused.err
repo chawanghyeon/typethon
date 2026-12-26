@@ -1,0 +1,19 @@
+error[invalid-constant]: this constant is a complex number, which typethon does not have
+ --> constant_powers_refused.py:1:5
+  |
+1 | X = (-8.0) ** 0.5
+  |     ^^^^^^^^^^^^^
+
+error[integer-overflow]: integer result does not fit in 64 bits
+ --> constant_powers_refused.py:2:5
+  |
+2 | Y = 2**64
+  |     ^^^^^
+
+error[invalid-constant]: evaluating this constant raises OverflowError in CPython: int too large to convert to float
+ --> constant_powers_refused.py:3:5
+  |
+3 | Z = 10**400 * 1.0
+  |     ^^^^^^^^^^^^^
+
+3 errors

@@ -805,7 +805,7 @@ if __name__ == "__main__":
 |---|---|---|
 | `str(stop)`, `repr(stop)` and `stop.args` of the `StopIteration` of a generator that returned a value | show the value | are empty. Read `stop.value` |
 | `s.encode(name)`, `b.decode(name)`, `open(p, encoding=name)` with an encoding other than utf-8, utf-8-sig, utf-16, ascii, latin-1 and cp1252 | works | an error of the compiler, or `NotImplementedError` where `name` is a variable |
-| an `int` result outside 64 bits | a larger number | `OverflowError: integer result does not fit in 64 bits`. A constant that large is `integer-overflow` |
+| an `int` result outside 64 bits | a larger number | `OverflowError: integer result does not fit in 64 bits`. A constant that large is `integer-overflow`, but only its final value counts: `MOST = 2**63 - 1` is one |
 | `1.0 / 0.0`, `0.0 / 0.0` | `ZeroDivisionError` | `inf`, `nan` |
 | `math.sqrt(-1.0)`, `math.log(0.0)`, `math.exp(1000.0)` | `ValueError`, `OverflowError` | `nan`, `-inf`, `inf` |
 | `1e300 ** 2`, `(-8.0) ** 0.5` | `OverflowError`, a complex number | `inf`, `nan` |
