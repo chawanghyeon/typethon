@@ -29,7 +29,6 @@ MODULE = "struct"
 BUFFER = "bytearray"
 NAMES = ("pack", "pack_into", "unpack", "unpack_from", "iter_unpack", "calcsize", "Struct", "error")
 ERROR = "_struct_error"
-SHOWN = "struct.error"
 MODES = "@=<>!"
 INT_CODES = "bBhHiIlLqQnNP"
 SIGNED_CODES = "bhilqn"
@@ -62,7 +61,6 @@ STARTED = (
 ITEM = re.compile(r"(\d*)(.)", re.DOTALL)
 
 HELPERS = {
-    "error": "class _struct_error(Exception):\n    pass\n",
     "bytes": """
 def ttw__struct_bytes(value: int, size: int, little: bool) -> bytes:
     out: list[int] = []
@@ -440,7 +438,7 @@ def collect_objects(stmt: ast.stmt, constants: dict[str, str], objects: dict[str
 
 def prelude(sources: list[str]) -> str:
     text = "\n".join(sources)
-    wanted = {"error"}
+    wanted: set[str] = set()
     work = [name for name in HELPERS if f"ttw__struct_{name}(" in text]
     while work:
         name = work.pop()
@@ -461,9 +459,10 @@ def leftovers(stmt: ast.stmt, objects: dict[str, str]) -> None:
             raise error_at(node, Code.UNSUPPORTED_SYNTAX, message)
 
 
-def buffer_import(tree: ast.Module, structs: Structs, at: ast.stmt) -> list[ast.stmt]:
+def needed_imports(tree: ast.Module, structs: Structs, at: ast.stmt) -> list[ast.stmt]:
     fills = any(method == "pack_into" for method, _ in structs.made)
-    return [name_import(BUFFER, BUFFER, at)] if fills and not imports_name(tree, BUFFER, BUFFER) else []
+    buffer = [name_import(BUFFER, BUFFER, at)] if fills and not imports_name(tree, BUFFER, BUFFER) else []
+    return [name_import(MODULE, "error", at, ERROR), *buffer]
 
 
 def lower_struct(tree: ast.Module, errors: Diagnostics) -> None:
@@ -479,8 +478,6 @@ def lower_struct(tree: ast.Module, errors: Diagnostics) -> None:
     tree.body = [stmt for stmt in tree.body if not plain_import(stmt, MODULE)]
     visit_items(tree, structs.visit, errors)
     check_items(tree, lambda stmt: leftovers(stmt, objects), errors)
-    if structs.sources:
-        start = after_imports(tree.body)
-        made = built(prelude(structs.sources), anchor_of([anchor]))
-        tree.body[start:start] = [*buffer_import(tree, structs, anchor), *made]
-        errors.shown[ERROR] = SHOWN
+    start = after_imports(tree.body)
+    made = built(prelude(structs.sources), anchor_of([anchor]))
+    tree.body[start:start] = [*needed_imports(tree, structs, anchor), *made]

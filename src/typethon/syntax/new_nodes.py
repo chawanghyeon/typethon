@@ -126,8 +126,8 @@ def part_of(e: ast.expr, name: str, at: ast.AST) -> ast.Attribute:
     return placed(ast.Attribute(e, name, ast.Load()), at)
 
 
-def name_import(module: str, name: str, at: ast.AST) -> ast.ImportFrom:
-    return placed(ast.ImportFrom(module, [placed(ast.alias(name), at)], 0), at)
+def name_import(module: str, name: str, at: ast.AST, bound: str | None = None) -> ast.ImportFrom:
+    return placed(ast.ImportFrom(module, [placed(ast.alias(name, bound), at)], 0), at)
 
 
 def module_import(module: str, at: ast.AST) -> ast.Import:

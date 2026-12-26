@@ -1166,6 +1166,7 @@ containers = ["typethon.libraries.struct"]
 layers = [
     "library",
     "forms",
+    "definitions",
 ]
 
 [[tool.importlinter.contracts]]

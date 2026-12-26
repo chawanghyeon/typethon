@@ -625,7 +625,7 @@ Pydantic models rewritten as classes (pydantic).
 
 ### `libraries/struct/`
 
-`struct`.
+`struct`; its exception is typethon source in `libraries/struct/definitions.py`.
 
 | module | stage | modeled on |
 |---|---|---|
