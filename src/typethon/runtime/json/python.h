@@ -30,13 +30,15 @@ static int tt_py_json_str(const tt_py_at *at, PyObject *o, tt_JsonTree *out) {
 static int tt_py_json_list(const tt_py_at *at, PyObject *o, tt_JsonTree *out) {
     bool tuple = PyTuple_Check(o);
     *out = tt_any_room(TT_JSON_LIST, 0);
-    for (Py_ssize_t i = 0; i < PySequence_Fast_GET_SIZE(o); i++) {
-        tt_py_at in = {.up = at, .item = i};
+    tt_py_walk w = tt_py_walk_of(o);
+    while (tt_py_next_item(&w)) {
+        tt_py_at in = {.up = at, .item = w.at - 1};
         tt_JsonTree item = {0};
-        int ok = tt_py_json_tree(&in, PySequence_Fast_GET_ITEM(o, i), &item);
+        int ok = tt_py_json_tree(&in, w.item, &item);
         tt_any_append(out, item);
-        if (!ok) return 0;
+        if (!ok) tt_py_walk_stop(&w);
     }
+    if (w.failed) return 0;
     if (tuple) *out = tt_any_tupled(*out);
     return 1;
 }
@@ -49,19 +51,18 @@ static int tt_py_json_key(const tt_py_at *at, PyObject *o, tt_JsonTree *out) {
 }
 
 static int tt_py_json_dict(const tt_py_at *at, PyObject *o, tt_JsonTree *out) {
-    Py_ssize_t pos = 0;
-    PyObject *k, *x;
+    tt_py_walk w = tt_py_walk_of(o);
     *out = tt_any_room(TT_JSON_OBJECT, 0);
-    while (PyDict_Next(o, &pos, &k, &x)) {
-        tt_py_at key = {.up = at, .step = "key", .key = k}, in = {.up = at, .step = "value of key", .key = k};
+    while (tt_py_next_pair(&w)) {
+        tt_py_at key = {.up = at, .step = "key", .key = w.key}, in = {.up = at, .step = "value of key", .key = w.key};
         tt_JsonTree name = {0}, item = {0};
-        if (!tt_py_json_key(&key, k, &name)) return 0;
-        int ok = tt_py_json_tree(&in, x, &item);
-        tt_any_set(out, &name, item);
+        int ok = tt_py_json_key(&key, w.key, &name) && tt_py_json_tree(&in, w.item, &item);
+        if (ok) tt_any_set(out, &name, item);
+        else tt_drop_JsonTree(&item);
         tt_drop_JsonTree(&name);
-        if (!ok) return 0;
+        if (!ok) tt_py_walk_stop(&w);
     }
-    return 1;
+    return !w.failed;
 }
 
 static int tt_py_json_tree(const tt_py_at *at, PyObject *o, tt_JsonTree *out) {

@@ -35,7 +35,7 @@ VARIANTS = {
     f"{FRACTION}.__round__": (taking("round_to", INT, "ndigits"),),
 }
 NUMBER = NumberMethods("$hash_value", "$plus", "$equals_int", "$equals_float")
-TWIN = PythonTwin(MODULE, "Fraction", (("numerator", "$top", INT), ("denominator", "$bottom", INT)))
+TWIN = PythonTwin(MODULE, "Fraction", header="numbers/fraction_python.h")
 
 LIBRARY = Library(
     MODULE,

@@ -190,6 +190,7 @@ static void tt_py_tell_one(PyObject *only) {
 }
 
 static void tt_py_tell_os(PyOSErrorObject *e) {
+    if (!PyLong_Check(e->myerrno)) return;
     int64_t code = PyLong_AsLongLong(e->myerrno);
     if (PyErr_Occurred()) return;
     tt_raised.key = TT_ERRNO_KEY;

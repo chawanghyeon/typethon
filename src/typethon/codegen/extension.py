@@ -221,10 +221,13 @@ def module_init(name: str, prog: Program, funcs: list[Func], crossing: Crossing)
             *map(method_row, funcs),
             "{NULL, NULL, 0, NULL}};",
             "static struct PyModuleDef tt_py_module = {",
-            f'PyModuleDef_HEAD_INIT, .m_name = "{name}", .m_size = -1, .m_methods = tt_py_methods}};',
+            f'PyModuleDef_HEAD_INIT, .m_name = "{name}", .m_size = 0, .m_methods = tt_py_methods}};',
             f"static PyObject *tt_py_exceptions[{len(prog.exceptions) + 1}];",
             *raisers(prog, crossing.thrown),
             f"PyMODINIT_FUNC PyInit_{name.rpartition('.')[2]}(void) {{",
+            "static PyObject *made;",
+            f'if (!tt_py_only_interpreter("{name}")) return NULL;',
+            "if (made) return Py_NewRef(made);",
             "tt_out_sink = tt_py_write; tt_same_origin = tt_py_same_callable;",
             "tt_py_user_errors = tt_py_exceptions;",
             *(["tt_py_user_thrown = tt_py_raisers; tt_py_user_readers = tt_py_readers;"] if crossing.thrown else []),
@@ -233,7 +236,7 @@ def module_init(name: str, prog: Program, funcs: list[Func], crossing: Crossing)
             f"{exception_types(name, prog, crossing)}) "
             "{ Py_XDECREF(m); return NULL; }",
             *module_values_built(prog),
-            "return m; }",
+            "made = Py_NewRef(m); return m; }",
         ]
     )
 

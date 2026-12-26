@@ -43,15 +43,15 @@ static int tt_py_missing(const tt_py_sig *sig, char kind, PyObject **given) {
         }
         Py_DECREF(name);
     }
-    Py_ssize_t k = PyList_GET_SIZE(list);
+    Py_ssize_t k = PyList_Size(list);
     if (k == 0) {
         Py_DECREF(list);
         return 1;
     }
-    PyObject *last = PyList_GET_ITEM(list, k - 1);
+    PyObject *last = PySequence_GetItem(list, k - 1);
     PyObject *text;
     if (k == 1) {
-        text = Py_NewRef(last);
+        text = Py_XNewRef(last);
     } else {
         PyObject *head = PyList_GetSlice(list, 0, k - 1);
         PyObject *sep = PyUnicode_FromString(", ");
@@ -65,11 +65,16 @@ static int tt_py_missing(const tt_py_sig *sig, char kind, PyObject **given) {
         PyErr_Format(PyExc_TypeError, "%s() missing %zd required %s argument%s: %U", sig->fn, k,
                      kind == 'K' ? "keyword-only" : "positional", k == 1 ? "" : "s", text);
     Py_XDECREF(text);
+    Py_XDECREF(last);
     Py_DECREF(list);
     return 0;
 }
 
 static int tt_py_keyword(const tt_py_sig *sig, Py_ssize_t nargs, PyObject *key, PyObject *value, PyObject **given) {
+    if (!PyUnicode_Check(key)) {
+        PyErr_SetString(PyExc_TypeError, "keywords must be strings");
+        return 0;
+    }
     Py_ssize_t i = tt_py_index(sig, key);
     Py_ssize_t named = tt_py_packed(sig, '&');
     if (sig->self && tt_py_name_is(key, "self")) {
@@ -131,22 +136,22 @@ static int tt_py_bind(const tt_py_sig *sig, PyObject *const *args, Py_ssize_t na
 }
 
 static int tt_py_bind_dict(const tt_py_sig *sig, PyObject *args, PyObject *kw, PyObject **given) {
-    Py_ssize_t pos = 0;
-    if (!tt_py_positional(sig, PySequence_Fast_ITEMS(args), PyTuple_GET_SIZE(args), given)) return 0;
-    PyObject *key, *value;
+    if (!tt_py_positional(sig, ((PyTupleObject *)args)->ob_item, PyTuple_GET_SIZE(args), given)) return 0;
+    tt_py_walk w = kw ? tt_py_walk_of(kw) : (tt_py_walk){0};
     int ok = 1;
-    while (ok && kw && PyDict_Next(kw, &pos, &key, &value))
-        ok = tt_py_keyword(sig, PyTuple_GET_SIZE(args), key, value, given);
+    while (ok && kw && tt_py_next_pair(&w)) ok = tt_py_keyword(sig, PyTuple_GET_SIZE(args), w.key, w.item, given);
+    tt_py_walk_stop(&w);
     return tt_py_done(sig, ok, PyTuple_GET_SIZE(args), given);
 }
 
 static int tt_py_apart(const tt_py_sig *sig, PyObject **given, Py_ssize_t changed, Py_ssize_t other) {
-    PyObject *o = given[changed], *second = given[other], *key, *value;
+    PyObject *o = given[changed], *second = given[other];
     char kind = other < sig->self ? 'P' : sig->kinds[other - sig->self];
     bool same = o == second;
     if (kind == '*')
         for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(second); i++) same = same || PyTuple_GET_ITEM(second, i) == o;
-    for (Py_ssize_t at = 0; kind == '&' && PyDict_Next(second, &at, &key, &value);) same = same || value == o;
+    tt_py_walk w = kind == '&' ? tt_py_walk_of(second) : (tt_py_walk){0};
+    while (kind == '&' && tt_py_next_pair(&w)) same = same || w.item == o;
     if (!same) return 1;
     const char *name = changed < sig->self ? "self" : sig->names[changed - sig->self];
     PyErr_Format(PyExc_TypeError,
@@ -202,21 +207,6 @@ static int tt_py_unlike(const tt_py_at *at, const char *expected, PyObject *o, c
 
 static int tt_py_unordered(const tt_py_at *at, const char *expected, PyObject *o) {
     return PyODict_Check(o) ? tt_py_wrong(at, expected, o) : 1;
-}
-
-static PyObject *tt_py_set_dummy(void) {
-    static PyObject *dummy;
-    if (dummy) return dummy;
-    PyObject *s = PySet_New(NULL), *k = PyLong_FromLong(0);
-    if (s && k && PySet_Add(s, k) == 0 && PySet_Discard(s, k) == 1) {
-        PySetObject *so = (PySetObject *)s;
-        for (Py_ssize_t i = 0; i <= so->mask; i++)
-            if (so->table[i].key && so->table[i].hash == -1) dummy = so->table[i].key;
-    }
-    Py_XDECREF(s);
-    Py_XDECREF(k);
-    if (!dummy && !PyErr_Occurred()) PyErr_SetString(PyExc_SystemError, "no deleted-slot marker in this CPython's sets");
-    return dummy;
 }
 
 static int tt_py_tuple_of(const tt_py_at *at, const char *expected, PyObject *o, Py_ssize_t n) {
@@ -283,9 +273,25 @@ static int tt_py_literal_str(const tt_py_at *at, PyObject *o, tt_str *out, const
     return tt_py_other(at, expected, o);
 }
 
-static int tt_py_text_of(const tt_py_at *at, PyObject *o, tt_str *out) {
+static bool tt_py_normal_path(const char *p, Py_ssize_t n) {
+    if (n == 1 && *p == '.') return true;
+    Py_ssize_t i = 0;
+    while (i < n && i < 2 && p[i] == '/') i++;
+    if (i && i == n) return true;
+    for (Py_ssize_t end = i; i <= n; i = end + 1) {
+        for (end = i; end < n && p[end] != '/';) end++;
+        if (end == i || (end == i + 1 && p[i] == '.')) return false;
+    }
+    return true;
+}
+
+static int tt_py_path_of(const tt_py_at *at, PyObject *o, tt_str *out) {
+    if (PyUnicode_Check(o)) return tt_py_str(at, o, out);
     PyObject *s = PyObject_Str(o);
-    int ok = s && tt_py_str(at, s, out);
+    Py_ssize_t n;
+    const char *p = s ? PyUnicode_AsUTF8AndSize(s, &n) : NULL;
+    int ok = p && (tt_py_normal_path(p, n) || tt_py_unlike(at, "Path", o, "with a text no Path has"));
+    ok = ok && tt_py_str(at, s, out);
     Py_XDECREF(s);
     return ok;
 }
@@ -304,8 +310,8 @@ static int tt_py_bytes(const tt_py_at *at, PyObject *o, tt_bytes *out) {
 }
 
 static bool tt_py_refill_list(PyObject *o, PyObject *made, PyObject **old) {
-    *old = made ? PyList_GetSlice(o, 0, PyList_GET_SIZE(o)) : NULL;
-    bool ok = *old && PyList_SetSlice(o, 0, PyList_GET_SIZE(o), made) == 0;
+    *old = made ? PyList_GetSlice(o, 0, PyList_Size(o)) : NULL;
+    bool ok = *old && PyList_SetSlice(o, 0, PyList_Size(o), made) == 0;
     Py_XDECREF(made);
     return ok;
 }
@@ -316,25 +322,6 @@ static bool tt_py_refill_dict(PyObject *o, PyObject *made, PyObject **old) {
     bool ok = *old && PyDict_Update(o, made) == 0;
     Py_XDECREF(made);
     return ok;
-}
-
-static bool tt_py_refill_set(PyObject *o, PyObject *made, PyObject **old) {
-    if (!made) return false;
-    PySetObject *a = (PySetObject *)o, *b = (PySetObject *)made, was = *a;
-    a->fill = b->fill;
-    a->used = b->used;
-    a->mask = b->mask;
-    a->finger = b->finger;
-    a->table = b->table == b->smalltable ? a->smalltable : b->table;
-    memcpy(a->smalltable, b->smalltable, sizeof was.smalltable);
-    b->fill = was.fill;
-    b->used = was.used;
-    b->mask = was.mask;
-    b->finger = was.finger;
-    b->table = was.table == a->smalltable ? b->smalltable : was.table;
-    memcpy(b->smalltable, was.smalltable, sizeof was.smalltable);
-    *old = made;
-    return true;
 }
 
 typedef struct {
@@ -526,6 +513,14 @@ static PyObject *tt_py_equal(PyObject *a, PyObject *b, bool eq) {
     return tt_unwinding ? tt_py_raise() : PyBool_FromLong(eq);
 }
 
+static bool tt_py_only_interpreter(const char *module) {
+    static PyInterpreterState *home;
+    PyInterpreterState *here = PyInterpreterState_Get();
+    if (!home) home = here;
+    if (home != here) PyErr_Format(PyExc_ImportError, "module %s does not support loading in subinterpreters", module);
+    return home == here;
+}
+
 static PyTypeObject *tt_py_add_type(PyObject *m, PyType_Spec *spec, bool exported) {
     PyObject *type = PyType_FromSpec(spec), *name = PyModule_GetNameObject(m);
     int bad = !type || !name || PyObject_SetAttrString(type, "__module__", name) < 0 ||
@@ -591,19 +586,6 @@ static PyObject *tt_py_read(PyObject *cls, tt_str text) {
     PyObject *made = PyObject_CallFunction(cls, "s#", text.ptr, (Py_ssize_t)text.len);
     tt_drop_str(&text);
     return made;
-}
-
-static PyObject *tt_py_twin_made(PyObject *cls, PyObject **parts, Py_ssize_t n) {
-    PyObject *items = PyTuple_New(n);
-    bool ok = items != NULL;
-    for (Py_ssize_t k = 0; k < n; k++) {
-        ok = ok && parts[k];
-        if (items && parts[k]) PyTuple_SET_ITEM(items, k, parts[k]);
-        else Py_XDECREF(parts[k]);
-    }
-    if (ok) return tt_py_record(cls, items);
-    Py_XDECREF(items);
-    return NULL;
 }
 
 static bool tt_py_records(PyObject *m, const char *source, const char *const *names, PyObject **out[],

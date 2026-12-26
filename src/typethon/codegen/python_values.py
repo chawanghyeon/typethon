@@ -54,6 +54,9 @@ TO_PYTHON: dict[Type, str] = {
 }
 
 
+EQUAL_ITEM = "equal to another item"
+
+
 def value_of(t: ClassT, obj: str) -> str:
     return f"((tt_py_{mangle(t)} *){obj})->v"
 
@@ -85,24 +88,13 @@ def either_to_python(t: OptT | UnionT) -> str:
 def twin_to_python(t: Type, twin: PythonTwin) -> str:
     if twin.text_class:
         return f"return tt_py_made_of_text(tt_py_twin_{crossing_name(t)}, v);"
-    if twin.header:
-        return f"return tt_py_twin_of_{mangle(t)}(v, tt_py_twin_{crossing_name(t)});"
-    items = ", ".join(to_python(part, f"&v->f_{name}") for _, name, part in twin.parts)
-    return f"return tt_py_twin_made(tt_py_twin_{crossing_name(t)}, (PyObject *[]){{{items}}}, {len(twin.parts)});"
+    return f"return tt_py_twin_of_{mangle(t)}(v, tt_py_twin_{crossing_name(t)});"
 
 
 def twin_from_python(t: Type, twin: PythonTwin) -> str:
     refused = f'if (!{admits(t, "o")}) return tt_py_wrong(at, "{twin.shown or twin.name}", o);'
-    if twin.text_class:
-        return f"{refused} return tt_py_text_of(at, o, out);"
-    if twin.header:
-        return f"{refused} return tt_py_twin_into_{mangle(t)}(at, o, tt_py_twin_{crossing_name(t)}, out);"
-    reads = " ".join(
-        f'x = PyObject_GetAttrString(o, "{attribute}"); '
-        f"ok = x && {from_python(part, 'at', 'x', f'&out->f_{name}')}; Py_XDECREF(x); if (!ok) return 0;"
-        for attribute, name, part in twin.parts
-    )
-    return f"{refused} PyObject *x; bool ok; {reads} return 1;"
+    made = f"tt_py_twin_into_{mangle(t)}(at, o, tt_py_twin_{crossing_name(t)}, out)"
+    return f"{refused} return {'tt_py_path_of(at, o, out)' if twin.text_class else made};"
 
 
 def object_to_python(t: ClassT) -> str:
@@ -192,20 +184,24 @@ def from_tuple(t: TupleT) -> str:
     return " ".join([*out, "return 1;"])
 
 
+def ended(m: str) -> str:
+    return f"if (w.failed) {{ tt_drop_{m}(&r); return 0; }} *out = r; return 1;"
+
+
 def from_dict(t: DictT) -> str:
     m, undo = mangle(t), dropped([(t.key, "&key")])
-    key, value = from_python(t.key, "&kat", "k", "&key"), from_python(t.value, "&vat", "x", "&val")
-    twin = unlike(t.key, "&kat", "k", "equal to another key")
+    key, value = from_python(t.key, "&kat", "w.key", "&key"), from_python(t.value, "&vat", "w.item", "&val")
+    twin = unlike(t.key, "&kat", "w.key", "equal to another key")
     return (
         f'if (!PyDict_Check(o)) return tt_py_wrong(at, "{show(t)}", o); '
-        f"{ctype(t)} r = ({ctype(t)}){{0}}; Py_ssize_t pos = 0; int64_t n = 0; PyObject *k, *x; "
-        f"while (PyDict_Next(o, &pos, &k, &x)) {{ {ctype(t.key)} key; {ctype(t.value)} val; "
-        'tt_py_at kat = {.up = at, .step = "key", .key = k}, vat = {.up = at, .step = "value of key", .key = k}; '
-        f"if (!{key}) {{ tt_drop_{m}(&r); return 0; }} "
-        f"if (!{value}) {{ {undo} tt_drop_{m}(&r); return 0; }} tt_put_{m}(&r, key, val); "
-        f"if (tt_unwinding) {{ tt_drop_{m}(&r); tt_py_raise(); return 0; }} "
-        f"if (r.used != ++n) {{ tt_drop_{m}(&r); return {twin}; }} }} "
-        "*out = r; return 1;"
+        f"{ctype(t)} r = ({ctype(t)}){{0}}; tt_py_walk w = tt_py_walk_of(o); "
+        f"while (tt_py_next_pair(&w)) {{ {ctype(t.key)} key; {ctype(t.value)} val; "
+        'tt_py_at kat = {.up = at, .step = "key", .key = w.key}, '
+        'vat = {.up = at, .step = "value of key", .key = w.key}; '
+        f"int ok = {key}; if (ok && !{value}) {{ {undo} ok = 0; }} if (ok) tt_put_{m}(&r, key, val); "
+        "if (tt_unwinding) { tt_py_raise(); ok = 0; } "
+        f"if (ok && r.used != w.at) ok = {twin}; if (!ok) tt_py_walk_stop(&w); }} "
+        f"{ended(m)}"
     )
 
 
@@ -227,15 +223,9 @@ def set_to_python(t: SetT) -> str:
 def mirrored_set(t: SetT) -> str:
     item = to_python(t.elem, "&v->keys.data[j]")
     return (
-        f"PyObject *r = {new_set(t)}, *dummy = tt_py_set_dummy(); "
-        "if (!r || !dummy) { Py_XDECREF(r); return NULL; } "
-        "PySetObject *so = (PySetObject *)r; so->finger = v->finger; if (!v->keys.len) return r; "
-        "setentry *table = v->keys.len > PySet_MINSIZE ? PyMem_Calloc((size_t)v->keys.len, sizeof(setentry)) "
-        ": so->smalltable; if (!table) { Py_DECREF(r); return PyErr_NoMemory(); } "
-        "so->table = table; so->mask = v->keys.len - 1; for (int64_t j = 0; j < v->keys.len; j++) { "
-        "if (v->live[j] == 2) { table[j].key = dummy; table[j].hash = -1; so->fill++; } "
-        f"if (v->live[j] != 1) continue; PyObject *x = {item}; if (!x) {{ Py_DECREF(r); return NULL; }} "
-        "table[j].key = x; table[j].hash = v->hashes[j]; so->fill++; so->used++; } return r;"
+        f"PyObject *r = {new_set(t)}; bool ok = r && tt_py_set_room(r, v->keys.len, v->finger); "
+        "for (int64_t j = 0; ok && j < v->keys.len; j++) { if (v->live[j] == 2) ok = tt_py_set_mark(r, j); "
+        f"if (v->live[j] == 1) ok = tt_py_set_put(r, j, {item}, v->hashes[j]); }} if (!ok) Py_CLEAR(r); return r;"
     )
 
 
@@ -244,16 +234,21 @@ def unlike(t: Type, at: str, o: str, why: str) -> str:
 
 
 def from_mirrored_set(t: SetT) -> str:
-    m, item = mangle(t), from_python(t.elem, "&in", "e->key", "&r.keys.data[i]")
+    m, item = mangle(t), from_python(t.elem, "&in", "e.key", "&r.keys.data[i]")
+    hashed = f"tt_shash_{m}(&r.keys.data[i]) == e.hash"
+    twice = f"!tt_sprobe_{m}(&r, &r.keys.data[i], r.hashes[i], &at_first) || at_first != i"
     return (
-        f"PySetObject *so = (PySetObject *)o; {ctype(t)} r = ({ctype(t)}){{0}}; r.finger = so->finger; "
-        f"if (so->fill) {{ tt_stable_{m}(&r, so->mask + 1); r.fill = so->fill; r.used = so->used; }} "
-        "for (Py_ssize_t i = 0, k = 0; so->fill && i <= so->mask; i++) { setentry *e = &so->table[i]; "
-        "if (!e->key) continue; if (e->hash == -1) { r.live[i] = 2; continue; } "
-        f"tt_py_at in = {{.up = at, .item = k++}}; if (!{item}) {{ tt_drop_{m}(&r); return 0; }} "
-        "r.hashes[i] = e->hash; r.live[i] = 1; "
-        f"if (tt_shash_{m}(&r.keys.data[i]) != e->hash) {{ tt_drop_{m}(&r); "
-        f"return {unlike(t.elem, '&in', 'e->key', 'with its own __hash__')}; }} }} *out = r; return 1;"
+        f"{ctype(t)} r = ({ctype(t)}){{0}}; tt_py_table s = tt_py_table_of(o); r.finger = s.finger; bool plain = true; "
+        f"if (s.slots) {{ tt_stable_{m}(&r, s.slots); r.fill = s.fill; r.used = s.used; }} "
+        "tt_py_at in = {.up = at}; int ok = 1; for (int64_t i = 0; ok && i < s.slots; i++) { "
+        "tt_py_slot e = tt_py_slot_at(o, i); if (e.deleted) r.live[i] = 2; if (!e.key) continue; "
+        f"ok = {item}; if (ok) {{ r.hashes[i] = e.hash; r.live[i] = 1; }} "
+        f"if (ok && !({hashed})) ok = {unlike(t.elem, '&in', 'e.key', 'with its own __hash__')}; "
+        "plain = plain && tt_py_plain(e.key); in.item++; Py_DECREF(e.key); } in.item = 0; "
+        "for (int64_t i = 0; ok && !plain && i < s.slots; i++) { int64_t at_first; if (r.live[i] != 1) continue; "
+        f"tt_py_slot e = tt_py_slot_at(o, i); if ({twice}) "
+        f"ok = {unlike(t.elem, '&in', 'e.key', EQUAL_ITEM)}; in.item++; Py_DECREF(e.key); }} "
+        f"if (!ok) {{ tt_drop_{m}(&r); return 0; }} *out = r; return 1;"
     )
 
 
@@ -261,16 +256,18 @@ def from_set(t: SetT) -> str:
     m, item = mangle(t), from_python(t.elem, "&in", "x", "&v")
     check = PY_CHECKS[runtime_class(t)].format("o")
     wrong = f'if (!{check}) return tt_py_wrong(at, "{show(t)}", o); '
-    if mirrored(t.elem):
-        return wrong + from_mirrored_set(t)
-    return (
-        wrong + f"{ctype(t)} r = ({ctype(t)}){{0}}; PyObject *it = PyObject_GetIter(o), *x; if (!it) return 0; "
+    each = (
+        f"{ctype(t)} r = ({ctype(t)}){{0}}; PyObject *it = PyObject_GetIter(o), *x; if (!it) return 0; "
         f"for (Py_ssize_t i = 0; (x = PyIter_Next(it)); i++) {{ {ctype(t.elem)} v; "
         f"tt_py_at in = {{.up = at, .item = i}}; int ok = {item}; if (ok) tt_add_{m}(&r, v); "
-        f"if (ok && r.used != i + 1) ok = {unlike(t.elem, '&in', 'x', 'equal to another item')}; Py_DECREF(x); "
+        "if (tt_unwinding) { tt_py_raise(); ok = 0; } "
+        f"if (ok && r.used != i + 1) ok = {unlike(t.elem, '&in', 'x', EQUAL_ITEM)}; Py_DECREF(x); "
         f"if (!ok) {{ Py_DECREF(it); tt_drop_{m}(&r); return 0; }} }} "
         f"Py_DECREF(it); if (PyErr_Occurred()) {{ tt_drop_{m}(&r); return 0; }} *out = r; return 1;"
     )
+    if mirrored(t.elem):
+        return f"{wrong}if (!TT_PY_SET_LAYOUT) {{ {each} }} {from_mirrored_set(t)}"
+    return wrong + each
 
 
 def lent(t: ClassT, at: str, o: str, exclusive: bool) -> str:
@@ -352,13 +349,12 @@ def holder_from_python(t: Type) -> str:
     if isinstance(t, TupleT):
         return from_tuple(t)
     assert isinstance(t, ListT)
-    api = sequence_api(t)
-    m, item = mangle(t), from_python(t.elem, "&in", f"{api}_GET_ITEM(o, i)", "&r.data[i]")
+    m, item = mangle(t), from_python(t.elem, "&in", "w.item", "&r.data[r.len]")
     return (
-        f'if (!{api}_Check(o)) return tt_py_wrong(at, "{show(t)}", o); '
-        f"Py_ssize_t n = {api}_GET_SIZE(o); {ctype(t)} r = tt_new_{m}(n); "
-        f"for (Py_ssize_t i = 0; i < n; i++) {{ tt_py_at in = {{.up = at, .item = i}}; "
-        f"if (!{item}) {{ r.len = i; tt_drop_{m}(&r); return 0; }} }} r.len = n; *out = r; return 1;"
+        f'if (!{sequence_api(t)}_Check(o)) return tt_py_wrong(at, "{show(t)}", o); '
+        f"tt_py_walk w = tt_py_walk_of(o); {ctype(t)} r = tt_new_{m}(w.size); "
+        "while (tt_py_next_item(&w)) { tt_py_at in = {.up = at, .item = r.len}; "
+        f"if ({item}) r.len++; else tt_py_walk_stop(&w); }} {ended(m)}"
     )
 
 

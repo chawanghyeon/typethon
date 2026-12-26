@@ -143,7 +143,6 @@ class NumberMethods:
 class PythonTwin:
     module: str
     name: str
-    parts: tuple[tuple[str, str, "Type"], ...] = ()
     header: str = ""
     fits: str = ""
     shown: str = ""

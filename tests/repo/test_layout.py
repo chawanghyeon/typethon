@@ -290,3 +290,14 @@ LOCALE_CLASS = re.compile(r"\bis(?:alnum|alpha|digit|lower|space|upper|xdigit)\b
 @pytest.mark.parametrize("path", HEADER_PATHS, ids=lambda p: p.name)
 def test_no_runtime_header_reads_a_character_class_of_the_locale(path: Path) -> None:
     assert LOCALE_CLASS.findall(path.read_text()) == []
+
+
+BARE_READS = re.compile(
+    r"\b(?:PyList_(?:GET_ITEM|GET_SIZE|GetItem\w*)|PyDict_Next|PySequence_Fast\w*|PySetObject|setentry|PySet_MINSIZE)\b"
+)
+READERS = {RUNTIME / "core" / "python_walk.h", RUNTIME / "core" / "python_sets.h"}
+
+
+def test_a_python_container_is_read_through_the_walk_alone() -> None:
+    paths = [path for path in (*HEADER_PATHS, *PACKAGE.rglob("*.py")) if path not in READERS]
+    assert [path.name for path in paths if BARE_READS.search(path.read_text())] == []
