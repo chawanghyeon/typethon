@@ -1,7 +1,7 @@
 import ast
 
 from typethon.middle.program import Rewrite
-from typethon.middle.types import JSON_VALUE, JSONV, Kind, ListT, Mode, OptT, Type, json_shaped, present
+from typethon.middle.types import INT, JSON_VALUE, JSONV, STR, Kind, ListT, Mode, OptT, Type, json_shaped, present
 from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import method_call
 from typethon.syntax.expressions import is_place
@@ -18,7 +18,14 @@ Path = list[str | None]
 WITHIN, OWN = "within_", "any_"
 VIEWS = ("keys", "values", "items")
 POPS = {0: "pop_last", 1: "pop"}
-PARTS, ROWS, SPLIT, GIVEN, KEPT = "$json_parts", "$json_rows", "$json_split", "$json_given", "$json_kept"
+PARTS, ROWS, SPLIT, GIVEN, KEPT, KEY = (
+    "$json_parts",
+    "$json_rows",
+    "$json_split",
+    "$json_given",
+    "$json_kept",
+    "$json_key",
+)
 
 
 def key_step(key: ast.expr) -> str | None:
@@ -43,15 +50,31 @@ def steps_of(e: ast.expr) -> Path:
     return [*outer, step] if outer else []
 
 
+def plain_key(cx: FnCtxt, e: ast.expr) -> bool:
+    known = variable_place(cx, e) if isinstance(e, ast.Name) else None
+    return isinstance(e, ast.Constant | ast.JoinedStr) or known in (STR, INT)
+
+
+def key_part(cx: FnCtxt, e: ast.Subscript) -> ast.expr:
+    key = e.slice
+    if e in cx.entered and isinstance(key, ast.Tuple):
+        key, other = key.elts
+        return wrapped([key if plain_key(cx, key) else called(KEY, [key], key), other], e)
+    return key if plain_key(cx, key) else wrapped([called(KEY, [key], key)], e)
+
+
+def wrapped(items: list[ast.expr], e: ast.expr) -> ast.List:
+    return placed(ast.List(items, ast.Load()), e)
+
+
 def path_within(cx: FnCtxt, e: ast.expr) -> tuple[ast.expr, ast.expr] | None:
     keys: list[ast.expr] = []
     while isinstance(e, ast.Subscript) and not isinstance(e.slice, ast.Slice) and variable_place(cx, e) is None:
-        entry = e.slice if e in cx.entered else None
-        keys.insert(0, placed(ast.List(entry.elts, ast.Load()), e) if isinstance(entry, ast.Tuple) else e.slice)
+        keys.insert(0, key_part(cx, e))
         e = e.value
     if not keys or not is_place(e) or variable_place(cx, e) != JSONV:
         return None
-    return e, keys[0] if len(keys) == 1 and not isinstance(keys[0], ast.List) else placed(ast.List(keys, ast.Load()), e)
+    return e, keys[0] if len(keys) == 1 and not isinstance(keys[0], ast.List) else wrapped(keys, e)
 
 
 def item_change_within(cx: FnCtxt, target: ast.expr, name: str, values: list[ast.expr]) -> bool:

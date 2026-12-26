@@ -609,6 +609,7 @@ if __name__ == "__main__":
   without `default=`, `json.dumps` raises CPython's `TypeError` for one that JSON lacks. A field that holds a `set`,
   `bytes`, an object that is no dataclass or a subclass of a base is refused. A `datetime` or `time` with a named time zone or
   `fold=1` is not read back from the dict, which raises `ValueError`, and neither is a `Path`: write `Path(str(d["path"]))`.
+  A list inside a named tuple is changed after the tuple is read: `row: Row = d["row"]`; `d["row"][1].append(3)` raises `TypeError`.
 - `object` is not a type here. Write the union, the class or the type variable the value has.
 
 ## 5. A rejection comes with its edit

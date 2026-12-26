@@ -162,9 +162,27 @@ static int64_t tt_jv_size(const tt_json *given, int line) {
     return 0;
 }
 
+static const char *tt_jv_unhashable(const tt_json *key) {
+    if (key->kind != TT_JSON_OBJECT && key->kind != TT_JSON_LIST) return NULL;
+    const char *kind = key->tuple ? NULL : tt_jv_class(key);
+    for (int64_t i = 0; key->tuple && !kind && i < key->len; i++) {
+        tt_json part = tt_json_at(key, i), open = tt_jv_opened(&part);
+        kind = tt_jv_unhashable(&open);
+    }
+    return kind;
+}
+
+static bool tt_jv_hashed(const tt_json *key, int line) {
+    const char *kind = tt_jv_unhashable(key), *format = "cannot use '%s' as a dict key (unhashable type: '%s')";
+    if (kind && TT_PYTHON >= 314) tt_raise_said(TT_TYPE_ERROR, line, format, tt_jv_class(key), kind);
+    else if (kind) tt_raise_said(TT_TYPE_ERROR, line, "unhashable type: '%s'", kind);
+    return kind == NULL;
+}
+
 static bool tt_jv_element(const tt_json *of, const tt_json *key, tt_json *found, tt_str *one, int line) {
     tt_json whole = tt_jv_opened(of), index = tt_jv_opened(key), *n = &whole, *k = &index;
     if (n->kind == TT_JSON_OBJECT) {
+        if (!tt_jv_hashed(k, line)) return false;
         if (tt_json_entry(n, k, found)) return true;
         tt_jv_key_error(key, line);
         return false;
@@ -197,7 +215,7 @@ static bool tt_jv_element(const tt_json *of, const tt_json *key, tt_json *found,
 static bool tt_jv_has(const tt_json *in, const tt_json *key, int line) {
     bool found = false;
     tt_json all = tt_jv_opened(in), item = tt_jv_opened(key), *n = &all, *k = &item;
-    if (n->kind == TT_JSON_OBJECT) return tt_json_entry(n, k, NULL);
+    if (n->kind == TT_JSON_OBJECT) return tt_jv_hashed(k, line) && tt_json_entry(n, k, NULL);
     if (n->kind == TT_JSON_LIST) {
         for (int64_t i = 0; !found && i < n->len; i++) {
             tt_json one = tt_json_at(n, i);
@@ -260,6 +278,7 @@ static void tt_tree_no_items(const tt_json *n, int line) {
 
 static void tt_tree_entry(tt_JsonTree *tree, const tt_JsonTree *key, const tt_JsonTree *with, int line) {
     tt_json k = tt_any_seen(key);
+    if (!tt_jv_hashed(&k, line)) return;
     int64_t at = tt_any_find_key(tree->block, key);
     if (at < 0 && !with) {
         tt_jv_key_error(&k, line);
@@ -747,6 +766,7 @@ static void tt_tree_insert(tt_JsonTree *tree, int64_t at, tt_JsonTree *item, int
 
 static const tt_JsonTree *tt_tree_entered(tt_JsonTree *tree, const tt_JsonTree *entry, int line) {
     tt_JsonTree *key = &entry->block->items[0];
+    if (entry->block->len == 1) return key;
     tt_json n = tt_any_seen(tree);
     if (n.kind != TT_JSON_OBJECT)
         tt_raise_said(TT_ATTRIBUTE_ERROR, line, "'%s' object has no attribute 'setdefault'", tt_jv_class(&n));
@@ -763,6 +783,10 @@ static tt_JsonTree *tt_tree_step(tt_JsonTree *tree, const tt_JsonTree *key, int 
     bool there = tt_jv_element(&n, &k, &found, &one, line);
     tt_drop_str(&one);
     if (!there) return NULL;
+    if (tree->kind == TT_JSON_KEPT) {
+        tt_jv_closed(&n, line);
+        return NULL;
+    }
     if (!tt_any_nested(tree)) {
         tt_tree_no_items(&n, line);
         return NULL;
