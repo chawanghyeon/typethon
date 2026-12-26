@@ -281,7 +281,7 @@ def ttw__requests_answer(request: int, url: str, waits: tuple[float, float]) -> 
 
 def ttw__requests_again(r: RequestsResponse, given: str) -> RequestsResponse:
     if given != "":
-        ttw__requests_check("GET", ttw__http_put("", "Authorization", given), "")
+        ttw__http_header("Authorization", given)
     if not ttw__native_net_answer(r.ttw__asked, given):
         raise NotImplementedError("typethon sends a request again only while `auth` handles its answer")
     ttw__native_net_run(r.ttw__asked)
@@ -315,7 +315,8 @@ def ttw__requests_authorized(client: int, ask: RequestsAsk, auth: RequestsAuthBa
         if signed.method != prepared.method or signed.url != prepared.url:
             raise NotImplementedError("typethon sends only the headers that `auth` sets on the request")
         headers = ttw__native_net_noted(signed.ttw__handle, 0)
-        ttw__requests_check(ask.method, headers, "")
+        for name, value in ttw__http_given(headers):
+            ttw__http_header(name, value)
         ttw__native_net_signed(request, headers)
         ttw__native_net_run(request)
         answer = auth.ttw__answered(ttw__requests_answer(request, ask.url, ask.waits))

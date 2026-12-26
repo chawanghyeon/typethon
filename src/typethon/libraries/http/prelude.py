@@ -151,11 +151,12 @@ def ttw__http_name(line: str) -> str:
 
 
 def ttw__http_packed(text: str) -> str:
-    return text.replace("\x00", "\x000").replace("\n", "\x00n")
+    return text.replace("\x01", "\x011").replace("\x02", "\x012").replace("\x00", "\x010").replace("\n", "\x01n")
 
 
 def ttw__http_unpacked(text: str) -> str:
-    return text.replace("\x00c", ":").replace("\x00n", "\n").replace("\x001", "\x01").replace("\x000", "\x00")
+    text = text.replace("\x01c", ":").replace("\x01n", "\n").replace("\x010", "\x00")
+    return text.replace("\x012", "\x02").replace("\x011", "\x01")
 
 
 def ttw__http_jar(cookies: dict[str, str] | None) -> str:
@@ -191,7 +192,19 @@ def ttw__http_fits(headers: str, cookies: str) -> None:
 
 
 def ttw__http_breaks(text: str) -> bool:
-    return "\n" in text or "\r" in text or "\x00" in text
+    return "\n" in text or "\r" in text
+
+
+def ttw__http_header(name: str, value: str) -> None:
+    key = name.encode("ascii")
+    if name == "" or name[0] in " \t\v\f" or ":" in name or ttw__http_breaks(name):
+        raise ValueError(f"Invalid header name {key!r}")
+    said = value.encode("latin-1")
+    plain = value
+    for fold in ("\r\n ", "\r\n\t", "\n ", "\n\t", "\r ", "\r\t"):
+        plain = plain.replace(fold, ".")
+    if ttw__http_breaks(plain):
+        raise ValueError(f"Invalid header value {said!r}")
 
 
 def ttw__http_merge(base: str, extra: dict[str, str] | None) -> str:
@@ -199,7 +212,7 @@ def ttw__http_merge(base: str, extra: dict[str, str] | None) -> str:
         return base
     lines = ttw__http_lines(base)
     for key, value in extra.items():
-        name = ttw__http_packed(key).replace(":", "\x00c")
+        name = ttw__http_packed(key).replace(":", "\x01c")
         lowered = name.lower()
         lines = [line for line in lines if ttw__http_name(line) != lowered]
         lines.append(name + ": " + ttw__http_packed(value))

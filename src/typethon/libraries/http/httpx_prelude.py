@@ -278,21 +278,25 @@ def ttw__httpx_raise(raw: HttpRaw) -> None:
     if raw.error == 14:
         raise HttpxProxyError(raw.text)
     if raw.error == 15:
-        raise HttpxLocalProtocolError(f"Illegal header value {raw.text.encode('latin-1')!r}")
+        raise HttpxLocalProtocolError(f"Illegal header value {ttw__http_unpacked(raw.text).encode('ascii')!r}")
     raise RuntimeError(raw.text)
 
 
-def ttw__httpx_check(method: str, headers: str, cookies: str) -> None:
+def ttw__httpx_jar(cookies: dict[str, str] | None) -> str:
+    jar = ttw__http_jar(cookies)
+    ttw__http_cookie(jar).encode("ascii")
+    return jar
+
+
+def ttw__httpx_check(method: str, headers: str) -> None:
     pairs = ttw__http_given(headers)
-    if cookies != "" and not ttw__http_has(headers, "cookie"):
-        pairs.append(("Cookie", ttw__http_cookie(cookies)))
     for name, value in pairs:
         name.encode("ascii")
         value.encode("ascii")
     for name, value in pairs:
         if not ttw__http_token(name):
             raise HttpxLocalProtocolError(f"Illegal header name {name.encode()!r}")
-        if ttw__http_breaks(value) or "\f" in value or "\v" in value or value.strip(" \t") != value:
+        if ttw__http_breaks(value) or "\0" in value or "\f" in value or "\v" in value or value.strip(" \t") != value:
             raise HttpxLocalProtocolError(f"Illegal header value {value.encode()!r}")
     if not ttw__http_token(method):
         raise HttpxLocalProtocolError("Illegal method characters")
@@ -413,12 +417,10 @@ class $cls:
         proxy: str | None = None,
         trust_env: bool = True,
     ) -> None:
-        jar = ttw__http_jar(cookies)
-        self.ttw__handle: int = ttw__native_net_open_client(verify[0], 1, jar)
+        self.ttw__handle: int = ttw__native_net_open_client(verify[0], 1, ttw__httpx_jar(cookies))
         ttw__native_net_names(self.ttw__handle, verify[1])
         ttw__native_net_note(self.ttw__handle, 0, ttw__http_merge(ttw__httpx_defaults(), headers))
         ttw__native_net_note(self.ttw__handle, 2, "" if params is None else params.ttw__text)
-        self.ttw__jar: str = jar
         self.ttw__signer: HttpxDigestAuth | None = auth
         self.base_url: str = base_url
         self.ttw__proxy: str = proxy or ""
@@ -475,8 +477,8 @@ class $cls:
         login = "" if signer is None else signer.ttw__first(self.ttw__handle, name, prepared.url)
         if login != "":
             prepared.headers = ttw__http_put(prepared.headers, "Authorization", login)
-        jar = ttw__http_jar(cookies)
-        ttw__httpx_check(name, prepared.headers, self.ttw__jar + jar)
+        jar = ttw__httpx_jar(cookies)
+        ttw__httpx_check(name, prepared.headers)
         waits = ttw__httpx_waits(timeout, self.ttw__waits)
         ttw__httpx_through(self.ttw__handle, prepared.url, self.ttw__proxy, self.ttw__trusted)
         follow = ttw__http_flag(follow_redirects, self.ttw__follow)
@@ -484,7 +486,7 @@ class $cls:
         login = "" if signer is None else signer.ttw__again(self.ttw__handle, name, prepared.url, raw)
         if login != "":
             prepared.headers = ttw__http_put(prepared.headers, "Authorization", login)
-            ttw__httpx_check(name, prepared.headers, self.ttw__jar + jar)
+            ttw__httpx_check(name, prepared.headers)
             raw = $await self.ttw__sent(name, prepared, jar, waits, follow)
         return ttw__httpx_response(raw)
 

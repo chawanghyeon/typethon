@@ -267,8 +267,6 @@ def ttw__requests_check(method: str, headers: str, cookies: str) -> None:
         if not ttw__http_token(letter):
             raise ValueError(f"Method cannot contain non-token characters {method!r} (found at least {letter!r})")
     ttw__http_fits(headers, cookies)
-    if ttw__http_breaks(cookies.replace("\n", "")):
-        raise ValueError(f"Invalid header value {ttw__http_cookie(cookies).encode()!r}")
 
 
 def ttw__requests_raise(raw: HttpRaw, url: str, waits: tuple[float, float]) -> None:
@@ -293,7 +291,7 @@ def ttw__requests_raise(raw: HttpRaw, url: str, waits: tuple[float, float]) -> N
     if raw.error == 14:
         raise RequestsProxyError(raw.text)
     if raw.error == 15:
-        raise ValueError(f"Invalid header value {raw.text.encode('latin-1')!r}")
+        raise ValueError(f"Invalid header value {ttw__http_unpacked(raw.text).encode('latin-1')!r}")
     raise RequestsConnectionError(raw.text)
 
 

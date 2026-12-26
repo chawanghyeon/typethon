@@ -19,6 +19,24 @@ typedef struct {
     bool secure, bad;
 } tt_net_attributes;
 
+static char *tt_net_packed(const char *p, int64_t n) {
+    tt_net_buf out = {NULL, 0, 0};
+    for (int64_t i = 0; i < n; i++) {
+        const char *at = memchr("\0\n\x01\x02", p[i], 4);
+        if (at != NULL) tt_net_put(&out, "\x01", 1);
+        tt_net_put(&out, at != NULL ? &"0n12"[at - "\0\n\x01\x02"] : p + i, 1);
+    }
+    return tt_net_take_text(&out);
+}
+
+static void tt_net_put_unpacked(tt_net_buf *out, const char *p, int64_t n) {
+    for (int64_t i = 0; i < n; i++) {
+        const char *at = p[i] == '\x01' && i + 1 < n ? strchr("0n12c", p[i + 1]) : NULL;
+        tt_net_put(out, at != NULL ? &"\0\n\x01\x02:"[at - "0n12c"] : p + i, 1);
+        i += at != NULL;
+    }
+}
+
 static tt_net_cookie *tt_net_cookie_new(char *name, char *value, char *domain, char *path) {
     tt_net_cookie *c = tt_alloc(sizeof(tt_net_cookie));
     *c = (tt_net_cookie){name, value, domain, path, -1, false, NULL};
@@ -222,9 +240,9 @@ static void tt_net_cookie_read(tt_net_cookie **jar, tt_net_text line, const char
     int64_t now = (int64_t)time(NULL);
     if (name.len == 0 || a.bad || !tt_net_cookie_until(&a, now)) return;
     char *domain = tt_net_cookie_domain(a.domain, host);
-    char *text = value.ptr != NULL ? tt_net_dup(value.ptr, value.len) : NULL;
+    char *text = value.ptr != NULL ? tt_net_packed(value.ptr, value.len) : NULL;
     char *path = tt_net_cookie_path(a.path, target);
-    tt_net_cookie *made = tt_net_cookie_new(tt_net_dup(name.ptr, name.len), text, domain, path);
+    tt_net_cookie *made = tt_net_cookie_new(tt_net_packed(name.ptr, name.len), text, domain, path);
     made->secure = a.secure;
     made->expires = a.expires;
     if (a.domain.ptr != NULL && !tt_net_domain_allowed(host, domain)) tt_net_cookie_free(made);
@@ -305,9 +323,9 @@ static void tt_net_cookies_write(tt_net_cookie *jar, tt_net_buf *out) {
         tt_net_cookie *c = *first;
         *first = c->next;
         tt_net_put_text(out, joiner);
-        tt_net_put_text(out, c->name);
+        tt_net_put_unpacked(out, c->name, (int64_t)strlen(c->name));
         if (c->value != NULL) tt_net_put(out, "=", 1);
-        if (c->value != NULL) tt_net_put_text(out, c->value);
+        if (c->value != NULL) tt_net_put_unpacked(out, c->value, (int64_t)strlen(c->value));
         tt_net_cookie_free(c);
         joiner = "; ";
     }

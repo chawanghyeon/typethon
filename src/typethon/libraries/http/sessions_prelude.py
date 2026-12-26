@@ -29,7 +29,7 @@ class HttpCookie:
 def ttw__http_cookies_of(blob: str) -> list[HttpCookie]:
     cookies: list[HttpCookie] = []
     for line in ttw__http_lines(blob):
-        name, value, domain, path, expires, secure = [ttw__http_unpacked(part) for part in line.split("\x01")]
+        name, value, domain, path, expires, secure = [ttw__http_unpacked(part) for part in line.split("\x02")]
         ends = None if expires == "-1" else int(expires)
         cookies.append(HttpCookie(
             ttw__name=name,
@@ -64,7 +64,13 @@ class $cls:
     def set(self, name: str, value: str, domain: str = "", path: str = "/") -> None:
         for part in (name, value, domain, path):
             part.encode("$codec")
-        ttw__native_net_jar_set(self.ttw__handle, name, value, domain, path)
+        ttw__native_net_jar_set(
+            self.ttw__handle,
+            ttw__http_packed(name),
+            ttw__http_packed(value),
+            ttw__http_packed(domain),
+            ttw__http_packed(path),
+        )
 
     def update(self, cookies: dict[str, str]) -> None:
         for name, value in cookies.items():
@@ -129,7 +135,7 @@ HTTPX_MORE = r"""
 
 SESSION_HEADERS_CLASS = r"""
 def ttw__http_put(blob: str, name: str, value: str) -> str:
-    packed = ttw__http_packed(name).replace(":", "\x00c")
+    packed = ttw__http_packed(name).replace(":", "\x01c")
     lowered = packed.lower()
     lines: list[str] = []
     placed = False
@@ -201,7 +207,7 @@ class HttpSessionHeaders:
     def __delitem__(self, key: str) -> None:
         if key not in self:
             raise KeyError(key.lower())
-        lowered = ttw__http_packed(key).replace(":", "\x00c").lower()
+        lowered = ttw__http_packed(key).replace(":", "\x01c").lower()
         lines = ttw__http_lines(ttw__native_net_noted(self.ttw__handle, self.ttw__slot))
         kept = [line + "\n" for line in lines if ttw__http_name(line) != lowered]
         ttw__native_net_note(self.ttw__handle, self.ttw__slot, "".join(kept))

@@ -447,7 +447,7 @@ static void tt_net_headers_out(tt_net_req *r) {
         const char *end = strchr(line, '\n');
         size_t len = tt_net_line_size(line, end);
         if (len > 0 && !tt_net_line_skipped(r, line, len)) {
-            tt_net_put(&r->out, line, (int64_t)len);
+            tt_net_put_unpacked(&r->out, line, (int64_t)len);
             tt_net_put(&r->out, "\r\n", 2);
         }
         if (!end) break;
@@ -489,15 +489,19 @@ static void tt_net_proxy_login(tt_net_req *r, const tt_net_url *proxy) {
     tt_free(login);
 }
 
+static bool tt_net_cookie_breaks(const char *said, int64_t i, int64_t n, bool strict) {
+    char c = said[i], next = i + 1 < n ? said[i + 1] : 'x';
+    if (strict) return (c & 0x80) || memchr("\0\r\n\v\f", c, 5) != NULL || ((i == 0 || i == n - 1) && (c == ' ' || c == '\t'));
+    return (c == '\n' && next != ' ' && next != '\t') || (c == '\r' && next != ' ' && next != '\t' && next != '\n');
+}
+
 static void tt_net_cookies_check(tt_net_req *r, int64_t start) {
     const char *said = r->out.ptr + start + strlen("Cookie: ");
     int64_t n = r->out.len - start - (int64_t)strlen("Cookie: \r\n");
-    if (n <= 0) return;
-    bool strict = r->client->style == TT_NS_HTTPX;
-    bool refused = strict && (strchr(" \t", said[0]) || strchr(" \t", said[n - 1]));
-    for (int64_t i = 0; i < n; i++) refused = refused || strchr(strict ? "\r\n\v\f" : "\r\n", said[i]) != NULL;
+    bool refused = false;
+    for (int64_t i = 0; i < n; i++) refused = refused || tt_net_cookie_breaks(said, i, n, r->client->style == TT_NS_HTTPX);
     if (!refused) return;
-    char *line = tt_net_dup(said, n);
+    char *line = tt_net_packed(said, n);
     tt_net_fail(r, TT_NE_HEADER, line);
     tt_free(line);
 }
@@ -578,7 +582,13 @@ static void tt_net_lookup(tt_net_req *r) {
     r->resolved = true;
 }
 
+static bool tt_net_built(tt_net_req *r) {
+    if (r->out.len == 0) tt_net_build(r);
+    return r->error == TT_NE_NONE;
+}
+
 static int tt_net_do_start(tt_net_req *r) {
+    if (r->client->style != TT_NS_HTTPX && !r->url.secure && !tt_net_built(r)) return TT_NET_DONE;
     r->conn = tt_net_conn_pop(r->client, &r->url);
     r->reused = r->conn != NULL;
     r->phase = r->reused ? TT_NP_SEND : TT_NP_RESOLVE;
@@ -694,8 +704,7 @@ static int tt_net_push(tt_net_req *r) {
 }
 
 static int tt_net_do_send(tt_net_req *r) {
-    if (r->out.len == 0) tt_net_build(r);
-    if (r->error != TT_NE_NONE) return TT_NET_DONE;
+    if (!tt_net_built(r)) return TT_NET_DONE;
     int step = tt_net_push(r);
     if (step == TT_NET_STEP) r->phase = TT_NP_HEAD;
     return step;

@@ -408,15 +408,6 @@ def ttw__url_method(method: str) -> None:
             raise ValueError(f"method can't contain control characters. {method!r} (found at least {c!r})")
 
 
-def ttw__url_header(name: str, value: str) -> None:
-    key = name.encode("ascii")
-    if name == "" or name[0] in " \t\v\f" or ":" in name or ttw__http_breaks(name):
-        raise ValueError(f"Invalid header name {key!r}")
-    said = value.encode("latin-1")
-    if ttw__http_breaks(value):
-        raise ValueError(f"Invalid header value {said!r}")
-
-
 def ttw__url_headers(standing: list[tuple[str, str]], request: UrlRequest) -> str:
     given = dict(request.unredirected_hdrs)
     if request.data is not None and not request.has_header("Content-type"):
@@ -429,7 +420,7 @@ def ttw__url_headers(standing: list[tuple[str, str]], request: UrlRequest) -> st
         $merged
     sent = {"Accept-Encoding": "identity"}
     for key, value in given.items():
-        ttw__url_header(key.title(), value)
+        ttw__http_header(key.title(), value)
         sent[key.title()] = value
     sent["Connection"] = "close"
     return "".join([f"{ttw__http_packed(key)}: {ttw__http_packed(value)}\n" for key, value in sent.items()])
