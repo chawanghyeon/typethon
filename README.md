@@ -30,6 +30,8 @@ uv run typethon build --module examples/hello.py
   of each step
 - [Module state](docs/design/module-state.md): module-level values, which are read-only today, and the ways a store
   that handlers change could be allowed.
+- [External libraries](docs/design/external-libraries.md): a proposal, not built: how a program could use packages from PyPI and C
+  libraries, with counts, measurements and the questions to decide.
 
 ## Benchmarks
 
