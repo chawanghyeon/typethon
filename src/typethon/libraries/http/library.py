@@ -19,6 +19,7 @@ OPEN = (httpx_prelude.CLIENT, httpx_prelude.ASYNC_CLIENT)
 READ = (httpx_prelude.RESPONSE, httpx_prelude.TIMEOUT, requests_prelude.RESPONSE, sessions_prelude.COOKIE, *HEADERS)
 DECODE, COOKIES = "client/http_decode.h", "client/http_cookies.h"
 CLIENT = "client/http_client.h"
+URLS = "client/http_url.h"
 OPENER, ASKED = urllib_prelude.OPENER, ClassT(urllib_prelude.REQUEST)
 PAIRS = tuple(TupleT(pair) for pair in product((STR, OptT(STR), JSONV), repeat=2))
 LOGINS = (*PAIRS, *(OptT(pair) for pair in PAIRS), JSONV)
@@ -80,7 +81,8 @@ LIBRARY = Library(
         Header(TLS, link=("-ldl",), late=True),
         Header(DECODE, link=("-lz",), late=True),
         Header(COOKIES, needs=(DECODE,), late=True),
-        Header(CLIENT, needs=(TLS, DECODE, COOKIES), late=True),
+        Header(URLS, needs=(DECODE,), late=True),
+        Header(CLIENT, needs=(TLS, DECODE, COOKIES, URLS), late=True),
         Header(CALLS, needs=(CLIENT, WRITE), late=True),
         Header(WAITING, needs=(CALLS,), late=True, on_loop=True),
     ),
