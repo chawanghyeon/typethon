@@ -273,4 +273,6 @@ def joined(codes: Iterable[str], entry: str) -> tuple[str, list[str]]:
             names = named_in(item) & apart
             written.setdefault(renamed(item, form, names) if names else item)
     text = "\n".join([*written, ""]).replace(POOLED, pool.definition(), 1)
+    for remembered in (parted, named_in, defined_by):
+        remembered.cache_clear()
     return text, [f"{entry}_of{form[entry]}" for form in forms]

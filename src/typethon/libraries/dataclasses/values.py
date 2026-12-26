@@ -15,7 +15,7 @@ def class_text(t: Type) -> str:
 
 class FieldTrees(Trees):
     prefix = "tt_dict_from"
-    options = "tt_json_keep = tt_json_in_model = true;"
+    options = "tt_json_keep = true; tt_json_in_model = true;"
 
     def name(self, t: Type) -> str:
         return f"{self.prefix}_{printed_name(t)}"
