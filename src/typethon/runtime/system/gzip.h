@@ -57,7 +57,7 @@ static const char *tt_zlib_text(z_stream *z, int step) {
     return step == Z_DATA_ERROR ? "invalid input data" : "";
 }
 
-static tt_bytes tt_fs_zlib_inflate(tt_bytes *data, int wbits, int line) {
+static tt_bytes tt_fs_zlib_inflate(tt_bytes *data, int64_t start, int wbits, int64_t most, int line) {
     (void)line;
     z_stream z;
     memset(&z, 0, sizeof z);
@@ -67,18 +67,20 @@ static tt_bytes tt_fs_zlib_inflate(tt_bytes *data, int wbits, int line) {
     if (inflateInit2(&z, wbits) != Z_OK) tt_out_of_memory();
     tt_text out = {0};
     char chunk[16384];
-    z.next_in = (Bytef *)data->ptr;
-    int64_t in = data->len;
+    z.next_in = (Bytef *)data->ptr + start;
+    int64_t in = data->len - start, left = most < 0 ? INT64_MAX : most;
     int step = Z_OK;
-    while (step == Z_OK) {
+    while (step == Z_OK && left > 0) {
         if (z.avail_in == 0) z.avail_in = tt_zlib_piece(&in);
+        uInt room = left < (int64_t)sizeof chunk ? (uInt)left : (uInt)sizeof chunk;
         z.next_out = (Bytef *)chunk;
-        z.avail_out = sizeof chunk;
+        z.avail_out = room;
         step = inflate(&z, Z_NO_FLUSH);
-        tt_text_put(&out, chunk, sizeof chunk - z.avail_out);
+        tt_text_put(&out, chunk, room - z.avail_out);
+        left -= room - z.avail_out;
     }
-    tt_zlib_used = data->len - in - (int64_t)z.avail_in;
-    if (step != Z_STREAM_END) {
+    tt_zlib_used = data->len - start - in - (int64_t)z.avail_in;
+    if (step != Z_STREAM_END && step != Z_OK) {
         tt_zlib_status = step;
         snprintf(tt_zlib_message, sizeof tt_zlib_message, "%s", tt_zlib_text(&z, step));
     }

@@ -7,6 +7,7 @@ from typethon import inout
 from typethon.libraries.zipfile.parts.definitions import PYTHON, local_time, normal, packed, permissions
 
 BLOCKSIZE: Final = 512
+DEEPEST: Final = 300
 RECORDSIZE: Final = 10240
 USTAR_FORMAT: Final = 0
 GNU_FORMAT: Final = 1
@@ -311,17 +312,19 @@ def read_records(block: bytes, held: inout[dict[str, str]]) -> None:
         at = end
 
 
-def read_following(data: bytes, at: int, shared: inout[dict[str, str]]) -> TarInfo:
+def read_following(data: bytes, at: int, shared: inout[dict[str, str]], depth: int) -> TarInfo:
+    if depth > DEEPEST:
+        raise RecursionError("maximum recursion depth exceeded")
     try:
-        return read_member(data, at, shared, False)
+        return read_member(data, at, shared, depth + 1)
     except HeaderError as e:
         raise SubsequentHeaderError(str(e)) from None
 
 
-def read_long(data: bytes, info: TarInfo, shared: inout[dict[str, str]]) -> TarInfo:
+def read_long(data: bytes, info: TarInfo, shared: inout[dict[str, str]], depth: int) -> TarInfo:
     start = info.offset + BLOCKSIZE
     end = start + rounded(info.size)
-    found = read_following(data, end, shared)
+    found = read_following(data, end, shared, depth)
     text = field_text(data[start:end])
     found.offset = info.offset
     if info.type == GNUTYPE_LONGNAME:
@@ -338,15 +341,15 @@ def refuse_sparse(info: TarInfo, held: dict[str, str]) -> None:
         raise NotImplementedError(f"typethon does not read the sparse file {info.name!r} of an archive")
 
 
-def read_extended(data: bytes, info: TarInfo, shared: inout[dict[str, str]]) -> TarInfo:
+def read_extended(data: bytes, info: TarInfo, shared: inout[dict[str, str]], depth: int) -> TarInfo:
     start = info.offset + BLOCKSIZE
     end = start + rounded(info.size)
     if info.type == XGLTYPE:
         read_records(data[start:end], shared)
-        return read_following(data, end, shared)
+        return read_following(data, end, shared, depth)
     held = shared.copy()
     read_records(data[start:end], held)
-    found = read_following(data, end, shared)
+    found = read_following(data, end, shared, depth)
     refuse_sparse(found, held)
     apply_pax(found, held)
     if "size" in held:
@@ -357,12 +360,12 @@ def read_extended(data: bytes, info: TarInfo, shared: inout[dict[str, str]]) -> 
     return found
 
 
-def read_member(data: bytes, at: int, shared: inout[dict[str, str]], dircheck: bool) -> TarInfo:
-    info = read_header(data, at, dircheck)
+def read_member(data: bytes, at: int, shared: inout[dict[str, str]], depth: int = 0) -> TarInfo:
+    info = read_header(data, at, depth == 0)
     if info.type in (GNUTYPE_LONGNAME, GNUTYPE_LONGLINK):
-        return read_long(data, info, shared)
+        return read_long(data, info, shared, depth)
     if info.type in (XHDTYPE, XGLTYPE, SOLARIS_XHDTYPE):
-        return read_extended(data, info, shared)
+        return read_extended(data, info, shared, depth)
     refuse_sparse(info, shared)
     info.offset_data = at + BLOCKSIZE
     info.ttw__after = info.offset_data
@@ -378,7 +381,7 @@ def member_at(data: bytes, at: int, shared: inout[dict[str, str]]) -> TarInfo | 
     if at > len(data):
         raise ReadError("unexpected end of data")
     try:
-        return read_member(data, at, shared, True)
+        return read_member(data, at, shared)
     except EOFHeaderError:
         return None
     except EmptyHeaderError:
@@ -517,21 +520,29 @@ def refuse_packed(data: bytes) -> None:
             raise NotImplementedError(f"typethon reads a plain or gzip archive, and this one is packed with {name}")
 
 
+def gzip_members(data: bytes) -> tuple[bytes, int]:
+    out: list[bytes] = []
+    at = 0
+    status = 0
+    while status == 0 and data[at : at + 2] == GZIP_MARK:
+        out.append(ttw__native_fs_zlib_inflate(data, at, 31, -1))
+        status = ttw__native_fs_zlib_status()
+        at += ttw__native_fs_zlib_used()
+        while at < len(data) and data[at] == 0:
+            at += 1
+    return b"".join(out), status
+
+
 def unpacked(data: bytes) -> bytes:
     if len(data) > 0 and data[:2] != GZIP_MARK:
         raise ReadError("not a gzip file")
-    out: list[bytes] = []
-    rest = data
-    while rest[:2] == GZIP_MARK:
-        out.append(ttw__native_fs_zlib_inflate(rest, 31))
-        status = ttw__native_fs_zlib_status()
-        if status == -5:
-            raise EOFError("Compressed file ended before the end-of-stream marker was reached")
-        if status != 0:
-            message = ttw__native_fs_zlib_message()
-            raise ReadError(f"zlib error: Error {status} while decompressing data: {message}")
-        rest = rest[ttw__native_fs_zlib_used() :].lstrip(b"\x00")
-    return b"".join(out)
+    body, status = gzip_members(data)
+    if status == -5:
+        raise EOFError("Compressed file ended before the end-of-stream marker was reached")
+    if status != 0:
+        message = ttw__native_fs_zlib_message()
+        raise ReadError(f"zlib error: Error {status} while decompressing data: {message}")
+    return body
 
 
 def recognized(data: bytes) -> bytes:
@@ -554,7 +565,7 @@ def recognized(data: bytes) -> bytes:
 
 def holds_tar(data: bytes) -> bool:
     refuse_packed(data)
-    if data[:2] == GZIP_MARK and first_problem(ttw__native_fs_zlib_inflate(data, 31)) == "":
+    if data[:2] == GZIP_MARK and first_problem(gzip_members(data)[0]) == "":
         return True
     return first_problem(data) == ""
 

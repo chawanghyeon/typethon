@@ -70,7 +70,7 @@ FILE_CALLS: Signatures = {
 }
 ZLIB_CALLS: Signatures = {
     "fs_zlib_deflate": ((BYTES, AS_INT, AS_INT), BYTES),
-    "fs_zlib_inflate": ((BYTES, AS_INT), BYTES),
+    "fs_zlib_inflate": ((BYTES, INT, AS_INT, INT), BYTES),
     "fs_zlib_status": ((), INT),
     "fs_zlib_used": ((), INT),
     "fs_zlib_message": ((), STR),

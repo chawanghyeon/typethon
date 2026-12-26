@@ -80,7 +80,7 @@ def decompress(data: bytes) -> bytes:
     rest = data
     while len(rest) > 0:
         packed = rest[header_end(rest) :]
-        chunk = ttw__native_fs_zlib_inflate(packed, -15)
+        chunk = ttw__native_fs_zlib_inflate(packed, 0, -15, -1)
         status = ttw__native_fs_zlib_status()
         if status != 0 and status != -5:
             raise error(f"Error {status} while decompressing data: {ttw__native_fs_zlib_message()}")

@@ -296,7 +296,7 @@ def end_record(data: bytes) -> EndRecord | None:
     if at < 0:
         return None
     if data[at : at + 4] != END_MARK or data[at + 20 :] != b"\x00\x00":
-        at = data.rfind(END_MARK, max(at - MOST, 0))
+        at = data.rfind(END_MARK, max(at - (MOST if PYTHON >= 312 else MOST + 1), 0))
     if at < 0 or at + 22 > len(data):
         return None
     found = EndRecord(data, at)
@@ -343,7 +343,7 @@ class ZipExtFile:
         self.ttw__check: int = ttw__info.CRC
         self.ttw__short: bool = len(ttw__raw) < ttw__info.compress_size
         self.ttw__body: bytes = b""
-        self.ttw__loaded: bool = False
+        self.ttw__whole: bool = False
         self.ttw__checking: bool = True
         self.ttw__at: int = 0
         self.ttw__shut: bool = False
@@ -359,23 +359,29 @@ class ZipExtFile:
         kind = "" if self.ttw__kind == ZIP_STORED else f" compress_type={method_name(self.ttw__kind)}"
         return f"<zipfile.ZipExtFile name={self.name!r}{mode}{kind}>"
 
-    def ttw__load(self: inout[Self]) -> None:
-        if self.ttw__loaded:
+    def ttw__load(self: inout[Self], wanted: int) -> None:
+        if self.ttw__whole or wanted <= len(self.ttw__body):
             return
-        body = self.ttw__raw
+        most = min(max(wanted, BLOCK, 2 * len(self.ttw__body)), self.ttw__size)
+        status = 0
         if self.ttw__kind == ZIP_DEFLATED:
-            body = ttw__native_fs_zlib_inflate(self.ttw__raw, -15)
+            self.ttw__body = ttw__native_fs_zlib_inflate(self.ttw__raw, 0, -15, most)
             status = ttw__native_fs_zlib_status()
-            if status != 0 and status != -5:
-                raise zlib_error(f"Error {status} while decompressing data: {ttw__native_fs_zlib_message()}")
-        if self.ttw__short and len(body) < self.ttw__size:
+        else:
+            self.ttw__body = self.ttw__raw[: self.ttw__size]
+        if len(self.ttw__body) == most and most < self.ttw__size:
+            return
+        if status != 0 and status != -5:
+            if wanted <= len(self.ttw__body):
+                return
+            raise zlib_error(f"Error {status} while decompressing data: {ttw__native_fs_zlib_message()}")
+        if self.ttw__short and len(self.ttw__body) < self.ttw__size:
             raise EOFError
-        self.ttw__body = body[: self.ttw__size]
         self.ttw__raw = b""
-        self.ttw__loaded = True
+        self.ttw__whole = True
 
     def ttw__taken(self: inout[Self], end: int) -> bytes:
-        if self.ttw__checking and max(end, self.ttw__at + BLOCK) >= len(self.ttw__body):
+        if self.ttw__checking and self.ttw__whole and max(end, self.ttw__at + BLOCK) >= len(self.ttw__body):
             self.ttw__checking = False
             if ttw__native_fs_zlib_crc32(self.ttw__body, 0) != self.ttw__check:
                 raise BadZipFile(f"Bad CRC-32 for file {self.name!r}")
@@ -388,16 +394,18 @@ class ZipExtFile:
             raise ValueError("read from closed file.")
         if n == 0:
             return b""
-        self.ttw__load()
-        if n is None or n < 0:
-            return self.ttw__taken(len(self.ttw__body))
-        return self.ttw__taken(min(self.ttw__at + n, len(self.ttw__body)))
+        size = self.ttw__size if n is None or n < 0 else min(n, self.ttw__size)
+        self.ttw__load(min(self.ttw__at + max(size, BLOCK), self.ttw__size))
+        return self.ttw__taken(min(self.ttw__at + size, len(self.ttw__body)))
 
     def readline(self: inout[Self], limit: int = -1) -> bytes:
         if self.ttw__shut:
             raise ValueError("read from closed file.")
-        self.ttw__load()
+        self.ttw__load(min(self.ttw__at + BLOCK, self.ttw__size))
         end = self.ttw__body.find(b"\n", self.ttw__at) + 1
+        while end == 0 and not self.ttw__whole:
+            self.ttw__load(len(self.ttw__body) + 1)
+            end = self.ttw__body.find(b"\n", self.ttw__at) + 1
         if end == 0:
             end = len(self.ttw__body)
         if limit >= 0:
@@ -433,7 +441,7 @@ class ZipExtFile:
     def ttw__move(self: inout[Self], target: int) -> None:
         if self.ttw__kind == ZIP_STORED:
             self.ttw__checking = False
-        self.ttw__load()
+        self.ttw__load(target)
         if target > self.ttw__at:
             self.ttw__taken(min(target, len(self.ttw__body)))
         else:
@@ -563,9 +571,9 @@ class ZipFile:
 
     def ttw__mark_ends(self: inout[Self]) -> None:
         offsets = [info.header_offset for info in self.filelist]
-        order = sorted(range(len(offsets)), key=lambda i: offsets[i])
+        order = sorted(range(len(offsets)), key=lambda i: offsets[i], reverse=True)
         end = self.start_dir
-        for i in reversed(order):
+        for i in order:
             self.filelist[i].ttw__end_offset = end
             end = offsets[i]
 
@@ -648,7 +656,8 @@ class ZipFile:
             raise BadZipFile(f"File name in directory {info.orig_filename!r} and header {name!r} differ.")
         start = 30 + number(head, 26, 2) + number(head, 28, 2)
         reached = info.header_offset + start + info.compress_size
-        if info.ttw__end_offset >= 0 and reached > info.ttw__end_offset and info.ttw__end_offset != info.header_offset:
+        allowed = info.ttw__end_offset < 0 or (info.ttw__end_offset == info.header_offset and PYTHON >= 312)
+        if not allowed and reached > info.ttw__end_offset:
             raise BadZipFile(f"Overlapped entries: {info.orig_filename!r} (possible zip bomb)")
         if info.flag_bits & 1 != 0:
             if pwd is None or len(pwd) == 0:

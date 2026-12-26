@@ -21,7 +21,7 @@ def valid_inflate(wbits: int) -> bool:
     plain = 8 <= wbits and wbits <= 15
     raw = -15 <= wbits and wbits <= -8
     wrapped = (24 <= wbits and wbits <= 31) or (40 <= wbits and wbits <= 47)
-    return wbits == 0 or plain or raw or wrapped
+    return wbits in (0, 16, 32) or plain or raw or wrapped
 
 
 def compress(data: bytes, level: int = -1, wbits: int = 15) -> bytes:
@@ -35,7 +35,7 @@ def decompress(data: bytes, wbits: int = 15, bufsize: int = 16384) -> bytes:
         raise ValueError("bufsize must be non-negative")
     if not valid_inflate(wbits):
         raise error("Error -2 while preparing to decompress data: inconsistent stream state")
-    out = ttw__native_fs_zlib_inflate(data, wbits)
+    out = ttw__native_fs_zlib_inflate(data, 0, wbits, -1)
     status = ttw__native_fs_zlib_status()
     if status != 0:
         message = ttw__native_fs_zlib_message()
