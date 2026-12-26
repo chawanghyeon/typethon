@@ -6,30 +6,36 @@ error[unresolved-import]: typethon has no `threading`: typethon runs one thread,
   = help: leave out the locks: one thread runs the program, so no other one waits for them (unsafe fix)
 
 error[unsupported-operator]: unsupported operand types int and str
-  --> errors_beside_the_app.py:30:19
+  --> errors_beside_the_app.py:31:19
    |
-30 |     return {name: n + "1"}
+31 |     return {name: n + "1"}
    |                   ^^^^^^^
 
 error[invalid-entry-point]: the routes of an app are read when the program is compiled, so the app is a variable at the top level of a file
-  --> errors_beside_the_app.py:38:11
+  --> errors_beside_the_app.py:39:11
    |
-38 |     app = FastAPI(lifespan=lifespan)
+39 |     app = FastAPI(lifespan=lifespan)
    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^
    = help: write `app = FastAPI(...)` and the lines that add its routes at the top level, in place of the function that makes it
 
 error[invalid-assignment]: cannot assign str to `unused` of type int
-  --> errors_beside_the_app.py:40:19
+  --> errors_beside_the_app.py:41:19
    |
-40 |     unused: int = "a"
+41 |     unused: int = "a"
    |                   ^^^
    = help: annotate `unused: str`, or give it a value of type int
 
-error[invalid-arguments]: `uvicorn.run` takes the `FastAPI` app of this program
-  --> errors_beside_the_app.py:50:5
+error[unsupported-operator]: unsupported operand types int and str
+  --> errors_beside_the_app.py:50:16
    |
-50 |     uvicorn.run(create_app(Store()))
+50 |         return n + "1"
+   |                ^^^^^^^
+
+error[invalid-arguments]: `uvicorn.run` takes the `FastAPI` app of this program
+  --> errors_beside_the_app.py:56:5
+   |
+56 |     uvicorn.run(create_app(Store()))
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = help: write the variable that holds the app, `uvicorn.run(app)`, and import it at the top of the file when another file defines it; a text such as `"main:app"` names it only while CPython runs
 
-5 errors
+6 errors

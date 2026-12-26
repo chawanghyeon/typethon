@@ -6,9 +6,12 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.fastapi.params import Function
 from typethon.libraries.fastapi.web_model import ModelFlags, ParamKind, Route, RouteParam, Streaming, WebApp
 from typethon.middle.types import Type
+from typethon.syntax.annotation_parts import ends_annotated, plain_type
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import method_call
 from typethon.syntax.names import read_names
+from typethon.syntax.statements import assigned_name, assigned_value, replaced_in
+from typethon.syntax.substitution import Replaced
 from typethon.syntax.walk import own_nodes
 
 SOCKET_KINDS = (
@@ -149,7 +152,15 @@ def registers(e: ast.expr) -> bool:
     return call is not None and call[1].attr in (*ROUTE_METHODS, *REGISTERING)
 
 
+def read_aliases(function: Function) -> None:
+    aliases = {name: s for s in function.body if (name := assigned_name(s)) and ends_annotated(assigned_value(s))}
+    types = {name: plain_type(value) for name, s in aliases.items() if (value := assigned_value(s)) is not None}
+    if types:
+        function.body = replaced_in([s for s in function.body if s not in aliases.values()], Replaced(types))
+
+
 def drop_registrations(function: Function) -> None:
+    read_aliases(function)
     for node in own_nodes(function):
         if isinstance(node, Function):
             node.decorator_list = [d for d in node.decorator_list if not registers(d)]

@@ -791,6 +791,14 @@ So the goal is missed, and the measure of 100 lines did not move: half of the pr
 errors are looked for, and most of its lines are the bodies of `with self._lock:`, which move to the left when the lock goes. `api04` and `data04` got none
 either. Without `web04` the first run wrote 39.2 %.
 
+**After an app no longer hides the other errors.** On `main` as it stood before, the first `--fix` wrote 413 of 1,264 lines, 32.7 %; now it
+writes 555, 43.9 %. The programs, the ports and the count are the same, but these fixes were made after looking at the programs, so the number no
+longer says how a program that nobody looked at fares. `web04` went from none to 119 of 223 and `data04` from none to 23 of 50; the other 18 are
+unchanged. Three things did it: an app made in a function, a refused option of an app or a guard that does more is one error beside the others; the
+fix for `threading` takes out each `with` over a needless lock and keeps its body; and an `Iterable[T]` that `__init__` takes is written `list[T]`.
+Of the lines of `web04` that are left, most are ownership. One wrong edit was found and fixed: a variable that is tested for `None` was typed
+without its `None`.
+
 **The features that cost most.** An app made in a function, `create_app()` (181 lines), `choices=` of `argparse` known only at run time (135),
 `json.loads` with `object_pairs_hook`, `parse_float` and `parse_constant` (78), the `idna` codec (65), an `int` above 64 bits (49), a parser kept in the
 namespace by `set_defaults(parser=p)` (41), a logging handler asked for its file and formatter (39), `None == x` as a test of `None` (32),
@@ -860,6 +868,8 @@ the compiler of `ee12ecb9`, 2.9 % more.
 15 runs in turn with `ee12ecb9`, by processor time, it is 1.27, and its C differs only by a function it never calls and an error number. `json_typed`, `generators`, `tree`,
 `graph` and `closures` are within 2.5 %. `json_write` was 5 % slower, because `json.dumps` copied each value to see whether it stands for
 another; without that copy it is 3 % slower, 1.25 times Rust where the README has 1.19.
+
+After an app no longer hides the other errors the counts are again 94, 48 and 340, and the summed check times are 338 s and 48 s.
 
 `bench/web.py --only typethon`, requests per second, the best of eight runs in turn:
 

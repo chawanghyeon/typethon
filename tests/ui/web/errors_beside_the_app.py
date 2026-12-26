@@ -1,6 +1,7 @@
 import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Annotated
 
 import uvicorn
 from fastapi import APIRouter, Depends, FastAPI, HTTPException
@@ -38,10 +39,15 @@ def create_app(store: Store) -> FastAPI:
     app = FastAPI(lifespan=lifespan)
     app.include_router(router)
     unused: int = "a"
+    Limit = Annotated[int, Depends(limit)]
 
     @app.post("/add/{name}")
     def add(name: str) -> int:
         return store.add(name)
+
+    @app.get("/limit")
+    def show(n: Limit) -> int:
+        return n + "1"
 
     return app
 
