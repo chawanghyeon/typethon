@@ -19,6 +19,7 @@ uv run typethon build --module examples/hello.py
   differences from CPython and libraries.
 - [The command line](docs/reference/cli.md): the C compiler, error output, fixes and `typethon explain`.
 - [Python modules](docs/reference/modules.md): extension modules, their boundary and the build backend.
+- [What "safe" means](docs/reference/safety.md): the promise, the condition each type keeps and where values are checked.
 - [Architecture](docs/internals/architecture.md): the compiler stages, each modeled on rustc, CPython or another
   compiler, and how a program passes through them.
 - [Testing](docs/internals/testing.md): the kinds of tests and the checks every commit passes.

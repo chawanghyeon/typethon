@@ -5,7 +5,8 @@ Inside a function the compiler works things out. Between functions it trusts onl
 
 Every Python block below is a whole program, and `tests/compiler/test_docs.py` checks each one. A block marked
 `reject=CODE` is refused with that error code. `typethon explain CODE` prints the page of a code. The commands are in
-[the command line](cli.md), and compiled modules for Python in [Python modules](modules.md).
+[the command line](cli.md), and compiled modules for Python in [Python modules](modules.md). What the compiler promises about memory is in
+[What "safe" means](safety.md).
 
 ## 1. Signatures and fields are typed
 
