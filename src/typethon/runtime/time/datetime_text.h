@@ -269,10 +269,12 @@ static tt_str tt_dt_strftime_parts(tt_dt_parts parts, tt_str *fmt, int line) {
     tt_text text = {0};
     tt_text *was = tt_capture(&text);
     bool ok = true;
-    for (int64_t i = 0; i < fmt->len && ok; i++) {
-        if (fmt->ptr[i] != '%' || i + 1 == fmt->len) {
+    const char *cut = TT_PYTHON < 312 && fmt->len > 0 ? memchr(fmt->ptr, 0, (size_t)fmt->len) : NULL;
+    int64_t len = cut != NULL ? cut - fmt->ptr : fmt->len;
+    for (int64_t i = 0; i < len && ok; i++) {
+        if (fmt->ptr[i] != '%' || i + 1 == len) {
             tt_out_char((unsigned char)fmt->ptr[i]);
-        } else if (fmt->ptr[i + 1] == '-' && i + 2 < fmt->len) {
+        } else if (fmt->ptr[i + 1] == '-' && i + 2 < len) {
             i += 2;
             ok = tt_dt_unpadded(p, fmt->ptr[i]);
         } else {

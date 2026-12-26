@@ -175,20 +175,28 @@ static void tt_time_sleep(double secs, int line) {
     while (!tt_interrupted(line) && nanosleep(&ts, &ts) != 0 && errno == EINTR) continue;
 }
 
-static tt_str tt_time_format(tt_str *format, const struct tm *parts, int line) {
-    char *f = tt_text_cstr(format, line);
-    if (!f) return tt_no_str();
-    for (size_t cap = 256;; cap *= 2) {
+static void tt_time_put(tt_text *out, const char *f, size_t len, const struct tm *parts) {
+    size_t n = 0;
+    for (size_t cap = 256; n == 0 && cap / 256 <= len; cap *= 2) {
         char *buf = tt_alloc(cap);
-        size_t n = strftime(buf, cap, f, parts);
-        if (n > 0 || cap / 256 >= (size_t)format->len) {
-            tt_str r = tt_outside_str(buf, (int64_t)n, line);
-            tt_free(buf);
-            tt_free(f);
-            return r;
-        }
+        n = strftime(buf, cap, f, parts);
+        tt_text_put(out, buf, n);
         tt_free(buf);
     }
+}
+
+static tt_str tt_time_format(tt_str *format, const struct tm *parts, int line) {
+    tt_text out = {0};
+    char *f = TT_PYTHON < 312 ? tt_text_cstr(format, line) : tt_cstr(format);
+    if (!f) return tt_no_str();
+    for (int64_t at = 0; at <= format->len;) {
+        size_t len = strlen(f + at);
+        tt_time_put(&out, f + at, len, parts);
+        at += (int64_t)len + 1;
+        if (at <= format->len) tt_text_put(&out, "", 1);
+    }
+    tt_free(f);
+    return tt_outside_text(&out, line);
 }
 
 static tt_str tt_time_stamp(tt_str *format, int64_t seconds, int line) {
