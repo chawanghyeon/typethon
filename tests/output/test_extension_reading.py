@@ -277,7 +277,10 @@ except ImportError:
 
 print(mod.numbers({2, 1}), flush=True)
 again = "import sys\\ntry:\\n    import mod\\nexcept ImportError as e:\\n    print(e, flush=True)\\n"
-interpreters.run_string(interpreters.create(), again)
+for _ in range(4):
+    other = interpreters.create()
+    interpreters.run_string(other, again)
+    interpreters.destroy(other)
 kept = mod.Item("a")
 del sys.modules["mod"]
 import mod as later
@@ -288,4 +291,4 @@ print(later.numbers({2, 1}), isinstance(kept, later.Item), flush=True)
 
 def test_a_second_interpreter_of_the_process_cannot_share_the_module(tmp_path: Path) -> None:
     said = "module mod does not support loading in subinterpreters"
-    assert sanitized_lines(MODULE, INSIDE, tmp_path) == ["[1, 2]", said, "[1, 2] True"]
+    assert sanitized_lines(MODULE, INSIDE, tmp_path) == ["[1, 2]", *[said] * 4, "[1, 2] True"]

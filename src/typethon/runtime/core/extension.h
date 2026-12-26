@@ -525,9 +525,9 @@ static PyObject *tt_py_equal(PyObject *a, PyObject *b, bool eq) {
 }
 
 static bool tt_py_only_interpreter(const char *module) {
-    static PyInterpreterState *home;
-    PyInterpreterState *here = PyInterpreterState_Get();
-    if (!home) home = here;
+    static int64_t home = -1;
+    int64_t here = PyInterpreterState_GetID(PyInterpreterState_Get());
+    if (home < 0) home = here;
     if (home != here) PyErr_Format(PyExc_ImportError, "module %s does not support loading in subinterpreters", module);
     return home == here;
 }
