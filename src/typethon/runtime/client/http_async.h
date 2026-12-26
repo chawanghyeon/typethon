@@ -32,20 +32,22 @@ static bool tt_net_looked(tt_net_req *r, tt_net_wake *w, tt_task *task) {
     return true;
 }
 
-static bool tt_net_ready(tt_net_req *r, tt_net_wake *w, int want, tt_task *task) {
-    bool writing = want == TT_NET_WRITE;
+static bool tt_net_late(tt_net_req *r, tt_net_wake *w, tt_task *task) {
     double most = tt_net_patient(r);
     if (most >= 0 && (r->progressed || !w->started)) {
         tt_sleep_cancel(&w->timer);
         tt_sleep_start(&w->timer, most);
         w->started = true;
     }
-    if (most >= 0 && tt_sleep_poll(&w->timer, task)) {
-        tt_net_expired(r);
-        return true;
-    }
+    bool late = most >= 0 && tt_sleep_poll(&w->timer, task);
+    if (late) tt_net_expired(r);
+    return late;
+}
+
+static bool tt_net_ready(tt_net_req *r, tt_net_wake *w, int want, tt_task *task) {
+    if (tt_net_late(r, w, task)) return true;
     w->fd = tt_net_fd(r);
-    return tt_fd_wait(w->fd, writing, task, true);
+    return tt_fd_wait(w->fd, want == TT_NET_WRITE, task, true);
 }
 
 static bool tt_poll_Anet(tt_Anet *f, tt_task *task) {
@@ -58,7 +60,7 @@ static bool tt_poll_Anet(tt_Anet *f, tt_task *task) {
         int want = tt_net_advance(r);
         if (want == TT_NET_DONE || tt_unwinding) return true;
         if (want == TT_NET_DNS) {
-            if (!tt_net_looked(r, w, task)) return false;
+            if (!tt_net_looked(r, w, task)) return tt_net_late(r, w, task);
             if (tt_unwinding) return true;
             continue;
         }

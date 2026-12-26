@@ -38,7 +38,7 @@ static void tt_job_look(tt_job *job) {
 static void *tt_pool_worker(void *unused) {
     pthread_mutex_lock(&tt_pool_lock);
     for (;;) {
-        while (!tt_jobs_sent.head && !tt_pool_quit) {
+        while (tt_pool_held || (!tt_jobs_sent.head && !tt_pool_quit)) {
             tt_pool_waiting++;
             pthread_cond_wait(&tt_pool_work, &tt_pool_lock);
             tt_pool_waiting--;
@@ -61,8 +61,11 @@ static void *tt_pool_worker(void *unused) {
 
 static void tt_pool_still(bool still) {
     if (still) pthread_mutex_lock(&tt_pool_lock);
+    tt_pool_held = still;
     while (still && tt_pool_busy) pthread_cond_wait(&tt_pool_idle, &tt_pool_lock);
-    if (!still) pthread_mutex_unlock(&tt_pool_lock);
+    if (still) return;
+    pthread_cond_broadcast(&tt_pool_work);
+    pthread_mutex_unlock(&tt_pool_lock);
 }
 
 static bool tt_pool_grown(void) {

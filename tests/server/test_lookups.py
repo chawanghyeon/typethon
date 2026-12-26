@@ -58,11 +58,69 @@ if __name__ == "__main__":
 """
 
 
-@pytest.mark.parametrize("kind", ["address", "thread"])
-def test_a_name_that_is_looked_up_shares_nothing_with_the_program(kind: str, tmp_path: Path) -> None:
+def built(source: str, kind: str, tmp_path: Path) -> Path:
     header = tmp_path / "slow.h"
     header.write_text(SLOW)
     flags = [*driver.C_FLAGS, f"-fsanitize={kind}", "-O1", "-include", str(header)]
     exe = tmp_path / kind
-    driver.compile_c(program_c(CLIENTS), exe.with_suffix(".c"), flags, exe)
-    assert clean_output(run_binary(exe)).splitlines() == [str(["ok"] * 12), "late True"]
+    driver.compile_c(program_c(source), exe.with_suffix(".c"), flags, exe)
+    return exe
+
+
+@pytest.mark.parametrize("kind", ["address", "thread"])
+def test_a_name_that_is_looked_up_shares_nothing_with_the_program(kind: str, tmp_path: Path) -> None:
+    assert clean_output(run_binary(built(CLIENTS, kind, tmp_path))).splitlines() == [str(["ok"] * 12), "late True"]
+
+
+ASKING = """import asyncio
+import os
+import time
+
+import httpx
+
+
+async def served(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    while await reader.readline() not in (b"\\r\\n", b""):
+        pass
+    writer.write(b"HTTP/1.1 200 OK\\r\\nContent-Length: 2\\r\\nConnection: close\\r\\n\\r\\nok")
+    await writer.drain()
+    writer.close()
+
+
+async def asked(url: str, timeout: float | None) -> str:
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        try:
+            response = await client.get(url)
+            return response.text
+        except httpx.ConnectTimeout:
+            return "late"
+
+
+async def main() -> None:
+    server = await asyncio.start_server(served, "127.0.0.1", 0)
+    port = int(server.sockets[0].getsockname()[1])
+    BODY
+    server.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+"""
+LATE = """print(await asked(f"http://slow.test:{port}/", 0.05), await asked(f"http://slow.test:{port}/", None))"""
+CHANGED = """start = time.monotonic()
+    tasks = [asyncio.create_task(asked(f"http://slow{n}.test:{port}/", None)) for n in range(32)]
+    await asyncio.sleep(0.02)
+    os.environ["CHANGED"] = "1"
+    changed = time.monotonic() - start
+    answers = [await task for task in tasks]
+    print(answers == ["ok"] * 32, changed * 2 < time.monotonic() - start)"""
+
+
+def test_the_connect_timeout_of_a_client_covers_the_lookup(tmp_path: Path) -> None:
+    exe = built(ASKING.replace("BODY", LATE), "address", tmp_path)
+    assert clean_output(run_binary(exe)).splitlines() == ["late ok"]
+
+
+def test_a_variable_is_set_as_soon_as_the_running_lookups_end(tmp_path: Path) -> None:
+    exe = built(ASKING.replace("BODY", CHANGED), "address", tmp_path)
+    assert clean_output(run_binary(exe)).splitlines() == ["True True"]

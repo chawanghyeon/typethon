@@ -140,6 +140,7 @@ static pthread_mutex_t tt_pool_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t tt_pool_work = PTHREAD_COND_INITIALIZER, tt_pool_idle = PTHREAD_COND_INITIALIZER;
 static pthread_t tt_pool_threads[TT_POOL_SIZE];
 static int tt_pool_count, tt_pool_waiting, tt_pool_busy;
+static bool tt_pool_held;
 static bool tt_pool_quit;
 static tt_jobs tt_jobs_sent, tt_jobs_done;
 static int64_t tt_jobs_out;
