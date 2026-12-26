@@ -11,13 +11,14 @@ import pytest
 
 from typethon import driver
 from typethon.diagnostics.errors import Diagnostics
-from typethon.expand.library_source import read
+from typethon.expand.library_source import Source, read
 from typethon.libraries.registry import LIBRARIES
-from typethon.syntax.made_names import MADE, MARK, made_name
+from typethon.syntax.made_names import MARK, made_name
 from typethon.syntax.names import is_store
 from typethon.validate.class_shape import initializer
 
 ROOT = Path(__file__).parents[2]
+STANDS = re.compile(r"\bttw\d*__")
 FIELD = re.compile(r"\bself\.(\w+)")
 GIVEN_LATER = {
     "codecs.IncrementalDecoder.buffer",
@@ -119,16 +120,18 @@ def spelled(cls: ast.ClassDef, real: type, label: str) -> Iterator[str]:
         yield from (f"{label}({name}=)" for name in parameters(cls) if name not in takes and not hidden(name))
 
 
+def library_sources() -> dict[str, Source]:
+    return {module: read(library, module) for library in LIBRARIES.known for module in library.sources}
+
+
 def test_a_library_class_has_only_the_members_of_the_class_it_stands_for() -> None:
     found = []
-    for library in LIBRARIES.known:
-        for module in library.sources:
-            source = read(library, module)
-            real = importlib.import_module("builtins" if module == "bytearray" else module)
-            for name in source.exports:
-                node, cls = source.defs.get(name), getattr(real, name, None)
-                if isinstance(node, ast.ClassDef) and isinstance(cls, type):
-                    found += spelled(node, cls, f"{module}.{name}")
+    for module, source in library_sources().items():
+        real = importlib.import_module("builtins" if module == "bytearray" else module)
+        for name in source.exports:
+            node, cls = source.defs.get(name), getattr(real, name, None)
+            if isinstance(node, ast.ClassDef) and isinstance(cls, type):
+                found += spelled(node, cls, f"{module}.{name}")
     assert " ".join(found) == ""
 
 
@@ -152,6 +155,7 @@ def defines(node: ast.stmt) -> TypeGuard[ast.ClassDef | ast.FunctionDef | ast.As
 
 class Written:
     def __init__(self, patch: pytest.MonkeyPatch) -> None:
+        library_sources()
         self.definitions: dict[str, ast.stmt] = {}
         self.shown: dict[str, str] = {}
         self.met: list[Diagnostics] = []
@@ -167,8 +171,8 @@ class Written:
 
     def kept(self, source: str, filename: str = "<unknown>", mode: str = "exec") -> ast.AST:
         tree = self.parse(source, filename, mode)
-        if isinstance(source, str) and MADE in source and isinstance(tree, ast.Module):
-            self.definitions |= {made_name(n.name): n for n in tree.body if defines(n)}
+        if isinstance(source, str) and STANDS.search(source) and isinstance(tree, ast.Module):
+            self.definitions |= {STANDS.sub(MARK, n.name): n for n in tree.body if defines(n)}
         return tree
 
     def compile(self, path: str) -> None:
@@ -199,8 +203,6 @@ def test_a_class_that_the_compiler_writes_has_only_the_members_of_the_class_it_s
 
 
 def test_a_program_cannot_spell_the_name_of_a_definition_that_the_compiler_writes(written: Written) -> None:
-    exported = {
-        name for library in LIBRARIES.known for module in library.sources for name in read(library, module).defs
-    }
+    exported = {name for source in library_sources().values() for name in source.defs}
     found = [n for n in written.definitions if not (hidden(n) or LIBRARIES.writes(n) or n in exported | written.own)]
     assert " ".join(found) == ""
