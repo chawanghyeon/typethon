@@ -413,6 +413,29 @@ def test_a_write_to_a_closed_pipe_panics(tmp_path: Path) -> None:
     assert (got.returncode, got.stderr) == (101, b"panic: failed writing to stdout: Broken pipe\n")
 
 
+UNREAD_INPUT = f"""
+import sys
+
+
+def main() -> None:
+    try:
+        print(len(sys.stdin.read()))
+    except OSError as e:
+        print(e)
+    try:
+        input()
+    except OSError as e:
+        print(e)
+{GUARD}"""
+
+
+def test_an_input_that_cannot_be_read_raises(tmp_path: Path) -> None:
+    given = tmp_path / "given.txt"
+    with given.open("w") as only_written:
+        got = subprocess.run([built(tmp_path, UNREAD_INPUT)], stdin=only_written, capture_output=True, check=False)
+    assert got.stdout == b"[Errno 9] Bad file descriptor\n" * 2
+
+
 def test_a_full_non_blocking_pipe_waits_for_the_reader(tmp_path: Path) -> None:
     read, write = os.pipe()
     os.set_blocking(write, False)

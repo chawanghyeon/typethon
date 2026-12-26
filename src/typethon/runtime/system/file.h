@@ -332,6 +332,7 @@ static int tt_stdin_byte(int line) {
         clearerr(stdin);
         c = getc(stdin);
     }
+    if (c == EOF && ferror(stdin) && !tt_unwinding) tt_raise_os(errno, NULL, line);
     if (c == EOF && tt_unwinding) clearerr(stdin);
     return c;
 }
