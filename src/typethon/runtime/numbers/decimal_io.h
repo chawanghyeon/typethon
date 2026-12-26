@@ -1,5 +1,7 @@
 #define TT_DEC_MODULUS 2305843009213693951ULL
 #define TT_DEC_LIMIT 999999999999999999LL
+#define TT_DEC_LOWEST (-2 * TT_DEC_LIMIT + 1)
+#define TT_DEC_FAR (4 * TT_DEC_LIMIT)
 
 static int64_t tt_dec_ndigits(const tt_Decimal *d) {
     if (d->n == 0) return 1;
@@ -122,8 +124,7 @@ static bool tt_dec_scan_exp(const char *w, int64_t k, int64_t at, int64_t *exp) 
     if (at >= k) return false;
     for (; at < k; at++) {
         if (w[at] < '0' || w[at] > '9') return false;
-        v = v * 10 + (w[at] - '0');
-        if (v > TT_DEC_LIMIT) return false;
+        v = v > TT_DEC_LIMIT / 4 ? TT_DEC_FAR : v * 10 + (w[at] - '0');
     }
     *exp = sign * v;
     return true;
@@ -182,9 +183,11 @@ static tt_Decimal tt_dec_from_str(tt_str *s, int line) {
     if (k > 0 && (w[0] == '+' || w[0] == '-')) x.sign = w[at++] == '-';
     bool ok = tt_dec_scan(&x, w + at, k - at, dg) || tt_dec_scan_special(&x, w + at, k - at, dg);
     tt_free(w);
-    if (!ok) {
+    bool far = ok && x.kind == TT_DEC_FINITE && (x.exp < TT_DEC_LOWEST || tt_dw_adjusted(&x) > TT_DEC_LIMIT);
+    if (!ok || far) {
         tt_dw_free(&x);
-        tt_dec_syntax(line);
+        if (far) tt_dec_signal(TT_INVALID_OPERATION, "InvalidOperation", line);
+        else tt_dec_syntax(line);
         return (tt_Decimal){0};
     }
     return tt_dw_take(&x);
