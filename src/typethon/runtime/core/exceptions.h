@@ -371,8 +371,6 @@ static void tt_unpark(tt_parked *parked) {
 #define TT_ENTER int64_t tt_base = tt_handled_len; (void)tt_base;
 #define TT_PARK(g) (g)->parked = tt_park(tt_base);
 #define TT_UNPARK(g) tt_unpark(&(g)->parked);
-#define TT_GIVEN(how) if ((how) == 2) tt_py_given_context();
-static void tt_py_given_context(void);
 #else
 static void tt_identify(tt_exception *e) { (void)e; }
 static void tt_unhandle(int64_t id) { (void)id; }
@@ -382,6 +380,12 @@ static void tt_attach_context(void) {}
 #define TT_ENTER
 #define TT_PARK(g)
 #define TT_UNPARK(g)
+#endif
+
+#if defined(TT_TRACK_CONTEXT) && defined(TT_MODULE)
+#define TT_GIVEN(how) if ((how) == 2) tt_py_given_context();
+static void tt_py_given_context(void);
+#else
 #define TT_GIVEN(how)
 #endif
 
