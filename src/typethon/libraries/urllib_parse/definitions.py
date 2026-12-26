@@ -11,6 +11,8 @@ SCHEME_CHARS: Final = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ01234
 UNRESERVED: Final = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-~"
 HEX_DIGITS: Final = "0123456789ABCDEF"
 PYTHON: Final = 311
+ALWAYS_SLASHES: int = 1
+KEEPS_EMPTY: int = 0
 USES_RELATIVE: Final = (
     "",
     "ftp",
@@ -330,7 +332,8 @@ def check_bracketed(netloc: str) -> None:
 
 def unsplit(scheme: str, netloc: str, url: str, query: str, fragment: str) -> str:
     result = url
-    if netloc != "" or (scheme != "" and scheme in USES_NETLOC) or result[:2] == "//":
+    slashes = scheme != "" and scheme in USES_NETLOC and (ALWAYS_SLASHES == 1 or url == "" or url[:1] == "/")
+    if netloc != "" or slashes or result[:2] == "//":
         if result != "" and result[:1] != "/":
             result = "/" + result
         result = "//" + netloc + result
@@ -668,9 +671,70 @@ def urlunparse(components: tuple[str, str, str, str, str, str] | ParseResult) ->
     return unparse(scheme, netloc, url, params, query, fragment)
 
 
+class Written:
+    def __init__(self, url: str, allow_fragments: bool) -> None:
+        split = urlsplit(url, "", allow_fragments)
+        rest = strip_controls(url, True, False)
+        self.scheme: str = split.scheme
+        self.netloc: str | None = split.netloc
+        self.path: str = split.path
+        self.query: str | None = split.query
+        self.fragment: str | None = split.fragment
+        for removed in ("\t", "\r", "\n"):
+            rest = rest.replace(removed, "")
+        found = scheme_of(rest)
+        rest = rest[len(found) + 1 :] if found != "" else rest
+        before, mark, _ = rest.partition("#")
+        if mark == "" or not allow_fragments:
+            self.fragment = None
+        if "?" not in (before if allow_fragments else rest):
+            self.query = None
+        if rest[:2] != "//":
+            self.netloc = None
+
+    def text(self) -> str:
+        result = self.path
+        netloc = self.netloc
+        if netloc is not None:
+            result = "//" + netloc + ("/" if result != "" and result[:1] != "/" else "") + result
+        elif result[:2] == "//":
+            result = "//" + result
+        if self.scheme != "":
+            result = self.scheme + ":" + result
+        query, fragment = self.query, self.fragment
+        result = result if query is None else result + "?" + query
+        return result if fragment is None else result + "#" + fragment
+
+
+def joined_as_written(base: str, url: str, allow_fragments: bool) -> str:
+    start, made = Written(base, allow_fragments), Written(url, allow_fragments)
+    if made.scheme == "":
+        made.scheme = start.scheme
+    if made.scheme != start.scheme or made.scheme not in USES_RELATIVE:
+        return url
+    if made.scheme in USES_NETLOC:
+        if made.netloc is not None and made.netloc != "":
+            return made.text()
+        made.netloc = start.netloc
+    if made.path != "":
+        made.path = resolved_path(merged_segments(start.path, made.path))
+        return made.text()
+    made.path = start.path
+    if made.query is None:
+        made.query = start.query
+        if made.fragment is None:
+            made.fragment = start.fragment
+    return made.text()
+
+
 def urldefrag(url: str) -> DefragResult:
     if "#" not in url:
         return DefragResult(url, "")
+    if KEEPS_EMPTY == 1:
+        written = Written(url, True)
+        fragment = written.fragment
+        written.fragment = None
+        return DefragResult(written.text(), "" if fragment is None else fragment)
     parsed = urlparse(url)
     return DefragResult(
         unparse(parsed.scheme, parsed.netloc, parsed.path, parsed.params, parsed.query, ""), parsed.fragment
@@ -706,10 +770,10 @@ def resolved_path(segments: list[str]) -> str:
 
 
 def urljoin(base: str, url: str, allow_fragments: bool = True) -> str:
-    if base == "":
-        return url
-    if url == "":
-        return base
+    if base == "" or url == "":
+        return base + url
+    if KEEPS_EMPTY == 1:
+        return joined_as_written(base, url, allow_fragments)
     bparsed = urlparse(base, "", allow_fragments)
     parsed = urlparse(url, bparsed.scheme, allow_fragments)
     scheme = parsed.scheme

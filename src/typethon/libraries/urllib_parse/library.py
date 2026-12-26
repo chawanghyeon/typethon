@@ -1,4 +1,5 @@
 import ast
+from urllib.parse import urljoin, urlunsplit
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import error_at, help_only
@@ -46,6 +47,10 @@ def decoding_given(call: ast.Call) -> bool:
 LIBRARY = Library(
     MODULE,
     sources=defined_in(MODULE),
+    host={
+        "ALWAYS_SLASHES": int(urlunsplit(("http", "", "a", "", "")) == "http:///a"),
+        "KEEPS_EMPTY": int(urljoin("http://a", "http://b#") == "http://b#"),
+    },
     overloads={
         "urlencode": (("urlencode__quoted", quoting_given), ("urlencode__doseq", sequences_given)),
         "unquote": (("unquote__decoded", decoding_given),),
