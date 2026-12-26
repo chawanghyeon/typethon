@@ -180,9 +180,23 @@ def indent(lines: list[str], by: int = 4) -> list[str]:
     return [" " * by + line for line in lines]
 
 
-def namespace_lines(name: str, fields: list[tuple[str, str]]) -> list[str]:
+def picked_field(dest: Dest) -> str:
+    return f"$argp_of_{dest.name}"
+
+
+def picked_value(dest: Dest) -> str:
+    tests = [(" or ".join(s.chain or "True" for s in part.segments), n) for n, part in enumerate(dest.others, 1)]
+    return "".join(f"{n} if {test} else " for test, n in tests) + "0"
+
+
+def field_shown(dest: Dest) -> str:
+    texts = [f"repr(self.{part.name}) if self.{picked_field(dest)} == {n}" for n, part in enumerate(dest.others, 1)]
+    return f"{dest.name}={{{' else '.join([*texts, f'repr(self.{dest.name})'])}}}"
+
+
+def namespace_lines(name: str, dests: list[Dest], fields: list[tuple[str, str]]) -> list[str]:
     params = ", ".join(f"v{n}: own[{ann}]" for n, (_, ann) in enumerate(fields))
-    shown = ", ".join(f"{field}={{self.{field}!r}}" for field, _ in fields)
+    shown = ", ".join(map(field_shown, dests))
     same = " and ".join([f"isinstance(other, {name})", *(f"self.{field} == other.{field}" for field, _ in fields)])
     return [
         f"class {name}:",
@@ -723,7 +737,9 @@ class Builder:
 
     def build_source(self, root: int, namespace: str, dests: dict[str, Dest]) -> list[str]:
         held = [part for dest in dests.values() for part in [dest, *dest.others]]
-        lines = namespace_lines(namespace, [(d.name, d.ann) for d in held])
+        picked = [dest for dest in dests.values() if dest.others]
+        fields = [*((d.name, d.ann) for d in held), *((picked_field(d), "int") for d in picked)]
+        lines = namespace_lines(namespace, list(dests.values()), fields)
         lines += ["", "", f"def _argp_build_{root}(run: _argp_Run) -> {namespace}:"]
         for n, dest in enumerate(held):
             ann = optional(dest.ann) if dest.needed() else dest.ann
@@ -731,8 +747,8 @@ class Builder:
         for n, dest in enumerate(held):
             for k, segment in enumerate(dest.segments):
                 lines += indent(self.segment_lines(n, segment, k == 0 and not dest.mixed()))
-        names = ", ".join(f"_argp_needed_{root}_{n}(v{n})" if d.needed() else f"v{n}" for n, d in enumerate(held))
-        lines += [f"    return {namespace}({names})", ""]
+        given = [f"_argp_needed_{root}_{n}(v{n})" if d.needed() else f"v{n}" for n, d in enumerate(held)]
+        lines += [f"    return {namespace}({', '.join([*given, *map(picked_value, picked)])})", ""]
         for n, dest in enumerate(held):
             if dest.needed():
                 lines += needed_source(f"_argp_needed_{root}_{n}", dest.ann, f"own[{dest.ann} | None]", MISSING)
