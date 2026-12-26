@@ -524,7 +524,12 @@ class HTTPServer:
         return self.ttw__number
 
     def handle_request(self) -> None:
-        number = ttw__native_httpd_accept(self.ttw__number)
+        if self.ttw__number < 0:
+            raise ValueError("Invalid file descriptor: -1")
+        try:
+            number = ttw__native_httpd_accept(self.ttw__number)
+        except OSError:
+            return
         call = Connection(number)
         try:
             handler = self.RequestHandlerClass(call, call.getpeername(), self)
@@ -545,13 +550,15 @@ class HTTPServer:
         while poll_interval >= 0:
             self.handle_request()
 
-    def server_close(self) -> None:
-        ttw__native_httpd_close(self.ttw__number)
+    def server_close(self: inout[Self]) -> None:
+        if self.ttw__number >= 0:
+            ttw__native_httpd_close(self.ttw__number)
+        self.ttw__number = -1
 
     def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
+    def __exit__(self: inout[Self], exc_type: object, exc: object, tb: object) -> None:
         self.server_close()
 
 
