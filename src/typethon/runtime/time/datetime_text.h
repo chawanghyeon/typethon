@@ -414,7 +414,9 @@ static void tt_dt_invalid(tt_str *s, int line) {
 static tt_N_date tt_dt_date_fromisoformat(tt_str *s, int line) {
     char b[64];
     int64_t y = 0, m = 0, d = 0;
-    if (!tt_dt_iso_text(s, b, sizeof b) || !tt_dt_parse_date(b, (int)s->len, &y, &m, &d)) {
+    bool read = tt_dt_iso_text(s, b, sizeof b);
+    int digits = read && s->len == 10 && b[4] != '-' ? 8 : (int)s->len;
+    if (!read || !tt_dt_parse_date(b, digits, &y, &m, &d)) {
         tt_dt_invalid(s, line);
         return (tt_N_date){1, 1, 1};
     }
