@@ -1,10 +1,13 @@
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 from support.c_calls import Function, callers, calls, handed_on, runtime_functions
 from support.c_calls import functions as c_functions
+from support.declared import entry_calls, entry_tables
 
+from typethon.codegen.intrinsics import MAY_WAIT, OPENS_PATH, TEMPLATES
+from typethon.codegen.text_parts import BYTES_LIST_DEFS, FILE_LIST_DEFS
 from typethon.libraries.entries import Entry
 from typethon.libraries.registry import LIBRARIES
 from typethon.middle.types import INT
@@ -127,14 +130,6 @@ def test_an_integer_is_declared_with_the_type_and_range_of_its_c_parameter() -> 
     assert wrong == [], "declare the range with a `Limited` type of middle/limits.py"
 
 
-def entry_tables() -> Iterator[tuple[str, Entry]]:
-    for library in LIBRARIES.known:
-        for key, derived in library.derived.items():
-            held = getattr(derived.emit, "args", ())
-            if held and isinstance(held[0], Entry):
-                yield key, held[0]
-
-
 def unlimited(entry: Entry) -> Iterator[str]:
     known = runtime_functions()
     for text in [entry.c] if isinstance(entry.c, str) else [c for kind, c in entry.c.items() if kind == INT]:
@@ -178,7 +173,22 @@ def test_a_float_becomes_an_integer_only_where_its_range_is_known() -> None:
 TAKERS = {"tt_cstr", "tt_known_cstr", "tt_path_cstr", "tt_text_cstr", "tt_host_cstr"}
 WAITING = {
     *("accept", "connect", "recv", "recvfrom", "send", "sendto", "poll", "epoll_wait", "kevent", "nanosleep"),
-    *("open", "openat", "opendir", "read", "write", "fsync", "fopen", "fread", "fwrite", "fgets", "fflush", "fclose"),
+    *(
+        "open",
+        "openat",
+        "opendir",
+        "read",
+        "write",
+        "fsync",
+        "fopen",
+        "fread",
+        "fwrite",
+        "fgetc",
+        "fgets",
+        "fflush",
+        "fclose",
+    ),
+    *("getc", "getc_unlocked", "getchar"),
     *("getaddrinfo", "getline", "gethostbyaddr", "gethostbyname", "system", "waitpid"),
     *("sqlite3_exec", "sqlite3_open_v2", "sqlite3_step"),
 }
@@ -187,14 +197,8 @@ SAID = {"tt_err_line", "tt_out_failed", "tt_out_write", "tt_panic_exit", "tt_wri
 KEPT = re.compile(r"(?:->|\.)\w+ = \*?(\w+)(?:->obj)?[;,}]")
 
 
-def entry_calls() -> Iterator[tuple[str, Entry, str, list[str]]]:
-    for key, entry in entry_tables():
-        for text in [entry.c] if isinstance(entry.c, str) else entry.c.values():
-            yield from ((key, entry, name, given) for name, given in calls(text))
-
-
 def everything() -> dict[str, Function]:
-    known = dict(runtime_functions())
+    known = dict(runtime_functions()) | c_functions("\n".join([*FILE_LIST_DEFS, *BYTES_LIST_DEFS]))
     for _, entry in entry_tables():
         known |= {} if entry.helper is None else c_functions(entry.helper())
     return known
@@ -221,14 +225,17 @@ def test_a_text_that_goes_to_the_system_is_declared() -> None:
     assert wrong == [], "write `AS_SYSTEM` or `passed(...)` for a text the C hands on to the system, and only there"
 
 
-def test_a_call_that_waits_is_declared() -> None:
-    known = everything()
-    start = {
+def waiting_first(known: Mapping[str, Function]) -> set[str]:
+    return {
         name
         for name, f in known.items()
         if not f.file.startswith(ON_LOOP) and any(called in WAITING for called, _ in calls(f.body))
     }
-    waiting = callers(known, start, SAID)
+
+
+def test_a_call_that_waits_is_declared() -> None:
+    known = everything()
+    waiting = callers(known, waiting_first(known), SAID)
     wrong = [
         name
         for name, overloads in LIBRARIES.natives.items()
@@ -243,6 +250,15 @@ def test_a_call_that_waits_is_declared() -> None:
 def kept_by(f: Function) -> set[int]:
     held = {found[1] for found in KEPT.finditer(f.body)} & set(f.names)
     return {i for i, name in enumerate(f.names) if name in held and "*" in f.params[i]}
+
+
+def test_the_calls_of_a_file_are_declared_too() -> None:
+    known = everything()
+    taken = handed_on(known, TAKERS)
+    waiting = callers(known, waiting_first(known), SAID)
+    made = [(kind, name, given) for kind, text in TEMPLATES.items() for name, given in calls(text)]
+    assert {kind for kind, name, _ in made if name in waiting} == MAY_WAIT
+    assert {kind for kind, name, given in made for i in range(len(given)) if (name, i) in taken} == OPENS_PATH
 
 
 def test_an_argument_that_the_c_keeps_is_declared() -> None:

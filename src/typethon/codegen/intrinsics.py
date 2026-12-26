@@ -229,6 +229,21 @@ TEMPLATES: dict[Intrinsic, str] = {
     Intrinsic.FILE_TRUNCATE: "tt_file_truncate({0}, true, 0, {line})",
     Intrinsic.FILE_TRUNCATE_TO: "tt_file_truncate({0}, false, {1}, {line})",
 }
+OPENS_PATH = frozenset(
+    {
+        *(Intrinsic.OPEN_READ, Intrinsic.OPEN_READ_RAW, Intrinsic.OPEN_DECODING, Intrinsic.OPEN_ENCODED),
+        *(Intrinsic.OPEN_CODED, Intrinsic.OPEN_WRITE, Intrinsic.OPEN_APPEND, Intrinsic.OPEN_CREATE),
+        *(Intrinsic.OPEN_READ_BYTES, Intrinsic.OPEN_WRITE_BYTES, Intrinsic.OPEN_APPEND_BYTES),
+        *(Intrinsic.OPEN_CREATE_BYTES, Intrinsic.OPEN_UPDATE_BYTES),
+    }
+)
+MAY_WAIT = OPENS_PATH | {
+    *(Intrinsic.OPEN_DESCRIPTOR, Intrinsic.INPUT, Intrinsic.FILE_READ, Intrinsic.FILE_READLINE),
+    *(Intrinsic.FILE_READLINES, Intrinsic.FILE_READLINES_BYTES, Intrinsic.FILE_READ_SOME),
+    *(Intrinsic.FILE_READLINE_SOME, Intrinsic.FILE_WRITE, Intrinsic.FILE_CLOSE, Intrinsic.FILE_FLUSH),
+    *(Intrinsic.FILE_NEXTLINE, Intrinsic.FILE_TELL, Intrinsic.FILE_SEEK, Intrinsic.FILE_SEEK_FROM),
+    *(Intrinsic.FILE_TRUNCATE, Intrinsic.FILE_TRUNCATE_TO),
+}
 TEXT_OR_BYTES = (
     *(Intrinsic(name) for name in ("join", "strip", "lstrip", "rstrip")),
     *(Intrinsic(f"{name}_chars") for name in ("strip", "lstrip", "rstrip")),
