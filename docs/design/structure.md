@@ -902,7 +902,8 @@ fixes those 16 ran again, with 61 of the same or nearby programs, and all 77 pas
 
 After the twenty locked programs both suites ran in full. macOS at `5b2c1847`: 17,310 passed and 6 failed, all of them one program that looks up `None` in a
 set, which passed once fixed. Linux at `a1fcb8c1`, two workers: 18,532 passed and 3 failed; the 3 and all of `test_emit.py` and `test_memory.py`, 2,520 tests,
-passed on `9329d1bf`. The commits after it change `json.dumps` and the second check of a function and passed the quick check on macOS, not the Linux suite:
+passed on `9329d1bf`. Both suites then ran once more in full on the last code, `72041600`: macOS 17,322 passed, Linux 18,542 passed, none failed, and
+no test process died. What had failed on Linux:
 
 | failed | cause | done |
 |---|---|---|
