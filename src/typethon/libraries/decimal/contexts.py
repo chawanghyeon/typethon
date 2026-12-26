@@ -2,6 +2,7 @@ import ast
 
 from typethon.diagnostics.errors import Diagnostics
 from typethon.libraries.decimal.type import DECIMAL
+from typethon.middle.limits import Kept
 from typethon.middle.natives import built, native_table
 from typethon.middle.types import INT, NONE, STR, Prim
 from typethon.syntax.astutil import anchor_of, placed
@@ -39,7 +40,7 @@ NATIVES = native_table(
     {
         "decctx_new": ((INT, STR), HELD),
         "decctx_now": ((), HELD),
-        "decctx_use": ((HELD,), NONE),
+        "decctx_use": ((Kept(HELD),), NONE),
         "decctx_prec": ((HELD,), INT),
         "decctx_set_prec": ((HELD, INT), NONE),
         "decctx_rounding": ((HELD,), STR),

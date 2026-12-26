@@ -8,7 +8,8 @@ from typethon.diagnostics.errors import arguments_in
 
 RUNTIME = Path(__file__).parents[2] / "src" / "typethon" / "runtime"
 WHOLE = re.compile(
-    r"^(?:static |inline |_Noreturn )+[\w ]+?[ *]+(\w+)\(([^;{}]*?)\) \{((?:[^\n]*\}$)|(?:.*?^\}))",
+    r"^(?:static |inline |_Noreturn |__attribute__\(\([^;{}]*?\)\) )+"
+    r"[\w ]+?[ *]+(\w+)\(([^;{}]*?)\) \{((?:[^\n]*\}$)|(?:.*?^\}))",
     re.MULTILINE | re.DOTALL,
 )
 BRACKETS = "([{", ")]}"

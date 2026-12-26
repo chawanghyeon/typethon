@@ -4,7 +4,7 @@ from encodings.aliases import aliases
 from pkgutil import iter_modules
 from string import Template
 
-from typethon.middle.limits import AS_INT, AS_SYSTEM, Param, Result, Waits
+from typethon.middle.limits import AS_INT, AS_SYSTEM, Kept, Param, Result, Waits
 from typethon.middle.natives import Natives, native
 from typethon.middle.types import BOOL, BYTES, FLOAT, INT, NONE, STR, CoroT
 
@@ -13,7 +13,7 @@ SIGNATURES: dict[str, tuple[tuple[Param, ...], Result, str]] = {
     "open_client": ((BOOL, AS_INT, STR), INT, "open_client"),
     "close_client": ((INT,), NONE, "close_client"),
     "closed": ((INT,), BOOL, "closed"),
-    "start": ((INT, STR, STR, STR, STR, BYTES, FLOAT, BOOL, INT), INT, "start"),
+    "start": ((Kept(INT), STR, STR, STR, STR, BYTES, FLOAT, BOOL, INT), INT, "start"),
     "run": ((INT,), Waits(NONE), "run"),
     "wait": ((INT,), CoroT("$future_net", NONE, native="Anet"), "wait"),
     "release": ((INT,), NONE, "release"),

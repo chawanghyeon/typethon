@@ -28,7 +28,7 @@ LISTENERS: Signatures = {
     "server_listen": ((Kept(H), AS_SYSTEM, port_of("bind"), AS_SIGNED, INT), NONE),
     "server_is": ((H, INT), BOOL),
     "server_check": ((H,), NONE),
-    "server_take": ((H, H), BOOL),
+    "server_take": ((Kept(H), H), BOOL),
     "server_close": ((H,), NONE),
     "server_dismiss": ((H,), NONE),
     "server_finish": ((H,), NONE),

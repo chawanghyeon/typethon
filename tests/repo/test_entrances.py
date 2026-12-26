@@ -10,7 +10,8 @@ from typethon.codegen.intrinsics import MAY_WAIT, OPENS_PATH, TEMPLATES
 from typethon.codegen.text_parts import BYTES_LIST_DEFS, FILE_LIST_DEFS
 from typethon.libraries.entries import Entry
 from typethon.libraries.registry import LIBRARIES
-from typethon.middle.types import INT
+from typethon.middle.natives import Native
+from typethon.middle.types import BOOL, INT, NONE
 
 ROOT = Path(__file__).parents[2]
 SOURCE = ROOT / "src" / "typethon"
@@ -36,9 +37,9 @@ FIXED = {
     "tt_web_mime_of",
 }
 NARROW = r"int|unsigned|unsigned int|u?int(?:8|16|32)_t|char|short|pid_t|mode_t|uid_t|gid_t|uInt|socklen_t"
-CUT = re.compile(rf"\((?:{NARROW})\)")
+CUT = re.compile(rf"\((?:{NARROW}|unsigned char|unsigned short)\)")
 NARROWING = re.compile(rf"{CUT.pattern}\{{\d\}}")
-PASSED = re.compile(r"(\w+)\(([^()]*)\)")
+PER_PROGRAM = {"tt_model_matches"}
 WHOLE_NUMBER = rf"\((?:{NARROW}|u?int64_t|time_t|long|suseconds_t|size_t|long long)\)"
 ROUNDED = {
     "tt_cmp_if",
@@ -64,7 +65,11 @@ NARROWED = {
     "tt_bcrypt_salt",
     "tt_bytearray_push",
     "tt_bytearray_store",
+    "tt_blake2_hash",
+    "tt_bn_from_digits",
+    "tt_bn_shl",
     "tt_bytes_has_byte",
+    "tt_encode_char",
     "tt_file_open_encoded",
     "tt_file_open_fd",
     "tt_fmt_units",
@@ -72,6 +77,7 @@ NARROWED = {
     "tt_heard_restore",
     "tt_ldexp",
     "tt_net_span",
+    "tt_proc_open_pipes",
     "tt_percent_int",
     "tt_percent_real",
     "tt_percent_wants",
@@ -83,10 +89,15 @@ NARROWED = {
     "tt_rx_spread",
     "tt_rx_start_at",
     "tt_socket_put",
+    "tt_tm_put",
     "tt_ucd_kind",
     "tt_ucd_name",
     "tt_ucd_number",
     "tt_ucd_numbered_name",
+    "tt_uuid_shape",
+    "tt_ws_close_frame",
+    "tt_ws_send_frame",
+    "tt_zi_after",
 }
 
 
@@ -111,6 +122,12 @@ def test_only_text_written_in_the_source_is_taken_unchecked() -> None:
     assert callers == FIXED, "text that comes from outside goes through runtime/system/outside.h"
 
 
+def test_the_c_of_every_native_is_read_here() -> None:
+    known = everything()
+    unseen = {native.c for overloads in LIBRARIES.natives.values() for native in overloads if native.c not in known}
+    assert unseen == PER_PROGRAM, "tests/support/c_calls.py finds no function of this name in the runtime"
+
+
 def declared() -> Iterator[tuple[str, int, str | None]]:
     for overloads in LIBRARIES.natives.values():
         for native in overloads:
@@ -121,7 +138,7 @@ def declared() -> Iterator[tuple[str, int, str | None]]:
 
 
 def test_an_integer_is_declared_with_the_type_and_range_of_its_c_parameter() -> None:
-    known = runtime_functions()
+    known = everything()
     wrong = [
         f"{c}: parameter {i + 1} is `{known[c].params[i]}` in C and `{limit or 'int64_t'}` in the table"
         for c, i, limit in declared()
@@ -135,8 +152,8 @@ def unlimited(entry: Entry) -> Iterator[str]:
     for text in [entry.c] if isinstance(entry.c, str) else [c for kind, c in entry.c.items() if kind == INT]:
         if NARROWING.search(text):
             yield text
-        for name, given in PASSED.findall(text):
-            for i, part in enumerate(given.split(",")):
+        for name, given in calls(text):
+            for i, part in enumerate(given):
                 spot = re.fullmatch(r"\s*\{(\d+)\}", part)
                 if spot is None or INT not in entry.args[int(spot[1])].kinds:
                     continue
@@ -155,7 +172,7 @@ def test_an_integer_is_cut_only_where_it_is_declared() -> None:
     cut = set()
     for name, f in runtime_functions().items():
         wide = "|".join(given for given, kind in zip(f.names, f.params, strict=True) if kind == "int64_t")
-        if wide and re.search(rf"{CUT.pattern}(?:{wide})\b(?!\()", f.body):
+        if wide and re.search(rf"{CUT.pattern}\(*[^;,()\[]*\b(?:{wide})\b(?!\()", f.body):
             cut.add(name)
     assert cut == NARROWED, "take the parameter as its C type and declare its range in the table of the library"
 
@@ -190,16 +207,20 @@ WAITING = {
     ),
     *("getc", "getc_unlocked", "getchar"),
     *("getaddrinfo", "getline", "gethostbyaddr", "gethostbyname", "system", "waitpid"),
-    *("sqlite3_exec", "sqlite3_open_v2", "sqlite3_step"),
+    *("sqlite3_exec", "sqlite3_open_v2", "sqlite3_prepare_v2", "sqlite3_step"),
+    *("ssl_connect", "ssl_read", "ssl_write", "select", "sleep", "usleep", "flock", "readdir", "tcsetattr"),
+    *("getpwnam", "getpwuid", "getgrgid", "getgrnam", "pread", "pwrite", "wait", "wait4"),
 }
 ON_LOOP = ("aio/", "server/http.h", "server/http_request.h", "server/stream.h", "server/websocket.h")
-MOVING = {"read", "write", "recv", "recvfrom", "send", "sendto"}
+MOVING = {"read", "write", "pread", "pwrite", "recv", "recvfrom", "send", "sendto", "ssl_read", "ssl_write"}
 SAID = {"tt_err_line", "tt_out_failed", "tt_out_write", "tt_panic_exit", "tt_write_error"}
-KEPT = re.compile(r"(?:->|\.)\w+ = \*?(\w+)(?:->obj)?[;,}]")
+KEPT = re.compile(r"(?:(?:->|\.)\w+|\]) = \*?(\w+)(?:->obj)?[;,}]")
+SHARED = re.compile(r"\brefs\+\+")
 
 
 def everything() -> dict[str, Function]:
-    known = dict(runtime_functions()) | c_functions("\n".join([*FILE_LIST_DEFS, *BYTES_LIST_DEFS]))
+    beside = [path.read_text() for path in HOLDERS if path.suffix == ".py"]
+    known = dict(runtime_functions()) | c_functions("\n".join([*FILE_LIST_DEFS, *BYTES_LIST_DEFS, *beside]))
     for _, entry in entry_tables():
         known |= {} if entry.helper is None else c_functions(entry.helper())
     return known
@@ -234,7 +255,7 @@ def test_a_text_reaches_c_only_past_the_check_for_a_nul() -> None:
 def bounded(f: Function, size: str) -> bool:
     if re.fullmatch(r"sizeof .*|\d+|[A-Z_]+|tt_io_most\(.*\)", size):
         return True
-    cast = re.fullmatch(r"\(size_t\)(\w+)", size)
+    cast = re.fullmatch(r"(?:\(size_t\))?(\w+)", size)
     return cast is not None and re.search(rf"\bint {cast[1]}\b", f.text()) is not None
 
 
@@ -275,6 +296,12 @@ def kept_by(f: Function) -> set[int]:
     return {i for i, name in enumerate(f.names) if name in held and "*" in f.params[i]}
 
 
+def keeps_as_declared(f: Function, native: Native) -> bool:
+    stored = kept_by(f)
+    shares = native.result in (NONE, BOOL, INT) and SHARED.search(f.body) is not None
+    return stored <= native.kept and bool(native.kept) == bool(stored or shares)
+
+
 def test_the_calls_of_a_file_are_declared_too() -> None:
     known = everything()
     taken = handed_on(known, TAKERS)
@@ -290,7 +317,7 @@ def test_an_argument_that_the_c_keeps_is_declared() -> None:
         name
         for name, overloads in LIBRARIES.natives.items()
         for native in overloads
-        if native.c in known and kept_by(known[native.c]) != native.kept
+        if native.c in known and not keeps_as_declared(known[native.c], native)
     ]
     wrong += [f"{key}: {name}" for key, _, name, _ in entry_calls() if name in known and kept_by(known[name])]
     assert wrong == [], "write `Kept(...)` for a counted handle the C keeps, and copy anything else that it keeps"

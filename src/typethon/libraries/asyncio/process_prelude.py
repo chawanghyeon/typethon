@@ -5,7 +5,7 @@ from typethon.middle.types import BOOL, FLOAT, INT, NONE, STR
 
 H = SYNC_HANDLE
 LISTENING: Signatures = {
-    "heard_add": ((H,), NONE),
+    "heard_add": ((Kept(H),), NONE),
     "heard_open": ((H,), BOOL),
     "heard_take": ((H,), BOOL),
     "heard_remove": ((INT,), BOOL),
