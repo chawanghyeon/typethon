@@ -321,8 +321,8 @@ def read_following(data: bytes, at: int, shared: inout[dict[str, str]]) -> TarIn
 def read_long(data: bytes, info: TarInfo, shared: inout[dict[str, str]]) -> TarInfo:
     start = info.offset + BLOCKSIZE
     end = start + rounded(info.size)
-    text = field_text(data[start:end])
     found = read_following(data, end, shared)
+    text = field_text(data[start:end])
     found.offset = info.offset
     if info.type == GNUTYPE_LONGNAME:
         found.name = text
