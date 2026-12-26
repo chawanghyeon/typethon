@@ -1,0 +1,26 @@
+
+
+class Kept:
+
+    def __init__(self, path: str) -> None:
+        self.path: str = path
+
+    def write(self, text: str) -> int:
+        with open(self.path, "w") as f:
+            f.write(text)
+        with open(self.path) as f:
+            size = len(f.read())
+        with (
+            open(self.path) as é,
+            open(self.path) as g,
+        ):
+            return size + len(é.read()) + len(g.read())
+
+
+def main() -> None:
+    first, second = Kept("/dev/null"), Kept("/dev/null")
+    print(first.write("a"), second.write("b"))
+
+
+if __name__ == "__main__":
+    main()

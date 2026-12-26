@@ -9,6 +9,11 @@ from typethon.syntax.astutil import placed
 from typethon.syntax.expressions import is_none
 from typethon.syntax.walk import copied, own_nodes
 
+SERVED_ONLY = "the guard of a web program only calls `uvicorn.run(app)`, as nothing else runs when it is served"
+GUARD_ADVICE = help_only(
+    "take the host and port as `--host` and `--port` of the built server or `typethon serve`, do what must happen "
+    "before it answers in the `lifespan` of the app, and give other commands a program of their own"
+)
 ROUTE_HANDLER_FIX = 'write what `get_route_handler` wraps around the handler as `@app.middleware("http")`'
 DOCS_OPTIONS = (
     "swagger_ui_parameters",

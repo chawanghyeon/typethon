@@ -259,8 +259,8 @@ class Diagnostics:
         self.stopped: set[Span] = set()
         self.bodies: set[Span] = set()
         self.keeper: Keeper | None = None
+        self.covered: set[Span] = set()
         self.woven = False
-        self.halted = False
         self.raised = False
         self.shown: dict[str, str] = {}
         self.forms: dict[str, str] = {}
@@ -329,7 +329,9 @@ class Diagnostics:
         self.refused.add(name)
 
     def silenced(self, d: Diagnostic) -> bool:
-        return LOST_TYPE in d.message or (self.keeper is not None and self.keeper.silences(self.outside_library(d)))
+        if LOST_TYPE in d.message or d.span in self.covered:
+            return True
+        return self.keeper is not None and self.keeper.silences(self.outside_library(d))
 
     def drop_failed(self) -> None:
         if not self.raised:

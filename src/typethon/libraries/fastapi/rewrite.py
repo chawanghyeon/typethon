@@ -6,14 +6,15 @@ from typethon.libraries.fastapi.classify import rewrite_signature
 from typethon.libraries.fastapi.docs import DOCS_PARAMS, docs_html
 from typethon.libraries.fastapi.handlers import JsonText
 from typethon.libraries.fastapi.names import CANONICAL, CHANGED, V, intrinsic_call
-from typethon.libraries.fastapi.options import ROUTE_HANDLER_FIX
-from typethon.libraries.fastapi.params import Function, Literals, Unit, keywords, leaf
+from typethon.libraries.fastapi.options import GUARD_ADVICE, ROUTE_HANDLER_FIX, SERVED_ONLY
+from typethon.libraries.fastapi.params import MARKERS, Function, Literals, Unit, keywords, leaf
 from typethon.libraries.fastapi.program import WebProgram
 from typethon.libraries.fastapi.stream import collected, makes_async
 from typethon.libraries.fastapi.tasks import Scheduled
 from typethon.libraries.fastapi.urls import Urls, lower_url_call
-from typethon.libraries.fastapi.web_model import Dependency, ParamKind, RouteParam
+from typethon.libraries.fastapi.web_model import STAND_IN, Dependency, ParamKind, RouteParam
 from typethon.middle.natives import built, made_name
+from typethon.middle.program import UNKNOWN
 from typethon.syntax.arguments import fixed_parameters, given_arguments
 from typethon.syntax.astutil import placed, source_text, write_as
 from typethon.syntax.calls import awaited_call, calls_within, method_call, visit_arguments
@@ -157,8 +158,9 @@ def named_methods(body: list[ast.stmt]) -> set[str]:
 
 
 class Names(Transformer):
-    def __init__(self, unit: Unit, routes: set[str], needs: set[str], own: set[str]) -> None:
+    def __init__(self, unit: Unit, routes: set[str], needs: set[str], own: set[str], errors: Diagnostics) -> None:
         self.unit = unit
+        self.errors = errors
         self.routes = routes
         self.needs = needs
         self.current: str | None = None
@@ -173,6 +175,7 @@ class Names(Transformer):
         self.literals = Literals(unit)
         self.unset: set[int] = set()
         self.responses: set[str] = set()
+        self.refused_start = False
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.stmt:
         return self.within(node)
@@ -224,17 +227,21 @@ class Names(Transformer):
         return self.canonical(node, leaf)
 
     def canonical(self, node: ast.expr, leaf: str) -> ast.expr:
+        if self.literals.apps.keys() == {STAND_IN} and leaf in ("FastAPI", "Depends", "Security", *MARKERS):
+            return loaded(UNKNOWN, node)
         if leaf in REFUSED:
             what, fix = REFUSED[leaf]
             raise error_at(
                 node, Code.UNSUPPORTED_SYNTAX, f"`{source_text(node)}` {what}, which is not supported", help_only(fix)
             )
         if leaf not in CANONICAL:
-            raise error_at(
-                node,
-                Code.UNSUPPORTED_SYNTAX,
-                f"`{source_text(node)}` is not supported here: it marks a route parameter, or is not available yet",
-            )
+            with self.errors.within():
+                raise error_at(
+                    node,
+                    Code.UNSUPPORTED_SYNTAX,
+                    f"`{source_text(node)}` is not supported here: it marks a route parameter, or is not available yet",
+                )
+            return loaded(UNKNOWN, node)
         return placed(ast.Name(CANONICAL[leaf], ast.Load()), node)
 
     def visit_Subscript(self, node: ast.Subscript) -> ast.expr:
@@ -263,6 +270,11 @@ class Names(Transformer):
         assert leaf is not None
         return self.response_call(node, leaf)
 
+    def started_elsewhere(self, node: ast.Call) -> ast.expr:
+        if self.refused_start:
+            return called(UNKNOWN, [], node)
+        raise error_at(node, Code.INVALID_ENTRY_POINT, SERVED_ONLY, GUARD_ADVICE)
+
     def visit_Yield(self, node: ast.Yield) -> ast.expr:
         call = node.value
         if isinstance(call, ast.Call) and self.web_leaf(call.func) == "ServerSentEvent":
@@ -288,6 +300,8 @@ class Names(Transformer):
             return self.task_value(node, leaf)
         if leaf in DOCS_PARAMS:
             return self.docs_response(node, leaf)
+        if self.stack and self.unit.imports.qualified(node.func) == "uvicorn.run":
+            return self.started_elsewhere(node)
         return lower_url_call(node, self.urls, self.visit)
 
     def docs_response(self, node: ast.Call, leaf: str) -> ast.expr:
@@ -543,9 +557,10 @@ def unset_responses(params: list[RouteParam], dependencies: list[Dependency]) ->
 
 
 def rewrite_program(program: WebProgram, errors: Diagnostics) -> None:
-    names = Names(program.unit, program.route_functions, program.needs, named_methods(program.body))
+    names = Names(program.unit, program.route_functions, program.needs, named_methods(program.body), errors)
     names.urls = Urls(program.urls, program.app.variable, names.own, program.needs)
     names.scheduled = program.scheduled
+    names.refused_start = any(d.message == SERVED_ONLY for d in errors.found)
     names.starlette = raises_starlette(program)
     for route in (r for app in program.apps for r in app.routes):
         names.unset |= unset_responses(route.params, route.dependencies)

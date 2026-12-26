@@ -2,7 +2,7 @@ import ast
 from dataclasses import replace
 
 from typethon.diagnostics.codes import Code
-from typethon.diagnostics.errors import Diagnostics, error_at, help_only, restore
+from typethon.diagnostics.errors import CompileError, Diagnostics, error_at, help_only, restore
 from typethon.libraries.fastapi.classify import Classifier, path_names_of, route_dependency
 from typethon.libraries.fastapi.frontend import Frontends
 from typethon.libraries.fastapi.generators import streaming_of
@@ -13,6 +13,8 @@ from typethon.libraries.fastapi.lower import lower_program
 from typethon.libraries.fastapi.names import CANONICAL, SHOWN
 from typethon.libraries.fastapi.options import (
     DOCS_OPTIONS,
+    GUARD_ADVICE,
+    SERVED_ONLY,
     body_limit,
     docs_options,
     file_returns,
@@ -38,6 +40,7 @@ from typethon.libraries.fastapi.params import (
 from typethon.libraries.fastapi.program import WebProgram
 from typethon.libraries.fastapi.rewrite import DEFAULT_STATUS, MEDIA, rewrite_program
 from typethon.libraries.fastapi.routes import (
+    ROUTE_METHODS,
     Declared,
     Pending,
     Responding,
@@ -46,6 +49,7 @@ from typethon.libraries.fastapi.routes import (
     attach,
     check_kinds,
     combine,
+    drop_registrations,
     reject_unknown,
 )
 from typethon.libraries.fastapi.security import declare_security
@@ -54,6 +58,7 @@ from typethon.libraries.fastapi.state import lower_state
 from typethon.libraries.fastapi.tasks import Scheduled
 from typethon.libraries.fastapi.web_model import (
     RUNTIME_KEYS,
+    STAND_IN,
     TEXT_SCHEMA,
     URL_KEYS,
     EnumTag,
@@ -72,12 +77,11 @@ from typethon.syntax.astutil import placed, source_text
 from typethon.syntax.calls import method_call, sole_argument
 from typethon.syntax.expressions import int_literal, is_none, named, owner_read
 from typethon.syntax.new_nodes import loaded, recalled
-from typethon.syntax.statements import assigned_target, called_statement, is_docstring
+from typethon.syntax.statements import assigned_call, assigned_target, called_statement, is_docstring
 from typethon.syntax.walk import walk
 from typethon.validate.annotation_names import validate_annotation_order
 from typethon.validate.entry_guard import is_main_guard
 
-ROUTE_METHODS = ("get", "post", "put", "patch", "delete", "head", "options", "trace")
 SETTINGS = (
     "tags",
     "dependencies",
@@ -159,10 +163,6 @@ TOP_ADVICE = help_only(
     "write `app = FastAPI(...)` and the lines that add its routes at the top level, in place of the function that "
     "makes it"
 )
-GUARD_ADVICE = help_only(
-    "take the host and port as `--host` and `--port` of the built server or `typethon serve`, do what must happen "
-    "before it answers in the `lifespan` of the app, and give other commands a program of their own"
-)
 QUIET_LEVELS = ("critical", "error", "warning")
 RESPONSE_CLASSES = (
     "Response",
@@ -186,6 +186,11 @@ def is_web_import(node: ast.stmt) -> bool:
     return isinstance(node, ast.Import) and any(a.name.split(".")[0] in WEB_MODULES for a in node.names)
 
 
+def makes_web_object(node: ast.stmt, unit: Unit, kinds: tuple[str, ...] = ("FastAPI", "APIRouter")) -> bool:
+    call = assigned_call(node)
+    return call is not None and unit.imports.web_name(call.func) in kinds
+
+
 class Scanner(Frontends):
     def __init__(self, unit: Unit, errors: Diagnostics, renames: dict[str, str]) -> None:
         self.unit = unit
@@ -202,6 +207,7 @@ class Scanner(Frontends):
         self.module_state: list[ast.stmt] = []
         self.mounted: list[ast.stmt] = []
         self.frontends: set[str] = set()
+        self.included: set[str] = set()
         self.needs: set[str] = set()
         self.startup = StartupOptions(unit, self.literals, self.needs)
         self.ping_ms = PING_MS
@@ -209,7 +215,7 @@ class Scanner(Frontends):
     def run(self, tree: ast.Module) -> list[ast.stmt]:
         kept: list[ast.stmt] = []
         for node in tree.body:
-            consumed = False
+            consumed = is_main_guard(node) or makes_web_object(node, self.unit)
             with self.errors.within():
                 consumed = self.statement(node)
             kept += self.startup.taken()
@@ -283,7 +289,7 @@ class Scanner(Frontends):
                 help_only("answer with `HTMLResponse` and an f-string, or with JSON"),
             )
         if kind == "FastAPI":
-            self.declare_app(target.id, value)
+            self.known_app(target.id, value)
         elif kind == "APIRouter":
             self.declare_router(target.id, value)
         return kind in ("FastAPI", "APIRouter")
@@ -329,6 +335,15 @@ class Scanner(Frontends):
         shape = '`responses` maps a status code to a dict, as `{404: {"description": "Missing"}}`'
         found = table_of(e, self.literals, int | str, shape)
         return {k if isinstance(k, int) else str(k): text_keyed(e, v, shape) for k, v in found}
+
+    def known_app(self, name: str, call: ast.Call) -> None:
+        try:
+            self.declare_app(name, call)
+        except CompileError:
+            if name not in self.apps:
+                self.apps[name], self.sites[name] = WebApp(variable=name), call
+                self.routers[name] = Router(app=self.apps[name])
+            raise
 
     def declare_app(self, name: str, call: ast.Call) -> None:
         if name in self.apps:
@@ -470,6 +485,7 @@ class Scanner(Frontends):
         if len(call.args) != 1:
             raise error_at(call, Code.INVALID_ARGUMENTS, "`include_router` takes the router, then options by name")
         source = self.router_of(call.args[0])
+        self.included.add(source_text(call.args[0]))
         options = keywords(call)
         refuse_options(options, "`include_router(...)`")
         reject_unknown(options, INCLUDE_OPTIONS, "`include_router(...)`")
@@ -644,7 +660,7 @@ class Scanner(Frontends):
                 raise error_at(
                     statement,
                     Code.INVALID_ENTRY_POINT,
-                    "the guard of a web program only calls `uvicorn.run(app)`, as nothing else runs when it is served",
+                    SERVED_ONLY,
                     GUARD_ADVICE,
                 )
             self.serve_options(call)
@@ -872,6 +888,14 @@ class Scanner(Frontends):
             return None
         return evaluated_id(self.unit.function(p.settings.unique_id), route)
 
+    def stand_in(self) -> None:
+        app = WebApp(variable=STAND_IN)
+        router = Router(app=app)
+        for name, given in self.routers.items():
+            for p in given.pending if name not in self.included else ():
+                attach(router, p)
+        self.apps[STAND_IN], self.routers[STAND_IN] = app, router
+
     def docstring(self, node: Function) -> str | None:
         text = ast.get_docstring(node)
         return text.split("\f")[0] if text else None
@@ -921,14 +945,22 @@ def made_apps(tree: ast.Module, unit: Unit) -> list[ast.Call]:
     return [n for n in walk(tree) if isinstance(n, ast.Call) and unit.imports.web_name(n.func) == "FastAPI"]
 
 
+def misses_app(errors: Diagnostics) -> bool:
+    return any(d.message == APP_IN_FUNCTION for d in errors.found)
+
+
 def collect_web(
     tree: ast.Module, errors: Diagnostics, libraries: Libraries, renames: dict[str, str] | None = None
 ) -> WebServer | None:
     unit = unit_of(tree)
     unit.libraries = libraries
     made = made_apps(tree, unit)
-    if not made:
+    if not made and not misses_app(errors):
         return None
+    if made and not any(makes_web_object(node, unit, ("FastAPI",)) for node in tree.body):
+        for call in made:
+            errors.record(error_at(call, Code.INVALID_ENTRY_POINT, APP_IN_FUNCTION, TOP_ADVICE))
+        errors.settle(tree)
     errors.woven = True
     declare_security(tree, unit)
     if "annotations" not in unit.imports.names:
@@ -938,8 +970,10 @@ def collect_web(
     kept = scanner.run(tree)
     errors.drop_failed()
     if not scanner.apps:
-        errors.halted = True
-        raise error_at(made[0], Code.INVALID_ENTRY_POINT, APP_IN_FUNCTION, TOP_ADVICE)
+        scanner.stand_in()
+        for function in [n for node in kept for n in walk(node) if isinstance(n, Function)]:
+            drop_registrations(function)
+        errors.woven = any(scanner.routers[name].pending for name in scanner.apps)
     program = scanner.program(kept)
     errors.drop_failed()
     with errors.within():

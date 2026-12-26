@@ -1,0 +1,8 @@
+error[unresolved-import]: typethon has no `threading`: typethon runs one thread, as its borrow checker assumes; use `asyncio.create_task` for work that overlaps
+ --> lock_beside_a_manager.py:1:1
+  |
+1 | import threading
+  | ^^^^^^^^^^^^^^^^
+  = help: leave out the locks: one thread runs the program, so no other one waits for them (unsafe fix)
+
+1 error

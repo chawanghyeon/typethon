@@ -5,11 +5,4 @@ error[unresolved-import]: typethon has no `threading`: typethon runs one thread,
   | ^^^^^^^^^^^^^^^^
   = help: leave out the locks: one thread runs the program, so no other one waits for them (unsafe fix)
 
-error[unsupported-syntax]: a `with` takes a call of a class with `__enter__` and `__exit__`, of a function annotated to return one, of a `@contextmanager` function or of `open`
-  --> needless_locks.py:14:14
-   |
-14 |         with self._lock:
-   |              ^^^^^^^^^^
-   = help: build the manager in the `with`
-
-2 errors
+1 error

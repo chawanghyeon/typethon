@@ -1,0 +1,21 @@
+error[unsupported-syntax]: `telemetry=...` is not supported in `FastAPI(...)`: OpenTelemetry spans and metrics need the `opentelemetry` packages, which typethon does not have
+ --> errors_beside_the_guard.py:4:39
+  |
+4 | app = FastAPI(title="shop", telemetry=True)
+  |                                       ^^^^
+  = help: leave `telemetry=` out
+
+error[unsupported-operator]: unsupported operand types int and str
+ --> errors_beside_the_guard.py:9:18
+  |
+9 |     return {"n": n + "1"}
+  |                  ^^^^^^^
+
+error[invalid-entry-point]: the guard of a web program only calls `uvicorn.run(app)`, as nothing else runs when it is served
+  --> errors_beside_the_guard.py:17:5
+   |
+17 |     print("starting")
+   |     ^^^^^^^^^^^^^^^^^
+   = help: take the host and port as `--host` and `--port` of the built server or `typethon serve`, do what must happen before it answers in the `lifespan` of the app, and give other commands a program of their own
+
+3 errors

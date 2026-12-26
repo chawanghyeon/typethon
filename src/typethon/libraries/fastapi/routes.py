@@ -6,6 +6,10 @@ from typethon.diagnostics.errors import error_at, help_only
 from typethon.libraries.fastapi.params import Function
 from typethon.libraries.fastapi.web_model import ModelFlags, ParamKind, Route, RouteParam, Streaming, WebApp
 from typethon.middle.types import Type
+from typethon.syntax.astutil import placed
+from typethon.syntax.calls import method_call
+from typethon.syntax.names import read_names
+from typethon.syntax.walk import own_nodes
 
 SOCKET_KINDS = (
     ParamKind.PATH,
@@ -16,6 +20,8 @@ SOCKET_KINDS = (
     ParamKind.DEPENDS,
 )
 
+ROUTE_METHODS = ("get", "post", "put", "patch", "delete", "head", "options", "trace")
+REGISTERING = ("api_route", "websocket", "middleware", "exception_handler", "on_event")
 ROUTER_ONLY = ("strict_content_type",)
 
 
@@ -136,3 +142,17 @@ def reject_unknown(options: dict[str, ast.expr], allowed: tuple[str, ...], what:
             )
         if name not in allowed:
             raise error_at(value, Code.UNSUPPORTED_SYNTAX, f"`{name}=...` is not supported in {what} yet")
+
+
+def registers(e: ast.expr) -> bool:
+    call = method_call(e)
+    return call is not None and call[1].attr in (*ROUTE_METHODS, *REGISTERING)
+
+
+def drop_registrations(function: Function) -> None:
+    for node in own_nodes(function):
+        if isinstance(node, Function):
+            node.decorator_list = [d for d in node.decorator_list if not registers(d)]
+    used = {name for s in function.body for name in read_names(s)}
+    left = [s for s in function.body if not (isinstance(s, Function) and s.decorator_list and s.name not in used)]
+    function.body = left or [placed(ast.Pass(), function)]

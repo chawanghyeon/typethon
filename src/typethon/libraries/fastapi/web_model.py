@@ -21,6 +21,7 @@ URL_KEYS = ("openapi_url", "docs_url", "redoc_url")
 RUNTIME_DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
 RAW_MARK = "\x03"
 JSON_MARK = "\x04"
+STAND_IN = "$app"
 
 
 def runtime_marker(slot: int) -> str:

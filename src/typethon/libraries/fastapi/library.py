@@ -6,7 +6,7 @@ from typethon.diagnostics.errors import help_only
 from typethon.libraries.auth.hashing import DIGEST
 from typethon.libraries.fastapi.answers import EMITTERS
 from typethon.libraries.fastapi.calls import check_of, encode
-from typethon.libraries.fastapi.collect import collect_web, made_apps
+from typethon.libraries.fastapi.collect import collect_web, made_apps, misses_app
 from typethon.libraries.fastapi.dataclasses import routed_dataclasses
 from typethon.libraries.fastapi.files import mime_function
 from typethon.libraries.fastapi.handlers import HANDLER
@@ -70,7 +70,7 @@ def is_app(tree: ast.Module) -> bool:
 
 def without_tests(tree: ast.Module, expansion: Expansion) -> None:
     errors = expansion.errors
-    if is_app(tree):
+    if is_app(tree) or misses_app(errors):
         drop_tests(tree)
     elif not errors.found:
         for found in [i for i in imports_in(tree) if i.module == SERVED_BY][:1]:

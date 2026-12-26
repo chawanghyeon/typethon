@@ -1,7 +1,8 @@
 import ast
+from dataclasses import replace
 from difflib import SequenceMatcher
 
-from typethon.diagnostics.errors import Edit, Span, source_lines
+from typethon.diagnostics.errors import Edit, Span, source_lines, span_of
 from typethon.syntax.astutil import source_text
 from typethon.syntax.branches import Branches, joined, last_line
 from typethon.syntax.imports import imported_by, imports_in
@@ -51,15 +52,22 @@ def last_name(e: ast.AST) -> str | None:
 class Locked:
     def __init__(self, tree: ast.Module) -> None:
         self.tree, self.locks = tree, lock_names(tree)
-        self.made = [n for n in walk(tree) if isinstance(n, ast.stmt) and holder(n, self.locks) is not None]
-        self.held = {last_name(target) for n in self.made if (target := holder(n, self.locks)) is not None}
-        self.bodies = [n for n in walk(tree) if isinstance(n, ast.With) and all(map(self.taken, n.items))]
+        statements = [n for n in walk(tree) if isinstance(n, ast.stmt)]
+        made = [n for n in statements if holder(n, self.locks) is not None]
+        self.held = {last_name(target) for n in made if (target := holder(n, self.locks)) is not None}
+        self.made = [n for n in statements if n in made or self.hands_on(n)]
+        self.blocks = [n for n in statements if isinstance(n, ast.With) and any(map(self.taken, n.items))]
+        self.items = [i for w in self.blocks for i in w.items if self.taken(i)]
+
+    def hands_on(self, node: ast.stmt) -> bool:
+        parts = [*node.targets, node.value] if isinstance(node, ast.Assign) else []
+        return len(parts) == 2 and all(isinstance(e, ast.Attribute) and e.attr in self.held for e in parts)
 
     def taken(self, item: ast.withitem) -> bool:
         return item.optional_vars is None and last_name(item.context_expr) in self.held
 
     def only_locks(self) -> bool:
-        gone = {n for s in self.made for n in walk(s)} | {n for w in self.bodies for i in w.items for n in walk(i)}
+        gone = {n for s in self.made for n in walk(s)} | {n for i in self.items for n in walk(i)}
         gone |= {n for s in self.tree.body if imports_threading(s) for n in walk(s)}
         named = {*self.held, *(name.partition(".")[0] for name in self.locks)}
         imports = [s for s in self.tree.body if imports_threading(s)]
@@ -72,11 +80,36 @@ class Locked:
         return any(not shared.isdisjoint(identifiers(text)) for text in texts)
 
 
+def without_item(lines: list[str], block: ast.With, gone: ast.withitem) -> list[str] | None:
+    at = block.items.index(gone)
+    after = [i.context_expr for i in block.items[at + 1 :]]
+    before = block.items[at - 1]
+    first = position(gone.context_expr) if after else position_after(before.optional_vars or before.context_expr)
+    last = position(after[0]) if after else position_after(gone.context_expr)
+    line = lines[first[0] - 1].encode()[: first[1]] + lines[last[0] - 1].encode()[last[1] :]
+    left = [*lines[: first[0] - 1], line.decode(), *lines[last[0] :]]
+    try:
+        ast.parse(joined(left))
+    except SyntaxError:
+        return None
+    return left
+
+
+def position(e: ast.expr) -> tuple[int, int]:
+    return e.lineno, e.col_offset
+
+
+def position_after(e: ast.expr) -> tuple[int, int]:
+    return e.end_lineno or e.lineno, e.end_col_offset or e.col_offset
+
+
 def without_first(lines: list[str]) -> list[str] | None:
     tree = ast.parse(joined(lines))
     locked = Locked(tree)
-    if locked.bodies:
-        block = locked.bodies[0]
+    if locked.blocks:
+        block = locked.blocks[0]
+        if not all(map(locked.taken, block.items)):
+            return without_item(lines, block, locked.items[0])
         text = Branches(lines, block, False).moved_out(block.body)
         return (
             None if text is None else [*lines[: block.lineno - 1], *text.split("\n")[:-1], *lines[last_line(block) :]]
@@ -99,6 +132,10 @@ def changed_lines(old: list[str], new: list[str], file: int | None) -> tuple[Edi
         for step, i, last, k, end in steps
         if step != "equal"
     )
+
+
+def locks_taken(source: str, file: int | None) -> set[Span]:
+    return {replace(span_of(i.context_expr), file=file) for i in Locked(ast.parse(source)).items}
 
 
 def without_locks(source: str, others: list[str], file: int | None) -> tuple[Edit, ...]:

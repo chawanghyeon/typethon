@@ -2,8 +2,8 @@ import ast
 
 from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Diagnostics, error_at, help_only
-from typethon.libraries.fastapi.collect import ROUTE_METHODS
 from typethon.libraries.fastapi.params import DEPENDS, Function, Unit, unit_of
+from typethon.libraries.fastapi.routes import ROUTE_METHODS
 from typethon.libraries.pydantic.imports import MODEL_IMPORT, as_model, is_maker
 from typethon.syntax.astutil import placed
 from typethon.syntax.calls import method_call

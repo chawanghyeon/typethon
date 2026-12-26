@@ -26,7 +26,7 @@ from typethon.middle.types import KEY_KINDS
 from typethon.syntax.astutil import tree_text
 from typethon.syntax.import_forms import defined_names
 from typethon.syntax.imports import GUARD, Imported, imported_by, imports_in
-from typethon.syntax.needless_locks import THREADING, without_locks
+from typethon.syntax.needless_locks import THREADING, locks_taken, without_locks
 from typethon.syntax.scopes import names_inside
 from typethon.syntax.walk import walk
 
@@ -278,7 +278,9 @@ def unknown_member(path: str, libraries: Libraries) -> str:
 def lock_free(node: ast.stmt, errors: Diagnostics) -> Fix | None:
     text = errors.text_at(node)
     others = [top.text for top in errors.tops.values() if top.text != text]
-    edits = without_locks(text, others, getattr(node, "file", None))
+    file = getattr(node, "file", None)
+    edits = without_locks(text, others, file)
+    errors.covered |= locks_taken(text, file) if edits else set()
     message = "leave out the locks: one thread runs the program, so no other one waits for them"
     return Fix(message, Applicability.UNSAFE, edits) if edits else None
 
