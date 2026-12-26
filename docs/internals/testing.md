@@ -108,6 +108,8 @@ The program tests build with AddressSanitizer, UBSan and an allocation counter t
 still allocated at exit. `tests/fuzz/parsers.py` gives damaged texts, archives and encoded bytes, which
 `tests/fuzz/inputs.py` makes from good samples, to the programs of `tests/fuzz/readers`, which read each with a parser of a
 library, and compares every value and every error with CPython's; it lists each difference that is allowed.
+`tests/server/test_failures.py` makes one call of the system after another fail, `malloc` among them, and the program must end with
+an exception or a panic. `tests/server/test_line_breaks.py` puts a line break into every text that an HTTP client takes.
 `tests/server/test_damaged.py` sends damaged requests to a server and damaged answers to the HTTP clients, which must end without
 a report of the sanitizers. `tests/fuzz` also generates random programs over ints, strings, lists, dicts, a class and a class with a subclass,
  generic functions and a generic class with a generic subclass, optionals, a generator, lambdas and `try`

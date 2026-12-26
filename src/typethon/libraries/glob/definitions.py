@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typethon import inout
+from typethon.libraries.pathlib.folders.definitions import entries_of
 
 
 class Options:
@@ -58,15 +59,10 @@ def isdir(path: str) -> bool:
 
 
 def scanned(directory: str) -> list[str]:
-    out: list[str] = []
     try:
-        count = ttw__native_fs_scan(directory if directory != "" else ".")
+        return entries_of(directory if directory != "" else ".")
     except OSError:
-        return out
-    for i in range(count):
-        out.append(ttw__native_fs_scan_name(i))
-    ttw__native_fs_scan_free()
-    return out
+        return []
 
 
 def listing(directory: str, dironly: bool) -> list[str]:

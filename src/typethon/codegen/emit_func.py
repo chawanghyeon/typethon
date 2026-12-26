@@ -476,7 +476,9 @@ class FuncEmitter:
         else:
             items, item = self.item_array("tt_items", t.elem, operands)
             put = f"tt_add_{m}(&tt_v, {item});"
-        if isinstance(t, ListT):
+        if not isinstance(t, ListT):
+            after = " if (tt_unwinding) tt_out_of_memory();"
+        else:
             start, put, after = f"tt_new_{m}({n})", f"tt_v.data[i] = {item};", f" tt_v.len = {n};"
         fill = f"{items} for (int64_t i = 0; i < {n}; i++) {put}{after}" if n else ""
         self.emit(f"{{ {ctype(t)} tt_v = {start}; {fill} {dest} = tt_v; }}")

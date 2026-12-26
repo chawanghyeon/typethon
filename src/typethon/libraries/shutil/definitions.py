@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import Final, NamedTuple
 
 from typethon import inout
+from typethon.libraries.pathlib.folders.definitions import entries_of
 from typethon.libraries.pathlib.patterns.definitions import wild
 from typethon.libraries.zipfile.definitions import ZIP_DEFLATED, ZipFile, is_zipfile, normal
 
@@ -116,17 +117,9 @@ def copy2(src: str, dst: str, *, follow_symlinks: bool = True) -> str:
     return target
 
 
-def names_in(folder: str) -> list[str]:
-    out: list[str] = []
-    for i in range(ttw__native_fs_scan(folder)):
-        out.append(ttw__native_fs_scan_name(i))
-    ttw__native_fs_scan_free()
-    return out
-
-
 def names_below(folder: str) -> list[str]:
     try:
-        return names_in(folder)
+        return entries_of(folder)
     except OSError:
         return []
 
@@ -192,7 +185,7 @@ def copied_tree(
     copy_function: Callable[[str, str], str] | None,
     job: inout[TreeCopy],
 ) -> None:
-    names = names_in(src)
+    names = entries_of(src)
     skipped: set[str] = set()
     if ignore is not None:
         skipped = ignore(src, names)
@@ -366,7 +359,7 @@ def make_archive(base_name: str, format: str, root_dir: str | None = None, base_
     if format != "zip":
         raise ValueError(f"unknown archive format '{format}'")
     if root_dir is not None:
-        names_in(root_dir)
+        entries_of(root_dir)
     inner = normal(base_dir if base_dir is not None else ".")
     folder = normal(inner if root_dir is None else joined(root_dir, inner))
     above = base_name.rpartition("/")[0]

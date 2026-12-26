@@ -544,6 +544,7 @@ layers = [
     "library",
     "forms",
     "definitions",
+    "folders",
     "texts",
     "patterns",
 ]

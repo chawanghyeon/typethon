@@ -590,6 +590,7 @@ Pydantic models rewritten as classes (pydantic).
 | `libraries/pathlib/library.py` | `Path` and `PurePath` as distinct types over `str`: their properties, their `/`, what they refuse and why, and the calls that make one of a text already normal | CPython `Lib/pathlib.py` |
 | `libraries/pathlib/forms.py` | before everything else: `p.open(...)` into `open(p, ...)`, a loop over `p.walk()` into one over `os.walk` whose folders are paths, and `PosixPath` and `PurePosixPath` read as `Path` and `PurePath` | `rustc_ast_lowering` |
 | `libraries/pathlib/texts/definitions.py` | the text of a path taken apart, joined, compared with a base and matched, with the messages of the running CPython | CPython `Lib/pathlib.py`, `Lib/posixpath.py` |
+| `libraries/pathlib/folders/definitions.py` | the names in a folder, which `glob` and `shutil` also read | CPython `Modules/posixmodule.c` `os.listdir` |
 | `libraries/pathlib/patterns/definitions.py` | one name matched with a pattern of `*`, `?` and `[...]`, which `ignore_patterns` of `shutil` also reads | CPython `Lib/fnmatch.py` |
 
 ### `libraries/random/`

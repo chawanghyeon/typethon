@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import NewType
 
 from typethon import inout
+from typethon.libraries.pathlib.folders.definitions import entries_of
 from typethon.libraries.pathlib.patterns.definitions import has_wild, wild
 from typethon.libraries.pathlib.texts.definitions import (
     PYTHON,
@@ -326,18 +327,9 @@ def Path__replace(p: Path, target: str) -> Path:
     return Path__rename(p, target)
 
 
-def listing(base: str) -> list[str]:
-    out: list[str] = []
-    count = ttw__native_fs_scan(base)
-    for i in range(count):
-        out.append(ttw__native_fs_scan_name(i))
-    ttw__native_fs_scan_free()
-    return out
-
-
 def quiet_listing(base: str) -> list[str]:
     try:
-        return listing(base)
+        return entries_of(base)
     except PermissionError:
         return []
 
@@ -345,7 +337,7 @@ def quiet_listing(base: str) -> list[str]:
 def Path__iterdir(p: Path) -> list[Path]:
     text = str(p)
     out: list[Path] = []
-    for name in listing(text):
+    for name in entries_of(text):
         out.append(ttw__native_fs_raw(normal(join_text(text, name))))
     return out
 
