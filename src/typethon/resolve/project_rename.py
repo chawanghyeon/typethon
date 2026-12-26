@@ -9,6 +9,7 @@ from typethon.diagnostics.codes import Code
 from typethon.diagnostics.errors import Applicability, Fix, error_at, help_only, import_fix
 from typethon.syntax.annotation_parts import last_name
 from typethon.syntax.astutil import placed
+from typethon.syntax.calls import called_name
 from typethon.syntax.expressions import string_literal
 from typethon.syntax.imports import imported_by
 from typethon.syntax.scopes import (
@@ -332,8 +333,8 @@ class Renamer(ComprehensionScopes):
             return node
         target = assigned_target(node)
         call = node.value
-        if isinstance(call, ast.Call) and calls_type_var(call) and isinstance(target, ast.Name) and call.args:
-            if string_literal(call.args[0]) is not None:
+        if isinstance(call, ast.Call) and isinstance(target, ast.Name) and called_name(call) in ("TypeVar", "NewType"):
+            if call.args and string_literal(call.args[0]) is not None:
                 call.args[0] = placed(ast.Constant(target.id), call.args[0])
         if declares_exports(node):
             self.exported(node)

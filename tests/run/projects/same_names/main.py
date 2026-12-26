@@ -12,7 +12,7 @@ def main() -> None:
     print(a, b)
     print(type(a).__name__, "and", type(b).__name__, "end")
     print(geometry.area(a), shapes.area(b), area())
-    print(geometry.LIMIT, shapes.LIMIT)
+    print(geometry.LIMIT, shapes.LIMIT, geometry.Key(1), shapes.Key("k"))
 
 
 if __name__ == "__main__":

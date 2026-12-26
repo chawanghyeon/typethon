@@ -39,7 +39,7 @@ from typethon.syntax.astutil import keep_written, placed
 from typethon.syntax.declarations import definition_names, functions_by_name
 from typethon.syntax.import_forms import module_reads
 from typethon.syntax.imports import Imported, imported_by, imports_in
-from typethon.syntax.scopes import bound_in, names_inside
+from typethon.syntax.scopes import bound_in, bound_names, names_inside
 from typethon.syntax.statements import assigned_name, assigned_names
 from typethon.syntax.walk import walk
 from typethon.validate.annotation_names import (
@@ -57,7 +57,7 @@ from typethon.validate.syntax import import_line
 
 WORDS = re.compile(r"\w+")
 C_LITERAL = re.compile(r"'(?:\\.|[^'\\])'|\"(?:\\.|[^\"\\])*\"")
-ESCAPED_WORD = re.compile(r"\\.|\w+")
+ESCAPED_WORD = re.compile(r"\\(?:[0-7]{3}|.)|\w+")
 KNOWN = sys.stdlib_module_names | {"typethon"}
 BUILTINS = set(dir(builtins))
 ENTRY = "the entry file"
@@ -752,7 +752,8 @@ def by_itself(tree: ast.Module, source: str, reading: Reading, moved: dict[str, 
     enters = reading.executable and not reading.is_app(tree) and runs_more(tree, reading.libraries.runner)
     defined = definition_names(tree.body)
     written = set(filter(reading.libraries.writes, taken)) - {i.local for i in imports_in(tree)}
-    replaced = [*replaced_builtins(tree), *([MAIN] if enters and MAIN in defined else []), *sorted(written & defined)]
+    held = written & (defined | bound_names(tree))
+    replaced = [*replaced_builtins(tree), *([MAIN] if enters and MAIN in defined else []), *sorted(held)]
     internal = {(SCRIPT, name): own_name(name, taken) for name in replaced}
     unlisted = undefined_exports(tree)
     if not (internal or written or enters):
@@ -760,7 +761,7 @@ def by_itself(tree: ast.Module, source: str, reading: Reading, moved: dict[str, 
         return Joined(tree, errors.renames, unlisted)
     unit = Unit(SCRIPT, "", source, "", -1, root=True, tree=tree)
     unit.namespace = {name: Binding(SCRIPT, name) for _, name in internal}
-    unit.renamed_imports = {name: own_name(name, taken) for name in sorted(written - defined)}
+    unit.renamed_imports = {name: own_name(name, taken) for name in sorted(written - held)}
     named = {name: made for (_, name), made in internal.items()} | unit.renamed_imports
     errors.renames = {**moved, **{made: name for name, made in named.items()}}
     made = Renamer(unit, Names({SCRIPT: unit}, internal, set(), set())).visit(tree)

@@ -77,6 +77,33 @@ def test_a_module_exports_only_what_its_source_defines(module: str, calls: str, 
     assert got == want
 
 
+NAMED = """from typing import NewType
+
+WEB_PORT = 8000
+WEB_ROOT = "/api"
+WEB_SEEN: list[int] = []
+WebhookId = NewType("WebhookId", int)
+
+__all__ = ["WEB_PORT", "WEB_ROOT", "address", "seen"]
+
+
+def address(host: str) -> str:
+    return f"{host}:{WEB_PORT}{WEB_ROOT}"
+
+
+def seen(number: WebhookId) -> int:
+    global WEB_SEEN
+    WEB_SEEN.append(number)
+    return len(WEB_SEEN)
+"""
+NAMED_CALLS = "import mod\nprint(mod.WEB_PORT, mod.WEB_ROOT, mod.address('a'), mod.seen(1), mod.seen(2))\n"
+
+
+def test_a_module_exports_values_named_like_those_of_a_library(tmp_path: Path) -> None:
+    got, want = both(tmp_path, NAMED, NAMED_CALLS)
+    assert got == want
+
+
 HIDDEN = """import io
 from dataclasses import dataclass
 

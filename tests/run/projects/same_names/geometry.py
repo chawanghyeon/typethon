@@ -1,6 +1,8 @@
 from dataclasses import dataclass
+from typing import NewType
 
 LIMIT = 10
+Key = NewType("Key", int)
 
 
 @dataclass
