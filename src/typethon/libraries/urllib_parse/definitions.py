@@ -3,11 +3,14 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Sequence
 from typing import Final, TypeVar
 
+from typethon.libraries.ipaddress.words.definitions import HEX_LETTERS, AddressValueError, address_parts
+
 T = TypeVar("T")
 
 SCHEME_CHARS: Final = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-."
 UNRESERVED: Final = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-~"
 HEX_DIGITS: Final = "0123456789ABCDEF"
+PYTHON: Final = 311
 USES_RELATIVE: Final = (
     "",
     "ftp",
@@ -289,15 +292,40 @@ def splitparams(url: str) -> tuple[str, str]:
     return url[:i], url[i + 1 :]
 
 
+def is_future_address(hostname: str) -> bool:
+    version, dot, rest = hostname[1:].partition(".")
+    return version != "" and version.strip(HEX_LETTERS) == "" and dot != "" and rest != "" and "\n" not in rest
+
+
+def check_bracketed_host(hostname: str) -> None:
+    if hostname.startswith("v") or (PYTHON >= 313 and hostname.startswith("V")):
+        if not is_future_address(hostname):
+            raise ValueError("IPvFuture address is invalid")
+        return
+    try:
+        address_parts(hostname, 32)
+    except AddressValueError:
+        pass
+    else:
+        raise ValueError("An IPv4 address cannot be in brackets")
+    try:
+        address_parts(hostname, 128)
+    except AddressValueError:
+        raise ValueError(f"{hostname!r} does not appear to be an IPv4 or IPv6 address") from None
+
+
 def check_bracketed(netloc: str) -> None:
     hostinfo = netloc.rpartition("@")[2]
     before, opening, bracketed = hostinfo.partition("[")
     if opening != "":
         if before != "":
             raise ValueError("Invalid IPv6 URL")
-        port = bracketed.partition("]")[2]
+        hostname, _, port = bracketed.partition("]")
         if port != "" and not port.startswith(":"):
             raise ValueError("Invalid IPv6 URL")
+        check_bracketed_host(hostname)
+    else:
+        check_bracketed_host(hostinfo.partition(":")[0])
 
 
 def unsplit(scheme: str, netloc: str, url: str, query: str, fragment: str) -> str:
