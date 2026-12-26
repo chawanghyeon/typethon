@@ -10,6 +10,11 @@ async def double(n: int) -> int:
     return n * 2
 
 
+async def double_after(gate: asyncio.Event, n: int) -> int:
+    await gate.wait()
+    return await double(n)
+
+
 async def leaf(n: int) -> None:
     await asyncio.sleep(0)
     print("leaf", n)
@@ -33,11 +38,13 @@ async def from_import() -> int:
 
 
 async def nested() -> None:
+    gate = asyncio.Event()
     async with asyncio.TaskGroup() as outer:
-        outer.create_task(double(3))
+        outer.create_task(double_after(gate, 3))
         async with asyncio.TaskGroup() as inner:
             inner.create_task(double(1))
         print("inner done")
+        gate.set()
     print("outer done")
 
 
@@ -52,9 +59,12 @@ async def main() -> None:
     print("empty")
     runs: list[asyncio.Task[int]] = []
     async with asyncio.TaskGroup() as many:
-        for n in range(3):
+        gate = asyncio.Event()
+        for n in range(2):
             runs.append(many.create_task(double(n)))
+        runs.append(many.create_task(double_after(gate, 2)))
         print("inside", await runs[1])
+        gate.set()
     total = 0
     for run in runs:
         total += await run
