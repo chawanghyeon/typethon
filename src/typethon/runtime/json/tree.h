@@ -405,10 +405,13 @@ static void tt_jv_dump_one(tt_text *o, const tt_json *n, bool ascii, int line) {
 }
 
 static void tt_jv_dump_name(tt_text *o, const tt_json *name, bool ascii, int line) {
-    bool text = name->kind == TT_JSON_STR;
-    if (!text) tt_text_byte(o, '"');
+    if (name->kind == TT_JSON_STR) {
+        tt_jv_dump_one(o, name, ascii, line);
+        return;
+    }
+    tt_text_byte(o, '"');
     tt_jv_dump_one(o, name, ascii, line);
-    if (!text) tt_text_byte(o, '"');
+    tt_text_byte(o, '"');
 }
 
 typedef struct {
@@ -418,7 +421,12 @@ typedef struct {
 } tt_jv_style;
 
 static void tt_jv_dump(tt_text *o, const tt_json *given, int64_t depth, const tt_jv_style *how) {
-    tt_json open = tt_jv_opened(given), *n = &open;
+    tt_json open;
+    const tt_json *n = given;
+    if (given->kind == TT_JSON_KEPT) {
+        open = tt_jv_opened(given);
+        n = &open;
+    }
     int64_t indent = how->indent;
     if (n->kind != TT_JSON_LIST && n->kind != TT_JSON_OBJECT) {
         tt_jv_dump_one(o, n, how->ascii, how->line);
