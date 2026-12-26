@@ -153,7 +153,7 @@ static int64_t tt_rng_randrange(int64_t *st, int64_t start, int64_t stop, int64_
         tt_raise(TT_VALUE_ERROR, "zero step for randrange()", line);
         return 0;
     }
-    if (__builtin_add_overflow(width, step > 0 ? step - 1 : step + 1, &t)) {
+    if (__builtin_add_overflow(width, step > 0 ? step - 1 : step + 1, &t) || (t == INT64_MIN && step == -1)) {
         tt_too_big(line);
         return 0;
     }
