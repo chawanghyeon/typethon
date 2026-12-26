@@ -163,7 +163,7 @@ def test_an_integer_is_cut_only_where_it_is_declared() -> None:
 def test_a_float_becomes_an_integer_only_where_its_range_is_known() -> None:
     cut = set()
     for name, f in runtime_functions().items():
-        text = ", ".join(map(" ".join, zip(f.params, f.names, strict=True))) + f.body
+        text = f.text()
         floats = "|".join({"floor", "ceil", "rint", "trunc", "ldexp", *re.findall(r"\bdouble (\w+)", text)})
         if re.search(rf"{WHOLE_NUMBER}\(*(?:{floats})\b", text):
             cut.add(name)
@@ -193,6 +193,7 @@ WAITING = {
     *("sqlite3_exec", "sqlite3_open_v2", "sqlite3_step"),
 }
 ON_LOOP = ("aio/", "server/http.h", "server/http_request.h", "server/stream.h", "server/websocket.h")
+MOVING = {"read", "write", "recv", "recvfrom", "send", "sendto"}
 SAID = {"tt_err_line", "tt_out_failed", "tt_out_write", "tt_panic_exit", "tt_write_error"}
 KEPT = re.compile(r"(?:->|\.)\w+ = \*?(\w+)(?:->obj)?[;,}]")
 
@@ -223,6 +224,28 @@ def test_a_text_that_goes_to_the_system_is_declared() -> None:
     }
     wrong += [f"{key}: argument {i + 1}" for key, i in sorted(declared ^ found)]
     assert wrong == [], "write `AS_SYSTEM` or `passed(...)` for a text the C hands on to the system, and only there"
+
+
+def test_a_text_reaches_c_only_past_the_check_for_a_nul() -> None:
+    copied = {name for name, f in runtime_functions().items() for called, _ in calls(f.body) if called == "tt_cstr"}
+    assert copied == {"tt_known_cstr", "tt_time_format"}, "use `tt_text_cstr`, `tt_path_cstr` or `tt_host_cstr`"
+
+
+def bounded(f: Function, size: str) -> bool:
+    if re.fullmatch(r"sizeof .*|\d+|[A-Z_]+|tt_io_most\(.*\)", size):
+        return True
+    cast = re.fullmatch(r"\(size_t\)(\w+)", size)
+    return cast is not None and re.search(rf"\bint {cast[1]}\b", f.text()) is not None
+
+
+def test_the_system_is_given_no_size_past_what_it_takes() -> None:
+    wrong = [
+        f"{name}: {called}({', '.join(given)})"
+        for name, f in runtime_functions().items()
+        for called, given in calls(f.body)
+        if called in MOVING and len(given) > 2 and not bounded(f, given[2])
+    ]
+    assert wrong == [], "macOS refuses a read or write past INT_MAX: give the size through `tt_io_most`"
 
 
 def waiting_first(known: Mapping[str, Function]) -> set[str]:

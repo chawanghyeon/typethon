@@ -11,7 +11,7 @@ static int64_t tt_http_fill(tt_hconn *c) {
         c->in = tt_realloc(c->in, (size_t)c->in_cap);
     }
     for (;;) {
-        ssize_t n = read(c->fd, c->in + c->in_len, (size_t)(c->in_cap - c->in_len));
+        ssize_t n = read(c->fd, c->in + c->in_len, tt_io_most(c->in_cap - c->in_len));
         if (n > 0) {
             c->in_len += n;
             c->spent += n;

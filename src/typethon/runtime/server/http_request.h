@@ -178,7 +178,7 @@ static size_t tt_http_push_log(int fd, const char *p, size_t n) {
         if (found < 0 && errno == EINTR) continue;
         if (found <= 0) break;
         if (sink.revents & (POLLERR | POLLHUP)) return n;
-        ssize_t written = write(fd, p + done, piece);
+        ssize_t written = write(fd, p + done, tt_io_most(piece));
         if (written > 0) done += (size_t)written;
         else if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
         else if (written == 0 || errno != EINTR) return n;

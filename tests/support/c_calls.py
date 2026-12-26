@@ -22,6 +22,9 @@ class Function:
     names: tuple[str, ...]
     body: str
 
+    def text(self) -> str:
+        return ", ".join(map(" ".join, zip(self.params, self.names, strict=True))) + self.body
+
 
 def calls(text: str) -> Iterator[tuple[str, list[str]]]:
     for call in CALL.finditer(text):
