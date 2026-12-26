@@ -94,6 +94,7 @@ from typethon.typeck.open_types import asked_early, fill_expected, needs_optiona
 from typethon.typeck.operators import infer_BinOp, infer_Compare, infer_UnaryOp
 from typethon.typeck.places import (
     gives_place,
+    held_read,
     holds_none,
     is_variable_place,
     kept_by_owner,
@@ -181,7 +182,7 @@ def optional_truth(cx: FnCtxt, test: ast.expr, t: Type) -> bool:
     if isinstance(test, ast.NamedExpr):
         first, again = read_again(cx, test), read_again(cx, test.target)
     else:
-        first, again = reads_of(cx, test, 2)
+        first, again = reads_of(cx, test, 2) if path_key(cx, test) is not None else held_read(cx, test, 2)
     present = is_present(first, test)
     both = conjunction([present, again], test)
     condition(cx, both)

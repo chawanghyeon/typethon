@@ -126,6 +126,10 @@ def settled(cx: FnCtxt, e: ast.expr) -> bool:
 def reads_of(cx: FnCtxt, e: ast.expr, times: int) -> list[ast.expr]:
     if settled(cx, e):
         return [read_again(cx, e) for _ in range(times)]
+    return held_read(cx, e, times)
+
+
+def held_read(cx: FnCtxt, e: ast.expr, times: int) -> list[ast.expr]:
     local = f"$t{cx.fresh()}"
     first = placed(ast.NamedExpr(store_name(local, e), e), e)
     return [first, *(loaded(local, e) for _ in range(times - 1))]
