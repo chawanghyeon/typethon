@@ -1,0 +1,8 @@
+error[unsupported-operator]: `ref` is Any, which cannot be ordered before it has a type
+ --> any_tested_for_none.py:8:28
+  |
+8 |     if ref is not None and ref >= 23.0:
+  |                            ^^^^^^^^^^^
+  = help: read it as a typed variable, `ref: float | None`, which checks the value (unsafe fix)
+
+1 error

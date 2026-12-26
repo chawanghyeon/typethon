@@ -119,7 +119,8 @@ def typed_first(cx: FnCtxt, e: ast.expr, wanted: Type | None = None) -> Fix:
         reads = same_reads(source, e) if wanted == STR else [e]
         back = kept_back(source, e, name, file)
         edits += [Edit(replace(bare(source, n), file=file), name) for n in reads] if back is None else [back]
-    message = f"read it as a typed variable, `{name}: {show(wanted)}`, which checks the value"
+    maybe = " | None" if edits and edits[0].content == f": {show(wanted)} | None" else ""
+    message = f"read it as a typed variable, `{name}: {show(wanted)}{maybe}`, which checks the value"
     return Fix(message, Applicability.UNSAFE, tuple(edits))
 
 

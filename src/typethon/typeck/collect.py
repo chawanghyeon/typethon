@@ -66,7 +66,7 @@ from typethon.syntax.loose_types import loose_annotation
 from typethon.syntax.new_nodes import loaded, tuple_of
 from typethon.syntax.scopes import own_parameters
 from typethon.syntax.walk import walk
-from typethon.typeck.annotations import abstract_type, callable_type, constant_value, resolve, result_type
+from typethon.typeck.annotations import abstract_type, callable_type, concrete_fix, constant_value, resolve, result_type
 from typethon.typeck.lineage import PENDING, can_lend, lineage, unresolved
 from typethon.typeck.open_types import needs_optional
 from typethon.typeck.renames import free_of_definition
@@ -327,13 +327,22 @@ def written_borrow(cx: FnCtxt, func: Func, node: ast.FunctionDef) -> bool:
     return True
 
 
+def concrete_parameters(cx: FnCtxt, node: ast.FunctionDef) -> Fix:
+    written = [arg.annotation for arg in own_parameters(node.args)]
+    fixes = [concrete_fix(cx, ann) for ann in written if isinstance(ann, ast.Subscript) and abstract_name(ann)]
+    if not fixes or not all(fix.edits for fix in fixes):
+        return help_only("list the type variable in `Generic[...]` of the class, or take a `list`")
+    said = " and ".join(dict.fromkeys(fix.message.removeprefix("write ") for fix in fixes))
+    return Fix(f"take {said}", Applicability.UNSAFE, tuple(e for fix in fixes for e in fix.edits))
+
+
 def type_parameters(cx: FnCtxt, node: ast.FunctionDef, free: set[str]) -> dict[str, Type]:
     if node.name == "__init__":
         raise error_at(
             node,
             Code.INVALID_GENERIC,
             "`__init__` cannot take a type variable or an abstract collection, as each field has one type",
-            help_only("list the type variable in `Generic[...]` of the class, or take a `list`"),
+            concrete_parameters(cx, node),
         )
     used = set().union(*(type_names(arg.annotation) for arg in own_parameters(node.args)))
     missing = sorted(type_names(node.returns) & free - used)

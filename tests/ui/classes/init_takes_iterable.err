@@ -1,0 +1,8 @@
+error[invalid-generic]: `__init__` cannot take a type variable or an abstract collection, as each field has one type
+ --> init_takes_iterable.py:5:5
+  |
+5 |     def __init__(self, names: Iterable[str], sizes: Mapping[str, int]) -> None:
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: take `list[str]` and `dict[str, int]` (unsafe fix)
+
+1 error

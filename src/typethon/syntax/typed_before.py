@@ -4,7 +4,7 @@ import re
 
 from typethon.syntax.astutil import source_text, tree_text
 from typethon.syntax.calls import empty_table, method_call
-from typethon.syntax.expressions import same_expression
+from typethon.syntax.expressions import is_none, same_expression
 from typethon.syntax.names import untaken
 from typethon.syntax.rebinding import (
     Step,
@@ -97,6 +97,11 @@ def typed_already(path: list[Step], written: str, e: ast.expr) -> str | None:
     return None
 
 
+def tested_for_none(function: ast.AST, name: str) -> bool:
+    tests = [n for n in walk(function) if isinstance(n, ast.Compare) and is_none(n.comparators[0])]
+    return any(isinstance(n.left, ast.Name) and n.left.id == name for n in tests)
+
+
 def as_written(tree: ast.Module, e: ast.expr) -> ast.expr:
     found = (n for n in outside_texts(tree) if type(n) is type(e) and isinstance(n, ast.expr) and start(n) == start(e))
     return next((n for n in found if end(n) == end(e) and tree_text(n) == source_text(e)), e)
@@ -111,7 +116,8 @@ def typed_before(source: str, e: ast.expr, written: str, word: str) -> tuple[str
     function = path[0].parent
     target = assigned_once(function, e.id) if isinstance(e, ast.Name) else None
     if target is not None:
-        return target.id, [(*end(target), f": {written}")]
+        maybe = " | None" if tested_for_none(function, target.id) and "None" not in written else ""
+        return target.id, [(*end(target), f": {written}{maybe}")]
     known = typed_already(path, written, e)
     found = held_before(source, e)
     if known is not None or found is None:
