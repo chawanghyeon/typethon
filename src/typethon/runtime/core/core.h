@@ -65,6 +65,8 @@ static int64_t tt_count_chars(const char *p, int64_t n) {
 
 #define TT_MOST_ITEMS ((int64_t)1 << 47)
 
+static size_t tt_io_most(size_t n) { return n < INT32_MAX ? n : INT32_MAX; }
+
 #define TT_KNOWN(fact) \
     do { \
         if (!(fact)) __builtin_unreachable(); \
@@ -153,7 +155,7 @@ static _Noreturn void tt_out_failed(int error) {
 
 static void tt_out_write(int fd) {
     while (tt_out_start < tt_out_len) {
-        ssize_t n = write(fd, tt_out_buf + tt_out_start, tt_out_len - tt_out_start);
+        ssize_t n = write(fd, tt_out_buf + tt_out_start, tt_io_most(tt_out_len - tt_out_start));
         if (n > 0) {
             tt_out_start += (size_t)n;
         } else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {

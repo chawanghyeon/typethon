@@ -825,6 +825,7 @@ if __name__ == "__main__":
 | a lone surrogate in a `str` | allowed | refused in a literal, and `chr(0xD800)` raises `ValueError` |
 | text of the system that is not UTF-8, as an argument, an environment variable, a file name, a link or a user name | a `str` with lone surrogates | `UnicodeDecodeError` where the program reads it. In the message of an exception each broken part is `\ufffd` |
 | a set, object or copy that does not fit in memory | `MemoryError` | the process ends. A list, dict or text raises `MemoryError` |
+| a `Decimal` operation whose exact digits need more than about 2 GB, as `Decimal(1) + Decimal("1E+3000000000")` with a precision that keeps them | computes for minutes, or `MemoryError` | `MemoryError` at once |
 
 The order of a set of texts changes from run to run, as in CPython.
 

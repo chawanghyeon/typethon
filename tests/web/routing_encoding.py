@@ -76,6 +76,11 @@ async def price():
     return {"price": Decimal("1.50"), "count": Decimal(3), "many": Decimal("12E+3"), "none": Decimal("-0")}
 
 
+@app.get("/wide/{price}")
+async def wide(price: Decimal):
+    return {"price": price}
+
+
 @app.get("/prices")
 async def prices():
     found = [Decimal("0.1"), Decimal(20)]

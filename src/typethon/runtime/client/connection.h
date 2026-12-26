@@ -329,10 +329,10 @@ static tt_bytes tt_socket_recv(int64_t id, int64_t most, int flags, int line) {
         return given;
     }
     if (size == 0) return tt_no_str();
-    char *into = tt_alloc((size_t)size);
-    int got = tt_socket_get(s, into, (int)size, flags, line);
-    tt_bytes given = got > 0 ? tt_bytes_new(into, got) : tt_no_str();
-    tt_free(into);
+    tt_bytes into = tt_str_try(size, size, line);
+    int got = into.len ? tt_socket_get(s, into.ptr, (int)size, flags, line) : 0;
+    tt_bytes given = got > 0 ? tt_bytes_new(into.ptr, got) : tt_no_str();
+    tt_drop_bytes(&into);
     return given;
 }
 

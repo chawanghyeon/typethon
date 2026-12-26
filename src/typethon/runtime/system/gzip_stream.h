@@ -23,9 +23,8 @@ static void tt_gzip_feed(tt_deflate *d, const char *p, int64_t n, bool last, tt_
         tt_text_put(out, p, (size_t)n);
         return;
     }
-    if (n > (int64_t)UINT32_MAX) tt_out_of_memory();
     g->z.next_in = (Bytef *)p;
-    g->z.avail_in = (uInt)n;
+    for (g->z.avail_in = tt_zlib_piece(&n); n; g->z.avail_in = tt_zlib_piece(&n)) tt_gzip_run(&g->z, Z_NO_FLUSH, out);
     if (last) {
         tt_gzip_run(&g->z, Z_FINISH, out);
         return;

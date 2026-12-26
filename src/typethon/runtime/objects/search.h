@@ -184,10 +184,12 @@ static int64_t tt_str_count_in(tt_str *s, tt_str *sub, int64_t start, int64_t en
 }
 
 static tt_str tt_str_replace_first(tt_str *s, tt_str *old, tt_str *repl, int64_t most, int line) {
-    (void)line;
     int64_t n = tt_str_count(s, old);
     if (most >= 0 && most < n) n = most;
-    tt_str r = tt_str_alloc(tt_size(s->len, n, repl->len - old->len), s->chars + n * (repl->chars - old->chars));
+    if (!tt_size_fits(s->len, n, repl->len - old->len, line)) return tt_no_str();
+    int64_t size = tt_size(s->len, n, repl->len - old->len);
+    tt_str r = tt_str_try(size, s->chars + n * (repl->chars - old->chars), line);
+    if (!r.len) return r;
     tt_needle nd = tt_needle_of(old);
     int64_t at = 0, from = 0, search = 0;
     for (; n > 0; n--) {
@@ -202,4 +204,6 @@ static tt_str tt_str_replace_first(tt_str *s, tt_str *old, tt_str *repl, int64_t
     return r;
 }
 
-static tt_str tt_str_replace(tt_str *s, tt_str *old, tt_str *repl) { return tt_str_replace_first(s, old, repl, -1, 0); }
+static tt_str tt_str_replace(tt_str *s, tt_str *old, tt_str *repl, int line) {
+    return tt_str_replace_first(s, old, repl, -1, line);
+}

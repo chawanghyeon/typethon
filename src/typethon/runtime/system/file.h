@@ -41,7 +41,7 @@ static int tt_file_sent(tt_file *f) {
     int fd = fileno(f->fp), why = 0;
     size_t sent = 0;
     while (sent < f->ahead.len && !why) {
-        ssize_t n = write(fd, f->ahead.ptr + sent, f->ahead.len - sent);
+        ssize_t n = write(fd, f->ahead.ptr + sent, tt_io_most(f->ahead.len - sent));
         if (n > 0) sent += (size_t)n;
         else if (errno != EINTR) why = errno;
     }
@@ -322,7 +322,7 @@ static bool tt_file_load(tt_file *f, int line) {
             cap = tt_grown(cap, len + 1, 4096);
             buf = tt_realloc(buf, (size_t)cap);
         }
-        got = read(fileno(f->fp), buf + len, (size_t)(cap - len));
+        got = read(fileno(f->fp), buf + len, tt_io_most((cap - len)));
         if (got > 0) len += got;
     }
     if (got < 0) {

@@ -417,7 +417,7 @@ static tt_bytes tt_fs_read(int fd, int64_t n, int line) {
     tt_bytes held = tt_str_try(n, n, line);
     if (tt_unwinding) return held;
     ssize_t got;
-    do got = read(fd, held.ptr, (size_t)n);
+    do got = read(fd, held.ptr, tt_io_most(n));
     while (got < 0 && errno == EINTR);
     int err = errno;
     tt_bytes out = got < 0 ? tt_no_str() : tt_bytes_new(held.ptr, got);
@@ -428,7 +428,7 @@ static tt_bytes tt_fs_read(int fd, int64_t n, int line) {
 
 static int64_t tt_fs_write(int fd, tt_bytes *data, int line) {
     ssize_t put;
-    do put = write(fd, data->ptr, (size_t)data->len);
+    do put = write(fd, data->ptr, tt_io_most(data->len));
     while (put < 0 && errno == EINTR);
     return tt_fs_known(put, line);
 }
@@ -538,7 +538,7 @@ static tt_bytes tt_fs_read_bytes(tt_str *path, int line) {
 
 static bool tt_fs_write_all(int fd, const char *p, int64_t n) {
     while (n > 0) {
-        ssize_t w = write(fd, p, (size_t)n);
+        ssize_t w = write(fd, p, tt_io_most(n));
         if (w < 0 && errno == EINTR) continue;
         if (w < 0) return false;
         p += w;
@@ -814,7 +814,7 @@ static void tt_fs_tty_restore(int fd, int line) {
 static void tt_fs_tty_say(int fd, tt_str *text, int line) {
     int64_t sent = 0;
     while (sent < text->len) {
-        ssize_t put = write(fd, text->ptr + sent, (size_t)(text->len - sent));
+        ssize_t put = write(fd, text->ptr + sent, tt_io_most((text->len - sent)));
         if (put < 0 && errno == EINTR && !tt_interrupted(line)) continue;
         if (put < 0) {
             tt_raise_os(errno, NULL, line);

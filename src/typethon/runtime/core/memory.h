@@ -186,6 +186,8 @@ static bool tt_size_fits(int64_t base, int64_t count, int64_t each, int line) {
     return tt_no_memory(line);
 }
 
+static bool tt_indent_fits(int64_t indent, int line) { return indent <= 0 || tt_size_fits(0, indent, 1024, line); }
+
 static inline void tt_free(void *p) {
     if (p) TT_COUNT(-1);
     tt_heap_give(p);

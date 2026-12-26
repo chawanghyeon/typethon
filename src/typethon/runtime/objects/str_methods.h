@@ -76,10 +76,10 @@ static int64_t tt_str_tabs(tt_str *s, int64_t tabsize, char *out, int64_t *chars
     return at;
 }
 
-static tt_str tt_str_expandtabs(tt_str *s, int64_t tabsize) {
+static tt_str tt_str_expandtabs(tt_str *s, int tabsize, int line) {
     int64_t chars, size = tt_str_tabs(s, tabsize, NULL, &chars);
-    tt_str r = tt_str_alloc(size, chars);
-    tt_str_tabs(s, tabsize, r.ptr, &chars);
+    tt_str r = tt_str_try(size, chars, line);
+    if (r.len) tt_str_tabs(s, tabsize, r.ptr, &chars);
     return r;
 }
 

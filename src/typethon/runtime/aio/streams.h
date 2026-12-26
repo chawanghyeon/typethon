@@ -277,7 +277,7 @@ static void tt_wire_flushed(tt_wire *w) {
 
 static bool tt_wire_flush(void *frame, tt_task *self) {
     tt_wire *w = frame;
-    ssize_t n = write(w->fd, w->out.ptr + w->out.at, (size_t)tt_stock_len(&w->out));
+    ssize_t n = write(w->fd, w->out.ptr + w->out.at, tt_io_most(tt_stock_len(&w->out)));
     int code = n < 0 ? errno : 0;
     if (tt_would_block(code)) {
         tt_wire_arm(w, true);
@@ -568,7 +568,7 @@ static void tt_wire_write(tt_sync *h, tt_bytes *data, int line) {
         return;
     }
     if (data->len == 0 || w->gone || (w->closing && !w->reads)) return;
-    ssize_t n = w->flushing ? 0 : write(w->fd, data->ptr, (size_t)data->len);
+    ssize_t n = w->flushing ? 0 : write(w->fd, data->ptr, tt_io_most(data->len));
     int code = n < 0 ? errno : 0;
     if (code != 0 && !tt_would_block(code)) {
         tt_wire_fail(w, code);

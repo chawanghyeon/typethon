@@ -481,6 +481,7 @@ static void tt_tree_finite(tt_JsonTree *tree, bool sort, bool shown, int line) {
 
 static tt_str tt_jv_dumps(const tt_json *n, int64_t indent, bool ascii, bool sort, int line) {
     tt_text out = {0};
+    if (!tt_indent_fits(indent, line)) return tt_no_str();
     tt_jv_style how = {indent, ascii, sort, line};
     tt_jv_dump(&out, n, 0, &how);
     return tt_jv_made(&out);

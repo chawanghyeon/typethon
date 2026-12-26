@@ -161,7 +161,7 @@ static void tt_proc_read_some(tt_proc_reader *r) {
 }
 
 static void tt_proc_write_some(int *fd, tt_bytes *input, int64_t *sent) {
-    ssize_t n = write(*fd, input->ptr + *sent, (size_t)(input->len - *sent));
+    ssize_t n = write(*fd, input->ptr + *sent, tt_io_most((input->len - *sent)));
     if (n > 0) *sent += n;
     if (n < 0 && errno != EINTR && errno != EAGAIN) *sent = input->len;
     if (*sent >= input->len) tt_proc_close(fd);

@@ -148,7 +148,7 @@ static tt_bytes tt_httpd_read(int64_t id, int64_t most, bool whole_line, int lin
 static void tt_httpd_write(int64_t id, tt_bytes *data, int line) {
     tt_httpd *c = tt_httpd_of(id, line);
     for (int64_t sent = 0; c != NULL && sent < data->len;) {
-        ssize_t n = send(c->fd, data->ptr + sent, (size_t)(data->len - sent), 0);
+        ssize_t n = send(c->fd, data->ptr + sent, tt_io_most((data->len - sent)), 0);
         if (n >= 0) sent += n;
         else if (tt_httpd_stopped(errno, line)) return;
     }

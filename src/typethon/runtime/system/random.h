@@ -322,8 +322,8 @@ static double tt_rng_betavariate(int64_t *st, double alpha, double beta, int lin
 
 static tt_bytes tt_rng_randbytes(int64_t *st, int64_t n, int line) {
     if (!tt_rng_takes(n, line)) return tt_no_str();
-    tt_bytes r = tt_str_alloc(n, n);
-    for (int64_t i = 0; i < n; i += 4) {
+    tt_bytes r = tt_str_try(n, n, line);
+    for (int64_t i = 0; i < r.len; i += 4) {
         int64_t left = n - i;
         uint32_t word = tt_mt_next(st);
         if (left < 4) word >>= 32 - 8 * (int)left;

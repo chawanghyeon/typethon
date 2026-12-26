@@ -226,7 +226,8 @@ static tt_bytes tt_digest_pbkdf2(tt_str *name, tt_bytes *pw, tt_bytes *salt, int
     }
     size_t size = (size_t)kdf->size, seed_len = (size_t)tt_size(salt->len, 1, 4);
     int64_t len = given ? want : kdf->size;
-    tt_bytes r = tt_str_alloc(len, len);
+    tt_bytes r = tt_str_try(len, len, line);
+    if (!r.len) return r;
     unsigned char *seed = tt_alloc(seed_len), u[64], t[64];
     if (salt->len) memcpy(seed, salt->ptr, (size_t)salt->len);
     for (int64_t index = 1, at = 0; at < len; index++, at += (int64_t)size) {

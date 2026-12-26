@@ -84,19 +84,20 @@ static tt_bytes tt_bytes_step(tt_bytes *s, int64_t a, int64_t b, int64_t step, i
 
 static int64_t tt_bytes_next(tt_bytes *s, int64_t *i) { return (unsigned char)s->ptr[(*i)++]; }
 
-static tt_bytes tt_bytes_between(tt_bytes *s, tt_bytes *repl) {
-    int64_t gaps = tt_size(s->len, 1, 1), total = tt_size(s->len, gaps, repl->len);
-    tt_bytes out = tt_str_alloc(total, total);
-    int64_t at = 0;
-    for (int64_t i = 0; i <= s->len; i++) {
+static tt_bytes tt_bytes_between(tt_bytes *s, tt_bytes *repl, int line) {
+    int64_t gaps = tt_size(s->len, 1, 1);
+    if (!tt_size_fits(s->len, gaps, repl->len, line)) return tt_no_str();
+    int64_t total = tt_size(s->len, gaps, repl->len), at = 0;
+    tt_bytes out = tt_str_try(total, total, line);
+    for (int64_t i = 0; out.len && i <= s->len; i++) {
         at = tt_put(out.ptr, at, repl->ptr, repl->len);
         if (i < s->len) at = tt_put(out.ptr, at, s->ptr + i, 1);
     }
     return out;
 }
 
-static tt_bytes tt_bytes_replace(tt_bytes *s, tt_bytes *old, tt_bytes *repl) {
-    return old->len == 0 ? tt_bytes_between(s, repl) : tt_str_replace(s, old, repl);
+static tt_bytes tt_bytes_replace(tt_bytes *s, tt_bytes *old, tt_bytes *repl, int line) {
+    return old->len == 0 ? tt_bytes_between(s, repl, line) : tt_str_replace_first(s, old, repl, -1, line);
 }
 
 static tt_bytes tt_bytes_case(tt_bytes *s, unsigned char first, int delta) {
@@ -314,8 +315,8 @@ static tt_bytes tt_bytes_zeros(int64_t n, int line) {
         tt_raise(TT_VALUE_ERROR, "negative count", line);
         return tt_no_str();
     }
-    tt_bytes r = tt_str_alloc(n, n);
-    memset(r.ptr, 0, (size_t)n);
+    tt_bytes r = tt_str_try(n, n, line);
+    memset(r.ptr, 0, (size_t)r.len);
     return r;
 }
 
@@ -620,8 +621,8 @@ static tt_bytes tt_int_to_bytes(int64_t x, int64_t length, int64_t little, bool 
         return tt_no_str();
     }
     if (length == 0) return tt_bytes_new("", 0);
-    tt_bytes r = tt_str_alloc(length, length);
-    for (int64_t i = 0; i < length; i++) {
+    tt_bytes r = tt_str_try(length, length, line);
+    for (int64_t i = 0; i < r.len; i++) {
         unsigned char c = i < 8 ? (unsigned char)((uint64_t)x >> (8 * i)) : (x < 0 ? 0xff : 0);
         r.ptr[little ? i : length - 1 - i] = (char)c;
     }

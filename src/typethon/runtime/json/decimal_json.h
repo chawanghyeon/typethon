@@ -99,12 +99,18 @@ static bool tt_dec_lax(tt_str *s, tt_Decimal *out, tt_errors *e, const tt_loc *l
     return true;
 }
 
+#define TT_DEC_JSON_DIGITS 4300
+
 static void tt_json_put_Decimal(tt_text *out, const tt_Decimal *v) {
     if (v->kind != TT_DEC_FINITE || v->exp < 0) {
         tt_json_put_float(out, v->kind == TT_DEC_SNAN ? NAN : tt_dec_to_float(v, 0), true);
         return;
     }
     int64_t n = tt_dec_ndigits(v);
+    if (v->n != 0 && n > TT_DEC_JSON_DIGITS - v->exp) {
+        tt_raise(TT_VALUE_ERROR, "Exceeds the limit (4300 digits) for integer string conversion", 0);
+        return;
+    }
     char *digits = tt_dec_digit_text(v, n);
     if (v->sign && v->n != 0) tt_text_put(out, "-", 1);
     tt_text_put(out, digits, (size_t)n);

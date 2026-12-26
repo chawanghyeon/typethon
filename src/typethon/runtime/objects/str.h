@@ -59,7 +59,7 @@ static void tt_drop_str(tt_str *s) {
 }
 
 static tt_str tt_str_try(int64_t n, int64_t chars, int line) {
-    char *p = tt_try_alloc((size_t)n);
+    char *p = n > TT_MOST_ITEMS ? NULL : tt_try_alloc((size_t)n);
     if (p) return (tt_str){p, n, chars};
     tt_no_memory(line);
     return tt_no_str();

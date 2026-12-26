@@ -56,6 +56,10 @@ static int64_t tt_model_string_end(const tt_text *in, int64_t i) {
 }
 
 static tt_str tt_model_shown(tt_text *compact, int64_t indent) {
+    if (!tt_indent_fits(indent, 0)) {
+        tt_free(compact->ptr);
+        return tt_no_str();
+    }
     if (indent < 0) return tt_text_str(compact);
     tt_text out = {0};
     int64_t depth = 0, n = (int64_t)compact->len;

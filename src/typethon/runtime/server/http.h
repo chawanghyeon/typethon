@@ -373,7 +373,7 @@ static bool tt_http_full(ssize_t n) { return n < 0 && (errno == EAGAIN || errno 
 
 static int tt_conn_push(tt_hconn *c) {
     ssize_t n;
-    do n = write(c->fd, c->out.ptr + c->out_pos, c->out.len - (size_t)c->out_pos);
+    do n = write(c->fd, c->out.ptr + c->out_pos, tt_io_most(c->out.len - c->out_pos));
     while (n < 0 && errno == EINTR);
     if (n > 0) c->out_pos += n;
     if (n > 0) c->spent += n;

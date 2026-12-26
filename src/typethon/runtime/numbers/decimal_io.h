@@ -228,7 +228,7 @@ static int64_t tt_dec_to_int(const tt_Decimal *d, int line) {
     tt_dw_init(&w);
     tt_dw_load(&w, d);
     if (w.exp < 0) tt_bn_chop(&w.c, -w.exp);
-    else if (w.exp > 0 && w.c.n && w.exp < 40) tt_bn_shl(&w.c, w.exp);
+    else if (w.exp > 0 && w.c.n && w.exp < 40) tt_bn_shl(&w.c, w.exp, line);
     bool big = w.c.n > 3 || (w.c.n && w.exp >= 40);
     uint64_t v = 0;
     for (int32_t i = w.c.n - 1; i >= 0 && !big; i--) {
@@ -302,8 +302,8 @@ static int tt_dec_order(const tt_Decimal *a, const tt_Decimal *b) {
     tt_bn_init(&y);
     tt_bn_load(&x, a);
     tt_bn_load(&y, b);
-    if (a->exp > b->exp) tt_bn_shl(&x, a->exp - b->exp);
-    else tt_bn_shl(&y, b->exp - a->exp);
+    if (a->exp > b->exp) tt_bn_shl(&x, a->exp - b->exp, 0);
+    else tt_bn_shl(&y, b->exp - a->exp, 0);
     int c = tt_bn_cmp(&x, &y);
     tt_bn_free(&x);
     tt_bn_free(&y);
@@ -381,11 +381,17 @@ static int64_t tt_pyhash_Decimal(tt_Decimal *d) {
 
 static uint64_t tt_hash_Decimal(tt_Decimal *d) { return tt_mix((uint64_t)tt_pyhash_Decimal(d)); }
 
-static void tt_dec_round_places(tt_dw *w, int64_t places) {
+static void tt_dec_round_places(tt_dw *w, int64_t places, int line) {
     if (w->c.n == 0) return;
     int64_t adjusted = tt_dw_adjusted(w);
-    tt_dw_rescale(w, adjusted + 1 - places, TT_DEC_MODE);
-    if (tt_dw_adjusted(w) != adjusted) tt_dw_rescale(w, tt_dw_adjusted(w) + 1 - places, TT_DEC_MODE);
+    tt_dw_rescale(w, adjusted + 1 - places, TT_DEC_MODE, line);
+    if (tt_dw_adjusted(w) != adjusted) tt_dw_rescale(w, tt_dw_adjusted(w) + 1 - places, TT_DEC_MODE, line);
+}
+
+static bool tt_dec_places(tt_dw *w, int64_t prec, int line) {
+    if (w->c.n == 0 || tt_dw_adjusted(w) < TT_DEC_LIMIT - prec) return tt_dw_rescale(w, -prec, TT_DEC_MODE, line);
+    tt_raise(TT_VALUE_ERROR, "format specification exceeds internal limits of _decimal", line);
+    return false;
 }
 
 static void tt_dec_layout(tt_text *t, const tt_dw *w, char type, int64_t prec, char sign, bool alt) {
@@ -412,7 +418,7 @@ static void tt_dec_layout(tt_text *t, const tt_dw *w, char type, int64_t prec, c
     tt_free(dg);
 }
 
-static tt_str tt_dec_fmt(const tt_Decimal *d, char type, int64_t prec, char sign, bool alt) {
+static tt_str tt_dec_fmt(const tt_Decimal *d, char type, int64_t prec, char sign, bool alt, int line) {
     tt_text t = {0};
     if (d->kind != TT_DEC_FINITE) {
         if (d->sign) tt_text_put(&t, "-", 1);
@@ -426,11 +432,13 @@ static tt_str tt_dec_fmt(const tt_Decimal *d, char type, int64_t prec, char sign
     tt_dw_load(&w, d);
     if (!type) type = 'G';
     if (type == '%') w.exp += 2;
-    if (prec >= 0 && (type == 'e' || type == 'E')) tt_dec_round_places(&w, prec + 1);
-    else if (prec >= 0 && (type == 'f' || type == 'F' || type == '%')) tt_dw_rescale(&w, -prec, TT_DEC_MODE);
-    else if (prec >= 0 && tt_bn_digits(&w.c) > prec) tt_dec_round_places(&w, prec > 0 ? prec : 1);
-    if (w.c.n == 0 && w.exp > 0 && strchr("fF%", type)) w.exp = 0;
-    tt_dec_layout(&t, &w, type, prec, sign, alt);
+    bool whole = strchr("fF%", type) != NULL, fits = true;
+    if (prec >= 0 && (type == 'e' || type == 'E')) tt_dec_round_places(&w, prec + 1, line);
+    else if (prec >= 0 && whole) fits = tt_dec_places(&w, prec, line);
+    else if (prec >= 0 && tt_bn_digits(&w.c) > prec) tt_dec_round_places(&w, prec > 0 ? prec : 1, line);
+    if (w.c.n == 0 && w.exp > 0 && whole) w.exp = 0;
+    if (fits && whole && (w.exp > INT32_MAX || w.exp < -INT32_MAX)) fits = tt_no_memory(line);
+    if (fits) tt_dec_layout(&t, &w, type, prec, sign, alt);
     tt_dw_free(&w);
     return tt_text_str(&t);
 }

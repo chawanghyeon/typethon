@@ -74,7 +74,7 @@ DECIMAL = OpaqueT(
         order=order,
         conversion=lambda name, others: CONVERSIONS.get((name, others)),
         qualified="decimal.Decimal",
-        shown="tt_dec_fmt({0}, {type}, {prec}, '{sign}', {alt})",
+        shown="tt_dec_fmt({0}, {type}, {prec}, '{sign}', {alt}, {line})",
         json=JsonRules("json/decimal_json.h", (*BOUNDS, *SIZES), check),
         twin=PythonTwin("decimal", "Decimal", header="numbers/decimal_python.h"),
     ),

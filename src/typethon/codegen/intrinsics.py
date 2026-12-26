@@ -14,7 +14,7 @@ from typethon.middle.conversions import (
     shown,
 )
 from typethon.middle.format_spec import FLOAT_TYPES, FormatField
-from typethon.middle.limits import Limit
+from typethon.middle.limits import C_INT, Limit
 from typethon.middle.program import SET_CHAINS, SET_METHODS, Intrinsic
 from typethon.middle.types import (
     BOOL,
@@ -136,7 +136,7 @@ TEMPLATES: dict[Intrinsic, str] = {
         for name, how in (("ljust", "<"), ("rjust", ">"), ("center", "^"))
         for suffix, fill in (("", "{2}"), ("_space", '&(tt_str){{(char *)" ", 1, 1}}'))
     },
-    Intrinsic.REPLACE: "tt_str_replace({0}, {1}, {2})",
+    Intrinsic.REPLACE: "tt_str_replace({0}, {1}, {2}, {line})",
     Intrinsic.REVERSE: "tt_reverse_{m}({0})",
     Intrinsic.SORT: "tt_sort_{m}({0}, {1}, {line})",
     **{Intrinsic(name): f"tt_str_{name}({{0}})" for name in STR_PREDICATES},
@@ -275,7 +275,7 @@ def format_value(f: FormatField, t: Type, arg: str, line: int) -> str:
     if kind == "str":
         body = f"tt_fmt_cut({convert(Intrinsic.STR, [t], [arg], line)}, {spec.prec})"
     elif isinstance(t, OpaqueT) and t.rules.shown is not None:
-        text = t.rules.shown.format(arg, type=ty, prec=spec.prec, sign=spec.sign, alt=alt)
+        text = t.rules.shown.format(arg, type=ty, prec=spec.prec, sign=spec.sign, alt=alt, line=line)
         body = f"tt_fmt_group({text}, {sep}, 3)"
     elif kind == "int" and spec.type not in FLOAT_TYPES:
         body = f"tt_fmt_int({arg}, {ty}, '{spec.sign}', {alt}, {sep}, {line})"
@@ -336,7 +336,10 @@ def ranged_of(intrinsic: Intrinsic, types: list[Type], args: list[str], line: in
 
 
 def expandtabs_of(types: list[Type], args: list[str], line: int) -> str:
-    return f"tt_str_expandtabs({args[0]}, {args[1] if len(args) > 1 else 8})"
+    if len(args) == 1:
+        return f"tt_str_expandtabs({args[0]}, 8, {line})"
+    beyond = beyond_limit(args[1], C_INT, line)
+    return f"({beyond} ? tt_no_str() : tt_str_expandtabs({args[0]}, (int)({args[1]}), {line}))"
 
 
 def splitlines_of(types: list[Type], args: list[str], line: int) -> str:

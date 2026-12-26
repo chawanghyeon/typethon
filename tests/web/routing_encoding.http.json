@@ -22,5 +22,8 @@
   {"method": "GET", "path": "/explicit-mixed"},
   {"method": "GET", "path": "/named/reading"},
   {"method": "GET", "path": "/named/ratio"},
-  {"method": "GET", "path": "/tiny"}
+  {"method": "GET", "path": "/tiny"},
+  {"method": "GET", "path": "/wide/1E+4299"},
+  {"method": "GET", "path": "/wide/1E+4300"},
+  {"method": "GET", "path": "/wide/-7E+999999999999999999"}
 ]
