@@ -45,7 +45,7 @@ FILE_CALLS: Signatures = {
     "fs_write_bytes": ((STR, BYTES), INT),
     "fs_copyfile": ((STR, STR), NONE),
     "fs_copystat": ((STR, STR, BOOL, BOOL), NONE),
-    "fs_rmtree": ((STR, BOOL), NONE),
+    "fs_rmtree": ((STR, BOOL, BOOL, BOOL), NONE),
     "fs_random_name": ((INT,), STR),
     "fs_fd_create": ((STR,), INT),
     "fs_fd_read": ((AS_INT, INT, INT), BYTES),

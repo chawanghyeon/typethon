@@ -37,8 +37,6 @@ static struct dirent *tt_fs_next(DIR *d) {
     return entry;
 }
 
-static struct dirent *tt_fs_more(DIR *d, int err) { return err ? NULL : tt_fs_next(d); }
-
 static char *tt_fs_second(char *first, tt_str *to, int line) { return first ? tt_path_cstr(to, line) : NULL; }
 
 static void tt_fs_check(int r, int err, tt_str *path, int line) {
@@ -601,13 +599,6 @@ static int tt_fs_note(tt_text *bad, const char *path, int err) {
     return err;
 }
 
-static char *tt_fs_join(const char *dir, const char *name) {
-    size_t n = strlen(dir) + strlen(name) + 2;
-    char *out = tt_alloc(n);
-    snprintf(out, n, "%s/%s", dir, name);
-    return out;
-}
-
 static void tt_fs_report(int err, tt_text *bad, int line) {
     tt_str p = tt_outside_text(bad, line);
     if (err) tt_raise_os(err, &p, line);
@@ -655,23 +646,68 @@ static int tt_fs_copy_status(const char *from, const char *to, bool follow, bool
     return fchmodat(AT_FDCWD, to, st.st_mode & 07777, flags) == 0 ? 0 : tt_fs_note(bad, to, errno);
 }
 
-static int tt_fs_remove_tree(const char *path, bool ignore, tt_text *bad) {
-    struct stat st;
-    if (lstat(path, &st) != 0) return tt_fs_note(bad, path, errno);
-    if (!S_ISDIR(st.st_mode)) return unlink(path) == 0 ? 0 : tt_fs_note(bad, path, errno);
-    DIR *d = opendir(path);
-    if (!d) return tt_fs_note(bad, path, errno);
+typedef struct tt_fs_spot {
+    const struct tt_fs_spot *up;
+    const char *name;
+} tt_fs_spot;
+
+typedef struct {
+    bool ignore, whole, mend, leaf;
+    tt_text bad;
+} tt_fs_removal;
+
+static int tt_fs_remove_at(int dir, const tt_fs_spot *at, tt_fs_removal *r);
+
+static void tt_fs_spot_put(tt_text *into, const tt_fs_spot *at) {
+    if (at->up) tt_fs_spot_put(into, at->up);
+    if (at->up) tt_text_put(into, "/", 1);
+    tt_text_put(into, at->name, strlen(at->name));
+}
+
+static int tt_fs_removal_note(tt_fs_removal *r, const tt_fs_spot *at, int err) {
+    if (!r->whole) tt_text_put(&r->bad, at->name, strlen(at->name));
+    else tt_fs_spot_put(&r->bad, r->leaf && at->up ? at->up : at);
+    return err;
+}
+
+static int tt_fs_empty(DIR *d, const tt_fs_spot *at, tt_fs_removal *r) {
+    tt_text names = {0};
+    for (struct dirent *entry = tt_fs_next(d); entry; entry = tt_fs_next(d))
+        tt_text_put(&names, entry->d_name, strlen(entry->d_name) + 1);
     int err = 0;
-    struct dirent *entry;
-    while ((entry = tt_fs_more(d, err))) {
-        char *child = tt_fs_join(path, entry->d_name);
-        int failed = tt_fs_remove_tree(child, ignore, bad);
-        err = ignore ? 0 : failed;
-        tt_free(child);
+    for (size_t k = 0; k < names.len && !err; k += strlen(names.ptr + k) + 1)
+        err = tt_fs_remove_at(dirfd(d), &(tt_fs_spot){at, names.ptr + k}, r);
+    tt_free(names.ptr);
+    return err;
+}
+
+static int tt_fs_remove_once(int dir, const tt_fs_spot *at, tt_fs_removal *r) {
+    struct stat st;
+    if (fstatat(dir, at->name, &st, AT_SYMLINK_NOFOLLOW) != 0) return errno;
+    r->leaf = !S_ISDIR(st.st_mode);
+    if (r->leaf) return unlinkat(dir, at->name, 0) == 0 ? 0 : errno;
+    int fd = openat(dir, at->name, O_RDONLY | O_NONBLOCK | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    DIR *d = fd < 0 ? NULL : fdopendir(fd);
+    if (!d) {
+        int err = errno;
+        if (fd >= 0) close(fd);
+        return err;
     }
+    int err = tt_fs_empty(d, at, r);
     closedir(d);
-    if (err) return err;
-    return rmdir(path) == 0 ? 0 : tt_fs_note(bad, path, errno);
+    r->leaf = false;
+    return err || unlinkat(dir, at->name, AT_REMOVEDIR) == 0 ? err : errno;
+}
+
+static int tt_fs_remove_at(int dir, const tt_fs_spot *at, tt_fs_removal *r) {
+    int err = tt_fs_remove_once(dir, at, r);
+    if (r->mend && !r->bad.len && (err == EACCES || err == EPERM)) {
+        if (dir != AT_FDCWD) fchmod(dir, S_IRWXU);
+        fchmodat(dir, at->name, S_IRWXU, AT_SYMLINK_NOFOLLOW);
+        err = tt_fs_remove_once(dir, at, r);
+    }
+    if (r->bad.len) return err;
+    return r->ignore || (r->mend && err == ENOENT) || !err ? 0 : tt_fs_removal_note(r, at, err);
 }
 
 static void tt_fs_copied(char *a, char *b, int err, tt_text *bad, int line) {
@@ -695,20 +731,23 @@ static void tt_fs_copystat(tt_str *from, tt_str *to, bool follow, bool timed, in
     tt_fs_copied(a, b, err, &bad, line);
 }
 
-static void tt_fs_rmtree(tt_str *path, bool ignore, int line) {
+static bool tt_fs_is_link(const char *c) {
+    struct stat st;
+    return lstat(c, &st) == 0 && S_ISLNK(st.st_mode) && stat(c, &st) == 0;
+}
+
+static void tt_fs_rmtree(tt_str *path, bool ignore, bool whole, bool mend, int line) {
     char *c = tt_path_cstr(path, line);
     if (!c) return;
     struct stat st;
-    tt_text bad = {0};
-    int err = 0;
-    if (lstat(c, &st) != 0) err = tt_fs_note(&bad, c, errno);
-    else if (S_ISLNK(st.st_mode)) {
-        if (!ignore) tt_raise(TT_O_S_ERROR, "Cannot call rmtree on a symbolic link", line);
-        ignore = true;
-    } else err = S_ISDIR(st.st_mode) ? tt_fs_remove_tree(c, ignore, &bad) : tt_fs_note(&bad, c, ENOTDIR);
+    tt_fs_removal r = {.ignore = ignore, .whole = whole, .mend = mend};
+    int err = stat(c, &st) != 0 ? errno : S_ISDIR(st.st_mode) ? 0 : ENOTDIR;
+    if (tt_fs_is_link(c) && !ignore) tt_raise(TT_O_S_ERROR, "Cannot call rmtree on a symbolic link", line);
+    else if (err && !ignore) tt_fs_note(&r.bad, c, err);
+    else if (!err && !tt_fs_is_link(c)) err = tt_fs_remove_at(AT_FDCWD, &(tt_fs_spot){NULL, c}, &r);
     tt_free(c);
-    if (ignore) tt_free(bad.ptr);
-    else tt_fs_report(err, &bad, line);
+    if (ignore) err = 0;
+    tt_fs_report(tt_unwinding ? 0 : err, &r.bad, line);
 }
 
 static tt_str tt_fs_random_name(int64_t k, int line) {

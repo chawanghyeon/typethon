@@ -80,7 +80,7 @@ class TemporaryDirectory:
 
     def cleanup(self) -> None:
         if ttw__native_fs_kind(self.name, False) != 0:
-            ttw__native_fs_rmtree(self.name, self.ttw__ignore)
+            ttw__native_fs_rmtree(self.name, self.ttw__ignore, True, True)
 
 
 class BytesFile(Generic[N]):

@@ -3,12 +3,13 @@ from __future__ import annotations
 import os
 import sys
 from collections.abc import Callable
-from typing import NamedTuple
+from typing import Final, NamedTuple
 
 from typethon import inout
 from typethon.libraries.pathlib.patterns.definitions import wild
 from typethon.libraries.zipfile.definitions import ZIP_DEFLATED, ZipFile, is_zipfile, normal
 
+PYTHON: Final = 311
 TARS = (".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz")
 BY_TARFILE = "typethon unpacks a tar file by `with tarfile.open(name) as tar: tar.extractall(folder)`"
 
@@ -227,7 +228,7 @@ def copytree(
 
 
 def rmtree(path: str, ignore_errors: bool = False) -> None:
-    ttw__native_fs_rmtree(path, ignore_errors)
+    ttw__native_fs_rmtree(path, ignore_errors, PYTHON >= 312, False)
 
 
 def folders_of(path: str) -> str:
@@ -245,7 +246,7 @@ def moved_tree(src: str, dst: str, target: str, copy_function: Callable[[str, st
     if folders_of(dst).startswith(folders_of(src)):
         raise Error(f"Cannot move a directory '{src}' into itself '{dst}'.")
     copytree(src, target, True, None, copy_function)
-    ttw__native_fs_rmtree(src, False)
+    ttw__native_fs_rmtree(src, False, PYTHON >= 312, False)
 
 
 def moved_file(src: str, target: str, copy_function: Callable[[str, str], str] | None) -> None:
