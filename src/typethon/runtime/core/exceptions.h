@@ -514,13 +514,20 @@ static void tt_run_at_exit(void (*run)(void)) {
 }
 
 static void tt_iteration_raised(const char *message) {
-    int line = tt_raised.line;
-    tt_drop_raised();
-    tt_raise(TT_RUNTIME_ERROR, message, line);
+    tt_exception raised = tt_take();
+    tt_unwinding = false;
+    tt_raise(TT_RUNTIME_ERROR, message, raised.line);
+    tt_chain_from(&raised);
+    tt_release_link(&tt_raised.context);
+    tt_raised.context = tt_clone_node(&raised);
+    tt_drop_exception(&raised);
 }
 
 static void tt_exit_ignored(const char *message) {
-    if (tt_unwinding && tt_raised.error == TT_GENERATOR_EXIT && tt_raised.text.len) tt_iteration_raised(message);
+    if (!tt_unwinding || tt_raised.error != TT_GENERATOR_EXIT || !tt_raised.text.len) return;
+    int line = tt_raised.line;
+    tt_drop_raised();
+    tt_raise(TT_RUNTIME_ERROR, message, line);
 }
 
 static void tt_generator_exit_end(const char *ignored) {

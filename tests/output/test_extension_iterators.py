@@ -286,3 +286,49 @@ def test_an_error_at_the_end_of_a_generator_reaches_the_caller(tmp_path: Path) -
     got, want = both(tmp_path, UNSETTLED, ENDINGS)
     assert got == want
     assert sanitized_lines(UNSETTLED, ENDINGS, tmp_path / "again") == want.splitlines()
+
+
+CLOSING = """from collections.abc import Callable, Iterator
+
+
+def steps(n: int) -> Iterator[int]:
+    try:
+        for i in range(n):
+            yield i
+    except BaseException as e:
+        print("undo", type(e).__name__, repr(e))
+        raise
+    print("all")
+
+
+def each(f: Callable[[int], int], n: int) -> Iterator[int]:
+    for i in range(n):
+        yield f(i)
+"""
+
+CLOSED = """import mod
+
+found = mod.steps(3)
+print(next(found), found.close(), list(found))
+found = mod.steps(3)
+print(next(found))
+del found
+print(list(mod.steps(2)))
+ended = StopIteration(7)
+
+
+def stops(n):
+    raise ended
+
+
+try:
+    list(mod.each(stops, 2))
+except RuntimeError as e:
+    print(e, e.__cause__ is ended, e.__context__ is ended, e.__suppress_context__)
+"""
+
+
+def test_closing_a_generator_runs_its_handler_and_a_stop_inside_it_is_the_cause(tmp_path: Path) -> None:
+    got, want = both(tmp_path, CLOSING, CLOSED)
+    assert got == want
+    assert sanitized_lines(CLOSING, CLOSED, tmp_path / "again") == want.splitlines()
