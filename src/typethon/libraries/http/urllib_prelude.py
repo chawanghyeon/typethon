@@ -35,7 +35,7 @@ REDIRECTED_WINS = "headers.update(req.headers)" in getsource(AbstractHTTPHandler
 
 IMPORTS = """
 from http.client import HTTPMessage as ttw__HTTPMessage, HTTPResponse as ttw__HTTPResponse
-from http.client import RemoteDisconnected as ttw__RemoteDisconnected
+from http.client import InvalidURL as ttw__InvalidURL, RemoteDisconnected as ttw__RemoteDisconnected
 from ssl import SSLContext as ttw__SSLContext
 from urllib.parse import unquote as ttw__unquote, urljoin as ttw__urljoin
 from urllib.parse import urlparse as ttw__urlparse, urlunparse as ttw__urlunparse
@@ -437,15 +437,25 @@ def ttw__url_sized(asked: str, status: int, headers: ttw__HTTPMessage) -> bool:
     return headers.get("transfer-encoding", "").lower() != "chunked" and headers.get("content-length", "").isdigit()
 
 
+def ttw__url_plain(part: str) -> None:
+    for c in part:
+        if c <= " " or c == "\x7f":
+            raise ttw__InvalidURL(f"URL can't contain control characters. {part!r} (found at least {c!r})")
+
+
 def ttw__url_send(opener: UrlOpener, request: UrlRequest, client: int, limit: float) -> ttw__HTTPResponse:
     scheme = request.type
     if scheme not in ("http", "https"):
         raise UrllibURLError(f"unknown url type: {scheme}")
     if request.host == "":
         raise UrllibURLError("no host given")
+    place = request.host
+    ttw__url_plain(place[: place.rfind(":")] if place.rfind(":") > place.rfind("]") else place)
+    ttw__url_plain(request.selector)
     headers = ttw__url_headers(opener.addheaders, request)
     ttw__url_through(opener.handlers, client, scheme, request.host)
     asked = request.get_method()
+    f"{asked} {request.selector} HTTP/1.1".encode("ascii")
     body = b"" if request.data is None else request.data
     raw = ttw__http_send(client, asked, request.full_url, headers, "", body, (limit, limit), False, 0)
     ttw__url_failed(raw, scheme)

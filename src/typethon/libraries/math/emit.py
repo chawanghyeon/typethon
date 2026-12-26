@@ -10,7 +10,7 @@ from typethon.middle.types import FLOAT, INT, ListT, TupleT, Type
 ALGORITHM = "v311" if sys.version_info < (3, 12) else "v312"
 
 
-def hypot_text(types: Sequence[Type], args: Sequence[str], line: int) -> str:
+def hypot_text(types: Sequence[Type], args: Sequence[str], line: int | str) -> str:
     if not args:
         return "0.0"
     items = ", ".join(f"(double)({a})" for a in args)
@@ -25,12 +25,12 @@ def points(t: Type, arg: str) -> tuple[str, str, str]:
     return f"({arg})->data", f"({arg})->len", "f" if t.elem == FLOAT else "i"
 
 
-def dist_text(types: Sequence[Type], args: Sequence[str], line: int) -> str:
+def dist_text(types: Sequence[Type], args: Sequence[str], line: int | str) -> str:
     (p, n, pk), (q, m, qk) = (points(t, a) for t, a in zip(types, args, strict=True))
     return f"tt_dist_{pk}{qk}_{ALGORITHM}({p}, {n}, {q}, {m}, {line})"
 
 
-def prod_text(types: Sequence[Type], args: Sequence[str], line: int) -> str:
+def prod_text(types: Sequence[Type], args: Sequence[str], line: int | str) -> str:
     t = types[0]
     assert isinstance(t, ListT)
     items = f"({args[0]})->data, ({args[0]})->len"
@@ -39,13 +39,13 @@ def prod_text(types: Sequence[Type], args: Sequence[str], line: int) -> str:
     return f"tt_prod_float({items}, {args[1]})"
 
 
-def fsum_text(types: Sequence[Type], args: Sequence[str], line: int) -> str:
+def fsum_text(types: Sequence[Type], args: Sequence[str], line: int | str) -> str:
     t = types[0]
     assert isinstance(t, ListT)
     return f"tt_fsum_{'floats' if t.elem == FLOAT else 'ints'}(({args[0]})->data, ({args[0]})->len)"
 
 
-TEXTS: dict[str, Callable[[Sequence[Type], Sequence[str], int], str]] = {
+TEXTS: dict[str, Callable[[Sequence[Type], Sequence[str], int | str], str]] = {
     "hypot": hypot_text,
     "dist": dist_text,
     "prod": prod_text,

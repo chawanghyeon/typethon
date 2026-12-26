@@ -149,8 +149,8 @@ def kept(call: DerivedCall) -> CText:
 
 def with_any_items(call: DerivedCall) -> CText:
     given, target = call.types[0], call.result
-    into = to_any(replace(call, args=["v"], result=JSONV))
-    back = read("to", from_any, replace(call, types=[JSONV], args=["&any"]))
+    into = to_any(replace(call, args=["v"], result=JSONV, line="line"))
+    back = read("to", from_any, replace(call, types=[JSONV], args=["&any"], line="line"))
     param = passed(given, "v")[0]
     name = f"tt_any_items_{mangle(given)}_{mangle(target)}"
     body = (

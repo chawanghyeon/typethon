@@ -134,7 +134,7 @@ class DerivedCall:
     types: Sequence[Type]
     result: Type
     args: Sequence[str]
-    line: int
+    line: int | str
     prog: Program
     given: tuple[int, ...] = ()
     named: tuple[Type, ...] = ()
