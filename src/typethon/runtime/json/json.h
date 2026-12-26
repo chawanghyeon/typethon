@@ -356,16 +356,17 @@ static bool tt_jp_number(tt_jp *p, tt_json *out) {
     if (j >= p->n) return tt_jp_err(p, TT_JE_EOF_VALUE, p->n, TT_JE_PY_VALUE, start);
     if (j > start && p->s[j] == 'I') {
         p->i = j;
-        bool whole = tt_jp_word(p, out, "Infinity", TT_JSON_FLOAT);
-        if (whole) out->f = -INFINITY;
+        bool read = tt_jp_word(p, out, "Infinity", TT_JSON_FLOAT);
+        if (read) out->f = -INFINITY;
         else if (py) p->doc->at = start;
-        return whole;
+        return read;
     }
     if (p->s[j] == '0') j++;
     else if (tt_json_digit(p->s, j, p->n)) j = tt_jp_digits(p, j);
     else return tt_jp_err(p, TT_JE_NUMBER, j, TT_JE_PY_VALUE, start);
     if (!py && p->s[j - 1] == '0' && tt_json_digit(p->s, j, p->n)) return tt_jp_fail(p, TT_JE_NUMBER, TT_JE_PY_VALUE, j);
-    if (j - start - (p->s[start] == '-') > 4300) return tt_jp_fail(p, TT_JE_RANGE, TT_JE_BODY, start);
+    bool whole = !py || j >= p->n || !strchr(".eE", p->s[j]);
+    if (whole && j - start - (p->s[start] == '-') > 4300) return tt_jp_fail(p, TT_JE_RANGE, TT_JE_BODY, start);
     int64_t digits_end = j;
     if (!tt_jp_fraction(p, &j, &real) || !tt_jp_exponent(p, &j, &real)) return false;
     p->i = j;
