@@ -1,3 +1,5 @@
+#include <pthread.h>
+
 typedef struct {
     tt_dec_setting *held;
 } tt_decimal_context;
